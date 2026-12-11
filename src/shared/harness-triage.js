@@ -13,40 +13,18 @@ const DEFAULT_MAX_ATTEMPTS = 4;
 const DEFAULT_BASE_DELAY_MS = 250;
 const DEFAULT_MAX_DELAY_MS = 10_000;
 const DEFAULT_MAX_RETRY_AFTER_MS = 60_000;
+const DEFAULT_MAX_PAGES = 50;
 
 const SECURITY_OR_CRASH_KEYWORDS = [
-  /\bsecurity\b/i,
-  /\bvulnerabilit(?:y|ies)\b/i,
-  /\bcve-\d{4}-\d+\b/i,
-  /\bxss\b/i,
-  /\brce\b/i,
-  /\binjection\b/i,
-  /\bauth(?:entication)?\s+bypass\b/i,
-  /\bcrash(?:es|ed|ing)?\b/i,
-  /\bpanic\b/i,
-  /\bsegfault\b/i,
-  /\boom\b/i,
-  /\bdeadlock\b/i,
-  /\bdata\s+loss\b/i,
-  /\bcritical\s+fix\b/i,
-  /\bhotfix\b/i,
+  /\bsecurity\b/i, /\bvulnerabilit(?:y|ies)\b/i, /\bcve-\d{4}-\d+\b/i, /\bxss\b/i, /\brce\b/i,
+  /\binjection\b/i, /\bauth(?:entication)?\s+bypass\b/i, /\bcrash(?:es|ed|ing)?\b/i, /\bpanic\b/i,
+  /\bsegfault\b/i, /\boom\b/i, /\bdeadlock\b/i, /\bdata\s+loss\b/i, /\bcritical\s+fix\b/i, /\bhotfix\b/i,
 ];
 
 const DEFERRABLE_PATTERNS = [
-  /^docs\//,
-  /^website\//,
-  /^examples\//,
-  /^benchmarks\//,
-  /^snapshots\//,
-  /^\.agents\//,
-  /^\.github\//,
-  /(^|\/)tests\//,
-  /(^|\/)__tests__\//,
-  /\.(?:spec|test)\.[cm]?[jt]sx?$/,
-  /\.snap$/,
-  /(^|\/)README(?:\.[a-zA-Z-]+)?\.(?:md|yaml)$/,
-  /\.md$/,
-  /(^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$/,
+  /^docs\//, /^website\//, /^examples\//, /^benchmarks\//, /^snapshots\//, /^\.agents\//, /^\.github\//,
+  /(^|\/)tests\//, /(^|\/)__tests__\//, /\.(?:spec|test)\.[cm]?[jt]sx?$/, /\.snap$/,
+  /(^|\/)README(?:\.[a-zA-Z-]+)?\.(?:md|yaml)$/, /\.md$/, /(^|\/)(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$/,
 ];
 
 const DESKTOP_BUNDLE_WATCH_FILES = new Set([
@@ -57,56 +35,11 @@ const DESKTOP_BUNDLE_WATCH_FILES = new Set([
   'packages/client/ui-renderer/src/client/scoped-slots.tsx',
 ]);
 
-/**
- * @typedef {{
- *   major: number,
- *   minor: number,
- *   patch: number,
- *   prerelease: Array<number | string>,
- *   raw: string,
- * }} ParsedDshVersion
- */
-
-/**
- * @typedef {{
- *   ref: string,
- *   sha: string,
- *   prerelease: boolean,
- *   releaseName: string,
- *   releaseBody: string,
- *   publishedAt: string | null,
- *   htmlUrl: string | null,
- * }} UpstreamCandidate
- */
-
-/**
- * @typedef {{
- *   forkMarkerConflict: string[],
- *   desktopPackageOrComposition: string[],
- *   upstreamOnlyCode: string[],
- *   deferrableChurn: string[],
- * }} ClassifiedBuckets
- */
-
-/**
- * @typedef {{
- *   conflicts: ClassifiedBuckets,
- *   changedFiles: ClassifiedBuckets,
- *   affectedForkMarkers: Array<{ file: string, conflicted: boolean, includes: string[], excludes: string[] }>,
- *   affectedDesktopPackages: Array<{ dir: string, name: string, conflicted: boolean }>,
- *   affectedCompositionRows: Array<{ file: string, id: string, name: string, conflicted: boolean }>,
- * }} WisleClassification
- */
-
-/**
- * @typedef {{
- *   tier: 'Priority: Adopt' | 'Review: Moderate Conflict' | 'Deferrable: Low Impact',
- *   isPrerelease: boolean,
- *   hasSecurityOrCrashSignal: boolean,
- *   conflictSeverity: 'none' | 'moderate' | 'high',
- *   reasons: string[],
- * }} TriagePriority
- */
+/** @typedef {{ major: number, minor: number, patch: number, prerelease: Array<number | string>, raw: string }} ParsedDshVersion */
+/** @typedef {{ ref: string, sha: string, prerelease: boolean, releaseName: string, releaseBody: string, publishedAt: string | null, htmlUrl: string | null }} UpstreamCandidate */
+/** @typedef {{ forkMarkerConflict: string[], desktopPackageOrComposition: string[], upstreamOnlyCode: string[], deferrableChurn: string[] }} ClassifiedBuckets */
+/** @typedef {{ conflicts: ClassifiedBuckets, changedFiles: ClassifiedBuckets, affectedForkMarkers: Array<{ file: string, conflicted: boolean, includes: string[], excludes: string[] }>, affectedDesktopPackages: Array<{ dir: string, name: string, conflicted: boolean }>, affectedCompositionRows: Array<{ file: string, id: string, name: string, conflicted: boolean }> }} WisleClassification */
+/** @typedef {{ tier: 'Priority: Adopt' | 'Review: Moderate Conflict' | 'Deferrable: Low Impact', isPrerelease: boolean, hasSecurityOrCrashSignal: boolean, conflictSeverity: 'none' | 'moderate' | 'high', reasons: string[] }} TriagePriority */
 
 /**
  * @param {string} repoUrl
@@ -311,12 +244,25 @@ async function throwApiResponseError(response, url, rateLimited, retryable) {
 }
 
 /**
- * Fetch JSON from GitHub API with bounded retries on rate limits, 5xx, and transient network errors.
+ * @param {string | null | undefined} linkHeader
+ * @returns {string | null}
+ */
+function parseNextLink(linkHeader) {
+  if (typeof linkHeader !== 'string' || !linkHeader.trim()) return null;
+  for (const part of linkHeader.split(',')) {
+    const match = /<([^>]+)>/.exec(part);
+    if (match && /;\s*rel\s*=\s*(?:"[^"]*\bnext\b[^"]*"|next\b)/i.test(part)) return match[1];
+  }
+  return null;
+}
+
+/**
+ * Fetch JSON and response headers from GitHub API with bounded retries.
  * @param {string} url
  * @param {{ token?: string, method?: string, body?: unknown, fetchImpl?: typeof fetch, maxAttempts?: number, baseDelayMs?: number, maxDelayMs?: number, maxRetryAfterMs?: number, sleep?: (ms: number) => Promise<void> }} [options]
- * @returns {Promise<any>}
+ * @returns {Promise<{ data: any, headers: Headers }>}
  */
-async function fetchJsonWithRetry(url, options = {}) {
+async function fetchJsonResponseWithRetry(url, options = {}) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const maxAttempts = Math.max(1, options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
   const sleep = options.sleep ?? ((ms) => (ms > 0 ? delay(ms) : Promise.resolve()));
@@ -334,7 +280,7 @@ async function fetchJsonWithRetry(url, options = {}) {
       await sleep(Math.min(options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS, (options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS) * (2 ** (attempt - 1))));
       continue;
     }
-    if (response.ok) return response.json();
+    if (response.ok) return { data: await response.json(), headers: response.headers };
     const rateLimited = isRateLimitResponse(response);
     const retryable = rateLimited || RETRYABLE_STATUSES.has(response.status);
     if (retryable && attempt < maxAttempts) {
@@ -345,6 +291,43 @@ async function fetchJsonWithRetry(url, options = {}) {
     await throwApiResponseError(response, url, rateLimited, retryable);
   }
   throw createApiError(`GitHub API exhausted retries for ${url}`, 'GITHUB_TRANSIENT_ERROR');
+}
+
+/**
+ * Fetch JSON from GitHub API with bounded retries on rate limits, 5xx, and transient network errors.
+ * @param {string} url
+ * @param {Parameters<typeof fetchJsonResponseWithRetry>[1]} [options]
+ * @returns {Promise<any>}
+ */
+async function fetchJsonWithRetry(url, options = {}) {
+  const { data } = await fetchJsonResponseWithRetry(url, options);
+  return data;
+}
+
+/**
+ * Fetch paginated JSON arrays following RFC 5988 Link rel="next" headers up to maxPages.
+ * @param {string} initialUrl
+ * @param {Parameters<typeof fetchJsonResponseWithRetry>[1] & { maxPages?: number, stopWhen?: (item: any) => boolean }} [options]
+ * @returns {Promise<any[]>}
+ */
+async function fetchPaginatedJson(initialUrl, options = {}) {
+  const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES);
+  /** @type {any[]} */
+  const items = [];
+  const visited = new Set();
+  /** @type {string | null} */
+  let nextUrl = initialUrl;
+  for (let page = 0; page < maxPages && nextUrl && !visited.has(nextUrl); page += 1) {
+    visited.add(nextUrl);
+    const { data, headers } = await fetchJsonResponseWithRetry(nextUrl, options);
+    if (!Array.isArray(data)) break;
+    for (const item of data) {
+      items.push(item);
+      if (options.stopWhen?.(item)) return items;
+    }
+    nextUrl = parseNextLink(headers?.get?.('link'));
+  }
+  return items;
 }
 
 /** @param {string} owner @param {string} repo @param {string} ref @param {Parameters<typeof fetchJsonWithRetry>[1]} [options] @returns {Promise<string>} */
@@ -390,17 +373,17 @@ async function discoverSingleTag(owner, repo, targetRef, apiOpts) {
 
 /**
  * Discover upstream tags and release metadata from deepseek-ai/deepseek-harness.
- * @param {{ repoUrl?: string, pin: { ref: string, sha: string }, targetRef?: string, token?: string, fetchImpl?: typeof fetch, maxAttempts?: number, baseDelayMs?: number, sleep?: (ms: number) => Promise<void> }} options
+ * @param {{ repoUrl?: string, pin: { ref: string, sha: string }, targetRef?: string, token?: string, fetchImpl?: typeof fetch, maxAttempts?: number, baseDelayMs?: number, maxPages?: number, sleep?: (ms: number) => Promise<void> }} options
  * @returns {Promise<UpstreamCandidate[]>}
  */
 async function discoverUpstreamReleases(options) {
   const { owner, repo } = parseGithubOwnerRepo(options.repoUrl || DEFAULT_REPO);
-  const apiOpts = { token: options.token, fetchImpl: options.fetchImpl, maxAttempts: options.maxAttempts, baseDelayMs: options.baseDelayMs, sleep: options.sleep };
+  const apiOpts = { token: options.token, fetchImpl: options.fetchImpl, maxAttempts: options.maxAttempts, baseDelayMs: options.baseDelayMs, maxPages: options.maxPages, sleep: options.sleep };
   if (options.targetRef) return discoverSingleTag(owner, repo, options.targetRef, apiOpts);
   const base = `https://api.github.com/repos/${owner}/${repo}`;
   const [tags, releases] = await Promise.all([
-    fetchJsonWithRetry(`${base}/tags?per_page=100`, apiOpts),
-    fetchJsonWithRetry(`${base}/releases?per_page=100`, apiOpts),
+    fetchPaginatedJson(`${base}/tags?per_page=100`, apiOpts),
+    fetchPaginatedJson(`${base}/releases?per_page=100`, apiOpts),
   ]);
   /** @type {Map<string, any>} */
   const releaseByTag = new Map();
@@ -725,33 +708,26 @@ function formatWisleTriageIssue(input) {
 
 /**
  * Create or update an idempotent GitHub Issue for a given upstream tag marker.
- * @param {{
- *   repository: string,
- *   token: string,
- *   marker: string,
- *   title: string,
- *   body: string,
- *   fetchImpl?: typeof fetch,
- *   maxAttempts?: number,
- *   baseDelayMs?: number,
- *   sleep?: (ms: number) => Promise<void>,
- * }} options
+ * @param {{ repository: string, token: string, marker: string, title: string, body: string, fetchImpl?: typeof fetch, maxAttempts?: number, baseDelayMs?: number, maxPages?: number, sleep?: (ms: number) => Promise<void> }} options
  * @returns {Promise<{ action: 'created' | 'updated', number: number, url: string }>}
  */
 async function upsertTriageIssue(options) {
   const { owner, repo } = parseGithubOwnerRepo(options.repository);
-  const apiOpts = {
-    token: options.token,
-    fetchImpl: options.fetchImpl,
-    maxAttempts: options.maxAttempts,
-    baseDelayMs: options.baseDelayMs,
-    sleep: options.sleep,
-  };
+  const apiOpts = { token: options.token, fetchImpl: options.fetchImpl, maxAttempts: options.maxAttempts, baseDelayMs: options.baseDelayMs, sleep: options.sleep };
   const issuesUrl = `https://api.github.com/repos/${owner}/${repo}/issues`;
-  const existing = await fetchJsonWithRetry(`${issuesUrl}?state=all&per_page=100`, apiOpts);
-  const matched = Array.isArray(existing)
-    ? existing.find((issue) => !issue.pull_request && typeof issue.body === 'string' && issue.body.includes(options.marker))
-    : null;
+  /** @type {any} */
+  let matched = null;
+  await fetchPaginatedJson(`${issuesUrl}?state=all&per_page=100`, {
+    ...apiOpts,
+    maxPages: options.maxPages,
+    stopWhen: (issue) => {
+      if (!issue?.pull_request && typeof issue?.body === 'string' && issue.body.includes(options.marker)) {
+        matched = issue;
+        return true;
+      }
+      return false;
+    },
+  });
   if (matched) {
     const updated = await fetchJsonWithRetry(`${issuesUrl}/${matched.number}`, {
       ...apiOpts,

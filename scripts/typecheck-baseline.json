@@ -4471,8 +4471,7 @@
         "Variable 'activeManager' implicitly has an 'any' type.": 2,
         "Variable 'hitRects' implicitly has an 'any[]' type.": 1,
         "Variable 'pendingPersonality' implicitly has an 'any' type.": 5,
-        "Variable 'roamRect' implicitly has an 'any' type.": 1,
-        "Variable 'surfaceWatch' implicitly has an 'any[]' type.": 2
+        "Variable 'roamRect' implicitly has an 'any' type.": 1
       },
       "TS7006": {
         "Parameter '_e' implicitly has an 'any' type.": 3,
@@ -4486,29 +4485,23 @@
         "Parameter 'e' implicitly has an 'any' type.": 1,
         "Parameter 'enabled' implicitly has an 'any' type.": 1,
         "Parameter 'endpoint' implicitly has an 'any' type.": 1,
-        "Parameter 'ev' implicitly has an 'any' type.": 2,
+        "Parameter 'ev' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 2,
-        "Parameter 'eventName' implicitly has an 'any' type.": 1,
         "Parameter 'kind' implicitly has an 'any' type.": 1,
         "Parameter 'level' implicitly has an 'any' type.": 1,
         "Parameter 'message' implicitly has an 'any' type.": 1,
         "Parameter 'msg' implicitly has an 'any' type.": 1,
         "Parameter 'names' implicitly has an 'any' type.": 1,
         "Parameter 'next' implicitly has an 'any' type.": 3,
-        "Parameter 'onPause' implicitly has an 'any' type.": 1,
-        "Parameter 'onWake' implicitly has an 'any' type.": 1,
         "Parameter 'pad' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 11,
         "Parameter 'point' implicitly has an 'any' type.": 2,
-        "Parameter 'powerMonitor' implicitly has an 'any' type.": 1,
         "Parameter 'r' implicitly has an 'any' type.": 1,
         "Parameter 'regions' implicitly has an 'any' type.": 2,
         "Parameter 'rendererFile' implicitly has an 'any' type.": 1,
         "Parameter 'request' implicitly has an 'any' type.": 2,
         "Parameter 's' implicitly has an 'any' type.": 2,
         "Parameter 'snap' implicitly has an 'any' type.": 1,
-        "Parameter 'surfaceWatch' implicitly has an 'any' type.": 1,
-        "Parameter 'target' implicitly has an 'any' type.": 1,
         "Parameter 'url' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 3,
         "Parameter 'workArea' implicitly has an 'any' type.": 1,
@@ -4519,8 +4512,7 @@
         "Variable 'activeManager' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'hitRects' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
         "Variable 'pendingPersonality' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'roamRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'surfaceWatch' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
+        "Variable 'roamRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ feedToken: { satiety: number; mood: number; affection: number; }; play: { satiety: number; mood: number; affection: number; }; pat: { mood: number; affection: number; }; tease: { mood: number; affection: number; }; ... <n> more ...; fileEat: { ...; }; }'.": 1,
@@ -7955,7 +7947,6 @@
         "Property '_nextChat' does not exist on type '(now: any) => void'.": 4,
         "Property '_nextFlourish' does not exist on type '(now: any) => void'.": 4,
         "Property '_nextZzz' does not exist on type '(now: any) => void'.": 3,
-        "Property '_rigName' does not exist on type '(now: any) => void'.": 2,
         "Property 'box' does not exist on type 'never'.": 1,
         "Property 'char_bbox' does not exist on type 'never'.": 2,
         "Property 'until' does not exist on type '() => void'.": 2
@@ -7973,7 +7964,6 @@
       "TS7005": {
         "Variable 'action' implicitly has an 'any' type.": 5,
         "Variable 'bubble' implicitly has an 'any' type.": 3,
-        "Variable 'charRect' implicitly has an 'any' type.": 4,
         "Variable 'come' implicitly has an 'any' type.": 8,
         "Variable 'feed' implicitly has an 'any' type.": 8,
         "Variable 'homeRect' implicitly has an 'any' type.": 2,
@@ -8107,7 +8097,6 @@
         "Variable 'chatFlatModels' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
         "Variable 'chatGroups' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
         "Variable 'chatLog' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'chatPickerRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'chatTypingEl' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       },
       "TS7053": {
@@ -8139,8 +8128,6 @@
         "Variable 'action' implicitly has an 'any' type.": 2,
         "Variable 'bubble' implicitly has an 'any' type.": 3,
         "Variable 'bubbleCloseRect' implicitly has an 'any' type.": 1,
-        "Variable 'charRect' implicitly has an 'any' type.": 9,
-        "Variable 'chatPickerRect' implicitly has an 'any' type.": 3,
         "Variable 'come' implicitly has an 'any' type.": 2,
         "Variable 'downClient' implicitly has an 'any' type.": 1,
         "Variable 'dragTrail' implicitly has an 'any[]' type.": 3,
@@ -8150,7 +8137,6 @@
         "Variable 'homeRect' implicitly has an 'any' type.": 1,
         "Variable 'lastBubbleRect' implicitly has an 'any' type.": 3,
         "Variable 'lastFeedRect' implicitly has an 'any' type.": 1,
-        "Variable 'lastPaintRect' implicitly has an 'any' type.": 1,
         "Variable 'lastPanelRect' implicitly has an 'any' type.": 1,
         "Variable 'lastParticleRect' implicitly has an 'any' type.": 1,
         "Variable 'panel' implicitly has an 'any' type.": 5,
@@ -8280,7 +8266,6 @@
         "Variable 'inferCeilingOverride' implicitly has an 'any' type.": 3,
         "Variable 'lastBubbleRect' implicitly has an 'any' type.": 2,
         "Variable 'lastFeedRect' implicitly has an 'any' type.": 2,
-        "Variable 'lastPaintRect' implicitly has an 'any' type.": 2,
         "Variable 'lastPanelRect' implicitly has an 'any' type.": 2,
         "Variable 'lastParticleRect' implicitly has an 'any' type.": 2,
         "Variable 'lastRigRect' implicitly has an 'any' type.": 1,
@@ -8297,7 +8282,6 @@
         "Variable 'inferCeilingOverride' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'lastBubbleRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'lastFeedRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'lastPaintRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'lastPanelRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'lastParticleRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'lastRigRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -8377,7 +8361,7 @@
       },
       "TS2304": {
         "Cannot find name 'Anime4KJS'.": 4,
-        "Cannot find name 'GPUBufferUsage'.": 6,
+        "Cannot find name 'GPUBufferUsage'.": 2,
         "Cannot find name 'GPUMapMode'.": 1,
         "Cannot find name 'ort'.": 13
       },
@@ -8392,18 +8376,14 @@
         "The left-hand side of an arithmetic operation must be of type 'any', 'number', 'bigint' or an enum type.": 1
       },
       "TS7005": {
-        "Variable 'charRect' implicitly has an 'any' type.": 2,
-        "Variable 'gpuPixels' implicitly has an 'any' type.": 1,
         "Variable 'imageTensor' implicitly has an 'any' type.": 2,
         "Variable 'outCanvas' implicitly has an 'any' type.": 2,
         "Variable 'outCtx' implicitly has an 'any' type.": 1,
-        "Variable 'outImage' implicitly has an 'any' type.": 5,
+        "Variable 'outImage' implicitly has an 'any' type.": 4,
         "Variable 'poseCpuTensor' implicitly has an 'any' type.": 1,
         "Variable 'poseGpuBuffer' implicitly has an 'any' type.": 1,
         "Variable 'poseTensor' implicitly has an 'any' type.": 1,
         "Variable 'session' implicitly has an 'any' type.": 1,
-        "Variable 'srBlur' implicitly has an 'any' type.": 2,
-        "Variable 'srCrop' implicitly has an 'any' type.": 2,
         "Variable 'srEnabledOverride' implicitly has an 'any' type.": 1,
         "Variable 'srGL' implicitly has an 'any' type.": 1,
         "Variable 'srOut' implicitly has an 'any' type.": 5,
@@ -8414,13 +8394,10 @@
         "Parameter 'out' implicitly has an 'any' type.": 1
       },
       "TS7034": {
-        "Variable 'gpuPixels' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'outCanvas' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'outCtx' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'outImage' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'poseCpuTensor' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'srBlur' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'srCrop' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'srGL' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'srOut' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'srUp' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -8447,7 +8424,6 @@
       "TS7005": {
         "Variable 'bubble' implicitly has an 'any' type.": 4,
         "Variable 'bubbleQueue' implicitly has an 'any[]' type.": 1,
-        "Variable 'charRect' implicitly has an 'any' type.": 1,
         "Variable 'come' implicitly has an 'any' type.": 1,
         "Variable 'feed' implicitly has an 'any' type.": 1,
         "Variable 'panel' implicitly has an 'any' type.": 3
@@ -8478,7 +8454,6 @@
         "Parameter 'values' implicitly has an 'any' type.": 1
       },
       "TS7034": {
-        "Variable 'charRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'downClient' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'grabOffset' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'homeRect' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -8499,7 +8474,6 @@
       },
       "TS2339": {
         "Property '__dshdPetDiag' does not exist on type 'Window & typeof globalThis'.": 1,
-        "Property '_bk' does not exist on type '(now: any) => void'.": 2,
         "Property 'image' does not exist on type '{ text: string; until: number; priority: number; pinned: boolean; }'.": 1
       },
       "TS2554": {
@@ -8508,7 +8482,6 @@
       },
       "TS7005": {
         "Variable 'action' implicitly has an 'any' type.": 4,
-        "Variable 'charRect' implicitly has an 'any' type.": 1,
         "Variable 'come' implicitly has an 'any' type.": 5,
         "Variable 'feed' implicitly has an 'any' type.": 6,
         "Variable 'growth' implicitly has an 'any' type.": 1,
