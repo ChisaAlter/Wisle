@@ -59,6 +59,31 @@ function readFontSize(name: string, fallback: number, el?: HTMLElement | null): 
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
+function resolveSurfaceColor(names: readonly string[], fallback: string, el?: HTMLElement | null): string {
+  if (el !== undefined && el !== null && typeof document !== 'undefined') {
+    for (const name of names) {
+      const probe = document.createElement('span')
+      probe.style.backgroundColor = `var(${name})`
+      el.appendChild(probe)
+      const computed = getComputedStyle(probe).backgroundColor.trim()
+      probe.remove()
+      if (
+        computed !== ''
+        && computed !== 'transparent'
+        && computed !== 'rgba(0, 0, 0, 0)'
+        && !computed.includes('var(')
+      ) {
+        return computed
+      }
+    }
+  }
+  for (const name of names) {
+    const raw = readToken(name, '', el)
+    if (raw !== '' && !raw.includes('var(') && !raw.includes('color-mix(')) return raw
+  }
+  return fallback
+}
+
 /** Resolve the host accent and label colors for ECharts theming. */
 function themeColors(el?: HTMLElement | null): {
   accent: string
@@ -66,18 +91,24 @@ function themeColors(el?: HTMLElement | null): {
   labelSecondary: string
   labelTertiary: string
   border: string
+  borderL3: string
   bgLayer1: string
+  tooltipBg: string
   fontData: number
   fontMeta: number
   fontDisplay: number
 } {
+  const border = readToken('--dsw-alias-border-l1', 'rgba(255,255,255,0.12)', el)
+  const bgLayer1 = readToken('--dsw-alias-bg-layer-1', '#1a1a1e', el)
   return {
     accent: readToken('--dsw-alias-state-business-primary', '#4f8ef7', el),
     labelPrimary: readToken('--dsw-alias-label-primary', '#e6e6e6', el),
     labelSecondary: readToken('--dsw-alias-label-secondary', '#a0a0a0', el),
     labelTertiary: readToken('--dsw-alias-label-tertiary', '#6b6b6b', el),
-    border: readToken('--dsw-alias-border-l1', 'rgba(255,255,255,0.12)', el),
-    bgLayer1: readToken('--dsw-alias-bg-layer-1', '#1a1a1e', el),
+    border,
+    borderL3: resolveSurfaceColor(['--dsw-alias-border-l3', '--dsw-alias-border-l2'], border, el),
+    bgLayer1,
+    tooltipBg: resolveSurfaceColor(['--dsw-specific-menu', '--dsw-alias-bg-layer-3'], bgLayer1, el),
     // The --dsl-g-* scale is declared on the .block/.panel roots; the chart
     // container inherits it. Detached renders fall back to these literals.
     fontData: readFontSize('--dsl-g-font-data', 12, el),
@@ -100,7 +131,7 @@ function themeKey(el?: HTMLElement | null): string {
     : getComputedStyle(document.body).getPropertyValue('--dsh-content-font-size').trim()
   return [
     t.accent, t.labelPrimary, t.labelSecondary, t.labelTertiary,
-    t.border, t.bgLayer1,
+    t.border, t.borderL3, t.bgLayer1, t.tooltipBg,
     String(t.fontData), String(t.fontMeta), String(t.fontDisplay),
     contentFontSize,
     ...palette,
@@ -129,8 +160,9 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
   // must never reach the HTML parser.
   const tt = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
     renderMode: 'richText',
-    backgroundColor: t.bgLayer1,
-    borderColor: t.border,
+    backgroundColor: t.tooltipBg,
+    borderColor: t.borderL3,
+    borderWidth: 0.5,
     textStyle: { color: t.labelPrimary, fontSize: t.fontData * 14 / 12 },
     ...extra,
   })
@@ -502,16 +534,38 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [engine, report])
 
-  // Resize observer: keep the chart responsive.
+  // Resize observer: debounce chart.resize() on animation frames and cancel on teardown.
   useEffect(() => {
     if (status !== 'ready') return
     const el = ref.current
     if (el === null) return
+    let rafId = 0
+    let active = true
     const ro = new ResizeObserver(() => {
-      try { instanceRef.current?.resize() } catch (error) { fail(error) }
+      if (!active) return
+      if (rafId !== 0 && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+      if (typeof requestAnimationFrame !== 'function') {
+        try { instanceRef.current?.resize() } catch (error) { fail(error) }
+        return
+      }
+      rafId = requestAnimationFrame(() => {
+        rafId = 0
+        if (!active) return
+        try { instanceRef.current?.resize() } catch (error) { fail(error) }
+      })
     })
     ro.observe(el)
-    return () => { ro.disconnect() }
+    return () => {
+      active = false
+      if (rafId !== 0 && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(rafId)
+        rafId = 0
+      }
+      ro.disconnect()
+    }
   }, [status])
 
   // Apply the latest node once after engine creation or an explicit spec
