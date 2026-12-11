@@ -440,6 +440,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:preview-state-change', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:preview-recording-frame', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:open-preview-url', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:open-workbench-file', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Keyboard shortcuts (harness-owned per sender) ----------------------------------
   { channel: 'shell:shortcuts-get', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
@@ -459,6 +460,26 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:browser-release', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
     validate: prependAuth(firstArg) },
   { channel: 'shell:browser-open-requested', kind: 'event', roles: HARNESS_ONLY },
+
+  // --- File actions, native file drag, device info, and locale (harness-owned) --------
+  { channel: 'shell:file-save', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredObject) },
+  { channel: 'shell:clipboard-image-read', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+  { channel: 'shell:file-drag-prepare', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth((args) => {
+      if (!isPlainObject(args[0])) throw new TypeError('Invalid file drag source');
+      if (typeof args[1] !== 'string' || args[1].length === 0 || args[1].length > 128) {
+        throw new TypeError('Invalid file preparation identity');
+      }
+      return [args[0], args[1]];
+    }) },
+  { channel: 'shell:file-drag-cancel', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+  { channel: 'shell:file-drag-start', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+  { channel: 'shell:file-drag-release', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
 
   // --- Embedded platform doc (own contents.ipc surface + harness callers) --------------
   // `dsh-platform:bootstrap` rides ipcRenderer.sendSync, which hits ipcMain.on;
@@ -482,6 +503,9 @@ const IPC_CONTRACT = Object.freeze([
   // --- File preview window ------------------------------------------------------------
   { channel: 'shell:file-preview-state', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
     authorize: OWNED, validate: noArgs },
+  { channel: 'shell:file-preview-open-in-workbench', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
+    authorize: OWNED, validate: noArgs },
+  { channel: 'shell:file-preview-update', kind: 'event', roles: [SURFACES.FILE_PREVIEW] },
 
   // --- Welcome window ------------------------------------------------------------------
   // `dsh-welcome:locale` rides ipcRenderer.sendSync, which hits ipcMain.on;

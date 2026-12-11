@@ -255,13 +255,13 @@ function createCloudRuntime(options) {
         matchedUserId: activeSession ? activeSession.userId : null,
       };
     }
-    const evaluated = deviceStore.getDeviceState({
+    const { deviceSecret: _omit, ...publicState } = deviceStore.getDeviceState({
       serverOrigin: activeSession ? activeSession.serverOrigin : serverConfig.serverOrigin,
       spaceId: activeSpaceId,
       currentUserId: activeSession ? activeSession.userId : null,
       clientVersion,
+      includeSecret: false,
     });
-    const { deviceSecret: _omit, ...publicState } = evaluated;
     return publicState;
   }
 

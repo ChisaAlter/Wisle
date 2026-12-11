@@ -157,6 +157,7 @@ export const RPC_METHODS = Object.freeze({
   DELETE: 'bots.delete',
   ROSTER: 'bots.roster',
   AGENT_CHOICES: 'bots.agentChoices',
+  WORKER_AGENTS: 'bots.workerAgents',
   AVATAR_UPLOAD: 'bots.avatar.upload',
   AVATAR_READ: 'bots.avatar.read',
   SKILL_PROJECTS_SCAN: 'bots.skillProjects.scan',

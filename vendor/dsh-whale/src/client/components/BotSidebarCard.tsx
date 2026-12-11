@@ -8,9 +8,9 @@ import {
   useRef,
   useState,
   type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent,
 } from 'react';
-import { createPortal } from 'react-dom';
 import {
   botChatFoldKey,
   botFoldLiveStatus,
@@ -33,14 +33,17 @@ import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { BotHoverCard } from './BotHoverCard';
 import { BotSubChatList } from './BotSubChatList';
-import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
+import { AccessibleMenu, SplitRow } from './Primitives';
 import {
   IconBell,
   IconBellOff,
+  IconChevronDown,
+  IconChevronUp,
   IconCopy,
   IconEdit,
   IconEye,
   IconEyeOff,
+  IconMoreHorizontal,
   IconPause,
   IconPlay,
   IconSettings,
@@ -64,6 +67,10 @@ export interface BotSidebarCardProps {
   collapsed: boolean;
   hideSleepingWorkers: boolean;
   manualSort: boolean;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
   searchMatch?: BotCardSearchMatch | null;
   dragging?: boolean;
   dropPosition?: 'before' | 'after' | null;
@@ -91,37 +98,50 @@ export function BotContextMenu({
   bot,
   position,
   triggerRef,
+  contextTriggerRef,
+  manualSort = false,
+  canMoveUp = false,
+  canMoveDown = false,
+  onMoveUp,
+  onMoveDown,
   onClose,
   onStartRename,
 }: {
   bot: BotRecord;
   position: { x: number; y: number };
   triggerRef?: { current: HTMLElement | null };
+  contextTriggerRef?: { current: HTMLElement | null };
+  manualSort?: boolean;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
   onClose: () => void;
   onStartRename?: () => void;
 }) {
   const { locale, tr } = useBotsLocale();
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useAnchoredPopoverDismiss({
-    open: true,
-    popoverRef: menuRef,
-    contextTriggerRef: triggerRef,
-    onClose,
-  });
+  const zh = locale === 'zh-CN';
 
   if (typeof document === 'undefined') {
     return null;
   }
 
   const left = Math.max(8, Math.min(position.x, window.innerWidth - 210));
-  const top = Math.max(8, Math.min(position.y, window.innerHeight - 280));
+  const top = Math.max(8, Math.min(position.y, window.innerHeight - (manualSort ? 340 : 280)));
   const hasUnreadSignal = Boolean(bot.unread) || bot.dotState === 'failed' || (bot.upNextCount ?? 0) > 0;
 
-  return createPortal(
-    <div ref={menuRef} className="dsh-bots-popover" style={{ left, top }}>
+  return (
+    <AccessibleMenu
+      open
+      onClose={onClose}
+      ariaLabel={zh ? `${bot.name} 操作菜单` : `${bot.name} actions`}
+      triggerRef={triggerRef}
+      contextTriggerRef={contextTriggerRef ?? triggerRef}
+      style={{ left, top }}
+    >
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         onClick={() => {
           onClose();
@@ -138,6 +158,7 @@ export function BotContextMenu({
       </button>
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         onClick={() => {
           onClose();
@@ -149,6 +170,7 @@ export function BotContextMenu({
       </button>
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         onClick={() => {
           onClose();
@@ -160,6 +182,7 @@ export function BotContextMenu({
       </button>
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         onClick={() => {
           onClose();
@@ -169,9 +192,41 @@ export function BotContextMenu({
         {bot.muted ? <IconBell size={14} /> : <IconBellOff size={14} />}
         <span>{bot.muted ? tr('bots.row.unmute', 'Unmute notifications') : tr('bots.row.mute', 'Mute notifications')}</span>
       </button>
-      <div className="dsh-bots-menu-sep" />
+      {manualSort && (
+        <>
+          <div className="dsh-bots-menu-sep" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className="dsh-bots-menu-item"
+            disabled={!canMoveUp}
+            onClick={() => {
+              onClose();
+              onMoveUp?.();
+            }}
+          >
+            <IconChevronUp size={14} />
+            <span>{tr('bots.row.moveUp', zh ? '上移' : 'Move up')}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="dsh-bots-menu-item"
+            disabled={!canMoveDown}
+            onClick={() => {
+              onClose();
+              onMoveDown?.();
+            }}
+          >
+            <IconChevronDown size={14} />
+            <span>{tr('bots.row.moveDown', zh ? '下移' : 'Move down')}</span>
+          </button>
+        </>
+      )}
+      <div className="dsh-bots-menu-sep" role="separator" />
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         disabled={!bot.homePath}
         onClick={() => {
@@ -180,7 +235,7 @@ export function BotContextMenu({
             void botsStore.copyToClipboard(bot.homePath).then((ok) => {
               if (ok) {
                 botsStore.pushToast({
-                  message: locale === 'zh-CN' ? '已复制队友路径' : 'Copied bot path',
+                  message: zh ? '已复制队友路径' : 'Copied bot path',
                   tone: 'success',
                 }, 2500);
               }
@@ -193,6 +248,7 @@ export function BotContextMenu({
       </button>
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         onClick={() => {
           onClose();
@@ -206,9 +262,10 @@ export function BotContextMenu({
         {hasUnreadSignal ? <IconEye size={14} /> : <IconEyeOff size={14} />}
         <span>{hasUnreadSignal ? tr('bots.row.markRead', 'Mark Read') : tr('bots.row.markUnread', 'Mark Unread')}</span>
       </button>
-      <div className="dsh-bots-menu-sep" />
+      <div className="dsh-bots-menu-sep" role="separator" />
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         data-danger="true"
         onClick={() => {
@@ -219,8 +276,7 @@ export function BotContextMenu({
         <IconTrash size={14} />
         <span>{tr('bots.row.delete', 'Delete bot')}</span>
       </button>
-    </div>,
-    document.body,
+    </AccessibleMenu>
   );
 }
 
@@ -230,6 +286,10 @@ export function BotSidebarCard({
   collapsed,
   hideSleepingWorkers,
   manualSort,
+  canMoveUp = false,
+  canMoveDown = false,
+  onMoveUp,
+  onMoveDown,
   searchMatch,
   dragging,
   dropPosition,
@@ -239,6 +299,7 @@ export function BotSidebarCard({
   onDragEnd,
 }: BotSidebarCardProps) {
   const { locale, tr } = useBotsLocale();
+  const zh = locale === 'zh-CN';
   const activeBotId = useBotsState((state) => state.activeBotId);
   const activeGroupId = useBotsState((state) => state.activeGroupId);
   const activeSessionId = useBotsState((state) => state.activeSessionId);
@@ -248,6 +309,9 @@ export function BotSidebarCard({
   const chatTree = useBotsState((state) => state.chatsByBot[bot.id]);
 
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const menuTriggerRef = useRef<HTMLElement | null>(null);
   const openHoverTimer = useRef<number | null>(null);
   const closeHoverTimer = useRef<number | null>(null);
 
@@ -371,7 +435,23 @@ export function BotSidebarCard({
     event.stopPropagation();
     clearHoverTimers();
     setHoverRect(null);
+    menuTriggerRef.current = primaryBtnRef.current ?? cardRef.current;
     setMenuPos({ x: event.clientX, y: event.clientY });
+  };
+
+  const handlePrimaryKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!manualSort || renaming || !event.altKey) {
+      return;
+    }
+    if (event.key === 'ArrowUp' && canMoveUp && onMoveUp) {
+      event.preventDefault();
+      event.stopPropagation();
+      onMoveUp();
+    } else if (event.key === 'ArrowDown' && canMoveDown && onMoveDown) {
+      event.preventDefault();
+      event.stopPropagation();
+      onMoveDown();
+    }
   };
 
   const isActive = activeBotId === bot.id && !activeGroupId;
@@ -435,7 +515,7 @@ export function BotSidebarCard({
       onDragOver={(e) => onDragOverCard?.(bot.id, e)}
       onDrop={(e) => onDropCard?.(bot.id, e)}
     >
-      <div
+      <SplitRow
         ref={cardRef}
         className="dsh-bots-card"
         draggable={manualSort && !renaming}
@@ -445,14 +525,115 @@ export function BotSidebarCard({
         data-has-active-child={hasActiveChild ? 'true' : 'false'}
         data-unread={bot.unread ? 'true' : 'false'}
         data-dimmed={bot.paused || bot.disconnected ? 'true' : 'false'}
-        onClick={() => {
+        data-menu-open={menuPos ? 'true' : 'false'}
+        primaryRef={primaryBtnRef}
+        primaryInteractive={!renaming}
+        primaryAriaCurrent={parentActive ? 'page' : undefined}
+        onPrimaryClick={() => {
           if (!renaming) {
             void botsStore.openBotHome(bot.id);
           }
         }}
+        onPrimaryKeyDown={handlePrimaryKeyDown}
         onContextMenu={handleContextMenu}
         onMouseEnter={scheduleHoverOpen}
         onMouseLeave={scheduleHoverClose}
+        trailing={!renaming ? (
+          <div className="dsh-bots-card-actions">
+            {(bot.upNextCount ?? 0) > 0 && (
+              <button
+                type="button"
+                className="dsh-bots-upnext-pill"
+                title={tr('bots.upNext.title', 'Up next')}
+                aria-label={`${tr('bots.upNext.title', 'Up next')}: ${bot.upNextCount}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void botsStore.markUpNextSeen(bot.id);
+                  void botsStore.openBotHome(bot.id).finally(() => {
+                    if (botsStore.getState().activeBotId === bot.id) {
+                      botsStore.setRightPanelTab('home', bot.id);
+                    }
+                  });
+                }}
+              >
+                {bot.upNextCount}
+              </button>
+            )}
+            {manualSort && (
+              <span className="dsh-bots-card-reorder-group">
+                <button
+                  type="button"
+                  className="dsh-bots-icon-btn dsh-bots-icon-btn-sm"
+                  data-dsh-bots-reorder="up"
+                  disabled={!canMoveUp}
+                  aria-label={zh ? `将 ${bot.name} 上移` : `Move ${bot.name} up`}
+                  title={zh ? '上移 (Alt+↑)' : 'Move up (Alt+Up)'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMoveUp?.();
+                  }}
+                >
+                  <IconChevronUp size={12} />
+                </button>
+                <button
+                  type="button"
+                  className="dsh-bots-icon-btn dsh-bots-icon-btn-sm"
+                  data-dsh-bots-reorder="down"
+                  disabled={!canMoveDown}
+                  aria-label={zh ? `将 ${bot.name} 下移` : `Move ${bot.name} down`}
+                  title={zh ? '下移 (Alt+↓)' : 'Move down (Alt+Down)'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onMoveDown?.();
+                  }}
+                >
+                  <IconChevronDown size={12} />
+                </button>
+              </span>
+            )}
+            <button
+              ref={moreBtnRef}
+              type="button"
+              className="dsh-bots-icon-btn dsh-bots-icon-btn-sm dsh-bots-card-more-btn"
+              aria-label={zh ? `${bot.name} 更多操作` : `${bot.name} actions`}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(menuPos)}
+              onClick={(e) => {
+                e.stopPropagation();
+                clearHoverTimers();
+                setHoverRect(null);
+                if (menuPos) {
+                  setMenuPos(null);
+                  return;
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                menuTriggerRef.current = e.currentTarget;
+                setMenuPos({ x: rect.left, y: rect.bottom + 4 });
+              }}
+            >
+              <IconMoreHorizontal size={13} />
+            </button>
+            {hasSubChats && (
+              <button
+                type="button"
+                className="dsh-bots-card-fold-btn"
+                data-collapsed={collapsed ? 'true' : 'false'}
+                data-has-signal={foldSignal ? 'true' : 'false'}
+                aria-expanded={!collapsed}
+                aria-label={collapsed ? 'Expand chats' : 'Collapse chats'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  botsStore.toggleBotCollapsed(bot.id);
+                }}
+              >
+                <BotChevron open={!collapsed} size={14} />
+                {foldSignal && (
+                  <span className="dsh-bots-fold-dot" data-signal={foldSignal} />
+                )}
+              </button>
+            )}
+          </div>
+        ) : undefined}
       >
         <BotAvatar
           botId={bot.id}
@@ -521,47 +702,9 @@ export function BotSidebarCard({
                 lineText
               )}
             </span>
-            {(bot.upNextCount ?? 0) > 0 && (
-              <button
-                type="button"
-                className="dsh-bots-upnext-pill"
-                title={tr('bots.upNext.title', 'Up next')}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void botsStore.markUpNextSeen(bot.id);
-                  void botsStore.openBotHome(bot.id).finally(() => {
-                    if (botsStore.getState().activeBotId === bot.id) {
-                      botsStore.setRightPanelTab('home', bot.id);
-                    }
-                  });
-                }}
-              >
-                {bot.upNextCount}
-              </button>
-            )}
           </div>
         </div>
-
-        {hasSubChats && (
-          <button
-            type="button"
-            className="dsh-bots-card-fold-btn"
-            data-collapsed={collapsed ? 'true' : 'false'}
-            data-has-signal={foldSignal ? 'true' : 'false'}
-            aria-expanded={!collapsed}
-            aria-label={collapsed ? 'Expand chats' : 'Collapse chats'}
-            onClick={(e) => {
-              e.stopPropagation();
-              botsStore.toggleBotCollapsed(bot.id);
-            }}
-          >
-            <BotChevron open={!collapsed} size={14} />
-            {foldSignal && (
-              <span className="dsh-bots-fold-dot" data-signal={foldSignal} />
-            )}
-          </button>
-        )}
-      </div>
+      </SplitRow>
 
       <BotDisclosure open={showExpandedTree} className="dsh-bots-sublist-disclosure">
         <BotSubChatList
@@ -575,7 +718,13 @@ export function BotSidebarCard({
         <BotContextMenu
           bot={bot}
           position={menuPos}
-          triggerRef={cardRef}
+          triggerRef={menuTriggerRef}
+          contextTriggerRef={cardRef}
+          manualSort={manualSort}
+          canMoveUp={canMoveUp}
+          canMoveDown={canMoveDown}
+          onMoveUp={onMoveUp}
+          onMoveDown={onMoveDown}
           onClose={() => setMenuPos(null)}
           onStartRename={() => setRenaming(true)}
         />
