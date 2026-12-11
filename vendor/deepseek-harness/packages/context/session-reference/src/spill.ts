@@ -1,5 +1,6 @@
 /** Full projected transcripts and model-visible spill outcomes for bounded reference previews. */
 
+import { defaultSecretRedactor } from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SaveTextSpill, SpillRef, SpillStore } from '@deepseek-ai/dsh-spill'
 import type { ReferencedSessionData, ReferenceRetentionStats } from './projection.ts'
@@ -31,11 +32,15 @@ export async function prepareReferenceOmission(
   if (store === undefined) {
     fullSnapshot = { status: 'unavailable', reason: 'storage-not-configured' }
   } else {
+    const sanitized = sanitizeReferencedSessionData(source.fullData)
+    if (sanitized === undefined) {
+      return omission(source, { status: 'unavailable', reason: 'save-failed' })
+    }
     const request: SaveTextSpill = {
       owner: { sessionId: ownerId },
-      source: { kind: 'session-reference', sessionId: source.fullData.sessionId, label: source.fullData.label },
+      source: { kind: 'session-reference', sessionId: sanitized.sessionId, label: sanitized.label },
       suggestedName: `session-reference-${inputIndex + 1}.txt`,
-      content: renderTranscript(source.fullData, source.capturedFormatVersion),
+      content: renderTranscript(sanitized, source.capturedFormatVersion),
     }
     let saved: SpillRef
     try {
@@ -56,6 +61,31 @@ function omission(source: { fullData: ReferencedSessionData; stats: ReferenceRet
     omittedMessages: source.stats.omittedMessages,
     omittedBytes: source.stats.omittedBytes,
     fullSnapshot,
+  }
+}
+
+/**
+ * Sanitize `label` and every conversation message BEFORE 64-code-point fragmentation
+ * so secrets spanning a 64-character JSON fragment boundary cannot evade redaction.
+ * Returns `undefined` (fail-closed) if redaction fails for any field.
+ */
+function sanitizeReferencedSessionData(data: ReferencedSessionData): ReferencedSessionData | undefined {
+  let safeLabel = data.label
+  if (typeof safeLabel === 'string') {
+    const labelRes = defaultSecretRedactor.redactText(safeLabel, { profile: 'tool-output' })
+    if (!labelRes.ok) return undefined
+    safeLabel = labelRes.text
+  }
+  const safeConversation: ReferencedSessionData['conversation'] = []
+  for (const item of data.conversation) {
+    const textRes = defaultSecretRedactor.redactText(item.text, { profile: 'tool-output' })
+    if (!textRes.ok) return undefined
+    safeConversation.push({ ...item, text: textRes.text })
+  }
+  return {
+    ...data,
+    ...safeLabel === undefined ? {} : { label: safeLabel },
+    conversation: safeConversation,
   }
 }
 

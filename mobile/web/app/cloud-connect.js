@@ -39,6 +39,7 @@ import { mountLinkedServersSection } from '../cloud/cloud-linked-servers-panel.j
 import {
   buildCloudSummaryLabels,
   downloadExportedBundleJson,
+  formatBillingCents,
   openSafeExternalBrowserUrl,
   renderBillingSummarySection,
   renderBundleMigrationSection,
@@ -48,6 +49,7 @@ import {
   renderExternalAuthProvidersBlock,
   renderSignedInCloudCardBody,
 } from '../cloud/cloud-panels.js';
+import { extractSubscription, renderSandboxSpecBlock } from '../cloud/cloud-subscription-panel.js';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { setToast } from './chrome.js?v=20261117-app-split';
 import { cloudDockEl } from './context.js?v=20261117-app-split';
@@ -585,143 +587,143 @@ function renderSignedOutCard(card, { busy = false, onConnect, hasSession = false
   card.append(formWrap);
 }
 
-/**
- * Render Wisle Cloud space switcher, billing quota, and Bundle migration inside Settings -> 连接详情.
- * @param {{
- *   options: HTMLElement,
- *   state: Record<string, any>,
- *   onSwitchSpace?: (spaceId: string) => Promise<void> | void,
- *   onDisconnect?: () => void,
- *   onLogoutAccount?: () => void,
- *   onRefresh?: () => void,
- *   onSessionImported?: (result: Record<string, any>) => Promise<void> | void,
- * }} params
- */
-export function renderCloudDetailsSection({
-  options,
-  state,
-  onSwitchSpace,
-  onDisconnect,
-  onLogoutAccount,
-  onRefresh,
-  onSessionImported,
-}) {
-  const cloud = state.cloud;
-  if (!cloud) return;
-  if (activeCloudRuntime && activeCloudRuntime.paired === cloud) activeCloudRuntime.onRefresh = onRefresh;
-  const session = loadCloudSession(localStorage);
-  const { userLabel, serverLabel, spaceLabel, statusLabel, spaces } = buildCloudSummaryLabels(cloud, session);
-  const settingsUi = { sectionNode, groupNode, hairRow, valueNode, descNode, ghostButton, primaryButton };
+const settingsUi = { sectionNode, groupNode, hairRow, valueNode, descNode, ghostButton, primaryButton };
 
+/** Clear cached cloud billing/linked-server state before signing out. */
+export function resetCloudAccountCache() {
+  resetCloudUiSessionCache();
+}
+
+/**
+ * Shared cloud pane setup: binds live refresh callback, resolves session/labels, and syncs billing cache.
+ * @param {Record<string, any>} state
+ * @param {(() => void) | undefined} onRefresh
+ * @param {{ lazyBilling?: boolean }} [opts]
+ */
+function prepareCloudPane(state, onRefresh, { lazyBilling = false } = {}) {
+  const cloud = state.cloud;
+  if (!cloud) return null;
+  if (activeCloudRuntime && activeCloudRuntime.paired === cloud && onRefresh) activeCloudRuntime.onRefresh = onRefresh;
+  const session = loadCloudSession(localStorage);
+  const labels = buildCloudSummaryLabels(cloud, session);
+  const currentSpaceId = String(cloud.spaceId || '');
+  const getLiveState = () => getLiveCloudState(String(state.cloud?.spaceId || ''));
+  if (session) {
+    if (form.billingKey && form.billingKey !== billingCacheKey(session, currentSpaceId)) resetCloudSpaceUiCache(form);
+    if (!lazyBilling || (!form.billing && !form.billingLoading && !form.billingError)) {
+      void loadBillingSummaryState({ form, session, spaceId: currentSpaceId, getLiveState, onDone: () => onRefresh?.() });
+    }
+  }
+  return { cloud, session, labels, currentSpaceId, getLiveState };
+}
+
+/**
+ * Return concise cloud summary strings for Settings Hub and Connection Details drill-down rows.
+ * @param {Record<string, any>} state
+ * @param {() => void} [onRefresh]
+ * @returns {{ spaceLabel: string, balanceText: string }}
+ */
+export function getCloudConnectionSummary(state, onRefresh) {
+  const ctx = prepareCloudPane(state, onRefresh, { lazyBilling: true });
+  if (!ctx) return { spaceLabel: '', balanceText: '' };
+  const balanceText = form.billing ? formatBillingCents(form.billing.balanceCents, form.billing.currency) : '';
+  return { spaceLabel: ctx.labels.spaceLabel, balanceText };
+}
+
+/**
+ * Render Settings -> 云端空间 (active space summary, space switcher, and compute size).
+ * @param {{ options: HTMLElement, state: Record<string, any>, onSwitchSpace?: (spaceId: string) => Promise<void> | void, onRefresh?: () => void }} params
+ */
+export function renderCloudSpacesPane({ options, state, onSwitchSpace, onRefresh }) {
+  const ctx = prepareCloudPane(state, onRefresh);
+  if (!ctx) return;
+  const { cloud, session, labels, currentSpaceId, getLiveState } = ctx;
   options.append(sectionNode(
-    'Wisle 账号与云空间',
+    '当前云端空间',
     null,
     groupNode(
-      hairRow('Wisle 账号', '', valueNode(userLabel)),
-      hairRow('服务器', '', valueNode(serverLabel)),
-      hairRow('当前空间', '', valueNode(spaceLabel)),
-      hairRow('权限 / 状态', '', valueNode(statusLabel)),
+      hairRow('空间名称', '', valueNode(labels.spaceLabel)),
+      hairRow('服务器', '', valueNode(labels.serverLabel)),
+      hairRow('权限 / 状态', '', valueNode(labels.statusLabel)),
     ),
   ));
-
-  const switcherGroup = renderCloudSpaceSwitcherGroup({ spaces, activeSpaceId: cloud.spaceId, onSwitchSpace });
+  const switcherGroup = renderCloudSpaceSwitcherGroup({ spaces: labels.spaces, activeSpaceId: cloud.spaceId, onSwitchSpace });
   if (switcherGroup) {
     options.append(sectionNode('切换云端空间', '切换后立即同步目标空间的会话与审批队列。', switcherGroup));
   }
-
-  if (session) {
-    const activeSpace = resolveActiveCloudSpace(spaces, cloud);
-    const currentSpaceId = String(cloud.spaceId || '');
-    const getLiveState = () => getLiveCloudState(String(state.cloud?.spaceId || ''));
-    if (form.billingKey && form.billingKey !== billingCacheKey(session, currentSpaceId)) resetCloudSpaceUiCache(form);
-    void loadBillingSummaryState({ form, session, spaceId: currentSpaceId, getLiveState, onDone: () => onRefresh?.() });
-    renderBillingSummarySection({
-      options,
-      ui: settingsUi,
-      billing: form.billing,
-      loading: form.billingLoading,
-      error: form.billingError,
-      busy: form.bundleBusy,
-      activeSpace,
-      currentUserId: String(session.user?.id || ''),
-      redeemCode: form.redeemCode,
-      redeemBusy: form.redeemBusy,
-      redeemMessage: form.redeemMessage,
-      redeemError: form.redeemError,
-      onRedeemCodeInput: (next) => {
-        form.redeemCode = next;
-        form.redeemError = '';
-        form.redeemMessage = '';
-      },
-      onRedeemSubmit: () => {
-        void runSubscriptionRedeem({ form, session, cloud, spaceId: currentSpaceId, activeSpace, getLiveState, onRefresh, onToast: setToast });
-      },
-      machineSizeBusy: form.machineSizeBusy,
-      machineSizeMessage: form.machineSizeMessage,
-      machineSizeError: form.machineSizeError,
-      onMachineSizeChange: (machineSize) => {
-        void runSpaceSandboxConfigUpdate({ form, session, cloud, spaceId: currentSpaceId, machineSize, getLiveState, onRefresh, onToast: setToast });
-      },
-      onRefresh: () => {
-        void loadBillingSummaryState({ form, session, spaceId: currentSpaceId, force: true, getLiveState, onDone: () => onRefresh?.() });
-      },
-    });
-    renderBundleMigrationSection({
-      options,
-      ui: settingsUi,
-      sessionId: String(state.sessionId || ''),
-      spaceId: String(cloud.spaceId || ''),
-      busy: form.bundleBusy,
-      exportedBundle: form.bundleExported,
-      importText: form.bundleImportText,
-      message: form.bundleMessage,
-      error: form.bundleError,
-      onExport: () => {
-        void runCloudBundleExport({
-          form,
-          session,
-          spaceId: String(cloud.spaceId || ''),
-          sessionId: String(state.sessionId || ''),
-          onRefresh,
-          onDownload: downloadExportedBundleJson,
-          onToast: setToast,
-        });
-      },
-      onDownloadBundle: () => downloadExportedBundleJson(form.bundleExported, String(state.sessionId || '')),
-      onImportTextChange: (next) => {
-        form.bundleImportText = next;
-        form.bundleError = '';
-      },
-      onImportSubmit: () => {
-        void runCloudBundleImport({
-          form,
-          session,
-          spaceId: String(cloud.spaceId || ''),
-          onRefresh,
-          onSessionImported,
-          onToast: setToast,
-        });
-      },
-    });
-    mountLinkedServersSection({
-      options, ui: settingsUi, session, state: form.linkedServers, getLiveState, onRefresh, onToast: setToast,
-      onPrepareSwitch: (prep) => { applyLinkedSwitchForm(form, prep); onDisconnect?.(); },
-    });
+  if (!session) return;
+  const sub = extractSubscription(form.billing);
+  if (sub) {
+    const activeSpace = resolveActiveCloudSpace(labels.spaces, cloud);
+    options.append(sectionNode(
+      '算力规格',
+      '调整当前云端空间的沙箱算力配置。',
+      renderSandboxSpecBlock({
+        ui: settingsUi, sub, activeSpace, busy: form.bundleBusy,
+        machineSizeBusy: form.machineSizeBusy, machineSizeMessage: form.machineSizeMessage, machineSizeError: form.machineSizeError,
+        onMachineSizeChange: (machineSize) => {
+          void runSpaceSandboxConfigUpdate({ form, session, cloud, spaceId: currentSpaceId, machineSize, getLiveState, onRefresh, onToast: setToast });
+        },
+      }),
+    ));
+  } else if (form.billingLoading) {
+    options.append(sectionNode('算力规格', null, descNode('正在加载算力规格信息…', 'row-desc')));
   }
+}
 
-  const disconnectBtn = ghostButton('断开云端连接（保留登录）', () => onDisconnect?.());
-  const logoutBtn = document.createElement('button');
-  logoutBtn.type = 'button';
-  logoutBtn.className = 'danger-btn';
-  logoutBtn.textContent = '退出 Wisle 账号';
-  logoutBtn.addEventListener('click', () => {
-    resetCloudUiSessionCache();
-    onLogoutAccount?.();
+/**
+ * Render Settings -> 账号与账单 (account summary, balance, quota, ledger, redemption code, and compute size).
+ * @param {{ options: HTMLElement, state: Record<string, any>, onRefresh?: () => void }} params
+ */
+export function renderCloudBillingPane({ options, state, onRefresh }) {
+  const ctx = prepareCloudPane(state, onRefresh);
+  if (!ctx) return;
+  const { cloud, session, labels, currentSpaceId, getLiveState } = ctx;
+  options.append(sectionNode(
+    'Wisle 账号',
+    null,
+    groupNode(
+      hairRow('账号', '', valueNode(labels.userLabel)),
+      hairRow('服务器', '', valueNode(labels.serverLabel)),
+      hairRow('当前空间', '', valueNode(labels.spaceLabel)),
+      hairRow('权限 / 状态', '', valueNode(labels.statusLabel)),
+    ),
+  ));
+  if (!session) return;
+  const activeSpace = resolveActiveCloudSpace(labels.spaces, cloud);
+  renderBillingSummarySection({
+    options, ui: settingsUi, billing: form.billing, loading: form.billingLoading, error: form.billingError, busy: form.bundleBusy,
+    activeSpace, currentUserId: String(session.user?.id || ''),
+    redeemCode: form.redeemCode, redeemBusy: form.redeemBusy, redeemMessage: form.redeemMessage, redeemError: form.redeemError,
+    onRedeemCodeInput: (next) => { form.redeemCode = next; form.redeemError = ''; form.redeemMessage = ''; },
+    onRedeemSubmit: () => { void runSubscriptionRedeem({ form, session, cloud, spaceId: currentSpaceId, activeSpace, getLiveState, onRefresh, onToast: setToast }); },
+    machineSizeBusy: form.machineSizeBusy, machineSizeMessage: form.machineSizeMessage, machineSizeError: form.machineSizeError,
+    onMachineSizeChange: (machineSize) => { void runSpaceSandboxConfigUpdate({ form, session, cloud, spaceId: currentSpaceId, machineSize, getLiveState, onRefresh, onToast: setToast }); },
+    onRefresh: () => { void loadBillingSummaryState({ form, session, spaceId: currentSpaceId, force: true, getLiveState, onDone: () => onRefresh?.() }); },
   });
+}
 
-  options.append(sectionNode(null, '退出 Wisle 账号会清除本机保存的 JWT；云端空间会话不受影响。', disconnectBtn));
-  options.append(sectionNode(null, null, logoutBtn));
-  options.append(descNode('云端空间 24/7 在线，不依赖桌面端常驻。', 'row-desc settings-note'));
+/**
+ * Render Settings -> 高级网络与迁移 for cloud mode (session backup and self-hosted servers).
+ * @param {{ options: HTMLElement, state: Record<string, any>, onDisconnect?: () => void, onRefresh?: () => void, onSessionImported?: (result: Record<string, any>) => Promise<void> | void }} params
+ */
+export function renderCloudAdvancedPane({ options, state, onDisconnect, onRefresh, onSessionImported }) {
+  const ctx = prepareCloudPane(state, onRefresh, { lazyBilling: true });
+  if (!ctx?.session) return;
+  const { session, currentSpaceId, getLiveState } = ctx;
+  const sessionId = String(state.sessionId || '');
+  renderBundleMigrationSection({
+    options, ui: settingsUi, sessionId, spaceId: currentSpaceId, busy: form.bundleBusy,
+    exportedBundle: form.bundleExported, importText: form.bundleImportText, message: form.bundleMessage, error: form.bundleError,
+    onExport: () => { void runCloudBundleExport({ form, session, spaceId: currentSpaceId, sessionId, onRefresh, onDownload: downloadExportedBundleJson, onToast: setToast }); },
+    onDownloadBundle: () => downloadExportedBundleJson(form.bundleExported, sessionId),
+    onImportTextChange: (next) => { form.bundleImportText = next; form.bundleError = ''; },
+    onImportSubmit: () => { void runCloudBundleImport({ form, session, spaceId: currentSpaceId, onRefresh, onSessionImported, onToast: setToast }); },
+  });
+  mountLinkedServersSection({
+    options, ui: settingsUi, session, state: form.linkedServers, getLiveState, onRefresh, onToast: setToast,
+    onPrepareSwitch: (prep) => { applyLinkedSwitchForm(form, prep); onDisconnect?.(); },
+  });
 }
 
 /**

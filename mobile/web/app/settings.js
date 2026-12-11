@@ -11,7 +11,7 @@ import { sessionUsage, formatTokens } from '../host/projections.js?v=20261028-mo
 import { applyAppearance, applyComposerPreferences, connectionLabel, operationError, setToast, showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
 import { renderComposer } from './composer.js?v=20261117-app-split';
 import { forceLogout, logoutCloudAccount, onCloudBundleImported, shell, switchCloudSpace } from './connect.js?v=20261117-app-split';
-import { renderConnectionDetailsPane } from './connection-details.js?v=20261117-app-split';
+import { getCloudConnectionSummary, renderAdvancedNetworkPane, renderCloudBillingPane, renderCloudSpacesPane, renderConnectionDetailsPane } from './connection-details.js?v=20261117-app-split';
 import { el, logList, nativeAndroidApp, options, origin, persistPhoneStore, settings, settingsBack, settingsScroll, settingsTitle, state, store } from './context.js?v=20261117-app-split';
 import { renderDialog } from './dialogs.js?v=20261117-app-split';
 import { openFilesPane, renderFilesInto } from './files.js?v=20261117-app-split';
@@ -33,7 +33,7 @@ import { EXT_PANES, extToggle, loadExtensions, openChangesTab, renderDiffInto, r
 
 async function requestHost(name, payload = {}) {
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    showBanner(state.transport === 'cloud' ? '云端空间不能控制电脑窗口；请直接在手机设置中操作' : 'dshd 远程不能控制电脑窗口；请在电脑端操作');
+    showBanner(state.transport === 'cloud' ? '云端空间不能控制电脑窗口；请直接在手机设置中操作' : '远程配对暂不支持控制电脑窗口；请在电脑端操作');
     return;
   }
   try {
@@ -76,6 +76,7 @@ export function openSettings(pane = '') {
   renderSheet(); renderDialog();
   state.settingsOpen = true;
   state.settingsPane = pane;
+  state.settingsParentPane = '';
   state.sessionsOpen = false;
   if (pane === '模型') state.modelPane = null;
   setDrawerOpen(false);
@@ -86,10 +87,15 @@ export function openSettings(pane = '') {
 export function closeSettings() {
   state.settingsOpen = false;
   state.settingsPane = '';
+  state.settingsParentPane = '';
   renderScreen();
 }
 
+/** @type {Record<string, Element[]>} */
 const SETTINGS_ROW_ICON_CHILDREN = {
+  '云端空间': [h('path', { d: 'M6.5 15.5h7.8a3.2 3.2 0 0 0 .5-6.4A4.6 4.6 0 0 0 6 8.2a3.3 3.3 0 0 0 .5 7.3Z' })],
+  '账号与账单': [h('rect', { x: '3', y: '5', width: '14', height: '10', rx: '2' }), h('path', { d: 'M12.5 10h4.5M14.2 10h.01' })],
+  '高级网络与迁移': [h('rect', { x: '7.5', y: '3', width: '5', height: '4', rx: '1' }), h('rect', { x: '3', y: '13', width: '5', height: '4', rx: '1' }), h('rect', { x: '12', y: '13', width: '5', height: '4', rx: '1' }), h('path', { d: 'M10 7v3M5.5 13v-2a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1v2' })],
   '阅读与输入': [h('path', { d: 'M4 14.5 3 17l3.2-1.1A7 7 0 1 0 4 14.5Z' })],
   '会话用量': [h('path', { d: 'M4 16.5V11M8.5 16.5V7M13 16.5V9.5M17 16.5V4' })],
   '权限': [h('path', { d: 'M10 2.5 4 5v4.5c0 3.6 2.6 6.6 6 8 3.4-1.4 6-4.4 6-8V5l-6-2.5Z' })],
@@ -112,15 +118,17 @@ function settingsRowIcon(pane) {
       ...children.map((child) => child.cloneNode(true))));
 }
 
-function openSettingsRow(pane) {
+function openSettingsRow(pane, parentPane = '') {
   if (pane === '模型' || pane === '权限') {
     state.settingsOpen = false;
     state.settingsPane = '';
+    state.settingsParentPane = '';
     renderScreen();
     openPicker(pane === '模型' ? 'model' : 'mode');
     return;
   }
   state.settingsPane = pane;
+  state.settingsParentPane = parentPane;
   if (pane === '工作区') {
     refreshGit();
     if (state.wsTab === 'files') openFilesPane();
@@ -175,12 +183,16 @@ function renderSettingsHub() {
 
   // One card per settings group, no group labels; rows already represented
   // elsewhere (连接详情 / 工作区 / logout) are skipped.
+  const cloudSummary = state.transport === 'cloud' ? getCloudConnectionSummary(state, renderSettings) : null;
   const groups = settingsGroups({
     channel: connectionLabel(),
     accessMode: currentModeState().currentLabel,
     gitLine: gitStatusLine(state.gitStatus),
     scheme: store.scheme,
     usage: usageSummary(),
+    transport: state.transport,
+    spaceName: cloudSummary?.spaceLabel || '',
+    billingHint: cloudSummary?.balanceText ? `余额 ${cloudSummary.balanceText} · 配额与兑换码` : '',
   });
   for (const group of groups) {
     const rows = group.rows.filter((item) => (
@@ -667,13 +679,49 @@ function renderAboutPane() {
   )));
   options.append(descNode(
     isCloud
-      ? '通过 Wisle Bearer JWT 与 TLS 直连云端网关。手机外观与阅读偏好只保存在这台设备。'
-      : '会话内容经 dshd 端到端加密，中继只看到连接元数据。手机外观与阅读偏好只保存在这台设备。',
+      ? '通过加密通道直连云端服务。手机外观与阅读偏好只保存在这台设备。'
+      : '会话内容经端到端加密传输，中继服务器无法查看对话内容。手机外观与阅读偏好只保存在这台设备。',
     'row-desc settings-note',
   ));
 }
 
-const TASK_PANES = new Set(['工作区', '文件', '自动化', 'MCP', '技能', '插件']);
+const TASK_PANES = new Set(['工作区', '文件', '自动化', 'MCP', '技能', '插件', '云端空间', '账号与账单', '高级网络与迁移']);
+
+/** @type {Record<string, () => void>} */
+const PANE_RENDERERS = {
+  '': renderSettingsHub,
+  '外观': renderPhoneAppearance,
+  '阅读与输入': renderReadingPane,
+  '工作区': renderWorkspacePane,
+  '文件': () => renderFilesInto(options),
+  '自动化': () => renderAutomationInto(options),
+  '连接详情': () => renderConnectionDetailsPane({
+    onLogout: logoutDevice,
+    onRefresh: renderSettings,
+    onOpenSubPane: (/** @type {string} */ subPane) => openSettingsRow(subPane, '连接详情'),
+    onLogoutCloudAccount: logoutCloudAccount,
+  }),
+  '云端空间': () => renderCloudSpacesPane({
+    options,
+    state,
+    onSwitchSpace: switchCloudSpace,
+    onRefresh: renderSettings,
+  }),
+  '账号与账单': () => renderCloudBillingPane({
+    options,
+    state,
+    onRefresh: renderSettings,
+  }),
+  '高级网络与迁移': () => renderAdvancedNetworkPane({
+    onDisconnect: logoutDevice,
+    onRefresh: renderSettings,
+    onSessionImported: onCloudBundleImported,
+  }),
+  '权限': renderModePane,
+  '模型': renderModelPane,
+  '会话用量': renderUsagePane,
+  '关于': renderAboutPane,
+};
 
 export function renderSettings() {
   scheduleNavigation();
@@ -688,54 +736,9 @@ export function renderSettings() {
   clearButtonBusy(options);
   options.replaceChildren();
   surfaceBusy(options, false);
-  if (!pane) {
-    renderSettingsHub();
-    return;
-  }
-  if (pane === '外观') {
-    renderPhoneAppearance();
-    return;
-  }
-  if (pane === '阅读与输入') {
-    renderReadingPane();
-    return;
-  }
-  if (pane === '工作区') {
-    renderWorkspacePane();
-    return;
-  }
-  if (pane === '文件') {
-    renderFilesInto(options);
-    return;
-  }
-  if (pane === '自动化') {
-    renderAutomationInto(options);
-    return;
-  }
-  if (pane === '连接详情') {
-    renderConnectionDetailsPane({
-      onLogout: logoutDevice,
-      onRefresh: renderSettings,
-      onSwitchSpace: switchCloudSpace,
-      onLogoutCloudAccount: logoutCloudAccount,
-      onSessionImported: onCloudBundleImported,
-    });
-    return;
-  }
-  if (pane === '权限') {
-    renderModePane();
-    return;
-  }
-  if (pane === '模型') {
-    renderModelPane();
-    return;
-  }
-  if (pane === '会话用量') {
-    renderUsagePane();
-    return;
-  }
-  if (pane === '关于') {
-    renderAboutPane();
+  const renderPane = Object.hasOwn(PANE_RENDERERS, pane) ? PANE_RENDERERS[pane] : null;
+  if (renderPane) {
+    renderPane();
     return;
   }
   const extKind = Object.keys(EXT_PANES).find((kind) => EXT_PANES[kind] === pane);
