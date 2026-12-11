@@ -8602,14 +8602,9 @@
         "Object is possibly 'null'.": 18
       },
       "TS7006": {
-        "Parameter 'bytes' implicitly has an 'any' type.": 1,
-        "Parameter 'id' implicitly has an 'any' type.": 2,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'route' implicitly has an 'any' type.": 1,
+        "Parameter 'id' implicitly has an 'any' type.": 1,
         "Parameter 'state' implicitly has an 'any' type.": 1,
-        "Parameter 'theme' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 1,
-        "Parameter 'view' implicitly has an 'any' type.": 1
+        "Parameter 'theme' implicitly has an 'any' type.": 1
       }
     },
     "src/renderer/update-dialog.js": {
@@ -8649,7 +8644,7 @@
         "Parameter 'isUpdate' implicitly has an 'any' type.": 1,
         "Parameter 'method' implicitly has an 'any' type.": 1,
         "Parameter 'section' implicitly has an 'any' type.": 1,
-        "Parameter 'state' implicitly has an 'any' type.": 7,
+        "Parameter 'state' implicitly has an 'any' type.": 6,
         "Parameter 'theme' implicitly has an 'any' type.": 1,
         "Parameter 'tone' implicitly has an 'any' type.": 1
       },
