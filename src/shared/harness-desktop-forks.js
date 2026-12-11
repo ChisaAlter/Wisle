@@ -7,6 +7,7 @@ const { WAVE2_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave2');
 const { WAVE3_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave3');
 const { WAVE4_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave4');
 const { WAVE5_FORK_FILE_MARKERS, HOST_COMPILED_RUNTIME_MARKERS } = require('./harness-desktop-forks-wave5');
+const { WAVE6_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave6');
 
 const DESKTOP_PACKAGES = [
   { dir: 'packages/experimental/agent-team-profile', name: '@deepseek-ai/dsh-experimental-agent-team-profile' },
@@ -670,6 +671,7 @@ const FORK_FILE_MARKERS = [
   ...WAVE3_FORK_FILE_MARKERS,
   ...WAVE4_FORK_FILE_MARKERS,
   ...WAVE5_FORK_FILE_MARKERS,
+  ...WAVE6_FORK_FILE_MARKERS,
 ];
 
 /**
