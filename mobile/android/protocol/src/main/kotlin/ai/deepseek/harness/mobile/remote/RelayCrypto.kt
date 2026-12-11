@@ -25,18 +25,24 @@ class RelayCrypto(daemonPublicKeyB64: String) {
 
     @Synchronized fun nextExpectedReceiveSeq(): Long = receivedSeq?.let { it + 1L } ?: 0L
 
-    @Synchronized fun encryptToBytesWithSeq(plaintext: String): Pair<Long, ByteArray> {
+    @Synchronized fun encryptBytesToBytesWithSeq(plaintext: ByteArray): Pair<Long, ByteArray> {
         check(sendSeq != -1L) { "加密序号已耗尽" }
         val seq = sendSeq++
         val nonce = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN).put(salt).putLong(seq).array()
-        val encrypted = box.box(plaintext.toByteArray(Charsets.UTF_8), nonce) ?: error("加密失败")
+        val encrypted = box.box(plaintext, nonce) ?: error("加密失败")
         val bundle = ByteArray(nonce.size + encrypted.size)
         System.arraycopy(nonce, 0, bundle, 0, nonce.size)
         System.arraycopy(encrypted, 0, bundle, nonce.size, encrypted.size)
         return seq to bundle
     }
 
+    @Synchronized fun encryptToBytesWithSeq(plaintext: String): Pair<Long, ByteArray> =
+        encryptBytesToBytesWithSeq(plaintext.toByteArray(Charsets.UTF_8))
+
     @Synchronized fun encryptToBytes(plaintext: String): ByteArray = encryptToBytesWithSeq(plaintext).second
+
+    @Synchronized fun encryptBytes(plaintext: ByteArray): String =
+        Base64.getEncoder().encodeToString(encryptBytesToBytesWithSeq(plaintext).second)
 
     @Synchronized fun encryptWithPlannedSeq(buildPlaintext: (Long) -> String): Pair<Long, String> {
         check(sendSeq != -1L) { "加密序号已耗尽" }
@@ -50,7 +56,7 @@ class RelayCrypto(daemonPublicKeyB64: String) {
     @Synchronized fun encrypt(text: String): String =
         Base64.getEncoder().encodeToString(encryptToBytes(text))
 
-    @Synchronized fun decryptFromBytes(bundle: ByteArray): String {
+    @Synchronized fun decryptRawFromBytes(bundle: ByteArray): ByteArray {
         require(bundle.size >= 40) { "无效的加密帧" }
         val nonce = bundle.copyOfRange(0, 24)
         val plain = box.open(bundle.copyOfRange(24, bundle.size), nonce) ?: error("消息认证失败")
@@ -60,8 +66,14 @@ class RelayCrypto(daemonPublicKeyB64: String) {
         require(receivedSeq == null || java.lang.Long.compareUnsigned(seq, receivedSeq!!) > 0) { "加密消息重放或乱序" }
         receivedSalt = nextSalt
         receivedSeq = seq
-        return plain.toString(Charsets.UTF_8)
+        return plain
     }
+
+    @Synchronized fun decryptFromBytes(bundle: ByteArray): String =
+        decryptRawFromBytes(bundle).toString(Charsets.UTF_8)
+
+    @Synchronized fun decryptRaw(frame: String): ByteArray =
+        decryptRawFromBytes(Base64.getDecoder().decode(frame))
 
     @Synchronized fun decrypt(frame: String): String =
         decryptFromBytes(Base64.getDecoder().decode(frame))
