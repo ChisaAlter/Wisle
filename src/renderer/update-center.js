@@ -5,383 +5,12 @@
 // tested; the rest paints it.
 
 (() => {
+  const modelApi = typeof module !== 'undefined' && module.exports
+    ? require('./update-center-model')
+    : (typeof window !== 'undefined' ? /** @type {any} */ (window).whaleUpdateCenterModel : null);
+  const { tr, describe, describeCommandError, cleanErrorMessage, formatBytes, formatEta } = modelApi || {};
   /** @type {any} */
-  const i18n = typeof module !== 'undefined' && module.exports
-    ? require('../shared/shell-i18n')
-    : (typeof window !== 'undefined' ? /** @type {any} */ (window).shellI18n : null);
-
-  /**
-   * @param {string} key
-   * @param {string} fallback
-   * @param {Record<string, unknown>} [vars]
-   * @param {unknown} [locale]
-   * @returns {string}
-   */
-  function tr(key, fallback, vars, locale) {
-    if (i18n && typeof i18n.t === 'function') {
-      return i18n.t(key, vars, locale);
-    }
-    if (!vars) return fallback;
-    return fallback.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name) => (
-      Object.prototype.hasOwnProperty.call(vars, name) && vars[name] !== undefined && vars[name] !== null
-        ? String(vars[name])
-        : match
-    ));
-  }
-
-  function formatBytes(bytes) {
-    const value = Number(bytes) || 0;
-    if (value >= 1024 * 1024 * 1024) return `${(value / 1024 / 1024 / 1024).toFixed(2)} GB`;
-    if (value >= 1024 * 1024) return `${(value / 1024 / 1024).toFixed(value >= 100 * 1024 * 1024 ? 0 : 1)} MB`;
-    if (value >= 1024) return `${Math.round(value / 1024)} KB`;
-    return `${value} B`;
-  }
-
-  /**
-   * @param {number} seconds
-   * @param {unknown} [locale]
-   */
-  function formatEta(seconds, locale) {
-    if (!Number.isFinite(seconds) || seconds <= 0) return '';
-    if (seconds < 60) {
-      return tr('updateCenter.eta.seconds', '剩余约 {value} 秒', { value: Math.max(1, Math.round(seconds)) }, locale);
-    }
-    if (seconds < 3600) {
-      return tr('updateCenter.eta.minutes', '剩余约 {value} 分钟', { value: Math.ceil(seconds / 60) }, locale);
-    }
-    return tr(
-      'updateCenter.eta.hoursMinutes',
-      '剩余约 {hours} 小时 {minutes} 分钟',
-      { hours: Math.floor(seconds / 3600), minutes: Math.ceil((seconds % 3600) / 60) },
-      locale,
-    );
-  }
-
-  function formatClock(ms) {
-    if (!ms) return '';
-    const date = new Date(ms);
-    return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-  }
-
-  function formatDate(value) {
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
-    return match ? `${match[1]}-${match[2]}-${match[3]}` : '';
-  }
-
-  function routeLabel(view, id) {
-    return view.routes?.find((route) => route.id === id)?.label || id;
-  }
-
-  /**
-   * @param {any} view
-   * @param {unknown} [locale]
-   */
-  function sizeLine(view, locale) {
-    const plan = view.plan;
-    if (!plan?.downloadBytes) return '';
-    return tr('updateCenter.sizeLine', '需下载 {size}', { size: formatBytes(plan.downloadBytes) }, locale);
-  }
-
-  /**
-   * @param {any} view
-   * @param {any} progress
-   * @param {string} prefix
-   * @param {unknown} [locale]
-   */
-  function buildProgressLine(view, progress, prefix, locale) {
-    if (!progress?.total) return { percent: null, text: prefix, state: 'indeterminate' };
-    const percent = Math.min(100, Math.floor((progress.received / progress.total) * 100));
-    const parts = [`${formatBytes(progress.received)} / ${formatBytes(progress.total)}`];
-    if (view.phase === 'downloading' && progress.bytesPerSecond > 0) parts.push(`${formatBytes(progress.bytesPerSecond)}/s`);
-    if (view.phase === 'downloading') parts.push(formatEta(progress.etaSeconds, locale));
-    if (view.phase === 'downloading' && progress.resumedFrom > 0) {
-      parts.push(tr('updateCenter.resumedFrom', '从 {size} 处继续', { size: formatBytes(progress.resumedFrom) }, locale));
-    }
-    if (progress.retrying) {
-      parts.push(tr(
-        'updateCenter.retrying',
-        '连接中断，正在重试（{attempt}/{maxAttempts}）',
-        { attempt: progress.retrying.attempt, maxAttempts: progress.retrying.maxAttempts },
-        locale,
-      ));
-    }
-    return { percent, text: [prefix, ...parts].filter(Boolean).join(' · '), state: view.phase === 'paused' ? 'paused' : 'active' };
-  }
-
-  /** @param {unknown} error */
-  function cleanErrorMessage(error) {
-    const raw = (error && typeof error === 'object' && 'message' in error)
-      ? /** @type {{ message?: unknown }} */ (error).message
-      : error;
-    return String(raw ?? '')
-      .replace(/^Error invoking remote method '[^']*':\s*/i, '')
-      .replace(/^Error:\s*/, '')
-      .trim();
-  }
-
-  /**
-   * Maps a rejected Update Center command ID to its error operation, cleaned
-   * message, and retry action.
-   * @param {string} id
-   * @param {any} arg
-   * @param {unknown} error
-   */
-  function describeCommandError(id, arg, error) {
-    const commandId = String(id || 'check');
-    const operationMap = /** @type {Record<string, string>} */ ({
-      check: 'check',
-      download: 'download',
-      downloadFull: 'download',
-      resume: 'download',
-      install: 'install',
-      installVersion: 'install',
-      setRoute: 'setRoute',
-      setAutoDownload: 'setAutoDownload',
-      pause: 'pause',
-      cancel: 'cancel',
-    });
-    const operation = operationMap[commandId] || commandId;
-    /** @type {{ id: string, arg?: any }} */
-    const retry = arg !== undefined ? { id: commandId, arg } : { id: commandId };
-    return {
-      operation,
-      message: cleanErrorMessage(error) || '未知原因',
-      retry,
-    };
-  }
-
-  /**
-   * @param {string} id
-   * @param {string} label
-   * @param {any} retry
-   */
-  function buildRetryAction(id, label, retry) {
-    /** @type {any} */
-    const action = { id, label, kind: 'primary' };
-    if (retry?.arg !== undefined) action.arg = retry.arg;
-    return action;
-  }
-
-  /**
-   * @param {any} view
-   * @param {any} target
-   * @param {any} error
-   * @param {unknown} [locale]
-   */
-  function describeErrorActions(view, target, error, locale) {
-    if (error.operation === 'download') {
-      const retryId = error.retry?.id || 'resume';
-      const retryLabel = retryId === 'downloadFull'
-        ? tr('updateCenter.action.redownloadFull', '重新完整下载', undefined, locale)
-        : (error.canResume
-          ? tr('updateCenter.action.resume', '继续下载', undefined, locale)
-          : tr('updateCenter.action.redownload', '重新下载', undefined, locale));
-      const actions = [];
-      if (view.plan?.method === 'delta' && retryId !== 'downloadFull') {
-        actions.push({ id: 'downloadFull', label: tr('updateCenter.action.downloadFull', '完整下载', undefined, locale), kind: 'link' });
-      }
-      actions.push(buildRetryAction(retryId, retryLabel, error.retry));
-      return actions;
-    }
-    if (error.operation === 'install') {
-      if (error.retry?.id === 'install' || error.retry?.id === 'installVersion') {
-        return [buildRetryAction(error.retry.id, tr('updateCenter.action.retryInstall', '重试安装', undefined, locale), error.retry)];
-      }
-      return [{ id: target ? 'resume' : 'check', label: tr('updateCenter.action.redownloadAndInstall', '重新下载并安装', undefined, locale), kind: 'primary' }];
-    }
-    return [buildRetryAction(error.retry?.id || 'check', tr('updateCenter.action.retry', '重试', undefined, locale), error.retry)];
-  }
-
-  /**
-   * @param {any} view
-   * @param {any} target
-   * @param {string} versionLine
-   * @param {(prefix: string) => any} progressLine
-   * @param {any} out
-   * @param {unknown} [locale]
-   */
-  function describeErrorPhase(view, target, versionLine, progressLine, out, locale) {
-    const error = view.error || {};
-    out.headline = target
-      ? `v${target.version}`
-      : tr('updateCenter.headline.idle', '当前版本 v{version}', { version: view.current }, locale);
-    out.subline = target ? versionLine : '';
-    if (error.operation === 'download' && view.progress?.total) {
-      out.progress = { ...progressLine(tr('updateCenter.progress.stopped', '已停止', undefined, locale)), state: 'paused' };
-    }
-    const problemActions = [];
-    if (error.suggestRoute) {
-      problemActions.push({
-        id: 'setRoute',
-        arg: error.suggestRoute,
-        label: tr('updateCenter.action.switchRoute', '改用 {route} 线路', { route: routeLabel(view, error.suggestRoute) }, locale),
-        kind: 'secondary',
-      });
-    }
-    const leadMap = /** @type {Record<string, [string, string]>} */ ({
-      check: ['updateCenter.error.check', '检查更新失败'],
-      download: ['updateCenter.error.download', '下载未完成'],
-      install: ['updateCenter.error.install', '安装没有启动'],
-      setRoute: ['updateCenter.error.setRoute', '切换线路失败'],
-      setAutoDownload: ['updateCenter.error.setAutoDownload', '更新自动下载设置失败'],
-      pause: ['updateCenter.error.pause', '暂停下载失败'],
-      cancel: ['updateCenter.error.cancel', '取消下载失败'],
-    });
-    const leadEntry = leadMap[String(error.operation || '')] || ['updateCenter.error.generic', '更新失败'];
-    const lead = tr(leadEntry[0], leadEntry[1], undefined, locale);
-    const message = error.message || tr('updateCenter.error.unknownReason', '未知原因', undefined, locale);
-    const networkHint = error.network
-      ? tr('updateCenter.error.networkHint', '。网络连接不稳定或该线路暂时无法访问。', undefined, locale)
-      : '';
-    out.problem = {
-      tone: 'error',
-      text: tr('updateCenter.error.format', '{lead}：{message}{networkHint}', { lead, message, networkHint }, locale),
-      actions: problemActions,
-    };
-    out.actions = describeErrorActions(view, target, error, locale);
-  }
-
-  /**
-   * @param {any} view
-   * @param {any} target
-   * @param {string} versionLine
-   * @param {string} readyVersionLine
-   * @param {(prefix: string) => any} progressLine
-   * @param {any} out
-   * @param {unknown} [locale]
-   */
-  function describeActivePhase(view, target, versionLine, readyVersionLine, progressLine, out, locale) {
-    switch (view.phase) {
-      case 'available':
-        out.headline = tr('updateCenter.headline.available', '新版本 v{version}', { version: target.version }, locale);
-        out.subline = versionLine;
-        out.actions = [];
-        if (view.plan?.method === 'delta') {
-          out.actions.push({
-            id: 'downloadFull',
-            label: tr('updateCenter.action.downloadFullSize', '完整下载（{size}）', { size: formatBytes(view.plan.fullBytes) }, locale),
-            kind: 'link',
-          });
-        }
-        out.actions.push({ id: 'download', label: tr('updateCenter.action.download', '下载更新', undefined, locale), kind: 'primary' });
-        return true;
-      case 'downloading':
-        out.headline = tr('updateCenter.headline.downloading', '正在下载 v{version}', { version: target.version }, locale);
-        out.subline = versionLine;
-        out.progress = progressLine(view.explicit ? '' : tr('updateCenter.progress.background', '后台下载', undefined, locale));
-        out.actions = [
-          { id: 'cancel', label: tr('updateCenter.action.cancelDownload', '取消下载', undefined, locale), kind: 'link' },
-          { id: 'pause', label: tr('updateCenter.action.pause', '暂停', undefined, locale), kind: 'primary' },
-        ];
-        return true;
-      case 'paused':
-        out.headline = tr('updateCenter.headline.paused', '已暂停 v{version}', { version: target.version }, locale);
-        out.subline = versionLine;
-        out.progress = progressLine(tr('updateCenter.progress.paused', '已暂停', undefined, locale));
-        out.actions = [
-          { id: 'cancel', label: tr('updateCenter.action.cancelDownload', '取消下载', undefined, locale), kind: 'link' },
-          { id: 'resume', label: tr('updateCenter.action.resume', '继续下载', undefined, locale), kind: 'primary' },
-        ];
-        return true;
-      case 'verifying':
-        out.headline = tr('updateCenter.headline.verifying', '正在校验 v{version}', { version: target?.version || '' }, locale);
-        out.subline = versionLine;
-        out.progress = {
-          percent: null,
-          text: tr('updateCenter.progress.verifying', '正在核对安装包完整性（SHA512）…', undefined, locale),
-          state: 'indeterminate',
-        };
-        out.actions = [{ id: 'install', label: tr('updateCenter.action.verifying', '正在校验…', undefined, locale), kind: 'primary', disabled: true }];
-        return true;
-      case 'ready':
-        out.headline = tr('updateCenter.headline.ready', 'v{version} 已准备好', { version: target.version }, locale);
-        out.badge = { text: tr('updateCenter.badge.ready', '可以安装', undefined, locale), tone: 'ready' };
-        out.subline = readyVersionLine;
-        out.actions = [
-          { id: 'close', label: tr('updateCenter.action.later', '稍后', undefined, locale), kind: 'secondary' },
-          {
-            id: 'install',
-            label: view.platform === 'darwin'
-              ? tr('updateCenter.action.openDmg', '打开安装映像', undefined, locale)
-              : tr('updateCenter.action.installNow', '安装并重启', undefined, locale),
-            kind: 'primary',
-          },
-        ];
-        if (view.error?.manual) {
-          out.problem = {
-            tone: 'info',
-            text: view.error.message || tr('updateCenter.error.manualInstall', '请在打开的安装映像中完成更新。', undefined, locale),
-            actions: [],
-          };
-        }
-        return true;
-      case 'installing':
-        out.headline = tr('updateCenter.headline.installing', '正在安装 v{version}', { version: target?.version || '' }, locale);
-        out.subline = tr('updateCenter.subline.installing', '安装程序启动后，Wisle 会自动退出并完成更新。', undefined, locale);
-        out.progress = {
-          percent: null,
-          text: tr('updateCenter.progress.launchingInstaller', '正在启动安装程序…', undefined, locale),
-          state: 'indeterminate',
-        };
-        out.actions = [{ id: 'install', label: tr('updateCenter.action.installing', '正在安装…', undefined, locale), kind: 'primary', disabled: true }];
-        return true;
-      default:
-        return false;
-    }
-  }
-
-  /**
-   * Copy and actions for one snapshot. Actions are { id, label, kind } where
-   * kind is primary | secondary | link | danger.
-   * @param {any} view
-   * @param {unknown} [locale]
-   */
-  function describe(view, locale) {
-    const target = view.target;
-    /** @type {any} */
-    const out = {
-      headline: '', badge: null, subline: '', progress: null, problem: null, actions: [], notes: Boolean(target),
-    };
-    const releasedDate = target ? formatDate(target.publishedAt) : '';
-    const baseVersionParts = target
-      ? [
-        releasedDate && tr('updateCenter.releasedAt', '发布于 {date}', { date: releasedDate }, locale),
-        tr('updateCenter.currentShort', '当前 v{version}', { version: view.current }, locale),
-      ].filter(Boolean)
-      : [];
-    const readyVersionLine = baseVersionParts.join(' · ');
-    const versionLine = target
-      ? [...baseVersionParts, sizeLine(view, locale)].filter(Boolean).join(' · ')
-      : '';
-    /** @param {string} prefix */
-    const progressLine = (prefix) => buildProgressLine(view, view.progress, prefix, locale);
-
-    if (view.phase === 'idle' || view.phase === 'current') {
-      out.headline = view.phase === 'current'
-        ? tr('updateCenter.headline.current', '已是最新版本 v{version}', { version: view.current }, locale)
-        : tr('updateCenter.headline.idle', '当前版本 v{version}', { version: view.current }, locale);
-      out.subline = view.checkedAt
-        ? tr('updateCenter.subline.checkedAt', '上次检查 {time} · 线路 {route}', {
-          time: formatClock(view.checkedAt),
-          route: routeLabel(view, view.route),
-        }, locale)
-        : '';
-      out.actions = [{ id: 'check', label: tr('updateCenter.action.check', '检查更新', undefined, locale), kind: 'primary' }];
-    } else if (view.phase === 'checking') {
-      out.headline = tr('updateCenter.headline.checking', '正在检查更新…', undefined, locale);
-      out.subline = tr('updateCenter.subline.checking', '当前 v{version} · 线路 {route}', {
-        version: view.current,
-        route: routeLabel(view, view.route),
-      }, locale);
-      out.actions = [{ id: 'check', label: tr('updateCenter.action.checking', '正在检查…', undefined, locale), kind: 'primary', disabled: true }];
-    } else if (view.phase === 'error') {
-      describeErrorPhase(view, target, versionLine, progressLine, out, locale);
-    } else if (!describeActivePhase(view, target, versionLine, readyVersionLine, progressLine, out, locale)) {
-      out.headline = tr('updateCenter.headline.idle', '当前版本 v{version}', { version: view.current }, locale);
-      out.actions = [{ id: 'check', label: tr('updateCenter.action.check', '检查更新', undefined, locale), kind: 'primary' }];
-    }
-    return out;
-  }
+  const i18n = typeof window !== 'undefined' ? /** @type {any} */ (window).shellI18n : null;
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = { describe, describeCommandError, cleanErrorMessage, formatBytes, formatEta };
@@ -389,16 +18,46 @@
   if (typeof window === 'undefined' || !window.whaleUpdateCenter) return;
 
   const api = window.whaleUpdateCenter;
+  const resilience = /** @type {any} */ (window).dshIpcResilience;
   const $ = (id) => document.getElementById(id);
-  /** @type {Parameters<typeof describe>[0] | null} */
+  /** @type {any} */
   let view = null;
   let pending = false;
+  let startupError = '';
+  let startupLoading = false;
   let notesTab = 0;
   let lastNotes = '';
   let lastNotesTabsKey = '';
   /** @type {Array<{ label: string, text: string }>} */
   let currentNotes = [];
   let initialFocused = false;
+
+  /**
+   * @param {unknown} error
+   * @param {string} [fallback]
+   * @returns {string}
+   */
+  function normalizeError(error, fallback = '未知错误') {
+    if (resilience && typeof resilience.normalizeIpcError === 'function') {
+      return resilience.normalizeIpcError(error, fallback);
+    }
+    const raw = error instanceof Error ? error.message : String(error ?? '');
+    return raw
+      .replace(/^Error invoking remote method '[^']*':\s*/i, '')
+      .replace(/^Error:\s*/i, '')
+      .trim() || fallback;
+  }
+
+  function closeWindow() {
+    if (resilience && typeof resilience.safeClose === 'function') {
+      return resilience.safeClose(() => api.close(), () => {
+        if (typeof window.close === 'function') window.close();
+      });
+    }
+    return Promise.resolve(api.close()).catch(() => {
+      if (typeof window.close === 'function') window.close();
+    });
+  }
 
   /** @param {string} scheme */
   function applyScheme(scheme) {
@@ -526,7 +185,7 @@
       showProxyError('');
       render(next);
     } catch (error) {
-      showProxyError(cleanErrorMessage(error) || '未知原因');
+      showProxyError(normalizeError(error, '未知原因'));
     } finally {
       pending = false;
       if (view) render(view);
@@ -538,7 +197,15 @@
    * @param {any} [arg]
    */
   async function run(id, arg) {
-    if (id === 'close') { void api.close(); return; }
+    if (id === 'close') { void closeWindow(); return; }
+    if (id === 'retryLoad') { void initialLoader.retry(); return; }
+    if (id === 'copyStartupError') {
+      const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : null;
+      if (clipboard && typeof clipboard.writeText === 'function' && startupError) {
+        void clipboard.writeText(startupError).catch(() => { /* ignore clipboard denial */ });
+      }
+      return;
+    }
     if (pending) return;
     pending = true;
     if (view) render(view);
@@ -686,8 +353,56 @@
     }));
   }
 
+  /** @param {string} message */
+  function renderStartupError(message) {
+    startupError = message;
+    const headline = $('headline');
+    if (headline) headline.textContent = '无法加载更新状态';
+    const badge = $('badge');
+    if (badge) badge.hidden = true;
+    const subline = $('subline');
+    if (subline) {
+      subline.textContent = '初始化更新服务失败';
+      subline.hidden = false;
+    }
+    const progress = $('progress');
+    if (progress) progress.hidden = true;
+    const problem = $('problem');
+    if (problem) {
+      problem.hidden = false;
+      problem.dataset.tone = 'error';
+    }
+    const problemText = $('problem-text');
+    if (problemText) problemText.textContent = message;
+    syncActionButtons($('problem-actions'), [
+      { id: 'copyStartupError', label: '复制错误详情', kind: 'secondary' },
+    ]);
+    renderNotes(null);
+    const prefs = $('preferences');
+    if (prefs) prefs.setAttribute('data-startup-error', 'true');
+    const fallbackRoutes = view?.routes?.length
+      ? view.routes
+      : [{ id: 'cnb', label: 'CNB' }, { id: 'github', label: 'GitHub' }];
+    syncRoutes(fallbackRoutes, view?.route || 'cnb', true);
+    proxyInput.disabled = true;
+    const autoDownload = /** @type {HTMLInputElement | null} */ ($('auto-download'));
+    if (autoDownload) autoDownload.disabled = true;
+    syncActionButtons($('actions'), [
+      { id: 'retryLoad', label: startupLoading ? '正在重试…' : '重试', kind: 'primary', disabled: startupLoading },
+      { id: 'close', label: '关闭', kind: 'secondary' },
+    ]);
+    document.body.classList.add('visible');
+    if (!initialFocused) {
+      initialFocused = true;
+      $('center')?.focus?.();
+    }
+  }
+
   /** @param {any} next */
   function render(next) {
+    startupError = '';
+    startupLoading = false;
+    $('preferences')?.removeAttribute('data-startup-error');
     view = next;
     const model = describe(view);
     $('headline').textContent = model.headline;
@@ -746,11 +461,11 @@
   });
   proxyInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') proxyInput.blur(); });
   $('auto-download').addEventListener('change', (event) => { void run('setAutoDownload', event.target.checked); });
-  $('close').addEventListener('click', () => { void api.close(); });
+  $('close').addEventListener('click', () => { void closeWindow(); });
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
-      void api.close();
+      void closeWindow();
       return;
     }
     if (event.key !== 'Tab') return;
@@ -769,6 +484,27 @@
     event.preventDefault();
     candidates[next]?.focus();
   });
+  const initialLoader = resilience && typeof resilience.createInitialLoader === 'function'
+    ? resilience.createInitialLoader({
+      load: () => api.state(),
+      onSuccess: (/** @type {any} */ next) => render(next),
+      onError: (/** @type {string} */ message) => renderStartupError(message),
+      onLoadingChange: (/** @type {boolean} */ loading) => {
+        startupLoading = loading;
+        if (startupError && !view) renderStartupError(startupError);
+      },
+      fallbackMessage: '无法连接到更新服务，请重试或稍后再试。',
+    })
+    : {
+      load: () => Promise.resolve(api.state()).then(
+        (/** @type {any} */ next) => { render(next); return true; },
+        (/** @type {unknown} */ error) => { renderStartupError(normalizeError(error, '无法连接到更新服务，请重试或稍后再试。')); return false; },
+      ),
+      retry: () => Promise.resolve(api.state()).then(
+        (/** @type {any} */ next) => { render(next); return true; },
+        (/** @type {unknown} */ error) => { renderStartupError(normalizeError(error, '无法连接到更新服务，请重试或稍后再试。')); return false; },
+      ),
+    };
   api.subscribe((/** @type {any} */ next) => { render(next); });
-  void api.state().then(render);
+  void initialLoader.load();
 })();

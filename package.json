@@ -20,6 +20,7 @@
     "typecheck": "node scripts/typecheck.mjs",
     "health": "node scripts/health.mjs",
     "test": "node scripts/run-tests.mjs \"src/**/*.test.js\" \"mobile/web/**/*.test.js\" \"vendor/dsh-project/tests/*.test.mjs\" \"vendor/dsh-deepseek-tools/tests/*.test.mjs\" \"vendor/dsh-shared/lib/*.test.mjs\" \"vendor/dsh-engineering-policy/tests/*.test.mjs\" \"vendor/dsh-whale/tests/*.test.mjs\" \"vendor/dsh-task-control/tests/*.test.mjs\" \"vendor/dsh-platform-session/tests/*.test.mjs\" \"vendor/dsh-im/tests/*.test.mjs\" \"vendor/dsh-remote/lib/*.test.js\"",
+    "test:plugins": "node scripts/run-plugin-tests.mjs",
     "test:remote:ci": "node scripts/test-remote-ci.mjs",
     "test:deepseek-tools": "node --test vendor/dsh-deepseek-tools/tests/*.test.mjs",
     "test:project-composition": "node --test vendor/dsh-project/tests/*.test.mjs",

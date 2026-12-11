@@ -440,13 +440,17 @@ test('registerUpdateCenterIpc enforces overlay/harness/launcher roles, boot reje
     assert.throws(() => closeHandler(badOverlay), (err) => err.code === 'ERR_DSH_IPC_SENDER');
   }
 
-  // Command allowlist: valid commands forward to center.command; unknown commands reject without forwarding.
+  // Command allowlist: valid commands forward to center.command; invalid arg types and unknown commands reject without forwarding.
   const afterCheck = await commandHandler(harnessEvent, 'check');
   assert.equal(afterCheck.phase, 'available');
-  await commandHandler(launcherEvent, 'setRoute', { route: 'mirror' });
+  await commandHandler(launcherEvent, 'setRoute', 'mirror');
   await commandHandler(currentOverlayEvent, 'pause');
-  assert.deepEqual(commands, [['check', undefined], ['setRoute', { route: 'mirror' }], ['pause', undefined]]);
+  assert.deepEqual(commands, [['check', undefined], ['setRoute', 'mirror'], ['pause', undefined]]);
 
+  await assert.rejects(
+    () => commandHandler(launcherEvent, 'setRoute', { route: 'mirror' }),
+    /expected a string or boolean update-center command argument/,
+  );
   await assert.rejects(
     () => commandHandler(harnessEvent, 'bogus'),
     /unknown update command bogus/,

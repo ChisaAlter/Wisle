@@ -1,11 +1,30 @@
 'use strict';
 /** Main-owned copy and responses; Escape is cancellation, never acceptance. */
 const api = window.dshUpdateDialog;
+const resilience = /** @type {any} */ (window).dshIpcResilience;
 let view;
 let responding = false;
+let startupError = '';
+let startupLoading = false;
 let detailsExpanded = false;
 let detailsCharCount = 0;
 let detailsLocale = 'zh-CN';
+
+/**
+ * @param {unknown} error
+ * @param {string} [fallback]
+ * @returns {string}
+ */
+function normalizeError(error, fallback = '无法加载对话框内容，请重试或关闭窗口。') {
+  if (resilience && typeof resilience.normalizeIpcError === 'function') {
+    return resilience.normalizeIpcError(error, fallback);
+  }
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  return raw
+    .replace(/^Error invoking remote method '[^']*':\s*/i, '')
+    .replace(/^Error:\s*/i, '')
+    .trim() || fallback;
+}
 
 // The dialog is a transparent child BrowserWindow: the shell token table
 // (`dsh-webui-tokens.css`) ships its dark half behind `data-ds-dark-theme`.
@@ -40,19 +59,27 @@ function applyTheme(themeOrScheme) {
   }
 }
 
+function dismiss() {
+  if (view !== undefined) {
+    respond(view.cancelId);
+    return;
+  }
+  if (typeof window.close === 'function') window.close();
+}
+
 function respond(index) {
   if (responding || view === undefined) return;
   responding = true;
   const downloadMode = document.querySelector('input[name="download-method"]:checked')?.value;
   void api.respond(view.revision, index, downloadMode).catch(() => { responding = false; });
 }
-document.getElementById('close').addEventListener('click', () => { respond(view.cancelId); });
+document.getElementById('close').addEventListener('click', () => { dismiss(); });
 document.getElementById('request-details-toggle')?.addEventListener('click', () => {
   detailsExpanded = !detailsExpanded;
   syncDetailsToggle();
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && view !== undefined) { event.preventDefault(); respond(view.cancelId); }
+  if (event.key === 'Escape') { event.preventDefault(); dismiss(); return; }
   if (event.key !== 'Tab') return;
   const controls = [...document.querySelectorAll('button:not(:disabled):not([tabindex="-1"]), input:not(:disabled), #content:not([hidden]), #request-secret:not([hidden]), #request-details[tabindex="0"]:not([hidden]), details:not([hidden]) > summary, details[open]:not([hidden]) > pre')]
     .filter((el) => !(/** @type {HTMLElement} */ (el)).hidden && !el.closest('[hidden]'));
@@ -345,6 +372,62 @@ function renderNotes(state) {
   const preferred = sections.findIndex((section) => section.id === state.locale);
   select(preferred < 0 ? 0 : preferred);
 }
+/** @param {string} message */
+function renderStartupError(message) {
+  startupError = message;
+  const isEn = document.documentElement.lang === 'en';
+  document.title = isEn ? 'Unable to load dialog' : '无法加载对话框';
+  const titleEl = document.getElementById('title');
+  if (titleEl) titleEl.textContent = isEn ? 'Unable to load content' : '无法加载内容';
+  const dialog = document.getElementById('dialog');
+  if (dialog) {
+    dialog.dataset.kind = 'confirmation';
+    dialog.dataset.tone = 'danger';
+    dialog.setAttribute('aria-describedby', 'detail');
+  }
+  renderToneIcon('danger', false);
+  const contextEl = document.getElementById('context');
+  if (contextEl) {
+    contextEl.replaceChildren();
+    contextEl.hidden = true;
+  }
+  for (const id of ['download-methods', 'notes-tabs', 'request-card', 'technical-details']) {
+    const node = document.getElementById(id);
+    if (node) node.hidden = true;
+  }
+  const detail = document.getElementById('detail');
+  if (detail) {
+    detail.setAttribute('role', 'alert');
+    detail.textContent = message;
+    detail.hidden = false;
+  }
+  const content = document.getElementById('content');
+  if (content) {
+    content.hidden = false;
+    content.scrollTop = 0;
+  }
+  document.getElementById('close')?.setAttribute('aria-label', isEn ? 'Close' : '关闭');
+
+  const retryBtn = document.createElement('button');
+  retryBtn.type = 'button';
+  retryBtn.className = 'primary';
+  retryBtn.textContent = startupLoading ? (isEn ? 'Retrying…' : '正在重试…') : (isEn ? 'Retry' : '重试');
+  retryBtn.disabled = startupLoading;
+  retryBtn.addEventListener('click', () => { void initialLoader.retry(); });
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'secondary';
+  closeBtn.textContent = isEn ? 'Close' : '关闭';
+  closeBtn.addEventListener('click', () => { dismiss(); });
+
+  document.getElementById('actions')?.replaceChildren(retryBtn, closeBtn);
+  const mainEl = document.querySelector('main');
+  if (mainEl) mainEl.hidden = false;
+  document.body.classList.add('visible');
+  dialog?.focus();
+}
+
 function render(state) {
   if (state === null) {
     responding = true;
@@ -352,6 +435,9 @@ function render(state) {
     return;
   }
   if (view !== undefined && state.revision <= view.revision) { applyWindowState(state); return; }
+  startupError = '';
+  startupLoading = false;
+  document.getElementById('detail')?.removeAttribute('role');
   responding = false;
   view = state;
   applyWindowState(state);
@@ -415,7 +501,29 @@ function render(state) {
 let received = false;
 const unsubscribe = api.subscribe((state) => { received = true; render(state); });
 window.addEventListener('pagehide', unsubscribe, { once: true });
-void api.status().then((state) => { if (!received) render(state); });
+const initialLoader = resilience && typeof resilience.createInitialLoader === 'function'
+  ? resilience.createInitialLoader({
+    load: () => api.status(),
+    onSuccess: (/** @type {any} */ state) => render(state),
+    onError: (/** @type {string} */ message) => renderStartupError(message),
+    onLoadingChange: (/** @type {boolean} */ loading) => {
+      startupLoading = loading;
+      if (startupError && view === undefined) renderStartupError(startupError);
+    },
+    shouldApply: () => !received,
+    fallbackMessage: '无法加载对话框内容，请重试或关闭窗口。',
+  })
+  : {
+    load: () => Promise.resolve(api.status()).then(
+      (/** @type {any} */ state) => { if (!received) render(state); return true; },
+      (/** @type {unknown} */ error) => { if (!received) renderStartupError(normalizeError(error)); return false; },
+    ),
+    retry: () => Promise.resolve(api.status()).then(
+      (/** @type {any} */ state) => { if (!received) render(state); return true; },
+      (/** @type {unknown} */ error) => { if (!received) renderStartupError(normalizeError(error)); return false; },
+    ),
+  };
+void initialLoader.load();
 if (typeof api.onTheme === 'function') {
   api.onTheme((theme) => applyTheme(theme));
 }
