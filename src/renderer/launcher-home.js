@@ -104,20 +104,8 @@ function installPhaseText(payload) {
 }
 
 const PHASE_STEPS = ['resolve', 'download', 'verify', 'install', 'install-wait'];
-const PHASE_LABELS = {
-  resolve: '解析版本',
-  download: '下载',
-  verify: '校验',
-  install: '安装',
-  'install-wait': '确认结果',
-};
-const PHASE_FILL = {
-  resolve: 8,
-  verify: 72,
-  install: 88,
-  'install-wait': 94,
-  done: 100,
-};
+const PHASE_LABELS = { resolve: '解析版本', download: '下载', verify: '校验', install: '安装', 'install-wait': '确认结果' };
+const PHASE_FILL = { resolve: 8, verify: 72, install: 88, 'install-wait': 94, done: 100 };
 
 function phaseRank(phase) {
   if (phase === 'done') return PHASE_STEPS.length;
@@ -136,11 +124,27 @@ function paintProgressBar(prefix, phase, percent, unsettled) {
   else track?.removeAttribute('aria-valuenow');
 }
 
+/** @param {HTMLElement} host @param {string} phase @param {boolean} unsettled */
+function renderProgressPhases(host, phase, unsettled) {
+  host.hidden = unsettled;
+  host.setAttribute('role', 'list');
+  host.setAttribute('aria-label', '安装阶段');
+  const now = phaseRank(phase);
+  const createGlyph = /** @type {any} */ (window).whaleStatus?.createStatusGlyph;
+  mount(host, ...PHASE_STEPS.map((step, index) => {
+    const state = index < now ? 'done' : (index === now ? 'active' : 'pending');
+    const cls = index < now ? ' done' : (index === now ? ' now' : '');
+    const icon = typeof createGlyph === 'function'
+      ? createGlyph(state, { className: 'phase-icon', size: 14 })
+      : h('i', { class: 'phase-dot', 'aria-hidden': 'true' });
+    return h('span', { class: `phase${cls}`, role: 'listitem', 'aria-current': index === now ? 'step' : false }, icon, PHASE_LABELS[step]);
+  }));
+}
+
 // Paints one structured progress card; `prefix` is 'install-progress' (home
 // runtime install) or 'update-progress' (versions install / delta update).
 function paintProgress(prefix, payload) {
-  const card = $(`${prefix}-card`);
-  if (!card) return;
+  if (!$(`${prefix}-card`)) return;
   const phase = payload?.phase || '';
   progressPanels.get(prefix)?.show({ active: !['waiting', 'error', 'cancelled', 'done'].includes(phase) });
   const terminalTitle = { waiting: '安装结果待确认', error: '安装未完成', cancelled: '操作已取消', done: '安装完成' }[phase];
@@ -153,14 +157,7 @@ function paintProgress(prefix, payload) {
   const kind = $(`${prefix}-kind`);
   if (kind) kind.hidden = !(payload?.differential || payload?.delta === true || payload?.mode === 'delta');
   const host = $(`${prefix}-phases`);
-  if (host) {
-    host.hidden = unsettled;
-    const now = phaseRank(phase);
-    mount(host, ...PHASE_STEPS.map((step, index) => {
-      const cls = index < now ? ' done' : (index === now ? ' now' : '');
-      return h('span', { class: `phase${cls}` }, h('i', { class: 'phase-dot' }), PHASE_LABELS[step]);
-    }));
-  }
+  if (host) renderProgressPhases(host, phase, unsettled);
 }
 
 /** @param {string} prefix @param {string} phase @param {string} text */

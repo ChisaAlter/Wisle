@@ -111,7 +111,8 @@ function chooseSlashCommand(command) {
 
 export function renderSlashPop() {
   const slash = state.slash;
-  const visible = slash.open && !currentReadOnlyReason() && !state.pendingApprovals.length;
+  const hasActiveApproval = state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId);
+  const visible = slash.open && !currentReadOnlyReason() && !hasActiveApproval;
   slashPop.setAttribute('role', 'listbox');
   if (!slashPop.getAttribute('aria-label')) slashPop.setAttribute('aria-label', '斜杠命令');
   draft.setAttribute('role', 'combobox');
