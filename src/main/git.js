@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { withOwnedTempDir } = require('../shared/fs-safe');
+const { atomicWriteFileSync, withOwnedTempDir } = require('../shared/fs-safe');
 const { generateCommitMessage, generatePrContent } = require('./git-generate');
 const { createTrace2Monitor } = require('./git-trace2');
 const { getSshBridge, statWorkspacePath, statRegularFileSize } = require('./ssh-bridge');
@@ -960,7 +960,7 @@ async function gitCreateChangeRequest(cwd, input, onProgress) {
   const headSelector = headContext.preferredHeadSelector;
   const created = await withOwnedTempDir('dshd-pr-body-', async (dir) => {
     const bodyFile = path.join(dir, 'pr-body.md');
-    fs.writeFileSync(bodyFile, body, 'utf8');
+    atomicWriteFileSync(bodyFile, body, { encoding: 'utf8' });
     const prArgs = ['pr', 'create', '--repo', targetRepository.url, '--title', title, '--body-file', bodyFile, '--head', headSelector];
     if (baseBranch) prArgs.push('--base', baseBranch);
     return run('gh', prArgs, root, { timeoutMs: COMMIT_TIMEOUT_MS });

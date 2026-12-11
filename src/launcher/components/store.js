@@ -12,7 +12,7 @@
 // renderer-owned blobs, not for main-process lifecycle bookkeeping.
 const fs = require('fs');
 const path = require('path');
-const { atomicWriteFileSync } = require('../../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetrySync } = require('../../shared/fs-safe');
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const RECORD_STATES = new Set(['installed', 'stopped', 'running', 'error']);
@@ -148,7 +148,7 @@ function normalizeRegistry(raw) {
  */
 function loadRegistry(root, deps = {}) {
   const readFile = deps.readFileSync || fs.readFileSync.bind(fs);
-  const rename = deps.renameSync || fs.renameSync.bind(fs);
+  const rename = deps.renameSync || renameWithRetrySync;
   const file = registryFile(root);
   let raw;
   try {

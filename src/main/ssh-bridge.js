@@ -377,7 +377,7 @@ function createSshBridge(deps = {}) {
    * Execute a Git command on the remote host inside `binding.remoteCwd`.
    * @param {{ machine: { host: string, port: number, username: string }, remoteCwd: string }} binding
    * @param {string[]} args
-   * @param {{ timeoutMs?: number, maxBytes?: number, stdin?: string | Buffer, onLine?: (line: string) => void }} [limits]
+   * @param {{ timeoutMs?: number, maxBytes?: number, stdin?: string | Buffer, input?: string | Buffer, onLine?: (line: string) => void }} [limits]
    */
   async function execGit(binding, args, limits = {}) {
     const timeoutMs = limits.timeoutMs ?? DEFAULT_GIT_TIMEOUT_MS;
@@ -386,7 +386,8 @@ function createSshBridge(deps = {}) {
     const command = buildRemoteGitCommand(binding.remoteCwd, args);
     /** @type {{ timeoutMs: number, stdin?: string | Buffer }} */
     const execOpts = { timeoutMs };
-    if (limits.stdin !== undefined) execOpts.stdin = limits.stdin;
+    const stdinPayload = limits.stdin !== undefined ? limits.stdin : limits.input;
+    if (stdinPayload !== undefined && stdinPayload !== null) execOpts.stdin = stdinPayload;
     let res;
     try {
       res = await pool.exec(command, execOpts);

@@ -103,9 +103,16 @@ function killProcessTree(child, { platform = process.platform, stopTree: stop = 
   child.kill();
 }
 
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @param {string} cwd
+ * @param {{ timeoutMs?: number, maxBytes?: number, env?: NodeJS.ProcessEnv, onLine?: (line: string) => void, input?: string | Buffer }} [limits]
+ */
 function run(command, args, cwd, limits = {}) {
   const timeoutMs = limits.timeoutMs ?? GIT_TIMEOUT_MS;
   const maxBytes = limits.maxBytes ?? GIT_MAX_OUTPUT_BYTES;
+  const hasInput = limits.input !== undefined && limits.input !== null;
   return new Promise((resolve) => {
     let settled = false;
     const finish = (result) => {
@@ -117,7 +124,7 @@ function run(command, args, cwd, limits = {}) {
     const child = spawn(command, args, {
       cwd,
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [hasInput ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       env: { ...gitChildEnv(), ...(limits.env || {}) },
       // POSIX group leader so the tree stop reaches hooks/helpers too.
       ...spawnTreeOptions(),
@@ -163,7 +170,7 @@ function run(command, args, cwd, limits = {}) {
         if (clean) onLine(clean);
       }
     };
-    child.stdout.on('data', (chunk) => {
+    child.stdout?.on('data', (chunk) => {
       const next = stdoutBytes + chunk.length;
       if (next > maxBytes) {
         const remain = Math.max(0, maxBytes - stdoutBytes);
@@ -179,7 +186,7 @@ function run(command, args, cwd, limits = {}) {
       stdoutChunks.push(chunk);
       pushLines(chunk);
     });
-    child.stderr.on('data', (chunk) => {
+    child.stderr?.on('data', (chunk) => {
       // Bound stderr the same way as stdout.
       const next = stderrBytes + chunk.length;
       if (next > maxBytes) {
@@ -223,6 +230,10 @@ function run(command, args, cwd, limits = {}) {
         truncated,
       });
     });
+    if (hasInput && child.stdin) {
+      child.stdin.on('error', () => { /* Child exited before consuming stdin; close settles. */ });
+      child.stdin.end(limits.input);
+    }
   });
 }
 

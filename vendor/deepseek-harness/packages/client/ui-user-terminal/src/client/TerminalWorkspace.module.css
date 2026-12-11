@@ -694,6 +694,9 @@
 }
 
 .groupItems {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin-left: 4px;
   padding-left: 6px;
   border-left: 0.5px solid var(--dsw-alias-border-l2);
@@ -702,7 +705,7 @@
 .sessionRow {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   padding: 2px 4px;
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-secondary);
@@ -745,6 +748,7 @@
 }
 
 .sessionClose {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -758,6 +762,18 @@
   color: inherit;
   opacity: 0;
   cursor: pointer;
+}
+
+.sessionClose::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  min-width: var(--dsw-target-size-min);
+  min-height: var(--dsw-target-size-min);
+  width: 100%;
+  height: 100%;
+  transform: translate(-50%, -50%);
 }
 
 .sessionRow:focus-within .sessionClose {
