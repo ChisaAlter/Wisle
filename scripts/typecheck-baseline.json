@@ -5200,7 +5200,6 @@
         "Parameter 'label' implicitly has an 'any' type.": 2,
         "Parameter 'line' implicitly has an 'any' type.": 1,
         "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
         "Parameter 'options' implicitly has an 'any' type.": 1,
         "Parameter 'patch' implicitly has an 'any' type.": 1,
         "Parameter 'reason' implicitly has an 'any' type.": 1,

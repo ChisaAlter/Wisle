@@ -741,17 +741,15 @@ function missingDesktopForkPackages(root) {
 
 /** @param {string} root */
 async function missingDesktopForkPackagesAsync(root) {
-  if (!resolveDshInstallAnchor(root)) return [];
   const state = resolveForkProbeState(root);
   if (!state) return [];
-  const missing = [];
-  for (const pkg of DESKTOP_PACKAGES) {
+  const results = await Promise.all(DESKTOP_PACKAGES.map(async (pkg) => {
     const dir = state.anchors.map((a) => state.findPackageDir(a, pkg.name)).find(Boolean) || '';
     let raw = '';
     try { if (dir) raw = await fs.promises.readFile(path.join(dir, 'package.json'), 'utf8'); } catch { /* reported below */ }
-    missing.push(...collectForkMissing(pkg, dir, raw));
-  }
-  return missing;
+    return collectForkMissing(pkg, dir, raw);
+  }));
+  return results.flat();
 }
 
 module.exports = {

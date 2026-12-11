@@ -9,6 +9,12 @@ function linkInfo(target) {
   catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; return null; }
 }
 
+/** @param {string} target */
+async function linkInfoAsync(target) {
+  try { return await fs.promises.lstat(target); }
+  catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; return null; }
+}
+
 /**
  * @param {string} source
  * @param {string} target
@@ -22,6 +28,30 @@ function directoryLinkMatches(source, target) {
     return actual.isDirectory() && expected.isDirectory()
       && ((actual.ino > 0 && actual.ino === expected.ino && actual.dev === expected.dev)
         || fs.realpathSync.native(target) === fs.realpathSync.native(source));
+  } catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; return false; }
+}
+
+/**
+ * Async equivalent of {@link directoryLinkMatches} preserving Windows junction
+ * and case-insensitive directory identity semantics off the main thread.
+ * @param {string} source
+ * @param {string} target
+ */
+async function directoryLinkMatchesAsync(source, target) {
+  const info = await linkInfoAsync(target);
+  if (!info?.isSymbolicLink()) return false;
+  try {
+    const [actual, expected] = await Promise.all([
+      fs.promises.stat(target, { bigint: true }),
+      fs.promises.stat(source, { bigint: true }),
+    ]);
+    if (!actual.isDirectory() || !expected.isDirectory()) return false;
+    if (actual.ino > 0n && actual.ino === expected.ino && actual.dev === expected.dev) return true;
+    const [actualReal, expectedReal] = await Promise.all([
+      fs.promises.realpath(target),
+      fs.promises.realpath(source),
+    ]);
+    return actualReal === expectedReal;
   } catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; return false; }
 }
 
@@ -51,4 +81,10 @@ function ensureDirectoryLink(source, target) {
   return true;
 }
 
-module.exports = { linkInfo, directoryLinkMatches, ensureDirectoryLink };
+module.exports = {
+  linkInfo,
+  linkInfoAsync,
+  directoryLinkMatches,
+  directoryLinkMatchesAsync,
+  ensureDirectoryLink,
+};

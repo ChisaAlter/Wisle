@@ -1811,3 +1811,45 @@ test('P1-6: ensureEngineeringPolicyPlugin failure degrades into skippedBuiltins 
     await fCancel.controller.shutdown();
   }
 });
+
+test('Phase B runs independent built-ins concurrently while preserving exact patchFiles and skippedBuiltins order', async () => {
+  let active = 0;
+  let maxActive = 0;
+  const delayed = (ms, result) => async () => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    active -= 1;
+    return result;
+  };
+
+  const f = fixture({
+    ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: 'C:/install.yml' }),
+    ensureTaskControlPlugin: delayed(30, { ok: true, added: false, overlayFile: 'C:/task.yml' }),
+    ensureDshWhalePlugin: delayed(30, { ok: true, added: false, overlayFile: 'C:/whale.yml' }),
+    ensureDshCloudPlugin: delayed(25, { ok: false, error: 'cloud-broken' }),
+    ensureEngineeringPolicyPlugin: delayed(10, { ok: false, error: 'eng-broken' }),
+    ensureDesktopUsagePanel: delayed(5, { ok: true, added: false, overlayFile: 'C:/usage.yml' }),
+    ensureDesktopMarket: delayed(5, { ok: true, added: false, overlayFile: 'C:/market.yml' }),
+    ensureDshRemotePlugin: delayed(5, { ok: true, added: false, overlayFile: 'C:/remote.yml' }),
+  });
+
+  try {
+    await f.controller.start();
+    assert.ok(maxActive >= 2, `expected concurrent Phase B execution, observed maxActive=${maxActive}`);
+    assert.deepEqual(f.dsh.startOptions[0].patchFiles, [
+      'C:/task.yml',
+      'C:/install.yml',
+      'C:/usage.yml',
+      'C:/market.yml',
+      'C:/whale.yml',
+      'C:/remote.yml',
+    ]);
+    assert.deepEqual(
+      f.controller.skippedBuiltins.map((row) => row.label),
+      ['桌面工程规范（dsh-engineering-policy）', '云端工作台（dsh-cloud）'],
+    );
+  } finally {
+    await f.controller.shutdown();
+  }
+});

@@ -3,8 +3,8 @@
 const fs = require('fs');
 const path = require('path');
 const { linkInfo, directoryLinkMatches, ensureDirectoryLink } = require('./desktop-plugin-link');
-const { missingRuntimeFiles } = require('./plugin-runtime-files');
-const { webProfileDir, stripBlockFromFile } = require('./plugins');
+const { missingRuntimeFilesAsync } = require('./plugin-runtime-files');
+const { webProfileDir, stripBlockFromFile, withUserPatchLock } = require('./plugins');
 const { atomicWriteFileSync, safeRemoveSync } = require('../shared/fs-safe');
 
 /** npm package name (also used for market/forensics aliases). */
@@ -264,9 +264,9 @@ async function ensureDesktopUsagePanel(options = {}) {
   // Migration: earlier desktop versions upserted a managed block into the
   // user-owned cordis.patch.yml. Strip it on every start regardless of the
   // outcome below — a stale copy composed next to the overlay double-mounts.
-  stripBlockFromFile(patchFile, USAGE_PANEL_BEGIN, USAGE_PANEL_END);
+  await withUserPatchLock(profileDir, () => stripBlockFromFile(patchFile, USAGE_PANEL_BEGIN, USAGE_PANEL_END));
 
-  const missing = missingRuntimeFiles(sourceDir);
+  const missing = await missingRuntimeFilesAsync(sourceDir);
   if (missing.length) {
     // Broken vendor runtime is desktop damage — caller must fail the start
     // (skip cannot fix it); never pretend success with a stale mount.

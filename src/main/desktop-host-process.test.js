@@ -21,6 +21,7 @@ const {
   resolveDshAnchors,
   formatHostFailureMessage,
   missingDesktopForkPackages,
+  missingDesktopForkPackagesAsync,
 } = require('./desktop-host-process');
 
 const { DESKTOP_PACKAGES } = require('../shared/harness-desktop-forks');
@@ -574,4 +575,29 @@ test('applyHarnessCookieToSession compatibility: DesktopHostProcess cookie match
   assert.equal(captured[0].value, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno');
   await manager.stop();
   assert.equal(manager.sessionCookie, '');
+});
+
+test('missingDesktopForkPackagesAsync reads manifests concurrently and matches sync missingDesktopForkPackages', async (t) => {
+  const root = makeTempDir('wisle-fork-async-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const cliDir = path.join(root, 'node_modules', '@deepseek-ai', 'dsh');
+  fs.mkdirSync(path.join(cliDir, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(cliDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh' }));
+  fs.writeFileSync(path.join(cliDir, 'lib', 'bin.js'), 'export {};\n');
+
+  // Populate all DESKTOP_PACKAGES except the first (missing) and second (missing entry).
+  for (let i = 1; i < DESKTOP_PACKAGES.length; i += 1) {
+    const pkg = DESKTOP_PACKAGES[i];
+    const pkgDir = path.join(root, 'node_modules', ...pkg.name.split('/'));
+    writeFakeForkPackage(pkgDir, pkg);
+    if (i === 1) fs.unlinkSync(path.join(pkgDir, 'lib', 'index.js'));
+  }
+
+  const syncMissing = missingDesktopForkPackages(root);
+  const asyncMissing = await missingDesktopForkPackagesAsync(root);
+  assert.deepEqual(asyncMissing, syncMissing);
+  assert.equal(asyncMissing.length, 2);
+  assert.equal(asyncMissing[0], DESKTOP_PACKAGES[0].name);
+  assert.equal(asyncMissing[1], `${DESKTOP_PACKAGES[1].name}/lib/index.js`);
 });

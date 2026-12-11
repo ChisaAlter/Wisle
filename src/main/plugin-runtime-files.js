@@ -2,24 +2,184 @@
 
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteFile, atomicWriteFileSync } = require('../shared/fs-safe');
 
 const SKIP_EXPORT_KEYS = new Set(['types', 'typings']);
+const PACKAGED_CACHE_VERSION = 1;
+const PACKAGED_CACHE_FILENAME = 'runtime-files-cache.json';
 /** @type {Set<string>} */
 const packagedPassingCache = new Set();
+/** @type {Map<string, Set<string>>} */
+const loadedPersistentCaches = new Map();
+/** @type {Map<string, Promise<Set<string>>>} */
+const loadingPersistentCaches = new Map();
 
-/** @param {string} packageDir @param {{ depth?: number, resolveRoot?: string }} options */
-function packagedCacheKey(packageDir, options) {
-  if (options.depth !== undefined || options.resolveRoot !== undefined) return '';
+/**
+ * @typedef {{
+ *   isPackaged?: boolean,
+ *   appVersion?: string,
+ *   resourcesPath?: string,
+ *   cacheFile?: string,
+ * }} PackagedCacheOptions
+ */
+
+/**
+ * @param {PackagedCacheOptions | undefined} override
+ * @returns {{ isPackaged: boolean, resRootRaw: string, appVersion: string, cacheFile: string } | null}
+ */
+function readPackagedRuntimeEnv(override) {
+  if (override) {
+    return {
+      isPackaged: Boolean(override.isPackaged),
+      resRootRaw: String(override.resourcesPath || ''),
+      appVersion: String(override.appVersion || ''),
+      cacheFile: String(override.cacheFile || ''),
+    };
+  }
   try {
     const electronApp = require('electron')?.app;
-    if (!electronApp?.isPackaged || !process.resourcesPath) return '';
-    const resRoot = path.resolve(process.resourcesPath);
-    const resolvedDir = path.resolve(packageDir);
-    if (resolvedDir !== resRoot && !resolvedDir.startsWith(`${resRoot}${path.sep}`)) return '';
-    const version = typeof electronApp.getVersion === 'function' ? electronApp.getVersion() : '';
-    return `${version}|${resRoot}|${resolvedDir}`;
+    const isPackaged = Boolean(electronApp?.isPackaged);
+    const cacheFile = isPackaged && typeof electronApp?.getPath === 'function'
+      ? path.join(electronApp.getPath('userData'), PACKAGED_CACHE_FILENAME)
+      : '';
+    return {
+      isPackaged,
+      resRootRaw: String(process.resourcesPath || ''),
+      appVersion: typeof electronApp?.getVersion === 'function' ? String(electronApp.getVersion() || '') : '',
+      cacheFile,
+    };
   } catch {
-    return '';
+    return null;
+  }
+}
+
+/**
+ * Resolve packaged-mode identity and optional persistent cache path.
+ * @param {string} packageDir
+ * @param {{ depth?: number, resolveRoot?: string, packaged?: PackagedCacheOptions }} options
+ * @returns {{ key: string, appVersion: string, resourcesPath: string, resolvedDir: string, cacheFile: string } | null}
+ */
+function resolvePackagedCacheTarget(packageDir, options) {
+  if (options.depth !== undefined || options.resolveRoot !== undefined) return null;
+  const env = readPackagedRuntimeEnv(options.packaged);
+  if (!env || !env.isPackaged || !env.resRootRaw) return null;
+  const resRoot = path.resolve(env.resRootRaw);
+  const resolvedDir = path.resolve(packageDir);
+  if (resolvedDir !== resRoot && !resolvedDir.startsWith(`${resRoot}${path.sep}`)) return null;
+  return {
+    key: `${env.appVersion}|${resRoot}|${resolvedDir}`,
+    appVersion: env.appVersion,
+    resourcesPath: resRoot,
+    resolvedDir,
+    cacheFile: env.cacheFile,
+  };
+}
+
+/** @param {string} raw @param {string} appVersion @param {string} resourcesPath */
+function parsePersistentCache(raw, appVersion, resourcesPath) {
+  /** @type {Set<string>} */
+  const set = new Set();
+  if (!raw) return set;
+  try {
+    const data = JSON.parse(raw);
+    if (
+      data?.version !== PACKAGED_CACHE_VERSION
+      || data.appVersion !== appVersion
+      || data.resourcesPath !== resourcesPath
+      || !data.passed
+      || typeof data.passed !== 'object'
+    ) {
+      return set;
+    }
+    for (const [dir, ok] of Object.entries(data.passed)) {
+      if (ok === true) set.add(`${appVersion}|${resourcesPath}|${dir}`);
+    }
+  } catch {
+    // Corrupt or truncated cache file is safely ignored.
+  }
+  return set;
+}
+
+/** @param {string} cacheFile @param {string} appVersion @param {string} resourcesPath */
+function cacheBucketKey(cacheFile, appVersion, resourcesPath) {
+  return `${cacheFile}|${appVersion}|${resourcesPath}`;
+}
+
+/** @param {string} cacheFile @param {string} appVersion @param {string} resourcesPath */
+function loadPersistentCacheSync(cacheFile, appVersion, resourcesPath) {
+  if (!cacheFile) return null;
+  const bucketKey = cacheBucketKey(cacheFile, appVersion, resourcesPath);
+  const cached = loadedPersistentCaches.get(bucketKey);
+  if (cached) return cached;
+  let raw = '';
+  try { raw = fs.readFileSync(cacheFile, 'utf8'); } catch { /* absent */ }
+  const parsed = parsePersistentCache(raw, appVersion, resourcesPath);
+  loadedPersistentCaches.set(bucketKey, parsed);
+  return parsed;
+}
+
+/** @param {string} cacheFile @param {string} appVersion @param {string} resourcesPath */
+async function loadPersistentCacheAsync(cacheFile, appVersion, resourcesPath) {
+  if (!cacheFile) return null;
+  const bucketKey = cacheBucketKey(cacheFile, appVersion, resourcesPath);
+  const cached = loadedPersistentCaches.get(bucketKey);
+  if (cached) return cached;
+  let pending = loadingPersistentCaches.get(bucketKey);
+  if (!pending) {
+    pending = fs.promises.readFile(cacheFile, 'utf8').catch(() => '').then((raw) => {
+      const parsed = parsePersistentCache(raw, appVersion, resourcesPath);
+      loadedPersistentCaches.set(bucketKey, parsed);
+      return parsed;
+    }).finally(() => {
+      if (loadingPersistentCaches.get(bucketKey) === pending) loadingPersistentCaches.delete(bucketKey);
+    });
+    loadingPersistentCaches.set(bucketKey, pending);
+  }
+  return pending;
+}
+
+/** @param {Set<string>} bucket @param {string} appVersion @param {string} resourcesPath */
+function serializePersistentCache(bucket, appVersion, resourcesPath) {
+  const prefix = `${appVersion}|${resourcesPath}|`;
+  /** @type {Record<string, boolean>} */
+  const passed = {};
+  for (const key of bucket) {
+    if (key.startsWith(prefix)) passed[key.slice(prefix.length)] = true;
+  }
+  return `${JSON.stringify({ version: PACKAGED_CACHE_VERSION, appVersion, resourcesPath, passed }, null, 2)}\n`;
+}
+
+/** @param {{ cacheFile: string, appVersion: string, resourcesPath: string, key: string }} target */
+function persistPassingEntrySync(target) {
+  if (!target.cacheFile) return;
+  const bucket = loadPersistentCacheSync(target.cacheFile, target.appVersion, target.resourcesPath);
+  if (!bucket || bucket.has(target.key)) return;
+  bucket.add(target.key);
+  try {
+    fs.mkdirSync(path.dirname(target.cacheFile), { recursive: true });
+    atomicWriteFileSync(target.cacheFile, serializePersistentCache(bucket, target.appVersion, target.resourcesPath), {
+      encoding: 'utf8',
+      fsync: false,
+    });
+  } catch {
+    // Best-effort cache write; never fail runtime verification.
+  }
+}
+
+/** @param {{ cacheFile: string, appVersion: string, resourcesPath: string, key: string }} target */
+async function persistPassingEntryAsync(target) {
+  if (!target.cacheFile) return;
+  const bucket = await loadPersistentCacheAsync(target.cacheFile, target.appVersion, target.resourcesPath);
+  if (!bucket || bucket.has(target.key)) return;
+  bucket.add(target.key);
+  try {
+    await fs.promises.mkdir(path.dirname(target.cacheFile), { recursive: true });
+    await atomicWriteFile(target.cacheFile, serializePersistentCache(bucket, target.appVersion, target.resourcesPath), {
+      encoding: 'utf8',
+      fsync: false,
+    });
+  } catch {
+    // Best-effort cache write; never fail runtime verification.
   }
 }
 
@@ -160,19 +320,29 @@ function posixJoin(...parts) {
   return parts.join('/');
 }
 
+/** @param {{ key: string, cacheFile: string, appVersion: string, resourcesPath: string } | null} target */
+function isPackagedCacheHitSync(target) {
+  if (!target) return false;
+  if (packagedPassingCache.has(target.key)) return true;
+  const persisted = loadPersistentCacheSync(target.cacheFile, target.appVersion, target.resourcesPath);
+  if (persisted?.has(target.key)) {
+    packagedPassingCache.add(target.key);
+    return true;
+  }
+  return false;
+}
+
 /**
  * Declared production dependencies whose package.json or runtime entry file
  * is missing. Walks one level of nested dependencies so a hole like
  * js-yaml → argparse is visible.
  * @param {string} packageDir
- * @param {{ depth?: number, resolveRoot?: string }} [options]
+ * @param {{ depth?: number, resolveRoot?: string, packaged?: PackagedCacheOptions }} [options]
  * @returns {string[]}
  */
 function missingRuntimeFiles(packageDir, options = {}) {
-  const cacheKey = packagedCacheKey(packageDir, options);
-  if (cacheKey && packagedPassingCache.has(cacheKey)) {
-    return [];
-  }
+  const target = resolvePackagedCacheTarget(packageDir, options);
+  if (isPackagedCacheHitSync(target)) return [];
   const depth = options.depth === undefined ? 1 : options.depth;
   const resolveRoot = options.resolveRoot || packageDir;
   const pkgFile = path.join(packageDir, 'package.json');
@@ -212,8 +382,96 @@ function missingRuntimeFiles(packageDir, options = {}) {
       }
     }
   }
-  if (cacheKey && missing.length === 0) {
-    packagedPassingCache.add(cacheKey);
+  if (target && missing.length === 0) {
+    packagedPassingCache.add(target.key);
+    persistPassingEntrySync(target);
+  }
+  return missing;
+}
+
+/** @param {string} file */
+async function fileExistsAsync(file) {
+  try { await fs.promises.access(file); return true; }
+  catch { return false; }
+}
+
+/** @param {string} file */
+async function readPackageJsonAsync(file) {
+  try { return JSON.parse(await fs.promises.readFile(file, 'utf8')); }
+  catch { return null; }
+}
+
+/** @param {string} fromDir @param {string} name @param {string} resolveRoot */
+async function resolveDependencyDirAsync(fromDir, name, resolveRoot) {
+  const segments = String(name).split('/');
+  let current = path.resolve(fromDir);
+  const stop = path.resolve(resolveRoot);
+  while (true) {
+    const candidate = path.join(current, 'node_modules', ...segments);
+    if (await fileExistsAsync(path.join(candidate, 'package.json'))) return candidate;
+    if (current === stop) return null;
+    const parent = path.dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
+}
+
+/** @param {string} depDir @param {string} rel */
+async function entryExistsAsync(depDir, rel) {
+  const base = path.join(depDir, rel);
+  if (await fileExistsAsync(base)) return true;
+  for (const ext of ['.js', '.mjs', '.cjs', '.json', '.node']) {
+    if (await fileExistsAsync(base + ext)) return true;
+  }
+  return false;
+}
+
+/**
+ * Async equivalent of {@link missingRuntimeFiles} with packaged persistent
+ * passing cache so cold startup avoids main-thread sync FS walks.
+ * @param {string} packageDir
+ * @param {{ depth?: number, resolveRoot?: string, packaged?: PackagedCacheOptions }} [options]
+ * @returns {Promise<string[]>}
+ */
+async function missingRuntimeFilesAsync(packageDir, options = {}) {
+  const target = resolvePackagedCacheTarget(packageDir, options);
+  if (target) {
+    if (packagedPassingCache.has(target.key)) return [];
+    const persisted = await loadPersistentCacheAsync(target.cacheFile, target.appVersion, target.resourcesPath);
+    if (persisted?.has(target.key)) {
+      packagedPassingCache.add(target.key);
+      return [];
+    }
+  }
+  const depth = options.depth === undefined ? 1 : options.depth;
+  const resolveRoot = options.resolveRoot || packageDir;
+  const pkg = await readPackageJsonAsync(path.join(packageDir, 'package.json'));
+  if (!pkg) return ['package.json'];
+  const deps = pkg.dependencies && typeof pkg.dependencies === 'object'
+    ? Object.keys(pkg.dependencies)
+    : [];
+  const perDep = await Promise.all(deps.map(async (name) => {
+    const depDir = await resolveDependencyDirAsync(packageDir, name, resolveRoot);
+    if (!depDir) return [name];
+    const depPkg = await readPackageJsonAsync(path.join(depDir, 'package.json'));
+    if (!depPkg) return [name];
+    const entries = declaredEntryRelatives(depPkg).filter((rel) => !rel.endsWith('.ts'));
+    const [entryFlags, nested] = await Promise.all([
+      Promise.all(entries.map((rel) => entryExistsAsync(depDir, rel))),
+      depth > 0 ? missingRuntimeFilesAsync(depDir, { depth: depth - 1, resolveRoot }) : Promise.resolve([]),
+    ]);
+    /** @type {string[]} */
+    const out = [];
+    for (let i = 0; i < entries.length; i += 1) {
+      if (!entryFlags[i]) out.push(posixJoin(name, entries[i].split(path.sep).join('/')));
+    }
+    for (const item of nested) out.push(posixJoin(name, item));
+    return out;
+  }));
+  const missing = perDep.flat();
+  if (target && missing.length === 0) {
+    packagedPassingCache.add(target.key);
+    await persistPassingEntryAsync(target);
   }
   return missing;
 }
@@ -313,5 +571,6 @@ module.exports = {
   inspectDeclaredEntries,
   missingDeclaredEntries,
   missingRuntimeFiles,
+  missingRuntimeFilesAsync,
   auditRuntimeClosure,
 };

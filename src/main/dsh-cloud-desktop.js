@@ -13,7 +13,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
 const { stageDesktopPluginRuntime, stageDesktopPluginRuntimeAsync } = require('./desktop-plugin-runtime');
-const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
+const { missingDeclaredEntries, missingRuntimeFiles, missingRuntimeFilesAsync } = require('./plugin-runtime-files');
+const { withUserPatchLock } = require('./plugins');
 
 const DSH_CLOUD_PACKAGE = 'dsh-cloud';
 const DSH_CLOUD_INSERT_ID = 'dsh-cloud';
@@ -255,29 +256,77 @@ function ensureDesktopDshCloud(options = {}) {
 }
 
 /**
+ * Async variant of {@link inspectDshCloudSource} using `missingRuntimeFilesAsync`.
+ * @param {string} sourceDir
+ * @returns {Promise<{ ok: true, manifest: Record<string, any> } | { ok: false, error: string }>}
+ */
+async function inspectDshCloudSourceAsync(sourceDir) {
+  let manifest;
+  try {
+    manifest = JSON.parse(await fs.promises.readFile(path.join(sourceDir, 'package.json'), 'utf8'));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return { ok: false, error: `missing-source:package.json (${detail})` };
+  }
+  const missing = [...missingDeclaredEntries(sourceDir, manifest), ...(await missingRuntimeFilesAsync(sourceDir))];
+  if (!fs.existsSync(path.join(sourceDir, 'cordis.patch.yml'))) missing.push('cordis.patch.yml');
+  if (!fs.existsSync(path.join(sourceDir, 'client', 'client.js'))) missing.push('client/client.js');
+  if (manifest.name !== DSH_CLOUD_PACKAGE) missing.push('package.json:name');
+  if (missing.length) {
+    return { ok: false, error: `missing-source:${missing.join(',')}` };
+  }
+  return { ok: true, manifest };
+}
+
+/**
  * Asynchronously stage `vendor/dsh-cloud` and write its desktop `--patch` overlay.
  * @param {EnsureDshCloudOptions} [options]
  * @returns {Promise<EnsureDshCloudResult>}
  */
 async function ensureDesktopDshCloudAsync(options = {}) {
-  const prep = prepareDshCloudInputs(options);
-  if (prep.done) return prep.result;
+  const sourceDir = options.sourceDir || defaultSourceDir();
+  const profileDir = options.profileDir || require('./plugins').webProfileDir();
+  const harnessRoot = options.harnessRoot || defaultHarnessRoot();
+  await withUserPatchLock(profileDir, () => migrateLegacyPatchBlock(profileDir));
+
+  const disabledByList = Array.isArray(options.disabledPlugins)
+    && options.disabledPlugins.includes(DSH_CLOUD_PACKAGE);
+  if (options.enabled === false || disabledByList) {
+    const patchFile = overlayPathOf(profileDir);
+    const patchChanged = dropOverlayIfPresent(profileDir);
+    return {
+      ok: true,
+      added: false,
+      disabled: true,
+      sourceDir,
+      patchFile,
+      patchChanged,
+    };
+  }
+
+  const check = await inspectDshCloudSourceAsync(sourceDir);
+  if (!check.ok) {
+    return { ok: false, sourceDir, error: check.error };
+  }
+
+  const resolvedHarness = fs.existsSync(harnessRoot) ? harnessRoot : defaultHarnessRoot();
+  const harnessReady = fs.existsSync(path.join(resolvedHarness, 'node_modules'));
   const { runtimeDir } = await stageDesktopPluginRuntimeAsync({
     packageName: DSH_CLOUD_PACKAGE,
-    sourceDir: /** @type {string} */ (prep.sourceDir),
-    profileDir: /** @type {string} */ (prep.profileDir),
-    harnessRoot: /** @type {string} */ (prep.resolvedHarness),
-    manifest: /** @type {Record<string, any>} */ (prep.manifest),
+    sourceDir,
+    profileDir,
+    harnessRoot: resolvedHarness,
+    manifest: check.manifest,
     entries: DSH_CLOUD_ENTRIES,
     linkedEntries: DSH_CLOUD_LINKED_ENTRIES,
     label: 'Cloud',
-    linkPeers: Boolean(prep.harnessReady),
+    linkPeers: Boolean(harnessReady),
   });
-  const { overlayFile, added, patchChanged } = writeCloudOverlay(/** @type {string} */ (prep.profileDir));
+  const { overlayFile, added, patchChanged } = writeCloudOverlay(profileDir);
   return {
     ok: true,
     added,
-    sourceDir: prep.sourceDir,
+    sourceDir,
     runtimeDir,
     overlayFile,
     patchFile: overlayFile,

@@ -9,7 +9,7 @@ const {
   resolveHarnessPeerDirectories,
   stageDesktopPluginRuntimeAsync,
 } = require('./desktop-plugin-runtime');
-const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
+const { missingDeclaredEntries, missingRuntimeFilesAsync } = require('./plugin-runtime-files');
 const { webProfileDir } = require('./plugins');
 const { atomicWriteFileIfChanged } = require('../shared/fs-safe');
 
@@ -66,7 +66,7 @@ async function ensureDesktopDshProject(options = {}) {
   let manifest;
   try { manifest = JSON.parse(fs.readFileSync(path.join(sourceDir, 'package.json'), 'utf8')); }
   catch { return { ok: false, sourceDir, error: 'missing-source:package.json' }; }
-  const missing = [...missingDeclaredEntries(sourceDir, manifest), ...missingRuntimeFiles(sourceDir)];
+  const missing = [...missingDeclaredEntries(sourceDir, manifest), ...(await missingRuntimeFilesAsync(sourceDir))];
   if (missing.length) return { ok: false, sourceDir, error: `missing-source:${missing.join(',')}` };
   const explicitHarness = options.harnessRoot;
   const resolvedHarness = explicitHarness || defaultHarnessRoot();

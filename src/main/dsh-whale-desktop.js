@@ -11,15 +11,16 @@ const {
 } = require('./desktop-plugin-runtime');
 const { linkInfo } = require('./desktop-plugin-link');
 const { pathToFileURL } = require('url');
-const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
-const { webProfileDir, stripBlockFromFile } = require('./plugins');
+const { missingDeclaredEntries, missingRuntimeFiles, missingRuntimeFilesAsync } = require('./plugin-runtime-files');
+const { webProfileDir, stripBlockFromFile, withUserPatchLock } = require('./plugins');
+const { STAGE_STAMP_FILENAME } = require('./desktop-plugin-stamp');
 const { atomicWriteFileIfChanged, atomicWriteFileIfChangedSync } = require('../shared/fs-safe');
 
 /** npm package name (also the profile node_modules junction name). */
 const DSH_WHALE_PACKAGE = 'dsh-whale';
 const DSH_WHALE_ENTRIES = ['package.json', 'lib', 'src/shared', 'cordis.patch.yml', 'README.md'];
 const DSH_WHALE_LINKED_ENTRIES = ['client', 'assets', 'presets', 'stickers'];
-const DSH_WHALE_KEEP_ENTRIES = new Set(['runtime', 'dsh-shared', 'desktop-dsh-whale.patch.yml']);
+const DSH_WHALE_KEEP_ENTRIES = new Set(['runtime', 'dsh-shared', 'desktop-dsh-whale.patch.yml', STAGE_STAMP_FILENAME]);
 /** Loader insert id — matches the plugin's own cordis.patch.yml so a
  * surviving stale managed block next to the overlay is caught as a
  * double-mount by the same id. */
@@ -265,12 +266,92 @@ function ensureDesktopDshWhale(options = {}) {
 }
 
 /**
+ * Async variant of {@link prepareWhaleInstall} that serializes legacy
+ * `cordis.patch.yml` migration via `withUserPatchLock` and checks runtime deps
+ * off the main thread via `missingRuntimeFilesAsync`.
+ * @param {{ sourceDir?: string, profileDir?: string, harnessRoot?: string, enabled?: boolean }} [options]
+ * @returns {Promise<{ done: true, result: any } | {
+ *   done: false,
+ *   sourceDir: string,
+ *   profileDir: string,
+ *   patchFile: string,
+ *   patchChanged: boolean,
+ *   manifest: Record<string, any>,
+ *   destDir: string,
+ *   overlayFile: string,
+ *   existed: boolean,
+ *   resolvedHarness: string,
+ *   harnessReady: boolean,
+ *   peersHarnessRoot: string|null,
+ * }>}
+ */
+async function prepareWhaleInstallAsync(options = {}) {
+  const sourceDir = options.sourceDir || defaultSourceDir();
+  const profileDir = options.profileDir || webProfileDir();
+  const patchFile = path.join(profileDir, 'cordis.patch.yml');
+  const patchChanged = await withUserPatchLock(
+    profileDir,
+    () => stripBlockFromFile(patchFile, DSH_WHALE_BEGIN, DSH_WHALE_END),
+  );
+
+  if (options.enabled === false) {
+    removeLinkOrDir(path.join(profileDir, 'desktop-plugins', DSH_WHALE_PACKAGE, DSH_WHALE_OVERLAY_FILENAME));
+    return { done: true, result: { ok: true, added: false, disabled: true, sourceDir, patchFile, patchChanged } };
+  }
+
+  const pkgFile = path.join(sourceDir, 'package.json');
+  let rawPkg;
+  try { rawPkg = await fs.promises.readFile(pkgFile, 'utf8'); }
+  catch { return { done: true, result: { ok: false, added: false, sourceDir: null, error: 'missing-source:package.json' } }; }
+
+  let manifest = null;
+  try { manifest = JSON.parse(rawPkg); } catch { /* reported below */ }
+  const missingEntries = manifest ? missingDeclaredEntries(sourceDir, manifest) : ['package.json'];
+  const missingDeps = await missingRuntimeFilesAsync(sourceDir);
+  if (missingEntries.length || missingDeps.length) {
+    return {
+      done: true,
+      result: {
+        ok: false,
+        added: false,
+        sourceDir,
+        error: `missing-source:${[...missingEntries, ...missingDeps].join(',')}`,
+      },
+    };
+  }
+
+  const destDir = path.join(profileDir, 'desktop-plugins', DSH_WHALE_PACKAGE);
+  const overlayFile = path.join(destDir, DSH_WHALE_OVERLAY_FILENAME);
+  const existed = fs.existsSync(overlayFile);
+
+  const explicitHarness = options.harnessRoot;
+  const resolvedHarness = explicitHarness || defaultHarnessRoot();
+  const harnessReady = Boolean(explicitHarness || isHarnessRootReady(resolvedHarness));
+
+  removeLegacyDesktopArtifacts(destDir);
+  return {
+    done: false,
+    sourceDir,
+    profileDir,
+    patchFile,
+    patchChanged,
+    manifest,
+    destDir,
+    overlayFile,
+    existed,
+    resolvedHarness,
+    harnessReady,
+    peersHarnessRoot: harnessReady ? canonicalHarnessRoot(resolvedHarness) : null,
+  };
+}
+
+/**
  * Async variant of {@link ensureDesktopDshWhale} that stages the runtime files
  * off the Electron main thread during startup.
  * @param {{ sourceDir?: string, profileDir?: string, harnessRoot?: string, enabled?: boolean }} [options]
  */
 async function ensureDesktopDshWhaleAsync(options = {}) {
-  const prep = prepareWhaleInstall(options);
+  const prep = await prepareWhaleInstallAsync(options);
   if (prep.done) return prep.result;
   const { runtimeDir } = await stageDesktopPluginRuntimeAsync({
     packageName: DSH_WHALE_PACKAGE,
