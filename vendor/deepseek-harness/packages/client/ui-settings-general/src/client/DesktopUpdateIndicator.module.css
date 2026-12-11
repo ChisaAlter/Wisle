@@ -2,12 +2,12 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: var(--dsh-status-seat-size, 36px);
+  height: var(--dsh-status-seat-size, 36px);
   padding: 0;
   box-sizing: border-box;
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 20%, transparent);
-  border-radius: var(--dsw-radius-sm);
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 20%, transparent);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   color: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
   background: color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 8%, transparent);
   font-family: inherit;

@@ -142,14 +142,18 @@ export class McpOAuthAuthorization {
    */
   async dispose(): Promise<McpCloseResult> {
     this.retire()
-    const attempt = this.attempt
-    if (attempt === undefined) return { closeConfirmed: true }
-    const cleanup = attempt.done.then(
-      (): McpCloseResult => ({ closeConfirmed: true }),
-      (): McpCloseResult => ({ closeConfirmed: true, cleanupError: CLEANUP_FAILED }),
-    )
-    return withDeadline(cleanup, this.config.closeTimeoutMs, CLEANUP_UNSETTLED)
-      .catch((): McpCloseResult => ({ closeConfirmed: true, cleanupError: CLEANUP_UNSETTLED }))
+    try {
+      const attempt = this.attempt
+      if (attempt === undefined) return { closeConfirmed: true }
+      const cleanup = attempt.done.then(
+        (): McpCloseResult => ({ closeConfirmed: true }),
+        (): McpCloseResult => ({ closeConfirmed: true, cleanupError: CLEANUP_FAILED }),
+      )
+      return await withDeadline(cleanup, this.config.closeTimeoutMs, CLEANUP_UNSETTLED)
+        .catch((): McpCloseResult => ({ closeConfirmed: true, cleanupError: CLEANUP_UNSETTLED }))
+    } finally {
+      this.binding.dispose()
+    }
   }
 
   private update(attempt: Attempt, view: Omit<McpOAuthAttemptView, 'id'>): void {

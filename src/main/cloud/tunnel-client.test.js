@@ -11,7 +11,7 @@ const { createWorkspaceAuthority } = require('../workspace-authority');
 const { createCloudDeviceStore, DEVICE_STATES } = require('./device-store');
 const { createDeviceTrustManager } = require('./device-trust');
 const { createTunnelDispatcher } = require('./tunnel-dispatch');
-const { createTunnelClient } = require('./tunnel-client');
+const { createTunnelClient, createTunnelPool, defaultWebSocketFactory } = require('./tunnel-client');
 
 function createMockSafeStorage() {
   return {
@@ -30,6 +30,8 @@ class FakeWebSocket extends EventEmitter {
     this.readyState = 0;
     /** @type {any[]} */
     this.sent = [];
+    this.pingCount = 0;
+    this.terminated = false;
   }
 
   openNow() {
@@ -40,6 +42,19 @@ class FakeWebSocket extends EventEmitter {
   /** @param {string} raw */
   send(raw) {
     this.sent.push(JSON.parse(raw));
+  }
+
+  ping() {
+    this.pingCount += 1;
+  }
+
+  pongFromServer() {
+    this.emit('pong');
+  }
+
+  terminate() {
+    this.terminated = true;
+    this.readyState = 3;
   }
 
   /** @param {any} obj */
@@ -477,6 +492,530 @@ test('createTunnelDispatcher generates a safe snap_* snapshotId when handoff_cap
       assert.equal(res.packBase64, Buffer.from('PACK-DATA').toString('base64'));
     } finally {
       await dispatcher.dispose();
+    }
+  });
+});
+
+test('tunnel client backs off on 4008 SESSION_REPLACED, enforces hello_ack/liveness watchdogs, two-strike 4001/4004, and forceReconnect', async () => {
+  await withOwnedTempDir('wisle-tunnel-resilience-', async (tmpDir) => {
+    const safeStorage = createMockSafeStorage();
+    const deviceStore = createCloudDeviceStore({ userDataDir: tmpDir, safeStorage });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir: tmpDir,
+      safeStorage,
+      workspaceAuthority: createWorkspaceAuthority({ workspace: tmpDir }),
+    });
+    deviceTrust.ensureInitialized();
+    deviceStore.savePairing({
+      serverOrigin: 'https://cloud.wisle.example',
+      spaceId: 'sp_1',
+      userId: 'user_1',
+      deviceId: 'dev_1',
+      deviceSecret: 'dev-secret-1',
+    });
+
+    /** @type {FakeWebSocket[]} */
+    const sockets = [];
+    /** @type {any[]} */
+    const stateSnapshots = [];
+    const dispatcher = {
+      dispatch: async () => ({ ok: true }),
+      activeShellWork: () => [],
+      dispose: async () => undefined,
+    };
+    const client = createTunnelClient({
+      dispatcher,
+      deviceStore,
+      deviceTrust,
+      baseReconnectMs: 15,
+      sessionReplacedBaseReconnectMs: 20,
+      maxReconnectMs: 60,
+      helloAckTimeoutMs: 35,
+      livenessIdleMs: 40,
+      pongTimeoutMs: 30,
+      randomFn: () => 0.5,
+      onStateChanged: (snap) => stateSnapshots.push(snap),
+      webSocketFactory: (url, wsOpts) => {
+        const ws = new FakeWebSocket(url, wsOpts);
+        sockets.push(ws);
+        return ws;
+      },
+    });
+
+    try {
+      await client.connect({
+        serverOrigin: 'https://cloud.wisle.example',
+        spaceId: 'sp_1',
+        deviceId: 'dev_1',
+        deviceSecret: 'dev-secret-1',
+        clientVersion: '1.2.3',
+      });
+      assert.equal(sockets.length, 1);
+      assert.equal(sockets[0].wsOptions.handshakeTimeout, 10_000);
+      assert.equal(client.getState().tunnelState, 'connecting');
+      assert.equal(client.getState().tunnelConnected, false);
+
+      sockets[0].openNow();
+      sockets[0].receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(client.getState().tunnelState, 'connected');
+      assert.equal(client.getState().tunnelConnected, true);
+      assert.equal(client.getState().tunnelError, '');
+      assert.equal(client.getState().tunnelReconnectAttempt, 0);
+
+      /**
+       * Poll a condition instead of relying on tight fixed sleeps that flake on loaded Windows runners.
+       * @param {() => boolean} predicate
+       * @param {number} [timeoutMs]
+       */
+      const waitUntil = async (predicate, timeoutMs = 2000) => {
+        const deadline = Date.now() + timeoutMs;
+        while (!predicate() && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+      };
+
+      // 1) 4008 SESSION_REPLACED must NOT become terminal; it enters reconnecting backoff and recovers.
+      sockets[0].close(4008, 'session replaced');
+      assert.equal(client.getState().tunnelState, 'reconnecting');
+      assert.equal(client.getState().tunnelError, 'session-replaced');
+      assert.equal(client.getState().tunnelReconnectAttempt, 1);
+      assert.equal(client.getState().terminalState, null);
+      await waitUntil(() => sockets.length >= 2);
+      assert.equal(sockets.length, 2, '4008 SESSION_REPLACED must auto-reconnect after backoff');
+      sockets[1].openNow();
+      sockets[1].receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(client.getState().tunnelState, 'connected');
+      assert.equal(client.getState().tunnelReconnectAttempt, 0);
+
+      // 2) Liveness watchdog sends ping after idle threshold; pong keeps socket alive; missing pong terminates & reconnects.
+      await waitUntil(() => sockets[1].pingCount >= 1);
+      assert.ok(sockets[1].pingCount >= 1, 'liveness watchdog should send WS ping after idle threshold');
+      sockets[1].pongFromServer();
+      assert.equal(sockets[1].terminated, false);
+      assert.equal(client.getState().tunnelState, 'connected');
+
+      // Now let pong time out -> socket terminated and reconnect scheduled.
+      await waitUntil(() => sockets[1].terminated && sockets.length >= 3);
+      assert.equal(sockets[1].terminated, true, 'missed pong must terminate half-open socket');
+      assert.ok(sockets.length >= 3, 'liveness pong timeout must trigger reconnect');
+      const liveSock = sockets[sockets.length - 1];
+
+      // 3) device.hello_ack handshake timeout terminates stalled handshake and reconnects.
+      liveSock.openNow();
+      // Do NOT send hello_ack; wait for helloAckTimeoutMs (35ms) + backoff (15-20ms).
+      await waitUntil(() => liveSock.terminated && sockets.length >= 4);
+      assert.equal(liveSock.terminated, true, 'stalled device.hello handshake must terminate');
+      assert.ok(sockets.length >= 4, 'hello_ack timeout must schedule reconnect');
+
+      // 4) forceReconnect immediately replaces in-flight socket and resets backoff attempt.
+      const beforeForceCount = sockets.length;
+      const inFlight = sockets[sockets.length - 1];
+      const forced = client.forceReconnect();
+      assert.equal(forced, true);
+      assert.equal(inFlight.terminated, true);
+      assert.equal(sockets.length, beforeForceCount + 1);
+      assert.equal(client.getState().tunnelReconnectAttempt, 0);
+
+      const postForceSock = sockets[sockets.length - 1];
+      postForceSock.openNow();
+      postForceSock.receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(client.getState().tunnelState, 'connected');
+
+      // 5) Single raw 4001 close (no hello_error) retries once without persisting broken state;
+      //    recovering on retry resets the strike counter.
+      postForceSock.close(4001, 'transient gateway hiccup');
+      assert.equal(client.getState().tunnelState, 'reconnecting');
+      assert.equal(
+        deviceStore.getDeviceState({ serverOrigin: 'https://cloud.wisle.example', spaceId: 'sp_1', currentUserId: 'user_1' }).state,
+        DEVICE_STATES.ACTIVE,
+        'single raw 4001 must not immediately persist broken state',
+      );
+      await waitUntil(() => sockets[sockets.length - 1] !== postForceSock);
+      const retry4001Sock = sockets[sockets.length - 1];
+      assert.notEqual(retry4001Sock, postForceSock);
+      retry4001Sock.openNow();
+      retry4001Sock.receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(client.getState().tunnelState, 'connected');
+
+      // 6) Two consecutive raw 4004 closes DO persist orphaned terminal state and block forceReconnect.
+      retry4001Sock.close(4004, 'device not found #1');
+      assert.equal(
+        deviceStore.getDeviceState({ serverOrigin: 'https://cloud.wisle.example', spaceId: 'sp_1', currentUserId: 'user_1' }).state,
+        DEVICE_STATES.ACTIVE,
+      );
+      await waitUntil(() => sockets[sockets.length - 1] !== retry4001Sock);
+      const second4004Sock = sockets[sockets.length - 1];
+      second4004Sock.close(4004, 'device not found #2');
+      assert.equal(
+        deviceStore.getDeviceState({ serverOrigin: 'https://cloud.wisle.example', spaceId: 'sp_1', currentUserId: 'user_1' }).state,
+        DEVICE_STATES.ORPHANED,
+      );
+      assert.equal(client.getState().tunnelState, 'disconnected');
+      assert.equal(client.forceReconnect(), false, 'forceReconnect must not bypass persisted terminal state');
+      assert.ok(stateSnapshots.some((s) => s.tunnelState === 'reconnecting' && s.tunnelReconnectAttempt >= 1));
+    } finally {
+      await client.stop();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('defaultWebSocketFactory sets handshakeTimeout and enables TCP keepalive on connected socket', async () => {
+  const http = require('node:http');
+  const crypto = require('node:crypto');
+  /** @type {Set<import('node:stream').Duplex>} */
+  const serverSockets = new Set();
+  const server = http.createServer((_req, res) => {
+    res.writeHead(426);
+    res.end();
+  });
+  server.on('upgrade', (req, socket) => {
+    serverSockets.add(socket);
+    const key = String(req.headers['sec-websocket-key'] || '');
+    const accept = crypto.createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    socket.write(
+      `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`,
+    );
+    socket.on('error', () => { if (!socket.destroyed) socket.destroy(); });
+    socket.once('close', () => serverSockets.delete(socket));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = /** @type {net.AddressInfo} */ (server.address());
+
+  /** @type {Array<[boolean, number | undefined]>} */
+  const keepAliveCalls = [];
+  const origSetKeepAlive = net.Socket.prototype.setKeepAlive;
+  net.Socket.prototype.setKeepAlive = function patchedSetKeepAlive(enable, initialDelay) {
+    keepAliveCalls.push([Boolean(enable), initialDelay]);
+    return origSetKeepAlive.call(this, enable, initialDelay);
+  };
+  const ws = defaultWebSocketFactory(`ws://127.0.0.1:${addr.port}/api/v1/devices/tunnel`, {
+    headers: { 'X-Wisle-Device-Id': 'dev_ka' },
+  });
+
+  // Also verify handshakeTimeout aborts stalled upgrade handshakes.
+  /** @type {Set<net.Socket>} */
+  const silentSockets = new Set();
+  const silentServer = net.createServer((sock) => {
+    silentSockets.add(sock);
+    sock.on('error', () => { if (!sock.destroyed) sock.destroy(); });
+    sock.once('close', () => silentSockets.delete(sock));
+  });
+  await new Promise((resolve) => silentServer.listen(0, '127.0.0.1', resolve));
+  const silentAddr = /** @type {net.AddressInfo} */ (silentServer.address());
+
+  try {
+    await new Promise((resolve, reject) => {
+      ws.once('open', resolve);
+      ws.once('error', reject);
+    });
+    assert.ok(keepAliveCalls.some(([enable, delay]) => enable === true && delay === 15_000));
+
+    const stalledWs = defaultWebSocketFactory(`ws://127.0.0.1:${silentAddr.port}/api/v1/devices/tunnel`, {
+      headers: { 'X-Wisle-Device-Id': 'dev_timeout' },
+      handshakeTimeout: 60,
+    });
+    const timeoutErr = await new Promise((resolve) => {
+      stalledWs.once('error', resolve);
+      stalledWs.once('open', () => resolve(null));
+    });
+    stalledWs.terminate();
+    assert.ok(timeoutErr instanceof Error, 'stalled handshake should fail with handshakeTimeout error');
+  } finally {
+    net.Socket.prototype.setKeepAlive = origSetKeepAlive;
+    ws.terminate();
+    for (const s of serverSockets) {
+      if (!s.destroyed) s.destroy();
+    }
+    for (const s of silentSockets) {
+      if (!s.destroyed) s.destroy();
+    }
+    await new Promise((resolve) => {
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+      server.close(resolve);
+    });
+    await new Promise((resolve) => silentServer.close(resolve));
+  }
+});
+
+test('createTunnelPool isolates concurrent Spaces, drops stale-generation RPC replies, and enforces capacity & backpressure', async () => {
+  await withOwnedTempDir('wisle-tunnel-pool-', async (dir) => {
+    const deviceStore = createCloudDeviceStore({ userDataDir: dir, safeStorage: createMockSafeStorage() });
+    const authority = createWorkspaceAuthority({ workspace: dir });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => true,
+    });
+    /** @type {FakeWebSocket[]} */
+    const sockets = [];
+    /** @type {(() => void)[]} */
+    const pendingReleases = [];
+
+    const pool = createTunnelPool({
+      deviceStore,
+      deviceTrust,
+      maxPartitions: 2,
+      maxInFlightRpcs: 1,
+      dispatcher: {
+        dispatch: async (frame) => {
+          if (frame.method === 'slow.op') {
+            await new Promise((resolve) => { pendingReleases.push(resolve); });
+            return { finished: frame.rpcId, spaceId: frame.spaceId };
+          }
+          return { spaceId: frame.spaceId, method: frame.method };
+        },
+        activeShellWork: () => [],
+        dispose: async () => {},
+      },
+      baseReconnectMs: 20,
+      maxReconnectMs: 40,
+      randomFn: () => 0,
+      webSocketFactory: (url, opts) => {
+        const ws = new FakeWebSocket(url, opts);
+        sockets.push(ws);
+        return ws;
+      },
+    });
+
+    try {
+      const partA = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example',
+        subject: 'u_1',
+        spaceId: 'sp_alpha',
+        deviceId: 'dev_1',
+        deviceSecret: 'sec-a',
+      });
+      const partB = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example',
+        subject: 'u_1',
+        spaceId: 'sp_beta',
+        deviceId: 'dev_1',
+        deviceSecret: 'sec-b',
+      });
+      assert.notEqual(partA.partitionKey, partB.partitionKey);
+      assert.equal(sockets.length, 2);
+
+      // Enforces maxPartitions capacity cap cleanly
+      await assert.rejects(
+        () => pool.connectPartition({
+          serverOrigin: 'https://cloud.wisle.example',
+          subject: 'u_1',
+          spaceId: 'sp_gamma',
+          deviceId: 'dev_1',
+          deviceSecret: 'sec-c',
+        }),
+        { code: 'TUNNEL_POOL_CAPACITY_EXCEEDED' },
+      );
+
+      sockets[0].openNow();
+      sockets[0].receiveFromServer({ type: 'device.hello_ack' });
+      sockets[1].openNow();
+      sockets[1].receiveFromServer({ type: 'device.hello_ack' });
+      assert.equal(pool.listPartitions().length, 2);
+      assert.equal(pool.getState().partitions.filter((p) => p.connected).length, 2);
+
+      // Per-partition backpressure: 2nd concurrent RPC on sp_alpha fails fast without starving sp_beta
+      sockets[0].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-slow-1', spaceId: 'sp_alpha', method: 'slow.op' });
+      await new Promise((resolve) => setImmediate(resolve));
+      sockets[0].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-burst-2', spaceId: 'sp_alpha', method: 'fast.op' });
+      await new Promise((resolve) => setImmediate(resolve));
+      const backpressureReply = sockets[0].sent.find((f) => f.type === 'rpc.response' && f.rpcId === 'rpc-burst-2');
+      assert.equal(backpressureReply?.ok, false);
+      assert.equal(backpressureReply?.error?.code, 'TUNNEL_BACKPRESSURE');
+
+      // Sibling partition sp_beta stays completely unstarved and responds immediately!
+      sockets[1].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-beta-1', spaceId: 'sp_beta', method: 'fast.op' });
+      await new Promise((resolve) => setImmediate(resolve));
+      const betaReply = sockets[1].sent.find((f) => f.type === 'rpc.response' && f.rpcId === 'rpc-beta-1');
+      assert.equal(betaReply?.ok, true);
+      assert.equal(betaReply?.result?.spaceId, 'sp_beta');
+
+      // Drop socket #0 and reconnect socket #2 before slow RPC settles: late response MUST NOT leak onto socket #2
+      sockets[0].close(1006, 'drop');
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      assert.equal(sockets.length, 3);
+      sockets[2].openNow();
+      sockets[2].receiveFromServer({ type: 'device.hello_ack' });
+      const sentBeforeLateResolve = sockets[2].sent.length;
+      while (pendingReleases.length > 0) pendingReleases.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      assert.equal(sockets[2].sent.length, sentBeforeLateResolve, 'Stale socket response must not cross reconnect generation');
+
+      // Disconnecting sp_alpha leaves sp_beta connected
+      await pool.disconnectPartition(partA.partitionKey);
+      assert.equal(pool.getPartitionState(partB.partitionKey)?.connected, true);
+    } finally {
+      await pool.stop();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('tunnel client blocks pre-handshake, cross-space, and cross-device RPCs and isolates pool eviction, escaping, and shared dispatcher', async () => {
+  await withOwnedTempDir('wisle-tunnel-sec-pool-', async (dir) => {
+    const deviceStore = createCloudDeviceStore({ userDataDir: dir, safeStorage: createMockSafeStorage() });
+    const authority = createWorkspaceAuthority({ workspace: dir });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => true,
+    });
+    const { computeTargetPartitionKey } = require('./tunnel-pool');
+    assert.notEqual(
+      computeTargetPartitionKey({ serverOrigin: 'https://cloud.wisle.example', subject: 'u', spaceId: 'a|b', deviceId: 'c' }),
+      computeTargetPartitionKey({ serverOrigin: 'https://cloud.wisle.example', subject: 'u', spaceId: 'a', deviceId: 'b|c' }),
+    );
+
+    /** @type {FakeWebSocket[]} */
+    const sockets = [];
+    /** @type {any[]} */
+    const dispatched = [];
+    let disposeCalls = 0;
+    const pool = createTunnelPool({
+      deviceStore,
+      deviceTrust,
+      maxPartitions: 2,
+      dispatcher: {
+        dispatch: async (frame) => {
+          dispatched.push(frame);
+          return { ok: true, spaceId: frame.spaceId, deviceId: frame.deviceId };
+        },
+        activeShellWork: () => [
+          { id: 't1', spaceId: 'sp_1', partitionKey: computeTargetPartitionKey({ serverOrigin: 'https://cloud.wisle.example', subject: 'u1', spaceId: 'sp_1', deviceId: 'dev_1' }) },
+          { id: 't2', spaceId: 'sp_1', partitionKey: computeTargetPartitionKey({ serverOrigin: 'https://cloud.wisle.example', subject: 'u2', spaceId: 'sp_1', deviceId: 'dev_2' }) },
+        ],
+        dispose: async () => { disposeCalls += 1; },
+      },
+      webSocketFactory: (url, opts) => {
+        const ws = new FakeWebSocket(url, opts);
+        sockets.push(ws);
+        return ws;
+      },
+    });
+
+    try {
+      const p1 = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example', subject: 'u1', spaceId: 'sp_1', deviceId: 'dev_1', deviceSecret: 'sec1',
+      });
+      sockets[0].openNow();
+
+      // 1) Pre-hello_ack RPC is rejected with TUNNEL_NOT_READY
+      sockets[0].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-early', spaceId: 'sp_1', method: 'drive_status' });
+      await new Promise((r) => setImmediate(r));
+      assert.equal(sockets[0].sent.find((f) => f.rpcId === 'rpc-early')?.error?.code, 'TUNNEL_NOT_READY');
+      assert.equal(dispatched.length, 0);
+
+      sockets[0].receiveFromServer({ type: 'device.hello_ack' });
+
+      // 2) Cross-space & cross-device RPCs are rejected before dispatch
+      sockets[0].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-xsp', spaceId: 'sp_other', method: 'drive_status' });
+      sockets[0].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-xdev', spaceId: 'sp_1', deviceId: 'dev_other', method: 'drive_status' });
+      await new Promise((r) => setImmediate(r));
+      assert.equal(sockets[0].sent.find((f) => f.rpcId === 'rpc-xsp')?.error?.code, 'SPACE_MISMATCH');
+      assert.equal(sockets[0].sent.find((f) => f.rpcId === 'rpc-xdev')?.error?.code, 'DEVICE_MISMATCH');
+      assert.equal(dispatched.length, 0);
+
+      // 3) device.ping filters activeShellWork by partitionKey (counts 1, not 2 despite same spaceId)
+      sockets[0].receiveFromServer({ type: 'device.ping', seq: 7, tsMs: 1234 });
+      const pong = sockets[0].sent.find((f) => f.type === 'device.pong' && f.seq === 7);
+      assert.equal(pong?.activeJobs, 1);
+
+      // 4) Dead (terminal) partition is evicted when maxPartitions is reached
+      const p2 = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example', subject: 'u1', spaceId: 'sp_2', deviceId: 'dev_2', deviceSecret: 'sec2',
+      });
+      sockets[1].openNow();
+      sockets[1].receiveFromServer({ type: 'device.hello_error', code: 'DEVICE_REVOKED', message: 'revoked' });
+      assert.equal(pool.getPartitionState(p2.partitionKey)?.terminalState, DEVICE_STATES.TOMBSTONE);
+
+      const p3 = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example', subject: 'u1', spaceId: 'sp_3', deviceId: 'dev_3', deviceSecret: 'sec3',
+      });
+      assert.equal(pool.getPartitionState(p2.partitionKey), null);
+      assert.ok(pool.getPartitionState(p3.partitionKey));
+
+      // 5) Replacing deviceId for same (origin, subject, spaceId) disconnects old deviceId
+      const p1Replaced = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example', subject: 'u1', spaceId: 'sp_1', deviceId: 'dev_1_new', deviceSecret: 'sec1b',
+      });
+      assert.equal(pool.getPartitionState(p1.partitionKey), null);
+      assert.ok(pool.getPartitionState(p1Replaced.partitionKey));
+
+      // 6) disconnectPartition({ keepDispatcher: false }) keeps shared dispatcher alive while sibling exists
+      await pool.disconnectPartition(p1Replaced.partitionKey, { keepDispatcher: false });
+      assert.equal(disposeCalls, 0);
+      await pool.disconnectPartition(p3.partitionKey, { keepDispatcher: false });
+      assert.equal(disposeCalls, 1);
+    } finally {
+      await pool.stop();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('tunnel dispatcher passes partition deviceId to trust evaluation and isolates portForwards across spaces/partitions', async () => {
+  await withOwnedTempDir('wisle-dispatch-iso-', async (dir) => {
+    /** @type {any[]} */
+    const seenTrustReqs = [];
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust: {
+        evaluateInboundAction: async (req) => {
+          seenTrustReqs.push(req);
+          return { allowed: true, tier: 'read-only', mode: 'enforce', decision: 'allow' };
+        },
+      },
+      workspaceAuthority: createWorkspaceAuthority({ workspace: dir }),
+      getDeviceId: () => 'active-dev-fallback',
+    });
+
+    const echoServer = net.createServer((sock) => sock.end());
+    await new Promise((resolve) => echoServer.listen(0, '127.0.0.1', resolve));
+    const echoPort = /** @type {net.AddressInfo} */ (echoServer.address()).port;
+
+    try {
+      const fwd = await dispatcher.dispatch({
+        rpcId: 'rpc-fwd-1',
+        spaceId: 'sp_a',
+        deviceId: 'dev_partition_a',
+        partitionKey: 'part-a',
+        method: 'ports.forward',
+        params: { targetPort: echoPort },
+      });
+      assert.equal(seenTrustReqs[0].deviceId, 'dev_partition_a');
+
+      // Other space or other partition cannot see or close sp_a's port forward
+      const otherList = await dispatcher.dispatch({
+        rpcId: 'rpc-list-b',
+        spaceId: 'sp_b',
+        partitionKey: 'part-b',
+        method: 'ports.list',
+        params: {},
+      });
+      assert.equal(otherList.forwards.length, 0);
+
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-close-xpart',
+          spaceId: 'sp_a',
+          partitionKey: 'part-other',
+          method: 'ports.close',
+          params: { forwardId: fwd.forwardId },
+        }),
+        { code: 'PORT_FORWARD_FORBIDDEN' },
+      );
+
+      // Owning partition can close it cleanly
+      const closed = await dispatcher.dispatch({
+        rpcId: 'rpc-close-ok',
+        spaceId: 'sp_a',
+        partitionKey: 'part-a',
+        method: 'ports.close',
+        params: { forwardId: fwd.forwardId },
+      });
+      assert.equal(closed.ok, true);
+    } finally {
+      await dispatcher.dispose();
+      await new Promise((resolve) => echoServer.close(resolve));
     }
   });
 });
