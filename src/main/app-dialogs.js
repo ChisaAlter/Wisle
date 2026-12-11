@@ -3,8 +3,8 @@
 const { clipboard, dialog } = require('electron');
 const { pathToFileURL } = require('node:url');
 const { getMainWindow, getLauncherWindow } = require('./window');
-const { loadConfig } = require('./config');
-const { resolveDesktopLocale } = require('./desktop-locale');
+const { formatDesktopMessage } = require('./desktop-locale');
+const { getActiveDesktopLocale } = require('./desktop-locale-state');
 const {
   modelActionConfirmOptions,
   secretDialogOptions,
@@ -33,11 +33,12 @@ function presentNativeMessageBox(parentOrOptions, maybeOptions) {
     const nativeDetail = detailWithContext(options);
     if (options.downloadMethods?.length > 0) {
       const methods = options.downloadMethods.filter((/** @type {any} */ method) => !method.disabledReason);
+      const laterLabel = getActiveDesktopLocale().messages.later;
       const result = await dialog.showMessageBox(targetParent, /** @type {any} */ ({
         ...options,
-        buttons: [...methods.map((/** @type {any} */ method) => method.label), '稍后'],
+        buttons: [...methods.map((/** @type {any} */ method) => method.label), laterLabel],
         defaultId: 0, cancelId: methods.length,
-        detail: options.downloadMethods.map((/** @type {any} */ method) => `${method.label}：${method.disabledReason || method.description}`).join('\n')
+        detail: options.downloadMethods.map((/** @type {any} */ method) => `${method.label}: ${method.disabledReason || method.description}`).join('\n')
           + '\n\n' + nativeDetail,
       }));
       return result.response < methods.length
@@ -144,11 +145,10 @@ function createShellDialogs() {
   }
 
   /**
-   * Dialog copy dictionary for model-tool prompts, resolved from the app's
-   * configured locale (zh default, en for English).
+   * Dialog copy dictionary resolved from the authoritative active desktop locale.
    */
   function desktopDialogMessages() {
-    return resolveDesktopLocale(loadConfig().locale === 'en' ? 'en' : 'zh');
+    return getActiveDesktopLocale();
   }
 
   /**
@@ -159,37 +159,38 @@ function createShellDialogs() {
    * @param {Record<string, any>} request
    */
   async function confirmDesktopPluginChange(request) {
+    const messages = desktopDialogMessages().messages;
     const action = String(request?.action || '');
     const target = Array.isArray(request?.target)
-      ? request.target.join('、')
+      ? request.target.join(', ')
       : String(request?.target || '');
     const allowBuilds = Array.isArray(request?.allowBuilds) ? request.allowBuilds : [];
     let message;
     if (action === 'install') {
       message = target.startsWith('github:')
-        ? `助理想安装插件 ${target}`
-        : `助理想安装目录插件 ${target}`;
+        ? formatDesktopMessage(messages.dialogPluginInstallGithub, { target })
+        : formatDesktopMessage(messages.dialogPluginInstallDir, { target });
     } else if (action === 'remove') {
-      message = `助理想卸载插件 ${target}`;
+      message = formatDesktopMessage(messages.dialogPluginRemove, { target });
     } else if (action === 'disable') {
-      message = `助理想停用插件 ${target}`;
+      message = formatDesktopMessage(messages.dialogPluginDisable, { target });
     } else if (action === 'enable') {
-      message = `助理想启用插件 ${target}`;
+      message = formatDesktopMessage(messages.dialogPluginEnable, { target });
     } else {
-      message = `助理想变更插件 ${target || action}`;
+      message = formatDesktopMessage(messages.dialogPluginChangeGeneric, { target: target || action });
     }
     const detail = [
-      '执行后桌面会重启 Harness 以应用变更，助理当前会话也会随之重启。',
-      action === 'install' ? '插件代码会在本机运行。' : '',
-      allowBuilds.length > 0 ? `并允许以下包在沙箱外运行构建脚本：${allowBuilds.join(', ')}` : '',
+      messages.dialogPluginRestartNote,
+      action === 'install' ? messages.dialogPluginLocalCodeNote : '',
+      allowBuilds.length > 0 ? formatDesktopMessage(messages.dialogPluginAllowBuildsNote, { packages: allowBuilds.join(', ') }) : '',
     ].filter(Boolean).join('\n');
     const result = await confirmDialog(firstVisibleWindow, {
       type: 'warning',
-      buttons: ['允许', '拒绝'],
+      buttons: [messages.dialogAllow, messages.confirmDeny],
       defaultId: 1,
       cancelId: 1,
       dangerIds: [0],
-      title: '助理请求变更插件',
+      title: messages.dialogPluginChangeTitle,
       message,
       detail,
       noLink: true,
@@ -240,36 +241,47 @@ function createShellDialogs() {
     }
   }
 
-  /** @type {Record<string, string>} */
-  const TASK_VERBS = {
-    quit: '退出',
-    restart: '重启',
-    reload: '重新加载',
-    stop: '停止桌面端',
-    update: '安装更新',
-    install: '安装运行时',
-    delta: '增量更新',
-  };
+  /**
+   * @param {string} operation
+   * @param {import('./desktop-locale').DesktopMessages} messages
+   */
+  function taskVerb(operation, messages) {
+    /** @type {Record<string, string>} */
+    const verbs = {
+      quit: messages.dialogTaskVerbQuit,
+      restart: messages.dialogTaskVerbRestart,
+      reload: messages.dialogTaskVerbReload,
+      stop: messages.dialogTaskVerbStop,
+      update: messages.dialogTaskVerbUpdate,
+      install: messages.dialogTaskVerbInstall,
+      delta: messages.dialogTaskVerbDelta,
+    };
+    return verbs[operation] || messages.dialogTaskVerbContinue;
+  }
 
   /**
    * @param {Record<string, any>} item
+   * @param {import('./desktop-locale').DesktopMessages} messages
    */
-  function describeWorkItem(item) {
+  function describeWorkItem(item, messages) {
     switch (item && item.kind) {
       case 'agent':
-        return `代理会话运行中（${item.id}）`;
+        return formatDesktopMessage(messages.dialogTaskWorkAgent, { id: item.id ?? '' });
       case 'job':
-        return `后台任务运行中（${item.id}）`;
+        return formatDesktopMessage(messages.dialogTaskWorkJob, { id: item.id ?? '' });
       case 'request':
-        return `${item.count || 1} 个在途请求`;
+        return formatDesktopMessage(messages.dialogTaskWorkRequest, { count: item.count || 1 });
       case 'socket':
-        return `${item.count || 1} 条已建立的远程连接`;
+        return formatDesktopMessage(messages.dialogTaskWorkSocket, { count: item.count || 1 });
       case 'schedule-task':
-        return `定时提醒${item.due ? '已到期' : '待触发'}：${item.title || item.id}`;
+        return formatDesktopMessage(
+          item.due ? messages.dialogTaskWorkScheduleDue : messages.dialogTaskWorkSchedulePending,
+          { title: item.title || item.id || '' },
+        );
       case 'pty':
-        return `${item.count || 1} 个打开的终端会话`;
+        return formatDesktopMessage(messages.dialogTaskWorkPty, { count: item.count || 1 });
       default:
-        return item && item.detail ? String(item.detail) : '有后台工作项';
+        return item && item.detail ? String(item.detail) : messages.dialogTaskWorkGeneric;
     }
   }
 
@@ -279,31 +291,34 @@ function createShellDialogs() {
    * @param {{ signal?: AbortSignal }} [ctx]
    */
   async function confirmTaskStop(operation, inspection, ctx) {
-    const verb = TASK_VERBS[operation] || '继续';
+    const messages = desktopDialogMessages().messages;
+    const verb = taskVerb(operation, messages);
     const parts = [];
     for (const item of inspection.activeWork || []) {
-      parts.push(describeWorkItem(item));
+      parts.push(describeWorkItem(item, messages));
     }
     for (const item of inspection.scheduledWork || []) {
-      parts.push(describeWorkItem(item));
+      parts.push(describeWorkItem(item, messages));
     }
     const unknownCoverage = Object.values(inspection.coverage || {})
       .some((value) => value !== 'ok' && value !== 'intentional-disabled');
     const detail = [
-      parts.length > 0 ? `仍在运行：${[...new Set(parts)].join('；')}` : '后台任务状态无法完全确认',
-      unknownCoverage ? '注意：部分后台服务状态未知' : '',
+      parts.length > 0
+        ? formatDesktopMessage(messages.dialogTaskStillRunning, { items: [...new Set(parts)].join(messages.dialogListSeparator) })
+        : messages.dialogTaskStatusUncertain,
+      unknownCoverage ? messages.dialogTaskCoverageUnknown : '',
     ].filter(Boolean).join('\n');
     const options = {
       type: 'warning',
       // Order matches confirmUnverifiedColdStart / openDesktopUpdate: confirm
       // action at index 0 (primary), cancel at index 1 (secondary). Enter and
       // Esc both land on cancel — the risky verb requires an explicit click.
-      buttons: [`仍然${verb}`, '取消'],
+      buttons: [formatDesktopMessage(messages.dialogTaskConfirmButton, { verb }), messages.cancel],
       defaultId: 1,
       cancelId: 1,
       dangerIds: [0],
-      title: `${verb}前确认`,
-      message: `${verb}将中断仍在运行的工作`,
+      title: formatDesktopMessage(messages.dialogTaskConfirmTitle, { verb }),
+      message: formatDesktopMessage(messages.dialogTaskConfirmMessage, { verb }),
       detail,
       noLink: true,
       ...(ctx?.signal ? { signal: ctx.signal } : {}),
