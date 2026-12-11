@@ -266,32 +266,97 @@ test('open-url refocuses foreground for dsh://open and dsh://open/ without calli
   assert.deepEqual(deepLinkUrls, []);
 });
 
-test('open-url ignores malformed dsh:// URLs while keeping wisle:// deep-link routing', async () => {
+test('open-url ignores malformed dsh:// and rejected URLs while foregrounding valid dsh://open and wisle:// deep links', async () => {
   const app = new EventEmitter();
   const registerAppEvents = loadAppEvents({ app });
   const deepLinks = createDeepLinkCoordinator({ isLauncherPackage: () => false });
+  const state = { shellReady: true, quitting: false, pendingForegroundActivation: false };
   let foregroundCalls = 0;
 
   registerAppEvents({
-    state: {},
+    state,
     showForeground: () => { foregroundCalls += 1; },
     log: () => {},
     onDeepLinkUrl: (rawUrl) => deepLinks.enqueueUrl(rawUrl),
   });
 
-  for (const badUrl of ['dsh://open/extra', 'dsh://open?token=secret', 'dsh://other', 'dsh://user:pass@open']) {
+  const rejectedUrls = [
+    'dsh://open/extra',
+    'dsh://open?token=secret',
+    'dsh://other',
+    'dsh://user:pass@open',
+    'dsh:open',
+    'https://example.com/open',
+    'wisle://cloud/../escape',
+  ];
+
+  for (const badUrl of rejectedUrls) {
     let prevented = false;
     app.emit('open-url', { preventDefault: () => { prevented = true; } }, badUrl);
-    assert.equal(prevented, true);
+    assert.equal(prevented, true, `${badUrl} must prevent default`);
   }
-  assert.equal(foregroundCalls, 0, 'malformed dsh:// URLs must not raise foreground window');
-  assert.equal(deepLinks.pendingCount(), 0, 'malformed dsh:// URLs must be rejected by wisle deep-link parser');
+  assert.equal(foregroundCalls, 0, 'malformed dsh:// and rejected URLs must not raise foreground window');
+  assert.equal(state.pendingForegroundActivation, false, 'rejected URLs must not queue pending foreground activation');
+  assert.equal(deepLinks.pendingCount(), 0, 'rejected URLs must not enqueue deep links');
+
+  state.shellReady = false;
+  for (const badUrl of ['dsh://open/extra', 'dsh://other', 'https://example.com/open']) {
+    app.emit('open-url', { preventDefault: () => {} }, badUrl);
+  }
+  assert.equal(foregroundCalls, 0);
+  assert.equal(state.pendingForegroundActivation, false, 'pre-ready rejected URLs must not queue foreground activation');
+  assert.equal(deepLinks.pendingCount(), 0);
+
+  state.shellReady = true;
+  app.emit('open-url', { preventDefault: () => {} }, 'dsh://open');
+  assert.equal(foregroundCalls, 1, 'valid dsh://open must raise foreground window');
+  assert.equal(state.pendingForegroundActivation, false);
+  assert.equal(deepLinks.pendingCount(), 0);
 
   app.emit('open-url', { preventDefault: () => {} }, 'wisle://cloud/callback?code=ok');
-  assert.equal(foregroundCalls, 0);
+  assert.equal(foregroundCalls, 2, 'accepted wisle:// deep link must raise foreground window');
+  assert.equal(state.pendingForegroundActivation, false);
   assert.equal(deepLinks.pendingCount(), 1);
 
   const received = [];
   await deepLinks.flush((link) => { received.push(link.rawUrl); });
   assert.deepEqual(received, ['wisle://cloud/callback?code=ok']);
+});
+
+test('bootstrapSingleInstance + registerAppEvents forwards onDeepLinkUrl acceptance to foreground gating', async () => {
+  const { bootstrapSingleInstance } = require('../shared/single-instance-bootstrap');
+  const app = new EventEmitter();
+  app.requestSingleInstanceLock = () => true;
+  app.isReady = () => true;
+  app.whenReady = () => Promise.resolve();
+  app.quit = () => {};
+
+  const registerAppEvents = loadAppEvents({ app });
+  const deepLinks = createDeepLinkCoordinator({ isLauncherPackage: () => false });
+  const state = { shellReady: true, quitting: false, pendingForegroundActivation: false };
+  let foregroundCalls = 0;
+
+  bootstrapSingleInstance({
+    app,
+    processObj: { argv: ['Wisle.exe'], execPath: 'Wisle.exe', defaultApp: false },
+    isLauncherPackage: () => false,
+    deepLinks,
+    showForeground: () => { foregroundCalls += 1; },
+    registerEvents: ({ showForeground, onDeepLinkUrl, onSecondInstanceArgv }) => {
+      registerAppEvents({ state, showForeground, log: () => {}, onDeepLinkUrl, onSecondInstanceArgv });
+    },
+  });
+
+  app.emit('open-url', { preventDefault: () => {} }, 'dsh://other');
+  app.emit('open-url', { preventDefault: () => {} }, 'https://example.com');
+  assert.equal(foregroundCalls, 0);
+  assert.equal(state.pendingForegroundActivation, false);
+  assert.equal(deepLinks.pendingCount(), 0);
+
+  app.emit('open-url', { preventDefault: () => {} }, 'dsh://open');
+  assert.equal(foregroundCalls, 1);
+
+  app.emit('open-url', { preventDefault: () => {} }, 'wisle://cloud/callback?code=wired');
+  assert.equal(foregroundCalls, 2);
+  assert.equal(deepLinks.pendingCount(), 1);
 });
