@@ -6,9 +6,7 @@
 // small fake DOM built by parsing the real launcher.html, so tests drive the
 // shipped structure and wiring instead of a parallel mock.
 //
-//   launcherScripts()        — ordered script list ({src, file, defer})
 //   launcherSources()        — Map<src, source> in load order
-//   sourceContaining(marker) — the source of the script holding `marker`
 //   createLauncherDocument() — fake DOM parsed from launcher.html
 //   loadLauncherPage(opts)   — { context, window, document, fireDOMContentLoaded }
 //
@@ -43,13 +41,6 @@ function launcherSources() {
     sources.set(script.src, fs.readFileSync(script.file, 'utf8'));
   }
   return sources;
-}
-
-function sourceContaining(marker) {
-  for (const source of launcherSources().values()) {
-    if (source.includes(marker)) return source;
-  }
-  throw new Error(`no launcher page script contains ${JSON.stringify(marker)}`);
 }
 
 // --- Fake DOM --------------------------------------------------------------
@@ -808,13 +799,8 @@ function loadLauncherPage({ api = {}, document: doc, window: win, sandbox: extra
 }
 
 module.exports = {
-  RENDERER_DIR,
-  LAUNCHER_HTML,
-  launcherScripts,
   launcherSources,
-  sourceContaining,
   createLauncherDocument,
   loadLauncherPage,
   dispatch,
-  matchesAny,
 };

@@ -7514,7 +7514,6 @@
         "Parameter 'host' implicitly has an 'any' type.": 2,
         "Parameter 'html' implicitly has an 'any' type.": 1,
         "Parameter 'id' implicitly has an 'any' type.": 1,
-        "Parameter 'marker' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 10,
         "Parameter 'node' implicitly has an 'any' type.": 5,
         "Parameter 'nodeType' implicitly has an 'any' type.": 1,
