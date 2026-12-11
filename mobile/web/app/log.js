@@ -3,6 +3,7 @@ import { createEventFolder } from '../conversation/fold.js?v=20261028-mobile';
 import { queuedMessages } from '../host/projections.js?v=20261028-mobile';
 import { resolveLogAnchor } from '../chisacode/timeline.js';
 import { clearButtonBusy, buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
+import { announce } from '../ui/live-announcer.js';
 import { reconcileChildren } from '../ui/keyed-list.js?v=20261028-mobile';
 import { createVirtualList } from '../ui/virtual-list.js';
 import { hostCall } from '../host/backend.js';
@@ -382,6 +383,26 @@ function approvalActionButton(label, className, onClick, actionId) {
   return button;
 }
 
+let lastAnnouncedApprovalKey = '';
+
+/** @param {any} pending */
+function announcePendingApproval(pending) {
+  if (!pending) {
+    lastAnnouncedApprovalKey = '';
+    return;
+  }
+  const titleText = pending.title || '需要审批';
+  const commandText = pending.command || '';
+  const totalPending = state.pendingApprovals.length;
+  const approvalId = pending.id || pending.requestId || pending.eventId || `${titleText}\0${commandText}`;
+  const approvalKey = `${approvalId}:${totalPending}`;
+  if (approvalKey === lastAnnouncedApprovalKey) return;
+  lastAnnouncedApprovalKey = approvalKey;
+  const parts = ['等待审批', titleText];
+  if (totalPending > 1) parts.push(`1 / ${totalPending}`);
+  announce(parts.join(' · '), { politeness: 'assertive', dedupeKey: approvalKey });
+}
+
 /**
  * The composer area is one of: read-only note (subagent/archived), the first
  * pending daemon approval (with the daemon's own action list), or the
@@ -405,6 +426,7 @@ export function renderApproval() {
   syncApprovalInboxButton();
   scheduleNativeSnapshot();
   updateDocumentTitle();
+  announcePendingApproval(pending);
   renderDrawer();
   if (state.approvalInboxOpen) renderSheet();
   if (!pending) return;

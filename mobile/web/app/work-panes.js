@@ -8,7 +8,7 @@ import { options, state } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { mentionButton } from './files.js?v=20261117-app-split';
 import { renderMarkdownInto } from './markdown.js?v=20261117-app-split';
-import { descNode, drillChevron, fieldInput, ghostButton, groupNode, hairRow, noticeNode, sectionNode, switchNode } from './nodes.js?v=20261117-app-split';
+import { descNode, drillChevron, errorNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, sectionNode, statusNode, switchNode } from './nodes.js?v=20261117-app-split';
 
 const startConfirmAction = (/** @type {any} */ opts = undefined) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts);
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
@@ -230,24 +230,24 @@ export function renderDiffInto(target) {
   refRow.append(input, run);
   target.append(refRow);
   if (pane.error) {
-    target.append(descNode(`读取失败：${pane.error}`, 'row-desc ext-error'));
+    target.append(errorNode(`读取失败：${pane.error}`, 'row-desc ext-error'));
     return;
   }
   const view = pane.view;
   if (!view) {
-    target.append(descNode('正在读取更改…'));
+    target.append(statusNode('正在读取更改…'));
     return;
   }
   const adds = view.files.reduce((sum, file) => sum + file.additions, 0);
   const dels = view.files.reduce((sum, file) => sum + file.deletions, 0);
-  target.append(descNode([
+  target.append(statusNode([
     view.baseRef ? `对比 ${view.baseRef}` : '未提交更改',
     `${view.files.length} 个文件`,
     view.files.length ? `+${adds} −${dels}` : '',
   ].filter(Boolean).join(' · ')));
-  if (view.truncated) target.append(descNode('电脑端差异达到输出上限，内容不完整。'));
+  if (view.truncated) target.append(statusNode('电脑端差异达到输出上限，内容不完整。'));
   if (!view.files.length) {
-    target.append(descNode(view.baseRef ? '此范围没有文件更改。' : '工作区是干净的，没有未提交更改。', 'row-desc ext-empty'));
+    target.append(statusNode(view.baseRef ? '此范围没有文件更改。' : '工作区是干净的，没有未提交更改。', 'row-desc ext-empty'));
     return;
   }
   for (const file of view.files) {
