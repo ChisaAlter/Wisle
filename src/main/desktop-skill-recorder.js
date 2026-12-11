@@ -16,26 +16,14 @@
  *   `{ ok: false, reason: 'capture_unavailable' }`.
  */
 
+const { REDACTED_MARKER, redactText } = require('../shared/secret-redactor');
+
 const MIN_FPS = 0.5;
 const MAX_FPS = 1;
 const DEFAULT_FPS = 1;
 const MAX_CAPTURE_FRAMES = 12;
 const DEFAULT_THUMBNAIL_SIZE = Object.freeze({ width: 768, height: 480 });
 const UNTRUSTED_OBSERVATION_TAG = 'screen_observation';
-const REDACTED_MARKER = '[REDACTED]';
-
-const SECRET_PATTERNS = [
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}\b/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
-  /\bAIza[0-9A-Za-z_-]{35}\b/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|webhook[_-]?secret|secret|token|password|passwd|cookie)\b\s*[:=]\s*['"]?)([^\s'",;]{6,})(['"]?)/gi,
-];
 
 const PIXEL_COORD_PATTERNS = [
   /\b(?:click|tap|move|drag|hover|point)\s*\(\s*\d{1,5}\s*,\s*\d{1,5}\s*\)/gi,
@@ -69,21 +57,17 @@ function clampMaxFrames(raw) {
 }
 
 /**
- * Redact credential-like tokens and secret assignments from text.
+ * Redact credential-like tokens and secret assignments from text via canonical `secret-redactor`.
  * @param {unknown} raw
  * @returns {string}
  */
 function redactSecrets(raw) {
-  let text = String(raw ?? '');
-  for (const pattern of SECRET_PATTERNS) {
-    text = text.replace(pattern, (...args) => {
-      if (args.length >= 6 && typeof args[1] === 'string' && typeof args[3] === 'string') {
-        return `${args[1]}${REDACTED_MARKER}${args[3]}`;
-      }
-      return REDACTED_MARKER;
-    });
+  try {
+    const res = redactText(String(raw ?? ''), { profile: 'audit' });
+    return typeof res?.text === 'string' ? res.text : REDACTED_MARKER;
+  } catch {
+    return REDACTED_MARKER;
   }
-  return text;
 }
 
 /**

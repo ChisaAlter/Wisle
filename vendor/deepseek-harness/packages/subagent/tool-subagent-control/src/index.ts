@@ -126,9 +126,10 @@ export function apply(ctx: Context, config: Config = {}): void {
     name: 'interrupt_agent',
     description:
       'Ask a subagent to stop its current work. This call returns without waiting for it to stop. '
-      + 'You can continue a local subagent\'s conversation later with send_message. '
+      + 'An interrupted local subagent stays durably parked across restarts and child completions until you explicitly resume it with send_message; '
+      + 'resuming one agent does not automatically wake its interrupted descendants. '
       + 'External executions stop permanently and cannot receive follow-ups. '
-      + 'By default, live descendants started by the target are also interrupted; pass cascade: false to leave them running.',
+      + 'By default, live descendants started by the target are also interrupted and parked; pass cascade: false to leave them running.',
     parameters: {
       agent: {
         type: 'string',

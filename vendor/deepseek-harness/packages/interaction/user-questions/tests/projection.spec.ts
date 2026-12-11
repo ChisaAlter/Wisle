@@ -275,11 +275,53 @@ describe('userQuestions projection fold', () => {
     expect(() => viewSchema.parse({ active: [{ ...full, callId: '' }], settled: [] })).toThrow()
   })
 
-  it('reads only well-formed question batches out of the arguments', () => {
+  it('reads only well-formed question batches out of the arguments and preserves valid intents fail-closed', () => {
     expect(questionsOf('{"questions":[]}')).toBeNull()
     expect(questionsOf('{"questions":[{"id":"x"}]}')).toBeNull()
     expect(questionsOf('[]')).toBeNull()
     expect(questionsOf('{"questions":[{"id":"x","question":"Q?"}]}')).toEqual([{ id: 'x', question: 'Q?' }])
+
+    // Valid approval and plan-review intents are preserved through questionsOf and stateSchema.
+    const approvalArgs = JSON.stringify({
+      questions: [{
+        id: 'perm',
+        question: 'Allow?',
+        detail: 'Scope',
+        options: [{ label: 'Allow' }, { label: 'Deny' }],
+        intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' },
+      }],
+    })
+    const parsedApproval = questionsOf(approvalArgs)
+    expect(parsedApproval).toEqual([{
+      id: 'perm',
+      question: 'Allow?',
+      detail: 'Scope',
+      options: [{ label: 'Allow' }, { label: 'Deny' }],
+      intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' },
+    }])
+
+    const planReviewArgs = JSON.stringify({
+      questions: [{
+        id: 'plan',
+        question: 'Ship?',
+        detail: '# Plan',
+        options: [{ label: 'Approve' }, { label: 'Revise' }],
+        intent: { kind: 'plan-review', approve: 'Approve', callId: 'call_plan_1' },
+      }],
+    })
+    expect(questionsOf(planReviewArgs)?.[0]?.intent).toEqual({
+      kind: 'plan-review',
+      approve: 'Approve',
+      callId: 'call_plan_1',
+    })
+
+    // Malformed restricted intents fail closed (return null instead of silently stripping intent).
+    expect(questionsOf(JSON.stringify({
+      questions: [{ id: 'perm', question: 'Allow?', intent: { kind: 'approval' } }],
+    }))).toBeNull()
+    expect(questionsOf(JSON.stringify({
+      questions: [{ id: 'plan', question: 'Ship?', intent: { kind: 'plan-review', approve: 123 } }],
+    }))).toBeNull()
   })
 
   it('does not inherit a parent Session question into a fork and exposes the whole view on the wire', () => {

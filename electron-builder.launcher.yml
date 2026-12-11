@@ -19,6 +19,7 @@ files:
   - '!src/renderer/pet-live2d/**'
   - '!src/renderer/pet/**'
   - '!node_modules/node-pty/**'
+  - '!node_modules/dsh-shared/**'
   - assets/icon.ico
   - assets/icon.png
   - assets/icon.svg

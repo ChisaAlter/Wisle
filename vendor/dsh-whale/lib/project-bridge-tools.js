@@ -97,8 +97,11 @@ function normalizeOptionalList(raw) {
 }
 
 function isUnsafeWritePath(entry) {
-  return path.isAbsolute(entry)
-    || entry.split(/[\\/]+/).some((part) => part === '..' || part.toLowerCase() === '.git');
+  return /[\0\r\n]/u.test(entry)
+    || entry.includes(':')
+    || /^(?:\\\\|\/\/)/u.test(entry)
+    || path.isAbsolute(entry)
+    || entry.split(/[\\/]+/).some((part) => part === '..' || part.toLowerCase() === '.git' || (part !== '.' && /[. ]$/.test(part)));
 }
 
 function validateWritePaths(rawWritePaths, scopeCeiling) {
