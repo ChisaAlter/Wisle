@@ -142,3 +142,130 @@ describe("terminal-session-controller restore", () => {
     expect(new TextDecoder().decode(binaryFrames[1]?.payload)).toBe("restore-after\n");
   });
 });
+
+describe("terminal-session-controller workspace cwd guardrails", () => {
+  function createGuardrailHarness(allowedRoots: string[]) {
+    const outboundMessages: SessionOutboundMessage[] = [];
+    const createdSession: TerminalSession = {
+      id: "term-created",
+      name: "Terminal 1",
+      cwd: "/workspaces/project-a",
+      send: vi.fn(),
+      subscribe: vi.fn(() => vi.fn()),
+      onExit: vi.fn(() => vi.fn()),
+      onCommandFinished: vi.fn(() => vi.fn()),
+      onTitleChange: vi.fn(() => vi.fn()),
+      getSize: () => ({ rows: 24, cols: 80 }),
+      getState: () => terminalState(""),
+      getStateSnapshot: () => ({ state: terminalState(""), revision: 1 }),
+      getReplayPreamble: () => "",
+      getTitle: () => undefined,
+      setTitle: vi.fn(),
+      getExitInfo: () => null,
+      kill: vi.fn(),
+      killAndWait: vi.fn(),
+    };
+    const createTerminal = vi.fn(async (input: { cwd: string }) => ({
+      ...createdSession,
+      cwd: input.cwd,
+    }));
+    const terminalManager: TerminalManager = {
+      getTerminals: vi.fn(),
+      createTerminal,
+      registerCwdEnv: vi.fn(),
+      getTerminal: vi.fn(),
+      getTerminalState: vi.fn(),
+      setTerminalTitle: vi.fn(),
+      killTerminal: vi.fn(),
+      killTerminalAndWait: vi.fn(),
+      captureTerminal: vi.fn(),
+      listDirectories: vi.fn(() => []),
+      killAll: vi.fn(),
+      subscribeTerminalsChanged: vi.fn(() => vi.fn()),
+    };
+    const controller = new TerminalSessionController({
+      terminalManager,
+      emit: (message) => outboundMessages.push(message),
+      emitBinary: vi.fn(),
+      hasBinaryChannel: () => true,
+      isPathWithinRoot: (rootPath, candidatePath) => {
+        const normalizedRoot = rootPath.replace(/\/+$/, "");
+        const normalizedCandidate = candidatePath.replace(/\/+$/, "");
+        return (
+          normalizedCandidate === normalizedRoot ||
+          normalizedCandidate.startsWith(`${normalizedRoot}/`)
+        );
+      },
+      getAllowedWorkspaceRoots: () => allowedRoots,
+      sessionLogger: createLogger(),
+    });
+    return { controller, createTerminal, outboundMessages };
+  }
+
+  test("rejects relative cwd paths and spawns no terminal", async () => {
+    const { controller, createTerminal, outboundMessages } = createGuardrailHarness([
+      "/workspaces/project-a",
+    ]);
+    await controller.dispatch({
+      type: "create_terminal_request",
+      cwd: "relative/path",
+      requestId: "req-rel",
+    });
+
+    expect(createTerminal).not.toHaveBeenCalled();
+    expect(outboundMessages).toContainEqual({
+      type: "create_terminal_response",
+      payload: {
+        terminal: null,
+        error: "Terminal cwd must be an absolute path",
+        requestId: "req-rel",
+      },
+    });
+  });
+
+  test("rejects cwd outside registered workspace roots and spawns no terminal", async () => {
+    const { controller, createTerminal, outboundMessages } = createGuardrailHarness([
+      "/workspaces/project-a",
+    ]);
+    await controller.dispatch({
+      type: "create_terminal_request",
+      cwd: "/etc",
+      requestId: "req-outside",
+    });
+
+    expect(createTerminal).not.toHaveBeenCalled();
+    expect(outboundMessages).toContainEqual({
+      type: "create_terminal_response",
+      payload: {
+        terminal: null,
+        error: "Terminal cwd is outside registered workspace directories: /etc",
+        requestId: "req-outside",
+      },
+    });
+  });
+
+  test("allows cwd inside registered workspace roots", async () => {
+    const { controller, createTerminal, outboundMessages } = createGuardrailHarness([
+      "/workspaces/project-a",
+    ]);
+    await controller.dispatch({
+      type: "create_terminal_request",
+      cwd: "/workspaces/project-a/packages/web",
+      requestId: "req-ok",
+    });
+
+    expect(createTerminal).toHaveBeenCalledTimes(1);
+    expect(outboundMessages).toContainEqual({
+      type: "create_terminal_response",
+      payload: {
+        terminal: {
+          id: "term-created",
+          name: "Terminal 1",
+          cwd: "/workspaces/project-a/packages/web",
+        },
+        error: null,
+        requestId: "req-ok",
+      },
+    });
+  });
+});
