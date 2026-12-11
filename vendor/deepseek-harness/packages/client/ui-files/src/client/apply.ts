@@ -26,12 +26,23 @@ import { serializeComposerFileLink } from './composerMention.ts'
 import { SidebarFloatingPreviewAction } from './SidebarFloatingPreviewAction.tsx'
 import { DesktopFileState, type DesktopFileStateInjected } from './desktop-file-state.ts'
 import { FileClosePrompt, type FileClosePromptInjected } from './FileClosePrompt.tsx'
-import { parseFileAddress, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import { parseFileAddress, resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 
 export type { FilesPanelProps, SidebarFilesPanelProps } from './FilesPanel.tsx'
 export type { FilePreviewProps, SidebarFilePreviewProps } from './FilePreview.tsx'
 export type { FilesKey } from './locales.ts'
-export type { DirEntry, FilesShellInjected, ListDirResult, ReadFileMediaResult, ReadFileResult, WriteFileResult } from './shell.ts'
+export type {
+  DirEntry,
+  FilesShellInjected,
+  ListDirResult,
+  ReadFileMediaResult,
+  ReadFileResult,
+  SearchContentOptions,
+  SearchContentResult,
+  SearchFileResult,
+  SearchLineMatch,
+  WriteFileResult,
+} from './shell.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -53,7 +64,8 @@ export function apply(ctx: Context): void {
   const files = new DesktopFileState()
   ctx.effect(() => () => { files.dispose() }, 'ui-files: draft and close lifecycle')
 
-  const injected = (): FilesShellInjected & DesktopFileStateInjected & Pick<SidebarFilesPanelProps, 'openWorkspaceFile'> => ({
+  const injected = (): FilesShellInjected & DesktopFileStateInjected
+    & Pick<SidebarFilesPanelProps, 'openWorkspaceFile' | 'onWorkspacePathRenamed' | 'onWorkspacePathDeleted'> => ({
     ...readFilesShell(),
     mentionFile: (targetSessionId, relativePath) => {
       appendToDraft(ctx, targetSessionId, serializeComposerFileLink(relativePath))
@@ -65,12 +77,47 @@ export function apply(ctx: Context): void {
     writeFileBuffer: (address, buffer) => { files.write(address, buffer) },
     flushFileBuffer: address => { files.flush(address) },
     registerFileSave: (tabId, address, save) => { files.registerSave(tabId, address, save) },
-    openWorkspaceFile: async (sessionId, cwd, relativePath) => {
+    openWorkspaceFile: async (sessionId, cwd, relativePath, line) => {
       const workspaces = ctx.workspaces as typeof ctx.workspaces & {
-        openPath?: (path: string, options: { sessionId: string }) => Promise<void>
+        openPath?: (path: string, options: { sessionId: string; line?: number }) => Promise<void>
       }
       if (workspaces.openPath === undefined) throw new Error('workspace path opener is unavailable')
-      await workspaces.openPath(resolveWorkspacePath(cwd, relativePath), { sessionId })
+      const options = line === undefined ? { sessionId } : { sessionId, line }
+      await workspaces.openPath(resolveWorkspacePath(cwd, relativePath), options)
+    },
+    onWorkspacePathRenamed: (sessionId, cwd, oldRelativePath, newRelativePath) => {
+      const oldAddress = sessionFileAddress(sessionId, resolveWorkspacePath(cwd, oldRelativePath))
+      const newAddress = sessionFileAddress(sessionId, resolveWorkspacePath(cwd, newRelativePath))
+      files.renamePrefix(oldAddress, newAddress)
+      const sidebar = ctx.sidebarRight as typeof ctx.sidebarRight & {
+        tabsIn?: (id: SessionId) => readonly { id: string; kind: string; contentId: string }[]
+        openResourceIn?: (id: SessionId, address: string) => unknown
+        closeIn?: (id: SessionId, tabId: string) => void
+      }
+      for (const tab of sidebar.tabsIn?.(sessionId as SessionId) ?? []) {
+        if (tab.kind !== DESKTOP_FILE_KIND) continue
+        if (tab.contentId === oldAddress || tab.contentId.startsWith(`${oldAddress}/`)) {
+          const targetAddress = tab.contentId === oldAddress
+            ? newAddress
+            : `${newAddress}${tab.contentId.slice(oldAddress.length)}`
+          sidebar.closeIn?.(sessionId as SessionId, tab.id)
+          sidebar.openResourceIn?.(sessionId as SessionId, targetAddress)
+        }
+      }
+    },
+    onWorkspacePathDeleted: (sessionId, cwd, relativePath) => {
+      const targetAddress = sessionFileAddress(sessionId, resolveWorkspacePath(cwd, relativePath))
+      files.deletePrefix(targetAddress)
+      const sidebar = ctx.sidebarRight as typeof ctx.sidebarRight & {
+        tabsIn?: (id: SessionId) => readonly { id: string; kind: string; contentId: string }[]
+        closeIn?: (id: SessionId, tabId: string) => void
+      }
+      for (const tab of sidebar.tabsIn?.(sessionId as SessionId) ?? []) {
+        if (tab.kind !== DESKTOP_FILE_KIND) continue
+        if (tab.contentId === targetAddress || tab.contentId.startsWith(`${targetAddress}/`)) {
+          sidebar.closeIn?.(sessionId as SessionId, tab.id)
+        }
+      }
     },
   })
 
