@@ -12,7 +12,6 @@ const {
   resolveDshInstallAnchors,
   resolveDshInstallAnchor,
   resolveOfficialDesktopHostEntry,
-  resolveOfficialDesktopHostCliEntry,
   resolveDshBinEntry,
   resolveDshCliEntry,
   resolveDshWebDistIndex,
@@ -55,7 +54,6 @@ test('resolveDshCliEntry follows exact 5-tier priority and semantic entry helper
 
   assert.equal(resolveDshCliEntry(root), null);
   assert.equal(resolveOfficialDesktopHostEntry(root), null);
-  assert.equal(resolveOfficialDesktopHostCliEntry(root), null);
   assert.equal(resolveDshBinEntry(root), null);
   assert.equal(resolveDshWebDistIndex(root), null);
 
@@ -69,7 +67,6 @@ test('resolveDshCliEntry follows exact 5-tier priority and semantic entry helper
 
   const tier3 = touch(path.join(root, 'apps', 'desktop-host', 'lib', 'cli.js'), '');
   assert.equal(resolveDshCliEntry(root), tier3);
-  assert.equal(resolveOfficialDesktopHostCliEntry(root), tier3);
 
   const tier2 = touch(path.join(root, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'), '');
   assert.equal(resolveDshCliEntry(root), tier2);
@@ -77,7 +74,6 @@ test('resolveDshCliEntry follows exact 5-tier priority and semantic entry helper
 
   const tier1 = touch(path.join(root, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js'), '');
   assert.equal(resolveDshCliEntry(root), tier1);
-  assert.equal(resolveOfficialDesktopHostCliEntry(root), tier1);
   assert.equal(resolveDshBinEntry(root), tier2);
 
   const srcHost = touch(path.join(root, 'apps', 'desktop-host', 'lib', 'index.js'), '');
