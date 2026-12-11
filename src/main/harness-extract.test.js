@@ -435,7 +435,7 @@ test('ensurePackagedHarness never deletes a stale extract synchronously', () => 
   // and Windows reported the window 未响应 (WER AppHangTransient).
   const source = fs.readFileSync(path.join(__dirname, 'harness-extract.js'), 'utf8');
   assert.doesNotMatch(source, /\brmSync\(/);
-  assert.match(source, /await fsp.rename\(dest, retired\)/);
+  assert.match(source, /await renameWithRetry\(dest, retired\)/);
 });
 
 test('retireStaleExtract renames first and removes the retired tree off the caller path', async (t) => {

@@ -602,6 +602,130 @@ test('restore persists cleared job when a paused download loses or empties its .
   }
 });
 
+test('setChannel persists first, clears old target/partials, broadcasts state, and rechecks new channel', async (t) => {
+  const f = fixture(t);
+  f.config.autoDownload = false;
+  f.control.plan = { ok: false };
+  f.control.stallAt = 300;
+  let storedChannel = 'stable';
+  const savedChannels = [];
+  const seenChannels = [];
+  const channelEvents = [];
+  const center = createUpdateCenter({
+    ...f.deps,
+    compareVersions: require('../update').compareVersions,
+    getPackagedChannel: () => 'stable',
+    getChannel: () => storedChannel,
+    saveChannel: (ch) => {
+      savedChannels.push(ch);
+      storedChannel = ch;
+    },
+    resolveRelease: async (route, tag, { channel } = {}) => {
+      seenChannels.push(channel);
+      return channel === 'nightly' ? release('0.3.14-nightly.1') : release('0.3.13');
+    },
+  });
+  center.subscribeChannel((state) => channelEvents.push({ ...state }));
+  center.start();
+  await center.command('check');
+  await center.command('download');
+  for (let i = 0; i < 200 && (center.snapshot().progress?.received || 0) < 300; i++) await tick();
+  const oldPartial = path.join(f.dir, 'updates', 'Wisle-Setup-0.3.13.exe.part');
+  assert.equal(fs.existsSync(oldPartial), true);
+
+  const result = await center.setChannel('nightly');
+  assert.equal(result.kind, 'applied');
+  assert.deepEqual(result.state, { channel: 'nightly', packagedChannel: 'stable', changing: false });
+  assert.deepEqual(savedChannels, ['nightly']);
+  assert.equal(seenChannels.at(-1), 'nightly');
+  assert.equal(fs.existsSync(oldPartial), false, 'old channel partial file must be removed');
+  assert.equal(center.snapshot().target?.version, '0.3.14-nightly.1');
+  assert.equal(channelEvents.some((e) => e.changing === true), true);
+  assert.deepEqual(channelEvents.at(-1), { channel: 'nightly', packagedChannel: 'stable', changing: false });
+
+  // Repeated selection of the active channel is a no-op.
+  const unchanged = await center.setChannel('nightly');
+  assert.equal(unchanged.kind, 'unchanged');
+  assert.deepEqual(savedChannels, ['nightly']);
+  center.stop();
+});
+
+test('setChannel serializes concurrent switches, rolls back on persistence failure, and rejects during installing', async (t) => {
+  const f = fixture(t);
+  f.config.autoDownload = false;
+  let storedChannel = 'stable';
+  let failSave = false;
+  const order = [];
+  const center = createUpdateCenter({
+    ...f.deps,
+    compareVersions: require('../update').compareVersions,
+    getPackagedChannel: () => 'stable',
+    getChannel: () => storedChannel,
+    saveChannel: async (ch) => {
+      order.push(`save:${ch}`);
+      await tick();
+      if (failSave) throw Object.assign(new Error('disk full'), { code: 'EACCES' });
+      storedChannel = ch;
+    },
+    resolveRelease: async (_route, _tag, { channel } = {}) => {
+      order.push(`check:${channel}`);
+      await tick();
+      return channel === 'nightly' ? release('0.3.14-nightly.1') : release('0.3.13');
+    },
+  });
+  center.start();
+  await center.command('check');
+  assert.equal(center.snapshot().target?.version, '0.3.13');
+
+  // Persistence failure rolls back without discarding prior target.
+  failSave = true;
+  await assert.rejects(() => center.setChannel('nightly'), (err) => err.channelFailureReason === 'permission');
+  assert.deepEqual(center.channelState(), { channel: 'stable', packagedChannel: 'stable', changing: false });
+  assert.equal(center.snapshot().target?.version, '0.3.13');
+
+  // Concurrent switches serialize strictly in order.
+  failSave = false;
+  order.length = 0;
+  const [first, second] = await Promise.all([
+    center.setChannel('nightly'),
+    center.setChannel('stable'),
+  ]);
+  assert.equal(first.kind, 'applied');
+  assert.equal(first.state.changing, true, 'first switch completes while second is still queued');
+  assert.equal(second.kind, 'applied');
+  assert.deepEqual(second.state, { channel: 'stable', packagedChannel: 'stable', changing: false });
+  assert.deepEqual(order, ['save:nightly', 'check:nightly', 'save:stable', 'check:stable']);
+
+  // Rejection during active installation keeps the channel intact.
+  let releaseInstall;
+  const installStarted = new Promise((resolve) => {
+    f.deps.install = async () => {
+      resolve();
+      await new Promise((done) => { releaseInstall = done; });
+      return { launched: true };
+    };
+  });
+  const installCenter = createUpdateCenter({
+    ...f.deps,
+    getPackagedChannel: () => 'stable',
+    getChannel: () => 'stable',
+    saveChannel: () => { throw new Error('must not persist during install'); },
+  });
+  installCenter.start();
+  await installCenter.command('check');
+  await installCenter.command('download');
+  await settle(installCenter, ['ready']);
+  const installPromise = installCenter.command('install');
+  await installStarted;
+  assert.equal(installCenter.snapshot().phase, 'installing');
+  await assert.rejects(() => installCenter.setChannel('nightly'), (err) => err.channelFailureReason === 'apply');
+  assert.deepEqual(installCenter.channelState(), { channel: 'stable', packagedChannel: 'stable', changing: false });
+  releaseInstall();
+  await installPromise;
+  installCenter.stop();
+  center.stop();
+});
+
 test('runFull retries transient Windows rename locks after SHA-512 verification', async (t) => {
   for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
     let attempts = 0;
