@@ -291,24 +291,36 @@
 
 /* The package an install just enabled: a ring that fades while the list scrolls to it. */
 .card[data-plugin-highlight] {
+  position: relative;
+}
+
+.card[data-plugin-highlight]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent);
+  opacity: 0;
   animation: dsh-plugin-highlight 2400ms ease-out;
 }
 
 @keyframes dsh-plugin-highlight {
   0%,
   55% {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent);
+    opacity: 1;
   }
 
   100% {
-    box-shadow: 0 0 0 0 transparent;
+    opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .card[data-plugin-highlight] {
+  .card[data-plugin-highlight]::after {
     animation: none;
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 40%, transparent);
+    opacity: 1;
   }
 }
 

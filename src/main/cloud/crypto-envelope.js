@@ -189,6 +189,36 @@ function decryptEnvelope(storage, envelope, expectedScheme = DEFAULT_ENVELOPE_SC
 }
 
 /**
+ * @typedef {{ status: 'file', key: string } | { status: 'missing', key: 'missing' } | { status: 'unsafe' | 'error', key: null }} FileFingerprintResult
+ */
+
+/**
+ * Compute a stat-based file fingerprint without following symlinks.
+ * Uses `ino`, `size`, `mtimeNs`, `ctimeNs`, and regular-file status.
+ * @param {string} filePath
+ * @returns {FileFingerprintResult}
+ */
+function statFileFingerprintSync(filePath) {
+  /** @type {import('node:fs').BigIntStats} */
+  let stat;
+  try {
+    stat = fs.lstatSync(filePath, { bigint: true });
+  } catch (error) {
+    if (errorCodeOf(error) === 'ENOENT') {
+      return { status: 'missing', key: 'missing' };
+    }
+    return { status: 'error', key: null };
+  }
+  if (stat.isSymbolicLink() || !stat.isFile()) {
+    return { status: 'unsafe', key: null };
+  }
+  return {
+    status: 'file',
+    key: `file:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`,
+  };
+}
+
+/**
  * Read a regular UTF-8 file without following symlinks, stripping an optional BOM.
  * @param {string} filePath
  * @returns {{ status: 'ok', text: string, error: null } | { status: 'missing' | 'unsafe-file' | 'unreadable', text: null, error: unknown }}
@@ -299,6 +329,7 @@ module.exports = {
   canUseSafeStorage,
   encryptPayload,
   decryptEnvelope,
+  statFileFingerprintSync,
   readFileNoFollowSync,
   assertRegularWriteTarget,
   normalizeServerOrigin,
