@@ -166,7 +166,7 @@ function normalizeProviderId(val) {
   if (val === undefined || val === null || val === '') return 'wisle';
   const clean = requireNonEmptyText(val, 'oidcProviderId', 64);
   if (!OIDC_PROVIDER_ID_RE.test(clean)) {
-    throw new CloudGatewayError('OIDC 提供方标识格式无效', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('登录方式标识格式无效', { code: 'VALIDATION_ERROR', status: 400 });
   }
   return clean;
 }
@@ -202,7 +202,7 @@ export function normalizeLinkedServerItem(raw) {
  */
 function parseLinkedSecretReceipt(data, fallbackIssuer) {
   if (!isPlainObject(data)) {
-    throw new CloudGatewayError('服务器未返回有效的 OIDC 客户端凭据', { code: 'INVALID_RESPONSE', status: 500 });
+    throw new CloudGatewayError('服务器未返回有效的接入凭据', { code: 'INVALID_RESPONSE', status: 500 });
   }
   const server = normalizeLinkedServerItem(data.server);
   const oidcClientSecret = requireNonEmptyText(data.oidcClientSecret, 'oidcClientSecret', 512);
@@ -781,11 +781,11 @@ export async function runSwitchLinkedNode({
       : { url: normalizeSafeExternalHttpUrl(started.authorizeUrl), opened: false };
     state.pendingSwitchUrl = launched.url;
     state.pendingSwitchLabel = target.name || cleanOrigin;
-    state.message = `已打开 ${state.pendingSwitchLabel} 的 Wisle OIDC 授权，请完成后粘贴 Token 登录`;
+    state.message = `已打开 ${state.pendingSwitchLabel} 的授权页面，完成后请粘贴登录凭证`;
     onToast?.(launched.opened ? `已打开 ${state.pendingSwitchLabel} 授权页` : '请点击下方链接完成节点授权', { tone: 'info' });
     onPrepareSwitch?.({ mode: 'self-hosted', serverOrigin: cleanOrigin, authorizeUrl: launched.url });
   } catch (error) {
-    if (stillSame()) state.error = formatCloudUiError(error, '发起节点 OIDC 切换失败');
+    if (stillSame()) state.error = formatCloudUiError(error, '切换自建服务器失败');
   } finally {
     if (stillSame()) {
       state.busy = false;

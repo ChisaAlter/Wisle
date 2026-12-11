@@ -105,7 +105,7 @@ test('sanitizeCloudCredentialRecord strips refresh credentials and enforces >300
 });
 
 test('cloud-credential-decorator intercepts read calls, falls back on miss/outage, keeps write methods untouched, and restores original methods', async () => {
-  const nowMs = 1_700_000_000_000;
+  let nowMs = 1_700_000_000_000;
   const writeLog = [];
 
   class LocalCredentials {
@@ -208,7 +208,8 @@ test('cloud-credential-decorator intercepts read calls, falls back on miss/outag
   assert.deepEqual(await base.resolve('api_key:local-only'), { value: 'local:api_key:local-only', source: 'local-file' });
   assert.deepEqual(await base.readRecord('local-key-1'), { kind: 'api-key', key: 'local-key:local-key-1' });
 
-  // Non-strict channel outage falls back cleanly
+  // Non-strict channel outage falls back cleanly after lookup cache TTL elapses
+  nowMs += 6_000;
   mode = 'network-down';
   assert.deepEqual(await base.resolve('api_key:anthropic'), { value: 'local:api_key:anthropic', source: 'local-file' });
 
@@ -309,4 +310,273 @@ test('cloud-credential-decorator throws in strict mode on outage and restores ow
     if (prevSecretsStore === undefined) delete globalThis[INTERNAL_SECRETS_KEY];
     else globalThis[INTERNAL_SECRETS_KEY] = prevSecretsStore;
   }
+});
+
+test('cloud-credential-decorator caches hit/miss outcomes within TTL, coalesces concurrent requests, and clears cache on dispose', async () => {
+  let nowMs = 1_700_000_000_000;
+  let fetchCount = 0;
+  /** @type {Array<{ action: string, ref?: string, key?: string }>} */
+  const bodies = [];
+
+  const base = {
+    resolve: async (ref) => ({ value: `local:${ref}`, source: 'local-file' }),
+    describe: async (ref) => ({ configured: true, source: 'local-file', writable: true, masked: ref }),
+    readRecord: async (key) => ({ kind: 'api-key', key: `local-rec:${key}` }),
+    listRecords: async () => [{ key: 'local:only', kind: 'api-key' }],
+  };
+
+  const fetchImpl = async (_url, init) => {
+    fetchCount += 1;
+    const body = JSON.parse(init.body);
+    bodies.push(body);
+    await new Promise((r) => setTimeout(r, 15));
+    if (body.action === 'resolve-ref' && body.ref === 'CLOUD_KEY') {
+      return jsonResponse({ ok: true, hit: true, value: 'sk-cloud', source: 'cloud-sync' });
+    }
+    if (body.action === 'describe-ref' && body.ref === 'CLOUD_KEY') {
+      return jsonResponse({ ok: true, hit: true, info: { configured: true, source: 'cloud-sync', writable: false, masked: 'sk-***' } });
+    }
+    if (body.action === 'read-record' && body.key === 'llm-pi-ai/deepseek') {
+      return jsonResponse({ ok: true, hit: true, record: { kind: 'api-key', key: 'sk-ds' } });
+    }
+    if (body.action === 'list-records') {
+      return jsonResponse({ ok: true, hit: true, records: [{ key: 'cloud:ds', kind: 'api-key' }] });
+    }
+    return jsonResponse({ ok: true, hit: false });
+  };
+
+  const { ctx } = createFakeCredsCtx(base);
+  const handle = registerCloudCredentialDecorator(ctx, {
+    env: {
+      DSH_DESKTOP_INSTALL_URL: 'http://127.0.0.1:43120',
+      DSH_DESKTOP_INSTALL_TOKEN: 'tok-cache',
+    },
+    fetchImpl,
+    now: () => nowMs,
+    cacheTtlMs: 5_000,
+  });
+
+  // 1. Concurrent identical requests coalesce into a single loopback POST per distinct key.
+  const [r1, r2, r3, m1, m2] = await Promise.all([
+    base.resolve('CLOUD_KEY'),
+    base.resolve('CLOUD_KEY'),
+    base.resolve('CLOUD_KEY'),
+    base.resolve('LOCAL_ONLY'),
+    base.resolve('LOCAL_ONLY'),
+  ]);
+  assert.deepEqual(r1, { value: 'sk-cloud', source: 'cloud-sync' });
+  assert.deepEqual(r2, { value: 'sk-cloud', source: 'cloud-sync' });
+  assert.deepEqual(r3, { value: 'sk-cloud', source: 'cloud-sync' });
+  assert.deepEqual(m1, { value: 'local:LOCAL_ONLY', source: 'local-file' });
+  assert.deepEqual(m2, { value: 'local:LOCAL_ONLY', source: 'local-file' });
+  assert.equal(fetchCount, 2, 'concurrent identical requests must coalesce');
+
+  // 2. Repeated positive and negative lookups within 5s TTL trigger 0 additional loopback POSTs.
+  nowMs += 4_000;
+  for (let i = 0; i < 10; i += 1) {
+    assert.deepEqual(await base.resolve('CLOUD_KEY'), { value: 'sk-cloud', source: 'cloud-sync' });
+    assert.deepEqual(await base.resolve('LOCAL_ONLY'), { value: 'local:LOCAL_ONLY', source: 'local-file' });
+  }
+  assert.equal(fetchCount, 2, 'positive and negative hits must reuse decorator TTL cache');
+
+  // describe, readRecord, and listRecords also cache hits and misses.
+  assert.equal((await base.describe('CLOUD_KEY')).source, 'cloud-sync');
+  assert.equal((await base.describe('CLOUD_KEY')).source, 'cloud-sync');
+  assert.equal((await base.describe('LOCAL_ONLY')).source, 'local-file');
+  assert.equal((await base.describe('LOCAL_ONLY')).source, 'local-file');
+  assert.equal((await base.readRecord('llm-pi-ai/deepseek')).key, 'sk-ds');
+  assert.equal((await base.readRecord('llm-pi-ai/deepseek')).key, 'sk-ds');
+  assert.equal((await base.readRecord('llm-pi-ai/local-only')).key, 'local-rec:llm-pi-ai/local-only');
+  assert.equal((await base.readRecord('llm-pi-ai/local-only')).key, 'local-rec:llm-pi-ai/local-only');
+  assert.equal((await base.listRecords()).length, 2);
+  assert.equal((await base.listRecords()).length, 2);
+  assert.equal(fetchCount, 7);
+
+  // 3. After TTL expires, next lookup hits loopback again.
+  nowMs += 5_001;
+  assert.deepEqual(await base.resolve('CLOUD_KEY'), { value: 'sk-cloud', source: 'cloud-sync' });
+  assert.equal(fetchCount, 8);
+
+  // 4. Disposing clears cache and restores original methods; re-registering starts with an empty cache.
+  handle.dispose();
+  assert.deepEqual(await base.resolve('CLOUD_KEY'), { value: 'local:CLOUD_KEY', source: 'local-file' });
+  assert.equal(fetchCount, 8);
+
+  const handle2 = registerCloudCredentialDecorator(ctx, {
+    env: {
+      DSH_DESKTOP_INSTALL_URL: 'http://127.0.0.1:43120',
+      DSH_DESKTOP_INSTALL_TOKEN: 'tok-cache',
+    },
+    fetchImpl,
+    now: () => nowMs,
+    cacheTtlMs: 5_000,
+  });
+  assert.deepEqual(await base.resolve('CLOUD_KEY'), { value: 'sk-cloud', source: 'cloud-sync' });
+  assert.equal(fetchCount, 9);
+  handle2.dispose();
+});
+
+test('cloud-credential-decorator re-validates OAuth 5-min TTL on cached readRecord hits and never caches unavailable outcomes', async () => {
+  let nowMs = 1_700_000_000_000;
+  let oauthFetchCount = 0;
+  let outageFetchCount = 0;
+  let channelDown = true;
+
+  const base = {
+    resolve: async (ref) => ({ value: `local:${ref}`, source: 'local-file' }),
+    describe: async () => ({ configured: false, source: 'local-file', writable: true }),
+    readRecord: async () => undefined,
+    listRecords: async () => [],
+  };
+
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.action === 'read-record' && body.key === 'llm-pi-ai/openai-codex') {
+      oauthFetchCount += 1;
+      return jsonResponse({
+        ok: true,
+        hit: true,
+        record: {
+          kind: 'grant',
+          payload: {
+            type: 'oauth',
+            access: `atk-${oauthFetchCount}`,
+            refresh: 'must-never-be-cached',
+            refreshToken: 'must-never-be-cached-2',
+            clientSecret: 'must-never-be-cached-3',
+            // First token has 5m + 2s remaining; second token has 15m remaining.
+            expires: oauthFetchCount === 1 ? nowMs + 302_000 : nowMs + 900_000,
+          },
+        },
+      });
+    }
+    if (body.action === 'resolve-ref' && body.ref === 'FLAKY_KEY') {
+      outageFetchCount += 1;
+      if (channelDown) {
+        throw new Error('temporary outage');
+      }
+      return jsonResponse({ ok: true, hit: true, value: 'sk-recovered', source: 'cloud-sync' });
+    }
+    return jsonResponse({ ok: true, hit: false });
+  };
+
+  const { ctx } = createFakeCredsCtx(base);
+  const handle = registerCloudCredentialDecorator(ctx, {
+    env: {
+      DSH_DESKTOP_INSTALL_URL: 'http://127.0.0.1:43120',
+      DSH_DESKTOP_INSTALL_TOKEN: 'tok-oauth',
+    },
+    fetchImpl,
+    now: () => nowMs,
+    cacheTtlMs: 5_000,
+  });
+
+  // First OAuth read succeeds and strips forbidden keys.
+  const first = await base.readRecord('llm-pi-ai/openai-codex');
+  assert.equal(first.payload.access, 'atk-1');
+  assert.equal('refresh' in first.payload, false);
+  assert.equal('refreshToken' in first.payload, false);
+  assert.equal('clientSecret' in first.payload, false);
+  assert.equal(oauthFetchCount, 1);
+
+  // 1s later: remaining TTL is 301s (> 300s) and within 5s cache TTL -> serves cached grant.
+  nowMs += 1_000;
+  const cached = await base.readRecord('llm-pi-ai/openai-codex');
+  assert.equal(cached.payload.access, 'atk-1');
+  assert.equal(oauthFetchCount, 1);
+
+  // 2s later (3s total, STILL within 5s cache TTL): remaining TTL is 299s (<= 300s)!
+  // Must evict cached grant immediately and re-fetch a fresh token.
+  nowMs += 2_000;
+  const refreshed = await base.readRecord('llm-pi-ai/openai-codex');
+  assert.equal(refreshed.payload.access, 'atk-2');
+  assert.equal(oauthFetchCount, 2);
+
+  // Non-strict unavailable outcome must NOT be cached: recovery is immediate on next call.
+  assert.deepEqual(await base.resolve('FLAKY_KEY'), { value: 'local:FLAKY_KEY', source: 'local-file' });
+  assert.equal(outageFetchCount, 1);
+  channelDown = false;
+  assert.deepEqual(await base.resolve('FLAKY_KEY'), { value: 'sk-recovered', source: 'cloud-sync' });
+  assert.equal(outageFetchCount, 2);
+  handle.dispose();
+
+  // Strict mode unavailable outcome must ALSO NOT be cached.
+  channelDown = true;
+  outageFetchCount = 0;
+  const strictHandle = registerCloudCredentialDecorator(ctx, {
+    env: {
+      DSH_DESKTOP_INSTALL_URL: 'http://127.0.0.1:43120',
+      DSH_DESKTOP_INSTALL_TOKEN: 'tok-strict',
+      WISLE_CLOUD_CREDENTIALS_STRICT: '1',
+    },
+    fetchImpl,
+    now: () => nowMs,
+    cacheTtlMs: 5_000,
+  });
+  await assert.rejects(
+    () => base.resolve('FLAKY_KEY'),
+    (err) => err?.code === 'CREDENTIAL_CHANNEL_UNAVAILABLE',
+  );
+  assert.equal(outageFetchCount, 1);
+  channelDown = false;
+  assert.deepEqual(await base.resolve('FLAKY_KEY'), { value: 'sk-recovered', source: 'cloud-sync' });
+  assert.equal(outageFetchCount, 2);
+  strictHandle.dispose();
+});
+
+test('cloud-credential-decorator executes local listRecords and cloud list-records concurrently via Promise.all', async () => {
+  let localStarted = false;
+  let cloudStarted = false;
+  let bothInFlightAtOnce = false;
+  /** @type {() => void} */
+  let releaseLocal = () => {};
+  /** @type {() => void} */
+  let releaseCloud = () => {};
+
+  const localGate = new Promise((resolve) => { releaseLocal = resolve; });
+  const cloudGate = new Promise((resolve) => { releaseCloud = resolve; });
+
+  const base = {
+    resolve: async () => undefined,
+    describe: async () => undefined,
+    readRecord: async () => undefined,
+    listRecords: async () => {
+      localStarted = true;
+      if (cloudStarted) {
+        bothInFlightAtOnce = true;
+        releaseLocal();
+        releaseCloud();
+      }
+      await localGate;
+      return [{ key: 'local:one', kind: 'api-key' }];
+    },
+  };
+
+  const fetchImpl = async () => {
+    cloudStarted = true;
+    if (localStarted) {
+      bothInFlightAtOnce = true;
+      releaseLocal();
+      releaseCloud();
+    }
+    await cloudGate;
+    return jsonResponse({ ok: true, hit: true, records: [{ key: 'cloud:two', kind: 'grant' }] });
+  };
+
+  const { ctx } = createFakeCredsCtx(base);
+  const handle = registerCloudCredentialDecorator(ctx, {
+    env: {
+      DSH_DESKTOP_INSTALL_URL: 'http://127.0.0.1:43120',
+      DSH_DESKTOP_INSTALL_TOKEN: 'tok-par',
+    },
+    fetchImpl,
+  });
+
+  const merged = await base.listRecords();
+  assert.equal(bothInFlightAtOnce, true, 'local listRecords and cloud query must run concurrently');
+  assert.deepEqual(merged, [
+    { key: 'local:one', kind: 'api-key' },
+    { key: 'cloud:two', kind: 'grant' },
+  ]);
+  handle.dispose();
 });
