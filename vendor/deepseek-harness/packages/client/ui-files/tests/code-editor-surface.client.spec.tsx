@@ -10,7 +10,7 @@ import {
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { CodeEditorSurface, HIGHLIGHT_DEBOUNCE_MS } from '../src/client/CodeEditorSurface.tsx'
+import { CodeEditorSurface, HIGHLIGHT_DEBOUNCE_MS, WRAP_MAX_SYNC_PROBES } from '../src/client/CodeEditorSurface.tsx'
 import * as editorFind from '../src/client/codeEditorHelpers.ts'
 import { FilePreview } from '../src/client/FilePreview.tsx'
 import { resolveCenteredFileLineScrollTop } from '../src/client/fileLineReveal.ts'
@@ -657,6 +657,83 @@ describe('CodeEditorSurface viewport virtualization and wrapped-line jumps', () 
           cb?.(16)
         }
       })
+      expect(gutter.scrollTop).toBe(textarea.scrollTop)
+      expect(highlight.scrollTop).toBe(textarea.scrollTop)
+    } finally {
+      rafSpy.mockRestore()
+      cafSpy.mockRestore()
+      rectSpy.mockRestore()
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientWidth')
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientHeight')
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'scrollHeight')
+    }
+  })
+
+  it('caps synchronous off-screen wrap probes when jumping to line 10,000 with wordWrap enabled', () => {
+    const rafQueue: FrameRequestCallback[] = []
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {})
+
+    let offscreenProbeCount = 0
+    const measuredProbeLines: number[] = []
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this instanceof HTMLTextAreaElement) {
+        return { x: 0, y: 0, width: 300, height: 200, top: 0, right: 300, bottom: 200, left: 0, toJSON: () => ({}) }
+      }
+      const lineAttr = this.getAttribute('data-code-line')
+      if (lineAttr !== null && this.closest('[data-code-highlight]') === null) {
+        offscreenProbeCount += 1
+        measuredProbeLines.push(Number(lineAttr))
+      }
+      const h = lineAttr === '10000' ? 40 : 20
+      return { x: 0, y: 0, width: 300, height: h, top: 0, right: 300, bottom: h, left: 0, toJSON: () => ({}) }
+    })
+
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'clientWidth', { configurable: true, get: () => 300 })
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'clientHeight', { configurable: true, get: () => 200 })
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'scrollHeight', { configurable: true, get: () => 220_000 })
+
+    try {
+      const content = Array.from({ length: 10_000 }, (_, idx) => (
+        idx === 9_999 ? 'FAR_JUMP_TARGET_10000' : `line_${idx + 1}_payload`
+      )).join('\n')
+
+      const { container } = render(<StatefulEditor initialValue={content} relativePath="src/ten-thousand.ts" wordWrap />)
+      const textarea = screen.getByLabelText('src/ten-thousand.ts') as HTMLTextAreaElement
+      const gutter = container.querySelector('[data-code-gutter]') as HTMLElement
+      const highlight = container.querySelector('[data-code-highlight]') as HTMLElement
+
+      offscreenProbeCount = 0
+      measuredProbeLines.length = 0
+
+      // Ctrl+F jump straight to line 10,000
+      textarea.focus()
+      fireEvent.keyDown(textarea, { key: 'f', ctrlKey: true })
+      const findInput = screen.getByLabelText(en['find.placeholder']) as HTMLInputElement
+      fireEvent.change(findInput, { target: { value: 'FAR_JUMP_TARGET_10000' } })
+
+      // Must measure around target line 10,000 without synchronously probing 0..9,999
+      expect(offscreenProbeCount).toBeGreaterThan(0)
+      expect(offscreenProbeCount).toBeLessThanOrEqual(WRAP_MAX_SYNC_PROBES)
+      expect(measuredProbeLines).toContain(10_000)
+      expect(measuredProbeLines).not.toContain(5_000)
+      expect(textarea.scrollTop).toBeGreaterThan(150_000)
+      expect(gutter.scrollTop).toBe(textarea.scrollTop)
+      expect(highlight.scrollTop).toBe(textarea.scrollTop)
+
+      // Flushing scroll rAF measurement also stays strictly bounded
+      const probesBeforeRaf = offscreenProbeCount
+      act(() => {
+        while (rafQueue.length > 0) {
+          const cb = rafQueue.shift()
+          cb?.(16)
+        }
+      })
+      expect(offscreenProbeCount - probesBeforeRaf).toBeLessThanOrEqual(WRAP_MAX_SYNC_PROBES)
+      expect(container.querySelectorAll('[data-code-gutter] [data-line-number]').length).toBeLessThan(120)
       expect(gutter.scrollTop).toBe(textarea.scrollTop)
       expect(highlight.scrollTop).toBe(textarea.scrollTop)
     } finally {

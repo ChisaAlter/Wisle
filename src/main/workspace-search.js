@@ -18,6 +18,8 @@ const DEFAULT_MAX_SEARCH_DIRS = 500;
 const MAX_SEARCH_DIRS_LIMIT = 5_000;
 const DEFAULT_MAX_SEARCH_FILES = 500;
 const MAX_SEARCH_FILES_LIMIT = 5_000;
+const DEFAULT_MAX_SEARCH_ENTRIES = 20_000;
+const MAX_SEARCH_ENTRIES_LIMIT = 100_000;
 const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /** @type {Map<string, { cancel: () => void }>} */
@@ -386,11 +388,9 @@ function normalizeFileSearchQuery(raw) {
   return trimmed.replace(/^[@./]+/, '').toLowerCase().replace(/\s+/g, '');
 }
 
-/**
- * Case-insensitive ordered subsequence match.
- * @param {string} value
- * @param {string} needle
- */
+/** @typedef {{ cwd: string, auth: any, base: string, realBase: string, query: string, maxFiles: number, maxVisitedEntries: number, entriesVisited: number, files: string[], visitedDirs: Set<string>, queue: Array<{ relDir: string, absDir: string }> }} FileSearchContext */
+
+/** @param {string} value @param {string} needle */
 function matchesSubsequence(value, needle) {
   if (!needle) return true;
   const lower = value.toLowerCase();
@@ -403,21 +403,28 @@ function matchesSubsequence(value, needle) {
   return false;
 }
 
+/** @param {string} query @param {string} name @param {string} rel */
+function matchesFileSearchQuery(query, name, rel) {
+  return !query || matchesSubsequence(name, query) || matchesSubsequence(rel, query);
+}
+
+/** @param {unknown} raw @param {number} fallback @param {number} limit */
+function clampSearchLimit(raw, fallback, limit) {
+  const value = typeof raw === 'number' && Number.isFinite(raw) ? Math.floor(raw) : fallback;
+  return Math.max(1, Math.min(value, limit));
+}
+
 /**
  * Parse and normalize bounded file-walk search options.
  * @param {Record<string, unknown>} options
  */
 function normalizeFileSearchOptions(options) {
-  const rawMaxDirs = typeof options?.maxDirs === 'number' && Number.isFinite(options.maxDirs)
-    ? Math.floor(options.maxDirs)
-    : DEFAULT_MAX_SEARCH_DIRS;
-  const rawMaxFiles = typeof options?.maxFiles === 'number' && Number.isFinite(options.maxFiles)
-    ? Math.floor(options.maxFiles)
-    : DEFAULT_MAX_SEARCH_FILES;
   return {
     query: normalizeFileSearchQuery(options?.query),
-    maxDirs: Math.max(1, Math.min(rawMaxDirs, MAX_SEARCH_DIRS_LIMIT)),
-    maxFiles: Math.max(1, Math.min(rawMaxFiles, MAX_SEARCH_FILES_LIMIT)),
+    maxDirs: clampSearchLimit(options?.maxDirs, DEFAULT_MAX_SEARCH_DIRS, MAX_SEARCH_DIRS_LIMIT),
+    maxFiles: clampSearchLimit(options?.maxFiles, DEFAULT_MAX_SEARCH_FILES, MAX_SEARCH_FILES_LIMIT),
+    maxVisitedEntries: clampSearchLimit(options?.maxVisitedEntries, DEFAULT_MAX_SEARCH_ENTRIES, MAX_SEARCH_ENTRIES_LIMIT),
+    timeoutMs: clampSearchLimit(options?.timeoutMs, SEARCH_TIMEOUT_MS, SEARCH_TIMEOUT_MS),
     searchId: typeof options?.searchId === 'string' ? options.searchId.trim() : '',
   };
 }
@@ -431,7 +438,7 @@ function normalizeFileSearchOptions(options) {
  *   entryRelativePath: (dir: string, name: string) => string,
  *   looksBinary: (buf: Buffer) => boolean,
  *   matchGitIgnoredInProcess: (input: any) => Promise<{ handled: boolean, ignored?: Set<string> }>,
- *   gitIgnoredSet?: (cwd: string, relPaths: string[]) => Promise<{ ignored: Set<string>, gitMissing: boolean }>,
+ *   gitIgnoredSet?: (cwd: string, relPaths: string[], options?: { signal?: AbortSignal }) => Promise<{ ignored: Set<string>, gitMissing: boolean }>,
  * }} deps
  */
 function createWorkspaceSearcher(deps) {
@@ -583,22 +590,20 @@ function createWorkspaceSearcher(deps) {
   }
 
   /**
-   * Read a single directory, filter `.git` and `.gitignore` entries, and sort
-   * directories before files using `NAME_COLLATOR`.
-   * @param {string} cwd
-   * @param {string} relDir
-   * @param {string} absDir
-   * @param {{ cancelled: boolean }} token
+   * Read a directory, filter `.git`/`.gitignore`, and sort dirs before files.
+   * @param {string} cwd @param {string} realCwd @param {string} relDir @param {string} absDir
+   * @param {{ cancelled: boolean }} token @param {AbortSignal} signal
    * @returns {Promise<Array<{ entry: fs.Dirent, rel: string }>>}
    */
-  async function listVisibleDirEntries(cwd, relDir, absDir, token) {
+  async function listVisibleDirEntries(cwd, realCwd, relDir, absDir, token, signal) {
+    if (token.cancelled || signal.aborted) return [];
     let entries;
     try {
       entries = await fs.promises.readdir(absDir, { withFileTypes: true });
     } catch {
       return [];
     }
-    if (token.cancelled) return [];
+    if (token.cancelled || signal.aborted) return [];
 
     const candidates = entries.filter((entry) => entry.name.toLowerCase() !== '.git');
     if (candidates.length === 0) return [];
@@ -606,22 +611,24 @@ function createWorkspaceSearcher(deps) {
     const relPaths = candidates.map((entry) => entryRelativePath(relDir, entry.name));
     const fast = await matchGitIgnoredInProcess({
       cwd,
+      realCwd,
       relativePath: relDir,
       target: absDir,
       realTarget: absDir,
       candidates,
       relPaths,
     });
+    if (token.cancelled || signal.aborted) return [];
     let ignored;
     if (fast.handled && fast.ignored) {
       ignored = fast.ignored;
     } else if (typeof gitIgnoredSet === 'function') {
-      const fallback = await gitIgnoredSet(cwd, relPaths);
+      const fallback = await gitIgnoredSet(cwd, relPaths, { signal });
       ignored = fallback.gitMissing ? new Set() : fallback.ignored;
     } else {
       ignored = new Set();
     }
-    if (token.cancelled) return [];
+    if (token.cancelled || signal.aborted) return [];
 
     return candidates
       .map((entry, idx) => ({ entry, rel: relPaths[idx] }))
@@ -635,25 +642,15 @@ function createWorkspaceSearcher(deps) {
   }
 
   /**
-   * Process one visible entry during `searchFiles`: enqueue subdirectories or
-   * collect matching files up to `maxFiles`. Returns true if truncated.
-   * @param {{
-   *   cwd: string,
-   *   auth: ReturnType<typeof authority>,
-   *   base: string,
-   *   query: string,
-   *   maxFiles: number,
-   *   files: string[],
-   *   visitedDirs: Set<string>,
-   *   queue: Array<{ relDir: string, absDir: string }>,
-   * }} ctx
-   * @param {string} absDir
-   * @param {fs.Dirent} entry
-   * @param {string} rel
+   * Process one entry during `searchFiles`: pre-filter plain files by query before
+   * canonicalization/stat, enqueue subdirectories with cycle protection, and collect matches.
+   * @param {FileSearchContext} ctx @param {string} absDir @param {fs.Dirent} entry @param {string} rel
    * @returns {Promise<boolean>}
    */
   async function visitFileSearchEntry(ctx, absDir, entry, rel) {
     if (hasGitDirSegment(rel)) return false;
+    const isPlainFile = entry.isFile() && !entry.isSymbolicLink();
+    if (isPlainFile && !matchesFileSearchQuery(ctx.query, entry.name, rel)) return false;
     const real = await canonicalInside(ctx.cwd, path.join(absDir, entry.name), ctx.auth, ctx.base);
     if (!real) return false;
     let stat;
@@ -670,18 +667,33 @@ function createWorkspaceSearcher(deps) {
       return false;
     }
     if (!stat.isFile()) return false;
-    if (ctx.query && !matchesSubsequence(entry.name, ctx.query) && !matchesSubsequence(rel, ctx.query)) {
-      return false;
-    }
+    if (!isPlainFile && !matchesFileSearchQuery(ctx.query, entry.name, rel)) return false;
     if (ctx.files.length >= ctx.maxFiles) return true;
     ctx.files.push(rel);
     return false;
   }
 
   /**
-   * Bounded BFS file-name walk honoring `.gitignore`, workspace authority, and
-   * `.git` confinement. Reports `truncated: true` when directory or file caps
-   * are reached, and supports cancellation via `cancelSearch(searchId)`.
+   * Scan one directory's visible entries while enforcing timeout and visited-entry caps.
+   * @param {FileSearchContext} ctx @param {{ relDir: string, absDir: string }} current
+   * @param {{ cancelled: boolean }} token @param {AbortSignal} signal @param {() => boolean} isTimedOut
+   * @returns {Promise<boolean>}
+   */
+  async function scanFileSearchDir(ctx, current, token, signal, isTimedOut) {
+    const visible = await listVisibleDirEntries(ctx.cwd, ctx.realBase, current.relDir, current.absDir, token, signal);
+    if (isTimedOut()) return true;
+    for (const { entry, rel } of visible) {
+      if (token.cancelled) return false;
+      if (isTimedOut() || ctx.entriesVisited >= ctx.maxVisitedEntries) return true;
+      ctx.entriesVisited += 1;
+      if (await visitFileSearchEntry(ctx, current.absDir, entry, rel)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Bounded BFS file-name walk honoring `.gitignore`, workspace authority,
+   * `.git` confinement, visited-entry cap, and total timeout (`SEARCH_TIMEOUT_MS`).
    * @param {string} cwd
    * @param {Record<string, unknown>} [options]
    */
@@ -694,36 +706,44 @@ function createWorkspaceSearcher(deps) {
 
     const opts = normalizeFileSearchOptions(options);
     const { token, cancel } = createSearchToken(opts.searchId);
+    const abortController = new AbortController();
+    token.onCancel(() => { abortController.abort(); });
+    let timedOut = false;
+    const deadline = Date.now() + opts.timeoutMs;
+    const isTimedOut = () => timedOut || Date.now() >= deadline;
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      abortController.abort();
+    }, opts.timeoutMs);
+
+    /** @type {FileSearchContext} */
     const ctx = {
       cwd,
       auth,
       base,
+      realBase,
       query: opts.query,
       maxFiles: opts.maxFiles,
-      files: /** @type {string[]} */ ([]),
+      maxVisitedEntries: opts.maxVisitedEntries,
+      entriesVisited: 0,
+      files: [],
       visitedDirs: new Set([realBase]),
-      queue: /** @type {Array<{ relDir: string, absDir: string }>} */ ([{ relDir: '', absDir: realBase }]),
+      queue: [{ relDir: '', absDir: realBase }],
     };
     let truncated = false;
     let dirsVisited = 0;
 
     try {
       while (ctx.queue.length > 0 && !token.cancelled && !truncated) {
-        if (dirsVisited >= opts.maxDirs) {
+        if (isTimedOut() || dirsVisited >= opts.maxDirs || ctx.entriesVisited >= opts.maxVisitedEntries) {
           truncated = true;
           break;
         }
         const current = ctx.queue.shift();
         if (!current) break;
         dirsVisited += 1;
-
-        const visible = await listVisibleDirEntries(cwd, current.relDir, current.absDir, token);
-        for (const { entry, rel } of visible) {
-          if (token.cancelled || truncated) break;
-          if (await visitFileSearchEntry(ctx, current.absDir, entry, rel)) {
-            truncated = true;
-            break;
-          }
+        if (await scanFileSearchDir(ctx, current, token, abortController.signal, isTimedOut)) {
+          truncated = true;
         }
       }
 
@@ -734,6 +754,7 @@ function createWorkspaceSearcher(deps) {
         ...(token.cancelled ? { cancelled: true } : {}),
       };
     } finally {
+      clearTimeout(timeoutTimer);
       if (opts.searchId && activeSearches.get(opts.searchId)?.cancel === cancel) {
         activeSearches.delete(opts.searchId);
       }

@@ -51,6 +51,9 @@ const VIRTUALIZE_MIN_LINES = 100
 const WRAP_OVERSCAN_PX = 200
 const WRAP_HEAD_FALLBACK_LINES = 50
 const WRAP_MAX_OFFSCREEN_DIRTY_LINES = 32
+const WRAP_TARGET_WINDOW_RADIUS = 32
+/** Hard cap on synchronous off-screen `.wrapMeasure` DOM probes per measurement pass. */
+export const WRAP_MAX_SYNC_PROBES = 256
 const DEFAULT_WRAP_LINE_HEIGHT_PX = 20
 
 interface HighlightCacheEntry {
@@ -437,16 +440,34 @@ export function CodeEditorSurface({
       WRAP_HEAD_FALLBACK_LINES,
     )
 
-    const toMeasureSet = new Set<number>()
-    const skippedMax = Math.min(
-      lineCount - 1,
-      Math.max(visStart - 1, targetMaxIndex ?? -1),
-    )
-    for (let idx = 0; idx <= skippedMax; idx += 1) {
-      if (cached[idx] === undefined) toMeasureSet.add(idx)
+    const seen = new Set<number>()
+    const mountedIndices: number[] = []
+    const unmountedIndices: number[] = []
+    const enqueueMeasure = (idx: number): boolean => {
+      if (idx < 0 || idx >= lineCount || cached[idx] !== undefined || seen.has(idx)) return true
+      const lineNode = highlightNodes[idx]
+      if (lineNode !== undefined && lineNode !== null) {
+        seen.add(idx)
+        mountedIndices.push(idx)
+        return true
+      }
+      if (unmountedIndices.length >= WRAP_MAX_SYNC_PROBES) return false
+      seen.add(idx)
+      unmountedIndices.push(idx)
+      return true
     }
+
     for (let idx = visStart; idx <= visEnd; idx += 1) {
-      if (cached[idx] === undefined) toMeasureSet.add(idx)
+      if (!enqueueMeasure(idx)) break
+    }
+
+    if (targetMaxIndex !== undefined && targetMaxIndex >= 0 && targetMaxIndex < lineCount) {
+      enqueueMeasure(targetMaxIndex)
+      const targetStart = Math.max(0, targetMaxIndex - WRAP_TARGET_WINDOW_RADIUS)
+      const targetEnd = Math.min(lineCount - 1, targetMaxIndex + WRAP_TARGET_WINDOW_RADIUS)
+      for (let idx = targetStart; idx <= targetEnd; idx += 1) {
+        if (!enqueueMeasure(idx)) break
+      }
     }
 
     if (includeDirty) {
@@ -455,26 +476,47 @@ export function CodeEditorSurface({
         const dirtySpan = dirty.end - dirty.start
         if (dirtySpan > 0 && dirtySpan <= WRAP_MAX_OFFSCREEN_DIRTY_LINES) {
           for (let idx = dirty.start; idx < dirty.end; idx += 1) {
-            if (cached[idx] === undefined) toMeasureSet.add(idx)
+            if (!enqueueMeasure(idx)) break
           }
         }
         dirtyWrapRangeRef.current = null
       }
     }
 
-    let heightsChanged = false
-    if (toMeasureSet.size > 0) {
-      const mountedIndices: number[] = []
-      const unmountedIndices: number[] = []
-      for (const idx of toMeasureSet) {
+    // Only backfill all skipped lines `0..skippedMax` when the unmeasured prefix
+    // fits within the remaining synchronous probe budget; for far jumps in large
+    // files, keep estimated heights on skipped lines and measure progressively.
+    const skippedMax = Math.min(
+      lineCount - 1,
+      Math.max(visStart - 1, targetMaxIndex ?? -1),
+    )
+    const remainingBudget = WRAP_MAX_SYNC_PROBES - unmountedIndices.length
+    if (skippedMax >= 0 && remainingBudget > 0) {
+      const skippedMounted: number[] = []
+      const skippedUnmounted: number[] = []
+      let fitsBudget = true
+      for (let idx = 0; idx <= skippedMax; idx += 1) {
+        if (cached[idx] !== undefined || seen.has(idx)) continue
         const lineNode = highlightNodes[idx]
         if (lineNode !== undefined && lineNode !== null) {
-          mountedIndices.push(idx)
+          skippedMounted.push(idx)
         } else {
-          unmountedIndices.push(idx)
+          if (skippedUnmounted.length >= remainingBudget) {
+            fitsBudget = false
+            break
+          }
+          skippedUnmounted.push(idx)
         }
       }
+      if (fitsBudget) {
+        for (const idx of skippedMounted) enqueueMeasure(idx)
+        for (const idx of skippedUnmounted) enqueueMeasure(idx)
+      }
+    }
 
+    let heightsChanged = false
+    const measuredCount = mountedIndices.length + unmountedIndices.length
+    if (measuredCount > 0) {
       const measuredValues = new Map<number, number>()
       for (const idx of mountedIndices) {
         const lineNode = highlightNodes[idx]
@@ -537,7 +579,7 @@ export function CodeEditorSurface({
 
     syncSpacerHeights(nextStart, nextEnd)
 
-    if (heightsChanged || toMeasureSet.size > 0) {
+    if (heightsChanged || measuredCount > 0) {
       if (gutterRef.current !== null) gutterRef.current.scrollTop = textarea.scrollTop
       if (highlightRef.current !== null) highlightRef.current.scrollTop = textarea.scrollTop
     }

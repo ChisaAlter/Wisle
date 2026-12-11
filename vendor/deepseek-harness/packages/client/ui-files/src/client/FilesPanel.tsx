@@ -27,6 +27,8 @@ import css from './FilesPanel.module.css'
 const SEARCH_LISTING_CONCURRENCY = 4
 const CLIENT_SEARCH_MAX_DIRS = 500
 const CLIENT_SEARCH_MAX_FILES = 5_000
+/** Debounce window for main-process `shell:search-files` queries. */
+export const FILE_SEARCH_DEBOUNCE_MS = 180
 const CONTENT_SEARCH_DEBOUNCE_MS = 180
 
 type PanelMode = 'files' | 'search'
@@ -261,6 +263,7 @@ export function FilesPanel({
   const [query, setQuery] = useState('')
   const [searchPending, setSearchPending] = useState(false)
   const [searchFilesEntries, setSearchFilesEntries] = useState<ProjectEntry[]>([])
+  const [settledSearchQuery, setSettledSearchQuery] = useState('')
   const [searchFilesTruncated, setSearchFilesTruncated] = useState(false)
   const activeFileSearchIdRef = useRef<string | null>(null)
   const fileSearchSeqRef = useRef(0)
@@ -311,7 +314,9 @@ export function FilesPanel({
       setContentError(null)
       setCollapsedSearchFiles(new Set())
       setSearchFilesEntries([])
+      setSettledSearchQuery('')
       setSearchFilesTruncated(false)
+      setSearchPending(false)
       if (activeFileSearchIdRef.current !== null) {
         void cancelSearch?.(activeFileSearchIdRef.current)
         activeFileSearchIdRef.current = null
@@ -352,55 +357,69 @@ export function FilesPanel({
     return () => { cancelled = true }
   }, [cwd, listDirectory, t, generation, notifyError, cancelSearch])
 
-  // Bounded main-process file search with cancellation when `searchFiles` IPC is available.
+  // Debounced bounded main-process file search with cancellation when `searchFiles` IPC is available.
   useEffect(() => {
     if (searchFiles === undefined) return
-    if (cwd === undefined || !searching) {
+    const trimmedQuery = query.trim()
+    if (cwd === undefined || !searching || trimmedQuery === '') {
       if (activeFileSearchIdRef.current !== null) {
         void cancelSearch?.(activeFileSearchIdRef.current)
         activeFileSearchIdRef.current = null
       }
       setSearchFilesEntries([])
+      setSettledSearchQuery('')
       setSearchFilesTruncated(false)
       setSearchPending(false)
       return
     }
     let cancelled = false
-    const searchId = `files-walk-${++fileSearchSeqRef.current}`
-    if (activeFileSearchIdRef.current !== null && activeFileSearchIdRef.current !== searchId) {
-      void cancelSearch?.(activeFileSearchIdRef.current)
-    }
-    activeFileSearchIdRef.current = searchId
+    let startedSearchId: string | null = null
     setSearchPending(true)
-    void searchFiles(cwd, { query: query.trim(), searchId }).then((result) => {
-      if (cancelled || activeFileSearchIdRef.current !== searchId) return
-      if (result.cancelled) return
-      if (!result.ok) {
-        const message = result.code === 'workspace/outside'
-          ? t('error.workspaceAccess')
-          : result.message ?? t('error.list')
-        notifyError(message)
+    const timer = window.setTimeout(() => {
+      if (cancelled) return
+      const searchId = `files-walk-${++fileSearchSeqRef.current}`
+      startedSearchId = searchId
+      if (activeFileSearchIdRef.current !== null && activeFileSearchIdRef.current !== searchId) {
+        void cancelSearch?.(activeFileSearchIdRef.current)
+      }
+      activeFileSearchIdRef.current = searchId
+      void searchFiles(cwd, { query: trimmedQuery, searchId }).then((result) => {
+        if (cancelled || activeFileSearchIdRef.current !== searchId) return
+        if (result.cancelled) return
+        if (!result.ok) {
+          const message = result.code === 'workspace/outside'
+            ? t('error.workspaceAccess')
+            : result.message ?? t('error.list')
+          notifyError(message)
+          setSearchFilesEntries([])
+          setSettledSearchQuery(trimmedQuery)
+          setSearchFilesTruncated(false)
+          setSearchPending(false)
+          return
+        }
+        setError(null)
+        setNotification(null)
+        setSearchFilesEntries((result.files ?? []).map(path => ({ kind: 'file' as const, path })))
+        setSettledSearchQuery(trimmedQuery)
+        setSearchFilesTruncated(result.truncated === true)
+        setSearchPending(false)
+      }).catch(() => {
+        if (cancelled || activeFileSearchIdRef.current !== searchId) return
+        notifyError(t('error.list'))
         setSearchFilesEntries([])
+        setSettledSearchQuery(trimmedQuery)
         setSearchFilesTruncated(false)
         setSearchPending(false)
-        return
-      }
-      setError(null)
-      setNotification(null)
-      setSearchFilesEntries((result.files ?? []).map(path => ({ kind: 'file' as const, path })))
-      setSearchFilesTruncated(result.truncated === true)
-      setSearchPending(false)
-    }).catch(() => {
-      if (cancelled || activeFileSearchIdRef.current !== searchId) return
-      notifyError(t('error.list'))
-      setSearchFilesEntries([])
-      setSearchFilesTruncated(false)
-      setSearchPending(false)
-    })
+      })
+    }, FILE_SEARCH_DEBOUNCE_MS)
+
     return () => {
       cancelled = true
-      void cancelSearch?.(searchId)
-      if (activeFileSearchIdRef.current === searchId) activeFileSearchIdRef.current = null
+      window.clearTimeout(timer)
+      if (startedSearchId !== null) {
+        void cancelSearch?.(startedSearchId)
+        if (activeFileSearchIdRef.current === startedSearchId) activeFileSearchIdRef.current = null
+      }
     }
   }, [cwd, searching, query, generation, searchFiles, cancelSearch, t, notifyError])
 
@@ -410,6 +429,7 @@ export function FilesPanel({
     if (searchFiles !== undefined) return
     if (cwd === undefined || !searching) {
       setSearchFilesEntries([])
+      setSettledSearchQuery('')
       setSearchFilesTruncated(false)
       setSearchPending(false)
       return
@@ -794,6 +814,13 @@ export function FilesPanel({
   const pickerMatches = useMemo(() => searching
     ? getProjectFilePickerMatches(searchFilesEntries, query)
     : [], [searchFilesEntries, query, searching])
+  const previousPickerMatches = useMemo(() => searching && searchPending && settledSearchQuery !== ''
+    ? getProjectFilePickerMatches(searchFilesEntries, settledSearchQuery)
+    : [], [searchFilesEntries, settledSearchQuery, searchPending, searching])
+  const displayedPickerMatches = pickerMatches.length > 0
+    ? pickerMatches
+    : (searchPending ? previousPickerMatches : pickerMatches)
+  const showPendingBanner = searching && searchPending && displayedPickerMatches.length === 0
   const reload = (): void => {
     if (!searching) {
       setChildrenByPath({})
@@ -1015,7 +1042,7 @@ export function FilesPanel({
           )
         ) : (
           <>
-            {searching && searchPending ? <p className={css.message} role="status">{t('search.pending')}</p> : null}
+            {showPendingBanner ? <p className={css.message} role="status">{t('search.pending')}</p> : null}
             {cwd === undefined ? (
               <p className={css.message}>{t('empty.cwd')}</p>
             ) : listing === 'pending' && root.length === 0 ? (
@@ -1024,16 +1051,19 @@ export function FilesPanel({
               error === null ? <p className={css.message}>{t('empty.dir')}</p> : null
             ) : (
               searching ? (
-                searchPending ? null : (
+                showPendingBanner ? null : (
                   <>
                     {searchFilesTruncated ? (
                       <p className={css.searchTruncated} data-files-search-truncated="">{t('search.truncated')}</p>
                     ) : null}
-                    {pickerMatches.length === 0 ? (
+                    {displayedPickerMatches.length === 0 ? (
                       error === null ? <p className={css.message} data-files-search-empty="">{t('search.empty')}</p> : null
                     ) : (
-                      <div className={css.picker}>
-                        {pickerMatches.map(match => (
+                      <div
+                        className={clsx(css.picker, searchPending && css.pickerPending)}
+                        data-files-search-pending={searchPending ? 'true' : undefined}
+                      >
+                        {displayedPickerMatches.map(match => (
                           <button
                             key={match.path}
                             type="button"
