@@ -16,6 +16,7 @@ import {
   resolveBoundProjectContext, resolveBoundWorkspaceContext, searchWorkspaceMemoryForBot,
 } from './prompt-project-context.js';
 import { recordSessionAssistantUsage } from './usage-metering.js';
+import { installTurnStoppingGate } from './turn-stopping-gate.js';
 
 export {
   ACTIVE_WORK_MAX_BYTES, ACTIVE_WORK_MAX_LINES, buildActiveWorkSection,
@@ -731,6 +732,7 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   const offClaimed = typeof ctx.on === 'function'
     ? ctx.on('agent/inbox/claimed', (/** @type {any} */ payload) => { try { handleInboxClaimed(payload); } catch { /* Ignore. */ } }, { global: true })
     : null;
+  const offTurnStopping = installTurnStoppingGate(ctx, { getRuntimeForSession, resolveBotForSession, isV2BodyResolved });
 
   return () => {
     activeTurns.clear();
@@ -741,5 +743,6 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     }
     try { off?.(); } catch { /* Ignore. */ }
     try { offClaimed?.(); } catch { /* Ignore. */ }
+    try { offTurnStopping?.(); } catch { /* Ignore. */ }
   };
 }

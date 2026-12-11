@@ -17,7 +17,7 @@ import { redactToolResult } from './redaction.ts'
 import type { ToolBatchInput, ToolBatchResult, ToolCallResult } from './executor.ts'
 import { createToolResultMessage, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
-import type { ToolExecutionInput, ToolExecutionMode, ToolExecutionResult, ToolRunContext } from './contracts.ts'
+import type { ToolExecutionInput, ToolExecutionMode, ToolExecutionResult, ToolRunContext, TurnConclusion } from './contracts.ts'
 import type { ScheduledToolDispatch, ToolExecutionPipeline } from './pipeline.ts'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 
@@ -51,6 +51,27 @@ interface GroupOutcome {
   aborted: boolean
   /** Whether any committed result carried {@link ToolExecutionResult.concludesTurn}. */
   concluded: boolean
+  /** Merged conclusion metadata when concluding calls occurred in this group. */
+  conclusion?: TurnConclusion
+}
+
+/** Merge conclusion metadata from a concluding result; non-silent conclusion revokes silent presentation. */
+function mergeTurnConclusion(
+  current: TurnConclusion | undefined,
+  next: TurnConclusion | undefined,
+  nextConcludes: boolean,
+): TurnConclusion | undefined {
+  if (!nextConcludes) return current
+  const incoming: TurnConclusion = next ?? {}
+  if (current === undefined) return incoming
+  const presentation = current.presentation === 'silent' && incoming.presentation === 'silent'
+    ? 'silent' as const
+    : undefined
+  const reason = incoming.reason ?? current.reason
+  return {
+    ...presentation !== undefined ? { presentation } : {},
+    ...reason !== undefined ? { reason } : {},
+  }
 }
 
 /**
@@ -96,6 +117,7 @@ export async function executeToolBatch(
 
     let next = 0
     let concluded = false
+    let conclusion: TurnConclusion | undefined
     while (next < planned.length) {
       // Commit before classifying again so registry changes affect unstarted calls.
       // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded by the loop condition
@@ -107,12 +129,13 @@ export async function executeToolBatch(
       )
       next += outcome.consumed
       concluded ||= outcome.concluded
+      conclusion = mergeTurnConclusion(conclusion, outcome.conclusion, outcome.concluded)
       if (outcome.aborted) {
         for (const call of planned.slice(next)) settlement.skip(call.block)
-        return settlement.result(concluded)
+        return settlement.result(concluded, conclusion)
       }
     }
-    return settlement.result(concluded)
+    return settlement.result(concluded, conclusion)
   } catch (error: unknown) {
     throw new ToolBatchExecutionError(error, settlement.result())
   }
@@ -250,6 +273,7 @@ async function runGroup(
   let started = 0
   let aborted: boolean = signal.aborted
   let concluded = false
+  let conclusion: TurnConclusion | undefined
   let schedulerFailure: { error: unknown } | undefined
   let drainTimedOut = false
   let drainArmed = false
@@ -291,6 +315,7 @@ async function runGroup(
       // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded index
       settlement.commit(call!.block, result, callSeqs[committed])
       concluded ||= result.concludesTurn === true
+      conclusion = mergeTurnConclusion(conclusion, result.conclusion, result.concludesTurn === true)
       committed++
     }
   }
@@ -393,6 +418,7 @@ async function runGroup(
             const result = await pipeline.complete(slot.exec, slot)
             settlement.commit(call.block, result, callSeqs[committed])
             concluded ||= result.concludesTurn === true
+            conclusion = mergeTurnConclusion(conclusion, result.conclusion, result.concludesTurn === true)
           } else {
             settlement.commit(call.block, abortedStartedToolResult(), callSeqs[committed])
           }
@@ -425,11 +451,11 @@ async function runGroup(
     // Started calls and accepted context settle first; every remaining model
     // call then receives an ordered synthetic result before the turn aborts.
     for (const call of group.slice(started)) settlement.skip(call.block)
-    return { consumed: group.length, aborted: true, concluded }
+    return { consumed: group.length, aborted: true, concluded, ...conclusion !== undefined ? { conclusion } : {} }
   }
   /* v8 ignore next -- unreachable: a non-aborted group commits every started call */
   if (committed !== started) throw new Error('tool-call scheduler: uncommitted settled calls')
-  return { consumed: started, aborted: false, concluded }
+  return { consumed: started, aborted: false, concluded, ...conclusion !== undefined ? { conclusion } : {} }
 }
 
 /** Collect committed results and optionally append their durable Session events. */
@@ -481,7 +507,26 @@ class BatchSettlement {
     }, this.start(block))
   }
 
-  result(concluded = this.results.some(({ result }) => result.concludesTurn === true)): ToolBatchResult {
-    return { results: this.results, additionalContexts: this.contexts, concluded }
+  result(
+    concluded = this.results.some(({ result }) => result.concludesTurn === true),
+    conclusion?: TurnConclusion,
+  ): ToolBatchResult {
+    let resolvedConclusion = conclusion
+    if (resolvedConclusion === undefined && concluded) {
+      for (const entry of this.results) {
+        resolvedConclusion = mergeTurnConclusion(resolvedConclusion, entry.result.conclusion, entry.result.concludesTurn === true)
+      }
+    }
+    const conclusionField: { readonly conclusion?: TurnConclusion } = concluded
+      && resolvedConclusion !== undefined
+      && (resolvedConclusion.presentation !== undefined || resolvedConclusion.reason !== undefined)
+      ? { conclusion: resolvedConclusion }
+      : {}
+    return {
+      results: this.results,
+      additionalContexts: this.contexts,
+      concluded,
+      ...conclusionField,
+    }
   }
 }

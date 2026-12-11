@@ -305,8 +305,84 @@ function renderBashExample(schemas: ToolSdkSchema[]): string {
  * @param programFormat - Runtime syntax selecting function-body, REPL, or Script instructions and examples.
  * @returns the complete section text.
  */
-export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat: PtcProgramFormat = 'function-body'): string {
-  const sorted = [...schemas].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+/** Global namespace name injected into PTC programs for zero-side-effect lazy tool discovery. */
+export const PTC_CATALOG_GLOBAL = '__ptcCatalog'
+
+/** Explicit delimiter separating the byte-stable KV-Cache prefix `P_epoch` from the dynamic deferred tool directory. */
+export const PTC_CACHE_BOUNDARY = '<!-- ptc:dynamic-catalog-boundary -->'
+
+/** Deterministic code-unit name comparator shared across core and deferred catalog tiers. */
+function compareToolNames(a: { readonly name: string }, b: { readonly name: string }): number {
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0
+}
+
+/** Collapse multi-line descriptions to a concise single-line summary. */
+function oneLineSummary(description: unknown): string {
+  if (typeof description !== 'string') return ''
+  return description.replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Classify whether a tool belongs to the dynamic/deferred catalog tier placed
+ * AFTER {@link PTC_CACHE_BOUNDARY} (`deferLoading: true`, `mcp__*`, or long-tail `bot_*`).
+ * Core tools remain in the byte-stable cacheable prefix `P_epoch`.
+ */
+export function isDeferredCatalogTool(schema: Pick<ToolSdkSchema, 'name' | 'deferLoading'>): boolean {
+  return schema.deferLoading === true
+    || schema.name.startsWith('mcp__')
+    || schema.name.startsWith('bot_')
+}
+
+/**
+ * deterministically split tool schemas into lexicographically sorted Core (`P_epoch`)
+ * and Deferred/Dynamic catalog tiers.
+ */
+export function partitionToolsSdkSchemas(schemas: readonly ToolSdkSchema[]): {
+  readonly core: readonly ToolSdkSchema[]
+  readonly deferred: readonly ToolSdkSchema[]
+} {
+  const core: ToolSdkSchema[] = []
+  const deferred: ToolSdkSchema[] = []
+  for (const schema of schemas) {
+    if (isDeferredCatalogTool(schema)) deferred.push(schema)
+    else core.push(schema)
+  }
+  core.sort(compareToolNames)
+  deferred.sort(compareToolNames)
+  return { core, deferred }
+}
+
+/**
+ * Render the full TypeScript signature and description for one visible tool,
+ * returned on demand by `__ptcCatalog.describe(name)`.
+ */
+export function renderToolSdkDescriptor(schema: ToolSdkSchema): string {
+  const doc = docLines(schema.description, 0)
+  const argsType = jsonSchemaToTs(schema.parameters, 0)
+  const outputType = schema.name === 'read_image'
+    ? 'Image'
+    : `${schema.name === 'cua' ? 'Image | ' : ''}${jsonSchemaToTs(schema.output, 0)}`
+  const invocation = IDENTIFIER.test(schema.name)
+    ? `tools.${schema.name}`
+    : `tools[${JSON.stringify(schema.name)}]`
+  return [
+    ...doc,
+    `// Invoke inside run_code via: await ${invocation}(args)`,
+    `type Args = ${argsType};`,
+    `type Result = ${outputType};`,
+  ].join('\n')
+}
+
+/**
+ * Render the byte-stable cacheable prefix `P_epoch`: fixed codemode instructions,
+ * lexicographically sorted Core tool full TS declarations, and the `__ptcCatalog`
+ * discovery namespace signature. Independent of any Deferred / `mcp__*` / `bot_*` tools.
+ */
+export function renderCoreToolsSdk(
+  coreSchemas: readonly ToolSdkSchema[],
+  programFormat: PtcProgramFormat = 'function-body',
+): string {
+  const sorted = [...coreSchemas].sort(compareToolNames)
   const argsMembers: string[] = []
   const outputMembers: string[] = []
   for (const schema of sorted) {
@@ -319,6 +395,17 @@ export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat:
   }
   const argsMap = `interface ToolArgsMap {${argsMembers.length > 0 ? `\n${argsMembers.join('\n')}\n` : ''}}`
   const outputMap = `interface ToolOutputMap {${outputMembers.length > 0 ? `\n${outputMembers.join('\n')}\n` : ''}}`
+  const catalogDeclaration = [
+    'interface PtcCatalogEntry {',
+    '  readonly name: string;',
+    '  readonly description: string;',
+    '  readonly deferred: boolean;',
+    '}',
+    `declare const ${PTC_CATALOG_GLOBAL}: {`,
+    '  describe(name: string): Promise<string>;',
+    '  search(query: string): Promise<PtcCatalogEntry[]>;',
+    '};',
+  ].join('\n')
   const declaration = [
     'declare class Image { private constructor(); readonly attachmentId: string; readonly path: string; readonly width: number; readonly height: number; }',
     'declare function inspect(...values: unknown[]): void;',
@@ -326,10 +413,47 @@ export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat:
     outputMap,
     'type ToolName = keyof ToolOutputMap',
     ['declare class ToolCallError extends Error {', '  readonly name: "ToolCallError";', '  readonly toolName: ToolName;', '}'].join('\n'),
-    ['declare const tools: {', '  [K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;', '}'].join('\n'),
+    ['declare const tools: {', '  [K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;', '} & Record<string, (args: Record<string, JsonValue>) => Promise<JsonValue>>;'].join('\n'),
+    catalogDeclaration,
   ].join('\n\n')
   const jsonValue = 'type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }'
   const instructions = renderSdkInstructions(programFormat)
   const programInstructions = renderSdkProgramInstructions()
   return `${instructions}${renderBashExample(sorted)}\n\n${programInstructions}\n\n\`\`\`ts\n${jsonValue}\n\n${declaration}\n\`\`\``
+}
+
+/**
+ * Render the dynamic one-line summary catalog placed AFTER {@link PTC_CACHE_BOUNDARY}
+ * for Deferred / `mcp__*` / long-tail `bot_*` tools. Returns `''` when empty.
+ */
+export function renderDeferredToolsCatalog(deferredSchemas: readonly ToolSdkSchema[]): string {
+  if (deferredSchemas.length === 0) return ''
+  const sorted = [...deferredSchemas].sort(compareToolNames)
+  const lines = sorted.map((schema) => {
+    const summary = oneLineSummary(schema.description)
+    return summary.length > 0
+      ? `- \`${schema.name}\`: ${summary}`
+      : `- \`${schema.name}\``
+  })
+  return [
+    `Dynamic/deferred tools (call \`await ${PTC_CATALOG_GLOBAL}.describe(name)\` for full TypeScript signature or \`await ${PTC_CATALOG_GLOBAL}.search(query)\` to search visible tools):`,
+    ...lines,
+  ].join('\n')
+}
+
+/**
+ * Render the full `tools:sdk` prompt section using two-tier KV-Cache layout:
+ * Tier 1 (`P_epoch`) holds fixed codemode instructions, lexicographically sorted
+ * Core tool full TS declarations, and `__ptcCatalog` signatures; Tier 2 appends
+ * {@link PTC_CACHE_BOUNDARY} and one-line summaries for Deferred / `mcp__*` / `bot_*` tools.
+ * @param schemas - the tool schemas to declare (the caller excludes `run_code` itself).
+ * @param programFormat - Runtime syntax selecting function-body, REPL, or Script instructions and examples.
+ * @returns the complete section text.
+ */
+export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat: PtcProgramFormat = 'function-body'): string {
+  const { core, deferred } = partitionToolsSdkSchemas(schemas)
+  const prefix = renderCoreToolsSdk(core, programFormat)
+  if (deferred.length === 0) return prefix
+  const catalog = renderDeferredToolsCatalog(deferred)
+  return `${prefix}\n\n${PTC_CACHE_BOUNDARY}\n\n${catalog}`
 }

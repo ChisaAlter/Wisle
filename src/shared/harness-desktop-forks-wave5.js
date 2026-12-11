@@ -773,14 +773,14 @@ const WAVE5_FORK_FILE_MARKERS = [
  */
 const HOST_COMPILED_RUNTIME_MARKERS = [
   { pkg: '@deepseek-ai/dsh-session', includes: ['REDACTION_FAILURE_TEXT', 'createStreamRedactor', 'setSessionAppendSanitizer', 'redactValueWithStatus'] },
-  { pkg: '@deepseek-ai/dsh-tools', includes: ['safeOutputPublish', 'redactToolResult', 'redactContentBlocksWithStatus'] },
-  { pkg: '@deepseek-ai/dsh-agent-loop', includes: ['session-log'] },
+  { pkg: '@deepseek-ai/dsh-tools', includes: ['safeOutputPublish', 'redactToolResult', 'redactContentBlocksWithStatus', 'createEndTurnTool'] },
+  { pkg: '@deepseek-ai/dsh-agent-loop', includes: ['session-log', 'TurnStoppingConvergenceGate'] },
   { pkg: '@deepseek-ai/dsh-spill', includes: ['sanitizeSpillText', 'SpillRedactionError'] },
   { pkg: '@deepseek-ai/dsh-spill-policy', includes: ['REDACTION_FAILURE_TEXT'] },
   { pkg: '@deepseek-ai/dsh-spill-local', includes: ['sanitizeSpillText'] },
-  { pkg: '@deepseek-ai/dsh-tool-executor-ptc', includes: ['ptc-program', 'withholding durable copy (fail-closed)'], excludes: ['logging the original settled content'] },
+  { pkg: '@deepseek-ai/dsh-tool-executor-ptc', includes: ['ptc-program', 'withholding durable copy (fail-closed)', '__ptcCatalog', 'ptc:dynamic-catalog-boundary'], excludes: ['logging the original settled content'] },
   { pkg: '@deepseek-ai/dsh-mcp-client', includes: ['registerActiveSecret', 'unregisterActiveSecret', 'countInlineMcpTools'] },
-  { pkg: '@deepseek-ai/dsh-subagent', includes: ['WORKTREE_DIRTY_TOO_LARGE', 'SUBAGENT_SEED_REF_PREFIX', 'subagent/parked'] },
+  { pkg: '@deepseek-ai/dsh-subagent', includes: ['WORKTREE_DIRTY_TOO_LARGE', 'SUBAGENT_SEED_REF_PREFIX', 'subagent/parked', 'SubagentBriefTracker', 'prepareIsolatedWorktree'] },
   { pkg: '@deepseek-ai/dsh-tool-subagent', includes: ['worktree_base'] },
   { pkg: '@deepseek-ai/dsh-repeat-tool-reminder', includes: ['normalizeErrorFingerprint'] },
   { pkg: '@deepseek-ai/dsh-user-questions', includes: ['isOwnerOnlyBlockingIntent'] },

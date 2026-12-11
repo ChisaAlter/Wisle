@@ -10,7 +10,7 @@ import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type {
   LlmAttemptId, LlmCallConfig, LlmFailure, MessageId, ReasoningEffortId, ResolvedRetryPolicy, StreamChunk,
 } from '@deepseek-ai/dsh-llm'
-import type { AgentCancelCause, Session, SessionSeq, SurfaceIntent, UserMessage } from '@deepseek-ai/dsh-session'
+import type { AgentCancelCause, Session, SessionSeq, SurfaceIntent, TurnEndReason, UserMessage } from '@deepseek-ai/dsh-session'
 export type { AgentCancelCause } from '@deepseek-ai/dsh-session'
 import type { Agent, InboxTarget, ModelSelection } from './types.ts'
 export type { Agent } from './types.ts'
@@ -155,6 +155,65 @@ export type PreStepDecision =
     /** Start a distinct model-message series before this step's admitted messages. */
     startsRequestSeries?: true
   }
+
+/** Hard maximum number of structured turn-stopping intercepts permitted in one turn. */
+export const MAX_TURN_STOPPING_INTERCEPTS = 3
+
+/** Default wall-clock deadline budget (ms) for the turn-stopping convergence gate per turn. */
+export const DEFAULT_TURN_STOPPING_DEADLINE_MS = 30_000
+
+/**
+ * Structured obligation fact submitted by an `agent/turn-stopping` listener.
+ * Listeners submit facts only; `ReactLoopAgent` alone constructs repair steps or commits terminal state.
+ */
+export interface TurnStoppingInterceptRequest {
+  /** Non-empty stable IDs of outstanding mandatory obligations blocking turn close. */
+  readonly obligationIds: readonly string[]
+  /**
+   * Trusted monotonic progress phase (numeric phases must strictly increase;
+   * string phases must transition to a previously unseen non-empty phase).
+   */
+  readonly phase: number | string
+  /** Concise structured reason why the turn cannot close yet. */
+  readonly reason: string
+  /** Optional model-facing repair guidance used by `ReactLoopAgent` to construct a bounded continuation step. */
+  readonly guidance?: string
+}
+
+/** Candidate turn ending and structured convergence feedback collector exposed on `agent/turn-stopping`. */
+export interface TurnStoppingTurnEnds {
+  /** Candidate terminal reason if the turn closes without further repair steps. */
+  readonly reason: TurnEndReason
+  /** Readonly snapshot of currently frozen (or reported) mandatory obligation IDs. */
+  readonly obligations: readonly string[]
+  /** Number of structured intercepts already granted in this turn (`0..maxIntercepts`). */
+  readonly interceptCount: number
+  /** Hard per-turn cap on structured intercepts (3). */
+  readonly maxIntercepts: number
+  /** Absolute epoch timestamp (ms) after which the convergence gate releases the turn as `incomplete`. */
+  readonly deadlineMs: number
+  /** Submit structured obligation facts requesting a bounded repair continuation. */
+  requestIntercept(request: TurnStoppingInterceptRequest): void
+}
+
+/** Payload delivered to `agent/turn-stopping` listeners. */
+export interface TurnStoppingPayload {
+  readonly agent: Agent
+  readonly turn: number
+  readonly signal: AbortSignal
+  /** Candidate turn ending and structured convergence feedback collector (always populated by `ReactLoopAgent`). */
+  readonly turnEnds?: TurnStoppingTurnEnds
+  /** Readonly snapshot of frozen/current obligation IDs (mirrors `turnEnds.obligations`). */
+  readonly obligations?: readonly string[]
+  /** Number of structured intercepts already granted in this turn (mirrors `turnEnds.interceptCount`). */
+  readonly interceptCount?: number
+  /** Hard per-turn cap on structured intercepts (mirrors `turnEnds.maxIntercepts`). */
+  readonly maxIntercepts?: number
+  /** Absolute wall-clock deadline timestamp in ms (mirrors `turnEnds.deadlineMs`). */
+  readonly deadlineMs?: number
+  /** Submit structured obligation facts (mirrors `turnEnds.requestIntercept`). */
+  requestIntercept?(request: TurnStoppingInterceptRequest): void
+}
 
 /** Action returned by a listener that owns model-request recovery. */
 export type RequestErrorAction = { kind: 'retry' } | undefined
@@ -426,7 +485,7 @@ declare module '@deepseek-ai/cordis' {
      * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
      * @mode serial
      */
-    'agent/turn-stopping'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; signal: AbortSignal }): Promise<void> | void
+    'agent/turn-stopping'(this: Scoped<Agent>, payload: TurnStoppingPayload): Promise<void> | void
     // ---- error notifications (emit) ----
     /**
      * A step or turn errored. The machine reports a failure here even when

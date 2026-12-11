@@ -39,6 +39,62 @@ declare module '@deepseek-ai/dsh-session/types' {
 /** Base snapshot source for an isolated subagent Git worktree. */
 export type SubagentWorktreeBaseMode = 'head' | 'working-tree'
 
+/** Three-state cross-runtime progress, settlement, or escalation brief state. */
+export type SubagentBriefState = 'working' | 'final' | 'needs_you'
+
+/** Terminal outcome classification carried on a `'final'` brief envelope. */
+export type SubagentBriefOutcome = 'succeeded' | 'failed' | 'aborted' | 'cancelled' | 'incomplete'
+
+/** Artifact summary entry attached to a {@link SubagentBriefEnvelope}. */
+export interface SubagentBriefArtifact {
+  readonly kind?: string
+  readonly path?: string
+  readonly label?: string
+  readonly detail?: string
+}
+
+/**
+ * Unified cross-runtime three-state brief envelope shared by local subagents,
+ * external ACP workers, and host aggregators.
+ */
+export interface SubagentBriefEnvelope {
+  readonly rootRunId: string
+  readonly runId: string
+  readonly generation: number
+  readonly seq: number
+  readonly state: SubagentBriefState
+  readonly summary: string
+  readonly decisionId?: string
+  readonly revision?: number
+  readonly outcome?: SubagentBriefOutcome
+  readonly disposition?: string
+  readonly artifacts?: readonly SubagentBriefArtifact[]
+}
+
+/** Result of admitting a {@link SubagentBriefEnvelope} into the brief state tracker. */
+export type SubagentBriefAdmissionResult =
+  | { readonly accepted: true; readonly envelope: SubagentBriefEnvelope }
+  | {
+    readonly accepted: false
+    readonly code:
+      | 'invalid_envelope'
+      | 'stale_generation'
+      | 'already_finalized'
+      | 'unresolved_mandatory_decision'
+    readonly reason: string
+  }
+
+/** Readonly snapshot of tracked brief state for one `(runId, generation)` pair. */
+export interface SubagentBriefSlotState {
+  readonly rootRunId: string
+  readonly runId: string
+  readonly generation: number
+  readonly finalized: boolean
+  readonly lastSeq: number
+  readonly unresolvedDecisionIds: readonly string[]
+  readonly latest: SubagentBriefEnvelope
+}
+
 /** Current concurrency capacity of one subagent tree; observing it reserves no slots. */
 export interface SubagentCapacity {
   /** Occupied slots, including starting, resident, and stopping children; excludes the root. */

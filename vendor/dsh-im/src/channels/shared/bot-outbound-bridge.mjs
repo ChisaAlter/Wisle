@@ -6,9 +6,8 @@
  * DingTalk API, and Telegram Bot API where configured, and returning honest
  * delivery outcomes when a channel is disconnected or rejects delivery.
  */
-import { createDingtalkApi } from '../dingtalk/dingtalk-api.mjs';
-import { TelegramApi, validTelegramToken } from '../telegram/telegram-api.mjs';
 import { getSharedActionTokenRegistry } from './action-tokens.mjs';
+import { executeClaimedDelivery, validateDeliveryRequest } from './delivery-claim.mjs';
 
 export const BOT_OUTBOUND_BRIDGE_SYMBOL = Symbol.for('whaleisle.dsh-im.bot-outbound-bridge');
 
@@ -568,49 +567,6 @@ export function buildPlanGateCardPayload({
   });
 }
 
-async function invokeRegisteredSender(sender, payload) {
-  if (typeof sender === 'function') {
-    return sender(payload);
-  }
-  if (sender && typeof sender === 'object') {
-    if (payload.card && typeof sender.sendCard === 'function') {
-      return sender.sendCard(payload);
-    }
-    if (typeof sender.deliverReply === 'function') {
-      return sender.deliverReply(payload);
-    }
-    if (typeof sender.sendText === 'function') {
-      return sender.sendText(payload);
-    }
-    if (typeof sender.sendMessage === 'function') {
-      return sender.sendMessage(payload);
-    }
-    if (payload.channel === 'dingtalk' && sender.clientId && sender.clientSecret && sender.sessionWebhook) {
-      const api = createDingtalkApi({ fetchImpl: sender.fetchImpl });
-      const text = payload.card?.markdown || payload.text;
-      return api.sendText({
-        clientId: sender.clientId,
-        clientSecret: sender.clientSecret,
-        sessionWebhook: sender.sessionWebhook,
-        text,
-        signal: payload.signal,
-      });
-    }
-    if (payload.channel === 'telegram' && validTelegramToken(sender.token)) {
-      const api = new TelegramApi({ token: sender.token, fetchImpl: sender.fetchImpl });
-      return api.sendMessage({
-        chatId: payload.targetId,
-        text: payload.text,
-        replyToMessageId: payload.replyTo,
-        signal: payload.signal,
-      });
-    }
-  }
-  throw Object.assign(new Error(`Invalid outbound sender registered for ${payload.channel}`), {
-    code: 'invalid_sender',
-  });
-}
-
 function attachBridgeToContext(ctx, bridge) {
   if (!ctx || typeof ctx !== 'object') return;
   try {
@@ -682,6 +638,7 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
   /** @type {Set<Function>} */
   const actionHandlers = new Set();
   const logger = options.logger ?? (typeof ctx?.logger === 'function' ? ctx.logger('dsh-im:bot-outbound') : console);
+  let activeDeliveryLedger = options.deliveryLedger ?? null;
 
   if (options.senders && typeof options.senders === 'object') {
     for (const [key, handler] of Object.entries(options.senders)) {
@@ -890,54 +847,30 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
     leaveThread = false,
     replyTo = undefined,
     signal = undefined,
+    decisionId = null,
+    revision = 1,
+    targetUserId = null,
+    hasIdempotencyOrReconcile = undefined,
+    deliveryLedger = undefined,
   } = {}) {
     const normChannel = normalizeChannel(channel);
-    if (!normChannel) {
-      return {
-        ok: false,
-        delivered: false,
-        code: 'unsupported_channel',
-        channel: cleanStr(channel) || null,
-        targetId: cleanStr(targetId) || null,
-        error: `Unsupported IM channel: ${String(channel ?? '')}`,
-      };
-    }
+    const found = normChannel ? resolveSender(normChannel, accountId) : null;
+    const validationError = validateDeliveryRequest({
+      normChannel,
+      rawChannel: channel,
+      targetId,
+      text,
+      card,
+      leaveThread: Boolean(leaveThread),
+      found,
+      accountId,
+      senderKeyStr: senderKey(normChannel, accountId),
+    });
+    if (validationError) return validationError;
+
     const normTarget = cleanStr(targetId);
-    if (!normTarget) {
-      return {
-        ok: false,
-        delivered: false,
-        code: 'missing_target',
-        channel: normChannel,
-        targetId: null,
-        error: 'targetId is required for IM delivery',
-      };
-    }
     const cleanText = typeof text === 'string' ? text.trim() : '';
     const shouldLeaveThread = Boolean(leaveThread);
-    if (!cleanText && !card && !shouldLeaveThread) {
-      return {
-        ok: false,
-        delivered: false,
-        code: 'empty_message',
-        channel: normChannel,
-        targetId: normTarget,
-        error: 'Reply text or card payload is required',
-      };
-    }
-
-    const found = resolveSender(normChannel, accountId);
-    if (!found) {
-      return {
-        ok: false,
-        delivered: false,
-        code: 'channel_not_connected',
-        channel: normChannel,
-        accountId: cleanStr(accountId) || null,
-        targetId: normTarget,
-        error: `No active outbound sender registered for ${senderKey(normChannel, accountId)}`,
-      };
-    }
 
     const payload = {
       botId: cleanStr(botId) || null,
@@ -951,31 +884,19 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
       ...(signal ? { signal } : {}),
     };
 
-    try {
-      const providerResult = await invokeRegisteredSender(found.sender, payload);
-      return {
-        ok: true,
-        delivered: true,
-        channel: normChannel,
-        accountId: payload.accountId,
-        targetId: normTarget,
-        senderKey: found.key,
-        messageId: cleanStr(providerResult?.messageId ?? providerResult?.message_id ?? providerResult?.id) || null,
-        providerResult: providerResult ?? null,
-      };
-    } catch (error) {
-      logger?.warn?.(`[dsh-im:bot-outbound] delivery failed on ${found.key}:`, error?.message ?? error);
-      return {
-        ok: false,
-        delivered: false,
-        code: cleanStr(error?.code) || 'delivery_failed',
-        channel: normChannel,
-        accountId: payload.accountId,
-        targetId: normTarget,
-        senderKey: found.key,
-        error: error?.message || String(error),
-      };
-    }
+    return executeClaimedDelivery({
+      ledger: deliveryLedger === undefined ? activeDeliveryLedger : deliveryLedger,
+      decisionId,
+      revision,
+      targetUserId,
+      channel: normChannel,
+      accountId: payload.accountId,
+      targetId: normTarget,
+      payload,
+      found,
+      hasIdempotencyOrReconcile,
+      logger,
+    });
   }
 
   const actionTokenRegistry = options.actionTokenRegistry ?? getSharedActionTokenRegistry();
@@ -988,6 +909,11 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
     targetId,
     replyTo = undefined,
     signal = undefined,
+    decisionId = null,
+    revision = undefined,
+    targetUserId = null,
+    hasIdempotencyOrReconcile = undefined,
+    deliveryLedger = undefined,
   } = {}) {
     const built = buildNeedsYouCardPayload({
       botId,
@@ -1007,6 +933,11 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
       card: built.card,
       replyTo,
       signal,
+      decisionId,
+      revision: revision ?? item?.revision ?? item?.version ?? 1,
+      targetUserId,
+      hasIdempotencyOrReconcile,
+      deliveryLedger,
     });
     return {
       ...res,
@@ -1028,6 +959,11 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
     targetId,
     replyTo = undefined,
     signal = undefined,
+    decisionId = null,
+    revision = 1,
+    targetUserId = null,
+    hasIdempotencyOrReconcile = undefined,
+    deliveryLedger = undefined,
   } = {}) {
     const built = buildPlanGateCardPayload({
       groupId,
@@ -1050,6 +986,11 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
       card: built.card,
       replyTo,
       signal,
+      decisionId,
+      revision,
+      targetUserId,
+      hasIdempotencyOrReconcile,
+      deliveryLedger,
     });
     return {
       ...res,
@@ -1068,6 +1009,8 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
     unregisterSender,
     registerActionHandler,
     dispatchNeedsYouAction,
+    setDeliveryLedger: (ledger) => { activeDeliveryLedger = ledger ?? null; },
+    getDeliveryLedger: () => activeDeliveryLedger,
     listSenders: () => [...senders.keys()],
     hasSender: (channel, accountId = null) => Boolean(resolveSender(normalizeChannel(channel), accountId)),
     buildNeedsYouCardPayload,

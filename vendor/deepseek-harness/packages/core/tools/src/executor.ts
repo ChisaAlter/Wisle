@@ -4,7 +4,7 @@ import type { ToolCallBlock, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
 import type { PromptSection, ToolProviderResult } from '@deepseek-ai/dsh-system-prompt'
-import type { ResolvedToolSet, ToolDefinition, ToolExecutionResult } from './contracts.ts'
+import type { ResolvedToolSet, ToolDefinition, ToolExecutionResult, TurnConclusion } from './contracts.ts'
 
 /** Model-call schemas produced by an executor. */
 export type ToolModelInput = Pick<ToolProviderResult, 'schemas' | 'knownNames'>
@@ -64,6 +64,8 @@ export interface ToolBatchResult {
   readonly results: readonly ToolCallResult[]
   readonly additionalContexts: readonly UserMessage[]
   readonly concluded: boolean
+  /** Optional normalized conclusion metadata when a concluding tool supplied presentation or reason. */
+  readonly conclusion?: TurnConclusion
 }
 
 /** A plugin owns argument parsing, dispatch, scheduling, cancellation, and logging. */

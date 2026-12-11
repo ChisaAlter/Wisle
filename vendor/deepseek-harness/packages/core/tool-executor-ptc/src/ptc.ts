@@ -33,6 +33,7 @@ import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { PtcCalls } from './ptc-calls.ts'
 import { CodeRunFailedError, ToolCallLimitExceededError } from './errors.ts'
 import { substituteProgramImages } from './program-images.ts'
+import { isDeferredCatalogTool, PTC_CATALOG_GLOBAL, renderToolSdkDescriptor } from './ts-types.ts'
 import type { Config } from './config.ts'
 import type { RunCodeToolOptions } from './run-code.ts'
 import type { ToolDefinition, ToolExecution, ToolExecutionFailure, ToolExecutionResult, ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -594,7 +595,7 @@ export function createRunCodeTransport(
                 // nested result can carry the terminal marker
                 // (ToolExecutionFailure types it never), so a policy-converted
                 // failure cannot stop the turn through a recovering program.
-                if (result.concludesTurn) exec.concludeTurn()
+                if (result.concludesTurn) exec.concludeTurn(result.conclusion)
                 settle(result, parked.result.content.some(block => block.type === 'image')
                   && images.length === 0, programValue)
                 // Backpressure on pending event-append tasks: each task retains
@@ -649,6 +650,69 @@ export function createRunCodeTransport(
           Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
         }
 
+        // Second-tier lazy catalog namespace (`__ptcCatalog`): zero side effects,
+        // exempt from `maxSubCalls`, and dynamically re-checks the current step's
+        // visible tool whitelist on every invocation so revoked/hidden tools never leak.
+        const currentVisibleDefinitions = (): readonly ToolDefinition[] => {
+          if (options !== undefined) return options.tools
+          const visible = tools.definitions(exec.agent, exec.toolSet)
+          if (exec.toolSet !== undefined) return visible
+          return visible.filter(definition => tools.executable(definition.name, exec.agent, undefined) === definition)
+        }
+        const catalogFunctions: Record<string, PtcBindingFunction> = Object.create(null) as Record<string, PtcBindingFunction>
+        Object.defineProperty(catalogFunctions, 'describe', {
+          enumerable: true,
+          value: async (rawArgs: unknown): Promise<PtcJsonValue> => {
+            if (runOver()) {
+              throw new Error(`${toolName} run is over (${String(runController.signal.reason)}); ${PTC_CATALOG_GLOBAL}.describe not executed`)
+            }
+            const candidateName = typeof rawArgs === 'string'
+              ? rawArgs
+              : rawArgs !== null && typeof rawArgs === 'object' && 'name' in rawArgs && typeof (rawArgs as { name?: unknown }).name === 'string'
+                ? (rawArgs as { name: string }).name
+                : ''
+            const requestedName = candidateName.trim()
+            if (requestedName.length === 0) {
+              throw new Error(`${PTC_CATALOG_GLOBAL}.describe(name) requires a non-empty tool name`)
+            }
+            const definition = currentVisibleDefinitions().find(item => item.name === requestedName)
+            if (definition === undefined) {
+              throw new Error(`tool "${requestedName}" is not available in this step`)
+            }
+            return renderToolSdkDescriptor({
+              ...projectToolSchema(definition, true),
+              output: definition.output.schema,
+            })
+          },
+        })
+        Object.defineProperty(catalogFunctions, 'search', {
+          enumerable: true,
+          value: async (rawArgs: unknown): Promise<PtcJsonValue> => {
+            if (runOver()) {
+              throw new Error(`${toolName} run is over (${String(runController.signal.reason)}); ${PTC_CATALOG_GLOBAL}.search not executed`)
+            }
+            const candidateQuery = typeof rawArgs === 'string'
+              ? rawArgs
+              : rawArgs === null || rawArgs === undefined
+                ? ''
+                : typeof rawArgs === 'object' && 'query' in rawArgs && typeof (rawArgs as { query?: unknown }).query === 'string'
+                  ? (rawArgs as { query: string }).query
+                  : ''
+            const needle = candidateQuery.trim().toLowerCase()
+            const matches = [...currentVisibleDefinitions()]
+              .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+              .filter(definition => needle.length === 0
+                || definition.name.toLowerCase().includes(needle)
+                || definition.description.toLowerCase().includes(needle))
+              .map(definition => ({
+                name: definition.name,
+                description: definition.description.replace(/\s+/g, ' ').trim(),
+                deferred: isDeferredCatalogTool(definition),
+              }))
+            return matches
+          },
+        })
+
         try {
           let result: PtcRunResult
           try {
@@ -672,11 +736,18 @@ export function createRunCodeTransport(
               program: args.code,
               discardCompletion: true,
               ...exec.agent === undefined || policy?.mode !== standingPolicy?.mode ? {} : { stateOwner: exec.agent },
-              bindings: [{
-                global: 'tools',
-                functions,
-                errorClass: { name: 'ToolCallError', memberNameProperty: 'toolName' },
-              }],
+              bindings: [
+                {
+                  global: 'tools',
+                  functions,
+                  errorClass: { name: 'ToolCallError', memberNameProperty: 'toolName' },
+                },
+                {
+                  global: PTC_CATALOG_GLOBAL,
+                  functions: catalogFunctions,
+                  errorClass: { name: 'PtcCatalogError', memberNameProperty: 'methodName' },
+                },
+              ],
               signal: runController.signal,
               ...cwd !== undefined ? { cwd } : {},
               ...policy !== undefined ? { sandboxPolicy: policy } : {},

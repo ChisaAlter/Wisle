@@ -32,6 +32,7 @@ import { createBudgetService } from './budget-service.js';
 import { createMailReconciler } from './mail-reconciler.js';
 import { createBotsHttpHandler } from './rpc-router.js';
 import { installBotPromptAndTurnHooks } from './prompt-engine.js';
+import { createBriefAggregator } from './brief-aggregator.js';
 import { evaluateBotToolGuard, installBotToolGuard, setActiveBotsRuntime } from './bot-tools-registry.js';
 import { createBotSkillsProvider, installBotSkillsProvider } from './bot-skills-provider.js';
 import { installAgentPermissionSync } from './permission-sync.js';
@@ -213,7 +214,7 @@ function resolveWebhookRateOptions(options) {
  *   runLookAroundSweep?: (bot: any, prompt: string) => Promise<{ ok: boolean, summary?: string }>,
  *   sweepIntervalMs?: number,
  *   webhookRateLimitPerMin?: number,
- *   webhookIpRateLimitPerMin?: number,
+ *   webhookIpRateLimitPerMin?: number, briefAggregator?: any,
  * }} options
  */
 export function createBotsRuntime(options) {
@@ -257,12 +258,13 @@ export function createBotsRuntime(options) {
   const mcpManager = createMcpManager({ dshHome, botsStore, probeServer: options.probeMcpServer });
   const budgetService = createBudgetService({ workStore, botsStore, itemsStore, eventBus });
   const imOutboundBridge = createLazyImOutboundBridge({ explicitBridge: options.imOutboundBridge, ctx });
+  const briefAggregator = createBriefAggregator(options.briefAggregator);
   const desktopBridges = createDesktopCapabilityBridges({ ctx, options });
 
   /** @type {any} */
   const runtime = {
     ctx, dshHome, dbHandle, db, botsStore, itemsStore, groupsStore, workStore, memoryService, eventBus,
-    migration, toolWal, worktreeRunner, mcpManager, budgetService, imOutboundBridge,
+    migration, toolWal, worktreeRunner, mcpManager, budgetService, imOutboundBridge, briefAggregator,
     ...resolveMultimachineOptions(options),
     imService: options.imService ?? options.imSender ?? null,
     hadImService: Boolean(options.imService ?? options.imSender),
@@ -574,6 +576,7 @@ export function createBotsRuntime(options) {
       sweepTimer = null;
     }
     imBridges.dispose();
+    runtime.briefAggregator.close();
     runtime.automationsService.close();
     runtime.lookAroundService.close();
     runtime.mcpManager.close();

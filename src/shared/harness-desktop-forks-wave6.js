@@ -349,6 +349,91 @@ const WAVE6_FORK_FILE_MARKERS = [
     file: 'packages/client/ui-workspace/src/client/recent-views.ts',
     includes: ['maxTotalRetained', 'isActiveProtected', 'hasUnreadCompletion'],
   },
+  // Wave 4A: Built-in silent end_turn, monotonic turn-stopping convergence gate, SubagentBriefEnvelope, prepareIsolatedWorktree, and two-tier PTC lazy catalog KV-Cache prefix.
+  {
+    file: 'packages/core/session/src/types.ts',
+    includes: ["presentation?: 'silent'", "kind: 'incomplete'", 'obligationIds?: string[]'],
+  },
+  {
+    file: 'packages/core/tools/src/contracts.ts',
+    includes: ["export const END_TURN_NAME = 'end_turn'", 'export interface TurnConclusionOptions', 'export interface TurnConclusion', 'concludeTurn(options?: TurnConclusionOptions): void'],
+  },
+  {
+    file: 'packages/core/tools/src/end-turn.ts',
+    includes: ['export function createEndTurnTool', 'export function registerEndTurnTool', 'END_TURN_NAME'],
+  },
+  {
+    file: 'packages/core/tools/src/executor.ts',
+    includes: ['readonly conclusion?: TurnConclusion'],
+  },
+  {
+    file: 'packages/core/tools/src/pipeline.ts',
+    includes: ['function normalizeTurnConclusion', 'new WeakMap<ToolExecution, TurnConclusion>()'],
+  },
+  {
+    file: 'packages/core/tools/src/redaction.ts',
+    includes: ['redactedConclusion', 'result.concludesTurn && redactedConclusion !== undefined'],
+  },
+  {
+    file: 'packages/core/tools/src/batch.ts',
+    includes: ['function mergeTurnConclusion', 'resolvedConclusion'],
+  },
+  {
+    file: 'packages/core/tools/src/index.ts',
+    includes: ['builtinEndTurn', 'registerEndTurn(', "export * from './end-turn.ts'"],
+  },
+  {
+    file: 'packages/core/agent/src/runtime-types.ts',
+    includes: ['export const MAX_TURN_STOPPING_INTERCEPTS = 3', 'export interface TurnStoppingInterceptRequest', 'export interface TurnStoppingTurnEnds', 'export interface TurnStoppingPayload'],
+  },
+  {
+    file: 'packages/core/agent-loop/src/constants.ts',
+    includes: ['DEFAULT_TURN_STOPPING_DEADLINE_MS', 'MAX_TURN_STOPPING_INTERCEPTS'],
+  },
+  {
+    file: 'packages/core/agent-loop/src/turn-stopping-gate.ts',
+    includes: ['export class TurnStoppingConvergenceGate', 'turn-stopping stalled without monotonic progress', 'turn-stopping convergence deadline exceeded'],
+  },
+  {
+    file: 'packages/core/agent-loop/src/agent.ts',
+    includes: ['function hasVisibleAssistantOutput', 'function buildCompletedTurnEnd', 'new TurnStoppingConvergenceGate', 'turnEnds: check.turnEnds'],
+  },
+  {
+    file: 'packages/core/agent-loop/src/index.ts',
+    includes: ['export { TurnStoppingConvergenceGate }', 'turnStoppingDeadlineMs'],
+  },
+  {
+    file: 'packages/core/tool-executor-ptc/src/ts-types.ts',
+    includes: ["export const PTC_CATALOG_GLOBAL = '__ptcCatalog'", "export const PTC_CACHE_BOUNDARY = '<!-- ptc:dynamic-catalog-boundary -->'", 'export function isDeferredCatalogTool', 'export function renderCoreToolsSdk', 'export function renderDeferredToolsCatalog', 'export function renderToolSdkDescriptor'],
+  },
+  {
+    file: 'packages/core/tool-executor-ptc/src/ptc.ts',
+    includes: ['exec.concludeTurn(result.conclusion)', 'PTC_CATALOG_GLOBAL', 'currentVisibleDefinitions', 'catalogFunctions'],
+  },
+  {
+    file: 'packages/core/tool-executor-ptc/src/index.ts',
+    includes: ['PTC_CATALOG_GLOBAL', 'PTC_CACHE_BOUNDARY', 'isDeferredCatalogTool', 'renderCoreToolsSdk'],
+  },
+  {
+    file: 'packages/subagent/subagent/src/types.ts',
+    includes: ['export interface SubagentBriefEnvelope', 'export type SubagentBriefState', 'export type SubagentBriefAdmissionResult'],
+  },
+  {
+    file: 'packages/subagent/subagent/src/lifecycle.ts',
+    includes: ["'subagent/brief'"],
+  },
+  {
+    file: 'packages/subagent/subagent/src/manager.ts',
+    includes: ['export class SubagentBriefTracker', 'publishBrief(', 'resolveBriefDecision(', "'unresolved_mandatory_decision'", "'already_finalized'"],
+  },
+  {
+    file: 'packages/subagent/subagent/src/worktree.ts',
+    includes: ['export interface PrepareIsolatedWorktreeOptions', 'export async function prepareIsolatedWorktree'],
+  },
+  {
+    file: 'packages/subagent/subagent/src/index.ts',
+    includes: ['SubagentBriefTracker', 'prepareIsolatedWorktree', "'subagent/brief'", 'publishBrief('],
+  },
 ];
 
 module.exports = { WAVE6_FORK_FILE_MARKERS };

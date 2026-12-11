@@ -4,6 +4,7 @@ const WebSocket = require('ws');
 const { rpc } = require('../workspace-rpc');
 const { constantTimeEqual } = require('../../shared/secret');
 const { sanitizeIconUrl } = require('./state');
+const { createDesktopEscalationScheduler, prepareCoordinatorSettle } = require('./delivery-ledger');
 
 const MAX_COMMAND_CHARS = 4000;
 const MAX_PLAN_SUMMARY_CHARS = 600;
@@ -363,6 +364,13 @@ function muxUrlForOrigin(origin) {
  * @param {number} [options.reconcileDelayMs]
  * @param {() => number} [options.nowImpl]
  * @param {number} [options.settleTimeoutMs]
+ * @param {import('./decision-coordinator').DecisionCoordinator} [options.decisionCoordinator]
+ * @param {import('./delivery-ledger').DeliveryLedger} [options.deliveryLedger]
+ * @param {() => boolean} [options.isDesktopFocused]
+ * @param {number} [options.escalationDelayMs]
+ * @param {(ctx: { decision: import('./decision-coordinator').DecisionRecord, claim: import('./delivery-ledger').ClaimSendAllowed, channel: string, targetUserId: string, revision: number }) => Promise<import('./delivery-ledger').CompleteSendOutcome> | import('./delivery-ledger').CompleteSendOutcome} [options.onImEscalate]
+ * @param {string} [options.escalationChannel]
+ * @param {string} [options.targetUserId]
  */
 function createApprovalWireClient(options = {}) {
   const WebSocketCtor = options.WebSocketImpl || WebSocket;
@@ -371,11 +379,27 @@ function createApprovalWireClient(options = {}) {
   const reconcileDelayMs = options.reconcileDelayMs ?? DEFAULT_RECONCILE_DELAY_MS;
   const nowImpl = options.nowImpl || Date.now;
   const log = typeof options.log === 'function' ? options.log : () => {};
+  const coordinator = options.decisionCoordinator || null;
+  const defaultTargetUserId = options.targetUserId || 'desktop-owner';
+  const defaultEscalationChannel = options.escalationChannel || 'feishu';
+  const escalation = coordinator && options.deliveryLedger && typeof options.onImEscalate === 'function'
+    ? createDesktopEscalationScheduler({
+      coordinator,
+      ledger: options.deliveryLedger,
+      isDesktopFocused: options.isDesktopFocused,
+      escalationDelayMs: options.escalationDelayMs,
+      onEscalate: options.onImEscalate,
+      defaultChannel: defaultEscalationChannel,
+      defaultTargetUserId,
+    })
+    : null;
 
   /** @type {Map<string, WireSettlementRecipe & { connectionEpoch: number }>} */
   const recipes = new Map();
   /** @type {Map<string, AbortController>} */
   const enrichments = new Map();
+  /** @type {Map<string, Promise<any>>} */
+  const escalationPromises = new Map();
   /** @type {Set<string>} */
   const knownSessionTitles = new Set();
   /** @type {Set<string>} */
@@ -468,6 +492,25 @@ function createApprovalWireClient(options = {}) {
     }
   }
 
+  /**
+   * Register any of the four true-blocking decision kinds and schedule desktop-first
+   * 15_000ms delayed IM escalation when a coordinator + delivery ledger are wired.
+   * @param {import('./decision-coordinator').RegisterDecisionInput & { channel?: string, targetUserId?: string }} input
+   */
+  function registerBlockingDecision(input) {
+    if (!coordinator) return null;
+    const reg = coordinator.register(input);
+    if (!escalation) return { ...reg, escalation: null };
+    const scheduled = escalation.schedule({
+      decisionId: reg.decision.decisionId,
+      revision: reg.decision.revision,
+      channel: input.channel || defaultEscalationChannel,
+      targetUserId: input.targetUserId || defaultTargetUserId,
+    });
+    escalationPromises.set(reg.decision.decisionId, scheduled.promise);
+    return { ...reg, escalation: scheduled };
+  }
+
   /** @param {Record<string, any>} value @param {number} gen */
   function handleEventsItem(value, gen) {
     if (value.type === 'ready' && typeof value.clientId === 'string') {
@@ -497,6 +540,15 @@ function createApprovalWireClient(options = {}) {
       const { item, recipe } = normalized;
       recipes.set(item.eventId, { ...recipe, connectionEpoch });
       options.onApprovalUpsert?.(item);
+      registerBlockingDecision({
+        decisionId: item.eventId,
+        kind: item.kind,
+        objectId: item.eventId,
+        sessionId: item.sessionId,
+        summary: item.title.fallback,
+        payload: item,
+        createdAt: item.receivedAt,
+      });
       if (item.kind === 'tool-approval' && !item.commandPreview && item.callId) void enrichToolCommand(item, gen);
       if (!knownSessionTitles.has(item.sessionId)) void fetchSessionTitle(item.sessionId, gen);
       return;
@@ -504,6 +556,7 @@ function createApprovalWireClient(options = {}) {
     if (value.type === 'cancel' && typeof value.eventId === 'string') {
       recipes.delete(value.eventId);
       abortEnrichment(value.eventId);
+      coordinator?.cancel(value.eventId);
       options.onApprovalCancel?.(value.eventId);
     }
   }
@@ -605,17 +658,33 @@ function createApprovalWireClient(options = {}) {
 
   function dispose() {
     disposed = true;
+    escalation?.dispose();
+    escalationPromises.clear();
     disconnect();
   }
 
   const SETTLE_TIMEOUT_MS = typeof options.settleTimeoutMs === 'number' ? options.settleTimeoutMs : 15_000;
 
-  /** @param {string} eventId @param {ApprovalAction} action */
-  async function settle(eventId, action) {
+  /**
+   * @param {string} eventId
+   * @param {ApprovalAction} action
+   * @param {{ expectedRevision?: number, actionId?: string, actor?: import('./decision-coordinator').DecisionActor | string }} [settleOpts]
+   */
+  async function settle(eventId, action, settleOpts = {}) {
     const recipe = recipes.get(eventId);
     if (!recipe) throw new Error('Approval request is no longer pending');
     if (!activeOrigin || !clientId) throw new Error('Approval stream is not connected');
     const outcome = buildSettlementOutcome(recipe, action);
+    const guard = coordinator
+      ? prepareCoordinatorSettle(coordinator, eventId, action, settleOpts, defaultTargetUserId)
+      : { proceed: true, commit: null };
+    if (!guard.proceed) {
+      if (guard.cleanupRecipe) {
+        recipes.delete(eventId);
+        abortEnrichment(eventId);
+      }
+      return guard.result;
+    }
     const controller = new AbortController();
     let timer = null;
     try {
@@ -638,6 +707,16 @@ function createApprovalWireClient(options = {}) {
     }
     recipes.delete(eventId);
     abortEnrichment(eventId);
+    if (coordinator && guard.commit) {
+      const actResult = coordinator.act(
+        eventId,
+        guard.commit.expectedRevision,
+        action,
+        guard.commit.actionId,
+        guard.commit.actor,
+      );
+      return actResult.ok ? { ok: true, decision: actResult } : actResult;
+    }
     return { ok: true };
   }
 
@@ -646,6 +725,11 @@ function createApprovalWireClient(options = {}) {
     disconnect,
     dispose,
     settle,
+    registerBlockingDecision,
+    observeDesktopSeen: (/** @type {string} */ decisionId, /** @type {number} */ exactRevision, /** @type {string} */ userId = defaultTargetUserId) => (
+      coordinator ? coordinator.observe({ userId, decisionId, exactRevision, state: 'seen' }) : null
+    ),
+    getEscalationPromise: (/** @type {string} */ decisionId) => escalationPromises.get(decisionId) || null,
     fetchSessionTitle: (/** @type {string} */ sessionId) => fetchSessionTitle(sessionId, generation),
     getClientId: () => clientId,
     hasRecipe: (/** @type {string} */ eventId) => recipes.has(eventId),

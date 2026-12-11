@@ -14,7 +14,7 @@ import { malformedJsonViolation } from './malformed-json.ts'
 import { redactToolResult } from './redaction.ts'
 import { ToolArgsError } from './schema.ts'
 import type { ToolsService } from './index.ts'
-import type { ResolvedToolSet, ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
+import type { ResolvedToolSet, ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision, TurnConclusion, TurnConclusionOptions } from './contracts.ts'
 
 /** Executor-owned lookup and restrictions applied before extensible execution policy. */
 export interface ToolExecutionSource {
@@ -87,8 +87,8 @@ export class ToolExecutionPipeline {
   /** Context deferred by a running tool body, keyed by its scheduler-owned execution. */
   private deferredContexts = new WeakMap<ToolRunContext, UserMessage[]>()
 
-  /** Executions whose tool body declared the current turn complete. */
-  private concludingExecutions = new WeakSet<ToolExecution>()
+  /** Executions whose tool body declared the current turn complete, with optional normalized conclusion metadata. */
+  private concludingExecutions = new WeakMap<ToolExecution, TurnConclusion>()
 
   /** Original caller cancellation, kept outside the wrapper-mutable execution object. */
   private cancellationStates = new WeakMap<ToolRunContext, ToolCancellationState>()
@@ -144,8 +144,8 @@ export class ToolExecutionPipeline {
       deferContext(context: UserMessage): void {
         deferredContexts.push(context)
       },
-      concludeTurn(this: ToolExecution): void {
-        concludingExecutions.add(this)
+      concludeTurn(this: ToolExecution, options?: TurnConclusionOptions): void {
+        concludingExecutions.set(this, normalizeTurnConclusion(options))
       },
     }
     // Capture callbacks before argument getters run; rejected calls retain finalization only when aborted.
@@ -589,13 +589,16 @@ export class ToolExecutionPipeline {
       }
       meta = snapshotProjection(tool.name, 'presentationMeta', projected)
     }
-    const concludesTurn = this.concludingExecutions.has(exec)
+    const conclusion = this.concludingExecutions.get(exec)
+    const concludesTurn = conclusion !== undefined
+    const hasConclusionMeta = conclusion !== undefined && (conclusion.presentation !== undefined || conclusion.reason !== undefined)
     return this.markCanonical(exec, this.materializeFinalResult({
       isError: false,
       value,
       content,
       ...meta !== undefined ? { meta } : {},
       ...concludesTurn ? { concludesTurn: true as const } : {},
+      ...hasConclusionMeta ? { conclusion } : {},
     }) as ToolExecutionSuccess)
   }
 
@@ -634,8 +637,21 @@ export class ToolExecutionPipeline {
       isError: false as const,
       ...presentation,
       ...result.concludesTurn === true ? { concludesTurn: true as const } : {},
+      ...result.concludesTurn === true && result.conclusion !== undefined ? { conclusion: result.conclusion } : {},
     })
     return deepFreeze({ ...detached, value: result.value })
+  }
+}
+
+/** Normalize optional turn-conclusion metadata into a lossless JSON object. */
+function normalizeTurnConclusion(options?: TurnConclusionOptions): TurnConclusion {
+  const presentation = options?.presentation === 'silent' ? 'silent' as const : undefined
+  const reason = typeof options?.reason === 'string' && options.reason.trim().length > 0
+    ? options.reason.trim()
+    : undefined
+  return {
+    ...presentation !== undefined ? { presentation } : {},
+    ...reason !== undefined ? { reason } : {},
   }
 }
 

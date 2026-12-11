@@ -411,6 +411,12 @@ const BOT_TOOLS = Object.freeze({
       move: { level: 'local', reason: '跨机迁移工作区并在校验清单与认证 Epoch CAS 通过后提交。' },
     },
   },
+  // Built-in Harness core silent turn-conclusion control tool (registered in vendor/deepseek-harness/packages/core/tools).
+  end_turn: {
+    level: 'read',
+    confirm: false,
+    reason: '内建静默结束当前回合控制工具，无外部或本地文件副作用。',
+  },
 });
 
 // Ordering used when an action the registry does not know has to fall back

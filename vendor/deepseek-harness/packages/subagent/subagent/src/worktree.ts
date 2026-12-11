@@ -43,6 +43,24 @@ export interface CreateSubagentWorktreeOptions {
   readonly maxDirtyBytes?: number
 }
 
+/** Unified options for preparing an isolated Git worktree across runtimes. */
+export interface PrepareIsolatedWorktreeOptions {
+  /** Working directory inside the target Git repository. */
+  readonly cwd: string
+  /** Reservation or task identifier used to derive the exclusive branch and directory name. */
+  readonly reservationId?: string
+  /** Optional pool directory overriding `<repoRoot>/.agents/worktrees`. */
+  readonly poolDir?: string
+  /** Base snapshot: committed `HEAD` (default) or `working-tree` (captures dirty & untracked files via `SUBAGENT_SEED_REF_PREFIX`). */
+  readonly baseMode?: SubagentWorktreeBaseMode
+  /** Cancellation signal bound to pre-publication setup. */
+  readonly signal?: AbortSignal
+  /** Maximum dirty/untracked files allowed in `working-tree` mode (default 500). */
+  readonly maxDirtyFiles?: number
+  /** Maximum total bytes of dirty/untracked files allowed in `working-tree` mode (default 20 MiB). */
+  readonly maxDirtyBytes?: number
+}
+
 const pathIdentity = (value: string): string => (process.platform === 'win32' ? value.toLowerCase() : value)
 
 function isStrictlyInside(root: string, target: string): boolean {
@@ -885,6 +903,26 @@ export async function finalizeIsolatedSubagentWorktree(
       detail: gitFailureDetail(error),
     }
   }
+}
+
+/**
+ * Unified cross-runtime primitive for preparing an isolated Git worktree.
+ * Reuses {@link createIsolatedSubagentWorktree} and its `SUBAGENT_SEED_REF_PREFIX`
+ * synthetic `working-tree` seed commit pipeline.
+ * @param options - target `cwd`, `reservationId`, `baseMode`, cancellation signal, and dirty safety caps.
+ * @returns specification of the provisioned isolated worktree and branch.
+ */
+export async function prepareIsolatedWorktree(
+  options: PrepareIsolatedWorktreeOptions,
+): Promise<SubagentWorktreeSpec> {
+  return createIsolatedSubagentWorktree(options.cwd, {
+    ...(options.reservationId === undefined ? {} : { nameHint: options.reservationId }),
+    ...(options.poolDir === undefined ? {} : { poolDir: options.poolDir }),
+    ...(options.baseMode === undefined ? {} : { baseMode: options.baseMode }),
+    ...(options.signal === undefined ? {} : { signal: options.signal }),
+    ...(options.maxDirtyFiles === undefined ? {} : { maxDirtyFiles: options.maxDirtyFiles }),
+    ...(options.maxDirtyBytes === undefined ? {} : { maxDirtyBytes: options.maxDirtyBytes }),
+  })
 }
 
 /**

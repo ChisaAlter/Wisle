@@ -11,6 +11,23 @@ import type { ToolCallView, ToolResultView } from './presentation.ts'
 
 /** Reserved model-facing program transport name. */
 export const RUN_CODE_NAME = 'run_code'
+
+/** Built-in silent turn conclusion tool name shared by Native and PTC execution. */
+export const END_TURN_NAME = 'end_turn'
+
+/** Optional presentation and reason attached when a tool concludes the current turn. */
+export interface TurnConclusionOptions {
+  /** `'silent'` marks a quiet turn conclusion with no visible reply (revoked if the assistant step emits visible text or attachments). */
+  readonly presentation?: 'silent'
+  /** Optional concise reason for concluding the turn. */
+  readonly reason?: string
+}
+
+/** Normalized conclusion metadata carried by a terminal tool execution or batch. */
+export interface TurnConclusion {
+  readonly presentation?: 'silent'
+  readonly reason?: string
+}
 declare const toolExecutionTokenBrand: unique symbol
 
 /** Tool-owned canonical output contract used after the body returns a JSON value. */
@@ -258,7 +275,7 @@ export interface ToolRunContext extends ToolExecution {
    * `additionalContexts`, so only an authoritative nested success can
    * conclude the enclosing run.
    */
-  concludeTurn(): void
+  concludeTurn(options?: TurnConclusionOptions): void
 }
 
 /** Canonical error code for cancellation after a tool body was invoked. */
@@ -347,6 +364,8 @@ export interface ToolExecutionSuccess {
   readonly additionalContexts?: UserMessage[]
   /** The agent loop stops after committing this successful result batch. */
   readonly concludesTurn?: true
+  /** Optional normalized conclusion presentation and reason set via {@link ToolRunContext.concludeTurn}. */
+  readonly conclusion?: TurnConclusion
 }
 
 /** Failed canonical tool execution; failures never carry a successful value. */
@@ -358,6 +377,7 @@ export interface ToolExecutionFailure {
   readonly meta?: JsonValue
   readonly additionalContexts?: UserMessage[]
   readonly concludesTurn?: never
+  readonly conclusion?: never
 }
 
 /** The discriminated, execution-local outcome of one tool call. */
