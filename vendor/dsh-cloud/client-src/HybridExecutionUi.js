@@ -13,6 +13,7 @@ import { Button, Input, Menu, Modal } from '@deepseek-ai/dsh-client-ui-primitive
 import { SafeToast } from './SafeToast.js';
 import { getRoutableRemoteDevices } from './cloud-store.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
+import { decodeDevicePresence, isDeviceOnline } from '../../../src/shared/cloud-multiplexer/device-status.js';
 
 const { decodeCloudId } = muxPkg;
 const h = React.createElement;
@@ -250,7 +251,7 @@ function resolveConversationEnvironment({ sessionId, activeSessionDecoded, sessi
       || matchedOther.deviceId
       || matchedOther.id
       || targetDeviceId;
-    const online = matchedOther.status === 'active' || matchedOther.online === true;
+    const online = isDeviceOnline(matchedOther);
     return {
       triggerIcon: h(ServerIcon, { size: 16 }),
       triggerLabel: String(resolvedName),
@@ -291,7 +292,7 @@ function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remot
     triggerDotClass = 'dshc-machineDot dshc-machineDotCloud';
     selectedTopId = 'cloud-sandbox';
   } else if (selectedCloudDev) {
-    const online = selectedCloudDev.status === 'active' || selectedCloudDev.online === true;
+    const online = isDeviceOnline(selectedCloudDev);
     triggerIcon = h(ServerIcon, { size: 16 });
     triggerLabel = String(selectedCloudDev.name || selectedCloudDev.hostname || selectedCloudDev.deviceId || selectedCloudDev.id);
     triggerDotClass = online ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot';
@@ -891,7 +892,8 @@ export function createHeroTargetSelector({
         const devId = String(dev.deviceId || dev.id || '');
         const devLabel = String(dev.name || dev.hostname || devId);
         const devSub = dev.model || [dev.platform, dev.arch].filter(Boolean).join(' · ') || 'Wisle Cloud';
-        const online = dev.status === 'active' || dev.online === true;
+        const presence = decodeDevicePresence(dev);
+        const online = presence.online;
         const isSelected = activeTarget === 'cloud-local-target' && String(state.targetDeviceId || '') === devId;
         otherSubItems.push({
           id: `cloud-dev:${devId}`,
