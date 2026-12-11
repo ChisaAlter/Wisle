@@ -44,6 +44,7 @@ import {
 } from './BotActivityUpcoming';
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
+import { SplitRow } from './Primitives';
 import {
   BotItemDetailView,
   writeBotItemDraft,
@@ -796,68 +797,45 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                       const stale = staleDays !== 'never' && isBotItemStale(item, staleDays, now);
                       const snoozed = isBotItemSnoozed(item, now);
                       return (
-                        <div
+                        <SplitRow
                           key={item.uid}
                           className="dsh-bots-item-row"
                           data-selected={checked ? 'true' : 'false'}
-                          onClick={() => botsStore.setRightPanelItemId(item.uid)}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            aria-label={item.title}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={() => setSelectedUids((prev) => (
-                              prev.includes(item.uid) ? prev.filter((id) => id !== item.uid) : [...prev, item.uid]
-                            ))}
-                          />
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div className="dsh-bots-row">
-                              <span className="dsh-bots-ellipsis" style={{ fontWeight: 500 }}>
-                                {item.number !== undefined ? `${formatBotItemNumber(item.number)} ` : ''}
-                                {item.title}
-                              </span>
-                            </div>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 1, flexWrap: 'wrap' }}>
-                              {item.status === 'waiting' && (
-                                <span className="dsh-bots-badge dsh-bots-badge-waiting">
-                                  <span className="dsh-bots-waiting-ring" aria-hidden="true" />
-                                  <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
-                                </span>
+                          onPrimaryClick={() => botsStore.setRightPanelItemId(item.uid)}
+                          leading={(
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              aria-label={item.title}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => setSelectedUids((prev) => (
+                                prev.includes(item.uid) ? prev.filter((id) => id !== item.uid) : [...prev, item.uid]
+                              ))}
+                            />
+                          )}
+                          trailing={(
+                            <div className="dsh-bots-item-row-actions" onClick={(e) => e.stopPropagation()}>
+                              {item.status !== 'done' && (
+                                <button
+                                  type="button"
+                                  className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
+                                  title={tr('bots.items.status.done', 'Done')}
+                                  aria-label={tr('bots.items.status.done', 'Done')}
+                                  onClick={() => void batchStatus([item.uid], 'done')}
+                                >
+                                  <IconCheck size={12} />
+                                </button>
                               )}
-                              {stale && <span className="dsh-bots-badge dsh-bots-badge-warn">{tr('bots.items.stale', 'Stale')}</span>}
-                              {snoozed && <span className="dsh-bots-badge dsh-bots-badge-accent">{tr('bots.items.snoozed', 'Snoozed')}</span>}
-                              {item.status === 'waiting' && item.waitNote && (
-                                <span className="dsh-bots-muted dsh-bots-ellipsis" style={{ maxWidth: 160 }}>
-                                  {item.waitNote}
-                                </span>
-                              )}
-                              <span className="dsh-bots-muted">
-                                {formatRelativeTime(item.lastActivityAt ?? item.updatedAt, now, locale)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="dsh-bots-item-row-actions" onClick={(e) => e.stopPropagation()}>
-                            {item.status !== 'done' && (
-                              <button
-                                type="button"
-                                className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-                                title={tr('bots.items.status.done', 'Done')}
-                                onClick={() => void batchStatus([item.uid], 'done')}
-                              >
-                                <IconCheck size={12} />
-                              </button>
-                            )}
-                            <div className="dsh-bots-pmenu-wrap">
-                              <button
-                                type="button"
-                                className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-                                title={zh ? '延后提醒' : 'Snooze'}
-                                onClick={() => setSnoozeTargetUid((prev) => (prev === item.uid ? null : item.uid))}
-                              >
-                                <IconClock size={12} />
-                              </button>
+                              <div className="dsh-bots-pmenu-wrap">
+                                <button
+                                  type="button"
+                                  className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
+                                  title={zh ? '延后提醒' : 'Snooze'}
+                                  aria-label={zh ? '延后提醒' : 'Snooze'}
+                                  onClick={() => setSnoozeTargetUid((prev) => (prev === item.uid ? null : item.uid))}
+                                >
+                                  <IconClock size={12} />
+                                </button>
                               {snoozeTargetUid === item.uid && (
                                 <div className="dsh-bots-pmenu" role="menu">
                                   {snoozePresets.map((preset) => (
@@ -901,13 +879,42 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                                 type="button"
                                 className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
                                 title={tr('bots.items.status.canceled', 'Canceled')}
+                                aria-label={tr('bots.items.status.canceled', 'Canceled')}
                                 onClick={() => void batchStatus([item.uid], 'canceled')}
                               >
                                 <IconX size={12} />
                               </button>
                             )}
+                            </div>
+                          )}
+                        >
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div className="dsh-bots-row">
+                              <span className="dsh-bots-ellipsis" style={{ fontWeight: 500 }}>
+                                {item.number !== undefined ? `${formatBotItemNumber(item.number)} ` : ''}
+                                {item.title}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 1, flexWrap: 'wrap' }}>
+                              {item.status === 'waiting' && (
+                                <span className="dsh-bots-badge dsh-bots-badge-waiting">
+                                  <span className="dsh-bots-waiting-ring" aria-hidden="true" />
+                                  <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
+                                </span>
+                              )}
+                              {stale && <span className="dsh-bots-badge dsh-bots-badge-warn">{tr('bots.items.stale', 'Stale')}</span>}
+                              {snoozed && <span className="dsh-bots-badge dsh-bots-badge-accent">{tr('bots.items.snoozed', 'Snoozed')}</span>}
+                              {item.status === 'waiting' && item.waitNote && (
+                                <span className="dsh-bots-muted dsh-bots-ellipsis" style={{ maxWidth: 160 }}>
+                                  {item.waitNote}
+                                </span>
+                              )}
+                              <span className="dsh-bots-muted">
+                                {formatRelativeTime(item.lastActivityAt ?? item.updatedAt, now, locale)}
+                              </span>
+                            </div>
                           </div>
-                        </div>
+                        </SplitRow>
                       );
                     })}
                   </div>
