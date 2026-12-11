@@ -349,7 +349,8 @@ function drawLive() {
   // SR 2× when the pipeline is up AND this frame actually went through it.
   // Selecting purely on `srReady` displays the last enhanced image forever
   // once SR is skipped, which reads as a saving that is not real.
-  const src = srReady && frameIsSr ? srOut : outCanvas;
+  const rawSrc = gpuPixels?.rawCanvas || outCanvas;
+  const src = srReady && frameIsSr ? srOut : rawSrc;
   const a = smooth(clamp01(stillCtl.alpha));
   const rot = fx.rot + liveFx.rot * a;
   const dx = fx.dx + liveFx.dx * a;
@@ -560,8 +561,8 @@ function resolveRigPose() {
  */
 function rigLocalExtent(mf, P, S) {
   const cb = mf.char_bbox;
-  const tb = mf.tail.bbox_in_master;
-  const sb = mf.body.bbox_in_master;
+  const tb = mf.tail?.bbox_in_master || cb;
+  const sb = mf.body?.bbox_in_master || cb;
   const margin = 90 + Math.ceil(Math.abs(P.headDx || 0) + Math.abs(P.headDy || 0));
   const minMx = Math.min(cb[0], tb[0], sb[0]) - margin;
   const minMy = Math.min(cb[1], tb[1], sb[1]) - margin;

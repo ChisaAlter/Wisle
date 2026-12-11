@@ -138,7 +138,8 @@ textarea.whale-input { height: auto; min-height: 80px; resize: vertical; padding
 .whale-youtube { border: 0; border-radius: var(--whale-radius-surface); width: 100%; aspect-ratio: 16 / 9; background: var(--whale-surface); }
 .whale-chart { margin: 0; min-width: 0; }
 .whale-chart-svg { display: block; width: 100%; height: auto; max-height: 70vh; overflow: visible; font-family: var(--whale-font); }
-.whale-chart-svg :is(path,circle,rect):focus { outline: none; stroke: var(--whale-fg); stroke-width: 2px; }
+.whale-chart-svg :is(path,circle,rect):focus:not(:focus-visible) { outline: none; }
+.whale-chart-svg :is(path,circle,rect):focus-visible { outline: none; stroke: var(--whale-fg); stroke-width: 2px; }
 .whale-chart-legend { display: flex; justify-content: center; gap: 8px 12px; flex-wrap: wrap; padding: 8px 0 0; }
 .whale-chart-key { display: flex; align-items: center; gap: 4px; background: none; border: 0; color: var(--whale-fg-muted); font: calc(1rem * 12 / 14)/calc(1rem * 18 / 14) var(--whale-font); padding: 4px; cursor: pointer; }
 .whale-chart-key > span { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }

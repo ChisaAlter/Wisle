@@ -1,0 +1,22 @@
+rules:
+  dangerous-triggers:
+    ignore:
+      # Intentional post-CI/post-release triggers: both workflows strictly verify
+      # head_repository == github.repository, head_branch == main, and success
+      # before reading trusted main artifacts (and are asserted by scripts/ci-scope.test.mjs).
+      - cnb-mirror.yml
+      - release.yml
+  cache-poisoning:
+    ignore:
+      # These workflows are restricted to ChisaAlter/Wisle main / release/android-*
+      # branches (never pull_request) and intentionally reuse dependency caches.
+      - cnb-mirror.yml
+      - release.yml
+      - release-android.yml
+  self-repository:
+    ignore:
+      # Local composite action path `./.github/actions/setup-whale` is intentional
+      # and explicitly asserted by scripts/ci-scope.test.mjs.
+      - flaky.yml
+      - release-macos-diagnostic.yml
+      - test.yml

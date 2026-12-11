@@ -65,7 +65,10 @@ test('smoke 模块导出 createSmokeRunner 且语法有效', () => {
   execFileSync(process.execPath, ['--check', indexPath]);
 });
 
-test('QA 驱动仅在 smoke 模块内按需 require', () => {
+test('QA 驱动仅在 smoke 模块内按需加载，源码专用套件来自 tools/desktop-qa', () => {
+  const sourceQaPath = path.join(__dirname, 'source-qa.js');
+  const sourceQaSource = fs.readFileSync(sourceQaPath, 'utf8');
+  execFileSync(process.execPath, ['--check', sourceQaPath]);
   for (const driver of [
     './release-ui-walk',
     './composer-official-qa',
@@ -75,8 +78,21 @@ test('QA 驱动仅在 smoke 模块内按需 require', () => {
     './packaged-p0',
   ]) {
     assert.ok(!indexSource.includes(`require('${driver}')`), `index.js 不应 require ${driver}`);
-    assert.ok(smokeSource.includes(`require('.${driver}')`), `smoke 模块应惰性 require ..${driver.slice(1)}`);
   }
+  assert.ok(smokeSource.includes("require('../packaged-p0')"), 'smoke 模块应惰性 require ../packaged-p0');
+  for (const legacy of ['../release-ui-walk', '../composer-official-qa', '../remote-gate-qa', '../appendix-a-qa', '../shell-p0-qa']) {
+    assert.ok(!smokeSource.includes(`require('${legacy}')`), `smoke/index.js 不应静态 require ${legacy}`);
+  }
+  for (const suite of ['release-ui', 'composer-official', 'remote-gate', 'appendix-a', 'shell-p0']) {
+    assert.ok(sourceQaSource.includes(`'${suite}'`), `source-qa.js 应动态加载 ${suite}`);
+  }
+  const { loadSourceQaSuite } = require('./source-qa');
+  assert.throws(
+    () => loadSourceQaSuite('release-ui', { isPackaged: true }),
+    /not available in packaged builds/,
+  );
+  const loaded = loadSourceQaSuite('release-ui', { isPackaged: false });
+  assert.equal(typeof loaded.runReleaseUiWalk, 'function');
 });
 
 test('packaged smoke widens the window before titlebar hits', () => {
