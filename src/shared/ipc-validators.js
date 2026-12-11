@@ -137,9 +137,9 @@ function requiredStringAndObject(args) {
 }
 
 /**
- * Update-center command arguments: (action: string, arg?: string | boolean | Record<string, unknown>).
+ * Update-center command arguments: (action: string, arg?: string | boolean).
  * @param {unknown[]} args
- * @returns {[string, string | boolean | Record<string, unknown> | undefined]}
+ * @returns {[string, string | boolean | undefined]}
  */
 function updateCenterCommandArgs(args) {
   const [action, arg] = args;
@@ -148,9 +148,8 @@ function updateCenterCommandArgs(args) {
   }
   if (arg !== undefined
     && typeof arg !== 'boolean'
-    && !isPlainObject(arg)
     && (typeof arg !== 'string' || arg.length > MAX_IPC_STRING)) {
-    throw new TypeError('expected a string, boolean, or plain object update-center command argument');
+    throw new TypeError('expected a string or boolean update-center command argument');
   }
   return [action, arg];
 }
