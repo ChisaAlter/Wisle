@@ -45,6 +45,7 @@ export interface FilePreviewProps extends PropsLocale<typeof NS>, FilesShellInje
   onDirtyChange: (dirty: boolean) => void
   readBuffer: () => DesktopFileBuffer | undefined
   writeBuffer: (buffer: DesktopFileBuffer | null) => void
+  flushBuffer?: (() => void) | undefined
   registerSave: (save: DesktopFileSave | null) => void
   /** Workspace root override for a caller that owns the file's Session (the Sidebar adapter). */
   workspaceCwd?: string | undefined
@@ -93,7 +94,7 @@ export function SidebarFilePreview(props: SidebarFilePreviewProps): ReactNode {
   const {
     useTabInfo, useSessions, listDir, readFile, readFileMedia, mentionFile, writeFile,
     listEditors, openInEditor, showItemInFolder, openWithSystemDefault, appendComposerText,
-    readFileBuffer, writeFileBuffer, registerFileSave, t,
+    readFileBuffer, writeFileBuffer, flushFileBuffer, registerFileSave, t,
   } = props
   const { tab } = useTabInfo()
   const parsed = parseDesktopFileAddress(tab.contentId)
@@ -108,6 +109,9 @@ export function SidebarFilePreview(props: SidebarFilePreviewProps): ReactNode {
     : sessionWorkingDirectory(state.byId[sessionId as SessionId]))
   const relativePath = parsed === undefined ? undefined : toDesktopRelativePath(parsed.path, workspaceCwd)
   const address = tab.contentId
+  const flushFileBufferRef = useRef(flushFileBuffer)
+  flushFileBufferRef.current = flushFileBuffer
+  useEffect(() => () => { flushFileBufferRef.current?.(address) }, [address])
   // Earlier guide entries persisted a page address for this resource viewer.
   // Reuse the directory body without changing its layout or reading that URI.
   if (relativePath === undefined) return <SidebarFilesPanel {...props} />
@@ -124,6 +128,7 @@ export function SidebarFilePreview(props: SidebarFilePreviewProps): ReactNode {
       onDirtyChange={() => {}}
       readBuffer={() => readFileBuffer(address)}
       writeBuffer={(buffer: DesktopFileBuffer | null) => { writeFileBuffer(address, buffer) }}
+      flushBuffer={flushFileBuffer === undefined ? undefined : () => { flushFileBuffer(address) }}
       registerSave={(save) => { registerFileSave(tab.id, address, save) }}
       listDir={listDir}
       readFile={readFile}
@@ -196,6 +201,15 @@ function formatFileCommentComposerText(
   return `${header}\n\n\`\`\`text\n${selectedLines}\n\`\`\``
 }
 
+function base64ToBlobUrl(mime: string, base64: string): string {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  return URL.createObjectURL(new Blob([bytes], { type: mime }))
+}
+
 /**
  * Single-file occupant of `surfaces.file`. Clean text that is not truncated can
  * be edited and saved through desktop `writeFile`. Draft changes debounce 500ms
@@ -228,6 +242,7 @@ export function FilePreview({
   onDirtyChange,
   readBuffer,
   writeBuffer,
+  flushBuffer,
   registerSave,
   readFile,
   readFileMedia,
@@ -248,7 +263,15 @@ export function FilePreview({
   const seed = readBuffer()
   const [text, setText] = useState<string>(() => seed?.text ?? '')
   const [draft, setDraft] = useState<string>(() => seed?.draft ?? '')
-  const [media, setMedia] = useState<{ mime: string; base64: string } | null>(null)
+  const [media, setMedia] = useState<{ readonly url: string | null } | null>(null)
+  const mediaUrlRef = useRef<string | null>(null)
+  const replaceMediaUrl = useCallback((nextUrl: string | null): void => {
+    const previous = mediaUrlRef.current
+    if (previous !== null && previous !== nextUrl) {
+      URL.revokeObjectURL(previous)
+    }
+    mediaUrlRef.current = nextUrl
+  }, [])
   const [binary, setBinary] = useState(false)
   const [truncated, setTruncated] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -281,6 +304,8 @@ export function FilePreview({
   readBufferRef.current = readBuffer
   const writeBufferRef = useRef(writeBuffer)
   writeBufferRef.current = writeBuffer
+  const flushBufferRef = useRef(flushBuffer)
+  flushBufferRef.current = flushBuffer
   const readFileRef = useRef(readFile)
   readFileRef.current = readFile
   const writeFileRef = useRef(writeFile)
@@ -307,6 +332,7 @@ export function FilePreview({
       const remembered = readBufferRef.current()
       setError(message)
       notifyError(message, 'read')
+      replaceMediaUrl(null)
       setMedia(null)
       if (remembered !== undefined && remembered.draft !== remembered.text) {
         setText(remembered.text)
@@ -330,11 +356,22 @@ export function FilePreview({
           applyError(result.message ?? t('error.read'))
           return
         }
+        const isTruncated = result.truncated === true
+        let nextUrl: string | null = null
+        if (!isTruncated) {
+          try {
+            nextUrl = base64ToBlobUrl(result.mime, result.base64)
+          } catch {
+            applyError(t('error.read'))
+            return
+          }
+        }
         setError(null)
         setNotification(null)
         setBinary(false)
-        setTruncated(result.truncated === true)
-        setMedia({ mime: result.mime, base64: result.base64 })
+        setTruncated(isTruncated)
+        replaceMediaUrl(nextUrl)
+        setMedia({ url: nextUrl })
         setText('')
         setDraft('')
         writeBufferRef.current(null)
@@ -372,6 +409,7 @@ export function FilePreview({
           setDraft(next)
           writeBufferRef.current({ text: next, draft: next })
         }
+        replaceMediaUrl(null)
         setMedia(null)
         setSaved(false)
         markReady()
@@ -380,7 +418,7 @@ export function FilePreview({
       })
     }
     return () => { cancelled = true }
-  }, [cwd, relativePath, readFile, readFileMedia, t, isImage, active, readGeneration, notifyError])
+  }, [cwd, relativePath, readFile, readFileMedia, t, isImage, active, readGeneration, notifyError, replaceMediaUrl])
 
   const editable = ready && error === null && !isImage && !binary && !truncated
   // Dirty tracks buffer divergence even when cwd/error/truncated/binary block a
@@ -404,15 +442,14 @@ export function FilePreview({
   useEffect(() => () => { onDirtyChangeRef.current(false) }, [])
 
   useEffect(() => {
-    if (!loadedRef.current) return
-    if (isImage) return
-    writeBufferRef.current({ text, draft })
-  }, [isImage, text, draft])
-
-  useEffect(() => {
     handledRevealRequestIdRef.current = null
     findOpenRef.current = false
-  }, [relativePath])
+    setMedia(null)
+    return () => {
+      flushBufferRef.current?.()
+      replaceMediaUrl(null)
+    }
+  }, [relativePath, replaceMediaUrl])
 
   useEffect(() => {
     if (typeof revealLine !== 'number' || typeof revealRequestId !== 'number') return
@@ -731,13 +768,13 @@ export function FilePreview({
         {media !== null ? (
           // A truncated image payload is not decodable; show the notice alone
           // instead of a broken <img>.
-          truncated ? (
+          truncated || media.url === null ? (
             <p className={css.message}>{t('preview.truncated')}</p>
           ) : (
             <img
               className={css.image}
               alt={fileName(relativePath)}
-              src={`data:${media.mime};base64,${media.base64}`}
+              src={media.url}
             />
           )
         ) : binary && !dirty ? (

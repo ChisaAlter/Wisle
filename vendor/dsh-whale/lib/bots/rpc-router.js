@@ -512,13 +512,15 @@ function resolveSearchProjectId(runtime, botId, scope, p) {
 }
 
 /** @param {any} runtime @param {any} memoryService @param {any} p */
-function handleMemorySearchRpc(runtime, memoryService, p) {
+async function handleMemorySearchRpc(runtime, memoryService, p) {
   const rawScope = typeof p?.scope === 'string' ? p.scope.trim().toLowerCase() : '';
   const scope = !rawScope || rawScope === 'all' ? null : rawScope;
   const botId = p?.botId ?? p?.id ?? null;
   const groupId = p?.groupId ?? (scope === 'team' ? (p?.scopeId ?? null) : null);
   const projectId = resolveSearchProjectId(runtime, botId, scope, p);
-  const results = memoryService.searchMemory({ botId, scope, groupId, projectId, query: p?.query ?? '', limit: p?.limit ?? 20 });
+  const results = await Promise.resolve(
+    memoryService.searchMemory({ botId, scope, groupId, projectId, query: p?.query ?? '', limit: p?.limit ?? 20 }),
+  );
   return { results, hits: results };
 }
 

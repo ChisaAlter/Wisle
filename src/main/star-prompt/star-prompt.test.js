@@ -145,10 +145,10 @@ function createControllerHarness(overrides = {}) {
     isHarnessLoaded: () => harnessLoaded,
     isOverlayBlocked: () => overlayBlocked,
     getHarnessWebContents: () => wc,
-    openExternal: async (url) => {
+    openExternal: overrides.openExternal ?? (async (url) => {
       openedUrls.push(url);
       return true;
-    },
+    }),
     checkStarStatus: overrides.checkStarStatus ?? (async () => ({ status: 'unstarred' })),
     starRepository: overrides.starRepository ?? (async () => ({ ok: true })),
     now: () => currentNow,
@@ -423,6 +423,7 @@ test('controller gates 5s idle timer on window state, overlay, harness load, and
     mode: 'direct',
     locale: 'en',
     errorCode: '',
+    retired: false,
   });
   expired.controller.dispose();
 });
@@ -506,6 +507,7 @@ test('controller handles starred, no-credentials/auth-failed browser mode, and n
     mode: 'browser',
     locale: 'zh',
     errorCode: '',
+    retired: false,
   });
   noCredHarness.controller.dispose();
 
@@ -578,21 +580,38 @@ test('controller direct star failure falls back to browser error state and handl
     mode: 'browser',
     locale: 'zh',
     errorCode: 'auth-failed',
+    retired: false,
   });
 
-  // Clicking primary action again in browser mode opens repo in external browser & snoozes 5 days
+  // Clicking primary action again in browser mode opens repo in external browser & permanently dismisses
   assert.equal(SNOOZE_DURATION_MS, 5 * 24 * 60 * 60 * 1000);
   await h1.controller.handleAction({ type: 'star' });
   assert.deepEqual(h1.openedUrls, [REPO_URL]);
   assert.equal(h1.controller.getView().visible, false);
-  assert.equal(
-    Date.parse(h1.getConfig().starPrompt.snoozedUntil),
-    1_700_000_000_000 + SNOOZE_DURATION_MS,
-  );
-  // Session latch prevents re-arming even if snooze were cleared in-memory
+  assert.equal(h1.getConfig().starPrompt.dismissedForever, true);
+  assert.equal(h1.getConfig().starPrompt.snoozedUntil, '');
+  // Session latch prevents re-arming even if dismissedForever were cleared in-memory
   h1.controller.recordActivity();
   assert.equal(h1.timers.count(), 0);
   h1.controller.dispose();
+
+  // Failed openExternal falls back to 5-day snooze instead of permanent dismissal
+  const h1Fail = createControllerHarness({
+    openExternal: async () => {
+      throw new Error('browser launch failed');
+    },
+  });
+  h1Fail.controller.attachMainWindow(h1Fail.win);
+  await h1Fail.timers.fireNext();
+  await h1Fail.controller.handleAction({ type: 'open-browser' });
+  assert.equal(h1Fail.controller.getView().visible, false);
+  assert.equal(h1Fail.getConfig().starPrompt.dismissedForever, false);
+  assert.equal(
+    Date.parse(h1Fail.getConfig().starPrompt.snoozedUntil),
+    1_700_000_000_000 + SNOOZE_DURATION_MS,
+  );
+  assert.ok(h1Fail.logs.some((line) => line.includes('openExternal failed')));
+  h1Fail.controller.dispose();
 
   // Snooze action
   const h2 = createControllerHarness();
@@ -677,4 +696,108 @@ test('window hide during success auto-hide resets to hidden without re-showing, 
   assert.equal(h2.controller.getView().phase, 'hidden');
   assert.equal(h2.timers.count(), 0);
   h2.controller.dispose();
+});
+
+test('getView reports accurate retired state and pushes retired updates on star/snooze/dismiss/syncConfig', async () => {
+  const starred = createControllerHarness({
+    config: { locale: 'zh', starPrompt: { starredAt: '2026-01-01T00:00:00.000Z', dismissedForever: false, snoozedUntil: '' } },
+  });
+  assert.equal(starred.controller.getView().retired, true);
+  starred.controller.dispose();
+
+  const dismissed = createControllerHarness({
+    config: { locale: 'zh', starPrompt: { starredAt: '', dismissedForever: true, snoozedUntil: '' } },
+  });
+  assert.equal(dismissed.controller.getView().retired, true);
+  dismissed.controller.dispose();
+
+  const snoozed = createControllerHarness({
+    now: 1_700_000_000_000,
+    config: {
+      locale: 'zh',
+      starPrompt: { starredAt: '', dismissedForever: false, snoozedUntil: new Date(1_700_000_060_000).toISOString() },
+    },
+  });
+  assert.equal(snoozed.controller.getView().retired, true);
+  snoozed.advanceNow(120_000);
+  assert.equal(snoozed.controller.getView().retired, false);
+  snoozed.controller.dispose();
+
+  // Remote starred discovery persists starredAt and pushes retired: true while hidden.
+  const remoteStarred = createControllerHarness({
+    checkStarStatus: async () => ({ status: 'starred' }),
+  });
+  remoteStarred.controller.attachMainWindow(remoteStarred.win);
+  await remoteStarred.timers.fireNext();
+  assert.equal(remoteStarred.controller.getView().retired, true);
+  assert.equal(remoteStarred.wc.sent.at(-1)?.payload.retired, true);
+  remoteStarred.controller.dispose();
+
+  // Snooze and dismiss-forever push retired: true.
+  const snoozeAction = createControllerHarness();
+  snoozeAction.controller.attachMainWindow(snoozeAction.win);
+  await snoozeAction.timers.fireNext();
+  await snoozeAction.controller.handleAction({ type: 'snooze' });
+  assert.equal(snoozeAction.controller.getView().retired, true);
+  assert.equal(snoozeAction.wc.sent.at(-1)?.payload.retired, true);
+  snoozeAction.controller.dispose();
+
+  // syncConfig transitioning hidden -> retired pushes retired: true so renderer detaches listeners.
+  const synced = createControllerHarness();
+  synced.controller.attachMainWindow(synced.win);
+  assert.equal(synced.controller.getView().retired, false);
+  synced.setConfig({
+    ...synced.getConfig(),
+    starPrompt: { starredAt: '', dismissedForever: true, snoozedUntil: '' },
+  });
+  synced.controller.syncConfig(synced.getConfig());
+  assert.equal(synced.controller.getView().retired, true);
+  assert.equal(synced.wc.sent.at(-1)?.payload.retired, true);
+  synced.controller.dispose();
+});
+
+test('recordActivity uses cached eligibility without calling loadConfig repeatedly', () => {
+  let loadConfigCalls = 0;
+  const timers = createFakeTimers();
+  const win = createFakeWindow();
+  const wc = createFakeWebContents();
+  let config = {
+    locale: 'zh',
+    starPrompt: { starredAt: '', dismissedForever: false, snoozedUntil: '' },
+  };
+  const controller = createStarPromptController({
+    loadConfig: () => {
+      loadConfigCalls += 1;
+      return config;
+    },
+    saveConfig: () => config,
+    getMainWindow: () => win,
+    isHarnessLoaded: () => true,
+    isOverlayBlocked: () => false,
+    getHarnessWebContents: () => wc,
+    now: () => 1_700_000_000_000,
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+  });
+
+  controller.attachMainWindow(win);
+  const callsAfterInit = loadConfigCalls;
+  assert.equal(callsAfterInit, 1);
+
+  for (let i = 0; i < 30; i += 1) {
+    controller.recordActivity();
+  }
+  assert.equal(loadConfigCalls, callsAfterInit, 'recordActivity must not invoke loadConfig/statSync per event');
+  assert.equal(timers.count(), 1);
+
+  config = {
+    locale: 'zh',
+    starPrompt: { starredAt: '', dismissedForever: true, snoozedUntil: '' },
+  };
+  controller.syncConfig(config);
+  assert.equal(timers.count(), 0);
+  controller.recordActivity();
+  assert.equal(timers.count(), 0);
+  assert.equal(loadConfigCalls, callsAfterInit);
+  controller.dispose();
 });

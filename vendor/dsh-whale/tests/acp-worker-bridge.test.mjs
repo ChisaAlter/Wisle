@@ -134,7 +134,7 @@ test('bot_work_start dispatches ACP worker inside detached Git worktree with iso
       prompt: 'Update CHANGELOG.md for v1.0.1',
       workerAgent: 'claude-code',
       workerModel: 'claude-sonnet-4',
-      verifyCmd: 'node -e "process.exit(0)"',
+      verifyCmd: 'node --version',
       itemUid: added.item.uid,
       keepWorktree: true,
       awaitCompletion: true,
@@ -167,7 +167,17 @@ test('bot_work_start dispatches ACP worker inside detached Git worktree with iso
     assert.match(harness.confirmCalls[0].details, /Claude Code/);
     assert.match(harness.confirmCalls[0].details, /claude-sonnet-4/);
     assert.match(harness.confirmCalls[0].details, /Worktree/i);
-    assert.match(harness.confirmCalls[0].details, /node -e/);
+    assert.match(harness.confirmCalls[0].details, /node --version/);
+
+    // Unsafe verifyCmd (node -e / shell chaining) is rejected before confirmation by #854 verify-command guard
+    const unsafeVerify = await harness.workStart.execute({
+      cwd: repoDir,
+      prompt: 'Unsafe verify check',
+      workerAgent: 'claude-code',
+      verifyCmd: 'node -e "process.exit(0)"',
+    }, { sessionId: harness.sessionId });
+    assert.equal(unsafeVerify.ok, false);
+    assert.equal(harness.confirmCalls.length, 1);
 
     // Outcome recorded in items-store.js
     const evs = harness.runtime.itemsStore.events(added.item.uid).events;

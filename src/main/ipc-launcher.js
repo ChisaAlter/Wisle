@@ -80,7 +80,7 @@ function configPayload(config) {
  *   launcher: any,
  *   dsh: any,
  *   harness: any,
- *   startDesktop?: () => Promise<any>,
+ *   startDesktop?: (options?: any) => Promise<any>,
  *   recordBootRestart: () => Promise<any>,
  *   extraChannels?: Array<{register?: (ctx: any) => void} | null | undefined>,
  *   onQuitCommit?: (reason: string) => any,
@@ -176,8 +176,6 @@ function registerLauncherChannels({ launcher, dsh, harness, startDesktop, record
 
   handle('shell:plugin-forensics', () => launcher.pluginForensics());
 
-  handle('shell:disable-plugins', (/** @type {any} */ _event, /** @type {any} */ names) => launcher.disablePlugins(names));
-
   handle('shell:disable-suspects-and-start', (/** @type {any} */ _event, /** @type {any} */ names) => launcher.disableSuspectsAndStart(names));
 
   handle('shell:disable-plugin', (/** @type {any} */ _event, /** @type {any} */ name) => launcher.disablePlugin(name));
@@ -190,7 +188,7 @@ function registerLauncherChannels({ launcher, dsh, harness, startDesktop, record
     }
   }));
 
-  handle('shell:start-desktop', () => launcher.startDesktop());
+  handle('shell:start-desktop', (/** @type {any} */ _event, /** @type {any} */ options) => launcher.startDesktop(options));
 
   handle('shell:start-desktop-skipped', () => launcher.startDesktopSkipped());
 

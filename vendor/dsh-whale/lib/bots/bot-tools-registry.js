@@ -290,7 +290,7 @@ function fallbackScanBotMemory(homeDir, query, limit) {
 }
 
 /** @param {any} runtime @param {any} caller @param {any} args */
-function executeMemorySearch(runtime, caller, args) {
+async function executeMemorySearch(runtime, caller, args) {
   const query = String(args.query ?? '').trim();
   if (!query) return errOut('query is required.');
   const scopeRaw = String(args.scope ?? 'all').trim().toLowerCase();
@@ -300,14 +300,17 @@ function executeMemorySearch(runtime, caller, args) {
   const homeDir = botHomeDir(runtime, caller.bot);
 
   if (typeof runtime.memoryService?.searchMemory === 'function') {
-    const results = runtime.memoryService.searchMemory({
+    const projectId = scopeFilter === 'project'
+      ? (scopeId || caller.bot.projectId || null)
+      : (!scopeFilter ? (caller.bot.projectId || null) : null);
+    const results = await Promise.resolve(runtime.memoryService.searchMemory({
       botId: caller.bot.id,
       query,
       scope: scopeFilter,
       groupId: scopeFilter === 'team' ? scopeId : null,
-      projectId: scopeFilter === 'project' ? scopeId : null,
+      projectId,
       limit,
-    });
+    }));
     if (Array.isArray(results) && results.length > 0) {
       return okOut(JSON.stringify({ query, scope: scopeRaw, results }));
     }
