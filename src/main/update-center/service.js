@@ -8,7 +8,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { atomicWriteFileSync, safeRemoveSync } = require('../../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetry, safeRemoveSync } = require('../../shared/fs-safe');
 const { sanitizeDownloadFilename } = require('../download-path');
 
 const STATE_FILE = 'update-center.json';
@@ -130,6 +130,7 @@ function createUpdateCenter(deps) {
     compareVersions,
     platform = process.platform,
     fs: fsx = fs,
+    sleep,
     now = () => Date.now(),
     timers = { setTimeout, clearTimeout },
     log = () => {},
@@ -451,7 +452,11 @@ function createUpdateCenter(deps) {
     });
     set({ phase: 'verifying' });
     await verifyFile(partial, expected, { signal });
-    fsx.renameSync(partial, final);
+    await renameWithRetry(partial, final, {
+      rename: (from, to) => fsx.renameSync(from, to),
+      platform,
+      sleep,
+    });
     return { file: final, expected, installerArgs: [] };
   }
 
@@ -606,50 +611,37 @@ function createUpdateCenter(deps) {
     autoTimer?.unref?.();
   }
 
-  /**
-   * Serialized channel switch matching DSH DesktopUpdateCoordinator.switchChannel:
-   * reject during install, persist before mutating runtime state, cancel active
-   * checks/downloads, discard old targets/partials, broadcast state, and re-check.
-   * @param {'stable' | 'nightly'} nextChannel
-   */
+  function installingChannelError() {
+    return Object.assign(new Error('desktop update: installation is in progress'), {
+      code: 'ERR_UPDATE_INSTALLING',
+      channelFailureReason: 'apply',
+    });
+  }
+
+  /** Serialized channel switch matching DSH DesktopUpdateCoordinator.switchChannel. @param {'stable' | 'nightly'} nextChannel */
   function setChannel(nextChannel) {
     if (nextChannel !== 'stable' && nextChannel !== 'nightly') {
       return Promise.reject(new Error('desktop update: unsupported channel'));
     }
-    if (installing || model.phase === 'installing') {
-      return Promise.reject(Object.assign(new Error('desktop update: installation is in progress'), {
-        code: 'ERR_UPDATE_INSTALLING',
-        channelFailureReason: 'apply',
-      }));
-    }
+    if (installing || model.phase === 'installing') return Promise.reject(installingChannelError());
     channelSwitchCount += 1;
     emitChannel();
     const operation = channelSwitchTail.then(async () => {
-      if (installing || model.phase === 'installing') {
-        throw Object.assign(new Error('desktop update: installation is in progress'), {
-          code: 'ERR_UPDATE_INSTALLING',
-          channelFailureReason: 'apply',
-        });
-      }
-      if (nextChannel === activeChannel) {
-        return 'unchanged';
-      }
+      if (installing || model.phase === 'installing') throw installingChannelError();
+      if (nextChannel === activeChannel) return 'unchanged';
       try {
         await saveChannel(nextChannel);
       } catch (error) {
         const failure = error instanceof Error ? error : new Error(String(error));
         throw Object.assign(failure, { channelFailureReason: channelSaveFailureReason(error) });
       }
-      // Invalidate any in-flight metadata check and cancel any active transfer.
       latestCheck = null;
       await stopActive('cancel');
       discardJob();
       saved.target = null;
       saved.plan = null;
       persist();
-      model.phase = 'idle';
-      model.progress = null;
-      model.error = null;
+      Object.assign(model, { phase: 'idle', progress: null, error: null });
       cleanup();
       activeChannel = nextChannel;
       emitChannel();
@@ -666,10 +658,7 @@ function createUpdateCenter(deps) {
         throw error;
       },
     );
-    channelSwitchTail = operation.then(
-      () => {},
-      () => { /* The caller reports this switch failure; later choices may retry. */ },
-    );
+    channelSwitchTail = operation.then(() => {}, () => {});
     return operation;
   }
 
