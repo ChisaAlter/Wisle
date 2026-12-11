@@ -6,11 +6,11 @@ import {
   IconCloseFillRegular,
   IconCheckOutlineRegular,
   IconSettingsOutline16,
-  StarIcon,
 } from './primitives.js';
 import { MEASURE_STYLE, isMacPlatform, parseModelDisplay, shortEffortLabel, shouldShowModelSubId } from './utils.js';
+import { renderOptionField, resolveOptionValue } from './option-control.js';
 
-function buildModelSelection(catId, model, selected, current) {
+export function buildModelSelection(catId, model, selected, current) {
   const defaultEffort = model.reasoning?.defaultEffort;
   if (defaultEffort === undefined) return { provider: catId, model: model.id };
   const reasoningEffort = selected ? current?.reasoningEffort ?? defaultEffort : defaultEffort;
@@ -133,6 +133,7 @@ function renderPickerModelRow({
       className: 'dsh-acp-ms-option',
       'data-active': idx === activeModelIndex ? 'true' : undefined,
       'data-selected': selected ? 'true' : undefined,
+      'data-has-efforts': rowEfforts.length > 0 ? 'true' : undefined,
       onMouseMove: busy || idx === activeModelIndex ? undefined : () => setHighlightedIndex(idx),
     },
     h(
@@ -155,9 +156,7 @@ function renderPickerModelRow({
       h(
         'span',
         { className: 'dsh-acp-ms-option-copy' },
-        model.favorite
-          ? h('span', { className: 'dsh-acp-ms-fav-star', 'aria-hidden': true }, h(StarIcon, { filled: true, size: 12 }))
-          : null,
+        model.favorite ? h('span', { className: 'dsh-acp-ms-fav-star', 'aria-hidden': true }, '★') : null,
         h('span', { className: 'dsh-acp-ms-option-name' }, parsed.title),
         routeBadge,
       ),
@@ -243,7 +242,7 @@ function renderPickerCategoryGroup({
   );
 }
 
-function renderModelOptionsStrip({
+export function renderModelOptionsStrip({
   editableOptions,
   optionSelections,
   optionsReady,
@@ -258,40 +257,22 @@ function renderModelOptionsStrip({
   const controlDisabled = !sessionId || busy || savingOption !== null || !previewIsCurrent || !optionsReady;
   return h(
     'div',
-    { className: 'dsh-acp-ms-model-options dsh-acp-ms-session-options' },
+    { className: 'dsh-acp-ms-model-options' },
     !sessionId ? h('div', { className: 'dsh-acp-ms-option-note' }, t('options.needsSession')) : null,
     sessionId && !previewIsCurrent
       ? h('div', { className: 'dsh-acp-ms-option-note' }, t('options.selectModelFirst'))
       : null,
-    editableOptions.map((option) => {
-      const value = optionSelections.find((entry) => entry.id === option.id)?.value ?? option.currentValue;
-      const cls = `dsh-acp-ms-option-field${option.type === 'boolean' ? ' dsh-acp-ms-boolean-option' : ''}`;
-      return h(
-        'label',
-        { key: option.id, className: cls, title: option.description || '' },
-        h('span', { className: 'dsh-acp-ms-option-label' }, option.name || option.label || option.id),
-        option.type === 'boolean'
-          ? h('input', {
-              type: 'checkbox',
-              checked: value === true,
-              disabled: controlDisabled,
-              onChange: (event) => void chooseOption(option, event.target.checked),
-            })
-          : h(
-              'select',
-              {
-                className: 'dsh-acp-settings-select',
-                value: value ?? '',
-                disabled: controlDisabled,
-                onChange: (event) => void chooseOption(option, event.target.value),
-              },
-              value === undefined ? h('option', { value: '', disabled: true }, t('effort.providerDefault')) : null,
-              (option.options || []).map((choice) =>
-                h('option', { key: choice.id, value: choice.id }, choice.name || choice.label || choice.id),
-              ),
-            ),
-      );
-    }),
+    editableOptions.map((option) =>
+      renderOptionField({
+        option,
+        value: resolveOptionValue(optionSelections, option),
+        disabled: controlDisabled,
+        onChange: chooseOption,
+        t,
+        className: `dsh-acp-ms-option-field${option.type === 'boolean' ? ' dsh-acp-ms-boolean-option' : ''}`,
+        labelClassName: 'dsh-acp-ms-option-label',
+      }),
+    ),
   );
 }
 

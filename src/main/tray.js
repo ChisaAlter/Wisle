@@ -50,7 +50,19 @@ function loadBaseTrayImage() {
   }
 }
 
-function createTray({ onShow, onOpenLauncher, onRestart, onQuit, onPetToggle, petEnabled, onBgDesktop = /** @type {(() => void) | undefined} */ (undefined), updateLabel, onUpdate }) {
+function createTray({
+  onShow,
+  onOpenLauncher,
+  onRestart,
+  onQuit,
+  onPetToggle,
+  petEnabled,
+  onBgDesktop = /** @type {(() => void) | undefined} */ (undefined),
+  onManageCommand = /** @type {(() => void) | undefined} */ (undefined),
+  manageCommandLabel = /** @type {string | (() => string) | undefined} */ (undefined),
+  updateLabel,
+  onUpdate,
+}) {
   if (tray) {
     return tray;
   }
@@ -65,6 +77,7 @@ function createTray({ onShow, onOpenLauncher, onRestart, onQuit, onPetToggle, pe
     restart: onRestart,
     quit: onQuit,
     petToggle: onPetToggle || (() => {}),
+    ...(typeof onManageCommand === 'function' ? { manageCommand: onManageCommand } : {}),
   };
   tray = new Tray(baseTrayImage || nativeImage.createEmpty());
   tray.setToolTip('Wisle');
@@ -78,6 +91,8 @@ function createTray({ onShow, onOpenLauncher, onRestart, onQuit, onPetToggle, pe
     onPetToggle: trayActions.petToggle,
     petEnabled,
     onBgDesktop,
+    onManageCommand,
+    manageCommandLabel,
     updateLabel,
     onUpdate,
   };

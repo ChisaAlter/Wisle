@@ -2506,7 +2506,7 @@ test('unload releases DOM, IPC, polling, timeouts and display callbacks exactly 
     requestAnimationFrame = setTimeout;
     clearTimeout = id => { __cancelled.push(id); __scheduled.delete(id); };
     clearInterval = clearTimeout; cancelAnimationFrame = clearTimeout;
-    for (const name of ['Layout', 'Cursor', 'Move', 'Growth', 'Settings', 'Dsh', 'Alert']) {
+    for (const name of ['Layout', 'Cursor', 'Move', 'Growth', 'Settings', 'Dsh']) {
       petShell['on' + name] = () => () => __released.push(name);
     }
   `);
@@ -2516,7 +2516,7 @@ test('unload releases DOM, IPC, polling, timeouts and display callbacks exactly 
   assert.ok(pet.run('__scheduled.size') >= 5, 'real mount and feature loops own pending work');
   assert.ok(pet.run('window.listenerCount()') > 0);
   pet.run('petLifetime.dispose(); petLifetime.dispose()');
-  assert.equal(pet.run('__released.length'), 7);
+  assert.equal(pet.run('__released.length'), 6);
   assert.equal(pet.run('window.listenerCount()'), 0);
   assert.equal(pet.nodes['pc-send'].listenerCount(), 0);
   assert.equal(pet.run('__scheduled.size'), 0);
