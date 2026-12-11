@@ -5,22 +5,187 @@
  * Strictly accesses `<dshHome>/sessions/**` JSONL artifacts; never touches SQLite.
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { createCloudError } = require('./crypto-envelope');
 
 const ZSTD_MAGIC = 0xFD2FB528;
+const DEFAULT_MAX_SESSION_LOG_BYTES = 64 * 1024 * 1024;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+const STRICT_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/** @param {Buffer | string} buf */
+function sha256Hex(buf) {
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+/** @param {string} a @param {string} b */
+function sha256EqualHex(a, b) {
+  const normA = String(a || '').trim().toLowerCase();
+  const normB = String(b || '').trim().toLowerCase();
+  if (!SHA256_HEX_RE.test(normA) || !SHA256_HEX_RE.test(normB)) return false;
+  return crypto.timingSafeEqual(Buffer.from(normA, 'utf8'), Buffer.from(normB, 'utf8'));
+}
+
+/**
+ * Deterministic canonical JSON serialization matching `Wisle-Cloud`'s `computeBundleSha256`.
+ * @param {unknown} value
+ * @returns {string}
+ */
+function canonicalJsonStringify(value) {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJsonStringify(item)).join(',')}]`;
+  }
+  const entries = Object.entries(/** @type {Record<string, unknown>} */ (value))
+    .filter(([, v]) => v !== undefined)
+    .sort(([a], [b]) => (a < b ? -1 : (a > b ? 1 : 0)));
+  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJsonStringify(v)}`).join(',')}}`;
+}
+
+/** @param {Record<string, unknown>} manifest */
+function computeBundleSha256(manifest) {
+  return sha256Hex(canonicalJsonStringify(manifest));
+}
+
+/** @param {string} raw @param {string} label */
+function assertNoTraversalString(raw, label) {
+  if (typeof raw !== 'string') throw createCloudError('VALIDATION_ERROR', `${label} must be a string`);
+  if (raw.includes('\0')) throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Null byte forbidden in ${label}`);
+  let current = raw;
+  for (let pass = 0; pass < 2; pass += 1) {
+    if (current.includes('..') || current.includes('\\')) {
+      throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Path traversal forbidden in ${label}`);
+    }
+    if (!current.includes('%')) break;
+    try {
+      const decoded = decodeURIComponent(current);
+      if (decoded === current) break;
+      current = decoded;
+    } catch {
+      throw createCloudError('VALIDATION_ERROR', `Malformed percent-encoding in ${label}`);
+    }
+  }
+  if (current.includes('..') || current.includes('\\') || current.includes('\0')) {
+    throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Path traversal forbidden in ${label}`);
+  }
+  return current;
+}
+
+/** @param {string} subdir */
+function assertSafeRelativeSubdir(subdir) {
+  const clean = assertNoTraversalString(subdir, 'workspaceRef.relativeSubdir');
+  if (clean !== '.' && (clean.startsWith('/') || /^[A-Za-z]:/.test(clean))) {
+    throw createCloudError('BUNDLE_PATH_TRAVERSAL', 'relativeSubdir must be relative');
+  }
+}
+
+/** @param {string} name */
+function assertSafeLeafFilename(name) {
+  const decoded = assertNoTraversalString(name, 'originalName');
+  if (name.includes('/') || decoded.includes('/') || decoded.includes('\\') || decoded === '.' || decoded === '..') {
+    throw createCloudError('BUNDLE_PATH_TRAVERSAL', 'Invalid filename with path separators');
+  }
+}
+
+/** @param {string} raw @param {string} label */
+function assertSafeSha256(raw, label) {
+  const norm = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (!SHA256_HEX_RE.test(norm)) {
+    throw createCloudError('VALIDATION_ERROR', `Invalid ${label}: expected 64 lowercase hex chars`);
+  }
+  return norm;
+}
+
+/** @param {string} raw @param {string} label @param {number} [maxBytes] @param {string} [tooLargeCode] */
+function decodeStrictBase64(raw, label, maxBytes = DEFAULT_MAX_SESSION_LOG_BYTES, tooLargeCode = 'VALIDATION_ERROR') {
+  if (typeof raw !== 'string') throw createCloudError('VALIDATION_ERROR', `${label} must be base64`);
+  const cleaned = raw.replace(/\s+/g, '');
+  if (!cleaned && raw.length === 0) return Buffer.alloc(0);
+  if (cleaned.length % 4 !== 0 || !STRICT_BASE64_RE.test(cleaned)) {
+    throw createCloudError('VALIDATION_ERROR', `${label} is invalid base64`);
+  }
+  const padBytes = cleaned.endsWith('==') ? 2 : (cleaned.endsWith('=') ? 1 : 0);
+  const decodedBytes = (cleaned.length / 4) * 3 - padBytes;
+  if (decodedBytes > maxBytes) {
+    throw createCloudError(tooLargeCode, `${label} exceeds size limit (${maxBytes} bytes)`);
+  }
+  const out = Buffer.from(cleaned, 'base64');
+  if (out.byteLength > maxBytes) {
+    throw createCloudError(tooLargeCode, `${label} exceeds size limit (${maxBytes} bytes)`);
+  }
+  return out;
+}
+
+/** @param {string} root @param {string} target */
+function isRelativeInside(root, target) {
+  const rel = path.relative(path.resolve(root), path.resolve(target));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
 
 /** @param {string} root @param {string} target */
 function assertContainedPath(root, target) {
   const absRoot = path.resolve(root);
   const absTarget = path.resolve(target);
   const rel = path.relative(absRoot, absTarget);
-  if (!rel || rel === '.' || rel.startsWith('..') || path.isAbsolute(rel)) {
+  if (!rel || rel === '.' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
     throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Path escapes container root: ${target}`);
   }
   return absTarget;
+}
+
+/** @param {string} targetPath */
+function lstatIfExists(targetPath) {
+  try {
+    return fs.lstatSync(targetPath);
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+/**
+ * Walk every path segment under `rootDir` up to `targetPath` using `lstatSync`
+ * (never `existsSync`, so dangling symlinks are caught too) and verify realpath containment.
+ * @param {string} rootDir
+ * @param {string} targetPath
+ * @param {{ forbidTargetDirectory?: boolean }} [opts]
+ * @returns {{ safePath: string, targetStat: import('node:fs').Stats | null }}
+ */
+function assertNoSymlinkSegmentsUnder(rootDir, targetPath, opts = {}) {
+  const absRoot = path.resolve(rootDir);
+  const absTarget = assertContainedPath(absRoot, targetPath);
+  const rootStat = lstatIfExists(absRoot);
+  if (rootStat && rootStat.isSymbolicLink()) {
+    throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Symlink forbidden at container root: ${absRoot}`);
+  }
+  const rootReal = rootStat ? fs.realpathSync.native(absRoot) : null;
+  const segments = path.relative(absRoot, absTarget).split(path.sep).filter(Boolean);
+  let cursor = absRoot;
+  let lastStat = null;
+  for (let i = 0; i < segments.length; i += 1) {
+    cursor = path.join(cursor, segments[i]);
+    const st = lstatIfExists(cursor);
+    if (!st) {
+      lastStat = null;
+      break;
+    }
+    if (st.isSymbolicLink()) {
+      throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Symlink forbidden at path segment: ${cursor}`);
+    }
+    if (rootReal && !isRelativeInside(rootReal, fs.realpathSync.native(cursor))) {
+      throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Realpath escapes container root: ${cursor}`);
+    }
+    if (i === segments.length - 1) lastStat = st;
+  }
+  if (opts.forbidTargetDirectory && lastStat && lastStat.isDirectory()) {
+    throw createCloudError('BUNDLE_PATH_TRAVERSAL', `Directory forbidden at file target: ${absTarget}`);
+  }
+  return { safePath: absTarget, targetStat: lastStat };
 }
 
 /**
@@ -129,18 +294,50 @@ function scanZstdFrames(buffer) {
 }
 
 /**
- * Decode a local `.jsonl` or concatenated-frame `.jsonl.zstd` session log buffer.
+ * Decode a local `.jsonl` or concatenated-frame `.jsonl.zstd` session log buffer with output cap.
  * @param {Buffer} raw
  * @param {boolean} isZstd
+ * @param {number} [maxOutputBytes]
  */
-function decodeSessionLogBytes(raw, isZstd) {
-  if (!isZstd) return raw;
+function decodeSessionLogBytes(raw, isZstd, maxOutputBytes = DEFAULT_MAX_SESSION_LOG_BYTES) {
+  const cap = Number.isFinite(maxOutputBytes) && Number(maxOutputBytes) > 0
+    ? Number(maxOutputBytes)
+    : DEFAULT_MAX_SESSION_LOG_BYTES;
+  if (!isZstd) {
+    if (raw.byteLength > cap) {
+      throw createCloudError('BUNDLE_TOO_LARGE', `Session log exceeds maximum size (${cap} bytes)`);
+    }
+    return raw;
+  }
   if (typeof zlib.zstdDecompressSync !== 'function') {
     throw createCloudError('ZSTD_UNAVAILABLE', 'Node runtime does not support zstdDecompressSync');
   }
   const frames = scanZstdFrames(raw);
   if (frames.length === 0) return Buffer.alloc(0);
-  return Buffer.concat(frames.map((f) => zlib.zstdDecompressSync(raw.subarray(f.start, f.end))));
+  /** @type {Buffer[]} */
+  const chunks = [];
+  let totalBytes = 0;
+  for (const frame of frames) {
+    const remaining = cap - totalBytes;
+    if (remaining <= 0) {
+      throw createCloudError('BUNDLE_TOO_LARGE', `Decompressed session log exceeds maximum size (${cap} bytes)`);
+    }
+    let chunk;
+    try {
+      chunk = zlib.zstdDecompressSync(raw.subarray(frame.start, frame.end), { maxOutputLength: remaining });
+    } catch (err) {
+      if (err && typeof err === 'object' && 'code' in err && err.code === 'ERR_BUFFER_TOO_LARGE') {
+        throw createCloudError('BUNDLE_TOO_LARGE', `Decompressed session log exceeds maximum size (${cap} bytes)`);
+      }
+      throw createCloudError('BUNDLE_CORRUPT_LOG', 'Failed to decompress Zstandard session log frame');
+    }
+    totalBytes += chunk.byteLength;
+    if (totalBytes > cap) {
+      throw createCloudError('BUNDLE_TOO_LARGE', `Decompressed session log exceeds maximum size (${cap} bytes)`);
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, totalBytes);
 }
 
 /**
@@ -223,7 +420,15 @@ function findLocalSessionLogFile(dshHome, sessionId, cwd) {
 }
 
 module.exports = {
-  assertContainedPath,
+  SHA256_HEX_RE,
+  sha256Hex,
+  sha256EqualHex,
+  computeBundleSha256,
+  assertSafeRelativeSubdir,
+  assertSafeLeafFilename,
+  assertSafeSha256,
+  decodeStrictBase64,
+  assertNoSymlinkSegmentsUnder,
   encodeSegment,
   projectKey,
   decodeSessionLogBytes,
