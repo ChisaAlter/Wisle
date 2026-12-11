@@ -6,71 +6,56 @@
 
 import { constantTimeEqual } from './cloud-secret.js';
 import {
+  CLOUD_LINKED_SERVERS_KEY,
+  CLOUD_SESSION_KEY,
+  OFFICIAL_CLOUD_URL,
   WEB_ACCESS_TOKEN_KEY,
   WEB_EPOCH_KEY,
   WEB_REFRESH_TOKEN_KEY,
   WEB_SESSION_RECORD_KEY,
   WEB_USER_KEY,
+  buildMobileWsUrl,
   clearWebSessionRecord,
+  getCurrentPageOrigin,
+  isSameOriginCloudServer,
+  isSameUserSummary,
+  mergeCloudUserSummary,
+  normalizeCloudSpaceSummary,
+  normalizeServerUrl,
+  normalizeUserSummary,
+  pickTrimmed,
   readWebSessionRecord,
-  subscribeWebSessionStorageSync,
   writeWebSessionRecord,
-} from './cloud-storage-sync.js';
+} from './cloud-storage-primitives.js';
+import { createWebSessionStorageSync } from './cloud-storage-sync.js';
 
 export {
+  CLOUD_LINKED_SERVERS_KEY,
+  CLOUD_SESSION_KEY,
+  OFFICIAL_CLOUD_URL,
   WEB_ACCESS_TOKEN_KEY,
   WEB_EPOCH_KEY,
   WEB_REFRESH_TOKEN_KEY,
   WEB_SESSION_RECORD_KEY,
   WEB_USER_KEY,
+  buildMobileWsUrl,
+  isSameOriginCloudServer,
+  mergeCloudUserSummary,
+  normalizeCloudSpaceSummary,
+  normalizeServerUrl,
+  normalizeUserSummary,
   readWebSessionRecord,
-  subscribeWebSessionStorageSync,
 };
 
-export const OFFICIAL_CLOUD_URL = 'https://whaleisle.net';
 const LEGACY_PLACEHOLDER_OFFICIAL_ORIGINS = new Set([
   'https://cloud.wisle.ai',
   'https://cloud.wisle.dev',
 ]);
-export const CLOUD_SESSION_KEY = 'dsh-wisle-cloud-session';
-export const CLOUD_LINKED_SERVERS_KEY = 'dsh-wisle-linked-servers';
 
 /**
- * @typedef {{
- *   id: string,
- *   username: string,
- *   email: string,
- *   displayName: string,
- *   authProvider: string,
- *   avatarUrl?: string | null,
- *   hasPassword?: boolean,
- *   updatedAtMs?: number | null,
- * }} CloudUserSummary
- * @typedef {{
- *   id: string,
- *   name: string,
- *   kind: string,
- *   role: string,
- *   ownerUserId: string,
- *   blockServerFallback: boolean,
- *   sandboxMachineSize: string,
- *   sandboxMachineSizeExplicit?: boolean | null,
- *   sandboxConfigAllowed?: boolean | null,
- * }} CloudSpaceSummary
- * @typedef {{
- *   serverOrigin: string,
- *   serverMode: 'official' | 'self-hosted',
- *   serverDisplayName: string,
- *   serverId: string,
- *   accessToken: string,
- *   refreshToken: string,
- *   expiresAtMs: number | null,
- *   activeSpaceId: string,
- *   user: CloudUserSummary | null,
- *   spaces: CloudSpaceSummary[],
- *   savedAt: number,
- *   sessionEpoch: number,
- * }} CloudSessionState
+ * @typedef {import('./cloud-storage-primitives.js').CloudUserSummary} CloudUserSummary
+ * @typedef {import('./cloud-storage-primitives.js').CloudSpaceSummary} CloudSpaceSummary
+ * @typedef {import('./cloud-storage-primitives.js').CloudSessionState} CloudSessionState
  */
 
 let monotonicSessionEpochSeed = 0;
@@ -106,256 +91,6 @@ function ensurePositiveSessionEpoch(storage, state) {
 }
 
 /**
- * Normalize a Wisle-Cloud HTTP(S) origin URL.
- * Rejects non-HTTP(S) schemes and credentials embedded in the URL.
- * @param {string} rawUrl
- * @returns {string}
- */
-export function normalizeServerUrl(rawUrl) {
-  const text = String(rawUrl || '').trim();
-  if (!text) {
-    throw new Error('请输入 Wisle 服务器地址');
-  }
-  const candidate = withDefaultScheme(text);
-  let parsed;
-  try {
-    parsed = new URL(candidate);
-  } catch {
-    throw new Error('Wisle 服务器地址格式无效');
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Wisle 服务器地址仅支持 http 或 https');
-  }
-  if (parsed.username || parsed.password) {
-    throw new Error('服务器地址不可包含内嵌账号密码');
-  }
-  const pathname = parsed.pathname.replace(/\/+$/, '');
-  return `${parsed.origin}${pathname}`;
-}
-
-/** @param {string} text */
-function withDefaultScheme(text) {
-  if (/^wss:\/\//i.test(text)) return `https://${text.slice(6)}`;
-  if (/^ws:\/\//i.test(text)) return `http://${text.slice(5)}`;
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(text)) return text;
-  const isLocal = /^(?:localhost|127\.0\.0\.1|\[::1\]|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/i.test(text);
-  return `${isLocal ? 'http' : 'https'}://${text}`;
-}
-
-/**
- * Build the `WSS /mobile/v2/ws` endpoint URL for a Wisle-Cloud origin.
- * Never places tokens/JWT into the URL query string (mobile-gateway-v1 §1.1).
- * @param {string} serverUrl
- * @param {string} [spaceId]
- * @returns {string}
- */
-export function buildMobileWsUrl(serverUrl, spaceId = '') {
-  const normalized = normalizeServerUrl(serverUrl);
-  const parsed = new URL(normalized);
-  parsed.protocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
-  const basePath = parsed.pathname.replace(/\/+$/, '');
-  parsed.pathname = `${basePath}/mobile/v2/ws`;
-  parsed.search = '';
-  parsed.hash = '';
-  const trimmedSpace = String(spaceId || '').trim();
-  if (trimmedSpace) {
-    parsed.searchParams.set('spaceId', trimmedSpace);
-  }
-  return parsed.toString();
-}
-
-/**
- * @param {unknown} user
- * @returns {CloudUserSummary | null}
- */
-export function normalizeUserSummary(user) {
-  if (!user || typeof user !== 'object') return null;
-  const raw = /** @type {Record<string, unknown>} */ (user);
-  const id = pickTrimmed(raw.id);
-  const username = pickTrimmed(raw.username);
-  const email = pickTrimmed(raw.email);
-  const displayName = pickTrimmed(raw.displayName);
-  const authProvider = pickTrimmed(raw.authProvider);
-  if (!id && !username && !email && !displayName) return null;
-  const hasAvatarProp = Object.prototype.hasOwnProperty.call(raw, 'avatarUrl');
-  const avatarUrl = hasAvatarProp
-    ? (typeof raw.avatarUrl === 'string' ? (raw.avatarUrl.trim() || null) : null)
-    : undefined;
-  const hasPassword = typeof raw.hasPassword === 'boolean' ? raw.hasPassword : undefined;
-  const hasUpdatedAtProp = Object.prototype.hasOwnProperty.call(raw, 'updatedAtMs');
-  const updatedAtMs = hasUpdatedAtProp
-    ? (typeof raw.updatedAtMs === 'number' && Number.isFinite(raw.updatedAtMs)
-      ? Math.trunc(raw.updatedAtMs)
-      : null)
-    : undefined;
-  return {
-    id,
-    username,
-    email,
-    displayName: displayName || username || email || id,
-    authProvider,
-    ...(avatarUrl !== undefined ? { avatarUrl } : {}),
-    ...(hasPassword !== undefined ? { hasPassword } : {}),
-    ...(updatedAtMs !== undefined ? { updatedAtMs } : {}),
-  };
-}
-
-/**
- * @param {CloudUserSummary} currentUser
- * @param {CloudUserSummary} normalized
- * @param {Record<string, unknown>} raw
- * @returns {string}
- */
-function resolveMergedDisplayName(currentUser, normalized, raw) {
-  if (Object.prototype.hasOwnProperty.call(raw, 'displayName')) {
-    return pickTrimmed(raw.displayName) || normalized.username || currentUser.username || normalized.email || currentUser.email || normalized.id || currentUser.id;
-  }
-  return currentUser.displayName || normalized.displayName;
-}
-
-/**
- * @param {CloudUserSummary} currentUser
- * @param {CloudUserSummary} normalized
- * @returns {{ avatarUrl?: string | null, hasPassword?: boolean, updatedAtMs?: number | null }}
- */
-function resolveMergedOptionalProfile(currentUser, normalized) {
-  const avatarUrl = Object.prototype.hasOwnProperty.call(normalized, 'avatarUrl')
-    ? normalized.avatarUrl
-    : currentUser.avatarUrl;
-  const hasPassword = Object.prototype.hasOwnProperty.call(normalized, 'hasPassword')
-    ? normalized.hasPassword
-    : currentUser.hasPassword;
-  const updatedAtMs = Object.prototype.hasOwnProperty.call(normalized, 'updatedAtMs')
-    ? normalized.updatedAtMs
-    : currentUser.updatedAtMs;
-  return {
-    ...(avatarUrl !== undefined ? { avatarUrl } : {}),
-    ...(hasPassword !== undefined ? { hasPassword } : {}),
-    ...(updatedAtMs !== undefined ? { updatedAtMs } : {}),
-  };
-}
-
-/**
- * Merge an incoming user profile into an existing same-user summary, preserving
- * omitted fields, honoring explicit `null` clears (such as removing `avatarUrl`),
- * and rejecting out-of-order stale snapshots based on `updatedAtMs`.
- *
- * @param {CloudUserSummary | null | undefined} currentUser
- * @param {unknown} incomingUser
- * @returns {CloudUserSummary | null}
- */
-export function mergeCloudUserSummary(currentUser, incomingUser) {
-  if (incomingUser === null) return null;
-  const normalized = normalizeUserSummary(incomingUser);
-  if (!normalized) return currentUser ?? null;
-  if (!currentUser || (currentUser.id && normalized.id && currentUser.id !== normalized.id)) {
-    return normalized;
-  }
-  if (
-    typeof currentUser.updatedAtMs === 'number' &&
-    typeof normalized.updatedAtMs === 'number' &&
-    normalized.updatedAtMs < currentUser.updatedAtMs
-  ) {
-    return currentUser;
-  }
-  const raw = /** @type {Record<string, unknown>} */ (incomingUser);
-  return {
-    id: normalized.id || currentUser.id,
-    username: normalized.username || currentUser.username,
-    email: normalized.email || currentUser.email,
-    displayName: resolveMergedDisplayName(currentUser, normalized, raw),
-    authProvider: normalized.authProvider || currentUser.authProvider,
-    ...resolveMergedOptionalProfile(currentUser, normalized),
-  };
-}
-
-/**
- * @param {boolean | undefined} left
- * @param {boolean | undefined} right
- * @returns {boolean}
- */
-function sameOptionalFlag(left, right) {
-  return left === right;
-}
-
-/**
- * @param {CloudUserSummary | null | undefined} a
- * @param {CloudUserSummary | null | undefined} b
- * @returns {boolean}
- */
-export function isSameUserSummary(a, b) {
-  if (!a && !b) return true;
-  if (!a || !b) return false;
-  return (
-    a.id === b.id &&
-    a.username === b.username &&
-    a.email === b.email &&
-    a.displayName === b.displayName &&
-    a.authProvider === b.authProvider &&
-    (a.avatarUrl ?? null) === (b.avatarUrl ?? null) &&
-    sameOptionalFlag(a.hasPassword, b.hasPassword) &&
-    (a.updatedAtMs ?? null) === (b.updatedAtMs ?? null)
-  );
-}
-
-/**
- * @param {{ origin?: string } | null | undefined} [locationLike]
- * @returns {string}
- */
-export function getCurrentPageOrigin(locationLike = globalThis.location) {
-  const raw = typeof locationLike?.origin === 'string' ? locationLike.origin.trim() : '';
-  if (!/^https?:\/\//i.test(raw)) return '';
-  try {
-    return normalizeServerUrl(raw);
-  } catch {
-    return '';
-  }
-}
-
-/**
- * @param {string} serverOrigin
- * @param {{ origin?: string } | null | undefined} [locationLike]
- * @returns {boolean}
- */
-export function isSameOriginCloudServer(serverOrigin, locationLike = globalThis.location) {
-  const pageOrigin = getCurrentPageOrigin(locationLike);
-  if (!pageOrigin || !serverOrigin) return false;
-  try {
-    return normalizeServerUrl(serverOrigin) === pageOrigin;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * @param {unknown} space
- * @returns {CloudSpaceSummary | null}
- */
-export function normalizeCloudSpaceSummary(space) {
-  if (!space || typeof space !== 'object') return null;
-  const raw = /** @type {Record<string, unknown>} */ (space);
-  const id = pickTrimmed(raw.id);
-  if (!id) return null;
-  const name = pickTrimmed(raw.name) || id;
-  const rawSize = pickTrimmed(raw.sandboxMachineSize);
-  return {
-    id,
-    name,
-    kind: pickTrimmed(raw.kind, 'personal') || 'personal',
-    role: pickTrimmed(raw.role, 'member') || 'member',
-    ownerUserId: pickTrimmed(raw.ownerUserId),
-    blockServerFallback: raw.blockServerFallback === true,
-    sandboxMachineSize: rawSize || 's_1c2g',
-    ...(typeof raw.sandboxMachineSizeExplicit === 'boolean'
-      ? { sandboxMachineSizeExplicit: raw.sandboxMachineSizeExplicit }
-      : {}),
-    ...(typeof raw.sandboxConfigAllowed === 'boolean'
-      ? { sandboxConfigAllowed: raw.sandboxConfigAllowed }
-      : {}),
-  };
-}
-
-/**
  * @param {unknown} spaces
  * @returns {CloudSpaceSummary[]}
  */
@@ -371,15 +106,6 @@ function normalizeSpaces(spaces) {
     out.push(normalized);
   }
   return out;
-}
-
-/**
- * @param {unknown} value
- * @param {string} [fallback]
- * @returns {string}
- */
-export function pickTrimmed(value, fallback = '') {
-  return typeof value === 'string' ? value.trim() : fallback;
 }
 
 /**
@@ -794,3 +520,10 @@ export function clearCloudSession(storage = globalThis.localStorage, options = {
   if (typeof storage.setItem === 'function') storage.setItem(CLOUD_SESSION_KEY, JSON.stringify(cleaned));
   return cleaned;
 }
+
+export const subscribeWebSessionStorageSync = createWebSessionStorageSync({
+  loadCloudState,
+  loadCloudSession,
+  saveCloudSession,
+  clearCloudSession,
+});
