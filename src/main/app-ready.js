@@ -633,6 +633,9 @@ async function runAppReady({
       // Loopback failures leave the last session; open() refetches.
     }
   };
+  dsh.on('platform-session', (/** @type {unknown} */ next) => {
+    state.platformView?.setSession(next ?? null);
+  });
   registerPlatformIpc({
     ipcMain,
     platformView: state.platformView,

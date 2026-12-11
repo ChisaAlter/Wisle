@@ -242,6 +242,106 @@ test('assertDshImSharpRuntime and assertDesktopHostElectronLoad invoke runner in
   }), /ERR_MOCK/);
 });
 
+test('assertDesktopHostElectronLoad verifies wisle-desktop-host.mjs and required upstream exports', async (t) => {
+  const { spawnSync } = await import('node:child_process');
+  const dir = await tempDir(t, 'after-pack-probe-real-');
+  const harness = join(dir, 'harness');
+  const preload = join(dir, 'electron-preload.cjs');
+  writeFileSync(preload, "Object.defineProperty(process.versions, 'electron', { value: '44.11.5', configurable: true });\n");
+
+  const writeModule = (rel, pkgJson, files) => {
+    const pkgDir = join(harness, rel);
+    mkdirSync(pkgDir, { recursive: true });
+    writeFileSync(join(pkgDir, 'package.json'), JSON.stringify(pkgJson));
+    for (const [fileRel, content] of Object.entries(files)) {
+      const full = join(pkgDir, fileRel);
+      mkdirSync(join(full, '..'), { recursive: true });
+      writeFileSync(full, content);
+    }
+  };
+
+  writeModule('apps/desktop-host', { name: '@deepseek-ai/dsh-desktop-host', type: 'module' }, {
+    'lib/index.js': 'export const ok = true;\n',
+    'lib/cli.js': 'export function runDesktopCli() {}\n',
+  });
+  writeModule('node_modules/@deepseek-ai/dsh-app-boot', {
+    name: '@deepseek-ai/dsh-app-boot',
+    type: 'module',
+    exports: { '.': './index.js', './package.json': './package.json' },
+  }, {
+    'index.js': [
+      'export function loadLayeredEnv() {}',
+      'export function loadProfileDirectory() {}',
+      'export function reportSkippedBundles() {}',
+      'export class StartupError extends Error {}',
+    ].join('\n'),
+  });
+  writeModule('node_modules/node-addon-require-builtin', {
+    name: 'node-addon-require-builtin',
+    main: 'index.js',
+  }, {
+    'index.js': 'module.exports = { requireBuiltin: () => ({}) };\n',
+  });
+  writeModule('node_modules/@deepseek-ai/dsh', {
+    name: '@deepseek-ai/dsh',
+    type: 'module',
+    exports: { './profile-boot': './profile-boot.js' },
+  }, {
+    'profile-boot.js': 'export function runProfile() {}\n',
+  });
+  writeModule('node_modules/@deepseek-ai/dsh-host-authentication-desktop', {
+    name: '@deepseek-ai/dsh-host-authentication-desktop',
+    type: 'module',
+    exports: { '.': './index.js' },
+  }, {
+    'index.js': 'export function apply() {}\n',
+  });
+  writeModule('node_modules/@deepseek-ai/dsh-plugin-manager', {
+    name: '@deepseek-ai/dsh-plugin-manager',
+    type: 'module',
+    exports: { './diagnostic': './diagnostic.js' },
+  }, {
+    'diagnostic.js': 'export function parsePluginOperationRecord() {}\n',
+  });
+  writeModule('node_modules/@deepseek-ai/dsh-util-workspace-path', {
+    name: '@deepseek-ai/dsh-util-workspace-path',
+    type: 'module',
+    exports: { '.': './index.js' },
+  }, {
+    'index.js': 'export function parseFileAddress() {}\n',
+  });
+
+  const runProbe = (bin, args, opts) => spawnSync(bin, ['-r', preload, ...args], opts);
+  assert.doesNotThrow(() => assertDesktopHostElectronLoad(harness, process.execPath, {
+    platform: process.platform,
+    arch: process.arch,
+  }, { spawnSync: runProbe, skipIntegrityCheck: true }));
+
+  // Removing a required boot export fails the probe with a clear diagnostic.
+  writeFileSync(
+    join(harness, 'node_modules/@deepseek-ai/dsh-app-boot/index.js'),
+    'export function loadProfileDirectory() {}\nexport function reportSkippedBundles() {}\nexport class StartupError extends Error {}\n',
+  );
+  assert.throws(() => assertDesktopHostElectronLoad(harness, process.execPath, {
+    platform: process.platform,
+    arch: process.arch,
+  }, { spawnSync: runProbe, skipIntegrityCheck: true }), /loadLayeredEnv/);
+
+  // Restore boot export and break diagnostic export.
+  writeFileSync(
+    join(harness, 'node_modules/@deepseek-ai/dsh-app-boot/index.js'),
+    'export function loadLayeredEnv() {}\nexport function loadProfileDirectory() {}\nexport function reportSkippedBundles() {}\nexport class StartupError extends Error {}\n',
+  );
+  writeFileSync(
+    join(harness, 'node_modules/@deepseek-ai/dsh-plugin-manager/diagnostic.js'),
+    'export const other = 1;\n',
+  );
+  assert.throws(() => assertDesktopHostElectronLoad(harness, process.execPath, {
+    platform: process.platform,
+    arch: process.arch,
+  }, { spawnSync: runProbe, skipIntegrityCheck: true }), /parsePluginOperationRecord/);
+});
+
 test('assertPackagedWindowsBinaries accepts missing resources/node.exe and enforces runtime/bin + conpty', async (t) => {
   const dir = await tempDir(t, 'after-pack-win-bins-');
   const resources = join(dir, 'resources');

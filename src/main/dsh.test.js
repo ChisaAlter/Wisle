@@ -2144,3 +2144,69 @@ test('desktop-host mode preserves IPC fatal diagnostic for plugin-tree recovery 
   assert.equal(manager.state, 'idle');
   assert.ok(stopCount >= 2);
 });
+
+test('desktop-host mode wires onPluginOperation and onPlatformSession through buildDesktopHostOptions and clears session on stop', async (t) => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-dh-cb-ws-'));
+  const desktopHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-dh-cb-home-'));
+  setDesktopDshHome(desktopHome);
+  t.after(() => {
+    clearDesktopDshHome();
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(desktopHome, { recursive: true, force: true });
+  });
+
+  let capturedOpts = null;
+  const depOps = [];
+  const depSessions = [];
+  const emittedOps = [];
+  const emittedSessions = [];
+  const manager = new DshManager({
+    loadConfig: () => ({ workspace, host: '127.0.0.1', port: 3080 }),
+    ensurePackagedHarness: async () => 'C:/harness',
+    sourceHarnessStatus: () => ({ present: true, installed: true, built: true, root: 'C:/harness', bin: 'C:/harness/bin.js' }),
+    resolveNodeBin: () => null,
+    ensureGhosttyAssetsInHarness: () => ({ ok: true, roots: ['C:/harness'], detail: 'ok' }),
+    missingDesktopForkPackages: () => [],
+    onPluginOperation: (record) => depOps.push(record),
+    onPlatformSession: (session) => depSessions.push(session),
+    createDesktopHostProcess: (opts) => {
+      capturedOpts = opts;
+      return {
+        pid: 9101,
+        child: makeFakeChild(9101),
+        async start() {
+          return { url: 'http://127.0.0.1:4101/', baseUrl: 'http://127.0.0.1:4101', injections: [], authenticationCookie: 'dsh-desktop-session=abc' };
+        },
+        async stop() {},
+      };
+    },
+    processStartTime: async () => 't-cb',
+    writePidFile: () => {},
+    clearPidFile: () => {},
+  });
+  manager.on('plugin-operation', (record) => emittedOps.push(record));
+  manager.on('platform-session', (session) => emittedSessions.push(session));
+
+  await manager.start();
+  assert.equal(typeof capturedOpts.onPluginOperation, 'function');
+  assert.equal(typeof capturedOpts.onPlatformSession, 'function');
+
+  const opRecord = {
+    runId: 'run-1',
+    transportDropped: 0,
+    operation: { stage: 'install', phase: 'settled', target: '@deepseek-ai/demo', application: 'applied' },
+  };
+  capturedOpts.onPluginOperation(opRecord);
+  assert.deepEqual(emittedOps, [opRecord]);
+  assert.deepEqual(depOps, [opRecord]);
+  assert.ok(manager.logs.some((line) => line.includes('[plugin-operation] install/settled @deepseek-ai/demo (applied)')));
+
+  const sessionObj = { token: 'secret-tok', origin: 'https://platform.deepseek.com', userId: 'u-42' };
+  capturedOpts.onPlatformSession(sessionObj);
+  assert.deepEqual(emittedSessions, [sessionObj]);
+  assert.deepEqual(depSessions, [sessionObj]);
+
+  await manager.stop();
+  assert.equal(emittedSessions[emittedSessions.length - 1], null);
+  assert.equal(depSessions[depSessions.length - 1], null);
+});

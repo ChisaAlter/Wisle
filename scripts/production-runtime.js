@@ -446,14 +446,30 @@ function assertPackagedDesktopHost(harnessDest, pin = null, resolvePackage = res
   }
 }
 
+const DEFAULT_WISLE_DESKTOP_HOST_ENTRY = path.join(__dirname, '..', 'src', 'main', 'wisle-desktop-host.mjs');
+
 const DESKTOP_HOST_LOAD_PROBE = `
+  const fs = require('node:fs');
   const path = require('node:path');
   const { createRequire } = require('node:module');
   const { pathToFileURL } = require('node:url');
   const harnessRoot = process.argv[1];
+  const wrapperEntry = process.argv[2];
   if (!process.versions.electron) throw new Error('expected ELECTRON_RUN_AS_NODE=1 on Electron binary');
-  const hostReq = createRequire(path.join(harnessRoot, 'apps', 'desktop-host', 'package.json'));
-  const bootPkg = hostReq.resolve('@deepseek-ai/dsh-app-boot/package.json');
+  const anchors = [
+    path.join(harnessRoot, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'package.json'),
+    path.join(harnessRoot, 'apps', 'desktop-host', 'package.json'),
+    path.join(harnessRoot, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'),
+    path.join(harnessRoot, 'apps', 'cli', 'package.json'),
+  ].filter((candidate) => fs.existsSync(candidate));
+  if (anchors.length === 0) throw new Error('missing desktop-host/dsh package anchors under harnessRoot');
+  const resolveFromAnchors = (specifier) => {
+    for (const anchor of anchors) {
+      try { return createRequire(anchor).resolve(specifier); } catch { /* try next anchor */ }
+    }
+    throw new Error('unable to resolve ' + specifier);
+  };
+  const bootPkg = resolveFromAnchors('@deepseek-ai/dsh-app-boot/package.json');
   const { requireBuiltin } = createRequire(bootPkg)('node-addon-require-builtin');
   if (!requireBuiltin('internal/modules/esm/loader') || !requireBuiltin('internal/bootstrap/realm')) {
     throw new Error('requireBuiltin failed under --expose-internals');
@@ -462,17 +478,41 @@ const DESKTOP_HOST_LOAD_PROBE = `
     await import(pathToFileURL(path.join(harnessRoot, 'apps', 'desktop-host', 'lib', 'index.js')).href);
     const cliMod = await import(pathToFileURL(path.join(harnessRoot, 'apps', 'desktop-host', 'lib', 'cli.js')).href);
     if (typeof cliMod.runDesktopCli !== 'function') throw new Error('missing runDesktopCli export');
-    const authMod = await import(pathToFileURL(hostReq.resolve('@deepseek-ai/dsh-host-authentication-desktop')).href);
-    if (typeof authMod.apply !== 'function') throw new Error('missing DesktopAuthentication.apply export');
+    const authMod = await import(pathToFileURL(resolveFromAnchors('@deepseek-ai/dsh-host-authentication-desktop')).href);
+    if (typeof authMod.apply !== 'function' && !authMod.DesktopAuthentication) {
+      throw new Error('missing DesktopAuthentication export');
+    }
+    const appBoot = await import(pathToFileURL(resolveFromAnchors('@deepseek-ai/dsh-app-boot')).href);
+    for (const name of ['loadLayeredEnv', 'loadProfileDirectory', 'reportSkippedBundles', 'StartupError']) {
+      if (typeof appBoot[name] !== 'function') throw new Error('missing @deepseek-ai/dsh-app-boot.' + name + ' export');
+    }
+    const profileBoot = await import(pathToFileURL(resolveFromAnchors('@deepseek-ai/dsh/profile-boot')).href);
+    if (typeof profileBoot.runProfile !== 'function') throw new Error('missing @deepseek-ai/dsh/profile-boot.runProfile export');
+    const diagMod = await import(pathToFileURL(resolveFromAnchors('@deepseek-ai/dsh-plugin-manager/diagnostic')).href);
+    if (typeof diagMod.parsePluginOperationRecord !== 'function') {
+      throw new Error('missing @deepseek-ai/dsh-plugin-manager/diagnostic.parsePluginOperationRecord export');
+    }
+    const workspacePathMod = await import(pathToFileURL(resolveFromAnchors('@deepseek-ai/dsh-util-workspace-path')).href);
+    if (typeof workspacePathMod.parseFileAddress !== 'function') {
+      throw new Error('missing @deepseek-ai/dsh-util-workspace-path.parseFileAddress export');
+    }
+    if (!wrapperEntry || !fs.existsSync(wrapperEntry)) {
+      throw new Error('missing wisle-desktop-host.mjs wrapper entry: ' + String(wrapperEntry));
+    }
+    const wrapperMod = await import(pathToFileURL(wrapperEntry).href);
+    for (const name of ['importOfficialHostPackages', 'installHostControls', 'installOperationDiagnostics', 'installPlatformSessionPublisher', 'localDragResource']) {
+      if (typeof wrapperMod[name] !== 'function') throw new Error('missing wisle-desktop-host.mjs.' + name + ' export');
+    }
   })().catch((error) => { console.error(error); process.exitCode = 1; });
 `;
 
 /**
- * Load `@deepseek-ai/dsh-desktop-host` in a real Electron Node-mode subprocess.
+ * Load `@deepseek-ai/dsh-desktop-host`, upstream boot/diagnostic exports, and `wisle-desktop-host.mjs`
+ * in a real Electron Node-mode subprocess.
  * @param {string} harnessDest
  * @param {string} productExe
  * @param {{ platform?: string, arch?: string }} [target]
- * @param {{ spawnSync?: typeof spawnSync, env?: Record<string, string | undefined>, skipIntegrityCheck?: boolean }} [options]
+ * @param {{ spawnSync?: typeof spawnSync, env?: Record<string, string | undefined>, skipIntegrityCheck?: boolean, wrapperEntry?: string }} [options]
  */
 function assertDesktopHostElectronLoad(harnessDest, productExe, target = {}, options = {}) {
   if ((target?.platform && target.platform !== process.platform)
@@ -481,7 +521,8 @@ function assertDesktopHostElectronLoad(harnessDest, productExe, target = {}, opt
   }
   if (!options?.skipIntegrityCheck) assertExecutableIntegrity(productExe);
   const run = options?.spawnSync || spawnSync;
-  const result = run(productExe, ['--expose-internals', '-e', DESKTOP_HOST_LOAD_PROBE, harnessDest], {
+  const wrapperEntry = options?.wrapperEntry || DEFAULT_WISLE_DESKTOP_HOST_ENTRY;
+  const result = run(productExe, ['--expose-internals', '-e', DESKTOP_HOST_LOAD_PROBE, harnessDest, wrapperEntry], {
     cwd: harnessDest,
     encoding: 'utf8',
     stdio: 'pipe',

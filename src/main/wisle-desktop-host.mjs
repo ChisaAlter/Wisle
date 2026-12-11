@@ -3,12 +3,12 @@
  * Communicates with the Electron parent via Node IPC using the official desktop-host protocol.
  */
 
-import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, realpathSync } from 'node:fs';
 import * as nodeModule from 'node:module';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { delimiter, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inspect } from 'node:util';
 
 const require = nodeModule.createRequire(import.meta.url);
@@ -25,17 +25,26 @@ const BASE64URL_SECRET_RE = /^[A-Za-z0-9_-]{43}$/u;
 const MAX_FATAL_DIAGNOSTIC_CHARS = 64 * 1024;
 const MAX_ORIGINAL_ERROR_CHARS = 8 * 1024;
 const MAX_STARTUP_ENTRY_CHARS = 8 * 1024;
+const MAX_PENDING_PLUGIN_OPERATIONS = 32;
+const FILE_DRAG_TIMEOUT_MS = 10_000;
+const FILE_DRAG_CHUNK_BYTES = 64 * 1024;
 
-/** @param {Record<string, unknown>} payload @returns {Promise<void>} */
-function sendIpc(payload) {
+/** @param {Record<string, unknown>} payload @param {boolean} [rejectOnError] @returns {Promise<void>} */
+function sendIpc(payload, rejectOnError = false) {
   const send = process.send;
   if (!process.connected || typeof send !== 'function') {
     return Promise.resolve();
   }
-  return /** @type {Promise<void>} */ (new Promise((resolve) => {
+  return /** @type {Promise<void>} */ (new Promise((resolvePromise, rejectPromise) => {
     /** @type {Function} */ (send).call(process, payload, (/** @type {Error | null} */ error) => {
-      if (error) console.error(error);
-      resolve();
+      if (error) {
+        if (rejectOnError) {
+          rejectPromise(error);
+          return;
+        }
+        console.error(error);
+      }
+      resolvePromise();
     });
   }));
 }
@@ -89,17 +98,32 @@ async function importOfficialHostPackages(harnessRoot) {
     join(harnessRoot, 'apps', 'desktop-host', 'package.json'),
     installAnchor,
   ].filter((candidate) => existsSync(candidate));
-  const [appBoot, profileBoot, authPkg] = await Promise.all([
+  const [appBoot, profileBoot, authPkg, diagnosticPkg, workspacePathPkg] = await Promise.all([
     import(pathToFileURL(resolvePackageEntry(anchors, '@deepseek-ai/dsh-app-boot')).href),
     import(pathToFileURL(resolvePackageEntry(anchors, '@deepseek-ai/dsh/profile-boot')).href),
     import(pathToFileURL(resolvePackageEntry(anchors, '@deepseek-ai/dsh-host-authentication-desktop')).href),
+    import(pathToFileURL(resolvePackageEntry(anchors, '@deepseek-ai/dsh-plugin-manager/diagnostic')).href),
+    import(pathToFileURL(resolvePackageEntry(anchors, '@deepseek-ai/dsh-util-workspace-path')).href),
   ]);
   const DesktopAuthentication = authPkg.DesktopAuthentication
     ?? (typeof authPkg.apply === 'function' ? authPkg : authPkg.default);
   if (!DesktopAuthentication) {
     throw new Error('Loaded @deepseek-ai/dsh-host-authentication-desktop without plugin export');
   }
-  return { installAnchor, appBoot, profileBoot, DesktopAuthentication };
+  if (typeof diagnosticPkg.parsePluginOperationRecord !== 'function') {
+    throw new Error('Loaded @deepseek-ai/dsh-plugin-manager/diagnostic without parsePluginOperationRecord export');
+  }
+  if (typeof workspacePathPkg.parseFileAddress !== 'function') {
+    throw new Error('Loaded @deepseek-ai/dsh-util-workspace-path without parseFileAddress export');
+  }
+  return {
+    installAnchor,
+    appBoot,
+    profileBoot,
+    DesktopAuthentication,
+    parsePluginOperationRecord: diagnosticPkg.parsePluginOperationRecord,
+    parseFileAddress: workspacePathPkg.parseFileAddress,
+  };
 }
 
 /** @param {Record<string, string | undefined>} env */
@@ -173,18 +197,13 @@ function loadTargetProfile(appBoot, installAnchor, bootConfig) {
   return { profileName, loadedProfile };
 }
 
-/** @param {any} ctx */
-function hasActiveDesktopTasks(ctx) {
-  const agents = ctx.get?.('agents');
-  const jobs = ctx.get?.('jobs');
-  if (!agents || !jobs) return null;
-  const liveAgents = agents.list();
-  const active = liveAgents.some((/** @type {any} */ agent) => agent.status === 'running'
+/** @param {any[]} liveAgents @param {any} jobs */
+function hasDesktopActiveTasks(liveAgents, jobs) {
+  return liveAgents.some((/** @type {any} */ agent) => agent.status === 'running'
     || agent.inbox?.nextTurn?.length > 0
     || agent.inbox?.nextStep?.length > 0)
     || [undefined, ...liveAgents].some((/** @type {any} */ agent) => jobs.list(agent?.id)
       .some((/** @type {any} */ job) => job.status === 'running' || job.status === 'stopping'));
-  return { active, liveAgents };
 }
 
 /** @param {any} ctx */
@@ -202,8 +221,8 @@ function installHostControls(ctx) {
     }
     /** @type {() => void} */
     let resolveDone = () => {};
-    const done = /** @type {Promise<void>} */ (new Promise((resolve) => {
-      resolveDone = () => resolve();
+    const done = /** @type {Promise<void>} */ (new Promise((resolvePromise) => {
+      resolveDone = () => resolvePromise();
     }));
     pendingRequests.add(done);
     try { await next(); } finally {
@@ -216,33 +235,171 @@ function installHostControls(ctx) {
     async updateTasks(action) {
       if (stopped) throw new Error('desktop update: Host is stopping');
       if (action === 'unlock') { locked = false; lockGeneration += 1; }
-      const state = hasActiveDesktopTasks(ctx);
-      if (!state) return false;
+      const agents = ctx.get?.('agents');
+      const jobs = ctx.get?.('jobs');
+      if (!agents || !jobs) throw new Error('desktop update: task services are unavailable');
       if (action === 'lock') {
         locked = true;
         const generation = ++lockGeneration;
         await Promise.all(pendingRequests);
         if (stopped) throw new Error('desktop update: Host is stopping');
         if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded');
-        return Boolean(hasActiveDesktopTasks(ctx)?.active);
       }
-      return state.active;
+      return hasDesktopActiveTasks(agents.list(), jobs);
     },
     async quitInspection() {
       if (stopped) throw new Error('desktop quit: Host is stopping');
-      const state = hasActiveDesktopTasks(ctx);
-      if (!state) return { activeTasks: false, scheduledTasks: false };
+      const agents = ctx.get?.('agents');
+      const jobs = ctx.get?.('jobs');
+      if (!agents || !jobs) throw new Error('desktop quit: task services are unavailable');
+      const liveAgents = agents.list();
+      const activeTasks = hasDesktopActiveTasks(liveAgents, jobs);
       let scheduledTasks = false;
-      for (const agent of state.liveAgents) {
+      for (const agent of liveAgents) {
         const activity = await ctx.waterfall?.('workspace/session-activity', { sessionId: agent.id }, () => Promise.resolve([]));
         if (Array.isArray(activity) && activity.some((/** @type {any} */ entry) => entry.kind === 'schedule')) {
           scheduledTasks = true;
           break;
         }
       }
-      return { activeTasks: state.active, scheduledTasks };
+      return { activeTasks, scheduledTasks };
     },
   };
+}
+
+/**
+ * Observe manager operations after Host startup with bounded concurrent IPC deliveries.
+ * @param {any} ctx
+ * @param {(record: unknown) => Promise<void>} send
+ * @param {number} maxPending
+ * @param {string} runId
+ * @param {(value: unknown) => unknown} parsePluginOperationRecord
+ */
+function installOperationDiagnostics(ctx, send, maxPending, runId, parsePluginOperationRecord) {
+  if (!Number.isSafeInteger(maxPending) || maxPending < 1) {
+    throw new RangeError('Invalid diagnostic delivery budget');
+  }
+  const pending = new Set();
+  let dropped = 0;
+  let closed = false;
+  ctx.on?.('plugin-manager/operation', (/** @type {unknown} */ operation) => {
+    if (closed || pending.size >= maxPending) {
+      dropped += 1;
+      return;
+    }
+    const record = parsePluginOperationRecord({ runId, operation, transportDropped: dropped });
+    if (record === undefined) {
+      dropped += 1;
+      return;
+    }
+    const delivery = Promise.resolve().then(async () => {
+      try {
+        await send(record);
+      } catch {
+        dropped += 1; /* IPC failure does not change the management operation. */
+      }
+    });
+    pending.add(delivery);
+    void delivery.then(() => { pending.delete(delivery); });
+  });
+  ctx.effect?.(() => async () => {
+    closed = true;
+    await Promise.allSettled(pending);
+  });
+}
+
+/**
+ * Publish account sessions for each provider lifetime, clearing them on removal or stream termination.
+ * @param {any} ctx
+ * @param {(session: unknown) => void} publish
+ */
+function installPlatformSessionPublisher(ctx, publish) {
+  ctx.inject?.(['deepseekAccount'], (/** @type {any} */ accountCtx) => {
+    const account = accountCtx.deepseekAccount;
+    accountCtx.effect?.(() => {
+      const lifetime = new AbortController();
+      const updates = (async () => {
+        try {
+          for await (const _state of account.watch(lifetime.signal, true)) {
+            if (lifetime.signal.aborted) break;
+            const session = await account.getPlatformSession();
+            if (!lifetime.signal.aborted) publish(session);
+          }
+        } catch {
+          if (!lifetime.signal.aborted) accountCtx.logger?.('desktop-platform')?.warn?.('Account session subscription failed');
+        } finally {
+          if (!lifetime.signal.aborted) publish(null);
+        }
+      })();
+      return async () => {
+        lifetime.abort();
+        publish(null);
+        await updates;
+      };
+    });
+  });
+}
+
+/**
+ * Hash a resolved local file and confirm it did not mutate during reading.
+ * @param {any} fsService
+ * @param {any} target
+ * @param {any} info
+ * @param {AbortSignal} signal
+ */
+async function hashVerifiedLocalFile(fsService, target, info, signal) {
+  const hash = createHash('sha256');
+  let size = 0;
+  while (size < info.size) {
+    signal.throwIfAborted();
+    const data = await fsService.readByteRange(
+      target,
+      { offset: size, length: Math.min(FILE_DRAG_CHUNK_BYTES, info.size - size) },
+      signal,
+    );
+    if (data.length === 0) return null;
+    hash.update(data);
+    size += data.length;
+  }
+  // Even empty files require a read authorization check.
+  if (size === 0) await fsService.readByteRange(target, { offset: 0, length: 1 }, signal);
+  const after = await fsService.stat(target, signal);
+  signal.throwIfAborted();
+  if (after?.version !== info.version || after.size !== size) return null;
+  return { size, sha256: hash.digest('hex') };
+}
+
+/**
+ * Authorize an unmodified local file through the composed filesystem's read operations.
+ * @param {any} ctx
+ * @param {string} address
+ * @param {(address: string) => any} parseFileAddress
+ * @param {AbortSignal} [cancellation]
+ */
+async function localDragResource(ctx, address, parseFileAddress, cancellation) {
+  const resource = parseFileAddress(address);
+  if (resource?.scope !== 'session') throw new Error('File drag requires a Session resource');
+  const fsService = ctx.get?.('fs');
+  const workspaceFiles = ctx.get?.('workspaceFiles');
+  if (fsService === undefined || workspaceFiles === undefined) throw new Error('File access unavailable');
+  const timeout = AbortSignal.timeout(FILE_DRAG_TIMEOUT_MS);
+  const signal = cancellation === undefined ? timeout : AbortSignal.any([cancellation, timeout]);
+  signal.throwIfAborted();
+  const scope = await workspaceFiles.scopeOf(resource.sessionId, signal);
+  if (scope === undefined) throw new Error('File drag Session unavailable');
+  const cwd = scope.workspaceRoot;
+  const entry = await fsService.lstat(resource.path, { cwd }, signal);
+  if (entry?.type !== 'file') return null;
+  const target = await fsService.resolve(resource.path, { cwd, signal });
+  const filePath = fsService.processPath(target);
+  const mapped = fsService.processPathFromHostPath(filePath);
+  if (mapped === undefined) return null;
+  const roundTrip = await fsService.resolve(mapped, { signal });
+  if (roundTrip.targetKey !== target.targetKey) return null;
+  const info = await fsService.stat(target, signal);
+  if (info?.type !== 'file' || info.size === undefined) return null;
+  const verified = await hashVerifiedLocalFile(fsService, target, info, signal);
+  return verified ? { path: filePath, size: verified.size, sha256: verified.sha256 } : null;
 }
 
 /** @param {string} text @param {number} limit @param {string} label */
@@ -250,6 +407,25 @@ function truncateText(text, limit, label) {
   if (text.length <= limit) return text;
   const clipped = text.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, '');
   return `${clipped}\n… (${label} truncated at ${limit} characters)`;
+}
+
+/** @param {Record<string, unknown>} composition @returns {string[]} */
+function formatStartupComposition(composition) {
+  const plugins = Array.isArray(composition.plugins) ? composition.plugins : [];
+  const services = Array.isArray(composition.services) ? composition.services : [];
+  const omittedPlugins = composition.omittedPlugins ?? 0;
+  const omittedServices = composition.omittedServices ?? 0;
+  const sources = [...new Set(plugins.map((/** @type {any} */ plugin) => plugin?.source))];
+  return [
+    '--- startup composition ---',
+    `Omitted plugin rows: ${omittedPlugins}; omitted missing-service observations: ${omittedServices}.`,
+    '--- missing services ---', ...services.map((/** @type {any} */ service) => JSON.stringify(service)),
+    '--- plugin sources (sourceIndex) ---', ...sources.map((source, index) => JSON.stringify({ index, source })),
+    '--- plugins (inactive first) ---', ...plugins.map((/** @type {any} */ entry) => {
+      const { source, ...plugin } = isPlainObject(entry) ? entry : { source: undefined };
+      return JSON.stringify({ ...plugin, sourceIndex: sources.indexOf(source) });
+    }),
+  ];
 }
 
 /** @param {unknown} error @param {any} [StartupError] */
@@ -265,19 +441,11 @@ function formatFatalDiagnostic(error, StartupError) {
     if (typeof StartupError === 'function' && value instanceof StartupError) {
       const se = /** @type {any} */ (value);
       if (se.startup?.configurationPath) sections.push(`Configuration file: ${se.startup.configurationPath}`);
-      const entries = inspect(se.entries, { depth: 6, maxArrayLength: null, maxStringLength: 4096 });
-      sections.push('--- startup entries ---', truncateText(entries, MAX_STARTUP_ENTRY_CHARS, 'startup entries'));
-      if (se.composition) {
-        const { plugins, services, omittedPlugins, omittedServices } = se.composition;
-        const sources = [...new Set(plugins.map((/** @type {any} */ plugin) => plugin.source))];
-        sections.push(
-          '--- startup composition ---',
-          `Omitted plugin rows: ${omittedPlugins}; omitted missing-service observations: ${omittedServices}.`,
-          '--- missing services ---', ...services.map((/** @type {any} */ service) => JSON.stringify(service)),
-          '--- plugin sources (sourceIndex) ---', ...sources.map((source, index) => JSON.stringify({ index, source })),
-          '--- plugins (inactive first) ---', ...plugins.map((/** @type {any} */ { source, ...plugin }) => JSON.stringify({ ...plugin, sourceIndex: sources.indexOf(source) })),
-        );
+      if (se.entries !== undefined) {
+        const entries = inspect(se.entries, { depth: 6, maxArrayLength: null, maxStringLength: 4096 });
+        sections.push('--- startup entries ---', truncateText(entries, MAX_STARTUP_ENTRY_CHARS, 'startup entries'));
       }
+      if (isPlainObject(se.composition)) sections.push(...formatStartupComposition(se.composition));
     }
     visit(value.cause);
     if (value instanceof AggregateError) value.errors.forEach(visit);
@@ -293,11 +461,47 @@ function formatConnectHost(host) {
   return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
 }
 
+/** @param {Record<string, unknown>} message @param {any} state */
+function handleFileDragResourceIpc(message, state) {
+  if (typeof message.requestId !== 'number' || !Number.isSafeInteger(message.requestId)
+    || typeof message.address !== 'string') return;
+  const requestId = message.requestId;
+  const address = message.address;
+  const abort = new AbortController();
+  state.dragReads.set(requestId, abort);
+  const task = (async () => {
+    try {
+      if (state.stopping || !state.runningPromise || typeof state.parseFileAddress !== 'function') {
+        throw new Error('Host stopping');
+      }
+      const { ctx } = await state.runningPromise;
+      if (state.stopping) throw new Error('Host stopping');
+      const resource = await localDragResource(ctx, address, state.parseFileAddress, abort.signal);
+      await sendIpc({ type: 'file-drag-resource', requestId, resource });
+    } catch (error) {
+      if (!abort.signal.aborted) console.error(error);
+      await sendIpc({ type: 'file-drag-resource', requestId, resource: null, error: 'File drag resource unavailable' });
+    } finally {
+      state.dragReads.delete(requestId);
+    }
+  })().catch((error) => { console.error(error); });
+  state.dragTasks.add(task);
+  void task.finally(() => { state.dragTasks.delete(task); });
+}
+
 /** @param {unknown} message @param {any} state @param {() => Promise<void>} stopFn */
 function handleControlIpc(message, state, stopFn) {
   if (!isPlainObject(message) || typeof message.type !== 'string') return;
   if (message.type === 'shutdown') {
     void stopFn();
+    return;
+  }
+  if (message.type === 'file-drag-cancel') {
+    if (typeof message.requestId === 'number') state.dragReads.get(message.requestId)?.abort();
+    return;
+  }
+  if (message.type === 'file-drag-resource') {
+    handleFileDragResourceIpc(message, state);
     return;
   }
   if (message.type === 'quit-inspection' && typeof message.requestId === 'number' && Number.isSafeInteger(message.requestId)) {
@@ -374,14 +578,22 @@ function installMessageRouter(state, stopFn, callbacks) {
   });
 }
 
-/** @param {any} bootConfig @param {string} authSecret @param {any} state */
-async function bootHost(bootConfig, authSecret, state) {
+/** @param {any} bootConfig @param {string} authSecret @param {any} state @param {string} runId */
+async function bootHost(bootConfig, authSecret, state, runId) {
   if (!bootConfig || typeof bootConfig.harnessRoot !== 'string' || !bootConfig.harnessRoot) {
     throw new Error('Missing harnessRoot in wisle-boot-config');
   }
   applyBootEnvironment(bootConfig);
-  const { installAnchor, appBoot, profileBoot, DesktopAuthentication } = await importOfficialHostPackages(bootConfig.harnessRoot);
+  const {
+    installAnchor,
+    appBoot,
+    profileBoot,
+    DesktopAuthentication,
+    parsePluginOperationRecord,
+    parseFileAddress,
+  } = await importOfficialHostPackages(bootConfig.harnessRoot);
   state.startupErrorClass = appBoot.StartupError;
+  state.parseFileAddress = parseFileAddress;
 
   const environment = appBoot.loadLayeredEnv('dsh');
   if (bootConfig.primaryRuntime !== undefined) {
@@ -416,7 +628,17 @@ async function bootHost(bootConfig, authSecret, state) {
 
   const running = await state.runningPromise;
   if (state.stopping || !process.connected) return;
+  installOperationDiagnostics(
+    running.ctx,
+    (record) => sendIpc({ type: 'plugin-operation', record }, true),
+    MAX_PENDING_PLUGIN_OPERATIONS,
+    runId,
+    parsePluginOperationRecord,
+  );
   state.controls = installHostControls(running.ctx);
+  installPlatformSessionPublisher(running.ctx, (session) => {
+    if (process.connected) process.send?.({ type: 'platform-session', session });
+  });
   await running.ctx.plugin(DesktopAuthentication, { readSecret: () => authSecret }).await();
   if (state.stopping || !process.connected) return;
 
@@ -436,16 +658,36 @@ async function bootHost(bootConfig, authSecret, state) {
 
 async function main() {
   const runId = randomUUID();
-  /** @type {{ stopping: boolean, stopPromise: Promise<void> | null, runningPromise: Promise<any> | null, controls: any, startupErrorClass: any }} */
-  const state = { stopping: false, stopPromise: null, runningPromise: null, controls: null, startupErrorClass: null };
+  /**
+   * @type {{
+   *   stopping: boolean,
+   *   stopPromise: Promise<void> | null,
+   *   runningPromise: Promise<any> | null,
+   *   controls: any,
+   *   startupErrorClass: any,
+   *   parseFileAddress: ((address: string) => any) | null,
+   *   dragReads: Map<number, AbortController>,
+   *   dragTasks: Set<Promise<void>>,
+   * }}
+   */
+  const state = {
+    stopping: false,
+    stopPromise: null,
+    runningPromise: null,
+    controls: null,
+    startupErrorClass: null,
+    parseFileAddress: null,
+    dragReads: new Map(),
+    dragTasks: new Set(),
+  };
   /** @type {(v: { authSecret: string, bootConfig: any }) => void} */
   let resolveHandshake = () => {};
   /** @type {(e: Error) => void} */
   let rejectHandshake = () => {};
   /** @type {Promise<{ authSecret: string, bootConfig: any }>} */
-  const handshakeReady = new Promise((resolve, reject) => {
-    resolveHandshake = resolve;
-    rejectHandshake = reject;
+  const handshakeReady = new Promise((resolvePromise, rejectPromise) => {
+    resolveHandshake = resolvePromise;
+    rejectHandshake = rejectPromise;
   });
 
   const stopFn = () => {
@@ -453,6 +695,8 @@ async function main() {
     state.stopping = true;
     state.stopPromise = (async () => {
       rejectHandshake(new Error('Host stopped during startup handshake'));
+      for (const abort of state.dragReads.values()) abort.abort();
+      await Promise.allSettled(state.dragTasks);
       let running;
       try {
         running = state.runningPromise ? await state.runningPromise.catch(() => undefined) : undefined;
@@ -477,7 +721,7 @@ async function main() {
   try {
     const { authSecret, bootConfig } = await handshakeReady;
     if (state.stopping) return;
-    await bootHost(bootConfig, authSecret, state);
+    await bootHost(bootConfig, authSecret, state, runId);
   } catch (error) {
     if (state.stopping) return;
     const message = error instanceof Error ? error.message : String(error);
@@ -489,4 +733,28 @@ async function main() {
   }
 }
 
-void main();
+function isDirectExecution() {
+  if (typeof import.meta.main === 'boolean') return import.meta.main;
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(entry) === fileURLToPath(import.meta.url);
+  }
+}
+
+export {
+  importOfficialHostPackages,
+  hasDesktopActiveTasks,
+  installHostControls,
+  installOperationDiagnostics,
+  installPlatformSessionPublisher,
+  localDragResource,
+  formatFatalDiagnostic,
+  main,
+};
+
+if (isDirectExecution()) {
+  void main();
+}

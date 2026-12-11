@@ -661,6 +661,7 @@ function resolveDshDeps(manager, options) {
     sourceHarnessStatus, resolveDshBin, resolveNpx, resolveNodeBin,
     missingDesktopForkPackages, readPin: defaultReadPin,
     resolvePnpmEntry, desktopInstallToken, taskControlToken, platformToken,
+    onPluginOperation: options.onPluginOperation || null, onPlatformSession: options.onPlatformSession || null,
     createDesktopHostProcess: (/** @type {any} */ opts) => new DesktopHostProcess(opts),
     isReachable: (/** @type {string} */ url, /** @type {any} */ guard) => manager.isReachable(url, guard),
     buildLaunch: manager._defaultBuildLaunch,
@@ -989,27 +990,37 @@ class DshManager extends EventEmitter {
     return { promise, getError: () => pidRecordError };
   }
 
+  _onHostPluginOperation(/** @type {number} */ gen, /** @type {any} */ hostProcess, /** @type {any} */ record) {
+    if (gen !== this.generation || this._hostProcess !== hostProcess) return;
+    const op = record?.operation;
+    if (op && typeof op === 'object') {
+      this.log(`[plugin-operation] ${op.stage || 'unknown'}/${op.phase || 'unknown'}${op.target ? ` ${op.target}` : ''}${op.application ? ` (${op.application})` : ''}`, 'app');
+    }
+    this.emit('plugin-operation', record); this._deps.onPluginOperation?.(record);
+  }
+  _onHostPlatformSession(/** @type {number} */ gen, /** @type {any} */ hostProcess, /** @type {unknown} */ session) {
+    if (gen !== this.generation || this._hostProcess !== hostProcess) return;
+    const next = session ?? null;
+    this.emit('platform-session', next); this._deps.onPlatformSession?.(next);
+  }
   _onHostUnexpectedExit(/** @type {number} */ gen, /** @type {any} */ hostProcess, /** @type {{ code?: number | null, signal?: string | null }} */ info) {
     if (gen !== this.generation || this._hostProcess !== hostProcess) return;
     if (this._hostProcess === hostProcess) this._hostProcess = null;
     if (this.child === hostProcess.child) this.child = null;
     this._clearPidFile();
     this.sessionCookie = '';
+    this.emit('platform-session', null); this._deps.onPlatformSession?.(null);
     if (this.state === 'stopping' || this.state === 'idle' || (this.state === 'error' && this.failure)) return;
     const message = `desktop-host 进程结束（code ${info.code ?? 'null'}, signal ${info.signal || 'none'}）`;
-    this.error = message;
-    this.log(message, 'error');
+    this.error = message; this.log(message, 'error');
     this.setState('error', { error: message, failure: failureRecord('runtime', message, info.code ?? null, info.signal ?? null) });
   }
-
   async _handleDesktopHostError(/** @type {any} */ error, /** @type {() => boolean} */ isCurrent, /** @type {any} */ hostProcess, /** @type {any} */ spawnedChild) {
     await hostProcess?.stop(false).catch(() => { /* cleanup after host startup abort */ });
     if (this._hostProcess === hostProcess) this._hostProcess = null;
     if (this.child === spawnedChild) this.child = null;
     this._clearPidFile();
-    if (!isCurrent()) {
-      throw error && error.code === 'DSH_CANCELLED' ? error : cancelledError();
-    }
+    if (!isCurrent()) throw error && error.code === 'DSH_CANCELLED' ? error : cancelledError();
     if (!this.failure) {
       const message = formatHostFailureMessage(error);
       this.error = message;
@@ -1020,40 +1031,31 @@ class DshManager extends EventEmitter {
     }
     throw error;
   }
-
   async _startDesktopHost(/** @type {{ gen: number, isCurrent: () => boolean, config: any, options: any, launch: any }} */ { gen, isCurrent, config, options, launch }) {
     const env = this._prepareStartEnv(config, options, launch);
     if (!isCurrent()) throw cancelledError();
-    /** @type {any} */ let hostProcess = null;
-    /** @type {any} */ let spawnedChild = null;
+    /** @type {any} */ let hostProcess = null; /** @type {any} */ let spawnedChild = null;
     const safeRoot = () => { try { return harnessRoot(); } catch { return ''; } };
     try {
       hostProcess = this._deps.createDesktopHostProcess(buildDesktopHostOptions({
-        launch, config, options, env, harnessRootFallback: launch.harnessRoot || safeRoot(),
-        pnpmEntry: this._deps.resolvePnpmEntry(),
+        launch, config, options, env, harnessRootFallback: launch.harnessRoot || safeRoot(), pnpmEntry: this._deps.resolvePnpmEntry(),
         internalSecrets: { DSH_DESKTOP_INSTALL_TOKEN: this._deps.desktopInstallToken(), DSHD_TASK_CONTROL_TOKEN: this._deps.taskControlToken(), DSHD_PLATFORM_TOKEN: this._deps.platformToken() },
-        onLog: (line) => this.log(line, 'dsh'),
-        onExit: (info) => this._onHostUnexpectedExit(gen, hostProcess, info),
+        onLog: (line) => this.log(line, 'dsh'), onExit: (info) => this._onHostUnexpectedExit(gen, hostProcess, info),
+        onPluginOperation: (record) => this._onHostPluginOperation(gen, hostProcess, record), onPlatformSession: (session) => this._onHostPlatformSession(gen, hostProcess, session),
       }));
       this._hostProcess = hostProcess;
       const startPromise = hostProcess.start();
-      spawnedChild = hostProcess.child || null;
-      this.child = spawnedChild;
+      spawnedChild = hostProcess.child || null; this.child = spawnedChild;
       const pidTracker = this._trackSpawnedPid(spawnedChild, launch.port, false, isCurrent);
       const ready = await startPromise;
       await pidTracker.promise;
       if (pidTracker.getError()) throw pidTracker.getError();
       if (!isCurrent()) throw cancelledError();
-      this.sessionCookie = ready.authenticationCookie || '';
-      this.injections = Array.isArray(ready.injections) ? ready.injections : [];
-      this.webReady = true;
-      this.setState('ready', { baseUrl: ready.baseUrl, attached: false, failure: null });
-      this._pruneStaleCompileCacheOnce();
-      this.log(`Web UI 就绪 ${ready.baseUrl}`);
+      this.sessionCookie = ready.authenticationCookie || ''; this.injections = Array.isArray(ready.injections) ? ready.injections : [];
+      this.webReady = true; this.setState('ready', { baseUrl: ready.baseUrl, attached: false, failure: null });
+      this._pruneStaleCompileCacheOnce(); this.log(`Web UI 就绪 ${ready.baseUrl}`);
       return ready.baseUrl;
-    } catch (error) {
-      return this._handleDesktopHostError(error, isCurrent, hostProcess, spawnedChild);
-    }
+    } catch (error) { return this._handleDesktopHostError(error, isCurrent, hostProcess, spawnedChild); }
   }
 
   async _startChildLaunch(/** @type {{ gen: number, isCurrent: () => boolean, config: any, options: any, launch: any, expectedUrl: string }} */ { gen, isCurrent, config, options, launch, expectedUrl }) {
@@ -1282,10 +1284,8 @@ class DshManager extends EventEmitter {
     this._hostProcess = null;
     if (this.child === child) this.child = null;
     this._clearPidFile();
-    this.baseUrl = '';
-    this.webReady = false;
-    this.sessionCookie = '';
-    this.injections = [];
+    this.baseUrl = ''; this.webReady = false; this.sessionCookie = ''; this.injections = [];
+    this.emit('platform-session', null); this._deps.onPlatformSession?.(null);
     if (this.state !== 'idle') this.setState('idle', { error: '', failure: null });
   }
   async restart() { await this.stop(); await this._sleep(50); return this.start(); }

@@ -25,6 +25,7 @@ const { resolveDesktopNodeBinDir } = require('./pnpm-runtime');
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 const POST_SHUTDOWN_EXIT_GRACE_MS = 2_000;
 const CONTROL_REQUEST_TIMEOUT_MS = 5_000;
+const FILE_DRAG_REQUEST_TIMEOUT_MS = 15_000;
 const MAX_OUTPUT_LINES = 80;
 const BASE64URL_SECRET_RE = /^[A-Za-z0-9_-]{43}$/u;
 
@@ -239,19 +240,24 @@ function attachLineCapture(stream, level, lines, onLog) {
   });
 }
 
+/** @param {unknown} value */
+function isValidLocalDragResource(value) {
+  return isPlainObject(value) && typeof value.path === 'string' && typeof value.sha256 === 'string'
+    && typeof value.size === 'number' && Number.isSafeInteger(value.size) && value.size >= 0;
+}
+
 /** Validates an incoming IPC control response payload. @param {Record<string, unknown>} message */
 function parseControlReply(message) {
   if (typeof message.requestId !== 'number' || !Number.isSafeInteger(message.requestId)) return null;
-  if (message.type === 'update-tasks') {
-    if (typeof message.active !== 'boolean') return null;
-    if (message.error !== undefined && typeof message.error !== 'string') return null;
-    return { requestId: message.requestId, payload: message };
-  }
+  if (message.error !== undefined && typeof message.error !== 'string') return null;
+  if (message.type === 'update-tasks') return typeof message.active === 'boolean' ? { requestId: message.requestId, payload: message } : null;
   if (message.type === 'quit-inspection') {
-    if (typeof message.activeTasks !== 'boolean'
-      || typeof message.scheduledTasks !== 'boolean') return null;
-    if (message.error !== undefined && typeof message.error !== 'string') return null;
-    return { requestId: message.requestId, payload: message };
+    return typeof message.activeTasks === 'boolean' && typeof message.scheduledTasks === 'boolean'
+      ? { requestId: message.requestId, payload: message } : null;
+  }
+  if (message.type === 'file-drag-resource') {
+    return message.resource === null || isValidLocalDragResource(message.resource)
+      ? { requestId: message.requestId, payload: message } : null;
   }
   return null;
 }
@@ -547,39 +553,55 @@ class DesktopHostProcess extends EventEmitter {
 
   /**
    * @param {{ type: string, [key: string]: unknown }} payload
-   * @returns {Promise<any>}
+   * @param {{ timeoutMs?: number, signal?: AbortSignal, onAbort?: (requestId: number) => void }} [requestOptions]
+   * @returns {Promise<any> & { requestId?: number }}
    */
-  _sendControlRequest(payload) {
+  _sendControlRequest(payload, requestOptions) {
     const child = this.child;
-    if (!child || !child.connected || this._stopping) {
-      return Promise.reject(new Error('Desktop host IPC channel is closed'));
-    }
+    if (!child || !child.connected || this._stopping) return Promise.reject(new Error('Desktop host IPC channel is closed'));
     const requestId = this._nextRequestId++;
-    return new Promise((resolve, reject) => {
+    const timeoutMs = Number(requestOptions?.timeoutMs) > 0 ? Number(requestOptions?.timeoutMs) : CONTROL_REQUEST_TIMEOUT_MS;
+    const signal = requestOptions?.signal;
+    /** @type {Promise<any> & { requestId?: number }} */
+    const promise = new Promise((resolve, reject) => {
+      const onAbort = signal ? () => { requestOptions?.onAbort?.(requestId); } : null;
+      const cleanup = () => { if (signal && onAbort) signal.removeEventListener('abort', onAbort); };
       const timer = setTimeout(() => {
-        this._pendingRequests.delete(requestId);
+        cleanup(); this._pendingRequests.delete(requestId);
         reject(new Error(`Desktop host request ${payload.type} timed out`));
-      }, CONTROL_REQUEST_TIMEOUT_MS);
+      }, timeoutMs);
       timer.unref?.();
-      this._pendingRequests.set(requestId, { resolve, reject, timer });
-      try {
-        child.send({ ...payload, requestId });
-      } catch (error) {
-        clearTimeout(timer);
-        this._pendingRequests.delete(requestId);
-        reject(error);
+      this._pendingRequests.set(requestId, {
+        resolve: (/** @type {unknown} */ v) => { cleanup(); resolve(v); },
+        reject: (/** @type {unknown} */ e) => { cleanup(); reject(e); },
+        timer,
+      });
+      if (signal && onAbort) { if (signal.aborted) onAbort(); else signal.addEventListener('abort', onAbort, { once: true }); }
+      try { child.send({ ...payload, requestId }); } catch (error) {
+        cleanup(); clearTimeout(timer); this._pendingRequests.delete(requestId); reject(error);
       }
     });
+    promise.requestId = requestId;
+    return promise;
   }
 
   /** @param {'inspect' | 'lock' | 'unlock'} action */
-  updateTasks(action) {
-    return this._sendControlRequest({ type: 'update-tasks', action });
-  }
+  updateTasks(action) { return this._sendControlRequest({ type: 'update-tasks', action }); }
 
   /** Inspect whether active or scheduled tasks would be interrupted on quit. */
-  inspectQuit() {
-    return this._sendControlRequest({ type: 'quit-inspection' });
+  inspectQuit() { return this._sendControlRequest({ type: 'quit-inspection' }); }
+
+  /** Authorize and hash a session-scoped local file for native drag-out. @param {string} address @param {{ signal?: AbortSignal }} [options] */
+  requestFileDragResource(address, options) {
+    return this._sendControlRequest({ type: 'file-drag-resource', address }, {
+      timeoutMs: FILE_DRAG_REQUEST_TIMEOUT_MS, signal: options?.signal, onAbort: (requestId) => { this.cancelFileDrag(requestId); },
+    });
+  }
+
+  /** Abort an in-flight `file-drag-resource` read on the Host. @param {number} requestId */
+  cancelFileDrag(requestId) {
+    if (!Number.isSafeInteger(requestId) || !this.child || !this.child.connected || this._stopping) return false;
+    try { this.child.send({ type: 'file-drag-cancel', requestId }); return true; } catch { return false; }
   }
 
   /**
@@ -676,6 +698,8 @@ function waitWithTimeout(promise, ms) {
  *   internalSecrets: Record<string, string>,
  *   onLog: (line: string, level: 'info' | 'error') => void,
  *   onExit: (info: { code: number | null, signal: string | null, output: string }) => void,
+ *   onPluginOperation?: (record: unknown) => void,
+ *   onPlatformSession?: (session: unknown) => void,
  * }} params
  */
 function buildDesktopHostOptions(params) {
@@ -703,6 +727,8 @@ function buildDesktopHostOptions(params) {
     env: params.env,
     onLog: params.onLog,
     onExit: params.onExit,
+    ...(params.onPluginOperation ? { onPluginOperation: params.onPluginOperation } : {}),
+    ...(params.onPlatformSession ? { onPlatformSession: params.onPlatformSession } : {}),
   };
 }
 

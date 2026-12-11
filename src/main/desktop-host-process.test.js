@@ -20,6 +20,7 @@ const {
   resolveWisleDesktopHostEntry,
   resolveDshAnchors,
   formatHostFailureMessage,
+  buildDesktopHostOptions,
   missingDesktopForkPackages,
 } = require('./desktop-host-process');
 
@@ -41,7 +42,14 @@ function writeFakeForkPackage(pkgDir, pkg) {
   }));
 }
 
-function writeStubHarnessPackages(root, { layout, recordFile, secretJsUrl, forceStartupError = false }) {
+function writeStubHarnessPackages(root, {
+  layout,
+  recordFile,
+  secretJsUrl,
+  forceStartupError = false,
+  missingTaskServices = false,
+  enableProtocolFixtures = false,
+}) {
   const pkgRoot = path.join(root, 'node_modules', '@deepseek-ai');
   fs.mkdirSync(pkgRoot, { recursive: true });
 
@@ -94,6 +102,37 @@ export function apply(ctx, config) {
 }
 `);
 
+  const pluginManagerDir = path.join(pkgRoot, 'dsh-plugin-manager');
+  fs.mkdirSync(pluginManagerDir, { recursive: true });
+  fs.writeFileSync(path.join(pluginManagerDir, 'package.json'), JSON.stringify({
+    name: '@deepseek-ai/dsh-plugin-manager',
+    type: 'module',
+    exports: { './diagnostic': './diagnostic.js' },
+  }));
+  fs.writeFileSync(path.join(pluginManagerDir, 'diagnostic.js'), `
+export function parsePluginOperationRecord(value) {
+  if (!value || typeof value !== 'object' || typeof value.runId !== 'string' || !value.operation) return undefined;
+  return { runId: value.runId, operation: value.operation, transportDropped: value.transportDropped ?? 0 };
+}
+`);
+
+  const workspacePathDir = path.join(pkgRoot, 'dsh-util-workspace-path');
+  fs.mkdirSync(workspacePathDir, { recursive: true });
+  fs.writeFileSync(path.join(workspacePathDir, 'package.json'), JSON.stringify({
+    name: '@deepseek-ai/dsh-util-workspace-path',
+    type: 'module',
+    exports: { '.': './index.js' },
+  }));
+  fs.writeFileSync(path.join(workspacePathDir, 'index.js'), `
+export function parseFileAddress(address) {
+  if (typeof address !== 'string' || !address.startsWith('session://')) return undefined;
+  const rest = address.slice('session://'.length);
+  const slash = rest.indexOf('/');
+  if (slash <= 0) return undefined;
+  return { scope: 'session', sessionId: rest.slice(0, slash), path: rest.slice(slash + 1) };
+}
+`);
+
   const dshDir = layout === 'packaged'
     ? path.join(pkgRoot, 'dsh')
     : path.join(root, 'apps', 'cli');
@@ -105,8 +144,9 @@ export function apply(ctx, config) {
   }));
   fs.writeFileSync(path.join(dshDir, 'lib', 'bin.js'), 'export default {};\n');
   fs.writeFileSync(path.join(dshDir, 'lib', 'profile-boot.js'), `
-import { writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
 const require = createRequire(${JSON.stringify(secretJsUrl)});
 const { internalSecret } = require(${JSON.stringify(secretJsUrl)});
 
@@ -142,19 +182,101 @@ export async function runProfile(options) {
     electronRunAsNode: process.env.ELECTRON_RUN_AS_NODE,
   }));
   let currentStatus = 'running';
+  const listeners = new Map();
+  const effectDisposers = [];
+  const emitEvent = (name, ...args) => {
+    for (const fn of listeners.get(name) || []) fn(...args);
+  };
+  const fsService = {
+    async lstat(rel, { cwd }) {
+      const full = resolve(cwd, rel);
+      const st = statSync(full);
+      return { type: st.isFile() ? 'file' : 'dir' };
+    },
+    async resolve(rel, { cwd = process.cwd() } = {}) {
+      const full = resolve(cwd, rel);
+      return { targetKey: full, full };
+    },
+    processPath(target) { return target.full; },
+    processPathFromHostPath(p) { return p; },
+    async stat(target) {
+      const st = statSync(target.full);
+      return { type: st.isFile() ? 'file' : 'dir', size: st.size, version: String(st.mtimeMs) };
+    },
+    async readByteRange(target, { offset, length }, signal) {
+      if (target.full.endsWith('slow.txt')) {
+        await new Promise((res, rej) => {
+          const timer = setTimeout(res, 10_000);
+          signal?.addEventListener('abort', () => { clearTimeout(timer); rej(new Error('aborted')); }, { once: true });
+        });
+      }
+      const buf = readFileSync(target.full);
+      return buf.subarray(offset, offset + length);
+    },
+  };
+  const workspaceFiles = {
+    async scopeOf(sessionId) {
+      if (sessionId !== 'sess-1') return undefined;
+      return { workspaceRoot: process.cwd() };
+    },
+  };
   const ctx = {
     _authReader: null,
     get(name) {
+      if (${missingTaskServices ? 'true' : 'false'}) {
+        if (name === 'agents' || name === 'jobs') return undefined;
+      }
       if (name === 'agents') return { list: () => [{ id: 'agent-1', status: currentStatus, inbox: { nextTurn: [], nextStep: [] } }] };
       if (name === 'jobs') return { list: () => [] };
+      if (name === 'fs') return fsService;
+      if (name === 'workspaceFiles') return workspaceFiles;
       return undefined;
     },
-    effect() {},
-    on() {},
+    effect(fn) {
+      const disposer = fn();
+      if (typeof disposer === 'function') effectDisposers.push(disposer);
+    },
+    on(name, fn) {
+      if (!listeners.has(name)) listeners.set(name, []);
+      listeners.get(name).push(fn);
+    },
+    inject(deps, cb) {
+      if (!${enableProtocolFixtures ? 'true' : 'false'}) return;
+      if (Array.isArray(deps) && deps.includes('deepseekAccount')) {
+        const accountCtx = {
+          deepseekAccount: {
+            async *watch(signal) {
+              yield { status: 'signed-in' };
+              await new Promise((res) => {
+                if (signal.aborted) { res(); return; }
+                signal.addEventListener('abort', () => res(), { once: true });
+              });
+            },
+            async getPlatformSession() {
+              return { token: 'plat-tok-123', origin: 'https://platform.deepseek.com', userId: 'u-1' };
+            },
+          },
+          effect: ctx.effect,
+          logger: () => ({ warn() {} }),
+        };
+        cb(accountCtx);
+      }
+    },
     async waterfall() { return [{ kind: 'schedule' }]; },
     plugin(pluginObj, cfg) {
       const fn = typeof pluginObj === 'function' ? pluginObj : pluginObj.apply;
       fn(ctx, cfg);
+      if (${enableProtocolFixtures ? 'true' : 'false'}) {
+        setTimeout(() => {
+          emitEvent('plugin-manager/operation', {
+            id: 'op-1',
+            stage: 'install',
+            phase: 'settled',
+            target: '@deepseek-ai/demo',
+            application: 'applied',
+          });
+        }, 10);
+      }
       return { await: async () => undefined };
     },
     connection: {
@@ -177,6 +299,9 @@ export async function runProfile(options) {
     shutdown: {
       async shutdown() {
         currentStatus = 'stopped';
+        for (const disposer of effectDisposers.splice(0)) {
+          await disposer();
+        }
       },
     },
   };
@@ -191,6 +316,8 @@ export async function runProfile(options) {
         '@deepseek-ai/dsh': '*',
         '@deepseek-ai/dsh-app-boot': '*',
         '@deepseek-ai/dsh-host-authentication-desktop': '*',
+        '@deepseek-ai/dsh-plugin-manager': '*',
+        '@deepseek-ai/dsh-util-workspace-path': '*',
       },
     }));
   } else {
@@ -201,6 +328,8 @@ export async function runProfile(options) {
         '@deepseek-ai/dsh': '*',
         '@deepseek-ai/dsh-app-boot': '*',
         '@deepseek-ai/dsh-host-authentication-desktop': '*',
+        '@deepseek-ai/dsh-plugin-manager': '*',
+        '@deepseek-ai/dsh-util-workspace-path': '*',
       },
     }));
   }
@@ -574,4 +703,129 @@ test('applyHarnessCookieToSession compatibility: DesktopHostProcess cookie match
   assert.equal(captured[0].value, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno');
   await manager.stop();
   assert.equal(manager.sessionCookie, '');
+});
+
+test('wisle-desktop-host.mjs fails closed when agents/jobs services are unavailable', async (t) => {
+  const dir = makeTempDir('wisle-fail-closed-');
+  const workspace = path.join(dir, 'ws');
+  const home = path.join(dir, 'dsh-home');
+  const harnessPkg = path.join(dir, 'harness-pkg');
+  const reportFile = path.join(dir, 'boot-report.json');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const secretJsPath = path.join(__dirname, '..', 'shared', 'secret.js');
+  writeStubHarnessPackages(harnessPkg, {
+    layout: 'packaged',
+    recordFile: reportFile,
+    secretJsUrl: secretJsPath,
+    missingTaskServices: true,
+  });
+
+  const host = new DesktopHostProcess({
+    harnessRoot: harnessPkg,
+    workspace,
+    profile: 'web',
+    host: '127.0.0.1',
+    port: 43210,
+    dshHome: home,
+    nodeExecutable: process.execPath,
+  });
+
+  await host.start();
+  const inspectReply = await host.updateTasks('inspect');
+  assert.equal(inspectReply.active, true);
+  assert.match(inspectReply.error, /desktop update: task services are unavailable/);
+
+  const lockReply = await host.updateTasks('lock');
+  assert.equal(lockReply.active, true);
+  assert.match(lockReply.error, /desktop update: task services are unavailable/);
+
+  const quitReply = await host.inspectQuit();
+  assert.equal(quitReply.activeTasks, true);
+  assert.equal(quitReply.scheduledTasks, false);
+  assert.match(quitReply.error, /desktop quit: task services are unavailable/);
+
+  await host.stop(true);
+});
+
+test('wisle-desktop-host.mjs and DesktopHostProcess handle plugin-operation, platform-session, and file-drag protocols end-to-end', async (t) => {
+  const { createHash } = require('node:crypto');
+  const dir = makeTempDir('wisle-protocols-');
+  const workspace = path.join(dir, 'ws');
+  const home = path.join(dir, 'dsh-home');
+  const harnessPkg = path.join(dir, 'harness-pkg');
+  const reportFile = path.join(dir, 'boot-report.json');
+  fs.mkdirSync(workspace, { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  const sampleFile = path.join(workspace, 'hello.txt');
+  const slowFile = path.join(workspace, 'slow.txt');
+  fs.writeFileSync(sampleFile, 'hello wisle drag\n');
+  fs.writeFileSync(slowFile, 'slow content\n');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  const secretJsPath = path.join(__dirname, '..', 'shared', 'secret.js');
+  writeStubHarnessPackages(harnessPkg, {
+    layout: 'packaged',
+    recordFile: reportFile,
+    secretJsUrl: secretJsPath,
+    enableProtocolFixtures: true,
+  });
+
+  const pluginOps = [];
+  const platformSessions = [];
+  const builtOpts = buildDesktopHostOptions({
+    launch: { harnessRoot: harnessPkg, host: '127.0.0.1', port: 43210 },
+    config: { workspace },
+    options: { profile: 'web' },
+    env: { DSH_HOME: home },
+    harnessRootFallback: harnessPkg,
+    pnpmEntry: null,
+    internalSecrets: {},
+    onLog: () => {},
+    onExit: () => {},
+    onPluginOperation: (record) => pluginOps.push(record),
+    onPlatformSession: (session) => platformSessions.push(session),
+  });
+  assert.equal(typeof builtOpts.onPluginOperation, 'function');
+  assert.equal(typeof builtOpts.onPlatformSession, 'function');
+
+  const host = new DesktopHostProcess({
+    ...builtOpts,
+    nodeExecutable: process.execPath,
+  });
+
+  await host.start();
+  const waitUntil = async (pred, timeoutMs = 2000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (pred()) return;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    throw new Error('Timed out waiting for host IPC event');
+  };
+  await waitUntil(() => pluginOps.length >= 1 && platformSessions.some((s) => s && s.token === 'plat-tok-123'));
+  assert.equal(pluginOps[0].operation.target, '@deepseek-ai/demo');
+  assert.equal(pluginOps[0].transportDropped, 0);
+  assert.equal(typeof pluginOps[0].runId, 'string');
+  assert.equal(platformSessions[0].token, 'plat-tok-123');
+
+  const expectedHash = createHash('sha256').update('hello wisle drag\n').digest('hex');
+  const dragReply = await host.requestFileDragResource('session://sess-1/hello.txt');
+  assert.equal(dragReply.error, undefined);
+  assert.equal(fs.realpathSync(dragReply.resource.path), fs.realpathSync(sampleFile));
+  assert.equal(dragReply.resource.size, Buffer.byteLength('hello wisle drag\n'));
+  assert.equal(dragReply.resource.sha256, expectedHash);
+
+  const slowReq = host.requestFileDragResource('session://sess-1/slow.txt');
+  assert.equal(typeof slowReq.requestId, 'number');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(host.cancelFileDrag(slowReq.requestId), true);
+  const cancelledReply = await slowReq;
+  assert.equal(cancelledReply.resource, null);
+  assert.match(cancelledReply.error, /unavailable/i);
+
+  await host.stop(true);
+  assert.equal(platformSessions[platformSessions.length - 1], null);
 });

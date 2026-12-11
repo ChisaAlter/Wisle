@@ -1800,7 +1800,12 @@ module.exports = async function afterPack(context) {
   );
   assertHarnessRuntime(harnessDest, pin, target.platform, target.arch);
   assertPackagedDesktopHost(harnessDest, pin, resolvePackageFrom);
-  assertDesktopHostElectronLoad(harnessDest, productExe, target);
+  const packagedHostWrapper = path.join(resources, 'app.asar.unpacked', 'src', 'main', 'wisle-desktop-host.mjs');
+  assertDesktopHostElectronLoad(harnessDest, productExe, target, {
+    wrapperEntry: fs.existsSync(packagedHostWrapper)
+      ? packagedHostWrapper
+      : path.join(projectDir, 'src', 'main', 'wisle-desktop-host.mjs'),
+  });
   assertVendoredPluginRuntimeDeps(resources, 'dsh-project');
   require('../src/main/desktop-plugin-runtime').resolveHarnessPeerDirectories(harnessDest, JSON.parse(fs.readFileSync(path.join(resources, 'vendor', 'dsh-project', 'package.json'), 'utf8')), { label: 'Project' });
   assertVendoredPluginRuntimeDeps(resources, 'dsh-whale');
