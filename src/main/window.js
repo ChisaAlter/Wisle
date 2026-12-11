@@ -26,6 +26,7 @@ const { isSoftwareGpu } = require('./gpu-tier');
 const { applyHarnessCookieToSession, launchTokenFromUrl, loadUrlAfterRedeem } = require('./harness-browser-auth');
 const { createForegroundPolicy } = require('./foreground');
 const { getMinimalMode } = require('./render-mode');
+const { clampWindowToDisplays, presentWindow, watchDisplayChanges } = require('./window-geometry-guard');
 const {
   getMainWindow,
   setMainWindow,
@@ -609,8 +610,9 @@ function bindHarnessWindowLifecycle(win) {
     syncWindowMaterialForSystemTransparency,
     windowsAcrylicSupported,
   });
-  const relayoutOnMetricsChange = () => {
+  const relayoutOnDisplayChange = () => {
     if (!win.isDestroyed()) {
+      clampWindowToDisplays(win, screen);
       relayout();
       // A display/session reconfiguration can leave a transparent
       // window's layered surface compositing opaque-black; invalidate
@@ -619,14 +621,13 @@ function bindHarnessWindowLifecycle(win) {
       try { harnessView?.webContents.invalidate(); } catch { /* A display change can race a closed Harness renderer. */ }
     }
   };
-  const hasDisplayMetrics = Boolean(screen && typeof screen.on === 'function');
-  if (hasDisplayMetrics) screen.on('display-metrics-changed', relayoutOnMetricsChange);
+  const unwatchDisplayChanges = watchDisplayChanges(screen, relayoutOnDisplayChange);
   const { powerMonitor } = require('electron');
   const resumeRendering = powerMonitor && typeof powerMonitor.on === 'function' ? () => {
     if (harnessView && !harnessView.webContents.isDestroyed()) {
       harnessView.webContents.send('shell:render-resume');
     }
-    relayoutOnMetricsChange();
+    relayoutOnDisplayChange();
   } : null;
   if (resumeRendering) {
     for (const eventName of ['resume', 'unlock-screen']) powerMonitor.on(eventName, resumeRendering);
@@ -634,7 +635,7 @@ function bindHarnessWindowLifecycle(win) {
   win.once('closed', () => {
     if (throttleTimer) { clearTimeout(throttleTimer); throttleTimer = null; }
     cleanupTransparency();
-    if (hasDisplayMetrics) screen.removeListener('display-metrics-changed', relayoutOnMetricsChange);
+    unwatchDisplayChanges();
     if (resumeRendering) {
       for (const eventName of ['resume', 'unlock-screen']) powerMonitor.removeListener(eventName, resumeRendering);
     }
@@ -730,8 +731,7 @@ function showHarness(baseUrl, options = {}) {
 function showMain({ activate = true } = {}) {
   const win = getMainWindow();
   if (!win) return null;
-  if (activate) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
-  else win.showInactive();
+  presentWindow(win, { activate });
   return win;
 }
 
@@ -798,6 +798,9 @@ function isLauncherLoaded(win) {
 function createLauncherWindow() {
   if (launcherWindow && !launcherWindow.isDestroyed()) {
     return launcherWindow;
+  }
+  if (typeof app !== 'undefined' && app && typeof app.isReady === 'function' && !app.isReady()) {
+    throw new Error('createLauncherWindow() cannot be called before Electron app is ready');
   }
   const minimalMode = typeof getMinimalMode === 'function' && Boolean(getMinimalMode());
   launcherWindow = new BrowserWindow({
@@ -878,8 +881,7 @@ function showLauncher({ activate = true } = {}) {
     }));
   return ready.then(() => {
     if (win.isDestroyed()) return win;
-    if (activate) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
-    else win.showInactive();
+    presentWindow(win, { activate });
     return win;
   });
 }
