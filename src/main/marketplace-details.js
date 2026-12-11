@@ -3,6 +3,12 @@
 const { getMarketplacePlugin, readBodyCapped } = require('./marketplace-catalog');
 const { githubIdentity } = require('./marketplace-spec');
 const { isValidPackageName } = require('../host/install-dsh-plugin-client');
+const {
+  DESKTOP_API_VERSION,
+  checkDesktopApiCompatibility,
+  validateDesktopManifest,
+} = require('../shared/desktop-capabilities');
+const { firstPartyToolNames } = require('../shared/model-tool-effects');
 const cache = new Map();
 const pending = new Map();
 
@@ -28,7 +34,18 @@ async function getMarketplaceDetails(id, options = {}) {
   if (pending.size >= 4) throw new Error('详情请求过多，请稍后重试');
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const request = (async () => {
-    const value = { ok: true, partial: false, readme: '', version: '', requirements: [] };
+    const value = {
+      ok: true,
+      partial: false,
+      readme: '',
+      version: '',
+      requirements: /** @type {string[]} */ ([]),
+      hostDesktopApiVersion: DESKTOP_API_VERSION,
+      desktopApiVersion: '',
+      desktopCompatibility: 'unknown',
+      capabilities: /** @type {string[]} */ ([]),
+      toolEffects: /** @type {Record<string, unknown>} */ ({}),
+    };
     const repository = githubIdentity(plugin.installSpec).split('#path:')[0]
       || `${plugin.owner}/${plugin.repo.split('#')[0]}`;
     const jobs = [];
@@ -45,6 +62,15 @@ async function getMarketplaceDetails(id, options = {}) {
           if (typeof manifest.engines?.dsh === 'string') value.requirements.push(`dsh: ${manifest.engines.dsh.slice(0, 256)}`);
           for (const [name, range] of Object.entries(manifest.peerDependencies || {}).slice(0, 100)) {
             if (name.startsWith('@deepseek-ai/') && typeof range === 'string') value.requirements.push(`${name}: ${range.slice(0, 256)}`);
+          }
+          const validated = validateDesktopManifest(manifest, { reservedToolNames: firstPartyToolNames() });
+          if (validated.ok && validated.manifest) {
+            value.desktopApiVersion = validated.manifest.desktopApiVersion;
+            value.desktopCompatibility = validated.manifest.desktopApiVersion
+              ? checkDesktopApiCompatibility(validated.manifest.desktopApiVersion)
+              : 'unknown';
+            value.capabilities = validated.manifest.capabilities;
+            value.toolEffects = validated.manifest.toolEffects;
           }
         }).catch(() => { value.partial = true; }));
     }

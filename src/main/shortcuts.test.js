@@ -337,5 +337,64 @@ test('shortcuts IPC handles null getView/getWindow, empty getOrigin, and port-pr
   await assert.rejects(() => getHandler({ sender: contents, senderFrame: contents.mainFrame }, DEFINITIONS, null), /rejected sender/);
   contents.mainFrame.url = 'http://127.0.0.1:4180/chat';
   await getHandler({ sender: contents, senderFrame: contents.mainFrame }, DEFINITIONS, null);
-  await closeHandler({ sender: contents, senderFrame: contents.mainFrame }, 0);
+  await closeHandler({ sender: contents, senderFrame: contents.mainFrame }, '0');
 });
+
+test('matchesMenuKey suppresses native menu accelerators by character on non-QWERTY layouts and rebound bindings', async (t) => {
+  const { service, ipc, event, contents, inputEvent } = await createService(t, { platform: 'macos' });
+  t.after(() => service.dispose());
+  service.attach({ webContents: contents });
+  const defs = [
+    { id: 'page.close', defaults: { 'desktop:macos': { code: 'KeyW', modifiers: ['primary'] } } },
+    { id: 'settings.open', defaults: { 'desktop:macos': { code: 'Comma', modifiers: ['primary'] } } },
+    { id: 'workspace.add', defaults: { 'desktop:macos': { code: 'KeyO', modifiers: ['primary'] } } },
+  ];
+  const snapshot = await ipc.handlers.get(CHANNELS.get)(event, defs, null);
+
+  // AZERTY layout: physical KeyZ emits 'w' with Meta; code differs from KeyW, but character matches menu accelerator.
+  contents.emit('before-input-event', inputEvent(), keydown('KeyZ', { key: 'w', meta: true }));
+  assert.equal(contents.ignoredMenuShortcuts, true);
+
+  // Single-character punctuation accelerator (Command+,) matched by character on non-QWERTY physical key.
+  contents.emit('before-input-event', inputEvent(), keydown('KeyM', { key: ',', meta: true }));
+  assert.equal(contents.ignoredMenuShortcuts, true);
+
+  // Non-matching character or wrong modifier does not suppress menu shortcuts.
+  contents.emit('before-input-event', inputEvent(), keydown('KeyZ', { key: 'z', meta: true }));
+  assert.equal(contents.ignoredMenuShortcuts, false);
+  contents.emit('before-input-event', inputEvent(), keydown('KeyZ', { key: 'w', control: true }));
+  assert.equal(contents.ignoredMenuShortcuts, false);
+
+  // Rebinding workspace.add to Digit2 updates menuBindings so character '2' is suppressed and old 'o' is not.
+  const saved = await ipc.handlers.get(CHANNELS.edit)(
+    event,
+    { type: 'set', id: 'workspace.add', binding: { code: 'Digit2', modifiers: ['primary'] } },
+    snapshot.revision,
+  );
+  assert.equal(saved.status, 'saved');
+  contents.emit('before-input-event', inputEvent(), keydown('KeyX', { key: '2', meta: true }));
+  assert.equal(contents.ignoredMenuShortcuts, true);
+  contents.emit('before-input-event', inputEvent(), keydown('KeyX', { key: 'o', meta: true }));
+  assert.equal(contents.ignoredMenuShortcuts, false);
+});
+
+test('isInputBlocked reflects focused Harness window recording and overlay state only', async (t) => {
+  const { service, ipc, event, win, overlay } = await createService(t, { platform: 'macos' });
+  t.after(() => service.dispose());
+  await ipc.handlers.get(CHANNELS.get)(event, DEFINITIONS, null);
+  assert.equal(service.isInputBlocked(), false);
+
+  ipc.handlers.get(CHANNELS.recording)(event, true);
+  assert.equal(service.isInputBlocked(), true);
+  win.isFocused = () => false;
+  assert.equal(service.isInputBlocked(), false);
+
+  win.isFocused = () => true;
+  ipc.handlers.get(CHANNELS.recording)(event, false);
+  assert.equal(service.isInputBlocked(), false);
+  overlay.blocked = true;
+  assert.equal(service.isInputBlocked(), true);
+  overlay.blocked = false;
+  assert.equal(service.isInputBlocked(), false);
+});
+

@@ -36,6 +36,26 @@ export function isTerminalDrawerShortcut(
   return event.key === "`" || event.code === "Backquote";
 }
 
+/**
+ * True for Ctrl+Shift+M — the non-destructive focus-escape chord that moves
+ * keyboard focus out of the terminal textarea without closing the drawer or
+ * sending bytes to the PTY.
+ * @param event - keydown event.
+ * @returns true when the focus-escape chord fired.
+ */
+export function isTerminalFocusEscapeShortcut(event: ShortcutEventLike): boolean {
+  if (event.type !== undefined && event.type !== "keydown") {
+    return false;
+  }
+  return (
+    event.ctrlKey &&
+    event.shiftKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    event.key.toLowerCase() === "m"
+  );
+}
+
 function normalizeEventKey(key: string): string {
   const normalized = key.toLowerCase();
   if (normalized === "esc") return "escape";

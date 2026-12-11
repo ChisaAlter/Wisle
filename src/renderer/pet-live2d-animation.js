@@ -217,6 +217,9 @@ function tickPhysics(now) {
   }
 }
 
+/** @type {string | null | undefined} */
+let lastRigStillName = undefined;
+
 // Per-frame driver: cross-fade, sprite physics (dangle/squash/hops/tumble),
 // particles, and the action FSM — feed, come-here, timed stills, sleep.
 let stillAnimatingNow = false;
@@ -246,10 +249,15 @@ function finishStillTick(now, landP, throwP, hasTransientMotion, isKinetic, curB
 function tickStill(now) {
   const dt = 0.05;
   // Rig states redraw the character in different shapes at the same anchor
-  // (sleep rotates her horizontal, pick-up jumps to the cursor). Request a
-  // dirty-rect repaint whenever the state switches so the previous ink clears.
-  if (stillCtl.name !== tickStill._rigName) {
-    tickStill._rigName = stillCtl.name;
+  // (sleep rotates her horizontal, pick-up jumps to the cursor). A state
+  // change leaves the old pose's ink outside the new draw box — force the
+  // next paint's full-canvas sweep and request a repaint so it can't linger.
+  if (lastRigStillName === undefined) {
+    lastRigStillName = stillCtl.name;
+  } else if (stillCtl.name !== lastRigStillName) {
+    lastRigStillName = stillCtl.name;
+    needsFullClear = true;
+    lastFullClear = 0;
     requestFrame();
   }
   stillCtl.alpha += (stillCtl.target - stillCtl.alpha) * Math.min(dt * STILL_FADE, 1);

@@ -28,25 +28,9 @@ test('a missing or destroyed Harness view fails instead of falling back to boot'
   await rejected;
 });
 
-test('smoke rejects upstream welcome instead of automatically skipping it', async () => {
-  for (const ready of [false, true]) {
-    const harness = { isDestroyed: () => false };
-    await assert.rejects(waitForHarnessContents(
-      () => ready ? harness : null, {}, 1000,
-      () => ({ isDestroyed: () => false, executeJavaScript: () => assert.fail('must not click skip') }),
-    ), /Unexpected welcome window/);
-  }
-});
-
-test('a destroyed welcome window does not block direct entry', async () => {
-  const harness = { isDestroyed: () => false };
-  assert.equal(await waitForHarnessContents(() => harness, {}, 1000,
-    () => ({ isDestroyed: () => true })), harness);
-});
-
 test('a recorded desktop startup failure is reported immediately instead of waiting for a view', async () => {
   await assert.rejects(waitForHarnessContents(
     () => assert.fail('must not wait on a rejected desktop start'), {}, 300_000,
-    () => null, () => '安装包缺少 Office 运行时',
+    () => '安装包缺少 Office 运行时',
   ), /Desktop startup failed: 安装包缺少 Office 运行时/);
 });

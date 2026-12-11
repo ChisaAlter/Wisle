@@ -16,6 +16,7 @@ const {
   pruneStaleCompileCaches,
 } = require('./child-spawn-env');
 const { setDesktopDshHome, clearDesktopDshHome } = require('./dsh-home');
+const { DEFAULT_MARKETPLACE_CATALOG_URL } = require('./marketplace-catalog-config');
 const {
   setCachedLoginShellEnvironment,
   resetLoginShellEnvironmentCache,
@@ -50,7 +51,24 @@ test('childSpawnEnv 强制桌面 DSH_HOME 并清掉 Electron 启动变量', () =
   assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
   assert.equal(env.ELECTRON_NO_ASAR, undefined);
   assert.equal(env.npm_config_update_notifier, 'false');
-  assert.equal(env.DSHD_PLUGIN_MARKET_INDEX, 'https://realguan.github.io/dsh-plugin-market/dsh-index.json');
+  assert.equal(env.DSHD_PLUGIN_MARKET_INDEX, DEFAULT_MARKETPLACE_CATALOG_URL);
+});
+
+test('childSpawnEnv 遵循统一插件目录环境变量覆盖', () => {
+  const fromDesktopOverride = childSpawnEnv({}, {
+    baseEnv: {
+      DSHD_MARKETPLACE_REGISTRY_URL: 'https://mirror.example.com/plugins.json',
+      DSHD_PLUGIN_MARKET_INDEX: 'https://legacy.example.com/index.json',
+    },
+  });
+  assert.equal(fromDesktopOverride.DSHD_PLUGIN_MARKET_INDEX, 'https://mirror.example.com/plugins.json');
+
+  const fromWebOverride = childSpawnEnv({}, {
+    baseEnv: {
+      DSHD_PLUGIN_MARKET_INDEX: 'https://web-mirror.example.com/index.json',
+    },
+  });
+  assert.equal(fromWebOverride.DSHD_PLUGIN_MARKET_INDEX, 'https://web-mirror.example.com/index.json');
 });
 
 test('scrubBuildChildEnv strips cloud tokens, API keys, secrets, and Electron vars while preserving build paths', () => {
@@ -223,7 +241,7 @@ test('pruneStaleCompileCaches 异步清理旧版本目录并保留当前版本',
 
 test('dsh-cli-runner 常驻服务主动 flushCompileCache，在强杀后仍保留非空编译缓存', async (t) => {
   const runnerSrc = fs.readFileSync(path.join(__dirname, '..', 'main', 'dsh-cli-runner.mjs'), 'utf8');
-  assert.match(runnerSrc, /flushCompileCache/);
+  assert.match(runnerSrc, /scheduleCompileCacheFlush|flushCompileCache/);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-flush-cache-'));
   const cacheDir = path.join(root, 'cache');
   const modFile = path.join(root, 'resident-mod.mjs');

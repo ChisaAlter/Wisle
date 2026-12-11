@@ -59,35 +59,6 @@
         ]
       }
     },
-    "src/renderer/welcome": {
-      "kind": "hashed",
-      "origin": "Mirror of the vendored apps/desktop welcome page: renderer statics plus the tsdown lib/welcome build (docs/decisions/implemented/bug-fix/2026-09-29-welcome-resource-closure.md). Must stay in sync on upstream sync",
-      "rebuildCommand": "build vendor/deepseek-harness apps/desktop (tsdown emits lib/welcome) and mirror lib/welcome plus renderer/{welcome.css,assets} into src/renderer",
-      "hashed": {
-        "sources": [
-          "vendor/deepseek-harness/apps/desktop/renderer",
-          "vendor/deepseek-harness/apps/desktop/src",
-          "vendor/deepseek-harness/apps/desktop/package.json",
-          "vendor/deepseek-harness/apps/desktop/tsdown.config.ts",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/gradient-shadow-text.css",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/brand-font.css",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/montserrat-regular.woff2",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/montserrat-light.woff2",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/montserrat-medium.woff2",
-          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/Montserrat-OFL.txt",
-          "vendor/deepseek-harness/pnpm-lock.yaml"
-        ],
-        "artifacts": [
-          "src/renderer/welcome",
-          "src/renderer/welcome-layout.css",
-          "src/renderer/assets/welcome-brand.svg",
-          "src/renderer/assets/window-material.css"
-        ],
-        "sourceHash": "54dd7a789df6790d83ea5eadc3522a7f55e2154aab2d2dac64fa5701f7dd1993",
-        "artifactHash": "5318338d796f7132abb5d7556a176ac836c01ddc11d6d8c65656e362afbcf66a"
-      }
-    },
     "dsh-acp/lib/vendor": {
       "kind": "hashed",
       "origin": "esbuild bundles of the pinned t3tools ACP server snapshot plus a desktop tar-selection patch (dsh-acp/tools/runtime-build). Rebuild needs that directory's installed node_modules",
@@ -214,6 +185,28 @@
           "build/uninstallerSidebar.bmp"
         ],
         "artifactHash": "23436cd98f7053ffab92fdb30f8890ffa2f97106884d5e8703444a51584c55c9"
+      }
+    },
+    "token-mirrors": {
+      "kind": "rebuild",
+      "origin": "Deterministic token mirrors generated from vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css and scripts/token-mirrors.config.json (scripts/generate-token-mirrors.mjs)",
+      "rebuildCommand": "npm run generate:tokens",
+      "rebuild": {
+        "inputs": [
+          "scripts/generate-token-mirrors.mjs",
+          "scripts/token-mirrors.config.json",
+          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css"
+        ],
+        "commands": [
+          [
+            "scripts/generate-token-mirrors.mjs"
+          ]
+        ],
+        "outputs": [
+          "src/shared/dsh-webui-tokens.css",
+          "mobile/web/tokens.css",
+          "src/whale-ui/genui/client/artifact/standalone-theme.ts"
+        ]
       }
     }
   }

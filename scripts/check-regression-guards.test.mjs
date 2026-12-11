@@ -251,6 +251,34 @@ test('design invariants guard blocks boot token leaks, parallel palette, fw 650,
   assert.match(out, /mobile\/web\/index\.html: forbidden --boot-\* token/);
 });
 
+test('focus-ring outline guard rejects bare outline: none/0 without :focus-visible in CSS and HTML', (t) => {
+  const clean = makeFixture(t, {
+    'src/renderer/sample.css': [
+      '.ok1:focus:not(:focus-visible) { outline: none; }',
+      '.ok1:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); }',
+      '.ok2:focus { outline: none; }',
+      '.ok2:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); }',
+      '.box:focus-within .inner:focus { outline: none; }',
+      '.delegated-btn:focus-visible { outline: none; }',
+      '.row:has(> .delegated-btn:focus-visible) { outline: 2px solid var(--dsw-focus-ring-color); }',
+    ].join('\n'),
+    'src/renderer/pet.html': '<style>.field:focus:not(:focus-visible) { outline: none; } .field:focus-visible { outline: 2px solid blue; }</style>\n',
+  });
+  assert.deepEqual(collect(clean), []);
+
+  const bad = makeFixture(t, {
+    'src/renderer/sample.css': '.bad-none { outline: none; }\n.bad-zero { outline: 0; }\n.bad-fv:focus-visible { outline: none; }\n',
+    'src/renderer/pet.html': '<style>#chat textarea { outline: none; }</style>\n',
+    'vendor/dsh-whale/src/client/styles/bots.css': '.dsh-bots-inline-rename { outline: none; }\n',
+  });
+  const out = collect(bad).join('\n');
+  assert.match(out, /sample\.css: forbidden bare outline: none\/0 on "\.bad-none"/);
+  assert.match(out, /sample\.css: forbidden bare outline: none\/0 on "\.bad-zero"/);
+  assert.match(out, /sample\.css: forbidden bare outline: none\/0 on "\.bad-fv:focus-visible"/);
+  assert.match(out, /pet\.html: forbidden bare outline: none\/0 on "#chat textarea"/);
+  assert.match(out, /bots\.css: forbidden bare outline: none\/0 on "\.dsh-bots-inline-rename"/);
+});
+
 test('retired HTTP RemoteGateway guard rejects resurrected files, legacy URL, and RemoteGateway instantiation', (t) => {
   const bad = makeFixture(t, {
     'src/main/remote.js': 'module.exports = {};\n',
@@ -365,9 +393,13 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
   const root = makeFixture(t, {
     'scripts/check-regression-guards.mjs': readFileSync(join(scriptsDir, 'check-regression-guards.mjs'), 'utf8'),
     'scripts/verify-md-links.mjs': readFileSync(join(scriptsDir, 'verify-md-links.mjs'), 'utf8'),
+    'scripts/lib/css-outline-guard.mjs': readFileSync(join(scriptsDir, 'lib/css-outline-guard.mjs'), 'utf8'),
     'scripts/lib/gate.mjs': readFileSync(join(scriptsDir, 'lib/gate.mjs'), 'utf8'),
     'scripts/lib/layer-boundary-cycles.mjs': readFileSync(join(scriptsDir, 'lib/layer-boundary-cycles.mjs'), 'utf8'),
     'scripts/lib/node-version.mjs': readFileSync(join(scriptsDir, 'lib/node-version.mjs'), 'utf8'),
+    'scripts/lib/plugin-test-manifest.mjs': readFileSync(join(scriptsDir, 'lib/plugin-test-manifest.mjs'), 'utf8'),
+    'scripts/lib/bundled-plugin-tests-guard.mjs': readFileSync(join(scriptsDir, 'lib/bundled-plugin-tests-guard.mjs'), 'utf8'),
+    'scripts/lib/vendor-fork-guards.mjs': readFileSync(join(scriptsDir, 'lib/vendor-fork-guards.mjs'), 'utf8'),
     '.nvmrc': '24.22.3\n',
     'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
     'AGENTS.md': '# Wisle\n',
@@ -379,6 +411,96 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     encoding: 'utf8',
   });
   assert.match(out, /check-regression-guards: ok/);
+});
+
+test('verifyVendorForks reads vendor/harness-upstream.json#npm, fails if missing, and validates NON_BEHAVIORAL_UPSTREAM_DIFFS', (t) => {
+  const okRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{"name":"dsh"}\n',
+    'vendor/harness-upstream.json': '{"repo":"r","ref":"v1","sha":"0000000000000000000000000000000000000000","npm":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+      "  NON_BEHAVIORAL_UPSTREAM_DIFFS: [{ file: 'pnpm-lock.yaml', reason: 'Lockfile' }],",
+      '  assertDesktopForks: (_root, npm) => {',
+      "    if (npm !== '0.2.3-alpha.2') throw new Error('wrong npm: ' + npm);",
+      '  },',
+      '  assertUpstreamDiffCoverage: () => ({ skipped: false, checked: 0 }),',
+      '};',
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(okRoot), []);
+
+  const missingNpmRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{"name":"dsh"}\n',
+    'vendor/harness-upstream.json': '{"repo":"r","ref":"v1","sha":"0000000000000000000000000000000000000000"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+      '  assertDesktopForks: () => {},',
+      '};',
+    ].join('\n'),
+  });
+  assert.match(collect(missingNpmRoot).join('\n'), /pin is missing npm/);
+
+  const badWaiverRoot = makeFixture(t, {
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+      "  NON_BEHAVIORAL_UPSTREAM_DIFFS: [{ file: 'pnpm-lock.yaml', reason: '' }],",
+      '};',
+    ].join('\n'),
+  });
+  assert.match(collect(badWaiverRoot).join('\n'), /must include a non-empty reason/);
+});
+
+test('bundled plugin test coverage guard rejects unmapped plugins and uncovered test files', (t) => {
+  const pkg = (extraVendorFilters) => JSON.stringify({
+    build: {
+      extraResources: [
+        { from: 'vendor', to: 'vendor', filter: extraVendorFilters },
+      ],
+    },
+  });
+
+  const ok = makeFixture(t, {
+    'package.json': pkg(['dsh-project/**', 'dsh-shared/**']),
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+    'vendor/dsh-project/tests/sample.test.mjs': 'export {};\n',
+    'vendor/dsh-shared/lib/index.js': 'export {};\n',
+  });
+  assert.deepEqual(collect(ok), []);
+
+  const unmappedPlugin = makeFixture(t, {
+    'package.json': pkg(['dsh-new-plugin/**']),
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+    'vendor/dsh-new-plugin/tests/feature.test.mjs': 'export {};\n',
+  });
+  assert.match(
+    collect(unmappedPlugin).join('\n'),
+    /vendor\/dsh-new-plugin: shipped bundled plugin has 1 test file\(s\) but is not mapped/,
+  );
+
+  const uncoveredTestFile = makeFixture(t, {
+    'package.json': pkg(['dsh-project/**']),
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+    'vendor/dsh-project/lib/unmapped.test.js': 'export {};\n',
+  });
+  assert.match(
+    collect(uncoveredTestFile).join('\n'),
+    /vendor\/dsh-project\/lib\/unmapped\.test\.js: bundled plugin test file is not covered/,
+  );
 });
 
 test('cross-layer cycle detector flags synthetic cross-layer SCCs while allowing intra-layer cycles', (t) => {

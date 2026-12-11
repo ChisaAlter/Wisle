@@ -39,7 +39,9 @@ function tempDir() {
 test('contract rows are well-formed and unique per (channel, kind)', () => {
   const seen = new Set();
   const kinds = new Set(['invoke', 'send', 'event']);
+  const errorModes = new Set(['result', 'reject', 'nullable']);
   const surfaces = new Set(Object.values(IPC_SURFACES));
+  let invokeCount = 0;
   for (const row of IPC_CONTRACT) {
     assert.equal(typeof row.channel, 'string', 'channel name required');
     assert.ok(row.channel.length > 0, 'channel name required');
@@ -51,11 +53,67 @@ test('contract rows are well-formed and unique per (channel, kind)', () => {
     const key = `${row.channel}#${row.kind}`;
     assert.ok(!seen.has(key), `duplicate contract row ${key}`);
     seen.add(key);
+    if (row.kind === 'invoke') {
+      invokeCount += 1;
+      assert.ok(errorModes.has(row.errorMode), `${row.channel}: invoke rows need valid errorMode`);
+    } else {
+      assert.equal(row.errorMode, undefined, `${row.channel}: non-invoke rows must not declare errorMode`);
+    }
     if (row.kind !== 'event' && row.pending !== true && row.transport !== 'webContents') {
       assert.equal(typeof row.validate, 'function', `${row.channel}: incoming rows need validate`);
     }
     if (row.authorize !== undefined) {
       assert.equal(row.authorize, 'channel-owned', `${row.channel}: bad authorize marker`);
+    }
+  }
+  assert.ok(invokeCount >= 231, `expected at least 231 invoke rows to declare errorMode, got ${invokeCount}`);
+
+  const contractSrc = fs.readFileSync(path.join(__dirname, 'ipc-contract.js'), 'utf8');
+  assert.doesNotMatch(contractSrc, /\b(?:firstArg|firstTwoArgs|firstThreeArgs)\b/,
+    'ipc-contract.js must not use pass-through validator helpers');
+});
+
+test('all 11 former pass-through channels reject invalid argument types at the ipc-register boundary', (t) => {
+  const { createRegisterIpc } = require('../main/ipc-register');
+  const handlers = new Map();
+  const listeners = new Map();
+  const register = createRegisterIpc({
+    handle(channel, fn) { handlers.set(channel, fn); },
+    on(channel, fn) { listeners.set(channel, fn); },
+  });
+  const warned = [];
+  t.mock.method(console, 'warn', (...args) => warned.push(args));
+
+  const cases = [
+    { channel: 'shell:update-center-command', kind: 'invoke', badArgs: [[123], [''], ['check', {}], ['check', 42], ['check', null], ['check', []]] },
+    { channel: 'shell:shortcuts-edit', kind: 'invoke', badArgs: [['not-an-obj', 'rev-1'], [{}, 123]] },
+    { channel: 'shell:shortcuts-close-window', kind: 'invoke', badArgs: [[123], [null]] },
+    { channel: 'dsh-platform:bounds', kind: 'invoke', badArgs: [['bad'], [null], [[]]] },
+    { channel: 'dsh-update-dialog:respond', kind: 'invoke', badArgs: [['1', 0], [1, '0'], [1, 0, 42]] },
+    { channel: 'shell:pet-drag-commit', kind: 'invoke', badArgs: [['bad'], [42], [[]]] },
+    { channel: 'shell:native-theme', kind: 'send', badArgs: [[123], ['neon'], [{}]] },
+    { channel: 'shell:shortcuts-recording', kind: 'invoke', badArgs: [['true'], [1], [null]] },
+    { channel: 'shell:browser-acquire', kind: 'invoke', badArgs: [[123], [''], [{}]] },
+    { channel: 'shell:browser-release', kind: 'invoke', badArgs: [[123], [null], [{}]] },
+    { channel: 'dsh-platform:open', kind: 'invoke', badArgs: [[123, {}], ['usage', 'bad']] },
+  ];
+
+  for (const { channel, kind, badArgs } of cases) {
+    let handlerRan = 0;
+    register({
+      channel,
+      authorize: () => 'auth-token',
+      handler: () => { handlerRan += 1; },
+    });
+    for (const args of badArgs) {
+      if (kind === 'invoke') {
+        assert.throws(() => handlers.get(channel)({}, ...args), /expected /, `${channel} should reject ${JSON.stringify(args)}`);
+      } else {
+        const before = warned.length;
+        listeners.get(channel)({}, ...args);
+        assert.equal(warned.length, before + 1, `${channel} should drop & warn for ${JSON.stringify(args)}`);
+      }
+      assert.equal(handlerRan, 0, `${channel} handler must not run for invalid args ${JSON.stringify(args)}`);
     }
   }
 });
@@ -97,7 +155,6 @@ function electronStub() {
   return {
     ipcMain: { handle() {}, handleOnce() {}, on() {}, once() {}, removeHandler() {} },
     BrowserWindow: FakeWindow,
-    BrowserView: class {},
     WebContentsView: class {},
     Menu: { buildFromTemplate: () => ({ popup() {} }) },
     nativeTheme: { on() {}, off() {}, removeListener() {}, themeSource: 'system', shouldUseDarkColors: false },
@@ -191,16 +248,6 @@ test('main-process registrations equal the contract invoke/send rows', (t) => {
       surfaces: () => [],
     })],
     ['../main/update-dialog', (m) => new m.ShellConfirmDialog('preload.js', 'file:///d.html', { create() {} })],
-    // Mounts synchronously before its first await (register calls precede
-    // `await window.loadFile`).
-    ['../main/welcome-window', (m) => { void m.openWelcomeWindow({ id: 'zh-CN' }, {
-      takeNotice: async () => {},
-      startSignIn: async () => ({}),
-      cancelSignIn: async () => {},
-      copySignInLink: async () => '',
-      saveApiKey: async () => ({}),
-      skip: async () => {},
-    }); }],
     ['../main/preview-file-window', (m) => m.createFilePreviewWindowController({
       ipcMain: { handle() {} },
       workspacePreview: { fileUrl: async () => ({ ok: true, url: 'file:///x' }) },
@@ -311,7 +358,6 @@ const PRELOAD_SURFACE = Object.freeze({
   'platform.js': IPC_SURFACES.PLATFORM,
   'update-center.js': IPC_SURFACES.UPDATE_CENTER,
   'update-dialog.js': IPC_SURFACES.UPDATE_DIALOG,
-  'welcome.js': IPC_SURFACES.WELCOME,
   'magpie-shell.js': IPC_SURFACES.MAGPIE_SHELL,
   'file-preview.js': IPC_SURFACES.FILE_PREVIEW,
   'approval-popup.js': IPC_SURFACES.APPROVAL_POPUP,

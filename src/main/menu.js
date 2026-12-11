@@ -1,4 +1,4 @@
-const { Menu, shell, app, webContents } = require('electron');
+const { BrowserWindow, Menu, shell, app, webContents } = require('electron');
 const { openHarnessSettings, openMarketplace } = require('./window');
 const { loadConfig } = require('./config');
 const { formatDesktopMessage } = require('./desktop-locale');
@@ -104,7 +104,15 @@ function buildMenu({
           click: () => { openHarnessSettings('skills'); },
         },
         { type: 'separator' },
-        isMac ? { role: 'close', label: messages.menuCloseWindow } : { role: 'quit', label: messages.quit },
+        isMac
+          ? {
+            label: messages.menuCloseWindow,
+            ...commandItem('page.close', 'Command+W', () => {
+              if (shortcuts?.isInputBlocked?.()) return;
+              BrowserWindow.getFocusedWindow()?.close();
+            }),
+          }
+          : { role: 'quit', label: messages.quit },
       ],
     },
     ...(isMac ? [{
@@ -119,12 +127,27 @@ function buildMenu({
           },
         },
         { type: 'separator' },
-        { role: 'cut' }, { role: 'copy' }, { role: 'paste' },
-        { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'pasteAndMatchStyle', accelerator: 'Shift+Command+V' },
+        { role: 'pasteAndMatchStyle', accelerator: 'Option+Shift+Command+V', visible: false, acceleratorWorksWhenHidden: true },
+        { role: 'delete' },
+        { role: 'selectAll' },
         { type: 'separator' },
+        {
+          label: messages.substitutionsMenu,
+          submenu: [
+            { role: 'showSubstitutions' },
+            { type: 'separator' },
+            { role: 'toggleSmartQuotes' },
+            { role: 'toggleSmartDashes' },
+            { role: 'toggleTextReplacement' },
+          ],
+        },
         { label: messages.speechMenu, submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
       ],
-    }] : []),
+    }] : [{ role: 'editMenu', label: messages.edit }]),
     {
       label: messages.menuRun,
       submenu: [

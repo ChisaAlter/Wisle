@@ -19,7 +19,16 @@
   line-height: 28px;
   font-weight: 500;
   color: var(--dsw-alias-label-primary);
+  border-radius: var(--dsw-radius-xs, 4px);
+}
+
+.title:focus:not(:focus-visible) {
   outline: none;
+}
+
+.title:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
 }
 
 .body {

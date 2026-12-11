@@ -751,6 +751,9 @@ const WAVE5_FORK_FILE_MARKERS = [
   { file: 'packages/interaction/user-questions/src/index.ts', includes: ['isOwnerOnlyBlockingIntent'] },
   { file: 'packages/interaction/user-questions/src/projection.ts', includes: ['questionIntentSchema'] },
   { file: 'scripts/build.ts', includes: ['cleanStaleHostBundleChunks'] },
+  // Unified shared focus-ring tokens and :focus-visible styling in upstream-owned desktop welcome and onboarding CSS.
+  { file: 'apps/desktop/renderer/welcome.css', includes: ['--dsw-focus-ring-width: 2px;', '--dsw-focus-ring-color:', '.key-field input:focus-visible', '.actions button:focus-visible'] },
+  { file: 'packages/client/ui-settings-models/src/client/OnboardingModal.module.css', includes: ['.title:focus:not(:focus-visible)', '.title:focus-visible'] },
   // WCAG 2.2 SC 2.5.8 shared target-size tokens and ::before hit-area expansion.
   { file: 'packages/client/ui-theme/src/styles/base.css', includes: ['--dsw-target-size-min: 24px;', '--dsw-target-size-touch: 44px;'] },
   { file: 'packages/client/ui-user-terminal/src/client/TerminalWorkspace.module.css', includes: ['.sessionClose::before', 'min-width: var(--dsw-target-size-min);', 'min-height: var(--dsw-target-size-min);'] },

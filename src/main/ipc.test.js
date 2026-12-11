@@ -744,20 +744,20 @@ test('shell:git-branch-list resolves the guard failure payload when the handler 
   });
   try {
     const result = await ipc.invoke('shell:git-branch-list', harnessEvent(), '/work');
-    assert.deepEqual(result, { ok: false, message: 'registry walk exploded' });
+    assert.deepEqual(result, { ok: false, code: 'GIT_IPC_ERROR', message: 'registry walk exploded' });
   } finally {
     ipc.restore();
   }
 });
 
-test('batch marketplace IPC restarts exactly once after committed writes, even with partial failures', async () => {
+test('batch marketplace IPC defers Harness restart after committed writes, even with partial failures', async () => {
   for (const ok of [true, false]) {
     const ipc = loadIpc({ batchResult: { ok, changed: true, results: [{ id: 'a', ok: true }, { id: 'b', ok }] } });
     try {
       const result = await ipc.invoke('shell:update-marketplace-plugins', harnessEvent(), ['a', 'b']);
-      assert.equal(ipc.startHarness(), 1);
+      assert.equal(ipc.startHarness(), 0);
       assert.equal(result.ok, ok);
-      assert.equal(result.harnessStarted, true);
+      assert.equal(result.restartPending, true);
     } finally { ipc.restore(); }
   }
 });
@@ -948,7 +948,7 @@ test('shell:live2d-pet-settings reports unavailable without a pet manager', asyn
   const ipc = loadIpc({ getLive2dPet: () => null });
   try {
     const res = await ipc.invoke('shell:live2d-pet-settings', harnessEvent(), { patch: { scale: 1.4 } });
-    assert.deepEqual(res, { ok: false, reason: 'unavailable' });
+    assert.deepEqual(res, { ok: false, code: 'unavailable', message: 'unavailable', reason: 'unavailable' });
   } finally {
     ipc.restore();
   }
@@ -981,7 +981,7 @@ test('shell:install-marketplace-plugin passes allowBuilds token and onProgress o
     assert.deepEqual(opts.allowBuilds, ['pkg']);
     assert.equal(opts.token, 'secret-token');
     assert.equal(typeof opts.onProgress, 'function');
-    assert.equal(ipc.startHarness(), 1);
+    assert.equal(ipc.startHarness(), 0);
     opts.onProgress({ phase: 'start', line: 'installing' });
     assert.deepEqual(progress.at(-1), {
       channel: 'shell:plugin-progress',
@@ -1024,7 +1024,7 @@ test('shell:install-marketplace-plugin does not restart harness for needsAllowBu
   }
 });
 
-test('shell:install-marketplace-plugin keeps ok when startHarness throws', async () => {
+test('shell:install-marketplace-plugin defers restart by default and keeps ok when explicit reload throws', async () => {
   const ipc = loadIpc({
     installResult: { ok: true, spec: 'dsh-loop' },
     startHarness: async () => {
@@ -1038,15 +1038,18 @@ test('shell:install-marketplace-plugin keeps ok when startHarness throws', async
       'owner/name',
     );
     assert.equal(result.ok, true);
-    assert.equal(result.harnessStarted, false);
-    assert.match(String(result.error), /web profile/);
+    assert.equal(result.restartPending, true);
+    assert.equal(ipc.startHarness(), 0);
+    const reloaded = await ipc.invoke('shell:reload-harness', harnessEvent());
+    assert.equal(reloaded.ok, true);
+    assert.equal(reloaded.harnessStarted, false);
     assert.equal(ipc.startHarness(), 1);
   } finally {
     ipc.restore();
   }
 });
 
-test('shell:uninstall-plugin keeps ok when startHarness throws', async () => {
+test('shell:uninstall-plugin defers restart until shell:reload-harness is invoked', async () => {
   const ipc = loadIpc({
     startHarness: async () => {
       throw new Error('spawn failed');
@@ -1055,9 +1058,8 @@ test('shell:uninstall-plugin keeps ok when startHarness throws', async () => {
   try {
     const result = await ipc.invoke('shell:uninstall-plugin', harnessEvent(), 'pkg');
     assert.equal(result.ok, true);
-    assert.equal(result.harnessStarted, false);
-    assert.match(String(result.error), /移除/);
-    assert.equal(ipc.startHarness(), 1);
+    assert.equal(result.restartPending, true);
+    assert.equal(ipc.startHarness(), 0);
   } finally {
     ipc.restore();
   }
@@ -2489,7 +2491,7 @@ test('shell:run-import rejects a concurrent request and releases the task after 
     const first = ipc.invoke('shell:run-import', launcherEvent(), {});
     await new Promise((resolve) => setImmediate(resolve));
     const second = await ipc.invoke('shell:run-import', launcherEvent(), {});
-    assert.deepEqual(second, { ok: false, error: 'import-in-progress' });
+    assert.deepEqual(second, { ok: false, code: 'import-in-progress', message: 'import-in-progress', error: 'import-in-progress' });
     assert.equal(entered, 1);
     release();
     await assert.rejects(first, /first import failed/);
@@ -2857,7 +2859,7 @@ test('launcher delta refuses unresolved import recovery before downloading', asy
   });
   try {
     const result = await ipc.invoke('shell:install-delta', launcherEvent(), 'v9.9.9');
-    assert.deepEqual(result, { ok: false, mode: 'delta', error: 'import-recovery-blocked', pendingTxns: ['delta-import'] });
+    assert.deepEqual(result, { ok: false, code: 'import-recovery-blocked', message: 'import-recovery-blocked', mode: 'delta', error: 'import-recovery-blocked', pendingTxns: ['delta-import'] });
     assert.equal(installs, 0);
     assert.equal(importGuard.isMaintenanceHeld(), false);
   } finally { ipc.restore(); }
@@ -2876,7 +2878,7 @@ test('launcher delta preserves a declined peer shutdown and releases maintenance
   });
   try {
     const result = await ipc.invoke('shell:install-delta', launcherEvent(), 'v9.9.9');
-    assert.deepEqual(result, { ...refusal, mode: 'delta' });
+    assert.deepEqual(result, { ...refusal, code: 'peer-cancelled', message: 'peer-cancelled', mode: 'delta' });
     assert.equal(stops, 1);
     assert.equal(importGuard.isMaintenanceHeld(), false);
   } finally { ipc.restore(); }
@@ -2916,11 +2918,11 @@ test('shell:git-stage-patch and shell:git-unstage-patch authorize harness, guard
 
     assert.deepEqual(
       await ipc.invoke('shell:git-stage-patch', harnessEvent(), '/repo', 'throw-stage'),
-      { ok: false, message: 'stage patch crashed' },
+      { ok: false, code: 'GIT_IPC_ERROR', message: 'stage patch crashed' },
     );
     assert.deepEqual(
       await ipc.invoke('shell:git-unstage-patch', harnessEvent(), '/repo', 'throw-unstage'),
-      { ok: false, message: 'unstage patch crashed' },
+      { ok: false, code: 'GIT_IPC_ERROR', message: 'unstage patch crashed' },
     );
 
     for (const channel of ['shell:git-stage-patch', 'shell:git-unstage-patch']) {

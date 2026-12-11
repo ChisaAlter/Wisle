@@ -8,7 +8,11 @@ import { pathToFileURL } from 'node:url';
 import { patchLlm, patchCompaction, prepare } from '../tools/host-compat/context-owner.mjs';
 
 const hostPackage = process.env.DSH_COMPAT_HOST_PACKAGE;
-if (!hostPackage) throw new Error('Set DSH_COMPAT_HOST_PACKAGE to the supported DSH CLI package.json.');
+if (!hostPackage) {
+  test('dsh-acp host-compat (requires DSH_COMPAT_HOST_PACKAGE)', {
+    skip: 'Set DSH_COMPAT_HOST_PACKAGE to the supported DSH CLI package.json.',
+  }, () => {});
+} else {
 const req = createRequire(fs.realpathSync(hostPackage));
 async function patchedModule(name, patch) {
   const file = req.resolve(name);
@@ -85,3 +89,4 @@ test('compatibility preparation is write-once and rejects unknown builds without
     assert.equal(fs.existsSync(partial), false, 'failed preparation removes only its own partial output');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+}

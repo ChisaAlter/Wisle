@@ -22,6 +22,8 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version-file: .nvmrc
@@ -34,11 +36,12 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          MATRIX_OS: ${{ matrix.os }}
         run: |
           previous=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow desktop-performance.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           if [ -n "$previous" ]; then
-            gh run download "$previous" --repo "$GITHUB_REPOSITORY" --name "desktop-performance-${{ matrix.os }}" --dir work/desktop-runtime-previous
-            echo 'argument=--previous work/desktop-runtime-previous/report.json' >> "$GITHUB_OUTPUT"
+            gh run download "$previous" --repo "$GITHUB_REPOSITORY" --name "desktop-performance-${MATRIX_OS}" --dir work/desktop-runtime-previous
+            echo 'report_path=work/desktop-runtime-previous/report.json' >> "$GITHUB_OUTPUT"
           else
             echo 'First successful measurement for this branch: no previous report.' >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -47,10 +50,26 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Measure the real desktop (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" node scripts/measure-desktop-runtime.mjs --out work/desktop-runtime ${{ steps.previous.outputs.argument }}
+        shell: bash
+        env:
+          PREVIOUS_REPORT: ${{ steps.previous.outputs.report_path }}
+        run: |
+          args=(--out work/desktop-runtime)
+          if [ -n "$PREVIOUS_REPORT" ]; then
+            args+=(--previous "$PREVIOUS_REPORT")
+          fi
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" node scripts/measure-desktop-runtime.mjs "${args[@]}"
       - name: Measure the real desktop (Windows and macOS)
         if: runner.os != 'Linux'
-        run: node scripts/measure-desktop-runtime.mjs --out work/desktop-runtime ${{ steps.previous.outputs.argument }}
+        shell: bash
+        env:
+          PREVIOUS_REPORT: ${{ steps.previous.outputs.report_path }}
+        run: |
+          args=(--out work/desktop-runtime)
+          if [ -n "$PREVIOUS_REPORT" ]; then
+            args+=(--previous "$PREVIOUS_REPORT")
+          fi
+          node scripts/measure-desktop-runtime.mjs "${args[@]}"
       - name: Publish investigation budget summary
         if: always()
         shell: bash

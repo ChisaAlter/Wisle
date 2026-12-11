@@ -31,6 +31,7 @@ const NODE_CJS_FILES = [
   'src/main-launcher/**/*.{js,cjs}',
   'src/renderer/**/*.cjs',
   'scripts/**/*.{js,cjs}',
+  'tools/desktop-qa/**/*.js',
   'tools/**/*.cjs',
   'vendor/dsh-remote/**/*.cjs',
   'dsh-acp/**/*.cjs',
@@ -210,7 +211,6 @@ export default [
       'src/renderer/whale-ui/**', // 同上（任务约定路径）
       'src/renderer/openui/**', // gitignore 生成产物
       'mobile/web/whale-ui/**', // 同上
-      'src/renderer/welcome/welcome.js', // 打包产物（React production bundle）
       'src/renderer/pet-live2d/anime4k.js', // 第三方 UMD bundle（anime4k.LICENSE）
       'src/renderer/pet-live2d/ort/**', // 第三方产物（ONNX Runtime wasm 加载器）
     ],
@@ -346,6 +346,25 @@ export default [
     ignores: ['**/*.test.{js,mjs,cjs}', 'src/shared/ipc-contract.js'],
     plugins: { whaleisle },
     rules: { 'whaleisle/ipc-channel-contract': 'error' },
+  },
+  // Unauthorized sender rejections must reuse unauthorizedError() from
+  // src/main/ipc-register.js instead of hand-rolling ERR_DSH_IPC_SENDER objects.
+  {
+    files: CHECKED_FILES,
+    ignores: [
+      'src/main/ipc-register.js',
+      'src/main/ipc-authorization.js',
+      '**/*.test.{js,mjs,cjs}',
+      'src/renderer/**/*.child.cjs',
+    ],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/no-manual-ipc-sender-error': 'error' },
+  },
+  // Contract invoke rows must declare errorMode and must not use pass-through validators.
+  {
+    files: ['src/shared/ipc-contract.js', 'src/shared/ipc-validators.js'],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/no-passthrough-ipc-validator': 'error' },
   },
   {
     files: [
@@ -485,6 +504,7 @@ export default [
       'src/**/*.test.{js,mjs,cjs}',
       'scripts/**/*.test.{js,mjs,cjs}',
       'mobile/web/**/*.test.{js,mjs,cjs}',
+      'tools/desktop-qa/**/*.test.{js,mjs,cjs}',
     ],
     plugins: { whaleisle },
     rules: { 'whaleisle/no-bare-error-assert': 'error' },

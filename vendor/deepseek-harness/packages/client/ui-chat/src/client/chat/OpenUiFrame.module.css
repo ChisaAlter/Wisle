@@ -74,9 +74,20 @@
 }
 
 .placeholder {
-  display: block;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
   width: 100%;
   height: var(--openui-height, 320px);
+  padding: 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));
+}
+
+.frame + .placeholder {
+  position: absolute;
+  inset: 0;
 }
 
 .frame[hidden] {

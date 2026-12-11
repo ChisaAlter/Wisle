@@ -453,3 +453,115 @@ test('SshPool.sftp settles the outer promise cleanly without unhandledRejection 
     process.off('unhandledRejection', onUnhandled)
   }
 })
+
+test('SshPool.shell opens interactive PTY, quotes cwd cd, forwards I/O/resize/pause/resume, and closes on pool.close', async () => {
+  let shellOpts = null
+  const written = []
+  const resizes = []
+  let paused = 0
+  let resumed = 0
+  let ended = 0
+  let activeStream = null
+
+  const pool = new SshPool(
+    { host: 'gpu-node.example', port: 22, username: 'dev', password: 'pw', hostKeyMode: 'off' },
+    {
+      Client: fakeClientFactory((client) => {
+        client.shell = (opts, cb) => {
+          shellOpts = opts
+          const stream = new EventEmitter()
+          stream.write = (data) => { written.push(String(data)) }
+          stream.setWindow = (rows, cols) => { resizes.push({ rows, cols }) }
+          stream.pause = () => { paused += 1 }
+          stream.resume = () => { resumed += 1 }
+          stream.end = () => { ended += 1 }
+          stream.close = () => { ended += 1 }
+          activeStream = stream
+          queueMicrotask(() => cb(null, stream))
+        }
+        client.emit('ready')
+      }),
+    },
+  )
+
+  const received = []
+  const exits = []
+  const handle = await pool.shell({ cols: 100, rows: 32, cwd: "/srv/my'repo" })
+  handle.onData((chunk) => received.push(chunk))
+  handle.onExit((code) => exits.push(code))
+
+  assert.deepEqual(shellOpts, { cols: 100, rows: 32, term: 'xterm-256color' })
+  assert.equal(written[0], "cd '/srv/my'\\''repo'\n")
+
+  handle.write('ls -la\n')
+  assert.equal(written[1], 'ls -la\n')
+
+  handle.resize(132, 40)
+  assert.deepEqual(resizes, [{ rows: 40, cols: 132 }])
+
+  handle.pause()
+  handle.resume()
+  assert.equal(paused, 1)
+  assert.equal(resumed, 1)
+
+  activeStream.emit('data', Buffer.from('hello from remote\r\n'))
+  assert.deepEqual(received, ['hello from remote\r\n'])
+
+  pool.close()
+  assert.ok(ended >= 1, 'pool.close must tear down active SSH shell channels')
+
+  activeStream.emit('close', 0)
+  assert.deepEqual(exits, [0])
+})
+
+test('SshPool.exec pipes opts.stdin to the SSH exec channel and closes stdin', async () => {
+  const stdinChunks = []
+  let stdinEnded = false
+  let seenCmd = ''
+
+  const pool = new SshPool(
+    { host: 'gpu-node.example', port: 22, username: 'dev', password: 'pw', hostKeyMode: 'off', commandTimeoutMs: 5000, maxOutputChars: 10000 },
+    {
+      Client: fakeClientFactory((client) => {
+        client.exec = (cmd, _opts, cb) => {
+          const stream = new EventEmitter()
+          stream.stderr = new EventEmitter()
+          stream.write = (data) => { stdinChunks.push(Buffer.isBuffer(data) ? data.toString('utf8') : String(data)) }
+          if (cmd === 'cmd /c ver' || cmd === 'uname -s') {
+            stream.end = () => {}
+            queueMicrotask(() => {
+              cb(null, stream)
+              queueMicrotask(() => {
+                if (cmd === 'uname -s') stream.emit('data', Buffer.from('Linux\n'))
+                stream.emit('close', cmd === 'uname -s' ? 0 : 127)
+              })
+            })
+            return
+          }
+          seenCmd = cmd
+          stream.end = (data) => {
+            if (data !== undefined) {
+              stdinChunks.push(Buffer.isBuffer(data) ? data.toString('utf8') : String(data))
+            }
+            stdinEnded = true
+            queueMicrotask(() => {
+              stream.emit('data', Buffer.from('applied'))
+              stream.emit('close', 0)
+            })
+          }
+          queueMicrotask(() => cb(null, stream))
+        }
+        client.emit('ready')
+      }),
+    },
+  )
+
+  const res = await pool.exec('git apply --cached -', { stdin: 'diff --git a/a b/a\n' })
+  assert.equal(seenCmd, 'git apply --cached -')
+  assert.equal(stdinEnded, true)
+  assert.deepEqual(stdinChunks, ['diff --git a/a b/a\n'])
+  assert.equal(res.code, 0)
+  assert.equal(res.stdout, 'applied')
+  pool.close()
+})
+

@@ -7,8 +7,9 @@ const { createDshWatchWorker } = require('./pet-dsh-watch-host');
 const { createPetChat } = require('./pet-chat');
 const petStats = require('./pet-stats');
 const petSettings = require('./pet-settings');
-const { createRegisterIpc } = require('./ipc-register');
+const { createRegisterIpc, ipcFailure } = require('./ipc-register');
 const { createLive2dVoiceBridge } = require('./pet-voice-session');
+const { createWakeRecovery, bindDisplayResize, bindPowerMonitorEvents } = require('./desktop-live2d-surface');
 const { createReloadBudget } = require('./renderer-recovery');
 
 // Register privileged pet:// scheme before app ready so WebGPU & ES workers work.
@@ -109,27 +110,37 @@ function resolvePetAssetTarget(root, rel) {
   if (PET_ALLOWED_ROOT_FILES.has(rel) || PET_LIVE2D_MODULE_RE.test(rel)) return { base: root, file: path.resolve(root, rel), rootOnly: true };
   return null;
 }
+const PET_IMMUTABLE_EXTS = new Set(['.wasm', '.onnx', '.js', '.mjs', '.webp', '.png', '.gif']);
 function createPetProtocolHandler(rendererFile) {
   const root = path.dirname(rendererFile(RENDERER_PAGE));
   return async (request) => {
     try {
       const url = new URL(request.url);
       if (url.hostname !== 'pet') return new Response('not found', { status: 404 });
-      const target = resolvePetAssetTarget(root, decodeURIComponent(url.pathname).replace(/^\/+/, ''));
+      const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+      const target = resolvePetAssetTarget(root, rel);
       if (!target) return new Response('not found', { status: 404 });
       const realBase = await fs.promises.realpath(target.base);
       const realFile = await fs.promises.realpath(target.file);
       const inside = target.rootOnly
         ? path.dirname(realFile) === realBase
         : (realFile !== realBase && realFile.startsWith(`${realBase}${path.sep}`));
-      if (!inside || !(await fs.promises.stat(realFile)).isFile()) {
-        return new Response('not found', { status: 404 });
+      const stat = inside ? await fs.promises.stat(realFile) : null;
+      if (!inside || !stat?.isFile()) return new Response('not found', { status: 404 });
+      const ext = path.extname(realFile).toLowerCase();
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      if (rel.startsWith('pet-live2d/') && PET_IMMUTABLE_EXTS.has(ext)) {
+        const etag = `"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+        const cacheControl = 'public, max-age=31536000, immutable';
+        if (request.headers?.get?.('if-none-match')?.trim() === etag) {
+          return new Response(null, { status: 304, headers: { 'Cache-Control': cacheControl, ETag: etag } });
+        }
+        return new Response(await fs.promises.readFile(realFile), {
+          headers: { 'Content-Type': contentType, 'Cache-Control': cacheControl, ETag: etag },
+        });
       }
       return new Response(await fs.promises.readFile(realFile), {
-        headers: {
-          'Content-Type': MIME_TYPES[path.extname(realFile).toLowerCase()] || 'application/octet-stream',
-          'Cache-Control': 'no-store',
-        },
+        headers: { 'Content-Type': contentType, 'Cache-Control': 'no-store' },
       });
     } catch {
       return new Response('not found', { status: 404 });
@@ -143,19 +154,6 @@ function pointInPaddedRect(point, r, pad) {
 }
 function pointInsideBounds(point, b) {
   return point.x >= b.x && point.x < b.x + b.width && point.y >= b.y && point.y < b.y + b.height;
-}
-
-function bindPowerMonitorEvents(powerMonitor, surfaceWatch, onPause, onWake) {
-  if (!powerMonitor || typeof powerMonitor.on !== 'function') return;
-  for (const ev of ['suspend', 'lock-screen']) {
-    powerMonitor.on(ev, onPause);
-    surfaceWatch.push(() => powerMonitor.removeListener?.(ev, onPause));
-  }
-  for (const ev of ['resume', 'unlock-screen']) {
-    const handler = () => onWake(ev);
-    powerMonitor.on(ev, handler);
-    surfaceWatch.push(() => powerMonitor.removeListener?.(ev, handler));
-  }
 }
 
 function resolveLive2dStorageDeps(/** @type {Record<string, any>} */ options) {
@@ -910,34 +908,33 @@ function createLive2dPetManager(options = {}) {
     }
   }
 
+  /** @type {Array<() => void>} */
   const surfaceWatch = [];
-  function onSurfaceRisk(target, eventName) {
-    if (!target || typeof target.on !== 'function') return;
-    const handler = () => {
-      if (state.enabled && win && !win.isDestroyed?.()) {
-        dbg(`pet: surface-risk ${eventName} → recreate`);
-        recreateWindow();
-      }
-    };
-    target.on(eventName, handler);
-    surfaceWatch.push(() => target.removeListener?.(eventName, handler));
-  }
+  const wakeOpts = /** @type {any} */ (options);
+  const wakeRecovery = createWakeRecovery({
+    isEnabled: () => state.enabled, getWindow, recreateWindow, dbg,
+    platform: wakeOpts.platform, wakeDebounceMs: wakeOpts.wakeDebounceMs,
+    checkSurfaceHealth: wakeOpts.checkSurfaceHealth,
+  });
   function bindSystemWatchers() {
     if (systemWatchersBound) return;
     systemWatchersBound = true;
-    for (const eventName of ['display-metrics-changed', 'display-added', 'display-removed']) {
-      onSurfaceRisk(screen, eventName);
-    }
+    bindDisplayResize({
+      screen, surfaceWatch, isEnabled: () => state.enabled, getWindow,
+      overlayBounds, setCachedBounds: (b) => { cachedWinBounds = b; }, sendLayout, dbg,
+    });
     bindPowerMonitorEvents(powerMonitor, surfaceWatch, pauseForPower, (ev) => {
       resumeFromPower();
-      if (state.enabled && win && !win.isDestroyed?.()) { dbg(`pet: surface-risk ${ev} → recreate`); recreateWindow(); }
+      wakeRecovery.schedule(ev);
     });
+    surfaceWatch.push(wakeRecovery.cancel);
   }
   function unbindSystemWatchers() {
     systemWatchersBound = false;
     powerPaused = false;
+    wakeRecovery.cancel();
     while (surfaceWatch.length) {
-      try { surfaceWatch.pop()(); } catch { /* Continue releasing remaining watchers */ }
+      try { surfaceWatch.pop()?.(); } catch { /* Continue releasing remaining watchers */ }
     }
   }
   function startDshWatchIfNeeded() {
@@ -1025,6 +1022,8 @@ function createLive2dPetManager(options = {}) {
   }
 
   function hide() {
+    petRendererReady = false;
+    wakeRecovery.cancel();
     clearCrashRetryTimer();
     winSuspended = false;
     stopRuntimeTimers();
@@ -1202,6 +1201,8 @@ function createLive2dPetManager(options = {}) {
       },
     });
     register({ channel: 'shell:live2d-file-eat', authorize: assertAuthorized, handler: (_event, payload) => fileEat(payload?.names) });
+    /** @param {string} reason @param {Record<string, unknown>} [extra] */
+    const reasonFailure = (reason, extra) => ipcFailure(reason, reason, { ...(extra || {}), reason });
     // The 「⚙ 设置」cell: the settings page lives in the main window's
     // Settings shell (section `pet`), so this channel only navigates — the
     // pet surface stays read-only for settings.
@@ -1209,9 +1210,9 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-open-settings',
       authorize: assertAuthorized,
       handler: async () => {
-        if (typeof options.openPetSettings !== 'function') return { ok: false, reason: 'unavailable' };
+        if (typeof options.openPetSettings !== 'function') return reasonFailure('unavailable');
         try { return (await options.openPetSettings()) || { ok: true }; }
-        catch (error) { return { ok: false, reason: String(error?.message || error) }; }
+        catch (error) { return reasonFailure(String(error?.message || error)); }
       },
     });
     // Quick chat (§B9): the renderer sends {text}; the reply is generated
@@ -1222,7 +1223,7 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-chat',
       authorize: assertAuthorized,
       handler: async (_event, payload) => {
-        if (!petSettings.normalizeSettings(state.settings).chatEnabled) return { ok: false, reason: 'disabled' };
+        if (!petSettings.normalizeSettings(state.settings).chatEnabled) return reasonFailure('disabled');
         return petChat.chat({ text: payload?.text, personality: petSettings.normalizeSettings(state.settings).personality });
       },
     });
@@ -1235,9 +1236,9 @@ function createLive2dPetManager(options = {}) {
       handler: async (_event, request) => {
         if (!whaleEnabled()) return { ok: true, enabled: false, models: [], selected: null, history: [] };
         const res = await whalePost('pet/state', { includeCatalog: request?.includeCatalog !== false });
-        if (!res.ok) return { ok: false, enabled: true, reason: res.reason };
+        if (!res.ok) return reasonFailure(res.reason, { enabled: true });
         const v = res.value || {};
-        if (v.ok === false) return { ok: false, enabled: true, reason: v.error || 'whale-failed' };
+        if (v.ok === false) return reasonFailure(v.error || 'whale-failed', { enabled: true });
         return {
           ok: true, enabled: true, sessionId: String(v.sessionId || ''), name: String(v.name || ''),
           groups: Array.isArray(v.groups) ? v.groups : null,
@@ -1251,15 +1252,15 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-chat-select-model',
       authorize: assertAuthorized,
       handler: async (_event, payload) => {
-        if (!whaleEnabled()) return { ok: false, reason: 'disabled' };
+        if (!whaleEnabled()) return reasonFailure('disabled');
         const provider = String(payload?.provider ?? '').trim();
         const model = String(payload?.model ?? '').trim();
-        if (!provider || !model) return { ok: false, reason: 'invalid-model' };
+        if (!provider || !model) return reasonFailure('invalid-model');
         const res = await whalePost('pet/select-model', {
           provider, model, reasoningEffort: String(payload?.reasoningEffort ?? '').trim(),
         });
-        if (!res.ok) return { ok: false, reason: res.reason };
-        if (res.value?.ok === false) return { ok: false, reason: res.value.error || 'whale-failed' };
+        if (!res.ok) return reasonFailure(res.reason);
+        if (res.value?.ok === false) return reasonFailure(res.value.error || 'whale-failed');
         return { ok: true, selected: res.value?.selected ?? null };
       },
     });
@@ -1270,12 +1271,12 @@ function createLive2dPetManager(options = {}) {
       authorize: assertAuthorized,
       handler: async () => {
       if (typeof options.openWhaleAssistant !== 'function') {
-        return { ok: false, reason: 'unavailable' };
+        return reasonFailure('unavailable');
       }
       try {
         return (await options.openWhaleAssistant()) || { ok: true };
       } catch (error) {
-        return { ok: false, reason: String(error?.message || error) };
+        return reasonFailure(String(error?.message || error));
       }
       },
     });
@@ -1331,16 +1332,16 @@ function createLive2dPetManager(options = {}) {
       // desktopCapturer: a look that cannot succeed must not take a
       // screenshot at all.
       if (!lookModelOf()) {
-        return { ok: false, reason: 'no-vision-model' };
+        return reasonFailure('no-vision-model');
       }
       const now = Date.now();
       if (now - lastLookAt < LOOK_COOLDOWN_MS) {
-        return { ok: false, reason: 'cooldown' };
+        return reasonFailure('cooldown');
       }
       lastLookAt = now;
       const capturer = electron.desktopCapturer;
       if (!capturer?.getSources) {
-        return { ok: false, reason: 'no-capturer' };
+        return reasonFailure('no-capturer');
       }
       try {
         const pet = petPosition();
@@ -1354,7 +1355,7 @@ function createLive2dPetManager(options = {}) {
           || sources[0];
         const jpeg = source?.thumbnail?.toJPEG?.(70);
         if (!jpeg || !jpeg.length) {
-          return { ok: false, reason: 'no-frame' };
+          return reasonFailure('no-frame');
         }
         const route = lookRouteOf();
         return petChat.look({
@@ -1364,7 +1365,7 @@ function createLive2dPetManager(options = {}) {
           personality: petSettings.normalizeSettings(state.settings).personality,
         });
       } catch {
-        return { ok: false, reason: 'capture-failed' };
+        return reasonFailure('capture-failed');
       }
       },
     });

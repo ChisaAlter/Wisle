@@ -1,5 +1,8 @@
-/* Official dsh web semantic tokens for shells that cannot import ui-theme.
-   Values match packages/client/ui-theme/src/styles/design-platform.css. */
+/* Official dsh web semantic tokens for mobile WebViews that cannot import ui-theme.
+   Values mirror vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css.
+   AUTO-GENERATED FILE — DO NOT EDIT DIRECTLY.
+   Source: vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css + scripts/token-mirrors.config.json.
+   Regenerate with: npm run generate:tokens */
 
 :root {
   color-scheme: light;
@@ -23,15 +26,22 @@
   --dsw-composer-rim: inset 0 0 12px 1px rgba(255, 255, 255, 0.25);
   --dsw-target-size-min: 24px;
   --dsw-target-size-touch: 44px;
+  --dsw-static-amber-400: rgb(247, 173, 49);
+  --dsw-static-amber-500: rgb(245, 158, 11);
+  --dsw-static-deepseek-400: rgb(94, 155, 255);
+  --dsw-static-green-400: rgb(78, 209, 126);
+  --dsw-static-green-500: rgb(34, 197, 94);
+  --dsw-static-red-400: rgb(242, 90, 90);
+  --dsw-static-red-500: rgb(239, 68, 68);
+  --dsw-static-neutral-bluish-00: rgb(255, 255, 255);
   --dsw-alias-glass-opacity: 80%;
   --dsw-alias-bg-base: rgb(255, 255, 255);
   --dsw-alias-bg-layer-1: rgb(255, 255, 255);
   --dsw-alias-bg-layer-2: rgb(255, 255, 255);
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
   --dsh-panel-card-bg: rgb(255, 255, 255);
-  --dsh-panel-elevated-surface-bg: rgb(255, 255, 255);
   --dsw-alias-markdown-code-block: rgb(247, 248, 250);
-  --dsh-codeblock-bg: var(--dsw-alias-markdown-code-block);
+  --dsh-codeblock-bg: rgb(247, 248, 250);
   --dsw-alias-toast-bg: rgb(30, 33, 40);
   --dsw-alias-toast-label: rgb(255, 255, 255);
   --dsw-alias-toast-action: rgb(94, 155, 255);
@@ -39,17 +49,16 @@
   --dsw-alias-bg-module-platform: rgb(244, 246, 249);
   --dsw-alias-border-l1: rgba(17, 20, 26, 0.055);
   --dsw-alias-border-l2: rgba(17, 20, 26, 0.095);
-  --dsw-alias-border-control: rgba(17, 20, 26, 0.46);
   --dsw-alias-border-l2-darkmode-thin: rgba(17, 20, 26, 0.095);
   --dsw-alias-border-inverted: rgba(0, 0, 0, 0);
   --dsw-alias-brand-primary: rgb(20, 22, 26);
   --dsw-alias-button-primary-fill: rgb(20, 22, 26);
   --dsw-alias-button-primary-hover: rgb(38, 42, 51);
   --dsw-alias-button-info-fill: rgb(47, 107, 255);
-  --dsw-alias-button-info-hover: rgb(94, 155, 255);
+  --dsw-alias-button-info-hover: rgb(34, 91, 230);
   --dsw-alias-button-elevated-fill: rgb(255, 255, 255);
   --dsw-alias-button-floating-fill: rgb(255, 255, 255);
-  --dsw-alias-button-floating-hover: rgb(241, 243, 245);
+  --dsw-alias-button-floating-hover: rgb(239, 241, 245);
   --dsw-alias-interactive-bg-hover: rgba(17, 20, 26, 0.048);
   --dsw-alias-interactive-bg-active: rgba(17, 20, 26, 0.085);
   --dsw-alias-label-primary: rgb(20, 22, 26);
@@ -62,30 +71,25 @@
   --dsw-alias-state-business-primary: rgb(29, 86, 224);
   --dsw-alias-state-error-primary: rgb(220, 18, 18);
   --dsw-alias-state-success-primary: rgb(21, 128, 61);
-  --dsw-alias-state-success-text: rgb(17, 108, 51);
   --dsw-alias-state-warn-label: rgb(158, 86, 0);
   --dsw-alias-state-warn-primary: rgb(180, 100, 0);
   --dsw-alias-state-warn-secondary: rgb(247, 173, 49);
   --dsw-alias-state-warn-tertiary: rgb(254, 245, 231);
-  --dsw-alias-code-diff-added: rgb(34 197 94 / 12%);
+  --dsw-alias-code-diff-added: rgb(34 197 94 / 8%);
   --dsw-alias-code-diff-deleted: rgb(236 19 19 / 8%);
-  --dsw-static-amber-400: rgb(247, 173, 49);
-  --dsw-static-amber-500: rgb(245, 158, 11);
-  --dsw-static-deepseek-400: rgb(94, 155, 255);
-  --dsw-static-green-400: rgb(78, 209, 126);
-  --dsw-static-green-500: rgb(34, 197, 94);
-  --dsw-static-red-400: rgb(242, 90, 90);
-  --dsw-static-red-500: rgb(239, 68, 68);
-  --dsw-static-neutral-bluish-00: rgb(255, 255, 255);
   --dsw-specific-bubble: rgb(238, 244, 255);
-  /* rgba fallbacks: WebViews without color-mix() drop the declaration and the
-     composer / menus would otherwise render with no background at all. */
   --dsw-specific-input-major: rgba(255, 255, 255, 0.8);
   --dsw-specific-menu: rgba(255, 255, 255, 0.8);
-  --dsw-specific-dialog: rgba(255, 255, 255, 0.8);
   --dsw-specific-sidebar-fill: rgb(240, 242, 245);
   --dsw-specific-sidebar-nav-item-active: rgb(235, 238, 242);
   --dsw-specific-sidebar-nav-item-active-accent: rgb(228, 237, 253);
+  --dsw-alias-border-control: rgba(17, 20, 26, 0.46);
+  --dsw-alias-state-success-text: rgb(17, 108, 51);
+  --dsw-focus-ring-width: 2px;
+  --dsw-focus-ring-offset: 2px;
+  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
+  --dsh-panel-elevated-surface-bg: rgb(255, 255, 255);
+  --dsw-specific-dialog: rgba(255, 255, 255, 0.8);
   --dsw-specific-sidebar-nav-item-hover: rgb(241, 243, 245);
   --mobile-touch-min: 44px;
   --mobile-focus-ring-width: 2px;
@@ -112,12 +116,12 @@
   --mobile-connect-scene: linear-gradient(180deg,
     rgb(241, 246, 248) 0%, rgb(229, 239, 243) 55%, rgb(204, 227, 235) 62%,
     rgb(151, 188, 206) 75%, rgb(80, 126, 151) 100%);
-  --mobile-connect-haze:
+  --mobile-connect-haze: 
     radial-gradient(80% 46% at 16% 18%, rgba(255, 241, 214, 0.7), transparent 70%),
     radial-gradient(68% 40% at 86% 20%, rgba(184, 215, 230, 0.66), transparent 72%);
   --mobile-connect-stars: none;
   --mobile-connect-sea-light: radial-gradient(100% 70% at 50% 0%, rgba(255, 255, 255, 0.32), transparent 68%);
-  --mobile-connect-grain:
+  --mobile-connect-grain: 
     radial-gradient(1px 1px at 18% 34%, rgba(51, 96, 119, 0.28) 50%, transparent 60%),
     radial-gradient(1px 1px at 72% 58%, rgba(51, 96, 119, 0.24) 50%, transparent 60%),
     radial-gradient(1px 1px at 42% 76%, rgba(51, 96, 119, 0.22) 50%, transparent 60%);
@@ -131,9 +135,8 @@ body[data-ds-dark-theme] {
   --dsw-alias-bg-layer-2: rgb(31, 34, 41);
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
   --dsh-panel-card-bg: rgb(31, 34, 41);
-  --dsh-panel-elevated-surface-bg: rgb(37, 40, 49);
   --dsw-alias-markdown-code-block: rgb(19, 21, 26);
-  --dsh-codeblock-bg: var(--dsw-alias-markdown-code-block);
+  --dsh-codeblock-bg: rgb(19, 21, 26);
   --dsw-alias-toast-bg: rgb(39, 43, 52);
   --dsw-alias-toast-label: rgb(244, 246, 250);
   --dsw-alias-toast-action: rgb(94, 155, 255);
@@ -141,7 +144,6 @@ body[data-ds-dark-theme] {
   --dsw-alias-bg-module-platform: rgb(28, 31, 38);
   --dsw-alias-border-l1: rgba(255, 255, 255, 0.055);
   --dsw-alias-border-l2: rgba(255, 255, 255, 0.095);
-  --dsw-alias-border-control: rgba(255, 255, 255, 0.38);
   --dsw-alias-border-l2-darkmode-thin: rgba(255, 255, 255, 0.06);
   --dsw-alias-border-inverted: rgba(255, 255, 255, 0.06);
   --dsw-alias-brand-primary: rgb(244, 246, 250);
@@ -164,7 +166,6 @@ body[data-ds-dark-theme] {
   --dsw-alias-state-business-primary: rgb(94, 155, 255);
   --dsw-alias-state-error-primary: rgb(242, 90, 90);
   --dsw-alias-state-success-primary: rgb(74, 222, 128);
-  --dsw-alias-state-success-text: rgb(74, 222, 128);
   --dsw-alias-state-warn-label: rgb(245, 166, 66);
   --dsw-alias-state-warn-primary: rgb(245, 158, 11);
   --dsw-alias-state-warn-secondary: rgb(247, 173, 49);
@@ -174,10 +175,16 @@ body[data-ds-dark-theme] {
   --dsw-specific-bubble: rgb(29, 39, 58);
   --dsw-specific-input-major: rgba(34, 37, 45, 0.8);
   --dsw-specific-menu: rgba(48, 49, 54, 0.88);
-  --dsw-specific-dialog: rgba(31, 34, 41, 0.8);
   --dsw-specific-sidebar-fill: rgb(17, 18, 21);
   --dsw-specific-sidebar-nav-item-active: rgb(37, 41, 50);
   --dsw-specific-sidebar-nav-item-active-accent: rgb(29, 39, 58);
+  --dsw-alias-border-control: rgba(255, 255, 255, 0.38);
+  --dsw-alias-state-success-text: rgb(74, 222, 128);
+  --dsw-focus-ring-width: 2px;
+  --dsw-focus-ring-offset: 2px;
+  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
+  --dsh-panel-elevated-surface-bg: rgb(37, 40, 49);
+  --dsw-specific-dialog: rgba(31, 34, 41, 0.8);
   --dsw-specific-sidebar-nav-item-hover: rgb(31, 34, 41);
   --mobile-connect-ink: rgb(234, 240, 244);
   --mobile-connect-muted: rgb(151, 170, 182);
@@ -200,10 +207,10 @@ body[data-ds-dark-theme] {
   --mobile-connect-scene: linear-gradient(180deg,
     rgb(2, 4, 9) 0%, rgb(4, 9, 17) 40%, rgb(8, 18, 30) 55%,
     rgb(12, 34, 48) 62%, rgb(8, 24, 38) 78%, rgb(4, 13, 23) 100%);
-  --mobile-connect-haze:
+  --mobile-connect-haze: 
     radial-gradient(72% 42% at 12% 22%, rgba(64, 115, 156, 0.24), transparent 72%),
     radial-gradient(64% 40% at 88% 18%, rgba(78, 130, 151, 0.16), transparent 76%);
-  --mobile-connect-stars:
+  --mobile-connect-stars: 
     radial-gradient(1.2px 1.2px at 9% 18%, rgba(236, 246, 252, 0.9) 50%, transparent 62%),
     radial-gradient(1px 1px at 22% 38%, rgba(210, 232, 244, 0.72) 50%, transparent 62%),
     radial-gradient(1.3px 1.3px at 37% 12%, rgba(236, 246, 252, 0.84) 50%, transparent 62%),
@@ -212,7 +219,7 @@ body[data-ds-dark-theme] {
     radial-gradient(1px 1px at 84% 36%, rgba(210, 232, 244, 0.7) 50%, transparent 62%),
     radial-gradient(1.2px 1.2px at 94% 10%, rgba(236, 246, 252, 0.86) 50%, transparent 62%);
   --mobile-connect-sea-light: radial-gradient(100% 70% at 50% 0%, rgba(96, 170, 200, 0.16), transparent 68%);
-  --mobile-connect-grain:
+  --mobile-connect-grain: 
     radial-gradient(1px 1px at 15% 38%, rgba(175, 212, 230, 0.48) 50%, transparent 60%),
     radial-gradient(1px 1px at 68% 56%, rgba(175, 212, 230, 0.4) 50%, transparent 60%),
     radial-gradient(1px 1px at 42% 82%, rgba(175, 212, 230, 0.32) 50%, transparent 60%);
@@ -234,4 +241,15 @@ body[data-ds-dark-theme] {
     --ds-motion-duration-overlay: 0s;
     --ds-motion-duration-overlay-out: 0s;
   }
+}
+
+/* Shared focus-ring baseline mirroring vendor ui-theme focus.css. */
+:focus-visible {
+  outline-color: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-width: var(--dsw-focus-ring-width);
+}
+
+html[data-input-modality='pointer'] body :focus-visible:not(:read-write) {
+  --dsw-focus-ring-color: transparent;
+  outline-color: transparent;
 }

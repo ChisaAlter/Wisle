@@ -16,12 +16,11 @@
     "src/main/cli/dsh-cli-shim.mjs",
     // new Worker 按路径启动
     "src/main/pet-*-worker.js",
+    "src/main/cloud/portable-bundle-worker.js",
     // 按路径挂接的 preload（preview.js、preview guest）
     "src/main/{preview-pip-preload,preview-guest-preload}.js",
     // import-crash.test.js 按路径 spawn 的夹具子进程
     "src/main/test-fixtures/**",
-    // welcome-renderer.child.cjs 用拼装路径 require
-    "src/main/welcome-window.js",
     // smoke 子进程入口
     "src/main/smoke/**",
     // 独立启动的 launcher 主进程（spawn 的第二个 Electron）
@@ -31,14 +30,14 @@
     // 全部 preload 均按路径注入 webPreferences
     "src/preload/**",
     // renderer：<script src>（boot/launcher/magpie-shell/pet/file-preview/update-dialog/
-    // update-center/welcome/pet-live2d HTML）、vm 测试夹具（*.child.cjs）、
+    // update-center/pet-live2d HTML）、vm 测试夹具（*.child.cjs）、
     // readFileSync 注入与 wasm 载荷——knip 不解析 HTML
-    "src/renderer/{approval-popup,bg-desktop-panel,boot,feedback,file-preview,launcher-components,magpie-shell,pet,pet-physics,pet-live2d,theme,update-dialog,update-center,window-controls,pet-dialogue,pet-wander,boot-recovery,launcher,launcher-core,launcher-versions,launcher-plugins,launcher-routes,launcher-home,launcher-import}.js",
+    "src/renderer/{approval-popup,bg-desktop-panel,boot,feedback,file-preview,ipc-resilience,launcher-components,magpie-shell,pet,pet-physics,pet-live2d,theme,update-dialog,update-center,update-center-model,window-controls,pet-dialogue,pet-wander,boot-recovery,launcher,launcher-core,launcher-versions,launcher-plugins,launcher-routes,launcher-home,launcher-import}.js",
     "src/renderer/pet-live2d-*.js",
     "src/renderer/**/*.child.cjs",
     // 测试按路径打包/装载的渲染夹具
     "src/renderer/**/*.fixture.*",
-    "src/renderer/{welcome,pet-live2d}/**",
+    "src/renderer/pet-live2d/**",
     // mobile/web：app.js 由 index.html 引用；entry.mjs 是
     // daemon-client.bundle.js 的 esbuild 输入
     "mobile/web/app.js",
@@ -67,10 +66,30 @@
     "vendor/dsh-deepseek-tools/tests/**",
     "vendor/dsh-engineering-policy/tests/**",
     "vendor/dsh-project/tests/**",
-    // 所有脚本都是 npm script 或手动运行的入口点
-    "scripts/**/*.{js,cjs,mjs}",
-    // QA/调试工具同样是手动入口
-    "tools/**/*.{js,cjs,mjs}",
+    // package.json / .github/workflows/*.yml 未直接调用的活跃脚本（子进程 spawn、
+    // electron-builder / NSIS 打包载荷、Python 诊断夹具、generated-artifacts 重建脚本、手动 CLI 等）
+    "scripts/after-pack.js",
+    "scripts/bundle-chisacode-mobile-client.mjs",
+    "scripts/fixtures/windows-startup-minimal.cjs",
+    "scripts/install-harness.cjs",
+    "scripts/lib/{desktop-perf-worker,import-scan-profile-worker}.cjs",
+    "scripts/measure-{desktop-lifecycle,package-footprint,whale-cdp}.mjs",
+    "scripts/plugin-build-esbuild.mjs",
+    "scripts/prepare-anime4k.mjs",
+    "scripts/preview-profile-cleanup.cjs",
+    "scripts/profile-import-scan.mjs",
+    "scripts/refresh-signed-release-meta.mjs",
+    "scripts/render-{icon,installer-assets,pet-head}.js",
+    "scripts/run-composer-beam-corners.cjs",
+    "scripts/smoke-android.mjs",
+    "scripts/verify-preview-permissions.{cjs,mjs}",
+    "scripts/verify-remote-workspace-live.cjs",
+    "scripts/verify-stage2-tracer.mjs",
+    "scripts/whale-ui-contrast/electron-main.cjs",
+    // 文档化的手动移动 Web QA 入口与夹具服务器动态加载脚本（tools/mobile-web-qa/README.md、server.mjs）
+    "tools/mobile-web-qa/{interaction-cases,run-qa,runtime-assets,server}.mjs",
+    // tools/remote-web-qa/full-web-v2/run.mjs 按路径 spawnSync 的模块驱动与报告脚本
+    "tools/remote-web-qa/full-web-v2/{probe-attach,report,retest-access-label,retest-git2,retest-git4,retest-lay-005-010,retest-list2,retest-list4,retest-menu3,retest-move,retest-search,retest-sync-reverse,run-chat-appr,run-cmp,run-final,run-git,run-lay,run-pair}.mjs",
     // 全部测试文件（node --test 按路径运行）
     "**/*.test.{js,cjs,mjs}"
   ],
@@ -93,10 +112,6 @@
     "src/main/harness-chrome-inject.js",
     "src/main/star-prompt-inject.js"
   ],
-  "ignoreDependencies": [
-    // eslint flat config 的插件依赖链仍在使用；删除会破坏 lint，故保留
-    "@eslint/js"
-  ],
   "ignoreBinaries": [
     // Windows / Linux 系统命令与 Android SDK 工具，非 npm 二进制
     "tasklist",
@@ -106,16 +121,21 @@
   "ignoreIssues": {
     // CJS 命名空间成员访问（const m = require('./m'); m.name() 或 require('./m').name()）
     // 不在 knip 的使用跟踪内。下列文件的导出均由这类消费方（components/index.js 聚合、
-    // main-launcher、主进程 ipc.js/dsh.js/app-ready.js/release-ui-walk.js、测试）使用；
+    // main-launcher、主进程 ipc.js/dsh.js/app-ready.js、tools/desktop-qa、测试）使用；
     // 已逐项确认，按文件保留。
-    "src/launcher/{components/{lifecycle,registry,store},delta/{manifest,zip},forensics-log,install-detect,release-source,runtime-install,task-control-client}.js": ["exports"],
-    "src/main/{dsh-im-desktop,dsh-whale-desktop,editors,git-exec,html-preview,import-guard,ipc-components,ipc-delta,marketplace-updates,pet-settings,pet-stats,marketplace-install,platform-session-overlay,plugins,release-ui-window-controls,update-dialog,whale-ui-host}.js": ["exports"],
+    "src/launcher/{components/{lifecycle,registry,store},delta/{manifest,zip},forensics-log,release-source,task-control-client}.js": ["exports"],
+    "src/main/{dsh-im-desktop,dsh-whale-desktop,git-exec,html-preview,import-guard,ipc-components,ipc-delta,marketplace-updates,pet-settings,pet-stats,marketplace-install,platform-session-overlay,plugins,update,update-dialog,whale-ui-host}.js": ["exports"],
     "src/main/approval-monitor/index.js": ["exports"],
     "src/main/bg-desktop/index.js": ["exports"],
     // module.exports 本体在 knip 中记为 default 导出，CJS 单导出模块属误报
-    "src/{main/{browser-guests,preview-session,updates-state},shared/{ipc-contract,launcher-recovery}}.js": ["exports"],
-    // 测试夹具：全部经 kit.loadLauncherPage 这类命名空间成员访问消费
-    "src/renderer/launcher-test-kit.cjs": ["exports"],
+    "src/shared/launcher-recovery.js": ["exports"],
+    // 脚本/QA 内部辅助模块：CJS 命名空间消费、动态按需加载（source-qa.js）或保留供测试/脚本复用的导出
+    "scripts/{after-pack-cli,check-app-asar-qa,check-harness-client-freshness,production-runtime,runtime-archive,smoke-workspace}.{js,mjs}": ["exports"],
+    "scripts/eval-harness/{cli,offline-checks,temp-env}.mjs": ["exports"],
+    "scripts/lib/{cnb-client,fuzz,gate,harness-peer-hook,owned-dir-supervisor,plugin-test-manifest,receipt-file,remote-workspace-live-guard}.{cjs,mjs}": ["exports"],
+    "scripts/whale-ui-contrast/audit-page.cjs": ["exports"],
+    "tools/desktop-qa/**/*.js": ["exports"],
+    "tools/remote-web-qa/full-web-v2/lib.mjs": ["exports"],
     // @chisacode/* 由 vendored vendor/chisacode-remote 在 bundle 构建时提供
     "mobile/web/chisacode/**": ["unlisted"],
     // install-harness.cjs 被 electron-builder 拷进 $INSTDIR/resources/runtime/，
@@ -139,8 +159,6 @@
     "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-platform-session,dsh-project,dsh-task-control,dsh-whale}/**": ["unlisted"],
     // 测试渲染夹具的 react 由 whale-ui/宿主运行时解析
     "src/renderer/**/*.fixture.*": ["unlisted"],
-    // 本地 CDP 调试脚本，import 指向开发机绝对路径的 playwright
-    "scripts/c-acceptance/*.mjs": ["unlisted"],
     // 测试夹具里的假包名（a/b/q/package.json 等），只存在于临时目录
     "scripts/install-harness.test.mjs": ["unlisted"],
     "src/main/{after-pack-workspace,runtime-instance-graph}.test.js": ["unlisted"],
@@ -149,7 +167,7 @@
     "src/launcher/install-detect.test.js": ["unlisted"],
     "src/main/{ci-isolation,package-contract}.test.js": ["unlisted"],
     "src/main/update-updater{,.test}.js": ["unlisted"],
-    "scripts/{after-pack,bundled-acp.test,production-runtime.test}.{js,mjs}": ["unlisted"],
+    "scripts/{after-pack,bundled-acp.test,check-app-asar-qa,check-app-asar-qa.test,production-runtime.test}.{js,mjs}": ["unlisted"],
     "scripts/windows-directory-installer{,.test}.{cjs,mjs}": ["unlisted"],
     // js-yaml / yaml / @xmldom/xmldom / picomatch：CI/release/guard 脚本实际使用但未在根 manifest 直接声明（传递依赖）
     "scripts/{check-project-guards,check-release-assets,check-release-assets.test,ci-scope.test,sync-cnb.test}.mjs": ["unlisted"],

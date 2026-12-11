@@ -1,6 +1,7 @@
 #!/bin/sh
-# Stable, unversioned Wisle CLI shim. Resolves the installed bundle's bundled Node
-# and delegates to dsh-cli-shim.mjs which runs the active extractedHarnessRoot().
+# Stable, unversioned Wisle CLI shim. Prefers the installed bundle's Electron
+# binary in node mode, falling back to bundled Node, and delegates to
+# dsh-cli-shim.mjs which runs the active extractedHarnessRoot().
 set -e
 launcher=$0
 while [ -L "$launcher" ]; do
@@ -12,6 +13,12 @@ while [ -L "$launcher" ]; do
   esac
 done
 resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
+electron_bin="$(dirname -- "$resources")/MacOS/Wisle"
+if [ -x "$electron_bin" ]; then
+  export ELECTRON_RUN_AS_NODE=1
+  export DSH_DESKTOP_NODE_EXECUTABLE="$electron_bin"
+  exec "$electron_bin" --expose-internals "$resources/runtime/cli/dsh-cli-shim.mjs" "$resources" "$@"
+fi
 node_bin=""
 if [ -x "$resources/runtime/primary-runtime/dependencies/node/bin/node" ]; then
   node_bin="$resources/runtime/primary-runtime/dependencies/node/bin/node"

@@ -836,16 +836,20 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 .pj-overview-title{margin:0;font-size:20px;line-height:28px;font-weight:600;letter-spacing:-0.015em;color:var(--dsw-alias-label-primary)}
 .pj-overview-count{font-size:13px;line-height:20px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary)}
 .pj-overview-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:12px}
-.pj-card{display:flex;flex-direction:column;gap:12px;padding:14px 16px;border:0;border-radius:var(--dsh-panel-card-radius,var(--dsw-radius-md));background:var(--dsh-panel-card-bg,var(--dsw-specific-input-major));box-shadow:0 0 0 0.5px var(--dsh-panel-card-border,var(--dsw-alias-border-l2)),var(--dsh-panel-card-shadow,none);text-align:left;cursor:pointer;content-visibility:auto;contain-intrinsic-size:auto 136px;transition:background-color var(--ds-duration-micro,var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth,var(--ds-ease-in-out)),box-shadow var(--ds-duration-micro,var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth,var(--ds-ease-in-out)),transform var(--ds-motion-duration-popover,180ms) var(--ds-ease-spring-snappy,var(--ds-ease-in-out))}
+.pj-card{position:relative;display:flex;flex-direction:column;gap:12px;padding:14px 16px;border:0;border-radius:var(--dsh-panel-card-radius,var(--dsw-radius-md));background:var(--dsh-panel-card-bg,var(--dsw-specific-input-major));box-shadow:0 0 0 0.5px var(--dsh-panel-card-border,var(--dsw-alias-border-l2)),var(--dsh-panel-card-shadow,none);text-align:left;cursor:pointer;content-visibility:auto;contain-intrinsic-size:auto 136px;transition:background-color var(--ds-duration-micro,var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth,var(--ds-ease-in-out)),box-shadow var(--ds-duration-micro,var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth,var(--ds-ease-in-out)),transform var(--ds-motion-duration-popover,180ms) var(--ds-ease-spring-snappy,var(--ds-ease-in-out))}
 @media (hover: hover){.pj-card:hover{background:var(--dsh-panel-card-hover-bg,color-mix(in srgb,var(--dsw-specific-input-major),var(--dsw-alias-label-primary) 5%));box-shadow:0 0 0 0.5px var(--dsw-alias-border-l3),var(--dsh-panel-card-shadow,none)}}
 .pj-card:active{transform:scale(0.99);transition:transform var(--ds-duration-instant,80ms) var(--ds-ease-micro-press,var(--ds-ease-in-out))}
+.pj-card:has(.pj-card-open-btn:focus-visible){box-shadow:0 0 0 1.5px var(--dsw-alias-state-business-primary),var(--dsh-panel-card-shadow,none)}
 .pj-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
 .pj-card-name{margin:0;font-size:14px;line-height:22px;font-weight:600;color:var(--dsw-alias-label-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto;min-width:0}
+.pj-card-open-btn{display:block;width:100%;max-width:100%;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pj-card-open-btn:focus-visible{outline:none}
+.pj-card-open-btn::after{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit}
 .pj-card-goal{margin:0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .pj-card-meta{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
 .pj-card-dir{display:inline-flex;align-items:center;gap:4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pj-card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:0.5px solid var(--dsw-alias-border-l1)}
-.pj-card-actions{display:flex;align-items:center;gap:4px;flex:none}
+.pj-card-actions{position:relative;z-index:1;display:flex;align-items:center;gap:4px;flex:none}
 
 /* Workspace Body: Wide Main Stage + Optional Right Tasks Panel */
 .pj-body{position:relative;display:flex;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden}
@@ -872,8 +876,10 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 
 /* Right Context Drawer (transparent single-ground docked, elevated surface overlay on narrow) */
 .pj-overlay-host{position:absolute;inset:0;pointer-events:none;z-index:30}
+.pj-overlay-mask{position:absolute;inset:0;z-index:29;pointer-events:auto;background:color-mix(in srgb,var(--dsw-alias-label-primary) 8%,transparent)}
+.pj-overlay-panel{position:absolute;top:0;right:0;bottom:0;z-index:30;pointer-events:auto;display:flex;max-width:min(360px,calc(100% - 24px));outline:none}
 .pj-exec{position:relative;display:flex;flex-direction:column;flex:0 0 auto;min-width:0;min-height:0;background:transparent;border-left:0.5px solid var(--dsh-panel-header-border,var(--dsw-alias-border-l2))}
-.pj-exec.pj-exec-overlay{position:absolute;top:0;right:0;bottom:0;z-index:30;pointer-events:auto;max-width:min(360px,calc(100% - 24px));border:0;--dsw-elevation-stroke-color:var(--dsw-alias-border-l2);background:var(--dsh-panel-elevated-surface-bg,var(--dsh-panel-elevated-bg,var(--dsw-alias-bg-layer-2)));box-shadow:var(--dsw-elevation-stroke),var(--dsh-popover-shadow,var(--dsw-elevation-prominent))}
+.pj-exec.pj-exec-overlay{position:relative;top:auto;right:auto;bottom:auto;z-index:1;pointer-events:auto;max-width:100%;height:100%;border:0;--dsw-elevation-stroke-color:var(--dsw-alias-border-l2);background:var(--dsh-panel-elevated-surface-bg,var(--dsh-panel-elevated-bg,var(--dsw-alias-bg-layer-2)));box-shadow:var(--dsw-elevation-stroke),var(--dsh-popover-shadow,var(--dsw-elevation-prominent))}
 .pj-resizer{position:absolute;top:0;bottom:0;left:-3px;width:6px;padding:0;border:0;background:transparent;cursor:col-resize;touch-action:none;z-index:6}
 .pj-resizer:focus-visible{background:color-mix(in srgb,var(--dsw-alias-border-l3) 70%,transparent)}
 @media (hover: hover){.pj-resizer:hover{background:color-mix(in srgb,var(--dsw-alias-border-l3) 70%,transparent)}}
@@ -937,6 +943,9 @@ html[data-desktop-tabs='true'] .pj-topbar,[data-dsh-frame][data-desktop-tabs] .p
 .pj-diff-feedback-bar > :first-child,.pj-diff-feedback-input{flex:1 1 0;min-width:0}
 .pj-diff-feedback-bar > button{flex:none;white-space:nowrap}
 .pj-task-card-wrap{display:flex;flex-direction:column;gap:4px;margin-bottom:4px;padding:0;border-radius:var(--dsh-ctrl-radius,var(--dsw-radius-md));content-visibility:auto;contain-intrinsic-size:auto 56px;transition:background-color var(--ds-duration-micro,var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth,var(--ds-ease-in-out))}
+.pj-task-card-row{display:flex;align-items:flex-start;gap:2px;min-width:0}
+.pj-task-card-row .pj-task-card{flex:1 1 auto;min-width:0;width:auto}
+.pj-task-actions-btn{margin-top:6px;flex:none}
 .pj-task-card{display:grid;grid-template-columns:16px minmax(0,1fr) auto;grid-template-areas:"icon title time" "icon sub sub" "icon chips chips";align-items:center;column-gap:8px;row-gap:2px;width:100%;padding:9px 10px;border:0;border-radius:var(--dsh-ctrl-radius,var(--dsw-radius-md));background:transparent;color:inherit;text-align:left;font:inherit;cursor:pointer;transition:background-color var(--ds-duration-micro,var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth,var(--ds-ease-in-out)),box-shadow var(--ds-duration-micro,var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth,var(--ds-ease-in-out)),transform var(--ds-motion-duration-popover,180ms) var(--ds-ease-spring-snappy,var(--ds-ease-in-out))}
 @media (hover: hover){.pj-task-card:hover{background:var(--dsw-alias-interactive-bg-hover);box-shadow:inset 0 0 0 0.5px var(--dsw-alias-border-l1)}}
 .pj-task-card:active{transform:scale(0.99);transition:transform var(--ds-duration-instant,80ms) var(--ds-ease-micro-press,var(--ds-ease-in-out))}
@@ -1857,6 +1866,112 @@ ${DISPATCH_SHARED_CSS}
       return { mounted: Boolean(open), state: open ? 'open' : 'closed' }
     }
 
+    const FALLBACK_FOCUSABLE_SELECTOR = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'
+    /** @type {WeakMap<Document, Array<{ element: HTMLElement, close: () => void }>>} */
+    const fallbackModalLayers = new WeakMap()
+
+    /**
+     * @param {{ current: HTMLElement | null }} panelRef
+     * @param {boolean} open
+     * @param {(() => void) | undefined} onClose
+     */
+    function useSafeModalLayer(panelRef, open, onClose) {
+      const hasPrimitive = typeof Primitives.useModalLayer === 'function'
+      const noopClose = useCallback(() => {}, [])
+      const closeRef = useRef(onClose)
+      closeRef.current = onClose
+      if (hasPrimitive) {
+        Primitives.useModalLayer(panelRef, Boolean(open), typeof onClose === 'function' ? onClose : noopClose)
+      }
+      const pendingRestoreRef = useRef(/** @type {(() => void) | null} */ (null))
+      useLayoutEffect(() => {
+        if (hasPrimitive) return undefined
+        const element = panelRef.current
+        if (!open || !element) {
+          const restore = pendingRestoreRef.current
+          pendingRestoreRef.current = null
+          if (typeof restore === 'function') restore()
+          return undefined
+        }
+        pendingRestoreRef.current = null
+        const doc = element.ownerDocument
+        const previous = /** @type {any} */ (doc.activeElement)
+        const stack = fallbackModalLayers.get(doc) || []
+        fallbackModalLayers.set(doc, stack)
+        const layer = { element, close: () => { if (typeof closeRef.current === 'function') closeRef.current() } }
+        stack.push(layer)
+
+        const tabStops = () =>
+          Array.from(element.querySelectorAll(FALLBACK_FOCUSABLE_SELECTOR)).filter(
+            (item) => {
+              const el = /** @type {HTMLElement} */ (item)
+              return el && typeof el.focus === 'function' && el.tabIndex >= 0 && !el.closest('[inert], [aria-hidden="true"]')
+            },
+          )
+
+        const initial = /** @type {HTMLElement} */ (element.querySelector('[data-modal-autofocus]') || tabStops()[0] || element)
+        if (!element.contains(doc.activeElement) && typeof initial.focus === 'function') {
+          initial.focus()
+        }
+
+        /** @param {KeyboardEvent} event */
+        const onKeyDown = (event) => {
+          if (stack[stack.length - 1] !== layer || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return
+          if (event.key === 'Escape' && !event.shiftKey) {
+            const activeMenu = doc.querySelector('[role="menu"]:not([aria-hidden="true"])')
+            if (activeMenu) return
+            const dialogs = Array.from(doc.querySelectorAll('[role="dialog"]:not([aria-hidden="true"])'))
+            if (dialogs.length > 0 && dialogs[dialogs.length - 1] !== element) return
+            event.preventDefault()
+            if (!event.repeat) layer.close()
+            return
+          }
+          if (event.key !== 'Tab') return
+          const activeEl = /** @type {HTMLElement | null} */ (doc.activeElement)
+          if (activeEl && typeof activeEl.closest === 'function' && activeEl.closest('[role="menu"]:not([aria-hidden="true"])')) return
+          const items = /** @type {HTMLElement[]} */ (tabStops())
+          const first = items[0] || element
+          const last = items[items.length - 1] || element
+          event.preventDefault()
+          if (event.shiftKey) {
+            if (!element.contains(activeEl) || activeEl === first) {
+              last.focus()
+            } else {
+              const idx = activeEl ? items.indexOf(activeEl) : -1
+              ;(idx > 0 ? items[idx - 1] : last).focus()
+            }
+          } else {
+            if (!element.contains(activeEl) || activeEl === last) {
+              first.focus()
+            } else {
+              const idx = activeEl ? items.indexOf(activeEl) : -1
+              ;(idx >= 0 && idx < items.length - 1 ? items[idx + 1] : first).focus()
+            }
+          }
+        }
+
+        doc.addEventListener('keydown', onKeyDown)
+        return () => {
+          doc.removeEventListener('keydown', onKeyDown)
+          const idx = stack.indexOf(layer)
+          if (idx !== -1) stack.splice(idx, 1)
+          const restore = () => {
+            if (
+              previous &&
+              previous !== doc.body &&
+              doc.contains(previous) &&
+              typeof previous.focus === 'function' &&
+              !previous.disabled &&
+              !previous.closest('[inert]')
+            ) {
+              previous.focus()
+            }
+          }
+          pendingRestoreRef.current = restore
+        }
+      }, [hasPrimitive, open, panelRef])
+    }
+
     function SafeFlipText({ text, className }) {
       if (isComponentType(Primitives.FlipText)) {
         return h(Primitives.FlipText, { text: String(text || ''), className })
@@ -1936,6 +2051,15 @@ ${DISPATCH_SHARED_CSS}
       if (name === 'IconEditOutlineRegular') return h('svg', props, h('path', { d: 'M10.8 2.8l2.4 2.4-7.4 7.4-3 .6.6-3 7.4-7.4z', ...s }))
       if (name === 'IconLinkOutlineRegular') return h('svg', props, h('path', { d: 'M6.5 9.5l3-3M5.2 10.8a2.5 2.5 0 0 1 0-3.5l1.2-1.2a2.5 2.5 0 0 1 3.5 0M10.8 5.2a2.5 2.5 0 0 1 0 3.5l-1.2 1.2a2.5 2.5 0 0 1-3.5 0', ...s }))
       if (name === 'IconWarningOutlineRegular') return h('svg', props, h('path', { d: 'M8 2.4L14 13H2L8 2.4zM8 6.4v3.2M8 11.2h.01', ...s }))
+      if (name === 'IconEllipsisOutlineRegular') {
+        return h(
+          'svg',
+          props,
+          h('circle', { cx: 3.5, cy: 8, r: 1.2, fill: 'currentColor' }),
+          h('circle', { cx: 8, cy: 8, r: 1.2, fill: 'currentColor' }),
+          h('circle', { cx: 12.5, cy: 8, r: 1.2, fill: 'currentColor' }),
+        )
+      }
       return h('svg', props, h('circle', { cx: 8, cy: 8, r: 4, ...s }))
     }
 
@@ -2236,18 +2360,14 @@ ${DISPATCH_SHARED_CSS}
                   { className: 'pj-overview-grid' },
                   visibleProjects.map((entry) =>
                     h(
-                      'div',
+                      'article',
                       {
                         key: entry.id,
-                        role: 'button',
-                        tabIndex: 0,
                         className: 'pj-card',
-                        onClick: () => onSelect(entry),
-                        onKeyDown: (e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault()
-                            onSelect(entry)
-                          }
+                        onClick: /** @param {any} e */ (e) => {
+                          const target = e && e.target
+                          if (target && typeof target.closest === 'function' && target.closest('button, a, input, [role="button"]')) return
+                          onSelect(entry)
                         },
                       },
                       h(
@@ -2260,7 +2380,20 @@ ${DISPATCH_SHARED_CSS}
                             status: projectStatusOf(entry),
                             title: projectStatusLabel(projectStatusOf(entry), t),
                           }),
-                          h('h2', { className: 'pj-card-name', title: entry.name }, entry.name),
+                          h(
+                            'h2',
+                            { className: 'pj-card-name' },
+                            h(
+                              'button',
+                              {
+                                type: 'button',
+                                className: 'pj-card-open-btn',
+                                title: entry.name,
+                                onClick: () => onSelect(entry),
+                              },
+                              entry.name,
+                            ),
+                          ),
                         ),
                         entry.paused && !entry.archived && h(UITag, { tone: 'warning' }, t('pausedBadge')),
                         entry.archived && h(UITag, { tone: 'neutral' }, t('archivedBadge')),
@@ -2282,7 +2415,7 @@ ${DISPATCH_SHARED_CSS}
                         h('span', { className: 'pj-hint' }, countsLine(entry, t)),
                         h(
                           'div',
-                          { className: 'pj-card-actions', onClick: (e) => e.stopPropagation() },
+                          { className: 'pj-card-actions' },
                           h(
                             UITooltip,
                             { label: t('settings'), side: 'bottom', portal: true },
@@ -2508,6 +2641,7 @@ ${DISPATCH_SHARED_CSS}
       project,
       taskList,
       threadsOpen,
+      inert = false,
       workspaceTab = /** @type {any} */ (undefined),
       containerWidth,
       busy,
@@ -2528,7 +2662,13 @@ ${DISPATCH_SHARED_CSS}
 
       return h(
         'header',
-        { className: 'pj-topbar', 'data-projects-topbar': 'true', 'data-window-drag-controls': '', 'data-compact': compactTopbar ? 'true' : 'false' },
+        {
+          className: 'pj-topbar',
+          'data-projects-topbar': 'true',
+          'data-window-drag-controls': '',
+          'data-compact': compactTopbar ? 'true' : 'false',
+          ...(inert ? { inert: '' } : {}),
+        },
         h(
           'div',
           { className: 'pj-topbar-left' },
@@ -2970,6 +3110,7 @@ ${DISPATCH_SHARED_CSS}
       onStopTask,
       onRetryTask,
       onResolveTask,
+      onDeleteTask = /** @type {any} */ (undefined),
       onCopyBranch,
       onRequestMergeWorktree,
       onRequestCleanupWorktree,
@@ -3060,6 +3201,19 @@ ${DISPATCH_SHARED_CSS}
                   },
                   accepted ? t('unresolve') : t('resolve'),
                 ),
+                typeof onDeleteTask === 'function' &&
+                  h(
+                    UIButton,
+                    {
+                      variant: 'ghost',
+                      size: 'sm',
+                      shape: 'pill',
+                      disabled: busy,
+                      icon: h(Icon, { name: 'IconTrashOutlineRegular', size: 14 }),
+                      onClick: () => onDeleteTask(execTask),
+                    },
+                    t('delete'),
+                  ),
               ),
           ),
           (branch || wtNote || metaParts.length > 0) &&
@@ -3596,6 +3750,7 @@ ${DISPATCH_SHARED_CSS}
       onDelete,
       t,
     }) {
+      const hasPrimitiveMenu = typeof Primitives.Menu === 'function'
       const open = Boolean(menu && task)
       const presence = useSafePresence(open)
       const lastRef = useRef({ menu: null, task: null })
@@ -3604,30 +3759,18 @@ ${DISPATCH_SHARED_CSS}
       const activeTask = open ? task : lastRef.current.task
 
       const menuRef = useRef(null)
+      const anchorElRef = useRef(null)
+      anchorElRef.current = (activeMenu && activeMenu.anchorEl) || null
+      const returnFocus = useCallback(() => (activeMenu && activeMenu.trigger) || null, [activeMenu])
       const [pos, setPos] = useState({ x: (activeMenu && activeMenu.x) || 0, y: (activeMenu && activeMenu.y) || 0 })
-      const [confirming, setConfirming] = useState(false)
-      const armedAtRef = useRef(0)
-      const armTimerRef = useRef(null)
 
       useEffect(() => {
         if (!activeMenu) return
         setPos({ x: activeMenu.x, y: activeMenu.y })
-        setConfirming(false)
-        if (armTimerRef.current !== null) {
-          clearTimeout(armTimerRef.current)
-          armTimerRef.current = null
-        }
       }, [activeMenu && activeMenu.x, activeMenu && activeMenu.y, activeMenu && activeMenu.taskId, open])
 
-      useEffect(() => () => {
-        if (armTimerRef.current !== null) {
-          clearTimeout(armTimerRef.current)
-          armTimerRef.current = null
-        }
-      }, [])
-
       useLayoutEffect(() => {
-        if (!open || !activeMenu) return
+        if (hasPrimitiveMenu || !open || !activeMenu) return
         const node = menuRef.current
         if (!node || typeof node.getBoundingClientRect !== 'function') return
         const rect = node.getBoundingClientRect()
@@ -3637,17 +3780,55 @@ ${DISPATCH_SHARED_CSS}
         const x = clamp(activeMenu.x, MENU_MARGIN, vw - rect.width - MENU_MARGIN)
         const y = clamp(activeMenu.y, MENU_MARGIN, vh - rect.height - MENU_MARGIN)
         if (x !== pos.x || y !== pos.y) setPos({ x, y })
-      }, [open, activeMenu && activeMenu.x, activeMenu && activeMenu.y, confirming])
+      }, [hasPrimitiveMenu, open, activeMenu && activeMenu.x, activeMenu && activeMenu.y])
 
       useEffect(() => {
-        if (!open || typeof window === 'undefined') return undefined
+        if (hasPrimitiveMenu || !open) return
+        const node = menuRef.current
+        if (!node || typeof node.querySelector !== 'function') return
+        const first = node.querySelector('button[role="menuitem"]:not(:disabled)')
+        if (first && typeof first.focus === 'function') first.focus()
+      }, [hasPrimitiveMenu, open, activeMenu && activeMenu.taskId])
+
+      useEffect(() => {
+        if (hasPrimitiveMenu || !open || typeof window === 'undefined') return undefined
+        const restoreTriggerFocus = () => {
+          const trigger = activeMenu && activeMenu.trigger
+          if (trigger && typeof document !== 'undefined' && document.contains(trigger) && typeof trigger.focus === 'function' && !trigger.disabled) {
+            trigger.focus()
+          }
+        }
         const onPointerDown = (event) => {
           if (menuRef.current && typeof menuRef.current.contains === 'function' && menuRef.current.contains(event.target)) return
+          if (activeMenu && activeMenu.anchorEl && typeof activeMenu.anchorEl.contains === 'function' && activeMenu.anchorEl.contains(event.target)) return
           if (event.button === 2 && activeMenu && activeMenu.trigger && typeof activeMenu.trigger.contains === 'function' && activeMenu.trigger.contains(event.target)) return
           onClose()
         }
         const onKeyDown = (event) => {
-          if (event.key === 'Escape') onClose()
+          const node = menuRef.current
+          if (!node) return
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            onClose()
+            restoreTriggerFocus()
+            return
+          }
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+            const buttons = Array.from(node.querySelectorAll('button[role="menuitem"]:not(:disabled)'))
+            if (buttons.length === 0) return
+            event.preventDefault()
+            const currentIdx = buttons.indexOf(document.activeElement)
+            let nextIdx = 0
+            if (event.key === 'ArrowDown') {
+              nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % buttons.length
+            } else if (event.key === 'ArrowUp') {
+              nextIdx = currentIdx <= 0 ? buttons.length - 1 : currentIdx - 1
+            } else if (event.key === 'End') {
+              nextIdx = buttons.length - 1
+            }
+            if (typeof buttons[nextIdx].focus === 'function') buttons[nextIdx].focus()
+          }
         }
         const onScroll = () => onClose()
         window.addEventListener('pointerdown', onPointerDown, true)
@@ -3660,30 +3841,82 @@ ${DISPATCH_SHARED_CSS}
           window.removeEventListener('scroll', onScroll, true)
           window.removeEventListener('resize', onScroll)
         }
-      }, [open, onClose, activeMenu])
+      }, [hasPrimitiveMenu, open, onClose, activeMenu])
 
-      if (!presence.mounted || !activeTask) return null
+      if (!activeTask) return null
       const accepted = activeTask.status === 'resolved'
-      const canArchive = Boolean(activeTask.childSessionId)
 
-      const armDelete = () => {
-        setConfirming(true)
-        armedAtRef.current = Date.now()
-        if (armTimerRef.current !== null) clearTimeout(armTimerRef.current)
-        armTimerRef.current = setTimeout(() => {
-          armTimerRef.current = null
-          setConfirming((cur) => (Date.now() - armedAtRef.current >= 2900 ? false : cur))
-        }, 3000)
+      const handleSelectAction = (/** @type {string} */ id) => {
+        onClose()
+        if (id === 'resolve') onResolve(activeTask)
+        else if (id === 'stop') onStop(activeTask)
+        else if (id === 'retry') onRetry(activeTask)
+        else if (id === 'delete') onDelete(activeTask)
       }
 
-      const executeDelete = (archive) => {
-        if (Date.now() - armedAtRef.current < 500) return
-        if (armTimerRef.current !== null) {
-          clearTimeout(armTimerRef.current)
-          armTimerRef.current = null
+      if (hasPrimitiveMenu) {
+        const items = [
+          {
+            id: 'resolve',
+            label: accepted ? t('unresolve') : t('resolve'),
+            icon: h(Icon, { name: 'IconCheckOutlineRegular', size: 14 }),
+            disabled: busy,
+          },
+          ...(activeTask.status === 'running'
+            ? [
+                {
+                  id: 'stop',
+                  label: t('stop'),
+                  icon: h(Icon, { name: 'IconStopFillRegular', size: 14 }),
+                  disabled: busy,
+                },
+              ]
+            : []),
+          ...(activeTask.status === 'failed' || activeTask.status === 'blocked'
+            ? [
+                {
+                  id: 'retry',
+                  label: t('retry'),
+                  icon: h(Icon, { name: 'IconRefreshOutlineRegular', size: 14 }),
+                  disabled: busy,
+                },
+              ]
+            : []),
+          { type: 'separator', id: 'sep-delete' },
+          {
+            id: 'delete',
+            label: t('delete'),
+            icon: h(Icon, { name: 'IconTrashOutlineRegular', size: 14 }),
+            danger: true,
+            disabled: busy,
+          },
+        ]
+        const hasAnchorEl = Boolean(activeMenu && activeMenu.anchorEl)
+        return h(Primitives.Menu, {
+          open,
+          contextual: true,
+          anchor: null,
+          anchorRef: hasAnchorEl ? anchorElRef : undefined,
+          anchorPoint: !hasAnchorEl && activeMenu ? { x: activeMenu.x, y: activeMenu.y } : undefined,
+          autoFocus: true,
+          returnFocus,
+          portal: true,
+          items,
+          onSelect: handleSelectAction,
+          onClose,
+        })
+      }
+
+      if (!presence.mounted) return null
+
+      const activateFallback = (/** @type {string} */ id, /** @type {boolean} */ restoreFocusAfter) => {
+        handleSelectAction(id)
+        if (restoreFocusAfter) {
+          const trigger = activeMenu && activeMenu.trigger
+          if (trigger && typeof document !== 'undefined' && document.contains(trigger) && typeof trigger.focus === 'function' && !trigger.disabled) {
+            trigger.focus()
+          }
         }
-        onClose()
-        onDelete(activeTask.id, { archive })
       }
 
       return h(
@@ -3706,7 +3939,7 @@ ${DISPATCH_SHARED_CSS}
             role: 'menuitem',
             className: 'pj-menu-row',
             disabled: busy,
-            onClick: () => { onClose(); onResolve(activeTask) },
+            onClick: () => activateFallback('resolve', true),
           },
           h('span', { className: 'pj-menu-icon' }, h(Icon, { name: 'IconCheckOutlineRegular', size: 14 })),
           h('span', null, accepted ? t('unresolve') : t('resolve')),
@@ -3719,7 +3952,7 @@ ${DISPATCH_SHARED_CSS}
               role: 'menuitem',
               className: 'pj-menu-row',
               disabled: busy,
-              onClick: () => { onClose(); onStop(activeTask) },
+              onClick: () => activateFallback('stop', true),
             },
             h('span', { className: 'pj-menu-icon' }, h(Icon, { name: 'IconStopFillRegular', size: 14 })),
             h('span', null, t('stop')),
@@ -3732,65 +3965,24 @@ ${DISPATCH_SHARED_CSS}
               role: 'menuitem',
               className: 'pj-menu-row',
               disabled: busy,
-              onClick: () => { onClose(); onRetry(activeTask) },
+              onClick: () => activateFallback('retry', true),
             },
             h('span', { className: 'pj-menu-icon' }, h(Icon, { name: 'IconRefreshOutlineRegular', size: 14 })),
             h('span', null, t('retry')),
           ),
         h('div', { className: 'pj-menu-sep', role: 'separator' }),
-        !confirming
-          ? h(
-              'button',
-              {
-                type: 'button',
-                role: 'menuitem',
-                className: 'pj-menu-row pj-danger',
-                disabled: busy,
-                onClick: armDelete,
-              },
-              h('span', { className: 'pj-menu-icon' }, h(Icon, { name: 'IconTrashOutlineRegular', size: 14 })),
-              h('span', null, t('delete')),
-            )
-          : h(
-              Fragment,
-              null,
-              h('div', { className: 'pj-menu-caption' }, t('deleteConfirm')),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  role: 'menuitem',
-                  className: 'pj-menu-row pj-danger',
-                  disabled: busy,
-                  onClick: () => executeDelete(false),
-                },
-                h('span', { className: 'pj-menu-icon' }, h(Icon, { name: 'IconTrashOutlineRegular', size: 14 })),
-                h(
-                  'span',
-                  { className: 'pj-menu-text' },
-                  h('span', null, t('deleteOnlyTask')),
-                  h('span', { className: 'pj-menu-hint' }, t('deleteOnlyTaskHint')),
-                ),
-              ),
-              canArchive &&
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    role: 'menuitem',
-                    className: 'pj-menu-row',
-                    disabled: busy,
-                    onClick: () => executeDelete(true),
-                  },
-                  h('span', { className: 'pj-menu-icon' }, h(Icon, { name: 'IconArchiveOutlineRegular', size: 14 })),
-                  h(
-                    'span',
-                    { className: 'pj-menu-text' },
-                    h('span', null, t('deleteAndArchive')),
-                    h('span', { className: 'pj-menu-hint' }, t('archiveSessionHint')),
-                  ),
-                ),
-            ),
+        h(
+          'button',
+          {
+            type: 'button',
+            role: 'menuitem',
+            className: 'pj-menu-row pj-danger',
+            disabled: busy,
+            onClick: () => activateFallback('delete', false),
+          },
+          h('span', { className: 'pj-menu-icon' }, h(Icon, { name: 'IconTrashOutlineRegular', size: 14 })),
+          h('span', null, t('delete')),
+        ),
       )
     }
 
@@ -4165,48 +4357,102 @@ ${DISPATCH_SHARED_CSS}
                         h('span', null, `${t(group.titleKey)} · ${group.tasks.length}`),
                       ),
                       !folded &&
-                        group.tasks.map((task) => {
+                        group.tasks.map((/** @type {any} */ task) => {
                           const chips = taskChips(task, project, t)
                           const stamp = relativeTime(task, t, activeLocale())
                           const showQuickStop = task.status === 'running'
                           const showQuickApprove = project.autonomy === 'manual' && !task.approved && task.status === 'queued' && !project.archived
+                          const taskMenuOpen = Boolean(menu && menu.taskId === task.id)
                           return h(
                             'div',
                             { key: task.id, className: 'pj-task-card-wrap' },
                             h(
-                              'button',
-                              {
-                                type: 'button',
-                                className: `pj-task-card${execTarget && execTarget.taskId === task.id ? ' pj-active' : ''}`,
-                                title: `${task.title}\n${taskSubtitle(task, t)}`,
-                                onClick: () => onSelectTask(task),
-                                onContextMenu: (e) => {
-                                  e.preventDefault()
-                                  e.stopPropagation()
-                                  setMenu({ taskId: task.id, x: e.clientX || 0, y: e.clientY || 0, trigger: e.currentTarget })
+                              'div',
+                              { className: 'pj-task-card-row' },
+                              h(
+                                'button',
+                                {
+                                  type: 'button',
+                                  className: `pj-task-card${execTarget && execTarget.taskId === task.id ? ' pj-active' : ''}`,
+                                  title: `${task.title}\n${taskSubtitle(task, t)}`,
+                                  onClick: () => onSelectTask(task),
+                                  onContextMenu: (e) => {
+                                    e.preventDefault()
+                                    e.stopPropagation()
+                                    setMenu({ taskId: task.id, x: e.clientX || 0, y: e.clientY || 0, trigger: e.currentTarget, anchorEl: null })
+                                  },
+                                  onKeyDown: (e) => {
+                                    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+                                      e.preventDefault()
+                                      e.stopPropagation()
+                                      const rect = typeof e.currentTarget.getBoundingClientRect === 'function'
+                                        ? e.currentTarget.getBoundingClientRect()
+                                        : { right: 0, bottom: 0 }
+                                      setMenu({
+                                        taskId: task.id,
+                                        x: Math.round(rect.right || 0),
+                                        y: Math.round(rect.bottom || 0),
+                                        trigger: e.currentTarget,
+                                        anchorEl: e.currentTarget,
+                                      })
+                                    }
+                                  },
                                 },
-                              },
-                              h('span', { className: 'pj-task-icon' }, h(ThreadGlyph, { status: task.status })),
-                              h('span', { className: 'pj-task-title' }, task.title || ''),
-                              stamp && h('span', { className: 'pj-task-time' }, stamp),
-                              h('span', { className: 'pj-task-sub' }, taskSubtitle(task, t)),
-                              chips.length > 0 &&
-                                h(
-                                  'span',
-                                  { className: 'pj-task-chips' },
-                                  chips.map((chip) =>
-                                    h(
-                                      'span',
-                                      {
-                                        key: chip.key,
-                                        className: `pj-chip${chip.kind === 'branch' ? ' pj-chip-branch' : chip.kind === 'warn' ? ' pj-chip-warn' : ''}`,
-                                        title: chip.title || chip.text,
-                                      },
-                                      chip.kind === 'branch' && h(Icon, { name: 'IconBranchOutlineRegular', size: 12 }),
-                                      chip.text,
+                                h('span', { className: 'pj-task-icon' }, h(ThreadGlyph, { status: task.status })),
+                                h('span', { className: 'pj-task-title' }, task.title || ''),
+                                stamp && h('span', { className: 'pj-task-time' }, stamp),
+                                h('span', { className: 'pj-task-sub' }, taskSubtitle(task, t)),
+                                chips.length > 0 &&
+                                  h(
+                                    'span',
+                                    { className: 'pj-task-chips' },
+                                    chips.map((chip) =>
+                                      h(
+                                        'span',
+                                        {
+                                          key: chip.key,
+                                          className: `pj-chip${chip.kind === 'branch' ? ' pj-chip-branch' : chip.kind === 'warn' ? ' pj-chip-warn' : ''}`,
+                                          title: chip.title || chip.text,
+                                        },
+                                        chip.kind === 'branch' && h(Icon, { name: 'IconBranchOutlineRegular', size: 12 }),
+                                        chip.text,
+                                      ),
                                     ),
                                   ),
+                              ),
+                              h(
+                                UITooltip,
+                                { label: t('taskActions'), side: 'bottom', portal: true },
+                                h(
+                                  'button',
+                                  {
+                                    type: 'button',
+                                    className: `pj-icon-btn pj-task-actions-btn${taskMenuOpen ? ' pj-active' : ''}`,
+                                    'aria-haspopup': 'menu',
+                                    'aria-expanded': taskMenuOpen ? 'true' : 'false',
+                                    'aria-label': `${t('taskActions')}: ${task.title || task.id}`,
+                                    disabled: busy,
+                                    onClick: (e) => {
+                                      e.stopPropagation()
+                                      if (taskMenuOpen) {
+                                        setMenu(null)
+                                        return
+                                      }
+                                      const rect = typeof e.currentTarget.getBoundingClientRect === 'function'
+                                        ? e.currentTarget.getBoundingClientRect()
+                                        : { right: 0, bottom: 0 }
+                                      setMenu({
+                                        taskId: task.id,
+                                        x: Math.round(rect.right || 0),
+                                        y: Math.round((rect.bottom || 0) + 4),
+                                        trigger: e.currentTarget,
+                                        anchorEl: e.currentTarget,
+                                      })
+                                    },
+                                  },
+                                  h(Icon, { name: 'IconEllipsisOutlineRegular', size: 14 }),
                                 ),
+                              ),
                             ),
                             (showQuickStop || showQuickApprove) &&
                               h(
@@ -5669,6 +5915,72 @@ ${DISPATCH_SHARED_CSS}
       })
     }
 
+    /**
+     * @param {{
+     *   target: any,
+     *   busy: boolean,
+     *   onClose: () => void,
+     *   onConfirm: (target: any, options: { archive: boolean }) => void,
+     *   t: (key: string) => string,
+     * }} props
+     */
+    function DeleteTaskModal({ target, busy, onClose, onConfirm, t }) {
+      const [archiveSession, setArchiveSession] = useState(false)
+
+      useEffect(() => {
+        if (target) setArchiveSession(false)
+      }, [target && target.id])
+
+      if (!target) return null
+      const canArchive = Boolean(target.childSessionId)
+      const willArchive = canArchive && archiveSession
+      return h(UIModal, {
+        open: Boolean(target),
+        onClose: busy ? () => {} : onClose,
+        title: `${t('deleteConfirm')}（${target.title || target.id}）`,
+        description: t('deleteOnlyTaskHint'),
+        tone: 'warning',
+        closeLabel: t('close'),
+        className: 'pj-modal-glass pj-modal-form',
+        contentClassName: 'pj-modal-content',
+        footer: h(
+          Fragment,
+          null,
+          h(UIButton, { variant: 'outline', size: 'sm', shape: 'pill', disabled: busy, onClick: onClose }, t('cancel')),
+          h(
+            UIButton,
+            {
+              variant: 'primary',
+              size: 'sm',
+              shape: 'pill',
+              loading: busy,
+              disabled: busy,
+              onClick: () => onConfirm(target, { archive: willArchive }),
+            },
+            willArchive ? t('deleteAndArchive') : t('deleteOnlyTask'),
+          ),
+        ),
+        children: canArchive
+          ? h(
+              'div',
+              { className: 'pj-switch-row' },
+              h(
+                'div',
+                { className: 'pj-switch-copy' },
+                h('span', { className: 'pj-label' }, t('deleteAndArchive')),
+                h('span', { className: 'pj-hint' }, t('archiveSessionHint')),
+              ),
+              h(SafeSwitch, {
+                checked: archiveSession,
+                disabled: busy,
+                label: t('deleteAndArchive'),
+                onChange: setArchiveSession,
+              }),
+            )
+          : undefined,
+      })
+    }
+
     function ConfirmModal({ state, busy, onClose, t }) {
       if (!state) return null
       return h(UIModal, {
@@ -5704,8 +6016,18 @@ ${DISPATCH_SHARED_CSS}
     // Section 9: Main Page Orchestrator & Plugin Entry
     // =========================================================================
 
-    function OverlayDrawerHost({ open, children }) {
+    /**
+     * @param {{
+     *   open: boolean,
+     *   onClose?: () => void,
+     *   label?: string,
+     *   children?: any,
+     * }} props
+     */
+    function OverlayDrawerHost({ open, onClose, label, children }) {
       const presence = useSafePresence(open)
+      const panelRef = useRef(null)
+      useSafeModalLayer(panelRef, Boolean(open), onClose)
       if (!presence.mounted) return null
       return h(
         'div',
@@ -5715,7 +6037,25 @@ ${DISPATCH_SHARED_CSS}
           'data-state': presence.state,
           'aria-hidden': open ? undefined : 'true',
         },
-        children,
+        h('div', {
+          className: 'pj-overlay-mask',
+          'data-dsh-motion-part': 'mask',
+          'aria-hidden': 'true',
+          onClick: onClose,
+        }),
+        h(
+          'div',
+          {
+            ref: panelRef,
+            className: 'pj-overlay-panel',
+            role: 'dialog',
+            'aria-modal': 'true',
+            'aria-label': label,
+            tabIndex: -1,
+            'data-dsh-motion-part': 'panel',
+          },
+          children,
+        ),
       )
     }
 
@@ -5759,6 +6099,7 @@ ${DISPATCH_SHARED_CSS}
       const [showNewProject, setShowNewProject] = useState(false)
       const [showSettings, setShowSettings] = useState(false)
       const [deleteTarget, setDeleteTarget] = useState(null)
+      const [deleteTaskTarget, setDeleteTaskTarget] = useState(/** @type {any} */ (null))
       const [memoryPreview, setMemoryPreview] = useState(null)
       const [memoryEditor, setMemoryEditor] = useState(null)
       const [confirmState, setConfirmState] = useState(null)
@@ -6472,19 +6813,23 @@ ${DISPATCH_SHARED_CSS}
       const handleDeleteTask = (taskId, options) =>
         void run(async () => {
           const archive = Boolean(options && options.archive)
-          let data
           try {
-            data = await api(`/projects/${projectId}/tasks/${taskId}${archive ? '?session=archive' : ''}`, {
+            await api(`/projects/${projectId}/tasks/${taskId}${archive ? '?session=archive' : ''}`, {
               method: 'DELETE',
               body: '{}',
             })
           } catch (err) {
             throw new Error(taskDeleteFailure(err, t, archive))
           }
+          setDeleteTaskTarget(null)
           if (execTarget && execTarget.taskId === taskId) setExecTarget(null)
           await refresh(projectId)
-          return ''
+          return archive ? t('deleteArchived') : ''
         })
+
+      const handleRequestDeleteTask = (/** @type {any} */ task) => {
+        if (task) setDeleteTaskTarget(task)
+      }
 
       const handleCopyBranch = (branch) =>
         void run(async () => {
@@ -6788,6 +7133,7 @@ ${DISPATCH_SHARED_CSS}
       }
 
       const showWorkspace = viewMode === 'workspace' && Boolean(project)
+      const overlayDrawerOpen = showWorkspace && tasksLayout.open && tasksLayout.overlay
       const showSseBanner = (sseState === 'disconnected' || sseState === 'unavailable') && !(loadState === 'error' && projects.length === 0)
       const showRefreshErrorBanner = Boolean(refreshError) && !(loadState === 'error' && projects.length === 0)
       const statusBanners = h(
@@ -6889,6 +7235,7 @@ ${DISPATCH_SHARED_CSS}
                 project,
                 taskList,
                 threadsOpen: tasksLayout.open,
+                inert: overlayDrawerOpen,
                 workspaceTab,
                 containerWidth,
                 busy,
@@ -6913,7 +7260,11 @@ ${DISPATCH_SHARED_CSS}
                 { className: 'pj-body' },
                 h(
                   'section',
-                  { className: 'pj-stage', 'aria-label': execTarget ? execTarget.title : project.name },
+                  {
+                    className: 'pj-stage',
+                    'aria-label': execTarget ? execTarget.title : project.name,
+                    ...(overlayDrawerOpen ? { inert: '' } : {}),
+                  },
                   execTarget
                     ? h(TaskDetailStage, {
                         project,
@@ -6927,6 +7278,7 @@ ${DISPATCH_SHARED_CSS}
                         onStopTask: handleStopTask,
                         onRetryTask: handleRetryTask,
                         onResolveTask: handleResolveTask,
+                        onDeleteTask: handleRequestDeleteTask,
                         onCopyBranch: handleCopyBranch,
                         onRequestMergeWorktree: handleRequestMergeWorktree,
                         onRequestCleanupWorktree: handleRequestCleanupWorktree,
@@ -7013,7 +7365,7 @@ ${DISPATCH_SHARED_CSS}
                     onStopTask: handleStopTask,
                     onRetryTask: handleRetryTask,
                     onResolveTask: handleResolveTask,
-                    onDeleteTask: handleDeleteTask,
+                    onDeleteTask: handleRequestDeleteTask,
                     onAddReference: handleAddReference,
                     onRemoveReference: handleRemoveReference,
                     onPreviewFile: handlePreviewFile,
@@ -7027,7 +7379,11 @@ ${DISPATCH_SHARED_CSS}
                   }),
                 h(
                   OverlayDrawerHost,
-                  { open: tasksLayout.open && tasksLayout.overlay },
+                  {
+                    open: overlayDrawerOpen,
+                    onClose: () => setExecPref('closed'),
+                    label: t('threadsPanelTitle'),
+                  },
                   h(TasksPanel, {
                     project,
                     library,
@@ -7050,7 +7406,7 @@ ${DISPATCH_SHARED_CSS}
                     onStopTask: handleStopTask,
                     onRetryTask: handleRetryTask,
                     onResolveTask: handleResolveTask,
-                    onDeleteTask: handleDeleteTask,
+                    onDeleteTask: handleRequestDeleteTask,
                     onAddReference: handleAddReference,
                     onRemoveReference: handleRemoveReference,
                     onPreviewFile: handlePreviewFile,
@@ -7117,6 +7473,13 @@ ${DISPATCH_SHARED_CSS}
           busy,
           onClose: () => setDeleteTarget(null),
           onConfirm: handleDeleteProject,
+          t,
+        }),
+        h(DeleteTaskModal, {
+          target: deleteTaskTarget,
+          busy,
+          onClose: () => setDeleteTaskTarget(null),
+          onConfirm: (/** @type {any} */ target, /** @type {{ archive: boolean }} */ options) => handleDeleteTask(target.id, options),
           t,
         }),
         h(MemoryPreviewModal, {
