@@ -21,6 +21,8 @@
   --dsw-mask-blur: blur(2px);
   --dsw-menu-backdrop-filter: blur(20px);
   --dsw-composer-rim: inset 0 0 12px 1px rgba(255, 255, 255, 0.25);
+  --dsw-target-size-min: 24px;
+  --dsw-target-size-touch: 44px;
   --dsw-alias-glass-opacity: 80%;
   --dsw-alias-bg-base: rgb(255, 255, 255);
   --dsw-alias-bg-layer-1: rgb(255, 255, 255);
