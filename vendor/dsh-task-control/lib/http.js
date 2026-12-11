@@ -46,7 +46,7 @@ async function readJson(req, res) {
     raw = await readBodyLimited(req, MAX_BODY_BYTES, { res });
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'BODY_TOO_LARGE') {
-      throw new Error('body too large');
+      throw new Error('body too large', { cause: error });
     }
     throw error;
   }

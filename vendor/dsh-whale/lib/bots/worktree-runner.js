@@ -295,7 +295,7 @@ function emptyWorktreeInspection({ worktreePath, baseSha, exists, summary, inspe
 async function readWorktreeHeadState(execGit, worktreePath, baseSha) {
   const headRes = await execGit(['rev-parse', 'HEAD'], { cwd: worktreePath });
   const headSha = headRes.stdout.trim() || null;
-  let branch = null;
+  let branch;
   try {
     const rawBr = (await execGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: worktreePath })).stdout.trim();
     branch = rawBr && rawBr !== 'HEAD' ? rawBr : null;

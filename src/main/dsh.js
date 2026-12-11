@@ -506,7 +506,7 @@ async function probePort(host, port) {
     return { host: probeHost, port, inUse: false, httpReady: false };
   }
   const baseUrl = `http://${probeHost}:${port}`;
-  let httpReady = false;
+  let httpReady;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 800);
@@ -1228,7 +1228,7 @@ class DshManager extends EventEmitter {
       return root;
     } catch (error) {
       if (!isCurrent() || error?.code === 'DSH_CANCELLED') throw isCurrent() ? error : cancelledError();
-      throw new Error(`准备运行时失败：${error.message}`);
+      throw new Error(`准备运行时失败：${error.message}`, { cause: error });
     } finally {
       if (this.preparationAbort === preparationAbort) this.preparationAbort = null;
     }

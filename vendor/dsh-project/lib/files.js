@@ -115,17 +115,17 @@ export async function acquireWriter(home, generation) {
     const recoveryPath = `${path}.recovery`;
     try { await fs.writeFile(recoveryPath, JSON.stringify(value), { flag: 'wx', mode: 0o600 }); }
     catch (recovery) {
-      if (recovery.code === 'EEXIST') throw new Error('Project writer recovery is already owned or needs inspection.');
+      if (recovery.code === 'EEXIST') throw new Error('Project writer recovery is already owned or needs inspection.', { cause: recovery });
       throw recovery;
     }
     try {
-      if ((await fs.lstat(path)).isSymbolicLink()) throw new Error('Project writer lock was replaced with a link.');
+      if ((await fs.lstat(path)).isSymbolicLink()) throw new Error('Project writer lock was replaced with a link.', { cause: error });
       const previous = JSON.parse(await fs.readFile(path, 'utf8'));
       if (!Number.isInteger(previous.pid) || previous.pid < 1 || typeof previous.generation !== 'string'
-        || !/^[a-zA-Z0-9_-]{1,100}$/.test(previous.generation)) throw new Error('Project writer lock needs inspection.');
+        || !/^[a-zA-Z0-9_-]{1,100}$/.test(previous.generation)) throw new Error('Project writer lock needs inspection.', { cause: error });
       let alive = true;
       try { process.kill(previous.pid, 0); } catch (probe) { if (probe.code === 'ESRCH') alive = false; else throw probe; }
-      if (alive && Date.now() - (await fs.stat(path)).mtimeMs <= WRITER_STALE_MS) throw new Error('Another Host owns this profile’s Project writer.');
+      if (alive && Date.now() - (await fs.stat(path)).mtimeMs <= WRITER_STALE_MS) throw new Error('Another Host owns this profile’s Project writer.', { cause: error });
       await renameWithRetry(path, `${path}.interrupted-${previous.generation}`);
       await fs.writeFile(path, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
     } finally {

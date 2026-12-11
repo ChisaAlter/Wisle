@@ -4,19 +4,17 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const YAML = require('yaml');
-const { readSessionDisplayMeta, scanImportPipelineAsync } = require('./data-import-session-meta');
+const { scanImportPipelineAsync } = require('./data-import-session-meta');
 const { randomUUID } = require('crypto');
 const { getDesktopDshHome, tryGetDesktopDshHome } = require('../shared/dsh-home');
 const { isPathInside } = require('./workspace-authority');
 const { DROPPED, OFFICIAL_TEMPLATE_BUNDLES, listInstalledPlugins, listInstalledPluginsAsync } = require('./plugins');
 const { isValidGithubSpec, isValidPackageName } = require('../host/install-dsh-plugin-client');
-const { replaceDirJournaled, commitStagedDir, recoverImportTransactions, reconcileImportTransactionsSync, overlayDir, nextOpId, parentChainIsLinkFree } = require('./import-transaction');
+const { replaceDirJournaled, commitStagedDir, reconcileImportTransactionsSync, overlayDir, nextOpId, parentChainIsLinkFree } = require('./import-transaction');
 
 // Harness now persists current sessions as session.v3.jsonl(.zstd); keep the
 // legacy name for older official homes and imported desktop sessions.
 const SESSION_LOG = /^session(?:\.v3)?\.jsonl(?:\.zstd)?$/i;
-const SESSION_PLAIN = /^session(?:\.v3)?\.jsonl$/i;
-const SESSION_ZSTD = /^session(?:\.v3)?\.jsonl\.zstd$/i;
 /** Harness preset/fixture sessions under official `_no-cwd/preset-*`; not user import candidates. */
 const HARNESS_PRESET_SESSION_REL = /^_no-cwd\/preset-/;
 
@@ -84,105 +82,6 @@ function isUnsafeRel(rel) {
 
 function isInside(root, target) {
   return isPathInside(root, target);
-}
-
-function* walkSessionDirectoryEntries(sessionsRoot) {
-  const found = [];
-  const stack = [sessionsRoot];
-  while (stack.length) {
-    const dir = stack.pop();
-    const entries = yield dir;
-    const logs = entries.filter((entry) => entry.isFile() && SESSION_LOG.test(entry.name));
-    const dbs = entries.filter((entry) => entry.isFile() && UNSUPPORTED_DB.test(entry.name));
-    if (logs.length) {
-      const encodings = new Set(logs.map((entry) => (entry.name.endsWith('.zstd') ? 'zstd' : 'plain')));
-      found.push({
-        abs: dir,
-        rel: path.relative(sessionsRoot, dir).split(path.sep).join('/'),
-        logs: logs.map((entry) => entry.name),
-        mixedEncoding: encodings.size > 1,
-        unsupported: false,
-      });
-      continue;
-    }
-    if (dbs.length) {
-      found.push({
-        abs: dir,
-        rel: path.relative(sessionsRoot, dir).split(path.sep).join('/'),
-        logs: dbs.map((entry) => entry.name),
-        mixedEncoding: false,
-        unsupported: true,
-      });
-      continue;
-    }
-    for (const entry of entries) {
-      if (entry.isDirectory() && entry.name !== '.' && entry.name !== '..') {
-        stack.push(path.join(dir, entry.name));
-      }
-    }
-  }
-  return found.sort((a, b) => a.rel.localeCompare(b.rel));
-}
-
-function walkSessionDirs(sessionsRoot) {
-  const walk = walkSessionDirectoryEntries(sessionsRoot);
-  let step = walk.next();
-  while (!step.done) {
-    let entries = [];
-    try { entries = fs.readdirSync(step.value, { withFileTypes: true }); } catch { /* Unreadable or vanished scan branches contain no discoverable sessions; import itself reports read failures. */ }
-    step = walk.next(entries);
-  }
-  return step.value;
-}
-
-async function walkSessionDirsAsync(sessionsRoot) {
-  const walk = walkSessionDirectoryEntries(sessionsRoot);
-  let step = walk.next();
-  while (!step.done) {
-    let entries = [];
-    try { entries = await fs.promises.readdir(step.value, { withFileTypes: true }); } catch { /* Unreadable or vanished scan branches contain no discoverable sessions; import itself reports read failures. */ }
-    step = walk.next(entries);
-  }
-  return step.value;
-}
-
-/**
- * Best-effort `name` from SKILL.md YAML frontmatter.
- * @param {string} skillDir
- * @returns {string}
- */
-
-function readSkillDisplayName(skillDir) {
-  try {
-    const text = fs.readFileSync(path.join(skillDir, SKILL_DOC), 'utf8');
-    const fence = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-    if (!fence) {
-      return '';
-    }
-    const match = fence[1].match(/^name:\s*(.+)\s*$/m);
-    if (!match) {
-      return '';
-    }
-    let value = match[1].trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    return value.trim();
-  } catch {
-    return '';
-  }
-}
-
-function destHasSession(destSessions, rel) {
-  const target = path.join(destSessions, ...rel.split('/'));
-  if (!fs.existsSync(target)) {
-    return false;
-  }
-  try {
-    return fs.readdirSync(target).some((name) => SESSION_LOG.test(name));
-  } catch {
-    return false;
-  }
 }
 
 function readJson(file) {
@@ -315,112 +214,6 @@ function isSkillPackage(dir) {
   }
 }
 
-function listSkillPackages(root, prefix) {
-  const found = [];
-  if (!root || !fs.existsSync(root)) {
-    return found;
-  }
-  let stat;
-  try {
-    stat = fs.statSync(root);
-  } catch {
-    return found;
-  }
-  if (!stat.isDirectory()) {
-    return found;
-  }
-  if (isSkillPackage(root)) {
-    const name = path.basename(root);
-    if (!name.startsWith('.')) {
-      found.push({
-        id: `${prefix}:${name}`,
-        name,
-        displayName: readSkillDisplayName(root) || name,
-        destName: name,
-        abs: path.resolve(root),
-        source: prefix,
-      });
-    }
-    return found;
-  }
-  let entries = [];
-  try {
-    entries = fs.readdirSync(root, { withFileTypes: true });
-  } catch {
-    return found;
-  }
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name === '.' || entry.name === '..' || entry.name.startsWith('.')) {
-      continue;
-    }
-    const abs = path.join(root, entry.name);
-    if (!isSkillPackage(abs)) {
-      continue;
-    }
-    found.push({
-      id: `${prefix}:${entry.name}`,
-      name: entry.name,
-      displayName: readSkillDisplayName(abs) || entry.name,
-      destName: entry.name,
-      abs: path.resolve(abs),
-      source: prefix,
-    });
-  }
-  return found.sort((a, b) => a.id.localeCompare(b.id));
-}
-
-function collectSkills({ source, extraSkillDirs, agentsSkillsRoot, destSkills }) {
-  const roots = [
-    { prefix: 'home', dir: path.join(source, 'skills') },
-    { prefix: 'agents', dir: agentsSkillsRoot || defaultAgentsSkillsRoot() },
-  ];
-  const extras = Array.isArray(extraSkillDirs) ? extraSkillDirs : [];
-  extras.forEach((dir, index) => {
-    if (typeof dir === 'string' && dir.trim()) {
-      roots.push({ prefix: extras.length === 1 ? 'extra' : `extra${index}`, dir: path.resolve(dir.trim()) });
-    }
-  });
-  const seen = new Set();
-  const skills = [];
-  for (const root of roots) {
-    for (const row of listSkillPackages(root.dir, root.prefix)) {
-      if (seen.has(row.id) || !isInside(root.dir, row.abs)) {
-        continue;
-      }
-      seen.add(row.id);
-      skills.push({
-        ...row,
-        conflict: destHasSkill(destSkills, row.destName),
-      });
-    }
-  }
-  // Cross-root same-destination collision: `home:foo` and `agents:foo` both
-  // write `destSkills/foo`. Tag every member of a colliding group so the UI
-  // can require an explicit single-source choice instead of silently
-  // overwriting one root's package with another's.
-  const byDest = new Map();
-  for (const row of skills) {
-    const key = process.platform === 'win32' ? row.destName.toLowerCase() : row.destName;
-    if (!byDest.has(key)) byDest.set(key, []);
-    byDest.get(key).push(row);
-  }
-  for (const group of byDest.values()) {
-    if (group.length > 1) {
-      for (const row of group) {
-        row.sourceCollision = group.map((peer) => peer.id);
-      }
-    }
-  }
-  return { skills, skillRoots: roots.map((row) => path.resolve(row.dir)) };
-}
-
-function destHasSkill(destSkills, name) {
-  if (!name || isUnsafeRel(name)) {
-    return false;
-  }
-  return isSkillPackage(path.join(destSkills, name));
-}
-
 function readTextFile(file) {
   try {
     return fs.readFileSync(file, 'utf8');
@@ -541,13 +334,13 @@ function writeFileAtomicPrivate(file, text) {
         const current = inspectPrivateImportFile(tmp);
         if (current) {
           if (!sameImportFile(owned, current)) {
-            throw new Error('unsafe-destination-temp-changed');
+            throw new Error('unsafe-destination-temp-changed', { cause: error });
           }
           fs.unlinkSync(tmp);
         }
       }
     } catch (cleanupError) {
-      throw new Error(`${error.message}; import-temp-cleanup-failed: ${cleanupError.message}`, { cause: error });
+      throw new Error(`${error.message}; import-temp-cleanup-failed: ${cleanupError.message}`, { cause: cleanupError });
     }
     throw error;
   }
@@ -757,7 +550,7 @@ function importCredentialRefs({ sourceHome, destTarget, refs, overwrite }) {
 /** Agent preset directories under the source `.agent-presets/` root. */
 function presetCandidates(sourceHome, destTarget) {
   const root = path.join(sourceHome, AGENT_PRESETS_DIR);
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync(root, { withFileTypes: true });
   } catch {
@@ -817,7 +610,7 @@ function hasAnySessionDir(sessionsRoot) {
   const stack = [sessionsRoot];
   while (stack.length) {
     const dir = stack.pop();
-    let entries = [];
+    let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
@@ -846,7 +639,7 @@ function hasImportableSession(sessionsRoot) {
     if (isHarnessPresetSessionRel(rel)) {
       continue;
     }
-    let entries = [];
+    let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
@@ -871,7 +664,7 @@ function hasAnySkillPackage(root) {
   if (isSkillPackage(root)) {
     return !path.basename(root).startsWith('.');
   }
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync(root, { withFileTypes: true });
   } catch {
@@ -1035,41 +828,6 @@ function registerTxnId(journalFile, opId, dest) {
   writeJournal(journalFile, { ...journal, txnIds: ids, txnDests });
 }
 
-function removeImportTmpDirs(root) {
-  const removed = [];
-  if (!root || !fs.existsSync(root)) {
-    return removed;
-  }
-  const stack = [root];
-  while (stack.length) {
-    const dir = stack.pop();
-    let entries = [];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry.isDirectory()) {
-        continue;
-      }
-      const abs = path.join(dir, entry.name);
-      if (entry.name.endsWith('.import-tmp')) {
-        try {
-          fs.rmSync(abs, { recursive: true, force: true });
-          removed.push(abs);
-        } catch {
-          // Leftover staging dirs that cannot be removed stay harmless: the
-          // next copyDirAtomic clears its own target tmp before copying.
-        }
-        continue;
-      }
-      stack.push(abs);
-    }
-  }
-  return removed.sort();
-}
-
 function samePath(left, right) {
   const a = path.resolve(String(left || ''));
   const b = path.resolve(String(right || ''));
@@ -1228,7 +986,7 @@ async function mergeDirJournaled(sourceDir, destDir, { overwrite, journalFile } 
   // inspection failure must not read as "link-free").
   {
     const destParent = path.dirname(destDir);
-    let linkFree = false;
+    let linkFree;
     try {
       linkFree = parentChainIsLinkFree(destParent, path.parse(path.resolve(destParent)).root);
     } catch {

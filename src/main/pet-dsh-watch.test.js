@@ -284,7 +284,7 @@ test('rest reminder fires at 45min continuous then respects the hourly cooldown'
 test('miss greeting fires when returning after 3+ days', (t) => {
   const dir = tmpSessions(t);
   let clock = 1000000;
-  const { watch, events, state } = makeWatch(t, dir, { now: () => clock });
+  const { watch, events } = makeWatch(t, dir, { now: () => clock });
   const file = logFile(dir);
   appendEvents(file, [{ type: 'tool/call', seq: 1, time: 1, data: { turn: 1, step: 1 } }]);
   watch.poll(); // lastSeenAt planted + first greet consumed

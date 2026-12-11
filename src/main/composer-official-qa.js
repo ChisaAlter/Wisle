@@ -235,7 +235,7 @@ async function runComposerOfficialQa(wc, helpers) {
   const filesOpen = await openFilesSurface(wc);
   const clearedBeforeMention = await clearComposer(wc);
   const errorsBeforeMention = pageErrors.length;
-  let mentionDraft = '';
+  let mentionDraft;
   if (filesOpen) {
     await waitUntil(() => pageEval(wc, () => {
       const panel = document.querySelector('[data-files-panel]');

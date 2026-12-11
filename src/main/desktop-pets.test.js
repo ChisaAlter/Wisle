@@ -106,6 +106,6 @@ test('discoverCodexPets loads valid bundles and ignores invalid ones', (t) => {
   assert.equal(loadCodexPet(path.join(root, 'no-manifest')), null);
 });
 
-test('discoverCodexPets returns an empty list for a missing root', (t) => {
+test('discoverCodexPets returns an empty list for a missing root', (_t) => {
   assert.deepEqual(discoverCodexPets({ root: path.join(os.tmpdir(), `no-such-${Date.now()}`) }), []);
 });

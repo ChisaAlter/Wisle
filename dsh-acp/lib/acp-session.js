@@ -24,13 +24,7 @@ import {
 } from './acp-session-utils.js';
 import { AcpTurnExecution } from './acp-turn.js';
 import {
-  isReasoningOption,
-  optionChoiceId,
-  modelsFromConfigOptions,
-  modelOptionMetadata,
-  syncConnectionModelAndEffort,
-  syncConnectionRuntimeMode,
-  syncConnectionOption,
+  isReasoningOption, optionChoiceId, modelsFromConfigOptions, syncConnectionModelAndEffort, syncConnectionRuntimeMode, syncConnectionOption,
 } from './acp-config-options.js';
 import {
   wireSessionHandlers,

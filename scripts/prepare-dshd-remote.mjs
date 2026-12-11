@@ -40,9 +40,6 @@ const mobileBundle = path.join(root, 'mobile', 'web', 'chisacode', 'daemon-clien
 const runtimeRoot = path.join(upstreamRoot, '.tmp', 'desktop-runtime');
 const runtimeNodeModules = path.join(runtimeRoot, 'node_modules');
 const runtimeDepSource = path.join(upstreamRoot, 'node_modules');
-const runtimeServerRoot = path.join(runtimeNodeModules, '@chisacode', 'server');
-const runtimeServerExport = path.join(runtimeServerRoot, 'dist', 'server', 'server', 'exports.js');
-const runtimeStaticDir = path.join(runtimeServerRoot, 'dist', 'server');
 const daemonRunner = path.join(root, 'src', 'main', 'dshd-daemon-runner.mjs');
 const electronPackage = path.join(root, 'node_modules', 'electron', 'package.json');
 const runtimeBudgetBytes = 96 * 1024 * 1024;
@@ -444,12 +441,15 @@ export async function stageAndPromoteRuntime(destinationRoot, buildAndVerify) {
       if (!hadExisting) throw error;
       try {
         if (fs.existsSync(destinationRoot)) {
-          throw new Error(`Cannot restore over an occupied runtime path: ${destinationRoot}`);
+          throw new Error(`Cannot restore over an occupied runtime path: ${destinationRoot}`, { cause: error });
         }
         fs.renameSync(backupRoot, destinationRoot);
       } catch (restoreError) {
-        throw new AggregateError([error, restoreError],
-          `Remote runtime promotion and rollback failed. Previous runtime retained at: ${backupRoot}`);
+        throw new AggregateError(
+          [error, restoreError],
+          `Remote runtime promotion and rollback failed. Previous runtime retained at: ${backupRoot}`,
+          { cause: restoreError },
+        );
       }
       throw error;
     }

@@ -21,26 +21,7 @@ import {
 import { isStoppedAt } from './groups-store.js';
 import { BOT_OWNER_GROUP_MEMBER } from './session-runtime.js';
 import {
-  DEAD_TURN_STATUSES,
-  HANDOFF_EXCERPT_AFTER,
-  HANDOFF_EXCERPT_BEFORE,
-  HANDOFF_EXCERPT_LIMIT,
-  advanceStoppedPlanGates,
-  buildGroupTurnPrompt,
-  buildHandoffTurnAndPlan,
-  enrichGroupRecord,
-  excerptAroundMention,
-  extractHandoffMentions,
-  markTurnStopped,
-  maskGroupHandoffProse,
-  memberSessionKey,
-  normalizeGroupTurnOutcome,
-  parsePendingContext,
-  shouldDiscardPending,
-  shouldMarkQuietWake,
-  sweepDeadTurnsInMessages,
-  toSharedGroupShape,
-  updateMessageTurn,
+  HANDOFF_EXCERPT_AFTER, HANDOFF_EXCERPT_BEFORE, HANDOFF_EXCERPT_LIMIT, advanceStoppedPlanGates, buildGroupTurnPrompt, buildHandoffTurnAndPlan, enrichGroupRecord, excerptAroundMention, extractHandoffMentions, markTurnStopped, maskGroupHandoffProse, memberSessionKey, sweepDeadTurnsInMessages, toSharedGroupShape,
 } from './groups-handoff.js';
 import {
   COORDINATOR_META_KEY,

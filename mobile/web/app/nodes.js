@@ -8,13 +8,6 @@ export function noticeNode(text) {
   return notice;
 }
 
-function paneTitleNode(text) {
-  const node = document.createElement('h3');
-  node.className = 'pane-title';
-  node.textContent = text;
-  return node;
-}
-
 /**
  * Settings section: a small header (title + optional description) above its
  * controls. Every pane composes from these so the vertical rhythm is one

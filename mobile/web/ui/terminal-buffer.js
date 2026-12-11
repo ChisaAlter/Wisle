@@ -19,7 +19,16 @@ export const TERMINAL_SHORTCUT_KEYS = [
 ];
 
 // Matches OSC sequences, CSI sequences, and 2-byte ESC sequences.
-const ANSI_ESCAPE_RE = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-Z\\-_]/g;
+const ESC = String.fromCharCode(0x1b);
+const BEL = String.fromCharCode(0x07);
+const ANSI_ESCAPE_RE = new RegExp(
+  `${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\)|${ESC}\\[[0-?]*[ -/]*[@-~]|${ESC}[@-Z\\\\-_]`,
+  'g',
+);
+const CONTROL_CHAR_RE = new RegExp(
+  `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x07)}${String.fromCharCode(0x0b)}${String.fromCharCode(0x0c)}${String.fromCharCode(0x0e)}-${String.fromCharCode(0x1f)}\\x7f]`,
+  'g',
+);
 
 /**
  * Strip ANSI escape sequences and non-printable control characters (except \n, \r, \t, \b).
@@ -30,7 +39,7 @@ export function stripAnsi(raw) {
   if (!raw) return '';
   return String(raw)
     .replace(ANSI_ESCAPE_RE, '')
-    .replace(/[\x00-\x07\x0b\x0c\x0e-\x1f\x7f]/g, '');
+    .replace(CONTROL_CHAR_RE, '');
 }
 
 /**

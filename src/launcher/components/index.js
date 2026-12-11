@@ -5,7 +5,6 @@
 // (bounded backoff restart on unexpected exit). The component op lock is a
 // per-id map here — deliberately separate from the DSHD runtime install lock
 // so a stuck component can never block download/install/start paths.
-const path = require('path');
 const store = require('./store');
 const registry = require('./registry');
 const lifecycle = require('./lifecycle');
@@ -511,7 +510,7 @@ function createComponentsService(deps = {}) {
         return { ok: false, error: 'unknown-version', id, version: target.version };
       }
       try {
-        const staged = await stagePayload(id, picked, onProgress, 'install');
+        await stagePayload(id, picked, onProgress, 'install');
         const fsp = (deps.fs || require('fs')).promises;
         await fsp.mkdir(store.dataDir(root, id), { recursive: true });
         const now = new Date().toISOString();

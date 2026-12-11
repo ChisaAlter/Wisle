@@ -197,6 +197,7 @@ test('createActivePoolSwitcher drops late secret resolution after a newer switch
   assert.equal(await applyBeforeConnect, false)
   assert.equal(switcher.isCurrent(applyEpochA), false)
   assert.equal(switcher.isCurrent(connectEpoch), true)
+  assert.equal(activeConfigHost, 'direct.example')
   assert.equal(activePoolHost, 'direct.example')
 
   // Pre-claimed epoch before async save refuses to apply when clearActive supersedes it

@@ -123,7 +123,7 @@ function scanCatalog(options = {}, deps = {}) {
   if (!root) {
     return [];
   }
-  let idDirs = [];
+  let idDirs;
   try {
     idDirs = fsp.readdirSync(root, { withFileTypes: true });
   } catch {
@@ -134,7 +134,7 @@ function scanCatalog(options = {}, deps = {}) {
       continue;
     }
     const idPath = path.join(root, idDir.name);
-    let versionDirs = [];
+    let versionDirs;
     try {
       versionDirs = fsp.readdirSync(idPath, { withFileTypes: true });
     } catch {

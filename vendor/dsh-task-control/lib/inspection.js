@@ -40,7 +40,7 @@ function collectAgents(agents, activeWork, coverage) {
     return [];
   }
   coverage.agents = 'ok';
-  let list = [];
+  let list;
   try {
     list = agents.list();
   } catch {
@@ -114,7 +114,7 @@ async function collectSchedule(ctx, scheduledWork, coverage) {
     coverage.schedule = 'unavailable';
     return;
   }
-  let entries = [];
+  let entries;
   try {
     entries = await schedule.catalog();
   } catch {

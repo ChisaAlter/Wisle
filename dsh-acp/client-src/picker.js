@@ -283,7 +283,7 @@ function createPickerActions({ refs, state, actions, host }) {
     filterTabs,
     detailPane,
   } = state;
-  const { previewChoice, previewCategory, previewModel, previewIsCurrent, previewKey, optionsReady } = preview;
+  const { previewCategory, previewModel, previewIsCurrent, previewKey, optionsReady } = preview;
   const {
     setDetailPane,
     setOpen,

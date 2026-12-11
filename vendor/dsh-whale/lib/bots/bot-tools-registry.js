@@ -28,10 +28,7 @@ import {
 import { genericOutput } from '../shared.js';
 import { buildBotItemTools } from './bot-tools-items.js';
 import {
-  executeBotReply,
-  executeBotSend,
-  formatReplyConfirmDetails,
-  resolveDshImSender,
+  executeBotReply, executeBotSend, formatReplyConfirmDetails,
 } from './bot-tools-reply.js';
 import { appendDecisionTsv, botMetaDir, botsRootDir } from './fs-home.js';
 import { evaluateLookAroundToolPolicy } from './look-around-service.js';

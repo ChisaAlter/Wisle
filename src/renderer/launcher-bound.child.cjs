@@ -158,12 +158,6 @@ ipcMain.handle('shell:get-config', () => ({ theme: 'midnight', locale: 'zh',
 ipcMain.handle('shell:get-launcher-config', () => ({ downloadRoute: 'stable' }));
 ipcMain.handle('shell:list-routes', () => ({ ok: true, routes: [{ id: 'stable', label: 'Stable' }, { id: 'beta', label: 'Beta' }] }));
 
-function emitProgress(win, payload) {
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('shell:import-progress', payload);
-  }
-}
-
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
     width: 1280,
@@ -186,7 +180,7 @@ app.whenReady().then(async () => {
     // host preference. Keep it attached until this fixture window is destroyed.
     win.webContents.debugger.attach('1.3');
     await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
-    const ready = await win.webContents.executeJavaScript(`new Promise((r) => {
+    await win.webContents.executeJavaScript(`new Promise((r) => {
       if (document.readyState === 'complete') return r('ready');
       document.addEventListener('DOMContentLoaded', () => r('ready'));
       setTimeout(() => r('timeout'), 4000);

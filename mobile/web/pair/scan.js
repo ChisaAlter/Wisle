@@ -8,7 +8,7 @@ function classifyScan(raw, currentOrigin) {
   const currentUrl = `${String(currentOrigin || 'http://localhost').replace(/\/$/, '')}/`;
   const offerUrl = normalizeOfferUrl(text, currentUrl);
   if (!offerUrl || !hasOfferFragment(offerUrl)) return { kind: 'invalid' };
-  let origin = null;
+  let origin;
   try {
     origin = new URL(offerUrl).origin;
   } catch {

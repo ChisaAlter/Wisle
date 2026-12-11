@@ -82,7 +82,7 @@ async function verifyChecksumManifest(directory, files, allowExtraChecksumNames 
   if (!lines.length) throw new Error('Invalid GitHub SHA512SUMS.txt')
   const expectedSums = new Map()
   for (const line of lines) {
-    const match = line.match(/^([a-f0-9]{128})  ([\w.-]+)$/)
+    const match = line.match(/^([a-f0-9]{128}) {2}([\w.-]+)$/)
     if (!match) throw new Error('Invalid GitHub SHA512SUMS.txt')
     if (expectedSums.has(match[2])) throw new Error('Duplicate GitHub SHA512SUMS.txt entry: ' + match[2])
     expectedSums.set(match[2], match[1])
@@ -178,7 +178,7 @@ function checksumRows(bytes) {
   const lines = bytes.toString('utf8').split(/\r?\n/)
   if (lines.at(-1) === '') lines.pop()
   for (const line of lines) {
-    const match = line.match(/^([a-f0-9]{128})  ([\w.-]+)$/)
+    const match = line.match(/^([a-f0-9]{128}) {2}([\w.-]+)$/)
     if (!match || rows.has(match[2])) throw new Error('Invalid or duplicate supplement checksum entry')
     rows.set(match[2], match[1])
   }

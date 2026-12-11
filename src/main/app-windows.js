@@ -6,7 +6,6 @@ const { hideOnClose } = require('./close-behavior');
 const {
   createMainWindow,
   getMainWindow,
-  getLauncherWindow,
   showLauncher,
   showMain,
 } = require('./window');

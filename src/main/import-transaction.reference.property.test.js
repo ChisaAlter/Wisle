@@ -713,7 +713,7 @@ const protocolCrashArb = fc.record({
   /** @type {DirTree | null} */
   let bakTree = null;
   /** @type {SingleTargetSpec['txn']} */
-  let txn = null;
+  let txn;
 
   if (checkpoint === 'before-txn') {
     txn = null;

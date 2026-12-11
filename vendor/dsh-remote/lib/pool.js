@@ -247,7 +247,7 @@ export class SshPool {
           try {
             key = readFileSync(keyPath)
           } catch (err) {
-            throw new Error(`cannot read private key "${keyPath}": ${err && err.message}`)
+            throw new Error(`cannot read private key "${keyPath}": ${err && err.message}`, { cause: err })
           }
           opts.privateKey = key
           opts.passphrase = await this._resolvePassphrase()
@@ -683,7 +683,7 @@ export class SshPool {
       try {
         c = await this.connect()
       } catch (err) {
-        if (retried) throw new Error('ssh sftp failed (reconnect): ' + ((err && err.message) || err))
+        if (retried) throw new Error('ssh sftp failed (reconnect): ' + ((err && err.message) || err), { cause: err })
         throw err
       }
       if (this.targetEpoch !== expectedTargetEpoch) throw new Error('ssh target changed during sftp open')

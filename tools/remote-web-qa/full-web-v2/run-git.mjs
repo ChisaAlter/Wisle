@@ -3,11 +3,9 @@
  * commit → bare-origin push/pull/diverge) + CHAT-003 retry.
  */
 import { execFileSync } from 'node:child_process';
-import { writeFileSync, appendFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import {
-  launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, shot,
-  openDrawer, dismissOverlays, clickSheet, spaSessions,
-  desktop, desktopSessions, desktopShot, sendAndIdle, switchGrok,
+  launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, shot, openDrawer, dismissOverlays, clickSheet, desktop, sendAndIdle, switchGrok,
 } from './lib.mjs';
 
 const TMP = process.env.DSH_QA_TMP || 'C:\\Ai\\dshd-qa-ws-v2-20260901-2345';
@@ -175,7 +173,7 @@ try {
     await page.click('#git-pill');
     await sleep(700);
     // pill 本身即主按钮：非仓库时点击应触发 gitInit（或 sheet 内有 Initialize）。
-    let clicked = await page.evaluate(() => {
+    const clicked = await page.evaluate(() => {
       const nodes = [...document.querySelectorAll('#options .sheet-item, #options button, #sheet-root .sheet-item, #sheet-root button')];
       const el = nodes.find((n) => /Initialize Git/i.test(n.textContent || ''));
       el?.click();
@@ -184,7 +182,6 @@ try {
     if (!clicked) {
       await dismissOverlays(page);
       await page.click('#git-pill');
-      clicked = true; // pill acts as primary
     }
     const after = await waitPill(/master|main/i, 30_000);
     const e1 = await shot(page, 'git-001-phone');

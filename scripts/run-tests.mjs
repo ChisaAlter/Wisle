@@ -145,7 +145,7 @@ async function runSuite(globs) {
   /** @type {string | null} */
   let ownedPath = null;
   /** @type {{ code: number | null, signal: NodeJS.Signals | null, residue: string[] } | null} */
-  let suiteResult = null;
+  let suiteResult;
   try {
     if (process.platform === 'win32' && (inspectIntegrity(repoRoot)?.processRid ?? 0) >= 0x2000) {
       ensureSourceRuntimeIntegrity(repoRoot);

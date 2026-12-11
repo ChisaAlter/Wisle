@@ -228,7 +228,7 @@ export async function runWinAclOfflineCheck(workDir) {
     },
   };
 
-  let nullDaclRejected = false;
+  let nullDaclRejected;
   assert.throws(
     () => {
       aclMod.grantWrite(mockApi, wsDir, 1n, 2n, 3n);

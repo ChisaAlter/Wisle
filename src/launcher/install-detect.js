@@ -129,7 +129,7 @@ function exeProductVersion(exePath, deps = {}) {
   }
   const stat = typeof deps.statSync === 'function' ? deps.statSync : fs.statSync.bind(fs);
   const exec = deps.execFileSync || execFileSync;
-  let mtimeMs = 0;
+  let mtimeMs;
   try {
     mtimeMs = stat(exePath).mtimeMs;
   } catch {
@@ -139,7 +139,7 @@ function exeProductVersion(exePath, deps = {}) {
   if (hit && hit.mtimeMs === mtimeMs) {
     return hit.version;
   }
-  let version = '';
+  let version;
   try {
     const quoted = exePath.replace(/'/g, "''");
     const out = exec('powershell', [

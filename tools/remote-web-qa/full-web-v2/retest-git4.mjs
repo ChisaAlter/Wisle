@@ -6,8 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
-  launchSpa, pairInto, pairingUrl, record, runCase, sleep, shot,
-  openDrawer, dismissOverlays,
+  launchSpa, pairInto, pairingUrl, runCase, sleep, shot, openDrawer, dismissOverlays,
 } from './lib.mjs';
 
 const TMP = process.env.DSH_QA_TMP || 'C:\\Ai\\dshd-qa-ws-v2-20260901-2345';
@@ -89,7 +88,7 @@ try {
     execFileSync('git', ['-C', `${C3}\\r`, '-c', 'user.email=qa@dshd', '-c', 'user.name=dshd-qa', 'commit', '-m', 'behind-main'], { encoding: 'utf8' });
     git(`${C3}\\r`, 'push', 'origin', 'main');
     git(TMP, 'fetch', 'origin');
-    const primary = await waitPrimary(/^Pull$/);
+    await waitPrimary(/^Pull$/);
     await clickPrimary(/^Pull$/);
     const deadline = Date.now() + 45_000;
     let synced = false;
@@ -124,7 +123,7 @@ try {
   await runCase('GIT-014', async () => {
     execFileSync('git', ['-C', TMP, '-c', 'user.email=qa@dshd', '-c', 'user.name=dshd-qa', 'pull', '--rebase', 'origin', 'main'], { encoding: 'utf8' });
     git(TMP, 'remote', 'set-url', 'origin', 'C:\\Ai\\no-such-remote.git');
-    const primary = await waitPrimary(/^Push$|Push & create PR/, 60_000);
+    await waitPrimary(/^Push$|Push & create PR/, 60_000);
     await clickPrimary(/^Push$|Push & create PR/);
     const deadline = Date.now() + 30_000;
     let err = '';

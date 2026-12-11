@@ -29,10 +29,6 @@ function normalizeVersionString(v) {
 /** @type {{ at: number, value: ReturnType<typeof installDetect.getInstalledAppInfo> | null }} */
 let installedCache = { at: 0, value: null };
 
-function resolveInstalledInfo(deps = {}) {
-  return typeof deps.installedInfo === 'function' ? deps.installedInfo : installedInfo;
-}
-
 function installedInfo({ fresh = false, deps = {} } = {}) {
   if (typeof deps.installedInfo === 'function') {
     return deps.installedInfo({ fresh });

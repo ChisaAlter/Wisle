@@ -43,7 +43,7 @@ function assertCleanName(out, input) {
   assert.notEqual(out, '', input);
   assert.equal(out.includes('/'), false, `${input} -> ${out}`);
   assert.equal(out.includes('\\'), false, `${input} -> ${out}`);
-  assert.equal(/[\x00-\x1f\x7f]/.test(out), false, `${input} -> ${out}`);
+  assert.equal(new RegExp(`[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}\\x7f]`).test(out), false, `${input} -> ${out}`);
   assert.equal(/[<>:"|?*]/.test(out), false, `${input} -> ${out}`);
   assert.notEqual(out, '.', input);
   assert.notEqual(out, '..', input);

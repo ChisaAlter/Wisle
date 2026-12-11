@@ -6,13 +6,9 @@
  * Ported from upstream apps/desktop/crash-report.ts + startup-error.ts.
  */
 
-const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { inspect } = require('node:util');
-
-/** Where a fatal failure surfaced. */
-const SOURCES = new Set(['host', 'web-boot', 'renderer', 'main']);
 
 const CRASH_REPORT_PREFIX = 'crash-';
 const CRASH_REPORT_NAME = /^crash-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-(?:host|web-boot|renderer|main)\.log$/u;
@@ -257,7 +253,6 @@ function attachRendererConsoleTail(contents, tail, now = () => new Date()) {
 }
 
 module.exports = {
-  RENDERER_CONSOLE_MAX_BYTES,
   RendererConsoleTail,
   RendererMemorySamples,
   attachRendererConsoleTail,

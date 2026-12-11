@@ -17,7 +17,6 @@ const { atomicWriteFileIfChangedSync } = require('../shared/fs-safe');
 
 const PLATFORM_PACKAGE = 'dsh-platform-session';
 const PLATFORM_INSERT_ID = 'dsh-platform-session';
-const PLATFORM_ALIASES = [PLATFORM_PACKAGE, PLATFORM_INSERT_ID];
 const PLATFORM_OVERLAY_FILENAME = 'desktop-platform-session.patch.yml';
 
 function defaultSourceDir() {
@@ -95,12 +94,6 @@ function ensureDesktopPlatformSession(options = {}) {
     sourceDir,
     overlayFile,
   };
-}
-
-/** @param {unknown} list */
-function withoutPlatformAliases(list) {
-  const blocked = new Set(PLATFORM_ALIASES);
-  return (Array.isArray(list) ? list : []).filter((name) => !blocked.has(String(name || '').trim()));
 }
 
 module.exports = {

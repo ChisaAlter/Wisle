@@ -428,8 +428,8 @@ export async function collectMathE2eObservation(wsDir) {
 export async function waitForWebSessionIdle({ origin, cookiePair, sessionId, timeoutMs }) {
   const deadlineAt = Date.now() + timeoutMs;
   let reachedIdle = false;
-  let timedOut = false;
-  let waitEndReason = 'timeout';
+  let timedOut;
+  let waitEndReason;
   /** @type {string | null} */
   let lastWaitReason = null;
   let waitIterations = 0;

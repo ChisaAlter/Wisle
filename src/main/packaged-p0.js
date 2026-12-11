@@ -131,7 +131,7 @@ async function runPackagedP0(deps = {}) {
 
   const gitBranchList = resolveGitBranchList(deps);
   let gitOk = false;
-  let gitDetail = '';
+  let gitDetail;
   try {
     const listed = await gitBranchList(siblingPath);
     const current = currentBranch(listed);
@@ -146,7 +146,7 @@ async function runPackagedP0(deps = {}) {
 
   const pty = deps.pty;
   let ptyOk = false;
-  let ptyDetail = '';
+  let ptyDetail;
   let created = null;
   try {
     if (!pty || typeof pty.create !== 'function') {
@@ -168,7 +168,7 @@ async function runPackagedP0(deps = {}) {
   const port = Number(deps.port);
   const fetchImpl = typeof deps.fetch === 'function' ? deps.fetch : fetch;
   let wasmOk = false;
-  let wasmDetail = '';
+  let wasmDetail;
   const wasmUrl = `http://${host}:${port}${GHOSTTY_WASM_PATH}`;
   try {
     const response = await fetchImpl(wasmUrl, { signal: AbortSignal.timeout(15_000) });

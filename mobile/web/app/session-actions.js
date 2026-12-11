@@ -2,7 +2,7 @@
 import { sessionTitle } from '../conversation/title.js';
 import { hostCall } from '../host/backend.js';
 import { insertSessionMove } from '../host/catalog.js';
-import { promptPayload, textBlock } from '../host/prompt.js';
+import { textBlock } from '../host/prompt.js';
 import { applyHostFrame } from '../host/frames.js';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { commandExecutePayload, admitCommandResult, isSlashSubmitLine } from '../host/commands.js';
@@ -106,21 +106,6 @@ export async function moveSession(row, direction) {
     renderSessions();
   } catch (error) {
     showBanner(`排序失败：${error?.message || '电脑没有响应'}`);
-  }
-}
-
-async function regenerateSessionTitle(row) {
-  state.sessionMenu = '';
-  renderSheet();
-  try {
-    const client = state.chisacode?.client || state.cloud?.client;
-    await hostCall(client, 'session.prompt', {
-      sessionId: row.sessionId,
-      ...promptPayload([textBlock('/rename')]),
-    });
-    setToast('已请求重新生成标题', { tone: 'info' });
-  } catch (error) {
-    showBanner(`重新生成标题失败：${error?.message || '电脑没有响应'}`);
   }
 }
 

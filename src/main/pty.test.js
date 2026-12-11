@@ -1117,7 +1117,7 @@ test('OSC 133 parser tracks split markers, exit codes, command ring buffer cap, 
   assert.equal(commandEvents[1].payload.phase, 'end');
   assert.equal(commandEvents[1].payload.exitCode, 1);
   assert.match(commandEvents[1].payload.outputTail, /FAIL formatUser/);
-  assert.doesNotMatch(commandEvents[1].payload.outputTail, /\u001b\[31m/);
+  assert.doesNotMatch(commandEvents[1].payload.outputTail, new RegExp(`${String.fromCharCode(0x1b)}\\[31m`));
 
   // Emit 3 more commands to verify ring buffer cap at 3
   for (let i = 1; i <= 3; i += 1) {

@@ -400,7 +400,7 @@ function recoverSingleStagingDir(targetDir, stagingDir, fsx, deps) {
 function recoverPendingDeltas(targetDir, deps = {}) {
   const fsx = deps.fs || fs;
   if (!targetDir || !fsx.existsSync(targetDir)) return { recovered: 0, failed: [] };
-  let names = [];
+  let names;
   try { names = fsx.readdirSync(targetDir); } catch { return { recovered: 0, failed: [] }; }
   let recovered = 0;
   const failed = [];

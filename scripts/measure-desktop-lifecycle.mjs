@@ -400,7 +400,7 @@ function inventoryFixture(fixtureRoot, manifest) {
   ];
   const rows = {};
   for (const [label, dir] of dirs) {
-    let entries = [];
+    let entries;
     try {
       entries = fs.readdirSync(dir);
     } catch {
@@ -409,7 +409,7 @@ function inventoryFixture(fixtureRoot, manifest) {
     const files = [];
     for (const entry of entries.sort()) {
       const file = path.join(dir, entry);
-      let stat = null;
+      let stat;
       try {
         stat = fs.statSync(file);
       } catch {
@@ -1838,7 +1838,7 @@ function buildReport({
   workerHashBefore,
   sourceFileHashesBefore,
   batches,
-  calibration,
+  calibration: _calibration = /** @type {any} */ (undefined),
   decision,
   resolvedFromRuns,
   unresolvedProcess,

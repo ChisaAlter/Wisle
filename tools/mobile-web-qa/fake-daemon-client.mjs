@@ -11,7 +11,6 @@
  */
 
 const EPOCH = 'qa-epoch-1';
-const TOTAL_AGENTS = 130;
 const TIMELINE_SEQ_MAX = 262;
 const TAIL_LIMIT_SPAN = 200;
 
@@ -29,22 +28,6 @@ function providerModels() {
     { id: 'ds-r3-mini', label: 'DeepSeek R3 Mini' },
     { id: 'ds-lite', label: 'ds-lite' },
   ];
-}
-
-function makeAgent(index) {
-  const id = `agent-${index}`;
-  return {
-    id,
-    title: `会话 ${index}`,
-    status: index === 1 ? 'running' : 'idle',
-    cwd: '/repo/mobile',
-    provider: 'dsh',
-    currentModeId: 'plan',
-    availableModes: providerModes(),
-    model: index === 1 ? 'ds-r3' : null,
-    pendingPermissions: [],
-    updatedAt: 1756100000000 - index * 1000,
-  };
 }
 
 const PNG_1PX = Uint8Array.from(atob(
@@ -90,91 +73,6 @@ function buildFileTree() {
         kind: 'file', fileKind: 'text', mime: 'text/javascript',
         bytes: new TextEncoder().encode('x'), sizeOverride: 3 * 1024 * 1024,
       },
-    },
-  };
-}
-
-function diffHunk() {
-  return {
-    oldStart: 10, oldCount: 3, newStart: 10, newCount: 4,
-    lines: [
-      { type: 'context', content: 'const before = 1;' },
-      { type: 'remove', content: 'legacyCall();' },
-      { type: 'add', content: 'phase2Call();' },
-      { type: 'add', content: 'phase2Extra();' },
-    ],
-  };
-}
-
-/** Per-scope checkout diff payloads; scenarios mutate these via window.__qa. */
-function buildDiffWorld() {
-  return {
-    uncommitted: {
-      error: null,
-      files: [
-        {
-          path: 'mobile/web/app.js', isNew: false, isDeleted: false,
-          additions: 12, deletions: 3, status: 'ok', hunks: [diffHunk()],
-        },
-        {
-          path: 'assets/logo.png', isNew: true, isDeleted: false,
-          additions: 0, deletions: 0, status: 'binary', hunks: [],
-        },
-        {
-          path: 'package-lock.json', isNew: false, isDeleted: false,
-          additions: 900, deletions: 900, status: 'too_large', hunks: [],
-        },
-      ],
-    },
-    base: {
-      error: null,
-      files: [
-        {
-          path: 'docs/notes.md', isNew: true, isDeleted: false,
-          additions: 5, deletions: 0, status: 'ok', hunks: [diffHunk()],
-        },
-      ],
-    },
-  };
-}
-
-function buildExtensionsWorld() {
-  return {
-    mcp: {
-      servers: [
-        {
-          name: 'github', label: 'GitHub 工具', description: '仓库检索与 issue 操作',
-          source: 'user', removable: true, editable: true,
-          config: { type: 'http', url: 'https://mcp.example/github' },
-          statusByScope: { global: 'enabled', providers: {}, agents: { 'agent-1': 'agent-disabled' } },
-          errors: [],
-        },
-        {
-          name: 'local-fs', label: 'local-fs', description: '',
-          source: 'system', removable: false, editable: false,
-          config: { type: 'stdio', command: 'fs-mcp' },
-          statusByScope: { global: 'global-disabled', providers: {}, agents: {} },
-          errors: ['上次握手超时'],
-        },
-      ],
-      errors: [],
-    },
-    skills: {
-      skills: [
-        {
-          name: 'release-notes', description: '生成发布说明',
-          sources: [{ id: 's1', type: 'project', path: '/repo/mobile/.agents/skills/release-notes', removable: false }],
-          statusByScope: { global: 'enabled', providers: {}, agents: {} },
-          errors: [],
-        },
-        {
-          name: 'db-migrate', description: '数据库迁移助手',
-          sources: [{ id: 's2', type: 'claude-home', path: '/home/qa/.claude/skills/db-migrate', removable: true }],
-          statusByScope: { global: 'global-disabled', providers: {}, agents: {} },
-          errors: [],
-        },
-      ],
-      errors: ['一个技能目录无法读取'],
     },
   };
 }

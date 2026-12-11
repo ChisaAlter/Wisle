@@ -121,7 +121,7 @@ export function beginDesktopAdmission(ctx, label, opts = {}) {
 function ownedActiveJobs(ctx, sessionId) {
   const jobsSvc = ctx?.get?.('jobs') ?? ctx?.jobs;
   if (typeof jobsSvc?.list !== 'function' || !sessionId) return { jobsSvc: null, jobs: [] };
-  let rows = [];
+  let rows;
   try {
     rows = jobsSvc.list(sessionId) ?? [];
   } catch {

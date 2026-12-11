@@ -291,9 +291,9 @@ function scanSessionTokens(sessionsDir, cache, includeSamples = false) {
       continue;
     }
     const p = path.join(dir, chosen);
-    let lastWins = null;
+    let lastWins;
     if (fileCache) {
-      let st = null;
+      let st;
       try {
         st = fs.statSync(p);
       } catch {

@@ -53,7 +53,7 @@ async function waitFor(page, fn, label, timeout = 15000) {
   try {
     await page.waitForFunction(fn, { timeout, polling: 200 });
   } catch (error) {
-    throw new Error(`timeout waiting for ${label}: ${error.message}`);
+    throw new Error(`timeout waiting for ${label}: ${error.message}`, { cause: error });
   }
 }
 

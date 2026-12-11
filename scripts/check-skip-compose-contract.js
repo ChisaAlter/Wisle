@@ -434,11 +434,11 @@ function composeContractProblems(round, stdout) {
       problems.push(`${round}: ${label}行出现 ${count} 次——受管块残留与 overlay 双挂载`);
     }
   }
-  const marketRow = text.split(new RegExp(`^- id: ${MARKET_ID}\\r?$`, 'm'))[1]?.split(/^\- id:/m)[0];
+  const marketRow = text.split(new RegExp(`^- id: ${MARKET_ID}\\r?$`, 'm'))[1]?.split(/^- id:/m)[0];
   if (marketRow !== undefined && /^\s+disabled: true\s*$/m.test(marketRow)) {
     problems.push(`${round}: 桌面设置市场行 ${MARKET_ID} 必须启用`);
   }
-  const padRow = text.split(new RegExp(`^- id: ${PAD_ID}\\r?$`, 'm'))[1]?.split(/^\- id:/m)[0];
+  const padRow = text.split(new RegExp(`^- id: ${PAD_ID}\\r?$`, 'm'))[1]?.split(/^- id:/m)[0];
   if (padRow !== undefined) {
     if (round === 'full' && (!/^\s+disabled: true\s*$/m.test(padRow)
       || !/^\s+dataFile: home-panels\.json\s*$/m.test(padRow)

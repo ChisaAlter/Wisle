@@ -19,7 +19,7 @@ function loadBackdropLibrary() {
   const file = path.join(root, 'whale-window-acrylic.dll');
   if (!fs.existsSync(file)) return null;
   const lib = require('koffi').load(file);
-  let updateTint = null;
+  let updateTint;
   try {
     updateTint = lib.func('long UpdateWindowAcrylicTint(void *backdrop, int visible, uint radiusDip, uint32_t tintArgb)');
   } catch {

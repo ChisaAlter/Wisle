@@ -283,7 +283,7 @@ async function probeRemotePopupQr(wc, helpers, fallbackSnap, { includeControls =
  */
 function clipboardOfferMatchesExpectedHost(clipboard, expectedOffer = '') {
   if (typeof clipboard !== 'string' || !clipboard.includes('#offer=')) return false;
-  let clipHost = '';
+  let clipHost;
   try {
     clipHost = new URL(clipboard).hostname;
   } catch {
@@ -314,7 +314,7 @@ function clipboardOfferMatchesExpectedHost(clipboard, expectedOffer = '') {
 async function readClipboardOfferStatus(expectedOffer = '') {
   const clipboard = await readMainClipboard();
   const hasOffer = clipboard.includes('#offer=');
-  let clipHost = '';
+  let clipHost;
   try {
     clipHost = clipboard ? new URL(clipboard).hostname : '';
   } catch {
@@ -426,7 +426,7 @@ async function runRemoteGateQa(wc, helpers, { mode = 'full' } = {}) {
 
   await helpers.pressEscape(wc);
 
-  let snap = null;
+  let snap;
   try {
     snap = await helpers.probeRemote();
   } catch (error) {
@@ -478,7 +478,7 @@ async function runRemoteGateQa(wc, helpers, { mode = 'full' } = {}) {
     );
     rec('neg.footerPresent', footer != null, footer || 'no remote footer');
 
-    let enabled = null;
+    let enabled;
     try {
       enabled = await helpers.setRemote({ remoteEnabled: true, remoteMode: 'lan' });
     } catch (error) {
@@ -517,7 +517,7 @@ async function runRemoteGateQa(wc, helpers, { mode = 'full' } = {}) {
     }
     rec('rem.qrVisible', qrOk, qrDetail);
 
-    let disabled = null;
+    let disabled;
     try {
       disabled = await helpers.setRemote({ remoteEnabled: false });
     } catch (error) {

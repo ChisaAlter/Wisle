@@ -7,7 +7,7 @@
 
 const CLOUD_ID_PREFIX = 'cloud:';
 const CLOUD_EVENT_ID_PREFIX = 'cloud::';
-const SPACE_ID_INVALID_RE = /[:/\s\u0000-\u001f\u007f]/;
+const SPACE_ID_INVALID_RE = new RegExp(`[:/\\s${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}\\x7f]`);
 
 /**
  * Host-global namespaces that ALWAYS route to the local Host explicitly,

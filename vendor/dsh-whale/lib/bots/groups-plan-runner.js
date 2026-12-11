@@ -8,7 +8,6 @@ import { isStoppedAt } from './groups-store.js';
 import { DEAD_TURN_STATUSES, memberSessionKey, parsePendingContext } from './groups-handoff.js';
 
 const TERMINAL_STEP_STATUSES = new Set(['done', 'quiet', 'error', 'stopped']);
-const ACTIVE_PLAN_GATE_STATUSES = new Set(['planning', 'awaiting_approval', 'executing']);
 const UNAVAILABLE_BOT_REASONS = new Set(['bot_paused', 'bot_not_found', 'bot_removed']);
 
 /** @param {any} plan @param {any} outcome */

@@ -13,7 +13,6 @@ import { prepareWhaleUi } from './prepare-whale-ui.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const harness = path.join(root, 'vendor', 'deepseek-harness');
-const clientBuildRecord = path.join(harness, '.dsh-build', 'client-build-environment.json');
 
 const remoteScanner = createFileScanner((file) => /\.(tsx?|css)$/.test(file));
 
@@ -95,7 +94,7 @@ export function harnessInstallReason(harnessDir = harness) {
  */
 function expectedOfficialEnvironment(harnessDir = harness, rootDir = root) {
   const explicit = process.env.DSH_CLIENT_COMMIT_HASH;
-  let commitHash = '';
+  let commitHash;
   if (explicit !== undefined && explicit !== '') {
     if (!/^[0-9a-f]{7,40}$/i.test(explicit)) {
       throw new Error(`DSH_CLIENT_COMMIT_HASH must be a Git commit hash; got ${JSON.stringify(explicit)}`);

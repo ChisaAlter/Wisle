@@ -6,7 +6,6 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const {
-  RENDERER_CONSOLE_MAX_BYTES,
   RendererConsoleTail,
   RendererMemorySamples,
   attachRendererConsoleTail,
@@ -171,7 +170,7 @@ test('report adds the hang stack and memory trend only when they were collected'
       { time: new Date('2026-10-29T15:55:00Z'), workingSetKB: 900000, peakWorkingSetKB: 950000 },
     ],
   });
-  assert.match(body, /--- renderer JavaScript stack \(when unresponsive\) ---\nError\n    at spin /u);
+  assert.match(body, /--- renderer JavaScript stack \(when unresponsive\) ---\nError\n {4}at spin /u);
   assert.ok(body.includes('2026-10-29T15:50:00.000Z  working set 400000, peak 410000, private 380000'));
   assert.ok(body.includes('2026-10-29T15:55:00.000Z  working set 900000, peak 950000\n'));
   assert.ok(body.indexOf('renderer memory') < body.indexOf('renderer console'));

@@ -99,7 +99,7 @@ test('installDelta reports a drifted base without switching to the full installe
   const calls = [];
   const deps = baseDeps({
     applyFile: async () => { throw new DeltaApplyError('base-mismatch', 'drifted', 'x.dll'); },
-    fullInstall: async (tag, onProgress) => { calls.push('full'); return { ok: true, status: 'installed' }; },
+    fullInstall: async (_tag, _onProgress) => { calls.push('full'); return { ok: true, status: 'installed' }; },
   });
   const result = await installDelta('v2.0.0', null, deps);
   assert.deepEqual(result, { ok: false, mode: 'delta', error: 'base-mismatch' });

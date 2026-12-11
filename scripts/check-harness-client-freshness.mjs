@@ -232,7 +232,7 @@ function inspectHostPackages(rootDir, harnessDir, toleranceMs, problems) {
  */
 function expectedOfficialClientEnvironment(harnessDir, rootDir) {
   const explicit = process.env.DSH_CLIENT_COMMIT_HASH;
-  let commitHash = '';
+  let commitHash;
   if (explicit !== undefined && explicit !== '') {
     if (!/^[0-9a-f]{7,40}$/i.test(explicit)) {
       throw new Error(`DSH_CLIENT_COMMIT_HASH must be a Git commit hash; got ${JSON.stringify(explicit)}`);

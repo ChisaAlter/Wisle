@@ -93,10 +93,6 @@
     "src/main/harness-chrome-inject.js",
     "src/main/star-prompt-inject.js"
   ],
-  "ignoreDependencies": [
-    // eslint flat config 的插件依赖链仍在使用；删除会破坏 lint，故保留
-    "@eslint/js"
-  ],
   "ignoreBinaries": [
     // Windows / Linux 系统命令与 Android SDK 工具，非 npm 二进制
     "tasklist",

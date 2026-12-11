@@ -4,10 +4,7 @@
  */
 import crypto from 'node:crypto';
 import {
-  BOT_IM_CHANNELS,
-  BOT_LIMITS,
-  BOT_WEBHOOK_MAX_SKEW_SEC,
-  BOT_WEBHOOK_RATE_LIMIT_PER_MIN,
+  BOT_LIMITS, BOT_WEBHOOK_MAX_SKEW_SEC, BOT_WEBHOOK_RATE_LIMIT_PER_MIN,
 } from '../../src/shared/index.js';
 import {
   botMetaDir,

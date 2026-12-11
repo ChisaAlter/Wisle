@@ -79,7 +79,7 @@ async function desktopCall(control, pathname, { method = 'GET', body, timeoutMs 
     return { ok: false, detail: `control channel unreachable: ${String(error?.message ?? error)}` };
   }
   const text = await response.text();
-  let json = null;
+  let json;
   try { json = text ? JSON.parse(text) : null; } catch { json = null; }
   if (!response.ok) {
     return { ok: false, detail: String(json?.error ?? `HTTP ${response.status}`) };

@@ -67,10 +67,14 @@ async function resolveExternalExecutable({ gateway, root, configDir, platform, r
 /** @param {any} ctx */
 async function updateExternalMagpie(ctx) {
   const {
-    gateway, configDir, runTool, report, fetchJson, fetchImpl,
-    resolveExternalExecutable: resolveExecutable = executableForPid,
-    runExternalUpdater: runUpdater = runExternalUpdater,
-    externalRestartWaitMs: restartWaitMs = RESTART_WAIT_MS,
+    gateway,
+  runTool,
+  report,
+  fetchJson,
+  fetchImpl,
+  resolveExternalExecutable: resolveExecutable = executableForPid,
+  runExternalUpdater: runUpdater = runExternalUpdater,
+  externalRestartWaitMs: restartWaitMs = RESTART_WAIT_MS,
   } = ctx;
   const exe = await resolveExternalExecutable({ ...ctx, resolveExecutable });
   const probe = () => probeGateway(gateway.addr, { fetchJson, fetchImpl });

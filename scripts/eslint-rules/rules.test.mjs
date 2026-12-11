@@ -250,7 +250,7 @@ describe('eslint.config.mjs webPreferences security & scope guards', () => {
 
   it('allows hardened Electron webPreferences', () => {
     const msgs = lintFile(
-      'const prefs = { sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true };\n',
+      'module.exports = { sandbox: true, nodeIntegration: false, contextIsolation: true, webSecurity: true };\n',
       'src/main/window-example.js',
     );
     assert.deepEqual(msgs, []);
@@ -258,20 +258,51 @@ describe('eslint.config.mjs webPreferences security & scope guards', () => {
 
   it('rejects sandbox: false, nodeIntegration: true, contextIsolation: false, and webSecurity: false', () => {
     const cases = [
-      ['const a = { sandbox: false };\n', /沙箱/],
-      ['const b = { "sandbox": false };\n', /沙箱/],
-      ['const c = { nodeIntegration: true };\n', /nodeIntegration/],
-      ['const d = { "nodeIntegration": true };\n', /nodeIntegration/],
-      ['const e = { contextIsolation: false };\n', /contextIsolation/],
-      ['const f = { "contextIsolation": false };\n', /contextIsolation/],
-      ['const g = { webSecurity: false };\n', /webSecurity/],
-      ['const h = { "webSecurity": false };\n', /webSecurity/],
+      ['module.exports = { sandbox: false };\n', /沙箱/],
+      ['module.exports = { "sandbox": false };\n', /沙箱/],
+      ['module.exports = { nodeIntegration: true };\n', /nodeIntegration/],
+      ['module.exports = { "nodeIntegration": true };\n', /nodeIntegration/],
+      ['module.exports = { contextIsolation: false };\n', /contextIsolation/],
+      ['module.exports = { "contextIsolation": false };\n', /contextIsolation/],
+      ['module.exports = { webSecurity: false };\n', /webSecurity/],
+      ['module.exports = { "webSecurity": false };\n', /webSecurity/],
     ];
     for (const [code, pattern] of cases) {
       const msgs = lintFile(code, 'src/main/window-example.js');
       assert.equal(msgs.length, 1, `expected 1 error for: ${code}`);
       assert.equal(msgs[0].ruleId, 'no-restricted-syntax');
       assert.match(msgs[0].message, pattern);
+    }
+  });
+
+  it('enforces @eslint/js recommended no-undef, no-unused-vars, and no-redeclare across checked scopes', () => {
+    const scopes = [
+      'src/main/example.js',
+      'scripts/example.mjs',
+      'mobile/web/example.js',
+      'tools/example.mjs',
+    ];
+    for (const file of scopes) {
+      const undefMsgs = lintFile('console.log(notDefinedAnywhere);\n', file);
+      assert.ok(
+        undefMsgs.some((m) => m.ruleId === 'no-undef'),
+        `expected no-undef error in ${file}`,
+      );
+
+      const unusedMsgs = lintFile('const unusedValue = 42;\n', file);
+      assert.ok(
+        unusedMsgs.some((m) => m.ruleId === 'no-unused-vars'),
+        `expected no-unused-vars error in ${file}`,
+      );
+
+      const redeclareMsgs = lintFile('var dup = 1;\nvar dup = 2;\nconsole.log(dup);\n', file);
+      assert.ok(
+        redeclareMsgs.some((m) => m.ruleId === 'no-redeclare'),
+        `expected no-redeclare error in ${file}`,
+      );
+
+      const ignoredMsgs = lintFile('const _ignored = 1;\nfunction _fn(_arg) { return 0; }\n', file);
+      assert.deepEqual(ignoredMsgs, [], `expected _-prefixed unused vars to be allowed in ${file}`);
     }
   });
 

@@ -317,8 +317,6 @@ class FakeText extends FakeNode {
   }
 }
 
-const REFLECTED_BOOLEAN = new Set(['hidden', 'disabled', 'inert', 'open', 'readonly', 'required', 'autofocus']);
-
 class FakeElement extends FakeNode {
   constructor(doc, tag, namespaceURI = null) {
     super(doc, 1);

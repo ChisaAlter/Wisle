@@ -49,7 +49,7 @@ test('atomicWriteFileSync keeps the target content when the rename fails', (t) =
   const file = path.join(dir, 'value.txt');
   fs.writeFileSync(file, 'original');
   let tmpName;
-  t.mock.method(fs, 'renameSync', (from, to) => {
+  t.mock.method(fs, 'renameSync', (from, _to) => {
     tmpName = from;
     throw new Error('EIO rename');
   });
@@ -266,7 +266,7 @@ test('withOwnedTempDir removes the directory when fn throws', async (t) => {
   assert.equal(fs.existsSync(leaked), false);
 });
 
-test('withOwnedTempDir accepts removal options for late-releasing consumers', async (t) => {
+test('withOwnedTempDir accepts removal options for late-releasing consumers', async (_t) => {
   let leaked;
   await withOwnedTempDir('fs-safe-', (dir) => { leaked = dir; }, { rmOptions: { maxRetries: 2, retryDelay: 1 } });
   assert.equal(fs.existsSync(leaked), false);

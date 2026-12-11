@@ -75,7 +75,7 @@ function createTrace2Monitor(onHook) {
 
   const poll = () => {
     let fd;
-    let appended = '';
+    let appended;
     try {
       fd = fs.openSync(traceFilePath, 'r');
       const size = fs.fstatSync(fd).size;

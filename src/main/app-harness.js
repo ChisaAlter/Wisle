@@ -1,7 +1,7 @@
 'use strict';
 
 const { app } = require('electron');
-const { DshManager, ensureOwnedPort } = require('./dsh');
+const { ensureOwnedPort } = require('./dsh');
 const { HarnessController } = require('./harness-controller');
 const { loadConfig, saveConfig, readConfigSnapshot, configRevision } = require('./config');
 const {
@@ -21,7 +21,7 @@ const {
  *
  * @param {object} deps
  * @param {import('./app-shell-state').ShellState} deps.state
- * @param {DshManager} deps.dsh
+ * @param {import('./dsh').DshManager} deps.dsh
  * @param {any} deps.remote — DshdRemote instance (harness passes it through)
  * @param {() => any} deps.createMainWindow — creates the main window with its
  *   close handler already bound

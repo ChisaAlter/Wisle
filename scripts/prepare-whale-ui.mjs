@@ -92,7 +92,7 @@ function licenseText(resolve) {
       let directory = path.dirname(localRequire.resolve(name));
       while (!fs.existsSync(path.join(directory, 'package.json'))) {
         const parent = path.dirname(directory);
-        if (parent === directory) throw new Error(`No license package root for ${name}`);
+        if (parent === directory) throw new Error(`No license package root for ${name}`, { cause: error });
         directory = parent;
       }
       return directory;

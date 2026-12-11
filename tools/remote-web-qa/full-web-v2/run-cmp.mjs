@@ -3,13 +3,10 @@
  * Session under test: fresh session in existing dshd-qa-ws-2026-08-30 ws.
  */
 import {
-  launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, shot,
-  openDrawer, dismissOverlays, clickSheet, spaSessions,
-  desktop, desktopSessions, desktopShot, desktopComposer, sendAndIdle, switchGrok,
+  launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, shot, openDrawer, dismissOverlays, spaSessions, desktop, desktopComposer, sendAndIdle, switchGrok,
 } from './lib.mjs';
 
 const WS = process.env.DSH_QA_WS || 'dshd-qa-ws-2026-08-30';
-const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 const url = await pairingUrl();
 const { browser, page } = await launchSpa();
@@ -27,21 +24,7 @@ async function stableTitle(sid, timeout = 30_000) {
   return t;
 }
 
-async function sessionMenu(id) {
-  await dismissOverlays(page);
-  await openDrawer(page);
-  const ok = await page.evaluate((want) => {
-    const row = [...document.querySelectorAll('#session-list .session-row:not(.workspace-head)')]
-      .find((n) => n.dataset.sessionId === want);
-    row?.querySelector('[aria-label="会话操作"]')?.click();
-    return Boolean(row);
-  }, id);
-  if (!ok) throw new Error(`行不存在: ${id}`);
-  await waitFor(page, () => Boolean(document.querySelector('#sheet-root .sheet-title')), 'menu');
-}
-
 let sid = '';
-let title = '';
 
 try {
   await pairInto(page, url);
@@ -81,7 +64,7 @@ try {
   await runCase('CMP-001', async () => {
     const chip = await switchGrok(page);
     // Open same session on desktop by clicking its row (need title).
-    title = await stableTitle(sid, 10_000) || '（blank）';
+    await stableTitle(sid, 10_000);
     const d = await desktopComposer(dPage);
     // Desktop shows模型 of ITS open session — may differ session. Fair compare needs same session.
     // Blank session isn't on desktop list yet; compare after CHAT rounds instead. Here we
@@ -169,7 +152,7 @@ try {
     await dismissOverlays(page);
     const after = await page.evaluate(() => (document.querySelector('#access-chip')?.textContent || '').trim());
     if (!after.includes(target.slice(0, 2))) throw new Error(`chip=${after} ≠ ${target}`);
-    const view = await sendAndIdle(page, `请只回复一行：权限已切换为${target}`, 180_000);
+    await sendAndIdle(page, `请只回复一行：权限已切换为${target}`, 180_000);
     const d = await desktopComposer(dPage);
     return {
       status: 'Pass',

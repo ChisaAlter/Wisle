@@ -303,9 +303,9 @@ export function validateExplicitDelegateCwd(rawCwd, { dshHome } = {}) {
     if (!info.isDirectory()) throw new Error('acp_delegate 的 cwd 必须指向已存在的文件夹。');
     real = fs.realpathSync.native(declared);
   } catch (/** @type {any} */ error) {
-    if (error?.code === 'ENOENT') throw new Error(`acp_delegate 目标目录不存在：${declared}`);
+    if (error?.code === 'ENOENT') throw new Error(`acp_delegate 目标目录不存在：${declared}`, { cause: error });
     if (error instanceof Error && /acp_delegate/.test(error.message)) throw error;
-    throw new Error(`无法访问 acp_delegate 目标目录：${error?.message ?? error}`);
+    throw new Error(`无法访问 acp_delegate 目标目录：${error?.message ?? error}`, { cause: error });
   }
   if (isWindowsUncOrDevicePath(real)) {
     throw new Error('acp_delegate 的 cwd 不能使用 UNC 或设备路径。');

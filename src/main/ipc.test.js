@@ -4,7 +4,6 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { IPC_ROLES } = require('../shared/ipc-roles');
-const { assertIpcSender } = require('./ipc-authorization');
 const launcherGate = require('./launcher-gate');
 const pluginForensics = require('./plugin-forensics');
 

@@ -12,7 +12,7 @@
 // every tunnel is torn down when the pool disconnects — reverse tunnels are
 // never auto-restarted (they would re-expose a local port without asking).
 import net from 'node:net'
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 
 export class ForwardManager {

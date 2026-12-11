@@ -596,12 +596,9 @@ async function timeOneCall(testCase) {
       memoryAfterInvocationBytes,
     };
   }
-  let projected = testCase.project(result);
+  const projected = testCase.project(result);
   const verified = testCase.oracle(projected, result);
   const projectionDigest = digestOf(projected);
-  // Drop this frame's references before the caller's settle sleep.
-  projected = null;
-  result = null;
   return {
     ok: verified,
     projectionDigest,

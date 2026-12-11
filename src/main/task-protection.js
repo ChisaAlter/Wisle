@@ -27,11 +27,6 @@ function taskControlToken() {
   return processToken;
 }
 
-/** For tests. */
-function resetTaskControlToken() {
-  processToken = null;
-}
-
 /** Coverage verdicts that do not block an unattended commit. */
 const CLEAN_COVERAGE = new Set(['ok', 'intentional-disabled']);
 

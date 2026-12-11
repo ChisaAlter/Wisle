@@ -137,7 +137,7 @@ export function taskSubdirName(title, id) {
   const shortId = String(id ?? '').replace(/^todo-/u, '').replace(/[^A-Za-z0-9]/gu, '').slice(0, 8) || 'task';
   const cleaned = String(title ?? '')
     .trim()
-    .replace(/[<>:"/\\|?*\x00-\x1f]+/gu, '-')
+    .replace(new RegExp(`[<>:"/\\\\|?*${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}]+`, 'gu'), '-')
     .replace(/\s+/gu, '-')
     .replace(/-+/gu, '-')
     .replace(/^[.-]+|[.-]+$/gu, '')

@@ -378,7 +378,7 @@ function createMagpieService(deps = {}) {
         await killTree(spawnedPid, { graceMs: 1500 }).catch(() => { /* Preserve original DSH sync error if kill cleanup fails. */ });
       }
       await inspect();
-      throw new Error(`${prefix}：${msg}`);
+      throw new Error(`${prefix}：${msg}`, { cause: syncError });
     }
   }
 
@@ -416,7 +416,7 @@ function createMagpieService(deps = {}) {
         } catch (syncError) {
           const msg = syncError instanceof Error ? syncError.message : String(syncError);
           await inspect();
-          throw new Error(`Magpie 已安装，但桌面端模型渠道同步失败：${msg}`);
+          throw new Error(`Magpie 已安装，但桌面端模型渠道同步失败：${msg}`, { cause: syncError });
         }
         await reconcileLegacyDirSafe();
         emit(progress, 'done', 100);
@@ -561,7 +561,7 @@ function createMagpieService(deps = {}) {
     } catch (error) {
       const rollbackNote = await restoreSwitchFallback(oldRec, wasRunning);
       await inspect();
-      throw new Error(`${opLabel}未生效，已恢复原版本${rollbackNote}：${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(`${opLabel}未生效，已恢复原版本${rollbackNote}：${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
     pruneVersions(root, [nextVersion, ...(previousVersion ? [previousVersion] : [])]);
     await inspect();

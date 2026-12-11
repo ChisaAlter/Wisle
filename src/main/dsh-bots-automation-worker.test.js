@@ -329,7 +329,7 @@ test('automations-service: claim deduplication, startup interrupted recovery, sl
 
     // 5. Webhook trigger + resultsTo IM bridge
     budgetDecision = { allowed: true };
-    const hookAuto = rt.automationsService.create({
+    rt.automationsService.create({
       botId: bot.id,
       name: 'Deploy Hook',
       prompt: 'Inspect deploy event',

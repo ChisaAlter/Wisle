@@ -322,7 +322,7 @@ function buildStreamRedactor(streamOptions, deps) {
         pending = afterSecret; continue;
       }
       const combined = state.rawBuffer + pending;
-      state.rawBuffer = ''; pending = '';
+      state.rawBuffer = '';
       const beginMatch = PEM_BEGIN_RE.exec(combined);
       if (beginMatch) {
         const before = combined.slice(0, beginMatch.index);

@@ -176,7 +176,7 @@ test('text report renders structure baseline, integrated typecheck and skipped o
   assert.match(text, /超复杂度函数预算: 273 个/)
   assert.match(text, /检查范围: 1 个文件 \/ 900 行/)
   assert.match(text, /诊断总数: 100 条（12 个文件），高危未豁免: 4 条/)
-  assert.match(text, /分级: A=1  B=3  C=20  D=6  E=70/)
+  assert.match(text, /分级: A=1 {2}B=3 {2}C=20 {2}D=6 {2}E=70/)
   assert.match(text, /--tests/)
   assert.match(text, /--coverage/)
 })

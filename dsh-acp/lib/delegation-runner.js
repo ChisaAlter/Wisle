@@ -68,7 +68,7 @@ export async function executeDelegation({
   confirm,
   afterConfirm,
 }) {
-  let resolvedCwd = '';
+  let resolvedCwd;
   let effectiveModel = String(args?.model || '');
   let existingTask = null;
   if (typeof preflightDelegate === 'function') {

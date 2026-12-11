@@ -95,7 +95,7 @@ export function appendMacosChecksum(original, oldNames, macos) {
   const rows = text.trimEnd().split(/\r?\n/)
   const entries = new Map()
   for (const row of rows) {
-    const match = row.match(/^([a-f0-9]{128})  ([\w.-]+)$/)
+    const match = row.match(/^([a-f0-9]{128}) {2}([\w.-]+)$/)
     if (!match || entries.has(match[2])) throw new Error('Invalid or duplicate checksum manifest entry')
     entries.set(match[2], match[1])
   }

@@ -80,14 +80,13 @@ function classifyBranchState(entry) {
 export function createIntegrationWorktreeHelpers(deps) {
   const {
     store,
-    runGit,
-    gitEnv,
-    gitMainRepositoryRoot,
-    syncWorktreeIncludeFiles,
-    cleanupFailedWorktree,
-    deleteBranchIfPresent,
-    parseMergeTreeConflicts,
-    WORKTREE_BRANCH_PREFIX,
+  runGit,
+  gitMainRepositoryRoot,
+  syncWorktreeIncludeFiles,
+  cleanupFailedWorktree,
+  deleteBranchIfPresent,
+  parseMergeTreeConflicts,
+  WORKTREE_BRANCH_PREFIX,
   } = deps;
 
   /** @param {any} project */

@@ -30,7 +30,6 @@ import {
   validateReleaseAssets,
 } from './check-release-assets.mjs'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync } from 'node:fs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const VERSION = '0.3.2'
@@ -553,7 +552,6 @@ function writeMutationFixture(dir, { invalid, kind }) {
   writeFileSync(path.join(dir, SETUP_NAME), setupBytes)
   writeFileSync(path.join(dir, BLOCKMAP_NAME), Buffer.from('synthetic-blockmap'))
   writeFileSync(path.join(dir, METADATA_NAME), metadata)
-  metadata = null
   // The SHA256 case needs an operator digest that deliberately does NOT match
   // the bytes on disk; every other case uses the Setup's real digest.
   if (invalid && kind === 'sha256') {

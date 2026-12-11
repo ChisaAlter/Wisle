@@ -6,8 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
-  launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, shot,
-  openDrawer, dismissOverlays, spaSessions, sendAndIdle,
+  launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, shot, openDrawer, dismissOverlays, spaSessions,
 } from './lib.mjs';
 
 const TMP = process.env.DSH_QA_TMP || 'C:\\Ai\\dshd-qa-ws-v2-20260901-2345';
@@ -97,7 +96,7 @@ try {
     execFileSync('git', ['-C', `${C3}\\r`, '-c', 'user.email=qa@dshd', '-c', 'user.name=dshd-qa', 'commit', '-m', 'pure-behind'], { encoding: 'utf8' });
     git(`${C3}\\r`, 'push', 'origin', 'main');
     git(TMP, 'fetch', 'origin');
-    const primary = await waitPrimary(/^Pull$/);
+    await waitPrimary(/^Pull$/);
     await clickPrimary(/^Pull$/);
     const deadline = Date.now() + 45_000;
     let synced = false;
@@ -115,7 +114,7 @@ try {
     writeFileSync(`${TMP}\\default-confirm.txt`, 'd\n');
     git(TMP, 'add', '-A');
     execFileSync('git', ['-C', TMP, '-c', 'user.email=qa@dshd', '-c', 'user.name=dshd-qa', 'commit', '-m', 'default confirm seed'], { encoding: 'utf8' });
-    const primary = await waitPrimary(/^Push$|Push & create PR|Commit & push/, 60_000);
+    await waitPrimary(/^Push$|Push & create PR|Commit & push/, 60_000);
     await clickPrimary(/^Push$|Push & create PR/);
     await sleep(1000);
     const text = await dialogText();
@@ -260,8 +259,6 @@ try {
   });
 
   await runCase('FRZ-002', async () => {
-    const has = await page.evaluate(() => (document.querySelector('#options')?.innerText || '').includes('更改'));
-    const sheetBody = await page.evaluate(() => (document.querySelector('#options')?.innerText || ''));
     // Diff 冻结条在 git sheet 里（更改/文件行）
     await dismissOverlays(page);
     await page.click('#git-pill');

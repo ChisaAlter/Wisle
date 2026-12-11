@@ -644,7 +644,7 @@ async function forwardHostRpc({ origin, method, payload, cookie, fetchImpl, sign
       });
       const value = workspaceListFromFollowFrame(frame);
       if (!value) {
-        throw new Error('workspace follow missing baseline');
+        throw new Error('workspace follow missing baseline', { cause: error });
       }
       return { ok: true, rpcId, value };
     }

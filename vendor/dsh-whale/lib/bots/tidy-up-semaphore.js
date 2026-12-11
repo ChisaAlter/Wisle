@@ -190,7 +190,7 @@ export async function callModelForTidyUp(
 ) {
   const llm = ctx?.get?.('llm');
   if (typeof llm?.stream !== 'function' || !route?.provider || !route?.model) return null;
-  let llmPkg = null;
+  let llmPkg;
   try {
     llmPkg = await import('@deepseek-ai/dsh-llm');
   } catch {

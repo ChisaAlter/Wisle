@@ -308,7 +308,7 @@ function gitFailureMessage(result, fallback) {
 }
 
 function sanitizeProgressText(line) {
-  const clean = String(line || '').replace(/\u001B\[[0-9;]*[A-Za-z]/g, '').trim();
+  const clean = String(line || '').replace(new RegExp(`${String.fromCharCode(0x1b)}\\[[0-9;]*[A-Za-z]`, 'g'), '').trim();
   if (!clean || isGitAdviceLine(clean)) return '';
   return clean.length > 500 ? `${clean.slice(0, 499)}…` : clean;
 }

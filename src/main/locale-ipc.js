@@ -82,7 +82,7 @@ function registerLocaleIpc({
       const languages = Array.isArray(rawLanguages)
         ? rawLanguages.filter((item) => typeof item === 'string' && item.trim() !== '')
         : [];
-      let preference = null;
+      let preference;
       try {
         const value = await readLocalePreference();
         preference = typeof value === 'string' && value.trim() !== '' ? value : null;

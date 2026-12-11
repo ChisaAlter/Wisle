@@ -53,7 +53,7 @@ export function createPlatformHandler({ token, read }) {
     try {
       const session = await read();
       sendJson(res, 200, { session });
-    } catch (error) {
+    } catch (_error) {
       sendJson(res, 500, { error: 'platform-session-failed' });
     }
   };

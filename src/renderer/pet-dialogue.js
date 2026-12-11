@@ -417,13 +417,13 @@ var PetDialogue = (function () {
     }
     try {
       return JSON.stringify(v);
-    } catch (e) {
+    } catch (_e) {
       return String(v);
     }
   }
 
   function pyAscii(v) {
-    return pyRepr(v).replace(/[^\x00-\x7F]/g, (ch) => {
+    return pyRepr(v).replace(new RegExp(`[^${String.fromCharCode(0x00)}-\\x7F]`, 'g'), (ch) => {
       const cp = ch.codePointAt(0);
       if (cp <= 0xff) {
         return `\\x${cp.toString(16).padStart(2, '0')}`;
@@ -544,7 +544,7 @@ var PetDialogue = (function () {
     let parts;
     try {
       parts = parseTemplate(str);
-    } catch (e) {
+    } catch (_e) {
       return str; // unmatched brace: Python returns str(template) verbatim
     }
     const output = [];
@@ -555,7 +555,7 @@ var PetDialogue = (function () {
         continue;
       }
       const { name, conv, spec } = splitField(part.field);
-      const root = name.split(/[.\[]/, 1)[0];
+      const root = name.split(/[.[]/, 1)[0];
       const doHide = hideSet.has(root);
       try {
         let obj = safeGetField(name, wrapped);
@@ -567,7 +567,7 @@ var PetDialogue = (function () {
           obj = applyConversion(obj, conv);
         }
         output.push(formatWithSpec(obj, spec));
-      } catch (e) {
+      } catch (_e) {
         if (doHide) {
           hidAny = true;
           continue;

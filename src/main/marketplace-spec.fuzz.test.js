@@ -78,7 +78,7 @@ test('isValidMarketplacePathSpec: accepted paths have no traversal and match hom
 test('isAllowedMarketplaceSpec: accepted specs fall into the three sanctioned forms', () => {
   fuzzAssert(fc.property(specArb, pluginArb, (spec, plugin) => {
     if (!isAllowedMarketplaceSpec(spec, plugin)) return true;
-    assert.equal(/[\0-\x1f]/.test(spec), false, spec);
+    assert.equal(new RegExp(`[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}]`).test(spec), false, spec);
     assert.equal(/^(?:file:|link:|https?:|git\+|git:)/i.test(spec), false, spec);
     const viaPath = spec.includes('#path:');
     const viaGithub = spec.startsWith('github:');

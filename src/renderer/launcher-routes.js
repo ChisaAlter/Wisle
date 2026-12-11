@@ -109,7 +109,7 @@ function renderRouteControls(status) {
   if (!lastIssuedRoute.value) {
     lastIssuedRoute.value = current;
   }
-  const pickRoute = async (value, prev) => {
+  const pickRoute = async (value, /** @type {any} */ _prev) => {
     // `prev` is what the render happened to show — stale as soon as a newer
     // pick was issued. The only true duplicate is re-issuing the value we
     // already issued most recently.

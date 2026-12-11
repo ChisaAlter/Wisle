@@ -354,7 +354,6 @@ test('component manage dropdown toggles cleanly, closes on outside/Esc, enforces
   const triggerA = wrapA.querySelector('[data-comp-manage-btn]');
   const triggerB = wrapB.querySelector('[data-comp-manage-btn]');
   const menuA = wrapA.querySelector('.comp-manage-menu');
-  const menuB = wrapB.querySelector('.comp-manage-menu');
   const svgA = triggerA.querySelector('svg');
   const isOpen = (wrap) => {
     const trig = wrap.querySelector('[data-comp-manage-btn]');

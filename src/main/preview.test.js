@@ -1482,7 +1482,7 @@ test('a successor claim made during teardown still prevents its singleton close 
   const closeBarrier = new Promise((resolve) => {
     releaseClose = resolve;
   });
-  let successorClaimed = false;
+  let successorClaimed;
   const second = fakeHost(2);
   const first = fakeHost(1);
   const originalClose = live.close.bind(live);

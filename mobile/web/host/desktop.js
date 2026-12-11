@@ -59,7 +59,7 @@ function fileEntries(listing, parent = '') {
     .filter((entry) => typeof entry?.name === 'string' && entry.name)
     .map((entry) => {
       const kind = entry.type === 'directory' ? 'directory' : entry.type === 'file' ? 'file' : 'other';
-      let path = '';
+      let path;
       try { path = childPath(parent, entry.name); } catch { return null; }
       return { name: entry.name, path, kind, size: Number.isFinite(entry.size) ? entry.size : null };
     })

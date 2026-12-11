@@ -140,7 +140,7 @@ async function probeHarnessReady(url, options = {}) {
     });
     throwIfCallerAborted();
     return { ok: second.ok, cookie };
-  } catch (error) {
+  } catch (_error) {
     if (callerSignal?.aborted) {
       throw callerSignal.reason;
     }

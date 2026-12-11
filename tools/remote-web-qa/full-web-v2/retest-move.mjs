@@ -1,4 +1,4 @@
-import { launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, openDrawer, dismissOverlays, clickSheet } from './lib.mjs';
+import { launchSpa, pairInto, pairingUrl, runCase, sleep, waitFor, openDrawer, dismissOverlays, clickSheet } from './lib.mjs';
 
 const WS = process.env.DSH_QA_WS || 'dshd-qa-ws-2026-08-30';
 const url = await pairingUrl();

@@ -292,8 +292,8 @@ function parseCronField(field, min, max, name, aliases = null) {
       if (step < 1) throw invalidArg(`Cron ${name} step must be >= 1: "${part}"`);
     }
 
-    let start = min;
-    let end = max;
+    let start;
+    let end;
     if (rangeExpr === '*') {
       start = min;
       end = max;

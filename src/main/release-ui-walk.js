@@ -799,7 +799,7 @@ async function switchComposerThinking(wc, helpers) {
     const pingText = `只回复一个词：ok（${label}）`;
     const typed = await typeIntoComposer(wc, pingText);
     if (!typed) return `composer rejected ping for ${label}`;
-    let sent = await pageEvalHelpers(wc, ({ dshComposerSend }) => {
+    const sent = await pageEvalHelpers(wc, ({ dshComposerSend }) => {
       const btn = dshComposerSend();
       if (!btn || btn.disabled) return false;
       btn.click();
@@ -807,7 +807,6 @@ async function switchComposerThinking(wc, helpers) {
     });
     if (!sent) {
       await pressEnter(wc);
-      sent = true;
     }
     const settled = await waitForComposerSubmission(wc, pingText);
     if (settled === 'engaged') {

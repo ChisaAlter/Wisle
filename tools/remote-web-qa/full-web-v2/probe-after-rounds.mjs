@@ -1,4 +1,4 @@
-import { launchSpa, pairInto, pairingUrl, sleep, openDrawer, dismissOverlays, spaSessions } from './lib.mjs';
+import { launchSpa, pairInto, pairingUrl, sleep, openDrawer, spaSessions } from './lib.mjs';
 
 const url = await pairingUrl();
 const { browser, page } = await launchSpa();

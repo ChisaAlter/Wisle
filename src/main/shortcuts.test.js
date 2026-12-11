@@ -224,7 +224,7 @@ test('recording suppresses menu shortcuts and menu dispatch honors it', async (t
 });
 
 test('closeWindow requires the accepted revision', async (t) => {
-  const { ipc, event, win } = await createService(t);
+  const { ipc } = await createService(t);
   const snapshot = await ipc.handlers.get(CHANNELS.get)({}, {}, null).catch(() => null);
   assert.equal(snapshot, null); // sender assertion
 });

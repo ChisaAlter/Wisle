@@ -120,7 +120,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     if (!sessionId) return '';
     const project = store.getCoordinatorInfo(sessionId);
     if (!project) return '';
-    let memoryIndexText = '';
+    let memoryIndexText;
     try {
       memoryIndexText = safeReadStoreFileSync(memory.memoryDir(project.id), 'MEMORY.md', 8192) || '';
     } catch {
@@ -340,7 +340,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       });
     } catch (cleanupError) {
       throw new Error(
-        `Could not start the worker: ${messageOf(originalError)} (the new worktree ${preparedWorktree.path} could not be removed: ${messageOf(cleanupError)})`,
+        `Could not start the worker: ${messageOf(originalError)} (the new worktree ${preparedWorktree.path} could not be removed: ${messageOf(cleanupError)})`, { cause: cleanupError }
       );
     }
   }
@@ -359,7 +359,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
       started = await subagents.startActivation(params);
     } catch (error) {
       await cleanupNewWorktreeOnFailure(project, task, envInfo.preparedWorktree, error);
-      throw new Error(`Could not start the worker: ${messageOf(error)}`);
+      throw new Error(`Could not start the worker: ${messageOf(error)}`, { cause: error });
     }
 
     const childSessionId = String(started.childId);
@@ -656,7 +656,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
   /** @param {string} projectId @param {string} taskId @param {string} childId @param {any} info */
   async function preLockVerifyIfCompleted(projectId, taskId, childId, info) {
     if (info.stopReason !== 'completed') return null;
-    let snapshotProject = null;
+    let snapshotProject;
     try {
       snapshotProject = await store.readProject(projectId);
     } catch {

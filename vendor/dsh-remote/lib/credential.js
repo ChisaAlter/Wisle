@@ -37,7 +37,7 @@ const PS_PROTECT_STDIN_SCRIPT = PS_SECURITY_ASSEMBLY +
 
 function run(bin, args, input) {
   return new Promise((resolve, reject) => {
-    execFile(bin, args, { timeout: TIMEOUT, maxBuffer: 1 << 20, ...(input != null ? { input } : {}) }, (err, stdout, stderr) => {
+    execFile(bin, args, { timeout: TIMEOUT, maxBuffer: 1 << 20, ...(input != null ? { input } : {}) }, (err, stdout, _stderr) => {
       if (err) return reject(err)
       resolve(String(stdout || '').trim())
     })

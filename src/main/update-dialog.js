@@ -147,7 +147,6 @@ class ShellConfirmDialog {
     const window = existing ?? this.overlays.create(parent, this.preload, options.title ?? this.text.title, false);
     this.window = window;
     this.parent = parent;
-    const { isEffectivelyMaximized } = require('./chrome');
     const view = {
       revision: ++this.revision,
       locale: /** @type {{ locale?: unknown }} */ (options).locale === 'en' ? 'en' : 'zh-CN',

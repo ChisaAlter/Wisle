@@ -1050,7 +1050,7 @@ test('a cancelled import leaves only completed sessions and a recoverable stagin
 test('recovery reconciles a journaled interrupted session copy', async () => {
   const tree = makeTree();
   const { readImportJournal, recoverInterruptedImport } = require('./data-import');
-  const { writeFileSync, mkdirSync, writeFileSync: wf } = fs;
+  const { writeFileSync, mkdirSync } = fs;
   mkdirSync(path.join(tree.dest, 'sessions'), { recursive: true });
   const dest = path.join(tree.dest, 'sessions', 'proj', 'sess-x');
   const opId = 'test-op-1';

@@ -399,7 +399,7 @@ test('hardens packPath against directory deletion, leaf symlink escape, arbitrar
     }
     const stagedPack = path.join(stagingSubdir, 'staged.pack');
     try {
-      const snap = await captureSnapshot({
+      await captureSnapshot({
         repoPath: repoDir,
         snapshotId: 'snap-staged-ok',
         packOutPath: stagedPack,

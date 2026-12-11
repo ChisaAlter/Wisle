@@ -67,7 +67,7 @@ function rehomeAutomationRecords(db, bid, fromSid, toSid, now) {
   const autoRows = db.prepare('SELECT id, record FROM bot_automations WHERE bot_id = ?').all(bid);
   const updateAutoStmt = db.prepare('UPDATE bot_automations SET record = ?, updated_at = max(updated_at, ?) WHERE id = ?');
   for (const row of autoRows) {
-    let rec = null;
+    let rec;
     try { rec = JSON.parse(String(row.record ?? '{}')); } catch { rec = null; }
     if (!rec || typeof rec !== 'object') continue;
     let changed = false;

@@ -28,7 +28,6 @@
  */
 
 import { spawn } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -241,7 +240,6 @@ function parseProfile(profile, sourceRoot) {
   };
 
   const selfMsByNode = new Map();
-  const selfMsByCategory = new Map();
   const timeMsByCategory = new Map();
   const hitsByCategory = new Map();
   let totalMs = 0;
@@ -1517,7 +1515,6 @@ async function main() {
   const hashAll = (paths) => Object.fromEntries(
     Object.entries(paths).map(([name, absolute]) => [name, sha256File(absolute)]),
   );
-  const workerHashBefore = sha256File(workerPath);
   const sourceHashesBefore = {
     ...hashAll(provenancePaths),
     production: sha256File(productionEntryPath),
@@ -1710,7 +1707,7 @@ async function main() {
     decision,
   };
 
-  const execution = finalizeReport(report);
+  finalizeReport(report);
 
   ensureDir(args.out);
   fs.writeFileSync(path.join(args.out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);

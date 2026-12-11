@@ -114,7 +114,7 @@ async function runCrashThenRecover(h, crashArgs) {
  * artifacts, and be idempotent on a second run.
  */
 async function assertRecovered(h, crashArgs, expectedBytes, label) {
-  const { verdict, recover } = await runCrashThenRecover(h, crashArgs);
+  const { verdict } = await runCrashThenRecover(h, crashArgs);
   assert.equal(verdict.journalPhase, 'recovered', `${label}: controlled fixture must recover, not block`);
   assert.equal(readDestBytes(h), expectedBytes, `${label}: exact destination bytes`);
   assert.equal(readSourceBytes(h), SRC_BYTES, `${label}: source never mutated`);

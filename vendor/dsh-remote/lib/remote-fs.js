@@ -12,7 +12,7 @@ export async function listDirStructured(sftp, p) {
     if (/no such file|not found|does not exist|ENOENT/i.test(msg)) {
       return { path: target, items: [], missing: true }
     }
-    throw new Error('browse failed: ' + msg)
+    throw new Error('browse failed: ' + msg, { cause: err })
   }
   const items = []
   const symIdx = []
@@ -74,7 +74,7 @@ export async function removeRemoteTree(sftp, p, maxFiles = 2000) {
   let removed = 0
   const walk = async (dir) => {
     if (removed >= maxFiles) return
-    let entries = []
+    let entries
     try { entries = (await sftp.readdir(dir)) || [] } catch { return }
     for (const e of entries) {
       if (removed >= maxFiles) return

@@ -230,7 +230,7 @@ async function readWorktreeGitSnapshot(execGit, worktreePath) {
   const hasDirtyFiles = String(statusRes?.stdout ?? '').split(/\r?\n/u).some((line) => line.trim().length > 0);
   const headSha = String((await execGit(['rev-parse', 'HEAD'], { cwd: worktreePath }))?.stdout ?? '').trim();
   if (!headSha) return { ok: false, reason: 'head_unknown', hasDirtyFiles, headSha: '', branch: null };
-  let branch = null;
+  let branch;
   try {
     const br = String((await execGit(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: worktreePath }))?.stdout ?? '').trim();
     branch = br && br !== 'HEAD' ? br : null;

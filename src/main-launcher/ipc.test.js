@@ -2,7 +2,6 @@
 
 const assert = require('node:assert/strict');
 const Module = require('node:module');
-const path = require('node:path');
 const test = require('node:test');
 
 const ipcModulePath = require.resolve('./ipc');

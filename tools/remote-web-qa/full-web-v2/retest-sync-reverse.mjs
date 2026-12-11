@@ -2,11 +2,9 @@
  * Task 1 (DEF-SYNC-REVERSE) live retest: desktop-side new session, rename,
  * archive must reach the paired SPA without reconnect.
  */
-import { assertFreshApp, launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, shot, spaSessions,
-  desktop, desktopSessions, desktopShot, desktopType, desktopSend, desktopEnsureGrok, openDrawer, dismissOverlays,
+import { assertFreshApp, launchSpa, pairInto, pairingUrl, record, runCase, sleep, shot, spaSessions, desktop, desktopShot, desktopType, desktopSend, desktopEnsureGrok, dismissOverlays,
 } from './lib.mjs';
 
-const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const url = await pairingUrl();
 const { browser, page } = await launchSpa();
 const { browser: dBrowser, page: dPage } = await desktop();

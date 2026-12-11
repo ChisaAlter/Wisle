@@ -97,7 +97,7 @@ function isInRoot(filePath, rootAbs) {
  * @returns {string[]}
  */
 function readDiskDeps(filePath, rootAbs) {
-  let mtimeMs = 0;
+  let mtimeMs;
   try {
     mtimeMs = fs.statSync(filePath).mtimeMs;
   } catch {
@@ -107,7 +107,7 @@ function readDiskDeps(filePath, rootAbs) {
   if (cached && cached.mtimeMs === mtimeMs) {
     return cached.deps;
   }
-  let source = '';
+  let source;
   try {
     source = fs.readFileSync(filePath, 'utf8');
   } catch {

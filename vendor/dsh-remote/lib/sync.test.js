@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { loadSyncState, pushOneFile, pushTree, saveSyncState, syncTree } from './sync.js'
 
-function tempDir(t, name = 'mirror') {
+function tempDir(t, _name = 'mirror') {
   const root = mkdtempSync(path.join(os.tmpdir(), 'dsh-remote-sync-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const local = path.join(root, 'local')

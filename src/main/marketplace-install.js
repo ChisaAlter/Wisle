@@ -368,7 +368,7 @@ function listNodeModuleNames() {
   if (!fs.existsSync(root)) {
     return names;
   }
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync(root, { withFileTypes: true });
   } catch {
@@ -380,7 +380,7 @@ function listNodeModuleNames() {
       continue;
     }
     if (entry.name.startsWith('@')) {
-      let nested = [];
+      let nested;
       try {
         nested = fs.readdirSync(path.join(root, entry.name), { withFileTypes: true });
       } catch {

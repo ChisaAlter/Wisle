@@ -429,7 +429,7 @@ async function withdraw(options, destination, expected) {
     try {
       await restoreEntry(options, path, destination);
     } catch (error) {
-      throw new AggregateError([error], `The command changed; its entry is preserved at ${path}`);
+      throw new AggregateError([error], `The command changed; its entry is preserved at ${path}`, { cause: error });
     }
     throw new CommandInstallationError('ESTALE', 'The command changed after confirmation.');
   }
@@ -463,7 +463,7 @@ async function restoreEntry(options, source, destination, expected) {
       try {
         await restoreEntry(options, claimed, source);
       } catch (restoreError) {
-        throw new AggregateError([error, restoreError], `The command backup is preserved at ${claimed}`);
+        throw new AggregateError([error, restoreError], `The command backup is preserved at ${claimed}`, { cause: restoreError });
       }
       throw error;
     }
@@ -493,7 +493,7 @@ async function rollbackFailedInstall(options, fsImpl, created, moved, entry, err
     try {
       await restoreEntry(options, moved, options.destination, entry.fingerprint);
     } catch (restoreError) {
-      throw new AggregateError([error, restoreError], `The previous command is preserved at ${moved}`);
+      throw new AggregateError([error, restoreError], `The previous command is preserved at ${moved}`, { cause: restoreError });
     }
   }
 }
@@ -609,7 +609,7 @@ async function removeFileCommand(options, expected) {
               await fsImpl.unlink(removed);
             }
           } catch (restoreError) {
-            throw new AggregateError([error, restoreError], `The Desktop command link is preserved at ${removed}`);
+            throw new AggregateError([error, restoreError], `The Desktop command link is preserved at ${removed}`, { cause: restoreError });
           }
         }
         throw error;

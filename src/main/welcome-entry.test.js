@@ -9,7 +9,7 @@ const harnessSource = fs.readFileSync(path.join(__dirname, 'app-harness.js'), 'u
 const accountSource = fs.readFileSync(path.join(__dirname, 'app-account.js'), 'utf8');
 
 test('desktop entry reveals the workspace without waiting for credentials or welcome', async () => {
-  const body = harnessSource.match(/showHarness:\s*async\s*\((?:\/\*\*\s*@type\s*\{[^}]+\}\s*\*\/\s*)?url,\s*(?:\/\*\*\s*@type\s*\{[^}]+\}\s*\*\/\s*)?extra\)\s*=>\s*\{([\s\S]*?)\n    \},/)[1];
+  const body = harnessSource.match(/showHarness:\s*async\s*\((?:\/\*\*\s*@type\s*\{[^}]+\}\s*\*\/\s*)?url,\s*(?:\/\*\*\s*@type\s*\{[^}]+\}\s*\*\/\s*)?extra\)\s*=>\s*\{([\s\S]*?)\n {4}\},/)[1];
   for (const backgroundStartup of [false, true]) {
     const calls = [];
     const context = vm.createContext({

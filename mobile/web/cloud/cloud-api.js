@@ -165,7 +165,7 @@ export function isAuthClose(code, reason) {
  */
 async function readEnvelope(response) {
   /** @type {any} */
-  let payload = null;
+  let payload;
   try {
     payload = await response.json();
   } catch {

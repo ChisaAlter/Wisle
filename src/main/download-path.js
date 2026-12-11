@@ -12,7 +12,7 @@ const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9\u00b9\
 function sanitizeDownloadFilename(value) {
   const leaf = path.posix.basename(String(value || '').replace(/\\/g, '/'));
   let name = leaf
-    .replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_')
+    .replace(new RegExp(`[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}\\x7f<>:"/\\\\|?*]`, 'g'), '_')
     .trim()
     .replace(/[. ]+$/g, '');
   if (!name || name === '.' || name === '..') {

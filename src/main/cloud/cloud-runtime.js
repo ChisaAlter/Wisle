@@ -462,7 +462,7 @@ function createCloudRuntime(options) {
     if (await authAttempts.invalidate()) {
       emitStateChanged();
     }
-    let probedInfo = null;
+    let probedInfo;
     try {
       probedInfo = await apiClient.getServerInfo(targetOrigin);
     } catch (error) {

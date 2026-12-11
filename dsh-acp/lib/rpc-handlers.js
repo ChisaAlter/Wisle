@@ -17,10 +17,7 @@ import { initAgentRuntime, runtimeBundle, agentRuntimeIdentity } from './agent-r
 import { acpErrorMessage } from './errors.js';
 import { safeGetService } from './host-contract.js';
 import {
-  encodeConnKey,
-  decodeConnKey,
-  restoreMaskedEnv,
-  extractModelsFromProbe,
+  encodeConnKey, restoreMaskedEnv, extractModelsFromProbe,
 } from './catalog-models.js';
 
 export {

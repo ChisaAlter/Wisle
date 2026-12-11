@@ -138,7 +138,7 @@ try {
 
   await runCase('SEED', async () => {
     await switchGrok(page);
-    const view = await sendAndIdle(page, '请只回复：SEED', 180_000);
+    await sendAndIdle(page, '请只回复：SEED', 180_000);
     title = (await spaSessions(page)).rows.find((r) => r.id === sid)?.title || '';
     return { status: 'Pass', note: `种子完成，行标题=「${title}」` };
   });

@@ -93,10 +93,6 @@ function resolveCommandOnPath(/** @type {string} */ command, /** @type {{ execFi
   });
 }
 
-function commandOnPath(command, deps = {}) {
-  return resolveCommandOnPath(command, deps).then((resolved) => Boolean(resolved));
-}
-
 async function firstAvailableCommand(commands, deps) {
   for (const command of commands) {
     const resolved = await resolveCommandOnPath(command, deps);

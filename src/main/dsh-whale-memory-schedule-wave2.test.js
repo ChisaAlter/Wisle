@@ -326,7 +326,7 @@ test('native schedule migration preserves backup, whale-girl mounts native sched
   assert.equal(wakeCalls.length, 0, 'tick() must not fire legacy schedules after schedules.json.migrated exists');
 });
 
-test('discovery tools list workspaces/models/public presets and guard whale_archive_session against resident & busy task sessions', async (t) => {
+test('discovery tools list workspaces/models/public presets and guard whale_archive_session against resident & busy task sessions', async (_t) => {
   const { registerDiscoveryTools } = await import(discoveryToolsUrl);
   const registered = new Map();
   const archived = [];

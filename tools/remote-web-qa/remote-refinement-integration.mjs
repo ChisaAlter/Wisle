@@ -70,7 +70,7 @@ async function connectPage(context, url, expected) {
     } catch (error) {
       await page.screenshot({ path: join(output, 'rejected-browser-failure.png') });
       const state = await page.evaluate(() => ({ chat: !document.querySelector('#screen-chat').classList.contains('hidden'), status: document.querySelector('#device-line').textContent, error: document.querySelector('#toast-root').textContent, hasSavedCredential: Boolean(localStorage.getItem('dsh-chisacode-device-secrets')) }));
-      throw new Error(`Revoked-link result missing: ${JSON.stringify(state)}; ${error.message}`);
+      throw new Error(`Revoked-link result missing: ${JSON.stringify(state)}; ${error.message}`, { cause: error });
     }
     assert.equal(await page.locator('#screen-chat:not(.hidden)').count(), 0);
   }

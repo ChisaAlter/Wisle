@@ -96,7 +96,6 @@ test('titlebar menus open with a single JS click, not CDP-then-toggle', () => {
   assert.ok(start >= 0 && start < probe, 'openTitlebarMenu must exist before probeTitlebarHits');
   assert.ok(smokeSource.includes('await openTitlebarMenu(wc, SMOKE_BRANCH)'));
   assert.ok(smokeSource.includes('await openTitlebarMenu(wc, SMOKE_GIT'));
-  const branchCall = smokeSource.indexOf('openTitlebarMenu(wc, SMOKE_BRANCH)');
   const branchCdp = smokeSource.indexOf('clickClientCenter(wc, branch.');
   assert.ok(branchCdp < 0 || branchCdp > smokeSource.indexOf('async function probeThemeBackgrounds'),
     'branch menu must not CDP-click then JS-toggle');

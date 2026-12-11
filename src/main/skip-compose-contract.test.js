@@ -288,10 +288,10 @@ test('runSkipComposeContract replays the managed-block migration and passes over
     assert.equal(call.args.some((arg) => /dshbot/.test(arg)), false);
     assert.deepEqual(call.botsResidue, []);
     assert.doesNotMatch(call.profilePatch, /dshd-gui-dshbot|name: "dshbot"/);
-    assert.match(call.profilePatch, /\n- id: dsh-pad\n  disabled: true\n  config:\n    dataFile: profile-panels\.json\n    agentRefresh: false\n    updateCheck: false\n/);
+    assert.match(call.profilePatch, /\n- id: dsh-pad\n {2}disabled: true\n {2}config:\n {4}dataFile: profile-panels\.json\n {4}agentRefresh: false\n {4}updateCheck: false\n/);
     assert.equal(call.homePatch, '- id: dsh-pad\n  config:\n    dataFile: home-panels.json\n    agentRefresh: false\n    updateCheck: false\n');
-    assert.match(call.padDefaultPatch, /- insert:\n    - id: dsh-pad\n/);
-    assert.match(call.padDefaultPatch, /\n      config:\n        updateCheck: false\n/);
+    assert.match(call.padDefaultPatch, /- insert:\n {4}- id: dsh-pad\n/);
+    assert.match(call.padDefaultPatch, /\n {6}config:\n {8}updateCheck: false\n/);
   }
   assert.equal(skipCall.args[4], taskControlOverlay);
   assert.equal(skipCall.args[5], '--patch');

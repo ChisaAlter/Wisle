@@ -60,7 +60,7 @@ function isSafeRelPath(rel) {
   if (typeof rel !== 'string' || !rel || rel.length > 512) {
     return false;
   }
-  if (/[\\:]/.test(rel) || rel.startsWith('/') || /[\0-\x1f]/.test(rel)) {
+  if (/[\\:]/.test(rel) || rel.startsWith('/') || new RegExp(`[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}]`).test(rel)) {
     return false;
   }
   return rel.split('/').every((seg) => seg && seg !== '.' && seg !== '..'
@@ -74,7 +74,7 @@ function relPathKey(rel) {
 }
 
 function deltaAssetName(product, fromVersion, toVersion) {
-  const slug = String(product || 'app').trim().replace(/\s+/g, '-').replace(/[^\w.\-]+/g, '');
+  const slug = String(product || 'app').trim().replace(/\s+/g, '-').replace(/[^\w.-]+/g, '');
   const version = (value) => String(value || '').replace(/[^0-9A-Za-z.+-]+/g, '');
   return `${slug}-delta-${version(fromVersion)}-${version(toVersion)}.zip`;
 }

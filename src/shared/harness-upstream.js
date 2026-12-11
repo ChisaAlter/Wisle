@@ -32,7 +32,7 @@ function parsePin(text) {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    throw new Error(`pin is not JSON: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`pin is not JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('pin must be a JSON object');

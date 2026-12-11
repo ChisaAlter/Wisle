@@ -48,7 +48,7 @@ test('acquire drains admitted work, then admits block with the locked code', asy
   const { createControlState, admit, acquireLock } = await load('state.js');
   const state = createControlState();
   const pending = admit(state);
-  let released = false;
+  let released;
   const acquiring = acquireLock(state, { owner: 'desktop-quit', drainTimeoutMs: 2000 });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(state.lock !== null, true);
@@ -283,16 +283,6 @@ test('control route gates on the bearer token and serves ops', async () => {
   const state = createControlState();
   const ctx = { get: () => undefined, emit: () => {} };
   const route = createControlHandler(ctx, state, { token: 'secret' });
-  const reqOf = (op, body) => ({
-    url: `${CONTROL_PREFIX}/${op}`,
-    method: 'POST',
-    headers: { authorization: 'Bearer secret' },
-    on(event, fn) { if (event === 'end') setImmediate(fn); if (event === 'data') return; },
-    // emulate readable: emit 'end' after zero chunks
-    [Symbol.asyncIterator]: undefined,
-    destroy() {},
-    resume() {},
-  });
   const unauth = { url: `${CONTROL_PREFIX}/status`, method: 'POST', headers: {} };
   const res1 = fakeRes();
   await route(unauth, res1);
@@ -300,8 +290,8 @@ test('control route gates on the bearer token and serves ops', async () => {
 });
 
 test('gated http handler returns 503 while locked and drains on finish', async () => {
-  const { createControlState, admit, acquireLock, releaseLock } = await load('state.js');
-  const { wrapWebServer, internals } = await load('wrap.js');
+  const { createControlState, acquireLock, releaseLock } = await load('state.js');
+  const { wrapWebServer } = await load('wrap.js');
   const state = createControlState();
   const calls = [];
   const webServer = {

@@ -237,7 +237,6 @@ function srFrame() {
 // everywhere except on the character itself.
 function measureCharRect() {
   const data = outImage.data;
-  const n = FRAME * FRAME;
   let minX = FRAME; let minY = FRAME; let maxX = -1; let maxY = -1;
   for (let y = 0; y < FRAME; y += 2) {
     for (let x = 0; x < FRAME; x += 2) {

@@ -1580,7 +1580,6 @@ test('Audit regressions: P0-2 internal source.kind + call-origin, P0-3 cwd/verif
     const defs = buildBotToolDefinitions(() => runtime, { confirmAction: async () => ({ ok: true }) });
     const byName = new Map(defs.map((d) => [d.name, d]));
     const execA = { agent: { id: botA.sessionId, session: { id: botA.sessionId } } };
-    const execB = { agent: { id: botB.sessionId, session: { id: botB.sessionId } } };
 
     // bot_work_start blocked in unattended webhook turn
     const unattendedWork = await byName.get('bot_work_start').execute({ cwd: workDir, prompt: 'Run' }, whExec);

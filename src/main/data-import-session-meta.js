@@ -411,7 +411,7 @@ async function walkSessionDirsConcurrentAsync(sessionsRoot) {
   const processDir = async (dir, sliceStart) => {
     sliceStart = await maybeYield(sliceStart);
     /** @type {fs.Dirent[]} */
-    let entries = [];
+    let entries;
     try {
       entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
@@ -482,7 +482,7 @@ async function hasAnySessionDirAsync(sessionsRoot) {
     sliceStart = await maybeYield(sliceStart);
     const dir = /** @type {string} */ (stack.pop());
     /** @type {fs.Dirent[]} */
-    let entries = [];
+    let entries;
     try {
       entries = await fs.promises.readdir(dir, { withFileTypes: true });
     } catch {
@@ -539,7 +539,7 @@ async function listSkillPackagesAsync(root, prefix) {
     }];
   }
   /** @type {fs.Dirent[]} */
-  let entries = [];
+  let entries;
   try {
     entries = await fs.promises.readdir(root, { withFileTypes: true });
   } catch {
@@ -667,7 +667,7 @@ async function settingsCandidatesAsync(sourceHome, destTarget, deps) {
 async function presetCandidatesAsync(sourceHome, destTarget) {
   const root = path.join(sourceHome, AGENT_PRESETS_DIR);
   /** @type {fs.Dirent[]} */
-  let entries = [];
+  let entries;
   try {
     entries = await fs.promises.readdir(root, { withFileTypes: true });
   } catch {
@@ -791,4 +791,4 @@ async function scanImportPipelineAsync(params) {
   };
 }
 
-module.exports = { consumeJsonlSlice, readSessionDisplayMeta, scanImportPipelineAsync };
+module.exports = { consumeJsonlSlice, scanImportPipelineAsync };

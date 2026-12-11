@@ -5,7 +5,9 @@ const { errorMessageOf } = require('./crypto-envelope');
 const MAX_DEEP_LINK_LENGTH = 8192;
 const DEFAULT_MAX_QUEUE_SIZE = 32;
 // Reject C0 controls, DEL, and whitespace in deep-link URLs.
-const UNSAFE_CHARS_RE = /[\u0000-\u001f\u007f\s]/;
+const C0_RANGE = `${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}`;
+const CONTROL_CHARS_RE = new RegExp(`[${C0_RANGE}\\x7f]`);
+const UNSAFE_CHARS_RE = new RegExp(`[${C0_RANGE}\\x7f\\s]`);
 const VALID_HOST_RE = /^[a-z0-9-]+$/i;
 
 /**
@@ -52,7 +54,7 @@ function extractCleanParams(searchParams) {
   /** @type {Record<string, string>} */
   const params = {};
   for (const [key, value] of searchParams.entries()) {
-    if (UNSAFE_CHARS_RE.test(key) || /[\u0000-\u001f\u007f]/.test(value)) {
+    if (UNSAFE_CHARS_RE.test(key) || CONTROL_CHARS_RE.test(value)) {
       return null;
     }
     params[key] = value;

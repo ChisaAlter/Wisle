@@ -45,7 +45,6 @@ const QA_PNG = Buffer.from(
 );
 
 const VISION_PASS_RE = /不支持图片|does not support images?|无法查看|不能读图|无法识图|不能识图|没有.*视觉|识图|像素|multimodal|image input|这张.*图|图中|图片里|PNG|rgb|红|蓝|绿|颜色|包含非文本|暂不支持编辑|non-text/i;
-const VISION_PRE_SEND_RE = /不支持图片|does not support images?|无法.*图|不能.*图|包含非文本|暂不支持编辑|non-text/i;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -64,14 +63,6 @@ async function waitUntil(probe, timeoutMs, intervalMs = 250) {
 
 function pageEval(wc, fn) {
   return wc.executeJavaScript(`(() => { ${PAGE_HELPERS}; return (${fn.toString()})(); })()`);
-}
-
-function pageScript(wc, body, args) {
-  return wc.executeJavaScript(`(() => {
-    ${PAGE_HELPERS}
-    const args = ${JSON.stringify(args || {})};
-    ${body}
-  })()`);
 }
 
 function makeRecorder(steps) {
@@ -103,7 +94,7 @@ function pinAgentDefaultModel(yamlText) {
     return `${String(yamlText || '').replace(/\s*$/, '\n')}${pinned}`;
   }
   return String(yamlText).replace(
-    /^agent-default-model:\n(?:  [^\n]*\n)*/m,
+    /^agent-default-model:\n(?: {2}[^\n]*\n)*/m,
     pinned,
   );
 }
@@ -116,7 +107,7 @@ function pinAgentDefaultModel(yamlText) {
  * @returns {string}
  */
 function stripVisionFallback(yamlText) {
-  return String(yamlText || '').replace(/^vision-fallback:(?:\n(?:  [^\n]*)+)?\n?/m, '');
+  return String(yamlText || '').replace(/^vision-fallback:(?:\n(?: {2}[^\n]*)+)?\n?/m, '');
 }
 
 function chatSnapshot() {

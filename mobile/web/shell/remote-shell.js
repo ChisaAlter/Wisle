@@ -50,7 +50,7 @@ async function callShell({ fetchImpl, origin, name, payload = {} }) {
   if (response.status === 404) {
     throw new Error('not found');
   }
-  let parsed = null;
+  let parsed;
   try {
     parsed = await response.json();
   } catch {

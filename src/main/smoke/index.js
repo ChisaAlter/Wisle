@@ -240,7 +240,7 @@ async function probeTitlebarHits(wc) {
  */
 async function runTitlebarHitsCheck(win, wc, pressEscape, alreadySwitched) {
   /** @type {{ hits: { surfaces: number, branch: number, git: number }, error: string | null }} */
-  let titlebarHits = { hits: { surfaces: 0, branch: 0, git: 0 }, error: 'not-run' };
+  let titlebarHits;
   let switchedAfterWorkspace = false;
   try {
     await ensureSurfacesViewport(win, wc);

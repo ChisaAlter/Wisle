@@ -345,7 +345,7 @@ async function githubJson(url, timeoutMs = CHECK_TIMEOUT_MS, { signal } = {}) {
     });
   } catch (error) {
     if (isTimeoutError(error)) {
-      throw new Error(`GitHub 请求超时（${Math.round(timeoutMs / 1000)}s）`);
+      throw new Error(`GitHub 请求超时（${Math.round(timeoutMs / 1000)}s）`, { cause: error });
     }
     throw error;
   }

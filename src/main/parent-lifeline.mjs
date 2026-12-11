@@ -96,7 +96,7 @@ export function watchParentPid({
   }
   const check = () => {
     if (stopped || fired) return
-    let alive = true
+    let alive
     try {
       alive = Boolean(isAlive(parentPid))
     } catch {

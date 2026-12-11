@@ -283,7 +283,7 @@ async function ensureDesktopUsagePanel(options = {}) {
   // itself), never recursively deleted on the start path: the old bundle stays
   // recoverable and a failed link/overlay write can restore it.
   if (pathExists(destDir) && !isManagedUsagePanelCopy(destDir) && !isManagedOverlayDir(destDir)) {
-    let linkLike = false;
+    let linkLike;
     try {
       linkLike = Boolean(linkInfo(destDir)?.isSymbolicLink());
     } catch {

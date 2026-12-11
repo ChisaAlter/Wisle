@@ -66,7 +66,7 @@ export async function searchTree(sftp, rootDir, opts = {}) {
 
   const walk = async (dir, depth) => {
     if (truncated || scanned >= maxFiles) return
-    let entries = []
+    let entries
     try { entries = (await sftp.readdir(dir)) || [] } catch { return }
     const dirs = []
     for (const e of entries) {

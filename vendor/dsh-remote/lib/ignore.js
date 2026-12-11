@@ -66,7 +66,7 @@ export function compileIgnore(patterns) {
     }
     rules.push({ re, dirOnly })
   }
-  return function isIgnored(relPath, isDir) {
+  return function isIgnored(relPath, _isDir) {
     const rel = String(relPath || '').replace(/^\/+/, '').replace(/\\/g, '/')
     if (!rel) return false
     for (const r of rules) {

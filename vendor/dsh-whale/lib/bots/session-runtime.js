@@ -294,7 +294,7 @@ export function createSessionRuntime(deps) {
     const harnessPerm = resolveHarnessPermissionPreset(permissionMode, ctx);
     if (!existing) {
       startingSessions.add(sessionId);
-      let createdResult = null;
+      let createdResult;
       try {
         createdResult = await controller.create({
           sessionId,

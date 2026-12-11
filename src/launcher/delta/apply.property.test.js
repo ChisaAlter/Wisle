@@ -28,7 +28,7 @@ const KNOWN_CODES = new Set(['artifact-sha512-mismatch', 'bad-zip', 'manifest-in
 function treeHashes(root) {
   const out = new Map();
   const walk = (dir, prefix) => {
-    let names = [];
+    let names;
     try { names = fs.readdirSync(dir); } catch { return; }
     for (const name of names) {
       if (name.startsWith(STAGING_PREFIX)) continue;

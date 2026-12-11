@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { loadAgentsConfig, saveAgentsConfig, loadSessionStore, saveSessionStore } from '../lib/presets.js';
 import { createTaskStore } from '../lib/tasks.js';
-import { readJsonStore, writeJsonStore, listStoreIssues } from '../lib/store-file.js';
+import { readJsonStore, writeJsonStore } from '../lib/store-file.js';
 import { createTaskCheckout } from '../lib/isolation.js';
 import { acpRuntimePolicy } from '../lib/host-contract.js';
 import { runtimeBundle, initAgentRuntime } from '../lib/agent-runtime.js';

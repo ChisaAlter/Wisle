@@ -258,7 +258,7 @@ test('a component that exits during the start grace lands in error state', async
   makeSample(env.samplesRoot, 'toy', '1.0.0');
   const svc = createComponentsService(env.deps);
   await svc.install('toy');
-  env.deps.spawn = (bin, args, options) => {
+  env.deps.spawn = (_bin, _args, _options) => {
     const child = new EventEmitter();
     child.pid = 6100;
     child.stdout = null;

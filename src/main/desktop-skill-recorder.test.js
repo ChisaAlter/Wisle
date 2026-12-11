@@ -207,7 +207,7 @@ describe('desktop skill recorder', () => {
     assert.doesNotMatch(injected.markdown, /evil-skill/);
   });
 
-  test('non-macOS capture requires explicit permission or confirmation gate', async (t) => {
+  test('non-macOS capture requires explicit permission or confirmation gate', async (_t) => {
     const capturer = fakeCapturer(() => [{ name: 'Screen', thumbnail: { toJPEG: () => Buffer.from('jpg') } }]);
     const noGate = createSkillRecorder({ desktopCapturer: capturer, electron: null });
     if (process.platform !== 'darwin') {

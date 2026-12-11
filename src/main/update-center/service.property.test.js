@@ -165,7 +165,7 @@ function makeReal(setup) {
       }
     },
     verifyFile: async (file, expected) => {
-      let ok = false;
+      let ok;
       try {
         ok = fs.statSync(file).size > 0 && sha(fs.readFileSync(file)) === expected;
       } catch {
@@ -220,7 +220,7 @@ function makeReal(setup) {
 function stray(real) {
   const out = { parts: [], tmps: [] };
   for (const dir of [real.dir, real.updatesDir]) {
-    let names = [];
+    let names;
     try { names = fs.readdirSync(dir); } catch { continue; }
     for (const name of names) {
       if (name.endsWith('.part')) out.parts.push(name);

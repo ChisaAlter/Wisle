@@ -26,8 +26,7 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 
 import {
-  shq, normalizeRemotePath, joinRemotePath, remoteDirname, mkdirRemoteDirs,
-  toShellPath, toDisplayPath, remotePathBase, resolveMirrorDownloadPath, truncate, shortHash,
+  shq, normalizeRemotePath, remoteDirname, mkdirRemoteDirs, toShellPath, toDisplayPath, remotePathBase, resolveMirrorDownloadPath, truncate, shortHash,
 } from './paths.js'
 import { createAuditLog } from './audit.js'
 import { createHostKeyGuard, isHostKeyKnown as _isHostKeyKnown } from './hostkey.js'
@@ -585,18 +584,6 @@ export async function apply(ctx, config, deps) {
   // Helpers shared by session-bound tools and the machine-scoped web routes take
   // the pool explicitly (`p`), defaulting to the active-machine pool so route
   // callers — which are machine-scoped by design — stay unchanged.
-  const run = async (cmd, opts = {}, p = pool) => {
-    const res = await p.exec(cmd, opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {})
-    const parts = []
-    if (res.stdout) parts.push(res.stdout.replace(/\s+$/, ''))
-    if (res.stderr) parts.push('-- stderr --\n' + res.stderr.replace(/\s+$/, ''))
-    if (!parts.length) parts.push('(no output)')
-    let text = parts.join('\n')
-    if (res.signal === 'TIMEOUT') text += `\n[command timed out after ${opts.timeoutMs ?? config.commandTimeoutMs}ms]`
-    else if (res.code !== 0) text += `\n[exit code: ${res.code}]`
-    return text
-  }
-
   const isRemoteDir = async (p, sshPool = pool, expectedTargetEpoch = undefined) => {
     const target = normalizeRemotePath(p)
     try {
@@ -969,7 +956,7 @@ export async function apply(ctx, config, deps) {
           if (!activeSwitcher.isCurrent(myEpoch)) {
             return { text: 'Connection superseded by a newer machine selection.' }
           }
-          throw new Error(friendlyMessage(err, { host, port }))
+          throw new Error(friendlyMessage(err, { host, port }), { cause: err })
         }
       },
     }),
@@ -1034,7 +1021,7 @@ export async function apply(ctx, config, deps) {
           try {
             sftp = await b.pool.sftp()
           } catch (err) {
-            throw new Error('sftp unavailable: ' + ((err && err.message) || err))
+            throw new Error('sftp unavailable: ' + ((err && err.message) || err), { cause: err })
           }
           const { syncTree, loadSyncState, saveSyncState } = await loadSyncMod()
           const state = loadSyncState(local)
@@ -1085,7 +1072,7 @@ export async function apply(ctx, config, deps) {
           try {
             sftp = await b.pool.sftp()
           } catch (err) {
-            throw new Error('sftp unavailable: ' + ((err && err.message) || err))
+            throw new Error('sftp unavailable: ' + ((err && err.message) || err), { cause: err })
           }
           const { pushTree, loadSyncState, saveSyncState } = await loadSyncMod()
           const state = loadSyncState(local)
@@ -1129,7 +1116,7 @@ export async function apply(ctx, config, deps) {
           const sftp = await b.pool.sftp()
           list = await sftp.readdir(p)
         } catch (err) {
-          throw new Error('rw_list_dir: ' + ((err && err.message) || err))
+          throw new Error('rw_list_dir: ' + ((err && err.message) || err), { cause: err })
         }
         const fmtMtime = (t) => {
           if (!t) return '?'
@@ -1166,7 +1153,7 @@ export async function apply(ctx, config, deps) {
         try {
           st = await sftp.stat(p)
         } catch (err) {
-          throw new Error('rw_stat: not found or unreadable: ' + ((err && err.message) || err))
+          throw new Error('rw_stat: not found or unreadable: ' + ((err && err.message) || err), { cause: err })
         }
         const type = st.isDirectory && st.isDirectory() ? 'directory' : (st.isSymbolicLink && st.isSymbolicLink() ? 'symlink' : 'file')
         const lines = [
@@ -1202,7 +1189,7 @@ export async function apply(ctx, config, deps) {
         if (!to || to - from + 1 > maxLines) to = from + maxLines - 1
         const sftp = await b.pool.sftp()
         let st
-        try { st = await sftp.stat(p) } catch (err) { throw new Error('rw_read_file: ' + ((err && err.message) || err)) }
+        try { st = await sftp.stat(p) } catch (err) { throw new Error('rw_read_file: ' + ((err && err.message) || err), { cause: err }) }
         if (config.maxFileBytes > 0 && st.size > config.maxFileBytes) {
           throw new Error(`rw_read_file: file is ${st.size} bytes (over ${config.maxFileBytes} cap); use rw_download or rw_exec to read it`)
         }
@@ -1210,7 +1197,7 @@ export async function apply(ctx, config, deps) {
         try {
           buf = await sftp.readFile(p)
         } catch (err) {
-          throw new Error('rw_read_file: ' + ((err && err.message) || err))
+          throw new Error('rw_read_file: ' + ((err && err.message) || err), { cause: err })
         }
         const content = (await decodeBuf(buf, args.encoding || config.encoding)).replace(/\r\n/g, '\n')
         const allLines = content.split('\n')
@@ -1434,7 +1421,7 @@ export async function apply(ctx, config, deps) {
           else if (res.code !== 0) text += `\n[exit code: ${res.code}]`
           return { text }
         } catch (err) {
-          throw new Error(friendlyMessage(err, { host: b.host, port: b.port }))
+          throw new Error(friendlyMessage(err, { host: b.host, port: b.port }), { cause: err })
         }
       },
     }),
@@ -1463,7 +1450,7 @@ export async function apply(ctx, config, deps) {
         try {
           regex = new RegExp(pattern, args.ignoreCase === false ? '' : 'i')
         } catch (err) {
-          throw new Error('rw_search: bad pattern: ' + ((err && err.message) || err))
+          throw new Error('rw_search: bad pattern: ' + ((err && err.message) || err), { cause: err })
         }
         const maxMatches = Math.min(Math.max(Number(args.maxMatches) || 500, 1), 2000)
         const matcher = ignoreMatcher()
@@ -1649,7 +1636,7 @@ export async function apply(ctx, config, deps) {
     commands.register({
       name: 'remote',
       description: '查看当前远程工作区、连接状态与端口转发',
-      handler: (invocation) => {
+      handler: (_invocation) => {
         const s = status()
         const fwd = s.forwards.filter((f) => f.active)
         return {
@@ -2007,7 +1994,7 @@ export async function apply(ctx, config, deps) {
               const p = await Promise.resolve(cap.pick(pickAbort.signal || null))
               pickAbort.abort()
               outcome = (typeof p === 'string' && p) ? { path: p } : { cancelled: true }
-            } catch (err) {
+            } catch (_err) {
               outcome = null
             }
           }

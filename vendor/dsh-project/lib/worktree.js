@@ -86,7 +86,7 @@ export async function runGit(cwd, args, { allowFailure = false, env = {}, trim =
     const result = normalizeGitFailure(error, trim);
     if (allowFailure) return result;
     const codeLabel = result.code === null ? '' : ` (exit ${result.code})`;
-    throw new Error(`git ${args.join(' ')} failed${codeLabel}: ${result.stderr || result.stdout || messageOf(error)}`);
+    throw new Error(`git ${args.join(' ')} failed${codeLabel}: ${result.stderr || result.stdout || messageOf(error)}`, { cause: error });
   }
 }
 
@@ -524,7 +524,7 @@ export function createWorktreeManager(store) {
       }
     } catch (error) {
       await cleanupFailedWorktree(repoRoot, plan, branchExists);
-      throw new Error(`Could not create git worktree for task ${task.id}: ${messageOf(error)}`);
+      throw new Error(`Could not create git worktree for task ${task.id}: ${messageOf(error)}`, { cause: error });
     }
 
     const includedFiles = await syncWorktreeIncludeFiles(repoRoot, plan.path);

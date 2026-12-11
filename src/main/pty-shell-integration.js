@@ -9,10 +9,15 @@ const MAX_COMMAND_OUTPUT_BYTES = 32 * 1024;
 const MAX_RAW_TAIL_BYTES = 32 * 1024;
 const MAX_OSC_BUFFER_BYTES = 8 * 1024;
 
-const ANSI_OSC_RE = /\u001b\][\s\S]*?(?:\u0007|\u001b\\)/g;
-const ANSI_CSI_RE = /\u001b\[[0-?]*[ -/]*[@-~]/g;
-const ANSI_ESC_RE = /\u001b[@-Z\\-_]/g;
-const CONTROL_CHAR_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+const ESC = String.fromCharCode(0x1b);
+const BEL = String.fromCharCode(0x07);
+const ANSI_OSC_RE = new RegExp(`${ESC}\\][\\s\\S]*?(?:${BEL}|${ESC}\\\\)`, 'g');
+const ANSI_CSI_RE = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]`, 'g');
+const ANSI_ESC_RE = new RegExp(`${ESC}[@-Z\\\\-_]`, 'g');
+const CONTROL_CHAR_RE = new RegExp(
+  `[${String.fromCharCode(0x00)}-${String.fromCharCode(0x08)}${String.fromCharCode(0x0b)}${String.fromCharCode(0x0c)}${String.fromCharCode(0x0e)}-${String.fromCharCode(0x1f)}\\x7f]`,
+  'g',
+);
 
 /**
  * Strip ANSI escape sequences and non-printable control characters while
@@ -90,47 +95,47 @@ function writeFileIfChanged(filePath, content) {
 
 const ZSH_ENV_SCRIPT = `# Wisle OSC 133 shell integration (.zshenv)
 if [[ -n "\${WISLE_ORIG_ZDOTDIR:-}" ]]; then
-  ZDOTDIR="\$WISLE_ORIG_ZDOTDIR"
+  ZDOTDIR="$WISLE_ORIG_ZDOTDIR"
 else
   unset ZDOTDIR
 fi
-if [[ -f "\${ZDOTDIR:-\$HOME}/.zshenv" ]]; then
-  builtin source "\${ZDOTDIR:-\$HOME}/.zshenv"
+if [[ -f "\${ZDOTDIR:-$HOME}/.zshenv" ]]; then
+  builtin source "\${ZDOTDIR:-$HOME}/.zshenv"
 fi
 if [[ -n "\${WISLE_ZDOTDIR:-}" ]]; then
-  ZDOTDIR="\$WISLE_ZDOTDIR"
+  ZDOTDIR="$WISLE_ZDOTDIR"
 fi
 `;
 
 const ZSH_PROFILE_SCRIPT = `# Wisle OSC 133 shell integration (.zprofile)
-__wisle_user_zdotdir="\${WISLE_ORIG_ZDOTDIR:-\$HOME}"
-if [[ -f "\$__wisle_user_zdotdir/.zprofile" ]]; then
-  ZDOTDIR="\$__wisle_user_zdotdir"
-  builtin source "\$__wisle_user_zdotdir/.zprofile"
-  ZDOTDIR="\$WISLE_ZDOTDIR"
+__wisle_user_zdotdir="\${WISLE_ORIG_ZDOTDIR:-$HOME}"
+if [[ -f "$__wisle_user_zdotdir/.zprofile" ]]; then
+  ZDOTDIR="$__wisle_user_zdotdir"
+  builtin source "$__wisle_user_zdotdir/.zprofile"
+  ZDOTDIR="$WISLE_ZDOTDIR"
 fi
 unset __wisle_user_zdotdir
 `;
 
 const ZSH_LOGIN_SCRIPT = `# Wisle OSC 133 shell integration (.zlogin)
-__wisle_user_zdotdir="\${WISLE_ORIG_ZDOTDIR:-\$HOME}"
-if [[ -f "\$__wisle_user_zdotdir/.zlogin" ]]; then
-  ZDOTDIR="\$__wisle_user_zdotdir"
-  builtin source "\$__wisle_user_zdotdir/.zlogin"
-  ZDOTDIR="\$WISLE_ZDOTDIR"
+__wisle_user_zdotdir="\${WISLE_ORIG_ZDOTDIR:-$HOME}"
+if [[ -f "$__wisle_user_zdotdir/.zlogin" ]]; then
+  ZDOTDIR="$__wisle_user_zdotdir"
+  builtin source "$__wisle_user_zdotdir/.zlogin"
+  ZDOTDIR="$WISLE_ZDOTDIR"
 fi
 unset __wisle_user_zdotdir
 `;
 
 const ZSH_RC_SCRIPT = `# Wisle OSC 133 shell integration (.zshrc)
-__wisle_user_zdotdir="\${WISLE_ORIG_ZDOTDIR:-\$HOME}"
+__wisle_user_zdotdir="\${WISLE_ORIG_ZDOTDIR:-$HOME}"
 if [[ -n "\${WISLE_ORIG_ZDOTDIR:-}" ]]; then
-  ZDOTDIR="\$WISLE_ORIG_ZDOTDIR"
+  ZDOTDIR="$WISLE_ORIG_ZDOTDIR"
 else
   unset ZDOTDIR
 fi
-if [[ -f "\$__wisle_user_zdotdir/.zshrc" ]]; then
-  builtin source "\$__wisle_user_zdotdir/.zshrc"
+if [[ -f "$__wisle_user_zdotdir/.zshrc" ]]; then
+  builtin source "$__wisle_user_zdotdir/.zshrc"
 fi
 unset __wisle_user_zdotdir WISLE_ZDOTDIR
 
@@ -139,27 +144,27 @@ if [[ -z "\${__WISLE_OSC133_LOADED:-}" ]]; then
   __wisle_in_cmd=0
 
   __wisle_escape_osc() {
-    local s="\$1"
+    local s="$1"
     s="\${s//\\\\/\\\\\\\\}"
     s="\${s//;/\\\\x3b}"
-    s="\${s//\$'\\n'/\\\\x0a}"
-    s="\${s//\$'\\r'/}"
-    builtin printf '%s' "\$s"
+    s="\${s//$'\\n'/\\\\x0a}"
+    s="\${s//$'\\r'/}"
+    builtin printf '%s' "$s"
   }
 
   __wisle_precmd() {
-    local exit_code="\$?"
-    if [[ "\$__wisle_in_cmd" -eq 1 ]]; then
-      builtin printf '\\033]133;D;%s\\007' "\$exit_code"
+    local exit_code="$?"
+    if [[ "$__wisle_in_cmd" -eq 1 ]]; then
+      builtin printf '\\033]133;D;%s\\007' "$exit_code"
       __wisle_in_cmd=0
     fi
-    builtin printf '\\033]133;P;Cwd=%s\\007' "\$(__wisle_escape_osc "\$PWD")"
+    builtin printf '\\033]133;P;Cwd=%s\\007' "$(__wisle_escape_osc "$PWD")"
     builtin printf '\\033]133;A\\007'
   }
 
   __wisle_preexec() {
     __wisle_in_cmd=1
-    builtin printf '\\033]133;E;%s\\007' "\$(__wisle_escape_osc "\$1")"
+    builtin printf '\\033]133;E;%s\\007' "$(__wisle_escape_osc "$1")"
     builtin printf '\\033]133;C\\007'
   }
 
@@ -178,10 +183,10 @@ const BASH_INIT_SCRIPT = `# Wisle OSC 133 shell integration (bash)
 if [[ -f /etc/profile ]]; then
   source /etc/profile
 fi
-if [[ -f "\$HOME/.bashrc" ]]; then
-  source "\$HOME/.bashrc"
-elif [[ -f "\$HOME/.bash_profile" ]]; then
-  source "\$HOME/.bash_profile"
+if [[ -f "$HOME/.bashrc" ]]; then
+  source "$HOME/.bashrc"
+elif [[ -f "$HOME/.bash_profile" ]]; then
+  source "$HOME/.bash_profile"
 fi
 
 if [[ -z "\${__WISLE_OSC133_LOADED:-}" ]]; then
@@ -190,33 +195,33 @@ if [[ -z "\${__WISLE_OSC133_LOADED:-}" ]]; then
   __wisle_in_prompt=0
 
   __wisle_escape_osc() {
-    local s="\$1"
+    local s="$1"
     s="\${s//\\\\/\\\\\\\\}"
     s="\${s//;/\\\\x3b}"
-    s="\${s//\$'\\n'/\\\\x0a}"
-    s="\${s//\$'\\r'/}"
-    printf '%s' "\$s"
+    s="\${s//$'\\n'/\\\\x0a}"
+    s="\${s//$'\\r'/}"
+    printf '%s' "$s"
   }
 
   __wisle_preexec() {
-    if [[ "\$__wisle_in_prompt" -eq 1 ]]; then
+    if [[ "$__wisle_in_prompt" -eq 1 ]]; then
       return
     fi
-    if [[ "\$__wisle_in_cmd" -eq 0 ]]; then
+    if [[ "$__wisle_in_cmd" -eq 0 ]]; then
       __wisle_in_cmd=1
-      printf '\\033]133;E;%s\\007' "\$(__wisle_escape_osc "\$BASH_COMMAND")"
+      printf '\\033]133;E;%s\\007' "$(__wisle_escape_osc "$BASH_COMMAND")"
       printf '\\033]133;C\\007'
     fi
   }
 
   __wisle_precmd() {
-    local exit_code="\$?"
+    local exit_code="$?"
     __wisle_in_prompt=1
-    if [[ "\$__wisle_in_cmd" -eq 1 ]]; then
-      printf '\\033]133;D;%s\\007' "\$exit_code"
+    if [[ "$__wisle_in_cmd" -eq 1 ]]; then
+      printf '\\033]133;D;%s\\007' "$exit_code"
       __wisle_in_cmd=0
     fi
-    printf '\\033]133;P;Cwd=%s\\007' "\$(__wisle_escape_osc "\$PWD")"
+    printf '\\033]133;P;Cwd=%s\\007' "$(__wisle_escape_osc "$PWD")"
     printf '\\033]133;A\\007'
     __wisle_in_prompt=0
   }

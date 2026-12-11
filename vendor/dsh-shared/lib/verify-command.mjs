@@ -546,7 +546,7 @@ function trimIncompleteUtf8Tail(buf) {
   const minIdx = Math.max(0, buf.length - 4);
   while (start > minIdx && (buf[start] & 0xc0) === 0x80) start -= 1;
   const lead = buf[start];
-  let expected = 1;
+  let expected;
   if (lead < 0x80) expected = 1;
   else if ((lead & 0xe0) === 0xc0) expected = 2;
   else if ((lead & 0xf0) === 0xe0) expected = 3;

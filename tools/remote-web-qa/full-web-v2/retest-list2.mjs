@@ -3,9 +3,7 @@
  * SRCH-001/003 (quiet state).
  */
 import {
-  launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, shot,
-  openDrawer, closeDrawer, dismissOverlays, spaSessions,
-  desktop, desktopSessions, desktopShot,
+  launchSpa, pairInto, pairingUrl, runCase, sleep, shot, openDrawer, closeDrawer, dismissOverlays, spaSessions, desktop, desktopSessions, desktopShot,
 } from './lib.mjs';
 
 const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();

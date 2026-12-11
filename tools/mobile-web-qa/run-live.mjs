@@ -126,13 +126,13 @@ async function bounceLiveDaemon(home) {
   assert(existsSync(electron), `missing ${electron}`);
   const launchFile = path.join(home, 'daemon-launch.json');
   assert(existsSync(launchFile), `missing ${launchFile}`);
-  let api = null;
+  let api;
   try {
     api = await loadServerApi();
   } catch {
     api = null;
   }
-  let shimDir = '';
+  let shimDir;
   try {
     shimDir = ensureDshAcpShim({ home, execPath: electron }) || '';
   } catch {
@@ -330,8 +330,6 @@ async function cleanupCreated() {
       const workspaces = await harnessRpc('workspace.list');
       const archived = new Set(workspaces?.archivedSessionIds || []);
       if (!archived.has(created.sessionId)) {
-        const row = (await harnessRpc('session.list'))?.items
-          ?.find((item) => item.sessionId === created.sessionId);
         const workspaceId = created.workspaceId
           || (workspaces?.items || []).find((item) => (item.sessionIds || []).includes(created.sessionId))?.workspaceId;
         if (workspaceId) {

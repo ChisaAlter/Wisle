@@ -190,36 +190,6 @@ function collectAndTagAddedFacts(workingLines, beforeKeySet, safeSource, at) {
   return candidateAdded;
 }
 
-/** @param {string[]} beforeLines @param {string[]} workingLines @param {string[]} forgottenKeys */
-function restoreRemovedFacts(beforeLines, workingLines, forgottenKeys) {
-  const beforeFacts = collectFactEntries(beforeLines);
-  const beforeKeySet = new Set(beforeFacts.map((f) => f.key));
-  const afterKeySet = new Set(collectFactEntries(workingLines).map((f) => f.key));
-  const forgottenSet = new Set((forgottenKeys ?? []).map(normalizeFactKey));
-  const kept = [];
-  for (const fact of beforeFacts) {
-    if (afterKeySet.has(fact.key) || forgottenSet.has(fact.key)) continue;
-    insertRestoredLine(workingLines, beforeLines, fact.index, fact.raw);
-    afterKeySet.add(fact.key);
-    kept.push(fact.raw);
-  }
-  return { kept, beforeKeySet };
-}
-
-/** @param {string[]} workingLines @param {Set<string>} beforeKeySet @param {string | null} safeSource @param {number} at */
-function tagAddedFacts(workingLines, beforeKeySet, safeSource, at) {
-  const added = [];
-  for (let i = 0; i < workingLines.length; i += 1) {
-    const parsed = parseMemoryLine(workingLines[i]);
-    if (!parsed.isFact || !parsed.key || beforeKeySet.has(parsed.key)) continue;
-    const bodyRaw = parsed.source ? `${parsed.body} - from: ${parsed.source}` : parsed.body;
-    const cleanLine = formatFactLine({ bullet: parsed.bullet, date: parsed.date ?? isoDate(at), body: bodyRaw, source: safeSource });
-    workingLines[i] = cleanLine;
-    added.push(cleanLine);
-  }
-  return added;
-}
-
 /**
  * Create a memory service bound to `_meta` root and optional SQLite `db` for FTS5.
  * @param {{ metaRoot: string, db?: any, ctx?: any, now?: () => number }} options

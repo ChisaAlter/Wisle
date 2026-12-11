@@ -75,7 +75,7 @@ function normalizeBaseUrl(raw) {
   try {
     parsed = new URL(raw);
   } catch (error) {
-    throw new Error(`Invalid --base-url "${raw}": ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`Invalid --base-url "${raw}": ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error(`Invalid --base-url "${raw}": only http: and https: protocols are supported`);

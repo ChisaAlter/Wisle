@@ -2,8 +2,6 @@
  * `bot_reply` (desktop confirm, Tool WAL, `dsh-im` / outbound bridge, pet ack)
  * and `bot_send` cross-bot delivery helpers for `bot-tools-registry.js`.
  */
-import crypto from 'node:crypto';
-
 const okOut = (/** @type {string} */ detail) => ({ ok: true, detail });
 const errOut = (/** @type {string} */ detail) => ({ ok: false, detail });
 

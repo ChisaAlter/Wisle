@@ -80,10 +80,6 @@ function derUtf8String(text) {
   return der(0x0c, Buffer.from(text, 'utf8'));
 }
 
-function derIa5String(text) {
-  return der(0x16, Buffer.from(text, 'ascii'));
-}
-
 function derUtcTime(date) {
   const pad = (n) => String(n).padStart(2, '0');
   const text = pad(date.getUTCFullYear() % 100)

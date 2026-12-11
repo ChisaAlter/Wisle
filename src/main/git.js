@@ -61,7 +61,6 @@ const {
 } = require('./git-pullrequest');
 const { fetchForStatus, resetFetchCooldowns } = require('./git-fetch');
 const {
-  createGitReadContext,
   armReadContext,
   acquireReadContext,
   touchReadContext,
@@ -1171,7 +1170,7 @@ async function gitDiscard(cwd, relativePath) {
     ? (listed.entries || []).find((entry) => entry.path === rel || entry.path === `${rel}/`)?.xy
     : undefined;
   if (xy === '??') {
-    let directory = false;
+    let directory;
     try {
       directory = fs.statSync(path.join(root, rel)).isDirectory();
     } catch {

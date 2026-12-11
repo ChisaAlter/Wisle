@@ -28,14 +28,6 @@ const {
 const { createEventsMultiplexer } = require('./events-mux.js');
 const { createAggregators } = require('./aggregators.js');
 
-const AGGREGATED_ENDPOINTS = Object.freeze([
-  'workspace/follow',
-  'session/control',
-  'session/list',
-  'session/search',
-  'session/projections',
-]);
-
 /**
  * @typedef {Object} TargetResolverChoice
  * @property {'local' | 'cloud'} backend

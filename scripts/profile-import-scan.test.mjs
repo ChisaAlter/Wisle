@@ -71,13 +71,11 @@ function buildProfile(spec, { endTime = 1000, startTime = 0 } = {}) {
   // Round-robin the sample budget over each frame's declared self time in
   // 1 ms units, so the totals are exact and the test is deterministic.
   let deltaMicros = 1000;
-  let id = 1;
   for (const row of spec) {
     const samplesForFrame = Math.round((row.selfMicros || 0) / 1000);
     for (let index = 0; index < samplesForFrame; index += 1) {
       samples.push(row.id);
       timeDeltas.push(deltaMicros);
-      id += 1;
     }
   }
   return { nodes, samples, timeDeltas, startTime, endTime };

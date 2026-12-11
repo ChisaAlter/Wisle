@@ -144,7 +144,7 @@ function runElectron(t, options = {}) {
   });
   const parsed = parseReport(result.stdout);
   let profileEntries = [];
-  let profileRootExisted = false;
+  let profileRootExisted;
   try {
     profileRootExisted = fs.statSync(profileRoot).isDirectory();
     profileEntries = fs.readdirSync(profileRoot);

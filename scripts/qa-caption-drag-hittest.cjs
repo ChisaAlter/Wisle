@@ -23,7 +23,7 @@ const HTCLIENT = 1;
 const HTCAPTION = 2;
 
 const user32 = koffi.load('user32.dll');
-const POINT = koffi.struct('POINT', { x: 'long', y: 'long' });
+koffi.struct('POINT', { x: 'long', y: 'long' });
 const ClientToScreen = user32.func('bool __stdcall ClientToScreen(uintptr_t hwnd, _Inout_ POINT *pt)');
 const SendMessageW = user32.func('intptr_t __stdcall SendMessageW(uintptr_t hwnd, uint msg, uintptr_t wParam, intptr_t lParam)');
 

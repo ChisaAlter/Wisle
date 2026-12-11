@@ -1,8 +1,6 @@
 'use strict';
 const {
-  previewGuestWebPreferences,
   previewPartitionForScope,
-  previewSessionForPartition,
   listPreviewSessions,
   clearPreviewCookies,
   clearPreviewCache,
@@ -34,7 +32,7 @@ const {
   ANNOTATION_THEME_CHANNEL,
 } = require('./preview-guest-protocol');
 const { randomUUID } = require('node:crypto');
-const { DEFAULT_ZOOM_FACTOR, ZOOM_EPSILON, nextZoomLevel } = require('./preview-zoom');
+const { DEFAULT_ZOOM_FACTOR, nextZoomLevel } = require('./preview-zoom');
 const {
   DEFAULT_ANNOTATION_THEME,
   isPreviewAnnotationPayload,

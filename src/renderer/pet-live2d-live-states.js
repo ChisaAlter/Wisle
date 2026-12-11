@@ -51,7 +51,7 @@ const LIVE_STATES = {
     S.fx.rot = -1.0 * p;
     S.fx.dy = 14 * p;
   },
-  sleep(S, t) {
+  sleep(S, /** @type {any} */ _t) {
     S.set(39, 0.16);                     // head sags
     S.mul(44, 1.5);                      // slower, deeper breath
     S.fx.rot = -1.0;                     // lies on her side
@@ -123,7 +123,7 @@ const LIVE_STATES = {
     S.set(30, 0.5); S.set(31, 0.5);
     S.fx.sy = 1 + 0.02 * Math.sin(t * 2);
   },
-  running(S, t) {
+  running(S, /** @type {any} */ _t) {
     S.set(14, 1); S.set(15, 1);          // happy eyes
     S.set(30, 0.7); S.set(31, 0.7);
     S.set(39, 0.05);
@@ -154,7 +154,7 @@ const LIVE_STATES = {
     S.fx.dy = 2 * Math.sin(t * 2);
   },
   'happy-tail'(S, t) { LIVE_STATES['tail-swing'](S, t); },
-  sad(S, t) {
+  sad(S, /** @type {any} */ _t) {
     S.set(2, 0.7); S.set(3, 0.7);
     S.set(18, 0.35); S.set(19, 0.35);
     S.set(39, 0.2);

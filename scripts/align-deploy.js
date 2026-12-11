@@ -43,7 +43,7 @@ function findPkg(name) {
   const prefix = name.startsWith('@')
     ? name.split('/')[0] + '+' + name.split('/')[1]
     : name;
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync(pnpm).filter((e) => e.startsWith(prefix + '@') || e.startsWith(prefix + '_'));
   } catch {

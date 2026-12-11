@@ -671,7 +671,7 @@ class HarnessController extends EventEmitter {
       if (error instanceof Error && error.message.startsWith('桌面内置任务保护失败：')) {
         throw error;
       }
-      throw new Error(`桌面内置任务保护失败：${errorMessage(error)}`);
+      throw new Error(`桌面内置任务保护失败：${errorMessage(error)}`, { cause: error });
     }
     await prepareEngineeringPolicyForStart(this, checkCurrent, patchFiles);
     // Independent overlays (no shared cordis.patch.yml mutation) yield between sync FS probes.
@@ -822,7 +822,7 @@ class HarnessController extends EventEmitter {
       }
       await this.dsh.stop();
       checkCurrent();
-      throw new Error(`Web UI 加载失败：${errorMessage(error)}`);
+      throw new Error(`Web UI 加载失败：${errorMessage(error)}`, { cause: error });
     }
     await workspaceTask;
     checkCurrent();

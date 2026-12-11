@@ -30,7 +30,7 @@ const GLOBAL_CURSOR_RULES = new Set();
 const LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)\)/g;
 const RAW_HTML_TAGS = new Set(['script', 'style', 'textarea', 'title', 'noscript', 'xmp', 'iframe', 'noembed', 'noframes']);
 const HTML_WS_RE = /[ \t\n\f\r]/;
-const WINDOWS_ILLEGAL_REL_PATH_RE = /[<>:"\\|?*\x00-\x1f]/;
+const WINDOWS_ILLEGAL_REL_PATH_RE = new RegExp(`[<>:"\\\\|?*${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}]`);
 
 /** @param {string} relPath @returns {boolean} */
 function hasUnsafeRelSegments(relPath) {

@@ -558,7 +558,7 @@ export function createLookAroundService(deps) {
 
     const runAndSettle = async () => {
       /** @type {{ ok: boolean, summary?: string }} */
-      let outcome = { ok: true, summary: 'completed' };
+      let outcome;
       try {
         outcome = await executeSweepTurn(bot, prompt);
       } catch (error) {
@@ -645,7 +645,7 @@ export function createLookAroundService(deps) {
 
     startingSuggestions.add(lockKey);
     let sessionId = '';
-    let startedEntry = initial.entry;
+    let startedEntry;
     try {
       const target = await openSuggestionTarget(bot, initial.entry, chat);
       if (!target.ok) return target;

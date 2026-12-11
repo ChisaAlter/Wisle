@@ -597,7 +597,7 @@ function completeDeferredDataMerge(legacy, existing, options, stateFile) {
       restoreSnapshot(snapshot);
       createStageWriter(stateFile, fingerprintLegacyData(legacy.dataDir, legacy.installedFile), '')('deferred_data_merge', fields);
     } catch (restoreError) {
-      throw new AggregateError([error, restoreError], `Magpie 延迟迁移未能回滚，已保留备份：${backupDir}`);
+      throw new AggregateError([error, restoreError], `Magpie 延迟迁移未能回滚，已保留备份：${backupDir}`, { cause: restoreError });
     }
     safeRemoveSync(backupDir);
     throw error;

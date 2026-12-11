@@ -77,7 +77,7 @@ async function post(control, pathname, body) {
     const message = error instanceof Error ? error.message : String(error || 'network failure');
     return { ok: false, reason: 'channel-error', error: message };
   }
-  let data = null;
+  let data;
   try {
     data = await response.json();
   } catch (error) {

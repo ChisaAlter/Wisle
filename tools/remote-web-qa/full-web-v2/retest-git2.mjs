@@ -4,8 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import {
-  launchSpa, pairInto, pairingUrl, record, runCase, sleep, shot,
-  openDrawer, dismissOverlays, spaSessions,
+  launchSpa, pairInto, pairingUrl, record, runCase, sleep, shot, openDrawer, dismissOverlays,
 } from './lib.mjs';
 
 const TMP = process.env.DSH_QA_TMP || 'C:\\Ai\\dshd-qa-ws-v2-20260901-2345';
@@ -165,7 +164,7 @@ try {
     // resolve divergence then break remote and push.
     git(TMP, 'pull', '--rebase', 'origin', 'master');
     git(TMP, 'remote', 'set-url', 'origin', 'C:\\Ai\\no-such-remote.git');
-    const primary = await waitPrimary(/^Push$/, 60_000);
+    await waitPrimary(/^Push$/, 60_000);
     await clickPrimary(/^Push$/);
     const deadline = Date.now() + 30_000;
     let err = '';

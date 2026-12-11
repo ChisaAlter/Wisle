@@ -24,7 +24,7 @@ function textFor(state, key) {
   return labels[key];
 }
 
-function status(message) {
+function showStatus(message) {
   const node = document.createElement('p');
   node.className = 'status';
   node.textContent = message;
@@ -42,14 +42,14 @@ function render(state) {
   truncationNotice?.close();
   truncationNotice = undefined;
   if (!state || typeof state !== 'object') {
-    status(textFor(state, 'failed'));
+    showStatus(textFor(state, 'failed'));
     return;
   }
   applyTheme(state);
   document.documentElement.lang = state.locale === 'en' ? 'en' : 'zh-CN';
   document.title = state.name || 'File preview';
   if (state.message) {
-    status(state.message);
+    showStatus(state.message);
     return;
   }
   if (state.kind === 'image') {
@@ -57,7 +57,7 @@ function render(state) {
     image.className = 'image';
     image.alt = state.name || '';
     image.src = state.url;
-    image.addEventListener('error', () => status(textFor(state, 'failed')), { once: true });
+    image.addEventListener('error', () => showStatus(textFor(state, 'failed')), { once: true });
     mediaStage(image);
     return;
   }
@@ -67,7 +67,7 @@ function render(state) {
     media.controls = true;
     media.preload = 'metadata';
     media.src = state.url;
-    media.addEventListener('error', () => status(textFor(state, 'failed')), { once: true });
+    media.addEventListener('error', () => showStatus(textFor(state, 'failed')), { once: true });
     mediaStage(media);
     return;
   }
@@ -95,7 +95,7 @@ function render(state) {
     root.replaceChildren(wrap);
     return;
   }
-  status(textFor(state, 'failed'));
+  showStatus(textFor(state, 'failed'));
 }
 
 function uiLocale() {
@@ -103,8 +103,8 @@ function uiLocale() {
 }
 
 if (!window.filePreview || typeof window.filePreview.getState !== 'function') {
-  status(uiLocale() === 'en' ? 'File preview bridge is unavailable.' : '预览桥接不可用。');
+  showStatus(uiLocale() === 'en' ? 'File preview bridge is unavailable.' : '预览桥接不可用。');
 } else {
   window.filePreview.onTheme(applyTheme);
-  window.filePreview.getState().then(render).catch(() => status(textFor({ locale: uiLocale() }, 'failed')));
+  window.filePreview.getState().then(render).catch(() => showStatus(textFor({ locale: uiLocale() }, 'failed')));
 }

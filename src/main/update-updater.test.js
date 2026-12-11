@@ -869,7 +869,7 @@ test('a real stopped Range budget reports timeout, cleans up, and permits retry'
   assert.equal((await installLatestViaUpdater({ expectedCheck: f.target }, null, f.deps)).ok, true);
 });
 
-test('cancel ends a stalled manifest immediately and a mismatched provider cannot cross routes', async (t) => {
+test('cancel ends a stalled manifest immediately and a mismatched provider cannot cross routes', async (_t) => {
   const fake = fakeAutoUpdater();
   let releaseCheck;
   let checked;

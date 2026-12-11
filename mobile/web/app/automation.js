@@ -387,9 +387,9 @@ function renderSchedulesList(pane, api) {
 
 /**
  * @param {any} pane
- * @param {any} api
+ * @param {any} _api
  */
-function renderLoopsList(pane, api) {
+function renderLoopsList(pane, _api) {
   if (!pane.loops.length) {
     return descNode('暂无自主循环。点击上方「+ 新建」可在当前工作区启动。', 'row-desc');
   }

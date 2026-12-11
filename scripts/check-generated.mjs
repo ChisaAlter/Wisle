@@ -40,7 +40,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
 import { collectFiles, contentDigest, hashFileSet, diffFileSets } from './check-vendor-provenance.mjs';

@@ -6,8 +6,6 @@ import { openCloudPairedConnection, renderCloudDock as renderCloudDockView } fro
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { h } from '../ui/dom.js';
 import { callShell, UnauthorizedError } from '../shell/remote-shell.js';
-import { muxPatch } from '../conversation/live.js';
-import { applyHostFrame } from '../host/frames.js';
 import { removeApproval } from '../chisacode/approvals.js';
 import { resyncAfterReconnect, checkForegroundConnection, watchConnection, watchTransportMode, createDraftStore } from '../chisacode/controller.js';
 import { switchDraft } from '../conversation/draft-switch.js';
@@ -19,7 +17,7 @@ import { renderDialog, renderLightbox } from './dialogs.js?v=20261117-app-split'
 import { loadSubagentCatalog, renderSessions, subagentHistoryAddress } from './drawer.js?v=20261117-app-split';
 import { resetWorkPanes } from './files.js?v=20261117-app-split';
 import { refreshGit } from './git.js?v=20261117-app-split';
-import { currentRow, promoteHeldLive, renderHeader } from './header.js?v=20261117-app-split';
+import { currentRow, renderHeader } from './header.js?v=20261117-app-split';
 import { renderApproval, renderLog } from './log.js?v=20261117-app-split';
 import { clearExclusiveDialogs, historyRequest } from './new-session.js?v=20261117-app-split';
 import { renderSheet } from './pickers.js?v=20261117-app-split';
@@ -377,75 +375,6 @@ export async function shell(name, payload = {}) {
   }
 }
 
-// —— 事件流 —— //
-
-function applyMux(frame) {
-  const patch = muxPatch(frame, state.sessionId);
-  if (!patch) return;
-  if (patch.type === 'event') {
-    state.events.push(patch.entry);
-    renderLog();
-    return;
-  }
-  if (patch.type === 'approval') {
-    state.pendingApprovals = [{ ...patch.pending, legacy: true, actions: [] }];
-    renderApproval();
-    return;
-  }
-  if (patch.type === 'approval-clear') {
-    state.pendingApprovals = [];
-    renderApproval();
-    return;
-  }
-  if (patch.type === 'title') {
-    const row = currentRow();
-    if (row) {
-      row.projections = row.projections || { values: {} };
-      row.projections.values = { ...row.projections.values, title: patch.value };
-      row.blank = false;
-      if (state.heldSession?.sessionId === row.sessionId) state.heldSession = { ...row };
-      promoteHeldLive();
-    }
-    renderHeader();
-    renderSessions();
-  }
-}
-
-function applyHost(frame) {
-  state.sessions = applyHostFrame(state.sessions, frame?.payload);
-  renderSessions();
-  renderHeader();
-}
-
-function sessionItems(value) {
-  if (Array.isArray(value?.items)) return value.items;
-  if (Array.isArray(value?.sessions)) return value.sessions;
-  return [];
-}
-
-function updateHostSession(session) {
-  if (!session?.sessionId) return;
-  const index = state.sessions.findIndex((row) => row.sessionId === session.sessionId);
-  const next = {
-    ...(index >= 0 ? state.sessions[index] : { projections: { values: {} } }),
-    sessionId: session.sessionId,
-    cwd: session.cwd || (index >= 0 ? state.sessions[index].cwd : ''),
-    running: session.running === true,
-    parentSessionId: session.parentSessionId || '',
-    origin: session.origin || '',
-    projections: session.projections || (index >= 0 ? state.sessions[index].projections : { values: {} }),
-  };
-  if (index >= 0) state.sessions[index] = next;
-  else state.sessions.unshift(next);
-  if (state.sessionId === next.sessionId) {
-    state.cwd = next.cwd;
-    renderComposer();
-    renderApproval();
-  }
-  renderSessions();
-  renderHeader();
-}
-
 export function clearApproval(requestId) {
   const before = state.pendingApprovals.length;
   state.pendingApprovals = removeApproval(state.pendingApprovals, requestId)
@@ -455,7 +384,7 @@ export function clearApproval(requestId) {
   }
 }
 
-function bindChisaCodeEvents(paired) {
+function bindChisaCodeEvents(/** @type {any} */ _paired) {
   return () => {};
 }
 
@@ -623,7 +552,7 @@ async function finishChisaCodeConnect(paired, reconnected, signal, { transport =
   attachChisaCodeSubscriptions(paired, transport);
   applyChisaCodeConnectedState(paired, transport);
   deviceLine.textContent = '已连接，正在同步会话…';
-  let loadError = null;
+  let loadError;
   try {
     loadError = await loadConnectedHostCatalog(signal, isCurrent);
   } finally {

@@ -1,6 +1,5 @@
 const { nodeDistSha256, verifyNodeDistArchive, downloadSelfContainedNode, copyBundledNode, copyBundledPnpm, nodeBinaryHasExternalDylibs, resolveDeployDir } = require('./after-pack-node');
-const { execFileSync, spawnSync } = require('child_process');
-const crypto = require('crypto');
+const { spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const semver = require('semver');
@@ -18,7 +17,7 @@ const { selectHarnessRuntimeSources, prunePluginDevDependencies, runtimeFileExcl
   verifyLibreOfficeKitClosure, copyNodeBinScripts, resolvePackagedElectronExe,
   createElectronAsNodeSpawnSync, assertPackagedDesktopHost, assertDesktopHostElectronLoad,
   verifyPackagedWindowsBinaries } = require('./production-runtime');
-const { RUNTIME_LINKS, removeRuntimeLinks } = require('../src/shared/runtime-links');
+const { removeRuntimeLinks } = require('../src/shared/runtime-links');
 const { writeRuntimeArchiveIdentity } = require('../src/shared/harness-runtime-identity');
 const { writeRuntimeArchive } = require('./runtime-archive');
 const { assertExecutableIntegrity, formatWindowsProcessFailure } = require('./lib/windows-integrity.cjs');
@@ -105,9 +104,8 @@ function missingPluginRuntimeClosure(packageDir, options = {}) {
   if (!fs.existsSync(manifestPath)) {
     return ['package.json'];
   }
-  let manifest;
   try {
-    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   } catch {
     return ['package.json'];
   }
@@ -1462,51 +1460,8 @@ function assertMcpSdkAjv(harnessDest) {
  *   vendor       <- deploy/vendor（本地 cordis 插件包源）
  * 该结构已被验证可完整启动 dsh web（scripts/patch-deploy.js 迭代补齐）。
  */
-async function assembleFromDeploy(projectDir, deployDir, harnessDest) {
-  const vendorSrc = path.join(projectDir, 'vendor', 'deepseek-harness');
-  // 1) apps/cli <- deploy 根内容（排除 node_modules 与 vendor，它们单独复制）
-  const cliDest = path.join(harnessDest, 'apps', 'cli');
-  let total = 0;
-  for (const n of deployCliEntries(deployDir)) {
-    const files = collectFiles(path.join(deployDir, n.name), path.join(cliDest, n.name), true);
-    total += await copyFiles(files, 32);
-  }
-  // 2) node_modules：
-  //    a) 顶层条目逐个收集（链接解引用后以真实路径为根）
-  //    b) 拍平 .pnpm store：每个条目的包内容复制到顶层（目标已存在则跳过），
-  //       使顶层覆盖全部运行时包，同时避免硬链接重复展开
-  const nmSrc = path.join(deployDir, 'node_modules');
-  const nmDest = path.join(harnessDest, 'node_modules');
-  for (const n of fs.readdirSync(nmSrc, { withFileTypes: true })) {
-    if (n.name === '.pnpm') {
-      continue;
-    }
-    const s = path.join(nmSrc, n.name);
-    const d = path.join(nmDest, n.name);
-    const root = n.isSymbolicLink() ? realOf(s) : s;
-    const files = collectFiles(root, d, false, false);
-    total += await copyFiles(files, 32);
-  }
-  const storeDir = path.join(nmSrc, '.pnpm');
-  if (fs.existsSync(storeDir)) {
-    const flattened = collectPnpmFlattenFiles(storeDir, nmDest);
-    console.log(`拍平 .pnpm store: ${flattened.length} 个文件`);
-    total += await copyFiles(flattened, 32);
-  }
-  total += await repairFlattenedCommanderEsm(deployDir, harnessDest);
-  const jobs = [
-    [path.join(deployDir, 'vendor'), path.join(harnessDest, 'vendor')],
-    [path.join(vendorSrc, 'apps', 'web', 'dist'), path.join(harnessDest, 'apps', 'web', 'dist')],
-  ];
-  for (const [src, dest] of jobs) {
-    if (!fs.existsSync(src)) {
-      throw new Error(`精简目录缺少 ${src}`);
-    }
-    const files = collectFiles(src, dest, false, false);
-    total += await copyFiles(files, 32);
-  }
-  return total;
-}
+  // 该结构已被验证可完整启动 dsh web（scripts/patch-deploy.js 迭代补齐）。
+  // (assembleFromDeploy removed — unused)
 
 function resolveResourcesDir(context) {
   if (context?.packager && typeof context.packager.getResourcesDir === 'function') {

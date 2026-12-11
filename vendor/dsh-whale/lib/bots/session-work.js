@@ -374,7 +374,7 @@ function normalizeImageContentBlock(img) {
     const encodedBytes = Number.isFinite(rawBytes) && rawBytes >= 0 ? rawBytes : 0;
     return { type: 'image', attachment: img.attachment, encodedBytes };
   }
-  let loaded = null;
+  let loaded;
   try { loaded = readImageBytesAndMeta(img); } catch { return null; }
   if (!loaded) return null;
   const mediaType = resolveImageMediaType(loaded.declaredType, loaded.filePath, loaded.buf);

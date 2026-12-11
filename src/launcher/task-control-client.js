@@ -9,7 +9,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { PEER_FILENAME } = require('../main/task-control-peer');
 
 /** @param {string} stateDir */
@@ -28,7 +27,7 @@ function readPeerFile(stateDir) {
 
 /**
  * @param {number} pid
- * @param {{ execFileSync?: typeof execFileSync }} [deps]
+ * @param {{ execFileSync?: typeof import('child_process').execFileSync }} [deps]
  */
 function pidAlive(pid, deps = {}) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
@@ -53,7 +52,7 @@ function pidAlive(pid, deps = {}) {
 
 /**
  * @param {string} stateDir
- * @param {{ execFileSync?: typeof execFileSync }} [deps]
+ * @param {{ execFileSync?: typeof import('child_process').execFileSync }} [deps]
  * @returns {{ peer: object|null, code: 'ok'|'no-peer'|'stale-peer' }}
  */
 function resolvePeer(stateDir, deps = {}) {

@@ -310,7 +310,7 @@ function cleanupDatabaseHandle(db) {
 function openDatabaseConnection(targetPath) {
   if (targetPath !== ':memory:' && fs.existsSync(targetPath)) {
     const probe = new DatabaseSync(targetPath, { readOnly: true });
-    let existingVersion = 0;
+    let existingVersion;
     try {
       existingVersion = readUserVersion(probe);
     } catch (err) {

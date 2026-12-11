@@ -86,7 +86,7 @@ async function resolveGithubLatest({ asset, fetchImpl }) {
     redirect: 'manual',
     headers: { Accept: 'text/html' },
   });
-  let version = '';
+  let version;
   if (latestResp.status >= 300 && latestResp.status < 400) {
     version = extractTagVersion(latestResp.headers.get('location') || '');
     await latestResp.body?.cancel?.().catch(() => { /* ignore unused redirect body */ });

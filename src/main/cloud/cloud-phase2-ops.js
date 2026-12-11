@@ -347,7 +347,7 @@ function createPhase2CloudOps(deps) {
     if (!isPlainObject(payload)) {
       throw createCloudError('VALIDATION_ERROR', 'exportSessionToCloud payload must be an object');
     }
-    const session = requireSignedInSession();
+    requireSignedInSession();
     const sessionId = normalizeNonEmptyId(payload.sessionId, 'sessionId', 256);
     const spaceId = normalizeNonEmptyId(payload.spaceId || deps.getActiveSpaceId(), 'spaceId', 128);
     const dshHome = typeof payload.dshHome === 'string' && payload.dshHome.trim()

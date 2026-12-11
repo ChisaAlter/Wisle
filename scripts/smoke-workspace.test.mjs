@@ -6,15 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import {
-  EXISTING_WORKSPACE_ENV,
-  assertDesktopHarnessHome,
-  assertWorkspaceOutsideScratchRoot,
-  createSmokeDirs,
-  initGitWorkspace,
-  prepareSmokeWorkspace,
-  readWorkspaceGitIdentity,
-  resolveExistingWorkspace,
-  writeSmokeConfig,
+  EXISTING_WORKSPACE_ENV, assertDesktopHarnessHome, assertWorkspaceOutsideScratchRoot, createSmokeDirs, prepareSmokeWorkspace, readWorkspaceGitIdentity, resolveExistingWorkspace, writeSmokeConfig,
 } from './smoke-workspace.mjs'
 
 /**

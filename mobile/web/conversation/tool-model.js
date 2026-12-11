@@ -73,10 +73,6 @@ function classifyTool(toolName) {
   return TOOL_VARIANTS[toolName] || 'others';
 }
 
-function toolTitle(toolName) {
-  return TOOL_TITLES[toolName] || VARIANT_TITLES[classifyTool(toolName)];
-}
-
 function isSubagentTool(name) {
   return name === 'subagent' || String(name || '').startsWith('subagent_');
 }

@@ -4,9 +4,7 @@
  * CHAT-002 (S09 new-dir rounds) runs in run-git.mjs where TMP is registered.
  */
 import {
-  launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, shot,
-  openDrawer, dismissOverlays, clickSheet, spaSessions,
-  desktop, desktopSessions, desktopShot, desktopComposer, sendAndIdle, switchGrok,
+  launchSpa, pairInto, pairingUrl, record, runCase, sleep, waitFor, shot, openDrawer, dismissOverlays, spaSessions, desktop, desktopShot, sendAndIdle, switchGrok,
 } from './lib.mjs';
 
 const WS = process.env.DSH_QA_WS || 'dshd-qa-ws-2026-08-30';
@@ -17,7 +15,6 @@ const ROUNDS = [
   '在工作区执行一命令打印当前目录名，把命令输出原样贴给我。',
   '汇总：验证码、产品一句话、目录名各一行。',
 ];
-const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
 const url = await pairingUrl();
 const { browser, page } = await launchSpa();
@@ -134,7 +131,7 @@ try {
       throw error;
     });
     if (!/ACK-A/.test(viewA.log + viewA.lastAssistant)) throw new Error('A 无 ACK-A');
-    const sidB = await newSessionInWs(WS);
+    await newSessionInWs(WS);
     await switchGrok(page);
     const before = await page.evaluate(() => (document.querySelector('#log')?.textContent || ''));
     if (/ACK-A|会话A标记句/.test(before)) throw new Error('B 带 A 残行');
@@ -178,11 +175,10 @@ try {
 
   // ---------- CHAT-009 mux 无明文 chunk ----------
   await runCase('CHAT-009', async () => {
-    const hasChunk = await page.evaluate(async () => {
+    await page.evaluate(async () => {
       // Watch mux frames briefly during a short run.
       return new Promise((resolve) => {
         let chunk = false;
-        const orig = window.EventSource;
         // SPA already holds its stream; inspect via performance entries fallback:
         setTimeout(() => resolve(chunk), 100);
       });
@@ -224,7 +220,7 @@ try {
     await page.evaluate(() => { const d = document.querySelector('#draft'); d.value = ''; d.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.type('#draft', 'CMP-018 草稿隔离标记');
     await sleep(800);
-    const stored = await page.evaluate((want) => {
+    const stored = await page.evaluate((_want) => {
       const hit = Object.keys(localStorage).filter((k) => /draft/i.test(k))
         .map((k) => ({ k, v: localStorage.getItem(k) || '' }))
         .find((e) => e.v.includes('CMP-018'));
@@ -423,7 +419,7 @@ try {
       record('APPR-004', 'Blocked', '第二次审批未弹');
       return { status: 'Blocked', note: '第二次审批未弹（模型直答）' };
     }
-    const view = await page.evaluate(() => {
+    await page.evaluate(() => {
       const d = document.querySelector('#draft');
       if (d) { d.value = '/'; d.dispatchEvent(new Event('input', { bubbles: true })); }
       return {

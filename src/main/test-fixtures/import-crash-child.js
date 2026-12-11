@@ -9,7 +9,6 @@
 // Leaves journal + staged tmp/bak on disk exactly as a mid-transaction
 // crash would. Parent recovers in a separate process.
 const fs = require('fs');
-const path = require('path');
 
 const [ , , sourceHome, destHome, userDataDir, crashAfterRenames, crashAfterJournal ] = process.argv;
 const renameLimit = Number(crashAfterRenames || '0');

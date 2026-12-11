@@ -414,7 +414,6 @@ function drawSparkle(x, y, r) {
 function drawRig() {
   const mf = rig.mf;
   const box = mf.char_bbox;
-  const cw = box[2] - box[0];
   const S = rigScale();
   const base = rigBase();
   const P = { ...base };

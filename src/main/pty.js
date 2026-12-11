@@ -576,7 +576,7 @@ function createPtyController(options = {}) {
         backend = resolveSpawn();
       } catch (error) {
         console.error('[pty] backend unavailable:', error && error.message ? error.message : error);
-        throw new Error(BACKEND_UNAVAILABLE);
+        throw new Error(BACKEND_UNAVAILABLE, { cause: error });
       }
       await awaitLoginShellEnvironment();
       const id = randomUUID();
@@ -610,7 +610,7 @@ function createPtyController(options = {}) {
         activeOutputIds.delete(id);
         commandStore.remove(id);
         console.error('[pty] spawn failed:', error && error.message ? error.message : error);
-        throw new Error(BACKEND_UNAVAILABLE);
+        throw new Error(BACKEND_UNAVAILABLE, { cause: error });
       }
       sessions.set(id, session);
       return { id };

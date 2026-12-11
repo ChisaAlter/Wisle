@@ -5,7 +5,7 @@ const test = require('node:test');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { platformBounds, mergePlatformCookies, platformClientHeaders } = require('./platform-view');
-const { fetchPlatformSession, platformToken } = require('./platform-session');
+const { fetchPlatformSession } = require('./platform-session');
 const { storeInternalSecrets, INTERNAL_SECRETS_KEY } = require('../shared/secret');
 
 test('platformBounds validates finite nonnegative coordinates', () => {
@@ -48,7 +48,7 @@ test('publisher route: token-gated session read', async () => {
 
 test('fetchPlatformSession returns session or null', async () => {
   const session = { token: 't', origin: 'https://platform.deepseek.com' };
-  const ok = await fetchPlatformSession('http://127.0.0.1:3080/', async (url, init) => ({
+  const ok = await fetchPlatformSession('http://127.0.0.1:3080/', async (_url, _init) => ({
     ok: true,
     json: async () => ({ session }),
   }));

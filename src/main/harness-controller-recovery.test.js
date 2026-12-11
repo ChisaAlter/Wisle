@@ -11,7 +11,6 @@ const { HarnessController } = require(path.join(repo, 'src/main/harness-controll
 const importGuard = require(path.join(repo, 'src/main/import-guard.js'));
 const { createTaskProtection } = require(path.join(repo, 'src/main/task-protection.js'));
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
-function settle() { return new Promise(r => setImmediate(r)); }
 async function bounded(promise, label) {
   let timer;
   try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout: ' + label)), 2500); })]); }

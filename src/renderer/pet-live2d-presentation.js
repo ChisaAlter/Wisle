@@ -28,7 +28,7 @@ function invalidate() {
 let presentCeilingOverride = null;   // presentations/second
 let inferCeilingOverride = null;     // inference STARTS/second
 let srEnabledOverride = null;        // boolean
-function presentCeilingMs(now) {
+function presentCeilingMs(/** @type {any} */ _now) {
   if (presentCeilingOverride !== null && presentCeilingOverride > 0) {
     return 1000 / presentCeilingOverride;
   }

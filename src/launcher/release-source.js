@@ -102,7 +102,7 @@ async function cnbJson(url, timeoutMs = update.CHECK_TIMEOUT_MS, { signal } = {}
     });
   } catch (error) {
     if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-      throw new Error(`CNB 请求超时（${Math.round(timeoutMs / 1000)}s）`);
+      throw new Error(`CNB 请求超时（${Math.round(timeoutMs / 1000)}s）`, { cause: error });
     }
     throw error;
   }

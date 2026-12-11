@@ -198,10 +198,10 @@ test('ensureMagpieCredentialRef writes version: 1 and losslessly migrates legacy
     assert.equal(await ensureMagpieCredentialRef(dshHome), true);
     const text = fs.readFileSync(file, 'utf8');
     assert.match(text, /^version: 1\nrefs:\n/);
-    assert.match(text, /  MAGPIE_GATEWAY_KEY: magpie\n/);
-    assert.match(text, /  # user comment\n/);
-    assert.match(text, /  OPENAI_API_KEY: "sk-test-1"\n/);
-    assert.match(text, /  DEEPSEEK_API_KEY: sk-test-2\n/);
+    assert.match(text, / {2}MAGPIE_GATEWAY_KEY: magpie\n/);
+    assert.match(text, / {2}# user comment\n/);
+    assert.match(text, / {2}OPENAI_API_KEY: "sk-test-1"\n/);
+    assert.match(text, / {2}DEEPSEEK_API_KEY: sk-test-2\n/);
   });
 
   // 4. Flat layout with custom MAGPIE_GATEWAY_KEY migrates to version: 1 without clobbering user value

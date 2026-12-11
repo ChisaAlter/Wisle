@@ -94,7 +94,7 @@ export async function createTaskCheckout(cwd, taskId, signal) {
     env[`GIT_CONFIG_VALUE_${index++}`] = attribute === 'required' ? 'false' : '';
   }
   try { await git(directory, ['reset', '--hard', '--no-recurse-submodules', base], env); }
-  catch (error) { throw new Error(`Could not prepare task checkout at ${directory}; it is retained for recovery. ${error.message}`); }
+  catch (error) { throw new Error(`Could not prepare task checkout at ${directory}; it is retained for recovery. ${error.message}`, { cause: error }); }
   return { cwd: directory, repositoryRoot: root, baseCommit: base };
 }
 

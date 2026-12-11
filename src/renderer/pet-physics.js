@@ -8,6 +8,7 @@
 //
 // Loaded via a plain <script> tag (no bundler), so the public API hangs off
 // the single global `PetPhysics` below.
+/* exported PetPhysics */
 var PetPhysics = (() => {
 
   // ---- drag spring ----

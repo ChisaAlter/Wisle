@@ -87,7 +87,7 @@ async function retireStaleExtract(dest, log = () => {}) {
  * @returns {Promise<string[]>} retired paths that were scheduled for removal.
  */
 async function sweepStaleExtracts(runtimeRoot, log = () => {}) {
-  let entries = [];
+  let entries;
   try {
     entries = await fsp.readdir(runtimeRoot, { withFileTypes: true });
   } catch {

@@ -16,7 +16,6 @@ const { pathToFileURL } = require('node:url');
 const {
   DesktopHostProcess,
   DesktopHostFatalError,
-  DesktopHostUncleanExitError,
   resolveWisleDesktopHostEntry,
   resolveDshAnchors,
   formatHostFailureMessage,

@@ -236,7 +236,7 @@ function resolveSafeMirrorFile(localDir, rel) {
   return lp
 }
 
-async function uploadAndAlignMtime(sftp, lp, rp, size) {
+async function uploadAndAlignMtime(sftp, lp, rp, _size) {
   await sftp.writeFile(rp, readFileSync(lp))
   let r2 = null
   try { r2 = await sftp.stat(rp) } catch { /* Use current-time estimate if server cannot stat. */ }

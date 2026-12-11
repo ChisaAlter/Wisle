@@ -252,7 +252,7 @@ async function gitDiff(cwd, options) {
   const { requested, targetPath, staged } = resolved;
 
   const files = [];
-  let truncated = false;
+  let truncated;
   if (requested) {
     const args = buildDiffArgs(['diff', `${requested}...HEAD`, '--no-color', '--no-ext-diff', '--find-renames'], targetPath);
     const diff = await runGit(root, args);
@@ -280,7 +280,7 @@ async function gitDiff(cwd, options) {
     return finalizeWithUntrackedDiffs(root, files, targetPath, trackedBytes, Boolean(diff.truncated));
   }
 
-  let trackedBytes = 0;
+  let trackedBytes;
   const head = await runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD']);
   if (head.code === 0) {
     const args = buildDiffArgs(['diff', 'HEAD', '--no-color', '--no-ext-diff', '--find-renames'], targetPath);

@@ -18,7 +18,7 @@ function windowsShortcutApi() {
 }
 
 function canonicalWindowsPath(value) {
-  if (typeof value !== 'string' || !/^[a-z]:\\/i.test(value) || /[<>"|?*\x00-\x1f]/.test(value)
+  if (typeof value !== 'string' || !/^[a-z]:\\/i.test(value) || new RegExp(`[<>"|?*${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}]`).test(value)
       || value.slice(2).includes(':') || path.win32.normalize(value) !== value) return false;
   return value.slice(3).split('\\').every(part => part && !/[. ]$/.test(part));
 }

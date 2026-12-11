@@ -102,7 +102,7 @@ try {
   pass('standalone plugin mounts its model routes, tools and HTTP endpoint');
   const catalog = await rpc('catalog');
   assert.deepEqual(catalog.agents.filter((agent) => agent.enabled).map((agent) => agent.id), ['alpha', 'beta', 'unknown-v2', 'unknown-terminal']);
-  const login = await rpc('agent/login', { id: 'unknown-terminal', methodId: 'fixture-terminal' });
+  await rpc('agent/login', { id: 'unknown-terminal', methodId: 'fixture-terminal' });
   const authDeadline = Date.now() + 10000;
   let auth;
   do {

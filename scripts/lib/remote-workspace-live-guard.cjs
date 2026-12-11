@@ -143,7 +143,7 @@ function withDeadline(parentSignal, timeoutMs, operation) {
 function normalizeContainmentPath(value, label) {
   const raw = String(value == null ? '' : value).trim().replace(/\\/g, '/');
   if (!raw) throw new Error(`${label} must be an absolute path`);
-  if (/^[a-zA-Z]:(?![\/])/.test(raw)) {
+  if (/^[a-zA-Z]:(?![/])/.test(raw)) {
     throw new Error(`${label} must be an absolute path, not a drive-relative path (${raw})`);
   }
   const unc = /^\/\/[^/]+\/[^/]+/.test(raw);

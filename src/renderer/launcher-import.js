@@ -4,7 +4,7 @@
 // 启动器按功能拆分的经典脚本：与页面其余脚本共享同一全局作用域，跨文件函数与状态在调用时解析。
 
 /** @type {string | undefined} */
-let importSourceHome;
+let importSourceHome = undefined;
 /** @type {string[]} */
 const extraSkillDirs = [];
 

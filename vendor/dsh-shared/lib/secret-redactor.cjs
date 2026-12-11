@@ -1,5 +1,4 @@
 'use strict';
-/* global module, require */
 
 /**
  * CommonJS facade for `vendor/dsh-shared/lib/secret-redactor.mjs`.

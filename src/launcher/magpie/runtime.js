@@ -369,7 +369,7 @@ async function stageMagpieBinary(ctx) {
 
 /** @param {string} root @param {string[]} keep */
 function pruneVersions(root, keep) {
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync(path.join(root, 'versions'));
   } catch {
@@ -459,7 +459,7 @@ function acquireOperationLockSync(root, alive) {
  */
 function cleanupManagedConfigDir(configDir) {
   if (!configDir || !fs.existsSync(configDir)) return;
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync(configDir);
   } catch {

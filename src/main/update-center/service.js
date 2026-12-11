@@ -196,7 +196,7 @@ function createUpdateCenter(deps) {
       if (keepPartial) keep.add(partial);
     }
     if (saved.job?.ready?.file) keep.add(saved.job.ready.file);
-    let names = [];
+    let names;
     try { names = fsx.readdirSync(updatesDir); } catch { return; }
     for (const name of names) {
       const file = path.join(updatesDir, name);

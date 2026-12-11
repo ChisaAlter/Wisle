@@ -405,7 +405,7 @@ export function createCloudConfirmationProvider({
   async function handleUnattended(normalized, context) {
     const signal = context.signal;
     if (typeof checkStandingGrant === 'function') {
-      let rawGrant = null;
+      let rawGrant;
       try {
         rawGrant = await checkStandingGrant(normalized, context);
       } catch {

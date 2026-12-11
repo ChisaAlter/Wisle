@@ -472,7 +472,7 @@ export function createLlmAdapter({
           );
           const isModelChange = (ev) => ev?.type === 'user/message' && ev.data?.source?.kind === 'model-change';
           const changeProvider = (ev) => ev?.data?.source?.provider || ev?.data?.provider;
-          let switchedAway = false;
+          let switchedAway;
           if (cursorEventIdx >= 0) {
             switchedAway = events.slice(cursorEventIdx + 1).some((ev) => {
               if (!isModelChange(ev)) return false;

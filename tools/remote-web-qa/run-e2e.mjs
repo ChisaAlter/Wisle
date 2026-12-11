@@ -106,7 +106,7 @@ async function main() {
       const landing = `${u.origin}${u.pathname.endsWith('/') ? u.pathname : `${u.pathname}/`}`;
       const res = await fetch(landing, { redirect: 'manual' });
       assert(res.ok, `public SPA status ${res.status} at ${landing}`);
-      let lanUp = false;
+      let lanUp;
       try {
         const lan = await fetch('http://127.0.0.1:3180/', { signal: AbortSignal.timeout(2000) });
         lanUp = lan.ok;

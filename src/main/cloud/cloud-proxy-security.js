@@ -106,7 +106,7 @@ function parseProxyTarget(rawUrl) {
 
   const segments = rawUpstreamPath.split('/').filter(Boolean);
   for (const seg of segments) {
-    let decoded = seg;
+    let decoded;
     try {
       decoded = decodeURIComponent(seg);
     } catch {

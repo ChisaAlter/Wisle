@@ -69,7 +69,7 @@ const AGY_STATIC_METHODS = [
 
 export function openExternalUrl(url) {
   const target = String(url || '').trim();
-  if (!target || /[\s\u0000-\u001F\u007F]/.test(target)) return false;
+  if (!target || new RegExp(`[\\s${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}\\x7f]`).test(target)) return false;
   let parsed;
   try {
     parsed = new URL(target);

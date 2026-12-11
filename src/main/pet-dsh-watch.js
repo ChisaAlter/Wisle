@@ -54,7 +54,6 @@ const REPORT_GATES = {
 const MILESTONES = [100000, 500000, 1000000, 5000000, 10000000];
 
 const ACTIVE_WINDOW_MS = 60000;    // an event keeps her "active" for 60s
-const IDLE_STALE_MS = 90000;       // no open turn + quiet 90s → idle
 const REST_FIRST_MS = 45 * 60000;  // first rest nudge after 45min continuous
 const REST_EVERY_MS = 60 * 60000;  // then at most hourly
 const MISS_AFTER_MS = 3 * 86400000; // 3 days silent → 久别 greeting
@@ -345,7 +344,6 @@ function createDshWatch({
     // O(openTurns × files) of path work on the main thread every poll.
     pruneVanishedSessions(dsh, live, sessKeyOf, usageSeen);
 
-    const hadActivityBefore = dsh.lastActiveAt || 0;
     const lastSeenBefore = dsh.lastSeenAt || 0; // feedEvent overwrites it
     let outboxBefore;
     for (const file of files) {

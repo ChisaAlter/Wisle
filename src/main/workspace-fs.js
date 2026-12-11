@@ -96,7 +96,7 @@ async function canonicalInside(cwd, target, authorityForRead = authority(), reso
   if (!base) return null;
   let node = target;
   const tail = [];
-  let real = null;
+  let real;
   while (true) {
     try {
       // Use the same resolver as authorization, including Windows logical

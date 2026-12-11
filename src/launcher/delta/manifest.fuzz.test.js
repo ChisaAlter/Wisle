@@ -42,7 +42,7 @@ test('isSafeRelPath: accepted paths resolve inside the target on posix and win32
     assert.ok(resolvesInside(path.sep === '/' ? '/install' : 'C:\\install', rel), rel);
     assert.equal(rel.includes('\\'), false, rel);
     assert.equal(rel.includes(':'), false, rel);
-    assert.equal(/[\0-\x1f]/.test(rel), false, rel);
+    assert.equal(new RegExp(`[${String.fromCharCode(0x00)}-${String.fromCharCode(0x1f)}]`).test(rel), false, rel);
     assert.equal(rel.length <= 512, true, rel);
     for (const seg of rel.split('/')) {
       assert.ok(seg !== '' && seg !== '.' && seg !== '..', rel);

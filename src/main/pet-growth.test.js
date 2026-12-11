@@ -805,7 +805,7 @@ test('the scan worker reports the same totals as scanSessionTokens', async (t) =
   assert.deepEqual(await worker.scan(root), scanSessionTokens(root, undefined, true));
 });
 
-test('a closed scan worker rejects instead of hanging', async (t) => {
+test('a closed scan worker rejects instead of hanging', async (_t) => {
   const worker = createScanWorker();
   await worker.close();
   await assert.rejects(worker.scan(os.tmpdir()), /closed/);

@@ -147,7 +147,7 @@ function toLoopbackHostPort(addr) {
   const raw = String(addr || '').trim();
   if (!raw) return `127.0.0.1:${DEFAULT_GATEWAY_PORT}`;
   const stripped = raw.replace(/^https?:\/\//i, '');
-  let normalized = stripped;
+  let normalized;
   if (stripped === '::1') {
     normalized = '[::1]';
   } else if (stripped === '::') {

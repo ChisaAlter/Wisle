@@ -250,7 +250,7 @@ function createCloudSessionStore(options = {}) {
    * @returns {{ ok: true, removed: boolean }}
    */
   function clear() {
-    let existed = false;
+    let existed;
     try {
       fs.lstatSync(filePath);
       existed = true;

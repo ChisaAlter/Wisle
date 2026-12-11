@@ -34,14 +34,14 @@ lines.push(`| **合计** | **${totals.Pass}** | **${totals.Fail}** | **${totals.
 lines.push('');
 lines.push('## Fail');
 lines.push('');
-for (const [m, t] of Object.entries(tally).sort()) {
+for (const [_m, t] of Object.entries(tally).sort()) {
   for (const id of t.fails) lines.push(`- **${id}** — ${all[id].note}`);
 }
 if (!totals.Fail) lines.push('（无）');
 lines.push('');
 lines.push('## Blocked（需原因 + 豁免栏）');
 lines.push('');
-for (const [m, t] of Object.entries(tally).sort()) {
+for (const [_m, t] of Object.entries(tally).sort()) {
   for (const id of t.blocked) lines.push(`- ${id} — ${all[id].note}`);
 }
 lines.push('');

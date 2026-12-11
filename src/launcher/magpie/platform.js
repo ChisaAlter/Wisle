@@ -119,7 +119,7 @@ function setDirWritable(dir) {
     // Ignore permission errors on exotic filesystems; removal will report real failure.
   }
   if (!st.isDirectory()) return;
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
   } catch {

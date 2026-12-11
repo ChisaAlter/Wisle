@@ -153,7 +153,7 @@ class DesktopPlatformView {
   bootstrap(event) {
     const view = this.view;
     const account = this.account;
-    let senderOrigin = '';
+    let senderOrigin;
     try { senderOrigin = new URL(event.senderFrame.url).origin; } catch { senderOrigin = ''; }
     if (view === undefined || account === null || event.sender !== view.webContents
       || event.senderFrame !== view.webContents.mainFrame || senderOrigin !== account.origin) {
@@ -294,7 +294,7 @@ function installPlatformSessionHandlers(browserSession, account, platform, clien
   browserSession.webRequest.onErrorOccurred((details) => { injectedRequests.delete(details.id); });
   browserSession.webRequest.onBeforeSendHeaders((details, callback) => {
     let headers = Object.fromEntries(Object.entries(details.requestHeaders).map(([name, value]) => [name.toLowerCase(), value]));
-    let requestOrigin = '';
+    let requestOrigin;
     try { requestOrigin = new URL(details.url).origin; } catch { requestOrigin = ''; }
     if (requestOrigin && requestOrigin === account.origin) {
       injectedRequests.add(details.id);

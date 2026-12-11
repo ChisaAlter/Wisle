@@ -93,7 +93,7 @@ export function safeGitRefName(raw) {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 256) return null;
   if (trimmed.startsWith('-') || trimmed.startsWith('/') || trimmed.endsWith('/') || trimmed.endsWith('.')) return null;
-  if (trimmed.includes('..') || trimmed.includes('@{') || trimmed.includes('\\') || /[\x00-\x20\x7f~^:?*[\]]/.test(trimmed)) {
+  if (trimmed.includes('..') || trimmed.includes('@{') || trimmed.includes('\\') || new RegExp(`[${String.fromCharCode(0x00)}-\\x20\\x7f~^:?*[\\]]`).test(trimmed)) {
     return null;
   }
   return trimmed;

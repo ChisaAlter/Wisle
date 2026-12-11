@@ -449,8 +449,8 @@ function collectLegacySiblingEntries(destName, siblings, txnFiles) {
   const bakPrefix = `${destName}${BAK_SUFFIX}`;
   for (const entry of siblings) {
     if (!entry.isDirectory()) continue;
-    let suffix = '';
-    let reason = '';
+    let suffix;
+    let reason;
     if (entry.name === tmpPrefix || entry.name.startsWith(`${tmpPrefix}-`)) {
       suffix = tmpPrefix;
       reason = 'unjournaled-staging-preserved';
@@ -602,7 +602,7 @@ function reconcileImportTransactionsSync(root, { onPending, allowedOpIds, allowe
   const stack = [root];
   while (stack.length) {
     const dir = stack.pop();
-    let entries = [];
+    let entries;
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch (error) {

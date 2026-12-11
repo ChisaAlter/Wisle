@@ -135,7 +135,7 @@ function readRuntimeManifest(source) {
   try {
     manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
   } catch (error) {
-    throw new Error(`Office 运行时 runtime.json 无法解析：${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`Office 运行时 runtime.json 无法解析：${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   if (!manifest || typeof manifest !== 'object'
     || manifest.platform !== process.platform || manifest.arch !== process.arch) {

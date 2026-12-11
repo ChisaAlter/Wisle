@@ -13,7 +13,7 @@ function findInStore(name) {
   // 在完整 store 找该包的条目目录（取第一个）
   const pnpm = path.join(vendorRoot, 'node_modules', '.pnpm');
   const prefix = name.startsWith('@') ? `${name.split('/')[0]}+${name.split('/')[1]}` : name;
-  let entries = [];
+  let entries;
   try {
     entries = fs.readdirSync(pnpm).filter((e) => e.startsWith(prefix + '@') || e.startsWith(prefix + '_'));
   } catch {

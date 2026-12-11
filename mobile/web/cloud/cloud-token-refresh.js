@@ -93,8 +93,8 @@ function hasMatchingTokenCredential(a, b) {
  */
 function isSameAccountIdentity(a, b) {
   if (!a || !b) return false;
-  let originA = '';
-  let originB = '';
+  let originA;
+  let originB;
   try {
     originA = normalizeServerUrl(String(a.serverOrigin || ''));
     originB = normalizeServerUrl(String(b.serverOrigin || ''));

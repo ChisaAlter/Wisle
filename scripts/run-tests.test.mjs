@@ -72,7 +72,7 @@ const TMP_ROOT = fs.realpathSync(os.tmpdir());
  * @returns {string | null} 可安全删除的 realpath，或 null
  */
 function reclaimableOwnedDir(dir) {
-  let real = '';
+  let real;
   try {
     real = fs.realpathSync(dir);
   } catch {

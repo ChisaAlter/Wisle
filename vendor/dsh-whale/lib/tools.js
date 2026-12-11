@@ -529,7 +529,7 @@ export function apply(ctx) {
       const home = process.env.DSH_HOME || '';
       if (!home) return { ok: false, used: 0, activeMinutes: 0, detail: 'DSH home is unavailable.' };
       const file = path.join(whaleHomeDir(home), 'usage-today.json');
-      let snapshot = null;
+      let snapshot;
       try {
         snapshot = JSON.parse(fs.readFileSync(file, 'utf8'));
       } catch {

@@ -141,7 +141,7 @@ test('transport-mux routes session/create and workspace/create across local, clo
   const transport = createDualBackendTransport({
     local,
     cloud,
-    targetResolver: ({ endpoint }) => {
+    targetResolver: ({ endpoint: _endpoint }) => {
       if (mode === 'sandbox') return { backend: 'cloud', spaceId: 'sp1', mode: 'sandbox' };
       if (mode === 'local-target') {
         return {

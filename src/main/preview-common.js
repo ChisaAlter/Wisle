@@ -6,15 +6,10 @@ const path = require('node:path');
 const fsSync = require('node:fs');
 const {
   previewGuestWebPreferences,
-  previewPartitionForScope,
   previewSessionForPartition,
-  listPreviewSessions,
-  clearPreviewCookies,
-  clearPreviewCache,
-  PREVIEW_COOKIE_STORAGES,
 } = require('./preview-session');
 const net = require('node:net');
-const { DEFAULT_ZOOM_FACTOR, ZOOM_EPSILON, nextZoomLevel } = require('./preview-zoom');
+const { DEFAULT_ZOOM_FACTOR, ZOOM_EPSILON } = require('./preview-zoom');
 const { isPathInside } = require('./workspace-authority');
 const { FRAME_RESOURCE_TYPES, isBlockedControlUrl } = require('./guest-network-policy');
 

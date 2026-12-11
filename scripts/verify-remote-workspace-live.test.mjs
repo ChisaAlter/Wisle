@@ -167,7 +167,7 @@ function createPlugin({
       // GET reads `path` from the QUERY; POST reads it from the BODY
       // (routes-fs.js:77-89). The source is decided by the method alone, so a
       // run that guesses wrong really fails instead of passing by accident.
-      let readPath = '';
+      let readPath;
       if (method === 'GET') {
         const query = route.split('?')[1] || '';
         readPath = decodeURIComponent((query.match(/path=([^&]*)/) || [])[1] || '');
