@@ -12,3 +12,17 @@ export function visibleScreen(state) {
 export function settingsHasDesktopRows(labels) {
   return (labels || []).some((label) => DESKTOP_ONLY_ROWS.includes(label));
 }
+
+/**
+ * @param {{ connPhase?: string, authError?: unknown, transport?: string }} [options]
+ */
+export function connBannerAction({ connPhase, authError, transport } = {}) {
+  if (connPhase !== 'offline' && connPhase !== 'disconnected') return null;
+  if (authError) {
+    return {
+      label: transport === 'cloud' ? '重新登录' : '重新扫码',
+      event: 'dshd-repair',
+    };
+  }
+  return { label: '重新连接', event: 'dshd-resume' };
+}
