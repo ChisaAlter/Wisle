@@ -60,6 +60,18 @@ function connectWelcome(origin, cookie) {
     }
     return locale.value.preference ?? null;
   };
+  /**
+   * @param {any[]} namespaces
+   * @returns {'light' | 'dark' | 'system'}
+   */
+  const themePreference = (namespaces) => {
+    const theme = namespaces.find((/** @type {any} */ item) => record(item) && item.ns === 'ui-theme');
+    if (theme === undefined) return 'system';
+    const preference = record(theme) && record(theme.value) ? theme.value.preference : undefined;
+    if (preference === 'light' || preference === 'dark' || preference === 'system') return preference;
+    console.warn('desktop appearance: invalid Host theme preference; using system appearance');
+    return 'system';
+  };
   const read = async () => {
     const { settings, ref } = await settingsAndReference();
     const providers = await invoke({ namespace: 'llm', method: 'listConfigurableProviders', args: {} });
@@ -90,15 +102,26 @@ function connectWelcome(origin, cookie) {
       hasApiKey: Object.values(states).some((value) => record(value) && value.configured === true),
       writable: ref !== undefined && record(states[ref]) && states[ref].writable === true,
       localePreference: localePreference(namespaces),
+      themePreference: themePreference(namespaces),
     };
+  };
+  const describeNamespaces = async () => {
+    const settings = await invoke({ namespace: 'settings', method: 'describe', args: {} });
+    if (!record(settings) || !Array.isArray(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces');
+    return settings.namespaces;
   };
   return {
     account,
     read,
     async readLocalePreference() {
-      const settings = await invoke({ namespace: 'settings', method: 'describe', args: {} });
-      if (!record(settings) || !Array.isArray(settings.namespaces)) throw new Error('desktop welcome: missing settings namespaces');
-      return localePreference(settings.namespaces);
+      return localePreference(await describeNamespaces());
+    },
+    async readStartupPreferences() {
+      const namespaces = await describeNamespaces();
+      return {
+        localePreference: localePreference(namespaces),
+        themePreference: themePreference(namespaces),
+      };
     },
     async save(apiKey) {
       if (!/^[\x21-\x7e]+$/.test(apiKey)) return { ok: false };
