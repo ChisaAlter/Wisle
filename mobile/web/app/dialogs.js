@@ -4,13 +4,21 @@ import { createSurface } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { queuedMessages } from '../host/projections.js?v=20261028-mobile';
 import { copyText, setToast } from './chrome.js?v=20261117-app-split';
 import { dialogRoot, lightboxRoot, state } from './context.js?v=20261117-app-split';
-import { createBranch, gitAction, gitBusyLabel, loadCommitFiles } from './git.js?v=20261117-app-split';
-import { updateQueueItem } from './log-rows.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { navigation, navigationBusy, preserveSurfaceInput, scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { clearExclusiveDialogs, submitFolderCreate, submitWorkspaceRename } from './new-session.js?v=20261117-app-split';
 import { descNode, fieldInput, ghostButton, labeledFieldNode, primaryButton } from './nodes.js?v=20261117-app-split';
-import { runSessionConfirm, submitSessionRename } from './session-actions.js?v=20261117-app-split';
-import { closeGitLayer } from './sheets.js?v=20261117-app-split';
+import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
+
+const createBranch = (/** @type {any[]} */ ...args) => invoke(AppCommands.GIT_CREATE_BRANCH, ...args);
+const gitAction = (/** @type {any[]} */ ...args) => invoke(AppCommands.GIT_ACTION, ...args);
+const gitBusyLabel = () => invoke(AppCommands.GIT_BUSY_LABEL);
+const loadCommitFiles = () => invoke(AppCommands.GIT_LOAD_COMMIT_FILES);
+const updateQueueItem = (/** @type {any[]} */ ...args) => invoke(AppCommands.LOG_UPDATE_QUEUE_ITEM, ...args);
+const submitFolderCreate = () => invoke(AppCommands.NEW_SESSION_SUBMIT_FOLDER_CREATE);
+const submitWorkspaceRename = () => invoke(AppCommands.NEW_SESSION_SUBMIT_WORKSPACE_RENAME);
+const runSessionConfirm = () => invoke(AppCommands.SESSION_RUN_CONFIRM);
+const submitSessionRename = () => invoke(AppCommands.SESSION_SUBMIT_RENAME);
+const closeGitLayer = (/** @type {any} */ next = undefined) => emit(AppEvents.SHEET_CLOSE_GIT_LAYER, next);
 
 /** Destructive confirmations for management writes share one compact dialog. */
 export function startConfirmAction({ title, lead, label, run }) {
