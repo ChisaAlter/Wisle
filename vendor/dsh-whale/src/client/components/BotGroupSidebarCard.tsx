@@ -1,7 +1,6 @@
 // Sidebar card for a multi-bot group chat with collage avatar, inline rename, and context menu.
 
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
 import { addressedBotWords } from '../../shared/bot-quiet-result.js';
 import {
   botsStore,
@@ -12,8 +11,8 @@ import {
 import type { BotGroupRecord, BotRecord } from '../store/rpc';
 import { BotGroupAvatar } from './BotAvatar';
 import type { SearchTextSegment } from './BotSidebarCard';
-import { IconEdit, IconEye, IconEyeOff, IconTrash, IconUsers } from './Icons';
-import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
+import { IconEdit, IconEye, IconEyeOff, IconMoreHorizontal, IconTrash, IconUsers } from './Icons';
+import { AccessibleMenu, SplitRow } from './Primitives';
 
 export interface BotGroupSidebarCardProps {
   group: BotGroupRecord;
@@ -26,24 +25,19 @@ function GroupContextMenu({
   group,
   position,
   triggerRef,
+  contextTriggerRef,
   onClose,
   onStartRename,
 }: {
   group: BotGroupRecord;
   position: { x: number; y: number };
   triggerRef?: RefObject<HTMLElement | null>;
+  contextTriggerRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onStartRename: () => void;
 }) {
-  const { tr } = useBotsLocale();
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useAnchoredPopoverDismiss({
-    open: true,
-    popoverRef: menuRef,
-    contextTriggerRef: triggerRef,
-    onClose,
-  });
+  const { locale, tr } = useBotsLocale();
+  const zh = locale === 'zh-CN';
 
   if (typeof document === 'undefined') {
     return null;
@@ -52,10 +46,18 @@ function GroupContextMenu({
   const left = Math.max(8, Math.min(position.x, window.innerWidth - 205));
   const top = Math.max(8, Math.min(position.y, window.innerHeight - 200));
 
-  return createPortal(
-    <div ref={menuRef} className="dsh-bots-popover" style={{ left, top }}>
+  return (
+    <AccessibleMenu
+      open
+      onClose={onClose}
+      ariaLabel={zh ? `${group.name} 群操作菜单` : `${group.name} actions`}
+      triggerRef={triggerRef}
+      contextTriggerRef={contextTriggerRef ?? triggerRef}
+      style={{ left, top }}
+    >
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         onClick={() => {
           onClose();
@@ -67,6 +69,7 @@ function GroupContextMenu({
       </button>
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         onClick={() => {
           onClose();
@@ -78,6 +81,7 @@ function GroupContextMenu({
       </button>
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         onClick={() => {
           onClose();
@@ -87,9 +91,10 @@ function GroupContextMenu({
         {group.unread ? <IconEye size={14} /> : <IconEyeOff size={14} />}
         <span>{group.unread ? tr('bots.row.markRead', 'Mark Read') : tr('bots.row.markUnread', 'Mark Unread')}</span>
       </button>
-      <div className="dsh-bots-menu-sep" />
+      <div className="dsh-bots-menu-sep" role="separator" />
       <button
         type="button"
+        role="menuitem"
         className="dsh-bots-menu-item"
         data-danger="true"
         onClick={() => {
@@ -100,8 +105,7 @@ function GroupContextMenu({
         <IconTrash size={14} />
         <span>{tr('bots.groups.delete', 'Delete group…')}</span>
       </button>
-    </div>,
-    document.body,
+    </AccessibleMenu>
   );
 }
 
@@ -112,12 +116,16 @@ export function BotGroupSidebarCard({
   nameSegments,
 }: BotGroupSidebarCardProps) {
   const { locale } = useBotsLocale();
+  const zh = locale === 'zh-CN';
   const activeGroupId = useBotsState((state) => state.activeGroupId);
 
   const [renaming, setRenaming] = useState(false);
   const [renameText, setRenameText] = useState(group.name);
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
+  const menuTriggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     setRenameText(group.name);
@@ -151,6 +159,7 @@ export function BotGroupSidebarCard({
   const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    menuTriggerRef.current = primaryBtnRef.current ?? cardRef.current;
     setMenuPos({ x: event.clientX, y: event.clientY });
   };
 
@@ -159,17 +168,45 @@ export function BotGroupSidebarCard({
 
   return (
     <div className="dsh-bots-card-wrap">
-      <div
+      <SplitRow
         ref={cardRef}
         className="dsh-bots-card"
         data-active={isActive ? 'true' : 'false'}
         data-unread={group.unread ? 'true' : 'false'}
-        onClick={() => {
+        data-menu-open={menuPos ? 'true' : 'false'}
+        primaryRef={primaryBtnRef}
+        primaryInteractive={!renaming}
+        primaryAriaCurrent={isActive ? 'page' : undefined}
+        onPrimaryClick={() => {
           if (!renaming) {
             botsStore.openGroup(group.id);
           }
         }}
         onContextMenu={handleContextMenu}
+        trailing={!renaming ? (
+          <div className="dsh-bots-card-actions">
+            <button
+              ref={moreBtnRef}
+              type="button"
+              className="dsh-bots-icon-btn dsh-bots-icon-btn-sm dsh-bots-card-more-btn"
+              aria-label={zh ? `${group.name} 更多操作` : `${group.name} actions`}
+              aria-haspopup="menu"
+              aria-expanded={Boolean(menuPos)}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (menuPos) {
+                  setMenuPos(null);
+                  return;
+                }
+                const rect = e.currentTarget.getBoundingClientRect();
+                menuTriggerRef.current = e.currentTarget;
+                setMenuPos({ x: rect.left, y: rect.bottom + 4 });
+              }}
+            >
+              <IconMoreHorizontal size={13} />
+            </button>
+          </div>
+        ) : undefined}
       >
         <BotGroupAvatar members={memberBots} size={28} unread={group.unread} />
 
@@ -219,13 +256,14 @@ export function BotGroupSidebarCard({
             <span className="dsh-bots-card-line">{subtitle}</span>
           </div>
         </div>
-      </div>
+      </SplitRow>
 
       {menuPos && (
         <GroupContextMenu
           group={group}
           position={menuPos}
-          triggerRef={cardRef}
+          triggerRef={menuTriggerRef}
+          contextTriggerRef={cardRef}
           onClose={() => setMenuPos(null)}
           onStartRename={() => setRenaming(true)}
         />

@@ -11,8 +11,16 @@ import {
 import { fetchWithCloudAuth, startExternalAuth } from './cloud-client.js';
 import { formatCloudUiError, isSameCloudSession } from './cloud-session-ops.js';
 import { CLOUD_LINKED_SERVERS_KEY, normalizeServerUrl } from './cloud-store.js';
-
-const OIDC_PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+import {
+  CloudValidationError,
+  buildLinkedServerUpdatePayload,
+  normalizeLinkedServerItem as normalizeLinkedServerItemShared,
+  normalizeNonEmptyText,
+  normalizeOidcProviderId as normalizeOidcProviderIdShared,
+  parseLinkedServerSecretReceipt as parseLinkedServerSecretReceiptShared,
+  toFiniteMs,
+  validateLinkedServerOrigin as validateLinkedServerOriginShared,
+} from './cloud-validation.js';
 
 /**
  * @typedef {{
@@ -68,53 +76,62 @@ function isPlainObject(val) {
   return Boolean(val && typeof val === 'object' && !Array.isArray(val));
 }
 
-/** @param {unknown} val @param {string} fieldName @param {number} maxLen @returns {string} */
-function requireNonEmptyText(val, fieldName, maxLen) {
-  if (typeof val !== 'string') {
-    throw new CloudGatewayError(`${fieldName} 不能为空`, { code: 'VALIDATION_ERROR', status: 400 });
+/** @type {Record<string, string>} */
+const LOCALIZED_VALIDATION_MESSAGES = {
+  ORIGIN_EMPTY: '服务器地址格式无效',
+  ORIGIN_CONTROL_CHARS: '服务器地址格式无效',
+  ORIGIN_MISSING_SCHEME: '服务器地址格式无效',
+  ORIGIN_INVALID_URL: '服务器地址格式无效',
+  ORIGIN_UNSUPPORTED_SCHEME: '联邦节点地址仅支持 http 或 https 协议',
+  ORIGIN_EMBEDDED_CREDENTIALS: '服务器地址不可包含内嵌账号密码',
+  ORIGIN_NOT_BARE: '联邦节点地址必须是纯源地址，不可包含路径、参数或锚点',
+  ORIGIN_UNSPECIFIED_BIND: '服务器地址不可使用未指定绑定地址',
+  ORIGIN_PUBLIC_HTTP: '公网联邦节点必须使用 HTTPS 加密地址',
+  INVALID_PROVIDER_ID: '登录方式标识格式无效',
+  SERVER_NOT_OBJECT: '服务器返回的联邦节点格式无效',
+  RECEIPT_NOT_OBJECT: '服务器未返回有效的接入凭据',
+  UPDATE_PAYLOAD_NOT_OBJECT: '缺少要更新的节点字段',
+  ALLOW_ANY_NOT_BOOLEAN: 'allowAnyWisleUser 必须是布尔值',
+  UPDATE_EMPTY: '缺少要更新的节点字段',
+};
+
+/**
+ * Map a shared `CloudValidationError` into a localized `CloudGatewayError`.
+ * @param {CloudValidationError} error
+ * @returns {CloudGatewayError}
+ */
+function toLocalizedGatewayError(error) {
+  const status = error.code === 'INVALID_RESPONSE' ? 500 : 400;
+  const fieldName = typeof error.details?.fieldName === 'string' ? error.details.fieldName : '';
+  const fieldLabel = fieldName === 'name' ? '节点名称' : (fieldName || '参数');
+  if (error.reason === 'FIELD_NOT_STRING') {
+    return new CloudGatewayError(`${fieldLabel} 不能为空`, { code: error.code, status });
   }
-  const trimmed = val.trim();
-  if (!trimmed || trimmed.length > maxLen || /[\0\r\n]/.test(trimmed)) {
-    throw new CloudGatewayError(`${fieldName} 格式无效`, { code: 'VALIDATION_ERROR', status: 400 });
+  if (error.reason === 'FIELD_INVALID_TEXT') {
+    return new CloudGatewayError(`${fieldLabel} 格式无效`, { code: error.code, status });
   }
-  return trimmed;
+  if (error.reason === 'SNIPPET_NOT_STRING' || error.reason === 'SNIPPET_INVALID') {
+    return new CloudGatewayError(`服务器未返回有效的 ${fieldLabel}`, { code: error.code, status });
+  }
+  const message = LOCALIZED_VALIDATION_MESSAGES[error.reason] || error.message;
+  return new CloudGatewayError(message, { code: error.code, status });
 }
 
-/** @param {unknown} val @param {string} fieldName @returns {string} */
-function requireMultilineSnippet(val, fieldName) {
-  if (typeof val !== 'string') {
-    throw new CloudGatewayError(`服务器未返回有效的 ${fieldName}`, { code: 'INVALID_RESPONSE', status: 500 });
+/**
+ * Execute a shared validation helper and translate `CloudValidationError` into `CloudGatewayError`.
+ * @template T
+ * @param {() => T} fn
+ * @returns {T}
+ */
+function runCloudValidation(fn) {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof CloudValidationError) {
+      throw toLocalizedGatewayError(error);
+    }
+    throw error;
   }
-  const trimmed = val.trim();
-  if (!trimmed || trimmed.length > 8192 || trimmed.includes('\0')) {
-    throw new CloudGatewayError(`服务器未返回有效的 ${fieldName}`, { code: 'INVALID_RESPONSE', status: 500 });
-  }
-  return trimmed;
-}
-
-/** @param {unknown} val @returns {number} */
-function toFiniteMs(val) {
-  const num = Number(val);
-  return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : 0;
-}
-
-/** @param {unknown} val @returns {number | null} */
-function toNullableMs(val) {
-  if (val === null || val === undefined || val === '') return null;
-  const num = Number(val);
-  return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : null;
-}
-
-/** @param {string} host @returns {boolean} */
-function isLocalOrPrivateHost(host) {
-  const clean = host.trim().toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
-  if (clean === 'localhost' || clean === '127.0.0.1' || clean === '::1') return true;
-  const parts = clean.split('.');
-  if (parts.length !== 4) return false;
-  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : -1));
-  if (nums.some((n) => n < 0 || n > 255)) return false;
-  const [a, b] = nums;
-  return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
 }
 
 /**
@@ -123,52 +140,12 @@ function isLocalOrPrivateHost(host) {
  * @returns {string}
  */
 export function validateLinkedServerOrigin(rawOrigin) {
-  const raw = typeof rawOrigin === 'string' ? rawOrigin.trim() : '';
-  if (/[?#]/.test(raw)) {
-    throw new CloudGatewayError('联邦节点地址必须是纯源地址，不可包含路径、参数或锚点', {
-      code: 'VALIDATION_ERROR',
-      status: 400,
-    });
-  }
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) && !/^https?:\/\//i.test(raw)) {
-    throw new CloudGatewayError('联邦节点地址仅支持 http 或 https 协议', {
-      code: 'VALIDATION_ERROR',
-      status: 400,
-    });
-  }
-  const normalized = normalizeServerUrl(raw);
-  let parsed;
-  try {
-    parsed = new URL(normalized);
-  } catch {
-    throw new CloudGatewayError('服务器地址格式无效', { code: 'VALIDATION_ERROR', status: 400 });
-  }
-  if (parsed.username !== '' || parsed.password !== '') {
-    throw new CloudGatewayError('服务器地址不可包含内嵌账号密码', { code: 'VALIDATION_ERROR', status: 400 });
-  }
-  if ((parsed.pathname !== '' && parsed.pathname !== '/') || parsed.search !== '' || parsed.hash !== '') {
-    throw new CloudGatewayError('联邦节点地址必须是纯源地址，不可包含路径、参数或锚点', {
-      code: 'VALIDATION_ERROR',
-      status: 400,
-    });
-  }
-  if (parsed.hostname === '0.0.0.0' || parsed.hostname === '::' || parsed.hostname === '[::]') {
-    throw new CloudGatewayError('服务器地址不可使用未指定绑定地址', { code: 'VALIDATION_ERROR', status: 400 });
-  }
-  if (parsed.protocol === 'http:' && !isLocalOrPrivateHost(parsed.hostname)) {
-    throw new CloudGatewayError('公网联邦节点必须使用 HTTPS 加密地址', { code: 'VALIDATION_ERROR', status: 400 });
-  }
-  return parsed.origin;
+  return runCloudValidation(() => validateLinkedServerOriginShared(rawOrigin));
 }
 
 /** @param {unknown} val @returns {string} */
 function normalizeProviderId(val) {
-  if (val === undefined || val === null || val === '') return 'wisle';
-  const clean = requireNonEmptyText(val, 'oidcProviderId', 64);
-  if (!OIDC_PROVIDER_ID_RE.test(clean)) {
-    throw new CloudGatewayError('登录方式标识格式无效', { code: 'VALIDATION_ERROR', status: 400 });
-  }
-  return clean;
+  return runCloudValidation(() => normalizeOidcProviderIdShared(val));
 }
 
 /**
@@ -177,22 +154,7 @@ function normalizeProviderId(val) {
  * @returns {CloudLinkedServer}
  */
 export function normalizeLinkedServerItem(raw) {
-  if (!isPlainObject(raw)) {
-    throw new CloudGatewayError('服务器返回的联邦节点格式无效', { code: 'INVALID_RESPONSE', status: 500 });
-  }
-  return {
-    id: requireNonEmptyText(raw.id, 'server.id', 128),
-    name: requireNonEmptyText(raw.name, 'server.name', 80),
-    serverOrigin: validateLinkedServerOrigin(raw.serverOrigin),
-    serverId: typeof raw.serverId === 'string' && raw.serverId.trim() ? raw.serverId.trim() : null,
-    oidcProviderId: normalizeProviderId(raw.oidcProviderId),
-    oidcClientId: requireNonEmptyText(raw.oidcClientId, 'server.oidcClientId', 128),
-    redirectUri: requireNonEmptyText(raw.redirectUri, 'server.redirectUri', 1024),
-    allowAnyWisleUser: raw.allowAnyWisleUser === true,
-    createdAtMs: toFiniteMs(raw.createdAtMs),
-    updatedAtMs: toFiniteMs(raw.updatedAtMs),
-    lastUsedAtMs: toNullableMs(raw.lastUsedAtMs),
-  };
+  return runCloudValidation(() => normalizeLinkedServerItemShared(raw));
 }
 
 /**
@@ -201,16 +163,7 @@ export function normalizeLinkedServerItem(raw) {
  * @returns {CloudLinkedServerSecretResult}
  */
 function parseLinkedSecretReceipt(data, fallbackIssuer) {
-  if (!isPlainObject(data)) {
-    throw new CloudGatewayError('服务器未返回有效的接入凭据', { code: 'INVALID_RESPONSE', status: 500 });
-  }
-  const server = normalizeLinkedServerItem(data.server);
-  const oidcClientSecret = requireNonEmptyText(data.oidcClientSecret, 'oidcClientSecret', 512);
-  const oidcEnvSnippet = requireMultilineSnippet(data.oidcEnvSnippet, 'oidcEnvSnippet');
-  const oidcIssuer = typeof data.oidcIssuer === 'string' && data.oidcIssuer.trim()
-    ? validateLinkedServerOrigin(data.oidcIssuer)
-    : fallbackIssuer;
-  return { server, oidcClientSecret, oidcIssuer, oidcEnvSnippet };
+  return runCloudValidation(() => parseLinkedServerSecretReceiptShared(data, fallbackIssuer));
 }
 
 /**
@@ -255,14 +208,14 @@ export async function fetchLinkedServers(serverUrl, accessToken, options = {}) {
  * @returns {Promise<CloudLinkedServerSecretResult>}
  */
 export async function createLinkedServer(serverUrl, accessToken, payload, options = {}) {
+  const body = runCloudValidation(() => ({
+    name: normalizeNonEmptyText(payload?.name, 'name', 80),
+    serverOrigin: validateLinkedServerOriginShared(payload?.serverOrigin),
+    oidcProviderId: normalizeOidcProviderIdShared(payload?.oidcProviderId),
+    allowAnyWisleUser: payload?.allowAnyWisleUser === true,
+  }));
   const token = String(accessToken || '').trim();
   if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
-  const body = {
-    name: requireNonEmptyText(payload?.name, '节点名称', 80),
-    serverOrigin: validateLinkedServerOrigin(payload?.serverOrigin),
-    oidcProviderId: normalizeProviderId(payload?.oidcProviderId),
-    allowAnyWisleUser: Boolean(payload?.allowAnyWisleUser),
-  };
   const data = await apiJson(serverUrl, '/api/v1/linked-servers', {
     method: 'POST',
     accessToken: token,
@@ -282,19 +235,10 @@ export async function createLinkedServer(serverUrl, accessToken, payload, option
  * @returns {Promise<CloudLinkedServer>}
  */
 export async function updateLinkedServer(serverUrl, accessToken, id, payload, options = {}) {
+  const cleanId = runCloudValidation(() => normalizeNonEmptyText(id, 'server.id', 128));
+  const body = runCloudValidation(() => buildLinkedServerUpdatePayload(payload));
   const token = String(accessToken || '').trim();
   if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
-  const cleanId = requireNonEmptyText(id, 'server.id', 128);
-  /** @type {Record<string, any>} */
-  const body = {};
-  if (payload?.name !== undefined) body.name = requireNonEmptyText(payload.name, '节点名称', 80);
-  if (payload?.serverId !== undefined) {
-    body.serverId = payload.serverId === null ? null : requireNonEmptyText(payload.serverId, 'serverId', 128);
-  }
-  if (payload?.allowAnyWisleUser !== undefined) body.allowAnyWisleUser = Boolean(payload.allowAnyWisleUser);
-  if (Object.keys(body).length === 0) {
-    throw new CloudGatewayError('缺少要更新的节点字段', { code: 'VALIDATION_ERROR', status: 400 });
-  }
   const data = await apiJson(serverUrl, `/api/v1/linked-servers/${encodeURIComponent(cleanId)}`, {
     method: 'PATCH',
     accessToken: token,
@@ -313,9 +257,9 @@ export async function updateLinkedServer(serverUrl, accessToken, id, payload, op
  * @returns {Promise<CloudLinkedServerSecretResult>}
  */
 export async function rotateLinkedServerSecret(serverUrl, accessToken, id, options = {}) {
+  const cleanId = runCloudValidation(() => normalizeNonEmptyText(id, 'server.id', 128));
   const token = String(accessToken || '').trim();
   if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
-  const cleanId = requireNonEmptyText(id, 'server.id', 128);
   const data = await apiJson(serverUrl, `/api/v1/linked-servers/${encodeURIComponent(cleanId)}/rotate-secret`, {
     method: 'POST',
     accessToken: token,
@@ -333,9 +277,9 @@ export async function rotateLinkedServerSecret(serverUrl, accessToken, id, optio
  * @param {import('./cloud-api.js').CloudApiOptions} [options]
  */
 export async function deleteLinkedServer(serverUrl, accessToken, id, options = {}) {
+  const cleanId = runCloudValidation(() => normalizeNonEmptyText(id, 'server.id', 128));
   const token = String(accessToken || '').trim();
   if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
-  const cleanId = requireNonEmptyText(id, 'server.id', 128);
   await apiJson(serverUrl, `/api/v1/linked-servers/${encodeURIComponent(cleanId)}`, {
     method: 'DELETE',
     accessToken: token,
