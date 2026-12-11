@@ -39,8 +39,17 @@ function injectCss(): void {
   style.textContent = maplibreCss
   document.head.appendChild(style)
 }
+function isDarkTheme(): boolean {
+  if (typeof document === 'undefined') return false
+  return document.documentElement?.dataset.theme === 'dark'
+    || document.body?.hasAttribute('data-ds-dark-theme') === true
+}
 export function offlineMapStyle(): StyleSpecification {
-  return { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eef2f6' } }] }
+  return {
+    version: 8,
+    sources: {},
+    layers: [{ id: 'background', type: 'background', paint: { 'background-color': isDarkTheme() ? '#1a1d24' : '#eef2f6' } }],
+  }
 }
 /** Follow the shortest segment at the dateline without changing stored WGS84 data. */
 export function unwrapRoute(points: readonly [number, number][]): [number, number][] {
@@ -172,6 +181,11 @@ export function mountMap(container: HTMLElement, initial: GenuiMap, initialSelec
   }
   return {
     update(next, nextSelected) { node = next; selected = nextSelected; renderData() },
+    setStyle(config) {
+      if (destroyed || failed) return
+      styleReady = false
+      map.setStyle((config?.style as StyleSpecification | undefined) ?? offlineMapStyle())
+    },
     select, reset,
     zoom(delta) { if (!destroyed && !failed) map.zoomTo(Math.min(20, Math.max(0, map.getZoom() + delta)), { duration: 0 }) },
     resize() { if (!destroyed && !failed) map.resize() },

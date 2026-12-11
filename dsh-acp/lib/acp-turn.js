@@ -5,6 +5,11 @@ import {
   hostToolName,
   TurnQueue,
 } from './acp-session-utils.js';
+import {
+  normalizeProviderToolCall,
+  extractProviderSubagentUpdate,
+  isProviderProvisionalSubagentTool,
+} from './acp-session-handlers.js';
 
 export function extractToolCallOutputText(toolCall) {
   const data = toolCall?.data;
@@ -87,7 +92,7 @@ export class AcpTurnExecution {
   }
 
   _applySubagentToolUpdate(conn, tc, fields) {
-    const subagent = conn?._extractSubagentUpdate(tc);
+    const subagent = extractProviderSubagentUpdate(conn?.wiring, tc);
     if (subagent) {
       fields.subagent = subagent;
       fields.title = subagent.title || fields.title;
@@ -99,7 +104,7 @@ export class AcpTurnExecution {
     }
     // ACP runtime isProvisionalSubagentTool: claude emits a placeholder Task tool
     // before its input arrives — keep it pending and unnamed until then.
-    if (conn?._isProvisionalSubagentTool?.(tc)) {
+    if (isProviderProvisionalSubagentTool(conn?.wiring, tc)) {
       fields.status = 'pending';
       fields.provisional = true;
     }
@@ -107,7 +112,7 @@ export class AcpTurnExecution {
 
   _handleToolCallUpdated(event) {
     const conn = this.connection;
-    const tc = conn?._normalizeToolCall(event.toolCall) ?? event.toolCall;
+    const tc = normalizeProviderToolCall(conn?.wiring, event.toolCall);
     if (!tc?.toolCallId) return;
     const entry = this.toolCalls.get(tc.toolCallId);
     const fields = {
