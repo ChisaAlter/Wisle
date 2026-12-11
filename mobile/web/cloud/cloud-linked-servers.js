@@ -87,9 +87,9 @@ const LOCALIZED_VALIDATION_MESSAGES = {
   ORIGIN_NOT_BARE: '联邦节点地址必须是纯源地址，不可包含路径、参数或锚点',
   ORIGIN_UNSPECIFIED_BIND: '服务器地址不可使用未指定绑定地址',
   ORIGIN_PUBLIC_HTTP: '公网联邦节点必须使用 HTTPS 加密地址',
-  INVALID_PROVIDER_ID: 'OIDC 提供方标识格式无效',
+  INVALID_PROVIDER_ID: '登录方式标识格式无效',
   SERVER_NOT_OBJECT: '服务器返回的联邦节点格式无效',
-  RECEIPT_NOT_OBJECT: '服务器未返回有效的 OIDC 客户端凭据',
+  RECEIPT_NOT_OBJECT: '服务器未返回有效的接入凭据',
   UPDATE_PAYLOAD_NOT_OBJECT: '缺少要更新的节点字段',
   ALLOW_ANY_NOT_BOOLEAN: 'allowAnyWisleUser 必须是布尔值',
   UPDATE_EMPTY: '缺少要更新的节点字段',
@@ -725,11 +725,11 @@ export async function runSwitchLinkedNode({
       : { url: normalizeSafeExternalHttpUrl(started.authorizeUrl), opened: false };
     state.pendingSwitchUrl = launched.url;
     state.pendingSwitchLabel = target.name || cleanOrigin;
-    state.message = `已打开 ${state.pendingSwitchLabel} 的 Wisle OIDC 授权，请完成后粘贴 Token 登录`;
+    state.message = `已打开 ${state.pendingSwitchLabel} 的授权页面，完成后请粘贴登录凭证`;
     onToast?.(launched.opened ? `已打开 ${state.pendingSwitchLabel} 授权页` : '请点击下方链接完成节点授权', { tone: 'info' });
     onPrepareSwitch?.({ mode: 'self-hosted', serverOrigin: cleanOrigin, authorizeUrl: launched.url });
   } catch (error) {
-    if (stillSame()) state.error = formatCloudUiError(error, '发起节点 OIDC 切换失败');
+    if (stillSame()) state.error = formatCloudUiError(error, '切换自建服务器失败');
   } finally {
     if (stillSame()) {
       state.busy = false;

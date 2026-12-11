@@ -508,9 +508,9 @@ button { cursor: pointer; }
   white-space: pre; color: var(--dsw-alias-label-secondary);
 }
 .diff-sign { flex: none; width: 10px; color: var(--dsw-alias-label-caption); }
-.diff-card .diff-line.add { background: rgba(34, 197, 94, 0.12); color: var(--dsw-alias-label-primary); }
+.diff-card .diff-line.add { background: var(--dsw-alias-code-diff-added, color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent)); color: var(--dsw-alias-label-primary); }
 .diff-card .diff-line.add .diff-sign { color: var(--dsw-alias-state-success-primary); }
-.diff-card .diff-line.del { background: rgba(236, 19, 19, 0.10); color: var(--dsw-alias-label-primary); }
+.diff-card .diff-line.del { background: var(--dsw-alias-code-diff-deleted, color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent)); color: var(--dsw-alias-label-primary); }
 .diff-card .diff-line.del .diff-sign { color: var(--dsw-alias-state-error-primary); }
 .diff-card .flow-more { margin: 4px 6px 6px; }
 /* Failed turn (desktop 「本轮运行失败」 row): red dot, bold title, message, code tag. */
@@ -985,10 +985,14 @@ button { cursor: pointer; }
   color: var(--dsw-alias-label-secondary);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.hair-value[data-emphasis="strong"] { font-weight: 600; color: var(--dsw-alias-label-primary); }
+.hair-value[data-tone="ok"] { font-weight: 500; color: var(--dsw-alias-state-success-primary); }
+.conn-actions-note { margin: 2px 4px 0; text-align: center; }
 /* Hair rows inside a card share the card's inset and lose the trailing rule. */
 .group > .hair { padding: 10px 14px; min-height: 48px; }
 .group > .hair:last-child { border-bottom: 0; }
 .group > .hair .paste { width: auto; flex: 1; min-width: 0; max-width: 60%; height: 32px; padding: 0 10px; }
+.group > .hair .cloud-select { width: auto; flex: none; min-width: 120px; max-width: 48%; }
 .tag { font-size: 12px; color: var(--dsw-alias-label-tertiary); }
 /* Camera stays high-contrast while its shell remains on the connection canvas. */
 .scan.connect-canvas { padding: 0; gap: 0; color: var(--mobile-connect-ink); }
@@ -1108,7 +1112,7 @@ button { cursor: pointer; }
 .sheet-divider { height: 1px; margin: 4px 10px; background: var(--dsw-alias-border-l1); }
 .sheet .mode-row[aria-pressed="true"] { background: transparent; }
 .sheet .mode-row[aria-pressed="true"]:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.mode-current { flex: none; width: 18px; color: var(--dsw-alias-state-business-primary); font-size: 14px; line-height: 18px; text-align: center; }
+.mode-current { flex: none; min-width: 18px; white-space: nowrap; color: var(--dsw-alias-state-business-primary); font-size: 13px; line-height: 18px; text-align: center; }
 .effort-segment {
   display: flex; gap: 4px; margin: 4px 10px 8px; padding: 2px; border-radius: 10px;
   background: var(--dsw-alias-bg-module-platform);
@@ -1164,12 +1168,12 @@ button { cursor: pointer; }
   box-shadow: var(--dsw-shadow-lv3);
   padding: 8px 12px;
 }
-.toast .mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-top: 3px; color: var(--dsw-static-deepseek-400); }
+.toast .mark { flex: none; display: grid; place-items: center; width: 16px; height: 16px; margin-top: 3px; color: var(--dsw-alias-toast-action, var(--dsw-static-deepseek-400)); }
 .toast .mark.ok { color: var(--dsw-static-green-400); }
 .toast .mark.bad { color: var(--dsw-static-red-400); }
 .toast .spin {
   flex: none; width: 14px; height: 14px; margin-top: 3px;
-  border: 2px solid rgba(255, 255, 255, .3);
+  border: 2px solid color-mix(in srgb, var(--dsw-alias-toast-label) 30%, transparent);
   border-top-color: var(--dsw-alias-toast-label);
   border-radius: 50%;
   animation: toast-spin 0.8s linear infinite;
@@ -1178,11 +1182,11 @@ button { cursor: pointer; }
 .toast-main { flex: 1; min-width: 0; }
 .toast-main b { overflow-wrap: anywhere; }
 .toast-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.toast-actions .ghost-btn { padding: 0; border: 0; background: transparent; color: var(--dsw-static-deepseek-400); font-size: 14px; line-height: 22px; }
+.toast-actions .ghost-btn { padding: 0; border: 0; background: transparent; color: var(--dsw-alias-toast-action, var(--dsw-static-deepseek-400)); font-size: 14px; line-height: 22px; }
 .toast-actions .ghost-btn:hover { background: transparent; opacity: .8; }
 .toast-actions .ghost-btn:disabled { color: var(--dsw-alias-toast-label); opacity: .5; }
 .toast .icon-btn { width: 24px; height: 24px; border-radius: 4px; color: inherit; }
-.toast .icon-btn:hover { background: rgba(255, 255, 255, .1); }
+.toast .icon-btn:hover { background: color-mix(in srgb, var(--dsw-alias-toast-label) 10%, transparent); }
 .toast :is(.icon-btn, .ghost-btn):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .button-busy { position: relative; }
 /* Original children reserve the exact resting geometry, including multi-line
@@ -1591,11 +1595,8 @@ button { cursor: pointer; }
 }
 .diff-line { padding: 0 12px; white-space: pre; }
 .diff-line.header { color: var(--dsw-alias-label-caption); padding-top: 4px; padding-bottom: 4px; }
-.diff-line.add { background: rgba(34, 197, 94, 0.12); }
-@supports (color: color-mix(in srgb, red, blue)) {
-  .diff-line.add { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent); }
-}
-.diff-line.remove { background: var(--dsw-alias-state-warn-tertiary); color: var(--dsw-alias-state-error-primary); }
+.diff-line.add { background: var(--dsw-alias-code-diff-added, color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent)); }
+.diff-line.remove { background: var(--dsw-alias-code-diff-deleted, var(--dsw-alias-state-warn-tertiary)); color: var(--dsw-alias-state-error-primary); }
 .ext-row {
   display: flex; align-items: flex-start; gap: 10px;
   padding: 12px 0; border-bottom: 1px solid var(--dsw-alias-border-l1);

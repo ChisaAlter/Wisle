@@ -705,7 +705,7 @@ describe('Client Remote transport readiness', () => {
     })
   })
 
-  it('does not replace an in-process carrier when Connection retries', async () => {
+  it('does not replace an in-process carrier when Connection retries and invokes optional resetStreams', async () => {
     const { client, start } = await benchFiber(
       vi.fn<ConnectionHandle['rpc']['call']>(),
       'in-process',
@@ -714,6 +714,35 @@ describe('Client Remote transport readiness', () => {
       expect(() => { start.mock.calls[0]![0].onReconnectRequested?.() }).not.toThrow()
     } finally {
       await client.dispose()
+    }
+
+    const resetStreams = vi.fn()
+    const ctx = new Context()
+    await ctx.plugin(TypertRegistry)
+    const generation = new GenerationHarness()
+    const customStart = vi.fn<ConnectionHandle['start']>(() => ({ stop: () => {} }))
+    ctx.provide('connection', {
+      interactions: 'answer',
+      openWebSocket: openConnectionWebSocket,
+      isLoopback: true,
+      generation: { getSnapshot: () => undefined, subscribe: () => () => {} },
+      state: { getSnapshot: () => undefined, subscribe: () => () => {} },
+      reconnect: () => {},
+      rpc: {
+        call: vi.fn<ConnectionHandle['rpc']['call']>(),
+        open: () => unexpectedInProcessStream(),
+        resetStreams,
+      },
+      registerGenerationSource: generation.register,
+      start: customStart,
+    } satisfies ConnectionHandle)
+    const customClient = ctx.plugin({ inject, apply })
+    await customClient
+    try {
+      customStart.mock.calls[0]![0].onReconnectRequested?.()
+      expect(resetStreams).toHaveBeenCalledOnce()
+    } finally {
+      await customClient.dispose()
     }
   })
 

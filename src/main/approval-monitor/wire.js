@@ -325,24 +325,6 @@ function extractTitleFromProjectionValues(values) {
   return null;
 }
 
-/** @param {unknown} changes @returns {string | null} */
-function extractTitleFromProjectionChanges(changes) {
-  if (!Array.isArray(changes)) return null;
-  for (const entry of changes) {
-    if (!isRecord(entry)) continue;
-    if (entry.key === 'title') {
-      const text = nonEmptyString(entry.val);
-      if (text) return text;
-    }
-    if (entry.key === 'sessionListMetadata' && isRecord(entry.val)) {
-      const pres = isRecord(entry.val.presentation) ? entry.val.presentation : null;
-      const text = nonEmptyString(pres?.title ?? entry.val.title);
-      if (text) return text;
-    }
-  }
-  return null;
-}
-
 /** @param {unknown} page @param {string} callId @param {string} toolName @returns {string | null} */
 function findCommandInSessionEvents(page, callId, toolName) {
   if (!isRecord(page) || !Array.isArray(page.records)) return null;
@@ -526,31 +508,6 @@ function createApprovalWireClient(options = {}) {
     }
   }
 
-  /** @param {Record<string, any>} value */
-  function handleControlItem(value) {
-    if (value.type === 'baseline' && isRecord(value.value) && isRecord(value.value.projections)) {
-      /** @type {Record<string, string>} */
-      const titles = {};
-      knownSessionTitles.clear();
-      for (const [sessionId, proj] of Object.entries(value.value.projections)) {
-        const title = isRecord(proj) ? extractTitleFromProjectionValues(proj.values) : null;
-        if (title) {
-          titles[sessionId] = title;
-          knownSessionTitles.add(sessionId);
-        }
-      }
-      options.onSessionTitles?.(titles, { replace: true });
-      return;
-    }
-    if (value.type === 'projection' && typeof value.sessionId === 'string') {
-      const title = extractTitleFromProjectionChanges(value.changes);
-      if (title) {
-        knownSessionTitles.add(value.sessionId);
-        options.onSessionTitles?.({ [value.sessionId]: title }, { replace: false });
-      }
-    }
-  }
-
   /** @param {number} gen */
   function scheduleReconnect(gen) {
     if (disposed || gen !== generation || !activeOrigin || reconnectTimer !== null) return;
@@ -581,14 +538,12 @@ function createApprovalWireClient(options = {}) {
     }
     socket = ws;
     const eventsStreamId = `approval-events-${++streamSeq}`;
-    const controlStreamId = `approval-control-${++streamSeq}`;
 
     ws.on('open', () => {
       if (gen !== generation || socket !== ws) return;
       reconnectAttempt = 0;
       try {
         ws.send(JSON.stringify({ type: 'open', streamId: eventsStreamId, endpoint: '$events', payload: { args: {} } }));
-        ws.send(JSON.stringify({ type: 'open', streamId: controlStreamId, endpoint: 'session/control', payload: { args: {} } }));
       } catch (error) {
         log(`[approval-monitor] mux open frame failed: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -600,7 +555,6 @@ function createApprovalWireClient(options = {}) {
       try { parsed = JSON.parse(typeof raw === 'string' ? raw : raw.toString('utf8')); } catch { return; }
       if (!isRecord(parsed) || parsed.type !== 'item' || !isRecord(parsed.value)) return;
       if (parsed.streamId === eventsStreamId) handleEventsItem(parsed.value, gen);
-      else if (parsed.streamId === controlStreamId) handleControlItem(parsed.value);
     });
 
     ws.on('error', (error) => {

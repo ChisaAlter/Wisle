@@ -340,6 +340,10 @@ function createPhase2CloudOps(deps) {
     return restoreBundleToLocalSession(/** @type {Record<string, any>} */ (bundle), {
       dshHome: dshHome || undefined,
       localSessionId: typeof payload.localSessionId === 'string' ? payload.localSessionId : undefined,
+      parentSessionId: typeof payload.parentSessionId === 'string' ? payload.parentSessionId : undefined,
+      sessionIdMap: isPlainObject(payload.sessionIdMap)
+        ? /** @type {Record<string, string>} */ (payload.sessionIdMap)
+        : undefined,
       targetCwd: typeof payload.targetCwd === 'string' ? payload.targetCwd : undefined,
       compression: payload.compression === 'none' ? 'none' : 'zstd',
       now: deps.now,
