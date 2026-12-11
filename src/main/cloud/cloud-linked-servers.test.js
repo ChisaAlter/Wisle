@@ -631,3 +631,34 @@ test('desktop and mobile wrappers produce identical normalized outputs and error
   assert.equal(desktopBilling.subscription.remainingComputeMinutes, 0);
   assert.equal(desktopBilling.subscription.enforcementEnabled, false);
 });
+
+test('cloud-validation.js loads cleanly via CJS require() without mobile/web/package.json (packaged ASAR layout)', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-cloud-val-packaged-'));
+  /** @type {Array<{ code?: string, message?: string }>} */
+  const warnings = [];
+  const onWarning = (/** @type {Error & { code?: string }} */ w) => {
+    warnings.push({ code: w?.code, message: w?.message });
+  };
+  process.on('warning', onWarning);
+  try {
+    // Mirror packaged app.asar where root package.json is CJS and !mobile/web/package.json is excluded.
+    fs.writeFileSync(path.join(tempRoot, 'package.json'), JSON.stringify({ name: 'packaged-cjs-root' }), 'utf8');
+    const cloudDir = path.join(tempRoot, 'mobile', 'web', 'cloud');
+    fs.mkdirSync(cloudDir, { recursive: true });
+    const copiedPath = path.join(cloudDir, 'cloud-validation.js');
+    fs.copyFileSync(
+      path.join(__dirname, '..', '..', '..', 'mobile', 'web', 'cloud', 'cloud-validation.js'),
+      copiedPath,
+    );
+    const loaded = require(copiedPath);
+    assert.equal(typeof loaded.validateLinkedServerOrigin, 'function');
+    assert.equal(typeof loaded.normalizeSubscriptionSummary, 'function');
+    assert.equal(loaded.validateLinkedServerOrigin('https://node.example.com/'), 'https://node.example.com');
+    assert.equal(loaded.normalizeSubscriptionSummary({ planId: 'pro', enforcementEnabled: 'false' }).enforcementEnabled, false);
+    assert.deepEqual(warnings, []);
+    delete require.cache[require.resolve(copiedPath)];
+  } finally {
+    process.off('warning', onWarning);
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
