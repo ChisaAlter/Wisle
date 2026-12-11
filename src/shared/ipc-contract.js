@@ -598,6 +598,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:cloud-list-devices', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-revoke-device', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-set-trust-mode', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
+  { channel: 'shell:cloud-reset-trust', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-grant-standing', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-revoke-standing', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-credential-sync-list', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },

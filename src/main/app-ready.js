@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, ipcMain, session, shell, nativeTheme, systemPreferences } = require('electron');
+const { app, ipcMain, session, shell, nativeTheme, safeStorage, systemPreferences } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
 const { startLoginShellEnvironmentProbe } = require('../shared/login-shell-environment');
@@ -19,6 +19,7 @@ const {
 } = require('./window');
 const { onHarnessViewEvent, onThemeChange } = require('./window-registry');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
+const { migrateMacosKeychainSecrets } = require('./macos-keychain-migration');
 const { loadConfig, saveConfig, publicConfig, hasStoredWorkspace } = require('./config');
 const {
   DESKTOP_PET_FEATURE,
@@ -104,6 +105,38 @@ const uninstallPlugin = (name, options) => require('./marketplace-install').unin
 const listMarketplace = (options) => require('./marketplace-catalog').listMarketplace(options);
 /** @param {any} kind @param {any} target @param {any} run */
 const recordMarketplaceOperation = (kind, target, run) => require('./marketplace-state').recordMarketplaceOperation(kind, target, run);
+
+/**
+ * Run macOS legacy Keychain migration at startup and log non-trivial outcomes.
+ * @param {import('./dsh').DshManager} dsh
+ */
+function runStartupKeychainMigration(dsh) {
+  const result = migrateMacosKeychainSecrets({
+    userDataDir: app.getPath('userData'),
+    safeStorage,
+    log: (/** @type {string} */ line) => dsh.log(line, 'app'),
+  });
+  if (['migrated', 'partial', 'denied', 'failed'].includes(result.status)) {
+    dsh.log(`[macos-keychain-migration] status=${result.status} migrated=${result.migratedFiles.join(',') || 'none'} failed=${result.failedFiles.join(',') || 'none'}`, 'app');
+  }
+  return result;
+}
+
+/**
+ * When `device-trust.json.seal` cannot be migrated on macOS, offer the native
+ * resetAfterTamper confirmation so the user can exit `lockedToEnforce`.
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {import('./dsh').DshManager} dsh
+ * @param {{ trustSealMigrationFailed?: boolean }} migration
+ */
+function offerTrustSealRecovery(state, dsh, migration) {
+  if (!migration.trustSealMigrationFailed || !state.cloudRuntime?.deviceTrust?.load().lockedToEnforce) return;
+  void state.cloudRuntime.resetTrustAfterTamper({ reason: 'macos-rebrand-key-mismatch' }).catch((/** @type {any} */ error) => {
+    if (error?.code !== 'NATIVE_CONFIRMATION_REQUIRED') {
+      dsh.log(`重置设备信任密封失败：${error?.message || String(error)}`, 'error');
+    }
+  });
+}
 
 /**
  * The `app.whenReady()` body extracted from index.js (#439 P3-4): legacy
@@ -203,6 +236,7 @@ async function runAppReady({
   fs.mkdirSync(desktopHome, { recursive: true });
 
   dsh.log(`Harness 家目录 ${desktopHome}`, 'app');
+  const keychainMigration = runStartupKeychainMigration(dsh);
   const loginShellAbort = new AbortController();
   app.once('will-quit', () => { loginShellAbort.abort(); });
   void startLoginShellEnvironmentProbe({
@@ -429,6 +463,7 @@ async function runAppReady({
       log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
     installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks });
+    offerTrustSealRecovery(state, dsh, keychainMigration);
   }
   await yieldTurn();
   const openBgDesktopPanel = installBackgroundDesktop(state, dsh, taskProtection);
@@ -436,6 +471,7 @@ async function runAppReady({
   state.desktopResources = registerIpc(/** @type {any} */ ({
     updateCenter: state.updateCenter,
     cloudRuntime: state.cloudRuntime,
+    presentNativeMessageBox,
     openUpdateCenter,
     dsh,
     harness,

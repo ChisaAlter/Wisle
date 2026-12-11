@@ -279,6 +279,7 @@ function harnessApi(renderer, remoteFeature) {
       listDevices: invoke(renderer, 'shell:cloud-list-devices'),
       revokeDevice: invoke(renderer, 'shell:cloud-revoke-device'),
       setTrustMode: invoke(renderer, 'shell:cloud-set-trust-mode'),
+      resetTrust: invoke(renderer, 'shell:cloud-reset-trust'),
       grantStanding: invoke(renderer, 'shell:cloud-grant-standing'),
       revokeStanding: invoke(renderer, 'shell:cloud-revoke-standing'),
       listSyncedCredentials: invoke(renderer, 'shell:cloud-credential-sync-list'),
