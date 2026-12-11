@@ -270,6 +270,31 @@ window.appNotice = appNotice;
 window.launcherButtonBusy = launcherButtonBusy;
 window.dshdErrText = errText;
 
+/** @param {'import' | 'plugins'} tab @param {HTMLButtonElement | null} [button] */
+async function handoffToDesktop(tab, button = null) {
+  const api = pageShell();
+  if (!api || typeof api.startDesktop !== 'function') {
+    setHint('桌面桥接未连接，无法打开完整桌面端。');
+    return null;
+  }
+  if (button?.disabled) return null;
+  const restore = launcherButtonBusy(button, '正在打开完整桌面端…', '打开中…');
+  try {
+    const result = await api.startDesktop({ tab });
+    if (result && result.ok === false) {
+      setHint(errText(result, '无法打开完整桌面端，请稍后重试。'));
+      return result;
+    }
+    if (typeof refreshStatus === 'function') void refreshStatus();
+    return result;
+  } catch (error) {
+    setHint(errText(error, '无法打开完整桌面端，请稍后重试。'));
+    return null;
+  } finally {
+    restore();
+  }
+}
+
 function showTab(name) {
   activeTabName = name;
   document.querySelectorAll('.tab').forEach((tab) => {
@@ -335,15 +360,6 @@ function bindTablist(tablist, { orientation = 'horizontal', activate } = {}) {
   }
 }
 
-const LAUNCHER_NEEDS_RUNTIME_ZONES = [
-  '.needs-runtime .import-toolbar',
-  '.needs-runtime .import-cats',
-  '.needs-runtime .import-board',
-  '.needs-runtime .import-foot',
-  '.needs-runtime .actions',
-  '.needs-runtime .list',
-].join(', ');
-
 /**
  * Marks runtime-dependent interactive zones inert when the desktop runtime is
  * uninstalled, and marks `#route-picker` inert while a download is active.
@@ -351,15 +367,22 @@ const LAUNCHER_NEEDS_RUNTIME_ZONES = [
  */
 function syncLauncherDisabledSubtrees(state) {
   const syncDisabled = (/** @type {any} */ (window)).whaleFocus?.syncDisabledSubtree;
-  if (typeof syncDisabled !== 'function') return;
   const notInstalled = state === 'notinstalled';
-  for (const zone of document.querySelectorAll(LAUNCHER_NEEDS_RUNTIME_ZONES)) {
-    const panel = zone.closest('.needs-runtime');
-    const fallbackFocus = panel?.querySelector('.need-install button') || document.querySelector('.tab.is-active');
-    syncDisabled(zone, notInstalled, { fallbackFocus });
-  }
+  document.querySelectorAll('.needs-runtime').forEach((panel) => {
+    const fallbackFocus = panel.querySelector('.need-install button') || document.querySelector('.tab.is-active');
+    for (const child of panel.children) {
+      if (child.classList.contains('page-head') || child.classList.contains('need-install')) {
+        continue;
+      }
+      if (typeof syncDisabled === 'function') {
+        syncDisabled(child, notInstalled, { fallbackFocus });
+      } else if ('inert' in child) {
+        /** @type {HTMLElement} */ (child).inert = notInstalled;
+      }
+    }
+  });
   const routePicker = $('route-picker');
-  if (routePicker) {
+  if (routePicker && typeof syncDisabled === 'function') {
     const cancelBtn = $('btn-install-cancel');
     const fallbackFocus = (cancelBtn && !cancelBtn.hidden)
       ? cancelBtn

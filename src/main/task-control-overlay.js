@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { ensureDirectoryLink } = require('./desktop-plugin-link');
+const { stageDesktopPluginRuntime } = require('./desktop-plugin-runtime');
 const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
 const { webProfileDir } = require('./plugins');
 const { atomicWriteFileIfChangedSync } = require('../shared/fs-safe');
@@ -15,6 +15,7 @@ const TASK_CONTROL_INSERT_ID = 'dsh-task-control';
  * aliases are stripped from the disable list, never honored). */
 const TASK_CONTROL_ALIASES = [TASK_CONTROL_PACKAGE, TASK_CONTROL_INSERT_ID];
 const TASK_CONTROL_OVERLAY_FILENAME = 'desktop-task-control.patch.yml';
+const TASK_CONTROL_ENTRIES = ['package.json', 'lib', 'cordis.patch.yml'];
 
 function defaultSourceDir() {
   try {
@@ -26,20 +27,11 @@ function defaultSourceDir() {
 }
 
 /**
- * @param {string} sourceDir
- * @param {string} profileDir
- */
-function linkIntoProfileModules(sourceDir, profileDir) {
-  const linked = path.join(profileDir, 'node_modules', TASK_CONTROL_PACKAGE);
-  ensureDirectoryLink(sourceDir, linked);
-}
-
-/**
- * Wire the desktop-owned `dsh-task-control` Host plugin: a `--patch` overlay
- * (`desktop-plugins/dsh-task-control/desktop-task-control.patch.yml`) carries
- * the package-name insert, and a profile node_modules junction to vendor
- * makes the name resolvable. Task protection is required on EVERY start
- * (full and skip) because quit/update
+ * Wire the desktop-owned `dsh-task-control` Host plugin: stage its runtime
+ * via `stageDesktopPluginRuntime` (providing `<runtimeDir>/node_modules/dsh-shared`
+ * even under read-only packaged `resources/vendor/`), link `<profile>/node_modules/dsh-task-control`
+ * to that runtime, and write the `--patch` overlay (`desktop-task-control.patch.yml`).
+ * Task protection is required on EVERY start (full and skip) because quit/update
  * admission is not a user option. Missing vendor files fail the start as
  * desktop runtime damage.
  *
@@ -74,7 +66,15 @@ function ensureDesktopTaskControl(options = {}) {
   const overlayFile = path.join(destDir, TASK_CONTROL_OVERLAY_FILENAME);
   const existed = fs.existsSync(overlayFile);
 
-  linkIntoProfileModules(sourceDir, profileDir);
+  const { runtimeDir } = stageDesktopPluginRuntime({
+    packageName: TASK_CONTROL_PACKAGE,
+    sourceDir,
+    profileDir,
+    manifest,
+    entries: TASK_CONTROL_ENTRIES,
+    label: 'Task Control',
+    linkPeers: false,
+  });
 
   fs.mkdirSync(destDir, { recursive: true });
   const overlayContents = [
@@ -91,6 +91,7 @@ function ensureDesktopTaskControl(options = {}) {
     ok: true,
     added: !existed,
     sourceDir,
+    runtimeDir,
     overlayFile,
   };
 }
