@@ -164,6 +164,7 @@
       "src/main/cloud/portable-bundle-jsonl.js",
       "src/main/cloud/portable-bundle-lineage.js",
       "src/main/cloud/crypto-envelope.js",
+      "src/shared/cloud-validation.mjs",
       "src/shared/dsh-home.js",
       "src/shared/fs-safe.js",
       "src/shared/secret-redactor.js",
