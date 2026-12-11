@@ -775,6 +775,7 @@ function assertDesktopForks(vendorRoot, npmVersion) {
   }
 }
 
+/** @param {string} file @param {string} text @param {string[] | undefined} tokens @param {boolean} mustContain @param {string} field */
 function assertMarkerTokens(file, text, tokens, mustContain, field) {
   if (tokens === undefined) return;
   if (!Array.isArray(tokens)) throw new Error(`${file} ${field} must be an array`);

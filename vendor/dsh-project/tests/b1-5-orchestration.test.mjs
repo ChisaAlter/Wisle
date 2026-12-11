@@ -13,8 +13,13 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { ProjectService, apply, registerProjectTools, createWorkerScopeGuard } from './harness-runtime.mjs';
-import { settleIdleHandoffGrantsForTurn } from '../lib/bridge.js';
+import {
+  ProjectService,
+  apply,
+  registerProjectTools,
+  createWorkerScopeGuard,
+  settleIdleHandoffGrantsForTurn,
+} from './harness-runtime.mjs';
 import { createProjectsHttpHandler } from '../lib/http.js';
 import { COORDINATOR_PRESET_ID } from '../lib/presets.js';
 import { formatCoordinatorReportReceipt } from '../lib/runner-prompts.js';

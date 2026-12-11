@@ -369,7 +369,12 @@ function assertNoCrossProjectGrantConflict(service, projectId, handoffId) {
   }
 }
 
-/** Synchronously claim `(handoffId -> projectId)` with zero `await` to eliminate cross-project TOCTOU. */
+/**
+ * Synchronously claim `(handoffId -> projectId)` with zero `await` to eliminate cross-project TOCTOU.
+ * @param {any} service
+ * @param {string} projectId
+ * @param {string} handoffId
+ */
 function claimCrossProjectHandoffOwner(service, projectId, handoffId) {
   assertNoCrossProjectGrantConflict(service, projectId, handoffId);
   const claimed = claimedOwnersOf(service);

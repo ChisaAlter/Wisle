@@ -89,6 +89,7 @@ const CREATE_PROJECT_ALLOW_KEYS = Object.freeze([
   'memoryBudget', 'worktreeIsolation',
 ]);
 
+/** @param {any} input @param {string} workspace @param {any} verifyProfiles */
 function buildNewProjectInput(input, workspace, verifyProfiles) {
   /** @type {Record<string, any>} */
   const out = { id: newId('p'), workspace, createdAt: Date.now(), updatedAt: Date.now(), tasks: [] };
@@ -101,6 +102,7 @@ function buildNewProjectInput(input, workspace, verifyProfiles) {
   return out;
 }
 
+/** @param {any} rawProfiles @param {string} actor */
 function resolveProjectVerifyProfilesInput(rawProfiles, actor) {
   if (rawProfiles === undefined) return undefined;
   if (actor === 'coordinator') {
@@ -436,7 +438,7 @@ export class ProjectService {
   }
 
   async createProject(input = {}, { actor = 'human' } = {}) {
-    const verifyProfiles = resolveProjectVerifyProfilesInput(input?.verifyProfiles, actor);
+    const verifyProfiles = resolveProjectVerifyProfilesInput(/** @type {any} */ (input)?.verifyProfiles, actor);
     const workspace = input?.workspace !== undefined
       ? await validateWorkspacePath(input.workspace, this.store.getHome())
       : '';
@@ -448,7 +450,7 @@ export class ProjectService {
 
   async updateProject(id, patch = {}, { actor = 'human' } = {}) {
     const sanitizedPatch = patch && typeof patch === 'object' ? { ...patch } : {};
-    if (actor === 'coordinator' && sanitizedPatch.verifyProfiles !== undefined) {
+    if (actor === 'coordinator' && /** @type {any} */ (sanitizedPatch).verifyProfiles !== undefined) {
       throw httpError(403, 'Coordinator cannot modify project verifyProfiles.', { code: 'verify_profiles_forbidden' });
     }
     if (sanitizedPatch.workspace !== undefined) {

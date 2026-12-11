@@ -89,12 +89,12 @@ export const VERIFY_ENV_ALLOWLIST = Object.freeze(new Set([
 const SENSITIVE_ENV_KEY_RE = /KEY|PASSWORD|PASSWD|SECRET|TOKEN|CREDENTIAL|AUTH|COOKIE|PRIVATE/i;
 const BLOCKED_ENV_PREFIXES = Object.freeze(['DSH_', 'WISLE_', 'OPENAI_', 'ANTHROPIC_', 'DEEPSEEK_', 'AWS_', 'GITHUB_', 'GH_']);
 
-function isBlockedEnvKey(key) {
+function isBlockedEnvKey(/** @type {string} */ key) {
   const upper = String(key || '').toUpperCase();
   return !upper || SENSITIVE_ENV_KEY_RE.test(upper) || BLOCKED_ENV_PREFIXES.some((p) => upper.startsWith(p));
 }
 
-function normalizeAllowKeys(allowKeys) {
+function normalizeAllowKeys(/** @type {Iterable<string> | undefined} */ allowKeys) {
   const extra = new Set();
   if (allowKeys) {
     for (const key of allowKeys) {
@@ -106,7 +106,7 @@ function normalizeAllowKeys(allowKeys) {
 }
 
 /** Construct an allowlisted, secret-scrubbed environment for verification subprocesses. */
-export function buildVerifyChildEnv(baseEnv = process.env, overrides = undefined, options = {}) {
+export function buildVerifyChildEnv(/** @type {Record<string, string | undefined>} */ baseEnv = process.env, /** @type {Record<string, string | undefined> | undefined} */ overrides = undefined, /** @type {{ allowKeys?: Iterable<string> }} */ options = {}) {
   const extra = normalizeAllowKeys(options?.allowKeys);
   /** @type {Record<string, string>} */
   const env = {};
@@ -130,7 +130,8 @@ export function buildVerifyChildEnv(baseEnv = process.env, overrides = undefined
   return env;
 }
 
-function scanVerifyCommandTokens(cmd) {
+/** @returns {{ ok: true, tokens: string[] } | { ok: false, error: string }} */
+function scanVerifyCommandTokens(/** @type {string} */ cmd) {
   const tokens = [];
   let current = '';
   let hasToken = false;
@@ -173,12 +174,12 @@ function scanVerifyCommandTokens(cmd) {
   return { ok: true, tokens };
 }
 
-function splitFlag(token) {
+function splitFlag(/** @type {string} */ token) {
   const eq = token.indexOf('=');
   return eq === -1 ? { name: token, value: null } : { name: token.slice(0, eq), value: token.slice(eq + 1) };
 }
 
-function validateSafeRelativePathArg(arg) {
+function validateSafeRelativePathArg(/** @type {string} */ arg) {
   if (!arg) return 'Verification argument path cannot be empty.';
   if (arg.startsWith('/') || arg.startsWith('\\') || /^[A-Za-z]:/u.test(arg)) {
     return `Verification argument "${arg}" must be a relative path inside the workspace.`;
@@ -190,7 +191,8 @@ function validateSafeRelativePathArg(arg) {
   return '';
 }
 
-function validateExecutable(executable) {
+/** @returns {{ ok: true, bare: string } | { ok: false, error: string }} */
+function validateExecutable(/** @type {string} */ executable) {
   if (!executable) return { ok: false, error: 'Verification command executable is missing.' };
   if (/[\\/]/u.test(executable) || executable.includes(':') || executable.includes('..')) {
     return { ok: false, error: `Verification command executable "${executable}" must be a bare allowlisted command name without paths.` };
@@ -206,6 +208,7 @@ function validateExecutable(executable) {
   return { ok: true, bare };
 }
 
+/** @param {string} bare @param {string[]} args @param {number} startIdx @param {{ forbidden: ReadonlySet<string>, allowDoubleDash?: boolean, checkToken?: (token: string) => string, checkFlag?: (name: string, lower: string, value: string | null, nextArg: string | undefined) => { error?: string, consumeNext?: boolean } }} spec */
 function validateArgsLoop(bare, args, startIdx, spec) {
   let skipNextPath = false;
   for (let i = startIdx; i < args.length; i += 1) {
@@ -230,6 +233,7 @@ function validateArgsLoop(bare, args, startIdx, spec) {
   return '';
 }
 
+/** @param {string} name @param {string} lower @param {string | null} value @param {string | undefined} nextArg */
 function checkNodeFlag(name, lower, value, nextArg) {
   if (
     lower.startsWith('--inspect') || lower.startsWith('--env-file') || lower.startsWith('--allow-')
@@ -245,6 +249,7 @@ function checkNodeFlag(name, lower, value, nextArg) {
   return {};
 }
 
+/** @param {string} bare @param {string[]} args */
 function validatePackageManagerSpec(bare, args) {
   const allowedSubs = bare === 'npm'
     ? new Set(['test', 't', 'run', 'run-script'])
@@ -266,6 +271,7 @@ function validatePackageManagerSpec(bare, args) {
   });
 }
 
+/** @param {string} bare @param {string[]} args */
 function validateJsToolSpec(bare, args) {
   const isLinter = bare === 'eslint' || bare === 'biome';
   if (bare === 'biome' && args[0] && !new Set(['check', 'lint', 'ci']).has(args[0])) {
@@ -287,6 +293,7 @@ function validateJsToolSpec(bare, args) {
   });
 }
 
+/** @param {string} bare @param {string[]} args */
 function validatePythonSpec(bare, args) {
   let startIdx = 0;
   if (bare === 'python' || bare === 'python3') {
@@ -303,6 +310,7 @@ function validatePythonSpec(bare, args) {
   });
 }
 
+/** @param {string[]} args */
 function validateCargoSpec(args) {
   const sub = args[0] || '';
   if (!new Set(['test', 'check', 'clippy', 'fmt', 'bench']).has(sub)) {
@@ -317,6 +325,7 @@ function validateCargoSpec(args) {
   });
 }
 
+/** @param {string[]} args */
 function validateDotnetSpec(args) {
   const sub = args[0] || '';
   if (!new Set(['test', 'build']).has(sub)) return 'dotnet verifyCmd only allows test or build.';
@@ -328,6 +337,7 @@ function validateDotnetSpec(args) {
   });
 }
 
+/** @param {string} bare @param {string[]} args */
 function validateCommandSpec(bare, args) {
   if (bare === 'npm' || bare === 'pnpm' || bare === 'yarn' || bare === 'bun') return validatePackageManagerSpec(bare, args);
   if (bare === 'node') {
@@ -347,7 +357,8 @@ function validateCommandSpec(bare, args) {
   return `Verification executable "${bare}" is not in the strict allowlist.`;
 }
 
-function tokenizeVerifyInput(verifyCmd) {
+/** @returns {{ ok: true, tokens: string[] } | { ok: false, error: string }} */
+function tokenizeVerifyInput(/** @type {unknown} */ verifyCmd) {
   if (Array.isArray(verifyCmd)) {
     if (verifyCmd.length === 0) return { ok: false, error: 'Verification command cannot be empty.' };
     if (verifyCmd.length > MAX_VERIFY_ARGS + 1) return { ok: false, error: `Verification command exceeds ${MAX_VERIFY_ARGS} arguments.` };
@@ -370,8 +381,8 @@ function tokenizeVerifyInput(verifyCmd) {
   return scanVerifyCommandTokens(cmd);
 }
 
-/** Parse and validate `verifyCmd` against the strict allowlist and subcommand/argument specs. */
-export function parseAndValidateVerifyCommand(verifyCmd) {
+/** @returns {{ ok: true, file: string, args: string[], argv: string[] } | { ok: false, error: string }} */
+export function parseAndValidateVerifyCommand(/** @type {unknown} */ verifyCmd) {
   const tokenized = tokenizeVerifyInput(verifyCmd);
   if (!tokenized.ok) return { ok: false, error: tokenized.error };
   const { tokens } = tokenized;
@@ -385,17 +396,17 @@ export function parseAndValidateVerifyCommand(verifyCmd) {
   return { ok: true, file: exeCheck.bare, args, argv: [exeCheck.bare, ...args] };
 }
 
-function isRegularFile(candidate) {
+function isRegularFile(/** @type {string} */ candidate) {
   try { return fs.statSync(candidate).isFile(); } catch { return false; }
 }
 
-function getWindowsPathDirs(env) {
+function getWindowsPathDirs(/** @type {Record<string, string | undefined> | undefined} */ env) {
   const raw = env?.PATH ?? env?.Path ?? env?.path ?? '';
   return raw ? String(raw).split(';').map((d) => d.trim().replace(/^"|"$/g, '')).filter(Boolean) : [];
 }
 
 /** Resolve real `node.exe` from `PATH`, or Electron `ELECTRON_RUN_AS_NODE=1` in packaged Electron. */
-export function resolveNodeRunner(env, opts = {}) {
+export function resolveNodeRunner(/** @type {Record<string, string | undefined>} */ env, /** @type {{ isElectron?: boolean, execPath?: string }} */ opts = {}) {
   for (const dir of getWindowsPathDirs(env)) {
     const candidate = path.join(dir, 'node.exe');
     if (isRegularFile(candidate)) return { nodeExe: candidate, extraEnv: {} };
@@ -407,6 +418,7 @@ export function resolveNodeRunner(env, opts = {}) {
     : { nodeExe: execPath, extraEnv: { ELECTRON_RUN_AS_NODE: undefined } };
 }
 
+/** @param {string} cmdPath */
 function extractJsEntryFromCmdShim(cmdPath) {
   let fd;
   try {
@@ -430,11 +442,13 @@ function extractJsEntryFromCmdShim(cmdPath) {
   }
 }
 
+/** @param {string} dir @param {Record<string, string | undefined>} env @param {{ isElectron?: boolean, execPath?: string }} [opts] */
 function resolveNodeForDir(dir, env, opts) {
   const siblingNode = path.join(dir, 'node.exe');
   return isRegularFile(siblingNode) ? { nodeExe: siblingNode, extraEnv: {} } : resolveNodeRunner(env, opts);
 }
 
+/** @param {string} cmdPath @param {string[]} args @param {Record<string, string | undefined>} env */
 function buildSafeComspecFallback(cmdPath, args, env) {
   if (UNSAFE_WIN_CMD_PATH_RE.test(cmdPath)) {
     throw Object.assign(new Error(`Unsafe Windows .cmd wrapper path: ${cmdPath}`), { code: 'invalid_verify_command' });
@@ -449,6 +463,7 @@ function buildSafeComspecFallback(cmdPath, args, env) {
   return { file: comspec, args: ['/d', '/s', '/c', `"${quotedCmd}"`], extraEnv: {}, windowsVerbatimArguments: true };
 }
 
+/** @param {string} lower @param {string} dir @param {string[]} args @param {Record<string, string | undefined>} env @param {{ isElectron?: boolean, execPath?: string }} [opts] */
 function tryResolveInPathDir(lower, dir, args, env, opts) {
   const exeCandidate = path.join(dir, `${lower}.exe`);
   if (isRegularFile(exeCandidate)) return { target: { file: exeCandidate, args, extraEnv: {} } };
@@ -481,7 +496,7 @@ function tryResolveInPathDir(lower, dir, args, env, opts) {
 }
 
 /** Resolve Windows verification executables without `cmd.exe` or Node 24 `.cmd` EINVAL. */
-export function resolveWindowsSpawnTarget(file, args, options) {
+export function resolveWindowsSpawnTarget(/** @type {string} */ file, /** @type {string[]} */ args, /** @type {{ cwd: string, env: Record<string, string | undefined>, execPath?: string, isElectron?: boolean, resourcesPath?: string }} */ options) {
   const lower = file.toLowerCase();
   const { cwd, env } = options;
   let fallbackCmd = '';
@@ -524,6 +539,7 @@ export function resolveWindowsSpawnTarget(file, args, options) {
   return fallbackCmd ? buildSafeComspecFallback(fallbackCmd, args, env) : { file, args, extraEnv: {} };
 }
 
+/** @param {Buffer} buf */
 function trimIncompleteUtf8Tail(buf) {
   if (buf.length === 0) return buf;
   let start = buf.length - 1;
@@ -539,6 +555,7 @@ function trimIncompleteUtf8Tail(buf) {
   return (buf.length - start) < expected ? buf.subarray(0, start) : buf;
 }
 
+/** @param {Buffer} buf */
 function trimLeadingUtf8Continuations(buf) {
   let offset = 0;
   const maxSkip = Math.min(buf.length, 4);
@@ -567,6 +584,7 @@ export function createHeadTailByteBuffer(maxBytes = MAX_CAPTURE_BYTES) {
     tailChunks = [sliced];
     tailBytes = sliced.length;
   };
+  /** @param {Buffer | string | null | undefined} chunk */
   const push = (chunk) => {
     const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk ?? ''), 'utf8');
     if (buf.length === 0) return;
@@ -599,10 +617,12 @@ export function createHeadTailByteBuffer(maxBytes = MAX_CAPTURE_BYTES) {
   return { push, toString, get totalBytes() { return totalBytes; } };
 }
 
+/** @param {number} target @param {NodeJS.Signals | number} signal */
 function trySignalTarget(target, signal) {
   try { process.kill(target, signal); return true; } catch (/** @type {any} */ err) { return err?.code !== 'ESRCH'; }
 }
 
+/** @param {number} pid @param {number} timeoutMs */
 async function waitPidDead(pid, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -615,14 +635,15 @@ async function waitPidDead(pid, timeoutMs) {
   return false;
 }
 
+/** @param {import('node:child_process').ChildProcess} child */
 async function terminateProcessTree(child) {
   const pid = child.pid;
-  if (!Number.isInteger(pid) || pid <= 0) return;
+  if (!Number.isInteger(pid) || !pid || pid <= 0) return;
   if (process.platform === 'win32') {
-    await new Promise((resolve) => {
+    await /** @type {Promise<void>} */ (new Promise((resolve) => {
       // eslint-disable-next-line no-restricted-syntax -- zero-dependency vendored ESM package cannot import src/shared/process-tree.js
       execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 8_000 }, () => resolve());
-    });
+    }));
     await waitPidDead(pid, 5_000);
   } else {
     // eslint-disable-next-line no-restricted-syntax -- zero-dependency vendored ESM package cannot import src/shared/process-tree.js
@@ -637,6 +658,7 @@ async function terminateProcessTree(child) {
   try { child.stderr?.destroy(); } catch { /* Best-effort stderr cleanup after termination. */ }
 }
 
+/** @param {any} custom @param {number} startedAt @param {string} file @param {string[]} args */
 function normalizeCustomVerify(custom, startedAt, file, args) {
   const stdout = String(custom?.stdout ?? '');
   const stderr = String(custom?.stderr ?? '');
@@ -654,7 +676,7 @@ function normalizeCustomVerify(custom, startedAt, file, args) {
   };
 }
 
-function mergeSpawnExtraEnv(env, extraEnv) {
+function mergeSpawnExtraEnv(/** @type {Record<string, string | undefined>} */ env, /** @type {Record<string, string | undefined> | undefined} */ extraEnv) {
   if (!extraEnv) return env;
   const merged = { ...env };
   for (const [k, v] of Object.entries(extraEnv)) {
@@ -665,7 +687,7 @@ function mergeSpawnExtraEnv(env, extraEnv) {
 }
 
 /** Execute an empirical verification command directly (`shell: false`) inside `cwd`. */
-export async function runVerifyCommand(verifyCmd, options) {
+export async function runVerifyCommand(/** @type {unknown} */ verifyCmd, /** @type {any} */ options) {
   const parsed = parseAndValidateVerifyCommand(verifyCmd);
   if (!parsed.ok) {
     throw Object.assign(new Error(parsed.error || 'Invalid verification command.'), { code: 'invalid_verify_command' });
@@ -709,6 +731,7 @@ export async function runVerifyCommand(verifyCmd, options) {
     /** @type {Promise<void> | null} */
     let terminating = null;
 
+    /** @param {number} exitCode @param {unknown} [spawnError] */
     const finish = (exitCode, spawnError = null) => {
       if (settled) return;
       settled = true;

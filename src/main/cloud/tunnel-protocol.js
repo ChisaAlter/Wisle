@@ -114,6 +114,7 @@ function defaultWebSocketFactory(url, wsOptions) {
  *   helloAckTimeoutMs: number,
  *   livenessIdleMs: number,
  *   pongTimeoutMs: number,
+ *   maxInFlightRpcs: number,
  *   randomFn: () => number,
  *   now: () => number,
  *   onStateChanged: (snapshot: {
@@ -126,7 +127,7 @@ function defaultWebSocketFactory(url, wsOptions) {
  *     tunnelError: string,
  *     tunnelReconnectAttempt: number,
  *   }) => void,
- *   onHelloAck: (frame: Record<string, any>, meta: { isReconnect: boolean }) => void,
+ *   onHelloAck: (frame: Record<string, any>, meta: { isReconnect: boolean, partitionKey?: string | null }) => void,
  *   onAccountProfileUpdated: (frame: Record<string, any>) => void,
  *   onAccountSubscriptionUpdated: (frame: Record<string, any>) => void,
  *   log: (line: string) => void,

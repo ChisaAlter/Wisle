@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { acceptAuthorizedHandoff } from '../lib/bridge.js';
+import { acceptAuthorizedHandoff } from './harness-runtime.mjs';
 import { clampTaskScope, createWorkerScopeGuard, intersectWritePaths } from '../lib/scope-guard.js';
 import { validateWorkspacePath } from '../lib/workspace-guard.js';
 

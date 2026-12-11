@@ -78,18 +78,19 @@ function resolveFinishedTurnHandoffId(project, session) {
   return { foundUserMsg: false, handoffId: '' };
 }
 
+/** @param {any} ctx @param {any} service */
 function registerLifecycleListeners(ctx, service) {
   if (typeof ctx.on !== 'function') return;
   try {
-    const disposeSubagent = ctx.on('subagent/end', (info) => {
-      void service.settleWorker(info).catch((error) => {
+    const disposeSubagent = ctx.on('subagent/end', (/** @type {any} */ info) => {
+      void service.settleWorker(info).catch((/** @type {unknown} */ error) => {
         console.warn(`dsh-project: could not settle worker ${info?.id}: ${messageOf(error)}`);
       });
     });
     if (typeof disposeSubagent === 'function') {
       ctx.effect(() => disposeSubagent, 'dsh-project: subagent/end listener');
     }
-    const disposeSession = ctx.on('session/event', (session, event) => {
+    const disposeSession = ctx.on('session/event', (/** @type {any} */ session, /** @type {any} */ event) => {
       if (event?.type !== 'turn/end') return;
       const sid = typeof session?.id === 'string' ? session.id.trim() : '';
       if (!sid) return;

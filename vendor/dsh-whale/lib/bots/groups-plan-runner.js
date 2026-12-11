@@ -610,7 +610,12 @@ export function createPlanExecutionRunner(deps) {
     return { hydratedSteps, resumedOperations, summaryOpId };
   }
 
-  /** @param {any} group @param {string} coordId @param {number} seq */
+  /**
+   * @param {any} group
+   * @param {string} coordId
+   * @param {number} seq
+   * @returns {{ ok: true, coordinatorBot: any } | { ok: false, status: 'failed' | 'stopped', reason: string | null }}
+   */
   function checkPlanCoordinatorForResume(group, coordId, seq) {
     if (isStoppedAt(group, '*', seq) || (coordId && isStoppedAt(group, coordId, seq))) {
       return { ok: false, status: /** @type {'stopped'} */ ('stopped'), reason: null };
@@ -681,7 +686,7 @@ export function createPlanExecutionRunner(deps) {
       ?? buildQuotedRoomHistory(groupsStore.readMessages(groupId, { threadId: resolvedThreadId, limit: 40 }).messages, null, { botId: coordinatorBot.id, sessionId });
     const job = driveCoordinatorPhase1({
       group, ownerMessage: message, coordinatorBot, sessionId, operationId: pending.operationId, quotedHistory,
-    }).catch((err) => {
+    }).catch((/** @type {unknown} */ err) => {
       markPlanGateTerminated(message.id, 'failed', String(/** @type {any} */ (err)?.message ?? err));
       groupsStore.deletePending(pending.operationId);
       eventBus.emit({ kinds: ['groups'] });

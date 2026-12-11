@@ -37,7 +37,9 @@ function assertDesktopForkRuntime(harnessDest) {
 
 /** @param {string} libDir */
 function collectPackageCompiledJs(libDir) {
+  /** @type {string[]} */
   const chunks = [];
+  /** @param {string} dir */
   const walk = (dir) => {
     const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
     for (const entry of entries) {
@@ -82,7 +84,9 @@ function assertHostCompiledMarkers(harnessDest) {
 function assertVendoredDirHasNoTests(resources, name) {
   const root = path.join(resources, 'vendor', name);
   if (!fs.existsSync(root)) return;
+  /** @type {string[]} */
   const leaked = [];
+  /** @param {string} dir */
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);

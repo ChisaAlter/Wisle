@@ -269,6 +269,7 @@ function buildTunnelPool(factoryDeps, options) {
     emitPoolState();
   }
 
+  /** @param {string | null} [spaceId] */
   function getDisconnectedSnapshot(spaceId = null) {
     return {
       connected: false,

@@ -14,7 +14,7 @@ const DEFAULT_STABLE_MS = 60_000;
 const MAX_RESTART_DELAY_MS = 30_000;
 const STOP_DRAIN_MS = 2000;
 const DEFAULT_ENSURE_PLUGIN = async () => ({ ok: true, added: false });
-const ensureFn = (fn) => fn || DEFAULT_ENSURE_PLUGIN;
+const ensureFn = (/** @type {any} */ fn) => fn || DEFAULT_ENSURE_PLUGIN;
 
 function errorMessage(error) {
   if (error instanceof Error) return error.message;

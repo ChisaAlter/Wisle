@@ -496,7 +496,7 @@ function normalizeLastCompaction(raw) {
 export function normalizeProject(raw = {}) {
   const id = typeof raw.id === 'string' && PROJECT_ID_RE.test(raw.id) ? raw.id : newId('p');
   const { handoffGrants } = normalizeProjectGrants(raw, id);
-  const verifyProfiles = normalizeVerifyProfiles(raw.verifyProfiles);
+  const verifyProfiles = normalizeVerifyProfiles(/** @type {any} */ (raw).verifyProfiles);
   const lastCompaction = normalizeLastCompaction(raw.lastCompaction);
   const coordinatorSessionId = typeof raw.coordinatorSessionId === 'string' ? raw.coordinatorSessionId.trim() : '';
   return {

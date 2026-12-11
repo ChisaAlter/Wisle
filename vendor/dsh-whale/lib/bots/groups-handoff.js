@@ -559,7 +559,7 @@ export function advanceStoppedPlanGates({
     for (const msg of msgs) {
       if (msg.sequence > seq || !msg.planGate || !STOPPABLE_PLAN_GATE_STATUSES.has(msg.planGate.status)) continue;
       const coordId = String(msg.planGate.coordinatorBotId || fallbackCoordId || '').trim();
-      const stopsWholePlan = !botId || (coordId && botId === coordId);
+      const stopsWholePlan = Boolean(!botId || (coordId && botId === coordId));
       const updatedMsg = applyStopToPlanMessage(groupsStore, msg.id, botId, stopsWholePlan, now);
       if (stopsWholePlan) {
         for (const p of groupsStore.listPending(groupId)) {

@@ -9505,7 +9505,6 @@
         "Parameter 'action' implicitly has an 'any' type.": 1,
         "Parameter 'context' implicitly has an 'any' type.": 3,
         "Parameter 'ctx' implicitly has an 'any' type.": 1,
-        "Parameter 'info' implicitly has an 'any' type.": 1,
         "Parameter 'promptCtx' implicitly has an 'any' type.": 1
       }
     },
@@ -9744,29 +9743,19 @@
     },
     "vendor/dsh-project/lib/service.js": {
       "TS2339": {
-        "Property 'agentPreset' does not exist on type '{}'.": 1,
         "Property 'archived' does not exist on type '{}'.": 1,
         "Property 'archivedSessions' does not exist on type 'void'.": 1,
-        "Property 'autoCompact' does not exist on type '{}'.": 1,
-        "Property 'autonomy' does not exist on type '{}'.": 1,
         "Property 'changed' does not exist on type 'void'.": 1,
-        "Property 'concurrency' does not exist on type '{}'.": 1,
         "Property 'created' does not exist on type 'void'.": 1,
         "Property 'desktop' does not exist on type '{}'.": 2,
-        "Property 'goal' does not exist on type '{}'.": 1,
         "Property 'home' does not exist on type '{}'.": 1,
-        "Property 'memoryBudget' does not exist on type '{}'.": 1,
-        "Property 'model' does not exist on type '{}'.": 1,
-        "Property 'name' does not exist on type '{}'.": 3,
+        "Property 'name' does not exist on type '{}'.": 2,
         "Property 'notifyBatchMs' does not exist on type '{}'.": 2,
-        "Property 'paused' does not exist on type '{}'.": 1,
         "Property 'project' does not exist on type 'void'.": 6,
-        "Property 'reasoningEffort' does not exist on type '{}'.": 1,
         "Property 'shouldSchedule' does not exist on type 'void'.": 1,
         "Property 'shouldSyncPresentation' does not exist on type 'void'.": 1,
         "Property 'task' does not exist on type 'void'.": 2,
         "Property 'workspace' does not exist on type '{}'.": 5,
-        "Property 'worktreeIsolation' does not exist on type '{}'.": 1,
         "Property 'worktrees' does not exist on type 'void'.": 3
       },
       "TS7006": {
@@ -9786,7 +9775,6 @@
         "Parameter 'projectId' implicitly has an 'any' type.": 14,
         "Parameter 'providerId' implicitly has an 'any' type.": 1,
         "Parameter 'providerIds' implicitly has an 'any' type.": 1,
-        "Parameter 'raw' implicitly has an 'any' type.": 1,
         "Parameter 'rawAddition' implicitly has an 'any' type.": 1,
         "Parameter 'refId' implicitly has an 'any' type.": 1,
         "Parameter 'registry' implicitly has an 'any' type.": 1,

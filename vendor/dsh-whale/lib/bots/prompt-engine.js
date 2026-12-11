@@ -773,7 +773,7 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     }, { global: true })
     : null;
   const offClaimed = typeof ctx.on === 'function'
-    ? ctx.on('agent/inbox/claimed', (payload) => {
+    ? ctx.on('agent/inbox/claimed', (/** @type {any} */ payload) => {
       try { handleInboxClaimed(payload); } catch { /* Never crash host event loop. */ }
     }, { global: true })
     : null;

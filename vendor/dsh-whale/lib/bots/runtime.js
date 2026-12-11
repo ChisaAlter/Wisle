@@ -240,6 +240,8 @@ function resolveImOwnerAuthOptions(options) {
  *   runLookAroundSweep?: (bot: any, prompt: string) => Promise<{ ok: boolean, summary?: string }>,
  *   runTidyUpModel?: (bot: any, prompt: string, route?: any, options?: any) => Promise<string | null>,
  *   sweepIntervalMs?: number,
+ *   webhookRateLimitPerMin?: number,
+ *   webhookIpRateLimitPerMin?: number,
  * }} options
  */
 export function createBotsRuntime(options) {
@@ -428,7 +430,7 @@ export function createBotsRuntime(options) {
     dshHome, botsStore, workStore, eventBus,
     ...(options.webhookRateLimitPerMin !== undefined ? { webhookRateLimitPerMin: options.webhookRateLimitPerMin } : {}),
     ...(options.webhookIpRateLimitPerMin !== undefined ? { webhookIpRateLimitPerMin: options.webhookIpRateLimitPerMin } : {}),
-    onBotUpdated: (bot) => {
+    onBotUpdated: (/** @type {any} */ bot) => {
       if (botsStore.getGlobalConfig().petBotId === bot?.id || bot?.imDefault !== undefined) {
         runtime.legacyCompat?.syncLegacySettingsProjection(bot);
       }

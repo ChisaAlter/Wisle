@@ -217,7 +217,6 @@ function buildRestoredSessionHeader(manifest, parsedEvents, localSessionId, reso
 }
 
 module.exports = {
-  MAX_DELEGATION_DEPTH,
   normalizeSessionIdMap,
   normalizeDelegationDepth,
   computeInheritedEventCount,

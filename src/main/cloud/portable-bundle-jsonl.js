@@ -420,18 +420,14 @@ function findLocalSessionLogFile(dshHome, sessionId, cwd) {
 }
 
 module.exports = {
-  DEFAULT_MAX_SESSION_LOG_BYTES,
   SHA256_HEX_RE,
   sha256Hex,
   sha256EqualHex,
-  canonicalJsonStringify,
   computeBundleSha256,
-  assertNoTraversalString,
   assertSafeRelativeSubdir,
   assertSafeLeafFilename,
   assertSafeSha256,
   decodeStrictBase64,
-  assertContainedPath,
   assertNoSymlinkSegmentsUnder,
   encodeSegment,
   projectKey,

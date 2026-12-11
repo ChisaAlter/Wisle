@@ -123,10 +123,11 @@ export function formatProject(project, memoryFiles, options = {}) {
   return lines.join('\n');
 }
 
+/** @param {any} args */
 function buildCoordinatorTaskPatch(args) {
   const patch = pickDefined(args, TASK_PATCH_KEYS);
-  if (args?.verifyCmd !== undefined) patch.verifyCmd = args.verifyCmd;
-  if (args?.verifyProfile !== undefined) patch.verifyProfile = args.verifyProfile;
+  if (args?.verifyCmd !== undefined) /** @type {any} */ (patch).verifyCmd = args.verifyCmd;
+  if (args?.verifyProfile !== undefined) /** @type {any} */ (patch).verifyProfile = args.verifyProfile;
   if (args?.append_brief !== undefined) patch.appendBrief = args.append_brief;
   if (Array.isArray(args?.artifacts) && args.artifacts.length > 0) patch.artifacts = args.artifacts;
   return patch;
@@ -428,6 +429,7 @@ export function registerProjectTools(ctx, service) {
       const projectId = String(args?.project_id || '');
       const activeHandoff = resolveActiveHandoffScope(service, projectId, exec);
       const scoped = clampTaskScope(args?.scopeCeiling, args?.writePaths, activeHandoff);
+      /** @type {Record<string, any>} */
       const taskInput = pickDefined(args, ADD_TASK_KEYS);
       if (args?.depends_on !== undefined) taskInput.dependsOn = args.depends_on;
       if (args?.verifyCmd !== undefined) taskInput.verifyCmd = args.verifyCmd;
@@ -524,7 +526,8 @@ export function registerProjectTools(ctx, service) {
       const route = task.model ? ` model=${task.model}` : '';
       const effort = task.reasoningEffort ? ` effort=${task.reasoningEffort}` : '';
       const brief = args?.append_brief === undefined ? '' : ` brief=${task.brief.length} characters`;
-      const artifactsNote = patch.artifacts ? ` artifacts=${patch.artifacts.length}` : '';
+      const artifacts = /** @type {any} */ (patch).artifacts;
+      const artifactsNote = artifacts ? ` artifacts=${artifacts.length}` : '';
       return `Task ${task.id} is now ${task.status}${task.approved ? ' (approved)' : ''}${route}${effort}${brief}${artifactsNote}.`;
     },
   });

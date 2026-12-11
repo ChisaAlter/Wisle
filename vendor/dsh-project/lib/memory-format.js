@@ -17,6 +17,7 @@ import {
   text,
 } from './schema.js';
 
+/** @param {unknown} value */
 function stripFrontmatterControls(value) {
   return String(value ?? '').replace(/[\r\n\0]+/g, ' ').trim();
 }

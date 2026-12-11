@@ -432,7 +432,7 @@ function verifyNeedsYouOwnerActor(rt, event) {
   };
 }
 
-/** @param {any} rt @param {any} entry */
+/** @param {any} rt @param {any} entry @returns {{ ok: true, botId: string } | { ok: false, code: string, error: string }} */
 function validateActiveRouteEntry(rt, entry) {
   if (!entry || typeof entry !== 'object' || entry.enabled === false || entry.paused === true) {
     return { ok: false, code: 'bot_mismatch', error: '该 IM 账号绑定的机器人路由已禁用或暂停。' };

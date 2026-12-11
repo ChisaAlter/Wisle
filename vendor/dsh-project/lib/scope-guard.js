@@ -336,6 +336,7 @@ export function resolveActiveHandoffScope(service, projectId, exec) {
  * @param {any} requestedScope
  * @param {any} requestedWritePaths
  * @param {{ handoffId?: string, scopeCeiling: string, writePaths: string[], writeDenied?: boolean } | null | undefined} activeHandoff
+ * @returns {{ scopeCeiling?: string, writeDenied?: boolean, writePaths?: string[], handoffId?: string }}
  */
 export function clampTaskScope(requestedScope, requestedWritePaths, activeHandoff) {
   const validRequested = typeof requestedScope === 'string' && SCOPE_CEILINGS.includes(requestedScope.trim())
@@ -398,7 +399,7 @@ function isAllowedReadOnlyTool(normTool, args, allowNetwork, readOnlyMemory) {
   return false;
 }
 
-/** @param {any} task @param {string} normTool @param {string} rawTool @param {any} args */
+/** @param {any} task @param {string} ceiling @param {string} normTool @param {string} rawTool @param {any} args */
 function guardReadOnlyOrResearch(task, ceiling, normTool, rawTool, args) {
   if (ceiling === 'readonly') {
     if (normTool === 'projects_memory') {
@@ -415,7 +416,7 @@ function guardReadOnlyOrResearch(task, ceiling, normTool, rawTool, args) {
   return `Task ${task.id} has scopeCeiling="research": tool "${rawTool}" is not permitted.`;
 }
 
-/** @param {any} task @param {string} normTool @param {string} rawTool @param {any} args @param {string} baseDir @param {string[]} allowedPaths */
+/** @param {any} task @param {string} ceiling @param {string} normTool @param {string} rawTool @param {any} args @param {string} baseDir @param {string[]} allowedPaths */
 function guardDocsOrScopedDev(task, ceiling, normTool, rawTool, args, baseDir, allowedPaths) {
   if (isAllowedReadOnlyTool(normTool, args, true, false)) return undefined;
   if (!PATH_CHECKED_WRITE_TOOLS.has(normTool)) {
