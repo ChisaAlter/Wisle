@@ -21,10 +21,10 @@ childProcess.spawn = function countingSpawn(command, args, options) {
 const { createWorkspaceAuthority } = require('./workspace-authority');
 const { setDesktopDshHome, clearDesktopDshHome } = require('../shared/dsh-home');
 const { gitDiff: gitDiffDirect, untrackedAsDiff } = require('./git-diff.js');
-const { COMMIT_TIMEOUT_MS, FETCH_TIMEOUT_MS, GH_TIMEOUT_MS, commitArgs, gitBranchList, gitCheckLargeFiles, gitChildEnv, gitCommit, gitCreateBranch, gitCreateChangeRequest, gitDiff, gitDiscard, gitFailureMessage, gitFetchForStatus, gitInit, gitPublishRepository, gitPull, gitPush, gitReadPullRequest, gitStage, gitStagePatch, gitStatus, gitStatusEntries, gitSwitchBranch, gitUnstage, gitUnstagePatch, inferHookName, isGitAdviceLine, isNtfsReservedGitPath, matchesBranchHeadContext, normalizeGitRemoteUrl, parseCustomCommitMessage, parseGhPullRequestRow, parseGitHubRepositoryNameWithOwner, parsePorcelainZ, parseUnifiedDiff, providerFromRemoteUrl, readPrTemplate, readRangeContext, rememberLastKnownPr, resetFetchCooldowns, resetGitExecutableProbe, resetLastKnownPrCache, resolveBaseBranchForNoUpstream, resolveBranchHeadContext, resolveLastKnownPr, resolvePrBaseBranch, resolvePreferredHeadSelector, run, sanitizeProgressText, setGhDefaultBranchResolver, setLookupOpenPullRequest, setWorkspaceAuthority, summarizeCommitMessage } = require('./git.js');
+const { COMMIT_TIMEOUT_MS, FETCH_TIMEOUT_MS, GH_TIMEOUT_MS, commitArgs, gitBranchList, gitCheckLargeFiles, gitChildEnv, gitCommit, gitCreateBranch, gitCreateChangeRequest, gitDiff, gitDiscard, gitFailureMessage, gitFetchForStatus, gitInit, gitPublishRepository, gitPull, gitPush, gitReadPullRequest, gitStage, gitStagePatch, gitStatus, gitStatusEntries, gitSwitchBranch, gitUnstage, gitUnstagePatch, inferHookName, isGitAdviceLine, isNtfsReservedGitPath, matchesBranchHeadContext, normalizeGitRemoteUrl, parseCustomCommitMessage, parseGhPullRequestRow, parseGitHubRepositoryNameWithOwner, parsePorcelainZ, parseUnifiedDiff, providerFromRemoteUrl, readPrTemplate, readRangeContext, rememberLastKnownPr, resetFetchCooldowns, resetGitExecutableProbe, resetLastKnownPrCache, resolveBaseBranchForNoUpstream, resolveBranchHeadContext, resolveLastKnownPr, resolvePrBaseBranch, resolvePreferredHeadSelector, run, sanitizeProgressText, selectProviderContext, setGhDefaultBranchResolver, setLookupOpenPullRequest, setWorkspaceAuthority, summarizeCommitMessage } = require('./git.js');
 const { resetReadContexts } = require('./git-read-context.js');
 const { fetchForStatus } = require('./git-fetch.js');
-const { listRemoteNames, resolvePrimaryRemoteName, selectProviderContext, resolveCurrentUpstream, resolvePushRemoteName } = require('./git-remotes.js');
+const { listRemoteNames, resolvePrimaryRemoteName, resolveCurrentUpstream, resolvePushRemoteName } = require('./git-remotes.js');
 const { parseRepositoryNameWithOwnerFromNormalized } = require('./git-pullrequest');
 const { setTextGenerator } = require('./git-generate.js');
 const { requirePrerequisite } = require('../../scripts/lib/test-prerequisites.cjs');
@@ -2988,6 +2988,148 @@ test('untrackedAsDiff and gitDiff refuse symlink/junction escapes and .git targe
     setWorkspaceAuthority(null);
     fs.rmSync(cwd, { recursive: true, force: true });
     fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('clean-tree gitStatus skips numstat and batches multi-remote URLs into one remote -v', async () => {
+  const cwd = makeTempDir();
+  try {
+    git(cwd, ['init', '-b', 'main']);
+    git(cwd, ['config', 'user.email', 'git-test@example.com']);
+    git(cwd, ['config', 'user.name', 'Git Test']);
+    fs.writeFileSync(path.join(cwd, 'a.txt'), 'line1\n', 'utf8');
+    git(cwd, ['add', 'a.txt']);
+    git(cwd, ['commit', '-m', 'init']);
+    git(cwd, ['remote', 'add', 'alpha', 'https://selfhosted.example.com/org/alpha.git']);
+    git(cwd, ['remote', 'add', 'beta', 'https://gitlab.com/org/beta.git']);
+    git(cwd, ['remote', 'add', 'gamma', '/tmp/path with spaces/gamma.git']);
+    git(cwd, ['remote', 'add', 'delta', 'https://bitbucket.org/org/delta.git']);
+    git(cwd, ['remote', 'add', 'epsilon', 'https://example.org/org/epsilon.git']);
+    git(cwd, ['remote', 'add', 'origin', 'https://github.com/acme/demo.git']);
+
+    resetReadContexts();
+    gitSpawnLog.length = 0;
+    countingGitSpawns = true;
+    let cleanStatus;
+    try {
+      cleanStatus = await gitStatus(cwd);
+    } finally {
+      countingGitSpawns = false;
+    }
+
+    assert.equal(cleanStatus?.isRepo, true);
+    assert.equal(cleanStatus?.hasWorkingTreeChanges, false);
+    assert.deepEqual(cleanStatus?.workingTree, { files: [], insertions: 0, deletions: 0 });
+    assert.equal(cleanStatus?.sourceControlProvider?.kind, 'github');
+    assert.equal(
+      gitSpawnLog.filter((line) => line.startsWith('diff ')).length,
+      0,
+      `clean tree must skip numstat, saw:\n${gitSpawnLog.join('\n')}`,
+    );
+    assert.equal(
+      gitSpawnLog.filter((line) => line === 'remote -v').length,
+      1,
+      `expected exactly one remote -v across 6 remotes, saw:\n${gitSpawnLog.join('\n')}`,
+    );
+    assert.equal(
+      gitSpawnLog.filter((line) => line.startsWith('remote get-url')).length,
+      0,
+      `must not spawn remote get-url, saw:\n${gitSpawnLog.join('\n')}`,
+    );
+    assert.equal(
+      gitSpawnLog.filter((line) => line === 'rev-parse --is-inside-work-tree').length,
+      0,
+      `happy path must not spawn rev-parse --is-inside-work-tree, saw:\n${gitSpawnLog.join('\n')}`,
+    );
+
+    // Dirtying the working tree runs numstat once and reports insertions.
+    fs.appendFileSync(path.join(cwd, 'a.txt'), 'line2\n', 'utf8');
+    resetReadContexts();
+    gitSpawnLog.length = 0;
+    countingGitSpawns = true;
+    let dirtyStatus;
+    try {
+      dirtyStatus = await gitStatus(cwd);
+    } finally {
+      countingGitSpawns = false;
+    }
+
+    assert.equal(dirtyStatus?.hasWorkingTreeChanges, true);
+    assert.equal(dirtyStatus?.workingTree.insertions, 1);
+    assert.equal(gitSpawnLog.filter((line) => line === 'diff HEAD --numstat').length, 1);
+  } finally {
+    resetReadContexts();
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('gitStatus preserves non-repo, bare-repo, unborn HEAD, and multi-remote provider precedence', async () => {
+  const nonRepo = makeNonRepoDir();
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-git-bare-'));
+  const unborn = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-git-unborn-'));
+  const remotesRepo = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-git-remotes-'));
+  try {
+    const nonRepoStatus = await gitStatus(nonRepo);
+    assert.deepEqual(nonRepoStatus, {
+      isRepo: false,
+      refName: null,
+      hasWorkingTreeChanges: false,
+      workingTree: { files: [], insertions: 0, deletions: 0 },
+      hasUpstream: false,
+      aheadCount: 0,
+      behindCount: 0,
+      aheadOfDefaultCount: 0,
+      aheadUnreliable: false,
+      pr: null,
+      isDefaultRef: false,
+      hasPrimaryRemote: false,
+    });
+
+    git(bare, ['init', '--bare']);
+    setWorkspaceAuthority(createWorkspaceAuthority({ workspace: bare }));
+    const bareStatus = await gitStatus(bare);
+    assert.deepEqual(bareStatus, nonRepoStatus);
+
+    // Unborn HEAD with both staged and unstaged changes merges numstat properly.
+    git(unborn, ['init', '-b', 'main']);
+    fs.writeFileSync(path.join(unborn, 'staged.txt'), 'a\nb\n', 'utf8');
+    git(unborn, ['add', 'staged.txt']);
+    fs.appendFileSync(path.join(unborn, 'staged.txt'), 'c\n', 'utf8');
+    setWorkspaceAuthority(createWorkspaceAuthority({ workspace: unborn }));
+    const unbornStatus = await gitStatus(unborn);
+    assert.equal(unbornStatus?.isRepo, true);
+    assert.equal(unbornStatus?.refName, 'main');
+    assert.equal(unbornStatus?.hasWorkingTreeChanges, true);
+    assert.equal(unbornStatus?.workingTree.insertions, 3);
+    assert.equal(unbornStatus?.workingTree.deletions, 0);
+
+    // Multi-remote provider precedence and space-containing URL parsing.
+    git(remotesRepo, ['init', '-b', 'main']);
+    const spacedPath = '/tmp/my remote path/repo.git';
+    git(remotesRepo, ['remote', 'add', 'aaa-local', spacedPath]);
+    git(remotesRepo, ['remote', 'add', 'bbb-other', 'https://selfhosted.example.com/org/repo.git']);
+    const onlyUnknown = await selectProviderContext(remotesRepo);
+    assert.equal(onlyUnknown?.remoteName, 'aaa-local');
+    assert.equal(onlyUnknown?.remoteUrl, spacedPath);
+    assert.equal(onlyUnknown?.provider?.kind, 'unknown');
+
+    git(remotesRepo, ['remote', 'add', 'ccc-gitlab', 'https://gitlab.com/org/repo.git']);
+    const prefersKnown = await selectProviderContext(remotesRepo);
+    assert.equal(prefersKnown?.remoteName, 'ccc-gitlab');
+    assert.equal(prefersKnown?.provider?.kind, 'gitlab');
+
+    git(remotesRepo, ['remote', 'add', 'origin', 'https://custom.internal/org/repo.git']);
+    const prefersOrigin = await selectProviderContext(remotesRepo);
+    assert.equal(prefersOrigin?.remoteName, 'origin');
+    assert.equal(prefersOrigin?.provider?.kind, 'unknown');
+  } finally {
+    resetReadContexts();
+    setWorkspaceAuthority(null);
+    fs.rmSync(nonRepo, { recursive: true, force: true });
+    fs.rmSync(bare, { recursive: true, force: true });
+    fs.rmSync(unborn, { recursive: true, force: true });
+    fs.rmSync(remotesRepo, { recursive: true, force: true });
   }
 });
 
