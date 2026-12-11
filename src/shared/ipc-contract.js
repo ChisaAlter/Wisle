@@ -330,6 +330,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:create-dir', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
   { channel: 'shell:rename-path', kind: 'invoke', roles: HARNESS_ONLY, validate: stringTriple },
   { channel: 'shell:delete-to-trash', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
+  { channel: 'shell:search-files', kind: 'invoke', roles: HARNESS_ONLY, validate: stringObjectPair },
   { channel: 'shell:search-content', kind: 'invoke', roles: HARNESS_ONLY, validate: stringObjectPair },
   { channel: 'shell:cancel-search', kind: 'invoke', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:list-editors', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },

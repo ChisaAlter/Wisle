@@ -25,6 +25,8 @@ import type { FilesShellInjected, ListDirResult, SearchFileResult, SearchLineMat
 import css from './FilesPanel.module.css'
 
 const SEARCH_LISTING_CONCURRENCY = 4
+const CLIENT_SEARCH_MAX_DIRS = 500
+const CLIENT_SEARCH_MAX_FILES = 5_000
 const CONTENT_SEARCH_DEBOUNCE_MS = 180
 
 type PanelMode = 'files' | 'search'
@@ -224,6 +226,7 @@ export function FilesPanel({
   createDir,
   renamePath,
   deleteToTrash,
+  searchFiles,
   searchContent,
   cancelSearch,
   mentionFile,
@@ -257,6 +260,11 @@ export function FilesPanel({
   const [generation, setGeneration] = useState(0)
   const [query, setQuery] = useState('')
   const [searchPending, setSearchPending] = useState(false)
+  const [searchFilesEntries, setSearchFilesEntries] = useState<ProjectEntry[]>([])
+  const [searchFilesTruncated, setSearchFilesTruncated] = useState(false)
+  const activeFileSearchIdRef = useRef<string | null>(null)
+  const fileSearchSeqRef = useRef(0)
+  const bodyRef = useRef<HTMLDivElement | null>(null)
   const [editors, setEditors] = useState<readonly { id: string; label: string }[]>([])
 
   // Content search state.
@@ -302,6 +310,12 @@ export function FilesPanel({
       setContentTruncated(false)
       setContentError(null)
       setCollapsedSearchFiles(new Set())
+      setSearchFilesEntries([])
+      setSearchFilesTruncated(false)
+      if (activeFileSearchIdRef.current !== null) {
+        void cancelSearch?.(activeFileSearchIdRef.current)
+        activeFileSearchIdRef.current = null
+      }
       if (activeSearchIdRef.current !== null) {
         void cancelSearch?.(activeSearchIdRef.current)
         activeSearchIdRef.current = null
@@ -338,12 +352,65 @@ export function FilesPanel({
     return () => { cancelled = true }
   }, [cwd, listDirectory, t, generation, notifyError, cancelSearch])
 
-  // One walk per search session: traversal runs when the query first becomes
-  // non-empty (and on Refresh via `generation`); further keystrokes only
-  // filter the cached listing in memory. The cleanup flag also cancels an
-  // in-flight walk when the session ends, so walks never stack.
+  // Bounded main-process file search with cancellation when `searchFiles` IPC is available.
   useEffect(() => {
+    if (searchFiles === undefined) return
     if (cwd === undefined || !searching) {
+      if (activeFileSearchIdRef.current !== null) {
+        void cancelSearch?.(activeFileSearchIdRef.current)
+        activeFileSearchIdRef.current = null
+      }
+      setSearchFilesEntries([])
+      setSearchFilesTruncated(false)
+      setSearchPending(false)
+      return
+    }
+    let cancelled = false
+    const searchId = `files-walk-${++fileSearchSeqRef.current}`
+    if (activeFileSearchIdRef.current !== null && activeFileSearchIdRef.current !== searchId) {
+      void cancelSearch?.(activeFileSearchIdRef.current)
+    }
+    activeFileSearchIdRef.current = searchId
+    setSearchPending(true)
+    void searchFiles(cwd, { query: query.trim(), searchId }).then((result) => {
+      if (cancelled || activeFileSearchIdRef.current !== searchId) return
+      if (result.cancelled) return
+      if (!result.ok) {
+        const message = result.code === 'workspace/outside'
+          ? t('error.workspaceAccess')
+          : result.message ?? t('error.list')
+        notifyError(message)
+        setSearchFilesEntries([])
+        setSearchFilesTruncated(false)
+        setSearchPending(false)
+        return
+      }
+      setError(null)
+      setNotification(null)
+      setSearchFilesEntries((result.files ?? []).map(path => ({ kind: 'file' as const, path })))
+      setSearchFilesTruncated(result.truncated === true)
+      setSearchPending(false)
+    }).catch(() => {
+      if (cancelled || activeFileSearchIdRef.current !== searchId) return
+      notifyError(t('error.list'))
+      setSearchFilesEntries([])
+      setSearchFilesTruncated(false)
+      setSearchPending(false)
+    })
+    return () => {
+      cancelled = true
+      void cancelSearch?.(searchId)
+      if (activeFileSearchIdRef.current === searchId) activeFileSearchIdRef.current = null
+    }
+  }, [cwd, searching, query, generation, searchFiles, cancelSearch, t, notifyError])
+
+  // Capped client-side BFS fallback when `searchFiles` IPC is absent.
+  // Runs once per search session without mutating `root`, `childrenByPath`, or `expanded`.
+  useEffect(() => {
+    if (searchFiles !== undefined) return
+    if (cwd === undefined || !searching) {
+      setSearchFilesEntries([])
+      setSearchFilesTruncated(false)
       setSearchPending(false)
       return
     }
@@ -352,9 +419,19 @@ export function FilesPanel({
     const acc: Record<string, TreeEntry[]> = {}
     const walk = async (): Promise<void> => {
       const pending = ['']
+      let visitedDirs = 0
+      let collectedFiles = 0
+      let truncated = false
       let searchError: string | null = null
-      while (pending.length > 0 && !cancelled) {
-        const parents = pending.splice(0, SEARCH_LISTING_CONCURRENCY)
+      while (pending.length > 0 && !cancelled && !truncated) {
+        const remainingDirs = CLIENT_SEARCH_MAX_DIRS - visitedDirs
+        if (remainingDirs <= 0) {
+          truncated = true
+          break
+        }
+        const batchSize = Math.min(SEARCH_LISTING_CONCURRENCY, remainingDirs)
+        const parents = pending.splice(0, batchSize)
+        visitedDirs += parents.length
         const batch = await Promise.all(parents.map(async parent => {
           if (cancelled) return undefined
           try {
@@ -373,25 +450,36 @@ export function FilesPanel({
         if (cancelled) return
         for (const result of batch) {
           if (result === undefined) continue
-          acc[result.parent] = result.entries
+          const keptEntries: TreeEntry[] = []
           for (const entry of result.entries) {
-            if (entry.kind === 'directory') pending.push(entry.path)
+            if (entry.kind === 'directory') {
+              keptEntries.push(entry)
+              pending.push(entry.path)
+            } else {
+              if (collectedFiles >= CLIENT_SEARCH_MAX_FILES) {
+                truncated = true
+                break
+              }
+              collectedFiles += 1
+              keptEntries.push(entry)
+            }
           }
+          acc[result.parent] = keptEntries
+          if (truncated) break
         }
       }
       if (cancelled) return
       setError(searchError)
       if (searchError !== null) notifyError(searchError)
       else setNotification(null)
-      setRoot(acc[''] ?? [])
-      setChildrenByPath(acc)
-      setExpanded(new Set(Object.keys(acc).filter(path => path !== '')))
+      setSearchFilesEntries(collectFiles(acc[''] ?? [], acc))
+      setSearchFilesTruncated(truncated)
       setListing('settled')
       setSearchPending(false)
     }
     void walk()
     return () => { cancelled = true }
-  }, [cwd, listDirectory, searching, generation, t, notifyError])
+  }, [cwd, listDirectory, searching, generation, searchFiles, t, notifyError])
 
   // Debounced workspace content search with cancellation of superseded runs.
   useEffect(() => {
@@ -703,11 +791,9 @@ export function FilesPanel({
     })
   }
 
-  const pickerFiles = useMemo(() => searching ? collectFiles(root, childrenByPath) : [],
-    [root, childrenByPath, searching])
   const pickerMatches = useMemo(() => searching
-    ? getProjectFilePickerMatches(pickerFiles, query)
-    : [], [pickerFiles, query, searching])
+    ? getProjectFilePickerMatches(searchFilesEntries, query)
+    : [], [searchFilesEntries, query, searching])
   const reload = (): void => {
     if (!searching) {
       setChildrenByPath({})
@@ -874,7 +960,7 @@ export function FilesPanel({
         </div>
       )}
 
-      <div className={css.body} aria-busy={(searching && searchPending) || contentSearching || undefined}>
+      <div ref={bodyRef} className={css.body} aria-busy={(searching && searchPending) || contentSearching || undefined}>
         {mode === 'search' ? (
           cwd === undefined ? (
             <p className={css.message}>{t('empty.cwd')}</p>
@@ -938,21 +1024,33 @@ export function FilesPanel({
               error === null ? <p className={css.message}>{t('empty.dir')}</p> : null
             ) : (
               searching ? (
-                <div className={css.picker}>
-                  {pickerMatches.map(match => (
-                    <button
-                      key={match.path}
-                      type="button"
-                      className={css.pickerRow}
-                      onClick={() => { void openFileInWorkspace(match.path) }}
-                    >
-                      <span className={css.pickerName}>{match.name}</span>
-                      <span className={css.pickerPath}>{match.path}</span>
-                    </button>
-                  ))}
-                </div>
+                searchPending ? null : (
+                  <>
+                    {searchFilesTruncated ? (
+                      <p className={css.searchTruncated} data-files-search-truncated="">{t('search.truncated')}</p>
+                    ) : null}
+                    {pickerMatches.length === 0 ? (
+                      error === null ? <p className={css.message} data-files-search-empty="">{t('search.empty')}</p> : null
+                    ) : (
+                      <div className={css.picker}>
+                        {pickerMatches.map(match => (
+                          <button
+                            key={match.path}
+                            type="button"
+                            className={css.pickerRow}
+                            onClick={() => { void openFileInWorkspace(match.path) }}
+                          >
+                            <span className={css.pickerName}>{match.name}</span>
+                            <span className={css.pickerPath}>{match.path}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )
               ) : (
                 <FileTree
+                  scrollElementRef={bodyRef}
                   entries={root}
                   childrenByPath={childrenByPath}
                   expanded={expanded}

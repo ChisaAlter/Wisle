@@ -19,6 +19,7 @@ const {
   renamePath,
   deleteToTrash,
   searchContent,
+  searchFiles,
   cancelSearch,
   setWorkspaceAuthority,
   setTrashItem,
@@ -735,5 +736,85 @@ test('readFile, readFileMedia, and writeFile invoke workspace root authorization
   } finally {
     setWorkspaceAuthority(null);
     fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('searchFiles matches paths, respects .gitignore, enforces bounds, and blocks .git/symlink escapes', async () => {
+  const cwd = makeTempDir();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-search-outside-'));
+  try {
+    fs.mkdirSync(path.join(cwd, 'src', 'utils'), { recursive: true });
+    fs.mkdirSync(path.join(cwd, '.git', 'hooks'), { recursive: true });
+    fs.mkdirSync(path.join(cwd, 'node_modules', 'pkg'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, 'src', 'app.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(cwd, 'src', 'utils', 'format.ts'), 'export const f = 1;\n');
+    fs.writeFileSync(path.join(cwd, 'README.md'), '# docs\n');
+    fs.writeFileSync(path.join(cwd, '.git', 'hooks', 'pre-commit'), '#!/bin/sh\n');
+    fs.writeFileSync(path.join(cwd, 'node_modules', 'pkg', 'index.ts'), 'export {};\n');
+    fs.writeFileSync(path.join(cwd, '.gitignore'), 'ignored-dir/\nnode_modules/\n*.log\n');
+    fs.mkdirSync(path.join(cwd, 'ignored-dir'), { recursive: true });
+    fs.writeFileSync(path.join(cwd, 'ignored-dir', 'secret.ts'), 'export {};\n');
+    fs.writeFileSync(path.join(cwd, 'debug.log'), 'log\n');
+    fs.writeFileSync(path.join(outside, 'escape.ts'), 'export {};\n');
+
+    try {
+      execFileSync('git', ['init', '-q'], { cwd });
+    } catch {
+      // git unavailable on host
+    }
+
+    try {
+      fs.symlinkSync(outside, path.join(cwd, 'outside-link'), process.platform === 'win32' ? 'junction' : 'dir');
+      fs.symlinkSync(path.join(cwd, '.git'), path.join(cwd, 'git-link'), process.platform === 'win32' ? 'junction' : 'dir');
+    } catch {
+      // symlinks unavailable on host
+    }
+
+    // Subsequence match on path/filename, excluding .git, node_modules, .gitignore, and symlink escapes
+    const basic = await searchFiles(cwd, { query: 'fmt' });
+    assert.equal(basic.ok, true);
+    assert.equal(basic.truncated, false);
+    assert.deepEqual(basic.files, ['src/utils/format.ts']);
+
+    const allTs = await searchFiles(cwd, { query: '.ts' });
+    assert.equal(allTs.ok, true);
+    const paths = allTs.files;
+    assert.equal(paths.includes('src/app.ts'), true);
+    assert.equal(paths.includes('src/utils/format.ts'), true);
+    assert.equal(paths.some((p) => p.includes('ignored-dir')), false);
+    assert.equal(paths.some((p) => p.includes('node_modules')), false);
+    assert.equal(paths.some((p) => p.includes('outside-link')), false);
+    assert.equal(paths.some((p) => p.includes('git-link')), false);
+
+    const gitHook = await searchFiles(cwd, { query: 'pre-commit' });
+    assert.equal(gitHook.ok, true);
+    assert.equal(gitHook.files.length, 0);
+
+    // maxFiles cap sets truncated = true
+    const cappedFiles = await searchFiles(cwd, { query: '.ts', maxFiles: 1 });
+    assert.equal(cappedFiles.ok, true);
+    assert.equal(cappedFiles.files.length, 1);
+    assert.equal(cappedFiles.truncated, true);
+
+    // maxDirs cap sets truncated = true when remaining subdirectories cannot be visited
+    const cappedDirs = await searchFiles(cwd, { query: '.ts', maxDirs: 1 });
+    assert.equal(cappedDirs.ok, true);
+    assert.equal(cappedDirs.truncated, true);
+
+    // Empty query returns all visible non-ignored files up to bounds
+    const empty = await searchFiles(cwd, { query: '   ' });
+    assert.equal(empty.ok, true);
+    assert.equal(empty.files.includes('src/app.ts'), true);
+    assert.equal(empty.files.includes('README.md'), true);
+    assert.equal(empty.files.some((p) => p.includes('ignored-dir')), false);
+    assert.equal(empty.truncated, false);
+
+    // Unauthorized workspace is rejected
+    const denied = await searchFiles(outside, { query: 'escape' });
+    assert.equal(denied.ok, false);
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
   }
 });

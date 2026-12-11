@@ -15,8 +15,8 @@ import { FilePreview, type FilePreviewProps } from '../src/client/FilePreview.ts
 import { resolveCenteredFileLineScrollTop } from '../src/client/fileLineReveal.ts'
 import type { FilesPanelProps } from '../src/client/FilesPanel.tsx'
 import { FilesPanel } from '../src/client/FilesPanel.tsx'
-import { en } from '../src/client/locales.ts'
-import type { DirEntry, ListDirResult } from '../src/client/shell.ts'
+import { en, zh } from '../src/client/locales.ts'
+import type { DirEntry, ListDirResult, SearchFilesResult } from '../src/client/shell.ts'
 
 
 const t: FilesPanelProps['t'] = key => (en as Record<string, string>)[key] ?? key
@@ -2643,5 +2643,133 @@ describe('FilePreview', () => {
     expect(payload).toContain('one\ntwo')
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('button', { name: 'Add to chat' })).toBeNull()
+  })
+})
+
+describe('FilesPanel bounded file search and FileTree virtualization', () => {
+  it('uses searchFiles IPC with cancellation, renders search.truncated and localized search.empty', async () => {
+    const cancelSearch = vi.fn(async () => ({ ok: true as const }))
+    let resolveFirst!: (value: SearchFilesResult) => void
+    const searchFiles = vi.fn((_cwd: string, options: { query: string; searchId?: string }) => {
+      if (options.query === 'first') {
+        return new Promise<SearchFilesResult>((resolve) => {
+          resolveFirst = resolve
+        })
+      }
+      if (options.query === 'trunc') {
+        return Promise.resolve<SearchFilesResult>({
+          ok: true,
+          files: ['src/truncated.ts'],
+          truncated: true,
+        })
+      }
+      return Promise.resolve<SearchFilesResult>({ ok: true, files: [], truncated: false })
+    })
+
+    const { container, rerender } = render(
+      <FilesPanel
+        sessionId={SID}
+        useSessions={sel => sel(sessionList('/tmp/proj'))}
+        listDir={listDirFake}
+        searchFiles={searchFiles}
+        cancelSearch={cancelSearch}
+        openFile={() => {}}
+        mentionFile={() => {}}
+        t={t}
+      />,
+    )
+    await screen.findByText('README.md')
+
+    const input = screen.getByPlaceholderText(en['search'])
+    fireEvent.change(input, { target: { value: 'first' } })
+    await waitFor(() => expect(searchFiles).toHaveBeenCalledTimes(1))
+    const firstSearchId = searchFiles.mock.calls[0]?.[1]?.searchId
+    expect(firstSearchId).toBeTruthy()
+
+    // Changing query cancels the in-flight search and renders truncated results
+    fireEvent.change(input, { target: { value: 'trunc' } })
+    await waitFor(() => {
+      expect(cancelSearch).toHaveBeenCalledWith(firstSearchId)
+    })
+    expect(await screen.findByText('src/truncated.ts')).toBeTruthy()
+    expect(container.querySelector('[data-files-search-truncated]')?.textContent).toBe(en['search.truncated'])
+
+    // Stale first response resolving later must be ignored
+    act(() => {
+      resolveFirst({ ok: true, files: ['stale.ts'], truncated: false })
+    })
+    expect(screen.queryByText('stale.ts')).toBeNull()
+
+    // Zero-match query shows localized search.empty in en and zh
+    fireEvent.change(input, { target: { value: 'zzzz-no-match' } })
+    await waitFor(() => {
+      expect(container.querySelector('[data-files-search-empty]')?.textContent).toBe(en['search.empty'])
+    })
+
+    const tZh: FilesPanelProps['t'] = key => (zh as Record<string, string>)[key] ?? key
+    rerender(
+      <FilesPanel
+        sessionId={SID}
+        useSessions={sel => sel(sessionList('/tmp/proj'))}
+        listDir={listDirFake}
+        searchFiles={searchFiles}
+        cancelSearch={cancelSearch}
+        openFile={() => {}}
+        mentionFile={() => {}}
+        t={tZh}
+      />,
+    )
+    await waitFor(() => {
+      expect(container.querySelector('[data-files-search-empty]')?.textContent).toBe(zh['search.empty'])
+    })
+  })
+
+  it('fallback client BFS search does not mutate expanded folder state after clearing search', async () => {
+    const { container } = render(
+      <FilesPanel
+        sessionId={SID}
+        useSessions={sel => sel(sessionList('/tmp/proj'))}
+        listDir={listDirFake}
+        openFile={() => {}}
+        mentionFile={() => {}}
+        t={t}
+      />,
+    )
+    await screen.findByText('src')
+    // Initially `src` is collapsed so `index.ts` is not visible
+    expect(screen.queryByText('index.ts')).toBeNull()
+
+    const input = screen.getByPlaceholderText(en['search'])
+    fireEvent.change(input, { target: { value: 'index' } })
+    expect(await screen.findByText('src/index.ts')).toBeTruthy()
+
+    // Clearing search restores the tree with `src` still collapsed
+    fireEvent.change(input, { target: { value: '' } })
+    await screen.findByText('README.md')
+    const srcNode = container.querySelector('[data-item-path="src"]')
+    expect(srcNode?.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('index.ts')).toBeNull()
+  })
+
+  it('virtualizes large FileTree lists so mounted DOM rows stay bounded', () => {
+    const largeRoot = Array.from({ length: 1_000 }, (_, i) => {
+      const name = `file-${String(i).padStart(4, '0')}.ts`
+      return { name, path: name, kind: 'file' as const }
+    })
+    const { container } = render(
+      <FileTree
+        entries={largeRoot}
+        expanded={new Set()}
+        childrenByPath={{}}
+        onToggle={() => {}}
+        onOpenFile={() => {}}
+        onMention={() => {}}
+      />,
+    )
+    const mountedItems = container.querySelectorAll('[data-item-path]')
+    expect(mountedItems.length).toBeGreaterThan(0)
+    expect(mountedItems.length).toBeLessThan(100)
+    expect(screen.getByText('file-0000.ts')).toBeTruthy()
+    expect(screen.queryByText('file-0999.ts')).toBeNull()
   })
 })

@@ -632,13 +632,14 @@ async function deleteToTrash(cwd, relativePath) {
 }
 
 const { createWorkspaceSearcher } = require('./workspace-search');
-const { searchContent, cancelSearch } = createWorkspaceSearcher({
+const { searchFiles, searchContent, cancelSearch } = createWorkspaceSearcher({
   asCwd: (cwd) => authority().resolveAuthorizedCwd(cwd),
   authority,
   canonicalInside,
   entryRelativePath,
   looksBinary,
   matchGitIgnoredInProcess,
+  gitIgnoredSet,
 });
 
 module.exports = {
@@ -651,6 +652,7 @@ module.exports = {
   createDir,
   renamePath,
   deleteToTrash,
+  searchFiles,
   searchContent,
   cancelSearch,
   setWorkspaceAuthority,

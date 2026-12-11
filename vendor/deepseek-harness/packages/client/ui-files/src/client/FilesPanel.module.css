@@ -301,6 +301,13 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.searchTruncated {
+  margin: 0 4px 8px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
 .picker {
   display: flex;
   flex-direction: column;
