@@ -247,6 +247,86 @@ test('partial client/web rebuild preserves stages.host when client declarations 
   assert.match(hostDrifted[0], /build stages are stale:.*host/);
 });
 
+test('partial client/web rebuild preserves stages.host when client-phase modules/lib/index.js embeds a new commit hash', async (t) => {
+  const commitV1 = '4b399c3';
+  const commitV2 = '9e881a2';
+  const version = '0.9.9-test';
+  const envV1 = {
+    DSH_CLIENT_BUILD_PROFILE: 'official',
+    DSH_CLIENT_TITLE: 'Wisle',
+    DSH_CLIENT_COMMIT_HASH: commitV1,
+    DSH_CLIENT_VERSION: version,
+  };
+  const envV2 = { ...envV1, DSH_CLIENT_COMMIT_HASH: commitV2 };
+  const root = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': JSON.stringify({ name: 'deepseek-harness', version }),
+    'vendor/deepseek-harness/packages/client/modules/package.json': JSON.stringify({
+      name: '@deepseek-ai/dsh-client-modules',
+      main: 'lib/index.js',
+      exports: { './client': { default: './lib/client.js' } },
+    }),
+    'vendor/deepseek-harness/packages/client/modules/tsdown.config.ts':
+      "import { clientBundle } from '../tsdown.client.ts'\nexport default clientBundle(import.meta.dirname, ['lib/types/index.js'])\n",
+    'vendor/deepseek-harness/packages/client/modules/src/index.ts': 'export const commit = process.env.DSH_CLIENT_COMMIT_HASH;\n',
+    'vendor/deepseek-harness/packages/client/modules/lib/index.js': `export const commit = "${commitV1}";\n`,
+    'vendor/deepseek-harness/packages/client/modules/lib/client.js': `export const client = "${commitV1}";\n`,
+    'vendor/deepseek-harness/packages/client/modules/lib/tsconfig.tsbuildinfo': '{"v":1}\n',
+    'vendor/deepseek-harness/packages/client/file-upload/tsdown.config.ts':
+      "import { clientBundle } from '../tsdown.client.ts'\nexport default clientBundle(import.meta.dirname, ['lib/types/index.js'])\n",
+    'vendor/deepseek-harness/packages/client/file-upload/lib/index.js': 'export const upload = 1;\n',
+    'vendor/deepseek-harness/packages/client/file-upload/lib/typert.host.js': 'export const typert = 1;\n',
+    'vendor/deepseek-harness/packages/client/file-upload/lib/tsconfig.host.tsbuildinfo': '{"host":1}\n',
+    'vendor/deepseek-harness/packages/client/ui-brand-official/lib/assets/logo.png': 'png-v1',
+    'vendor/deepseek-harness/packages/subagent/subagent/src/index.ts': 'export const sub = "v1";\n',
+    'vendor/deepseek-harness/packages/subagent/subagent/lib/index.js': 'export const sub = "v1";\n',
+    'vendor/deepseek-harness/apps/web/dist/index.html': '<!doctype html><html></html>\n',
+    'vendor/deepseek-harness/.dsh-build/client-build-environment.json': JSON.stringify({ environment: envV1 }),
+  });
+  const harnessDir = join(root, 'vendor/deepseek-harness');
+  const prevCommit = process.env.DSH_CLIENT_COMMIT_HASH;
+  process.env.DSH_CLIENT_COMMIT_HASH = commitV1;
+  t.after(() => {
+    if (prevCommit === undefined) delete process.env.DSH_CLIENT_COMMIT_HASH;
+    else process.env.DSH_CLIENT_COMMIT_HASH = prevCommit;
+  });
+
+  const fullCreds = await buildStageCredentials(harnessDir, envV1, BUILD_STAGES);
+  await writeStageCredentials(harnessDir, fullCreds);
+  assert.deepEqual(await checkHarnessClientFreshness(root), []);
+
+  // Simulate CI cache restore (newer src mtime) + partial ['client', 'web'] rebuild for commitV2.
+  process.env.DSH_CLIENT_COMMIT_HASH = commitV2;
+  utimesSync(join(harnessDir, 'packages/client/modules/src/index.ts'), 1_800_000_000, 1_800_000_000);
+  writeFileSync(
+    join(harnessDir, '.dsh-build/client-build-environment.json'),
+    JSON.stringify({ environment: envV2 }),
+    'utf8',
+  );
+  writeFileSync(join(harnessDir, 'packages/client/modules/lib/index.js'), `export const commit = "${commitV2}";\n`, 'utf8');
+  writeFileSync(join(harnessDir, 'packages/client/modules/lib/client.js'), `export const client = "${commitV2}";\n`, 'utf8');
+  writeFileSync(join(harnessDir, 'packages/client/modules/lib/tsconfig.tsbuildinfo'), '{"v":2}\n', 'utf8');
+  writeFileSync(join(harnessDir, 'packages/client/file-upload/lib/index.js'), 'export const upload = 2;\n', 'utf8');
+  writeFileSync(join(harnessDir, 'packages/client/ui-brand-official/lib/assets/logo.png'), 'png-v2', 'utf8');
+
+  const partialCreds = await buildStageCredentials(harnessDir, envV2, ['client', 'web'], fullCreds);
+  assert.ok(partialCreds.stages.host, 'stages.host must be preserved across partial client/web rebuild');
+  await writeStageCredentials(harnessDir, partialCreds);
+  assert.deepEqual(await checkHarnessClientFreshness(root), []);
+
+  // Tampering with client-phase modules/lib/index.js must fail closed on client.
+  writeFileSync(join(harnessDir, 'packages/client/modules/lib/index.js'), 'export const commit = "tampered";\n', 'utf8');
+  const clientTampered = await checkHarnessClientFreshness(root);
+  assert.equal(clientTampered.length, 1);
+  assert.match(clientTampered[0], /build stages are stale: client/);
+  writeFileSync(join(harnessDir, 'packages/client/modules/lib/index.js'), `export const commit = "${commitV2}";\n`, 'utf8');
+
+  // Tampering with Host Typert output must fail closed on host.
+  writeFileSync(join(harnessDir, 'packages/client/file-upload/lib/typert.host.js'), 'export const typert = 999;\n', 'utf8');
+  const hostTampered = await checkHarnessClientFreshness(root);
+  assert.equal(hostTampered.length, 1);
+  assert.match(hostTampered[0], /build stages are stale: host/);
+});
+
 test('run-electron-builder enforces freshness for desktop packaging and skips only for launcher or --skip-freshness', () => {
   assert.equal(shouldCheckHarnessFreshness(['--mac', '--publish', 'never']), true);
   assert.equal(shouldCheckHarnessFreshness(['--win', '--publish', 'never']), true);
