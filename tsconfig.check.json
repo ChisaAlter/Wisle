@@ -37,6 +37,7 @@
     "src/host/**/*",
     "src/launcher/**/*",
     "scripts/**/*",
+    "tools/desktop-qa/**/*",
     "vendor/dsh-cloud/**/*",
     "vendor/dsh-deepseek-tools/**/*",
     "vendor/dsh-engineering-policy/**/*",

@@ -1,8 +1,9 @@
-const { app, BrowserView, BrowserWindow, nativeImage, screen } = require('electron');
+const { app, WebContentsView, BrowserWindow, nativeImage, screen } = require('electron');
 const { allowHangCallStacks, attachRendererRecovery } = require('./window-renderer-recovery');
 const { rendererFile, assetFile, preloadFile } = require('./paths');
 const { applyWindowsAppDetails } = require('./window-app-details');
-const { REMOTE_FEATURE_ENABLED } = require('./config');
+const { REMOTE_FEATURE_ENABLED, loadConfig } = require('./config');
+const { normalizeLocale } = require('../shared/shell-i18n');
 const { shellWindowChrome, attachIntegratedChrome, hideNativeMenu, prepareHarnessChrome, syncHarnessChrome, reassertHarnessChrome, currentTheme, markWindowTransparent, paintBackground, resetWindowMaterial } = require('./chrome');
 const { normalizeSettingsSection, buildSettingsSectionScript } = require('./settings-jump');
 const { buildMarketplaceScript } = require('./marketplace-jump');
@@ -340,7 +341,7 @@ function hideHarnessView(win, { keepPrewarmed = false, keepTransitionSeq = false
   harnessView = null;
   setHarnessView(null);
   try {
-    win?.removeBrowserView(view);
+    win?.contentView?.removeChildView(view);
   } catch {
     // already detached
   }
@@ -352,10 +353,7 @@ function layoutHarnessView(win) {
     return;
   }
   const bounds = win.getContentBounds();
-  // Let Electron's native C++ auto-resize track drag-resize frames with zero JS IPC lag,
-  // while layoutHarnessView calibrates bounds on initial mount and DPI/snap transitions.
   harnessView.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height });
-  harnessView.setAutoResize({ width: true, height: true });
   emitHarnessViewEvent('layout', win);
 }
 
@@ -377,13 +375,11 @@ async function revealHarnessView(win) {
     && !win.isDestroyed() && !view.webContents.isDestroyed();
   const mount = () => {
     harnessRevealed = true;
-    if (!win.getBrowserViews().includes(view)) {
-      win.addBrowserView(view);
+    if (!win.contentView.children.includes(view)) {
+      win.contentView.addChildView(view);
     }
     layoutHarnessView(win);
-    if (typeof win.setTopBrowserView === 'function') {
-      win.setTopBrowserView(view);
-    }
+    win.contentView.addChildView(view);
   };
   let cssKey;
   try {
@@ -505,11 +501,11 @@ function watchPluginBoot(view, win) {
 }
 
 /** @param {any} _win */
-function createHarnessBrowserView(_win) {
+function createHarnessView(_win) {
   const nativeDwmReady = !renderHints.softwareRenderer && windowsAcrylicSupported();
   const crystalReady = !renderHints.softwareRenderer && windowsCrystalSupported();
   const transparencyDisabled = (nativeDwmReady || crystalReady) && !readSystemTransparencyEnabled();
-  const view = new BrowserView({
+  const view = new WebContentsView({
     webPreferences: {
       preload: preloadFile(),
       additionalArguments: [
@@ -548,7 +544,7 @@ function scheduleHarnessPrewarm(win) {
     void renderHintsSettled().then(() => {
       if (gen !== prewarmGen || !win || win.isDestroyed() || getHarnessView() || prewarmedHarnessView || !isBootLoaded(win)) return;
       /** @type {any} */
-      const view = createHarnessBrowserView(win);
+      const view = createHarnessView(win);
       view._dshOwnerWin = win;
       prewarmedHarnessView = view;
     });
@@ -561,10 +557,11 @@ function bindHarnessWindowLifecycle(win) {
   if (win._dshHarnessResizeBound) return;
   win._dshHarnessResizeBound = true;
   const relayout = () => layoutHarnessView(win);
-  // setAutoResize({ width: true, height: true }) handles drag-resize frames natively in C++;
-  // keep explicit calibration only on discrete state/DPI transitions.
+  win.on('resize', relayout);
   win.on('maximize', relayout);
   win.on('unmaximize', relayout);
+  win.on('enter-full-screen', relayout);
+  win.on('leave-full-screen', relayout);
   // A cross-monitor drag finishes its DIP/DPI transition only when the move
   // completes; the last 'resize' can still read stale bounds, and a pure
   // scale-factor swap reports no size delta at all.
@@ -654,10 +651,10 @@ function ensureHarnessView(win) {
     if (prewarmTimer) { clearTimeout(prewarmTimer); prewarmTimer = null; }
   } else {
     disposePrewarmedHarnessView();
-    harnessView = createHarnessBrowserView(win);
+    harnessView = createHarnessView(win);
   }
   setHarnessView(harnessView);
-  win.addBrowserView(harnessView);
+  win.contentView.addChildView(harnessView);
   harnessView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
   allowHangCallStacks(harnessView.webContents.session);
   emitHarnessViewEvent('created', harnessView, win);
@@ -690,13 +687,24 @@ function ensureHarnessView(win) {
   return harnessView;
 }
 
+function currentLocale() {
+  try {
+    return normalizeLocale(loadConfig()?.locale);
+  } catch {
+    return 'zh';
+  }
+}
+
 function showBoot(options = {}) {
   const win = createMainWindow(options);
   hideHarnessView(win);
   const seq = viewTransitionSeq;
   paintBackground(win, currentTheme().bg);
   try { win.webContents.setBackgroundThrottling?.(false); } catch { /* ignore */ }
-  const loaded = isBootLoaded(win) ? Promise.resolve() : win.loadFile(rendererFile('boot.html'));
+  const locale = typeof currentLocale === 'function' ? currentLocale() : 'zh';
+  const loaded = isBootLoaded(win)
+    ? Promise.resolve()
+    : win.loadFile(rendererFile('boot.html'), { query: { locale } });
   return loaded.then(() => {
     if (seq === viewTransitionSeq && !win.isDestroyed() && !getHarnessView() && isBootLoaded(win)) scheduleHarnessPrewarm(win);
   });
@@ -710,7 +718,10 @@ function showHarness(baseUrl, options = {}) {
   const win = createMainWindow(options);
   hideHarnessView(win, { keepPrewarmed: true });
   const seq = viewTransitionSeq;
-  const bootReady = isBootLoaded(win) ? Promise.resolve() : win.loadFile(rendererFile('boot.html'));
+  const locale = typeof currentLocale === 'function' ? currentLocale() : 'zh';
+  const bootReady = isBootLoaded(win)
+    ? Promise.resolve()
+    : win.loadFile(rendererFile('boot.html'), { query: { locale } });
   return bootReady.then(async () => {
     await renderHintsSettled();
     if (seq !== viewTransitionSeq || win.isDestroyed()) throw pluginBootCancelled();
@@ -860,7 +871,7 @@ function showLauncher({ activate = true } = {}) {
   const ready = isLauncherLoaded(win) && !win._dshLauncherLoad
     ? Promise.resolve()
     : (win._dshLauncherLoad ||= Promise.resolve(win.loadFile(rendererFile('launcher.html'), {
-      query: { dark: isDark ? '1' : '0' },
+      query: { dark: isDark ? '1' : '0', locale: typeof currentLocale === 'function' ? currentLocale() : 'zh' },
     })).then(() => {
       win._dshLauncherLoad = null;
       if (win.isDestroyed()) {

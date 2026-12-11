@@ -31,6 +31,7 @@ const NODE_CJS_FILES = [
   'src/main-launcher/**/*.{js,cjs}',
   'src/renderer/**/*.cjs',
   'scripts/**/*.{js,cjs}',
+  'tools/desktop-qa/**/*.js',
   'tools/**/*.cjs',
   'vendor/dsh-remote/**/*.cjs',
   'dsh-acp/**/*.cjs',
@@ -347,6 +348,25 @@ export default [
     plugins: { whaleisle },
     rules: { 'whaleisle/ipc-channel-contract': 'error' },
   },
+  // Unauthorized sender rejections must reuse unauthorizedError() from
+  // src/main/ipc-register.js instead of hand-rolling ERR_DSH_IPC_SENDER objects.
+  {
+    files: CHECKED_FILES,
+    ignores: [
+      'src/main/ipc-register.js',
+      'src/main/ipc-authorization.js',
+      '**/*.test.{js,mjs,cjs}',
+      'src/renderer/**/*.child.cjs',
+    ],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/no-manual-ipc-sender-error': 'error' },
+  },
+  // Contract invoke rows must declare errorMode and must not use pass-through validators.
+  {
+    files: ['src/shared/ipc-contract.js', 'src/shared/ipc-validators.js'],
+    plugins: { whaleisle },
+    rules: { 'whaleisle/no-passthrough-ipc-validator': 'error' },
+  },
   {
     files: [
       'src/renderer/**/*.{js,mjs,cjs}',
@@ -485,6 +505,7 @@ export default [
       'src/**/*.test.{js,mjs,cjs}',
       'scripts/**/*.test.{js,mjs,cjs}',
       'mobile/web/**/*.test.{js,mjs,cjs}',
+      'tools/desktop-qa/**/*.test.{js,mjs,cjs}',
     ],
     plugins: { whaleisle },
     rules: { 'whaleisle/no-bare-error-assert': 'error' },

@@ -285,13 +285,6 @@
     "src/main/app-ready.js": {
       "runAppReady": 22
     },
-    "src/main/appendix-a-qa.js": {
-      "runAppendixAQa": 22,
-      "runAppendixExtras": 78
-    },
-    "src/main/composer-official-qa.js": {
-      "runComposerOfficialQa": 70
-    },
     "src/main/config.js": {
       "normalizeRendererConfigPatch": 25,
       "readConfigLayers": 24
@@ -395,26 +388,12 @@
     "src/main/project-environment.js": {
       "createProjectEnvironment/prepareWorkspace": 27
     },
-    "src/main/release-ui-walk.js": {
-      "runReleaseUiWalk": 262
-    },
-    "src/main/remote-gate-qa.js": {
-      "runRemoteGateQa": 62
-    },
-    "src/main/shell-p0-qa.js": {
-      "runRecoveryQa": 26,
-      "runShellP0Qa": 59
-    },
     "src/main/shortcuts-protocol.mjs": {
       "bindingIssue": 35,
       "parseShortcutDefinitions": 24
     },
     "src/main/shortcuts.js": {
       "createShortcutService/attachInput/beforeInput": 59
-    },
-    "src/main/smoke/index.js": {
-      "createSmokeRunner/keepRemotePhoneHost": 32,
-      "createSmokeRunner/runSmoke": 128
     },
     "src/main/smoke/welcome-presentation.js": {
       "assertWelcomePresentation": 23
@@ -538,57 +517,6 @@
     "tools/remote-web-qa/run-ops.mjs": {
       "main": 88
     },
-    "vendor/dsh-cloud/client-src/CloudAccountSection.js": {
-      "BillingSummaryPanel": 73,
-      "BillingSummaryPanel/handleMachineSizeChange": 27,
-      "BillingSummaryPanel/handleRedeem": 33,
-      "BillingSummaryPanel/loadBilling": 21,
-      "DeepSeekAccountCard": 38,
-      "DeviceStatusBanner": 26,
-      "WisleAccountCard": 70
-    },
-    "vendor/dsh-cloud/client-src/CloudAccountSignedOut.js": {
-      "CloudServerDialog": 41
-    },
-    "vendor/dsh-cloud/client-src/CloudLauncher.js": {
-      "createCloudLauncher/CloudLauncher": 23,
-      "createCloudLauncher/CloudLauncher/handleSelect": 23,
-      "createCloudNotices/CloudNotices": 26,
-      "resolveLauncherConnectionStatus": 39
-    },
-    "vendor/dsh-cloud/client-src/HybridExecutionUi.js": {
-      "SessionTransferModal": 23,
-      "createCloudSessionController/runExportBundle": 25,
-      "createCloudSessionController/runImportBundle": 29,
-      "createCloudSessionOverlayHost/CloudSessionOverlayHost": 25,
-      "createHeroTargetSelector/HeroTargetSelector": 29,
-      "createHeroTargetSelector/HeroTargetSelector/buildHeroMenuItems": 32,
-      "createHeroTargetSelector/HeroTargetSelector/handleOpenFolder": 33,
-      "createHeroTargetSelector/HeroTargetSelector/handleSelect": 31,
-      "createHeroTargetSelector/HeroTargetSelector/rebindTargetSession": 24,
-      "createSessionHandoffActions/CloudSessionHeaderActions": 22,
-      "extractActualSessionMeta": 46,
-      "matchesTargetSession": 22,
-      "needsTargetSessionRebind": 27,
-      "resolveConversationEnvironment": 41,
-      "resolveHeroEnvironment": 25
-    },
-    "vendor/dsh-cloud/client-src/ModelSyncExtras.js": {
-      "createModelSyncExtras/ModelSyncExtras": 22
-    },
-    "vendor/dsh-cloud/client-src/cloud-store-normalize.js": {
-      "mergeCloudState": 25,
-      "normalizeSubscriptionSummary": 21,
-      "resolveIdentityPatch": 28
-    },
-    "vendor/dsh-cloud/client-src/cloud-store.js": {
-      "createCloudStore/getBillingSummary": 21,
-      "createCloudStore/refreshDetails": 24,
-      "createCloudStore/runBridgeCall": 24
-    },
-    "vendor/dsh-cloud/client-src/deepseek-account-store.js": {
-      "createDeepSeekAccountStore/syncFromAccountUi": 24
-    },
     "vendor/dsh-deepseek-tools/lib/api.js": {
       "wavChunks": 29
     },
@@ -642,7 +570,6 @@
     "scripts/lib/desktop-perf-worker.cjs": 856,
     "scripts/measure-desktop-lifecycle.mjs": 2019,
     "scripts/profile-import-scan.mjs": 1768,
-    "src/main/appendix-a-qa.js": 875,
     "src/main/data-import.js": 2052,
     "src/main/desktop-live2d.js": 1438,
     "src/main/dsh.js": 1357,
@@ -653,16 +580,11 @@
     "src/main/pet-growth.js": 867,
     "src/main/preview-guest-preload.js": 1162,
     "src/main/pty.js": 894,
-    "src/main/release-ui-walk.js": 1814,
-    "src/main/smoke/index.js": 1012,
     "src/main/update.js": 1128,
     "src/main/wallpaper-catalog.js": 816,
     "src/main/window.js": 964,
     "tools/mobile-web-qa/fake-daemon-client.mjs": 1365,
     "tools/mobile-web-qa/run-live.mjs": 1069,
-    "vendor/dsh-cloud/client-src/CloudAccountSection.js": 1607,
-    "vendor/dsh-cloud/client-src/HybridExecutionUi.js": 1831,
-    "vendor/dsh-cloud/client-src/cloud-store.js": 968,
     "vendor/dsh-project/lib/service.js": 980,
     "vendor/dsh-remote/lib/index.js": 2377,
     "vendor/dsh-whale/lib/index.js": 928
