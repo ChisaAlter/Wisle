@@ -1767,23 +1767,34 @@ button.ftNameBtn[aria-expanded] { cursor: pointer; }
 .skeletonTitle,
 .skeletonBars > span,
 .skeletonBlock {
+  position: relative;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);
+}
+.skeletonTitle::after,
+.skeletonBars > span::after,
+.skeletonBlock::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent) 0%,
-    color-mix(in srgb, var(--dsw-alias-label-primary) 13%, transparent) 50%,
-    color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent) 100%
+    transparent 0%,
+    color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent) 50%,
+    transparent 100%
   );
-  background-size: 200% 100%;
   animation: dsl-skeleton 1.4s ease-in-out infinite;
+  pointer-events: none;
 }
 @keyframes dsl-skeleton {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .skeletonTitle,
-  .skeletonBars > span,
-  .skeletonBlock { animation: none; }
+  .skeletonTitle::after,
+  .skeletonBars > span::after,
+  .skeletonBlock::after { animation: none; opacity: 0; }
 }
 
 /* ---------- staggered reveal ---------- */
