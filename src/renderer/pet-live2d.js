@@ -146,6 +146,9 @@ async function mount() {
       }
       requestFrame();
     }
+    if (chatOpen || (chatFeedbackEl && !chatFeedbackEl.hidden)) {
+      syncChatPos();
+    }
   }));
   // While click-through, no DOM mouse events reach this page — the main
   // process polls the real cursor and pushes window-local positions through
@@ -203,7 +206,7 @@ async function mount() {
     powerPaused = nextPaused;
     if (powerPaused) {
       if (pauseTimers) { pauseTimers(); }
-    } else if (resumeLoop) {
+    } else if (document.hidden !== true && resumeLoop) {
       resumeLoop();
     }
   }));
@@ -356,13 +359,7 @@ async function mount() {
       // come, feed run — and stills, which swing her visible box around a
       // fixed drawPos) — the main process needs the CURRENT screen rect for
       // hover hit-testing, throttled to ~10Hz.
-      const bb = petBodyBounds();
-      const bk = `${bb.x | 0},${bb.y | 0},${bb.right | 0},${bb.bottom | 0}`;
-      if (bk !== loop._bk) {
-        loop._bk = bk;
-        reportRoam();
-      }
-      if (chatOpen) { syncChatPos(); }
+      syncBodyBoundsIfChanged(loop);
       rigT = now / 1000;
       stepPose();
       if (hasEngine) {
@@ -392,6 +389,21 @@ async function mount() {
   };
   renderLoopActive = true;
   scheduleLoop(performance.now());
+}
+
+/**
+ * Sync roam hit-rect and open chat position only when the pet's body bounds change.
+ * @param {any} tracker
+ */
+function syncBodyBoundsIfChanged(tracker) {
+  const bb = petBodyBounds();
+  const bk = `${bb.x | 0},${bb.y | 0},${bb.right | 0},${bb.bottom | 0}`;
+  if (bk === tracker._bk) { return; }
+  tracker._bk = bk;
+  reportRoam();
+  if (chatOpen || (chatFeedbackEl && !chatFeedbackEl.hidden)) {
+    syncChatPos();
+  }
 }
 
 // Diagnostics surface for scripts/measure-whale-cdp.mjs. Everything here is
