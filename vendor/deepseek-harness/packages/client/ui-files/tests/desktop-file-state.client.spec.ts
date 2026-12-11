@@ -224,4 +224,30 @@ describe('DesktopFileState', () => {
     expect(state.closeRequest.getSnapshot()?.path).toBe('second/a.ts')
     expect(state.read(otherSession)?.draft).toBe('other draft')
   })
+
+  it('migrates drafts on renameAddress / renamePrefix and clears drafts on deleteAddress / deletePrefix', () => {
+    const state = new DesktopFileState()
+    const fileA = 'dsh-resource://file/session/sess-1/src/a.ts'
+    const fileB = 'dsh-resource://file/session/sess-1/src/sub/b.ts'
+    const renamedA = 'dsh-resource://file/session/sess-1/src/renamed.ts'
+    state.write(fileA, { text: 'a', draft: 'a-dirty' })
+    state.write(fileB, { text: 'b', draft: 'b-dirty' })
+
+    state.renameAddress(fileA, renamedA)
+    expect(state.read(fileA)).toBeUndefined()
+    expect(state.read(renamedA)).toEqual({ text: 'a', draft: 'a-dirty' })
+
+    state.renamePrefix(
+      'dsh-resource://file/session/sess-1/src/sub',
+      'dsh-resource://file/session/sess-1/src/nested',
+    )
+    expect(state.read(fileB)).toBeUndefined()
+    expect(state.read('dsh-resource://file/session/sess-1/src/nested/b.ts')).toEqual({ text: 'b', draft: 'b-dirty' })
+
+    state.deleteAddress(renamedA)
+    expect(state.read(renamedA)).toBeUndefined()
+
+    state.deletePrefix('dsh-resource://file/session/sess-1/src/nested')
+    expect(state.read('dsh-resource://file/session/sess-1/src/nested/b.ts')).toBeUndefined()
+  })
 })

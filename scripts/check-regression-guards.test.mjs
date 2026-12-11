@@ -2,10 +2,36 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collect } from './check-regression-guards.mjs';
+import { collect, collectWithSummary } from './check-regression-guards.mjs';
 import { makeFixture } from './lib/fixture.mjs';
+
+const VALID_PIN_JSON = JSON.stringify({
+  repo: 'https://github.com/deepseek-ai/deepseek-harness.git',
+  ref: 'v0.2.3-alpha.2',
+  sha: '1111111111111111111111111111111111111111',
+  npm: '0.2.3-alpha.2',
+}, null, 2);
+
+function makeHandForksModule(markerToken = 'HAND_WRITTEN_MARKER_V1') {
+  return [
+    "const fs = require('node:fs');",
+    "const path = require('node:path');",
+    'const DESKTOP_PACKAGES = [{ dir: "packages/a", name: "@test/a" }];',
+    'const COMPOSITION_ROWS = [{ file: "cordis.patch.yml", id: "a", name: "@test/a" }];',
+    `const FORK_FILE_MARKERS = [{ file: "packages/a/index.ts", includes: [${JSON.stringify(markerToken)}] }];`,
+    'function assertDesktopForks(vendorRoot, npmVersion) {',
+    '  const pkg = JSON.parse(fs.readFileSync(path.join(vendorRoot, "package.json"), "utf8"));',
+    '  if (pkg.version !== npmVersion) throw new Error(`version mismatch: ${pkg.version} !== ${npmVersion}`);',
+    '  const body = fs.readFileSync(path.join(vendorRoot, "packages/a/index.ts"), "utf8");',
+    `  if (!body.includes(${JSON.stringify(markerToken)})) throw new Error('missing active marker ${markerToken}');`,
+    '  return { desktopPackages: DESKTOP_PACKAGES.length, compositionRows: COMPOSITION_ROWS.length, forkMarkers: FORK_FILE_MARKERS.length, npmVersion };',
+    '}',
+    'module.exports = { DESKTOP_PACKAGES, COMPOSITION_ROWS, FORK_FILE_MARKERS, assertDesktopForks };',
+  ].join('\n');
+}
 
 test('compliant regression-guard layout passes cleanly', (t) => {
   const root = makeFixture(t, {
@@ -20,15 +46,19 @@ test('compliant regression-guard layout passes cleanly', (t) => {
     'docs/features/README.md': '# Features\n\n- [window](window.md)\n',
     'docs/features/window.md': '# Window\n',
     'docs/features/_template.md': '# Template\n',
-    'src/shared/harness-desktop-forks.js': [
-      'module.exports = {',
-      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
-      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
-      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
-      '};',
-    ].join('\n'),
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'vendor/deepseek-harness/packages/a/index.ts': 'export const ok = "HAND_WRITTEN_MARKER_V1";\n',
+    'src/shared/harness-desktop-forks.js': makeHandForksModule(),
   });
-  assert.deepEqual(collect(root), []);
+  const { violations, forkStats } = collectWithSummary(root);
+  assert.deepEqual(violations, []);
+  assert.deepEqual(forkStats, {
+    desktopPackages: 1,
+    compositionRows: 1,
+    forkMarkers: 1,
+    npmVersion: '0.2.3-alpha.2',
+  });
 });
 
 test('untested custom ESLint rule fails', (t) => {
@@ -82,6 +112,118 @@ test('unindexed feature card, invalid feature index target, and empty fork marke
   assert.match(noIndexOut, /docs\/features\/new-unindexed\.md: active feature card requires docs\/features\/README\.md index/);
 });
 
+test('vendor fork guard calls assertDesktopForks with trimmed npm, reports fork errors, and rejects missing/empty npm', (t) => {
+  const localRequire = createRequire(import.meta.url);
+  const basePin = JSON.parse(VALID_PIN_JSON);
+  const stubForks = (body) => [
+    'const calls = [];',
+    'module.exports = {',
+    '  calls,',
+    "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+    "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+    "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+    `  assertDesktopForks(vendorRoot, npmVersion) { ${body} },`,
+    '};',
+  ].join('\n');
+
+  const okRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': JSON.stringify({ ...basePin, npm: ' 0.2.3-alpha.2 ' }),
+    'src/shared/harness-desktop-forks.js': stubForks('calls.push([vendorRoot, npmVersion]);'),
+  });
+  assert.deepEqual(collect(okRoot), []);
+  const okMod = localRequire(join(okRoot, 'src/shared/harness-desktop-forks.js'));
+  assert.deepEqual(okMod.calls, [[join(okRoot, 'vendor/deepseek-harness'), '0.2.3-alpha.2']]);
+
+  const throwingRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'src/shared/harness-desktop-forks.js': stubForks('throw new Error("fork marker drifted");'),
+  });
+  assert.match(
+    collect(throwingRoot).join('\n'),
+    /src\/shared\/harness-desktop-forks\.js: fork marker drifted/,
+  );
+
+  for (const [label, meta, expectedPattern] of [
+    [
+      'missing npm with legacy npmVersion',
+      JSON.stringify({ repo: basePin.repo, ref: basePin.ref, sha: basePin.sha, npmVersion: '0.2.3-alpha.2' }),
+      /pin has extra keys: npmVersion|pin is missing npm/,
+    ],
+    [
+      'empty npm',
+      JSON.stringify({ ...basePin, npm: '' }),
+      /pin npm must be a non-empty string/,
+    ],
+    [
+      'whitespace npm',
+      JSON.stringify({ ...basePin, npm: '   ' }),
+      /pin npm must be a non-empty string/,
+    ],
+  ]) {
+    const badMetaRoot = makeFixture(t, {
+      'vendor/deepseek-harness/package.json': '{}\n',
+      'vendor/harness-upstream.json': meta,
+      'src/shared/harness-desktop-forks.js': stubForks('calls.push([vendorRoot, npmVersion]);'),
+    });
+    assert.match(
+      collect(badMetaRoot).join('\n'),
+      expectedPattern,
+      label,
+    );
+    const badMetaMod = localRequire(join(badMetaRoot, 'src/shared/harness-desktop-forks.js'));
+    assert.deepEqual(badMetaMod.calls, [], `${label} must not invoke assertDesktopForks`);
+  }
+
+  const invalidJsonRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{}\n',
+    'vendor/harness-upstream.json': '{not-json\n',
+    'src/shared/harness-desktop-forks.js': stubForks('calls.push([vendorRoot, npmVersion]);'),
+  });
+  assert.match(
+    collect(invalidJsonRoot).join('\n'),
+    /src\/shared\/harness-desktop-forks\.js: pin is not JSON/,
+  );
+  const invalidJsonMod = localRequire(join(invalidJsonRoot, 'src/shared/harness-desktop-forks.js'));
+  assert.deepEqual(invalidJsonMod.calls, [], 'invalid JSON must not invoke assertDesktopForks');
+});
+
+test('fork marker guard rejects empty or omitted token lists while allowing excludes-only entries', (t) => {
+  const excludesOnly = makeFixture(t, {
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'a', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', excludes: ['forbidden'] }],",
+      '  assertDesktopForks: () => ({}),',
+      '};',
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(excludesOnly), []);
+
+  const emptyMarkers = makeFixture(t, {
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'a', id: 'a', name: 'a' }],",
+      '  FORK_FILE_MARKERS: [',
+      "    { file: 'packages/a/index.ts', includes: [] },",
+      "    { file: 'packages/b/index.ts' },",
+      '  ],',
+      '  assertDesktopForks: () => ({}),',
+      '};',
+    ].join('\n'),
+  });
+  const out = collect(emptyMarkers).join('\n');
+  assert.match(out, /fork marker entry for "packages\/a\/index\.ts" must define at least one include or exclude token/);
+  assert.match(out, /fork marker entry for "packages\/b\/index\.ts" must define at least one include or exclude token/);
+});
+
 test('design invariants guard blocks boot token leaks, parallel palette, fw 650, backdrop animation, and custom scrollbars', (t) => {
   const clean = makeFixture(t, {
     'src/renderer/boot.css': '.x { color: var(--boot-fg); }\n',
@@ -124,12 +266,12 @@ test('retired HTTP RemoteGateway guard rejects resurrected files, legacy URL, an
 
 test('AGENTS.md ratchet and root shims reject bloat, missing root AGENTS.md, missing shims, non-pointer overrides, and pruned rules/skills', (t) => {
   const root = makeFixture(t, {
-    'AGENTS.md': 'x'.repeat(260),
+    'AGENTS.md': 'x'.repeat(520),
     'CLAUDE.md': '# Custom extra prose\n',
     'GEMINI.md': '@AGENTS.md\n',
   });
   const out = collect(root).join('\n');
-  assert.match(out, /AGENTS\.md: root AGENTS\.md \(\d+ B\) exceeds 256 B ratchet limit/);
+  assert.match(out, /AGENTS\.md: root AGENTS\.md \(\d+ B\) exceeds 512 B ratchet limit/);
   assert.match(out, /CLAUDE\.md: root agent shim must remain "@AGENTS\.md"/);
   assert.doesNotMatch(out, /GEMINI\.md/);
 
@@ -224,6 +366,7 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     'scripts/check-regression-guards.mjs': readFileSync(join(scriptsDir, 'check-regression-guards.mjs'), 'utf8'),
     'scripts/verify-md-links.mjs': readFileSync(join(scriptsDir, 'verify-md-links.mjs'), 'utf8'),
     'scripts/lib/gate.mjs': readFileSync(join(scriptsDir, 'lib/gate.mjs'), 'utf8'),
+    'scripts/lib/layer-boundary-cycles.mjs': readFileSync(join(scriptsDir, 'lib/layer-boundary-cycles.mjs'), 'utf8'),
     'scripts/lib/node-version.mjs': readFileSync(join(scriptsDir, 'lib/node-version.mjs'), 'utf8'),
     '.nvmrc': '24.22.3\n',
     'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
@@ -236,4 +379,167 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     encoding: 'utf8',
   });
   assert.match(out, /check-regression-guards: ok/);
+});
+
+test('cross-layer cycle detector flags synthetic cross-layer SCCs while allowing intra-layer cycles', (t) => {
+  const crossCycle = makeFixture(t, {
+    'src/launcher/a.js': "const b = require('../main/b');\nmodule.exports = { b };\n",
+    'src/main/b.js': "const c = require('./c');\nmodule.exports = { c };\n",
+    'src/main/c.js': "const a = require('../launcher/a');\nmodule.exports = { a };\n",
+  });
+  const crossOut = collect(crossCycle).join('\n');
+  assert.match(crossOut, /cross-layer dependency cycle across \[src\/launcher, src\/main\]/);
+
+  const intraCycle = makeFixture(t, {
+    'src/main/a.js': "const b = require('./b');\nmodule.exports = { b };\n",
+    'src/main/b.js': "const a = require('./a');\nmodule.exports = { a };\n",
+  });
+  assert.deepEqual(collect(intraCycle), []);
+
+  const commentOnly = makeFixture(t, {
+    'src/launcher/a.js': "const b = require('../main/b');\nmodule.exports = { b };\n",
+    'src/main/b.js': "/** @typedef {import('../launcher/a')} A */\nmodule.exports = {};\n",
+  });
+  assert.deepEqual(collect(commentOnly), []);
+});
+
+test('layer-boundary ratchet guard rejects stale baseline entries and accepts live ones', (t) => {
+  const valid = makeFixture(t, {
+    'src/launcher/a.js': "const b = require('../main/b');\nmodule.exports = { b };\n",
+    'src/main/b.js': 'module.exports = {};\n',
+    'scripts/layer-boundary-baseline.json': JSON.stringify({
+      allowedEdges: { 'src/launcher/a.js': ['src/main/b.js'] },
+    }),
+  });
+  assert.deepEqual(collect(valid), []);
+
+  const stale = makeFixture(t, {
+    'src/launcher/a.js': 'module.exports = {};\n',
+    'src/main/b.js': 'module.exports = {};\n',
+    'scripts/layer-boundary-baseline.json': JSON.stringify({
+      allowedEdges: {
+        'src/launcher/a.js': ['src/main/b.js'],
+        'src/main/deleted.js': ['src/launcher/a.js'],
+      },
+    }),
+  });
+  const staleOut = collect(stale).join('\n');
+  assert.match(staleOut, /stale layer-boundary allowlist entry "src\/launcher\/a\.js -> src\/main\/b\.js"/);
+  assert.match(staleOut, /stale layer-boundary allowlist entry "src\/main\/deleted\.js -> src\/launcher\/a\.js"/);
+});
+
+test('fork verification fails closed when pin field is broken, prerequisites are missing, or an active marker is deleted', (t) => {
+  const scriptsDir = dirname(fileURLToPath(import.meta.url));
+  const scriptPath = join(scriptsDir, 'check-regression-guards.mjs');
+
+  // 1. Corrupt pin field name (`npm` -> `npmVersion`) must fail both collect() and CLI exit code.
+  const badPinRoot = makeFixture(t, {
+    'vendor/harness-upstream.json': JSON.stringify({
+      repo: 'https://github.com/deepseek-ai/deepseek-harness.git',
+      ref: 'v0.2.3-alpha.2',
+      sha: '1111111111111111111111111111111111111111',
+      npmVersion: '0.2.3-alpha.2',
+    }),
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'vendor/deepseek-harness/packages/a/index.ts': 'export const ok = "HAND_WRITTEN_MARKER_V1";\n',
+    'src/shared/harness-desktop-forks.js': makeHandForksModule(),
+  });
+  assert.match(collect(badPinRoot).join('\n'), /pin has extra keys: npmVersion|pin is missing npm/);
+  assert.throws(
+    () => execFileSync(process.execPath, [scriptPath, '--root', badPinRoot], { encoding: 'utf8', stdio: 'pipe' }),
+    (err) => err && err.status !== 0,
+  );
+
+  // 2. Deleting an active marker in the vendored file must fail both collect() and CLI exit code.
+  const missingMarkerRoot = makeFixture(t, {
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'vendor/deepseek-harness/packages/a/index.ts': 'export const ok = "DELETED";\n',
+    'src/shared/harness-desktop-forks.js': makeHandForksModule(),
+  });
+  assert.match(collect(missingMarkerRoot).join('\n'), /missing active marker HAND_WRITTEN_MARKER_V1/);
+  assert.throws(
+    () => execFileSync(process.execPath, [scriptPath, '--root', missingMarkerRoot], { encoding: 'utf8', stdio: 'pipe' }),
+    (err) => err && err.status !== 0,
+  );
+
+  // 3. Missing vendor/harness-upstream.json, vendor/deepseek-harness/package.json, or assertDesktopForks must NOT silently skip.
+  const missingPrereqsRoot = makeFixture(t, {
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: '@test/a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: '@test/a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['x'] }],",
+      '};',
+    ].join('\n'),
+  });
+  const prereqOut = collect(missingPrereqsRoot).join('\n');
+  assert.match(prereqOut, /vendor\/deepseek-harness\/package\.json: missing pinned vendor harness package\.json/);
+  assert.match(prereqOut, /vendor\/harness-upstream\.json: missing vendor\/harness-upstream\.json pin/);
+  assert.match(prereqOut, /assertDesktopForks must be exported as a function/);
+
+  // 4. Official repo missing harness-desktop-forks.js must fail closed.
+  const officialMissingForks = makeFixture(t, {
+    'package.json': '{"name":"deepseek-harness-desktop"}\n',
+    'AGENTS.md': '# Wisle\n',
+    'CLAUDE.md': '@AGENTS.md\n',
+    'GEMINI.md': '@AGENTS.md\n',
+  });
+  assert.match(collect(officialMissingForks).join('\n'), /missing harness-desktop-forks\.js/);
+
+  // 5. Healthy hand-written fixture prints explicit verified counts via CLI.
+  const healthyRoot = makeFixture(t, {
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'vendor/deepseek-harness/packages/a/index.ts': 'export const ok = "HAND_WRITTEN_MARKER_V1";\n',
+    'src/shared/harness-desktop-forks.js': makeHandForksModule(),
+  });
+  const cliOut = execFileSync(process.execPath, [scriptPath, '--root', healthyRoot], { encoding: 'utf8' });
+  assert.match(cliOut, /verified 1 desktop packages, 1 composition rows, 1 fork markers \(pin 0\.2\.3-alpha\.2\)/);
+  assert.match(cliOut, /check-regression-guards: ok/);
+});
+
+test('malformed harness-desktop-forks.js does not abort subsequent guards, rejects non-array includes/excludes, and handles null DESKTOP_PACKAGES', (t) => {
+  // 1. Syntax error in harness-desktop-forks.js is reported as violation without blocking later guards.
+  const syntaxErrRoot = makeFixture(t, {
+    'src/shared/harness-desktop-forks.js': 'module.exports = { BROKEN SYNTAX (\n',
+    'src/renderer/launcher.css': '.bad { color: var(--boot-accent); }\n',
+  });
+  const syntaxOut = collect(syntaxErrRoot).join('\n');
+  assert.match(syntaxOut, /failed to load harness-desktop-forks\.js/);
+  assert.match(syntaxOut, /launcher\.css: forbidden --boot-\* token/);
+
+  // 2. Non-array includes/excludes fail cleanly instead of iterating string characters or throwing TypeError.
+  const nonArrayTokensRoot = makeFixture(t, {
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'vendor/deepseek-harness/packages/a/index.ts': 'export const ok = "s";\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: '@test/a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: '@test/a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: 'str', excludes: 123 }],",
+      '  assertDesktopForks: () => ({ desktopPackages: 1, compositionRows: 1, forkMarkers: 1 }),',
+      '};',
+    ].join('\n'),
+  });
+  const nonArrayOut = collect(nonArrayTokensRoot).join('\n');
+  assert.match(nonArrayOut, /includes must be an array/);
+  assert.match(nonArrayOut, /excludes must be an array/);
+
+  // 3. DESKTOP_PACKAGES: null reports violation and returns cleanly without TypeError in verifyVendorForks.
+  const nullPkgsRoot = makeFixture(t, {
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      '  DESKTOP_PACKAGES: null,',
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: '@test/a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['ok'] }],",
+      '  assertDesktopForks: () => ({}),',
+      '};',
+    ].join('\n'),
+  });
+  const nullPkgsOut = collect(nullPkgsRoot).join('\n');
+  assert.match(nullPkgsOut, /DESKTOP_PACKAGES must not be empty/);
 });

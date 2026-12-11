@@ -32,6 +32,39 @@ function approvalResolvedId(frame) {
   return typeof payload.approvalId === 'string' ? payload.approvalId : '';
 }
 
+/** @param {any} frame */
+function questionFromMux(frame) {
+  const { rpcId, payload } = muxPayload(frame);
+  if (!rpcId || payload?.type !== 'question/requested') return null;
+  const requestId = typeof payload.requestId === 'string' && payload.requestId
+    ? payload.requestId
+    : (typeof payload.id === 'string' ? payload.id : '');
+  const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : '';
+  if (!requestId || !sessionId) return null;
+  const questions = Array.isArray(payload.questions) ? payload.questions : [];
+  const first = questions[0] && typeof questions[0] === 'object' ? questions[0] : null;
+  const prompt = (typeof first?.header === 'string' && first.header.trim())
+    || (typeof first?.question === 'string' && first.question.trim())
+    || '需要回答问题';
+  return {
+    rpcId,
+    sessionId,
+    requestId,
+    callId: typeof payload.callId === 'string' ? payload.callId : '',
+    title: prompt,
+    questions,
+    host: true,
+  };
+}
+
+/** @param {any} frame */
+function questionResolvedId(frame) {
+  const { payload } = muxPayload(frame);
+  if (payload?.type !== 'question/resolved') return '';
+  if (typeof payload.requestId === 'string' && payload.requestId) return payload.requestId;
+  return typeof payload.id === 'string' ? payload.id : '';
+}
+
 function runningFromMux(frame) {
   const { payload } = muxPayload(frame);
   if (payload?.type !== 'host/session-status' && payload?.type !== 'session/running') return null;
@@ -39,9 +72,48 @@ function runningFromMux(frame) {
   return payload.running;
 }
 
-function muxEventShouldApply(payload) {
-  if (!payload || payload.type !== 'session/event') return false;
-  return payload.event?.type !== 'assistant/chunk';
+/** @param {any} event */
+function isStreamingChunkEvent(event) {
+  return event?.type === 'assistant/chunk';
 }
 
-export { approvalFromMux, approvalResolvedId, muxEventShouldApply, muxPayload, runningFromMux };
+function muxEventShouldApply(payload) {
+  if (!payload || payload.type !== 'session/event') return false;
+  return Boolean(payload.event && typeof payload.event.type === 'string');
+}
+
+const LIVE_MUX_STALL_MS = 6000;
+
+/**
+ * Fallback polling predicate for `startLiveFollow`. Polls immediately when
+ * approvals or outbox entries need confirmation, when no live mux subscription
+ * is active, or when live mux frames have been absent/stalled; skips polling
+ * while live mux frames are actively streaming.
+ */
+function shouldPollLiveHistory({
+  now = Date.now(),
+  lastLiveMuxAt = 0,
+  running = false,
+  hasPendingApprovals = false,
+  hasOutbox = false,
+  hasMuxSubscription = false,
+  stallMs = LIVE_MUX_STALL_MS,
+} = {}) {
+  if (!running && !hasPendingApprovals && !hasOutbox) return false;
+  if (hasPendingApprovals || hasOutbox) return true;
+  if (!hasMuxSubscription) return true;
+  if (!lastLiveMuxAt) return true;
+  return now - lastLiveMuxAt >= stallMs;
+}
+
+export {
+  approvalFromMux,
+  approvalResolvedId,
+  isStreamingChunkEvent,
+  muxEventShouldApply,
+  muxPayload,
+  questionFromMux,
+  questionResolvedId,
+  runningFromMux,
+  shouldPollLiveHistory,
+};

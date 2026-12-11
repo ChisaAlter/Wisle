@@ -19,6 +19,57 @@
   padding: 8px 8px 0 12px;
 }
 
+.hintBar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 28px;
+  margin-top: 6px;
+  padding: 4px 12px;
+  border-block: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.hintList {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.hintItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.hintKey {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsh-panel-bg, var(--dsw-alias-bg-base));
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--ds-font-family-code);
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.hintCounter {
+  margin-left: auto;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
 .scope {
   padding: 2px 8px;
   border: 0.5px solid var(--dsw-alias-border-l2);
@@ -146,6 +197,12 @@
 }
 
 .action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--dsw-target-size-min);
+  min-height: var(--dsw-target-size-min);
   margin-left: 4px;
   padding: 0 8px;
   border: none;
@@ -165,6 +222,12 @@
 }
 
 .hunkAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: var(--dsw-target-size-min);
+  min-height: var(--dsw-target-size-min);
   padding: 1px 6px;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);

@@ -8,7 +8,7 @@
  * tool reports 'desktop-unavailable' instead of pretending.
  */
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { internalSecret } from '../../dsh-shared/lib/internal-secret.mjs';
+import { internalSecret } from 'dsh-shared/internal-secret';
 import { genericOutput, trimTo } from './shared.js';
 import {
   ABORTED_TEXT,
@@ -53,7 +53,7 @@ function unavailable() {
 function combineSignal(timeoutMs, signal) {
   const timeout = AbortSignal.timeout(timeoutMs);
   if (!signal) return timeout;
-  return typeof AbortSignal.any === 'function' ? AbortSignal.any([timeout, signal]) : signal;
+  return AbortSignal.any([timeout, signal]);
 }
 
 /**

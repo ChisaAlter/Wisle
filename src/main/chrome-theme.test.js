@@ -20,9 +20,12 @@ function stubModule(id, exports) {
   return { filename, previous };
 }
 
-function loadChrome({ mainWindow = null, launcherWindow = null } = {}) {
+function loadChrome({ mainWindow = null, launcherWindow = null, screen: screenOverrides = null } = {}) {
   const ipcListeners = new Map();
   const ipcHandlers = new Map();
+  const defaultScreen = {
+    getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1707, height: 920 } }),
+  };
   const restoreEntries = [
     stubModule('electron', {
       BrowserWindow: { getAllWindows: () => [], fromWebContents: (wc) => wc.owner },
@@ -31,20 +34,23 @@ function loadChrome({ mainWindow = null, launcherWindow = null } = {}) {
         handle(channel, handler) { ipcHandlers.set(channel, handler); },
       },
       nativeTheme: { shouldUseDarkColors: false, on() {}, off() {} },
-      screen: {
-        getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1707, height: 920 } }),
-      },
+      screen: screenOverrides ? { ...defaultScreen, ...screenOverrides } : defaultScreen,
     }),
     stubModule('./config', { loadConfig: () => ({}) }),
-    stubModule('./window', {
+    stubModule('./window-registry', {
       getMainWindow: () => mainWindow,
       getLauncherWindow: () => launcherWindow,
+      getHarnessView: () => null,
       getHarnessWebContents: (win) => win?.harnessWc || null,
       getHarnessOrigin: () => 'http://127.0.0.1:3080',
+      emitThemeChange: () => {},
     }),
   ];
+  const authPath = require.resolve('./ipc-authorization');
   const previousChrome = require.cache[chromePath];
+  const previousAuth = require.cache[authPath];
   delete require.cache[chromePath];
+  delete require.cache[authPath];
   const chrome = require('./chrome');
   return {
     chrome,
@@ -52,7 +58,9 @@ function loadChrome({ mainWindow = null, launcherWindow = null } = {}) {
     ipcHandlers,
     restore() {
       delete require.cache[chromePath];
+      delete require.cache[authPath];
       if (previousChrome) require.cache[chromePath] = previousChrome;
+      if (previousAuth) require.cache[authPath] = previousAuth;
       for (const { filename, previous } of restoreEntries) {
         if (previous) require.cache[filename] = previous;
         else delete require.cache[filename];
@@ -326,6 +334,103 @@ test('syncHarnessChrome stops retrying once the view leaves the harness origin',
     assert.equal(calls, 1, 'a non-harness retry target must abort the retry loop');
   } finally {
     restore();
+  }
+});
+
+test('restorableNormalBounds clamps or centers _dshNormalBounds when its original display is removed from screen.getAllDisplays()', () => {
+  const activeWorkArea = { x: 0, y: 0, width: 1707, height: 920 };
+  const { chrome, restore } = loadChrome({
+    screen: {
+      getAllDisplays: () => [{ workArea: activeWorkArea }],
+      getPrimaryDisplay: () => ({ workArea: activeWorkArea }),
+      getDisplayMatching: () => ({ workArea: activeWorkArea }),
+    },
+  });
+  try {
+    // Off-screen normal bounds from an unplugged external monitor clamp into the remaining active display
+    const win = {
+      _dshNormalBounds: { x: 2400, y: 80, width: 1200, height: 700 },
+      getBounds: () => ({ x: 0, y: 0, width: 1707, height: 920 }),
+    };
+    assert.deepEqual(chrome.restorableNormalBounds(win), {
+      x: 1707 - 1200,
+      y: 80,
+      width: 1200,
+      height: 700,
+    });
+
+    // Off-screen normal bounds larger than the remaining display fall back to centered DEFAULT_NORMAL_SIZE
+    win._dshNormalBounds = { x: 2400, y: 80, width: 2560, height: 1440 };
+    assert.deepEqual(chrome.restorableNormalBounds(win), {
+      x: Math.round((1707 - 1440) / 2),
+      y: 0,
+      width: 1440,
+      height: 920,
+    });
+
+    // Invalid normal bounds fall back to centered DEFAULT_NORMAL_SIZE
+    win._dshNormalBounds = { x: Number.NaN, y: 0, width: 0, height: -100 };
+    assert.deepEqual(chrome.restorableNormalBounds(win), {
+      x: Math.round((1707 - 1440) / 2),
+      y: 0,
+      width: 1440,
+      height: 920,
+    });
+  } finally {
+    restore();
+  }
+});
+
+test('syncMaximizedState preserves _dshNormalBounds during minimize, hide, fullscreen, and destroyed transitions', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { configurable: true, value: 'darwin' });
+  const win = chromeTestWindow();
+  let currentBounds = { x: 80, y: 60, width: 1200, height: 760 };
+  let destroyed = false;
+  win.getBounds = () => ({ ...currentBounds });
+  win.isDestroyed = () => destroyed;
+  const { chrome, restore } = loadChrome({ mainWindow: win });
+  try {
+    chrome.markWindowTransparent(win);
+    chrome.attachIntegratedChrome(win);
+    assert.deepEqual(win._dshNormalBounds, { x: 80, y: 60, width: 1200, height: 760 });
+
+    // Minimize with bogus OS minimized bounds must NOT overwrite _dshNormalBounds
+    win.minimized = true;
+    currentBounds = { x: -32000, y: -32000, width: 160, height: 28 };
+    win.emit('moved');
+    win.emit('resize');
+    assert.deepEqual(win._dshNormalBounds, { x: 80, y: 60, width: 1200, height: 760 });
+
+    // Hidden window must NOT overwrite _dshNormalBounds
+    win.minimized = false;
+    win.visible = false;
+    currentBounds = { x: 0, y: 0, width: 400, height: 300 };
+    win.emit('moved');
+    win.emit('resize');
+    assert.deepEqual(win._dshNormalBounds, { x: 80, y: 60, width: 1200, height: 760 });
+
+    // Fullscreen window must NOT overwrite _dshNormalBounds
+    win.visible = true;
+    win.fullscreen = true;
+    currentBounds = { x: 0, y: 0, width: 1707, height: 960 };
+    win.emit('resize');
+    assert.deepEqual(win._dshNormalBounds, { x: 80, y: 60, width: 1200, height: 760 });
+
+    // Normal visible window updates _dshNormalBounds
+    win.fullscreen = false;
+    currentBounds = { x: 120, y: 90, width: 1100, height: 720 };
+    win.emit('moved');
+    assert.deepEqual(win._dshNormalBounds, { x: 120, y: 90, width: 1100, height: 720 });
+
+    // Destroyed window skips saving _dshNormalBounds
+    destroyed = true;
+    currentBounds = { x: 0, y: 0, width: 100, height: 100 };
+    win.emit('resize');
+    assert.deepEqual(win._dshNormalBounds, { x: 120, y: 90, width: 1100, height: 720 });
+  } finally {
+    restore();
+    Object.defineProperty(process, 'platform', platform);
   }
 });
 

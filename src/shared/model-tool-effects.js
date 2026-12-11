@@ -170,6 +170,7 @@ const TOOLS = Object.freeze({
   projects_add_task: { level: 'local', confirm: false, reason: '在项目内登记新任务及依赖，不直接执行外部命令。' },
   projects_update_task: { level: 'local', confirm: false, reason: '更新任务描述、备注、依赖、路由或验收状态。' },
   projects_memory: { level: 'local', confirm: false, reason: '读写或整理项目专属共享记忆目录内的主题文件。' },
+  projects_artifacts: { level: 'local', confirm: false, reason: '列出项目资料库产物或为当前任务登记交付物路径。' },
   projects_dispatch: { level: 'harness-governed', confirm: false, reason: '派发或续跑 Project 子任务；子会话的 shell/fs 由 Harness 沙箱与审批管理。' },
 
   // ---------- dsh-deepseek-tools ----------
@@ -212,6 +213,8 @@ const TOOLS = Object.freeze({
 
   // ---------- src/host ----------
   install_dsh_plugin: { level: 'code', confirm: 'endpoint', reason: '安装在本机运行的插件代码；/install 端点弹桌面确认。' },
+  desktop_terminal_list: { level: 'read', confirm: false, reason: '只读列出当前已授权工作区内活跃的集成终端会话元数据与最近退出码。' },
+  desktop_terminal_read: { level: 'read', confirm: false, reason: '只读读取单个活跃集成终端会话的脱敏命令记录与输出尾部，不向 PTY 写入任何字节。' },
 
   // ---------- dsh-im ----------
   dsh_im_return_file: {
@@ -292,6 +295,8 @@ const ENDPOINTS = Object.freeze({
   'POST /desktop/html-preview': { level: 'local', confirm: false, reason: '本地渲染 HTML 预览截图。' },
   'POST /desktop/cloud-credentials': { level: 'read', confirm: false, reason: '模式 A 宿主按需向主进程解析云端同步凭据引用与短期访问令牌（严禁返回刷新令牌）。' },
   'POST /desktop/cloud-status': { level: 'read', confirm: false, reason: '查询桌面端 Wisle Cloud 当前登录状态、空间与设备标识。' },
+  'GET /desktop/terminal/list': { level: 'read', confirm: false, reason: '只读列出已授权工作区内活跃集成终端会话的元数据（不含原始句柄，已脱敏）。' },
+  'POST /desktop/terminal/read': { level: 'read', confirm: false, reason: '只读读取已授权工作区内单个活跃集成终端的最近命令块与脱敏输出尾部。' },
 });
 
 // New Orca-ported Bots native tools (registered in dsh-whale's bots runtime).

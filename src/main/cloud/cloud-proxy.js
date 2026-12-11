@@ -1,120 +1,34 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const http = require('node:http');
 const https = require('node:https');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const { readBodyLimited } = require('../../shared/secret');
-const { createCloudError, errorCodeOf, errorMessageOf, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
+const { createCloudError, errorCodeOf, errorMessageOf, normalizeServerOrigin } = require('./crypto-envelope');
+const {
+  isLoopbackAddress,
+  isAllowedProxyHost,
+  resolveLoopbackCorsOrigin,
+  authenticateAndParseProxyTarget,
+  buildCorsHeaders,
+  buildUpstreamHeaders,
+  buildClientResponseHeaders,
+  buildClientUpgradeResponse,
+} = require('./cloud-proxy-security');
 
 const DEFAULT_MAX_PROXY_BODY_BYTES = 16 * 1024 * 1024;
-const PROXY_PREFIX = '/cloud-proxy/';
-const STRIPPED_REQUEST_HEADERS = new Set([
-  'host',
-  'connection',
-  'keep-alive',
-  'transfer-encoding',
-  'content-length',
-  'cookie',
-  'authorization',
-  'origin',
-  'referer',
-]);
-const STRIPPED_RESPONSE_HEADERS = new Set([
-  'set-cookie',
-  'set-cookie2',
-  'www-authenticate',
-  'authorization',
-  'connection',
-  'keep-alive',
-  'transfer-encoding',
-  'content-encoding',
-  'content-length',
-  'access-control-allow-origin',
-  'access-control-allow-credentials',
-  'access-control-allow-headers',
-  'access-control-allow-methods',
-]);
+/** @type {Set<string>} */
+const activeProxyOrigins = new Set();
 
 /**
- * Verify TCP peer is loopback (`127.0.0.1` or `::1` or IPv4-mapped `::ffff:127.0.0.1`).
- * @param {string | undefined} remoteAddress
- * @returns {boolean}
+ * Return all currently listening loopback cloud proxy origins (`http://127.0.0.1:<port>`).
+ * Used by `guest-network-policy.js` to block guest webviews from reaching the cloud proxy.
+ * @returns {string[]}
  */
-function isLoopbackAddress(remoteAddress) {
-  return remoteAddress === '127.0.0.1'
-    || remoteAddress === '::1'
-    || remoteAddress === '::ffff:127.0.0.1';
-}
-
-/**
- * Determine safe loopback CORS `Access-Control-Allow-Origin` value if the request
- * comes from the desktop Harness loopback renderer.
- * @param {string | undefined} originHeader
- * @param {string | null} allowedOrigin
- * @returns {string | null}
- */
-function resolveLoopbackCorsOrigin(originHeader, allowedOrigin) {
-  if (typeof originHeader !== 'string' || !originHeader.trim()) return null;
-  if (allowedOrigin) {
-    try {
-      const normalized = new URL(originHeader).origin;
-      return normalized === new URL(allowedOrigin).origin ? normalized : null;
-    } catch {
-      return null;
-    }
-  }
-  try {
-    const parsed = new URL(originHeader);
-    const isLoopbackHost = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]';
-    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && isLoopbackHost) {
-      return parsed.origin;
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-
-/**
- * Parse `/cloud-proxy/<spaceId>/<upstreamPathAndQuery>` strictly rejecting path traversal.
- * @param {string | undefined} rawUrl
- * @returns {{ spaceId: string, upstreamPath: string } | null}
- */
-function parseProxyTarget(rawUrl) {
-  if (typeof rawUrl !== 'string' || !rawUrl.startsWith(PROXY_PREFIX)) return null;
-  const qIndex = rawUrl.indexOf('?');
-  const pathOnly = qIndex >= 0 ? rawUrl.slice(0, qIndex) : rawUrl;
-  const query = qIndex >= 0 ? rawUrl.slice(qIndex) : '';
-  const rest = pathOnly.slice(PROXY_PREFIX.length);
-  const slashIdx = rest.indexOf('/');
-  if (slashIdx <= 0) return null;
-  const rawSpaceId = rest.slice(0, slashIdx);
-  const rawUpstreamPath = rest.slice(slashIdx);
-
-  let spaceId;
-  try {
-    spaceId = normalizeNonEmptyId(decodeURIComponent(rawSpaceId), 'spaceId', 256);
-  } catch {
-    return null;
-  }
-  if (/[/\\]/.test(spaceId) || spaceId === '.' || spaceId === '..') return null;
-
-  const segments = rawUpstreamPath.split('/').filter(Boolean);
-  for (const seg of segments) {
-    let decoded = seg;
-    try {
-      decoded = decodeURIComponent(seg);
-    } catch {
-      return null;
-    }
-    if (decoded === '.' || decoded === '..' || decoded.includes('/') || decoded.includes('\\')) {
-      return null;
-    }
-  }
-  const normalizedPath = segments.length > 0 ? `/${segments.join('/')}` : '/';
-  return {
-    spaceId,
-    upstreamPath: `${normalizedPath}${query}`,
-  };
+function getActiveCloudProxyOrigins() {
+  return [...activeProxyOrigins];
 }
 
 /**
@@ -138,57 +52,39 @@ function sendJsonError(res, statusCode, code, message, extraHeaders) {
 }
 
 /**
- * Build loopback CORS headers for a validated request origin.
- * @param {string | null} corsOrigin
- * @returns {Record<string, string>}
+ * Cancel an unread upstream response body stream without propagating teardown errors.
+ * @param {Response | null} upstreamRes
  */
-function buildCorsHeaders(corsOrigin) {
-  if (!corsOrigin) return {};
-  return {
-    'Access-Control-Allow-Origin': corsOrigin,
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Accept, X-Request-Id, X-Wisle-Space-Id',
-    'Access-Control-Max-Age': '600',
-    Vary: 'Origin',
-  };
+async function cancelResponseBody(upstreamRes) {
+  if (!upstreamRes || !upstreamRes.body) return;
+  await upstreamRes.body.cancel().catch(() => { /* best-effort discard of unread or already-locked upstream stream */ });
 }
 
 /**
- * Copy safe request headers while stripping cookies/auth/hop-by-hop headers and
- * injecting the main-process Wisle Bearer JWT + `X-Wisle-Space-Id`.
- * @param {import('http').IncomingMessage} req
- * @param {string} accessToken
- * @param {string} spaceId
- * @returns {Record<string, string>}
- */
-function buildUpstreamHeaders(req, accessToken, spaceId) {
-  /** @type {Record<string, string>} */
-  const out = {};
-  for (const [key, value] of Object.entries(req.headers || {})) {
-    const lower = key.toLowerCase();
-    if (STRIPPED_REQUEST_HEADERS.has(lower)) continue;
-    if (typeof value === 'string') out[key] = value;
-    else if (Array.isArray(value)) out[key] = value.join(', ');
-  }
-  out.authorization = `Bearer ${accessToken}`;
-  out['x-wisle-space-id'] = spaceId;
-  return out;
-}
-
-/**
- * Copy safe upstream response headers while hiding auth/cookie headers from renderer.
- * @param {Headers} upstreamHeaders
+ * Write filtered response headers and stream `upstreamRes.body` to `res` with backpressure.
+ * @param {Response} upstreamRes
+ * @param {import('http').ServerResponse} res
+ * @param {string} method
  * @param {Record<string, string>} corsHeaders
- * @returns {Record<string, string>}
  */
-function buildClientResponseHeaders(upstreamHeaders, corsHeaders) {
-  /** @type {Record<string, string>} */
-  const out = { ...corsHeaders, 'Cache-Control': 'no-store' };
-  upstreamHeaders.forEach((value, key) => {
-    if (STRIPPED_RESPONSE_HEADERS.has(key.toLowerCase())) return;
-    out[key] = value;
-  });
-  return out;
+async function streamUpstreamResponse(upstreamRes, res, method, corsHeaders) {
+  const clientHeaders = buildClientResponseHeaders(upstreamRes.headers, corsHeaders);
+  res.writeHead(upstreamRes.status, clientHeaders);
+  const contentType = upstreamRes.headers.get('content-type') || '';
+  if (contentType.toLowerCase().includes('text/event-stream')) {
+    res.flushHeaders();
+  }
+  const hasNoBody = !upstreamRes.body
+    || method === 'HEAD'
+    || upstreamRes.status === 204
+    || upstreamRes.status === 304;
+  if (hasNoBody) {
+    await cancelResponseBody(upstreamRes);
+    res.end();
+    return;
+  }
+  const bodyStream = /** @type {import('node:stream/web').ReadableStream} */ (/** @type {unknown} */ (upstreamRes.body));
+  await pipeline(Readable.fromWeb(bodyStream), res);
 }
 
 /**
@@ -207,29 +103,6 @@ function writeUpgradeRejection(socket, statusCode, reasonPhrase) {
   } else {
     socket.destroy();
   }
-}
-
-/**
- * Serialize safe HTTP 101 Switching Protocols response headers without leaking auth/cookies.
- * @param {import('node:http').IncomingHttpHeaders} upstreamHeaders
- * @returns {string}
- */
-function buildClientUpgradeResponse(upstreamHeaders) {
-  const lines = [
-    'HTTP/1.1 101 Switching Protocols',
-    'Upgrade: websocket',
-    'Connection: Upgrade',
-  ];
-  for (const [key, value] of Object.entries(upstreamHeaders || {})) {
-    const lower = key.toLowerCase();
-    if (lower === 'upgrade' || STRIPPED_RESPONSE_HEADERS.has(lower)) continue;
-    const values = Array.isArray(value) ? value : (typeof value === 'string' ? [value] : []);
-    for (const item of values) {
-      const clean = String(item).replace(/[\r\n]+/g, ' ');
-      lines.push(`${key}: ${clean}`);
-    }
-  }
-  return `${lines.join('\r\n')}\r\n\r\n`;
 }
 
 /**
@@ -266,26 +139,35 @@ function bridgeUpgradedSockets(clientSocket, upstreamSocket, clientHead, upstrea
 }
 
 /**
- * Validate loopback peer, optional Origin, upgrade header, and target path before async auth lookup.
+ * Validate loopback peer, exact Host header, Origin, upgrade header, per-boot proxy token,
+ * and target path before async auth lookup.
  * @param {import('node:http').IncomingMessage} req
  * @param {{ getAllowedOrigin?: () => string | null }} options
+ * @param {number} boundPort
+ * @param {string} proxyToken
  * @returns {{ ok: true, target: { spaceId: string, upstreamPath: string } } | { ok: false, status: number, reason: string }}
  */
-function validateProxyUpgradeTarget(req, options) {
+function validateProxyUpgradeTarget(req, options, boundPort, proxyToken) {
   if (!isLoopbackAddress(req.socket?.remoteAddress)) {
     return { ok: false, status: 403, reason: 'Forbidden' };
   }
+  if (!isAllowedProxyHost(req.headers?.host, boundPort)) {
+    return { ok: false, status: 403, reason: 'Forbidden' };
+  }
   const allowedOrigin = typeof options.getAllowedOrigin === 'function' ? options.getAllowedOrigin() : null;
+  const hasAllowedOrigin = typeof allowedOrigin === 'string' && allowedOrigin.trim().length > 0;
   const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
-  if (rawOrigin !== undefined && !resolveLoopbackCorsOrigin(rawOrigin, allowedOrigin)) {
+  if ((hasAllowedOrigin || rawOrigin !== undefined) && !resolveLoopbackCorsOrigin(rawOrigin, allowedOrigin)) {
     return { ok: false, status: 403, reason: 'Forbidden' };
   }
   if (String(req.headers.upgrade || '').toLowerCase() !== 'websocket') {
     return { ok: false, status: 400, reason: 'Bad Request' };
   }
-  const target = parseProxyTarget(req.url);
-  if (!target) return { ok: false, status: 404, reason: 'Not Found' };
-  return { ok: true, target };
+  const parsed = authenticateAndParseProxyTarget(req, proxyToken);
+  if (!parsed.ok) {
+    return { ok: false, status: parsed.status, reason: parsed.reason };
+  }
+  return { ok: true, target: parsed.target };
 }
 
 /**
@@ -496,10 +378,14 @@ function createCloudProxyServer(options) {
     return fresh;
   }
 
+  const proxyToken = crypto.randomBytes(32).toString('hex');
   /** @type {http.Server | null} */
   let server = null;
   /** @type {string | null} */
   let baseUrl = null;
+  let boundPort = 0;
+  /** @type {string | null} */
+  let boundOrigin = null;
 
   /**
    * Read optional HTTP request body within size bounds, writing 4xx on failure.
@@ -547,6 +433,16 @@ function createCloudProxyServer(options) {
       return;
     }
 
+    if (res.destroyed || res.writableEnded) return;
+
+    const abortController = new AbortController();
+    const onClientClose = () => {
+      if (!res.writableFinished) {
+        abortController.abort();
+      }
+    };
+    res.once('close', onClientClose);
+
     const targetUrl = new URL(target.upstreamPath, upstreamOrigin).toString();
     const sendUpstream = async (/** @type {string} */ token, /** @type {string} */ origin) => {
       const url = origin === upstreamOrigin ? targetUrl : new URL(target.upstreamPath, origin).toString();
@@ -556,29 +452,36 @@ function createCloudProxyServer(options) {
         headers: upstreamHeaders,
         body: bodyOutcome.body ? /** @type {BodyInit} */ (/** @type {unknown} */ (bodyOutcome.body)) : undefined,
         redirect: 'manual',
+        signal: abortController.signal,
       });
     };
+    /** @type {Response | null} */
+    let upstreamRes = null;
     try {
-      let upstreamRes = await sendUpstream(session.accessToken, upstreamOrigin);
-      let respBuf = Buffer.from(await upstreamRes.arrayBuffer());
+      upstreamRes = await sendUpstream(session.accessToken, upstreamOrigin);
       if (upstreamRes.status === 401 && typeof options.refreshAfterUnauthorized === 'function') {
         const refreshed = await options.refreshAfterUnauthorized(session.accessToken, session.sessionEpoch);
         if (refreshed) {
+          await cancelResponseBody(upstreamRes);
+          upstreamRes = null;
           if (!isSameProxySession(refreshed, session) || !isSameProxySession(options.getSession(), session)) {
             sendJsonError(res, 409, 'CLOUD_SESSION_CHANGED', 'Cloud session changed during proxy retry', corsHeaders);
             return;
           }
           const retryOrigin = normalizeServerOrigin(refreshed.serverOrigin);
           upstreamRes = await sendUpstream(refreshed.accessToken, retryOrigin);
-          respBuf = Buffer.from(await upstreamRes.arrayBuffer());
         }
       }
-      const clientHeaders = buildClientResponseHeaders(upstreamRes.headers, corsHeaders);
-      clientHeaders['Content-Length'] = String(respBuf.byteLength);
-      res.writeHead(upstreamRes.status, clientHeaders);
-      res.end(respBuf);
+      await streamUpstreamResponse(upstreamRes, res, method, corsHeaders);
     } catch {
-      sendJsonError(res, 502, 'PROXY_UPSTREAM_ERROR', 'Failed to reach configured cloud server', corsHeaders);
+      await cancelResponseBody(upstreamRes);
+      if (res.headersSent || abortController.signal.aborted || res.destroyed) {
+        if (!res.destroyed) res.destroy();
+      } else {
+        sendJsonError(res, 502, 'PROXY_UPSTREAM_ERROR', 'Failed to reach configured cloud server', corsHeaders);
+      }
+    } finally {
+      res.off('close', onClientClose);
     }
   }
 
@@ -591,10 +494,15 @@ function createCloudProxyServer(options) {
       sendJsonError(res, 403, 'FORBIDDEN', 'Loopback access only', {});
       return;
     }
+    if (!isAllowedProxyHost(req.headers?.host, boundPort)) {
+      sendJsonError(res, 403, 'HOST_NOT_ALLOWED', 'Host header is not authorized for local cloud proxy', {});
+      return;
+    }
     const allowedOrigin = typeof options.getAllowedOrigin === 'function' ? options.getAllowedOrigin() : null;
+    const hasAllowedOrigin = typeof allowedOrigin === 'string' && allowedOrigin.trim().length > 0;
     const rawOrigin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
     const corsOrigin = resolveLoopbackCorsOrigin(rawOrigin, allowedOrigin);
-    if (rawOrigin && !corsOrigin) {
+    if ((hasAllowedOrigin || rawOrigin !== undefined) && !corsOrigin) {
       sendJsonError(res, 403, 'CORS_ORIGIN_DENIED', 'Origin is not authorized for local cloud proxy', {});
       return;
     }
@@ -606,11 +514,12 @@ function createCloudProxyServer(options) {
       return;
     }
 
-    const parsedTarget = parseProxyTarget(req.url);
-    if (!parsedTarget) {
-      sendJsonError(res, 404, 'PROXY_ROUTE_NOT_FOUND', 'Expected /cloud-proxy/<spaceId>/*', corsHeaders);
+    const authTarget = authenticateAndParseProxyTarget(req, proxyToken);
+    if (!authTarget.ok) {
+      sendJsonError(res, authTarget.status, authTarget.code, authTarget.message, corsHeaders);
       return;
     }
+    const parsedTarget = authTarget.target;
 
     let session;
     try {
@@ -660,7 +569,7 @@ function createCloudProxyServer(options) {
    * @param {Buffer} head
    */
   async function handleUpgrade(req, socket, head) {
-    const validatedTarget = validateProxyUpgradeTarget(req, options);
+    const validatedTarget = validateProxyUpgradeTarget(req, options, boundPort, proxyToken);
     if (!validatedTarget.ok) {
       writeUpgradeRejection(socket, validatedTarget.status, validatedTarget.reason);
       return;
@@ -737,7 +646,10 @@ function createCloudProxyServer(options) {
       throw createCloudError('PROXY_START_FAILED', 'Failed to bind loopback cloud proxy listener');
     }
     server = srv;
-    baseUrl = `http://127.0.0.1:${addr.port}/cloud-proxy`;
+    boundPort = addr.port;
+    boundOrigin = `http://127.0.0.1:${addr.port}`;
+    activeProxyOrigins.add(boundOrigin);
+    baseUrl = `${boundOrigin}/cloud-proxy/${proxyToken}`;
     return baseUrl;
   }
 
@@ -769,6 +681,11 @@ function createCloudProxyServer(options) {
     }
     server = null;
     baseUrl = null;
+    boundPort = 0;
+    if (boundOrigin) {
+      activeProxyOrigins.delete(boundOrigin);
+      boundOrigin = null;
+    }
     for (const sock of rawUpgradeSockets) {
       if (!sock.destroyed) sock.destroy();
     }
@@ -783,4 +700,9 @@ function createCloudProxyServer(options) {
   return { start, stop, getBaseUrl: () => baseUrl, isRunning: () => server !== null };
 }
 
-module.exports = { createCloudProxyServer, bridgeUpgradedSockets };
+module.exports = {
+  createCloudProxyServer,
+  bridgeUpgradedSockets,
+  resolveLoopbackCorsOrigin,
+  getActiveCloudProxyOrigins,
+};

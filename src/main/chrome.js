@@ -6,6 +6,13 @@ const { resolveTheme, officialShellBackground, windowBackgroundForShell } = requ
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
 const { createRegisterIpc } = require('./ipc-register');
+const { isLoopbackHttpUrl } = require('./local-url');
+const {
+  getMainWindow,
+  getHarnessView,
+  getHarnessWebContents,
+  emitThemeChange,
+} = require('./window-registry');
 const { enableNativeWindowMotion, hasNativeWindowMotion, isNativeWindowMaximized, toggleNativeMaximize } = require('./native-window-motion');
 const {
   windowsAcrylicSupported,
@@ -17,6 +24,12 @@ const {
   applyWindowMaterial,
   resetWindowMaterial,
 } = require('./window-material');
+const {
+  canCaptureNormalBounds,
+  clampRectToDisplays,
+  isRectVisibleOnDisplays,
+  isValidRect,
+} = require('./window-geometry-guard');
 
 const TITLEBAR_HEIGHT = 44;
 // The inject script builds its window controls through window.whaleDom; the
@@ -157,22 +170,16 @@ function hideNativeMenu(win) {
 }
 
 function isHarnessUrl(url) {
-  const { isLoopbackHttpUrl } = require('./local-url');
   return isLoopbackHttpUrl(url);
 }
 
 /** @param {any} win */
 function getOwnedHarnessView(win) {
-  try {
-    const windowMod = require('./window');
-    const owner = typeof windowMod.getMainWindow === 'function' ? windowMod.getMainWindow() : null;
-    if (win && owner && win !== owner) return null;
-    const view = typeof windowMod.getHarnessView === 'function' ? windowMod.getHarnessView() : null;
-    if (!view || view.webContents?.isDestroyed?.()) return null;
-    return view;
-  } catch {
-    return null;
-  }
+  const owner = getMainWindow();
+  if (win && owner && win !== owner) return null;
+  const view = getHarnessView();
+  if (!view || view.webContents?.isDestroyed?.()) return null;
+  return view;
 }
 
 function paintBackground(win, color) {
@@ -202,7 +209,6 @@ function authorizedRole(event, roles) {
 
 function windowFromEvent(event, role) {
   if (role === IPC_ROLES.HARNESS) {
-    const { getMainWindow } = require('./window');
     return getMainWindow();
   }
   return BrowserWindow.fromWebContents(event.sender);
@@ -246,10 +252,22 @@ const DEFAULT_NORMAL_SIZE = { width: 1440, height: 920 };
  */
 function restorableNormalBounds(win) {
   const bounds = win.getBounds();
-  const area = screen.getDisplayMatching(bounds).workArea;
+  const area = screen.getDisplayMatching?.(bounds)?.workArea
+    || screen.getPrimaryDisplay?.()?.workArea
+    || { x: 0, y: 0, width: DEFAULT_NORMAL_SIZE.width, height: DEFAULT_NORMAL_SIZE.height };
   const normal = win._dshNormalBounds;
-  if (normal && !coversWorkArea(normal, area)) {
-    return normal;
+  if (isValidRect(normal)) {
+    if (isRectVisibleOnDisplays(normal, screen)) {
+      const normalArea = screen.getDisplayMatching?.(normal)?.workArea || area;
+      if (!coversWorkArea(normal, normalArea)) {
+        return normal;
+      }
+    } else {
+      const clamped = clampRectToDisplays(normal, screen, { fallbackWorkArea: area });
+      if (clamped && !coversWorkArea(clamped, area)) {
+        return clamped;
+      }
+    }
   }
   const width = Math.min(DEFAULT_NORMAL_SIZE.width, area.width);
   const height = Math.min(DEFAULT_NORMAL_SIZE.height, area.height);
@@ -277,14 +295,9 @@ function sendWindowState(win) {
   if (!win.webContents.isDestroyed()) {
     win.webContents.send('shell:window-state', payload);
   }
-  try {
-    const { getHarnessWebContents } = require('./window');
-    const harnessWc = getHarnessWebContents(win);
-    if (harnessWc && !harnessWc.isDestroyed()) {
-      harnessWc.send('shell:window-state', payload);
-    }
-  } catch {
-    // window module is still loading
+  const harnessWc = getHarnessWebContents(win);
+  if (harnessWc && !harnessWc.isDestroyed()) {
+    harnessWc.send('shell:window-state', payload);
   }
 }
 
@@ -473,9 +486,7 @@ function prepareHarnessChrome(win) {
 
 function applyAppTheme() {
   const theme = currentTheme();
-  const { getHarnessWebContents } = require('./window');
-  require('./desktop-pet').getDesktopPet()?.setTheme(theme);
-  require('./magpie-window').syncMagpieTheme?.(theme);
+  emitThemeChange(theme);
   for (const win of BrowserWindow.getAllWindows()) {
     const harnessWc = getHarnessWebContents(win);
     if (harnessWc && isHarnessUrl(harnessWc.getURL())) {
@@ -548,14 +559,19 @@ function attachIntegratedChrome(win, options = {}) {
   win._dshNormalBounds = win.getBounds();
   let lastMaximized = null;
   const syncMaximizedState = () => {
-    if (!transparentWindows.has(win)) return;
+    if (win.isDestroyed() || !transparentWindows.has(win)) {
+      return;
+    }
     const maximized = isEffectivelyMaximized(win);
     if (maximized !== lastMaximized) {
       lastMaximized = maximized;
       sendWindowState(win);
     }
-    if (!maximized) {
-      win._dshNormalBounds = win.getBounds();
+    if (!maximized && canCaptureNormalBounds(win)) {
+      const nextBounds = win.getBounds();
+      if (isValidRect(nextBounds)) {
+        win._dshNormalBounds = nextBounds;
+      }
     }
   };
   win.on('resize', syncMaximizedState);

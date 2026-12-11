@@ -532,3 +532,197 @@ test('v2 open-path authorizes project memory and registered task worktrees while
     /不属于/,
   );
 });
+
+test('publish-pr validates repository, branch existence, delegates to publishBranchPr, and rejects non-Git or missing branches', async t => {
+  const { source, home, git, authority } = await fixture(t, true);
+  await git(source, ['checkout', '-b', 'dsh/project-demo/integration']);
+  fs.writeFileSync(path.join(source, 'feature.txt'), 'staged change\n');
+  await git(source, ['add', 'feature.txt']);
+  await git(source, ['commit', '-m', 'stage task']);
+  await git(source, ['checkout', 'main']);
+
+  const calls = [];
+  const environment = createProjectEnvironment({
+    home,
+    authority,
+    publishBranchPr: async (repoRoot, input) => {
+      calls.push({ repoRoot, input });
+      return {
+        ok: true,
+        existing: false,
+        url: 'https://github.com/example/repo/pull/42',
+        number: 42,
+        title: input.title,
+        branch: input.branch,
+        base: input.base,
+        headSha: 'abc1234',
+      };
+    },
+  });
+
+  const res = await environment.dispatch({
+    action: 'publish-pr',
+    workingDirectory: source,
+    branch: 'dsh/project-demo/integration',
+    baseBranch: 'main',
+    title: 'Project Integration PR',
+    body: 'Staged tasks',
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.url, 'https://github.com/example/repo/pull/42');
+  assert.equal(res.number, 42);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].input.branch, 'dsh/project-demo/integration');
+  assert.equal(calls[0].input.baseBranch, 'main');
+  assert.equal(calls[0].input.title, 'Project Integration PR');
+
+  // Non-existent branch is rejected cleanly before invoking publishBranchPr
+  const missingBranch = await environment.dispatch({
+    action: 'publish-pr',
+    workingDirectory: source,
+    branch: 'dsh/project-demo/does-not-exist',
+    baseBranch: 'main',
+  });
+  assert.equal(missingBranch.ok, false);
+  assert.match(missingBranch.error, /不存在/);
+  assert.equal(calls.length, 1);
+
+  // Non-Git workspace is rejected cleanly
+  const nonGit = await fixture(t, false);
+  const nonGitRes = await nonGit.environment.dispatch({
+    action: 'publish-pr',
+    workingDirectory: nonGit.source,
+    branch: 'dsh/project-demo/integration',
+    baseBranch: 'main',
+  });
+  assert.equal(nonGitRes.ok, false);
+  assert.match(nonGitRes.error, /Git/);
+});
+
+test('open-path blocks executable, script, shortcut, and macOS bundle targets while keeping resolve-path and ordinary directories working', async t => {
+  const { source, home, authority } = await fixture(t, false);
+  const projectId = 'exec-guard-project';
+  const opened = [];
+  const environment = createProjectEnvironment({
+    home,
+    authority,
+    openPath: async target => { opened.push(target); return ''; },
+  });
+
+  // Blocked regular files (including case variations and .js)
+  const blockedFiles = [
+    'benign-marker.bat',
+    'RUN.BAT',
+    'script.cmd',
+    'tool.exe',
+    'setup.ps1',
+    'launch.command',
+    'Launch.Command',
+    'shortcut.desktop',
+    'target.lnk',
+    'app.js',
+    'fake.app',
+  ];
+  for (const name of blockedFiles) {
+    const filePath = path.join(source, name);
+    fs.writeFileSync(filePath, 'echo test\n');
+    await assert.rejects(
+      environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: filePath }),
+      /拒绝直接打开可执行文件/,
+      `open-path must reject ${name}`,
+    );
+  }
+
+  // Blocked macOS executable bundle directories (.app, .action, .workflow)
+  for (const bundleName of ['Evil.app', 'Automator.action', 'Runner.workflow']) {
+    const bundleDir = path.join(source, bundleName);
+    fs.mkdirSync(bundleDir);
+    await assert.rejects(
+      environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: bundleDir }),
+      /拒绝直接打开可执行文件/,
+      `open-path must reject bundle directory ${bundleName}`,
+    );
+  }
+
+  // Symlink edge cases: safe link -> blocked target, blocked link -> safe target, safe link -> .app bundle
+  const safeTxt = path.join(source, 'notes.txt');
+  fs.writeFileSync(safeTxt, 'hello\n');
+  const blockedBat = path.join(source, 'benign-marker.bat');
+  const safeLinkToBlocked = path.join(source, 'innocent.txt');
+  const blockedLinkToSafe = path.join(source, 'disguised.bat');
+  const safeLinkToBundle = path.join(source, 'innocent-folder');
+  fs.symlinkSync(blockedBat, safeLinkToBlocked);
+  fs.symlinkSync(safeTxt, blockedLinkToSafe);
+  fs.symlinkSync(path.join(source, 'Evil.app'), safeLinkToBundle, process.platform === 'win32' ? 'junction' : 'dir');
+  for (const linkPath of [safeLinkToBlocked, blockedLinkToSafe, safeLinkToBundle]) {
+    await assert.rejects(
+      environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: linkPath }),
+      /拒绝直接打开可执行文件/,
+      `open-path must reject symlink ${path.basename(linkPath)}`,
+    );
+  }
+
+  assert.deepEqual(opened, [], 'openPath spy must never be invoked for blocked targets');
+
+  // resolve-path still resolves .js source files for in-app preview
+  const jsFile = path.join(source, 'app.js');
+  const resolvedJs = await environment.dispatch({ action: 'resolve-path', projectId, workingDirectory: source, path: jsFile });
+  assert.equal(resolvedJs.ok, true);
+  assert.equal(resolvedJs.canonicalPath, fs.realpathSync.native(jsFile));
+  assert.equal(opened.length, 0);
+
+  // Regular directories (including non-bundle dotted names) and non-executable files still open
+  const normalDir = path.join(source, 'subdir');
+  const dottedDir = path.join(source, 'node.js');
+  fs.mkdirSync(normalDir);
+  fs.mkdirSync(dottedDir);
+  const openedDir = await environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: normalDir });
+  assert.equal(openedDir.ok, true);
+  const openedDottedDir = await environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: dottedDir });
+  assert.equal(openedDottedDir.ok, true);
+  const openedTxt = await environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: safeTxt });
+  assert.equal(openedTxt.ok, true);
+  assert.deepEqual(opened, [
+    fs.realpathSync.native(normalDir),
+    fs.realpathSync.native(dottedDir),
+    fs.realpathSync.native(safeTxt),
+  ]);
+});
+
+test('POST /desktop/project open-path rejects blocked executable targets with non-200 error and zero openPath calls', async t => {
+  const { startDesktopInstallControl, stopDesktopInstallControl, desktopInstallReady } = require('./desktop-install-control');
+  const { source, home, authority } = await fixture(t, false);
+  const opened = [];
+  const environment = createProjectEnvironment({
+    home,
+    authority,
+    openPath: async target => { opened.push(target); return ''; },
+  });
+  const batFile = path.join(source, 'benign-marker.bat');
+  fs.writeFileSync(batFile, 'echo hi\n');
+
+  startDesktopInstallControl({
+    installPlugin: async () => ({ ok: true }),
+    startHarness: async () => {},
+    confirmModelAction: async () => true,
+    desktop: { project: payload => environment.dispatch(payload) },
+  });
+  t.after(() => stopDesktopInstallControl());
+
+  const { url, token } = await desktopInstallReady();
+  const res = await fetch(new URL('/desktop/project', url), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      action: 'open-path',
+      projectId: 'demo',
+      workingDirectory: source,
+      path: batFile,
+    }),
+  });
+  assert.notEqual(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.equal(opened.length, 0);
+});
+

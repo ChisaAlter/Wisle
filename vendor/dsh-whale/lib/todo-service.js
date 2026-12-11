@@ -10,7 +10,7 @@ import path from 'node:path';
 import {
   beginDesktopAdmission,
   createSerialQueue,
-} from '../../dsh-shared/lib/managed-task-runtime.mjs';
+} from 'dsh-shared/managed-task-runtime';
 import { ensureSafeTaskDir, resolvedTaskRootDir, validateTaskCwd, within } from './task-paths.js';
 import {
   todoSchema,
@@ -189,7 +189,7 @@ export class WhaleTodos {
   rpcSignal(extraSignal) {
     const signals = [this.closeController.signal, AbortSignal.timeout(START_RPC_TIMEOUT_MS)];
     if (extraSignal) signals.push(extraSignal);
-    return typeof AbortSignal.any === 'function' ? AbortSignal.any(signals) : signals[0];
+    return AbortSignal.any(signals);
   }
 
   /** @param {any} previous @param {any} next */

@@ -1,19 +1,65 @@
+const CONNECTION_SUB_PANES = new Set(['云端空间', '账号与账单', '高级网络与迁移']);
+
+/**
+ * Resolve the parent settings pane when stepping back from a settings sub-pane.
+ * @param {any} state
+ */
+export function stepBackSettingsPane(state) {
+  if (!state?.settingsPane) return '';
+  if (state.settingsParentPane) return state.settingsParentPane;
+  if (state.settingsParentPane === undefined && CONNECTION_SUB_PANES.has(state.settingsPane)) {
+    return '连接详情';
+  }
+  return '';
+}
+
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const BACK_MODAL_TARGETS = [
+  ['lightbox', 'lightbox'],
+  ['sessionConfirm', 'sessionConfirm'],
+  ['confirmAction', 'confirmAction'],
+  ['workspaceRename', 'workspaceRename'],
+  ['folderCreate', 'folderCreate'],
+  ['sessionRename', 'sessionRename'],
+  ['queueEdit', 'queueEdit'],
+  ['gitDialog', 'git'],
+];
+
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const BACK_SURFACE_TARGETS = [
+  ['history', 'history'],
+  ['sessionMenu', 'sessionMenu'],
+  ['workspaceMenu', 'workspaceMenu'],
+  ['approvalInboxOpen', 'approvalInbox'],
+  ['subagentSheet', 'subagents'],
+  ['pickerSheet', 'picker'],
+  ['attachOpen', 'attachment'],
+  ['sessionsOpen', 'sessions'],
+];
+
+/**
+ * Find the first truthy state key in priority order and return its target name.
+ * @param {any} state
+ * @param {ReadonlyArray<readonly [string, string]>} entries
+ */
+function firstMatchingTarget(state, entries) {
+  for (const [key, target] of entries) {
+    if (state[key]) return target;
+  }
+  return '';
+}
+
 /** Navigation is projected from owned UI state, never from host payloads. */
 export function backTarget(state) {
-  if (state.lightbox) return 'lightbox';
-  for (const key of ['sessionConfirm', 'confirmAction', 'workspaceRename', 'folderCreate', 'sessionRename', 'queueEdit']) {
-    if (state[key]) return key;
-  }
-  if (state.gitDialog) return 'git';
+  const modalTarget = firstMatchingTarget(state, BACK_MODAL_TARGETS);
+  if (modalTarget) return modalTarget;
   if (state.newSession) return state.newSession.step === 'browse' ? 'directory' : 'newSession';
-  if (state.history) return 'history';
-  if (state.sessionMenu) return 'sessionMenu';
-  if (state.workspaceMenu) return 'workspaceMenu';
-  if (state.subagentSheet) return 'subagents';
-  if (state.pickerSheet) return 'picker';
-  if (state.attachOpen) return 'attachment';
-  if (state.sessionsOpen) return 'sessions';
-  if (state.settingsOpen) return state.settingsPane ? 'settingsPane' : 'settings';
+  const surfaceTarget = firstMatchingTarget(state, BACK_SURFACE_TARGETS);
+  if (surfaceTarget) return surfaceTarget;
+  if (state.settingsOpen) {
+    if (!state.settingsPane) return 'settings';
+    return stepBackSettingsPane(state) ? 'settingsSubPane' : 'settingsPane';
+  }
   if (state.drawerOpen) return 'drawer';
   if (state.route === 'scan' || state.route === 'permission') return 'scan';
   return 'root';

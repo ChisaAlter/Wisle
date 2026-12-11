@@ -7,14 +7,11 @@ const { createLinkedServersOps } = require('./cloud-linked-servers');
 const { performHandoffToCloud, performHandoffToLocal, runNativeTrustDialog } = require('./cloud-handoff');
 const { createCloudProxyServer } = require('./cloud-proxy');
 const { createPhase2CloudOps } = require('./cloud-phase2-ops');
-const {
-  createCloudDeviceOps,
-  createCloudSyncCoordinator,
-} = require('./cloud-sync-coordinator');
+const { createCloudDeviceOps, createCloudSyncCoordinator } = require('./cloud-sync-coordinator');
 const {
   resolveConfiguredOfficialOrigin, loadServerPreference, saveServerPreference, formatCloudRuntimeState,
   normalizeSpaceSummary, mergeUpdatedSpace, resolveSignInProfile, pickInitialSpaceId, computeNextUserProfile,
-  captureExpectedSession, matchesExpectedSession, computeNextSpacesSync, buildStandingGrantPayload,
+  captureExpectedSession, matchesExpectedSession, computeNextSpacesSync, createCloudTrustOps,
   createAuthAttemptController, resolveServerTargetOrigin, probeServerInfoForAuth, resolveTargetOriginAndPersist,
   formatDesktopCloudStatus,
 } = require('./cloud-runtime-helpers');
@@ -34,7 +31,7 @@ const handoffSnapshot = require('./handoff-snapshot');
 const { createOAuthPkceManager } = require('./oauth-pkce');
 const { createRefreshTokenManager } = require('./refresh-token-manager');
 const { createCloudSessionStore } = require('./session-store');
-const { createTunnelClient } = require('./tunnel-client');
+const { createTunnelPool } = require('./tunnel-client');
 const { createTunnelDispatcher } = require('./tunnel-dispatch');
 
 /**
@@ -187,7 +184,7 @@ function createCloudRuntime(options) {
       recoveryController.clearStartupRetryTimer();
       await Promise.all([
         cloudProxy.stop({ drainTimeoutMs: 300 }).catch(() => undefined),
-        tunnelClient.stop({ keepDispatcher: false }).catch(() => undefined),
+        tunnelPool.stop({ keepDispatcher: false }).catch(() => undefined),
       ]);
     },
     ensureDeviceConnectedIfNeeded: (expectedEpoch) => recoveryController.ensureDeviceConnectedIfNeeded(expectedEpoch),
@@ -206,7 +203,7 @@ function createCloudRuntime(options) {
     log,
   });
 
-  const tunnelClient = createTunnelClient({
+  const tunnelPool = createTunnelPool({
     ...(isPlainObject(options.tunnelOptions) ? options.tunnelOptions : {}),
     dispatcher,
     deviceStore,
@@ -256,13 +253,13 @@ function createCloudRuntime(options) {
         matchedUserId: activeSession ? activeSession.userId : null,
       };
     }
-    const evaluated = deviceStore.getDeviceState({
+    const { deviceSecret: _omit, ...publicState } = deviceStore.getDeviceState({
       serverOrigin: activeSession ? activeSession.serverOrigin : serverConfig.serverOrigin,
       spaceId: activeSpaceId,
       currentUserId: activeSession ? activeSession.userId : null,
       clientVersion,
+      includeSecret: false,
     });
-    const { deviceSecret: _omit, ...publicState } = evaluated;
     return publicState;
   }
 
@@ -270,9 +267,21 @@ function createCloudRuntime(options) {
     return [...dispatcher.activeShellWork(), ...Array.from(activeHandoffTasks.values())];
   }
 
+  function getActiveTunnelFilter() {
+    return {
+      serverOrigin: activeSession ? activeSession.serverOrigin : serverConfig.serverOrigin,
+      subject: activeSession ? activeSession.userId : undefined,
+      spaceId: activeSpaceId || undefined,
+    };
+  }
+
+  function getActiveTunnelState() {
+    return tunnelPool.getActivePartitionState(getActiveTunnelFilter());
+  }
+
   function getState() {
     const { signInPending, pendingAuthorizeUrl } = authAttempts.getPendingState();
-    const tunnelSnap = tunnelClient.getState();
+    const tunnelSnap = getActiveTunnelState();
     return {
       ...formatCloudRuntimeState({
         activeSession,
@@ -312,7 +321,7 @@ function createCloudRuntime(options) {
   const deviceOps = createCloudDeviceOps({
     apiClient,
     deviceStore,
-    tunnelClient,
+    tunnelPool,
     clientVersion,
     getActiveSession: () => activeSession,
     getActiveSpaceId: () => activeSpaceId,
@@ -335,7 +344,10 @@ function createCloudRuntime(options) {
     resumeThrottleMs,
     apiClient,
     cloudProxy,
-    tunnelClient,
+    tunnelClient: {
+      getState: () => getActiveTunnelState(),
+      forceReconnect: () => tunnelPool.forceReconnect(getActiveTunnelFilter()),
+    },
     syncCoordinator,
     refreshManager,
     getActiveSession: () => activeSession,
@@ -382,6 +394,9 @@ function createCloudRuntime(options) {
 
     syncCoordinator.clearDebounceTimers();
     recoveryController.resetRecoveryState();
+    if (tunnelPool.listPartitions().length > 0) {
+      await tunnelPool.stop({ keepDispatcher: true });
+    }
     sessionEpoch += 1;
     const signedInEpoch = sessionEpoch;
     sessionExpired = false;
@@ -436,7 +451,7 @@ function createCloudRuntime(options) {
     syncCoordinator.clearDebounceTimers();
     recoveryController.resetRecoveryState();
     await authAttempts.invalidate();
-    await tunnelClient.stop({ keepDispatcher: false });
+    await tunnelPool.stop({ keepDispatcher: false });
     await cloudProxy.stop();
     emitStateChanged();
   }
@@ -568,7 +583,7 @@ function createCloudRuntime(options) {
     emitStateChanged();
     await Promise.all([
       cloudProxy.stop({ drainTimeoutMs: 300 }),
-      tunnelClient.stop({ keepDispatcher: false }),
+      tunnelPool.stop({ keepDispatcher: false }),
     ]);
     if (previousSession) {
       try {
@@ -581,64 +596,18 @@ function createCloudRuntime(options) {
     return getState();
   }
 
-  /** @param {{ mode: 'enforce' | 'observe' | 'off', reason?: string }} payload */
-  async function setTrustMode(payload) {
-    if (!isPlainObject(payload)) {
-      throw createCloudError('VALIDATION_ERROR', 'setTrustMode payload must be an object');
-    }
-    await deviceTrust.setMode(payload.mode, { reason: payload.reason || '' });
-    tunnelClient.notifyTrustStateChanged();
-    emitStateChanged();
-    return getState();
-  }
-
-  /** @param {Record<string, any>} payload */
-  async function grantStanding(payload) {
-    if (!isPlainObject(payload)) {
-      throw createCloudError('VALIDATION_ERROR', 'grantStanding payload must be an object');
-    }
-    const { ttlDays, input } = buildStandingGrantPayload(payload, activeSpaceId, authority());
-    const { grant } = await deviceTrust.issueStandingGrant(input);
-
-    if (activeSession) {
-      try {
-        await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) => apiClient.createStandingGrantRemote(serverOrigin, accessToken, input.spaceId, {
-          botId: grant.botId,
-          deviceId: grant.deviceId,
-          logicalRepoKey: grant.logicalRepoKey || null,
-          allowedTier: grant.allowedTier,
-          toolAllowlist: grant.toolAllowlist,
-          pathPrefixes: grant.pathPrefixes,
-          commandPrefixes: grant.commandPrefixes,
-          ttlDays: Math.max(1, Math.round(ttlDays)),
-          localAttestation: JSON.stringify(grant.localAttestation),
-        }));
-      } catch (error) {
-        log(`remote standing-grant sync skipped: ${errorMessageOf(error)}`);
-      }
-    }
-    emitStateChanged();
-    return { grant, state: getState() };
-  }
-
-  /** @param {{ grantId: string }} payload */
-  async function revokeStanding(payload) {
-    if (!isPlainObject(payload)) {
-      throw createCloudError('VALIDATION_ERROR', 'revokeStanding payload must be an object');
-    }
-    const grantId = normalizeNonEmptyId(payload.grantId, 'grantId', 256);
-    deviceTrust.revokeStandingGrant(grantId);
-    if (activeSession && activeSpaceId) {
-      const targetSpaceId = activeSpaceId;
-      try {
-        await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) => apiClient.revokeStandingGrantRemote(serverOrigin, accessToken, targetSpaceId, grantId));
-      } catch (error) {
-        log(`remote standing-grant revoke skipped: ${errorMessageOf(error)}`);
-      }
-    }
-    emitStateChanged();
-    return getState();
-  }
+  const { setTrustMode, resetTrustAfterTamper, grantStanding, revokeStanding } = createCloudTrustOps({
+    deviceTrust,
+    tunnelPool,
+    apiClient,
+    refreshManager,
+    getActiveSession: () => activeSession,
+    getActiveSpaceId: () => activeSpaceId,
+    authority,
+    emitStateChanged,
+    getState,
+    log,
+  });
 
   /** @param {{ kind: 'cloud-handoff', id: string, method: string, spaceId: string }} task */
   function trackHandoffTask(task) {
@@ -721,6 +690,7 @@ function createCloudRuntime(options) {
       authority: authority(),
       apiClient,
       trackTask: trackHandoffTask,
+      confirmNative,
     };
   }
 
@@ -756,6 +726,7 @@ function createCloudRuntime(options) {
     listDevices,
     revokeDevice,
     setTrustMode,
+    resetTrustAfterTamper,
     grantStanding,
     revokeStanding,
     listSyncedCredentials: (/** @type {{ spaceId?: string }} */ opts = {}) => credentialBroker.listSyncedCredentials(opts),
@@ -772,7 +743,8 @@ function createCloudRuntime(options) {
     deepLinkCoordinator,
     credentialBroker,
     cloudProxy,
-    tunnelClient,
+    tunnelPool,
+    tunnelClient: tunnelPool,
     deviceStore,
     deviceTrust,
     sessionStore,

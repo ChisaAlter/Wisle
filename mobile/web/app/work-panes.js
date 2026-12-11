@@ -5,12 +5,13 @@ import { diffView, mcpRows, skillRows, skillScope, pluginView, diffStatusLabel, 
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { composerOffline, operationError, setToast, surfaceBusy } from './chrome.js?v=20261117-app-split';
 import { options, state } from './context.js?v=20261117-app-split';
-import { startConfirmAction } from './dialogs.js?v=20261117-app-split';
+import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { mentionButton } from './files.js?v=20261117-app-split';
 import { renderMarkdownInto } from './markdown.js?v=20261117-app-split';
-import { descNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, sectionNode, switchNode } from './nodes.js?v=20261117-app-split';
-import { drillChevron } from './pickers.js?v=20261117-app-split';
-import { renderSettings } from './settings.js?v=20261117-app-split';
+import { descNode, drillChevron, errorNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, sectionNode, statusNode, switchNode } from './nodes.js?v=20261117-app-split';
+
+const startConfirmAction = (/** @type {any} */ opts = undefined) => emit(AppEvents.DIALOG_CONFIRM_ACTION, opts);
+const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 
 function ensureDiffPane() {
   if (!state.diffPane) {
@@ -158,11 +159,12 @@ const DIFF_CLASS = { add: 'add', del: 'remove', eof: 'header' };
 
 const DIFF_SIGN = { add: '+', del: '−', eof: '' };
 
-function diffHunksNode(file) {
-  const body = document.createElement('div');
+let diffBodySeq = 0;
+
+function diffHunksNode(file, body = document.createElement('div')) {
   body.className = 'diff-file-body';
   if (!file.hunks.length) {
-    body.append(descNode('没有可显示的文本差异，可能为二进制文件或超出预览上限。'));
+    body.replaceChildren(descNode('没有可显示的文本差异，可能为二进制文件或超出预览上限。'));
     return body;
   }
   const total = file.hunks.reduce((sum, hunk) => sum + hunk.lines.length + 1, 0);
@@ -174,6 +176,9 @@ function diffHunksNode(file) {
       if (left <= 0) break;
       const node = document.createElement('div');
       node.className = 'diff-hunk';
+      node.tabIndex = 0;
+      node.setAttribute('role', 'region');
+      node.setAttribute('aria-label', [file.path, hunk.header].filter(Boolean).join(' '));
       const header = document.createElement('div');
       header.className = 'diff-line header';
       header.textContent = hunk.header;
@@ -225,32 +230,38 @@ export function renderDiffInto(target) {
   refRow.append(input, run);
   target.append(refRow);
   if (pane.error) {
-    target.append(descNode(`读取失败：${pane.error}`, 'row-desc ext-error'));
+    target.append(errorNode(`读取失败：${pane.error}`, 'row-desc ext-error'));
     return;
   }
   const view = pane.view;
   if (!view) {
-    target.append(descNode('正在读取更改…'));
+    target.append(statusNode('正在读取更改…'));
     return;
   }
   const adds = view.files.reduce((sum, file) => sum + file.additions, 0);
   const dels = view.files.reduce((sum, file) => sum + file.deletions, 0);
-  target.append(descNode([
+  target.append(statusNode([
     view.baseRef ? `对比 ${view.baseRef}` : '未提交更改',
     `${view.files.length} 个文件`,
     view.files.length ? `+${adds} −${dels}` : '',
   ].filter(Boolean).join(' · ')));
-  if (view.truncated) target.append(descNode('电脑端差异达到输出上限，内容不完整。'));
+  if (view.truncated) target.append(statusNode('电脑端差异达到输出上限，内容不完整。'));
   if (!view.files.length) {
-    target.append(descNode(view.baseRef ? '此范围没有文件更改。' : '工作区是干净的，没有未提交更改。', 'row-desc ext-empty'));
+    target.append(statusNode(view.baseRef ? '此范围没有文件更改。' : '工作区是干净的，没有未提交更改。', 'row-desc ext-empty'));
     return;
   }
   for (const file of view.files) {
-    const details = document.createElement('details');
-    details.className = 'diff-file';
-    details.open = pane.open[file.path] === true;
-    const head = document.createElement('summary');
+    const card = document.createElement('div');
+    card.className = 'diff-file';
+    const open = pane.open[file.path] === true;
+    const head = document.createElement('div');
     head.className = 'diff-file-head';
+    const bodyId = `diff-file-body-${++diffBodySeq}`;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'diff-file-toggle';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-controls', bodyId);
     const path = document.createElement('span');
     path.className = 'diff-path';
     path.textContent = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
@@ -260,21 +271,28 @@ export function renderDiffInto(target) {
     const stat = document.createElement('span');
     stat.className = 'diff-stat';
     stat.textContent = file.hunks.length ? `+${file.additions} −${file.deletions}` : '无文本差异';
-    const mention = mentionButton(file.path);
-    // The summary toggles the file; inserting the path must not.
-    mention.addEventListener('click', (event) => event.preventDefault());
-    head.append(path, badge, stat, mention);
-    details.append(head);
+    toggle.append(path, badge, stat);
+    head.append(toggle, mentionButton(file.path));
+    const body = document.createElement('div');
+    body.className = 'diff-file-body';
+    body.id = bodyId;
+    body.hidden = !open;
+    let built = false;
     const build = () => {
-      if (details.querySelector('.diff-file-body')) return;
-      details.append(diffHunksNode(file));
+      if (built) return;
+      built = true;
+      diffHunksNode(file, body);
     };
-    if (details.open) build();
-    details.addEventListener('toggle', () => {
-      pane.open[file.path] = details.open;
-      if (details.open) build();
+    if (open) build();
+    toggle.addEventListener('click', () => {
+      const next = body.hidden;
+      pane.open[file.path] = next;
+      toggle.setAttribute('aria-expanded', String(next));
+      if (next) build();
+      body.hidden = !next;
     });
-    target.append(details);
+    card.append(head, body);
+    target.append(card);
   }
 }
 

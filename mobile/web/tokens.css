@@ -24,6 +24,8 @@
   --dsw-mask-blur: blur(2px);
   --dsw-menu-backdrop-filter: blur(20px);
   --dsw-composer-rim: inset 0 0 12px 1px rgba(255, 255, 255, 0.25);
+  --dsw-target-size-min: 24px;
+  --dsw-target-size-touch: 44px;
   --dsw-static-amber-400: rgb(247, 173, 49);
   --dsw-static-amber-500: rgb(245, 158, 11);
   --dsw-static-deepseek-400: rgb(94, 155, 255);
@@ -83,6 +85,10 @@
   --dsh-panel-elevated-surface-bg: rgb(255, 255, 255);
   --dsw-specific-dialog: rgba(255, 255, 255, 0.8);
   --dsw-specific-sidebar-nav-item-hover: rgb(241, 243, 245);
+  --mobile-touch-min: 44px;
+  --mobile-focus-ring-width: 2px;
+  --mobile-focus-ring-offset: -2px;
+  --mobile-focus-ring-color: var(--dsw-alias-state-business-primary);
   --mobile-connect-ink: rgb(24, 42, 54);
   --mobile-connect-muted: rgb(82, 108, 121);
   --mobile-connect-mark: rgb(24, 58, 74);

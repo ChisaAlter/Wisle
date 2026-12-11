@@ -8,7 +8,9 @@ const path = require('node:path');
 
 const {
   assertHarnessRuntime,
+  assertHostCompiledMarkers,
   assertNodeModulesManifests,
+  assertVendoredDirHasNoTests,
   assertVendoredPluginRuntimeDeps,
   collectFiles,
   collectPnpmFlattenFiles,
@@ -245,7 +247,7 @@ test('resolveDeployDir ignores local caches unless a deploy directory is explici
   assert.equal(resolveDeployDir('.pack-release'), path.resolve('.pack-release'));
 });
 
-const { DESKTOP_PACKAGES } = require('../shared/harness-desktop-forks');
+const { DESKTOP_PACKAGES, HOST_COMPILED_RUNTIME_MARKERS } = require('../shared/harness-desktop-forks');
 
 function writeDesktopForkPackages(root) {
   for (const pkg of DESKTOP_PACKAGES) {
@@ -279,7 +281,17 @@ function writeAjv(dir, version) {
   fs.writeFileSync(path.join(dir, 'package.json'), `${JSON.stringify({ name: 'ajv', version })}\n`);
 }
 
+function writeHostCompiledMarkerPackages(root) {
+  for (const entry of HOST_COMPILED_RUNTIME_MARKERS) {
+    const libDir = path.join(root, 'node_modules', ...entry.pkg.split('/'), 'lib');
+    fs.mkdirSync(libDir, { recursive: true });
+    const body = (entry.includes || []).map((token) => `// ${token}`).join('\n');
+    fs.writeFileSync(path.join(libDir, 'index.js'), `${body}\nexport {}\n`);
+  }
+}
+
 function writePinRuntimeFiles(root) {
+  writeHostCompiledMarkerPackages(root);
   const files = new Map([
     [path.join('apps', 'cli', 'lib', 'bin.js'), 'export {}\n'],
     [path.join('apps', 'web', 'dist', 'index.html'), '<!doctype html>\n'],
@@ -1288,5 +1300,80 @@ test('assertLibreOfficeKitEngine passes for win32-x64 and darwin-arm64 native en
     t.after(() => fs.rmSync(dangling, { recursive: true, force: true }));
     writeLibreOfficeKitFixture(dangling, slug, { badLink: true });
     assert.throws(() => assertLibreOfficeKitEngine(dangling, { platform, arch }), /RUNTIME_LINKS 存在悬空目标/);
+  }
+});
+
+test('assertHostCompiledMarkers scans recursive lib chunks, ignores lib/types, and rejects stale/forbidden artifacts', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'after-pack-host-markers-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  writeHostCompiledMarkerPackages(root);
+
+  // Move one marker into a sibling chunk under lib/_chunks/ to mirror tsdown output.
+  const ptcLib = path.join(root, 'node_modules', '@deepseek-ai', 'dsh-tool-executor-ptc', 'lib');
+  fs.writeFileSync(path.join(ptcLib, 'index.js'), '// withholding durable copy (fail-closed)\nexport {}\n');
+  fs.mkdirSync(path.join(ptcLib, '_chunks'), { recursive: true });
+  fs.writeFileSync(path.join(ptcLib, '_chunks', 'ptc-calls-hash.js'), '// ptc-program\nexport {}\n');
+  // A forbidden string inside lib/types/ must be ignored.
+  fs.mkdirSync(path.join(ptcLib, 'types'), { recursive: true });
+  fs.writeFileSync(path.join(ptcLib, 'types', 'index.d.ts'), '// logging the original settled content\n');
+  assert.doesNotThrow(() => assertHostCompiledMarkers(root));
+
+  // Stale lib/index.js missing required B1-2/B1-4 marker fails fast.
+  fs.writeFileSync(
+    path.join(root, 'node_modules', '@deepseek-ai', 'dsh-session', 'lib', 'index.js'),
+    'export {}\n',
+  );
+  assert.throws(
+    () => assertHostCompiledMarkers(root),
+    /dsh-session.*REDACTION_FAILURE_TEXT/,
+  );
+
+  // Restore session and inject a forbidden legacy marker into a JS chunk -> rejected.
+  writeHostCompiledMarkerPackages(root);
+  fs.writeFileSync(
+    path.join(ptcLib, '_chunks', 'legacy.js'),
+    'console.warn("logging the original settled content");\n',
+  );
+  assert.throws(
+    () => assertHostCompiledMarkers(root),
+    /dsh-tool-executor-ptc.*logging the original settled content/,
+  );
+});
+
+test('afterPack enforces dsh-engineering-policy and dsh-shared runtime exports without test leakage', (t) => {
+  const source = fs.readFileSync(path.join(__dirname, '../../scripts/after-pack.js'), 'utf8');
+  assert.ok(source.includes("assertVendoredPluginRuntimeDeps(resources, 'dsh-engineering-policy')"));
+  assert.ok(source.includes("assertVendoredPluginRuntimeDeps(resources, 'dsh-shared')"));
+  assert.ok(source.includes("assertVendoredDirHasNoTests(resources, 'dsh-shared')"));
+
+  const resources = fs.mkdtempSync(path.join(os.tmpdir(), 'after-pack-dsh-shared-'));
+  t.after(() => fs.rmSync(resources, { recursive: true, force: true }));
+  const sharedDest = path.join(resources, 'vendor', 'dsh-shared');
+  fs.mkdirSync(path.join(sharedDest, 'lib'), { recursive: true });
+  fs.writeFileSync(
+    path.join(sharedDest, 'package.json'),
+    `${JSON.stringify({ name: 'dsh-shared', exports: { './a': './lib/a.mjs' } })}\n`,
+  );
+  assert.throws(() => assertVendoredPluginRuntimeDeps(resources, 'dsh-shared'), /lib\/a\.mjs/);
+
+  fs.writeFileSync(path.join(sharedDest, 'lib', 'a.mjs'), 'export const a = 1;\n');
+  assert.doesNotThrow(() => assertVendoredPluginRuntimeDeps(resources, 'dsh-shared'));
+  assert.doesNotThrow(() => assertVendoredDirHasNoTests(resources, 'dsh-shared'));
+
+  fs.writeFileSync(path.join(sharedDest, 'lib', 'a.test.mjs'), 'export {};\n');
+  assert.throws(() => assertVendoredDirHasNoTests(resources, 'dsh-shared'), /a\.test\.mjs/);
+});
+
+test('package.json build.files 排除生产包不需要的测试夹具与子进程脚本', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
+  const files = Array.isArray(pkg?.build?.files) ? pkg.build.files : [];
+  for (const pattern of [
+    '!**/*.test.js',
+    '!src/main/test-fixtures/**',
+    '!src/renderer/**/*.child.cjs',
+    '!src/renderer/fixture-wait.cjs',
+    '!src/renderer/**/*.fixture.*',
+  ]) {
+    assert.ok(files.includes(pattern), `build.files 缺少排除规则：${pattern}`);
   }
 });

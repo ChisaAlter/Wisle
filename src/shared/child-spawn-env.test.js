@@ -11,10 +11,15 @@ const { pathToFileURL } = require('node:url');
 const { killProcessTree } = require('./process-tree');
 const {
   childSpawnEnv,
+  scrubBuildChildEnv,
   resolveCompileCacheConfig,
   pruneStaleCompileCaches,
 } = require('./child-spawn-env');
 const { setDesktopDshHome, clearDesktopDshHome } = require('./dsh-home');
+const {
+  setCachedLoginShellEnvironment,
+  resetLoginShellEnvironmentCache,
+} = require('./login-shell-environment');
 const pkg = require('../../package.json');
 
 const HOME = path.resolve(path.sep, 'desktop', 'user-data', 'dsh-home');
@@ -22,10 +27,12 @@ const HOME = path.resolve(path.sep, 'desktop', 'user-data', 'dsh-home');
 test.beforeEach(() => {
   delete process.env.DSHD_HOME;
   setDesktopDshHome(HOME);
+  resetLoginShellEnvironmentCache();
 });
 
 test.afterEach(() => {
   clearDesktopDshHome();
+  resetLoginShellEnvironmentCache();
 });
 
 test('childSpawnEnv 强制桌面 DSH_HOME 并清掉 Electron 启动变量', () => {
@@ -44,6 +51,58 @@ test('childSpawnEnv 强制桌面 DSH_HOME 并清掉 Electron 启动变量', () =
   assert.equal(env.ELECTRON_NO_ASAR, undefined);
   assert.equal(env.npm_config_update_notifier, 'false');
   assert.equal(env.DSHD_PLUGIN_MARKET_INDEX, 'https://realguan.github.io/dsh-plugin-market/dsh-index.json');
+});
+
+test('scrubBuildChildEnv strips cloud tokens, API keys, secrets, and Electron vars while preserving build paths', () => {
+  const baseEnv = {
+    PATH: '/usr/bin',
+    CARGO_HOME: '/home/user/.cargo',
+    GOPATH: '/home/user/go',
+    LANG: 'en_US.UTF-8',
+    ELECTRON_RUN_AS_NODE: '1',
+    ELECTRON_NO_ASAR: '1',
+    CLOUD_ACCESS_TOKEN: 'jwt-secret',
+    WISLE_CLOUD_REFRESH_TOKEN: 'ref-secret',
+    DSH_CLOUD_ORIGIN: 'https://cloud.example',
+    DEEPSEEK_API_KEY: 'sk-deepseek',
+    OPENAI_API_KEY: 'sk-openai',
+    ANTHROPIC_API_KEY: 'sk-anthropic',
+    AWS_SECRET_ACCESS_KEY: 'aws-secret',
+    AWS_SESSION_TOKEN: 'aws-session',
+    GITHUB_TOKEN: 'ghp_secret',
+    NPM_TOKEN: 'npm_secret',
+    DSH_DESKTOP_INSTALL_TOKEN: 'install-tok',
+    DSHD_TASK_CONTROL_TOKEN: 'ctrl-tok',
+    DSHD_PLATFORM_TOKEN: 'plat-tok',
+    MY_PASSWORD: 'pw',
+  };
+  const scrubbed = scrubBuildChildEnv({ baseEnv });
+  assert.equal(scrubbed.PATH, '/usr/bin');
+  assert.equal(scrubbed.CARGO_HOME, '/home/user/.cargo');
+  assert.equal(scrubbed.GOPATH, '/home/user/go');
+  assert.equal(scrubbed.LANG, 'en_US.UTF-8');
+  assert.equal(scrubbed.DSH_HOME, HOME);
+  for (const secretKey of [
+    'ELECTRON_RUN_AS_NODE',
+    'ELECTRON_NO_ASAR',
+    'CLOUD_ACCESS_TOKEN',
+    'WISLE_CLOUD_REFRESH_TOKEN',
+    'DSH_CLOUD_ORIGIN',
+    'DEEPSEEK_API_KEY',
+    'OPENAI_API_KEY',
+    'ANTHROPIC_API_KEY',
+    'AWS_SECRET_ACCESS_KEY',
+    'AWS_SESSION_TOKEN',
+    'GITHUB_TOKEN',
+    'NPM_TOKEN',
+    'DSH_DESKTOP_INSTALL_TOKEN',
+    'DSHD_TASK_CONTROL_TOKEN',
+    'DSHD_PLATFORM_TOKEN',
+    'MY_PASSWORD',
+  ]) {
+    assert.equal(scrubbed[secretKey], undefined, `expected ${secretKey} to be scrubbed`);
+  }
+  assert.equal(baseEnv.CLOUD_ACCESS_TOKEN, 'jwt-secret');
 });
 
 test('childSpawnEnv 按调用方给定顺序把 extras 前置到 PATH', () => {
@@ -75,6 +134,20 @@ test('childSpawnEnv 不改动 baseEnv 本体', () => {
   const baseEnv = { DSH_HOME: '/home/user/.dsh', PATH: '/usr/bin' };
   childSpawnEnv({}, { baseEnv, extras: ['/x'] });
   assert.deepEqual(baseEnv, { DSH_HOME: '/home/user/.dsh', PATH: '/usr/bin' });
+});
+
+test('childSpawnEnv 默认继承缓存的登录 shell 环境并保持桌面 DSH_HOME', () => {
+  setCachedLoginShellEnvironment({
+    PATH: ['/login/bin', '/usr/bin'].join(path.delimiter),
+    HTTP_PROXY: 'http://corp-proxy:8080',
+    DSH_HOME: '/home/user/.dsh',
+    ELECTRON_RUN_AS_NODE: '1',
+  });
+  const env = childSpawnEnv({}, { extras: ['/extra/bin'] });
+  assert.equal(env.HTTP_PROXY, 'http://corp-proxy:8080');
+  assert.equal(env.PATH, ['/extra/bin', '/login/bin', '/usr/bin'].join(path.delimiter));
+  assert.equal(env.DSH_HOME, HOME);
+  assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
 });
 
 test('childSpawnEnv 注入版本化 NODE_COMPILE_CACHE 目录并支持 userDataDir/appVersion', () => {

@@ -11,14 +11,21 @@ import { copyFile, lstat, mkdir, readFile, realpath, rm, stat, utimes } from 'no
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { withinPath } from '../../dsh-shared/lib/path-guard.mjs';
+import { withinPath } from 'dsh-shared/path-guard';
 import { PROJECT_ID_RE, TASK_ID_RE, httpError, messageOf } from './schema.js';
 import { isDirectory, pathExists } from './store.js';
+import {
+  INTEGRATION_WORKTREE_DIR,
+  createIntegrationWorktreeHelpers,
+  probeMergeTreeWith,
+} from './worktree-integration.js';
+import { captureWorkspaceBaselineWith } from './worktree-baseline.js';
 
 const execFileAsync = promisify(execFile);
 
 export const WORKTREE_BRANCH_PREFIX = 'project/';
 export const WORKTREE_INCLUDE_FILE = '.worktreeinclude';
+export { INTEGRATION_WORKTREE_DIR };
 const GIT_TIMEOUT_MS = 120_000;
 const GIT_MAX_BUFFER = 8 * 1024 * 1024;
 const MAX_DIFF_BYTES = 512 * 1024;
@@ -273,9 +280,6 @@ function parseMergeTreeConflicts(stdout) {
   const lines = String(stdout || '').split(/\r?\n/);
   /** @type {string[]} */
   const files = [];
-  // Output format of `git merge-tree --write-tree --name-only`:
-  // line 0: <tree-oid>
-  // lines 1..k: conflicted file paths (terminated by an empty line)
   for (let i = 1; i < lines.length; i += 1) {
     const line = lines[i].trim();
     if (!line) break;
@@ -283,6 +287,15 @@ function parseMergeTreeConflicts(stdout) {
     if (files.length >= 20) break;
   }
   return files;
+}
+
+/**
+ * @param {string} mainRoot
+ * @param {string} leftRef
+ * @param {string} rightRef
+ */
+export function probeMergeTree(mainRoot, leftRef, rightRef) {
+  return probeMergeTreeWith(runGit, parseMergeTreeConflicts, mainRoot, leftRef, rightRef);
 }
 
 async function checkWorktreeMergeability(mainRoot, wtPath, branch, changedFiles) {
@@ -416,6 +429,27 @@ export function createWorktreeManager(store) {
     }
   }
 
+  const {
+    integrationBranchOf,
+    integrationWorktreePlan,
+    resolveDependencyStartRef,
+    isTaskBranchUnmerged,
+    getIntegrationStatus,
+    stageTaskBranches,
+    verifyIntegrationWorktree,
+    removeIntegrationWorktree,
+  } = createIntegrationWorktreeHelpers({
+    store,
+    runGit,
+    gitEnv,
+    gitMainRepositoryRoot,
+    syncWorktreeIncludeFiles,
+    cleanupFailedWorktree,
+    deleteBranchIfPresent,
+    parseMergeTreeConflicts,
+    WORKTREE_BRANCH_PREFIX,
+  });
+
   async function createTaskWorktree(project, task) {
     const workspace = typeof project?.workspace === 'string' ? project.workspace.trim() : '';
     if (!workspace) {
@@ -444,7 +478,7 @@ export function createWorktreeManager(store) {
         note: `Worktree isolation is on, but the git repository at ${repoRoot} has no commits yet; the worker ran in the shared workspace.`,
       };
     }
-    const baseCommit = headRev.stdout;
+    const { startRef, baseCommit } = await resolveDependencyStartRef(repoRoot, project, task, headRev.stdout);
     const plan = worktreePlan(project, task);
     const refCheck = await runGit(repoRoot, ['check-ref-format', `refs/heads/${plan.branch}`], { allowFailure: true });
     if (!refCheck.ok) {
@@ -482,7 +516,7 @@ export function createWorktreeManager(store) {
       } else {
         await runGit(repoRoot, [
           '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false',
-          'worktree', 'add', '-b', plan.branch, '--', plan.path, 'HEAD',
+          'worktree', 'add', '-b', plan.branch, '--', plan.path, startRef,
         ]);
       }
       const head = await runGit(plan.path, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFailure: true });
@@ -533,6 +567,7 @@ export function createWorktreeManager(store) {
       available: true,
       branch: curBranchRes.ok ? curBranchRes.stdout : '',
       worktreePath: '',
+      repoPrefix: pathspec,
       baseRef: head.stdout,
       files,
       diff,
@@ -547,6 +582,13 @@ export function createWorktreeManager(store) {
       note: 'Task has no isolated worktree; showing uncommitted changes in the shared workspace.',
     };
   }
+
+  /** @param {any} workspace */
+  const captureWorkspaceBaseline = (workspace) => captureWorkspaceBaselineWith(workspace, {
+    isDirectory,
+    gitRepositoryRoot,
+    runGit,
+  });
 
   async function getTaskDiff(project, task) {
     const wtPath = typeof task?.worktreePath === 'string' ? task.worktreePath.trim() : '';
@@ -724,15 +766,30 @@ export function createWorktreeManager(store) {
         task.worktreeNote = `Worktree cleanup failed while archiving: ${messageOf(error)}`;
       }
     }
+    try {
+      const intResult = await removeIntegrationWorktree(project);
+      if (intResult && (intResult.removed || intResult.branchDeleted)) {
+        removed.push({ taskId: INTEGRATION_WORKTREE_DIR, ...intResult });
+      }
+    } catch (error) {
+      failed.push({ taskId: INTEGRATION_WORKTREE_DIR, error: messageOf(error) });
+    }
     return { removed, failed };
   }
 
   return {
     worktreePlan,
+    integrationBranchOf,
+    integrationWorktreePlan,
     createTaskWorktree,
+    captureWorkspaceBaseline,
     getTaskDiff,
     mergeTaskWorktree,
     cleanupTaskWorktree,
     removeProjectWorktrees,
+    getIntegrationStatus,
+    stageTaskBranches,
+    verifyIntegrationWorktree,
+    isTaskBranchUnmerged,
   };
 }

@@ -38,7 +38,9 @@
         "--dsw-radius-dialog: 24px;",
         "--dsw-radius-panel: 28px;",
         "--dsw-radius-button-sm: 14px;",
-        "--dsw-radius-button: 18px;"
+        "--dsw-radius-button: 18px;",
+        "--dsw-target-size-min: 24px;",
+        "--dsw-target-size-touch: 44px;"
       ],
       "darkPreamble": [
         "color-scheme: dark;"
@@ -335,7 +337,9 @@
         "--dsw-shadow-lv3:\n    0 0 1px 0 rgba(0, 0, 0, 0.2), 0 0 4px 0 rgba(0, 0, 0, 0.02), 0 12px 32px 0 rgba(0, 0, 0, 0.08);",
         "--dsw-mask-blur: blur(2px);",
         "--dsw-menu-backdrop-filter: blur(20px);",
-        "--dsw-composer-rim: inset 0 0 12px 1px rgba(255, 255, 255, 0.25);"
+        "--dsw-composer-rim: inset 0 0 12px 1px rgba(255, 255, 255, 0.25);",
+        "--dsw-target-size-min: 24px;",
+        "--dsw-target-size-touch: 44px;"
       ],
       "darkPreamble": [
         "color-scheme: dark;"
@@ -503,6 +507,10 @@
           "--dsh-panel-elevated-surface-bg": "rgb(255, 255, 255)",
           "--dsw-specific-dialog": "rgba(255, 255, 255, 0.8)",
           "--dsw-specific-sidebar-nav-item-hover": "rgb(241, 243, 245)",
+          "--mobile-touch-min": "44px",
+          "--mobile-focus-ring-width": "2px",
+          "--mobile-focus-ring-offset": "-2px",
+          "--mobile-focus-ring-color": "var(--dsw-alias-state-business-primary)",
           "--mobile-connect-ink": "rgb(24, 42, 54)",
           "--mobile-connect-muted": "rgb(82, 108, 121)",
           "--mobile-connect-mark": "rgb(24, 58, 74)",

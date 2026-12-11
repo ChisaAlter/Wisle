@@ -69,7 +69,7 @@ test('settingsGroups lists only panes the paired phone can actually open', () =>
   assert.deepEqual(
     groups.flatMap((group) => group.rows.map((row) => row.pane)),
     ['连接详情', '断开这台设备', '权限', '模型', '会话用量', '工作区', '文件', '外观',
-      '阅读与输入', 'MCP', '技能', '插件', '关于'],
+      '阅读与输入', '自动化', 'MCP', '技能', '插件', '关于'],
   );
   const disconnect = groups[0].rows[1];
   assert.equal(disconnect.danger, true);
@@ -89,4 +89,23 @@ test('权限 row falls back to provider-decided copy when no snapshot mode exist
   const groups = settingsGroups({ channel: '', accessMode: '', gitLine: '', scheme: 'light' });
   const row = groups[1].rows.find((entry) => entry.pane === '权限');
   assert.equal(row.desc, '由提供方决定');
+});
+
+test('settingsGroups surfaces 云端空间 and 账号与账单 directly in cloud mode', () => {
+  const groups = settingsGroups({
+    channel: 'Wisle 云端直连',
+    accessMode: '自动审批',
+    gitLine: 'main · 已与上游同步',
+    scheme: 'light',
+    usage: '当前会话',
+    transport: 'cloud',
+    spaceName: 'Tokyo-Space-01',
+    billingHint: '余额 ¥48.20 · 配额与兑换码',
+  });
+  assert.deepEqual(
+    groups[0].rows.map((row) => row.pane),
+    ['连接详情', '云端空间', '账号与账单', '断开这台设备'],
+  );
+  assert.equal(groups[0].rows[1].desc, '当前：Tokyo-Space-01 · 切换空间与算力规格');
+  assert.equal(groups[0].rows[2].desc, '余额 ¥48.20 · 配额与兑换码');
 });

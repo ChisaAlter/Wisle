@@ -246,3 +246,78 @@ test('dsh-cloud keeps local sessions free of header handoff buttons and sidebar 
   const handoffSlice = src.slice(handoffStart);
   assert.match(handoffSlice, /if\s*\(!decoded\)\s*return\s+null/);
 });
+
+test('shared --dsw-target-size-* tokens are defined across token sheets and applied to compact surfaces', () => {
+  const tokenFiles = [
+    'vendor/deepseek-harness/packages/client/ui-theme/src/styles/base.css',
+    'src/shared/dsh-webui-tokens.css',
+    'mobile/web/tokens.css',
+  ];
+  for (const rel of tokenFiles) {
+    const css = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    assert.match(css, /--dsw-target-size-min:\s*24px\s*;/, `${rel} defines --dsw-target-size-min`);
+    assert.match(css, /--dsw-target-size-touch:\s*44px\s*;/, `${rel} defines --dsw-target-size-touch`);
+  }
+
+  const petHtml = fs.readFileSync(path.join(ROOT, 'src/renderer/pet-live2d.html'), 'utf8');
+  assert.match(petHtml, /#pet-chat\s+\.pc-x,\s*#pet-chat\s+\.pc-tool[\s\S]*?min-width:\s*var\(--dsw-target-size-min\)/);
+  assert.match(petHtml, /#pet-chat\s+\.pc-x,\s*#pet-chat\s+\.pc-tool[\s\S]*?min-height:\s*var\(--dsw-target-size-min\)/);
+
+  const termCss = fs.readFileSync(path.join(ROOT, 'vendor/deepseek-harness/packages/client/ui-user-terminal/src/client/TerminalWorkspace.module.css'), 'utf8');
+  assert.match(termCss, /\.sessionClose::before[\s\S]*?min-width:\s*var\(--dsw-target-size-min\)/);
+  assert.match(termCss, /\.sessionClose::before[\s\S]*?min-height:\s*var\(--dsw-target-size-min\)/);
+
+  const diffPanelCss = fs.readFileSync(path.join(ROOT, 'vendor/deepseek-harness/packages/client/ui-diff/src/client/DiffPanel.module.css'), 'utf8');
+  assert.match(diffPanelCss, /\.action\s*\{[\s\S]*?min-height:\s*var\(--dsw-target-size-min\)/);
+  assert.match(diffPanelCss, /\.hunkAction\s*\{[\s\S]*?min-height:\s*var\(--dsw-target-size-min\)/);
+
+  const reviewDiffCss = fs.readFileSync(path.join(ROOT, 'vendor/deepseek-harness/packages/client/ui-primitives/src/ReviewDiff.module.css'), 'utf8');
+  assert.match(reviewDiffCss, /\.lineCommentBtn::before[\s\S]*?min-width:\s*var\(--dsw-target-size-min\)/);
+  assert.match(reviewDiffCss, /\.lineCommentBtn::before[\s\S]*?min-height:\s*var\(--dsw-target-size-min\)/);
+
+  const botsCss = fs.readFileSync(path.join(ROOT, 'vendor/dsh-whale/src/client/styles/bots.css'), 'utf8');
+  assert.match(botsCss, /\.dsh-bots-icon-btn-sm\s*\{[\s\S]*?width:\s*var\(--dsw-target-size-min\)/);
+  assert.match(botsCss, /\.dsh-bots-preview-item\s*\{[\s\S]*?min-width:\s*var\(--dsw-target-size-min\)/);
+
+  const botsBundle = fs.readFileSync(path.join(ROOT, 'vendor/dsh-whale/client/client.js'), 'utf8');
+  assert.ok(botsBundle.includes('--dsw-target-size-min'), 'rebuilt dsh-whale client.js includes --dsw-target-size-min');
+
+  const mobileCss = fs.readFileSync(path.join(ROOT, 'mobile/web/app.css'), 'utf8');
+  assert.match(mobileCss, /\.conn-retry\s*\{[\s\S]*?min-height:\s*var\(--dsw-target-size-min\)/);
+  assert.match(mobileCss, /\.slider\s*\{[\s\S]*?height:\s*var\(--dsw-target-size-touch\)/);
+  assert.match(mobileCss, /\.slider::-webkit-slider-thumb\s*\{[\s\S]*?width:\s*var\(--dsw-target-size-min\)/);
+  assert.match(mobileCss, /\.slider::-moz-range-thumb\s*\{[\s\S]*?width:\s*var\(--dsw-target-size-min\)/);
+  assert.match(mobileCss, /\.crumb\s*\{[\s\S]*?min-width:\s*var\(--dsw-target-size-min\)/);
+});
+
+test('every desktop renderer HTML shell has a non-empty <title> and key shells expose <main> and <h1>', () => {
+  const htmlFiles = fs.readdirSync(path.join(ROOT, 'src', 'renderer'))
+    .filter((name) => name.endsWith('.html'))
+    .sort();
+  assert.ok(htmlFiles.length > 0, 'expected renderer HTML files');
+
+  const missingTitles = [];
+  for (const name of htmlFiles) {
+    const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', name), 'utf8');
+    const titleMatch = html.match(/<title>([^<]*)<\/title>/i);
+    if (!titleMatch || titleMatch[1].trim().length === 0) {
+      missingTitles.push(name);
+    }
+  }
+  assert.deepEqual(missingTitles, [], `renderer HTML files missing non-empty <title>: ${missingTitles.join(', ')}`);
+
+  for (const name of ['launcher.html', 'boot.html', 'bg-desktop-panel.html', 'update-dialog.html']) {
+    const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', name), 'utf8');
+    assert.match(html, /<main\b/i, `${name} must expose a <main> landmark`);
+    assert.match(html, /<h1\b/i, `${name} must expose an <h1> heading`);
+  }
+});
+
+test('desktop and mobile status-indicator primitives stay in sync', () => {
+  const sharedStatus = require('./status-indicator');
+  const mobileStatus = require('../../mobile/web/ui/status-indicator.js');
+  assert.deepEqual([...sharedStatus.STATUS_STATES], [...mobileStatus.STATUS_STATES]);
+  for (const state of sharedStatus.STATUS_STATES) {
+    assert.deepEqual(sharedStatus.getStatusMeta(state), mobileStatus.getStatusMeta(state));
+  }
+});

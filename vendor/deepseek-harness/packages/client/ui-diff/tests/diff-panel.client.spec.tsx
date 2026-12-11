@@ -6,9 +6,18 @@ import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/c
 import type { DiffPanelProps } from '../src/client/DiffPanel.tsx'
 import { DiffPanel, pickBranchBase } from '../src/client/DiffPanel.tsx'
 import { en } from '../src/client/locales.ts'
-import { isStaged, isUnstaged, type GitBranchListResult, type GitDiffOptions, type GitDiffResult } from '../src/client/shell.ts'
+import {
+  buildFileViews, COLLAPSE_LINE_THRESHOLD, PANEL_RENDER_BUDGET, shouldCollapseInitialFiles,
+} from '../src/client/panel-model.ts'
+import {
+  isStaged, isUnstaged, type DiffFile, type GitBranchListResult, type GitDiffOptions, type GitDiffResult,
+} from '../src/client/shell.ts'
 
-const t: DiffPanelProps['t'] = key => (en as Record<string, string>)[key] ?? key
+const t: DiffPanelProps['t'] = (key, params) => {
+  const raw = (en as Record<string, string>)[key] ?? key
+  if (params === undefined) return raw
+  return raw.replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name] ?? `{${name}}`))
+}
 const neverHook = (() => { throw new Error('diff must not read this hook') }) as never
 const SID = 'session-diff' as SessionId
 const BACKGROUND_SID = 'session-diff-background' as SessionId
@@ -796,6 +805,323 @@ describe('DiffPanel', () => {
     // Click '+' on the added '+world' line (3rd line of README.md).
     fireEvent.click(commentButtons[2]!)
     expect(appendComposerText).toHaveBeenCalledWith(SID, 'L2 `README.md`\n\n```diff\n+world\n```')
+  })
+
+  it('collapses initial files when total diff lines exceed COLLAPSE_LINE_THRESHOLD even with few files', async () => {
+    const bigLines = Array.from({ length: COLLAPSE_LINE_THRESHOLD + 20 }, (_, i) => ({
+      kind: 'add' as const,
+      text: `line-${i}`,
+    }))
+    mount({
+      cwd: '/tmp/repo',
+      status: { branch: 'main' },
+      diff: {
+        files: [{
+          path: 'huge.ts',
+          status: 'modified',
+          hunks: [{ header: `@@ -0,0 +1,${bigLines.length} @@`, lines: bigLines }],
+        }],
+      },
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText('huge.ts')).toBeTruthy()
+    })
+    const toggle = screen.getByRole('button', { name: /huge\.ts/ })
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(document.querySelectorAll('[data-diff-line]').length).toBe(0)
+
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(document.querySelectorAll('[data-diff-line]').length).toBeGreaterThan(0)
+  })
+
+  it('bounds closed single-file section cache with LRU eviction and refetches evicted rows on reopen', async () => {
+    const total = 26
+    const entries = Array.from({ length: total }, (_, i) => ({
+      path: `src/file-${String(i).padStart(2, '0')}.ts`,
+      xy: ' M',
+    }))
+    const requestedPaths: string[] = []
+    const gitDiffImpl = async (_cwd: string, options?: GitDiffOptions): Promise<GitDiffResult> => {
+      if (options?.path === undefined) {
+        return { truncated: true, files: [] }
+      }
+      requestedPaths.push(options.path)
+      return {
+        files: [{
+          path: options.path,
+          status: 'modified',
+          hunks: [{
+            header: '@@ -1,1 +1,1 @@',
+            lines: [{ kind: 'add', text: `content:${options.path}` }],
+          }],
+        }],
+      }
+    }
+
+    mount({
+      cwd: '/tmp/repo',
+      status: { branch: 'main' },
+      entries: { ok: true, entries },
+      gitDiffImpl,
+    })
+
+    await waitFor(() => {
+      expect(screen.getByText('src/file-00.ts')).toBeTruthy()
+    })
+
+    for (let i = 0; i < total; i++) {
+      const name = `src/file-${String(i).padStart(2, '0')}.ts`
+      const toggle = document.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!
+      fireEvent.click(toggle)
+      await waitFor(() => {
+        expect(screen.getByText(`content:${name}`)).toBeTruthy()
+      })
+      fireEvent.click(toggle)
+      expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    }
+
+    expect(requestedPaths).toHaveLength(total)
+
+    // Let file-24 exit transition finish so reopening tests sectionFiles cache directly.
+    await waitFor(() => {
+      expect(screen.queryByText('content:src/file-24.ts')).toBeNull()
+    })
+
+    // Most recently cached file (file-24) stays warm in the bounded cache without refetching.
+    const callsBeforeRecent = requestedPaths.length
+    const recentToggle = document.querySelector<HTMLButtonElement>('button[aria-label="src/file-24.ts"]')!
+    fireEvent.click(recentToggle)
+    expect(screen.getByText('content:src/file-24.ts')).toBeTruthy()
+    expect(requestedPaths).toHaveLength(callsBeforeRecent)
+    fireEvent.click(recentToggle)
+    expect(recentToggle.getAttribute('aria-expanded')).toBe('false')
+
+    // Oldest closed file (file-00) was evicted and refetches cleanly when reopened.
+    expect(screen.queryByText('content:src/file-00.ts')).toBeNull()
+    const evictedToggle = document.querySelector<HTMLButtonElement>('button[aria-label="src/file-00.ts"]')!
+    fireEvent.click(evictedToggle)
+    await waitFor(() => {
+      expect(screen.getByText('content:src/file-00.ts')).toBeTruthy()
+    })
+    expect(requestedPaths.length).toBe(callsBeforeRecent + 1)
+    expect(requestedPaths.at(-1)).toBe('src/file-00.ts')
+  })
+
+  it('navigates hunks and files with j/k/[/], expands collapsed files, scrolls into view, and toggles split view with v', async () => {
+    const scrollSpy = vi.fn()
+    const origDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollSpy, configurable: true, writable: true })
+    try {
+      const multiDiff: GitDiffResult = {
+        files: [
+          {
+            path: 'a.ts',
+            status: 'modified',
+            hunks: [
+              { header: '@@ -1,2 +1,2 @@', lines: [{ kind: 'del', text: 'a1' }, { kind: 'add', text: 'a2' }] },
+              { header: '@@ -10,2 +10,2 @@', lines: [{ kind: 'del', text: 'a3' }, { kind: 'add', text: 'a4' }] },
+            ],
+          },
+          {
+            path: 'b.ts',
+            status: 'modified',
+            hunks: [
+              { header: '@@ -1,2 +1,2 @@', lines: [{ kind: 'del', text: 'b1' }, { kind: 'add', text: 'b2' }] },
+            ],
+          },
+        ],
+      }
+      mount({
+        cwd: '/tmp/repo',
+        status: { refName: 'main' },
+        diff: multiDiff,
+        entries: { ok: true, entries: [{ path: 'a.ts', xy: ' M' }, { path: 'b.ts', xy: ' M' }] },
+      })
+      await waitFor(() => {
+        expect(screen.getByText('a.ts')).toBeTruthy()
+        expect(screen.getByText('b.ts')).toBeTruthy()
+      })
+
+      const panel = document.querySelector<HTMLElement>('[data-diff-panel]')!
+      expect(panel.querySelector('[data-diff-hints]')?.textContent).toContain('j / k')
+      expect(panel.querySelector('[data-diff-hints]')?.textContent).toContain('[ / ]')
+
+      // Step through all 3 hunks with j
+      fireEvent.keyDown(panel, { key: 'j' })
+      expect(panel.querySelector('[data-diff-hunk-active="true"] [data-diff-hunk-header]')?.textContent).toContain('@@ -1,2 +1,2 @@')
+      expect(panel.querySelector('[data-diff-hunk-counter]')?.textContent).toBe('Hunk 1 of 3')
+      expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' })
+
+      fireEvent.keyDown(panel, { key: 'j' })
+      expect(panel.querySelector('[data-diff-hunk-active="true"] [data-diff-hunk-header]')?.textContent).toContain('@@ -10,2 +10,2 @@')
+      expect(panel.querySelector('[data-diff-hunk-counter]')?.textContent).toBe('Hunk 2 of 3')
+
+      fireEvent.keyDown(panel, { key: 'j' })
+      expect(panel.querySelector('[data-diff-row="unstaged:b.ts"] [data-diff-hunk-active="true"]')).not.toBeNull()
+      expect(panel.querySelector('[data-diff-hunk-counter]')?.textContent).toBe('Hunk 3 of 3')
+
+      // Step backward with k
+      fireEvent.keyDown(panel, { key: 'k' })
+      expect(panel.querySelector('[data-diff-row="unstaged:a.ts"] [data-diff-hunk-active="true"] [data-diff-hunk-header]')?.textContent).toContain('@@ -10,2 +10,2 @@')
+
+      // Collapse all, then jump to next file with ] -> target file expands automatically
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+      expect(panel.querySelector('[data-diff-row="unstaged:b.ts"] button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false')
+      fireEvent.keyDown(panel, { key: ']' })
+      await waitFor(() => {
+        expect(panel.querySelector('[data-diff-row="unstaged:b.ts"] button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('true')
+        expect(panel.querySelector('[data-diff-row="unstaged:b.ts"] [data-diff-hunk-active="true"]')).not.toBeNull()
+      })
+
+      // Jump back to previous file with [
+      fireEvent.keyDown(panel, { key: '[' })
+      await waitFor(() => {
+        expect(panel.querySelector('[data-diff-row="unstaged:a.ts"] [data-diff-hunk-active="true"]')).not.toBeNull()
+      })
+
+      // Toggle split view with v
+      const splitBtn = panel.querySelector<HTMLButtonElement>('[data-diff-tool="split"]')!
+      expect(splitBtn.getAttribute('aria-pressed')).toBe('false')
+      fireEvent.keyDown(panel, { key: 'v' })
+      expect(splitBtn.getAttribute('aria-pressed')).toBe('true')
+      fireEvent.keyDown(panel, { key: 'v' })
+      expect(splitBtn.getAttribute('aria-pressed')).toBe('false')
+    } finally {
+      if (origDescriptor !== undefined) Object.defineProperty(Element.prototype, 'scrollIntoView', origDescriptor)
+      else delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
+  it('stages the active hunk with s, reconciles cursor after reload, and skips binary/unstageable hunks cleanly', async () => {
+    let remainingHunks = [
+      { header: '@@ -1,1 +1,1 @@', lines: [{ kind: 'del' as const, text: 'old1' }, { kind: 'add' as const, text: 'new1' }] },
+      { header: '@@ -10,1 +10,1 @@', lines: [{ kind: 'del' as const, text: 'old2' }, { kind: 'add' as const, text: 'new2' }] },
+    ]
+    const gitStagePatch = vi.fn(async () => {
+      remainingHunks = remainingHunks.slice(0, 1)
+      return { ok: true }
+    })
+    mount({
+      cwd: '/tmp/repo',
+      status: { refName: 'main' },
+      gitDiffImpl: async () => ({
+        files: [
+          { path: 'a.ts', status: 'modified', hunks: remainingHunks },
+          { path: 'logo.png', status: 'modified', binary: true, hunks: [] },
+        ],
+      }),
+      entries: {
+        ok: true,
+        entries: [
+          { path: 'a.ts', xy: ' M' },
+          { path: 'logo.png', xy: ' M' },
+        ],
+      },
+      gitStagePatch,
+    })
+    await waitFor(() => {
+      expect(screen.getByText('a.ts')).toBeTruthy()
+      expect(screen.getByText('logo.png')).toBeTruthy()
+    })
+    const panel = document.querySelector<HTMLElement>('[data-diff-panel]')!
+    // Focus hunk 2 (index 1) and press s
+    fireEvent.keyDown(panel, { key: 'j' })
+    fireEvent.keyDown(panel, { key: 'j' })
+    expect(panel.querySelector('[data-diff-hunk-counter]')?.textContent).toBe('Hunk 2 of 2')
+
+    fireEvent.keyDown(panel, { key: 's' })
+    await waitFor(() => {
+      expect(gitStagePatch).toHaveBeenCalledTimes(1)
+    })
+    // After reload leaves 1 hunk, cursor clamps to Hunk 1 of 1
+    await waitFor(() => {
+      expect(panel.querySelector('[data-diff-hunk-counter]')?.textContent).toBe('Hunk 1 of 1')
+    })
+
+    // Jump to binary file logo.png and press s -> no-op without throwing
+    fireEvent.keyDown(panel, { key: ']' })
+    expect(() => {
+      fireEvent.keyDown(panel, { key: 's' })
+    }).not.toThrow()
+    expect(gitStagePatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('suppresses panel shortcuts during IME composition, modifier presses, editable focus, branch menu, and discard modal', async () => {
+    const gitStagePatch = vi.fn(async () => ({ ok: true }))
+    mount({
+      cwd: '/tmp/repo',
+      status: { refName: 'main' },
+      diff: SAMPLE,
+      entries: { ok: true, entries: [{ path: 'README.md', xy: ' M' }] },
+      gitStagePatch,
+    })
+    await waitFor(() => {
+      expect(screen.getByText('README.md')).toBeTruthy()
+    })
+    const panel = document.querySelector<HTMLElement>('[data-diff-panel]')!
+    const splitBtn = panel.querySelector<HTMLButtonElement>('[data-diff-tool="split"]')!
+
+    // IME composition (isComposing and Process key)
+    fireEvent.keyDown(panel, { key: 'v', isComposing: true })
+    fireEvent.keyDown(panel, { key: 'Process' })
+    expect(splitBtn.getAttribute('aria-pressed')).toBe('false')
+
+    // Modifier keys
+    fireEvent.keyDown(panel, { key: 'v', ctrlKey: true })
+    fireEvent.keyDown(panel, { key: 'v', metaKey: true })
+    fireEvent.keyDown(panel, { key: 'v', altKey: true })
+    fireEvent.keyDown(panel, { key: 'v', shiftKey: true })
+    expect(splitBtn.getAttribute('aria-pressed')).toBe('false')
+
+    // Editable target inside panel
+    const input = document.createElement('input')
+    panel.appendChild(input)
+    fireEvent.keyDown(input, { key: 'v' })
+    expect(splitBtn.getAttribute('aria-pressed')).toBe('false')
+    input.remove()
+
+    // Open branch menu suppresses shortcuts
+    fireEvent.click(screen.getByRole('button', { name: 'Working tree' }))
+    fireEvent.keyDown(panel, { key: 'v' })
+    expect(splitBtn.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: 'Working tree' }))
+
+    // Open discard modal suppresses shortcuts
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    fireEvent.keyDown(panel, { key: 'j' })
+    fireEvent.keyDown(panel, { key: 'v' })
+    expect(panel.querySelector('[data-diff-hunk-active="true"]')).toBeNull()
+    expect(splitBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(gitStagePatch).not.toHaveBeenCalled()
+  })
+})
+
+describe('panel-model budgets', () => {
+  it('collapses above COLLAPSE_LINE_THRESHOLD and slices oversized hunks within PANEL_RENDER_BUDGET', () => {
+    const oversizedLines = Array.from({ length: PANEL_RENDER_BUDGET + 50 }, (_, i) => ({
+      kind: 'add' as const,
+      text: `row-${i}`,
+    }))
+    const files: DiffFile[] = [{
+      path: 'oversized.ts',
+      status: 'modified',
+      hunks: [{ header: `@@ -1,0 +1,${oversizedLines.length} @@`, lines: oversizedLines }],
+    }]
+    expect(shouldCollapseInitialFiles(1, files)).toBe(true)
+
+    const views = buildFileViews(
+      [{ key: 'combined:oversized.ts', path: 'oversized.ts', section: 'combined', entry: null }],
+      new Set(['combined:oversized.ts']),
+      files,
+      {},
+    )
+    const view = views.get('combined:oversized.ts')
+    expect(view?.truncated).toBe(true)
+    expect(view?.hunks[0]?.lines).toHaveLength(PANEL_RENDER_BUDGET)
+    expect(view?.hunks[0]?.lines[0]).toBe('+row-0')
+    expect(view?.sourceHunkLines).toEqual([oversizedLines.length])
   })
 })
 

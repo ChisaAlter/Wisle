@@ -10,12 +10,14 @@ test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and r
   const html = fs.readFileSync(path.join(__dirname, 'boot.html'), 'utf8');
   assert.match(html, /class="logdrawer-panel"[^>]*role="dialog"[^>]*aria-modal="true"/);
   assert.match(html, /<ol class="logdrawer-lines" id="log" tabindex="0"/);
+  assert.match(html, /src="\.\.\/shared\/focus\.js"/);
 
   class El {
     constructor(tag = 'div', id = '') {
       this.tagName = tag.toUpperCase();
       this.id = id;
       this.children = [];
+      this.parentNode = null;
       this.hidden = false;
       this.disabled = false;
       this.inert = false;
@@ -34,8 +36,17 @@ test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and r
         contains: (n) => cls.has(n),
       };
     }
+    get parentElement() { return this.parentNode; }
     setAttribute(k, v) { this.attrs.set(k, String(v)); }
     getAttribute(k) { return this.attrs.get(k) ?? null; }
+    hasAttribute(k) { return this.attrs.has(k); }
+    removeAttribute(k) { this.attrs.delete(k); }
+    toggleAttribute(k, force) {
+      const on = force === undefined ? !this.attrs.has(k) : Boolean(force);
+      if (on) this.attrs.set(k, '');
+      else this.attrs.delete(k);
+      return on;
+    }
     addEventListener(type, fn) {
       if (!this.listeners.has(type)) this.listeners.set(type, []);
       this.listeners.get(type).push(fn);
@@ -46,8 +57,8 @@ test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and r
       return ev;
     }
     focus() { doc.activeElement = this; }
-    appendChild(child) { this.children.push(child); return child; }
-    append(...nodes) { this.children.push(...nodes); }
+    appendChild(child) { child.parentNode = this; this.children.push(child); return child; }
+    append(...nodes) { for (const n of nodes) this.appendChild(n); }
   }
 
   const byId = new Map();
@@ -57,11 +68,17 @@ test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and r
     return el;
   };
 
+  const windowControls = make('window-controls', 'div');
+  const feedbackStack = make('shell-feedback-stack', 'div');
+  const preInert = make('pre-inert', 'div');
+  preInert.inert = true;
   const mainStage = make('stage', 'main');
   const drawer = make('logdrawer', 'div');
   drawer.hidden = true;
   const scene = new El('div');
   scene.append(mainStage, drawer);
+  const body = new El('body');
+  body.append(windowControls, scene, feedbackStack, preInert);
 
   for (const id of ['status', 'status-text', 'failure', 'actions', 'log', 'ticker-inner', 'ticker-line',
     'ticker-count', 'log-count', 'log-close', 'retry', 'cancel-restart', 'open-launcher', 'save-log']) {
@@ -71,7 +88,7 @@ test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and r
   const doc = {
     activeElement: null,
     documentElement: new El('html'),
-    body: new El('body'),
+    body,
     getElementById: (id) => byId.get(id) || null,
     createElement: (tag) => new El(tag),
     querySelector: (sel) => (sel === '.scene' ? scene : null),
@@ -94,6 +111,7 @@ test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and r
     },
   };
   const sandbox = { document: doc, window: win, console, setTimeout, clearTimeout, setInterval, clearInterval };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../shared/focus.js'), 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'boot.js'), 'utf8'), sandbox);
 
   const ticker = byId.get('ticker-inner');
@@ -104,6 +122,8 @@ test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and r
   ticker.dispatch('click');
   assert.equal(drawer.hidden, false);
   assert.equal(mainStage.inert, true, 'background sibling becomes inert while drawer is open');
+  assert.equal(windowControls.inert, true, '.window-controls becomes inert while drawer is open');
+  assert.equal(feedbackStack.inert, true, '#shell-feedback-stack becomes inert while drawer is open');
   assert.equal(doc.activeElement, logClose, 'opening drawer moves focus to close button');
 
   const keydown = (key, shiftKey = false) => {
@@ -124,5 +144,111 @@ test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and r
   assert.equal(esc.defaultPrevented, true);
   assert.equal(drawer.hidden, true);
   assert.equal(mainStage.inert, false);
+  assert.equal(windowControls.inert, false, '.window-controls inertness is restored on close');
+  assert.equal(feedbackStack.inert, false, '#shell-feedback-stack inertness is restored on close');
+  assert.equal(preInert.inert, true, 'pre-existing inert state is preserved on close');
   assert.equal(doc.activeElement, ticker, 'closing drawer restores prior focus');
 });
+
+test('boot.html removes aria-live from .ticker and boot.js routes transitions through shellFeedback.announce without 250ms tick spam', async () => {
+  const html = fs.readFileSync(path.join(__dirname, 'boot.html'), 'utf8');
+  assert.doesNotMatch(html, /<div class="ticker"[^>]*aria-live/);
+  assert.match(html, /src="\.\.\/shared\/live-announcer\.js"/);
+
+  class El {
+    constructor(tag = 'div', id = '') {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.children = [];
+      this.hidden = false;
+      this.disabled = false;
+      this.inert = false;
+      this.scrollTop = 0;
+      this.scrollHeight = 100;
+      this.textContent = '';
+      this.className = '';
+      this.dataset = {};
+      this.listeners = new Map();
+      this.attrs = new Map();
+      this.style = { setProperty() {} };
+      const cls = new Set();
+      this.classList = {
+        add: (...names) => names.forEach((n) => cls.add(n)),
+        remove: (...names) => names.forEach((n) => cls.delete(n)),
+        toggle: (n, on) => (on ? cls.add(n) : cls.delete(n)),
+        contains: (n) => cls.has(n),
+      };
+    }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.get(k) ?? null; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    appendChild(child) { this.children.push(child); return child; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = [...nodes]; }
+  }
+
+  const byId = new Map();
+  for (const id of ['status', 'status-text', 'failure', 'actions', 'log', 'ticker-inner', 'ticker-line',
+    'ticker-count', 'log-count', 'log-close', 'retry', 'cancel-restart', 'open-launcher', 'save-log']) {
+    byId.set(id, new El(id === 'log-close' || id === 'retry' ? 'button' : 'div', id));
+  }
+  const doc = {
+    activeElement: null,
+    documentElement: new El('html'),
+    body: new El('body'),
+    getElementById: (id) => byId.get(id) || null,
+    createElement: (tag) => new El(tag),
+    querySelector: () => null,
+    addEventListener: () => {},
+  };
+  let onStateCb = null;
+  const announced = [];
+  const intervals = [];
+  const win = {
+    shellFeedback: {
+      mountProgress: () => ({ show() {}, hide() {} }),
+      notice() {},
+      announce: (message, options) => { announced.push({ message, options }); return true; },
+    },
+    shell: {
+      getState: async () => ({ state: 'starting', logs: [] }),
+      onState: (cb) => { onStateCb = cb; return () => {}; },
+      onLog: () => () => {},
+      onPluginBoot: () => () => {},
+    },
+  };
+  const sandbox = {
+    document: doc,
+    window: win,
+    console,
+    Date,
+    setTimeout,
+    clearTimeout,
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    clearInterval: () => {},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'boot.js'), 'utf8'), sandbox);
+  await new Promise((r) => setImmediate(r));
+
+  const countBeforeSchedule = announced.length;
+  onStateCb({
+    state: 'error',
+    failure: { phase: 'runtime', message: 'dsh 进程结束' },
+    recovery: { status: 'scheduled', attempt: 1, maxAttempts: 3, nextRetryAt: Date.now() + 5000 },
+    logs: [],
+  });
+  assert.ok(announced.length > countBeforeSchedule, 'error + scheduled recovery transition should announce');
+  assert.equal(intervals.length, 1);
+  assert.equal(intervals[0].ms, 250);
+
+  const countAfterSchedule = announced.length;
+  // Simulate multiple 250ms countdown ticks — visual ticker updates, zero live-region spam.
+  intervals[0].fn();
+  intervals[0].fn();
+  intervals[0].fn();
+  assert.equal(announced.length, countAfterSchedule, '250ms countdown ticks must not fire live-region announcements');
+});
+

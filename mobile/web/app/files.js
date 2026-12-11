@@ -4,12 +4,17 @@ import { hostCall } from '../host/backend.js';
 import { fileArgs, fileEntries, isImagePath, fileReadArgs, imagePreview, filePage, fileSize, FILE_PAGE_LINES, pathSegments, parentPath } from '../host/desktop.js?v=20261028-mobile';
 import { h } from '../ui/dom.js';
 import { copyText, surfaceBusy } from './chrome.js?v=20261117-app-split';
-import { insertMention } from './composer.js?v=20261117-app-split';
 import { options, state } from './context.js?v=20261117-app-split';
-import { renderLightbox } from './dialogs.js?v=20261117-app-split';
-import { folderIcon } from './drawer.js?v=20261117-app-split';
-import { descNode, fieldInput, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
-import { renderSettings } from './settings.js?v=20261117-app-split';
+import { AppEvents, emit } from './events.js?v=20261117-app-split';
+import { descNode, fieldInput, folderIcon, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { resetAutomationPane } from './automation.js?v=20261209-terminal-auto';
+// @ts-expect-error -- browser cache-busting query string
+import { resetTerminalPane } from './terminal.js?v=20261209-terminal-auto';
+
+const insertMention = (/** @type {any} */ path = undefined) => emit(AppEvents.COMPOSER_INSERT_MENTION, path);
+const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
+const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
 
 // —— 电脑功能：文件 / 更改 / MCP / 技能 / 插件（已配对 Host 正式服务）—— //
 
@@ -17,6 +22,8 @@ import { renderSettings } from './settings.js?v=20261117-app-split';
 export function resetWorkPanes() {
   state.filesPane = null;
   state.diffPane = null;
+  resetTerminalPane();
+  resetAutomationPane();
 }
 
 function ensureFilesPane() {

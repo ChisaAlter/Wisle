@@ -1,5 +1,5 @@
 // app/nodes.js — split from app.js (#442).
-
+import { h } from '../ui/dom.js';
 
 export function noticeNode(text) {
   const notice = document.createElement('p');
@@ -68,6 +68,30 @@ export function descNode(text, cls = 'row-desc') {
   return node;
 }
 
+/**
+ * @param {string} text
+ * @param {string} [cls]
+ */
+export function statusNode(text, cls = 'row-desc') {
+  const node = document.createElement('p');
+  node.className = cls;
+  node.setAttribute('role', 'status');
+  node.textContent = text;
+  return node;
+}
+
+/**
+ * @param {string} text
+ * @param {string} [cls]
+ */
+export function errorNode(text, cls = 'row-desc ext-error') {
+  const node = document.createElement('p');
+  node.className = cls;
+  node.setAttribute('role', 'alert');
+  node.textContent = text;
+  return node;
+}
+
 export function ghostButton(label, onClick) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -86,12 +110,16 @@ export function primaryButton(label, onClick) {
   return button;
 }
 
-export function fieldInput(value, placeholder, onInput) {
+/** @param {string | { label?: string } | undefined} [options] */
+export function fieldInput(value, placeholder, onInput, options) {
   const input = document.createElement('input');
   input.className = 'paste';
   input.type = 'text';
   input.value = value;
   input.placeholder = placeholder;
+  const explicit = typeof options === 'string' ? options : options?.label;
+  const accessibleLabel = String(explicit || placeholder || '').trim();
+  if (accessibleLabel) input.setAttribute('aria-label', accessibleLabel);
   input.addEventListener('input', () => onInput(input.value));
   return input;
 }
@@ -117,7 +145,16 @@ export function switchNode(on, onToggle) {
   button.className = 'switch';
   button.setAttribute('role', 'switch');
   button.setAttribute('aria-checked', String(on));
-  button.setAttribute('aria-pressed', String(on));
   button.addEventListener('click', onToggle);
   return button;
+}
+
+export function folderIcon() {
+  return h('svg', { width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+    h('path', { d: 'M2 4.5A1.5 1.5 0 0 1 3.5 3h3.1a1 1 0 0 1 .7.3l1 1a1 1 0 0 0 .7.3h3.5A1.5 1.5 0 0 1 14 6.1v5.4a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5v-7Z', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linejoin': 'round' }));
+}
+
+export function drillChevron() {
+  return h('svg', { class: 'chev', width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+    h('path', { d: 'm6 3.5 4.5 4.5L6 12.5', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 }

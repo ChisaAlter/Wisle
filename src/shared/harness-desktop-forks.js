@@ -6,7 +6,8 @@ const { WAVE1_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave1');
 const { WAVE2_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave2');
 const { WAVE3_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave3');
 const { WAVE4_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave4');
-const { WAVE5_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave5');
+const { WAVE5_FORK_FILE_MARKERS, HOST_COMPILED_RUNTIME_MARKERS } = require('./harness-desktop-forks-wave5');
+const { WAVE6_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave6');
 
 const DESKTOP_PACKAGES = [
   { dir: 'packages/experimental/agent-team-profile', name: '@deepseek-ai/dsh-experimental-agent-team-profile' },
@@ -193,7 +194,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-settings-models/src/client/ModelListEditor.tsx', includes: ['onReset?: (() => void) | undefined'] },
   { file: 'packages/client/ui-settings-models/tests/provider-form.client.spec.tsx', includes: ['offers no restore for a declared route with nothing to inherit'] },
   { file: 'packages/client/ui-settings-models/src/client/models-dev-metadata.ts', includes: ['models.dev'] },
-  { file: 'packages/client/ui-settings-models/scripts/live-fetch-enrich-probe.ts', includes: [] },
+  { file: 'packages/client/ui-settings-models/scripts/live-fetch-enrich-probe.ts', includes: ['enrichDiscoveredModelsBestEffort', 'DEEPSEEK_API_KEY'] },
   // Presentation skins (Claude / Codex): a family-level skin id and the
   // pre-paint root attribute and skin-selected mascot seats.
   { file: 'packages/client/ui-theme/src/theme-family.ts', includes: ['ThemeSkinId', 'skin?: ThemeSkinId', 'wallpaper?: string', 'export const DEFAULT_GLASS_OPACITY = MIN_GLASS_OPACITY'] },
@@ -238,7 +239,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-chat/src/client/chat/AssistantMarkdown.tsx', includes: ['data-dsh-message-role'] },
   { file: 'packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx', includes: ['data-dsh-artifact'] },
   // Standing wallpaper fork on the upstream ui-theme package.
-  { file: 'packages/client/ui-theme/src/client/WallpaperGalleryModal.tsx', includes: [] },
+  { file: 'packages/client/ui-theme/src/client/WallpaperGalleryModal.tsx', includes: ['FAVORITES_TAB', 'WALLHAVEN_DEBOUNCE_MS'] },
   { file: 'packages/client/ui-theme/src/client/WallpaperRow.tsx', includes: ['skinWallpaperImage', 'wallpaper.skin'] },
   { file: 'packages/client/ui-theme/src/client/AppearanceSection.tsx', includes: ['skinWallpaperImage', 'effectiveWallpaperImage', 'glass.windowAcrylic', 'glass.transparentPausedByAcrylic'] },
   // Appearance section typography: the upstream sheet references
@@ -529,7 +530,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css', includes: ['caret-color: transparent'] },
   { file: 'packages/client/ui-conversation/src/client/settings/TypingFxRow.tsx', includes: ["'settings.appearance.item'", 'TypingFxModal'] },
   { file: 'packages/client/ui-conversation/src/client/settings/TypingFxModal.tsx', includes: ["'dsh-typing-fx'", 'data-typing-fx-root'] },
-  { file: 'packages/client/ui-conversation/src/client/settings/TypingFxModal.module.css', includes: [] },
+  { file: 'packages/client/ui-conversation/src/client/settings/TypingFxModal.module.css', includes: ['.previewLine', 'data-typing-fx-caret'] },
   { file: 'packages/client/ui-conversation/src/client/apply.ts', includes: ['TypingFxRow', "'settings.appearance.item'", 'typingFx: submissionPolicy.typingFx'] },
   { file: 'packages/client/ui-conversation/src/client/locales.ts', includes: ["'settings.typingFx.title'", "'settings.peakValley.title': '官方峰谷时段'"], excludes: ["'settings.peakValley.title': '官方峰谷时',"] },
   { file: 'packages/client/ui-conversation/tests/typing-fx.client.spec.ts', includes: ['diffInsertedText'] },
@@ -670,6 +671,7 @@ const FORK_FILE_MARKERS = [
   ...WAVE3_FORK_FILE_MARKERS,
   ...WAVE4_FORK_FILE_MARKERS,
   ...WAVE5_FORK_FILE_MARKERS,
+  ...WAVE6_FORK_FILE_MARKERS,
 ];
 
 /**
@@ -770,15 +772,18 @@ function assertDesktopForks(vendorRoot, npmVersion) {
 
   for (const marker of FORK_FILE_MARKERS) {
     const text = readRel(vendorRoot, marker.file);
-    for (const snippet of marker.includes || []) {
-      if (!text.includes(snippet)) {
-        throw new Error(`${marker.file} no longer contains ${JSON.stringify(snippet)}`);
-      }
-    }
-    for (const snippet of marker.excludes || []) {
-      if (text.includes(snippet)) {
-        throw new Error(`${marker.file} must not contain ${JSON.stringify(snippet)}`);
-      }
+    assertMarkerTokens(marker.file, text, marker.includes, true, 'includes');
+    assertMarkerTokens(marker.file, text, marker.excludes, false, 'excludes');
+  }
+}
+
+/** @param {string} file @param {string} text @param {string[] | undefined} tokens @param {boolean} mustContain @param {string} field */
+function assertMarkerTokens(file, text, tokens, mustContain, field) {
+  if (tokens === undefined) return;
+  if (!Array.isArray(tokens)) throw new Error(`${file} ${field} must be an array`);
+  for (const snippet of tokens) {
+    if (mustContain ? !text.includes(snippet) : text.includes(snippet)) {
+      throw new Error(`${file} ${mustContain ? 'no longer contains' : 'must not contain'} ${JSON.stringify(snippet)}`);
     }
   }
 }
@@ -787,5 +792,6 @@ module.exports = {
   DESKTOP_PACKAGES,
   COMPOSITION_ROWS,
   FORK_FILE_MARKERS,
+  HOST_COMPILED_RUNTIME_MARKERS,
   assertDesktopForks,
 };

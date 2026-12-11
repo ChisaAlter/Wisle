@@ -169,6 +169,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:reload-page', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:live2d-pet-settings', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:open-dsh-home', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:device-info', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-activity', kind: 'send', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-state', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-action', kind: 'invoke', roles: HARNESS_ONLY, validate: requiredObject },
@@ -211,10 +212,24 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:install-runtime', kind: 'invoke', roles: LAUNCHER_ONLY, validate: optionalObject },
   { channel: 'shell:cancel-runtime-install', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
   { channel: 'shell:stop-desktop', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
-  { channel: 'shell:start-desktop', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
+  { channel: 'shell:start-desktop', kind: 'invoke', roles: LAUNCHER_ONLY,
+    validate(args) {
+      if (args.length > 1) {
+        throw new TypeError('start-desktop expects at most one argument');
+      }
+      const [options] = args;
+      if (options === undefined) return [];
+      if (!isPlainObject(options)) {
+        throw new TypeError('start-desktop options must be a plain object');
+      }
+      if (options.tab === undefined) return [{}];
+      if (options.tab !== 'import' && options.tab !== 'plugins') {
+        throw new TypeError('start-desktop tab must be import or plugins');
+      }
+      return [{ tab: options.tab }];
+    } },
   { channel: 'shell:start-desktop-skipped', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
   { channel: 'shell:plugin-forensics', kind: 'invoke', roles: LAUNCHER_ONLY, validate: noArgs },
-  { channel: 'shell:disable-plugins', kind: 'invoke', roles: LAUNCHER_ONLY, validate: nameList },
   { channel: 'shell:disable-suspects-and-start', kind: 'invoke', roles: LAUNCHER_ONLY,
     validate: nameList },
   { channel: 'shell:disable-plugin', kind: 'invoke', roles: LAUNCHER_ONLY, validate: requiredString },
@@ -250,8 +265,6 @@ const IPC_CONTRACT = Object.freeze([
 
   // --- Marketplace / plugins (harness) ----------------------------------------
   { channel: 'shell:list-marketplace', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
-  { channel: 'shell:refresh-marketplace', kind: 'invoke', roles: HARNESS_ONLY,
-    validate: optionalObject },
   { channel: 'shell:list-wallpaper-catalog', kind: 'invoke', roles: HARNESS_ONLY,
     validate: optionalObject },
   { channel: 'shell:download-wallpaper', kind: 'invoke', roles: HARNESS_ONLY, validate: stringArg },
@@ -263,11 +276,6 @@ const IPC_CONTRACT = Object.freeze([
     validate: /** @type {(args: unknown[]) => unknown[]} */ (args) => [asString(args[0]), args[1]] },
   { channel: 'shell:check-marketplace-updates', kind: 'invoke', roles: HARNESS_ONLY,
     validate: optionalObject },
-  { channel: 'shell:install-plugin', kind: 'invoke', roles: HARNESS_ONLY,
-    validate: /** @type {(args: unknown[]) => unknown[]} */ (args) => [
-      typeof args[0] === 'string' || isPlainObject(args[0]) ? args[0] : undefined,
-      asObject(args[1]),
-    ] },
   { channel: 'shell:install-marketplace-plugin', kind: 'invoke', roles: HARNESS_ONLY,
     validate: stringObjectPair },
   { channel: 'shell:update-marketplace-plugin', kind: 'invoke', roles: HARNESS_ONLY,
@@ -275,7 +283,6 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:update-marketplace-plugins', kind: 'invoke', roles: HARNESS_ONLY,
     validate: nameList },
   { channel: 'shell:uninstall-plugin', kind: 'invoke', roles: HARNESS_ONLY, validate: stringArg },
-  { channel: 'shell:open-marketplace', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:plugin-progress', kind: 'event', roles: UPDATE_SURFACES },
 
   // --- Git (harness) ------------------------------------------------------------
@@ -319,6 +326,12 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:read-file', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
   { channel: 'shell:read-file-media', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
   { channel: 'shell:write-file', kind: 'invoke', roles: HARNESS_ONLY, validate: stringTriple },
+  { channel: 'shell:create-file', kind: 'invoke', roles: HARNESS_ONLY, validate: stringTriple },
+  { channel: 'shell:create-dir', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
+  { channel: 'shell:rename-path', kind: 'invoke', roles: HARNESS_ONLY, validate: stringTriple },
+  { channel: 'shell:delete-to-trash', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
+  { channel: 'shell:search-content', kind: 'invoke', roles: HARNESS_ONLY, validate: stringObjectPair },
+  { channel: 'shell:cancel-search', kind: 'invoke', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:list-editors', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:open-in-editor', kind: 'invoke', roles: HARNESS_ONLY, validate: requiredObject },
   { channel: 'shell:show-item-in-folder', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
@@ -354,6 +367,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:pty-kill', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
     validate: prependAuth(stringArg) },
   { channel: 'shell:pty-data', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:pty-command', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:pty-exit', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Guest preview (harness-owned per sender) --------------------------------------
@@ -426,6 +440,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:preview-state-change', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:preview-recording-frame', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:open-preview-url', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:open-workbench-file', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Keyboard shortcuts (harness-owned per sender) ----------------------------------
   { channel: 'shell:shortcuts-get', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
@@ -446,6 +461,26 @@ const IPC_CONTRACT = Object.freeze([
     validate: prependAuth(firstArg) },
   { channel: 'shell:browser-open-requested', kind: 'event', roles: HARNESS_ONLY },
 
+  // --- File actions, native file drag, device info, and locale (harness-owned) --------
+  { channel: 'shell:file-save', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredObject) },
+  { channel: 'shell:clipboard-image-read', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+  { channel: 'shell:file-drag-prepare', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth((args) => {
+      if (!isPlainObject(args[0])) throw new TypeError('Invalid file drag source');
+      if (typeof args[1] !== 'string' || args[1].length === 0 || args[1].length > 128) {
+        throw new TypeError('Invalid file preparation identity');
+      }
+      return [args[0], args[1]];
+    }) },
+  { channel: 'shell:file-drag-cancel', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+  { channel: 'shell:file-drag-start', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+  { channel: 'shell:file-drag-release', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+
   // --- Embedded platform doc (own contents.ipc surface + harness callers) --------------
   // `dsh-platform:bootstrap` rides ipcRenderer.sendSync, which hits ipcMain.on;
   // ownership is re-checked inside platformView.bootstrap itself.
@@ -459,9 +494,18 @@ const IPC_CONTRACT = Object.freeze([
     validate: noArgs },
   { channel: 'dsh-platform:locale-changed', kind: 'event', roles: [SURFACES.PLATFORM] },
 
+  // --- Desktop locale sync (harness-owned main frame) ---------------------------------
+  { channel: 'dsh-desktop:locale-bootstrap', kind: 'invoke', roles: HARNESS_ONLY,
+    authorize: OWNED, validate: noArgs },
+  { channel: 'dsh-desktop:locale-changed', kind: 'send', roles: HARNESS_ONLY,
+    authorize: OWNED, validate: prependAuth(stringArg) },
+
   // --- File preview window ------------------------------------------------------------
   { channel: 'shell:file-preview-state', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
     authorize: OWNED, validate: noArgs },
+  { channel: 'shell:file-preview-open-in-workbench', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
+    authorize: OWNED, validate: noArgs },
+  { channel: 'shell:file-preview-update', kind: 'event', roles: [SURFACES.FILE_PREVIEW] },
 
   // --- Welcome window ------------------------------------------------------------------
   // `dsh-welcome:locale` rides ipcRenderer.sendSync, which hits ipcMain.on;
@@ -503,10 +547,6 @@ const IPC_CONTRACT = Object.freeze([
     authorize: OWNED, validate: objectArg },
   { channel: 'shell:live2d-care', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
     authorize: OWNED, validate: objectArg },
-  { channel: 'shell:live2d-drag-start', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
-    authorize: OWNED, validate: noArgs },
-  { channel: 'shell:live2d-drag-move', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
-    authorize: OWNED, validate: objectArg },
   { channel: 'shell:live2d-drag-commit', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
     authorize: OWNED, validate: objectArg },
   { channel: 'shell:live2d-relocate', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
@@ -544,11 +584,6 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:live2d-settings', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
   { channel: 'shell:live2d-dsh', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
   { channel: 'shell:live2d-power', kind: 'event', roles: [SURFACES.PET_LIVE2D] },
-  // Preload already exposes these; the main-side tailer/respond handler lands in a
-  // follow-up, so they are declared but `pending` (not yet registered).
-  { channel: 'shell:live2d-respond', kind: 'invoke', roles: [SURFACES.PET_LIVE2D],
-    authorize: OWNED, validate: objectArg, pending: true },
-  { channel: 'shell:live2d-alert', kind: 'event', roles: [SURFACES.PET_LIVE2D], pending: true },
 
   // --- Preview guest protocol (webview contents.ipc / webContents transport) -----------------
   // Main pushes pick/annotation/PiP frames into the preview guest contents;
@@ -601,6 +636,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:cloud-list-devices', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-revoke-device', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-set-trust-mode', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
+  { channel: 'shell:cloud-reset-trust', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-grant-standing', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-revoke-standing', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-credential-sync-list', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },

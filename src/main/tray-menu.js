@@ -1,10 +1,12 @@
 'use strict';
 
+const { getActiveDesktopLocale } = require('./desktop-locale-state');
+
 /** @type {Electron.MenuItemConstructorOptions} */
 const SEPARATOR = { type: 'separator' };
 
 /**
- * Tray context-menu rows. Labels are the product copy for TC-DESK-002.
+ * Tray context-menu rows. Labels are resolved from the active desktop locale.
  * @param {{
  *   onShow: () => void,
  *   onOpenLauncher: () => void,
@@ -15,40 +17,67 @@ const SEPARATOR = { type: 'separator' };
  *   onPetToggle?: (enabled: boolean) => void,
  *   petEnabled?: () => boolean,
  *   onBgDesktop?: () => void,
+ *   onManageCommand?: () => void,
+ *   manageCommandLabel?: string | (() => string),
  *   updateLabel?: () => string,
  *   onUpdate?: () => void,
+ *   locale?: import('./desktop-locale').DesktopLocale,
  * }} actions
  * @returns {Electron.MenuItemConstructorOptions[]}
  */
 function trayMenuTemplate({
-  onShow, onOpenLauncher, onSettings, onMarketplace, onRestart, onQuit, onPetToggle, petEnabled, onBgDesktop, updateLabel, onUpdate,
+  onShow,
+  onOpenLauncher,
+  onSettings,
+  onMarketplace,
+  onRestart,
+  onQuit,
+  onPetToggle,
+  petEnabled,
+  onBgDesktop,
+  onManageCommand,
+  manageCommandLabel,
+  updateLabel,
+  onUpdate,
+  locale,
 }) {
+  const messages = (locale || getActiveDesktopLocale()).messages;
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const bgDesktopItem = typeof onBgDesktop === 'function'
-    ? [{ label: '后台桌面…', click: () => onBgDesktop() }]
+    ? [{ label: messages.menuBgDesktop, click: () => onBgDesktop() }]
+    : [];
+  /** @type {Electron.MenuItemConstructorOptions[]} */
+  const manageCommandItem = typeof onManageCommand === 'function'
+    ? [{
+        label: typeof manageCommandLabel === 'function'
+          ? manageCommandLabel()
+          : (manageCommandLabel || messages.cliCommandMenu),
+        click: () => onManageCommand(),
+      }]
     : [];
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const petItem = typeof onPetToggle === 'function' && typeof petEnabled === 'function'
     ? [{
-        label: '桌面宠物',
+        label: messages.trayDesktopPet,
         type: 'checkbox',
         checked: petEnabled(),
         click: (/** @type {Electron.MenuItem} */ item) => onPetToggle(typeof item?.checked === 'boolean' ? item.checked : !petEnabled()),
       }]
     : [];
   return [
-    { label: '显示窗口', click: () => onShow() },
-    { label: '打开启动器', click: () => onOpenLauncher() },
-    { label: '设置…', click: () => onSettings() },
-    { label: '插件市场', click: () => onMarketplace() },
-    { label: '重启 Harness', click: () => onRestart() },
+    { label: messages.trayShowWindow, click: () => onShow() },
+    { label: messages.menuOpenLauncher, click: () => onOpenLauncher() },
+    { label: messages.settingsMenu, click: () => onSettings() },
+    { label: messages.trayMarketplace, click: () => onMarketplace() },
+    { label: messages.menuRestartHarness, click: () => onRestart() },
+    ...manageCommandItem,
     ...bgDesktopItem,
     ...petItem,
     ...(typeof updateLabel === 'function' && typeof onUpdate === 'function'
       ? [SEPARATOR, { label: updateLabel(), click: () => onUpdate() }]
       : []),
     SEPARATOR,
-    { label: '退出', click: () => onQuit() },
+    { label: messages.quit, click: () => onQuit() },
   ];
 }
 

@@ -6,12 +6,15 @@ const { prepareDshImForStart } = require('./dsh-im-desktop');
 const { prepareDshCloudForStart, resolveDshCloudEnsure } = require('./dsh-cloud-desktop');
 const { startDshProjectForStart } = require('./dsh-project-desktop');
 const { prepareAcpAgentsStep, recordAcpAgentsResult } = require('./dsh-acp-agents-desktop');
+const { prepareEngineeringPolicyForStart } = require('./dsh-engineering-policy-desktop');
 const importGuard = require('./import-guard');
 const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
 
 const DEFAULT_STABLE_MS = 60_000;
 const MAX_RESTART_DELAY_MS = 30_000;
 const STOP_DRAIN_MS = 2000;
+const DEFAULT_ENSURE_PLUGIN = async () => ({ ok: true, added: false });
+const ensureFn = (/** @type {any} */ fn) => fn || DEFAULT_ENSURE_PLUGIN;
 
 function errorMessage(error) {
   if (error instanceof Error) return error.message;
@@ -61,32 +64,27 @@ class HarnessController extends EventEmitter {
     this.currentConfigRevision = options.currentConfigRevision || (() => undefined);
     this.stripDroppedPlugins = options.stripDroppedPlugins;
     this.ensureDesktopInstallPlugin = options.ensureDesktopInstallPlugin || (() => {});
-    this.ensureTaskControlPlugin = options.ensureTaskControlPlugin
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDesktopPlatformSession = options.ensureDesktopPlatformSession
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDesktopAcpAgents = options.ensureDesktopAcpAgents
-      || (async () => ({ ok: true, added: false }));
+    this.ensureTaskControlPlugin = ensureFn(options.ensureTaskControlPlugin);
+    this.ensureEngineeringPolicyPlugin = ensureFn(options.ensureEngineeringPolicyPlugin);
+    this.ensureDesktopPlatformSession = ensureFn(options.ensureDesktopPlatformSession);
+    this.ensureDesktopSidebarBrowser = options.ensureDesktopSidebarBrowser;
+    this.ensureDesktopAcpAgents = ensureFn(options.ensureDesktopAcpAgents);
     this.removeDshMarketPreset = options.removeDshMarketPreset
       || (async () => ({ ok: true, changed: false }));
-    this.ensureUsagePanelPlugin = options.ensureUsagePanelPlugin
+    this.ensureDesktopUsagePanel = options.ensureDesktopUsagePanel
       || (async () => ({ ok: true, added: false }));
     this.ensureSessionSearchOverlay = options.ensureSessionSearchOverlay
       || (async () => ({ ok: true }));
-    this.ensureDshImPlugin = options.ensureDshImPlugin
+    this.ensureDesktopDshIm = options.ensureDesktopDshIm
       || (async () => ({ ok: true, added: false }));
     this.ensureDshProjectPlugin = options.ensureDshProjectPlugin
       || (async () => ({ ok: true, added: false }));
     this.projectAvailable = options.projectAvailable || (() => true);
-    this.ensureDshWhalePlugin = options.ensureDshWhalePlugin
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDshRemotePlugin = options.ensureDshRemotePlugin
-      || (async () => ({ ok: true, added: false }));
+    this.ensureDshWhalePlugin = ensureFn(options.ensureDshWhalePlugin);
+    this.ensureDshRemotePlugin = ensureFn(options.ensureDshRemotePlugin);
     this.ensureDshCloudPlugin = resolveDshCloudEnsure(options);
-    this.ensureDshPadPlugin = options.ensureDshPadPlugin
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDeepSeekToolsPlugin = options.ensureDeepSeekToolsPlugin
-      || (async () => ({ ok: true, added: false }));
+    this.ensureDshPadPlugin = ensureFn(options.ensureDshPadPlugin);
+    this.ensureDeepSeekToolsPlugin = ensureFn(options.ensureDeepSeekToolsPlugin);
     this.ensureDesktopMarket = options.ensureDesktopMarket
       || (async () => ({ ok: true, added: false }));
     this.ensureDesktopOfficeRuntime = options.ensureDesktopOfficeRuntime
@@ -672,17 +670,18 @@ class HarnessController extends EventEmitter {
       }
       throw new Error(`桌面内置任务保护失败：${errorMessage(error)}`);
     }
+    await prepareEngineeringPolicyForStart(this, checkCurrent, patchFiles);
     // Independent overlays (no shared cordis.patch.yml mutation) yield between sync FS probes.
-    const [platformSession, acpAgents, office] = await this.runYieldedPrepBatch([
+    const [platformSession, sidebarBrowser, acpAgents, office] = await this.runYieldedPrepBatch([
       () => this.prepareLoggedStep('平台文档会话路由未接入', () => (typeof this.ensureDesktopPlatformSession === 'function' ? this.ensureDesktopPlatformSession() : null), checkCurrent),
+      () => this.prepareLoggedStep('侧边栏浏览器未接入', () => (typeof this.ensureDesktopSidebarBrowser === 'function' ? this.ensureDesktopSidebarBrowser() : null), checkCurrent),
       () => this.prepareLoggedStep('外部 ACP 智能体插件未接入', () => prepareAcpAgentsStep(this, startConfig), checkCurrent),
       () => this.prepareOptionalBuiltin('Office 运行时', () => this.ensureDesktopOfficeRuntime(), checkCurrent),
     ], checkCurrent);
     checkCurrent();
-    if (platformSession?.overlayFile) patchFiles.push(platformSession.overlayFile);
+    for (const res of [platformSession, sidebarBrowser]) { if (res?.overlayFile) patchFiles.push(res.overlayFile); }
     recordAcpAgentsResult(this, acpAgents, patchFiles);
-    if (desktopInstall?.overlayFile) patchFiles.push(desktopInstall.overlayFile);
-    if (office?.overlayFile) patchFiles.push(office.overlayFile);
+    for (const res of [desktopInstall, office]) { if (res?.overlayFile) patchFiles.push(res.overlayFile); }
     if (office && office.ok && office.disabled) {
       this.dsh.log('桌面内置 Office 已按环境变量关闭', 'app');
     } else if (office && office.ok && office.present) {
@@ -697,7 +696,7 @@ class HarnessController extends EventEmitter {
     // plugin. Its overlay rides --patch on every start (including
     // skipUserPlugins recovery); the disable list never applies; missing
     // vendor deps leave it off for this start (listed in 启动诊断).
-    const usage = await this.prepareOptionalBuiltin('用量统计', () => this.ensureUsagePanelPlugin(), checkCurrent);
+    const usage = await this.prepareOptionalBuiltin('用量统计', () => this.ensureDesktopUsagePanel(), checkCurrent);
     if (usage?.overlayFile) patchFiles.push(usage.overlayFile);
     if (usage && usage.ok) this.dsh.log(usage.added ? '已接入桌面内置用量统计' : '桌面内置用量统计已就绪', 'app');
     if (!skipUserPlugins) {

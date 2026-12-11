@@ -1233,29 +1233,218 @@ test('cursor hold follows the reported hit islands onto the status card', (t) =>
 
 
 
-test('render-process-gone recreates the overlay window instead of leaving an opaque surface', () => {
+function crashWindowFactory() {
   const created = [];
-  const goneHandlers = [];
-  const deps = live2dDeps({
-    BrowserWindow: function () {
-      const w = stubWindow();
-      w.destroyed = false;
-      w.destroy = () => { w.destroyed = true; w.closed = true; };
-      w.webContents.on = (name, fn) => { if (name === 'render-process-gone') goneHandlers.push([w, fn]); };
-      w.webContents.once = () => {};
-      created.push(w);
-      return w;
-    },
-  });
+  const goneHandlers = new Map();
+  const finishLoadHandlers = new Map();
+  const closedHandlers = new Map();
+  const BrowserWindow = function () {
+    const w = stubWindow();
+    w.destroyed = false;
+    w.webContentsDestroyed = false;
+    w.destroy = () => { w.destroyed = true; w.closed = true; };
+    w.isDestroyed = () => w.destroyed;
+    w.webContents.isDestroyed = () => w.webContentsDestroyed || w.destroyed;
+    w.webContents.on = (name, fn) => {
+      if (name === 'render-process-gone') goneHandlers.set(w, fn);
+    };
+    w.webContents.once = (name, fn) => {
+      if (name === 'did-finish-load') finishLoadHandlers.set(w, fn);
+    };
+    w.on = (name, fn) => {
+      if (name === 'closed') closedHandlers.set(w, fn);
+    };
+    created.push(w);
+    return w;
+  };
+  return { created, goneHandlers, finishLoadHandlers, closedHandlers, BrowserWindow };
+}
+
+test('render-process-gone destroys the overlay immediately and recreates after backoff', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const factory = crashWindowFactory();
+  const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
   const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
   manager.setEnabled(true);
+  assert.equal(factory.created.length, 1);
+  const first = factory.created[0];
+  factory.goneHandlers.get(first)({}, { reason: 'crashed' });
+  // Crashed window is destroyed immediately so Windows never keeps an opaque-black surface.
+  assert.equal(first.destroyed, true);
+  assert.equal(manager.getWindow(), null);
+  assert.equal(factory.created.length, 1);
+  t.mock.timers.tick(999);
+  assert.equal(factory.created.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(factory.created.length, 2);
+  assert.equal(factory.created[1].destroyed, false);
+});
+
+test('render-process-gone destroys the window and skips respawn on clean-exit or killed', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  for (const reason of ['clean-exit', 'killed']) {
+    const factory = crashWindowFactory();
+    const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
+    const manager = createLive2dPetManager(deps);
+    t.after(() => manager.dispose());
+    manager.setEnabled(true);
+    assert.equal(factory.created.length, 1);
+    const first = factory.created[0];
+    factory.goneHandlers.get(first)({}, { reason });
+    assert.equal(first.destroyed, true, `${reason} destroys crashed window`);
+    assert.equal(manager.getWindow(), null);
+    t.mock.timers.tick(30_000);
+    assert.equal(factory.created.length, 1, `${reason} never respawns`);
+  }
+});
+
+test('render-process-gone backs off across retries, opens circuit breaker, stops timers, and resets on show/setEnabled', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const intervals = [];
+  const clearedIntervals = [];
+  t.mock.method(global, 'setInterval', (fn, ms) => {
+    const timer = { fn, ms, unref() {} };
+    intervals.push(timer);
+    return timer;
+  });
+  t.mock.method(global, 'clearInterval', (timer) => clearedIntervals.push(timer));
+  const factory = crashWindowFactory();
+  const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.setEnabled(true);
+  assert.equal(factory.created.length, 1);
+
+  // Backoff schedule from createReloadBudget: 1000ms, 3000ms, 8000ms.
+  for (const [index, delay] of [1000, 3000, 8000].entries()) {
+    const current = factory.created[index];
+    factory.goneHandlers.get(current)({}, { reason: 'crashed' });
+    assert.equal(current.destroyed, true);
+    t.mock.timers.tick(delay - 1);
+    assert.equal(factory.created.length, index + 1, `waits full ${delay}ms before retry ${index + 1}`);
+    t.mock.timers.tick(1);
+    assert.equal(factory.created.length, index + 2, `recreates after ${delay}ms`);
+  }
+
+  const growthTimer = intervals.find((timer) => timer.ms === 60000);
+  assert.ok(growthTimer);
+
+  // Cursor pump is active on the recovered window (adaptive setTimeout) before the 4th crash.
+  let cursorPolls = 0;
+  deps.electron.screen.getCursorScreenPoint = () => {
+    cursorPolls += 1;
+    return { x: 100, y: 100 };
+  };
+  t.mock.timers.tick(33);
+  assert.ok(cursorPolls >= 1, 'cursor pump resumed on recreated window');
+
+  // 4th crash exhausts the budget: circuit breaker opens and timers stop.
+  const fourth = factory.created[3];
+  factory.goneHandlers.get(fourth)({}, { reason: 'oom' });
+  assert.equal(fourth.destroyed, true);
+  assert.ok(clearedIntervals.includes(growthTimer), 'growth timer stopped when circuit opens');
+  const pollsAfterCircuitOpen = cursorPolls;
+  t.mock.timers.tick(60_000);
+  assert.equal(cursorPolls, pollsAfterCircuitOpen, 'cursor pump stopped when circuit opens');
+  assert.equal(factory.created.length, 4, 'no respawn while circuit breaker is open');
+
+  // Explicit show() resets the budget and circuit breaker.
   manager.show();
-  assert.equal(created.length, 1);
-  const [dead] = goneHandlers;
-  dead[1]({}, { reason: 'crashed' });
-  assert.equal(created.length, 2);
-  assert.equal(dead[0].destroyed, true);
-  assert.equal(created[1].destroyed, false);
+  assert.equal(factory.created.length, 5);
+  factory.goneHandlers.get(factory.created[4])({}, { reason: 'crashed' });
+  t.mock.timers.tick(1000);
+  assert.equal(factory.created.length, 6, 'show() restored the 1000ms initial retry');
+
+  // Explicit setEnabled(true) also resets the budget and circuit breaker.
+  factory.goneHandlers.get(factory.created[5])({}, { reason: 'crashed' });
+  manager.setEnabled(true);
+  assert.equal(factory.created.length, 7);
+});
+
+test('hide and dispose cancel pending crash retry timers', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  // Cancel via hide()
+  {
+    const factory = crashWindowFactory();
+    const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
+    const manager = createLive2dPetManager(deps);
+    t.after(() => manager.dispose());
+    manager.setEnabled(true);
+    factory.goneHandlers.get(factory.created[0])({}, { reason: 'crashed' });
+    manager.hide();
+    t.mock.timers.tick(10_000);
+    assert.equal(factory.created.length, 1, 'hide cancels pending respawn');
+  }
+  // Cancel via dispose()
+  {
+    const factory = crashWindowFactory();
+    const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
+    const manager = createLive2dPetManager(deps);
+    manager.setEnabled(true);
+    factory.goneHandlers.get(factory.created[0])({}, { reason: 'crashed' });
+    manager.dispose();
+    t.mock.timers.tick(10_000);
+    assert.equal(factory.created.length, 1, 'dispose cancels pending respawn');
+  }
+});
+
+test('stale window events are ignored after recreation', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const factory = crashWindowFactory();
+  const deps = live2dDeps({ BrowserWindow: factory.BrowserWindow });
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.setEnabled(true);
+  const stale = factory.created[0];
+  manager.recreateWindow();
+  assert.equal(factory.created.length, 2);
+  const active = factory.created[1];
+  active.sends.length = 0;
+
+  // Stale did-finish-load, render-process-gone, and closed must not affect active window.
+  factory.finishLoadHandlers.get(stale)();
+  assert.equal(active.sends.length, 0);
+  factory.goneHandlers.get(stale)({}, { reason: 'crashed' });
+  assert.equal(active.destroyed, false);
+  assert.equal(manager.getWindow(), active);
+  factory.closedHandlers.get(stale)();
+  assert.equal(manager.getWindow(), active);
+  t.mock.timers.tick(10_000);
+  assert.equal(factory.created.length, 2);
+});
+
+test('overlay IPC sends are guarded when window or webContents is destroyed or send throws', async (t) => {
+  const factory = crashWindowFactory();
+  const { deps } = growthDeps(t, { BrowserWindow: factory.BrowserWindow });
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.show();
+  const active = factory.created[0];
+  const onFinishLoad = factory.finishLoadHandlers.get(active);
+
+  // Destroyed webContents: pushSettings, moveTo, pollCursor, and did-finish-load must not throw or send.
+  active.webContentsDestroyed = true;
+  active.sends.length = 0;
+  assert.doesNotThrow(() => manager.applySettings({ patch: { scale: 1.2 } }));
+  assert.doesNotThrow(() => manager.moveTo(100, 120));
+  assert.doesNotThrow(() => manager.pollCursor());
+  assert.doesNotThrow(() => onFinishLoad());
+  assert.equal(active.sends.length, 0);
+
+  // Destroyed window during did-finish-load must be ignored.
+  active.webContentsDestroyed = false;
+  active.destroyed = true;
+  assert.doesNotThrow(() => onFinishLoad());
+  assert.doesNotThrow(() => manager.applySettings({ patch: { scale: 1.3 } }));
+  assert.equal(active.sends.length, 0);
+
+  // Throwing webContents.send must be swallowed cleanly.
+  active.destroyed = false;
+  active.webContents.send = () => { throw new Error('Object has been destroyed'); };
+  assert.doesNotThrow(() => manager.applySettings({ patch: { scale: 1.4 } }));
+  assert.doesNotThrow(() => manager.moveTo(50, 60));
+  assert.doesNotThrow(() => onFinishLoad());
 });
 
 test('disabled pet registers zero business IPC, zero system listeners, zero timers, and repeated enable/disable leaks nothing', async (t) => {
@@ -1316,7 +1505,9 @@ test('disabled pet registers zero business IPC, zero system listeners, zero time
   // Repeat enable/disable 5 times: active counts stay constant, disabled counts return to zero.
   for (let i = 0; i < 5; i += 1) {
     manager.setEnabled(true);
-    assert.equal(ipcMain.handlers.size, 19);
+    assert.equal(ipcMain.handlers.size, 17);
+    assert.equal(ipcMain.handlers.has('shell:live2d-drag-start'), false);
+    assert.equal(ipcMain.handlers.has('shell:live2d-drag-move'), false);
     assert.equal(protocols.has('pet'), true);
     assert.equal(totalListeners(screen), 3);
     assert.equal(totalListeners(powerMonitor), 4);
@@ -1376,4 +1567,123 @@ test('hide() pauses the real scan worker non-terminally so a later show() refres
   const snap2 = await growthHandler(authorizedEvent(deps));
   assert.ok(snap2.tokensSeen >= 0);
   assert.ok(ledgerWrites.length >= 1);
+});
+
+test('Wave B: cursor pump adapts 33ms/200ms without heartbeat, caches bounds, and pauses all timers on minimize/hide', (t) => {
+  const { EventEmitter } = require('node:events');
+  const activeIntervals = new Set();
+  const activeTimeouts = new Map();
+  let nextTid = 0;
+  t.mock.method(global, 'setInterval', (fn, ms) => {
+    const token = { fn, ms, unref() {} };
+    activeIntervals.add(token);
+    return token;
+  });
+  t.mock.method(global, 'clearInterval', (token) => activeIntervals.delete(token));
+  t.mock.method(global, 'setTimeout', (fn, ms) => {
+    const id = ++nextTid;
+    activeTimeouts.set(id, { id, fn, ms, unref() {} });
+    return id;
+  });
+  t.mock.method(global, 'clearTimeout', (id) => activeTimeouts.delete(id));
+
+  let point = { x: 5000, y: 5000 };
+  let getBoundsCount = 0;
+  let allDisplaysCount = 0;
+  let minimized = false;
+  const emitter = new EventEmitter();
+  const win = Object.assign(emitter, stubWindow(), {
+    on: emitter.on.bind(emitter),
+    once: emitter.once.bind(emitter),
+    removeListener: emitter.removeListener.bind(emitter),
+    isMinimized: () => minimized,
+    setShape: () => {},
+    getBounds() {
+      getBoundsCount += 1;
+      return { x: 0, y: 0, width: 1280, height: 720 };
+    },
+  });
+  win.webContents = Object.assign(new EventEmitter(), {
+    setWindowOpenHandler: () => {},
+    send: (channel, payload) => win.sends.push([channel, payload]),
+  });
+
+  const deps = live2dDeps({
+    sessionsDir: require('node:os').tmpdir(),
+    win,
+    BrowserWindow: function () { return win; },
+  });
+  deps.electron.screen.getCursorScreenPoint = () => point;
+  const origAllDisplays = deps.electron.screen.getAllDisplays;
+  deps.electron.screen.getAllDisplays = () => {
+    allDisplaysCount += 1;
+    return origAllDisplays();
+  };
+
+  const manager = createLive2dPetManager(deps);
+  t.after(() => manager.dispose());
+  manager.show();
+
+  const initialCursorTimeout = [...activeTimeouts.values()].find((x) => x.ms === 33 || x.ms === 200);
+  assert.equal(initialCursorTimeout.ms, 33, 'initial active cursor pump starts at 33ms');
+
+  win.sends.length = 0;
+  // Drive outside idle polls past threshold -> backs off cleanly to 200ms and stops heartbeat IPC spam.
+  for (let i = 0; i < 40; i += 1) {
+    const tObj = [...activeTimeouts.values()].find((x) => x.ms === 33 || x.ms === 200);
+    activeTimeouts.delete(tObj.id);
+    tObj.fn();
+  }
+  const idleCursorTimeout = [...activeTimeouts.values()].find((x) => x.ms === 33 || x.ms === 200);
+  assert.equal(idleCursorTimeout.ms, 200, 'outside idle cursor pump slows to 200ms');
+  const cursorSends = win.sends.filter(([ch]) => ch === 'shell:live2d-cursor');
+  assert.equal(cursorSends.length, 1, 'stationary outside cursor sends only one out event (zero heartbeat spam)');
+
+  // Interactive toggles + getBounds cache + sendLayout display enumeration count.
+  win.ignoreCalls.length = 0;
+  manager.setInteractive(false);
+  manager.setInteractive(false);
+  assert.equal(win.ignoreCalls.length, 0, 'identical interactive state avoids duplicate Win32 setIgnoreMouseEvents');
+
+  const boundsBefore = getBoundsCount;
+  const shapeHandler = deps.electron.ipcMain.handlers.get('shell:live2d-interactive');
+  shapeHandler(authorizedEvent(deps), { interactive: false, regions: [{ x: 10, y: 10, width: 40, height: 40 }] });
+  shapeHandler(authorizedEvent(deps), { interactive: false, regions: [{ x: 12, y: 12, width: 40, height: 40 }] });
+  assert.equal(getBoundsCount, boundsBefore, 'setSurfaceRegions reuses cached window bounds');
+  win.emit('move');
+  shapeHandler(authorizedEvent(deps), { interactive: false, regions: [{ x: 14, y: 14, width: 40, height: 40 }] });
+  assert.equal(getBoundsCount, boundsBefore + 1, 'move invalidates cached bounds once');
+
+  allDisplaysCount = 0;
+  win.webContents.emit('did-finish-load');
+  assert.ok(allDisplaysCount >= 1 && allDisplaysCount <= 2, 'sendLayout queries getAllDisplays once per layout push');
+
+  // Identical settings / moveTo push deduplication.
+  win.sends.length = 0;
+  manager.applySettings({ scale: 1 });
+  manager.applySettings({ scale: 1 });
+  assert.equal(win.sends.filter(([ch]) => ch === 'shell:live2d-settings').length, 0,
+    're-applying identical normalized settings does not emit duplicate settings IPC');
+  manager.applySettings({ scale: 1.25 });
+  assert.equal(win.sends.filter(([ch]) => ch === 'shell:live2d-settings').length, 1);
+
+  win.sends.length = 0;
+  manager.moveTo(222, 333);
+  manager.moveTo(222, 333);
+  assert.equal(win.sends.filter(([ch]) => ch === 'shell:live2d-move').length, 1);
+
+  // Minimize/hide stops ALL active timers immediately and wakes on restore/show.
+  win.sends.length = 0;
+  minimized = true;
+  win.emit('minimize');
+  assert.equal(activeIntervals.size, 0, 'minimize clears all intervals (0 timers)');
+  assert.equal(activeTimeouts.size, 0, 'minimize clears all timeouts (0 timers)');
+  assert.ok(win.sends.some(([ch, p]) => ch === 'shell:live2d-power' && p.paused === true));
+
+  win.sends.length = 0;
+  minimized = false;
+  win.emit('restore');
+  assert.ok(activeIntervals.size > 0, 'restore restarts intervals');
+  assert.ok(activeTimeouts.size > 0, 'restore restarts adaptive cursor polling');
+  assert.ok(win.sends.some(([ch, p]) => ch === 'shell:live2d-power' && p.paused === false));
 });

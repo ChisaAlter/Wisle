@@ -34,6 +34,8 @@
   --dsw-radius-panel: 28px;
   --dsw-radius-button-sm: 14px;
   --dsw-radius-button: 18px;
+  --dsw-target-size-min: 24px;
+  --dsw-target-size-touch: 44px;
   --dsw-static-deepseek-400: rgb(94, 155, 255);
   --dsw-static-amber-400: rgb(247, 173, 49);
   --dsw-alias-glass-opacity: 80%;

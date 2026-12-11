@@ -6,14 +6,19 @@ import { commandListPayload, mapHostSlashList } from '../host/commands.js';
 import { ALLOWED_IMAGE_TYPES, imageBlock } from '../host/prompt.js';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { composerOffline, operationError, showBanner } from './chrome.js?v=20261117-app-split';
-import { draftStore } from './connect.js?v=20261117-app-split';
 import { accessChip, attachRail, composer, composerBehavior, draft, fileCamera, fileGallery, modelChip, planChip, sendBtn, slashPop, state, store } from './context.js?v=20261117-app-split';
-import { renderLightbox } from './dialogs.js?v=20261117-app-split';
-import { currentModeState, currentModelState, currentReadOnlyReason } from './header.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { sendPrompt } from './session-actions.js?v=20261117-app-split';
-import { closeSettings } from './settings.js?v=20261117-app-split';
+import { currentModeState, currentModelState, currentReadOnlyReason } from './selectors.js?v=20261117-app-split';
+
+const draftStore = {
+  save: (/** @type {any[]} */ ...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.save(...args),
+  saveAttachments: (/** @type {any[]} */ ...args) => invoke(AppCommands.CONNECT_DRAFT_STORE)?.saveAttachments(...args),
+};
+const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
+const sendPrompt = () => invoke(AppCommands.SESSION_SEND_PROMPT);
+const closeSettings = () => emit(AppEvents.SETTINGS_CLOSE);
 
 let fileSelectionOwner = null;
 
@@ -80,7 +85,8 @@ export function renderComposer({ nativeSnapshot = true } = {}) {
 
 export function renderSlashPop() {
   const slash = state.slash;
-  const visible = slash.open && !currentReadOnlyReason() && !state.pendingApprovals.length;
+  const hasActiveApproval = state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId);
+  const visible = slash.open && !currentReadOnlyReason() && !hasActiveApproval;
   slashPop.classList.toggle('hidden', !visible);
   if (!visible) return;
   const nodes = [];

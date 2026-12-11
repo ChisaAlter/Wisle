@@ -6,10 +6,15 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function loadMenu(platform, shortcuts) {
+const { resolveDesktopLocale, formatDesktopMessage } = require('./desktop-locale');
+
+function loadMenu(platform, shortcuts, optionsOrLocale = {}) {
+  const localeCode = typeof optionsOrLocale === 'string' ? optionsOrLocale : 'zh';
+  const extraOptions = typeof optionsOrLocale === 'string' ? {} : optionsOrLocale;
   const calls = [];
   let applicationMenu;
   let dockMenu;
+  const activeLocale = resolveDesktopLocale(localeCode);
   const modules = {
     electron: {
       Menu: {
@@ -32,6 +37,8 @@ function loadMenu(platform, shortcuts) {
       openMarketplace: () => calls.push(['marketplace']),
     },
     './config': { loadConfig: () => ({ workspace: '/workspace/project' }) },
+    './desktop-locale': { formatDesktopMessage },
+    './desktop-locale-state': { getActiveDesktopLocale: () => activeLocale },
   };
   const context = {
     require: id => {
@@ -48,6 +55,7 @@ function loadMenu(platform, shortcuts) {
     onRestart: () => calls.push(['restart']),
     onReload: () => calls.push(['reload']),
     shortcuts,
+    ...extraOptions,
   });
   return { applicationMenu, dockMenu, calls };
 }
@@ -137,3 +145,57 @@ for (const platform of ['win32', 'linux']) {
     assert.ok(file.submenu.some(item => item.label === '在资源管理器中打开工作区'));
   });
 }
+
+test('buildMenu localizes application, platform, and macOS dock menus for English and Japanese', () => {
+  const enMac = loadMenu('darwin', undefined, 'en');
+  assert.equal(enMac.applicationMenu[0].submenu.find(i => i.role === 'about').label, 'About Wisle');
+  assert.equal(enMac.applicationMenu[0].submenu.find(i => i.role === 'quit').label, 'Quit Wisle');
+  assert.ok(enMac.applicationMenu.some(i => i.label === 'File'));
+  assert.ok(enMac.applicationMenu.some(i => i.label === 'Run'));
+  assert.ok(enMac.applicationMenu.some(i => i.label === 'View'));
+  assert.ok(enMac.applicationMenu.some(i => i.label === 'Help'));
+  assert.deepEqual([...enMac.dockMenu.map(i => i.label)], ['Open Workspace…', 'Open Launcher']);
+
+  const jaWin = loadMenu('win32', undefined, 'ja');
+  const jaFile = jaWin.applicationMenu.find(i => i.label === 'ファイル');
+  assert.ok(jaFile);
+  assert.ok(jaFile.submenu.some(i => i.label === 'ワークスペースを開く…'));
+  assert.ok(jaFile.submenu.some(i => i.label === '設定…'));
+  assert.ok(jaWin.applicationMenu.some(i => i.label === '実行'));
+  assert.ok(jaWin.applicationMenu.some(i => i.label === 'ヘルプ'));
+});
+
+test('Manage dsh Command appears in macOS app menu and Windows File menu, and is omitted on Linux', () => {
+  const macClicks = [];
+  const mac = loadMenu('darwin', undefined, {
+    onManageCommand: () => macClicks.push('mac'),
+    manageCommandLabel: 'Manage dsh Command…',
+  });
+  const macApp = mac.applicationMenu.find(item => item.label === 'Wisle');
+  const macEntry = macApp.submenu.find(item => item.label === 'Manage dsh Command…');
+  assert.ok(macEntry);
+  macEntry.click();
+  assert.deepEqual(macClicks, ['mac']);
+  assert.equal(
+    mac.applicationMenu.find(item => item.label === '文件').submenu.some(item => item.label === 'Manage dsh Command…'),
+    false,
+  );
+
+  const winClicks = [];
+  const win = loadMenu('win32', undefined, {
+    onManageCommand: () => winClicks.push('win'),
+    manageCommandLabel: '管理 dsh 命令…',
+  });
+  const winFile = win.applicationMenu.find(item => item.label === '文件');
+  const winEntry = winFile.submenu.find(item => item.label === '管理 dsh 命令…');
+  assert.ok(winEntry);
+  winEntry.click();
+  assert.deepEqual(winClicks, ['win']);
+
+  const linux = loadMenu('linux', undefined, {
+    onManageCommand: () => { throw new Error('Linux should not expose Manage dsh Command'); },
+    manageCommandLabel: 'Manage dsh Command…',
+  });
+  const linuxFile = linux.applicationMenu.find(item => item.label === '文件');
+  assert.equal(linuxFile.submenu.some(item => item.label === 'Manage dsh Command…'), false);
+});

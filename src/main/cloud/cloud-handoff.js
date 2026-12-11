@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const path = require('node:path');
-const { decodeRemoteHandoffPayload, runLocalBuildCommand } = require('./cloud-api');
+const { decodeRemoteHandoffPayload, parseSafeBuildCommand, runLocalBuildCommand } = require('./cloud-api');
 const { createCloudError, isPlainObject, normalizeNonEmptyId } = require('./crypto-envelope');
 const handoffSnapshot = require('./handoff-snapshot');
 
@@ -77,12 +77,22 @@ const NATIVE_PROMPT_BUILDERS = {
       confirmLabel: '确认授权',
     };
   },
-  'trust-reset': (prompt) => ({
-    title: '确认重置被锁定的设备信任配置',
-    message: '检测到本地信任密封异常，重置将重建受信任基线并保持 enforce 模式',
-    detail: `原因：${String(prompt.reason || 'seal-tamper')}`,
-    confirmLabel: '确认重置',
-  }),
+  'trust-reset': (prompt) => {
+    if (prompt.reason === 'macos-rebrand-key-mismatch') {
+      return {
+        title: '确认重置设备信任密封（macOS 钥匙串密钥不匹配）',
+        message: '升级到 Wisle 后 macOS 钥匙串条目已变更，无法使用旧密钥迁移 device-trust.json.seal',
+        detail: '由于未能读取旧版钥匙串，设备信任已进入安全锁定（enforce）状态。确认重置将使用当前 Wisle 钥匙串重建受信任基线并保持 enforce 模式（原有受信任工作区与长期授权需重新添加），无需手动删除文件。',
+        confirmLabel: '确认重置',
+      };
+    }
+    return {
+      title: '确认重置被锁定的设备信任配置',
+      message: '检测到本地信任密封异常，重置将重建受信任基线并保持 enforce 模式',
+      detail: `原因：${String(prompt.reason || 'seal-tamper')}`,
+      confirmLabel: '确认重置',
+    };
+  },
   'inbound-action': (prompt) => {
     const req = prompt.request || {};
     const cmdLine = req.command ? `\n命令：${String(req.command)}` : '';
@@ -92,6 +102,18 @@ const NATIVE_PROMPT_BUILDERS = {
       detail: `工作区：${String(req.cwd || '未指定')}${cmdLine}`,
       cancelLabel: '拒绝',
       confirmLabel: '仅允许这一次',
+    };
+  },
+  'handoff-build-command': (prompt) => {
+    const command = String(prompt.command || '');
+    const args = Array.isArray(prompt.args) ? prompt.args.map((arg) => String(arg)) : [];
+    const fullCommand = args.length > 0 ? `${command} ${args.join(' ')}` : command;
+    return {
+      title: '确认执行云端同步后的本地构建命令',
+      message: `允许在本地工作区执行构建命令：${command}`,
+      detail: `工作区：${String(prompt.targetCwd || '未指定')}\n命令：${fullCommand}`,
+      cancelLabel: '拒绝',
+      confirmLabel: '确认执行',
     };
   },
 };
@@ -225,7 +247,8 @@ async function runAuthorizedHandoffCall(ctx, binding, operation) {
 
 /**
  * Pull cloud handoff packfile, verify SHA-256 and workspace bounds, restore into
- * isolated/authorized worktree, and run optional local build command.
+ * isolated/authorized worktree, and run optional local build command after
+ * explicit native user confirmation.
  * @param {{
  *   session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number } | null,
  *   sessionEpoch?: number,
@@ -235,6 +258,7 @@ async function runAuthorizedHandoffCall(ctx, binding, operation) {
  *   authority: any,
  *   apiClient: { fetchHandoff: (origin: string, token: string, spaceId: string, snapshotId: string) => Promise<any> },
  *   trackTask: (task: { kind: 'cloud-handoff', id: string, method: string, spaceId: string }) => () => void,
+ *   confirmNative?: (prompt: Record<string, any>) => Promise<unknown> | unknown,
  * }} ctx
  * @param {Record<string, any>} payload
  */
@@ -249,6 +273,14 @@ async function performHandoffToLocal(ctx, payload) {
   const targetCwd = ctx.authority.resolveAuthorizedCwd(payload.targetRepoPath);
   if (!targetCwd) {
     throw createCloudError('WORKSPACE_UNAUTHORIZED', 'targetRepoPath is outside workspace-authority');
+  }
+
+  const rawBuildCommand = typeof payload.runBuildCommand === 'string' && payload.runBuildCommand.trim()
+    ? payload.runBuildCommand.trim()
+    : '';
+  const parsedBuildCommand = rawBuildCommand ? parseSafeBuildCommand(rawBuildCommand) : null;
+  if (parsedBuildCommand && typeof ctx.confirmNative !== 'function') {
+    throw createCloudError('CLOUD_ACTION_DENIED', 'Native user confirmation is required to run handoff build commands');
   }
 
   const taskId = `handoff-local-${crypto.randomUUID().slice(0, 8)}`;
@@ -273,8 +305,22 @@ async function performHandoffToLocal(ctx, payload) {
     });
 
     let buildResult = null;
-    if (typeof payload.runBuildCommand === 'string' && payload.runBuildCommand.trim()) {
-      buildResult = await runLocalBuildCommand(targetCwd, payload.runBuildCommand.trim());
+    if (parsedBuildCommand) {
+      const decision = await /** @type {(prompt: Record<string, any>) => Promise<unknown> | unknown} */ (ctx.confirmNative)({
+        kind: 'handoff-build-command',
+        spaceId,
+        sessionId,
+        snapshotId,
+        targetCwd,
+        command: parsedBuildCommand.command,
+        args: parsedBuildCommand.args,
+      });
+      const approved = decision === true || (isPlainObject(decision) && decision.approved === true);
+      if (!approved) {
+        throw createCloudError('CLOUD_ACTION_DENIED', 'User declined native confirmation for handoff build command');
+      }
+      assertHandoffSessionUnchanged(ctx, binding);
+      buildResult = await runLocalBuildCommand(targetCwd, rawBuildCommand);
     }
     return { ...restored, spaceId, sessionId, snapshotId, buildResult };
   } finally {

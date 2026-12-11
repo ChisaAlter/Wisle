@@ -33,6 +33,7 @@ jobs:
       harness_targets: ${{ steps.changes.outputs.harness_targets }}
       vendor_plugins: ${{ steps.changes.outputs.vendor_plugins }}
       whale_web: ${{ steps.changes.outputs.whale_web }}
+      remote: ${{ steps.changes.outputs.remote }}
       tools: ${{ steps.changes.outputs.tools }}
       motion: ${{ steps.changes.outputs.motion }}
       release: ${{ steps.changes.outputs.release }}
@@ -130,6 +131,9 @@ jobs:
     if: needs.scope.outputs.product == 'true'
     runs-on: windows-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
     env:
       LEFTHOOK: '0'
       WHALE_REQUIRE_TEST_PREREQS: '1'
@@ -158,6 +162,9 @@ jobs:
         run: npm run test:whale-ui
       - name: Build the vendored DSHD remote
         run: npm run prepare:dshd-remote
+      - name: Remote transport and fork delta tests
+        if: needs.scope.outputs.remote == 'true'
+        run: npm run test:remote:ci
       - name: Desktop behavior tests
         run: npm test
       - name: Windows caption drag WM_NCHITTEST regression gate
@@ -192,19 +199,77 @@ jobs:
       - name: Build Windows installer
         if: needs.scope.outputs.packaging == 'true'
         run: npm run dist
+      - name: Record Windows installer SHA-256
+        if: needs.scope.outputs.packaging == 'true'
+        run: |
+          node --input-type=module -e '
+            import { createHash } from "node:crypto";
+            import { createReadStream, readFileSync, writeFileSync } from "node:fs";
+            const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+            const file = "Wisle-Setup-" + version + ".exe";
+            const hash = createHash("sha256");
+            for await (const chunk of createReadStream("dist/" + file)) hash.update(chunk);
+            writeFileSync("dist/windows-build-checksum.json", JSON.stringify({ file, sha256: hash.digest("hex") }, null, 2) + "\n");
+          '
       - name: Start the packaged application
         if: needs.scope.outputs.packaging == 'true'
         env:
           DSH_SMOKE_TIMEOUT_MS: '600000'
         run: npm run smoke:packaged
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      - name: Upload unsigned Windows installer
+        id: upload-unsigned-artifact
         if: needs.scope.outputs.packaging == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: Wisle-windows-x64
+          name: Wisle-windows-x64-unsigned
           path: |
             dist/Wisle-Setup-*.exe
             dist/Wisle-Setup-*.exe.blockmap
             dist/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+      - name: Submit signing request (test-signing)
+        if: github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '25db986f-78fc-420a-84e1-a0774191d7a7'
+          project-slug: 'Wisle'
+          signing-policy-slug: 'test-signing'
+          artifact-configuration-slug: 'windows-installer'
+          github-artifact-id: '${{ steps.upload-unsigned-artifact.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: 'signed'
+      - name: Refresh signed release metadata
+        if: github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Path signed -Filter 'Wisle-Setup-*.exe' -Recurse | Select-Object -First 1).FullName
+          if (-not $exe) { throw 'Signed installer not found under signed/' }
+          $dir = Split-Path $exe -Parent
+          $base = [System.IO.Path]::GetFileNameWithoutExtension($exe)
+          node scripts/refresh-signed-release-meta.mjs $exe "$dir/$base.exe.blockmap" "$dir/latest.yml" dist/windows-build-checksum.json
+          New-Item -ItemType Directory -Force -Path signed-flat | Out-Null
+          Copy-Item $exe signed-flat/
+          Copy-Item "$dir/$base.exe.blockmap" signed-flat/
+          Copy-Item "$dir/latest.yml" signed-flat/
+      - name: Upload signed Windows installer
+        if: github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Wisle-windows-x64
+          path: |
+            signed-flat/Wisle-Setup-*.exe
+            signed-flat/Wisle-Setup-*.exe.blockmap
+            signed-flat/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload Windows installer checksum
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: needs.scope.outputs.packaging == 'true'
+        with:
+          name: Wisle-windows-x64-checksum
+          path: dist/windows-build-checksum.json
           if-no-files-found: error
           retention-days: 30
   windows-harness:
@@ -285,8 +350,73 @@ jobs:
       - name: Whale UI behavior tests
         run: npm run test:whale-ui
       - run: npm test
+      - name: Configure macOS signing
+        id: mac_sign
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          APPLE_CSC_LINK: ${{ secrets.APPLE_CSC_LINK }}
+          APPLE_CSC_KEY_PASSWORD: ${{ secrets.APPLE_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$APPLE_CSC_LINK" && -n "$APPLE_CSC_KEY_PASSWORD" ]]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            if [[ (-n "$APPLE_ID" && -n "$APPLE_APP_SPECIFIC_PASSWORD" && -n "$APPLE_TEAM_ID") || (-n "$APPLE_API_KEY" && -n "$APPLE_API_KEY_ID" && -n "$APPLE_API_ISSUER") ]]; then
+              echo "notarize=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "notarize=false" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "notarize=false" >> "$GITHUB_OUTPUT"
+          fi
       - id: mac_package
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ steps.mac_sign.outputs.enabled == 'true' && 'true' || 'false' }}
+          CSC_LINK: ${{ steps.mac_sign.outputs.enabled == 'true' && secrets.APPLE_CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ steps.mac_sign.outputs.enabled == 'true' && secrets.APPLE_CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_API_KEY: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_ISSUER || '' }}
         run: npm run dist:mac
+      - name: Notarize and verify signed macOS DMG
+        if: steps.mac_sign.outputs.enabled == 'true'
+        env:
+          NOTARIZE_ENABLED: ${{ steps.mac_sign.outputs.notarize }}
+          APPLE_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          APPLE_API_KEY: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_ISSUER || '' }}
+        run: |
+          set -euo pipefail
+          dmg=$(ls -1 dist/Wisle-*-mac-arm64.dmg | head -n 1)
+          test -f "$dmg"
+          codesign --verify --deep --strict --verbose=2 dist/mac-arm64/Wisle.app
+          codesign --verify --verbose=2 "$dmg"
+          if [[ "$NOTARIZE_ENABLED" == "true" ]]; then
+            if [[ -n "$APPLE_API_KEY" && -n "$APPLE_API_KEY_ID" && -n "$APPLE_API_ISSUER" ]]; then
+              key_file="$RUNNER_TEMP/apple-notary-key.p8"
+              printf '%s' "$APPLE_API_KEY" > "$key_file"
+              chmod 600 "$key_file"
+              trap 'rm -f "$key_file"' EXIT
+              xcrun notarytool submit "$dmg" --key "$key_file" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+            else
+              xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait
+            fi
+            xcrun stapler staple "$dmg"
+            xcrun stapler validate "$dmg"
+            spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+          fi
       - run: npm run smoke:packaged
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()

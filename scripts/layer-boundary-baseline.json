@@ -1,0 +1,90 @@
+{
+  "allowedEdges": {
+    "src/launcher/components/registry.js": [
+      "src/main/paths.js"
+    ],
+    "src/launcher/delta/apply.js": [
+      "src/main/install-space.js"
+    ],
+    "src/launcher/delta/install.js": [
+      "src/main/download-path.js",
+      "src/main/update.js"
+    ],
+    "src/launcher/delta/manifest.js": [
+      "src/main/download-path.js"
+    ],
+    "src/launcher/install-detect.js": [
+      "src/main/open-external.js"
+    ],
+    "src/launcher/launcher-service.js": [
+      "src/main/config.js",
+      "src/main/data-import.js",
+      "src/main/import-guard.js",
+      "src/main/launcher-gate.js",
+      "src/main/marketplace-install.js",
+      "src/main/plugin-forensics.js",
+      "src/main/plugin-tree-failure.js",
+      "src/main/plugins.js",
+      "src/main/profile-ops.js",
+      "src/main/task-protection.js",
+      "src/main/update.js",
+      "src/main/window.js"
+    ],
+    "src/launcher/magpie/release.js": [
+      "src/main/system-proxy.js"
+    ],
+    "src/launcher/magpie/runtime.js": [
+      "src/main/config.js",
+      "src/main/update.js"
+    ],
+    "src/launcher/release-source.js": [
+      "src/main/system-proxy.js",
+      "src/main/update.js"
+    ],
+    "src/launcher/runtime-install.js": [
+      "src/main/config.js",
+      "src/main/update.js"
+    ],
+    "src/launcher/task-control-client.js": [
+      "src/main/task-control-peer.js"
+    ],
+    "src/main/app-ready.js": [
+      "src/launcher/product.js"
+    ],
+    "src/main/app-updates.js": [
+      "src/launcher/product.js",
+      "src/launcher/runtime-install.js"
+    ],
+    "src/main/cloud/cloud-linked-servers.js": [
+      "mobile/web/cloud/cloud-validation.js"
+    ],
+    "src/main/cloud/cloud-phase2-ops.js": [
+      "mobile/web/cloud/cloud-validation.js"
+    ],
+    "src/main/index.js": [
+      "src/launcher/product.js"
+    ],
+    "src/main/ipc-components.js": [
+      "src/launcher/components/index.js",
+      "src/launcher/magpie/index.js"
+    ],
+    "src/main/ipc-delta.js": [
+      "src/launcher/delta/manifest.js"
+    ],
+    "src/main/ipc.js": [
+      "src/launcher/forensics-log.js",
+      "src/launcher/launcher-confirm.js",
+      "src/launcher/launcher-service.js",
+      "src/launcher/magpie/index.js"
+    ],
+    "src/main/update-center/index.js": [
+      "src/launcher/release-source.js"
+    ],
+    "src/main/update.js": [
+      "src/launcher/install-detect.js"
+    ],
+    "src/main/window.js": [
+      "src/launcher/product.js"
+    ]
+  }
+}

@@ -96,3 +96,17 @@ test('mergeApprovalPending prefers live mux rpcId over history stubs', () => {
   assert.equal(merged.length, 1);
   assert.equal(merged[0].rpcId, 'live-rpc');
 });
+
+test('mergeApprovalPending preserves live approvals from other sessions when merging active session history', () => {
+  const fromHistory = pendingFromHistoryEvents([
+    { event: { type: 'approval/asked', seq: 2, data: { id: 'a1', toolName: 'bash', reason: 'npm test' } } },
+  ], 's1');
+  const merged = mergeApprovalPending([
+    { rpcId: 'bg-rpc', approvalId: 'bg-1', title: 'write_file', command: 'migrations/001.sql', sessionId: 's2' },
+    { rpcId: 'live-rpc', approvalId: 'a1', title: 'bash', command: 'npm test', sessionId: 's1' },
+  ], fromHistory, 's1');
+  assert.equal(merged.length, 2);
+  assert.deepEqual(merged.map((item) => item.approvalId), ['bg-1', 'a1']);
+  assert.equal(merged[0].sessionId, 's2');
+  assert.equal(merged[1].rpcId, 'live-rpc');
+});

@@ -6,8 +6,28 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { getDesktopDshHome } = require('../shared/dsh-home');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
-const { loadWorkspaceAuthority, createWorkspaceAuthority, isPathInside, workspaceRootRefusal } = require('./workspace-authority');
+const {
+  loadWorkspaceAuthority,
+  createWorkspaceAuthority,
+  invalidateWorkspaceAuthorities,
+  isPathInside,
+  workspaceRootRefusal,
+} = require('./workspace-authority');
 const { runGit, safeRefName, gitFailureMessage } = require('./git-exec');
+const { isBlockedExecutablePath } = require('./editors');
+
+const BLOCKED_DIRECTORY_BUNDLE_EXTENSIONS = new Set(['.app', '.action', '.workflow']);
+
+/**
+ * True when `target` ends with a macOS bundle directory extension that
+ * `shell.openPath` launches/executes instead of browsing.
+ * @param {unknown} target
+ * @returns {boolean}
+ */
+function isBlockedExecutableBundlePath(target) {
+  const ext = path.extname(String(target || '')).toLowerCase();
+  return ext !== '' && BLOCKED_DIRECTORY_BUNDLE_EXTENSIONS.has(ext);
+}
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$/;
 const SHA = /^[a-f0-9]{40,64}$/i;
@@ -63,6 +83,7 @@ function readRecord(file) {
 function writeRecord(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   atomicWriteFileSync(file, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600 });
+  invalidateWorkspaceAuthorities();
 }
 
 /** Directory capabilities only. Worker commands and processes belong to Harness Jobs. */
@@ -328,6 +349,13 @@ function createProjectEnvironment(options = {}) {
     const canonicalPath = fs.realpathSync.native(checked);
     if (!isPathInside(fs.realpathSync.native(root), canonicalPath)) throw new Error('Project 文件链接越界');
     if (payload.action === 'resolve-path') return { ok: true, canonicalPath, root: fs.realpathSync.native(root) };
+    const isDirectory = fs.statSync(canonicalPath).isDirectory();
+    const isBlocked = isDirectory
+      ? (isBlockedExecutableBundlePath(payload.path) || isBlockedExecutableBundlePath(canonicalPath))
+      : (isBlockedExecutablePath(payload.path) || isBlockedExecutablePath(canonicalPath));
+    if (isBlocked) {
+      throw new Error('拒绝直接打开可执行文件、脚本或应用程序包');
+    }
     const open = options.openPath || (target => require('electron').shell.openPath(target));
     const error = await open(canonicalPath); if (error) throw new Error(String(error));
     return { ok: true, canonicalPath };
@@ -517,6 +545,58 @@ function createProjectEnvironment(options = {}) {
     pending.set(key, { signature, operation });
     return operation;
   }
+  /** @param {any} payload @param {string} branch @param {string} baseBranch */
+  function buildPublishPrRequest(payload, branch, baseBranch) {
+    return {
+      branch,
+      ...(baseBranch ? { baseBranch } : {}),
+      ...(typeof payload.title === 'string' ? { title: payload.title } : {}),
+      ...(typeof payload.body === 'string' ? { body: payload.body } : {}),
+      preserveProvided: payload.preserveProvided === true,
+    };
+  }
+  /** @param {any} result @param {string} branch */
+  function formatPublishPrResponse(result, branch) {
+    if (!result || result.ok === false) {
+      return { ok: false, error: redact(result?.error || '发布 Pull Request 失败。') };
+    }
+    return {
+      ok: true,
+      status: result.status || 'created',
+      url: result.url || '',
+      ...(result.number ? { number: result.number } : {}),
+      title: result.title || '',
+      branch: result.branch || branch,
+      ...(result.baseBranch ? { baseBranch: result.baseBranch } : {}),
+      ...(result.skipped ? { skipped: true } : {}),
+    };
+  }
+  /** @param {any} [payload] */
+  async function publishPr(payload = {}) {
+    if (payload.projectId !== undefined) identifier(payload.projectId, 'projectId');
+    const { canonicalPath } = canonicalize(payload.workingDirectory);
+    const repo = await repository(canonicalPath);
+    if (!repo.isGit || !repo.repositoryRoot) {
+      return { ok: false, error: '该目录不是 Git 仓库，无法发布 Pull Request。' };
+    }
+    const branch = safeRefName(payload.branch);
+    if (!branch) return { ok: false, error: '无效的目标分支名称。' };
+    const refCheck = await git(repo.repositoryRoot, ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+    if (refCheck.code !== 0) {
+      return { ok: false, error: `分支 "${branch}" 不存在于当前项目仓库中。` };
+    }
+    const rawBase = typeof payload.baseBranch === 'string' ? payload.baseBranch.trim() : '';
+    const baseBranch = rawBase ? (safeRefName(rawBase) || '') : '';
+    if (payload.baseBranch && !baseBranch) {
+      return { ok: false, error: '无效的基础分支名称。' };
+    }
+    const opts = /** @type {any} */ (options);
+    const publishImpl = typeof opts.publishBranchPr === 'function'
+      ? opts.publishBranchPr
+      : require('./git').gitPublishBranchPullRequest;
+    const result = await publishImpl(repo.repositoryRoot, buildPublishPrRequest(payload, branch, baseBranch));
+    return formatPublishPrResponse(result, branch);
+  }
   const actions = {
     'select-directory': selectDirectoryAction,
     'check-directory': checkDirectoryAction,
@@ -531,13 +611,14 @@ function createProjectEnvironment(options = {}) {
     baseline: payload => baseline(payload),
     changes: payload => changes(payload),
     revert: payload => revert(payload),
+    'publish-pr': /** @param {any} payload */ (payload) => publishPr(payload),
     'release-snapshots': payload => releaseSnapshots(payload),
   };
   async function dispatch(payload = {}) {
     if (Object.hasOwn(actions, payload.action)) return actions[payload.action](payload);
     throw new Error(`不支持的 Project 操作：${String(payload.action || '')}`);
   }
-  return { dispatch, canonicalize, repository, prepareWorkspace, checkWorkspace, snapshot, cleanupWorkspace, openPath, baseline, changes, revert, releaseSnapshots };
+  return { dispatch, canonicalize, repository, prepareWorkspace, checkWorkspace, snapshot, cleanupWorkspace, openPath, baseline, changes, revert, releaseSnapshots, publishPr };
 }
 
 module.exports = { createProjectEnvironment };

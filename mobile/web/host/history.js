@@ -73,6 +73,41 @@ function newestSeq(events) {
 }
 
 /**
+ * @param {any[]} current
+ * @param {any[]} pageEvents
+ */
+function trailingLiveChunks(current, pageEvents) {
+  if (!Array.isArray(current) || !current.length) return [];
+  // Only preserve live chunks if the incoming history page still has an open
+  // turn at its tail (not closed by turn/end and not already committed with a
+  // newer assistant/message).
+  if (runningFromHistoryEvents(pageEvents) === false) return [];
+  const pageNewest = newestSeq(pageEvents);
+  const chunks = [];
+  for (let i = current.length - 1; i >= 0; i -= 1) {
+    const entry = current[i];
+    const type = historyEventType(entry);
+    if (type !== 'assistant/chunk') break;
+    const seq = entrySeq(entry);
+    if (seq === null || pageNewest === null || seq > pageNewest) {
+      chunks.push(entry);
+    }
+  }
+  if (!chunks.length) return [];
+  // If pageEvents ends with an assistant/message at or after the first live
+  // chunk (or with no seqs to compare), the committed message supersedes them.
+  const lastPageType = pageEvents.length ? historyEventType(pageEvents[pageEvents.length - 1]) : '';
+  if (lastPageType === 'assistant/message') {
+    const firstChunkSeq = entrySeq(chunks[chunks.length - 1]);
+    if (firstChunkSeq === null || (pageNewest !== null && pageNewest >= firstChunkSeq)) {
+      return [];
+    }
+  }
+  chunks.reverse();
+  return chunks;
+}
+
+/**
  * Merge a newest-page refresh into the loaded log. Older pages the user has
  * already loaded stay; from the page's oldest seq onward the page is the
  * truth. `contiguous` is false when a partial page does not reach back to the
@@ -82,9 +117,10 @@ function newestSeq(events) {
 function mergeLatestHistory(current, page) {
   const list = Array.isArray(current) ? current : [];
   const events = Array.isArray(page?.events) ? page.events : [];
+  const liveTail = trailingLiveChunks(list, events);
   const oldest = oldestSeq(events);
   if (!page?.hasOlder || oldest === null || !list.length) {
-    return { events, contiguous: true, keptOlder: false };
+    return { events: liveTail.length ? [...events, ...liveTail] : events, contiguous: true, keptOlder: false };
   }
   const loadedNewest = newestSeq(list);
   const contiguous = loadedNewest !== null && loadedNewest >= oldest;
@@ -92,7 +128,11 @@ function mergeLatestHistory(current, page) {
     const seq = entrySeq(entry);
     return seq !== null && seq < oldest;
   });
-  return { events: [...kept, ...events], contiguous, keptOlder: kept.length > 0 };
+  return {
+    events: liveTail.length ? [...kept, ...events, ...liveTail] : [...kept, ...events],
+    contiguous,
+    keptOlder: kept.length > 0,
+  };
 }
 
 function historyEventType(entry) {
@@ -136,12 +176,20 @@ function pendingFromHistoryEvents(events, sessionId = '') {
   return [...open.values()];
 }
 
-function mergeApprovalPending(existing, fromHistory) {
+function mergeApprovalPending(existing, fromHistory, sessionId = '') {
   const live = (existing || []).filter((item) => item && item.rpcId);
   const asked = Array.isArray(fromHistory) ? fromHistory : [];
-  if (!asked.length) return live;
-  const byId = new Map(live.map((item) => [item.approvalId, item]));
-  return asked.map((item) => byId.get(item.approvalId) || item);
+  if (!sessionId) {
+    if (!asked.length) return live;
+    const byId = new Map(live.map((item) => [item.approvalId, item]));
+    return asked.map((item) => byId.get(item.approvalId) || item);
+  }
+  const otherSessions = live.filter((/** @type {any} */ item) => item.sessionId && item.sessionId !== sessionId);
+  const activeLive = live.filter((/** @type {any} */ item) => !item.sessionId || item.sessionId === sessionId);
+  if (!asked.length) return [...otherSessions, ...activeLive];
+  const byId = new Map(activeLive.map((/** @type {any} */ item) => [item.approvalId, item]));
+  const mergedActive = asked.map((/** @type {any} */ item) => byId.get(item.approvalId) || item);
+  return [...otherSessions, ...mergedActive];
 }
 
 export {

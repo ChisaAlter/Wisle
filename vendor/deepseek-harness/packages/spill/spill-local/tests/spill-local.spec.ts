@@ -583,3 +583,26 @@ describe('isErrno', () => {
     expect(isErrno(new Error('no code'), 'ENOENT')).toBe(false)
   })
 })
+
+describe('P0-4: LocalSpillStore.saveText redacts secrets before writing to disk', () => {
+  it('redacts high-confidence tokens and active secrets even when called standalone without ToolsService', async () => {
+    const ctx = new Context()
+    const fiber = await ctx.plugin(LocalSpillStore, { root, cleanupPeriodDays: 0 })
+    try {
+      const secret = 'ghp_1234567890abcdefghij'
+      const ref = await ctx.spillStore.saveText({
+        owner: { sessionId: brandString<SessionId>('sess-redact') },
+        source: { kind: 'tool', toolName: 'grep', callId: brandString<ToolCallId>('call-redact'), label: 'result' },
+        suggestedName: 'grep-results.txt',
+        content: `match line: token=${secret}\nurl=https://alice:topsecret@db.internal/app`,
+      })
+      const written = readFileSync(ref.locator, 'utf8')
+      expect(written).not.toContain(secret)
+      expect(written).not.toContain('topsecret')
+      expect(written).toContain('[REDACTED]')
+      expect(ref.bytes).toBe(Buffer.byteLength(written, 'utf8'))
+    } finally {
+      await fiber.dispose()
+    }
+  })
+})

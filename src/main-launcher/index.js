@@ -80,8 +80,13 @@ const {
   setDesktopDshHome,
   sanitizePackagedDshHomeEnv,
 } = require('../shared/dsh-home');
-const { recoverInterruptedImport } = require('../main/data-import');
-const { recoverPendingDeltas } = require('../launcher/delta/apply');
+const {
+  recoverInterruptedImport,
+  readImportJournal,
+  journalIsBlocked,
+} = require('../main/data-import');
+const importGuard = require('../main/import-guard');
+const { recoverPendingDeltas, DeltaApplyError } = require('../launcher/delta/apply');
 const runtimeInstall = require('../launcher/runtime-install');
 const {
   runColdStartGate,
@@ -92,8 +97,40 @@ const { registerSlimIpc } = require('./ipc');
 const { createLauncherConfirm } = require('../launcher/launcher-confirm');
 
 let quitting = false;
+let launcherReady = false;
+let pendingOpenLauncher = false;
 /** @type {import('electron').Tray | null} */
 let tray = null;
+/**
+ * @type {{
+ *   rollbackIncomplete: boolean,
+ *   installPath: string,
+ *   code: string,
+ *   message: string,
+ *   stagingDirs: string[],
+ *   failed: Array<{ stagingDir: string, errors: Array<{ path: string, step: string, error: string }> }>,
+ * } | null}
+ */
+let deltaRecoveryState = null;
+
+function contributeDeltaRecoveryStatus() {
+  return deltaRecoveryState ? { deltaRecovery: deltaRecoveryState } : null;
+}
+
+function blockedStartError() {
+  if (typeof readImportJournal !== 'function') {
+    return null;
+  }
+  try {
+    const journal = readImportJournal(desktopStateDir(app));
+    if (journalIsBlocked(journal)) {
+      return { ok: false, error: 'import-recovery-blocked', pendingTxns: journal.pendingTxns || [] };
+    }
+  } catch {
+    return { ok: false, error: 'import-recovery-blocked' };
+  }
+  return null;
+}
 
 // Launcher-owned confirmations (update ask, unverified installer) render as
 // the renderer's app-confirm card via this bridge; a null answer falls back
@@ -214,12 +251,91 @@ async function confirmUpdateAsk(check) {
  * @param {(payload: unknown) => void} onProgress
  * @param {{tag?: string, route?: string} | undefined} check
  */
-function gateInstallUpdate(onProgress, check) {
-  return runtimeInstall.installRuntime(
-    check ? { tag: check.tag, route: check.route } : {},
-    onProgress,
-    { confirmUnverified, expectedCheck: check },
-  );
+async function gateInstallUpdate(onProgress, check) {
+  const blocked = blockedStartError();
+  if (blocked) {
+    return {
+      ok: false,
+      status: 'error',
+      error: blocked.error,
+      message: '存在未恢复的导入事务，已阻止安装',
+      pendingTxns: blocked.pendingTxns,
+    };
+  }
+  const guard = importGuard.acquireMaintenance('install');
+  if (!guard) {
+    return {
+      ok: false,
+      error: 'operation-in-progress',
+      status: 'error',
+      message: '已有其他任务进行中',
+    };
+  }
+  try {
+    return await runtimeInstall.installRuntime(
+      check ? { tag: check.tag, route: check.route } : {},
+      onProgress,
+      { confirmUnverified, expectedCheck: check },
+    );
+  } finally {
+    importGuard.releaseMaintenance(guard);
+  }
+}
+
+/**
+ * @param {unknown} error
+ * @param {string} installPath
+ */
+function extractDeltaRecoveryFailure(error, installPath) {
+  if (!(error instanceof DeltaApplyError)) {
+    return null;
+  }
+  const detail = error.detail && typeof error.detail === 'object' ? error.detail : {};
+  if (error.rollbackIncomplete !== true && detail.rollbackIncomplete !== true) {
+    return null;
+  }
+  const failed = Array.isArray(detail.failed) ? detail.failed : [];
+  /** @type {string[]} */
+  const stagingDirs = failed
+    .map((/** @type {{ stagingDir?: unknown }} */ item) => item?.stagingDir)
+    .filter((/** @type {unknown} */ dir) => typeof dir === 'string' && Boolean(dir));
+  if (stagingDirs.length === 0 && typeof detail.stagingDir === 'string' && detail.stagingDir) {
+    stagingDirs.push(detail.stagingDir);
+  }
+  return {
+    rollbackIncomplete: true,
+    installPath,
+    code: error.code || 'apply-failed',
+    message: error.message || String(error),
+    stagingDirs,
+    failed,
+  };
+}
+
+function runStartupDeltaRecovery() {
+  /** @type {{ installPath?: string } | null | undefined} */
+  let installed = null;
+  try {
+    installed = runtimeInstall.installedInfo({ fresh: true });
+    if (installed?.installPath) {
+      const res = recoverPendingDeltas(installed.installPath);
+      deltaRecoveryState = null;
+      if (res.recovered > 0) {
+        trace(`delta-recover restored ${res.recovered} interrupted transaction(s)`);
+      }
+    }
+  } catch (error) {
+    const failure = extractDeltaRecoveryFailure(error, installed?.installPath || '');
+    if (failure) {
+      deltaRecoveryState = failure;
+      const dirsLabel = failure.stagingDirs.length > 0 ? ` retained=[${failure.stagingDirs.join(', ')}]` : '';
+      const line = `delta-recover rollbackIncomplete: ${failure.message}${dirsLabel}`;
+      trace(line);
+      console.error(`[launcher] ${line}`);
+      return;
+    }
+    trace(`delta-recover failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 function launcherVisible() {
@@ -255,6 +371,17 @@ async function openLauncher() {
   return win;
 }
 
+function requestOpenLauncher() {
+  if (quitting) return;
+  if (!launcherReady) {
+    pendingOpenLauncher = true;
+    return;
+  }
+  void openLauncher().catch((error) => {
+    trace(`openLauncher failed: ${error instanceof Error ? error.message : String(error)}`);
+  });
+}
+
 const drainParkedUpdateCheck = createParkedUpdateDrainer({
   readConfig: () => loadConfig(),
   isVisible: launcherVisible,
@@ -280,13 +407,15 @@ const drainParkedUpdateCheck = createParkedUpdateDrainer({
   }),
 });
 
-const gotLock = app.requestSingleInstanceLock();
-if (!gotLock) {
-  app.quit();
-} else {
-  app.on('second-instance', () => {
-    void openLauncher();
-  });
+const { bootstrapSingleInstance } = require('../shared/single-instance-bootstrap');
+const { gotLock } = bootstrapSingleInstance({
+  app,
+  processObj: process,
+  isLauncherPackage: () => true,
+  showForeground: requestOpenLauncher,
+  log: (message) => trace(message),
+});
+if (gotLock) {
 
   app.on('before-quit', () => {
     quitting = true;
@@ -312,14 +441,17 @@ if (!gotLock) {
 
     // Window chrome IPC binds inside attachIntegratedChrome on window create.
     watchSystemTheme({});
-    registerSlimIpc({ launcherConfirm });
+    registerSlimIpc({
+      launcherConfirm,
+      statusContributors: [contributeDeltaRecoveryStatus],
+    });
     trace('ipc-registered');
 
     const win = await prepareLauncher();
     trace('launcher-prepared');
     try {
       tray = createLauncherTray({
-        onShow: () => void openLauncher(),
+        onShow: () => requestOpenLauncher(),
         onQuit: quitApp,
         toolTip: LAUNCHER_NAME,
         statusLabel: supervisedComponentsLabel,
@@ -329,38 +461,46 @@ if (!gotLock) {
     }
     attachLauncherWindowListeners(win);
 
-    try {
-      const installed = runtimeInstall.installedInfo({ fresh: true });
-      if (installed?.installPath) {
-        const res = recoverPendingDeltas(installed.installPath);
-        if (res.recovered > 0) {
-          trace(`delta-recover restored ${res.recovered} interrupted transaction(s)`);
-        }
-      }
-    } catch (error) {
-      trace(`delta-recover failed: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    runStartupDeltaRecovery();
 
-    await runColdStartGate({
-      config: loadConfig(),
-      userDataDir: desktopDir,
-      isPackaged: app.isPackaged,
-      checkUpdate: () => runtimeInstall.checkDesktopUpdate(),
-      confirmUpdate: confirmUpdateAsk,
-      installUpdate: gateInstallUpdate,
-      openLauncher,
-      sendToLauncher,
-      recoverInterruptedImport: () => recoverInterruptedImport({ userDataDir: desktopDir }),
-      startDesktop: () => runtimeInstall.startExternalDesktop(),
-      log: /** @type {(line: string, level?: string) => void} */ ((line, level) => {
-        trace(`gate:${line}`);
-        (level === 'error' ? console.error : console.log)(`[launcher] ${line}`);
-      }),
-    });
-    trace('gate-done');
+    let shouldOpenLauncher = false;
+    try {
+      await runColdStartGate({
+        config: loadConfig(),
+        userDataDir: desktopDir,
+        isPackaged: app.isPackaged,
+        checkUpdate: () => runtimeInstall.checkDesktopUpdate(),
+        confirmUpdate: confirmUpdateAsk,
+        installUpdate: gateInstallUpdate,
+        openLauncher,
+        sendToLauncher,
+        recoverInterruptedImport: () => recoverInterruptedImport({ userDataDir: desktopDir }),
+        startDesktop: () => runtimeInstall.startExternalDesktop(),
+        log: /** @type {(line: string, level?: string) => void} */ ((line, level) => {
+          trace(`gate:${line}`);
+          (level === 'error' ? console.error : console.log)(`[launcher] ${line}`);
+        }),
+      });
+      trace('gate-done');
+    } finally {
+      launcherReady = true;
+      shouldOpenLauncher = pendingOpenLauncher;
+      pendingOpenLauncher = false;
+    }
+    if (shouldOpenLauncher && !quitting) {
+      await openLauncher();
+    }
   }).catch((error) => {
     trace(`whenReady chain failed: ${error instanceof Error && error.stack ? error.stack : String(error)}`);
     // Never strand a hidden window-less process: leave a crash report and exit.
     exitAfterReport(error);
   });
 }
+
+module.exports = {
+  gateInstallUpdate,
+  confirmUpdateAsk,
+  confirmUnverified,
+  runStartupDeltaRecovery,
+  contributeDeltaRecoveryStatus,
+};
