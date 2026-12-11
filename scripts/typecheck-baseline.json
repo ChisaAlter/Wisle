@@ -6356,17 +6356,20 @@
       }
     },
     "src/main/pty.js": {
+      "TS18048": {
+        "'coalesceBytes' is possibly 'undefined'.": 4,
+        "'highWaterBytes' is possibly 'undefined'.": 1,
+        "'options.coalesceBytes' is possibly 'undefined'.": 1,
+        "'options.highWaterBytes' is possibly 'undefined'.": 1,
+        "'options.lowWaterBytes' is possibly 'undefined'.": 1
+      },
       "TS2339": {
         "Property 'authorize' does not exist on type '{}'.": 2,
-        "Property 'coalesceBytes' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 3,
-        "Property 'coalesceMs' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 2,
         "Property 'code' does not exist on type 'Error'.": 2,
-        "Property 'cols' does not exist on type '{}'.": 1,
-        "Property 'cwd' does not exist on type '{}'.": 1,
-        "Property 'highWaterBytes' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 3,
-        "Property 'lowWaterBytes' does not exist on type '{ spawn?: Function | null | undefined; emit?: Function | undefined; }'.": 3,
-        "Property 'message' does not exist on type '{}'.": 4,
-        "Property 'rows' does not exist on type '{}'.": 1
+        "Property 'message' does not exist on type '{}'.": 4
+      },
+      "TS2345": {
+        "Argument of type 'number | undefined' is not assignable to parameter of type 'number'.": 5
       },
       "TS2810": {
         "Expected 1 argument, but got 0. 'new Promise()' needs a JSDoc hint to produce a 'resolve' that can be called without arguments.": 1
@@ -6376,9 +6379,7 @@
       },
       "TS7006": {
         "Parameter '_event' implicitly has an 'any' type.": 6,
-        "Parameter 'appDir' implicitly has an 'any' type.": 1,
         "Parameter 'authority' implicitly has an 'any' type.": 1,
-        "Parameter 'baseEnv' implicitly has an 'any' type.": 1,
         "Parameter 'candidate' implicitly has an 'any' type.": 1,
         "Parameter 'candidates' implicitly has an 'any' type.": 1,
         "Parameter 'channel' implicitly has an 'any' type.": 2,
@@ -6388,12 +6389,11 @@
         "Parameter 'context' implicitly has an 'any' type.": 7,
         "Parameter 'cwd' implicitly has an 'any' type.": 2,
         "Parameter 'data' implicitly has an 'any' type.": 7,
-        "Parameter 'env' implicitly has an 'any' type.": 6,
+        "Parameter 'env' implicitly has an 'any' type.": 5,
         "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'fallback' implicitly has an 'any' type.": 1,
         "Parameter 'id' implicitly has an 'any' type.": 22,
         "Parameter 'input' implicitly has an 'any' type.": 1,
-        "Parameter 'key' implicitly has an 'any' type.": 1,
         "Parameter 'listener' implicitly has an 'any' type.": 1,
         "Parameter 'maximum' implicitly has an 'any' type.": 1,
         "Parameter 'minimum' implicitly has an 'any' type.": 1,
@@ -6403,8 +6403,6 @@
         "Parameter 'payload' implicitly has an 'any' type.": 2,
         "Parameter 'platform' implicitly has an 'any' type.": 5,
         "Parameter 'rows' implicitly has an 'any' type.": 3,
-        "Parameter 'runtimeEnv' implicitly has an 'any' type.": 1,
-        "Parameter 'segment' implicitly has an 'any' type.": 2,
         "Parameter 'sender' implicitly has an 'any' type.": 2,
         "Parameter 'seq' implicitly has an 'any' type.": 3,
         "Parameter 'session' implicitly has an 'any' type.": 2,
@@ -6415,18 +6413,8 @@
       "TS7019": {
         "Rest parameter 'parts' implicitly has an 'any[]' type.": 1
       },
-      "TS7031": {
-        "Binding element 'cols' implicitly has an 'any' type.": 2,
-        "Binding element 'cwd' implicitly has an 'any' type.": 2,
-        "Binding element 'onData' implicitly has an 'any' type.": 1,
-        "Binding element 'onExit' implicitly has an 'any' type.": 1,
-        "Binding element 'rows' implicitly has an 'any' type.": 2
-      },
       "TS7034": {
         "Variable 'resolveExit' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{}'.": 2
       }
     },
     "src/main/remote-gate-qa.js": {
