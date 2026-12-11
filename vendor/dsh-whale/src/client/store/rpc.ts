@@ -1020,9 +1020,21 @@ export async function approveGroupPlan(
 export async function setConnectorChannelRoute(params: {
   channel: string;
   accountId?: string;
-  botId: string | null;
+  targetKind?: 'bot' | 'group';
+  botId?: string | null;
+  groupId?: string | null;
+  threadId?: string | null;
+  tasksEnabled?: boolean;
 }): Promise<unknown> {
   return callBotRpc(RPC_METHODS.CONNECTORS_SET_ROUTE, params);
+}
+
+export async function setConnectorChannelTaskEnabled(params: {
+  channel: string;
+  accountId?: string;
+  enabled: boolean;
+}): Promise<unknown> {
+  return callBotRpc('bots.connectors.setTaskEnabled', params);
 }
 
 export async function recordSkillDraft(

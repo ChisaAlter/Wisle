@@ -10,6 +10,7 @@ import {
   searchTemplates,
 } from '../../src/shared/index.js';
 import { diffPromptSnapshots, inspectPrompt } from './prompt-engine.js';
+import { formatImChannelRouteFields } from './im-routes.js';
 import { resolveEffectiveBotPermission } from './permission-sync.js';
 import { buildBotsHttpHandler } from './rpc-http.js';
 import { scanTextForSecrets } from './share-import-service.js';
@@ -261,21 +262,19 @@ function formatBudgetUsageResult(summary) {
 /** @param {any} connectorsService @param {string} botId */
 function formatConnectorsListResult(connectorsService, botId) {
   const base = connectorsService.listConnectors(botId);
-  const allRoutes = connectorsService.listChannelBotRoutes?.()?.routes ?? {};
+  const routeDoc = connectorsService.listChannelBotRoutes?.() ?? {};
+  const allRoutes = routeDoc.routes ?? {};
   /** @type {Record<string, string>} */
   const routes = {};
   for (const [key, entry] of Object.entries(allRoutes)) {
-    if (entry && typeof entry.botId === 'string' && entry.botId) {
+    if (entry && entry.targetKind !== 'group' && typeof entry.botId === 'string' && entry.botId) {
       routes[key] = entry.botId;
     }
   }
   const imChannels = Array.isArray(base.imChannels)
-    ? base.imChannels.map((/** @type {any} */ ch) => ({
-      ...ch,
-      routeBotId: routes[ch.kind] ?? (ch.routes?.[0]?.botId ?? null),
-    }))
+    ? base.imChannels.map((/** @type {any} */ ch) => formatImChannelRouteFields(ch, allRoutes, routes))
     : [];
-  return { ...base, routes, imChannels };
+  return { ...base, routes, channelRoutes: allRoutes, imChannels };
 }
 
 /** @param {unknown} rawName */
@@ -755,6 +754,7 @@ export function buildRpcDispatchTable(runtime) {
     'bots.connectors.list': (p) => formatConnectorsListResult(connectorsService, p?.botId ?? p?.id),
     'bots.connectors.update': (p) => connectorsService.updateConnectors(p?.botId ?? p?.id, p?.patch ?? p),
     'bots.connectors.setRoute': (p) => connectorsService.setChannelBotRoute(p),
+    'bots.connectors.setTaskEnabled': (p) => connectorsService.setChannelTaskEnabled(p),
     'bots.connectors.routes': () => connectorsService.listChannelBotRoutes(),
     'bots.connectors.webhooks.list': (p) => ({ webhooks: connectorsService.listWebhooks(p?.botId ?? p?.id) }),
     'bots.connectors.webhooks.create': (p) => connectorsService.createWebhook(p?.botId ?? p?.id, p),

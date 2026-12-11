@@ -212,6 +212,8 @@ const TOOLS = Object.freeze({
 
   // ---------- src/host ----------
   install_dsh_plugin: { level: 'code', confirm: 'endpoint', reason: '安装在本机运行的插件代码；/install 端点弹桌面确认。' },
+  desktop_terminal_list: { level: 'read', confirm: false, reason: '只读列出当前已授权工作区内活跃的集成终端会话元数据与最近退出码。' },
+  desktop_terminal_read: { level: 'read', confirm: false, reason: '只读读取单个活跃集成终端会话的脱敏命令记录与输出尾部，不向 PTY 写入任何字节。' },
 
   // ---------- dsh-im ----------
   dsh_im_return_file: {
@@ -292,6 +294,8 @@ const ENDPOINTS = Object.freeze({
   'POST /desktop/html-preview': { level: 'local', confirm: false, reason: '本地渲染 HTML 预览截图。' },
   'POST /desktop/cloud-credentials': { level: 'read', confirm: false, reason: '模式 A 宿主按需向主进程解析云端同步凭据引用与短期访问令牌（严禁返回刷新令牌）。' },
   'POST /desktop/cloud-status': { level: 'read', confirm: false, reason: '查询桌面端 Wisle Cloud 当前登录状态、空间与设备标识。' },
+  'GET /desktop/terminal/list': { level: 'read', confirm: false, reason: '只读列出已授权工作区内活跃集成终端会话的元数据（不含原始句柄，已脱敏）。' },
+  'POST /desktop/terminal/read': { level: 'read', confirm: false, reason: '只读读取已授权工作区内单个活跃集成终端的最近命令块与脱敏输出尾部。' },
 });
 
 // New Orca-ported Bots native tools (registered in dsh-whale's bots runtime).

@@ -21,14 +21,13 @@ const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-
  */
 function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecondInstanceArgv, openLauncherTab }) {
   app.on('second-instance', (/** @type {any} */ _event, /** @type {string[]} */ commandLine) => {
+    const argv = Array.isArray(commandLine) ? commandLine : [];
     if (typeof onSecondInstanceArgv === 'function') {
-      onSecondInstanceArgv(commandLine);
+      onSecondInstanceArgv(argv);
     }
-    if (commandLine.includes('--background')) return;
+    if (argv.includes('--background')) return;
     if (typeof openLauncherTab === 'function') {
-      const tabEntry = Array.isArray(commandLine)
-        ? commandLine.find((item) => typeof item === 'string' && item.startsWith('--launcher-tab='))
-        : '';
+      const tabEntry = argv.find((item) => typeof item === 'string' && item.startsWith('--launcher-tab='));
       const handoffTab = tabEntry ? tabEntry.slice('--launcher-tab='.length) : '';
       if (handoffTab === 'import' || handoffTab === 'plugins') {
         void openLauncherTab(handoffTab);

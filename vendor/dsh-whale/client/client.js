@@ -68,7 +68,7 @@ if (typeof document !== "undefined") {
   __style2 = __existing2 || (typeof document.createElement === "function" ? document.createElement("style") : null);
   if (__style2) {
     if (typeof __style2.setAttribute === "function") __style2.setAttribute("data-dsh-whale-style", __id2);
-    __style2.textContent = "/* WhaleIsle Bots Panels, Conversation Chrome, Group Room & Settings Styles.\r\n * Strictly driven by DSHD design-language & motion tokens \u2014 zero theme branches,\r\n * zero hardcoded hex/rgb colors, zero custom scrollbars, zero hardcoded ms literals. */\r\n\r\n.dsh-bots-panel-root,\r\n.dsh-bots-group-room,\r\n.dsh-bots-settings-page,\r\n.dsh-bots-conv-lead,\r\n.dsh-bots-conv-actions,\r\n.dsh-bots-conv-frame,\r\n.dsh-bots-global-settings {\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: var(--dsw-font-family);\r\n  box-sizing: border-box;\r\n}\r\n\r\n/* ---- Shared Panel Controls ---- */\r\n.dsh-bots-pbtn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 6px;\r\n  height: 28px;\r\n  padding: 0 12px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  corner-shape: round;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn:active:not(:disabled) {\r\n  transform: scale(0.975);\r\n  transition:\r\n    background-color var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pbtn:disabled {\r\n  opacity: 0.4;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-pbtn:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-border-l3);\r\n  outline-offset: 1px;\r\n}\r\n\r\n.dsh-bots-pbtn-xs {\r\n  height: 26px;\r\n  padding: 0 11px;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-pbtn-icon {\r\n  width: 28px;\r\n  height: 28px;\r\n  padding: 0;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  border-color: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-pbtn-xs.dsh-bots-pbtn-icon {\r\n  width: 24px;\r\n  height: 24px;\r\n  border-radius: var(--dsw-radius-sm);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-icon:hover:not(:disabled) {\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-icon[aria-pressed='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-pbtn-primary {\r\n  background: var(--dsw-alias-button-primary-fill);\r\n  color: var(--dsw-alias-label-primary-foreground);\r\n  border-color: transparent;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-primary:hover:not(:disabled) {\r\n    background: var(--dsw-alias-button-primary-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-ghost {\r\n  border-color: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-ghost:hover:not(:disabled) {\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-danger {\r\n  color: var(--dsw-alias-state-error-primary);\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-danger:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover-danger);\r\n}\r\n}\r\n\r\n.dsh-bots-pinput,\r\n.dsh-bots-pselect,\r\n.dsh-bots-ptextarea {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  padding: 6px 10px;\r\n  outline: none;\r\n  transition: border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pinput:focus,\r\n.dsh-bots-pselect:focus,\r\n.dsh-bots-ptextarea:focus {\r\n  border-color: var(--dsw-alias-border-l3);\r\n  box-shadow: 0 0 0 2px var(--dsw-alias-interactive-bg-active);\r\n}\r\n\r\n.dsh-bots-pselect option {\r\n  background: var(--dsw-alias-bg-panel-solid);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-select-inline {\r\n  flex: 0 0 auto;\r\n  min-width: 96px;\r\n}\r\n\r\n.dsh-bots-pselect.dsh-bots-select-inline {\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-who-add-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-who-channel-select {\r\n  flex: 0 0 auto;\r\n  min-width: 104px;\r\n}\r\n\r\n.dsh-bots-who-input {\r\n  flex: 1 1 0;\r\n  min-width: 0;\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-row > .dsh-bots-pinput {\r\n  flex: 1 1 0;\r\n  min-width: 0;\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-ptextarea {\r\n  resize: vertical;\r\n  min-height: 76px;\r\n}\r\n\r\n.dsh-bots-ptextarea-mono {\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 12px;\r\n  line-height: 19px;\r\n  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block));\r\n}\r\n\r\n.dsh-bots-badge {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 4px;\r\n  min-width: 16px;\r\n  height: 18px;\r\n  padding: 0 6px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  font-size: 11px;\r\n  line-height: 14px;\r\n  font-weight: 500;\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n.dsh-bots-badge-warn {\r\n  background: var(--dsw-alias-state-warn-primary);\r\n  color: var(--dsw-alias-label-on-color);\r\n  font-weight: 600;\r\n}\r\n\r\n.dsh-bots-badge-accent {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-badge-success {\r\n  background: var(--dsw-alias-state-success-tertiary);\r\n  color: var(--dsw-alias-state-success-primary);\r\n}\r\n\r\n.dsh-bots-badge-danger {\r\n  background: var(--dsw-alias-interactive-bg-hover-danger);\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n/* ---- Dropdown Menu inside Panels / Header ---- */\r\n.dsh-bots-pmenu-wrap {\r\n  position: relative;\r\n  display: inline-flex;\r\n}\r\n\r\n.dsh-bots-pmenu {\r\n  position: absolute;\r\n  top: calc(100% + 4px);\r\n  right: 0;\r\n  z-index: 120;\r\n  min-width: 192px;\r\n  max-width: 268px;\r\n  padding: 4px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsw-specific-menu);\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n  box-shadow: var(--dsh-popover-shadow, var(--dsw-shadow-lv3));\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pmenu-left {\r\n  right: auto;\r\n  left: 0;\r\n}\r\n\r\n.dsh-bots-pmenu-item {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  width: 100%;\r\n  min-height: 30px;\r\n  padding: 5px 8px;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  border-radius: var(--dsh-popover-item-radius, var(--dsh-ctrl-radius, var(--dsw-radius-sm)));\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pmenu-item:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pmenu-item[aria-selected='true'],\r\n.dsh-bots-pmenu-item[aria-checked='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n}\r\n\r\n.dsh-bots-pmenu-item-label {\r\n  flex: 1 1 auto;\r\n  min-width: 0;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-pmenu-check {\r\n  flex: none;\r\n  margin-left: auto;\r\n  color: var(--dsw-alias-state-business-primary);\r\n}\r\n\r\n.dsh-bots-pmenu-item-danger {\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pmenu-item-danger:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover-danger);\r\n}\r\n}\r\n\r\n.dsh-bots-pmenu-sep {\r\n  height: 0.5px;\r\n  background: var(--dsw-alias-border-l1);\r\n  margin: 4px 8px;\r\n}\r\n\r\n/* ---- Switch (matches ui-primitives Switch.module.css) ---- */\r\n.dsh-bots-switch {\r\n  box-sizing: border-box;\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  width: 36px;\r\n  height: 20px;\r\n  padding: 2px;\r\n  border: 0;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-border-l3);\r\n  cursor: pointer;\r\n  flex: none;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-switch[aria-checked='true'] {\r\n  background: var(--dsw-alias-switch-track-checked);\r\n}\r\n\r\n.dsh-bots-switch:active:not(:disabled) {\r\n  transform: scale(0.96);\r\n}\r\n\r\n.dsh-bots-switch:disabled {\r\n  opacity: 0.45;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-switch:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: 2px;\r\n}\r\n\r\n.dsh-bots-switch-thumb {\r\n  display: block;\r\n  width: 16px;\r\n  height: 16px;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-switch-thumb);\r\n  transition:\r\n    transform var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out)),\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-switch[aria-checked='true'] .dsh-bots-switch-thumb {\r\n  background: var(--dsw-alias-switch-thumb-checked);\r\n  transform: translateX(16px);\r\n}\r\n\r\n/* ---- Conversation Header Chrome (Scheme A frameless typographic L1) ---- */\r\n.dsh-bots-conv-lead,\r\n.dsh-bots-conv-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  flex: none;\r\n  min-width: 0;\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n.dsh-bots-conv-actions-sep {\r\n  flex: none;\r\n  width: 0.5px;\r\n  height: 14px;\r\n  margin: 0 4px 0 2px;\r\n  background: var(--dsw-alias-border-l2);\r\n  pointer-events: none;\r\n}\r\n\r\n.dsh-bots-conv-pill {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  height: 30px;\r\n  gap: 0;\r\n  padding: 0 8px 0 5px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  border: 0.5px solid transparent;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  cursor: pointer;\r\n  -webkit-app-region: no-drag;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-conv-pill[aria-expanded='true'] {\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-conv-pill:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-pill:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n.dsh-bots-conv-pill-icon {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  margin-left: 6px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-conv-pill-botname {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-conv-pill-dot {\r\n  margin: 0 4px;\r\n  font-weight: 400;\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-conv-pill-chatname {\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-conv-pill-arrow {\r\n  flex: none;\r\n  margin-left: 5px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-conv-toolbar {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  height: 30px;\r\n  padding: 0;\r\n  gap: 2px;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  border-radius: 0;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  overflow: visible;\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  height: 30px;\r\n  min-width: 30px;\r\n  padding: 0 9px;\r\n  box-sizing: border-box;\r\n  border: 0.5px solid transparent;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  cursor: pointer;\r\n  -webkit-app-region: no-drag;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-conv-toolbar-icon-btn {\r\n  width: 30px;\r\n  padding: 0;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-primary {\r\n  overflow: visible;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-conv-toolbar-btn:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn:active {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n  transform: scale(0.94);\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn[aria-pressed='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n.dsh-bots-conv-icon-wrap {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-sep {\r\n  flex: none;\r\n  width: 0.5px;\r\n  height: 14px;\r\n  margin: 0 2px;\r\n  background: var(--dsw-alias-border-l2);\r\n}\r\n\r\n.dsh-bots-conv-icon-badge {\r\n  position: absolute;\r\n  top: -5px;\r\n  right: -6px;\r\n  min-width: 14px;\r\n  height: 14px;\r\n  padding: 0 3px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-state-warn-primary);\r\n  color: var(--dsw-alias-label-on-color);\r\n  font-size: 10px;\r\n  font-weight: 600;\r\n  line-height: 14px;\r\n  text-align: center;\r\n  font-variant-numeric: tabular-nums;\r\n  box-sizing: border-box;\r\n  pointer-events: none;\r\n}\r\n\r\n/* Desktop wide row shows frameless labels & ghost actions directly; narrow containers\r\n   collapse smoothly to 0fr and reveal on hover/focus without overlapping sibling controls. */\r\n.dsh-bots-reveal-label,\r\n.dsh-bots-reveal-slot {\r\n  display: grid;\r\n  min-width: 0;\r\n  grid-template-columns: 1fr;\r\n  opacity: 1;\r\n  transform: translateX(0);\r\n  pointer-events: auto;\r\n  transition:\r\n    grid-template-columns var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    opacity var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-motion-duration-popover, var(--ds-transition-duration)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-reveal-clip,\r\n.dsh-bots-reveal-slot-clip {\r\n  min-width: 0;\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-reveal-text {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  box-sizing: border-box;\r\n  width: max-content;\r\n  max-width: var(--bot-label-room, 220px);\r\n  padding-left: 7px;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n  font-size: 12.5px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-primary .dsh-bots-reveal-text {\r\n  padding-left: 5px;\r\n  font-size: 12px;\r\n}\r\n\r\n.dsh-bots-reveal-slot-inner {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  width: max-content;\r\n  gap: 2px;\r\n}\r\n\r\n@container (max-width: 560px) {\r\n  .dsh-bots-conv-lead,\r\n  .dsh-bots-conv-actions {\r\n    --bot-label-room: 112px;\r\n  }\r\n\r\n  .dsh-bots-reveal-label,\r\n  .dsh-bots-reveal-slot {\r\n    grid-template-columns: 0fr;\r\n    opacity: 0;\r\n    transform: translateX(-4px);\r\n  }\r\n\r\n  .dsh-bots-reveal-slot {\r\n    pointer-events: none;\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar-primary {\r\n    padding: 0;\r\n    width: 30px;\r\n  }\r\n\r\n  .dsh-bots-conv-pill[data-revealed='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-pill:focus-visible .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-reveal-label {\r\n    grid-template-columns: 1fr;\r\n    opacity: 1;\r\n    transform: translateX(0);\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-conv-toolbar-primary,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-conv-toolbar-primary,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-conv-toolbar-primary {\r\n    width: auto;\r\n    padding: 0 9px;\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-reveal-slot,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-reveal-slot,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-reveal-slot {\r\n    grid-template-columns: 1fr;\r\n    opacity: 1;\r\n    transform: translateX(0);\r\n    pointer-events: auto;\r\n  }\r\n}\r\n\r\n@media (hover: hover) {\r\n  @container (max-width: 560px) {\r\n    .dsh-bots-conv-pill:hover .dsh-bots-reveal-label,\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-reveal-label {\r\n      grid-template-columns: 1fr;\r\n      opacity: 1;\r\n      transform: translateX(0);\r\n    }\r\n\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-conv-toolbar-primary {\r\n      width: auto;\r\n      padding: 0 9px;\r\n    }\r\n\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-reveal-slot {\r\n      grid-template-columns: 1fr;\r\n      opacity: 1;\r\n      transform: translateX(0);\r\n      pointer-events: auto;\r\n    }\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-frame {\r\n  position: relative;\r\n  display: flex;\r\n  flex-direction: column;\r\n  flex: 1;\r\n  min-width: 0;\r\n  min-height: 0;\r\n  color: inherit;\r\n}\r\n\r\n.dsh-bots-paused-banner {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 8px 16px;\r\n  border-bottom: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 26%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);\r\n  color: var(--dsw-alias-state-warn-label);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-paused-banner-left {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-first-overlay {\r\n  position: absolute;\r\n  inset: 0;\r\n  z-index: 25;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  padding: 20px;\r\n  background: var(--dsh-panel-bg, var(--dsw-alias-bg-layer-1));\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n}\r\n\r\n.dsh-bots-first-card {\r\n  margin: 12px 16px;\r\n  padding: 14px 16px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-2));\r\n  box-shadow: var(--dsw-shadow-lv2);\r\n  font-family: var(--dsw-font-family);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n/* ---- Right Panel Shell & Header (transparent root reveals AppFrame material) ---- */\r\n.dsh-bots-panel-root {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  min-width: 0;\r\n  background: transparent;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n}\r\n\r\n.dsh-bots-panel-header {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 10px;\r\n  padding: 10px 12px 6px;\r\n}\r\n\r\n.dsh-bots-panel-avatar-trigger {\r\n  position: relative;\r\n  padding: 0;\r\n  border: none;\r\n  background: transparent;\r\n  cursor: pointer;\r\n  border-radius: var(--dsw-radius-inset);\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-panel-meta {\r\n  flex: 1;\r\n  min-width: 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n}\r\n\r\n.dsh-bots-panel-name {\r\n  font-size: 14px;\r\n  line-height: 20px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-panel-sub {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-panel-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  flex: none;\r\n}\r\n\r\n/* Lightweight underline navigation bar */\r\n.dsh-bots-panel-tabs-wrap {\r\n  flex: none;\r\n  padding: 0 12px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-panel-tabs {\r\n  display: flex;\r\n  align-items: stretch;\r\n  gap: 4px;\r\n  padding: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-panel-tab {\r\n  position: relative;\r\n  flex: 1 1 0;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 4px;\r\n  height: 32px;\r\n  padding: 0 6px;\r\n  min-width: 0;\r\n  border: none;\r\n  border-radius: var(--dsh-tab-radius, var(--dsw-radius-sm)) var(--dsh-tab-radius, var(--dsw-radius-sm)) 0 0;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 400;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-panel-tab:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-panel-tab[aria-selected='true'] {\r\n  background: transparent;\r\n  box-shadow: none;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-panel-tab[aria-selected='true']::after {\r\n  content: '';\r\n  position: absolute;\r\n  left: 10px;\r\n  right: 10px;\r\n  bottom: 0;\r\n  height: 2px;\r\n  border-radius: 1px;\r\n  background: var(--dsw-alias-state-business-primary);\r\n}\r\n\r\n.dsh-bots-panel-scroll {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 12px 12px 20px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 12px;\r\n}\r\n\r\n/* ---- Activity / Overview Tab & Work Items ---- */\r\n.dsh-bots-filter-bar {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding-bottom: 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-chip {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  height: 26px;\r\n  padding: 0 10px;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  corner-shape: round;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-chip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-chip[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  border-color: var(--dsw-alias-border-l3);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-psection {\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  gap: 8px;\r\n  text-align: left;\r\n}\r\n\r\n.dsh-bots-section-head {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-section-title {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-pcard {\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  padding: 10px 12px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  text-align: left;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-pcard-warn {\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);\r\n}\r\n\r\n.dsh-bots-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-row-left {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n  flex: 1;\r\n}\r\n\r\n.dsh-bots-ellipsis {\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-muted {\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n/* Restrained empty state \u2014 no dashed borders */\r\n.dsh-bots-empty {\r\n  padding: 20px 12px;\r\n  text-align: center;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  border: none;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-item-group-btn {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  width: 100%;\r\n  padding: 4px 2px;\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  text-align: left;\r\n}\r\n\r\n.dsh-bots-item-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-inset);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-item-row:hover {\r\n    border-color: var(--dsw-alias-border-l2);\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-item-row-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 2px;\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-bulk-bar {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  border: 0.5px solid var(--dsw-alias-border-l3);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-ask-option {\r\n  display: flex;\r\n  align-items: flex-start;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  cursor: pointer;\r\n  text-align: left;\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  color: var(--dsw-alias-label-primary);\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-ask-option:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-ask-option[data-selected='true'] {\r\n  border-color: var(--dsw-alias-border-l3);\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-timeline-entry {\r\n  padding: 8px 10px;\r\n  border-left: 2px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border-radius: 0 var(--dsw-radius-sm) var(--dsw-radius-sm) 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n/* ---- Chats & Files Tabs ---- */\r\n.dsh-bots-tree-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding: 6px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  cursor: pointer;\r\n  border: none;\r\n  background: transparent;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-tree-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-tree-row[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-pworker-list {\r\n  margin-left: 18px;\r\n  padding-left: 8px;\r\n  border-left: 0.5px solid var(--dsw-alias-border-l1);\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-files-split {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  flex: 1;\r\n  min-height: 0;\r\n}\r\n\r\n.dsh-bots-file-list {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  max-height: 196px;\r\n  overflow-y: auto;\r\n}\r\n\r\n.dsh-bots-file-row {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  text-align: left;\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  -webkit-appearance: none;\r\n  appearance: none;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-file-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-file-row[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-file-editor {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  flex: 1;\r\n  min-height: 200px;\r\n}\r\n\r\n/* ---- Multi-Bot Group Room View (aligned with WhaleIsle Canvas & InputBar) ---- */\r\n.dsh-bots-group-room {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-group-header {\r\n  flex: none;\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 12px 20px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-group-threads {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 8px 20px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  overflow-x: auto;\r\n}\r\n\r\n.dsh-bots-group-feed {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 20px 24px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n}\r\n\r\n.dsh-bots-group-msg {\r\n  max-width: min(760px, 100%);\r\n  width: 100%;\r\n  margin: 0 auto;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n}\r\n\r\n.dsh-bots-group-user-bubble {\r\n  align-self: flex-end;\r\n  max-width: 82%;\r\n  padding: 10px 15px;\r\n  border-radius: var(--dsh-bubble-radius, var(--dsw-radius-lg));\r\n  background: var(--dsh-bubble-user-bg, var(--dsw-specific-bubble));\r\n  border: 0.5px solid var(--dsh-bubble-user-border, var(--dsw-alias-border-l2));\r\n  white-space: pre-wrap;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-group-bot-bubble {\r\n  align-self: flex-start;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 12px 14px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l1));\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-group-bot-body {\r\n  white-space: pre-wrap;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-group-mention {\r\n  display: inline;\r\n  padding: 0 4px;\r\n  border-radius: var(--dsw-radius-xs);\r\n  background: var(--dsw-alias-state-business-tertiary);\r\n  color: var(--dsw-alias-state-business-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-group-composer-wrap {\r\n  flex: none;\r\n  padding: 8px 20px 16px;\r\n  position: relative;\r\n}\r\n\r\n.dsh-bots-group-composer {\r\n  max-width: 760px;\r\n  margin: 0 auto;\r\n  border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer));\r\n  corner-shape: round;\r\n  background: var(--dsh-composer-bg, var(--dsw-specific-input-major));\r\n  border: 0.5px solid var(--dsh-composer-border, var(--dsh-panel-card-border, var(--dsw-alias-border-l2)));\r\n  box-shadow: var(--dsh-composer-shadow, var(--dsh-panel-card-shadow, var(--dsw-shadow-lv1)));\r\n  padding: 12px 14px 10px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-group-composer-input {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  outline: none;\r\n  padding: 0 2px;\r\n  min-height: 44px;\r\n  resize: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n}\r\n\r\n.dsh-bots-group-composer-input::placeholder {\r\n  color: var(--dsw-alias-label-placeholder);\r\n}\r\n\r\n.dsh-bots-group-send-btn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  width: 32px;\r\n  height: 32px;\r\n  padding: 0;\r\n  border: none;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-button-info-fill);\r\n  color: var(--dsw-alias-label-on-color);\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-group-send-btn:hover:not(:disabled) {\r\n    background: var(--dsw-alias-button-info-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-group-send-btn:active:not(:disabled) {\r\n  transform: scale(0.95);\r\n}\r\n\r\n.dsh-bots-group-send-btn:disabled {\r\n  opacity: 0.4;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-mention-popup {\r\n  position: absolute;\r\n  bottom: calc(100% + 4px);\r\n  left: 50%;\r\n  transform: translateX(-50%);\r\n  width: min(360px, calc(100% - 32px));\r\n  max-height: 220px;\r\n  overflow-y: auto;\r\n  padding: 4px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsw-specific-menu);\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n  box-shadow: var(--dsw-shadow-lv3);\r\n  z-index: 60;\r\n}\r\n\r\n/* ---- BotSettingsView (Dual Host: panel | page) & GlobalBotsSettings ---- */\r\n.dsh-bots-settings-page {\r\n  height: 100%;\r\n  overflow-y: auto;\r\n  padding: 20px 24px 40px;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-settings-page-inner {\r\n  max-width: 680px;\r\n  margin: 0 auto;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n}\r\n\r\n.dsh-bots-settings-panel {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-settings-crumb {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 10px 12px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-settings-crumb-link {\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  padding: 2px 6px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-settings-crumb-link:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-settings-crumb-current {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-settings-body {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 12px 16px 20px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 14px;\r\n}\r\n\r\n.dsh-bots-settings-hero {\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  padding: 14px 16px;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 12px;\r\n}\r\n\r\n.dsh-bots-settings-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 10px 12px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n}\r\n\r\n.dsh-bots-settings-nav-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 10px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 12px 16px;\r\n  border-radius: 0;\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-settings-nav-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-settings-nav-row:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n/* Fallback layout classes matching ui-primitives SettingsLayout for test/headless environments */\r\n.dsh-bots-ui-group {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-header {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 0 2px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-title {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-action {\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-group-desc {\r\n  margin: 0;\r\n  padding: 0 2px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-ui-card {\r\n  display: flex;\r\n  flex-direction: column;\r\n  min-width: 0;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-ui-card > * + * {\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-ui-row {\r\n  box-sizing: border-box;\r\n  display: flex;\r\n  flex-direction: column;\r\n  justify-content: center;\r\n  gap: 10px;\r\n  min-height: 52px;\r\n  min-width: 0;\r\n  padding: 14px 16px;\r\n}\r\n\r\n.dsh-bots-ui-row-main {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 16px;\r\n  width: 100%;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-row-top .dsh-bots-ui-row-main {\r\n  align-items: flex-start;\r\n}\r\n\r\n.dsh-bots-ui-row-text {\r\n  flex: 1;\r\n  min-width: 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n}\r\n\r\n.dsh-bots-ui-row-title-line {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-row-title {\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-ui-row-badge {\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-row-desc {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-ui-row-control {\r\n  flex: none;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-ui-empty {\r\n  padding: 20px 16px;\r\n  text-align: center;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar {\r\n  position: sticky;\r\n  bottom: 0;\r\n  z-index: 5;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  flex-wrap: wrap;\r\n  gap: 12px;\r\n  padding: 10px 14px;\r\n  border: 0;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));\r\n  box-shadow: 0 0 0 0.5px var(--dsw-alias-border-l2), var(--dsw-shadow-lv2);\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-status {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-dot {\r\n  width: 6px;\r\n  height: 6px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-state-warn-primary);\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-msg {\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-actions {\r\n  flex: none;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  margin-left: auto;\r\n}\r\n\r\n.dsh-bots-settings-grid {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-soul-read {\r\n  padding: 14px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  white-space: pre-wrap;\r\n  font-size: 13px;\r\n  line-height: 22px;\r\n  min-height: 180px;\r\n  cursor: text;\r\n}\r\n\r\n.dsh-bots-undo-bar {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  padding: 8px 12px;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsw-alias-toast-bg);\r\n  color: var(--dsw-alias-toast-label);\r\n  box-shadow: var(--dsw-shadow-lv2);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-undo-btn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  height: 24px;\r\n  padding: 0 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-toast-label) 32%, transparent);\r\n  background: transparent;\r\n  color: var(--dsw-alias-toast-label);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-undo-btn:hover {\r\n    background: color-mix(in srgb, var(--dsw-alias-toast-label) 12%, transparent);\r\n}\r\n}\r\n\r\n.dsh-bots-global-settings {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n  width: 100%;\r\n  max-width: 880px;\r\n}\r\n\r\n.dsh-bots-global-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 14px 16px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l2);\r\n}\r\n\r\n.dsh-bots-global-row-text {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n  min-width: 0;\r\n  flex: 1;\r\n}\r\n\r\n.dsh-bots-global-row-title {\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-global-row-title-inline {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-global-row-desc {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-global-select {\r\n  width: auto;\r\n  min-width: 160px;\r\n}\r\n\r\n.dsh-bots-global-bots-block {\r\n  padding: 14px 16px 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-global-bot-meta {\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-global-bot-name {\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-global-chevron {\r\n  opacity: 0.6;\r\n}\r\n\r\n.dsh-bots-diff-add {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-state-success-primary);\r\n}\r\n\r\n.dsh-bots-diff-del {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n/* ---- Ketchup Rolling Digest, Evidence Links & Today Cost Strip ---- */\r\n.dsh-bots-digest {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-digest-strip {\r\n  display: grid;\r\n  grid-template-columns: repeat(3, minmax(0, 1fr));\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-digest-stat {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n.dsh-bots-digest-stat strong {\r\n  font-size: 16px;\r\n  line-height: 22px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-digest-stat[data-warn='true'] {\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);\r\n}\r\n\r\n.dsh-bots-digest-group {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-digest-empty {\r\n  padding: 4px 8px 6px 20px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-digest-list {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-digest-item {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 6px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-digest-item:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    border-color: var(--dsw-alias-border-l2);\r\n}\r\n}\r\n\r\n.dsh-bots-card-title-btn {\r\n  border: none;\r\n  background: transparent;\r\n  padding: 0;\r\n  font: inherit;\r\n  font-weight: 600;\r\n  color: inherit;\r\n  cursor: pointer;\r\n  text-align: left;\r\n  min-width: 0;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-card-title-btn:hover {\r\n    text-decoration: underline;\r\n}\r\n}\r\n\r\n.dsh-bots-decision-meta {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-evidence-links {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-evidence-link {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  max-width: 100%;\r\n  padding: 2px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  color: var(--dsw-alias-link);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-decoration: none;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-evidence-link:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-budget-strip {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  margin-top: auto;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-budget-strip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    border-color: var(--dsw-alias-border-l2);\r\n}\r\n}\r\n\r\n.dsh-bots-num {\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n/* ---- Decisions TSV Table, Code Previews, Inspector & Budget Subpages ---- */\r\n.dsh-bots-tsv-wrap {\r\n  width: 100%;\r\n  overflow-x: auto;\r\n}\r\n\r\n.dsh-bots-tsv-table {\r\n  width: 100%;\r\n  border-collapse: collapse;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-tsv-table th,\r\n.dsh-bots-tsv-table td {\r\n  padding: 6px 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  text-align: left;\r\n  vertical-align: top;\r\n}\r\n\r\n.dsh-bots-tsv-table th {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-secondary);\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-tsv-mono {\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n}\r\n\r\n.dsh-bots-code-pre {\r\n  margin: 0;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-markdown-code-block);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  white-space: pre-wrap;\r\n  word-break: break-word;\r\n  max-height: 180px;\r\n  overflow-y: auto;\r\n}\r\n\r\n.dsh-bots-code-pre-tall {\r\n  max-height: 320px;\r\n}\r\n\r\n.dsh-bots-tool-pills {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n  margin-top: 6px;\r\n}\r\n\r\n.dsh-bots-tool-pill {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 4px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n}\r\n\r\n.dsh-bots-budget-grid {\r\n  display: grid;\r\n  grid-template-columns: repeat(2, minmax(0, 1fr));\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-budget-metric {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n}\r\n\r\n.dsh-bots-budget-metric strong {\r\n  font-size: 15px;\r\n  line-height: 22px;\r\n  font-weight: 600;\r\n}\r\n\r\n.dsh-bots-field {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-route-select {\r\n  width: auto;\r\n  min-width: 120px;\r\n  max-width: 168px;\r\n  height: 28px;\r\n  padding: 0 8px;\r\n  font-size: 12px;\r\n  flex-shrink: 0;\r\n}\r\n\r\n/* ---- Group Room Image Attachments & Fleet Ready Card ---- */\r\n.dsh-bots-group-attachments,\r\n.dsh-bots-group-msg-images {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 8px;\r\n  margin-top: 4px;\r\n}\r\n\r\n.dsh-bots-group-attach-item,\r\n.dsh-bots-group-img-chip {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-group-img-thumb {\r\n  display: block;\r\n  width: 56px;\r\n  height: 56px;\r\n  object-fit: cover;\r\n}\r\n\r\n.dsh-bots-group-attach-remove {\r\n  position: absolute;\r\n  top: 2px;\r\n  right: 2px;\r\n  width: 18px;\r\n  height: 18px;\r\n  padding: 0;\r\n  border: none;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-toast-bg);\r\n  color: var(--dsw-alias-toast-label);\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  cursor: pointer;\r\n}\r\n\r\n.dsh-bots-fleet-card {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-fleet-body {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  margin-top: 8px;\r\n  padding-top: 10px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-fleet-roster {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n}\r\n\r\n@media (prefers-reduced-motion: reduce) {\r\n  .dsh-bots-pmenu {\r\n    animation: none;\r\n  }\r\n\r\n  .dsh-bots-pbtn,\r\n  .dsh-bots-pinput,\r\n  .dsh-bots-pselect,\r\n  .dsh-bots-ptextarea,\r\n  .dsh-bots-pmenu-item,\r\n  .dsh-bots-switch,\r\n  .dsh-bots-switch-thumb,\r\n  .dsh-bots-conv-pill,\r\n  .dsh-bots-conv-toolbar-btn,\r\n  .dsh-bots-reveal-label,\r\n  .dsh-bots-reveal-slot,\r\n  .dsh-bots-panel-tab,\r\n  .dsh-bots-chip,\r\n  .dsh-bots-item-row,\r\n  .dsh-bots-ask-option,\r\n  .dsh-bots-tree-row,\r\n  .dsh-bots-group-send-btn,\r\n  .dsh-bots-settings-crumb-link,\r\n  .dsh-bots-settings-nav-row,\r\n  .dsh-bots-digest-item,\r\n  .dsh-bots-evidence-link,\r\n  .dsh-bots-budget-strip {\r\n    transition: none;\r\n  }\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-pmenu {\r\n  animation: none;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-pbtn,\r\n:root[data-dsh-minimal] .dsh-bots-conv-pill,\r\n:root[data-dsh-minimal] .dsh-bots-conv-toolbar-btn,\r\n:root[data-dsh-minimal] .dsh-bots-reveal-label,\r\n:root[data-dsh-minimal] .dsh-bots-reveal-slot,\r\n:root[data-dsh-minimal] .dsh-bots-switch,\r\n:root[data-dsh-minimal] .dsh-bots-switch-thumb,\r\n:root[data-dsh-minimal] .dsh-bots-digest-item,\r\n:root[data-dsh-minimal] .dsh-bots-evidence-link,\r\n:root[data-dsh-minimal] .dsh-bots-budget-strip {\r\n  transition: none;\r\n}\r\n\r\n/* ---- P0-7 Narrow Container Wrap + P1-1 Project Chip + P1-2 Waiting Badge ---- */\r\n.dsh-bots-panel-root,\r\n.dsh-bots-settings-page,\r\n.dsh-bots-settings-panel,\r\n.dsh-bots-global-settings {\r\n  container-type: inline-size;\r\n}\r\n\r\n.dsh-bots-project-control {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  flex-wrap: wrap;\r\n}\r\n\r\n@container (max-width: 420px) {\r\n  .dsh-bots-settings-row {\r\n    flex-direction: column;\r\n    align-items: stretch;\r\n    gap: 8px;\r\n  }\r\n\r\n  .dsh-bots-settings-row > :last-child {\r\n    align-self: flex-start;\r\n    max-width: 100%;\r\n  }\r\n}\r\n\r\n.dsh-bots-project-chip-row {\r\n  display: flex;\r\n  align-items: center;\r\n  padding: 2px 0;\r\n  border: none;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-project-chip {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 5px;\r\n  max-width: 100%;\r\n  padding: 3px 9px;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-bg-module-platform);\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 11.5px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-project-chip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n  }\r\n}\r\n\r\n.dsh-bots-waiting-ring {\r\n  display: inline-block;\r\n  width: 8px;\r\n  height: 8px;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  border: 1.5px solid var(--dsw-alias-label-tertiary);\r\n  background: transparent;\r\n  box-sizing: border-box;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-badge-waiting {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  color: var(--dsw-alias-label-secondary);\r\n  background: var(--dsw-alias-bg-module-platform);\r\n}\r\n\r\n.dsh-bots-wait-banner {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 7px 9px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  font-size: 12px;\r\n  line-height: 17px;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-conv-toolbar-btn:active {\r\n  transform: none;\r\n}\r\n";
+    __style2.textContent = "/* WhaleIsle Bots Panels, Conversation Chrome, Group Room & Settings Styles.\r\n * Strictly driven by DSHD design-language & motion tokens \u2014 zero theme branches,\r\n * zero hardcoded hex/rgb colors, zero custom scrollbars, zero hardcoded ms literals. */\r\n\r\n.dsh-bots-panel-root,\r\n.dsh-bots-group-room,\r\n.dsh-bots-settings-page,\r\n.dsh-bots-conv-lead,\r\n.dsh-bots-conv-actions,\r\n.dsh-bots-conv-frame,\r\n.dsh-bots-global-settings {\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: var(--dsw-font-family);\r\n  box-sizing: border-box;\r\n}\r\n\r\n/* ---- Shared Panel Controls ---- */\r\n.dsh-bots-pbtn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 6px;\r\n  height: 28px;\r\n  padding: 0 12px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  corner-shape: round;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn:active:not(:disabled) {\r\n  transform: scale(0.975);\r\n  transition:\r\n    background-color var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pbtn:disabled {\r\n  opacity: 0.4;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-pbtn:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-alias-border-l3);\r\n  outline-offset: 1px;\r\n}\r\n\r\n.dsh-bots-pbtn-xs {\r\n  height: 26px;\r\n  padding: 0 11px;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-pbtn-icon {\r\n  width: 28px;\r\n  height: 28px;\r\n  padding: 0;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  border-color: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-pbtn-xs.dsh-bots-pbtn-icon {\r\n  width: 24px;\r\n  height: 24px;\r\n  border-radius: var(--dsw-radius-sm);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-icon:hover:not(:disabled) {\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-icon[aria-pressed='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-pbtn-primary {\r\n  background: var(--dsw-alias-button-primary-fill);\r\n  color: var(--dsw-alias-label-primary-foreground);\r\n  border-color: transparent;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-primary:hover:not(:disabled) {\r\n    background: var(--dsw-alias-button-primary-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-ghost {\r\n  border-color: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-ghost:hover:not(:disabled) {\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-pbtn-danger {\r\n  color: var(--dsw-alias-state-error-primary);\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 32%, transparent);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pbtn-danger:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover-danger);\r\n}\r\n}\r\n\r\n.dsh-bots-pinput,\r\n.dsh-bots-pselect,\r\n.dsh-bots-ptextarea {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  padding: 6px 10px;\r\n  outline: none;\r\n  transition: border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pinput:focus,\r\n.dsh-bots-pselect:focus,\r\n.dsh-bots-ptextarea:focus {\r\n  border-color: var(--dsw-alias-border-l3);\r\n  box-shadow: 0 0 0 2px var(--dsw-alias-interactive-bg-active);\r\n}\r\n\r\n.dsh-bots-pselect option {\r\n  background: var(--dsw-alias-bg-panel-solid);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-select-inline {\r\n  flex: 0 0 auto;\r\n  min-width: 96px;\r\n}\r\n\r\n.dsh-bots-pselect.dsh-bots-select-inline {\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-who-add-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-who-channel-select {\r\n  flex: 0 0 auto;\r\n  min-width: 104px;\r\n}\r\n\r\n.dsh-bots-who-input {\r\n  flex: 1 1 0;\r\n  min-width: 0;\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-row > .dsh-bots-pinput {\r\n  flex: 1 1 0;\r\n  min-width: 0;\r\n  width: auto;\r\n}\r\n\r\n.dsh-bots-ptextarea {\r\n  resize: vertical;\r\n  min-height: 76px;\r\n}\r\n\r\n.dsh-bots-ptextarea-mono {\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 12px;\r\n  line-height: 19px;\r\n  background: var(--dsh-codeblock-bg, var(--dsw-alias-markdown-code-block));\r\n}\r\n\r\n.dsh-bots-badge {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 4px;\r\n  min-width: 16px;\r\n  height: 18px;\r\n  padding: 0 6px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  font-size: 11px;\r\n  line-height: 14px;\r\n  font-weight: 500;\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n.dsh-bots-badge-warn {\r\n  background: var(--dsw-alias-state-warn-primary);\r\n  color: var(--dsw-alias-label-on-color);\r\n  font-weight: 600;\r\n}\r\n\r\n.dsh-bots-badge-accent {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-badge-success {\r\n  background: var(--dsw-alias-state-success-tertiary);\r\n  color: var(--dsw-alias-state-success-primary);\r\n}\r\n\r\n.dsh-bots-badge-danger {\r\n  background: var(--dsw-alias-interactive-bg-hover-danger);\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n/* ---- Dropdown Menu inside Panels / Header ---- */\r\n.dsh-bots-pmenu-wrap {\r\n  position: relative;\r\n  display: inline-flex;\r\n}\r\n\r\n.dsh-bots-pmenu {\r\n  position: absolute;\r\n  top: calc(100% + 4px);\r\n  right: 0;\r\n  z-index: 120;\r\n  min-width: 192px;\r\n  max-width: 268px;\r\n  padding: 4px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsh-popover-radius, var(--dsw-radius-lg));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsw-specific-menu);\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n  box-shadow: var(--dsh-popover-shadow, var(--dsw-shadow-lv3));\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-pmenu-left {\r\n  right: auto;\r\n  left: 0;\r\n}\r\n\r\n.dsh-bots-pmenu-item {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  width: 100%;\r\n  min-height: 30px;\r\n  padding: 5px 8px;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  border-radius: var(--dsh-popover-item-radius, var(--dsh-ctrl-radius, var(--dsw-radius-sm)));\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pmenu-item:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-pmenu-item[aria-selected='true'],\r\n.dsh-bots-pmenu-item[aria-checked='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n}\r\n\r\n.dsh-bots-pmenu-item-label {\r\n  flex: 1 1 auto;\r\n  min-width: 0;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-pmenu-check {\r\n  flex: none;\r\n  margin-left: auto;\r\n  color: var(--dsw-alias-state-business-primary);\r\n}\r\n\r\n.dsh-bots-pmenu-item-danger {\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-pmenu-item-danger:hover:not(:disabled) {\r\n    background: var(--dsw-alias-interactive-bg-hover-danger);\r\n}\r\n}\r\n\r\n.dsh-bots-pmenu-sep {\r\n  height: 0.5px;\r\n  background: var(--dsw-alias-border-l1);\r\n  margin: 4px 8px;\r\n}\r\n\r\n/* ---- Switch (matches ui-primitives Switch.module.css) ---- */\r\n.dsh-bots-switch {\r\n  box-sizing: border-box;\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  width: 36px;\r\n  height: 20px;\r\n  padding: 2px;\r\n  border: 0;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-border-l3);\r\n  cursor: pointer;\r\n  flex: none;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-switch[aria-checked='true'] {\r\n  background: var(--dsw-alias-switch-track-checked);\r\n}\r\n\r\n.dsh-bots-switch:active:not(:disabled) {\r\n  transform: scale(0.96);\r\n}\r\n\r\n.dsh-bots-switch:disabled {\r\n  opacity: 0.45;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-switch:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: 2px;\r\n}\r\n\r\n.dsh-bots-switch-thumb {\r\n  display: block;\r\n  width: 16px;\r\n  height: 16px;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-switch-thumb);\r\n  transition:\r\n    transform var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out)),\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-switch[aria-checked='true'] .dsh-bots-switch-thumb {\r\n  background: var(--dsw-alias-switch-thumb-checked);\r\n  transform: translateX(16px);\r\n}\r\n\r\n/* ---- Conversation Header Chrome (Scheme A frameless typographic L1) ---- */\r\n.dsh-bots-conv-lead,\r\n.dsh-bots-conv-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  flex: none;\r\n  min-width: 0;\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n.dsh-bots-conv-actions-sep {\r\n  flex: none;\r\n  width: 0.5px;\r\n  height: 14px;\r\n  margin: 0 4px 0 2px;\r\n  background: var(--dsw-alias-border-l2);\r\n  pointer-events: none;\r\n}\r\n\r\n.dsh-bots-conv-pill {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  height: 30px;\r\n  gap: 0;\r\n  padding: 0 8px 0 5px;\r\n  box-sizing: border-box;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  border: 0.5px solid transparent;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  cursor: pointer;\r\n  -webkit-app-region: no-drag;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-conv-pill[aria-expanded='true'] {\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-conv-pill:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-pill:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n.dsh-bots-conv-pill-icon {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  margin-left: 6px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-conv-pill-botname {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-conv-pill-dot {\r\n  margin: 0 4px;\r\n  font-weight: 400;\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-conv-pill-chatname {\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-conv-pill-arrow {\r\n  flex: none;\r\n  margin-left: 5px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-conv-toolbar {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  height: 30px;\r\n  padding: 0;\r\n  gap: 2px;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  border-radius: 0;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  overflow: visible;\r\n  -webkit-app-region: no-drag;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  height: 30px;\r\n  min-width: 30px;\r\n  padding: 0 9px;\r\n  box-sizing: border-box;\r\n  border: 0.5px solid transparent;\r\n  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  cursor: pointer;\r\n  -webkit-app-region: no-drag;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-conv-toolbar-icon-btn {\r\n  width: 30px;\r\n  padding: 0;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-primary {\r\n  overflow: visible;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-conv-toolbar-btn:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn:active {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n  transform: scale(0.94);\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn[aria-pressed='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-conv-toolbar-btn:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n.dsh-bots-conv-icon-wrap {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-sep {\r\n  flex: none;\r\n  width: 0.5px;\r\n  height: 14px;\r\n  margin: 0 2px;\r\n  background: var(--dsw-alias-border-l2);\r\n}\r\n\r\n.dsh-bots-conv-icon-badge {\r\n  position: absolute;\r\n  top: -5px;\r\n  right: -6px;\r\n  min-width: 14px;\r\n  height: 14px;\r\n  padding: 0 3px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-state-warn-primary);\r\n  color: var(--dsw-alias-label-on-color);\r\n  font-size: 10px;\r\n  font-weight: 600;\r\n  line-height: 14px;\r\n  text-align: center;\r\n  font-variant-numeric: tabular-nums;\r\n  box-sizing: border-box;\r\n  pointer-events: none;\r\n}\r\n\r\n/* Desktop wide row shows frameless labels & ghost actions directly; narrow containers\r\n   collapse smoothly to 0fr and reveal on hover/focus without overlapping sibling controls. */\r\n.dsh-bots-reveal-label,\r\n.dsh-bots-reveal-slot {\r\n  display: grid;\r\n  min-width: 0;\r\n  grid-template-columns: 1fr;\r\n  opacity: 1;\r\n  transform: translateX(0);\r\n  pointer-events: auto;\r\n  transition:\r\n    grid-template-columns var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    opacity var(--ds-duration-panel, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-motion-duration-popover, var(--ds-transition-duration)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-reveal-clip,\r\n.dsh-bots-reveal-slot-clip {\r\n  min-width: 0;\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-reveal-text {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  box-sizing: border-box;\r\n  width: max-content;\r\n  max-width: var(--bot-label-room, 220px);\r\n  padding-left: 7px;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n  font-size: 12.5px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-conv-toolbar-primary .dsh-bots-reveal-text {\r\n  padding-left: 5px;\r\n  font-size: 12px;\r\n}\r\n\r\n.dsh-bots-reveal-slot-inner {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  width: max-content;\r\n  gap: 2px;\r\n}\r\n\r\n@container (max-width: 560px) {\r\n  .dsh-bots-conv-lead,\r\n  .dsh-bots-conv-actions {\r\n    --bot-label-room: 112px;\r\n  }\r\n\r\n  .dsh-bots-reveal-label,\r\n  .dsh-bots-reveal-slot {\r\n    grid-template-columns: 0fr;\r\n    opacity: 0;\r\n    transform: translateX(-4px);\r\n  }\r\n\r\n  .dsh-bots-reveal-slot {\r\n    pointer-events: none;\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar-primary {\r\n    padding: 0;\r\n    width: 30px;\r\n  }\r\n\r\n  .dsh-bots-conv-pill[data-revealed='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-pill:focus-visible .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-reveal-label,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-reveal-label {\r\n    grid-template-columns: 1fr;\r\n    opacity: 1;\r\n    transform: translateX(0);\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-conv-toolbar-primary,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-conv-toolbar-primary,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-conv-toolbar-primary {\r\n    width: auto;\r\n    padding: 0 9px;\r\n  }\r\n\r\n  .dsh-bots-conv-toolbar[data-revealed='true'] .dsh-bots-reveal-slot,\r\n  .dsh-bots-conv-toolbar[data-pinned='true'] .dsh-bots-reveal-slot,\r\n  .dsh-bots-conv-toolbar:focus-within .dsh-bots-reveal-slot {\r\n    grid-template-columns: 1fr;\r\n    opacity: 1;\r\n    transform: translateX(0);\r\n    pointer-events: auto;\r\n  }\r\n}\r\n\r\n@media (hover: hover) {\r\n  @container (max-width: 560px) {\r\n    .dsh-bots-conv-pill:hover .dsh-bots-reveal-label,\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-reveal-label {\r\n      grid-template-columns: 1fr;\r\n      opacity: 1;\r\n      transform: translateX(0);\r\n    }\r\n\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-conv-toolbar-primary {\r\n      width: auto;\r\n      padding: 0 9px;\r\n    }\r\n\r\n    .dsh-bots-conv-toolbar:hover .dsh-bots-reveal-slot {\r\n      grid-template-columns: 1fr;\r\n      opacity: 1;\r\n      transform: translateX(0);\r\n      pointer-events: auto;\r\n    }\r\n  }\r\n}\r\n\r\n.dsh-bots-conv-frame {\r\n  position: relative;\r\n  display: flex;\r\n  flex-direction: column;\r\n  flex: 1;\r\n  min-width: 0;\r\n  min-height: 0;\r\n  color: inherit;\r\n}\r\n\r\n.dsh-bots-paused-banner {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 8px 16px;\r\n  border-bottom: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 26%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);\r\n  color: var(--dsw-alias-state-warn-label);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-paused-banner-left {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-first-overlay {\r\n  position: absolute;\r\n  inset: 0;\r\n  z-index: 25;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  padding: 20px;\r\n  background: var(--dsh-panel-bg, var(--dsw-alias-bg-layer-1));\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n}\r\n\r\n.dsh-bots-first-card {\r\n  margin: 12px 16px;\r\n  padding: 14px 16px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-2));\r\n  box-shadow: var(--dsw-shadow-lv2);\r\n  font-family: var(--dsw-font-family);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n/* ---- Right Panel Shell & Header (transparent root reveals AppFrame material) ---- */\r\n.dsh-bots-panel-root {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  min-width: 0;\r\n  background: transparent;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n}\r\n\r\n.dsh-bots-panel-header {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 10px;\r\n  padding: 10px 12px 6px;\r\n}\r\n\r\n.dsh-bots-panel-avatar-trigger {\r\n  position: relative;\r\n  padding: 0;\r\n  border: none;\r\n  background: transparent;\r\n  cursor: pointer;\r\n  border-radius: var(--dsw-radius-inset);\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-panel-meta {\r\n  flex: 1;\r\n  min-width: 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n}\r\n\r\n.dsh-bots-panel-name {\r\n  font-size: 14px;\r\n  line-height: 20px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-panel-sub {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-panel-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  flex: none;\r\n}\r\n\r\n/* Lightweight underline navigation bar */\r\n.dsh-bots-panel-tabs-wrap {\r\n  flex: none;\r\n  padding: 0 12px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-panel-tabs {\r\n  display: flex;\r\n  align-items: stretch;\r\n  gap: 4px;\r\n  padding: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-panel-tab {\r\n  position: relative;\r\n  flex: 1 1 0;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  gap: 4px;\r\n  height: 32px;\r\n  padding: 0 6px;\r\n  min-width: 0;\r\n  border: none;\r\n  border-radius: var(--dsh-tab-radius, var(--dsw-radius-sm)) var(--dsh-tab-radius, var(--dsw-radius-sm)) 0 0;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 400;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-panel-tab:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-panel-tab[aria-selected='true'] {\r\n  background: transparent;\r\n  box-shadow: none;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-panel-tab[aria-selected='true']::after {\r\n  content: '';\r\n  position: absolute;\r\n  left: 10px;\r\n  right: 10px;\r\n  bottom: 0;\r\n  height: 2px;\r\n  border-radius: 1px;\r\n  background: var(--dsw-alias-state-business-primary);\r\n}\r\n\r\n.dsh-bots-panel-scroll {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 12px 12px 20px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 12px;\r\n}\r\n\r\n/* ---- Activity / Overview Tab & Work Items ---- */\r\n.dsh-bots-filter-bar {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding-bottom: 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-chip {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  height: 26px;\r\n  padding: 0 10px;\r\n  border-radius: var(--dsw-radius-button-sm);\r\n  corner-shape: round;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-chip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-chip[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  border-color: var(--dsw-alias-border-l3);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-psection {\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  gap: 8px;\r\n  text-align: left;\r\n}\r\n\r\n.dsh-bots-section-head {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-section-title {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-pcard {\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  padding: 10px 12px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  text-align: left;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-pcard-warn {\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);\r\n}\r\n\r\n.dsh-bots-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-row-left {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n  flex: 1;\r\n}\r\n\r\n.dsh-bots-ellipsis {\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-muted {\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n/* Restrained empty state \u2014 no dashed borders */\r\n.dsh-bots-empty {\r\n  padding: 20px 12px;\r\n  text-align: center;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  border: none;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-item-group-btn {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  width: 100%;\r\n  padding: 4px 2px;\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  text-align: left;\r\n}\r\n\r\n.dsh-bots-item-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-inset);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-item-row:hover {\r\n    border-color: var(--dsw-alias-border-l2);\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-item-row-actions {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 2px;\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-bulk-bar {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  border: 0.5px solid var(--dsw-alias-border-l3);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-ask-option {\r\n  display: flex;\r\n  align-items: flex-start;\r\n  gap: 8px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  cursor: pointer;\r\n  text-align: left;\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  color: var(--dsw-alias-label-primary);\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-ask-option:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-ask-option[data-selected='true'] {\r\n  border-color: var(--dsw-alias-border-l3);\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-timeline-entry {\r\n  padding: 8px 10px;\r\n  border-left: 2px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border-radius: 0 var(--dsw-radius-sm) var(--dsw-radius-sm) 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n/* ---- Chats & Files Tabs ---- */\r\n.dsh-bots-tree-row {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding: 6px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  cursor: pointer;\r\n  border: none;\r\n  background: transparent;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-tree-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-tree-row[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-pworker-list {\r\n  margin-left: 18px;\r\n  padding-left: 8px;\r\n  border-left: 0.5px solid var(--dsw-alias-border-l1);\r\n  display: flex;\r\n  flex-direction: column;\r\n  align-items: stretch;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-files-split {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  flex: 1;\r\n  min-height: 0;\r\n}\r\n\r\n.dsh-bots-file-list {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  max-height: 196px;\r\n  overflow-y: auto;\r\n}\r\n\r\n.dsh-bots-file-row {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  text-align: left;\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  -webkit-appearance: none;\r\n  appearance: none;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-file-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-file-row[data-active='true'] {\r\n  background: var(--dsw-alias-interactive-bg-active);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-file-editor {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  flex: 1;\r\n  min-height: 200px;\r\n}\r\n\r\n/* ---- Multi-Bot Group Room View (aligned with WhaleIsle Canvas & InputBar) ---- */\r\n.dsh-bots-group-room {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-group-header {\r\n  flex: none;\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 12px 20px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-group-threads {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 8px 20px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  overflow-x: auto;\r\n}\r\n\r\n.dsh-bots-group-feed {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 20px 24px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n}\r\n\r\n.dsh-bots-group-msg {\r\n  max-width: min(760px, 100%);\r\n  width: 100%;\r\n  margin: 0 auto;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n}\r\n\r\n.dsh-bots-group-user-bubble {\r\n  align-self: flex-end;\r\n  max-width: 82%;\r\n  padding: 10px 15px;\r\n  border-radius: var(--dsh-bubble-radius, var(--dsw-radius-lg));\r\n  background: var(--dsh-bubble-user-bg, var(--dsw-specific-bubble));\r\n  border: 0.5px solid var(--dsh-bubble-user-border, var(--dsw-alias-border-l2));\r\n  white-space: pre-wrap;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-group-bot-bubble {\r\n  align-self: flex-start;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 12px 14px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l1));\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-group-bot-body {\r\n  white-space: pre-wrap;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-group-mention {\r\n  display: inline;\r\n  padding: 0 4px;\r\n  border-radius: var(--dsw-radius-xs);\r\n  background: var(--dsw-alias-state-business-tertiary);\r\n  color: var(--dsw-alias-state-business-primary);\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-group-composer-wrap {\r\n  flex: none;\r\n  padding: 8px 20px 16px;\r\n  position: relative;\r\n}\r\n\r\n.dsh-bots-group-composer {\r\n  max-width: 760px;\r\n  margin: 0 auto;\r\n  border-radius: var(--dsh-composer-radius, var(--dsw-radius-composer));\r\n  corner-shape: round;\r\n  background: var(--dsh-composer-bg, var(--dsw-specific-input-major));\r\n  border: 0.5px solid var(--dsh-composer-border, var(--dsh-panel-card-border, var(--dsw-alias-border-l2)));\r\n  box-shadow: var(--dsh-composer-shadow, var(--dsh-panel-card-shadow, var(--dsw-shadow-lv1)));\r\n  padding: 12px 14px 10px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-group-composer-input {\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  border: none;\r\n  outline: none;\r\n  padding: 0 2px;\r\n  min-height: 44px;\r\n  resize: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n}\r\n\r\n.dsh-bots-group-composer-input::placeholder {\r\n  color: var(--dsw-alias-label-placeholder);\r\n}\r\n\r\n.dsh-bots-group-send-btn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  flex: none;\r\n  width: 32px;\r\n  height: 32px;\r\n  padding: 0;\r\n  border: none;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-button-info-fill);\r\n  color: var(--dsw-alias-label-on-color);\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    transform var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-group-send-btn:hover:not(:disabled) {\r\n    background: var(--dsw-alias-button-info-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-group-send-btn:active:not(:disabled) {\r\n  transform: scale(0.95);\r\n}\r\n\r\n.dsh-bots-group-send-btn:disabled {\r\n  opacity: 0.4;\r\n  cursor: not-allowed;\r\n}\r\n\r\n.dsh-bots-mention-popup {\r\n  position: absolute;\r\n  bottom: calc(100% + 4px);\r\n  left: 50%;\r\n  transform: translateX(-50%);\r\n  width: min(360px, calc(100% - 32px));\r\n  max-height: 220px;\r\n  overflow-y: auto;\r\n  padding: 4px;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));\r\n  background: var(--dsw-specific-menu);\r\n  backdrop-filter: var(--dsw-menu-backdrop-filter);\r\n  box-shadow: var(--dsw-shadow-lv3);\r\n  z-index: 60;\r\n}\r\n\r\n/* ---- BotSettingsView (Dual Host: panel | page) & GlobalBotsSettings ---- */\r\n.dsh-bots-settings-page {\r\n  height: 100%;\r\n  overflow-y: auto;\r\n  padding: 20px 24px 40px;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-settings-page-inner {\r\n  max-width: 680px;\r\n  margin: 0 auto;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n}\r\n\r\n.dsh-bots-settings-panel {\r\n  display: flex;\r\n  flex-direction: column;\r\n  height: 100%;\r\n  min-height: 0;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-settings-crumb {\r\n  flex: none;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 10px 12px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-settings-crumb-link {\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  cursor: pointer;\r\n  padding: 2px 6px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-settings-crumb-link:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n}\r\n}\r\n\r\n.dsh-bots-settings-crumb-current {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-settings-body {\r\n  flex: 1;\r\n  min-height: 0;\r\n  overflow-y: auto;\r\n  padding: 12px 16px 20px;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 14px;\r\n}\r\n\r\n.dsh-bots-settings-hero {\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  padding: 14px 16px;\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 12px;\r\n}\r\n\r\n.dsh-bots-settings-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 10px 12px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n}\r\n\r\n.dsh-bots-settings-nav-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 10px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 12px 16px;\r\n  border-radius: 0;\r\n  border: none;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-settings-nav-row:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-settings-nav-row:focus-visible {\r\n  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));\r\n  outline-offset: -2px;\r\n}\r\n\r\n/* Fallback layout classes matching ui-primitives SettingsLayout for test/headless environments */\r\n.dsh-bots-ui-group {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-header {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 0 2px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-title {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-group-action {\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-group-desc {\r\n  margin: 0;\r\n  padding: 0 2px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-ui-card {\r\n  display: flex;\r\n  flex-direction: column;\r\n  min-width: 0;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-ui-card > * + * {\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-ui-row {\r\n  box-sizing: border-box;\r\n  display: flex;\r\n  flex-direction: column;\r\n  justify-content: center;\r\n  gap: 10px;\r\n  min-height: 52px;\r\n  min-width: 0;\r\n  padding: 14px 16px;\r\n}\r\n\r\n.dsh-bots-ui-row-main {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 16px;\r\n  width: 100%;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-row-top .dsh-bots-ui-row-main {\r\n  align-items: flex-start;\r\n}\r\n\r\n.dsh-bots-ui-row-text {\r\n  flex: 1;\r\n  min-width: 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n}\r\n\r\n.dsh-bots-ui-row-title-line {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-row-title {\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-ui-row-badge {\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-row-desc {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-ui-row-control {\r\n  flex: none;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-ui-empty {\r\n  padding: 20px 16px;\r\n  text-align: center;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar {\r\n  position: sticky;\r\n  bottom: 0;\r\n  z-index: 5;\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  flex-wrap: wrap;\r\n  gap: 12px;\r\n  padding: 10px 14px;\r\n  border: 0;\r\n  border-radius: var(--dsh-panel-card-radius, var(--dsw-radius-md));\r\n  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));\r\n  box-shadow: 0 0 0 0.5px var(--dsw-alias-border-l2), var(--dsw-shadow-lv2);\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-status {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-dot {\r\n  width: 6px;\r\n  height: 6px;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-state-warn-primary);\r\n  flex: none;\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-msg {\r\n  font-size: 13px;\r\n  line-height: 20px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-ui-dirty-bar-actions {\r\n  flex: none;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  margin-left: auto;\r\n}\r\n\r\n.dsh-bots-settings-grid {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-soul-read {\r\n  padding: 14px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  white-space: pre-wrap;\r\n  font-size: 13px;\r\n  line-height: 22px;\r\n  min-height: 180px;\r\n  cursor: text;\r\n}\r\n\r\n.dsh-bots-undo-bar {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  padding: 8px 12px;\r\n  border-radius: var(--dsw-radius-md);\r\n  background: var(--dsw-alias-toast-bg);\r\n  color: var(--dsw-alias-toast-label);\r\n  box-shadow: var(--dsw-shadow-lv2);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-undo-btn {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  height: 24px;\r\n  padding: 0 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-toast-label) 32%, transparent);\r\n  background: transparent;\r\n  color: var(--dsw-alias-toast-label);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-undo-btn:hover {\r\n    background: color-mix(in srgb, var(--dsw-alias-toast-label) 12%, transparent);\r\n}\r\n}\r\n\r\n.dsh-bots-global-settings {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 16px;\r\n  width: 100%;\r\n  max-width: 880px;\r\n}\r\n\r\n.dsh-bots-global-row {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 12px;\r\n  padding: 14px 16px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l2);\r\n}\r\n\r\n.dsh-bots-global-row-text {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n  min-width: 0;\r\n  flex: 1;\r\n}\r\n\r\n.dsh-bots-global-row-title {\r\n  font-size: 14px;\r\n  line-height: 22px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-global-row-title-inline {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-global-row-desc {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n.dsh-bots-global-select {\r\n  width: auto;\r\n  min-width: 160px;\r\n}\r\n\r\n.dsh-bots-global-bots-block {\r\n  padding: 14px 16px 0;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-global-bot-meta {\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-global-bot-name {\r\n  font-weight: 500;\r\n}\r\n\r\n.dsh-bots-global-chevron {\r\n  opacity: 0.6;\r\n}\r\n\r\n.dsh-bots-diff-add {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-state-success-primary);\r\n}\r\n\r\n.dsh-bots-diff-del {\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-state-error-primary);\r\n}\r\n\r\n/* ---- Ketchup Rolling Digest, Evidence Links & Today Cost Strip ---- */\r\n.dsh-bots-digest {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-digest-strip {\r\n  display: grid;\r\n  grid-template-columns: repeat(3, minmax(0, 1fr));\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-digest-stat {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n.dsh-bots-digest-stat strong {\r\n  font-size: 16px;\r\n  line-height: 22px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-digest-stat[data-warn='true'] {\r\n  border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 32%, transparent);\r\n  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);\r\n}\r\n\r\n.dsh-bots-digest-group {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-digest-empty {\r\n  padding: 4px 8px 6px 20px;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  color: var(--dsw-alias-label-tertiary);\r\n}\r\n\r\n.dsh-bots-digest-list {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-digest-item {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  padding: 6px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-digest-item:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    border-color: var(--dsw-alias-border-l2);\r\n}\r\n}\r\n\r\n.dsh-bots-card-title-btn {\r\n  border: none;\r\n  background: transparent;\r\n  padding: 0;\r\n  font: inherit;\r\n  font-weight: 600;\r\n  color: inherit;\r\n  cursor: pointer;\r\n  text-align: left;\r\n  min-width: 0;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-card-title-btn:hover {\r\n    text-decoration: underline;\r\n}\r\n}\r\n\r\n.dsh-bots-decision-meta {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-evidence-links {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n}\r\n\r\n.dsh-bots-evidence-link {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  max-width: 100%;\r\n  padding: 2px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  color: var(--dsw-alias-link);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-decoration: none;\r\n  cursor: pointer;\r\n  transition: background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-evidence-link:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n}\r\n\r\n.dsh-bots-budget-strip {\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n  width: 100%;\r\n  box-sizing: border-box;\r\n  margin-top: auto;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-md);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: inherit;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  text-align: left;\r\n  cursor: pointer;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-budget-strip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    border-color: var(--dsw-alias-border-l2);\r\n}\r\n}\r\n\r\n.dsh-bots-num {\r\n  font-variant-numeric: tabular-nums;\r\n}\r\n\r\n/* ---- Decisions TSV Table, Code Previews, Inspector & Budget Subpages ---- */\r\n.dsh-bots-tsv-wrap {\r\n  width: 100%;\r\n  overflow-x: auto;\r\n}\r\n\r\n.dsh-bots-tsv-table {\r\n  width: 100%;\r\n  border-collapse: collapse;\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n}\r\n\r\n.dsh-bots-tsv-table th,\r\n.dsh-bots-tsv-table td {\r\n  padding: 6px 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  text-align: left;\r\n  vertical-align: top;\r\n}\r\n\r\n.dsh-bots-tsv-table th {\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-secondary);\r\n  white-space: nowrap;\r\n}\r\n\r\n.dsh-bots-tsv-mono {\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n}\r\n\r\n.dsh-bots-code-pre {\r\n  margin: 0;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-markdown-code-block);\r\n  color: var(--dsw-alias-label-primary);\r\n  font-family: var(--ds-font-family-code);\r\n  font-size: 12px;\r\n  line-height: 18px;\r\n  white-space: pre-wrap;\r\n  word-break: break-word;\r\n  max-height: 180px;\r\n  overflow-y: auto;\r\n}\r\n\r\n.dsh-bots-code-pre-tall {\r\n  max-height: 320px;\r\n}\r\n\r\n.dsh-bots-tool-pills {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n  margin-top: 6px;\r\n}\r\n\r\n.dsh-bots-tool-pill {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  padding: 4px 8px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n}\r\n\r\n.dsh-bots-budget-grid {\r\n  display: grid;\r\n  grid-template-columns: repeat(2, minmax(0, 1fr));\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-budget-metric {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 8px 10px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n}\r\n\r\n.dsh-bots-budget-metric strong {\r\n  font-size: 15px;\r\n  line-height: 22px;\r\n  font-weight: 600;\r\n}\r\n\r\n.dsh-bots-field {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 4px;\r\n}\r\n\r\n.dsh-bots-route-select {\r\n  width: 236px;\r\n  min-width: 180px;\r\n  max-width: 248px;\r\n  height: 28px;\r\n  padding: 0 8px;\r\n  font-size: 12px;\r\n  flex-shrink: 0;\r\n}\r\n\r\n/* ---- Unified IM Connectors (v2 Group Routing + Capability + Plan-Gate Preview) ---- */\r\n.dsh-bots-connectors-layout {\r\n  display: grid;\r\n  grid-template-columns: minmax(0, 1fr) minmax(260px, 340px);\r\n  gap: 16px;\r\n  align-items: start;\r\n}\r\n\r\n@media (max-width: 960px) {\r\n  .dsh-bots-connectors-layout {\r\n    grid-template-columns: minmax(0, 1fr);\r\n  }\r\n}\r\n\r\n.dsh-bots-connectors-main {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 14px;\r\n  min-width: 0;\r\n}\r\n\r\n.dsh-bots-channel-row {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 10px 12px;\r\n  padding: 10px 12px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-channel-row:first-of-type {\r\n  border-top: none;\r\n}\r\n\r\n.dsh-bots-channel-row:hover {\r\n  background: var(--dsw-alias-interactive-bg-hover);\r\n}\r\n\r\n.dsh-bots-channel-meta {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  min-width: 148px;\r\n  flex: 0 1 auto;\r\n}\r\n\r\n.dsh-bots-channel-controls {\r\n  display: flex;\r\n  align-items: center;\r\n  flex-wrap: wrap;\r\n  gap: 8px;\r\n  flex: 1 1 auto;\r\n  justify-content: flex-end;\r\n}\r\n\r\n.dsh-bots-segmented {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  padding: 2px;\r\n  border-radius: 8px;\r\n  background: var(--dsw-alias-bg-layer-2);\r\n  gap: 2px;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-segmented-btn {\r\n  border: 1px solid transparent;\r\n  background: transparent;\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  padding: 3px 8px;\r\n  border-radius: 6px;\r\n  cursor: pointer;\r\n  white-space: nowrap;\r\n  transition:\r\n    background-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),\r\n    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));\r\n}\r\n\r\n.dsh-bots-segmented-btn:hover {\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-segmented-btn.is-active {\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  border-color: var(--dsw-alias-border-l2);\r\n  color: var(--dsw-alias-label-primary);\r\n}\r\n\r\n.dsh-bots-task-toggle {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  color: var(--dsw-alias-label-secondary);\r\n  white-space: nowrap;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-plangate-preview {\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: 10px;\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-plangate-preview-head {\r\n  padding: 10px 14px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n  background: var(--dsw-alias-bg-layer-2);\r\n  font-size: 13px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  display: flex;\r\n  align-items: center;\r\n  justify-content: space-between;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-plangate-preview-body {\r\n  padding: 14px;\r\n}\r\n\r\n.dsh-bots-plangate-card {\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: 8px;\r\n  padding: 14px;\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 12px;\r\n}\r\n\r\n.dsh-bots-plangate-card-title {\r\n  font-size: 15px;\r\n  font-weight: 600;\r\n  color: var(--dsw-alias-label-primary);\r\n  padding-bottom: 8px;\r\n  border-bottom: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-plangate-steps {\r\n  margin: 0;\r\n  padding: 0;\r\n  list-style: none;\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  font-size: 13px;\r\n  line-height: 19px;\r\n}\r\n\r\n.dsh-bots-plangate-step {\r\n  display: flex;\r\n  align-items: flex-start;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-plangate-step-num {\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-weight: 500;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-plangate-actions {\r\n  display: flex;\r\n  align-items: center;\r\n  gap: 8px;\r\n  padding-top: 10px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-plangate-feedback {\r\n  margin: 0;\r\n  font-size: 11px;\r\n  line-height: 16px;\r\n  color: var(--dsw-alias-label-secondary);\r\n}\r\n\r\n/* ---- Group Room Image Attachments & Fleet Ready Card ---- */\r\n.dsh-bots-group-attachments,\r\n.dsh-bots-group-msg-images {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 8px;\r\n  margin-top: 4px;\r\n}\r\n\r\n.dsh-bots-group-attach-item,\r\n.dsh-bots-group-img-chip {\r\n  position: relative;\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsw-alias-bg-layer-1);\r\n  overflow: hidden;\r\n}\r\n\r\n.dsh-bots-group-img-thumb {\r\n  display: block;\r\n  width: 56px;\r\n  height: 56px;\r\n  object-fit: cover;\r\n}\r\n\r\n.dsh-bots-group-attach-remove {\r\n  position: absolute;\r\n  top: 2px;\r\n  right: 2px;\r\n  width: 18px;\r\n  height: 18px;\r\n  padding: 0;\r\n  border: none;\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-toast-bg);\r\n  color: var(--dsw-alias-toast-label);\r\n  display: inline-flex;\r\n  align-items: center;\r\n  justify-content: center;\r\n  cursor: pointer;\r\n}\r\n\r\n.dsh-bots-fleet-card {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 8px;\r\n}\r\n\r\n.dsh-bots-fleet-body {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 10px;\r\n  margin-top: 8px;\r\n  padding-top: 10px;\r\n  border-top: 0.5px solid var(--dsw-alias-border-l1);\r\n}\r\n\r\n.dsh-bots-fleet-roster {\r\n  display: flex;\r\n  flex-wrap: wrap;\r\n  gap: 6px;\r\n}\r\n\r\n@media (prefers-reduced-motion: reduce) {\r\n  .dsh-bots-pmenu {\r\n    animation: none;\r\n  }\r\n\r\n  .dsh-bots-pbtn,\r\n  .dsh-bots-pinput,\r\n  .dsh-bots-pselect,\r\n  .dsh-bots-ptextarea,\r\n  .dsh-bots-pmenu-item,\r\n  .dsh-bots-switch,\r\n  .dsh-bots-switch-thumb,\r\n  .dsh-bots-conv-pill,\r\n  .dsh-bots-conv-toolbar-btn,\r\n  .dsh-bots-reveal-label,\r\n  .dsh-bots-reveal-slot,\r\n  .dsh-bots-panel-tab,\r\n  .dsh-bots-chip,\r\n  .dsh-bots-item-row,\r\n  .dsh-bots-ask-option,\r\n  .dsh-bots-tree-row,\r\n  .dsh-bots-group-send-btn,\r\n  .dsh-bots-settings-crumb-link,\r\n  .dsh-bots-settings-nav-row,\r\n  .dsh-bots-digest-item,\r\n  .dsh-bots-evidence-link,\r\n  .dsh-bots-budget-strip {\r\n    transition: none;\r\n  }\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-pmenu {\r\n  animation: none;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-pbtn,\r\n:root[data-dsh-minimal] .dsh-bots-conv-pill,\r\n:root[data-dsh-minimal] .dsh-bots-conv-toolbar-btn,\r\n:root[data-dsh-minimal] .dsh-bots-reveal-label,\r\n:root[data-dsh-minimal] .dsh-bots-reveal-slot,\r\n:root[data-dsh-minimal] .dsh-bots-switch,\r\n:root[data-dsh-minimal] .dsh-bots-switch-thumb,\r\n:root[data-dsh-minimal] .dsh-bots-digest-item,\r\n:root[data-dsh-minimal] .dsh-bots-evidence-link,\r\n:root[data-dsh-minimal] .dsh-bots-budget-strip {\r\n  transition: none;\r\n}\r\n\r\n/* ---- P0-7 Narrow Container Wrap + P1-1 Project Chip + P1-2 Waiting Badge ---- */\r\n.dsh-bots-panel-root,\r\n.dsh-bots-settings-page,\r\n.dsh-bots-settings-panel,\r\n.dsh-bots-global-settings {\r\n  container-type: inline-size;\r\n}\r\n\r\n.dsh-bots-project-control {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 6px;\r\n  flex-wrap: wrap;\r\n}\r\n\r\n@container (max-width: 420px) {\r\n  .dsh-bots-settings-row {\r\n    flex-direction: column;\r\n    align-items: stretch;\r\n    gap: 8px;\r\n  }\r\n\r\n  .dsh-bots-settings-row > :last-child {\r\n    align-self: flex-start;\r\n    max-width: 100%;\r\n  }\r\n}\r\n\r\n.dsh-bots-project-chip-row {\r\n  display: flex;\r\n  align-items: center;\r\n  padding: 2px 0;\r\n  border: none;\r\n  background: transparent;\r\n}\r\n\r\n.dsh-bots-project-chip {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 5px;\r\n  max-width: 100%;\r\n  padding: 3px 9px;\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  border-radius: 999px;\r\n  corner-shape: round;\r\n  background: var(--dsw-alias-bg-module-platform);\r\n  color: var(--dsw-alias-label-secondary);\r\n  font-family: inherit;\r\n  font-size: 11.5px;\r\n  line-height: 16px;\r\n  font-weight: 500;\r\n  cursor: pointer;\r\n  overflow: hidden;\r\n  text-overflow: ellipsis;\r\n  white-space: nowrap;\r\n}\r\n\r\n@media (hover: hover) {\r\n  .dsh-bots-project-chip:hover {\r\n    background: var(--dsw-alias-interactive-bg-hover);\r\n    color: var(--dsw-alias-label-primary);\r\n  }\r\n}\r\n\r\n.dsh-bots-waiting-ring {\r\n  display: inline-block;\r\n  width: 8px;\r\n  height: 8px;\r\n  border-radius: 50%;\r\n  corner-shape: round;\r\n  border: 1.5px solid var(--dsw-alias-label-tertiary);\r\n  background: transparent;\r\n  box-sizing: border-box;\r\n  flex-shrink: 0;\r\n}\r\n\r\n.dsh-bots-badge-waiting {\r\n  display: inline-flex;\r\n  align-items: center;\r\n  gap: 4px;\r\n  color: var(--dsw-alias-label-secondary);\r\n  background: var(--dsw-alias-bg-module-platform);\r\n}\r\n\r\n.dsh-bots-wait-banner {\r\n  display: flex;\r\n  flex-direction: column;\r\n  gap: 2px;\r\n  padding: 7px 9px;\r\n  border-radius: var(--dsw-radius-sm);\r\n  border: 0.5px solid var(--dsw-alias-border-l2);\r\n  background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));\r\n  font-size: 12px;\r\n  line-height: 17px;\r\n}\r\n\r\n:root[data-dsh-minimal] .dsh-bots-conv-toolbar-btn:active {\r\n  transform: none;\r\n}\r\n";
     if (!__existing2 && __head2 && typeof __head2.appendChild === "function") __head2.appendChild(__style2);
   }
 }
@@ -2203,6 +2203,9 @@ async function approveGroupPlan(groupId, messageId, threadId) {
 }
 async function setConnectorChannelRoute(params) {
   return callBotRpc(RPC_METHODS2.CONNECTORS_SET_ROUTE, params);
+}
+async function setConnectorChannelTaskEnabled(params) {
+  return callBotRpc("bots.connectors.setTaskEnabled", params);
 }
 async function recordSkillDraft(botId, params = {}) {
   try {
@@ -20387,6 +20390,10 @@ var CHANNEL_LABELS = {
   weixin: { zh: "\u5FAE\u4FE1 (Weixin)", en: "Weixin" },
   whatsapp: { zh: "WhatsApp", en: "WhatsApp" }
 };
+var INTERACTIVE_CARD_CHANNELS = /* @__PURE__ */ new Set(["feishu", "slack", "telegram", "discord"]);
+function defaultCapabilityForChannel(kind) {
+  return INTERACTIVE_CARD_CHANNELS.has(kind) ? "interactive_card" : "command_fallback";
+}
 function buildWebhookDisplayUrl(hook) {
   if (hook.url) {
     return hook.url;
@@ -20400,9 +20407,11 @@ function BotConnectorsTab({ bot, embedded = false }) {
   const { locale } = useBotsLocale();
   const zh = locale === "zh-CN";
   const allBots = useBotsState((state) => state.bots);
+  const allGroups = useBotsState((state) => state.groups);
   const [data, setData] = (0, import_react24.useState)(null);
   const [webhooks, setWebhooks] = (0, import_react24.useState)([]);
-  const [routesMap, setRoutesMap] = (0, import_react24.useState)({});
+  const [routeEntries, setRouteEntries] = (0, import_react24.useState)({});
+  const [previewChannelKind, setPreviewChannelKind] = (0, import_react24.useState)("feishu");
   const [loading, setLoading] = (0, import_react24.useState)(false);
   const [saving, setSaving] = (0, import_react24.useState)(false);
   const [loadError, setLoadError] = (0, import_react24.useState)(null);
@@ -20417,7 +20426,7 @@ function BotConnectorsTab({ bot, embedded = false }) {
   (0, import_react24.useEffect)(() => {
     setData(null);
     setWebhooks([]);
-    setRoutesMap({});
+    setRouteEntries({});
     setLoadError(null);
     setWebhooksError(null);
     setAddingHook(false);
@@ -20442,11 +20451,26 @@ function BotConnectorsTab({ bot, embedded = false }) {
         return;
       }
       const next = reconcileConnectorsLoad(connRes, hookRes, bot.id);
-      if (next.hasData) {
-        setData(next.data);
-        if (next.routesMap) {
-          setRoutesMap(next.routesMap);
+      if (next.hasData && next.data) {
+        const payload = next.data;
+        setData(payload);
+        const nextEntries = {};
+        for (const kind of BOT_IM_CHANNELS) {
+          const legacyBotId = payload.routes && typeof payload.routes[kind] === "string" && payload.routes[kind] ? payload.routes[kind] : null;
+          const entry = payload.routeEntries?.[kind];
+          const chInfo = (payload.imChannels ?? []).find((c) => c?.kind === kind);
+          const groupId = chInfo?.routeGroupId || entry?.groupId || null;
+          const targetKind = chInfo?.targetKind === "group" || entry?.targetKind === "group" || Boolean(groupId) ? "group" : "bot";
+          const botId = targetKind === "bot" ? chInfo?.routeBotId || entry?.botId || legacyBotId || (chInfo?.bound ? bot.id : null) : null;
+          nextEntries[kind] = {
+            targetKind,
+            botId,
+            groupId: targetKind === "group" ? groupId : null,
+            threadId: chInfo?.routeThreadId || entry?.threadId || null,
+            tasksEnabled: chInfo?.tasksEnabled !== void 0 ? Boolean(chInfo.tasksEnabled) : entry?.tasksEnabled !== void 0 ? Boolean(entry.tasksEnabled) : true
+          };
         }
+        setRouteEntries(nextEntries);
       }
       if (next.webhooks !== null) {
         setWebhooks(next.webhooks);
@@ -20472,20 +20496,35 @@ function BotConnectorsTab({ bot, embedded = false }) {
         byKind.set(ch.kind, ch);
       }
     }
+    const groupNameById = new Map(allGroups.map((g) => [g.id, g.name]));
     return BOT_IM_CHANNELS.map((kind) => {
       const existing = byKind.get(kind);
+      const local = routeEntries[kind];
       const labelMeta = CHANNEL_LABELS[kind] ?? { zh: kind, en: kind };
-      const routeBotId = routesMap[kind] ?? existing?.routeBotId ?? (existing?.bound ? bot.id : "");
+      const targetKind = local?.targetKind ?? (existing?.targetKind === "group" ? "group" : "bot");
+      const routeBotId = targetKind === "bot" ? local?.botId ?? existing?.routeBotId ?? (existing?.bound ? bot.id : null) : null;
+      const routeGroupId = targetKind === "group" ? local?.groupId ?? existing?.routeGroupId ?? null : null;
+      const cardCapability = existing?.cardCapability === "interactive_card" || existing?.cardCapability === "command_fallback" ? existing.cardCapability : defaultCapabilityForChannel(kind);
+      const tasksEnabled = local?.tasksEnabled !== void 0 ? local.tasksEnabled : existing?.tasksEnabled !== void 0 ? Boolean(existing.tasksEnabled) : true;
       return {
         kind,
         configured: Boolean(existing?.configured),
         enabled: Boolean(existing?.enabled),
         label: zh ? labelMeta.zh : existing?.label || labelMeta.en,
-        bound: routeBotId === bot.id || Boolean(existing?.bound),
-        routeBotId: routeBotId || null
+        bound: targetKind === "bot" ? routeBotId === bot.id || Boolean(existing?.bound) : false,
+        targetKind,
+        routeBotId: routeBotId || null,
+        routeGroupId: routeGroupId || null,
+        routeGroupName: routeGroupId ? groupNameById.get(routeGroupId) ?? existing?.routeGroupName ?? routeGroupId : null,
+        routeThreadId: local?.threadId ?? existing?.routeThreadId ?? null,
+        tasksEnabled,
+        cardCapability
       };
     });
-  }, [bot.id, data?.imChannels, routesMap, zh]);
+  }, [allGroups, bot.id, data?.imChannels, routeEntries, zh]);
+  const previewChannel = (0, import_react24.useMemo)(() => {
+    return channels.find((c) => c.kind === previewChannelKind) ?? channels.find((c) => c.targetKind === "group") ?? channels[0];
+  }, [channels, previewChannelKind]);
   const updatePatch = async (patch) => {
     setSaving(true);
     try {
@@ -20508,20 +20547,115 @@ function BotConnectorsTab({ bot, embedded = false }) {
       setSaving(false);
     }
   };
-  const handleSetRoute = async (channel, targetBotId) => {
-    const prev = routesMap;
-    setRoutesMap((cur) => {
-      const next = { ...cur };
-      if (targetBotId) next[channel] = targetBotId;
-      else delete next[channel];
-      return next;
+  const handleSwitchTargetKind = async (channel, nextKind) => {
+    setPreviewChannelKind(channel);
+    const current = routeEntries[channel] ?? {
+      targetKind: "bot",
+      botId: null,
+      groupId: null,
+      threadId: null,
+      tasksEnabled: true
+    };
+    if (current.targetKind === nextKind) return;
+    const prev = routeEntries;
+    const defaultGroupId = nextKind === "group" ? current.groupId || allGroups[0]?.id || null : null;
+    const defaultBotId = nextKind === "bot" ? current.botId || bot.id || null : null;
+    setRouteEntries((cur) => ({
+      ...cur,
+      [channel]: {
+        ...current,
+        targetKind: nextKind,
+        botId: defaultBotId,
+        groupId: defaultGroupId
+      }
+    }));
+    if (nextKind === "group" && !defaultGroupId) {
+      return;
+    }
+    setSaving(true);
+    try {
+      await setConnectorChannelRoute({
+        channel,
+        targetKind: nextKind,
+        botId: defaultBotId,
+        groupId: defaultGroupId,
+        tasksEnabled: current.tasksEnabled
+      });
+      void load();
+    } catch (err) {
+      setRouteEntries(prev);
+      botsStore.pushToast({
+        message: err instanceof Error ? err.message : String(err),
+        tone: "error"
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const handleSetRouteTarget = async (channel, targetKind, nextTargetId) => {
+    setPreviewChannelKind(channel);
+    const current = routeEntries[channel] ?? {
+      targetKind,
+      botId: null,
+      groupId: null,
+      threadId: null,
+      tasksEnabled: true
+    };
+    const prev = routeEntries;
+    const nextEntry = targetKind === "group" ? {
+      ...current,
+      targetKind: nextTargetId ? "group" : "bot",
+      botId: null,
+      groupId: nextTargetId || null
+    } : {
+      ...current,
+      targetKind: "bot",
+      botId: nextTargetId || null,
+      groupId: null
+    };
+    setRouteEntries((cur) => ({ ...cur, [channel]: nextEntry }));
+    setSaving(true);
+    try {
+      await setConnectorChannelRoute({
+        channel,
+        targetKind: nextEntry.targetKind,
+        botId: nextEntry.botId,
+        groupId: nextEntry.groupId,
+        tasksEnabled: nextEntry.tasksEnabled
+      });
+      void load();
+    } catch (err) {
+      setRouteEntries(prev);
+      botsStore.pushToast({
+        message: err instanceof Error ? err.message : String(err),
+        tone: "error"
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const handleToggleTasksEnabled = async (channel, enabled) => {
+    setPreviewChannelKind(channel);
+    const prev = routeEntries;
+    setRouteEntries((cur) => {
+      const existing = cur[channel] ?? {
+        targetKind: "bot",
+        botId: null,
+        groupId: null,
+        threadId: null,
+        tasksEnabled: true
+      };
+      return {
+        ...cur,
+        [channel]: { ...existing, tasksEnabled: enabled }
+      };
     });
     setSaving(true);
     try {
-      await setConnectorChannelRoute({ channel, botId: targetBotId || null });
+      await setConnectorChannelTaskEnabled({ channel, enabled });
       void load();
     } catch (err) {
-      setRoutesMap(prev);
+      setRouteEntries(prev);
       botsStore.pushToast({
         message: err instanceof Error ? err.message : String(err),
         tone: "error"
@@ -20587,307 +20721,450 @@ function BotConnectorsTab({ bot, embedded = false }) {
     }));
     await updatePatch({ webhooks: nextHooks });
   };
-  const content = /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "flex", flexDirection: "column", gap: 14 }, "data-dsh-bots-connectors": bot.id, children: [
-    /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-psection", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-section-head", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { className: "dsh-bots-section-title", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconPlug, { size: 13 }),
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? `IM \u6E20\u9053\u8DEF\u7531 (${channels.length} \u6E20\u9053)` : `IM Channels (${channels.length})` })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-          "button",
-          {
-            type: "button",
-            className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon",
-            onClick: () => void load(),
-            title: zh ? "\u5237\u65B0\u72B6\u6001" : "Refresh",
-            children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconRefresh, { size: 12 })
-          }
-        )
-      ] }),
-      loadError && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", role: "alert", "data-dsh-bots-connectors-error": "channels", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconAlertTriangle, { size: 14, className: "dsh-bots-text-warn" }),
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u52A0\u8F7D IM \u6E20\u9053\u5931\u8D25" : "Failed to load IM channels" })
+  const previewIsInteractive = previewChannel?.cardCapability === "interactive_card";
+  const content = /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-connectors-layout", "data-dsh-bots-connectors": bot.id, children: [
+    /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-connectors-main", children: [
+      /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-psection", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-section-head", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { className: "dsh-bots-section-title", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconPlug, { size: 13 }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? `IM \u6E20\u9053\u8DEF\u7531 (${channels.length} \u6E20\u9053)` : `IM Channels (${channels.length})` })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
             "button",
             {
               type: "button",
-              className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
-              disabled: loading,
+              className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon",
               onClick: () => void load(),
-              children: [
-                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconRefresh, { size: 11 }),
-                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u91CD\u8BD5" : "Retry" })
-              ]
+              title: zh ? "\u5237\u65B0\u72B6\u6001" : "Refresh",
+              children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconRefresh, { size: 12 })
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: loadError })
-      ] }),
-      (data !== null || !loadError) && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(import_jsx_runtime24.Fragment, { children: [
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-settings-row", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { flex: 1, minWidth: 0 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { style: { fontWeight: 500, fontSize: 13 }, children: zh ? "\u4F5C\u4E3A\u9ED8\u8BA4 IM \u63A5\u5F85\u961F\u53CB" : "Default IM routing bot" }),
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u672A\u5355\u72EC\u7ED1\u5B9A\u8DEF\u7531\u7684\u6E20\u9053\u6D88\u606F\u5C06\u81EA\u52A8\u56DE\u9000\u5230\u6B64\u961F\u53CB\u3002" : "Unassigned IM messages fall back to this bot." })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-            Switch,
-            {
-              checked: Boolean(data?.imDefault),
-              label: zh ? "\u8BBE\u4E3A\u5168\u5C40 IM \u9ED8\u8BA4\u5165\u53E3\u961F\u53CB" : "Global IM default bot",
-              disabled: saving || loading,
-              onChange: () => void updatePatch({ imDefault: !data?.imDefault })
-            }
-          )
-        ] }),
-        channels.map((ch) => /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-settings-row", "data-dsh-bots-channel": ch.kind, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { flex: 1, minWidth: 0 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { style: { fontWeight: 500 }, children: ch.label }),
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { className: `dsh-bots-badge ${ch.configured ? "dsh-bots-badge-success" : ""}`, children: ch.configured ? zh ? "\u5DF2\u914D\u7F6E" : "Configured" : zh ? "\u672A\u914D\u7F6E" : "Not configured" })
-            ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: ch.configured ? zh ? "\u9009\u62E9\u6B64\u6E20\u9053\u6D88\u606F\u8DEF\u7531\u5230\u7684\u76EE\u6807\u961F\u53CB" : "Select target bot for inbound messages" : zh ? "\u8BF7\u5148\u5728\u300C\u8BBE\u7F6E \u203A \u8FDC\u7A0B \u203A \u6D88\u606F\u6E20\u9053\u300D\u5B8C\u6210\u901A\u9053\u51ED\u636E\u914D\u7F6E" : "Configure channel credentials in Settings \u203A Remote \u203A Channels" })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-            SettingsSelect,
-            {
-              "data-dsh-bots-channel-route": ch.kind,
-              "aria-label": zh ? `${ch.label} \u8DEF\u7531\u76EE\u6807\u961F\u53CB` : `${ch.label} route target bot`,
-              variant: "inline",
-              size: "sm",
-              align: "end",
-              fallbackClassName: "dsh-bots-pselect dsh-bots-route-select",
-              value: ch.routeBotId ?? "",
-              disabled: saving,
-              options: [
-                { id: "", label: zh ? "\u9ED8\u8BA4\u56DE\u9000" : "Default fallback" },
-                ...allBots.map((candidate) => ({ id: candidate.id, label: candidate.name }))
-              ],
-              onChange: (next) => void handleSetRoute(ch.kind, next)
-            }
-          )
-        ] }, ch.kind))
-      ] })
-    ] }),
-    /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-psection", children: [
-      /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-section-head", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { className: "dsh-bots-section-title", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconShield, { size: 13 }),
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u672C\u5730\u5165\u7AD9 Webhooks (HMAC)" : "Local Webhooks (HMAC)" })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
-          "button",
-          {
-            type: "button",
-            className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
-            onClick: () => setAddingHook((prev) => !prev),
-            children: [
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconPlus, { size: 11 }),
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u65B0\u589E Webhook" : "Add webhook" })
-            ]
-          }
-        )
-      ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
-          "button",
-          {
-            type: "button",
-            className: "dsh-bots-item-group-btn",
-            onClick: () => setHmacGuideOpen((prev) => !prev),
-            children: [
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(BotChevron, { open: hmacGuideOpen, size: 12 }),
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "HMAC-SHA256 \u9A8C\u7B7E\u4E0E\u9632\u91CD\u653E\u8BF4\u660E" : "HMAC-SHA256 signing & replay policy" }),
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { className: "dsh-bots-badge dsh-bots-badge-accent", children: [
-                "\xB1",
-                BOT_WEBHOOK_MAX_SKEW_SEC,
-                "s \xB7 ",
-                BOT_WEBHOOK_RATE_LIMIT_PER_MIN,
-                "/min"
-              ] })
-            ]
-          }
-        ),
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(BotDisclosure, { open: hmacGuideOpen, children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", style: { marginTop: 4, lineHeight: "19px" }, children: zh ? '\u5165\u7AD9\u8BF7\u6C42\u987B\u643A\u5E26 x-whale-timestamp\uFF08\xB1300s \u65F6\u95F4\u7A97\uFF09\u3001x-whale-signature\uFF08HMAC-SHA256(secret, ts + "." + rawBody)\uFF09\u4E0E x-whale-event-id\uFF0824 \u5C0F\u65F6\u5E42\u7B49\u53BB\u91CD\uFF09\u3002' : 'Inbound requests require x-whale-timestamp (\xB1300s), x-whale-signature (HMAC-SHA256 of ts + "." + rawBody), and x-whale-event-id for 24h idempotency.' }) })
-      ] }),
-      addingHook && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-          "input",
-          {
-            type: "text",
-            className: "dsh-bots-pinput",
-            placeholder: zh ? "Webhook \u540D\u79F0\uFF08\u5982 CI \u62A5\u8B66\uFF09" : "Webhook name",
-            value: hookName,
-            onChange: (e) => setHookName(e.target.value)
-          }
-        ),
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-          "input",
-          {
-            type: "password",
-            className: "dsh-bots-pinput",
-            placeholder: zh ? "HMAC \u7B7E\u540D\u5BC6\u94A5 Secret\uFF08\u7559\u7A7A\u5C06\u81EA\u52A8\u751F\u6210\uFF09" : "HMAC secret (auto-generated if blank)",
-            value: hookSecret,
-            onChange: (e) => setHookSecret(e.target.value)
-          }
-        ),
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("button", { type: "button", className: "dsh-bots-pbtn dsh-bots-pbtn-xs", onClick: () => setAddingHook(false), children: zh ? "\u53D6\u6D88" : "Cancel" }),
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-            "button",
-            {
-              type: "button",
-              className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary",
-              disabled: !hookName.trim() || saving,
-              onClick: () => void handleAddWebhook(),
-              children: zh ? "\u521B\u5EFA" : "Create"
-            }
-          )
-        ] })
-      ] }),
-      revealedSecret && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
-        "div",
-        {
-          className: "dsh-bots-pcard dsh-bots-pcard-warn",
-          role: "status",
-          "data-dsh-bots-webhook-secret": revealedSecret.webhookId || "created",
-          children: [
+        loadError && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", role: "alert", "data-dsh-bots-connectors-error": "channels", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row", children: [
             /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
               /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconAlertTriangle, { size: 14, className: "dsh-bots-text-warn" }),
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? `\u8BF7\u4FDD\u5B58\u300C${revealedSecret.name}\u300D\u7684 HMAC \u5BC6\u94A5` : `Save HMAC secret for ${revealedSecret.name}` })
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u52A0\u8F7D IM \u6E20\u9053\u5931\u8D25" : "Failed to load IM channels" })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u6B64\u5BC6\u94A5\u4EC5\u5C55\u793A\u4E00\u6B21\uFF0C\u5173\u95ED\u540E\u5C06\u65E0\u6CD5\u518D\u6B21\u67E5\u770B\uFF0C\u8BF7\u7ACB\u5373\u590D\u5236\u4FDD\u5B58\u3002" : "Shown once only. Store this signing secret now because it cannot be viewed again." }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
+                disabled: loading,
+                onClick: () => void load(),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconRefresh, { size: 11 }),
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u91CD\u8BD5" : "Retry" })
+                ]
+              }
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: loadError })
+        ] }),
+        (data !== null || !loadError) && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(import_jsx_runtime24.Fragment, { children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-settings-row", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { flex: 1, minWidth: 0 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { style: { fontWeight: 500, fontSize: 13 }, children: zh ? "\u4F5C\u4E3A\u9ED8\u8BA4 IM \u63A5\u5F85\u961F\u53CB" : "Default IM routing bot" }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u672A\u5355\u72EC\u7ED1\u5B9A Bot \u6216\u7FA4\u804A\u5BA4\u8DEF\u7531\u7684\u6E20\u9053\u6D88\u606F\u5C06\u81EA\u52A8\u56DE\u9000\u5230\u6B64\u961F\u53CB\uFF1B\u901A\u9053\u51ED\u636E\u8BF7\u5728\u300C\u8BBE\u7F6E \u203A \u8FDC\u7A0B \u203A \u6D88\u606F\u6E20\u9053\u300D\u914D\u7F6E\u3002" : "Unassigned IM messages fall back to this bot. Configure channel credentials in Settings \u203A Remote \u203A Channels." })
+            ] }),
             /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+              Switch,
+              {
+                checked: Boolean(data?.imDefault),
+                label: zh ? "\u8BBE\u4E3A\u5168\u5C40 IM \u9ED8\u8BA4\u5165\u53E3\u961F\u53CB" : "Global IM default bot",
+                disabled: saving || loading,
+                onChange: () => void updatePatch({ imDefault: !data?.imDefault })
+              }
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-pcard", style: { padding: 0, overflow: "hidden" }, children: channels.map((ch) => {
+            const isGroup = ch.targetKind === "group";
+            const isInteractive = ch.cardCapability === "interactive_card";
+            const selectOptions = isGroup ? [
+              { id: "", label: zh ? "\u9009\u62E9\u7FA4\u804A\u5BA4..." : "Select Group Room..." },
+              ...allGroups.map((group) => {
+                const isCoordinator = typeof group.replyMode === "object" ? group.replyMode?.kind === "coordinator" : group.replyMode === "coordinator";
+                return {
+                  id: group.id,
+                  label: isCoordinator ? `${group.name} (${zh ? "\u7FA4\u804A \xB7 Plan-Gate" : "Group \xB7 Plan-Gate"})` : `${group.name} (${zh ? "\u7FA4\u804A" : "Group"})`
+                };
+              })
+            ] : [
+              { id: "", label: zh ? "\u9ED8\u8BA4\u56DE\u9000" : "Default fallback" },
+              ...allBots.map((candidate) => ({ id: candidate.id, label: candidate.name }))
+            ];
+            return /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
               "div",
               {
-                className: "dsh-bots-tsv-mono",
-                style: {
-                  padding: "7px 10px",
-                  borderRadius: "var(--dsw-radius-sm)",
-                  border: "0.5px solid var(--dsw-alias-border-l1)",
-                  background: "var(--dsw-alias-bg-layer-1)",
-                  wordBreak: "break-all",
-                  userSelect: "all",
-                  fontSize: 12,
-                  lineHeight: "18px"
-                },
-                children: revealedSecret.secret
-              }
-            ),
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
-                "button",
-                {
-                  type: "button",
-                  className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary",
-                  onClick: () => {
-                    void botsStore.copyToClipboard(revealedSecret.secret).then((ok) => {
-                      botsStore.pushToast({
-                        message: ok ? zh ? "\u5DF2\u590D\u5236 Webhook \u5BC6\u94A5" : "Copied webhook secret" : zh ? "\u590D\u5236\u5931\u8D25" : "Copy failed",
-                        tone: ok ? "success" : "error"
-                      });
-                    });
-                  },
-                  children: [
-                    /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconCopy, { size: 12 }),
-                    /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u590D\u5236\u5BC6\u94A5" : "Copy secret" })
-                  ]
-                }
-              ),
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-                "button",
-                {
-                  type: "button",
-                  className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
-                  onClick: () => setRevealedSecret((cur) => shouldClearRevealedSecret(cur, { type: "dismiss" }) ? null : cur),
-                  children: zh ? "\u5173\u95ED" : "Dismiss"
-                }
-              )
-            ] })
-          ]
-        }
-      ),
-      webhooksError && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", role: "alert", "data-dsh-bots-connectors-error": "webhooks", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row", children: [
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconAlertTriangle, { size: 14, className: "dsh-bots-text-warn" }),
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u52A0\u8F7D Webhook \u5217\u8868\u5931\u8D25" : "Failed to load webhooks" })
+                className: "dsh-bots-channel-row",
+                "data-dsh-bots-channel": ch.kind,
+                "data-dsh-bots-channel-target-kind": ch.targetKind,
+                "data-dsh-bots-channel-capability": ch.cardCapability,
+                onClick: () => setPreviewChannelKind(ch.kind),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-channel-meta", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { style: { fontWeight: 500 }, children: ch.label }),
+                    /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { className: `dsh-bots-badge ${ch.configured ? "dsh-bots-badge-success" : ""}`, children: ch.configured ? zh ? "\u5DF2\u914D\u7F6E" : "Configured" : zh ? "\u672A\u914D\u7F6E" : "Not configured" })
+                  ] }),
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-channel-controls", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+                      "div",
+                      {
+                        className: "dsh-bots-segmented",
+                        role: "group",
+                        "aria-label": zh ? `${ch.label} \u8DEF\u7531\u76EE\u6807\u7C7B\u578B` : `${ch.label} route target type`,
+                        children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                            "button",
+                            {
+                              type: "button",
+                              className: `dsh-bots-segmented-btn ${!isGroup ? "is-active" : ""}`,
+                              "aria-pressed": !isGroup,
+                              disabled: saving,
+                              onClick: (e) => {
+                                e.stopPropagation();
+                                void handleSwitchTargetKind(ch.kind, "bot");
+                              },
+                              children: zh ? "Bot" : "Bot"
+                            }
+                          ),
+                          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                            "button",
+                            {
+                              type: "button",
+                              className: `dsh-bots-segmented-btn ${isGroup ? "is-active" : ""}`,
+                              "aria-pressed": isGroup,
+                              disabled: saving || allGroups.length === 0,
+                              title: allGroups.length === 0 ? zh ? "\u8BF7\u5148\u521B\u5EFA\u7FA4\u804A\u5BA4" : "Create a Group Room first" : void 0,
+                              onClick: (e) => {
+                                e.stopPropagation();
+                                void handleSwitchTargetKind(ch.kind, "group");
+                              },
+                              children: zh ? "\u7FA4\u804A\u5BA4" : "Group Room"
+                            }
+                          )
+                        ]
+                      }
+                    ),
+                    /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                      SettingsSelect,
+                      {
+                        "data-dsh-bots-channel-route": ch.kind,
+                        "aria-label": zh ? `${ch.label} \u8DEF\u7531\u76EE\u6807` : `${ch.label} route target`,
+                        variant: "inline",
+                        size: "sm",
+                        align: "end",
+                        fallbackClassName: "dsh-bots-pselect dsh-bots-route-select",
+                        value: isGroup ? ch.routeGroupId ?? "" : ch.routeBotId ?? "",
+                        disabled: saving,
+                        options: selectOptions,
+                        onChange: (next) => void handleSetRouteTarget(ch.kind, ch.targetKind, next)
+                      }
+                    ),
+                    /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { className: `dsh-bots-badge ${isInteractive ? "dsh-bots-badge-accent" : ""}`, children: isInteractive ? zh ? "\u4EA4\u4E92\u5361\u7247" : "Interactive Card" : zh ? "\u6307\u4EE4\u56DE\u9000" : "Command Fallback" }),
+                    /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+                      "div",
+                      {
+                        className: "dsh-bots-task-toggle",
+                        "data-dsh-bots-channel-tasks": ch.kind,
+                        onClick: (e) => e.stopPropagation(),
+                        children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: "/task" }),
+                          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                            Switch,
+                            {
+                              checked: ch.tasksEnabled,
+                              label: zh ? `${ch.label} \u542F\u7528 /task \u540E\u53F0\u4EFB\u52A1` : `Enable /task background runs for ${ch.label}`,
+                              disabled: saving,
+                              onChange: () => void handleToggleTasksEnabled(ch.kind, !ch.tasksEnabled)
+                            }
+                          )
+                        ]
+                      }
+                    )
+                  ] })
+                ]
+              },
+              ch.kind
+            );
+          }) })
+        ] })
+      ] }),
+      /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-psection", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-section-head", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { className: "dsh-bots-section-title", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconShield, { size: 13 }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u672C\u5730\u5165\u7AD9 Webhooks (HMAC)" : "Local Webhooks (HMAC)" })
           ] }),
           /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
             "button",
             {
               type: "button",
               className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
-              disabled: loading,
-              onClick: () => void load(),
+              onClick: () => setAddingHook((prev) => !prev),
               children: [
-                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconRefresh, { size: 11 }),
-                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u91CD\u8BD5" : "Retry" })
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconPlus, { size: 11 }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u65B0\u589E Webhook" : "Add webhook" })
               ]
             }
           )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: webhooksError })
-      ] }),
-      webhooks.length === 0 ? !webhooksError ? /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u5C1A\u672A\u914D\u7F6E\u672C\u5730 Webhook\u3002\u521B\u5EFA\u540E\u53EF\u63A5\u6536\u7B7E\u540D\u5916\u90E8\u4E8B\u4EF6\u89E6\u53D1\u673A\u5668\u4EBA\u5904\u7406\u3002" : "No local webhooks configured yet." }) : null : webhooks.map((hook) => {
-        const fullUrl = buildWebhookDisplayUrl(hook);
-        return /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard", "data-dsh-bots-webhook": hook.id, children: [
+        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "dsh-bots-item-group-btn",
+              onClick: () => setHmacGuideOpen((prev) => !prev),
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(BotChevron, { open: hmacGuideOpen, size: 12 }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "HMAC-SHA256 \u9A8C\u7B7E\u4E0E\u9632\u91CD\u653E\u8BF4\u660E" : "HMAC-SHA256 signing & replay policy" }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { className: "dsh-bots-badge dsh-bots-badge-accent", children: [
+                  "\xB1",
+                  BOT_WEBHOOK_MAX_SKEW_SEC,
+                  "s \xB7 ",
+                  BOT_WEBHOOK_RATE_LIMIT_PER_MIN,
+                  "/min"
+                ] })
+              ]
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(BotDisclosure, { open: hmacGuideOpen, children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", style: { marginTop: 4, lineHeight: "19px" }, children: zh ? '\u5165\u7AD9\u8BF7\u6C42\u987B\u643A\u5E26 x-whale-timestamp\uFF08\xB1300s \u65F6\u95F4\u7A97\uFF09\u3001x-whale-signature\uFF08HMAC-SHA256(secret, ts + "." + rawBody)\uFF09\u4E0E x-whale-event-id\uFF0824 \u5C0F\u65F6\u5E42\u7B49\u53BB\u91CD\uFF09\u3002' : 'Inbound requests require x-whale-timestamp (\xB1300s), x-whale-signature (HMAC-SHA256 of ts + "." + rawBody), and x-whale-event-id for 24h idempotency.' }) })
+        ] }),
+        addingHook && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+            "input",
+            {
+              type: "text",
+              className: "dsh-bots-pinput",
+              placeholder: zh ? "Webhook \u540D\u79F0\uFF08\u5982 CI \u62A5\u8B66\uFF09" : "Webhook name",
+              value: hookName,
+              onChange: (e) => setHookName(e.target.value)
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+            "input",
+            {
+              type: "password",
+              className: "dsh-bots-pinput",
+              placeholder: zh ? "HMAC \u7B7E\u540D\u5BC6\u94A5 Secret\uFF08\u7559\u7A7A\u5C06\u81EA\u52A8\u751F\u6210\uFF09" : "HMAC secret (auto-generated if blank)",
+              value: hookSecret,
+              onChange: (e) => setHookSecret(e.target.value)
+            }
+          ),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "flex", justifyContent: "flex-end", gap: 6 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("button", { type: "button", className: "dsh-bots-pbtn dsh-bots-pbtn-xs", onClick: () => setAddingHook(false), children: zh ? "\u53D6\u6D88" : "Cancel" }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+              "button",
+              {
+                type: "button",
+                className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary",
+                disabled: !hookName.trim() || saving,
+                onClick: () => void handleAddWebhook(),
+                children: zh ? "\u521B\u5EFA" : "Create"
+              }
+            )
+          ] })
+        ] }),
+        revealedSecret && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+          "div",
+          {
+            className: "dsh-bots-pcard dsh-bots-pcard-warn",
+            role: "status",
+            "data-dsh-bots-webhook-secret": revealedSecret.webhookId || "created",
+            children: [
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconAlertTriangle, { size: 14, className: "dsh-bots-text-warn" }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? `\u8BF7\u4FDD\u5B58\u300C${revealedSecret.name}\u300D\u7684 HMAC \u5BC6\u94A5` : `Save HMAC secret for ${revealedSecret.name}` })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u6B64\u5BC6\u94A5\u4EC5\u5C55\u793A\u4E00\u6B21\uFF0C\u5173\u95ED\u540E\u5C06\u65E0\u6CD5\u518D\u6B21\u67E5\u770B\uFF0C\u8BF7\u7ACB\u5373\u590D\u5236\u4FDD\u5B58\u3002" : "Shown once only. Store this signing secret now because it cannot be viewed again." }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                "div",
+                {
+                  className: "dsh-bots-tsv-mono",
+                  style: {
+                    padding: "7px 10px",
+                    borderRadius: "var(--dsw-radius-sm)",
+                    border: "0.5px solid var(--dsw-alias-border-l1)",
+                    background: "var(--dsw-alias-bg-layer-1)",
+                    wordBreak: "break-all",
+                    userSelect: "all",
+                    fontSize: 12,
+                    lineHeight: "18px"
+                  },
+                  children: revealedSecret.secret
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary",
+                    onClick: () => {
+                      void botsStore.copyToClipboard(revealedSecret.secret).then((ok) => {
+                        botsStore.pushToast({
+                          message: ok ? zh ? "\u5DF2\u590D\u5236 Webhook \u5BC6\u94A5" : "Copied webhook secret" : zh ? "\u590D\u5236\u5931\u8D25" : "Copy failed",
+                          tone: ok ? "success" : "error"
+                        });
+                      });
+                    },
+                    children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconCopy, { size: 12 }),
+                      /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u590D\u5236\u5BC6\u94A5" : "Copy secret" })
+                    ]
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
+                    onClick: () => setRevealedSecret((cur) => shouldClearRevealedSecret(cur, { type: "dismiss" }) ? null : cur),
+                    children: zh ? "\u5173\u95ED" : "Dismiss"
+                  }
+                )
+              ] })
+            ]
+          }
+        ),
+        webhooksError && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", role: "alert", "data-dsh-bots-connectors-error": "webhooks", children: [
           /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row", children: [
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row-left", style: { flexWrap: "wrap" }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { style: { fontWeight: 600 }, children: hook.name }),
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { className: `dsh-bots-badge ${hook.hasSecret ? "dsh-bots-badge-success" : "dsh-bots-badge-warn"}`, children: [
-                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconShield, { size: 10 }),
-                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: hook.hasSecret ? zh ? "HMAC \u5DF2\u7B7E\u540D" : "HMAC signed" : zh ? "\u672A\u8BBE\u5BC6\u94A5" : "No secret" })
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconAlertTriangle, { size: 14, className: "dsh-bots-text-warn" }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u52A0\u8F7D Webhook \u5217\u8868\u5931\u8D25" : "Failed to load webhooks" })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+              "button",
+              {
+                type: "button",
+                className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
+                disabled: loading,
+                onClick: () => void load(),
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconRefresh, { size: 11 }),
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u91CD\u8BD5" : "Retry" })
+                ]
+              }
+            )
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: webhooksError })
+        ] }),
+        webhooks.length === 0 ? !webhooksError ? /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u5C1A\u672A\u914D\u7F6E\u672C\u5730 Webhook\u3002\u521B\u5EFA\u540E\u53EF\u63A5\u6536\u7B7E\u540D\u5916\u90E8\u4E8B\u4EF6\u89E6\u53D1\u673A\u5668\u4EBA\u5904\u7406\u3002" : "No local webhooks configured yet." }) : null : webhooks.map((hook) => {
+          const fullUrl = buildWebhookDisplayUrl(hook);
+          return /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard", "data-dsh-bots-webhook": hook.id, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row-left", style: { flexWrap: "wrap" }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { style: { fontWeight: 600 }, children: hook.name }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { className: `dsh-bots-badge ${hook.hasSecret ? "dsh-bots-badge-success" : "dsh-bots-badge-warn"}`, children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconShield, { size: 10 }),
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: hook.hasSecret ? zh ? "HMAC \u5DF2\u7B7E\u540D" : "HMAC signed" : zh ? "\u672A\u8BBE\u5BC6\u94A5" : "No secret" })
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 6 }, children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                  Switch,
+                  {
+                    checked: hook.enabled,
+                    label: hook.name,
+                    onChange: () => void handleToggleWebhook(hook.id, !hook.enabled)
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon",
+                    title: zh ? "\u590D\u5236 Webhook URL" : "Copy webhook URL",
+                    onClick: () => {
+                      void botsStore.copyToClipboard(fullUrl).then((ok) => {
+                        botsStore.pushToast({
+                          message: ok ? zh ? "\u5DF2\u590D\u5236 Webhook URL" : "Copied webhook URL" : zh ? "\u590D\u5236\u5931\u8D25" : "Copy failed",
+                          tone: ok ? "success" : "error"
+                        });
+                      });
+                    },
+                    children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconCopy, { size: 12 })
+                  }
+                ),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                  "button",
+                  {
+                    type: "button",
+                    className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon dsh-bots-pbtn-danger",
+                    title: zh ? "\u5220\u9664" : "Delete",
+                    onClick: () => setPendingDeleteHook((cur) => reduceWebhookDeleteConfirm(cur, { type: "request", hook }).pending),
+                    children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconTrash, { size: 12 })
+                  }
+                )
               ] })
             ] }),
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "inline-flex", alignItems: "center", gap: 6 }, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-                Switch,
-                {
-                  checked: hook.enabled,
-                  label: hook.name,
-                  onChange: () => void handleToggleWebhook(hook.id, !hook.enabled)
-                }
-              ),
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-                "button",
-                {
-                  type: "button",
-                  className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon",
-                  title: zh ? "\u590D\u5236 Webhook URL" : "Copy webhook URL",
-                  onClick: () => {
-                    void botsStore.copyToClipboard(fullUrl).then((ok) => {
-                      botsStore.pushToast({
-                        message: ok ? zh ? "\u5DF2\u590D\u5236 Webhook URL" : "Copied webhook URL" : zh ? "\u590D\u5236\u5931\u8D25" : "Copy failed",
-                        tone: ok ? "success" : "error"
-                      });
-                    });
-                  },
-                  children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconCopy, { size: 12 })
-                }
-              ),
-              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-                "button",
-                {
-                  type: "button",
-                  className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon dsh-bots-pbtn-danger",
-                  title: zh ? "\u5220\u9664" : "Delete",
-                  onClick: () => setPendingDeleteHook((cur) => reduceWebhookDeleteConfirm(cur, { type: "request", hook }).pending),
-                  children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconTrash, { size: 12 })
-                }
-              )
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-muted dsh-bots-tsv-mono", style: { wordBreak: "break-all" }, children: [
+              "POST ",
+              fullUrl
             ] })
-          ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-muted dsh-bots-tsv-mono", style: { wordBreak: "break-all" }, children: [
-            "POST ",
-            fullUrl
-          ] })
-        ] }, hook.id);
-      })
+          ] }, hook.id);
+        })
+      ] })
     ] }),
+    previewChannel && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+      "aside",
+      {
+        className: "dsh-bots-plangate-preview",
+        "data-dsh-bots-plangate-preview": previewChannel.kind,
+        "aria-label": zh ? "Plan-Gate \u5361\u7247\u9884\u89C8" : "Plan-Gate Card Preview",
+        children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-plangate-preview-head", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "Plan-Gate \u5361\u7247\u9884\u89C8" : "Plan-Gate Card Preview" }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { className: `dsh-bots-badge ${previewIsInteractive ? "dsh-bots-badge-accent" : ""}`, children: previewChannel.label })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-plangate-preview-body", children: /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-plangate-card", children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-plangate-card-title", children: zh ? "Coordinator \u8BA1\u5212\uFF1A\u53D1\u5E03 v2.4" : "Coordinator Plan: Release v2.4" }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("ol", { className: "dsh-bots-plangate-steps", children: [
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("li", { className: "dsh-bots-plangate-step", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { className: "dsh-bots-plangate-step-num", children: "1." }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("strong", { className: "dsh-bots-group-mention", children: "@Research" }),
+                  " ",
+                  zh ? "\u6838\u5BF9\u53D8\u66F4\u65E5\u5FD7\u4E0E\u53D1\u5E03\u8BF4\u660E" : "Verify changelog and release notes"
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("li", { className: "dsh-bots-plangate-step", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { className: "dsh-bots-plangate-step-num", children: "2." }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("strong", { className: "dsh-bots-group-mention", children: "@Coder" }),
+                  " ",
+                  zh ? "\u8FD0\u884C\u96C6\u6210\u6D4B\u8BD5\u5957\u4EF6" : "Run integration test suite"
+                ] })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("li", { className: "dsh-bots-plangate-step", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { className: "dsh-bots-plangate-step-num", children: "3." }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("span", { children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("strong", { className: "dsh-bots-group-mention", children: "@Ops" }),
+                  " ",
+                  zh ? "\u6682\u5B58\u53D1\u5E03\u4EA7\u7269\uFF08DAG \u6DF1\u5EA6 \u2264 6\uFF09" : "Stage release artifacts (DAG depth <= 6)"
+                ] })
+              ] })
+            ] }),
+            previewIsInteractive ? /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(import_jsx_runtime24.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-plangate-actions", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("button", { type: "button", className: "dsh-bots-pbtn dsh-bots-pbtn-primary", disabled: true, children: zh ? "\u6279\u51C6\u8BA1\u5212" : "Approve Plan" }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("button", { type: "button", className: "dsh-bots-pbtn", disabled: true, children: zh ? "\u62D2\u7EDD" : "Reject" })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("p", { className: "dsh-bots-plangate-feedback", children: zh ? `\u5728 ${previewChannel.label} \u70B9\u51FB\u300C\u6279\u51C6\u8BA1\u5212\u300D\u540E\uFF0CPhase 2 \u6267\u884C\u6458\u8981\u5C06\u81EA\u52A8\u56DE\u4F20\u81F3\u539F\u4F1A\u8BDD\uFF08\u5E42\u7B49\u53BB\u91CD\uFF09\u3002` : `Clicking Approve Plan in ${previewChannel.label} executes Phase 2 and posts the summary back to the originating chat (idempotent).` })
+            ] }) : /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(import_jsx_runtime24.Fragment, { children: [
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-wait-banner dsh-bots-tsv-mono", children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { children: "/approve A9K2-7Q" }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { children: "/reject A9K2-7Q" })
+              ] }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("p", { className: "dsh-bots-plangate-feedback", children: zh ? `${previewChannel.label} \u4F7F\u7528\u7B7E\u540D\u77ED\u6307\u4EE4\u56DE\u9000\uFF1A\u4EC5\u539F\u914D\u5BF9\u5355\u4E3B\u4EBA\u53D1\u9001\u7684\u77ED\u7801\u624D\u53EF\u89E6\u53D1\u8BA1\u5212\u6267\u884C\u3002` : `${previewChannel.label} uses signed short command tokens: only the paired single owner can approve or reject.` })
+            ] })
+          ] }) })
+        ]
+      }
+    ),
     /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
       ConfirmDialogShell,
       {

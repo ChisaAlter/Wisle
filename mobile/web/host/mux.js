@@ -72,17 +72,48 @@ function runningFromMux(frame) {
   return payload.running;
 }
 
+/** @param {any} event */
+function isStreamingChunkEvent(event) {
+  return event?.type === 'assistant/chunk';
+}
+
 function muxEventShouldApply(payload) {
   if (!payload || payload.type !== 'session/event') return false;
-  return payload.event?.type !== 'assistant/chunk';
+  return Boolean(payload.event && typeof payload.event.type === 'string');
+}
+
+const LIVE_MUX_STALL_MS = 6000;
+
+/**
+ * Fallback polling predicate for `startLiveFollow`. Polls immediately when
+ * approvals or outbox entries need confirmation, when no live mux subscription
+ * is active, or when live mux frames have been absent/stalled; skips polling
+ * while live mux frames are actively streaming.
+ */
+function shouldPollLiveHistory({
+  now = Date.now(),
+  lastLiveMuxAt = 0,
+  running = false,
+  hasPendingApprovals = false,
+  hasOutbox = false,
+  hasMuxSubscription = false,
+  stallMs = LIVE_MUX_STALL_MS,
+} = {}) {
+  if (!running && !hasPendingApprovals && !hasOutbox) return false;
+  if (hasPendingApprovals || hasOutbox) return true;
+  if (!hasMuxSubscription) return true;
+  if (!lastLiveMuxAt) return true;
+  return now - lastLiveMuxAt >= stallMs;
 }
 
 export {
   approvalFromMux,
   approvalResolvedId,
+  isStreamingChunkEvent,
   muxEventShouldApply,
   muxPayload,
   questionFromMux,
   questionResolvedId,
   runningFromMux,
+  shouldPollLiveHistory,
 };
