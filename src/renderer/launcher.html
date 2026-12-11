@@ -195,7 +195,13 @@
             <button type="button" class="linklike" data-goto="home" data-i18n="launcher.versions.goHomeInstall">回到首页安装</button>
           </div>
           <header class="import-head">
-            <p class="lede" id="import-lede" data-i18n="launcher.import.lede">只读扫描官方 home。勾选后写入桌面 home，不修改官方目录，也不复制工程工作区。</p>
+            <p class="lede" id="import-lede" data-i18n="launcher.import.lede">只读扫描官方 home 或外部 IDE 配置。勾选后写入桌面 home，不修改原配置，也不复制工程工作区。</p>
+            <div class="import-presets" role="group" aria-label="导入来源预设">
+              <button type="button" class="import-preset-btn is-active" data-import-preset="dsh" aria-pressed="true">官方 ~/.dsh</button>
+              <button type="button" class="import-preset-btn" data-import-preset="cursor" aria-pressed="false">Cursor <span class="preset-count" id="preset-count-cursor" hidden></span></button>
+              <button type="button" class="import-preset-btn" data-import-preset="claude" aria-pressed="false">Claude <span class="preset-count" id="preset-count-claude" hidden></span></button>
+              <button type="button" class="import-preset-btn" data-import-preset="vscode" aria-pressed="false">VS Code <span class="preset-count" id="preset-count-vscode" hidden></span></button>
+            </div>
             <section id="import-slim-note" class="notice warn import-slim-banner" hidden>
               <span class="import-slim-icon" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.25" /><path d="M8 7.25v3.5M8 4.75h.01" /></svg>

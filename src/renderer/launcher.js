@@ -83,6 +83,12 @@ function bindImportToolbar(api) {
     }
   });
   $('btn-scan')?.addEventListener('click', () => refreshImport());
+  document.querySelectorAll('.import-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = /** @type {HTMLElement} */ (btn).dataset.importPreset;
+      if (preset) setImportPreset(preset);
+    });
+  });
   for (const id of ['btn-import-handoff', 'btn-import-footer-handoff']) {
     const btn = /** @type {HTMLButtonElement | null} */ ($(id));
     if (btn) btn.addEventListener('click', () => void handoffToDesktop('import', btn));

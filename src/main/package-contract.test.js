@@ -229,3 +229,34 @@ test('launcher package and main app exclude non-shipped renderer/native surfaces
   assert.equal(pkg.build?.files?.includes('!src/renderer/openui/**'), true, 'main manifest missing !src/renderer/openui/**');
   assert.equal(pkg.build?.files?.includes('!node_modules/dsh-shared/**'), true, 'main manifest missing !node_modules/dsh-shared/**');
 });
+
+test('source-only desktop QA suites stay outside src/main and excluded from app.asar', () => {
+  const { FileMatcher } = require('app-builder-lib/out/fileMatcher');
+  const filter = new FileMatcher(ROOT, path.join(ROOT, 'dist', 'app'), (value) => value, pkg.build.files).createFilter();
+  const file = { isDirectory: () => false, isFile: () => true, isSymbolicLink: () => false };
+  for (const qaFile of [
+    'tools/desktop-qa/core/index.js',
+    'tools/desktop-qa/suites/release-ui/index.js',
+    'tools/desktop-qa/suites/appendix-a/index.js',
+    'tools/desktop-qa/suites/composer-official/index.js',
+    'tools/desktop-qa/suites/remote-gate/index.js',
+    'tools/desktop-qa/suites/shell-p0/index.js',
+  ]) {
+    assert.equal(filter(path.join(ROOT, qaFile), file), false, `build.files must exclude ${qaFile}`);
+  }
+  for (const legacy of [
+    'release-ui-walk.js',
+    'release-ui-models-walk.js',
+    'release-ui-page-helpers.js',
+    'release-ui-page-globals.d.ts',
+    'release-ui-window-controls.js',
+    'appendix-a-qa.js',
+    'composer-official-qa.js',
+    'remote-gate-qa.js',
+    'shell-p0-qa.js',
+  ]) {
+    assert.equal(fs.existsSync(path.join(ROOT, 'src', 'main', legacy)), false, `src/main/${legacy} must stay extracted`);
+  }
+  const afterPack = fs.readFileSync(path.join(ROOT, 'scripts', 'after-pack.js'), 'utf8');
+  assert.match(afterPack, /assertAppAsarExcludesSourceQa/);
+});

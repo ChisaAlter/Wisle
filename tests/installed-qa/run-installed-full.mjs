@@ -21,11 +21,11 @@ import {
 } from './install-qa-lib.mjs'
 
 const require = createRequire(import.meta.url)
-const { assertReleaseQaResult } = require('../../src/main/release-ui-walk.js')
-const { assertComposerOfficialQaResult } = require('../../src/main/composer-official-qa.js')
-const { assertAppendixAQaResult } = require('../../src/main/appendix-a-qa.js')
-const { assertRemoteGateQaResult, REMOTE_GATE_PARKED_CASES } = require('../../src/main/remote-gate-qa.js')
-const { assertPersistQaResult, countSessionJsonl } = require('../../src/main/shell-p0-qa.js')
+const { assertReleaseQaResult } = require('../../tools/desktop-qa/suites/release-ui')
+const { assertComposerOfficialQaResult } = require('../../tools/desktop-qa/suites/composer-official')
+const { assertAppendixAQaResult } = require('../../tools/desktop-qa/suites/appendix-a')
+const { assertRemoteGateQaResult, REMOTE_GATE_PARKED_CASES } = require('../../tools/desktop-qa/suites/remote-gate')
+const { assertPersistQaResult, countSessionJsonl } = require('../../tools/desktop-qa/suites/shell-p0')
 const { desktopDshHomeFromUserData } = require('../../src/shared/dsh-home.js')
 
 const outDir = path.dirname(fileURLToPath(import.meta.url))

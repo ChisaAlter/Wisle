@@ -82,6 +82,21 @@ export function apply(ctx: Context): void {
     ...(shell.sideloadLocalPlugin ? { sideloadLocalPlugin: (dirPath: string, options?: { grantedCapabilities?: string[] }) => shell.sideloadLocalPlugin!(dirPath, options) } : {}),
     ...(shell.getConfig ? { getDeveloperMode: async () => Boolean((await shell.getConfig!())?.developerMode) } : {}),
     ...(shell.saveConfig ? { setDeveloperMode: (enabled: boolean) => shell.saveConfig!({ developerMode: enabled }) } : {}),
+    ...(typeof shell.inspectWorkspaceBundle === 'function'
+      ? { inspectWorkspaceBundle: options => shell.inspectWorkspaceBundle!(options) }
+      : {}),
+    ...(typeof shell.applyWorkspaceBundle === 'function'
+      ? { applyWorkspaceBundle: options => shell.applyWorkspaceBundle!(options) }
+      : {}),
+    ...(typeof shell.exportWorkspaceBundle === 'function'
+      ? { exportWorkspaceBundle: options => shell.exportWorkspaceBundle!(options) }
+      : {}),
+    ...(typeof shell.scanIdeImport === 'function'
+      ? { scanIdeImport: options => shell.scanIdeImport!(options) }
+      : {}),
+    ...(typeof shell.applyIdeImport === 'function'
+      ? { applyIdeImport: options => shell.applyIdeImport!(options) }
+      : {}),
   })
 
   ctx.slots.inject('settings.section', () => ctx.slots.register({

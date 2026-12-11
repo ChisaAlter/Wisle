@@ -181,6 +181,11 @@ function harnessApi(renderer, remoteFeature) {
     listWallpaperCatalog: invoke(renderer, 'shell:list-wallpaper-catalog'),
     downloadWallpaper: invoke(renderer, 'shell:download-wallpaper'),
     listInstalledPlugins: invoke(renderer, 'shell:list-installed-plugins'),
+    inspectWorkspaceBundle: invoke(renderer, 'shell:workspace-bundle-inspect'),
+    applyWorkspaceBundle: invoke(renderer, 'shell:workspace-bundle-apply'),
+    exportWorkspaceBundle: invoke(renderer, 'shell:workspace-bundle-export'),
+    scanIdeImport: invoke(renderer, 'shell:ide-import-scan'),
+    applyIdeImport: invoke(renderer, 'shell:ide-import-apply'),
     checkMarketplaceUpdates: invoke(renderer, 'shell:check-marketplace-updates'),
     getMarketplaceState: invoke(renderer, 'shell:marketplace-state'),
     getMarketplaceDetails: invoke(renderer, 'shell:marketplace-details'),
@@ -722,12 +727,8 @@ if (role === 'harness' && isMainFrame) {
       if (!root) return false;
       installed = true;
       if (materialBridgeActive) {
-        if (acrylicSupported) {
-          root.setAttribute('data-window-material-supported', '');
-        }
-        if (transparencyDisabledState) {
-          root.setAttribute('data-window-transparency-disabled', '');
-        }
+        if (acrylicSupported) root.setAttribute('data-window-material-supported', '');
+        if (transparencyDisabledState) root.setAttribute('data-window-transparency-disabled', '');
         root.setAttribute('data-window-crystal-supported', '');
       }
       if (typeof MutationObserver === 'function') {

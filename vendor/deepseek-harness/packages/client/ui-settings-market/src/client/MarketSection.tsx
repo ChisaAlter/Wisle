@@ -31,8 +31,15 @@ import type {
   PluginProgress,
   MarketplaceState,
   MarketplaceDetails,
+  WorkspaceBundleInspectResult,
+  WorkspaceBundleApplyOptions,
+  WorkspaceBundleApplyResult,
+  WorkspaceBundleExportResult,
+  IdeImportScanResult,
+  IdeImportApplyResult,
 } from './desktop-shell.ts'
 import { MarketChoice, MarketDetails, MarketHistory, marketHttpsUrl } from './MarketExtras.tsx'
+import { ExportBundleModal, IdeImportModal, WorkspaceBundleTab } from './WorkspaceBundleTab.tsx'
 import { specMatchesOwnerRepo } from './spec-match.ts'
 import css from './MarketSection.module.css'
 
@@ -72,6 +79,16 @@ export interface MarketSectionInjected {
   getDeveloperMode?: () => Promise<boolean>
   /** Toggle Developer mode in desktop config. */
   setDeveloperMode?: (enabled: boolean) => Promise<{ ok: boolean; error?: string }>
+  /** Inspect `.dsh/bundle.yaml` against installed plugins, skills, and MCP servers. */
+  inspectWorkspaceBundle?: (options?: { projectRoot?: string }) => Promise<WorkspaceBundleInspectResult>
+  /** Apply confirmed selections from `.dsh/bundle.yaml`. */
+  applyWorkspaceBundle?: (options: WorkspaceBundleApplyOptions) => Promise<WorkspaceBundleApplyResult>
+  /** Export installed items into a secret-free `.dsh/bundle.yaml`. */
+  exportWorkspaceBundle?: (options?: { projectRoot?: string; name?: string; write?: boolean }) => Promise<WorkspaceBundleExportResult>
+  /** Read-only scan of external IDE MCP & skill configs. */
+  scanIdeImport?: (options?: { sourcePreset?: string; projectRoot?: string }) => Promise<IdeImportScanResult>
+  /** Apply selected external IDE MCP & skill imports. */
+  applyIdeImport?: (options: { sourcePreset?: string; selectedMcpIds?: string[]; selectedSkillIds?: string[]; overwrite?: boolean }) => Promise<IdeImportApplyResult>
 }
 
 /** Full component props assembled by the Settings section slot. */
@@ -86,7 +103,7 @@ type CatalogState =
   /** `refreshFailed` keeps the shown catalog when a later reload throws. */
   | { readonly status: 'ready'; readonly catalog: MarketCatalog; readonly refreshFailed?: boolean }
 
-type Tab = 'discover' | 'installed' | 'favorites' | 'history'
+type Tab = 'discover' | 'installed' | 'bundle' | 'favorites' | 'history'
 
 type BusyOp = { kind: 'install' | 'update' | 'uninstall' | 'batch'; id: string } | null
 type Confirmation = { kind: 'install'; item: MarketItem }
@@ -242,7 +259,15 @@ export function MarketSection({
   sideloadLocalPlugin,
   getDeveloperMode,
   setDeveloperMode,
+  inspectWorkspaceBundle,
+  applyWorkspaceBundle,
+  exportWorkspaceBundle,
+  scanIdeImport,
+  applyIdeImport,
 }: MarketSectionProps): ReactNode {
+  const [exportOpen, setExportOpen] = useState(false)
+  const [ideImportOpen, setIdeImportOpen] = useState(false)
+  const [bundleRefreshTick, setBundleRefreshTick] = useState(0)
   const [state, setState] = useState<CatalogState>({ status: 'loading' })
   const [reloading, setReloading] = useState(false)
   const [installed, setInstalled] = useState<InstalledPlugin[]>([])
@@ -645,17 +670,41 @@ export function MarketSection({
         title={t('heading')}
         description={t('intro')}
         actions={(
-          <Button
-            size="sm"
-            variant="outline"
-            className={css.iconAction}
-            icon={<IconRefreshOutline16 />}
-            aria-label={state.status === 'loading' ? t('loading') : reloading ? t('refreshing') : t('refresh')}
-            title={state.status === 'loading' ? t('loading') : reloading ? t('refreshing') : t('refresh')}
-            disabled={isBusy || reloading || state.status === 'loading'}
-            loading={reloading || state.status === 'loading'}
-            onClick={() => { void load(true) }}
-          />
+          <div className={css.headerActions}>
+            {scanIdeImport ? (
+              <Button
+                size="sm"
+                variant="outline"
+                shape="pill"
+                disabled={isBusy}
+                onClick={() => { setIdeImportOpen(true) }}
+              >
+                {t('importFromIde')}
+              </Button>
+            ) : null}
+            {exportWorkspaceBundle ? (
+              <Button
+                size="sm"
+                variant="outline"
+                shape="pill"
+                disabled={isBusy}
+                onClick={() => { setExportOpen(true) }}
+              >
+                {t('exportBundle')}
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              variant="outline"
+              className={css.iconAction}
+              icon={<IconRefreshOutline16 />}
+              aria-label={state.status === 'loading' ? t('loading') : reloading ? t('refreshing') : t('refresh')}
+              title={state.status === 'loading' ? t('loading') : reloading ? t('refreshing') : t('refresh')}
+              disabled={isBusy || reloading || state.status === 'loading'}
+              loading={reloading || state.status === 'loading'}
+              onClick={() => { void load(true) }}
+            />
+          </div>
         )}
       />
       <div className={css.body} aria-busy={state.status === 'loading'}>
@@ -755,6 +804,7 @@ export function MarketSection({
             items={[
               { value: 'discover', label: t('tabDiscover'), id: 'market-tab-discover', panelId: 'market-panel-discover' },
               { value: 'installed', label: installedTabLabel, id: 'market-tab-installed', panelId: 'market-panel-installed' },
+              { value: 'bundle', label: t('tabBundle'), id: 'market-tab-bundle', panelId: 'market-panel-bundle' },
               { value: 'favorites', label: t('tabFavorites'), id: 'market-tab-favorites', panelId: 'market-panel-favorites' },
               { value: 'history', label: t('tabHistory'), id: 'market-tab-history', panelId: 'market-panel-history' },
             ]}
@@ -779,6 +829,17 @@ export function MarketSection({
               {ask.keys.length > 0 ? <pre className={css.confirmTarget}>{t('allowBuildsKeys', { keys: ask.keys.join(', ') })}</pre> : null}
             </Modal>
           ) : null}
+          {tab === 'bundle' ? (
+            <WorkspaceBundleTab
+              key={bundleRefreshTick}
+              t={t}
+              inspectWorkspaceBundle={inspectWorkspaceBundle}
+              applyWorkspaceBundle={applyWorkspaceBundle}
+              onOpenExport={() => { setExportOpen(true) }}
+              onNotify={notify}
+              onPluginsChanged={() => { void reloadInstalled() }}
+            />
+          ) : (
           <div
             key={tab}
             role="tabpanel"
@@ -1103,8 +1164,25 @@ export function MarketSection({
               </>
             )}
           </div>
+          )}
         </>
       ) : null}
+      <ExportBundleModal
+        open={exportOpen}
+        t={t}
+        exportWorkspaceBundle={exportWorkspaceBundle}
+        onClose={() => { setExportOpen(false) }}
+        onWritten={() => { setBundleRefreshTick(tick => tick + 1) }}
+        onNotify={notify}
+      />
+      <IdeImportModal
+        open={ideImportOpen}
+        t={t}
+        scanIdeImport={scanIdeImport}
+        applyIdeImport={applyIdeImport}
+        onClose={() => { setIdeImportOpen(false) }}
+        onNotify={notify}
+      />
       </div>
     </SettingsPage>
   )

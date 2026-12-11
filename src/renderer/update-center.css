@@ -104,6 +104,11 @@ main#center #notes { white-space: pre-wrap; font-size: 13px; line-height: 21px; 
   padding: 14px 24px;
   border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
+#preferences[data-startup-error="true"] {
+  opacity: 0.5;
+  pointer-events: none;
+  user-select: none;
+}
 .pref-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pref-label { font-size: 13px; color: var(--dsw-alias-label-secondary); }
 .segmented {
