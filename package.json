@@ -60,6 +60,9 @@
     "sandbox:revoke": "node scripts/windows-sandbox-revoke.mjs",
     "eval:harness": "node scripts/eval-harness.mjs",
     "test:eval-harness": "node --test scripts/eval-harness.test.mjs",
+    "prepare": "node scripts/install-hooks.mjs",
+    "hooks:install": "node scripts/install-hooks.mjs",
+    "check": "npm run lint && npm run docs:check && npm run check:guards && npm run check:vendor && npm run check:generated && npm run check:unused && npm run test:tools && npm run check:mutation && npm run typecheck",
     "docs:check": "node scripts/verify-md-links.mjs",
     "check:guards": "node scripts/check-regression-guards.mjs && node scripts/check-project-guards.mjs",
     "check:mutation": "node scripts/mutation-critical.mjs --output work/mutation/report.json"
@@ -80,7 +83,7 @@
     "eslint": "^10.15.0",
     "fast-check": "4.10.2",
     "globals": "^17.14.0",
-    "knip": "6.43.0",
+    "knip": "6.44.2",
     "pnpm": "12.17.0",
     "semver": "^7.8.6",
     "typescript": "6.0.3",

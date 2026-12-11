@@ -163,6 +163,21 @@ async function downloadBuildSource(gh, runId, repo, directory) {
   return JSON.parse(await readFile(sourcePath, 'utf8'))
 }
 
+/** @param {string} macosDir @param {string} macosName */
+async function readVerifiedMacosArtifact(macosDir, macosName) {
+  const macosNames = await readdir(macosDir)
+  const macosPath = join(macosDir, macosName)
+  if (macosNames.length !== 1 || macosNames[0] !== macosName) {
+    throw new Error('Original macOS artifact must contain only the expected regular DMG file')
+  }
+  const info = await lstat(macosPath)
+  if (!info.isFile() || info.isSymbolicLink()) {
+    throw new Error('Original macOS artifact must contain only the expected regular DMG file')
+  }
+  if (info.size === 0) throw new Error('Original macOS artifact contains an empty DMG')
+  return { macosPath, macos: { name: macosName, size: info.size, sha512: await hash(macosPath) } }
+}
+
 /**
  * @param {(args: string[]) => any} gh
  * @param {string | number} runId
@@ -173,15 +188,7 @@ async function downloadBuildSource(gh, runId, repo, directory) {
 async function downloadOriginalMacos(gh, runId, repo, directory, macosName) {
   const macosDir = join(directory, 'original-macos')
   await gh(['run', 'download', String(runId), '--repo', repo, '--name', artifactName, '--dir', macosDir])
-  const macosNames = await readdir(macosDir)
-  const macosPath = join(macosDir, macosName)
-  const macosInfo = macosNames.length === 1 && macosNames[0] === macosName ? await lstat(macosPath) : null
-  if (!macosInfo?.isFile() || macosInfo.isSymbolicLink()) {
-    throw new Error('Original macOS artifact must contain only the expected regular DMG file')
-  }
-  const macos = { name: macosName, size: macosInfo.size, sha512: await hash(macosPath) }
-  if (macos.size === 0) throw new Error('Original macOS artifact contains an empty DMG')
-  return { macos, macosPath }
+  return readVerifiedMacosArtifact(macosDir, macosName)
 }
 
 /**
@@ -220,7 +227,7 @@ export async function supplementMacosRelease({ repo, runId, tag, request, gh, mi
     if (downloaded.length !== before.release.assets.length || downloaded.some(name => !before.release.assets.some(asset => asset.name === name))) {
       throw new Error('GitHub download did not contain the exact published asset set')
     }
-    const oldFiles = await validateMirrorAssets(before.release, originalDir)
+    const oldFiles = await validateMirrorAssets(before.release, originalDir, { allowExtraChecksumNames: [macosName] })
     const { macos, macosPath } = await downloadOriginalMacos(gh, runId, repo, directory, macosName)
     const existingMacos = oldFiles.find(file => file.name === macosName)
     if (existingMacos && (existingMacos.size !== macos.size || existingMacos.sha512 !== macos.sha512)) {

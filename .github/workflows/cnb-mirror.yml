@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published GitHub stable release to mirror (blank uses latest)
+        description: Published GitHub desktop vX.Y.Z release to mirror (blank resolves highest published vX.Y.Z)
         type: string
         required: false
       macos_run_id:
@@ -28,7 +28,7 @@ jobs:
     if: >-
       github.repository == 'ChisaAlter/Wisle' &&
       (github.event_name == 'push' ||
-       (github.event_name == 'release' && !startsWith(github.event.release.tag_name, 'android-v') &&
+       (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v') &&
         !github.event.release.prerelease && !github.event.release.draft) ||
        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.macos_run_id == '') ||
        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
@@ -53,7 +53,7 @@ jobs:
           CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
           CNB_REPO: ${{ vars.CNB_REPO }}
           MIRROR_RELEASE: ${{ github.event_name != 'push' && '1' || '0' }}
-          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          RELEASE_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || (github.event_name == 'workflow_dispatch' && inputs.tag || '') }}
         run: node scripts/sync-cnb.mjs
   supplement-macos:
     if: >-

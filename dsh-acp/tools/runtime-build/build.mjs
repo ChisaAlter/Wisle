@@ -2,6 +2,11 @@ import * as esbuild from "esbuild";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
+import {
+  VENDORED_PACKAGES,
+  extractBundledPackagesFromMetafile,
+  verifyThirdPartyNotices,
+} from "./notices-check.mjs";
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(dir, "../..");
@@ -10,15 +15,6 @@ const sourceRoot = path.join(dir, "upstream");
 const noticesPath = path.join(repoRoot, "THIRD_PARTY_NOTICES.md");
 const lockfilePath = path.join(dir, "package-lock.json");
 const checkMode = process.argv.includes("--check");
-
-const VENDORED_PACKAGES = [
-  "@t3tools/contracts",
-  "@t3tools/shared",
-  "@t3tools/provider-core",
-  "@t3tools/provider-acp",
-  "@t3tools/provider-acp-registry",
-  "effect-acp",
-];
 
 function ensureVendoredLinks() {
   const linkType = process.platform === "win32" ? "junction" : "dir";
@@ -48,52 +44,6 @@ function ensureVendoredLinks() {
   }
 }
 
-function extractBundledPackages(bundleTexts) {
-  const pkgs = new Set();
-  const re = /^\/\/ (?:tools\/runtime-build\/)?node_modules\/((?:@[^/\s]+\/)?[^/\s]+)\//gm;
-  for (const text of bundleTexts) {
-    let match;
-    while ((match = re.exec(text)) !== null) {
-      const pkg = match[1];
-      if (!VENDORED_PACKAGES.includes(pkg)) {
-        pkgs.add(pkg);
-      }
-    }
-  }
-  return [...pkgs].sort();
-}
-
-function verifyThirdPartyNotices(bundleTexts) {
-  if (!fs.existsSync(noticesPath)) {
-    throw new Error(`Missing THIRD_PARTY_NOTICES.md at ${noticesPath}`);
-  }
-  const notices = fs.readFileSync(noticesPath, "utf8");
-  const lockfile = JSON.parse(fs.readFileSync(lockfilePath, "utf8"));
-  const bundledPkgs = extractBundledPackages(bundleTexts);
-  const missing = [];
-
-  for (const pkg of bundledPkgs) {
-    const lockEntry = lockfile.packages?.[`node_modules/${pkg}`];
-    const license = lockEntry?.license;
-    const escapedPkg = pkg.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const hasPackageMention = new RegExp("`" + escapedPkg + "`").test(notices);
-    if (!hasPackageMention) {
-      missing.push(`${pkg} (package notice missing in THIRD_PARTY_NOTICES.md)`);
-      continue;
-    }
-    if (license && !notices.includes(license)) {
-      missing.push(`${pkg} (license "${license}" text/label missing in THIRD_PARTY_NOTICES.md)`);
-    }
-  }
-
-  if (missing.length > 0) {
-    throw new Error(
-      `THIRD_PARTY_NOTICES.md is incomplete for statically bundled packages:\n  - ${missing.join("\n  - ")}`,
-    );
-  }
-  return bundledPkgs;
-}
-
 ensureVendoredLinks();
 
 const shared = {
@@ -105,6 +55,7 @@ const shared = {
   legalComments: "eof",
   logLevel: checkMode ? "silent" : "info",
   write: false,
+  metafile: true,
   // Vendored packages keep .ts extension imports; esbuild resolves them natively.
   // Node/Electron builtins stay external by platform=node.
   // Route the snapshot's bare imports to the build-time dependencies.
@@ -127,6 +78,7 @@ const targets = [
 ];
 
 const builtOutputs = [];
+const metafiles = [];
 for (const target of targets) {
   const result = await esbuild.build({
     ...shared,
@@ -137,10 +89,20 @@ for (const target of targets) {
   if (!text) {
     throw new Error(`esbuild produced no output for ${target.entry}`);
   }
+  if (!result.metafile) {
+    throw new Error(`esbuild produced no metafile for ${target.entry}`);
+  }
+  metafiles.push(result.metafile);
   builtOutputs.push({ out: target.out, text: text.replace(/\r\n/g, "\n") });
 }
 
-const verifiedPkgs = verifyThirdPartyNotices(builtOutputs.map((item) => item.text));
+if (!fs.existsSync(noticesPath)) {
+  throw new Error(`Missing THIRD_PARTY_NOTICES.md at ${noticesPath}`);
+}
+const noticesText = fs.readFileSync(noticesPath, "utf8");
+const lockfile = JSON.parse(fs.readFileSync(lockfilePath, "utf8"));
+const bundledEntries = extractBundledPackagesFromMetafile(metafiles, VENDORED_PACKAGES);
+const verifiedPkgs = verifyThirdPartyNotices({ noticesText, lockfile, bundledEntries });
 
 if (checkMode) {
   const drifts = [];
