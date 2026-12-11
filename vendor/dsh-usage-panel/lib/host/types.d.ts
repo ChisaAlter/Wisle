@@ -100,3 +100,7 @@ export interface HostSessionQuery {
         title: string;
     } | undefined>;
 }
+/** `ctx.sessionProjectionCache` — zero-I/O cached projection probe face. */
+export interface HostProjectionCache {
+    cachedSnapshot?(meta: HostSessionHeader): HostProjectionSnapshot | undefined;
+}

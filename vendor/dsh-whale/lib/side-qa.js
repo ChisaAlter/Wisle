@@ -124,7 +124,7 @@ function buildSideRequest({ route, settings, events, tainted, home, question, si
     tools: [],
     maxTokens: SIDE_MAX_TOKENS,
     purpose: 'whale-side-qa',
-    signal: typeof AbortSignal.any === 'function' ? AbortSignal.any(signals) : signals[0],
+    signal: AbortSignal.any(signals),
   };
 }
 
