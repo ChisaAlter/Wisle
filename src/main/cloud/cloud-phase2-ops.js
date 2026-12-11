@@ -7,7 +7,7 @@ const {
   normalizeNonEmptyId,
   normalizeServerOrigin,
 } = require('./crypto-envelope');
-const { packLocalSessionToBundle, restoreBundleToLocalSession } = require('./portable-bundle');
+const { packLocalSessionToBundleAsync, restoreBundleToLocalSessionAsync } = require('./portable-bundle');
 
 const EXTERNAL_PROVIDER_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const VALID_PLAN_IDS = new Set(['free', 'pro', 'max']);
@@ -354,7 +354,7 @@ function createPhase2CloudOps(deps) {
       ? payload.dshHome.trim()
       : deps.getDefaultDshHome();
 
-    const packed = packLocalSessionToBundle({
+    const packed = await packLocalSessionToBundleAsync({
       dshHome: dshHome || undefined,
       sessionId,
       spaceId,
@@ -364,14 +364,15 @@ function createPhase2CloudOps(deps) {
       modelContext: isPlainObject(payload.modelContext) ? payload.modelContext : undefined,
       clientVersion: deps.clientVersion,
       now: deps.now,
+      serializeUploadPayload: true,
     });
 
-    const uploaded = await runAuth(({ serverOrigin, accessToken }) => deps.apiClient.importSessionBundle(serverOrigin, accessToken, spaceId, {
-      bundleSha256: packed.bundleSha256,
-      manifest: packed.manifest,
-      eventsGzipBase64: packed.eventsGzipBase64,
-      blobs: packed.blobs,
-    }));
+    const uploaded = await runAuth(({ serverOrigin, accessToken }) => deps.apiClient.importSessionBundle(
+      serverOrigin,
+      accessToken,
+      spaceId,
+      packed.uploadBodyBytes,
+    ));
     return {
       ok: true,
       spaceId,
@@ -415,7 +416,7 @@ function createPhase2CloudOps(deps) {
     const dshHome = typeof payload.dshHome === 'string' && payload.dshHome.trim()
       ? payload.dshHome.trim()
       : deps.getDefaultDshHome();
-    return restoreBundleToLocalSession(/** @type {Record<string, any>} */ (bundle), {
+    return await restoreBundleToLocalSessionAsync(/** @type {Record<string, any>} */ (bundle), {
       dshHome: dshHome || undefined,
       localSessionId: typeof payload.localSessionId === 'string' ? payload.localSessionId : undefined,
       parentSessionId: typeof payload.parentSessionId === 'string' ? payload.parentSessionId : undefined,

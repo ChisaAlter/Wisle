@@ -16,6 +16,7 @@
     "src/main/cli/dsh-cli-shim.mjs",
     // new Worker 按路径启动
     "src/main/pet-*-worker.js",
+    "src/main/cloud/portable-bundle-worker.js",
     // 按路径挂接的 preload（preview.js、preview guest）
     "src/main/{preview-pip-preload,preview-guest-preload}.js",
     // import-crash.test.js 按路径 spawn 的夹具子进程
