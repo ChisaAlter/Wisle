@@ -771,14 +771,8 @@ if (role === 'harness' && isMainFrame) {
   }
 }
 
-if (api) {
-  contextBridge.exposeInMainWorld('shell', api);
-}
-
-if (typeof module !== 'undefined') {
-  module.exports = { buildShellApi, shellRole, remoteFeatureEnabled };
-}
-
+if (api) contextBridge.exposeInMainWorld('shell', api);
+if (typeof module !== 'undefined') module.exports = { buildShellApi, shellRole, remoteFeatureEnabled };
 
 if (isMainFrame && typeof document !== 'undefined' && role !== null && ['boot', 'harness', 'launcher'].includes(role)) {
   const applyRendering = (/** @type {boolean} */ minimal) => {
