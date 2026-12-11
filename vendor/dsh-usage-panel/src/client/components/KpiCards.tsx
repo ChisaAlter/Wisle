@@ -22,7 +22,7 @@ interface KpiCardsProps {
   rpc: RpcLike
 }
 
-export function KpiCards({ overview, i18n, rpc }: KpiCardsProps): JSX.Element {
+export const KpiCards = React.memo(function KpiCards({ overview, i18n, rpc }: KpiCardsProps): JSX.Element {
   const t = i18n.t
   const locale: Locale = i18n.locale
   const allTime = overview.allTime || { totals: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, sessionCount: 0, byModel: [] }
@@ -115,7 +115,7 @@ export function KpiCards({ overview, i18n, rpc }: KpiCardsProps): JSX.Element {
       </div>
     </div>
   )
-}
+})
 
 function resolveModelPriceForSplit(
   provider: string,
