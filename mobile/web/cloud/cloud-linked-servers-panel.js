@@ -178,10 +178,10 @@ function renderCreateLinkedServerForm(ui, state, onSubmit) {
     state.allowAnyInput = checkbox.checked;
   });
   const checkText = document.createElement('span');
-  checkText.textContent = '允许所有 Wisle 用户通过 OIDC 登录该自建节点';
+  checkText.textContent = '允许所有 Wisle 账号快捷登录该自建服务器';
   checkLabel.append(checkbox, checkText);
 
-  const submitBtn = ui.primaryButton(state.busy ? '提交中…' : '添加并生成 OIDC 配置', onSubmit);
+  const submitBtn = ui.primaryButton(state.busy ? '提交中…' : '添加并生成接入配置', onSubmit);
   const refreshDisabled = () => {
     submitBtn.disabled = state.busy || !state.nameInput.trim() || !state.originInput.trim();
   };
@@ -299,8 +299,8 @@ export function renderLinkedServersSection({
   if (state.enabled) wrap.append(renderCreateLinkedServerForm(ui, state, onCreate));
 
   options.append(ui.sectionNode(
-    '联邦自建服务器（Category 2A）',
-    '用你的 Wisle 账号做 OIDC 身份源，免去自建节点重复注册密码。',
+    '自建服务器',
+    '使用你的 Wisle 账号快捷登录自建服务器，无需重复注册密码。',
     wrap,
   ));
 }

@@ -8,6 +8,7 @@ const { fileURLToPath } = require('node:url');
 const { createRegisterIpc, unauthorizedError } = require('../ipc-register');
 const { IPC_ROLES } = require('../../shared/ipc-roles');
 const { isPackagedRendererFileUrl } = require('../local-url');
+const { isWindowMainFrameSender } = require('../ipc-authorization');
 
 const UPDATE_CENTER_IPC = Object.freeze({
   state: 'shell:update-center-state',
@@ -87,11 +88,11 @@ class UpdateCenterWindow {
    * @param {any} [senderFrame]
    */
   owns(sender, senderFrame) {
-    if (!sender || this.webContents !== sender) return false;
-    if (!sender.mainFrame) return false;
-    const frame = senderFrame !== undefined ? senderFrame : sender.mainFrame;
-    if (frame !== sender.mainFrame) return false;
-    return this.isAllowedUrl(frame?.url);
+    return isWindowMainFrameSender(
+      { sender, senderFrame },
+      this.window,
+      (url) => this.isAllowedUrl(url),
+    );
   }
 
   open(parent) {
@@ -147,7 +148,7 @@ function registerUpdateCenterIpc(deps) {
   // the center (harness page, launcher). The boot surface never binds the
   // update-center API, so its ipcSenderRole verdict is refused here too.
   const role = (event) => {
-    if (centerWindow.owns(event.sender, event.senderFrame)) return 'update-center';
+    if (centerWindow.owns(event?.sender, event?.senderFrame)) return 'update-center';
     const found = authorize(event);
     if (found !== IPC_ROLES.HARNESS && found !== IPC_ROLES.LAUNCHER) {
       throw unauthorizedError();
@@ -182,7 +183,7 @@ function registerUpdateCenterIpc(deps) {
     channel: UPDATE_CENTER_IPC.close,
     // Only the overlay may close itself; no other surface binds the channel.
     authorize: (event) => {
-      if (!centerWindow.owns(event.sender, event.senderFrame)) throw unauthorizedError();
+      if (!centerWindow.owns(event?.sender, event?.senderFrame)) throw unauthorizedError();
       return 'update-center';
     },
     handler: () => { centerWindow.close(); },
