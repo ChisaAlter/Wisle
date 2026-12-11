@@ -1,8 +1,9 @@
 'use strict';
 
-const { app, ipcMain, safeStorage, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
+const { app, ipcMain, session, shell, nativeTheme, systemPreferences } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
+const { startLoginShellEnvironmentProbe } = require('../shared/login-shell-environment');
 const { detectGpuTier } = require('./gpu-tier');
 const {
   getMainWindow,
@@ -19,8 +20,16 @@ const {
   openHarnessSession,
   setRenderHintsSource,
 } = require('./window');
+const { onHarnessViewEvent, onThemeChange } = require('./window-registry');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
-const { migrateMacosKeychainSecrets } = require('./macos-keychain-migration');
+const {
+  runStartupKeychainMigration,
+  offerTrustSealRecovery,
+  installDesktopCloudRuntime,
+  startDesktopCloudRuntime,
+  resolveDesktopCloudCredentials,
+  readDesktopCloudStatus,
+} = require('./app-ready-cloud');
 const { loadConfig, saveConfig, publicConfig, hasStoredWorkspace } = require('./config');
 const {
   DESKTOP_PET_FEATURE,
@@ -66,6 +75,24 @@ const yieldTurn = () => {
 /** @param {string} workspace */
 function persistInitialWorkspace(workspace) {
   if (!hasStoredWorkspace(workspace)) saveConfig({ workspace });
+}
+
+/**
+ * Bind browser guests to the current and future harness views.
+ * @param {() => any} getBrowserGuests
+ * @param {() => any} getShortcutService
+ */
+function subscribeBrowserGuests(getBrowserGuests, getShortcutService) {
+  const bind = (/** @type {any} */ view, /** @type {any} */ win) => {
+    getBrowserGuests()?.bind(
+      view.webContents,
+      win,
+      (/** @type {any} */ guest, /** @type {any} */ name) => getShortcutService()?.attachGuest(guest, name),
+    );
+  };
+  onHarnessViewEvent('created', bind);
+  const existingView = getHarnessView();
+  if (existingView) bind(existingView, getMainWindow());
 }
 const listInstalledPlugins = () => require('./plugins').listInstalledPlugins();
 /** @param {any} spec @param {any} options */
@@ -144,85 +171,6 @@ function installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow }) {
 }
 
 /**
- * Run macOS legacy Keychain migration at startup and log non-trivial outcomes.
- * @param {import('./dsh').DshManager} dsh
- */
-function runStartupKeychainMigration(dsh) {
-  const result = migrateMacosKeychainSecrets({
-    userDataDir: app.getPath('userData'),
-    safeStorage,
-    log: (/** @type {string} */ line) => dsh.log(line, 'app'),
-  });
-  if (['migrated', 'partial', 'denied', 'failed'].includes(result.status)) {
-    dsh.log(`[macos-keychain-migration] status=${result.status} migrated=${result.migratedFiles.join(',') || 'none'} failed=${result.failedFiles.join(',') || 'none'}`, 'app');
-  }
-  return result;
-}
-
-/**
- * When `device-trust.json.seal` cannot be migrated on macOS, offer the native
- * resetAfterTamper confirmation so the user can exit `lockedToEnforce`.
- * @param {import('./app-shell-state').ShellState} state
- * @param {import('./dsh').DshManager} dsh
- * @param {{ trustSealMigrationFailed?: boolean }} migration
- */
-function offerTrustSealRecovery(state, dsh, migration) {
-  if (!migration.trustSealMigrationFailed || !state.cloudRuntime?.deviceTrust?.load().lockedToEnforce) return;
-  void state.cloudRuntime.resetTrustAfterTamper({ reason: 'macos-rebrand-key-mismatch' }).catch((/** @type {any} */ error) => {
-    if (error?.code !== 'NATIVE_CONFIRMATION_REQUIRED') {
-      dsh.log(`重置设备信任密封失败：${error?.message || String(error)}`, 'error');
-    }
-  });
-}
-
-/**
- * Create main-package Wisle Cloud runtime and bind graceful shutdown on quit commit.
- * @param {import('./app-shell-state').ShellState} state
- * @param {import('./dsh').DshManager} dsh
- * @param {{ taskProtection: any, presentNativeMessageBox?: (options: Record<string, any>) => Promise<any>, deepLinks?: any }} deps
- */
-function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks }) {
-  const { createCloudRuntime } = require('./cloud/cloud-runtime');
-  state.cloudRuntime = createCloudRuntime({
-    userDataDir: app.getPath('userData'),
-    clientVersion: currentVersion(),
-    presentNativeMessageBox,
-    getAllowedProxyOrigin: () => getHarnessOrigin() || null,
-    isLauncherPackage,
-    deepLinkCoordinator: deepLinks,
-    log: (/** @type {string} */ line) => dsh.log(line, 'app'),
-  });
-  const onSystemResume = () => {
-    void state.cloudRuntime?.handleSystemResume?.().catch((/** @type {any} */ error) => {
-      dsh.log(`云账号休眠唤醒恢复失败：${error?.message || String(error)}`, 'app');
-    });
-  };
-  if (powerMonitor && typeof powerMonitor.on === 'function') {
-    powerMonitor.on('resume', onSystemResume);
-    powerMonitor.on('unlock-screen', onSystemResume);
-  }
-  taskProtection.onCommitCleanup(() => {
-    if (powerMonitor && typeof powerMonitor.removeListener === 'function') {
-      powerMonitor.removeListener('resume', onSystemResume);
-      powerMonitor.removeListener('unlock-screen', onSystemResume);
-    }
-    return state.cloudRuntime?.stop();
-  });
-}
-
-/**
- * Start Wisle Cloud runtime asynchronously after the startup windows prepare.
- * @param {import('./app-shell-state').ShellState} state
- * @param {import('./dsh').DshManager} dsh
- */
-function startDesktopCloudRuntime(state, dsh) {
-  if (!state.cloudRuntime || typeof state.cloudRuntime.start !== 'function') return;
-  void state.cloudRuntime.start().catch((/** @type {any} */ error) => {
-    dsh.log(`云账号运行时启动失败：${error?.message || String(error)}`, 'error');
-  });
-}
-
-/**
  * @param {import('./app-shell-state').ShellState} state
  * @param {import('./dsh').DshManager} dsh
  * @param {any} taskProtection
@@ -291,6 +239,8 @@ function installPluginQuiesceHandler(dsh, taskProtection) {
  * @param {any} deps.updateCenterWindow
  * @param {any} deps.updateReadyAttention
  * @param {any} [deps.shellOverlays]
+ * @param {(parentWindow: any, options: Record<string, any>) => Promise<any>} [deps.confirmDialog]
+ * @param {() => any} [deps.firstVisibleWindow]
  * @param {(request: Record<string, any>) => Promise<any>} deps.confirmModelAction
  * @param {(request: Record<string, any>) => Promise<{ ok: boolean }>} deps.showDesktopSecret
  * @param {(options: Record<string, any>) => Promise<any>} [deps.presentNativeMessageBox]
@@ -322,6 +272,8 @@ async function runAppReady({
   updateCenterWindow,
   updateReadyAttention,
   shellOverlays,
+  confirmDialog,
+  firstVisibleWindow,
   confirmModelAction,
   showDesktopSecret,
   presentNativeMessageBox,
@@ -353,8 +305,21 @@ async function runAppReady({
 
   dsh.log(`Harness 家目录 ${desktopHome}`, 'app');
   const keychainMigration = runStartupKeychainMigration(dsh);
+  const loginShellAbort = new AbortController();
+  app.once('will-quit', () => { loginShellAbort.abort(); });
+  void startLoginShellEnvironmentProbe({
+    baseEnv: process.env,
+    options: { signal: loginShellAbort.signal },
+    onFailure: (failure) => {
+      dsh.log(`desktop login shell: ${failure.shell} failed (${failure.reason})`, 'app');
+    },
+  });
   const config = loadConfig();
   configureDesktopPet({ loadConfig, saveConfig, currentTheme });
+  onHarnessViewEvent('hide', (/** @type {any} */ win) => getDesktopPet()?.hide(win));
+  onHarnessViewEvent('layout', (/** @type {any} */ win) => getDesktopPet()?.layout(win));
+  onHarnessViewEvent('show', (/** @type {any} */ win) => getDesktopPet()?.show(win));
+  onThemeChange((/** @type {any} */ theme) => getDesktopPet()?.setTheme(theme));
   // Profile/config mutations must refuse BEFORE writing while a blocked
   // import journal persists — the same persistent verdict every other
   // write boundary honors, applied here because profile-ops owns no
@@ -545,10 +510,25 @@ async function runAppReady({
     });
 
   await yieldTurn();
+  const { installDesktopCommandManager } = require('./command-management');
+  const { commandManager, menuCommandProps, trayCommandProps } = installDesktopCommandManager({
+    app,
+    state,
+    loadConfig,
+    confirmDialog,
+    firstVisibleWindow,
+    presentNativeMessageBox,
+    ignoreFailure,
+  });
   if (!isLauncherPackage()) {
     const { createDesktopUpdateCenter } = require('./update-center');
     state.updateCenter = createDesktopUpdateCenter(/** @type {any} */ ({
-      app, loadConfig, saveConfig, taskProtection, log: (/** @type {string} */ line) => dsh.log(line, 'app'),
+      app,
+      loadConfig,
+      saveConfig,
+      taskProtection,
+      beforeInstall: () => commandManager.idle(),
+      log: (/** @type {string} */ line) => dsh.log(line, 'app'),
     }));
     installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks });
     offerTrustSealRecovery(state, dsh, keychainMigration);
@@ -599,6 +579,7 @@ async function runAppReady({
   });
   const existingView = getHarnessView();
   if (existingView) getShortcutService().attach(existingView);
+  onHarnessViewEvent('created', (/** @type {any} */ view) => getShortcutService()?.attach(view));
   const { buildMenu } = require('./menu');
   const rebuildMenu = () => buildMenu({
     onOpenWorkspace: () => ignoreFailure(pickWorkspace()),
@@ -606,6 +587,7 @@ async function runAppReady({
     onRestart: () => ignoreFailure(restartWithCleanup()),
     onReload: () => ignoreFailure(reloadWithCleanup()),
     onOpenBgDesktop: openBgDesktopPanel,
+    ...menuCommandProps(),
     shortcuts: getShortcutService(),
   });
   rebuildMenu();
@@ -615,6 +597,7 @@ async function runAppReady({
     onShow: showForeground,
     onOpenLauncher: () => ignoreFailure(openLauncher()),
     onBgDesktop: openBgDesktopPanel,
+    ...trayCommandProps,
     ...(state.updateCenter ? {
       updateLabel: () => {
         const view = state.updateCenter.snapshot();
@@ -691,12 +674,13 @@ async function runAppReady({
   // Sidebar browser guests (upstream webview model): lease-checked
   // will-attach-webview, per-workspace locked-down partitions, Host origin
   // unreachable from guests.
-  const { BrowserGuests, installBrowserGuests } = require('./browser-guests');
+  const { BrowserGuests, installBrowserGuests, getBrowserGuests } = require('./browser-guests');
   installBrowserGuests(new BrowserGuests(() => getHarnessOrigin()), {
     ipcMain,
     getView: () => getHarnessView(),
     getOrigin: () => getHarnessOrigin(),
   });
+  subscribeBrowserGuests(getBrowserGuests, getShortcutService);
 
   // Embedded Platform documents (usage/top-up): an isolated WebContentsView
   // child with account-scoped partitions and main-owned credential header
@@ -768,31 +752,6 @@ async function runAppReady({
   } finally {
     state.backgroundStartup = false;
   }
-}
-
-/**
- * Lazily forward Mode A host credential resolution to `state.cloudRuntime`.
- * @param {any} state
- * @param {any} payload
- */
-async function resolveDesktopCloudCredentials(state, payload) {
-  const runtime = state?.cloudRuntime;
-  if (!runtime || typeof runtime.handleDesktopCredentialRequest !== 'function') {
-    return { ok: true, hit: false };
-  }
-  return await runtime.handleDesktopCredentialRequest(payload);
-}
-
-/**
- * Lazily read current Wisle Cloud sign-in/space/device status from `state.cloudRuntime`.
- * @param {any} state
- */
-function readDesktopCloudStatus(state) {
-  const runtime = state?.cloudRuntime;
-  if (!runtime || typeof runtime.getDesktopCloudStatus !== 'function') {
-    return { ok: true, signedIn: false, serverOrigin: null, activeSpaceId: null, deviceId: null };
-  }
-  return runtime.getDesktopCloudStatus();
 }
 
 module.exports = { runAppReady };

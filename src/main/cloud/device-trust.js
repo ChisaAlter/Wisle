@@ -14,11 +14,11 @@
  */
 
 const crypto = require('node:crypto');
-const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWriteFileSync, renameWithRetrySync, safeRemoveSync } = require('../../shared/fs-safe');
 const { constantTimeEqual } = require('../../shared/secret');
 const { loadWorkspaceAuthority } = require('../workspace-authority');
+const { verifyRequestPackPaths } = require('./handoff-git');
 const {
   DEFAULT_ENVELOPE_SCHEME,
   assertRegularWriteTarget,
@@ -159,21 +159,22 @@ function trimmedString(value) {
  * @param {ReturnType<typeof loadWorkspaceAuthority>} authority
  * @param {Record<string, unknown>} request
  * @param {PermissionTier} tier
- * @returns {{ ok: true, relativePath: string } | { ok: false, reason: string }}
+ * @returns {{ ok: true, relativePath: string, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, reason: string }}
  */
 function verifyRequestWorkspacePath(authority, request, tier) {
   const method = String(request.method || '');
   const reqPath = trimmedString(request.path);
   const reqCwd = trimmedString(request.cwd);
   const reqRel = trimmedString(request.relativePath);
-  if (method === 'drive_status') return { ok: true, relativePath: '.' };
+  const packCandidates = [trimmedString(request.packPath), trimmedString(request.packOutPath)].filter(Boolean);
+  if (method === 'drive_status') return { ok: true, relativePath: '.', packRelativePaths: [], packPathOutsideCwd: false };
   if (method === 'folder_browse') {
     return reqPath && isSensitiveUserCredentialPath(reqPath)
       ? { ok: false, reason: 'sensitive-path-blocked' }
-      : { ok: true, relativePath: '.' };
+      : { ok: true, relativePath: '.', packRelativePaths: [], packPathOutsideCwd: false };
   }
   if (!requiresWorkspaceScope(method) && !reqCwd && !reqPath) {
-    return { ok: true, relativePath: '.' };
+    return { ok: true, relativePath: '.', packRelativePaths: [], packPathOutsideCwd: false };
   }
   if (!reqCwd) {
     if (reqPath && tier === 'read-only' && isSensitiveUserCredentialPath(reqPath)) {
@@ -183,12 +184,24 @@ function verifyRequestWorkspacePath(authority, request, tier) {
   }
   const authorizedCwd = authority.resolveAuthorizedCwd(reqCwd);
   if (!authorizedCwd) return { ok: false, reason: 'workspace-unauthorized' };
+  let rel = '.';
   const candidateRel = reqRel || reqPath;
-  if (!candidateRel) return { ok: true, relativePath: '.' };
-  const resolvedInside = authority.resolveInside(authorizedCwd, candidateRel);
-  if (!resolvedInside) return { ok: false, reason: 'path-escape-blocked' };
-  const rel = path.relative(authorizedCwd, resolvedInside).replaceAll('\\', '/') || '.';
-  return { ok: true, relativePath: rel };
+  if (candidateRel) {
+    const resolvedInside = authority.resolveInside(authorizedCwd, candidateRel);
+    if (!resolvedInside) return { ok: false, reason: 'path-escape-blocked' };
+    rel = path.relative(authorizedCwd, resolvedInside).replaceAll('\\', '/') || '.';
+  }
+  if (packCandidates.length === 0) {
+    return { ok: true, relativePath: rel, packRelativePaths: [], packPathOutsideCwd: false };
+  }
+  const packCheck = verifyRequestPackPaths(authority.authorizedRoots(), authorizedCwd, packCandidates);
+  if (!packCheck.ok) return packCheck;
+  return {
+    ok: true,
+    relativePath: rel,
+    packRelativePaths: packCheck.packRelativePaths,
+    packPathOutsideCwd: packCheck.packPathOutsideCwd,
+  };
 }
 
 /**
@@ -613,6 +626,8 @@ function createDeviceTrustManager(options) {
    *   cwd?: string,
    *   path?: string,
    *   relativePath?: string,
+   *   packPath?: string,
+   *   packOutPath?: string,
    *   logicalRepoKey?: string,
    *   command?: string,
    * }} request
@@ -692,6 +707,8 @@ function createDeviceTrustManager(options) {
           deviceId: request.deviceId,
           logicalRepoKey: request.logicalRepoKey,
           relativePath: pathCheck.relativePath,
+          packRelativePaths: pathCheck.packRelativePaths,
+          packPathOutsideCwd: pathCheck.packPathOutsideCwd,
           command: request.command,
         },
         tier,
