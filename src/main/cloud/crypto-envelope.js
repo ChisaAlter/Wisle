@@ -9,6 +9,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { isLocalOrPrivateHost } = require('../../shared/cloud-validation.mjs');
 
 const DEFAULT_ENVELOPE_SCHEME = 'dpapi-safeStorage-v1';
 
@@ -270,6 +271,8 @@ function assertRegularWriteTarget(filePath) {
 
 /**
  * Normalize an HTTP/HTTPS server origin (scheme + host + optional non-default port).
+ * Rejects embedded credentials, unspecified bind addresses (`0.0.0.0`, `::`), and
+ * cleartext `http:` origins for public (non-loopback, non-private) hosts.
  * @param {unknown} rawOrigin
  * @returns {string}
  */
@@ -288,6 +291,15 @@ function normalizeServerOrigin(rawOrigin) {
   }
   if (!parsed.origin || parsed.origin === 'null') {
     throw createCloudError('VALIDATION_ERROR', `Invalid serverOrigin origin: ${rawOrigin}`);
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw createCloudError('VALIDATION_ERROR', 'serverOrigin must not contain embedded credentials');
+  }
+  if (parsed.hostname === '0.0.0.0' || parsed.hostname === '::' || parsed.hostname === '[::]') {
+    throw createCloudError('VALIDATION_ERROR', 'serverOrigin cannot use an unspecified bind address');
+  }
+  if (parsed.protocol === 'http:' && !isLocalOrPrivateHost(parsed.hostname)) {
+    throw createCloudError('VALIDATION_ERROR', 'Public serverOrigin must use HTTPS');
   }
   return parsed.origin;
 }
@@ -332,6 +344,7 @@ module.exports = {
   statFileFingerprintSync,
   readFileNoFollowSync,
   assertRegularWriteTarget,
+  isLocalOrPrivateHost,
   normalizeServerOrigin,
   normalizeNonEmptyId,
   sha256Base64Url,
