@@ -68,8 +68,67 @@ test('reconcileChildren replaces, reorders and drops stale nodes', () => {
   assert.deepEqual(parent.children.map((node) => node.id), ['d', 'a', 'c']);
 });
 
+test('reconcileChildren drops leading nodes without moving surviving nodes', () => {
+  const a = { id: 'a' };
+  const b = { id: 'b' };
+  const c = { id: 'c' };
+  const d = { id: 'd' };
+  const parent = fakeParent([a, b, c]);
+  reconcileChildren(parent, [b, c, d]);
+  assert.deepEqual(parent.children.map((node) => node.id), ['b', 'c', 'd']);
+  assert.deepEqual(parent.moves, ['d']);
+});
+
 test('rowSignature collapses inline image payloads', () => {
   const big = 'A'.repeat(5000);
   assert.ok(rowSignature({ images: [{ data: big }] }).length < 200);
   assert.notEqual(rowSignature({ images: [{ data: `${big}B` }] }), rowSignature({ images: [{ data: `${big}C` }] }));
+});
+
+test('rowSignature avoids JSON.stringify serialization on historical and streaming rows', () => {
+  const originalStringify = JSON.stringify;
+  let calls = 0;
+  JSON.stringify = (...args) => {
+    calls += 1;
+    return originalStringify(...args);
+  };
+  try {
+    const list = createKeyedList();
+    const rows = [
+      { id: 'u1', role: 'user', text: 'hello', images: [{ mediaType: 'image/png', data: 'X'.repeat(4000) }] },
+      { id: 'a1', role: 'assistant', text: 'world '.repeat(50), running: true },
+      {
+        id: 'tp1',
+        role: 'turn-process',
+        toolCalls: 1,
+        subagents: 0,
+        messages: 0,
+        rows: [{ id: 'c1', role: 'tool', text: 'read', call: { callId: 'c1', name: 'read', argsRaw: '{"path":"a"}', result: { isError: false, content: [{ type: 'text', text: 'ok' }] } } }],
+      },
+    ];
+    list.nodes(rows, { key: (r) => `${r.role}:${r.id}`, build: (r) => ({ id: r.id }) });
+    list.nodes(rows, { key: (r) => `${r.role}:${r.id}`, build: (r) => ({ id: r.id }) });
+    assert.equal(calls, 0);
+  } finally {
+    JSON.stringify = originalStringify;
+  }
+});
+
+test('createKeyedList patches changed rows in place when patch callback is provided', () => {
+  const list = createKeyedList();
+  let builds = 0;
+  let patches = 0;
+  const build = (row) => ({ id: row.id, text: row.text, build: ++builds });
+  const patch = (node, row) => {
+    patches += 1;
+    node.text = row.text;
+    return node;
+  };
+  const first = list.nodes([{ id: 'a', text: '1' }, { id: 'b', text: '2' }], { key: (r) => r.id, build, patch });
+  const second = list.nodes([{ id: 'a', text: '1' }, { id: 'b', text: '2+' }], { key: (r) => r.id, build, patch });
+  assert.equal(second[0], first[0]);
+  assert.equal(second[1], first[1]);
+  assert.equal(second[1].text, '2+');
+  assert.equal(builds, 2);
+  assert.equal(patches, 1);
 });
