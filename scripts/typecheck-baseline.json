@@ -4521,8 +4521,8 @@
     },
     "src/main/desktop-pet.js": {
       "TS2339": {
-        "Property 'BrowserView' does not exist on type '{}'.": 1,
         "Property 'Menu' does not exist on type '{}'.": 1,
+        "Property 'WebContentsView' does not exist on type '{}'.": 1,
         "Property 'code' does not exist on type 'Error'.": 1,
         "Property 'currentTheme' does not exist on type '{}'.": 1,
         "Property 'deltaX' does not exist on type '{}'.": 1,
@@ -4584,15 +4584,6 @@
       },
       "TS7034": {
         "Variable 'dispatchRefusal' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      }
-    },
-    "src/main/dsh-project-desktop.js": {
-      "TS2339": {
-        "Property 'projectEnabled' does not exist on type '{}'.": 1
-      },
-      "TS7006": {
-        "Parameter 'harnessRoot' implicitly has an 'any' type.": 1,
-        "Parameter 'manifest' implicitly has an 'any' type.": 1
       }
     },
     "src/main/dsh.js": {
@@ -6058,7 +6049,6 @@
         "Type '(previewIds: Set<string>, singletons: Set<string>, generation: number) => Promise<void>' is not assignable to type '() => Promise<void>'.": 1
       },
       "TS2339": {
-        "Property 'code' does not exist on type 'Error'.": 2,
         "Property 'id' does not exist on type '{ ok: boolean; message: string; } | { ok: boolean; id: `${string}-${string}-${string}-${string}-${string}`; url: string; }'.": 2
       },
       "TS2554": {
@@ -6086,7 +6076,7 @@
         "Parameter 'sender' implicitly has an 'any' type.": 2,
         "Parameter 'theme' implicitly has an 'any' type.": 1,
         "Parameter 'url' implicitly has an 'any' type.": 1,
-        "Parameter 'work' implicitly has an 'any' type.": 2
+        "Parameter 'work' implicitly has an 'any' type.": 1
       },
       "TS7034": {
         "Variable 'boundHost' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -6233,7 +6223,6 @@
       },
       "TS2339": {
         "Property 'authorize' does not exist on type '{}'.": 2,
-        "Property 'code' does not exist on type 'Error'.": 2,
         "Property 'message' does not exist on type '{}'.": 4
       },
       "TS2345": {
@@ -7208,7 +7197,6 @@
       "TS7006": {
         "Parameter 'line' implicitly has an 'any' type.": 1,
         "Parameter 'recoveryStatus' implicitly has an 'any' type.": 1,
-        "Parameter 'runtimeFailure' implicitly has an 'any' type.": 1,
         "Parameter 'state' implicitly has an 'any' type.": 1
       },
       "TS7017": {
@@ -7224,7 +7212,7 @@
         "'cancelRestartEl' is possibly 'null'.": 10,
         "'failureEl' is possibly 'null'.": 2,
         "'logCountEl' is possibly 'null'.": 1,
-        "'logEl' is possibly 'null'.": 8,
+        "'logEl' is possibly 'null'.": 7,
         "'openLauncherEl' is possibly 'null'.": 7,
         "'saveLogEl' is possibly 'null'.": 6,
         "'statusEl' is possibly 'null'.": 4,
@@ -7235,7 +7223,6 @@
         "Property 'disabled' does not exist on type 'HTMLElement'.": 7,
         "Property 'shell' does not exist on type 'Window & typeof globalThis'.": 2,
         "Property 'shellFeedback' does not exist on type 'Window & typeof globalThis'.": 5,
-        "Property 'test' does not exist on type 'string | RegExp'.": 1,
         "Property 'watchShellTheme' does not exist on type 'Window & typeof globalThis'.": 2
       },
       "TS2345": {
@@ -7243,9 +7230,7 @@
         "Argument of type 'HTMLElement | null' is not assignable to parameter of type 'string | Node'.": 1
       },
       "TS7005": {
-        "Variable 'countdownTimer' implicitly has an 'any' type.": 1,
-        "Variable 'latestSnapshot' implicitly has an 'any' type.": 5,
-        "Variable 'pluginBoot' implicitly has an 'any' type.": 1
+        "Variable 'countdownTimer' implicitly has an 'any' type.": 1
       },
       "TS7006": {
         "Parameter 'body' implicitly has an 'any' type.": 1,
@@ -7264,12 +7249,7 @@
         "Rest parameter 'args' implicitly has an 'any[]' type.": 1
       },
       "TS7034": {
-        "Variable 'countdownTimer' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'latestSnapshot' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'pluginBoot' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ idle: string; starting: string; ready: string; stopping: string; error: string; }'.": 2
+        "Variable 'countdownTimer' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
     "src/renderer/button-feedback.child.cjs": {
@@ -8649,11 +8629,10 @@
         "Parameter 'id' implicitly has an 'any' type.": 2,
         "Parameter 'ms' implicitly has an 'any' type.": 1,
         "Parameter 'route' implicitly has an 'any' type.": 1,
-        "Parameter 'seconds' implicitly has an 'any' type.": 1,
         "Parameter 'state' implicitly has an 'any' type.": 1,
         "Parameter 'theme' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 1,
-        "Parameter 'view' implicitly has an 'any' type.": 2
+        "Parameter 'view' implicitly has an 'any' type.": 1
       }
     },
     "src/renderer/update-dialog.js": {

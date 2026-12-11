@@ -332,6 +332,101 @@ function syncPluginToolEffects(pluginId) {
   return { ok: true, info: getPluginCapabilityInfo(id) };
 }
 
+/**
+ * Register plugin capability, local sideloading, and reload IPC channels.
+ * @param {{
+ *   handle: (channel: string, listener: (...args: any[]) => any) => void,
+ *   loadConfig: () => Record<string, any>,
+ *   getMainWindow: () => any,
+ *   dialog: { showOpenDialog: (win: any, options: Record<string, any>) => Promise<{ canceled?: boolean, filePaths?: string[] }> },
+ *   sendPluginProgress: (event: any, payload: any) => void,
+ *   finalizeProfileWrite: (...args: any[]) => Promise<any>,
+ *   restartAfterProfileWrite: (...args: any[]) => Promise<any>,
+ *   startHarness: any,
+ *   harness: any,
+ *   harnessDownAfterAdd: string,
+ *   harnessDownAfterUpdate: string,
+ * }} deps
+ */
+function registerPluginCapabilityIpc({
+  handle,
+  loadConfig,
+  getMainWindow,
+  dialog,
+  sendPluginProgress,
+  finalizeProfileWrite,
+  restartAfterProfileWrite,
+  startHarness,
+  harness,
+  harnessDownAfterAdd,
+  harnessDownAfterUpdate,
+}) {
+  handle('shell:reload-harness', async (/** @type {any} */ event, /** @type {Record<string, any>} */ options = {}) => (
+    restartAfterProfileWrite(
+      event,
+      { ok: true },
+      startHarness,
+      harnessDownAfterUpdate,
+      harness,
+      options?.clearPluginSkip === true,
+    )
+  ));
+
+  handle('shell:reload-plugin', async (/** @type {any} */ _event, /** @type {any} */ packageName) => {
+    const name = typeof packageName === 'string' ? packageName.trim() : '';
+    if (!name) return { ok: false, error: '缺少插件包名' };
+    const result = syncPluginToolEffects(name);
+    return {
+      ok: result.ok,
+      pluginId: name,
+      info: result.info,
+      ...(result.error ? { error: result.error } : {}),
+    };
+  });
+
+  handle('shell:pick-local-plugin-dir', async () => {
+    const config = loadConfig();
+    if (config.developerMode !== true) {
+      return { ok: false, canceled: true, error: '请先开启开发者模式' };
+    }
+    const win = getMainWindow();
+    const picked = await dialog.showOpenDialog(win || undefined, {
+      title: '选择本地插件目录',
+      properties: ['openDirectory'],
+    });
+    if (picked.canceled || !Array.isArray(picked.filePaths) || !picked.filePaths[0]) {
+      return { ok: true, canceled: true, path: '' };
+    }
+    return { ok: true, canceled: false, path: picked.filePaths[0] };
+  });
+
+  handle('shell:sideload-local-plugin', async (/** @type {any} */ event, /** @type {any} */ dirPath, /** @type {Record<string, any>} */ options = {}) => {
+    const config = loadConfig();
+    if (config.developerMode !== true) {
+      return { ok: false, error: '仅在开启开发者模式后允许侧载本地插件目录' };
+    }
+    const result = await require('./marketplace-install').sideloadLocalPlugin(dirPath, {
+      developerMode: true,
+      allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
+      onProgress: (/** @type {any} */ payload) => sendPluginProgress(event, payload),
+    });
+    if (result?.ok === true && result.pluginId && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object') {
+      setPluginCapabilities(result.pluginId, options.grantedCapabilities);
+    }
+    return finalizeProfileWrite(event, result, options, startHarness, harnessDownAfterAdd);
+  });
+
+  handle('shell:get-plugin-capabilities', (/** @type {any} */ _event, /** @type {any} */ pluginId) => {
+    const name = typeof pluginId === 'string' ? pluginId.trim() : '';
+    if (!name) return { ok: false, error: '缺少插件包名' };
+    return getPluginCapabilityInfo(name);
+  });
+
+  handle('shell:set-plugin-capability', (/** @type {any} */ _event, /** @type {any} */ pluginId, /** @type {any} */ capability, /** @type {any} */ granted) => (
+    setPluginCapability(pluginId, capability, granted)
+  ));
+}
+
 module.exports = {
   setCapabilitiesStorePath,
   isCapabilityGranted,
@@ -340,5 +435,5 @@ module.exports = {
   clearPluginCapabilities,
   getPluginCapabilityInfo,
   syncAllPluginToolEffects,
-  syncPluginToolEffects,
+  registerPluginCapabilityIpc,
 };

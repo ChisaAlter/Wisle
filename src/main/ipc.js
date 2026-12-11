@@ -9,7 +9,7 @@ const {
 } = require('./config');
 const { normalizeRemotePatch } = require('./remote-patch');
 const { getMainWindow, getLauncherWindow, getHarnessWebContents, openHarnessSettings } = require('./window');
-const { applyAppTheme } = require('./chrome');
+const { applyAppTheme, applyAppLocale } = require('./chrome');
 const { currentVersion } = require('./update');
 const { registerLauncherChannels, configPayload } = require('./ipc-launcher');
 const { registerLauncherBridges } = require('../shared/launcher-bridges');
@@ -30,7 +30,7 @@ const { registerPreviewIpc } = require('./preview');
 const { registerPtyIpc } = require('./pty');
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
-const { registerIpc: registerChannel } = require('./ipc-register');
+const { registerIpc: registerChannel, ipcFailure } = require('./ipc-register');
 const { registerCloudIpc } = require('./cloud/cloud-ipc');
 const { readDeviceInfo } = require('./device-info');
 
@@ -182,6 +182,7 @@ function registerIpc({
     const next = await applyRendererConfigPatch(patch, {
       app,
       applyAppTheme,
+      applyAppLocale,
       harness,
       startHarness,
       log: (line) => dsh.log(line, 'app'),
@@ -227,23 +228,34 @@ function registerIpc({
   // boundary that acquired releases).
   const recordBootRestart = async () => {
     if (importGuard.isMaintenanceHeld()) {
-      return { ok: false, error: 'maintenance-in-progress', owner: importGuard.maintenanceOwner()?.kind };
+      return ipcFailure('maintenance-in-progress', 'maintenance-in-progress', {
+        error: 'maintenance-in-progress',
+        owner: importGuard.maintenanceOwner()?.kind,
+      });
     }
     try {
       const pending = readImportJournal(app.getPath('userData'));
       if (journalIsBlocked(pending)) {
-        return { ok: false, error: 'import-recovery-blocked', pendingTxns: pending?.pendingTxns || [] };
+        return ipcFailure('import-recovery-blocked', 'import-recovery-blocked', {
+          error: 'import-recovery-blocked',
+          pendingTxns: pending?.pendingTxns || [],
+        });
       }
     } catch {
       // An unreadable journal must fail closed — unknown transaction state
       // is not a safe restart boundary.
-      return { ok: false, error: 'import-recovery-blocked' };
+      return ipcFailure('import-recovery-blocked', 'import-recovery-blocked', {
+        error: 'import-recovery-blocked',
+      });
     }
     const acquired = importGuard.acquireMaintenance('boot-restart');
     if (!acquired) {
       // Admitted free a moment ago but lost the race — refuse rather than
       // run unowned or steal someone else's ownership.
-      return { ok: false, error: 'maintenance-in-progress', owner: importGuard.maintenanceOwner()?.kind };
+      return ipcFailure('maintenance-in-progress', 'maintenance-in-progress', {
+        error: 'maintenance-in-progress',
+        owner: importGuard.maintenanceOwner()?.kind,
+      });
     }
     try {
       return await recordLastDesktopStart(
@@ -350,7 +362,7 @@ function registerIpc({
   handle('shell:live2d-pet-settings', (_event, payload) => {
     const pet = typeof getLive2dPet === 'function' ? getLive2dPet() : null;
     if (!pet) {
-      return { ok: false, reason: 'unavailable' };
+      return ipcFailure('unavailable', 'unavailable', { reason: 'unavailable' });
     }
     const body = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (typeof body.enabled === 'boolean' && body.enabled !== pet.isEnabled()) {
@@ -364,7 +376,7 @@ function registerIpc({
 
   handle('shell:open-launcher', async (event) => {
     if (typeof onOpenLauncher !== 'function') {
-      return { ok: false, reason: 'unavailable' };
+      return ipcFailure('unavailable', 'unavailable', { reason: 'unavailable' });
     }
     // The boot page bridges startup failures to the launcher home tab, where
     // the Recovery Board owns ALL plugin-level recovery (attribution,
@@ -500,71 +512,19 @@ function registerIpc({
     });
   });
 
-  handle('shell:reload-harness', async (/** @type {any} */ event, /** @type {Record<string, any>} */ options = {}) => {
-    return restartAfterProfileWrite(
-      event,
-      { ok: true },
-      startHarness,
-      HARNESS_DOWN_AFTER_UPDATE,
-      harness,
-      options?.clearPluginSkip === true,
-    );
-  });
-
-  handle('shell:reload-plugin', async (/** @type {any} */ _event, /** @type {any} */ packageName) => {
-    const name = typeof packageName === 'string' ? packageName.trim() : '';
-    if (!name) return { ok: false, error: '缺少插件包名' };
-    const { syncPluginToolEffects } = require('./plugin-capabilities');
-    const result = syncPluginToolEffects(name);
-    return {
-      ok: result.ok,
-      pluginId: name,
-      info: result.info,
-      ...(result.error ? { error: result.error } : {}),
-    };
-  });
-
-  handle('shell:pick-local-plugin-dir', async () => {
-    const config = loadConfig();
-    if (config.developerMode !== true) {
-      return { ok: false, canceled: true, error: '请先开启开发者模式' };
-    }
-    const win = getMainWindow();
-    const picked = await dialog.showOpenDialog(win || undefined, {
-      title: '选择本地插件目录',
-      properties: ['openDirectory'],
-    });
-    if (picked.canceled || !Array.isArray(picked.filePaths) || !picked.filePaths[0]) {
-      return { ok: true, canceled: true, path: '' };
-    }
-    return { ok: true, canceled: false, path: picked.filePaths[0] };
-  });
-
-  handle('shell:sideload-local-plugin', async (/** @type {any} */ event, /** @type {any} */ dirPath, /** @type {Record<string, any>} */ options = {}) => {
-    const config = loadConfig();
-    if (config.developerMode !== true) {
-      return { ok: false, error: '仅在开启开发者模式后允许侧载本地插件目录' };
-    }
-    const result = await require('./marketplace-install').sideloadLocalPlugin(dirPath, {
-      developerMode: true,
-      allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
-      onProgress: (/** @type {any} */ payload) => sendPluginProgress(event, payload),
-    });
-    if (result?.ok === true && result.pluginId && options?.grantedCapabilities && typeof options.grantedCapabilities === 'object') {
-      const { setPluginCapabilities } = require('./plugin-capabilities');
-      setPluginCapabilities(result.pluginId, options.grantedCapabilities);
-    }
-    return finalizeProfileWrite(event, result, options, startHarness, HARNESS_DOWN_AFTER_ADD);
-  });
-
-  handle('shell:get-plugin-capabilities', (/** @type {any} */ _event, /** @type {any} */ pluginId) => {
-    const name = typeof pluginId === 'string' ? pluginId.trim() : '';
-    if (!name) return { ok: false, error: '缺少插件包名' };
-    return require('./plugin-capabilities').getPluginCapabilityInfo(name);
-  });
-
-  handle('shell:set-plugin-capability', (/** @type {any} */ _event, /** @type {any} */ pluginId, /** @type {any} */ capability, /** @type {any} */ granted) => {
-    return require('./plugin-capabilities').setPluginCapability(pluginId, capability, granted);
+  const { registerPluginCapabilityIpc } = require('./plugin-capabilities');
+  registerPluginCapabilityIpc({
+    handle,
+    loadConfig,
+    getMainWindow,
+    dialog,
+    sendPluginProgress,
+    finalizeProfileWrite,
+    restartAfterProfileWrite,
+    startHarness,
+    harness,
+    harnessDownAfterAdd: HARNESS_DOWN_AFTER_ADD,
+    harnessDownAfterUpdate: HARNESS_DOWN_AFTER_UPDATE,
   });
   // Every shell:git-* listener is guarded: a thrown handler error resolves to
   // the channel's failure payload instead of rejecting the renderer invoke,

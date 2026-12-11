@@ -2,27 +2,52 @@
 
 const LOG_ERROR_PATTERN = /ERR_[A-Z0-9_]+|Cannot find (?:package|module)|Error \[|plugin tree failed to load|cannot get property|cannot resolve profile bundle/;
 
-function skipStartingCopy() {
+const bootRecoveryI18n = (typeof module === 'object' && module.exports)
+  ? require('../shared/shell-i18n')
+  : null;
+
+/**
+ * @param {string} key
+ * @param {unknown} [locale]
+ * @returns {string}
+ */
+function brText(key, locale) {
+  const i18n = bootRecoveryI18n || (/** @type {any} */ (globalThis)).shellI18n;
+  if (i18n && typeof i18n.t === 'function') {
+    return i18n.t(key, undefined, locale);
+  }
+  return key;
+}
+
+/** @param {unknown} [locale] */
+function skipStartingCopy(locale) {
   return {
-    status: '正在以官方组合启动',
-    hint: '第三方插件导致上次启动失败，已暂时跳过',
+    status: brText('boot.status.skipStarting', locale),
+    hint: brText('boot.hint.skipStarting', locale),
   };
 }
 
-function startupErrorLabel() {
-  return '桌面端启动失败';
+/** @param {unknown} [locale] */
+function startupErrorLabel(locale) {
+  return brText('boot.status.startupError', locale);
 }
 
-function retryActionLabel(runtimeFailure) {
-  return runtimeFailure ? '立即重启' : '重试';
+/**
+ * @param {boolean} runtimeFailure
+ * @param {unknown} [locale]
+ */
+function retryActionLabel(runtimeFailure, locale) {
+  return brText(runtimeFailure ? 'boot.action.restartNow' : 'boot.action.retry', locale);
 }
 
-function downloadLogLabel() {
-  return '下载日志';
+/** @param {unknown} [locale] */
+function downloadLogLabel(locale) {
+  return brText('boot.action.saveLog', locale);
 }
 
-function openLauncherLabel() {
-  return '回启动器排查';
+/** @param {unknown} [locale] */
+function openLauncherLabel(locale) {
+  return brText('boot.action.openLauncher', locale);
 }
 
 /**
