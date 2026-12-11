@@ -513,7 +513,7 @@ test('feedback.js reschedules placement on document scroll events', () => {
 
 test('feedback.js exposes announce(message, options) backed by persistent polite/assertive live regions', () => {
   const liveAnnouncerSrc = fs.readFileSync(path.join(__dirname, '../shared/live-announcer.js'), 'utf8');
-  const doc = kit.createLauncherDocument();
+  const doc = createLauncherDocument();
   const win = {
     innerWidth: 1000,
     innerHeight: 700,
