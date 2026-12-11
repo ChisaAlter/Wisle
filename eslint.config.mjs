@@ -308,7 +308,6 @@ export default [
       'src/shared/release-notes.js',
       'src/shared/shell-i18n.js',
       'src/shared/status-indicator.js',
-      'scripts/c-acceptance/*.mjs',
       'scripts/run-whale-big-fish-qa.mjs',
       'scripts/whale-ui-contrast/audit-page.cjs',
       'tools/desktop-qa/**/*.js',
