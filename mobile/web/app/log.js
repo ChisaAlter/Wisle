@@ -10,16 +10,20 @@ import { hostCall } from '../host/backend.js';
 import { hostHistoryPage, mergeOlderHistory } from '../host/history.js?v=20261028-mobile';
 import { responseForAction, genericResponse } from '../chisacode/approvals.js';
 import { operationError, setToast, showBanner, updateDocumentTitle } from './chrome.js?v=20261117-app-split';
-import { renderSlashPop } from './composer.js?v=20261117-app-split';
 import { approval, approvalActions, approvalCommand, approvalTitle, blankEl, composer, el, jumpBottom, logEl, logList, readonlyNote, state, store } from './context.js?v=20261117-app-split';
-import { openSession, renderDrawer } from './drawer.js?v=20261117-app-split';
-import { currentReadOnlyReason, syncApprovalInboxButton } from './header.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { logRowNode, outboxNode, patchLogRowNode, queuePanelNode } from './log-rows.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
-import { historyRequest } from './new-session.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { renderBlankHero } from './session.js?v=20261117-app-split';
-import { answerLegacyApproval, respondToPendingApproval } from './session-actions.js?v=20261117-app-split';
+import { currentReadOnlyReason, historyRequest } from './selectors.js?v=20261117-app-split';
+
+const renderSlashPop = () => emit(AppEvents.RENDER_SLASH_POP);
+const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const renderDrawer = () => emit(AppEvents.RENDER_DRAWER);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const renderBlankHero = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_BLANK_HERO, opts);
+const syncApprovalInboxButton = () => emit(AppEvents.HEADER_SYNC_APPROVAL_INBOX);
+const answerLegacyApproval = (/** @type {any} */ outcome = undefined, /** @type {any} */ expected = undefined) => invoke(AppCommands.SESSION_ANSWER_LEGACY_APPROVAL, outcome, expected);
+const respondToPendingApproval = (/** @type {any} */ pending = undefined, /** @type {any} */ reply = undefined) => invoke(AppCommands.SESSION_RESPOND_APPROVAL, pending, reply);
 
 const eventFolder = createEventFolder();
 const virtualList = createVirtualList();
