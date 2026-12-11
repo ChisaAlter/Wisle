@@ -11,17 +11,13 @@ import {
   createEmptyCloudState,
   deviceStateNameOf,
   extractAuthProviders,
-  formatCloudErrorMessage,
   getRoutableRemoteDevices,
   isDeviceBlocked,
   isRoutableRemoteDevice,
-  mergeCloudState,
-  mergeDevicesResponse,
   normalizeBillingSummary,
   normalizeDeviceState,
   normalizeExecutionTarget,
   normalizeLinkedServerEntry,
-  normalizeLinkedServersPayload,
   normalizeSpaceEntry,
   normalizeSubscriptionSummary,
   normalizeTrustMode,
@@ -29,6 +25,8 @@ import {
   routingPresetOf,
   sameAuthContext,
 } from './cloud-store-normalize.js';
+import { createCloudOAuthController } from './cloud-store-oauth.js';
+import { createCloudSyncController } from './cloud-store-sync.js';
 
 export {
   TRUST_MODES,
@@ -44,25 +42,49 @@ export {
   routingPresetOf,
 };
 
-const AUTH_OVERRIDE_METHODS = new Set(['setServer', 'signInPassword', 'signOut']);
 const DEFAULT_PROFILE_SYNC_COOLDOWN_MS = 10_000;
 
-function extractResultErrorMessage(method, result) {
-  const rawMsg = typeof result?.error === 'string'
-    ? result.error
-    : (result?.error?.message || `${method} failed`);
-  return formatCloudErrorMessage(rawMsg);
-}
-
-function formatFailureText(method, res, err) {
-  if (err !== undefined) {
-    return formatCloudErrorMessage(err) || `${method} failed`;
+function openExternalUrlSafe(rawUrl) {
+  if (typeof rawUrl !== 'string') return;
+  const target = rawUrl.trim();
+  if (!/^https?:\/\//i.test(target)) return;
+  const win = typeof globalThis !== 'undefined' ? /** @type {any} */ (globalThis).window || globalThis : null;
+  const openExternalFn = typeof win?.shell?.openExternal === 'function'
+    ? win.shell.openExternal.bind(win.shell)
+    : null;
+  if (openExternalFn) {
+    void Promise.resolve(openExternalFn(target)).catch(() => {
+      /* Best-effort external browser open; preload already validates http/https. */
+    });
+    return;
   }
-  return extractResultErrorMessage(method, res) || `${method} failed`;
+  win?.open?.(target, '_blank', 'noopener,noreferrer');
 }
 
-function isFailedBridgeResult(result) {
-  return Boolean(result && typeof result === 'object' && result.ok === false);
+function applyRedeemedSubscription(prev, normalized, sub) {
+  const activeSpaceId = typeof prev.activeSpaceId === 'string' ? prev.activeSpaceId.trim() : '';
+  const currentUserId = String(prev?.user?.id || prev?.user?.userId || '').trim();
+  const activeSpace = (prev.spaces || []).find((sp) => (sp?.spaceId || sp?.id) === activeSpaceId) || null;
+  const ownerUserId = typeof activeSpace?.ownerUserId === 'string' ? activeSpace.ownerUserId.trim() : '';
+  const appliesToActiveSpace = !activeSpaceId
+    || (normalized.spaceId && normalized.spaceId === activeSpaceId)
+    || Boolean(ownerUserId && currentUserId && ownerUserId === currentUserId);
+  if (!appliesToActiveSpace) return prev;
+  return {
+    ...prev,
+    billingSummary: prev.billingSummary
+      ? { ...prev.billingSummary, subscription: sub }
+      : {
+        loaded: true,
+        balanceCents: 0,
+        currency: 'USD',
+        quotaLimitCents: null,
+        usedThisPeriodCents: 0,
+        status: 'active',
+        subscription: sub,
+        ledger: [],
+      },
+  };
 }
 
 /**
@@ -103,23 +125,26 @@ export function createCloudStore(options = {}) {
   let offVisibility = null;
   let started = false;
   let disposed = false;
-  let refreshGen = 0;
-  let billingGen = 0;
-  let redeemGen = 0;
-  let sandboxConfigGen = 0;
-  let linkedServersGen = 0;
-  let linkedServersActionGen = 0;
-  let lastProfileSyncAtMs = 0;
-  /** @type {Promise<Record<string, any>> | null} */
-  let inFlightProfileSync = null;
+  const epochs = {
+    refreshGen: 0,
+    billingGen: 0,
+    redeemGen: 0,
+    sandboxConfigGen: 0,
+    linkedServersGen: 0,
+    linkedServersActionGen: 0,
+    authOpGen: 0,
+    pendingBridgeCalls: 0,
+  };
   /** @type {'idle' | 'starting' | 'waiting' | 'cancelling'} */
   let oauthPhase = 'idle';
-  let authOpGen = 0;
-  let pendingBridgeCalls = 0;
   /** @type {Array<{ target: Record<string, any> }>} */
   const createTargetOverrides = [];
 
-  const computeBusy = () => pendingBridgeCalls > 0 || oauthPhase === 'starting' || oauthPhase === 'cancelling';
+  const computeBusy = () => epochs.pendingBridgeCalls > 0 || oauthPhase === 'starting' || oauthPhase === 'cancelling';
+  const getSnapshot = () => state;
+  const isDisposed = () => disposed;
+  const getOAuthPhase = () => oauthPhase;
+  const setOAuthPhase = (nextPhase) => { oauthPhase = nextPhase; };
 
   const emit = () => {
     for (const listener of [...listeners]) {
@@ -136,8 +161,6 @@ export function createCloudStore(options = {}) {
     emit();
   };
 
-  const getSnapshot = () => state;
-
   /** @param {() => void} listener */
   const subscribe = (listener) => {
     listeners.add(listener);
@@ -145,441 +168,51 @@ export function createCloudStore(options = {}) {
   };
 
   const bumpScopedEpochs = () => {
-    billingGen += 1;
-    redeemGen += 1;
-    sandboxConfigGen += 1;
-    linkedServersGen += 1;
-    linkedServersActionGen += 1;
+    epochs.billingGen += 1;
+    epochs.redeemGen += 1;
+    epochs.sandboxConfigGen += 1;
+    epochs.linkedServersGen += 1;
+    epochs.linkedServersActionGen += 1;
   };
 
-  const applySignedInResponses = (base, devRes, credRes, billRes, linkedRes) => {
-    let updated = base;
-    if (devRes) {
-      const { localDevices, serverDevices, merged } = mergeDevicesResponse(devRes);
-      updated = { ...updated, localDevices, serverDevices, devices: merged };
-      if (updated.executionTarget === 'cloud-local-target' && updated.targetDeviceId) {
-        if (!isRoutableRemoteDevice(updated, updated.targetDeviceId)) {
-          updated = { ...updated, executionTarget: 'local', targetDeviceId: '' };
-        }
-      }
-    }
-    if (credRes) {
-      const items = credRes.items || credRes.credentials || (Array.isArray(credRes) ? credRes : null);
-      if (Array.isArray(items)) updated = { ...updated, syncedCredentials: items };
-      if (credRes.routingPolicy) updated = { ...updated, routingPolicy: credRes.routingPolicy };
-    }
-    const normalizedLinked = normalizeLinkedServersPayload(linkedRes);
-    if (normalizedLinked) {
-      updated = {
-        ...updated,
-        linkedServers: normalizedLinked.servers,
-        linkedServersEnabled: normalizedLinked.enabled,
-        linkedServersCached: normalizedLinked.cached,
-        linkedServersIssuer: normalizedLinked.oidcIssuer,
-      };
-    }
-    const normalizedBill = normalizeBillingSummary(billRes);
-    return normalizedBill ? { ...updated, billingSummary: normalizedBill } : updated;
-  };
+  const syncCtrl = createCloudSyncController({
+    bridge,
+    now,
+    profileSyncCooldownMs,
+    isDisposed,
+    getState: getSnapshot,
+    setState,
+    epochs,
+    getOAuthPhase,
+    setOAuthPhase,
+    computeBusy,
+    bumpScopedEpochs,
+  });
 
-  const syncExternalSnapshot = (raw) => {
-    if (disposed) return state;
-    const prevCtx = authContextOf(state);
-    const merged = mergeCloudState(state, raw);
-    if (merged === state) return state;
-    if (!sameAuthContext(prevCtx, authContextOf(merged))) {
-      bumpScopedEpochs();
-    }
-    if (oauthPhase === 'cancelling') {
-      const held = {
-        ...merged,
-        signInPending: state.signInPending,
-        authorizeUrl: state.authorizeUrl,
-        busy: computeBusy(),
-      };
-      setState(() => held);
-      return held;
-    }
-    if (merged.signInPending && (oauthPhase === 'starting' || oauthPhase === 'idle')) {
-      oauthPhase = 'waiting';
-    } else if (!merged.signInPending && oauthPhase === 'waiting') {
-      oauthPhase = 'idle';
-    }
-    const synced = { ...merged, busy: computeBusy() };
-    setState(() => synced);
-    return synced;
-  };
+  const oauthCtrl = createCloudOAuthController({
+    bridge,
+    isDisposed,
+    getState: getSnapshot,
+    setState,
+    epochs,
+    getOAuthPhase,
+    setOAuthPhase,
+    computeBusy,
+    refreshDetails: syncCtrl.refreshDetails,
+  });
 
-  const refreshDetails = async () => {
-    if (!bridge || disposed) return state;
-    const gen = ++refreshGen;
-    try {
-      const nextRaw = await bridge.getState();
-      if (disposed || gen !== refreshGen) return state;
-      const immediateState = syncExternalSnapshot(nextRaw);
-      const detailCtx = authContextOf(immediateState);
-      if (immediateState.signedIn) {
-        const arg = immediateState.activeSpaceId ? { spaceId: immediateState.activeSpaceId } : undefined;
-        const call = (fn) => (typeof fn === 'function' ? fn(arg).catch(() => null) : null);
-        const callNoArg = (fn) => (typeof fn === 'function' ? fn().catch(() => null) : null);
-        const bGen = ++billingGen;
-        const lGen = ++linkedServersGen;
-        const linkedPromise = callNoArg(bridge.listLinkedServers);
-        const [devRes, credRes, billRes] = await Promise.all([
-          call(bridge.listDevices),
-          call(bridge.listSyncedCredentials),
-          call(bridge.getBillingSummary),
-        ]);
-        if (disposed || gen !== refreshGen || !sameAuthContext(detailCtx, authContextOf(state))) return state;
-        const effectiveBillRes = bGen === billingGen ? billRes : null;
-        const linkedPending = Symbol('linked-pending');
-        const settledLinked = await Promise.race([linkedPromise, Promise.resolve(linkedPending)]);
-        if (settledLinked !== linkedPending) {
-          const effectiveLinkedRes = lGen === linkedServersGen ? settledLinked : null;
-          setState((prev) => applySignedInResponses(prev, devRes, credRes, effectiveBillRes, effectiveLinkedRes));
-        } else {
-          setState((prev) => applySignedInResponses(prev, devRes, credRes, effectiveBillRes, null));
-          if (linkedPromise && typeof linkedPromise.then === 'function') {
-            void linkedPromise.then((linkedRes) => {
-              if (disposed || lGen !== linkedServersGen || !sameAuthContext(detailCtx, authContextOf(state), { checkSpace: false })) {
-                return;
-              }
-              setState((prev) => applySignedInResponses(prev, null, null, null, linkedRes));
-            });
-          }
-        }
-      } else if (typeof bridge.listAuthProviders === 'function') {
-        const opts = immediateState.serverOrigin ? { serverOrigin: immediateState.serverOrigin } : undefined;
-        const provRes = await bridge.listAuthProviders(opts).catch(() => null);
-        if (disposed || gen !== refreshGen || !sameAuthContext(detailCtx, authContextOf(state), { checkSpace: false })) return state;
-        if (provRes) {
-          setState((prev) => ({ ...prev, authProviders: extractAuthProviders(provRes) }));
-        }
-      }
-      return state;
-    } catch (err) {
-      if (disposed || gen !== refreshGen) return state;
-      const message = formatCloudErrorMessage(err);
-      setState((prev) => ({ ...prev, error: message }));
-      return state;
-    }
-  };
+  const {
+    syncExternalSnapshot,
+    refreshDetails,
+    runBridgeCall,
+    listLinkedServers,
+    applyLinkedSecretReceipt,
+    getBillingSummary,
+    syncProfile,
+    resetSyncState,
+  } = syncCtrl;
 
-  /**
-   * Invoke a bridge method safely, always returning structured `{ ok, ... }` on failure.
-   * Guards against stale async completions across session/space switches and overlapping calls.
-   * @param {string} method
-   * @param {any[]} args
-   * @param {(res: any) => void} [onSuccess]
-   * @param {(message: string) => void} [onFailure]
-   * @param {{ requireSameSession?: boolean, requireSameSpace?: boolean, isCurrentEpoch?: () => boolean }} [callOpts]
-   */
-  const runBridgeCall = async (method, args = [], onSuccess, onFailure, callOpts = {}) => {
-    if (disposed || !bridge || typeof bridge[method] !== 'function') {
-      return { ok: false, error: `${method} unavailable` };
-    }
-    const startCtx = authContextOf(state);
-    const requireSameSession = Boolean(callOpts.requireSameSession);
-    const requireSameSpace = Boolean(callOpts.requireSameSpace);
-    const isStaleCall = () => {
-      if (typeof callOpts.isCurrentEpoch === 'function' && !callOpts.isCurrentEpoch()) return true;
-      if (requireSameSession && !sameAuthContext(startCtx, authContextOf(state), { checkSpace: requireSameSpace })) {
-        return true;
-      }
-      return false;
-    };
-    if (AUTH_OVERRIDE_METHODS.has(method)) {
-      authOpGen += 1;
-      if (oauthPhase !== 'cancelling') oauthPhase = 'idle';
-    }
-    pendingBridgeCalls += 1;
-    setState((prev) => ({ ...prev, busy: computeBusy(), error: '', notice: '' }));
-    /** @type {Record<string, any> | undefined} */
-    let outcome;
-    /** @type {string | null} */
-    let nextError = null;
-    let stale = false;
-    try {
-      const result = await bridge[method](...args);
-      if (disposed) return { ok: false, error: 'store disposed' };
-      if (isStaleCall()) {
-        stale = true;
-        return { ok: false, stale: true, error: '' };
-      }
-      if (isFailedBridgeResult(result)) {
-        nextError = extractResultErrorMessage(method, result);
-        outcome = { ok: false, error: nextError, raw: result };
-      } else {
-        if (onSuccess) onSuccess(result);
-        await refreshDetails();
-        if (disposed) return { ok: false, error: 'store disposed' };
-        if (isStaleCall()) {
-          stale = true;
-          return { ok: false, stale: true, error: '' };
-        }
-        outcome = result == null ? { ok: true } : { ok: true, result };
-      }
-    } catch (err) {
-      if (disposed) return { ok: false, error: 'store disposed' };
-      if (isStaleCall()) {
-        stale = true;
-        return { ok: false, stale: true, error: '' };
-      }
-      nextError = formatCloudErrorMessage(err);
-      outcome = { ok: false, error: nextError };
-    } finally {
-      pendingBridgeCalls = Math.max(0, pendingBridgeCalls - 1);
-      if (!disposed && stale) {
-        setState((prev) => ({ ...prev, busy: computeBusy() }));
-      }
-    }
-    if (disposed) return { ok: false, error: 'store disposed' };
-    if (stale) return { ok: false, stale: true, error: '' };
-    if (nextError && onFailure) onFailure(nextError);
-    setState((prev) => ({
-      ...prev,
-      busy: computeBusy(),
-      ...(nextError !== null ? { error: nextError } : {}),
-    }));
-    return outcome;
-  };
-
-  const applyOAuthFailure = (message, rawResult) => {
-    if (oauthPhase === 'cancelling' && !message) {
-      return { ok: false, cancelled: true };
-    }
-    oauthPhase = 'idle';
-    setState((prev) => ({
-      ...prev,
-      busy: computeBusy(),
-      signInPending: false,
-      authorizeUrl: null,
-      ...(message ? { error: message } : {}),
-    }));
-    if (rawResult !== undefined) {
-      return { ok: false, error: message, raw: rawResult };
-    }
-    return message ? { ok: false, error: message } : { ok: false, cancelled: true };
-  };
-
-  /**
-   * @param {'signInOAuth' | 'signInExternalOAuth' | 'switchLinkedServer'} method
-   * @param {any[]} args
-   */
-  const runOAuthSignIn = async (method, args = []) => {
-    if (disposed || !bridge || typeof bridge[method] !== 'function') {
-      return { ok: false, error: `${method} unavailable` };
-    }
-    const opGen = ++authOpGen;
-    oauthPhase = 'starting';
-    setState((prev) => ({ ...prev, busy: computeBusy(), error: '', notice: '' }));
-    try {
-      const result = await bridge[method](...args);
-      if (disposed || opGen !== authOpGen) return { ok: false, cancelled: true };
-      if (isFailedBridgeResult(result)) {
-        return applyOAuthFailure(extractResultErrorMessage(method, result), result);
-      }
-      oauthPhase = 'idle';
-      await refreshDetails();
-      if (opGen === authOpGen) {
-        setState((prev) => ({ ...prev, busy: computeBusy() }));
-      }
-      return result == null ? { ok: true } : { ok: true, result };
-    } catch (err) {
-      if (disposed || opGen !== authOpGen) return { ok: false, cancelled: true };
-      return applyOAuthFailure(formatCloudErrorMessage(err), undefined);
-    }
-  };
-
-  const cancelSignIn = async () => {
-    if (disposed) return { ok: false, error: 'store disposed' };
-    if (oauthPhase === 'cancelling') return { ok: true };
-    if (!bridge || typeof bridge.cancelSignIn !== 'function') {
-      authOpGen += 1;
-      oauthPhase = 'idle';
-      setState((prev) => ({ ...prev, busy: computeBusy(), signInPending: false, authorizeUrl: null, error: '' }));
-      await refreshDetails();
-      return { ok: true };
-    }
-    const cancelGen = authOpGen;
-    oauthPhase = 'cancelling';
-    setState((prev) => ({ ...prev, busy: computeBusy(), error: '', notice: '' }));
-    let cancelRes = null;
-    let cancelErr = /** @type {unknown} */ (undefined);
-    try {
-      cancelRes = await bridge.cancelSignIn();
-    } catch (err) {
-      cancelErr = err;
-    }
-    if (disposed) return { ok: false, error: 'store disposed' };
-    if (authOpGen !== cancelGen) {
-      if (oauthPhase === 'cancelling') oauthPhase = 'idle';
-      return cancelErr !== undefined || cancelRes?.ok === false
-        ? { ok: false, error: formatFailureText('cancelSignIn', cancelRes, cancelErr) }
-        : { ok: true };
-    }
-    if (cancelErr !== undefined || cancelRes?.ok === false) {
-      const message = formatFailureText('cancelSignIn', cancelRes, cancelErr);
-      oauthPhase = state.signInPending ? 'waiting' : 'idle';
-      setState((prev) => ({ ...prev, busy: computeBusy(), error: message }));
-      await refreshDetails();
-      return { ok: false, error: message };
-    }
-    authOpGen += 1;
-    oauthPhase = 'idle';
-    setState((prev) => ({ ...prev, busy: computeBusy(), signInPending: false, authorizeUrl: null, error: '' }));
-    await refreshDetails();
-    return { ok: true };
-  };
-
-  const listAuthProviders = async (opts) => {
-    if (disposed || !bridge || typeof bridge.listAuthProviders !== 'function') {
-      return { ok: false, providers: [] };
-    }
-    try {
-      const res = await bridge.listAuthProviders(opts);
-      if (disposed) return { ok: false, providers: [] };
-      const providers = extractAuthProviders(res);
-      setState((prev) => ({ ...prev, authProviders: providers }));
-      return { ok: true, providers };
-    } catch {
-      return { ok: false, providers: state.authProviders || [] };
-    }
-  };
-
-  const listLinkedServers = async () => {
-    if (disposed || !bridge || typeof bridge.listLinkedServers !== 'function') {
-      return { ok: false, error: 'listLinkedServers unavailable' };
-    }
-    const reqId = ++linkedServersGen;
-    const startCtx = authContextOf(state);
-    try {
-      const res = await bridge.listLinkedServers();
-      if (disposed) return { ok: false, error: 'store disposed' };
-      if (reqId !== linkedServersGen || !sameAuthContext(startCtx, authContextOf(state), { checkSpace: false })) {
-        return { ok: false, stale: true, error: '' };
-      }
-      const parsed = normalizeLinkedServersPayload(res);
-      if (!parsed) {
-        return { ok: false, error: extractResultErrorMessage('listLinkedServers', res) };
-      }
-      setState((prev) => ({
-        ...prev,
-        linkedServers: parsed.servers,
-        linkedServersEnabled: parsed.enabled,
-        linkedServersCached: parsed.cached,
-        linkedServersIssuer: parsed.oidcIssuer,
-      }));
-      return { ok: true, ...parsed };
-    } catch (err) {
-      return { ok: false, error: formatCloudErrorMessage(err) };
-    }
-  };
-
-  const applyLinkedSecretReceipt = (res) => {
-    const server = normalizeLinkedServerEntry(res?.server);
-    if (!server) return;
-    linkedServersGen += 1;
-    const snippet = typeof res?.oidcEnvSnippet === 'string' ? res.oidcEnvSnippet : '';
-    const secret = typeof res?.oidcClientSecret === 'string' ? res.oidcClientSecret : '';
-    const issuer = typeof res?.oidcIssuer === 'string' ? res.oidcIssuer : '';
-    setState((prev) => ({
-      ...prev,
-      linkedServers: [...(prev.linkedServers || []).filter((s) => s.id !== server.id), server],
-      ...(issuer ? { linkedServersIssuer: issuer } : {}),
-      lastLinkedServerSecret: secret || snippet
-        ? { server, oidcClientSecret: secret, oidcIssuer: issuer, oidcEnvSnippet: snippet }
-        : prev.lastLinkedServerSecret,
-    }));
-  };
-
-  const getBillingSummary = async (opts) => {
-    if (disposed || !bridge || typeof bridge.getBillingSummary !== 'function') {
-      return { ok: false, error: 'getBillingSummary unavailable' };
-    }
-    const reqId = ++billingGen;
-    const startCtx = authContextOf(state);
-    const effectiveOpts = opts?.spaceId
-      ? opts
-      : (startCtx.activeSpaceId ? { ...(opts || {}), spaceId: startCtx.activeSpaceId } : opts);
-    const requestedSpaceId = typeof effectiveOpts?.spaceId === 'string' ? effectiveOpts.spaceId.trim() : '';
-    const isStaleBilling = () => {
-      if (reqId !== billingGen) return true;
-      const curCtx = authContextOf(state);
-      if (!sameAuthContext(startCtx, curCtx, { checkSpace: false })) return true;
-      if (requestedSpaceId && curCtx.activeSpaceId && requestedSpaceId !== curCtx.activeSpaceId) return true;
-      return false;
-    };
-    try {
-      const res = await bridge.getBillingSummary(effectiveOpts);
-      if (disposed) return { ok: false, error: 'store disposed' };
-      if (isStaleBilling()) return { ok: false, stale: true, error: '' };
-      const summary = normalizeBillingSummary(res);
-      if (!summary) {
-        const message = typeof res?.error === 'string' ? res.error : (res?.error?.message || 'getBillingSummary failed');
-        return { ok: false, error: message };
-      }
-      setState((prev) => ({ ...prev, billingSummary: summary }));
-      return { ok: true, summary };
-    } catch (err) {
-      if (isStaleBilling()) return { ok: false, stale: true, error: '' };
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
-    }
-  };
-
-  /**
-   * Lightweight profile & subscription sync used on window focus / visibility regain.
-   * Never triggers a heavy full `refreshDetails()` storm.
-   * @param {{ force?: boolean, includeBilling?: boolean }} [opts]
-   */
-  const syncProfile = async (opts = {}) => {
-    if (disposed || !bridge || !state.signedIn) {
-      return { ok: false, skipped: true };
-    }
-    const force = Boolean(opts?.force);
-    const includeBilling = opts?.includeBilling !== false;
-    const currentMs = now();
-    if (!force && lastProfileSyncAtMs > 0 && (currentMs - lastProfileSyncAtMs) < profileSyncCooldownMs) {
-      return { ok: true, throttled: true };
-    }
-    if (inFlightProfileSync) {
-      return inFlightProfileSync;
-    }
-    lastProfileSyncAtMs = currentMs;
-    const startCtx = authContextOf(state);
-    /** @type {Promise<Record<string, any>> | null} */
-    let run = null;
-    run = (async () => {
-      try {
-        const res = typeof bridge.syncProfile === 'function'
-          ? await bridge.syncProfile()
-          : await bridge.getState();
-        if (disposed) return { ok: false, error: 'store disposed' };
-        if (!sameAuthContext(startCtx, authContextOf(state), { checkSpace: false })) {
-          return { ok: false, stale: true };
-        }
-        const nextSnapshot = res && typeof res === 'object' && res.state && typeof res.state === 'object'
-          ? res.state
-          : (res && typeof res === 'object' && 'signedIn' in res ? res : null);
-        if (nextSnapshot) {
-          syncExternalSnapshot(nextSnapshot);
-        }
-        if (includeBilling && state.signedIn && typeof bridge.getBillingSummary === 'function') {
-          await getBillingSummary().catch(() => null);
-        }
-        return { ok: true, changed: Boolean(res?.changed) };
-      } catch (err) {
-        if (disposed) return { ok: false, error: 'store disposed' };
-        return { ok: false, error: formatCloudErrorMessage(err) };
-      } finally {
-        if (inFlightProfileSync === run) {
-          inFlightProfileSync = null;
-        }
-      }
-    })();
-    inFlightProfileSync = run;
-    return run;
-  };
+  const { runOAuthSignIn, cancelSignIn, listAuthProviders } = oauthCtrl;
 
   const start = async () => {
     if (started || disposed || !bridge) return state;
@@ -626,13 +259,12 @@ export function createCloudStore(options = {}) {
 
   const dispose = () => {
     disposed = true;
-    refreshGen += 1;
+    epochs.refreshGen += 1;
     bumpScopedEpochs();
-    authOpGen += 1;
+    epochs.authOpGen += 1;
     oauthPhase = 'idle';
-    pendingBridgeCalls = 0;
-    lastProfileSyncAtMs = 0;
-    inFlightProfileSync = null;
+    epochs.pendingBridgeCalls = 0;
+    resetSyncState();
     started = false;
     if (offStateChanged) {
       offStateChanged();
@@ -661,11 +293,7 @@ export function createCloudStore(options = {}) {
         ? String(opts.targetDeviceId || '').trim()
         : (normalized === 'cloud-local-target' ? (prev.targetDeviceId || '') : '');
       if (normalized === 'cloud-local-target' && nextDeviceId && !isRoutableRemoteDevice(prev, nextDeviceId)) {
-        return {
-          ...prev,
-          executionTarget: 'local',
-          targetDeviceId: '',
-        };
+        return { ...prev, executionTarget: 'local', targetDeviceId: '' };
       }
       return {
         ...prev,
@@ -724,6 +352,12 @@ export function createCloudStore(options = {}) {
 
   const clearFeedback = () => setState((prev) => ({ ...prev, error: '', notice: '' }));
 
+  const linkedActionOpts = (reqId) => ({
+    requireSameSession: true,
+    requireSameSpace: false,
+    isCurrentEpoch: () => reqId === epochs.linkedServersActionGen,
+  });
+
   /**
    * Reconnect the Wisle Cloud tunnel / profile bridge, falling back to `syncProfile()` on legacy bridges.
    * @param {Record<string, any>} [payload]
@@ -770,18 +404,7 @@ export function createCloudStore(options = {}) {
     listAuthProviders,
     signInOAuth: (opts) => runOAuthSignIn('signInOAuth', opts ? [opts] : []),
     cancelSignIn,
-    openExternalUrl: (rawUrl) => {
-      if (typeof rawUrl !== 'string') return;
-      const target = rawUrl.trim();
-      if (!/^https?:\/\//i.test(target)) return;
-      const win = typeof globalThis !== 'undefined' ? /** @type {any} */ (globalThis).window || globalThis : null;
-      if (typeof win?.shell?.openExternal === 'function') {
-        // eslint-disable-next-line whaleisle/open-external-http -- target is validated as http/https above; browser bundle cannot import src/main/open-external.js
-        void win.shell.openExternal(target).catch(() => { /* best-effort external browser launch */ });
-        return;
-      }
-      win?.open?.(target, '_blank', 'noopener,noreferrer');
-    },
+    openExternalUrl: openExternalUrlSafe,
     signInExternalOAuth: (payload) => runOAuthSignIn('signInExternalOAuth', [payload]),
     signInPassword: (payload) => runBridgeCall('signInPassword', [payload]),
     signOut: () => runBridgeCall('signOut', [], () => {
@@ -815,42 +438,30 @@ export function createCloudStore(options = {}) {
     getBillingSummary,
     listLinkedServers,
     createLinkedServer: (payload) => {
-      const reqId = ++linkedServersActionGen;
-      return runBridgeCall('createLinkedServer', [payload], applyLinkedSecretReceipt, undefined, {
-        requireSameSession: true,
-        requireSameSpace: false,
-        isCurrentEpoch: () => reqId === linkedServersActionGen,
-      });
+      const reqId = ++epochs.linkedServersActionGen;
+      return runBridgeCall('createLinkedServer', [payload], applyLinkedSecretReceipt, undefined, linkedActionOpts(reqId));
     },
     updateLinkedServer: (payload) => {
-      const reqId = ++linkedServersActionGen;
+      const reqId = ++epochs.linkedServersActionGen;
       return runBridgeCall('updateLinkedServer', [payload], (res) => {
         const server = normalizeLinkedServerEntry(res?.server);
         if (!server) return;
-        linkedServersGen += 1;
+        epochs.linkedServersGen += 1;
         setState((prev) => ({
           ...prev,
           linkedServers: (prev.linkedServers || []).map((s) => (s.id === server.id ? server : s)),
         }));
-      }, undefined, {
-        requireSameSession: true,
-        requireSameSpace: false,
-        isCurrentEpoch: () => reqId === linkedServersActionGen,
-      });
+      }, undefined, linkedActionOpts(reqId));
     },
     rotateLinkedServerSecret: (payload) => {
-      const reqId = ++linkedServersActionGen;
-      return runBridgeCall('rotateLinkedServerSecret', [payload], applyLinkedSecretReceipt, undefined, {
-        requireSameSession: true,
-        requireSameSpace: false,
-        isCurrentEpoch: () => reqId === linkedServersActionGen,
-      });
+      const reqId = ++epochs.linkedServersActionGen;
+      return runBridgeCall('rotateLinkedServerSecret', [payload], applyLinkedSecretReceipt, undefined, linkedActionOpts(reqId));
     },
     deleteLinkedServer: (payload) => {
-      const reqId = ++linkedServersActionGen;
+      const reqId = ++epochs.linkedServersActionGen;
       return runBridgeCall('deleteLinkedServer', [payload], () => {
         const deletedId = String(payload?.id || '');
-        linkedServersGen += 1;
+        epochs.linkedServersGen += 1;
         setState((prev) => {
           const receiptServerId = prev.lastLinkedServerSecret?.server?.id;
           return {
@@ -859,11 +470,7 @@ export function createCloudStore(options = {}) {
             lastLinkedServerSecret: receiptServerId === deletedId ? null : prev.lastLinkedServerSecret,
           };
         });
-      }, undefined, {
-        requireSameSession: true,
-        requireSameSpace: false,
-        isCurrentEpoch: () => reqId === linkedServersActionGen,
-      });
+      }, undefined, linkedActionOpts(reqId));
     },
     switchLinkedServer: (payload) => {
       setState((prev) => (prev.lastLinkedServerSecret ? { ...prev, lastLinkedServerSecret: null } : prev));
@@ -871,7 +478,7 @@ export function createCloudStore(options = {}) {
     },
     dismissLinkedServerSecret: () => setState((prev) => ({ ...prev, lastLinkedServerSecret: null })),
     redeemSubscriptionCode: (payload) => {
-      const reqId = ++redeemGen;
+      const reqId = ++epochs.redeemGen;
       const normalized = typeof payload === 'string'
         ? { code: payload.trim().toUpperCase() }
         : {
@@ -881,40 +488,16 @@ export function createCloudStore(options = {}) {
       return runBridgeCall('redeemSubscriptionCode', [normalized], (res) => {
         const sub = normalizeSubscriptionSummary(res?.subscription);
         if (!sub) return;
-        billingGen += 1;
-        setState((prev) => {
-          const activeSpaceId = typeof prev.activeSpaceId === 'string' ? prev.activeSpaceId.trim() : '';
-          const currentUserId = String(prev?.user?.id || prev?.user?.userId || '').trim();
-          const activeSpace = (prev.spaces || []).find((sp) => (sp?.spaceId || sp?.id) === activeSpaceId) || null;
-          const ownerUserId = typeof activeSpace?.ownerUserId === 'string' ? activeSpace.ownerUserId.trim() : '';
-          const appliesToActiveSpace = !activeSpaceId
-            || (normalized.spaceId && normalized.spaceId === activeSpaceId)
-            || Boolean(ownerUserId && currentUserId && ownerUserId === currentUserId);
-          if (!appliesToActiveSpace) return prev;
-          return {
-            ...prev,
-            billingSummary: prev.billingSummary
-              ? { ...prev.billingSummary, subscription: sub }
-              : {
-                loaded: true,
-                balanceCents: 0,
-                currency: 'USD',
-                quotaLimitCents: null,
-                usedThisPeriodCents: 0,
-                status: 'active',
-                subscription: sub,
-                ledger: [],
-              },
-          };
-        });
+        epochs.billingGen += 1;
+        setState((prev) => applyRedeemedSubscription(prev, normalized, sub));
       }, undefined, {
         requireSameSession: true,
         requireSameSpace: Boolean(normalized.spaceId),
-        isCurrentEpoch: () => reqId === redeemGen,
+        isCurrentEpoch: () => reqId === epochs.redeemGen,
       });
     },
     setSpaceSandboxConfig: (payload) => {
-      const reqId = ++sandboxConfigGen;
+      const reqId = ++epochs.sandboxConfigGen;
       return runBridgeCall('setSpaceSandboxConfig', [payload], (res) => {
         const nextSpace = res?.space && typeof res.space === 'object' ? normalizeSpaceEntry(res.space) : null;
         const targetId = res?.spaceId || nextSpace?.id || nextSpace?.spaceId || payload?.spaceId;
@@ -931,7 +514,7 @@ export function createCloudStore(options = {}) {
       }, undefined, {
         requireSameSession: true,
         requireSameSpace: true,
-        isCurrentEpoch: () => reqId === sandboxConfigGen,
+        isCurrentEpoch: () => reqId === epochs.sandboxConfigGen,
       });
     },
     handoffToLocal: (payload) => runBridgeCall('handoffToLocal', [payload], () => {
