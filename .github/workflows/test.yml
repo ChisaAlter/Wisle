@@ -33,6 +33,7 @@ jobs:
       harness_targets: ${{ steps.changes.outputs.harness_targets }}
       vendor_plugins: ${{ steps.changes.outputs.vendor_plugins }}
       whale_web: ${{ steps.changes.outputs.whale_web }}
+      remote: ${{ steps.changes.outputs.remote }}
       tools: ${{ steps.changes.outputs.tools }}
       motion: ${{ steps.changes.outputs.motion }}
       release: ${{ steps.changes.outputs.release }}
@@ -165,6 +166,9 @@ jobs:
         run: npm run test:whale-ui
       - name: Build the vendored DSHD remote
         run: npm run prepare:dshd-remote
+      - name: Remote transport and fork delta tests
+        if: needs.scope.outputs.remote == 'true'
+        run: npm run test:remote:ci
       - name: Desktop behavior tests
         run: npm test
       - name: Windows caption drag WM_NCHITTEST regression gate
