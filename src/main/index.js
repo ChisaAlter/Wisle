@@ -16,6 +16,7 @@ const {
   getHarnessOrigin,
   getHarnessWebContents,
   getMainWindow,
+  sendToLauncher,
   showMain,
 } = require('./window');
 const { createMainFailureReporter } = require('./crash-report');
@@ -197,6 +198,10 @@ const { gotLock } = bootstrapSingleInstance({
       log: message => dsh.log(message, 'app'),
       onDeepLinkUrl,
       onSecondInstanceArgv,
+      openLauncherTab: async (/** @type {'import' | 'plugins'} */ tab) => {
+        await windows.openLauncher({ activate: true });
+        sendToLauncher('shell:show-tab', { tab });
+      },
     });
   },
   showForeground: windows.showForeground,
@@ -221,7 +226,6 @@ if (gotLock) {
       quitApp,
       projectEnvironment,
       openLauncher: windows.openLauncher,
-      bindLauncherClose: windows.bindLauncherClose,
       showForeground: windows.showForeground,
       startDesktopFromLauncher: lifecycle.startDesktopFromLauncher,
       restartWithCleanup: lifecycle.restartWithCleanup,

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createRequire } = require('node:module');
 const { ensureDirectoryLink, linkInfo } = require('./desktop-plugin-link');
 const { inspectDeclaredEntries } = require('./plugin-runtime-files');
+const { resolveDshInstallAnchor, resolveDshInstallAnchors } = require('../shared/dsh-install-anchor');
 
 const EXTRA_ANCHOR_BUNDLES = Object.freeze(['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']);
 const COPY_SKIP_AGE_MS = 2000;
@@ -43,7 +44,7 @@ function canonicalHarnessRoot(root) {
 function isHarnessRootReady(root) {
   return Boolean(
     root
-    && (fs.existsSync(path.join(root, 'apps', 'cli', 'package.json'))
+    && (resolveDshInstallAnchor(root)
       || fs.existsSync(path.join(root, 'package.json'))),
   );
 }
@@ -386,6 +387,24 @@ function storeResolvedPeers(canonicalRoot, cliStatKey, rootPkgStatKey, bundleAnc
 
 /**
  * @param {string} canonicalRoot
+ * @returns {{ anchors: string[], cliStatKey: string | null }}
+ */
+function resolveCliAnchorState(canonicalRoot) {
+  const anchors = resolveDshInstallAnchors(canonicalRoot);
+  /** @type {string[]} */
+  const parts = [];
+  for (const pkgPath of anchors) {
+    const key = fileStatKey(pkgPath);
+    if (key !== null) parts.push(`${pkgPath}|${key}`);
+  }
+  return {
+    anchors,
+    cliStatKey: parts.length ? parts.join(';') : null,
+  };
+}
+
+/**
+ * @param {string} canonicalRoot
  * @param {string[]} peerNames
  * @param {string | null} cliStatKey
  * @param {string | null} rootPkgStatKey
@@ -393,11 +412,15 @@ function storeResolvedPeers(canonicalRoot, cliStatKey, rootPkgStatKey, bundleAnc
  * @returns {Map<string, string>}
  */
 function walkHarnessPeerDirectories(canonicalRoot, peerNames, cliStatKey, rootPkgStatKey, label) {
-  const cli = path.join(canonicalRoot, 'apps', 'cli', 'package.json');
+  const cliAnchors = resolveDshInstallAnchors(canonicalRoot);
   const rootPkg = path.join(canonicalRoot, 'package.json');
   /** @type {Array<{ pkgPath: string, ownerPeer: string | null }>} */
   const anchors = [];
-  if (cliStatKey !== null) anchors.push({ pkgPath: cli, ownerPeer: null });
+  if (cliStatKey !== null) {
+    for (const cli of cliAnchors) {
+      if (fileStatKey(cli) !== null) anchors.push({ pkgPath: cli, ownerPeer: null });
+    }
+  }
   if (rootPkgStatKey !== null) anchors.push({ pkgPath: rootPkg, ownerPeer: null });
   // Bound peer lookup strictly inside Harness so workspace node_modules
   // in development can never shadow packaged Harness dependencies.
@@ -479,7 +502,7 @@ function resolveHarnessPeerDirectories(harnessRoot, manifest, { label = 'Plugin'
   const peerNames = Object.keys(manifest?.peerDependencies || {});
   if (peerNames.length === 0) return new Map();
 
-  const cliStatKey = fileStatKey(path.join(canonicalRoot, 'apps', 'cli', 'package.json'));
+  const { cliStatKey } = resolveCliAnchorState(canonicalRoot);
   const rootPkgStatKey = fileStatKey(path.join(canonicalRoot, 'package.json'));
   const existing = harnessPeerCache.get(canonicalRoot);
   if (existing) {
@@ -527,9 +550,25 @@ function linkRuntimeEntries(sourceDir, runtimeDir, linkedEntries, label) {
 }
 
 /**
+ * Remove legacy sibling `<owned>/dsh-shared` link left by pre-package-exports
+ * staging without descending into the target directory.
+ * @param {string} owned
+ */
+function removeLegacySiblingSharedLink(owned) {
+  const legacyLink = path.join(owned, 'dsh-shared');
+  const info = linkInfo(legacyLink);
+  if (!info) return;
+  if (info.isSymbolicLink() || info.isFile()) {
+    fs.unlinkSync(legacyLink);
+  } else {
+    fs.rmSync(legacyLink, { recursive: true, force: true });
+  }
+}
+
+/**
  * Copy a first-party vendor plugin into a profile-owned writable runtime
- * directory, wire Harness peers into its `node_modules`, link sibling
- * `dsh-shared`, and expose `<profileDir>/node_modules/<packageName>`.
+ * directory, wire Harness peers and `dsh-shared` into its `node_modules`,
+ * and expose `<profileDir>/node_modules/<packageName>`.
  * @param {{
  *   packageName: string,
  *   sourceDir: string,
@@ -582,9 +621,9 @@ function stageDesktopPluginRuntime({
 
   const modules = ownedDirectory(runtimeDir, 'node_modules', label);
   const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
+  removeLegacySiblingSharedLink(owned);
   if (fs.existsSync(path.join(sharedSrc, 'lib'))) {
-    // Plugins import sibling ../../dsh-shared/lib/*.mjs relative to runtime/lib/*.
-    ensureDirectoryLink(sharedSrc, path.join(owned, 'dsh-shared'));
+    // Staged plugins import public package exports (`dsh-shared/*`) via runtime/node_modules.
     ensureDirectoryLink(sharedSrc, path.join(modules, 'dsh-shared'));
   }
 
@@ -658,8 +697,8 @@ async function stageDesktopPluginRuntimeAsync({
 
     const modules = ownedDirectory(runtimeDir, 'node_modules', label);
     const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
+    removeLegacySiblingSharedLink(owned);
     if (fs.existsSync(path.join(sharedSrc, 'lib'))) {
-      ensureDirectoryLink(sharedSrc, path.join(owned, 'dsh-shared'));
       ensureDirectoryLink(sharedSrc, path.join(modules, 'dsh-shared'));
     }
 

@@ -17,14 +17,23 @@ const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-
  * @param {(message: string) => void} deps.log
  * @param {(url: string) => void} [deps.onDeepLinkUrl]
  * @param {(argv: string[]) => void} [deps.onSecondInstanceArgv]
+ * @param {(tab: 'import' | 'plugins') => void | Promise<unknown>} [deps.openLauncherTab]
  */
-function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecondInstanceArgv }) {
+function registerAppEvents({ state, showForeground, log, onDeepLinkUrl, onSecondInstanceArgv, openLauncherTab }) {
   app.on('second-instance', (/** @type {any} */ _event, /** @type {string[]} */ commandLine) => {
     const argv = Array.isArray(commandLine) ? commandLine : [];
     if (typeof onSecondInstanceArgv === 'function') {
       onSecondInstanceArgv(argv);
     }
     if (argv.includes('--background')) return;
+    if (typeof openLauncherTab === 'function') {
+      const tabEntry = argv.find((item) => typeof item === 'string' && item.startsWith('--launcher-tab='));
+      const handoffTab = tabEntry ? tabEntry.slice('--launcher-tab='.length) : '';
+      if (handoffTab === 'import' || handoffTab === 'plugins') {
+        void openLauncherTab(handoffTab);
+        return;
+      }
+    }
     showForeground();
   });
 

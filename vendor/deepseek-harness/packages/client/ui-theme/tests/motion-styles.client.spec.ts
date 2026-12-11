@@ -67,4 +67,10 @@ describe('motion recipes', () => {
     expect(baseCss).toMatch(/--ds-motion-duration-flip:\s*0s/)
     expect(motionCss).toContain('@media (prefers-reduced-motion: reduce)')
   })
+
+  it('disables opacity-0 keyframe mount animations while the host window is hidden', () => {
+    expect(motionCss).toMatch(/html\[data-dshd-window-hidden\]\s+\[data-dsh-motion='swap'\][\s\S]*animation:\s*none\s*!important;/)
+    expect(motionCss).toMatch(/html\[data-dshd-window-hidden\]\s+\[data-dsh-motion='flip'\]\s*>\s*\[data-dsh-motion-part\]/)
+    expect(motionCss).toMatch(/html\[data-dshd-window-hidden\]\s+\[data-dsh-motion='flip'\]\s*>\s*\[data-dsh-motion-part='outgoing'\][\s\S]*display:\s*none\s*!important;/)
+  })
 })

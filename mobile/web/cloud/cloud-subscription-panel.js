@@ -251,7 +251,7 @@ function buildMachineSpecSelect({ sub, currentSize, disabled, onMachineSizeChang
  * }} params
  * @returns {HTMLElement}
  */
-function renderSandboxSpecBlock({
+export function renderSandboxSpecBlock({
   ui,
   sub,
   activeSpace,

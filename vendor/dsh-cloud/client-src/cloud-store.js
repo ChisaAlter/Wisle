@@ -721,6 +721,32 @@ export function createCloudStore(options = {}) {
 
   const clearFeedback = () => setState((prev) => ({ ...prev, error: '', notice: '' }));
 
+  /**
+   * Reconnect the Wisle Cloud tunnel / profile bridge, falling back to `syncProfile()` on legacy bridges.
+   * @param {Record<string, any>} [payload]
+   */
+  const reconnect = async (payload) => {
+    if (disposed || !bridge) {
+      return { ok: false, error: 'reconnect unavailable' };
+    }
+    if (typeof bridge.reconnect === 'function') {
+      const args = payload !== undefined ? [payload] : [];
+      return runBridgeCall('reconnect', args, (res) => {
+        const nextSnapshot = res && typeof res === 'object' && res.state && typeof res.state === 'object'
+          ? res.state
+          : (res && typeof res === 'object' && 'signedIn' in res ? res : null);
+        if (nextSnapshot) {
+          syncExternalSnapshot(nextSnapshot);
+        }
+      });
+    }
+    if (state.signedIn) {
+      return syncProfile({ force: true, includeBilling: false });
+    }
+    await refreshDetails();
+    return { ok: true };
+  };
+
   return {
     isAvailable: () => Boolean(bridge),
     getSnapshot,
@@ -729,6 +755,7 @@ export function createCloudStore(options = {}) {
     dispose,
     refreshDetails,
     syncProfile,
+    reconnect,
     clearFeedback,
     setExecutionTarget,
     recordSessionTarget,

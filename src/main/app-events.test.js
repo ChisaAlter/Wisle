@@ -107,3 +107,24 @@ test('open-url still prevents default while launcher-package deepLinks discards 
   assert.equal(prevented, true);
   assert.equal(deepLinks.pendingCount(), 0);
 });
+
+test('second-instance routes allowlisted --launcher-tab handoffs to openLauncherTab and falls back to showForeground', () => {
+  const app = new EventEmitter();
+  const openedTabs = [];
+  let foregroundCalls = 0;
+  const registerAppEvents = loadAppEvents({ app });
+  registerAppEvents({
+    state: {},
+    showForeground: () => { foregroundCalls += 1; },
+    openLauncherTab: (tab) => { openedTabs.push(tab); },
+    log() {},
+  });
+
+  app.emit('second-instance', {}, ['Wisle.exe', '--dshd-from-launcher', '--launcher-tab=import']);
+  app.emit('second-instance', {}, ['Wisle.exe', '--dshd-from-launcher', '--launcher-tab=plugins']);
+  app.emit('second-instance', {}, ['Wisle.exe', '--dshd-from-launcher', '--launcher-tab=settings']);
+  app.emit('second-instance', {}, ['Wisle.exe']);
+
+  assert.deepEqual(openedTabs, ['import', 'plugins']);
+  assert.equal(foregroundCalls, 2);
+});

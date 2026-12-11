@@ -126,7 +126,12 @@ function renderPluginBoard(forensics, options = {}) {
       // Slim packages ship no vendored plugin toolchain, so removal is
       // intentionally routed to the installed desktop app.
       actions.push(lastStatus?.launcherPackage === true
-        ? h('span', { class: 'row-meta', title: '轻量启动器不含插件工具链' }, '需在桌面端内移除')
+        ? h('button', {
+          type: 'button',
+          class: 'ghost small',
+          dataset: { desktopTabHandoff: 'plugins' },
+          title: '轻量启动器不含插件工具链；点击打开完整桌面端移除插件',
+        }, '在桌面端移除')
         : h('button', { type: 'button', class: 'danger small', dataset: { remove: row.name } }, '移除'));
     }
     const evidence = evidenceLines(forensics, row.name)
@@ -146,6 +151,15 @@ function renderPluginBoard(forensics, options = {}) {
   });
   list.querySelectorAll('[data-remove]').forEach((button) => {
     button.addEventListener('click', () => actPlugin('removePlugin', button.dataset.remove, button));
+  });
+  list.querySelectorAll('[data-desktop-tab-handoff]').forEach((node) => {
+    const button = /** @type {HTMLButtonElement} */ (node);
+    button.addEventListener('click', () => {
+      const targetTab = button.dataset.desktopTabHandoff;
+      if (targetTab === 'import' || targetTab === 'plugins') {
+        void handoffToDesktop(targetTab, button);
+      }
+    });
   });
 }
 

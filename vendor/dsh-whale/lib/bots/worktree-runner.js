@@ -2,11 +2,12 @@
  * Git worktree isolation, per-bot worker concurrency guard, verification command
  * runner, and safe worktree teardown for coding workers dispatched by Bots.
  */
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { parseAndValidateVerifyCommand, runVerifyCommand } from 'dsh-shared/verify-command';
 import { BOT_WORKER_MAX_CONCURRENCY } from '../../src/shared/bot-types.js';
 import { appendDecisionTsv, resolveWorktreePath } from './fs-home.js';
 import { DEFAULT_SETTLED_WORKTREE_MS, sweepSettledWorktrees } from './worktree-sweep.js';
@@ -14,20 +15,14 @@ import { DEFAULT_SETTLED_WORKTREE_MS, sweepSettledWorktrees } from './worktree-s
 const execFileAsync = promisify(execFile);
 
 const GIT_TIMEOUT_MS = 20_000;
-const VERIFY_DEFAULT_TIMEOUT_MS = 120_000;
-const MAX_CAPTURE_BYTES = 64 * 1024;
-const EVIDENCE_TAIL_CHARS = 1600;
-const MAX_VERIFY_CMD_LENGTH = 2000;
 
-const FORBIDDEN_VERIFY_SHELL_EXECUTABLES = new Set([
-  'sh', 'bash', 'zsh', 'dash', 'fish', 'ksh', 'csh', 'tcsh',
-  'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe',
-  'wsl', 'wsl.exe', 'wscript', 'wscript.exe', 'cscript', 'cscript.exe',
-]);
-const UNQUOTED_SHELL_META_RE = /[;&|`$()<>~!*?{}\r\n]/u;
-
-export { BOT_WORKER_MAX_CONCURRENCY, DEFAULT_SETTLED_WORKTREE_MS, sweepSettledWorktrees };
-const MAX_IDLE_SCAN_ENTRIES = 5_000;
+export {
+  BOT_WORKER_MAX_CONCURRENCY,
+  DEFAULT_SETTLED_WORKTREE_MS,
+  parseAndValidateVerifyCommand,
+  runVerifyCommand,
+  sweepSettledWorktrees,
+};
 
 /** @param {string} root @param {string} target */
 function isWithinBoundary(root, target) {
@@ -121,72 +116,6 @@ export function validateWorkerCwd(cwd, { metaRoot = '' } = {}) {
     }
   }
   return realCwd;
-}
-
-/**
- * @param {string} cmd
- * @returns {{ ok: true, tokens: string[] } | { ok: false, error: string }}
- */
-function scanVerifyCommandTokens(cmd) {
-  /** @type {string[]} */
-  const tokens = [];
-  let current = '';
-  let hasToken = false;
-  /** @type {'' | "'" | '"'} */
-  let quote = '';
-  for (let i = 0; i < cmd.length; i += 1) {
-    const ch = cmd[i];
-    if (quote === "'") {
-      if (ch === "'") quote = '';
-      else current += ch;
-      continue;
-    }
-    if (quote === '"') {
-      if (ch === '\\' && (cmd[i + 1] === '"' || cmd[i + 1] === '\\')) {
-        current += cmd[i + 1];
-        i += 1;
-      } else if (ch === '"') quote = '';
-      else current += ch;
-      continue;
-    }
-    if (/\s/u.test(ch)) {
-      if (hasToken) { tokens.push(current); current = ''; hasToken = false; }
-      continue;
-    }
-    if (ch === "'" || ch === '"') { quote = ch; hasToken = true; continue; }
-    if (UNQUOTED_SHELL_META_RE.test(ch)) {
-      return {
-        ok: false,
-        error: `Verification command contains forbidden shell operator "${ch}". Use a single direct executable command without shell chaining or redirection.`,
-      };
-    }
-    current += ch;
-    hasToken = true;
-  }
-  if (quote !== '') return { ok: false, error: 'Verification command has an unclosed quote.' };
-  if (hasToken) tokens.push(current);
-  return { ok: true, tokens };
-}
-
-/**
- * Parse and validate `verifyCmd` into executable + argv without shell metacharacter injection.
- * @param {string} verifyCmd
- * @returns {{ ok: true, file: string, args: string[] } | { ok: false, error: string }}
- */
-export function parseAndValidateVerifyCommand(verifyCmd) {
-  const cmd = String(verifyCmd ?? '').trim();
-  if (!cmd) return { ok: false, error: 'Verification command cannot be empty.' };
-  if (cmd.length > MAX_VERIFY_CMD_LENGTH) return { ok: false, error: `Verification command exceeds ${MAX_VERIFY_CMD_LENGTH} characters.` };
-  if (/[\0\r\n]/u.test(cmd)) return { ok: false, error: 'Verification command must not contain control or newline characters.' };
-  const scanned = scanVerifyCommandTokens(cmd);
-  if (!scanned.ok) return { ok: false, error: scanned.error };
-  const tokens = scanned.tokens;
-  if (tokens.length === 0 || !tokens[0]) return { ok: false, error: 'Verification command executable is missing.' };
-  const exeBase = path.basename(tokens[0]).toLowerCase();
-  if (FORBIDDEN_VERIFY_SHELL_EXECUTABLES.has(exeBase)) {
-    return { ok: false, error: `Direct shell interpreter "${exeBase}" is not allowed as verifyCmd.` };
-  }
-  return { ok: true, file: tokens[0], args: tokens.slice(1) };
 }
 
 /** @param {string[]} args @param {{ cwd: string, timeoutMs?: number }} opts */
@@ -323,96 +252,6 @@ export async function removeIsolatedWorktree(params) {
   }
 
   return { removed: !fs.existsSync(targetPath), gitRemoved, worktreePath: targetPath };
-}
-
-/** @param {string[]} chunks @param {Buffer} chunk @param {{ bytes: number }} state */
-function pushCappedChunk(chunks, chunk, state) {
-  if (state.bytes >= MAX_CAPTURE_BYTES) return;
-  const remaining = MAX_CAPTURE_BYTES - state.bytes;
-  const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
-  chunks.push(slice.toString('utf8'));
-  state.bytes += slice.length;
-}
-
-/** @param {any} custom @param {number} startedAt */
-function normalizeCustomVerify(custom, startedAt) {
-  const exitCode = Number.isInteger(custom?.exitCode) ? custom.exitCode : (custom?.ok ? 0 : 1);
-  const stdout = String(custom?.stdout ?? '');
-  const stderr = String(custom?.stderr ?? '');
-  const combined = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n');
-  return {
-    ok: Boolean(custom?.ok ?? exitCode === 0),
-    exitCode,
-    stdout,
-    stderr,
-    tail: combined.slice(-EVIDENCE_TAIL_CHARS),
-    timedOut: Boolean(custom?.timedOut),
-    durationMs: Number.isFinite(custom?.durationMs) ? custom.durationMs : Date.now() - startedAt,
-  };
-}
-
-/**
- * Execute an empirical verification shell command inside `cwd` with timeout and capped output.
- * @param {string} verifyCmd
- * @param {{ cwd: string, timeoutMs?: number, execCommand?: (cmd: string, opts: { cwd: string, timeoutMs: number, file: string, args: string[] }) => Promise<any> }} options
- */
-export async function runVerifyCommand(verifyCmd, options) {
-  const cmd = String(verifyCmd ?? '').trim();
-  const parsed = parseAndValidateVerifyCommand(cmd);
-  if (!parsed.ok) {
-    throw Object.assign(new Error(parsed.error || 'Invalid verification command.'), { code: 'invalid_verify_command' });
-  }
-  const cwd = path.resolve(String(options?.cwd ?? ''));
-  const timeoutMs = Math.max(1000, Number(options?.timeoutMs) || VERIFY_DEFAULT_TIMEOUT_MS);
-  const startedAt = Date.now();
-
-  if (typeof options?.execCommand === 'function') {
-    return normalizeCustomVerify(await options.execCommand(cmd, { cwd, timeoutMs, file: parsed.file, args: parsed.args }), startedAt);
-  }
-
-  return new Promise((resolve) => {
-    const child = spawn(parsed.file, parsed.args, { cwd, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    /** @type {string[]} */
-    const outChunks = [];
-    /** @type {string[]} */
-    const errChunks = [];
-    const outState = { bytes: 0 };
-    const errState = { bytes: 0 };
-    let timedOut = false;
-    let settled = false;
-
-    /** @param {number | null} exitCode @param {unknown} [spawnError] */
-    const finish = (exitCode, spawnError = null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      const stdout = outChunks.join('');
-      const errRaw = errChunks.join('');
-      const stderr = spawnError ? `${errRaw}\n${String(/** @type {any} */ (spawnError)?.message ?? spawnError)}`.trim() : errRaw;
-      const combined = [stdout.trim(), stderr.trim()].filter(Boolean).join('\n');
-      resolve({
-        ok: !timedOut && !spawnError && exitCode === 0,
-        exitCode: Number.isInteger(exitCode) ? exitCode : 1,
-        stdout,
-        stderr,
-        tail: combined.slice(-EVIDENCE_TAIL_CHARS),
-        timedOut,
-        durationMs: Date.now() - startedAt,
-      });
-    };
-
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try { child.kill(); } catch { /* Best-effort kill on verify timeout. */ }
-      finish(124);
-    }, timeoutMs);
-    timer.unref?.();
-
-    child.stdout?.on('data', (chunk) => pushCappedChunk(outChunks, chunk, outState));
-    child.stderr?.on('data', (chunk) => pushCappedChunk(errChunks, chunk, errState));
-    child.on('error', (err) => finish(1, err));
-    child.on('close', (code) => finish(code ?? 1));
-  });
 }
 
 /** @param {any} args @param {string} effectiveCwd */
