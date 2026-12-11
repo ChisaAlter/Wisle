@@ -3051,7 +3051,7 @@
         "Property 'body' does not exist on type '{ method?: string | undefined; missing?: boolean | undefined; }'.": 1
       },
       "TS7006": {
-        "Parameter 'a' implicitly has an 'any' type.": 2,
+        "Parameter 'a' implicitly has an 'any' type.": 1,
         "Parameter 'algorithm' implicitly has an 'any' type.": 1,
         "Parameter 'args' implicitly has an 'any' type.": 1,
         "Parameter 'file' implicitly has an 'any' type.": 1,
@@ -3607,11 +3607,9 @@
         "Parameter 'args' implicitly has an 'any' type.": 2,
         "Parameter 'asset' implicitly has an 'any' type.": 4,
         "Parameter 'bytes' implicitly has an 'any' type.": 1,
-        "Parameter 'directory' implicitly has an 'any' type.": 1,
         "Parameter 'file' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
         "Parameter 'options' implicitly has an 'any' type.": 1,
-        "Parameter 'release' implicitly has an 'any' type.": 1,
         "Parameter 'row' implicitly has an 'any' type.": 1
       },
       "TS7031": {
