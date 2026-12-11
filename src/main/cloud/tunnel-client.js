@@ -120,6 +120,7 @@ function createTunnelClient(options) {
     return {
       connected,
       connecting,
+      stoppedManually,
       terminalState,
       lastError,
       tunnelConnected: Boolean(connected),
@@ -367,40 +368,66 @@ function createTunnelClient(options) {
     }
   }
 
+  /** @param {any[]} allTasks @param {{ spaceId: string, partitionKey: string } | null} target */
+  function filterPartitionActiveWork(allTasks, target) {
+    if (!Array.isArray(allTasks) || !target) return allTasks;
+    return allTasks.filter((t) => {
+      if (t?.partitionKey) return t.partitionKey === target.partitionKey;
+      if (t?.spaceId) return t.spaceId === target.spaceId;
+      return true;
+    });
+  }
+
+  /** @param {any} boundWs @param {number} boundGen @param {string} rpcId @param {string} code @param {string} message */
+  function sendRpcError(boundWs, boundGen, rpcId, code, message) {
+    if (!rpcId) return;
+    sendFrameOnSocket(boundWs, boundGen, {
+      type: 'rpc.response',
+      rpcId,
+      ok: false,
+      error: { code, message },
+    });
+  }
+
   /**
    * Dispatch an inbound `rpc.request` frame bound strictly to `(boundWs, boundGen)` with
-   * per-partition in-flight backpressure so bursts never starve sibling partitions.
+   * handshake-readiness guard, cross-space/device rejection, and per-partition backpressure.
    * @param {Record<string, any>} frame
    * @param {any} boundWs
    * @param {number} boundGen
    */
   async function handleRpcRequestFrame(frame, boundWs, boundGen) {
     const rpcId = typeof frame.rpcId === 'string' ? frame.rpcId : '';
-    if (inFlightRpcs >= maxInFlightRpcs) {
-      if (rpcId) {
-        sendFrameOnSocket(boundWs, boundGen, {
-          type: 'rpc.response',
-          rpcId,
-          ok: false,
-          error: {
-            code: 'TUNNEL_BACKPRESSURE',
-            message: `Partition in-flight RPC limit (${maxInFlightRpcs}) exceeded`,
-          },
-        });
-      }
+    const boundTarget = currentTarget;
+    if (!connected || !boundTarget) {
+      log('tunnel rejected rpc.request before device.hello_ack completed');
+      sendRpcError(boundWs, boundGen, rpcId, 'TUNNEL_NOT_READY', 'Tunnel handshake is not ready');
       return;
     }
-    const boundTarget = currentTarget;
-    const enrichedFrame = boundTarget
-      ? {
-        ...frame,
-        spaceId: typeof frame.spaceId === 'string' && frame.spaceId.trim() ? frame.spaceId : boundTarget.spaceId,
-        partitionKey: boundTarget.partitionKey,
-        serverOrigin: boundTarget.serverOrigin,
-        subject: boundTarget.subject,
-        deviceId: boundTarget.deviceId,
-      }
-      : frame;
+    const incomingSpaceId = typeof frame.spaceId === 'string' ? frame.spaceId.trim() : '';
+    if (incomingSpaceId && incomingSpaceId !== boundTarget.spaceId) {
+      log(`tunnel rejected cross-space rpc.request (${incomingSpaceId} !== ${boundTarget.spaceId})`);
+      sendRpcError(boundWs, boundGen, rpcId, 'SPACE_MISMATCH', 'Inbound RPC spaceId does not match bound tunnel space');
+      return;
+    }
+    const incomingDeviceId = typeof frame.deviceId === 'string' ? frame.deviceId.trim() : '';
+    if (incomingDeviceId && incomingDeviceId !== boundTarget.deviceId) {
+      log(`tunnel rejected cross-device rpc.request (${incomingDeviceId} !== ${boundTarget.deviceId})`);
+      sendRpcError(boundWs, boundGen, rpcId, 'DEVICE_MISMATCH', 'Inbound RPC deviceId does not match bound tunnel device');
+      return;
+    }
+    if (inFlightRpcs >= maxInFlightRpcs) {
+      sendRpcError(boundWs, boundGen, rpcId, 'TUNNEL_BACKPRESSURE', `Partition in-flight RPC limit (${maxInFlightRpcs}) exceeded`);
+      return;
+    }
+    const enrichedFrame = {
+      ...frame,
+      spaceId: boundTarget.spaceId,
+      deviceId: boundTarget.deviceId,
+      partitionKey: boundTarget.partitionKey,
+      serverOrigin: boundTarget.serverOrigin,
+      subject: boundTarget.subject,
+    };
     inFlightRpcs += 1;
     try {
       const result = await options.dispatcher.dispatch(enrichedFrame);
@@ -408,14 +435,7 @@ function createTunnelClient(options) {
         sendFrameOnSocket(boundWs, boundGen, { type: 'rpc.response', rpcId, ok: true, result });
       }
     } catch (error) {
-      if (rpcId) {
-        sendFrameOnSocket(boundWs, boundGen, {
-          type: 'rpc.response',
-          rpcId,
-          ok: false,
-          error: { code: errorCodeOf(error), message: errorMessageOf(error) },
-        });
-      }
+      sendRpcError(boundWs, boundGen, rpcId, errorCodeOf(error), errorMessageOf(error));
     } finally {
       inFlightRpcs = Math.max(0, inFlightRpcs - 1);
     }
@@ -437,9 +457,7 @@ function createTunnelClient(options) {
       handleHelloErrorFrame(frame);
     } else if (frame.type === 'device.ping') {
       const allTasks = options.dispatcher.activeShellWork();
-      const partitionTasks = currentTarget?.spaceId && Array.isArray(allTasks)
-        ? allTasks.filter((t) => !t?.spaceId || t.spaceId === currentTarget?.spaceId)
-        : allTasks;
+      const partitionTasks = filterPartitionActiveWork(allTasks, currentTarget);
       sendFrameOnSocket(boundWs, boundGen, buildDevicePongFrame(frame, partitionTasks));
     } else if (frame.type === 'rpc.request') {
       void handleRpcRequestFrame(frame, boundWs, boundGen);
@@ -567,6 +585,31 @@ function createTunnelClient(options) {
     });
   }
 
+  /** Synchronously tear down active socket and timers without yielding to the event loop. */
+  function teardownSocketSync() {
+    clearAllTimers();
+    const wasConnected = connected;
+    connected = false;
+    connecting = false;
+    reconnectAttempt = 0;
+    hasCompletedHandshake = false;
+    consecutiveAuthReject = { key: null, count: 0 };
+    terminalState = null;
+    lastError = null;
+    if (wasConnected) {
+      lastDisconnectedAtMs = now();
+    }
+    const ws = socket;
+    socket = null;
+    if (ws) {
+      try {
+        if (typeof ws.close === 'function') ws.close(1000, 'client-disconnect');
+      } catch {
+        // Closing already-terminated socket is harmless during shutdown.
+      }
+    }
+  }
+
   /**
    * Start connecting outbound tunnel for a paired active device slot.
    * @param {{
@@ -580,7 +623,6 @@ function createTunnelClient(options) {
    * }} target
    */
   async function connect(target) {
-    await stop({ keepDispatcher: true });
     const cleanOrigin = normalizeServerOrigin(target.serverOrigin);
     const subject = String(target.subject || target.userId || 'device-subject').trim() || 'device-subject';
     const partitionKey = computeTargetPartitionKey({
@@ -589,6 +631,8 @@ function createTunnelClient(options) {
       spaceId: target.spaceId,
       deviceId: target.deviceId,
     });
+    const myGen = ++generation;
+    teardownSocketSync();
     currentTarget = {
       serverOrigin: cleanOrigin,
       subject,
@@ -599,12 +643,7 @@ function createTunnelClient(options) {
       partitionKey,
     };
     stoppedManually = false;
-    reconnectAttempt = 0;
-    hasCompletedHandshake = false;
-    consecutiveAuthReject = { key: null, count: 0 };
-    terminalState = null;
-    lastError = null;
-    generation += 1;
+    if (myGen !== generation) return;
     openSocket();
   }
 
@@ -639,26 +678,7 @@ function createTunnelClient(options) {
     generation += 1;
     stoppedManually = true;
     currentTarget = null;
-    clearAllTimers();
-    const wasConnected = connected;
-    connected = false;
-    connecting = false;
-    reconnectAttempt = 0;
-    consecutiveAuthReject = { key: null, count: 0 };
-    terminalState = null;
-    lastError = null;
-    if (wasConnected) {
-      lastDisconnectedAtMs = now();
-    }
-    const ws = socket;
-    socket = null;
-    if (ws) {
-      try {
-        if (typeof ws.close === 'function') ws.close(1000, 'client-disconnect');
-      } catch {
-        // Closing already-terminated socket is harmless during shutdown.
-      }
-    }
+    teardownSocketSync();
     if (!stopOpts.keepDispatcher && typeof options.dispatcher.dispose === 'function') {
       await options.dispatcher.dispose();
     }

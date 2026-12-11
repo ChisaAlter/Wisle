@@ -7,10 +7,7 @@ const { createLinkedServersOps } = require('./cloud-linked-servers');
 const { performHandoffToCloud, performHandoffToLocal, runNativeTrustDialog } = require('./cloud-handoff');
 const { createCloudProxyServer } = require('./cloud-proxy');
 const { createPhase2CloudOps } = require('./cloud-phase2-ops');
-const {
-  createCloudDeviceOps,
-  createCloudSyncCoordinator,
-} = require('./cloud-sync-coordinator');
+const { createCloudDeviceOps, createCloudSyncCoordinator } = require('./cloud-sync-coordinator');
 const {
   resolveConfiguredOfficialOrigin, loadServerPreference, saveServerPreference, formatCloudRuntimeState,
   normalizeSpaceSummary, mergeUpdatedSpace, resolveSignInProfile, pickInitialSpaceId, computeNextUserProfile,
@@ -397,6 +394,9 @@ function createCloudRuntime(options) {
 
     syncCoordinator.clearDebounceTimers();
     recoveryController.resetRecoveryState();
+    if (tunnelPool.listPartitions().length > 0) {
+      await tunnelPool.stop({ keepDispatcher: true });
+    }
     sessionEpoch += 1;
     const signedInEpoch = sessionEpoch;
     sessionExpired = false;

@@ -78,10 +78,19 @@ export async function probeUntouchedCore(options) {
   }
   const gitBin = options.gitBin;
   const { gitDir } = await resolveRepoDirs(repoCwd, gitBin);
+  const repoReal = fs.realpathSync.native(repoCwd);
   const currentHeadSha = await resolveOptionalHeadSha(repoCwd, gitBin);
-  const statusRes = await execGitHardened(repoCwd, ['status', '--porcelain=v1', '-z', '-uall'], { binary: true, gitBin });
+  const noFilterEnv = await buildNoFilterEnv(repoCwd, {}, gitBin);
+  const statusRes = await execGitHardened(repoCwd, ['status', '--porcelain=v1', '-z', '-uall'], {
+    binary: true,
+    env: noFilterEnv,
+    gitBin,
+  });
   const parsedStatus = parsePorcelainZ(statusRes.stdoutBuffer);
-  const { indexTreeSha, worktreeTreeSha } = await computeIsolatedTrees(repoCwd, gitDir, true, { gitBin });
+  const { indexTreeSha, worktreeTreeSha } = await computeIsolatedTrees(repoCwd, gitDir, true, {
+    gitBin,
+    noFilterEnv,
+  });
   const fingerprint = {
     headSha: currentHeadSha,
     indexTreeSha,
@@ -91,7 +100,7 @@ export async function probeUntouchedCore(options) {
   const normalizedTargetFiles = Array.isArray(options.files)
     ? options.files.map((f) => {
       const resolved = assertNoSymlinkContainment(repoCwd, path.resolve(repoCwd, String(f)), 'probe file');
-      return path.relative(repoCwd, resolved).replaceAll('\\', '/');
+      return path.relative(repoReal, resolved).replaceAll('\\', '/');
     })
     : [];
   const clean = parsedStatus.dirtyFiles.length === 0;
@@ -187,7 +196,7 @@ async function unpackOptionalPackfile(targetCwd, options) {
   if (!packBuf && typeof options.packPath === 'string' && options.packPath.trim()) {
     packBuf = await fs.promises.readFile(options.packPath.trim());
   }
-  if (packBuf === undefined) return;
+  if (packBuf === undefined || packBuf === null) return;
   if (!Buffer.isBuffer(packBuf) || packBuf.length < 12) {
     throw createSnapshotError('VALIDATION_ERROR', 'Invalid handoff packBuffer');
   }
@@ -237,7 +246,9 @@ async function applySnapshotParents(targetCwd, commitSha, preserveStaged, gitBin
       await restoreUnbornIndexPreserveHead(targetCwd, parent2, noFilterEnv, gitBin);
     }
   } else if (parent1) {
-    await execGitHardened(targetCwd, ['reset', '--soft', parent1], { env: noFilterEnv, gitBin });
+    await execGitHardened(targetCwd, ['reset', '--mixed', parent1], { env: noFilterEnv, gitBin });
+  } else {
+    await execGitHardened(targetCwd, ['read-tree', '--empty'], { env: noFilterEnv, gitBin });
   }
   return parent1;
 }

@@ -9,10 +9,59 @@
 const { createCloudError } = require('./crypto-envelope');
 
 const SAFE_ID_RE = /^[A-Za-z0-9._:@-]{1,128}$/;
+const MAX_DELEGATION_DEPTH = 64;
+const FORBIDDEN_MAP_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const HEADER_ALLOWED_KEYS = new Set([
   'type', 'version', 'id', 'parentSession', 'createdAt', 'cwd',
   'isSeeded', 'origin', 'delegationDepth', 'agentPreset',
 ]);
+
+/**
+ * Validate and copy a `sessionIdMap` into a null-prototype dictionary,
+ * blocking prototype pollution keys and non-string or unsafe target IDs.
+ * @param {unknown} rawMap
+ * @returns {Record<string, string>}
+ */
+function normalizeSessionIdMap(rawMap) {
+  /** @type {Record<string, string>} */
+  const safeMap = Object.create(null);
+  if (rawMap === undefined || rawMap === null) return safeMap;
+  if (typeof rawMap !== 'object' || Array.isArray(rawMap)) {
+    throw createCloudError('VALIDATION_ERROR', 'sessionIdMap must be a plain object');
+  }
+  for (const [k, v] of Object.entries(/** @type {Record<string, unknown>} */ (rawMap))) {
+    if (!Object.hasOwn(rawMap, k) || FORBIDDEN_MAP_KEYS.has(k)) continue;
+    if (typeof v !== 'string') {
+      throw createCloudError('VALIDATION_ERROR', `sessionIdMap[${k}] must be a string`);
+    }
+    const clean = v.trim();
+    if (!clean || !SAFE_ID_RE.test(clean) || clean.includes('..')) {
+      throw createCloudError('VALIDATION_ERROR', `sessionIdMap[${k}] contains forbidden characters`);
+    }
+    safeMap[k] = clean;
+  }
+  return safeMap;
+}
+
+/**
+ * Normalize `delegationDepth` within `[0, 64]`. Import uses `strict: true` to reject
+ * negative, fractional, or out-of-range depths fail-closed; export clamps non-negative integers.
+ * @param {unknown} raw
+ * @param {{ strict?: boolean }} [opts]
+ * @returns {number}
+ */
+function normalizeDelegationDepth(raw, opts = {}) {
+  if (raw === undefined || raw === null) return 0;
+  if (opts.strict) {
+    if (typeof raw !== 'number' || !Number.isSafeInteger(raw) || raw < 0 || raw > MAX_DELEGATION_DEPTH) {
+      throw createCloudError('VALIDATION_ERROR', `Invalid delegationDepth: must be an integer in 0..${MAX_DELEGATION_DEPTH}`);
+    }
+    return raw;
+  }
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(MAX_DELEGATION_DEPTH, Math.max(0, Math.trunc(n)));
+}
 
 /** @param {Record<string, any>} evt */
 function isInheritedSeedMarker(evt) {
@@ -94,10 +143,13 @@ function remapSubagentEntry(entry, remapId) {
  * @returns {string[]}
  */
 function serializeEventsWithRemap(parsedEvents, sessionIdMap) {
-  if (!sessionIdMap || typeof sessionIdMap !== 'object' || Object.keys(sessionIdMap).length === 0) {
+  const safeMap = normalizeSessionIdMap(sessionIdMap);
+  if (Object.keys(safeMap).length === 0) {
     return parsedEvents.map((evt) => JSON.stringify(evt));
   }
-  const remapId = (/** @type {unknown} */ id) => (typeof id === 'string' && sessionIdMap[id] ? sessionIdMap[id] : id);
+  const remapId = (/** @type {unknown} */ id) => (
+    typeof id === 'string' && Object.hasOwn(safeMap, id) ? safeMap[id] : id
+  );
   return parsedEvents.map((evt) => {
     if (typeof evt.type !== 'string' || !evt.type.startsWith('subagent/') || !evt.data || typeof evt.data !== 'object') {
       return JSON.stringify(evt);
@@ -111,15 +163,14 @@ function serializeEventsWithRemap(parsedEvents, sessionIdMap) {
 
 /** @param {Record<string, any>} lineage @param {{ parentSessionId?: string, sessionIdMap?: Record<string, string> }} lineageOpts */
 function resolveRemappedParentSession(lineage, lineageOpts) {
+  const safeMap = normalizeSessionIdMap(lineageOpts?.sessionIdMap);
   const rawParent = typeof lineageOpts?.parentSessionId === 'string' && lineageOpts.parentSessionId.trim()
     ? lineageOpts.parentSessionId.trim()
     : (typeof lineage.parentSessionId === 'string' && lineage.parentSessionId.trim()
       ? lineage.parentSessionId.trim()
       : null);
   if (!rawParent) return null;
-  const mapped = lineageOpts?.sessionIdMap && typeof lineageOpts.sessionIdMap[rawParent] === 'string'
-    ? lineageOpts.sessionIdMap[rawParent].trim()
-    : rawParent;
+  const mapped = Object.hasOwn(safeMap, rawParent) ? safeMap[rawParent] : rawParent;
   if (!SAFE_ID_RE.test(mapped) || mapped.includes('..')) {
     throw createCloudError('VALIDATION_ERROR', 'Remapped parentSession contains forbidden characters');
   }
@@ -153,7 +204,7 @@ function buildRestoredSessionHeader(manifest, parsedEvents, localSessionId, reso
     ...(remappedParent ? { parentSession: remappedParent } : {}),
     isSeeded: restoredIsSeeded,
     ...(lineage.origin === 'subagent' ? { origin: 'subagent' } : {}),
-    delegationDepth: Number.isFinite(lineage.delegationDepth) ? Math.trunc(Number(lineage.delegationDepth)) : 0,
+    delegationDepth: normalizeDelegationDepth(lineage.delegationDepth, { strict: true }),
     ...(typeof lineage.agentPreset === 'string' && lineage.agentPreset ? { agentPreset: lineage.agentPreset } : {}),
   };
   for (const key of Object.keys(header)) {
@@ -166,6 +217,9 @@ function buildRestoredSessionHeader(manifest, parsedEvents, localSessionId, reso
 }
 
 module.exports = {
+  MAX_DELEGATION_DEPTH,
+  normalizeSessionIdMap,
+  normalizeDelegationDepth,
   computeInheritedEventCount,
   extractSubagentCatalog,
   serializeEventsWithRemap,

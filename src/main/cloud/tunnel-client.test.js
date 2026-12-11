@@ -838,3 +838,172 @@ test('createTunnelPool isolates concurrent Spaces, drops stale-generation RPC re
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
+
+test('tunnel client blocks pre-handshake, cross-space, and cross-device RPCs and isolates pool eviction, escaping, and shared dispatcher', async () => {
+  await withOwnedTempDir('wisle-tunnel-sec-pool-', async (dir) => {
+    const deviceStore = createCloudDeviceStore({ userDataDir: dir, safeStorage: createMockSafeStorage() });
+    const authority = createWorkspaceAuthority({ workspace: dir });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => true,
+    });
+    const { computeTargetPartitionKey } = require('./tunnel-pool');
+    assert.notEqual(
+      computeTargetPartitionKey({ serverOrigin: 'https://cloud.wisle.example', subject: 'u', spaceId: 'a|b', deviceId: 'c' }),
+      computeTargetPartitionKey({ serverOrigin: 'https://cloud.wisle.example', subject: 'u', spaceId: 'a', deviceId: 'b|c' }),
+    );
+
+    /** @type {FakeWebSocket[]} */
+    const sockets = [];
+    /** @type {any[]} */
+    const dispatched = [];
+    let disposeCalls = 0;
+    const pool = createTunnelPool({
+      deviceStore,
+      deviceTrust,
+      maxPartitions: 2,
+      dispatcher: {
+        dispatch: async (frame) => {
+          dispatched.push(frame);
+          return { ok: true, spaceId: frame.spaceId, deviceId: frame.deviceId };
+        },
+        activeShellWork: () => [
+          { id: 't1', spaceId: 'sp_1', partitionKey: computeTargetPartitionKey({ serverOrigin: 'https://cloud.wisle.example', subject: 'u1', spaceId: 'sp_1', deviceId: 'dev_1' }) },
+          { id: 't2', spaceId: 'sp_1', partitionKey: computeTargetPartitionKey({ serverOrigin: 'https://cloud.wisle.example', subject: 'u2', spaceId: 'sp_1', deviceId: 'dev_2' }) },
+        ],
+        dispose: async () => { disposeCalls += 1; },
+      },
+      webSocketFactory: (url, opts) => {
+        const ws = new FakeWebSocket(url, opts);
+        sockets.push(ws);
+        return ws;
+      },
+    });
+
+    try {
+      const p1 = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example', subject: 'u1', spaceId: 'sp_1', deviceId: 'dev_1', deviceSecret: 'sec1',
+      });
+      sockets[0].openNow();
+
+      // 1) Pre-hello_ack RPC is rejected with TUNNEL_NOT_READY
+      sockets[0].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-early', spaceId: 'sp_1', method: 'drive_status' });
+      await new Promise((r) => setImmediate(r));
+      assert.equal(sockets[0].sent.find((f) => f.rpcId === 'rpc-early')?.error?.code, 'TUNNEL_NOT_READY');
+      assert.equal(dispatched.length, 0);
+
+      sockets[0].receiveFromServer({ type: 'device.hello_ack' });
+
+      // 2) Cross-space & cross-device RPCs are rejected before dispatch
+      sockets[0].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-xsp', spaceId: 'sp_other', method: 'drive_status' });
+      sockets[0].receiveFromServer({ type: 'rpc.request', rpcId: 'rpc-xdev', spaceId: 'sp_1', deviceId: 'dev_other', method: 'drive_status' });
+      await new Promise((r) => setImmediate(r));
+      assert.equal(sockets[0].sent.find((f) => f.rpcId === 'rpc-xsp')?.error?.code, 'SPACE_MISMATCH');
+      assert.equal(sockets[0].sent.find((f) => f.rpcId === 'rpc-xdev')?.error?.code, 'DEVICE_MISMATCH');
+      assert.equal(dispatched.length, 0);
+
+      // 3) device.ping filters activeShellWork by partitionKey (counts 1, not 2 despite same spaceId)
+      sockets[0].receiveFromServer({ type: 'device.ping', seq: 7, tsMs: 1234 });
+      const pong = sockets[0].sent.find((f) => f.type === 'device.pong' && f.seq === 7);
+      assert.equal(pong?.activeJobs, 1);
+
+      // 4) Dead (terminal) partition is evicted when maxPartitions is reached
+      const p2 = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example', subject: 'u1', spaceId: 'sp_2', deviceId: 'dev_2', deviceSecret: 'sec2',
+      });
+      sockets[1].openNow();
+      sockets[1].receiveFromServer({ type: 'device.hello_error', code: 'DEVICE_REVOKED', message: 'revoked' });
+      assert.equal(pool.getPartitionState(p2.partitionKey)?.terminalState, DEVICE_STATES.TOMBSTONE);
+
+      const p3 = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example', subject: 'u1', spaceId: 'sp_3', deviceId: 'dev_3', deviceSecret: 'sec3',
+      });
+      assert.equal(pool.getPartitionState(p2.partitionKey), null);
+      assert.ok(pool.getPartitionState(p3.partitionKey));
+
+      // 5) Replacing deviceId for same (origin, subject, spaceId) disconnects old deviceId
+      const p1Replaced = await pool.connectPartition({
+        serverOrigin: 'https://cloud.wisle.example', subject: 'u1', spaceId: 'sp_1', deviceId: 'dev_1_new', deviceSecret: 'sec1b',
+      });
+      assert.equal(pool.getPartitionState(p1.partitionKey), null);
+      assert.ok(pool.getPartitionState(p1Replaced.partitionKey));
+
+      // 6) disconnectPartition({ keepDispatcher: false }) keeps shared dispatcher alive while sibling exists
+      await pool.disconnectPartition(p1Replaced.partitionKey, { keepDispatcher: false });
+      assert.equal(disposeCalls, 0);
+      await pool.disconnectPartition(p3.partitionKey, { keepDispatcher: false });
+      assert.equal(disposeCalls, 1);
+    } finally {
+      await pool.stop();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('tunnel dispatcher passes partition deviceId to trust evaluation and isolates portForwards across spaces/partitions', async () => {
+  await withOwnedTempDir('wisle-dispatch-iso-', async (dir) => {
+    /** @type {any[]} */
+    const seenTrustReqs = [];
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust: {
+        evaluateInboundAction: async (req) => {
+          seenTrustReqs.push(req);
+          return { allowed: true, tier: 'read-only', mode: 'enforce', decision: 'allow' };
+        },
+      },
+      workspaceAuthority: createWorkspaceAuthority({ workspace: dir }),
+      getDeviceId: () => 'active-dev-fallback',
+    });
+
+    const echoServer = net.createServer((sock) => sock.end());
+    await new Promise((resolve) => echoServer.listen(0, '127.0.0.1', resolve));
+    const echoPort = /** @type {net.AddressInfo} */ (echoServer.address()).port;
+
+    try {
+      const fwd = await dispatcher.dispatch({
+        rpcId: 'rpc-fwd-1',
+        spaceId: 'sp_a',
+        deviceId: 'dev_partition_a',
+        partitionKey: 'part-a',
+        method: 'ports.forward',
+        params: { targetPort: echoPort },
+      });
+      assert.equal(seenTrustReqs[0].deviceId, 'dev_partition_a');
+
+      // Other space or other partition cannot see or close sp_a's port forward
+      const otherList = await dispatcher.dispatch({
+        rpcId: 'rpc-list-b',
+        spaceId: 'sp_b',
+        partitionKey: 'part-b',
+        method: 'ports.list',
+        params: {},
+      });
+      assert.equal(otherList.forwards.length, 0);
+
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-close-xpart',
+          spaceId: 'sp_a',
+          partitionKey: 'part-other',
+          method: 'ports.close',
+          params: { forwardId: fwd.forwardId },
+        }),
+        { code: 'PORT_FORWARD_FORBIDDEN' },
+      );
+
+      // Owning partition can close it cleanly
+      const closed = await dispatcher.dispatch({
+        rpcId: 'rpc-close-ok',
+        spaceId: 'sp_a',
+        partitionKey: 'part-a',
+        method: 'ports.close',
+        params: { forwardId: fwd.forwardId },
+      });
+      assert.equal(closed.ok, true);
+    } finally {
+      await dispatcher.dispose();
+      await new Promise((resolve) => echoServer.close(resolve));
+    }
+  });
+});

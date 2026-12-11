@@ -337,3 +337,48 @@ test('fork verification fails closed when pin field is broken, prerequisites are
   assert.match(cliOut, /verified 1 desktop packages, 1 composition rows, 1 fork markers \(pin 0\.2\.3-alpha\.2\)/);
   assert.match(cliOut, /check-regression-guards: ok/);
 });
+
+test('malformed harness-desktop-forks.js does not abort subsequent guards, rejects non-array includes/excludes, and handles null DESKTOP_PACKAGES', (t) => {
+  // 1. Syntax error in harness-desktop-forks.js is reported as violation without blocking later guards.
+  const syntaxErrRoot = makeFixture(t, {
+    'src/shared/harness-desktop-forks.js': 'module.exports = { BROKEN SYNTAX (\n',
+    'src/renderer/launcher.css': '.bad { color: var(--boot-accent); }\n',
+  });
+  const syntaxOut = collect(syntaxErrRoot).join('\n');
+  assert.match(syntaxOut, /failed to load harness-desktop-forks\.js/);
+  assert.match(syntaxOut, /launcher\.css: forbidden --boot-\* token/);
+
+  // 2. Non-array includes/excludes fail cleanly instead of iterating string characters or throwing TypeError.
+  const nonArrayTokensRoot = makeFixture(t, {
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'vendor/deepseek-harness/packages/a/index.ts': 'export const ok = "s";\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: '@test/a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: '@test/a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: 'str', excludes: 123 }],",
+      '  assertDesktopForks: () => ({ desktopPackages: 1, compositionRows: 1, forkMarkers: 1 }),',
+      '};',
+    ].join('\n'),
+  });
+  const nonArrayOut = collect(nonArrayTokensRoot).join('\n');
+  assert.match(nonArrayOut, /includes must be an array/);
+  assert.match(nonArrayOut, /excludes must be an array/);
+
+  // 3. DESKTOP_PACKAGES: null reports violation and returns cleanly without TypeError in verifyVendorForks.
+  const nullPkgsRoot = makeFixture(t, {
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      '  DESKTOP_PACKAGES: null,',
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: '@test/a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['ok'] }],",
+      '  assertDesktopForks: () => ({}),',
+      '};',
+    ].join('\n'),
+  });
+  const nullPkgsOut = collect(nullPkgsRoot).join('\n');
+  assert.match(nullPkgsOut, /DESKTOP_PACKAGES must not be empty/);
+});

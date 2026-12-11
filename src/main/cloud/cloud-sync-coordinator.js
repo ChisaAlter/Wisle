@@ -648,7 +648,11 @@ function createCloudDeviceOps(deps) {
       deps.deviceStore.markTombstone({ serverOrigin: slot.serverOrigin, spaceId: slot.spaceId, userId: current.userId, reason });
     }
     if (deps.getCurrentDeviceState().deviceId === deviceId || matchingLocal.length > 0) {
-      await disconnectTunnelPartition({ deviceId });
+      await disconnectTunnelPartition({
+        serverOrigin: current.serverOrigin,
+        subject: current.userId,
+        deviceId,
+      });
     }
     deps.emitStateChanged();
     return { revoked: true, deviceId, state: deps.getState() };

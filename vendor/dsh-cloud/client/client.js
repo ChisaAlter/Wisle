@@ -44,7 +44,7 @@ var require_device_status = __commonJS({
     "use strict";
     var DEVICE_PRESENCE_STATUSES = Object.freeze(["online_idle", "busy", "offline", "revoked"]);
     var OFFLINE_STATUSES = /* @__PURE__ */ new Set(["paired_offline", "offline"]);
-    var OFFLINE_STATES = /* @__PURE__ */ new Set(["stopped", "foreign", "broken", "orphaned", "unpaired"]);
+    var OFFLINE_STATES = /* @__PURE__ */ new Set(["stopped", "foreign", "broken", "orphaned", "unpaired", "signed-out"]);
     var ONLINE_STATUSES = /* @__PURE__ */ new Set(["online_idle", "online", "active"]);
     function normalizeActiveJobs(raw) {
       const n = typeof raw === "number" ? raw : Number(raw);
@@ -79,7 +79,7 @@ var require_device_status = __commonJS({
       }
       return "offline";
     }
-    function decodeDevicePresence2(dev) {
+    function decodeDevicePresence3(dev) {
       if (!dev || typeof dev !== "object") {
         return Object.freeze({
           status: "offline",
@@ -107,10 +107,10 @@ var require_device_status = __commonJS({
       });
     }
     function isDeviceOnline2(dev) {
-      return decodeDevicePresence2(dev).online;
+      return decodeDevicePresence3(dev).online;
     }
     function enrichDeviceWithPresence2(dev) {
-      const presence = decodeDevicePresence2(dev);
+      const presence = decodeDevicePresence3(dev);
       return {
         ...dev,
         status: presence.status,
@@ -122,7 +122,7 @@ var require_device_status = __commonJS({
     }
     module2.exports = {
       DEVICE_PRESENCE_STATUSES,
-      decodeDevicePresence: decodeDevicePresence2,
+      decodeDevicePresence: decodeDevicePresence3,
       isDeviceOnline: isDeviceOnline2,
       enrichDeviceWithPresence: enrichDeviceWithPresence2
     };
@@ -7424,6 +7424,7 @@ function createCloudNotices({ cloudStore = null, useCloudState }) {
 var React5 = __toESM(require("react"), 1);
 var Primitives5 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
+var import_device_status2 = __toESM(require_device_status(), 1);
 
 // vendor/dsh-cloud/client-src/CloudAccountSignedOut.js
 var React2 = __toESM(require("react"), 1);
@@ -8498,6 +8499,12 @@ function SpacesPanel({ state, t }) {
     )
   );
 }
+function resolveDeviceRowState(dev) {
+  const presence = (0, import_device_status2.decodeDevicePresence)(dev);
+  if (presence.revoked || dev?.status === "revoked") return "tombstone";
+  if (typeof dev?.state === "string" && dev.state.trim()) return dev.state.trim();
+  return presence.online ? "active" : "signed-out";
+}
 function DevicesPanel({ state, cloudStore, t }) {
   const devices = Array.isArray(state.devices) ? state.devices : [];
   const spaceId = state.activeSpaceId || "";
@@ -8535,7 +8542,7 @@ function DevicesPanel({ state, cloudStore, t }) {
       devices.map((dev, idx) => {
         const deviceId = dev?.deviceId || dev?.id || String(idx);
         const name2 = dev?.name || dev?.hostname || deviceId;
-        const devState = dev?.state || "active";
+        const devState = resolveDeviceRowState(dev);
         return h5(
           "div",
           { key: deviceId, className: "dshc-listItem" },
@@ -9953,7 +9960,7 @@ var React7 = __toESM(require("react"), 1);
 var Primitives7 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives6 = require("@deepseek-ai/dsh-client-ui-primitives");
 var import_cloud_multiplexer2 = __toESM(require_cloud_multiplexer(), 1);
-var import_device_status2 = __toESM(require_device_status(), 1);
+var import_device_status3 = __toESM(require_device_status(), 1);
 var { decodeCloudId: decodeCloudId2 } = import_cloud_multiplexer2.default;
 var h7 = React7.createElement;
 function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
@@ -10141,7 +10148,7 @@ function resolveConversationEnvironment({ sessionId, activeSessionDecoded, sessi
   const matchedOther = matchedDevices[0] || null;
   if (matchedOther) {
     const resolvedName = matchedOther.name || matchedOther.hostname || matchedDevices.map((d) => d.name || d.hostname).find((v) => typeof v === "string" && v.trim()) || matchedOther.deviceId || matchedOther.id || targetDeviceId;
-    const online = (0, import_device_status2.isDeviceOnline)(matchedOther);
+    const online = (0, import_device_status3.isDeviceOnline)(matchedOther);
     return {
       triggerIcon: h7(ServerIcon, { size: 16 }),
       triggerLabel: String(resolvedName),
@@ -10171,7 +10178,7 @@ function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remot
     triggerDotClass = "dshc-machineDot dshc-machineDotCloud";
     selectedTopId = "cloud-sandbox";
   } else if (selectedCloudDev) {
-    const online = (0, import_device_status2.isDeviceOnline)(selectedCloudDev);
+    const online = (0, import_device_status3.isDeviceOnline)(selectedCloudDev);
     triggerIcon = h7(ServerIcon, { size: 16 });
     triggerLabel = String(selectedCloudDev.name || selectedCloudDev.hostname || selectedCloudDev.deviceId || selectedCloudDev.id);
     triggerDotClass = online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot";
@@ -10699,7 +10706,7 @@ function createHeroTargetSelector({
         const devId = String(dev.deviceId || dev.id || "");
         const devLabel = String(dev.name || dev.hostname || devId);
         const devSub = dev.model || [dev.platform, dev.arch].filter(Boolean).join(" \xB7 ") || "Wisle Cloud";
-        const presence = (0, import_device_status2.decodeDevicePresence)(dev);
+        const presence = (0, import_device_status3.decodeDevicePresence)(dev);
         const online = presence.online;
         const isSelected = activeTarget === "cloud-local-target" && String(state.targetDeviceId || "") === devId;
         otherSubItems.push({

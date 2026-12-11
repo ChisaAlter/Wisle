@@ -65,6 +65,29 @@ function normalizeHandoffId(raw, fieldName) {
   return normalizeSnapshotId(raw, fieldName);
 }
 
+/** @param {string} root */
+function normalizeAuthorizedRoot(root) {
+  try {
+    return fs.realpathSync.native(root);
+  } catch {
+    return path.resolve(root);
+  }
+}
+
+/** @param {string} finalPath */
+function assertPackLeafSafe(finalPath) {
+  let leafStat;
+  try {
+    leafStat = fs.lstatSync(finalPath);
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') return;
+    throw err;
+  }
+  if (leafStat.isSymbolicLink() || leafStat.isDirectory()) {
+    throw createCloudError('WORKSPACE_UNAUTHORIZED', 'packPath must not be a symlink or directory');
+  }
+}
+
 /**
  * Validate an auxiliary pack file path so it resides inside an authorized
  * workspace or OS temp dir and never lands inside `.git`.
@@ -93,11 +116,13 @@ function assertSafePackFilePath(candidatePath, authorizedRoots) {
   }
   const tmpReal = fs.realpathSync.native(os.tmpdir());
   const inTmp = isPathInside(tmpReal, realParent);
-  const inAuth = authorizedRoots.some((root) => isPathInside(root, realParent));
+  const inAuth = authorizedRoots.some((root) => isPathInside(normalizeAuthorizedRoot(root), realParent));
   if (!inTmp && !inAuth) {
     throw createCloudError('WORKSPACE_UNAUTHORIZED', `packPath is outside authorized roots: ${candidatePath}`);
   }
-  return path.join(realParent, path.basename(resolved));
+  const finalPath = path.join(realParent, path.basename(resolved));
+  assertPackLeafSafe(finalPath);
+  return finalPath;
 }
 
 module.exports = {

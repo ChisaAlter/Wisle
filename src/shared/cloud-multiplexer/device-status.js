@@ -14,7 +14,7 @@
 
 const DEVICE_PRESENCE_STATUSES = Object.freeze(['online_idle', 'busy', 'offline', 'revoked']);
 const OFFLINE_STATUSES = new Set(['paired_offline', 'offline']);
-const OFFLINE_STATES = new Set(['stopped', 'foreign', 'broken', 'orphaned', 'unpaired']);
+const OFFLINE_STATES = new Set(['stopped', 'foreign', 'broken', 'orphaned', 'unpaired', 'signed-out']);
 const ONLINE_STATUSES = new Set(['online_idle', 'online', 'active']);
 
 /**

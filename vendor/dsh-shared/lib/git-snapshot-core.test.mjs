@@ -7,11 +7,16 @@ import os from 'node:os';
 import path from 'node:path';
 const require = createRequire(import.meta.url);
 import {
+  GIT_SAFE_PREFIX,
   HANDOFF_REF_PREFIX,
   SUBAGENT_SEED_REF_PREFIX,
+  buildCleanGitEnv,
+  buildNoFilterEnv,
   captureSnapshotCore,
   createSubagentSeedCommit,
   ensureInfoExcludeEntry,
+  isPathInside,
+  negotiatePackBase,
   readSnapshotLedger,
   releaseSnapshotCore,
   releaseSubagentSeedCommit,
@@ -264,4 +269,127 @@ test('git-snapshot-core CJS facade and desktop dual-layout loader expose identic
   assert.equal(typeof desktopCore.captureSnapshotCore, 'function');
   assert.equal(typeof desktopCore.restoreToWorktreeCore, 'function');
   assert.equal(desktopCore, cjsCore);
+});
+
+test('git-snapshot-core hardens safe prefix, optional locks, path boundaries, and buildNoFilterEnv fail-closed', async () => {
+  assert.ok(GIT_SAFE_PREFIX.includes('submodule.recurse=false'));
+  assert.equal(buildCleanGitEnv().GIT_OPTIONAL_LOCKS, '0');
+  assert.equal(buildCleanGitEnv({ GIT_OPTIONAL_LOCKS: '1' }).GIT_OPTIONAL_LOCKS, '1');
+
+  await withTempRoot('wisle-snap-bounds-', async (dir) => {
+    const root = path.join(dir, 'root');
+    fs.mkdirSync(root, { recursive: true });
+    assert.equal(isPathInside(root, path.join(root, '..env')), true);
+    assert.equal(isPathInside(root, path.join(root, '..')), false);
+    assert.equal(isPathInside(root, path.join(dir, 'other')), false);
+
+    // Corrupted git config triggers fail-closed GIT_CONFIG_FAILED instead of fail-open.
+    const brokenRepo = path.join(dir, 'broken-repo');
+    initRepo(brokenRepo);
+    fs.writeFileSync(path.join(brokenRepo, '.git', 'config'), '[core\n  broken = \n', 'utf8');
+    await assert.rejects(
+      () => buildNoFilterEnv(brokenRepo),
+      (err) => err?.code === 'GIT_CONFIG_FAILED',
+    );
+  });
+});
+
+test('git-snapshot-core rejects duplicate snapshotId by default and rolls back prevOid + ledger on overwrite failure', async () => {
+  await withTempRoot('wisle-snap-dup-', async (dir) => {
+    const repo = path.join(dir, 'repo');
+    initRepo(repo);
+    fs.writeFileSync(path.join(repo, 'file.txt'), 'v1\n', 'utf8');
+
+    const cap1 = await captureSnapshotCore({
+      repoPath: repo,
+      snapshotId: 'dup-id',
+      ownerId: 'owner-1',
+    });
+
+    fs.writeFileSync(path.join(repo, 'file.txt'), 'v2\n', 'utf8');
+    await assert.rejects(
+      () => captureSnapshotCore({
+        repoPath: repo,
+        snapshotId: 'dup-id',
+        ownerId: 'owner-2',
+      }),
+      (err) => err?.code === 'SNAPSHOT_REF_EXISTS',
+    );
+
+    const commonDir = path.join(repo, '.git');
+    assert.equal(git(repo, ['rev-parse', '--verify', cap1.refName]), cap1.snapshotCommitSha);
+    assert.equal(readSnapshotLedger(commonDir).records[cap1.refName]?.ownerId, 'owner-1');
+
+    // Explicit overwrite that fails during pack emission must restore prevOid and prev ledger record.
+    await assert.rejects(
+      () => captureSnapshotCore({
+        repoPath: repo,
+        snapshotId: 'dup-id',
+        ownerId: 'owner-2',
+        overwrite: true,
+        maxPackBytes: 8,
+      }),
+      (err) => err?.code === 'GIT_COMMAND_FAILED',
+    );
+    assert.equal(git(repo, ['rev-parse', '--verify', cap1.refName]), cap1.snapshotCommitSha);
+    assert.equal(readSnapshotLedger(commonDir).records[cap1.refName]?.ownerId, 'owner-1');
+  });
+});
+
+test('git-snapshot-core handles empty baseSha, null packBuffer, and preserveStaged: false on HEAD and unborn repos', async () => {
+  await withTempRoot('wisle-snap-regress-', async (dir) => {
+    const repo = path.join(dir, 'repo');
+    const headSha = initRepo(repo);
+    const emptyBase = await negotiatePackBase(repo, headSha, { baseSha: '   ' });
+    assert.equal(emptyBase.mode, 'head');
+    assert.equal(emptyBase.baseSha, headSha);
+    const fullBase = await negotiatePackBase(repo, headSha, { baseSha: null });
+    assert.equal(fullBase.mode, 'full');
+    assert.equal(fullBase.baseSha, null);
+
+    fs.writeFileSync(path.join(repo, 'staged.txt'), 'staged-val\n', 'utf8');
+    git(repo, ['add', 'staged.txt']);
+    const cap = await captureSnapshotCore({
+      repoPath: repo,
+      snapshotId: 'unstaged-restore',
+      emitPack: false,
+    });
+
+    // Clean working tree then restore from local ref with packBuffer: null and preserveStaged: false.
+    git(repo, ['reset', '--hard', headSha]);
+    const restored = await restoreToWorktreeCore({
+      targetWorktreePath: repo,
+      refName: cap.refName,
+      packBuffer: null,
+      preserveStaged: false,
+      expectedBaseSha: headSha,
+    });
+    assert.equal(restored.applied, true);
+    assert.equal(git(repo, ['diff', '--cached', '--name-only']), '');
+    assert.equal(fs.readFileSync(path.join(repo, 'staged.txt'), 'utf8'), 'staged-val\n');
+
+    // Unborn repo preserveStaged: false clears index without removing worktree file.
+    const unborn = path.join(dir, 'unborn');
+    fs.mkdirSync(unborn, { recursive: true });
+    git(unborn, ['init', '-b', 'main']);
+    git(unborn, ['config', 'core.autocrlf', 'false']);
+    fs.writeFileSync(path.join(unborn, 'u.txt'), 'hello\n', 'utf8');
+    git(unborn, ['add', 'u.txt']);
+    const uCap = await captureSnapshotCore({
+      repoPath: unborn,
+      snapshotId: 'unborn-unstaged',
+      emitPack: false,
+    });
+    git(unborn, ['read-tree', '--empty']);
+    fs.rmSync(path.join(unborn, 'u.txt'));
+    const uRestored = await restoreToWorktreeCore({
+      targetWorktreePath: unborn,
+      refName: uCap.refName,
+      packBuffer: null,
+      preserveStaged: false,
+    });
+    assert.equal(uRestored.applied, true);
+    assert.equal(git(unborn, ['ls-files', '--cached']), '');
+    assert.equal(fs.readFileSync(path.join(unborn, 'u.txt'), 'utf8'), 'hello\n');
+  });
 });

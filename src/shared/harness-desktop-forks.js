@@ -770,15 +770,17 @@ function assertDesktopForks(vendorRoot, npmVersion) {
 
   for (const marker of FORK_FILE_MARKERS) {
     const text = readRel(vendorRoot, marker.file);
-    for (const snippet of marker.includes || []) {
-      if (!text.includes(snippet)) {
-        throw new Error(`${marker.file} no longer contains ${JSON.stringify(snippet)}`);
-      }
-    }
-    for (const snippet of marker.excludes || []) {
-      if (text.includes(snippet)) {
-        throw new Error(`${marker.file} must not contain ${JSON.stringify(snippet)}`);
-      }
+    assertMarkerTokens(marker.file, text, marker.includes, true, 'includes');
+    assertMarkerTokens(marker.file, text, marker.excludes, false, 'excludes');
+  }
+}
+
+function assertMarkerTokens(file, text, tokens, mustContain, field) {
+  if (tokens === undefined) return;
+  if (!Array.isArray(tokens)) throw new Error(`${file} ${field} must be an array`);
+  for (const snippet of tokens) {
+    if (mustContain ? !text.includes(snippet) : text.includes(snippet)) {
+      throw new Error(`${file} ${mustContain ? 'no longer contains' : 'must not contain'} ${JSON.stringify(snippet)}`);
     }
   }
 }

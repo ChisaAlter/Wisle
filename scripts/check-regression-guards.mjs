@@ -260,6 +260,35 @@ function verifyVendorForks(root, mod, violations) {
 }
 
 /**
+ * @param {any[]} markers
+ * @param {string[]} violations
+ */
+function validateForkMarkerEntries(markers, violations) {
+  for (const entry of markers) {
+    if (!entry?.file || typeof entry.file !== 'string') {
+      fail(violations, 'src/shared/harness-desktop-forks.js', 'fork marker entry is missing a valid file path');
+      continue;
+    }
+    const lists = [
+      ['includes', entry.includes],
+      ['excludes', entry.excludes],
+    ];
+    for (const [field, value] of lists) {
+      if (value === undefined) continue;
+      if (!Array.isArray(value)) {
+        fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" ${field} must be an array`);
+        continue;
+      }
+      for (const token of value) {
+        if (typeof token !== 'string' || token.length === 0) {
+          fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" contains an empty assertion string`);
+        }
+      }
+    }
+  }
+}
+
+/**
  * @param {string} root
  * @param {string[]} violations
  * @returns {ForkVerificationStats | null}
@@ -272,28 +301,36 @@ function checkForkMarkers(root, violations) {
     }
     return null;
   }
-  const mod = localRequire(forksFile);
+  let mod;
+  try {
+    mod = localRequire(forksFile);
+  } catch (error) {
+    fail(
+      violations,
+      'src/shared/harness-desktop-forks.js',
+      `failed to load harness-desktop-forks.js: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return null;
+  }
+  if (!mod || typeof mod !== 'object') {
+    fail(violations, 'src/shared/harness-desktop-forks.js', 'harness-desktop-forks.js must export an object');
+    return null;
+  }
+  let hasInvalidExport = false;
   if (!Array.isArray(mod.DESKTOP_PACKAGES) || mod.DESKTOP_PACKAGES.length === 0) {
     fail(violations, 'src/shared/harness-desktop-forks.js', 'DESKTOP_PACKAGES must not be empty');
+    hasInvalidExport = true;
   }
   if (!Array.isArray(mod.COMPOSITION_ROWS) || mod.COMPOSITION_ROWS.length === 0) {
     fail(violations, 'src/shared/harness-desktop-forks.js', 'COMPOSITION_ROWS must not be empty');
+    hasInvalidExport = true;
   }
   if (!Array.isArray(mod.FORK_FILE_MARKERS) || mod.FORK_FILE_MARKERS.length === 0) {
     fail(violations, 'src/shared/harness-desktop-forks.js', 'FORK_FILE_MARKERS must not be empty');
-    return null;
+    hasInvalidExport = true;
   }
-  for (const entry of mod.FORK_FILE_MARKERS) {
-    if (!entry?.file || typeof entry.file !== 'string') {
-      fail(violations, 'src/shared/harness-desktop-forks.js', 'fork marker entry is missing a valid file path');
-      continue;
-    }
-    for (const token of [...(entry.includes ?? []), ...(entry.excludes ?? [])]) {
-      if (typeof token !== 'string' || token.length === 0) {
-        fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" contains an empty assertion string`);
-      }
-    }
-  }
+  if (hasInvalidExport) return null;
+  validateForkMarkerEntries(mod.FORK_FILE_MARKERS, violations);
   return verifyVendorForks(root, mod, violations);
 }
 

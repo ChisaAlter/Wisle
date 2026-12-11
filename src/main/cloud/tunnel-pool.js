@@ -25,7 +25,7 @@ function computeTargetPartitionKey(target) {
   if (!cleanSpaceId || !cleanDeviceId) {
     throw createCloudError('VALIDATION_ERROR', 'Tunnel partition key requires non-empty spaceId and deviceId');
   }
-  return `${cleanOrigin}|${cleanSubject}|${cleanSpaceId}|${cleanDeviceId}`;
+  return [cleanOrigin, cleanSubject, cleanSpaceId, cleanDeviceId].map(encodeURIComponent).join('|');
 }
 
 /**
@@ -54,9 +54,47 @@ function buildTunnelPool(factoryDeps, options) {
   const maxPartitions = Number.isInteger(options.maxPartitions) && Number(options.maxPartitions) > 0
     ? Number(options.maxPartitions)
     : DEFAULT_MAX_PARTITIONS;
-  /** @type {Map<string, { partitionKey: string, meta: { serverOrigin: string, subject: string, spaceId: string, deviceId: string }, client: any }>} */
+  const nowFn = typeof options.now === 'function' ? options.now : () => Date.now();
+  /** @type {Map<string, { partitionKey: string, meta: { serverOrigin: string, subject: string, spaceId: string, deviceId: string }, client: any, opSeq: number, lastActivityAtMs: number }>} */
   const partitions = new Map();
+  /** @type {Map<string, Promise<any>>} */
+  const partitionQueues = new Map();
+  let poolEpoch = 0;
+  let nextOpSeq = 0;
   const onPoolStateChanged = typeof options.onStateChanged === 'function' ? options.onStateChanged : () => {};
+
+  /** @template T @param {string} partitionKey @param {() => Promise<T>} fn @returns {Promise<T>} */
+  function enqueuePartitionOp(partitionKey, fn) {
+    const prev = partitionQueues.get(partitionKey) || Promise.resolve();
+    const run = prev.catch(() => undefined).then(fn);
+    const tail = run.catch(() => undefined).finally(() => {
+      if (partitionQueues.get(partitionKey) === tail) {
+        partitionQueues.delete(partitionKey);
+      }
+    });
+    partitionQueues.set(partitionKey, tail);
+    return run;
+  }
+
+  /** @param {Record<string, any>} state */
+  function isDeadPartitionState(state) {
+    if (!state) return true;
+    if (state.terminalState !== null && state.terminalState !== undefined) return true;
+    return !state.connected && !state.connecting && state.stoppedManually === true;
+  }
+
+  /** Evict dead (terminal or manually stopped) slots oldest-activity-first before rejecting capacity. */
+  async function evictDeadPartitions() {
+    const deadEntries = Array.from(partitions.values())
+      .filter((entry) => isDeadPartitionState(entry.client.getState()))
+      .sort((a, b) => a.lastActivityAtMs - b.lastActivityAtMs);
+    for (const dead of deadEntries) {
+      if (partitions.get(dead.partitionKey) !== dead) continue;
+      dead.opSeq = ++nextOpSeq;
+      partitions.delete(dead.partitionKey);
+      await dead.client.stop({ keepDispatcher: true }).catch(() => undefined);
+    }
+  }
 
   function getState() {
     const entries = Array.from(partitions.values()).map((entry) => ({
@@ -84,6 +122,19 @@ function buildTunnelPool(factoryDeps, options) {
     onPoolStateChanged(getState());
   }
 
+  /** @param {string} cleanOrigin @param {string} subject @param {string} spaceId @param {string} deviceId */
+  async function disconnectReplacedSpaceDevices(cleanOrigin, subject, spaceId, deviceId) {
+    const staleEntries = Array.from(partitions.values()).filter((e) => (
+      e.meta.serverOrigin === cleanOrigin
+      && e.meta.subject === subject
+      && e.meta.spaceId === spaceId
+      && e.meta.deviceId !== deviceId
+    ));
+    for (const stale of staleEntries) {
+      await disconnectPartition(stale.partitionKey, { keepDispatcher: true });
+    }
+  }
+
   /** @param {Record<string, any>} target */
   async function connectPartition(target) {
     const cleanOrigin = normalizeServerOrigin(target.serverOrigin);
@@ -94,44 +145,93 @@ function buildTunnelPool(factoryDeps, options) {
       spaceId: target.spaceId,
       deviceId: target.deviceId,
     });
+    const startEpoch = poolEpoch;
 
-    let entry = partitions.get(partitionKey);
-    if (!entry) {
-      if (partitions.size >= maxPartitions) {
-        throw createCloudError(
-          'TUNNEL_POOL_CAPACITY_EXCEEDED',
-          `Tunnel pool reached maximum partition limit (${maxPartitions})`,
-        );
+    return await enqueuePartitionOp(partitionKey, async () => {
+      if (startEpoch !== poolEpoch) {
+        return { partitionKey, state: getDisconnectedSnapshot(target.spaceId) };
       }
-      const client = createTunnelClient({
-        ...options,
-        onStateChanged: () => emitPoolState(),
-      });
-      entry = {
-        partitionKey,
-        meta: { serverOrigin: cleanOrigin, subject, spaceId: target.spaceId, deviceId: target.deviceId },
-        client,
-      };
-      partitions.set(partitionKey, entry);
-    }
+      await disconnectReplacedSpaceDevices(cleanOrigin, subject, target.spaceId, target.deviceId);
+      if (startEpoch !== poolEpoch) {
+        return { partitionKey, state: getDisconnectedSnapshot(target.spaceId) };
+      }
 
-    await entry.client.connect({
-      serverOrigin: cleanOrigin,
-      subject,
-      spaceId: target.spaceId,
-      deviceId: target.deviceId,
-      deviceSecret: target.deviceSecret,
-      clientVersion: target.clientVersion,
+      let entry = partitions.get(partitionKey);
+      let isNew = false;
+      const entrySeq = ++nextOpSeq;
+      if (!entry) {
+        if (partitions.size >= maxPartitions) {
+          await evictDeadPartitions();
+        }
+        if (startEpoch !== poolEpoch) {
+          return { partitionKey, state: getDisconnectedSnapshot(target.spaceId) };
+        }
+        if (partitions.size >= maxPartitions) {
+          throw createCloudError(
+            'TUNNEL_POOL_CAPACITY_EXCEEDED',
+            `Tunnel pool reached maximum partition limit (${maxPartitions})`,
+          );
+        }
+        /** @type {{ partitionKey: string, meta: { serverOrigin: string, subject: string, spaceId: string, deviceId: string }, client: any, opSeq: number, lastActivityAtMs: number }} */
+        const created = {
+          partitionKey,
+          meta: { serverOrigin: cleanOrigin, subject, spaceId: target.spaceId, deviceId: target.deviceId },
+          client: null,
+          opSeq: entrySeq,
+          lastActivityAtMs: nowFn(),
+        };
+        created.client = createTunnelClient({
+          ...options,
+          onStateChanged: () => {
+            created.lastActivityAtMs = nowFn();
+            emitPoolState();
+          },
+        });
+        entry = created;
+        isNew = true;
+        partitions.set(partitionKey, entry);
+      } else {
+        entry.opSeq = entrySeq;
+        entry.lastActivityAtMs = nowFn();
+      }
+
+      try {
+        await entry.client.connect({
+          serverOrigin: cleanOrigin,
+          subject,
+          spaceId: target.spaceId,
+          deviceId: target.deviceId,
+          deviceSecret: target.deviceSecret,
+          clientVersion: target.clientVersion,
+        });
+      } catch (err) {
+        if (isNew) {
+          if (partitions.get(partitionKey) === entry) partitions.delete(partitionKey);
+          await entry.client.stop({ keepDispatcher: true }).catch(() => undefined);
+          emitPoolState();
+        }
+        throw err;
+      }
+
+      if (poolEpoch !== startEpoch || partitions.get(partitionKey) !== entry || entry.opSeq !== entrySeq) {
+        await entry.client.stop({ keepDispatcher: true }).catch(() => undefined);
+        return { partitionKey, state: entry.client.getState() };
+      }
+      entry.lastActivityAtMs = nowFn();
+      return { partitionKey, state: entry.client.getState() };
     });
-    return { partitionKey, state: entry.client.getState() };
   }
 
   /** @param {string} partitionKey @param {{ keepDispatcher?: boolean }} [stopOpts] */
   async function disconnectPartition(partitionKey, stopOpts = { keepDispatcher: true }) {
     const entry = partitions.get(partitionKey);
     if (!entry) return false;
+    entry.opSeq = ++nextOpSeq;
     partitions.delete(partitionKey);
-    await entry.client.stop({ keepDispatcher: stopOpts.keepDispatcher !== false });
+    await entry.client.stop({ keepDispatcher: true });
+    if (stopOpts.keepDispatcher === false && partitions.size === 0 && typeof options.dispatcher.dispose === 'function') {
+      await options.dispatcher.dispose();
+    }
     emitPoolState();
     return true;
   }
@@ -143,6 +243,7 @@ function buildTunnelPool(factoryDeps, options) {
       : null;
     const toRemove = Array.from(partitions.values()).filter((entry) => matchesPartitionFilter(entry.meta, filter, cleanOrigin));
     for (const entry of toRemove) {
+      entry.opSeq = ++nextOpSeq;
       partitions.delete(entry.partitionKey);
       await entry.client.stop({ keepDispatcher: true });
     }
@@ -155,8 +256,12 @@ function buildTunnelPool(factoryDeps, options) {
 
   /** @param {{ keepDispatcher?: boolean }} [stopOpts] */
   async function stop(stopOpts = {}) {
+    poolEpoch += 1;
     const current = Array.from(partitions.values());
     partitions.clear();
+    for (const entry of current) {
+      entry.opSeq = ++nextOpSeq;
+    }
     await Promise.all(current.map((entry) => entry.client.stop({ keepDispatcher: true })));
     if (!stopOpts.keepDispatcher && typeof options.dispatcher.dispose === 'function') {
       await options.dispatcher.dispose();

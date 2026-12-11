@@ -13,6 +13,7 @@ import {
   DEFAULT_PACK_MAX_BYTES,
   HEX_SHA_RE,
   atomicWriteSync,
+  buildNoFilterEnv,
   buildSnapshotRefName,
   computeIsolatedTrees,
   createSnapshotError,
@@ -20,6 +21,7 @@ import {
   isPathInside,
   normalizeSnapshotId,
   parsePorcelainZ,
+  readSnapshotLedger,
   resolveOptionalHeadSha,
   resolveRepoDirs,
   runGitHardened,
@@ -154,9 +156,12 @@ async function negotiateUpstreamBase(repoCwd, headSha, gitBin) {
  */
 export async function negotiatePackBase(repoCwd, headSha, options = {}) {
   const gitBin = options.gitBin;
-  const hasExplicitBase = Object.prototype.hasOwnProperty.call(options, 'baseSha') && options.baseSha !== undefined;
+  const rawBase = options.baseSha;
+  const hasExplicitBase = Object.prototype.hasOwnProperty.call(options, 'baseSha')
+    && rawBase !== undefined
+    && !(typeof rawBase === 'string' && !rawBase.trim());
   if (hasExplicitBase) {
-    return negotiateExplicitBase(repoCwd, headSha, options.baseSha, gitBin);
+    return negotiateExplicitBase(repoCwd, headSha, rawBase, gitBin);
   }
   if (Array.isArray(options.targetKnownCommits) && options.targetKnownCommits.length > 0 && headSha) {
     return negotiateTargetCommonBase(repoCwd, headSha, options.targetKnownCommits, gitBin);
@@ -204,8 +209,8 @@ function enforceDirtyLimits(repoCwd, dirtyFiles, options) {
   }
 }
 
-/** @param {string} repoCwd @param {string} snapshotCommitSha @param {string | null} baseSha @param {Record<string, any>} options */
-async function buildPackStream(repoCwd, snapshotCommitSha, baseSha, options) {
+/** @param {string} repoCwd @param {string} snapshotCommitSha @param {string | null} baseSha @param {Record<string, any>} options @param {NodeJS.ProcessEnv} [noFilterEnv] */
+async function buildPackStream(repoCwd, snapshotCommitSha, baseSha, options, noFilterEnv) {
   if (options.emitPack === false) {
     return { packBuffer: Buffer.alloc(0), bundleSha256: '' };
   }
@@ -213,7 +218,13 @@ async function buildPackStream(repoCwd, snapshotCommitSha, baseSha, options) {
   const packRes = await execGitHardened(
     repoCwd,
     ['pack-objects', '--revs', '--delta-base-offset', '--stdout', '-q'],
-    { input: packInput, binary: true, maxBytes: options.maxPackBytes ?? DEFAULT_PACK_MAX_BYTES, gitBin: options.gitBin },
+    {
+      input: packInput,
+      binary: true,
+      env: noFilterEnv,
+      maxBytes: options.maxPackBytes ?? DEFAULT_PACK_MAX_BYTES,
+      gitBin: options.gitBin,
+    },
   );
   const packBuffer = packRes.stdoutBuffer;
   if (packBuffer.length < 12 || packBuffer.subarray(0, 4).toString('ascii') !== 'PACK') {
@@ -226,6 +237,49 @@ async function buildPackStream(repoCwd, snapshotCommitSha, baseSha, options) {
   return { packBuffer, bundleSha256 };
 }
 
+/** @param {string} repoCwd @param {string} refName @param {string | undefined} gitBin */
+async function readOptionalRefOid(repoCwd, refName, gitBin) {
+  const res = await runGitHardened(repoCwd, ['rev-parse', '--verify', '--quiet', refName], { gitBin });
+  if (res.code !== 0) return null;
+  const oid = res.stdout.trim();
+  return HEX_SHA_RE.test(oid) ? oid : null;
+}
+
+/** @param {string} repoCwd @param {string} refName @param {string} newOid @param {string | null} prevOid @param {boolean} overwrite @param {string | undefined} gitBin */
+async function writeSnapshotRefCas(repoCwd, refName, newOid, prevOid, overwrite, gitBin) {
+  if (!overwrite && prevOid) {
+    throw createSnapshotError('SNAPSHOT_REF_EXISTS', `Snapshot ref already exists: ${refName}`, { refName, existingOid: prevOid });
+  }
+  const oldArg = overwrite && prevOid ? prevOid : '';
+  const updateRes = await runGitHardened(repoCwd, ['update-ref', refName, newOid, oldArg], { gitBin });
+  if (updateRes.code === 0) return;
+  if (!overwrite) {
+    const liveOid = await readOptionalRefOid(repoCwd, refName, gitBin);
+    if (liveOid) {
+      throw createSnapshotError('SNAPSHOT_REF_EXISTS', `Snapshot ref already exists: ${refName}`, { refName, existingOid: liveOid });
+    }
+  }
+  throw createSnapshotError(
+    overwrite && prevOid ? 'SNAPSHOT_REF_CONFLICT' : 'GIT_COMMAND_FAILED',
+    `git update-ref failed (${updateRes.code}): ${updateRes.stderr.trim() || updateRes.stdout.trim() || 'unknown error'}`,
+  );
+}
+
+/** @param {string} repoCwd @param {string} commonDir @param {string} refName @param {string} newOid @param {string | null} prevOid @param {Record<string, any> | null} prevLedgerRecord @param {string | undefined} gitBin */
+async function rollbackSnapshotWrite(repoCwd, commonDir, refName, newOid, prevOid, prevLedgerRecord, gitBin) {
+  const rollbackArgs = prevOid
+    ? ['update-ref', refName, prevOid, newOid]
+    : ['update-ref', '-d', refName, newOid];
+  await runGitHardened(repoCwd, rollbackArgs, { gitBin }).catch(() => {
+    // Best-effort CAS rollback of snapshot ref on failure.
+  });
+  try {
+    updateSnapshotLedger(commonDir, refName, prevLedgerRecord);
+  } catch {
+    // Best-effort ledger rollback.
+  }
+}
+
 /**
  * Capture a lossless snapshot of HEAD + staged index + unstaged + untracked changes
  * without mutating `.git/index`, `HEAD`, or the working tree.
@@ -234,6 +288,7 @@ async function buildPackStream(repoCwd, snapshotCommitSha, baseSha, options) {
  *   snapshotId: string,
  *   domain?: 'handoff' | 'subagent-seed',
  *   ownerId?: string,
+ *   overwrite?: boolean,
  *   baseSha?: string | null,
  *   negotiateBase?: boolean,
  *   targetKnownCommits?: string[],
@@ -257,18 +312,36 @@ export async function captureSnapshotCore(options) {
   const domain = options.domain || 'handoff';
   const snapshotId = normalizeSnapshotId(options.snapshotId, 'snapshotId');
   const refName = buildSnapshotRefName(snapshotId, domain);
+  const overwrite = options.overwrite === true;
   const ownerId = typeof options.ownerId === 'string' && options.ownerId.trim() ? options.ownerId.trim() : `pid:${process.pid}`;
   const gitBin = options.gitBin;
 
   const { gitDir, commonDir } = await resolveRepoDirs(repoCwd, gitBin);
+  const prevOid = await readOptionalRefOid(repoCwd, refName, gitBin);
+  if (!overwrite && prevOid) {
+    throw createSnapshotError('SNAPSHOT_REF_EXISTS', `Snapshot ref already exists: ${refName}`, { refName, existingOid: prevOid });
+  }
+  const prevLedgerRecord = overwrite ? (readSnapshotLedger(commonDir).records[refName] ?? null) : null;
+
   const headSha = await resolveOptionalHeadSha(repoCwd, gitBin);
-  const statusRes = await execGitHardened(repoCwd, ['status', '--porcelain=v1', '-z', '-uall'], { binary: true, gitBin });
+  const noFilterEnv = await buildNoFilterEnv(repoCwd, {}, gitBin);
+  const statusRes = await execGitHardened(repoCwd, ['status', '--porcelain=v1', '-z', '-uall'], {
+    binary: true,
+    env: noFilterEnv,
+    gitBin,
+  });
   const parsedStatus = parsePorcelainZ(statusRes.stdoutBuffer);
   enforceDirtyLimits(repoCwd, parsedStatus.dirtyFiles, options);
 
   const baseInfo = await negotiatePackBase(repoCwd, headSha, options);
-  const { indexTreeSha, worktreeTreeSha } = await computeIsolatedTrees(repoCwd, gitDir, options.includeUntracked !== false, { gitBin });
-  const synthEnv = syntheticCommitEnv(path.join(gitDir, 'index'), domain === 'subagent-seed' ? 'Wisle Subagent Seed' : 'Wisle Handoff');
+  const { indexTreeSha, worktreeTreeSha } = await computeIsolatedTrees(repoCwd, gitDir, options.includeUntracked !== false, {
+    gitBin,
+    noFilterEnv,
+  });
+  const synthEnv = {
+    ...noFilterEnv,
+    ...syntheticCommitEnv(path.join(gitDir, 'index'), domain === 'subagent-seed' ? 'Wisle Subagent Seed' : 'Wisle Handoff'),
+  };
 
   const indexArgs = headSha
     ? ['commit-tree', indexTreeSha, '-p', headSha, '-m', `wisle-${domain}:index ${snapshotId}`]
@@ -280,15 +353,12 @@ export async function captureSnapshotCore(options) {
     : ['commit-tree', worktreeTreeSha, '-p', indexCommitSha, '-m', `wisle-${domain}:snapshot ${snapshotId}`];
   const snapshotCommitSha = (await execGitHardened(repoCwd, snapArgs, { env: synthEnv, gitBin })).stdout.trim();
 
-  updateSnapshotLedger(commonDir, refName, {
-    refName, domain, snapshotId, ownerId, commitSha: snapshotCommitSha, baseSha: baseInfo.baseSha, headSha, status: 'pending-ref', createdAtMs: Date.now(),
-  });
-
-  let refWritten = false;
+  await writeSnapshotRefCas(repoCwd, refName, snapshotCommitSha, prevOid, overwrite, gitBin);
   try {
-    await execGitHardened(repoCwd, ['update-ref', refName, snapshotCommitSha], { gitBin });
-    refWritten = true;
-    const { packBuffer, bundleSha256 } = await buildPackStream(repoCwd, snapshotCommitSha, baseInfo.baseSha, options);
+    updateSnapshotLedger(commonDir, refName, {
+      refName, domain, snapshotId, ownerId, commitSha: snapshotCommitSha, baseSha: baseInfo.baseSha, headSha, status: 'pending-ref', createdAtMs: Date.now(),
+    });
+    const { packBuffer, bundleSha256 } = await buildPackStream(repoCwd, snapshotCommitSha, baseInfo.baseSha, options, noFilterEnv);
     updateSnapshotLedger(commonDir, refName, {
       refName, domain, snapshotId, ownerId, commitSha: snapshotCommitSha, baseSha: baseInfo.baseSha, headSha, bundleSha256: bundleSha256 || null, status: 'active', createdAtMs: Date.now(),
     });
@@ -315,16 +385,7 @@ export async function captureSnapshotCore(options) {
       untrackedFiles: parsedStatus.untrackedFiles,
     };
   } catch (err) {
-    if (refWritten) {
-      await runGitHardened(repoCwd, ['update-ref', '-d', refName, snapshotCommitSha], { gitBin }).catch(() => {
-        // Best-effort CAS rollback of newly created snapshot ref on failure.
-      });
-    }
-    try {
-      updateSnapshotLedger(commonDir, refName, null);
-    } catch {
-      // Best-effort ledger rollback.
-    }
+    await rollbackSnapshotWrite(repoCwd, commonDir, refName, snapshotCommitSha, prevOid, prevLedgerRecord, gitBin);
     throw err;
   }
 }

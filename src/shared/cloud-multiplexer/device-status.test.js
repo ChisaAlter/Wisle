@@ -60,4 +60,9 @@ test('device-status decodes Wisle-Cloud ServerDeviceStatus and legacy fallbacks 
   assert.deepEqual(enrichedNoTs.capabilities, ['fs', 'subprocess']);
   assert.equal('lastDisconnectedAtMs' in enrichedNoTs, false);
   assert.equal(decodeDevicePresence(null).status, 'offline');
+
+  // Signed-out state must always resolve to offline even if stale online=true is present
+  const signedOut = decodeDevicePresence({ state: 'signed-out', online: true });
+  assert.equal(signedOut.status, 'offline');
+  assert.equal(signedOut.online, false);
 });

@@ -27,9 +27,15 @@ export const GIT_SAFE_PREFIX = Object.freeze([
   'core.hooksPath=/dev/null',
   '-c',
   'core.fsmonitor=false',
+  '-c',
+  'submodule.recurse=false',
 ]);
 
 const LEDGER_FILENAME = 'wisle-snapshot-ledger.json';
+const LEDGER_LOCK_FILENAME = 'wisle-snapshot-ledger.lock';
+const LEDGER_LOCK_STALE_MS = 30_000;
+const LEDGER_LOCK_TIMEOUT_MS = 5_000;
+const LEDGER_WAIT_ARRAY = new Int32Array(new SharedArrayBuffer(4));
 const BLOCKED_ENV_PREFIXES = ['ELECTRON_', 'npm_config_', 'NPM_CONFIG_'];
 const BLOCKED_ENV_KEYS = new Set([
   'NODE_OPTIONS',
@@ -133,7 +139,7 @@ export function isPathInside(root, candidate) {
   const normRoot = process.platform === 'win32' ? path.resolve(root).toLowerCase() : path.resolve(root);
   const normCand = process.platform === 'win32' ? path.resolve(candidate).toLowerCase() : path.resolve(candidate);
   const rel = path.relative(normRoot, normCand);
-  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
 
 /**
@@ -197,16 +203,23 @@ export function assertNoSymlinkContainment(rootDir, targetPath, label = 'path') 
   if (/[\0\r\n]/.test(rootDir) || /[\0\r\n]/.test(targetPath)) {
     throw createSnapshotError('VALIDATION_ERROR', `${label} contains illegal control characters`);
   }
+  const rootLex = path.resolve(rootDir);
   const rootReal = resolveRealNonSymlinkRoot(rootDir, label);
-  const resolvedTarget = path.resolve(targetPath);
-  if (!isPathInside(rootReal, resolvedTarget)) {
+  const targetLex = path.resolve(targetPath);
+  let rel;
+  if (isPathInside(rootLex, targetLex)) {
+    rel = path.relative(rootLex, targetLex);
+  } else if (isPathInside(rootReal, targetLex)) {
+    rel = path.relative(rootReal, targetLex);
+  } else {
     throw createSnapshotError('WORKSPACE_UNAUTHORIZED', `${label} escapes root ${rootReal}: ${targetPath}`);
   }
-  if (hasGitDirSegment(resolvedTarget)) {
+  const normalizedTarget = rel ? path.join(rootReal, rel) : rootReal;
+  if (hasGitDirSegment(normalizedTarget)) {
     throw createSnapshotError('WORKSPACE_UNAUTHORIZED', `${label} must not target .git metadata`);
   }
-  walkSegmentsNoSymlink(rootReal, resolvedTarget, label);
-  return resolvedTarget;
+  walkSegmentsNoSymlink(rootReal, normalizedTarget, label);
+  return normalizedTarget;
 }
 
 /**
@@ -226,6 +239,7 @@ export function buildCleanGitEnv(overrides = {}) {
   env.GIT_TERMINAL_PROMPT = '0';
   env.GCM_INTERACTIVE = 'never';
   env.LC_ALL = 'C';
+  env.GIT_OPTIONAL_LOCKS = '0';
   for (const [k, v] of Object.entries(overrides || {})) {
     if (v === undefined) delete env[k];
     else env[k] = v;
@@ -406,6 +420,12 @@ export async function buildNoFilterEnv(repoCwd, baseEnv = {}, gitBin) {
     ['config', '--null', '--name-only', '--get-regexp', '^filter\\.'],
     { env: baseEnv, gitBin },
   );
+  if (res.code !== 0 && res.code !== 1) {
+    throw createSnapshotError(
+      'GIT_CONFIG_FAILED',
+      `Failed to inspect git filter config (${res.code}): ${res.stderr.trim() || 'unknown error'}`,
+    );
+  }
   const drivers = new Set();
   if (res.code === 0 && res.stdout) {
     for (const key of res.stdout.split('\0')) {
@@ -567,7 +587,7 @@ export function ensureInfoExcludeEntry(commonDir, topLevel, worktreeRoot) {
     return false;
   }
   const rel = path.relative(realTop, realRoot).replaceAll('\\', '/').replace(/^\/+|\/+$/g, '');
-  if (!rel || rel.startsWith('..')) return false;
+  if (!rel || rel === '..' || rel.startsWith('../')) return false;
   const pattern = `/${rel}/`;
   const infoDir = path.join(commonDir, 'info');
   const excludeFile = path.join(infoDir, 'exclude');
@@ -637,6 +657,53 @@ export function readSnapshotLedger(commonDir) {
   return { version: 1, records: {} };
 }
 
+/** @param {string} lockPath */
+function tryClearStaleLock(lockPath) {
+  try {
+    const st = fs.statSync(lockPath);
+    if (Date.now() - st.mtimeMs > LEDGER_LOCK_STALE_MS) {
+      fs.rmSync(lockPath, { force: true });
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Execute `fn` under an exclusive lockfile `<commonDir>/wisle-snapshot-ledger.lock`.
+ * @template T
+ * @param {string} commonDir
+ * @param {() => T} fn
+ * @returns {T}
+ */
+function withSnapshotLedgerLock(commonDir, fn) {
+  fs.mkdirSync(commonDir, { recursive: true });
+  const lockPath = path.join(commonDir, LEDGER_LOCK_FILENAME);
+  const deadline = Date.now() + LEDGER_LOCK_TIMEOUT_MS;
+  let fd = null;
+  while (fd === null) {
+    try {
+      fd = fs.openSync(lockPath, 'wx', 0o600);
+      fs.writeFileSync(fd, `${process.pid}:${Date.now()}\n`);
+    } catch (err) {
+      if (!err || typeof err !== 'object' || !('code' in err) || err.code !== 'EEXIST') throw err;
+      if (tryClearStaleLock(lockPath)) continue;
+      if (Date.now() >= deadline) {
+        throw createSnapshotError('LEDGER_LOCK_TIMEOUT', `Timed out waiting for snapshot ledger lock: ${lockPath}`);
+      }
+      Atomics.wait(LEDGER_WAIT_ARRAY, 0, 0, 15);
+    }
+  }
+  try {
+    return fn();
+  } finally {
+    try { fs.closeSync(fd); } catch { /* ignore fd close failure */ }
+    try { fs.rmSync(lockPath, { force: true }); } catch { /* ignore lock unlink failure */ }
+  }
+}
+
 /**
  * Upsert or remove a ref record in `<commonDir>/wisle-snapshot-ledger.json`.
  * @param {string} commonDir
@@ -644,11 +711,13 @@ export function readSnapshotLedger(commonDir) {
  * @param {Record<string, any> | null} record
  */
 export function updateSnapshotLedger(commonDir, refName, record) {
-  const ledgerPath = path.join(commonDir, LEDGER_FILENAME);
-  const ledger = readSnapshotLedger(commonDir);
-  if (record === null) delete ledger.records[refName];
-  else ledger.records[refName] = record;
-  atomicWriteSync(ledgerPath, JSON.stringify(ledger, null, 2), 0o600);
+  return withSnapshotLedgerLock(commonDir, () => {
+    const ledgerPath = path.join(commonDir, LEDGER_FILENAME);
+    const ledger = readSnapshotLedger(commonDir);
+    if (record === null) delete ledger.records[refName];
+    else ledger.records[refName] = record;
+    atomicWriteSync(ledgerPath, JSON.stringify(ledger, null, 2), 0o600);
+  });
 }
 
 /**
@@ -657,12 +726,12 @@ export function updateSnapshotLedger(commonDir, refName, record) {
  * @param {string} repoCwd
  * @param {string} gitDir
  * @param {boolean} includeUntracked
- * @param {{ gitBin?: string }} [options]
+ * @param {{ gitBin?: string, noFilterEnv?: NodeJS.ProcessEnv }} [options]
  * @returns {Promise<{ indexTreeSha: string, worktreeTreeSha: string }>}
  */
 export async function computeIsolatedTrees(repoCwd, gitDir, includeUntracked, options = {}) {
   const gitBin = options.gitBin;
-  const noFilterBase = await buildNoFilterEnv(repoCwd, {}, gitBin);
+  const noFilterBase = options.noFilterEnv || await buildNoFilterEnv(repoCwd, {}, gitBin);
   return withTempDir('wisle-snap-tree-', async (tmpDir) => {
     const stageIdx = path.join(tmpDir, 'stage.index');
     const workIdx = path.join(tmpDir, 'work.index');
