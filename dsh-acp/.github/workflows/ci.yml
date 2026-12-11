@@ -45,7 +45,7 @@ jobs:
             const [pack] = JSON.parse(out);
             const paths = pack.files.map((f) => f.path);
             if (paths.length > 50) throw new Error(`Too many files in tarball: ${paths.length}`);
-            for (const forbidden of ["tests/", "tools/runtime-build/", "client-src/"]) {
+            for (const forbidden of ["tests/", "tools/runtime-build/", "client-src/", "docs/"]) {
               const hit = paths.find((p) => p.startsWith(forbidden));
               if (hit) throw new Error(`Forbidden dev file in tarball: ${hit}`);
             }

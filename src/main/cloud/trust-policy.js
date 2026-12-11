@@ -337,6 +337,27 @@ function matchesPathPrefixes(candidateRelPath, prefixes) {
 }
 
 /**
+ * Check whether request relativePath and any workspace-located pack paths
+ * stay within the standing grant's `pathPrefixes`.
+ * @param {{
+ *   relativePath?: string,
+ *   packRelativePaths?: string[],
+ *   packPathOutsideCwd?: boolean,
+ * }} request
+ * @param {string[]} pathPrefixes
+ * @returns {boolean}
+ */
+function matchesGrantPathScope(request, pathPrefixes) {
+  if (pathPrefixes.length === 0) return true;
+  if (!matchesPathPrefixes(request.relativePath || '.', pathPrefixes)) return false;
+  if (request.packPathOutsideCwd) return false;
+  if (Array.isArray(request.packRelativePaths)) {
+    return request.packRelativePaths.every((packRel) => matchesPathPrefixes(packRel, pathPrefixes));
+  }
+  return true;
+}
+
+/**
  * Check whether a single grant satisfies lifetime, identity, tool, and scope checks.
  * @param {StandingGrantRecord} grant
  * @param {{
@@ -346,6 +367,8 @@ function matchesPathPrefixes(candidateRelPath, prefixes) {
  *   deviceId?: string,
  *   logicalRepoKey?: string,
  *   relativePath?: string,
+ *   packRelativePaths?: string[],
+ *   packPathOutsideCwd?: boolean,
  *   command?: string,
  * }} request
  * @param {number} maxRank
@@ -361,7 +384,7 @@ function doesGrantAuthorizeRequest(grant, request, maxRank, currentMs) {
   if (grant.spaceId !== request.spaceId || grant.botId !== request.botId) return false;
   if (grant.deviceId && grant.deviceId !== request.deviceId) return false;
   if (grant.logicalRepoKey && grant.logicalRepoKey !== request.logicalRepoKey) return false;
-  if (grant.pathPrefixes.length > 0 && !matchesPathPrefixes(request.relativePath || '.', grant.pathPrefixes)) return false;
+  if (!matchesGrantPathScope(request, grant.pathPrefixes)) return false;
   if (grant.commandPrefixes.length > 0 && !matchesCommandPrefixes(request.command || '', grant.commandPrefixes)) return false;
   return true;
 }
@@ -376,6 +399,8 @@ function doesGrantAuthorizeRequest(grant, request, maxRank, currentMs) {
  *   deviceId?: string,
  *   logicalRepoKey?: string,
  *   relativePath?: string,
+ *   packRelativePaths?: string[],
+ *   packPathOutsideCwd?: boolean,
  *   command?: string,
  * }} request
  * @param {PermissionTier} canonicalTier
