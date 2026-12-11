@@ -78,6 +78,8 @@
   let startupError = '';
   let startupLoading = false;
   let transientError = '';
+  /** @type {string[]} */
+  let renderedEventKeys = [];
 
   /** @param {{ scheme?: string } | null | undefined} theme */
   function applyTheme(theme) {
@@ -131,41 +133,87 @@
     }
   }
 
+  /**
+   * @param {{ at: string, level: string, code: string, message: string }} entry
+   * @returns {string}
+   */
+  function eventEntryKey(entry) {
+    return `${entry.at}\0${entry.level}\0${entry.code}\0${entry.message}`;
+  }
+
+  /**
+   * @param {{ at: string, level: string, code: string, message: string }} entry
+   * @returns {HTMLLIElement}
+   */
+  function createEventRow(entry) {
+    const li = document.createElement('li');
+    li.className = 'event-item';
+    li.dataset.level = entry.level;
+    const createGlyph = /** @type {any} */ (window).whaleStatus?.createStatusGlyph;
+    if (entry.level === 'error' || entry.level === 'warn') {
+      const badge = document.createElement('span');
+      badge.className = 'event-badge';
+      badge.dataset.level = entry.level;
+      if (typeof createGlyph === 'function') {
+        badge.append(createGlyph(entry.level, { className: 'event-badge-icon', size: 12 }));
+      }
+      badge.append(document.createTextNode(entry.level === 'error' ? '错误' : '警告'));
+      li.append(badge);
+    }
+    const timeText = entry.at.length >= 19 ? entry.at.slice(11, 19) : entry.at;
+    const msg = document.createElement('span');
+    msg.className = 'event-message';
+    msg.textContent = `[${timeText}] ${entry.message}`;
+    li.append(msg);
+    return li;
+  }
+
   /** @param {BgDesktopSnapshot} snap */
   function renderEvents(snap) {
     const eventList = el('event-list');
     if (!eventList) return;
-    eventList.replaceChildren();
-    const entries = snap.events.slice().reverse();
+    const entries = Array.isArray(snap.events) ? snap.events : [];
     if (entries.length === 0) {
-      const li = document.createElement('li');
-      li.className = 'event-item';
-      li.textContent = '暂无运行事件。';
-      eventList.append(li);
+      renderedEventKeys = [];
+      const existingEmpty = eventList.children.length === 1
+        && (/** @type {HTMLElement} */ (eventList.children[0])).dataset?.empty === 'true';
+      if (!existingEmpty) {
+        const li = document.createElement('li');
+        li.className = 'event-item';
+        li.dataset.empty = 'true';
+        li.textContent = '暂无运行事件。';
+        eventList.replaceChildren(li);
+      }
       return;
     }
-    const createGlyph = /** @type {any} */ (window).whaleStatus?.createStatusGlyph;
-    for (const entry of entries) {
-      const li = document.createElement('li');
-      li.className = 'event-item';
-      li.dataset.level = entry.level;
-      if (entry.level === 'error' || entry.level === 'warn') {
-        const badge = document.createElement('span');
-        badge.className = 'event-badge';
-        badge.dataset.level = entry.level;
-        if (typeof createGlyph === 'function') {
-          badge.append(createGlyph(entry.level, { className: 'event-badge-icon', size: 12 }));
-        }
-        badge.append(document.createTextNode(entry.level === 'error' ? '错误' : '警告'));
-        li.append(badge);
+    const nextKeys = entries.map(eventEntryKey);
+    const hasEmptyPlaceholder = eventList.children.length === 1
+      && (/** @type {HTMLElement} */ (eventList.children[0])).dataset?.empty === 'true';
+
+    // When events grow monotonically, insert only newly added rows so role="log"
+    // announces just the additions without re-reading prior history.
+    const isPrefixExtension = !hasEmptyPlaceholder
+      && renderedEventKeys.length > 0
+      && renderedEventKeys.length <= nextKeys.length
+      && renderedEventKeys.every((key, idx) => key === nextKeys[idx]);
+
+    if (isPrefixExtension) {
+      for (let i = renderedEventKeys.length; i < entries.length; i += 1) {
+        eventList.prepend(createEventRow(entries[i]));
       }
-      const timeText = entry.at.length >= 19 ? entry.at.slice(11, 19) : entry.at;
-      const msg = document.createElement('span');
-      msg.className = 'event-message';
-      msg.textContent = `[${timeText}] ${entry.message}`;
-      li.append(msg);
-      eventList.append(li);
+      renderedEventKeys = nextKeys;
+      return;
     }
+
+    if (hasEmptyPlaceholder) {
+      eventList.children[0].remove();
+    } else if (renderedEventKeys.length > 0) {
+      eventList.replaceChildren();
+    }
+    for (let i = 0; i < entries.length; i += 1) {
+      eventList.prepend(createEventRow(entries[i]));
+    }
+    renderedEventKeys = nextKeys;
   }
 
   /** @param {BgDesktopSnapshot} snap */
@@ -213,7 +261,9 @@
     const baseMsg = snap ? (snap.supported ? snap.lastError : snap.unsupportedReason) : '';
     const msg = transientError || baseMsg || '';
     errorBanner.hidden = !msg;
-    errorBanner.textContent = msg;
+    if (errorBanner.children.length > 0 || errorBanner.textContent !== msg) {
+      errorBanner.textContent = msg;
+    }
   }
 
   /** @param {string} message */
@@ -242,7 +292,8 @@
     const badge = el('phase-badge');
     if (badge) {
       badge.dataset.phase = snap.phase;
-      badge.textContent = PHASE_LABELS[/** @type {keyof typeof PHASE_LABELS} */ (snap.phase)] || snap.phase;
+      const nextBadgeText = PHASE_LABELS[/** @type {keyof typeof PHASE_LABELS} */ (snap.phase)] || snap.phase;
+      if (badge.textContent !== nextBadgeText) badge.textContent = nextBadgeText;
     }
 
     renderErrorBanner(snap);
@@ -253,7 +304,8 @@
       if (snap.childSessionId !== null) parts.push(`Session ${snap.childSessionId}`);
       parts.push(`窗口模式: ${snap.windowMode}`);
       if (snap.hostLocked) parts.push('宿主已锁屏');
-      meta.textContent = parts.join(' | ');
+      const nextMetaText = parts.join(' | ');
+      if (meta.textContent !== nextMetaText) meta.textContent = nextMetaText;
     }
 
     const authSelect = el('auth-select');

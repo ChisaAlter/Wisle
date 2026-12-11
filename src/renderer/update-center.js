@@ -389,8 +389,8 @@
   }
 
   // A rejected proxy is an input problem, not a failed check: mark the field
-  // invalid and show a persistent inline validation message beneath it while
-  // keeping what the user typed.
+  // invalid and show a persistent inline validation message linked via
+  // aria-describedby and aria-errormessage while keeping what the user typed.
   const proxyInput = /** @type {HTMLInputElement} */ (document.getElementById('proxy'));
   const proxyError = /** @type {HTMLElement | null} */ (document.getElementById('proxy-error'));
   let proxyRejected = false;
@@ -400,6 +400,8 @@
     proxyRejected = Boolean(cleaned);
     proxyInput.setAttribute('aria-invalid', String(proxyRejected));
     proxyInput.setAttribute('aria-describedby', proxyRejected ? 'proxy-error proxy-hint' : 'proxy-hint');
+    if (proxyRejected) proxyInput.setAttribute('aria-errormessage', 'proxy-error');
+    else proxyInput.removeAttribute('aria-errormessage');
     if (proxyError) {
       proxyError.textContent = proxyRejected
         ? (cleaned.startsWith('代理设置无效') ? cleaned : `代理设置无效：${cleaned}`)

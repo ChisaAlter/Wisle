@@ -21,7 +21,7 @@
           <h1 class="title">Windows 后台桌面</h1>
           <p class="subtitle">基于原生 RDP 子会话（Child Session），不抢占主桌面鼠标与前台焦点</p>
         </div>
-        <span class="phase-badge" id="phase-badge">未就绪</span>
+        <span class="phase-badge" id="phase-badge" role="status">未就绪</span>
       </header>
 
       <section class="banner warn" id="security-banner">
@@ -56,7 +56,7 @@
       <section class="card">
         <div class="card-head">
           <h2>子会话运行控制</h2>
-          <span class="meta" id="session-meta">未连接</span>
+          <span class="meta" id="session-meta" role="status">未连接</span>
         </div>
         <div class="field-row">
           <label for="auth-select">认证方式</label>
@@ -82,7 +82,7 @@
         <div class="card-head">
           <h2>运行日志</h2>
         </div>
-        <ul class="event-list" id="event-list"></ul>
+        <ul class="event-list" id="event-list" role="log" aria-live="polite" aria-relevant="additions"></ul>
       </section>
     </main>
   </body>

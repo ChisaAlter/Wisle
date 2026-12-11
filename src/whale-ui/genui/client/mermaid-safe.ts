@@ -69,13 +69,128 @@ const SVG_URL_ATTRIBUTES = new Set([
 const URL_NOISE = /[\s\p{Cc}\p{Cf}]/gu
 
 /** CSS constructs that reach script or the network: `@import`, `expression(`,
- * `-moz-binding`, `behavior:`, `vbscript:`/`javascript:` in any value, and
+ * `-moz-binding`, `behavior:`, `vbscript:`/`javascript:` in any value,
+ * `image-set(` (which accepts bare string URLs without `url()`), and
  * `url(...)` whose target is not a same-document `#` fragment. Matched on the
- * normalized (noise-stripped, lowercased) text. */
-const CSS_HAZARD = /@import|expression\(|behaviou?r:|-moz-binding|javascript:|vbscript:/
+ * CSS-unescaped, noise-stripped, lowercased text. */
+const CSS_HAZARD = /@import|expression\(|behaviou?r:|-moz-binding|javascript:|vbscript:|(?:-webkit-)?image-set\(/
 const CSS_URL = /url\(['"]?/g
+/** CSS Syntax Level 3 §4.3.7 escape sequences: 1-6 hex digits with an optional
+ * single trailing whitespace (CRLF counts as one), or a single non-hex,
+ * non-newline character. Sticky `/y` so the scanner decodes at the current
+ * offset without re-scanning. */
+const CSS_ESCAPE_AT = /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|([^\r\n\f0-9a-fA-F]))/y
 
-function assertSafeCssText(compact: string, where: string): void {
+const TEXT_NODE = 3
+const CDATA_SECTION_NODE = 4
+const COMMENT_NODE = 8
+
+function decodeCssEscapeAt(raw: string, index: number): { text: string; nextIndex: number } | null {
+  CSS_ESCAPE_AT.lastIndex = index
+  const match = CSS_ESCAPE_AT.exec(raw)
+  if (match === null) return null
+  const hex = match[1]
+  if (hex !== undefined) {
+    const cp = Number.parseInt(hex, 16)
+    const text = (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+      ? '\uFFFD'
+      : String.fromCodePoint(cp)
+    return { text, nextIndex: CSS_ESCAPE_AT.lastIndex }
+  }
+  return { text: match[2] ?? '', nextIndex: CSS_ESCAPE_AT.lastIndex }
+}
+
+function isUnquotedUrlStart(raw: string, openParenIndex: number, decodedPrefix: string): boolean {
+  if (!/(?:^|[^a-z0-9_-])url$/i.test(decodedPrefix)) return false
+  let j = openParenIndex + 1
+  while (j < raw.length && (raw[j] === ' ' || raw[j] === '\t' || raw[j] === '\n' || raw[j] === '\r' || raw[j] === '\f')) {
+    j++
+  }
+  return j < raw.length && raw[j] !== '"' && raw[j] !== "'"
+}
+
+function unescapeCssText(raw: string): string {
+  // Single-pass CSS Syntax Level 3 scanner: track '...'/"..." strings
+  // (including backslash-newline line continuations) and unquoted url(...)
+  // tokens, decode escapes at the current offset, and only strip /*...*/
+  // comments outside strings and unquoted url() tokens.
+  let out = ''
+  let quote = ''
+  let inUnquotedUrl = false
+  let i = 0
+  while (i < raw.length) {
+    const ch = raw[i]!
+    if (quote !== '') {
+      if (ch === '\\') {
+        const next = raw[i + 1]
+        if (next === '\r' && raw[i + 2] === '\n') { i += 3; continue }
+        if (next === '\n' || next === '\r' || next === '\f') { i += 2; continue }
+        const esc = decodeCssEscapeAt(raw, i)
+        if (esc !== null) { out += esc.text; i = esc.nextIndex; continue }
+        out += ch
+        i++
+        continue
+      }
+      out += ch
+      i++
+      if (ch === quote || ch === '\n' || ch === '\r' || ch === '\f') quote = ''
+      continue
+    }
+
+    if (inUnquotedUrl) {
+      if (ch === '\\') {
+        const esc = decodeCssEscapeAt(raw, i)
+        if (esc !== null) { out += esc.text; i = esc.nextIndex; continue }
+      }
+      out += ch
+      i++
+      if (ch === ')') inUnquotedUrl = false
+      continue
+    }
+
+    if (ch === '\\') {
+      const esc = decodeCssEscapeAt(raw, i)
+      if (esc !== null) { out += esc.text; i = esc.nextIndex; continue }
+      out += ch
+      i++
+      continue
+    }
+
+    if (ch === '/' && raw[i + 1] === '*') {
+      // Replace comments with a single space so a comment boundary cannot
+      // merge tokens while URL_NOISE still collapses spaces afterwards.
+      out += ' '
+      const end = raw.indexOf('*/', i + 2)
+      if (end === -1) break
+      i = end + 2
+      continue
+    }
+
+    if (ch === '"' || ch === "'") {
+      quote = ch
+      out += ch
+      i++
+      continue
+    }
+
+    if (ch === '(' && isUnquotedUrlStart(raw, i, out)) {
+      inUnquotedUrl = true
+    }
+
+    out += ch
+    i++
+  }
+  return out
+}
+
+function assertSafeCssText(raw: string, where: string, rejectRemainingBackslash = false): void {
+  // Decode CSS escapes BEFORE stripping URL_NOISE: a trailing space terminates
+  // a 1-to-5-digit CSS hex escape (e.g. `\75 rl(`).
+  const decoded = unescapeCssText(raw)
+  if (rejectRemainingBackslash && decoded.includes('\\')) {
+    throw new Error(`mermaid output failed the sanitization check: unsafe CSS escape in ${where}`)
+  }
+  const compact = decoded.toLowerCase().replace(URL_NOISE, '')
   if (CSS_HAZARD.test(compact)) {
     throw new Error(`mermaid output failed the sanitization check: unsafe CSS in ${where}`)
   }
@@ -88,32 +203,21 @@ function assertSafeCssText(compact: string, where: string): void {
   }
 }
 
-/** Throws when `svg` — parsed as XML, the same text that will be re-parsed by
- * the HTML parser at the injection point — contains a non-whitelisted
- * element, an `on*` event-handler attribute, a URL attribute pointing outside
- * the document, or hostile CSS. Under mermaid's strict security level a
- * legitimate diagram contains none of these, so a hit means the sanitizer
- * failed (a mermaid regression or a bypass): throw and let the caller show
- * the plain source fallback instead of injecting the markup. Exported for
- * tests; `renderMermaid` is the only caller in production. */
-export function assertSafeSvg(svg: string): void {
-  const fail = (reason: string): never => {
-    throw new Error(`mermaid output failed the sanitization check: ${reason}; refusing to render`)
-  }
-  // A processing instruction (`<?xml-stylesheet href=…?>`) can attach an
-  // external stylesheet to the document; mermaid output never carries one.
-  if (svg.includes('<?')) fail('processing instruction')
-  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
-  if (doc.doctype !== null || doc.getElementsByTagName('parsererror').length > 0) {
-    fail('unparseable or DTD-bearing markup')
-  }
-  const root = doc.documentElement
-  if (root === null || root.localName.toLowerCase() !== 'svg') fail('root is not <svg>')
+function validateElementTree(root: Element, fail: (reason: string) => never): void {
   const elements = root.getElementsByTagName('*')
   for (let index = -1; index < elements.length; index++) {
     const el = index === -1 ? root : elements[index]!
     const tag = el.localName.toLowerCase()
     if (!SAFE_SVG_ELEMENTS.has(tag)) fail(`element <${el.tagName}>`)
+    const children = el.childNodes
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]!
+      if (child.nodeType === CDATA_SECTION_NODE) fail('CDATA section')
+      if (tag === 'style') {
+        if (child.nodeType === COMMENT_NODE) fail('comment inside <style>')
+        if (child.nodeType !== TEXT_NODE) fail('non-text node inside <style>')
+      }
+    }
     const attrs = el.attributes
     for (let i = 0; i < attrs.length; i++) {
       const attr = attrs[i]!
@@ -128,12 +232,81 @@ export function assertSafeSvg(svg: string): void {
           fail(`URL ${attr.name}=${JSON.stringify(attr.value)}`)
         }
       }
-      assertSafeCssText(compact, `attribute ${attr.name}`)
+      const isStyleAttr = name === 'style' || local === 'style'
+      assertSafeCssText(attr.value, `attribute ${attr.name}`, isStyleAttr)
     }
     if (tag === 'style') {
-      assertSafeCssText((el.textContent ?? '').toLowerCase().replace(URL_NOISE, ''), '<style>')
+      const cssText = el.textContent ?? ''
+      if (cssText.includes('<')) fail('raw `<` inside <style>')
+      assertSafeCssText(cssText, '<style>', true)
     }
   }
+}
+
+function parseAndValidateHtml5Svg(
+  parser: DOMParser,
+  markup: string,
+  fail: (reason: string) => never,
+): Element {
+  const htmlDoc = parser.parseFromString(markup, 'text/html')
+  if (htmlDoc.head.children.length > 0) fail('unexpected <head> content under HTML5 parsing')
+  if (htmlDoc.body.children.length !== 1) fail('expected single root element under HTML5 parsing')
+  const htmlRoot = htmlDoc.body.firstElementChild
+  if (htmlRoot === null || htmlRoot.localName.toLowerCase() !== 'svg') {
+    fail('HTML5 root is not <svg>')
+  }
+  const bodyNodes = htmlDoc.body.childNodes
+  for (let i = 0; i < bodyNodes.length; i++) {
+    const node = bodyNodes[i]!
+    if (node === htmlRoot) continue
+    if (node.nodeType === CDATA_SECTION_NODE) fail('CDATA section')
+    if (node.nodeType === TEXT_NODE && (node.textContent ?? '').trim() !== '') {
+      fail('unexpected text outside <svg> under HTML5 parsing')
+    }
+  }
+  validateElementTree(htmlRoot, fail)
+  return htmlRoot
+}
+
+/** Throws when `svg` — validated under both XML (`image/svg+xml`) and HTML5
+ * (`text/html`, matching the `dangerouslySetInnerHTML` injection sink) —
+ * contains a non-whitelisted element, an `on*` event-handler attribute, a URL
+ * attribute pointing outside the document, CDATA/comment parser differentials,
+ * or hostile CSS. Returns the canonical HTML5-serialized `<svg>` markup so the
+ * injected string matches the validated DOM. Under mermaid's strict security
+ * level a legitimate diagram contains none of these, so a hit means the
+ * sanitizer failed (a mermaid regression or a bypass): throw and let the caller
+ * show the plain source fallback instead of injecting the markup. Exported for
+ * tests; `renderMermaid` is the only caller in production. */
+export function assertSafeSvg(svg: string): string {
+  const fail: (reason: string) => never = (reason) => {
+    throw new Error(`mermaid output failed the sanitization check: ${reason}; refusing to render`)
+  }
+  // A processing instruction (`<?xml-stylesheet href=…?>`) can attach an
+  // external stylesheet to the document; mermaid output never carries one.
+  if (svg.includes('<?')) fail('processing instruction')
+  // CDATA sections are inert in XML `<style>` but break out under HTML5
+  // parsing inside `<foreignObject><style>`.
+  if (svg.includes('<![CDATA[')) fail('CDATA section')
+  const parser = new DOMParser()
+  const xmlDoc = parser.parseFromString(svg, 'image/svg+xml')
+  if (xmlDoc.doctype !== null || xmlDoc.getElementsByTagName('parsererror').length > 0) {
+    fail('unparseable or DTD-bearing markup')
+  }
+  const xmlRoot = xmlDoc.documentElement
+  if (xmlRoot === null || xmlRoot.localName.toLowerCase() !== 'svg') fail('root is not <svg>')
+  validateElementTree(xmlRoot, fail)
+
+  // Re-validate under the HTML5 parser to eliminate XML-to-HTML parser
+  // differentials before injecting via dangerouslySetInnerHTML.
+  const htmlRoot = parseAndValidateHtml5Svg(parser, svg, fail)
+  const serialized = htmlRoot.outerHTML
+  // Re-parse and re-validate the serialized markup under HTML5 so no
+  // serialization mutation (mXSS) can survive round-tripping.
+  if (serialized.includes('<?')) fail('processing instruction')
+  if (serialized.includes('<![CDATA[')) fail('CDATA section')
+  parseAndValidateHtml5Svg(parser, serialized, fail)
+  return serialized
 }
 
 /**
