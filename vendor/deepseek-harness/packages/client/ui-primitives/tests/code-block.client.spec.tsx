@@ -3,9 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ComponentProps } from 'react'
-import { CodeBlock as LocalizedCodeBlock } from '../src/markdown/CodeBlock.tsx'
+import {
+  CODE_ASYNC_HIGHLIGHT_LINES, CODE_HIGHLIGHT_MAX_LINE_CHARS, CODE_HIGHLIGHT_MAX_LINES,
+  CodeBlock as LocalizedCodeBlock, MAX_CODE_CACHE_BYTES, MAX_CODE_CACHE_ENTRIES,
+} from '../src/markdown/CodeBlock.tsx'
 import { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } from '../src/code-highlighting.ts'
 import { readLangHintForPath } from '@deepseek-ai/dsh-util-code-language'
+import * as highlightMod from '../src/markdown/highlight.ts'
 import { highlightToHtml, subscribeGrammarLoaded } from '../src/markdown/highlight.ts'
 import { markdownLabels } from './labels.client.ts'
 
@@ -251,5 +255,85 @@ describe('CodeBlock', () => {
     await Promise.resolve()
     expect(absent.getByRole('button', { name: '复制' })).toBeTruthy()
     expect(absent.queryByRole('button', { name: '复制成功' })).toBeNull()
+  })
+
+  it('bounds settled highlight LRU cache by count and byte size', () => {
+    const spy = vi.spyOn(highlightMod, 'highlightToHtml')
+    try {
+      const sample = 'const lruSeed = 42'
+      const first = render(<CodeBlock code={sample} lang="ts" />)
+      expect(first.container.querySelector('.shiki')).not.toBeNull()
+      expect(spy).toHaveBeenCalledTimes(1)
+      first.unmount()
+
+      // Repeated code hits cache without calling highlightToHtml again.
+      const second = render(<CodeBlock code={sample} lang="ts" />)
+      expect(second.container.querySelector('.shiki')).not.toBeNull()
+      expect(spy).toHaveBeenCalledTimes(1)
+      second.unmount()
+
+      // Fill MAX_CODE_CACHE_ENTRIES distinct entries, touching `sample` before the final overflow.
+      spy.mockReturnValue('<pre class="shiki css-variables"><code><span>m</span></code></pre>')
+      for (let i = 0; i < MAX_CODE_CACHE_ENTRIES - 1; i++) {
+        const view = render(<CodeBlock code={`const fill_${i} = ${i}`} lang="ts" />)
+        view.unmount()
+      }
+      render(<CodeBlock code={sample} lang="ts" />).unmount()
+      const beforeOverflow = spy.mock.calls.length
+      render(<CodeBlock code="const overflow = 1" lang="ts" />).unmount()
+      expect(spy.mock.calls.length).toBe(beforeOverflow + 1)
+
+      render(<CodeBlock code={sample} lang="ts" />).unmount()
+      expect(spy.mock.calls.length).toBe(beforeOverflow + 1)
+      render(<CodeBlock code="const fill_0 = 0" lang="ts" />).unmount()
+      expect(spy.mock.calls.length).toBe(beforeOverflow + 2)
+
+      // Byte budget eviction: large HTML output evicts older entries under MAX_CODE_CACHE_ENTRIES.
+      const bigHtml = `<pre class="shiki css-variables"><code>${'a'.repeat(200 * 1024)}</code></pre>`
+      spy.mockReturnValue(bigHtml)
+      const needed = Math.ceil(MAX_CODE_CACHE_BYTES / (bigHtml.length * 2)) + 2
+      for (let i = 0; i < needed; i++) {
+        render(<CodeBlock code={`const big_${i} = ${i}`} lang="ts" />).unmount()
+      }
+      const callsAfterBig = spy.mock.calls.length
+      render(<CodeBlock code="const big_0 = 0" lang="ts" />).unmount()
+      expect(spy.mock.calls.length).toBe(callsAfterBig + 1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('paints plain first and highlights medium-large blocks asynchronously while degrading oversized ones', async () => {
+    const syncSpy = vi.spyOn(highlightMod, 'highlightToHtml')
+    try {
+      const mediumLines = Array.from({ length: CODE_ASYNC_HIGHLIGHT_LINES + 20 }, (_, i) => `const n_${i} = ${i}`).join('\n')
+      const medium = render(<CodeBlock code={mediumLines} lang="ts" />)
+      // Synchronous highlightToHtml must not block initial mount above CODE_ASYNC_HIGHLIGHT_LINES.
+      expect(syncSpy).not.toHaveBeenCalled()
+      expect(medium.container.querySelector('pre.shiki')).toBeNull()
+
+      await vi.waitFor(() => {
+        expect(medium.container.querySelector('pre.shiki')).not.toBeNull()
+      }, { timeout: 3000 })
+      medium.unmount()
+
+      const tooManyLines = Array.from({ length: CODE_HIGHLIGHT_MAX_LINES + 5 }, (_, i) => `const m_${i} = ${i}`).join('\n')
+      const oversizedLines = render(<CodeBlock code={tooManyLines} lang="ts" />)
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      })
+      expect(oversizedLines.container.querySelector('pre.shiki')).toBeNull()
+      oversizedLines.unmount()
+
+      const ultraLongLine = `const long = '${'a'.repeat(CODE_HIGHLIGHT_MAX_LINE_CHARS + 1)}'`
+      const oversizedLine = render(<CodeBlock code={ultraLongLine} lang="ts" />)
+      await act(async () => {
+        await new Promise(resolve => setTimeout(resolve, 25))
+      })
+      expect(oversizedLine.container.querySelector('pre.shiki')).toBeNull()
+      expect(oversizedLine.container.querySelector('pre')?.textContent).toBe(ultraLongLine)
+    } finally {
+      syncSpy.mockRestore()
+    }
   })
 })

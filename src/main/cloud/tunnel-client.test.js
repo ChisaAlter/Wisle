@@ -2,13 +2,14 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const EventEmitter = require('node:events');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { withOwnedTempDir } = require('../../shared/fs-safe');
+const { killProcessTree } = require('../../shared/process-tree');
 const { startDesktopInstallControl, stopDesktopInstallControl } = require('../desktop-install-control');
 const { getActiveGitTunnelOrigins, startGitTunnelServer } = require('../dshd-git-tunnel');
 const { isBlockedControlUrl } = require('../guest-network-policy');
@@ -1424,6 +1425,123 @@ test('tunnel dispatcher passes partition deviceId to trust evaluation and isolat
     } finally {
       await dispatcher.dispose();
       await new Promise((resolve) => echoServer.close(resolve));
+    }
+  });
+});
+
+test('tunnel dispatcher enforces space and partition ownership on subprocess.kill', async () => {
+  await withOwnedTempDir('wisle-dispatch-subproc-iso-', async (dir) => {
+    /** @type {number[]} */
+    const killCalls = [];
+    /** @type {((pid: number) => void) | null} */
+    let resolveSpawnedPid = null;
+    const nextSpawnedPid = () => new Promise((resolve) => {
+      resolveSpawnedPid = resolve;
+    });
+
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust: {
+        evaluateInboundAction: async () => ({ allowed: true, tier: 'run', mode: 'enforce', decision: 'allow' }),
+      },
+      workspaceAuthority: createWorkspaceAuthority({ workspace: dir }),
+      spawnImpl: /** @type {typeof spawn} */ ((...args) => {
+        const child = spawn(...args);
+        if (typeof child.pid === 'number' && resolveSpawnedPid) {
+          const cb = resolveSpawnedPid;
+          resolveSpawnedPid = null;
+          cb(child.pid);
+        }
+        return child;
+      }),
+      killTreeImpl: async (pid, opts) => {
+        killCalls.push(pid);
+        return killProcessTree(pid, opts);
+      },
+    });
+
+    try {
+      // Start an inert subprocess under space-a / part-a
+      const pidPromise = nextSpawnedPid();
+      const execPromise = dispatcher.dispatch({
+        rpcId: 'rpc-exec-space-a',
+        spaceId: 'space-a',
+        partitionKey: 'part-a',
+        method: 'subprocess.exec',
+        params: { workspacePath: dir, command: process.execPath, args: ['-e', 'setTimeout(() => {}, 15000)'] },
+      });
+      const pid = await withTimeout(pidPromise, 5000, 'subprocess spawn');
+
+      // Cross-space kill must reject with SUBPROCESS_FORBIDDEN without calling killTreeImpl
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-kill-space-b',
+          spaceId: 'space-b',
+          partitionKey: 'part-b',
+          method: 'subprocess.kill',
+          params: { pid },
+        }),
+        { code: 'SUBPROCESS_FORBIDDEN' },
+      );
+
+      // Same space with different partitionKey must also reject
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-kill-other-part',
+          spaceId: 'space-a',
+          partitionKey: 'part-other',
+          method: 'subprocess.kill',
+          params: { pid },
+        }),
+        { code: 'SUBPROCESS_FORBIDDEN' },
+      );
+
+      // Same space omitting partitionKey must fail closed
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-kill-missing-part',
+          spaceId: 'space-a',
+          method: 'subprocess.kill',
+          params: { pid },
+        }),
+        { code: 'SUBPROCESS_FORBIDDEN' },
+      );
+
+      assert.deepEqual(killCalls, []);
+
+      // Owning space + partition can stop it cleanly
+      const killed = await dispatcher.dispatch({
+        rpcId: 'rpc-kill-owner',
+        spaceId: 'space-a',
+        partitionKey: 'part-a',
+        method: 'subprocess.kill',
+        params: { pid },
+      });
+      assert.equal(killed.ok, true);
+      assert.equal(killed.pid, pid);
+      assert.deepEqual(killCalls, [pid]);
+
+      const execResult = await withTimeout(execPromise, 5000, 'subprocess exit after owner kill');
+      assert.equal(execResult.pid, pid);
+
+      // Legacy callers where both exec and kill omit spaceId and partitionKey continue to match
+      const legacyPidPromise = nextSpawnedPid();
+      const legacyExecPromise = dispatcher.dispatch({
+        rpcId: 'rpc-exec-legacy',
+        method: 'subprocess.exec',
+        params: { workspacePath: dir, command: process.execPath, args: ['-e', 'setTimeout(() => {}, 15000)'] },
+      });
+      const legacyPid = await withTimeout(legacyPidPromise, 5000, 'legacy subprocess spawn');
+
+      const legacyKilled = await dispatcher.dispatch({
+        rpcId: 'rpc-kill-legacy',
+        method: 'subprocess.kill',
+        params: { pid: legacyPid },
+      });
+      assert.equal(legacyKilled.ok, true);
+      assert.equal(legacyKilled.pid, legacyPid);
+      await withTimeout(legacyExecPromise, 5000, 'legacy subprocess exit');
+    } finally {
+      await dispatcher.dispose();
     }
   });
 });
