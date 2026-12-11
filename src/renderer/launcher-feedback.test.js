@@ -201,4 +201,244 @@ test('feedback.css uses theme-adaptive foregrounds on frosted feedback panes and
   const css = fs.readFileSync(path.join(__dirname, 'feedback.css'), 'utf8');
   assert.doesNotMatch(css, /--dsw-alias-toast-label/, 'frosted shell feedback panes must not paint white-only toast ink over light surfaces');
   assert.match(css, /\.shell-feedback-pane button:not\(\.primary\):not\(\.danger\) > \.shell-button-overlay\s*\{\s*color:\s*var\(--dsw-alias-state-business-primary\);/);
+  assert.match(css, /\.shell-feedback-transient\.shell-feedback-paused\s*\{\s*animation-play-state:\s*paused;\s*\}/);
+});
+
+test('transient error toasts expose a close button, dismiss on document Escape without closing modals, and pause on hover/focus', () => {
+  const vm = require('node:vm');
+  const domSource = fs.readFileSync(path.join(__dirname, '..', 'shared', 'dom.js'), 'utf8');
+  const feedbackSource = fs.readFileSync(path.join(__dirname, 'feedback.js'), 'utf8');
+
+  class FakeClassList {
+    constructor(el) { this.el = el; this.set = new Set(); }
+    add(...names) { names.forEach((n) => this.set.add(n)); this.sync(); }
+    remove(...names) { names.forEach((n) => this.set.delete(n)); this.sync(); }
+    contains(name) { return this.set.has(name); }
+    toggle(name, force) {
+      const on = force === undefined ? !this.set.has(name) : Boolean(force);
+      if (on) this.set.add(name); else this.set.delete(name);
+      this.sync();
+      return on;
+    }
+    sync() { this.el._className = [...this.set].join(' '); }
+  }
+
+  class FakeNode {
+    constructor(tag, ns = null) {
+      this.nodeType = tag === '#text' ? 3 : 1;
+      this.tagName = String(tag).toUpperCase();
+      this.namespaceURI = ns;
+      this.children = [];
+      this.parentElement = null;
+      this.attrs = {};
+      this.dataset = {};
+      this.listeners = new Map();
+      this._className = '';
+      this.classList = new FakeClassList(this);
+      this.style = {
+        props: {},
+        setProperty(name, value) { this.props[name] = String(value); },
+        removeProperty(name) { delete this.props[name]; },
+      };
+      this.textContent = '';
+    }
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur === doc.body) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+    get className() { return this._className; }
+    set className(val) {
+      this._className = String(val || '');
+      this.classList.set = new Set(this._className.split(/\s+/).filter(Boolean));
+    }
+    append(...nodes) { for (const n of nodes) this.appendChild(n); }
+    appendChild(child) {
+      if (typeof child === 'string') child = doc.createTextNode(child);
+      child.parentElement = this;
+      this.children.push(child);
+      return child;
+    }
+    replaceChildren(...nodes) {
+      for (const c of this.children) c.parentElement = null;
+      this.children = [];
+      this.append(...nodes);
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const idx = this.parentElement.children.indexOf(this);
+      if (idx >= 0) this.parentElement.children.splice(idx, 1);
+      this.parentElement = null;
+    }
+    contains(other) {
+      let cur = other;
+      while (cur) {
+        if (cur === this) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }
+    setAttribute(name, value) {
+      this.attrs[name] = String(value);
+      if (name === 'class') this.className = value;
+    }
+    getAttribute(name) { return this.attrs[name] ?? null; }
+    hasAttribute(name) { return name in this.attrs; }
+    addEventListener(type, fn, capture = false) {
+      const key = `${type}:${Boolean(capture)}`;
+      if (!this.listeners.has(key)) this.listeners.set(key, []);
+      this.listeners.get(key).push(fn);
+    }
+    removeEventListener(type, fn, capture = false) {
+      const key = `${type}:${Boolean(capture)}`;
+      const list = this.listeners.get(key);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    }
+    dispatch(type, event = {}, capture = false) {
+      const key = `${type}:${Boolean(capture)}`;
+      const list = [...(this.listeners.get(key) || [])];
+      for (const fn of list) {
+        fn(event);
+        if (event._immediateStopped) break;
+      }
+    }
+    querySelectorAll(selector) {
+      const out = [];
+      const match = (n) => {
+        if (selector.startsWith('.')) return n.classList.contains(selector.slice(1));
+        return n.tagName.toLowerCase() === selector.toLowerCase();
+      };
+      const walk = (n) => {
+        for (const c of n.children) {
+          if (c.nodeType === 1) {
+            if (match(c)) out.push(c);
+            walk(c);
+          }
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  }
+
+  const docListeners = new Map();
+  const doc = {
+    body: new FakeNode('body'),
+    createElement: (tag) => new FakeNode(tag),
+    createElementNS: (ns, tag) => new FakeNode(tag, ns),
+    createTextNode: (text) => { const n = new FakeNode('#text'); n.textContent = String(text); return n; },
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    addEventListener(type, fn, capture = false) {
+      const key = `${type}:${Boolean(capture)}`;
+      if (!docListeners.has(key)) docListeners.set(key, []);
+      docListeners.get(key).push(fn);
+    },
+    removeEventListener(type, fn, capture = false) {
+      const key = `${type}:${Boolean(capture)}`;
+      const list = docListeners.get(key);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    dispatchKeydown(key) {
+      const event = {
+        key,
+        _stopped: false,
+        _immediateStopped: false,
+        _prevented: false,
+        preventDefault() { this._prevented = true; },
+        stopPropagation() { this._stopped = true; },
+        stopImmediatePropagation() { this._stopped = true; this._immediateStopped = true; },
+      };
+      for (const fn of [...(docListeners.get('keydown:true') || [])]) {
+        fn(event);
+        if (event._immediateStopped) break;
+      }
+      if (!event._stopped) {
+        for (const fn of [...(docListeners.get('keydown:false') || [])]) {
+          fn(event);
+          if (event._immediateStopped) break;
+        }
+      }
+      return event;
+    },
+  };
+
+  const timers = new Map();
+  let nextTimerId = 1;
+  const ctx = {
+    document: doc,
+    window: null,
+    ResizeObserver: class { observe() {} },
+    requestAnimationFrame: () => 1,
+    innerHeight: 800,
+    innerWidth: 1200,
+    setTimeout(fn, ms) {
+      const id = nextTimerId++;
+      timers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout(id) { timers.delete(id); },
+    Date,
+    Math,
+    Number,
+    Set,
+    WeakSet,
+    Array,
+    Object,
+    String,
+    Boolean,
+    TypeError,
+  };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  ctx.addEventListener = () => {};
+  vm.createContext(ctx);
+  vm.runInContext(domSource, ctx);
+  vm.runInContext(feedbackSource, ctx);
+
+  let modalClosedCount = 0;
+  doc.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') modalClosedCount += 1;
+  });
+
+  // 1. Transient error toast must render a focusable close button.
+  ctx.shellFeedback.notice({ body: '更新检查失败：请求超时', tone: 'error', holdMs: 4000 });
+  const stack = doc.body.querySelector('.shell-feedback-stack');
+  assert.ok(stack, 'feedback stack mounted');
+  const toast = stack.querySelector('.shell-feedback-toast');
+  assert.ok(toast, 'error toast mounted');
+  const closeBtn = toast.querySelector('.shell-feedback-close');
+  assert.ok(closeBtn, 'transient error toast exposes a close button');
+  assert.equal(closeBtn.getAttribute('aria-label'), '关闭提示');
+  assert.equal(timers.size, 1, 'auto-dismiss timer scheduled');
+
+  // 2. Hover and focus pause the timer and add .shell-feedback-paused; leaving resumes.
+  toast.dispatch('mouseenter', {});
+  assert.equal(toast.classList.contains('shell-feedback-paused'), true);
+  assert.equal(timers.size, 0, 'timer cleared while hovered');
+  toast.dispatch('focusin', {});
+  toast.dispatch('mouseleave', {});
+  assert.equal(toast.classList.contains('shell-feedback-paused'), true, 'stays paused while focused');
+  toast.dispatch('focusout', { relatedTarget: null });
+  assert.equal(toast.classList.contains('shell-feedback-paused'), false, 'resumes after hover and focus leave');
+  assert.equal(timers.size, 1, 'timer rescheduled after pause ends');
+
+  // 3. Document-level Escape dismisses the toast and stops propagation so the modal stays open.
+  const firstEsc = doc.dispatchKeydown('Escape');
+  assert.equal(firstEsc._stopped, true);
+  assert.equal(stack.querySelectorAll('.shell-feedback-toast').length, 0, 'toast dismissed on Escape');
+  assert.equal(modalClosedCount, 0, 'underlying modal stayed open while toast was dismissed');
+
+  // 4. Subsequent Escape with no mounted toasts reaches the modal listener.
+  doc.dispatchKeydown('Escape');
+  assert.equal(modalClosedCount, 1, 'Escape reaches modal once no toasts remain');
 });

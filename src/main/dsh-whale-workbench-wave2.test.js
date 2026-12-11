@@ -556,3 +556,271 @@ test('Orca Bots client mounts single right-panel tab + BotsModalHost, reconciles
   await flush();
   assert.equal(dom.window.document.querySelector('[role="dialog"]'), null, 'Escape must dismiss BotsModalHost dialog');
 });
+
+function parseSseFrames(text) {
+  return text
+    .split('\n\n')
+    .map((raw) => raw.trim())
+    .filter((raw) => raw && !raw.startsWith(':'))
+    .map((raw) => {
+      const frame = {};
+      for (const line of raw.split('\n')) {
+        if (line.startsWith('id: ')) frame.id = Number(line.slice(4));
+        else if (line.startsWith('event: ')) frame.event = line.slice(7);
+        else if (line.startsWith('data: ')) frame.data = JSON.parse(line.slice(6));
+      }
+      return frame;
+    });
+}
+
+nodeTest('createWhaleSseHub coalesces burst events into leading + trailing snapshots with latest reason', async (t) => {
+  const { createWhaleSseHub } = await import(sseHubUrl);
+  const listeners = new Map();
+  let listCalls = 0;
+  const activeBySession = new Set(['task-sess-1']);
+  const cards = [
+    {
+      id: 'todo-1',
+      title: 'Burst card',
+      mode: 'workspace-task',
+      state: 'running',
+      phase: 'running',
+      pendingInput: [],
+      sessionId: 'task-sess-1',
+      deliverables: [],
+      runs: [],
+    },
+  ];
+  const todosMock = {
+    available: true,
+    activeBySession,
+    list: () => {
+      listCalls += 1;
+      return cards;
+    },
+    autoAdvanceEnabled: () => false,
+    subscribe: () => () => {},
+  };
+  const services = new Map([['whaleTodos', todosMock]]);
+  const ctx = {
+    get: (name) => services.get(name),
+    on: (ev, fn) => {
+      if (!listeners.has(ev)) listeners.set(ev, new Set());
+      listeners.get(ev).add(fn);
+      return () => listeners.get(ev)?.delete(fn);
+    },
+  };
+  const emit = (ev, ...args) => {
+    for (const fn of listeners.get(ev) ?? []) fn(...args);
+  };
+  const scope = { get: () => ({ sessionId: 'resident-1', name: '鲸鱼娘' }) };
+
+  const hub = createWhaleSseHub(ctx, scope, { coalesceMs: 80 });
+  t.after(() => hub.close());
+
+  const req = new EventEmitter();
+  const res = createFakeHttpRes();
+  hub.handleStream(req, res);
+
+  // Initial connect frame is synchronous and unthrottled.
+  assert.equal(listCalls, 1);
+  let frames = parseSseFrames(res.bodyText());
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].data.reason, 'connect');
+
+  // 100 synchronous tool/call events coalesce into 1 leading snapshot.
+  for (let i = 0; i < 100; i += 1) {
+    emit('session/event', { id: 'task-sess-1' }, { type: 'tool/call', data: { idx: i } });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  frames = parseSseFrames(res.bodyText());
+  assert.equal(frames.length, 2, '100-event synchronous burst must coalesce into 1 leading snapshot');
+  assert.equal(frames[1].data.reason, 'session:tool/call');
+  assert.equal(listCalls, 2);
+
+  // Events during cooldown are coalesced into 1 trailing snapshot carrying the latest reason.
+  emit('session/event', { id: 'task-sess-1' }, { type: 'tool/call', data: {} });
+  emit('session/event', { id: 'task-sess-1' }, { type: 'turn/end', data: {} });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(parseSseFrames(res.bodyText()).length, 2, 'must not emit immediately during cooldown');
+
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  frames = parseSseFrames(res.bodyText());
+  assert.equal(frames.length, 3, 'must emit 1 trailing snapshot when cooldown expires');
+  assert.equal(frames[2].data.reason, 'session:turn/end');
+  assert.equal(listCalls, 3);
+
+  // After trailing cooldown expires with no new events, no further snapshot is emitted.
+  await new Promise((resolve) => setTimeout(resolve, 110));
+  assert.equal(parseSseFrames(res.bodyText()).length, 3);
+  assert.equal(listCalls, 3);
+
+  // Next event after idle window flushes on the leading edge immediately.
+  emit('session/event', { id: 'task-sess-1' }, { type: 'turn/start', data: {} });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  frames = parseSseFrames(res.bodyText());
+  assert.equal(frames.length, 4);
+  assert.equal(frames[3].data.reason, 'session:turn/start');
+});
+
+nodeTest('buildWorkbenchSnapshot pre-indexes gateway pending events once and handles fallback and gateway errors', async () => {
+  const { buildWorkbenchSnapshot, readAuthoritativeSessionState } = await import(sseHubUrl);
+  let gatewayCalls = 0;
+  let gatewayIterations = 0;
+
+  const rawEvents = [];
+  for (let i = 0; i < 100; i += 1) {
+    rawEvents.push({
+      agentId: i === 0 ? 'busy-0' : i === 1 ? 'busy-1' : i === 2 ? 'resident-1' : `other-${i}`,
+      event: i === 0 ? 'approval/request' : i === 1 ? 'user-questions/request' : i === 2 ? 'user-questions/request' : 'other/event',
+    });
+  }
+  const trackedEvents = {
+    [Symbol.iterator]() {
+      let idx = 0;
+      return {
+        next() {
+          if (idx < rawEvents.length) {
+            gatewayIterations += 1;
+            return { value: rawEvents[idx++], done: false };
+          }
+          return { value: undefined, done: true };
+        },
+      };
+    },
+  };
+
+  const cards = [];
+  for (let i = 0; i < 100; i += 1) {
+    const busy = i < 20;
+    cards.push({
+      id: `card-${i}`,
+      title: `Card ${i}`,
+      mode: 'workspace-task',
+      state: busy ? 'running' : 'completed',
+      phase: busy ? 'running' : 'done',
+      pendingInput: [],
+      sessionId: busy ? `busy-${i}` : `done-${i}`,
+      deliverables: [],
+      runs: [],
+    });
+  }
+
+  let shouldThrow = false;
+  const services = new Map([
+    ['whaleTodos', { available: true, list: () => cards, autoAdvanceEnabled: () => false }],
+    ['agents', { get: () => null }],
+    ['typertGateway', {
+      getPendingRemoteEvents: () => {
+        gatewayCalls += 1;
+        if (shouldThrow) throw new Error('gateway unavailable');
+        return trackedEvents;
+      },
+    }],
+  ]);
+  const ctx = { get: (name) => services.get(name) };
+  const scope = { get: () => ({ sessionId: 'resident-1', name: '鲸鱼娘' }) };
+
+  const snap = buildWorkbenchSnapshot(ctx, scope);
+  assert.equal(gatewayCalls, 1, 'buildWorkbenchSnapshot must query gateway.getPendingRemoteEvents() once');
+  assert.equal(gatewayIterations, 100, 'buildWorkbenchSnapshot must iterate gateway events once, not per card');
+  assert.equal(snap.cards[0].state, 'waiting_approval');
+  assert.deepEqual(snap.cards[0].pendingInput, ['approval']);
+  assert.equal(snap.cards[1].state, 'waiting_input');
+  assert.deepEqual(snap.cards[1].pendingInput, ['question']);
+  assert.deepEqual(snap.resident.pendingInput, ['question']);
+  assert.equal(snap.needsYou.length, 3);
+
+  // External readAuthoritativeSessionState fallback without pre-indexed map still scans gateway.
+  const direct = readAuthoritativeSessionState(ctx, 'busy-0');
+  assert.deepEqual(direct.pendingInput, ['approval']);
+  assert.equal(gatewayCalls, 2);
+
+  // Throwing gateway degrades cleanly without breaking snapshot builds.
+  shouldThrow = true;
+  const degraded = buildWorkbenchSnapshot(ctx, scope);
+  assert.equal(degraded.cards.length, 100);
+  assert.deepEqual(degraded.resident.pendingInput, []);
+});
+
+nodeTest('createWhaleSseHub skips work with zero clients and cancels pending timers on disconnect and close()', async () => {
+  const { createWhaleSseHub } = await import(sseHubUrl);
+  const listeners = new Map();
+  const todoSubscribers = new Set();
+  let listCalls = 0;
+  let gatewayCalls = 0;
+  const todosMock = {
+    available: true,
+    activeBySession: new Set(['task-sess-1']),
+    list: () => {
+      listCalls += 1;
+      return [{ id: 'c1', title: 'T', mode: 'workspace-task', state: 'running', pendingInput: [], sessionId: 'task-sess-1' }];
+    },
+    autoAdvanceEnabled: () => false,
+    subscribe: (fn) => {
+      todoSubscribers.add(fn);
+      return () => todoSubscribers.delete(fn);
+    },
+  };
+  const services = new Map([
+    ['whaleTodos', todosMock],
+    ['typertGateway', { getPendingRemoteEvents: () => { gatewayCalls += 1; return []; } }],
+  ]);
+  const ctx = {
+    get: (name) => services.get(name),
+    on: (ev, fn) => {
+      if (!listeners.has(ev)) listeners.set(ev, new Set());
+      listeners.get(ev).add(fn);
+      return () => listeners.get(ev)?.delete(fn);
+    },
+  };
+  const emit = (ev, ...args) => {
+    for (const fn of listeners.get(ev) ?? []) fn(...args);
+  };
+  const scope = { get: () => ({ sessionId: 'resident-1', name: '鲸鱼娘' }) };
+
+  const hub = createWhaleSseHub(ctx, scope, { coalesceMs: 60 });
+
+  // Zero clients: session events and direct pushSnapshot do not build snapshots.
+  emit('session/event', { id: 'task-sess-1' }, { type: 'tool/call' });
+  hub.pushSnapshot('manual');
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(listCalls, 0);
+  assert.equal(gatewayCalls, 0);
+
+  // Connect client -> 1 connect snapshot, then schedule flush and disconnect before flush fires.
+  const req1 = new EventEmitter();
+  const res1 = createFakeHttpRes();
+  hub.handleStream(req1, res1);
+  assert.equal(listCalls, 1);
+  assert.equal(hub.clientCount(), 1);
+
+  for (const fn of todoSubscribers) fn({ kind: 'updated' });
+  req1.emit('close');
+  assert.equal(hub.clientCount(), 0);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(listCalls, 1, 'disconnecting last client must cancel pending flushTimer');
+
+  // Connect second client, trigger leading flush + pending trailing cooldown, then close() before cooldown expires.
+  const req2 = new EventEmitter();
+  const res2 = createFakeHttpRes();
+  hub.handleStream(req2, res2);
+  assert.equal(listCalls, 2);
+
+  hub.pushSnapshot('leading');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(listCalls, 3);
+  const chunksBeforeClose = res2.chunks.length;
+
+  hub.pushSnapshot('trailing-should-cancel');
+  hub.close();
+  assert.equal(res2.ended, true);
+  assert.equal(hub.clientCount(), 0);
+
+  // Events after close() and expired cooldown timer must not build snapshots or write to closed responses.
+  hub.pushSnapshot('after-close');
+  emit('session/event', { id: 'task-sess-1' }, { type: 'turn/end' });
+  await new Promise((resolve) => setTimeout(resolve, 90));
+  assert.equal(listCalls, 3, 'close() must cancel pending cooldownTimer and ignore subsequent events');
+  assert.equal(res2.chunks.length, chunksBeforeClose, 'close() must prevent writes to closed responses');
+});

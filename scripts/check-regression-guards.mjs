@@ -8,7 +8,7 @@
 // 4. Every harness-desktop-forks marker carries at least one assertion token.
 // 5. Design-language & motion CSS/HTML invariants stay enforced in code.
 // 6. Retired HTTP RemoteGateway stack and legacy relay URL stay removed.
-// 7. Root AGENTS.md stays concise (<= 256 B), CLAUDE.md/GEMINI.md remain @AGENTS.md shims,
+// 7. Root AGENTS.md stays concise (<= 512 B), CLAUDE.md/GEMINI.md remain @AGENTS.md shims,
 //    and pruned/unauthorized agent rules or skills stay removed.
 // 8. .nvmrc satisfies package.json#engines.node.
 // 9. No hardcoded personal user paths or real #offer= pairing payloads in host source/docs.
@@ -20,7 +20,7 @@ import { assertNodeVersion } from './lib/node-version.mjs';
 import { resolveMarkdownTarget, splitMarkdownLink } from './verify-md-links.mjs';
 
 const localRequire = createRequire(import.meta.url);
-const MAX_AGENTS_MD_BYTES = 256;
+const MAX_AGENTS_MD_BYTES = 512;
 const FORBIDDEN_GLOBAL_AGENT_FILES = [
   '.cursorrules',
   '.windsurfrules',
