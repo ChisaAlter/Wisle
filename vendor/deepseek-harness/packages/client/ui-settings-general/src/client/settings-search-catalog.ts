@@ -128,7 +128,6 @@ export const STATIC_SETTINGS_CATALOG: readonly StaticSettingMeta[] = [
   { sectionId: 'pet', ns: 'settings', titleKey: 'pet.clickSound' },
   { sectionId: 'pet', ns: 'settings', titleKey: 'pet.chat', descKey: 'pet.chatDesc' },
   { sectionId: 'pet', ns: 'settings', titleKey: 'pet.lookModel', descKey: 'pet.lookModelDesc' },
-  { sectionId: 'features', ns: 'settings', titleKey: 'project.title', descKey: 'project.description' },
   { sectionId: 'features', ns: 'settings', titleKey: 'remoteWorkspace.title', descKey: 'remoteWorkspace.description' },
   { sectionId: 'features', ns: 'settings', titleKey: 'dshIm.title', descKey: 'dshIm.description' },
   { sectionId: 'features', ns: 'settings', titleKey: 'acpAgents.title', descKey: 'acpAgents.description' },

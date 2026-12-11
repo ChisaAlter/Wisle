@@ -81,9 +81,7 @@ test('atomicWriteFileSync removes the temp file when the write itself fails', (t
 
 const retryError = code => Object.assign(new Error(`${code} rename`), { code });
 
-// The bounded Windows sharing-violation retry contract. vendor/dsh-project
-// ships an in-place copy of renameWithRetry (its runtime is copied into
-// profiles and cannot import this file); these cases pin both copies.
+// The bounded Windows sharing-violation retry contract.
 async function checkRenameRetryContract(renameWithRetryImpl) {
   for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
     let calls = 0;
@@ -118,11 +116,6 @@ async function checkRenameRetryContract(renameWithRetryImpl) {
 
 test('renameWithRetry retries transient Windows codes then rethrows', async () => {
   await checkRenameRetryContract(renameWithRetry);
-});
-
-test('vendored dsh-project renameWithRetry follows the same contract', async () => {
-  const vendored = await import(pathToFileURL(path.join(__dirname, '..', '..', 'vendor', 'dsh-project', 'lib', 'files.js')).href);
-  await checkRenameRetryContract(vendored.renameWithRetry);
 });
 
 test('renameWithRetrySync retries transient Windows codes then rethrows', () => {

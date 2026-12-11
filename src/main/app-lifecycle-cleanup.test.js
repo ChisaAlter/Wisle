@@ -232,3 +232,85 @@ test('cleanupDesktopResources closes platformView on restart and disposes it on 
   await cleanupDesktopResources();
   assert.equal(disposed, 1, 'quit cleanup must dispose platformView');
 });
+
+test('app-lifecycle aggregates tunnelPool.inFlightRpcs into shellWork and wires admission pause', () => {
+  const module = { exports: {} };
+  let capturedTaskProtectionOpts = null;
+  const stubs = {
+    electron: { app: { exit() {}, on() {} }, dialog: {} },
+    './config': { loadConfig: () => ({}), saveConfig: () => {} },
+    './close-behavior': { hideOnClose: () => false },
+    './window': {
+      getMainWindow: () => null,
+      sendToLauncher: () => {},
+      closeLauncherWindow: () => {},
+      getHarnessWebContents: () => null,
+    },
+    './launcher-gate': {
+      shouldCloseLauncherAfterDesktopStart: () => false,
+      writeLastDesktopStart: () => {},
+      recordLastDesktopStart: () => {},
+      kernelLogTail: () => [],
+    },
+    './data-import': { readImportJournal: () => null, journalIsBlocked: () => false },
+    './import-guard': {},
+    './desktop-reload': { createReloadWithCleanup: () => async () => {} },
+    './task-protection': {
+      createTaskProtection: (opts) => { capturedTaskProtectionOpts = opts; return {}; },
+      installTaskProtection: () => {},
+    },
+    './task-control-peer': { createTaskControlPeer: () => ({}) },
+    './closing-overlay': { showClosingOverlay: () => {} },
+    './desktop-live2d': { getLive2dPet: () => null },
+    './desktop-install-control': { stopDesktopInstallControl: async () => {} },
+    './workspace-authority': { invalidateWorkspaceAuthorities: () => {} },
+    '../shared/launcher-bridges': { flushBootLogs: async () => {} },
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'app-lifecycle.js'), 'utf8'), {
+    require: (id) => stubs[id] || {},
+    module,
+    exports: module.exports,
+    __dirname,
+    __filename: path.join(__dirname, 'app-lifecycle.js'),
+    process,
+    console,
+    setTimeout,
+    clearTimeout,
+    Promise,
+  });
+
+  const pauseHistory = [];
+  const state = {
+    cloudRuntime: {
+      activeShellWork: () => [{ kind: 'cloud-rpc', id: 'rpc-1', method: 'fs.write' }],
+      tunnelPool: {
+        getState: () => ({
+          partitions: [
+            { inFlightRpcs: 2 },
+            { inFlightRpcs: 1 },
+          ],
+        }),
+      },
+      setAdmissionPaused: (locked) => pauseHistory.push(locked),
+    },
+  };
+  module.exports.createAppLifecycle({
+    state,
+    dsh: { state: 'idle', snapshot: () => ({ state: 'idle' }), log: () => {} },
+    harness: {},
+    quitApp: () => {},
+    openLauncher: async () => {},
+    confirmTaskStop: async () => true,
+  });
+
+  assert.ok(capturedTaskProtectionOpts);
+  const work = JSON.parse(JSON.stringify(capturedTaskProtectionOpts.shellWork()));
+  assert.deepEqual(work, [
+    { kind: 'cloud-rpc', id: 'tunnel-in-flight-rpcs', count: 2 },
+    { kind: 'cloud-rpc', id: 'rpc-1', method: 'fs.write' },
+  ]);
+
+  capturedTaskProtectionOpts.onAdmissionLockChange(true);
+  capturedTaskProtectionOpts.onAdmissionLockChange(false);
+  assert.deepEqual(pauseHistory, [true, false]);
+});

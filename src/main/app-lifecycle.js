@@ -68,7 +68,21 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
       const cloudTasks = state.cloudRuntime && typeof state.cloudRuntime.activeShellWork === 'function'
         ? state.cloudRuntime.activeShellWork()
         : [];
+      const tunnelState = state.cloudRuntime?.tunnelPool && typeof state.cloudRuntime.tunnelPool.getState === 'function'
+        ? state.cloudRuntime.tunnelPool.getState()
+        : null;
+      const inFlightRpcs = Array.isArray(tunnelState?.partitions)
+        ? tunnelState.partitions.reduce((/** @type {number} */ sum, /** @type {any} */ entry) => sum + (Number(entry?.inFlightRpcs) || 0), 0)
+        : (Number(tunnelState?.inFlightRpcs) || 0);
+      const trackedCloudRpcs = cloudTasks.filter((/** @type {any} */ item) => item?.kind === 'cloud-rpc').length;
+      const untrackedInFlight = Math.max(0, inFlightRpcs - trackedCloudRpcs);
+      if (untrackedInFlight > 0) {
+        work.push({ kind: 'cloud-rpc', id: 'tunnel-in-flight-rpcs', count: untrackedInFlight });
+      }
       return [...work, ...cloudTasks];
+    },
+    onAdmissionLockChange: (locked) => {
+      state.cloudRuntime?.setAdmissionPaused?.(locked);
     },
     log: (message) => dsh.log(message, 'app'),
   });

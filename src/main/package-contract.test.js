@@ -171,7 +171,6 @@ test('manifest packages the built-in dsh-remote vendor tree', () => {
     'dsh-remote/**',
     'dsh-task-control/**',
     'dsh-platform-session/**',
-    'dsh-project/**',
     'dsh-shared/**',
     '!dsh-shared/**/*.test.*',
   ]) {
@@ -180,6 +179,7 @@ test('manifest packages the built-in dsh-remote vendor tree', () => {
   assert.equal(pkg.dependencies?.['dsh-shared'], undefined, 'dsh-shared must not be in production dependencies (already shipped via extraResources)');
   assert.equal(pkg.devDependencies?.['dsh-shared'], 'file:vendor/dsh-shared', 'dsh-shared should stay in devDependencies for local tests');
   assert.equal(vendorFilter.includes('dshbot/**'), false, 'retired bots runtime must not be packaged');
+  assert.equal(vendorFilter.includes('dsh-project/**'), false, 'retired project runtime must not be packaged');
   const remoteRuntime = pkg.build.extraResources.find((entry) => entry.to === 'vendor/dshd-remote/node_modules');
   assert.equal(remoteRuntime?.from, 'vendor/chisacode-remote/.tmp/desktop-runtime/node_modules');
 });

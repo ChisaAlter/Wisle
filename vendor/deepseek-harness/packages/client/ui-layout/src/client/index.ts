@@ -291,8 +291,6 @@ export function apply(ctx: ClientContext): void {
         toggleExpanded?: () => void
       } | undefined
       if (sidebarRight?.toggleExpanded === undefined) return false
-      const activePanelId = instance.getSnapshot().panelInfo.activePanelId
-      if (activePanelId === 'projects' && sidebarRight.isExpanded?.() !== true) return false
       try {
         sidebarRight.toggleExpanded()
         return true

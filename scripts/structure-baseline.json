@@ -379,9 +379,6 @@
     "src/main/profile-ops.js": {
       "applyRendererConfigPatch": 21
     },
-    "src/main/project-environment.js": {
-      "createProjectEnvironment/prepareWorkspace": 27
-    },
     "src/main/shortcuts-protocol.mjs": {
       "bindingIssue": 35,
       "parseShortcutDefinitions": 24
@@ -572,7 +569,6 @@
     "src/main/wallpaper-catalog.js": 816,
     "src/main/window.js": 964,
     "tools/mobile-web-qa/fake-daemon-client.mjs": 1365,
-    "vendor/dsh-project/lib/service.js": 980,
     "vendor/dsh-remote/lib/index.js": 2377,
     "vendor/dsh-whale/lib/index.js": 928
   }

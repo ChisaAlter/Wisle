@@ -22,7 +22,6 @@ const SENTINEL_STORE_VALUE = 'store-value-7f31';
 // canonical 的清单。新增副本时加到这里。
 const ESM_ACCESSORS = [
   'vendor/dsh-shared/lib/internal-secret.mjs',
-  'vendor/dsh-project/lib/internal-secret.mjs',
   'dsh-acp/lib/internal-secret.mjs',
 ];
 // canonical 用静态 require，保持它在依赖图里可见（knip 据此判断导出被使用）。
@@ -49,7 +48,7 @@ async function loadAccessors() {
 describe('internal secret accessor copies', () => {
   test('all copies use the same globalThis store key', async () => {
     const accessors = await loadAccessors();
-    assert.ok(accessors.length >= 5, 'accessor list is incomplete');
+    assert.ok(accessors.length >= 4, 'accessor list is incomplete');
     for (const { name, internalSecret } of accessors) {
       assert.equal(typeof internalSecret, 'function', `${name} must export internalSecret`);
     }

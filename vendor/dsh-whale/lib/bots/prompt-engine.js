@@ -32,19 +32,14 @@ import {
   buildActiveWorkSection,
 } from './prompt-active-work.js';
 import {
-  formatBoundProjectSection,
-  formatLinkedSkillsSection,
-  formatProjectMemorySection,
-  resolveBoundProjectContext,
-  searchProjectMemoryForBot,
+  formatBoundProjectSection, formatLinkedSkillsSection, formatProjectMemorySection,
+  resolveBoundProjectContext, resolveBoundWorkspaceContext, searchWorkspaceMemoryForBot,
 } from './prompt-project-context.js';
+import { recordSessionAssistantUsage } from './usage-metering.js';
 
 export {
-  ACTIVE_WORK_MAX_BYTES,
-  ACTIVE_WORK_MAX_LINES,
-  buildActiveWorkSection,
-  resolveBoundProjectContext,
-  searchProjectMemoryForBot,
+  ACTIVE_WORK_MAX_BYTES, ACTIVE_WORK_MAX_LINES, buildActiveWorkSection,
+  resolveBoundProjectContext, resolveBoundWorkspaceContext, searchWorkspaceMemoryForBot,
 };
 
 export const BOT_PRESET_ID = 'dsh-bot';
@@ -352,10 +347,10 @@ export function inspectPrompt(runtime, botId) {
   const homeDir = path.join(botsRootDir(runtime.dshHome), bot.folder);
   const linkedSkills = listLinkedSkills(metaRoot, bot.id);
   const crewAndPlan = buildCrewAndPlanSections(homeDir);
-  const boundProject = resolveBoundProjectContext(runtime, bot);
+  const boundProject = resolveBoundWorkspaceContext(runtime, bot);
   const identityPrompt = buildBotIdentityPrompt(bot, homeDir, { isHomeChat: true, linkedSkills, boundProject });
   const memoryPrompt = buildBotMemoryPrompt(homeDir);
-  const projectHits = boundProject ? searchProjectMemoryForBot(runtime, bot, '', { boundProject }) : [];
+  const projectHits = boundProject ? searchWorkspaceMemoryForBot(runtime, bot, '', { boundProject }) : [];
   const projectMemoryPrompt = formatProjectMemorySection(projectHits);
   const snapshots = readPromptSnapshots(metaRoot, bot.id);
   return {
@@ -613,7 +608,7 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     }
     const isHomeChat = resolved.bot.chatSessionId === resolved.sessionId;
     const linkedSkills = resolveLinkedSkillsForBot(runtime, resolved.bot);
-    const boundProject = resolveBoundProjectContext(runtime, resolved.bot);
+    const boundProject = resolveBoundWorkspaceContext(runtime, resolved.bot);
     const prompt = buildBotIdentityPrompt(resolved.bot, homeDir, { isHomeChat, linkedSkills, boundProject });
     lastAssembled.set(resolved.sessionId, {
       identityPrompt: prompt, memoryPrompt: lastAssembled.get(resolved.sessionId)?.memoryPrompt ?? '',
@@ -647,10 +642,10 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
       const runtime = getRuntimeForSession(assembleCtx);
       const resolved = runtime ? resolveBotForSession(runtime, assembleCtx, ctx) : null;
       if (!resolved || resolved.isWorker || isOwnerDynamicContextBlocked(runtime, resolved, assembleCtx)) return '';
-      const boundProject = resolveBoundProjectContext(runtime, resolved.bot);
+      const boundProject = resolveBoundWorkspaceContext(runtime, resolved.bot);
       if (!boundProject) return '';
       const query = resolveProjectMemoryQuery(assembleCtx, activeTurns.get(resolved.sessionId));
-      return formatProjectMemorySection(searchProjectMemoryForBot(runtime, resolved.bot, query, { boundProject }));
+      return formatProjectMemorySection(searchWorkspaceMemoryForBot(runtime, resolved.bot, query, { boundProject }));
     },
   }));
   trackDisposer(ctx.systemPrompt?.context?.({
@@ -768,6 +763,7 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
       const turn = activeTurns.get(sid);
       const txt = eventText(event).trim();
       if (turn && txt) turn.assistantTexts.push(txt);
+      if (event?.data?.usage) recordSessionAssistantUsage(runtime, resolved, event, session);
     } else if (eventType === 'turn/end') handleTurnEnd(runtime, sid, resolved, event);
     else if (toolName) activeTurns.get(sid)?.toolsUsed.add(toolName);
   };

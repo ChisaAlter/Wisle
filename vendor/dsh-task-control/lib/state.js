@@ -16,6 +16,17 @@ export const LOCKED_CODE = 'dshd/admission-locked';
  *   lockEpoch: number,
  *   lock: null | { lockId: string, owner: string, kind: string, generation: number, acquiredAt: number, expiresAt: number },
  *   pending: Set<{ label: string, promise: Promise<unknown> }>,
+ *   registeredTasks: Map<string, {
+ *     taskId: string,
+ *     kind: string,
+ *     label: string,
+ *     detail: string,
+ *     owner?: string,
+ *     registeredAt: number,
+ *     lockEpoch: number,
+ *     onCancel?: (payload: { owner: string, reason: string }) => void,
+ *     onUnlock?: () => void,
+ *   }>,
  *   stopping: boolean,
  * }}
  */
@@ -26,6 +37,7 @@ export function createControlState() {
     lockEpoch: 0,
     lock: null,
     pending: new Set(),
+    registeredTasks: new Map(),
     stopping: false,
   };
 }
@@ -76,6 +88,60 @@ export function admit(state, label) {
       settle();
     },
   };
+}
+
+/** @param {unknown} value @param {string} fallback */
+function nonEmptyString(value, fallback) {
+  return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+}
+
+/**
+ * Register a long-lived task by `taskId` while unlocked.
+ * @param {ReturnType<typeof createControlState>} state
+ * @param {string} taskId
+ * @param {{ kind?: string, label?: string, detail?: string, owner?: string, onCancel?: (payload: { owner: string, reason: string }) => void, onUnlock?: () => void }} [meta]
+ * @returns {{ accepted: true, taskId: string, lockEpoch: number, unregister: () => boolean } | { accepted: false, code: string }}
+ */
+export function registerTask(state, taskId, meta = {}) {
+  const id = String(taskId || '').trim();
+  if (!id) throw new Error('dshd/bad-task-id');
+  pruneExpiredLock(state, Date.now());
+  if (state.stopping) return { accepted: false, code: 'dshd/host-stopping' };
+  if (lockLive(state, Date.now())) return { accepted: false, code: LOCKED_CODE };
+  const owner = nonEmptyString(meta?.owner, '');
+  const record = {
+    taskId: id,
+    kind: nonEmptyString(meta?.kind, 'registered-task'),
+    label: nonEmptyString(meta?.label, id),
+    detail: nonEmptyString(meta?.detail, 'running'),
+    owner: owner || undefined,
+    registeredAt: Date.now(),
+    lockEpoch: state.lockEpoch,
+    onCancel: typeof meta?.onCancel === 'function' ? meta.onCancel : undefined,
+    onUnlock: typeof meta?.onUnlock === 'function' ? meta.onUnlock : undefined,
+  };
+  state.registeredTasks.set(id, record);
+  return {
+    accepted: true,
+    taskId: id,
+    lockEpoch: record.lockEpoch,
+    unregister() {
+      return state.registeredTasks.delete(id);
+    },
+  };
+}
+
+/**
+ * Unregister a previously registered long-lived task. Always permitted even
+ * while locked or stopping so in-flight work can finish and drop its entry.
+ * @param {ReturnType<typeof createControlState>} state
+ * @param {string} taskId
+ * @returns {boolean}
+ */
+export function unregisterTask(state, taskId) {
+  const id = String(taskId || '').trim();
+  if (!id) return false;
+  return state.registeredTasks.delete(id);
 }
 
 /**

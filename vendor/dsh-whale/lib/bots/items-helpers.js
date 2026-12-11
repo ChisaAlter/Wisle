@@ -9,6 +9,7 @@ import {
   formatAskAsText,
   formatEventId,
   isClosedStatus,
+  isWorkerSettledActor,
   normalizeAttachmentList,
   normalizeOptionalText,
   parseEventId,
@@ -24,6 +25,21 @@ import {
 /** @param {any} actor */
 export function isSystemActor(actor) {
   return actor?.kind === 'orca';
+}
+
+/** @param {any} actor */
+export function shouldRefreshActivity(actor) {
+  return !isSystemActor(actor) || isWorkerSettledActor(actor);
+}
+
+/** @param {any} params */
+export function extractWorkerReceiptMeta(params) {
+  const out = /** @type {Record<string, any>} */ ({});
+  if (typeof params?.dispatchId === 'string' && params.dispatchId.trim()) out.dispatchId = params.dispatchId.trim();
+  if (typeof params?.executionId === 'string' && params.executionId.trim()) out.executionId = params.executionId.trim();
+  if (Number.isInteger(params?.attemptEpoch) && params.attemptEpoch > 0) out.attemptEpoch = params.attemptEpoch;
+  if (params?.receipt && typeof params.receipt === 'object') out.receipt = params.receipt;
+  return out;
 }
 
 /** @param {any} actor @param {any} item */
@@ -276,7 +292,7 @@ function applyStatusTransition(item, parsed, next, tx, actor, mail, now) {
   }
   const statusEv = tx.append('status', actor, statusData, mail, now);
   next.status = parsed.status;
-  if (!isSystemActor(actor)) next.lastActivityAt = now;
+  if (shouldRefreshActivity(actor)) next.lastActivityAt = now;
   if (parsed.status !== 'needs_you') {
     next.questionEvent = null;
     endSnooze(next, tx, actor, now, isClosedStatus(parsed.status) ? 'closed' : 'status');
@@ -307,7 +323,7 @@ function applySetCommentOrQuestion(parsed, next, tx, actor, mail, now) {
       ...(parsed.files.length ? { files: parsed.files } : {}),
     };
     next.questionEvent = tx.append('commented', actor, qData, mail, now).id;
-    if (!isSystemActor(actor)) next.lastActivityAt = now;
+    if (shouldRefreshActivity(actor)) next.lastActivityAt = now;
     return;
   }
   if (parsed.hasStatus && (parsed.commentText || hasAttachments)) {
@@ -317,7 +333,7 @@ function applySetCommentOrQuestion(parsed, next, tx, actor, mail, now) {
       ...(parsed.files.length ? { files: parsed.files } : {}),
     };
     tx.append('commented', actor, cData, mail, now);
-    if (!isSystemActor(actor)) next.lastActivityAt = now;
+    if (shouldRefreshActivity(actor)) next.lastActivityAt = now;
   }
 }
 

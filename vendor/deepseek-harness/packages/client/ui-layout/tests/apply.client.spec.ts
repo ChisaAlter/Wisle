@@ -171,16 +171,6 @@ describe('ui-layout client apply', () => {
     ctx.provide('sidebarRight' as never, sidebarRight as never)
     injected.toggleRightbar!()
     expect(sidebarRight.toggleExpanded).toHaveBeenCalledOnce()
-
-    // Projects panel blocks opening an unmounted rightbar, but allows closing an open preview.
-    const disposeProjects = slots.register({ name: 'main', key: 'projects' }, () => null)
-    layout.selectPanel('projects' as MainPanelId)
-    injected.toggleRightbar!()
-    expect(sidebarRight.toggleExpanded).toHaveBeenCalledOnce()
-    sidebarRight.isExpanded.mockReturnValue(true)
-    injected.toggleRightbar!()
-    expect(sidebarRight.toggleExpanded).toHaveBeenCalledTimes(2)
-    disposeProjects()
     await fiber.dispose()
   })
 

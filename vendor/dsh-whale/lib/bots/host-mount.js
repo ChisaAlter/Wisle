@@ -58,6 +58,8 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
   let modPromise = null;
   /** @type {any} */
   let instance = null;
+  /** @type {string | null} */
+  let lastRuntimeError = null;
   let hooksInstalled = false;
   let disposed = false;
   /** @type {Array<() => void>} */
@@ -66,13 +68,19 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
   const ensureRuntimeSync = () => {
     if (disposed || !runtimeMod) return null;
     if (!instance) {
-      instance = runtimeMod.createBotsRuntime({
-        ctx,
-        dshHome: home,
-        allowLegacyMigration,
-        _skipImActionBinding: true,
-        installAgentPermissionSync: false,
-      });
+      try {
+        instance = runtimeMod.createBotsRuntime({
+          ctx,
+          dshHome: home,
+          allowLegacyMigration,
+          _skipImActionBinding: true,
+          installAgentPermissionSync: false,
+        });
+        lastRuntimeError = null;
+      } catch (error) {
+        lastRuntimeError = error instanceof Error ? error.message : String(error ?? 'bots_runtime_open_failed');
+        throw error;
+      }
     }
     return instance;
   };
@@ -110,6 +118,7 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
           return loaded;
         })
         .catch((error) => {
+          lastRuntimeError = error instanceof Error ? error.message : String(error ?? 'bots_lazy_load_failed');
           ctx?.logger?.warn?.(`dsh-bots lazy load failed: ${error?.message ?? error}`);
           return null;
         })
@@ -234,9 +243,53 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
     };
   }));
 
+  const botsTaskControl = {
+    get available() {
+      return !disposed && (!lastRuntimeError || !fs.existsSync(dbFile));
+    },
+    async inspect() {
+      if (disposed) return { available: false, reason: 'disposed' };
+      // Zero-cost fast path: when bots.db does not exist and runtime is not loaded,
+      // NEVER import runtime.js/node:sqlite or create bots.db just to inspect.
+      if (!instance && !fs.existsSync(dbFile)) {
+        lastRuntimeError = null;
+        return { available: true, activeWork: [], details: [] };
+      }
+      try {
+        const rt = instance ?? await ensureRuntimeAsync();
+        if (!rt) {
+          return { available: false, reason: lastRuntimeError || 'bots_runtime_unavailable' };
+        }
+        const activeWork = typeof rt.inspectTaskControlWork === 'function' ? rt.inspectTaskControlWork() : [];
+        return { available: true, activeWork, details: activeWork };
+      } catch (error) {
+        lastRuntimeError = error instanceof Error ? error.message : String(error ?? 'bots_db_unavailable');
+        return { available: false, reason: lastRuntimeError };
+      }
+    },
+    async resumeAfterUnlock() {
+      if (disposed) return { ok: false, resumed: false, reason: 'disposed' };
+      if (!instance && !fs.existsSync(dbFile)) return { ok: true, resumed: false };
+      try {
+        const rt = instance ?? await ensureRuntimeAsync();
+        if (!rt) return { ok: false, resumed: false, reason: lastRuntimeError || 'bots_runtime_unavailable' };
+        await rt.groupsService?.resumePending?.();
+        await rt.executionEngine?.drainWakeOutbox?.();
+        await rt.worktreeRunner?.retryPendingCleanups?.();
+        return { ok: true, resumed: true };
+      } catch (error) {
+        lastRuntimeError = error instanceof Error ? error.message : String(error ?? 'bots_resume_failed');
+        return { ok: false, resumed: false, reason: lastRuntimeError };
+      }
+    },
+  };
+
+  ctx.provide?.('botsTaskControl', botsTaskControl);
+
   return {
     ensureRuntimeAsync,
     getRuntimeIfReady,
+    botsTaskControl,
     /** @param {string} endpoint @param {any} input */
     async delegateLegacyEndpoint(endpoint, input) {
       if (disposed || (!instance && !fs.existsSync(dbFile))) return undefined;

@@ -37,7 +37,6 @@ const DECLINED_TEXT = '用户拒绝了这次操作，不要重试，除非用户
 const SCAN_DIRS = [
   'vendor/dsh-whale/lib',
   'vendor/dsh-pad/lib',
-  'vendor/dsh-project/lib',
   'vendor/dsh-deepseek-tools/lib',
   'vendor/dsh-task-control/lib',
   'vendor/dsh-platform-session/lib',
@@ -77,7 +76,6 @@ const NON_TOOL_NAMES = new Set([
   'authorization',
   'whale_todos',
   'whale_tasks',
-  'whale_project_local',
 ]);
 
 function collectFiles(dir, out = []) {
@@ -928,12 +926,12 @@ describe('run-scoped always grants', () => {
     });
     const exec = execFor(agentAt(ROOT));
     const patch = (body) => tools.get('whale_desktop_config').execute({ patch: body }, exec);
-    // First sensitive write asks; 'always' remembers only the {projectEnabled} set.
-    assert.equal((await patch({ projectEnabled: true })).ok, true);
-    assert.equal((await patch({ projectEnabled: true })).ok, true);
+    // First sensitive write asks; 'always' remembers only the {remoteWorkspaceEnabled} set.
+    assert.equal((await patch({ remoteWorkspaceEnabled: true })).ok, true);
+    assert.equal((await patch({ remoteWorkspaceEnabled: true })).ok, true);
     assert.equal(asked.length, 1);
     // F2: a different sensitive key set asks again — the grant for
-    // {projectEnabled} must not cover it.
+    // {remoteWorkspaceEnabled} must not cover it.
     assert.equal((await patch({ openAtLogin: true })).ok, true);
     assert.equal(asked.length, 2);
     assert.equal(asked[0].effect, 'external');

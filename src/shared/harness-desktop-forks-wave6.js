@@ -35,7 +35,7 @@ const WAVE6_FORK_FILE_MARKERS = [
   { file: "packages/client/ui-chat/src/client/chat/QuotaNoticeHost.tsx", includes: ["fallback: <Toast tone=\"error\" text={owner.message} onDone={dismissNotice} />,"] },
   { file: "packages/client/ui-chat/src/client/chat/StatsPills.module.css", includes: ["gap: var(--dsh-stats-pill-gap, 6px);","padding: var(--dsh-stats-pill-padding, 1px 8px);"] },
   { file: "packages/client/ui-chat/src/client/chat/text-interaction.ts", includes: ["const scroller = root.closest('[data-conversation-scroll]')","return scroller?.querySelector<HTMLElement>('[data-composer-seat]')"] },
-  { file: "packages/client/ui-chat/src/client/chat/TurnProcessNodeView.tsx", includes: ["const projectCoordinator = useSessions((state) => {","const blocked = reason === 'blocked'"] },
+  { file: "packages/client/ui-chat/src/client/chat/TurnProcessNodeView.tsx", includes: ["const blocked = reason === 'blocked'"] },
   { file: "packages/client/ui-chat/src/client/chat/TurnUsageDisclosure.module.css", includes: ["border-top: 0.5px solid var(--dsw-alias-border-l2);"] },
   { file: "packages/client/ui-chat/src/client/locale.ts", includes: ["'openui.desktopOnly': '请在 Wisle 桌面端打开此交互式回复。',","'message.turnProcess.blocked': '已拦截',"] },
   { file: "packages/client/ui-chat/src/client/settings/LinkOpeningRow.tsx", excludes: ["selectedLabel="] },

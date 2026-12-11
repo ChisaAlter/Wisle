@@ -194,7 +194,7 @@ npm start
 | `src/main`, `src/preload`, `src/renderer` | Electron main process, sandboxed preloads, launcher, boot page, and approval popup |
 | `src/whale-ui` | Whale UI interactive page runtime and component library |
 | `vendor/deepseek-harness` | Upstream DeepSeek Harness (pinned and synced) |
-| `vendor/dsh-project`, `vendor/dsh-whale`, etc. | Bundled first-party plugins (Project, Whale Bots, SSH remote, live panels, usage, IM) |
+| `vendor/dsh-whale`, `vendor/dsh-remote`, etc. | Bundled first-party plugins (Whale Bots, SSH remote, live panels, usage, IM) |
 | `dsh-acp` | Bundled ACP 0.4.9 and Agent Teams integration |
 | `mobile/` | Native Android client and mobile web SPA |
 | `scripts/` | Build, verification, packaging, and release scripts |

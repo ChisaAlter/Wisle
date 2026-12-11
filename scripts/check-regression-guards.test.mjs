@@ -468,11 +468,11 @@ test('bundled plugin test coverage guard rejects unmapped plugins and uncovered 
   });
 
   const ok = makeFixture(t, {
-    'package.json': pkg(['dsh-project/**', 'dsh-shared/**']),
+    'package.json': pkg(['dsh-task-control/**', 'dsh-shared/**']),
     'AGENTS.md': '# Wisle\n',
     'CLAUDE.md': '@AGENTS.md\n',
     'GEMINI.md': '@AGENTS.md\n',
-    'vendor/dsh-project/tests/sample.test.mjs': 'export {};\n',
+    'vendor/dsh-task-control/tests/sample.test.mjs': 'export {};\n',
     'vendor/dsh-shared/lib/index.js': 'export {};\n',
   });
   assert.deepEqual(collect(ok), []);
@@ -490,15 +490,15 @@ test('bundled plugin test coverage guard rejects unmapped plugins and uncovered 
   );
 
   const uncoveredTestFile = makeFixture(t, {
-    'package.json': pkg(['dsh-project/**']),
+    'package.json': pkg(['dsh-task-control/**']),
     'AGENTS.md': '# Wisle\n',
     'CLAUDE.md': '@AGENTS.md\n',
     'GEMINI.md': '@AGENTS.md\n',
-    'vendor/dsh-project/lib/unmapped.test.js': 'export {};\n',
+    'vendor/dsh-task-control/lib/unmapped.test.js': 'export {};\n',
   });
   assert.match(
     collect(uncoveredTestFile).join('\n'),
-    /vendor\/dsh-project\/lib\/unmapped\.test\.js: bundled plugin test file is not covered/,
+    /vendor\/dsh-task-control\/lib\/unmapped\.test\.js: bundled plugin test file is not covered/,
   );
 });
 

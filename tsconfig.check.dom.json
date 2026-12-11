@@ -17,7 +17,6 @@
     "mobile/web/**/*",
     "vendor/dsh-cloud/client-src/**/*",
     "vendor/dsh-deepseek-tools/client/**/*",
-    "vendor/dsh-project/client/**/*",
     "vendor/dsh-whale/client/**/*"
   ],
   "exclude": [

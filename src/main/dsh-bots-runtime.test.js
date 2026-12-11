@@ -481,10 +481,18 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
     assert.equal(confirmCalls.length, 0);
 
     // Cross-boundary & worker tools require desktop confirm and fail closed when declined
+    const workDir = path.join(root, 'work-dir');
+    fs.mkdirSync(workDir, { recursive: true });
+    // Default new-worktree mode on a non-Git directory refuses before confirmation (never silently falls back)
+    const nonGitRefused = await byName.get('bot_work_start').execute({ cwd: workDir, prompt: 'Run tests' }, execCtx);
+    assert.equal(nonGitRefused.ok, false);
+    assert.match(nonGitRefused.detail, /非 Git 目录/);
+    assert.equal(confirmCalls.length, 0);
+
     const desktopGuardedCalls = [
       ['bot_tools_manage', { action: 'add', server: { name: 'mcp1', url: 'https://example.com' } }, 'add', 'code'],
       ['bot_reply', { text: 'External reply' }, 'reply', 'external'],
-      ['bot_work_start', { cwd: root, prompt: 'Run tests' }, 'start', 'code'],
+      ['bot_work_start', { cwd: workDir, prompt: 'Run tests', useWorktree: false }, 'start', 'code'],
     ];
     for (const [name, args, expAction, expEffect] of desktopGuardedCalls) {
       const res = await byName.get(name).execute(args, execCtx);
@@ -503,7 +511,7 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
       ['bot_new_chat', { title: 'Side topic' }],
     ];
     const confirmCountBefore = confirmCalls.length;
-    for (const [name, args] of [...harnessGovernedCalls, ['bot_work_start', { cwd: root, prompt: 'Run tests' }], ['bot_tools_manage', { action: 'list' }]]) {
+    for (const [name, args] of [...harnessGovernedCalls, ['bot_work_start', { cwd: workDir, prompt: 'Run tests', useWorktree: false }], ['bot_tools_manage', { action: 'list' }]]) {
       const blockedRes = await byName.get(name).execute(args, nonOwnerImCtx);
       assert.equal(blockedRes.ok, false, `${name} must refuse non-owner IM turns`);
       assert.match(blockedRes.detail, /非主人 IM/);
@@ -522,7 +530,7 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
 
     // When desktop confirm approves, cross-boundary & worker tools execute cleanly
     allowConfirm = true;
-    const workOk = await byName.get('bot_work_start').execute({ cwd: root, prompt: 'Run tests' }, execCtx);
+    const workOk = await byName.get('bot_work_start').execute({ cwd: workDir, prompt: 'Run tests', useWorktree: false }, execCtx);
     assert.equal(workOk.ok, true);
     assert.equal(runtime.workStore.listWork({ botId: bot.id }).length, 1);
     const replyOk = await byName.get('bot_reply').execute({ text: 'External reply' }, execCtx);
@@ -1600,10 +1608,10 @@ test('Audit regressions: P0-2 internal source.kind + call-origin, P0-3 cwd/verif
     // [P0-3] cwd sensitive boundary + verifyCmd injection guard
     const homeBlocked = await byName.get('bot_work_start').execute({ cwd: os.homedir(), prompt: 'x' }, execA);
     assert.equal(homeBlocked.ok, false);
-    assert.match(homeBlocked.detail, /broad base directory|sensitive/i);
+    assert.match(homeBlocked.detail, /broad base directory|sensitive|home directory|temp root|ancestor/i);
     const metaBlocked = await byName.get('bot_work_start').execute({ cwd: path.join(dshHome, 'data', 'bots', '_meta'), prompt: 'x' }, execA);
     assert.equal(metaBlocked.ok, false);
-    assert.match(metaBlocked.detail, /metadata directory/i);
+    assert.match(metaBlocked.detail, /metadata directory|forbidden root/i);
 
     for (const badCmd of ['node -e 1 && echo pwned', 'echo a | cat', 'bash -c "echo hi"', 'node $(whoami)']) {
       const badVerify = await byName.get('bot_work_start').execute({ cwd: workDir, prompt: 'x', verifyCmd: badCmd }, execA);
@@ -2502,34 +2510,20 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
 
   await withTempDir('p01-p07-p11-p14', async ({ root, onClose }) => {
     const mock = createMockHarness();
+    const dshHome = path.join(root, 'dsh-home');
     const projDir = path.join(root, 'proj-alpha');
+    fs.mkdirSync(dshHome, { recursive: true });
     fs.mkdirSync(projDir, { recursive: true });
+    const canonicalProjDir = fs.realpathSync.native(projDir);
+    // Legacy read-only `$DSH_HOME/projects/<id>/project.json` metadata (survives dsh-project retirement)
+    const legacyProjMetaDir = path.join(dshHome, 'projects', 'proj-1');
+    fs.mkdirSync(legacyProjMetaDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(legacyProjMetaDir, 'project.json'),
+      JSON.stringify({ id: 'proj-1', name: 'Billing Core', workspace: projDir, goal: 'Zero-downtime settlement' }),
+      'utf8',
+    );
 
-    const projectMemoryEntries = [
-      {
-        topic: 'billing-wal',
-        snippet: 'Decided: Use SQLite WAL for billing queue',
-        score: 12.5,
-        updatedAt: '2026-12-01T00:00:00.000Z',
-        description: 'Billing queue storage mode',
-      },
-    ];
-    const mockProjects = {
-      inspectBridgeProject: ({ projectId }) => (
-        projectId === 'proj-1'
-          ? { available: true, found: true, project: { id: 'proj-1', name: 'Billing Core', workspace: projDir, goal: 'Zero-downtime settlement' } }
-          : { available: true, found: false, project: null }
-      ),
-      listProjects: async () => [{ id: 'proj-1', name: 'Billing Core', workspace: projDir, goal: 'Zero-downtime settlement' }],
-      searchMemory: (projectId, query, { limit = 5 } = {}) => {
-        if (projectId !== 'proj-1') return [];
-        const q = String(query ?? '').trim().toLowerCase();
-        const hits = q
-          ? projectMemoryEntries.filter((e) => `${e.topic} ${e.snippet} ${e.description}`.toLowerCase().includes(q))
-          : projectMemoryEntries;
-        return hits.slice(0, limit);
-      },
-    };
     const mockWsReg = {
       list: () => [
         { id: 'bot-ws:ignored', name: 'Bot Internal', path: path.join(root, 'bot-internal') },
@@ -2542,18 +2536,17 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
       set: () => {},
       setPreset: () => {},
     };
-    let projectsEnabled = true;
+    let wsRegEnabled = true;
     const origGet = mock.ctx.get.bind(mock.ctx);
     mock.ctx.get = (key) => {
-      if (key === 'projects') return projectsEnabled ? mockProjects : undefined;
-      if (key === 'workspaceRegistry') return mockWsReg;
+      if (key === 'workspaceRegistry') return wsRegEnabled ? mockWsReg : undefined;
       if (key === 'permissionPresets') return mockPermPresets;
       return origGet(key);
     };
 
     const runtime = createBotsRuntime({
       ctx: mock.ctx,
-      dshHome: root,
+      dshHome,
       enableSchedulers: false,
       getController: () => mock.controller,
     });
@@ -2561,17 +2554,15 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
     await runtime.recoveryPromise;
     const call = (method, params = {}) => runtime.http.invokeRpc(method, params);
 
-    // 2. P1-1 bots.projects.list with projects plugin and graceful fallback without it
-    const withProj = await call('bots.projects.list');
-    assert.equal(withProj.projects.length, 2);
-    assert.deepEqual(withProj.projects[0], { id: 'proj-1', title: 'Billing Core', path: projDir, kind: 'project' });
-    assert.deepEqual(withProj.projects[1], { id: 'ws-local-1', title: 'Local Repo', path: projDir, kind: 'workspace' });
+    // 2. P1-1 bots.projects.list lists Harness workspaceRegistry entries (filtering bot-ws:*) and degrades cleanly without registry
+    const withWs = await call('bots.projects.list');
+    assert.equal(withWs.projects.length, 1);
+    assert.deepEqual(withWs.projects[0], { id: 'ws-local-1', title: 'Local Repo', path: canonicalProjDir, kind: 'workspace' });
 
-    projectsEnabled = false;
-    const fallbackProj = await call('bots.projects.list');
-    assert.equal(fallbackProj.projects.length, 1);
-    assert.equal(fallbackProj.projects[0].kind, 'workspace');
-    projectsEnabled = true;
+    wsRegEnabled = false;
+    const withoutWs = await call('bots.projects.list');
+    assert.equal(withoutWs.projects.length, 0);
+    wsRegEnabled = true;
 
     // 3. P1-1 projectId + P1-4 muted create/update persistence
     const created = await call('bots.create', {
@@ -2588,7 +2579,7 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
     const activeForPet = await call('bots.update', { botId: created.bot.id, muted: false });
     assert.equal(maybeNotifyPetOutbox(runtime, activeForPet, 'NO_REPLY', 'completed'), false);
     assert.equal(maybeNotifyPetOutbox(runtime, activeForPet, 'Billing build passed\nNO_REPLY', 'completed'), true);
-    const outboxLines = fs.readFileSync(whaleOutboxFile(root), 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+    const outboxLines = fs.readFileSync(whaleOutboxFile(dshHome), 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
     assert.equal(outboxLines.length, 1);
     assert.match(outboxLines[0].text, /Billing build passed/);
     assert.doesNotMatch(outboxLines[0].text, /NO_REPLY/);
@@ -2613,14 +2604,17 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
     assert.equal(unmuted.muted, false);
     assert.equal(unmuted.projectId, 'proj-1');
 
-    // 6. P1-1 prompt injection + unified ProjectService.searchMemory bridge (project memory isolated from static memoryPrompt)
+    // 6. P1-1 prompt injection + local SQLite FTS5 workspace memory search (isolated from static memoryPrompt)
+    runtime.memoryService.indexProjectMemory({
+      projectId: 'proj-1',
+      content: '- [2026-12-01] Decided: Use SQLite WAL for billing queue',
+    });
     const inspected = inspectPrompt(runtime, created.bot.id);
-    assert.match(inspected.live.identityPrompt, /## Bound Project/);
+    assert.match(inspected.live.identityPrompt, /## Bound Workspace/);
     assert.match(inspected.live.identityPrompt, /Billing Core/);
     assert.match(inspected.live.identityPrompt, /Zero-downtime settlement/);
-    assert.doesNotMatch(inspected.live.memoryPrompt, /## Project Memory/);
-    assert.match(inspected.live.projectMemoryPrompt, /## Project Memory/);
-    assert.match(inspected.live.projectMemoryPrompt, /SQLite WAL/);
+    assert.doesNotMatch(inspected.live.memoryPrompt, /## Workspace Memory/);
+    assert.equal(inspected.live.projectMemoryPrompt, '');
 
     const memSearch = await call('bots.memory.search', {
       botId: created.bot.id,
@@ -2629,6 +2623,7 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
     });
     assert.equal(memSearch.results.length, 1);
     assert.equal(memSearch.results[0].scopeId, 'proj-1');
+    assert.match(memSearch.results[0].body, /SQLite WAL/);
 
     // Unbinding projectId clears it cleanly
     const unbound = await call('bots.update', { botId: created.bot.id, projectId: null });

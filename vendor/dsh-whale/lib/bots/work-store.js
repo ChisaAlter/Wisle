@@ -37,6 +37,7 @@ import {
   createToolWalAccess,
   createWebhookEventsAccess,
 } from './work-store-governance.js';
+import { createExecutionStoreAccess } from './work-store-executions.js';
 
 export {
   ACCESS_DECISIONS,
@@ -651,5 +652,6 @@ export function createWorkStore(db) {
     ...createToolWalAccess(db),
     ...createBudgetAccess(db),
     ...createCrewAdoptionAccess(db),
+    ...createExecutionStoreAccess(db),
   };
 }

@@ -214,25 +214,25 @@ test('Project peer mount waits for packaged runtime preparation and reaches laun
   const build = h.manager._deps.buildLaunch;
   h.manager._deps.buildLaunch = (config) => { order.push('launch'); launchConfig = config; return build(config); };
   h.setReachable(true);
-  await h.manager.start({ patchFiles: ['C:/desktop.patch.yml'], prepareProjectPlugin: async ({ harnessRoot }) => {
+  await h.manager.start({ patchFiles: ['C:/desktop.patch.yml'], prepareWhalePlugin: async ({ harnessRoot }) => {
     assert.equal(harnessRoot, preparedRoot);
     assert.deepEqual(order, ['runtime']);
-    order.push('project');
-    return { overlayFile: 'C:/project.patch.yml' };
+    order.push('whale');
+    return { overlayFile: 'C:/whale.patch.yml' };
   } });
-  assert.deepEqual(order, ['runtime', 'project', 'launch']);
-  assert.deepEqual(launchConfig.patchFiles, ['C:/desktop.patch.yml', 'C:/project.patch.yml']);
+  assert.deepEqual(order, ['runtime', 'whale', 'launch']);
+  assert.deepEqual(launchConfig.patchFiles, ['C:/desktop.patch.yml', 'C:/whale.patch.yml']);
   await h.manager.stop();
 });
 
-test('stop during Project mounting prevents stale packaged launch', async (t) => {
+test('stop during Whale plugin mounting prevents stale packaged launch', async (t) => {
   let releaseMount, enteredMount;
   const gate = new Promise(resolve => { releaseMount = resolve; });
   const entered = new Promise(resolve => { enteredMount = resolve; });
   const h = makeHarness();
   t.after(h.cleanup);
-  const outcome = settle(h.manager.start({ prepareProjectPlugin: async () => {
-    enteredMount(); await gate; return { overlayFile: 'C:/project.patch.yml' };
+  const outcome = settle(h.manager.start({ prepareWhalePlugin: async () => {
+    enteredMount(); await gate; return { overlayFile: 'C:/whale.patch.yml' };
   } }));
   await entered;
   await h.manager.stop();

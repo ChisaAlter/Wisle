@@ -1,7 +1,7 @@
 /**
  * Isolated task-root resolution and path-escape guard for Whale task cards
  * and whale_new_session. Mirrors the anchor policy in workspace-authority.js
- * and the realpath/symlink discipline in dsh-project/lib/files.js.
+ * and the realpath/symlink discipline in dsh-shared/path-guard.
  */
 import fs from 'node:fs';
 import os from 'node:os';

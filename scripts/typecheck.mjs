@@ -94,7 +94,6 @@ export const HARD_FAIL_EXEMPT = Object.freeze({
     Object.freeze({ file: 'vendor/dsh-cloud/client-src/index.js', code: 'TS2307', specifier: 'react' }),
     Object.freeze({ file: 'vendor/dsh-deepseek-tools/client/client.js', code: 'TS2307', specifier: '@deepseek-ai/dsh-client-ui-primitives' }),
     Object.freeze({ file: 'vendor/dsh-deepseek-tools/client/client.js', code: 'TS2307', specifier: 'react' }),
-    Object.freeze({ file: 'vendor/dsh-project/client/client.js', code: 'TS2307', specifier: 'react' }),
     Object.freeze({ file: 'vendor/dsh-whale/lib/task-session-runner.js', code: 'TS2307', specifier: '@deepseek-ai/dsh-agent' }),
   ]),
 });

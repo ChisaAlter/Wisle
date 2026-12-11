@@ -809,38 +809,93 @@ test('response lifecycle setup failure does not leak admission', async () => {
   assert.equal(state.pending.size, 0);
 });
 
-test('task-control inspection tracks active dsh-project work, fails closed on project inspection errors, and triggers projects.schedule on unlock', async t => {
+test('task-control inspection tracks botsTaskControl, fails closed on unavailable/errors, and triggers resumeAfterUnlock on unlock', async t => {
   withLifecycleToken(t);
   const { apply } = await load('index.js');
   const server = lifecycleWebServer();
-  let scheduled = 0;
-  let inspectImpl = () => ({
-    activeCount: 2,
-    activeProjects: ['p-1'],
-    details: [
-      { kind: 'work-preparing', id: 'ws-1', projectId: 'p-1' },
-      { kind: 'settlement-check-timer', id: 'p-1', projectId: 'p-1' },
-    ],
-  });
+  let resumed = 0;
+  let available = true;
+  let inspectImpl = () => ([
+    { kind: 'bot-worker', id: 'dispatch-1', detail: 'running' },
+    { kind: 'bot-worker', id: 'dispatch-2', detail: 'verifying' },
+  ]);
   const ctx = lifecycleContext({ webServer: server });
   const originalGet = ctx.get;
-  ctx.get = key => key === 'projects' ? { available: true, inspect: () => inspectImpl(), schedule: () => { scheduled += 1; } } : originalGet(key);
+  ctx.get = key => key === 'botsTaskControl'
+    ? { get available() { return available; }, inspect: () => inspectImpl(), resumeAfterUnlock: () => { resumed += 1; } }
+    : originalGet(key);
   apply(ctx);
 
   const active = await controlReply(server, 'inspect');
-  assert.equal(active.coverage.projects, 'ok');
-  assert.equal(active.activeWork.filter(item => item.kind === 'project').length, 2);
+  assert.equal(active.coverage.botsTaskControl, 'ok');
+  assert.equal(active.activeWork.filter(item => item.kind === 'bot-worker').length, 2);
 
-  inspectImpl = () => { throw new Error('catalog unavailable'); };
+  available = false;
+  const closed = await controlReply(server, 'inspect');
+  assert.equal(closed.coverage.botsTaskControl, 'unavailable');
+
+  available = true;
+  inspectImpl = () => ({ available: false, reason: 'corrupt-db' });
+  const corrupt = await controlReply(server, 'inspect');
+  assert.equal(corrupt.coverage.botsTaskControl, 'unavailable');
+
+  inspectImpl = () => { throw new Error('db unavailable'); };
   const broken = await controlReply(server, 'inspect');
-  assert.equal(broken.coverage.projects, 'unavailable');
+  assert.equal(broken.coverage.botsTaskControl, 'unavailable');
 
-  inspectImpl = () => ({ activeCount: 0, activeProjects: [], details: [] });
+  inspectImpl = () => [];
   const acquired = await controlReply(server, 'acquire', { owner: 'desktop-update' });
   assert.equal(acquired.ok, true);
-  assert.equal(scheduled, 0);
+  assert.equal(resumed, 0);
   await controlReply(server, 'release', { owner: 'desktop-update', lockId: acquired.lockId });
-  assert.equal(scheduled, 1, 'releasing maintenance lock re-drives projects.schedule()');
+  assert.equal(resumed, 1, 'releasing maintenance lock re-drives botsTaskControl.resumeAfterUnlock()');
+  ctx.dispose();
+});
+
+test('desktopTaskAdmission registerTask/unregisterTask tracks long-lived tasks across lock, cancel, and unlock', async t => {
+  withLifecycleToken(t);
+  const { apply } = await load('index.js');
+  const server = lifecycleWebServer();
+  const ctx = lifecycleContext({ webServer: server });
+  apply(ctx);
+  const service = ctx.get('desktopTaskAdmission');
+
+  let cancelPayload = null;
+  let unlockCount = 0;
+  const handle = service.registerTask('worker-42', {
+    kind: 'bot-worker',
+    label: 'bot-1:worker-42',
+    owner: 'bot-1',
+    onCancel: (payload) => { cancelPayload = payload; },
+    onUnlock: () => { unlockCount += 1; },
+  });
+  const beforeLock = await controlReply(server, 'inspect');
+  assert.ok(beforeLock.activeWork.some(item => item.kind === 'bot-worker' && item.id === 'worker-42'));
+
+  // Long-lived registered tasks do not stall short HTTP drain during acquire.
+  const acquired = await controlReply(server, 'acquire', { owner: 'desktop-update', drainTimeoutMs: 50 });
+  assert.equal(acquired.ok, true);
+  assert.throws(() => service.registerTask('worker-43', { kind: 'bot-worker' }), /admission-locked/);
+  assert.throws(() => handle.assertCurrent(), /失效/);
+
+  // Cancelling notifies active registered tasks and triggers unlock callbacks.
+  const cancelled = await controlReply(server, 'cancel', {
+    owner: 'desktop-update',
+    lockId: acquired.lockId,
+    reason: 'user-cancelled',
+  });
+  assert.equal(cancelled.ok, true);
+  assert.deepEqual(cancelPayload, { owner: 'desktop-update', reason: 'user-cancelled' });
+  assert.equal(unlockCount, 1);
+
+  // Already-started tasks can always unregister even while locked.
+  const relocked = await controlReply(server, 'acquire', { owner: 'desktop-quit', drainTimeoutMs: 50 });
+  assert.equal(relocked.ok, true);
+  assert.equal(service.unregisterTask('worker-42'), true);
+  assert.equal(service.unregisterTask('worker-42'), false);
+  const afterUnreg = await controlReply(server, 'inspect');
+  assert.equal(afterUnreg.activeWork.some(item => item.id === 'worker-42'), false);
+  await controlReply(server, 'release', { owner: 'desktop-quit', lockId: relocked.lockId });
   ctx.dispose();
 });
 

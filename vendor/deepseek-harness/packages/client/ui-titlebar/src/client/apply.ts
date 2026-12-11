@@ -36,8 +36,6 @@ export const inject = ['slots', 'layout', 'locale', 'connection', 'remote', 'con
 function toggleSurfaces(ctx: Context): void {
   const sidebarRight = ctx.get('sidebarRight')
   if (sidebarRight === undefined) return
-  const activePanelId = ctx.layout.panelInfo?.getSnapshot().activePanelId
-  if (activePanelId === 'projects' && !sidebarRight.isExpanded()) return
   try {
     sidebarRight.toggleExpanded()
   } catch {
@@ -66,13 +64,7 @@ export function apply(ctx: Context): void {
       'desktop:macos': panels, 'desktop:windows': panels, 'desktop:linux': panels,
     },
     regions: ['page', 'editable', 'terminal'], modals: [],
-    resolve: () => {
-      const activePanelId = ctx.layout.panelInfo?.getSnapshot().activePanelId
-      if (activePanelId === 'projects' && ctx.get('sidebarRight')?.isExpanded() !== true) {
-        return { status: 'blocked', reason: t('surfaces.toggle') }
-      }
-      return { status: 'handled', run: () => { toggleSurfaces(ctx) } }
-    },
+    resolve: () => ({ status: 'handled', run: () => { toggleSurfaces(ctx) } }),
   }), 'ui-titlebar: surfaces.toggle')
   ctx.effect(() => ctx.shortcuts.register({
     id: 'terminal.drawer.toggle' as ShortcutCommandId, label: () => t('terminal.toggle'),

@@ -52,7 +52,6 @@ const DEFAULTS = {
   // enum mirrors src/launcher/release-source.js ROUTES keys).
   downloadRoute: '',
   disabledPlugins: [],
-  projectEnabled: true,
   // Built-in Bots (Whale assistant) — on by default; only an explicit `false` disables it.
   whaleAssistantEnabled: true,
   // Remote workspaces (SSH) — on by default; toggling restarts Harness so

@@ -158,7 +158,6 @@ function offerTrustSealRecovery(state, dsh, migration) {
  * @param {() => string} deps.crashLogDir
  * @param {(promise: any) => void} deps.ignoreFailure
  * @param {() => void} deps.quitApp
- * @param {any} deps.projectEnvironment
  * @param {(options?: Record<string, any>) => Promise<any>} deps.openLauncher
  * @param {() => void} deps.showForeground
  * @param {(options?: Record<string, any>) => Promise<any>} deps.startDesktopFromLauncher
@@ -192,7 +191,6 @@ async function runAppReady({
   crashLogDir,
   ignoreFailure,
   quitApp,
-  projectEnvironment,
   openLauncher,
   showForeground,
   startDesktopFromLauncher,
@@ -346,7 +344,6 @@ async function runAppReady({
     // so config writes and plugin toggles share one serialized align
     // chain no matter which surface asked.
     desktop: {
-      project: (/** @type {any} */ payload) => projectEnvironment.dispatch(payload),
       htmlPreview: (/** @type {any} */ input, /** @type {any} */ signal) => require('./html-preview').captureHtmlPreview(input, signal),
       state: () => {
         const configNow = loadConfig();

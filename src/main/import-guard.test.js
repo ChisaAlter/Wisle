@@ -53,11 +53,10 @@ test('optional Project disable and enable preserve ordinary profile manifest and
     fs.writeFileSync(path.join(profile, 'cordis.patch.yml'), '# preserve user\n');
     let config = { disabledPlugins: [] };
     const io = { load: () => config, save: patch => { config = { ...config, ...patch }; } }, dsh = { state: 'idle' };
-    assert.equal((await disablePlugins(['dsh-project'], { dsh, configIO: io })).ok, true);
-    assert.deepEqual(config.disabledPlugins, ['dsh-project']);
-    assert.equal((await enablePlugin('dsh-project', { dsh, configIO: io })).ok, true);
+    assert.equal((await disablePlugins(['user-plugin'], { dsh, configIO: io })).ok, true);
+    assert.deepEqual(config.disabledPlugins, ['user-plugin']);
+    assert.equal((await enablePlugin('user-plugin', { dsh, configIO: io })).ok, true);
     assert.deepEqual(config.disabledPlugins, []);
-    assert.equal(fs.readFileSync(path.join(profile, 'package.json'), 'utf8'), manifest);
     assert.equal(fs.readFileSync(path.join(profile, 'cordis.patch.yml'), 'utf8'), '# preserve user\n');
     assert.equal(importGuard.isMaintenanceHeld(), false);
   } finally {

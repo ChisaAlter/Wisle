@@ -10,7 +10,6 @@ const CHECKED_FILES = [
   'mobile/web/**/*.{js,mjs,cjs}',
   'tools/**/*.{js,mjs,cjs}',
   'vendor/dsh-whale/lib/**/*.{js,mjs,cjs}',
-  'vendor/dsh-project/lib/**/*.{js,mjs,cjs}',
   'vendor/dsh-deepseek-tools/lib/**/*.{js,mjs,cjs}',
   'vendor/dsh-task-control/lib/**/*.{js,mjs,cjs}',
   'vendor/dsh-platform-session/lib/**/*.{js,mjs,cjs}',
@@ -43,7 +42,6 @@ const NODE_ESM_FILES = [
   'scripts/**/*.mjs',
   'tools/**/*.mjs',
   'vendor/dsh-whale/lib/**/*.{js,mjs}',
-  'vendor/dsh-project/lib/**/*.{js,mjs}',
   'vendor/dsh-deepseek-tools/lib/**/*.{js,mjs}',
   'vendor/dsh-task-control/lib/**/*.{js,mjs}',
   'vendor/dsh-platform-session/lib/**/*.{js,mjs}',
@@ -198,8 +196,6 @@ export default [
       'vendor/dsh-whale/client/**', // 页面侧注入脚本（本期范围外）
       'vendor/dsh-whale/presets/**', // 数据资源
       'vendor/dsh-whale/stickers/**', // 数据资源
-      'vendor/dsh-project/client/**', // 页面侧注入脚本（本期范围外）
-      'vendor/dsh-project/tests/**', // 插件测试（本期范围外）
       'vendor/dsh-deepseek-tools/client/**', // 页面侧注入脚本（本期范围外）
       'vendor/dsh-deepseek-tools/tests/**', // 插件测试（本期范围外）
       'vendor/dsh-remote/lib/client.js', // 打包产物（esbuild，源码在 plugin-src/client）
@@ -280,7 +276,6 @@ export default [
   {
     files: [
       'vendor/dsh-whale/lib/**/*.{js,mjs,cjs}',
-      'vendor/dsh-project/lib/**/*.{js,mjs,cjs}',
       'vendor/dsh-deepseek-tools/lib/**/*.{js,mjs,cjs}',
       'vendor/dsh-task-control/lib/**/*.{js,mjs,cjs}',
       'vendor/dsh-platform-session/lib/**/*.{js,mjs,cjs}',

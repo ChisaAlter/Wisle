@@ -269,7 +269,7 @@ function checkClosedItemsIdle({ db, itemsStore, dispatchId, worktreePath, now, s
 
 /** @param {any} ctx */
 async function evaluateAndSweepEntry(ctx) {
-  const { dispatchId, worktreePath, db, workStore, itemsStore, execGit, preferredBaseRef, now, settledMs, activeSet, activeWorktrees } = ctx;
+  const { dispatchId, worktreePath, db, workStore, itemsStore, execGit, preferredBaseRef, now, settledMs, activeSet } = ctx;
   const activeCheck = checkActiveWorkOccupancy({ db, workStore, dispatchId, activeSet });
   if (!activeCheck.known) return { kind: 'skipped', reason: 'work_store_unavailable' };
   if (activeCheck.active) return { kind: 'skipped', reason: 'active_work' };
@@ -301,7 +301,15 @@ async function evaluateAndSweepEntry(ctx) {
   await execGit(['worktree', 'prune'], { cwd: repoInfo.repoRoot }).catch(() => {
     /* Best-effort git worktree metadata prune after removal. */
   });
-  activeWorktrees?.delete?.(dispatchId);
+  workStore?.markWorktreeCleaned?.(dispatchId, now);
+  if (!workStore?.markWorktreeCleaned && db && typeof db.prepare === 'function') {
+    try {
+      db.prepare("UPDATE bot_worktrees SET status = 'cleaned', cleanup_error = NULL, updated_at = ? WHERE dispatch_id = ?")
+        .run(now, dispatchId);
+    } catch {
+      /* Ignore when legacy schema lacks bot_worktrees. */
+    }
+  }
   return { kind: 'removed', reason: sweepReason, branch: gitSnap.branch };
 }
 
@@ -341,7 +349,6 @@ async function processSweepDirectoryEntry(entry, ctx) {
       now: ctx.now,
       settledMs: ctx.settledMs,
       activeSet: ctx.activeSet,
-      activeWorktrees: ctx.activeWorktrees,
     });
     if (outcome.kind === 'removed') {
       return {
@@ -382,7 +389,6 @@ function buildSweepContext(raw) {
     workStore: params.workStore || null,
     itemsStore: params.itemsStore || null,
     preferredBaseRef: params.baseRef || null,
-    activeWorktrees: params.activeWorktrees || null,
     execGit: typeof params.execGit === 'function' ? params.execGit : fallbackExecGit,
   };
 }
@@ -404,7 +410,6 @@ function buildSweepContext(raw) {
  *   baseRef?: string | null,
  *   execGit?: typeof fallbackExecGit,
  *   settledMs?: number,
- *   activeWorktrees?: Map<string, any> | null,
  * }} [params]
  */
 export async function sweepSettledWorktrees(params) {

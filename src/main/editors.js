@@ -276,7 +276,6 @@ async function openWithSystemDefault(input = {}, deps = {}) {
 
 module.exports = {
   EDITORS,
-  isBlockedExecutablePath,
   listAvailableEditors,
   openInEditor,
   showItemInFolder,

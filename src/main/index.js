@@ -22,7 +22,6 @@ const {
 const { createMainFailureReporter } = require('./crash-report');
 const { createFatalStartupHandler } = require('./fatal-startup');
 const { qaFlag, qaRemoteMode: readRemoteMode } = require('./qa-gate');
-const { createProjectEnvironment } = require('./project-environment');
 const { createShellState } = require('./app-shell-state');
 const { createShellDialogs } = require('./app-dialogs');
 const { createAppWindows } = require('./app-windows');
@@ -213,7 +212,6 @@ const updates = createUpdateFlow({
   showForeground: windows.showForeground,
   startDesktopFromLauncher: lifecycle.startDesktopFromLauncher,
 });
-const projectEnvironment = createProjectEnvironment({ getGithubToken: () => loadConfig().githubToken });
 
 const { isLauncherPackage } = require('../launcher/product');
 const { createDeepLinkCoordinator } = require('./cloud/deep-link');
@@ -261,7 +259,6 @@ if (gotLock) {
       crashLogDir,
       ignoreFailure,
       quitApp,
-      projectEnvironment,
       openLauncher: windows.openLauncher,
       showForeground: windows.showForeground,
       startDesktopFromLauncher: lifecycle.startDesktopFromLauncher,

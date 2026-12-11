@@ -1889,3 +1889,130 @@ test('devLoops evicts stopped, exited, failed, and disposed records within bound
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
+
+test('tunnel dispatcher setAdmissionPaused blocks mutating RPCs with retryable dshd/admission-locked while allowing reads and in-flight settlement', async () => {
+  await withOwnedTempDir('wisle-tunnel-admission-', async (tmpDir) => {
+    const workspaceDir = path.join(tmpDir, 'repo');
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    fs.writeFileSync(path.join(workspaceDir, 'hello.txt'), 'world', 'utf8');
+
+    const authority = createWorkspaceAuthority({ workspace: workspaceDir });
+    const deviceTrust = {
+      evaluateInboundAction: async () => ({ allowed: true, tier: 'run', decision: 'standing', grantId: 'g-1' }),
+    };
+    let finishChild;
+    let resolveSpawned;
+    const spawnedPromise = new Promise((resolve) => { resolveSpawned = resolve; });
+    const spawned = [];
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust,
+      workspaceAuthority: authority,
+      spawnImpl: () => {
+        const emitter = new (require('node:events').EventEmitter)();
+        emitter.pid = 424242;
+        emitter.stdout = new (require('node:events').EventEmitter)();
+        emitter.stderr = new (require('node:events').EventEmitter)();
+        spawned.push(emitter);
+        finishChild = () => emitter.emit('close', 0, null);
+        resolveSpawned();
+        return emitter;
+      },
+      killTreeImpl: async () => true,
+    });
+
+    try {
+      const inFlight = dispatcher.dispatch({
+        rpcId: 'rpc-inflight',
+        spaceId: 'sp_1',
+        method: 'subprocess.exec',
+        params: { workspacePath: workspaceDir, command: 'node', args: ['-v'] },
+      });
+      await spawnedPromise;
+      assert.equal(dispatcher.activeShellWork().some((t) => t.id === 'rpc-inflight'), true);
+
+      dispatcher.setAdmissionPaused(true);
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-write-paused',
+          spaceId: 'sp_1',
+          method: 'fs.write',
+          params: { workspacePath: workspaceDir, targetPath: 'blocked.txt', content: 'nope' },
+        }),
+        (err) => err && err.code === 'dshd/admission-locked' && err.retryable === true,
+      );
+
+      const readRes = await dispatcher.dispatch({
+        rpcId: 'rpc-read-ok',
+        spaceId: 'sp_1',
+        method: 'fs.read',
+        params: { workspacePath: workspaceDir, targetPath: 'hello.txt' },
+      });
+      assert.equal(readRes.content, 'world');
+
+      finishChild();
+      const execRes = await inFlight;
+      assert.equal(execRes.exitCode, 0);
+      assert.equal(dispatcher.activeShellWork().some((t) => t.id === 'rpc-inflight'), false);
+
+      dispatcher.setAdmissionPaused(false);
+      const writeRes = await dispatcher.dispatch({
+        rpcId: 'rpc-write-resumed',
+        spaceId: 'sp_1',
+        method: 'fs.write',
+        params: { workspacePath: workspaceDir, targetPath: 'ok.txt', content: 'resumed' },
+      });
+      assert.equal(writeRes.ok, true);
+    } finally {
+      await dispatcher.dispose();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
+
+test('tunnel dispatcher re-checks admission pause after async trust authorization before executing mutating handler', async () => {
+  await withOwnedTempDir('wisle-tunnel-admission-race-', async (tmpDir) => {
+    const workspaceDir = path.join(tmpDir, 'repo');
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    const auditEvents = [];
+    let releaseAuth;
+    let authStarted;
+    const authStartedPromise = new Promise((resolve) => { authStarted = resolve; });
+    const authPromise = new Promise((resolve) => { releaseAuth = resolve; });
+
+    const authority = createWorkspaceAuthority({ workspace: workspaceDir });
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust: {
+        evaluateInboundAction: async () => {
+          authStarted();
+          await authPromise;
+          return { allowed: true, tier: 'write', decision: 'once', grantId: 'g-race' };
+        },
+      },
+      workspaceAuthority: authority,
+      auditLog: (entry) => auditEvents.push(entry),
+    });
+
+    try {
+      const pendingWrite = dispatcher.dispatch({
+        rpcId: 'rpc-write-race',
+        spaceId: 'sp_1',
+        method: 'fs.write',
+        params: { workspacePath: workspaceDir, targetPath: 'must-not-exist.txt', content: 'escaped' },
+      });
+      await authStartedPromise;
+      // Maintenance lock activates while evaluateInboundAction is still pending.
+      dispatcher.setAdmissionPaused(true);
+      releaseAuth();
+
+      await assert.rejects(
+        () => pendingWrite,
+        (err) => err && err.code === 'dshd/admission-locked' && err.retryable === true,
+      );
+      assert.equal(fs.existsSync(path.join(workspaceDir, 'must-not-exist.txt')), false);
+      assert.equal(dispatcher.activeShellWork().length, 0);
+      assert.equal(auditEvents.some((e) => e.event === 'tunnel.rpc.paused' && e.rpcId === 'rpc-write-race'), true);
+      assert.equal(auditEvents.some((e) => e.event === 'tunnel.rpc.allowed' && e.rpcId === 'rpc-write-race'), false);
+    } finally {
+      await dispatcher.dispose();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});

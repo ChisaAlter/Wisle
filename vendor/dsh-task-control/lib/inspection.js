@@ -160,35 +160,69 @@ function collectSockets(webServer, activeWork) {
 }
 
 /**
- * @param {any} projects
+ * @param {ReturnType<import('./state.js').createControlState>} state
+ * @param {any[]} activeWork
+ * @param {Set<string>} seenKeys
+ */
+function collectRegisteredTasks(state, activeWork, seenKeys) {
+  if (!(state.registeredTasks instanceof Map)) return;
+  for (const task of state.registeredTasks.values()) {
+    const item = {
+      kind: task.kind,
+      id: task.taskId,
+      detail: task.detail,
+      ...(task.owner ? { owner: task.owner } : {}),
+      ...(task.label && task.label !== task.taskId ? { label: task.label } : {}),
+    };
+    seenKeys.add(`${item.kind}:${item.id}`);
+    activeWork.push(item);
+  }
+}
+
+/** @param {any} report @returns {any[] | null} */
+function extractBotsTaskItems(report) {
+  if (report && typeof report === 'object' && 'available' in report && report.available === false) {
+    return null;
+  }
+  if (Array.isArray(report)) return report;
+  if (report && Array.isArray(report.details)) return report.details;
+  if (report && Array.isArray(report.activeWork)) return report.activeWork;
+  return null;
+}
+
+/**
+ * @param {any} botsTaskControl
  * @param {any[]} activeWork
  * @param {Record<string, string>} coverage
+ * @param {Set<string>} seenKeys
  */
-function collectProjects(projects, activeWork, coverage) {
-  if (!projects) return;
-  if (!projects.available || typeof projects.inspect !== 'function') {
-    coverage.projects = 'unavailable';
+async function collectBotsTaskControl(botsTaskControl, activeWork, coverage, seenKeys) {
+  if (!botsTaskControl) return;
+  if (!botsTaskControl.available || typeof botsTaskControl.inspect !== 'function') {
+    coverage.botsTaskControl = 'unavailable';
     return;
   }
   let report;
   try {
-    report = projects.inspect();
+    report = await botsTaskControl.inspect();
   } catch {
-    coverage.projects = 'unavailable';
+    coverage.botsTaskControl = 'unavailable';
     return;
   }
-  if (!report || !Array.isArray(report.details)) {
-    coverage.projects = 'unavailable';
+  const items = extractBotsTaskItems(report);
+  if (!items) {
+    coverage.botsTaskControl = 'unavailable';
     return;
   }
-  coverage.projects = 'ok';
-  for (const item of report.details) {
-    activeWork.push({
-      kind: 'project',
-      id: `${String(item.projectId)}:${String(item.id)}`,
-      projectId: String(item.projectId),
-      detail: String(item.kind),
-    });
+  coverage.botsTaskControl = 'ok';
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object') continue;
+    const kind = typeof raw.kind === 'string' && raw.kind ? raw.kind : 'bot-task';
+    const id = String(raw.id ?? raw.taskId ?? raw.dispatchId ?? 'bot-task');
+    const key = `${kind}:${id}`;
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    activeWork.push({ ...raw, kind, id });
   }
 }
 
@@ -205,14 +239,17 @@ export async function collectInspection(ctx, state, options = {}) {
   const scheduledWork = [];
   /** @type {Record<string, string>} */
   const coverage = {};
+  /** @type {Set<string>} */
+  const seenKeys = new Set();
   const liveAgents = collectAgents(ctx.get('agents'), activeWork, coverage);
   collectJobs(ctx.get('jobs'), liveAgents, activeWork, coverage);
   collectSockets(ctx.get('webServer'), activeWork);
   if (state.pending.size > 0) {
     activeWork.push({ kind: 'request', id: 'pending-requests', count: state.pending.size });
   }
+  collectRegisteredTasks(state, activeWork, seenKeys);
   await collectSchedule(ctx, scheduledWork, coverage);
-  collectProjects(ctx.get('projects'), activeWork, coverage);
+  await collectBotsTaskControl(ctx.get('botsTaskControl'), activeWork, coverage, seenKeys);
   const whaleTasks = ctx.get('whaleTasks');
   if (whaleTasks) {
     coverage.whaleTasks = whaleTasks.available ? 'ok' : 'unavailable';

@@ -13,10 +13,11 @@ import {
   collectFieldEdits,
   createTxContext,
   endSnooze,
-  isSystemActor,
+  extractWorkerReceiptMeta,
   itemMutableState,
   parseAddParams,
   parseOwnerCommentParams,
+  shouldRefreshActivity,
   validateSetArgs,
 } from './items-helpers.js';
 import {
@@ -329,7 +330,7 @@ export function createItemsStore(db, options = {}) {
     const edits = collectFieldEdits(params ?? {}, next);
     if (Object.keys(edits).length > 0) {
       tx.append('edited', validActor, edits, mail, now);
-      if (!isSystemActor(validActor)) next.lastActivityAt = now;
+      if (shouldRefreshActivity(validActor)) next.lastActivityAt = now;
     }
     const closeEvent = applyStatusAndQuestion(item, parsed, next, tx, validActor, mail, now);
     if (tx.versionDelta > 0) persistItemMeta(item, next, tx, now);
@@ -382,7 +383,7 @@ export function createItemsStore(db, options = {}) {
       const tx = createTxContext(db, item.uid);
       const next = {
         ...itemMutableState(item),
-        ...(isSystemActor(validActor) ? {} : { lastActivityAt: now }),
+        ...(shouldRefreshActivity(validActor) ? { lastActivityAt: now } : {}),
       };
       if (ask) {
         endSnooze(next, tx, validActor, now, 'new_question');
@@ -393,6 +394,7 @@ export function createItemsStore(db, options = {}) {
         ...(files.length ? { files } : {}),
         ...(ask ? { ask } : {}),
         ...(requestId ? { requestId } : {}),
+        ...extractWorkerReceiptMeta(params),
       };
       const ev = tx.append('commented', validActor, data, mail, now);
       if (ask) next.questionEvent = ev.id;
@@ -461,7 +463,7 @@ export function createItemsStore(db, options = {}) {
       for (const entry of added) updateLinkEv.run(ev.id, item.uid, entry.kind, entry.ref);
       persistItemMeta(item, {
         ...itemMutableState(item),
-        ...(isSystemActor(validActor) ? {} : { lastActivityAt: now }),
+        ...(shouldRefreshActivity(validActor) ? { lastActivityAt: now } : {}),
       }, tx, now);
       return { item: requireItem(item.uid), added, event: ev };
     }, { readOnlyCode: 'items_read_only' });
@@ -630,7 +632,7 @@ export function createItemsStore(db, options = {}) {
       const ev = tx.append('commented', validActor, commentData, mail, now);
       const next = {
         ...itemMutableState(item),
-        ...(isSystemActor(validActor) ? {} : { lastActivityAt: now }),
+        ...(shouldRefreshActivity(validActor) ? { lastActivityAt: now } : {}),
       };
       if (answersRef) {
         next.status = 'working';
@@ -732,6 +734,34 @@ export function createItemsStore(db, options = {}) {
     }, { readOnlyCode: 'items_read_only' });
   }
 
+  /** @param {string} uid @param {any} params @param {number} [now] */
+  function recordWorkerReceipt(uid, params, now = Date.now()) {
+    assertWritable();
+    const actor = validateActor({ kind: 'orca', why: 'worker_settled' });
+    const meta = extractWorkerReceiptMeta(params);
+    if (!meta.dispatchId) throw new BotItemError('invalid_argument', 'dispatchId is required for recordWorkerReceipt');
+    const text = normalizeOptionalText(params?.text ?? params?.comment, 'text', ITEM_LIMITS.text) ?? `Worker settled (${meta.dispatchId}).`;
+    const nextStatus = params?.status ? validateStatus(params.status) : null;
+    const requestId = params?.requestId ? requireString(params.requestId, 'requestId', 128) : `worker-settled:${meta.dispatchId}:e${meta.attemptEpoch ?? 1}`;
+    return withTransaction(db, () => {
+      const item = requireItem(uid);
+      const dup = selectRequestIdDup.get(item.uid, requestId);
+      if (dup) return { item, events: [mapEventRow(dup)], deduplicated: true };
+      const mail = isClosedStatus(item.status) ? null : 'owed';
+      const tx = createTxContext(db, item.uid);
+      const next = { ...itemMutableState(item), lastActivityAt: now };
+      if (nextStatus && nextStatus !== item.status && !isClosedStatus(item.status)) {
+        next.status = nextStatus;
+        if (nextStatus !== 'needs_you') next.questionEvent = null;
+        tx.append('status', actor, { from: item.status, to: nextStatus, cause: 'worker_settled', dispatchId: meta.dispatchId }, mail, now);
+      }
+      const ev = tx.append('commented', actor, { text, requestId, ...meta }, mail, now);
+      if (nextStatus === 'needs_you') next.questionEvent = ev.id;
+      persistItemMeta(item, next, tx, now);
+      return { item: requireItem(item.uid), events: tx.events, deduplicated: false };
+    }, { readOnlyCode: 'items_read_only' });
+  }
+
   return {
     ...queries,
     get isReadOnly() { return isDatabaseReadOnly(db); },
@@ -746,6 +776,7 @@ export function createItemsStore(db, options = {}) {
     rehomeChatItems: reassignOps.rehomeChatItems,
     link,
     linkStartedWorker,
+    recordWorkerReceipt,
     ownerComment,
     ownerStatus,
     ownerSnooze,

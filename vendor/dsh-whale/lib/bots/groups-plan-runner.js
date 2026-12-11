@@ -6,10 +6,16 @@
 import { buildQuotedRoomHistory } from '../../src/shared/index.js';
 import { isStoppedAt } from './groups-store.js';
 import { DEAD_TURN_STATUSES, memberSessionKey, parsePendingContext } from './groups-handoff.js';
+import {
+  TERMINAL_STEP_STATUSES,
+  isPersistedOutcomeSucceeded,
+  runDagBounded,
+  stepRequiresVerificationEvidence,
+  stepUsesExecutionEngine,
+} from './groups-plan-spec.js';
+import { resolveBoundWorkspaceContext } from './service-projects.js';
 
-const TERMINAL_STEP_STATUSES = new Set(['done', 'quiet', 'error', 'stopped']);
-const ACTIVE_PLAN_GATE_STATUSES = new Set(['planning', 'awaiting_approval', 'executing']);
-const UNAVAILABLE_BOT_REASONS = new Set(['bot_paused', 'bot_not_found', 'bot_removed']);
+export { runDagBounded };
 
 /** @param {any} plan @param {any} outcome */
 function formatStepResultFromOutcome(plan, outcome) {
@@ -27,132 +33,18 @@ function formatStepResultFromOutcome(plan, outcome) {
 function resolvePersistedStepOutcome(msg, step) {
   const turn = (msg?.turns ?? []).find((/** @type {any} */ t) => t.operationId === step.operationId);
   if (TERMINAL_STEP_STATUSES.has(step.status)) {
-    return { terminal: true, status: step.status, reply: step.reply ?? turn?.reply ?? null, error: step.error ?? turn?.error ?? null };
+    return {
+      terminal: true, status: step.status, verifyStatus: step.verifyStatus ?? null,
+      reply: step.reply ?? turn?.reply ?? null, error: step.error ?? turn?.error ?? null,
+    };
   }
   if (turn && TERMINAL_STEP_STATUSES.has(turn.status)) {
-    return { terminal: true, status: turn.status, reply: turn.reply ?? null, error: turn.error ?? null };
+    return {
+      terminal: true, status: turn.status, verifyStatus: step.verifyStatus ?? null,
+      reply: turn.reply ?? null, error: turn.error ?? null,
+    };
   }
-  return { terminal: false, status: step.status ?? 'pending', reply: null, error: null };
-}
-
-/**
- * Classify remaining non-runnable DAG steps when `active.size === 0` and lock is open.
- * @param {Array<any>} remainingSteps
- * @param {Set<string>} blockedIds
- * @param {Set<string>} allStepIds
- */
-function classifyBlockedRemaining(remainingSteps, blockedIds, allStepIds) {
-  /** @type {Map<string, string>} */
-  const reasonByStepId = new Map();
-  const unresolvedIds = new Set(blockedIds);
-  let progressed = true;
-  while (progressed) {
-    progressed = false;
-    for (const step of remainingSteps) {
-      if (reasonByStepId.has(step.stepId)) continue;
-      const deps = Array.isArray(step.dependsOn) ? step.dependsOn : [];
-      if (deps.some((/** @type {string} */ d) => !allStepIds.has(d))) {
-        reasonByStepId.set(step.stepId, 'missing_dependency');
-        unresolvedIds.add(step.stepId);
-        progressed = true;
-      } else if (deps.some((/** @type {string} */ d) => unresolvedIds.has(d))) {
-        reasonByStepId.set(step.stepId, 'dependency_blocked');
-        unresolvedIds.add(step.stepId);
-        progressed = true;
-      }
-    }
-  }
-  return remainingSteps.map((step) => ({
-    stepId: step.stepId,
-    botId: step.botId ?? step.bot?.id ?? null,
-    operationId: step.operationId,
-    reason: reasonByStepId.get(step.stepId) ?? 'dependency_cycle',
-  }));
-}
-
-/** @param {boolean} stoppedByLock @param {any[]} remainingSteps @param {Set<string>} completedIds @param {any[]} blockedDetails @param {Set<string>} blockedIds @param {Set<string>} allStepIds */
-function buildDagOutcome(stoppedByLock, remainingSteps, completedIds, blockedDetails, blockedIds, allStepIds) {
-  if (stoppedByLock && remainingSteps.length > 0) {
-    return { outcome: 'deferred_by_lock', completedIds, remainingSteps, blockedSteps: blockedDetails };
-  }
-  if (remainingSteps.length === 0 && blockedDetails.length === 0) {
-    return { outcome: 'completed', completedIds, remainingSteps: [], blockedSteps: [] };
-  }
-  const allBlocked = [...blockedDetails, ...classifyBlockedRemaining(remainingSteps, blockedIds, allStepIds)];
-  const reason = allBlocked.some((b) => UNAVAILABLE_BOT_REASONS.has(b.reason))
-    ? 'unavailable_bot'
-    : 'unsatisfied_dependencies';
-  return { outcome: 'blocked', reason, completedIds, remainingSteps, blockedSteps: allBlocked };
-}
-
-/**
- * Execute a bounded DAG with strict 3-state outcome (`completed` | `deferred_by_lock` | `blocked`)
- * and exception-safe draining of in-flight jobs.
- * @param {Array<any>} stepPlans
- * @param {number} maxConcurrency
- * @param {(plan: any) => Promise<{ deferred?: boolean, blocked?: boolean, reason?: string } | void>} runStep
- * @param {{ initialCompletedIds?: Iterable<string>, shouldStop?: () => boolean }} [options]
- */
-export async function runDagBounded(stepPlans, maxConcurrency, runStep, options = {}) {
-  const completedIds = new Set(options.initialCompletedIds ?? []);
-  const shouldStop = typeof options.shouldStop === 'function' ? options.shouldStop : () => false;
-  const allStepIds = new Set([...completedIds, ...stepPlans.map((p) => p.stepId)]);
-  const pendingQueue = [...stepPlans];
-  /** @type {Array<any>} */
-  const deferredSteps = [];
-  /** @type {Array<{ stepId: string, botId: string | null, operationId: string, reason: string }>} */
-  const blockedDetails = [];
-  const blockedIds = new Set();
-  const active = new Set();
-  let stoppedByLock = false;
-  /** @type {unknown} */
-  let firstError = null;
-
-  /** @param {any} nextPlan @param {any} res */
-  const settleStepResult = (nextPlan, res) => {
-    if (res?.deferred) {
-      stoppedByLock = true;
-      deferredSteps.push(nextPlan);
-    } else if (res?.blocked) {
-      blockedIds.add(nextPlan.stepId);
-      blockedDetails.push({
-        stepId: nextPlan.stepId,
-        botId: nextPlan.botId ?? nextPlan.bot?.id ?? null,
-        operationId: nextPlan.operationId,
-        reason: res.reason || 'unavailable_bot',
-      });
-    } else {
-      completedIds.add(nextPlan.stepId);
-    }
-  };
-
-  while (true) {
-    if (!firstError && shouldStop()) stoppedByLock = true;
-    while (!firstError && !stoppedByLock && active.size < maxConcurrency) {
-      if (shouldStop()) { stoppedByLock = true; break; }
-      const readyIdx = pendingQueue.findIndex((p) => (p.dependsOn ?? []).every((/** @type {string} */ depId) => completedIds.has(depId)));
-      if (readyIdx === -1) break;
-      const [nextPlan] = pendingQueue.splice(readyIdx, 1);
-      const job = Promise.resolve()
-        .then(() => runStep(nextPlan))
-        .then((res) => settleStepResult(nextPlan, res))
-        .catch((err) => { if (!firstError) firstError = err; })
-        .finally(() => { active.delete(job); });
-      active.add(job);
-    }
-    if (firstError) {
-      if (active.size > 0) await Promise.allSettled(active);
-      throw firstError;
-    }
-    if (active.size > 0) {
-      await Promise.race(active);
-      if (shouldStop()) stoppedByLock = true;
-      continue;
-    }
-    break;
-  }
-
-  return buildDagOutcome(stoppedByLock, [...deferredSteps, ...pendingQueue], completedIds, blockedDetails, blockedIds, allStepIds);
+  return { terminal: false, status: step.status ?? 'pending', verifyStatus: null, reply: null, error: null };
 }
 
 /** @param {{ group: any, plan: any, planText: string, images?: any[], formatImageLines: (images: any[]) => string, maxPlanDepth: number }} input */
@@ -172,9 +64,12 @@ function buildPlanStepPrompt({ group, plan, planText, images = [], formatImageLi
 /** @param {any} deps */
 export function createPlanExecutionRunner(deps) {
   const {
+    ctx: hostCtx = null,
+    dshHome = '',
     groupsStore,
     botsStore,
     eventBus,
+    executionEngine = null,
     activePlanExecutions,
     admissionOpen,
     findGroupMessage,
@@ -192,31 +87,51 @@ export function createPlanExecutionRunner(deps) {
     MAX_PLAN_DEPTH,
   } = deps;
 
-  /** @param {string} messageId @param {string} stepId @param {any} res */
-  function recordPlanStepResult(messageId, stepId, res) {
-    const verifyStatus = res?.verifyStatus
-      ?? (res?.verify ? (res.verify.ok ? 'passed' : 'failed') : null);
+  /**
+   * Conditional plan step write keyed by `(messageId, planRevision, operationId, attemptEpoch)`.
+   * Rejects callbacks from stale revisions or older attempt epochs without overwriting newer plans.
+   * @param {{ messageId: string, planRevision: number, operationId: string, stepId: string, attemptEpoch?: number, result: any }} input
+   */
+  function recordPlanStepResult(input) {
+    const { messageId, planRevision, operationId, stepId, attemptEpoch = 1, result: res } = input;
+    const verifyStatus = res?.verifyStatus ?? (res?.verify ? (res.verify.ok ? 'passed' : 'failed') : null);
     const verifyExitCode = typeof res?.verifyExitCode === 'number'
       ? res.verifyExitCode
       : (typeof res?.verify?.exitCode === 'number' ? res.verify.exitCode : null);
-    groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => ({
-      ...msg,
-      planGate: {
-        ...msg.planGate,
-        steps: (msg.planGate?.steps ?? []).map((/** @type {any} */ s) => (
-          s.stepId === stepId
-            ? {
-              ...s,
-              status: res.status ?? 'done',
-              ...(verifyStatus !== null ? { verifyStatus } : {}),
-              ...(verifyExitCode !== null ? { verifyExitCode } : {}),
-              reply: res.reply ?? null,
-              error: res.error ?? null,
-            }
-            : s
-        )),
-      },
-    }));
+    let applied = false;
+    let reason = 'not_found';
+    groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => {
+      if (!msg?.planGate) { reason = 'missing_plan_gate'; return msg; }
+      if (planRevision !== undefined && planRevision !== null && msg.planGate.planRevision !== planRevision) {
+        reason = 'stale_plan_revision';
+        return msg;
+      }
+      const steps = Array.isArray(msg.planGate.steps) ? msg.planGate.steps : [];
+      const nextSteps = steps.map((/** @type {any} */ s) => {
+        const matches = operationId ? (s.operationId === operationId) : (s.stepId === stepId);
+        if (!matches) return s;
+        if (Number.isInteger(s.attemptEpoch) && attemptEpoch < s.attemptEpoch) {
+          reason = 'stale_attempt_epoch';
+          return s;
+        }
+        applied = true;
+        reason = 'applied';
+        return {
+          ...s,
+          attemptEpoch,
+          status: res.status ?? 'succeeded',
+          ...(verifyStatus !== null ? { verifyStatus } : {}),
+          ...(verifyExitCode !== null ? { verifyExitCode } : {}),
+          ...(res.receipt ? { receipt: res.receipt } : {}),
+          reply: res.reply ?? null,
+          error: res.error ?? null,
+          updatedAt: Date.now(),
+        };
+      });
+      if (!applied) return msg;
+      return { ...msg, planGate: { ...msg.planGate, steps: nextSteps } };
+    });
+    return { applied, reason };
   }
 
   /** @param {string} messageId @param {'stopped' | 'failed'} status @param {string | null} error */
@@ -330,19 +245,27 @@ export function createPlanExecutionRunner(deps) {
   function partitionCompletedSteps(message, gate, stepPlans) {
     const results = [];
     const completedIds = new Set();
+    const blockedIds = new Set();
+    /** @type {Map<string, string>} */
+    const blockedReasons = new Map();
     const remainingPlans = [];
     for (const plan of stepPlans) {
       const persisted = (gate.steps ?? []).find((/** @type {any} */ s) => s.stepId === plan.stepId) ?? plan;
       const outcome = resolvePersistedStepOutcome(message, persisted);
       if (outcome.terminal) {
-        completedIds.add(plan.stepId);
+        if (isPersistedOutcomeSucceeded(plan, outcome)) {
+          completedIds.add(plan.stepId);
+        } else {
+          blockedIds.add(plan.stepId);
+          blockedReasons.set(plan.stepId, outcome.status === 'stopped' ? 'upstream_stopped' : 'upstream_failed');
+        }
         results.push(formatStepResultFromOutcome(plan, outcome));
         groupsStore.deletePending(plan.operationId);
       } else {
         remainingPlans.push(plan);
       }
     }
-    return { results, completedIds, remainingPlans };
+    return { results, completedIds, blockedIds, blockedReasons, remainingPlans };
   }
 
   /** @param {any} latestGroup @param {string} targetBotId */
@@ -354,29 +277,110 @@ export function createPlanExecutionRunner(deps) {
     return { ok: true, bot: liveBot };
   }
 
-  /** @param {any} ctx @param {any} plan @param {any} results */
-  async function executeSinglePlanStep(ctx, plan, results) {
-    const latestMsg = findGroupMessage(ctx.groupId, ctx.messageId, ctx.threadId).message;
-    const latestStep = (latestMsg.planGate?.steps ?? []).find((/** @type {any} */ s) => s.stepId === plan.stepId) ?? plan;
-    const existingOutcome = resolvePersistedStepOutcome(latestMsg, latestStep);
-    if (existingOutcome.terminal) {
-      results.push(formatStepResultFromOutcome(plan, existingOutcome));
-      groupsStore.deletePending(plan.operationId);
-      return {};
-    }
-    const latestGroup = groupsStore.getGroup(ctx.groupId);
-    const targetBotId = plan.botId ?? plan.bot?.id;
-    if (!latestGroup || isStoppedAt(latestGroup, targetBotId, ctx.message.sequence)) {
-      groupsStore.deletePending(plan.operationId);
-      const stoppedRes = { botId: targetBotId, status: 'stopped', stopped: true, reply: '', error: null };
-      results.push({ ...stoppedRes, stepId: plan.stepId, botName: plan.bot?.name ?? plan.botName ?? targetBotId });
-      recordPlanStepResult(ctx.messageId, plan.stepId, stoppedRes);
-      return {};
-    }
-    const botCheck = resolveLiveStepBot(latestGroup, targetBotId);
-    if (!botCheck.ok) return { blocked: true, reason: botCheck.reason };
-    const liveBot = botCheck.bot;
+  /** @param {any} plan @param {any} liveBot */
+  function resolveStepExecutionCwd(plan, liveBot) {
+    if (plan.cwd) return plan.cwd;
+    const bound = resolveBoundWorkspaceContext({ ctx: hostCtx, dshHome }, liveBot);
+    return bound && !bound.needsRebind && bound.path ? bound.path : null;
+  }
 
+  /** @param {any} plan @param {any} liveBot @param {string} sessionId @param {string} resolvedCwd @param {string} stepPrompt @param {number} attemptEpoch */
+  function buildStepExecutionSpec(plan, liveBot, sessionId, resolvedCwd, stepPrompt, attemptEpoch) {
+    return {
+      version: 1,
+      dispatchId: `${plan.operationId}:e${attemptEpoch}`,
+      botId: liveBot.id,
+      parentSessionId: sessionId,
+      cwd: resolvedCwd,
+      into: plan.into || 'new-worktree',
+      prompt: stepPrompt,
+      title: `Plan ${plan.stepId}`,
+      doneMeans: plan.doneMeans ?? undefined,
+      workerAgent: plan.workerAgent ?? undefined,
+      workerRuntime: plan.workerRuntime ?? undefined,
+      workerModel: plan.workerModel ?? undefined,
+      workerLabel: plan.workerLabel ?? undefined,
+      verifyProfileId: plan.verifyProfileId ?? undefined,
+      verifyCmd: plan.verifyCmd ?? undefined,
+      awaitCompletion: true,
+    };
+  }
+
+  /** @param {any} ctx @param {any} plan @param {any} liveBot @param {number} attemptEpoch @param {any[]} results @param {any} stepRes */
+  function commitPlanStepOutcome(ctx, plan, liveBot, attemptEpoch, results, stepRes) {
+    results.push({ ...stepRes, stepId: plan.stepId, botName: liveBot.name });
+    recordPlanStepResult({
+      messageId: ctx.messageId, planRevision: ctx.planRevision,
+      operationId: plan.operationId, stepId: plan.stepId, attemptEpoch, result: stepRes,
+    });
+    groupsStore.deletePending(plan.operationId);
+  }
+
+  /** @param {any} execOut @param {any} liveBot */
+  function mapExecutionOutputToStepResult(execOut, liveBot) {
+    const status = execOut.state || (execOut.passed ? 'succeeded' : 'failed');
+    const fallbackVerify = execOut.verify ? (execOut.verify.ok ? 'passed' : 'failed') : null;
+    const verifyStatus = execOut.receipt?.verifyStatus ?? fallbackVerify;
+    return {
+      botId: liveBot.id, status, verifyStatus, verifyExitCode: execOut.exitCode ?? null,
+      verify: execOut.verify ?? null, receipt: execOut.receipt ?? null,
+      reply: execOut.receipt?.summary || (execOut.passed ? `Execution ${execOut.executionId} succeeded.` : ''),
+      error: execOut.passed ? null : (execOut.receipt?.error || 'execution_failed'),
+    };
+  }
+
+  /** @param {any} ctx @param {any} plan @param {any} liveBot @param {string} sessionId @param {string} stepPrompt @param {number} attemptEpoch @param {any[]} results */
+  async function executeStepViaEngine(ctx, plan, liveBot, sessionId, stepPrompt, attemptEpoch, results) {
+    const resolvedCwd = resolveStepExecutionCwd(plan, liveBot);
+    if (!resolvedCwd) {
+      commitPlanStepOutcome(ctx, plan, liveBot, attemptEpoch, results, { botId: liveBot.id, status: 'failed', reply: '', error: 'workspace_needs_rebind' });
+      return { status: 'failed', blocked: true, reason: 'workspace_needs_rebind' };
+    }
+    try {
+      const spec = buildStepExecutionSpec(plan, liveBot, sessionId, resolvedCwd, stepPrompt, attemptEpoch);
+      const execOut = await executionEngine.submitExecution(spec, { allowCustomVerifyCmd: Boolean(plan.verifyCmd), awaitCompletion: true });
+      const stepRes = mapExecutionOutputToStepResult(execOut, liveBot);
+      commitPlanStepOutcome(ctx, plan, liveBot, attemptEpoch, results, stepRes);
+      const requiresVerify = stepRequiresVerificationEvidence(plan);
+      const evidenceSatisfied = Boolean(execOut.passed && (!requiresVerify || stepRes.verifyStatus === 'passed'));
+      return { status: stepRes.status, verifyStatus: stepRes.verifyStatus, evidenceSatisfied, reason: stepRes.error ?? undefined };
+    } catch (err) {
+      const msg = String(/** @type {any} */ (err)?.message ?? err);
+      commitPlanStepOutcome(ctx, plan, liveBot, attemptEpoch, results, { botId: liveBot.id, status: 'failed', reply: '', error: msg });
+      return { status: 'failed', evidenceSatisfied: false, reason: msg };
+    }
+  }
+
+  /** @param {any} plan @param {any} existingOutcome @param {any[]} results */
+  function finishFromPersistedOutcome(plan, existingOutcome, results) {
+    results.push(formatStepResultFromOutcome(plan, existingOutcome));
+    groupsStore.deletePending(plan.operationId);
+    if (isPersistedOutcomeSucceeded(plan, existingOutcome)) {
+      return { status: 'succeeded', verifyStatus: existingOutcome.verifyStatus, evidenceSatisfied: true };
+    }
+    return {
+      status: existingOutcome.status,
+      evidenceSatisfied: false,
+      reason: existingOutcome.status === 'stopped' ? 'upstream_stopped' : 'upstream_failed',
+    };
+  }
+
+  /** @param {any} res @param {any} plan */
+  function normalizeDirectReplyStepOutcome(res, plan) {
+    const normalizedStatus = res.stopped || res.status === 'stopped'
+      ? 'stopped'
+      : (res.status === 'error' || res.status === 'failed' ? 'failed' : 'succeeded');
+    const reason = normalizedStatus === 'succeeded'
+      ? undefined
+      : (res.error || (normalizedStatus === 'stopped' ? 'upstream_stopped' : 'upstream_failed'));
+    return {
+      stepRes: { ...res, status: normalizedStatus },
+      dagOutcome: { status: normalizedStatus, evidenceSatisfied: normalizedStatus === 'succeeded' && !stepRequiresVerificationEvidence(plan), reason },
+    };
+  }
+
+  /** @param {any} ctx @param {any} plan @param {any} liveBot @param {any} latestGroup */
+  async function prepareStepPromptContext(ctx, plan, liveBot, latestGroup) {
     const sessionId = plan.sessionId || await ensureMemberSession(latestGroup, liveBot, ctx.threadId);
     const quotedHistory = plan.quotedHistory
       ?? buildQuotedRoomHistory(groupsStore.readMessages(ctx.groupId, { threadId: ctx.threadId, limit: 40 }).messages, null, { botId: liveBot.id, sessionId });
@@ -384,14 +388,40 @@ export function createPlanExecutionRunner(deps) {
       group: ctx.group, plan: { ...plan, quotedHistory }, planText: ctx.gate.planText ?? '',
       images: ctx.message.images, formatImageLines, maxPlanDepth: MAX_PLAN_DEPTH,
     });
+    return { sessionId, quotedHistory, stepPrompt };
+  }
+
+  /** @param {any} ctx @param {any} plan @param {any} results */
+  async function executeSinglePlanStep(ctx, plan, results) {
+    const attemptEpoch = Number.isInteger(plan.attemptEpoch) && plan.attemptEpoch > 0 ? plan.attemptEpoch : 1;
+    const latestMsg = findGroupMessage(ctx.groupId, ctx.messageId, ctx.threadId).message;
+    const latestStep = (latestMsg.planGate?.steps ?? []).find((/** @type {any} */ s) => s.stepId === plan.stepId) ?? plan;
+    const existingOutcome = resolvePersistedStepOutcome(latestMsg, latestStep);
+    if (existingOutcome.terminal) return finishFromPersistedOutcome(plan, existingOutcome, results);
+
+    const latestGroup = groupsStore.getGroup(ctx.groupId);
+    const targetBotId = plan.botId ?? plan.bot?.id;
+    if (!latestGroup || isStoppedAt(latestGroup, targetBotId, ctx.message.sequence)) {
+      const botStub = { id: targetBotId, name: plan.bot?.name ?? plan.botName ?? targetBotId };
+      commitPlanStepOutcome(ctx, plan, botStub, attemptEpoch, results, { botId: targetBotId, status: 'stopped', stopped: true, reply: '', error: null });
+      return { status: 'stopped', evidenceSatisfied: false, reason: 'upstream_stopped' };
+    }
+    const botCheck = resolveLiveStepBot(latestGroup, targetBotId);
+    if (!botCheck.ok) return { blocked: true, reason: botCheck.reason };
+    const liveBot = botCheck.bot;
+
+    const { sessionId, quotedHistory, stepPrompt } = await prepareStepPromptContext(ctx, plan, liveBot, latestGroup);
+    if (stepUsesExecutionEngine(plan) && typeof executionEngine?.submitExecution === 'function') {
+      return executeStepViaEngine(ctx, plan, liveBot, sessionId, stepPrompt, attemptEpoch, results);
+    }
     const res = await driveMemberReply({
       groupId: ctx.groupId, threadId: ctx.threadId, ownerMessage: ctx.message, bot: liveBot, sessionId,
       operationId: plan.operationId, quotedHistory, customPrompt: stepPrompt, enableHandoff: false,
     });
-    const normalizedStatus = res.stopped ? 'stopped' : (res.status ?? 'done');
-    results.push({ ...res, status: normalizedStatus, stepId: plan.stepId, botName: liveBot.name });
-    recordPlanStepResult(ctx.messageId, plan.stepId, { ...res, status: normalizedStatus });
-    return {};
+    const { stepRes, dagOutcome } = normalizeDirectReplyStepOutcome(res, plan);
+    results.push({ ...stepRes, stepId: plan.stepId, botName: liveBot.name });
+    recordPlanStepResult({ messageId: ctx.messageId, planRevision: ctx.planRevision, operationId: plan.operationId, stepId: plan.stepId, attemptEpoch, result: stepRes });
+    return dagOutcome;
   }
 
   /** @param {any} params */
@@ -502,16 +532,16 @@ export function createPlanExecutionRunner(deps) {
     const current = findGroupMessage(groupId, messageId, threadId);
     const { group, message } = current;
     const gate = message.planGate ?? {};
-    const { results, completedIds, remainingPlans } = partitionCompletedSteps(message, gate, stepPlans);
+    const { results, completedIds, blockedIds, blockedReasons, remainingPlans } = partitionCompletedSteps(message, gate, stepPlans);
 
     const dagResult = await runDagBounded(
       remainingPlans,
       maxConcurrency,
       async (/** @type {any} */ plan) => {
         if (!admissionOpen()) return { deferred: true };
-        return executeSinglePlanStep({ groupId, messageId, threadId, group, message, gate }, plan, results);
+        return executeSinglePlanStep({ groupId, messageId, threadId, planRevision, group, message, gate }, plan, results);
       },
-      { initialCompletedIds: completedIds, shouldStop: () => !admissionOpen() },
+      { initialCompletedIds: completedIds, initialBlockedIds: blockedIds, initialBlockedReasons: blockedReasons, shouldStop: () => !admissionOpen() },
     );
 
     if (dagResult.outcome === 'deferred_by_lock') {
@@ -761,5 +791,5 @@ export function createPlanExecutionRunner(deps) {
     });
   }
 
-  return { prepareApprovedStepPlans, executeClaimedPlan, resumeExecutingPlan, resumePlanningPhase };
+  return { prepareApprovedStepPlans, executeClaimedPlan, resumeExecutingPlan, resumePlanningPhase, recordPlanStepResult };
 }

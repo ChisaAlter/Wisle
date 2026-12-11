@@ -10,7 +10,6 @@ const {
   validateDesktopManifest,
   capabilityForRoute,
   isFirstPartyOnlyRoute,
-  isReadOnlyProjectPayload,
 } = require('./desktop-capabilities')
 const {
   effectOf,
@@ -27,7 +26,7 @@ test('validateDesktopManifest accepts a valid dsh.desktop manifest', () => {
     dsh: {
       desktop: {
         desktopApiVersion: '1',
-        capabilities: ['confirm', 'html-preview', 'project-read'],
+        capabilities: ['confirm', 'html-preview', 'state-read'],
         toolEffects: {
           note_sync_read: { level: 'read', actions: { fetch: 'read' } },
           note_sync_write: { level: 'local', actions: { save: 'local' } },
@@ -38,7 +37,7 @@ test('validateDesktopManifest accepts a valid dsh.desktop manifest', () => {
   })
   assert.equal(result.ok, true)
   assert.equal(result.manifest.desktopApiVersion, '1')
-  assert.deepEqual(result.manifest.capabilities, ['confirm', 'html-preview', 'project-read'])
+  assert.deepEqual(result.manifest.capabilities, ['confirm', 'html-preview', 'state-read'])
   assert.equal(result.manifest.toolEffects.note_sync_write.actions.save.level, 'local')
   assert.equal(result.manifest.toolEffects.note_sync_purge.level, 'destructive')
 })
@@ -92,13 +91,7 @@ test('route classification locks first-party admin routes and maps safe third-pa
   assert.equal(capabilityForRoute('POST', '/desktop/show-secret'), 'show-secret')
   assert.equal(capabilityForRoute('POST', '/desktop/html-preview'), 'html-preview')
   assert.equal(capabilityForRoute('GET', '/desktop/state'), 'state-read')
-  assert.equal(capabilityForRoute('POST', '/desktop/project'), 'project-read')
   assert.equal(THIRD_PARTY_CAPABILITIES.includes('confirm'), true)
-
-  assert.equal(isReadOnlyProjectPayload({ action: 'get' }), true)
-  assert.equal(isReadOnlyProjectPayload({ action: 'list' }), true)
-  assert.equal(isReadOnlyProjectPayload({ action: 'create' }), false)
-  assert.equal(isReadOnlyProjectPayload({ action: 'delete' }), false)
 })
 
 test('third-party toolEffects layer behind first-party tables and never override first-party tools', () => {

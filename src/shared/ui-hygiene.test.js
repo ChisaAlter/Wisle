@@ -303,7 +303,6 @@ test('all canonical switch stylesheets keep monochrome checked tracks (no blue r
     'src/renderer/bg-desktop-panel.css',
     'vendor/deepseek-harness/packages/client/ui-primitives/src/Switch.module.css',
     'vendor/deepseek-harness/packages/client/ui-trajectory/src/client/TrajectoryToolbar.module.css',
-    'vendor/dsh-project/client/client.js',
     'vendor/dsh-whale/src/client/styles/bots-panels.css',
   ];
   const violations = [];

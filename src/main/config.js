@@ -98,7 +98,7 @@ function normalizeStarPromptInConfig(config) {
 
 const RENDERER_BOOL_KEYS = new Set([
   'closeToTray', 'approvalPopupEnabled', 'openAtLogin', 'openDevTools', 'harnessAutoRestart', 'autoStartDesktop',
-  'projectEnabled', 'whaleAssistantEnabled', 'remoteWorkspaceEnabled', 'dshImEnabled', 'acpAgentsEnabled', 'backgroundDesktopEnabled',
+  'whaleAssistantEnabled', 'remoteWorkspaceEnabled', 'dshImEnabled', 'acpAgentsEnabled', 'backgroundDesktopEnabled',
   'developerMode', 'terminalShellIntegrationEnabled',
 ]);
 

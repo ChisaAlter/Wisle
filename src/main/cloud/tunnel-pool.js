@@ -107,12 +107,14 @@ function buildTunnelPool(factoryDeps, options) {
     const disconnectTimes = entries
       .map((e) => e.lastDisconnectedAtMs)
       .filter((t) => typeof t === 'number' && Number.isFinite(t));
+    const inFlightRpcs = entries.reduce((sum, e) => sum + (Number(e.inFlightRpcs) || 0), 0);
     return {
       connected: connectedEntries.length > 0,
       connecting: connectingEntries.length > 0,
       connectedSpaces: connectedEntries.map((e) => e.spaceId),
       partitionCount: entries.length,
       partitions: entries,
+      inFlightRpcs,
       lastDisconnectedAtMs: disconnectTimes.length > 0 ? Math.max(...disconnectTimes) : null,
       activeTasks: typeof options.dispatcher.activeShellWork === 'function' ? options.dispatcher.activeShellWork() : 0,
     };

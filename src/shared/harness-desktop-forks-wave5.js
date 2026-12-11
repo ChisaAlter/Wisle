@@ -502,10 +502,6 @@ const WAVE5_FORK_FILE_MARKERS = [
     includes: ['.tabs > button', 'white-space: nowrap;'],
   },
   {
-    file: 'packages/client/ui-settings-general/tests/project-row.client.spec.tsx',
-    includes: ['without repeating a restart hint'],
-  },
-  {
     file: 'packages/client/ui-settings-general/tests/remote-workspace-row.client.spec.tsx',
     includes: ['without a per-row restart hint'],
   },

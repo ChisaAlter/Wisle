@@ -17,7 +17,6 @@ const {
   OFFICIAL_TEMPLATE_BUNDLES,
 } = require('./plugins');
 const { DSH_IM_ALIASES } = require('./dsh-im-desktop');
-const { DSH_PROJECT_ALIASES } = require('./dsh-project-desktop');
 const { DSH_MARKET_ALIASES } = require('./dsh-market-desktop');
 const { DSH_WHALE_ALIASES } = require('./dsh-whale-desktop');
 const { DSH_REMOTE_ALIASES } = require('./dsh-remote-desktop');
@@ -254,9 +253,7 @@ async function enablePlugin(name, { dsh, startHarness, configIO } = {}) {
   }
   const io = configIO || { load: loadConfig, save: saveConfig };
   const disabled = (io.load().disabledPlugins || []).filter((item) => item !== raw);
-  const enabled = DSH_PROJECT_ALIASES.includes(raw)
-    ? { ok: true, changed: false }
-    : setBundleEnabled(raw, true);
+  const enabled = setBundleEnabled(raw, true);
   applyDisabledBundles(disabled);
   io.save({ disabledPlugins: disabled });
   if (enabled.ok === false) {
@@ -281,7 +278,7 @@ async function enablePlugin(name, { dsh, startHarness, configIO } = {}) {
 }
 
 /** Config fields that choose which built-in plugin overlays the next Harness start composes. */
-const BUILT_IN_PLUGIN_TOGGLES = ['projectEnabled', 'whaleAssistantEnabled', 'remoteWorkspaceEnabled', 'dshImEnabled', 'acpAgentsEnabled'];
+const BUILT_IN_PLUGIN_TOGGLES = ['whaleAssistantEnabled', 'remoteWorkspaceEnabled', 'dshImEnabled', 'acpAgentsEnabled'];
 const LIVE_CONFIG_FIELDS = ['approvalPopupEnabled', 'backgroundDesktopEnabled', 'locale'];
 
 /**

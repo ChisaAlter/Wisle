@@ -10,6 +10,7 @@
  * via `workStore`. Supports circuit-breaking (`budget_exceeded` + optional
  * `needs_you` item) and background deferral (`off_peak_only`).
  */
+import { calculateModelUsageCost } from 'dsh-shared/model-pricing';
 import { DEFAULT_BOT_BUDGET } from '../../src/shared/index.js';
 
 const BEIJING_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -99,6 +100,81 @@ function computeCacheHitRate(usage) {
   const promptTokens = (usage.inputTokens ?? 0) + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
   if (promptTokens <= 0) return 0;
   return Number(((usage.cacheReadTokens ?? 0) / promptTokens).toFixed(4));
+}
+
+/** @param {any} input */
+function normalizeUsageTokensFromInput(input) {
+  const u = input?.usage ?? {};
+  return {
+    inputTokens: Math.max(0, Math.trunc(Number(input.inputTokens ?? u.inputTokens ?? u.input) || 0)),
+    cacheReadTokens: Math.max(0, Math.trunc(Number(input.cacheReadTokens ?? u.cacheReadTokens ?? u.cacheRead) || 0)),
+    cacheWriteTokens: Math.max(0, Math.trunc(Number(input.cacheWriteTokens ?? u.cacheWriteTokens ?? u.cacheWrite) || 0)),
+    outputTokens: Math.max(0, Math.trunc(Number(input.outputTokens ?? u.outputTokens ?? u.output) || 0)),
+  };
+}
+
+/** @param {any} input */
+function extractUsageModelId(input) {
+  const raw = typeof input?.modelId === 'string' ? input.modelId : input?.model;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
+/** @param {any} input @param {number} occurredAt @param {boolean} peak */
+function resolveUsageCostFields(input, occurredAt, peak) {
+  const tokens = normalizeUsageTokensFromInput(input);
+  const modelId = extractUsageModelId(input);
+  if (input.costKnown === false || input.costUsd === null) {
+    return { ...tokens, modelId, matchedModel: input.matchedModel ?? null, costUsd: null, costKnown: false };
+  }
+  if (input.costUsd !== undefined && Number.isFinite(Number(input.costUsd))) {
+    return { ...tokens, modelId, matchedModel: input.matchedModel ?? null, costUsd: Math.max(0, Number(input.costUsd)), costKnown: true };
+  }
+  if (modelId) {
+    const priced = calculateModelUsageCost(tokens, modelId, {
+      isPeak: peak, at: occurredAt, customPrices: input.customPrices, cnyPerUsd: input.cnyPerUsd,
+    });
+    return { ...tokens, modelId, matchedModel: priced.matchedModel, costUsd: priced.costKnown ? priced.costUsd : null, costKnown: priced.costKnown };
+  }
+  return { ...tokens, modelId: null, matchedModel: null, costUsd: null, costKnown: false };
+}
+
+/** @param {any} input @param {any} resolved @param {boolean} peak */
+function splitPeakOffPeakCost(input, resolved, peak) {
+  if (!resolved.costKnown) return { peakCostUsd: 0, offPeakCostUsd: 0 };
+  const cost = Number(resolved.costUsd);
+  const peakCostUsd = input.peakCostUsd !== undefined ? Math.max(0, Number(input.peakCostUsd) || 0) : (peak ? cost : 0);
+  const offPeakCostUsd = input.offPeakCostUsd !== undefined ? Math.max(0, Number(input.offPeakCostUsd) || 0) : (peak ? 0 : cost);
+  return { peakCostUsd, offPeakCostUsd };
+}
+
+/** @param {any} workStore @param {any} payload @param {number} at */
+function persistUsageRecord(workStore, payload, at) {
+  if (typeof workStore.recordBotUsageEventAtomic === 'function') {
+    const res = workStore.recordBotUsageEventAtomic(payload, at);
+    return { row: res.daily, event: res.event, deduplicated: Boolean(res.deduplicated) };
+  }
+  const row = workStore.upsertBotUsageDaily({
+    ...payload,
+    costUsd: payload.costKnown ? Number(payload.costUsd) : 0,
+    unknownCostEvents: payload.costKnown ? 0 : 1,
+  }, at);
+  return { row, event: null, deduplicated: false };
+}
+
+/** @param {any} input */
+function resolveUsageEventId(input) {
+  const raw = input?.usageEventId;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
+/** @param {any} input @param {number} fallback */
+function resolveOccurredAt(input, fallback) {
+  return Number.isFinite(input?.occurredAt) ? Math.trunc(Number(input.occurredAt)) : fallback;
+}
+
+/** @param {any} input @param {number} occurredAt */
+function resolveIsPeak(input, occurredAt) {
+  return typeof input?.isPeak === 'boolean' ? input.isPeak : isPeakNow(occurredAt);
 }
 
 /** @param {any} budget @param {any} usage */
@@ -224,31 +300,24 @@ export function createBudgetService(deps) {
   function recordUsage(input, at = nowFn()) {
     const botId = String(input?.botId ?? '').trim();
     if (!botId) throw Object.assign(new Error('botId is required for recordUsage'), { code: 'invalid_argument' });
-    const dayUtc = input.dayUtc || utcDayKey(at);
-    const costUsd = Math.max(0, Number(input.costUsd) || 0);
-    const peak = isPeakNow(at);
-    const peakCostUsd = input.peakCostUsd !== undefined ? Math.max(0, Number(input.peakCostUsd) || 0) : (peak ? costUsd : 0);
-    const offPeakCostUsd = input.offPeakCostUsd !== undefined
-      ? Math.max(0, Number(input.offPeakCostUsd) || 0)
-      : (peak ? 0 : costUsd);
-
-    const row = workStore.upsertBotUsageDaily({
-      dayUtc,
-      botId,
-      sourceKind: input.sourceKind || 'bot_chats',
-      inputTokens: Math.max(0, Number(input.inputTokens) || 0),
-      cacheReadTokens: Math.max(0, Number(input.cacheReadTokens) || 0),
-      cacheWriteTokens: Math.max(0, Number(input.cacheWriteTokens) || 0),
-      outputTokens: Math.max(0, Number(input.outputTokens) || 0),
-      costUsd,
-      peakCostUsd,
-      offPeakCostUsd,
-      mode: input.mode || 'add',
+    const occurredAt = resolveOccurredAt(input, at);
+    const dayUtc = input.dayUtc || utcDayKey(occurredAt);
+    const peak = resolveIsPeak(input, occurredAt);
+    const resolved = resolveUsageCostFields(input, occurredAt, peak);
+    const { peakCostUsd, offPeakCostUsd } = splitPeakOffPeakCost(input, resolved, peak);
+    const { row, event, deduplicated } = persistUsageRecord(workStore, {
+      usageEventId: resolveUsageEventId(input),
+      dayUtc, botId, sourceKind: input.sourceKind || 'bot_chats',
+      ...resolved, occurredAt, isPeak: peak, peakCostUsd, offPeakCostUsd, mode: input.mode || 'add',
     }, at);
 
-    const summary = getBudgetSummary(botId, { dayUtc, at });
-    eventBus?.emit({ botIds: [botId], kinds: ['bot', 'status'] });
-    return { usage: row, summary, isPeak: peak };
+    const summary = getBudgetSummary(botId, { dayUtc, at: occurredAt });
+    if (!deduplicated) eventBus?.emit({ botIds: [botId], kinds: ['bot', 'status'] });
+    return {
+      usage: row, event, deduplicated,
+      costUsd: resolved.costUsd, costKnown: resolved.costKnown, matchedModel: resolved.matchedModel,
+      occurredAt, dayUtc, summary, isPeak: peak,
+    };
   }
 
   /** @param {string} botId @param {{ at?: number, isBackground?: boolean, createNeedsYouOnExceed?: boolean }} [options] */

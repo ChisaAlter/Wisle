@@ -27,6 +27,7 @@ import { createShareImportService } from './share-import-service.js';
 import { createLegacyCompat } from './legacy-compat.js';
 import { createToolWalManager } from './tool-wal.js';
 import { createWorktreeRunner } from './worktree-runner.js';
+import { createExecutionEngine } from './execution-engine.js';
 import { createMcpManager } from './mcp-manager.js';
 import { createBudgetService } from './budget-service.js';
 import { createMailReconciler } from './mail-reconciler.js';
@@ -158,7 +159,39 @@ function createDesktopCapabilityBridges({ ctx = null, options = {} }) {
   return { recordSkillDraft, voiceState, voiceToggle };
 }
 
-/** @param {Record<string, any>} options */
+/** @param {any} runtime @param {any} deps @param {any} sweepOpts */
+async function executePeriodicSweeps(runtime, { db, botsStore, workStore, itemsStore, dshHome, notifyWaitingCheckBackMail, sweepGovernanceRecords }, sweepOpts) {
+  const now = Number.isFinite(sweepOpts?.now) ? Number(sweepOpts.now) : Date.now();
+  const quiet = await runtime.sessionRuntime?.sweepQuietChats?.({ now, ...(sweepOpts?.quiet ?? {}) });
+  const waiting = runtime.itemsStore?.sweepWaitingCheckBacks?.({ now, ...(sweepOpts?.waiting ?? {}) }) ?? null;
+  notifyWaitingCheckBackMail(waiting);
+  const worktrees = await runtime.worktreeRunner?.sweepSettledWorktrees?.({ now, db, botsStore, workStore, itemsStore, botsRoot: botsRootDir(dshHome) });
+  const pendingCleanups = await runtime.worktreeRunner?.retryPendingCleanups?.();
+  const wakeOutbox = await runtime.executionEngine?.drainWakeOutbox?.();
+  return { ok: true, quiet, waiting, worktrees, pendingCleanups, wakeOutbox, governance: sweepGovernanceRecords(sweepOpts?.governance, now) };
+}
+
+/** @param {any} runtime @param {any} workStore */
+function collectRuntimeTaskControlWork(runtime, workStore) {
+  const seen = new Set();
+  /** @type {any[]} */
+  const active = [];
+  for (const ex of runtime.executionEngine?.inspectActiveExecutions?.() ?? []) {
+    const id = String(ex.dispatchId || ex.executionId || '');
+    if (id) seen.add(id);
+    active.push({ kind: 'bot-execution', id, executionId: ex.executionId, dispatchId: ex.dispatchId, botId: ex.botId, detail: ex.state, label: ex.label || id });
+  }
+  for (const w of workStore.listWork?.({ status: 'open', limit: 200 }) ?? []) {
+    const id = String(w.dispatchId || '');
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    active.push({ kind: 'bot-worker', id, botId: w.botId, detail: w.status, label: w.label || id });
+  }
+  for (const g of runtime.groupsService?.inspectActiveWork?.() ?? []) active.push(g);
+  return active;
+}
+
+/** @param {any} options */
 function resolveImOwnerAuthOptions(options) {
   return {
     verifyImOwner: typeof options.verifyImOwner === 'function' ? options.verifyImOwner : null,
@@ -243,19 +276,8 @@ export function createBotsRuntime(options) {
     });
   });
 
-  const migration = migrateLegacyWhaleIfNeeded({
-    dshHome,
-    db,
-    botsStore,
-    allowMigration: options.allowLegacyMigration !== false,
-  });
-
-  const eventBus = createBotsEventBus({
-    botsStore,
-    workStore,
-    getNeedsYou: () => itemsStore.needsYouCounts(botsStore.listBots(), Date.now()),
-  });
-
+  const migration = migrateLegacyWhaleIfNeeded({ dshHome, db, botsStore, allowMigration: options.allowLegacyMigration !== false });
+  const eventBus = createBotsEventBus({ botsStore, workStore, getNeedsYou: () => itemsStore.needsYouCounts(botsStore.listBots(), Date.now()) });
   const toolWal = createToolWalManager({ workStore });
   const toolWalRecovery = toolWal.recoverStaleIntents();
   const worktreeRunner = createWorktreeRunner({ metaRoot, workStore });
@@ -266,22 +288,8 @@ export function createBotsRuntime(options) {
 
   /** @type {any} */
   const runtime = {
-    ctx,
-    dshHome,
-    dbHandle,
-    db,
-    botsStore,
-    itemsStore,
-    groupsStore,
-    workStore,
-    memoryService,
-    eventBus,
-    migration,
-    toolWal,
-    worktreeRunner,
-    mcpManager,
-    budgetService,
-    imOutboundBridge,
+    ctx, dshHome, dbHandle, db, botsStore, itemsStore, groupsStore, workStore, memoryService, eventBus,
+    migration, toolWal, worktreeRunner, mcpManager, budgetService, imOutboundBridge,
     imService: options.imService ?? options.imSender ?? null,
     hadImService: Boolean(options.imService ?? options.imSender),
     hasCustomWakeBot: typeof options.wakeBot === 'function',
@@ -309,6 +317,8 @@ export function createBotsRuntime(options) {
     getAutomations: (botId) => runtime.automationsService?.list({ botId }) ?? [],
     onFirstOwnerChat: (botId) => runtime.lookAroundService?.markFirstOwnerChat?.(botId),
   });
+
+  runtime.executionEngine = createExecutionEngine({ runtime, worktreeRunner });
 
   runtime.botsService = createBotsService({
     ctx,
@@ -366,9 +376,11 @@ export function createBotsRuntime(options) {
 
   runtime.groupsService = createGroupsService({
     ctx,
+    dshHome,
     botsStore,
     groupsStore,
     sessionRuntime: runtime.sessionRuntime,
+    executionEngine: runtime.executionEngine,
     eventBus,
   });
 
@@ -466,12 +478,19 @@ export function createBotsRuntime(options) {
         return { ok: false, closed: true };
       }
       /** @type {any} */
+      let orphanedExecutions = { ok: true, recoveredCount: 0, recoveredDispatchIds: [], skippedInFlight: 0 };
+      /** @type {any} */
       let mail = { ok: true, deliveredGroups: 0, deliveredEvents: 0, skippedGroups: 0, details: [] };
       /** @type {any} */
       let groups = { resumedCount: 0, cleanedDeadCount: 0, discardedCount: 0, operations: [] };
+      /** @type {any} */
+      let wakeOutbox = { ok: true, delivered: 0, failed: 0 };
       const journal = { bots: 0, scanned: 0, appended: 0, skipped: 0 };
 
       if (!dbHandle.isReadOnly) {
+        orphanedExecutions = await runtime.executionEngine.recoverOrphanedExecutions().catch((/** @type {any} */ err) => ({
+          ok: false, recoveredCount: 0, recoveredDispatchIds: [], skippedInFlight: 0, error: String(err?.message ?? err),
+        }));
         if (typeof options.wakeBot === 'function') {
           if (options.reconcileMailOnStart !== false) {
             const rec = await runtime.mailReconciler.reconcileOwedMail().catch((/** @type {any} */ err) => ({
@@ -511,6 +530,9 @@ export function createBotsRuntime(options) {
           error: String(err?.message ?? err),
         }));
 
+        wakeOutbox = await runtime.executionEngine.drainWakeOutbox().catch((/** @type {any} */ err) => ({
+          ok: false, delivered: 0, failed: 0, error: String(err?.message ?? err),
+        }));
         const allBots = botsStore.listBots();
         for (const bot of allBots) {
           const homeDir = path.join(botsRootDir(dshHome), bot.folder);
@@ -531,7 +553,7 @@ export function createBotsRuntime(options) {
         tidyUpSchedulerStarted = true;
       }
 
-      return { ok: true, mail, groups, journal, tidyUpSchedulerStarted };
+      return { ok: true, orphanedExecutions, mail, groups, wakeOutbox, journal, tidyUpSchedulerStarted };
     });
     recoveryChain = run.catch(() => null);
     return run;
@@ -560,18 +582,11 @@ export function createBotsRuntime(options) {
   }
 
   /** @param {{ now?: number, quiet?: any, waiting?: any, governance?: any }} [sweepOpts] */
-  runtime.runPeriodicSweeps = async (sweepOpts = {}) => {
-    if (closed || dbHandle.isReadOnly) return { ok: false, skipped: true };
-    const now = Number.isFinite(sweepOpts?.now) ? Number(sweepOpts.now) : Date.now();
-    const quiet = await runtime.sessionRuntime?.sweepQuietChats?.({ now, ...(sweepOpts?.quiet ?? {}) });
-    const waiting = runtime.itemsStore?.sweepWaitingCheckBacks?.({ now, ...(sweepOpts?.waiting ?? {}) }) ?? null;
-    notifyWaitingCheckBackMail(waiting);
-    const worktrees = await runtime.worktreeRunner?.sweepSettledWorktrees?.({
-      now, db, botsStore, workStore, itemsStore, botsRoot: botsRootDir(dshHome),
-    });
-    const governance = sweepGovernanceRecords(sweepOpts?.governance, now);
-    return { ok: true, quiet, waiting, worktrees, governance };
-  };
+  runtime.runPeriodicSweeps = (sweepOpts = {}) => (closed || dbHandle.isReadOnly
+    ? Promise.resolve({ ok: false, skipped: true })
+    : executePeriodicSweeps(runtime, { db, botsStore, workStore, itemsStore, dshHome, notifyWaitingCheckBackMail, sweepGovernanceRecords }, sweepOpts));
+
+  runtime.inspectTaskControlWork = () => (closed ? [] : collectRuntimeTaskControlWork(runtime, workStore));
 
   /** @type {ReturnType<typeof setInterval> | null} */
   let sweepTimer = null;
@@ -605,9 +620,6 @@ export function createBotsRuntime(options) {
     runtime.lookAroundService.close();
     runtime.tidyUpService.close();
     runtime.mcpManager.close();
-    void Promise.resolve(runtime.worktreeRunner.cleanupAll()).catch((error) => {
-      reportRuntimeError('worktree_cleanup', error);
-    });
     runtime.sessionRuntime.close();
     runtime.eventBus.close();
     dbHandle.close();
@@ -646,6 +658,7 @@ export function attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime }) {
  */
 export function mountBotsIntoHost(ctx, { home, allowLegacyMigration = true }) {
   if (!home) return null;
+  /** @type {any} */
   let instance = null;
   let disposed = false;
   const dbFile = botsDbPath(home);
@@ -730,12 +743,29 @@ export function mountBotsIntoHost(ctx, { home, allowLegacyMigration = true }) {
     };
   }));
 
-  return {
-    ensureRuntime,
-    getRuntimeIfReady,
-    close: disposeAll,
-    get instance() { return instance; },
-  };
+  ctx.provide?.('botsTaskControl', {
+    get available() { return !disposed; },
+    async inspect() {
+      if (disposed) return { available: false, reason: 'disposed' };
+      if (!instance && !fs.existsSync(dbFile)) return { available: true, activeWork: [], details: [] };
+      try {
+        const rt = ensureRuntime();
+        if (!rt) return { available: false, reason: 'bots_runtime_unavailable' };
+        const activeWork = rt.inspectTaskControlWork?.() ?? [];
+        return { available: true, activeWork, details: activeWork };
+      } catch (err) { return { available: false, reason: String(/** @type {any} */ (err)?.message ?? err) }; }
+    },
+    async resumeAfterUnlock() {
+      if (disposed || (!instance && !fs.existsSync(dbFile))) return { ok: true, resumed: false };
+      const rt = ensureRuntime();
+      if (!rt) return { ok: false, resumed: false };
+      await rt.groupsService?.resumePending?.();
+      await rt.executionEngine?.drainWakeOutbox?.();
+      await rt.worktreeRunner?.retryPendingCleanups?.();
+      return { ok: true, resumed: true };
+    },
+  });
+  return { ensureRuntime, getRuntimeIfReady, close: disposeAll, get instance() { return instance; } };
 }
 
 /**

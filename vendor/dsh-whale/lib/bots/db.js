@@ -14,9 +14,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL } from './db-schema.js';
+import { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL, SCHEMA_V5_SQL } from './db-schema.js';
 
-export const BOTS_SCHEMA_VERSION = 4;
+export const BOTS_SCHEMA_VERSION = 5;
 export const BOTS_SHRINK_MEMORY_IDLE_MS = 10_000;
 
 const DEFAULT_GLOBAL_CONFIG = Object.freeze({
@@ -116,6 +116,7 @@ const MIGRATIONS = [
   { version: 2, sql: SCHEMA_V2_SQL },
   { version: 3, sql: SCHEMA_V3_SQL },
   { version: 4, sql: SCHEMA_V4_SQL },
+  { version: 5, sql: SCHEMA_V5_SQL },
 ];
 
 /**

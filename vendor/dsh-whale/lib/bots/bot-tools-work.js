@@ -1,19 +1,12 @@
 /**
  * `bot_work_start` execution helper: validates `cwd` safety boundary and `verifyCmd`,
- * enforces desktop human confirmation (highlighting non-Git direct write & verifyCmd),
- * prepares isolated worktree when possible, and runs the coding worker lifecycle.
+ * enforces desktop human confirmation, and dispatches coding workers through the
+ * unified `execution-engine.js` (`submitExecution`).
  */
-import crypto from 'node:crypto';
-import path from 'node:path';
-import { BOT_WORKER_PRESET_ID } from '../preset.js';
-import { resolveWorkerTarget, runAcpWorkerTurn } from './acp-worker-bridge.js';
+import { resolveWorkerTarget } from './acp-worker-bridge.js';
+import { createExecutionEngine } from './execution-engine.js';
 import { botMetaDir } from './fs-home.js';
-import { BOT_OWNER_WORK } from './session-runtime.js';
-import {
-  executeDispatchedWorker,
-  parseAndValidateVerifyCommand,
-  validateWorkerCwd,
-} from './worktree-runner.js';
+import { parseAndValidateVerifyCommand, validateWorkerCwd } from './worktree-runner.js';
 
 /** @param {string} detail */
 const okOut = (detail) => ({ ok: true, detail });
@@ -25,10 +18,16 @@ async function confirmWorkStart(runtime, caller, args, target, worktreeRunner, s
   const repo = typeof worktreeRunner.detectGitRepository === 'function'
     ? await worktreeRunner.detectGitRepository(safeCwd).catch(() => ({ isGitRepo: false, repoRoot: null, headSha: null }))
     : { isGitRepo: false, repoRoot: null, headSha: null };
-  const willIsolate = args.useWorktree !== false && repo.isGitRepo && Boolean(repo.repoRoot) && Boolean(repo.headSha);
-  const modeLabel = willIsolate
+  const wantsWorktree = args.into ? args.into === 'new-worktree' : args.useWorktree !== false;
+  if (wantsWorktree && (!repo.isGitRepo || !repo.repoRoot)) {
+    return errOut(`无法在非 Git 目录创建隔离 Worktree：${safeCwd}（如需直写原目录，请显式指定 useWorktree=false）。`);
+  }
+  if (wantsWorktree && !repo.headSha) {
+    return errOut(`无法在无提交（unborn HEAD）的 Git 仓库创建隔离 Worktree：${safeCwd}。`);
+  }
+  const modeLabel = wantsWorktree
     ? '隔离 Git Worktree'
-    : '非隔离直写原目录（非 Git 仓库或无提交 HEAD，将直接修改原目录）';
+    : '非隔离直写原目录（已显式请求直写模式，将直接修改原目录）';
   const workerLabel = target.kind === 'acp'
     ? `${target.agentName} (ACP${target.model ? ` · 模型: ${target.model}` : ''})`
     : 'Wisle Core (Native)';
@@ -64,7 +63,7 @@ function validateWorkStartInputs(runtime, worktreeRunner, args) {
   try {
     safeCwd = typeof worktreeRunner.validateWorkerCwd === 'function'
       ? worktreeRunner.validateWorkerCwd(cwd)
-      : validateWorkerCwd(cwd, { metaRoot: botMetaDir(runtime.dshHome) });
+      : validateWorkerCwd(cwd, { metaRoot: botMetaDir(runtime.dshHome), dshHome: runtime.dshHome });
   } catch (error) {
     return { ok: false, error: String(/** @type {any} */ (error)?.message ?? error) };
   }
@@ -77,100 +76,9 @@ function validateWorkStartInputs(runtime, worktreeRunner, args) {
   return { ok: true, cwd, safeCwd: String(safeCwd), verifyCmd };
 }
 
-/**
- * @param {any} runtime
- * @param {any} worktreeRunner
- * @param {any} prepared
- * @param {string} dispatchId
- * @param {any} reportToolAsyncError
- */
-async function rollbackPreparedWorktree(runtime, worktreeRunner, prepared, dispatchId, reportToolAsyncError) {
-  if (!prepared?.isolatedWorktree) return;
-  await worktreeRunner.cleanupWorktree(dispatchId).then(undefined, (/** @type {unknown} */ e) => {
-    reportToolAsyncError(runtime, 'bot_work_start:rollback', e, { dispatchId });
-  });
-}
-
-/**
- * @param {any} runtime
- * @param {any} caller
- * @param {any} args
- * @param {any} worktreeRunner
- * @param {any} prepared
- * @param {{ workId: string, dispatchId: string, taskId: string }} workMeta
- * @param {any} reportToolAsyncError
- * @returns {Promise<{ ok: true, started: any } | { ok: false, error: string }>}
- */
-async function startWorkerSideSession(runtime, caller, args, worktreeRunner, prepared, workMeta, reportToolAsyncError) {
-  const { workId, dispatchId, taskId } = workMeta;
-  try {
-    const started = await runtime.sessionRuntime.startSideChat(caller.bot.id, {
-      title: args.title || `Worker · ${path.basename(args.cwd)}`,
-      kind: 'worker', origin: 'work', owner: BOT_OWNER_WORK,
-      preset: BOT_WORKER_PRESET_ID, cwd: prepared.cwd,
-      workId, dispatchId, taskId, parentSessionId: caller.sessionId,
-    });
-    const sessionId = typeof started?.sessionId === 'string' ? started.sessionId.trim() : '';
-    if (!started || started.ok === false || !sessionId) {
-      await rollbackPreparedWorktree(runtime, worktreeRunner, prepared, dispatchId, reportToolAsyncError);
-      const reason = String(started?.refusal?.reason || started?.error || started?.code || 'worker_session_unavailable');
-      return { ok: false, error: `Failed to start worker session: ${reason}` };
-    }
-    return { ok: true, started: { ...started, sessionId } };
-  } catch (error) {
-    await rollbackPreparedWorktree(runtime, worktreeRunner, prepared, dispatchId, reportToolAsyncError);
-    return { ok: false, error: `Failed to start worker session: ${String(/** @type {any} */ (error)?.message ?? error)}` };
-  }
-}
-
-/** @param {any} params */
-async function prepareWorkerExecution({
-  runtime,
-  caller,
-  args,
-  options,
-  exec,
-  initialTarget,
-  worktreeRunner,
-  prepared,
-  workMeta,
-  reportToolAsyncError,
-}) {
-  const { dispatchId } = workMeta;
-  if (initialTarget.kind === 'acp') {
-    const latestTarget = resolveWorkerTarget(runtime, caller, args, options);
-    if (!latestTarget.ok || latestTarget.kind !== 'acp') {
-      await rollbackPreparedWorktree(runtime, worktreeRunner, prepared, dispatchId, reportToolAsyncError);
-      return {
-        ok: false,
-        error: latestTarget.ok ? 'Selected ACP coding worker is no longer available.' : latestTarget.error,
-      };
-    }
-    return {
-      ok: true,
-      activeTarget: latestTarget,
-      workerSessionId: `acp-${dispatchId}`,
-      /** @param {{ workerPrompt: string, effectiveCwd: string }} turnArgs */
-      runWorkerTurn: ({ workerPrompt, effectiveCwd }) => runAcpWorkerTurn({
-        runtime, caller, target: latestTarget, effectiveCwd, workerPrompt, dispatchId, args, exec,
-      }),
-    };
-  }
-  const sessionRes = await startWorkerSideSession(
-    runtime, caller, args, worktreeRunner, prepared, workMeta, reportToolAsyncError,
-  );
-  if (!sessionRes.ok) return { ok: false, error: sessionRes.error };
-  return {
-    ok: true,
-    activeTarget: initialTarget,
-    workerSessionId: sessionRes.started.sessionId,
-    runWorkerTurn: undefined,
-  };
-}
-
 /** @param {any} runtime @param {any} caller @param {any} args @param {any} deps */
 export async function executeWorkStart(runtime, caller, args, deps) {
-  const { options, exec, requireConfirm, resolveWorktreeRunner, resolveItemUid, botHomeDir, reportToolAsyncError } = deps;
+  const { options, exec, requireConfirm, resolveWorktreeRunner, resolveItemUid, reportToolAsyncError } = deps;
   const worktreeRunner = resolveWorktreeRunner(runtime, options);
   const validated = validateWorkStartInputs(runtime, worktreeRunner, args);
   if (!validated.ok) return errOut(validated.error);
@@ -183,78 +91,41 @@ export async function executeWorkStart(runtime, caller, args, deps) {
   );
   if (refused) return refused;
 
-  const workId = crypto.randomUUID();
-  const dispatchId = `disp-${crypto.randomUUID().slice(0, 12)}`;
-  const taskId = `task-${crypto.randomUUID().slice(0, 12)}`;
-  let prepared;
+  const itemUid = args.itemUid ? resolveItemUid(runtime.itemsStore, args.itemUid) : null;
+  const engine = runtime.executionEngine ?? createExecutionEngine({
+    runtime,
+    worktreeRunner,
+    onError: (tag, err, meta) => reportToolAsyncError(runtime, tag, err, meta),
+  });
+
   try {
-    prepared = await worktreeRunner.prepareWorkerCwd({
-      botId: caller.bot.id, cwd: validated.safeCwd, dispatchId, useWorktree: args.useWorktree !== false,
+    const result = await engine.submitExecution({
+      dispatchId: args.dispatchId,
+      botId: caller.bot.id,
+      parentSessionId: caller.sessionId,
+      cwd: validated.safeCwd,
+      prompt: String(args.prompt ?? '').trim(),
+      title: args.title,
+      doneMeans: args.doneMeans,
+      verifyProfileId: args.verifyProfileId,
+      verifyCmd: validated.verifyCmd || undefined,
+      workerAgent: args.workerAgent,
+      workerModel: args.workerModel,
+      into: args.into,
+      useWorktree: args.useWorktree !== false,
+      keepWorktree: args.keepWorktree,
+      itemUid,
+      awaitCompletion: args.awaitCompletion === true,
+    }, {
+      // Desktop confirmation above explicitly displayed and authorized `verifyCmd`.
+      allowCustomVerifyCmd: Boolean(validated.verifyCmd),
+      worktreeRunner,
+      exec,
+      toolOptions: options,
+      awaitCompletion: args.awaitCompletion === true,
     });
+    return okOut(JSON.stringify(result));
   } catch (error) {
     return errOut(String(/** @type {any} */ (error)?.message ?? error));
   }
-
-  const execution = await prepareWorkerExecution({
-    runtime,
-    caller,
-    args,
-    options,
-    exec,
-    initialTarget,
-    worktreeRunner,
-    prepared,
-    workMeta: { workId, dispatchId, taskId },
-    reportToolAsyncError,
-  });
-  if (!execution.ok) return errOut(execution.error || 'Failed to prepare coding worker.');
-  const { activeTarget, workerSessionId, runWorkerTurn } = execution;
-
-  const work = runtime.workStore.startWork({
-    id: workId, botId: caller.bot.id, source: 'app', externalId: caller.sessionId, taskId, dispatchId,
-  });
-  const itemUid = args.itemUid ? resolveItemUid(runtime.itemsStore, args.itemUid) : null;
-  if (itemUid) {
-    runtime.itemsStore.linkStartedWorker(itemUid, dispatchId, { chatId: caller.sessionId, botId: caller.bot.id });
-  }
-  runtime.eventBus.emit({ botIds: [caller.bot.id], kinds: ['workers', 'items', 'chats'] });
-
-  const lifecycle = executeDispatchedWorker({
-    runtime, caller, homeDir: botHomeDir(runtime, caller.bot), worktreeRunner, dispatchId,
-    sessionId: workerSessionId, effectiveCwd: prepared.cwd, isolatedWorktree: prepared.isolatedWorktree,
-    itemUid, args, runWorkerTurn,
-    onError: (/** @type {string} */ tag, /** @type {unknown} */ err, /** @type {Record<string, any>} */ meta) => reportToolAsyncError(runtime, tag, err, meta),
-  });
-
-  const workerMeta = {
-    workerRuntime: activeTarget.kind,
-    workerAgent: activeTarget.agentId,
-    workerAgentName: activeTarget.agentName,
-    workerModel: activeTarget.model,
-  };
-
-  if (args.awaitCompletion === true) {
-    const outcome = await lifecycle;
-    const wt = outcome.worktree ?? null;
-    return okOut(JSON.stringify({
-      work, sessionId: workerSessionId, dispatchId, preset: BOT_WORKER_PRESET_ID,
-      ...workerMeta,
-      cwd: prepared.cwd, isolatedWorktree: prepared.isolatedWorktree,
-      worktreeRetained: Boolean(wt?.retained),
-      worktreePath: wt?.retained ? wt.worktreePath : null,
-      worktree: wt,
-      completed: true, passed: outcome.ok, exitCode: outcome.exitCode,
-      verify: outcome.verify ?? null, decisionEntry: outcome.decisionEntry ?? null,
-    }));
-  }
-  lifecycle.then(undefined, (/** @type {unknown} */ err) => reportToolAsyncError(runtime, 'bot_work_start:lifecycle', err, { dispatchId }));
-  const worktreeRetentionPolicy = args.keepWorktree === true
-    ? 'keep'
-    : (args.keepWorktree === false ? 'discard' : 'keep-if-changed');
-  return okOut(JSON.stringify({
-    work, sessionId: workerSessionId, dispatchId, preset: BOT_WORKER_PRESET_ID,
-    ...workerMeta,
-    cwd: prepared.cwd, isolatedWorktree: prepared.isolatedWorktree,
-    worktreeRetentionPolicy,
-  }));
 }

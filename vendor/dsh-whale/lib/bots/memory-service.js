@@ -30,7 +30,6 @@ import {
   writeTeamMemory as writeTeamMemoryFile,
 } from './fs-home.js';
 import { createMemoryFtsAccess, syncDocumentToFts } from './memory-fts.js';
-import { hasProjectMemorySearchBridge, searchProjectMemoryViaBridge } from './prompt-project-context.js';
 import {
   BotMemoryError,
   MEMORY_MAX_LOADED_LINES,
@@ -290,33 +289,10 @@ export function createMemoryService({ metaRoot, db = null, ctx = null, now = () 
   });
 
   /**
-   * Unified memory search bridging `scope = 'project'` (and `scope = 'all'` when `projectId`
-   * is present) to `ProjectService.searchMemory(projectId, query, { limit })` via `ctx.projects`.
+   * Unified memory search over local SQLite FTS5 indexes (bot, team, and workspace/project scopes).
    * @param {{ botId?: string | null, query?: string, scope?: string | null, groupId?: string | null, projectId?: string | null, limit?: number, at?: number }} [args]
    */
   function searchMemory(args = {}) {
-    const scopeNorm = typeof args?.scope === 'string' ? args.scope.trim().toLowerCase() : '';
-    const projectId = typeof args?.projectId === 'string' ? args.projectId.trim() : '';
-    const limit = Math.min(100, Math.max(1, Number(args?.limit) || 20));
-    const bridgeAvailable = hasProjectMemorySearchBridge(ctx);
-
-    if (scopeNorm === 'project') {
-      if (bridgeAvailable) {
-        return projectId
-          ? searchProjectMemoryViaBridge(ctx, projectId, args?.query ?? '', { limit })
-          : [];
-      }
-      return searchFtsMemory(args);
-    }
-
-    if ((!scopeNorm || scopeNorm === 'all') && projectId && bridgeAvailable) {
-      const ftsHits = searchFtsMemory({ ...args, scope: null, excludeProject: true, limit });
-      const projectHits = searchProjectMemoryViaBridge(ctx, projectId, args?.query ?? '', { limit });
-      return [...ftsHits, ...projectHits]
-        .sort((a, b) => Number(b?.score ?? 0) - Number(a?.score ?? 0))
-        .slice(0, limit);
-    }
-
     return searchFtsMemory(args);
   }
 

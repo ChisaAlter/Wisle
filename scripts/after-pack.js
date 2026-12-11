@@ -1746,8 +1746,8 @@ module.exports = async function afterPack(context) {
     run: (dir) => defaultNpmInstall(dir, { includeOptional: true }),
   });
   assertVendoredPluginRuntimeDeps(resources, 'dsh-im');
-  // dsh-whale & dsh-project share Harness's own peers via stageDesktopPluginRuntime;
-  // only verify their shipped tree & resolve their peers against harnessDest below.
+  // dsh-whale shares Harness's own peers via stageDesktopPluginRuntime;
+  // only verify its shipped tree & resolve its peers against harnessDest below.
   restoreVendoredPluginNodeModules(projectDir, resources, 'dsh-remote');
   installPluginRuntimeDeps(path.join(resources, 'vendor', 'dsh-remote'), { skipIfComplete: true });
   assertVendoredPluginRuntimeDeps(resources, 'dsh-remote');
@@ -1801,8 +1801,6 @@ module.exports = async function afterPack(context) {
   assertHarnessRuntime(harnessDest, pin, target.platform, target.arch);
   assertPackagedDesktopHost(harnessDest, pin, resolvePackageFrom);
   assertDesktopHostElectronLoad(harnessDest, productExe, target);
-  assertVendoredPluginRuntimeDeps(resources, 'dsh-project');
-  require('../src/main/desktop-plugin-runtime').resolveHarnessPeerDirectories(harnessDest, JSON.parse(fs.readFileSync(path.join(resources, 'vendor', 'dsh-project', 'package.json'), 'utf8')), { label: 'Project' });
   assertVendoredPluginRuntimeDeps(resources, 'dsh-whale');
   require('../src/main/dsh-whale-desktop').assertPackagedDshWhale({ resources, projectDir, harnessDest });
   // Office payload and the acrylic bridge are Windows x64 deliverables.

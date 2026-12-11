@@ -78,10 +78,6 @@
       "kind": "source",
       "origin": "desktop-owned"
     },
-    "dsh-project": {
-      "kind": "source",
-      "origin": "desktop-owned"
-    },
     "dsh-remote": {
       "kind": "hashed",
       "origin": "https://github.com/flymysql/dsh-remote v0.8.21 (MIT) + desktop fork (DESKTOP-FORK.md); host lib/ ships as vendored source, lib/client.js is the esbuild client bundle",

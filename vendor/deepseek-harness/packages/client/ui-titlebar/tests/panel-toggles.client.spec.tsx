@@ -171,26 +171,6 @@ describe('PanelToggles', () => {
     expect(screen.queryByRole('button', { name: 'Toggle right panel' })).toBeNull()
   })
 
-  it('hides closed session toggles on the projects panel and keeps Ctrl+\\ inert until a preview opens', () => {
-    const b = mount({ activePanelId: 'projects', rightbarShown: false, terminalDrawer: 0 })
-    expect(screen.queryByRole('button', { name: 'Toggle terminal drawer' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Toggle right panel' })).toBeNull()
-    expect(document.querySelector('[data-panel-layout-controls]')).toBeNull()
-    fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
-    expect(b.toggleSurfaces).not.toHaveBeenCalled()
-  })
-
-  it('shows the right-panel toggle on projects while an on-demand file preview rightbar is open', () => {
-    const b = mount({ activePanelId: 'projects', rightbarShown: true, terminalDrawer: 0 })
-    expect(screen.queryByRole('button', { name: 'Toggle terminal drawer' })).toBeNull()
-    const rightBtn = screen.getByRole('button', { name: 'Toggle right panel' })
-    expect(rightBtn.getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(rightBtn)
-    expect(b.toggleSurfaces).toHaveBeenCalledOnce()
-    fireEvent.keyDown(window, { key: '\\', ctrlKey: true })
-    expect(b.toggleSurfaces).toHaveBeenCalledTimes(2)
-  })
-
   it('unmounts panel layout toggles and skips DOM shortcuts when hideLayoutToggles is true', () => {
     const b = mount({ hideLayoutToggles: true })
     expect(screen.queryByRole('button', { name: 'Toggle terminal drawer' })).toBeNull()

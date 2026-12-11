@@ -25,6 +25,7 @@ import {
   pruneLookAroundState,
 } from '../../src/shared/index.js';
 import { botMetaDir, writeAtomicFile } from './fs-home.js';
+import { extractSweepUsageFields, recordLookAroundUsage } from './usage-metering.js';
 
 const TICK_MS = 60_000;
 export const LOOK_AROUND_MAX_CONSECUTIVE_FAILURES = 3;
@@ -493,7 +494,7 @@ export function createLookAroundService(deps) {
         timeoutMs: 90_000, botId: bot.id, isBackground: true,
         sourceKind: 'dsh-bots:look-around', source: { kind: 'dsh-bots:look-around', phase: 'sweep' },
       });
-      return { ok: Boolean(res.ok), summary: res.error || 'completed' };
+      return { ok: Boolean(res.ok), summary: res.error || 'completed', ...extractSweepUsageFields(res, started.sessionId) };
     } finally {
       if (!closed) {
         const cleaned = typeof sessionRuntime.deleteChat === 'function'
@@ -526,18 +527,11 @@ export function createLookAroundService(deps) {
     } else {
       circuitTripped = recordSweepFailure(state, bot, botsStore, maxConsecutiveFailures, now);
     }
+    recordLookAroundUsage(budgetService, bot, runId, outcome, now);
     state.runs = [...(state.runs ?? []), { id: runId, at: now, ok: Boolean(outcome?.ok), summary: outcome?.summary ?? '' }];
     writeBotState(bot.id, state, now);
     eventBus.emit({ botIds: [bot.id], kinds: circuitTripped ? ['lookAround', 'bot'] : ['lookAround'] });
-    return {
-      ok: Boolean(outcome?.ok),
-      runId,
-      botId: bot.id,
-      summary: outcome?.summary ?? '',
-      replacedCount,
-      consecutiveFailures: state.consecutiveFailures,
-      circuitTripped,
-    };
+    return { ok: Boolean(outcome?.ok), runId, botId: bot.id, summary: outcome?.summary ?? '', replacedCount, consecutiveFailures: state.consecutiveFailures, circuitTripped };
   }
 
   /** @param {string} botId @param {number} [now] @param {{ isBackground?: boolean, background?: boolean }} [options] */

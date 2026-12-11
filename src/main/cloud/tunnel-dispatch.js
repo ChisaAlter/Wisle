@@ -70,17 +70,12 @@ function parseSafeCommandSpec(rawCommand, rawArgs) {
 }
 
 const PACK_PATH_METHODS = new Set(['handoff_release', 'handoff_restore', 'worktree_restore', 'handoff_capture']);
+const ADMISSION_READ_ONLY_METHODS = new Set(['drive_status', 'folder_browse', 'fs.list', 'fs.stat', 'fs.read', 'git.status', 'git.diff', 'git.log', 'git.branch_list', 'worktree_list', 'handoff_probe', 'dev_loop_status', 'ports.list']);
 
 /** @param {unknown[]} values @returns {string} */
-function firstString(...values) {
-  const found = values.find((val) => typeof val === 'string');
-  return typeof found === 'string' ? found : '';
-}
-
+function firstString(...values) { const f = values.find((v) => typeof v === 'string'); return typeof f === 'string' ? f : ''; }
 /** @param {unknown} value @returns {string | undefined} */
-function trimmedOptional(value) {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
-}
+function trimmedOptional(value) { return typeof value === 'string' && value.trim() ? value.trim() : undefined; }
 
 /** Extract normalized workspace/target/command fields for deviceTrust evaluation. @param {Record<string, any>} request @param {Record<string, any>} params @param {string | null} deviceId @returns {Record<string, any>} */
 function buildTrustEvaluationRequest(request, params, deviceId) {
@@ -150,34 +145,19 @@ function decodeOptionalPackBuffer(params) {
 
 /** @param {Record<string, any> | undefined} request @param {() => string | null} fallbackFn */
 function resolveEffectiveDeviceId(request, fallbackFn) {
-  return request && typeof request.deviceId === 'string' && request.deviceId.trim()
-    ? request.deviceId.trim()
-    : fallbackFn();
+  return request && typeof request.deviceId === 'string' && request.deviceId.trim() ? request.deviceId.trim() : fallbackFn();
 }
 
 /** @param {string} rpcId @param {Record<string, any>} request @param {string | null} deviceId @param {string | null} partitionKey @param {string} method */
 function buildRpcAuditBase(rpcId, request, deviceId, partitionKey, method) {
-  return {
-    rpcId,
-    spaceId: request.spaceId || null,
-    deviceId: deviceId || null,
-    partitionKey,
-    actorUserId: request.actorUserId || null,
-    method,
-  };
+  return { rpcId, spaceId: request.spaceId || null, deviceId: deviceId || null, partitionKey, actorUserId: request.actorUserId || null, method };
 }
 
 /** @param {Record<string, any> | undefined} request */
-function normalizeOptionalSpaceId(request) {
-  return request && typeof request.spaceId === 'string' && request.spaceId.trim() ? request.spaceId.trim() : null;
-}
+function normalizeOptionalSpaceId(request) { return request && typeof request.spaceId === 'string' && request.spaceId.trim() ? request.spaceId.trim() : null; }
 
 /** @param {Record<string, any> | undefined} request */
-function normalizeOptionalPartitionKey(request) {
-  return request && typeof request.partitionKey === 'string' && request.partitionKey.trim()
-    ? request.partitionKey.trim()
-    : null;
-}
+function normalizeOptionalPartitionKey(request) { return request && typeof request.partitionKey === 'string' && request.partitionKey.trim() ? request.partitionKey.trim() : null; }
 
 /** @param {{ spaceId: string | null, partitionKey?: string | null }} record @param {Record<string, any> | undefined} request */
 function matchesRequestPartition(record, request) {
@@ -255,6 +235,11 @@ function createTunnelDispatcher(options) {
   /** @type {Map<string, { loopId: string, spaceId: string | null, partitionKey: string | null, cwd: string, command: string, args: string[], pid: number | null, status: string, exitCode: number | null, startedAtMs: number, finishedSeq: number, evictTimer: ReturnType<typeof setTimeout> | null, logs: string[], child: import('child_process').ChildProcess | null }>} */
   const devLoops = new Map();
   let finishedLoopSeq = 0;
+  let admissionPaused = false;
+
+  /** @param {boolean} locked */
+  function setAdmissionPaused(locked) { admissionPaused = Boolean(locked); }
+  function isAdmissionPaused() { return admissionPaused; }
 
   /** @param {Record<string, any>} entry */
   function writeRedactedAudit(entry) {
@@ -731,6 +716,14 @@ function createTunnelDispatcher(options) {
     };
   }
 
+  /** @param {string} method @param {Record<string, any>} auditBase */
+  function assertAdmissionAllowed(method, auditBase) {
+    if (admissionPaused && !ADMISSION_READ_ONLY_METHODS.has(method)) {
+      writeRedactedAudit({ event: 'tunnel.rpc.paused', ...auditBase, code: 'dshd/admission-locked', retryable: true });
+      throw createCloudError('dshd/admission-locked', 'Desktop maintenance lock is active; retry after unlock', { retryable: true });
+    }
+  }
+
   /**
    * Evaluate trust, enforce workspace-authority, log redacted audit, and execute RPC.
    * @param {Record<string, any>} request
@@ -746,6 +739,7 @@ function createTunnelDispatcher(options) {
     const effectiveDeviceId = resolveEffectiveDeviceId(request, getDeviceId);
     const partitionKey = normalizeOptionalPartitionKey(request);
     const auditBase = buildRpcAuditBase(rpcId, request, effectiveDeviceId, partitionKey, method);
+    assertAdmissionAllowed(method, auditBase);
     const gate = await options.deviceTrust.evaluateInboundAction(
       buildTrustEvaluationRequest(request, params, effectiveDeviceId),
       { confirmAction: options.confirmAction },
@@ -754,6 +748,7 @@ function createTunnelDispatcher(options) {
       writeRedactedAudit({ event: 'tunnel.rpc.denied', ...auditBase, tier: gate.tier, mode: gate.mode, reason: gate.reason || 'denied' });
       throw createCloudError(gate.code || 'DEVICE_TRUST_DENIED', gate.reason || 'Permission denied');
     }
+    assertAdmissionAllowed(method, auditBase);
     const handler = handlers[method];
     if (!handler) throw createCloudError('RPC_METHOD_NOT_FOUND', `Unsupported tunnel RPC method: ${method}`);
     writeRedactedAudit({ event: 'tunnel.rpc.allowed', ...auditBase, tier: gate.tier, decision: gate.decision, grantId: gate.grantId || null, params });
@@ -793,7 +788,7 @@ function createTunnelDispatcher(options) {
     emitTasks();
   }
 
-  return { dispatch, activeShellWork, dispose };
+  return { dispatch, activeShellWork, setAdmissionPaused, isAdmissionPaused, dispose };
 }
 
 module.exports = { createTunnelDispatcher };

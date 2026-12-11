@@ -30,7 +30,7 @@ import {
   writeSoul,
 } from './fs-home.js';
 import { MEMORY_MAX_LOADED_LINES, parseMemoryLine } from './memory-service.js';
-import { listBindableProjects } from './service-projects.js';
+import { listBindableWorkspaces } from './service-projects.js';
 import {
   applyBotFieldPatch,
   createBotFromTemplateWithRollback,
@@ -488,11 +488,10 @@ export function createBotsService(deps) {
   }
 
   /**
-   * List bindable `dsh-project` projects and Harness workspaces, gracefully
-   * degrading to workspaces alone when the `projects` plugin is unavailable.
+   * List bindable Harness workspaces for Bot workspace binding.
    */
   async function listProjects() {
-    return listBindableProjects(deps.ctx ?? null);
+    return listBindableWorkspaces(deps.ctx ?? null, { dshHome });
   }
 
   function avatarRead(botId) {

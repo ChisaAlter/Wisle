@@ -5,7 +5,6 @@ const crypto = require('crypto');
 
 const { isValidGithubSpec, normalizeAllowBuilds } = require('../host/install-dsh-plugin-client.js');
 const { effectOf, NEVER_ALWAYS_LEVELS, TOOLS } = require('../shared/model-tool-effects.js');
-const { isReadOnlyProjectPayload } = require('../shared/desktop-capabilities.js');
 const {
   resolveAuthContext: resolveScopedAuthContext,
   mintScopedPluginToken,
@@ -59,11 +58,6 @@ function mintPluginToken(pluginId) {
 /** @param {string} pluginId */
 function revokePluginToken(pluginId) {
   revokeScopedPluginToken(pluginId, active);
-}
-
-/** @param {any} res @param {string} [error] @param {Record<string, unknown>} [extra] */
-function forbidden(res, error = 'forbidden', extra = {}) {
-  sendJson(res, 403, { ok: false, error, ...extra });
 }
 
 // Only the loopback URL rides the child env (#427): the Bearer token is a
@@ -615,36 +609,9 @@ async function handleHtmlPreview(/** @type {any} */ req, /** @type {any} */ res,
   }
 }
 
-async function handleDesktopProject(/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ desktop, /** @type {{ kind: 'host' | 'plugin', pluginId: string | null }} */ auth = { kind: 'host', pluginId: null }) {
-  const payload = await readJsonPayload(req, res);
-  if (!payload) return;
-  if (typeof payload !== 'object' || Array.isArray(payload) || typeof desktop.project !== 'function') {
-    badRequest(res, 'Project capability is unavailable or invalid');
-    return;
-  }
-  if (auth?.kind === 'plugin' && !isReadOnlyProjectPayload(payload)) {
-    appendConfirmAudit({
-      route: '/desktop/project',
-      pluginId: auth.pluginId || 'unknown',
-      decision: 'forbidden_project_mutation',
-      allowed: false,
-      action: String(payload.action || payload.op || ''),
-      reason: 'project-read capability only allows read-only project actions',
-    });
-    forbidden(res, 'project-read capability only allows read-only actions', {
-      code: 'capability_scope_denied',
-      capability: 'project-read',
-      pluginId: auth.pluginId,
-    });
-    return;
-  }
-  sendJson(res, 200, await desktop.project(payload));
-}
-
-async function dispatchDesktopRoute(/** @type {any} */ req, /** @type {any} */ res, /** @type {string} */ pathname, /** @type {any} */ desktop, /** @type {any} */ ops, /** @type {{ kind: 'host' | 'plugin', pluginId: string | null }} */ auth) {
+async function dispatchDesktopRoute(/** @type {any} */ req, /** @type {any} */ res, /** @type {string} */ pathname, /** @type {any} */ desktop, /** @type {any} */ ops) {
   if (req.method === 'POST' && pathname === '/desktop/html-preview') return handleHtmlPreview(req, res, desktop);
   if (req.method === 'GET' && pathname === '/desktop/state') return sendJson(res, 200, await desktop.state());
-  if (req.method === 'POST' && pathname === '/desktop/project') return handleDesktopProject(req, res, desktop, auth);
   if (req.method === 'GET' && pathname === '/desktop/terminal/list') return handleDesktopTerminalList(res, desktop, { sendJson, redactAuditSecrets });
   if (req.method === 'POST' && pathname === '/desktop/terminal/read') return handleDesktopTerminalRead(req, res, desktop, { readJsonPayload, sendJson, badRequest, redactAuditSecrets });
   if (req.method === 'GET' && pathname === '/desktop/marketplace') {
@@ -712,7 +679,7 @@ function createHandler({ installPlugin, startHarness, desktop, restartDelayMs, c
       return;
     }
     try {
-      await dispatchDesktopRoute(req, res, pathname, desktop, ops, auth);
+      await dispatchDesktopRoute(req, res, pathname, desktop, ops);
     } catch (error) {
       serverError(res, error);
     }

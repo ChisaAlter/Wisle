@@ -22,6 +22,12 @@ export const CROSS_BOT_ATTACH_LINK_KINDS = Object.freeze(['dispatch', 'pr', 'url
 export const ITEM_EVENT_KINDS = Object.freeze([
   'made', 'edited', 'status', 'commented', 'linked', 'snoozed', 'unsnoozed', 'reassigned',
 ]);
+export const WORKER_SETTLED_ACTOR_WHY = 'worker_settled';
+
+/** @param {any} actor */
+export function isWorkerSettledActor(actor) {
+  return Boolean(actor && actor.kind === 'orca' && String(actor.why ?? '').trim() === WORKER_SETTLED_ACTOR_WHY);
+}
 
 export const ITEM_ERROR_CODES = Object.freeze([
   'invalid_argument',
@@ -198,10 +204,11 @@ export function validateActor(actor) {
     return { kind: 'bot', botId: String(actor.botId), chatId: String(actor.chatId) };
   }
   if (actor.kind === 'orca') {
-    if (!actor.why) {
+    const why = typeof actor.why === 'string' ? actor.why.trim() : String(actor.why ?? '').trim();
+    if (!why) {
       throw new BotItemError('invalid_argument', 'orca actor requires why');
     }
-    return { kind: 'orca', why: String(actor.why) };
+    return { kind: 'orca', why };
   }
   throw new BotItemError('invalid_argument', `Invalid actor kind: ${String(actor.kind)}`);
 }
@@ -384,6 +391,7 @@ export function mapEventRow(row) {
  */
 export function shouldQueueMail(item, actor) {
   if (actor.kind === 'owner') return true;
+  if (isWorkerSettledActor(actor)) return true;
   if (actor.kind === 'bot') {
     if (item.ownerBotId && actor.botId !== item.ownerBotId) return true;
     if (actor.chatId !== item.chatId) return true;

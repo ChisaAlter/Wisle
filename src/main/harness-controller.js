@@ -4,7 +4,6 @@ const { canonicalHarnessRoot } = require('./desktop-plugin-runtime');
 const { stickySkipActive, kernelLogTail } = require('./launcher-gate');
 const { prepareDshImForStart } = require('./dsh-im-desktop');
 const { prepareDshCloudForStart, resolveDshCloudEnsure } = require('./dsh-cloud-desktop');
-const { startDshProjectForStart } = require('./dsh-project-desktop');
 const { prepareAcpAgentsStep, recordAcpAgentsResult } = require('./dsh-acp-agents-desktop');
 const { prepareEngineeringPolicyForStart } = require('./dsh-engineering-policy-desktop');
 const importGuard = require('./import-guard');
@@ -77,9 +76,6 @@ class HarnessController extends EventEmitter {
       || (async () => ({ ok: true }));
     this.ensureDesktopDshIm = options.ensureDesktopDshIm
       || (async () => ({ ok: true, added: false }));
-    this.ensureDshProjectPlugin = options.ensureDshProjectPlugin
-      || (async () => ({ ok: true, added: false }));
-    this.projectAvailable = options.projectAvailable || (() => true);
     this.ensureDshWhalePlugin = ensureFn(options.ensureDshWhalePlugin);
     this.ensureDshRemotePlugin = ensureFn(options.ensureDshRemotePlugin);
     this.ensureDshCloudPlugin = resolveDshCloudEnsure(options);
@@ -90,6 +86,8 @@ class HarnessController extends EventEmitter {
     this.ensureDesktopOfficeRuntime = options.ensureDesktopOfficeRuntime
       || (async () => ({ ok: true, present: false }));
     this.removeLegacyDshbotPreset = options.removeLegacyDshbotPreset
+      || (async () => ({ ok: true, changed: false }));
+    this.removeLegacyDshProjectPreset = options.removeLegacyDshProjectPreset
       || (async () => ({ ok: true, changed: false }));
     this.applyDisabledBundles = options.applyDisabledBundles
       || (() => ({ ok: true, changed: false }));
@@ -708,13 +706,10 @@ class HarnessController extends EventEmitter {
     await prepareDshImForStart(this, startConfig, skipUserPlugins, checkCurrent, patchFiles);
     await prepareDshCloudForStart(this, startConfig, skipUserPlugins, checkCurrent, patchFiles);
     await this.yieldPrep(checkCurrent);
-    const projectStart = startDshProjectForStart(this, startConfig, skipUserPlugins, checkCurrent);
-    projectStart.promise.catch(() => { /* Drained below; prevent unhandled rejection if an earlier step throws. */ });
     /** @type {Promise<any> | null} */
     let whalePromise = null;
     let batchResults;
     let whale;
-    let preStagedProject;
     try {
       await this.yieldPrep(checkCurrent);
       whalePromise = this.prepareOptionalBuiltin('鲸鱼娘助理（dsh-whale）', () => this.ensureDshWhalePlugin({
@@ -724,6 +719,7 @@ class HarnessController extends EventEmitter {
       batchResults = await this.runYieldedPrepBatch([
         () => this.prepareOptionalBuiltin('插件市场', () => this.ensureDesktopMarket(), checkCurrent),
         () => this.prepareLoggedStep('清理 dshbot 预置残留失败', () => this.removeLegacyDshbotPreset(), checkCurrent),
+        () => this.prepareLoggedStep('清理 dsh-project 预置残留失败', () => this.removeLegacyDshProjectPreset(), checkCurrent),
         async () => { checkCurrent(); const res = await this.ensureDeepSeekToolsPlugin(); checkCurrent(); return res; },
         () => this.prepareOptionalBuiltin('远程工作区（dsh-remote）', () => this.ensureDshRemotePlugin({
           enabled: startConfig.remoteWorkspaceEnabled !== false,
@@ -731,17 +727,17 @@ class HarnessController extends EventEmitter {
         () => this.prepareOptionalBuiltin('悬浮面板（dsh-pad）',
           () => this.ensureDshPadPlugin({ skipUserPlugins, disabledPlugins: startConfig.disabledPlugins }), checkCurrent),
       ], checkCurrent);
-      [whale, preStagedProject] = await Promise.all([whalePromise, projectStart.promise]);
+      whale = await whalePromise;
       checkCurrent();
     } catch (error) {
-      await Promise.allSettled(whalePromise ? [whalePromise, projectStart.promise] : [projectStart.promise]);
+      if (whalePromise) await Promise.allSettled([whalePromise]);
       throw error;
     }
-    const [market, removedDshbot, deepseekTools, remotePlugin, pad] = batchResults;
-    const prepareProjectPlugin = projectStart.makePrepare(preStagedProject);
+    const [market, removedDshbot, removedDshProject, deepseekTools, remotePlugin, pad] = batchResults;
     if (market?.overlayFile) patchFiles.push(market.overlayFile);
     if (market?.ok) this.dsh.log('桌面内置插件市场已就绪：设置 → 市场', 'app');
-    if (removedDshbot?.ok !== false && removedDshbot?.changed) this.dsh.log('已清理 dshbot 旧版预置残留', 'app');
+    if (removedDshbot?.changed) this.dsh.log('已清理 dshbot 旧版预置残留', 'app');
+    if (removedDshProject?.changed) this.dsh.log('已清理 dsh-project 旧版预置残留', 'app');
     if (whale?.overlayFile) patchFiles.push(whale.overlayFile);
     if (whale?.ok && whale.disabled) this.dsh.log('桌面内置 dsh-whale 已按设置关闭', 'app');
     else if (whale?.ok) this.dsh.log(whale.added ? '已接入桌面内置 dsh-whale（鲸鱼娘助理）' : '桌面内置 dsh-whale 已就绪', 'app');
@@ -779,7 +775,6 @@ class HarnessController extends EventEmitter {
       skipUserPlugins,
       patchFiles,
       defaultPatchFile,
-      prepareProjectPlugin,
       prepareWhalePlugin,
     };
     checkCurrent();

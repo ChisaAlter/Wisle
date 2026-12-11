@@ -126,11 +126,6 @@ export type DesktopConfig = {
   downloadRoute?: DownloadRoute | ''
   dshHome?: string
   /**
-   * Whether the desktop mounts the built-in Project plugin (default on);
-   * the shell restarts Harness after this field changes.
-   */
-  projectEnabled?: boolean
-  /**
    * Set on a save answer when a built-in plugin toggle's Harness restart was
    * refused (cancelled confirmation, busy maintenance) and the toggle was
    * written back.

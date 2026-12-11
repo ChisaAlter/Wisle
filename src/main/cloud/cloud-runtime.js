@@ -742,6 +742,7 @@ function createCloudRuntime(options) {
     handoffToCloud: (/** @type {Record<string, any>} */ payload) => performHandoffToCloud(buildHandoffContext(), payload),
     onStateChanged,
     activeShellWork,
+    setAdmissionPaused: dispatcher.setAdmissionPaused,
     deepLinkCoordinator,
     credentialBroker,
     cloudProxy,

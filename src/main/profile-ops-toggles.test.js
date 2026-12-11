@@ -10,14 +10,14 @@ function store(initial) {
 }
 
 test('a cancelled toggle restart writes the toggle back and reports it to the Settings window', async () => {
-  const config = store({ projectEnabled: true, whaleAssistantEnabled: false }), logs = [];
-  const saved = await applyRendererConfigPatch({ projectEnabled: false }, {
+  const config = store({ remoteWorkspaceEnabled: true, whaleAssistantEnabled: false }), logs = [];
+  const saved = await applyRendererConfigPatch({ remoteWorkspaceEnabled: false }, {
     harness: {}, configIO: config.io, waitForRestart: true, log: line => logs.push(line),
     startHarness: async () => ({ proceeded: false, code: 'cancelled' }),
   });
-  assert.equal(saved.projectEnabled, true);
+  assert.equal(saved.remoteWorkspaceEnabled, true);
   assert.equal(saved.restartCancelled, true);
-  assert.equal(config.read().projectEnabled, true, 'The config keeps matching the running Harness');
+  assert.equal(config.read().remoteWorkspaceEnabled, true, 'The config keeps matching the running Harness');
   assert.match(logs[0], /cancelled/);
   assert.equal(importGuard.isMaintenanceHeld(), false);
 });

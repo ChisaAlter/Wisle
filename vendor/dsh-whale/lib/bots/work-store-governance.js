@@ -130,7 +130,19 @@ const mapUsageDailyRow = (row) => (row ? {
   inputTokens: row.input_tokens, cacheReadTokens: row.cache_read_tokens,
   cacheWriteTokens: row.cache_write_tokens, outputTokens: row.output_tokens,
   costUsd: row.cost_usd, peakCostUsd: row.peak_cost_usd,
-  offPeakCostUsd: row.off_peak_cost_usd, updatedAt: row.updated_at,
+  offPeakCostUsd: row.off_peak_cost_usd,
+  unknownCostEvents: Number(row.unknown_cost_events ?? 0),
+  updatedAt: row.updated_at,
+} : null);
+
+/** @param {any} row */
+const mapUsageEventRow = (row) => (row ? {
+  usageEventId: row.usage_event_id, dayUtc: row.day_utc, botId: row.bot_id, sourceKind: row.source_kind,
+  modelId: row.model_id ?? null, matchedModel: row.matched_model ?? null, occurredAt: row.occurred_at,
+  inputTokens: row.input_tokens, cacheReadTokens: row.cache_read_tokens,
+  cacheWriteTokens: row.cache_write_tokens, outputTokens: row.output_tokens,
+  costUsd: row.cost_usd ?? null, costKnown: Boolean(row.cost_known), isPeak: Boolean(row.is_peak),
+  createdAt: row.created_at,
 } : null);
 
 /** @param {any} row */
@@ -540,6 +552,14 @@ export function createToolWalAccess(db) {
 export function createBudgetAccess(db) {
   const selectBudget = db.prepare('SELECT * FROM bot_budgets WHERE bot_id = ?');
   const selectUsage = db.prepare('SELECT * FROM bot_usage_daily WHERE day_utc = ? AND bot_id = ? AND source_kind = ?');
+  const selectUsageEvent = db.prepare('SELECT * FROM bot_usage_events WHERE usage_event_id = ?');
+  const insertUsageEventIgnore = db.prepare(`
+    INSERT OR IGNORE INTO bot_usage_events (
+      usage_event_id, day_utc, bot_id, source_kind, model_id, matched_model, occurred_at,
+      input_tokens, cache_read_tokens, cache_write_tokens, output_tokens,
+      cost_usd, cost_known, is_peak, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
 
   function setBotBudget(/** @type {any} */ botId, patch = /** @type {any} */ ({}), now = Date.now()) {
     assertDatabaseWritable(db, 'db_read_only');
@@ -568,18 +588,92 @@ export function createBudgetAccess(db) {
     const sourceKind = trimStr(input?.sourceKind || 'bot_chats');
     if (!dayUtc || !botId || !sourceKind) throw new BotWorkError('invalid_argument', 'dayUtc, botId, and sourceKind are required');
     const add = input?.mode === 'add';
-    const cols = ['input_tokens', 'cache_read_tokens', 'cache_write_tokens', 'output_tokens', 'cost_usd', 'peak_cost_usd', 'off_peak_cost_usd'];
+    const cols = ['input_tokens', 'cache_read_tokens', 'cache_write_tokens', 'output_tokens', 'cost_usd', 'peak_cost_usd', 'off_peak_cost_usd', 'unknown_cost_events'];
     const setSql = `${cols.map((c) => `${c} = ${add ? `${c} + ` : ''}excluded.${c}`).join(', ')}, updated_at = excluded.updated_at`;
+    const unknownDelta = Math.max(0, Math.trunc(numOr(input.unknownCostEvents, input.costKnown === false ? 1 : 0)));
     db.prepare(
       `INSERT INTO bot_usage_daily (day_utc, bot_id, source_kind, ${cols.join(', ')}, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(day_utc, bot_id, source_kind) DO UPDATE SET ${setSql}`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(day_utc, bot_id, source_kind) DO UPDATE SET ${setSql}`,
     ).run(
       dayUtc, botId, sourceKind,
       Math.max(0, Math.trunc(numOr(input.inputTokens))), Math.max(0, Math.trunc(numOr(input.cacheReadTokens))),
       Math.max(0, Math.trunc(numOr(input.cacheWriteTokens))), Math.max(0, Math.trunc(numOr(input.outputTokens))),
-      Math.max(0, numOr(input.costUsd)), Math.max(0, numOr(input.peakCostUsd)), Math.max(0, numOr(input.offPeakCostUsd)), now,
+      Math.max(0, numOr(input.costUsd)), Math.max(0, numOr(input.peakCostUsd)), Math.max(0, numOr(input.offPeakCostUsd)),
+      unknownDelta, now,
     );
     return mapUsageDailyRow(selectUsage.get(dayUtc, botId, sourceKind));
+  }
+
+  /** @param {any} src */
+  function parseUsageEventCost(src) {
+    const costKnown = src.costKnown !== false && src.costUsd !== null && Number.isFinite(Number(src.costUsd));
+    const costUsd = costKnown ? Math.max(0, Number(src.costUsd)) : null;
+    const isPeak = Boolean(src.isPeak);
+    const peakCostUsd = costKnown ? Math.max(0, Number(src.peakCostUsd ?? (isPeak ? costUsd : 0)) || 0) : 0;
+    const offPeakCostUsd = costKnown ? Math.max(0, Number(src.offPeakCostUsd ?? (isPeak ? 0 : costUsd)) || 0) : 0;
+    return { costKnown, costUsd, isPeak, peakCostUsd, offPeakCostUsd };
+  }
+
+  /** @param {any} input @param {number} now */
+  function parseUsageEventInput(input, now) {
+    const src = input && typeof input === 'object' ? input : {};
+    const dayUtc = trimStr(src.dayUtc);
+    const botId = trimStr(src.botId);
+    const sourceKind = trimStr(src.sourceKind) || 'bot_chats';
+    if (!dayUtc || !botId || !sourceKind) {
+      throw new BotWorkError('invalid_argument', 'dayUtc, botId, and sourceKind are required');
+    }
+    return {
+      usageEventId: trimStr(src.usageEventId),
+      dayUtc, botId, sourceKind,
+      modelId: trimStr(src.modelId) || null,
+      matchedModel: trimStr(src.matchedModel) || null,
+      occurredAt: Number.isFinite(src.occurredAt) ? Math.trunc(src.occurredAt) : now,
+      ...parseUsageEventCost(src),
+      inputTokens: Math.max(0, Math.trunc(numOr(src.inputTokens))),
+      cacheReadTokens: Math.max(0, Math.trunc(numOr(src.cacheReadTokens))),
+      cacheWriteTokens: Math.max(0, Math.trunc(numOr(src.cacheWriteTokens))),
+      outputTokens: Math.max(0, Math.trunc(numOr(src.outputTokens))),
+      mode: src.mode || 'add',
+    };
+  }
+
+  /**
+   * Deduplicate by `usageEventId` and aggregate into `bot_usage_daily` inside ONE SQLite transaction.
+   * Unknown pricing (`costKnown === false`) stores `cost_usd = NULL` and increments `unknown_cost_events`.
+   * @param {any} input
+   * @param {number} [now]
+   */
+  function recordBotUsageEventAtomic(input, now = Date.now()) {
+    const p = parseUsageEventInput(input, now);
+    return withTransaction(db, () => {
+      if (p.usageEventId) {
+        const info = insertUsageEventIgnore.run(
+          p.usageEventId, p.dayUtc, p.botId, p.sourceKind, p.modelId, p.matchedModel, p.occurredAt,
+          p.inputTokens, p.cacheReadTokens, p.cacheWriteTokens, p.outputTokens,
+          p.costUsd, p.costKnown ? 1 : 0, p.isPeak ? 1 : 0, now,
+        );
+        if (Number(info.changes ?? 0) === 0) {
+          return {
+            deduplicated: true,
+            event: mapUsageEventRow(selectUsageEvent.get(p.usageEventId)),
+            daily: mapUsageDailyRow(selectUsage.get(p.dayUtc, p.botId, p.sourceKind)),
+          };
+        }
+      }
+      const daily = upsertBotUsageDaily({
+        dayUtc: p.dayUtc, botId: p.botId, sourceKind: p.sourceKind,
+        inputTokens: p.inputTokens, cacheReadTokens: p.cacheReadTokens,
+        cacheWriteTokens: p.cacheWriteTokens, outputTokens: p.outputTokens,
+        costUsd: p.costKnown ? p.costUsd : 0, peakCostUsd: p.peakCostUsd, offPeakCostUsd: p.offPeakCostUsd,
+        unknownCostEvents: p.costKnown ? 0 : 1, mode: p.mode,
+      }, now);
+      return {
+        deduplicated: false,
+        event: p.usageEventId ? mapUsageEventRow(selectUsageEvent.get(p.usageEventId)) : null,
+        daily,
+      };
+    });
   }
 
   function listBotUsageDaily({ botId = null, dayUtc = null, fromDayUtc = null, toDayUtc = null } = {}) {
@@ -597,17 +691,21 @@ export function createBudgetAccess(db) {
       `SELECT coalesce(sum(input_tokens), 0) AS in_tok, coalesce(sum(cache_read_tokens), 0) AS c_read,
               coalesce(sum(cache_write_tokens), 0) AS c_write, coalesce(sum(output_tokens), 0) AS out_tok,
               coalesce(sum(cost_usd), 0) AS cost, coalesce(sum(peak_cost_usd), 0) AS peak,
-              coalesce(sum(off_peak_cost_usd), 0) AS off_peak
+              coalesce(sum(off_peak_cost_usd), 0) AS off_peak,
+              coalesce(sum(unknown_cost_events), 0) AS unk_cnt
        FROM bot_usage_daily WHERE bot_id = ? AND day_utc = ?`,
     ).get(String(botId), String(dayUtc));
     const inputTokens = Number(row?.in_tok ?? 0);
     const cacheReadTokens = Number(row?.c_read ?? 0);
     const cacheWriteTokens = Number(row?.c_write ?? 0);
     const outputTokens = Number(row?.out_tok ?? 0);
+    const unknownCostEvents = Number(row?.unk_cnt ?? 0);
     return {
       dayUtc: String(dayUtc), botId: String(botId), inputTokens, cacheReadTokens, cacheWriteTokens, outputTokens,
       totalTokens: inputTokens + cacheReadTokens + cacheWriteTokens + outputTokens,
       costUsd: Number(row?.cost ?? 0), peakCostUsd: Number(row?.peak ?? 0), offPeakCostUsd: Number(row?.off_peak ?? 0),
+      unknownCostEvents,
+      costKnown: unknownCostEvents === 0,
     };
   }
 
@@ -619,7 +717,9 @@ export function createBudgetAccess(db) {
       return Number(db.prepare('DELETE FROM bot_budgets WHERE bot_id = ?').run(String(botId)).changes ?? 0) > 0;
     },
     listBotBudgets: () => db.prepare('SELECT * FROM bot_budgets ORDER BY bot_id ASC').all().map(mapBudgetRow),
-    upsertBotUsageDaily, listBotUsageDaily, sumBotUsageForDay,
+    upsertBotUsageDaily, recordBotUsageEventAtomic,
+    getBotUsageEvent: (/** @type {any} */ usageEventId) => mapUsageEventRow(selectUsageEvent.get(trimStr(usageEventId))),
+    listBotUsageDaily, sumBotUsageForDay,
   };
 }
 

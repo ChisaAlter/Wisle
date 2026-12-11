@@ -471,11 +471,12 @@ nodeTest('DshManager sets DSHD_SCHEDULE_ENABLED=1 by default and omits when disa
   assert.equal(envDisabledPlugin.DSHD_SCHEDULE_ENABLED, undefined);
 });
 
-nodeTest('Proactive empty shell is removed while projectEnvironment githubToken stays intact', () => {
+nodeTest('Proactive empty shell is removed while app-ready githubToken stays intact', () => {
   assert.equal(fs.existsSync(path.join(ROOT, 'src', 'main', 'proactive')), false);
   const mainIndex = fs.readFileSync(path.join(ROOT, 'src', 'main', 'index.js'), 'utf8');
   assert.doesNotMatch(mainIndex, /proactive/i);
-  assert.match(mainIndex, /githubToken/);
+  const appReady = fs.readFileSync(path.join(ROOT, 'src', 'main', 'app-ready.js'), 'utf8');
+  assert.match(appReady, /githubToken/);
   const contract = fs.readFileSync(path.join(ROOT, 'src', 'shared', 'ipc-contract.js'), 'utf8');
   assert.doesNotMatch(contract, /proactive/i);
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'index.js'), 'utf8');
