@@ -207,6 +207,12 @@ function harnessApi(renderer, remoteFeature) {
     readFile: invoke(renderer, 'shell:read-file'),
     readFileMedia: invoke(renderer, 'shell:read-file-media'),
     writeFile: invoke(renderer, 'shell:write-file'),
+    createFile: invoke(renderer, 'shell:create-file'),
+    createDir: invoke(renderer, 'shell:create-dir'),
+    renamePath: invoke(renderer, 'shell:rename-path'),
+    deleteToTrash: invoke(renderer, 'shell:delete-to-trash'),
+    searchContent: invoke(renderer, 'shell:search-content'),
+    cancelSearch: invoke(renderer, 'shell:cancel-search'),
     listEditors: invoke(renderer, 'shell:list-editors'),
     openInEditor: invoke(renderer, 'shell:open-in-editor'),
     showItemInFolder: invoke(renderer, 'shell:show-item-in-folder'),
@@ -228,6 +234,7 @@ function harnessApi(renderer, remoteFeature) {
     ptyResize: invoke(renderer, 'shell:pty-resize'),
     ptyKill: invoke(renderer, 'shell:pty-kill'),
     onPtyData: subscribe(renderer, 'shell:pty-data'),
+    onPtyCommand: subscribe(renderer, 'shell:pty-command'),
     onPtyExit: subscribe(renderer, 'shell:pty-exit'),
     previewOpen: invoke(renderer, 'shell:preview-open'),
     previewWorkspaceFile: invoke(renderer, 'shell:preview-workspace-file'),
@@ -279,6 +286,7 @@ function harnessApi(renderer, remoteFeature) {
       listDevices: invoke(renderer, 'shell:cloud-list-devices'),
       revokeDevice: invoke(renderer, 'shell:cloud-revoke-device'),
       setTrustMode: invoke(renderer, 'shell:cloud-set-trust-mode'),
+      resetTrust: invoke(renderer, 'shell:cloud-reset-trust'),
       grantStanding: invoke(renderer, 'shell:cloud-grant-standing'),
       revokeStanding: invoke(renderer, 'shell:cloud-revoke-standing'),
       listSyncedCredentials: invoke(renderer, 'shell:cloud-credential-sync-list'),
@@ -588,6 +596,13 @@ if (role === 'harness' && isMainFrame) {
     pathFor: (/** @type {File} */ file) => {
       try { return webUtils.getPathForFile(file); } catch { return ''; }
     },
+  });
+  // Bidirectional locale bridge (upstream __DSH_LOCALE__ contract): lets the
+  // Web UI locale plugin bootstrap OS languages + saved preference and push
+  // live language switches back to native menus, tray, dialogs, and recovery.
+  contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
+    read: () => ipcRenderer.invoke('dsh-desktop:locale-bootstrap'),
+    onChange: (/** @type {string} */ locale) => { ipcRenderer.send('dsh-desktop:locale-changed', locale); },
   });
   // Unified documentElement attribute observer for native-theme + window-material bridges:
   // mirrors html[data-ds-theme-source] to nativeTheme and html[data-dsh-window-material] /

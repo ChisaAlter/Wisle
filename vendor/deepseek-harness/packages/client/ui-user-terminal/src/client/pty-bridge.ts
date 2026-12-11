@@ -3,7 +3,9 @@ import type { TerminalShellInjected } from './shell.ts'
 import type { TerminalSessionStoreHandle } from './stores.ts'
 import { forgetConptyDeviceAttributes } from './conpty-da.ts'
 
-type PtyStore = Pick<TerminalSessionStoreHandle, 'dispatchData' | 'dispatchExit'>
+type PtyStore = Pick<TerminalSessionStoreHandle, 'dispatchData' | 'dispatchExit'> & {
+  dispatchCommand?: TerminalSessionStoreHandle['dispatchCommand']
+}
 
 /**
  * Subscribe once to desktop PTY data/exit and fan out to the given stores.
@@ -27,7 +29,7 @@ type PtyStore = Pick<TerminalSessionStoreHandle, 'dispatchData' | 'dispatchExit'
  */
 export function bindPtyListeners(
   stores: readonly PtyStore[],
-  pty: Pick<TerminalShellInjected, 'onPtyData' | 'onPtyExit' | 'ptyAck'>,
+  pty: Pick<TerminalShellInjected, 'onPtyData' | 'onPtyExit' | 'ptyAck'> & Partial<Pick<TerminalShellInjected, 'onPtyCommand'>>,
 ): () => void {
   /** Highest sequence already acknowledged per PTY. */
   const acknowledged = new Map<string, number>()
@@ -71,6 +73,9 @@ export function bindPtyListeners(
     pending.set(payload.id, consumed)
     scheduleFlush()
   })
+  const offCommand = pty.onPtyCommand?.((payload) => {
+    for (const store of stores) store.dispatchCommand?.(payload)
+  })
   const offExit = pty.onPtyExit((payload) => {
     forgetConptyDeviceAttributes(payload.id)
     acknowledged.delete(payload.id)
@@ -80,6 +85,7 @@ export function bindPtyListeners(
   return () => {
     disposed = true
     offData()
+    offCommand?.()
     offExit()
   }
 }

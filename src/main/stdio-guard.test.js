@@ -106,3 +106,64 @@ test('isBrokenPipeStreamError covers stdio codes only', () => {
   assert.equal(isBrokenPipeStreamError(errWith('ENOSPC', 'write')), false);
   assert.equal(isBrokenPipeStreamError(undefined), false);
 });
+
+test('handleUncaughtException routes pre-UI errors to onFatalStartup and keeps post-UI errors stay-alive', () => {
+  let startupPhase = true;
+  const logs = [];
+  const reported = [];
+  const fatal = [];
+  const deps = {
+    log: (message) => logs.push(message),
+    report: (err) => reported.push(err),
+    isStartupPhase: () => startupPhase,
+    onFatalStartup: (err) => fatal.push(err),
+  };
+
+  const preUiErr = new Error('pre-UI mkdir failure');
+  assert.equal(handleUncaughtException(preUiErr, deps), 'fatal-startup');
+  assert.deepEqual(fatal, [preUiErr]);
+  assert.deepEqual(reported, []);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /pre-UI mkdir failure/);
+
+  startupPhase = false;
+  const postUiErr = new Error('post-UI runtime error');
+  assert.equal(handleUncaughtException(postUiErr, deps), 'reported');
+  assert.deepEqual(fatal, [preUiErr]);
+  assert.deepEqual(reported, [postUiErr]);
+  assert.equal(logs.length, 2);
+  assert.match(logs[1], /post-UI runtime error/);
+});
+
+test('handleUncaughtException still swallows EPIPE write errors during startup phase', () => {
+  const logs = [];
+  let fatalCalls = 0;
+  let reportCalls = 0;
+  const outcome = handleUncaughtException(errWith('EPIPE', 'write'), {
+    log: (message) => logs.push(message),
+    report: () => { reportCalls += 1; },
+    isStartupPhase: () => true,
+    onFatalStartup: () => { fatalCalls += 1; },
+  });
+  assert.equal(outcome, 'swallowed');
+  assert.equal(fatalCalls, 0);
+  assert.equal(reportCalls, 0);
+  assert.equal(logs.length, 1);
+});
+
+test('handleUncaughtException isolates throwing or rejecting startup hooks', async () => {
+  const boom = new Error('startup boom');
+  assert.equal(handleUncaughtException(boom, {
+    isStartupPhase: () => true,
+    onFatalStartup: () => { throw new Error('fatal hook threw'); },
+  }), 'fatal-startup');
+  assert.equal(handleUncaughtException(boom, {
+    isStartupPhase: () => true,
+    onFatalStartup: () => Promise.reject(new Error('fatal hook rejected')),
+  }), 'fatal-startup');
+  assert.equal(handleUncaughtException(boom, {
+    isStartupPhase: () => { throw new Error('predicate failed'); },
+    onFatalStartup: () => { throw new Error('must not run'); },
+  }), 'reported');
+  await new Promise((resolve) => setImmediate(resolve));
+});
