@@ -459,13 +459,16 @@ function makeBench(options = {}) {
     return err(404, `unhandled:${method}:${pathname}`)
   }
 
+  const activeEventSource = options.disableEventSource ? undefined : FakeEventSource
+  dom.window.EventSource = activeEventSource
+
   for (const [k, v] of Object.entries({
     window: dom.window,
     document: dom.window.document,
     navigator: dom.window.navigator,
     IS_REACT_ACT_ENVIRONMENT: true,
     ResizeObserver: FakeResizeObserver,
-    EventSource: FakeEventSource,
+    EventSource: activeEventSource,
     fetch: fakeFetch,
   })) {
     Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v })
@@ -483,7 +486,7 @@ function makeBench(options = {}) {
     globalThis,
     console,
     URL,
-    EventSource: FakeEventSource,
+    EventSource: activeEventSource,
     ResizeObserver: FakeResizeObserver,
     fetch: fakeFetch,
     setTimeout,
@@ -1514,6 +1517,319 @@ test('settings modal uses forwardRef SettingsSelect, inline header close, Settin
     assert.ok(b.apiCalls.some((c) => c.method === 'PATCH' && c.body?.name === 'Alpha Renamed'))
     assert.equal(b.container.querySelector('[data-settings-dirty-bar="true"]'), null)
   } finally {
+    await b.cleanup()
+  }
+})
+
+test('initial project load failure shows persistent error state instead of onboarding hero and recovers on Retry', async () => {
+  let shouldFail = true
+  let releasePending = null
+  let holdPending = true
+  const b = makeBench({
+    onApi: async ({ method, pathname }) => {
+      if (method === 'GET' && pathname === '/projects') {
+        if (holdPending) {
+          await new Promise((resolve) => { releasePending = resolve })
+        }
+        if (shouldFail) {
+          return { status: 503, body: { error: 'backend_down' } }
+        }
+      }
+      return null
+    },
+  })
+  try {
+    // Mount while /projects fetch is pending -> shows loading state, never empty hero
+    await b.mountPage()
+    assert.ok(b.container.querySelector('[data-projects-loading="true"]'), 'must show loading state while initial fetch is pending')
+    assert.equal(b.container.querySelector('[data-projects-empty="true"]'), null, 'must not show onboarding hero while loading')
+
+    // Release pending request with 503 failure -> shows persistent error panel, never onboarding hero
+    holdPending = false
+    await act(async () => {
+      releasePending()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+
+    const errPanel = b.container.querySelector('[data-projects-error="true"]')
+    assert.ok(errPanel, 'must render persistent error panel on initial load failure')
+    assert.equal(b.container.querySelector('[data-projects-empty="true"]'), null, 'must not render onboarding hero on error')
+    assert.match(errPanel.textContent, /无法加载项目列表/)
+
+    // Clicking Retry after backend recovers transitions into workspace
+    shouldFail = false
+    const retryBtn = [...errPanel.querySelectorAll('button')].find((el) => el.textContent.includes('重试'))
+    assert.ok(retryBtn, 'error panel must provide a Retry button')
+    await act(async () => {
+      retryBtn.click()
+      await new Promise((r) => setTimeout(r, 40))
+    })
+    assert.equal(b.container.querySelector('[data-projects-error="true"]'), null)
+    assert.ok(b.container.querySelector('[data-projects-topbar="true"]'), 'must open workspace after Retry succeeds')
+  } finally {
+    await b.cleanup()
+  }
+
+  // Also verify Retry -> empty onboarding view when backend returns 0 projects
+  let failEmpty = true
+  const bEmpty = makeBench({
+    projects: [],
+    onApi: ({ method, pathname }) => {
+      if (method === 'GET' && pathname === '/projects' && failEmpty) {
+        return { status: 500, body: { error: 'upstream_timeout' } }
+      }
+      return null
+    },
+  })
+  try {
+    await bEmpty.mountPage()
+    assert.ok(bEmpty.container.querySelector('[data-projects-error="true"]'))
+    assert.equal(bEmpty.container.querySelector('[data-projects-empty="true"]'), null)
+
+    failEmpty = false
+    const retryBtn = [...bEmpty.container.querySelectorAll('[data-projects-error="true"] button')].find((el) => el.textContent.includes('重试'))
+    assert.ok(retryBtn)
+    await act(async () => {
+      retryBtn.click()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    assert.equal(bEmpty.container.querySelector('[data-projects-error="true"]'), null)
+    assert.ok(bEmpty.container.querySelector('[data-projects-empty="true"]'), 'must render onboarding hero once loadState is ready with 0 projects')
+  } finally {
+    await bEmpty.cleanup()
+  }
+})
+
+test('SSE disconnected and unavailable states display degraded status banner with manual refresh and clear on reconnect', async () => {
+  const b = makeBench()
+  try {
+    await b.mountPage()
+    assert.equal(b.container.querySelector('[data-projects-sse-status]'), null, 'no SSE warning while connecting/connected')
+
+    // Emit SSE error -> disconnected indicator with manual Refresh button
+    await act(async () => { b.eventSources[0].fail() })
+    const banner = b.container.querySelector('[data-projects-sse-status="disconnected"]')
+    assert.ok(banner, 'must display disconnected SSE indicator')
+    const refreshBtn = [...banner.querySelectorAll('button')].find((el) => el.textContent.includes('手动刷新'))
+    assert.ok(refreshBtn, 'SSE indicator must include a manual Refresh button')
+
+    // Clicking manual Refresh issues a fresh GET /projects request
+    const beforeCount = b.apiCalls.filter((c) => c.method === 'GET' && c.pathname === '/projects').length
+    await act(async () => {
+      refreshBtn.click()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    const afterCount = b.apiCalls.filter((c) => c.method === 'GET' && c.pathname === '/projects').length
+    assert.ok(afterCount > beforeCount, 'manual Refresh button must trigger refresh')
+
+    // Wait for reconnect and emit open -> banner clears automatically
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)) })
+    assert.equal(b.eventSources.length, 2)
+    await act(async () => {
+      b.eventSources[1].emit('open', {})
+      await new Promise((r) => setTimeout(r, 120))
+    })
+    assert.equal(b.container.querySelector('[data-projects-sse-status]'), null, 'SSE warning must clear after reconnect succeeds')
+  } finally {
+    await b.cleanup()
+  }
+
+  // Unavailable EventSource -> shows unavailable status banner immediately
+  const bNoSse = makeBench({ disableEventSource: true })
+  try {
+    await bNoSse.mountPage()
+    const unavailableBanner = bNoSse.container.querySelector('[data-projects-sse-status="unavailable"]')
+    assert.ok(unavailableBanner, 'must display unavailable SSE indicator when EventSource is absent')
+    assert.ok([...unavailableBanner.querySelectorAll('button')].some((el) => el.textContent.includes('手动刷新')))
+  } finally {
+    await bNoSse.cleanup()
+  }
+})
+
+test('background scheduleRefresh failure preserves loaded data, shows stale-data banner with Retry, and clears on recovery', async () => {
+  let failList = false
+  let failDetail = false
+  const b = makeBench({
+    onApi: ({ method, pathname }) => {
+      if (method === 'GET' && pathname === '/projects' && failList) {
+        return { status: 500, body: { error: 'list_refresh_failed' } }
+      }
+      if (method === 'GET' && pathname === '/projects/p-11111111' && failDetail) {
+        return { status: 500, body: { error: 'detail_refresh_failed' } }
+      }
+      return null
+    },
+  })
+  try {
+    await b.mountPage()
+    assert.ok(b.container.querySelector('[data-projects-topbar="true"]'))
+    assert.match(b.container.textContent, /Alpha Project/)
+
+    // 1) Background loadProjects failure inside scheduleRefresh
+    failList = true
+    await act(async () => {
+      b.eventSources[0].emit('open', {})
+      b.eventSources[0].emit('update', { type: 'project:updated', projectId: 'p-11111111', ts: Date.now() })
+      await new Promise((r) => setTimeout(r, 140))
+    })
+    const staleBanner1 = b.container.querySelector('[data-projects-refresh-error="true"]')
+    assert.ok(staleBanner1, 'must show stale-data banner when background loadProjects fails')
+    assert.match(b.container.textContent, /Alpha Project/, 'must preserve existing project data')
+
+    // Recover by clicking Retry
+    failList = false
+    const retryBtn1 = [...staleBanner1.querySelectorAll('button')].find((el) => el.textContent.includes('重试'))
+    assert.ok(retryBtn1)
+    await act(async () => {
+      retryBtn1.click()
+      await new Promise((r) => setTimeout(r, 40))
+    })
+    assert.equal(b.container.querySelector('[data-projects-refresh-error="true"]'), null, 'stale-data banner must clear after successful retry')
+
+    // 2) Background loadDetail failure inside scheduleRefresh
+    failDetail = true
+    await act(async () => {
+      b.eventSources[0].emit('update', { type: 'task:updated', projectId: 'p-11111111', ts: Date.now() })
+      await new Promise((r) => setTimeout(r, 140))
+    })
+    const staleBanner2 = b.container.querySelector('[data-projects-refresh-error="true"]')
+    assert.ok(staleBanner2, 'must show stale-data banner when background loadDetail fails')
+    assert.match(b.container.textContent, /Implement SSE backend/, 'must preserve existing task detail data')
+
+    // Recover on next successful SSE refresh
+    failDetail = false
+    await act(async () => {
+      b.eventSources[0].emit('update', { type: 'task:updated', projectId: 'p-11111111', ts: Date.now() })
+      await new Promise((r) => setTimeout(r, 140))
+    })
+    assert.equal(b.container.querySelector('[data-projects-refresh-error="true"]'), null, 'stale-data banner must auto-clear on next successful refresh')
+  } finally {
+    await b.cleanup()
+  }
+})
+
+test('drawer resize injects PAGE_CSS once in document.head with zero style mutations during drag and rAF-throttles pointermove', async () => {
+  const b = makeBench({ containerWidth: 1200 })
+  try {
+    const rafQueue = []
+    b.dom.window.requestAnimationFrame = (cb) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    }
+    b.dom.window.cancelAnimationFrame = () => {}
+
+    await b.mountPage()
+    const headStyle = b.dom.window.document.head.querySelector('style#dsh-project-page-css')
+    assert.ok(headStyle, 'PAGE_CSS must be injected once into document.head')
+    assert.equal(b.container.querySelectorAll('style').length, 0, 'ProjectsPage must not render inline <style> inside container')
+
+    let styleMutations = 0
+    const origInnerHtml = Object.getOwnPropertyDescriptor(b.dom.window.Element.prototype, 'innerHTML')
+    const origTextContent = Object.getOwnPropertyDescriptor(b.dom.window.Node.prototype, 'textContent')
+    Object.defineProperty(headStyle, 'innerHTML', {
+      configurable: true,
+      get() { return origInnerHtml.get.call(this) },
+      set(v) { styleMutations += 1; origInnerHtml.set.call(this, v) },
+    })
+    Object.defineProperty(headStyle, 'textContent', {
+      configurable: true,
+      get() { return origTextContent.get.call(this) },
+      set(v) { styleMutations += 1; origTextContent.set.call(this, v) },
+    })
+
+    const sep = b.container.querySelector('[role="separator"]')
+    assert.ok(sep)
+
+    // Drag left by 60px across multiple pointermove events in the same frame
+    await act(async () => {
+      const down = new b.dom.window.MouseEvent('pointerdown', { clientX: 800, button: 0, bubbles: true })
+      sep.dispatchEvent(down)
+      b.dom.window.dispatchEvent(new b.dom.window.MouseEvent('pointermove', { clientX: 780, bubbles: true }))
+      b.dom.window.dispatchEvent(new b.dom.window.MouseEvent('pointermove', { clientX: 760, bubbles: true }))
+      b.dom.window.dispatchEvent(new b.dom.window.MouseEvent('pointermove', { clientX: 740, bubbles: true }))
+    })
+    assert.equal(rafQueue.length, 1, 'multiple pointermove events in one frame must coalesce into a single rAF callback')
+
+    await act(async () => {
+      const cb = rafQueue.shift()
+      cb(16)
+    })
+    await act(async () => {
+      b.dom.window.dispatchEvent(new b.dom.window.MouseEvent('pointerup', { clientX: 740, bubbles: true }))
+    })
+
+    assert.equal(styleMutations, 0, 'resizing drawer must not write innerHTML or textContent to PAGE_CSS <style>')
+    assert.equal(b.dom.window.document.head.querySelectorAll('style#dsh-project-page-css').length, 1, 'must not recreate PAGE_CSS <style> node')
+    assert.equal(b.dom.window.document.head.querySelector('style#dsh-project-page-css'), headStyle, 'must preserve exact <style> node identity')
+    assert.equal(Number(b.storage.get('projects.execWidth')), 400, 'final resized width must be persisted')
+
+    // Unmount via cleanup removes ref-counted <style> node from document.head
+    await b.cleanup()
+    assert.equal(headStyle.parentNode, null, 'ref-counted PAGE_CSS <style> must be removed on unmount')
+    return
+  } finally {
+    if (b.dom.window.document) await b.cleanup()
+  }
+})
+
+test('typing into TaskDiffPanel feedback input does not re-split diffText or re-render memoized diff block', async () => {
+  const diffPayload = '@@ -1,3 +1,5 @@\n-old line\n+new line\n context line'
+  const b = makeBench({
+    diffStore: {
+      't-run11111': {
+        available: true,
+        branch: 'project/t-run11111',
+        worktreePath: '/tmp/wt/t-run11111',
+        baseRef: 'main',
+        files: [{ path: 'lib/http.js', status: 'modified', additions: 1, deletions: 1 }],
+        diff: diffPayload,
+        truncated: false,
+      },
+    },
+  })
+  const origSplit = String.prototype.split
+  try {
+    await b.mountPage()
+    // Open task detail and switch to Diff tab
+    const taskCard = [...b.container.querySelectorAll('.pj-task-card')].find((el) => el.textContent.includes('Implement SSE backend'))
+    assert.ok(taskCard)
+    await act(async () => {
+      taskCard.click()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    const diffTab = [...b.container.querySelectorAll('[role="tab"]')].find((el) => el.textContent.includes('改动'))
+    assert.ok(diffTab)
+    await act(async () => {
+      diffTab.click()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+
+    const pre = b.container.querySelector('pre.pj-diff-pre[data-diff-code-block="true"]')
+    assert.ok(pre, 'memoized diff code block must render')
+    const initialSpans = [...pre.querySelectorAll('span.pj-diff-line')]
+    assert.equal(initialSpans.length, 4)
+
+    let diffSplitCalls = 0
+    String.prototype.split = function patchedSplit(sep, limit) {
+      if (String(this) === diffPayload && sep === '\n') diffSplitCalls += 1
+      return origSplit.call(this, sep, limit)
+    }
+
+    const feedbackInput = b.container.querySelector('input[aria-label="向此执行者发修改意见"]')
+    assert.ok(feedbackInput)
+    await act(async () => { setControlValue(b.dom, feedbackInput, 'Please rename helper') })
+    await act(async () => { setControlValue(b.dom, feedbackInput, 'Please rename helper and add test') })
+
+    assert.equal(diffSplitCalls, 0, 'typing in feedback input must not re-run diffText.split("\\n")')
+    const afterPre = b.container.querySelector('pre.pj-diff-pre[data-diff-code-block="true"]')
+    assert.equal(afterPre, pre, 'diff <pre> element must not be recreated while typing')
+    const afterSpans = [...afterPre.querySelectorAll('span.pj-diff-line')]
+    assert.equal(afterSpans.length, initialSpans.length)
+    for (let i = 0; i < initialSpans.length; i += 1) {
+      assert.equal(afterSpans[i], initialSpans[i], `diff line span ${i} must keep identical DOM node while typing`)
+    }
+  } finally {
+    String.prototype.split = origSplit
     await b.cleanup()
   }
 })
