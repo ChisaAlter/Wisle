@@ -110,6 +110,7 @@ export function createCloudStore(options = {}) {
   const docObj = options.documentObj !== undefined
     ? options.documentObj
     : (typeof globalThis !== 'undefined' ? /** @type {any} */ (globalThis).document || null : null);
+  /** @type {Record<string, any>} */
   let state = {
     ...createEmptyCloudState(),
     available: Boolean(bridge),

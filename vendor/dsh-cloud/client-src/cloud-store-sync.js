@@ -364,7 +364,9 @@ export function createCloudSyncController(ctx) {
     }
     lastProfileSyncAtMs = currentMs;
     const startCtx = authContextOf(getState());
-    const run = (async () => {
+    /** @type {Promise<Record<string, any>> | null} */
+    let run = null;
+    run = (async () => {
       try {
         const res = typeof bridge.syncProfile === 'function'
           ? await bridge.syncProfile()

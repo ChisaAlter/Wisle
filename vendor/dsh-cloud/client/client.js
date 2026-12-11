@@ -5326,7 +5326,8 @@ function createCloudSyncController(ctx) {
     }
     lastProfileSyncAtMs = currentMs;
     const startCtx = authContextOf(getState());
-    const run = (async () => {
+    let run = null;
+    run = (async () => {
       try {
         const res = typeof bridge.syncProfile === "function" ? await bridge.syncProfile() : await bridge.getState();
         if (isDisposed()) return { ok: false, error: "store disposed" };

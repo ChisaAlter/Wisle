@@ -70,11 +70,6 @@ function normalizeDeepSeekBalance(raw) {
   return null;
 }
 
-/**
- * Create a lightweight store observing the host's DeepSeek account plugin.
- * Safe no-op when `accountUi` or `remote.account` is absent (e.g. unit harnesses).
- * @param {{ ctx?: any }} [options]
- */
 function safeRead(getter) {
   try {
     return getter();
@@ -83,6 +78,11 @@ function safeRead(getter) {
   }
 }
 
+/**
+ * Create a lightweight store observing the host's DeepSeek account plugin.
+ * Safe no-op when `accountUi` or `remote.account` is absent (e.g. unit harnesses).
+ * @param {{ ctx?: any }} [options]
+ */
 export function createDeepSeekAccountStore(options = {}) {
   const ctx = options.ctx || null;
   const listeners = new Set();

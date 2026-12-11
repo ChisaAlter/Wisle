@@ -281,12 +281,6 @@ export function sameAuthContext(a, b, { checkSpace = true } = {}) {
   return true;
 }
 
-/**
- * Normalize optional subscription summary payload returned on billing account / redeem calls.
- * Returns `null` when absent so older servers remain fully backward compatible.
- * @param {unknown} raw
- * @returns {Record<string, any> | null}
- */
 function resolveSubscriptionDefaults(rec, planId) {
   const defaultPlanName = planId === 'max' ? 'Max' : (planId === 'pro' ? 'Pro' : 'Free');
   const allowedMachineSizes = Array.isArray(rec.allowedMachineSizes)
@@ -300,6 +294,12 @@ function resolveSubscriptionDefaults(rec, planId) {
   return { defaultPlanName, allowedMachineSizes, defaultMachineSize, defaultMaxCreds };
 }
 
+/**
+ * Normalize optional subscription summary payload returned on billing account / redeem calls.
+ * Returns `null` when absent so older servers remain fully backward compatible.
+ * @param {unknown} raw
+ * @returns {Record<string, any> | null}
+ */
 export function normalizeSubscriptionSummary(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const rec = /** @type {Record<string, any>} */ (raw);
@@ -726,12 +726,6 @@ function resetSignedOutFields(next) {
   next.targetDeviceId = '';
 }
 
-/**
- * Normalize partial state patches returned by `window.shell.cloud`.
- * @param {Record<string, any>} prev
- * @param {unknown} raw
- * @returns {Record<string, any>}
- */
 function resolveSessionExpiryPatch(prev, src, signedIn) {
   const sessionExpired = typeof src.sessionExpired === 'boolean'
     ? src.sessionExpired
@@ -745,6 +739,12 @@ function resolveSessionExpiryPatch(prev, src, signedIn) {
   return { sessionExpired, sessionExpiredReason, subscriptionSyncVersion };
 }
 
+/**
+ * Normalize partial state patches returned by `window.shell.cloud`.
+ * @param {Record<string, any>} prev
+ * @param {unknown} raw
+ * @returns {Record<string, any>}
+ */
 export function mergeCloudState(prev, raw) {
   if (!raw || typeof raw !== 'object') return prev;
   const src = /** @type {Record<string, any>} */ (raw);
