@@ -601,3 +601,37 @@ test('restore persists cleared job when a paused download loses or empties its .
     restarted.stop();
   }
 });
+
+test('runFull retries transient Windows rename locks after SHA-512 verification', async (t) => {
+  for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+    let attempts = 0;
+    const sleeps = [];
+    const fsProxy = Object.create(fs);
+    fsProxy.renameSync = (from, to) => {
+      if (String(from).endsWith('.part')) {
+        attempts += 1;
+        if (attempts <= 2) {
+          throw Object.assign(new Error(`${code}: transient antivirus lock`), { code });
+        }
+      }
+      return fs.renameSync(from, to);
+    };
+    const f = fixture(t, {
+      fs: fsProxy,
+      platform: 'win32',
+      sleep: async (ms) => { sleeps.push(ms); },
+    });
+    f.control.plan = { ok: false, reason: 'no-base' };
+    const center = f.make();
+    center.start();
+    await center.command('check');
+    const ready = await settle(center, ['ready', 'error']);
+    assert.equal(ready.phase, 'ready', `${code}: should reach ready after transient lock retries`);
+    assert.equal(attempts, 3, `${code}: should retry transient lock and succeed`);
+    assert.equal(sleeps.length, 2, `${code}: should use injected sleep seam`);
+    const finalPath = path.join(f.dir, 'updates', 'Wisle-Setup-0.3.13.exe');
+    assert.ok(fs.readFileSync(finalPath).equals(f.payload), `${code}: final installer bytes must match`);
+    assert.equal(fs.existsSync(`${finalPath}.part`), false, `${code}: .part file must be promoted`);
+    center.stop();
+  }
+});

@@ -49,8 +49,9 @@ import kotlinx.coroutines.withTimeout
 class MainActivity : ComponentActivity() {
     private val store by lazy { EncryptedDeviceStore(applicationContext) }
     private val webRtcFactory by lazy { AndroidWebRtcPeerFactory(applicationContext) }
+    private val attentionNotifier by lazy { AndroidAttentionNotifier(applicationContext) }
     private val vm: DshViewModel by viewModels {
-        DshVmFactory(this, intent?.extras, store, webRtcFactory, deferInitialStoreLoad = true)
+        DshVmFactory(this, intent?.extras, store, webRtcFactory, deferInitialStoreLoad = true, attentionNotifier = attentionNotifier)
     }
     private val interfacePreferences by lazy { MobilePreferences(applicationContext) }
     private val bootPrefs by lazy { applicationContext.getSharedPreferences("dsh_ui_boot", Context.MODE_PRIVATE) }
@@ -65,6 +66,9 @@ class MainActivity : ComponentActivity() {
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         vm.route = if (granted) Route.Scan else Route.Permission
     }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        // Permission denial is safe; in-app top-bar badge and approval inbox continue working.
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -74,13 +78,21 @@ class MainActivity : ComponentActivity() {
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networkCallback)
         val initialAction = if (savedInstanceState == null) intent?.action else null
         val initialData = if (savedInstanceState == null) intent?.dataString else null
+        val initialNotificationSessionId = intent?.getStringExtra(EXTRA_NOTIFICATION_SESSION_ID).orEmpty()
+        if (initialNotificationSessionId.isNotBlank()) {
+            intent?.removeExtra(EXTRA_NOTIFICATION_SESSION_ID)
+        }
         if (intent?.action == Intent.ACTION_VIEW) intent.data = null
+        requestNotificationPermissionIfNeeded()
         lifecycleScope.launch {
             val versionName = withContext(Dispatchers.IO) {
                 runCatching { packageManager.getPackageInfo(packageName, 0).versionName.orEmpty() }.getOrDefault("")
             }
             vm.desktop.setAppVersion(versionName)
             vm.loadDeferredInit(Dispatchers.IO)
+            if (initialNotificationSessionId.isNotBlank()) {
+                vm.openSessionFromNotification(initialNotificationSessionId)
+            }
             if (initialAction != null || initialData != null) {
                 vm.openPairingLink(initialAction, initialData)
             }
@@ -215,8 +227,18 @@ class MainActivity : ComponentActivity() {
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent); setIntent(intent)
+        val notificationSessionId = intent.getStringExtra(EXTRA_NOTIFICATION_SESSION_ID).orEmpty()
+        if (notificationSessionId.isNotBlank()) {
+            intent.removeExtra(EXTRA_NOTIFICATION_SESSION_ID)
+            vm.openSessionFromNotification(notificationSessionId)
+        }
         vm.openPairingLink(intent.action, intent.dataString)
         if (intent.action == Intent.ACTION_VIEW) intent.data = null
+    }
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        runCatching { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
     private fun requestScan() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) vm.route = Route.Scan
@@ -229,6 +251,7 @@ class DshVmFactory(
     private val store: EncryptedDeviceStore,
     private val webRtcPeerFactory: WebRtcPeerFactory? = null,
     private val deferInitialStoreLoad: Boolean = false,
+    private val attentionNotifier: AttentionNotifier = NoOpAttentionNotifier,
 ) : AbstractSavedStateViewModelFactory(owner, defaultArgs) {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(key: String, modelClass: Class<T>, handle: SavedStateHandle): T =
@@ -237,5 +260,6 @@ class DshVmFactory(
             webRtcPeerFactory = webRtcPeerFactory,
             savedStateHandle = handle,
             deferInitialStoreLoad = deferInitialStoreLoad,
+            attentionNotifier = attentionNotifier,
         ) as T
 }
