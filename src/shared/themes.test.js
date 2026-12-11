@@ -6,6 +6,7 @@ const path = require('node:path');
 const {
   parseSimpleYaml,
   parseCordisPatchSections,
+  resolveNativeThemeSource,
   resolveTheme,
   officialShellBackground,
   usesOfficialShellChrome,
@@ -175,6 +176,29 @@ test('resolveTheme falls back to legacy settings.yaml when no profile patch exis
     const theme = resolveTheme({}, { systemDark: false });
     assert.equal(theme.scheme, 'dark');
     assert.equal(theme.id, 'deepseek');
+  } finally {
+    clearDesktopDshHome();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('resolveNativeThemeSource normalizes valid, missing, and invalid preferences', () => {
+  assert.equal(resolveNativeThemeSource({ harness: { preference: 'light' } }), 'light');
+  assert.equal(resolveNativeThemeSource({ harness: { preference: 'dark' } }), 'dark');
+  assert.equal(resolveNativeThemeSource({ harness: { preference: 'system' } }), 'system');
+  assert.equal(resolveNativeThemeSource({ harness: {} }), 'system');
+  assert.equal(resolveNativeThemeSource({ harness: { preference: 'sepia' } }), 'system');
+});
+
+test('resolveNativeThemeSource reads ui-theme preference from disk profile patch', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'));
+  const profileDir = path.join(home, 'profiles', 'web');
+  fs.mkdirSync(profileDir, { recursive: true });
+  fs.writeFileSync(path.join(profileDir, 'cordis.patch.yml'),
+    '- id: ui-theme\n  config:\n    preference: dark\n');
+  setDesktopDshHome(home);
+  try {
+    assert.equal(resolveNativeThemeSource(), 'dark');
   } finally {
     clearDesktopDshHome();
     fs.rmSync(home, { recursive: true, force: true });

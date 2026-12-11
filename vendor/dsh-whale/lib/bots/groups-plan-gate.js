@@ -3,6 +3,7 @@
  * cycle guards, Phase 2 summary) and group image/reply-mode normalization helpers.
  */
 import crypto from 'node:crypto';
+import { parseAndValidateVerifyCommand } from 'dsh-shared/verify-command';
 import {
   BOT_GROUP_LIMITS,
   BOT_WORKER_MAX_CONCURRENCY,
@@ -273,6 +274,21 @@ function extractJsonPlan(planText) {
   try { return JSON.parse(candidate); } catch { return null; }
 }
 
+/** @param {any} entry @param {any} target */
+function resolvePlanStepWorkerMeta(entry, target) {
+  const workerAgent = cleanStr(entry.workerAgent) || cleanStr(target?.defaultWorkerAgent) || null;
+  const workerRuntime = workerAgent ? 'acp' : 'native';
+  const workerLabel = cleanStr(entry.workerLabel) || workerAgent || 'Wisle Core';
+  const rawVerifyCmd = cleanStr(entry.verifyCmd);
+  const verifyCmd = rawVerifyCmd && parseAndValidateVerifyCommand(rawVerifyCmd).ok ? rawVerifyCmd : null;
+  return {
+    workerAgent,
+    workerRuntime,
+    workerLabel,
+    ...(verifyCmd ? { verifyCmd } : {}),
+  };
+}
+
 /** @param {any} entry @param {number} index @param {Array<any>} memberBots @param {string} coordinatorBotId */
 function mapParsedPlanStep(entry, index, memberBots, coordinatorBotId) {
   const fallbackId = `step-${index + 1}`;
@@ -295,9 +311,12 @@ function mapParsedPlanStep(entry, index, memberBots, coordinatorBotId) {
     botId,
     botName: target ? target.name : rawTarget,
     task,
+    ...resolvePlanStepWorkerMeta(entry, target),
     depth: Number.isInteger(entry.depth) ? entry.depth : 1,
     dependsOn: Array.isArray(entry.dependsOn) ? [...new Set(entry.dependsOn.map(cleanStr).filter(Boolean))] : [],
     status: 'pending',
+    verifyStatus: null,
+    verifyExitCode: null,
     reply: null,
     error: null,
   };
@@ -312,18 +331,26 @@ function parseCoordinatorPlanSteps(planText, allMemberBots, coordinatorBotId) {
   }
   const nonCoords = allMemberBots.filter((b) => b.id !== coordinatorBotId && !b.paused);
   const targets = nonCoords.length > 0 ? nonCoords : allMemberBots.filter((b) => !b.paused);
-  return targets.map((bot, idx) => ({
-    stepId: `step-${idx + 1}`,
-    fromBotId: bot.id === coordinatorBotId ? null : coordinatorBotId,
-    botId: bot.id,
-    botName: bot.name,
-    task: planText || 'Execute your part of the coordinator plan.',
-    depth: 1,
-    dependsOn: [],
-    status: 'pending',
-    reply: null,
-    error: null,
-  }));
+  return targets.map((bot, idx) => {
+    const workerAgent = cleanStr(bot.defaultWorkerAgent) || null;
+    return {
+      stepId: `step-${idx + 1}`,
+      fromBotId: bot.id === coordinatorBotId ? null : coordinatorBotId,
+      botId: bot.id,
+      botName: bot.name,
+      task: planText || 'Execute your part of the coordinator plan.',
+      workerAgent,
+      workerRuntime: workerAgent ? 'acp' : 'native',
+      workerLabel: workerAgent || 'Wisle Core',
+      depth: 1,
+      dependsOn: [],
+      status: 'pending',
+      verifyStatus: null,
+      verifyExitCode: null,
+      reply: null,
+      error: null,
+    };
+  });
 }
 
 /** @param {any} deps */
@@ -543,10 +570,12 @@ export function createCoordinatorPlanGate({
       const operationId = buildPlanStepOperationId(groupId, messageId, planRevision, step.stepId);
       const stepKey = buildPlanStepKey(planRevision, step.stepId);
       const preSid = cleanStr(rawGroup.memberSessionIds?.[memberSessionKey(bot.id, threadId)]) || null;
+      const workerMeta = resolvePlanStepWorkerMeta(step, bot);
       const entry = {
         stepId: step.stepId, stepKey, planRevision, fromBotId: step.fromBotId,
         botId: bot.id, botName: bot.name, task: step.task, depth: step.depth, dependsOn: step.dependsOn,
-        operationId, sessionId: preSid, status: 'pending', reply: null, error: null,
+        ...workerMeta,
+        operationId, sessionId: preSid, status: 'pending', verifyStatus: null, verifyExitCode: null, reply: null, error: null,
       };
       activeSteps.push(entry);
       if (!existingTurnOps.has(operationId)) {
