@@ -57,6 +57,7 @@ internal val settingsSections = listOf(
     SettingsSection("mcp", "MCP 服务器", "连接状态、OAuth 授权、工具、添加与测试", NativeGlyph.Plug, "模型与扩展"),
     SettingsSection("skills", "技能", "本地技能管理与在线技能库搜索安装", NativeGlyph.Spark, "模型与扩展"),
     SettingsSection("plugins", "插件", "插件包安装与启用、运行状态", NativeGlyph.Puzzle, "模型与扩展"),
+    SettingsSection("automation", "自动化", "定时任务与自主循环、日志查看与启停控制", NativeGlyph.Spark, "模型与扩展"),
     SettingsSection("settings", "电脑全部设置", "查看并修改电脑端全部高级命名空间与凭据", NativeGlyph.Settings, "模型与扩展"),
     SettingsSection("archived", "归档会话", "查看、恢复和删除电脑上的归档对话", NativeGlyph.Archive, "数据与用量"),
     SettingsSection("usage", "当前会话用量", "输入、输出、缓存命中率与 token 统计", NativeGlyph.Chart, "数据与用量"),
@@ -64,7 +65,7 @@ internal val settingsSections = listOf(
 )
 
 private val SETTINGS_GROUP_ORDER = listOf("连接与账号", "偏好与交互", "模型与扩展", "数据与用量", "关于")
-private val DESKTOP_DELEGATED_SECTIONS = setOf("account", "settings", "mcp", "skills", "plugins")
+private val DESKTOP_DELEGATED_SECTIONS = setOf("account", "settings", "mcp", "skills", "plugins", "automation")
 private val HOST_BACKED_SETTINGS_SECTIONS = setOf("conversation", "models", "providers", "presets")
 
 /** A compact navigation list becomes focused settings pages on a portrait phone. */

@@ -489,6 +489,15 @@ class DshViewModel(
             invoke
         }, onConfigChanged = {
             onDesktopConfigChanged()
+        }, sessionRpc = { type, payload ->
+            check(!chat.offline && !chat.loading && catalogReady) { "连接已断开或正在同步，请恢复后重试" }
+            (client ?: error("请先连接电脑")).sessionRpc(type, payload)
+        }, sendSessionMessage = { message ->
+            client?.sendSessionMessage(message)
+        }, sendBinaryFrame = { frame ->
+            client?.sendBinaryFrame(frame)
+        }, registerTerminalFrameListener = { listener ->
+            client?.addTerminalFrameListener(listener) ?: {}
         })
     internal fun openDesktop(section: String, initialPath: String = "", returnTo: String = "") {
         desktopReturnPanel = returnTo
@@ -1904,6 +1913,8 @@ class DshViewModel(
                         } else if (restorePanel == "desktop") {
                             desktop.open(desktop.state.section.ifBlank { "account" }, desktop.state.path)
                         }
+                    } else if (panel == "desktop" && desktop.state.section == "terminal") {
+                        desktop.resubscribeActiveTerminal()
                     }
                     reconnectEnabled = true
                     startPoll()

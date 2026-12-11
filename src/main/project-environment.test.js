@@ -640,6 +640,72 @@ test('changeScope invokes repositoryAt once and snapshot invokes git status once
   assert.equal(sourceSnap.dirty, false);
 });
 
+test('publish-pr validates repository, branch existence, delegates to publishBranchPr, and rejects non-Git or missing branches', async t => {
+  const { source, home, git, authority } = await fixture(t, true);
+  await git(source, ['checkout', '-b', 'dsh/project-demo/integration']);
+  fs.writeFileSync(path.join(source, 'feature.txt'), 'staged change\n');
+  await git(source, ['add', 'feature.txt']);
+  await git(source, ['commit', '-m', 'stage task']);
+  await git(source, ['checkout', 'main']);
+
+  const calls = [];
+  const environment = createProjectEnvironment({
+    home,
+    authority,
+    publishBranchPr: async (repoRoot, input) => {
+      calls.push({ repoRoot, input });
+      return {
+        ok: true,
+        existing: false,
+        url: 'https://github.com/example/repo/pull/42',
+        number: 42,
+        title: input.title,
+        branch: input.branch,
+        base: input.base,
+        headSha: 'abc1234',
+      };
+    },
+  });
+
+  const res = await environment.dispatch({
+    action: 'publish-pr',
+    workingDirectory: source,
+    branch: 'dsh/project-demo/integration',
+    baseBranch: 'main',
+    title: 'Project Integration PR',
+    body: 'Staged tasks',
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.url, 'https://github.com/example/repo/pull/42');
+  assert.equal(res.number, 42);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].input.branch, 'dsh/project-demo/integration');
+  assert.equal(calls[0].input.baseBranch, 'main');
+  assert.equal(calls[0].input.title, 'Project Integration PR');
+
+  // Non-existent branch is rejected cleanly before invoking publishBranchPr
+  const missingBranch = await environment.dispatch({
+    action: 'publish-pr',
+    workingDirectory: source,
+    branch: 'dsh/project-demo/does-not-exist',
+    baseBranch: 'main',
+  });
+  assert.equal(missingBranch.ok, false);
+  assert.match(missingBranch.error, /不存在/);
+  assert.equal(calls.length, 1);
+
+  // Non-Git workspace is rejected cleanly
+  const nonGit = await fixture(t, false);
+  const nonGitRes = await nonGit.environment.dispatch({
+    action: 'publish-pr',
+    workingDirectory: nonGit.source,
+    branch: 'dsh/project-demo/integration',
+    baseBranch: 'main',
+  });
+  assert.equal(nonGitRes.ok, false);
+  assert.match(nonGitRes.error, /Git/);
+});
+
 test('open-path blocks executable, script, shortcut, and macOS bundle targets while keeping resolve-path and ordinary directories working', async t => {
   const { source, home, authority } = await fixture(t, false);
   const projectId = 'exec-guard-project';
