@@ -44,33 +44,64 @@ async function closePortForwardEntry(entry) {
   });
 }
 
+/** @param {Record<string, any> | undefined} request */
+function defaultNormalizeSpaceId(request) {
+  return request && typeof request.spaceId === 'string' && request.spaceId.trim() ? request.spaceId.trim() : null;
+}
+
+/** @param {Record<string, any> | undefined} request */
+function defaultNormalizePartitionKey(request) {
+  return request && typeof request.partitionKey === 'string' && request.partitionKey.trim()
+    ? request.partitionKey.trim()
+    : null;
+}
+
+/** @param {{ spaceId: string | null, partitionKey?: string | null }} record @param {Record<string, any> | undefined} request */
+function defaultMatchesPartition(record, request) {
+  if (record.spaceId !== defaultNormalizeSpaceId(request)) return false;
+  const reqPart = defaultNormalizePartitionKey(request);
+  if (record.partitionKey || reqPart) {
+    return record.partitionKey === reqPart;
+  }
+  return true;
+}
+
 /**
  * Manage loopback TCP port forwards with tracked socket teardown and post-listen error handling.
  * @param {{
  *   createServerImpl?: typeof net.createServer,
  *   writeRedactedAudit: (entry: Record<string, any>) => void,
+ *   normalizeSpaceId?: (request: Record<string, any> | undefined) => string | null,
+ *   normalizePartitionKey?: (request: Record<string, any> | undefined) => string | null,
+ *   matchesPartition?: (record: { spaceId: string | null, partitionKey?: string | null }, request: Record<string, any> | undefined) => boolean,
  * }} options
  */
 function createPortForwardManager(options) {
   const createServerImpl = typeof options.createServerImpl === 'function' ? options.createServerImpl : net.createServer;
   const writeRedactedAudit = options.writeRedactedAudit;
+  const normalizeSpaceId = typeof options.normalizeSpaceId === 'function' ? options.normalizeSpaceId : defaultNormalizeSpaceId;
+  const normalizePartitionKey = typeof options.normalizePartitionKey === 'function' ? options.normalizePartitionKey : defaultNormalizePartitionKey;
+  const matchesPartition = typeof options.matchesPartition === 'function' ? options.matchesPartition : defaultMatchesPartition;
 
-  /** @type {Map<string, { forwardId: string, listenHost: '127.0.0.1', listenPort: number, targetPort: number, server: net.Server, activeSockets: Set<net.Socket> }>} */
+  /** @type {Map<string, { forwardId: string, spaceId: string | null, partitionKey: string | null, listenHost: '127.0.0.1', listenPort: number, targetPort: number, server: net.Server, activeSockets: Set<net.Socket> }>} */
   const portForwards = new Map();
 
-  function list() {
+  /** @param {Record<string, any>} [request] */
+  function list(request) {
     return {
-      forwards: Array.from(portForwards.values()).map(({ forwardId, listenHost, listenPort, targetPort }) => ({
-        forwardId,
-        listenHost,
-        listenPort,
-        targetPort,
-      })),
+      forwards: Array.from(portForwards.values())
+        .filter((entry) => matchesPartition(entry, request))
+        .map(({ forwardId, listenHost, listenPort, targetPort }) => ({
+          forwardId,
+          listenHost,
+          listenPort,
+          targetPort,
+        })),
     };
   }
 
-  /** @param {Record<string, any>} params */
-  async function start(params) {
+  /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
+  async function start(params, request) {
     const targetPort = Number(params.targetPort);
     if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
       throw createCloudError('VALIDATION_ERROR', 'targetPort must be an integer between 1 and 65535');
@@ -118,6 +149,8 @@ function createPortForwardManager(options) {
     const forwardId = `fwd_${crypto.randomUUID().slice(0, 12)}`;
     const entry = {
       forwardId,
+      spaceId: normalizeSpaceId(request),
+      partitionKey: normalizePartitionKey(request),
       listenHost: /** @type {'127.0.0.1'} */ ('127.0.0.1'),
       listenPort: addr.port,
       targetPort,
@@ -129,6 +162,8 @@ function createPortForwardManager(options) {
       writeRedactedAudit({
         event: 'tunnel.port_forward.error',
         forwardId,
+        spaceId: entry.spaceId,
+        partitionKey: entry.partitionKey,
         listenPort: addr.port,
         targetPort,
         code: errorCodeOf(error),
@@ -142,11 +177,14 @@ function createPortForwardManager(options) {
     return { forwardId, listenHost: '127.0.0.1', listenPort: addr.port, targetPort };
   }
 
-  /** @param {Record<string, any>} params */
-  async function close(params) {
+  /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
+  async function close(params, request) {
     const forwardId = normalizeNonEmptyId(params.forwardId, 'forwardId', 128);
     const entry = portForwards.get(forwardId);
     if (!entry) throw createCloudError('PORT_FORWARD_NOT_FOUND', `Unknown forwardId: ${forwardId}`);
+    if (!matchesPartition(entry, request)) {
+      throw createCloudError('PORT_FORWARD_FORBIDDEN', `Port forward ${forwardId} is not accessible from this space`);
+    }
     portForwards.delete(forwardId);
     await closePortForwardEntry(entry);
     return { ok: true, forwardId };
