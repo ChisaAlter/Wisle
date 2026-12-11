@@ -393,10 +393,12 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
   const root = makeFixture(t, {
     'scripts/check-regression-guards.mjs': readFileSync(join(scriptsDir, 'check-regression-guards.mjs'), 'utf8'),
     'scripts/verify-md-links.mjs': readFileSync(join(scriptsDir, 'verify-md-links.mjs'), 'utf8'),
+    'scripts/lib/css-outline-guard.mjs': readFileSync(join(scriptsDir, 'lib/css-outline-guard.mjs'), 'utf8'),
     'scripts/lib/gate.mjs': readFileSync(join(scriptsDir, 'lib/gate.mjs'), 'utf8'),
     'scripts/lib/layer-boundary-cycles.mjs': readFileSync(join(scriptsDir, 'lib/layer-boundary-cycles.mjs'), 'utf8'),
     'scripts/lib/node-version.mjs': readFileSync(join(scriptsDir, 'lib/node-version.mjs'), 'utf8'),
     'scripts/lib/plugin-test-manifest.mjs': readFileSync(join(scriptsDir, 'lib/plugin-test-manifest.mjs'), 'utf8'),
+    'scripts/lib/vendor-fork-guards.mjs': readFileSync(join(scriptsDir, 'lib/vendor-fork-guards.mjs'), 'utf8'),
     '.nvmrc': '24.22.3\n',
     'package.json': '{"engines":{"node":"^24.22.3 || >=26.13.1"}}\n',
     'AGENTS.md': '# Wisle\n',
@@ -408,6 +410,52 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
     encoding: 'utf8',
   });
   assert.match(out, /check-regression-guards: ok/);
+});
+
+test('verifyVendorForks reads vendor/harness-upstream.json#npm, fails if missing, and validates NON_BEHAVIORAL_UPSTREAM_DIFFS', (t) => {
+  const okRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{"name":"dsh"}\n',
+    'vendor/harness-upstream.json': '{"repo":"r","ref":"v1","sha":"0000000000000000000000000000000000000000","npm":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+      "  NON_BEHAVIORAL_UPSTREAM_DIFFS: [{ file: 'pnpm-lock.yaml', reason: 'Lockfile' }],",
+      '  assertDesktopForks: (_root, npm) => {',
+      "    if (npm !== '0.2.3-alpha.2') throw new Error('wrong npm: ' + npm);",
+      '  },',
+      '  assertUpstreamDiffCoverage: () => ({ skipped: false, checked: 0 }),',
+      '};',
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(okRoot), []);
+
+  const missingNpmRoot = makeFixture(t, {
+    'vendor/deepseek-harness/package.json': '{"name":"dsh"}\n',
+    'vendor/harness-upstream.json': '{"repo":"r","ref":"v1","sha":"0000000000000000000000000000000000000000"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+      '  assertDesktopForks: () => {},',
+      '};',
+    ].join('\n'),
+  });
+  assert.match(collect(missingNpmRoot).join('\n'), /pin is missing npm/);
+
+  const badWaiverRoot = makeFixture(t, {
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'packages/a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'cordis.patch.yml', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', includes: ['marker'] }],",
+      "  NON_BEHAVIORAL_UPSTREAM_DIFFS: [{ file: 'pnpm-lock.yaml', reason: '' }],",
+      '};',
+    ].join('\n'),
+  });
+  assert.match(collect(badWaiverRoot).join('\n'), /must include a non-empty reason/);
 });
 
 test('bundled plugin test coverage guard rejects unmapped plugins and uncovered test files', (t) => {

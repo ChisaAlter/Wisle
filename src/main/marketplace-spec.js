@@ -5,6 +5,8 @@
  * Host `installPlugin` stays github-only; `#path:` and registry npm live only here.
  */
 
+const fs = require('fs');
+const path = require('path');
 const { isValidGithubSpec, isValidPackageName } = require('../host/install-dsh-plugin-client');
 
 /** Catalog `github:owner/repo#path:/<posix>` spec. Posix safety is checked separately. */
@@ -99,7 +101,9 @@ function isValidMarketplacePathSpec(spec, plugin) {
 }
 
 /**
- * Whether a mapped install spec may reach `dsh plugin add`.
+ * Whether a mapped install spec may reach `dsh plugin add` from a remote
+ * marketplace catalog. Always rejects `file:` and `link:` even when
+ * Developer mode is enabled.
  * @param {string} spec
  * @param {{ homepage?: string, npm?: string | null }} plugin
  * @returns {boolean}
@@ -124,6 +128,111 @@ function isAllowedMarketplaceSpec(spec, plugin) {
   return Boolean(plugin.npm) && spec === plugin.npm;
 }
 
+/**
+ * Check whether `candidate` is equal to or strictly inside `rootDir`.
+ * @param {string} rootDir
+ * @param {string} candidate
+ * @returns {boolean}
+ */
+function isWithinDirectory(rootDir, candidate) {
+  const rel = path.relative(rootDir, candidate);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/**
+ * Walk a local plugin directory (skipping `node_modules` and `.git`) and ensure
+ * no symlink escapes the chosen folder.
+ * @param {string} rootReal
+ * @param {string} currentDir
+ * @param {number} [depth]
+ * @returns {string | null} Escaping path if found, else null.
+ */
+function findEscapingSymlink(rootReal, currentDir, depth = 0) {
+  if (depth > 8) return null;
+  let entries;
+  try {
+    entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  for (const entry of entries) {
+    if (entry.name === 'node_modules' || entry.name === '.git') continue;
+    const full = path.join(currentDir, entry.name);
+    let lstat;
+    try {
+      lstat = fs.lstatSync(full);
+    } catch (error) {
+      if (error && /** @type {{ code?: string }} */ (error).code === 'ENOENT') continue;
+      return full;
+    }
+    if (lstat.isSymbolicLink()) {
+      let targetReal;
+      try {
+        targetReal = fs.realpathSync(full);
+      } catch {
+        return full;
+      }
+      if (!isWithinDirectory(rootReal, targetReal)) {
+        return full;
+      }
+    } else if (lstat.isDirectory()) {
+      const nested = findEscapingSymlink(rootReal, full, depth + 1);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+/**
+ * Validate a local directory path for Developer mode `link:` sideloading.
+ * Rejects path traversal, non-directories, missing `package.json`, and
+ * symlinks escaping the chosen folder.
+ * @param {string} inputPath - Raw filesystem path or `link:<path>` spec.
+ * @returns {{ ok: true, dir: string, spec: string } | { ok: false, error: string }}
+ */
+function validateLocalSideloadPath(inputPath) {
+  const raw = String(inputPath || '').trim();
+  const withoutScheme = raw.startsWith('link:') ? raw.slice('link:'.length).trim() : raw;
+  if (!withoutScheme || withoutScheme.includes('\0')) {
+    return { ok: false, error: '本地插件路径无效' };
+  }
+  const segments = withoutScheme.split(/[\\/]+/);
+  if (segments.includes('..')) {
+    return { ok: false, error: '本地插件路径不能包含目录穿越片段 (..)' };
+  }
+  if (!path.isAbsolute(withoutScheme)) {
+    return { ok: false, error: '本地插件路径必须是绝对路径' };
+  }
+  const resolved = path.resolve(withoutScheme);
+  let realRoot;
+  try {
+    realRoot = fs.realpathSync(resolved);
+    if (!fs.statSync(realRoot).isDirectory()) {
+      return { ok: false, error: '所选本地插件路径不是有效目录' };
+    }
+  } catch {
+    return { ok: false, error: '所选本地插件目录不存在或无法访问' };
+  }
+  const pkgPath = path.join(realRoot, 'package.json');
+  try {
+    const pkgReal = fs.realpathSync(pkgPath);
+    if (!isWithinDirectory(realRoot, pkgReal) || !fs.statSync(pkgReal).isFile()) {
+      return { ok: false, error: '本地插件 package.json 超出所选目录边界' };
+    }
+  } catch {
+    return { ok: false, error: '本地插件目录缺少有效的 package.json' };
+  }
+  const escaping = findEscapingSymlink(realRoot, realRoot);
+  if (escaping) {
+    return { ok: false, error: `检测到指向所选目录外部的符号链接：${path.relative(realRoot, escaping)}` };
+  }
+  return {
+    ok: true,
+    dir: realRoot,
+    spec: `link:${realRoot}`,
+  };
+}
+
 module.exports = {
   GITHUB_PATH_SPEC,
   parseGithubSpec,
@@ -131,4 +240,5 @@ module.exports = {
   ownerRepoMatches,
   isValidMarketplacePathSpec,
   isAllowedMarketplaceSpec,
+  validateLocalSideloadPath,
 };

@@ -18,14 +18,20 @@
 //     is mapped in scripts/lib/plugin-test-manifest.mjs (run by npm run test:plugins).
 import { join } from 'node:path';
 import { existsSync, readdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { repoRoot, fail, walk, rel, isMain, read } from './lib/gate.mjs';
 import { assertNodeVersion } from './lib/node-version.mjs';
 import { checkCrossLayerCyclesAndRatchet } from './lib/layer-boundary-cycles.mjs';
 import { getPluginTestManifestMap } from './lib/plugin-test-manifest.mjs';
+import { checkForkMarkers } from './lib/vendor-fork-guards.mjs';
+import {
+  stripCssComments,
+  findBareOutlineSuppressions,
+  extractHtmlStyleBlocks,
+} from './lib/css-outline-guard.mjs';
 import { resolveMarkdownTarget, splitMarkdownLink } from './verify-md-links.mjs';
 
-const localRequire = createRequire(import.meta.url);
+export { findBareOutlineSuppressions };
+
 const MAX_AGENTS_MD_BYTES = 512;
 const FORBIDDEN_GLOBAL_AGENT_FILES = [
   '.cursorrules',
@@ -50,7 +56,6 @@ const FOCUS_OUTLINE_EXTRA_PATHS = [
   'vendor/dsh-whale/src/client/styles/bots.css',
   'vendor/deepseek-harness/packages/client/ui-settings-models/src/client/OnboardingModal.module.css',
 ];
-const BARE_OUTLINE_SUPPRESSION_RE = /(?:^|[;\s])outline\s*:\s*(?:none|0(?:px)?)\b/i;
 const BOOT_VAR_ALLOWED = new Set([
   'src/renderer/boot.css',
   'src/renderer/boot-tokens.css',
@@ -188,170 +193,7 @@ function checkFeatureIndex(root, violations) {
   }
 }
 
-/**
- * @typedef {{ desktopPackages: number, compositionRows: number, forkMarkers: number, npmVersion: string }} ForkVerificationStats
- */
-
-/**
- * Determine whether `root` is the official desktop repository or a fork-guarded fixture
- * where missing vendor pin/tree/assertion artifacts must fail closed instead of skipping.
- * @param {string} root
- * @returns {boolean}
- */
-function isForkGuardRequired(root) {
-  if (
-    existsSync(join(root, 'src/shared/harness-desktop-forks.js'))
-    || existsSync(join(root, 'vendor/harness-upstream.json'))
-    || existsSync(join(root, 'vendor/deepseek-harness/package.json'))
-  ) {
-    return true;
-  }
-  const pkgPath = join(root, 'package.json');
-  if (!existsSync(pkgPath)) return false;
-  try {
-    const pkg = JSON.parse(read(pkgPath));
-    return pkg?.name === 'deepseek-harness-desktop';
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Load canonical pin reader from `src/shared/harness-upstream.js`.
- * @param {string} root
- * @returns {{ readPin: (rootDir: string) => { repo: string, ref: string, sha: string, npm: string } }}
- */
-function loadUpstreamPinModule(root) {
-  const rootModule = join(root, 'src/shared/harness-upstream.js');
-  if (existsSync(rootModule)) {
-    return localRequire(rootModule);
-  }
-  return localRequire('../src/shared/harness-upstream.js');
-}
-
-/**
- * @param {string} root
- * @param {any} mod
- * @param {string[]} violations
- * @returns {ForkVerificationStats | null}
- */
-function verifyVendorForks(root, mod, violations) {
-  const vendorRoot = join(root, 'vendor/deepseek-harness');
-  const vendorPkgPath = join(vendorRoot, 'package.json');
-  const upstreamMetaPath = join(root, 'vendor/harness-upstream.json');
-  let missingPrerequisite = false;
-  if (!existsSync(vendorPkgPath)) {
-    fail(violations, 'vendor/deepseek-harness/package.json', 'missing pinned vendor harness package.json; cannot skip fork verification');
-    missingPrerequisite = true;
-  }
-  if (!existsSync(upstreamMetaPath)) {
-    fail(violations, 'vendor/harness-upstream.json', 'missing vendor/harness-upstream.json pin; cannot skip fork verification');
-    missingPrerequisite = true;
-  }
-  if (typeof mod.assertDesktopForks !== 'function') {
-    fail(violations, 'src/shared/harness-desktop-forks.js', 'assertDesktopForks must be exported as a function');
-    missingPrerequisite = true;
-  }
-  if (missingPrerequisite) return null;
-
-  try {
-    const { readPin } = loadUpstreamPinModule(root);
-    const pin = readPin(root);
-    const npmVersion = pin.npm.trim();
-    const result = mod.assertDesktopForks(vendorRoot, npmVersion);
-    return {
-      desktopPackages: typeof result?.desktopPackages === 'number' ? result.desktopPackages : mod.DESKTOP_PACKAGES.length,
-      compositionRows: typeof result?.compositionRows === 'number' ? result.compositionRows : mod.COMPOSITION_ROWS.length,
-      forkMarkers: typeof result?.forkMarkers === 'number' ? result.forkMarkers : mod.FORK_FILE_MARKERS.length,
-      npmVersion,
-    };
-  } catch (error) {
-    fail(violations, 'src/shared/harness-desktop-forks.js', error instanceof Error ? error.message : String(error));
-    return null;
-  }
-}
-
-/**
- * @param {any[]} markers
- * @param {string[]} violations
- */
-function validateForkMarkerEntries(markers, violations) {
-  for (const entry of markers) {
-    if (!entry?.file || typeof entry.file !== 'string') {
-      fail(violations, 'src/shared/harness-desktop-forks.js', 'fork marker entry is missing a valid file path');
-      continue;
-    }
-    const lists = [
-      ['includes', entry.includes],
-      ['excludes', entry.excludes],
-    ];
-    let invalidList = false;
-    let tokenCount = 0;
-    for (const [field, value] of lists) {
-      if (value === undefined) continue;
-      if (!Array.isArray(value)) {
-        fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" ${field} must be an array`);
-        invalidList = true;
-        continue;
-      }
-      tokenCount += value.length;
-      for (const token of value) {
-        if (typeof token !== 'string' || token.length === 0) {
-          fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" contains an empty assertion string`);
-        }
-      }
-    }
-    if (!invalidList && tokenCount === 0) {
-      fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" must define at least one include or exclude token`);
-    }
-  }
-}
-
-/**
- * @param {string} root
- * @param {string[]} violations
- * @returns {ForkVerificationStats | null}
- */
-function checkForkMarkers(root, violations) {
-  const forksFile = join(root, 'src/shared/harness-desktop-forks.js');
-  if (!existsSync(forksFile)) {
-    if (isForkGuardRequired(root)) {
-      fail(violations, 'src/shared/harness-desktop-forks.js', 'missing harness-desktop-forks.js in fork-guarded repository');
-    }
-    return null;
-  }
-  let mod;
-  try {
-    mod = localRequire(forksFile);
-  } catch (error) {
-    fail(
-      violations,
-      'src/shared/harness-desktop-forks.js',
-      `failed to load harness-desktop-forks.js: ${error instanceof Error ? error.message : String(error)}`,
-    );
-    return null;
-  }
-  if (!mod || typeof mod !== 'object') {
-    fail(violations, 'src/shared/harness-desktop-forks.js', 'harness-desktop-forks.js must export an object');
-    return null;
-  }
-  let hasInvalidExport = false;
-  if (!Array.isArray(mod.DESKTOP_PACKAGES) || mod.DESKTOP_PACKAGES.length === 0) {
-    fail(violations, 'src/shared/harness-desktop-forks.js', 'DESKTOP_PACKAGES must not be empty');
-    hasInvalidExport = true;
-  }
-  if (!Array.isArray(mod.COMPOSITION_ROWS) || mod.COMPOSITION_ROWS.length === 0) {
-    fail(violations, 'src/shared/harness-desktop-forks.js', 'COMPOSITION_ROWS must not be empty');
-    hasInvalidExport = true;
-  }
-  if (!Array.isArray(mod.FORK_FILE_MARKERS) || mod.FORK_FILE_MARKERS.length === 0) {
-    fail(violations, 'src/shared/harness-desktop-forks.js', 'FORK_FILE_MARKERS must not be empty');
-    hasInvalidExport = true;
-  }
-  if (hasInvalidExport) return null;
-  validateForkMarkerEntries(mod.FORK_FILE_MARKERS, violations);
-  return verifyVendorForks(root, mod, violations);
-}
+/** @typedef {import('./lib/vendor-fork-guards.mjs').ForkVerificationStats} ForkVerificationStats */
 
 /** @param {string} r */
 function isIgnoredDesignAsset(r) {
@@ -362,170 +204,6 @@ function isIgnoredDesignAsset(r) {
     || r.startsWith('src/renderer/pet-live2d/ort/')
     || r === 'src/renderer/welcome/welcome.js'
     || r === 'src/renderer/pet-live2d/anime4k.js';
-}
-
-/** @param {string} text */
-function stripCssComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '');
-}
-
-/**
- * Split a comma-separated CSS selector list at top-level commas.
- * @param {string} selectorList
- * @returns {string[]}
- */
-function splitSelectors(selectorList) {
-  /** @type {string[]} */
-  const out = [];
-  let depth = 0;
-  let current = '';
-  for (const ch of selectorList) {
-    if (ch === '(' || ch === '[') depth += 1;
-    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
-    if (ch === ',' && depth === 0) {
-      const trimmed = current.trim();
-      if (trimmed) out.push(trimmed);
-      current = '';
-      continue;
-    }
-    current += ch;
-  }
-  const trimmed = current.trim();
-  if (trimmed) out.push(trimmed);
-  return out;
-}
-
-/**
- * Advance past a balanced `{ ... }` block starting immediately after `{`.
- * @param {string} css
- * @param {number} start
- * @returns {number}
- */
-function skipBalancedBraces(css, start) {
-  let pos = start;
-  let depth = 1;
-  while (pos < css.length && depth > 0) {
-    if (css[pos] === '{') depth += 1;
-    else if (css[pos] === '}') depth -= 1;
-    pos += 1;
-  }
-  return pos;
-}
-
-/**
- * Find the end of a CSS rule header at top-level `{`, `;`, or `}`.
- * @param {string} css
- * @param {number} start
- * @returns {number}
- */
-function findRuleHeaderEnd(css, start) {
-  let pos = start;
-  let paren = 0;
-  let bracket = 0;
-  while (pos < css.length) {
-    const ch = css[pos];
-    if (ch === '(') paren += 1;
-    else if (ch === ')') paren = Math.max(0, paren - 1);
-    else if (ch === '[') bracket += 1;
-    else if (ch === ']') bracket = Math.max(0, bracket - 1);
-    else if (paren === 0 && bracket === 0 && (ch === '{' || ch === ';' || ch === '}')) break;
-    pos += 1;
-  }
-  return pos;
-}
-
-const NESTED_AT_RULE_RE = /^@(?:media|supports|layer|container|scope|document)\b/i;
-
-/**
- * Extract leaf CSS rules `{ selector, body }` from a comment-stripped stylesheet.
- * @param {string} css
- * @returns {Array<{ selector: string, body: string }>}
- */
-function extractCssRules(css) {
-  /** @type {Array<{ selector: string, body: string }>} */
-  const rules = [];
-  const n = css.length;
-  /** @param {number} start */
-  function scanBlock(start) {
-    let pos = start;
-    while (pos < n) {
-      while (pos < n && /[\s;]/.test(css[pos])) pos += 1;
-      if (pos >= n || css[pos] === '}') return pos + 1;
-      const headerStart = pos;
-      pos = findRuleHeaderEnd(css, pos);
-      if (pos >= n) return pos;
-      if (css[pos] === ';') { pos += 1; continue; }
-      if (css[pos] === '}') return pos + 1;
-      const header = css.slice(headerStart, pos).trim();
-      pos += 1; // skip '{'
-      if (header.startsWith('@')) {
-        pos = NESTED_AT_RULE_RE.test(header) ? scanBlock(pos) : skipBalancedBraces(css, pos);
-        continue;
-      }
-      const bodyStart = pos;
-      pos = skipBalancedBraces(css, pos);
-      const body = css.slice(bodyStart, pos - 1);
-      if (header) rules.push({ selector: header, body });
-    }
-    return pos;
-  }
-  scanBlock(0);
-  return rules;
-}
-
-/**
- * Find bare `outline: none` / `outline: 0` declarations lacking a matching `:focus-visible` rule.
- * @param {string} cssText
- * @returns {string[]}
- */
-export function findBareOutlineSuppressions(cssText) {
-  const rules = extractCssRules(stripCssComments(cssText));
-  /** @type {Set<string>} */
-  const focusVisibleBases = new Set();
-  /** @type {Set<string>} */
-  const delegatedFocusVisibleBases = new Set();
-  for (const { selector, body } of rules) {
-    const suppresses = BARE_OUTLINE_SUPPRESSION_RE.test(body);
-    const hasVisualReplacement = /\b(?:box-shadow|stroke)\s*:/i.test(body);
-    if (suppresses && !hasVisualReplacement) continue;
-    for (const sel of splitSelectors(selector)) {
-      if (/:not\(\s*:focus-visible\s*\)/i.test(sel) || !/:focus-visible\b/i.test(sel)) continue;
-      for (const m of sel.matchAll(/:has\(\s*(?:[>+~]\s*)?([^(),]+?):focus-visible\b/gi)) {
-        const delegated = m[1].replace(/\s+/g, ' ').trim();
-        if (delegated) delegatedFocusVisibleBases.add(delegated);
-      }
-      const base = sel.replace(/:focus-visible\b/gi, '').replace(/\s+/g, ' ').trim();
-      if (base) focusVisibleBases.add(base);
-    }
-  }
-  /** @type {string[]} */
-  const issues = [];
-  for (const { selector, body } of rules) {
-    if (!BARE_OUTLINE_SUPPRESSION_RE.test(body)) continue;
-    const hasVisualReplacement = /\b(?:box-shadow|stroke)\s*:/i.test(body);
-    for (const sel of splitSelectors(selector)) {
-      if (/:not\(\s*:focus-visible\s*\)/i.test(sel) || /:focus-within\b/i.test(sel)) continue;
-      if (/:focus-visible\b/i.test(sel) && hasVisualReplacement) continue;
-      const base = sel.replace(/:focus\b/gi, '').replace(/\s+/g, ' ').trim();
-      const focusVisibleBase = sel.replace(/:focus(?:-visible)?\b/gi, '').replace(/\s+/g, ' ').trim();
-      if (focusVisibleBases.has(base) || delegatedFocusVisibleBases.has(focusVisibleBase)) continue;
-      issues.push(sel.replace(/\s+/g, ' '));
-    }
-  }
-  return issues;
-}
-
-/**
- * Extract inline `<style>...</style>` CSS content from an HTML document.
- * @param {string} html
- * @returns {string}
- */
-function extractHtmlStyleBlocks(html) {
-  let css = '';
-  for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
-    css += `${m[1]}\n`;
-  }
-  return css;
 }
 
 /**
