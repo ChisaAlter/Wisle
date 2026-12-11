@@ -475,7 +475,7 @@ test('SLSA provenance and signing workflows enforce read-only top-level permissi
 
   for (const [label, job] of [
     ['release.yml#publish', release.jobs.publish],
-    ['release-android.yml#android', android.jobs.android],
+    ['release-android.yml#publish', android.jobs.publish],
     ['cnb-mirror.yml#supplement-macos', mirror.jobs['supplement-macos']],
   ]) {
     assert.equal(job.permissions['id-token'], 'write', `${label} must grant id-token: write`)
@@ -486,6 +486,10 @@ test('SLSA provenance and signing workflows enforce read-only top-level permissi
     )
   }
   assert.equal(mirror.jobs.sync.permissions, undefined, 'cnb-mirror.yml#sync must remain read-only')
+  assert.equal(android.jobs['build-and-test'].permissions['id-token'], undefined, 'release-android.yml#build-and-test must not grant id-token')
+  assert.equal(android.jobs['build-and-test'].permissions.attestations, undefined, 'release-android.yml#build-and-test must not grant attestations')
+  assert.equal(android.jobs['sign-and-verify'].permissions['id-token'], undefined, 'release-android.yml#sign-and-verify must not grant id-token')
+  assert.equal(android.jobs['sign-and-verify'].permissions.attestations, undefined, 'release-android.yml#sign-and-verify must not grant attestations')
 
   assert.equal(ci.jobs.macos.env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
   const macSignStep = ci.jobs.macos.steps.find(s => s.id === 'mac_sign')

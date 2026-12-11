@@ -31,6 +31,8 @@
   --dsw-radius-panel: 28px;
   --dsw-radius-button-sm: 14px;
   --dsw-radius-button: 18px;
+  --dsw-target-size-min: 24px;
+  --dsw-target-size-touch: 44px;
   --dsw-alias-glass-opacity: 80%;
   --dsw-alias-bg-base: rgb(255, 255, 255);
   --dsw-alias-bg-layer-1: rgb(255, 255, 255);
