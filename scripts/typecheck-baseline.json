@@ -826,7 +826,6 @@
       },
       "TS7006": {
         "Parameter 'after' implicitly has an 'any' type.": 1,
-        "Parameter 'child' implicitly has an 'any' type.": 1,
         "Parameter 'choices' implicitly has an 'any' type.": 1,
         "Parameter 'count' implicitly has an 'any' type.": 1,
         "Parameter 'current' implicitly has an 'any' type.": 1,
@@ -841,9 +840,6 @@
         "Parameter 'provider' implicitly has an 'any' type.": 1,
         "Parameter 'reasoningEffort' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 3
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ 阅读与输入: Element[]; 会话用量: Element[]; 权限: Element[]; 模型: Element[]; 文件: Element[]; 外观: Element[]; 电脑外观: Element[]; 界面设置: Element[]; ... <n> more ...; 关于: Element[]; }'.": 1
       }
     },
     "mobile/web/app/sheets.js": {
@@ -1728,13 +1724,6 @@
       }
     },
     "mobile/web/ui/settings-hub.js": {
-      "TS2339": {
-        "Property 'accessMode' does not exist on type '{}'.": 1,
-        "Property 'channel' does not exist on type '{}'.": 1,
-        "Property 'gitLine' does not exist on type '{}'.": 1,
-        "Property 'scheme' does not exist on type '{}'.": 1,
-        "Property 'usage' does not exist on type '{}'.": 1
-      },
       "TS7006": {
         "Parameter 'origin' implicitly has an 'any' type.": 1,
         "Parameter 'pane' implicitly has an 'any' type.": 1,
@@ -8921,16 +8910,14 @@
         "Property 'checked' does not exist on type 'EventTarget'.": 1,
         "Property 'checked' does not exist on type 'HTMLElement'.": 1,
         "Property 'disabled' does not exist on type 'HTMLElement'.": 1,
-        "Property 'message' does not exist on type '{}'.": 1,
         "Property 'whaleUpdateCenter' does not exist on type 'Window & typeof globalThis'.": 2
       },
       "TS2531": {
         "Object is possibly 'null'.": 18
       },
       "TS7006": {
-        "Parameter 'arg' implicitly has an 'any' type.": 1,
         "Parameter 'bytes' implicitly has an 'any' type.": 1,
-        "Parameter 'id' implicitly has an 'any' type.": 3,
+        "Parameter 'id' implicitly has an 'any' type.": 2,
         "Parameter 'ms' implicitly has an 'any' type.": 1,
         "Parameter 'route' implicitly has an 'any' type.": 1,
         "Parameter 'seconds' implicitly has an 'any' type.": 1,
