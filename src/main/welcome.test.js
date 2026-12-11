@@ -50,3 +50,91 @@ test('locale resolution follows preference then OS languages', () => {
   assert.equal(resolveDesktopStartupLocale(null, ['de-DE', 'zh-TW']).id, 'de');
   assert.equal(resolveDesktopStartupLocale(null, ['ko-KR', 'ar-SA']).id, 'en');
 });
+
+async function withMockRpc(handlers, run) {
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const body = JSON.parse(String(init.body || '{}'));
+    calls.push({ url: String(input), method: body.method, args: body.payload?.args });
+    const handler = handlers[body.method];
+    if (!handler) throw new Error(`unexpected RPC method: ${body.method}`);
+    const value = await handler(body.payload?.args);
+    return {
+      ok: true,
+      json: async () => ({
+        type: 'server-response',
+        rpcId: body.rpcId,
+        result: { ok: true, value },
+      }),
+    };
+  };
+  try {
+    return await run(calls);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+
+test('welcome readStartupPreferences parses valid ui-theme values in a single settings/describe call', async () => {
+  for (const preference of ['light', 'dark', 'system']) {
+    await withMockRpc({
+      'settings/describe': () => ({
+        namespaces: [
+          { ns: 'locale', value: { preference: 'en-US' } },
+          { ns: 'ui-theme', value: { preference } },
+        ],
+      }),
+    }, async (calls) => {
+      const backend = connectWelcome('http://127.0.0.1:3080', () => 'session=x');
+      const prefs = await backend.readStartupPreferences();
+      assert.deepEqual(prefs, { localePreference: 'en-US', themePreference: preference });
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].method, 'settings/describe');
+    });
+  }
+});
+
+test('welcome readStartupPreferences and read handle missing and invalid ui-theme values', async () => {
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => { warnings.push(args.join(' ')); };
+  try {
+    await withMockRpc({
+      'settings/describe': () => ({
+        namespaces: [
+          { ns: 'locale', value: {} },
+        ],
+      }),
+    }, async () => {
+      const backend = connectWelcome('http://127.0.0.1:3080', () => 'session=x');
+      const prefs = await backend.readStartupPreferences();
+      assert.deepEqual(prefs, { localePreference: null, themePreference: 'system' });
+      assert.equal(warnings.length, 0);
+    });
+
+    await withMockRpc({
+      'settings/describe': () => ({
+        namespaces: [
+          { ns: 'locale', value: { preference: 'zh-CN' } },
+          { ns: 'ui-theme', value: { preference: 'sepia' } },
+        ],
+      }),
+      'llm/listConfigurableProviders': () => [],
+      'account/getState': () => signedOut,
+    }, async () => {
+      const backend = connectWelcome('http://127.0.0.1:3080', () => 'session=x');
+      const prefs = await backend.readStartupPreferences();
+      assert.deepEqual(prefs, { localePreference: 'zh-CN', themePreference: 'system' });
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /invalid Host theme preference/);
+
+      const state = await backend.read();
+      assert.equal(state.localePreference, 'zh-CN');
+      assert.equal(state.themePreference, 'system');
+      assert.equal(warnings.length, 2);
+    });
+  } finally {
+    console.warn = originalWarn;
+  }
+});

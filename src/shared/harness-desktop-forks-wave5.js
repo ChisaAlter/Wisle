@@ -752,22 +752,11 @@ const WAVE5_FORK_FILE_MARKERS = [
   { file: 'packages/interaction/user-questions/src/projection.ts', includes: ['questionIntentSchema'] },
   { file: 'scripts/build.ts', includes: ['cleanStaleHostBundleChunks'] },
   // Unified shared focus-ring tokens and :focus-visible styling in upstream-owned desktop welcome and onboarding CSS.
-  {
-    file: 'apps/desktop/renderer/welcome.css',
-    includes: [
-      '--dsw-focus-ring-width: 2px;',
-      '--dsw-focus-ring-color:',
-      '.key-field input:focus-visible',
-      '.actions button:focus-visible',
-    ],
-  },
-  {
-    file: 'packages/client/ui-settings-models/src/client/OnboardingModal.module.css',
-    includes: [
-      '.title:focus:not(:focus-visible)',
-      '.title:focus-visible',
-    ],
-  },
+  { file: 'apps/desktop/renderer/welcome.css', includes: ['--dsw-focus-ring-width: 2px;', '--dsw-focus-ring-color:', '.key-field input:focus-visible', '.actions button:focus-visible'] },
+  { file: 'packages/client/ui-settings-models/src/client/OnboardingModal.module.css', includes: ['.title:focus:not(:focus-visible)', '.title:focus-visible'] },
+  // Accessibility live-region and error-identification bindings (WCAG 4.1.3 & 3.3.1).
+  { file: 'packages/client/ui-settings-models/src/client/ProviderEditor.tsx', includes: ['const credentialErrorId = `${props.provider}-credential-error`', 'aria-errormessage={hasCredentialError ? credentialErrorId : undefined}', "role={protocolKeyMissing ? undefined : 'alert'}"] },
+  { file: 'packages/client/ui-primitives/src/ConnectionBanner.tsx', includes: ['return <div className={css.banner} role="status">{label}</div>'] },
 ];
 
 /**
