@@ -10,6 +10,7 @@ const TOKENS: Record<string, readonly string[]> = {
   '--whale-hover': ['--dsw-alias-interactive-bg-hover'],
   '--whale-active': ['--dsw-alias-interactive-bg-active'],
   '--whale-border': ['--dsw-alias-border-l2', '--border'],
+  '--whale-border-control': ['--dsw-alias-border-control'],
   '--whale-accent': ['--dsw-alias-state-business-primary', '--accent'],
   '--whale-on-accent': ['--dsw-alias-label-primary-foreground'],
   '--whale-button': ['--dsw-alias-button-primary-fill', '--dsw-alias-brand-primary'],
