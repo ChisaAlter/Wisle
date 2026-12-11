@@ -110,6 +110,7 @@ function windowApi(renderer) {
     getWindowState: invoke(renderer, 'shell:window-state'),
     onWindowState: subscribe(renderer, 'shell:window-state'),
     onTheme: subscribe(renderer, 'shell:theme'),
+    onLocale: subscribe(renderer, 'shell:locale'),
   };
 }
 

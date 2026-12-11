@@ -2,11 +2,13 @@
 
 const fs = require('fs');
 const path = require('path');
-const { ensureDirectoryLink, linkInfo } = require('./desktop-plugin-link');
 const { pathToFileURL } = require('url');
-const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
-const { webProfileDir, stripBlockFromFile } = require('./plugins');
-const { atomicWriteFileIfChangedSync } = require('../shared/fs-safe');
+const { removeLinkOrDir, linkIntoProfileModules } = require('./desktop-plugin-link');
+const {
+  createAliasFilter,
+  createOverlayInstaller,
+  resolveProjectSourceDir,
+} = require('./desktop-plugin-installer');
 
 /** npm package name (also the profile node_modules junction name). */
 const DSH_REMOTE_PACKAGE = 'dsh-remote';
@@ -25,40 +27,6 @@ const DSH_REMOTE_OVERLAY_FILENAME = 'desktop-dsh-remote.patch.yml';
  * appears (e.g. via a hand-edited copy of an old overlay). */
 const DSH_REMOTE_BEGIN = '# --- dshd-gui-dsh-remote ---';
 const DSH_REMOTE_END = '# --- end dshd-gui-dsh-remote ---';
-
-function defaultSourceDir() {
-  try {
-    const { projectRoot } = require('./paths');
-    return path.join(projectRoot(), 'vendor', 'dsh-remote');
-  } catch {
-    return path.join(__dirname, '..', '..', 'vendor', 'dsh-remote');
-  }
-}
-
-/** @param {string} target */
-function pathExists(target) {
-  return Boolean(linkInfo(target));
-}
-
-/** @param {string} target */
-function removeLinkOrDir(target) {
-  if (!pathExists(target)) {
-    return;
-  }
-  try {
-    fs.readlinkSync(target);
-    fs.unlinkSync(target);
-    return;
-  } catch {
-    // Real directory or file, not a junction/symlink.
-  }
-  const st = fs.lstatSync(target);
-  if (st.isSymbolicLink() || st.isFile()) {
-    fs.unlinkSync(target);
-    return;
-  }
-  fs.rmSync(target, { recursive: true, force: true });
-}
 
 /**
  * Remove any stale copy under desktop-plugins so Loader cannot prefer an
@@ -86,17 +54,42 @@ function removeStaleDesktopCopy(profileDir) {
   }
 }
 
-/**
- * Junction/symlink profile node_modules → vendor source so the package-name
- * insert resolves to the shipped copy. The desktop build always wins over a
- * same-named user install — the row is a built-in, not a user plugin.
- * @param {string} sourceDir
- * @param {string} profileDir
- */
-function linkIntoProfileModules(sourceDir, profileDir) {
-  const linked = path.join(profileDir, 'node_modules', DSH_REMOTE_PACKAGE);
-  ensureDirectoryLink(sourceDir, linked);
-}
+const dshRemoteInstaller = createOverlayInstaller({
+  packageName: DSH_REMOTE_PACKAGE,
+  overlayFilename: DSH_REMOTE_OVERLAY_FILENAME,
+  label: 'dsh-remote',
+  resolveSourceDir: () => resolveProjectSourceDir('vendor', DSH_REMOTE_PACKAGE),
+  legacyBlock: { begin: DSH_REMOTE_BEGIN, end: DSH_REMOTE_END },
+  isDisabled: (options) => options.enabled === false,
+  formatDisabledResult: ({ sourceDir, patchFile, patchChanged }) => ({
+    ok: true,
+    added: false,
+    disabled: true,
+    sourceDir,
+    patchFile,
+    patchChanged,
+  }),
+  beforeLink: ({ profileDir }) => removeStaleDesktopCopy(profileDir),
+  linkProfile: (sourceDir, profileDir) => linkIntoProfileModules(sourceDir, profileDir, DSH_REMOTE_PACKAGE),
+  renderOverlay: () => [
+    '# Desktop-managed overlay passed to EVERY start (full and skip) via',
+    '# --patch: only the built-in dsh-remote insert, never the profile user layer.',
+    '# Regenerated on every start; do not edit.',
+    '- insert:',
+    `    - id: ${DSH_REMOTE_INSERT_ID}`,
+    `      name: ${JSON.stringify(DSH_REMOTE_PACKAGE)}`,
+    '',
+  ].join('\n'),
+  formatResult: ({ existed, sourceDir, patchFile, overlayFile, patchChanged }) => ({
+    ok: true,
+    added: !existed,
+    sourceDir,
+    href: pathToFileURL(sourceDir).href,
+    patchFile,
+    overlayFile,
+    patchChanged,
+  }),
+});
 
 /**
  * Wire first-party `dsh-remote` from vendor (or packaged resources): a
@@ -128,86 +121,10 @@ function linkIntoProfileModules(sourceDir, profileDir) {
  * }}
  */
 function ensureDesktopDshRemote(options = {}) {
-  const sourceDir = options.sourceDir || defaultSourceDir();
-  const profileDir = options.profileDir || webProfileDir();
-  const patchFile = path.join(profileDir, 'cordis.patch.yml');
-  // Migration guard: strip a managed block if one ever lands in the
-  // user-owned cordis.patch.yml — a stale copy composed next to the overlay
-  // double-mounts the same insert id.
-  const patchChanged = stripBlockFromFile(patchFile, DSH_REMOTE_BEGIN, DSH_REMOTE_END);
-
-  if (options.enabled === false) {
-    // Toggled off in 内置功能: drop the overlay so the next start composes no
-    // dsh-remote row. The profile node_modules junction stays — harmless
-    // without an insert — and the vendor copy is not validated while disabled.
-    removeLinkOrDir(path.join(profileDir, 'desktop-plugins', 'dsh-remote', DSH_REMOTE_OVERLAY_FILENAME));
-    return { ok: true, added: false, disabled: true, sourceDir, patchFile, patchChanged };
-  }
-
-  const pkgFile = path.join(sourceDir, 'package.json');
-  if (!fs.existsSync(pkgFile)) {
-    return { ok: false, added: false, sourceDir: null, error: 'missing-source:package.json' };
-  }
-
-  let manifest = null;
-  try {
-    manifest = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
-  } catch {
-    // An unreadable manifest cannot declare entries; reported below.
-  }
-  const missingEntries = manifest ? missingDeclaredEntries(sourceDir, manifest) : ['package.json'];
-  const missingDeps = missingRuntimeFiles(sourceDir);
-  if (missingEntries.length || missingDeps.length) {
-    // Broken vendor runtime is desktop damage — caller must fail the start
-    // (skip cannot fix it); never pretend success with a stale mount.
-    return {
-      ok: false,
-      added: false,
-      sourceDir,
-      error: `missing-source:${[...missingEntries, ...missingDeps].join(',')}`,
-    };
-  }
-
-  const destDir = path.join(profileDir, 'desktop-plugins', 'dsh-remote');
-  const overlayFile = path.join(destDir, DSH_REMOTE_OVERLAY_FILENAME);
-  // Any stale copy shares this exact directory, so the removal below also
-  // deletes a previous overlay — `existed` is only a first-run marker; the
-  // overlay MUST be rewritten unconditionally after the dir is reclaimed.
-  const existed = fs.existsSync(overlayFile);
-
-  removeStaleDesktopCopy(profileDir);
-  linkIntoProfileModules(sourceDir, profileDir);
-
-  // Loader rejects directory file:// imports (ERR_UNSUPPORTED_DIR_IMPORT).
-  // Resolve by package name via the junction into profile node_modules —
-  // still first-party vendor, never a soft desktop-plugins copy.
-  fs.mkdirSync(destDir, { recursive: true });
-  const overlayContents = [
-    '# Desktop-managed overlay passed to EVERY start (full and skip) via',
-    '# --patch: only the built-in dsh-remote insert, never the profile user layer.',
-    '# Regenerated on every start; do not edit.',
-    '- insert:',
-    `    - id: ${DSH_REMOTE_INSERT_ID}`,
-    `      name: ${JSON.stringify(DSH_REMOTE_PACKAGE)}`,
-    '',
-  ].join('\n');
-  atomicWriteFileIfChangedSync(overlayFile, overlayContents, { encoding: 'utf8' });
-  return {
-    ok: true,
-    added: !existed,
-    sourceDir,
-    href: pathToFileURL(sourceDir).href,
-    patchFile,
-    overlayFile,
-    patchChanged,
-  };
+  return /** @type {any} */ (dshRemoteInstaller.ensure(options));
 }
 
-/** @param {unknown} list */
-function withoutDshRemoteAliases(list) {
-  const blocked = new Set(DSH_REMOTE_ALIASES);
-  return (Array.isArray(list) ? list : []).filter((name) => !blocked.has(String(name || '').trim()));
-}
+const withoutDshRemoteAliases = createAliasFilter(DSH_REMOTE_ALIASES);
 
 module.exports = {
   DSH_REMOTE_PACKAGE,

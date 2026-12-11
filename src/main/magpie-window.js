@@ -3,7 +3,7 @@
 const path = require('node:path');
 const { isHttpOrHttpsUrl, isLoopbackHttpUrl, isPackagedRendererFileUrl } = require('./local-url');
 const { clampWindowToDisplays, presentWindow, watchDisplayChanges } = require('./window-geometry-guard');
-const { onThemeChange } = require('./window-registry');
+const { onThemeChange, onLocaleChange } = require('./window-registry');
 
 const TOPBAR_HEIGHT = 38;
 const MAGPIE_PARTITION = 'persist:magpie';
@@ -22,17 +22,24 @@ let activeOnClose = null;
 let activeUnwatchDisplay = null;
 /** @type {(() => void) | null} */
 let unsubscribeTheme = null;
+/** @type {(() => void) | null} */
+let unsubscribeLocale = null;
 
 function clearThemeSubscription() {
   if (unsubscribeTheme) {
     unsubscribeTheme();
     unsubscribeTheme = null;
   }
+  if (unsubscribeLocale) {
+    unsubscribeLocale();
+    unsubscribeLocale = null;
+  }
 }
 
 function bindThemeSubscription() {
   clearThemeSubscription();
   unsubscribeTheme = onThemeChange(syncMagpieTheme);
+  unsubscribeLocale = onLocaleChange(syncMagpieLocale);
 }
 
 /**
@@ -212,6 +219,18 @@ function attachShellIpc(win, deps) {
 }
 
 /**
+ * @param {{ theme?: { scheme?: string } }} options
+ * @param {boolean} existingOpen
+ * @param {{ currentTheme?: () => ({ scheme?: string } | null) }} chrome
+ */
+function resolveMagpieWindowTheme(options, existingOpen, chrome) {
+  return options.theme
+    || (existingOpen ? activeMeta?.theme : null)
+    || chrome.currentTheme?.()
+    || { scheme: 'light' };
+}
+
+/**
  * @param {{
  *   url: string,
  *   ownership?: string,
@@ -229,10 +248,7 @@ function openMagpieWindow(options) {
   const nativeMotion = require('./native-window-motion');
 
   const existingOpen = Boolean(activeWindow && !activeWindow.isDestroyed());
-  const theme = options.theme
-    || (existingOpen ? activeMeta?.theme : null)
-    || chrome.currentTheme?.()
-    || { scheme: 'light' };
+  const theme = resolveMagpieWindowTheme(options, existingOpen, chrome);
   const targetUrl = buildMagpieTargetUrl(options.url, theme);
   const origin = new URL(targetUrl).origin;
   const meta = {
@@ -348,7 +364,13 @@ function openMagpieWindow(options) {
     }
   });
 
-  void win.loadFile(rendererFile('magpie-shell.html'));
+  let locale = 'zh';
+  try {
+    locale = require('../shared/shell-i18n').normalizeLocale(require('./config').loadConfig()?.locale);
+  } catch {
+    locale = 'zh';
+  }
+  void win.loadFile(rendererFile('magpie-shell.html'), { query: { locale } });
 }
 
 /**
@@ -443,6 +465,20 @@ function syncMagpieTheme(theme) {
   return true;
 }
 
+/**
+ * Push an updated UI locale (`en` or `zh`) to the currently open Magpie shell window.
+ * @param {unknown} locale
+ * @returns {boolean}
+ */
+function syncMagpieLocale(locale) {
+  if (!activeWindow || activeWindow.isDestroyed() || activeWindow.webContents.isDestroyed()) {
+    return false;
+  }
+  const resolved = require('../shared/shell-i18n').normalizeLocale(locale);
+  activeWindow.webContents.send('shell:locale', resolved);
+  return true;
+}
+
 function closeMagpieWindow() {
   const win = activeWindow;
   const unwatch = activeUnwatchDisplay;
@@ -464,5 +500,6 @@ module.exports = {
   buildMagpieTargetUrl,
   openMagpieWindow,
   syncMagpieTheme,
+  syncMagpieLocale,
   closeMagpieWindow,
 };

@@ -17,7 +17,7 @@ import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
 import { HeaderLeadingControls, type HeaderLeadingControlsProps } from '../src/client/HeaderLeadingControls.tsx'
 import { SidebarRoot } from '../src/client/SidebarRoot.tsx'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { createSidebarNavStore } from '../src/client/stores.ts'
+import { createSidebarChromeBridge, createSidebarNavStore } from '../src/client/stores.ts'
 import { en } from '../src/client/locales.ts'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 
@@ -981,4 +981,82 @@ it('uses 方案 C top strip without brand artwork and forwards unified top searc
   )
   expect(document.querySelector('[data-dsh-sidebar-toggle="true"]')).toBeTruthy()
   expect(screen.queryByTestId('unexpected-mark')).toBeNull()
+})
+
+it('restores focus to HeaderLeadingControls toggle and search buttons in desktopTabs mode', () => {
+  const nav = createSidebarNavStore().create()
+  const sidebarChrome = createSidebarChromeBridge()
+  const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
+  const useShellMode = bindSnapshotSelector(shellMode)
+  const headerProps = makeHeaderProps()
+  let collapsed = false
+
+  const renderPair = () => (
+    <>
+      <HeaderLeadingControls
+        {...headerProps}
+        sidebarChrome={sidebarChrome}
+        useShellMode={useShellMode}
+      />
+      <SidebarRoot
+        collapsed={collapsed}
+        width={280}
+        drawer={false}
+        useSessions={neverHook}
+        useSessionStatus={useSessionStatus}
+        useSessionRetainInfo={neverHook}
+        usePanelInfo={usePanelInfo}
+        selectPanel={() => {}}
+        usePanels={selector => selector([])}
+        useEntryPins={selector => selector([])}
+        useEntryActions={selector => selector(false)}
+        setPinned={vi.fn()}
+        toggleGroupBy={vi.fn()}
+        openSettings={vi.fn()}
+        sidebarChrome={sidebarChrome}
+        useShellMode={useShellMode}
+        useShortcuts={selector => selector([])}
+        useContextMenu={contextMenuHook()}
+        useResource={useResource}
+        useWorkspaces={neverHook}
+        useNavTabs={sel => sel([])}
+        useStore={bindSnapshotSelector(nav.store)}
+        actions={nav.actions}
+        {...allowAllAccess}
+        startSession={vi.fn()}
+        toggleSidebar={vi.fn()}
+        trackEntryClick={vi.fn()}
+        t={t}
+        renderFactorySlot={() => null}
+        renderSlot={((name: string) => (
+          name === 'sidebar.workspaces'
+            ? <button type="button" data-testid="sidebar-focus-item">Session row</button>
+            : null
+        )) as SidebarRootComponentProps['renderSlot']}
+      />
+    </>
+  )
+
+  const view = render(renderPair())
+  const headerSearchBtn = document.querySelector<HTMLButtonElement>('[data-dsh-desktop-leading] [data-dsh-sidebar-search="true"]')!
+  const headerToggleBtn = document.querySelector<HTMLButtonElement>('[data-dsh-desktop-leading] [data-dsh-sidebar-toggle]')!
+  expect(headerSearchBtn).toBeTruthy()
+  expect(headerToggleBtn).toBeTruthy()
+
+  // Opening unified search from HeaderLeadingControls and pressing Escape returns focus to headerSearchBtn.
+  fireEvent.click(headerSearchBtn)
+  const searchInput = document.querySelector<HTMLInputElement>('[data-dsh-sidebar-search-bar="true"] input')!
+  expect(searchInput).toBeTruthy()
+  searchInput.focus()
+  fireEvent.keyDown(searchInput, { key: 'Escape' })
+  expect(document.querySelector('[data-dsh-sidebar-search-bar="true"]')).toBeNull()
+  expect(document.activeElement).toBe(headerSearchBtn)
+
+  // Collapsing the sidebar while focus is inside SidebarRoot restores focus to headerToggleBtn.
+  const item = screen.getByTestId('sidebar-focus-item')
+  item.focus()
+  expect(document.activeElement).toBe(item)
+  collapsed = true
+  view.rerender(renderPair())
+  expect(document.activeElement).toBe(headerToggleBtn)
 })
