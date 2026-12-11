@@ -28,18 +28,6 @@ const LINKED_SERVERS_CACHE_FILE = 'cloud-linked-servers.json';
 const OIDC_PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const REQUEST_TIMEOUT_MS = 10_000;
 
-/** @param {string} host @returns {boolean} */
-function isLocalOrPrivateHost(host) {
-  const clean = host.trim().toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
-  if (clean === 'localhost' || clean === '127.0.0.1' || clean === '::1') return true;
-  const parts = clean.split('.');
-  if (parts.length !== 4) return false;
-  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : -1));
-  if (nums.some((n) => n < 0 || n > 255)) return false;
-  const [a, b] = nums;
-  return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
-}
-
 /**
  * Validate a strict federated server origin (`https:` or local/private `http:` without path/query/hash/credentials).
  * @param {unknown} rawOrigin
@@ -53,17 +41,8 @@ function validateLinkedServerOrigin(rawOrigin) {
   } catch {
     throw createCloudError('VALIDATION_ERROR', 'serverOrigin must be a valid http(s) URL');
   }
-  if (parsed.username !== '' || parsed.password !== '') {
-    throw createCloudError('VALIDATION_ERROR', 'serverOrigin must not contain embedded credentials');
-  }
   if ((parsed.pathname !== '' && parsed.pathname !== '/') || parsed.search !== '' || parsed.hash !== '') {
     throw createCloudError('VALIDATION_ERROR', 'serverOrigin must be a bare origin without path, query, or hash');
-  }
-  if (parsed.hostname === '0.0.0.0' || parsed.hostname === '::' || parsed.hostname === '[::]') {
-    throw createCloudError('VALIDATION_ERROR', 'serverOrigin cannot use an unspecified bind address');
-  }
-  if (parsed.protocol === 'http:' && !isLocalOrPrivateHost(parsed.hostname)) {
-    throw createCloudError('VALIDATION_ERROR', 'Public federated serverOrigin must use HTTPS');
   }
   return origin;
 }

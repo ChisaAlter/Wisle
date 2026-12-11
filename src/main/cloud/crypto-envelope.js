@@ -239,7 +239,26 @@ function assertRegularWriteTarget(filePath) {
 }
 
 /**
+ * Return true for loopback and private/link-local RFC 1918/3927 hosts where
+ * cleartext `http:` self-hosted deployments are permitted.
+ * @param {string} host
+ * @returns {boolean}
+ */
+function isLocalOrPrivateHost(host) {
+  const clean = host.trim().toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
+  if (clean === 'localhost' || clean === '127.0.0.1' || clean === '::1') return true;
+  const parts = clean.split('.');
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : -1));
+  if (nums.some((n) => n < 0 || n > 255)) return false;
+  const [a, b] = nums;
+  return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+}
+
+/**
  * Normalize an HTTP/HTTPS server origin (scheme + host + optional non-default port).
+ * Rejects embedded credentials, unspecified bind addresses (`0.0.0.0`, `::`), and
+ * cleartext `http:` origins for public (non-loopback, non-private) hosts.
  * @param {unknown} rawOrigin
  * @returns {string}
  */
@@ -258,6 +277,15 @@ function normalizeServerOrigin(rawOrigin) {
   }
   if (!parsed.origin || parsed.origin === 'null') {
     throw createCloudError('VALIDATION_ERROR', `Invalid serverOrigin origin: ${rawOrigin}`);
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw createCloudError('VALIDATION_ERROR', 'serverOrigin must not contain embedded credentials');
+  }
+  if (parsed.hostname === '0.0.0.0' || parsed.hostname === '::' || parsed.hostname === '[::]') {
+    throw createCloudError('VALIDATION_ERROR', 'serverOrigin cannot use an unspecified bind address');
+  }
+  if (parsed.protocol === 'http:' && !isLocalOrPrivateHost(parsed.hostname)) {
+    throw createCloudError('VALIDATION_ERROR', 'Public serverOrigin must use HTTPS');
   }
   return parsed.origin;
 }
@@ -301,6 +329,7 @@ module.exports = {
   decryptEnvelope,
   readFileNoFollowSync,
   assertRegularWriteTarget,
+  isLocalOrPrivateHost,
   normalizeServerOrigin,
   normalizeNonEmptyId,
   sha256Base64Url,
