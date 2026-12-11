@@ -3,16 +3,15 @@
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const net = require('node:net');
 const path = require('node:path');
 const { atomicWriteFile, safeRemove } = require('../../shared/fs-safe');
 const { killProcessTree, spawnTreeOptions } = require('../../shared/process-tree');
 const { redactAuditSecrets } = require('../desktop-install-control');
-const { isBlockedControlUrl } = require('../guest-network-policy');
 const { hasGitDirSegment, loadWorkspaceAuthority } = require('../workspace-authority');
 const { createCloudError, errorCodeOf, errorMessageOf, isPlainObject, normalizeNonEmptyId } = require('./crypto-envelope');
 const { execGitOrThrow, parsePorcelainZ } = require('./handoff-git');
 const handoffSnapshotApi = require('./handoff-snapshot');
+const { createPortForwardManager } = require('./tunnel-port-forwards');
 
 const MAX_READ_BYTES = 1024 * 1024;
 const MAX_WRITE_BYTES = 2 * 1024 * 1024;
@@ -20,6 +19,8 @@ const MAX_SUBPROCESS_OUTPUT_BYTES = 512 * 1024;
 const MAX_SUBPROCESS_TIMEOUT_MS = 120_000;
 const DEFAULT_SUBPROCESS_TIMEOUT_MS = 30_000;
 const MAX_DEV_LOOP_LOG_LINES = 200;
+const DEFAULT_DEV_LOOP_RETENTION_MS = 60_000;
+const DEFAULT_MAX_FINISHED_DEV_LOOPS = 20;
 const SHELL_BINARIES = new Set([
   'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe',
   'sh', 'sh.exe', 'bash', 'bash.exe', 'zsh', 'zsh.exe', 'dash', 'dash.exe',
@@ -217,6 +218,9 @@ function requireAuthorizedDevLoop(devLoops, rawLoopId, request) {
  *   killTreeImpl?: typeof killProcessTree,
  *   blockedControlOrigins?: string[] | (() => string[]),
  *   isBlockedTargetPort?: (targetPort: number) => boolean,
+ *   createServerImpl?: typeof import('node:net').createServer,
+ *   devLoopRetentionMs?: number,
+ *   maxFinishedDevLoops?: number,
  *   now?: () => number,
  * }} options
  */
@@ -229,6 +233,12 @@ function createTunnelDispatcher(options) {
   const onTasksChanged = typeof options.onTasksChanged === 'function' ? options.onTasksChanged : () => {};
   const spawnImpl = typeof options.spawnImpl === 'function' ? options.spawnImpl : spawn;
   const killTreeImpl = typeof options.killTreeImpl === 'function' ? options.killTreeImpl : killProcessTree;
+  const devLoopRetentionMs = typeof options.devLoopRetentionMs === 'number' && Number.isFinite(options.devLoopRetentionMs)
+    ? Math.max(0, options.devLoopRetentionMs)
+    : DEFAULT_DEV_LOOP_RETENTION_MS;
+  const maxFinishedDevLoops = typeof options.maxFinishedDevLoops === 'number' && Number.isFinite(options.maxFinishedDevLoops)
+    ? Math.max(0, Math.floor(options.maxFinishedDevLoops))
+    : DEFAULT_MAX_FINISHED_DEV_LOOPS;
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const getDeviceId = typeof options.getDeviceId === 'function' ? options.getDeviceId : () => null;
 
@@ -244,16 +254,25 @@ function createTunnelDispatcher(options) {
   const activeRpcTasks = new Map();
   /** @type {Map<number, { child: import('child_process').ChildProcess, startedAtMs: number }>} */
   const activeSubprocesses = new Map();
-  /** @type {Map<string, { loopId: string, spaceId: string | null, partitionKey: string | null, cwd: string, command: string, args: string[], pid: number | null, status: string, exitCode: number | null, startedAtMs: number, logs: string[], child: import('child_process').ChildProcess | null }>} */
+  /** @type {Map<string, { loopId: string, spaceId: string | null, partitionKey: string | null, cwd: string, command: string, args: string[], pid: number | null, status: string, exitCode: number | null, startedAtMs: number, finishedSeq: number, evictTimer: ReturnType<typeof setTimeout> | null, logs: string[], child: import('child_process').ChildProcess | null }>} */
   const devLoops = new Map();
-  /** @type {Map<string, { forwardId: string, spaceId: string | null, partitionKey: string | null, listenHost: '127.0.0.1', listenPort: number, targetPort: number, server: net.Server }>} */
-  const portForwards = new Map();
+  let finishedLoopSeq = 0;
 
   /** @param {Record<string, any>} entry */
   function writeRedactedAudit(entry) {
     const redacted = /** @type {Record<string, any>} */ (redactAuditSecrets({ ts: new Date(now()).toISOString(), ...entry }));
     auditLog(redacted);
   }
+
+  const portForwardManager = createPortForwardManager({
+    createServerImpl: options.createServerImpl,
+    writeRedactedAudit,
+    normalizeSpaceId: normalizeOptionalSpaceId,
+    normalizePartitionKey: normalizeOptionalPartitionKey,
+    matchesPartition: matchesRequestPartition,
+    blockedControlOrigins: options.blockedControlOrigins,
+    isBlockedTargetPort: options.isBlockedTargetPort,
+  });
 
   /** @returns {ActiveTunnelTask[]} */
   function activeShellWork() {
@@ -470,13 +489,9 @@ function createTunnelDispatcher(options) {
     dev_loop_start: async (params, request) => startDevLoop(params, request),
     dev_loop_stop: async (params, request) => stopDevLoop(params, request),
     dev_loop_status: async (params, request) => getDevLoopStatus(params, request),
-    'ports.list': async (_params, request) => ({
-      forwards: Array.from(portForwards.values())
-        .filter((entry) => matchesRequestPartition(entry, request))
-        .map(({ forwardId, listenHost, listenPort, targetPort }) => ({ forwardId, listenHost, listenPort, targetPort })),
-    }),
-    'ports.forward': async (params, request) => startPortForward(params, request),
-    'ports.close': async (params, request) => closePortForward(params, request),
+    'ports.list': async (_params, request) => portForwardManager.list(request),
+    'ports.forward': async (params, request) => portForwardManager.start(params, request),
+    'ports.close': async (params, request) => portForwardManager.close(params, request),
   };
 
   /**
@@ -577,6 +592,37 @@ function createTunnelDispatcher(options) {
     return { ok: true, pid, stopped };
   }
 
+  /** @param {{ evictTimer: ReturnType<typeof setTimeout> | null }} record */
+  function clearDevLoopEvictTimer(record) {
+    if (!record.evictTimer) return;
+    clearTimeout(record.evictTimer);
+    record.evictTimer = null;
+  }
+
+  /** @param {{ loopId: string, status: string, finishedSeq: number, evictTimer: ReturnType<typeof setTimeout> | null }} record */
+  function scheduleDevLoopEviction(record) {
+    if (devLoops.get(record.loopId) !== record) return;
+    clearDevLoopEvictTimer(record);
+    finishedLoopSeq += 1;
+    record.finishedSeq = finishedLoopSeq;
+    if (devLoopRetentionMs <= 0 || maxFinishedDevLoops <= 0) {
+      devLoops.delete(record.loopId);
+      return;
+    }
+    record.evictTimer = setTimeout(() => {
+      record.evictTimer = null;
+      if (devLoops.get(record.loopId) === record) devLoops.delete(record.loopId);
+    }, devLoopRetentionMs);
+    if (typeof record.evictTimer.unref === 'function') record.evictTimer.unref();
+    const finished = Array.from(devLoops.values()).filter((rec) => rec.status !== 'running');
+    if (finished.length <= maxFinishedDevLoops) return;
+    finished.sort((a, b) => a.finishedSeq - b.finishedSeq);
+    for (const victim of finished.slice(0, finished.length - maxFinishedDevLoops)) {
+      clearDevLoopEvictTimer(victim);
+      if (devLoops.get(victim.loopId) === victim) devLoops.delete(victim.loopId);
+    }
+  }
+
   /**
    * @param {Record<string, any>} params
    * @param {Record<string, any>} request
@@ -597,6 +643,7 @@ function createTunnelDispatcher(options) {
     if (existing && existing.status === 'running') {
       throw createCloudError('DEV_LOOP_CONFLICT', `Dev loop ${loopId} is already running`);
     }
+    if (existing) clearDevLoopEvictTimer(existing);
 
     const child = spawnImpl(spec.command, spec.args, {
       cwd,
@@ -615,6 +662,8 @@ function createTunnelDispatcher(options) {
       status: 'running',
       exitCode: /** @type {number | null} */ (null),
       startedAtMs: now(),
+      finishedSeq: 0,
+      evictTimer: /** @type {ReturnType<typeof setTimeout> | null} */ (null),
       logs: /** @type {string[]} */ ([]),
       child: /** @type {import('child_process').ChildProcess | null} */ (child),
     };
@@ -631,12 +680,14 @@ function createTunnelDispatcher(options) {
       record.status = 'stopped';
       record.exitCode = code;
       record.child = null;
+      scheduleDevLoopEviction(record);
       emitTasks();
     });
     child.once('error', (err) => {
       record.status = 'failed';
       record.logs.push(errorMessageOf(err));
       record.child = null;
+      scheduleDevLoopEviction(record);
       emitTasks();
     });
     devLoops.set(loopId, record);
@@ -647,11 +698,15 @@ function createTunnelDispatcher(options) {
   /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
   async function stopDevLoop(params, request) {
     const record = requireAuthorizedDevLoop(devLoops, params.loopId, request);
+    clearDevLoopEvictTimer(record);
     if (record.pid && record.status === 'running') {
       await killTreeImpl(record.pid, { graceMs: 1000 });
     }
     record.status = 'stopped';
     record.child = null;
+    if (devLoops.get(record.loopId) === record) {
+      devLoops.delete(record.loopId);
+    }
     emitTasks();
     return { loopId: record.loopId, stopped: true };
   }
@@ -672,60 +727,11 @@ function createTunnelDispatcher(options) {
     };
   }
 
-  /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
-  async function startPortForward(params, request) {
-    const targetPort = Number(params.targetPort);
-    if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
-      throw createCloudError('VALIDATION_ERROR', 'targetPort must be an integer between 1 and 65535');
-    }
-    const extraBlocked = typeof options.blockedControlOrigins === 'function' ? options.blockedControlOrigins() : options.blockedControlOrigins;
-    const blockedByControl = isBlockedControlUrl(new URL(`http://127.0.0.1:${targetPort}`), { blockedOrigins: Array.isArray(extraBlocked) ? extraBlocked : [] });
-    if (blockedByControl || (typeof options.isBlockedTargetPort === 'function' && options.isBlockedTargetPort(targetPort))) {
-      throw createCloudError('VALIDATION_ERROR', `Port forwarding to desktop control-plane port is forbidden: ${targetPort}`);
-    }
-    const server = net.createServer((clientSocket) => {
-      const upstream = net.connect({ host: '127.0.0.1', port: targetPort });
-      clientSocket.pipe(upstream);
-      upstream.pipe(clientSocket);
-      const tearDown = () => { clientSocket.destroy(); upstream.destroy(); };
-      clientSocket.once('error', tearDown);
-      upstream.once('error', tearDown);
-    });
-    await new Promise((resolve, reject) => {
-      server.once('error', reject);
-      server.listen(0, '127.0.0.1', () => resolve(undefined));
-    });
-    const addr = server.address();
-    if (!addr || typeof addr === 'string') {
-      server.close();
-      throw createCloudError('PORT_FORWARD_FAILED', 'Failed to bind loopback forward socket');
-    }
-    const forwardId = `fwd_${crypto.randomUUID().slice(0, 12)}`;
-    portForwards.set(forwardId, {
-      forwardId, spaceId: normalizeOptionalSpaceId(request), partitionKey: normalizeOptionalPartitionKey(request),
-      listenHost: '127.0.0.1', listenPort: addr.port, targetPort, server,
-    });
-    return { forwardId, listenHost: '127.0.0.1', listenPort: addr.port, targetPort };
-  }
-
-  /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
-  async function closePortForward(params, request) {
-    const forwardId = normalizeNonEmptyId(params.forwardId, 'forwardId', 128);
-    const entry = portForwards.get(forwardId);
-    if (!entry) throw createCloudError('PORT_FORWARD_NOT_FOUND', `Unknown forwardId: ${forwardId}`);
-    if (!matchesRequestPartition(entry, request)) {
-      throw createCloudError('PORT_FORWARD_FORBIDDEN', `Port forward ${forwardId} is not accessible from this space`);
-    }
-    portForwards.delete(forwardId);
-    await new Promise((resolve) => {
-      const srv = /** @type {any} */ (entry.server);
-      if (typeof srv.closeAllConnections === 'function') srv.closeAllConnections();
-      entry.server.close(() => resolve(undefined));
-    });
-    return { ok: true, forwardId };
-  }
-
-  /** Evaluate trust, enforce workspace-authority, log redacted audit, and execute RPC. @param {Record<string, any>} request */
+  /**
+   * Evaluate trust, enforce workspace-authority, log redacted audit, and execute RPC.
+   * @param {Record<string, any>} request
+   * @returns {Promise<any>}
+   */
   async function dispatch(request) {
     if (!isPlainObject(request)) {
       throw createCloudError('VALIDATION_ERROR', 'rpc.request payload must be an object');
@@ -769,21 +775,17 @@ function createTunnelDispatcher(options) {
       await killTreeImpl(pid, { graceMs: 300 }).catch(() => false);
       activeSubprocesses.delete(pid);
     }
-    for (const loop of devLoops.values()) {
+    const loopsToStop = Array.from(devLoops.values());
+    devLoops.clear();
+    for (const loop of loopsToStop) {
+      clearDevLoopEvictTimer(loop);
       if (loop.pid && loop.status === 'running') {
         await killTreeImpl(loop.pid, { graceMs: 300 }).catch(() => false);
       }
       loop.status = 'stopped';
       loop.child = null;
     }
-    for (const entry of portForwards.values()) {
-      await new Promise((resolve) => {
-        const srv = /** @type {any} */ (entry.server);
-        if (typeof srv.closeAllConnections === 'function') srv.closeAllConnections();
-        entry.server.close(() => resolve(undefined));
-      });
-    }
-    portForwards.clear();
+    await portForwardManager.dispose();
     emitTasks();
   }
 
