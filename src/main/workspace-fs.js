@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { atomicWriteFile } = require('../shared/fs-safe');
+const { atomicWriteFile, renameWithRetry } = require('../shared/fs-safe');
 const { logicalRealpathSync } = require('./logical-realpath');
 const { spawn } = require('node:child_process');
 const { spawnTreeOptions } = require('../shared/process-tree');
@@ -21,6 +21,27 @@ const MAX_WRITE_BYTES = 1024 * 1024;
 // Image bytes are decoded whole; a prefix is never a viewable image, so media
 // reads get their own ceiling rather than the text read limit.
 const MAX_MEDIA_BYTES = 32 * 1024 * 1024;
+
+/** @type {((fullPath: string) => Promise<void>) | null} */
+let trashItemOverride = null;
+
+/**
+ * Test seam: override Electron shell.trashItem in node:test.
+ * @param {((fullPath: string) => Promise<void>) | null} fn
+ */
+function setTrashItem(fn) {
+  trashItemOverride = typeof fn === 'function' ? fn : null;
+}
+
+/** @param {string} fullPath */
+async function invokeTrashItem(fullPath) {
+  if (trashItemOverride) {
+    await trashItemOverride(fullPath);
+    return;
+  }
+  const { shell } = require('electron');
+  await shell.trashItem(fullPath);
+}
 
 const IMAGE_MIME = {
   png: 'image/png',
@@ -406,11 +427,232 @@ async function writeFile(cwd, relativePath, text) {
   return { ok: true };
 }
 
+/**
+ * Check whether `target` is the workspace root itself (`base`).
+ * @param {string} base
+ * @param {string} target
+ */
+function isSamePath(base, target) {
+  const a = path.resolve(base);
+  const b = path.resolve(target);
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+/**
+ * Validate a non-empty relative path for mutation operations.
+ * @param {unknown} relativePath
+ * @returns {string | null} error message when invalid, otherwise null.
+ */
+function validateMutationPath(relativePath) {
+  if (typeof relativePath !== 'string' || relativePath.trim() === '') {
+    return 'Path is required.';
+  }
+  if (/[\0\r\n]/.test(relativePath)) {
+    return 'Path contains invalid characters.';
+  }
+  if (touchesGitDir(relativePath)) {
+    return 'Modifying .git is not allowed.';
+  }
+  return null;
+}
+
+/**
+ * @param {string} cwd
+ * @param {string} relativePath
+ * @param {string} [text]
+ */
+async function createFile(cwd, relativePath, text = '') {
+  const invalid = validateMutationPath(relativePath);
+  if (invalid) return fail(invalid);
+  const content = typeof text === 'string' ? text : '';
+  if (Buffer.byteLength(content, 'utf8') > MAX_WRITE_BYTES) {
+    return fail('File is too large to create from this panel.');
+  }
+  const auth = authority();
+  const resolved = resolveInsideWithBase(auth, cwd, relativePath);
+  if (!resolved) return fail('Path is outside the workspace.', 'workspace/outside');
+  const base = resolved.base ?? auth.resolveAuthorizedCwd(cwd);
+  if (!base || isSamePath(base, resolved.target)) {
+    return fail('Cannot create a file at the workspace root.');
+  }
+  const initialReal = await canonicalInside(cwd, resolved.target, auth, base);
+  if (!initialReal) return fail('Path is outside the workspace.', 'workspace/outside');
+  if (await nodeExists(initialReal)) {
+    return fail('A file or folder with that name already exists.', 'EEXIST');
+  }
+  try {
+    const parent = path.dirname(initialReal);
+    await fs.promises.mkdir(parent, { recursive: true });
+    const realTarget = await canonicalInside(cwd, resolved.target, auth, base);
+    if (!realTarget) return fail('Path is outside the workspace.', 'workspace/outside');
+    const handle = await fs.promises.open(realTarget, 'wx');
+    try {
+      if (content.length > 0) {
+        await handle.writeFile(content, { encoding: 'utf8' });
+      }
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    const code = /** @type {NodeJS.ErrnoException} */ (error)?.code;
+    if (code === 'EEXIST') {
+      return fail('A file or folder with that name already exists.', 'EEXIST');
+    }
+    return fail(error instanceof Error ? error.message : 'Could not create file.');
+  }
+  return { ok: true };
+}
+
+/**
+ * @param {string} cwd
+ * @param {string} relativePath
+ */
+async function createDir(cwd, relativePath) {
+  const invalid = validateMutationPath(relativePath);
+  if (invalid) return fail(invalid);
+  const auth = authority();
+  const resolved = resolveInsideWithBase(auth, cwd, relativePath);
+  if (!resolved) return fail('Path is outside the workspace.', 'workspace/outside');
+  const base = resolved.base ?? auth.resolveAuthorizedCwd(cwd);
+  if (!base || isSamePath(base, resolved.target)) {
+    return fail('Cannot create a folder at the workspace root.');
+  }
+  const initialReal = await canonicalInside(cwd, resolved.target, auth, base);
+  if (!initialReal) return fail('Path is outside the workspace.', 'workspace/outside');
+  if (await nodeExists(initialReal)) {
+    return fail('A file or folder with that name already exists.', 'EEXIST');
+  }
+  try {
+    const parent = path.dirname(initialReal);
+    await fs.promises.mkdir(parent, { recursive: true });
+    const realTarget = await canonicalInside(cwd, resolved.target, auth, base);
+    if (!realTarget) return fail('Path is outside the workspace.', 'workspace/outside');
+    await fs.promises.mkdir(realTarget, { recursive: false });
+  } catch (error) {
+    const code = /** @type {NodeJS.ErrnoException} */ (error)?.code;
+    if (code === 'EEXIST') {
+      return fail('A file or folder with that name already exists.', 'EEXIST');
+    }
+    return fail(error instanceof Error ? error.message : 'Could not create folder.');
+  }
+  return { ok: true };
+}
+
+/**
+ * @param {string} cwd
+ * @param {string} oldRelativePath
+ * @param {string} newRelativePath
+ */
+async function resolveRenameEndpoints(cwd, oldRelativePath, newRelativePath) {
+  const oldInvalid = validateMutationPath(oldRelativePath);
+  if (oldInvalid) return { error: fail(oldInvalid) };
+  const newInvalid = validateMutationPath(newRelativePath);
+  if (newInvalid) return { error: fail(newInvalid) };
+  const auth = authority();
+  const oldResolved = resolveInsideWithBase(auth, cwd, oldRelativePath);
+  if (!oldResolved) return { error: fail('Source path is outside the workspace.', 'workspace/outside') };
+  const newResolved = resolveInsideWithBase(auth, cwd, newRelativePath);
+  if (!newResolved) return { error: fail('Target path is outside the workspace.', 'workspace/outside') };
+  const base = oldResolved.base ?? auth.resolveAuthorizedCwd(cwd);
+  if (!base) return { error: fail('Path is outside the workspace.', 'workspace/outside') };
+  if (isSamePath(base, oldResolved.target) || isSamePath(base, newResolved.target)) {
+    return { error: fail('Cannot rename the workspace root.') };
+  }
+  const realOld = await canonicalInside(cwd, oldResolved.target, auth, base);
+  if (!realOld) return { error: fail('Source path is outside the workspace.', 'workspace/outside') };
+  const realNew = await canonicalInside(cwd, newResolved.target, auth, base);
+  if (!realNew) return { error: fail('Target path is outside the workspace.', 'workspace/outside') };
+  return { auth, base, oldResolved, newResolved, realOld, realNew };
+}
+
+/**
+ * @param {string} cwd
+ * @param {string} oldRelativePath
+ * @param {string} newRelativePath
+ */
+async function renamePath(cwd, oldRelativePath, newRelativePath) {
+  const endpoints = await resolveRenameEndpoints(cwd, oldRelativePath, newRelativePath);
+  if (endpoints.error) return endpoints.error;
+  const { auth, base, oldResolved, newResolved, realOld, realNew } = endpoints;
+  if (realOld === realNew) return { ok: true };
+  let oldStat;
+  try {
+    oldStat = await fs.promises.lstat(realOld);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Source path does not exist.');
+  }
+  if (oldStat.isDirectory() && isPathInside(realOld, realNew)) {
+    return fail('Cannot move a folder into itself.');
+  }
+  const caseOnlyRename = realOld.toLowerCase() === realNew.toLowerCase();
+  if (!caseOnlyRename && await nodeExists(realNew)) {
+    return fail('A file or folder with that name already exists.', 'EEXIST');
+  }
+  try {
+    await fs.promises.mkdir(path.dirname(realNew), { recursive: true });
+    const verifiedOld = await canonicalInside(cwd, oldResolved.target, auth, base);
+    const verifiedNew = await canonicalInside(cwd, newResolved.target, auth, base);
+    if (!verifiedOld || !verifiedNew) {
+      return fail('Path is outside the workspace.', 'workspace/outside');
+    }
+    await renameWithRetry(verifiedOld, verifiedNew);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Could not rename path.');
+  }
+  return { ok: true };
+}
+
+/**
+ * @param {string} cwd
+ * @param {string} relativePath
+ */
+async function deleteToTrash(cwd, relativePath) {
+  const invalid = validateMutationPath(relativePath);
+  if (invalid) return fail(invalid);
+  const auth = authority();
+  const resolved = resolveInsideWithBase(auth, cwd, relativePath);
+  if (!resolved) return fail('Path is outside the workspace.', 'workspace/outside');
+  const base = resolved.base ?? auth.resolveAuthorizedCwd(cwd);
+  if (!base || isSamePath(base, resolved.target)) {
+    return fail('Cannot delete the workspace root.');
+  }
+  const realTarget = await canonicalInside(cwd, resolved.target, auth, base);
+  if (!realTarget) return fail('Path is outside the workspace.', 'workspace/outside');
+  try {
+    await fs.promises.lstat(realTarget);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Path does not exist.');
+  }
+  try {
+    await invokeTrashItem(realTarget);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'Could not move item to trash.');
+  }
+  return { ok: true };
+}
+
+const { createWorkspaceSearcher } = require('./workspace-search');
+const { searchContent, cancelSearch } = createWorkspaceSearcher({
+  asCwd: (cwd) => authority().resolveAuthorizedCwd(cwd),
+  authority,
+  canonicalInside,
+  entryRelativePath,
+  looksBinary,
+  matchGitIgnoredInProcess,
+});
+
 module.exports = {
   listDir,
   readFile,
   createWorkspaceFileReader,
   readFileMedia,
   writeFile,
+  createFile,
+  createDir,
+  renamePath,
+  deleteToTrash,
+  searchContent,
+  cancelSearch,
   setWorkspaceAuthority,
+  setTrashItem,
 };

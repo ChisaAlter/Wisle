@@ -11,6 +11,7 @@ const { constantTimeEqual, readBodyLimited } = require('../shared/secret');
 const { tryGetDesktopDshHome } = require('../shared/dsh-home');
 const { renameWithRetrySync } = require('../shared/fs-safe');
 const { handleDesktopCloudCredentials, handleDesktopCloudStatus } = require('./cloud/desktop-cloud-control');
+const { handleDesktopTerminalList, handleDesktopTerminalRead } = require('./desktop-terminal-control');
 const { REDACTED_MARKER, redactValue } = require('../shared/secret-redactor');
 
 const SENSITIVE_CONFIG_KEYS = new Set(TOOLS.whale_desktop_config?.keys ?? []);
@@ -25,9 +26,11 @@ const AUDIT_REDACTION_FAILURE = '[REDACTION_ERROR: output withheld for safety]';
  * Recursively redact secrets from strings, arrays, plain objects, and built-ins
  * via canonical `secret-redactor` (`profile: 'audit'`), failing closed on error.
  * @param {unknown} value
+ * @param {number} [_depth]
+ * @param {number} [maxStringLength]
  * @returns {unknown}
  */
-function redactAuditSecrets(value) {
+function redactAuditSecrets(value, _depth = 0, maxStringLength = AUDIT_TEXT_LIMIT) {
   if (value === null || value === undefined) return value;
   try {
     return redactValue(value, /** @type {any} */ ({
@@ -35,7 +38,7 @@ function redactAuditSecrets(value) {
       marker: AUDIT_REDACTED,
       maxDepth: 6,
       maxArrayLength: 50,
-      maxStringLength: AUDIT_TEXT_LIMIT,
+      maxStringLength: Number.isFinite(maxStringLength) && maxStringLength > 0 ? maxStringLength : AUDIT_TEXT_LIMIT,
     }));
   } catch {
     return AUDIT_REDACTION_FAILURE;
@@ -651,6 +654,8 @@ async function dispatchDesktopRoute(/** @type {any} */ req, /** @type {any} */ r
   if (req.method === 'POST' && pathname === '/desktop/html-preview') return handleHtmlPreview(req, res, desktop);
   if (req.method === 'GET' && pathname === '/desktop/state') return sendJson(res, 200, await desktop.state());
   if (req.method === 'POST' && pathname === '/desktop/project') return handleDesktopProject(req, res, desktop);
+  if (req.method === 'GET' && pathname === '/desktop/terminal/list') return handleDesktopTerminalList(res, desktop, { sendJson, redactAuditSecrets });
+  if (req.method === 'POST' && pathname === '/desktop/terminal/read') return handleDesktopTerminalRead(req, res, desktop, { readJsonPayload, sendJson, badRequest, redactAuditSecrets });
   if (req.method === 'GET' && pathname === '/desktop/marketplace') {
     const { searchParams } = new URL(req.url ?? '/', 'http://dshd.internal');
     return sendJson(res, 200, await desktop.listMarketplace({

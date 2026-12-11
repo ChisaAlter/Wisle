@@ -111,6 +111,7 @@ function normalizeRecord(id, raw) {
     previous: typeof raw.previous === 'string' && raw.previous ? raw.previous : null,
     state: RECORD_STATES.has(raw.state) ? raw.state : 'installed',
     pid: Number.isInteger(raw.pid) && raw.pid > 0 ? raw.pid : null,
+    startTime: typeof raw.startTime === 'string' ? raw.startTime.slice(0, 80) : '',
     url: typeof raw.url === 'string' ? raw.url.slice(0, 200) : '',
     source: typeof raw.source === 'string' ? raw.source.slice(0, 40) : '',
     installedAt: typeof raw.installedAt === 'string' ? raw.installedAt.slice(0, 40) : '',
@@ -167,35 +168,19 @@ function loadRegistry(root, deps = {}) {
   }
 }
 
-// Atomic-ish write: same-directory tmp + rename so a crash mid-write never
-// leaves a half JSON; Windows rename replaces existing targets on modern Node.
+// Atomic write: unique sibling temp file + fsync + rename via fs-safe so a
+// crash or rename failure never leaves a half-written registry.json.
 /**
  * @param {string} root
  * @param {any} registry
- * @param {{ fs?: typeof fs }} [deps]
+ * @param {{ fs?: typeof fs, atomicWriteFileSync?: typeof atomicWriteFileSync }} [deps]
  */
 function saveRegistry(root, registry, deps = {}) {
+  const fsp = deps.fs || fs;
+  const writeAtomic = deps.atomicWriteFileSync || atomicWriteFileSync;
   const file = registryFile(root);
-  const content = `${JSON.stringify({ components: registry.components || {} }, null, 2)}\n`;
-  if (!deps.fs) {
-    fs.mkdirSync(root, { recursive: true });
-    atomicWriteFileSync(file, content, { encoding: 'utf8' });
-    return;
-  }
-  const fsImpl = deps.fs;
-  const tmp = `${file}.tmp`;
-  fsImpl.mkdirSync(root, { recursive: true });
-  fsImpl.writeFileSync(tmp, content);
-  try {
-    fsImpl.renameSync(tmp, file);
-  } catch {
-    fsImpl.writeFileSync(file, fsImpl.readFileSync(tmp, 'utf8'));
-    try {
-      fsImpl.unlinkSync(tmp);
-    } catch {
-      // tmp cleanup best effort
-    }
-  }
+  fsp.mkdirSync(root, { recursive: true });
+  writeAtomic(file, `${JSON.stringify({ components: registry.components || {} }, null, 2)}\n`, { encoding: 'utf8' });
 }
 
 module.exports = {
