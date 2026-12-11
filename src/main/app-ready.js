@@ -154,10 +154,7 @@ function runStartupKeychainMigration(dsh) {
     log: (/** @type {string} */ line) => dsh.log(line, 'app'),
   });
   if (['migrated', 'partial', 'denied', 'failed'].includes(result.status)) {
-    dsh.log(
-      `[macos-keychain-migration] status=${result.status} migrated=${result.migratedFiles.join(',') || 'none'} failed=${result.failedFiles.join(',') || 'none'}`,
-      'app',
-    );
+    dsh.log(`[macos-keychain-migration] status=${result.status} migrated=${result.migratedFiles.join(',') || 'none'} failed=${result.failedFiles.join(',') || 'none'}`, 'app');
   }
   return result;
 }
