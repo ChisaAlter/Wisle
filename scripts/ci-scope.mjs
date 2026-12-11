@@ -124,7 +124,7 @@ function isGeneratedWatchPath(path) {
 function isHarnessTrigger(path) {
   return isDeepseekHarnessPath(path) ||
     path === 'vendor/harness-upstream.json' ||
-    /^src\/shared\/harness-(?:desktop-forks.*|upstream\.js)$/.test(path) ||
+    /^src\/shared\/harness-(?:desktop-forks.*|upstream\.js|sync\.js)$/.test(path) ||
     /^scripts\/(?:setup-harness\.js|sync-upstream\.js|check-skip-compose-contract\.js|check-built-shell\.mjs)$/.test(path) ||
     path === '.nvmrc' ||
     path.startsWith('.github/actions/')

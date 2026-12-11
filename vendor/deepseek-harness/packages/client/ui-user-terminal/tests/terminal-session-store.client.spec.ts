@@ -275,3 +275,64 @@ describe('sessionBuffer', () => {
     expect(sessionBuffer(channel)).toBe('streamed')
   })
 })
+
+describe('OSC 133 command blocks', () => {
+  it('records command start/end events, updates latestExitCode, caps history at 50, and supports dismissal', () => {
+    const handle = createTerminalSessionStore()
+    const inst = handle.create('osc-test')
+    inst.actions.newTerminal('pty-1', '/work')
+
+    handle.dispatchCommand({
+      id: 'pty-1',
+      commandId: 'cmd-1',
+      phase: 'start',
+      command: 'npm test',
+      cwd: '/work',
+      startedAt: 1000,
+      outputTail: '',
+    })
+    let row = inst.getSnapshot().sessions[0]!
+    expect(row.hasShellIntegration).toBe(true)
+    expect(row.commands).toHaveLength(1)
+    expect(row.commands?.[0]?.phase).toBe('start')
+
+    handle.dispatchCommand({
+      id: 'pty-1',
+      commandId: 'cmd-1',
+      phase: 'end',
+      command: 'npm test',
+      cwd: '/work',
+      startedAt: 1000,
+      endedAt: 1500,
+      exitCode: 1,
+      outputTail: 'TypeError: boom',
+    })
+    row = inst.getSnapshot().sessions[0]!
+    expect(row.commands).toHaveLength(1)
+    expect(row.latestExitCode).toBe(1)
+    expect(row.commands?.[0]?.exitCode).toBe(1)
+    expect(row.commands?.[0]?.outputTail).toBe('TypeError: boom')
+
+    inst.actions.dismissFailedCommand('pty-1', 'cmd-1')
+    expect(inst.getSnapshot().sessions[0]?.dismissedCommandId).toBe('cmd-1')
+
+    for (let i = 2; i <= 55; i += 1) {
+      handle.dispatchCommand({
+        id: 'pty-1',
+        commandId: `cmd-${i}`,
+        phase: 'end',
+        command: `echo ${i}`,
+        cwd: '/work',
+        startedAt: 2000 + i,
+        endedAt: 2001 + i,
+        exitCode: 0,
+        outputTail: `${i}`,
+      })
+    }
+    row = inst.getSnapshot().sessions[0]!
+    expect(row.commands).toHaveLength(50)
+    expect(row.commands?.[0]?.id).toBe('cmd-6')
+    expect(row.commands?.at(-1)?.id).toBe('cmd-55')
+    expect(row.latestExitCode).toBe(0)
+  })
+})

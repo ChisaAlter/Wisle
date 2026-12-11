@@ -51,6 +51,8 @@ internal fun NativeDesktopScreen(vm: DshViewModel) {
     val title = when (state.section) {
         "files" -> "文件"
         "diff" -> "更改"
+        "terminal" -> "终端"
+        "automation" -> "自动化"
         "mcp" -> "MCP 服务器"
         "skills" -> "技能"
         "plugins" -> "插件"
@@ -91,6 +93,8 @@ internal fun NativeDesktopScreen(vm: DshViewModel) {
                             vm.insertTextIntoDraft(snippet)
                             vm.panel = ""
                         }
+                        "terminal" -> NativeTerminalPanel(controller, available)
+                        "automation" -> NativeAutomationPanel(controller, available)
                         "mcp" -> NativeMcpPanel(controller, available)
                         "skills" -> NativeSkillsPanel(controller, available)
                         "plugins" -> NativePluginsPanel(controller, available)
