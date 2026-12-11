@@ -8,7 +8,7 @@ const {
   parkRemoteSnapshot,
 } = require('./config');
 const { normalizeRemotePatch } = require('./remote-patch');
-const { getMainWindow, getLauncherWindow, getHarnessWebContents, openHarnessSettings, openMarketplace } = require('./window');
+const { getMainWindow, getLauncherWindow, getHarnessWebContents, openHarnessSettings } = require('./window');
 const { applyAppTheme } = require('./chrome');
 const { currentVersion } = require('./update');
 const { registerLauncherChannels, configPayload } = require('./ipc-launcher');
@@ -367,13 +367,6 @@ function registerIpc({
     });
   });
 
-  handle('shell:refresh-marketplace', async (_event, options = {}) => {
-    return require('./marketplace-catalog').listMarketplace({
-      refresh: true,
-      locale: options?.locale,
-    });
-  });
-
   handle('shell:list-wallpaper-catalog', async (_event, query = {}) => (
     require('./wallpaper-catalog').listWallpaperCatalog(wallpaperCatalogQuery(query))
   ));
@@ -395,16 +388,6 @@ function registerIpc({
       refresh: Boolean(options?.refresh),
       token: config.githubToken,
     });
-  });
-
-  handle('shell:install-plugin', async (event, spec, options = {}) => {
-    const config = loadConfig();
-    const result = await require('./marketplace-install').installPlugin(spec, {
-      token: config.githubToken,
-      allowBuilds: Array.isArray(options?.allowBuilds) ? options.allowBuilds : [],
-      onProgress: (payload) => sendPluginProgress(event, payload),
-    });
-    return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_ADD);
   });
 
   handle('shell:install-marketplace-plugin', async (event, id, options = {}) => {
@@ -465,8 +448,6 @@ function registerIpc({
       return restartAfterProfileWrite(event, result, startHarness, HARNESS_DOWN_AFTER_REMOVE, harness, true);
     });
   });
-
-  handle('shell:open-marketplace', () => openMarketplace());
 
   // Every shell:git-* listener is guarded: a thrown handler error resolves to
   // the channel's failure payload instead of rejecting the renderer invoke,
