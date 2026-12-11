@@ -2,6 +2,9 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const {
   assertReleaseQaResult,
   connectConfiguredWorkspace,
@@ -16,8 +19,7 @@ const {
   probeSignedOutAccountMenu,
   probeAppearanceControls,
   probeWallpaperSliders,
-} = require('./release-ui-walk');
-const vm = require('node:vm');
+} = require('.');
 
 /** Small DOM face: execute the real injected helpers and click callbacks. */
 function pageNode(attributes = {}, text = '', queries = {}) {
@@ -40,15 +42,39 @@ function pageNode(attributes = {}, text = '', queries = {}) {
 function pageWorld(queries = {}, ids = {}) {
   const document = pageNode({}, '', queries);
   document.getElementById = (id) => ids[id] || null;
-  const context = vm.createContext({ document,
+  const context = vm.createContext({
+    document,
     window: { getSelection: () => null },
     KeyboardEvent: class {},
-    getComputedStyle: () => ({ visibility: 'visible', display: 'block' }) });
+    getComputedStyle: () => ({ visibility: 'visible', display: 'block' }),
+  });
   vm.runInContext(PAGE_HELPERS, context);
   return {
     eval: (script) => vm.runInContext(script, context),
     wc: { executeJavaScript: async (script) => vm.runInContext(script, context) },
   };
+}
+
+function readReleaseUiSources() {
+  const suiteFiles = [
+    'index.js',
+    'models.js',
+    'window-controls.js',
+    'workspace.js',
+    'workspace-connect.js',
+    'composer-remote.js',
+    'titlebar-terminal.js',
+    'rightbar-surfaces.js',
+    'appearance-gallery.js',
+    'settings-sections.js',
+  ].map((name) => path.join(__dirname, name));
+  const coreFiles = [
+    path.join(__dirname, '..', '..', 'core', 'page-helpers.js'),
+    path.join(__dirname, '..', '..', 'core', 'index.js'),
+  ];
+  return [...suiteFiles, ...coreFiles]
+    .map((file) => fs.readFileSync(file, 'utf8'))
+    .join('\n');
 }
 
 test('account probe waits for both signed-out actions and ignores another open menu', async () => {
@@ -57,12 +83,14 @@ test('account probe waits for both signed-out actions and ignores another open m
   const account = pageNode({}, '', { controls: accountControls });
   const world = pageWorld({ '[role="menu"]': [unrelated, account] });
   let reads = 0;
-  const wc = { executeJavaScript: async (script) => {
-    const value = await world.wc.executeJavaScript(script);
-    reads++;
-    if (reads === 1) accountControls.push(pageNode({}, 'Contact us'));
-    return value;
-  } };
+  const wc = {
+    executeJavaScript: async (script) => {
+      const value = await world.wc.executeJavaScript(script);
+      reads++;
+      if (reads === 1) accountControls.push(pageNode({}, 'Contact us'));
+      return value;
+    },
+  };
   const result = await probeSignedOutAccountMenu(wc, 2_000);
   assert.equal(reads, 2, 'a menu with only Sign in is not ready');
   assert.equal(result.signIn, true);
@@ -72,8 +100,11 @@ test('account probe waits for both signed-out actions and ignores another open m
 test('account probe reports failure when the missing signed-out action never mounts', async () => {
   const account = pageNode({}, '', { controls: [pageNode({}, 'Sign in')] });
   const world = pageWorld({ '[role="menu"]': [account] });
-  assert.equal(await probeSignedOutAccountMenu(world.wc, 10), null,
-    'a partial snapshot cannot become success at the deadline');
+  assert.equal(
+    await probeSignedOutAccountMenu(world.wc, 10),
+    null,
+    'a partial snapshot cannot become success at the deadline',
+  );
 });
 
 test('appearance probe waits for the active Settings page and both wallpaper controls', async () => {
@@ -85,21 +116,25 @@ test('appearance probe waits for the active Settings page and both wallpaper con
     'h1, h2, h3': [pageNode({}, 'Wallpaper')],
   });
   const settings = pageNode({ 'aria-label': 'Settings' }, '', settingsQueries);
-  const world = pageWorld({ '[role="dialog"]': [otherDialog, settings],
-    '[data-dsh-settings-section="appearance"]': [pageNode(navAttrs)] });
+  const world = pageWorld({
+    '[role="dialog"]': [otherDialog, settings],
+    '[data-dsh-settings-section="appearance"]': [pageNode(navAttrs)],
+  });
   let reads = 0;
-  const wc = { executeJavaScript: async (script) => {
-    const value = await world.wc.executeJavaScript(script);
-    reads++;
-    if (reads === 1) {
-      navAttrs['aria-current'] = 'true';
-      settingsQueries['h1, h2, h3'] = [pageNode({}, 'Wallpaper')];
-      controls.push(pageNode({}, 'Choose image'));
-    } else if (reads === 2) {
-      controls.push(pageNode({}, 'Browse gallery'));
-    }
-    return value;
-  } };
+  const wc = {
+    executeJavaScript: async (script) => {
+      const value = await world.wc.executeJavaScript(script);
+      reads++;
+      if (reads === 1) {
+        navAttrs['aria-current'] = 'true';
+        settingsQueries['h1, h2, h3'] = [pageNode({}, 'Wallpaper')];
+        controls.push(pageNode({}, 'Choose image'));
+      } else if (reads === 2) {
+        controls.push(pageNode({}, 'Browse gallery'));
+      }
+      return value;
+    },
+  };
   const result = await probeAppearanceControls(wc, 2_000);
   assert.equal(reads, 3, 'all-false and partially loaded snapshots keep waiting');
   assert.equal(result.nav, true);
@@ -112,8 +147,10 @@ test('appearance readiness does not hide forbidden gallery-source content', asyn
     controls: [pageNode({}, 'Choose image'), pageNode({}, 'Browse gallery')],
     'h1, h2, h3': [pageNode({}, 'Wallpaper')],
   });
-  const world = pageWorld({ '[role="dialog"]': [dialog],
-    '[data-dsh-settings-section="appearance"]': [pageNode({ 'aria-current': 'true' })] });
+  const world = pageWorld({
+    '[role="dialog"]': [dialog],
+    '[data-dsh-settings-section="appearance"]': [pageNode({ 'aria-current': 'true' })],
+  });
   const result = await probeAppearanceControls(world.wc, 10);
   assert.equal(result.bingDaily, true, 'the existing noSourceDump verdict must still reject this copy');
 });
@@ -123,8 +160,10 @@ test('appearance probe never accepts controls under another active settings sect
     controls: [pageNode({}, 'Choose image'), pageNode({}, 'Browse gallery')],
     'h1, h2, h3': [pageNode({}, 'Wallpaper')],
   });
-  const world = pageWorld({ '[role="dialog"]': [dialog],
-    '[data-dsh-settings-section="appearance"]': [pageNode({ 'aria-current': 'false' })] });
+  const world = pageWorld({
+    '[role="dialog"]': [dialog],
+    '[data-dsh-settings-section="appearance"]': [pageNode({ 'aria-current': 'false' })],
+  });
   assert.equal(await probeAppearanceControls(world.wc, 10), null);
 });
 
@@ -133,8 +172,10 @@ test('appearance probe matches localized Chinese 壁纸 heading instead of retir
     controls: [pageNode({}, '选择图片'), pageNode({}, '浏览图库')],
     'h1, h2, h3': [pageNode({}, '壁纸')],
   });
-  const world = pageWorld({ '[role="dialog"]': [currentDialog],
-    '[data-dsh-settings-section="appearance"]': [pageNode({ 'aria-current': 'true' })] });
+  const world = pageWorld({
+    '[role="dialog"]': [currentDialog],
+    '[data-dsh-settings-section="appearance"]': [pageNode({ 'aria-current': 'true' })],
+  });
   const result = await probeAppearanceControls(world.wc, 10);
   assert.equal(result?.heading, true);
   assert.equal(result?.choose, true);
@@ -144,14 +185,15 @@ test('appearance probe matches localized Chinese 壁纸 heading instead of retir
     controls: [pageNode({}, '选择图片'), pageNode({}, '浏览图库')],
     'h1, h2, h3': [pageNode({}, '背景图')],
   });
-  const staleWorld = pageWorld({ '[role="dialog"]': [staleDialog],
-    '[data-dsh-settings-section="appearance"]': [pageNode({ 'aria-current': 'true' })] });
+  const staleWorld = pageWorld({
+    '[role="dialog"]': [staleDialog],
+    '[data-dsh-settings-section="appearance"]': [pageNode({ 'aria-current': 'true' })],
+  });
   assert.equal(await probeAppearanceControls(staleWorld.wc, 10), null);
 });
 
 test('page names resolve ordered aria-labelledby references before label or text', () => {
   const control = pageNode({ 'aria-labelledby': 'title detail', 'aria-label': 'outdated' });
-  // The injected helper gets the same aria-labelledby-only Switch as the UI.
   const labelledWorld = pageWorld({ controls: [control] }, {
     title: pageNode({}, '会话日志导出'), detail: pageNode({}, '开关'),
   });
@@ -186,10 +228,14 @@ test('switch state reads native checked and controlled aria state without guessi
 
 test('MCP readiness waits for the loaded search control and active target navigation', () => {
   const navAttrs = { 'aria-current': 'true' };
-  const dialogQueries = { 'h1, h2, h3': [pageNode({}, 'MCP 服务器')],
-    controls: [pageNode({ 'aria-label': '添加服务器' })] };
-  const world = pageWorld({ '[role="dialog"]': [pageNode({ 'aria-label': '设置' }, '', dialogQueries)],
-    '[data-dsh-settings-section="mcp"]': [pageNode(navAttrs)] });
+  const dialogQueries = {
+    'h1, h2, h3': [pageNode({}, 'MCP 服务器')],
+    controls: [pageNode({ 'aria-label': '添加服务器' })],
+  };
+  const world = pageWorld({
+    '[role="dialog"]': [pageNode({ 'aria-label': '设置' }, '', dialogQueries)],
+    '[data-dsh-settings-section="mcp"]': [pageNode(navAttrs)],
+  });
   const ready = () => world.eval('(() => { const s = dshMcpSnapshot(); return s.active && s.heading && s.search && s.add; })()');
   assert.equal(ready(), false, 'the loading page has heading and Add but no search');
   dialogQueries['input[type="search"], [role="searchbox"]'] = [pageNode({ 'aria-label': '搜索名称、ID、命令或 URL' })];
@@ -202,8 +248,10 @@ test('skills readiness rejects content from another active settings section', ()
   const attrs = { 'aria-label': '设置' };
   const navAttrs = { 'aria-current': 'false' };
   const dialogQueries = { 'h1, h2, h3': [pageNode({}, '技能')], controls: [pageNode({ 'aria-label': '添加技能' })] };
-  const world = pageWorld({ '[role="dialog"]': [pageNode(attrs, '', dialogQueries)],
-    '[data-dsh-settings-section="skills"]': [pageNode(navAttrs)] });
+  const world = pageWorld({
+    '[role="dialog"]': [pageNode(attrs, '', dialogQueries)],
+    '[data-dsh-settings-section="skills"]': [pageNode(navAttrs)],
+  });
   const ready = () => world.eval('(() => { const s = dshSkillsSnapshot(); return s.active && s.heading && s.add; })()');
   assert.equal(ready(), false);
   navAttrs['aria-current'] = 'true';
@@ -217,8 +265,10 @@ test('custom provider confirmation requires a saved row and configured credentia
   const rowQueries = { '[role="img"]': [] };
   const dialogQueries = { li: [pageNode({}, 'Dshd QA 自定义', rowQueries)] };
   const dialog = pageNode({ 'aria-label': '设置' }, 'Dshd QA', dialogQueries);
-  const world = pageWorld({ '[role="dialog"]': [dialog],
-    '[data-dsh-settings-section="models"]': [pageNode({ 'aria-current': 'true' })] });
+  const world = pageWorld({
+    '[role="dialog"]': [dialog],
+    '[data-dsh-settings-section="models"]': [pageNode({ 'aria-current': 'true' })],
+  });
   const saved = () => world.eval("dshSavedCustomProvider('dshdqa', 'Dshd QA')");
   assert.equal(saved().listed, true);
   assert.equal(saved().configured, false);
@@ -280,8 +330,11 @@ test('stopped empty composers prove enabled Send with an unsent readiness draft'
   const editor = pageNode({ contenteditable: 'true', 'aria-disabled': 'false' });
   const send = pageNode({ 'aria-label': '发送消息' });
   send.disabled = true;
-  const queries = { '[data-composer-card]': [pageNode({}, '', { controls: [send] })],
-    '[data-composer-input]': [editor], controls: [send] };
+  const queries = {
+    '[data-composer-card]': [pageNode({}, '', { controls: [send] })],
+    '[data-composer-input]': [editor],
+    controls: [send],
+  };
   const world = pageWorld(queries);
   let writes = 0;
   world.wc.insertText = (text) => { writes += 1; editor.innerText = text; send.disabled = false; };
@@ -299,17 +352,22 @@ test('submission waits for its user echo and cleared draft even when the fast tu
   const editor = pageNode({ contenteditable: 'true' }, 'ping Off');
   const send = pageNode({ 'aria-label': 'Send message' });
   send.disabled = true;
-  const queries = { '[data-composer-card]': [pageNode({}, '', { controls: [send] })],
-    '[data-composer-input]': [editor], '[data-chat-flow-kind="user"]': [pageNode({}, 'other ping')] };
+  const queries = {
+    '[data-composer-card]': [pageNode({}, '', { controls: [send] })],
+    '[data-composer-input]': [editor],
+    '[data-chat-flow-kind="user"]': [pageNode({}, 'other ping')],
+  };
   const world = pageWorld(queries);
   let reads = 0;
-  const wc = { executeJavaScript: async (script) => {
-    const value = await world.wc.executeJavaScript(script);
-    reads++;
-    if (reads === 1) queries['[data-chat-flow-kind="user"]'].push(pageNode({}, 'ping Off'));
-    if (reads === 2) editor.innerText = editor.textContent = '';
-    return value;
-  } };
+  const wc = {
+    executeJavaScript: async (script) => {
+      const value = await world.wc.executeJavaScript(script);
+      reads++;
+      if (reads === 1) queries['[data-chat-flow-kind="user"]'].push(pageNode({}, 'ping Off'));
+      if (reads === 2) editor.innerText = editor.textContent = '';
+      return value;
+    },
+  };
   assert.equal(await waitForComposerSubmission(wc, 'ping Off', 2_000), 'idle');
   assert.equal(reads, 3, 'neither an unrelated bubble nor the still-typed draft proves submission');
   assert.equal(send.disabled, true, 'a valid empty draft keeps Send disabled');
@@ -317,8 +375,11 @@ test('submission waits for its user echo and cleared draft even when the fast tu
 
 test('submission does not accept Stop without the matching user echo, or a disabled composer', async () => {
   const attrs = { contenteditable: 'true' };
-  const queries = { '[data-composer-input]': [pageNode(attrs)],
-    controls: [pageNode({ 'aria-label': 'Stop generating' })], '[data-chat-flow-kind="user"]': [] };
+  const queries = {
+    '[data-composer-input]': [pageNode(attrs)],
+    controls: [pageNode({ 'aria-label': 'Stop generating' })],
+    '[data-chat-flow-kind="user"]': [],
+  };
   const world = pageWorld(queries);
   assert.equal(await waitForComposerSubmission(world.wc, 'ping Low', 10), null);
   queries['[data-chat-flow-kind="user"]'].push(pageNode({}, 'ping Low'));
@@ -351,8 +412,10 @@ test('desktop session menu probe checks both headers without counting sidebar co
 
 test('Git Commit entry is reachable through the menu when the primary action is Publish', async () => {
   const commit = pageNode({ 'aria-disabled': 'true' }, 'Commit');
-  const world = pageWorld({ controls: [pageNode({}, 'Publish repository')],
-    '[role="menu"]': [pageNode({}, '', { controls: [commit] })] });
+  const world = pageWorld({
+    controls: [pageNode({}, 'Publish repository')],
+    '[role="menu"]': [pageNode({}, '', { controls: [commit] })],
+  });
   const result = await probeGitCommitMenu(world.wc, 10);
   assert.equal(result.present, true);
   assert.equal(result.enabled, false, 'clean-repository disabling must remain visible to QA');
@@ -361,8 +424,10 @@ test('Git Commit entry is reachable through the menu when the primary action is 
 });
 
 test('Git Commit probe cannot be satisfied by a primary button or Commit and push', async () => {
-  const world = pageWorld({ controls: [pageNode({}, 'Commit')],
-    '[role="menu"]': [pageNode({}, '', { controls: [pageNode({}, 'Commit & push')] })] });
+  const world = pageWorld({
+    controls: [pageNode({}, 'Commit')],
+    '[role="menu"]': [pageNode({}, '', { controls: [pageNode({}, 'Commit & push')] })],
+  });
   assert.equal(await probeGitCommitMenu(world.wc, 10), null);
 });
 
@@ -494,9 +559,7 @@ test('release walk helpers stay injectable into the harness page', () => {
 });
 
 test('release walk source clicks Mention and asserts the composer markdown link', () => {
-  const walk = ['release-ui-walk.js', 'release-ui-page-helpers.js', 'release-ui-models-walk.js']
-    .map((name) => require('node:fs').readFileSync(require('node:path').join(__dirname, name), 'utf8'))
-    .join('\n');
+  const walk = readReleaseUiSources();
   assert.match(walk, /files\.mentionAppended/);
   assert.match(walk, /mention in composer\|引用到输入框/);
   assert.match(walk, /typeIntoComposer\(wc, ''\)/);
@@ -550,9 +613,7 @@ test('release walk source clicks Mention and asserts the composer markdown link'
 });
 
 test('release walk types into Lexical composer and matches 0.1.2 chrome copy', () => {
-  const walk = ['release-ui-walk.js', 'release-ui-page-helpers.js', 'release-ui-models-walk.js']
-    .map((name) => require('node:fs').readFileSync(require('node:path').join(__dirname, name), 'utf8'))
-    .join('\n');
+  const walk = readReleaseUiSources();
   assert.match(PAGE_HELPERS, /function dshComposerInput/);
   assert.match(PAGE_HELPERS, /function dshComposerReady/);
   assert.match(PAGE_HELPERS, /function dshComposerText/);
@@ -586,10 +647,8 @@ test('release walk types into Lexical composer and matches 0.1.2 chrome copy', (
 });
 
 test('hero conversation root nests in the AppFrame center subgrid', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
   const css = fs.readFileSync(
-    path.join(__dirname, '../../vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css'),
+    path.join(__dirname, '../../../../vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css'),
     'utf8',
   );
   const rootBlock = css.slice(css.indexOf('.root {'), css.indexOf('\n.header {'));
@@ -602,7 +661,7 @@ test('hero conversation root nests in the AppFrame center subgrid', () => {
 });
 
 test('selectCustomModelInComposer drills into Model pane and switches composer trigger to grok-4.6', async () => {
-  const { selectCustomModelInComposer } = require('./release-ui-models-walk');
+  const { selectCustomModelInComposer } = require('./models');
   let pane = 'root';
   let currentAria = '选择模型，当前 DeepSeek Flash';
   let closed = false;
@@ -659,7 +718,7 @@ test('probeWallpaperSliders accepts English Wallpaper blur + Pixelation, Chinese
 });
 
 test('selectCustomModelInComposer handles ModelSelect opening directly into MODEL_PANE without ROOT_PANE drill', async () => {
-  const { selectCustomModelInComposer } = require('./release-ui-models-walk');
+  const { selectCustomModelInComposer } = require('./models');
   let currentAria = '请选择模型';
   let closed = false;
   const trigger = pageNode({ 'aria-label': currentAria });
@@ -686,27 +745,6 @@ test('selectCustomModelInComposer handles ModelSelect opening directly into MODE
   assert.match(currentAria, /grok-4\.6/);
   assert.equal(closed, true);
 });
-
-test('probeWallpaperSliders accepts English Wallpaper blur + Pixelation, Chinese 壁纸柔焦, and rejects Acrylic blur alone', async () => {
-  const englishDialog = pageNode({ 'aria-label': 'Settings' }, '', {
-    controls: [pageNode({}, 'Wallpaper blur'), pageNode({}, 'Pixelation')],
-  });
-  const englishWorld = pageWorld({ '[role="dialog"]': [englishDialog] });
-  assert.equal(await probeWallpaperSliders(englishWorld.wc, { requirePixelation: true, timeoutMs: 20 }), true);
-
-  const chineseDialog = pageNode({ 'aria-label': '设置' }, '', {
-    controls: [pageNode({}, '壁纸柔焦'), pageNode({}, '像素化程度')],
-  });
-  const chineseWorld = pageWorld({ '[role="dialog"]': [chineseDialog] });
-  assert.equal(await probeWallpaperSliders(chineseWorld.wc, { requirePixelation: true, timeoutMs: 20 }), true);
-
-  const acrylicOnlyDialog = pageNode({ 'aria-label': 'Settings' }, '', {
-    controls: [pageNode({}, 'Acrylic blur'), pageNode({}, 'Pixelation')],
-  });
-  const acrylicOnlyWorld = pageWorld({ '[role="dialog"]': [acrylicOnlyDialog] });
-  assert.equal(await probeWallpaperSliders(acrylicOnlyWorld.wc, { requirePixelation: true, timeoutMs: 20 }), false);
-});
-
 /** Build a minimal directory-picker DOM harness for `connectConfiguredWorkspace` tests. */
 function makeDirectoryPickerHarness({ landOnTargetAtAttempt }) {
   let pickerOpen = false;

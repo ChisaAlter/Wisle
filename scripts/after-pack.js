@@ -1846,6 +1846,9 @@ module.exports = async function afterPack(context) {
     assertPackagedWindowsBinaries({ context, resources, pnpmDest, target });
   }
 
+  const appAsar = path.join(resources, 'app.asar');
+  if (fs.existsSync(appAsar)) require('./check-app-asar-qa').assertAppAsarExcludesSourceQa(appAsar);
+
   console.log(`已复制 ${copied} 个文件，写入 ${nodeBinDir} 与 ${pnpmDest}`);
   console.log(`运行时归档 ${((fs.statSync(archive).size / 1048576).toFixed(1))} MB`);
   console.log(`afterPack 完成 ${((Date.now() - started) / 1000).toFixed(1)}s`);

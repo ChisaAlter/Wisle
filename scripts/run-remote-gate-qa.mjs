@@ -21,7 +21,7 @@ const {
   REMOTE_GATE_NEG_REM_CASES,
   REMOTE_GATE_COLD_CASES,
   REMOTE_GATE_PARKED_CASES,
-} = require('../src/main/remote-gate-qa.js')
+} = require('../tools/desktop-qa/suites/remote-gate')
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const timeoutMs = Number(process.env.DSH_SMOKE_TIMEOUT_MS) || 420_000

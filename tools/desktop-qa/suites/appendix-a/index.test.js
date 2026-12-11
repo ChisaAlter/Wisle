@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const {
   APPENDIX_TURNS,
   APPENDIX_EXTRA_STEPS,
@@ -9,7 +11,7 @@ const {
   extractCode,
   pinAgentDefaultModel,
   stripVisionFallback,
-} = require('./appendix-a-qa');
+} = require('.');
 
 test('appendix A turns match the production five-prompt script', () => {
   const ids = APPENDIX_TURNS.map((turn) => turn.id);
@@ -24,11 +26,11 @@ test('appendix A turns match the production five-prompt script', () => {
   assert.ok(APPENDIX_TURNS[3].expectTool);
   assert.match(APPENDIX_TURNS[0].prompt, /三位数验证码/);
   assert.equal(
-    APPENDIX_TURNS[2].expect('工作区根目录中不存在 README 或 README.md 文件。'),
+    APPENDIX_TURNS[2].expect('工作区根目录中不存在 README 或 README.md 文件。', { code: '' }),
     false,
   );
   assert.equal(
-    APPENDIX_TURNS[2].expect('ChisaTerminal 是现代化 Electron 终端模拟器，内嵌 xterm.js。'),
+    APPENDIX_TURNS[2].expect('ChisaTerminal 是现代化 Electron 终端模拟器，内嵌 xterm.js。', { code: '' }),
     true,
   );
   assert.deepEqual(APPENDIX_EXTRA_STEPS, [
@@ -62,10 +64,10 @@ test('stripVisionFallback drops a copied vision-fallback route', () => {
 });
 
 test('appendix send looks up the official 发送消息 control', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const src = fs.readFileSync(path.join(__dirname, 'appendix-a-qa.js'), 'utf8');
-  const walkSrc = fs.readFileSync(path.join(__dirname, 'release-ui-page-helpers.js'), 'utf8');
+  const src = ['turns.js', 'extras.js', 'index.js']
+    .map((name) => fs.readFileSync(path.join(__dirname, name), 'utf8'))
+    .join('\n');
+  const walkSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'core', 'page-helpers.js'), 'utf8');
   assert.match(src, /dshComposerSend/);
   assert.match(src, /waitForIdle/);
   assert.match(src, /Deep diving/);
@@ -124,10 +126,12 @@ test('assertAppendixAQaResult requires every turn', () => {
 });
 
 test('main process runs in-app appendix A when DSH_QA_APPENDIX is set', () => {
-  const smoke = require('node:fs').readFileSync(
-    require('node:path').join(__dirname, 'smoke', 'index.js'),
-    'utf8',
-  );
+  const smokeDir = path.join(__dirname, '..', '..', '..', '..', 'src', 'main', 'smoke');
+  const smoke = ['index.js', 'source-qa.js']
+    .map((name) => path.join(smokeDir, name))
+    .filter((file) => fs.existsSync(file))
+    .map((file) => fs.readFileSync(file, 'utf8'))
+    .join('\n');
   assert.match(smoke, /runAppendixAQa/);
   assert.match(smoke, /DSH_QA_APPENDIX/);
 });
