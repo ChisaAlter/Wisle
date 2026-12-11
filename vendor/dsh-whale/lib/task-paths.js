@@ -11,7 +11,7 @@ import {
   canonicalIfExists,
   samePath,
   withinPath as within,
-} from '../../dsh-shared/lib/path-guard.mjs';
+} from 'dsh-shared/path-guard';
 import { whaleHomeDir } from './preset.js';
 
 export { within };

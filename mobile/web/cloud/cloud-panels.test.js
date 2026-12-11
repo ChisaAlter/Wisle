@@ -469,6 +469,26 @@ test('cloud-panels formats subscription line, renders redeem and machine spec co
       onRefresh: () => {},
     });
     assert.equal(findNodes(ownedOpts, (n) => (n.textContent || '').includes('兑换码将激活到个人账户')).length, 0);
+
+    // Plain-language copy guard: no raw protocol jargon in rendered billing or bundle sections
+    const plainOpts = globalThis.document.createElement('div');
+    renderBillingSummarySection({ options: plainOpts, ui, billing: proBilling, onRefresh: () => {} });
+    renderBundleMigrationSection({
+      options: plainOpts,
+      ui,
+      sessionId: 'sess_plain',
+      spaceId: 'spc_plain',
+      importText: '',
+      onExport: () => {},
+      onDownloadBundle: () => {},
+      onImportTextChange: () => {},
+      onImportSubmit: () => {},
+    });
+    const renderedCopy = findNodes(plainOpts, () => true)
+      .flatMap((n) => [n.textContent, n.placeholder, n.attributes.get('aria-label')])
+      .filter(Boolean)
+      .join(' ');
+    assert.doesNotMatch(renderedCopy, /\b(JWT|STUN|TURN|ICE|WebRTC|dshd|OIDC|HTTP 402|Portable Session Bundle|SQLite)\b/i);
   } finally {
     globalThis.document = prevDoc;
   }

@@ -16,10 +16,17 @@ export const COORDINATOR_CONTEXT_NAME = 'projects:coordinator:state';
 export const COORDINATOR_CONTEXT_ORDER = 700;
 
 /** @type {Readonly<Record<string, string>>} */
-const REPORT_STATUS_LABELS = Object.freeze({
+const REPORT_STATUS_LABELS_ZH = Object.freeze({
   review: '待验收',
   failed: '失败',
   blocked: '受阻',
+});
+
+/** @type {Readonly<Record<string, string>>} */
+const REPORT_STATUS_LABELS_EN = Object.freeze({
+  review: 'review',
+  failed: 'failed',
+  blocked: 'blocked',
 });
 
 const KANA = /[\u3040-\u30ff\u31f0-\u31ff]/u;
@@ -83,7 +90,7 @@ export function coordinatorRules(project) {
     '1. Lead with the conclusion or action; skip process narration.',
     '2. NEVER expose raw internal task IDs (such as t-xxxxxxxx) in user-facing replies — always refer to tasks by their readable title.',
     '3. When dispatching, state briefly what was dispatched, why, and what you are waiting for without repeating the full brief.',
-    '4. When receiving a `[项目执行回执]` worker report-back, summarize each completed/blocked task in 1-2 concise sentences (in the user language) naming the task title, key deliverables/changed files, and acceptance/merge recommendation. When all active tasks have settled, give a crisp overall wrap-up.',
+    '4. When receiving a `[Project Worker Receipt]` (or `[项目执行回执]`) worker report-back, summarize each completed/blocked task in 1-2 concise sentences (in the user language) naming the task title, key deliverables/changed files, verification outcome, and acceptance/merge recommendation. When all active tasks have settled, give a crisp overall wrap-up.',
   ].join('\n');
 }
 
@@ -139,16 +146,34 @@ export function coordinatorDynamicContextText(project, { memoryIndexText = '', l
 
 /** @param {any} task */
 function scopeRestrictionLines(task) {
-  if (!task?.scopeCeiling) return [];
+  if (!task?.scopeCeiling && task?.writeDenied !== true) return [];
   const lines = ['', '## Authorization ceiling (enforced by runtime guard)'];
-  lines.push(`- Scope ceiling: ${task.scopeCeiling}`);
-  if (task.scopeCeiling === 'readonly' || task.scopeCeiling === 'research') {
+  if (task.scopeCeiling) lines.push(`- Scope ceiling: ${task.scopeCeiling}`);
+  if (task.writeDenied === true) {
+    lines.push('- Write access is disabled for this task (empty writePaths intersection; read-only inspection only).');
+  } else if (task.scopeCeiling === 'readonly' || task.scopeCeiling === 'research') {
     lines.push('- File edits and shell/command execution are disabled for this task. Inspect and report only.');
   } else if (task.scopeCeiling === 'docs') {
     lines.push('- Only documentation files (.md/.mdx/.txt/.rst/.adoc) may be written.');
   }
-  if (Array.isArray(task.writePaths) && task.writePaths.length > 0) {
+  if (task.writeDenied !== true && Array.isArray(task.writePaths) && task.writePaths.length > 0) {
     lines.push(`- Allowed relative write paths: ${task.writePaths.join(', ')}`);
+  }
+  return lines;
+}
+
+/** @param {any} task */
+function taskReferenceLines(task) {
+  const lines = [];
+  if (Array.isArray(task?.links) && task.links.length > 0) {
+    lines.push('', '## Linked references');
+    for (const link of task.links) {
+      const label = link.label ? ` (${link.label})` : '';
+      lines.push(`- [${link.kind}] ${link.target}${label}`);
+    }
+  }
+  if (typeof task?.verifyCmd === 'string' && task.verifyCmd.trim()) {
+    lines.push('', '## Verification command', `The host runs \`${task.verifyCmd.trim()}\` on settlement; ensure it passes before finishing.`);
   }
   return lines;
 }
@@ -180,6 +205,7 @@ export function workerPrompt(project, task, memoryFiles, workdir, branch, notes 
     `Title: ${task.title}`,
   ];
   if ((task.brief || '').trim()) lines.push('', task.brief.trim());
+  lines.push(...taskReferenceLines(task));
   lines.push(...scopeRestrictionLines(task));
   if (notes.length > 0) lines.push('', '## Follow-up note', notes.join('\n\n'));
   lines.push(
@@ -272,46 +298,116 @@ export function compactOutputSummary(raw) {
   return cleaned.length > 260 ? `${cleaned.slice(0, 260).trimEnd()}…` : cleaned;
 }
 
-/** @param {any} mergeability */
-function formatMergeabilityShort(mergeability) {
+/** @param {any} mergeability @param {string} locale */
+function formatMergeabilityShort(mergeability, locale) {
   if (!mergeability || !mergeability.status || mergeability.status === 'unavailable') return '';
-  if (mergeability.status === 'clean') return '可无冲突合并';
-  if (mergeability.status === 'already_merged') return '已合并';
+  const zh = locale === 'zh';
+  if (mergeability.status === 'clean') return zh ? '可无冲突合并' : 'clean merge';
+  if (mergeability.status === 'already_merged') return zh ? '已合并' : 'already merged';
   if (mergeability.status === 'conflicts') {
     const files = Array.isArray(mergeability.conflictFiles) && mergeability.conflictFiles.length > 0
-      ? `：${mergeability.conflictFiles.slice(0, 3).join(', ')}`
+      ? `${zh ? '：' : ': '}${mergeability.conflictFiles.slice(0, 3).join(', ')}`
       : '';
-    return `存在合并冲突${files}`;
+    return `${zh ? '存在合并冲突' : 'merge conflicts'}${files}`;
   }
-  if (mergeability.status === 'dirty_worktree') return '工作树有未提交改动';
-  if (mergeability.status === 'dirty_workspace') return '主工作区有未提交改动';
+  if (mergeability.status === 'dirty_worktree') return zh ? '工作树有未提交改动' : 'dirty worktree';
+  if (mergeability.status === 'dirty_workspace') return zh ? '主工作区有未提交改动' : 'dirty workspace';
   return '';
 }
 
+/** @param {any} item @param {string} locale */
+function formatVerificationShort(item, locale) {
+  const status = item?.verification || item?.verificationReceipt?.verification || '';
+  if (!status) return '';
+  const receipt = item?.verificationReceipt;
+  const sha = receipt?.headSha ? `@${receipt.headSha.slice(0, 8)}` : '';
+  const zh = locale === 'zh';
+  if (status === 'passed') {
+    return zh ? `校验通过(exit 0${sha})` : `verification: passed (exit 0${sha})`;
+  }
+  if (status === 'failed') {
+    const code = receipt?.exitCode !== undefined ? `exit ${receipt.exitCode}` : 'failed';
+    return zh ? `校验失败(${code}${sha})` : `verification: failed (${code}${sha})`;
+  }
+  if (status === 'not_required') {
+    return zh ? '校验：无需命令(not_required)' : 'verification: not_required';
+  }
+  return '';
+}
+
+/** @param {any} project @param {any[]} items @param {{ locale?: string }} [options] */
+function resolveReportLocale(project, items, options = {}) {
+  const explicit = typeof options?.locale === 'string' ? options.locale.trim().toLowerCase() : '';
+  if (explicit === 'zh' || explicit.startsWith('zh-')) return 'zh';
+  if (explicit === 'en' || explicit.startsWith('en-')) return 'en';
+  const fromProject = replyLanguage(project);
+  if (fromProject) return fromProject;
+  const sample = [
+    project?.name || '',
+    ...(Array.isArray(items) ? items.map((item) => `${item?.title || ''} ${item?.summary || ''}`) : []),
+  ].join(' ');
+  if (KANA.test(sample)) return 'en';
+  if (HAN.test(sample)) return 'zh';
+  return 'en';
+}
+
+/** @param {any} item @param {string} locale */
+function buildReceiptItemMeta(item, locale) {
+  const zh = locale === 'zh';
+  const meta = [];
+  if (item.changedFiles > 0) meta.push(zh ? `变更 ${item.changedFiles} 个文件` : `${item.changedFiles} changed file(s)`);
+  const verifyHint = formatVerificationShort(item, locale);
+  if (verifyHint) meta.push(verifyHint);
+  const mergeHint = formatMergeabilityShort(item.mergeability, locale);
+  if (mergeHint) meta.push(mergeHint);
+  if (item.stopReason && item.status !== 'review') meta.push(`${zh ? '原因：' : 'reason: '}${item.stopReason}`);
+  return meta;
+}
+
+/** @param {any} item @param {string} locale @param {Readonly<Record<string, string>>} labels */
+function formatReceiptItemLines(item, locale, labels) {
+  const zh = locale === 'zh';
+  const statusLabel = labels[item.status] || item.status;
+  const meta = buildReceiptItemMeta(item, locale);
+  const out = [
+    zh
+      ? `- 「${item.title}」｜状态：${statusLabel}${meta.length ? `｜${meta.join('，')}` : ''}`
+      : `- "${item.title}" | status: ${statusLabel}${meta.length ? ` | ${meta.join(', ')}` : ''}`,
+  ];
+  if (item.summary) out.push(`  ${zh ? '摘要：' : 'summary: '}${item.summary}`);
+  if (item.verification === 'failed' && item.verificationReceipt?.tail) {
+    out.push(`  ${zh ? '校验日志：' : 'verify log: '}${compactOutputSummary(item.verificationReceipt.tail)}`);
+  }
+  if (Array.isArray(item.artifacts) && item.artifacts.length > 0) {
+    const joined = item.artifacts.slice(0, 6).join(zh ? '、' : ', ');
+    const suffix = item.artifacts.length > 6 ? (zh ? ' 等' : ', ...') : '';
+    out.push(`  ${zh ? '产物：' : 'artifacts: '}${joined}${suffix}`);
+  }
+  return out;
+}
+
 /**
+ * Format a batched worker settlement receipt for the coordinator session.
+ * Adapts to project locale (defaulting to English) and never hardcodes a single reply language.
  * @param {any} project
  * @param {any[]} items
  * @param {boolean} allSettled
+ * @param {{ locale?: string }} [options]
  */
-export function formatCoordinatorReportReceipt(project, items, allSettled) {
-  const header = `[项目执行回执] 项目「${project.name}」有 ${items.length} 个任务完成或需要处理${allSettled ? '（当前全部活跃任务已收尾）' : ''}：`;
+export function formatCoordinatorReportReceipt(project, items, allSettled, options = {}) {
+  const locale = resolveReportLocale(project, items, options);
+  const zh = locale === 'zh';
+  const labels = zh ? REPORT_STATUS_LABELS_ZH : REPORT_STATUS_LABELS_EN;
+  const header = zh
+    ? `[项目执行回执] 项目「${project.name}」有 ${items.length} 个任务完成或需要处理${allSettled ? '（当前全部活跃任务已收尾）' : ''}：`
+    : `[Project Worker Receipt] Project "${project.name}" has ${items.length} settled task(s)${allSettled ? ' (all active tasks settled)' : ''}:`;
   const lines = [header];
-  for (const item of items) {
-    const statusLabel = REPORT_STATUS_LABELS[item.status] || item.status;
-    const meta = [];
-    if (item.changedFiles > 0) meta.push(`变更 ${item.changedFiles} 个文件`);
-    const mergeHint = formatMergeabilityShort(item.mergeability);
-    if (mergeHint) meta.push(mergeHint);
-    if (item.stopReason && item.status !== 'review') meta.push(`原因：${item.stopReason}`);
-    lines.push(`- 「${item.title}」｜状态：${statusLabel}${meta.length ? `｜${meta.join('，')}` : ''}`);
-    if (item.summary) lines.push(`  摘要：${item.summary}`);
-    if (Array.isArray(item.artifacts) && item.artifacts.length > 0) {
-      lines.push(`  产物：${item.artifacts.slice(0, 6).join('、')}${item.artifacts.length > 6 ? ' 等' : ''}`);
-    }
-  }
+  for (const item of items) lines.push(...formatReceiptItemLines(item, locale, labels));
   lines.push(
     '',
-    `请用简洁的中文向用户总结结论并给出验收/合并建议（直呼任务标题，不要输出内部 ID）${allSettled ? '，并补充整项目收尾汇总' : ''}。`,
+    zh
+      ? `请用与用户一致的语言简洁总结结论并给出验收/合并建议（直呼任务标题，不要输出内部 ID）${allSettled ? '，并补充整项目收尾汇总' : ''}。`
+      : `Summarize the outcome concisely in the user's language with acceptance/merge recommendations (refer to tasks by title, never internal IDs)${allSettled ? ', and include an overall project wrap-up' : ''}.`,
   );
   return lines.join('\n');
 }
