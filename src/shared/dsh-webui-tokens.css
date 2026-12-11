@@ -77,9 +77,6 @@
   --dsw-alias-tooltip-bg: rgb(30, 33, 40);
   --dsw-alias-toast-label: rgb(255, 255, 255);
   --dsw-alias-state-business-primary: rgb(29, 86, 224);
-  --dsw-focus-ring-width: 2px;
-  --dsw-focus-ring-offset: 2px;
-  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
   --dsw-alias-state-business-tertiary: rgba(47, 107, 255, 0.1);
   --dsh-accent-soft: color-mix(in srgb, rgb(47, 107, 255) 10%, transparent);
   --dsh-accent-ring: color-mix(in srgb, rgb(47, 107, 255) 22%, transparent);
@@ -105,6 +102,9 @@
   --dsw-specific-sidebar-nav-item-active-accent: rgb(228, 237, 253);
   --dsw-alias-border-control: rgba(17, 20, 26, 0.46);
   --dsw-alias-state-success-text: rgb(17, 108, 51);
+  --dsw-focus-ring-width: 2px;
+  --dsw-focus-ring-offset: 2px;
+  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
   --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
   --dsh-panel-elevated-surface-bg: rgb(255, 255, 255);
   --dsw-alias-bg-panel-solid: rgb(255, 255, 255);
@@ -165,9 +165,6 @@ body[data-ds-dark-theme] {
   --dsw-alias-tooltip-bg: rgb(39, 43, 52);
   --dsw-alias-toast-label: rgb(244, 246, 250);
   --dsw-alias-state-business-primary: rgb(94, 155, 255);
-  --dsw-focus-ring-width: 2px;
-  --dsw-focus-ring-offset: 2px;
-  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
   --dsw-alias-state-business-tertiary: rgba(94, 155, 255, 0.15);
   --dsh-accent-soft: color-mix(in srgb, rgb(94, 155, 255) 15%, transparent);
   --dsh-accent-ring: color-mix(in srgb, rgb(94, 155, 255) 30%, transparent);
@@ -193,6 +190,9 @@ body[data-ds-dark-theme] {
   --dsw-specific-sidebar-nav-item-active-accent: rgb(29, 39, 58);
   --dsw-alias-border-control: rgba(255, 255, 255, 0.38);
   --dsw-alias-state-success-text: rgb(74, 222, 128);
+  --dsw-focus-ring-width: 2px;
+  --dsw-focus-ring-offset: 2px;
+  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
   --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
   --dsh-panel-elevated-surface-bg: rgb(37, 40, 49);
