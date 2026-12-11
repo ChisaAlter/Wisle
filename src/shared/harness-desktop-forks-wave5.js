@@ -751,6 +751,21 @@ const WAVE5_FORK_FILE_MARKERS = [
   { file: 'packages/interaction/user-questions/src/index.ts', includes: ['isOwnerOnlyBlockingIntent'] },
   { file: 'packages/interaction/user-questions/src/projection.ts', includes: ['questionIntentSchema'] },
   { file: 'scripts/build.ts', includes: ['cleanStaleHostBundleChunks'] },
+  // Accessibility live-region and error-identification bindings (WCAG 4.1.3 & 3.3.1).
+  {
+    file: 'packages/client/ui-settings-models/src/client/ProviderEditor.tsx',
+    includes: [
+      'const credentialErrorId = `${props.provider}-credential-error`',
+      'aria-errormessage={hasCredentialError ? credentialErrorId : undefined}',
+      "role={protocolKeyMissing ? undefined : 'alert'}",
+    ],
+  },
+  {
+    file: 'packages/client/ui-primitives/src/ConnectionBanner.tsx',
+    includes: [
+      'return <div className={css.banner} role="status">{label}</div>',
+    ],
+  },
   // WAI-ARIA roving tablist and desktopTabs chrome focus restoration.
   { file: 'packages/client/ui-workspace/src/client/SessionTabBar.tsx', includes: ['readonly focusable: boolean', 'tabIndex={focusable ? 0 : -1}', 'if (event.target !== event.currentTarget) return', 'handleTabListKeyDown', 'focusableTabId'] },
   { file: 'packages/client/ui-workspace/src/client/SessionTabBar.module.css', includes: ['.tab:focus-within .dot', '.closeBtn:focus-visible'] },
