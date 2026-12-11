@@ -1,7 +1,7 @@
 {
   "name": "dsh-acp-agents",
   "description": "Independent DeepSeek Harness plugin for configured coding agents, conversation switching, and managed subagent delegation.",
-  "version": "0.4.9",
+  "version": "0.5.0",
   "type": "module",
   "main": "lib/index.js",
   "license": "MIT",
@@ -37,9 +37,6 @@
     "antigravity",
     "devin"
   ],
-  "devDependencies": {
-    "esbuild": "0.25.11"
-  },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
     "@deepseek-ai/dsh-tools": "^0.2.0"

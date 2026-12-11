@@ -141,3 +141,278 @@ test('approval-popup reuses action buttons across state updates, clears stale to
   assert.equal(byId.get('actions').children.find((b) => b.dataset.actionKey === 'evt-1:allow-once'), firstAllow, 'reuses action buttons for same eventId');
   assert.equal(doc.activeElement, firstAllow, 'preserves focus on active action button');
 });
+
+test('approval-popup handles keyboard shortcuts, guards, busy blocking, and renders <kbd> hints', async () => {
+  const vm = require('node:vm');
+  class Node {
+    constructor(tag = 'div', id = '') {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.children = [];
+      this.attrs = new Map();
+      this.dataset = {};
+      this.style = { setProperty() {} };
+      this.listeners = new Map();
+      this.hidden = false;
+      this.disabled = false;
+      this.className = '';
+      this.textContent = '';
+      this.title = '';
+      this.isContentEditable = false;
+      this._matchesSelectors = new Set();
+    }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.get(k) ?? null; }
+    hasAttribute(k) { return this.attrs.has(k); }
+    removeAttribute(k) { this.attrs.delete(k); }
+    toggleAttribute(k, on) { if (on) this.attrs.set(k, ''); else this.attrs.delete(k); }
+    addEventListener(t, fn) {
+      if (!this.listeners.has(t)) this.listeners.set(t, []);
+      this.listeners.get(t).push(fn);
+    }
+    appendChild(c) { this.children.push(c); return c; }
+    replaceChildren(...nodes) {
+      this.children = nodes.flatMap((n) => (n.tagName === 'FRAGMENT' ? n.children : [n]));
+    }
+    closest(selector) {
+      const tag = this.tagName.toLowerCase();
+      if (selector.split(',').some((part) => {
+        const s = part.trim();
+        if (s === tag) return true;
+        if (s === 'a[href]' && tag === 'a' && this.hasAttribute('href')) return true;
+        if (s === '[role="button"]' && this.getAttribute('role') === 'button') return true;
+        if ((s === '[contenteditable="true"]' || s === '[contenteditable=""]') && this.hasAttribute('contenteditable')) {
+          const val = this.getAttribute('contenteditable');
+          return val === 'true' || val === '';
+        }
+        return this._matchesSelectors.has(s);
+      })) {
+        return this;
+      }
+      return null;
+    }
+    focus() { doc.activeElement = this; }
+    getBoundingClientRect() { return { width: 92 }; }
+  }
+
+  const byId = new Map();
+  for (const id of ['card', 'kind-label', 'pager', 'pager-count', 'prev-btn', 'next-btn', 'dismiss-btn',
+    'body', 'meta-row', 'session-name', 'requester-tag', 'subject-row', 'subject-icon', 'subject-name',
+    'card-title', 'card-description', 'card-preview', 'open-session-btn', 'actions', 'toast', 'toast-text']) {
+    const tag = id.endsWith('-btn') ? 'button' : 'div';
+    byId.set(id, new Node(tag, id));
+  }
+  const doc = {
+    activeElement: byId.get('body'),
+    documentElement: new Node('html'),
+    getElementById: (id) => byId.get(id) || null,
+    createElement: (tag) => new Node(tag),
+    createDocumentFragment: () => new Node('fragment'),
+  };
+
+  const calls = { decide: [], select: [], dismiss: 0 };
+  let decideImpl = async (eventId, action) => {
+    calls.decide.push([eventId, action]);
+    return { ok: true };
+  };
+  let onStateCb = null;
+  const viewBase = {
+    visible: true,
+    locale: 'en',
+    total: 3,
+    selectedIndex: 1,
+    items: [
+      { eventId: 'evt-0', kind: 'tool-approval' },
+      { eventId: 'evt-1', kind: 'tool-approval' },
+      { eventId: 'evt-2', kind: 'tool-approval' },
+    ],
+    activeItem: {
+      eventId: 'evt-1',
+      kind: 'tool-approval',
+      sessionId: 's1',
+      sessionTitle: 'Refactor auth middleware',
+      title: 'Run shell command',
+      description: 'Execute unit test suite',
+      toolName: 'bash',
+      commandPreview: 'npm test',
+      planSummary: null,
+      subject: null,
+      requester: null,
+      approveLabel: null,
+      capabilities: { allowOnce: true, allowAlways: true, reject: true, requestChanges: true },
+      busyAction: null,
+    },
+    error: null,
+  };
+
+  const bridge = {
+    getState: async () => viewBase,
+    decide: (eventId, action) => decideImpl(eventId, action),
+    select: (eventId) => { calls.select.push(eventId); },
+    openSession: async () => ({}),
+    dismiss: () => { calls.dismiss += 1; },
+    onState: (cb) => { onStateCb = cb; return () => {}; },
+    onTheme: () => () => {},
+  };
+
+  const winListeners = new Map();
+  const win = {
+    dshApprovalPopup: bridge,
+    addEventListener: (type, fn) => {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+    getComputedStyle: () => ({}),
+  };
+
+  function dispatchWin(type, props = {}) {
+    let prevented = false;
+    const event = {
+      defaultPrevented: false,
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      shiftKey: false,
+      repeat: false,
+      isComposing: false,
+      keyCode: 0,
+      target: doc.activeElement,
+      preventDefault() { prevented = true; this.defaultPrevented = true; },
+      ...props,
+    };
+    for (const fn of winListeners.get(type) || []) fn(event);
+    return { event, prevented };
+  }
+
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'approval-popup.js'), 'utf8'), {
+    document: doc,
+    window: win,
+    requestAnimationFrame: (fn) => fn(),
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+  });
+  await new Promise((r) => setImmediate(r));
+
+  // Header button titles include shortcut hints while aria-label stays clean.
+  assert.equal(byId.get('prev-btn').title, 'Previous (←)');
+  assert.equal(byId.get('prev-btn').getAttribute('aria-label'), 'Previous');
+  assert.equal(byId.get('next-btn').title, 'Next (→)');
+  assert.equal(byId.get('next-btn').getAttribute('aria-label'), 'Next');
+  assert.equal(byId.get('dismiss-btn').title, 'Dismiss for now (Esc)');
+  assert.equal(byId.get('dismiss-btn').getAttribute('aria-label'), 'Dismiss for now');
+
+  // Action buttons render label span + aria-hidden <kbd> hints (none for request-changes).
+  const actionButtons = byId.get('actions').children;
+  const byKey = new Map(actionButtons.map((b) => [b.dataset.actionKey, b]));
+  for (const [key, expectedLabel, expectedKbd] of [
+    ['evt-1:reject', 'Reject', 'R'],
+    ['evt-1:request-changes', 'Request changes', null],
+    ['evt-1:allow-once', 'Allow once', '↵'],
+    ['evt-1:allow-always', 'Always allow', '⇧↵'],
+  ]) {
+    const btn = byKey.get(key);
+    assert.ok(btn, `button ${key} exists`);
+    const labelEl = btn.children.find((c) => c.tagName === 'SPAN' && c.className === 'action-label');
+    const kbdEl = btn.children.find((c) => c.tagName === 'KBD' && c.className === 'action-kbd');
+    assert.equal(labelEl?.textContent, expectedLabel);
+    if (expectedKbd) {
+      assert.ok(kbdEl, `button ${key} renders <kbd>`);
+      assert.equal(kbdEl.textContent, expectedKbd);
+      assert.equal(kbdEl.getAttribute('aria-hidden'), 'true');
+      assert.equal(kbdEl.hidden, false);
+    } else {
+      assert.equal(kbdEl, undefined);
+    }
+  }
+
+  // Decision shortcuts: Enter, Shift+Enter, Backspace, r, R.
+  assert.equal(dispatchWin('keydown', { key: 'Enter' }).prevented, true);
+  assert.equal(dispatchWin('keydown', { key: 'Enter', shiftKey: true }).prevented, true);
+  assert.equal(dispatchWin('keydown', { key: 'Backspace' }).prevented, true);
+  assert.equal(dispatchWin('keydown', { key: 'r' }).prevented, true);
+  assert.equal(dispatchWin('keydown', { key: 'R', shiftKey: true }).prevented, true);
+  assert.deepEqual(calls.decide, [
+    ['evt-1', 'allow-once'],
+    ['evt-1', 'allow-always'],
+    ['evt-1', 'reject'],
+    ['evt-1', 'reject'],
+    ['evt-1', 'reject'],
+  ]);
+
+  // Paging shortcuts: ArrowLeft and ArrowRight.
+  assert.equal(dispatchWin('keydown', { key: 'ArrowLeft' }).prevented, true);
+  assert.equal(dispatchWin('keydown', { key: 'ArrowRight' }).prevented, true);
+  assert.deepEqual(calls.select, ['evt-0', 'evt-2']);
+
+  // Escape dismisses the popup.
+  assert.equal(dispatchWin('keydown', { key: 'Escape' }).prevented, true);
+  assert.equal(calls.dismiss, 1);
+
+  // Guards: focused button ignores Enter / Shift+Enter so native click handles it.
+  calls.decide.length = 0;
+  const rejectBtn = byKey.get('evt-1:reject');
+  rejectBtn.focus();
+  assert.equal(dispatchWin('keydown', { key: 'Enter', target: rejectBtn }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'Enter', shiftKey: true, target: rejectBtn }).prevented, false);
+  assert.equal(calls.decide.length, 0);
+  byId.get('body').focus();
+
+  // Guards: editable targets ignore all shortcuts.
+  const input = new Node('input');
+  assert.equal(dispatchWin('keydown', { key: 'Enter', target: input }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'r', target: input }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'Escape', target: input }).prevented, false);
+  assert.equal(calls.decide.length, 0);
+  assert.equal(calls.dismiss, 1);
+
+  // Guards: key repeat, modifiers, and IME composition (isComposing, keyCode 229, compositionstart..keyup).
+  assert.equal(dispatchWin('keydown', { key: 'Enter', repeat: true }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'Enter', ctrlKey: true }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'Enter', metaKey: true }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'Enter', altKey: true }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'Enter', isComposing: true }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'Enter', keyCode: 229 }).prevented, false);
+  dispatchWin('compositionstart');
+  assert.equal(dispatchWin('keydown', { key: 'Enter' }).prevented, false);
+  dispatchWin('compositionend');
+  assert.equal(dispatchWin('keydown', { key: 'Enter' }).prevented, false);
+  dispatchWin('keyup');
+  assert.equal(calls.decide.length, 0);
+
+  // Capability flags: disabled allowAlways and reject ignore Shift+Enter / R / Backspace.
+  onStateCb({
+    ...viewBase,
+    activeItem: {
+      ...viewBase.activeItem,
+      capabilities: { allowOnce: true, allowAlways: false, reject: false, requestChanges: false },
+    },
+  });
+  assert.equal(dispatchWin('keydown', { key: 'Enter', shiftKey: true }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'r' }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'Backspace' }).prevented, false);
+  assert.equal(calls.decide.length, 0);
+
+  // Busy state: hides <kbd> hints, locks width, and blocks decision keys.
+  onStateCb({
+    ...viewBase,
+    activeItem: { ...viewBase.activeItem, busyAction: 'allow-once' },
+  });
+  const busyButtons = byId.get('actions').children;
+  const busyAllow = busyButtons.find((b) => b.dataset.actionKey === 'evt-1:allow-once');
+  assert.equal(busyAllow.style.minWidth, '92px', 'locks button width from prior keyboard dispatch');
+  for (const btn of busyButtons) {
+    const kbdEl = btn.children.find((c) => c.tagName === 'KBD');
+    if (kbdEl) assert.equal(kbdEl.hidden, true, 'hides <kbd> during busy state');
+  }
+  assert.equal(dispatchWin('keydown', { key: 'Enter' }).prevented, false);
+  assert.equal(dispatchWin('keydown', { key: 'r' }).prevented, false);
+  assert.equal(calls.decide.length, 0);
+
+  // Keyboard-triggered error surfaces error toast via shared triggerAction path.
+  onStateCb(viewBase);
+  decideImpl = async () => ({ ok: false, error: 'Approval expired' });
+  dispatchWin('keydown', { key: 'Enter' });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(byId.get('toast').hidden, false);
+  assert.equal(byId.get('toast-text').textContent, 'Approval expired');
+});

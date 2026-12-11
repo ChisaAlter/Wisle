@@ -15,17 +15,40 @@ const SEPARATOR = { type: 'separator' };
  *   onPetToggle?: (enabled: boolean) => void,
  *   petEnabled?: () => boolean,
  *   onBgDesktop?: () => void,
+ *   onManageCommand?: () => void,
+ *   manageCommandLabel?: string | (() => string),
  *   updateLabel?: () => string,
  *   onUpdate?: () => void,
  * }} actions
  * @returns {Electron.MenuItemConstructorOptions[]}
  */
 function trayMenuTemplate({
-  onShow, onOpenLauncher, onSettings, onMarketplace, onRestart, onQuit, onPetToggle, petEnabled, onBgDesktop, updateLabel, onUpdate,
+  onShow,
+  onOpenLauncher,
+  onSettings,
+  onMarketplace,
+  onRestart,
+  onQuit,
+  onPetToggle,
+  petEnabled,
+  onBgDesktop,
+  onManageCommand,
+  manageCommandLabel,
+  updateLabel,
+  onUpdate,
 }) {
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const bgDesktopItem = typeof onBgDesktop === 'function'
     ? [{ label: '后台桌面…', click: () => onBgDesktop() }]
+    : [];
+  /** @type {Electron.MenuItemConstructorOptions[]} */
+  const manageCommandItem = typeof onManageCommand === 'function'
+    ? [{
+        label: typeof manageCommandLabel === 'function'
+          ? manageCommandLabel()
+          : (manageCommandLabel || '管理 dsh 命令…'),
+        click: () => onManageCommand(),
+      }]
     : [];
   /** @type {Electron.MenuItemConstructorOptions[]} */
   const petItem = typeof onPetToggle === 'function' && typeof petEnabled === 'function'
@@ -42,6 +65,7 @@ function trayMenuTemplate({
     { label: '设置…', click: () => onSettings() },
     { label: '插件市场', click: () => onMarketplace() },
     { label: '重启 Harness', click: () => onRestart() },
+    ...manageCommandItem,
     ...bgDesktopItem,
     ...petItem,
     ...(typeof updateLabel === 'function' && typeof onUpdate === 'function'
