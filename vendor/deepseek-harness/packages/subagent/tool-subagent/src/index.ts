@@ -22,7 +22,7 @@ import {
   rollbackIsolatedSubagentWorktree,
   SubagentError,
 } from '@deepseek-ai/dsh-subagent'
-import type { SubagentProvider, SubagentWorktreeSpec } from '@deepseek-ai/dsh-subagent'
+import type { SubagentProvider, SubagentWorktreeBaseMode, SubagentWorktreeSpec } from '@deepseek-ai/dsh-subagent'
 import {
   delegationModelRequest,
   hasConfiguredLlmSelection,
@@ -43,7 +43,14 @@ export const inject = ['tools', 'subagents', 'systemPrompt']
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /** Host scheduling may accept a model delegation into a durable queue instead of starting it immediately. */
-    'subagent/delegate'(request: { provider: string; args: Record<string, unknown>; options: Record<string, unknown> }, exec: ToolExecution): Promise<{ kind: 'activation' | 'queued'; name: string } | void>
+    'subagent/delegate'(request: { provider: string; args: Record<string, unknown>; options: Record<string, unknown> }, exec: ToolExecution): Promise<{
+      kind: 'activation' | 'queued'
+      name: string
+      worktreeAdopted?: boolean
+      worktreePath?: string
+      branch?: string
+      worktreeBase?: SubagentWorktreeBaseMode
+    } | void>
   }
 }
 
@@ -256,7 +263,15 @@ export function apply(ctx: Context, config: Config): void {
             enum: ['none', 'worktree'] as const,
             description:
               'Optional workspace isolation mode (\'none\' default, or \'worktree\'). '
-              + 'When set to \'worktree\', runs the subagent in an isolated Git worktree and branch created from HEAD.',
+              + 'When set to \'worktree\', runs the subagent in an isolated Git worktree and branch (from HEAD by default, or from the current working tree when worktree_base is \'working-tree\').',
+          },
+          worktree_base: {
+            type: 'string' as const,
+            enum: ['head', 'working-tree'] as const,
+            description:
+              'Optional base snapshot for isolation: \'worktree\'. \'head\' (default) branches from committed HEAD; '
+              + '\'working-tree\' captures current uncommitted edits and untracked files into an isolated synthetic seed commit without touching the parent Git index. '
+              + 'Only valid when isolation is \'worktree\'.',
           },
         } : {},
         ...presets.choices === undefined ? {} : {
@@ -291,13 +306,14 @@ export function apply(ctx: Context, config: Config): void {
             name: { type: 'string', required: true },
             worktreePath: { type: 'string' },
             branch: { type: 'string' },
+            worktreeBase: { type: 'string', enum: ['head', 'working-tree'] },
           },
         },
         render: (_args, value) => [{
           type: 'text',
           text: `${value.kind === 'queued' ? 'queued delegation' : 'started subagent'} ${value.name}`
             + (value.worktreePath !== undefined && value.branch !== undefined
-              ? ` (worktree: ${value.worktreePath}, branch: ${value.branch})`
+              ? ` (worktree: ${value.worktreePath}, branch: ${value.branch}${value.worktreeBase === undefined ? '' : `, base: ${value.worktreeBase}`})`
               : ''),
         }],
         presentationMeta: (_args, value) => ({
@@ -305,6 +321,7 @@ export function apply(ctx: Context, config: Config): void {
           name: value.name,
           ...value.worktreePath === undefined ? {} : { worktreePath: value.worktreePath },
           ...value.branch === undefined ? {} : { branch: value.branch },
+          ...value.worktreeBase === undefined ? {} : { worktreeBase: value.worktreeBase },
         }),
       },
       isConcurrencySafe: () => true,
@@ -360,18 +377,66 @@ export function apply(ctx: Context, config: Config): void {
         if (rawIsolation !== undefined && rawIsolation !== 'none' && rawIsolation !== 'worktree') {
           throw new Error(`invalid subagent isolation mode ${JSON.stringify(rawIsolation)}; expected "none" or "worktree"`)
         }
+        const rawWorktreeBase = (args as { worktree_base?: unknown }).worktree_base
+        if (rawWorktreeBase !== undefined && rawWorktreeBase !== 'head' && rawWorktreeBase !== 'working-tree') {
+          throw new Error(`invalid subagent worktree_base ${JSON.stringify(rawWorktreeBase)}; expected "head" or "working-tree"`)
+        }
         const isolation = rawIsolation ?? 'none'
+        if (rawWorktreeBase !== undefined && isolation !== 'worktree') {
+          throw new Error('tool-subagent: worktree_base requires isolation "worktree"')
+        }
+        const worktreeBase = rawWorktreeBase as SubagentWorktreeBaseMode | undefined
         if (isolation === 'worktree'
           && (config.worktreeIsolation === false || (subagentProvider.inheritsParentContext && config.worktreeIsolation !== true))) {
           throw new Error(`tool-subagent: worktree isolation is disabled for tool "${toolName}"`)
         }
 
         const maxDepth = ctx.subagents.resolveMaxDepth(config.maxDepth)
+        const rawMaxDirtyFiles = (args as { maxDirtyFiles?: number }).maxDirtyFiles
+        const rawMaxDirtyBytes = (args as { maxDirtyBytes?: number }).maxDirtyBytes
+
+        const managed = await ctx.serial('subagent/delegate', {
+          provider: config.provider,
+          args,
+          options: {
+            agentPreset,
+            agentOptions: requestedChildAgentOptions,
+            maxDepth,
+            isolation,
+            ...worktreeBase === undefined ? {} : { worktreeBase },
+            ...rawMaxDirtyFiles === undefined ? {} : { maxDirtyFiles: rawMaxDirtyFiles },
+            ...rawMaxDirtyBytes === undefined ? {} : { maxDirtyBytes: rawMaxDirtyBytes },
+          },
+        }, exec)
+        if (managed !== undefined) {
+          if (isolation === 'worktree') {
+            const adopted = managed.worktreeAdopted === true || typeof managed.worktreePath === 'string'
+            if (!adopted) {
+              throw new SubagentError(
+                `subagent delegate for provider "${config.provider}" did not adopt requested isolation "worktree"`,
+                'UNSUPPORTED_CAPABILITY',
+              )
+            }
+          }
+          const resolvedWorktreeBase = managed.worktreeBase
+            ?? (isolation === 'worktree' ? worktreeBase : undefined)
+          return {
+            kind: managed.kind,
+            name: managed.name,
+            ...managed.worktreePath === undefined ? {} : { worktreePath: managed.worktreePath },
+            ...managed.branch === undefined ? {} : { branch: managed.branch },
+            ...resolvedWorktreeBase === undefined ? {} : { worktreeBase: resolvedWorktreeBase },
+          }
+        }
+
         let worktree: SubagentWorktreeSpec | undefined
         if (isolation === 'worktree') {
           const baseCwd = await ctx.subagents.resolveDirectory(parent, undefined, exec.signal)
           worktree = await createIsolatedSubagentWorktree(baseCwd, {
             ...(args.name === undefined ? {} : { nameHint: args.name }),
+            ...(worktreeBase === undefined ? {} : { baseMode: worktreeBase }),
+            ...(rawMaxDirtyFiles === undefined ? {} : { maxDirtyFiles: rawMaxDirtyFiles }),
+            ...(rawMaxDirtyBytes === undefined ? {} : { maxDirtyBytes: rawMaxDirtyBytes }),
             signal: exec.signal,
           })
         }
@@ -387,23 +452,6 @@ export function apply(ctx: Context, config: Config): void {
             ...maxDepth !== undefined ? { maxDepth } : {},
           }
 
-          const managed = await ctx.serial('subagent/delegate', {
-            provider: config.provider,
-            args,
-            options: {
-              agentPreset,
-              agentOptions: requestedChildAgentOptions,
-              maxDepth,
-              ...worktree === undefined ? {} : { worktree },
-            },
-          }, exec)
-          if (managed !== undefined) {
-            return {
-              ...managed,
-              ...worktree === undefined ? {} : { worktreePath: worktree.path, branch: worktree.branch },
-            }
-          }
-
           const started = await ctx.subagents.startActivation({
             provider: config.provider,
             label: args.description,
@@ -416,7 +464,11 @@ export function apply(ctx: Context, config: Config): void {
           return {
             kind: 'activation' as const,
             name: started.name,
-            ...worktree === undefined ? {} : { worktreePath: worktree.path, branch: worktree.branch },
+            ...worktree === undefined ? {} : {
+              worktreePath: worktree.path,
+              branch: worktree.branch,
+              ...worktreeBase === undefined ? {} : { worktreeBase },
+            },
           }
         } catch (error: unknown) {
           if (worktree !== undefined) {

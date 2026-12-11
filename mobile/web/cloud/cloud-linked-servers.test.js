@@ -475,6 +475,11 @@ test('DOM rendering, one-time snippet dismiss, and one-click OIDC switch', async
     });
 
     assert.ok(findNodes(options, (n) => n.attributes.get('data-linked-secret') === 'true')[0]);
+    const linkedCopy = findNodes(options, (n) => n.tagName !== 'PRE')
+      .flatMap((n) => [n.textContent, n.placeholder, n.attributes.get('aria-label')])
+      .filter(Boolean)
+      .join(' ');
+    assert.doesNotMatch(linkedCopy, /OIDC|Category 2A/i);
     const dismissBtn = findNodes(options, (n) => n.tagName === 'BUTTON' && n.textContent === '我已复制，关闭')[0];
     dismissBtn.click();
     assert.equal(state.secretResult, null);

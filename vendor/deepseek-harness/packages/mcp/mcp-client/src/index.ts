@@ -20,7 +20,12 @@ import z from '@deepseek-ai/schemastery'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { resolveReconnectPolicy, startConnection } from './connection.ts'
 import type { ReconnectConfig } from './connection.ts'
-import { DEFAULT_INLINE_TOOL_THRESHOLD, type ToolDiscoveryMode } from './deferred-tools.ts'
+import {
+  DEFAULT_GLOBAL_INLINE_TOOL_CAP,
+  DEFAULT_INLINE_TOOL_THRESHOLD,
+  releaseServerInlineBudget,
+  type ToolDiscoveryMode,
+} from './deferred-tools.ts'
 import { hasOAuthWithAuthorizationHeader, ReconnectSchema, StdioSchema, StreamableHttpSchema } from './config.ts'
 import type { ConfigInput } from './config.ts'
 import { registerServerContext } from './server-context.ts'
@@ -36,7 +41,7 @@ export type { McpLocalErrorCode, McpToolErrorCode } from './diagnostic.ts'
 export type { McpResult, McpToolDefinitionOptions } from './tools.ts'
 export type { ToolDiscoveryMode } from './deferred-tools.ts'
 export type { ReconnectConfig, ResolvedReconnectPolicy } from './connection.ts'
-export { DEFAULT_INLINE_TOOL_THRESHOLD, ReconnectSchema }
+export { DEFAULT_GLOBAL_INLINE_TOOL_CAP, DEFAULT_INLINE_TOOL_THRESHOLD, ReconnectSchema }
 export { mcpClientStatus, reportMcpClientStatus } from './status.ts'
 export type { McpClientStatus, McpConnectionHealth } from './status.ts'
 export type { ConfigInput } from './config.ts'
@@ -112,6 +117,8 @@ export interface StdioConfig {
   toolDiscoveryMode?: ToolDiscoveryMode
   /** Remote tool count above which `'auto'` switches to deferred meta-tools (default 16). */
   inlineToolThreshold?: number
+  /** Cross-server ceiling on total inline MCP tools in `'auto'` mode (default `max(20, inlineToolThreshold)`). */
+  globalInlineCap?: number
   /** Optional directory for on-disk tool schema caching across connections; omitted disables caching. */
   schemaCacheDir?: string
   /** Schema cache TTL in milliseconds when `schemaCacheDir` is set (default 86400000). */
@@ -156,6 +163,8 @@ export interface StreamableHttpConfig {
   toolDiscoveryMode?: ToolDiscoveryMode
   /** Remote tool count above which `'auto'` switches to deferred meta-tools (default 16). */
   inlineToolThreshold?: number
+  /** Cross-server ceiling on total inline MCP tools in `'auto'` mode (default `max(20, inlineToolThreshold)`). */
+  globalInlineCap?: number
   /** Optional directory for on-disk tool schema caching across connections; omitted disables caching. */
   schemaCacheDir?: string
   /** Schema cache TTL in milliseconds when `schemaCacheDir` is set (default 86400000). */
@@ -218,6 +227,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     })
     return () => {
       if (ctx.fiber.uid === null) status.detach()
+      releaseServerInlineBudget(ctx, config.serverName)
       names.delete(config.serverName)
     }
   }, 'mcp-client.serverName')
