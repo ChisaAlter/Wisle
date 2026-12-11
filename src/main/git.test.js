@@ -2962,22 +2962,22 @@ test('untrackedAsDiff and gitDiff refuse symlink/junction escapes and .git targe
     fs.symlinkSync(outsideDir, escapeLink, process.platform === 'win32' ? 'junction' : 'dir');
     fs.symlinkSync(path.join(cwd, '.git'), gitLink, process.platform === 'win32' ? 'junction' : 'dir');
 
-    assert.equal(untrackedAsDiff(cwd, 'escape-dir/secret.txt'), null);
-    assert.equal(untrackedAsDiff(cwd, 'git-alias/HEAD'), null);
-    assert.equal(untrackedAsDiff(cwd, '.git/HEAD'), null);
+    assert.equal(await untrackedAsDiff(cwd, 'escape-dir/secret.txt'), null);
+    assert.equal(await untrackedAsDiff(cwd, 'git-alias/HEAD'), null);
+    assert.equal(await untrackedAsDiff(cwd, '.git/HEAD'), null);
 
-    // Direct lstatSync symlink check (even if pointing to a real file inside workspace).
-    const origLstat = fs.lstatSync;
-    fs.lstatSync = (target, ...rest) => {
+    // Direct fs.promises.lstat symlink check (even if pointing to a real file inside workspace).
+    const origLstat = fs.promises.lstat;
+    fs.promises.lstat = async (target, ...rest) => {
       if (String(target).endsWith(`${path.sep}ok.txt`)) {
         return { isSymbolicLink: () => true, isFile: () => false, size: 5 };
       }
-      return origLstat(target, ...rest);
+      return origLstat.call(fs.promises, target, ...rest);
     };
     try {
-      assert.equal(untrackedAsDiff(cwd, 'ok.txt'), null);
+      assert.equal(await untrackedAsDiff(cwd, 'ok.txt'), null);
     } finally {
-      fs.lstatSync = origLstat;
+      fs.promises.lstat = origLstat;
     }
 
     const diff = await gitDiffDirect(cwd, { staged: false });
@@ -3129,6 +3129,146 @@ test('gitStatus preserves non-repo, bare-repo, unborn HEAD, and multi-remote pro
     fs.rmSync(bare, { recursive: true, force: true });
     fs.rmSync(unborn, { recursive: true, force: true });
     fs.rmSync(remotesRepo, { recursive: true, force: true });
+  }
+});
+
+test('gitDiff budgets untracked files asynchronously with zero sync fs calls and preserved order', async () => {
+  const cwd = makeTempDir();
+  try {
+    initRepoWithBase(cwd);
+    const line = `${'x'.repeat(63)}\n`;
+    const payload = line.repeat(1024); // 64 KiB text per file
+    const expectedOrder = [];
+    for (let i = 0; i < 60; i += 1) {
+      const name = `file-${String(i).padStart(3, '0')}.txt`;
+      expectedOrder.push(name);
+      fs.writeFileSync(path.join(cwd, name), payload, 'utf8');
+    }
+
+    const syncCalls = [];
+    const syncMethods = ['lstatSync', 'readFileSync', 'openSync', 'readSync', 'closeSync'];
+    const originals = new Map();
+    for (const method of syncMethods) {
+      originals.set(method, fs[method]);
+      fs[method] = function wrappedSync(...args) {
+        syncCalls.push(method);
+        return originals.get(method).apply(this, args);
+      };
+    }
+    const origRealpathSync = fs.realpathSync;
+    let realpathSyncCalls = 0;
+    const wrappedRealpathSync = function wrappedRealpath(...args) {
+      realpathSyncCalls += 1;
+      return origRealpathSync.apply(this, args);
+    };
+    if (origRealpathSync.native) {
+      wrappedRealpathSync.native = origRealpathSync.native;
+    }
+    fs.realpathSync = wrappedRealpathSync;
+
+    let diff;
+    try {
+      diff = await gitDiff(cwd);
+    } finally {
+      for (const [method, orig] of originals) {
+        fs[method] = orig;
+      }
+      fs.realpathSync = origRealpathSync;
+    }
+
+    assert.ok(diff);
+    assert.equal(diff.truncated, true);
+    assert.deepEqual(syncCalls, [], `unexpected sync fs calls during gitDiff: ${syncCalls.join(', ')}`);
+    // Only the one-time cwd authorization in asCwd() may call realpathSync, never per untracked file.
+    assert.ok(
+      realpathSyncCalls <= 4,
+      `expected realpathSync not to scale per untracked file, got ${realpathSyncCalls} calls`,
+    );
+    assert.ok(diff.files.length > 0 && diff.files.length < expectedOrder.length);
+    assert.deepEqual(
+      diff.files.map((file) => file.path),
+      expectedOrder.slice(0, diff.files.length),
+    );
+    const jsonBytes = Buffer.byteLength(JSON.stringify(diff), 'utf8');
+    assert.ok(
+      jsonBytes <= 2.5 * 1024 * 1024,
+      `expected serialized diff to stay bounded near 2 MiB, got ${jsonBytes} bytes`,
+    );
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('gitDiff preserves binary/tooLarge untracked entries and ignores transient ENOENT races', async () => {
+  const cwd = makeTempDir();
+  try {
+    initRepoWithBase(cwd);
+    const bigText = Buffer.from('a'.repeat(260 * 1024), 'utf8');
+    const bigBinary = Buffer.alloc(260 * 1024, 1);
+    bigBinary[16] = 0;
+    fs.writeFileSync(path.join(cwd, 'a-big-text.txt'), bigText);
+    fs.writeFileSync(path.join(cwd, 'b-big-bin.bin'), bigBinary);
+    fs.writeFileSync(path.join(cwd, 'c-vanishing.txt'), 'ephemeral\n', 'utf8');
+    fs.writeFileSync(path.join(cwd, 'd-normal.txt'), 'hello\n', 'utf8');
+
+    const origReadFile = fs.promises.readFile;
+    fs.promises.readFile = async function wrappedReadFile(target, ...rest) {
+      if (String(target).endsWith(`${path.sep}c-vanishing.txt`)) {
+        const err = new Error('ENOENT: no such file or directory');
+        err.code = 'ENOENT';
+        throw err;
+      }
+      return origReadFile.call(this, target, ...rest);
+    };
+
+    let diff;
+    try {
+      diff = await gitDiff(cwd, { staged: false });
+    } finally {
+      fs.promises.readFile = origReadFile;
+    }
+
+    assert.ok(diff);
+    assert.equal(diff.truncated, undefined);
+    assert.deepEqual(
+      diff.files.map((file) => file.path),
+      ['a-big-text.txt', 'b-big-bin.bin', 'd-normal.txt'],
+    );
+    assert.equal(diff.files[0].tooLarge, true);
+    assert.equal(diff.files[1].binary, true);
+    assert.equal(diff.files[2].hunks[0].lines[0].text, 'hello');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('gitDiff shares the 2 MiB budget between tracked diff stdout and untracked files', async () => {
+  const cwd = makeTempDir();
+  try {
+    initRepoWithBase(cwd);
+    const trackedChunk = `${'t'.repeat(99)}\n`.repeat(16000); // ~1.6 MiB tracked diff
+    fs.writeFileSync(path.join(cwd, 'README.md'), trackedChunk, 'utf8');
+    const untrackedChunk = `${'u'.repeat(63)}\n`.repeat(1024); // 64 KiB each
+    for (let i = 0; i < 15; i += 1) {
+      fs.writeFileSync(path.join(cwd, `extra-${String(i).padStart(2, '0')}.txt`), untrackedChunk, 'utf8');
+    }
+
+    const unstagedDiff = await gitDiff(cwd, { staged: false });
+    assert.ok(unstagedDiff);
+    assert.equal(unstagedDiff.truncated, true);
+    const untrackedInUnstaged = unstagedDiff.files.filter((f) => f.path.startsWith('extra-'));
+    assert.ok(untrackedInUnstaged.length < 15, 'expected remaining budget after tracked diff to cap untracked files');
+
+    const defaultDiff = await gitDiff(cwd);
+    assert.ok(defaultDiff);
+    assert.equal(defaultDiff.truncated, true);
+    const untrackedInDefault = defaultDiff.files.filter((f) => f.path.startsWith('extra-'));
+    assert.ok(untrackedInDefault.length < 15, 'expected default diff to share budget across tracked and untracked files');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
 

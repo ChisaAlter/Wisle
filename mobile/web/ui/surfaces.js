@@ -118,6 +118,8 @@ export function createFocusScope(document) {
   let current = null;
   let key = '';
   let origin = null;
+  let openedByKeyboard = false;
+  let lastModality = 'pointer';
   /** @param {Element} node */
   const inClosedDetails = (node) => {
     /** @type {Element | null} */
@@ -135,6 +137,15 @@ export function createFocusScope(document) {
     return false;
   };
   const visible = (node) => !node.closest('[inert],.hidden,[hidden]') && !inClosedDetails(node) && node.getClientRects().length > 0;
+  const markPointer = () => { lastModality = 'pointer'; };
+  document.addEventListener('pointerdown', markPointer, true);
+  document.addEventListener('mousedown', markPointer, true);
+  document.addEventListener('touchstart', markPointer, true);
+  document.addEventListener('keydown', (/** @type {KeyboardEvent} */ event) => {
+    if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta') {
+      lastModality = 'keyboard';
+    }
+  }, true);
   document.addEventListener('keydown', (event) => {
     if (!current || event.key !== 'Tab') return;
     const panel = current.querySelector('.surface-panel') || current;
@@ -150,7 +161,10 @@ export function createFocusScope(document) {
   });
   return {
     sync(next, nextKey) {
-      if (!current && next) origin = document.activeElement;
+      if (!current && next) {
+        origin = document.activeElement;
+        openedByKeyboard = lastModality === 'keyboard';
+      }
       const changed = key !== nextKey;
       const menu = next?.querySelector('[role="menu"]');
       const displaced = menu && !document.activeElement.closest('#toast-root')
@@ -160,10 +174,12 @@ export function createFocusScope(document) {
       if (next && (changed || displaced)) {
         (next.querySelector('.surface-title, [role="menu"] button:not([disabled]), h2') || next.querySelector('.surface-panel') || next).focus({ preventScroll: true });
       } else if (!next && origin) {
-        if (origin.isConnected && !origin.matches('input,textarea,[contenteditable]') && !origin.closest('[inert]')) {
+        const editable = origin.matches('input,textarea,[contenteditable]');
+        if (origin.isConnected && (!editable || openedByKeyboard) && !origin.closest('[inert]')) {
           origin.focus({ preventScroll: true });
         }
         origin = null;
+        openedByKeyboard = false;
       }
     },
   };
