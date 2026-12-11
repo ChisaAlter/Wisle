@@ -8966,7 +8966,6 @@
       },
       "TS2339": {
         "Property '__ModuleLoader__' does not exist on type 'Window & typeof globalThis'.": 1,
-        "Property 'approved' does not exist on type 'never'.": 1,
         "Property 'code' does not exist on type 'Error'.": 1,
         "Property 'code' does not exist on type '{}'.": 2,
         "Property 'coordinatorSessionId' does not exist on type '{}'.": 2,
@@ -8975,7 +8974,6 @@
         "Property 'enterWorkspace' does not exist on type '{}'.": 1,
         "Property 'enumerable' does not exist on type '{}'.": 1,
         "Property 'error' does not exist on type '{}'.": 3,
-        "Property 'id' does not exist on type 'never'.": 3,
         "Property 'matches' does not exist on type '{}'.": 2,
         "Property 'memory' does not exist on type '{}'.": 3,
         "Property 'models' does not exist on type '{}'.": 2,
@@ -8988,10 +8986,8 @@
         "Property 'reference' does not exist on type '{}'.": 2,
         "Property 'references' does not exist on type '{}'.": 4,
         "Property 'status' does not exist on type 'Error'.": 1,
-        "Property 'status' does not exist on type 'never'.": 3,
         "Property 'stayOverview' does not exist on type '{}'.": 2,
-        "Property 'task' does not exist on type '{}'.": 8,
-        "Property 'title' does not exist on type 'never'.": 2
+        "Property 'task' does not exist on type '{}'.": 8
       },
       "TS2345": {
         "Argument of type 'any' is not assignable to parameter of type 'never'.": 1
@@ -9006,7 +9002,7 @@
       },
       "TS7006": {
         "Parameter 'action' implicitly has an 'any' type.": 1,
-        "Parameter 'archive' implicitly has an 'any' type.": 2,
+        "Parameter 'archive' implicitly has an 'any' type.": 1,
         "Parameter 'archived' implicitly has an 'any' type.": 2,
         "Parameter 'art' implicitly has an 'any' type.": 1,
         "Parameter 'branch' implicitly has an 'any' type.": 1,
@@ -9015,7 +9011,7 @@
         "Parameter 'chars' implicitly has an 'any' type.": 1,
         "Parameter 'childSessionId' implicitly has an 'any' type.": 1,
         "Parameter 'ctx' implicitly has an 'any' type.": 1,
-        "Parameter 'cur' implicitly has an 'any' type.": 22,
+        "Parameter 'cur' implicitly has an 'any' type.": 21,
         "Parameter 'durationMs' implicitly has an 'any' type.": 1,
         "Parameter 'e' implicitly has an 'any' type.": 36,
         "Parameter 'ef' implicitly has an 'any' type.": 2,
@@ -9103,7 +9099,7 @@
         "Binding element 'canSendFeedback' implicitly has an 'any' type.": 1,
         "Binding element 'catalog' implicitly has an 'any' type.": 2,
         "Binding element 'checked' implicitly has an 'any' type.": 1,
-        "Binding element 'children' implicitly has an 'any' type.": 6,
+        "Binding element 'children' implicitly has an 'any' type.": 5,
         "Binding element 'className' implicitly has an 'any' type.": 4,
         "Binding element 'closeLabel' implicitly has an 'any' type.": 1,
         "Binding element 'containerWidth' implicitly has an 'any' type.": 2,
@@ -9194,7 +9190,7 @@
         "Binding element 'onTogglePaused' implicitly has an 'any' type.": 1,
         "Binding element 'onToggleThreads' implicitly has an 'any' type.": 1,
         "Binding element 'onUpdate' implicitly has an 'any' type.": 1,
-        "Binding element 'open' implicitly has an 'any' type.": 4,
+        "Binding element 'open' implicitly has an 'any' type.": 3,
         "Binding element 'options' implicitly has an 'any' type.": 2,
         "Binding element 'overlay' implicitly has an 'any' type.": 1,
         "Binding element 'pickFolder' implicitly has an 'any' type.": 3,
