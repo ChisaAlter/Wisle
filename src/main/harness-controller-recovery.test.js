@@ -198,7 +198,7 @@ test('plugin recovery holds the real guard through start; real launcher import r
   let importing;
   try {
     await f.controller.start();
-    f.controller.ensureUsagePanelPlugin = async () => { entered.resolve(); await gate.promise; };
+    f.controller.ensureDesktopUsagePanel = async () => { entered.resolve(); await gate.promise; };
     f.dsh.crash('plugin tree failed to load');
     const pending = f.controller.pluginRecoveryTask;
     await bounded(entered.promise, 'recovery overlay preparation');
@@ -232,8 +232,8 @@ test('plugin recovery holds the real guard through start; real launcher import r
 // cleanup errors must not swallow cancellation and fall through to another write.
 const recoverySteps = [
   'resolveLaunchTarget', 'ensureTaskControlPlugin', 'ensureEngineeringPolicyPlugin', 'ensureDesktopPlatformSession',
-  'ensureDesktopOfficeRuntime', 'removeDshMarketPreset', 'ensureUsagePanelPlugin',
-  'ensureDshImPlugin', 'ensureDesktopMarket', 'removeLegacyDshbotPreset',
+  'ensureDesktopOfficeRuntime', 'removeDshMarketPreset', 'ensureDesktopUsagePanel',
+  'ensureDesktopDshIm', 'ensureDesktopMarket', 'removeLegacyDshbotPreset',
   'ensureDshProjectPlugin', 'ensureDshWhalePlugin', 'ensureDeepSeekToolsPlugin', 'ensureDshRemotePlugin', 'ensureDshCloudPlugin',
   'ensureWorkspace', 'showHarness',
 ];
@@ -343,7 +343,7 @@ test('cancelled delayed recovery does not suppress a fresh plugin failure or cle
     await readyThenFailure(f, 'plugin tree failed to load');
     const stale = f.controller.pluginRecoveryTask;
     await f.controller.stopDesktop();
-    f.controller.ensureUsagePanelPlugin = async () => { entered.resolve(); await gate.promise; };
+    f.controller.ensureDesktopUsagePanel = async () => { entered.resolve(); await gate.promise; };
     f.dsh.crash('plugin tree failed to load again');
     const fresh = f.controller.pluginRecoveryTask;
     assert.ok(fresh);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import {
   Button, DEFAULT_PROGRESSIVE_CHUNK_LINES, DisclosureRow, IconCodeOutline16, IconCompareSplitOutlineRegular,
@@ -10,12 +10,13 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import { buildSingleHunkPatch, formatDiffLineComment } from './hunk-patch.ts'
 import { NS } from './locales.ts'
 import {
-  buildFileViews, buildVisibleRows, canPatchSingleHunk, COLLAPSE_FILE_THRESHOLD, needsSingleFileFetch,
-  PANEL_RENDER_BUDGET, resolveRowFile, type FileView, type VisibleDiffRow,
+  buildFileViews, buildVisibleRows, canPatchSingleHunk, COLLAPSE_FILE_THRESHOLD, listNavigableHunks,
+  needsSingleFileFetch, PANEL_RENDER_BUDGET, reconcileDiffCursor, resolveRowFile, stepFileCursor,
+  stepHunkCursor, type DiffCursor, type FileView, type VisibleDiffRow,
 } from './panel-model.ts'
 import {
-  isStaged, isUnstaged, type DiffBranchRef, type DiffFile, type DiffShellInjected, type GitDiffOptions,
-  type GitStatusEntry,
+  isStaged, isUnstaged, type DiffBranchRef, type DiffCommandAction, type DiffFile, type DiffShellInjected,
+  type GitDiffOptions, type GitStatusEntry,
 } from './shell.ts'
 import css from './DiffPanel.module.css'
 
@@ -31,6 +32,13 @@ export interface DiffPanelInjected extends DiffShellInjected {
 }
 
 type PendingFileAction = 'stage' | 'unstage' | 'discard' | 'stage-hunk' | 'unstage-hunk'
+
+const DIFF_HINT_ITEMS = [
+  { keys: 'j / k', labelKey: 'hint.hunk' },
+  { keys: '[ / ]', labelKey: 'hint.file' },
+  { keys: 's', labelKey: 'hint.stage' },
+  { keys: 'v', labelKey: 'hint.split' },
+] as const
 
 /**
  * Prefer origin HEAD, then main/master, then the first local branch.
@@ -67,6 +75,7 @@ export function DiffPanel({
   gitStagePatch,
   gitUnstagePatch,
   appendComposerText,
+  registerDiffCommands,
   t,
 }: DiffPanelProps): ReactNode {
   const resolvedSessionId = useSessions((state) => {
@@ -110,6 +119,9 @@ export function DiffPanel({
   const [menuOpen, setMenuOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [branches, setBranches] = useState<DiffBranchRef[]>([])
+  const [activeCursor, setActiveCursor] = useState<DiffCursor | null>(null)
+  const [scrollTick, setScrollTick] = useState(0)
+  const rootRef = useRef<HTMLDivElement | null>(null)
 
   const reload = useCallback(() => { setGeneration(n => n + 1) }, [])
 
@@ -317,6 +329,160 @@ export function DiffPanel({
     [visibleRows, openKeys, files, sectionFiles],
   )
 
+  const navigableHunks = useMemo(
+    () => listNavigableHunks(visibleRows, fileViews, files, sectionFiles),
+    [visibleRows, fileViews, files, sectionFiles],
+  )
+
+  useEffect(() => {
+    setActiveCursor((current) => {
+      const next = reconcileDiffCursor(current, visibleRows, fileViews, files, sectionFiles)
+      if (current?.rowKey === next?.rowKey && current?.hunkIndex === next?.hunkIndex) return current
+      return next
+    })
+  }, [visibleRows, fileViews, files, sectionFiles])
+
+  useEffect(() => {
+    if (scrollTick === 0 || activeCursor === null) return
+    const root = rootRef.current
+    if (root === null) return
+    const scrollNearest = (element: HTMLElement): void => {
+      if (typeof Reflect.get(element, 'scrollIntoView') === 'function') {
+        element.scrollIntoView({ block: 'nearest' })
+      }
+    }
+    const activeHunkEl = root.querySelector<HTMLElement>('[data-diff-hunk-active="true"]')
+    if (activeHunkEl !== null) {
+      scrollNearest(activeHunkEl)
+      return
+    }
+    const rows = root.querySelectorAll<HTMLElement>('[data-diff-row]')
+    for (const rowEl of rows) {
+      if (rowEl.dataset.diffRow === activeCursor.rowKey) {
+        scrollNearest(rowEl)
+        return
+      }
+    }
+  }, [scrollTick, activeCursor, openKeys, fileViews])
+
+  const focusTarget = useCallback((next: DiffCursor | null): void => {
+    if (next === null) return
+    setActiveCursor(next)
+    setOpenKeys((previous) => {
+      if (previous.has(next.rowKey)) return previous
+      const expanded = new Set(previous)
+      expanded.add(next.rowKey)
+      return expanded
+    })
+    setScrollTick(tick => tick + 1)
+  }, [])
+
+  const navigateHunk = useCallback((direction: 1 | -1): void => {
+    const next = stepHunkCursor(activeCursor, direction, visibleRows, navigableHunks)
+    focusTarget(next)
+  }, [activeCursor, visibleRows, navigableHunks, focusTarget])
+
+  const navigateFile = useCallback((direction: 1 | -1): void => {
+    const next = stepFileCursor(activeCursor, direction, visibleRows, fileViews, files, sectionFiles)
+    focusTarget(next)
+  }, [activeCursor, visibleRows, fileViews, files, sectionFiles, focusTarget])
+
+  const toggleSplitView = useCallback((): void => {
+    setSplit(value => !value)
+  }, [])
+
+  const toggleStageActiveHunk = useCallback((): void => {
+    if (!available || cwd === undefined || activeCursor === null || activeCursor.hunkIndex === null) return
+    const row = visibleRows.find(candidate => candidate.key === activeCursor.rowKey)
+    if (row === undefined || pendingOps[row.path] !== undefined) return
+    const file = resolveRowFile(row.key, row.path, files, sectionFiles)
+    const view = fileViews.get(row.key)
+    if (file === undefined || view === undefined) return
+    const renderedHunk = view.hunks[activeCursor.hunkIndex]
+    if (renderedHunk === undefined) return
+    const allowed = canPatchSingleHunk({
+      scope,
+      section: row.section,
+      entry: row.entry,
+      file,
+      view,
+      hunkIndex: activeCursor.hunkIndex,
+      renderedHunk,
+      hasStagePatch: gitStagePatch !== undefined,
+      hasUnstagePatch: gitUnstagePatch !== undefined,
+      hasSectionFile: sectionFiles[row.key] !== undefined,
+    })
+    if (!allowed) return
+    const patchOp = row.section === 'staged' ? gitUnstagePatch : gitStagePatch
+    if (patchOp === undefined) return
+    const patchText = buildSingleHunkPatch(file, file.hunks[activeCursor.hunkIndex] ?? renderedHunk)
+    if (patchText === null) return
+    const action = row.section === 'staged' ? 'unstage-hunk' : 'stage-hunk'
+    const hunkOpKey = `${row.key}:${activeCursor.hunkIndex}`
+    void runHunkOp(patchOp, row.path, patchText, action, hunkOpKey)
+  }, [available, cwd, activeCursor, visibleRows, pendingOps, files, sectionFiles, fileViews, scope, gitStagePatch, gitUnstagePatch])
+
+  const dispatchCommand = useCallback((action: DiffCommandAction): void => {
+    if (menuOpen || discardPath !== null) return
+    switch (action) {
+      case 'next-hunk': navigateHunk(1); break
+      case 'prev-hunk': navigateHunk(-1); break
+      case 'next-file': navigateFile(1); break
+      case 'prev-file': navigateFile(-1); break
+      case 'toggle-stage-hunk': toggleStageActiveHunk(); break
+      case 'toggle-split': toggleSplitView(); break
+    }
+  }, [menuOpen, discardPath, navigateHunk, navigateFile, toggleStageActiveHunk, toggleSplitView])
+
+  const commandHandlerRef = useRef(dispatchCommand)
+  commandHandlerRef.current = dispatchCommand
+
+  useEffect(() => {
+    const element = rootRef.current
+    if (registerDiffCommands === undefined || element === null) return
+    return registerDiffCommands(element, (action) => { commandHandlerRef.current(action) })
+  }, [registerDiffCommands])
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.defaultPrevented) return
+    if (event.nativeEvent.isComposing || event.key === 'Process' || event.key === 'Dead') return
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    if (menuOpen || discardPath !== null) return
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""], .xterm') !== null) return
+
+    switch (event.key) {
+      case 'j':
+        if (event.shiftKey) return
+        event.preventDefault()
+        navigateHunk(1)
+        break
+      case 'k':
+        if (event.shiftKey) return
+        event.preventDefault()
+        navigateHunk(-1)
+        break
+      case ']':
+        event.preventDefault()
+        navigateFile(1)
+        break
+      case '[':
+        event.preventDefault()
+        navigateFile(-1)
+        break
+      case 's':
+        if (event.shiftKey) return
+        event.preventDefault()
+        toggleStageActiveHunk()
+        break
+      case 'v':
+        if (event.shiftKey) return
+        event.preventDefault()
+        toggleSplitView()
+        break
+    }
+  }
+
   const fileNotes = (file: DiffFile, view: FileView): ReviewNote[] => {
     const notes: ReviewNote[] = []
     if (file.status === 'renamed' && file.oldPath !== undefined) {
@@ -420,6 +586,7 @@ export function DiffPanel({
               progressiveChunkLines={DEFAULT_PROGRESSIVE_CHUNK_LINES}
               showMoreLabel={(remaining, nextCount) => t('diff.showMore', { next: String(nextCount), remaining: String(remaining) })}
               expandRemainingLabel={remaining => t('diff.expandRemaining', { remaining: String(remaining) })}
+              activeHunkIndex={activeCursor?.rowKey === row.key ? activeCursor.hunkIndex : null}
             />
           )}
       </div>
@@ -427,20 +594,25 @@ export function DiffPanel({
   }
 
   const fileRow = (row: VisibleDiffRow, actions: ReactNode): ReactNode => (
-    <DisclosureRow
+    <div
       key={row.key}
-      icon={<IconCodeOutline16 size={14} />}
-      title={row.path}
-      titleClassName={css.fileTitle}
-      open={openKeys.has(row.key)}
-      expandable
-      onToggle={() => { toggle(row.key) }}
-      onTitleActivate={() => { void openWorkspaceFile(row.path) }}
-      collapsedContent={actions}
-      keepContentWhenOpen
+      data-diff-row={row.key}
+      data-diff-row-active={activeCursor?.rowKey === row.key ? 'true' : undefined}
     >
-      {hunksFor(row)}
-    </DisclosureRow>
+      <DisclosureRow
+        icon={<IconCodeOutline16 size={14} />}
+        title={row.path}
+        titleClassName={css.fileTitle}
+        open={openKeys.has(row.key)}
+        expandable
+        onToggle={() => { toggle(row.key) }}
+        onTitleActivate={() => { void openWorkspaceFile(row.path) }}
+        collapsedContent={actions}
+        keepContentWhenOpen
+      >
+        {hunksFor(row)}
+      </DisclosureRow>
+    </div>
   )
 
   const scopeLabel = scope === 'branch' && baseRef !== null
@@ -479,8 +651,18 @@ export function DiffPanel({
   const unstagedRows = visibleRows.filter(row => row.section === 'unstaged')
   const combinedRows = visibleRows.filter(row => row.section === 'combined')
 
+  const activeHunkPosition = activeCursor === null
+    ? -1
+    : navigableHunks.findIndex(stop => stop.rowKey === activeCursor.rowKey && stop.hunkIndex === activeCursor.hunkIndex)
+
   return (
-    <div className={css.root} data-diff-panel>
+    <div
+      ref={rootRef}
+      className={css.root}
+      data-diff-panel
+      tabIndex={-1}
+      onKeyDown={handleKeyDown}
+    >
       <div className={css.toolbar}>
         <Menu
           open={menuOpen}
@@ -581,6 +763,21 @@ export function DiffPanel({
             <IconRefreshOutline16 size={14} />
           </Button>
         </Tooltip>
+      </div>
+      <div className={css.hintBar} data-diff-hints>
+        <span className={css.hintList}>
+          {DIFF_HINT_ITEMS.map(item => (
+            <span key={item.labelKey} className={css.hintItem}>
+              <kbd className={css.hintKey}>{item.keys}</kbd>
+              <span>{t(item.labelKey)}</span>
+            </span>
+          ))}
+        </span>
+        {activeHunkPosition >= 0 && navigableHunks.length > 0 ? (
+          <span className={css.hintCounter} data-diff-hunk-counter>
+            {t('hint.hunkCounter', { current: String(activeHunkPosition + 1), total: String(navigableHunks.length) })}
+          </span>
+        ) : null}
       </div>
       <div className={css.body}>
         {cwd === undefined ? (
