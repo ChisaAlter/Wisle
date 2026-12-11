@@ -26,8 +26,9 @@ const { systemNotificationsSupported } = require('./system-notifications');
  * @param {() => boolean} deps.isDesktopKernelRunning — live kernel probe
  * @param {{ drain: (options?: object) => unknown }} deps.drainParkedUpdateCheck
  *   — consumes a parked late update check while the launcher is on screen
+ * @param {(message: string) => void} [deps.log] - optional logger for async window errors
  */
-function createAppWindows({ state, quitApp, isDesktopKernelRunning, drainParkedUpdateCheck }) {
+function createAppWindows({ state, quitApp, isDesktopKernelRunning, drainParkedUpdateCheck, log = () => {} }) {
   const mainCloseBound = new WeakSet();
   const launcherCloseBound = new WeakSet();
 
@@ -119,13 +120,35 @@ function createAppWindows({ state, quitApp, isDesktopKernelRunning, drainParkedU
     return win;
   }
 
-  function showForeground() {
+  let pendingForeground = false;
+  let readyFlushBound = false;
+
+  function runForeground() {
     const win = getMainWindow();
     if (win && isDesktopKernelRunning()) {
       showMain();
       return;
     }
-    void openLauncher();
+    void Promise.resolve(openLauncher()).catch((error) => {
+      log(`openLauncher failed: ${error instanceof Error ? error.message : String(error)}`);
+    });
+  }
+
+  function showForeground() {
+    if (typeof app.isReady === 'function' && !app.isReady()) {
+      pendingForeground = true;
+      if (!readyFlushBound && typeof app.whenReady === 'function') {
+        readyFlushBound = true;
+        void Promise.resolve(app.whenReady()).then(() => {
+          if (!pendingForeground) return;
+          pendingForeground = false;
+          runForeground();
+        }, () => {});
+      }
+      return;
+    }
+    pendingForeground = false;
+    runForeground();
   }
 
   return {

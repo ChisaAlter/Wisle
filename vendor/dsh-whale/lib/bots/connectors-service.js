@@ -3,8 +3,6 @@
  * signed Webhooks) and Who-Can-Ask Access Approval service.
  */
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   BOT_IM_CHANNELS,
   BOT_LIMITS,
@@ -18,15 +16,19 @@ import {
   writeImRoutes,
   writeWebhookCredentials,
 } from './fs-home.js';
+import {
+  IM_CHANNEL_CARD_CAPABILITIES,
+  IM_ROUTES_SCHEMA_VERSION,
+  buildPersistedRouteEntry,
+  buildRouteKey,
+  formatConnectorChannelView,
+  hydrateRouteEntry,
+  inspectLocalImChannels,
+  resolveTasksEnabled,
+} from './im-routes.js';
 
-/** @type {Readonly<Record<string, string>>} */
-const CHANNEL_LABELS = Object.freeze({
-  feishu: 'Feishu', wecom: 'WeCom', dingtalk: 'DingTalk',
-  telegram: 'Telegram', discord: 'Discord', slack: 'Slack',
-  qq: 'QQ', weixin: 'Weixin', whatsapp: 'WhatsApp',
-});
+export { IM_CHANNEL_CARD_CAPABILITIES, inspectLocalImChannels };
 
-const CHANNEL_SET = new Set(BOT_IM_CHANNELS);
 const RATE_WINDOW_MS = 60_000;
 const MAX_IP_RATE_BUCKETS = 4096;
 const MAX_WEBHOOK_RATE_BUCKETS = 2048;
@@ -82,126 +84,6 @@ export function createBoundedRateLimiter({ maxPerWindow, windowMs = RATE_WINDOW_
 
 /** @param {unknown} value */
 const cleanStr = (value) => (typeof value === 'string' && value.trim() ? value.trim() : '');
-
-/** @param {any} obj @param {string[]} keys */
-function firstCleanField(obj, keys) {
-  for (const k of keys) {
-    const val = cleanStr(obj?.[k]);
-    if (val) return val;
-  }
-  return '';
-}
-
-/** @param {string} filePath */
-function readJsonSafe(filePath) {
-  if (!fs.existsSync(filePath)) return null;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-/** @param {any} item @param {string} [channel] */
-function resolveAccountIdForChannel(item, channel) {
-  const primary = firstCleanField(item, ['botId', 'id']);
-  if (primary) return primary;
-  if (channel === 'dingtalk') {
-    const clientId = cleanStr(item?.clientId);
-    if (clientId) return `dt_${crypto.createHash('sha256').update(clientId).digest('hex').slice(0, 24)}`;
-  }
-  return firstCleanField(item, ['accountId', 'appId', 'clientId', 'platformId']);
-}
-
-/** @param {any} item @param {string} [channel] */
-function mapAccountEntry(item, channel) {
-  if (!item || typeof item !== 'object' || item.deletionPending === true) return null;
-  const accountId = resolveAccountIdForChannel(item, channel);
-  if (!accountId) return null;
-  const label = firstCleanField(item, ['botName', 'name', 'displayName']) || accountId;
-  return { accountId, label, enabled: item.enabled !== false };
-}
-
-/** @param {any} entry @param {string} [channel] */
-function extractAccountsFromChannelDoc(entry, channel) {
-  if (!entry || typeof entry !== 'object') return [];
-  const rawList = Array.isArray(entry.bots) ? entry.bots : (Array.isArray(entry.accounts) ? entry.accounts : []);
-  const accounts = rawList.map((/** @type {any} */ item) => mapAccountEntry(item, channel)).filter(Boolean);
-  if (accounts.length > 0) return accounts;
-  const fallbackId = resolveAccountIdForChannel(entry, channel);
-  if (!fallbackId) return [];
-  return [{ accountId: fallbackId, label: firstCleanField(entry, ['botName', 'name']) || fallbackId, enabled: entry.enabled !== false }];
-}
-
-/** @param {string} dshHome @param {string} kind */
-function probeDirectChannelFiles(dshHome, kind) {
-  const candidates = [
-    path.join(dshHome, 'integrations', 'dsh-im', kind, 'config.json'),
-    path.join(dshHome, 'integrations', 'dsh-im', `${kind}.json`),
-    path.join(dshHome, 'integrations', `dsh-${kind}`, 'config.json'),
-  ];
-  for (const file of candidates) {
-    const doc = readJsonSafe(file);
-    if (!doc) continue;
-    const accounts = extractAccountsFromChannelDoc(doc, kind);
-    const hasConfigured = accounts.length > 0 || doc.enabled === true;
-    if (hasConfigured || doc.enabled !== undefined) {
-      return { configured: hasConfigured && doc.enabled !== false, accounts, source: file };
-    }
-  }
-  return null;
-}
-
-/** @param {any} section @param {string} source @param {boolean} requireKeys @param {string} kind */
-function probeSectionEntry(section, source, requireKeys, kind) {
-  if (!section || typeof section !== 'object') return null;
-  const accounts = extractAccountsFromChannelDoc(section, kind);
-  const nonEmpty = !requireKeys || accounts.length > 0 || Object.keys(section).length > 0;
-  return { configured: section.enabled !== false && nonEmpty, accounts, source };
-}
-
-/** @param {string} dshHome @param {string} kind @param {any} unifiedIm @param {any} legacyIm */
-function probeChannelConfig(dshHome, kind, unifiedIm, legacyIm) {
-  const direct = probeDirectChannelFiles(dshHome, kind);
-  if (direct) return direct;
-  const fromUnified = probeSectionEntry(
-    unifiedIm?.channels?.[kind] ?? unifiedIm?.[kind],
-    path.join(dshHome, 'integrations', 'dsh-im', 'config.json'),
-    true,
-    kind,
-  );
-  if (fromUnified) return fromUnified;
-  const fromLegacy = probeSectionEntry(
-    legacyIm?.channels?.[kind] ?? legacyIm?.[kind],
-    path.join(dshHome, 'data', 'im', 'config.json'),
-    false,
-    kind,
-  );
-  return fromLegacy ?? { configured: false, accounts: [], source: null };
-}
-
-/**
- * Inspect local `dsh-im` configuration files read-only across all 9 channels.
- * Reads `$DSH_HOME/integrations/dsh-im/` (and per-channel `integrations/dsh-<kind>/`),
- * falling back to legacy `$DSH_HOME/data/im/config.json`.
- * @param {string} dshHome
- */
-export function inspectLocalImChannels(dshHome) {
-  const unifiedIm = dshHome ? readJsonSafe(path.join(dshHome, 'integrations', 'dsh-im', 'config.json')) : null;
-  const legacyIm = dshHome ? readJsonSafe(path.join(dshHome, 'data', 'im', 'config.json')) : null;
-  return BOT_IM_CHANNELS.map((kind) => {
-    const probed = dshHome ? probeChannelConfig(dshHome, kind, unifiedIm, legacyIm) : { configured: false, accounts: [], source: null };
-    return {
-      kind,
-      configured: probed.configured,
-      enabled: probed.configured,
-      label: CHANNEL_LABELS[kind] ?? kind,
-      accounts: probed.accounts,
-      configSource: probed.source,
-    };
-  });
-}
 
 /** @param {any} raw */
 export function normalizeWebhookContains(raw) {
@@ -333,36 +215,6 @@ function parseTimestampSeconds(rawTimestamp) {
   return { raw, seconds };
 }
 
-/** @param {string} channel @param {string | null | undefined} accountId */
-function buildRouteKey(channel, accountId) {
-  const normChannel = cleanStr(channel).toLowerCase();
-  if (!CHANNEL_SET.has(normChannel)) {
-    throw Object.assign(new Error(`Unsupported IM channel: ${String(channel ?? '')}`), { code: 'invalid_argument' });
-  }
-  const normAccount = cleanStr(accountId);
-  return {
-    channel: normChannel,
-    accountId: normAccount || null,
-    routeKey: normAccount ? `${normChannel}:${normAccount}` : normChannel,
-  };
-}
-
-/** @param {string} routeKey @param {any} entry @param {any} botsStore @param {number} fallbackUpdatedAt */
-function hydrateRouteEntry(routeKey, entry, botsStore, fallbackUpdatedAt) {
-  const colonIdx = routeKey.indexOf(':');
-  const liveBot = entry.botId ? botsStore.getBot(entry.botId) : null;
-  return {
-    routeKey,
-    channel: entry.channel ?? (colonIdx >= 0 ? routeKey.slice(0, colonIdx) : routeKey),
-    accountId: entry.accountId ?? (colonIdx >= 0 ? routeKey.slice(colonIdx + 1) : null),
-    botId: entry.botId ?? null,
-    botName: liveBot?.name ?? entry.botName ?? null,
-    sessionId: liveBot?.chatSessionId ?? entry.sessionId ?? '',
-    enabled: liveBot ? !liveBot.paused : (entry.enabled !== false),
-    updatedAt: entry.updatedAt ?? fallbackUpdatedAt,
-  };
-}
-
 /**
  * @param {any} rawInput
  * @returns {{ ok: true, webhookId: string, eventId: string, signature: string, rawBody: any } | { ok: false, rejection: Record<string, any> }}
@@ -381,9 +233,24 @@ function validateWebhookEnvelope(rawInput) {
   return { ok: true, webhookId, eventId, signature, rawBody };
 }
 
-/** @param {Record<string, any>} deps */
+/**
+ * Create the Bot Connectors, IM Multi-Bot Routing, Signed Webhook, and Access Request service.
+ * @param {{
+ *   dshHome: string,
+ *   botsStore: any,
+ *   workStore: any,
+ *   eventBus: any,
+ *   groupsStore?: any,
+ *   onBotUpdated?: (bot: any) => void,
+ *   webhookMaxSkewSec?: number,
+ *   webhookRateLimitPerMin?: number,
+ *   webhookIpRateLimitPerMin?: number,
+ *   webhookIpRateMaxKeys?: number,
+ *   webhookRateMaxKeys?: number,
+ * }} deps
+ */
 export function createConnectorsService(deps) {
-  const { dshHome, botsStore, workStore, eventBus } = deps;
+  const { dshHome, botsStore, workStore, eventBus, groupsStore = null } = deps;
   const metaRoot = botMetaDir(dshHome);
   const maxSkewSec = typeof deps.webhookMaxSkewSec === 'number' && Number.isFinite(deps.webhookMaxSkewSec)
     ? deps.webhookMaxSkewSec
@@ -434,9 +301,20 @@ export function createConnectorsService(deps) {
     return bot;
   }
 
+  /** @param {string} groupId */
+  function requireGroup(groupId) {
+    if (!groupsStore || typeof groupsStore.getGroup !== 'function') {
+      return { id: groupId, name: groupId };
+    }
+    const group = groupsStore.getGroup(groupId);
+    if (!group) throw Object.assign(new Error(`Group not found: ${groupId}`), { code: 'group_not_found' });
+    return group;
+  }
+
   function listChannelBotRoutes() {
     const doc = readImRoutes(metaRoot);
     const rawRoutes = doc.routes && typeof doc.routes === 'object' ? doc.routes : {};
+    const channelSettings = doc.channelSettings && typeof doc.channelSettings === 'object' ? doc.channelSettings : {};
     const fallbackTs = doc.updatedAt ?? 0;
     /** @type {Record<string, any>} */
     const hydrated = {};
@@ -444,43 +322,117 @@ export function createConnectorsService(deps) {
     const items = [];
     for (const [routeKey, entry] of Object.entries(rawRoutes)) {
       if (!entry || typeof entry !== 'object') continue;
-      const resolved = hydrateRouteEntry(routeKey, entry, botsStore, fallbackTs);
+      const resolved = hydrateRouteEntry(routeKey, entry, botsStore, groupsStore, fallbackTs, channelSettings);
       hydrated[routeKey] = resolved;
       items.push(resolved);
     }
-    return { version: doc.version ?? 1, updatedAt: fallbackTs, routes: hydrated, items };
+    return { version: doc.version ?? 1, updatedAt: fallbackTs, routes: hydrated, items, channelSettings };
   }
 
-  /** @param {{ channel?: string, accountId?: string | null, botId?: string | null }} [params] @param {number} [now] */
+  /** @param {string} routeKey @param {Record<string, any>} channelSettings @param {boolean | undefined} tasksEnabled @param {number} now */
+  function applyTaskSetting(routeKey, channelSettings, tasksEnabled, now) {
+    if (typeof tasksEnabled !== 'boolean') return;
+    const prevSetting = channelSettings[routeKey] && typeof channelSettings[routeKey] === 'object' ? channelSettings[routeKey] : {};
+    channelSettings[routeKey] = { ...prevSetting, tasksEnabled, updatedAt: now };
+  }
+
+  /** @param {{ routeKey: string, channel: string, accountId: string | null, targetKind: 'bot' | 'group', routes: Record<string, any>, channelSettings: Record<string, any>, prev: any, now: number }} ctx */
+  function clearChannelRoute({ routeKey, channel, accountId, targetKind, routes, channelSettings, prev, now }) {
+    delete routes[routeKey];
+    writeImRoutes(metaRoot, { version: IM_ROUTES_SCHEMA_VERSION, routes, channelSettings, updatedAt: now });
+    eventBus.emit({ ...(prev?.botId ? { botIds: [prev.botId] } : {}), kinds: ['bot', 'threads', 'groups'] });
+    return {
+      routeKey,
+      channel,
+      accountId,
+      targetKind,
+      botId: null,
+      groupId: null,
+      removed: Boolean(prev),
+      routes,
+    };
+  }
+
+  /**
+   * @param {{
+   *   channel?: string,
+   *   accountId?: string | null,
+   *   targetKind?: 'bot' | 'group' | null,
+   *   botId?: string | null,
+   *   groupId?: string | null,
+   *   threadId?: string | null,
+   *   tasksEnabled?: boolean,
+   * }} [params]
+   * @param {number} [now]
+   */
   function setChannelBotRoute(params = {}, now = Date.now()) {
-    const { channel = '', accountId = null, botId = null } = params;
+    const { channel: normChannel, accountId: normAccount, routeKey } = buildRouteKey(params.channel ?? '', params.accountId ?? null);
+    const doc = readImRoutes(metaRoot);
+    const routes = doc.routes && typeof doc.routes === 'object' ? { ...doc.routes } : {};
+    const channelSettings = doc.channelSettings && typeof doc.channelSettings === 'object' ? { ...doc.channelSettings } : {};
+    const cleanBotId = cleanStr(params.botId);
+    const cleanGroupId = cleanStr(params.groupId);
+    const prev = routes[routeKey] ?? null;
+
+    applyTaskSetting(routeKey, channelSettings, params.tasksEnabled, now);
+    const effectiveTasksEnabled = resolveTasksEnabled({
+      explicit: params.tasksEnabled,
+      entryTasksEnabled: prev?.tasksEnabled,
+      settingTasksEnabled: channelSettings[routeKey]?.tasksEnabled,
+    });
+    const resolvedKind = params.targetKind === 'group' || (!cleanBotId && Boolean(cleanGroupId)) ? 'group' : 'bot';
+    const targetId = resolvedKind === 'group' ? cleanGroupId : cleanBotId;
+
+    if (!targetId) {
+      return clearChannelRoute({
+        routeKey,
+        channel: normChannel,
+        accountId: normAccount,
+        targetKind: resolvedKind,
+        routes,
+        channelSettings,
+        prev,
+        now,
+      });
+    }
+
+    const bot = resolvedKind === 'bot' ? requireBot(targetId) : null;
+    const group = resolvedKind === 'group' ? requireGroup(targetId) : null;
+    const entry = buildPersistedRouteEntry({
+      channel: normChannel,
+      accountId: normAccount,
+      targetKind: resolvedKind,
+      bot,
+      group,
+      threadId: cleanStr(params.threadId),
+      tasksEnabled: effectiveTasksEnabled,
+      now,
+    });
+    routes[routeKey] = entry;
+    writeImRoutes(metaRoot, { version: IM_ROUTES_SCHEMA_VERSION, routes, channelSettings, updatedAt: now });
+    eventBus.emit(bot ? { botIds: [bot.id], kinds: ['bot', 'threads'] } : { kinds: ['bot', 'threads', 'groups'] });
+    return { routeKey, route: entry, routes };
+  }
+
+  /** @param {{ channel?: string, accountId?: string | null, enabled?: boolean }} [params] @param {number} [now] */
+  function setChannelTaskEnabled(params = {}, now = Date.now()) {
+    const { channel = '', accountId = null, enabled = true } = params;
     const { channel: normChannel, accountId: normAccount, routeKey } = buildRouteKey(channel, accountId);
     const doc = readImRoutes(metaRoot);
     const routes = doc.routes && typeof doc.routes === 'object' ? { ...doc.routes } : {};
-    const cleanBotId = cleanStr(botId);
-
-    if (!cleanBotId) {
-      const prev = routes[routeKey] ?? null;
-      delete routes[routeKey];
-      writeImRoutes(metaRoot, { version: 1, routes, updatedAt: now });
-      eventBus.emit({ ...(prev?.botId ? { botIds: [prev.botId] } : {}), kinds: ['bot', 'threads'] });
-      return { routeKey, channel: normChannel, accountId: normAccount, botId: null, removed: Boolean(prev), routes };
-    }
-
-    const bot = requireBot(cleanBotId);
-    const entry = {
-      channel: normChannel,
-      accountId: normAccount,
-      botId: bot.id,
-      botName: bot.name,
-      sessionId: bot.chatSessionId ?? '',
-      enabled: !bot.paused,
+    const channelSettings = doc.channelSettings && typeof doc.channelSettings === 'object' ? { ...doc.channelSettings } : {};
+    const tasksEnabled = enabled !== false;
+    channelSettings[routeKey] = {
+      ...(channelSettings[routeKey] && typeof channelSettings[routeKey] === 'object' ? channelSettings[routeKey] : {}),
+      tasksEnabled,
       updatedAt: now,
     };
-    routes[routeKey] = entry;
-    writeImRoutes(metaRoot, { version: 1, routes, updatedAt: now });
-    eventBus.emit({ botIds: [bot.id], kinds: ['bot', 'threads'] });
-    return { routeKey, route: entry, routes };
+    if (routes[routeKey] && typeof routes[routeKey] === 'object') {
+      routes[routeKey] = { ...routes[routeKey], tasksEnabled, updatedAt: now };
+    }
+    writeImRoutes(metaRoot, { version: IM_ROUTES_SCHEMA_VERSION, routes, channelSettings, updatedAt: now });
+    eventBus.emit({ kinds: ['bot', 'threads'] });
+    return { routeKey, channel: normChannel, accountId: normAccount, tasksEnabled };
   }
 
   /** @param {any} bot @param {number} [now] */
@@ -488,18 +440,19 @@ export function createConnectorsService(deps) {
     if (!bot?.id) return false;
     const doc = readImRoutes(metaRoot);
     const routes = doc.routes && typeof doc.routes === 'object' ? { ...doc.routes } : {};
+    const channelSettings = doc.channelSettings && typeof doc.channelSettings === 'object' ? doc.channelSettings : {};
     let changed = false;
     for (const [key, entry] of Object.entries(routes)) {
-      if (!entry || entry.botId !== bot.id) continue;
+      if (!entry || entry.targetKind === 'group' || entry.botId !== bot.id) continue;
       const nextSession = bot.chatSessionId ?? '';
       const nextEnabled = !bot.paused;
       if (entry.sessionId !== nextSession || entry.enabled !== nextEnabled || entry.botName !== bot.name) {
-        routes[key] = { ...entry, botName: bot.name, sessionId: nextSession, enabled: nextEnabled, updatedAt: now };
+        routes[key] = { ...entry, targetKind: 'bot', botName: bot.name, sessionId: nextSession, enabled: nextEnabled, updatedAt: now };
         changed = true;
       }
     }
     if (!changed) return false;
-    writeImRoutes(metaRoot, { version: 1, routes, updatedAt: now });
+    writeImRoutes(metaRoot, { version: doc.version ?? IM_ROUTES_SCHEMA_VERSION, routes, channelSettings, updatedAt: now });
     return true;
   }
 
@@ -508,19 +461,14 @@ export function createConnectorsService(deps) {
     const bot = requireBot(botId);
     const imChannels = inspectLocalImChannels(dshHome);
     const bound = bot.connectors && typeof bot.connectors === 'object' ? bot.connectors : {};
-    const botRoutes = listChannelBotRoutes().items.filter((r) => r.botId === bot.id);
+    const allRouteDoc = listChannelBotRoutes();
+    const botRoutes = allRouteDoc.items.filter((r) => r.targetKind !== 'group' && r.botId === bot.id);
     return {
       botId: bot.id,
       imDefault: bot.imDefault === true,
-      imChannels: imChannels.map((ch) => {
-        const channelRoutes = botRoutes.filter((r) => r.channel === ch.kind);
-        return {
-          ...ch,
-          bound: Boolean(channelRoutes.length > 0 || bound.im?.[ch.kind] || (bot.imDefault === true && ch.configured)),
-          routes: channelRoutes,
-        };
-      }),
+      imChannels: imChannels.map((ch) => formatConnectorChannelView({ ch, bot, bound, botRoutes, allRouteDoc })),
       imRoutes: botRoutes,
+      allRoutes: allRouteDoc.routes,
       webhooks: sanitizeWebhooksForView(bound.webhooks),
     };
   }
@@ -773,7 +721,7 @@ export function createConnectorsService(deps) {
   }
 
   return {
-    listConnectors, updateConnectors, setChannelBotRoute, listChannelBotRoutes, syncBotImRoutes,
+    listConnectors, updateConnectors, setChannelBotRoute, setChannelTaskEnabled, listChannelBotRoutes, syncBotImRoutes,
     listWebhooks, createWebhook, deleteWebhook, checkWebhookIpRateLimit, verifyInboundWebhook,
     getRateLimiterStats: () => ({ ipBucketCount: ipRateBuckets.size(), webhookBucketCount: webhookRateBuckets.size() }),
     listAccessRequests, decideAccessRequest, redeemAccessToken,

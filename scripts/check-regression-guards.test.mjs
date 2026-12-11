@@ -111,6 +111,41 @@ test('unindexed feature card, invalid feature index target, and empty fork marke
   assert.match(noIndexOut, /docs\/features\/new-unindexed\.md: active feature card requires docs\/features\/README\.md index/);
 });
 
+test('fork marker guard rejects empty or omitted token lists while allowing excludes-only entries', (t) => {
+  const excludesOnly = makeFixture(t, {
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'a', id: 'a', name: 'a' }],",
+      "  FORK_FILE_MARKERS: [{ file: 'packages/a/index.ts', excludes: ['forbidden'] }],",
+      '  assertDesktopForks: () => ({}),',
+      '};',
+    ].join('\n'),
+  });
+  assert.deepEqual(collect(excludesOnly), []);
+
+  const emptyMarkers = makeFixture(t, {
+    'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
+    'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
+    'src/shared/harness-desktop-forks.js': [
+      'module.exports = {',
+      "  DESKTOP_PACKAGES: [{ dir: 'a', name: 'a' }],",
+      "  COMPOSITION_ROWS: [{ file: 'a', id: 'a', name: 'a' }],",
+      '  FORK_FILE_MARKERS: [',
+      "    { file: 'packages/a/index.ts', includes: [] },",
+      "    { file: 'packages/b/index.ts' },",
+      '  ],',
+      '  assertDesktopForks: () => ({}),',
+      '};',
+    ].join('\n'),
+  });
+  const out = collect(emptyMarkers).join('\n');
+  assert.match(out, /fork marker entry for "packages\/a\/index\.ts" must define at least one include or exclude token/);
+  assert.match(out, /fork marker entry for "packages\/b\/index\.ts" must define at least one include or exclude token/);
+});
+
 test('design invariants guard blocks boot token leaks, parallel palette, fw 650, backdrop animation, and custom scrollbars', (t) => {
   const clean = makeFixture(t, {
     'src/renderer/boot.css': '.x { color: var(--boot-fg); }\n',

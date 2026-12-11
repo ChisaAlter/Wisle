@@ -25,6 +25,7 @@ import {
   replyLanguage,
   workerPrompt,
 } from './runner-prompts.js';
+import { createWorktreeRecovery } from './runner-recovery.js';
 import { createReportDispatcher } from './runner-reports.js';
 import {
   applyUnifiedSettlement,
@@ -727,6 +728,19 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     }
   }
 
+  const recoverTaskWorktree = createWorktreeRecovery({
+    ctx,
+    store,
+    getService,
+    taskKey,
+    workerIsLive,
+    inFlightDispatches,
+    resolveCoordinatorAgent,
+    beginDesktopAdmission,
+    tryContinueWorker,
+    spawnFreshWorker,
+  });
+
   function listActiveWork() {
     const seen = new Set();
     const details = [];
@@ -771,6 +785,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     scheduleReadyTasks,
     stopTask,
     retryTask,
+    recoverTaskWorktree,
     settleWorker,
     listActiveWork,
     dispose,

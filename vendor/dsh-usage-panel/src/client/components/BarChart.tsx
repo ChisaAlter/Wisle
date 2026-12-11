@@ -7,19 +7,20 @@ import { fmtCompact, fmtTokens, niceCeil, dateLabel, dateCN } from '../../shared
 import type { I18n } from '../locales.ts'
 import type { Tip } from '../hooks.ts'
 import { modelRows } from '../hooks.ts'
+import { Tooltip } from './Tooltip.tsx'
 import * as React from 'react'
 
 interface BarChartProps {
   days: DayRecord[]
   byModel: ModelItem[]
   i18n: I18n
-  onTip: (tip: Tip | null) => void
 }
 
-export function BarChart({ days, byModel, i18n, onTip }: BarChartProps): JSX.Element {
+export const BarChart = React.memo(function BarChart({ days, byModel, i18n }: BarChartProps): JSX.Element {
   const t = i18n.t
   const locale = i18n.locale
   const [range, setRange] = useState(7)
+  const [tip, setTip] = useState<Tip | null>(null)
   const rows = modelRows(byModel, t('donut.other'))
   const topNames: Record<string, boolean> = {}
   for (let i = 0; i < byModel.length && i < 5; i++) topNames[byModel[i]!.model] = true
@@ -95,29 +96,41 @@ export function BarChart({ days, byModel, i18n, onTip }: BarChartProps): JSX.Ele
         />,
       )
     }
+    let dayTotal = 0
+    for (const r of rows) {
+      dayTotal += r.rest ? othersOf(d) : d.models[r.model] ? d.models[r.model]!.total : 0
+    }
+    const barLabel = t('bar.day', { date: dateCN(d.date, locale), tokens: fmtTokens(d.total || dayTotal, locale) })
+    const showBarTip = (target: SVGGElement) => {
+      const lines: Tip['lines'] = []
+      let tipAcc = 0
+      for (const r of rows) {
+        const v = r.rest ? othersOf(d) : d.models[r.model] ? d.models[r.model]!.total : 0
+        if (v > 0) {
+          lines.push({ label: r.model, value: fmtTokens(v, locale) + ' Tokens', color: r.rest ? 'var(--dsw-alias-label-secondary)' : r.color })
+          tipAcc += v
+        }
+      }
+      const rect = target.getBoundingClientRect()
+      setTip({
+        left: rect.left + rect.width / 2,
+        top: rect.top - 6,
+        title: t('bar.day', { date: dateCN(d.date, locale), tokens: fmtTokens(d.total || tipAcc, locale) }),
+        lines,
+      })
+    }
     return (
       <g
         key={d.date}
         className="dsw-ust-bar-day"
-        onMouseEnter={(e) => {
-          const lines: Tip['lines'] = []
-          let acc = 0
-          for (const r of rows) {
-            const v = r.rest ? othersOf(d) : d.models[r.model] ? d.models[r.model]!.total : 0
-            if (v > 0) {
-              lines.push({ label: r.model, value: fmtTokens(v, locale) + ' Tokens', color: r.rest ? 'var(--dsw-alias-label-secondary)' : r.color })
-              acc += v
-            }
-          }
-          const rect = e.currentTarget.getBoundingClientRect()
-          onTip({
-            left: rect.left + rect.width / 2,
-            top: rect.top - 6,
-            title: t('bar.day', { date: dateCN(d.date, locale), tokens: fmtTokens(d.total || acc, locale) }),
-            lines,
-          })
-        }}
-        onMouseLeave={() => onTip(null)}
+        tabIndex={0}
+        role="img"
+        aria-label={barLabel}
+        onMouseEnter={(e) => showBarTip(e.currentTarget)}
+        onMouseLeave={() => setTip(null)}
+        onFocus={(e) => showBarTip(e.currentTarget)}
+        onBlur={() => setTip(null)}
+        onKeyDown={(e) => { if (e.key === 'Escape') setTip(null) }}
       >
         {segs}
       </g>
@@ -135,6 +148,7 @@ export function BarChart({ days, byModel, i18n, onTip }: BarChartProps): JSX.Ele
 
   return (
     <div className="dsw-ust-card">
+      <Tooltip tip={tip} />
       <div className="dsw-ust-card-head">
         <div className="dsw-ust-card-title">
           <h3>{t('bar.title')}</h3>
@@ -142,7 +156,7 @@ export function BarChart({ days, byModel, i18n, onTip }: BarChartProps): JSX.Ele
         </div>
         <div className="dsw-ust-range">
           {[7, 14, 30].map((r) => (
-            <button key={r} className={range === r ? 'on' : ''} onClick={() => setRange(r)}>
+            <button key={r} type="button" aria-pressed={range === r} className={range === r ? 'on' : ''} onClick={() => setRange(r)}>
               {r + 'd'}
             </button>
           ))}
@@ -163,4 +177,4 @@ export function BarChart({ days, byModel, i18n, onTip }: BarChartProps): JSX.Ele
       </div>
     </div>
   )
-}
+})
