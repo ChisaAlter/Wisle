@@ -325,6 +325,12 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:read-file', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
   { channel: 'shell:read-file-media', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
   { channel: 'shell:write-file', kind: 'invoke', roles: HARNESS_ONLY, validate: stringTriple },
+  { channel: 'shell:create-file', kind: 'invoke', roles: HARNESS_ONLY, validate: stringTriple },
+  { channel: 'shell:create-dir', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
+  { channel: 'shell:rename-path', kind: 'invoke', roles: HARNESS_ONLY, validate: stringTriple },
+  { channel: 'shell:delete-to-trash', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
+  { channel: 'shell:search-content', kind: 'invoke', roles: HARNESS_ONLY, validate: stringObjectPair },
+  { channel: 'shell:cancel-search', kind: 'invoke', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:list-editors', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:open-in-editor', kind: 'invoke', roles: HARNESS_ONLY, validate: requiredObject },
   { channel: 'shell:show-item-in-folder', kind: 'invoke', roles: HARNESS_ONLY, validate: stringPair },
@@ -360,6 +366,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:pty-kill', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
     validate: prependAuth(stringArg) },
   { channel: 'shell:pty-data', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:pty-command', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:pty-exit', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Guest preview (harness-owned per sender) --------------------------------------
@@ -464,6 +471,12 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'dsh-platform:close', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
     validate: noArgs },
   { channel: 'dsh-platform:locale-changed', kind: 'event', roles: [SURFACES.PLATFORM] },
+
+  // --- Desktop locale sync (harness-owned main frame) ---------------------------------
+  { channel: 'dsh-desktop:locale-bootstrap', kind: 'invoke', roles: HARNESS_ONLY,
+    authorize: OWNED, validate: noArgs },
+  { channel: 'dsh-desktop:locale-changed', kind: 'send', roles: HARNESS_ONLY,
+    authorize: OWNED, validate: prependAuth(stringArg) },
 
   // --- File preview window ------------------------------------------------------------
   { channel: 'shell:file-preview-state', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
@@ -598,6 +611,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:cloud-list-devices', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-revoke-device', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-set-trust-mode', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
+  { channel: 'shell:cloud-reset-trust', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },
   { channel: 'shell:cloud-grant-standing', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-revoke-standing', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:cloud-credential-sync-list', kind: 'invoke', roles: HARNESS_ONLY, validate: optionalObject },

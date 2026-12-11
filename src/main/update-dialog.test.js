@@ -418,3 +418,35 @@ test('confirmation dialog splits metadata, collapses long details by default, to
   assert.equal(metaEl.hidden, true);
   assert.equal(detailsBox.hidden, true);
 });
+
+test('update-dialog renders #actions in visual left-to-right DOM order without row-reverse', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../renderer/update-dialog.html'), 'utf8');
+  assert.match(html, /src="\.\.\/shared\/focus\.js"/);
+  assert.doesNotMatch(css, /flex-direction:\s*row-reverse/);
+  assert.match(css, /#actions\s*\{[^}]*flex-direction:\s*row;[^}]*justify-content:\s*flex-end;/s);
+
+  const f = rendererDomFixture();
+  f.pushState({
+    revision: 1,
+    locale: 'zh-CN',
+    title: '确认更新',
+    message: '发现新版本',
+    kind: 'update',
+    tone: '',
+    context: '',
+    detail: '',
+    technicalDetails: '',
+    technicalDetailsLabel: '技术细节',
+    buttons: ['下载并更新', '稍后'],
+    cancelId: 1,
+    closeLabel: '关闭',
+    dangerIds: [],
+    scheme: 'light',
+    maximized: false,
+  });
+  const buttons = f.elements.get('actions').children;
+  assert.deepEqual(buttons.map((b) => [b.textContent, b.className]), [
+    ['稍后', 'secondary'],
+    ['下载并更新', 'primary'],
+  ]);
+});

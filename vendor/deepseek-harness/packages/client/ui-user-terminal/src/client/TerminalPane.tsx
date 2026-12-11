@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconCloseOutline16, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
 import { FIT_SETTLE_MS, hostHasFitSize } from './fit.ts'
-import { type TerminalOutputChannel, type TerminalOutputCursor } from './stores.ts'
+import {
+  type TerminalCommandBlock,
+  type TerminalOutputChannel,
+  type TerminalOutputCursor,
+  type TerminalSessionRecord,
+} from './stores.ts'
 import {
   activateTerminalTarget,
   extractTerminalLinks,
@@ -25,6 +30,8 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 export interface TerminalPaneProps {
   /** The PTY session id backing this pane. */
   id: string
+  /** Session metadata (including OSC 133 command history) for this pane. */
+  session?: TerminalSessionRecord | undefined
   /** Out-of-store bounded circular chunk buffer and direct PTY stream for this pane. */
   output?: TerminalOutputChannel | undefined
   /** True when this pane is the shell's active session; the surface is focused then. */
@@ -44,6 +51,8 @@ export interface TerminalPaneProps {
   openWorkspacePath: TerminalShellInjected['openWorkspacePath']
   openLocalUrl: TerminalShellInjected['openLocalUrl']
   openExternal: TerminalShellInjected['openExternal']
+  /** Dismiss the docked failure triage bar for a specific command id. */
+  onDismissFailedCommand?: (commandId: string) => void
   t: PropsLocale<typeof NS>['t']
 }
 
@@ -56,8 +65,9 @@ export interface TerminalPaneProps {
  * @returns the Ghostty host element and the selection action bar.
  */
 export function TerminalPane({
-  id, output, active, onActivate, onResize, sessionId, cwd,
-  mentionTerminal, writeClipboard, openWorkspacePath, openLocalUrl, openExternal, t,
+  id, session, output, active, onActivate, onResize, sessionId, cwd,
+  mentionTerminal, writeClipboard, openWorkspacePath, openLocalUrl, openExternal,
+  onDismissFailedCommand, t,
   onData,
 }: TerminalPaneProps): ReactNode {
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -247,55 +257,131 @@ export function TerminalPane({
     : extractTerminalLinks(selection)[0]
   const openLabel = link?.kind === 'url' ? t('action.openLink') : t('action.openPath')
 
+  const latestCompleted: TerminalCommandBlock | undefined = (() => {
+    const commands = session?.commands
+    if (!commands || commands.length === 0) return undefined
+    for (let index = commands.length - 1; index >= 0; index -= 1) {
+      const candidate = commands[index]
+      if (candidate?.phase === 'end') return candidate
+    }
+    return undefined
+  })()
+  const failedCommand = latestCompleted !== undefined
+    && typeof latestCompleted.exitCode === 'number'
+    && latestCompleted.exitCode !== 0
+    && session?.dismissedCommandId !== latestCompleted.id
+    ? latestCompleted
+    : undefined
+
+  const attachFailedCommand = (askToFix: boolean): void => {
+    /* v8 ignore next -- the buttons are disabled when sessionId or failedCommand is missing. */
+    if (sessionId === undefined || failedCommand === undefined) return
+    mentionTerminal(sessionId, {
+      command: failedCommand.command,
+      cwd: failedCommand.cwd || cwd,
+      exitCode: failedCommand.exitCode,
+      output: failedCommand.outputTail,
+      askToFix,
+    })
+  }
+
   return (
     <div className={css.paneTerminalWrap}>
-      {initializing && <div className={css.panePending} role="status" aria-label={t('loading')}><StateDot state="ongoing" size={28} /></div>}
-      {active && failure !== undefined && <Toast key={failure} tone="error" text={t('error.initialize', { message: failure })} holdMs={null} dismissLabel={t('dismissFeedback')} onDone={() => { setFailure(undefined) }} />}
-      <div
-        ref={hostRef}
-        // The `xterm` class declares the terminal input region to the shortcut
-        // dispatcher's region detection (closest('.xterm') → 'terminal').
-        className={`${css.paneTerminal} thread-terminal-drawer xterm`}
-        data-terminal-pane={id}
-        role="log"
-        aria-label={id}
-        onPointerDown={() => { callbacksRef.current.onActivate() }}
-        onClick={(event) => { event.stopPropagation() }}
-      />
-      {selection.length > 0 ? (
-        <div className={css.selectionBar} role="toolbar" aria-label={t('action.addToChat')}>
-          <button
-            type="button"
-            className={css.selectionAction}
-            onClick={() => { void writeClipboard(selection) }}
-          >
-            {t('action.copy')}
-          </button>
-          <button
-            type="button"
-            className={css.selectionAction}
-            disabled={sessionId === undefined}
-            onClick={() => {
-              /* v8 ignore next -- the button is disabled when sessionId is missing. */
-              if (sessionId === undefined) return
-              mentionTerminal(sessionId, selection)
-              termRef.current?.clearSelection()
-              setSelection('')
-            }}
-          >
-            {t('action.addToChat')}
-          </button>
-          {link !== undefined ? (
+      <div className={css.paneCanvasWrap}>
+        {initializing && <div className={css.panePending} role="status" aria-label={t('loading')}><StateDot state="ongoing" size={28} /></div>}
+        {active && failure !== undefined && <Toast key={failure} tone="error" text={t('error.initialize', { message: failure })} holdMs={null} dismissLabel={t('dismissFeedback')} onDone={() => { setFailure(undefined) }} />}
+        <div
+          ref={hostRef}
+          // The `xterm` class declares the terminal input region to the shortcut
+          // dispatcher's region detection (closest('.xterm') → 'terminal').
+          className={`${css.paneTerminal} thread-terminal-drawer xterm`}
+          data-terminal-pane={id}
+          role="log"
+          aria-label={id}
+          onPointerDown={() => { callbacksRef.current.onActivate() }}
+          onClick={(event) => { event.stopPropagation() }}
+        />
+        {selection.length > 0 ? (
+          <div className={css.selectionBar} role="toolbar" aria-label={t('action.addToChat')}>
             <button
               type="button"
               className={css.selectionAction}
+              onClick={() => { void writeClipboard(selection) }}
+            >
+              {t('action.copy')}
+            </button>
+            <button
+              type="button"
+              className={css.selectionAction}
+              disabled={sessionId === undefined}
               onClick={() => {
-                activateTerminalTarget(selection, cwd, { openLocalUrl, openWorkspacePath, openExternal })
+                /* v8 ignore next -- the button is disabled when sessionId is missing. */
+                if (sessionId === undefined) return
+                mentionTerminal(sessionId, selection)
+                termRef.current?.clearSelection()
+                setSelection('')
               }}
             >
-              {openLabel}
+              {t('action.addToChat')}
             </button>
-          ) : null}
+            {link !== undefined ? (
+              <button
+                type="button"
+                className={css.selectionAction}
+                onClick={() => {
+                  activateTerminalTarget(selection, cwd, { openLocalUrl, openWorkspacePath, openExternal })
+                }}
+              >
+                {openLabel}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      {failedCommand !== undefined ? (
+        <div
+          className={css.failureBar}
+          role="region"
+          aria-label={t('action.askToFix')}
+          data-testid="terminal-failure-bar"
+          onClick={(event) => { event.stopPropagation() }}
+          onPointerDown={(event) => { event.stopPropagation() }}
+        >
+          <div className={css.failureMeta}>
+            <span className={css.failureBadge}>
+              {t('command.exitCode', { code: String(failedCommand.exitCode) })}
+            </span>
+            <span className={css.failureCommand} title={failedCommand.command || t('command.unnamed')}>
+              {failedCommand.command || t('command.unnamed')}
+            </span>
+          </div>
+          <div className={css.failureActions}>
+            <button
+              type="button"
+              className={css.failurePrimaryAction}
+              disabled={sessionId === undefined}
+              onClick={() => { attachFailedCommand(true) }}
+            >
+              {t('action.askToFix')}
+            </button>
+            <button
+              type="button"
+              className={css.failureSecondaryAction}
+              disabled={sessionId === undefined}
+              onClick={() => { attachFailedCommand(false) }}
+            >
+              {t('action.addToChat')}
+            </button>
+            <button
+              type="button"
+              className={css.failureDismiss}
+              aria-label={t('action.dismiss')}
+              title={t('action.dismiss')}
+              onClick={() => { onDismissFailedCommand?.(failedCommand.id) }}
+            >
+              <IconCloseOutline16 size={12} />
+            </button>
+          </div>
         </div>
       ) : null}
     </div>

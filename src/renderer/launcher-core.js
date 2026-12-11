@@ -270,20 +270,6 @@ window.appNotice = appNotice;
 window.launcherButtonBusy = launcherButtonBusy;
 window.dshdErrText = errText;
 
-/** @param {boolean} notInstalled */
-function syncNeedsRuntimeInert(notInstalled) {
-  document.querySelectorAll('.needs-runtime').forEach((panel) => {
-    for (const child of panel.children) {
-      if (child.classList.contains('page-head') || child.classList.contains('need-install')) {
-        continue;
-      }
-      if ('inert' in child) {
-        /** @type {HTMLElement} */ (child).inert = notInstalled;
-      }
-    }
-  });
-}
-
 /** @param {'import' | 'plugins'} tab @param {HTMLButtonElement | null} [button] */
 async function handoffToDesktop(tab, button = null) {
   const api = pageShell();
@@ -371,5 +357,36 @@ function bindTablist(tablist, { orientation = 'horizontal', activate } = {}) {
         activate(event.target);
       }
     });
+  }
+}
+
+/**
+ * Marks runtime-dependent interactive zones inert when the desktop runtime is
+ * uninstalled, and marks `#route-picker` inert while a download is active.
+ * @param {string} state
+ */
+function syncLauncherDisabledSubtrees(state) {
+  const syncDisabled = (/** @type {any} */ (window)).whaleFocus?.syncDisabledSubtree;
+  const notInstalled = state === 'notinstalled';
+  document.querySelectorAll('.needs-runtime').forEach((panel) => {
+    const fallbackFocus = panel.querySelector('.need-install button') || document.querySelector('.tab.is-active');
+    for (const child of panel.children) {
+      if (child.classList.contains('page-head') || child.classList.contains('need-install')) {
+        continue;
+      }
+      if (typeof syncDisabled === 'function') {
+        syncDisabled(child, notInstalled, { fallbackFocus });
+      } else if ('inert' in child) {
+        /** @type {HTMLElement} */ (child).inert = notInstalled;
+      }
+    }
+  });
+  const routePicker = $('route-picker');
+  if (routePicker && typeof syncDisabled === 'function') {
+    const cancelBtn = $('btn-install-cancel');
+    const fallbackFocus = (cancelBtn && !cancelBtn.hidden)
+      ? cancelBtn
+      : ($('btn-install-runtime') || document.querySelector('.tab.is-active'));
+    syncDisabled(routePicker, state === 'downloading', { fallbackFocus });
   }
 }

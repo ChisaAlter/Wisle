@@ -21,7 +21,14 @@ test.mock.method(exec, 'run', async (command, args) => {
   return { code: 0, stdout: 'https://github.com/upstream/app/pull/7\n' };
 });
 const { gitCreateChangeRequest, setWorkspaceAuthority } = require('./git');
-const { lookupOpenPullRequest, rememberLastKnownPr, resolveLastKnownPr, resetLastKnownPrCache } = require('./git-pullrequest');
+const {
+  collectRangeContext,
+  lookupOpenPullRequest,
+  rememberLastKnownPr,
+  resolveBranchHeadContext,
+  resolveLastKnownPr,
+  resetLastKnownPrCache,
+} = require('./git-pullrequest');
 const { setTextGenerator } = require('./git-generate');
 
 function git(cwd, ...args) {
@@ -160,4 +167,32 @@ test('PR badge cache does not survive a target repository change', async (t) => 
   assert.deepEqual(resolveLastKnownPr('key', looked.headContext), { number: 1 });
   assert.equal(resolveLastKnownPr('key', { ...looked.headContext, targetRepositoryUrlKey: 'github.com/other/app' }), null);
   assert.deepEqual(resolveLastKnownPr('key', { ...looked.headContext, targetRepositoryUrlKey: undefined }), { number: 1 });
+});
+
+test('collectRangeContext rejects leading-dash option injection while preserving valid ranges', async (t) => {
+  const cwd = fixture(t);
+
+  const injected = await collectRangeContext(cwd, '--format=format:OPTION_INJECTED');
+  assert.equal(injected.commitSummary, '');
+  assert.equal(injected.diffSummary, '');
+  assert.equal(injected.diffPatch, '');
+  assert.equal(injected.commitSummary.includes('OPTION_INJECTED'), false);
+
+  for (const badRange of ['--all..HEAD', 'origin/main..--all', '-n1']) {
+    const res = await collectRangeContext(cwd, badRange);
+    assert.deepEqual(res, { commitSummary: '', diffSummary: '', diffPatch: '' });
+  }
+
+  const valid = await collectRangeContext(cwd, 'origin/main..HEAD');
+  assert.match(valid.commitSummary, /feature change/);
+
+  const ancestorRange = await collectRangeContext(cwd, 'HEAD~1..HEAD');
+  assert.match(ancestorRange.commitSummary, /feature change/);
+});
+
+test('resolveBranchHeadContext ignores leading-dash configured remote names', async (t) => {
+  const cwd = fixture(t);
+  git(cwd, 'config', 'branch.feature.remote', '--probe-option');
+  const ctx = await resolveBranchHeadContext(cwd, 'feature');
+  assert.equal(ctx.remoteName, null);
 });

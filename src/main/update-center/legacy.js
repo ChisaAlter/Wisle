@@ -48,4 +48,4 @@ function withUpdateCenter(service, center, openCenter) {
   };
 }
 
-module.exports = { withUpdateCenter };
+module.exports = { withUpdateCenter, legacyCheck };
