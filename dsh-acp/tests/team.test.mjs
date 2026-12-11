@@ -113,7 +113,7 @@ test('acp_delegate rejects invalid teammate names before any preparation', async
   const parent = { id: 'parent', session: { header: { cwd: dir }, snapshotEvents: () => [], append() {} } };
   try {
     for (const name of ['lead', 'Upper', '1st', 'x'.repeat(33), 'has space']) {
-      await assert.rejects(manager.delegate({ agent: 'reviewer', prompt: 'p', name }, parent, new AbortController().signal, 'caller', subagents), /name must be/, name);
+      await assert.rejects(manager.delegate({ agent: 'reviewer', prompt: 'p', name }, parent, new AbortController().signal, subagents), /name must be/, name);
     }
   } finally { await manager.dispose(); fs.rmSync(dir, { recursive: true }); }
 });

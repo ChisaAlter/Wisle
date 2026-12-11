@@ -24,6 +24,7 @@ const { gitDiff: gitDiffDirect, untrackedAsDiff } = require('./git-diff.js');
 const { COMMIT_TIMEOUT_MS, FETCH_TIMEOUT_MS, GH_TIMEOUT_MS, commitArgs, gitBranchList, gitCheckLargeFiles, gitChildEnv, gitCommit, gitCreateBranch, gitCreateChangeRequest, gitDiff, gitDiscard, gitFailureMessage, gitFetchForStatus, gitInit, gitPublishRepository, gitPull, gitPush, gitReadPullRequest, gitStage, gitStagePatch, gitStatus, gitStatusEntries, gitSwitchBranch, gitUnstage, gitUnstagePatch, inferHookName, isGitAdviceLine, isNtfsReservedGitPath, matchesBranchHeadContext, normalizeGitRemoteUrl, parseCustomCommitMessage, parseGhPullRequestRow, parseGitHubRepositoryNameWithOwner, parsePorcelainZ, parseUnifiedDiff, providerFromRemoteUrl, readPrTemplate, readRangeContext, rememberLastKnownPr, resetFetchCooldowns, resetGitExecutableProbe, resetLastKnownPrCache, resolveBaseBranchForNoUpstream, resolveBranchHeadContext, resolveLastKnownPr, resolvePrBaseBranch, resolvePreferredHeadSelector, run, sanitizeProgressText, setGhDefaultBranchResolver, setLookupOpenPullRequest, setWorkspaceAuthority, summarizeCommitMessage } = require('./git.js');
 const { resetReadContexts } = require('./git-read-context.js');
 const { fetchForStatus } = require('./git-fetch.js');
+const { listRemoteNames, resolvePrimaryRemoteName, selectProviderContext, resolveCurrentUpstream, resolvePushRemoteName } = require('./git-remotes.js');
 const { parseRepositoryNameWithOwnerFromNormalized } = require('./git-pullrequest');
 const { setTextGenerator } = require('./git-generate.js');
 const { requirePrerequisite } = require('../../scripts/lib/test-prerequisites.cjs');
@@ -2962,22 +2963,22 @@ test('untrackedAsDiff and gitDiff refuse symlink/junction escapes and .git targe
     fs.symlinkSync(outsideDir, escapeLink, process.platform === 'win32' ? 'junction' : 'dir');
     fs.symlinkSync(path.join(cwd, '.git'), gitLink, process.platform === 'win32' ? 'junction' : 'dir');
 
-    assert.equal(untrackedAsDiff(cwd, 'escape-dir/secret.txt'), null);
-    assert.equal(untrackedAsDiff(cwd, 'git-alias/HEAD'), null);
-    assert.equal(untrackedAsDiff(cwd, '.git/HEAD'), null);
+    assert.equal(await untrackedAsDiff(cwd, 'escape-dir/secret.txt'), null);
+    assert.equal(await untrackedAsDiff(cwd, 'git-alias/HEAD'), null);
+    assert.equal(await untrackedAsDiff(cwd, '.git/HEAD'), null);
 
-    // Direct lstatSync symlink check (even if pointing to a real file inside workspace).
-    const origLstat = fs.lstatSync;
-    fs.lstatSync = (target, ...rest) => {
+    // Direct fs.promises.lstat symlink check (even if pointing to a real file inside workspace).
+    const origLstat = fs.promises.lstat;
+    fs.promises.lstat = async (target, ...rest) => {
       if (String(target).endsWith(`${path.sep}ok.txt`)) {
         return { isSymbolicLink: () => true, isFile: () => false, size: 5 };
       }
-      return origLstat(target, ...rest);
+      return origLstat.call(fs.promises, target, ...rest);
     };
     try {
-      assert.equal(untrackedAsDiff(cwd, 'ok.txt'), null);
+      assert.equal(await untrackedAsDiff(cwd, 'ok.txt'), null);
     } finally {
-      fs.lstatSync = origLstat;
+      fs.promises.lstat = origLstat;
     }
 
     const diff = await gitDiffDirect(cwd, { staged: false });
@@ -2987,5 +2988,238 @@ test('untrackedAsDiff and gitDiff refuse symlink/junction escapes and .git targe
     setWorkspaceAuthority(null);
     fs.rmSync(cwd, { recursive: true, force: true });
     fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('gitDiff budgets untracked files asynchronously with zero sync fs calls and preserved order', async () => {
+  const cwd = makeTempDir();
+  try {
+    initRepoWithBase(cwd);
+    const line = `${'x'.repeat(63)}\n`;
+    const payload = line.repeat(1024); // 64 KiB text per file
+    const expectedOrder = [];
+    for (let i = 0; i < 60; i += 1) {
+      const name = `file-${String(i).padStart(3, '0')}.txt`;
+      expectedOrder.push(name);
+      fs.writeFileSync(path.join(cwd, name), payload, 'utf8');
+    }
+
+    const syncCalls = [];
+    const syncMethods = ['lstatSync', 'readFileSync', 'openSync', 'readSync', 'closeSync'];
+    const originals = new Map();
+    for (const method of syncMethods) {
+      originals.set(method, fs[method]);
+      fs[method] = function wrappedSync(...args) {
+        syncCalls.push(method);
+        return originals.get(method).apply(this, args);
+      };
+    }
+    const origRealpathSync = fs.realpathSync;
+    let realpathSyncCalls = 0;
+    const wrappedRealpathSync = function wrappedRealpath(...args) {
+      realpathSyncCalls += 1;
+      return origRealpathSync.apply(this, args);
+    };
+    if (origRealpathSync.native) {
+      wrappedRealpathSync.native = origRealpathSync.native;
+    }
+    fs.realpathSync = wrappedRealpathSync;
+
+    let diff;
+    try {
+      diff = await gitDiff(cwd);
+    } finally {
+      for (const [method, orig] of originals) {
+        fs[method] = orig;
+      }
+      fs.realpathSync = origRealpathSync;
+    }
+
+    assert.ok(diff);
+    assert.equal(diff.truncated, true);
+    assert.deepEqual(syncCalls, [], `unexpected sync fs calls during gitDiff: ${syncCalls.join(', ')}`);
+    // Only the one-time cwd authorization in asCwd() may call realpathSync, never per untracked file.
+    assert.ok(
+      realpathSyncCalls <= 4,
+      `expected realpathSync not to scale per untracked file, got ${realpathSyncCalls} calls`,
+    );
+    assert.ok(diff.files.length > 0 && diff.files.length < expectedOrder.length);
+    assert.deepEqual(
+      diff.files.map((file) => file.path),
+      expectedOrder.slice(0, diff.files.length),
+    );
+    const jsonBytes = Buffer.byteLength(JSON.stringify(diff), 'utf8');
+    assert.ok(
+      jsonBytes <= 2.5 * 1024 * 1024,
+      `expected serialized diff to stay bounded near 2 MiB, got ${jsonBytes} bytes`,
+    );
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('gitDiff preserves binary/tooLarge untracked entries and ignores transient ENOENT races', async () => {
+  const cwd = makeTempDir();
+  try {
+    initRepoWithBase(cwd);
+    const bigText = Buffer.from('a'.repeat(260 * 1024), 'utf8');
+    const bigBinary = Buffer.alloc(260 * 1024, 1);
+    bigBinary[16] = 0;
+    fs.writeFileSync(path.join(cwd, 'a-big-text.txt'), bigText);
+    fs.writeFileSync(path.join(cwd, 'b-big-bin.bin'), bigBinary);
+    fs.writeFileSync(path.join(cwd, 'c-vanishing.txt'), 'ephemeral\n', 'utf8');
+    fs.writeFileSync(path.join(cwd, 'd-normal.txt'), 'hello\n', 'utf8');
+
+    const origReadFile = fs.promises.readFile;
+    fs.promises.readFile = async function wrappedReadFile(target, ...rest) {
+      if (String(target).endsWith(`${path.sep}c-vanishing.txt`)) {
+        const err = new Error('ENOENT: no such file or directory');
+        err.code = 'ENOENT';
+        throw err;
+      }
+      return origReadFile.call(this, target, ...rest);
+    };
+
+    let diff;
+    try {
+      diff = await gitDiff(cwd, { staged: false });
+    } finally {
+      fs.promises.readFile = origReadFile;
+    }
+
+    assert.ok(diff);
+    assert.equal(diff.truncated, undefined);
+    assert.deepEqual(
+      diff.files.map((file) => file.path),
+      ['a-big-text.txt', 'b-big-bin.bin', 'd-normal.txt'],
+    );
+    assert.equal(diff.files[0].tooLarge, true);
+    assert.equal(diff.files[1].binary, true);
+    assert.equal(diff.files[2].hunks[0].lines[0].text, 'hello');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('gitDiff shares the 2 MiB budget between tracked diff stdout and untracked files', async () => {
+  const cwd = makeTempDir();
+  try {
+    initRepoWithBase(cwd);
+    const trackedChunk = `${'t'.repeat(99)}\n`.repeat(16000); // ~1.6 MiB tracked diff
+    fs.writeFileSync(path.join(cwd, 'README.md'), trackedChunk, 'utf8');
+    const untrackedChunk = `${'u'.repeat(63)}\n`.repeat(1024); // 64 KiB each
+    for (let i = 0; i < 15; i += 1) {
+      fs.writeFileSync(path.join(cwd, `extra-${String(i).padStart(2, '0')}.txt`), untrackedChunk, 'utf8');
+    }
+
+    const unstagedDiff = await gitDiff(cwd, { staged: false });
+    assert.ok(unstagedDiff);
+    assert.equal(unstagedDiff.truncated, true);
+    const untrackedInUnstaged = unstagedDiff.files.filter((f) => f.path.startsWith('extra-'));
+    assert.ok(untrackedInUnstaged.length < 15, 'expected remaining budget after tracked diff to cap untracked files');
+
+    const defaultDiff = await gitDiff(cwd);
+    assert.ok(defaultDiff);
+    assert.equal(defaultDiff.truncated, true);
+    const untrackedInDefault = defaultDiff.files.filter((f) => f.path.startsWith('extra-'));
+    assert.ok(untrackedInDefault.length < 15, 'expected default diff to share budget across tracked and untracked files');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('gitDiff with untracked files and gitCheckLargeFiles invoke workspace root authorization at most once per call', async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-git-once-'));
+  try {
+    git(cwd, ['init', '-b', 'main']);
+    git(cwd, ['config', 'user.email', 'git-test@example.com']);
+    git(cwd, ['config', 'user.name', 'Git Test']);
+    fs.writeFileSync(path.join(cwd, 'tracked.txt'), 'v1\n', 'utf8');
+    git(cwd, ['add', 'tracked.txt']);
+    git(cwd, ['commit', '-m', 'init']);
+
+    fs.writeFileSync(path.join(cwd, 'tracked.txt'), 'v2\n', 'utf8');
+    for (let i = 0; i < 5; i += 1) {
+      fs.writeFileSync(path.join(cwd, `untracked-${i}.txt`), `line-${i}\n`, 'utf8');
+    }
+
+    let authCalls = 0;
+    setWorkspaceAuthority(createWorkspaceAuthority({
+      workspace: cwd,
+      listRegisteredWorkspaces: () => {
+        authCalls += 1;
+        return [];
+      },
+    }));
+
+    authCalls = 0;
+    const diff = await gitDiffDirect(cwd, { staged: false });
+    assert.ok(diff);
+    assert.equal(diff.files.filter((f) => f.path.startsWith('untracked-')).length, 5);
+    assert.equal(authCalls, 1, 'gitDiff with multiple untracked files should authorize workspace root at most once');
+
+    authCalls = 0;
+    const large = await gitCheckLargeFiles(cwd);
+    assert.equal(large.ok, true);
+    assert.equal(authCalls, 1, 'gitCheckLargeFiles across multiple status entries should authorize workspace root at most once');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('leading-dash remote names and base refs are rejected instead of parsed as git options', async () => {
+  const cwd = makeTempDir();
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-git-bare-'));
+  resetFetchCooldowns();
+  try {
+    git(bare, ['init', '--bare']);
+    git(cwd, ['init', '-b', 'main']);
+    git(cwd, ['config', 'user.email', 'git-test@example.com']);
+    git(cwd, ['config', 'user.name', 'Git Test']);
+    fs.writeFileSync(path.join(cwd, 'a.txt'), 'hello\n', 'utf8');
+    git(cwd, ['add', 'a.txt']);
+    git(cwd, ['commit', '-m', 'init']);
+
+    // Write a malicious leading-dash remote directly into .git/config.
+    const configPath = path.join(cwd, '.git', 'config');
+    fs.appendFileSync(
+      configPath,
+      `\n[remote "--probe-option"]\n\turl = ${bare.replaceAll('\\', '/')}\n\tfetch = +refs/heads/*:refs/remotes/--probe-option/*\n`,
+      'utf8',
+    );
+
+    assert.deepEqual(await listRemoteNames(cwd), []);
+    assert.equal(await resolvePrimaryRemoteName(cwd), null);
+    assert.equal(await selectProviderContext(cwd), null);
+    assert.deepEqual(await fetchForStatus(cwd), { fetched: false, ok: false });
+
+    // Even when a branch tracks the leading-dash remote, upstream resolution and fetch must reject it.
+    git(cwd, ['update-ref', 'refs/remotes/--probe-option/main', 'HEAD']);
+    git(cwd, ['config', 'branch.main.remote', '--probe-option']);
+    git(cwd, ['config', 'branch.main.merge', 'refs/heads/main']);
+    assert.equal(await resolveCurrentUpstream(cwd), null);
+    assert.deepEqual(await fetchForStatus(cwd), { fetched: false, ok: false });
+
+    // Explicit leading-dash pushRemote must be rejected rather than passed to git push.
+    git(cwd, ['config', '--unset', 'branch.main.remote']);
+    git(cwd, ['config', '--unset', 'branch.main.merge']);
+    git(cwd, ['config', 'branch.main.pushRemote', '--probe-option']);
+    assert.equal(await resolvePushRemoteName(cwd, 'main'), null);
+    const pushed = await gitPush(cwd);
+    assert.equal(pushed.ok, false);
+
+    // Leading-dash gh-merge-base must be ignored by resolveBaseBranchForNoUpstream.
+    git(cwd, ['checkout', '-b', 'feature']);
+    git(cwd, ['config', 'branch.feature.gh-merge-base', '--all']);
+    assert.equal(await resolveBaseBranchForNoUpstream(cwd, 'feature'), 'main');
+  } finally {
+    resetFetchCooldowns();
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+    fs.rmSync(bare, { recursive: true, force: true });
   }
 });

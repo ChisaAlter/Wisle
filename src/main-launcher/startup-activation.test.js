@@ -116,8 +116,19 @@ function loadSlimLauncherHarness() {
       setDesktopDshHome: (dir) => dir,
       sanitizePackagedDshHomeEnv: () => ({ dropped: false, value: '' }),
     },
-    '../main/data-import': { recoverInterruptedImport: async () => ({}) },
-    '../launcher/delta/apply': { recoverPendingDeltas: () => ({ recovered: 0 }) },
+    '../main/data-import': {
+      recoverInterruptedImport: async () => ({}),
+      readImportJournal: () => null,
+      journalIsBlocked: () => false,
+    },
+    '../main/import-guard': {
+      ensureCanInstallOrUpdate: () => {},
+    },
+    '../launcher/delta/apply': {
+      recoverPendingDeltas: () => ({ recovered: 0 }),
+      DeltaApplyError: class DeltaApplyError extends Error {},
+    },
+    '../shared/single-instance-bootstrap': require('../shared/single-instance-bootstrap'),
     '../launcher/runtime-install': {
       installedInfo: () => null,
       checkDesktopUpdate: async () => ({ status: 'none' }),
@@ -158,6 +169,7 @@ function loadSlimLauncherHarness() {
       if (Object.prototype.hasOwnProperty.call(stubs, id)) return stubs[id];
       throw new Error(`Unexpected require in slim launcher test: ${id}`);
     },
+    module: { exports: {} },
     process: fakeProcess,
     console,
     setTimeout,

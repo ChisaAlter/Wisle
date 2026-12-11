@@ -4,6 +4,7 @@ const { withOwnedTempDir } = require('../shared/fs-safe');
 const { generateCommitMessage, generatePrContent } = require('./git-generate');
 const { createTrace2Monitor } = require('./git-trace2');
 const { unquoteGitPath } = require('./git-diff');
+const { resolveInsideAuthorizedBase } = require('./workspace-authority');
 const {
   asCwd,
   fail,
@@ -35,6 +36,7 @@ const {
   providerFromRemoteUrl,
   listRemoteNames,
   resolvePrimaryRemoteName,
+  resolveRemoteNameForUrl,
   selectProviderContext,
   changeRequestTerms,
   defaultRefName,
@@ -42,7 +44,7 @@ const {
   computeAheadCountAgainstBase,
   resolveCurrentUpstream,
   resolvePushRemoteName,
-  resolvePublishBranchName,
+  resolvePushPlan,
 } = require('./git-remotes');
 const {
   lookupOpenPullRequest,
@@ -718,7 +720,7 @@ async function gitReadPullRequest(cwd, owner) {
 
 async function ensurePrimaryRemoteHead(root, fallbackBranch) {
   try {
-    const primary = await resolvePrimaryRemoteName(root);
+    const primary = safeRefName(await resolvePrimaryRemoteName(root));
     if (!primary) return;
     const headRef = `refs/remotes/${primary}/HEAD`;
     const existing = await runGit(root, ['symbolic-ref', '--quiet', headRef]);
@@ -729,7 +731,7 @@ async function ensurePrimaryRemoteHead(root, fallbackBranch) {
         if (hasTarget.code === 0) return;
       }
     }
-    const auto = await runGit(root, ['remote', 'set-head', primary, '--auto']);
+    const auto = await runGit(root, ['remote', 'set-head', '--auto', '--end-of-options', primary]);
     if (auto.code === 0) {
       const after = await runGit(root, ['symbolic-ref', '--quiet', headRef]);
       if (after.code === 0) {
@@ -740,9 +742,9 @@ async function ensurePrimaryRemoteHead(root, fallbackBranch) {
         }
       }
     }
-    const name = typeof fallbackBranch === 'string' ? fallbackBranch.trim() : '';
+    const name = safeRefName(fallbackBranch);
     if (!name) return;
-    await runGit(root, ['remote', 'set-head', primary, name]);
+    await runGit(root, ['remote', 'set-head', '--end-of-options', primary, name]);
   } catch {
     // Best-effort: missing origin/HEAD only affects default-ref CTA, not the push.
   }
@@ -784,31 +786,19 @@ async function gitPush(cwd, onProgress) {
     }
   }
   const limits = { timeoutMs: COMMIT_TIMEOUT_MS };
-  let pushed;
-  let upstreamBranch = null;
   // A push may update tracking refs before failing (partial refspec, rejected
   // updates); drop the memo up front so no reader survives a failed push.
   invalidateReadContext(root);
-  if (status.hasUpstream) {
-    const upstream = await resolveCurrentUpstream(root);
-    upstreamBranch = upstream?.upstreamRef || null;
-    pushed = upstream
-      ? await runGitWithProgress(root, ['push', upstream.remoteName, `HEAD:refs/heads/${upstream.branchName}`], emit, limits)
-      : await runGitWithProgress(root, ['push'], emit, limits);
-  } else {
-    const remote = await resolvePushRemoteName(root, status.refName);
-    if (!remote) return fail('Cannot push because no git remote is configured for this repository.');
-    const publishBranch = await resolvePublishBranchName(root, status.refName);
-    upstreamBranch = `${remote}/${publishBranch}`;
-    pushed = await runGitWithProgress(root, ['push', '-u', remote, `HEAD:refs/heads/${publishBranch}`], emit, limits);
-  }
+  const plan = await resolvePushPlan(root, status);
+  if (!plan.ok) return fail(plan.error);
+  const pushed = await runGitWithProgress(root, plan.args, emit, limits);
   if (pushed.missing) return fail(GIT_UNAVAILABLE);
   if (pushed.timedOut) return fail('Git command timed out.');
   if (pushed.code !== 0) return fail(gitFailureMessage(pushed, 'git push failed.'));
   return done(ok({
     status: 'pushed',
     branch: status.refName,
-    upstreamBranch,
+    upstreamBranch: plan.upstreamBranch,
     commitSha: await readHeadSha(root),
   }));
 }
@@ -942,14 +932,7 @@ async function gitCreateChangeRequest(cwd, input, onProgress) {
     emit({ kind: 'phase', title: `Generating ${terms.shortLabel} content...` });
     let remote = await resolvePrimaryRemoteName(root);
     if (targetRepository) {
-      remote = null;
-      for (const name of await listRemoteNames(root)) {
-        const url = await runGit(root, ['remote', 'get-url', name]);
-        if (url.code === 0 && normalizeGitRemoteUrl(url.stdout) === normalizeGitRemoteUrl(targetRepository.url)) {
-          remote = name;
-          break;
-        }
-      }
+      remote = await resolveRemoteNameForUrl(root, targetRepository.url);
       if (!remote || (await runGit(root, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${baseBranch}`])).code !== 0) {
         return fail('Fetch the pull request target branch before generating PR content.');
       }
@@ -1147,7 +1130,7 @@ function parsePorcelainZ(stdout) {
 function resolveGitPath(cwd, relativePath) {
   const root = asCwd(cwd);
   if (!root) return { root: null, rel: null };
-  const target = resolveInsideWorkspace(cwd, relativePath);
+  const target = resolveInsideAuthorizedBase(root, relativePath);
   if (!target) return { root, rel: null };
   const rel = path.relative(root, target).replaceAll('\\', '/');
   // `!isPathInside(...)` rather than `rel.startsWith('..')`: a real child named
@@ -1347,7 +1330,7 @@ async function gitCheckLargeFiles(cwd) {
     if (!useRepoPaths && !repoPath.startsWith(`${cwdPrefix}/`)) continue;
     const filePath = useRepoPaths ? repoPath : repoPath.slice(cwdPrefix.length + 1);
     if (!filePath) continue;
-    const target = resolveInsideWorkspace(scanRoot, filePath);
+    const target = resolveInsideAuthorizedBase(scanRoot, filePath);
     if (!target) continue;
     try {
       const stat = fs.lstatSync(target);

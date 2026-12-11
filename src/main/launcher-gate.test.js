@@ -594,6 +594,7 @@ test('a background second instance does not raise the owner, while ordinary laun
   const source = fs.readFileSync(path.join(__dirname, 'app-events.js'), 'utf8');
   let listener;
   let raised = 0;
+  const forwarded = [];
   const mod = { exports: {} };
   const stubs = {
     electron: { app: { on(event, fn) { if (event === 'second-instance') listener = fn; } } },
@@ -606,13 +607,18 @@ test('a background second instance does not raise the owner, while ordinary laun
   mod.exports.registerAppEvents({
     state: { shellReady: true, quitting: false, backgroundStartup: false, pendingForegroundActivation: false },
     showForeground() { raised++; },
+    onSecondInstanceArgv(argv) { forwarded.push(argv); },
     log() {},
   });
   assert.equal(typeof listener, 'function');
-  listener({}, ['electron.exe', '.', '--background']);
+  listener({}, ['electron.exe', '.', '--background', 'wisle://cloud/callback?code=bg']);
   assert.equal(raised, 0);
   listener({}, ['electron.exe', '.']);
   assert.equal(raised, 1);
+  assert.deepEqual(forwarded, [
+    ['electron.exe', '.', '--background', 'wisle://cloud/callback?code=bg'],
+    ['electron.exe', '.'],
+  ]);
 });
 
 test('background startup ignores initial app activation without changing later user activation', () => {
