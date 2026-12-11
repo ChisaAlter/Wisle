@@ -158,11 +158,12 @@ const DIFF_CLASS = { add: 'add', del: 'remove', eof: 'header' };
 
 const DIFF_SIGN = { add: '+', del: '−', eof: '' };
 
-function diffHunksNode(file) {
-  const body = document.createElement('div');
+let diffBodySeq = 0;
+
+function diffHunksNode(file, body = document.createElement('div')) {
   body.className = 'diff-file-body';
   if (!file.hunks.length) {
-    body.append(descNode('没有可显示的文本差异，可能为二进制文件或超出预览上限。'));
+    body.replaceChildren(descNode('没有可显示的文本差异，可能为二进制文件或超出预览上限。'));
     return body;
   }
   const total = file.hunks.reduce((sum, hunk) => sum + hunk.lines.length + 1, 0);
@@ -174,6 +175,9 @@ function diffHunksNode(file) {
       if (left <= 0) break;
       const node = document.createElement('div');
       node.className = 'diff-hunk';
+      node.tabIndex = 0;
+      node.setAttribute('role', 'region');
+      node.setAttribute('aria-label', [file.path, hunk.header].filter(Boolean).join(' '));
       const header = document.createElement('div');
       header.className = 'diff-line header';
       header.textContent = hunk.header;
@@ -245,11 +249,17 @@ export function renderDiffInto(target) {
     return;
   }
   for (const file of view.files) {
-    const details = document.createElement('details');
-    details.className = 'diff-file';
-    details.open = pane.open[file.path] === true;
-    const head = document.createElement('summary');
+    const card = document.createElement('div');
+    card.className = 'diff-file';
+    const open = pane.open[file.path] === true;
+    const head = document.createElement('div');
     head.className = 'diff-file-head';
+    const bodyId = `diff-file-body-${++diffBodySeq}`;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'diff-file-toggle';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-controls', bodyId);
     const path = document.createElement('span');
     path.className = 'diff-path';
     path.textContent = file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
@@ -259,21 +269,28 @@ export function renderDiffInto(target) {
     const stat = document.createElement('span');
     stat.className = 'diff-stat';
     stat.textContent = file.hunks.length ? `+${file.additions} −${file.deletions}` : '无文本差异';
-    const mention = mentionButton(file.path);
-    // The summary toggles the file; inserting the path must not.
-    mention.addEventListener('click', (event) => event.preventDefault());
-    head.append(path, badge, stat, mention);
-    details.append(head);
+    toggle.append(path, badge, stat);
+    head.append(toggle, mentionButton(file.path));
+    const body = document.createElement('div');
+    body.className = 'diff-file-body';
+    body.id = bodyId;
+    body.hidden = !open;
+    let built = false;
     const build = () => {
-      if (details.querySelector('.diff-file-body')) return;
-      details.append(diffHunksNode(file));
+      if (built) return;
+      built = true;
+      diffHunksNode(file, body);
     };
-    if (details.open) build();
-    details.addEventListener('toggle', () => {
-      pane.open[file.path] = details.open;
-      if (details.open) build();
+    if (open) build();
+    toggle.addEventListener('click', () => {
+      const next = body.hidden;
+      pane.open[file.path] = next;
+      toggle.setAttribute('aria-expanded', String(next));
+      if (next) build();
+      body.hidden = !next;
     });
-    target.append(details);
+    card.append(head, body);
+    target.append(card);
   }
 }
 
