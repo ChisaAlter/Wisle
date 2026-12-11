@@ -72,9 +72,16 @@ const WORKER_ALLOWED_SET = new Set(WORKER_ALLOWED_TOOLS);
 const READ_ONLY_TOOL_SET = new Set(READ_ONLY_ALLOWED_TOOLS);
 const READ_ONLY_REFUSAL_TEXT = '当前 Bot 处于 read-only 权限模式，禁止执行写入、派发或外发操作。';
 
+export const BOTS_RUNTIME_BRIDGE_SYMBOL = Symbol.for('whaleisle.dsh-whale.bots-runtime');
+
 /** @param {any} runtimeOrGetter */
 export function setActiveBotsRuntime(runtimeOrGetter) {
   activeBotsRuntimeSource = runtimeOrGetter;
+  if (runtimeOrGetter) {
+    /** @type {Record<symbol, any>} */ (globalThis)[BOTS_RUNTIME_BRIDGE_SYMBOL] = getActiveBotsRuntime;
+  } else {
+    delete /** @type {Record<symbol, any>} */ (globalThis)[BOTS_RUNTIME_BRIDGE_SYMBOL];
+  }
 }
 
 export function getActiveBotsRuntime() {
@@ -485,13 +492,15 @@ function buildGuardedBotTools(getRuntime, options) {
   const refuseNonOwnerIm = (exec) => (isNonOwnerImTurn(exec) ? errOut(NON_OWNER_IM_REFUSAL_TEXT) : null);
 
   return [
-    makeTool('bot_work_start', 'Dispatch a coding worker (`dsh-bot-worker`) with optional Git worktree isolation and empirical verification.', {
+    makeTool('bot_work_start', 'Dispatch a coding worker (`dsh-bot-worker` or configured ACP agent) with optional Git worktree isolation and empirical verification.', {
       cwd: { type: 'string', description: 'Absolute path to target project repository.', required: true },
       prompt: { type: 'string', description: 'Task instructions for the coding worker.', required: true },
       itemUid: { type: 'string', description: 'Optional Work Item uid or #number to link and verify.' },
       title: { type: 'string', description: 'Optional worker title.' },
       doneMeans: { type: 'string', description: 'Acceptance criteria for the coding worker.' },
       verifyCmd: { type: 'string', description: 'Optional command (no shell chaining/redirection) to empirically verify worker output.' },
+      workerAgent: { type: 'string', description: 'Optional coding worker runtime: omit or "wisle-core" for native worker, or pass an enabled ACP agent id (allowed as subagent).' },
+      workerModel: { type: 'string', description: 'Optional model id for the selected ACP coding worker.' },
       useWorktree: { type: 'boolean', description: 'Isolate inside a detached Git worktree when cwd is a Git repo (default true).' },
       keepWorktree: { type: 'boolean', description: 'Keep the isolated worktree after completion (default false).' },
       awaitCompletion: { type: 'boolean', description: 'Wait for worker turn and verification before returning (default false).' },

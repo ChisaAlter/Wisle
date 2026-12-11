@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, copyFileSync, readdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
 import { parse as parseYaml } from 'yaml'
@@ -271,6 +271,33 @@ test('upload failure leaves a draft; retry uses the same CI artifact and draft',
   assert.ok(!retry.calls.some(([, o]) => o.method === 'POST'))
   assert.ok(retry.calls.some(([name, args]) => name === 'gh' && args[0] === 'run' && args[2] === '12'))
 })
+test('stageDir captures all verified published release assets and SHA512SUMS.txt for SLSA attestation', async t => {
+  const f = fixture(t)
+  const stageDir = mkdtempSync(join(tmpdir(), 'publish-stage-'))
+  t.after(() => {
+    rmSync(stageDir, { recursive: true, force: true })
+  })
+
+  const result = await publish({ ...f.options, stageDir })
+  assert.equal(result.tag, 'v1.2.3')
+
+  const stagedNames = readdirSync(stageDir).sort()
+  assert.deepEqual(stagedNames, [
+    'SHA512SUMS.txt',
+    'Wisle-1.2.3-mac-arm64.dmg',
+    'Wisle-Setup-1.2.3.exe',
+    'Wisle-Setup-1.2.3.exe.blockmap',
+    'latest.yml',
+  ])
+
+  const stagedSums = readFileSync(join(stageDir, 'SHA512SUMS.txt'), 'utf8')
+  assert.equal(stagedSums, f.sums())
+  for (const name of ['Wisle-Setup-1.2.3.exe', 'Wisle-Setup-1.2.3.exe.blockmap', 'latest.yml', 'Wisle-1.2.3-mac-arm64.dmg']) {
+    const expectedHex = createHash('sha512').update(readFileSync(join(stageDir, name))).digest('hex')
+    assert.match(stagedSums, new RegExp(expectedHex + '  ' + name.replaceAll('.', '\\.')))
+  }
+})
+
 test('Development CI emits and uploads the separate Windows build checksum artifact', () => {
   const ci = parseYaml(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   const steps = ci.jobs.windows.steps

@@ -169,6 +169,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:reload-page', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:live2d-pet-settings', kind: 'invoke', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:open-dsh-home', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:device-info', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-activity', kind: 'send', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-state', kind: 'invoke', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-action', kind: 'invoke', roles: HARNESS_ONLY, validate: requiredObject },
@@ -439,6 +440,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:preview-state-change', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:preview-recording-frame', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:open-preview-url', kind: 'event', roles: HARNESS_ONLY },
+  { channel: 'shell:open-workbench-file', kind: 'event', roles: HARNESS_ONLY },
 
   // --- Keyboard shortcuts (harness-owned per sender) ----------------------------------
   { channel: 'shell:shortcuts-get', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
@@ -481,6 +483,9 @@ const IPC_CONTRACT = Object.freeze([
   // --- File preview window ------------------------------------------------------------
   { channel: 'shell:file-preview-state', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
     authorize: OWNED, validate: noArgs },
+  { channel: 'shell:file-preview-open-in-workbench', kind: 'invoke', roles: [SURFACES.FILE_PREVIEW],
+    authorize: OWNED, validate: noArgs },
+  { channel: 'shell:file-preview-update', kind: 'event', roles: [SURFACES.FILE_PREVIEW] },
 
   // --- Welcome window ------------------------------------------------------------------
   // `dsh-welcome:locale` rides ipcRenderer.sendSync, which hits ipcMain.on;
