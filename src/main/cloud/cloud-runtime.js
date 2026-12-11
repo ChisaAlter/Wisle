@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { getActiveGitTunnelOrigins } = require('../dshd-git-tunnel');
 const { loadWorkspaceAuthority } = require('../workspace-authority');
 const { createCloudApiClient } = require('./cloud-api');
 const { createLinkedServersOps } = require('./cloud-linked-servers');
@@ -126,18 +127,14 @@ function createCloudRuntime(options) {
   });
 
   const handleDeepLink = async (/** @type {import('./deep-link').ParsedWisleDeepLink} */ link) => {
-    if (link.route === 'auth/callback') {
-      oauthPkce.consumeDeepLinkCallback(link.rawUrl);
-    }
+    if (link.route === 'auth/callback') oauthPkce.consumeDeepLinkCallback(link.rawUrl);
   };
   const deepLinkCoordinator = options.deepLinkCoordinator || createDeepLinkCoordinator({
     isLauncherPackage: options.isLauncherPackage,
     log,
     onDeepLink: handleDeepLink,
   });
-  if (options.deepLinkCoordinator) {
-    deepLinkCoordinator.setHandler(handleDeepLink);
-  }
+  if (options.deepLinkCoordinator) deepLinkCoordinator.setHandler(handleDeepLink);
 
   const dispatcher = createTunnelDispatcher({
     deviceTrust,
@@ -147,6 +144,11 @@ function createCloudRuntime(options) {
     confirmAction: confirmNative,
     auditLog: (entry) => log(`[cloud-audit] ${JSON.stringify(entry)}`),
     onTasksChanged: () => emitStateChanged(),
+    blockedControlOrigins: () => [
+      cloudProxy.getBaseUrl(),
+      typeof options.getAllowedProxyOrigin === 'function' ? options.getAllowedProxyOrigin() : null,
+      ...getActiveGitTunnelOrigins(),
+    ].filter(/** @returns {origin is string} */ (origin) => typeof origin === 'string' && origin.trim().length > 0),
     now,
   });
 
@@ -751,6 +753,4 @@ function createCloudRuntime(options) {
   };
 }
 
-module.exports = {
-  createCloudRuntime,
-};
+module.exports = { createCloudRuntime };

@@ -12,6 +12,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { renameWithRetrySync } = require('../../shared/fs-safe');
 const {
   canUseSafeStorage,
   createCloudError,
@@ -546,7 +547,7 @@ function createCloudDeviceStore(options) {
     const backupPath = `${filePath}.corrupt-${ts}.bak`;
     invalidateCaches();
     try {
-      fs.renameSync(filePath, backupPath);
+      renameWithRetrySync(filePath, backupPath);
     } finally {
       invalidateCaches();
     }

@@ -21,7 +21,11 @@ const DEFAULT_SUBPROCESS_TIMEOUT_MS = 30_000;
 const MAX_DEV_LOOP_LOG_LINES = 200;
 const DEFAULT_DEV_LOOP_RETENTION_MS = 60_000;
 const DEFAULT_MAX_FINISHED_DEV_LOOPS = 20;
-const SHELL_BINARIES = new Set(['cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'sh', 'bash', 'zsh']);
+const SHELL_BINARIES = new Set([
+  'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe', 'sh', 'sh.exe', 'bash', 'bash.exe', 'zsh', 'zsh.exe', 'dash', 'dash.exe',
+  'ash', 'ksh', 'mksh', 'fish', 'csh', 'tcsh', 'busybox', 'env', 'nohup', 'nice', 'timeout', 'stdbuf', 'setsid', 'xargs',
+  'wsl', 'wsl.exe', 'wscript', 'wscript.exe', 'cscript', 'cscript.exe', 'mshta', 'mshta.exe', 'git-bash.exe',
+]);
 
 /**
  * @typedef {object} ActiveTunnelTask
@@ -46,7 +50,7 @@ function parseSafeCommandSpec(rawCommand, rawArgs) {
   if (/[\0\r\n;|&$`<>]/.test(command)) {
     throw createCloudError('VALIDATION_ERROR', 'command contains unsafe characters');
   }
-  const baseExe = path.basename(command).toLowerCase();
+  const baseExe = path.posix.basename(command.replaceAll('\\', '/')).toLowerCase();
   if (SHELL_BINARIES.has(baseExe)) {
     throw createCloudError('VALIDATION_ERROR', `Direct shell invocation is forbidden: ${baseExe}`);
   }
@@ -210,6 +214,8 @@ function requireAuthorizedDevLoop(devLoops, rawLoopId, request) {
  *   onTasksChanged?: (tasks: ActiveTunnelTask[]) => void,
  *   spawnImpl?: typeof spawn,
  *   killTreeImpl?: typeof killProcessTree,
+ *   blockedControlOrigins?: string[] | (() => string[]),
+ *   isBlockedTargetPort?: (targetPort: number) => boolean,
  *   createServerImpl?: typeof import('node:net').createServer,
  *   devLoopRetentionMs?: number,
  *   maxFinishedDevLoops?: number,
@@ -262,6 +268,8 @@ function createTunnelDispatcher(options) {
     normalizeSpaceId: normalizeOptionalSpaceId,
     normalizePartitionKey: normalizeOptionalPartitionKey,
     matchesPartition: matchesRequestPartition,
+    blockedControlOrigins: options.blockedControlOrigins,
+    isBlockedTargetPort: options.isBlockedTargetPort,
   });
 
   /** @returns {ActiveTunnelTask[]} */
@@ -785,13 +793,7 @@ function createTunnelDispatcher(options) {
     emitTasks();
   }
 
-  return {
-    dispatch,
-    activeShellWork,
-    dispose,
-  };
+  return { dispatch, activeShellWork, dispose };
 }
 
-module.exports = {
-  createTunnelDispatcher,
-};
+module.exports = { createTunnelDispatcher };

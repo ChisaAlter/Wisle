@@ -119,3 +119,21 @@ test('window-registry theme event bus isolates failures and supports unsubscribe
     offGood();
   }
 });
+
+test('window-registry locale event bus isolates failures and supports unsubscribe', () => {
+  const received = [];
+  const offBad = registry.onLocaleChange(() => { throw new Error('subscriber failure'); });
+  const offGood = registry.onLocaleChange((locale) => received.push(locale));
+
+  try {
+    registry.emitLocaleChange('en');
+    assert.deepEqual(received, ['en']);
+
+    offGood();
+    registry.emitLocaleChange('zh');
+    assert.deepEqual(received, ['en']);
+  } finally {
+    offBad();
+    offGood();
+  }
+});

@@ -452,6 +452,7 @@ export function applyEventScope(scope, { release = false, mainPush = false } = {
     result.packaging = true
     result.harness = true
     result.harness_full = true
+    result.vendor_plugins = true
     result.whale_web = true
     result.remote = true
     result.motion = true

@@ -97,7 +97,6 @@ function electronStub() {
   return {
     ipcMain: { handle() {}, handleOnce() {}, on() {}, once() {}, removeHandler() {} },
     BrowserWindow: FakeWindow,
-    BrowserView: class {},
     WebContentsView: class {},
     Menu: { buildFromTemplate: () => ({ popup() {} }) },
     nativeTheme: { on() {}, off() {}, removeListener() {}, themeSource: 'system', shouldUseDarkColors: false },
@@ -659,5 +658,32 @@ test('shell:start-desktop validator allows omitted options or allowlisted launch
   ]) {
     assert.throws(() => row.validate(bad), TypeError, `expected rejection for ${JSON.stringify(bad)}`);
   }
+});
+
+test('cloud session export/import validators reject dshHome overrides and inline bundle imports', () => {
+  const exportRow = IPC_CONTRACT.find((entry) => entry.channel === 'shell:cloud-session-export' && entry.kind === 'invoke');
+  const importRow = IPC_CONTRACT.find((entry) => entry.channel === 'shell:cloud-session-import' && entry.kind === 'invoke');
+  assert.ok(exportRow?.validate, 'shell:cloud-session-export validator must exist');
+  assert.ok(importRow?.validate, 'shell:cloud-session-import validator must exist');
+
+  assert.deepEqual(exportRow.validate([{ sessionId: 'ses_1', spaceId: 'sp_1' }]), [{ sessionId: 'ses_1', spaceId: 'sp_1' }]);
+  assert.deepEqual(importRow.validate([{ sessionId: 'ses_cloud', spaceId: 'sp_1' }]), [{ sessionId: 'ses_cloud', spaceId: 'sp_1' }]);
+  assert.deepEqual(exportRow.validate([{ sessionId: 'ses_1', dshHome: undefined }]), [{ sessionId: 'ses_1', dshHome: undefined }]);
+  assert.deepEqual(importRow.validate([{ sessionId: 'ses_cloud', dshHome: undefined, bundle: undefined }]), [{ sessionId: 'ses_cloud', dshHome: undefined, bundle: undefined }]);
+
+  for (const badDshHome of ['/tmp/evil', '', null, 42, ['/tmp/evil'], { path: '/tmp/evil' }]) {
+    assert.throws(
+      () => exportRow.validate([{ sessionId: 'ses_1', dshHome: badDshHome }]),
+      (err) => err?.code === 'VALIDATION_ERROR',
+    );
+    assert.throws(
+      () => importRow.validate([{ sessionId: 'ses_cloud', dshHome: badDshHome }]),
+      (err) => err?.code === 'VALIDATION_ERROR',
+    );
+  }
+  assert.throws(
+    () => importRow.validate([{ bundle: { manifest: {} } }]),
+    (err) => err?.code === 'VALIDATION_ERROR',
+  );
 });
 
