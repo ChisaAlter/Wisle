@@ -9,6 +9,7 @@ const { systemFetch } = require('../main/system-proxy');
 const deltaManifest = require('./delta/manifest');
 const {
   ROUTES,
+  DESKTOP_TAG_RE,
   CNB_PAGE_SIZE,
   CNB_MAX_PAGES,
   normalizeRoute,
@@ -154,9 +155,9 @@ function summarizeForRoute(route, release, installedVersion) {
  * keeping only published desktop releases so component/Android tags cannot
  * crowd out desktop versions.
  * @param {string} apiBase
- * @param {{ timeoutMs?: number, signal?: AbortSignal, minDesktopCount?: number }} [options]
+ * @param {{ timeoutMs?: number, signal?: AbortSignal, minDesktopCount?: number, channel?: 'stable' | 'nightly' }} [options]
  */
-async function fetchCnbDesktopReleases(apiBase, { timeoutMs, signal, minDesktopCount = Infinity } = {}) {
+async function fetchCnbDesktopReleases(apiBase, { timeoutMs, signal, minDesktopCount = Infinity, channel = 'stable' } = {}) {
   /** @type {any[]} */
   const desktop = [];
   const seen = new Set();
@@ -165,7 +166,7 @@ async function fetchCnbDesktopReleases(apiBase, { timeoutMs, signal, minDesktopC
     const rows = Array.isArray(list) ? list : [];
     if (rows.length === 0) break;
     for (const row of rows) {
-      if (!isCnbDesktopRelease(row)) continue;
+      if (!isCnbDesktopRelease(row, { channel })) continue;
       const key = String(row.tag_name || row.id || '');
       if (key && seen.has(key)) continue;
       if (key) seen.add(key);
@@ -180,13 +181,14 @@ async function fetchCnbDesktopReleases(apiBase, { timeoutMs, signal, minDesktopC
 /**
  * @param {string} route
  * @param {string | null | undefined} tag
- * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options]
+ * @param {{ timeoutMs?: number, signal?: AbortSignal, channel?: 'stable' | 'nightly' }} [options]
  */
-async function releaseRaw(route, tag, { timeoutMs, signal } = {}) {
+async function releaseRaw(route, tag, { timeoutMs, signal, channel = 'stable' } = {}) {
   const desc = ROUTES[route];
   if (!desc) {
     return null;
   }
+  const activeChannel = channel === 'nightly' ? 'nightly' : 'stable';
   if (tag) {
     const release = await fetchJson(
       route,
@@ -194,27 +196,37 @@ async function releaseRaw(route, tag, { timeoutMs, signal } = {}) {
       timeoutMs,
       { signal },
     );
-    return route === 'cnb' && !isCnbDesktopRelease(release) ? null : release;
+    return route === 'cnb' && !isCnbDesktopRelease(release, { channel: activeChannel }) ? null : release;
   }
   if (route === 'cnb') {
-    const list = await fetchCnbDesktopReleases(desc.apiBase, { timeoutMs, signal });
+    const list = await fetchCnbDesktopReleases(desc.apiBase, { timeoutMs, signal, channel: activeChannel });
     return list
-      .sort((/** @type {any} */ a, /** @type {any} */ b) => update.compareVersions(b.tag_name, a.tag_name))[0] || null;
+      .sort((/** @type {any} */ a, /** @type {any} */ b) => update.compareVersions(b.tag_name || b.name, a.tag_name || a.name))[0] || null;
+  }
+  if (activeChannel === 'nightly') {
+    const list = await fetchJson(route, `${desc.apiBase}/releases?per_page=30`, timeoutMs, { signal });
+    const published = (Array.isArray(list) ? list : []).filter((/** @type {any} */ row) => {
+      if (!row || row.draft) return false;
+      const versionTag = String(row.tag_name || row.name || '').trim();
+      return DESKTOP_TAG_RE.test(versionTag);
+    });
+    return published
+      .sort((/** @type {any} */ a, /** @type {any} */ b) => update.compareVersions(b.tag_name || b.name, a.tag_name || a.name))[0] || null;
   }
   return fetchJson(route, `${desc.apiBase}/releases/latest`, timeoutMs, { signal });
 }
 
 /**
  * @param {string} route
- * @param {{ installedVersion?: string, timeoutMs?: number, signal?: AbortSignal }} [options]
+ * @param {{ installedVersion?: string, timeoutMs?: number, signal?: AbortSignal, channel?: 'stable' | 'nightly' }} [options]
  */
-async function latestFor(route, { installedVersion = '', timeoutMs, signal } = {}) {
+async function latestFor(route, { installedVersion = '', timeoutMs, signal, channel } = {}) {
   const desc = ROUTES[route];
   if (!desc) {
     return routeSnapshot('github', { status: 'error', message: 'unknown-route' });
   }
   try {
-    const release = await releaseRaw(route, null, { timeoutMs, signal });
+    const release = await releaseRaw(route, null, { timeoutMs, signal, channel });
     if (!release) {
       return routeSnapshot(route, { status: 'none', latest: '', assetName: '', assetUrl: '', htmlUrl: desc.page });
     }
@@ -272,10 +284,10 @@ async function listFor(route, { installedVersion = '', timeoutMs } = {}) {
 /**
  * @param {string} route
  * @param {any} tag
- * @param {{ installedVersion?: string, timeoutMs?: number, signal?: AbortSignal }} [options]
+ * @param {{ installedVersion?: string, timeoutMs?: number, signal?: AbortSignal, channel?: 'stable' | 'nightly' }} [options]
  */
-async function releaseFor(route, tag, { installedVersion = '', timeoutMs, signal } = {}) {
-  const release = await releaseRaw(route, tag, { timeoutMs, signal });
+async function releaseFor(route, tag, { installedVersion = '', timeoutMs, signal, channel = 'stable' } = {}) {
+  const release = await releaseRaw(route, tag, { timeoutMs, signal, channel });
   return release ? summarizeForRoute(route, release, installedVersion) : null;
 }
 

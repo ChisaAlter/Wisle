@@ -97,6 +97,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['AGENTS.md', ['AGENTS.md'], scope({ tools: true })],
     ['plugin README.md', ['vendor/dsh-whale/README.md'], EMPTY],
     ['src/main/update.js', ['src/main/update.js'], scope({ product: true, tools: true })],
+    ['src/whale-ui/viewer/index.tsx', ['src/whale-ui/viewer/index.tsx'], scope({ product: true, tools: true })],
     ['src/native/window-acrylic.cpp', ['src/native/window-acrylic.cpp'], scope({ product: true, motion: true })],
     ['scripts/build-window-acrylic.cjs', ['scripts/build-window-acrylic.cjs'], scope({ product: true, tools: true, motion: true })],
     ['scripts/after-pack.js', ['scripts/after-pack.js'], scope({ product: true, packaging: true, tools: true })],
@@ -177,6 +178,10 @@ test('tool test edits run independently and manual builds have full scope', () =
   assert.ok(ci.jobs.scope.steps.some(s => s.run === 'node scripts/verify-md-links.mjs'))
   assert.ok(ci.jobs.scope.steps.some(s => s.run === 'node scripts/check-regression-guards.mjs'))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run lint'))
+  const toolsRuns = ci.jobs.tools.steps.map(s => String(s.run || '').trim())
+  const installWhaleUiIdx = toolsRuns.indexOf('node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts')
+  const typecheckWhaleUiIdx = toolsRuns.indexOf('npm run typecheck:whale-ui')
+  assert.ok(installWhaleUiIdx >= 0 && typecheckWhaleUiIdx > installWhaleUiIdx, 'tools job must install src/whale-ui deps before npm run typecheck:whale-ui')
 })
 
 test('the main push that bumps the version also builds the macOS installer', () => {
@@ -420,7 +425,7 @@ test('SLSA provenance and signing workflows enforce read-only top-level permissi
 
   for (const [label, job] of [
     ['release.yml#publish', release.jobs.publish],
-    ['release-android.yml#android', android.jobs.android],
+    ['release-android.yml#publish', android.jobs.publish],
     ['cnb-mirror.yml#supplement-macos', mirror.jobs['supplement-macos']],
   ]) {
     assert.equal(job.permissions['id-token'], 'write', `${label} must grant id-token: write`)
@@ -431,6 +436,10 @@ test('SLSA provenance and signing workflows enforce read-only top-level permissi
     )
   }
   assert.equal(mirror.jobs.sync.permissions, undefined, 'cnb-mirror.yml#sync must remain read-only')
+  assert.equal(android.jobs['build-and-test'].permissions['id-token'], undefined, 'release-android.yml#build-and-test must not grant id-token')
+  assert.equal(android.jobs['build-and-test'].permissions.attestations, undefined, 'release-android.yml#build-and-test must not grant attestations')
+  assert.equal(android.jobs['sign-and-verify'].permissions['id-token'], undefined, 'release-android.yml#sign-and-verify must not grant id-token')
+  assert.equal(android.jobs['sign-and-verify'].permissions.attestations, undefined, 'release-android.yml#sign-and-verify must not grant attestations')
 
   assert.equal(ci.jobs.macos.env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
   const macSignStep = ci.jobs.macos.steps.find(s => s.id === 'mac_sign')

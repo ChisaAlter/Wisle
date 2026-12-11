@@ -506,6 +506,9 @@ test('harness preload exposes upstream dshDesktop.updates/browser and dshPlatfor
   assert.equal(typeof updates?.status, 'function');
   assert.equal(typeof updates?.open, 'function');
   assert.equal(typeof updates?.subscribe, 'function');
+  assert.equal(typeof updates?.channels?.get, 'function');
+  assert.equal(typeof updates?.channels?.set, 'function');
+  assert.equal(typeof updates?.channels?.subscribe, 'function');
   const browser = exposures.dshDesktop?.browser;
   assert.equal(typeof browser?.acquire, 'function');
   assert.equal(typeof browser?.release, 'function');
