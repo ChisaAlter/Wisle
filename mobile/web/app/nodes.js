@@ -86,12 +86,16 @@ export function primaryButton(label, onClick) {
   return button;
 }
 
-export function fieldInput(value, placeholder, onInput) {
+/** @param {string | { label?: string } | undefined} [options] */
+export function fieldInput(value, placeholder, onInput, options) {
   const input = document.createElement('input');
   input.className = 'paste';
   input.type = 'text';
   input.value = value;
   input.placeholder = placeholder;
+  const explicit = typeof options === 'string' ? options : options?.label;
+  const accessibleLabel = String(explicit || placeholder || '').trim();
+  if (accessibleLabel) input.setAttribute('aria-label', accessibleLabel);
   input.addEventListener('input', () => onInput(input.value));
   return input;
 }
@@ -117,7 +121,6 @@ export function switchNode(on, onToggle) {
   button.className = 'switch';
   button.setAttribute('role', 'switch');
   button.setAttribute('aria-checked', String(on));
-  button.setAttribute('aria-pressed', String(on));
   button.addEventListener('click', onToggle);
   return button;
 }
