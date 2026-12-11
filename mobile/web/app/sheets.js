@@ -6,16 +6,29 @@ import { sessionTitle } from '../conversation/title.js';
 import { insertSessionMove } from '../host/catalog.js';
 import { isSubagentRow, parentSessionIdOf, subagentSheetItems } from '../chisacode/directory.js?v=20261115-subagents';
 import { showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
-import { openSession } from './connect.js?v=20261117-app-split';
 import { accessChip, approvalInboxBtn, drawerDirectory, el, gitPill, modelChip, sessionList, sheetRoot, state, subagentsBtn } from './context.js?v=20261117-app-split';
-import { renderDialog } from './dialogs.js?v=20261117-app-split';
-import { loadSubagentCatalog, sessionRowById } from './drawer.js?v=20261117-app-split';
-import { currentRow } from './header.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { navigation, navigationBusy } from './navigation.js?v=20261117-app-split';
-import { browseDirectory, chooseNewSessionWorkspace, createBrowsedWorkspace, retryCreatedSession, startFolderCreate } from './new-session.js?v=20261117-app-split';
 import { descNode, ghostButton, primaryButton } from './nodes.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { answerLegacyApproval, forkSession, loadHistoryPage, moveSession, respondToPendingApproval, startSessionConfirm, startSessionRename, unarchiveFromHistory } from './session-actions.js?v=20261117-app-split';
+import { currentRow, sessionRowById } from './selectors.js?v=20261117-app-split';
+
+const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const loadSubagentCatalog = (/** @type {any} */ parentSessionId = undefined) => invoke(AppCommands.DRAWER_LOAD_SUBAGENT_CATALOG, parentSessionId);
+const browseDirectory = (/** @type {any} */ path = undefined) => invoke(AppCommands.NEW_SESSION_BROWSE_DIRECTORY, path);
+const chooseNewSessionWorkspace = (/** @type {any} */ workspace = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.NEW_SESSION_CHOOSE_WORKSPACE, workspace, opts);
+const createBrowsedWorkspace = () => invoke(AppCommands.NEW_SESSION_CREATE_BROWSED);
+const retryCreatedSession = () => invoke(AppCommands.NEW_SESSION_RETRY_CREATED);
+const startFolderCreate = () => emit(AppEvents.NEW_SESSION_START_FOLDER_CREATE);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const answerLegacyApproval = (/** @type {any} */ outcome = undefined, /** @type {any} */ expected = undefined) => invoke(AppCommands.SESSION_ANSWER_LEGACY_APPROVAL, outcome, expected);
+const forkSession = (/** @type {any} */ sessionId = undefined) => invoke(AppCommands.SESSION_FORK, sessionId);
+const loadHistoryPage = (/** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_LOAD_HISTORY_PAGE, opts);
+const moveSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ workspaceId = undefined) => invoke(AppCommands.SESSION_MOVE, sessionId, workspaceId);
+const respondToPendingApproval = (/** @type {any} */ pending = undefined, /** @type {any} */ reply = undefined) => invoke(AppCommands.SESSION_RESPOND_APPROVAL, pending, reply);
+const startSessionConfirm = (/** @type {any} */ kind = undefined, /** @type {any} */ row = undefined) => emit(AppEvents.SESSION_START_CONFIRM, { kind, row });
+const startSessionRename = (/** @type {any} */ row = undefined) => emit(AppEvents.SESSION_START_RENAME, row);
+const unarchiveFromHistory = (/** @type {any} */ sessionId = undefined) => invoke(AppCommands.SESSION_UNARCHIVE, sessionId);
 
 // —— sheet / dialog / toast / lightbox —— //
 
