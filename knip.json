@@ -67,10 +67,30 @@
     "vendor/dsh-deepseek-tools/tests/**",
     "vendor/dsh-engineering-policy/tests/**",
     "vendor/dsh-project/tests/**",
-    // 所有脚本都是 npm script 或手动运行的入口点
-    "scripts/**/*.{js,cjs,mjs}",
-    // QA/调试工具同样是手动入口
-    "tools/**/*.{js,cjs,mjs}",
+    // package.json / .github/workflows/*.yml 未直接调用的活跃脚本（子进程 spawn、
+    // electron-builder / NSIS 打包载荷、Python 诊断夹具、generated-artifacts 重建脚本、手动 CLI 等）
+    "scripts/after-pack.js",
+    "scripts/bundle-chisacode-mobile-client.mjs",
+    "scripts/fixtures/windows-startup-minimal.cjs",
+    "scripts/install-harness.cjs",
+    "scripts/lib/{desktop-perf-worker,import-scan-profile-worker}.cjs",
+    "scripts/measure-{desktop-lifecycle,package-footprint,whale-cdp}.mjs",
+    "scripts/plugin-build-esbuild.mjs",
+    "scripts/prepare-anime4k.mjs",
+    "scripts/preview-profile-cleanup.cjs",
+    "scripts/profile-import-scan.mjs",
+    "scripts/refresh-signed-release-meta.mjs",
+    "scripts/render-{icon,installer-assets,pet-head}.js",
+    "scripts/run-composer-beam-corners.cjs",
+    "scripts/smoke-android.mjs",
+    "scripts/verify-preview-permissions.{cjs,mjs}",
+    "scripts/verify-remote-workspace-live.cjs",
+    "scripts/verify-stage2-tracer.mjs",
+    "scripts/whale-ui-contrast/electron-main.cjs",
+    // 文档化的手动移动 Web QA 入口与夹具服务器动态加载脚本（tools/mobile-web-qa/README.md、server.mjs）
+    "tools/mobile-web-qa/{interaction-cases,run-qa,runtime-assets,server}.mjs",
+    // tools/remote-web-qa/full-web-v2/run.mjs 按路径 spawnSync 的模块驱动与报告脚本
+    "tools/remote-web-qa/full-web-v2/{probe-attach,report,retest-access-label,retest-git2,retest-git4,retest-lay-005-010,retest-list2,retest-list4,retest-menu3,retest-move,retest-search,retest-sync-reverse,run-chat-appr,run-cmp,run-final,run-git,run-lay,run-pair}.mjs",
     // 全部测试文件（node --test 按路径运行）
     "**/*.test.{js,cjs,mjs}"
   ],
@@ -110,6 +130,13 @@
     "src/main/bg-desktop/index.js": ["exports"],
     // module.exports 本体在 knip 中记为 default 导出，CJS 单导出模块属误报
     "src/shared/launcher-recovery.js": ["exports"],
+    // 脚本/QA 内部辅助模块：CJS 命名空间消费、动态按需加载（source-qa.js）或保留供测试/脚本复用的导出
+    "scripts/{after-pack-cli,check-app-asar-qa,check-harness-client-freshness,production-runtime,runtime-archive,smoke-workspace}.{js,mjs}": ["exports"],
+    "scripts/eval-harness/{cli,offline-checks,temp-env}.mjs": ["exports"],
+    "scripts/lib/{cnb-client,fuzz,gate,harness-peer-hook,owned-dir-supervisor,plugin-test-manifest,receipt-file,remote-workspace-live-guard}.{cjs,mjs}": ["exports"],
+    "scripts/whale-ui-contrast/audit-page.cjs": ["exports"],
+    "tools/desktop-qa/**/*.js": ["exports"],
+    "tools/remote-web-qa/full-web-v2/lib.mjs": ["exports"],
     // @chisacode/* 由 vendored vendor/chisacode-remote 在 bundle 构建时提供
     "mobile/web/chisacode/**": ["unlisted"],
     // install-harness.cjs 被 electron-builder 拷进 $INSTDIR/resources/runtime/，
@@ -133,8 +160,6 @@
     "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-platform-session,dsh-project,dsh-task-control,dsh-whale}/**": ["unlisted"],
     // 测试渲染夹具的 react 由 whale-ui/宿主运行时解析
     "src/renderer/**/*.fixture.*": ["unlisted"],
-    // 本地 CDP 调试脚本，import 指向开发机绝对路径的 playwright
-    "scripts/c-acceptance/*.mjs": ["unlisted"],
     // 测试夹具里的假包名（a/b/q/package.json 等），只存在于临时目录
     "scripts/install-harness.test.mjs": ["unlisted"],
     "src/main/{after-pack-workspace,runtime-instance-graph}.test.js": ["unlisted"],
