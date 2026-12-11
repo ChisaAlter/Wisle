@@ -102,16 +102,17 @@ function isIgnoredDocPath(path) {
 /** @param {string} path */
 function isTypecheckSourcePath(path) {
   return /^tsconfig\.check(\.(dom|launcher|pet))?\.json$/.test(path) ||
-    (/^(src\/(shared|preload|main|main-launcher|host|launcher|renderer)\/|mobile\/web\/)/.test(path) && !/\.test\.(js|mjs|cjs)$/.test(path))
+    (/^(src\/(shared|preload|main|main-launcher|host|launcher|renderer|whale-ui)\/|mobile\/web\/|types\/)/.test(path) && !/\.test\.(js|mjs|cjs)$/.test(path))
 }
 
 /** @param {string} path */
 function isToolOnlyInfraPath(path) {
   return path === 'knip.json' ||
     path.startsWith('.cursor/rules/') ||
+    path.startsWith('tools/') ||
     path.startsWith('.githooks/') ||
     isAgentPolicyPath(path) ||
-    /^\.github\/workflows\/(?:magpie-)?cnb-mirror\.yml$/.test(path) ||
+    /^\.github\/workflows\/(?:(?:magpie-)?cnb-mirror|fuzz|flaky|desktop-performance|release-android)\.yml$/.test(path) ||
     /^scripts\/(verify-md-links\.mjs|check-regression-guards\.mjs|check-project-guards\.mjs|lib\/(?:gate|cnb-client)\.mjs|publish-release\.mjs|publish-macos-supplement\.mjs|sync-cnb\.mjs|sync-magpie-cnb\.mjs|release-download\.mjs|ci-scope\.mjs)$/.test(path)
 }
 
@@ -185,7 +186,7 @@ function isVendorProvenancePath(path) {
 const SCOPE_RULES = [
   {
     scopes: ['product'],
-    test: (path) => /^(src\/|mobile\/|dsh-acp\/|assets\/|build\/)/.test(path) ||
+    test: (path) => /^(src\/|mobile\/web\/|dsh-acp\/|assets\/|build\/)/.test(path) ||
       /^(pnpm(-lock\.yaml|-workspace\.yaml)|\.npmrc|electron-builder.*\.yml)$/.test(path),
   },
   {
@@ -216,7 +217,7 @@ const SCOPE_RULES = [
  * @param {Set<string>} leafHarnessPackages
  */
 function classifyPath(path, scope, leafHarnessPackages) {
-  if (path.startsWith('scripts/') || isTypecheckSourcePath(path)) scope.tools = true
+  if (path.startsWith('scripts/') || path.startsWith('dsh-acp/') || isTypecheckSourcePath(path)) scope.tools = true
   if (isToolOnlyInfraPath(path)) { scope.tools = true; return }
   if (/\.test\.(js|mjs)$/.test(path)) { classifyTestPath(path, scope, leafHarnessPackages); return }
   if (isHarnessTrigger(path)) markHarnessTrigger(path, scope, leafHarnessPackages)

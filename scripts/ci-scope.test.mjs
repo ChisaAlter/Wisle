@@ -53,9 +53,9 @@ test('setup-whale composite action edits run full scope while Markdown and *.tes
   assert.deepEqual(selectChecks(['.nvmrc.bak', 'package.json.template', 'package-lock.json.backup']), EMPTY)
 })
 
-test('relocated ACP source and tests retain plugin checks while its docs stay lightweight', () => {
+test('relocated ACP source and tests retain plugin and tools checks while its docs stay lightweight', () => {
   for (const file of ['dsh-acp/lib/index.js', 'dsh-acp/tests/plugin.test.mjs']) {
-    assert.deepEqual(selectChecks([file]), scope({ product: true, vendor_plugins: true }))
+    assert.deepEqual(selectChecks([file]), scope({ product: true, vendor_plugins: true, tools: true }))
   }
   assert.deepEqual(selectChecks(['dsh-acp/README.md']), EMPTY)
 })
@@ -113,7 +113,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['vendor/dsh-project/lib/runner.js', ['vendor/dsh-project/lib/runner.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/dsh-im/src/index.js', ['vendor/dsh-im/src/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/chisacode-remote server ts', ['vendor/chisacode-remote/packages/server/src/index.ts'], scope({ product: true, vendor_plugins: true, tools: true })],
-    ['dsh-acp/lib/index.js', ['dsh-acp/lib/index.js'], scope({ product: true, vendor_plugins: true })],
+    ['dsh-acp/lib/index.js', ['dsh-acp/lib/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['scripts/setup-harness.js', ['scripts/setup-harness.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
   ]
   for (const [label, files, expected] of cases) {
@@ -423,6 +423,49 @@ test('bundled plugin path routing sets vendor_plugins while non-plugin edits sta
   assert.ok(macRuns.indexOf('npm run test:plugins') < macRuns.indexOf('npm run dist:mac'))
 })
 
+test('SLSA provenance and signing workflows enforce read-only top-level permissions, SHA pinning, and PR secret isolation', () => {
+  const PINNED_SHA = /^[^@]+@[0-9a-f]{40}$/
+  const release = load(readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
+  const android = load(readFileSync(new URL('../.github/workflows/release-android.yml', import.meta.url), 'utf8'))
+  const mirror = load(readFileSync(new URL('../.github/workflows/cnb-mirror.yml', import.meta.url), 'utf8'))
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  const macDiag = load(readFileSync(new URL('../.github/workflows/release-macos-diagnostic.yml', import.meta.url), 'utf8'))
+
+  for (const [name, wf] of [['release.yml', release], ['release-android.yml', android], ['cnb-mirror.yml', mirror], ['test.yml', ci], ['release-macos-diagnostic.yml', macDiag]]) {
+    assert.equal(wf.permissions.contents, 'read', `${name} top-level contents permission must stay read-only`)
+    assert.equal(wf.permissions['id-token'], undefined, `${name} top-level permissions must not grant id-token`)
+    assert.equal(wf.permissions.attestations, undefined, `${name} top-level permissions must not grant attestations`)
+    for (const [jobName, job] of Object.entries(wf.jobs)) {
+      for (const step of job.steps || []) {
+        if (typeof step.uses === 'string' && !step.uses.startsWith('./')) {
+          assert.match(step.uses, PINNED_SHA, `${name} job ${jobName} action must be pinned by full commit SHA: ${step.uses}`)
+        }
+      }
+    }
+  }
+
+  for (const [label, job] of [
+    ['release.yml#publish', release.jobs.publish],
+    ['release-android.yml#android', android.jobs.android],
+    ['cnb-mirror.yml#supplement-macos', mirror.jobs['supplement-macos']],
+  ]) {
+    assert.equal(job.permissions['id-token'], 'write', `${label} must grant id-token: write`)
+    assert.equal(job.permissions.attestations, 'write', `${label} must grant attestations: write`)
+    assert.ok(
+      job.steps.some(s => String(s.uses || '').startsWith('actions/attest-build-provenance@')),
+      `${label} must run actions/attest-build-provenance`,
+    )
+  }
+  assert.equal(mirror.jobs.sync.permissions, undefined, 'cnb-mirror.yml#sync must remain read-only')
+
+  assert.equal(ci.jobs.macos.env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
+  const macSignStep = ci.jobs.macos.steps.find(s => s.id === 'mac_sign')
+  assert.ok(macSignStep && macSignStep.if.includes("github.event_name != 'pull_request'"))
+  const winSignStep = ci.jobs.windows.steps.find(s => String(s.uses || '').startsWith('signpath/github-action-submit-signing-request@'))
+  assert.ok(winSignStep && winSignStep.if.includes("github.event_name != 'pull_request'"))
+  assert.equal(macDiag.jobs['packaged-chrome'].env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
+})
+
 test('mutation-gated test edits trigger tools and product while unrelated tests keep tools false', () => {
   assert.ok(mutationModules.length > 0, 'expected at least one mutation-gated module')
   for (const item of mutationModules) {
@@ -441,4 +484,30 @@ test('mutation-gated test edits trigger tools and product while unrelated tests 
   }
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:mutation'))
+})
+
+test('types, tools, whale-ui, mobile, and non-desktop workflows route to their intended CI lanes', () => {
+  assert.deepEqual(selectChecks(['types/deepseek-harness/cordis/index.d.ts']), scope({ tools: true }))
+  assert.deepEqual(selectChecks(['tools/remote-web-qa/full-web-v2/run.mjs']), scope({ tools: true }))
+  assert.deepEqual(selectChecks(['tools/remote-web-qa/full-web-v2/run.test.mjs']), scope({ tools: true }))
+  assert.deepEqual(selectChecks(['src/whale-ui/genui/embed.ts']), scope({ product: true, tools: true }))
+  assert.deepEqual(selectChecks(['mobile/android/app/build.gradle.kts']), EMPTY)
+  assert.deepEqual(selectChecks(['mobile/web/app.js']), scope({ product: true, tools: true }))
+
+  for (const workflow of [
+    '.github/workflows/fuzz.yml',
+    '.github/workflows/flaky.yml',
+    '.github/workflows/desktop-performance.yml',
+    '.github/workflows/release-android.yml',
+  ]) {
+    assert.deepEqual(selectChecks([workflow]), scope({ tools: true }), workflow)
+  }
+
+  for (const workflow of [
+    '.github/workflows/release.yml',
+    '.github/workflows/release-macos-diagnostic.yml',
+    '.github/workflows/future-desktop.yml',
+  ]) {
+    assert.deepEqual(selectChecks([workflow]), scope({ product: true, packaging: true, tools: true }), workflow)
+  }
 })

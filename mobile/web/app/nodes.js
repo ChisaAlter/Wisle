@@ -68,6 +68,30 @@ export function descNode(text, cls = 'row-desc') {
   return node;
 }
 
+/**
+ * @param {string} text
+ * @param {string} [cls]
+ */
+export function statusNode(text, cls = 'row-desc') {
+  const node = document.createElement('p');
+  node.className = cls;
+  node.setAttribute('role', 'status');
+  node.textContent = text;
+  return node;
+}
+
+/**
+ * @param {string} text
+ * @param {string} [cls]
+ */
+export function errorNode(text, cls = 'row-desc ext-error') {
+  const node = document.createElement('p');
+  node.className = cls;
+  node.setAttribute('role', 'alert');
+  node.textContent = text;
+  return node;
+}
+
 export function ghostButton(label, onClick) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -86,12 +110,16 @@ export function primaryButton(label, onClick) {
   return button;
 }
 
-export function fieldInput(value, placeholder, onInput) {
+/** @param {string | { label?: string } | undefined} [options] */
+export function fieldInput(value, placeholder, onInput, options) {
   const input = document.createElement('input');
   input.className = 'paste';
   input.type = 'text';
   input.value = value;
   input.placeholder = placeholder;
+  const explicit = typeof options === 'string' ? options : options?.label;
+  const accessibleLabel = String(explicit || placeholder || '').trim();
+  if (accessibleLabel) input.setAttribute('aria-label', accessibleLabel);
   input.addEventListener('input', () => onInput(input.value));
   return input;
 }
@@ -117,7 +145,6 @@ export function switchNode(on, onToggle) {
   button.className = 'switch';
   button.setAttribute('role', 'switch');
   button.setAttribute('aria-checked', String(on));
-  button.setAttribute('aria-pressed', String(on));
   button.addEventListener('click', onToggle);
   return button;
 }
