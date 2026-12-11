@@ -53,9 +53,9 @@ test('setup-whale composite action edits run full scope while Markdown and *.tes
   assert.deepEqual(selectChecks(['.nvmrc.bak', 'package.json.template', 'package-lock.json.backup']), EMPTY)
 })
 
-test('relocated ACP source and tests retain plugin checks while its docs stay lightweight', () => {
+test('relocated ACP source and tests retain plugin and tools checks while its docs stay lightweight', () => {
   for (const file of ['dsh-acp/lib/index.js', 'dsh-acp/tests/plugin.test.mjs']) {
-    assert.deepEqual(selectChecks([file]), scope({ product: true, vendor_plugins: true }))
+    assert.deepEqual(selectChecks([file]), scope({ product: true, vendor_plugins: true, tools: true }))
   }
   assert.deepEqual(selectChecks(['dsh-acp/README.md']), EMPTY)
 })
@@ -114,7 +114,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['vendor/dsh-project/lib/runner.js', ['vendor/dsh-project/lib/runner.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/dsh-im/src/index.js', ['vendor/dsh-im/src/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/chisacode-remote server ts', ['vendor/chisacode-remote/packages/server/src/index.ts'], scope({ product: true, vendor_plugins: true, tools: true })],
-    ['dsh-acp/lib/index.js', ['dsh-acp/lib/index.js'], scope({ product: true, vendor_plugins: true })],
+    ['dsh-acp/lib/index.js', ['dsh-acp/lib/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['scripts/setup-harness.js', ['scripts/setup-harness.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
   ]
   for (const [label, files, expected] of cases) {
@@ -390,4 +390,30 @@ test('mutation-gated test edits trigger tools and product while unrelated tests 
   }
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:mutation'))
+})
+
+test('types, tools, whale-ui, mobile, and non-desktop workflows route to their intended CI lanes', () => {
+  assert.deepEqual(selectChecks(['types/deepseek-harness/cordis/index.d.ts']), scope({ tools: true }))
+  assert.deepEqual(selectChecks(['tools/remote-web-qa/full-web-v2/run.mjs']), scope({ tools: true }))
+  assert.deepEqual(selectChecks(['tools/remote-web-qa/full-web-v2/run.test.mjs']), scope({ tools: true }))
+  assert.deepEqual(selectChecks(['src/whale-ui/genui/embed.ts']), scope({ product: true, tools: true }))
+  assert.deepEqual(selectChecks(['mobile/android/app/build.gradle.kts']), EMPTY)
+  assert.deepEqual(selectChecks(['mobile/web/app.js']), scope({ product: true, tools: true }))
+
+  for (const workflow of [
+    '.github/workflows/fuzz.yml',
+    '.github/workflows/flaky.yml',
+    '.github/workflows/desktop-performance.yml',
+    '.github/workflows/release-android.yml',
+  ]) {
+    assert.deepEqual(selectChecks([workflow]), scope({ tools: true }), workflow)
+  }
+
+  for (const workflow of [
+    '.github/workflows/release.yml',
+    '.github/workflows/release-macos-diagnostic.yml',
+    '.github/workflows/future-desktop.yml',
+  ]) {
+    assert.deepEqual(selectChecks([workflow]), scope({ product: true, packaging: true, tools: true }), workflow)
+  }
 })
