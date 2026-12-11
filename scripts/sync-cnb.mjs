@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { lstat, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { withOwnedTempDir } from '../src/shared/fs-safe.js'
@@ -14,6 +14,7 @@ export { cnbClient, uploadMirrorAsset, verifyDownload }
 const safeRepo = /^[\w.-]+(?:\/[\w.-]+)+$/
 const stableTag = /^v\d+\.\d+\.\d+$/
 const CNB_PAGE_SIZE = 100
+const GITHUB_PAGE_SIZE = 100
 
 /** @param {string} left @param {string} right */
 function compareDesktopTags(left, right) {
@@ -51,7 +52,61 @@ async function fileHash(file, algorithm = 'sha512') {
   return hash.digest('hex')
 }
 
-export async function validateMirrorAssets(release, directory) {
+/**
+ * @param {{ assets: Array<{ name: string, digest?: string }> }} release
+ * @param {string} version
+ * @param {string | undefined} expectedSetupSha256
+ * @returns {string}
+ */
+function resolveExpectedSetupSha256(release, version, expectedSetupSha256) {
+  if (expectedSetupSha256 !== undefined) return expectedSetupSha256
+  const setupName = 'Wisle-Setup-' + version + '.exe'
+  const setupAsset = release.assets.find(asset => asset.name === setupName)
+  const match = typeof setupAsset?.digest === 'string' ? setupAsset.digest.match(/^sha256:([a-f0-9]{64})$/) : null
+  if (!match) throw new Error('GitHub Setup asset digest is required: ' + setupName)
+  return match[1]
+}
+
+/**
+ * @param {string} directory
+ * @param {Array<{ name: string, sha512: string }>} files
+ * @param {string[]} allowExtraChecksumNames
+ */
+async function verifyChecksumManifest(directory, files, allowExtraChecksumNames = []) {
+  if (!files.some(file => file.name === 'SHA512SUMS.txt')) {
+    throw new Error('GitHub release is missing SHA512SUMS.txt')
+  }
+  const sums = await readFile(join(directory, 'SHA512SUMS.txt'), 'utf8')
+  const lines = sums.split(/\r?\n/)
+  if (lines.at(-1) === '') lines.pop()
+  if (!lines.length) throw new Error('Invalid GitHub SHA512SUMS.txt')
+  const expectedSums = new Map()
+  for (const line of lines) {
+    const match = line.match(/^([a-f0-9]{128})  ([\w.-]+)$/)
+    if (!match) throw new Error('Invalid GitHub SHA512SUMS.txt')
+    if (expectedSums.has(match[2])) throw new Error('Duplicate GitHub SHA512SUMS.txt entry: ' + match[2])
+    expectedSums.set(match[2], match[1])
+  }
+  const assetFiles = files.filter(file => file.name !== 'SHA512SUMS.txt')
+  const allowedNames = new Set([...assetFiles.map(file => file.name), ...allowExtraChecksumNames])
+  for (const file of assetFiles) {
+    if (expectedSums.get(file.name) !== file.sha512) {
+      throw new Error('GitHub checksum manifest mismatch: ' + file.name)
+    }
+  }
+  for (const name of expectedSums.keys()) {
+    if (!allowedNames.has(name)) {
+      throw new Error('Unexpected GitHub checksum manifest entry: ' + name)
+    }
+  }
+}
+
+/**
+ * @param {any} release
+ * @param {string} directory
+ * @param {{ expectedSetupSha256?: string, allowExtraChecksumNames?: string[] }} [options]
+ */
+export async function validateMirrorAssets(release, directory, { expectedSetupSha256, allowExtraChecksumNames = [] } = {}) {
   if (!stableTag.test(release.tag_name) || release.draft || release.prerelease) {
     throw new Error('Mirror requires a published stable GitHub release')
   }
@@ -63,25 +118,18 @@ export async function validateMirrorAssets(release, directory) {
   const files = []
   for (const asset of release.assets) {
     const file = join(directory, asset.name)
-    const info = await stat(file)
-    if (!info.isFile() || info.size !== asset.size) throw new Error('GitHub asset size mismatch: ' + asset.name)
+    const info = await lstat(file)
+    if (info.isSymbolicLink() || !info.isFile()) throw new Error('GitHub asset must be a regular file: ' + asset.name)
+    if (info.size !== asset.size) throw new Error('GitHub asset size mismatch: ' + asset.name)
     if (asset.digest && (!/^sha256:[a-f0-9]{64}$/.test(asset.digest) || asset.digest !== 'sha256:' + await fileHash(file, 'sha256'))) {
       throw new Error('GitHub asset digest mismatch: ' + asset.name)
     }
     files.push({ file, name: asset.name, size: info.size, sha512: await fileHash(file) })
   }
   const version = tag.slice(1)
-  const setup = join(directory, 'Wisle-Setup-' + version + '.exe')
-  await validateReleaseAssets({ assetDir: directory, releaseTag: tag, packageVersion: version, expectedSetupSha256: await fileHash(setup, 'sha256') })
-  const sums = await readFile(join(directory, 'SHA512SUMS.txt'), 'utf8')
-  const expectedSums = new Map(sums.trim().split(/\r?\n/).map(line => {
-    const match = line.match(/^([a-f0-9]{128})  ([\w.-]+)$/)
-    if (!match) throw new Error('Invalid GitHub SHA512SUMS.txt')
-    return [match[2], match[1]]
-  }))
-  for (const file of files.filter(f => /\.(exe|blockmap|yml|dmg)$/.test(f.name))) {
-    if (expectedSums.get(file.name) !== file.sha512) throw new Error('GitHub checksum manifest mismatch: ' + file.name)
-  }
+  const setupSha256 = resolveExpectedSetupSha256(release, version, expectedSetupSha256)
+  await validateReleaseAssets({ assetDir: directory, releaseTag: tag, packageVersion: version, expectedSetupSha256: setupSha256 })
+  await verifyChecksumManifest(directory, files, allowExtraChecksumNames)
   return files
 }
 
@@ -246,6 +294,39 @@ export async function syncSource({ repo, token, git = (args, options) => execFil
   })
 }
 
+/** @param {any} row */
+function isPublishedDesktopRelease(row) {
+  return Boolean(row && !row.draft && !row.prerelease && stableTag.test(row.tag_name || ''))
+}
+
+/**
+ * Resolve either an explicit stable `vX.Y.Z` GitHub release or, when `tag` is
+ * empty, the highest published desktop `vX.Y.Z` release across all pages.
+ * @param {{ repo: string, tag?: string, gh: (args: string[]) => string }} options
+ */
+export function resolveGitHubDesktopRelease({ repo, tag = '', gh }) {
+  if (!safeRepo.test(repo)) throw new Error('Invalid GitHub repository')
+  if (tag) {
+    if (!stableTag.test(tag)) throw new Error('RELEASE_TAG must be a stable version tag')
+    const release = JSON.parse(gh(['api', 'repos/' + repo + '/releases/tags/' + tag]))
+    if (!isPublishedDesktopRelease(release)) throw new Error('Only stable published releases can be mirrored')
+    return release
+  }
+  let highest = null
+  for (let page = 1; ; page += 1) {
+    const releases = JSON.parse(gh(['api', 'repos/' + repo + '/releases?per_page=' + GITHUB_PAGE_SIZE + '&page=' + page]))
+    if (!Array.isArray(releases) || releases.length === 0) break
+    for (const row of releases) {
+      if (isPublishedDesktopRelease(row) && (!highest || compareDesktopTags(row.tag_name, highest.tag_name) > 0)) {
+        highest = row
+      }
+    }
+    if (releases.length < GITHUB_PAGE_SIZE) break
+  }
+  if (!highest) throw new Error('No published stable desktop release found')
+  return highest
+}
+
 async function main() {
   const token = process.env.CNB_TOKEN
   const mirrorRepo = process.env.CNB_REPO
@@ -254,12 +335,9 @@ async function main() {
   console.log('CNB main and tags synchronized')
   if (process.env.MIRROR_RELEASE !== '1') return
   const repo = process.env.GITHUB_REPOSITORY || 'ChisaAlter/Wisle'
-  if (!safeRepo.test(repo)) throw new Error('Invalid GitHub repository')
   const tag = process.env.RELEASE_TAG || ''
-  if (tag && !stableTag.test(tag)) throw new Error('RELEASE_TAG must be a stable version tag')
   const gh = args => execFileSync(process.env.GH_PATH || 'gh', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-  const release = JSON.parse(gh(['api', 'repos/' + repo + '/releases/' + (tag ? 'tags/' + tag : 'latest')]))
-  if (!stableTag.test(release.tag_name) || release.draft || release.prerelease) throw new Error('Only stable published releases can be mirrored')
+  const release = resolveGitHubDesktopRelease({ repo, tag, gh })
   const sha = execFileSync('git', ['rev-parse', 'refs/tags/' + release.tag_name + '^{commit}'], { encoding: 'utf8' }).trim()
   await withOwnedTempDir('cnb-release-', async (directory) => {
     gh(['release', 'download', release.tag_name, '--repo', repo, '--dir', directory])

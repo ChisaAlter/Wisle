@@ -153,4 +153,103 @@ describe('ui-diff apply', () => {
     expect(b.registered).toEqual([])
     expect(b.dictionaries.size).toBe(0)
   })
+
+  it('registers customizable diff shortcuts when shortcuts service is provided and disposes them cleanly', async () => {
+    const ctx = new Context()
+    const tabs = new SidebarRightTabRegistry(ctx)
+    const registered: Recorded[] = []
+    const shortcutCommands: Array<{
+      id: string
+      label: () => string
+      aliases: readonly string[]
+      defaults: Readonly<Record<string, { code: string; modifiers: readonly string[] }>>
+      regions: readonly string[]
+      modals: readonly string[]
+      resolve: (context: { region: string; modal: string | null; target: Element | null }) =>
+        | { status: 'handled'; run: () => void }
+        | { status: 'blocked'; reason: string }
+        | { status: 'pass' }
+    }> = []
+    const shortcuts = {
+      register: vi.fn((command: typeof shortcutCommands[number]) => {
+        shortcutCommands.push(command)
+        return () => {
+          const idx = shortcutCommands.indexOf(command)
+          if (idx !== -1) shortcutCommands.splice(idx, 1)
+        }
+      }),
+    }
+    ctx.provide('sidebarRightTabs', tabs as never)
+    ctx.provide('slots', {
+      inject: vi.fn((_name: string, register: () => () => void) => ctx.effect(register)),
+      register: vi.fn((options: Omit<Recorded, 'component'>, component: unknown) => {
+        const entry = { ...options, component }
+        registered.push(entry)
+        return () => {
+          const idx = registered.indexOf(entry)
+          if (idx !== -1) registered.splice(idx, 1)
+        }
+      }),
+    } as never)
+    ctx.provide('locale', {
+      bind: vi.fn(() => (key: string) => key),
+      register: vi.fn(() => () => {}),
+    } as never)
+    ctx.provide('sessions', {
+      list: { getSnapshot: () => ({ byId: { 'session-diff': { cwd: '/tmp/repo' } } }) },
+    } as never)
+    ctx.provide('workspaces', { openPath: vi.fn(async () => {}) } as never)
+    ctx.provide('shortcuts', shortcuts as never)
+
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+
+    expect(shortcutCommands.map(cmd => cmd.id)).toEqual([
+      'diff.nextHunk',
+      'diff.prevHunk',
+      'diff.nextFile',
+      'diff.prevFile',
+      'diff.toggleStageHunk',
+      'diff.toggleSplit',
+    ])
+    for (const cmd of shortcutCommands) {
+      expect(cmd.regions).toEqual(['page'])
+      expect(cmd.modals).toEqual([])
+      expect(cmd.defaults['desktop:macos']).toBeDefined()
+      expect(cmd.defaults['desktop:windows']).toBeDefined()
+      expect(cmd.defaults['desktop:linux']).toBeDefined()
+      expect(cmd.defaults['web:macos']).toBeDefined()
+      expect(cmd.defaults['web:windows']).toBeDefined()
+      expect(cmd.resolve({ region: 'page', modal: null, target: null })).toEqual({ status: 'pass' })
+    }
+
+    const panel = {
+      isConnected: true,
+      closest: () => null,
+    } as unknown as HTMLElement
+    const dispatched: string[] = []
+    const injected = registered[0]!.inject('session-diff')
+    const unregister = injected.registerDiffCommands?.(panel, (action) => { dispatched.push(action) })
+    expect(typeof unregister).toBe('function')
+
+    for (const cmd of shortcutCommands) {
+      const resolution = cmd.resolve({ region: 'page', modal: null, target: null })
+      expect(resolution.status).toBe('handled')
+      if (resolution.status === 'handled') resolution.run()
+    }
+    expect(dispatched).toEqual([
+      'next-hunk',
+      'prev-hunk',
+      'next-file',
+      'prev-file',
+      'toggle-stage-hunk',
+      'toggle-split',
+    ])
+
+    unregister?.()
+    expect(shortcutCommands[0]!.resolve({ region: 'page', modal: null, target: null })).toEqual({ status: 'pass' })
+
+    await fiber.dispose()
+    expect(shortcutCommands).toEqual([])
+  })
 })
