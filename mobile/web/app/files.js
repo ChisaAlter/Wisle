@@ -292,10 +292,8 @@ function fileBrowserNodes(pane) {
     const filter = fieldInput(pane.filter, '筛选当前目录', (value) => {
       pane.filter = value;
       paint();
-    });
-    filter.type = 'search';
+    }, { label: '筛选当前目录', type: 'search' });
     filter.classList.add('ext-filter');
-    filter.setAttribute('aria-label', '筛选当前目录');
     nodes.push(filter);
   }
   if (pane.truncated) nodes.push(descNode('目录项达到电脑端上限，此处仅显示返回的条目。'));
