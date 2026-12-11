@@ -94,6 +94,34 @@ export function isStoppedAt(group, botId, sequence) {
   return Math.max(allMark, botMark) >= sequence;
 }
 
+/** @param {any} group @param {any} gate */
+function resolveGateCoordinatorId(group, gate) {
+  return String(gate?.coordinatorBotId || group?.replyMode?.coordinatorBotId || group?.memberSessionIds?.__replyModeCoordinatorBotId__ || '').trim();
+}
+
+/** @param {any} group @param {any} current @param {string} mid @param {number | null | undefined} expectedPlanRevision */
+function checkClaimablePlanGate(group, current, mid, expectedPlanRevision) {
+  const gate = current?.planGate;
+  if (!gate || typeof gate !== 'object') throw new BotGroupError('invalid_state', `Plan for message ${mid} is not awaiting approval`);
+  const planRevision = Number.isInteger(gate.planRevision) && gate.planRevision > 0 ? gate.planRevision : 1;
+  if (expectedPlanRevision !== undefined && expectedPlanRevision !== null && Number(expectedPlanRevision) !== planRevision) {
+    throw new BotGroupError('conflict', `Plan revision mismatch for message ${mid}: expected ${expectedPlanRevision}, actual ${planRevision}`, {
+      expectedPlanRevision: Number(expectedPlanRevision), actualPlanRevision: planRevision, status: gate.status,
+    });
+  }
+  if (gate.status === 'executing') return { gate, planRevision, alreadyExecuting: true };
+  if (gate.status !== 'awaiting_approval') {
+    throw new BotGroupError('invalid_state', `Plan for message ${mid} is not awaiting approval (current status: ${gate.status})`, { status: gate.status, planRevision });
+  }
+  const coordId = resolveGateCoordinatorId(group, gate);
+  if (isStoppedAt(group, '*', current.sequence) || (coordId && isStoppedAt(group, coordId, current.sequence))) {
+    throw new BotGroupError('invalid_state', `Plan for message ${mid} has been stopped`, {
+      reason: 'stopped', stopped: true, sequence: current.sequence, planRevision,
+    });
+  }
+  return { gate, planRevision, alreadyExecuting: false };
+}
+
 /** @param {any} row */
 function mapMessageRow(row) {
   if (!row) return null;
@@ -601,6 +629,16 @@ export function createGroupsStore(db) {
     };
   }
 
+  /** @param {string} groupId @param {string | null} [threadId] */
+  function getLatestSequence(groupId, threadId = null) {
+    const row = threadId === null || threadId === undefined
+      ? db.prepare('SELECT MAX(sequence) AS seq FROM bot_group_messages WHERE group_id = ?').get(String(groupId))
+      : db.prepare(
+        "SELECT MAX(sequence) AS seq FROM bot_group_messages WHERE group_id = ? AND coalesce(json_extract(record, '$.threadId'), '') = ?",
+      ).get(String(groupId), String(threadId));
+    return Number(row?.seq ?? 0);
+  }
+
   function getMessageByOperation(operationId) {
     return mapMessageRow(selectMsgByOpStmt.get(String(operationId)));
   }
@@ -637,20 +675,8 @@ export function createGroupsStore(db) {
   }
 
   /**
-   * Synchronous SQLite-transaction CAS for approving a Coordinator Plan-Gate by
-   * `(groupId, messageId, planRevision)`. Atomically transitions `awaiting_approval`
-   * -> `executing` and idempotently registers/enqueues all step operations before
-   * any async work starts.
-   * @param {{
-   *   groupId: string,
-   *   messageId: string,
-   *   expectedPlanRevision?: number | null,
-   *   buildPlanUpdate: (ctx: { group: any, message: any, gate: any, planRevision: number }) => {
-   *     message: any,
-   *     pendingEntries?: Array<{ operationId: string, context: any }>,
-   *     extra?: any,
-   *   },
-   * }} input
+   * Synchronous SQLite-transaction CAS for approving a Coordinator Plan-Gate by `(groupId, messageId, planRevision)`.
+   * @param {{ groupId: string, messageId: string, expectedPlanRevision?: number | null, buildPlanUpdate: (ctx: { group: any, message: any, gate: any, planRevision: number }) => { message: any, pendingEntries?: Array<{ operationId: string, context: any }>, extra?: any } }} input
    */
   function claimPlanGateApproval({ groupId, messageId, expectedPlanRevision = undefined, buildPlanUpdate }) {
     const gid = String(groupId ?? '').trim();
@@ -661,34 +687,12 @@ export function createGroupsStore(db) {
       const row = db.prepare('SELECT * FROM bot_group_messages WHERE id = ? AND group_id = ?').get(mid, gid);
       if (!row) throw new BotGroupError('not_found', `Group message not found: ${mid}`);
       const current = mapMessageRow(row);
-      const gate = current?.planGate;
-      if (!gate || typeof gate !== 'object') {
-        throw new BotGroupError('invalid_state', `Plan for message ${mid} is not awaiting approval`);
-      }
-      const planRevision = Number.isInteger(gate.planRevision) && gate.planRevision > 0 ? gate.planRevision : 1;
-      if (expectedPlanRevision !== undefined && expectedPlanRevision !== null && Number(expectedPlanRevision) !== planRevision) {
-        throw new BotGroupError(
-          'conflict',
-          `Plan revision mismatch for message ${mid}: expected ${expectedPlanRevision}, actual ${planRevision}`,
-          { expectedPlanRevision: Number(expectedPlanRevision), actualPlanRevision: planRevision, status: gate.status },
-        );
-      }
-      if (gate.status === 'executing') {
+      const { gate, planRevision, alreadyExecuting } = checkClaimablePlanGate(group, current, mid, expectedPlanRevision);
+      if (alreadyExecuting) {
         return {
-          claimed: false,
-          alreadyExecuting: true,
-          planRevision,
-          group: decorateWithSidebar(group, selectSidebarStmt.get(gid)),
-          message: current,
-          extra: null,
+          claimed: false, alreadyExecuting: true, planRevision,
+          group: decorateWithSidebar(group, selectSidebarStmt.get(gid)), message: current, extra: null,
         };
-      }
-      if (gate.status !== 'awaiting_approval') {
-        throw new BotGroupError(
-          'invalid_state',
-          `Plan for message ${mid} is not awaiting approval (current status: ${gate.status})`,
-          { status: gate.status, planRevision },
-        );
       }
       const built = buildPlanUpdate({
         group: decorateWithSidebar(group, selectSidebarStmt.get(gid)),
@@ -778,7 +782,7 @@ export function createGroupsStore(db) {
   return {
     createGroup, getGroup, listGroups, updateGroup, renameGroup, deleteGroup, reorderGroups,
     createThread, setStoppedThrough, updateSidebarLatest, appendMessage, updateMessage,
-    readMessages, getMessageByOperation, registerOperation, hasOperation, enqueuePending,
+    readMessages, getLatestSequence, getMessageByOperation, registerOperation, hasOperation, enqueuePending,
     enqueuePendingOnce, claimPlanGateApproval, getPending, listPending, deletePending,
     clearPendingForBot, bindWorker, getWorkerOperation, listWorkersForOperation, unbindWorker,
   };

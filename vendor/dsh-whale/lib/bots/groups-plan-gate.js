@@ -10,14 +10,12 @@ import {
   resolveGroupTargets,
 } from '../../src/shared/index.js';
 import { isStoppedAt } from './groups-store.js';
-import { DEAD_TURN_STATUSES, memberSessionKey } from './groups-handoff.js';
+import { memberSessionKey } from './groups-handoff.js';
 import { createPlanExecutionRunner } from './groups-plan-runner.js';
 
 export const MAX_PLAN_DEPTH = 6;
 export const MAX_PLAN_CONCURRENCY = BOT_WORKER_MAX_CONCURRENCY;
 export const COORDINATOR_META_KEY = '__replyModeCoordinatorBotId__';
-
-const TERMINAL_STEP_STATUSES = new Set(['done', 'quiet', 'error', 'stopped']);
 
 /** @param {string} groupId @param {string} messageId */
 export function buildPlanPhase1OperationId(groupId, messageId) {
@@ -128,16 +126,30 @@ function hasGraphCycle(adj) {
   return false;
 }
 
-/** @param {any} raw @param {number} idx @param {string} coordinatorBotId @param {Set<string>} memberSet @param {number} baseDepth @param {number} maxDepth */
-function normalizeAndCheckStep(raw, idx, coordinatorBotId, memberSet, baseDepth, maxDepth) {
+/** @param {any} raw @param {number} idx @param {string} coordinatorBotId @param {Set<string>} memberSet @param {number} baseDepth @param {number} maxDepth @param {Set<string>} pausedSet @param {((botId: string) => boolean) | null} isBotStopped */
+function normalizeAndCheckStep(raw, idx, coordinatorBotId, memberSet, baseDepth, maxDepth, pausedSet, isBotStopped) {
+  if (!raw || typeof raw !== 'object') {
+    throw Object.assign(new Error(`Plan step #${idx + 1} must be an object`), { code: 'invalid_argument' });
+  }
   const stepId = firstText(raw, ['stepId', 'id']) || `step-${idx + 1}`;
   const botId = firstText(raw, ['botId', 'toBotId']);
-  const fromBotId = firstText(raw, ['fromBotId']) || coordinatorBotId;
+  const explicitFrom = firstText(raw, ['fromBotId']);
+  const fromBotId = explicitFrom ? explicitFrom : (botId === coordinatorBotId ? null : coordinatorBotId);
   const task = firstText(raw, ['task', 'prompt', 'text']);
   const depth = Number.isInteger(raw?.depth) ? raw.depth : baseDepth;
-  const dependsOn = Array.isArray(raw?.dependsOn) ? raw.dependsOn.map(cleanStr).filter(Boolean) : [];
+  const dependsOn = Array.isArray(raw?.dependsOn) ? [...new Set(raw.dependsOn.map(cleanStr).filter(Boolean))] : [];
   if (!botId || !memberSet.has(botId)) {
     throw Object.assign(new Error(`Plan step ${stepId} targets non-member bot: ${botId || 'missing'}`), { code: 'invalid_argument' });
+  }
+  if (pausedSet.has(botId)) {
+    throw Object.assign(new Error(`Plan step ${stepId} targets paused bot: ${botId}`), {
+      code: 'invalid_state', data: { stepId, botId, reason: 'bot_paused' },
+    });
+  }
+  if (typeof isBotStopped === 'function' && isBotStopped(botId)) {
+    throw Object.assign(new Error(`Plan step ${stepId} targets stopped bot: ${botId}`), {
+      code: 'invalid_state', data: { stepId, botId, reason: 'bot_stopped' },
+    });
   }
   if (!task) throw Object.assign(new Error(`Plan step ${stepId} is missing a task`), { code: 'invalid_argument' });
   if (depth < 0 || depth > maxDepth) {
@@ -168,9 +180,16 @@ function assertNoPlanCycles(normalized, byId) {
     const deps = new Set();
     for (const depId of step.dependsOn) {
       if (depId === step.stepId) {
-        throw Object.assign(new Error(`Step dependency self-loop detected: ${step.stepId}`), { code: 'loop_detected' });
+        throw Object.assign(new Error(`Step dependency self-loop detected: ${step.stepId}`), {
+          code: 'loop_detected', data: { stepId: step.stepId },
+        });
       }
-      if (byId.has(depId)) deps.add(depId);
+      if (!byId.has(depId)) {
+        throw Object.assign(new Error(`Plan step ${step.stepId} depends on unknown step: ${depId}`), {
+          code: 'invalid_argument', data: { stepId: step.stepId, missingDepId: depId },
+        });
+      }
+      deps.add(depId);
     }
     depAdj.set(step.stepId, deps);
   }
@@ -180,18 +199,41 @@ function assertNoPlanCycles(normalized, byId) {
 
 /**
  * Validate Coordinator Phase 2 steps against `depth <= maxDepth` (default 6),
- * bot delegation cycles (`fromBotId -> toBotId`), and `dependsOn` DAG cycles.
- * @param {{ coordinatorBotId: string, steps: Array<any>, memberBotIds: string[], baseDepth?: number, maxDepth?: number }} input
+ * duplicate `stepId`, unknown `dependsOn`, bot delegation cycles, `dependsOn`
+ * DAG cycles, and paused/stopped target bots.
+ * @param {{
+ *   coordinatorBotId: string,
+ *   steps: Array<any>,
+ *   memberBotIds: string[],
+ *   baseDepth?: number,
+ *   maxDepth?: number,
+ *   pausedBotIds?: Iterable<string> | null,
+ *   isBotStopped?: ((botId: string) => boolean) | null,
+ * }} input
  */
-export function validatePlanSteps({ coordinatorBotId, steps, memberBotIds, baseDepth = 1, maxDepth = MAX_PLAN_DEPTH }) {
+export function validatePlanSteps({
+  coordinatorBotId,
+  steps,
+  memberBotIds,
+  baseDepth = 1,
+  maxDepth = MAX_PLAN_DEPTH,
+  pausedBotIds = null,
+  isBotStopped = null,
+}) {
   if (!Array.isArray(steps) || steps.length === 0) {
     throw Object.assign(new Error('Plan must include at least one step'), { code: 'invalid_argument' });
   }
   const memberSet = new Set(memberBotIds ?? []);
+  const pausedSet = new Set(pausedBotIds ?? []);
   /** @type {Map<string, any>} */
   const byId = new Map();
   const normalized = steps.map((raw, idx) => {
-    const item = normalizeAndCheckStep(raw, idx, coordinatorBotId, memberSet, baseDepth, maxDepth);
+    const item = normalizeAndCheckStep(raw, idx, coordinatorBotId, memberSet, baseDepth, maxDepth, pausedSet, isBotStopped);
+    if (byId.has(item.stepId)) {
+      throw Object.assign(new Error(`Duplicate plan stepId: ${item.stepId}`), {
+        code: 'invalid_argument', data: { stepId: item.stepId },
+      });
+    }
     byId.set(item.stepId, item);
     return item;
   });
@@ -233,20 +275,28 @@ function extractJsonPlan(planText) {
 
 /** @param {any} entry @param {number} index @param {Array<any>} memberBots @param {string} coordinatorBotId */
 function mapParsedPlanStep(entry, index, memberBots, coordinatorBotId) {
-  if (!entry || typeof entry !== 'object') return null;
+  const fallbackId = `step-${index + 1}`;
+  if (!entry || typeof entry !== 'object') {
+    return {
+      stepId: fallbackId, fromBotId: null, botId: '', botName: '', task: '',
+      depth: 1, dependsOn: [], status: 'pending', reply: null, error: null,
+    };
+  }
   const rawTarget = cleanStr(entry.botId ?? entry.toBotId ?? entry.bot ?? entry.botName);
   const target = memberBots.find((b) => b.id === rawTarget)
     ?? memberBots.find((b) => b.name.toLowerCase() === rawTarget.toLowerCase());
+  const botId = target ? target.id : rawTarget;
+  const explicitFrom = cleanStr(entry.fromBotId);
+  const fromBotId = explicitFrom ? explicitFrom : (botId === coordinatorBotId ? null : coordinatorBotId);
   const task = cleanStr(entry.task ?? entry.prompt ?? entry.instruction ?? entry.text);
-  if (!target || !task) return null;
   return {
-    stepId: cleanStr(entry.stepId ?? entry.id) || `step-${index + 1}`,
-    fromBotId: cleanStr(entry.fromBotId) || coordinatorBotId,
-    botId: target.id,
-    botName: target.name,
+    stepId: cleanStr(entry.stepId ?? entry.id) || fallbackId,
+    fromBotId,
+    botId,
+    botName: target ? target.name : rawTarget,
     task,
     depth: Number.isInteger(entry.depth) ? entry.depth : 1,
-    dependsOn: Array.isArray(entry.dependsOn) ? entry.dependsOn.map(cleanStr).filter(Boolean) : [],
+    dependsOn: Array.isArray(entry.dependsOn) ? [...new Set(entry.dependsOn.map(cleanStr).filter(Boolean))] : [],
     status: 'pending',
     reply: null,
     error: null,
@@ -258,14 +308,13 @@ function parseCoordinatorPlanSteps(planText, allMemberBots, coordinatorBotId) {
   const parsed = extractJsonPlan(planText);
   const rawSteps = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.steps) ? parsed.steps : null);
   if (rawSteps?.length) {
-    const mapped = rawSteps.map((/** @type {any} */ e, /** @type {number} */ i) => mapParsedPlanStep(e, i, allMemberBots, coordinatorBotId)).filter(Boolean);
-    if (mapped.length > 0) return mapped;
+    return rawSteps.map((/** @type {any} */ e, /** @type {number} */ i) => mapParsedPlanStep(e, i, allMemberBots, coordinatorBotId));
   }
   const nonCoords = allMemberBots.filter((b) => b.id !== coordinatorBotId && !b.paused);
   const targets = nonCoords.length > 0 ? nonCoords : allMemberBots.filter((b) => !b.paused);
   return targets.map((bot, idx) => ({
     stepId: `step-${idx + 1}`,
-    fromBotId: coordinatorBotId,
+    fromBotId: bot.id === coordinatorBotId ? null : coordinatorBotId,
     botId: bot.id,
     botName: bot.name,
     task: planText || 'Execute your part of the coordinator plan.',
@@ -275,48 +324,6 @@ function parseCoordinatorPlanSteps(planText, allMemberBots, coordinatorBotId) {
     reply: null,
     error: null,
   }));
-}
-
-/**
- * @param {Array<any>} stepPlans
- * @param {number} maxConcurrency
- * @param {(plan: any) => Promise<{ deferred?: boolean } | void>} runStep
- * @param {{ initialCompletedIds?: Iterable<string>, shouldStop?: () => boolean }} [options]
- */
-async function runDagBounded(stepPlans, maxConcurrency, runStep, options = {}) {
-  const completedIds = new Set(options.initialCompletedIds ?? []);
-  const shouldStop = typeof options.shouldStop === 'function' ? options.shouldStop : () => false;
-  const pendingQueue = [...stepPlans];
-  const active = new Set();
-  while ((pendingQueue.length > 0 && !shouldStop()) || active.size > 0) {
-    while (active.size < maxConcurrency && !shouldStop()) {
-      const readyIdx = pendingQueue.findIndex((p) => (p.dependsOn ?? []).every((/** @type {string} */ depId) => completedIds.has(depId)));
-      if (readyIdx === -1) break;
-      const [nextPlan] = pendingQueue.splice(readyIdx, 1);
-      const job = Promise.resolve(runStep(nextPlan))
-        .then((res) => {
-          if (!res?.deferred) completedIds.add(nextPlan.stepId);
-        })
-        .finally(() => { active.delete(job); });
-      active.add(job);
-    }
-    if (active.size > 0) await Promise.race(active);
-    else break;
-  }
-}
-
-/** @param {{ group: any, plan: any, planText: string, images?: any[] }} input */
-function buildPlanStepPrompt({ group, plan, planText, images = [] }) {
-  const imgLine = formatImageLines(images);
-  return [
-    `[Wisle: Group "${group.name}" · Coordinator Plan Step ${plan.stepId} (depth ${plan.depth}/${MAX_PLAN_DEPTH})]`,
-    plan.quotedHistory ?? '',
-    '',
-    `Coordinator plan:\n${planText ?? ''}`,
-    '',
-    `Your assigned task:\n${plan.task}`,
-    ...(imgLine ? [imgLine] : []),
-  ].join('\n');
 }
 
 /** @param {any} deps */
@@ -351,6 +358,80 @@ export function createCoordinatorPlanGate({
     throw Object.assign(new Error(`Group message not found: ${messageId}`), { code: 'not_found' });
   }
 
+  /** @param {string} ownerMessageId @param {string} operationId @param {string} nextStatus @param {Record<string, any>} patch */
+  function commitPhase1Terminal(ownerMessageId, operationId, nextStatus, patch) {
+    groupsStore.updateMessage(ownerMessageId, (/** @type {any} */ msg) => ({
+      ...msg,
+      planGate: { ...(msg.planGate ?? {}), status: nextStatus, ...patch, updatedAt: Date.now() },
+    }));
+    groupsStore.deletePending(operationId);
+    eventBus.emit({ kinds: ['groups'] });
+  }
+
+  /** @param {any} latestGroup @param {string} coordinatorBotId @param {string} reply */
+  function parseAndValidatePhase1Steps(latestGroup, coordinatorBotId, reply) {
+    const memberBots = (latestGroup.botIds ?? []).map((/** @type {string} */ id) => botsStore.getBot(id)).filter(Boolean);
+    const pausedBotIds = memberBots.filter((/** @type {any} */ b) => b.paused).map((/** @type {any} */ b) => b.id);
+    const parsedSteps = parseCoordinatorPlanSteps(reply, memberBots, coordinatorBotId);
+    try {
+      const validated = validatePlanSteps({
+        coordinatorBotId, steps: parsedSteps, memberBotIds: latestGroup.botIds ?? [],
+        baseDepth: 1, maxDepth: MAX_PLAN_DEPTH, pausedBotIds,
+      });
+      const botById = new Map(memberBots.map((/** @type {any} */ b) => [b.id, b]));
+      return {
+        ok: true,
+        steps: validated.map((s) => ({
+          ...s, botName: botById.get(s.botId)?.name ?? s.botId, status: 'pending', reply: null, error: null,
+        })),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        errMsg: err instanceof Error ? err.message : String(err),
+        errCode: /** @type {any} */ (err)?.code || 'invalid_argument',
+      };
+    }
+  }
+
+  /** @param {{ groupId: string, ownerMessageId: string, ownerMessageSeq?: number, coordinatorBotId: string, operationId: string, res: any }} input */
+  function finalizeCoordinatorPhase1({ groupId, ownerMessageId, ownerMessageSeq = 0, coordinatorBotId, operationId, res }) {
+    const latestGroup = groupsStore.getGroup(groupId);
+    const seq = Number.isInteger(ownerMessageSeq) ? ownerMessageSeq : 0;
+    const isStopped = Boolean(res?.stopped || res?.status === 'stopped')
+      || !latestGroup
+      || isStoppedAt(latestGroup, '*', seq)
+      || isStoppedAt(latestGroup, coordinatorBotId, seq);
+    if (isStopped || res?.status === 'error') {
+      const nextStatus = isStopped ? 'stopped' : 'failed';
+      commitPhase1Terminal(ownerMessageId, operationId, nextStatus, { error: res?.error ?? null });
+      return { ...res, planStatus: nextStatus };
+    }
+    const reply = res?.reply || '';
+    const check = parseAndValidatePhase1Steps(latestGroup, coordinatorBotId, reply);
+    if (!check.ok) {
+      commitPhase1Terminal(ownerMessageId, operationId, 'failed', {
+        error: check.errMsg, errorCode: check.errCode, planText: reply, steps: [],
+      });
+      return { ...res, planStatus: 'failed', error: check.errMsg, errorCode: check.errCode, steps: [] };
+    }
+    let nextRevision = 1;
+    groupsStore.updateMessage(ownerMessageId, (/** @type {any} */ msg) => {
+      const prevRev = Number.isInteger(msg.planGate?.planRevision) && msg.planGate.planRevision > 0 ? msg.planGate.planRevision : 0;
+      nextRevision = prevRev + 1;
+      return {
+        ...msg,
+        planGate: {
+          ...(msg.planGate ?? {}), status: 'awaiting_approval', planRevision: nextRevision,
+          coordinatorBotId, planText: reply, steps: check.steps, error: null, errorCode: null, updatedAt: Date.now(),
+        },
+      };
+    });
+    groupsStore.deletePending(operationId);
+    eventBus.emit({ kinds: ['groups'] });
+    return { ...res, planStatus: 'awaiting_approval', planRevision: nextRevision, steps: check.steps };
+  }
+
   /** @param {{ group: any, ownerMessage: any, coordinatorBot: any, sessionId: string, operationId: string, quotedHistory: string }} input */
   async function driveCoordinatorPhase1({ group, ownerMessage, coordinatorBot, sessionId, operationId, quotedHistory }) {
     const memberBots = (group.botIds ?? []).map((/** @type {string} */ id) => botsStore.getBot(id)).filter(Boolean);
@@ -366,122 +447,16 @@ export function createCoordinatorPlanGate({
     const res = await driveMemberReply({
       groupId: group.id, threadId: ownerMessage.threadId ?? '', ownerMessage, bot: coordinatorBot,
       sessionId, operationId, quotedHistory, customPrompt: planPrompt, enableHandoff: false,
+      deletePendingOnComplete: false,
     });
-    const isStopped = Boolean(res.stopped || res.status === 'stopped');
-    if (isStopped || res.status === 'error') {
-      const nextStatus = isStopped ? 'stopped' : 'failed';
-      groupsStore.updateMessage(ownerMessage.id, (/** @type {any} */ msg) => ({
-        ...msg, planGate: { ...(msg.planGate ?? {}), status: nextStatus, error: res.error ?? null, updatedAt: Date.now() },
-      }));
-      eventBus.emit({ kinds: ['groups'] });
-      return res;
-    }
-    const steps = parseCoordinatorPlanSteps(res.reply || '', memberBots, coordinatorBot.id);
-    let nextRevision = 1;
-    groupsStore.updateMessage(ownerMessage.id, (/** @type {any} */ msg) => {
-      const prevRev = Number.isInteger(msg.planGate?.planRevision) && msg.planGate.planRevision > 0 ? msg.planGate.planRevision : 0;
-      nextRevision = prevRev + 1;
-      return {
-        ...msg,
-        planGate: {
-          ...(msg.planGate ?? {}),
-          status: 'awaiting_approval',
-          planRevision: nextRevision,
-          coordinatorBotId: coordinatorBot.id,
-          planText: res.reply || '',
-          steps,
-          updatedAt: Date.now(),
-        },
-      };
+    return finalizeCoordinatorPhase1({
+      groupId: group.id,
+      ownerMessageId: ownerMessage.id,
+      ownerMessageSeq: ownerMessage.sequence,
+      coordinatorBotId: coordinatorBot.id,
+      operationId,
+      res,
     });
-    eventBus.emit({ kinds: ['groups'] });
-    return { ...res, planStatus: 'awaiting_approval', planRevision: nextRevision, steps };
-  }
-
-  /** @param {{ group: any, message: any, threadId: string, coordinatorBot: any, planRevision: number, results: Array<any> }} input */
-  async function runCoordinatorSummary({ group, message, threadId, coordinatorBot, planRevision, results }) {
-    const summaryOpId = buildPlanSummaryOperationId(group.id, message.id, planRevision);
-    const coordSessionId = await ensureMemberSession(groupsStore.getGroup(group.id), coordinatorBot, threadId);
-    groupsStore.updateMessage(message.id, (/** @type {any} */ msg) => {
-      const existingTurns = Array.isArray(msg.turns) ? msg.turns : [];
-      const hasSummaryTurn = existingTurns.some((/** @type {any} */ t) => t.operationId === summaryOpId);
-      const nextTurns = hasSummaryTurn
-        ? existingTurns.map((/** @type {any} */ t) => (
-          t.operationId === summaryOpId ? { ...t, sessionId: coordSessionId, status: DEAD_TURN_STATUSES.has(t.status) ? t.status : 'running' } : t
-        ))
-        : [...existingTurns, {
-          operationId: summaryOpId, botId: coordinatorBot.id, botName: coordinatorBot.name,
-          sessionId: coordSessionId, phase: 'summary', planRevision, status: 'running', reply: null,
-        }];
-      return { ...msg, turns: nextTurns };
-    });
-    groupsStore.registerOperation?.(summaryOpId, message.id);
-    groupsStore.enqueuePendingOnce?.(summaryOpId, group.id, {
-      messageId: message.id,
-      rootRequestId: message.rootRequestId || message.id,
-      rootSequence: message.sequence,
-      botId: coordinatorBot.id,
-      sessionId: coordSessionId,
-      threadId,
-      phase: 'summary',
-      planRevision,
-    });
-    const memberReport = results.map((/** @type {any} */ r) => `- [${r.stepId}] ${r.botName} (${r.status}): ${r.reply || r.error || '(no output)'}`).join('\n');
-    const summaryPrompt = [
-      `[Wisle: Group "${group.name}" · Coordinator Phase 2 Summary]`,
-      `Original request: ${message.text}`, '', 'Member execution results:', memberReport, '',
-      'Provide a concise final summary for the owner.',
-    ].join('\n');
-    return driveMemberReply({
-      groupId: group.id, threadId, ownerMessage: message, bot: coordinatorBot,
-      sessionId: coordSessionId, operationId: summaryOpId, quotedHistory: '', customPrompt: summaryPrompt, enableHandoff: false,
-    });
-  }
-
-  /** @param {string} groupId @param {string} threadId @param {string} messageId @param {Array<any>} claimedSteps */
-  async function prepareApprovedStepPlans(groupId, threadId, messageId, claimedSteps) {
-    const historyBefore = groupsStore.readMessages(groupId, { threadId, limit: 40 }).messages;
-    const stepPlans = [];
-    for (const step of claimedSteps) {
-      const bot = botsStore.getBot(step.botId);
-      if (!bot || bot.paused) continue;
-      const sessionId = step.sessionId || await ensureMemberSession(groupsStore.getGroup(groupId), bot, threadId);
-      const quotedHistory = buildQuotedRoomHistory(historyBefore, null, { botId: bot.id, sessionId });
-      stepPlans.push({ ...step, bot, sessionId, quotedHistory });
-    }
-    if (stepPlans.length > 0) {
-      const sessionByOp = new Map(stepPlans.map((p) => [p.operationId, p.sessionId]));
-      groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => ({
-        ...msg,
-        turns: (msg.turns ?? []).map((/** @type {any} */ t) => (
-          sessionByOp.has(t.operationId) ? { ...t, sessionId: sessionByOp.get(t.operationId) } : t
-        )),
-      }));
-      for (const p of stepPlans) {
-        const existingPending = groupsStore.getPending(p.operationId);
-        if (existingPending) {
-          groupsStore.enqueuePending(p.operationId, groupId, {
-            ...existingPending.context,
-            sessionId: p.sessionId,
-            quotedHistory: p.quotedHistory,
-          });
-        }
-      }
-    }
-    return stepPlans;
-  }
-
-  /** @param {string} messageId @param {string} stepId @param {any} res */
-  function recordPlanStepResult(messageId, stepId, res) {
-    groupsStore.updateMessage(messageId, (/** @type {any} */ msg) => ({
-      ...msg,
-      planGate: {
-        ...msg.planGate,
-        steps: (msg.planGate?.steps ?? []).map((/** @type {any} */ s) => (
-          s.stepId === stepId ? { ...s, status: res.status ?? 'done', reply: res.reply ?? null, error: res.error ?? null } : s
-        )),
-      },
-    }));
   }
 
   /** @param {{ groupId: string, threadId: string, text: string, images: Array<any>, params: Record<string, any> }} input */
@@ -518,7 +493,7 @@ export function createCoordinatorPlanGate({
     return { kind: 'coordinator', group, coordinatorBot, sessionId, opId, quotedHistory, appended, deduplicated: false, targetBotIds: [coordinatorBot.id] };
   }
 
-  const { executeClaimedPlan, resumeExecutingPlan } = createPlanExecutionRunner({
+  const { prepareApprovedStepPlans, executeClaimedPlan, resumeExecutingPlan, resumePlanningPhase } = createPlanExecutionRunner({
     groupsStore,
     botsStore,
     eventBus,
@@ -527,16 +502,16 @@ export function createCoordinatorPlanGate({
     findGroupMessage,
     ensureMemberSession,
     driveMemberReply,
-    recordPlanStepResult,
-    buildPlanStepPrompt,
-    runCoordinatorSummary,
-    runDagBounded,
+    driveCoordinatorPhase1,
+    finalizeCoordinatorPhase1,
+    formatImageLines,
     cleanStr,
     buildPlanStepKey,
     buildPlanStepOperationId,
     buildPlanSummaryOperationId,
     planExecutionKey,
     MAX_PLAN_CONCURRENCY,
+    MAX_PLAN_DEPTH,
   });
 
   /** @param {string | Record<string, any>} groupIdOrParams @param {string} [maybeMessageId] @param {Record<string, any>} [maybeOptions] */
@@ -554,6 +529,43 @@ export function createCoordinatorPlanGate({
     }
     const maxConcurrency = Math.max(1, Math.min(Number(params.maxConcurrency) || MAX_PLAN_CONCURRENCY, MAX_PLAN_CONCURRENCY));
     return { params, groupId, messageId, expectedPlanRevision, maxConcurrency };
+  }
+
+  /** @param {{ rawGroup: any, message: any, gate: any, planRevision: number, threadId: string, groupId: string, messageId: string, validatedSteps: any[] }} ctx */
+  function buildApprovedEntries({ rawGroup, message, gate, planRevision, threadId, groupId, messageId, validatedSteps }) {
+    const activeSteps = [];
+    const existingTurns = Array.isArray(message.turns) ? [...message.turns] : [];
+    const existingTurnOps = new Set(existingTurns.map((/** @type {any} */ t) => t.operationId));
+    const pendingEntries = [];
+    for (const step of validatedSteps) {
+      const bot = botsStore.getBot(step.botId);
+      if (!bot) throw Object.assign(new Error(`Bot not found: ${step.botId}`), { code: 'not_found' });
+      const operationId = buildPlanStepOperationId(groupId, messageId, planRevision, step.stepId);
+      const stepKey = buildPlanStepKey(planRevision, step.stepId);
+      const preSid = cleanStr(rawGroup.memberSessionIds?.[memberSessionKey(bot.id, threadId)]) || null;
+      const entry = {
+        stepId: step.stepId, stepKey, planRevision, fromBotId: step.fromBotId,
+        botId: bot.id, botName: bot.name, task: step.task, depth: step.depth, dependsOn: step.dependsOn,
+        operationId, sessionId: preSid, status: 'pending', reply: null, error: null,
+      };
+      activeSteps.push(entry);
+      if (!existingTurnOps.has(operationId)) {
+        existingTurnOps.add(operationId);
+        existingTurns.push({
+          operationId, botId: bot.id, botName: bot.name, sessionId: preSid,
+          phase: 'execute', planRevision, stepId: step.stepId, stepKey, depth: step.depth, status: 'running', reply: null,
+        });
+      }
+      pendingEntries.push({
+        operationId,
+        context: {
+          messageId, rootRequestId: message.rootRequestId || messageId, rootSequence: message.sequence,
+          botId: bot.id, sessionId: preSid, threadId, phase: 'execute', planRevision,
+          stepId: step.stepId, stepKey, depth: step.depth, dependsOn: step.dependsOn, task: step.task, planText: gate.planText ?? '',
+        },
+      });
+    }
+    return { activeSteps, existingTurns, pendingEntries };
   }
 
   /** @param {string | Record<string, any>} groupIdOrParams @param {string} [maybeMessageId] @param {Record<string, any>} [maybeOptions] */
@@ -587,88 +599,31 @@ export function createCoordinatorPlanGate({
           const coordinatorBotId = cleanStr(gate.coordinatorBotId || enriched.replyMode?.coordinatorBotId);
           const coordinatorBot = botsStore.getBot(coordinatorBotId);
           if (!coordinatorBot) throw Object.assign(new Error(`Coordinator bot not found: ${coordinatorBotId}`), { code: 'not_found' });
+          if (coordinatorBot.paused || !(enriched.botIds ?? []).includes(coordinatorBot.id)) {
+            const reason = coordinatorBot.paused ? 'coordinator_paused' : 'coordinator_removed';
+            throw Object.assign(new Error(`Coordinator bot is unavailable: ${reason}`), {
+              code: 'invalid_state', data: { botId: coordinatorBotId, reason },
+            });
+          }
+          const pausedBotIds = (enriched.botIds ?? []).filter((/** @type {string} */ id) => botsStore.getBot(id)?.paused);
           const validatedSteps = validatePlanSteps({
             coordinatorBotId,
             steps: Array.isArray(params.steps) ? params.steps : gate.steps,
             memberBotIds: enriched.botIds,
             baseDepth: Number.isInteger(gate.depth) ? gate.depth : 1,
             maxDepth: MAX_PLAN_DEPTH,
+            pausedBotIds,
+            isBotStopped: (bid) => isStoppedAt(rawGroup, bid, message.sequence),
           });
-          const activeSteps = [];
-          const existingTurns = Array.isArray(message.turns) ? [...message.turns] : [];
-          const existingTurnOps = new Set(existingTurns.map((/** @type {any} */ t) => t.operationId));
-          const pendingEntries = [];
-
-          for (const step of validatedSteps) {
-            const bot = botsStore.getBot(step.botId);
-            if (!bot || bot.paused) continue;
-            const operationId = buildPlanStepOperationId(groupId, messageId, planRevision, step.stepId);
-            const stepKey = buildPlanStepKey(planRevision, step.stepId);
-            const preSessionId = rawGroup.memberSessionIds?.[memberSessionKey(bot.id, threadId)] ?? null;
-            const entry = {
-              stepId: step.stepId,
-              stepKey,
-              planRevision,
-              fromBotId: step.fromBotId,
-              botId: bot.id,
-              botName: bot.name,
-              task: step.task,
-              depth: step.depth,
-              dependsOn: step.dependsOn,
-              operationId,
-              sessionId: typeof preSessionId === 'string' && preSessionId.trim() ? preSessionId.trim() : null,
-              status: 'pending',
-              reply: null,
-              error: null,
-            };
-            activeSteps.push(entry);
-            if (!existingTurnOps.has(operationId)) {
-              existingTurnOps.add(operationId);
-              existingTurns.push({
-                operationId,
-                botId: bot.id,
-                botName: bot.name,
-                sessionId: entry.sessionId,
-                phase: 'execute',
-                planRevision,
-                stepId: step.stepId,
-                stepKey,
-                depth: step.depth,
-                status: 'running',
-                reply: null,
-              });
-            }
-            pendingEntries.push({
-              operationId,
-              context: {
-                messageId,
-                rootRequestId: message.rootRequestId || messageId,
-                rootSequence: message.sequence,
-                botId: bot.id,
-                sessionId: entry.sessionId,
-                threadId,
-                phase: 'execute',
-                planRevision,
-                stepId: step.stepId,
-                stepKey,
-                depth: step.depth,
-                dependsOn: step.dependsOn,
-                task: step.task,
-                planText: gate.planText ?? '',
-              },
-            });
-          }
-
+          const { activeSteps, existingTurns, pendingEntries } = buildApprovedEntries({
+            rawGroup, message, gate, planRevision, threadId, groupId, messageId, validatedSteps,
+          });
           return {
             message: {
               ...message,
               turns: existingTurns,
               planGate: {
-                ...gate,
-                status: 'executing',
-                planRevision,
-                approvedAt: Date.now(),
-                maxConcurrency,
+                ...gate, status: 'executing', planRevision, approvedAt: Date.now(), maxConcurrency,
                 steps: activeSteps.map(({ sessionId: _sid, ...persisted }) => persisted),
               },
             },
@@ -724,6 +679,7 @@ export function createCoordinatorPlanGate({
           : msg.planGate,
       }));
       for (const s of activeSteps) groupsStore.deletePending(s.operationId);
+      groupsStore.deletePending(buildPlanSummaryOperationId(groupId, messageId, planRevision));
       eventBus.emit({ kinds: ['groups'] });
       throw error;
     } finally {
@@ -783,6 +739,7 @@ export function createCoordinatorPlanGate({
     prepareDirectDispatch,
     approveGroupPlan,
     resumeExecutingPlan,
+    resumePlanningPhase,
     listActivePlanExecutions,
   };
 }

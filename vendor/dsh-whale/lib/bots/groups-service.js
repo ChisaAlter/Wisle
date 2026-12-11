@@ -25,6 +25,7 @@ import {
   HANDOFF_EXCERPT_AFTER,
   HANDOFF_EXCERPT_BEFORE,
   HANDOFF_EXCERPT_LIMIT,
+  advanceStoppedPlanGates,
   buildGroupTurnPrompt,
   buildHandoffTurnAndPlan,
   enrichGroupRecord,
@@ -241,9 +242,14 @@ export function createGroupsService(deps) {
    * @param {string} [threadId]
    */
   function cleanupDeadTurnsInThread(groupId, threadId = '') {
-    const pendingOps = new Set(groupsStore.listPending(groupId).map((/** @type {any} */ p) => p.operationId));
+    const pendingList = groupsStore.listPending(groupId);
+    const pendingOps = new Set(pendingList.map((/** @type {any} */ p) => p.operationId));
+    const pendingMessageIds = new Set(pendingList.map((/** @type {any} */ p) => p.context?.messageId).filter(Boolean));
     const page = groupsStore.readMessages(groupId, { threadId, limit: 80 });
-    const cleaned = sweepDeadTurnsInMessages(groupsStore, page.messages, activeTurns, pendingOps);
+    const cleaned = sweepDeadTurnsInMessages(groupsStore, page.messages, activeTurns, pendingOps, {
+      activePlanExecutions: listActivePlanExecutions(),
+      pendingMessageIds,
+    });
     if (cleaned > 0) eventBus.emit({ kinds: ['groups'] });
     return cleaned;
   }
@@ -496,6 +502,7 @@ export function createGroupsService(deps) {
     prepareDirectDispatch,
     approveGroupPlan,
     resumeExecutingPlan,
+    resumePlanningPhase,
     listActivePlanExecutions,
   } = createCoordinatorPlanGate({
     botsStore,
@@ -667,10 +674,17 @@ export function createGroupsService(deps) {
     const threads = Array.isArray(group.threads) && group.threads.length > 0
       ? group.threads.map((/** @type {any} */ t) => t.id ?? '')
       : [''];
+    const pendingMessageIds = new Set(
+      groupsStore.listPending(group.id).map((/** @type {any} */ p) => p.context?.messageId).filter(Boolean),
+    );
+    const activeExecs = listActivePlanExecutions();
     let cleaned = 0;
     for (const tid of threads) {
       const page = groupsStore.readMessages(group.id, { threadId: tid, limit: 80 });
-      cleaned += sweepDeadTurnsInMessages(groupsStore, page.messages, activeTurns, pendingIds);
+      cleaned += sweepDeadTurnsInMessages(groupsStore, page.messages, activeTurns, pendingIds, {
+        activePlanExecutions: activeExecs,
+        pendingMessageIds,
+      });
     }
     return cleaned;
   }
@@ -688,6 +702,7 @@ export function createGroupsService(deps) {
     ensureMemberSession,
     driveMemberReply,
     resumeExecutingPlan,
+    resumePlanningPhase,
     listActivePlanExecutions,
     logger,
   });
@@ -698,14 +713,24 @@ export function createGroupsService(deps) {
     const groupId = String(rawParams.groupId ?? rawParams.id ?? '').trim();
     if (!groupId) throw Object.assign(new Error('groupId is required'), { code: 'invalid_argument' });
     const botId = rawParams.botId ? String(rawParams.botId).trim() : null;
-    const threadId = rawParams.threadId ?? '';
+    const explicitThreadId = rawParams.threadId !== undefined && rawParams.threadId !== null
+      ? String(rawParams.threadId)
+      : null;
     return enqueueGroupOp(groupId, async () => {
-      const latestMsgs = groupsStore.readMessages(groupId, { threadId, limit: 1 }).messages;
-      const seq = Number.isInteger(rawParams.sequence) ? rawParams.sequence : (latestMsgs.at(-1)?.sequence ?? 0);
+      const seq = Number.isInteger(rawParams.sequence)
+        ? rawParams.sequence
+        : (typeof groupsStore.getLatestSequence === 'function'
+          ? groupsStore.getLatestSequence(groupId, explicitThreadId)
+          : (groupsStore.readMessages(groupId, { threadId: explicitThreadId ?? '', limit: 1 }).messages.at(-1)?.sequence ?? 0));
       const updated = groupsStore.setStoppedThrough(groupId, { botId, sequence: seq });
       if (botId) groupsStore.clearPendingForBot(groupId, botId);
       else for (const p of groupsStore.listPending(groupId)) groupsStore.deletePending(p.operationId);
       const cancelledSessionIds = await cancelActiveTurnsForGroup(groupId, botId);
+      advanceStoppedPlanGates({
+        groupsStore, groupId, botId, seq, groupRecord: updated, explicitThreadId,
+        fallbackCoordId: resolveStoredCoordinatorId(updated) || '',
+        activePlanExecutions: listActivePlanExecutions(),
+      });
       eventBus.emit({ kinds: ['groups'] });
       return { ok: true, group: enrichGroup(updated), stoppedThrough: seq, cancelledSessionIds };
     });

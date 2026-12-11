@@ -11,8 +11,12 @@ import {
   shouldDiscardPending,
 } from './groups-handoff.js';
 
+const PLAN_PHASES = new Set(['plan', 'execute', 'summary']);
+
 /** @param {any} groupId @param {any} pendingList */
 function partitionPendingForGroup(groupId, pendingList) {
+  /** @type {any[]} */
+  const pendingPlanPhases = [];
   /** @type {Map<string, { groupId: string, messageId: string, threadId: string, planRevision: number | null, pendingOps: any[] }>} */
   const pendingPlans = new Map();
   /** @type {any[]} */
@@ -20,8 +24,12 @@ function partitionPendingForGroup(groupId, pendingList) {
 
   for (const pending of pendingList) {
     const parsed = parsePendingContext(pending);
-    const isPlanPhase = parsed.phase === 'execute' || parsed.phase === 'summary';
-    if (isPlanPhase && parsed.messageId) {
+    if (parsed.phase === 'plan') {
+      pendingPlanPhases.push(pending);
+      continue;
+    }
+    const isExecOrSummary = parsed.phase === 'execute' || parsed.phase === 'summary';
+    if (isExecOrSummary && parsed.messageId) {
       const planKey = `${groupId}:${parsed.messageId}:r${parsed.planRevision ?? 1}`;
       let entry = pendingPlans.get(planKey);
       if (!entry) {
@@ -39,7 +47,7 @@ function partitionPendingForGroup(groupId, pendingList) {
       regularPending.push(pending);
     }
   }
-  return { pendingPlans, regularPending };
+  return { pendingPlanPhases, pendingPlans, regularPending };
 }
 
 /** @param {any} deps */
@@ -57,6 +65,7 @@ export function createGroupsResumer(deps) {
     ensureMemberSession,
     driveMemberReply,
     resumeExecutingPlan,
+    resumePlanningPhase,
     listActivePlanExecutions,
     logger,
   } = deps;
@@ -79,6 +88,12 @@ export function createGroupsResumer(deps) {
   async function resumeOnePending(group, pending) {
     if (!isAdmissionOpen()) return { kind: 'deferred_by_lock' };
     const meta = resolvePendingMetadata(group, pending);
+    if (meta.parsed.phase && PLAN_PHASES.has(meta.parsed.phase)) {
+      throw Object.assign(
+        new Error(`Plan phase "${meta.parsed.phase}" must not enter regular group resume (${pending.operationId})`),
+        { code: 'internal_error' },
+      );
+    }
     if (shouldDiscardPending({ ...meta, isStoppedAt })) {
       groupsStore.deletePending(pending.operationId);
       if (meta.ownerMessage && meta.turnEntry && DEAD_TURN_STATUSES.has(meta.turnEntry.status)) {
@@ -123,6 +138,26 @@ export function createGroupsResumer(deps) {
     return { kind: 'resumed', operationId: pending.operationId, job };
   }
 
+  /** @param {any} group @param {any[]} pendingPlanPhases @param {any} stats */
+  async function resumeGroupPlanPhases(group, pendingPlanPhases, stats) {
+    for (const pending of pendingPlanPhases) {
+      if (!isAdmissionOpen()) break;
+      const res = await resumePlanningPhase({
+        groupId: group.id,
+        pending,
+        activeTurns,
+        inFlightPendingOps,
+        enqueueGroupOp,
+      });
+      if (res.kind === 'discarded') {
+        stats.discardedCount += 1;
+      } else if (res.kind === 'resumed' && res.operationId) {
+        stats.resumedOperations.push(res.operationId);
+        if (res.job) stats.jobs.push(res.job.catch(() => null));
+      }
+    }
+  }
+
   /** @param {any} pendingPlans @param {any} stats */
   async function resumeGroupPlans(pendingPlans, stats) {
     for (const planEntry of pendingPlans.values()) {
@@ -164,7 +199,8 @@ export function createGroupsResumer(deps) {
       const pendingList = groupsStore.listPending(group.id);
       const pendingIds = new Set(pendingList.map((/** @type {any} */ p) => p.operationId));
       stats.cleanedDeadCount += sweepGroupDeadTurns(group, pendingIds);
-      const { pendingPlans, regularPending } = partitionPendingForGroup(group.id, pendingList);
+      const { pendingPlanPhases, pendingPlans, regularPending } = partitionPendingForGroup(group.id, pendingList);
+      await resumeGroupPlanPhases(group, pendingPlanPhases, stats);
       await resumeGroupPlans(pendingPlans, stats);
       await resumeGroupRegular(group, regularPending, stats);
     }
@@ -205,7 +241,8 @@ export function createGroupsResumer(deps) {
         const parsed = parsePendingContext(pending);
         const isPlan = parsed.phase === 'execute' || parsed.phase === 'summary' || parsed.phase === 'plan';
         if (isPlan && parsed.messageId) {
-          activePlanKeys.add(`${group.id}:${parsed.messageId}:r${parsed.planRevision ?? 1}`);
+          const rev = parsed.planRevision ?? (parsed.phase === 'plan' ? 0 : 1);
+          activePlanKeys.add(`${group.id}:${parsed.messageId}:r${rev}`);
         }
         items.push({
           kind: isPlan ? 'bot-group-plan' : 'bot-group-turn',
@@ -213,7 +250,9 @@ export function createGroupsResumer(deps) {
           groupId: String(group.id),
           ...(parsed.botId ? { botId: parsed.botId } : {}),
           ...(parsed.stepId ? { stepId: parsed.stepId } : {}),
-          detail: isPlan ? (parsed.phase === 'summary' ? 'summarizing' : 'executing') : 'pending',
+          detail: isPlan
+            ? (parsed.phase === 'plan' ? 'planning' : (parsed.phase === 'summary' ? 'summarizing' : 'executing'))
+            : 'pending',
         });
       }
     }

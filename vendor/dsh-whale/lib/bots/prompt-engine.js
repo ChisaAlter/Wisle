@@ -13,7 +13,7 @@ import {
   isStrictlyQuietResult,
   normalizeQuietDelivery,
 } from '../../src/shared/bot-quiet-result.js';
-import { isSessionTainted } from '../call-origin.js';
+import { isSessionTainted, isTaintingEvent } from '../call-origin.js';
 import { appendPetOutbox, BOT_WORKER_PRESET_ID, resolveLiveAgentPreset } from '../preset.js';
 import { eventText, trimTo } from '../shared.js';
 import {
@@ -318,18 +318,11 @@ export function recordPromptSnapshot(metaRoot, botId, snapshot, options = {}) {
   const identityPrompt = String(snap.identityPrompt ?? '');
   const memoryPrompt = String(snap.memoryPrompt ?? '');
   const entry = {
-    id: snap.id || crypto.randomUUID(),
-    botId: String(botId),
-    sessionId: snap.sessionId ? String(snap.sessionId) : null,
-    preset: snap.preset || BOT_PRESET_ID,
-    capturedAt: Number(snap.capturedAt) || Date.now(),
-    identityPrompt,
-    memoryPrompt,
-    linkedSkills: Array.isArray(snap.linkedSkills) ? snap.linkedSkills : [],
-    hasCrewMd: Boolean(snap.hasCrewMd),
-    hasPlanMd: Boolean(snap.hasPlanMd),
-    toolsUsed: uniqueStrings(snap.toolsUsed),
-    availableTools: uniqueStrings(snap.availableTools),
+    id: snap.id || crypto.randomUUID(), botId: String(botId), sessionId: snap.sessionId ? String(snap.sessionId) : null,
+    preset: snap.preset || BOT_PRESET_ID, capturedAt: Number(snap.capturedAt) || Date.now(),
+    identityPrompt, memoryPrompt, linkedSkills: Array.isArray(snap.linkedSkills) ? snap.linkedSkills : [],
+    hasCrewMd: Boolean(snap.hasCrewMd), hasPlanMd: Boolean(snap.hasPlanMd),
+    toolsUsed: uniqueStrings(snap.toolsUsed), availableTools: uniqueStrings(snap.availableTools),
     charCount: identityPrompt.length + memoryPrompt.length,
   };
   const next = [...existing, entry].slice(-maxEntries);
@@ -416,19 +409,9 @@ export function diffPromptSnapshots(metaRootOrRuntime, botId, fromIdx = undefine
   const toolsRemoved = [...fromTools].filter((t) => !toTools.has(t));
 
   return {
-    botId: String(botId),
-    availableCount: snapshots.length,
-    fromIdx: resolvedFrom,
-    toIdx: resolvedTo,
-    fromId: fromSnap.id,
-    toId: toSnap.id,
-    fromCapturedAt: fromSnap.capturedAt,
-    toCapturedAt: toSnap.capturedAt,
-    addedLines,
-    removedLines,
-    toolsAdded,
-    toolsRemoved,
-    charDelta: (toSnap.charCount ?? 0) - (fromSnap.charCount ?? 0),
+    botId: String(botId), availableCount: snapshots.length, fromIdx: resolvedFrom, toIdx: resolvedTo,
+    fromId: fromSnap.id, toId: toSnap.id, fromCapturedAt: fromSnap.capturedAt, toCapturedAt: toSnap.capturedAt,
+    addedLines, removedLines, toolsAdded, toolsRemoved, charDelta: (toSnap.charCount ?? 0) - (fromSnap.charCount ?? 0),
   };
 }
 
@@ -511,6 +494,61 @@ function extractToolNameFromEvent(event) {
   return typeof name === 'string' && name.trim() ? name.trim() : null;
 }
 
+const PROJECT_MEMORY_QUERY_MAX_CHARS = 2000;
+
+/** @param {any} source */
+function isEligibleProjectMemorySource(source) {
+  const kind = typeof source?.kind === 'string' ? source.kind.trim() : '';
+  return !kind || kind === 'user' || kind === 'owner' || kind === 'dsh-im:inbound'
+    || kind.startsWith('dsh-bots:') || kind.startsWith('dsh-whale:');
+}
+
+/** @param {any} msg */
+function extractEligibleQueryText(msg) {
+  if (!msg || typeof msg !== 'object') return '';
+  if (isTaintingEvent({ type: 'user/message', data: msg })) return '';
+  if (!isEligibleProjectMemorySource(msg.source)) return '';
+  const txt = eventText({ data: msg }).trim();
+  return !txt || isBotCreatedKickoff(txt) ? '' : trimTo(txt, PROJECT_MEMORY_QUERY_MAX_CHARS);
+}
+
+/** @param {any} inbox */
+function scanInboxQuery(inbox) {
+  for (const list of [inbox?.nextStep, inbox?.nextTurn]) {
+    if (!Array.isArray(list)) continue;
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const q = extractEligibleQueryText(list[i]);
+      if (q) return q;
+    }
+  }
+  return '';
+}
+
+/** @param {any} session */
+function scanSessionTurnQuery(session) {
+  const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : null;
+  if (!Array.isArray(events)) return '';
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const ev = events[i];
+    if (ev?.type === 'turn/end' || ev?.type === 'turn/start') break;
+    if (ev?.type !== 'user/message') continue;
+    const q = extractEligibleQueryText(ev.data);
+    if (q) return q;
+  }
+  return '';
+}
+
+/** @param {any} assembleCtx @param {any} activeTurn */
+function resolveProjectMemoryQuery(assembleCtx, activeTurn) {
+  const explicit = typeof assembleCtx?.query === 'string' ? assembleCtx.query.trim() : '';
+  if (explicit) return trimTo(explicit, PROJECT_MEMORY_QUERY_MAX_CHARS);
+  const stepQ = typeof activeTurn?.stepQuery === 'string' ? activeTurn.stepQuery.trim() : '';
+  if (stepQ) return trimTo(stepQ, PROJECT_MEMORY_QUERY_MAX_CHARS);
+  const lastOwner = activeTurn?.ownerMessages?.at(-1);
+  if (typeof lastOwner === 'string' && lastOwner.trim()) return trimTo(lastOwner.trim(), PROJECT_MEMORY_QUERY_MAX_CHARS);
+  return scanInboxQuery(assembleCtx?.agent?.inbox) || scanSessionTurnQuery(assembleCtx?.agent?.session ?? assembleCtx?.session);
+}
+
 /**
  * Install Harness `systemPrompt` sections and `session/event` turn lifecycle
  * hooks for all Bot and Bot Worker sessions.
@@ -518,12 +556,10 @@ function extractToolNameFromEvent(event) {
  * @param {any} runtimeOrGetter
  */
 export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
-  const resolveRuntime = (hint) => (
-    typeof runtimeOrGetter === 'function' ? runtimeOrGetter(hint) : runtimeOrGetter
-  );
-  /** @type {Map<string, { botId: string, homeDir: string, isWorker: boolean, beforeText: string, forgottenKeys: Set<string>, sourceLabel: string | null, isKickoff: boolean, hasOwnerMsg: boolean, ownerMessages: string[], assistantTexts: string[], toolsUsed: Set<string> }>} */
+  const resolveRuntime = (hint) => (typeof runtimeOrGetter === 'function' ? runtimeOrGetter(hint) : runtimeOrGetter);
+  /** @type {Map<string, any>} */
   const activeTurns = new Map();
-  /** @type {Map<string, { identityPrompt: string, memoryPrompt: string, linkedSkills: string[], hasCrewMd: boolean, hasPlanMd: boolean, preset: string }>} */
+  /** @type {Map<string, any>} */
   const lastAssembled = new Map();
   /** @type {Map<string, string>} */
   const activeWorkMemo = new Map();
@@ -533,7 +569,6 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     if (!turn || !Array.isArray(keys)) return;
     for (const key of keys) turn.forgottenKeys.add(String(key));
   };
-
   if (runtimeOrGetter && typeof runtimeOrGetter === 'object') {
     runtimeOrGetter.recordForgottenMemoryKeys = recordForgotten;
   }
@@ -548,7 +583,8 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
 
   /** @param {any} runtime @param {any} resolved @param {any} assembleCtx */
   const isOwnerDynamicContextBlocked = (runtime, resolved, assembleCtx) => (
-    isSessionTainted(assembleCtx?.agent)
+    Boolean(activeTurns.get(resolved.sessionId)?.tainted)
+    || isSessionTainted(assembleCtx?.agent)
     || isNonOwnerActsForSession(runtime.workStore, resolved.sessionId)
   );
 
@@ -609,8 +645,7 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
       if (!resolved || resolved.isWorker || isOwnerDynamicContextBlocked(runtime, resolved, assembleCtx)) return '';
       const boundProject = resolveBoundProjectContext(runtime, resolved.bot);
       if (!boundProject) return '';
-      const query = activeTurns.get(resolved.sessionId)?.ownerMessages?.at(-1)
-        || (typeof assembleCtx?.query === 'string' ? assembleCtx.query : '');
+      const query = resolveProjectMemoryQuery(assembleCtx, activeTurns.get(resolved.sessionId));
       return formatProjectMemorySection(searchProjectMemoryForBot(runtime, resolved.bot, query, { boundProject }));
     },
   }));
@@ -633,19 +668,13 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
   /** @param {any} runtime @param {string} sessionId @param {any} resolved */
   const handleTurnStart = (runtime, sessionId, resolved) => {
     const homeDir = path.join(botsRootDir(runtime.dshHome), resolved.bot.folder);
-    const snap = runtime.memoryService.snapshotMemory(homeDir);
+    const snap = runtime.memoryService?.snapshotMemory?.(homeDir) ?? { text: '' };
     activeTurns.set(sessionId, {
-      botId: resolved.bot.id,
-      homeDir,
-      isWorker: Boolean(resolved.isWorker),
-      beforeText: snap.text,
-      forgottenKeys: new Set(),
+      botId: resolved.bot.id, homeDir, isWorker: Boolean(resolved.isWorker),
+      beforeText: snap.text, forgottenKeys: new Set(),
       sourceLabel: resolveExternalSourceLabel(runtime.workStore, sessionId),
-      isKickoff: false,
-      hasOwnerMsg: false,
-      ownerMessages: [],
-      assistantTexts: [],
-      toolsUsed: new Set(),
+      isKickoff: false, hasOwnerMsg: false, stepQuery: '', tainted: false,
+      ownerMessages: [], assistantTexts: [], toolsUsed: new Set(),
     });
   };
 
@@ -654,14 +683,10 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     const assembled = lastAssembled.get(sessionId);
     if (!assembled && turn.toolsUsed.size === 0) return;
     recordPromptSnapshot(botMetaDir(runtime.dshHome), turn.botId, {
-      sessionId,
-      preset: assembled?.preset ?? (turn.isWorker ? BOT_WORKER_PRESET_ID : BOT_PRESET_ID),
-      identityPrompt: assembled?.identityPrompt ?? '',
-      memoryPrompt: assembled?.memoryPrompt ?? '',
-      linkedSkills: assembled?.linkedSkills ?? [],
-      hasCrewMd: assembled?.hasCrewMd ?? false,
-      hasPlanMd: assembled?.hasPlanMd ?? false,
-      toolsUsed: [...turn.toolsUsed],
+      sessionId, preset: assembled?.preset ?? (turn.isWorker ? BOT_WORKER_PRESET_ID : BOT_PRESET_ID),
+      identityPrompt: assembled?.identityPrompt ?? '', memoryPrompt: assembled?.memoryPrompt ?? '',
+      linkedSkills: assembled?.linkedSkills ?? [], hasCrewMd: assembled?.hasCrewMd ?? false,
+      hasPlanMd: assembled?.hasPlanMd ?? false, toolsUsed: [...turn.toolsUsed],
     });
   };
 
@@ -671,32 +696,42 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     const turn = activeTurns.get(sessionId);
     activeTurns.delete(sessionId);
     if (!turn) return;
-
     persistTurnSnapshot(runtime, sessionId, turn);
     if (turn.isWorker) return;
-
-    const recon = runtime.memoryService.reconcileTurnMemory({
-      botId: turn.botId,
-      homeDir: turn.homeDir,
-      beforeText: turn.beforeText,
-      sourceLabel: turn.sourceLabel,
-      forgottenKeys: [...turn.forgottenKeys],
+    const recon = runtime.memoryService?.reconcileTurnMemory?.({
+      botId: turn.botId, homeDir: turn.homeDir, beforeText: turn.beforeText,
+      sourceLabel: turn.sourceLabel, forgottenKeys: [...turn.forgottenKeys],
       ownerMessageText: turn.ownerMessages.join('\n'),
-    });
-
+    }) ?? { changed: false };
     const reasonKind = String(event?.data?.reason?.kind ?? 'completed');
     const finalText = turn.assistantTexts.join('\n').trim();
     const currentBot = runtime.botsStore.getBot(turn.botId);
-    if (currentBot?.firstRun && turn.hasOwnerMsg && !turn.isKickoff && reasonKind === 'completed') {
-      if (currentBot.chatSessionId === sessionId) {
-        runtime.botsStore.updateBot(currentBot.id, { firstRun: false });
-        runtime.eventBus?.emit({ botIds: [currentBot.id], kinds: ['bot'] });
-      }
+    if (currentBot?.firstRun && turn.hasOwnerMsg && !turn.isKickoff && reasonKind === 'completed' && currentBot.chatSessionId === sessionId) {
+      runtime.botsStore.updateBot(currentBot.id, { firstRun: false });
+      runtime.eventBus?.emit({ botIds: [currentBot.id], kinds: ['bot'] });
     }
     if (currentBot) maybeNotifyPetOutbox(runtime, currentBot, finalText, reasonKind);
-    if (recon.changed) {
-      runtime.eventBus?.emit({ botIds: [turn.botId], kinds: ['bot', 'chats'] });
+    if (recon.changed) runtime.eventBus?.emit({ botIds: [turn.botId], kinds: ['bot', 'chats'] });
+  };
+
+  /** @param {any} payload */
+  const handleInboxClaimed = (payload) => {
+    const agent = payload?.agent;
+    const message = payload?.message;
+    if (!agent || !message) return;
+    const runtime = getRuntimeForSession({ agent });
+    const resolved = runtime ? resolveBotForSession(runtime, { agent }, ctx) : null;
+    if (!resolved?.sessionId) return;
+    const sid = resolved.sessionId;
+    if (!activeTurns.has(sid)) handleTurnStart(runtime, sid, resolved);
+    const turn = activeTurns.get(sid);
+    if (!turn) return;
+    if (isTaintingEvent({ type: 'user/message', data: message })) {
+      turn.tainted = true;
+      return;
     }
+    const q = extractEligibleQueryText(message);
+    if (q) turn.stepQuery = q;
   };
 
   /** @param {any} runtime @param {string} sid @param {any} resolved @param {any} event */
@@ -734,11 +769,12 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
 
   const off = typeof ctx.on === 'function'
     ? ctx.on('session/event', (session, event) => {
-      try {
-        dispatchSessionEvent(session, event);
-      } catch {
-        // Never allow a malformed session event to crash the Host event loop.
-      }
+      try { dispatchSessionEvent(session, event); } catch { /* Never crash host event loop. */ }
+    }, { global: true })
+    : null;
+  const offClaimed = typeof ctx.on === 'function'
+    ? ctx.on('agent/inbox/claimed', (payload) => {
+      try { handleInboxClaimed(payload); } catch { /* Never crash host event loop. */ }
     }, { global: true })
     : null;
 
@@ -751,5 +787,6 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
       try { disposePrompt?.(); } catch { /* Best-effort prompt disposer cleanup. */ }
     }
     try { off?.(); } catch { /* Best-effort listener dispose. */ }
+    try { offClaimed?.(); } catch { /* Best-effort listener dispose. */ }
   };
 }
