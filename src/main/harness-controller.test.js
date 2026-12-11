@@ -342,8 +342,8 @@ test('normal and recovery starts detach retired Bots without mounting it', async
 
 const OPTIONAL_BUILTINS = [
   ['ensureDesktopOfficeRuntime', 'Office 运行时'],
-  ['ensureUsagePanelPlugin', '用量统计'],
-  ['ensureDshImPlugin', '消息渠道（dsh-im）'],
+  ['ensureDesktopUsagePanel', '用量统计'],
+  ['ensureDesktopDshIm', '消息渠道（dsh-im）'],
   ['ensureDesktopMarket', '插件市场'],
   ['ensureDshWhalePlugin', '鲸鱼娘助理（dsh-whale）'],
   ['ensureDshRemotePlugin', '远程工作区（dsh-remote）'],
@@ -399,7 +399,7 @@ test('broken task protection still fails the start before spawning Harness', asy
 
 test('cancellation while preparing an optional built-in still cancels the start', async () => {
   const f = fixture({
-    ensureUsagePanelPlugin: async () => { throw Object.assign(new Error('cancelled'), { code: 'DSH_CANCELLED' }); },
+    ensureDesktopUsagePanel: async () => { throw Object.assign(new Error('cancelled'), { code: 'DSH_CANCELLED' }); },
   });
   await assert.rejects(f.controller.start(), (error) => ['DSH_CANCELLED', 'HARNESS_OPERATION_CANCELLED'].includes(error.code));
   assert.equal(f.dsh.startCalls, 0);
@@ -411,11 +411,11 @@ test('skip-user-plugins still wires first-party usage-panel and dsh-im', async (
   const usageOverlay = 'C:/profiles/web/desktop-plugins/dsh-usage-panel/desktop-usage-panel.patch.yml';
   const imOverlay = 'C:/profiles/web/desktop-plugins/dsh-im/desktop-dsh-im.patch.yml';
   const f = fixture({
-    ensureUsagePanelPlugin: async () => {
+    ensureDesktopUsagePanel: async () => {
       order.push('usage-panel');
       return { ok: true, added: false, overlayFile: usageOverlay };
     },
-    ensureDshImPlugin: async () => {
+    ensureDesktopDshIm: async () => {
       order.push('dsh-im');
       return { ok: true, added: false, overlayFile: imOverlay };
     },
@@ -570,14 +570,14 @@ test('full start rides the usage overlay after the install overlay; skip start a
   const usageOverlay = 'C:/profiles/web/desktop-plugins/dsh-usage-panel/desktop-usage-panel.patch.yml';
   const f = fixture({
     ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: installOverlay }),
-    ensureUsagePanelPlugin: async () => ({ ok: true, added: false, overlayFile: usageOverlay }),
+    ensureDesktopUsagePanel: async () => ({ ok: true, added: false, overlayFile: usageOverlay }),
   });
   await f.controller.start();
   assert.deepEqual(f.dsh.startOptions[0].patchFiles, [installOverlay, usageOverlay]);
 
   const skipped = fixture({
     ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: installOverlay }),
-    ensureUsagePanelPlugin: async () => ({ ok: true, added: false, overlayFile: usageOverlay }),
+    ensureDesktopUsagePanel: async () => ({ ok: true, added: false, overlayFile: usageOverlay }),
   });
   skipped.controller.writePluginSkip(new Error('recovery'));
   await skipped.controller.start();
@@ -623,8 +623,8 @@ test('dsh-im, usage-panel, market, and remote overlays ride --patch on full and 
   const remoteOverlay = 'C:/profiles/web/desktop-plugins/dsh-remote/desktop-dsh-remote.patch.yml';
   const f = fixture({
     ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: installOverlay }),
-    ensureUsagePanelPlugin: async () => ({ ok: true, added: false, overlayFile: usageOverlay }),
-    ensureDshImPlugin: async (options) => {
+    ensureDesktopUsagePanel: async () => ({ ok: true, added: false, overlayFile: usageOverlay }),
+    ensureDesktopDshIm: async (options) => {
       assert.deepEqual(options, { enabled: true });
       return { ok: true, added: false, overlayFile: imOverlay };
     },
@@ -639,8 +639,8 @@ test('dsh-im, usage-panel, market, and remote overlays ride --patch on full and 
 
   const skipped = fixture({
     ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: installOverlay }),
-    ensureUsagePanelPlugin: async () => ({ ok: true, added: false, overlayFile: usageOverlay }),
-    ensureDshImPlugin: async (options) => {
+    ensureDesktopUsagePanel: async () => ({ ok: true, added: false, overlayFile: usageOverlay }),
+    ensureDesktopDshIm: async (options) => {
       assert.deepEqual(options, { enabled: true });
       return { ok: true, added: false, overlayFile: imOverlay };
     },
@@ -661,7 +661,7 @@ test('dsh-im can be disabled through the built-in feature toggle', async () => {
   let args;
   const f = fixture({
     initialConfig: { dshImEnabled: false },
-    ensureDshImPlugin: async (options) => {
+    ensureDesktopDshIm: async (options) => {
       args = options;
       return { ok: true, added: false, disabled: true };
     },
@@ -677,7 +677,7 @@ test('a skip-user-plugins start drops dsh-im when the failure evidence names it'
   const imOverlay = 'C:/profiles/web/desktop-plugins/dsh-im/desktop-dsh-im.patch.yml';
   let args;
   const f = fixture({
-    ensureDshImPlugin: async (options) => {
+    ensureDesktopDshIm: async (options) => {
       args = options;
       return { ok: true, added: false, disabled: true };
     },
@@ -696,7 +696,7 @@ test('a skip-user-plugins start keeps dsh-im when the failure names a user plugi
   const imOverlay = 'C:/profiles/web/desktop-plugins/dsh-im/desktop-dsh-im.patch.yml';
   let args;
   const f = fixture({
-    ensureDshImPlugin: async (options) => {
+    ensureDesktopDshIm: async (options) => {
       args = options;
       return { ok: true, added: false, overlayFile: imOverlay };
     },
@@ -1521,7 +1521,7 @@ test('an IM loader failure automatically recovers without its overlay and restor
   const overlayFile = '/profile/desktop-plugins/dsh-im/desktop-dsh-im.patch.yml';
   const calls = [];
   const f = fixture({
-    ensureDshImPlugin: async ({ enabled }) => {
+    ensureDesktopDshIm: async ({ enabled }) => {
       calls.push(enabled);
       return enabled ? { ok: true, overlayFile } : { ok: true, disabled: true };
     },
@@ -1741,5 +1741,73 @@ test('stopDesktop breaks reverse deadlock by calling dsh.stop and remote.stopDae
   } finally {
     releaseStall?.();
     await f.controller.shutdown();
+  }
+});
+
+test('P1-6: ensureEngineeringPolicyPlugin attaches right after taskControl on full & skipUserPlugins starts', async () => {
+  const f = fixture({
+    ensureTaskControlPlugin: async () => ({ ok: true, added: false, overlayFile: 'C:/task-control.patch.yml' }),
+    ensureEngineeringPolicyPlugin: async () => ({ ok: true, added: true, overlayFile: 'C:/engineering-policy.patch.yml' }),
+    ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: 'C:/desktop-install.patch.yml' }),
+    ensureDesktopUsagePanel: async () => ({ ok: true, added: false, overlayFile: 'C:/usage.patch.yml' }),
+  });
+  try {
+    await f.controller.start();
+    assert.deepEqual(f.dsh.startOptions[0].patchFiles.slice(0, 4), [
+      'C:/task-control.patch.yml',
+      'C:/engineering-policy.patch.yml',
+      'C:/desktop-install.patch.yml',
+      'C:/usage.patch.yml',
+    ]);
+    assert.equal(f.dsh.startOptions[0].skipUserPlugins, false);
+
+    // Also attached at position #2 during skipUserPlugins recovery start.
+    const fSkip = fixture({
+      initialConfig: {
+        pluginRecovery: { skipUserPlugins: true, reason: 'broken', at: '2026-01-01T00:00:00Z', appVersion: '1.2.3' },
+      },
+      ensureTaskControlPlugin: async () => ({ ok: true, added: false, overlayFile: 'C:/task-control.patch.yml' }),
+      ensureEngineeringPolicyPlugin: async () => ({ ok: true, added: false, overlayFile: 'C:/engineering-policy.patch.yml' }),
+      ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: 'C:/desktop-install.patch.yml' }),
+    });
+    try {
+      await fSkip.controller.start();
+      assert.equal(fSkip.dsh.startOptions[0].skipUserPlugins, true);
+      assert.deepEqual(fSkip.dsh.startOptions[0].patchFiles.slice(0, 3), [
+        'C:/task-control.patch.yml',
+        'C:/engineering-policy.patch.yml',
+        'C:/desktop-install.patch.yml',
+      ]);
+    } finally {
+      await fSkip.controller.shutdown();
+    }
+  } finally {
+    await f.controller.shutdown();
+  }
+});
+
+test('P1-6: ensureEngineeringPolicyPlugin failure degrades into skippedBuiltins while DSH_CANCELLED aborts start', async () => {
+  const f = fixture({
+    ensureEngineeringPolicyPlugin: async () => ({ ok: false, error: 'missing-source:package.json' }),
+  });
+  try {
+    await f.controller.start();
+    assert.equal(f.dsh.state, 'ready');
+    const skipped = f.controller.snapshot().skippedBuiltins;
+    assert.ok(skipped.some((row) => row.label.includes('dsh-engineering-policy') && row.error.includes('missing-source:package.json')));
+  } finally {
+    await f.controller.shutdown();
+  }
+
+  const fCancel = fixture({
+    ensureEngineeringPolicyPlugin: async () => {
+      throw Object.assign(new Error('cancelled'), { code: 'DSH_CANCELLED' });
+    },
+  });
+  try {
+    await assert.rejects(() => fCancel.controller.start(), { code: 'DSH_CANCELLED' });
+    assert.equal(fCancel.dsh.startCalls, 0);
+  } finally {
+    await fCancel.controller.shutdown();
   }
 });

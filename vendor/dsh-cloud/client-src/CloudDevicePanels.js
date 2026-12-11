@@ -11,6 +11,7 @@ import {
   SettingsSelect,
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives';
+import { decodeDevicePresence } from '../../../src/shared/cloud-multiplexer/device-status.js';
 import { TRUST_MODES, deviceStateNameOf } from './cloud-store.js';
 
 const h = React.createElement;
@@ -288,6 +289,14 @@ export function SpacesPanel({ state, t }) {
   );
 }
 
+/** @param {Record<string, any> | null | undefined} dev */
+function resolveDeviceRowState(dev) {
+  const presence = decodeDevicePresence(dev);
+  if (presence.revoked || dev?.status === 'revoked') return 'tombstone';
+  if (typeof dev?.state === 'string' && dev.state.trim()) return dev.state.trim();
+  return presence.online ? 'active' : 'signed-out';
+}
+
 /** @param {{ state: Record<string, any>, cloudStore: any, t: Function }} props */
 export function DevicesPanel({ state, cloudStore, t }) {
   const devices = Array.isArray(state.devices) ? state.devices : [];
@@ -331,7 +340,7 @@ export function DevicesPanel({ state, cloudStore, t }) {
         devices.map((dev, idx) => {
           const deviceId = dev?.deviceId || dev?.id || String(idx);
           const name = dev?.name || dev?.hostname || deviceId;
-          const devState = dev?.state || 'active';
+          const devState = resolveDeviceRowState(dev);
           return h(
             'div',
             { key: deviceId, className: 'dshc-listItem' },
@@ -347,7 +356,7 @@ export function DevicesPanel({ state, cloudStore, t }) {
                 type: 'button',
                 variant: 'ghost',
                 size: 'sm',
-                disabled: state.busy || devState === 'tombstone',
+                disabled: state.busy || devState === 'tombstone' || dev?.status === 'revoked',
                 onClick: () => void cloudStore.revokeDevice({ deviceId, reason: 'revoked' }),
               },
               t('account.revokeDevice'),

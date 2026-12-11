@@ -16,6 +16,7 @@ const zip = require('./zip');
 
 const STAGING_PREFIX = '.dshd-delta-';
 const JOURNAL_FILE = 'journal.json';
+const JOURNAL_PREV_FILE = `${JOURNAL_FILE}.prev`;
 
 class DeltaApplyError extends Error {
   constructor(code, message, detail) {
@@ -132,19 +133,73 @@ function pruneEmptyDirs(targetDir, relPath, deps = {}) {
 function renameSyncWithRetry(from, to, fsx, deps = {}) {
   return renameWithRetrySync(from, to, {
     rename: fsx.renameSync.bind(fsx),
+    platform: deps.platform,
     sleep: deps.sleep,
+    budgetMs: deps.renameBudgetMs,
   });
+}
+
+/**
+ * Write `content` to a sibling temp file, flush it with `fsyncSync` before
+ * closing the descriptor, and promote it with retryable rename.
+ * @param {string} filePath
+ * @param {string} content
+ * @param {any} fsx
+ * @param {any} [deps]
+ */
+function writeDurableFileSync(filePath, content, fsx, deps = {}) {
+  const tmp = `${filePath}.tmp`;
+  let fd;
+  let renamed = false;
+  try {
+    if (typeof fsx.openSync === 'function' && typeof fsx.closeSync === 'function') {
+      fd = fsx.openSync(tmp, 'w');
+      fsx.writeFileSync(fd, content, { encoding: 'utf8' });
+      if (typeof fsx.fsyncSync === 'function') {
+        fsx.fsyncSync(fd);
+      }
+      fsx.closeSync(fd);
+      fd = undefined;
+    } else {
+      fsx.writeFileSync(tmp, content, 'utf8');
+    }
+    renameSyncWithRetry(tmp, filePath, fsx, deps);
+    renamed = true;
+  } finally {
+    if (fd !== undefined) {
+      try { fsx.closeSync(fd); } catch { /* best effort */ }
+    }
+    if (!renamed && typeof fsx.unlinkSync === 'function') {
+      try { fsx.unlinkSync(tmp); } catch { /* best effort */ }
+    }
+  }
 }
 
 /**
  * @param {string} journalPath
  * @param {any} journal
  * @param {any} fsx
+ * @param {any} [deps]
  */
-function writeJournalSync(journalPath, journal, fsx) {
-  const tmp = `${journalPath}.tmp`;
-  fsx.writeFileSync(tmp, JSON.stringify(journal), 'utf8');
-  fsx.renameSync(tmp, journalPath);
+function writeJournalSync(journalPath, journal, fsx, deps = {}) {
+  if (fsx.existsSync(journalPath)) {
+    let prevRaw = null;
+    try {
+      const raw = fsx.readFileSync(journalPath, 'utf8');
+      if (raw && raw.trim()) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          prevRaw = raw;
+        }
+      }
+    } catch {
+      // Do not overwrite an existing valid .prev with corrupt bytes.
+    }
+    if (prevRaw !== null) {
+      writeDurableFileSync(`${journalPath}.prev`, prevRaw, fsx, deps);
+    }
+  }
+  writeDurableFileSync(journalPath, JSON.stringify(journal), fsx, deps);
 }
 
 /**
@@ -256,6 +311,46 @@ function finalizeCommittedStaging(targetDir, stagingDir, journal, fsx, deps) {
 }
 
 /**
+ * @param {string} filePath
+ * @param {any} fsx
+ * @returns {{ ok: true, journal: any } | { ok: false, missing: boolean, error: string }}
+ */
+function tryReadJournalSync(filePath, fsx) {
+  if (!fsx.existsSync(filePath)) {
+    return { ok: false, missing: true, error: 'missing' };
+  }
+  try {
+    const raw = fsx.readFileSync(filePath, 'utf8');
+    if (!raw || !raw.trim()) {
+      return { ok: false, missing: false, error: 'empty journal file' };
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') {
+      return { ok: false, missing: false, error: 'journal root is not an object' };
+    }
+    return { ok: true, journal: parsed };
+  } catch (err) {
+    return { ok: false, missing: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/**
+ * @param {string} stagingDir
+ * @param {any} fsx
+ * @returns {boolean}
+ */
+function hasStagingBackups(stagingDir, fsx) {
+  const oldDir = path.join(stagingDir, 'old');
+  if (!fsx.existsSync(oldDir)) return false;
+  try {
+    return fsx.readdirSync(oldDir).length > 0;
+  } catch {
+    // Fail safe if `old` exists but cannot be listed so backups are never deleted.
+    return true;
+  }
+}
+
+/**
  * @param {string} targetDir
  * @param {string} stagingDir
  * @param {any} fsx
@@ -263,15 +358,25 @@ function finalizeCommittedStaging(targetDir, stagingDir, journal, fsx, deps) {
  */
 function recoverSingleStagingDir(targetDir, stagingDir, fsx, deps) {
   const journalPath = path.join(stagingDir, JOURNAL_FILE);
-  if (!fsx.existsSync(journalPath)) {
-    try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
-    return null;
-  }
+  const prevJournalPath = path.join(stagingDir, JOURNAL_PREV_FILE);
+  const primary = tryReadJournalSync(journalPath, fsx);
   let journal;
-  try {
-    journal = JSON.parse(fsx.readFileSync(journalPath, 'utf8'));
-  } catch (err) {
-    return { stagingDir, errors: [{ path: JOURNAL_FILE, step: 'parse', error: err instanceof Error ? err.message : String(err) }] };
+  if (primary.ok) {
+    journal = primary.journal;
+  } else {
+    const prev = tryReadJournalSync(prevJournalPath, fsx);
+    if (prev.ok) {
+      journal = prev.journal;
+    } else {
+      if (!hasStagingBackups(stagingDir, fsx)) {
+        try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+        return null;
+      }
+      const errorMsg = primary.missing && prev.missing
+        ? 'journal missing with retained backups'
+        : primary.error;
+      return { stagingDir, errors: [{ path: JOURNAL_FILE, step: 'parse', error: errorMsg }] };
+    }
   }
   if (journal?.phase === 'committed') {
     finalizeCommittedStaging(targetDir, stagingDir, journal, fsx, deps);
@@ -308,11 +413,13 @@ function recoverPendingDeltas(targetDir, deps = {}) {
     else recovered += 1;
   }
   if (failed.length > 0) {
-    throw new DeltaApplyError(
+    const err = new DeltaApplyError(
       'apply-failed',
       `delta recovery incomplete (${failed.length} staging dir(s) retained)`,
       { rollbackIncomplete: true, failed },
     );
+    err.rollbackIncomplete = true;
+    throw err;
   }
   return { recovered, failed };
 }
@@ -463,7 +570,7 @@ async function applyDeltaFile(zipFile, targetDir, options = {}, deps = {}) {
       toVersion: doc.toVersion,
       ops,
     };
-    writeJournalSync(journalPath, nextJournal, fsx);
+    writeJournalSync(journalPath, nextJournal, fsx, deps);
     journal = nextJournal;
 
     if (typeof onProgress === 'function') {
@@ -474,11 +581,11 @@ async function applyDeltaFile(zipFile, targetDir, options = {}, deps = {}) {
     for (const op of ops) {
       if ((op.op === 'patch' || op.op === 'delete') && op.backup && fsx.existsSync(op.target)) {
         fsx.mkdirSync(path.dirname(op.backup), { recursive: true });
-        renameSyncWithRetry(op.target, op.backup, fsx);
+        renameSyncWithRetry(op.target, op.backup, fsx, deps);
       }
       if ((op.op === 'add' || op.op === 'patch') && op.staged) {
         fsx.mkdirSync(path.dirname(op.target), { recursive: true });
-        renameSyncWithRetry(op.staged, op.target, fsx);
+        renameSyncWithRetry(op.staged, op.target, fsx, deps);
       }
       applied[op.op === 'add' ? 'added' : op.op === 'patch' ? 'patched' : 'deleted'] += 1;
       step += 1;
@@ -487,7 +594,7 @@ async function applyDeltaFile(zipFile, targetDir, options = {}, deps = {}) {
       }
     }
     journal.phase = 'committed';
-    writeJournalSync(journalPath, journal, fsx);
+    writeJournalSync(journalPath, journal, fsx, deps);
     for (const op of ops) {
       if (op.op === 'delete') {
         pruneEmptyDirs(targetDir, op.path, deps);
@@ -498,7 +605,7 @@ async function applyDeltaFile(zipFile, targetDir, options = {}, deps = {}) {
     // whenever rollback fails so backups are never destroyed.
     if (journal) {
       journal.phase = 'rolling-back';
-      try { writeJournalSync(journalPath, journal, fsx); } catch { /* best effort */ }
+      try { writeJournalSync(journalPath, journal, fsx, deps); } catch { /* best effort */ }
       const rollbackErrors = rollbackJournal(targetDir, stagingDir, journal, fsx, deps);
       if (rollbackErrors.length > 0) {
         const baseMsg = error instanceof Error ? error.message : String(error);

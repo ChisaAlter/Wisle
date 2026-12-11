@@ -244,10 +244,12 @@ test('Agent picker renders per-model inline effort pills, auto-closes on selecti
     const rows = all(tree).filter(node => node.props?.className === 'dsh-acp-ms-option');
     assert.equal(rows.length, 2);
 
-    // Hy4 shows only its own effort pills (never borrowing current agent's Medium)
+    // Hy4 shows only its own effort pills (provider-default + On (default), never borrowing current agent's Medium)
     const hy4Efforts = all(rows[0]).filter(node => node.props?.className === 'dsh-acp-ms-ef-pill');
-    assert.equal(hy4Efforts.length, 1);
-    assert.equal(hy4Efforts[0].props['aria-label'], 'Hy4 On (default)');
+    assert.equal(hy4Efforts.length, 2);
+    assert.equal(hy4Efforts[0].props.key, 'provider-default');
+    assert.equal(hy4Efforts[0].props['aria-label'], 'Hy4 effort.providerDefault');
+    assert.equal(hy4Efforts[1].props['aria-label'], 'Hy4 On (default)');
     assert.equal(all(rows[0]).some(node => String(node.props?.['aria-label'] || '').includes('Medium')), false);
 
     // Fixed model without reasoning renders zero inline effort pills
@@ -260,7 +262,7 @@ test('Agent picker renders per-model inline effort pills, auto-closes on selecti
     assert.equal(writes.length, 0);
 
     // Clicking Hy4 inline effort pill submits model + effort AND auto-closes
-    hy4Efforts[0].props.onClick({ stopPropagation() {} });
+    hy4Efforts[1].props.onClick({ stopPropagation() {} });
     assert.deepEqual({ ...submitted[0] }, { provider: 'acp:buddy', model: 'hy4', reasoningEffort: 'on' });
 
     // Clicking Hy4 row submits model selection AND auto-closes

@@ -58,8 +58,22 @@ let latestLogImportant = false;
 // The ticker line multiplexes three sources with clear precedence:
 // recovery/action feedback > state hint > latest log line.
 function refreshTickerLine() {
-  tickerLineEl.textContent = auxText || hintText || latestLogLine;
-  tickerLineEl.classList.toggle('important', !auxText && !hintText && latestLogImportant);
+  if (!tickerLineEl) return;
+  const text = auxText || hintText || latestLogLine;
+  const important = !auxText && !hintText && latestLogImportant;
+  tickerLineEl.classList.toggle('important', important);
+  if (important && text) {
+    const createGlyph = /** @type {any} */ (window).whaleStatus?.createStatusGlyph;
+    const badge = document.createElement('span');
+    badge.className = 'ticker-alert-badge';
+    if (typeof createGlyph === 'function') {
+      badge.append(createGlyph('warn', { className: 'ticker-alert-icon', size: 12 }));
+    }
+    badge.append(document.createTextNode('警告'));
+    tickerLineEl.replaceChildren(badge, document.createTextNode(` ${text}`));
+  } else {
+    tickerLineEl.textContent = text;
+  }
 }
 
 // The bottom ticker opens a drawer with the full log; closing paths are the
@@ -69,6 +83,12 @@ let lastFocusBeforeDrawer = null;
 
 /** @param {boolean} inert */
 function setDrawerBackgroundInert(inert) {
+  if (!drawerEl) return;
+  const setModalInert = (/** @type {any} */ (window)).whaleFocus?.setModalInert;
+  if (typeof setModalInert === 'function') {
+    setModalInert(drawerEl, inert);
+    return;
+  }
   const scene = document.querySelector('.scene');
   if (!scene || !scene.children) return;
   for (const child of scene.children) {

@@ -9,7 +9,7 @@
 import { mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { withinPath } from '../../dsh-shared/lib/path-guard.mjs';
+import { withinPath } from 'dsh-shared/path-guard';
 import { safeReadStoreFileSync } from './files.js';
 import { httpError, newId, text } from './schema.js';
 import { writeFileAtomic } from './store.js';

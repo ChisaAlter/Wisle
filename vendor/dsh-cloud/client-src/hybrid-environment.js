@@ -13,6 +13,7 @@ import {
   UploadIcon,
 } from './HybridIcons.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
+import { isDeviceOnline } from '../../../src/shared/cloud-multiplexer/device-status.js';
 
 const { decodeCloudId } = muxPkg;
 const h = React.createElement;
@@ -66,7 +67,7 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
       matchedOther.id,
       targetDeviceId,
     ]);
-    const online = matchedOther.status === 'active' || matchedOther.online === true;
+    const online = isDeviceOnline(matchedOther);
     return {
       triggerIcon: h(ServerIcon, { size: 16 }),
       triggerLabel: resolvedName,
@@ -135,7 +136,7 @@ export function resolveHeroEnvironment({ state, localHostname, otherCloudDevices
     triggerDotClass = 'dshc-machineDot dshc-machineDotCloud';
     selectedTopId = 'cloud-sandbox';
   } else if (selectedCloudDev) {
-    const online = selectedCloudDev.status === 'active' || selectedCloudDev.online === true;
+    const online = isDeviceOnline(selectedCloudDev);
     const devId = selectedCloudDev.deviceId || selectedCloudDev.id;
     triggerIcon = h(ServerIcon, { size: 16 });
     triggerLabel = String(selectedCloudDev.name || selectedCloudDev.hostname || devId);

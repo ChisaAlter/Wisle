@@ -2,6 +2,8 @@
  * Pure normalization, validation, and error-formatting helpers for `cloud-store.js`.
  */
 
+import { enrichDeviceWithPresence } from '../../../src/shared/cloud-multiplexer/device-status.js';
+
 const EXECUTION_TARGETS = Object.freeze([
   'local',
   'cloud-sandbox',
@@ -568,6 +570,10 @@ function mergeDeviceEntry(prev, loc, id) {
   return {
     ...(prev || {}),
     ...loc,
+    ...(prev?.status !== undefined ? { status: prev.status } : {}),
+    ...(prev?.online !== undefined ? { online: prev.online } : {}),
+    ...(prev?.activeJobs !== undefined ? { activeJobs: prev.activeJobs } : {}),
+    ...(Array.isArray(prev?.capabilities) && prev.capabilities.length > 0 ? { capabilities: prev.capabilities } : {}),
     name: prev?.name || loc.name || id,
     platform: prev?.platform || loc.platform,
   };
@@ -580,23 +586,26 @@ function mergeDeviceEntry(prev, loc, id) {
  */
 export function mergeDevicesResponse(devRes) {
   if (Array.isArray(devRes)) {
-    return { localDevices: [], serverDevices: devRes, merged: devRes };
+    const normalized = devRes.map((dev) => (dev && typeof dev === 'object' ? enrichDeviceWithPresence(dev) : dev));
+    return { localDevices: [], serverDevices: normalized, merged: normalized };
   }
   if (!devRes || typeof devRes !== 'object') {
     return { localDevices: [], serverDevices: [], merged: [] };
   }
-  const localDevices = Array.isArray(devRes.localDevices) ? devRes.localDevices : [];
-  const serverDevices = Array.isArray(devRes.serverDevices)
+  const rawLocal = Array.isArray(devRes.localDevices) ? devRes.localDevices : [];
+  const serverDevices = (Array.isArray(devRes.serverDevices)
     ? devRes.serverDevices
-    : (Array.isArray(devRes.devices) ? devRes.devices : []);
+    : (Array.isArray(devRes.devices) ? devRes.devices : []))
+    .map((dev) => (dev && typeof dev === 'object' ? enrichDeviceWithPresence(dev) : dev));
+  const localDevices = rawLocal.map((dev) => (dev && typeof dev === 'object' ? enrichDeviceWithPresence(dev) : dev));
   const byId = new Map();
   for (const srv of serverDevices) {
     const id = deviceKeyOf(srv);
     if (id) byId.set(id, { ...srv });
   }
-  for (const loc of localDevices) {
+  for (const loc of rawLocal) {
     const id = deviceKeyOf(loc);
-    if (id) byId.set(id, mergeDeviceEntry(byId.get(id), loc, id));
+    if (id) byId.set(id, enrichDeviceWithPresence(mergeDeviceEntry(byId.get(id), loc, id)));
   }
   const merged = byId.size > 0 ? Array.from(byId.values()) : [...serverDevices, ...localDevices];
   return { localDevices, serverDevices, merged };

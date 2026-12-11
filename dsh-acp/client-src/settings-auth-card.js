@@ -1,4 +1,4 @@
-import { h, Fragment, Button, Input, StateDot } from './primitives.js';
+import { h, Fragment, Button, Input, StateDot, IconCheckOutlineRegular } from './primitives.js';
 import { FLOW_MESSAGE_KEYS, maskEmail } from './utils.js';
 
 function renderAccountIdentitySummary({ account, revealEmail, setRevealEmail, t }) {
@@ -37,7 +37,6 @@ function renderAccountActionButtons({ selectedAgent, account, busyAction, onStar
       {
         variant: 'primary',
         size: 'sm',
-        shape: 'pill',
         loading: busyAction === 'login',
         disabled: !selectedAgent.binaryFound,
         onClick: () => void onStartLogin(Boolean(account?.authenticated)),
@@ -45,10 +44,10 @@ function renderAccountActionButtons({ selectedAgent, account, busyAction, onStar
       account?.authenticated ? t('action.relogin') : t('action.login'),
     ),
     account?.authenticated
-      ? h(Button, { variant: 'outline', size: 'sm', shape: 'pill', loading: busyAction === 'reauth', onClick: () => void onReauth() }, t('action.reauth'))
+      ? h(Button, { variant: 'outline', size: 'sm', loading: busyAction === 'reauth', onClick: () => void onReauth() }, t('action.reauth'))
       : null,
     account?.authenticated
-      ? h(Button, { variant: 'outline', size: 'sm', shape: 'pill', loading: busyAction === 'logout', onClick: () => void onLogout() }, t('action.logout'))
+      ? h(Button, { variant: 'outline', size: 'sm', loading: busyAction === 'logout', onClick: () => void onLogout() }, t('action.logout'))
       : null,
   );
 }
@@ -74,7 +73,7 @@ function renderTerminalAuthForm({ flowInteraction, terminalDraft, setTerminalDra
     h(
       'form',
       {
-        className: 'dsh-acp-flow-inline',
+        className: 'dsh-acp-flow-callback',
         onSubmit: (event) => {
           event.preventDefault();
           const data = terminalDraft;
@@ -83,20 +82,16 @@ function renderTerminalAuthForm({ flowInteraction, terminalDraft, setTerminalDra
           void onRespondFlow({ type: 'terminal', data: `${data}\n` });
         },
       },
-      h(
-        'div',
-        { className: 'dsh-acp-flow-inline-input' },
-        h(Input, {
-          variant: 'form',
-          type: 'text',
-          value: terminalDraft,
-          autoComplete: 'off',
-          placeholder: t('login.terminalPh'),
-          'aria-label': t('login.terminalPh'),
-          onChange: (e) => setTerminalDraft(e.target.value),
-        }),
-      ),
-      h(Button, { type: 'submit', variant: 'outline', size: 'sm', shape: 'pill', disabled: !terminalDraft }, t('action.continue')),
+      h('input', {
+        className: 'dsh-acp-raw-input',
+        type: 'text',
+        value: terminalDraft,
+        autoComplete: 'off',
+        placeholder: t('login.terminalPh'),
+        'aria-label': t('login.terminalPh'),
+        onChange: (e) => setTerminalDraft(e.target.value),
+      }),
+      h(Button, { type: 'submit', variant: 'outline', size: 'sm', disabled: !terminalDraft }, t('action.continue')),
     ),
   );
 }
@@ -118,9 +113,9 @@ function renderCredentialsAuthForm({ flowInteraction, flowCredDraft, setFlowCred
       h(
         'label',
         { key: field.name, className: 'dsh-acp-field' },
-        h('span', { className: 'dsh-acp-field-label' }, field.label || field.name),
-        h(Input, {
-          variant: 'form',
+        h('span', null, field.label || field.name),
+        h('input', {
+          className: 'dsh-acp-raw-input',
           type: field.secret ? 'password' : 'text',
           value: flowCredDraft[field.name] ?? '',
           autoComplete: 'off',
@@ -128,11 +123,7 @@ function renderCredentialsAuthForm({ flowInteraction, flowCredDraft, setFlowCred
         }),
       ),
     ),
-    h(
-      'div',
-      { className: 'dsh-acp-card-actions dsh-acp-field-full' },
-      h(Button, { type: 'submit', variant: 'outline', size: 'sm', shape: 'pill' }, t('action.connect')),
-    ),
+    h(Button, { type: 'submit', variant: 'outline', size: 'sm' }, t('action.connect')),
   );
 }
 
@@ -181,7 +172,6 @@ function renderAuthFlowPanel({
             {
               variant: 'outline',
               size: 'sm',
-              shape: 'pill',
               loading: busyAction === 'cancel-flow',
               onClick: () => void onCancelFlow(),
             },
@@ -194,10 +184,10 @@ function renderAuthFlowPanel({
           'div',
           { className: 'dsh-acp-flow-url-row' },
           h('div', { className: 'dsh-acp-flow-url', title: flowUrl }, flowUrl),
-          h(Button, { variant: 'primary', size: 'sm', shape: 'pill', onClick: () => void onOpenLoginUrl() }, t('action.openBrowser')),
+          h(Button, { variant: 'primary', size: 'sm', onClick: () => void onOpenLoginUrl() }, t('action.openBrowser')),
           h(
             Button,
-            { variant: 'outline', size: 'sm', shape: 'pill', onClick: () => void onCopyLoginUrl() },
+            { variant: 'outline', size: 'sm', onClick: () => void onCopyLoginUrl() },
             copiedUrl ? t('action.copied') : t('action.copyUrl'),
           ),
         )
@@ -216,10 +206,10 @@ function renderAuthFlowPanel({
           },
           h(
             'label',
-            { className: 'dsh-acp-field dsh-acp-flow-callback-field' },
-            h('span', { className: 'dsh-acp-field-label' }, t('login.callbackHint')),
-            h(Input, {
-              variant: 'form',
+            { className: 'dsh-acp-field' },
+            h('span', null, t('login.callbackHint')),
+            h('input', {
+              className: 'dsh-acp-raw-input',
               type: 'url',
               value: callbackDraft,
               autoComplete: 'off',
@@ -232,7 +222,6 @@ function renderAuthFlowPanel({
               type: 'submit',
               variant: 'outline',
               size: 'sm',
-              shape: 'pill',
               loading: busyAction === 'complete-flow',
               disabled: !callbackDraft.trim(),
             },
@@ -243,14 +232,8 @@ function renderAuthFlowPanel({
   );
 }
 
-function renderCredentialFieldsBox({ fields, credDraft, setCredDraft, idPrefix, isDirty, onSavePending }) {
+function renderCredentialFieldsBox({ fields, credDraft, setCredDraft, savedFlash, busyAction, idPrefix, onSaveCredentials, t }) {
   if (!fields || fields.length === 0) return null;
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.nativeEvent?.isComposing && isDirty) {
-      e.preventDefault();
-      void onSavePending?.();
-    }
-  };
   return h(
     'div',
     { className: 'dsh-acp-account-box' },
@@ -270,10 +253,24 @@ function renderCredentialFieldsBox({ fields, credDraft, setCredDraft, idPrefix, 
             value: credDraft[field.key] ?? '',
             placeholder: field.placeholder || '',
             onChange: (e) => setCredDraft({ ...credDraft, [field.key]: e.target.value }),
-            onKeyDown: handleKeyDown,
           }),
         );
       }),
+    ),
+    h(
+      'div',
+      { style: { display: 'flex', justifyContent: 'flex-end' } },
+      h(
+        Button,
+        {
+          variant: 'primary',
+          size: 'sm',
+          icon: savedFlash === 'save-creds' ? h(IconCheckOutlineRegular, { size: 14 }) : undefined,
+          loading: busyAction === 'save-creds',
+          onClick: () => void onSaveCredentials(),
+        },
+        savedFlash === 'save-creds' ? t('action.savedDone') : t('action.saveCredentials'),
+      ),
     ),
   );
 }

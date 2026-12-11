@@ -34,6 +34,7 @@ import {
 } from './hybrid-environment.js';
 import { resolveSessionBadgeKind } from './hybrid-session-controller.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
+import { decodeDevicePresence } from '../../../src/shared/cloud-multiplexer/device-status.js';
 
 const { decodeCloudId } = muxPkg;
 const h = React.createElement;
@@ -56,7 +57,8 @@ function buildCloudDeviceSubItem(dev, activeTarget, targetDeviceId) {
   const devId = String(dev.deviceId || dev.id || '');
   const devLabel = String(dev.name || dev.hostname || devId);
   const devSub = dev.model || [dev.platform, dev.arch].filter(Boolean).join(' · ') || 'Wisle Cloud';
-  const online = dev.status === 'active' || dev.online === true;
+  const presence = decodeDevicePresence(dev);
+  const online = presence.online;
   const isSelected = activeTarget === 'cloud-local-target' && String(targetDeviceId || '') === devId;
   return {
     id: `cloud-dev:${devId}`,

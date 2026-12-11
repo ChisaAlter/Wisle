@@ -9,7 +9,7 @@ const {
   missingDeclaredEntries,
   auditRuntimeClosure,
 } = require('../src/main/plugin-runtime-files');
-const { DESKTOP_PACKAGES } = require('../src/shared/harness-desktop-forks');
+const { assertDesktopForkRuntime, assertHostCompiledMarkers, assertVendoredDirHasNoTests } = require('./after-pack-markers');
 const { OFFICE_SKILL_FOLDERS } = require('../src/main/office-runtime');
 const { runSkipComposeContract } = require('./check-skip-compose-contract');
 const { assembleRuntimeInstances } = require('./runtime-instance-graph');
@@ -1556,40 +1556,6 @@ function assertNodePtyPrebuild(harnessDest, platform = process.platform, arch = 
   }
 }
 
-/**
- * Every registered desktop fork package must ship resolvable in the packaged
- * runtime with its declared runtime entries on disk. The shipped web
- * composition mounts these rows unconditionally (skip-user-plugins included),
- * so a runtime missing one dies on every start with an ESM
- * `ERR_MODULE_NOT_FOUND … imported from …profiles/web/` that no recovery
- * path can fix — a stale deploy dir must fail the build here instead.
- * @param {string} harnessDest
- */
-function assertDesktopForkRuntime(harnessDest) {
-  const problems = [];
-  for (const pkg of DESKTOP_PACKAGES) {
-    const dir = path.join(harnessDest, 'node_modules', ...pkg.name.split('/'));
-    const manifestFile = path.join(dir, 'package.json');
-    if (!fs.existsSync(manifestFile)) {
-      problems.push(pkg.name);
-      continue;
-    }
-    let manifest;
-    try {
-      manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-    } catch {
-      problems.push(`${pkg.name}/package.json`);
-      continue;
-    }
-    for (const rel of missingDeclaredEntries(dir, manifest)) {
-      problems.push(`${pkg.name}/${rel}`);
-    }
-  }
-  if (problems.length > 0) {
-    throw new Error(`安装包缺少桌面组件包运行时：${problems.join(', ')}`);
-  }
-}
-
 /** 并发拷贝曾把多个来源写进同一 dest，留下「合法 JSON + 尾部碎片」的损坏 manifest；解析全部 package.json 让该类损坏在打包期 fail-fast。 */
 function assertNodeModulesManifests(harnessDest) {
   const nmRoot = path.join(harnessDest, 'node_modules');
@@ -1648,6 +1614,7 @@ function assertHarnessRuntime(harnessDest, pin, platform = process.platform, arc
     throw new Error(`安装包缺少 Harness 运行时产物：${missing.join(', ')}`);
   }
   assertDesktopForkRuntime(harnessDest);
+  assertHostCompiledMarkers(harnessDest);
 
   // Root client tsdown does not run copy-ghostty-assets; fill lib/assets before the gate.
   ensureGhosttyAssetsInHarness(harnessDest);
@@ -1787,6 +1754,9 @@ module.exports = async function afterPack(context) {
   // dsh-task-control is dependency-free (node:* + relative imports only);
   // the closure assert still proves the packaged copy ships its lib/.
   assertVendoredPluginRuntimeDeps(resources, 'dsh-task-control');
+  assertVendoredPluginRuntimeDeps(resources, 'dsh-engineering-policy');
+  assertVendoredPluginRuntimeDeps(resources, 'dsh-shared');
+  assertVendoredDirHasNoTests(resources, 'dsh-shared');
   assertVendoredPluginRuntimeDeps(resources, 'dsh-platform-session');
   // dsh-pad peers are supplied by Harness's linked-plugin resolver at startup.
   assertVendoredPluginRuntimeDeps(resources, 'dsh-pad');
@@ -1863,6 +1833,7 @@ module.exports = async function afterPack(context) {
   }
   await writeRuntimeArchiveIdentity(archive);
   fs.rmSync(longPath(harnessDest), { recursive: true, force: true });
+  require('./after-pack-cli').stageCliCommandRuntime({ projectDir, resources, platform: context.electronPlatformName, arch: target.arch });
 
   if (context.electronPlatformName === 'win32') {
     const installerRuntime = path.join(resources, 'runtime');
@@ -1900,6 +1871,8 @@ module.exports.deployCliEntries = deployCliEntries;
 module.exports.resolveDeployDir = resolveDeployDir;
 module.exports.resolveResourcesDir = resolveResourcesDir;
 module.exports.assertDesktopForkRuntime = assertDesktopForkRuntime;
+module.exports.assertHostCompiledMarkers = assertHostCompiledMarkers;
+module.exports.assertVendoredDirHasNoTests = assertVendoredDirHasNoTests;
 module.exports.assertHarnessRuntime = assertHarnessRuntime;
 module.exports.assertLibreOfficeKitEngine = assertLibreOfficeKitEngine;
 module.exports.assertOfficeRuntime = assertOfficeRuntime;
