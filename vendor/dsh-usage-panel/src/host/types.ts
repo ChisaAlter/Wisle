@@ -132,3 +132,8 @@ export interface HostSessionQuery {
   /** Vendored `SessionTitleSnapshot` cut down to the field the panel reads (`title` is non-empty). */
   readTitle(sessionId: string, signal?: AbortSignal): Promise<{ title: string } | undefined>
 }
+
+/** `ctx.sessionProjectionCache` — zero-I/O cached projection probe face. */
+export interface HostProjectionCache {
+  cachedSnapshot?(meta: HostSessionHeader): HostProjectionSnapshot | undefined
+}
