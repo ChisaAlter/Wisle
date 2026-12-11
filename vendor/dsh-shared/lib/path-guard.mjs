@@ -60,7 +60,8 @@ export function canonicalIfExists(candidate) {
 
 /**
  * Resolve the deepest existing ancestor of `declared` via `realpathSync.native`
- * and re-append any non-existent trailing path segments.
+ * and re-append any non-existent trailing path segments. Rejects dangling
+ * symlinks (fail-closed) when walking up missing segments.
  * @param {string} declared
  * @returns {string}
  */
@@ -73,6 +74,16 @@ export function canonicalExistingPath(declared) {
       return missing.length ? path.join(real, ...missing.reverse()) : real;
     } catch (/** @type {any} */ error) {
       if (error?.code !== 'ENOENT') throw error;
+      try {
+        const stat = fsSync.lstatSync(cursor);
+        if (stat.isSymbolicLink()) {
+          throw Object.assign(new Error(`Dangling symlink is not allowed: ${cursor}`), {
+            code: 'DANGLING_SYMLINK',
+          });
+        }
+      } catch (/** @type {any} */ lstatErr) {
+        if (lstatErr?.code !== 'ENOENT') throw lstatErr;
+      }
       const parent = path.dirname(cursor);
       if (parent === cursor) return cursor;
       missing.push(path.basename(cursor));

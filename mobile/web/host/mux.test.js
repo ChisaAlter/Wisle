@@ -5,6 +5,8 @@ import {
   approvalResolvedId,
   isStreamingChunkEvent,
   muxEventShouldApply,
+  questionFromMux,
+  questionResolvedId,
   runningFromMux,
   shouldPollLiveHistory,
 } from './mux.js';
@@ -156,4 +158,41 @@ test('streamed assistant/chunk events reconcile cleanly with assistant/message a
   assert.equal(finalRows[0].role, 'assistant');
   assert.equal(finalRows[0].text, 'Hello world!');
   assert.equal(finalRows[0].running, false);
+});
+
+test('questionFromMux parses question/requested frames across sessions', () => {
+  const q = questionFromMux({
+    rpcId: 'q-rpc-1',
+    envelope: {
+      type: 'server-request',
+      rpcId: 'q-rpc-1',
+      payload: {
+        type: 'question/requested',
+        sessionId: 'bg-session',
+        requestId: 'req-42',
+        callId: 'call-9',
+        questions: [{ id: 'q1', header: '选择部署环境', question: '部署到哪一个环境？' }],
+      },
+    },
+  });
+  assert.equal(q.rpcId, 'q-rpc-1');
+  assert.equal(q.sessionId, 'bg-session');
+  assert.equal(q.requestId, 'req-42');
+  assert.equal(q.callId, 'call-9');
+  assert.equal(q.title, '选择部署环境');
+  assert.equal(q.questions.length, 1);
+});
+
+test('questionResolvedId reads requestId or id from question/resolved frames', () => {
+  assert.equal(questionResolvedId({
+    rpcId: 'q-rpc-2',
+    envelope: {
+      type: 'server-request',
+      payload: { type: 'question/resolved', sessionId: 'bg-session', requestId: 'req-42' },
+    },
+  }), 'req-42');
+  assert.equal(questionResolvedId({
+    rpcId: 'q-rpc-3',
+    envelope: { type: 'question/resolved', id: 'req-43' },
+  }), 'req-43');
 });

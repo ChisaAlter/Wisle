@@ -184,6 +184,7 @@ class ClientRemoteService extends Service implements ClientRemote {
             else this.streams.start()
           } else {
             this.streams.suspend()
+            connection.rpc.resetStreams?.()
           }
         },
       })
