@@ -1,6 +1,7 @@
 import { maxLines, complexity } from './structure.mjs';
 import { noEmptyPromiseCatch } from './empty-catch.mjs';
 import { layerBoundary } from './layer-boundary.mjs';
+import { noManualIpcSenderError, noPassthroughIpcValidator } from './ipc-guards.mjs';
 import { mobileWebBoundary } from './mobile-web-boundary.mjs';
 import { noCircularDeps } from './no-circular-deps.mjs';
 // Local guardrail rules for the desktop shell. Every message carries the
@@ -677,6 +678,8 @@ export default {
     'ipc-handler-reads-event': ipcHandlerReadsEvent,
     'ipc-via-register': ipcViaRegister,
     'ipc-channel-contract': ipcChannelContract,
+    'no-manual-ipc-sender-error': noManualIpcSenderError,
+    'no-passthrough-ipc-validator': noPassthroughIpcValidator,
     'open-external-http': openExternalHttp,
     'no-raw-html': noRawHtml,
     'no-secret-compare': noSecretCompare,

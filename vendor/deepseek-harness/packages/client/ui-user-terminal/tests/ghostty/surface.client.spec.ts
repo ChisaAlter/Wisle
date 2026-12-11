@@ -2,9 +2,12 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { GhosttyCell, GhosttyRow } from "../../src/client/ghostty/core.ts";
+import { GhosttyTerminalCore } from "../../src/client/ghostty/core.ts";
+import { isTerminalFocusEscapeShortcut } from "../../src/client/ghostty/terminalKeyShortcuts.ts";
 import {
   DEFAULT_TERMINAL_FONT_FAMILY,
   DEFAULT_TERMINAL_FONT_SIZE,
+  GhosttyTerminalSurface,
   advanceTerminalSelectionClickSequence,
   ghosttyMouseButton,
   isTerminalAltGraphText,
@@ -505,5 +508,208 @@ describe("terminal scrollbar", () => {
       maxOffset: 9_980,
     });
     expect(terminalScrollbarOffsetAtPointer(state, 200, 191, 9)).toBe(9_980);
+  });
+});
+
+describe("isTerminalFocusEscapeShortcut", () => {
+  it("matches Ctrl+Shift+M and ignores Tab, plain Ctrl+M, and Cmd+Shift+M", () => {
+    expect(
+      isTerminalFocusEscapeShortcut({
+        type: "keydown",
+        key: "M",
+        ctrlKey: true,
+        shiftKey: true,
+        altKey: false,
+        metaKey: false,
+      }),
+    ).toBe(true);
+    expect(
+      isTerminalFocusEscapeShortcut({
+        type: "keydown",
+        key: "Tab",
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        metaKey: false,
+      }),
+    ).toBe(false);
+    expect(
+      isTerminalFocusEscapeShortcut({
+        type: "keydown",
+        key: "m",
+        ctrlKey: true,
+        shiftKey: false,
+        altKey: false,
+        metaKey: false,
+      }),
+    ).toBe(false);
+    expect(
+      isTerminalFocusEscapeShortcut({
+        type: "keydown",
+        key: "M",
+        ctrlKey: false,
+        shiftKey: true,
+        altKey: false,
+        metaKey: true,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("GhosttyTerminalSurface focus escape", () => {
+  it("attaches aria-describedby hint, escapes focus on Ctrl+Shift+M without writing PTY bytes, and preserves Tab", async () => {
+    const mount = document.createElement("div");
+    Object.defineProperty(mount, "clientWidth", { value: 400, configurable: true });
+    Object.defineProperty(mount, "clientHeight", { value: 240, configurable: true });
+    document.body.append(mount);
+
+    const fakeContext = {
+      canvas: { width: 400, height: 240 },
+      font: "",
+      fillStyle: "",
+      strokeStyle: "",
+      textBaseline: "top",
+      globalAlpha: 1,
+      measureText: () => ({
+        width: 8,
+        fontBoundingBoxAscent: 12,
+        fontBoundingBoxDescent: 4,
+      }),
+      setTransform: vi.fn(),
+      resetTransform: vi.fn(),
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      fillText: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+    };
+    const getContextSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue(fakeContext as never);
+    const encodeKey = vi.fn((event: KeyboardEvent) => (event.key === "Tab" ? "\t" : ""));
+    const fakeCore = {
+      cols: 50,
+      rows: 15,
+      write: vi.fn(),
+      resize: vi.fn(),
+      snapshot: vi.fn(() => ({
+        cols: 50,
+        rows: 15,
+        foreground: { r: 255, g: 255, b: 255 },
+        background: { r: 0, g: 0, b: 0 },
+        cursor: { r: 255, g: 255, b: 255 },
+        cursorX: 0,
+        cursorY: 0,
+        cursorVisible: true,
+        cursorBlinking: false,
+        cursorStyle: 0,
+        dirtyRows: new Set<number>(),
+        rowData: [],
+      })),
+      encodeKey,
+      encodePaste: vi.fn((text: string) => text),
+      encodeMouse: vi.fn(() => ""),
+      encodeFocus: vi.fn(() => ""),
+      mouseTrackingEnabled: vi.fn(() => false),
+      scrollViewport: vi.fn(),
+      scrollToBottom: vi.fn(),
+      isAtBottom: vi.fn(() => true),
+      scrollbarState: vi.fn(() => null),
+      setTheme: vi.fn(),
+      dispose: vi.fn(),
+    };
+    const coreCreateSpy = vi
+      .spyOn(GhosttyTerminalCore, "create")
+      .mockResolvedValue(fakeCore as never);
+
+    const onData = vi.fn();
+    const onFocusEscape = vi.fn();
+    const origFonts = document.fonts;
+    Object.defineProperty(document, "fonts", {
+      value: {
+        add: vi.fn(),
+        load: vi.fn(async () => []),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+      configurable: true,
+    });
+    const origResizeObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    } as never;
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })) as never;
+
+    try {
+      const surface = await GhosttyTerminalSurface.create(mount, {
+        theme: {
+          background: { r: 0, g: 0, b: 0 },
+          foreground: { r: 255, g: 255, b: 255 },
+          cursor: { r: 255, g: 255, b: 255 },
+          selectionBackground: "#333333",
+        },
+        onData,
+        onResize: vi.fn(),
+        onSelectionChange: vi.fn(),
+        onCopy: vi.fn(),
+        beforeKey: () => true,
+        onLinkActivate: vi.fn(),
+        inputLabel: "Terminal input",
+        focusEscapeHint: "Press Ctrl+Shift+M to leave terminal focus",
+        onFocusEscape,
+      });
+
+      const describedBy = surface.input.getAttribute("aria-describedby");
+      expect(describedBy).toBeTruthy();
+      const hintEl = document.getElementById(describedBy!);
+      expect(hintEl?.textContent).toBe("Press Ctrl+Shift+M to leave terminal focus");
+
+      surface.input.focus();
+      expect(document.activeElement).toBe(surface.input);
+
+      // Normal Tab still encodes to PTY.
+      surface.input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Tab", code: "Tab", bubbles: true, cancelable: true }),
+      );
+      expect(onData).toHaveBeenCalledWith("\t");
+      onData.mockClear();
+
+      // Ctrl+Shift+M escapes focus without writing bytes to PTY.
+      const escapeEvent = new KeyboardEvent("keydown", {
+        key: "M",
+        code: "KeyM",
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      surface.input.dispatchEvent(escapeEvent);
+      expect(escapeEvent.defaultPrevented).toBe(true);
+      expect(onData).not.toHaveBeenCalled();
+      expect(onFocusEscape).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).not.toBe(surface.input);
+
+      surface.dispose();
+      expect(document.getElementById(describedBy!)).toBeNull();
+    } finally {
+      getContextSpy.mockRestore();
+      coreCreateSpy.mockRestore();
+      Object.defineProperty(document, "fonts", { value: origFonts, configurable: true });
+      globalThis.ResizeObserver = origResizeObserver;
+      window.matchMedia = origMatchMedia;
+      mount.remove();
+    }
   });
 });

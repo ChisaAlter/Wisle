@@ -569,7 +569,7 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
 
   /**
    * @param {any} state
-   * @param {'loading' | 'failed' | 'truncated' | 'previewPrefix' | 'live' | 'paused' | 'followLabel' | 'openInWorkbench'} key
+   * @param {'loading' | 'failed' | 'truncated' | 'textRegion' | 'previewPrefix' | 'live' | 'paused' | 'followLabel' | 'openInWorkbench'} key
    */
   function textFor(state, key) {
     const en = state?.locale === 'en';
@@ -577,6 +577,7 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
       loading: en ? 'Loading preview…' : '正在载入预览…',
       failed: en ? 'Could not load this preview.' : '无法载入此预览。',
       truncated: en ? 'File is too large; showing the beginning.' : '文件过长，仅显示开头。',
+      textRegion: en ? 'File content preview' : '文件内容预览',
       previewPrefix: en ? 'Preview' : '预览',
       live: en ? 'Live' : '实时',
       paused: en ? 'Paused' : '已暂停',
@@ -675,6 +676,9 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
     // Scrollable body
     const wrap = document.createElement('div');
     wrap.className = 'textWrap';
+    wrap.tabIndex = 0;
+    wrap.setAttribute('role', 'region');
+    wrap.setAttribute('aria-label', state.name || textFor(state, 'textRegion'));
     const body = document.createElement('div');
     body.className = 'textBody';
     body.append(buildTextBody(state));
