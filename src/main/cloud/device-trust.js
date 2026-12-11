@@ -192,6 +192,48 @@ function verifyRequestWorkspacePath(authority, request, tier) {
 }
 
 /**
+ * High-risk `computer-use` gate evaluated BEFORE `off`/`observe` mode branches:
+ * NEVER allowed silently under `off` or `observe`, NEVER eligible for standing grants,
+ * and ALWAYS fails closed on trust tamper or unavailable keychain.
+ * @param {LoadedTrustState} state
+ * @param {Record<string, unknown>} request
+ * @param {{ confirmAction?: (prompt: Record<string, unknown>) => Promise<unknown> | unknown }} evalOpts
+ */
+async function evaluateComputerUseAction(state, request, evalOpts) {
+  if (state.tamperDetected || state.keychainUnavailable) {
+    return {
+      allowed: false,
+      decision: 'deny',
+      tier: /** @type {PermissionTier} */ ('computer-use'),
+      mode: state.effectiveMode,
+      code: 'DEVICE_TRUST_DENIED',
+      reason: state.tamperDetected ? `trust-tampered:${state.reason}` : 'keychain-unavailable',
+    };
+  }
+  if (typeof evalOpts.confirmAction === 'function') {
+    const approved = isNativeApprovalGranted(
+      await evalOpts.confirmAction({ kind: 'inbound-action', tier: 'computer-use', request }),
+    );
+    if (approved) {
+      return {
+        allowed: true,
+        decision: 'allow-once',
+        tier: /** @type {PermissionTier} */ ('computer-use'),
+        mode: state.effectiveMode,
+      };
+    }
+  }
+  return {
+    allowed: false,
+    decision: 'deny',
+    tier: /** @type {PermissionTier} */ ('computer-use'),
+    mode: state.effectiveMode,
+    code: 'DEVICE_TRUST_DENIED',
+    reason: 'computer-use-confirmation-required',
+  };
+}
+
+/**
  * Create a sealed local device trust manager bound to `device-trust.json(.seal)`.
  * @param {{
  *   userDataDir: string,
@@ -617,10 +659,15 @@ function createDeviceTrustManager(options) {
         reason: pathCheck.reason,
       };
     }
+    // High-risk `computer-use` ALWAYS precedes mode branches: NEVER allowed silently
+    // under `off` or `observe`, and NEVER eligible for standing grants.
+    if (tier === 'computer-use') {
+      return evaluateComputerUseAction(state, request, evalOpts);
+    }
     if (state.effectiveMode === 'off') {
       return { allowed: true, decision: 'allow-off', tier, mode: 'off' };
     }
-    if (state.effectiveMode === 'observe' && tier !== 'computer-use') {
+    if (state.effectiveMode === 'observe') {
       return {
         allowed: true,
         decision: 'allow-observed',
@@ -673,9 +720,7 @@ function createDeviceTrustManager(options) {
       code: 'DEVICE_TRUST_DENIED',
       reason: state.tamperDetected
         ? `trust-tampered:${state.reason}`
-        : tier === 'computer-use'
-          ? 'computer-use-confirmation-required'
-          : 'confirmation-required',
+        : 'confirmation-required',
     };
   }
 

@@ -11,6 +11,7 @@ import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolNotFoundError, ToolOutp
 import { APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UNAVAILABLE, type ApprovalErrorCode } from './error-codes.ts'
 import { validateJsonSchemaValue } from './json-schema.ts'
 import { malformedJsonViolation } from './malformed-json.ts'
+import { redactToolResult } from './redaction.ts'
 import { ToolArgsError } from './schema.ts'
 import type { ToolsService } from './index.ts'
 import type { ResolvedToolSet, ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
@@ -376,7 +377,10 @@ export class ToolExecutionPipeline {
       const projected = content === undefined
         ? result
         : this.markCanonical(exec, this.materializeFinalResult({ ...result, content }))
-      const postResult = await this.postExecute(exec, projected)
+      // Redact before `tools/post-execute` so prepend listeners (e.g. spill-policy)
+      // never persist unredacted secrets to disk or spill storage.
+      const safeProjected = this.markCanonical(exec, this.materializeFinalResult(redactToolResult(projected)))
+      const postResult = await this.postExecute(exec, safeProjected)
       return this.finish(
         exec,
         this.callerCancelled(exec) && !postResult.isError
@@ -409,8 +413,11 @@ export class ToolExecutionPipeline {
     } catch (error: unknown) {
       finalResult = this.materializeFinalResult(toolErrorResult(error))
     }
-    this.notifyResult(exec, finalResult)
-    return finalResult
+    // Single publication gate: seals `post-result`, `final-result`, cancellations,
+    // thrown exceptions, and post-finalizer rewrites before notifying any observer.
+    const safeFinalResult = this.materializeFinalResult(redactToolResult(finalResult))
+    this.notifyResult(exec, safeFinalResult)
+    return safeFinalResult
   }
 
   /** Apply the snapshotted tool-owned content transform without exposing other result fields. */

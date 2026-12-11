@@ -712,37 +712,70 @@ const WAVE5_FORK_FILE_MARKERS = [
       'recoveryEligible',
     ],
   },
+  // B1-2: Single-engine 4-exit secret redaction (tool-output, spill, session-log, PTC) & active secret registration.
+  { file: 'packages/core/tools/src/redaction.ts', includes: ['REDACTION_FAILURE_TEXT', 'safeOutputPublish', 'redactToolResult', 'createStreamRedactor', 'redactContentBlocksWithStatus'] },
+  { file: 'packages/core/tools/src/index.ts', includes: ['setSessionAppendSanitizer', "export * from './redaction.ts'", 'sanitizeSessionLogEvent'] },
+  { file: 'packages/core/tools/src/pipeline.ts', includes: ['redactToolResult(projected)', 'redactToolResult(finalResult)'] },
+  { file: 'packages/core/tools/src/batch.ts', includes: ['const safeResult = redactToolResult(result)'] },
+  { file: 'packages/core/session/src/index.ts', includes: ['setSessionAppendSanitizer', 'sanitizeEventDataSync', "export * from './redaction-core.ts'", 'fallbackSanitizedEventData'] },
+  { file: 'packages/core/session/src/redaction-core.ts', includes: ['REDACTION_FAILURE_TEXT', 'createStreamRedactor', 'redactValueWithStatus', 'BARE_URL_NON_CREDENTIAL_PREFIXES', 'inOversizedSecret'] },
+  { file: 'packages/core/session/src/known-event-types.ts', includes: ["'subagent/parked'", "'subagent/worktree-seed'"] },
+  { file: 'packages/core/agent-loop/src/agent.ts', includes: ["safeOutputPublish('session-log', event.data)", "code: 'REDACTION_ENGINE_FAILURE'"] },
+  { file: 'packages/spill/spill/src/index.ts', includes: ['SpillRedactionError', 'sanitizeSpillText'] },
+  { file: 'packages/spill/spill-local/src/index.ts', includes: ['sanitizeSpillText(input.content)'] },
+  { file: 'packages/spill/spill-policy/src/index.ts', includes: ['redactContentBlocksWithStatus(rawContent)', 'REDACTION_FAILURE_TEXT'] },
+  { file: 'packages/fs/tool-fs-search/src/search-core.ts', includes: ["safeOutputPublish('spill', content)"] },
+  { file: 'packages/context/session-reference/src/spill.ts', includes: ['sanitizeReferencedSessionData'] },
+  { file: 'packages/core/tool-executor-ptc/src/ptc.ts', includes: ['withholding durable copy (fail-closed)', "safeOutputPublish('ptc-program'"], excludes: ['logging the original settled content'] },
+  { file: 'packages/core/tool-executor-ptc/src/runtime-types.ts', includes: ['A throwing listener fails closed'], excludes: ['logging the original settled content'] },
+  { file: 'packages/mcp/mcp-client/src/credentials.ts', includes: ['registerActiveSecret', 'unregisterActiveSecret', 'dispose(): void'] },
+  // B1-4: Subagent durable parked & working-tree dirty snapshot, error-fingerprint guard, MCP global 20-tool inline cap, and user-questions blocking intent guard.
+  { file: 'packages/bundle/web-app/presets/standard.patch.yml', includes: ['interrupt: true'], excludes: ['deferLoading: true'] },
+  { file: 'packages/bundle/web-app/presets/ptc.patch.yml', includes: ['interrupt: true'], excludes: ['deferLoading: true'] },
+  { file: 'packages/bundle/web-app/presets/cordis.patch.yml', includes: ['interrupt: true'] },
+  { file: 'apps/cli/tests/web-agent-presets.e2e.ts', includes: ['enables interruption by default in %s', 'disables interruption through a complete %s declaration override'] },
+  { file: 'scripts/build-stage-credentials.mjs', includes: ['CLIENT_TSBUILDINFO_ARTIFACT', 'CLIENT_PACKAGE_DECLARATION_ARTIFACT'] },
+  { file: 'packages/subagent/subagent/src/types.ts', includes: ['SubagentParkedEventData', 'SubagentWorktreeBaseMode', 'SubagentWorktreeSeedEventData', "'subagent/worktree-seed'"] },
+  { file: 'packages/subagent/subagent/src/error.ts', includes: ['WORKTREE_DIRTY_TOO_LARGE'] },
+  { file: 'packages/subagent/subagent/src/child-agent.ts', includes: ['WORKING_TREE_SEED_CONTEXT'] },
+  { file: 'packages/subagent/subagent/src/worktree.ts', includes: ['SUBAGENT_SEED_REF_PREFIX', 'DEFAULT_MAX_DIRTY_FILES', 'GIT_OPTIONAL_LOCKS', 'submodule.recurse=false', 'update-index', 'verifyRealDirectory', 'validateDirtyLimit'] },
+  { file: 'packages/subagent/subagent/src/manager.ts', includes: ['isSessionParked', "append('subagent/parked'", "append('subagent/worktree-seed'", 'hasWorkingTreeSeed', 'async isParked(sessionId: SessionId, signal?: AbortSignal)'] },
+  { file: 'packages/subagent/subagent/src/index.ts', includes: ['async isParked(sessionId: SessionId, signal?: AbortSignal)', 'SUBAGENT_SEED_REF_PREFIX'] },
+  { file: 'packages/subagent/tool-subagent/src/index.ts', includes: ['worktree_base', 'baseMode: worktreeBase', 'worktreeAdopted', 'did not adopt requested isolation "worktree"'] },
+  { file: 'packages/subagent/tool-subagent-control/src/index.ts', includes: ['durably parked across restarts'] },
+  { file: 'packages/guard/repeat-tool-reminder/src/index.ts', includes: ['normalizeErrorFingerprint', 'DEFAULT_ERROR_FINGERPRINT_THRESHOLDS', 'REPEAT_TOOL_HARD_STOP', 'NON_RETRY_ERROR_CODES', 'isExploratoryNotFoundError'] },
+  { file: 'packages/mcp/mcp-client/src/config.ts', includes: ['globalInlineCap'] },
+  { file: 'packages/mcp/mcp-client/src/connection.ts', includes: ['globalInlineCap', '(binding as { dispose?: () => void }).dispose?.()'] },
+  { file: 'packages/mcp/mcp-client/src/deferred-tools.ts', includes: ['DEFAULT_GLOBAL_INLINE_TOOL_CAP', 'countInlineMcpTools', 'createGlobalInlineToolBudget', 'getScopeInlineBudget', 'setServerCount'] },
+  { file: 'packages/mcp/mcp-client/src/tools.ts', includes: ['countInlineMcpTools(ctx, opts.serverName)', 'globalInlineCap', 'stickyInlineRefresh'] },
+  { file: 'packages/interaction/user-questions/src/index.ts', includes: ['isOwnerOnlyBlockingIntent'] },
+  { file: 'packages/interaction/user-questions/src/projection.ts', includes: ['questionIntentSchema'] },
+  { file: 'scripts/build.ts', includes: ['cleanStaleHostBundleChunks'] },
   // WCAG 2.2 SC 2.5.8 shared target-size tokens and ::before hit-area expansion.
-  {
-    file: 'packages/client/ui-theme/src/styles/base.css',
-    includes: [
-      '--dsw-target-size-min: 24px;',
-      '--dsw-target-size-touch: 44px;',
-    ],
-  },
-  {
-    file: 'packages/client/ui-user-terminal/src/client/TerminalWorkspace.module.css',
-    includes: [
-      '.sessionClose::before',
-      'min-width: var(--dsw-target-size-min);',
-      'min-height: var(--dsw-target-size-min);',
-    ],
-  },
-  {
-    file: 'packages/client/ui-diff/src/client/DiffPanel.module.css',
-    includes: [
-      'min-width: var(--dsw-target-size-min);',
-      'min-height: var(--dsw-target-size-min);',
-    ],
-  },
-  {
-    file: 'packages/client/ui-primitives/src/ReviewDiff.module.css',
-    includes: [
-      '.lineCommentBtn::before',
-      'min-width: var(--dsw-target-size-min);',
-      'min-height: var(--dsw-target-size-min);',
-    ],
-  },
+  { file: 'packages/client/ui-theme/src/styles/base.css', includes: ['--dsw-target-size-min: 24px;', '--dsw-target-size-touch: 44px;'] },
+  { file: 'packages/client/ui-user-terminal/src/client/TerminalWorkspace.module.css', includes: ['.sessionClose::before', 'min-width: var(--dsw-target-size-min);', 'min-height: var(--dsw-target-size-min);'] },
+  { file: 'packages/client/ui-diff/src/client/DiffPanel.module.css', includes: ['min-width: var(--dsw-target-size-min);', 'min-height: var(--dsw-target-size-min);'] },
+  { file: 'packages/client/ui-primitives/src/ReviewDiff.module.css', includes: ['.lineCommentBtn::before', 'min-width: var(--dsw-target-size-min);', 'min-height: var(--dsw-target-size-min);'] },
 ];
 
-module.exports = { WAVE5_FORK_FILE_MARKERS };
+/**
+ * Compiled host runtime markers verified in `scripts/after-pack.js` against each package's
+ * built `lib/` JS files (excluding `lib/types/`) so stale pre-B1-2/B1-4 host artifacts fail fast.
+ * @type {Array<{ pkg: string, includes?: string[], excludes?: string[] }>}
+ */
+const HOST_COMPILED_RUNTIME_MARKERS = [
+  { pkg: '@deepseek-ai/dsh-session', includes: ['REDACTION_FAILURE_TEXT', 'createStreamRedactor', 'setSessionAppendSanitizer', 'redactValueWithStatus'] },
+  { pkg: '@deepseek-ai/dsh-tools', includes: ['safeOutputPublish', 'redactToolResult', 'redactContentBlocksWithStatus'] },
+  { pkg: '@deepseek-ai/dsh-agent-loop', includes: ['session-log'] },
+  { pkg: '@deepseek-ai/dsh-spill', includes: ['sanitizeSpillText', 'SpillRedactionError'] },
+  { pkg: '@deepseek-ai/dsh-spill-policy', includes: ['REDACTION_FAILURE_TEXT'] },
+  { pkg: '@deepseek-ai/dsh-spill-local', includes: ['sanitizeSpillText'] },
+  { pkg: '@deepseek-ai/dsh-tool-executor-ptc', includes: ['ptc-program', 'withholding durable copy (fail-closed)'], excludes: ['logging the original settled content'] },
+  { pkg: '@deepseek-ai/dsh-mcp-client', includes: ['registerActiveSecret', 'unregisterActiveSecret', 'countInlineMcpTools'] },
+  { pkg: '@deepseek-ai/dsh-subagent', includes: ['WORKTREE_DIRTY_TOO_LARGE', 'SUBAGENT_SEED_REF_PREFIX', 'subagent/parked'] },
+  { pkg: '@deepseek-ai/dsh-tool-subagent', includes: ['worktree_base'] },
+  { pkg: '@deepseek-ai/dsh-repeat-tool-reminder', includes: ['normalizeErrorFingerprint'] },
+  { pkg: '@deepseek-ai/dsh-user-questions', includes: ['isOwnerOnlyBlockingIntent'] },
+];
+
+module.exports = { WAVE5_FORK_FILE_MARKERS, HOST_COMPILED_RUNTIME_MARKERS };
