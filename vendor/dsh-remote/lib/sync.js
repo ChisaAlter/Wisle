@@ -58,15 +58,46 @@ function isSameOrInsideDir(rootResolved, candidateResolved) {
   return candidateResolved === rootResolved || isInsideDir(rootResolved, candidateResolved)
 }
 
+const S_IFMT = 0o170000
+const S_IFREG = 0o100000
+const S_IFDIR = 0o040000
+const S_IFLNK = 0o120000
+
 function isRemoteSymlink(attrs) {
   if (!attrs) return false
   if (typeof attrs.isSymbolicLink === 'function' && attrs.isSymbolicLink()) return true
-  if (typeof attrs.mode === 'number' && (attrs.mode & 0o170000) === 0o120000) return true
+  if (typeof attrs.mode === 'number' && (attrs.mode & S_IFMT) === S_IFLNK) return true
   return false
+}
+
+function hasTrustedNonSymlinkMode(attrs) {
+  if (!attrs || typeof attrs.mode !== 'number') return false
+  const type = attrs.mode & S_IFMT
+  return type === S_IFREG || type === S_IFDIR
+}
+
+function hasReusableRegularFileAttrs(attrs) {
+  if (!attrs || isRemoteSymlink(attrs) || attrs.isDirectory?.()) return false
+  if (typeof attrs.mode !== 'number' || (attrs.mode & S_IFMT) !== S_IFREG) return false
+  return Number.isFinite(attrs.size) && Number.isFinite(attrs.mtime)
+}
+
+function isRemoteDir(attrs) {
+  if (!attrs || isRemoteSymlink(attrs)) return false
+  if (typeof attrs.isDirectory === 'function' && attrs.isDirectory()) return true
+  return typeof attrs.mode === 'number' && (attrs.mode & S_IFMT) === S_IFDIR
+}
+
+function isEnoentError(err) {
+  if (!err) return false
+  if (err.code === 'ENOENT' || err.code === 2) return true
+  const msg = typeof err.message === 'string' ? err.message : String(err)
+  return /\bENOENT\b|no such file/i.test(msg)
 }
 
 async function checkRemoteSymlink(sftp, attrs, rp) {
   if (isRemoteSymlink(attrs)) return true
+  if (hasTrustedNonSymlinkMode(attrs)) return false
   if (typeof sftp.lstat !== 'function') return false
   try {
     return isRemoteSymlink(await sftp.lstat(rp))
@@ -164,8 +195,12 @@ export async function syncTree(sftp, remoteDir, localDir, opts = {}) {
     const rel = relPathUnder(remoteDir, rp) || name
     if (isIgnored(rel, false) || await checkRemoteSymlink(sftp, e.attrs, rp)) return
     let r
-    try { r = await sftp.stat(rp) } catch { return }
-    if (isRemoteSymlink(r) || r.isDirectory?.()) return
+    if (hasReusableRegularFileAttrs(e.attrs)) {
+      r = e.attrs
+    } else {
+      try { r = await sftp.stat(rp) } catch { return }
+      if (isRemoteSymlink(r) || r.isDirectory?.()) return
+    }
     seenRemote.add(rel)
     if (maxFileBytes > 0 && r.size > maxFileBytes) { stats.skippedLarge++; return }
     const localStat = lstatOrNull(lp)
@@ -187,9 +222,9 @@ export async function syncTree(sftp, remoteDir, localDir, opts = {}) {
       const lp = path.resolve(lDir, name)
       if (!isInsideDir(resolvedLocalRoot, lp)) continue
       const rp = joinRemotePath(rDir, name)
-      if (await checkRemoteSymlink(sftp, e.attrs, rp)) continue
       const rel = relPathUnder(remoteDir, rp) || name
       if (isIgnored(rel, true)) continue
+      if (await checkRemoteSymlink(sftp, e.attrs, rp)) continue
       if (!prepareSafeLocalDir(resolvedLocalRoot, lDir, lp, dryRun)) continue
       await walk(rp, lp, depth - 1)
       stats.dirs++
@@ -245,6 +280,89 @@ async function uploadAndAlignMtime(sftp, lp, rp, size) {
   return rmt
 }
 
+async function readRemoteDirIndex(sftp, rDir, knownRemoteDirs, knownEmptyRemoteDirs) {
+  if (knownEmptyRemoteDirs.has(rDir)) {
+    return { entries: new Map(), absent: true }
+  }
+  if (typeof sftp.readdir !== 'function') {
+    return { entries: null, absent: false }
+  }
+  try {
+    const list = await sftp.readdir(rDir)
+    knownRemoteDirs.add(rDir)
+    const entries = new Map()
+    for (const re of list || []) {
+      if (!re || typeof re.filename !== 'string') continue
+      entries.set(re.filename, re.attrs || null)
+      if (isRemoteDir(re.attrs)) {
+        knownRemoteDirs.add(joinRemotePath(rDir, re.filename))
+      }
+    }
+    return { entries, absent: false }
+  } catch (err) {
+    if (isEnoentError(err)) {
+      return { entries: new Map(), absent: true }
+    }
+    return { entries: null, absent: false }
+  }
+}
+
+async function ensureRemoteSubdir({ sftp, rp, name, remoteEntries, remoteDirAbsent, knownRemoteDirs, knownEmptyRemoteDirs, dryRun }) {
+  if (knownRemoteDirs.has(rp)) return
+  if (dryRun) {
+    if (remoteDirAbsent || (remoteEntries && !remoteEntries.has(name))) {
+      knownEmptyRemoteDirs.add(rp)
+    }
+    return
+  }
+  try {
+    await sftp.mkdir(rp)
+    knownRemoteDirs.add(rp)
+    knownEmptyRemoteDirs.add(rp)
+  } catch { /* already exists */ }
+}
+
+async function resolveRemoteFileForPush(sftp, rp, name, remoteEntries) {
+  if (remoteEntries) {
+    if (!remoteEntries.has(name)) return null
+    const attrs = remoteEntries.get(name)
+    if (attrs && !isRemoteSymlink(attrs) && Number.isFinite(attrs.size) && Number.isFinite(attrs.mtime)) {
+      return attrs
+    }
+  }
+  try { return await sftp.stat(rp) } catch { return null }
+}
+
+async function pushFileEntry({ sftp, lDir, rDir, remoteDir, e, remoteEntries, maxFiles, maxFileBytes, dryRun, force, state, stats, nextState, seenLocal }) {
+  if (stats.files >= maxFiles) { stats.truncated = true; return }
+  const lp = path.join(lDir, e.name)
+  const rp = joinRemotePath(rDir, e.name)
+  const rel = relPathUnder(remoteDir, rp) || e.name
+  let l
+  try { l = statSync(lp) } catch { return }
+  seenLocal.add(rel)
+  if (maxFileBytes > 0 && l.size > maxFileBytes) { stats.skippedLarge++; return }
+  const r = await resolveRemoteFileForPush(sftp, rp, e.name, remoteEntries)
+  const decision = classifyPushConflict(force, r, state[rel] ? keyOf(state[rel].size, state[rel].mtime) : null, remoteKey(r), localKey(l))
+  if (decision === 'unchanged') { stats.skippedUnchanged++; return }
+  if (decision) {
+    stats.conflicts.push({
+      path: rp,
+      reason: decision === 'both-modified'
+        ? 'both-modified（远端与本地都改过，跳过不覆盖）'
+        : 'remote-modified（远端改过而本地未变；如需覆盖请用 force / 先 rw_sync）',
+    })
+    return
+  }
+  if (dryRun) { stats.files++; stats.pushed.push(rp); return }
+  try {
+    const rmt = await uploadAndAlignMtime(sftp, lp, rp, l.size)
+    stats.files++
+    stats.pushed.push(rp)
+    nextState[rel] = { size: l.size, mtime: rmt }
+  } catch { /* skip unwritable */ }
+}
+
 /** Recursively push local mirror → remote (three-way, ignore-aware). */
 export async function pushTree(sftp, localDir, remoteDir, opts = {}) {
   const {
@@ -258,56 +376,67 @@ export async function pushTree(sftp, localDir, remoteDir, opts = {}) {
   const stats = { files: 0, dirs: 0, skippedUnchanged: 0, skippedLarge: 0, conflicts: [], staleLocal: 0, pushed: [], truncated: false }
   const nextState = { ...state }
   const seenLocal = new Set()
+  const knownRemoteDirs = new Set()
+  const knownEmptyRemoteDirs = new Set()
 
   const walk = async (lDir, rDir) => {
     const entries = readdirSync(lDir, { withFileTypes: true }).filter(
       (e) => e.name !== '.dsh-remote-meta.json' && e.name !== '.dsh-remote-sync-state.json',
     )
+    const dirs = []
+    const files = []
     for (const e of entries) {
-      if (!e.isDirectory()) continue
-      if (stats.files >= maxFiles) break
       const rp = joinRemotePath(rDir, e.name)
       const rel = relPathUnder(remoteDir, rp) || e.name
-      if (isIgnored(rel, true)) continue
-      try { await sftp.mkdir(rp) } catch { /* already exists */ }
+      if (e.isDirectory()) {
+        if (!isIgnored(rel, true)) dirs.push({ e, rp })
+      } else if (!isIgnored(rel, false)) {
+        files.push(e)
+      }
+    }
+    if (dirs.length === 0 && files.length === 0) return
+
+    const { entries: remoteEntries, absent: remoteDirAbsent } = await readRemoteDirIndex(
+      sftp,
+      rDir,
+      knownRemoteDirs,
+      knownEmptyRemoteDirs,
+    )
+
+    for (const { e, rp } of dirs) {
+      if (stats.files >= maxFiles) break
+      await ensureRemoteSubdir({
+        sftp,
+        rp,
+        name: e.name,
+        remoteEntries,
+        remoteDirAbsent,
+        knownRemoteDirs,
+        knownEmptyRemoteDirs,
+        dryRun,
+      })
       stats.dirs++
       await walk(path.join(lDir, e.name), rp)
       if (stats.files >= maxFiles) break
     }
     if (stats.files >= maxFiles) { stats.truncated = true; return }
 
-    const files = entries.filter((e) => !e.isDirectory())
-    await mapLimit(files, 4, async (e) => {
-      if (stats.files >= maxFiles) { stats.truncated = true; return }
-      const lp = path.join(lDir, e.name)
-      const rp = joinRemotePath(rDir, e.name)
-      const rel = relPathUnder(remoteDir, rp) || e.name
-      if (isIgnored(rel, false)) return
-      let l
-      try { l = statSync(lp) } catch { return }
-      seenLocal.add(rel)
-      if (maxFileBytes > 0 && l.size > maxFileBytes) { stats.skippedLarge++; return }
-      let r = null
-      try { r = await sftp.stat(rp) } catch { /* absent → upload */ }
-      const decision = classifyPushConflict(force, r, state[rel] ? keyOf(state[rel].size, state[rel].mtime) : null, remoteKey(r), localKey(l))
-      if (decision === 'unchanged') { stats.skippedUnchanged++; return }
-      if (decision) {
-        stats.conflicts.push({
-          path: rp,
-          reason: decision === 'both-modified'
-            ? 'both-modified（远端与本地都改过，跳过不覆盖）'
-            : 'remote-modified（远端改过而本地未变；如需覆盖请用 force / 先 rw_sync）',
-        })
-        return
-      }
-      if (dryRun) { stats.files++; stats.pushed.push(rp); return }
-      try {
-        const rmt = await uploadAndAlignMtime(sftp, lp, rp, l.size)
-        stats.files++
-        stats.pushed.push(rp)
-        nextState[rel] = { size: l.size, mtime: rmt }
-      } catch { /* skip unwritable */ }
-    })
+    await mapLimit(files, 4, (e) => pushFileEntry({
+      sftp,
+      lDir,
+      rDir,
+      remoteDir,
+      e,
+      remoteEntries,
+      maxFiles,
+      maxFileBytes,
+      dryRun,
+      force,
+      state,
+      stats,
+      nextState,
+      seenLocal,
+    }))
   }
 
   await walk(localDir, remoteDir)
