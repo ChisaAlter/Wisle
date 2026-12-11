@@ -11,6 +11,7 @@ import {
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import {
   mergeWhaleUiStatePatch,
+  recordWhaleUiStateOwner,
   sessionIdFromInstanceId,
   whaleUiSurfaceRegistry,
   type AssistantWhaleUi,
@@ -417,10 +418,15 @@ export function WhaleUiFrame({
         setActionError({ source, error: `${label('whaleUi.actionFailed')} ${messageOf(cause)}` })
       }
     }
+    let stateLoaded = false
     try {
       state.current = current.current.whaleUi.readState(instanceId)
       setHasActiveState(hasActiveWhaleUiState(state.current))
+      stateLoaded = true
     } catch (cause: unknown) { setError(`${label('whaleUi.stateFailed')} ${messageOf(cause)}`) }
+    if (stateLoaded) {
+      try { recordWhaleUiStateOwner(instanceId, sessionId) } catch { /* ignore storage errors on ownership init */ }
+    }
     const unregisterSurface = whaleUiSurfaceRegistry.register(sessionId, {
       instanceId,
       title: '',
@@ -429,8 +435,10 @@ export function WhaleUiFrame({
         const nextState = mergeWhaleUiStatePatch(state.current, patch)
         state.current = nextState
         whaleUiSurfaceRegistry.updateState(sessionId, instanceId, nextState)
-        try { current.current.whaleUi.saveState(instanceId, nextState) }
-        catch (cause: unknown) { setError(`${label('whaleUi.stateFailed')} ${messageOf(cause)}`) }
+        try {
+          current.current.whaleUi.saveState(instanceId, nextState)
+          recordWhaleUiStateOwner(instanceId, sessionId, false)
+        } catch (cause: unknown) { setError(`${label('whaleUi.stateFailed')} ${messageOf(cause)}`) }
         if (ready.current && frame.current !== null && alive.current) {
           setHasActiveState(hasActiveWhaleUiState(nextState))
           post('state-patch', { patch })
@@ -507,8 +515,10 @@ export function WhaleUiFrame({
           state.current = data.state
           setHasActiveState(hasActiveWhaleUiState(data.state))
           whaleUiSurfaceRegistry.updateState(sessionId, instanceId, data.state)
-          try { current.current.whaleUi.saveState(instanceId, data.state) }
-          catch (cause: unknown) { setError(`${label('whaleUi.stateFailed')} ${messageOf(cause)}`) }
+          try {
+            current.current.whaleUi.saveState(instanceId, data.state)
+            recordWhaleUiStateOwner(instanceId, sessionId, false)
+          } catch (cause: unknown) { setError(`${label('whaleUi.stateFailed')} ${messageOf(cause)}`) }
           break
         case 'action': {
           if (typeof data.requestId !== 'string' || data.requestId === '') return

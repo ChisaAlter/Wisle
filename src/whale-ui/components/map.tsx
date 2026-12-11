@@ -1,7 +1,7 @@
 import { t } from "./locale";
 import React, { useEffect, useRef, useState } from "react";
 import { z } from "zod";
-import { reactive, useStateField } from "@whale-ui/react";
+import { reactive, useIsStreaming, useStateField } from "@whale-ui/react";
 import { loadMapEngine, type MapController } from "../genui/client/map-lazy.ts";
 import type { GenuiMap } from "../genui/client/spec.ts";
 import { define, Feedback, Glyph } from "./common";
@@ -118,5 +118,17 @@ function MapView(p: any) {
   const active = markers.find(marker => marker.label === selected.value);
   return <div className="whale-map"><div className="whale-map-canvas" ref={host} style={{ height: Math.max(160, p.height ?? 320) }} role="region" aria-label={t("streetMap")} />{!markers.length && <Feedback>{t("noLocations")}</Feedback>}{error && <Feedback error>{error} <button type="button" className="whale-button" data-variant="ghost" data-size="sm" onClick={() => setRetry(retry + 1)}>{t("retryMap")}</button></Feedback>}{routeError && <Feedback error>{routeError}</Feedback>}{p.route && markers.length >= 2 && !route && !routeError && <Feedback>{t("loadingRoute")}</Feedback>}<div className="whale-map-locations" role="list">{markers.map((marker, i) => <button key={`${marker.label}-${i}`} type="button" className="whale-map-location" data-selected={selected.value === marker.label || undefined} aria-pressed={selected.value === marker.label} onClick={() => { clickMarker(marker); controllerRef.current?.select(marker.label); }}><span className="whale-map-label-pin">{marker.icon ?? i + 1}</span><span>{marker.label}{marker.category && <span className="whale-caption">{marker.category}</span>}</span></button>)}</div>{active && <div className="whale-map-selected"><Glyph name="map-pin" size={16} /><span>{active.label}</span></div>}</div>;
 }
-export const MapComponent = define("Map", { markers: z.array(MapMarker.ref), route: z.boolean().optional(), selected: reactive(z.string()).optional(), height: z.number().optional() }, "MapLibre street map fitted to markers. Optional street route follows marker order; clicking a marker updates the selected binding.", p => <MapView {...p} />);
+function MapGate(p: any) {
+  const streaming = useIsStreaming();
+  if (streaming) {
+    return (
+      <div className="whale-streaming-placeholder" role="status" aria-busy="true" data-whale-streaming-kind="map">
+        <span className="whale-streaming-placeholder-bar" />
+        <span className="whale-streaming-placeholder-bar short" />
+      </div>
+    );
+  }
+  return <MapView {...p} />;
+}
+export const MapComponent = define("Map", { markers: z.array(MapMarker.ref), route: z.boolean().optional(), selected: reactive(z.string()).optional(), height: z.number().optional() }, "MapLibre street map fitted to markers. Optional street route follows marker order; clicking a marker updates the selected binding.", p => <MapGate {...p} />);
 export const mapDefinitions = [MapComponent, MapMarker];

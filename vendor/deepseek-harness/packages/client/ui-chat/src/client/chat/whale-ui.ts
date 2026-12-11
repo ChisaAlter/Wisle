@@ -87,24 +87,163 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+const WHALE_UI_STATE_PREFIX = 'whale-ui:state:v2:'
+const MAX_APPLIED_PATCH_CALL_IDS = 64
+
+interface WhaleUiStateEnvelope {
+  readonly version: 2
+  readonly state: Record<string, unknown>
+  readonly sessionId?: string | undefined
+  readonly updatedAt?: number | undefined
+  readonly appliedPatchCallIds?: readonly string[] | undefined
+}
+
+let lastPersistedTimestamp = 0
+
+function nextPersistedTimestamp(): number {
+  const now = Date.now()
+  lastPersistedTimestamp = now > lastPersistedTimestamp ? now : lastPersistedTimestamp + 1
+  return lastPersistedTimestamp
+}
+
+function getStorage(): Storage | null {
+  return typeof localStorage === 'undefined' ? null : localStorage
+}
+
+function readWhaleUiStateEnvelope(instanceId: string): WhaleUiStateEnvelope | null {
+  const storage = getStorage()
+  if (storage === null) return null
+  const stored = storage.getItem(`${WHALE_UI_STATE_PREFIX}${instanceId}`)
+  if (stored === null) return null
+  const envelope: unknown = JSON.parse(stored)
+  if (!record(envelope) || envelope.version !== 2 || !record(envelope.state)) {
+    throw new Error('Saved Whale UI state has an unsupported format.')
+  }
+  const sessionId = typeof envelope.sessionId === 'string' && envelope.sessionId.length > 0
+    ? envelope.sessionId
+    : undefined
+  const updatedAt = typeof envelope.updatedAt === 'number' && Number.isFinite(envelope.updatedAt)
+    ? envelope.updatedAt
+    : undefined
+  const appliedPatchCallIds = Array.isArray(envelope.appliedPatchCallIds)
+    ? envelope.appliedPatchCallIds
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      .slice(-MAX_APPLIED_PATCH_CALL_IDS)
+    : undefined
+  return {
+    version: 2,
+    state: envelope.state,
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(updatedAt === undefined ? {} : { updatedAt }),
+    ...(appliedPatchCallIds === undefined || appliedPatchCallIds.length === 0 ? {} : { appliedPatchCallIds }),
+  }
+}
+
+function writeWhaleUiStateEnvelope(instanceId: string, envelope: WhaleUiStateEnvelope): void {
+  const storage = getStorage()
+  if (storage === null) return
+  const payload: Record<string, unknown> = { version: 2, state: envelope.state }
+  if (envelope.sessionId !== undefined && envelope.sessionId.length > 0) payload.sessionId = envelope.sessionId
+  if (envelope.updatedAt !== undefined && Number.isFinite(envelope.updatedAt)) payload.updatedAt = envelope.updatedAt
+  if (envelope.appliedPatchCallIds !== undefined && envelope.appliedPatchCallIds.length > 0) {
+    payload.appliedPatchCallIds = envelope.appliedPatchCallIds.slice(-MAX_APPLIED_PATCH_CALL_IDS)
+  }
+  storage.setItem(`${WHALE_UI_STATE_PREFIX}${instanceId}`, JSON.stringify(payload))
+}
+
+function appendAppliedPatchCallId(existing: readonly string[] | undefined, callId: string): readonly string[] {
+  if (existing !== undefined && existing.includes(callId)) return existing
+  const next = existing === undefined ? [callId] : [...existing, callId]
+  return next.length > MAX_APPLIED_PATCH_CALL_IDS ? next.slice(-MAX_APPLIED_PATCH_CALL_IDS) : next
+}
+
+interface PersistedSurfaceRecord {
+  readonly instanceId: string
+  readonly envelope: WhaleUiStateEnvelope
+}
+
+function listPersistedSessionSurfaces(sessionId: string): PersistedSurfaceRecord[] {
+  const storage = getStorage()
+  if (storage === null) return []
+  const matches: PersistedSurfaceRecord[] = []
+  for (let index = 0; index < storage.length; index++) {
+    const key = storage.key(index)
+    if (key === null || !key.startsWith(WHALE_UI_STATE_PREFIX)) continue
+    const instanceId = key.slice(WHALE_UI_STATE_PREFIX.length)
+    try {
+      const envelope = readWhaleUiStateEnvelope(instanceId)
+      if (envelope !== null && envelope.sessionId === sessionId) {
+        matches.push({ instanceId, envelope })
+      }
+    } catch { /* ignore unreadable entries during scan */ }
+  }
+  return matches
+}
+
+function findPersistedAppliedPatchTarget(sessionId: string, callId: string): string | null {
+  for (const entry of listPersistedSessionSurfaces(sessionId)) {
+    if (entry.envelope.appliedPatchCallIds?.includes(callId)) return entry.instanceId
+  }
+  return null
+}
+
+function findLatestPersistedSurface(sessionId: string): PersistedSurfaceRecord | null {
+  let latest: PersistedSurfaceRecord | null = null
+  let latestTime = -1
+  for (const entry of listPersistedSessionSurfaces(sessionId)) {
+    const time = entry.envelope.updatedAt ?? 0
+    if (latest === null || time >= latestTime) {
+      latest = entry
+      latestTime = time
+    }
+  }
+  return latest
+}
+
+function resolvePersistedPatchTarget(sessionId: string, targetId: string): PersistedSurfaceRecord | null {
+  if (targetId === 'latest') return findLatestPersistedSurface(sessionId)
+  try {
+    const envelope = readWhaleUiStateEnvelope(targetId)
+    return envelope !== null && envelope.sessionId === sessionId ? { instanceId: targetId, envelope } : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Read v2 browser-local state.
  * @param instanceId - stable Session, Assistant, block and source-offset identity.
  * @returns the viewer's opaque interaction record, preserving its own state version.
  */
 export function readWhaleUiState(instanceId: string): Record<string, unknown> {
-  const stored = localStorage.getItem(`whale-ui:state:v2:${instanceId}`)
-  if (stored === null) return {}
-  const envelope: unknown = JSON.parse(stored)
-  if (!record(envelope) || envelope.version !== 2 || !record(envelope.state)) {
-    throw new Error('Saved Whale UI state has an unsupported format.')
-  }
-  return envelope.state
+  return readWhaleUiStateEnvelope(instanceId)?.state ?? {}
 }
 
 /** Persist explicit viewer state synchronously; never persist HTML or application capabilities. */
 export function saveWhaleUiState(instanceId: string, state: Record<string, unknown>): void {
-  localStorage.setItem(`whale-ui:state:v2:${instanceId}`, JSON.stringify({ version: 2, state }))
+  let existing: WhaleUiStateEnvelope | null = null
+  try { existing = readWhaleUiStateEnvelope(instanceId) } catch { /* replace corrupt entry on explicit save */ }
+  writeWhaleUiStateEnvelope(instanceId, {
+    version: 2,
+    state,
+    ...(existing?.sessionId === undefined ? {} : { sessionId: existing.sessionId }),
+    updatedAt: nextPersistedTimestamp(),
+    ...(existing?.appliedPatchCallIds === undefined ? {} : { appliedPatchCallIds: existing.appliedPatchCallIds }),
+  })
+}
+
+/** Record or refresh the owning Session metadata for one instance without altering viewer state. */
+export function recordWhaleUiStateOwner(instanceId: string, sessionId: string, refreshTimestamp = true): void {
+  if (sessionId.length === 0) return
+  const existing = readWhaleUiStateEnvelope(instanceId)
+  if (!refreshTimestamp && existing !== null && existing.sessionId === sessionId) return
+  writeWhaleUiStateEnvelope(instanceId, {
+    version: 2,
+    state: existing?.state ?? {},
+    sessionId,
+    updatedAt: nextPersistedTimestamp(),
+    ...(existing?.appliedPatchCallIds === undefined ? {} : { appliedPatchCallIds: existing.appliedPatchCallIds }),
+  })
 }
 
 /** Outcome of routing one in-place `state-patch` tool result. */
@@ -233,6 +372,12 @@ class WhaleUiSurfaceRegistry {
     session.surfaces.delete(instanceId)
     session.surfaces.set(instanceId, surface)
     session.latestInstanceId = instanceId
+    try {
+      const existing = readWhaleUiStateEnvelope(instanceId)
+      if (existing !== null && existing.sessionId === sessionId) {
+        writeWhaleUiStateEnvelope(instanceId, { ...existing, updatedAt: nextPersistedTimestamp() })
+      }
+    } catch { /* ignore storage errors on focus touch */ }
   }
 
   getActive(sessionId: string): { readonly instanceId: string; readonly title: string; readonly state: Record<string, unknown> } | undefined {
@@ -251,34 +396,85 @@ class WhaleUiSurfaceRegistry {
     return undefined
   }
 
-  applyStatePatch(sessionId: string, targetId: string, patch: Record<string, unknown>): WhaleUiStatePatchResult {
+  applyStatePatch(
+    sessionId: string,
+    targetId: string,
+    patch: Record<string, unknown>,
+    callId?: string,
+  ): WhaleUiStatePatchResult {
     const patchedKeys = Object.keys(patch)
-    const session = this.sessions.get(sessionId)
-    const resolvedId = targetId === 'latest' ? (session?.latestInstanceId ?? null) : targetId
-    if (resolvedId === null) {
-      return { applied: false, deduplicated: false, targetId: null, patchedKeys: [] }
+    const callKey = callId === undefined ? null : `${sessionId}:${callId}`
+    if (callKey !== null && callId !== undefined) {
+      const existingCall = this.appliedPatchCalls.get(callKey)
+      if (existingCall !== undefined) return { ...existingCall, deduplicated: true }
+      const persistedTargetId = findPersistedAppliedPatchTarget(sessionId, callId)
+      if (persistedTargetId !== null) {
+        const deduped: WhaleUiStatePatchResult = {
+          applied: true,
+          deduplicated: true,
+          targetId: persistedTargetId,
+          patchedKeys,
+        }
+        this.appliedPatchCalls.set(callKey, deduped)
+        return deduped
+      }
     }
-    const surface = session?.surfaces.get(resolvedId)
-    if (surface !== undefined) {
+
+    const session = this.sessions.get(sessionId)
+    const liveId = targetId === 'latest' ? (session?.latestInstanceId ?? null) : targetId
+    const surface = liveId === null ? undefined : session?.surfaces.get(liveId)
+    if (surface !== undefined && liveId !== null) {
       for (const applyPatch of surface.handles.values()) applyPatch(patch)
       surface.state = mergeWhaleUiStatePatch(surface.state, patch)
       if (session !== undefined) {
-        session.surfaces.delete(resolvedId)
-        session.surfaces.set(resolvedId, surface)
-        session.latestInstanceId = resolvedId
+        session.surfaces.delete(liveId)
+        session.surfaces.set(liveId, surface)
+        session.latestInstanceId = liveId
       }
-      return { applied: true, deduplicated: false, targetId: resolvedId, patchedKeys }
-    }
-    if (targetId !== 'latest') {
-      try {
-        const existing = readWhaleUiState(resolvedId)
-        saveWhaleUiState(resolvedId, mergeWhaleUiStatePatch(existing, patch))
-        return { applied: true, deduplicated: false, targetId: resolvedId, patchedKeys }
-      } catch {
-        return { applied: false, deduplicated: false, targetId: resolvedId, patchedKeys: [] }
+      if (callId !== undefined) {
+        try {
+          const existing = readWhaleUiStateEnvelope(liveId)
+          writeWhaleUiStateEnvelope(liveId, {
+            version: 2,
+            state: existing?.state ?? surface.state,
+            sessionId: existing?.sessionId ?? sessionId,
+            updatedAt: nextPersistedTimestamp(),
+            appliedPatchCallIds: appendAppliedPatchCallId(existing?.appliedPatchCallIds, callId),
+          })
+        } catch { /* ignore storage errors when persisting patch dedup metadata */ }
       }
+      const result: WhaleUiStatePatchResult = { applied: true, deduplicated: false, targetId: liveId, patchedKeys }
+      if (callKey !== null) this.appliedPatchCalls.set(callKey, result)
+      return result
     }
-    return { applied: false, deduplicated: false, targetId: null, patchedKeys: [] }
+
+    const persisted = resolvePersistedPatchTarget(sessionId, targetId)
+    if (persisted === null) {
+      return { applied: false, deduplicated: false, targetId: targetId === 'latest' ? null : targetId, patchedKeys: [] }
+    }
+    try {
+      const nextState = mergeWhaleUiStatePatch(persisted.envelope.state, patch)
+      const appliedPatchCallIds = callId === undefined
+        ? persisted.envelope.appliedPatchCallIds
+        : appendAppliedPatchCallId(persisted.envelope.appliedPatchCallIds, callId)
+      writeWhaleUiStateEnvelope(persisted.instanceId, {
+        version: 2,
+        state: nextState,
+        sessionId,
+        updatedAt: nextPersistedTimestamp(),
+        ...(appliedPatchCallIds === undefined ? {} : { appliedPatchCallIds }),
+      })
+      const result: WhaleUiStatePatchResult = {
+        applied: true,
+        deduplicated: false,
+        targetId: persisted.instanceId,
+        patchedKeys,
+      }
+      if (callKey !== null) this.appliedPatchCalls.set(callKey, result)
+      return result
+    } catch {
+      return { applied: false, deduplicated: false, targetId: persisted.instanceId, patchedKeys: [] }
+    }
   }
 
   applyStatePatchCall(
@@ -287,12 +483,7 @@ class WhaleUiSurfaceRegistry {
     targetId: string,
     patch: Record<string, unknown>,
   ): WhaleUiStatePatchResult {
-    const key = `${sessionId}:${callId}`
-    const existing = this.appliedPatchCalls.get(key)
-    if (existing !== undefined) return { ...existing, deduplicated: true }
-    const result = this.applyStatePatch(sessionId, targetId, patch)
-    if (result.applied) this.appliedPatchCalls.set(key, result)
-    return result
+    return this.applyStatePatch(sessionId, targetId, patch, callId)
   }
 
   clear(sessionId?: string): void {

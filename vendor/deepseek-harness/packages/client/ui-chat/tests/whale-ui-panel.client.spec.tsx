@@ -183,6 +183,142 @@ describe('Whale UI persisted Tool results', () => {
     expect(replay.container.querySelector('iframe')).toBeNull()
     expect(messages.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'state-patch')).toHaveLength(1)
   })
+
+  it('keeps historical state-patch tool views read-only after restart without overwriting newer user edits', async () => {
+    const h = fixture()
+    const instanceId = 'panel-session:tool:target-call'
+    const targetProps = {
+      ...h.props,
+      callId: 'target-call',
+      seq: 10,
+      metadata: { whaleUi: { version: 1, language: 'whale-ui', program: 'root = Col([Text("Budget")])' } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+    const patchProps = {
+      ...h.props,
+      callId: 'patch-call-persist',
+      seq: 12,
+      metadata: { whaleUi: { version: 1, mode: 'state-patch', targetId: 'latest', statePatch: { $budget: 8800 } } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+
+    const view = render(<WhaleUiToolView {...targetProps} />)
+    await waitFor(() => { expect(view.container.querySelector('iframe')).not.toBeNull() })
+    const frame = view.container.querySelector('iframe')!
+    const messages = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' },
+      }))
+    })
+    messages.mockClear()
+
+    // Apply initial statePatch, then simulate a later user edit saved from the viewer.
+    view.rerender(<>
+      <WhaleUiToolView {...targetProps} />
+      <WhaleUiToolView {...patchProps} />
+    </>)
+    expect(readWhaleUiState(instanceId)).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 8800 },
+    })
+
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: {
+          channel: 'whale-ui',
+          version: 2,
+          instanceId,
+          type: 'state',
+          state: { format: 'whale-ui-state', version: 1, values: { $budget: 15000 } },
+        },
+      }))
+    })
+    expect(readWhaleUiState(instanceId)).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 15000 },
+    })
+
+    // Simulate full app restart: unmount everything and clear in-memory registry/dedup state.
+    view.unmount()
+    whaleUiSurfaceRegistry.clear()
+
+    const reloaded = fixture()
+    const reloadedTargetProps = { ...targetProps, ...reloaded.props } as Parameters<typeof WhaleUiToolView>[0]
+    const reloadedPatchProps = { ...patchProps, ...reloaded.props } as Parameters<typeof WhaleUiToolView>[0]
+    const restoredView = render(<>
+      <WhaleUiToolView {...reloadedTargetProps} />
+      <WhaleUiToolView {...reloadedPatchProps} />
+    </>)
+    await waitFor(() => { expect(restoredView.container.querySelector('iframe')).not.toBeNull() })
+    const restoredFrame = restoredView.container.querySelector('iframe')!
+    const restoredMessages = vi.spyOn(restoredFrame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: restoredFrame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' },
+      }))
+    })
+
+    // Historical callId must stay read-only: newer user state ($budget=15000) is preserved and no state-patch is replayed.
+    expect(readWhaleUiState(instanceId)).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 15000 },
+    })
+    expect(restoredMessages.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'state-patch')).toHaveLength(0)
+    expect(restoredMessages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      state: { format: 'whale-ui-state', version: 1, values: { $budget: 15000 } },
+    })
+    expect(restoredView.container.querySelector('[data-whale-ui-state-patch]')?.getAttribute('data-whale-ui-state-patch')).toBe(instanceId)
+  })
+
+  it('previews streaming render_ui JSON spec payloads and settles to streaming=false without remounting the iframe', async () => {
+    const h = fixture()
+    const partialSpec = '{"title":"Sales","items":[{"type":"text","content":"Streaming'
+    const settledSpec = JSON.stringify({ title: 'Sales', items: [{ type: 'text', content: 'Settled' }] })
+    const streamingProps = {
+      ...h.props,
+      callId: 'spec-stream-call',
+      streaming: true,
+      metadata: { whaleUi: { version: 1, language: 'whale-ui', program: partialSpec } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+    const view = render(<WhaleUiToolView {...streamingProps} />)
+    await waitFor(() => { expect(view.container.querySelector('iframe')).not.toBeNull() })
+    const frame = view.container.querySelector('iframe')!
+    const instanceId = 'panel-session:tool:spec-stream-call'
+    const messages = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' },
+      }))
+    })
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      language: 'whale-ui',
+      program: partialSpec,
+      streaming: true,
+    })
+
+    view.rerender(<WhaleUiToolView
+      {...streamingProps}
+      seq={42}
+      streaming={false}
+      metadata={{ whaleUi: { version: 1, language: 'whale-ui', program: settledSpec } }}
+    />)
+    expect(view.container.querySelector('iframe')).toBe(frame)
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      language: 'whale-ui',
+      program: settledSpec,
+      streaming: false,
+    })
+    expect(h.whaleUiViewer).toHaveBeenCalledOnce()
+  })
 })
 
 describe('Whale UI composer panel', () => {

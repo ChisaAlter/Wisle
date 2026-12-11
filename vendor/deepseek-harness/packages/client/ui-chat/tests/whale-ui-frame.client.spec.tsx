@@ -777,4 +777,64 @@ describe('Whale UI performance optimization guards', () => {
       state: { format: 'whale-ui-state', version: 1, values: { $status: 'updated-offscreen' } },
     }), '*')
   })
+
+  it('enforces session ownership and existence on persisted statePatch fallback without leaking metadata to viewer state', async () => {
+    const h = harness('session-a:tool:budget')
+    const view = render(
+      <WhaleUiFrame
+        {...h.props}
+        instanceId="session-a:tool:budget"
+        streaming={false}
+        whaleUi={{ ...h.props.whaleUi, sessionId: 'session-a' }}
+      />,
+    )
+    const { frame } = await connect(view)
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: {
+          channel: 'whale-ui',
+          version: 2,
+          instanceId: 'session-a:tool:budget',
+          type: 'state',
+          state: { format: 'whale-ui-state', version: 1, values: { $budget: 1000 } },
+        },
+      }))
+    })
+    view.unmount()
+
+    // Persisted envelope tracks session ownership while viewer readWhaleUiState stays pure.
+    const rawEnvelope = JSON.parse(localStorage.getItem('whale-ui:state:v2:session-a:tool:budget') ?? '{}') as Record<string, unknown>
+    expect(rawEnvelope.sessionId).toBe('session-a')
+    expect(readWhaleUiState('session-a:tool:budget')).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 1000 },
+    })
+
+    // Cross-session explicit target and latest must both fail without mutating session-a state.
+    const crossExplicit = whaleUiSurfaceRegistry.applyStatePatch('session-b', 'session-a:tool:budget', { $budget: 9999 })
+    expect(crossExplicit).toEqual({ applied: false, deduplicated: false, targetId: 'session-a:tool:budget', patchedKeys: [] })
+    const crossLatest = whaleUiSurfaceRegistry.applyStatePatch('session-b', 'latest', { $budget: 9999 })
+    expect(crossLatest).toEqual({ applied: false, deduplicated: false, targetId: null, patchedKeys: [] })
+    expect(readWhaleUiState('session-a:tool:budget')).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 1000 },
+    })
+
+    // Nonexistent targetId must fail and must NOT create any storage entry.
+    const missing = whaleUiSurfaceRegistry.applyStatePatch('session-a', 'session-a:tool:missing', { $budget: 500 })
+    expect(missing).toEqual({ applied: false, deduplicated: false, targetId: 'session-a:tool:missing', patchedKeys: [] })
+    expect(localStorage.getItem('whale-ui:state:v2:session-a:tool:missing')).toBeNull()
+
+    // Same-session persisted fallback resolves both latest and explicit target cleanly.
+    const sameLatest = whaleUiSurfaceRegistry.applyStatePatch('session-a', 'latest', { $region: 'CN' }, 'call-persisted-1')
+    expect(sameLatest).toEqual({ applied: true, deduplicated: false, targetId: 'session-a:tool:budget', patchedKeys: ['$region'] })
+    expect(readWhaleUiState('session-a:tool:budget')).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 1000, $region: 'CN' },
+    })
+  })
 })

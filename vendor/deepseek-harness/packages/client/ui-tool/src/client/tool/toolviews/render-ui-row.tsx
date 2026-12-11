@@ -20,15 +20,31 @@ function isWhaleMetadata(value: unknown): boolean {
   return 'language' in payload && payload.language === 'whale-ui'
     && 'program' in payload && typeof payload.program === 'string'
 }
-function RenderUiRow(props: RenderUiProps) {
+/** Resolve a streaming Whale UI program or serialized JSON spec from PartialArguments. */
+export function streamingRenderUiProgram(args: ToolCallViewProps['block']['args']): string | undefined {
+  const language = args.complete('language') ? args.text('language') : undefined
+  if (language !== undefined && language !== 'whale-ui') return undefined
+  const program = args.text('program')
+  if (program !== undefined && program.trim() !== '') return program
+  const specText = args.text('spec')
+  if (specText !== undefined && specText.trimStart().startsWith('{')) return specText
+  const spec = args.value('spec')
+  if (typeof spec === 'object' && spec !== null && !Array.isArray(spec) && Object.keys(spec).length > 0) {
+    return JSON.stringify(spec)
+  }
+  return undefined
+}
+
+/** Present one streaming or settled render_ui tool call through the Whale UI slot. */
+export function RenderUiRow(props: RenderUiProps) {
   const { getTriggerProps } = props.useContextMenu()
   const { sessionId, resolveFilePath } = props
   const getFileTriggerProps = useCallback((path: string) => getTriggerProps(() => ({
     kind: 'file', value: { sessionId, path: resolveFilePath(path) },
   })), [getTriggerProps, sessionId, resolveFilePath])
   if (props.phase === 'preparing' || props.phase === 'start') {
-    const program = props.block.args.text('program')
-    if (program !== undefined && program.trim() !== '') {
+    const program = streamingRenderUiProgram(props.block.args)
+    if (program !== undefined) {
       return props.renderSlot('tool.call.whale-ui', {
         callId: props.callId,
         streaming: true,
