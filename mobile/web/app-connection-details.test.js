@@ -326,7 +326,7 @@ const contextMod = await import('./app/context.js?v=20261117-app-split');
 const chromeMod = await import('./app/chrome.js?v=20261117-app-split');
 const sessionMod = await import('./chisacode/session.js');
 
-const { renderIceServersSection } = detailsMod;
+const { renderCustomRelayServersSection } = detailsMod;
 const { options, state } = contextMod;
 const { setToast } = chromeMod;
 const { loadCustomIceServers, saveCustomIceServers } = sessionMod;
@@ -353,14 +353,14 @@ after(() => {
   restoreGlobals();
 });
 
-test('renderIceServersSection formats initial custom ICE servers and saves valid STUN/TURN lines', () => {
+test('renderCustomRelayServersSection formats initial custom ICE servers and saves valid STUN/TURN lines', () => {
   saveCustomIceServers([
     { urls: 'stun:stun.cloudflare.com:3478' },
     { urls: 'turn:turn.example.com:3478?transport=tcp', username: 'alice', credential: 'secret' },
   ]);
 
   let refreshCount = 0;
-  renderIceServersSection(() => { refreshCount += 1; });
+  renderCustomRelayServersSection(() => { refreshCount += 1; });
 
   const textarea = findNodes(options, (n) => n.tagName === 'TEXTAREA')[0];
   assert.ok(textarea);
@@ -377,29 +377,29 @@ test('renderIceServersSection formats initial custom ICE servers and saves valid
 
   assert.equal(refreshCount, 1);
   assert.equal(state.toastTone, 'success');
-  assert.equal(state.gitToast, '已保存 2 条 ICE 服务器，下次连接生效');
+  assert.equal(state.gitToast, '已保存 2 条自定义网络服务器，下次连接生效');
   assert.deepEqual(loadCustomIceServers(), [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'turn:relay.example.com:3478', username: 'bob', credential: 'pw123' },
   ]);
 });
 
-test('renderIceServersSection restores defaults when saving empty input and reports errors on invalid lines', () => {
+test('renderCustomRelayServersSection restores defaults when saving empty input and reports errors on invalid lines', () => {
   saveCustomIceServers([{ urls: 'stun:stun.cloudflare.com:3478' }]);
 
   let refreshCount = 0;
-  renderIceServersSection(() => { refreshCount += 1; });
+  renderCustomRelayServersSection(() => { refreshCount += 1; });
 
   const textarea = findNodes(options, (n) => n.tagName === 'TEXTAREA')[0];
   const saveBtn = findNodes(options, (n) => n.tagName === 'BUTTON' && n.textContent === '保存配置')[0];
 
-  // Invalid input shows operationError and does not refresh or overwrite stored config.
+  // Invalid input shows operationError with jargon-free fallback and does not refresh or overwrite stored config.
   textarea.value = 'http://not-stun.example.com:3478';
   saveBtn.click();
 
   assert.equal(refreshCount, 0);
   assert.equal(state.toastTone, 'error');
-  assert.match(state.gitToast, /无效的 STUN\/TURN 地址/);
+  assert.equal(state.gitToast, '服务器地址格式无效，请检查后重试');
   assert.deepEqual(loadCustomIceServers(), [{ urls: 'stun:stun.cloudflare.com:3478' }]);
 
   // Empty input restores defaults.
@@ -408,15 +408,15 @@ test('renderIceServersSection restores defaults when saving empty input and repo
 
   assert.equal(refreshCount, 1);
   assert.equal(state.toastTone, 'success');
-  assert.equal(state.gitToast, '已恢复默认 STUN 服务器，下次连接生效');
+  assert.equal(state.gitToast, '已恢复默认网络服务器，下次连接生效');
   assert.deepEqual(loadCustomIceServers(), []);
 });
 
-test('renderIceServersSection handles 恢复默认 for both success and storage-error paths', () => {
+test('renderCustomRelayServersSection handles 恢复默认 for both success and storage-error paths', () => {
   saveCustomIceServers([{ urls: 'stun:stun.cloudflare.com:3478' }]);
 
   let refreshCount = 0;
-  renderIceServersSection(() => { refreshCount += 1; });
+  renderCustomRelayServersSection(() => { refreshCount += 1; });
 
   const textarea = findNodes(options, (n) => n.tagName === 'TEXTAREA')[0];
   const resetBtn = findNodes(options, (n) => n.tagName === 'BUTTON' && n.textContent === '恢复默认')[0];
@@ -426,7 +426,7 @@ test('renderIceServersSection handles 恢复默认 for both success and storage-
   assert.equal(textarea.value, '');
   assert.equal(refreshCount, 1);
   assert.equal(state.toastTone, 'success');
-  assert.equal(state.gitToast, '已恢复默认 STUN 服务器，下次连接生效');
+  assert.equal(state.gitToast, '已恢复默认网络服务器，下次连接生效');
   assert.deepEqual(loadCustomIceServers(), []);
 
   // Storage failure path on 恢复默认 shows operationError and does not call onRefresh.
@@ -439,7 +439,7 @@ test('renderIceServersSection handles 恢复默认 for both success and storage-
     resetBtn.click();
     assert.equal(refreshCount, 1);
     assert.equal(state.toastTone, 'error');
-    assert.equal(state.gitToast, '无法清除 STUN/TURN 配置');
+    assert.equal(state.gitToast, '无法清除自定义网络服务器配置');
     assert.equal(textarea.value, 'stun:stun.cloudflare.com:3478');
   } finally {
     env.localStorage.removeItem = origRemove;

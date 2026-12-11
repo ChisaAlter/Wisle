@@ -350,3 +350,229 @@ describe('applyCursorFxLayer', () => {
     expect(document.getElementById(CURSOR_FX_LAYER_ID)).toBeNull()
   })
 })
+
+describe('mountFluidCursor resource lifecycle and pause gates', () => {
+  interface MockGlStats {
+    liveTextures: Set<object>
+    liveFramebuffers: Set<object>
+    texAllocSizes: Array<{ width: number; height: number }>
+    drawCalls: number
+    lost: boolean
+  }
+
+  function createMockWebGL2(canvas: HTMLCanvasElement): { gl: WebGL2RenderingContext; stats: MockGlStats } {
+    const stats: MockGlStats = {
+      liveTextures: new Set(),
+      liveFramebuffers: new Set(),
+      texAllocSizes: [],
+      drawCalls: 0,
+      lost: false,
+    }
+    const gl = {
+      TEXTURE_2D: 0x0de1,
+      TEXTURE0: 0x84c0,
+      TEXTURE_MIN_FILTER: 0x2801,
+      TEXTURE_MAG_FILTER: 0x2800,
+      TEXTURE_WRAP_S: 0x2802,
+      TEXTURE_WRAP_T: 0x2803,
+      NEAREST: 0x2600,
+      LINEAR: 0x2601,
+      CLAMP_TO_EDGE: 0x812f,
+      FRAMEBUFFER: 0x8d40,
+      COLOR_ATTACHMENT0: 0x8ce0,
+      FRAMEBUFFER_COMPLETE: 0x8cd5,
+      RGBA: 0x1908,
+      RG: 0x8227,
+      RED: 0x1903,
+      RGBA16F: 0x881a,
+      RG16F: 0x822f,
+      R16F: 0x822d,
+      HALF_FLOAT: 0x140b,
+      VERTEX_SHADER: 0x8b31,
+      FRAGMENT_SHADER: 0x8b30,
+      ARRAY_BUFFER: 0x8892,
+      ELEMENT_ARRAY_BUFFER: 0x8893,
+      STATIC_DRAW: 0x88e4,
+      FLOAT: 0x1406,
+      TRIANGLES: 0x0004,
+      UNSIGNED_SHORT: 0x1403,
+      COLOR_BUFFER_BIT: 0x4000,
+      BLEND: 0x0be2,
+      ONE: 1,
+      ONE_MINUS_SRC_ALPHA: 0x0303,
+      ACTIVE_UNIFORMS: 0x8b86,
+      get drawingBufferWidth() { return canvas.width },
+      get drawingBufferHeight() { return canvas.height },
+      drawBuffers: () => undefined,
+      getExtension: (name: string) => {
+        if (name === 'WEBGL_lose_context') return { loseContext: () => { stats.lost = true } }
+        return {}
+      },
+      createTexture: () => {
+        const tex = { id: stats.texAllocSizes.length }
+        stats.liveTextures.add(tex)
+        return tex
+      },
+      deleteTexture: (tex: object | null) => {
+        if (tex !== null) stats.liveTextures.delete(tex)
+      },
+      createFramebuffer: () => {
+        const fbo = { id: stats.liveFramebuffers.size }
+        stats.liveFramebuffers.add(fbo)
+        return fbo
+      },
+      deleteFramebuffer: (fbo: object | null) => {
+        if (fbo !== null) stats.liveFramebuffers.delete(fbo)
+      },
+      bindTexture: () => undefined,
+      activeTexture: () => undefined,
+      texParameteri: () => undefined,
+      texImage2D: (_t: number, _l: number, _ifmt: number, w: number, h: number) => {
+        stats.texAllocSizes.push({ width: w, height: h })
+      },
+      bindFramebuffer: () => undefined,
+      framebufferTexture2D: () => undefined,
+      checkFramebufferStatus: () => 0x8cd5,
+      createShader: () => ({}),
+      shaderSource: () => undefined,
+      compileShader: () => undefined,
+      createProgram: () => ({}),
+      attachShader: () => undefined,
+      linkProgram: () => undefined,
+      getProgramParameter: () => 0,
+      getActiveUniform: () => null,
+      getUniformLocation: () => null,
+      useProgram: () => undefined,
+      createBuffer: () => ({}),
+      bindBuffer: () => undefined,
+      bufferData: () => undefined,
+      vertexAttribPointer: () => undefined,
+      enableVertexAttribArray: () => undefined,
+      viewport: () => undefined,
+      clear: () => undefined,
+      disable: () => undefined,
+      enable: () => undefined,
+      blendFunc: () => undefined,
+      drawElements: () => { stats.drawCalls += 1 },
+      uniform1i: () => undefined,
+      uniform1f: () => undefined,
+      uniform2f: () => undefined,
+      uniform3f: () => undefined,
+    } as unknown as WebGL2RenderingContext
+    return { gl, stats }
+  }
+
+  beforeEach(() => {
+    rafId = 0
+    rafCallbacks.clear()
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafId += 1
+      rafCallbacks.set(rafId, cb)
+      return rafId
+    })
+    vi.stubGlobal('cancelAnimationFrame', (id: number) => { rafCallbacks.delete(id) })
+  })
+
+  afterEach(() => {
+    document.documentElement.removeAttribute('data-dshd-window-hidden')
+    document.documentElement.removeAttribute('data-dsh-low-power-gpu')
+    delete (globalThis as { dshDesktop?: unknown }).dshDesktop
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('deletes old textures/FBOs across format probes, resizes, and dispose, and caches canvas geometry via ResizeObserver', () => {
+    const callbacks: ResizeObserverCallback[] = []
+    const disconnect = vi.fn()
+    class ResizeObserverStub {
+      constructor(cb: ResizeObserverCallback) { callbacks.push(cb) }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void { disconnect() }
+    }
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub)
+
+    const canvas = document.createElement('canvas')
+    let width = 800
+    let height = 400
+    const readRect = vi.fn(() => ({
+      left: 0, top: 0, right: width, bottom: height, width, height, x: 0, y: 0, toJSON: () => ({}),
+    }))
+    Object.defineProperty(canvas, 'clientWidth', { configurable: true, get: () => width })
+    Object.defineProperty(canvas, 'clientHeight', { configurable: true, get: () => height })
+    vi.spyOn(canvas, 'getBoundingClientRect').mockImplementation(readRect)
+
+    const { gl, stats } = createMockWebGL2(canvas)
+    vi.spyOn(canvas, 'getContext').mockImplementation(((kind: string) => (kind === 'webgl2' ? gl : null)) as never)
+
+    const handle = mountCursorFx(canvas, 'splash', { colors: ['#112233'], speed: 100, size: 100 })
+    // Probe textures/FBOs are immediately deleted; only live sim+dye FBOs (8 total) remain.
+    expect(stats.liveTextures.size).toBe(8)
+    expect(stats.liveFramebuffers.size).toBe(8)
+    // Normal GPU uses DYE_RESOLUTION = 720 (never 1440): 2:1 aspect => 1440x720.
+    expect(stats.texAllocSizes.some(s => s.height === 720 && s.width === 1440)).toBe(true)
+    expect(stats.texAllocSizes.some(s => s.height === 1440)).toBe(false)
+
+    // Repeated pointer moves reuse cached geometry without re-querying layout.
+    expect(readRect).toHaveBeenCalledTimes(1)
+    handle.pointerMove(100, 100)
+    handle.pointerMove(150, 120)
+    handle.pointerMove(200, 140)
+    expect(readRect).toHaveBeenCalledTimes(1)
+
+    // Resizing via ResizeObserver replaces FBOs without leaking live GPU objects.
+    for (const [nextW, nextH] of [[1000, 500], [600, 400], [1200, 600]] as const) {
+      width = nextW
+      height = nextH
+      for (const cb of callbacks) cb([], undefined as never)
+      stepFrames()
+      expect(stats.liveTextures.size).toBe(8)
+      expect(stats.liveFramebuffers.size).toBe(8)
+    }
+
+    handle.dispose()
+    expect(stats.liveTextures.size).toBe(0)
+    expect(stats.liveFramebuffers.size).toBe(0)
+    expect(stats.lost).toBe(true)
+    expect(disconnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('scales down dye resolution and pressure iterations on low-power GPUs and pauses on window-hidden and blur', async () => {
+    document.documentElement.setAttribute('data-dsh-low-power-gpu', '')
+    const canvas = document.createElement('canvas')
+    sizeCanvas(canvas)
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}),
+    })
+    const { gl, stats } = createMockWebGL2(canvas)
+    vi.spyOn(canvas, 'getContext').mockImplementation(((kind: string) => (kind === 'webgl2' ? gl : null)) as never)
+
+    const handle = mountCursorFx(canvas, 'splash', { colors: ['#112233'], speed: 100, size: 100 })
+    // 800x600 aspect 4:3 with LOW_POWER_DYE_RESOLUTION = 512 => 683x512.
+    expect(stats.texAllocSizes.some(s => s.height === 512 && s.width === 683)).toBe(true)
+
+    handle.pointerMove(100, 100)
+    expect(rafCallbacks.size).toBe(1)
+
+    // Blur immediately cancels the loop; focus resumes it within the idle tail.
+    window.dispatchEvent(new Event('blur'))
+    expect(rafCallbacks.size).toBe(0)
+    window.dispatchEvent(new Event('focus'))
+    expect(rafCallbacks.size).toBe(1)
+
+    // html[data-dshd-window-hidden] cancels the loop and removing it resumes.
+    document.documentElement.setAttribute('data-dshd-window-hidden', '')
+    await Promise.resolve()
+    expect(rafCallbacks.size).toBe(0)
+    document.documentElement.removeAttribute('data-dshd-window-hidden')
+    await Promise.resolve()
+    expect(rafCallbacks.size).toBe(1)
+
+    // One stepped frame runs 10 low-power pressure iterations + 7 other passes + 1 splat + 1 display = 20 draws max.
+    stats.drawCalls = 0
+    stepFrames()
+    expect(stats.drawCalls).toBeLessThanOrEqual(20)
+
+    handle.dispose()
+  })
+})

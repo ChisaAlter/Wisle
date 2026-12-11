@@ -9,7 +9,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import {
   createDelegatedApprovalRouter,
   drainAgentAndJobs,
-} from '../../dsh-shared/lib/managed-task-runtime.mjs';
+} from 'dsh-shared/managed-task-runtime';
 import { captureInputs } from './task-inputs.js';
 import { taskLimits } from './task-store.js';
 import { startTaskWorker } from './task-worker.js';

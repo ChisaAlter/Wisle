@@ -164,3 +164,71 @@ test('cleanupDesktopResources stops workspace watcher only when stoppingForQuit 
   await cleanupDesktopResources();
   assert.equal(watchStops, 2, 'quit cleanup must release workspace watcher');
 });
+
+test('cleanupDesktopResources closes platformView on restart and disposes it on quit', async () => {
+  const module = { exports: {} };
+  const stubs = {
+    electron: { app: { exit() {}, on() {} }, dialog: {} },
+    './config': { loadConfig: () => ({}), saveConfig: () => {} },
+    './close-behavior': { hideOnClose: () => false },
+    './window': {
+      getMainWindow: () => null,
+      sendToLauncher: () => {},
+      closeLauncherWindow: () => {},
+      getHarnessWebContents: () => null,
+    },
+    './launcher-gate': {
+      shouldCloseLauncherAfterDesktopStart: () => false,
+      writeLastDesktopStart: () => {},
+      recordLastDesktopStart: () => {},
+      kernelLogTail: () => [],
+    },
+    './data-import': { readImportJournal: () => null, journalIsBlocked: () => false },
+    './import-guard': {},
+    './desktop-reload': { createReloadWithCleanup: () => async () => {} },
+    './task-protection': { createTaskProtection: () => ({}), installTaskProtection: () => {} },
+    './task-control-peer': { createTaskControlPeer: () => ({}) },
+    './closing-overlay': { showClosingOverlay: () => {} },
+    './desktop-live2d': { getLive2dPet: () => null },
+    './desktop-install-control': { stopDesktopInstallControl: async () => {} },
+    '../shared/launcher-bridges': { flushBootLogs: async () => {} },
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'app-lifecycle.js'), 'utf8'), {
+    require: (id) => stubs[id] || {},
+    module,
+    exports: module.exports,
+    __dirname,
+    __filename: path.join(__dirname, 'app-lifecycle.js'),
+    process,
+    console,
+    setTimeout,
+    clearTimeout,
+    Promise,
+  });
+
+  let closed = 0;
+  let disposed = 0;
+  const state = {
+    stoppingForQuit: false,
+    platformView: {
+      close: () => { closed += 1; },
+      dispose: async () => { disposed += 1; },
+    },
+  };
+  const { cleanupDesktopResources } = module.exports.createAppLifecycle({
+    state,
+    dsh: { state: 'idle', snapshot: () => ({ state: 'idle' }), log: () => {} },
+    harness: {},
+    quitApp: () => {},
+    openLauncher: async () => {},
+    confirmTaskStop: async () => true,
+  });
+
+  await cleanupDesktopResources();
+  assert.equal(closed, 1, 'harness restart/reload cleanup must close active platformView');
+  assert.equal(disposed, 0);
+
+  state.stoppingForQuit = true;
+  await cleanupDesktopResources();
+  assert.equal(disposed, 1, 'quit cleanup must dispose platformView');
+});
