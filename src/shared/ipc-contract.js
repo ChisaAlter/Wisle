@@ -60,6 +60,9 @@ const THEME_SURFACES = [
   SURFACES.FILE_PREVIEW, SURFACES.UPDATE_DIALOG, SURFACES.UPDATE_CENTER,
   SURFACES.APPROVAL_POPUP, SURFACES.BG_DESKTOP_PANEL,
 ];
+const LOCALE_SURFACES = [
+  ...ALL_SURFACES, SURFACES.UPDATE_CENTER, SURFACES.MAGPIE_SHELL,
+];
 
 /**
  * @typedef {Object} IpcContractRow
@@ -143,6 +146,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:window-state', kind: 'event',
     roles: [...ALL_SURFACES, SURFACES.UPDATE_CENTER] },
   { channel: 'shell:theme', kind: 'event', roles: THEME_SURFACES },
+  { channel: 'shell:locale', kind: 'event', roles: LOCALE_SURFACES },
   { channel: 'shell:chrome-metrics', kind: 'send', roles: HARNESS_ONLY, authorize: OWNED,
     validate: prependAuth(objectArg) },
   { channel: 'shell:get-render-mode', kind: 'invoke', roles: ALL_SURFACES, validate: noArgs },
