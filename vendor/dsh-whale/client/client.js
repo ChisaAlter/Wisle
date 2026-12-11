@@ -1786,6 +1786,7 @@ var RPC_METHODS = Object.freeze({
   DELETE: "bots.delete",
   ROSTER: "bots.roster",
   AGENT_CHOICES: "bots.agentChoices",
+  WORKER_AGENTS: "bots.workerAgents",
   AVATAR_UPLOAD: "bots.avatar.upload",
   AVATAR_READ: "bots.avatar.read",
   SKILL_PROJECTS_SCAN: "bots.skillProjects.scan",
@@ -2243,6 +2244,21 @@ async function togglePetVoice(enabled) {
       return { ok: false, available: false, enabled: false, state: "unavailable", reason: err.code || "voice_unavailable", message: err.message };
     }
     return { ok: false, available: false, enabled: false, state: "unavailable", reason: "voice_unavailable" };
+  }
+}
+async function listBotWorkerAgents() {
+  try {
+    const res = await callBotRpc(
+      RPC_METHODS2.WORKER_AGENTS,
+      {}
+    );
+    const rows = Array.isArray(res) ? res : Array.isArray(res?.workers) ? res.workers : [];
+    return rows.filter((row) => Boolean(row && typeof row.id === "string" && row.id.trim().length > 0));
+  } catch (err) {
+    if (err instanceof BotRpcError && (err.code === "unknown_method" || err.code === "not_implemented")) {
+      return [];
+    }
+    return [];
   }
 }
 async function listBotProjects() {
@@ -8754,13 +8770,26 @@ function BotAgentSubpage({ bot }) {
   const zh = locale === "zh-CN";
   const models = useBotsState((state) => state.models);
   const ext = bot;
+  const [workerAgents, setWorkerAgents] = (0, import_react10.useState)([]);
   (0, import_react10.useEffect)(() => {
     if (models.length === 0) {
       void botsStore.refreshModels();
     }
   }, [models.length]);
+  (0, import_react10.useEffect)(() => {
+    let active = true;
+    void listBotWorkerAgents().then((list) => {
+      if (active) setWorkerAgents(list);
+    }).catch(() => {
+      if (active) setWorkerAgents([]);
+    });
+    return () => {
+      active = false;
+    };
+  }, [bot.id]);
   const currentModelValue = ext.launch?.provider && ext.launch?.model ? `${ext.launch.provider}/${ext.launch.model}` : ext.launch?.model || ext.model || "";
   const currentEffort = ext.launch?.reasoningEffort || ext.reasoningEffort || "";
+  const currentWorkerAgent = ext.defaultWorkerAgent || "";
   const saveLaunch = async (modelVal, effortVal) => {
     const slash = modelVal.indexOf("/");
     const launch = modelVal ? slash > 0 ? { provider: modelVal.slice(0, slash), model: modelVal.slice(slash + 1), ...effortVal ? { reasoningEffort: effortVal } : {} } : { model: modelVal, ...effortVal ? { reasoningEffort: effortVal } : {} } : { ...effortVal ? { reasoningEffort: effortVal } : {} };
@@ -8771,6 +8800,23 @@ function BotAgentSubpage({ bot }) {
     });
     botsStore.pushToast({ message: zh ? "\u5DF2\u66F4\u65B0\u6A21\u578B\u914D\u7F6E" : "Model settings saved", tone: "success" });
   };
+  const saveDefaultWorker = async (workerVal) => {
+    await botsStore.updateBot(bot.id, {
+      defaultWorkerAgent: workerVal || null
+    });
+    botsStore.pushToast({
+      message: zh ? "\u5DF2\u66F4\u65B0\u9ED8\u8BA4\u7F16\u7801 Worker" : "Default coding worker saved",
+      tone: "success"
+    });
+  };
+  const workerOptions = [
+    { id: "", label: zh ? "Wisle \u5185\u6838\uFF08\u539F\u751F\uFF09" : "Wisle Core (Native)" },
+    ...workerAgents.map((w) => ({
+      id: w.id,
+      label: `${w.name} (ACP)`
+    })),
+    ...currentWorkerAgent && !workerAgents.some((w) => w.id === currentWorkerAgent) ? [{ id: currentWorkerAgent, label: `${currentWorkerAgent} (${zh ? "\u5F53\u524D\u4E0D\u53EF\u7528" : "Unavailable"})` }] : []
+  ];
   const runtimeName = !bot.agent || bot.agent === "deepseek-harness" ? tr("bots.runtime.local", zh ? "Wisle \u5185\u6838" : "Wisle Core") : bot.agent;
   return /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dsh-bots-psection", children: [
     /* @__PURE__ */ (0, import_jsx_runtime9.jsxs)("div", { className: "dsh-bots-pcard", children: [
@@ -8823,6 +8869,26 @@ function BotAgentSubpage({ bot }) {
                 { id: "high", label: zh ? "\u9AD8" : "High" }
               ],
               onChange: (next) => void saveLaunch(currentModelValue, next)
+            }
+          )
+        }
+      ),
+      /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+        SettingsRow,
+        {
+          title: zh ? "\u9ED8\u8BA4\u7F16\u7801 Worker" : "Default coding worker",
+          description: zh ? "\u5728\u9694\u79BB Git worktree \u4E2D\u901A\u8FC7 bot_work_start \u6D3E\u53D1\u7F16\u7801\u4EFB\u52A1" : "Dispatch bot_work_start coding tasks into isolated Git worktrees",
+          control: /* @__PURE__ */ (0, import_jsx_runtime9.jsx)(
+            SettingsSelect,
+            {
+              "aria-label": zh ? "\u9ED8\u8BA4\u7F16\u7801 Worker" : "Default coding worker",
+              variant: "inline",
+              size: "sm",
+              align: "end",
+              fallbackClassName: "dsh-bots-pselect",
+              value: currentWorkerAgent,
+              options: workerOptions,
+              onChange: (next) => void saveDefaultWorker(next)
             }
           )
         }
@@ -14027,7 +14093,8 @@ function readFileAsDataUrl(file) {
   });
 }
 function isMessageAwaitingPlanApproval(msg) {
-  if (msg.plan?.status === "awaiting_approval") return true;
+  const plan = msg.plan ?? msg.planGate;
+  if (plan?.status === "awaiting_approval") return true;
   if (msg.planStatus === "awaiting_approval" || msg.status === "awaiting_approval") return true;
   return (msg.turns ?? []).some((t) => t.status === "awaiting_approval");
 }
@@ -15173,8 +15240,10 @@ function BotGroupRoomView() {
             return /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(HandoffDivider, { text: info.text, tone: info.tone }, msg.id);
           }
           const stoppedMeta = msg.handoffStopped || msg.handoffPaused;
+          const activePlan = msg.plan ?? msg.planGate ?? null;
           const awaitingPlan = isMessageAwaitingPlanApproval(msg);
-          const planSteps = msg.plan?.steps ?? [];
+          const planSteps = activePlan?.steps ?? [];
+          const showPlanCard = awaitingPlan || Boolean(activePlan) && planSteps.length > 0;
           const msgItemChips = extractGroupItemChips(msg);
           const visibleTurns = showQuietWakes ? msg.turns ?? [] : (msg.turns ?? []).filter((t) => !isQuietWakeTurn(t));
           return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-group-msg", children: [
@@ -15199,37 +15268,78 @@ function BotGroupRoomView() {
                 /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: formatRelativeTime(msg.createdAt, now, locale) })
               ] })
             ] }),
-            awaitingPlan && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", "data-dsh-bots-plan-card": msg.id, children: [
-              /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-row", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
-                  /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconShield, { size: 13 }),
-                  /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: zh ? "\u534F\u8C03\u8005\u6267\u884C\u8BA1\u5212 \xB7 \u5F85\u4F60\u6279\u51C6" : "Coordinator plan \xB7 Awaiting approval" })
-                ] }),
-                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-warn", children: "awaiting_approval" })
-              ] }),
-              msg.plan?.summary && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { style: { fontSize: 13, lineHeight: "20px", whiteSpace: "pre-wrap" }, children: msg.plan.summary }),
-              planSteps.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { style: { display: "flex", flexDirection: "column", gap: 4 }, children: planSteps.map((step, sIdx) => /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-timeline-entry", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-row", children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { style: { fontWeight: 600, fontSize: 12 }, children: step.botName || step.botId || `${zh ? "\u6B65\u9AA4" : "Step"} ${sIdx + 1}` }) }),
-                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-muted", children: step.task || step.summary || "" })
-              ] }, `step-${sIdx}`)) }),
-              /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-row", children: [
-                /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u6279\u51C6\u540E\u6309\u5E76\u53D1 \u22643\u3001\u6DF1\u5EA6 \u22646 \u4E0E\u9632\u73AF\u89C4\u5219\u5206\u6D3E\u6267\u884C\u3002" : "Dispatches with max concurrency 3 and loop guards upon approval." }),
-                /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
-                  "button",
-                  {
-                    type: "button",
-                    className: "dsh-bots-pbtn dsh-bots-pbtn-primary",
-                    "data-dsh-bots-approve-plan": msg.id,
-                    disabled: approvingMsgId === msg.id,
-                    onClick: () => void handleApprovePlan(msg.id),
-                    children: [
-                      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconCheck, { size: 12 }),
-                      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: approvingMsgId === msg.id ? zh ? "\u6279\u51C6\u4E2D\u2026" : "Approving\u2026" : zh ? "\u6279\u51C6\u5E76\u6267\u884C\u8BA1\u5212" : "Approve & run plan" })
-                    ]
-                  }
-                )
-              ] })
-            ] }),
+            showPlanCard && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+              "div",
+              {
+                className: `dsh-bots-pcard${awaitingPlan ? " dsh-bots-pcard-warn" : ""}`,
+                "data-dsh-bots-plan-card": msg.id,
+                children: [
+                  /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-row", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconShield, { size: 13 }),
+                      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: awaitingPlan ? zh ? "\u534F\u8C03\u8005\u6267\u884C\u8BA1\u5212 \xB7 \u5F85\u4F60\u6279\u51C6" : "Coordinator Plan \xB7 Awaiting approval" : zh ? "\u534F\u8C03\u8005\u6267\u884C\u8BA1\u5212" : "Coordinator Plan" })
+                    ] }),
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { className: "dsh-bots-row-left", style: { gap: 6 }, children: [
+                      planSteps.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-badge", children: zh ? `${planSteps.length} \u6B65\u9AA4 \xB7 Worktree \u9694\u79BB` : `${planSteps.length} ${planSteps.length === 1 ? "step" : "steps"} \xB7 Worktree isolated` }),
+                      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+                        "span",
+                        {
+                          className: `dsh-bots-badge ${awaitingPlan ? "dsh-bots-badge-warn" : activePlan?.status === "completed" ? "dsh-bots-badge-success" : activePlan?.status === "failed" || activePlan?.status === "rejected" ? "dsh-bots-badge-danger" : "dsh-bots-badge-accent"}`,
+                          children: activePlan?.status || (awaitingPlan ? "awaiting_approval" : "running")
+                        }
+                      )
+                    ] })
+                  ] }),
+                  activePlan?.summary && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { style: { fontSize: 13, lineHeight: "20px", whiteSpace: "pre-wrap" }, children: activePlan.summary }),
+                  planSteps.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { style: { display: "flex", flexDirection: "column", gap: 6 }, children: planSteps.map((step, sIdx) => {
+                    const stepBot = bots.find((b) => b.id === step.botId);
+                    const workerAgentId = step.workerAgent || stepBot?.defaultWorkerAgent || "";
+                    const workerBadgeLabel = step.workerLabel || (workerAgentId || (zh ? "Wisle \u5185\u6838" : "Wisle Core"));
+                    const isAcpWorker = step.workerRuntime === "acp" || Boolean(workerAgentId);
+                    const verifyOutcome = step.verifyStatus ?? (step.verify ? step.verify.ok ? "passed" : "failed" : null);
+                    return /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-timeline-entry", "data-dsh-bots-plan-step": sIdx + 1, children: [
+                      /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-row", children: [
+                        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { className: "dsh-bots-row-left", style: { gap: 6 }, children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-badge", style: { minWidth: 20, justifyContent: "center" }, children: sIdx + 1 }),
+                          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { style: { fontWeight: 600, fontSize: 12 }, children: step.botName || stepBot?.name || step.botId || `${zh ? "\u6B65\u9AA4" : "Step"} ${sIdx + 1}` })
+                        ] }),
+                        /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("span", { className: "dsh-bots-row-left", style: { gap: 4 }, children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(
+                            "span",
+                            {
+                              className: `dsh-bots-badge${isAcpWorker ? " dsh-bots-badge-accent" : ""}`,
+                              "data-dsh-bots-step-runtime": isAcpWorker ? "acp" : "native",
+                              children: workerBadgeLabel
+                            }
+                          ),
+                          verifyOutcome === "passed" && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-success", "data-dsh-bots-step-verify": "passed", children: zh ? "\u6821\u9A8C\u901A\u8FC7" : "Verified" }),
+                          verifyOutcome === "failed" && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-badge dsh-bots-badge-danger", "data-dsh-bots-step-verify": "failed", children: zh ? `\u6821\u9A8C\u5931\u8D25${typeof step.verifyExitCode === "number" ? ` (${step.verifyExitCode})` : ""}` : `Verify failed${typeof step.verifyExitCode === "number" ? ` (${step.verifyExitCode})` : ""}` })
+                        ] })
+                      ] }),
+                      /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { className: "dsh-bots-muted", children: step.task || step.summary || "" }),
+                      step.verifyCmd && /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("div", { style: { marginTop: 4 }, children: /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("code", { className: "dsh-bots-badge", style: { fontFamily: "var(--ds-font-mono, monospace)" }, children: step.verifyCmd }) })
+                    ] }, step.stepId || `step-${sIdx}`);
+                  }) }),
+                  awaitingPlan && /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)("div", { className: "dsh-bots-row", children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { className: "dsh-bots-muted", children: zh ? "\u6279\u51C6\u540E\u6309\u5E76\u53D1 \u22643\u3001\u6DF1\u5EA6 \u22646 \u4E0E\u9632\u73AF\u89C4\u5219\u5206\u6D3E\u6267\u884C\u3002" : "Dispatches with max concurrency 3 and loop guards upon approval." }),
+                    /* @__PURE__ */ (0, import_jsx_runtime17.jsxs)(
+                      "button",
+                      {
+                        type: "button",
+                        className: "dsh-bots-pbtn dsh-bots-pbtn-primary",
+                        "data-dsh-bots-approve-plan": msg.id,
+                        disabled: approvingMsgId === msg.id,
+                        onClick: () => void handleApprovePlan(msg.id),
+                        children: [
+                          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)(IconCheck, { size: 12 }),
+                          /* @__PURE__ */ (0, import_jsx_runtime17.jsx)("span", { children: approvingMsgId === msg.id ? zh ? "\u6279\u51C6\u4E2D\u2026" : "Approving\u2026" : zh ? "\u6279\u51C6\u5E76\u6267\u884C\u8BA1\u5212" : "Approve & Run" })
+                        ]
+                      }
+                    )
+                  ] })
+                ]
+              }
+            ),
             visibleTurns.map((turn, tIdx) => {
               const bot = bots.find((b) => b.id === turn.botId);
               const live = isTurnLive(turn);
