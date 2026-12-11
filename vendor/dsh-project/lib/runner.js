@@ -14,6 +14,7 @@ import {
   coordinatorSectionText, formatDispatchSummary, replyLanguage, workerPrompt,
 } from './runner-prompts.js';
 import { createNonWorktreeRunTracker, loadWorkerHandoffContext } from './runner-handoff.js';
+import { createWorktreeRecovery } from './runner-recovery.js';
 import { createReportDispatcher } from './runner-reports.js';
 import { applyUnifiedSettlement, buildNotRequiredVerification, runTaskVerification } from './settlement.js';
 import { dependencyGate, effectiveTaskRoute, httpError, messageOf, routeChanged, workerIsLive } from './schema.js';
@@ -726,6 +727,19 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     }
   }
 
+  const recoverTaskWorktree = createWorktreeRecovery({
+    ctx,
+    store,
+    getService,
+    taskKey,
+    workerIsLive,
+    inFlightDispatches,
+    resolveCoordinatorAgent,
+    beginDesktopAdmission,
+    tryContinueWorker,
+    spawnFreshWorker,
+  });
+
   function listActiveWork() {
     const seen = new Set();
     const details = [];
@@ -771,6 +785,7 @@ export function createRunner({ ctx, store, memory, worktree, library = null, not
     scheduleReadyTasks,
     stopTask,
     retryTask,
+    recoverTaskWorktree,
     settleWorker,
     listActiveWork,
     dispose,

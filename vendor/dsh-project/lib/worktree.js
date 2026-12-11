@@ -14,11 +14,18 @@ import { promisify } from 'node:util';
 import { withinPath } from 'dsh-shared/path-guard';
 import { PROJECT_ID_RE, TASK_ID_RE, httpError, messageOf } from './schema.js';
 import { isDirectory, pathExists } from './store.js';
+import {
+  INTEGRATION_WORKTREE_DIR,
+  createIntegrationWorktreeHelpers,
+  probeMergeTreeWith,
+} from './worktree-integration.js';
+import { captureWorkspaceBaselineWith } from './worktree-baseline.js';
 
 const execFileAsync = promisify(execFile);
 
 export const WORKTREE_BRANCH_PREFIX = 'project/';
 export const WORKTREE_INCLUDE_FILE = '.worktreeinclude';
+export { INTEGRATION_WORKTREE_DIR };
 const GIT_TIMEOUT_MS = 120_000;
 const GIT_MAX_BUFFER = 8 * 1024 * 1024;
 const MAX_DIFF_BYTES = 512 * 1024;
@@ -273,9 +280,6 @@ function parseMergeTreeConflicts(stdout) {
   const lines = String(stdout || '').split(/\r?\n/);
   /** @type {string[]} */
   const files = [];
-  // Output format of `git merge-tree --write-tree --name-only`:
-  // line 0: <tree-oid>
-  // lines 1..k: conflicted file paths (terminated by an empty line)
   for (let i = 1; i < lines.length; i += 1) {
     const line = lines[i].trim();
     if (!line) break;
@@ -283,6 +287,15 @@ function parseMergeTreeConflicts(stdout) {
     if (files.length >= 20) break;
   }
   return files;
+}
+
+/**
+ * @param {string} mainRoot
+ * @param {string} leftRef
+ * @param {string} rightRef
+ */
+export function probeMergeTree(mainRoot, leftRef, rightRef) {
+  return probeMergeTreeWith(runGit, parseMergeTreeConflicts, mainRoot, leftRef, rightRef);
 }
 
 async function checkWorktreeMergeability(mainRoot, wtPath, branch, changedFiles) {
@@ -416,6 +429,27 @@ export function createWorktreeManager(store) {
     }
   }
 
+  const {
+    integrationBranchOf,
+    integrationWorktreePlan,
+    resolveDependencyStartRef,
+    isTaskBranchUnmerged,
+    getIntegrationStatus,
+    stageTaskBranches,
+    verifyIntegrationWorktree,
+    removeIntegrationWorktree,
+  } = createIntegrationWorktreeHelpers({
+    store,
+    runGit,
+    gitEnv,
+    gitMainRepositoryRoot,
+    syncWorktreeIncludeFiles,
+    cleanupFailedWorktree,
+    deleteBranchIfPresent,
+    parseMergeTreeConflicts,
+    WORKTREE_BRANCH_PREFIX,
+  });
+
   async function createTaskWorktree(project, task) {
     const workspace = typeof project?.workspace === 'string' ? project.workspace.trim() : '';
     if (!workspace) {
@@ -444,7 +478,7 @@ export function createWorktreeManager(store) {
         note: `Worktree isolation is on, but the git repository at ${repoRoot} has no commits yet; the worker ran in the shared workspace.`,
       };
     }
-    const baseCommit = headRev.stdout;
+    const { startRef, baseCommit } = await resolveDependencyStartRef(repoRoot, project, task, headRev.stdout);
     const plan = worktreePlan(project, task);
     const refCheck = await runGit(repoRoot, ['check-ref-format', `refs/heads/${plan.branch}`], { allowFailure: true });
     if (!refCheck.ok) {
@@ -482,7 +516,7 @@ export function createWorktreeManager(store) {
       } else {
         await runGit(repoRoot, [
           '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false',
-          'worktree', 'add', '-b', plan.branch, '--', plan.path, 'HEAD',
+          'worktree', 'add', '-b', plan.branch, '--', plan.path, startRef,
         ]);
       }
       const head = await runGit(plan.path, ['rev-parse', '--abbrev-ref', 'HEAD'], { allowFailure: true });
@@ -550,51 +584,11 @@ export function createWorktreeManager(store) {
   }
 
   /** @param {any} workspace */
-  async function captureWorkspaceBaseline(workspace) {
-    const trimmed = typeof workspace === 'string' ? workspace.trim() : '';
-    if (!trimmed || !(await isDirectory(trimmed))) return null;
-    const repoRoot = await gitRepositoryRoot(trimmed).catch(() => null);
-    if (!repoRoot) return null;
-    const [realRepoRoot, realWorkspace] = await Promise.all([
-      realpath(repoRoot).catch(() => resolve(repoRoot)),
-      realpath(trimmed).catch(() => resolve(trimmed)),
-    ]);
-    const rel = relative(realRepoRoot, realWorkspace).split(sep).join('/');
-    const pathspec = rel && rel !== '.' && !rel.startsWith('..') ? rel : '';
-    const args = ['-c', 'core.quotepath=off', 'status', '--porcelain', '-uall', '-z'];
-    if (pathspec) args.push('--', pathspec);
-    const statusRes = await runGit(repoRoot, args, { allowFailure: true, trim: false });
-    if (!statusRes.ok) return null;
-
-    const prefix = pathspec ? `${pathspec.replace(/\/+$/, '')}/` : '';
-    /** @param {any} rawPath */
-    const toWorkspaceRel = (rawPath) => {
-      let norm = String(rawPath || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
-      if (!norm) return '';
-      if (prefix) {
-        if (norm === pathspec) return '';
-        if (norm.startsWith(prefix)) norm = norm.slice(prefix.length);
-      }
-      return norm;
-    };
-
-    /** @type {Set<string>} */
-    const baseline = new Set();
-    const tokens = statusRes.stdout.split('\0');
-    for (let i = 0; i < tokens.length; i += 1) {
-      const entry = tokens[i];
-      if (!entry || entry.length < 4) continue;
-      const xy = entry.slice(0, 2);
-      const firstPath = toWorkspaceRel(entry.slice(3));
-      if (firstPath) baseline.add(firstPath);
-      if (xy[0] === 'R' || xy[0] === 'C' || xy[1] === 'R' || xy[1] === 'C') {
-        const secondPath = toWorkspaceRel(tokens[i + 1]);
-        if (secondPath) baseline.add(secondPath);
-        i += 1;
-      }
-    }
-    return baseline;
-  }
+  const captureWorkspaceBaseline = (workspace) => captureWorkspaceBaselineWith(workspace, {
+    isDirectory,
+    gitRepositoryRoot,
+    runGit,
+  });
 
   async function getTaskDiff(project, task) {
     const wtPath = typeof task?.worktreePath === 'string' ? task.worktreePath.trim() : '';
@@ -772,16 +766,30 @@ export function createWorktreeManager(store) {
         task.worktreeNote = `Worktree cleanup failed while archiving: ${messageOf(error)}`;
       }
     }
+    try {
+      const intResult = await removeIntegrationWorktree(project);
+      if (intResult && (intResult.removed || intResult.branchDeleted)) {
+        removed.push({ taskId: INTEGRATION_WORKTREE_DIR, ...intResult });
+      }
+    } catch (error) {
+      failed.push({ taskId: INTEGRATION_WORKTREE_DIR, error: messageOf(error) });
+    }
     return { removed, failed };
   }
 
   return {
     worktreePlan,
+    integrationBranchOf,
+    integrationWorktreePlan,
     createTaskWorktree,
     captureWorkspaceBaseline,
     getTaskDiff,
     mergeTaskWorktree,
     cleanupTaskWorktree,
     removeProjectWorktrees,
+    getIntegrationStatus,
+    stageTaskBranches,
+    verifyIntegrationWorktree,
+    isTaskBranchUnmerged,
   };
 }
