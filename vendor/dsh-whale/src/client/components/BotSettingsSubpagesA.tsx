@@ -22,9 +22,11 @@ import {
   callBotRpc,
   getResolvedBotPermissions,
   listBotProjects,
+  listBotWorkerAgents,
   type BotProjectOption,
   type BotRecord,
   type BotResolvedPermissions,
+  type BotWorkerAgentOption,
 } from '../store/rpc';
 import {
   IconAlertTriangle,
@@ -201,6 +203,7 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
   const zh = locale === 'zh-CN';
   const models = useBotsState((state) => state.models);
   const ext = bot as ExtendedBot;
+  const [workerAgents, setWorkerAgents] = useState<BotWorkerAgentOption[]>([]);
 
   useEffect(() => {
     if (models.length === 0) {
@@ -208,10 +211,25 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
     }
   }, [models.length]);
 
+  useEffect(() => {
+    let active = true;
+    void listBotWorkerAgents()
+      .then((list) => {
+        if (active) setWorkerAgents(list);
+      })
+      .catch(() => {
+        if (active) setWorkerAgents([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bot.id]);
+
   const currentModelValue = ext.launch?.provider && ext.launch?.model
     ? `${ext.launch.provider}/${ext.launch.model}`
     : (ext.launch?.model || ext.model || '');
   const currentEffort = ext.launch?.reasoningEffort || ext.reasoningEffort || '';
+  const currentWorkerAgent = ext.defaultWorkerAgent || '';
 
   const saveLaunch = async (modelVal: string, effortVal: string) => {
     const slash = modelVal.indexOf('/');
@@ -227,6 +245,27 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
     } as Partial<BotRecord>);
     botsStore.pushToast({ message: zh ? '已更新模型配置' : 'Model settings saved', tone: 'success' });
   };
+
+  const saveDefaultWorker = async (workerVal: string) => {
+    await botsStore.updateBot(bot.id, {
+      defaultWorkerAgent: workerVal || null,
+    } as Partial<BotRecord>);
+    botsStore.pushToast({
+      message: zh ? '已更新默认编码 Worker' : 'Default coding worker saved',
+      tone: 'success',
+    });
+  };
+
+  const workerOptions = [
+    { id: '', label: zh ? 'Wisle 内核（原生）' : 'Wisle Core (Native)' },
+    ...workerAgents.map((w) => ({
+      id: w.id,
+      label: `${w.name} (ACP)`,
+    })),
+    ...(currentWorkerAgent && !workerAgents.some((w) => w.id === currentWorkerAgent)
+      ? [{ id: currentWorkerAgent, label: `${currentWorkerAgent} (${zh ? '当前不可用' : 'Unavailable'})` }]
+      : []),
+  ];
 
   const runtimeName = !bot.agent || bot.agent === 'deepseek-harness'
     ? tr('bots.runtime.local', zh ? 'Wisle 内核' : 'Wisle Core')
@@ -278,6 +317,24 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
                 { id: 'high', label: zh ? '高' : 'High' },
               ]}
               onChange={(next) => void saveLaunch(currentModelValue, next)}
+            />
+          )}
+        />
+        <SettingsRow
+          title={zh ? '默认编码 Worker' : 'Default coding worker'}
+          description={zh
+            ? '在隔离 Git worktree 中通过 bot_work_start 派发编码任务'
+            : 'Dispatch bot_work_start coding tasks into isolated Git worktrees'}
+          control={(
+            <SettingsSelect
+              aria-label={zh ? '默认编码 Worker' : 'Default coding worker'}
+              variant="inline"
+              size="sm"
+              align="end"
+              fallbackClassName="dsh-bots-pselect"
+              value={currentWorkerAgent}
+              options={workerOptions}
+              onChange={(next) => void saveDefaultWorker(next)}
             />
           )}
         />

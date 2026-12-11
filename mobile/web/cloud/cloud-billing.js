@@ -1,29 +1,9 @@
+import { normalizeSubscriptionSummary } from './cloud-validation.js';
+
+export { normalizeSubscriptionSummary };
+
 /**
- * @typedef {{
- *   subscriptionId: string,
- *   ownerUserId: string,
- *   planId: string,
- *   planName: string,
- *   status: string,
- *   billingCycle: string,
- *   source: string,
- *   includedComputeMinutes: number,
- *   usedComputeMinutes: number,
- *   remainingComputeMinutes: number,
- *   currentPeriodStartMs: number | null,
- *   currentPeriodEndMs: number | null,
- *   activeSandboxes: number,
- *   maxConcurrentSandboxes: number,
- *   allowedMachineSizes: string[],
- *   defaultMachineSize: string | null,
- *   sandboxDiskGb: number,
- *   bundleStorageGb: number,
- *   allowCloudSandbox: boolean,
- *   allowHandoff: boolean,
- *   allowBundleSync: boolean,
- *   maxSyncedCredentials: number,
- *   enforcementEnabled: boolean,
- * }} CloudSubscriptionSummary
+ * @typedef {import('./cloud-validation.js').CloudSubscriptionSummary} CloudSubscriptionSummary
  * @typedef {{
  *   subscription: CloudSubscriptionSummary | null,
  *   redemption: Record<string, any> | null,
@@ -94,60 +74,6 @@ function nullableNumber(raw) {
   if (raw === null || raw === undefined || raw === '') return null;
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
-}
-
-/**
- * @param {string} planId
- * @returns {string}
- */
-function defaultPlanName(planId) {
-  if (planId === 'pro') return 'Pro';
-  if (planId === 'max') return 'Max';
-  return 'Free';
-}
-
-/**
- * Normalize optional subscription summary embedded in `/api/v1/billing/account` or `/api/v1/billing/redeem`.
- * @param {any} raw
- * @returns {CloudSubscriptionSummary | null}
- */
-export function normalizeSubscriptionSummary(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const planId = nonEmptyString(raw.planId, 'free').toLowerCase();
-  const includedComputeMinutes = finiteNumber(raw.includedComputeMinutes, 0);
-  const usedComputeMinutes = finiteNumber(raw.usedComputeMinutes, 0);
-  const defaultRemaining = Math.max(0, includedComputeMinutes - usedComputeMinutes);
-  const allowedMachineSizes = Array.isArray(raw.allowedMachineSizes)
-    ? raw.allowedMachineSizes
-      .map((/** @type {unknown} */ item) => nonEmptyString(item))
-      .filter((/** @type {string} */ item) => Boolean(item))
-    : [];
-  const defaultMachineSize = nonEmptyString(raw.defaultMachineSize) || null;
-  return {
-    subscriptionId: typeof raw.subscriptionId === 'string' ? raw.subscriptionId : '',
-    ownerUserId: typeof raw.ownerUserId === 'string' ? raw.ownerUserId : '',
-    planId,
-    planName: nonEmptyString(raw.planName, defaultPlanName(planId)),
-    status: nonEmptyString(raw.status, 'active'),
-    billingCycle: nonEmptyString(raw.billingCycle, 'monthly'),
-    source: nonEmptyString(raw.source, 'default'),
-    includedComputeMinutes,
-    usedComputeMinutes,
-    remainingComputeMinutes: finiteNumber(raw.remainingComputeMinutes, defaultRemaining),
-    currentPeriodStartMs: nullableNumber(raw.currentPeriodStartMs),
-    currentPeriodEndMs: nullableNumber(raw.currentPeriodEndMs),
-    activeSandboxes: finiteNumber(raw.activeSandboxes, 0),
-    maxConcurrentSandboxes: finiteNumber(raw.maxConcurrentSandboxes, 0),
-    allowedMachineSizes,
-    defaultMachineSize,
-    sandboxDiskGb: finiteNumber(raw.sandboxDiskGb, 0),
-    bundleStorageGb: finiteNumber(raw.bundleStorageGb, 0),
-    allowCloudSandbox: raw.allowCloudSandbox === true,
-    allowHandoff: raw.allowHandoff === true,
-    allowBundleSync: raw.allowBundleSync === true,
-    maxSyncedCredentials: finiteNumber(raw.maxSyncedCredentials, 0),
-    enforcementEnabled: raw.enforcementEnabled === true,
-  };
 }
 
 /**
