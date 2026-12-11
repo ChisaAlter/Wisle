@@ -22,7 +22,7 @@ const path = require('node:path');
  * @typedef {object} RegisterEventsPayload
  * @property {SingleInstanceAppLike} app
  * @property {() => boolean} showForeground
- * @property {(rawUrl: string) => void} onDeepLinkUrl
+ * @property {(rawUrl: string) => boolean} onDeepLinkUrl
  * @property {(argv: string[]) => void} onSecondInstanceArgv
  * @property {(message: string) => void} log
  */
@@ -177,11 +177,15 @@ function bootstrapSingleInstance({
     registerProtocolAndStartupArgv(app, processObj, deepLinks, protocolScheme);
   }
 
-  /** @param {string} rawUrl */
+  /**
+   * @param {string} rawUrl
+   * @returns {boolean}
+   */
   const onDeepLinkUrl = (rawUrl) => {
     if (!launcherPkg && deepLinks && typeof deepLinks.enqueueUrl === 'function') {
-      deepLinks.enqueueUrl(rawUrl);
+      return Boolean(deepLinks.enqueueUrl(rawUrl));
     }
+    return false;
   };
 
   /** @param {string[]} commandLine */
