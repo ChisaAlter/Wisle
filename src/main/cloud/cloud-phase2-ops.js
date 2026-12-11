@@ -8,7 +8,7 @@ const {
   normalizeServerOrigin,
 } = require('./crypto-envelope');
 const { packLocalSessionToBundle, restoreBundleToLocalSession } = require('./portable-bundle');
-const { normalizeSubscriptionSummary } = require('../../shared/cloud-validation.js');
+const { normalizeSubscriptionSummary } = require('../../shared/cloud-validation.mjs');
 
 const EXTERNAL_PROVIDER_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 

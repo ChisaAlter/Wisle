@@ -1,16 +1,21 @@
 // app/navigation.js — split from app.js (#442).
 import { createNavigation, backTarget, stepBackSettingsPane } from '../ui/navigation.js?v=20261115-subagents';
 import { hasOfferFragment } from '../chisacode/session.js';
-// @ts-expect-error cache-busting query string on browser ESM sibling import
-import { getBotsOverlayElement, hasBotsSubView, stepBackBotsView } from './bots-view.js?v=20261117-app-split';
 import { accessChip, approvalInboxBtn, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot } from './context.js?v=20261117-app-split';
-import { renderDialog, renderLightbox } from './dialogs.js?v=20261117-app-split';
-import { updateNewSession } from './new-session.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { closeScan } from './scan.js?v=20261117-app-split';
-import { renderScreen, setDrawerOpen } from './screens.js?v=20261117-app-split';
-import { renderSettings } from './settings.js?v=20261117-app-split';
-import { sheetTrigger } from './sheets.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
+
+const getBotsOverlayElement = (/** @type {any} */ root = undefined) => invoke(AppCommands.BOTS_OVERLAY_ELEMENT, root);
+const hasBotsSubView = (current) => Boolean(invoke(AppCommands.BOTS_HAS_SUBVIEW, current));
+const stepBackBotsView = (/** @type {any} */ current = undefined) => emit(AppEvents.BOTS_STEP_BACK, current);
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
+const updateNewSession = (/** @type {any} */ patch = undefined) => emit(AppEvents.NEW_SESSION_UPDATE, patch);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const closeScan = () => emit(AppEvents.SCAN_CLOSE);
+const renderScreen = () => emit(AppEvents.RENDER_SCREEN);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+const sheetTrigger = () => invoke(AppCommands.SHEETS_TRIGGER);
 
 let navigationQueued = false;
 

@@ -1,13 +1,11 @@
-'use strict';
-
 /**
  * Shared pure validation and normalization helpers for Wisle Cloud linked
- * servers and billing subscriptions (`src/shared/cloud-validation.js`).
+ * servers and billing subscriptions (`src/shared/cloud-validation.mjs`, mirrored
+ * verbatim at `mobile/web/cloud/cloud-validation.js` for the standalone mobile SPA).
  *
- * Keeps an in-place ESM mirror at `mobile/web/cloud/cloud-validation.js`
- * because the mobile SPA deploy only uploads files under `mobile/web/`.
- * Both copies are parity-tested together by
- * `src/main/cloud/cloud-linked-servers.test.js` so they cannot drift.
+ * Zero Node.js built-in imports and zero DOM dependencies so this single ESM
+ * module executes natively in browser ESM (mobile/web SPA) and synchronously
+ * via Node `require()` in the Electron main process.
  */
 
 const OIDC_PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -66,7 +64,7 @@ const VALID_MACHINE_SIZES = new Set(['s_1c2g', 'm_2c4g']);
  * Target adapters map `code`, `reason`, and `details` into `createCloudError`
  * (desktop main process) or localized `CloudGatewayError` (mobile web).
  */
-class CloudValidationError extends Error {
+export class CloudValidationError extends Error {
   /**
    * @param {'VALIDATION_ERROR' | 'INVALID_RESPONSE'} code
    * @param {string} reason
@@ -109,7 +107,7 @@ function hasAsciiControlChar(text) {
  * @param {number} [maxLength]
  * @returns {string}
  */
-function normalizeNonEmptyText(value, fieldName, maxLength = 4096) {
+export function normalizeNonEmptyText(value, fieldName, maxLength = 4096) {
   if (typeof value !== 'string') {
     throw new CloudValidationError(
       'VALIDATION_ERROR',
@@ -163,7 +161,7 @@ function normalizeMultilineSnippet(value, fieldName, maxLength = 8192) {
  * @param {string} host
  * @returns {boolean}
  */
-function isLocalOrPrivateHost(host) {
+export function isLocalOrPrivateHost(host) {
   const clean = host.trim().toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
   if (clean === 'localhost' || clean === '127.0.0.1' || clean === '::1') return true;
   const parts = clean.split('.');
@@ -279,7 +277,7 @@ function assertSafeLinkedOrigin(parsed, trimmed) {
  * @param {unknown} rawOrigin
  * @returns {string}
  */
-function validateLinkedServerOrigin(rawOrigin) {
+export function validateLinkedServerOrigin(rawOrigin) {
   if (typeof rawOrigin !== 'string' || !rawOrigin.trim()) {
     throw new CloudValidationError('VALIDATION_ERROR', 'ORIGIN_EMPTY', 'serverOrigin must be a valid http(s) URL');
   }
@@ -302,7 +300,7 @@ function validateLinkedServerOrigin(rawOrigin) {
  * @param {unknown} value
  * @returns {string}
  */
-function normalizeOidcProviderId(value) {
+export function normalizeOidcProviderId(value) {
   if (value === undefined || value === null || value === '') return 'wisle';
   const clean = normalizeNonEmptyText(value, 'oidcProviderId', 64);
   if (!OIDC_PROVIDER_ID_RE.test(clean)) {
@@ -320,7 +318,7 @@ function normalizeOidcProviderId(value) {
  * @param {unknown} value
  * @returns {number}
  */
-function toFiniteMs(value) {
+export function toFiniteMs(value) {
   const num = Number(value);
   return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : 0;
 }
@@ -329,7 +327,7 @@ function toFiniteMs(value) {
  * @param {unknown} value
  * @returns {number | null}
  */
-function toNullableMs(value) {
+export function toNullableMs(value) {
   if (value === null || value === undefined || value === '') return null;
   const num = Number(value);
   return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : null;
@@ -341,7 +339,7 @@ function toNullableMs(value) {
  * @param {unknown} raw
  * @returns {CloudLinkedServer}
  */
-function normalizeLinkedServerItem(raw) {
+export function normalizeLinkedServerItem(raw) {
   if (!isPlainObject(raw)) {
     throw new CloudValidationError(
       'INVALID_RESPONSE',
@@ -377,7 +375,7 @@ function normalizeLinkedServerItem(raw) {
  * @param {string} fallbackIssuer
  * @returns {CloudLinkedServerSecretReceipt}
  */
-function parseLinkedServerSecretReceipt(data, fallbackIssuer) {
+export function parseLinkedServerSecretReceipt(data, fallbackIssuer) {
   if (!isPlainObject(data)) {
     throw new CloudValidationError(
       'INVALID_RESPONSE',
@@ -399,7 +397,7 @@ function parseLinkedServerSecretReceipt(data, fallbackIssuer) {
  * @param {unknown} payload
  * @returns {Record<string, unknown>}
  */
-function buildLinkedServerUpdatePayload(payload) {
+export function buildLinkedServerUpdatePayload(payload) {
   if (!isPlainObject(payload)) {
     throw new CloudValidationError(
       'VALIDATION_ERROR',
@@ -473,7 +471,7 @@ function normalizeAllowedMachineSizes(raw, planId) {
  * @param {unknown} raw
  * @returns {CloudSubscriptionSummary | null}
  */
-function normalizeSubscriptionSummary(raw) {
+export function normalizeSubscriptionSummary(raw) {
   if (!isPlainObject(raw)) return null;
   const rawPlan = typeof raw.planId === 'string' ? raw.planId.trim().toLowerCase() : 'free';
   const planId = VALID_PLAN_IDS.has(rawPlan) ? rawPlan : 'free';
@@ -516,14 +514,3 @@ function normalizeSubscriptionSummary(raw) {
     enforcementEnabled: raw.enforcementEnabled === true,
   };
 }
-
-module.exports = {
-  CloudValidationError,
-  buildLinkedServerUpdatePayload,
-  normalizeLinkedServerItem,
-  normalizeOidcProviderId,
-  normalizeSubscriptionSummary,
-  parseLinkedServerSecretReceipt,
-  toFiniteMs,
-  validateLinkedServerOrigin,
-};
