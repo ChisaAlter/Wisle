@@ -1,3 +1,9 @@
+import {
+  FORBIDDEN_OPTION_KEY_RE,
+  sanitizeId,
+  deriveUniqueAgentId as sharedDeriveUniqueAgentId,
+} from '../lib/shared-patterns.js';
+
 export const NS = 'dsh-acp-agents';
 export const SETTINGS_SECTION_ID = 'acp-agents';
 export const ACP_PREFIX = 'acp:';
@@ -35,24 +41,11 @@ export function rpcValue(response, fallbackMessage = 'RPC error') {
 }
 
 export function sanitizeAgentId(raw) {
-  return String(raw || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48);
+  return sanitizeId(raw);
 }
 
 export function deriveUniqueAgentId(raw, existingIds, fallbackPrefix = 'custom') {
-  const existing = existingIds instanceof Set ? existingIds : new Set(existingIds || []);
-  const cleanPrefix = sanitizeAgentId(fallbackPrefix) || 'custom';
-  const base = sanitizeAgentId(raw) || `${cleanPrefix}-${Date.now()}`.slice(0, 48);
-  if (!existing.has(base)) return base;
-  for (let suffix = 2; ; suffix += 1) {
-    const suffixText = `-${suffix}`;
-    const candidate = `${base.slice(0, Math.max(1, 48 - suffixText.length)).replace(/-+$/, '') || cleanPrefix}${suffixText}`;
-    if (!existing.has(candidate)) return candidate;
-  }
+  return sharedDeriveUniqueAgentId(raw, existingIds, fallbackPrefix);
 }
 
 export function safeHttpsIconUrl(raw) {
@@ -178,23 +171,13 @@ export function joinArgsText(args) {
 }
 
 export function acpModelReasoning(model, configuredModel = model) {
+  if (!model) return undefined;
   if (model.reasoning !== undefined) return model.reasoning;
   // A preset's defaultEffort is not an advertised ACP capability. Models
   // such as Antigravity's High/Low variants encode effort in the model id.
   const efforts = model.efforts ?? configuredModel?.efforts;
   if (!efforts?.length) return undefined;
-  const preferred = model.defaultEffort ?? configuredModel?.defaultEffort;
-  return {
-    defaultEffort: efforts.some((effort) => effort.id === preferred) ? preferred : efforts[0].id,
-    efforts,
-  };
-}
-
-export function railTabLabel(tab) {
-  if (tab.id === 'builtin') return 'DSH';
-  const ascii = String(tab.label || '').replace(/[^A-Za-z0-9]/g, '');
-  if (ascii) return ascii.slice(0, 2).toUpperCase();
-  return String(tab.label || 'AI').slice(0, 2).toUpperCase();
+  return { efforts };
 }
 
 function normalizeModelIdentity(value) {
@@ -260,16 +243,19 @@ export function shortEffortLabel(choice, defaultShortLabel, totalCount) {
   return SHORT_EFFORT_MAP[key] ?? choice.label;
 }
 
+const REASONING_OPTION_KEY_RE = /effort|thought|thinking/i;
+
 export function editableModelOptions(model) {
-  return (model?.options || []).filter(
-    (option) =>
+  return (model?.options || []).filter((option) => {
+    const keyText = `${option.id} ${option.category || ''}`;
+    return (
       ['boolean', 'select'].includes(option.type)
       && option.id !== 'model'
       && option.category !== 'model'
       && option.role !== 'reasoning'
       && !['thought_level', 'reasoning_effort'].includes(option.category)
-      && !/effort|thought|thinking|mode|permission|approval|sandbox/i.test(
-        `${option.id} ${option.category || ''}`,
-      ),
-  );
+      && !REASONING_OPTION_KEY_RE.test(keyText)
+      && !FORBIDDEN_OPTION_KEY_RE.test(keyText)
+    );
+  });
 }

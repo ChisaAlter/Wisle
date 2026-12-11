@@ -65,44 +65,39 @@ function parseSafeCommandSpec(rawCommand, rawArgs) {
   return { command, args, commandLine };
 }
 
-/**
- * Extract normalized workspace / target / command fields from an RPC request
- * so `deviceTrust.evaluateInboundAction` evaluates consistent attributes.
- * @param {Record<string, any>} request
- * @param {Record<string, any>} params
- * @param {string | null} deviceId
- * @returns {Record<string, any>}
- */
-function buildTrustEvaluationRequest(request, params, deviceId) {
-  const workspacePath = typeof params.workspacePath === 'string'
-    ? params.workspacePath
-    : (typeof params.repoPath === 'string'
-      ? params.repoPath
-      : (typeof params.targetWorktreePath === 'string'
-        ? params.targetWorktreePath
-        : (typeof params.cwd === 'string' ? params.cwd : '')));
-  const targetPath = typeof params.targetPath === 'string'
-    ? params.targetPath
-    : (typeof params.filePath === 'string'
-      ? params.filePath
-      : (typeof params.relativePath === 'string' ? params.relativePath : ''));
-  const argText = Array.isArray(params.args)
-    ? params.args.filter((item) => typeof item === 'string').join(' ')
-    : '';
-  const command = typeof params.command === 'string'
-    ? (argText ? `${params.command} ${argText}` : params.command)
-    : undefined;
+const PACK_PATH_METHODS = new Set(['handoff_release', 'handoff_restore', 'worktree_restore', 'handoff_capture']);
 
+/** @param {unknown[]} values @returns {string} */
+function firstString(...values) {
+  const found = values.find((val) => typeof val === 'string');
+  return typeof found === 'string' ? found : '';
+}
+
+/** @param {unknown} value @returns {string | undefined} */
+function trimmedOptional(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+/** Extract normalized workspace/target/command fields for deviceTrust evaluation. @param {Record<string, any>} request @param {Record<string, any>} params @param {string | null} deviceId @returns {Record<string, any>} */
+function buildTrustEvaluationRequest(request, params, deviceId) {
+  const method = String(request.method || '');
+  const workspacePath = firstString(params.workspacePath, params.repoPath, params.targetWorktreePath, params.worktreePath, params.cwd);
+  const targetPath = firstString(params.targetPath, params.filePath, params.relativePath);
+  const argText = Array.isArray(params.args) ? params.args.filter((item) => typeof item === 'string').join(' ') : '';
+  const command = typeof params.command === 'string' ? (argText ? `${params.command} ${argText}` : params.command) : undefined;
+  const hasPackMethod = PACK_PATH_METHODS.has(method);
   return {
-    method: String(request.method || ''),
+    method,
     permissionTier: request.permissionTier,
     spaceId: request.spaceId,
-    botId: typeof request.botId === 'string' && request.botId.trim() ? request.botId.trim() : 'space-actor',
+    botId: trimmedOptional(request.botId) || 'space-actor',
     deviceId: deviceId || undefined,
     logicalRepoKey: typeof params.logicalRepoKey === 'string' ? params.logicalRepoKey : undefined,
     cwd: workspacePath || undefined,
     relativePath: targetPath || undefined,
     path: typeof params.path === 'string' ? params.path : undefined,
+    packPath: hasPackMethod ? trimmedOptional(params.packPath) : undefined,
+    packOutPath: hasPackMethod ? trimmedOptional(params.packOutPath) : undefined,
     command,
   };
 }

@@ -11,7 +11,6 @@ const {
   USAGE_PANEL_ALIASES,
   withoutUsagePanelAliases,
   ensureDesktopUsagePanel,
-  ensureUsagePanelPlugin,
 } = require('./usage-panel-preset');
 
 function writeSource(dir) {
@@ -38,12 +37,12 @@ function writeSource(dir) {
   return dir;
 }
 
-test('ensureUsagePanelPlugin links the bundled package and writes a desktop overlay', async () => {
+test('ensureDesktopUsagePanel links the bundled package and writes a desktop overlay', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'));
   const source = writeSource(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-panel-src-')));
   try {
     const profileDir = path.join(home, 'profiles', 'web');
-    const result = await ensureUsagePanelPlugin({ sourceDir: source, profileDir });
+    const result = await ensureDesktopUsagePanel({ sourceDir: source, profileDir });
     assert.equal(result.ok, true);
     assert.equal(result.added, true);
     const dest = path.join(profileDir, 'desktop-plugins', 'dsh-usage-panel');
@@ -67,17 +66,14 @@ test('ensureUsagePanelPlugin links the bundled package and writes a desktop over
   }
 });
 
-test('ensureUsagePanelPlugin is the desktop built-in module and strips its aliases from a disable list', () => {
-  // The deprecated alias delegates to the built-in module (wrapper, not a
-  // bare reference — mirrors ensureDshImPlugin → ensureDesktopDshIm).
-  assert.equal(typeof ensureUsagePanelPlugin, 'function');
+test('ensureDesktopUsagePanel is the desktop built-in module and strips its aliases from a disable list', () => {
   assert.equal(typeof ensureDesktopUsagePanel, 'function');
   assert.deepEqual(USAGE_PANEL_ALIASES, ['dsh-usage-panel']);
   assert.deepEqual(withoutUsagePanelAliases(['dsh-usage-panel', 'other-plugin', 'dsh-im']), ['other-plugin', 'dsh-im']);
   assert.deepEqual(withoutUsagePanelAliases([]), []);
 });
 
-test('ensureUsagePanelPlugin migrates the legacy managed block out of the user patch', async () => {
+test('ensureDesktopUsagePanel migrates the legacy managed block out of the user patch', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'));
   const source = writeSource(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-panel-src-')));
   try {
@@ -94,7 +90,7 @@ test('ensureUsagePanelPlugin migrates the legacy managed block out of the user p
       USAGE_PANEL_END,
       '',
     ].join('\n'), 'utf8');
-    const result = await ensureUsagePanelPlugin({ sourceDir: source, profileDir });
+    const result = await ensureDesktopUsagePanel({ sourceDir: source, profileDir });
     assert.equal(result.ok, true);
     const patch = fs.readFileSync(path.join(profileDir, 'cordis.patch.yml'), 'utf8');
     assert.equal(patch.includes(USAGE_PANEL_BEGIN), false);
@@ -107,15 +103,15 @@ test('ensureUsagePanelPlugin migrates the legacy managed block out of the user p
   }
 });
 
-test('ensureUsagePanelPlugin serves runtime edits through the link on later starts', async () => {
+test('ensureDesktopUsagePanel serves runtime edits through the link on later starts', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'));
   const source = writeSource(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-panel-src-')));
   try {
     const profileDir = path.join(home, 'profiles', 'web');
-    const first = await ensureUsagePanelPlugin({ sourceDir: source, profileDir });
+    const first = await ensureDesktopUsagePanel({ sourceDir: source, profileDir });
     const firstOverlay = fs.readFileSync(first.overlayFile, 'utf8');
     fs.writeFileSync(path.join(source, 'lib', 'index.js'), 'export const name = "updated"\n', 'utf8');
-    const again = await ensureUsagePanelPlugin({ sourceDir: source, profileDir });
+    const again = await ensureDesktopUsagePanel({ sourceDir: source, profileDir });
     assert.equal(again.ok, true);
     assert.equal(again.added, false);
     const dest = path.join(profileDir, 'node_modules', 'dsh-usage-panel', 'lib', 'index.js');
@@ -128,7 +124,7 @@ test('ensureUsagePanelPlugin serves runtime edits through the link on later star
   }
 });
 
-test('ensureUsagePanelPlugin does not re-create the profile link on later starts', async () => {
+test('ensureDesktopUsagePanel does not re-create the profile link on later starts', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'));
   const source = writeSource(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-panel-src-')));
   try {
@@ -136,14 +132,14 @@ test('ensureUsagePanelPlugin does not re-create the profile link on later starts
     const srcFile = path.join(source, 'lib', 'client.js');
     const old = new Date(Date.now() - 86_400_000);
     fs.utimesSync(srcFile, old, old);
-    await ensureUsagePanelPlugin({ sourceDir: source, profileDir });
+    await ensureDesktopUsagePanel({ sourceDir: source, profileDir });
     const linked = path.join(profileDir, 'node_modules', 'dsh-usage-panel');
     const firstStat = fs.lstatSync(linked);
     // A second start must not unlink/relink an already-correct junction:
     // a re-link would move the link's ctime and briefly leave a window where
     // the package name does not resolve.
     await new Promise((resolve) => setTimeout(resolve, 20));
-    await ensureUsagePanelPlugin({ sourceDir: source, profileDir });
+    await ensureDesktopUsagePanel({ sourceDir: source, profileDir });
     const secondStat = fs.lstatSync(linked);
     assert.equal(secondStat.ctimeMs, firstStat.ctimeMs, 'unchanged link is not rewritten');
     assert.equal(fs.realpathSync(linked), fs.realpathSync(source));
@@ -188,11 +184,11 @@ test('ensureDesktopUsagePanel always writes the overlay regardless of profile bu
   }
 });
 
-test('ensureUsagePanelPlugin fails closed when the bundled package is missing', async () => {
+test('ensureDesktopUsagePanel fails closed when the bundled package is missing', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'));
   const source = fs.mkdtempSync(path.join(os.tmpdir(), 'usage-panel-missing-'));
   try {
-    const result = await ensureUsagePanelPlugin({
+    const result = await ensureDesktopUsagePanel({
       sourceDir: source,
       profileDir: path.join(home, 'profiles', 'web'),
     });
@@ -204,7 +200,7 @@ test('ensureUsagePanelPlugin fails closed when the bundled package is missing', 
   }
 });
 
-test('ensureUsagePanelPlugin copies bundled node_modules with the package', async () => {
+test('ensureDesktopUsagePanel copies bundled node_modules with the package', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'));
   const source = writeSource(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-panel-src-')));
   try {
@@ -215,7 +211,7 @@ test('ensureUsagePanelPlugin copies bundled node_modules with the package', asyn
     fs.mkdirSync(path.join(source, 'node_modules', 'zod'), { recursive: true });
     fs.writeFileSync(path.join(source, 'node_modules', 'zod', 'package.json'), '{"name":"zod"}\n', 'utf8');
     const profileDir = path.join(home, 'profiles', 'web');
-    const result = await ensureUsagePanelPlugin({ sourceDir: source, profileDir });
+    const result = await ensureDesktopUsagePanel({ sourceDir: source, profileDir });
     assert.equal(result.ok, true);
     // Dependencies resolve through the link into the runtime tree, so the
     // profile needs no copy of node_modules either.
@@ -227,7 +223,7 @@ test('ensureUsagePanelPlugin copies bundled node_modules with the package', asyn
   }
 });
 
-test('ensureUsagePanelPlugin fails closed and strips the insert when zod is missing', async () => {
+test('ensureDesktopUsagePanel fails closed and strips the insert when zod is missing', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'));
   const source = writeSource(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-panel-src-')));
   try {
@@ -248,7 +244,7 @@ test('ensureUsagePanelPlugin fails closed and strips the insert when zod is miss
     const dest = path.join(profileDir, 'desktop-plugins', 'dsh-usage-panel', 'lib');
     fs.mkdirSync(dest, { recursive: true });
     fs.writeFileSync(path.join(dest, 'index.js'), 'export const name = "kept"\n', 'utf8');
-    const result = await ensureUsagePanelPlugin({ sourceDir: source, profileDir });
+    const result = await ensureDesktopUsagePanel({ sourceDir: source, profileDir });
     assert.equal(result.ok, false);
     assert.match(result.error, /missing-source:node_modules:zod/);
     const patch = fs.readFileSync(path.join(profileDir, 'cordis.patch.yml'), 'utf8');
@@ -261,7 +257,7 @@ test('ensureUsagePanelPlugin fails closed and strips the insert when zod is miss
   }
 });
 
-test('ensureUsagePanelPlugin fails closed when a dependency export file is missing', async () => {
+test('ensureDesktopUsagePanel fails closed when a dependency export file is missing', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-home-'));
   const source = writeSource(fs.mkdtempSync(path.join(os.tmpdir(), 'usage-panel-src-')));
   try {
@@ -277,7 +273,7 @@ test('ensureUsagePanelPlugin fails closed when a dependency export file is missi
     })}\n`, 'utf8');
     fs.writeFileSync(path.join(zodDir, 'index.js'), 'export default {}\n', 'utf8');
     const profileDir = path.join(home, 'profiles', 'web');
-    const result = await ensureUsagePanelPlugin({ sourceDir: source, profileDir });
+    const result = await ensureDesktopUsagePanel({ sourceDir: source, profileDir });
     assert.equal(result.ok, false);
     assert.match(result.error, /index\.cjs/);
   } finally {
