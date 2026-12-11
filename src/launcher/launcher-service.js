@@ -23,13 +23,8 @@ const { startupRecoveryGuidance } = require('../shared/launcher-recovery');
 const { createPluginConfigIO, createLauncherPluginService } = require('./launcher-plugin-service');
 
 const STOP_INTERRUPTIBLE_MAINTENANCE_KINDS = new Set([
-  'start',
-  'retry',
-  'restart',
-  'boot-restart',
-  'plugin-recovery',
-  'auto-recovery',
-  'reload-start',
+  'start', 'retry', 'restart', 'boot-restart',
+  'plugin-recovery', 'auto-recovery', 'reload-start',
 ]);
 
 function configLocale(config = loadConfig()) {
