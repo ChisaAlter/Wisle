@@ -22,6 +22,10 @@ internal class NativeDesktopController(
     git: suspend (String, JsonObject) -> JsonElement,
     private val accountConnection: (() -> suspend (String, JsonObject) -> JsonElement)? = null,
     private val onConfigChanged: () -> Unit = {},
+    private val sessionRpc: suspend (String, JsonObject) -> JsonElement = { type, _ -> error("当前连接不支持：$type") },
+    private val sendSessionMessage: (JsonObject) -> Unit = {},
+    private val sendBinaryFrame: (ByteArray) -> Unit = {},
+    private val registerTerminalFrameListener: (((TerminalStreamFrame) -> Unit) -> () -> Unit)? = null,
 ) {
     var state by mutableStateOf(NativeDesktopState())
         private set
@@ -45,6 +49,14 @@ internal class NativeDesktopController(
         private set
     var uncertainInstallRequestId by mutableStateOf("")
         private set
+    var activeTerminalId by mutableStateOf("")
+        private set
+    var terminalOutputText by mutableStateOf("")
+        private set
+    private val terminalBuffers = mutableMapOf<String, TerminalOutputBuffer>()
+    private val terminalSlots = mutableMapOf<String, Int>()
+    private val slotToTerminal = mutableMapOf<Int, String>()
+    private var disposeTerminalFrames: (() -> Unit)? = null
     private val host: suspend (String, JsonObject) -> JsonElement = { method, payload ->
         val identity = currentCoroutineContext()[NativeDesktopOwner]?.identity
         check(identity == null || identity == owner()) { "电脑或会话已切换，请重新打开" }
@@ -64,6 +76,9 @@ internal class NativeDesktopController(
         revision++; loginJob?.cancel(); loginJob = null; login?.close(); login = null; loginAttemptId = ""
         installRequestId = ""; installUncertain = false; uncertainInstallRequestId = ""
         skillHubResults = emptyList(); skillHubSearchedQuery = ""; skillHubError = ""
+        disposeTerminalFrames?.invoke(); disposeTerminalFrames = null
+        terminalBuffers.clear(); terminalSlots.clear(); slotToTerminal.clear()
+        activeTerminalId = ""; terminalOutputText = ""
         state = NativeDesktopState()
     }
     fun open(section: String, initialPath: String = "") {
@@ -109,6 +124,8 @@ internal class NativeDesktopController(
         }
         "settings" -> host("settings.describe", args()).objectValue()
         "account" -> readAccount()
+        "terminal" -> readTerminals()
+        "automation" -> readAutomation()
         else -> error("未知的电脑功能")
     }
     fun refresh() = run {
@@ -451,6 +468,266 @@ internal class NativeDesktopController(
 
     @Deprecated("Use reportNotificationEvent(orderId, \"dismissed\")")
     fun acknowledgeBonus(accountId: String, orderId: String) = reportNotificationEvent(orderId, "dismissed")
+
+    private fun ensureTerminalFrameSubscription() {
+        if (disposeTerminalFrames != null) return
+        val registrar = registerTerminalFrameListener ?: return
+        disposeTerminalFrames = registrar { frame ->
+            val terminalId = slotToTerminal[frame.slot] ?: return@registrar
+            val buf = terminalBuffers.getOrPut(terminalId) { TerminalOutputBuffer() }
+            when (frame.opcode) {
+                TerminalStreamOpcode.OUTPUT -> buf.append(frame.payload)
+                TerminalStreamOpcode.RESTORE -> buf.replaceFromRestore(frame.payload)
+                TerminalStreamOpcode.SNAPSHOT -> buf.replaceFromSnapshotJson(frame.payload)
+            }
+            if (terminalId == activeTerminalId) {
+                scope.launch(Dispatchers.Main.immediate) {
+                    if (terminalId == activeTerminalId) {
+                        terminalOutputText = buf.snapshotText()
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun subscribeTerminalInternal(terminalId: String) {
+        if (terminalId.isBlank()) return
+        ensureTerminalFrameSubscription()
+        val payload = sessionRpc(
+            "subscribe_terminal_request",
+            obj(
+                "terminalId" to terminalId,
+                "restore" to obj("mode" to "visible-snapshot", "scrollbackLines" to 200),
+            ),
+        ).objectValue()
+        val err = payload.string("error")
+        require(err.isBlank()) { err }
+        val slot = payload["slot"].number().toInt()
+        terminalSlots[terminalId] = slot
+        slotToTerminal[slot] = terminalId
+        val buf = terminalBuffers.getOrPut(terminalId) { TerminalOutputBuffer() }
+        if (terminalId == activeTerminalId) {
+            terminalOutputText = buf.snapshotText()
+        }
+    }
+
+    private suspend fun readTerminals(): JsonObject {
+        val root = cwd().trim()
+        require(root.isNotBlank()) { "请先打开包含工作目录的会话" }
+        val result = sessionRpc("list_terminals_request", obj("cwd" to root)).objectValue()
+        val list = result.objects("terminals")
+        if (activeTerminalId.isBlank() || list.none { it.string("id") == activeTerminalId }) {
+            activeTerminalId = list.firstOrNull()?.string("id").orEmpty()
+        }
+        if (activeTerminalId.isNotBlank()) {
+            subscribeTerminalInternal(activeTerminalId)
+        } else {
+            terminalOutputText = ""
+        }
+        return obj("cwd" to root, "terminals" to JsonArray(list))
+    }
+
+    fun selectTerminal(terminalId: String) {
+        if (terminalId.isBlank()) return
+        activeTerminalId = terminalId
+        terminalOutputText = terminalBuffers[terminalId]?.snapshotText().orEmpty()
+        scope.launch(NativeDesktopOwner(owner())) {
+            runCatching { subscribeTerminalInternal(terminalId) }
+                .onFailure { failure -> state = state.copy(error = formatDesktopError(failure)) }
+        }
+    }
+
+    fun createTerminal(name: String = "") = run {
+        val root = cwd().trim()
+        require(root.isNotBlank()) { "请先打开包含工作目录的会话" }
+        val req = if (name.isBlank()) obj("cwd" to root) else obj("cwd" to root, "name" to name.trim())
+        val res = sessionRpc("create_terminal_request", req).objectValue()
+        val err = res.string("error")
+        require(err.isBlank()) { err }
+        val created = res["terminal"].objectValue()
+        val newId = created.string("id")
+        if (newId.isNotBlank()) {
+            activeTerminalId = newId
+            terminalBuffers[newId] = TerminalOutputBuffer()
+            subscribeTerminalInternal(newId)
+        }
+        state.copy(data = readTerminals(), notice = "已新建终端")
+    }
+
+    fun renameTerminal(terminalId: String, title: String) = run {
+        val clean = title.trim()
+        require(clean.isNotBlank()) { "终端名称不能为空" }
+        val res = sessionRpc("terminal.rename.request", obj("terminalId" to terminalId, "title" to clean)).objectValue()
+        if (!res["success"].flag()) error(res.string("error").ifBlank { "重命名终端失败" })
+        state.copy(data = readTerminals(), notice = "终端名称已更新")
+    }
+
+    fun killTerminal(terminalId: String) = run {
+        runCatching { sendSessionMessage(obj("type" to "unsubscribe_terminal_request", "terminalId" to terminalId)) }
+        val res = sessionRpc("kill_terminal_request", obj("terminalId" to terminalId)).objectValue()
+        if (!res["success"].flag()) error("关闭终端失败")
+        terminalSlots.remove(terminalId)?.let { slotToTerminal.remove(it) }
+        terminalBuffers.remove(terminalId)
+        if (activeTerminalId == terminalId) {
+            activeTerminalId = ""
+            terminalOutputText = ""
+        }
+        state.copy(data = readTerminals(), notice = "终端已关闭")
+    }
+
+    fun sendTerminalInput(data: String) {
+        val id = activeTerminalId.takeIf { it.isNotBlank() } ?: return
+        val slot = terminalSlots[id]
+        runCatching {
+            if (slot != null) {
+                sendBinaryFrame(encodeTerminalInputFrame(slot, data))
+            } else {
+                sendSessionMessage(obj("type" to "terminal_input", "terminalId" to id, "message" to obj("type" to "input", "data" to data)))
+            }
+        }.onFailure { failure ->
+            state = state.copy(error = formatDesktopError(failure))
+        }
+    }
+
+    fun resizeTerminal(rows: Int, cols: Int) {
+        val id = activeTerminalId.takeIf { it.isNotBlank() } ?: return
+        val slot = terminalSlots[id] ?: return
+        runCatching {
+            sendBinaryFrame(encodeTerminalResizeFrame(slot, rows, cols))
+        }
+    }
+
+    fun resubscribeActiveTerminal() {
+        val id = activeTerminalId.takeIf { it.isNotBlank() } ?: return
+        disposeTerminalFrames?.invoke()
+        disposeTerminalFrames = null
+        terminalSlots.clear()
+        slotToTerminal.clear()
+        scope.launch(NativeDesktopOwner(owner())) {
+            runCatching { subscribeTerminalInternal(id) }
+        }
+    }
+
+    private suspend fun readAutomation(): JsonObject {
+        val schedules = sessionRpc("schedule/list", obj()).objectValue()
+        val loops = sessionRpc("loop/list", obj()).objectValue()
+        val err = schedules.string("error").ifBlank { loops.string("error") }
+        require(err.isBlank()) { err }
+        return obj(
+            "schedules" to (schedules["schedules"] ?: JsonArray(emptyList())),
+            "loops" to (loops["loops"] ?: JsonArray(emptyList())),
+        )
+    }
+
+    fun inspectSchedule(scheduleId: String) = run {
+        val detail = sessionRpc("schedule/inspect", obj("scheduleId" to scheduleId)).objectValue()
+        val logs = sessionRpc("schedule/logs", obj("scheduleId" to scheduleId)).objectValue()
+        val err = detail.string("error").ifBlank { logs.string("error") }
+        require(err.isBlank()) { err }
+        state.copy(
+            detail = obj(
+                "kind" to "schedule",
+                "schedule" to (detail["schedule"] ?: obj()),
+                "runs" to (logs["runs"] ?: JsonArray(emptyList())),
+            ),
+        )
+    }
+
+    fun pauseSchedule(scheduleId: String) = run {
+        val res = sessionRpc("schedule/pause", obj("scheduleId" to scheduleId)).objectValue()
+        val err = res.string("error"); require(err.isBlank()) { err }
+        state.copy(data = readAutomation(), notice = "已暂停定时任务")
+    }
+
+    fun resumeSchedule(scheduleId: String) = run {
+        val res = sessionRpc("schedule/resume", obj("scheduleId" to scheduleId)).objectValue()
+        val err = res.string("error"); require(err.isBlank()) { err }
+        state.copy(data = readAutomation(), notice = "已恢复定时任务")
+    }
+
+    fun runScheduleOnce(scheduleId: String) = run {
+        val res = sessionRpc("schedule/run-once", obj("scheduleId" to scheduleId)).objectValue()
+        val err = res.string("error"); require(err.isBlank()) { err }
+        state.copy(data = readAutomation(), notice = "已触发定时任务单次运行")
+    }
+
+    fun deleteSchedule(scheduleId: String) = run {
+        val res = sessionRpc("schedule/delete", obj("scheduleId" to scheduleId)).objectValue()
+        val err = res.string("error"); require(err.isBlank()) { err }
+        state.copy(data = readAutomation(), detail = obj(), notice = "已删除定时任务")
+    }
+
+    fun createSchedule(name: String, cadenceInput: String, prompt: String) = run {
+        val cleanPrompt = prompt.trim()
+        require(cleanPrompt.isNotBlank()) { "请输入定时任务提示词" }
+        val root = cwd().trim()
+        require(root.isNotBlank()) { "当前会话没有工作目录" }
+        val cadence = parseAndroidCadence(cadenceInput) ?: error("频率格式无效（示例：15m、1h 或 5 段 Cron）")
+        val payload = buildJsonObject {
+            put("prompt", cleanPrompt)
+            if (name.isNotBlank()) put("name", name.trim())
+            put("cadence", cadence)
+            put("target", obj("type" to "new-agent", "config" to obj("provider" to "claude", "cwd" to root)))
+        }
+        val res = sessionRpc("schedule/create", payload).objectValue()
+        val err = res.string("error"); require(err.isBlank()) { err }
+        state.copy(data = readAutomation(), notice = "已创建定时任务")
+    }
+
+    fun inspectLoop(loopId: String) = run {
+        val detail = sessionRpc("loop/inspect", obj("id" to loopId)).objectValue()
+        val logs = sessionRpc("loop/logs", obj("id" to loopId)).objectValue()
+        val err = detail.string("error").ifBlank { logs.string("error") }
+        require(err.isBlank()) { err }
+        state.copy(
+            detail = obj(
+                "kind" to "loop",
+                "loop" to (detail["loop"] ?: obj()),
+                "entries" to (logs["entries"] ?: JsonArray(emptyList())),
+            ),
+        )
+    }
+
+    fun stopLoop(loopId: String) = run {
+        val res = sessionRpc("loop/stop", obj("id" to loopId)).objectValue()
+        val err = res.string("error"); require(err.isBlank()) { err }
+        state.copy(data = readAutomation(), notice = "已发送停止指令")
+    }
+
+    fun runLoop(name: String, prompt: String) = run {
+        val cleanPrompt = prompt.trim()
+        require(cleanPrompt.isNotBlank()) { "请输入自主循环目标提示词" }
+        val root = cwd().trim()
+        require(root.isNotBlank()) { "当前会话没有工作目录" }
+        val payload = buildJsonObject {
+            put("prompt", cleanPrompt)
+            put("cwd", root)
+            if (name.isNotBlank()) put("name", name.trim())
+        }
+        val res = sessionRpc("loop/run", payload).objectValue()
+        val err = res.string("error"); require(err.isBlank()) { err }
+        state.copy(data = readAutomation(), notice = "已启动自主循环")
+    }
+
+    private fun parseAndroidCadence(raw: String): JsonObject? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val match = Regex("""^(\d+)\s*([smhdSMHD])$""").matchEntire(trimmed)
+        if (match != null) {
+            val amount = match.groupValues[1].toLongOrNull()?.takeIf { it > 0 } ?: return null
+            val mult = when (match.groupValues[2].lowercase()) {
+                "s" -> 1_000L
+                "m" -> 60_000L
+                "h" -> 3_600_000L
+                else -> 86_400_000L
+            }
+            return obj("type" to "every", "everyMs" to amount * mult)
+        }
+        if (trimmed.split(Regex("""\s+""")).size >= 5) {
+            return obj("type" to "cron", "expression" to trimmed)
+        }
+        return null
+    }
 }
 
 internal fun buildUnifiedHunkPatch(path: String, hunk: JsonObject, status: String = ""): String {

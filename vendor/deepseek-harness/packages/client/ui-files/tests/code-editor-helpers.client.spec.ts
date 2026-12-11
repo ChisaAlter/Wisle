@@ -14,6 +14,8 @@ import {
   findAllMatches,
   isHighlightWithinBudget,
   lineNumberAtOffset,
+  replaceAllMatches,
+  replaceMatchRange,
   selectHighlightTier,
   splitLineSpansWithMatches,
 } from '../src/client/codeEditorHelpers.ts'
@@ -244,5 +246,25 @@ describe('findAllMatches and splitLineSpansWithMatches', () => {
 
     const emptyLine = splitLineSpansWithMatches('', 16, undefined, matches, 0, 0)
     expect(emptyLine.segments).toEqual([])
+  })
+
+  it('replaces a single match range and all matches cleanly', () => {
+    expect(replaceMatchRange('foo bar foo', { start: 0, end: 3 }, 'baz')).toEqual({
+      value: 'baz bar foo',
+      selectionStart: 0,
+      selectionEnd: 3,
+    })
+    expect(replaceAllMatches('Foo bar foo FOO', 'foo', 'qux', false)).toEqual({
+      value: 'qux bar qux qux',
+      count: 3,
+    })
+    expect(replaceAllMatches('Foo bar foo FOO', 'foo', 'qux', true)).toEqual({
+      value: 'Foo bar qux FOO',
+      count: 1,
+    })
+    expect(replaceAllMatches('hello', '', 'x', false)).toEqual({
+      value: 'hello',
+      count: 0,
+    })
   })
 })
