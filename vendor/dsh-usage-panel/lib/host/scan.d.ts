@@ -1,3 +1,4 @@
+import type { SessionRecord } from '@deepseek-ai/dsh-session-query';
 import type { Overview } from '../shared/contract.ts';
 import { type SessionAgg } from './aggregate.ts';
 import type { MagpieSource } from './magpie-usage.ts';
@@ -12,5 +13,7 @@ export interface ScanFallbackDeps {
     storeFailed: (ids: string[]) => void;
     /** Optional Magpie gateway ledger (token totals/days/models source). */
     magpie?: MagpieSource | null;
+    /** Optional pre-listed sessions to avoid redundant `sq.listSessions()` calls. */
+    sessions?: readonly SessionRecord[];
 }
 export declare function scanFallback(deps: ScanFallbackDeps, now: number): Promise<Overview>;

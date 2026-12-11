@@ -488,7 +488,7 @@ class DesktopCommandManager {
  * @param {{
  *   app: any,
  *   state: import('./app-shell-state').ShellState,
- *   loadConfig: () => Record<string, any>,
+ *   loadConfig?: () => Record<string, any>,
  *   confirmDialog?: (parentWindow: any, options: Record<string, any>) => Promise<any>,
  *   firstVisibleWindow?: () => any,
  *   presentNativeMessageBox?: (options: Record<string, any>) => Promise<any>,
@@ -498,14 +498,13 @@ class DesktopCommandManager {
 function installDesktopCommandManager({
   app,
   state,
-  loadConfig,
   confirmDialog,
   firstVisibleWindow,
   presentNativeMessageBox,
   ignoreFailure,
 }) {
-  const { resolveDesktopLocale } = require('./desktop-locale');
-  const currentDesktopMessages = () => resolveDesktopLocale(loadConfig().locale === 'en' ? 'en' : 'zh').messages;
+  const { getActiveDesktopLocale } = require('./desktop-locale-state');
+  const currentDesktopMessages = () => getActiveDesktopLocale().messages;
   const supportsCliCommand = process.platform === 'darwin' || process.platform === 'win32';
   const commandManager = new DesktopCommandManager({
     resources: process.resourcesPath,
