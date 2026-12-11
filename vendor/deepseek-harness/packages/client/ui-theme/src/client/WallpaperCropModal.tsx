@@ -49,10 +49,13 @@ export function WallpaperCropModal({
   const [ready, setReady] = useState(false)
   const [aspect, setAspect] = useState(readWindowAspect)
   const session = useRef(0)
+  const cropAbort = useRef<AbortController | null>(null)
   const stopDrag = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     session.current += 1
+    cropAbort.current?.abort()
+    cropAbort.current = null
     stopDrag.current?.()
     stopDrag.current = null
     if (!open) return
@@ -67,6 +70,8 @@ export function WallpaperCropModal({
     updateAspect()
     window.addEventListener('resize', updateAspect)
     return () => {
+      cropAbort.current?.abort()
+      cropAbort.current = null
       window.removeEventListener('resize', updateAspect)
       stopDrag.current?.()
       stopDrag.current = null
@@ -75,6 +80,8 @@ export function WallpaperCropModal({
 
   const dismiss = (): void => {
     session.current += 1
+    cropAbort.current?.abort()
+    cropAbort.current = null
     stopDrag.current?.()
     stopDrag.current = null
     onClose()
@@ -83,20 +90,24 @@ export function WallpaperCropModal({
   const confirm = async (): Promise<void> => {
     if (!ready) return
     const token = session.current
+    cropAbort.current?.abort()
+    const controller = new AbortController()
+    cropAbort.current = controller
     setBusy(true)
     setFailed(false)
     try {
       const crop = wallpaperCropRect(natural.width, natural.height, aspect, zoom, panX, panY)
-      const cropped = await cropWallpaper(image, crop)
-      if (token !== session.current) return
+      const cropped = await cropWallpaper(image, crop, { signal: controller.signal })
+      if (token !== session.current || controller.signal.aborted) return
       if (cropped === null) {
         setFailed(true)
         return
       }
       onConfirm(cropped)
     } catch {
-      if (token === session.current) setFailed(true)
+      if (token === session.current && !controller.signal.aborted) setFailed(true)
     } finally {
+      if (cropAbort.current === controller) cropAbort.current = null
       if (token === session.current) setBusy(false)
     }
   }

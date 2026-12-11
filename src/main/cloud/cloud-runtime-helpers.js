@@ -106,7 +106,7 @@ function loadServerPreference(userDataDir, officialOrigin) {
       return { mode: 'self-hosted', serverOrigin: normalizeServerOrigin(rawOrigin) };
     }
   } catch {
-    // Missing/corrupt non-secret server preference safely falls back to configured default.
+    // Missing, corrupt, or policy-rejected (e.g. legacy public http://) server preference safely falls back to configured default.
   }
   return officialOrigin
     ? { mode: 'official', serverOrigin: officialOrigin }

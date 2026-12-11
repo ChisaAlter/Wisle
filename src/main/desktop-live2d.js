@@ -285,13 +285,12 @@ function createLive2dPetManager(options = {}) {
       } catch { return false; }
     },
     onState: (s) => {
+      const changed = s !== lastDshState;
       dshActivityState = s;
-      if (!win || win.isDestroyed?.()) {
-        return;
-      }
-      try {
-        win.webContents.send('shell:live2d-dsh', { state: s });
-      } catch { /* The overlay can be destroyed between the readiness check and this state push. */ }
+      if (!changed || !win || win.isDestroyed?.()) return;
+      lastDshState = s;
+      try { win.webContents.send('shell:live2d-dsh', { state: s }); }
+      catch { /* The overlay can be destroyed between the readiness check and this state push. */ }
     },
     isPetVisible: () => Boolean(petRendererReady && win && !win.isDestroyed?.() && win.isVisible()),
   });
@@ -418,48 +417,68 @@ function createLive2dPetManager(options = {}) {
   });
 
   const CURSOR_POLL_MS = 33;
-  const CURSOR_HEARTBEAT = 30;
+  const CURSOR_IDLE_MS = 200;
   const CURSOR_PET_PAD = 8;
   /** @type {any} */
   let cursorTimer = 0;
   let lastCursorKey = '';
-  let cursorTicks = 0;
   let cursorIdlePolls = 0;
   /** @type {any} */
   let cachedWinBounds = null;
+  /** @type {any} */
+  let cachedFallbackZone = null;
+  /** @type {boolean | null} */
+  let appliedInteractive = null;
+  /** @type {string} */
+  let lastSettingsKey = '';
+  /** @type {string} */
+  let lastMoveKey = '';
+  /** @type {string} */
+  let lastDshState = '';
   let cursorInPetFrame = false;
   let rendererInteractive = false;
   let powerPaused = false;
+  let winSuspended = false;
   let roamRect = null;
   let hitRects = [];
   function readCachedWinBounds() {
     if (cachedWinBounds) return cachedWinBounds;
     try { cachedWinBounds = win.getBounds(); return cachedWinBounds; } catch { return null; }
   }
+  function resetOverlayCaches() {
+    cachedWinBounds = null;
+    cachedFallbackZone = null;
+    appliedInteractive = null;
+    lastSettingsKey = '';
+    lastMoveKey = '';
+    lastDshState = '';
+    interactive = false;
+    roamRect = null;
+    hitRects = [];
+  }
   function setHitRegions(regions) {
-    if (!Array.isArray(regions)) {
-      hitRects = [];
-      return;
-    }
+    if (!Array.isArray(regions)) { hitRects = []; return; }
     hitRects = regions.slice(0, 24).flatMap((r) => {
-      if (!r || ![r.x, r.y, r.width, r.height].every(Number.isFinite)
-        || r.width <= 0 || r.height <= 0) { return []; }
+      if (!r || ![r.x, r.y, r.width, r.height].every(Number.isFinite) || r.width <= 0 || r.height <= 0) return [];
       return [{ x: r.x, y: r.y, w: r.width, h: r.height }];
     });
   }
+  /** @returns {boolean} */
   function pollCursor() {
-    if (!win || win.isDestroyed?.() || powerPaused) return;
-    if (cursorIdlePolls > 15 && (cursorTicks % 5) !== 0) { cursorTicks += 1; return; }
+    if (!win || win.isDestroyed?.() || powerPaused || winSuspended) return false;
     const point = screen?.getCursorScreenPoint?.();
-    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return;
+    if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return false;
     const bounds = readCachedWinBounds();
-    if (!bounds) return;
+    if (!bounds) return false;
     const inside = pointInsideBounds(point, bounds);
     let zone = roamRect;
     if (!zone) {
-      const pos = petPosition();
-      const scale = Number.isFinite(state.settings?.scale) ? state.settings.scale : 1;
-      zone = { x: pos.x, y: pos.y, w: PET_WIDTH * scale, h: PET_HEIGHT * scale };
+      if (!cachedFallbackZone) {
+        const pos = petPosition();
+        const scale = Number.isFinite(state.settings?.scale) ? state.settings.scale : 1;
+        cachedFallbackZone = { x: pos.x, y: pos.y, w: PET_WIDTH * scale, h: PET_HEIGHT * scale };
+      }
+      zone = cachedFallbackZone;
     }
     const inZone = inside && pointInPaddedRect(point, zone, CURSOR_PET_PAD);
     const inHit = inside && hitRects.some((r) => pointInPaddedRect(point, r, CURSOR_PET_PAD));
@@ -468,28 +487,37 @@ function createLive2dPetManager(options = {}) {
     const x = Math.round(point.x - bounds.x);
     const y = Math.round(point.y - bounds.y);
     const key = inside ? `${x},${y}` : 'out';
-    cursorTicks += 1;
     if (key === lastCursorKey) {
       cursorIdlePolls = inPet ? 0 : cursorIdlePolls + 1;
-      if (cursorTicks % CURSOR_HEARTBEAT !== 0) return;
-    } else {
-      cursorIdlePolls = 0;
+      return inPet || cursorIdlePolls < 6;
     }
+    cursorIdlePolls = 0;
     lastCursorKey = key;
     try { win.webContents.send('shell:live2d-cursor', inside ? { inside: true, x, y } : { inside: false }); }
     catch { /* The overlay can close between cursor sampling and this transient push. */ }
+    return true;
   }
-  function startCursorPump() {
-    if (cursorTimer || powerPaused) return;
-    cursorTimer = setInterval(pollCursor, CURSOR_POLL_MS);
+  function scheduleCursorTick(/** @type {boolean} */ active) {
+    if (cursorTimer || powerPaused || winSuspended || !win || win.isDestroyed?.()) return;
+    const delay = active ? CURSOR_POLL_MS : CURSOR_IDLE_MS;
+    cursorTimer = setTimeout(() => {
+      cursorTimer = 0;
+      if (powerPaused || winSuspended || !win || win.isDestroyed?.()) return;
+      const busy = pollCursor();
+      scheduleCursorTick(busy);
+    }, delay);
     cursorTimer.unref?.();
   }
+  function startCursorPump() {
+    if (cursorTimer || powerPaused || winSuspended) return;
+    scheduleCursorTick(true);
+  }
   function stopCursorPump() {
-    clearInterval(cursorTimer);
+    clearTimeout(cursorTimer);
     cursorTimer = 0;
     lastCursorKey = '';
-    cursorTicks = 0;
     cursorIdlePolls = 0;
+    cachedFallbackZone = null;
     cursorInPetFrame = false;
     rendererInteractive = false;
     hitRects = [];
@@ -521,7 +549,11 @@ function createLive2dPetManager(options = {}) {
   }
 
   function pushSettings() {
-    win?.webContents?.send?.('shell:live2d-settings', settingsPayload());
+    const payload = settingsPayload();
+    const key = JSON.stringify(payload);
+    if (key === lastSettingsKey) return;
+    lastSettingsKey = key;
+    win?.webContents?.send?.('shell:live2d-settings', payload);
   }
 
   function applySettings(payload) {
@@ -529,6 +561,7 @@ function createLive2dPetManager(options = {}) {
     const patch = body.patch && typeof body.patch === 'object' ? body.patch : body;
     const personalityBefore = state.settings?.personality;
     state.settings = body.reset === true ? petSettings.defaultSettings() : petSettings.normalizePatch(state.settings, patch);
+    cachedFallbackZone = null;
     persist();
     pushSettings();
     if (state.settings.personality !== personalityBefore) queuePersonalityMirror(state.settings.personality);
@@ -614,8 +647,9 @@ function createLive2dPetManager(options = {}) {
   // Two writers share one switch; merging here keeps them from punching
   // holes in each other's decisions.
   function applyInteractive() {
-    shapeStats.interactiveToggles += 1;
-    setInteractive(rendererInteractive || cursorInPetFrame);
+    const target = rendererInteractive || cursorInPetFrame;
+    if (target !== interactive) shapeStats.interactiveToggles += 1;
+    setInteractive(target);
   }
 
   // A transparent desktop-sized HWND must never become a desktop-sized input
@@ -630,7 +664,8 @@ function createLive2dPetManager(options = {}) {
     shapeStats.regionRequests += 1;
     if (!win || win.isDestroyed?.() || typeof win.setShape !== 'function'
       || process.platform === 'darwin' || !Array.isArray(regions)) { return; }
-    const bounds = win.getBounds();
+    const bounds = readCachedWinBounds();
+    if (!bounds) return;
     const clipped = regions.slice(0, 16).flatMap((r) => {
       if (!r || ![r.x, r.y, r.width, r.height].every(Number.isFinite)
         || r.width <= 0 || r.height <= 0) { return []; }
@@ -651,17 +686,12 @@ function createLive2dPetManager(options = {}) {
 
   function setInteractive(next) {
     interactive = next === true;
-    if (!win || win.isDestroyed?.()) {
-      return;
-    }
-    // Click-through is the default. Cursor tracking does not rely on
-    // `forward` — see the cursor pump — it is kept only as a harmless
-    // extra on platforms where forwarded moves do work.
-    if (interactive) {
-      win.setIgnoreMouseEvents(false);
-    } else {
-      win.setIgnoreMouseEvents(true, { forward: true });
-    }
+    if (!win || win.isDestroyed?.() || appliedInteractive === interactive) return;
+    appliedInteractive = interactive;
+    // Click-through is the default. Cursor tracking does not rely on `forward`
+    // — see the cursor pump — it is kept only as a harmless extra on platforms.
+    if (interactive) win.setIgnoreMouseEvents(false);
+    else win.setIgnoreMouseEvents(true, { forward: true });
   }
 
   function displayForPoint(x, y) {
@@ -713,40 +743,25 @@ function createLive2dPetManager(options = {}) {
   // character inside the screen the cursor is on — including the dead
   // zones a mixed-DPI virtual screen creates between monitors.
   function sendLayout() {
-    if (!win || win.isDestroyed?.()) {
-      return;
-    }
+    if (!win || win.isDestroyed?.()) return;
     let origin;
-    try {
-      origin = win.getBounds();
-      cachedWinBounds = origin;
-    } catch {
-      origin = overlayBounds();
-      cachedWinBounds = origin;
-    }
-    const displays = (screen?.getAllDisplays?.() || [])
-      .map((display) => display?.bounds)
-      .filter(Boolean)
-      .map((b) => ({
-        x: finite(b.x) - origin.x,
-        y: finite(b.y) - origin.y,
-        width: finite(b.width),
-        height: finite(b.height),
-      }));
-    const home = (screen?.getAllDisplays?.() || []).findIndex((display) => {
+    try { origin = win.getBounds(); } catch { origin = overlayBounds(); }
+    cachedWinBounds = origin;
+    const allDisplays = screen?.getAllDisplays?.() || [];
+    const displays = allDisplays.map((display) => display?.bounds).filter(Boolean).map((b) => ({
+      x: finite(b.x) - origin.x, y: finite(b.y) - origin.y, width: finite(b.width), height: finite(b.height),
+    }));
+    const home = allDisplays.findIndex((display) => {
       const b = display?.bounds;
-      return b && origin.x >= b.x && origin.x < b.x + b.width
-        && origin.y >= b.y && origin.y < b.y + b.height;
+      return b && origin.x >= b.x && origin.x < b.x + b.width && origin.y >= b.y && origin.y < b.y + b.height;
     });
-    // The overlay may have hopped displays — a roam rect measured against
-    // the old origin is stale; the renderer re-reports on its next move.
+    // The overlay may have hopped displays — invalidate stale roam/fallback zones.
     roamRect = null;
+    cachedFallbackZone = null;
     hitRects = [];
     dbg(`pet: layout origin=${JSON.stringify(origin)} displays=${JSON.stringify(displays)} home=${home} pet=${JSON.stringify(petPosition())}`);
     win.webContents.send('shell:live2d-layout', {
-      origin: { x: origin.x, y: origin.y },
-      displays,
-      home: home >= 0 ? home : 0,
+      origin: { x: origin.x, y: origin.y }, displays, home: home >= 0 ? home : 0,
     });
   }
 
@@ -815,6 +830,9 @@ function createLive2dPetManager(options = {}) {
     win.once('ready-to-show', () => { dbg('pet: ready-to-show'); win?.showInactive(); });
     win.webContents.once?.('did-finish-load', () => {
       petRendererReady = true;
+      lastSettingsKey = '';
+      lastMoveKey = '';
+      lastDshState = dshActivityState;
       dbg('pet: did-finish-load');
       sendLayout();
       sendPetPosition();
@@ -822,7 +840,7 @@ function createLive2dPetManager(options = {}) {
       void rescanGrowth().catch((err) => dbg(`pet: initial growth rescan failed ${String(err)}`));
       pushGrowth(growth.snapshot());
       win.webContents.send('shell:live2d-dsh', { state: dshActivityState });
-      if (powerPaused) win.webContents.send('shell:live2d-power', { paused: true });
+      if (powerPaused || winSuspended) win.webContents.send('shell:live2d-power', { paused: true });
       voice.pushCurrentState();
     });
     win.webContents.on?.('render-process-gone', (_e, details) => {
@@ -834,34 +852,36 @@ function createLive2dPetManager(options = {}) {
     });
     win.webContents.on?.('console-message', (_e, level, message) => dbg(`console[${level}] ${message}`));
     win.webContents.on?.('did-fail-load', (_e, code, desc) => dbg(`pet: did-fail-load ${code} ${desc}`));
-    win.on('closed', () => {
-      dbg('pet: closed');
-      win = null;
-      cachedWinBounds = null;
-      interactive = false;
-      roamRect = null;
-      hitRects = [];
-    });
+    bindWindowLifecycleEvents(win);
     void win.loadURL(petUrl).catch((/** @type {unknown} */ error) => { console.warn('[src/main/desktop-live2d.js] background operation failed', error); });
     return win;
+  }
+
+  /** @param {any} overlayWin */
+  function bindWindowLifecycleEvents(overlayWin) {
+    overlayWin.on?.('move', () => { cachedWinBounds = null; });
+    overlayWin.on?.('resize', () => { cachedWinBounds = null; });
+    overlayWin.on?.('minimize', () => setWindowSuspended(true));
+    overlayWin.on?.('hide', () => setWindowSuspended(true));
+    overlayWin.on?.('restore', () => setWindowSuspended(false));
+    overlayWin.on?.('show', () => setWindowSuspended(false));
+    overlayWin.on?.('closed', () => {
+      dbg('pet: closed');
+      win = null;
+      resetOverlayCaches();
+    });
   }
 
   /** Rebuild the overlay window after a renderer/GPU/compositor failure. */
   let recreating = false;
   function recreateWindow() {
-    if (!state.enabled || recreating) {
-      return;
-    }
+    if (!state.enabled || recreating) return;
     recreating = true;
     try {
       const old = win;
       win = null;
-      interactive = false;
-      roamRect = null;
-      hitRects = [];
-      if (old && !old.isDestroyed?.()) {
-        old.destroy();
-      }
+      resetOverlayCaches();
+      if (old && !old.isDestroyed?.()) old.destroy();
       createWindow();
     } catch (error) {
       dbg(`pet: recreate failed ${String(error)}`);
@@ -901,7 +921,7 @@ function createLive2dPetManager(options = {}) {
     }
   }
   function startDshWatchIfNeeded() {
-    if (!sessionsDir || !state.enabled || powerPaused || stopDshWatch) return;
+    if (!sessionsDir || !state.enabled || powerPaused || winSuspended || stopDshWatch) return;
     stopDshWatch = dshWatch.start(2000) || null;
   }
   function stopDshWatchIfRunning() {
@@ -909,9 +929,7 @@ function createLive2dPetManager(options = {}) {
     stopDshWatch = null;
     void dshWatch.stop().catch(() => { /* best-effort pause */ });
   }
-  function pauseForPower() {
-    if (powerPaused) return;
-    powerPaused = true;
+  function suspendSamplingAndNotify() {
     clearInterval(growthTimer);
     growthTimer = 0;
     stopCursorPump();
@@ -920,8 +938,29 @@ function createLive2dPetManager(options = {}) {
     void flushLedgerBestEffort();
     try { win?.webContents?.send?.('shell:live2d-power', { paused: true }); } catch { /* overlay closing */ }
   }
+  function resumeSamplingAndNotify() {
+    if (powerPaused || winSuspended) return;
+    try { win?.webContents?.send?.('shell:live2d-power', { paused: false }); } catch { /* overlay closing */ }
+    if (state.enabled) {
+      startDshWatchIfNeeded();
+      if (win && !win.isDestroyed?.()) { startGrowthTimer(); startCursorPump(); }
+    }
+  }
+  function setWindowSuspended(/** @type {boolean} */ nextSuspended) {
+    const resolved = nextSuspended && !win?.isDestroyed?.();
+    if (!nextSuspended && win?.isMinimized?.()) return;
+    if (resolved === winSuspended) return;
+    winSuspended = resolved;
+    if (winSuspended) suspendSamplingAndNotify();
+    else resumeSamplingAndNotify();
+  }
+  function pauseForPower() {
+    if (powerPaused) return;
+    powerPaused = true;
+    suspendSamplingAndNotify();
+  }
   function startGrowthTimer() {
-    if (growthTimer || powerPaused) return;
+    if (growthTimer || powerPaused || winSuspended) return;
     growthTimer = setInterval(() => {
       void rescanGrowth().catch((err) => dbg(`pet: growth rescan failed ${String(err)}`));
     }, 60000);
@@ -930,11 +969,7 @@ function createLive2dPetManager(options = {}) {
   function resumeFromPower() {
     if (!powerPaused) return;
     powerPaused = false;
-    try { win?.webContents?.send?.('shell:live2d-power', { paused: false }); } catch { /* overlay closing */ }
-    if (state.enabled) {
-      startDshWatchIfNeeded();
-      if (win && !win.isDestroyed?.()) { startGrowthTimer(); startCursorPump(); }
-    }
+    resumeSamplingAndNotify();
   }
 
   function activateRuntime() {
@@ -960,16 +995,18 @@ function createLive2dPetManager(options = {}) {
 
   function show() {
     if (!state.enabled) return null;
+    winSuspended = false;
     activateRuntime();
+    if (!win || win.isDestroyed?.()) createWindow();
+    else if (!win.isVisible()) win.showInactive();
     startGrowthTimer();
     startCursorPump();
-    if (!win || win.isDestroyed?.()) return createWindow();
-    if (!win.isVisible()) win.showInactive();
     return win;
   }
 
   function hide() {
     petRendererReady = false;
+    winSuspended = false;
     clearInterval(growthTimer);
     growthTimer = 0;
     clearTimeout(chatFocusTimer);
@@ -980,8 +1017,7 @@ function createLive2dPetManager(options = {}) {
     void Promise.resolve(growth.pause?.()).catch(() => { /* best-effort non-terminal worker pause */ });
     if (win && !win.isDestroyed?.()) win.close();
     win = null;
-    cachedWinBounds = null;
-    interactive = false;
+    resetOverlayCaches();
     if (!state.enabled) deactivateRuntime();
     void flushLedgerBestEffort();
   }
@@ -989,29 +1025,26 @@ function createLive2dPetManager(options = {}) {
   function setEnabled(enabled) {
     state = { ...state, enabled: enabled === true };
     persist();
-    if (state.enabled) {
-      show();
-    } else {
-      hide();
-    }
+    if (state.enabled) show();
+    else hide();
     try { options.onEnabledChange?.(state.enabled); } catch (error) { console.warn('[desktop-live2d] notify enabled change failed', error); }
     return { ...state };
   }
 
   function moveTo(x, y) {
-    if (!win || win.isDestroyed?.()) {
-      return null;
-    }
+    if (!win || win.isDestroyed?.()) return null;
     // Reject malformed drag payloads instead of teleporting the pet to (0,0).
     if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y))) {
       const current = petPosition();
       return [current.x, current.y];
     }
-    // The overlay never moves: relay the target to the renderer, which
-    // repaints the character at the new screen position.
     const px = Math.round(Number(x));
     const py = Math.round(Number(y));
-    win.webContents.send('shell:live2d-move', { x: px, y: py });
+    const key = `${px},${py}`;
+    if (key !== lastMoveKey) {
+      lastMoveKey = key;
+      win.webContents.send('shell:live2d-move', { x: px, y: py });
+    }
     return [px, py];
   }
 
@@ -1021,12 +1054,11 @@ function createLive2dPetManager(options = {}) {
     // A committed point that sits off every display is a lost pet — clamp
     // the frame back inside the overlay's home display before persisting.
     if (Number.isFinite(Number(px)) && Number.isFinite(Number(py)) && !displayForPoint(px, py)) {
-      let home;
-      try { home = win && !win.isDestroyed?.() ? win.getBounds() : null; } catch { home = null; }
-      home = home || overlayBounds();
+      const home = readCachedWinBounds() || overlayBounds();
       px = Math.min(Math.max(Number(px), home.x), home.x + home.width - PET_WIDTH);
       py = Math.min(Math.max(Number(py), home.y), home.y + home.height - PET_HEIGHT);
     }
+    cachedFallbackZone = null;
     const position = moveTo(px, py) || [finite(px), finite(py)];
     state = { ...state, x: Math.round(position[0]), y: Math.round(position[1]) };
     persist();
@@ -1106,7 +1138,7 @@ function createLive2dPetManager(options = {}) {
       lastRelocateAt = now;
       const point = screen?.getCursorScreenPoint?.();
       const display = point && displayForPoint(point.x, point.y);
-      const home = win.getBounds();
+      const home = readCachedWinBounds() || win.getBounds();
       const away = Boolean(display)
         && (display.bounds.x !== home.x || display.bounds.y !== home.y);
       relocateStreak = away ? relocateStreak + 1 : 0;
@@ -1123,35 +1155,21 @@ function createLive2dPetManager(options = {}) {
     register({
       channel: 'shell:live2d-hide',
       authorize: assertAuthorized,
-      handler: () => {
-      setEnabled(false);
-      return null;
-      },
+      handler: () => { setEnabled(false); return null; },
     });
     // Growth: aggregate token totals only — no message content crosses IPC.
     // The snapshot rescans so the panel's feedable count is fresh.
-    register({
-      channel: 'shell:live2d-growth',
-      authorize: assertAuthorized,
-      handler: () => growthSnapshot(),
-    });
+    register({ channel: 'shell:live2d-growth', authorize: assertAuthorized, handler: () => growthSnapshot() });
     register({
       channel: 'shell:live2d-feed',
       authorize: assertAuthorized,
-      handler: (_event, payload) => {
-      const amount = payload && Number.isFinite(payload.amount) ? payload.amount : undefined;
-      return feedTokens(amount);
-      },
+      handler: (_event, payload) => feedTokens(payload && Number.isFinite(payload.amount) ? payload.amount : undefined),
     });
     // Settings read for the pet renderer: normalized settings plus the
     // derived capability flag. Writes are owned by the main window's
     // settings page (shell:live2d-pet-settings → applySettings); the pet
     // surface itself is read-only.
-    register({
-      channel: 'shell:live2d-settings-get',
-      authorize: assertAuthorized,
-      handler: () => settingsPayload(),
-    });
+    register({ channel: 'shell:live2d-settings-get', authorize: assertAuthorized, handler: () => settingsPayload() });
     // Roam rect: where her body is visually RIGHT NOW (screen coords, the
     // renderer's tight alpha bounds + hover pad). Transient only — never
     // folded into state.x/y.
@@ -1159,18 +1177,15 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-roam',
       authorize: assertAuthorized,
       handler: (_event, payload) => {
-      const { x, y, w, h } = payload || {};
-      if ([x, y, w, h].every(Number.isFinite) && w > 0 && h > 0) {
-        roamRect = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
-      }
-      return null;
+        const { x, y, w, h } = payload || {};
+        if ([x, y, w, h].every(Number.isFinite) && w > 0 && h > 0) {
+          roamRect = { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+          cachedFallbackZone = null;
+        }
+        return null;
       },
     });
-    register({
-      channel: 'shell:live2d-file-eat',
-      authorize: assertAuthorized,
-      handler: (_event, payload) => fileEat(payload?.names),
-    });
+    register({ channel: 'shell:live2d-file-eat', authorize: assertAuthorized, handler: (_event, payload) => fileEat(payload?.names) });
     /** @param {string} reason @param {Record<string, unknown>} [extra] */
     const reasonFailure = (reason, extra) => ipcFailure(reason, reason, { ...(extra || {}), reason });
     // The 「⚙ 设置」cell: the settings page lives in the main window's
@@ -1180,14 +1195,9 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-open-settings',
       authorize: assertAuthorized,
       handler: async () => {
-      if (typeof options.openPetSettings !== 'function') {
-        return reasonFailure('unavailable');
-      }
-      try {
-        return (await options.openPetSettings()) || { ok: true };
-      } catch (error) {
-        return reasonFailure(String(error?.message || error));
-      }
+        if (typeof options.openPetSettings !== 'function') return reasonFailure('unavailable');
+        try { return (await options.openPetSettings()) || { ok: true }; }
+        catch (error) { return reasonFailure(String(error?.message || error)); }
       },
     });
     // Quick chat (§B9): the renderer sends {text}; the reply is generated
@@ -1198,13 +1208,8 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-chat',
       authorize: assertAuthorized,
       handler: async (_event, payload) => {
-      if (!petSettings.normalizeSettings(state.settings).chatEnabled) {
-        return reasonFailure('disabled');
-      }
-      return petChat.chat({
-        text: payload?.text,
-        personality: petSettings.normalizeSettings(state.settings).personality,
-      });
+        if (!petSettings.normalizeSettings(state.settings).chatEnabled) return reasonFailure('disabled');
+        return petChat.chat({ text: payload?.text, personality: petSettings.normalizeSettings(state.settings).personality });
       },
     });
     // Shared-session surface for the quick-chat card: model catalog +
@@ -1214,28 +1219,17 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-chat-state',
       authorize: assertAuthorized,
       handler: async (_event, request) => {
-      if (!whaleEnabled()) {
-        return { ok: true, enabled: false, models: [], selected: null, history: [] };
-      }
-      const res = await whalePost('pet/state', {
-        includeCatalog: request?.includeCatalog !== false,
-      });
-      if (!res.ok) {
-        return reasonFailure(res.reason, { enabled: true });
-      }
-      const v = res.value || {};
-      if (v.ok === false) {
-        return reasonFailure(v.error || 'whale-failed', { enabled: true });
-      }
-      return {
-        ok: true,
-        enabled: true,
-        sessionId: String(v.sessionId || ''),
-        name: String(v.name || ''),
-        groups: Array.isArray(v.groups) ? v.groups : null,
-        selected: v.model && typeof v.model === 'object' ? v.model : null,
-        history: Array.isArray(v.history) ? v.history : [],
-      };
+        if (!whaleEnabled()) return { ok: true, enabled: false, models: [], selected: null, history: [] };
+        const res = await whalePost('pet/state', { includeCatalog: request?.includeCatalog !== false });
+        if (!res.ok) return reasonFailure(res.reason, { enabled: true });
+        const v = res.value || {};
+        if (v.ok === false) return reasonFailure(v.error || 'whale-failed', { enabled: true });
+        return {
+          ok: true, enabled: true, sessionId: String(v.sessionId || ''), name: String(v.name || ''),
+          groups: Array.isArray(v.groups) ? v.groups : null,
+          selected: v.model && typeof v.model === 'object' ? v.model : null,
+          history: Array.isArray(v.history) ? v.history : [],
+        };
       },
     });
     // The card's model picker writes the shared session's own selection.
@@ -1243,24 +1237,16 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-chat-select-model',
       authorize: assertAuthorized,
       handler: async (_event, payload) => {
-      if (!whaleEnabled()) {
-        return reasonFailure('disabled');
-      }
-      const provider = String(payload?.provider ?? '').trim();
-      const model = String(payload?.model ?? '').trim();
-      if (!provider || !model) {
-        return reasonFailure('invalid-model');
-      }
-      const res = await whalePost('pet/select-model', {
-        provider,
-        model,
-        reasoningEffort: String(payload?.reasoningEffort ?? '').trim(),
-      });
-      if (!res.ok) return reasonFailure(res.reason);
-      if (res.value?.ok === false) {
-        return reasonFailure(res.value.error || 'whale-failed');
-      }
-      return { ok: true, selected: res.value?.selected ?? null };
+        if (!whaleEnabled()) return reasonFailure('disabled');
+        const provider = String(payload?.provider ?? '').trim();
+        const model = String(payload?.model ?? '').trim();
+        if (!provider || !model) return reasonFailure('invalid-model');
+        const res = await whalePost('pet/select-model', {
+          provider, model, reasoningEffort: String(payload?.reasoningEffort ?? '').trim(),
+        });
+        if (!res.ok) return reasonFailure(res.reason);
+        if (res.value?.ok === false) return reasonFailure(res.value.error || 'whale-failed');
+        return { ok: true, selected: res.value?.selected ?? null };
       },
     });
     // Jump button on the card → raise the main window on the assistant
