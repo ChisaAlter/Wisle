@@ -585,10 +585,10 @@ if (role === 'harness' && isMainFrame) {
       recording: invoke(ipcRenderer, 'shell:shortcuts-recording'),
       subscribe: subscribe(ipcRenderer, 'shell:shortcuts-changed'),
     },
-    // Upstream DesktopUpdateBridge contract: status/notify only — open()
-    // joins the shell-owned update flow (check → confirm → install), never
-    // selects artifacts or skips confirmation.
+    // Upstream DesktopUpdateBridge contract: status/channel/notify only; open()
+    // joins the shell-owned update flow without skipping confirmation.
     updates: {
+      channels: { get: invoke(ipcRenderer, 'shell:updates-channel-get'), set: invoke(ipcRenderer, 'shell:updates-channel-set'), subscribe: subscribe(ipcRenderer, 'shell:updates-channel-changed') },
       status: invoke(ipcRenderer, 'shell:updates-status'),
       open: invoke(ipcRenderer, 'shell:updates-open'),
       subscribe: subscribe(ipcRenderer, 'shell:updates-changed'),

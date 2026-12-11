@@ -315,6 +315,7 @@ body {
 
 .btn.ghost {
   background: transparent;
+  border-color: var(--dsw-alias-border-control);
 }
 
 .log-card {
