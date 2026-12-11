@@ -242,6 +242,9 @@ function harnessApi(renderer, remoteFeature) {
     onPtyData: subscribe(renderer, 'shell:pty-data'),
     onPtyCommand: subscribe(renderer, 'shell:pty-command'),
     onPtyExit: subscribe(renderer, 'shell:pty-exit'),
+    sshForwardOpen: invoke(renderer, 'shell:ssh-forward-open'),
+    sshForwardStop: invoke(renderer, 'shell:ssh-forward-stop'),
+    sshForwardList: invoke(renderer, 'shell:ssh-forward-list'),
     previewOpen: invoke(renderer, 'shell:preview-open'),
     previewWorkspaceFile: invoke(renderer, 'shell:preview-workspace-file'),
     previewOpenFileWindow: invoke(renderer, 'shell:preview-open-file-window'),
@@ -752,9 +755,7 @@ if (role === 'harness' && isMainFrame) {
           if (liveTransparencyPushSeq !== seqAtQuery || typeof enabled !== 'boolean') return;
           applyTransparencyEnabled(enabled);
         })
-        .catch(() => {
-          // Live transparency query is cosmetic; fallback keeps argv and live push sync.
-        });
+        .catch(() => { /* Live transparency query is cosmetic; fallback keeps argv and live push sync. */ });
     }
     if (!installRootBridge()) {
       if (typeof MutationObserver === 'function') {
