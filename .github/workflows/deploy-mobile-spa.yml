@@ -1,0 +1,112 @@
+name: Deploy Mobile SPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - mobile/web/**
+      - scripts/package-dshd-public-spa.mjs
+      - scripts/deploy-dshd-public-spa.mjs
+      - .github/workflows/deploy-mobile-spa.yml
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Target git ref (branch, tag, or commit SHA) to deploy
+        type: string
+        required: false
+        default: ''
+      rollback:
+        description: Roll back /var/www/dshd-app/current to the previous verified release
+        type: boolean
+        default: false
+      rollback_stamp:
+        description: Specific release stamp to roll back to (optional; implies rollback)
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-mobile-spa
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      deploy_stamp: ${{ steps.package.outputs.deploy_stamp }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Run mobile/web test suite
+        run: node --test "mobile/web/**/*.test.js"
+      - name: Package and verify stamped mobile SPA bundle
+        id: package
+        env:
+          ROLLBACK_MODE: ${{ inputs.rollback || false }}
+          ROLLBACK_STAMP: ${{ inputs.rollback_stamp || '' }}
+          SHORT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$ROLLBACK_MODE" = "true" ] || [ -n "$ROLLBACK_STAMP" ]; then
+            echo "deploy_stamp=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          STAMP="$(date -u +%Y%m%dT%H%M%SZ)-${SHORT_SHA:0:7}"
+          npm run package:mobile-spa -- --out .tmp/mobile-spa-release --stamp "$STAMP"
+          echo "deploy_stamp=$STAMP" >> "$GITHUB_OUTPUT"
+      - name: Upload packaged release artifact
+        if: steps.package.outputs.deploy_stamp != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mobile-spa-${{ steps.package.outputs.deploy_stamp }}
+          path: .tmp/mobile-spa-release
+          retention-days: 30
+
+  deploy:
+    needs: package
+    if: github.repository == 'ChisaAlter/Wisle' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: mobile-spa-production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Deploy or roll back mobile SPA over OpenSSH
+        env:
+          DSHD_SSH_HOST: ${{ secrets.DSHD_SSH_HOST }}
+          DSHD_SSH_PORT: ${{ vars.DSHD_SSH_PORT || '22' }}
+          DSHD_SSH_USER: ${{ vars.DSHD_SSH_USER }}
+          DSHD_SSH_PRIVATE_KEY: ${{ secrets.DSHD_SSH_PRIVATE_KEY }}
+          DSHD_SSH_KNOWN_HOSTS: ${{ secrets.DSHD_SSH_KNOWN_HOSTS }}
+          DSHD_PUBLIC_BASE_URL: ${{ vars.DSHD_PUBLIC_BASE_URL }}
+          DSHD_KEEP_RELEASES: ${{ vars.DSHD_KEEP_RELEASES || '5' }}
+          DSHD_DEPLOY_STAMP: ${{ needs.package.outputs.deploy_stamp }}
+          ROLLBACK_MODE: ${{ inputs.rollback || false }}
+          ROLLBACK_STAMP: ${{ inputs.rollback_stamp || '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ROLLBACK_STAMP" ]; then
+            npm run deploy:mobile-spa -- --rollback-stamp "$ROLLBACK_STAMP"
+          elif [ "$ROLLBACK_MODE" = "true" ]; then
+            npm run deploy:mobile-spa -- --rollback
+          else
+            npm run deploy:mobile-spa
+          fi

@@ -2161,15 +2161,6 @@
         "Variable 'problems' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
       }
     },
-    "scripts/deploy-dshd-public-spa.mjs": {
-      "TS7006": {
-        "Parameter 'acc' implicitly has an 'any[]' type.": 1,
-        "Parameter 'dir' implicitly has an 'any' type.": 1,
-        "Parameter 'filePath' implicitly has an 'any' type.": 1,
-        "Parameter 'part' implicitly has an 'any' type.": 1,
-        "Parameter 'relPosix' implicitly has an 'any' type.": 1
-      }
-    },
     "scripts/eslint-rules/index.mjs": {
       "TS7005": {
         "Variable 'declaredChannels' implicitly has an 'any' type.": 1

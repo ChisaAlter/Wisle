@@ -26,6 +26,8 @@
     "setup:harness": "node scripts/setup-harness.js",
     "sync:harness": "node scripts/sync-upstream.js",
     "prepare:dshd-remote": "node scripts/prepare-dshd-remote.mjs",
+    "package:mobile-spa": "node scripts/package-dshd-public-spa.mjs",
+    "deploy:mobile-spa": "node scripts/deploy-dshd-public-spa.mjs",
     "prepare:preview-guest": "node scripts/prepare-preview-guest-preload.cjs",
     "prepare:office-runtime": "node scripts/prepare-office-runtime.mjs",
     "prepare:dsh-remote-client": "node scripts/prepare-dsh-remote-client.mjs",
