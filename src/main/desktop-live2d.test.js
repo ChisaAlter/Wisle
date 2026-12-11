@@ -1454,7 +1454,9 @@ test('disabled pet registers zero business IPC, zero system listeners, zero time
   // Repeat enable/disable 5 times: active counts stay constant, disabled counts return to zero.
   for (let i = 0; i < 5; i += 1) {
     manager.setEnabled(true);
-    assert.equal(ipcMain.handlers.size, 19);
+    assert.equal(ipcMain.handlers.size, 17);
+    assert.equal(ipcMain.handlers.has('shell:live2d-drag-start'), false);
+    assert.equal(ipcMain.handlers.has('shell:live2d-drag-move'), false);
     assert.equal(protocols.has('pet'), true);
     assert.equal(totalListeners(screen), 3);
     assert.equal(totalListeners(powerMonitor), 4);

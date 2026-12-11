@@ -2940,9 +2940,60 @@ var BotsStore = class {
   }
 };
 var botsStore = new BotsStore();
-function useBotsState(selector) {
-  const state = (0, import_react.useSyncExternalStore)(botsStore.subscribe, botsStore.getState, botsStore.getState);
-  return selector(state);
+function shallowEqual(a, b) {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return false;
+  const isArrayA = Array.isArray(a);
+  if (isArrayA !== Array.isArray(b)) return false;
+  if (isArrayA) {
+    const arrA = a;
+    const arrB = b;
+    if (arrA.length !== arrB.length) return false;
+    for (let i = 0; i < arrA.length; i += 1) {
+      if (!Object.is(arrA[i], arrB[i])) return false;
+    }
+    return true;
+  }
+  const objA = a;
+  const objB = b;
+  const keysA = Object.keys(objA);
+  const keysB = Object.keys(objB);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i += 1) {
+    const key = keysA[i];
+    if (!Object.prototype.hasOwnProperty.call(objB, key) || !Object.is(objA[key], objB[key])) return false;
+  }
+  return true;
+}
+function useBotsState(selector, isEqual = Object.is) {
+  const cacheRef = (0, import_react.useRef)({
+    hasValue: false,
+    state: void 0,
+    selector: void 0,
+    isEqual: void 0,
+    value: void 0
+  });
+  const getSnapshot = (0, import_react.useCallback)(() => {
+    const state = botsStore.getState();
+    const cache = cacheRef.current;
+    if (cache.hasValue && cache.state === state && cache.selector === selector && cache.isEqual === isEqual) {
+      return cache.value;
+    }
+    const nextValue = selector(state);
+    if (cache.hasValue && isEqual(cache.value, nextValue)) {
+      cache.state = state;
+      cache.selector = selector;
+      cache.isEqual = isEqual;
+      return cache.value;
+    }
+    cache.hasValue = true;
+    cache.state = state;
+    cache.selector = selector;
+    cache.isEqual = isEqual;
+    cache.value = nextValue;
+    return nextValue;
+  }, [selector, isEqual]);
+  return (0, import_react.useSyncExternalStore)(botsStore.subscribe, getSnapshot, getSnapshot);
 }
 function useBotById(botId) {
   return useBotsState((state) => botId ? state.bots.find((bot) => bot.id === botId) ?? null : null);
@@ -20094,6 +20145,126 @@ function BotChatsTab({ bot }) {
 
 // vendor/dsh-whale/src/client/components/BotConnectorsTab.tsx
 var import_react24 = require("react");
+
+// vendor/dsh-whale/src/shared/bot-connectors-state.js
+function formatConnectorError(reason, fallback = "Request failed") {
+  if (reason instanceof Error && reason.message) {
+    return reason.message;
+  }
+  if (reason && typeof reason === "object" && "message" in reason && typeof reason.message === "string" && reason.message.trim()) {
+    return reason.message.trim();
+  }
+  const str = typeof reason === "string" ? reason.trim() : String(reason ?? "").trim();
+  return str || fallback;
+}
+function extractCreatedWebhookSecret(result, fallbackName = "Webhook") {
+  if (!result || typeof result !== "object") {
+    return null;
+  }
+  const rec = (
+    /** @type {Record<string, any>} */
+    result
+  );
+  const rawSecret = typeof rec.secret === "string" ? rec.secret.trim() : "";
+  if (!rawSecret) {
+    return null;
+  }
+  const webhook = rec.webhook && typeof rec.webhook === "object" ? (
+    /** @type {Record<string, any>} */
+    rec.webhook
+  ) : null;
+  const webhookId = typeof webhook?.id === "string" ? webhook.id.trim() : typeof rec.id === "string" ? rec.id.trim() : "";
+  const name2 = typeof webhook?.name === "string" && webhook.name.trim() || typeof fallbackName === "string" && fallbackName.trim() || "Webhook";
+  return { webhookId, name: name2, secret: rawSecret };
+}
+function shouldClearRevealedSecret(current, event) {
+  if (!current) {
+    return false;
+  }
+  if (event.type === "bot-switch" || event.type === "unmount" || event.type === "dismiss") {
+    return true;
+  }
+  if (event.type === "webhook-deleted") {
+    return Boolean(current.webhookId && event.webhookId && current.webhookId === event.webhookId);
+  }
+  return false;
+}
+function reconcileConnectorsLoad(connRes, hookRes, botId) {
+  let data = null;
+  let hasData = false;
+  let routesMap = null;
+  let webhooks = null;
+  let loadError = null;
+  let webhooksError = null;
+  const toastMessages = [];
+  if (connRes.status === "fulfilled") {
+    if (connRes.value && typeof connRes.value === "object") {
+      const payload = connRes.value;
+      data = payload;
+      hasData = true;
+      const nextRoutes = {};
+      if (payload.routes && typeof payload.routes === "object") {
+        for (const [k, v] of Object.entries(payload.routes)) {
+          if (typeof v === "string" && v) nextRoutes[k] = v;
+        }
+      }
+      for (const ch of Array.isArray(payload.imChannels) ? payload.imChannels : []) {
+        if (typeof ch?.routeBotId === "string" && ch.routeBotId) {
+          nextRoutes[ch.kind] = ch.routeBotId;
+        } else if (ch?.bound && !nextRoutes[ch.kind]) {
+          nextRoutes[ch.kind] = botId;
+        }
+      }
+      routesMap = nextRoutes;
+      if (hookRes.status !== "fulfilled" && Array.isArray(payload.webhooks)) {
+        webhooks = payload.webhooks;
+      }
+    } else {
+      loadError = "Invalid connectors response";
+      toastMessages.push(loadError);
+    }
+  } else {
+    loadError = formatConnectorError(connRes.reason, "Failed to load connectors");
+    toastMessages.push(loadError);
+  }
+  if (hookRes.status === "fulfilled") {
+    const val = hookRes.value;
+    const list = Array.isArray(val) ? val : Array.isArray(val?.webhooks) ? val.webhooks : [];
+    if (list.length > 0 || !hasData || !Array.isArray(data?.webhooks) || data.webhooks.length === 0) {
+      webhooks = list;
+    } else {
+      webhooks = data.webhooks;
+    }
+  } else {
+    webhooksError = formatConnectorError(hookRes.reason, "Failed to load webhooks");
+    if (!toastMessages.includes(webhooksError)) {
+      toastMessages.push(webhooksError);
+    }
+  }
+  return {
+    data,
+    hasData,
+    routesMap,
+    webhooks,
+    loadError,
+    webhooksError,
+    toastMessages
+  };
+}
+function reduceWebhookDeleteConfirm(pending, action) {
+  if (action.type === "request") {
+    return { pending: action.hook, executeDeleteId: null };
+  }
+  if (action.type === "cancel" || action.type === "bot-switch") {
+    return { pending: null, executeDeleteId: null };
+  }
+  if (action.type === "confirm") {
+    return { pending, executeDeleteId: pending ? pending.id : null };
+  }
+  return { pending, executeDeleteId: null };
+}
+
+// vendor/dsh-whale/src/client/components/BotConnectorsTab.tsx
 var import_jsx_runtime24 = require("react/jsx-runtime");
 var CHANNEL_LABELS = {
   feishu: { zh: "\u98DE\u4E66 (Feishu)", en: "Feishu" },
@@ -20124,54 +20295,61 @@ function BotConnectorsTab({ bot, embedded = false }) {
   const [routesMap, setRoutesMap] = (0, import_react24.useState)({});
   const [loading, setLoading] = (0, import_react24.useState)(false);
   const [saving, setSaving] = (0, import_react24.useState)(false);
+  const [loadError, setLoadError] = (0, import_react24.useState)(null);
+  const [webhooksError, setWebhooksError] = (0, import_react24.useState)(null);
   const [addingHook, setAddingHook] = (0, import_react24.useState)(false);
   const [hookName, setHookName] = (0, import_react24.useState)("");
   const [hookSecret, setHookSecret] = (0, import_react24.useState)("");
+  const [revealedSecret, setRevealedSecret] = (0, import_react24.useState)(null);
+  const [pendingDeleteHook, setPendingDeleteHook] = (0, import_react24.useState)(null);
   const [hmacGuideOpen, setHmacGuideOpen] = (0, import_react24.useState)(false);
+  const loadSeqRef = (0, import_react24.useRef)(0);
+  (0, import_react24.useEffect)(() => {
+    setData(null);
+    setWebhooks([]);
+    setRoutesMap({});
+    setLoadError(null);
+    setWebhooksError(null);
+    setAddingHook(false);
+    setHookName("");
+    setHookSecret("");
+    setRevealedSecret((cur) => shouldClearRevealedSecret(cur, { type: "bot-switch" }) ? null : cur);
+    setPendingDeleteHook((cur) => reduceWebhookDeleteConfirm(cur, { type: "bot-switch" }).pending);
+    return () => {
+      loadSeqRef.current += 1;
+      setRevealedSecret(null);
+    };
+  }, [bot.id]);
   const load = (0, import_react24.useCallback)(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const [connRes, hookRes] = await Promise.allSettled([
         callBotRpc("bots.connectors.list", { botId: bot.id }),
         callBotRpc(RPC_METHODS2.CONNECTORS_WEBHOOK_LIST, { botId: bot.id })
       ]);
-      if (connRes.status === "fulfilled" && connRes.value && typeof connRes.value === "object") {
-        const payload = connRes.value;
-        setData(payload);
-        const nextRoutes = {};
-        if (payload.routes && typeof payload.routes === "object") {
-          for (const [k, v] of Object.entries(payload.routes)) {
-            if (typeof v === "string" && v) nextRoutes[k] = v;
-          }
-        }
-        for (const ch of payload.imChannels ?? []) {
-          if (typeof ch.routeBotId === "string" && ch.routeBotId) {
-            nextRoutes[ch.kind] = ch.routeBotId;
-          } else if (ch.bound && !nextRoutes[ch.kind]) {
-            nextRoutes[ch.kind] = bot.id;
-          }
-        }
-        setRoutesMap(nextRoutes);
-        if (hookRes.status !== "fulfilled") {
-          setWebhooks(Array.isArray(payload.webhooks) ? payload.webhooks : []);
+      if (seq !== loadSeqRef.current) {
+        return;
+      }
+      const next = reconcileConnectorsLoad(connRes, hookRes, bot.id);
+      if (next.hasData) {
+        setData(next.data);
+        if (next.routesMap) {
+          setRoutesMap(next.routesMap);
         }
       }
-      if (hookRes.status === "fulfilled") {
-        const val = hookRes.value;
-        const list = Array.isArray(val) ? val : Array.isArray(val?.webhooks) ? val.webhooks : [];
-        if (list.length > 0 || connRes.status !== "fulfilled" || !connRes.value?.webhooks?.length) {
-          setWebhooks(list);
-        } else if (connRes.status === "fulfilled" && Array.isArray(connRes.value?.webhooks)) {
-          setWebhooks(connRes.value.webhooks);
-        }
+      if (next.webhooks !== null) {
+        setWebhooks(next.webhooks);
       }
-    } catch (err) {
-      botsStore.pushToast({
-        message: err instanceof Error ? err.message : String(err),
-        tone: "error"
-      });
+      setLoadError(next.loadError);
+      setWebhooksError(next.webhooksError);
+      for (const message of next.toastMessages) {
+        botsStore.pushToast({ message, tone: "error" });
+      }
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [bot.id]);
   (0, import_react24.useEffect)(() => {
@@ -20249,24 +20427,27 @@ function BotConnectorsTab({ bot, embedded = false }) {
     }
     setSaving(true);
     try {
-      await callBotRpc(RPC_METHODS2.CONNECTORS_WEBHOOK_CREATE, {
-        botId: bot.id,
-        name: trimmed,
-        ...hookSecret.trim() ? { secret: hookSecret.trim() } : {}
-      });
+      const created = await callBotRpc(
+        RPC_METHODS2.CONNECTORS_WEBHOOK_CREATE,
+        {
+          botId: bot.id,
+          name: trimmed,
+          ...hookSecret.trim() ? { secret: hookSecret.trim() } : {}
+        }
+      );
+      const extracted = extractCreatedWebhookSecret(created, trimmed);
+      if (extracted) {
+        setRevealedSecret(extracted);
+      }
       setHookName("");
       setHookSecret("");
       setAddingHook(false);
       await load();
-    } catch {
-      const nextHooks = [
-        ...webhooks.map((w) => ({ id: w.id, name: w.name, enabled: w.enabled, createdAt: w.createdAt })),
-        { name: trimmed, enabled: true, ...hookSecret.trim() ? { secret: hookSecret.trim() } : {} }
-      ];
-      await updatePatch({ webhooks: nextHooks });
-      setHookName("");
-      setHookSecret("");
-      setAddingHook(false);
+    } catch (err) {
+      botsStore.pushToast({
+        message: formatConnectorError(err, zh ? "\u521B\u5EFA Webhook \u5931\u8D25" : "Failed to create webhook"),
+        tone: "error"
+      });
     } finally {
       setSaving(false);
     }
@@ -20275,10 +20456,14 @@ function BotConnectorsTab({ bot, embedded = false }) {
     setSaving(true);
     try {
       await callBotRpc(RPC_METHODS2.CONNECTORS_WEBHOOK_DELETE, { botId: bot.id, webhookId: id, id });
+      setPendingDeleteHook(null);
+      setRevealedSecret((cur) => shouldClearRevealedSecret(cur, { type: "webhook-deleted", webhookId: id }) ? null : cur);
       await load();
-    } catch {
-      const nextHooks = webhooks.filter((w) => w.id !== id).map((w) => ({ id: w.id, name: w.name, enabled: w.enabled, createdAt: w.createdAt }));
-      await updatePatch({ webhooks: nextHooks });
+    } catch (err) {
+      botsStore.pushToast({
+        message: formatConnectorError(err, zh ? "\u5220\u9664 Webhook \u5931\u8D25" : "Failed to delete webhook"),
+        tone: "error"
+      });
     } finally {
       setSaving(false);
     }
@@ -20310,48 +20495,72 @@ function BotConnectorsTab({ bot, embedded = false }) {
           }
         )
       ] }),
-      /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-settings-row", children: [
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { flex: 1, minWidth: 0 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { style: { fontWeight: 500, fontSize: 13 }, children: zh ? "\u4F5C\u4E3A\u9ED8\u8BA4 IM \u63A5\u5F85\u961F\u53CB" : "Default IM routing bot" }),
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u672A\u5355\u72EC\u7ED1\u5B9A\u8DEF\u7531\u7684\u6E20\u9053\u6D88\u606F\u5C06\u81EA\u52A8\u56DE\u9000\u5230\u6B64\u961F\u53CB\u3002" : "Unassigned IM messages fall back to this bot." })
-        ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-          Switch,
-          {
-            checked: Boolean(data?.imDefault),
-            label: zh ? "\u8BBE\u4E3A\u5168\u5C40 IM \u9ED8\u8BA4\u5165\u53E3\u961F\u53CB" : "Global IM default bot",
-            disabled: saving || loading,
-            onChange: () => void updatePatch({ imDefault: !data?.imDefault })
-          }
-        )
-      ] }),
-      channels.map((ch) => /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-settings-row", "data-dsh-bots-channel": ch.kind, children: [
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { flex: 1, minWidth: 0 }, children: [
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { style: { fontWeight: 500 }, children: ch.label }),
-            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { className: `dsh-bots-badge ${ch.configured ? "dsh-bots-badge-success" : ""}`, children: ch.configured ? zh ? "\u5DF2\u914D\u7F6E" : "Configured" : zh ? "\u672A\u914D\u7F6E" : "Not configured" })
+      loadError && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", role: "alert", "data-dsh-bots-connectors-error": "channels", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconAlertTriangle, { size: 14, className: "dsh-bots-text-warn" }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u52A0\u8F7D IM \u6E20\u9053\u5931\u8D25" : "Failed to load IM channels" })
           ] }),
-          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: ch.configured ? zh ? "\u9009\u62E9\u6B64\u6E20\u9053\u6D88\u606F\u8DEF\u7531\u5230\u7684\u76EE\u6807\u961F\u53CB" : "Select target bot for inbound messages" : zh ? "\u8BF7\u5148\u5728\u300C\u8BBE\u7F6E \u203A \u8FDC\u7A0B \u203A \u6D88\u606F\u6E20\u9053\u300D\u5B8C\u6210\u901A\u9053\u51ED\u636E\u914D\u7F6E" : "Configure channel credentials in Settings \u203A Remote \u203A Channels" })
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
+              disabled: loading,
+              onClick: () => void load(),
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconRefresh, { size: 11 }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u91CD\u8BD5" : "Retry" })
+              ]
+            }
+          )
         ] }),
-        /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
-          SettingsSelect,
-          {
-            "data-dsh-bots-channel-route": ch.kind,
-            "aria-label": zh ? `${ch.label} \u8DEF\u7531\u76EE\u6807\u961F\u53CB` : `${ch.label} route target bot`,
-            variant: "inline",
-            size: "sm",
-            align: "end",
-            fallbackClassName: "dsh-bots-pselect dsh-bots-route-select",
-            value: ch.routeBotId ?? "",
-            disabled: saving,
-            options: [
-              { id: "", label: zh ? "\u9ED8\u8BA4\u56DE\u9000" : "Default fallback" },
-              ...allBots.map((candidate) => ({ id: candidate.id, label: candidate.name }))
-            ],
-            onChange: (next) => void handleSetRoute(ch.kind, next)
-          }
-        )
-      ] }, ch.kind))
+        /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: loadError })
+      ] }),
+      (data !== null || !loadError) && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(import_jsx_runtime24.Fragment, { children: [
+        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-settings-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { flex: 1, minWidth: 0 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { style: { fontWeight: 500, fontSize: 13 }, children: zh ? "\u4F5C\u4E3A\u9ED8\u8BA4 IM \u63A5\u5F85\u961F\u53CB" : "Default IM routing bot" }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u672A\u5355\u72EC\u7ED1\u5B9A\u8DEF\u7531\u7684\u6E20\u9053\u6D88\u606F\u5C06\u81EA\u52A8\u56DE\u9000\u5230\u6B64\u961F\u53CB\u3002" : "Unassigned IM messages fall back to this bot." })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+            Switch,
+            {
+              checked: Boolean(data?.imDefault),
+              label: zh ? "\u8BBE\u4E3A\u5168\u5C40 IM \u9ED8\u8BA4\u5165\u53E3\u961F\u53CB" : "Global IM default bot",
+              disabled: saving || loading,
+              onChange: () => void updatePatch({ imDefault: !data?.imDefault })
+            }
+          )
+        ] }),
+        channels.map((ch) => /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-settings-row", "data-dsh-bots-channel": ch.kind, children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { flex: 1, minWidth: 0 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { style: { fontWeight: 500 }, children: ch.label }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { className: `dsh-bots-badge ${ch.configured ? "dsh-bots-badge-success" : ""}`, children: ch.configured ? zh ? "\u5DF2\u914D\u7F6E" : "Configured" : zh ? "\u672A\u914D\u7F6E" : "Not configured" })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: ch.configured ? zh ? "\u9009\u62E9\u6B64\u6E20\u9053\u6D88\u606F\u8DEF\u7531\u5230\u7684\u76EE\u6807\u961F\u53CB" : "Select target bot for inbound messages" : zh ? "\u8BF7\u5148\u5728\u300C\u8BBE\u7F6E \u203A \u8FDC\u7A0B \u203A \u6D88\u606F\u6E20\u9053\u300D\u5B8C\u6210\u901A\u9053\u51ED\u636E\u914D\u7F6E" : "Configure channel credentials in Settings \u203A Remote \u203A Channels" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+            SettingsSelect,
+            {
+              "data-dsh-bots-channel-route": ch.kind,
+              "aria-label": zh ? `${ch.label} \u8DEF\u7531\u76EE\u6807\u961F\u53CB` : `${ch.label} route target bot`,
+              variant: "inline",
+              size: "sm",
+              align: "end",
+              fallbackClassName: "dsh-bots-pselect dsh-bots-route-select",
+              value: ch.routeBotId ?? "",
+              disabled: saving,
+              options: [
+                { id: "", label: zh ? "\u9ED8\u8BA4\u56DE\u9000" : "Default fallback" },
+                ...allBots.map((candidate) => ({ id: candidate.id, label: candidate.name }))
+              ],
+              onChange: (next) => void handleSetRoute(ch.kind, next)
+            }
+          )
+        ] }, ch.kind))
+      ] })
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-psection", children: [
       /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-section-head", children: [
@@ -20429,7 +20638,91 @@ function BotConnectorsTab({ bot, embedded = false }) {
           )
         ] })
       ] }),
-      webhooks.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u5C1A\u672A\u914D\u7F6E\u672C\u5730 Webhook\u3002\u521B\u5EFA\u540E\u53EF\u63A5\u6536\u7B7E\u540D\u5916\u90E8\u4E8B\u4EF6\u89E6\u53D1\u673A\u5668\u4EBA\u5904\u7406\u3002" : "No local webhooks configured yet." }) : webhooks.map((hook) => {
+      revealedSecret && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+        "div",
+        {
+          className: "dsh-bots-pcard dsh-bots-pcard-warn",
+          role: "status",
+          "data-dsh-bots-webhook-secret": revealedSecret.webhookId || "created",
+          children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconAlertTriangle, { size: 14, className: "dsh-bots-text-warn" }),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? `\u8BF7\u4FDD\u5B58\u300C${revealedSecret.name}\u300D\u7684 HMAC \u5BC6\u94A5` : `Save HMAC secret for ${revealedSecret.name}` })
+            ] }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: zh ? "\u6B64\u5BC6\u94A5\u4EC5\u5C55\u793A\u4E00\u6B21\uFF0C\u5173\u95ED\u540E\u5C06\u65E0\u6CD5\u518D\u6B21\u67E5\u770B\uFF0C\u8BF7\u7ACB\u5373\u590D\u5236\u4FDD\u5B58\u3002" : "Shown once only. Store this signing secret now because it cannot be viewed again." }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+              "div",
+              {
+                className: "dsh-bots-tsv-mono",
+                style: {
+                  padding: "7px 10px",
+                  borderRadius: "var(--dsw-radius-sm)",
+                  border: "0.5px solid var(--dsw-alias-border-l1)",
+                  background: "var(--dsw-alias-bg-layer-1)",
+                  wordBreak: "break-all",
+                  userSelect: "all",
+                  fontSize: 12,
+                  lineHeight: "18px"
+                },
+                children: revealedSecret.secret
+              }
+            ),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }, children: [
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary",
+                  onClick: () => {
+                    void botsStore.copyToClipboard(revealedSecret.secret).then((ok) => {
+                      botsStore.pushToast({
+                        message: ok ? zh ? "\u5DF2\u590D\u5236 Webhook \u5BC6\u94A5" : "Copied webhook secret" : zh ? "\u590D\u5236\u5931\u8D25" : "Copy failed",
+                        tone: ok ? "success" : "error"
+                      });
+                    });
+                  },
+                  children: [
+                    /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconCopy, { size: 12 }),
+                    /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u590D\u5236\u5BC6\u94A5" : "Copy secret" })
+                  ]
+                }
+              ),
+              /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+                "button",
+                {
+                  type: "button",
+                  className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
+                  onClick: () => setRevealedSecret((cur) => shouldClearRevealedSecret(cur, { type: "dismiss" }) ? null : cur),
+                  children: zh ? "\u5173\u95ED" : "Dismiss"
+                }
+              )
+            ] })
+          ]
+        }
+      ),
+      webhooksError && /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard dsh-bots-pcard-warn", role: "alert", "data-dsh-bots-connectors-error": "webhooks", children: [
+        /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row", children: [
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row-left", style: { fontWeight: 600 }, children: [
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconAlertTriangle, { size: 14, className: "dsh-bots-text-warn" }),
+            /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u52A0\u8F7D Webhook \u5217\u8868\u5931\u8D25" : "Failed to load webhooks" })
+          ] }),
+          /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)(
+            "button",
+            {
+              type: "button",
+              className: "dsh-bots-pbtn dsh-bots-pbtn-xs",
+              disabled: loading,
+              onClick: () => void load(),
+              children: [
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconRefresh, { size: 11 }),
+                /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("span", { children: zh ? "\u91CD\u8BD5" : "Retry" })
+              ]
+            }
+          )
+        ] }),
+        /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-muted", children: webhooksError })
+      ] }),
+      webhooks.length === 0 ? !webhooksError ? /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-empty", children: zh ? "\u5C1A\u672A\u914D\u7F6E\u672C\u5730 Webhook\u3002\u521B\u5EFA\u540E\u53EF\u63A5\u6536\u7B7E\u540D\u5916\u90E8\u4E8B\u4EF6\u89E6\u53D1\u673A\u5668\u4EBA\u5904\u7406\u3002" : "No local webhooks configured yet." }) : null : webhooks.map((hook) => {
         const fullUrl = buildWebhookDisplayUrl(hook);
         return /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-pcard", "data-dsh-bots-webhook": hook.id, children: [
           /* @__PURE__ */ (0, import_jsx_runtime24.jsxs)("div", { className: "dsh-bots-row", children: [
@@ -20472,7 +20765,7 @@ function BotConnectorsTab({ bot, embedded = false }) {
                   type: "button",
                   className: "dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon dsh-bots-pbtn-danger",
                   title: zh ? "\u5220\u9664" : "Delete",
-                  onClick: () => void handleRemoveWebhook(hook.id),
+                  onClick: () => setPendingDeleteHook((cur) => reduceWebhookDeleteConfirm(cur, { type: "request", hook }).pending),
                   children: /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(IconTrash, { size: 12 })
                 }
               )
@@ -20484,7 +20777,29 @@ function BotConnectorsTab({ bot, embedded = false }) {
           ] })
         ] }, hook.id);
       })
-    ] })
+    ] }),
+    /* @__PURE__ */ (0, import_jsx_runtime24.jsx)(
+      ConfirmDialogShell,
+      {
+        open: Boolean(pendingDeleteHook),
+        danger: true,
+        busy: saving,
+        title: pendingDeleteHook ? zh ? `\u5220\u9664 Webhook\u300C${pendingDeleteHook.name}\u300D\uFF1F` : `Delete webhook "${pendingDeleteHook.name}"?` : "",
+        description: zh ? "\u5220\u9664\u540E\uFF0C\u4F7F\u7528\u8BE5 Webhook \u7684\u5165\u7AD9\u8BF7\u6C42\u5C06\u7ACB\u5373\u5931\u8D25\uFF0C\u4E14\u65E0\u6CD5\u64A4\u9500\u3002" : "Inbound requests using this webhook will immediately fail. This action cannot be undone.",
+        confirmLabel: zh ? "\u5220\u9664 Webhook" : "Delete webhook",
+        onCancel: () => {
+          if (!saving) {
+            setPendingDeleteHook((cur) => reduceWebhookDeleteConfirm(cur, { type: "cancel" }).pending);
+          }
+        },
+        onConfirm: () => {
+          const { executeDeleteId } = reduceWebhookDeleteConfirm(pendingDeleteHook, { type: "confirm" });
+          if (executeDeleteId) {
+            void handleRemoveWebhook(executeDeleteId);
+          }
+        }
+      }
+    )
   ] });
   return embedded ? content : /* @__PURE__ */ (0, import_jsx_runtime24.jsx)("div", { className: "dsh-bots-panel-scroll", children: content });
 }
@@ -26386,11 +26701,35 @@ function EmptyBotsCard() {
     ] })
   ] });
 }
+var selectSidebarBotsState = (s) => ({
+  botsEnabled: s.botsEnabled,
+  bots: s.bots,
+  groups: s.groups,
+  needsYou: s.needsYou,
+  botSidebarView: s.botSidebarView,
+  sectionCollapsed: s.sectionCollapsed,
+  collapsedBotIds: s.collapsedBotIds,
+  activeBotId: s.activeBotId,
+  sidebarBotsHeight: s.sidebarBotsHeight,
+  sidebarProjectsFirst: s.sidebarProjectsFirst,
+  chatsByBot: s.chatsByBot
+});
 function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalSearchQuery = "" }) {
   const { tr } = useBotsLocale();
   const now = useNow(6e4);
-  const state = useBotsState((s) => s);
-  const { botsEnabled, bots, groups, needsYou, botSidebarView: view, sectionCollapsed, collapsedBotIds, activeBotId, sidebarBotsHeight: storedHeight, sidebarProjectsFirst: projectsFirst } = state;
+  const {
+    botsEnabled,
+    bots,
+    groups,
+    needsYou,
+    botSidebarView: view,
+    sectionCollapsed,
+    collapsedBotIds,
+    activeBotId,
+    sidebarBotsHeight: storedHeight,
+    sidebarProjectsFirst: projectsFirst,
+    chatsByBot
+  } = useBotsState(selectSidebarBotsState, shallowEqual);
   const listRef = (0, import_react38.useRef)(null);
   const optionsBtnRef = (0, import_react38.useRef)(null);
   const createBtnRef = (0, import_react38.useRef)(null);
@@ -26416,8 +26755,8 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
   const collapsedSet = (0, import_react38.useMemo)(() => new Set(collapsedBotIds), [collapsedBotIds]);
   const allCollapsed = bots.length > 0 && bots.every((bot) => collapsedSet.has(bot.id));
   const hasExpandableBots = (0, import_react38.useMemo)(
-    () => collapsedSet.size > 0 || bots.some((bot) => botHasSubChats(state.chatsByBot[bot.id], view.hideSleepingWorkers)),
-    [bots, collapsedSet.size, state.chatsByBot, view.hideSleepingWorkers]
+    () => collapsedSet.size > 0 || bots.some((bot) => botHasSubChats(chatsByBot[bot.id], view.hideSleepingWorkers)),
+    [bots, collapsedSet.size, chatsByBot, view.hideSleepingWorkers]
   );
   const activeFilterCount = countActiveBotSidebarFilters(view);
   const totalNeedsYou = (0, import_react38.useMemo)(() => bots.reduce((sum, b) => sum + (needsYou[b.id] ?? b.needsYouCount ?? 0), 0), [bots, needsYou]);

@@ -187,10 +187,8 @@ async function mount() {
   petLifetime.keep(petShell.onSettings?.((s) => {
     if (s && typeof s === 'object') { applySettings(s); }
   }));
-  // DSH link channels (R2 — handlers land with that work; subscriptions
-  // are safe no-ops until main starts pushing).
+  // DSH link channel (R2 — subscription is a safe no-op until main pushes).
   petLifetime.keep(petShell.onDsh?.((ev) => onDshEvent(ev)));
-  petLifetime.keep(petShell.onAlert?.((al) => onDshAlert(al)));
   let powerPaused = false;
   /** @type {(() => void) | null} */
   let resumeLoop = null;
@@ -326,9 +324,7 @@ window.__dshdPetDiag = {
   counts: () => ({ ...petPerf.snapshot().counts }),
 };
 
-// DSH link surface (§B6): state events ride shell:live2d-dsh, alerts ride
-// shell:live2d-alert. The main-side tailer lands in R2; both handlers are
-// already real so pushes light up the moment they exist.
+// DSH link surface (§B6): state events ride shell:live2d-dsh.
 const ALERT_CATEGORIES = new Set(['dshWorking', 'dshDone', 'dshError', 'dshRest',
   'dshMilestone', 'dshMiss', 'dshApproval', 'dshQuestion', 'approvalAllow',
   'approvalReject', 'greet', 'dshWhale']);
@@ -381,17 +377,5 @@ function onDshEvent(ev) {
   }
   say(ev.category, { tokens: ev.tokens, min: ev.min, days: ev.days, summary: ev.summary },
     undefined, 1);
-}
-function onDshAlert(al) {
-  if (!al || typeof al.category !== 'string' || !ALERT_CATEGORIES.has(al.category)) {
-    return;
-  }
-  if (al.resolved) {
-    resolveAlert(al.alertId);
-    return;
-  }
-  sayAlert(al.category, al.alertId,
-    { summary: al.summary, tokens: al.tokens },
-    { buttons: al.buttons, holdMs: al.holdMs });
 }
 mount().catch((error) => console.warn('pet: mount failed', error));

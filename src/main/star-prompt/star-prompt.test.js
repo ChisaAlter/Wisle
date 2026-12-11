@@ -145,10 +145,10 @@ function createControllerHarness(overrides = {}) {
     isHarnessLoaded: () => harnessLoaded,
     isOverlayBlocked: () => overlayBlocked,
     getHarnessWebContents: () => wc,
-    openExternal: async (url) => {
+    openExternal: overrides.openExternal ?? (async (url) => {
       openedUrls.push(url);
       return true;
-    },
+    }),
     checkStarStatus: overrides.checkStarStatus ?? (async () => ({ status: 'unstarred' })),
     starRepository: overrides.starRepository ?? (async () => ({ ok: true })),
     now: () => currentNow,
@@ -583,19 +583,35 @@ test('controller direct star failure falls back to browser error state and handl
     retired: false,
   });
 
-  // Clicking primary action again in browser mode opens repo in external browser & snoozes 5 days
+  // Clicking primary action again in browser mode opens repo in external browser & permanently dismisses
   assert.equal(SNOOZE_DURATION_MS, 5 * 24 * 60 * 60 * 1000);
   await h1.controller.handleAction({ type: 'star' });
   assert.deepEqual(h1.openedUrls, [REPO_URL]);
   assert.equal(h1.controller.getView().visible, false);
-  assert.equal(
-    Date.parse(h1.getConfig().starPrompt.snoozedUntil),
-    1_700_000_000_000 + SNOOZE_DURATION_MS,
-  );
-  // Session latch prevents re-arming even if snooze were cleared in-memory
+  assert.equal(h1.getConfig().starPrompt.dismissedForever, true);
+  assert.equal(h1.getConfig().starPrompt.snoozedUntil, '');
+  // Session latch prevents re-arming even if dismissedForever were cleared in-memory
   h1.controller.recordActivity();
   assert.equal(h1.timers.count(), 0);
   h1.controller.dispose();
+
+  // Failed openExternal falls back to 5-day snooze instead of permanent dismissal
+  const h1Fail = createControllerHarness({
+    openExternal: async () => {
+      throw new Error('browser launch failed');
+    },
+  });
+  h1Fail.controller.attachMainWindow(h1Fail.win);
+  await h1Fail.timers.fireNext();
+  await h1Fail.controller.handleAction({ type: 'open-browser' });
+  assert.equal(h1Fail.controller.getView().visible, false);
+  assert.equal(h1Fail.getConfig().starPrompt.dismissedForever, false);
+  assert.equal(
+    Date.parse(h1Fail.getConfig().starPrompt.snoozedUntil),
+    1_700_000_000_000 + SNOOZE_DURATION_MS,
+  );
+  assert.ok(h1Fail.logs.some((line) => line.includes('openExternal failed')));
+  h1Fail.controller.dispose();
 
   // Snooze action
   const h2 = createControllerHarness();
