@@ -84,18 +84,7 @@ function combineSignals(...signals) {
   const active = signals.filter((signal) => signal instanceof AbortSignal);
   if (active.length === 0) return undefined;
   if (active.length === 1) return active[0];
-  if (typeof AbortSignal.any === 'function') return AbortSignal.any(active);
-
-  const controller = new AbortController();
-  const onAbort = () => controller.abort(active.find((signal) => signal.aborted)?.reason);
-  for (const signal of active) {
-    if (signal.aborted) {
-      onAbort();
-      break;
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
-  }
-  return controller.signal;
+  return AbortSignal.any(active);
 }
 
 function deadlineSignal(parentSignal, timeoutMs) {

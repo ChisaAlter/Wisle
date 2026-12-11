@@ -8,8 +8,13 @@ import { resolveWhaleAssistantPolicy } from './whale-policy.mjs';
  * @property {string} routeKey
  * @property {string} channel
  * @property {string | null} accountId
+ * @property {'bot' | 'group'} targetKind
  * @property {string | null} botId
- * @property {string} sessionId
+ * @property {string | null} groupId
+ * @property {string | null} [groupName]
+ * @property {string} threadId
+ * @property {string | null} sessionId
+ * @property {boolean} [tasksEnabled]
  */
 
 /**
@@ -17,7 +22,10 @@ import { resolveWhaleAssistantPolicy } from './whale-policy.mjs';
  * @property {string | null} preset
  * @property {string} residentId
  * @property {string | null} sessionId
+ * @property {'bot' | 'group'} [targetKind]
  * @property {string | null} [botId]
+ * @property {string | null} [groupId]
+ * @property {string} [threadId]
  * @property {string} [routeKey]
  */
 
@@ -79,13 +87,16 @@ function readJsonOptional(filePath) {
 
 /**
  * @param {string} home
- * @returns {Record<string, unknown> | null}
+ * @returns {{ version: number, routes: Record<string, unknown>, channelSettings: Record<string, unknown> } | null}
  */
-function loadImRoutesMap(home) {
+function loadImRoutesDoc(home) {
   try {
     const doc = readJsonOptional(join(home, 'data', 'bots', '_meta', 'im-routes.json'));
-    if (!isObjectRecord(doc) || !isObjectRecord(doc.routes)) return null;
-    return doc.routes;
+    if (!isObjectRecord(doc)) return null;
+    const routes = isObjectRecord(doc.routes) ? doc.routes : {};
+    const channelSettings = isObjectRecord(doc.channelSettings) ? doc.channelSettings : {};
+    const version = Number.isInteger(doc.version) ? Number(doc.version) : 1;
+    return { version, routes, channelSettings };
   } catch {
     return null;
   }
@@ -103,22 +114,47 @@ function pickActiveRoute(routes, normChannel, normAccount) {
     const entry = routes[routeKey];
     if (!isObjectRecord(entry)) continue;
     if (entry.enabled === false || entry.paused === true) continue;
+    const rawTargetKind = cleanStr(entry.targetKind).toLowerCase();
+    const groupId = cleanStr(entry.groupId);
+    const botId = cleanStr(entry.botId);
+    const isGroup = rawTargetKind === 'group' || (!botId && Boolean(groupId));
+    const tasksEnabled = entry.tasksEnabled !== false;
+    if (isGroup) {
+      if (!groupId) continue;
+      return {
+        routeKey,
+        channel: normChannel,
+        accountId: normAccount || null,
+        targetKind: 'group',
+        botId: null,
+        groupId,
+        groupName: cleanStr(entry.groupName) || null,
+        threadId: cleanStr(entry.threadId),
+        sessionId: null,
+        tasksEnabled,
+      };
+    }
     const sessionId = cleanStr(entry.sessionId);
     if (!sessionId) continue;
     return {
       routeKey,
       channel: normChannel,
       accountId: normAccount || null,
-      botId: cleanStr(entry.botId) || null,
+      targetKind: 'bot',
+      botId: botId || null,
+      groupId: null,
+      groupName: null,
+      threadId: '',
       sessionId,
+      tasksEnabled,
     };
   }
   return null;
 }
 
 /**
- * Look up a per-channel or per-account multi-bot route in
- * `$DSH_HOME/data/bots/_meta/im-routes.json`.
+ * Look up a per-channel or per-account multi-bot or Group Room route in
+ * `$DSH_HOME/data/bots/_meta/im-routes.json` (supports schema v1 and v2).
  * Returns `null` on miss, disabled route, or missing/invalid file so callers
  * seamlessly fall back to legacy `data/whale/settings.json`.
  *
@@ -130,9 +166,38 @@ export function resolveImBotRoute(options = {}) {
   if (typeof home !== 'string' || !home) return null;
   const normChannel = cleanStr(options.channel).toLowerCase();
   if (!normChannel) return null;
-  const routes = loadImRoutesMap(home);
-  if (!routes) return null;
-  return pickActiveRoute(routes, normChannel, cleanStr(options.accountId));
+  const doc = loadImRoutesDoc(home);
+  if (!doc) return null;
+  return pickActiveRoute(doc.routes, normChannel, cleanStr(options.accountId));
+}
+
+/**
+ * Resolve whether background `/task` execution is enabled for an IM channel.
+ * Defaults to `true` unless explicitly disabled in `im-routes.json`.
+ *
+ * @param {{ home?: string | undefined, channel?: string, accountId?: string }} [options]
+ * @returns {boolean}
+ */
+export function resolveImChannelTaskEnabled(options = {}) {
+  const home = options.home !== undefined ? options.home : process.env.DSH_HOME;
+  if (typeof home !== 'string' || !home) return true;
+  const normChannel = cleanStr(options.channel).toLowerCase();
+  if (!normChannel) return true;
+  const doc = loadImRoutesDoc(home);
+  if (!doc) return true;
+  const normAccount = cleanStr(options.accountId);
+  const candidates = normAccount ? [`${normChannel}:${normAccount}`, normChannel] : [normChannel];
+  for (const key of candidates) {
+    const setting = doc.channelSettings[key];
+    if (isObjectRecord(setting) && typeof setting.tasksEnabled === 'boolean') {
+      return setting.tasksEnabled;
+    }
+    const route = doc.routes[key];
+    if (isObjectRecord(route) && typeof route.tasksEnabled === 'boolean') {
+      return route.tasksEnabled;
+    }
+  }
+  return true;
 }
 
 /**
@@ -216,11 +281,26 @@ export function currentWhaleSessionResolution(preset, options = {}) {
     ? resolveImBotRoute({ home, channel: options.channel, accountId: options.accountId })
     : null;
   if (route && isWhalePresetCompatible(preset, true)) {
+    if (route.targetKind === 'group') {
+      return {
+        preset,
+        residentId: '',
+        sessionId: null,
+        targetKind: 'group',
+        botId: null,
+        groupId: route.groupId,
+        threadId: route.threadId,
+        routeKey: route.routeKey,
+      };
+    }
     return {
       preset,
-      residentId: route.sessionId,
+      residentId: route.sessionId ?? '',
       sessionId: route.sessionId,
+      targetKind: 'bot',
       botId: route.botId,
+      groupId: null,
+      threadId: '',
       routeKey: route.routeKey,
     };
   }
