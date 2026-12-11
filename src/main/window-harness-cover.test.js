@@ -88,7 +88,7 @@ function revealFixture({ rejectCss = false, chrome = Promise.resolve(), warm = P
     harnessView: view, harnessRevealed: false,
     setBootHarnessCovered(_win, covered) { events.push(covered ? 'covered' : 'uncovered'); },
     layoutHarnessView() { events.push('layout'); },
-    desktopPet: () => null,
+    emitHarnessViewEvent() {},
     prepareHarnessChrome() {},
     syncHarnessChrome() { events.push('chrome'); return chrome; },
     consumePendingMarketplaceJump() {},
@@ -175,7 +175,7 @@ test('failed renderer warm releases the hold before covering boot', async () => 
 test('prepareLauncher defers launcher.html load and queues sendToLauncher until showLauncher loads it', async () => {
   const source = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8').replace(/\r\n/g, '\n');
   const slice = source.slice(
-    source.indexOf('function getLauncherWindow'),
+    source.indexOf('function isLauncherLoaded'),
     source.indexOf('function closeLauncherWindow'),
   );
   const sent = [];
@@ -202,7 +202,11 @@ test('prepareLauncher defers launcher.html load and queues sendToLauncher until 
     showInactive() { shown += 1; }
   }
   const api = vm.runInNewContext(
-    `let launcherWindow = null;\n${slice}\n({ prepareLauncher, showLauncher, sendToLauncher, getLauncherWindow })`,
+    `let launcherWindow = null;
+const getLauncherWindow = () => (launcherWindow && !launcherWindow.isDestroyed() ? launcherWindow : null);
+const setLauncherWindow = (win) => { launcherWindow = win || null; };
+${slice}
+({ prepareLauncher, showLauncher, sendToLauncher, getLauncherWindow })`,
     {
       BrowserWindow: FakeLauncherWindow,
       shellWindowChrome: o => o,
@@ -238,7 +242,7 @@ test('prepareLauncher defers launcher.html load and queues sendToLauncher until 
 test('sendToLauncher coalesces progress/tab spam, never drops newest control messages, and showLauncher tolerates mid-load destroy', async () => {
   const source = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8').replace(/\r\n/g, '\n');
   const slice = source.slice(
-    source.indexOf('function getLauncherWindow'),
+    source.indexOf('function isLauncherLoaded'),
     source.indexOf('function closeLauncherWindow'),
   );
   const sent = [];
@@ -272,7 +276,11 @@ test('sendToLauncher coalesces progress/tab spam, never drops newest control mes
     showInactive() { if (destroyed) throw new Error('Object has been destroyed'); shown += 1; }
   }
   const api = vm.runInNewContext(
-    `let launcherWindow = null;\n${slice}\n({ prepareLauncher, showLauncher, sendToLauncher, getLauncherWindow })`,
+    `let launcherWindow = null;
+const getLauncherWindow = () => (launcherWindow && !launcherWindow.isDestroyed() ? launcherWindow : null);
+const setLauncherWindow = (win) => { launcherWindow = win || null; };
+${slice}
+({ prepareLauncher, showLauncher, sendToLauncher, getLauncherWindow })`,
     {
       BrowserWindow: FakeLauncherWindow,
       shellWindowChrome: o => o,

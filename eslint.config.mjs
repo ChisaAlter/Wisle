@@ -438,4 +438,19 @@ export default [
     plugins: { whaleisle },
     rules: { 'whaleisle/shared-layer-boundary': 'error' },
   },
+  // Main-process circular-dependency guardrail: prevent new static require/import
+  // cycles in src/main/**. Pre-existing out-of-scope cycles stay allowlisted.
+  {
+    files: ['src/main/**/*.{js,cjs}'],
+    ignores: ['**/*.test.{js,mjs,cjs}', '**/*.bundle.js'],
+    plugins: { whaleisle },
+    rules: {
+      'whaleisle/no-circular-deps': ['error', {
+        rootDir: 'src/main',
+        allowCycles: [
+          ['src/main/update.js', 'src/main/update-updater.js'],
+        ],
+      }],
+    },
+  },
 ];

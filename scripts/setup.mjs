@@ -26,10 +26,10 @@ const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 
 const childEnv = pnpmInstallEnv();
 
-function run(command, args, { shell = false } = {}) {
+function run(command, args, { shell = false, env = childEnv } = {}) {
   console.log(`> ${command} ${args.join(' ')}`);
   const result = spawnSync(command, args, {
-    cwd: root, env: childEnv, stdio: 'inherit', shell, windowsHide: true,
+    cwd: root, env, stdio: 'inherit', shell, windowsHide: true,
   });
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status || 1);
@@ -104,5 +104,10 @@ run(process.execPath, [path.join('scripts', 'prepare-whale-ui.mjs')]);
 // WHALE_REQUIRE_TEST_PREREQS mode included); the script self-skips once the
 // vendored workspace deps and packages/*/dist are fresh.
 run(process.execPath, [path.join('scripts', 'prepare-dshd-remote.mjs')]);
+
+// Configure repository-local `.githooks` using the caller's real env (not
+// pnpmInstallEnv's forced CI=true) so local setup enables pre-commit checks
+// while real CI runners still skip silently.
+run(process.execPath, [path.join('scripts', 'install-hooks.mjs')], { env: process.env });
 
 console.log('[setup] 开发环境就绪');
