@@ -517,21 +517,32 @@
   text-overflow: ellipsis;
 }
 
-/* The setting a search result opened: a brief fill, no layout change. */
+/* The setting a search result opened: a brief fill on a composited layer, no layout/paint churn. */
 :global([data-dsh-settings-hit]) {
+  position: relative;
   border-radius: var(--dsw-radius-md);
+}
+
+:global([data-dsh-settings-hit])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--dsw-specific-sidebar-nav-item-active-accent);
+  pointer-events: none;
+  opacity: 0;
   animation: settingsHit 1.6s ease-out;
 }
 
 @keyframes settingsHit {
-  0%, 40% { background: var(--dsw-specific-sidebar-nav-item-active-accent); }
-  100% { background: transparent; }
+  0%, 40% { opacity: 1; }
+  100% { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :global([data-dsh-settings-hit]) {
+  :global([data-dsh-settings-hit])::after {
     animation: none;
-    background: var(--dsw-specific-sidebar-nav-item-active-accent);
+    opacity: 1;
   }
 }
 

@@ -8,7 +8,9 @@ import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-clie
 import type { SessionPendingInteraction } from '@deepseek-ai/dsh-client-ui-session/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { RecentSessionViews } from '../src/client/recent-views.ts'
+import {
+  DEFAULT_MAX_TOTAL_RECENT_VIEWS, DEFAULT_UNCONFIGURED_RECENT_VIEW_LIMIT, RecentSessionViews,
+} from '../src/client/recent-views.ts'
 
 const sid = (id: string): SessionId => brandString<SessionId>(id)
 
@@ -230,5 +232,35 @@ describe('recent view configuration', () => {
     expect(b.retained()).toHaveLength(11)
     b.recentViewLimit.set(3)
     expect(b.retained()).toHaveLength(3)
+  })
+
+  it('caps unconfigured and attention-protected recent views with strict LRU eviction', () => {
+    expect(DEFAULT_UNCONFIGURED_RECENT_VIEW_LIMIT).toBeGreaterThanOrEqual(11)
+    expect(DEFAULT_MAX_TOTAL_RECENT_VIEWS).toBeGreaterThanOrEqual(DEFAULT_UNCONFIGURED_RECENT_VIEW_LIMIT)
+
+    const ids = Array.from({ length: 45 }, (_, index) => sid(`cap-${index}`))
+    const b = bench(ids, undefined)
+    b.recentViewLimit.set(undefined)
+    b.visit(ids.slice(0, 44), sid('cap-44'))
+    // Default unconfigured cap (32) prevents unbounded retention when Host limit is absent.
+    expect(b.retained()).toHaveLength(DEFAULT_UNCONFIGURED_RECENT_VIEW_LIMIT)
+    expect(b.retained()).not.toContain(sid('cap-0'))
+    expect(b.retained()).toContain(sid('cap-43'))
+    b.stop()
+    expect(b.retained()).toEqual([])
+
+    // Also enforce hard cap across many unread-completion / running sessions, evicting unread before active.
+    const hardIds = Array.from({ length: 60 }, (_, index) => sid(`hard-${index}`))
+    const b2 = bench(hardIds, 5)
+    for (let index = 0; index < 52; index += 1) {
+      b2.setStatus(hardIds[index]!, { completionUnread: true })
+    }
+    b2.update(hardIds[0]!, { running: true })
+    b2.visit(hardIds.slice(0, 58), hardIds[59])
+    expect(b2.retained()).toHaveLength(DEFAULT_MAX_TOTAL_RECENT_VIEWS)
+    expect(b2.retained()).toContain(hardIds[0])
+    expect(b2.retained()).not.toContain(hardIds[1])
+    b2.stop()
+    expect(b2.retained()).toEqual([])
   })
 })
