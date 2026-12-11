@@ -134,9 +134,7 @@ function buildTidyUpRequest(llmPkg, prompt, route, systemText, timeoutMs, signal
     ? llmPkg.createUserMessage({ source: { kind: 'dsh-bots:tidy-up' }, content: [{ type: 'text', text: prompt }] })
     : { role: 'user', content: [{ type: 'text', text: prompt }] };
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const reqSignal = signal && typeof AbortSignal.any === 'function'
-    ? AbortSignal.any([timeoutSignal, signal])
-    : (signal ?? timeoutSignal);
+  const reqSignal = signal ? AbortSignal.any([timeoutSignal, signal]) : timeoutSignal;
   /** @type {Record<string, any>} */
   const req = {
     provider: route.provider,

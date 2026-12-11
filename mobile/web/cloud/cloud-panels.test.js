@@ -192,6 +192,19 @@ test('cloud-panels renders OAuth providers, billing ledger, and bundle migration
     const links = findNodes(oauthEl, (n) => n.tagName === 'A');
     assert.equal(links[0].rel, 'noopener noreferrer');
 
+    const loadingOauth = renderExternalAuthProvidersBlock({
+      providers: [],
+      loading: true,
+      error: '授权服务暂不可用',
+      onStartProvider: () => {},
+    });
+    const statusNotes = findNodes(loadingOauth, (n) => n.className === 'cloud-info');
+    assert.equal(statusNotes.length, 1);
+    assert.equal(statusNotes[0].attributes.get('role'), 'status');
+    const errNotes = findNodes(loadingOauth, (n) => n.className === 'cloud-error');
+    assert.equal(errNotes.length, 1);
+    assert.equal(errNotes[0].attributes.get('role'), 'alert');
+
     const ui = makeFakeUi();
     const options = globalThis.document.createElement('div');
     let refreshed = 0;
