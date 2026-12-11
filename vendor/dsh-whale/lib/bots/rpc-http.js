@@ -20,6 +20,7 @@ const ALLOWED_WHEN_DISABLED = new Set([
   'bots.settings.update',
   'bots.models',
   'bots.agentChoices',
+  'bots.workerAgents',
   'bots.roster',
   'bots.voice.state',
 ]);
