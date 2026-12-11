@@ -850,6 +850,56 @@ test('explicit desktop failure opens #home-recovery and keeps #home-status.title
   assert.equal(cancelBtn.hidden, true);
 });
 
+test('syncLauncherState marks .needs-runtime zones inert in notinstalled and #route-picker inert in downloading', async () => {
+  let resolveInstall = null;
+  const notInstalledStatus = () => status({
+    launcherPackage: true,
+    desktop: { state: 'stopped' },
+    installed: { registeredInstall: false },
+  });
+  const api = apiWith({
+    launcherStatus: async () => notInstalledStatus(),
+    installRuntime: () => new Promise((r) => { resolveInstall = r; }),
+  });
+  const { context, document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  fireDOMContentLoaded();
+  await flush();
+
+  // notinstalled: .needs-runtime interactive zones are inert + aria-disabled, while .need-install CTA stays active.
+  assert.equal(doc.body.dataset.launcherState, 'notinstalled');
+  const importHead = doc.querySelector('#panel-import .import-head');
+  const pluginActions = doc.querySelector('#panel-plugins .actions');
+  const needInstallBtn = doc.querySelector('#panel-import .need-install button');
+  assert.equal(importHead.inert, true);
+  assert.equal(importHead.getAttribute('aria-disabled'), 'true');
+  assert.equal(pluginActions.inert, true);
+  assert.equal(pluginActions.getAttribute('aria-disabled'), 'true');
+  assert.equal(needInstallBtn.inert, false);
+  assert.equal(doc.getElementById('route-picker').inert, false);
+
+  // downloading: #route-picker becomes inert + aria-disabled and moves active focus out first.
+  const routeRadio = doc.getElementById('route-picker').querySelector('[data-route-pick]');
+  routeRadio.focus();
+  assert.equal(doc.activeElement, routeRadio);
+  const installPromise = context.installRuntime();
+  await flush();
+  assert.equal(doc.body.dataset.launcherState, 'downloading');
+  assert.equal(doc.getElementById('route-picker').inert, true);
+  assert.equal(doc.getElementById('route-picker').getAttribute('aria-disabled'), 'true');
+  assert.notEqual(doc.activeElement, routeRadio, 'moves focus out of #route-picker before setting inert');
+
+  resolveInstall({ ok: true });
+  await installPromise;
+  await flush();
+
+  // installed/running: inert and aria-disabled clear cleanly.
+  context.syncLauncherState(status({ desktop: { state: 'ready' }, installed: { registeredInstall: true } }));
+  assert.equal(importHead.inert, false);
+  assert.equal(importHead.getAttribute('aria-disabled'), null);
+  assert.equal(doc.getElementById('route-picker').inert, false);
+  assert.equal(doc.getElementById('route-picker').getAttribute('aria-disabled'), null);
+});
+
 test('notinstalled state sets inert on .needs-runtime interactive subtrees, preserves modal .shell.inert, and clears on install', async () => {
   let installed = false;
   const api = apiWith({
@@ -973,4 +1023,3 @@ test('installed Slim Import renders read-only preview and wires both desktop han
   await flush();
   assert.deepEqual(plain(handoffs), [{ tab: 'import' }, { tab: 'import' }, { tab: 'plugins' }]);
 });
-
