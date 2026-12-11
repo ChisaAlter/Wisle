@@ -76,6 +76,7 @@ function createAppHarness({ state, dsh, remote, createMainWindow, initializeDesk
     ensureTaskControlPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./task-control-overlay')).ensureDesktopTaskControl(...args),
     ensureEngineeringPolicyPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-engineering-policy-desktop')).ensureDesktopEngineeringPolicy(...args),
     ensureDesktopPlatformSession: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./platform-session-overlay')).ensureDesktopPlatformSession(...args),
+    ensureDesktopSidebarBrowser: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./sidebar-browser-overlay')).ensureDesktopSidebarBrowser(...args),
     ensureDesktopAcpAgents: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-acp-agents-desktop')).ensureDesktopAcpAgents(...args),
     ensureDshWhalePlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-whale-desktop')).ensureDesktopDshWhaleAsync(...args),
     ensureDshRemotePlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-remote-desktop')).ensureDesktopDshRemote(...args),

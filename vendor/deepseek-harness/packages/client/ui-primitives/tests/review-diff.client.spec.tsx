@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import {
-  DEFAULT_PROGRESSIVE_CHUNK_LINES, hunkLineCount, hunkRows, MAX_RENDERED_LINES, renderedHunks, ReviewDiff, splitRows,
+  DEFAULT_PROGRESSIVE_CHUNK_LINES, HIGHLIGHT_TOTAL_MAX_LINES, hunkLineCount, hunkRows,
+  MAX_DISPLAY_LINE_CHARS, MAX_RENDERED_LINES, renderedHunks, ReviewDiff, splitRows,
 } from '../src/ReviewDiff.tsx'
 import type { ReviewHunk, ReviewLineCommentTarget } from '../src/ReviewDiff.tsx'
 
@@ -294,6 +295,64 @@ describe('ReviewDiff', () => {
     fireEvent.click(container.querySelector('[data-diff-expand-remaining]')!)
     expect(container.querySelectorAll('[data-diff-line]').length).toBe(10)
     expect(container.querySelector('[data-diff-progressive]')).toBeNull()
+  })
+
+  it('truncates long unhighlighted diff lines above MAX_DISPLAY_LINE_CHARS until expanded while keeping full line comments', () => {
+    const tail = 'TAIL_MARKER_END'
+    const longLine = `${'x'.repeat(MAX_DISPLAY_LINE_CHARS)}${tail}`
+    const onLineComment = vi.fn()
+    const { container } = render(
+      <ReviewDiff
+        hunks={[{ oldStart: 1, oldLines: 0, newStart: 1, newLines: 1, lines: [`+${longLine}`] }]}
+        split={false}
+        wrap={false}
+        onLineComment={onLineComment}
+        lineCommentLabel="Comment line"
+      />,
+    )
+
+    const expandBtn = container.querySelector<HTMLButtonElement>('[data-diff-line-expand]')
+    expect(expandBtn?.textContent).toBe(`+${tail.length}`)
+    expect(container.querySelector('[data-diff-line]')?.textContent).not.toContain(tail)
+
+    fireEvent.click(container.querySelector<HTMLButtonElement>('[data-diff-line-comment]')!)
+    expect(onLineComment).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'add',
+      text: longLine,
+      side: 'new',
+      lineNumber: 1,
+    }))
+
+    fireEvent.click(expandBtn!)
+    expect(container.querySelector('[data-diff-line-expand]')).toBeNull()
+    expect(container.querySelector('[data-diff-line]')?.textContent).toContain(tail)
+  })
+
+  it('caps comparison-wide highlighting above HIGHLIGHT_TOTAL_MAX_LINES and emits skippedNote', async () => {
+    const chunkLines = Array.from({ length: 1000 }, (_, i) => `+const line_${i} = ${i}`)
+    const hunks: ReviewHunk[] = Array.from({ length: 4 }, (_, idx) => ({
+      oldStart: idx * 1000 + 1,
+      oldLines: 0,
+      newStart: idx * 1000 + 1,
+      newLines: chunkLines.length,
+      lines: chunkLines,
+    }))
+    expect(hunks.reduce((sum, hunk) => sum + hunk.lines.length, 0)).toBeGreaterThan(HIGHLIGHT_TOTAL_MAX_LINES)
+
+    const { container } = render(
+      <ReviewDiff
+        hunks={hunks}
+        language="ts"
+        split={false}
+        wrap={false}
+        skippedNote="Highlight budget exceeded"
+      />,
+    )
+
+    await waitFor(() => {
+      const notice = container.querySelector('[data-diff-highlight-skipped]')
+      expect(notice?.textContent).toBe('Highlight budget exceeded')
+    })
   })
 
   it('marks the active hunk with data-diff-hunk-active in both unified and split layouts', () => {

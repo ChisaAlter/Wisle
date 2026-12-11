@@ -169,9 +169,11 @@ async function withMockServer(handler, fn) {
 
 test('validateLinkedServerOrigin and normalizeLinkedServerItem enforce bare origins and strip secrets', () => {
   assert.equal(validateLinkedServerOrigin('https://vps.example.com/'), 'https://vps.example.com');
-  assert.equal(validateLinkedServerOrigin('127.0.0.1:8787'), 'http://127.0.0.1:8787');
+  assert.equal(validateLinkedServerOrigin('http://127.0.0.1:8787'), 'http://127.0.0.1:8787');
   for (const bad of [
     '',
+    'node.example.com',
+    '127.0.0.1:8787',
     'ftp://vps.example.com',
     'http://public.example.com',
     'ws://127.0.0.1:8787',
@@ -181,9 +183,14 @@ test('validateLinkedServerOrigin and normalizeLinkedServerItem enforce bare orig
     'vps.example.com?q=1',
     'vps.example.com#frag',
     'https://user:pass@vps.example.com',
+    'http://user:pass@localhost:8080',
+    'https://user:pass@example.com?foo=1',
     'http://0.0.0.0:8787',
   ]) {
-    assert.throws(() => validateLinkedServerOrigin(bad));
+    assert.throws(
+      () => validateLinkedServerOrigin(bad),
+      (err) => Boolean(err && typeof err === 'object' && 'code' in err && err.code === 'VALIDATION_ERROR'),
+    );
   }
 
   const normalized = normalizeLinkedServerItem({
@@ -200,6 +207,42 @@ test('validateLinkedServerOrigin and normalizeLinkedServerItem enforce bare orig
   });
   assert.equal('oidcClientSecret' in normalized, false);
   assert.equal(normalized.allowAnyWisleUser, true);
+});
+
+test('mobile CRUD helpers validate payloads before checking missing access tokens', async () => {
+  await assert.rejects(
+    () => createLinkedServer('https://cloud.wisle.ai', '', { name: '', serverOrigin: 'node.example.com' }),
+    (err) => Boolean(err && typeof err === 'object' && 'code' in err && err.code === 'VALIDATION_ERROR'),
+  );
+  await assert.rejects(
+    () => updateLinkedServer('https://cloud.wisle.ai', '', '', { name: 'Node' }),
+    (err) => Boolean(err && typeof err === 'object' && 'code' in err && err.code === 'VALIDATION_ERROR'),
+  );
+  await assert.rejects(
+    () => updateLinkedServer('https://cloud.wisle.ai', '', 'ls_1', {}),
+    (err) => Boolean(err && typeof err === 'object' && 'code' in err && err.code === 'VALIDATION_ERROR'),
+  );
+  await assert.rejects(
+    () => updateLinkedServer('https://cloud.wisle.ai', '', 'ls_1', /** @type {any} */ ({ allowAnyWisleUser: 'false' })),
+    (err) => Boolean(err && typeof err === 'object' && 'code' in err && err.code === 'VALIDATION_ERROR'),
+  );
+  await assert.rejects(
+    () => rotateLinkedServerSecret('https://cloud.wisle.ai', '', ''),
+    (err) => Boolean(err && typeof err === 'object' && 'code' in err && err.code === 'VALIDATION_ERROR'),
+  );
+  await assert.rejects(
+    () => deleteLinkedServer('https://cloud.wisle.ai', '', ''),
+    (err) => Boolean(err && typeof err === 'object' && 'code' in err && err.code === 'VALIDATION_ERROR'),
+  );
+  // Valid payload with missing token still rejects with UNAUTHORIZED
+  await assert.rejects(
+    () => createLinkedServer('https://cloud.wisle.ai', '', { name: 'Valid', serverOrigin: 'https://valid.example.com' }),
+    (err) => Boolean(err && typeof err === 'object' && 'code' in err && err.code === 'UNAUTHORIZED'),
+  );
+  await assert.rejects(
+    () => deleteLinkedServer('https://cloud.wisle.ai', '', 'ls_1'),
+    (err) => Boolean(err && typeof err === 'object' && 'code' in err && err.code === 'UNAUTHORIZED'),
+  );
 });
 
 test('REST CRUD, non-secret localStorage cache, logout cleanup, cross-user reset, and stale race guard', async () => {

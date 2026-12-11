@@ -189,11 +189,21 @@ async function mount() {
   let powerPaused = false;
   /** @type {(() => void) | null} */
   let resumeLoop = null;
+  /** @type {(() => void) | null} */
+  let pauseTimers = null;
   petLifetime.keep(petShell.onPower?.((/** @type {any} */ ev) => {
+    const nextOccluded = Boolean(ev?.occluded);
+    const occChanged = nextOccluded !== windowOccluded;
+    windowOccluded = nextOccluded;
     const nextPaused = ev?.paused === true;
-    if (nextPaused === powerPaused) { return; }
+    if (nextPaused === powerPaused) {
+      if (occChanged && !powerPaused && resumeLoop) { resumeLoop(); }
+      return;
+    }
     powerPaused = nextPaused;
-    if (!powerPaused && resumeLoop) {
+    if (powerPaused) {
+      if (pauseTimers) { pauseTimers(); }
+    } else if (resumeLoop) {
       resumeLoop();
     }
   }));
@@ -239,22 +249,105 @@ async function mount() {
   }
   petLifetime.timeout(() => say('greet'), 1200);
   reportRoam(); // seed the main-side hover rect with the real size/origin
-  // Pace inference on a steady cadence: an irregular rate (chasing max
-  // speed) reads as flicker.
+  // Pace inference and animation using tiered frame-rate budgets:
+  // interactive active 60fps -> normal idle 30fps -> low 15fps -> standby 0fps.
   let lastFrameAt = 0;
+  let lastLoopTickAt = 0;
+  let lastPaintedRigSig = '';
   let loopScheduled = false;
-  const scheduleLoop = () => {
-    if (loopScheduled || powerPaused) { return; }
+  let loopFrameId = 0;
+  /** @type {any} */
+  let loopWaitTimer = 0;
+  idle.lastInteract = performance.now();
+  const clearLoopHandles = () => {
+    if (loopWaitTimer) {
+      petLifetime.clearTimeout(loopWaitTimer);
+      loopWaitTimer = 0;
+    }
+    if (loopFrameId) {
+      petLifetime.clearFrame?.(loopFrameId);
+      loopFrameId = 0;
+    }
+    loopScheduled = false;
+  };
+  const scheduleLoop = (/** @type {number} */ now) => {
+    if (loopScheduled || petLifetime.disposed) { return; }
+    const cadence = resolveLoopCadence(now, powerPaused, true);
+    if (cadence.fps === 0) {
+      return;
+    }
+    if (cadence.fps >= 60) {
+      loopScheduled = true;
+      loopFrameId = petLifetime.frame(loop);
+      return;
+    }
+    const elapsed = Math.max(0, performance.now() - lastLoopTickAt);
+    const delay = Math.max(1, Math.round(cadence.intervalMs - elapsed - 2));
     loopScheduled = true;
-    petLifetime.frame(loop);
+    loopWaitTimer = petLifetime.timeout(() => {
+      loopWaitTimer = 0;
+      loopScheduled = false;
+      if (petLifetime.disposed || powerPaused || (typeof document !== 'undefined' && document.hidden)) {
+        return;
+      }
+      loopScheduled = true;
+      loopFrameId = petLifetime.frame(loop);
+    }, delay);
+  };
+  pauseTimers = () => {
+    clearLoopHandles();
+    chatStopPoll();
+    if (relocatePoll) {
+      petLifetime.clearInterval(relocatePoll);
+      relocatePoll = 0;
+    }
   };
   resumeLoop = () => {
+    if (petLifetime.disposed || powerPaused || (typeof document !== 'undefined' && document.hidden)) {
+      return;
+    }
+    clearLoopHandles();
     lastFrameAt = 0;
-    scheduleLoop();
+    if (chatOpen && chatShared && !chatPollTimer) { chatStartPoll(); }
+    if (dragging && !relocatePoll) { startRelocatePoll(); }
+    scheduleLoop(performance.now());
   };
+  wakeLoopFn = () => {
+    if (petLifetime.disposed || powerPaused || (typeof document !== 'undefined' && document.hidden)) {
+      return;
+    }
+    const cadence = resolveLoopCadence(performance.now(), powerPaused, true);
+    if (cadence.fps >= 60 && loopWaitTimer) {
+      clearLoopHandles();
+    }
+    if (!loopScheduled) {
+      scheduleLoop(performance.now());
+    }
+  };
+  petLifetime.listen(typeof document !== 'undefined' ? document : null, 'visibilitychange', () => {
+    if (document.hidden) {
+      if (pauseTimers) { pauseTimers(); }
+    } else if (!powerPaused && resumeLoop) {
+      resumeLoop();
+    }
+  });
   const loop = (now) => {
+    loopFrameId = 0;
     loopScheduled = false;
-    if (powerPaused) { return; }
+    if (powerPaused || (typeof document !== 'undefined' && document.hidden)) {
+      return;
+    }
+    const hasEngine = Boolean(session || rig.ready);
+    const cadence = resolveLoopCadence(now, powerPaused, hasEngine);
+    if (cadence.fps === 0) {
+      return;
+    }
+    // Cap >90Hz monitors at 60fps for regular ticks while letting immediate dirty commits pass.
+    if (cadence.fps >= 60 && lastLoopTickAt > 0 && now - lastLoopTickAt < 14 && !paintRequested) {
+      scheduleLoop(now);
+      return;
+    }
+    lastLoopTickAt = now;
     try {
       if (petPerf.enabled) { petPerf.record('displayRefresh', 0); }
       tickPhysics(now);
@@ -272,29 +365,33 @@ async function mount() {
       if (chatOpen) { syncChatPos(); }
       rigT = now / 1000;
       stepPose();
-      if (session || !rig.ready) {
-        // Live path: pose math every rAF (transforms tween at display rate);
-        // inference itself is paced — the SR'd frame refreshes ~20fps.
-        const gap = inferenceGapMs(now);
-        if (now - lastFrameAt >= gap) {
-          lastFrameAt = now;
-          void renderFrame();
+      if (hasEngine) {
+        if (session) {
+          const gap = inferenceGapMs(now);
+          if (now - lastFrameAt >= gap) {
+            lastFrameAt = now;
+            void renderFrame();
+          }
+        } else if (rig.ready) {
+          const sig = rigStateSignature(true);
+          if (sig !== lastPaintedRigSig) {
+            lastPaintedRigSig = sig;
+            paintRequested = true;
+          }
         }
       }
-      // Commit changed live frames/state together at display refresh. The
-      // rig animates in canvas, so it still needs every refresh. An unchanged
-      // live idle image can stay on the surface until the next inference.
-      if (!session) { paintRequested = true; }
+      // Commit changed live frames/state together at display refresh. Unchanged
+      // live or rig idle frames retain the previous surface with zero clears.
       maybePresent(now);
     } catch (err) {
       // A bad frame must never kill the rAF chain — one throw used to
       // freeze the whole pet until reload.
       console.error('pet: frame error', err);
     }
-    scheduleLoop();
+    scheduleLoop(now);
   };
   renderLoopActive = true;
-  scheduleLoop();
+  scheduleLoop(performance.now());
 }
 
 // Diagnostics surface for scripts/measure-whale-cdp.mjs. Everything here is
