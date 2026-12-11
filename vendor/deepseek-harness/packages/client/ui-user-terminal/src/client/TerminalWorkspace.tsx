@@ -23,7 +23,7 @@ import { cwdFromSessions } from './cwd.ts'
 import { clampDrawerHeight, maxDrawerHeight, TERMINAL_DRAWER_DEFAULT, TERMINAL_DRAWER_MIN } from './height.ts'
 import { NS } from './locales.ts'
 import { extractOutputTail } from './selection.ts'
-import type { TerminalShellInjected } from './shell.ts'
+import type { TerminalRemoteIdentity, TerminalShellInjected } from './shell.ts'
 import {
   acquireCreate,
   MAX_TERMINALS_PER_GROUP,
@@ -36,6 +36,11 @@ import {
 } from './stores.ts'
 import { TerminalPane } from './TerminalPane.tsx'
 import css from './TerminalWorkspace.module.css'
+
+function formatRemoteIdentity(remote: TerminalRemoteIdentity): string {
+  const userHost = remote.username ? `${remote.username}@${remote.host}` : remote.host
+  return `${userHost}:${remote.remotePath}`
+}
 
 export type TerminalWorkspaceProps =
   & Pick<PropsRuntime<'shell.terminalDrawer'>, 'useSessions'>
@@ -309,8 +314,8 @@ export function TerminalWorkspace({
       setCreating(kind)
       setNotice(undefined)
       const created = await ptyCreate({ cwd })
-      if (kind === 'ensure' || kind === 'new') actions.newTerminal(created.id, cwd)
-      else actions.split(created.id, cwd, kind)
+      if (kind === 'ensure' || kind === 'new') actions.newTerminal(created.id, cwd, created.remote)
+      else actions.split(created.id, cwd, kind, created.remote)
     } catch {
       actions.failCreate()
       setNotice(t('error.create'))
@@ -468,8 +473,20 @@ export function TerminalWorkspace({
         />
       ) : null}
 
-      {!hasTerminalSidebar ? (
+      {(!hasTerminalSidebar || activeSession?.remote !== undefined) ? (
         <div className={css.headerBar}>
+          {activeSession?.remote ? (
+            <span
+              className={css.remoteBadge}
+              data-terminal-remote
+              title={`${t('remote.label')}: ${formatRemoteIdentity(activeSession.remote)}`}
+            >
+              <span className={css.remoteDot} aria-hidden="true" />
+              <span className={css.remotePrefix}>SSH</span>
+              <span className={css.remoteSep} aria-hidden="true">·</span>
+              <span className={css.remoteTarget}>{formatRemoteIdentity(activeSession.remote)}</span>
+            </span>
+          ) : null}
           <div ref={commandsMenuRef} className={css.recentCommandsWrap}>
             {activeSession !== undefined ? (
               <>
@@ -546,7 +563,7 @@ export function TerminalWorkspace({
               </>
             ) : null}
           </div>
-          {actionBar(false)}
+          {!hasTerminalSidebar ? actionBar(false) : null}
         </div>
       ) : null}
 

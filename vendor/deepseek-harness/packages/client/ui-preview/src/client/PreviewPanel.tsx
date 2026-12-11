@@ -21,7 +21,7 @@ import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { UseSessions } from '@deepseek-ai/dsh-client-ui-session/client'
 import { DeviceToolbar } from './DeviceToolbar.tsx'
 import { NS } from './locales.ts'
-import type { DiscoveredServer, PreviewBounds, PreviewColorScheme, PreviewNavState, PreviewShellInjected } from './shell.ts'
+import type { DiscoveredServer, PreviewBounds, PreviewColorScheme, PreviewForwardInfo, PreviewNavState, PreviewShellInjected } from './shell.ts'
 import { readPreviewAnnotationTheme } from './annotationTheme.ts'
 import { formatPickedAnnotationMarkdown } from './pickMarkdown.ts'
 import { startBrowserRecording, stopBrowserRecording } from './browserRecording.ts'
@@ -42,7 +42,24 @@ const OPEN_SURFACE_EVENT = 'dshd-open-surface'
 const PENDING_PREVIEW_URL_KEY = 'dshd-pending-preview-url'
 const PENDING_PREVIEW_PRESENTATION_KEY = 'dshd-pending-preview-presentation'
 const PENDING_PREVIEW_SESSION_KEY = 'dshd-pending-preview-session'
+const PENDING_PREVIEW_FORWARD_KEY = 'dshd-pending-preview-forward'
 const DISCOVER_INTERVAL_MS = 3_000
+
+function parseForwardInfo(raw: unknown): PreviewForwardInfo | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const obj = raw as Record<string, unknown>
+  if (typeof obj.id !== 'string' || obj.id.length === 0) return null
+  if (typeof obj.remotePort !== 'number' || typeof obj.localPort !== 'number') return null
+  return {
+    id: obj.id,
+    remotePort: obj.remotePort,
+    localPort: obj.localPort,
+    ...(typeof obj.remoteUrl === 'string' ? { remoteUrl: obj.remoteUrl } : {}),
+    ...(typeof obj.localUrl === 'string' ? { localUrl: obj.localUrl } : {}),
+    ...(typeof obj.host === 'string' ? { host: obj.host } : {}),
+    ...(typeof obj.username === 'string' ? { username: obj.username } : {}),
+  }
+}
 
 export type PreviewPanelProps =
   & {
@@ -227,6 +244,7 @@ export function PreviewPanel({
   previewHide,
   previewShow,
   previewClose,
+  sshForwardStop,
   useSessions,
   sessionId: seatSessionId,
   t,
@@ -263,6 +281,7 @@ export function PreviewPanel({
   const [hostSize, setHostSize] = useState<{ width: number; height: number } | null>(null)
   const [recording, setRecording] = useState(false)
   const [servers, setServers] = useState<DiscoveredServer[]>([])
+  const [activeForward, setActiveForward] = useState<PreviewForwardInfo | null>(null)
   const [moreOpen, setMoreOpen] = useState(false)
   const [presetMenuOpen, setPresetMenuOpen] = useState(false)
   const miniPlayer = useMiniPlayer()
@@ -512,16 +531,30 @@ export function PreviewPanel({
         : sessionStorage.getItem(PENDING_PREVIEW_URL_KEY)
       if (pending !== null && pending.length > 0) {
         const presentation = sessionStorage.getItem(PENDING_PREVIEW_PRESENTATION_KEY) === 'mini' ? 'mini' : undefined
+        const pendingForwardRaw = sessionStorage.getItem(PENDING_PREVIEW_FORWARD_KEY)
         sessionStorage.removeItem(PENDING_PREVIEW_URL_KEY)
         sessionStorage.removeItem(PENDING_PREVIEW_PRESENTATION_KEY)
         sessionStorage.removeItem(PENDING_PREVIEW_SESSION_KEY)
+        sessionStorage.removeItem(PENDING_PREVIEW_FORWARD_KEY)
+        if (pendingForwardRaw) {
+          try {
+            setActiveForward(parseForwardInfo(JSON.parse(pendingForwardRaw)))
+          } catch {
+            setActiveForward(null)
+          }
+        }
         launch(pending, presentation)
       }
     } catch {
       // sessionStorage can throw in a locked browser profile.
     }
     const onOpen = (event: Event): void => {
-      const detail = (event as CustomEvent<{ url?: string; presentation?: 'mini'; sessionId?: string } | undefined>).detail
+      const detail = (event as CustomEvent<{
+        url?: string
+        presentation?: 'mini'
+        sessionId?: string
+        forward?: PreviewForwardInfo
+      } | undefined>).detail
       // A preview tagged for another session is for that seat's surfaces.
       if (detail?.sessionId !== undefined && detail.sessionId !== sessionId) return
       const next = detail?.url
@@ -530,9 +563,11 @@ export function PreviewPanel({
         sessionStorage.removeItem(PENDING_PREVIEW_URL_KEY)
         sessionStorage.removeItem(PENDING_PREVIEW_PRESENTATION_KEY)
         sessionStorage.removeItem(PENDING_PREVIEW_SESSION_KEY)
+        sessionStorage.removeItem(PENDING_PREVIEW_FORWARD_KEY)
       } catch {
         // sessionStorage can throw in a locked browser profile.
       }
+      setActiveForward(parseForwardInfo(detail?.forward))
       launch(next, detail?.presentation)
     }
     window.addEventListener(OPEN_SURFACE_EVENT, onOpen)
@@ -798,6 +833,31 @@ export function PreviewPanel({
               )}
             />
           </form>
+          {activeForward !== null ? (
+            <div className={css.forwardBar} data-preview-forward-bar role="status">
+              <span className={css.forwardStatus}>
+                <span className={css.forwardDot} aria-hidden="true" />
+                <span className={css.forwardText}>
+                  {t('forwardedPort', {
+                    remotePort: String(activeForward.remotePort),
+                    localPort: String(activeForward.localPort),
+                  })}
+                </span>
+              </span>
+              <button
+                type="button"
+                className={css.forwardStop}
+                data-preview-stop-forward
+                onClick={() => {
+                  const id = activeForward.id
+                  setActiveForward(null)
+                  void sshForwardStop?.(id)
+                }}
+              >
+                {t('stopForward')}
+              </button>
+            </div>
+          ) : null}
           {active && (message !== null || unreachableNotice) && (
             <Toast
               key={message?.text ?? 'unreachable'}

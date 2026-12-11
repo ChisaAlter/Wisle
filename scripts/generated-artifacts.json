@@ -215,6 +215,28 @@
         ],
         "artifactHash": "23436cd98f7053ffab92fdb30f8890ffa2f97106884d5e8703444a51584c55c9"
       }
+    },
+    "token-mirrors": {
+      "kind": "rebuild",
+      "origin": "Deterministic token mirrors generated from vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css and scripts/token-mirrors.config.json (scripts/generate-token-mirrors.mjs)",
+      "rebuildCommand": "npm run generate:tokens",
+      "rebuild": {
+        "inputs": [
+          "scripts/generate-token-mirrors.mjs",
+          "scripts/token-mirrors.config.json",
+          "vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css"
+        ],
+        "commands": [
+          [
+            "scripts/generate-token-mirrors.mjs"
+          ]
+        ],
+        "outputs": [
+          "src/shared/dsh-webui-tokens.css",
+          "mobile/web/tokens.css",
+          "src/whale-ui/genui/client/artifact/standalone-theme.ts"
+        ]
+      }
     }
   }
 }

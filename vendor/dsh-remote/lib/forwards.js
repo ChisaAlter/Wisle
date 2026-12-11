@@ -22,6 +22,7 @@ export class ForwardManager {
     this.file = file || null
     this.defs = this._load()
     this.servers = new Map() // id → { server | remoteListen, sockets:Set, client }
+    this.ephemerals = new Map() // id → { id, sessionId, targetHost, targetPort, listenPort, localHost }
     this.client = null
     this.onTcpip = null
     this.onClose = null
@@ -134,6 +135,94 @@ export class ForwardManager {
     }
   }
 
+  _ephemeralId() {
+    return 'eph-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
+  }
+
+  _findActiveEphemeral(sid, host, port) {
+    for (const eph of this.ephemerals.values()) {
+      if (eph.sessionId === sid && eph.targetHost === host && eph.targetPort === port && this.servers.has(eph.id)) {
+        return eph
+      }
+    }
+    return null
+  }
+
+  /**
+   * Create or reuse an ephemeral session-scoped local SSH tunnel bound to an
+   * OS-assigned loopback port (`127.0.0.1:0`). Never persisted to `forwards.json`.
+   * Automatically torn down when the session closes or the SSH pool disconnects.
+   */
+  async startEphemeral({ targetHost = '127.0.0.1', targetPort, sessionId = null } = {}) {
+    const host = String(targetHost || '127.0.0.1').trim() || '127.0.0.1'
+    const port = Number(targetPort)
+    if (!Number.isInteger(port) || port < 1 || port > 65535) {
+      return { ok: false, error: `无效的目标端口: ${targetPort}` }
+    }
+    const sid = sessionId != null && String(sessionId).trim() ? String(sessionId).trim() : null
+
+    const existing = this._findActiveEphemeral(sid, host, port)
+    if (existing) {
+      return { ok: true, reused: true, ...existing }
+    }
+
+    let client = await this.pool.connect()
+    if (!this.client) this.attach(client)
+    if (this.client) client = this.client
+    const def = {
+      id: this._ephemeralId(),
+      direction: 'local',
+      listenPort: 0,
+      targetHost: host,
+      targetPort: port,
+    }
+    try {
+      const listenPort = await this._startLocal(def, client)
+      const record = {
+        id: def.id,
+        sessionId: sid,
+        targetHost: host,
+        targetPort: port,
+        listenPort,
+        localHost: '127.0.0.1',
+      }
+      this.ephemerals.set(def.id, record)
+      return { ok: true, reused: false, ...record }
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err) }
+    }
+  }
+
+  /** List active ephemeral tunnels, optionally filtered by sessionId. */
+  listEphemeral(sessionId = undefined) {
+    const out = []
+    for (const eph of this.ephemerals.values()) {
+      if (!this.servers.has(eph.id)) continue
+      if (sessionId !== undefined && eph.sessionId !== sessionId) continue
+      out.push({ ...eph, active: true })
+    }
+    return out
+  }
+
+  /** Stop a single ephemeral tunnel by id. */
+  stopEphemeral(id) {
+    if (!this.ephemerals.has(id)) return false
+    this.stop(id)
+    return true
+  }
+
+  /** Stop all ephemeral tunnels owned by a given workspace session. */
+  stopEphemeralsForSession(sessionId) {
+    let stopped = 0
+    for (const [id, eph] of [...this.ephemerals.entries()]) {
+      if (eph.sessionId === sessionId) {
+        this.stop(id)
+        stopped++
+      }
+    }
+    return stopped
+  }
+
   _startLocal(d, client) {
     return new Promise((resolve, reject) => {
       const sockets = new Set()
@@ -156,8 +245,10 @@ export class ForwardManager {
       })
       server.on('error', (e) => reject(new Error(`本地转发 ${d.listenPort} 启动失败: ${e.message}`)))
       server.listen(d.listenPort, '127.0.0.1', () => {
+        const addr = server.address()
+        const boundPort = addr && typeof addr === 'object' ? addr.port : d.listenPort
         this.servers.set(d.id, { kind: 'local', server, sockets, client })
-        resolve()
+        resolve(boundPort)
       })
     })
   }
@@ -222,6 +313,7 @@ export class ForwardManager {
     for (const socket of entry.sockets) { try { socket.destroy() } catch { /* A previously closed socket needs no further teardown. */ } }
     entry.sockets.clear()
     this.servers.delete(id)
+    this.ephemerals.delete(id)
   }
 
   stopAll() {

@@ -422,6 +422,14 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:pty-command', kind: 'event', roles: HARNESS_ONLY },
   { channel: 'shell:pty-exit', kind: 'event', roles: HARNESS_ONLY },
 
+  // --- Ephemeral SSH port forwards (harness-owned per sender) ------------------------
+  { channel: 'shell:ssh-forward-open', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(objectArg) },
+  { channel: 'shell:ssh-forward-stop', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(stringArg) },
+  { channel: 'shell:ssh-forward-list', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(stringArg) },
+
   // --- Guest preview (harness-owned per sender) --------------------------------------
   { channel: 'shell:preview-open', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, authorize: OWNED,
     validate: prependAuth(objectArg) },
