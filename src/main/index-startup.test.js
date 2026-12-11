@@ -130,11 +130,11 @@ function shellState(overrides = {}) {
 // 启动顺序
 
 test('启动顺序：commandLine 开关 → preserveUserDataPath → 单实例锁 → 锁内 setName → whenReady', () => {
-  const index = entryFile('app.requestSingleInstanceLock');
+  const index = entryFile('bootstrapSingleInstance(');
   const positions = [
     "app.commandLine.appendSwitch('force_high_performance_gpu')",
     'preserveUserDataPath(app, LEGACY_DESKTOP_USER_DATA)',
-    'app.requestSingleInstanceLock()',
+    'bootstrapSingleInstance({',
     'app.setName(PRODUCT_NAME)',
     "app.setAppUserModelId('ai.deepseek.harness.gui')",
     'app.whenReady()',
@@ -145,10 +145,86 @@ test('启动顺序：commandLine 开关 → preserveUserDataPath → 单实例�
     assert.ok(at > cursor, `index.js: ${marker} 顺序错误`);
     cursor = at;
   }
-  assert.match(index.source, /if \(!gotLock\) \{[\s\S]*?app\.quit\(\)/, '未获锁必须直接退出');
-  assert.ok(index.source.indexOf("app.on('second-instance'", index.source.indexOf('app.requestSingleInstanceLock()')) > -1
-    || index.source.includes('registerAppEvents'),
-    'second-instance 只能在拿到锁之后注册');
+  assert.match(index.source, /if \(gotLock\) \{[\s\S]*?app\.setName\(PRODUCT_NAME\)[\s\S]*?app\.setAppUserModelId\('ai\.deepseek\.harness\.gui'\)/, 'setName 与 AppUserModelId 必须在获锁分支内');
+  assert.ok(index.source.includes('registerAppEvents'), 'second-instance 只能在拿到锁之后经 registerAppEvents 注册');
+
+  const launcherIndex = fs.readFileSync(path.join(__dirname, '..', 'main-launcher', 'index.js'), 'utf8').replace(/\r\n/g, '\n');
+  assert.ok(launcherIndex.includes("require('../shared/single-instance-bootstrap')"), 'slim launcher 必须复用共享单实例引导模块');
+  assert.match(launcherIndex, /bootstrapSingleInstance\(\{[\s\S]*?isLauncherPackage:\s*\(\)\s*=>\s*true[\s\S]*?showForeground:\s*openLauncher/, 'slim launcher 必须禁用 deep links 并委托 openLauncher');
+  assert.match(launcherIndex, /if \(gotLock\) \{[\s\S]*?app\.whenReady\(\)/, 'slim launcher 必须在获锁分支内调用 whenReady');
+});
+
+test('app-windows: showForeground 在 app.isReady() 前延迟呈现并在 openLauncher 拒绝时记录日志', async () => {
+  let ready = false;
+  let resolveReady;
+  const readyPromise = new Promise((resolve) => { resolveReady = resolve; });
+  let showLauncherCalls = 0;
+  let shouldReject = false;
+  const logs = [];
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+
+  try {
+    const module = { exports: {} };
+    const stubs = {
+      electron: {
+        app: {
+          getPath: () => '/tmp',
+          isReady: () => ready,
+          whenReady: () => readyPromise,
+        },
+      },
+      'node:path': path,
+      './config': { loadConfig: () => ({}) },
+      './close-behavior': { hideOnClose: () => false },
+      './window': {
+        createMainWindow: () => null,
+        getMainWindow: () => null,
+        getLauncherWindow: () => null,
+        showMain: () => {},
+        showLauncher: () => {
+          showLauncherCalls += 1;
+          if (shouldReject) return Promise.reject(new Error('synthetic showLauncher failure'));
+          const win = new EventEmitter();
+          return Promise.resolve(win);
+        },
+      },
+      './background-notice': { TrayHideNotice: class { close(fn) { fn(); } } },
+      './system-notifications': { systemNotificationsSupported: () => false },
+    };
+
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'app-windows.js'), 'utf8'), {
+      require: (id) => stubs[id],
+      module,
+    });
+
+    const windows = module.exports.createAppWindows({
+      state: shellState(),
+      quitApp: () => {},
+      isDesktopKernelRunning: () => false,
+      drainParkedUpdateCheck: { drain: () => {} },
+      log: (message) => logs.push(message),
+    });
+
+    windows.showForeground();
+    assert.equal(showLauncherCalls, 0, 'app.isReady() 为 false 时不得构造/显示启动器窗口');
+
+    ready = true;
+    resolveReady();
+    await readyPromise;
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(showLauncherCalls, 1, 'app.whenReady() 结束后应触发一次延迟的 showForeground');
+
+    shouldReject = true;
+    windows.showForeground();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(unhandled.length, 0, 'openLauncher 拒绝不得成为 unhandledRejection');
+    assert.equal(logs.length, 1);
+    assert.match(logs[0], /synthetic showLauncher failure/);
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
+  }
 });
 
 test('启动顺序：ready 阶段步骤次序固定', () => {
@@ -305,6 +381,22 @@ test('启动顺序：smoke 编排只在 DSH_SMOKE 门禁内惰性加载 ./smoke'
   assert.match(index.source, /getDesktopResources:\s*\(\)\s*=>\s*(?:state\.)?desktopResources/);
   assert.match(index.source, /getQuitIntercepted:\s*\(\)\s*=>\s*(?:state\.)?qaQuitIntercepted/);
   assert.match(index.source, /resetQuitIntercepted:\s*\(\)\s*=>\s*\{\s*(?:state\.)?qaQuitIntercepted = false;\s*\}/);
+});
+
+test('启动容错：whenReady 挂载 catch、pre-UI 异常与未处理拒绝接入 fatal startup 且 UI 就绪后置位', () => {
+  const index = entryFile('createFatalStartupHandler(');
+  assert.match(index.source, /isStartupPhase:\s*\(\)\s*=>\s*!state\.startupUiReady/);
+  assert.match(index.source, /onFatalStartup:\s*\(err\)\s*=>\s*handleFatalStartup\(err,\s*'uncaughtException'\)/);
+  assert.match(index.source, /process\.on\('unhandledRejection'/);
+  assert.match(index.source, /handleFatalStartup\(reason,\s*'unhandledRejection'\)/);
+  assert.match(index.source, /\}\)\.catch\(\(error\)\s*=>\s*\{\s*void handleFatalStartup\(error,\s*'whenReady'\);\s*\}\);/);
+
+  const ready = entryFile('async function runAppReady(');
+  const trayAt = ready.source.indexOf('createTray(');
+  const readyAfterTray = ready.source.indexOf('state.startupUiReady = true;', trayAt);
+  const gateAt = ready.source.indexOf('startDesktopCloudRuntime(state, dsh)', trayAt);
+  assert.ok(trayAt > 0 && readyAfterTray > trayAt && readyAfterTray < gateAt,
+    'createTray 成功后应置位 state.startupUiReady');
 });
 
 // ---------------------------------------------------------------------------

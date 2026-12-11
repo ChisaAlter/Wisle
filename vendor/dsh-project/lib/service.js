@@ -15,6 +15,7 @@ import { createLibraryManager } from './library.js';
 import { createMemoryManager } from './memory.js';
 import { COORDINATOR_PRESET_ID, isCoordinatorSessionRole } from './presets.js';
 import { createRunner } from './runner.js';
+import { applyIntegrationProjectPatch, attachIntegrationMethods, createProjectIntegrationFields, mergeResolveTaskResult, prepareResolveStaging } from './service-integration.js';
 import {
   resolveTaskVerifyCmdForActor,
   validateProjectVerifyProfiles,
@@ -89,8 +90,8 @@ const CREATE_PROJECT_ALLOW_KEYS = Object.freeze([
   'memoryBudget', 'worktreeIsolation',
 ]);
 
-/** @param {any} input @param {string} workspace @param {any} verifyProfiles */
-function buildNewProjectInput(input, workspace, verifyProfiles) {
+/** @param {any} input @param {string} workspace @param {any} verifyProfiles @param {string} actor */
+function buildNewProjectInput(input, workspace, verifyProfiles, actor) {
   /** @type {Record<string, any>} */
   const out = { id: newId('p'), workspace, createdAt: Date.now(), updatedAt: Date.now(), tasks: [] };
   if (input && typeof input === 'object') {
@@ -98,6 +99,7 @@ function buildNewProjectInput(input, workspace, verifyProfiles) {
       if (input[key] !== undefined) out[key] = input[key];
     }
   }
+  Object.assign(out, createProjectIntegrationFields(input, { actor }));
   if (verifyProfiles) out.verifyProfiles = verifyProfiles;
   return out;
 }
@@ -112,7 +114,7 @@ function resolveProjectVerifyProfilesInput(rawProfiles, actor) {
   return Object.keys(validated).length > 0 ? validated : undefined;
 }
 
-function applyProjectPatch(project, patch) {
+function applyProjectPatch(project, patch, actor = 'human') {
   if (!patch || typeof patch !== 'object') return;
   if (patch.name !== undefined) project.name = text(patch.name, 120).trim() || project.name;
   if (patch.goal !== undefined) project.goal = text(patch.goal, MAX_GOAL);
@@ -124,6 +126,7 @@ function applyProjectPatch(project, patch) {
   if (typeof patch.paused === 'boolean') project.paused = patch.paused;
   if (typeof patch.archived === 'boolean') project.archived = patch.archived;
   if (typeof patch.worktreeIsolation === 'boolean') project.worktreeIsolation = patch.worktreeIsolation;
+  applyIntegrationProjectPatch(project, patch, { actor });
   applyProjectRouteAndMemoryPatch(project, patch);
 }
 
@@ -429,8 +432,8 @@ export class ProjectService {
   // -------------------------------------------------------------------------
   // Project CRUD
 
-  async listProjects() {
-    return this.store.listProjects();
+  async listProjects(/** @type {{ refresh?: boolean } | undefined} */ options) {
+    return this.store.listProjects(options);
   }
 
   async readProject(id) {
@@ -442,7 +445,7 @@ export class ProjectService {
     const workspace = input?.workspace !== undefined
       ? await validateWorkspacePath(input.workspace, this.store.getHome())
       : '';
-    const project = normalizeProject(buildNewProjectInput(input, workspace, verifyProfiles));
+    const project = normalizeProject(buildNewProjectInput(input, workspace, verifyProfiles, actor));
     const saved = await this.store.writeProject(project);
     this.store.emitChange({ type: 'project.created', projectId: saved.id });
     return saved;
@@ -463,7 +466,7 @@ export class ProjectService {
       const prevAutonomy = project.autonomy;
       const prevPaused = project.paused === true;
       const prevCoordinator = project.coordinatorSessionId || '';
-      applyProjectPatch(project, sanitizedPatch);
+      applyProjectPatch(project, sanitizedPatch, actor);
       const worktrees = sanitizedPatch.archived === true
         ? await this.worktree.removeProjectWorktrees(project)
         : undefined;
@@ -667,7 +670,7 @@ export class ProjectService {
 
   /**
    * Narrow human write door for `PATCH /projects-api/projects/:id/tasks/:taskId`:
-   * only `status` is accepted, and only `resolved` or `review`.
+   * only `status` (plus optional `stage` / `force` flags) is accepted, and only `resolved` or `review`.
    */
   async resolveTask(projectId, taskId, patch) {
     const body = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
@@ -685,16 +688,17 @@ export class ProjectService {
         `the page may only set status to "resolved" or "review" (rejected: ${JSON.stringify(body.status)})`,
       );
     }
+    const { stagedResult, stagingWarning } = await prepareResolveStaging(this, projectId, taskId, body);
     const updated = await this.updateTask(projectId, taskId, { status: body.status }, { actor: 'human' });
-    if (body.status === 'resolved') {
+    if (body.status === 'resolved' && !stagingWarning) {
       const dispatchedTaskIds = await this.runner.scheduleReadyTasks(projectId);
       if (dispatchedTaskIds.length > 0) {
         const latestProject = await this.store.readProject(projectId);
         const latestTask = latestProject.tasks.find((item) => item.id === taskId) || updated.task;
-        return { project: latestProject, task: latestTask, dispatchedTaskIds };
+        return mergeResolveTaskResult({ project: latestProject, task: latestTask, dispatchedTaskIds }, stagedResult, undefined);
       }
     }
-    return updated;
+    return mergeResolveTaskResult(updated, stagedResult, stagingWarning);
   }
 
   async approveTask(projectId, taskId) {
@@ -971,3 +975,5 @@ export class ProjectService {
     this.runner.dispose();
   }
 }
+
+attachIntegrationMethods(ProjectService.prototype);

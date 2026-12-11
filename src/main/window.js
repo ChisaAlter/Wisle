@@ -191,7 +191,7 @@ function createMainWindow({ activate = true } = {}) {
     allowUrl: isLocalAppNavigationUrl,
     openDeniedExternal: true,
   });
-  attachRendererRecovery(mainWindow.webContents, '桌面端');
+  attachRendererRecovery(mainWindow.webContents, (locale) => locale.messages.recoverySurfaceDesktop);
   mainWindowListeners.emit(mainWindow);
 
   return mainWindow;
@@ -666,7 +666,7 @@ function ensureHarnessView(win) {
     openDeniedExternal: true,
     openDeniedLoopback: true,
   });
-  attachRendererRecovery(harnessView.webContents, '桌面端主');
+  attachRendererRecovery(harnessView.webContents, (locale) => locale.messages.recoverySurfaceMain);
   const applyChrome = () => {
     win._dshSyncSystemTransparency?.(true);
     if (!harnessRevealed || !harnessView || harnessView.webContents.isDestroyed()) {
@@ -845,7 +845,7 @@ function createLauncherWindow() {
     allowUrl: isLauncherNavigationUrl,
     openDeniedExternal: true,
   });
-  attachRendererRecovery(launcherWindow.webContents, '启动器');
+  attachRendererRecovery(launcherWindow.webContents, (locale) => locale.messages.recoverySurfaceLauncher);
   return launcherWindow;
 }
 

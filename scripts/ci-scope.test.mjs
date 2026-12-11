@@ -53,9 +53,9 @@ test('setup-whale composite action edits run full scope while Markdown and *.tes
   assert.deepEqual(selectChecks(['.nvmrc.bak', 'package.json.template', 'package-lock.json.backup']), EMPTY)
 })
 
-test('relocated ACP source and tests retain plugin checks while its docs stay lightweight', () => {
+test('relocated ACP source and tests retain plugin and tools checks while its docs stay lightweight', () => {
   for (const file of ['dsh-acp/lib/index.js', 'dsh-acp/tests/plugin.test.mjs']) {
-    assert.deepEqual(selectChecks([file]), scope({ product: true, vendor_plugins: true }))
+    assert.deepEqual(selectChecks([file]), scope({ product: true, vendor_plugins: true, tools: true }))
   }
   assert.deepEqual(selectChecks(['dsh-acp/README.md']), EMPTY)
 })
@@ -108,11 +108,12 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['deepseek-harness leaf UI source', ['vendor/deepseek-harness/packages/client/ui-sidebar/src/index.ts'], scope({ product: true, harness: true, whale_web: true, tools: true })],
     ['vendor/harness-upstream.json', ['vendor/harness-upstream.json'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['src/shared/harness-desktop-forks.js', ['src/shared/harness-desktop-forks.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
+    ['src/shared/harness-sync.js', ['src/shared/harness-sync.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
     ['vendor/dsh-whale client tsx', ['vendor/dsh-whale/src/client/BotSidebarCard.tsx'], scope({ product: true, vendor_plugins: true, whale_web: true, tools: true })],
     ['vendor/dsh-project/lib/runner.js', ['vendor/dsh-project/lib/runner.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/dsh-im/src/index.js', ['vendor/dsh-im/src/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/chisacode-remote server ts', ['vendor/chisacode-remote/packages/server/src/index.ts'], scope({ product: true, vendor_plugins: true, tools: true })],
-    ['dsh-acp/lib/index.js', ['dsh-acp/lib/index.js'], scope({ product: true, vendor_plugins: true })],
+    ['dsh-acp/lib/index.js', ['dsh-acp/lib/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['scripts/setup-harness.js', ['scripts/setup-harness.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
   ]
   for (const [label, files, expected] of cases) {
@@ -236,9 +237,17 @@ test('development CI produces release assets on packaging runs; release has no r
   assert.deepEqual(ci.on.push.branches, ['main'])
   const commands = ci.jobs.windows.steps.map(s => s.run)
   assert.ok(commands.indexOf('npm run dist') < commands.indexOf('npm run smoke:packaged'))
-  const upload = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64')
-  assert.equal(upload.if, "needs.scope.outputs.packaging == 'true'")
-  assert.equal(upload.with['if-no-files-found'], 'error')
+  const uploadUnsigned = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64-unsigned')
+  assert.equal(uploadUnsigned.if, "needs.scope.outputs.packaging == 'true'")
+  assert.equal(uploadUnsigned.with['if-no-files-found'], 'error')
+  const uploadSigned = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64')
+  assert.equal(uploadSigned.if, "github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'")
+  assert.equal(uploadSigned.with['if-no-files-found'], 'error')
+  const refreshIdx = ci.jobs.windows.steps.findIndex(s => s.name === 'Refresh signed release metadata')
+  const uploadChecksumIdx = ci.jobs.windows.steps.findIndex(s => s.with?.name === 'Wisle-windows-x64-checksum')
+  assert.ok(refreshIdx >= 0 && uploadChecksumIdx > refreshIdx, 'Wisle-windows-x64-checksum must upload after signed metadata refresh')
+  assert.equal(ci.jobs.windows.steps[uploadChecksumIdx].if, "needs.scope.outputs.packaging == 'true'")
+  assert.equal(ci.jobs.windows.steps[uploadChecksumIdx].with['if-no-files-found'], 'error')
   assert.ok(release.on.workflow_run.workflows.includes(ci.name))
   assert.deepEqual(release.on.workflow_run.branches, ['main'])
   assert.equal(release.on.pull_request, undefined)
@@ -376,4 +385,30 @@ test('mutation-gated test edits trigger tools and product while unrelated tests 
   }
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:mutation'))
+})
+
+test('types, tools, whale-ui, mobile, and non-desktop workflows route to their intended CI lanes', () => {
+  assert.deepEqual(selectChecks(['types/deepseek-harness/cordis/index.d.ts']), scope({ tools: true }))
+  assert.deepEqual(selectChecks(['tools/remote-web-qa/full-web-v2/run.mjs']), scope({ tools: true }))
+  assert.deepEqual(selectChecks(['tools/remote-web-qa/full-web-v2/run.test.mjs']), scope({ tools: true }))
+  assert.deepEqual(selectChecks(['src/whale-ui/genui/embed.ts']), scope({ product: true, tools: true }))
+  assert.deepEqual(selectChecks(['mobile/android/app/build.gradle.kts']), EMPTY)
+  assert.deepEqual(selectChecks(['mobile/web/app.js']), scope({ product: true, tools: true }))
+
+  for (const workflow of [
+    '.github/workflows/fuzz.yml',
+    '.github/workflows/flaky.yml',
+    '.github/workflows/desktop-performance.yml',
+    '.github/workflows/release-android.yml',
+  ]) {
+    assert.deepEqual(selectChecks([workflow]), scope({ tools: true }), workflow)
+  }
+
+  for (const workflow of [
+    '.github/workflows/release.yml',
+    '.github/workflows/release-macos-diagnostic.yml',
+    '.github/workflows/future-desktop.yml',
+  ]) {
+    assert.deepEqual(selectChecks([workflow]), scope({ product: true, packaging: true, tools: true }), workflow)
+  }
 })
