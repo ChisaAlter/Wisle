@@ -91,9 +91,8 @@ function allowShortcutInput(input) {
     && element.getAttribute('name') === payload.frameName;
 }
 
-/** @param {Electron.IpcRenderer} renderer */
-function subscribeKeyboardInput(renderer) {
-  const listen = subscribe(renderer, 'shell:shortcuts-input');
+/** @param {(handler: (payload: unknown) => void) => () => void} listen */
+function filterShortcutInput(listen) {
   return (/** @type {(payload: unknown) => void} */ handler) => listen((payload) => {
     if (allowShortcutInput(payload)) handler(payload);
   });
@@ -556,7 +555,7 @@ if (role === 'harness' && isMainFrame) {
     },
     keyboard: {
       closeWindow: invoke(ipcRenderer, 'shell:shortcuts-close-window'),
-      subscribe: subscribeKeyboardInput(ipcRenderer),
+      subscribe: filterShortcutInput(subscribe(ipcRenderer, 'shell:shortcuts-input')),
     },
     shortcuts: {
       get: (/** @type {unknown} */ definitions) => ipcRenderer.invoke(
