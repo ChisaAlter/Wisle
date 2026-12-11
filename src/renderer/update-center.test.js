@@ -90,6 +90,7 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   assert.doesNotMatch(css, /--dsw-elevation-subtle/);
   assert.match(css, /#bar-fill[\s\S]*?transform:\s*scaleX\(0\)/);
   assert.match(html, /<p\b[^>]*id="proxy-error"[^>]*class="[^"]*\bpref-error\b[^"]*"[^>]*role="alert"[^>]*hidden/);
+  assert.match(html, /src="\.\.\/shared\/live-announcer\.js"/);
   assert.match(css, /\.pref-error\s*\{[^}]*color:\s*var\(--dsw-alias-state-error-primary\)/s);
   assert.match(html, /href="feedback\.css"/);
   assert.match(html, /src="feedback\.js"/);
@@ -313,6 +314,7 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   await new Promise((r) => setImmediate(r));
   assert.equal(proxy.getAttribute('aria-invalid'), 'true');
   assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error proxy-hint');
+  assert.equal(proxy.getAttribute('aria-errormessage'), 'proxy-error');
   assert.equal(proxyError.hidden, false);
   assert.equal(proxyError.textContent, '代理设置无效：仅支持 HTTP 代理');
   assert.equal(notices.length, 0, 'proxy validation error uses persistent inline text instead of auto-dismissing toast');
@@ -323,6 +325,7 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   await new Promise((r) => setImmediate(r));
   assert.equal(proxy.getAttribute('aria-invalid'), 'false');
   assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-hint');
+  assert.equal(proxy.getAttribute('aria-errormessage'), null);
   assert.equal(proxyError.hidden, true);
   assert.equal(proxyError.textContent, '');
   assert.equal(closedToasts, 0);
@@ -557,6 +560,7 @@ test('update-center renders pending immediately, streams live pushes, maps rejec
   assert.equal(proxy.value, 'socks5://127.0.0.1:1080', 'preserves rejected proxy value so the user can edit it');
   assert.equal(proxy.getAttribute('aria-invalid'), 'true');
   assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error proxy-hint');
+  assert.equal(proxy.getAttribute('aria-errormessage'), 'proxy-error');
   assert.equal(proxyError.hidden, false);
   assert.equal(proxyError.textContent, '代理设置无效：仅支持 HTTP 代理');
 
@@ -566,6 +570,7 @@ test('update-center renders pending immediately, streams live pushes, maps rejec
   proxy.dispatch('input');
   assert.equal(proxy.getAttribute('aria-invalid'), 'false');
   assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-hint');
+  assert.equal(proxy.getAttribute('aria-errormessage'), null);
   assert.equal(proxyError.hidden, true);
   onPush({ ...initial, phase: 'checking' });
   assert.equal(proxy.value, '', 'preserves focused unsaved input across pushes');
@@ -580,6 +585,7 @@ test('update-center renders pending immediately, streams live pushes, maps rejec
   proxy.value = 'http://127.0.0.1:7890';
   proxy.dispatch('input');
   assert.equal(proxy.getAttribute('aria-invalid'), 'false');
+  assert.equal(proxy.getAttribute('aria-errormessage'), null);
   assert.equal(proxyError.hidden, true);
 });
 

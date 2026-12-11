@@ -3,6 +3,7 @@
 const { app, ipcMain, session, shell, nativeTheme, safeStorage, systemPreferences } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
+const { resolveNativeThemeSource } = require('../shared/themes');
 const { startLoginShellEnvironmentProbe } = require('../shared/login-shell-environment');
 const { detectGpuTier } = require('./gpu-tier');
 const {
@@ -220,6 +221,7 @@ async function runAppReady({
   }
   const desktopHome = setDesktopDshHome(desktopDshHomeFromUserData(app.getPath('userData')));
   fs.mkdirSync(desktopHome, { recursive: true });
+  nativeTheme.themeSource = resolveNativeThemeSource();
 
   dsh.log(`Harness 家目录 ${desktopHome}`, 'app');
   const keychainMigration = runStartupKeychainMigration(dsh);
@@ -406,6 +408,11 @@ async function runAppReady({
       enablePlugin: (/** @type {any} */ name) => enablePlugin(name, /** @type {any} */ ({ dsh, startHarness: restartWithCleanup })),
       cloudCredentials: (/** @type {any} */ payload) => resolveDesktopCloudCredentials(state, payload),
       cloudStatus: () => readDesktopCloudStatus(state),
+      terminalList: () => state.desktopResources?.pty?.listSessions?.() ?? [],
+      terminalRead: (/** @type {any} */ payload) => (
+        state.desktopResources?.pty?.readSession?.(payload?.id, payload)
+        ?? { ok: false, status: 404, error: 'terminal session not found' }
+      ),
     },
   });
   try {

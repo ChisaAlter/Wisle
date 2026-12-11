@@ -82,6 +82,10 @@
   --dsw-specific-sidebar-nav-item-active: rgb(235, 238, 242);
   --dsw-specific-sidebar-nav-item-active-accent: rgb(228, 237, 253);
   --dsw-specific-sidebar-nav-item-hover: rgb(241, 243, 245);
+  --mobile-touch-min: 44px;
+  --mobile-focus-ring-width: 2px;
+  --mobile-focus-ring-offset: -2px;
+  --mobile-focus-ring-color: var(--dsw-alias-state-business-primary);
   --mobile-connect-ink: rgb(24, 42, 54);
   --mobile-connect-muted: rgb(82, 108, 121);
   --mobile-connect-mark: rgb(24, 58, 74);

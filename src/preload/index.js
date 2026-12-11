@@ -235,6 +235,7 @@ function harnessApi(renderer, remoteFeature) {
     ptyResize: invoke(renderer, 'shell:pty-resize'),
     ptyKill: invoke(renderer, 'shell:pty-kill'),
     onPtyData: subscribe(renderer, 'shell:pty-data'),
+    onPtyCommand: subscribe(renderer, 'shell:pty-command'),
     onPtyExit: subscribe(renderer, 'shell:pty-exit'),
     previewOpen: invoke(renderer, 'shell:preview-open'),
     previewWorkspaceFile: invoke(renderer, 'shell:preview-workspace-file'),

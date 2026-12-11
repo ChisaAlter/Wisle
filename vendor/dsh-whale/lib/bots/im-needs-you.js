@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { botItemSnoozePresets } from '../../src/shared/bot-items.js';
+import { executePlanGateAction } from './im-plan-gate.js';
 
 const IM_OUTBOUND_BRIDGE_SYMBOL = Symbol.for('whaleisle.dsh-im.bot-outbound-bridge');
 const IM_OUTBOUND_BRIDGE_LISTENERS_SYMBOL = Symbol.for('whaleisle.dsh-im.bot-outbound-bridge.listeners');
@@ -43,10 +44,48 @@ export function resolveRawImOutboundBridge({ explicitBridge = null, ctx = null }
 }
 
 /** @param {any} event */
-function parseNeedsYouKind(event) {
-  if (event?.kind === 'approve' || event?.action === 'needs_you_approve') return 'approve';
-  if (event?.kind === 'snooze' || event?.action === 'needs_you_snooze') return 'snooze';
+function parseActionKind(event) {
+  const action = String(event?.action ?? '').trim().toLowerCase();
+  const kind = String(event?.kind ?? '').trim().toLowerCase();
+  if (action === 'needs_you_approve' || kind === 'approve') return 'needs_you_approve';
+  if (action === 'needs_you_snooze' || kind === 'snooze') return 'needs_you_snooze';
+  if (action === 'needs_you_answer' || kind === 'answer') return 'needs_you_answer';
+  if (action === 'plan_gate_approve' || kind === 'plan_approve') return 'plan_gate_approve';
+  if (action === 'plan_gate_reject' || kind === 'plan_reject') return 'plan_gate_reject';
   return null;
+}
+
+const MAX_DEDUP_ENTRIES = 1_000;
+/** @type {WeakMap<object, Map<string, any>>} */
+const runtimeDedupCaches = new WeakMap();
+
+/** @param {object} rt */
+function getDedupCache(rt) {
+  let cache = runtimeDedupCaches.get(rt);
+  if (!cache) {
+    cache = new Map();
+    runtimeDedupCaches.set(rt, cache);
+  }
+  return cache;
+}
+
+/** @param {Map<string, any>} cache @param {string} key @param {any} value */
+function recordDedupResult(cache, key, value) {
+  cache.set(key, value);
+  while (cache.size > MAX_DEDUP_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
+
+/** @param {string} action @param {any} event */
+function buildDedupKey(action, event) {
+  const msgId = String(event?.eventId ?? event?.messageId ?? '').trim();
+  if (!msgId) return '';
+  const target = String(event?.groupId ?? event?.itemUid ?? '').trim();
+  const planMsgId = String(event?.planMessageId ?? event?.groupMessageId ?? '').trim();
+  return `${action}:${msgId}:${target}:${planMsgId}`;
 }
 
 /** @param {any} rt @param {any} item @param {{ kind: 'owner', device: string }} actor */
@@ -105,6 +144,41 @@ function approveNeedsYouItem(rt, item, actor, event) {
     action: 'needs_you_approve',
     kind: 'approve',
     itemUid: item.uid,
+    status: updated?.status ?? 'working',
+  };
+}
+
+/** @param {any} rt @param {any} item @param {{ kind: 'owner', device: string }} actor @param {any} event */
+function answerNeedsYouItem(rt, item, actor, event) {
+  const answerText = String(event?.answerText ?? event?.text ?? '').trim();
+  if (!answerText) {
+    return {
+      ok: false,
+      handled: true,
+      code: 'invalid_argument',
+      error: '请提供回答内容，例如：/answer <code> 你的回复',
+    };
+  }
+  const reqId = event?.messageId ? `im-answer:${String(event.messageId)}` : undefined;
+  rt.itemsStore.ownerComment(
+    item.uid,
+    { text: answerText, ...(reqId ? { requestId: reqId } : {}) },
+    actor,
+  );
+  const current = rt.itemsStore.get(item.uid);
+  if (current?.status === 'needs_you') {
+    rt.itemsStore.ownerStatus([item.uid], { status: 'working', note: 'Owner answered via IM.' }, actor);
+  }
+  const updated = rt.itemsStore.get(item.uid);
+  rt.eventBus?.emit({ botIds: [item.ownerBotId], kinds: ['items'] });
+  triggerApproveOwedMail(rt);
+  return {
+    ok: true,
+    handled: true,
+    action: 'needs_you_answer',
+    kind: 'answer',
+    itemUid: item.uid,
+    answerText,
     status: updated?.status ?? 'working',
   };
 }
@@ -506,7 +580,7 @@ function resolveBoundBotIdForImAccount(rt, { channel, accountId }) {
   return { ok: false, code: 'bot_mismatch', error: '该 IM 账号未绑定唯一有效机器人路由，拒绝执行操作。' };
 }
 
-/** @param {any} item @param {'approve' | 'snooze'} kind */
+/** @param {any} item @param {'approve' | 'snooze' | 'answer'} kind */
 function validateNeedsYouItemStatus(item, kind) {
   if (item.status === 'done' || item.status === 'canceled') {
     return { ok: false, handled: true, code: 'item_closed', error: `该事项当前已处于 ${item.status} 状态，无需重复操作。` };
@@ -535,7 +609,7 @@ function validateNeedsYouItemVersion(item, event) {
   return null;
 }
 
-/** @param {any} item @param {any} event @param {'approve' | 'snooze'} kind @param {string} boundBotId */
+/** @param {any} item @param {any} event @param {'approve' | 'snooze' | 'answer'} kind @param {string} boundBotId */
 function validateNeedsYouTargetItem(item, event, kind, boundBotId) {
   if (!item) {
     return { ok: false, handled: true, code: 'not_found', error: '未找到对应的工作事项，可能已被移除。' };
@@ -551,31 +625,78 @@ function validateNeedsYouTargetItem(item, event, kind, boundBotId) {
 }
 
 /**
- * Execute an IM `needs_you_approve` / `needs_you_snooze` callback against `BotsRuntime`.
+ * Execute a verified `needs_you_*` item action with idempotent message-ID dedup.
  * @param {any} rt
+ * @param {'needs_you_approve' | 'needs_you_snooze' | 'needs_you_answer'} action
+ * @param {string} itemUid
  * @param {any} event
+ * @param {{ identity: { channel: string, accountId: string, canonicalSenderId: string }, actor: { kind: 'owner', device: string } }} auth
+ * @param {Map<string, any>} dedupCache
+ * @param {string} dedupKey
  */
-export function handleImNeedsYouAction(rt, event) {
-  if (!rt || rt.isClosed?.()) return { handled: false };
-  const kind = parseNeedsYouKind(event);
-  const itemUid = cleanNonEmpty(event?.itemUid);
-  if (!kind || !itemUid) {
-    return { ok: false, handled: false, code: 'invalid_argument', error: 'itemUid and valid action are required.' };
-  }
-  const auth = verifyNeedsYouOwnerActor(rt, event);
-  if (!auth.ok) {
-    return { ok: false, handled: true, code: auth.code, error: auth.error };
-  }
+function executeNeedsYouItemAction(rt, action, itemUid, event, auth, dedupCache, dedupKey) {
   const bound = resolveBoundBotIdForImAccount(rt, auth.identity);
   if (!bound.ok) {
     return { ok: false, handled: true, code: bound.code, error: bound.error };
   }
   const item = rt.itemsStore?.get?.(itemUid);
+  const kind = action === 'needs_you_snooze' ? 'snooze' : (action === 'needs_you_answer' ? 'answer' : 'approve');
   const itemError = validateNeedsYouTargetItem(item, event, kind, bound.botId);
   if (itemError) return itemError;
-  return kind === 'snooze'
-    ? snoozeNeedsYouItem(rt, item, auth.actor)
-    : approveNeedsYouItem(rt, item, auth.actor, event);
+  let outcome;
+  if (kind === 'snooze') outcome = snoozeNeedsYouItem(rt, item, auth.actor);
+  else if (kind === 'answer') outcome = answerNeedsYouItem(rt, item, auth.actor, event);
+  else outcome = approveNeedsYouItem(rt, item, auth.actor, event);
+  if (dedupKey && outcome?.ok) {
+    recordDedupResult(dedupCache, dedupKey, outcome);
+  }
+  return outcome;
+}
+
+/**
+ * Execute an IM `needs_you_approve` / `needs_you_snooze` / `needs_you_answer` /
+ * `plan_gate_approve` / `plan_gate_reject` callback against `BotsRuntime`
+ * with verified single-owner authentication and idempotent message-ID deduplication.
+ * Synchronous for item actions and `plan_gate_reject`; returns a Promise for `plan_gate_approve`.
+ * @param {any} rt
+ * @param {any} event
+ */
+export function handleImNeedsYouAction(rt, event) {
+  if (!rt || rt.isClosed?.()) return { handled: false };
+  const action = parseActionKind(event);
+  if (!action) {
+    return { ok: false, handled: false, code: 'invalid_argument', error: 'itemUid and valid action are required.' };
+  }
+  const isPlanGate = action === 'plan_gate_approve' || action === 'plan_gate_reject';
+  const itemUid = cleanNonEmpty(event?.itemUid);
+  if (!isPlanGate && !itemUid) {
+    return { ok: false, handled: false, code: 'invalid_argument', error: 'itemUid and valid action are required.' };
+  }
+  if (isPlanGate && (!cleanNonEmpty(event?.groupId) || !cleanNonEmpty(event?.planMessageId ?? event?.groupMessageId))) {
+    return { ok: false, handled: false, code: 'invalid_argument', error: 'groupId and planMessageId are required.' };
+  }
+  const auth = verifyNeedsYouOwnerActor(rt, event);
+  if (!auth.ok) {
+    return { ok: false, handled: true, code: auth.code, error: auth.error };
+  }
+  const dedupCache = getDedupCache(rt);
+  const dedupKey = buildDedupKey(action, event);
+  if (dedupKey && dedupCache.has(dedupKey)) {
+    return { ...dedupCache.get(dedupKey), deduplicated: true };
+  }
+  if (isPlanGate) {
+    return executePlanGateAction({
+      rt,
+      action,
+      event,
+      actor: auth.actor,
+      dedupCache,
+      dedupKey,
+      recordDedupResult,
+      resolveRawBridge: resolveRawImOutboundBridge,
+    });
+  }
+  return executeNeedsYouItemAction(rt, action, itemUid, event, auth, dedupCache, dedupKey);
 }
 
 /** @returns {Set<(bridge: any) => void>} */
