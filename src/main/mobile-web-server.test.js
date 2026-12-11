@@ -154,6 +154,89 @@ test('isAllowedUpgradeOrigin and /ws upgrade permit same-port multi-NIC & localh
   );
 });
 
+test('isAllowedUpgradeOrigin and /ws upgrade block DNS rebinding and non-local Host headers while supporting IPv6, IPv4-mapped IPv6, and default ports', async (t) => {
+  const localAddresses = ['192.168.1.10', '10.0.0.5', '::ffff:192.168.1.20', '127.0.0.1', '::1', 'localhost'];
+
+  // Matching foreign Host and Origin (DNS rebinding) must be rejected
+  assert.equal(isAllowedUpgradeOrigin('http://rebind.example:3180', 'rebind.example:3180', { port: 3180, localAddresses }), false);
+  assert.equal(isAllowedUpgradeOrigin('https://rebind.example:3180', 'rebind.example:3180', { port: 3180, localAddresses }), false);
+  // Missing Origin with foreign Host or wrong-port local Host must be rejected
+  assert.equal(isAllowedUpgradeOrigin(undefined, 'rebind.example:3180', { port: 3180, localAddresses }), false);
+  assert.equal(isAllowedUpgradeOrigin(undefined, '127.0.0.1:8080', { port: 3180, localAddresses }), false);
+  assert.equal(isAllowedUpgradeOrigin('http://127.0.0.1:8080', '127.0.0.1:8080', { port: 3180, localAddresses }), false);
+
+  // IPv6 bracket notation and IPv4-mapped IPv6 addresses
+  assert.equal(isAllowedUpgradeOrigin('http://[::1]:3180', '[::1]:3180', { port: 3180, localAddresses }), true);
+  assert.equal(isAllowedUpgradeOrigin('http://[::ffff:127.0.0.1]:3180', '[::ffff:127.0.0.1]:3180', { port: 3180, localAddresses }), true);
+  assert.equal(isAllowedUpgradeOrigin('http://192.168.1.20:3180', '[::ffff:192.168.1.20]:3180', { port: 3180, localAddresses }), true);
+  assert.equal(isAllowedUpgradeOrigin('http://[::ffff:192.168.1.99]:3180', '127.0.0.1:3180', { port: 3180, localAddresses }), false);
+
+  // Default ports 80 and 443 when omitted
+  assert.equal(isAllowedUpgradeOrigin('http://127.0.0.1', '127.0.0.1', { port: 80, localAddresses }), true);
+  assert.equal(isAllowedUpgradeOrigin('http://127.0.0.1:80', '127.0.0.1', { port: 80, localAddresses }), true);
+  assert.equal(isAllowedUpgradeOrigin('https://127.0.0.1', '127.0.0.1', { port: 443, localAddresses }), true);
+  assert.equal(isAllowedUpgradeOrigin('https://127.0.0.1', '127.0.0.1:443', { port: 443, localAddresses }), true);
+  assert.equal(isAllowedUpgradeOrigin('http://127.0.0.1', '127.0.0.1', { port: 3180, localAddresses }), false);
+  assert.equal(isAllowedUpgradeOrigin('http://127.0.0.1', '127.0.0.1', { port: 443, localAddresses }), false);
+
+  // Direct callers omitting context.localAddresses fall back to local interfaces; empty list fails closed
+  assert.equal(isAllowedUpgradeOrigin('http://127.0.0.1:3180', '127.0.0.1:3180', { port: 3180 }), true);
+  assert.equal(isAllowedUpgradeOrigin('http://rebind.example:3180', 'rebind.example:3180', { port: 3180 }), false);
+  assert.equal(isAllowedUpgradeOrigin('http://127.0.0.1:3180', '127.0.0.1:3180', { port: 3180, localAddresses: [] }), false);
+
+  // Live /ws upgrade checks with upstream connection counter
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-mweb-rebind-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const upstream = await createFakeUpstreamWsServer(t);
+  let upstreamCount = 0;
+  upstream.wss.on('connection', () => { upstreamCount += 1; });
+
+  const server = createMobileWebServer({
+    root,
+    lanWsTarget: upstream.url,
+    listLocalAddresses: () => localAddresses,
+  });
+  t.after(() => close(server));
+  const port = await listen(server);
+
+  const rebindHost = `rebind.example:${port}`;
+  const rebindOrigin = `http://${rebindHost}`;
+  assert.equal(isAllowedUpgradeOrigin(rebindOrigin, rebindHost, { port, localAddresses }), false);
+
+  await assert.rejects(
+    () => openWs(`ws://127.0.0.1:${port}/ws`, { Host: rebindHost, Origin: rebindOrigin }),
+    (err) => err.statusCode === 403,
+  );
+  await assert.rejects(
+    () => openWs(`ws://127.0.0.1:${port}/ws`, { Host: rebindHost }),
+    (err) => err.statusCode === 403,
+  );
+  await assert.rejects(
+    () => openWs(`ws://127.0.0.1:${port}/ws`, { Host: '127.0.0.1:8080' }),
+    (err) => err.statusCode === 403,
+  );
+  await assert.rejects(
+    () => openWs(`ws://127.0.0.1:${port}/ws`, { Host: '127.0.0.1:8080', Origin: 'http://127.0.0.1:8080' }),
+    (err) => err.statusCode === 403,
+  );
+  assert.equal(upstreamCount, 0, 'rejected upgrades must not open any upstream /lan-ws connection');
+
+  // Allowed local Host + Origin cases continue to succeed
+  for (const headers of [
+    { Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}` },
+    { Host: `localhost:${port}`, Origin: `http://localhost:${port}` },
+    { Host: `[::1]:${port}`, Origin: `http://[::1]:${port}` },
+    { Host: `[::ffff:127.0.0.1]:${port}`, Origin: `http://[::ffff:127.0.0.1]:${port}` },
+    { Host: `192.168.1.10:${port}`, Origin: `http://192.168.1.10:${port}` },
+    { Host: `10.0.0.5:${port}`, Origin: `http://192.168.1.10:${port}` },
+  ]) {
+    const ws = await openWs(`ws://127.0.0.1:${port}/ws`, headers);
+    ws.close();
+    await waitClose(ws);
+  }
+  assert.equal(upstreamCount, 6);
+});
+
 test('/ws closes silent upgrades on first-frame timeout and enforces per-remote slot cap', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-mweb-slots-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

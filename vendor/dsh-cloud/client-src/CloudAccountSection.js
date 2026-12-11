@@ -17,6 +17,7 @@ import {
   StateDot,
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives';
+import { decodeDevicePresence } from '../../../src/shared/cloud-multiplexer/device-status.js';
 import { CloudServerModal } from './CloudAccountSignedOut.js';
 import { CloudLinkedServersPanel } from './CloudLinkedServersPanel.js';
 import { SafeToast } from './SafeToast.js';
@@ -172,11 +173,14 @@ function DeviceStatusBanner({ state, cloudStore, t }) {
       : 'account.brokenAction';
   const isKeychainUnavailable = currentDevState === 'broken' && rawReason === 'keychain-unavailable';
   const canRepair = typeof cloudStore?.repairDevice === 'function' && Boolean(spaceId);
+  const bannerClassName = currentDevState === 'broken' || currentDevState === 'tombstone'
+    ? 'dshc-listItem dshc-deviceBanner dshc-deviceBannerError'
+    : 'dshc-listItem dshc-deviceBanner';
 
   return h(
     'div',
     {
-      className: 'dshc-listItem dshc-deviceBanner',
+      className: bannerClassName,
       'data-cloud-device-banner': currentDevState,
       ...(rawReason ? { 'data-cloud-device-reason': rawReason } : {}),
     },
@@ -327,6 +331,14 @@ function SpacesPanel({ state, t }) {
   );
 }
 
+/** @param {Record<string, any> | null | undefined} dev */
+function resolveDeviceRowState(dev) {
+  const presence = decodeDevicePresence(dev);
+  if (presence.revoked || dev?.status === 'revoked') return 'tombstone';
+  if (typeof dev?.state === 'string' && dev.state.trim()) return dev.state.trim();
+  return presence.online ? 'active' : 'signed-out';
+}
+
 /** @param {{ state: Record<string, any>, cloudStore: any, t: Function }} props */
 function DevicesPanel({ state, cloudStore, t }) {
   const devices = Array.isArray(state.devices) ? state.devices : [];
@@ -370,7 +382,7 @@ function DevicesPanel({ state, cloudStore, t }) {
         devices.map((dev, idx) => {
           const deviceId = dev?.deviceId || dev?.id || String(idx);
           const name = dev?.name || dev?.hostname || deviceId;
-          const devState = dev?.state || 'active';
+          const devState = resolveDeviceRowState(dev);
           return h(
             'div',
             { key: deviceId, className: 'dshc-listItem' },
@@ -386,7 +398,7 @@ function DevicesPanel({ state, cloudStore, t }) {
                 type: 'button',
                 variant: 'ghost',
                 size: 'sm',
-                disabled: state.busy || devState === 'tombstone',
+                disabled: state.busy || devState === 'tombstone' || dev?.status === 'revoked',
                 onClick: () => void cloudStore.revokeDevice({ deviceId, reason: 'revoked' }),
               },
               t('account.revokeDevice'),
@@ -1084,10 +1096,24 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
         : t('account.wisleSummarySignedOut')));
   const currentDevState = deviceStateNameOf(state);
   const hasDeviceAlert = state.signedIn && ALERT_DEVICE_STATES.has(currentDevState);
+  const tunnelState = typeof state.tunnelState === 'string'
+    ? state.tunnelState
+    : (state.tunnelConnected ? 'connected' : 'disconnected');
+  const tunnelReconnecting = state.signedIn && !hasDeviceAlert && !state.tunnelConnected
+    && (tunnelState === 'reconnecting' || tunnelState === 'connecting');
+  const tunnelOffline = state.signedIn && !hasDeviceAlert && !state.tunnelConnected && !tunnelReconnecting;
   const cardWarn = hasDeviceAlert || (state.signedIn && Boolean(state.trustMode?.tamperDetected));
   const statusTagTone = hasDeviceAlert
     ? (currentDevState === 'broken' || currentDevState === 'tombstone' ? 'danger' : 'warning')
-    : 'outline';
+    : (tunnelReconnecting || tunnelOffline ? 'warning' : 'outline');
+  const statusTagLabel = state.signedIn
+    ? (hasDeviceAlert
+      ? formatDeviceState(t, currentDevState)
+      : (state.tunnelConnected
+        ? t('account.tunnelConnected')
+        : (tunnelReconnecting ? t('account.tunnelReconnecting') : t('account.tunnelDisconnected'))))
+    : t('account.wisleBadgeOffline');
+  const showInlineReconnect = state.signedIn && !hasDeviceAlert && !state.tunnelConnected && typeof cloudStore?.reconnect === 'function';
   const oauthDisabled = isCustomSelfHosted && state.serverInfo?.oauth?.enabled === false;
   const accountCenterUrl = state.serverOrigin ? (() => {
     try { return new URL('/account', state.serverOrigin).toString(); } catch { return ''; }
@@ -1131,12 +1157,23 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
             h(
               Tag,
               { tone: statusTagTone },
-              state.signedIn
-                ? (hasDeviceAlert
-                  ? formatDeviceState(t, currentDevState)
-                  : (state.tunnelConnected ? t('account.tunnelConnected') : t('account.wisleBadgeOnline')))
-                : t('account.wisleBadgeOffline'),
+              statusTagLabel,
             ),
+            showInlineReconnect
+              ? h(
+                Button,
+                {
+                  type: 'button',
+                  variant: 'outline',
+                  size: 'sm',
+                  'data-wisle-action': 'reconnect',
+                  loading: Boolean(state.busy || tunnelReconnecting),
+                  disabled: Boolean(state.busy),
+                  onClick: () => void cloudStore.reconnect(),
+                },
+                tunnelReconnecting ? t('account.tunnelReconnecting') : t('account.tunnelReconnect'),
+              )
+              : null,
             state.signedIn && state.billingSummary?.subscription?.planName
               ? h('span', { 'data-cloud-subscription': 'header-plan' }, h(Tag, { tone: 'outline' }, state.billingSummary.subscription.planName))
               : null,

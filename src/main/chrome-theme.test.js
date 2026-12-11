@@ -36,15 +36,20 @@ function loadChrome({ mainWindow = null, launcherWindow = null } = {}) {
       },
     }),
     stubModule('./config', { loadConfig: () => ({}) }),
-    stubModule('./window', {
+    stubModule('./window-registry', {
       getMainWindow: () => mainWindow,
       getLauncherWindow: () => launcherWindow,
+      getHarnessView: () => null,
       getHarnessWebContents: (win) => win?.harnessWc || null,
       getHarnessOrigin: () => 'http://127.0.0.1:3080',
+      emitThemeChange: () => {},
     }),
   ];
+  const authPath = require.resolve('./ipc-authorization');
   const previousChrome = require.cache[chromePath];
+  const previousAuth = require.cache[authPath];
   delete require.cache[chromePath];
+  delete require.cache[authPath];
   const chrome = require('./chrome');
   return {
     chrome,
@@ -52,7 +57,9 @@ function loadChrome({ mainWindow = null, launcherWindow = null } = {}) {
     ipcHandlers,
     restore() {
       delete require.cache[chromePath];
+      delete require.cache[authPath];
       if (previousChrome) require.cache[chromePath] = previousChrome;
+      if (previousAuth) require.cache[authPath] = previousAuth;
       for (const { filename, previous } of restoreEntries) {
         if (previous) require.cache[filename] = previous;
         else delete require.cache[filename];
@@ -324,6 +331,55 @@ test('syncHarnessChrome stops retrying once the view leaves the harness origin',
     };
     await chrome.syncHarnessChrome(win, wc);
     assert.equal(calls, 1, 'a non-harness retry target must abort the retry loop');
+  } finally {
+    restore();
+  }
+});
+
+test('non-transparent windows skip resize geometry sync while transparent windows still track bounds', () => {
+  const win = chromeTestWindow();
+  let getBoundsCalls = 0;
+  let bounds = { x: 80, y: 60, width: 1200, height: 800 };
+  win.getBounds = () => {
+    getBoundsCalls += 1;
+    return bounds;
+  };
+  const { chrome, restore } = loadChrome({ mainWindow: win });
+  try {
+    chrome.attachIntegratedChrome(win);
+    const baselineBoundsCalls = getBoundsCalls;
+    win.states.length = 0;
+
+    bounds = { x: 0, y: 0, width: 1707, height: 920 };
+    win.emit('resize');
+    assert.equal(getBoundsCalls, baselineBoundsCalls, 'opaque resize must skip syncMaximizedState geometry reads');
+    assert.equal(win.states.length, 0, 'opaque resize must not push fake-maximized state');
+
+    chrome.markWindowTransparent(win);
+    win.emit('resize');
+    assert.ok(getBoundsCalls > baselineBoundsCalls, 'transparent window resize must evaluate bounds');
+    assert.equal(win.states.at(-1).state.maximized, true);
+  } finally {
+    restore();
+  }
+});
+
+test('did-navigate-in-page on harness window uses lightweight alive probe instead of full reinjection', async () => {
+  const win = chromeTestWindow();
+  const harnessUrl = 'http://127.0.0.1:3080/chat/123';
+  win.webContents.getURL = () => harnessUrl;
+  const scripts = [];
+  win.webContents.executeJavaScript = (script) => {
+    scripts.push(script);
+    return Promise.resolve(true);
+  };
+  const { chrome, restore } = loadChrome({ mainWindow: win });
+  try {
+    chrome.attachIntegratedChrome(win);
+    win.webContents.emit('did-navigate-in-page');
+    await Promise.resolve();
+    assert.equal(scripts.length, 1);
+    assert.ok(scripts[0].length < 200, 'in-page navigation must run only the 1-line alive probe');
   } finally {
     restore();
   }

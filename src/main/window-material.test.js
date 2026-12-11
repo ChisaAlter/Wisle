@@ -71,11 +71,13 @@ function loadChromeHarness({
       screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1707, height: 920 } }) },
     }),
     stubModule('./config', { loadConfig: () => ({}) }),
-    stubModule('./window', {
+    stubModule('./window-registry', {
       getMainWindow: () => mainWindow,
       getLauncherWindow: () => launcherWindow,
+      getHarnessView: () => null,
       getHarnessWebContents: () => harnessWc,
       getHarnessOrigin: () => harnessOrigin,
+      emitThemeChange: () => {},
     }),
   ];
   const previousChrome = require.cache[chromePath];
@@ -725,4 +727,79 @@ test('attachWindowTransparencySync pushes live state on force sync and shell:get
   win._dshSyncSystemTransparency(true);
   assert.equal(pushed.length, 3);
   assert.deepEqual(pushed.at(-1), ['shell:window-transparency', false]);
+});
+
+test('window-acrylic and window-material read OS transparency instead of failing true without retired DLL', () => {
+  const fs = require('node:fs');
+  const prevExists = fs.existsSync;
+  const transparencyStub = stubModule('./window-transparency', {
+    readSystemTransparencyEnabled: () => false,
+    attachWindowTransparencySync: () => () => {},
+  });
+  const materialPath = require.resolve('./window-material');
+  const prevMaterial = require.cache[materialPath];
+  const prevAcrylic = require.cache[acrylicPath];
+  fs.existsSync = (p) => (String(p).endsWith('whale-window-acrylic.dll') ? false : prevExists.call(fs, p));
+  delete require.cache[acrylicPath];
+  delete require.cache[materialPath];
+  try {
+    const freshAcrylic = require('./window-acrylic');
+    const freshMaterial = require('./window-material');
+    assert.equal(freshAcrylic.isSystemTransparencyEnabled(), false);
+
+    const calls = [];
+    const win = {
+      isDestroyed: () => false,
+      setBackgroundMaterial(m) { calls.push(['setBackgroundMaterial', m]); },
+      setBackgroundColor(c) { calls.push(['setBackgroundColor', c]); },
+      updateAcrylic(v) { calls.push(['updateAcrylic', v]); return true; },
+    };
+    assert.equal(freshMaterial.applyWindowMaterial(win, 'acrylic', { transparent: false, restoreColor: '#111111' }), true);
+    assert.equal(freshMaterial.hasAcrylicMaterial(win), false);
+    assert.deepEqual(calls, []);
+
+    assert.equal(freshMaterial.applyWindowMaterial(win, 'acrylic', { transparent: false, systemTransparencyEnabled: true }), true);
+    assert.equal(freshMaterial.hasAcrylicMaterial(win), true);
+    calls.length = 0;
+
+    assert.equal(freshMaterial.applyWindowMaterial(win, 'acrylic', { transparent: false, restoreColor: '#111111' }), true);
+    assert.equal(freshMaterial.hasAcrylicMaterial(win), false);
+    assert.deepEqual(calls, [['setBackgroundMaterial', 'none'], ['setBackgroundColor', '#111111']]);
+  } finally {
+    fs.existsSync = prevExists;
+    if (transparencyStub.previous) require.cache[transparencyStub.filename] = transparencyStub.previous;
+    else delete require.cache[transparencyStub.filename];
+    if (prevAcrylic) require.cache[acrylicPath] = prevAcrylic;
+    else delete require.cache[acrylicPath];
+    if (prevMaterial) require.cache[materialPath] = prevMaterial;
+    else delete require.cache[materialPath];
+  }
+});
+
+test('applyWindowMaterial("none") skips querying OS transparency', () => {
+  let transparencyReads = 0;
+  const transparencyStub = stubModule('./window-transparency', {
+    readSystemTransparencyEnabled: () => { transparencyReads += 1; return true; },
+    attachWindowTransparencySync: () => () => {},
+  });
+  const materialPath = require.resolve('./window-material');
+  const prevMaterial = require.cache[materialPath];
+  delete require.cache[materialPath];
+  try {
+    const freshMaterial = require('./window-material');
+    const { win, calls } = fakeWindow();
+    assert.equal(freshMaterial.applyWindowMaterial(win, 'none', { restoreColor: '#222222' }), true);
+    assert.equal(transparencyReads, 0);
+    assert.deepEqual(calls, []);
+
+    assert.equal(freshMaterial.applyWindowMaterial(win, 'acrylic', { transparent: true }), true);
+    assert.equal(transparencyReads, 1);
+    assert.equal(freshMaterial.applyWindowMaterial(win, 'none', { transparent: true }), true);
+    assert.equal(transparencyReads, 1);
+  } finally {
+    if (transparencyStub.previous) require.cache[transparencyStub.filename] = transparencyStub.previous;
+    else delete require.cache[transparencyStub.filename];
+    if (prevMaterial) require.cache[materialPath] = prevMaterial;
+    else delete require.cache[materialPath];
+  }
 });
