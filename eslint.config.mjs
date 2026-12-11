@@ -434,6 +434,7 @@ export default [
         sessionGroupKey: 'readonly',
         setGroupChecked: 'readonly',
         setHint: 'readonly',
+        setImportPreset: 'readonly',
         setRoutePop: 'readonly',
         setSessionGroupExpanded: 'readonly',
         settleConfirm: 'readonly',

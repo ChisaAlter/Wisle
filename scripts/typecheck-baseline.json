@@ -3914,7 +3914,7 @@
         "Property 'confirmUnverified' does not exist on type '{}'.": 3,
         "Property 'downloadMode' does not exist on type '{}'.": 2,
         "Property 'expectedCheck' does not exist on type '{}'.": 8,
-        "Property 'extraSkillDirs' does not exist on type '{}'.": 6,
+        "Property 'extraSkillDirs' does not exist on type '{}'.": 2,
         "Property 'importAttachments' does not exist on type '{}'.": 2,
         "Property 'opId' does not exist on type '{}'.": 9,
         "Property 'overwrite' does not exist on type '{}'.": 1,
@@ -3924,7 +3924,7 @@
         "Property 'selectedRels' does not exist on type '{}'.": 2,
         "Property 'selectedSettingIds' does not exist on type '{}'.": 2,
         "Property 'selectedSkillIds' does not exist on type '{}'.": 2,
-        "Property 'sourceHome' does not exist on type '{}'.": 6
+        "Property 'sourceHome' does not exist on type '{}'.": 2
       },
       "TS2698": {
         "Spread types may only be created from object types.": 1
@@ -3946,7 +3946,7 @@
         "Parameter 'owner' implicitly has an 'any' type.": 1,
         "Parameter 'patch' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 1,
-        "Parameter 'row' implicitly has an 'any' type.": 3,
+        "Parameter 'row' implicitly has an 'any' type.": 1,
         "Parameter 'signal' implicitly has an 'any' type.": 1,
         "Parameter 'spec' implicitly has an 'any' type.": 1,
         "Parameter 'tag' implicitly has an 'any' type.": 2
@@ -4179,15 +4179,15 @@
       "TS2339": {
         "Property 'agentsSkillsRoot' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'agentsSkillsRoot' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'agentsSkillsRoot' does not exist on type '{}'.": 2,
+        "Property 'agentsSkillsRoot' does not exist on type '{}'.": 1,
         "Property 'code' does not exist on type '{}'.": 1,
         "Property 'destHome' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'destHome' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'destHome' does not exist on type '{}'.": 2,
+        "Property 'destHome' does not exist on type '{}'.": 1,
         "Property 'dir' does not exist on type '{ dir: any; rel: string; } | undefined'.": 1,
         "Property 'extraSkillDirs' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'extraSkillDirs' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'extraSkillDirs' does not exist on type '{}'.": 2,
+        "Property 'extraSkillDirs' does not exist on type '{}'.": 1,
         "Property 'importAttachments' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'importAttachments' does not exist on type '{}'.": 1,
         "Property 'installPlugin' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
@@ -4221,7 +4221,7 @@
         "Property 'signal' does not exist on type '{}'.": 1,
         "Property 'sourceHome' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'sourceHome' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'sourceHome' does not exist on type '{}'.": 2,
+        "Property 'sourceHome' does not exist on type '{}'.": 1,
         "Property 'userDataDir' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'userDataDir' does not exist on type '{}'.": 1
       },
@@ -4692,9 +4692,7 @@
         "Parameter 'cwd' implicitly has an 'any' type.": 1,
         "Parameter 'line' implicitly has an 'any' type.": 1,
         "Parameter 'options' implicitly has an 'any' type.": 1,
-        "Parameter 'rel' implicitly has an 'any' type.": 1,
         "Parameter 'rest' implicitly has an 'any' type.": 1,
-        "Parameter 'root' implicitly has an 'any' type.": 1,
         "Parameter 'spec' implicitly has an 'any' type.": 3,
         "Parameter 'text' implicitly has an 'any' type.": 1
       }
@@ -4708,7 +4706,6 @@
         "Argument of type 'string | undefined' is not assignable to parameter of type 'string'.": 1
       },
       "TS7005": {
-        "Variable 'probedGitExe' implicitly has an 'any' type.": 2,
         "Variable 'stderrChunks' implicitly has an 'any[]' type.": 1,
         "Variable 'stdoutChunks' implicitly has an 'any[]' type.": 1
       },
@@ -4727,7 +4724,6 @@
         "Parameter 'truncated' implicitly has an 'any' type.": 1
       },
       "TS7034": {
-        "Variable 'probedGitExe' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'stderrChunks' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
         "Variable 'stdoutChunks' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
       }

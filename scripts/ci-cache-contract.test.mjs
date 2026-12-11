@@ -70,7 +70,8 @@ test('Harness stage restores cannot overwrite the checked-in sidebar or native s
 
 test('workflows wire setup-whale and mark macos release builds with is-release true', () => {
   const testWf = readYaml('.github/workflows/test.yml');
-  const executionJobs = Object.keys(testWf.jobs).filter((jobName) => jobName !== 'scope' && jobName !== 'result');
+  const nonWhaleJobs = new Set(['scope', 'workflow-lint', 'result']);
+  const executionJobs = Object.keys(testWf.jobs).filter((jobName) => !nonWhaleJobs.has(jobName));
   assert.ok(executionJobs.includes('windows-harness'), 'test.yml must include windows-harness execution job');
 
   for (const jobName of executionJobs) {

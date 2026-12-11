@@ -12,6 +12,12 @@ const { isPathInside } = require('./workspace-authority');
 const { DROPPED, OFFICIAL_TEMPLATE_BUNDLES, listInstalledPlugins, listInstalledPluginsAsync } = require('./plugins');
 const { isValidGithubSpec, isValidPackageName } = require('../host/install-dsh-plugin-client');
 const { replaceDirJournaled, commitStagedDir, reconcileImportTransactionsSync, overlayDir, nextOpId, parentChainIsLinkFree } = require('./import-transaction');
+const {
+  IDE_PRESET_IDS,
+  buildIdeScanPayload,
+  scanIdePreset,
+  detectIdeSources,
+} = require('./ide-importers');
 
 // Harness now persists current sessions as session.v3.jsonl(.zstd); keep the
 // legacy name for older official homes and imported desktop sessions.
@@ -175,13 +181,13 @@ function dumpMcpServersYaml(servers) {
     const out = {};
     for (const [key, value] of Object.entries(server || {})) {
       if (value === undefined || value === null) continue;
-      if (key === 'headers' && typeof value === 'object' && !Array.isArray(value)) {
+      if ((key === 'headers' || key === 'env') && typeof value === 'object' && !Array.isArray(value)) {
         /** @type {Record<string, string>} */
-        const cleanHeaders = {};
-        for (const [hk, hv] of Object.entries(value)) {
-          if (hv !== undefined && hv !== null) cleanHeaders[hk] = String(hv);
+        const cleanMap = {};
+        for (const [mk, mv] of Object.entries(value)) {
+          if (mv !== undefined && mv !== null) cleanMap[mk] = String(mv);
         }
-        if (Object.keys(cleanHeaders).length > 0) out.headers = cleanHeaders;
+        if (Object.keys(cleanMap).length > 0) out[key] = cleanMap;
         continue;
       }
       if (Array.isArray(value)) {
@@ -207,12 +213,106 @@ function publicMcpRow(server, destIds) {
   };
 }
 
+/**
+ * @param {string} skillDir
+ */
+function readSkillDisplayName(skillDir) {
+  try {
+    const text = fs.readFileSync(path.join(skillDir, SKILL_DOC), 'utf8');
+    const fence = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!fence) {
+      return '';
+    }
+    const match = fence[1].match(/^name:\s*(.+)\s*$/m);
+    if (!match) {
+      return '';
+    }
+    let value = match[1].trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    return value.trim();
+  } catch {
+    return '';
+  }
+}
+
 function isSkillPackage(dir) {
   try {
     return fs.existsSync(path.join(dir, SKILL_DOC));
   } catch {
     return false;
   }
+}
+
+/**
+ * @param {string} root
+ * @param {string} prefix
+ */
+function listSkillPackages(root, prefix) {
+  /** @type {Array<{ id: string, name: string, displayName: string, destName: string, abs: string, source: string }>} */
+  const found = [];
+  if (!root || !fs.existsSync(root)) {
+    return found;
+  }
+  let stat;
+  try {
+    stat = fs.statSync(root);
+  } catch {
+    return found;
+  }
+  if (!stat.isDirectory()) {
+    return found;
+  }
+  if (isSkillPackage(root)) {
+    const name = path.basename(root);
+    if (!name.startsWith('.')) {
+      found.push({
+        id: `${prefix}:${name}`,
+        name,
+        displayName: readSkillDisplayName(root) || name,
+        destName: name,
+        abs: path.resolve(root),
+        source: prefix,
+      });
+    }
+    return found;
+  }
+  let entries;
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return found;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name === '.' || entry.name === '..' || entry.name.startsWith('.')) {
+      continue;
+    }
+    const abs = path.join(root, entry.name);
+    if (!isSkillPackage(abs)) {
+      continue;
+    }
+    found.push({
+      id: `${prefix}:${entry.name}`,
+      name: entry.name,
+      displayName: readSkillDisplayName(abs) || entry.name,
+      destName: entry.name,
+      abs: path.resolve(abs),
+      source: prefix,
+    });
+  }
+  return found.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * @param {string} destSkills
+ * @param {string} name
+ */
+function destHasSkill(destSkills, name) {
+  if (!name || isUnsafeRel(name)) {
+    return false;
+  }
+  return isSkillPackage(path.join(destSkills, name));
 }
 
 function readTextFile(file) {
@@ -579,11 +679,43 @@ async function scanImport(options = {}) {
   return scanImportAsync(options);
 }
 
-/** Async non-blocking import scan using streaming JSONL meta, libuv zstd, and async fs I/O. */
-async function scanImportAsync({ sourceHome, destHome: dest, extraSkillDirs, agentsSkillsRoot } = {}) {
-  return scanImportPipelineAsync({
+/**
+ * Async non-blocking import scan using streaming JSONL meta, libuv zstd, and async fs I/O.
+ * @param {Record<string, any>} [options]
+ */
+async function scanImportAsync(options = {}) {
+  const {
+    sourcePreset = 'dsh',
+    sourceHome,
+    destHome: dest,
+    extraSkillDirs,
+    agentsSkillsRoot,
+    homeDir,
+    projectRoot,
+    mcpFilePath,
+    mcpJsonText,
+  } = options;
+  const target = destHome(dest);
+  const preset = typeof sourcePreset === 'string' && sourcePreset.trim() ? sourcePreset.trim() : 'dsh';
+  const ideDetectOptions = { homeDir, projectRoot };
+
+  if (IDE_PRESET_IDS.includes(preset)) {
+    return buildIdeScanPayload({
+      preset,
+      target,
+      ideOptions: { homeDir, projectRoot, mcpFilePath, mcpJsonText },
+      ideDetectOptions,
+      readMcpServers,
+      listSkillPackages,
+      isInside,
+      destHasSkill,
+      hasAnySessionDir,
+    });
+  }
+
+  const base = await scanImportPipelineAsync({
     source: resolveSourceHome(sourceHome),
-    target: destHome(dest),
+    target,
     extraSkillDirs,
     agentsSkillsRoot,
     DROPPED,
@@ -598,6 +730,11 @@ async function scanImportAsync({ sourceHome, destHome: dest, extraSkillDirs, age
     isInside,
     isUnsafeRel,
   });
+  return {
+    ...base,
+    sourcePreset: 'dsh',
+    ideSources: detectIdeSources(ideDetectOptions),
+  };
 }
 
 function shouldHoldForImport(scan) {
@@ -1433,7 +1570,9 @@ function importMcp({ scan, selectedIds, overwrite }) {
   if (!chosen.length) {
     return results;
   }
-  const sourceServers = readMcpServers(scan.sourceHome, { strict: true });
+  const sourceServers = IDE_PRESET_IDS.includes(scan.sourcePreset)
+    ? scanIdePreset(scan.sourcePreset, scan._ideOptions || {}).records.map((item) => item.record)
+    : readMcpServers(scan.sourceHome, { strict: true });
   const destFile = path.join(scan.destHome, MCP_FILE);
   inspectPrivateImportFile(destFile);
   const destServers = readMcpServers(scan.destHome, { strict: true });
@@ -1722,4 +1861,8 @@ module.exports = {
   journalIsBlocked,
   runImport,
   journalPath,
+  readMcpServers,
+  dumpMcpServersYaml,
+  writeFileAtomicPrivate,
+  inspectPrivateImportFile,
 };

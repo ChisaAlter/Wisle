@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { getSshBridge } = require('./ssh-bridge');
 const { resolveInsideAuthorizedBase } = require('./workspace-authority');
 const {
   runGit,
@@ -190,6 +191,34 @@ async function untrackedAsDiffWithRoot(root, rel, realRoot) {
 }
 
 /**
+ * @param {any} binding
+ * @param {string} root
+ * @param {unknown} rel
+ * @returns {Promise<UntrackedDiffEntry | null>}
+ */
+async function remoteUntrackedAsDiff(binding, root, rel) {
+  if (!isSafeRelativePathSyntax(rel)) return null;
+  if (!resolveInsideAuthorizedBase(root, rel)) return null;
+  if (hasGitSegment(rel)) return null;
+  const remoteFile = await getSshBridge().readRemoteFile(binding, rel, MAX_UNTRACKED_BYTES);
+  if (!remoteFile) return null;
+  if (remoteFile.binary) return { path: rel, status: 'added', binary: true, hunks: [] };
+  if (remoteFile.tooLarge) return { path: rel, status: 'added', tooLarge: true, hunks: [] };
+  if (!remoteFile.buffer) return null;
+  const body = remoteFile.buffer.toString('utf8').replace(/\r\n/g, '\n');
+  const rows = body.split('\n');
+  if (rows.length > 0 && rows[rows.length - 1] === '') rows.pop();
+  return {
+    path: rel,
+    status: 'added',
+    hunks: [{
+      header: `@@ -0,0 +1,${rows.length} @@`,
+      lines: rows.map((text) => ({ kind: 'add', text })),
+    }],
+  };
+}
+
+/**
  * Estimate serialized payload bytes for an untracked diff entry.
  * @param {UntrackedDiffEntry} entry
  * @returns {number}
@@ -248,11 +277,15 @@ async function appendUntrackedDiffs(root, files, targetPath, maxBytes = GIT_MAX_
   const budget = Math.max(0, maxBytes);
   if (budget <= 0) return true;
 
+  const remoteBinding = await getSshBridge().resolveWorkspace(root);
+  /** @type {string | undefined} */
   let realRoot;
-  try {
-    realRoot = await fs.promises.realpath(root);
-  } catch {
-    return truncated;
+  if (!remoteBinding) {
+    try {
+      realRoot = await fs.promises.realpath(root);
+    } catch {
+      return truncated;
+    }
   }
 
   /** @type {Array<{ entry: UntrackedDiffEntry, bytes: number } | null>} */
@@ -266,7 +299,9 @@ async function appendUntrackedDiffs(root, files, targetPath, maxBytes = GIT_MAX_
     while (!budgetExhausted && nextIndex < candidates.length) {
       const idx = nextIndex;
       nextIndex += 1;
-      const added = await untrackedAsDiffWithRoot(root, candidates[idx], realRoot);
+      const added = remoteBinding
+        ? await remoteUntrackedAsDiff(remoteBinding, root, candidates[idx])
+        : await untrackedAsDiffWithRoot(root, candidates[idx], realRoot);
       if (!added) continue;
       const bytes = estimateUntrackedEntryBytes(added);
       results[idx] = { entry: added, bytes };
