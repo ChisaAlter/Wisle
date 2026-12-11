@@ -5,14 +5,12 @@ import { fileURLToPath } from 'node:url';
 import {
   ACP_PROVIDER_PREFIX,
   agentIdFromProvider,
+  createAgentConfigStore,
   isAcpProvider,
-  loadAgentsConfig,
   providerIdForAgent,
   resolveProfilesBaseDir,
   resolveSessionStoreFile,
   resolveStoreFile,
-  loadSessionStore,
-  sanitizeId,
 } from './presets.js';
 import { AcpSessionConnection } from './acp-session.js';
 import { AgentAuthManager } from './agent-auth.js';
@@ -26,17 +24,17 @@ import { executionProvider, approvalPolicyOf, acpRuntimePolicy, safeGetService }
 import { isAuxiliaryCall, extractLatestUserPromptBlocks, conversationPrompt, prepareConversationPrompt } from './prompt-context.js';
 import {
   encodeConnKey,
-  decodeConnKey,
   createCatalogManager,
+  createConnectionRegistry,
 } from './catalog-models.js';
 import { createDelegationRunner } from './delegation-runner.js';
 import { createLlmAdapter } from './llm-adapter.js';
+import { createRpcHandler } from './rpc-handlers.js';
 import {
-  createRpcHandler,
   createHttpHandler,
   createMcpHttpHandler,
   createRpcDispatchHandler,
-} from './rpc-handlers.js';
+} from './http-transport.js';
 
 export { isAuxiliaryCall, extractLatestUserPromptBlocks, conversationPrompt, prepareConversationPrompt };
 
@@ -68,23 +66,13 @@ export function createAcpAgentsManager(ctx, options = {}) {
     }
   }
 
-  let agentList = loadAgentsConfig(storeFile);
-  let sessionStore = loadSessionStore(storeFile);
-  const getAgentList = () => agentList;
-  const setAgentList = (next) => { agentList = next; };
-  const getSessionStore = () => sessionStore;
-  const setSessionStore = (next) => { sessionStore = next; };
+  const agentStore = createAgentConfigStore(storeFile);
 
   // Default per-agent profiles hold agent credentials.
   if (fs.existsSync(resolveProfilesBaseDir(storeFile))) ensurePrivateDir(resolveProfilesBaseDir(storeFile));
 
   const discoveredModels = new Map();
   const liveModelIds = new Map();
-  // Map<encodeConnKey(sessionId, agentId) = `${sessionId}::${agentId}`,
-  // AcpSessionConnection> — see encodeConnKey/decodeConnKey (AC-038).
-  const sessionConnections = new Map();
-  // Map<toolCallId, { entry, turn, dshAgent, conn }>
-  const pendingToolExecutions = new Map();
   const tasks = createTaskStore(ctx, storeFile);
   const MCP_BRIDGE_PATH = fileURLToPath(new URL('./vendor/mcp-bridge.cjs', import.meta.url));
   const autoDeliverWrites = options.autoDeliverWrites === true;
@@ -101,7 +89,7 @@ export function createAcpAgentsManager(ctx, options = {}) {
   const whaleisleMcp = createWhaleIsleMcp({
     ctx,
     listAgents: () => catalogManager.listDelegationAgents(),
-    delegate: (args, parent, signal) => delegationRunner.delegate(args, parent, signal),
+    delegate: (args, parent, signal, subagents) => delegationRunner.delegate(args, parent, signal, subagents),
     preflightDelegate: (args, parent, subagents) => delegationRunner.preflightDelegate(args, parent, subagents),
     tasks,
     waitTask: (...args) => delegationRunner.waitTask(...args),
@@ -110,19 +98,10 @@ export function createAcpAgentsManager(ctx, options = {}) {
     },
   });
 
-  function purgePendingToolsForConn(conn) {
-    if (!conn) return;
-    for (const [id, tracked] of pendingToolExecutions) {
-      if (tracked.conn === conn) pendingToolExecutions.delete(id);
-    }
-  }
-
-  function purgePendingToolsForTurn(turn) {
-    if (!turn) return;
-    for (const [id, tracked] of pendingToolExecutions) {
-      if (tracked.turn === turn) pendingToolExecutions.delete(id);
-    }
-  }
+  const registry = createConnectionRegistry({
+    liveModelIds,
+    revokeMcpToken: (token) => whaleisleMcp.revokeToken(token),
+  });
 
   function currentSandbox(agent) {
     return safeGetService(ctx, 'sandboxPolicy')?.resolve({ session: agent.session })?.mode || 'workspace-write';
@@ -163,12 +142,16 @@ export function createAcpAgentsManager(ctx, options = {}) {
     }
   }
 
-  async function askOperation(agent, signal, question) {
+  async function askOperation(agent, signal, question, { requirePrompt = false } = {}) {
     const owner = humanOwner(agent);
     const approval = safeGetService(ctx, 'approval');
     const policy = approvalPolicyOf(approval, owner.session);
-    if (currentSandbox(agent) === 'danger-full-access' && policy === 'never') return true;
-    if (policy === 'never') return false;
+    const task = agent?.id ? tasks.latestByChild(agent.id) : null;
+    const mustPrompt = requirePrompt || task?.runtimeMode === 'approval-required';
+    if (!mustPrompt) {
+      if (currentSandbox(agent) === 'danger-full-access' && policy === 'never') return true;
+      if (policy === 'never') return false;
+    }
     const answer = await askHuman(agent, signal, {
       id: `acp-permission-${crypto.randomUUID()}`,
       question,
@@ -182,7 +165,7 @@ export function createAcpAgentsManager(ctx, options = {}) {
   function runtimePolicyFor(connection) {
     const agent = connection.hostAgent;
     if (!agent) return null; // Standalone ACP connections retain their original policy contract.
-    const task = connection.preparingTask || [...tasks.tasks.values()].findLast((item) => item.childId === agent.id);
+    const task = connection.preparingTask || tasks.latestByChild(agent.id);
     const mode = currentSandbox(agent);
     const readOnly = mode === 'read-only' || planActive(agent) || planActive(humanOwner(agent)) || task?.interactionMode === 'plan' || task?.runtimeMode === 'read-only';
     const hostPolicy = approvalPolicyOf(safeGetService(ctx, 'approval'), humanOwner(agent).session);
@@ -231,16 +214,6 @@ export function createAcpAgentsManager(ctx, options = {}) {
     };
   }
 
-  function getAgentById(id) {
-    const clean = sanitizeId(id);
-    return agentList.find((a) => a.id === clean) || null;
-  }
-
-  function getAgentByProvider(providerId) {
-    const id = agentIdFromProvider(providerId);
-    return id ? getAgentById(id) : null;
-  }
-
   function createConnection(agentConfig, cwd, sessionId, hostAgent, preparingTask) {
     const connKey = encodeConnKey(sessionId, agentConfig.id);
     const mcpInjection = buildMcpInjection({ cwd, agentConfig, dshSession: preparingTask ? undefined : hostAgent?.session });
@@ -250,7 +223,7 @@ export function createAcpAgentsManager(ctx, options = {}) {
         if (conn.wiring?.isAntigravity) liveModelIds.set(agentId, new Set(models.map((model) => model.id)));
         catalogManager.mergeDiscoveredModels(agentId, models);
       },
-      resumeSessionId: preparingTask ? null : sessionStore[connKey]?.sessionId || null,
+      resumeSessionId: preparingTask ? null : agentStore.getSessions()[connKey]?.sessionId || null,
       requestApproval: (...args) => llmAdapter.requestAcpApproval(...args),
       requestUserInput: ({ turn }, question) => askHuman(turn.hostAgent, turn.signal, {
         id: question.id, question: question.question, header: question.header,
@@ -275,61 +248,12 @@ export function createAcpAgentsManager(ctx, options = {}) {
       });
     };
     conn.onActivity = (activity) => tasks.activity(conn.hostAgent?.id, activity);
-    conn.onTurnFailed = (turn) => purgePendingToolsForTurn(turn);
+    conn.onTurnFailed = (turn) => registry.purgeToolsForTurn(turn);
     conn.hostAgent = hostAgent;
     conn.preparingTask = preparingTask;
-    conn.restoredSession = !preparingTask && Boolean(sessionStore[connKey]?.sessionId);
-    conn.promptCursor = preparingTask ? undefined : sessionStore[connKey]?.promptCursor;
+    conn.restoredSession = !preparingTask && Boolean(agentStore.getSessions()[connKey]?.sessionId);
+    conn.promptCursor = preparingTask ? undefined : agentStore.getSessions()[connKey]?.promptCursor;
     return conn;
-  }
-
-  // A connection's MCP bearer token outlives conn.close() whenever the conn
-  // died without running close() (a failed ensureReady marks it closed
-  // directly). Revoke explicitly — revokeToken is idempotent (AC-046).
-  function releaseConnMcpToken(conn) {
-    const token = conn?.mcpToken;
-    if (conn) conn.mcpToken = null;
-    if (token) whaleisleMcp.revokeToken(token);
-  }
-
-  async function closeTrackedConnection(key, conn) {
-    if (sessionConnections.get(key) === conn) sessionConnections.delete(key);
-    purgePendingToolsForConn(conn);
-    releaseConnMcpToken(conn);
-    await conn.close();
-  }
-
-  function releaseAgentConnections(agent) {
-    if (!agent?.id) return Promise.resolve();
-    const closing = [...sessionConnections]
-      .filter(([key]) => decodeConnKey(key)[0] === agent.id)
-      .map(([key, conn]) => closeTrackedConnection(key, conn).catch(() => { /* Continue closing after an already disconnected connection. */ }));
-    return Promise.all(closing);
-  }
-
-  function ownConnection(agent) {
-    if (!agent || typeof agent.ctx?.effect !== 'function') return;
-    for (const [key, conn] of sessionConnections) {
-      if (decodeConnKey(key)[0] !== agent.id || conn.ownerBound) continue;
-      conn.ownerBound = true;
-      agent.ctx.effect(function* () { yield () => closeTrackedConnection(key, conn); });
-    }
-  }
-
-  async function closeAgentConnections(agentId) {
-    liveModelIds.delete(agentId);
-    const closing = [];
-    for (const [key, conn] of sessionConnections.entries()) {
-      if (decodeConnKey(key)[1] === agentId) {
-        sessionConnections.delete(key);
-        releaseConnMcpToken(conn);
-        closing.push(conn.close().catch(() => { /* Continue closing the other connections after one is already disconnected. */ }));
-      }
-    }
-    await Promise.all(closing);
-    for (const [id, tracked] of pendingToolExecutions) {
-      if (tracked.conn?.agentConfig?.id === agentId) pendingToolExecutions.delete(id);
-    }
   }
 
   function credentialBindingFor(agent) {
@@ -338,30 +262,20 @@ export function createAcpAgentsManager(ctx, options = {}) {
 
   async function stopCredentialSessions(agent, binding) {
     const key = binding ? `${binding.owner}:${binding.key}` : credentialBindingFor(agent);
-    for (const other of agentList) {
+    for (const other of agentStore.getAgents()) {
       if (other.id !== agent.id && credentialBindingFor(other) !== key) continue;
-      await closeAgentConnections(other.id);
+      await registry.closeByAgentId(other.id);
       authManager.clearAccountStatus(other.id);
       if (other.id !== agent.id) await authManager.invalidate(other.id);
     }
   }
 
   async function assertCredentialsStable(agent) {
-    await authManager.assertCredentialsStable(agent, agentList);
-  }
-
-  async function closeAllConnections() {
-    const closing = [];
-    for (const [, conn] of sessionConnections.entries()) {
-      purgePendingToolsForConn(conn);
-      releaseConnMcpToken(conn);
-      closing.push(conn.close().catch(() => { /* Continue closing the other connections after one is already disconnected. */ }));
-    }
-    sessionConnections.clear();
-    await Promise.all(closing);
+    await authManager.assertCredentialsStable(agent, agentStore.getAgents());
   }
 
   function syncAdapterRoutes() {
+    const agentList = agentStore.getAgents();
     if (!ctx.llm || typeof ctx.llm.registerAdapter !== 'function') {
       appendAcpErrorLog('syncAdapterRoutes', new Error('ctx.llm unavailable'), {
         providers: agentList.filter((a) => a.enabled).map((a) => a.providerId),
@@ -405,32 +319,25 @@ export function createAcpAgentsManager(ctx, options = {}) {
     ownedStoreFiles,
     discoveredModels,
     liveModelIds,
-    sessionConnections,
+    registry,
     authManager,
-    getAgentList,
-    setAgentList,
+    agentStore,
     syncAdapterRoutes,
     appendAcpErrorLog,
   });
 
   const llmAdapter = createLlmAdapter({
     ctx,
-    storeFile,
     autoDeliverWrites,
-    sessionConnections,
-    pendingToolExecutions,
+    registry,
+    agentStore,
     tasks,
     whaleisleMcp,
-    getSessionStore,
-    getAgentByProvider,
     getAllModelsForAgent: catalogManager.getAllModelsForAgent,
     getEffectiveModels: catalogManager.getEffectiveModels,
     createConnection,
-    ownConnection,
     assertCredentialsStable,
     markAcpAuthed: catalogManager.markAcpAuthed,
-    purgePendingToolsForConn,
-    releaseConnMcpToken,
     humanOwner,
     planActive,
     askOperation,
@@ -441,48 +348,36 @@ export function createAcpAgentsManager(ctx, options = {}) {
   const delegationRunner = createDelegationRunner({
     ctx,
     tasks,
-    sessionConnections,
-    getAgentList,
-    getAgentById,
+    registry,
+    agentStore,
     getEffectiveModels: catalogManager.getEffectiveModels,
     currentSandbox,
     planActive,
     askOperation,
     assertCredentialsStable,
     createConnection,
-    purgePendingToolsForConn,
-    releaseConnMcpToken,
     appendAcpErrorLog,
   });
 
   const rpcHandler = createRpcHandler({
     ctx,
-    storeFile,
+    agentStore,
+    registry,
     tasks,
     authManager,
     discoveredModels,
-    sessionConnections,
-    getAgentList,
-    setAgentList,
-    getSessionStore,
-    setSessionStore,
-    getAgentById,
     getAllModelsForAgent: catalogManager.getAllModelsForAgent,
     buildCatalog: catalogManager.buildCatalog,
     mergeDiscoveredModels: catalogManager.mergeDiscoveredModels,
     markAcpAuthed: catalogManager.markAcpAuthed,
     syncAdapterRoutes,
-    closeAgentConnections,
-    closeAllConnections,
     stopCredentialSessions,
-    purgePendingToolsForConn,
-    releaseConnMcpToken,
   });
 
   async function dispose() {
-    await closeAllConnections();
+    await registry.closeAll();
     await authManager.dispose();
-    pendingToolExecutions.clear();
+    registry.pendingTools.clear();
     await releaseRuntime();
   }
 
@@ -493,13 +388,13 @@ export function createAcpAgentsManager(ctx, options = {}) {
     whaleisleMcp,
     handleRpc: rpcHandler.handleRpc,
     buildCatalog: catalogManager.buildCatalog,
-    pendingToolExecutions,
+    pendingToolExecutions: registry.pendingTools,
     executeTrackedToolCall: llmAdapter.executeTrackedToolCall,
     trackedExecution: llmAdapter.trackedExecution,
     dispose,
-    closeAllConnections,
-    ownConnection,
-    releaseAgentConnections,
+    closeAllConnections: registry.closeAll,
+    ownConnection: registry.ownForHostAgent,
+    releaseAgentConnections: registry.closeByHostAgent,
     listDelegationAgents: catalogManager.listDelegationAgents,
     preflightDelegate: delegationRunner.preflightDelegate,
     delegate: delegationRunner.delegate,

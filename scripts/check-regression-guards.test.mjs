@@ -178,12 +178,12 @@ test('retired HTTP RemoteGateway guard rejects resurrected files, legacy URL, an
 
 test('AGENTS.md ratchet and root shims reject bloat, missing root AGENTS.md, missing shims, non-pointer overrides, and pruned rules/skills', (t) => {
   const root = makeFixture(t, {
-    'AGENTS.md': 'x'.repeat(260),
+    'AGENTS.md': 'x'.repeat(520),
     'CLAUDE.md': '# Custom extra prose\n',
     'GEMINI.md': '@AGENTS.md\n',
   });
   const out = collect(root).join('\n');
-  assert.match(out, /AGENTS\.md: root AGENTS\.md \(\d+ B\) exceeds 256 B ratchet limit/);
+  assert.match(out, /AGENTS\.md: root AGENTS\.md \(\d+ B\) exceeds 512 B ratchet limit/);
   assert.match(out, /CLAUDE\.md: root agent shim must remain "@AGENTS\.md"/);
   assert.doesNotMatch(out, /GEMINI\.md/);
 

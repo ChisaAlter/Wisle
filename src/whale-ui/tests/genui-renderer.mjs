@@ -8,7 +8,9 @@ const { createRoot } = requireLocal('react-dom/client')
 const { act } = React
 const api = await loadGenui(`
  export { GenuiBlock } from './genui/client/GenuiBlock.tsx'
- export { EChartNode, presetOption } from './genui/client/EChartNode.tsx'
+ export { EChartNode, presetOption, themeStyleOption } from './genui/client/EChartNode.tsx'
+ export { MapNode } from './genui/client/blocks/map.tsx'
+ export { setGenuiMapConfig } from './genui/client/map-config.ts'
  export { Scene3DNode } from './genui/client/blocks/advanced.tsx'
  export { setGenuiAssetLoader } from './genui/client/asset-loader.ts'
  export { setLocale } from './genui/client/i18n/runtime.ts'
@@ -326,5 +328,235 @@ test('DiagramNode translates legend labels and desc via i18n locale', async () =
     assert(env.container.querySelector('svg desc')?.textContent.includes('2 nodes and 1 connectors'))
   } finally {
     api.setLocale('en')
+  }
+})
+
+test('EChartNode updates colors on live theme switch without resetting dataZoom bounds, updates wordCloud items, and skips full options', async () => {
+  const created = [], disposed = [], calls = []
+  const local = await loadGenui(`
+    export { EChartNode } from './genui/client/EChartNode.tsx'
+    export { setGenuiAssetLoader } from './genui/client/asset-loader.ts'
+    export { setLocale } from './genui/client/i18n/runtime.ts'
+  `)
+  local.setLocale('en')
+  local.setGenuiAssetLoader(async name => ({
+    createChart: async () => {
+      created.push(name)
+      return {
+        setOption(option, notMerge) { calls.push({ name, option, notMerge }) },
+        resize() {},
+        dispose() { disposed.push(name) },
+      }
+    },
+  }))
+  const tokens = [
+    '--dsw-alias-label-primary', '--dsw-alias-label-secondary', '--dsw-alias-label-tertiary',
+    '--dsw-alias-border-l1', '--dsw-alias-bg-layer-1', '--dsw-static-deepseek-400',
+  ]
+  const setTokens = values => {
+    for (const [k, v] of Object.entries(values)) {
+      document.documentElement.style.setProperty(k, v)
+      document.body.style.setProperty(k, v)
+    }
+  }
+  const flushMutations = () => act(async () => { await new Promise(resolve => queueMicrotask(resolve)) })
+  try {
+    setTokens({
+      '--dsw-alias-label-primary': '#111111',
+      '--dsw-alias-label-secondary': '#333333',
+      '--dsw-alias-label-tertiary': '#555555',
+      '--dsw-alias-border-l1': '#dddddd',
+      '--dsw-alias-bg-layer-1': '#ffffff',
+      '--dsw-static-deepseek-400': '#2266dd',
+    })
+    const data = [{ label: 'Jan', value: 10 }, { label: 'Feb', value: 20 }]
+    await render(h(local.EChartNode, { node: { type: 'echart', preset: 'bigline', data } }))
+    assert.equal(created.length, 1)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].notMerge, true)
+    assert.equal(calls[0].option.textStyle.color, '#333333')
+
+    // Live switch to dark theme tokens.
+    document.documentElement.dataset.theme = 'dark'
+    document.body.setAttribute('data-ds-dark-theme', '')
+    setTokens({
+      '--dsw-alias-label-primary': '#f0f0f0',
+      '--dsw-alias-label-secondary': '#c0c0c0',
+      '--dsw-alias-label-tertiary': '#909090',
+      '--dsw-alias-border-l1': '#2a2d36',
+      '--dsw-alias-bg-layer-1': '#181a20',
+      '--dsw-static-deepseek-400': '#77aaff',
+    })
+    await flushMutations()
+    assert.equal(created.length, 1)
+    assert.equal(disposed.length, 0)
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1].notMerge, undefined)
+    assert.equal(calls[1].option.color[0], '#77aaff')
+    assert.equal(calls[1].option.textStyle.color, '#c0c0c0')
+    assert.equal(calls[1].option.tooltip.backgroundColor, '#181a20')
+    assert.equal(calls[1].option.tooltip.borderColor, '#2a2d36')
+    assert.equal(calls[1].option.xAxis.axisLabel.color, '#909090')
+    assert.deepEqual(calls[1].option.dataZoom[0], {})
+    assert.equal(calls[1].option.dataZoom[1].borderColor, '#2a2d36')
+    assert.equal(calls[1].option.dataZoom[1].start, undefined)
+    assert.equal(calls[1].option.dataZoom[1].end, undefined)
+    assert.equal(calls[1].option.series, undefined)
+
+    // wordCloud updates per-item textStyle.color on theme switch.
+    calls.length = 0
+    await render(h(local.EChartNode, { node: { type: 'echart', preset: 'wordCloud', data } }))
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].option.series[0].data[0].textStyle.color, '#77aaff')
+    delete document.documentElement.dataset.theme
+    document.body.removeAttribute('data-ds-dark-theme')
+    setTokens({ '--dsw-static-deepseek-400': '#1144aa' })
+    await flushMutations()
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1].notMerge, undefined)
+    assert.equal(calls[1].option.series[0].data[0].name, 'Jan')
+    assert.equal(calls[1].option.series[0].data[0].textStyle.color, '#1144aa')
+
+    // Custom full `option` charts stay excluded from host token patching.
+    calls.length = 0
+    await render(h(local.EChartNode, { node: { type: 'echart', option: { series: [{ type: 'bar', data: [1, 2] }] } } }))
+    assert.equal(calls.length, 1)
+    document.documentElement.dataset.theme = 'dark'
+    setTokens({ '--dsw-alias-label-primary': '#ffffff', '--dsw-static-deepseek-400': '#99ccff' })
+    await flushMutations()
+    assert.equal(calls.length, 1)
+  } finally {
+    delete document.documentElement.dataset.theme
+    document.body.removeAttribute('data-ds-dark-theme')
+    for (const k of tokens) {
+      document.documentElement.style.removeProperty(k)
+      document.body.style.removeProperty(k)
+    }
+  }
+})
+
+test('MapNode switches styles in place via setStyle and map-core restores routes and themes offlineMapStyle', async () => {
+  const events = []
+  const local = await loadGenui(`
+    export { MapNode } from './genui/client/blocks/map.tsx'
+    export { setGenuiMapConfig } from './genui/client/map-config.ts'
+    export { setGenuiAssetLoader } from './genui/client/asset-loader.ts'
+    export { setLocale } from './genui/client/i18n/runtime.ts'
+  `)
+  local.setLocale('en')
+  local.setGenuiAssetLoader(async () => ({
+    mountMap(_container, _node, _selected, options) {
+      events.push(['mount', options.config])
+      options.onReady()
+      return {
+        update() {},
+        setStyle(config) { events.push(['setStyle', config]) },
+        select() {},
+        reset() {},
+        zoom() {},
+        resize() {},
+        destroy() { events.push(['destroy']) },
+      }
+    },
+  }))
+  const lightConfig = { style: { version: 8, sources: { carto: { tiles: ['light_all'] } }, layers: [] } }
+  const darkConfig = { style: { version: 8, sources: { carto: { tiles: ['dark_all'] } }, layers: [] } }
+  try {
+    local.setGenuiMapConfig(lightConfig)
+    await render(h(local.MapNode, { node: { type: 'map', locations: [{ id: 'a', label: 'A', coordinates: [139, 35] }] } }))
+    assert.deepEqual(events, [['mount', lightConfig]])
+    await act(async () => { local.setGenuiMapConfig(darkConfig) })
+    assert.deepEqual(events, [['mount', lightConfig], ['setStyle', darkConfig]])
+    await unmount()
+    assert.deepEqual(events.at(-1), ['destroy'])
+  } finally {
+    local.setGenuiMapConfig(undefined)
+  }
+
+  // Verify map-core offlineMapStyle dark/light awareness and setStyle route restoration.
+  const maps = []
+  const mapCore = await loadGenui(`
+    export { mountMap, offlineMapStyle } from './genui/client/map-core.ts'
+  `, [{
+    name: 'mock-maplibre-core',
+    setup(build) {
+      build.onResolve({ filter: /^maplibre-gl$/ }, () => ({ path: 'mock-maplibre', namespace: 'mock-maplibre' }))
+      build.onLoad({ filter: /.*/, namespace: 'mock-maplibre' }, () => ({
+        loader: 'js',
+        contents: `
+          export function setWorkerUrl() {}
+          export class Map {
+            constructor(options) { this.options = options; this.style = options.style; this.handlers = {}; this.sources = {}; this.layers = {}; globalThis.__testCoreMaps.push(this); }
+            on(type, fn) { this.handlers[type] = fn; return this; }
+            off(type) { delete this.handlers[type]; return this; }
+            setStyle(style) { this.style = style; this.sources = {}; this.layers = {}; }
+            getSource(id) { return this.sources[id]; }
+            addSource(id, source) { this.sources[id] = { ...source, setData(data) { this.data = data; } }; }
+            addLayer(layer) { this.layers[layer.id] = layer; }
+            jumpTo() {} fitBounds() {} easeTo() {} zoomTo() {} getZoom() { return 4; } resize() {} remove() { this.removed = true; }
+          }
+          export class Marker {
+            constructor(options) { this.options = options; }
+            setLngLat(coords) { this.coords = coords; return this; }
+            addTo() { return this; }
+            remove() {}
+          }
+        `,
+      }))
+      build.onResolve({ filter: /maplibre-resources\.ts$/ }, () => ({ path: 'mock-resources', namespace: 'mock-resources' }))
+      build.onLoad({ filter: /.*/, namespace: 'mock-resources' }, () => ({
+        loader: 'js',
+        contents: 'export const maplibreCss = ""; export const maplibreWorker = "self.onmessage=()=>{}";',
+      }))
+    },
+  }])
+  globalThis.__testCoreMaps = maps
+  const prevCreateObjectURL = URL.createObjectURL
+  const prevRevokeObjectURL = URL.revokeObjectURL
+  URL.createObjectURL = () => 'blob:test-worker'
+  URL.revokeObjectURL = () => {}
+  try {
+    delete document.documentElement.dataset.theme
+    document.body.removeAttribute('data-ds-dark-theme')
+    assert.equal(mapCore.offlineMapStyle().layers[0].paint['background-color'], '#eef2f6')
+    document.documentElement.dataset.theme = 'dark'
+    assert.equal(mapCore.offlineMapStyle().layers[0].paint['background-color'], '#1a1d24')
+    delete document.documentElement.dataset.theme
+    document.body.setAttribute('data-ds-dark-theme', '')
+    assert.equal(mapCore.offlineMapStyle().layers[0].paint['background-color'], '#1a1d24')
+    document.body.removeAttribute('data-ds-dark-theme')
+
+    const container = document.createElement('div')
+    const node = {
+      type: 'map',
+      locations: [{ id: 'a', label: 'A', coordinates: [139, 35] }],
+      routes: [{ id: 'r1', label: 'Route', coordinates: [[139, 35], [140, 36]] }],
+    }
+    const ctrl = mapCore.mountMap(container, node, '', {
+      config: lightConfig,
+      onSelect() {}, onError() {}, onReady() {}, markerLabel: l => l,
+    })
+    const map = maps[0]
+    map.handlers.load()
+    assert.ok(map.sources.__genui_routes)
+    assert.ok(map.layers.__genui_routes)
+    ctrl.setStyle(darkConfig)
+    assert.equal(map.style, darkConfig.style)
+    assert.equal(map.sources.__genui_routes, undefined)
+    // Updating before style.load must not add routes prematurely.
+    ctrl.update(node, '')
+    assert.equal(map.sources.__genui_routes, undefined)
+    // style.load restores the ROUTES GeoJSON source and layer.
+    map.handlers['style.load']()
+    assert.ok(map.sources.__genui_routes)
+    assert.ok(map.layers.__genui_routes)
+    assert.deepEqual(map.sources.__genui_routes.data.features[0].geometry.coordinates, [[139, 35], [140, 36]])
+    ctrl.destroy()
+  } finally {
+    delete globalThis.__testCoreMaps
+    delete document.documentElement.dataset.theme
+    document.body.removeAttribute('data-ds-dark-theme')
+    URL.createObjectURL = prevCreateObjectURL
+    URL.revokeObjectURL = prevRevokeObjectURL
   }
 })

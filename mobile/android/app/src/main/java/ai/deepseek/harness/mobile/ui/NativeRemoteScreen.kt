@@ -214,6 +214,285 @@ internal fun NativeRemoteScreen(
     val syncFailed = !vm.chat.offline && vm.chat.loading && vm.chat.error.isNotBlank()
 
     when (vm.panel) {
+        "approvals" -> {
+            val pendingApprovals = remember(vm.chat.pendingApprovals, vm.chat.approval) {
+                val list = mutableListOf<NativeApproval>()
+                val seen = mutableSetOf<String>()
+                vm.chat.pendingApprovals.forEach { item ->
+                    if (seen.add("${item.sessionId}:${item.id}")) list.add(item)
+                }
+                vm.chat.approval?.let { active ->
+                    if (seen.add("${active.sessionId}:${active.id}")) list.add(active)
+                }
+                list
+            }
+            val pendingQuestions = remember(vm.chat.pendingQuestions, vm.chat.question) {
+                val list = mutableListOf<NativeUserQuestion>()
+                val seen = mutableSetOf<String>()
+                vm.chat.pendingQuestions.forEach { item ->
+                    if (seen.add("${item.sessionId}:${item.requestId}")) list.add(item)
+                }
+                vm.chat.question?.let { active ->
+                    if (seen.add("${active.sessionId}:${active.requestId}")) list.add(active)
+                }
+                list
+            }
+            val totalPending = pendingApprovals.size + pendingQuestions.size
+            fun sessionLabel(sessionId: String): String =
+                (vm.allSessions + vm.chat.sessions).find { it.id == sessionId }?.title?.takeIf { it.isNotBlank() }
+                    ?: if (vm.chat.sessionId == sessionId && vm.chat.title.isNotBlank()) vm.chat.title else sessionId.ifBlank { "未命名会话" }
+
+            NativeDialog(
+                title = if (totalPending > 0) "待处理审批 ($totalPending)" else "待处理审批",
+                onDismiss = { vm.panel = "" },
+                feedback = connectionFeedback,
+            ) {
+                if (totalPending == 0) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        NativeIcon(NativeGlyph.Shield, tint = colors.labelTertiary, size = 24.dp)
+                        Text(
+                            "暂无待处理审批",
+                            color = colors.labelSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        pendingApprovals.forEach { item ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = colors.bgLayer1,
+                                border = BorderStroke(0.75.dp, colors.borderL2),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(7.dp)
+                                                .background(colors.warn, CircleShape),
+                                        )
+                                        Text(
+                                            sessionLabel(item.sessionId),
+                                            Modifier.weight(1f),
+                                            color = colors.labelSecondary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (item.sessionId.isNotBlank()) {
+                                            Text(
+                                                "查看会话",
+                                                color = colors.accent,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable(role = Role.Button) {
+                                                        vm.panel = ""
+                                                        vm.openSession(item.sessionId)
+                                                    }
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        item.title.ifBlank { "需要审批" },
+                                        color = colors.labelPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (item.command.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = colors.bgBase,
+                                            border = BorderStroke(0.5.dp, colors.borderHair),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            SelectionContainer {
+                                                Text(
+                                                    item.command,
+                                                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    color = colors.labelSecondary,
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 18.sp,
+                                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                                    maxLines = 4,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (item.error.isNotBlank()) {
+                                        Text(
+                                            item.error,
+                                            color = colors.warn,
+                                            fontSize = 12.sp,
+                                        )
+                                    }
+                                    val actions = item.actions.ifEmpty {
+                                        listOf(
+                                            NativeApprovalAction("rejected", "拒绝"),
+                                            NativeApprovalAction("allowed-once", "允许一次"),
+                                        )
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        actions.forEach { act ->
+                                            val primary = act.id != "rejected"
+                                            val enabled = !vm.chat.offline && !vm.chat.busy && item.rpcId.isNotBlank()
+                                            if (primary) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = if (enabled) colors.buttonPrimaryFill else colors.navHover,
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 42.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .clickable(enabled = enabled, role = Role.Button) {
+                                                            vm.onChatAction(
+                                                                NativeChatAction(
+                                                                    type = "approve",
+                                                                    sessionId = item.sessionId,
+                                                                    approvalId = item.id,
+                                                                    actionId = act.id,
+                                                                ),
+                                                            )
+                                                        },
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                                                        Text(
+                                                            act.label,
+                                                            color = if (enabled) colors.labelPrimaryForeground else colors.labelCaption,
+                                                            fontSize = 13.5.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            maxLines = 1,
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        vm.onChatAction(
+                                                            NativeChatAction(
+                                                                type = "approve",
+                                                                sessionId = item.sessionId,
+                                                                approvalId = item.id,
+                                                                actionId = act.id,
+                                                            ),
+                                                        )
+                                                    },
+                                                    enabled = enabled,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(0.75.dp, colors.borderL2),
+                                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 42.dp),
+                                                ) {
+                                                    Text(
+                                                        act.label,
+                                                        color = if (enabled) colors.labelPrimary else colors.labelCaption,
+                                                        fontSize = 13.5.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        pendingQuestions.forEach { q ->
+                            val firstPrompt = q.questions.firstOrNull()
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = colors.bgLayer1,
+                                border = BorderStroke(0.75.dp, colors.borderL2),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(7.dp)
+                                                .background(colors.warn, CircleShape),
+                                        )
+                                        Text(
+                                            sessionLabel(q.sessionId),
+                                            Modifier.weight(1f),
+                                            color = colors.labelSecondary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            "去回答",
+                                            color = colors.accent,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable(role = Role.Button) {
+                                                    vm.panel = ""
+                                                    if (q.sessionId.isNotBlank()) vm.openSession(q.sessionId)
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                        )
+                                    }
+                                    Text(
+                                        firstPrompt?.header?.ifBlank { "等待回答问题" } ?: "等待回答问题",
+                                        color = colors.labelPrimary,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!firstPrompt?.question.isNullOrBlank()) {
+                                        Text(
+                                            firstPrompt?.question.orEmpty(),
+                                            color = colors.labelSecondary,
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 18.sp,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         "new" -> NativeDialog(
             "新会话",
             onDismiss = { vm.panel = "" },

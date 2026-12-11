@@ -2940,9 +2940,60 @@ var BotsStore = class {
   }
 };
 var botsStore = new BotsStore();
-function useBotsState(selector) {
-  const state = (0, import_react.useSyncExternalStore)(botsStore.subscribe, botsStore.getState, botsStore.getState);
-  return selector(state);
+function shallowEqual(a, b) {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== "object" || a === null || typeof b !== "object" || b === null) return false;
+  const isArrayA = Array.isArray(a);
+  if (isArrayA !== Array.isArray(b)) return false;
+  if (isArrayA) {
+    const arrA = a;
+    const arrB = b;
+    if (arrA.length !== arrB.length) return false;
+    for (let i = 0; i < arrA.length; i += 1) {
+      if (!Object.is(arrA[i], arrB[i])) return false;
+    }
+    return true;
+  }
+  const objA = a;
+  const objB = b;
+  const keysA = Object.keys(objA);
+  const keysB = Object.keys(objB);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i += 1) {
+    const key = keysA[i];
+    if (!Object.prototype.hasOwnProperty.call(objB, key) || !Object.is(objA[key], objB[key])) return false;
+  }
+  return true;
+}
+function useBotsState(selector, isEqual = Object.is) {
+  const cacheRef = (0, import_react.useRef)({
+    hasValue: false,
+    state: void 0,
+    selector: void 0,
+    isEqual: void 0,
+    value: void 0
+  });
+  const getSnapshot = (0, import_react.useCallback)(() => {
+    const state = botsStore.getState();
+    const cache = cacheRef.current;
+    if (cache.hasValue && cache.state === state && cache.selector === selector && cache.isEqual === isEqual) {
+      return cache.value;
+    }
+    const nextValue = selector(state);
+    if (cache.hasValue && isEqual(cache.value, nextValue)) {
+      cache.state = state;
+      cache.selector = selector;
+      cache.isEqual = isEqual;
+      return cache.value;
+    }
+    cache.hasValue = true;
+    cache.state = state;
+    cache.selector = selector;
+    cache.isEqual = isEqual;
+    cache.value = nextValue;
+    return nextValue;
+  }, [selector, isEqual]);
+  return (0, import_react.useSyncExternalStore)(botsStore.subscribe, getSnapshot, getSnapshot);
 }
 function useBotById(botId) {
   return useBotsState((state) => botId ? state.bots.find((bot) => bot.id === botId) ?? null : null);
@@ -26386,11 +26437,35 @@ function EmptyBotsCard() {
     ] })
   ] });
 }
+var selectSidebarBotsState = (s) => ({
+  botsEnabled: s.botsEnabled,
+  bots: s.bots,
+  groups: s.groups,
+  needsYou: s.needsYou,
+  botSidebarView: s.botSidebarView,
+  sectionCollapsed: s.sectionCollapsed,
+  collapsedBotIds: s.collapsedBotIds,
+  activeBotId: s.activeBotId,
+  sidebarBotsHeight: s.sidebarBotsHeight,
+  sidebarProjectsFirst: s.sidebarProjectsFirst,
+  chatsByBot: s.chatsByBot
+});
 function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalSearchQuery = "" }) {
   const { tr } = useBotsLocale();
   const now = useNow(6e4);
-  const state = useBotsState((s) => s);
-  const { botsEnabled, bots, groups, needsYou, botSidebarView: view, sectionCollapsed, collapsedBotIds, activeBotId, sidebarBotsHeight: storedHeight, sidebarProjectsFirst: projectsFirst } = state;
+  const {
+    botsEnabled,
+    bots,
+    groups,
+    needsYou,
+    botSidebarView: view,
+    sectionCollapsed,
+    collapsedBotIds,
+    activeBotId,
+    sidebarBotsHeight: storedHeight,
+    sidebarProjectsFirst: projectsFirst,
+    chatsByBot
+  } = useBotsState(selectSidebarBotsState, shallowEqual);
   const listRef = (0, import_react38.useRef)(null);
   const optionsBtnRef = (0, import_react38.useRef)(null);
   const createBtnRef = (0, import_react38.useRef)(null);
@@ -26416,8 +26491,8 @@ function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalS
   const collapsedSet = (0, import_react38.useMemo)(() => new Set(collapsedBotIds), [collapsedBotIds]);
   const allCollapsed = bots.length > 0 && bots.every((bot) => collapsedSet.has(bot.id));
   const hasExpandableBots = (0, import_react38.useMemo)(
-    () => collapsedSet.size > 0 || bots.some((bot) => botHasSubChats(state.chatsByBot[bot.id], view.hideSleepingWorkers)),
-    [bots, collapsedSet.size, state.chatsByBot, view.hideSleepingWorkers]
+    () => collapsedSet.size > 0 || bots.some((bot) => botHasSubChats(chatsByBot[bot.id], view.hideSleepingWorkers)),
+    [bots, collapsedSet.size, chatsByBot, view.hideSleepingWorkers]
   );
   const activeFilterCount = countActiveBotSidebarFilters(view);
   const totalNeedsYou = (0, import_react38.useMemo)(() => bots.reduce((sum, b) => sum + (needsYou[b.id] ?? b.needsYouCount ?? 0), 0), [bots, needsYou]);

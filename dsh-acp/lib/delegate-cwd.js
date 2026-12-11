@@ -81,30 +81,42 @@ export function canonicalPathForContainment(targetPath) {
 }
 
 /**
+ * Resolve and validate that `targetPath` (relative to `rootPath` or absolute)
+ * stays inside `rootPath` after resolving ancestor symlinks/junctions.
+ * Returns canonical target path on containment, or `null` when invalid/outside.
+ * @param {string} rootPath
+ * @param {string} targetPath
+ * @param {{ rejectLeafSymlink?: boolean }} [options]
+ */
+function resolveContainedPath(rootPath, targetPath, { rejectLeafSymlink = false } = {}) {
+  if (typeof rootPath !== 'string' || !rootPath.trim() || typeof targetPath !== 'string' || !targetPath.trim()) {
+    return null;
+  }
+  if (rootPath.includes('\0') || targetPath.includes('\0')) return null;
+  if (isWindowsUncOrDevicePath(targetPath) && !isWindowsUncOrDevicePath(rootPath)) return null;
+  const resolvedRoot = path.resolve(rootPath);
+  const resolvedTarget = path.resolve(resolvedRoot, targetPath);
+  if (rejectLeafSymlink) {
+    try {
+      if (fs.lstatSync(resolvedTarget).isSymbolicLink()) return null;
+    } catch (/** @type {any} */ error) {
+      if (error?.code !== 'ENOENT') return null;
+    }
+  }
+  const canonicalRoot = canonicalPathForContainment(resolvedRoot);
+  const canonicalTarget = canonicalPathForContainment(resolvedTarget);
+  if (!canonicalRoot || !canonicalTarget || !within(canonicalRoot, canonicalTarget)) return null;
+  return canonicalTarget;
+}
+
+/**
  * Symlink-aware check that `targetPath` resolves strictly within `rootPath`.
  * @param {string} rootPath
  * @param {string} targetPath
  * @param {{ rejectLeafSymlink?: boolean }} [options]
  */
-export function isPathInsideRoot(rootPath, targetPath, { rejectLeafSymlink = false } = {}) {
-  if (typeof rootPath !== 'string' || !rootPath.trim() || typeof targetPath !== 'string' || !targetPath.trim()) {
-    return false;
-  }
-  if (rootPath.includes('\0') || targetPath.includes('\0')) return false;
-  if (isWindowsUncOrDevicePath(targetPath) && !isWindowsUncOrDevicePath(rootPath)) return false;
-  const resolvedRoot = path.resolve(rootPath);
-  const resolvedTarget = path.resolve(resolvedRoot, targetPath);
-  if (rejectLeafSymlink) {
-    try {
-      if (fs.lstatSync(resolvedTarget).isSymbolicLink()) return false;
-    } catch (/** @type {any} */ error) {
-      if (error?.code !== 'ENOENT') return false;
-    }
-  }
-  const canonicalRoot = canonicalPathForContainment(resolvedRoot);
-  const canonicalTarget = canonicalPathForContainment(resolvedTarget);
-  if (!canonicalRoot || !canonicalTarget) return false;
-  return within(canonicalRoot, canonicalTarget);
+export function isPathInsideRoot(rootPath, targetPath, options) {
+  return resolveContainedPath(rootPath, targetPath, options) !== null;
 }
 
 /**
@@ -120,32 +132,8 @@ export function assertWorkspaceContainment(
   targetPath,
   { label = String(targetPath || ''), rejectLeafSymlink = false } = {},
 ) {
-  if (typeof rootPath !== 'string' || !rootPath.trim() || typeof targetPath !== 'string' || !targetPath.trim()) {
-    throw new Error(`Path "${label}" must be inside the session workspace.`);
-  }
-  if (rootPath.includes('\0') || targetPath.includes('\0')) {
-    throw new Error(`Path "${label}" must be inside the session workspace.`);
-  }
-  if (isWindowsUncOrDevicePath(targetPath) && !isWindowsUncOrDevicePath(rootPath)) {
-    throw new Error(`Path "${label}" must be inside the session workspace.`);
-  }
-  const resolvedRoot = path.resolve(rootPath);
-  const resolvedTarget = path.resolve(resolvedRoot, targetPath);
-  if (rejectLeafSymlink) {
-    try {
-      if (fs.lstatSync(resolvedTarget).isSymbolicLink()) {
-        throw new Error(`Path "${label}" must be inside the session workspace.`);
-      }
-    } catch (/** @type {any} */ error) {
-      if (error?.code !== 'ENOENT') {
-        if (error instanceof Error && error.message.includes('must be inside the session workspace')) throw error;
-        throw new Error(`Path "${label}" must be inside the session workspace.`);
-      }
-    }
-  }
-  const canonicalRoot = canonicalPathForContainment(resolvedRoot);
-  const canonicalTarget = canonicalPathForContainment(resolvedTarget);
-  if (!canonicalRoot || !canonicalTarget || !within(canonicalRoot, canonicalTarget)) {
+  const canonicalTarget = resolveContainedPath(rootPath, targetPath, { rejectLeafSymlink });
+  if (!canonicalTarget) {
     throw new Error(`Path "${label}" must be inside the session workspace.`);
   }
   return canonicalTarget;
