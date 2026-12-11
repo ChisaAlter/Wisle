@@ -2,7 +2,16 @@ const { Menu, shell, app, webContents } = require('electron');
 const { openHarnessSettings, openMarketplace } = require('./window');
 const { loadConfig } = require('./config');
 
-function buildMenu({ onOpenWorkspace, onOpenLauncher, onRestart, onReload, onOpenBgDesktop = /** @type {(() => void) | undefined} */ (undefined), shortcuts }) {
+function buildMenu({
+  onOpenWorkspace,
+  onOpenLauncher,
+  onRestart,
+  onReload,
+  onOpenBgDesktop = /** @type {(() => void) | undefined} */ (undefined),
+  onManageCommand = /** @type {(() => void) | undefined} */ (undefined),
+  manageCommandLabel = /** @type {string | undefined} */ (undefined),
+  shortcuts,
+}) {
   // Commands with a registry owner dispatch by command id so the accepted
   // configuration, modal policy, and revision checks all apply; their menu
   // keycaps mirror the effective binding and refresh on config change.
@@ -18,11 +27,16 @@ function buildMenu({ onOpenWorkspace, onOpenLauncher, onRestart, onReload, onOpe
     };
   };
   const isMac = process.platform === 'darwin';
+  const isWindows = process.platform === 'win32';
   const settingsItem = {
     label: '设置…',
     ...commandItem('settings.open', 'CmdOrCtrl+,', () => { openHarnessSettings(); }),
   };
+  const manageCommandItems = (isMac || isWindows) && typeof onManageCommand === 'function'
+    ? [{ label: manageCommandLabel || '管理 dsh 命令…', click: () => onManageCommand() }]
+    : [];
 
+  /** @type {any[]} */
   const template = [
     ...(isMac
       ? [{
@@ -31,6 +45,7 @@ function buildMenu({ onOpenWorkspace, onOpenLauncher, onRestart, onReload, onOpe
           { role: 'about', label: `关于 ${app.name}` },
           { type: 'separator' },
           settingsItem,
+          ...manageCommandItems,
           { type: 'separator' },
           { role: 'services', label: '服务' },
           { type: 'separator' },
@@ -67,7 +82,7 @@ function buildMenu({ onOpenWorkspace, onOpenLauncher, onRestart, onReload, onOpe
           },
         },
         { type: 'separator' },
-        ...(!isMac ? [settingsItem] : []),
+        ...(!isMac ? [settingsItem, ...manageCommandItems] : []),
         {
           label: '插件市场…',
           accelerator: 'CmdOrCtrl+Shift+M',

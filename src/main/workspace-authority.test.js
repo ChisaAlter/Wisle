@@ -14,6 +14,7 @@ const {
   highRiskAnchorPaths,
   scratchWorkspacePath,
   hasGitDirSegment,
+  resolveInsideAuthorizedBase,
 } = require('./workspace-authority');
 const { setDesktopDshHome, clearDesktopDshHome } = require('../shared/dsh-home');
 const { prerequisiteSkip, requirePrerequisite } = require('../../scripts/lib/test-prerequisites.cjs');
@@ -896,6 +897,280 @@ test('highRiskAnchorPaths does not negative-cache absent sensitive anchors creat
     if (prevXdg === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = prevXdg;
     fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('root snapshot cache hits on repeated calls with O(1) root validation and parses each v2 project.json once on cold scan', () => {
+  const base = makeRoot();
+  const home = path.join(base, 'dsh-home');
+  const boot = path.join(base, 'boot');
+  fs.mkdirSync(path.join(home, 'storages'), { recursive: true });
+  fs.mkdirSync(path.join(home, 'projects'), { recursive: true });
+  fs.mkdirSync(path.join(home, 'project-worktrees'), { recursive: true });
+  fs.mkdirSync(boot, { recursive: true });
+
+  const projectCount = 5;
+  let sampleWorktree = boot;
+  for (let i = 0; i < projectCount; i += 1) {
+    const pid = `proj-${i}`;
+    const wsDir = path.join(base, `ws-${i}`);
+    fs.mkdirSync(wsDir, { recursive: true });
+    const tasks = [];
+    for (let t = 0; t < 2; t += 1) {
+      const tid = `task-${t}`;
+      const wtDir = path.join(home, 'project-worktrees', pid, tid);
+      fs.mkdirSync(wtDir, { recursive: true });
+      tasks.push({ id: tid, worktreePath: wtDir });
+      if (i === projectCount - 1 && t === 1) sampleWorktree = wtDir;
+    }
+    fs.mkdirSync(path.join(home, 'projects', pid), { recursive: true });
+    fs.writeFileSync(path.join(home, 'projects', pid, 'project.json'), JSON.stringify({
+      id: pid,
+      workspace: wsDir,
+      tasks,
+    }), 'utf8');
+  }
+
+  const configPath = require.resolve('./config');
+  const prevConfig = require.cache[configPath];
+  const origReadFileSync = fs.readFileSync;
+  const origReaddirSync = fs.readdirSync;
+  const origStatSync = fs.statSync;
+  try {
+    require.cache[configPath] = {
+      id: configPath,
+      filename: configPath,
+      loaded: true,
+      exports: { configRevision: () => 1, loadConfig: () => ({ workspace: boot }) },
+    };
+    setDesktopDshHome(home);
+    const { createCachedWorkspaceAuthority, invalidateWorkspaceAuthorities } = require('./workspace-authority');
+    invalidateWorkspaceAuthorities();
+    const cached = createCachedWorkspaceAuthority();
+
+    let projectJsonReads = 0;
+    let readdirCalls = 0;
+    let statCalls = 0;
+    fs.readFileSync = (filePath, ...rest) => {
+      if (String(filePath).endsWith(`${path.sep}project.json`)) projectJsonReads += 1;
+      return origReadFileSync(filePath, ...rest);
+    };
+    fs.readdirSync = (...args) => {
+      readdirCalls += 1;
+      return origReaddirSync(...args);
+    };
+    fs.statSync = (...args) => {
+      statCalls += 1;
+      return origStatSync(...args);
+    };
+
+    // Cold scan: each v2 project.json is read once, not twice.
+    assert.equal(cached.get().resolveAuthorizedCwd(sampleWorktree), canonical(sampleWorktree));
+    assert.equal(projectJsonReads, projectCount);
+
+    // Warm hit: zero project.json reads, zero readdirSync, <= 5 statSync for root validation.
+    projectJsonReads = 0;
+    readdirCalls = 0;
+    statCalls = 0;
+    const roots = cached.get().authorizedRoots();
+    assert.ok(roots.includes(canonical(sampleWorktree)));
+    assert.equal(projectJsonReads, 0);
+    assert.equal(readdirCalls, 0);
+    assert.ok(statCalls <= 5, `expected <= 5 statSync calls for warm root validation, got ${statCalls}`);
+
+    projectJsonReads = 0;
+    readdirCalls = 0;
+    assert.equal(cached.get().resolveAuthorizedCwd(sampleWorktree), canonical(sampleWorktree));
+    assert.equal(projectJsonReads, 0);
+    assert.equal(readdirCalls, 0);
+  } finally {
+    fs.readFileSync = origReadFileSync;
+    fs.readdirSync = origReaddirSync;
+    fs.statSync = origStatSync;
+    if (prevConfig) require.cache[configPath] = prevConfig;
+    else delete require.cache[configPath];
+    clearDesktopDshHome();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('root snapshot cache invalidates on invalidateWorkspaceAuthorities, configRevision bump, workspace.json changes, and TTL expiry', () => {
+  const base = makeRoot();
+  const home = path.join(base, 'dsh-home');
+  const boot = path.join(base, 'boot');
+  const ws1 = path.join(base, 'ws-1');
+  const ws2 = path.join(base, 'ws-2');
+  fs.mkdirSync(path.join(home, 'storages'), { recursive: true });
+  fs.mkdirSync(boot, { recursive: true });
+  fs.mkdirSync(ws1, { recursive: true });
+  fs.mkdirSync(ws2, { recursive: true });
+
+  const wsFile = path.join(home, 'storages', 'workspace.json');
+  const writeWsRegistry = (entries) => {
+    const tmp = `${wsFile}.tmp-${Math.random().toString(36).slice(2)}`;
+    fs.writeFileSync(tmp, JSON.stringify({
+      unit: { name: 'workspace', version: 2 },
+      tables: { workspaces: entries },
+    }), 'utf8');
+    fs.renameSync(tmp, wsFile);
+  };
+  writeWsRegistry({ 'ws-1': { path: ws1 } });
+
+  const configPath = require.resolve('./config');
+  const prevConfig = require.cache[configPath];
+  const origReadFileSync = fs.readFileSync;
+  const origDateNow = Date.now;
+  let revision = 1;
+  let now = 1_700_000_000_000;
+  try {
+    Date.now = () => now;
+    require.cache[configPath] = {
+      id: configPath,
+      filename: configPath,
+      loaded: true,
+      exports: { configRevision: () => revision, loadConfig: () => ({ workspace: boot }) },
+    };
+    setDesktopDshHome(home);
+    const { createCachedWorkspaceAuthority, invalidateWorkspaceAuthorities } = require('./workspace-authority');
+    invalidateWorkspaceAuthorities();
+    const cached = createCachedWorkspaceAuthority();
+
+    let wsReads = 0;
+    fs.readFileSync = (filePath, ...rest) => {
+      if (String(filePath) === wsFile) wsReads += 1;
+      return origReadFileSync(filePath, ...rest);
+    };
+
+    // Cold read
+    assert.equal(cached.get().resolveAuthorizedCwd(ws1), canonical(ws1));
+    assert.equal(wsReads, 1);
+
+    // Warm hit
+    assert.equal(cached.get().resolveAuthorizedCwd(ws1), canonical(ws1));
+    assert.equal(wsReads, 1);
+
+    // Explicit invalidation
+    invalidateWorkspaceAuthorities();
+    assert.equal(cached.get().resolveAuthorizedCwd(ws1), canonical(ws1));
+    assert.equal(wsReads, 2);
+
+    // configRevision bump
+    revision = 2;
+    assert.equal(cached.get().resolveAuthorizedCwd(ws1), canonical(ws1));
+    assert.equal(wsReads, 3);
+
+    // workspace.json change detected via stat stamp
+    writeWsRegistry({ 'ws-1': { path: ws1 }, 'ws-2': { path: ws2 } });
+    assert.ok(cached.get().authorizedRoots().includes(canonical(ws2)));
+    assert.equal(wsReads, 4);
+
+    // TTL expiry forces refresh even without stamp change
+    now += 2_500;
+    assert.equal(cached.get().resolveAuthorizedCwd(ws2), canonical(ws2));
+    assert.equal(wsReads, 5);
+  } finally {
+    Date.now = origDateNow;
+    fs.readFileSync = origReadFileSync;
+    if (prevConfig) require.cache[configPath] = prevConfig;
+    else delete require.cache[configPath];
+    clearDesktopDshHome();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('resolveAuthorizedCwd refreshes automatically on miss for a newly added v2 task worktree', () => {
+  const base = makeRoot();
+  const home = path.join(base, 'dsh-home');
+  const boot = path.join(base, 'boot');
+  const wsDir = path.join(base, 'ws');
+  const wt1 = path.join(home, 'project-worktrees', 'proj-v2', 'task-1');
+  const wt2 = path.join(home, 'project-worktrees', 'proj-v2', 'task-2');
+  const projDir = path.join(home, 'projects', 'proj-v2');
+  fs.mkdirSync(boot, { recursive: true });
+  fs.mkdirSync(wsDir, { recursive: true });
+  fs.mkdirSync(wt1, { recursive: true });
+  fs.mkdirSync(projDir, { recursive: true });
+  fs.writeFileSync(path.join(projDir, 'project.json'), JSON.stringify({
+    id: 'proj-v2',
+    workspace: wsDir,
+    tasks: [{ id: 'task-1', worktreePath: wt1 }],
+  }), 'utf8');
+
+  const configPath = require.resolve('./config');
+  const prevConfig = require.cache[configPath];
+  const origReadFileSync = fs.readFileSync;
+  try {
+    require.cache[configPath] = {
+      id: configPath,
+      filename: configPath,
+      loaded: true,
+      exports: { configRevision: () => 1, loadConfig: () => ({ workspace: boot }) },
+    };
+    setDesktopDshHome(home);
+    const { createCachedWorkspaceAuthority, invalidateWorkspaceAuthorities } = require('./workspace-authority');
+    invalidateWorkspaceAuthorities();
+    const cached = createCachedWorkspaceAuthority();
+
+    // Warm snapshot with only task-1 present.
+    assert.equal(cached.get().resolveAuthorizedCwd(wt1), canonical(wt1));
+
+    // Add task-2 worktree and update existing project.json without touching top-level projects/ or project-worktrees/.
+    fs.mkdirSync(wt2, { recursive: true });
+    fs.writeFileSync(path.join(projDir, 'project.json'), JSON.stringify({
+      id: 'proj-v2',
+      workspace: wsDir,
+      tasks: [
+        { id: 'task-1', worktreePath: wt1 },
+        { id: 'task-2', worktreePath: wt2 },
+      ],
+    }), 'utf8');
+
+    // First check against wt2 misses cached snapshot and triggers one synchronous refresh.
+    assert.equal(cached.get().resolveAuthorizedCwd(wt2), canonical(wt2));
+
+    // Subsequent check hits the refreshed snapshot with zero project.json reads.
+    let projectJsonReads = 0;
+    fs.readFileSync = (filePath, ...rest) => {
+      if (String(filePath).endsWith(`${path.sep}project.json`)) projectJsonReads += 1;
+      return origReadFileSync(filePath, ...rest);
+    };
+    assert.equal(cached.get().resolveAuthorizedCwd(wt2), canonical(wt2));
+    assert.equal(projectJsonReads, 0);
+  } finally {
+    fs.readFileSync = origReadFileSync;
+    if (prevConfig) require.cache[configPath] = prevConfig;
+    else delete require.cache[configPath];
+    clearDesktopDshHome();
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('resolveInsideAuthorizedBase enforces traversal, symlink escape, dangling link, and .git checks', () => {
+  const root = makeRoot();
+  const outside = makeRoot();
+  try {
+    const base = canonical(root);
+    fs.mkdirSync(path.join(root, '.git', 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'safe.txt'), 'ok', 'utf8');
+    fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret', 'utf8');
+    makeDirLink(outside, path.join(root, 'escape-dir'));
+    makeDirLink(path.join(root, '.git'), path.join(root, 'git-link'));
+    try {
+      fs.symlinkSync(path.join(outside, 'missing.txt'), path.join(root, 'dangling.txt'));
+    } catch { /* Windows without symlink privilege skips dangling check */ }
+
+    assert.equal(resolveInsideAuthorizedBase(base, 'safe.txt'), path.join(base, 'safe.txt'));
+    assert.equal(resolveInsideAuthorizedBase(base, '../outside.txt'), null);
+    assert.equal(resolveInsideAuthorizedBase(base, '.git/hooks/pre-commit'), null);
+    assert.equal(resolveInsideAuthorizedBase(base, 'escape-dir/secret.txt'), null);
+    assert.equal(resolveInsideAuthorizedBase(base, 'git-link/hooks/pre-commit'), null);
+    if (fs.existsSync(path.join(root, 'dangling.txt')) || (() => { try { fs.lstatSync(path.join(root, 'dangling.txt')); return true; } catch { return false; } })()) {
+      assert.equal(resolveInsideAuthorizedBase(base, 'dangling.txt'), null);
+    }
+    assert.equal(resolveInsideAuthorizedBase('', 'safe.txt'), null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
   }
 });
 

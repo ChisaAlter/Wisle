@@ -34,20 +34,10 @@ import {
 } from './acp-config-options.js';
 import {
   wireSessionHandlers,
-  requestTerminalExecuteApproval,
   handleCreateTerminal,
   resolveSessionPermission,
-  normalizeProviderToolCall,
-  extractProviderSubagentUpdate,
-  isProviderProvisionalSubagentTool,
   applyClaudeSubagentSessionEvent,
-  finishSubagentNotice,
 } from './acp-session-handlers.js';
-
-export { agentWiring, antigravityAuthConfigFor };
-export { AcpTurnExecution };
-export { modelsFromConfigOptions, modelOptionMetadata };
-export { probeAcpAgent } from './acp-probe.js';
 
 const STARTUP_TIMEOUT_MS = 30_000;
 // Antigravity's managed runtime unpacks ~1 GB on cold start (same bound the
@@ -476,12 +466,12 @@ export class AcpSessionConnection {
       this.currentModeId = setup.modes.currentModeId || this.currentModeId;
     }
     this._refreshSeq += 1;
-    void this._refreshModeAndConfig(this._refreshSeq);
+    void this.refreshModeAndConfig(this._refreshSeq);
   }
 
   // Refresh results must not overwrite state mutated after the refresh
   // started (AC-041): local mode/model writes bump _refreshSeq.
-  async _refreshModeAndConfig(seq) {
+  async refreshModeAndConfig(seq) {
     try {
       const modeState = await this.api.getModeState();
       if (seq !== undefined && seq !== this._refreshSeq) return;
@@ -530,7 +520,7 @@ export class AcpSessionConnection {
       // remains responsible for their lifecycle.
       if (event._tag === 'UnknownUpdate' && this.wiring?.isClaude) {
         const child = this._claudeSubagentSessionEvent(event.rawPayload);
-        if (child) this._applyClaudeSubagentSessionEvent(child);
+        if (child) applyClaudeSubagentSessionEvent(this, child);
       }
       return;
     }
@@ -585,7 +575,7 @@ export class AcpSessionConnection {
         // the event's rawPayload.
         if (this.wiring?.isClaude) {
           const subEvent = this._claudeSubagentSessionEvent(event.rawPayload);
-          if (subEvent) this._applyClaudeSubagentSessionEvent(subEvent);
+          if (subEvent) applyClaudeSubagentSessionEvent(this, subEvent);
         }
         return;
       }
@@ -612,22 +602,6 @@ export class AcpSessionConnection {
     }
   }
 
-  _applyClaudeSubagentSessionEvent(subEvent) {
-    return applyClaudeSubagentSessionEvent(this, subEvent);
-  }
-
-  _normalizeToolCall(toolCall) {
-    return normalizeProviderToolCall(this.wiring, toolCall);
-  }
-
-  _extractSubagentUpdate(toolCall) {
-    return extractProviderSubagentUpdate(this.wiring, toolCall);
-  }
-
-  _isProvisionalSubagentTool(toolCall) {
-    return isProviderProvisionalSubagentTool(this.wiring, toolCall);
-  }
-
   _handleTermination(error) {
     this.closed = true;
     const failure =
@@ -643,16 +617,8 @@ export class AcpSessionConnection {
     return wireSessionHandlers(this);
   }
 
-  _requestTerminalExecuteApproval(request, envKeys = []) {
-    return requestTerminalExecuteApproval(this, request, envKeys);
-  }
-
   _handleCreateTerminal(request, terminals, runtimePolicy, providers, toPromise) {
     return handleCreateTerminal(this, request, terminals, runtimePolicy, providers, toPromise);
-  }
-
-  _finishSubagent(notice) {
-    return finishSubagentNotice(this, notice);
   }
 
   /** ACP callbacks must not wait behind the host's mirrored tool execution. */
@@ -777,13 +743,15 @@ export class AcpSessionConnection {
       } else {
         // Never block watchdog/abort teardown indefinitely on a hung startup;
         // _start's closed checkpoints reap late handles and _agyPlan cleanly.
+        let waitTimer = null;
         const settled = await Promise.race([
           this._startupPromise.then(() => true, () => true),
           new Promise((resolve) => {
-            const t = setTimeout(() => resolve(false), 50);
-            t.unref?.();
+            waitTimer = setTimeout(() => resolve(false), 50);
           }),
-        ]);
+        ]).finally(() => {
+          if (waitTimer) clearTimeout(waitTimer);
+        });
         if (settled) {
           const agyPlan = this._agyPlan;
           this._agyPlan = null;
