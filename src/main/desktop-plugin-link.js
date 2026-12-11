@@ -81,10 +81,50 @@ function ensureDirectoryLink(source, target) {
   return true;
 }
 
+/** @param {string} target */
+function pathExists(target) {
+  return Boolean(linkInfo(target));
+}
+
+/** @param {string} target */
+function removeLinkOrDir(target) {
+  if (!pathExists(target)) {
+    return;
+  }
+  try {
+    fs.readlinkSync(target);
+    fs.unlinkSync(target);
+    return;
+  } catch {
+    // Real directory or file, not a junction/symlink.
+  }
+  const st = fs.lstatSync(target);
+  if (st.isSymbolicLink() || st.isFile()) {
+    fs.unlinkSync(target);
+    return;
+  }
+  fs.rmSync(target, { recursive: true, force: true });
+}
+
+/**
+ * Junction/symlink `profileDir/node_modules/<packagePath>` to `sourceDir`.
+ * @param {string} sourceDir
+ * @param {string} profileDir
+ * @param {string} packagePath
+ * @returns {boolean} whether a new link was created.
+ */
+function linkIntoProfileModules(sourceDir, profileDir, packagePath) {
+  const linked = path.join(profileDir, 'node_modules', packagePath);
+  return ensureDirectoryLink(sourceDir, linked);
+}
+
 module.exports = {
   linkInfo,
   linkInfoAsync,
   directoryLinkMatches,
   directoryLinkMatchesAsync,
   ensureDirectoryLink,
+  pathExists,
+  removeLinkOrDir,
+  linkIntoProfileModules,
 };

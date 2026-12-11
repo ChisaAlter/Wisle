@@ -2,19 +2,19 @@
 
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const {
-  canonicalHarnessRoot,
-  isHarnessRootReady,
   resolveHarnessPeerDirectories,
   stageDesktopPluginRuntime,
   stageDesktopPluginRuntimeAsync,
 } = require('./desktop-plugin-runtime');
-const { linkInfo } = require('./desktop-plugin-link');
-const { pathToFileURL } = require('url');
-const { missingDeclaredEntries, missingRuntimeFiles, missingRuntimeFilesAsync } = require('./plugin-runtime-files');
-const { webProfileDir, stripBlockFromFile, withUserPatchLock } = require('./plugins');
+const { removeLinkOrDir } = require('./desktop-plugin-link');
 const { STAGE_STAMP_FILENAME } = require('./desktop-plugin-stamp');
-const { atomicWriteFileIfChanged, atomicWriteFileIfChangedSync } = require('../shared/fs-safe');
+const {
+  createAliasFilter,
+  createOverlayInstaller,
+  resolveProjectSourceDir,
+} = require('./desktop-plugin-installer');
 
 /** npm package name (also the profile node_modules junction name). */
 const DSH_WHALE_PACKAGE = 'dsh-whale';
@@ -32,48 +32,6 @@ const DSH_WHALE_ALIASES = [DSH_WHALE_PACKAGE, 'dshwhale'];
 const DSH_WHALE_BEGIN = '# --- dshd-gui-dsh-whale ---';
 const DSH_WHALE_END = '# --- end dshd-gui-dsh-whale ---';
 const DSH_WHALE_OVERLAY_FILENAME = 'desktop-dsh-whale.patch.yml';
-
-function defaultSourceDir() {
-  try {
-    const { projectRoot } = require('./paths');
-    return path.join(projectRoot(), 'vendor', 'dsh-whale');
-  } catch {
-    return path.join(__dirname, '..', '..', 'vendor', 'dsh-whale');
-  }
-}
-
-function defaultHarnessRoot() {
-  try {
-    return require('./paths').harnessRoot();
-  } catch {
-    return path.join(__dirname, '..', '..', 'vendor', 'deepseek-harness');
-  }
-}
-
-/** @param {string} target */
-function pathExists(target) {
-  return Boolean(linkInfo(target));
-}
-
-/** @param {string} target */
-function removeLinkOrDir(target) {
-  if (!pathExists(target)) {
-    return;
-  }
-  try {
-    fs.readlinkSync(target);
-    fs.unlinkSync(target);
-    return;
-  } catch {
-    // Real directory or file, not a junction/symlink.
-  }
-  const st = fs.lstatSync(target);
-  if (st.isSymbolicLink() || st.isFile()) {
-    fs.unlinkSync(target);
-    return;
-  }
-  fs.rmSync(target, { recursive: true, force: true });
-}
 
 /**
  * Remove stale top-level files left by legacy desktop-plugins copies while
@@ -108,8 +66,46 @@ function whalePeerDirectories(harnessRoot, manifest) {
   return resolveHarnessPeerDirectories(harnessRoot, manifest, { label: 'Whale' });
 }
 
-function whaleOverlayContents() {
-  return [
+/** @param {Record<string, any>} ctx */
+function whaleStagingParams(ctx) {
+  return {
+    packageName: DSH_WHALE_PACKAGE,
+    sourceDir: ctx.sourceDir,
+    profileDir: ctx.profileDir,
+    harnessRoot: ctx.resolvedHarness,
+    manifest: ctx.manifest,
+    entries: DSH_WHALE_ENTRIES,
+    linkedEntries: DSH_WHALE_LINKED_ENTRIES,
+    label: 'Whale',
+    linkPeers: ctx.harnessReady,
+  };
+}
+
+const dshWhaleInstaller = createOverlayInstaller({
+  packageName: DSH_WHALE_PACKAGE,
+  overlayFilename: DSH_WHALE_OVERLAY_FILENAME,
+  label: 'Whale',
+  resolveSourceDir: () => resolveProjectSourceDir('vendor', DSH_WHALE_PACKAGE),
+  legacyBlock: { begin: DSH_WHALE_BEGIN, end: DSH_WHALE_END },
+  isDisabled: (options) => options.enabled === false,
+  formatDisabledResult: ({ sourceDir, patchFile, patchChanged }) => ({
+    ok: true,
+    added: false,
+    disabled: true,
+    sourceDir,
+    patchFile,
+    patchChanged,
+  }),
+  runtimeStaging: {
+    packageName: DSH_WHALE_PACKAGE,
+    entries: DSH_WHALE_ENTRIES,
+    linkedEntries: DSH_WHALE_LINKED_ENTRIES,
+    label: 'Whale',
+  },
+  beforeLink: ({ destDir }) => removeLegacyDesktopArtifacts(destDir),
+  stageRuntime: (ctx) => stageDesktopPluginRuntime(whaleStagingParams(ctx)),
+  stageRuntimeAsync: (ctx) => stageDesktopPluginRuntimeAsync(whaleStagingParams(ctx)),
+  renderOverlay: () => [
     '# Desktop-managed overlay passed to EVERY start (full and skip) via',
     '# --patch: only the built-in dsh-whale insert, never the profile user layer.',
     '# Regenerated on every start; do not edit.',
@@ -117,111 +113,19 @@ function whaleOverlayContents() {
     `    - id: ${DSH_WHALE_INSERT_ID}`,
     `      name: ${JSON.stringify(DSH_WHALE_PACKAGE)}`,
     '',
-  ].join('\n');
-}
-
-/**
- * Shared validation and staging inputs for sync and async `dsh-whale` setup.
- * @param {{ sourceDir?: string, profileDir?: string, harnessRoot?: string, enabled?: boolean }} [options]
- * @returns {{ done: true, result: any } | {
- *   done: false,
- *   sourceDir: string,
- *   profileDir: string,
- *   patchFile: string,
- *   patchChanged: boolean,
- *   manifest: Record<string, any>,
- *   destDir: string,
- *   overlayFile: string,
- *   existed: boolean,
- *   resolvedHarness: string,
- *   harnessReady: boolean,
- *   peersHarnessRoot: string|null,
- * }}
- */
-function prepareWhaleInstall(options = {}) {
-  const sourceDir = options.sourceDir || defaultSourceDir();
-  const profileDir = options.profileDir || webProfileDir();
-  const patchFile = path.join(profileDir, 'cordis.patch.yml');
-  const patchChanged = stripBlockFromFile(patchFile, DSH_WHALE_BEGIN, DSH_WHALE_END);
-
-  if (options.enabled === false) {
-    // Toggled off: drop the overlay so the next start composes no
-    // dsh-whale row. The profile node_modules junction stays — harmless
-    // without an insert — and the vendor copy is not validated while
-    // disabled.
-    removeLinkOrDir(path.join(profileDir, 'desktop-plugins', DSH_WHALE_PACKAGE, DSH_WHALE_OVERLAY_FILENAME));
-    return { done: true, result: { ok: true, added: false, disabled: true, sourceDir, patchFile, patchChanged } };
-  }
-
-  const pkgFile = path.join(sourceDir, 'package.json');
-  if (!fs.existsSync(pkgFile)) {
-    return { done: true, result: { ok: false, added: false, sourceDir: null, error: 'missing-source:package.json' } };
-  }
-
-  let manifest = null;
-  try {
-    manifest = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
-  } catch {
-    // An unreadable manifest cannot declare entries; reported below.
-  }
-  const missingEntries = manifest ? missingDeclaredEntries(sourceDir, manifest) : ['package.json'];
-  const missingDeps = missingRuntimeFiles(sourceDir);
-  if (missingEntries.length || missingDeps.length) {
-    // Broken vendor runtime is desktop damage — caller must fail the start
-    // (skip cannot fix it); never pretend success with a stale mount.
-    return {
-      done: true,
-      result: {
-        ok: false,
-        added: false,
-        sourceDir,
-        error: `missing-source:${[...missingEntries, ...missingDeps].join(',')}`,
-      },
-    };
-  }
-
-  const destDir = path.join(profileDir, 'desktop-plugins', DSH_WHALE_PACKAGE);
-  const overlayFile = path.join(destDir, DSH_WHALE_OVERLAY_FILENAME);
-  const existed = fs.existsSync(overlayFile);
-
-  const explicitHarness = options.harnessRoot;
-  const resolvedHarness = explicitHarness || defaultHarnessRoot();
-  const harnessReady = Boolean(explicitHarness || isHarnessRootReady(resolvedHarness));
-
-  removeLegacyDesktopArtifacts(destDir);
-  return {
-    done: false,
-    sourceDir,
-    profileDir,
-    patchFile,
-    patchChanged,
-    manifest,
-    destDir,
-    overlayFile,
-    existed,
-    resolvedHarness,
-    harnessReady,
-    peersHarnessRoot: harnessReady ? canonicalHarnessRoot(resolvedHarness) : null,
-  };
-}
-
-/**
- * @param {any} prep
- * @param {string} runtimeDir
- */
-function buildWhaleResult(prep, runtimeDir) {
-  return {
+  ].join('\n'),
+  formatResult: ({ existed, sourceDir, runtimeDir, patchFile, overlayFile, patchChanged, peersHarnessRoot }) => ({
     ok: true,
-    added: !prep.existed,
-    sourceDir: prep.sourceDir,
+    added: !existed,
+    sourceDir,
     runtimeDir,
     href: pathToFileURL(runtimeDir).href,
-    patchFile: prep.patchFile,
-    overlayFile: prep.overlayFile,
-    patchChanged: prep.patchChanged,
-    peersHarnessRoot: prep.peersHarnessRoot,
-  };
-}
+    patchFile,
+    overlayFile,
+    patchChanged,
+    peersHarnessRoot,
+  }),
+});
 
 /**
  * Wire first-party `dsh-whale` from vendor (or packaged resources): stage a
@@ -246,103 +150,7 @@ function buildWhaleResult(prep, runtimeDir) {
  * }}
  */
 function ensureDesktopDshWhale(options = {}) {
-  const prep = prepareWhaleInstall(options);
-  if (prep.done) return prep.result;
-  const { runtimeDir } = stageDesktopPluginRuntime({
-    packageName: DSH_WHALE_PACKAGE,
-    sourceDir: prep.sourceDir,
-    profileDir: prep.profileDir,
-    harnessRoot: prep.resolvedHarness,
-    manifest: prep.manifest,
-    entries: DSH_WHALE_ENTRIES,
-    linkedEntries: DSH_WHALE_LINKED_ENTRIES,
-    label: 'Whale',
-    linkPeers: prep.harnessReady,
-  });
-
-  fs.mkdirSync(prep.destDir, { recursive: true });
-  atomicWriteFileIfChangedSync(prep.overlayFile, whaleOverlayContents(), { encoding: 'utf8' });
-  return buildWhaleResult(prep, runtimeDir);
-}
-
-/**
- * Async variant of {@link prepareWhaleInstall} that serializes legacy
- * `cordis.patch.yml` migration via `withUserPatchLock` and checks runtime deps
- * off the main thread via `missingRuntimeFilesAsync`.
- * @param {{ sourceDir?: string, profileDir?: string, harnessRoot?: string, enabled?: boolean }} [options]
- * @returns {Promise<{ done: true, result: any } | {
- *   done: false,
- *   sourceDir: string,
- *   profileDir: string,
- *   patchFile: string,
- *   patchChanged: boolean,
- *   manifest: Record<string, any>,
- *   destDir: string,
- *   overlayFile: string,
- *   existed: boolean,
- *   resolvedHarness: string,
- *   harnessReady: boolean,
- *   peersHarnessRoot: string|null,
- * }>}
- */
-async function prepareWhaleInstallAsync(options = {}) {
-  const sourceDir = options.sourceDir || defaultSourceDir();
-  const profileDir = options.profileDir || webProfileDir();
-  const patchFile = path.join(profileDir, 'cordis.patch.yml');
-  const patchChanged = await withUserPatchLock(
-    profileDir,
-    () => stripBlockFromFile(patchFile, DSH_WHALE_BEGIN, DSH_WHALE_END),
-  );
-
-  if (options.enabled === false) {
-    removeLinkOrDir(path.join(profileDir, 'desktop-plugins', DSH_WHALE_PACKAGE, DSH_WHALE_OVERLAY_FILENAME));
-    return { done: true, result: { ok: true, added: false, disabled: true, sourceDir, patchFile, patchChanged } };
-  }
-
-  const pkgFile = path.join(sourceDir, 'package.json');
-  let rawPkg;
-  try { rawPkg = await fs.promises.readFile(pkgFile, 'utf8'); }
-  catch { return { done: true, result: { ok: false, added: false, sourceDir: null, error: 'missing-source:package.json' } }; }
-
-  let manifest = null;
-  try { manifest = JSON.parse(rawPkg); } catch { /* reported below */ }
-  const missingEntries = manifest ? missingDeclaredEntries(sourceDir, manifest) : ['package.json'];
-  const missingDeps = await missingRuntimeFilesAsync(sourceDir);
-  if (missingEntries.length || missingDeps.length) {
-    return {
-      done: true,
-      result: {
-        ok: false,
-        added: false,
-        sourceDir,
-        error: `missing-source:${[...missingEntries, ...missingDeps].join(',')}`,
-      },
-    };
-  }
-
-  const destDir = path.join(profileDir, 'desktop-plugins', DSH_WHALE_PACKAGE);
-  const overlayFile = path.join(destDir, DSH_WHALE_OVERLAY_FILENAME);
-  const existed = fs.existsSync(overlayFile);
-
-  const explicitHarness = options.harnessRoot;
-  const resolvedHarness = explicitHarness || defaultHarnessRoot();
-  const harnessReady = Boolean(explicitHarness || isHarnessRootReady(resolvedHarness));
-
-  removeLegacyDesktopArtifacts(destDir);
-  return {
-    done: false,
-    sourceDir,
-    profileDir,
-    patchFile,
-    patchChanged,
-    manifest,
-    destDir,
-    overlayFile,
-    existed,
-    resolvedHarness,
-    harnessReady,
-    peersHarnessRoot: harnessReady ? canonicalHarnessRoot(resolvedHarness) : null,
-  };
+  return /** @type {any} */ (dshWhaleInstaller.ensure(options));
 }
 
 /**
@@ -351,30 +159,10 @@ async function prepareWhaleInstallAsync(options = {}) {
  * @param {{ sourceDir?: string, profileDir?: string, harnessRoot?: string, enabled?: boolean }} [options]
  */
 async function ensureDesktopDshWhaleAsync(options = {}) {
-  const prep = await prepareWhaleInstallAsync(options);
-  if (prep.done) return prep.result;
-  const { runtimeDir } = await stageDesktopPluginRuntimeAsync({
-    packageName: DSH_WHALE_PACKAGE,
-    sourceDir: prep.sourceDir,
-    profileDir: prep.profileDir,
-    harnessRoot: prep.resolvedHarness,
-    manifest: prep.manifest,
-    entries: DSH_WHALE_ENTRIES,
-    linkedEntries: DSH_WHALE_LINKED_ENTRIES,
-    label: 'Whale',
-    linkPeers: prep.harnessReady,
-  });
-
-  await fs.promises.mkdir(prep.destDir, { recursive: true });
-  await atomicWriteFileIfChanged(prep.overlayFile, whaleOverlayContents(), { encoding: 'utf8' });
-  return buildWhaleResult(prep, runtimeDir);
+  return /** @type {any} */ (await dshWhaleInstaller.ensureAsync(options));
 }
 
-/** @param {unknown} list */
-function withoutDshWhaleAliases(list) {
-  const blocked = new Set(DSH_WHALE_ALIASES);
-  return (Array.isArray(list) ? list : []).filter((name) => !blocked.has(String(name || '').trim()));
-}
+const withoutDshWhaleAliases = createAliasFilter(DSH_WHALE_ALIASES);
 
 /**
  * Verify packaged `resources/vendor/dsh-whale` ships its client bundle, assets

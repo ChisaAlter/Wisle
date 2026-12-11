@@ -83,30 +83,79 @@ export function renderComposer({ nativeSnapshot = true } = {}) {
 
 // —— Slash 命令 popup（`/` 触发，host commands/list，按会话缓存）—— //
 
+let slashActiveIndex = 0;
+/** @type {any[]} */
+let slashVisibleRows = [];
+
+function syncSlashSelection() {
+  const items = slashPop.querySelectorAll('.slash-item[role="option"]');
+  if (!items.length) {
+    draft.removeAttribute('aria-activedescendant');
+    return;
+  }
+  slashActiveIndex = ((slashActiveIndex % items.length) + items.length) % items.length;
+  items.forEach((/** @type {Element} */ item, /** @type {number} */ index) => {
+    const selected = index === slashActiveIndex;
+    item.setAttribute('aria-selected', String(selected));
+    if (selected) {
+      draft.setAttribute('aria-activedescendant', item.id);
+      item.scrollIntoView?.({ block: 'nearest' });
+    }
+  });
+}
+
+/** @param {any} command */
+function chooseSlashCommand(command) {
+  draft.value = applySlashCommand(command.name);
+  if (state.sessionId) draftStore?.save(state.sessionId, draft.value);
+  state.slash = { ...state.slash, open: false };
+  renderSlashPop();
+  renderComposer();
+  draft.focus();
+}
+
 export function renderSlashPop() {
   const slash = state.slash;
   const hasActiveApproval = state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId);
   const visible = slash.open && !currentReadOnlyReason() && !hasActiveApproval;
+  slashPop.setAttribute('role', 'listbox');
+  if (!slashPop.getAttribute('aria-label')) slashPop.setAttribute('aria-label', '斜杠命令');
+  draft.setAttribute('role', 'combobox');
+  draft.setAttribute('aria-autocomplete', 'list');
+  draft.setAttribute('aria-controls', slashPop.id || 'slash-pop');
+  draft.setAttribute('aria-expanded', String(visible));
   slashPop.classList.toggle('hidden', !visible);
-  if (!visible) return;
+  if (!visible) {
+    slashVisibleRows = [];
+    slashActiveIndex = 0;
+    draft.removeAttribute('aria-activedescendant');
+    return;
+  }
   const nodes = [];
+  slashVisibleRows = [];
   if (slash.loading) {
     slashPop.classList.add('surface-busy');
   } else if (slash.error) {
     slashPop.classList.remove('surface-busy');
   } else {
     slashPop.classList.remove('surface-busy');
-    const rows = filterSlashCommands(slash.commands, slashQuery(draft.value) || '');
+    const rows = filterSlashCommands(slash.commands, slashQuery(draft.value) || '').slice(0, 8);
+    slashVisibleRows = rows;
+    if (slashActiveIndex >= rows.length) slashActiveIndex = 0;
     if (!rows.length) {
       const note = document.createElement('p');
       note.className = 'slash-note';
       note.textContent = '没有匹配的命令';
       nodes.push(note);
     }
-    for (const command of rows.slice(0, 8)) {
+    rows.forEach((/** @type {any} */ command, /** @type {number} */ index) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'slash-item';
+      button.id = `slash-opt-${index}`;
+      button.tabIndex = -1;
+      button.setAttribute('role', 'option');
+      button.setAttribute('aria-selected', String(index === slashActiveIndex));
       const name = document.createElement('b');
       name.textContent = `/${command.name}${command.argumentHint ? ` ${command.argumentHint}` : ''}`;
       button.append(name);
@@ -115,19 +164,13 @@ export function renderSlashPop() {
         desc.textContent = command.description;
         button.append(desc);
       }
-      button.addEventListener('click', () => {
-        draft.value = applySlashCommand(command.name);
-        if (state.sessionId) draftStore?.save(state.sessionId, draft.value);
-        state.slash = { ...state.slash, open: false };
-        renderSlashPop();
-        renderComposer();
-        draft.focus();
-      });
+      button.addEventListener('click', () => chooseSlashCommand(command));
       nodes.push(button);
-    }
+    });
   }
   slashPop.replaceChildren(...nodes);
   slashPop.setAttribute('aria-busy', String(slash.loading));
+  syncSlashSelection();
 }
 
 function updateSlashPopup() {
@@ -254,10 +297,40 @@ composer.addEventListener('submit', (event) => {
   sendPrompt().catch((error) => operationError(`发送失败：${error?.message || '电脑没有响应'}；草稿已保留`, () => sendPrompt()));
 });
 
+/** @param {KeyboardEvent} event */
+function handleSlashKeydown(event) {
+  if (!state.slash.open || slashPop.classList.contains('hidden')) return false;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    state.slash = { ...state.slash, open: false };
+    renderSlashPop();
+    draft.focus();
+    return true;
+  }
+  if (!slashVisibleRows.length) return false;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const delta = event.key === 'ArrowDown' ? 1 : -1;
+    slashActiveIndex = (slashActiveIndex + delta + slashVisibleRows.length) % slashVisibleRows.length;
+    syncSlashSelection();
+    return true;
+  }
+  const isPlainEnter = event.key === 'Enter' && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+  if (isPlainEnter || event.key === 'Tab') {
+    event.preventDefault();
+    const chosen = slashVisibleRows[slashActiveIndex];
+    if (chosen) chooseSlashCommand(chosen);
+    return true;
+  }
+  return false;
+}
+
 // Ctrl/⌘+Enter always sends; plain Enter sends only with the phone preference
 // (hardware keyboards). Shift+Enter and IME composition keep a newline.
 draft.addEventListener('keydown', (event) => {
-  if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+  if (event.isComposing || event.keyCode === 229) return;
+  if (handleSlashKeydown(event)) return;
+  if (event.key !== 'Enter') return;
   const chord = event.ctrlKey || event.metaKey;
   if (!chord && (!store.enterSend || event.shiftKey || event.altKey)) return;
   event.preventDefault();

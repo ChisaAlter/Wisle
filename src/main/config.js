@@ -48,10 +48,7 @@ function normalizePetState(value) {
 
 /** @param {Record<string, any>} config @returns {Record<string, any>} */
 function normalizePetStateInConfig(config) {
-  return {
-    ...config,
-    pet: normalizePetState(config?.pet),
-  };
+  return { ...config, pet: normalizePetState(config?.pet) };
 }
 
 /** @param {unknown} value @returns {Record<string, any>} */
@@ -248,6 +245,7 @@ function normalizeLauncherSettings(config) {
     askOnUpdate: config.askOnUpdate !== false,
     autoDownloadUpdates: config.autoDownloadUpdates !== false,
     updateProxy: validUpdateProxy(config.updateProxy),
+    updateChannel: ['stable', 'nightly'].includes(config.updateChannel) ? config.updateChannel : '',
     downloadRoute: config.downloadRoute === 'gitee' ? 'cnb' : ['github', 'cnb'].includes(config.downloadRoute) ? config.downloadRoute : '',
     disabledPlugins: normalizeDisabledPlugins(config.disabledPlugins),
   };

@@ -244,6 +244,7 @@ test('mobile bots-view preserves focus on the active tab across overlay.replaceC
       }
       get children() { return this.childNodes.filter((n) => n.tagName); }
       get textContent() { return this.childNodes.map((n) => n.textContent ?? n.nodeValue ?? '').join(''); }
+      set textContent(v) { this.childNodes = [{ nodeValue: String(v), textContent: String(v) }]; }
       setAttribute(k, v) { this.attrs.set(k, String(v)); }
       getAttribute(k) { return this.attrs.get(k) ?? null; }
       hasAttribute(k) { return this.attrs.has(k); }
@@ -303,7 +304,8 @@ test('mobile bots-view preserves focus on the active tab across overlay.replaceC
     accessTab.focus();
     accessTab.click();
     assert.equal(doc.activeElement.getAttribute('data-focus-key'), 'bots:tab:access', 'focus stays on selected tab after replaceChildren');
-    assert.equal(doc.activeElement.getAttribute('aria-pressed'), 'true', 'selected tab becomes pressed');
+    assert.equal(doc.activeElement.getAttribute('role'), 'tab', 'selected tab exposes tab role');
+    assert.equal(doc.activeElement.getAttribute('aria-selected'), 'true', 'selected tab becomes selected');
     assert.notEqual(doc.activeElement, doc.body);
   } finally {
     globalThis.document = prevDoc;

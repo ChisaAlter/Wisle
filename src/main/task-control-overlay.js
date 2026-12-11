@@ -1,11 +1,14 @@
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
-const { stageDesktopPluginRuntime, stageDesktopPluginRuntimeAsync } = require('./desktop-plugin-runtime');
-const { missingDeclaredEntries, missingRuntimeFiles, missingRuntimeFilesAsync } = require('./plugin-runtime-files');
-const { webProfileDir } = require('./plugins');
-const { atomicWriteFileIfChanged, atomicWriteFileIfChangedSync } = require('../shared/fs-safe');
+const {
+  stageDesktopPluginRuntime,
+  stageDesktopPluginRuntimeAsync,
+} = require('./desktop-plugin-runtime');
+const {
+  createAliasFilter,
+  createOverlayInstaller,
+  resolveProjectSourceDir,
+} = require('./desktop-plugin-installer');
 
 /** npm package name (also the profile node_modules junction name). */
 const TASK_CONTROL_PACKAGE = 'dsh-task-control';
@@ -17,17 +20,29 @@ const TASK_CONTROL_ALIASES = [TASK_CONTROL_PACKAGE, TASK_CONTROL_INSERT_ID];
 const TASK_CONTROL_OVERLAY_FILENAME = 'desktop-task-control.patch.yml';
 const TASK_CONTROL_ENTRIES = ['package.json', 'lib', 'cordis.patch.yml'];
 
-function defaultSourceDir() {
-  try {
-    const { projectRoot } = require('./paths');
-    return path.join(projectRoot(), 'vendor', 'dsh-task-control');
-  } catch {
-    return path.join(__dirname, '..', '..', 'vendor', 'dsh-task-control');
-  }
-}
-
-function taskControlOverlayContents() {
-  return [
+const taskControlInstaller = createOverlayInstaller({
+  packageName: TASK_CONTROL_PACKAGE,
+  overlayFilename: TASK_CONTROL_OVERLAY_FILENAME,
+  resolveSourceDir: () => resolveProjectSourceDir('vendor', TASK_CONTROL_PACKAGE),
+  stageRuntime: ({ sourceDir, profileDir, manifest }) => stageDesktopPluginRuntime({
+    packageName: TASK_CONTROL_PACKAGE,
+    sourceDir,
+    profileDir,
+    manifest,
+    entries: TASK_CONTROL_ENTRIES,
+    label: 'Task Control',
+    linkPeers: false,
+  }),
+  stageRuntimeAsync: ({ sourceDir, profileDir, manifest }) => stageDesktopPluginRuntimeAsync({
+    packageName: TASK_CONTROL_PACKAGE,
+    sourceDir,
+    profileDir,
+    manifest,
+    entries: TASK_CONTROL_ENTRIES,
+    label: 'Task Control',
+    linkPeers: false,
+  }),
+  renderOverlay: () => [
     '# Desktop-managed overlay passed to EVERY start (full and skip) via',
     '# --patch: the task-control insert is required for quit/update protection.',
     '# Regenerated on every start; do not edit.',
@@ -35,8 +50,15 @@ function taskControlOverlayContents() {
     `    - id: ${TASK_CONTROL_INSERT_ID}`,
     `      name: ${JSON.stringify(TASK_CONTROL_PACKAGE)}`,
     '',
-  ].join('\n');
-}
+  ].join('\n'),
+  formatResult: ({ existed, sourceDir, runtimeDir, overlayFile }) => ({
+    ok: true,
+    added: !existed,
+    sourceDir,
+    runtimeDir,
+    overlayFile,
+  }),
+});
 
 /**
  * Wire the desktop-owned `dsh-task-control` Host plugin: stage its runtime
@@ -50,53 +72,7 @@ function taskControlOverlayContents() {
  * @param {{ sourceDir?: string, profileDir?: string }} [options]
  */
 function ensureDesktopTaskControl(options = {}) {
-  const sourceDir = options.sourceDir || defaultSourceDir();
-  const profileDir = options.profileDir || webProfileDir();
-  const pkgFile = path.join(sourceDir, 'package.json');
-  if (!fs.existsSync(pkgFile)) {
-    return { ok: false, added: false, sourceDir: null, error: 'missing-source:package.json' };
-  }
-
-  let manifest = null;
-  try {
-    manifest = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
-  } catch {
-    // An unreadable manifest cannot declare entries; reported below.
-  }
-  const missingEntries = manifest ? missingDeclaredEntries(sourceDir, manifest) : ['package.json'];
-  const missingDeps = missingRuntimeFiles(sourceDir);
-  if (missingEntries.length || missingDeps.length) {
-    return {
-      ok: false,
-      added: false,
-      sourceDir,
-      error: `missing-source:${[...missingEntries, ...missingDeps].join(',')}`,
-    };
-  }
-
-  const destDir = path.join(profileDir, 'desktop-plugins', 'dsh-task-control');
-  const overlayFile = path.join(destDir, TASK_CONTROL_OVERLAY_FILENAME);
-  const existed = fs.existsSync(overlayFile);
-
-  const { runtimeDir } = stageDesktopPluginRuntime({
-    packageName: TASK_CONTROL_PACKAGE,
-    sourceDir,
-    profileDir,
-    manifest,
-    entries: TASK_CONTROL_ENTRIES,
-    label: 'Task Control',
-    linkPeers: false,
-  });
-
-  fs.mkdirSync(destDir, { recursive: true });
-  atomicWriteFileIfChangedSync(overlayFile, taskControlOverlayContents(), { encoding: 'utf8' });
-  return {
-    ok: true,
-    added: !existed,
-    sourceDir,
-    runtimeDir,
-    overlayFile,
-  };
+  return taskControlInstaller.ensure(options);
 }
 
 /**
@@ -105,64 +81,10 @@ function ensureDesktopTaskControl(options = {}) {
  * @param {{ sourceDir?: string, profileDir?: string }} [options]
  */
 async function ensureDesktopTaskControlAsync(options = {}) {
-  const sourceDir = options.sourceDir || defaultSourceDir();
-  const profileDir = options.profileDir || webProfileDir();
-  const pkgFile = path.join(sourceDir, 'package.json');
-  let rawPkg;
-  try {
-    rawPkg = await fs.promises.readFile(pkgFile, 'utf8');
-  } catch {
-    return { ok: false, added: false, sourceDir: null, error: 'missing-source:package.json' };
-  }
-
-  let manifest = null;
-  try {
-    manifest = JSON.parse(rawPkg);
-  } catch {
-    // An unreadable manifest cannot declare entries; reported below.
-  }
-  const missingEntries = manifest ? missingDeclaredEntries(sourceDir, manifest) : ['package.json'];
-  const missingDeps = await missingRuntimeFilesAsync(sourceDir);
-  if (missingEntries.length || missingDeps.length) {
-    return {
-      ok: false,
-      added: false,
-      sourceDir,
-      error: `missing-source:${[...missingEntries, ...missingDeps].join(',')}`,
-    };
-  }
-
-  const destDir = path.join(profileDir, 'desktop-plugins', 'dsh-task-control');
-  const overlayFile = path.join(destDir, TASK_CONTROL_OVERLAY_FILENAME);
-  let existed = false;
-  try { await fs.promises.access(overlayFile); existed = true; } catch { existed = false; }
-
-  const { runtimeDir } = await stageDesktopPluginRuntimeAsync({
-    packageName: TASK_CONTROL_PACKAGE,
-    sourceDir,
-    profileDir,
-    manifest,
-    entries: TASK_CONTROL_ENTRIES,
-    label: 'Task Control',
-    linkPeers: false,
-  });
-
-  await fs.promises.mkdir(destDir, { recursive: true });
-  await atomicWriteFileIfChanged(overlayFile, taskControlOverlayContents(), { encoding: 'utf8' });
-  return {
-    ok: true,
-    added: !existed,
-    sourceDir,
-    runtimeDir,
-    overlayFile,
-  };
+  return taskControlInstaller.ensureAsync(options);
 }
 
-/** @param {unknown} list */
-function withoutTaskControlAliases(list) {
-  const blocked = new Set(TASK_CONTROL_ALIASES);
-  return (Array.isArray(list) ? list : []).filter((name) => !blocked.has(String(name || '').trim()));
-}
+const withoutTaskControlAliases = createAliasFilter(TASK_CONTROL_ALIASES);
 
 module.exports = {
   TASK_CONTROL_PACKAGE,
