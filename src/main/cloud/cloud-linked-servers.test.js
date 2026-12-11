@@ -544,3 +544,121 @@ test('createLinkedServersOps serializes reads and mutations to prevent stale cac
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 });
+
+test('desktop and mobile wrappers produce identical normalized outputs and error codes from shared cloud-validation.js', async () => {
+  const mobileLinked = require('../../../mobile/web/cloud/cloud-linked-servers.js');
+  const mobileBilling = require('../../../mobile/web/cloud/cloud-billing.js');
+  const { createPhase2CloudOps } = require('./cloud-phase2-ops');
+
+  // 1. Strict boolean allowAnyWisleUser: "false" must evaluate to false on both targets
+  const rawServer = {
+    id: 'ls_parity',
+    name: 'Parity Node',
+    serverOrigin: 'https://parity.example.com/',
+    oidcProviderId: 'wisle',
+    oidcClientId: 'woc_parity',
+    oidcClientSecret: 'wos_strip',
+    redirectUri: 'https://parity.example.com/api/v1/auth/external/wisle/callback',
+    allowAnyWisleUser: 'false',
+    createdAtMs: 100,
+    updatedAtMs: 200,
+    lastUsedAtMs: null,
+  };
+  const desktopItem = normalizeLinkedServerItem(rawServer);
+  const mobileItem = mobileLinked.normalizeLinkedServerItem(rawServer);
+  assert.deepEqual(desktopItem, mobileItem);
+  assert.equal(desktopItem.allowAnyWisleUser, false);
+
+  // 2. Identical origin validation error codes across desktop and mobile
+  for (const badOrigin of [
+    'node.example.com',
+    'http://user:pass@localhost:8080',
+    'https://user:pass@example.com?foo=1',
+    'http://public.example.com',
+    'http://0.0.0.0:8787',
+  ]) {
+    let desktopErr = null;
+    let mobileErr = null;
+    try {
+      validateLinkedServerOrigin(badOrigin);
+    } catch (err) {
+      desktopErr = err;
+    }
+    try {
+      mobileLinked.validateLinkedServerOrigin(badOrigin);
+    } catch (err) {
+      mobileErr = err;
+    }
+    assert.ok(desktopErr && mobileErr, `expected both targets to reject ${badOrigin}`);
+    assert.equal(desktopErr.code, 'VALIDATION_ERROR');
+    assert.equal(mobileErr.code, desktopErr.code);
+  }
+
+  // 3. Identical subscription normalization across desktop phase2-ops and mobile cloud-billing
+  const rawSub = {
+    planId: 'unknown_tier',
+    includedComputeMinutes: -50,
+    usedComputeMinutes: -10,
+    remainingComputeMinutes: -5,
+    allowedMachineSizes: ['s_1c2g', 'invalid_size'],
+    defaultMachineSize: 'invalid_size',
+    activeSandboxes: -1,
+    maxConcurrentSandboxes: -2,
+    sandboxDiskGb: -4,
+    bundleStorageGb: -8,
+    maxSyncedCredentials: -9,
+    enforcementEnabled: 'false',
+  };
+  const phase2Ops = createPhase2CloudOps({
+    apiClient: {
+      getBillingAccount: async () => ({ balanceCents: 0, currency: 'USD', subscription: rawSub }),
+      listBillingLedger: async () => ({ items: [], total: 0, limit: 20, offset: 0 }),
+    },
+    runBrowserSignIn: async () => ({}),
+    getServerOrigin: () => 'https://whaleisle.net',
+    getActiveSession: () => ({ serverOrigin: 'https://whaleisle.net', accessToken: 'tok_1', userId: 'usr_1' }),
+    getActiveSpaceId: () => 'spc_1',
+    getDefaultDshHome: () => null,
+    clientVersion: '0.0.0-test',
+    now: () => 1_700_000_000_000,
+  });
+  const desktopBilling = await phase2Ops.getBillingSummary();
+  const mobileSub = mobileBilling.normalizeSubscriptionSummary(rawSub);
+  assert.deepEqual(desktopBilling.subscription, mobileSub);
+  assert.equal(desktopBilling.subscription.subscriptionId, null);
+  assert.equal(desktopBilling.subscription.ownerUserId, null);
+  assert.equal(desktopBilling.subscription.planId, 'free');
+  assert.equal(desktopBilling.subscription.remainingComputeMinutes, 0);
+  assert.equal(desktopBilling.subscription.enforcementEnabled, false);
+});
+
+test('cloud-validation.js loads cleanly via CJS require() without mobile/web/package.json (packaged ASAR layout)', () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-cloud-val-packaged-'));
+  /** @type {Array<{ code?: string, message?: string }>} */
+  const warnings = [];
+  const onWarning = (/** @type {Error & { code?: string }} */ w) => {
+    warnings.push({ code: w?.code, message: w?.message });
+  };
+  process.on('warning', onWarning);
+  try {
+    // Mirror packaged app.asar where root package.json is CJS and !mobile/web/package.json is excluded.
+    fs.writeFileSync(path.join(tempRoot, 'package.json'), JSON.stringify({ name: 'packaged-cjs-root' }), 'utf8');
+    const cloudDir = path.join(tempRoot, 'mobile', 'web', 'cloud');
+    fs.mkdirSync(cloudDir, { recursive: true });
+    const copiedPath = path.join(cloudDir, 'cloud-validation.js');
+    fs.copyFileSync(
+      path.join(__dirname, '..', '..', '..', 'mobile', 'web', 'cloud', 'cloud-validation.js'),
+      copiedPath,
+    );
+    const loaded = require(copiedPath);
+    assert.equal(typeof loaded.validateLinkedServerOrigin, 'function');
+    assert.equal(typeof loaded.normalizeSubscriptionSummary, 'function');
+    assert.equal(loaded.validateLinkedServerOrigin('https://node.example.com/'), 'https://node.example.com');
+    assert.equal(loaded.normalizeSubscriptionSummary({ planId: 'pro', enforcementEnabled: 'false' }).enforcementEnabled, false);
+    assert.deepEqual(warnings, []);
+    delete require.cache[require.resolve(copiedPath)];
+  } finally {
+    process.off('warning', onWarning);
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
