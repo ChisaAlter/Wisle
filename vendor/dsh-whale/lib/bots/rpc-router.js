@@ -14,6 +14,7 @@ import { formatImChannelRouteFields } from './im-routes.js';
 import { resolveEffectiveBotPermission } from './permission-sync.js';
 import { buildBotsHttpHandler } from './rpc-http.js';
 import { scanTextForSecrets } from './share-import-service.js';
+import { listAcpCodingWorkers } from './acp-worker-bridge.js';
 
 /** @param {any} ctx */
 function resolveRegisteredWorkspaceDirs(ctx) {
@@ -616,6 +617,7 @@ export function buildRpcDispatchTable(runtime) {
     'bots.roster': () => botsService.roster(),
     'bots.models': () => sessionRuntime.listModels(),
     'bots.agentChoices': () => sessionRuntime.listModels(),
+    'bots.workerAgents': () => ({ workers: listAcpCodingWorkers(runtime) }),
     'bots.templates.suggest': (p) => searchTemplates(p?.query ?? '', p?.category ?? 'all'),
     'bots.templates.list': () => BOT_ALL_TEMPLATES,
     'bots.projects.list': () => botsService.listProjects(),

@@ -404,7 +404,7 @@ export function TerminalWorkspace({
                   <span className={css.recentCommandsChevron} aria-hidden="true">▾</span>
                 </button>
                 {commandsMenuOpen ? (
-                  <MenuSurface className={css.recentCommandsMenu} role="menu" aria-label={t('action.recentCommands')}>
+                  <MenuSurface compact className={css.recentCommandsMenu} role="menu" aria-label={t('action.recentCommands')}>
                     {recentCommands.length > 0 ? (
                       recentCommands.map((cmd) => {
                         const failed = cmd.phase === 'end' && typeof cmd.exitCode === 'number' && cmd.exitCode !== 0

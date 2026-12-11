@@ -103,3 +103,16 @@ html:not([data-dsh-minimal])[data-dsh-transparent] body {
   --dsh-workspace-surface-bg: transparent;
   --dsh-sidebar-bg: transparent;
 }
+
+/* Degrade/disable background and non-menu blur surfaces when unfocused, hidden, low-power, or OS transparency disabled. */
+html[data-dshd-window-blurred]:not([data-dsh-minimal]):not([data-dsh-skin='codex']) body,
+html[data-dsh-low-power-gpu]:not([data-dsh-minimal]):not([data-dsh-skin='codex']) body {
+  --dsh-composer-backdrop-filter: none;
+}
+
+html[data-dshd-window-hidden] body,
+html[data-window-transparency-disabled] body {
+  --dsh-composer-backdrop-filter: none;
+  --dsh-modal-backdrop-filter: none;
+  --dsh-workspace-surface-blur: none;
+}

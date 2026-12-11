@@ -12,6 +12,7 @@ export interface AnchoredPopoverDismissOptions {
   triggerEl?: HTMLElement | null;
   contextTriggerRef?: RefObject<HTMLElement | null>;
   contextTriggerEl?: HTMLElement | null;
+  returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
   closeOnScroll?: boolean;
 }
@@ -27,6 +28,7 @@ export function useAnchoredPopoverDismiss({
   triggerEl,
   contextTriggerRef,
   contextTriggerEl,
+  returnFocusRef,
   onClose,
   closeOnScroll = false,
 }: AnchoredPopoverDismissOptions): void {
@@ -103,8 +105,16 @@ export function useAnchoredPopoverDismiss({
       const active = document.activeElement;
       const focusWasInside = Boolean(active && popoverRef.current?.contains(active));
       onCloseRef.current();
-      if (focusWasInside) {
-        (triggerEl ?? triggerRef?.current)?.focus();
+      if (focusWasInside || active === document.body) {
+        const focusTarget = triggerEl
+          ?? triggerRef?.current
+          ?? returnFocusRef?.current
+          ?? contextTriggerEl
+          ?? contextTriggerRef?.current
+          ?? null;
+        if (focusTarget && focusTarget.isConnected && typeof focusTarget.focus === 'function') {
+          focusTarget.focus();
+        }
       }
     };
 
@@ -128,5 +138,5 @@ export function useAnchoredPopoverDismiss({
         window.removeEventListener('scroll', handleScroll, true);
       }
     };
-  }, [open, popoverRef, triggerRef, triggerEl, contextTriggerRef, contextTriggerEl, closeOnScroll]);
+  }, [open, popoverRef, triggerRef, triggerEl, contextTriggerRef, contextTriggerEl, returnFocusRef, closeOnScroll]);
 }

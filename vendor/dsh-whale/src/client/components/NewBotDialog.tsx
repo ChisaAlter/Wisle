@@ -13,7 +13,6 @@ import {
   type DragEvent,
   type KeyboardEvent,
 } from 'react';
-import { createPortal } from 'react-dom';
 import { mascotAvatar, randomMascotAvatar, recommendedMascotColor } from '../../shared/bot-avatar.js';
 import {
   DEFAULT_BOT_AVATAR_COLOR,
@@ -51,7 +50,7 @@ import {
   IconX,
   IconZap,
 } from './Icons';
-import { Input, SettingsSelect, SettingsTextarea, Switch } from './Primitives';
+import { Input, ModalDialog, SettingsSelect, SettingsTextarea, Switch } from './Primitives';
 
 export interface NewBotDialogProps {
   open: boolean;
@@ -384,47 +383,19 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
   };
 
   useEffect(() => {
-    if (!open) {
+    if (!open || !activeChipPopover) {
       return undefined;
     }
-    const handleDocKey = (event: globalThis.KeyboardEvent) => {
+    const handleChipEsc = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
-        if (submitting) {
-          event.preventDefault();
-          return;
-        }
-        if (activeChipPopover) {
-          event.stopPropagation();
-          setActiveChipPopover(null);
-          return;
-        }
-        if (!pickerAnchor) {
-          event.preventDefault();
-          onClose();
-        }
-        return;
+        event.preventDefault();
+        event.stopPropagation();
+        setActiveChipPopover(null);
       }
-      if (event.key !== 'Tab' || pickerAnchor || !modalRef.current) {
-        return;
-      }
-      const focusables = Array.from(
-        modalRef.current.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((el) => !el.hidden && !el.closest('[hidden], [inert]'));
-      if (focusables.length === 0) {
-        return;
-      }
-      const idx = focusables.indexOf(document.activeElement as HTMLElement);
-      const next = idx < 0
-        ? (event.shiftKey ? focusables.length - 1 : 0)
-        : (idx + (event.shiftKey ? -1 : 1) + focusables.length) % focusables.length;
-      event.preventDefault();
-      focusables[next]?.focus();
     };
-    document.addEventListener('keydown', handleDocKey);
-    return () => document.removeEventListener('keydown', handleDocKey);
-  }, [activeChipPopover, onClose, open, pickerAnchor, submitting]);
+    document.addEventListener('keydown', handleChipEsc);
+    return () => document.removeEventListener('keydown', handleChipEsc);
+  }, [activeChipPopover, open]);
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -462,35 +433,31 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
     && (templateSkills.length > 0 || templateSchedules.length > 0 || templateEvents.length > 0 || setupSummary),
   );
 
-  return createPortal(
-    <div
-      className="dsh-bots-backdrop"
-      onMouseDown={(e) => {
-        if (!submitting && e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        ref={modalRef}
-        role="dialog"
-        aria-modal="true"
-        aria-label={tr('bots.new.title', 'New bot')}
-        className="dsh-bots-modal"
-        data-drag-file={draggingFile ? 'true' : 'false'}
-        onKeyDown={handleKeyDown}
-        onPaste={handlePaste}
-        onDragOver={(e) => {
+  return (
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      closeDisabled={submitting || Boolean(pickerAnchor) || Boolean(activeChipPopover)}
+      dialogRef={modalRef}
+      dialogProps={{
+        'data-drag-file': draggingFile ? 'true' : 'false',
+        onKeyDown: handleKeyDown,
+        onPaste: handlePaste,
+        onDragOver: (e) => {
           e.preventDefault();
           setDraggingFile(true);
-        }}
-        onDragLeave={() => setDraggingFile(false)}
-        onDrop={handleDrop}
-      >
-        <div
-          className="dsh-bots-modal-band"
-          style={{ '--new-bot-band': bandColor } as CSSProperties}
-        />
+        },
+        onDragLeave: () => setDraggingFile(false),
+        onDrop: handleDrop,
+      } as Record<string, unknown>}
+    >
+      {({ titleId }) => (
+        <>
+          <h2 id={titleId} className="dsh-bots-sr-only">{tr('bots.new.title', 'New bot')}</h2>
+          <div
+            className="dsh-bots-modal-band"
+            style={{ '--new-bot-band': bandColor } as CSSProperties}
+          />
 
         <button
           type="button"
@@ -884,8 +851,8 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
           value={avatarVal}
           onChange={handleAvatarPickerChange}
         />
-      </div>
-    </div>,
-    document.body,
+        </>
+      )}
+    </ModalDialog>
   );
 }
