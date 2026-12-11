@@ -328,7 +328,9 @@ test('vendored dsh-whale resolves all runtime peers and dsh-shared from built Ha
   assert.equal(mounted.ok, true);
   assert.equal(fs.existsSync(path.join(mounted.runtimeDir, 'node_modules', 'yaml', 'package.json')), true);
   assert.equal(fs.existsSync(path.join(mounted.runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-llm', 'package.json')), true);
-  assert.equal(fs.existsSync(path.join(mounted.runtimeDir, '..', 'dsh-shared', 'lib', 'internal-secret.mjs')), true);
+  assert.equal(fs.existsSync(path.join(mounted.runtimeDir, 'node_modules', 'dsh-shared', 'package.json')), true);
+  assert.equal(fs.existsSync(path.join(mounted.runtimeDir, 'node_modules', 'dsh-shared', 'lib', 'internal-secret.mjs')), true);
+  assert.equal(fs.existsSync(path.join(mounted.runtimeDir, '..', 'dsh-shared')), false);
 });
 
 test('dsh-whale aliases strip from the disable list (desktop built-in)', () => {
