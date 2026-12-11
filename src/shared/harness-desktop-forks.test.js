@@ -17,6 +17,7 @@ const { WAVE2_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave2');
 const { WAVE3_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave3');
 const { WAVE4_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave4');
 const { WAVE5_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave5');
+const { WAVE6_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave6');
 
 function writeFile(root, rel, content) {
   const full = path.join(root, ...rel.split('/'));
@@ -96,6 +97,7 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
     ...WAVE3_FORK_FILE_MARKERS,
     ...WAVE4_FORK_FILE_MARKERS,
     ...WAVE5_FORK_FILE_MARKERS,
+    ...WAVE6_FORK_FILE_MARKERS,
   ]) {
     const extra = (entry.includes || []).join('\n');
     if (extra) extraByFile.set(entry.file, `${extraByFile.get(entry.file) || ''}${extra}\n`);
