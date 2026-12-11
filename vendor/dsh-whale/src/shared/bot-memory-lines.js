@@ -2,6 +2,7 @@
 // provenance tagging, anti-forgery sanitization, unauthorized-delete restoration,
 // and secret redaction for 90-day undo history.
 
+import { createSecretRedactor, defaultSecretRedactor } from 'dsh-shared/secret-redactor';
 import { parseMemoryLineKind } from './bot-memory-line-kinds.js';
 
 export * from './bot-memory-line-kinds.js';
@@ -35,26 +36,7 @@ const STARTER_GUIDANCE_PATTERNS = [
   /^_?\s*(?:跨对话保留的笔记|每行一条带日期的事实|这里记录长期记忆|在这里记录长期记忆|长期记忆笔记)[。.!]?\s*_?$/u,
 ];
 
-const SECRET_PATTERNS = [
-  /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\bglpat-[A-Za-z0-9_-]{20,}\b/g,
-  /\bsk-[A-Za-z0-9_-]{20,}\b/g,
-  /\bsk-ant-[A-Za-z0-9_-]{12,}\b/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /\bBearer\s+[A-Za-z0-9._~+/-]{20,}/gi,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
-];
-const CREDENTIAL_URL_PATTERN = /\b[A-Za-z0-9._%+-]+:[A-Za-z0-9._%+-]+@(?=[^/\s]+)/g;
-const SECRET_KEY =
-  '(?:token|access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret|secret|password|account[_-]?key)';
-const SECRET_KEY_END = '(?:\\\\?["\'])?\\s*[:=]';
-const BEFORE_NEXT_SECRET = `(?![\\s,;&{]{0,8}\\\\?["']?\\b${SECRET_KEY}${SECRET_KEY_END})`;
-const SECRET_ASSIGNMENT_PATTERN = new RegExp(
-  `\\b(${SECRET_KEY})${SECRET_KEY_END}\\s*(?:\\\\"(?:${BEFORE_NEXT_SECRET}(?:\\\\[^"]|[^"\\\\\\r\\n]))*\\\\"|"(?:${BEFORE_NEXT_SECRET}(?:\\\\.|[^"\\\\\\r\\n]))*"|"[^"\\r\\n]*"|'[^'\\r\\n]*'|[^&\\s,;]+)`,
-  'gi',
-);
+const memoryRedactor = createSecretRedactor({ pool: defaultSecretRedactor.pool, profile: 'memory' });
 
 function splitLines(text) {
   const safe = typeof text === 'string' ? text : '';
@@ -519,27 +501,20 @@ export function restoreUnauthorizedDeletes(before, after, sourceLabel = null) {
   };
 }
 
-/** True when `value` contains token/key shapes or embedded URL credentials. */
+/** True when `value` contains token/key shapes, secret assignments, or embedded URL credentials. */
 export function containsSecretLike(value) {
   if (typeof value !== 'string' || !value) {
     return false;
   }
-  return [...SECRET_PATTERNS, CREDENTIAL_URL_PATTERN].some(
-    (pattern) => new RegExp(pattern.source, pattern.flags.replace('g', '')).test(value),
-  );
+  return memoryRedactor.containsSecret(value, { profile: 'memory' });
 }
 
-/** Redacts tokens, keys, credentialed URLs, and `password=`-style assignments. */
+/** Redacts tokens, keys, credentialed URLs, and `password=`-style assignments via canonical `secret-redactor`. */
 export function redactSecretLike(value) {
   if (typeof value !== 'string') {
     return '';
   }
-  let redacted = value.replace(CREDENTIAL_URL_PATTERN, '[redacted-credential]@');
-  redacted = redacted.replace(SECRET_ASSIGNMENT_PATTERN, (_match, key) => `${key}=[redacted]`);
-  for (const pattern of SECRET_PATTERNS) {
-    redacted = redacted.replace(pattern, '[redacted-secret]');
-  }
-  return redacted;
+  return memoryRedactor.redactText(value, { profile: 'memory' }).text;
 }
 
 /**

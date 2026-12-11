@@ -271,6 +271,7 @@ function harnessApi(renderer, remoteFeature) {
     cloud: {
       getState: invoke(renderer, 'shell:cloud-get-state'),
       syncProfile: invoke(renderer, 'shell:cloud-sync-profile'),
+      reconnect: invoke(renderer, 'shell:cloud-reconnect'),
       setServer: invoke(renderer, 'shell:cloud-set-server'),
       signInOAuth: invoke(renderer, 'shell:cloud-sign-in-oauth'),
       cancelSignIn: invoke(renderer, 'shell:cloud-cancel-sign-in'),
@@ -422,9 +423,7 @@ function live2dPetApi(renderer) {
     chatSelectModel: invoke(renderer, 'shell:live2d-chat-select-model'),
     openWhale: invoke(renderer, 'shell:live2d-open-whale'),
     lookScreen: invoke(renderer, 'shell:live2d-look'),
-    respondApproval: invoke(renderer, 'shell:live2d-respond'),
     onDsh: subscribe(renderer, 'shell:live2d-dsh'),
-    onAlert: subscribe(renderer, 'shell:live2d-alert'),
     onPower: subscribe(renderer, 'shell:live2d-power'),
   };
 }

@@ -39,7 +39,7 @@ const CSS = String.raw`
 .ddt-button[data-kind="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 .ddt-button[data-kind="danger"] { color: var(--ddt-error); }
 .ddt-button[data-kind="quiet"] { height: 28px; min-height: 28px; padding: 0 10px; border-radius: var(--dsw-radius-button-sm); border-color: transparent; background: transparent; }
-.ddt-card { overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)); box-shadow: none; }
+.ddt-card { overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1))); box-shadow: none; }
 .ddt-cardBody { padding: 24px; }
 .ddt-empty { min-height: 230px; display: grid; grid-template-columns: minmax(0, 1fr) 180px; align-items: center; gap: 30px; }
 .ddt-empty h3 { margin: 8px 0; font-size: 16px; line-height: 24px; font-weight: 600; }
@@ -53,7 +53,7 @@ const CSS = String.raw`
 .ddt-qrFrame::before { content: ''; position: absolute; inset: 6px; border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent); border-radius: var(--dsw-radius-sm); pointer-events: none; }
 .ddt-qrFrame img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ddt-qrFallback { padding: 24px; color: var(--dsw-alias-label-secondary); text-align: center; }
-.ddt-expired { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; color: var(--dsw-alias-label-primary); text-align: center; font-weight: 600; white-space: pre-line; background: color-mix(in srgb, var(--dsw-alias-bg-base) 90%, transparent); backdrop-filter: var(--dsw-menu-backdrop-filter); }
+.ddt-expired { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; color: var(--dsw-alias-label-primary); text-align: center; font-weight: 600; white-space: pre-line; background: color-mix(in srgb, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)) 90%, transparent); backdrop-filter: var(--dsw-menu-backdrop-filter); }
 .ddt-countdown { width: min(270px, 100%); color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .ddt-countdownTop { display: flex; justify-content: space-between; margin-bottom: 6px; }
 .ddt-countdown strong { color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }

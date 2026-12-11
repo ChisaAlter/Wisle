@@ -2109,7 +2109,7 @@ var CSS = String.raw`
 .ddt-button[data-kind="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 .ddt-button[data-kind="danger"] { color: var(--ddt-error); }
 .ddt-button[data-kind="quiet"] { height: 28px; min-height: 28px; padding: 0 10px; border-radius: var(--dsw-radius-button-sm); border-color: transparent; background: transparent; }
-.ddt-card { overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)); box-shadow: none; }
+.ddt-card { overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1))); box-shadow: none; }
 .ddt-cardBody { padding: 24px; }
 .ddt-empty { min-height: 230px; display: grid; grid-template-columns: minmax(0, 1fr) 180px; align-items: center; gap: 30px; }
 .ddt-empty h3 { margin: 8px 0; font-size: 16px; line-height: 24px; font-weight: 600; }
@@ -2123,7 +2123,7 @@ var CSS = String.raw`
 .ddt-qrFrame::before { content: ''; position: absolute; inset: 6px; border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent); border-radius: var(--dsw-radius-sm); pointer-events: none; }
 .ddt-qrFrame img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .ddt-qrFallback { padding: 24px; color: var(--dsw-alias-label-secondary); text-align: center; }
-.ddt-expired { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; color: var(--dsw-alias-label-primary); text-align: center; font-weight: 600; white-space: pre-line; background: color-mix(in srgb, var(--dsw-alias-bg-base) 90%, transparent); backdrop-filter: var(--dsw-menu-backdrop-filter); }
+.ddt-expired { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; color: var(--dsw-alias-label-primary); text-align: center; font-weight: 600; white-space: pre-line; background: color-mix(in srgb, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)) 90%, transparent); backdrop-filter: var(--dsw-menu-backdrop-filter); }
 .ddt-countdown { width: min(270px, 100%); color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .ddt-countdownTop { display: flex; justify-content: space-between; margin-bottom: 6px; }
 .ddt-countdown strong { color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }
@@ -5588,7 +5588,7 @@ var CSS3 = String.raw`
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
   box-shadow: none;
 }
 
@@ -5835,7 +5835,7 @@ var CSS3 = String.raw`
   place-items: center;
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
-  background: color-mix(in srgb, var(--dsw-alias-bg-base) 92%, transparent);
+  background: color-mix(in srgb, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)) 92%, transparent);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   font-size: 13px;
   font-weight: 600;
@@ -5966,7 +5966,7 @@ var CSS3 = String.raw`
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));
   box-shadow: var(--dsw-shadow-lv2);
   opacity: 0;
   visibility: hidden;
@@ -7204,14 +7204,14 @@ var CSS5 = `
 .dof-status { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 999px; background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; white-space: nowrap; }
 .dof-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-state-warn-primary); }
 .dof-status[data-connected="true"] .dof-dot { background: var(--dsw-alias-state-success-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent); }
-.dof-card { min-width: 0; overflow: hidden; margin-top: 10px; padding: 16px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)); }
+.dof-card { min-width: 0; overflow: hidden; margin-top: 10px; padding: 16px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1))); }
 .dof-cardTitle { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 12px; min-width: 0; }
 .dof-cardTitle h4 { margin: 0; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 22px; font-weight: 600; }
 .dof-cardTitle span { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }
 .dof-grid { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .dof-field { min-width: 0; display: flex; flex-direction: column; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; font-weight: 500; }
 .dof-field[data-wide="true"] { grid-column: 1 / -1; }
-.dof-field input, .dof-field textarea { box-sizing: border-box; width: 100%; min-width: 0; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 20px; outline: none; }
+.dof-field input, .dof-field textarea { box-sizing: border-box; width: 100%; min-width: 0; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1)); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 20px; outline: none; }
 .dof-field input { height: 36px; padding: 0 12px; }
 .dof-field textarea { min-height: 76px; resize: vertical; padding: 8px 12px; font-family: var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); }
 .dof-field input::placeholder, .dof-field textarea::placeholder { color: var(--dsw-alias-label-tertiary); }
@@ -7528,14 +7528,14 @@ var CSS7 = String.raw`
 .dtg-accessHelpButton { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 50%; color: var(--dsw-alias-label-secondary); background: transparent; font: inherit; font-size: 11px; line-height: 1; font-weight: 600; cursor: help; transition: border-color .15s ease, color .15s ease, background .15s ease; }
 .dtg-accessHelpButton:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
 .dtg-accessHelpButton:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
-.dtg-accessTooltip { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: min(300px, 100%); max-width: 100%; display: grid; gap: 8px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-3); box-shadow: var(--dsw-shadow-lv2); opacity: 0; visibility: hidden; transform: translateY(-3px); pointer-events: none; transition: opacity .15s ease, transform .15s ease, visibility .15s ease; }
+.dtg-accessTooltip { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: min(300px, 100%); max-width: 100%; display: grid; gap: 8px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3)); box-shadow: var(--dsw-shadow-lv2); opacity: 0; visibility: hidden; transform: translateY(-3px); pointer-events: none; transition: opacity .15s ease, transform .15s ease, visibility .15s ease; }
 .dtg-accessTooltipItem { display: grid; gap: 2px; }
 .dtg-accessTooltipItem + .dtg-accessTooltipItem { padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
 .dtg-accessTooltipItem strong { color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px; font-weight: 600; }
 .dtg-accessTooltipItem > span { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; font-weight: 400; }
 .dtg-accessHelp:hover .dtg-accessTooltip, .dtg-accessHelp:focus-within .dtg-accessTooltip { opacity: 1; visibility: visible; transform: translateY(0); }
 .dtg-accessField { min-width: 0; max-width: 100%; display: grid; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; font-weight: 500; }
-.dtg-accessField textarea { min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; min-height: 76px; padding: 8px 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); font: 13px/20px var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; outline: none; }
+.dtg-accessField textarea { min-width: 0; width: 100%; max-width: 100%; box-sizing: border-box; min-height: 76px; padding: 8px 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-primary); background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1)); font: 13px/20px var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; outline: none; }
 .dtg-accessField textarea::placeholder { color: var(--dsw-alias-label-tertiary); }
 .dtg-accessField textarea:focus-visible { border-color: var(--dsw-alias-state-business-primary); outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
 .dtg-accessField textarea:disabled { color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-module-platform); cursor: not-allowed; resize: none; opacity: 0.6; }
@@ -9564,7 +9564,7 @@ var CSS9 = String.raw`
 .dxw-button[data-kind="primary"] { color: var(--dsw-alias-label-primary-foreground); border: none; background: var(--dsw-alias-button-primary-fill); }
 .dxw-button[data-kind="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover); }
 .dxw-button[data-kind="danger"] { color: var(--dxw-error); }
-.dxw-card { overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)); box-shadow: none; }
+.dxw-card { overflow: hidden; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1))); box-shadow: none; }
 .dxw-cardBody { padding: 24px; }
 .dxw-empty { min-height: 230px; display: grid; grid-template-columns: minmax(0, 1fr) 180px; align-items: center; gap: 30px; }
 .dxw-empty h3 { font-size: 16px; line-height: 24px; font-weight: 600; margin-bottom: 8px; }
@@ -9577,7 +9577,7 @@ var CSS9 = String.raw`
 .dxw-qrFrame { position: relative; width: 270px; aspect-ratio: 1; display: grid; place-items: center; overflow: hidden; padding: 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
 .dxw-qrFrame img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .dxw-qrFallback { padding: 24px; text-align: center; color: var(--dsw-alias-label-secondary); }
-.dxw-expired { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; color: var(--dsw-alias-label-primary); text-align: center; font-weight: 600; background: color-mix(in srgb, var(--dsw-alias-bg-base) 90%, transparent); backdrop-filter: var(--dsw-menu-backdrop-filter); }
+.dxw-expired { position: absolute; inset: 0; display: grid; place-items: center; padding: 30px; color: var(--dsw-alias-label-primary); text-align: center; font-weight: 600; background: color-mix(in srgb, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)) 90%, transparent); backdrop-filter: var(--dsw-menu-backdrop-filter); }
 .dxw-countdown { width: 270px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .dxw-countdown div { display: flex; justify-content: space-between; margin-bottom: 6px; }
 .dxw-progress { height: 4px; overflow: hidden; border-radius: 99px; background: var(--dsw-alias-bg-module-platform); }
@@ -9590,7 +9590,7 @@ var CSS9 = String.raw`
 .dxw-verify h3 { margin: 8px 0; font-size: 16px; line-height: 24px; font-weight: 600; }
 .dxw-verify p { color: var(--dsw-alias-label-secondary); line-height: 1.6; }
 .dxw-codeRow { display: flex; justify-content: center; gap: 10px; margin: 24px 0 10px; }
-.dxw-input { width: 190px; height: 36px; padding: 0 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 16px; letter-spacing: .16em; text-align: center; }
+.dxw-input { width: 190px; height: 36px; padding: 0 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1)); color: var(--dsw-alias-label-primary); font: inherit; font-size: 16px; letter-spacing: .16em; text-align: center; }
 .dxw-statusNotice, .dxw-error { display: flex; align-items: center; gap: 10px; padding: 13px 15px; border: 0.5px solid color-mix(in srgb, var(--dxw-error) 28%, transparent); border-radius: var(--dsw-radius-sm); color: var(--dxw-error); background: color-mix(in srgb, var(--dxw-error) 7%, transparent); font-size: 13px; }
 .dxw-error { align-items: flex-start; flex-direction: column; padding: 22px; }
 .dxw-error h3 { font-size: 16px; line-height: 24px; font-weight: 600; }
@@ -9786,14 +9786,14 @@ var CSS10 = String.raw`
 .dwa-accessHelpButton { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 50%; color: var(--dsw-alias-label-secondary); background: transparent; font: inherit; font-size: 11px; line-height: 1; font-weight: 600; cursor: help; }
 .dwa-accessHelpButton:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-interactive-bg-hover); }
 .dwa-accessHelpButton:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
-.dwa-accessTooltip { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 270px; max-width: min(290px, calc(100vw - 48px)); display: grid; gap: 8px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-3); box-shadow: var(--dsw-shadow-lv2); opacity: 0; visibility: hidden; transform: translateY(-3px); pointer-events: none; transition: opacity .15s ease, transform .15s ease, visibility .15s ease; }
+.dwa-accessTooltip { position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 270px; max-width: min(290px, calc(100vw - 48px)); display: grid; gap: 8px; padding: 10px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3)); box-shadow: var(--dsw-shadow-lv2); opacity: 0; visibility: hidden; transform: translateY(-3px); pointer-events: none; transition: opacity .15s ease, transform .15s ease, visibility .15s ease; }
 .dwa-accessTooltipItem { display: grid; gap: 2px; }
 .dwa-accessTooltipItem + .dwa-accessTooltipItem { padding-top: 8px; border-top: 0.5px solid var(--dsw-alias-border-l1); }
 .dwa-accessTooltipItem strong { font-size: 12px; line-height: 18px; font-weight: 600; }
 .dwa-accessTooltipItem > span { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
 .dwa-accessHelp:hover .dwa-accessTooltip, .dwa-accessHelp:focus-within .dwa-accessTooltip { opacity: 1; visibility: visible; transform: translateY(0); }
 .dwa-accessField { display: grid; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; font-weight: 500; }
-.dwa-accessField textarea { width: 100%; box-sizing: border-box; min-height: 76px; padding: 8px 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); font: 13px/20px var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; outline: none; }
+.dwa-accessField textarea { width: 100%; box-sizing: border-box; min-height: 76px; padding: 8px 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-sm); color: var(--dsw-alias-label-primary); background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1)); font: 13px/20px var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace); resize: vertical; outline: none; }
 .dwa-accessField textarea::placeholder { color: var(--dsw-alias-label-tertiary); }
 .dwa-accessField textarea:focus-visible { border-color: var(--dsw-alias-state-business-primary); outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }
 .dwa-accessField textarea:disabled { color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-module-platform); cursor: not-allowed; resize: none; opacity: 0.6; }
@@ -10781,7 +10781,7 @@ var CSS11 = String.raw`
   border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 30%, var(--dsw-alias-border-l2));
   border-radius: var(--dsw-radius-md);
   color: var(--dsw-alias-label-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 8%, var(--dsw-alias-bg-layer-1));
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 10%, transparent);
 }
 .dim-loopbackRecoveryCopy { min-width: 0; }
 .dim-loopbackRecoveryCopy strong { display: block; font-size: 14px; line-height: 20px; font-weight: 600; }
@@ -10918,7 +10918,7 @@ var CSS11 = String.raw`
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
   box-shadow: none;
 }
 .dim-panel .dim-surfaceCard::before { display: none; }
@@ -10937,7 +10937,7 @@ var CSS11 = String.raw`
   border-radius: var(--dsw-radius-sm);
   outline: none;
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1));
   font: 13px/20px var(--ds-font-family-code, ui-monospace, SFMono-Regular, Menlo, monospace);
   transition: border-color .16s ease;
 }
@@ -10994,7 +10994,7 @@ var CSS11 = String.raw`
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));
   box-shadow: var(--dsw-shadow-lv2);
   font-size: 13px;
   line-height: 20px;
@@ -11100,7 +11100,7 @@ var CSS11 = String.raw`
   place-items: center;
   padding: 20px;
   color: var(--dsw-alias-label-primary);
-  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 92%, transparent);
+  background: color-mix(in srgb, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)) 92%, transparent);
   font-size: 14px;
   line-height: 22px;
   font-weight: 600;
@@ -11159,7 +11159,7 @@ var CSS11 = String.raw`
   border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 22%, var(--dsw-alias-border-l2));
   border-radius: var(--dsw-radius-md);
   color: var(--dsw-alias-state-error-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, var(--dsw-alias-bg-layer-1));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
   font-size: 13px;
   line-height: 20px;
 }
@@ -11170,7 +11170,7 @@ var CSS11 = String.raw`
   gap: 10px;
   padding: 20px;
   color: var(--dsw-alias-state-error-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, var(--dsw-alias-bg-layer-1));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
 }
 .dim-panel .dim-inlineError > div { min-width: 0; }
 .dim-panel .dim-inlineError h3 { margin: 0; color: inherit; font-size: 16px; line-height: 24px; font-weight: 600; }
@@ -11281,7 +11281,7 @@ var CSS11 = String.raw`
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));
   box-shadow: var(--dsw-shadow-lv2);
   font-size: 13px;
   line-height: 20px;
@@ -11327,7 +11327,7 @@ var CSS11 = String.raw`
   border-radius: var(--dsw-radius-dialog);
   outline: none;
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsw-shadow-lv3);
 }
@@ -11404,7 +11404,7 @@ var CSS11 = String.raw`
   border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 22%, var(--dsw-alias-border-l2));
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-state-error-primary);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dsw-alias-bg-layer-1));
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
   font-size: 12px;
   line-height: 18px;
 }
@@ -11451,7 +11451,7 @@ var CSS11 = String.raw`
   flex: 0 0 16px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-xs);
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1));
 }
 .dim-directoryHidden[aria-pressed="true"] .dim-directoryHiddenBox {
   border-color: var(--dsw-alias-button-primary-fill);
@@ -11538,7 +11538,7 @@ var CSS11 = String.raw`
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
   box-shadow: none;
 }
 .dim-panel .dim-botCard::before { display: none; }
@@ -11643,7 +11643,7 @@ var CSS11 = String.raw`
 .dim-preset > .dim-controlBusy, .dim-responseMode > .dim-controlBusy { grid-column: 1 / -1; grid-row: 2; }
 .dim-controlBusy > select { display: block; width: 100%; }
 .dim-confirmBackdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: var(--dsw-alias-bg-mask-1); backdrop-filter: var(--dsw-mask-blur); }
-.dim-confirmDialog { width: min(460px, 100%); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box; padding: 22px 24px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-dialog); background: var(--dsw-alias-bg-layer-2); backdrop-filter: var(--dsw-menu-backdrop-filter); color: var(--dsw-alias-label-primary); box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3)); font-size: 14px; line-height: 22px; }
+.dim-confirmDialog { width: min(460px, 100%); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box; padding: 22px 24px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-dialog); background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)); backdrop-filter: var(--dsw-menu-backdrop-filter); color: var(--dsw-alias-label-primary); box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3)); font-size: 14px; line-height: 22px; }
 .dim-confirmDialog strong, .dim-confirmDialog h4 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }
 .dim-confirmDialog p { margin: 8px 0 18px; color: var(--dsw-alias-label-secondary); }
 .dim-confirmDialog .dim-viewActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }

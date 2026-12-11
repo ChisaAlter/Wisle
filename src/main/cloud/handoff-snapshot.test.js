@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { withOwnedTempDir } = require('../../shared/fs-safe');
 const { createWorkspaceAuthority } = require('../workspace-authority');
+const { assertSafePackFilePath } = require('./handoff-git');
 const {
   HANDOFF_REF_PREFIX,
   captureSnapshot,
@@ -347,5 +348,31 @@ test('captures and restores an unborn-HEAD repository while preserving staged in
     assert.equal(gitSync(dstRepo, ['status', '--porcelain=v1', '-uall']), beforeStatus);
     assert.equal(gitSync(dstRepo, ['diff', '--cached']), beforeCached);
     assert.equal(fs.readFileSync(path.join(dstRepo, 'untracked.txt'), 'utf8'), 'unborn-untracked\n');
+  });
+});
+
+test('assertSafePackFilePath rejects directory and leaf symlink pack paths', async () => {
+  await withOwnedTempDir('wisle-handoff-pack-leaf-', async (dir) => {
+    const authDir = path.join(dir, 'auth');
+    const outsideFile = path.join(dir, 'secret.txt');
+    const subDir = path.join(authDir, 'subdir');
+    fs.mkdirSync(subDir, { recursive: true });
+    fs.writeFileSync(outsideFile, 'secret', 'utf8');
+
+    assert.throws(
+      () => assertSafePackFilePath(subDir, [authDir]),
+      (err) => err?.code === 'WORKSPACE_UNAUTHORIZED',
+    );
+
+    const leafLink = path.join(authDir, 'evil.pack');
+    try {
+      fs.symlinkSync(outsideFile, leafLink, 'file');
+    } catch {
+      return;
+    }
+    assert.throws(
+      () => assertSafePackFilePath(leafLink, [authDir]),
+      (err) => err?.code === 'WORKSPACE_UNAUTHORIZED',
+    );
   });
 });

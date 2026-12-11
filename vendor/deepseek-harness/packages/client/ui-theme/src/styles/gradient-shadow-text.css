@@ -52,12 +52,36 @@ body[data-ds-dark-theme] [data-menu-material] {
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
 }
 
-/* 派生 elevation 值逐元素声明而非从 body 继承：继承传下来的是在 body 上就
-   已替换完 var() 的值，组件重绑 --dsw-elevation-stroke-color 将无法进入
-   var(--dsw-elevation-*)；逐元素声明让每个元素按自己看到的描边色重新替换
-   （同 scrollbar.css 对 --dsh-scrollbar-thumb 的处理）。 */
+/* 派生 elevation 值仅声明在 body 与重绑 --dsw-elevation-stroke-color 的浮层/
+   卡片/控件容器上，避免全树 `body *` 为消息流与代码块中大量节点重复声明
+   自定义属性；这些容器仍按自身看到的描边色重新替换 var(--dsw-elevation-*)，
+   其余元素直接从 body 继承默认值。 */
 body,
-body * {
+[data-menu-material],
+[data-composer-card],
+[data-dsh-composer],
+[data-dockkit-float],
+[data-files-navigator],
+[data-install-registry],
+[data-preview-mini-player],
+[data-cordis-panel],
+[data-dsh-motion='popover'],
+[data-dsh-motion='fade'],
+[data-state],
+[data-goal-bar] [data-state] > div,
+[role='dialog'],
+[role='menu'],
+[role='listbox'],
+[role='region'],
+ul[aria-label],
+[class*='previewCard'],
+.timeline-dock-bar,
+.timeline-annotation-editor,
+.pj-exec-overlay,
+.pj-popover-menu,
+.pj-ctx-menu,
+section,
+button {
   --dsw-elevation-stroke: 0 0 0 0.5px var(--dsw-elevation-stroke-color);
   --dsw-elevation-panel:
     var(--dsw-elevation-stroke), 0 3px 8px 0 rgba(0, 0, 0, 0.03), 0 0 16px 0 rgba(0, 0, 0, 0.02);
