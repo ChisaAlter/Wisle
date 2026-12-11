@@ -3,8 +3,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { spawnSync } = require('node:child_process');
 const { DESKTOP_PACKAGES } = require('../src/shared/harness-desktop-forks');
 const { RUNTIME_LINKS } = require('../src/shared/runtime-links');
+const { missingDeclaredEntries } = require('../src/main/plugin-runtime-files');
+const { assertExecutableIntegrity, formatWindowsProcessFailure } = require('./lib/windows-integrity.cjs');
 
 /** Follow installed production edges, including present optional and peer dependencies. */
 function productionClosure(roots, resolvePackage, dependencyEntries) {
@@ -24,11 +27,14 @@ function productionClosure(roots, resolvePackage, dependencyEntries) {
   return packages;
 }
 
-/** Match the official CLI production closure, plus our explicitly mounted desktop packages. */
+/** Match the official CLI and desktop-host production closures, plus our explicitly mounted desktop packages. */
 function selectHarnessRuntimeSources(harnessRoot, resolvePackage, dependencyEntries) {
   harnessRoot = fs.realpathSync(harnessRoot);
-  const roots = [path.join(harnessRoot, 'apps', 'cli'),
-    ...DESKTOP_PACKAGES.map(pkg => path.join(harnessRoot, pkg.dir))];
+  const roots = [
+    path.join(harnessRoot, 'apps', 'cli'),
+    path.join(harnessRoot, 'apps', 'desktop-host'),
+    ...DESKTOP_PACKAGES.map(pkg => path.join(harnessRoot, pkg.dir)),
+  ];
   const closure = productionClosure(roots, (from, name) => resolvePackage(from, name, harnessRoot), dependencyEntries);
   return [...closure.values()].filter(pkg => {
     const relative = path.relative(harnessRoot, pkg.source).split(path.sep);
@@ -306,5 +312,226 @@ function verifyLibreOfficeKitClosure(harnessDest, target, options, helpers) {
   return { kitVersion, engineDir };
 }
 
+/**
+ * Copy official Node launcher wrappers (`node` and `node.cmd`) into packaged `resources/runtime/bin`.
+ * @param {string} projectDir
+ * @param {string} resources
+ * @param {{ platform?: string }} [target]
+ * @returns {string}
+ */
+function copyNodeBinScripts(projectDir, resources, target = {}) {
+  const srcDir = path.join(projectDir, 'vendor', 'deepseek-harness', 'apps', 'desktop', 'scripts', 'node-bin');
+  const destDir = path.join(resources, 'runtime', 'bin');
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const name of ['node', 'node.cmd']) {
+    const src = path.join(srcDir, name);
+    if (!fs.existsSync(src)) throw new Error(`安装包缺少官方 Node 包装脚本：${src}`);
+    fs.copyFileSync(src, path.join(destDir, name));
+  }
+  const platform = target?.platform || process.platform;
+  if (platform !== 'win32') fs.chmodSync(path.join(destDir, 'node'), 0o755);
+  return destDir;
+}
+
+/**
+ * Locate the target platform's Electron main binary inside `context.appOutDir`.
+ * @param {{ appOutDir: string, electronPlatformName?: string, packager?: { appInfo?: { productFilename?: string, sanitizedProductName?: string }, config?: { executableName?: string } } }} context
+ * @param {{ platform?: string }} [target]
+ * @returns {string}
+ */
+function resolvePackagedElectronExe(context, target = {}) {
+  const platform = target?.platform || context?.electronPlatformName || process.platform;
+  const appInfo = context?.packager?.appInfo;
+  const product = appInfo?.productFilename || 'Wisle';
+  if (platform === 'win32') return path.join(context.appOutDir, `${product}.exe`);
+  if (platform === 'darwin') return path.join(context.appOutDir, `${product}.app`, 'Contents', 'MacOS', product);
+  const candidates = [
+    context?.packager?.config?.executableName,
+    appInfo?.sanitizedProductName,
+    product.toLowerCase(),
+    product,
+  ].filter(Boolean);
+  for (const name of candidates) {
+    const candidate = path.join(context.appOutDir, String(name));
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return path.join(context.appOutDir, product.toLowerCase());
+}
+
+/**
+ * Wrap `spawnSync` so Electron binaries execute as Node with `--expose-internals` and piped stdio.
+ * @param {typeof spawnSync} [baseSpawn]
+ * @param {string[]} [execPrefixArgs]
+ * @returns {typeof spawnSync}
+ */
+function createElectronAsNodeSpawnSync(baseSpawn = spawnSync, execPrefixArgs = ['--expose-internals']) {
+  return /** @type {typeof spawnSync} */ ((command, args = [], spawnOptions = {}) => {
+    const prefix = Array.isArray(execPrefixArgs) ? execPrefixArgs : [];
+    const childArgs = Array.isArray(args) ? [...prefix, ...args] : [...prefix];
+    const opts = /** @type {Record<string, any>} */ (spawnOptions || {});
+    const env = { ...(opts.env || process.env), ELECTRON_RUN_AS_NODE: '1' };
+    return baseSpawn(command, childArgs, { ...opts, env, stdio: 'pipe', windowsHide: true });
+  });
+}
+
+/**
+ * Walk node_modules up to `stopDir` matching Node's realpath package resolution.
+ * @param {string} fromDir
+ * @param {string} packageName
+ * @param {string} stopDir
+ * @returns {string | null}
+ */
+function resolvePackageInTree(fromDir, packageName, stopDir) {
+  let current = fs.realpathSync(fromDir);
+  const stop = fs.realpathSync(stopDir);
+  const segments = String(packageName).split('/');
+  while (true) {
+    const candidate = path.join(current, 'node_modules', ...segments);
+    if (fs.existsSync(path.join(candidate, 'package.json'))) return candidate;
+    if (current === stop) return null;
+    const parent = path.dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
+}
+
+/**
+ * Read and verify a staged package manifest and all declared entry files.
+ * @param {string} pkgDir
+ * @param {string} label
+ * @returns {Record<string, any>}
+ */
+function readVerifiedPackageManifest(pkgDir, label) {
+  const manifestFile = path.join(pkgDir, 'package.json');
+  if (!fs.existsSync(manifestFile)) throw new Error(`安装包缺少 ${label} manifest：${manifestFile}`);
+  const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
+  const missing = missingDeclaredEntries(pkgDir, manifest);
+  if (missing.length > 0) throw new Error(`安装包缺少 ${label} 声明入口：${missing.join(', ')}`);
+  return manifest;
+}
+
+/**
+ * Verify `apps/desktop-host`, `@deepseek-ai/dsh-desktop-host`, and `@deepseek-ai/dsh-host-authentication-desktop` before tar archiving.
+ * @param {string} harnessDest
+ * @param {{ npm?: string } | null} [pin]
+ * @param {(fromDir: string, packageName: string, stopDir: string) => string | null} [resolvePackage]
+ */
+function assertPackagedDesktopHost(harnessDest, pin = null, resolvePackage = resolvePackageInTree) {
+  const hostSourceDir = path.join(harnessDest, 'apps', 'desktop-host');
+  readVerifiedPackageManifest(hostSourceDir, 'apps/desktop-host');
+  for (const rel of ['lib/index.js', 'lib/cli.js']) {
+    if (!fs.existsSync(path.join(hostSourceDir, rel))) {
+      throw new Error(`安装包缺少 apps/desktop-host/${rel}`);
+    }
+  }
+  const hostPkgDir = resolvePackage(harnessDest, '@deepseek-ai/dsh-desktop-host', harnessDest);
+  if (!hostPkgDir) throw new Error('安装包无法从 harnessDest 解析 @deepseek-ai/dsh-desktop-host');
+  const hostManifest = readVerifiedPackageManifest(hostPkgDir, '@deepseek-ai/dsh-desktop-host');
+  if (!fs.existsSync(path.join(hostPkgDir, 'lib', 'cli.js'))) {
+    throw new Error('安装包缺少 @deepseek-ai/dsh-desktop-host/lib/cli.js');
+  }
+  if (pin?.npm && hostManifest.version !== pin.npm) {
+    throw new Error(`@deepseek-ai/dsh-desktop-host 版本 ${hostManifest.version} 与 pin.npm ${pin.npm} 不一致`);
+  }
+  for (const depName of Object.keys(hostManifest.dependencies || {})) {
+    if (!resolvePackage(hostPkgDir, depName, harnessDest)) {
+      throw new Error(`@deepseek-ai/dsh-desktop-host 缺少生产依赖：${depName}`);
+    }
+  }
+  const authDir = resolvePackage(hostPkgDir, '@deepseek-ai/dsh-host-authentication-desktop', harnessDest);
+  if (!authDir) throw new Error('安装包无法解析 @deepseek-ai/dsh-host-authentication-desktop');
+  const authManifest = readVerifiedPackageManifest(authDir, '@deepseek-ai/dsh-host-authentication-desktop');
+  if (pin?.npm && authManifest.version !== pin.npm) {
+    throw new Error(`@deepseek-ai/dsh-host-authentication-desktop 版本 ${authManifest.version} 与 pin.npm ${pin.npm} 不一致`);
+  }
+}
+
+const DESKTOP_HOST_LOAD_PROBE = `
+  const path = require('node:path');
+  const { createRequire } = require('node:module');
+  const { pathToFileURL } = require('node:url');
+  const harnessRoot = process.argv[1];
+  if (!process.versions.electron) throw new Error('expected ELECTRON_RUN_AS_NODE=1 on Electron binary');
+  const hostReq = createRequire(path.join(harnessRoot, 'apps', 'desktop-host', 'package.json'));
+  const bootPkg = hostReq.resolve('@deepseek-ai/dsh-app-boot/package.json');
+  const { requireBuiltin } = createRequire(bootPkg)('node-addon-require-builtin');
+  if (!requireBuiltin('internal/modules/esm/loader') || !requireBuiltin('internal/bootstrap/realm')) {
+    throw new Error('requireBuiltin failed under --expose-internals');
+  }
+  (async () => {
+    await import(pathToFileURL(path.join(harnessRoot, 'apps', 'desktop-host', 'lib', 'index.js')).href);
+    const cliMod = await import(pathToFileURL(path.join(harnessRoot, 'apps', 'desktop-host', 'lib', 'cli.js')).href);
+    if (typeof cliMod.runDesktopCli !== 'function') throw new Error('missing runDesktopCli export');
+    const authMod = await import(pathToFileURL(hostReq.resolve('@deepseek-ai/dsh-host-authentication-desktop')).href);
+    if (typeof authMod.apply !== 'function') throw new Error('missing DesktopAuthentication.apply export');
+  })().catch((error) => { console.error(error); process.exitCode = 1; });
+`;
+
+/**
+ * Load `@deepseek-ai/dsh-desktop-host` in a real Electron Node-mode subprocess.
+ * @param {string} harnessDest
+ * @param {string} productExe
+ * @param {{ platform?: string, arch?: string }} [target]
+ * @param {{ spawnSync?: typeof spawnSync, env?: Record<string, string | undefined>, skipIntegrityCheck?: boolean }} [options]
+ */
+function assertDesktopHostElectronLoad(harnessDest, productExe, target = {}, options = {}) {
+  if ((target?.platform && target.platform !== process.platform)
+    || (target?.arch && target.arch !== process.arch)) {
+    throw new Error('desktop-host Electron load verification requires a native runner matching the desktop target');
+  }
+  if (!options?.skipIntegrityCheck) assertExecutableIntegrity(productExe);
+  const run = options?.spawnSync || spawnSync;
+  const result = run(productExe, ['--expose-internals', '-e', DESKTOP_HOST_LOAD_PROBE, harnessDest], {
+    cwd: harnessDest,
+    encoding: 'utf8',
+    stdio: 'pipe',
+    windowsHide: true,
+    timeout: 30_000,
+    env: { ...process.env, ...(options?.env || {}), ELECTRON_RUN_AS_NODE: '1' },
+  });
+  if (result.error || result.status !== 0) {
+    throw new Error(formatWindowsProcessFailure(result, {
+      label: 'desktop-host Electron 加载自检失败',
+      binary: productExe,
+      cwd: harnessDest,
+    }));
+  }
+}
+
+/**
+ * Verify packaged Windows `runtime/bin` launchers and unpacked `node-pty` ConPTY binaries.
+ * @param {string} resources
+ * @param {string} [arch]
+ */
+function assertPackagedNodeBinAndConpty(resources, arch = process.arch) {
+  for (const name of ['node.cmd', 'node']) {
+    const launcher = path.join(resources, 'runtime', 'bin', name);
+    if (!fs.existsSync(launcher)) throw new Error(`安装包缺少官方 Node 包装脚本：${launcher}`);
+  }
+  const prebuildDir = path.join(resources, 'app.asar.unpacked', 'node_modules', 'node-pty', 'prebuilds', `win32-${arch}`);
+  for (const rel of [path.join('conpty', 'OpenConsole.exe'), path.join('conpty', 'conpty.dll'), 'conpty.node']) {
+    assertExecutableIntegrity(path.join(prebuildDir, rel));
+  }
+}
+
+/**
+ * Verify packaged Windows binaries without requiring a standalone `resources/node.exe`.
+ * @param {{ context: any, resources: string, pnpmDest: string, target: { arch?: string }, extraFiles?: string[] }} params
+ */
+function verifyPackagedWindowsBinaries({ context, resources, pnpmDest, target, extraFiles = [] }) {
+  const productExe = resolvePackagedElectronExe(context, { platform: 'win32' });
+  const required = [
+    productExe,
+    path.join(pnpmDest, 'pnpm-native.exe'),
+    ...extraFiles.map(file => path.join(resources, file)),
+  ];
+  for (const binary of required) assertExecutableIntegrity(binary);
+  assertPackagedNodeBinAndConpty(resources, target?.arch || process.arch);
+  const pythonExe = path.join(resources, 'runtime', 'primary-runtime', 'dependencies', 'python', 'python.exe');
+  if (fs.existsSync(pythonExe)) assertExecutableIntegrity(pythonExe);
+}
+
 module.exports = { productionClosure, selectHarnessRuntimeSources, prunePluginDevDependencies, runtimeFileExclusion,
-  pruneRuntimeFiles, isLicenseDocumentation, pruneOfficeRuntime, officePayloadDigest, verifyLibreOfficeKitClosure };
+  pruneRuntimeFiles, isLicenseDocumentation, pruneOfficeRuntime, officePayloadDigest, verifyLibreOfficeKitClosure,
+  copyNodeBinScripts, resolvePackagedElectronExe, createElectronAsNodeSpawnSync, assertPackagedDesktopHost,
+  assertDesktopHostElectronLoad, assertPackagedNodeBinAndConpty, verifyPackagedWindowsBinaries };

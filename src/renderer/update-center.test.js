@@ -2,7 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { describe, formatBytes, formatEta } = require('./update-center');
+const { describe, describeCommandError, cleanErrorMessage, formatBytes, formatEta } = require('./update-center');
 
 const MB = 1024 * 1024;
 const base = {
@@ -89,7 +89,8 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   assert.doesNotMatch(css, /\.segmented button\[aria-checked="true"\]\s*\{[^}]*var\(--dsw-elevation-panel\)/s);
   assert.doesNotMatch(css, /--dsw-elevation-subtle/);
   assert.match(css, /#bar-fill[\s\S]*?transform:\s*scaleX\(0\)/);
-  assert.doesNotMatch(html, /id="proxy-error"/);
+  assert.match(html, /<p\b[^>]*id="proxy-error"[^>]*class="[^"]*\bpref-error\b[^"]*"[^>]*role="alert"[^>]*hidden/);
+  assert.match(css, /\.pref-error\s*\{[^}]*color:\s*var\(--dsw-alias-state-error-primary\)/s);
   assert.match(html, /href="feedback\.css"/);
   assert.match(html, /src="feedback\.js"/);
 
@@ -177,10 +178,12 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   center.appendChild(progress);
   for (const id of ['headline', 'badge', 'subline', 'bar-fill', 'progress-text', 'problem', 'problem-text',
     'problem-actions', 'content', 'notes', 'notes-tabs', 'notes-body', 'routes', 'auto-download', 'proxy',
-    'actions', 'close']) {
+    'proxy-error', 'proxy-hint', 'actions', 'close']) {
     const tag = (id === 'proxy' || id === 'auto-download') ? 'input' : (id === 'close' ? 'button' : 'div');
     center.appendChild(make(id, tag));
   }
+  byId.get('proxy').setAttribute('aria-describedby', 'proxy-hint');
+  byId.get('proxy-error').hidden = true;
   const docListeners = new Map();
   const docEl = new El('html');
   docEl.toggleAttribute = (k, on) => { if (on) docEl.attrs.set(k, ''); else docEl.attrs.delete(k); };
@@ -277,21 +280,281 @@ test('update-center reuses buttons across ticks, implements tablist/radiogroup/f
   assert.equal(doc.activeElement, focusables[0], 'Tab wraps inside dialog');
 
   const proxy = byId.get('proxy');
+  const proxyError = byId.get('proxy-error');
   rejectProxy = true;
   proxy.value = 'socks5://bad';
   proxy.dispatch('change');
   await new Promise((r) => setImmediate(r));
   assert.equal(proxy.getAttribute('aria-invalid'), 'true');
-  assert.equal(notices.length, 1);
-  assert.equal(notices[0].tone, 'error');
-  assert.equal(notices[0].body, '仅支持 HTTP 代理');
+  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error proxy-hint');
+  assert.equal(proxyError.hidden, false);
+  assert.equal(proxyError.textContent, '代理设置无效：仅支持 HTTP 代理');
+  assert.equal(notices.length, 0, 'proxy validation error uses persistent inline text instead of auto-dismissing toast');
 
   rejectProxy = false;
   proxy.value = 'http://127.0.0.1:7890';
   proxy.dispatch('change');
   await new Promise((r) => setImmediate(r));
   assert.equal(proxy.getAttribute('aria-invalid'), 'false');
-  assert.equal(closedToasts, 1);
+  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-hint');
+  assert.equal(proxyError.hidden, true);
+  assert.equal(proxyError.textContent, '');
+  assert.equal(closedToasts, 0);
+});
+
+test('describeCommandError cleans IPC prefixes and maps all commands to accurate error copy and retry actions', () => {
+  assert.equal(
+    cleanErrorMessage(new Error("Error invoking remote method 'shell:update-center-command': Error: ETIMEDOUT")),
+    'ETIMEDOUT',
+  );
+
+  const cases = [
+    ['check', undefined, 'check', /^检查更新失败：/, 'check', undefined],
+    ['download', undefined, 'download', /^下载未完成：/, 'download', undefined],
+    ['downloadFull', undefined, 'download', /^下载未完成：/, 'downloadFull', undefined],
+    ['resume', undefined, 'download', /^下载未完成：/, 'resume', undefined],
+    ['install', undefined, 'install', /^安装没有启动：/, 'install', undefined],
+    ['installVersion', 'v0.3.13', 'install', /^安装没有启动：/, 'installVersion', 'v0.3.13'],
+    ['setRoute', 'github', 'setRoute', /^切换线路失败：/, 'setRoute', 'github'],
+    ['setAutoDownload', false, 'setAutoDownload', /^更新自动下载设置失败：/, 'setAutoDownload', false],
+    ['pause', undefined, 'pause', /^暂停下载失败：/, 'pause', undefined],
+    ['cancel', undefined, 'cancel', /^取消下载失败：/, 'cancel', undefined],
+  ];
+
+  for (const [cmd, arg, expectedOp, expectedLead, expectedRetryId, expectedRetryArg] of cases) {
+    const err = describeCommandError(cmd, arg, new Error(`Error invoking remote method 'shell:update-center-command': Error: ${cmd} boom`));
+    assert.equal(err.operation, expectedOp);
+    assert.equal(err.message, `${cmd} boom`);
+    const model = describe({ ...base, phase: 'error', error: err });
+    assert.match(model.problem.text, expectedLead);
+    assert.match(model.problem.text, new RegExp(`${cmd} boom`));
+    assert.equal(model.actions[0].id, expectedRetryId);
+    assert.equal(model.actions[0].arg, expectedRetryArg);
+  }
+});
+
+test('update-center renders pending immediately, streams live pushes, maps rejected commands, and clears inline proxy errors on revert/clear', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+
+  class El {
+    constructor(tag = 'div', id = '') {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.children = [];
+      this.parentNode = null;
+      this.dataset = {};
+      this.style = {};
+      this.attrs = new Map();
+      this.listeners = new Map();
+      this.hidden = false;
+      this.disabled = false;
+      this.tabIndex = 0;
+      this._text = '';
+      this.value = '';
+      this.checked = false;
+      const cls = new Set();
+      this.classList = {
+        add: (...names) => names.forEach((n) => cls.add(n)),
+        remove: (...names) => names.forEach((n) => cls.delete(n)),
+        toggle: (n, on) => (on ? cls.add(n) : cls.delete(n)),
+        contains: (n) => cls.has(n),
+      };
+    }
+    set className(v) { this._className = v; }
+    get className() { return this._className || ''; }
+    set textContent(v) { this._text = String(v); }
+    get textContent() { return this._text; }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.get(k) ?? null; }
+    removeAttribute(k) { this.attrs.delete(k); }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    dispatch(type, event = {}) {
+      const ev = { target: this, preventDefault() { this.defaultPrevented = true; }, defaultPrevented: false, ...event };
+      for (const fn of this.listeners.get(type) || []) fn(ev);
+      return ev;
+    }
+    focus() { doc.activeElement = this; }
+    blur() { if (doc.activeElement === this) doc.activeElement = null; }
+    appendChild(child) { child.parentNode = this; this.children.push(child); return child; }
+    replaceChildren(...nodes) {
+      for (const c of this.children) c.parentNode = null;
+      this.children = [];
+      for (const n of nodes) this.appendChild(n);
+    }
+    closest(sel) {
+      let cur = this;
+      while (cur) {
+        if (sel === '[hidden]' && cur.hidden) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    }
+    querySelector(sel) { return sel === '.bar' ? (this.children[0] || null) : null; }
+    querySelectorAll() { return []; }
+  }
+
+  const byId = new Map();
+  const make = (id, tag = 'div') => {
+    const el = new El(tag, id);
+    byId.set(id, el);
+    return el;
+  };
+  const center = make('center', 'section');
+  center.tabIndex = -1;
+  const barWrap = new El('div');
+  barWrap.className = 'bar';
+  const progress = make('progress');
+  progress.appendChild(barWrap);
+  center.appendChild(progress);
+  for (const id of ['headline', 'badge', 'subline', 'bar-fill', 'progress-text', 'problem', 'problem-text',
+    'problem-actions', 'content', 'notes', 'notes-tabs', 'routes', 'auto-download', 'proxy',
+    'proxy-error', 'proxy-hint', 'actions', 'close']) {
+    const tag = (id === 'proxy' || id === 'auto-download') ? 'input' : (id === 'close' ? 'button' : 'div');
+    center.appendChild(make(id, tag));
+  }
+  byId.get('proxy').setAttribute('aria-describedby', 'proxy-hint');
+  byId.get('proxy-error').hidden = true;
+
+  const docEl = new El('html');
+  docEl.toggleAttribute = (k, on) => { if (on) docEl.attrs.set(k, ''); else docEl.attrs.delete(k); };
+  const bodyEl = new El('body');
+  bodyEl.toggleAttribute = (k, on) => { if (on) bodyEl.attrs.set(k, ''); else bodyEl.attrs.delete(k); };
+  const doc = {
+    activeElement: null,
+    documentElement: docEl,
+    body: bodyEl,
+    getElementById: (id) => byId.get(id) || null,
+    createElement: (tag) => new El(tag),
+    addEventListener: () => {},
+  };
+
+  let onPush = null;
+  const calls = [];
+  /** @type {Array<{ resolve: (v: any) => void, reject: (e: any) => void }>} */
+  const deferred = [];
+  const initial = { ...base, phase: 'available', proxy: 'http://127.0.0.1:7890' };
+  const api = {
+    state: async () => initial,
+    subscribe: (fn) => { onPush = fn; return () => {}; },
+    onTheme: () => () => {},
+    onWindowState: () => () => {},
+    command: (id, arg) => {
+      calls.push([id, arg]);
+      return new Promise((resolve, reject) => { deferred.push({ resolve, reject }); });
+    },
+    close: async () => {},
+  };
+
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'update-center.js'), 'utf8'), {
+    document: doc,
+    window: { whaleUpdateCenter: api },
+    location: { search: '' },
+    URLSearchParams,
+    console,
+    Date,
+    Error,
+  });
+  await new Promise((r) => setImmediate(r));
+
+  // 1. Immediate pending render + live subscribe updates during an active download command.
+  const downloadBtn = byId.get('actions').children[0];
+  assert.equal(downloadBtn.disabled, false);
+  downloadBtn.dispatch('click');
+  assert.deepEqual(calls.at(-1), ['download', undefined]);
+  assert.equal(byId.get('actions').children[0].disabled, true, 'disables action immediately while pending');
+  assert.equal(byId.get('proxy').disabled, true, 'disables proxy immediately while pending');
+  assert.equal(byId.get('auto-download').disabled, true, 'disables auto-download immediately while pending');
+
+  // Stream live downloading + verifying snapshots while command is still pending.
+  onPush({
+    ...initial,
+    phase: 'downloading',
+    progress: { received: 40 * MB, total: 100 * MB, bytesPerSecond: 4 * MB, etaSeconds: 15 },
+  });
+  assert.equal(byId.get('headline').textContent, '正在下载 v0.3.13');
+  assert.equal(byId.get('bar-fill').style.transform, 'scaleX(0.4)');
+  assert.equal(byId.get('actions').children[0].disabled, true, 'keeps controls disabled during live push while pending');
+
+  onPush({ ...initial, phase: 'verifying' });
+  assert.equal(byId.get('headline').textContent, '正在校验 v0.3.13');
+
+  // If the command rejects after a push, the error still paints with the mapped 'download' operation and retry command.
+  deferred.shift().reject(new Error("Error invoking remote method 'shell:update-center-command': Error: 下载连接中断"));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(byId.get('problem').hidden, false);
+  assert.equal(byId.get('problem-text').textContent, '下载未完成：下载连接中断');
+  assert.equal(byId.get('actions').children[0].disabled, false);
+  byId.get('actions').children[0].dispatch('click');
+  assert.deepEqual(calls.at(-1), ['download', undefined], 'retries the failed download command');
+  deferred.shift().resolve({ ...initial, phase: 'ready' });
+  await new Promise((r) => setImmediate(r));
+
+  // 2. Rejected install command shows install error copy and retries install.
+  byId.get('actions').children[0].dispatch('click');
+  assert.deepEqual(calls.at(-1), ['install', undefined]);
+  onPush({ ...initial, phase: 'installing' });
+  assert.equal(byId.get('headline').textContent, '正在安装 v0.3.13');
+  deferred.shift().reject(new Error('权限不足'));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(byId.get('problem-text').textContent, '安装没有启动：权限不足');
+  byId.get('actions').children[0].dispatch('click');
+  assert.deepEqual(calls.at(-1), ['install', undefined], 'retries the failed install command');
+  deferred.shift().resolve(initial);
+  await new Promise((r) => setImmediate(r));
+
+  // 3. Rejected setRoute command shows route error copy and retries setRoute with the same route argument.
+  byId.get('routes').children[1].dispatch('click');
+  assert.deepEqual(calls.at(-1), ['setRoute', 'github']);
+  deferred.shift().reject(new Error('线路不可用'));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(byId.get('problem-text').textContent, '切换线路失败：线路不可用');
+  byId.get('actions').children[0].dispatch('click');
+  assert.deepEqual(calls.at(-1), ['setRoute', 'github'], 'retries setRoute with the original route arg');
+  deferred.shift().resolve(initial);
+  await new Promise((r) => setImmediate(r));
+
+  // 4. saveProxy renders pending immediately, shows persistent inline error on rejection, and clears on revert or clear.
+  const proxy = byId.get('proxy');
+  const proxyError = byId.get('proxy-error');
+  proxy.value = 'socks5://127.0.0.1:1080';
+  proxy.dispatch('change');
+  assert.equal(proxy.disabled, true, 'saveProxy disables controls immediately while pending');
+  assert.equal(proxy.value, 'socks5://127.0.0.1:1080', 'preserves typed proxy while saveProxy is pending');
+  deferred.shift().reject(new Error("Error invoking remote method 'shell:update-center-command': Error: 仅支持 HTTP 代理"));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(proxy.disabled, false);
+  assert.equal(proxy.value, 'socks5://127.0.0.1:1080', 'preserves rejected proxy value so the user can edit it');
+  assert.equal(proxy.getAttribute('aria-invalid'), 'true');
+  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-error proxy-hint');
+  assert.equal(proxyError.hidden, false);
+  assert.equal(proxyError.textContent, '代理设置无效：仅支持 HTTP 代理');
+
+  // Clearing the invalid value while focused clears inline error without overwriting input on background push.
+  proxy.focus();
+  proxy.value = '';
+  proxy.dispatch('input');
+  assert.equal(proxy.getAttribute('aria-invalid'), 'false');
+  assert.equal(proxy.getAttribute('aria-describedby'), 'proxy-hint');
+  assert.equal(proxyError.hidden, true);
+  onPush({ ...initial, phase: 'checking' });
+  assert.equal(proxy.value, '', 'preserves focused unsaved input across pushes');
+
+  // Re-trigger error and revert to view.proxy to verify clearing on revert.
+  proxy.blur();
+  proxy.value = 'ftp://bad';
+  proxy.dispatch('change');
+  deferred.shift().reject(new Error('仅支持 HTTP 代理'));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(proxyError.hidden, false);
+  proxy.value = 'http://127.0.0.1:7890';
+  proxy.dispatch('input');
+  assert.equal(proxy.getAttribute('aria-invalid'), 'false');
+  assert.equal(proxyError.hidden, true);
 });
 
 test('update-center stylesheet themes full-viewport backdrop, 28px rounded close button, and monochrome toggle', () => {

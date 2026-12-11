@@ -44,7 +44,51 @@ export type TerminalSessionRecord = {
   cwd: string
   cols: number
   rows: number
-  buffer: string
+}
+
+/** Monotonic position inside a terminal's bounded circular output buffer. */
+export type TerminalOutputCursor = {
+  readonly epoch: number
+  readonly offset: number
+}
+
+/** Event pushed directly to a mounted terminal pane without touching React state. */
+export type TerminalOutputEvent =
+  | {
+    readonly kind: 'data'
+    readonly data: string
+    readonly epoch: number
+    readonly prevOffset: number
+    readonly nextOffset: number
+  }
+  | {
+    readonly kind: 'reset'
+    readonly epoch: number
+    readonly offset: number
+  }
+
+/** Snapshot returned when a pane mounts or reconnects to replay retained output. */
+export type TerminalOutputReplay = {
+  readonly text: string
+  readonly cursor: TerminalOutputCursor
+}
+
+/** Incremental catch-up returned when a pane cursor lags behind live streaming. */
+export type TerminalOutputDelta = {
+  readonly reset: boolean
+  readonly text: string
+  readonly cursor: TerminalOutputCursor
+}
+
+/** Per-terminal bounded circular chunk buffer and direct output stream. */
+export interface TerminalOutputChannel {
+  append: (data: string) => boolean
+  clear: () => void
+  readText: () => string
+  readReplay: () => TerminalOutputReplay
+  readSince: (cursor: TerminalOutputCursor) => TerminalOutputDelta
+  subscribe: (listener: (event: TerminalOutputEvent) => void) => () => void
+  dispose: () => void
 }
 
 /** How panes in a split group are tiled. Omitted means horizontal. */
@@ -71,7 +115,6 @@ type TerminalSessionActions = {
   split: (draft: TerminalSessionState, id: string, cwd: string, direction: TerminalSplitDirection) => void
   close: (draft: TerminalSessionState, id: string) => void
   setSize: (draft: TerminalSessionState, id: string, cols: number, rows: number) => void
-  appendData: (draft: TerminalSessionState, id: string, data: string) => void
   failCreate: (draft: TerminalSessionState) => void
 }
 
@@ -87,10 +130,183 @@ export type TerminalSessionStoreHandle = EngineStoreHandle<TerminalSessionState,
    */
   dispatchData: (id: string, data: string, seq: number) => number
   dispatchExit: (id: string) => void
+  clearOutput: (id: string) => void
 }
 
 const createInFlight = new WeakMap<object, boolean>()
 const instanceByActions = new WeakMap<object, EngineStoreInstance<TerminalSessionState, TerminalSessionActions>>()
+const channelsByActions = new WeakMap<object, Map<string, TerminalOutputChannel>>()
+
+/**
+ * Create a bounded circular chunk buffer for one terminal instance.
+ * Chunks are appended in O(1) and evicted from the head past `MAX_TERMINAL_BUFFER`,
+ * realigning the surviving head chunk at a clean line or escape boundary.
+ * A monotonic cursor lets subscribers continue streaming across 256KiB rollovers.
+ * @param maxChars - maximum retained UTF-16 code units (defaults to MAX_TERMINAL_BUFFER).
+ * @returns the output channel instance.
+ */
+export function createTerminalOutputChannel(maxChars = MAX_TERMINAL_BUFFER): TerminalOutputChannel {
+  let chunks: string[] = []
+  let headIdx = 0
+  let totalChars = 0
+  let epoch = 0
+  let totalWritten = 0
+  let headOffset = 0
+  const listeners = new Set<(event: TerminalOutputEvent) => void>()
+
+  const readText = (): string => {
+    if (headIdx >= chunks.length) return ''
+    if (headIdx === 0 && chunks.length === 1) return chunks[0] ?? ''
+    return chunks.slice(headIdx).join('')
+  }
+
+  const trimToCap = (): void => {
+    while (totalChars > maxChars && headIdx < chunks.length) {
+      const excess = totalChars - maxChars
+      const first = chunks[headIdx]
+      /* v8 ignore next -- headIdx < chunks.length guarantees a defined chunk. */
+      if (first === undefined) break
+      if (first.length <= excess) {
+        headIdx += 1
+        totalChars -= first.length
+        headOffset += first.length
+        continue
+      }
+      const alignedCut = realignBufferStart(first, excess)
+      if (alignedCut >= first.length) {
+        headIdx += 1
+        totalChars -= first.length
+        headOffset += first.length
+      } else {
+        chunks[headIdx] = first.slice(alignedCut)
+        totalChars -= alignedCut
+        headOffset += alignedCut
+      }
+      break
+    }
+    if (headIdx >= chunks.length) {
+      chunks = []
+      headIdx = 0
+      return
+    }
+    if (headIdx > 64 && headIdx * 2 >= chunks.length) {
+      chunks = chunks.slice(headIdx)
+      headIdx = 0
+    }
+  }
+
+  return {
+    append(data: string): boolean {
+      if (data.length === 0) return false
+      const prevOffset = totalWritten
+      totalWritten += data.length
+      if (data.length >= maxChars) {
+        const alignedCut = realignBufferStart(data, data.length - maxChars)
+        const retained = alignedCut >= data.length ? '' : data.slice(alignedCut)
+        chunks = retained.length > 0 ? [retained] : []
+        headIdx = 0
+        totalChars = retained.length
+        headOffset = totalWritten - totalChars
+      } else {
+        chunks.push(data)
+        totalChars += data.length
+        if (totalChars > maxChars) trimToCap()
+      }
+      const event: TerminalOutputEvent = {
+        kind: 'data',
+        data,
+        epoch,
+        prevOffset,
+        nextOffset: totalWritten,
+      }
+      for (const listener of [...listeners]) listener(event)
+      return true
+    },
+    clear(): void {
+      chunks = []
+      headIdx = 0
+      totalChars = 0
+      totalWritten = 0
+      headOffset = 0
+      epoch += 1
+      const event: TerminalOutputEvent = { kind: 'reset', epoch, offset: 0 }
+      for (const listener of [...listeners]) listener(event)
+    },
+    readText,
+    readReplay(): TerminalOutputReplay {
+      return { text: readText(), cursor: { epoch, offset: totalWritten } }
+    },
+    readSince(cursor: TerminalOutputCursor): TerminalOutputDelta {
+      if (cursor.epoch !== epoch || cursor.offset < headOffset) {
+        return { reset: true, text: readText(), cursor: { epoch, offset: totalWritten } }
+      }
+      if (cursor.offset >= totalWritten) {
+        return { reset: false, text: '', cursor: { epoch, offset: totalWritten } }
+      }
+      const parts: string[] = []
+      let pos = headOffset
+      for (let index = headIdx; index < chunks.length; index += 1) {
+        const chunk = chunks[index]
+        /* v8 ignore next -- index stays within chunks.length. */
+        if (chunk === undefined) continue
+        const chunkEnd = pos + chunk.length
+        if (chunkEnd <= cursor.offset) {
+          pos = chunkEnd
+          continue
+        }
+        parts.push(pos < cursor.offset ? chunk.slice(cursor.offset - pos) : chunk)
+        pos = chunkEnd
+      }
+      return { reset: false, text: parts.join(''), cursor: { epoch, offset: totalWritten } }
+    },
+    subscribe(listener: (event: TerminalOutputEvent) => void): () => void {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    dispose(): void {
+      chunks = []
+      headIdx = 0
+      totalChars = 0
+      totalWritten = 0
+      headOffset = 0
+      listeners.clear()
+    },
+  }
+}
+
+function ensureOutputChannel(
+  channels: Map<string, TerminalOutputChannel>,
+  id: string,
+): TerminalOutputChannel {
+  let channel = channels.get(id)
+  if (channel === undefined) {
+    channel = createTerminalOutputChannel()
+    channels.set(id, channel)
+  }
+  return channel
+}
+
+/**
+ * Look up or initialize the out-of-store output channel for `id` on the
+ * instance owning `actions`. Returns `undefined` when `actions` is unknown.
+ * @param actions - the store instance actions.
+ * @param id - the PTY session id.
+ * @returns the output channel, or undefined for an untracked actions object.
+ */
+export function terminalOutputOf(actions: object, id: string): TerminalOutputChannel | undefined {
+  const channels = channelsByActions.get(actions)
+  if (channels === undefined) return undefined
+  return ensureOutputChannel(channels, id)
+}
+
+/**
+ * Clear the retained replay buffer for `id` on the instance owning `actions`.
+ * @param actions - the store instance actions.
+ * @param id - the PTY session id.
+ */
+export function clearTerminalOutput(actions: object, id: string): void {
+  channelsByActions.get(actions)?.get(id)?.clear()
+}
 
 /**
  * Live snapshot for the store instance that owns `actions`.
@@ -125,7 +341,7 @@ function emptyState(): TerminalSessionState {
 }
 
 function recordOf(id: string, cwd: string): TerminalSessionRecord {
-  return { id, cwd, cols: DEFAULT_TERMINAL_COLS, rows: DEFAULT_TERMINAL_ROWS, buffer: '' }
+  return { id, cwd, cols: DEFAULT_TERMINAL_COLS, rows: DEFAULT_TERMINAL_ROWS }
 }
 
 function groupIdFor(terminalId: string): string {
@@ -147,12 +363,13 @@ function hasSession(state: TerminalSessionState, id: string): boolean {
 }
 
 /**
- * Replay bytes for a pane. Empty when the store row has already closed.
- * @param session - the live record, or undefined while visible ids lag a close.
+ * Replay bytes for a pane from an output channel or string fallback.
+ * @param source - output channel, plain buffer string, or undefined.
  * @returns the retained PTY buffer, or an empty string.
  */
-export function sessionBuffer(session: TerminalSessionRecord | undefined): string {
-  return session === undefined ? '' : session.buffer
+export function sessionBuffer(source: TerminalOutputChannel | string | undefined): string {
+  if (source === undefined) return ''
+  return typeof source === 'string' ? source : source.readText()
 }
 
 /**
@@ -222,14 +439,6 @@ export function createTerminalSessionStore(): TerminalSessionStoreHandle {
         session.cols = cols
         session.rows = rows
       },
-      appendData: (draft, id: string, data: string) => {
-        const session = draft.sessions.find(item => item.id === id)
-        if (session === undefined) return
-        const next = session.buffer + data
-        session.buffer = next.length <= MAX_TERMINAL_BUFFER
-          ? next
-          : next.slice(realignBufferStart(next, next.length - MAX_TERMINAL_BUFFER))
-      },
       failCreate: (draft) => {
         draft.createFailed = true
       },
@@ -239,25 +448,50 @@ export function createTerminalSessionStore(): TerminalSessionStoreHandle {
     spec: inner.spec,
     create(scopeKey?: string) {
       const inst = inner.create(scopeKey)
-      live.add(inst)
-      instanceByActions.set(inst.actions, inst)
-      return inst
+      const channels = new Map<string, TerminalOutputChannel>()
+      const rawClose = inst.actions.close
+      const wrappedActions: EngineStoreInstance<TerminalSessionState, TerminalSessionActions>['actions'] = {
+        ...inst.actions,
+        close: (id: string) => {
+          rawClose(id)
+          const channel = channels.get(id)
+          if (channel !== undefined) {
+            channel.dispose()
+            channels.delete(id)
+          }
+        },
+      }
+      const wrappedInst: EngineStoreInstance<TerminalSessionState, TerminalSessionActions> = {
+        ...inst,
+        actions: wrappedActions,
+      }
+      live.add(wrappedInst)
+      instanceByActions.set(wrappedActions, wrappedInst)
+      channelsByActions.set(wrappedActions, channels)
+      return wrappedInst
     },
     dispatchData(id: string, data: string, seq: number) {
       let consumed = 0
       for (const inst of live) {
-        const before = inst.getSnapshot().sessions.find(session => session.id === id)
-        if (before === undefined) continue
-        inst.actions.appendData(id, data)
-        const after = inst.getSnapshot().sessions.find(session => session.id === id)
-        // Only report consumption when the row survived the append: a store
-        // that closed the session mid-flight must not vouch for the frame.
-        if (after !== undefined && after.buffer !== before.buffer) consumed = seq
+        if (!hasSession(inst.getSnapshot(), id)) continue
+        const channels = channelsByActions.get(inst.actions)
+        /* v8 ignore next -- create() always registers channelsByActions for every live instance. */
+        if (channels === undefined) continue
+        const channel = ensureOutputChannel(channels, id)
+        if (channel.append(data) && hasSession(inst.getSnapshot(), id)) {
+          consumed = seq
+        }
       }
       return consumed
     },
     dispatchExit(id: string) {
       for (const inst of live) inst.actions.close(id)
+    },
+    clearOutput(id: string) {
+      for (const inst of live) {
+        if (!hasSession(inst.getSnapshot(), id)) continue
+        channelsByActions.get(inst.actions)?.get(id)?.clear()
+      }
     },
   }
 }

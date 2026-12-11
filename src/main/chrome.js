@@ -31,6 +31,8 @@ const injectScript = [
 let ipcBound = false;
 /** @type {string | null} */
 let cachedStarPromptInjectScript = null;
+/** @type {string | null} */
+let cachedHarnessInjectScript = null;
 
 function getStarPromptInjectScript() {
   if (cachedStarPromptInjectScript !== null) {
@@ -50,17 +52,22 @@ function getStarPromptInjectScript() {
 }
 
 function buildHarnessInjectScript() {
+  if (cachedHarnessInjectScript !== null) {
+    return cachedHarnessInjectScript;
+  }
   const starPrompt = getStarPromptInjectScript();
   if (!starPrompt) {
-    return injectScript;
+    cachedHarnessInjectScript = injectScript;
+    return cachedHarnessInjectScript;
   }
-  return [
+  cachedHarnessInjectScript = [
     '(() => {',
     `const result = ${injectScript};`,
     `try { ${starPrompt}; } catch (error) { console.warn('[chrome] Failed to inject star prompt:', error); }`,
     'return result;',
     '})()',
   ].join('\n');
+  return cachedHarnessInjectScript;
 }
 const chromeRoles = new WeakMap();
 const transparentWindows = new WeakSet();
@@ -541,6 +548,7 @@ function attachIntegratedChrome(win, options = {}) {
   win._dshNormalBounds = win.getBounds();
   let lastMaximized = null;
   const syncMaximizedState = () => {
+    if (!transparentWindows.has(win)) return;
     const maximized = isEffectivelyMaximized(win);
     if (maximized !== lastMaximized) {
       lastMaximized = maximized;
@@ -557,9 +565,19 @@ function attachIntegratedChrome(win, options = {}) {
   win.on('enter-full-screen', () => sendWindowState(win));
   win.on('leave-full-screen', () => sendWindowState(win));
   for (const event of ['minimize', 'restore', 'hide', 'show']) win.on(event, () => sendWindowState(win));
+  const reassertInPage = () => {
+    if (win.isDestroyed()) {
+      return;
+    }
+    if (isHarnessUrl(win.webContents.getURL())) {
+      void reassertHarnessChrome(win);
+      return;
+    }
+    sendWindowState(win);
+  };
   win.webContents.on('did-finish-load', apply);
   win.webContents.on('dom-ready', apply);
-  win.webContents.on('did-navigate-in-page', apply);
+  win.webContents.on('did-navigate-in-page', reassertInPage);
 }
 
 /**

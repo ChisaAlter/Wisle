@@ -80,6 +80,7 @@
 }
 
 .statusSeat {
+  --dsh-status-seat-size: 36px;
   display: grid;
   place-items: center;
   width: 36px;
@@ -590,8 +591,9 @@
 }
 
 :global([data-dsh-sidebar-dock='true']) .triggerRow:not(.railRow) .statusSeat {
-  width: 24px;
-  height: 24px;
+  --dsh-status-seat-size: 28px;
+  width: 28px;
+  height: 28px;
 }
 
 :global([data-dsh-sidebar-dock='true']) .trigger:not(.rail) {
