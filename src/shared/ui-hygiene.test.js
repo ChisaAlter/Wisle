@@ -9,8 +9,15 @@ const ROOT = path.resolve(__dirname, '..', '..');
 
 const TOKEN_SOURCE_FILES = [
   'src/shared/dsh-webui-tokens.css',
+  'mobile/web/tokens.css',
   'src/renderer/assets/window-material.css',
   'vendor/deepseek-harness/packages/client/ui-theme/src/client/index.ts',
+];
+
+const REQUIRED_FOCUS_RING_TOKENS = [
+  '--dsw-focus-ring-width',
+  '--dsw-focus-ring-offset',
+  '--dsw-focus-ring-color',
 ];
 
 const UI_THEME_STYLES_DIR = path.join(ROOT, 'vendor', 'deepseek-harness', 'packages', 'client', 'ui-theme', 'src', 'styles');
@@ -136,6 +143,53 @@ function scanBlueSwitches(source) {
   return violations;
 }
 
+/**
+ * Scan CSS text for bare `outline: none` / `outline: 0` rules that lack a matching `:focus-visible` indicator.
+ * @param {string} source
+ * @returns {string[]}
+ */
+function scanBareOutlineSuppressions(source) {
+  const clean = stripCssComments(source);
+  const blockRe = /([^{}@;]+)\{([^{}]*)\}/g;
+  const suppressRe = /(?:^|[;\s])outline\s*:\s*(?:none|0(?:px)?)\b/i;
+  const focusVisibleBases = new Set();
+  const delegatedFocusVisibleBases = new Set();
+  const blocks = [];
+  for (const m of clean.matchAll(blockRe)) {
+    const selector = m[1].trim();
+    const body = m[2];
+    if (!selector || /^(?:from|to|\d+%)$/.test(selector)) continue;
+    blocks.push({ selector, body, index: m.index });
+    const suppresses = suppressRe.test(body);
+    const hasVisualReplacement = /\b(?:box-shadow|stroke)\s*:/i.test(body);
+    if (suppresses && !hasVisualReplacement) continue;
+    for (const sel of selector.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (/:not\(\s*:focus-visible\s*\)/i.test(sel) || !/:focus-visible\b/i.test(sel)) continue;
+      for (const dm of sel.matchAll(/:has\(\s*(?:[>+~]\s*)?([^(),]+?):focus-visible\b/gi)) {
+        const delegated = dm[1].replace(/\s+/g, ' ').trim();
+        if (delegated) delegatedFocusVisibleBases.add(delegated);
+      }
+      const base = sel.replace(/:focus-visible\b/gi, '').replace(/\s+/g, ' ').trim();
+      if (base) focusVisibleBases.add(base);
+    }
+  }
+  const violations = [];
+  for (const { selector, body, index } of blocks) {
+    if (!suppressRe.test(body)) continue;
+    const hasVisualReplacement = /\b(?:box-shadow|stroke)\s*:/i.test(body);
+    for (const sel of selector.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (/:not\(\s*:focus-visible\s*\)/i.test(sel) || /:focus-within\b/i.test(sel)) continue;
+      if (/:focus-visible\b/i.test(sel) && hasVisualReplacement) continue;
+      const base = sel.replace(/:focus\b/gi, '').replace(/\s+/g, ' ').trim();
+      const focusVisibleBase = sel.replace(/:focus(?:-visible)?\b/gi, '').replace(/\s+/g, ' ').trim();
+      if (focusVisibleBases.has(base) || delegatedFocusVisibleBases.has(focusVisibleBase)) continue;
+      const line = clean.slice(0, index).split('\n').length;
+      violations.push(`line ${line}: bare outline suppression on "${sel.replace(/\s+/g, ' ')}"`);
+    }
+  }
+  return violations;
+}
+
 function collectFilesRecursive(startDir, predicate, out = []) {
   if (!fs.existsSync(startDir)) return out;
   for (const entry of fs.readdirSync(startDir, { withFileTypes: true })) {
@@ -164,6 +218,50 @@ test('CSS hygiene scanners reject planted violations (negative controls)', () =>
   assert.equal(scanBlueSwitches('.toggle input:checked + .track { background: var(--dsw-alias-brand-primary); }').length, 1);
   assert.equal(scanBlueSwitches(".controlTrack[data-on='true'] { background: var(--dsw-alias-label-primary); }").length, 1);
   assert.equal(scanBlueSwitches('.toggle input:checked + .track { background: var(--dsw-alias-switch-track-checked); }').length, 0);
+  assert.equal(scanBareOutlineSuppressions('.bad { outline: none; } .bad2 { outline: 0; }').length, 2);
+  assert.equal(scanBareOutlineSuppressions('.ok:focus:not(:focus-visible) { outline: none; } .ok:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); }').length, 0);
+  assert.equal(scanBareOutlineSuppressions('.ok:focus { outline: none; } .ok:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); }').length, 0);
+});
+
+test('standalone shell token stylesheets define shared --dsw-focus-ring-* tokens in light and dark themes', () => {
+  for (const rel of ['src/shared/dsh-webui-tokens.css', 'mobile/web/tokens.css']) {
+    const css = stripCssComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+    const rootMatch = /:root\s*\{([\s\S]*?)\}/.exec(css);
+    assert.ok(rootMatch, `${rel} defines :root`);
+    const darkMatch = /html\[data-ds-dark-theme\]\s*,\s*body\[data-ds-dark-theme\]\s*\{([\s\S]*?)\}/.exec(css);
+    assert.ok(darkMatch, `${rel} defines dark theme block`);
+    for (const token of REQUIRED_FOCUS_RING_TOKENS) {
+      assert.match(rootMatch[1], new RegExp(`${token}\\s*:`), `${rel} light theme defines ${token}`);
+      assert.match(darkMatch[1], new RegExp(`${token}\\s*:`), `${rel} dark theme defines ${token}`);
+    }
+    assert.match(css, /:focus-visible\s*\{[^}]*--dsw-focus-ring-color/s, `${rel} defines baseline :focus-visible color`);
+    assert.match(css, /:focus-visible\s*\{[^}]*--dsw-focus-ring-width/s, `${rel} defines baseline :focus-visible width`);
+  }
+});
+
+test('standalone shells, Whale Bots, and OnboardingModal contain no bare outline: none/0 suppressions', () => {
+  const focusTargets = [
+    'src/renderer/approval-popup.css',
+    'src/renderer/welcome-layout.css',
+    'src/renderer/update-dialog.css',
+    'mobile/web/app.css',
+    'vendor/dsh-whale/src/client/styles/bots.css',
+    'vendor/deepseek-harness/packages/client/ui-settings-models/src/client/OnboardingModal.module.css',
+  ];
+  const violations = [];
+  for (const rel of focusTargets) {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    for (const msg of scanBareOutlineSuppressions(content)) {
+      violations.push(`${rel}: ${msg}`);
+    }
+  }
+  const petHtml = fs.readFileSync(path.join(ROOT, 'src/renderer/pet-live2d.html'), 'utf8');
+  for (const m of petHtml.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    for (const msg of scanBareOutlineSuppressions(m[1])) {
+      violations.push(`src/renderer/pet-live2d.html: ${msg}`);
+    }
+  }
+  assert.deepEqual(violations, []);
 });
 
 test('all --dsw-* tokens referenced by renderer, client package, and plugin stylesheets are defined', () => {
@@ -231,7 +329,7 @@ test('AgentPresetLabel stays transparent static chrome without a pill fill', () 
 
 test('dsh-cloud keeps local sessions free of header handoff buttons and sidebar local pills', () => {
   const src = fs.readFileSync(
-    path.join(ROOT, 'vendor/dsh-cloud/client-src/HybridExecutionUi.js'),
+    path.join(ROOT, 'vendor/dsh-cloud/client-src/hybrid-session-controller.js'),
     'utf8',
   );
   const badgeStart = src.indexOf('function resolveSessionBadgeKind');

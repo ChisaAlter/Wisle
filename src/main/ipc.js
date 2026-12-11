@@ -30,7 +30,7 @@ const { registerPreviewIpc } = require('./preview');
 const { registerPtyIpc } = require('./pty');
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
-const { registerIpc: registerChannel } = require('./ipc-register');
+const { registerIpc: registerChannel, ipcFailure } = require('./ipc-register');
 const { registerCloudIpc } = require('./cloud/cloud-ipc');
 const { readDeviceInfo } = require('./device-info');
 
@@ -206,23 +206,34 @@ function registerIpc({
   // boundary that acquired releases).
   const recordBootRestart = async () => {
     if (importGuard.isMaintenanceHeld()) {
-      return { ok: false, error: 'maintenance-in-progress', owner: importGuard.maintenanceOwner()?.kind };
+      return ipcFailure('maintenance-in-progress', 'maintenance-in-progress', {
+        error: 'maintenance-in-progress',
+        owner: importGuard.maintenanceOwner()?.kind,
+      });
     }
     try {
       const pending = readImportJournal(app.getPath('userData'));
       if (journalIsBlocked(pending)) {
-        return { ok: false, error: 'import-recovery-blocked', pendingTxns: pending?.pendingTxns || [] };
+        return ipcFailure('import-recovery-blocked', 'import-recovery-blocked', {
+          error: 'import-recovery-blocked',
+          pendingTxns: pending?.pendingTxns || [],
+        });
       }
     } catch {
       // An unreadable journal must fail closed — unknown transaction state
       // is not a safe restart boundary.
-      return { ok: false, error: 'import-recovery-blocked' };
+      return ipcFailure('import-recovery-blocked', 'import-recovery-blocked', {
+        error: 'import-recovery-blocked',
+      });
     }
     const acquired = importGuard.acquireMaintenance('boot-restart');
     if (!acquired) {
       // Admitted free a moment ago but lost the race — refuse rather than
       // run unowned or steal someone else's ownership.
-      return { ok: false, error: 'maintenance-in-progress', owner: importGuard.maintenanceOwner()?.kind };
+      return ipcFailure('maintenance-in-progress', 'maintenance-in-progress', {
+        error: 'maintenance-in-progress',
+        owner: importGuard.maintenanceOwner()?.kind,
+      });
     }
     try {
       return await recordLastDesktopStart(
@@ -329,7 +340,7 @@ function registerIpc({
   handle('shell:live2d-pet-settings', (_event, payload) => {
     const pet = typeof getLive2dPet === 'function' ? getLive2dPet() : null;
     if (!pet) {
-      return { ok: false, reason: 'unavailable' };
+      return ipcFailure('unavailable', 'unavailable', { reason: 'unavailable' });
     }
     const body = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
     if (typeof body.enabled === 'boolean' && body.enabled !== pet.isEnabled()) {
@@ -343,7 +354,7 @@ function registerIpc({
 
   handle('shell:open-launcher', async (event) => {
     if (typeof onOpenLauncher !== 'function') {
-      return { ok: false, reason: 'unavailable' };
+      return ipcFailure('unavailable', 'unavailable', { reason: 'unavailable' });
     }
     // The boot page bridges startup failures to the launcher home tab, where
     // the Recovery Board owns ALL plugin-level recovery (attribution,

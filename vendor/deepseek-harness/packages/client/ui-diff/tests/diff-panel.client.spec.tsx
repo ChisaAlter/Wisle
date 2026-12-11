@@ -807,6 +807,22 @@ describe('DiffPanel', () => {
     expect(appendComposerText).toHaveBeenCalledWith(SID, 'L2 `README.md`\n\n```diff\n+world\n```')
   })
 
+  it('renders each diff file title as a semantic button that opens the file without toggling the row', async () => {
+    const b = mount({ cwd: '/tmp/repo', status: { refName: 'main' }, diff: SAMPLE })
+    await waitFor(() => {
+      expect(screen.getByText('README.md')).toBeTruthy()
+    })
+    const titleButton = screen.getByText('README.md').closest('button')
+    expect(titleButton).not.toBeNull()
+    expect(titleButton?.type).toBe('button')
+    const toggleButton = screen.getByRole('button', { expanded: true })
+    expect(titleButton).not.toBe(toggleButton)
+
+    fireEvent.click(titleButton!)
+    expect(b.openFile).toHaveBeenCalledWith('README.md')
+    expect(toggleButton.getAttribute('aria-expanded')).toBe('true')
+  })
+
   it('collapses initial files when total diff lines exceed COLLAPSE_LINE_THRESHOLD even with few files', async () => {
     const bigLines = Array.from({ length: COLLAPSE_LINE_THRESHOLD + 20 }, (_, i) => ({
       kind: 'add' as const,
@@ -827,7 +843,7 @@ describe('DiffPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('huge.ts')).toBeTruthy()
     })
-    const toggle = screen.getByRole('button', { name: /huge\.ts/ })
+    const toggle = screen.getByRole('button', { name: /huge\.ts/, expanded: false })
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
     expect(document.querySelectorAll('[data-diff-line]').length).toBe(0)
 
