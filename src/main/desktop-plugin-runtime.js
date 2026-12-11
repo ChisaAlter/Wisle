@@ -590,6 +590,24 @@ function removeLegacySiblingSharedLink(owned) {
   }
 }
 
+/** @param {{ sourceDir: string, owned: string, runtimeDir: string, profileDir: string, packageName: string, linkedEntries: string[], peers: Map<string, string>, label: string }} ctx */
+function finalizeRuntimeLinks({ sourceDir, owned, runtimeDir, profileDir, packageName, linkedEntries, peers, label }) {
+  linkRuntimeEntries(sourceDir, runtimeDir, linkedEntries, label);
+  const modules = ownedDirectory(runtimeDir, 'node_modules', label);
+  const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
+  removeLegacySiblingSharedLink(owned);
+  if (fs.existsSync(path.join(sharedSrc, 'lib'))) {
+    // Staged plugins import public package exports (`dsh-shared/*`) via runtime/node_modules.
+    ensureDirectoryLink(sharedSrc, path.join(modules, 'dsh-shared'));
+  }
+  for (const [name, dir] of peers) {
+    const parts = name.split('/');
+    const parent = parts.length === 2 ? ownedDirectory(modules, parts[0], label) : modules;
+    ensureDirectoryLink(dir, path.join(parent, parts[parts.length - 1]));
+  }
+  ensureDirectoryLink(runtimeDir, path.join(profileDir, 'node_modules', packageName));
+}
+
 /**
  * Copy a first-party vendor plugin into a profile-owned writable runtime
  * directory, wire Harness peers and `dsh-shared` into its `node_modules`,
@@ -650,24 +668,8 @@ function stageDesktopPluginRuntime({
       fs.rmSync(dst, { recursive: true, force: true });
     }
   }
-  linkRuntimeEntries(sourceDir, runtimeDir, linkedEntries, label);
-
-  const modules = ownedDirectory(runtimeDir, 'node_modules', label);
-  const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
-  removeLegacySiblingSharedLink(owned);
-  if (fs.existsSync(path.join(sharedSrc, 'lib'))) {
-    // Staged plugins import public package exports (`dsh-shared/*`) via runtime/node_modules.
-    ensureDirectoryLink(sharedSrc, path.join(modules, 'dsh-shared'));
-  }
-
-  for (const [name, dir] of peers) {
-    const parts = name.split('/');
-    const parent = parts.length === 2 ? ownedDirectory(modules, parts[0], label) : modules;
-    ensureDirectoryLink(dir, path.join(parent, parts.at(-1)));
-  }
-
-  ensureDirectoryLink(runtimeDir, path.join(profileDir, 'node_modules', packageName));
-  writeStageStampSync(owned, stampCheck.expected);
+  finalizeRuntimeLinks({ sourceDir, owned, runtimeDir, profileDir, packageName, linkedEntries, peers, label });
+  writeStageStampSync(owned, stampCheck.expected, runtimeDir);
   return { owned, runtimeDir, peers };
 }
 
@@ -713,15 +715,19 @@ async function stageDesktopPluginRuntimeAsync({
     const pluginsDir = path.join(realProfileDir, 'desktop-plugins');
     const owned = path.join(pluginsDir, packageName);
     const runtimeDir = path.join(owned, 'runtime');
-    const runtimeInfo = await linkInfoAsync(runtimeDir);
-    if (runtimeInfo && !runtimeInfo.isSymbolicLink() && runtimeInfo.isDirectory()) {
-      const stampOpts = { sourceDir, runtimeDir, profileDir, packageName, entries, linkedEntries, peers, packagedRuntime };
-      const fastCheck = await tryMatchStageStampAsync(owned, stampOpts);
-      if (fastCheck.matched) return { owned, runtimeDir, peers };
+    const [pluginsInfo, ownedInfo, runtimeInfo] = await Promise.all([
+      linkInfoAsync(pluginsDir).catch(() => null),
+      linkInfoAsync(owned).catch(() => null),
+      linkInfoAsync(runtimeDir).catch(() => null),
+    ]);
+    const allOwnedDirs = [pluginsInfo, ownedInfo, runtimeInfo].every(
+      (info) => Boolean(info && !info.isSymbolicLink() && info.isDirectory()),
+    );
+    if (!allOwnedDirs) {
+      await ownedDirectoryAsync(realProfileDir, 'desktop-plugins', label);
+      await ownedDirectoryAsync(pluginsDir, packageName, label);
+      await ownedDirectoryAsync(owned, 'runtime', label);
     }
-    await ownedDirectoryAsync(realProfileDir, 'desktop-plugins', label);
-    await ownedDirectoryAsync(pluginsDir, packageName, label);
-    await ownedDirectoryAsync(owned, 'runtime', label);
     const stampOpts = { sourceDir, runtimeDir, profileDir, packageName, entries, linkedEntries, peers, packagedRuntime };
     const stampCheck = await tryMatchStageStampAsync(owned, stampOpts);
     if (stampCheck.matched) return { owned, runtimeDir, peers };
@@ -742,23 +748,8 @@ async function stageDesktopPluginRuntimeAsync({
       }
     }
     await yieldMacrotask();
-    linkRuntimeEntries(sourceDir, runtimeDir, linkedEntries, label);
-
-    const modules = ownedDirectory(runtimeDir, 'node_modules', label);
-    const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
-    removeLegacySiblingSharedLink(owned);
-    if (fs.existsSync(path.join(sharedSrc, 'lib'))) {
-      ensureDirectoryLink(sharedSrc, path.join(modules, 'dsh-shared'));
-    }
-
-    for (const [name, dir] of peers) {
-      const parts = name.split('/');
-      const parent = parts.length === 2 ? ownedDirectory(modules, parts[0], label) : modules;
-      ensureDirectoryLink(dir, path.join(parent, parts.at(-1)));
-    }
-
-    ensureDirectoryLink(runtimeDir, path.join(profileDir, 'node_modules', packageName));
-    await writeStageStampAsync(owned, stampCheck.expected);
+    finalizeRuntimeLinks({ sourceDir, owned, runtimeDir, profileDir, packageName, linkedEntries, peers, label });
+    await writeStageStampAsync(owned, stampCheck.expected, runtimeDir);
     return { owned, runtimeDir, peers };
   });
 }

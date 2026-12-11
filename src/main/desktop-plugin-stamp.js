@@ -31,6 +31,7 @@ const STAGE_STAMP_FILENAME = '.stage-stamp.json';
  *   linkedEntries: string[],
  *   sourcePkgStatKey: string,
  *   sourceTreeDigest: string | null,
+ *   runtimeTreeDigest: string | null,
  *   sharedTarget: string | null,
  *   peers: Record<string, string>,
  * }} StageStamp
@@ -105,15 +106,50 @@ async function pkgStatKeyAsync(file) {
 }
 
 /**
+ * Return true when any intermediate parent segment of a nested entry path
+ * (e.g. `src` in `src/shared`) is a symlink or non-directory.
+ * @param {string} rootDir
+ * @param {string} rel
+ */
+function hasInvalidEntryParentSync(rootDir, rel) {
+  const segments = rel.split(/[\\/]+/).filter(Boolean);
+  let cursor = rootDir;
+  for (const seg of segments.slice(0, -1)) {
+    cursor = path.join(cursor, seg);
+    const info = linkInfo(cursor);
+    if (!info) return false;
+    if (info.isSymbolicLink() || !info.isDirectory()) return true;
+  }
+  return false;
+}
+
+/**
+ * Async equivalent of {@link hasInvalidEntryParentSync}.
+ * @param {string} rootDir
+ * @param {string} rel
+ */
+async function hasInvalidEntryParentAsync(rootDir, rel) {
+  const segments = rel.split(/[\\/]+/).filter(Boolean);
+  let cursor = rootDir;
+  for (const seg of segments.slice(0, -1)) {
+    cursor = path.join(cursor, seg);
+    const info = await linkInfoAsync(cursor);
+    if (!info) return false;
+    if (info.isSymbolicLink() || !info.isDirectory()) return true;
+  }
+  return false;
+}
+
+/**
  * Compute a deterministic digest over all files/directories in `entries` under
- * `sourceDir` for unpackaged development mode so local edits in `lib/` always
- * invalidate the stamp. Returns `null` if any source entry is a symlink (defer
- * to `copyRuntime` to throw the canonical link error).
- * @param {string} sourceDir
+ * `rootDir` for unpackaged development mode so local edits or tampered/missing
+ * staged runtime files always invalidate the stamp. Returns `null` if any
+ * entry or parent segment is a symlink (defer to `copyRuntime` / `ownedDirectory`).
+ * @param {string} rootDir
  * @param {string[]} entries
  * @returns {string | null}
  */
-function computeSourceTreeDigestSync(sourceDir, entries) {
+function computeTreeDigestSync(rootDir, entries) {
   const hash = crypto.createHash('sha256');
   /** @param {string} current @param {string} rel */
   const walk = (current, rel) => {
@@ -139,18 +175,19 @@ function computeSourceTreeDigestSync(sourceDir, entries) {
     return true;
   };
   for (const name of entries) {
-    if (!walk(path.join(sourceDir, name), name)) return null;
+    if (hasInvalidEntryParentSync(rootDir, name)) return null;
+    if (!walk(path.join(rootDir, name), name)) return null;
   }
   return hash.digest('hex');
 }
 
 /**
- * Async equivalent of {@link computeSourceTreeDigestSync} for unpackaged dev mode.
- * @param {string} sourceDir
+ * Async equivalent of {@link computeTreeDigestSync} for unpackaged dev mode.
+ * @param {string} rootDir
  * @param {string[]} entries
  * @returns {Promise<string | null>}
  */
-async function computeSourceTreeDigestAsync(sourceDir, entries) {
+async function computeTreeDigestAsync(rootDir, entries) {
   const hash = crypto.createHash('sha256');
   /** @param {string} current @param {string} rel @returns {Promise<boolean>} */
   const walk = async (current, rel) => {
@@ -176,7 +213,8 @@ async function computeSourceTreeDigestAsync(sourceDir, entries) {
     return true;
   };
   for (const name of entries) {
-    if (!await walk(path.join(sourceDir, name), name)) return null;
+    if (await hasInvalidEntryParentAsync(rootDir, name)) return null;
+    if (!await walk(path.join(rootDir, name), name)) return null;
   }
   return hash.digest('hex');
 }
@@ -241,7 +279,7 @@ function buildExpectedStampSync({ sourceDir, entries, linkedEntries, peers, pack
   if (!sourcePkgStatKey) return null;
   const canonicalSource = canonicalPathSync(sourceDir);
   const packaged = resolvePackagedContext(canonicalSource, packagedRuntime);
-  const sourceTreeDigest = packaged ? null : computeSourceTreeDigestSync(sourceDir, entries);
+  const sourceTreeDigest = packaged ? null : computeTreeDigestSync(sourceDir, entries);
   if (!packaged && !sourceTreeDigest) return null;
   const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
   const sharedTarget = fs.existsSync(path.join(sharedSrc, 'lib')) ? canonicalPathSync(sharedSrc) : null;
@@ -255,6 +293,7 @@ function buildExpectedStampSync({ sourceDir, entries, linkedEntries, peers, pack
     linkedEntries: [...linkedEntries],
     sourcePkgStatKey,
     sourceTreeDigest,
+    runtimeTreeDigest: null,
     sharedTarget,
     peers: normalizePeersRecord(peers),
   };
@@ -277,7 +316,7 @@ async function buildExpectedStampAsync({ sourceDir, entries, linkedEntries, peer
   ]);
   if (!sourcePkgStatKey) return null;
   const packaged = resolvePackagedContext(canonicalSource, packagedRuntime);
-  const sourceTreeDigest = packaged ? null : await computeSourceTreeDigestAsync(sourceDir, entries);
+  const sourceTreeDigest = packaged ? null : await computeTreeDigestAsync(sourceDir, entries);
   if (!packaged && !sourceTreeDigest) return null;
   const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
   let sharedTarget = null;
@@ -297,6 +336,7 @@ async function buildExpectedStampAsync({ sourceDir, entries, linkedEntries, peer
     linkedEntries: [...linkedEntries],
     sourcePkgStatKey,
     sourceTreeDigest,
+    runtimeTreeDigest: null,
     sharedTarget,
     peers: normalizePeersRecord(peers),
   };
@@ -395,8 +435,12 @@ function tryMatchStageStampSync(owned, opts) {
   }
   if (!stageStampMatches(parsed, expected)) return { matched: false, expected };
   if (expected.mode === 'dev') {
-    const runtimeDigest = computeSourceTreeDigestSync(opts.runtimeDir, opts.entries);
-    if (!runtimeDigest) return { matched: false, expected };
+    const expectedRuntimeDigest = typeof parsed.runtimeTreeDigest === 'string' && parsed.runtimeTreeDigest
+      ? parsed.runtimeTreeDigest
+      : null;
+    if (!expectedRuntimeDigest) return { matched: false, expected };
+    const runtimeDigest = computeTreeDigestSync(opts.runtimeDir, opts.entries);
+    if (!runtimeDigest || runtimeDigest !== expectedRuntimeDigest) return { matched: false, expected };
   }
   const linksOk = verifyRuntimeLinksSync({
     sourceDir: opts.sourceDir,
@@ -434,8 +478,12 @@ async function tryMatchStageStampAsync(owned, opts) {
   try { parsed = JSON.parse(raw); } catch { return { matched: false, expected }; }
   if (!stageStampMatches(parsed, expected)) return { matched: false, expected };
   if (expected.mode === 'dev') {
-    const runtimeDigest = await computeSourceTreeDigestAsync(opts.runtimeDir, opts.entries);
-    if (!runtimeDigest) return { matched: false, expected };
+    const expectedRuntimeDigest = typeof parsed.runtimeTreeDigest === 'string' && parsed.runtimeTreeDigest
+      ? parsed.runtimeTreeDigest
+      : null;
+    if (!expectedRuntimeDigest) return { matched: false, expected };
+    const runtimeDigest = await computeTreeDigestAsync(opts.runtimeDir, opts.entries);
+    if (!runtimeDigest || runtimeDigest !== expectedRuntimeDigest) return { matched: false, expected };
   }
   const linksOk = await verifyRuntimeLinksAsync({
     sourceDir: opts.sourceDir,
@@ -461,11 +509,22 @@ async function removeStageStampAsync(owned) {
   catch { /* absent or already removed */ }
 }
 
-/** @param {string} owned @param {StageStamp | null} stamp */
-function writeStageStampSync(owned, stamp) {
+/**
+ * @param {string} owned
+ * @param {StageStamp | null} stamp
+ * @param {string} [runtimeDir]
+ */
+function writeStageStampSync(owned, stamp, runtimeDir) {
   if (!stamp) return;
   try {
-    atomicWriteFileSync(path.join(owned, STAGE_STAMP_FILENAME), `${JSON.stringify(stamp, null, 2)}\n`, {
+    let toWrite = stamp;
+    if (stamp.mode === 'dev') {
+      const targetRuntimeDir = runtimeDir || path.join(owned, 'runtime');
+      const runtimeTreeDigest = computeTreeDigestSync(targetRuntimeDir, stamp.entries);
+      if (!runtimeTreeDigest) return;
+      toWrite = { ...stamp, runtimeTreeDigest };
+    }
+    atomicWriteFileSync(path.join(owned, STAGE_STAMP_FILENAME), `${JSON.stringify(toWrite, null, 2)}\n`, {
       encoding: 'utf8',
       fsync: false,
     });
@@ -474,11 +533,22 @@ function writeStageStampSync(owned, stamp) {
   }
 }
 
-/** @param {string} owned @param {StageStamp | null} stamp */
-async function writeStageStampAsync(owned, stamp) {
+/**
+ * @param {string} owned
+ * @param {StageStamp | null} stamp
+ * @param {string} [runtimeDir]
+ */
+async function writeStageStampAsync(owned, stamp, runtimeDir) {
   if (!stamp) return;
   try {
-    await atomicWriteFile(path.join(owned, STAGE_STAMP_FILENAME), `${JSON.stringify(stamp, null, 2)}\n`, {
+    let toWrite = stamp;
+    if (stamp.mode === 'dev') {
+      const targetRuntimeDir = runtimeDir || path.join(owned, 'runtime');
+      const runtimeTreeDigest = await computeTreeDigestAsync(targetRuntimeDir, stamp.entries);
+      if (!runtimeTreeDigest) return;
+      toWrite = { ...stamp, runtimeTreeDigest };
+    }
+    await atomicWriteFile(path.join(owned, STAGE_STAMP_FILENAME), `${JSON.stringify(toWrite, null, 2)}\n`, {
       encoding: 'utf8',
       fsync: false,
     });

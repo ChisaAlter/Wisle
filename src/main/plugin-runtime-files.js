@@ -13,6 +13,30 @@ const packagedPassingCache = new Set();
 const loadedPersistentCaches = new Map();
 /** @type {Map<string, Promise<Set<string>>>} */
 const loadingPersistentCaches = new Map();
+/**
+ * @typedef {{
+ *   cacheFile: string,
+ *   appVersion: string,
+ *   resourcesPath: string,
+ *   key: string,
+ * }} PersistCacheTarget
+ * @typedef {{
+ *   target: PersistCacheTarget,
+ *   resolve: () => void,
+ * }} PendingCacheWrite
+ * @typedef {{
+ *   queue: PendingCacheWrite[],
+ *   running: boolean,
+ * }} CacheWriteQueueState
+ */
+/** @type {Map<string, CacheWriteQueueState>} */
+const pendingCacheWrites = new Map();
+
+/** @param {string} cacheFile */
+function normalizeCacheFileKey(cacheFile) {
+  const resolved = path.resolve(cacheFile);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
 
 /**
  * @typedef {{
@@ -102,7 +126,7 @@ function parsePersistentCache(raw, appVersion, resourcesPath) {
 
 /** @param {string} cacheFile @param {string} appVersion @param {string} resourcesPath */
 function cacheBucketKey(cacheFile, appVersion, resourcesPath) {
-  return `${cacheFile}|${appVersion}|${resourcesPath}`;
+  return `${normalizeCacheFileKey(cacheFile)}|${appVersion}|${resourcesPath}`;
 }
 
 /** @param {string} cacheFile @param {string} appVersion @param {string} resourcesPath */
@@ -143,44 +167,125 @@ function serializePersistentCache(bucket, appVersion, resourcesPath) {
   const prefix = `${appVersion}|${resourcesPath}|`;
   /** @type {Record<string, boolean>} */
   const passed = {};
-  for (const key of bucket) {
+  for (const key of [...bucket].sort()) {
     if (key.startsWith(prefix)) passed[key.slice(prefix.length)] = true;
   }
   return `${JSON.stringify({ version: PACKAGED_CACHE_VERSION, appVersion, resourcesPath, passed }, null, 2)}\n`;
 }
 
-/** @param {{ cacheFile: string, appVersion: string, resourcesPath: string, key: string }} target */
+/** @param {PersistCacheTarget} target */
 function persistPassingEntrySync(target) {
   if (!target.cacheFile) return;
   const bucket = loadPersistentCacheSync(target.cacheFile, target.appVersion, target.resourcesPath);
-  if (!bucket || bucket.has(target.key)) return;
-  bucket.add(target.key);
+  if (!bucket) return;
+  let raw = '';
+  try { raw = fs.readFileSync(target.cacheFile, 'utf8'); } catch { /* absent */ }
+  const onDisk = parsePersistentCache(raw, target.appVersion, target.resourcesPath);
+  for (const key of onDisk) bucket.add(key);
+  if (bucket.has(target.key) && onDisk.has(target.key)) return;
+  const nextBucket = new Set(bucket);
+  nextBucket.add(target.key);
   try {
     fs.mkdirSync(path.dirname(target.cacheFile), { recursive: true });
-    atomicWriteFileSync(target.cacheFile, serializePersistentCache(bucket, target.appVersion, target.resourcesPath), {
+    atomicWriteFileSync(target.cacheFile, serializePersistentCache(nextBucket, target.appVersion, target.resourcesPath), {
       encoding: 'utf8',
       fsync: false,
     });
+    bucket.add(target.key);
   } catch {
     // Best-effort cache write; never fail runtime verification.
   }
 }
 
-/** @param {{ cacheFile: string, appVersion: string, resourcesPath: string, key: string }} target */
+/**
+ * Re-read latest on-disk cache state for one `(cacheFile, appVersion, resourcesPath)`
+ * group, merge with in-memory + newly passed entries, and atomically persist once.
+ * @param {PersistCacheTarget[]} targets
+ */
+async function flushCacheWriteGroup(targets) {
+  const first = targets[0];
+  const bucket = await loadPersistentCacheAsync(first.cacheFile, first.appVersion, first.resourcesPath);
+  if (!bucket) return;
+  const raw = await fs.promises.readFile(first.cacheFile, 'utf8').catch(() => '');
+  const onDisk = parsePersistentCache(raw, first.appVersion, first.resourcesPath);
+  const nextBucket = new Set(bucket);
+  for (const key of onDisk) nextBucket.add(key);
+  for (const target of targets) nextBucket.add(target.key);
+  let dirty = false;
+  for (const key of nextBucket) {
+    if (!onDisk.has(key)) { dirty = true; break; }
+  }
+  if (dirty) {
+    await fs.promises.mkdir(path.dirname(first.cacheFile), { recursive: true });
+    await atomicWriteFile(
+      first.cacheFile,
+      serializePersistentCache(nextBucket, first.appVersion, first.resourcesPath),
+      { encoding: 'utf8', fsync: false },
+    );
+  }
+  for (const key of nextBucket) bucket.add(key);
+}
+
+/**
+ * Drain queued async cache writes for a single normalized `cacheFile` path serially,
+ * coalescing concurrent arrivals into one atomic write per flush pass.
+ * @param {string} fileKey
+ * @param {CacheWriteQueueState} state
+ */
+async function drainCacheWriteQueue(fileKey, state) {
+  state.running = true;
+  try {
+    while (state.queue.length > 0) {
+      const batch = state.queue.splice(0);
+      /** @type {Map<string, PersistCacheTarget[]>} */
+      const groups = new Map();
+      for (const item of batch) {
+        const groupKey = cacheBucketKey(item.target.cacheFile, item.target.appVersion, item.target.resourcesPath);
+        let list = groups.get(groupKey);
+        if (!list) {
+          list = [];
+          groups.set(groupKey, list);
+        }
+        list.push(item.target);
+      }
+      try {
+        for (const targets of groups.values()) {
+          try {
+            await flushCacheWriteGroup(targets);
+          } catch {
+            // Best-effort cache write; never fail runtime verification.
+          }
+        }
+      } finally {
+        for (const item of batch) item.resolve();
+      }
+    }
+  } finally {
+    state.running = false;
+    if (state.queue.length === 0 && pendingCacheWrites.get(fileKey) === state) {
+      pendingCacheWrites.delete(fileKey);
+    }
+  }
+}
+
+/** @param {PersistCacheTarget} target */
 async function persistPassingEntryAsync(target) {
   if (!target.cacheFile) return;
   const bucket = await loadPersistentCacheAsync(target.cacheFile, target.appVersion, target.resourcesPath);
   if (!bucket || bucket.has(target.key)) return;
-  bucket.add(target.key);
-  try {
-    await fs.promises.mkdir(path.dirname(target.cacheFile), { recursive: true });
-    await atomicWriteFile(target.cacheFile, serializePersistentCache(bucket, target.appVersion, target.resourcesPath), {
-      encoding: 'utf8',
-      fsync: false,
-    });
-  } catch {
-    // Best-effort cache write; never fail runtime verification.
+  const fileKey = normalizeCacheFileKey(target.cacheFile);
+  let state = pendingCacheWrites.get(fileKey);
+  if (!state) {
+    state = { queue: [], running: false };
+    pendingCacheWrites.set(fileKey, state);
   }
+  const activeState = state;
+  await new Promise((resolve) => {
+    activeState.queue.push({ target, resolve: () => resolve(undefined) });
+    if (!activeState.running) {
+      void drainCacheWriteQueue(fileKey, activeState);
+    }
+  });
 }
 
 function resolveDependencyDir(fromDir, name, resolveRoot) {
