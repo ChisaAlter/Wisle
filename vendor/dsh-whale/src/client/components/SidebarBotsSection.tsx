@@ -26,7 +26,7 @@ import {
   selectCollapsedPreviewBots,
   sortAndFilterBots,
 } from '../../shared/bot-sidebar-logic.js';
-import { botsStore, useBotsLocale, useBotsState, useNow } from '../store/bots-store';
+import { botsStore, shallowEqual, useBotsLocale, useBotsState, useNow, type BotsState } from '../store/bots-store';
 import type { BotGroupRecord, BotRecord, BotSidebarSort, BotSidebarView } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure, useBotsPresence } from './BotDisclosure';
@@ -421,12 +421,37 @@ function EmptyBotsCard() {
   );
 }
 
+const selectSidebarBotsState = (s: BotsState) => ({
+  botsEnabled: s.botsEnabled,
+  bots: s.bots,
+  groups: s.groups,
+  needsYou: s.needsYou,
+  botSidebarView: s.botSidebarView,
+  sectionCollapsed: s.sectionCollapsed,
+  collapsedBotIds: s.collapsedBotIds,
+  activeBotId: s.activeBotId,
+  sidebarBotsHeight: s.sidebarBotsHeight,
+  sidebarProjectsFirst: s.sidebarProjectsFirst,
+  chatsByBot: s.chatsByBot,
+});
+
 export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: externalSearchQuery = '' }: SidebarBotsSectionProps) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
   const now = useNow(60_000);
-  const state = useBotsState((s) => s);
-  const { botsEnabled, bots, groups, needsYou, botSidebarView: view, sectionCollapsed, collapsedBotIds, activeBotId, sidebarBotsHeight: storedHeight, sidebarProjectsFirst: projectsFirst } = state;
+  const {
+    botsEnabled,
+    bots,
+    groups,
+    needsYou,
+    botSidebarView: view,
+    sectionCollapsed,
+    collapsedBotIds,
+    activeBotId,
+    sidebarBotsHeight: storedHeight,
+    sidebarProjectsFirst: projectsFirst,
+    chatsByBot,
+  } = useBotsState(selectSidebarBotsState, shallowEqual);
 
   const listRef = useRef<HTMLDivElement | null>(null);
   const optionsBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -456,8 +481,8 @@ export function SidebarBotsSection({ wide = true, expandSidebar, searchQuery: ex
   const collapsedSet = useMemo(() => new Set(collapsedBotIds), [collapsedBotIds]);
   const allCollapsed = bots.length > 0 && bots.every((bot) => collapsedSet.has(bot.id));
   const hasExpandableBots = useMemo(
-    () => collapsedSet.size > 0 || bots.some((bot) => botHasSubChats(state.chatsByBot[bot.id], view.hideSleepingWorkers)),
-    [bots, collapsedSet.size, state.chatsByBot, view.hideSleepingWorkers],
+    () => collapsedSet.size > 0 || bots.some((bot) => botHasSubChats(chatsByBot[bot.id], view.hideSleepingWorkers)),
+    [bots, collapsedSet.size, chatsByBot, view.hideSleepingWorkers],
   );
   const activeFilterCount = countActiveBotSidebarFilters(view);
   const totalNeedsYou = useMemo(() => bots.reduce((sum, b) => sum + (needsYou[b.id] ?? b.needsYouCount ?? 0), 0), [bots, needsYou]);

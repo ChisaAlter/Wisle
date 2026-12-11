@@ -416,6 +416,47 @@ internal fun NativeChatScreen(
                             }
                         }
                     }
+                    val pendingAttentionCount = remember(state.pendingApprovals, state.pendingQuestions, state.approval, state.question) {
+                        val approvalKeys = buildSet {
+                            state.pendingApprovals.forEach { add("${it.sessionId}:${it.id}") }
+                            state.approval?.let { add("${it.sessionId}:${it.id}") }
+                        }
+                        val questionKeys = buildSet {
+                            state.pendingQuestions.forEach { add("${it.sessionId}:${it.requestId}") }
+                            state.question?.let { add("${it.sessionId}:${it.requestId}") }
+                        }
+                        approvalKeys.size + questionKeys.size
+                    }
+                    if (pendingAttentionCount > 0) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = colors.warn.copy(alpha = 0.14f),
+                            border = BorderStroke(0.75.dp, colors.warn.copy(alpha = 0.32f)),
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .heightIn(min = 32.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable(role = Role.Button) {
+                                    keyboard?.hide()
+                                    onPanel("approvals")
+                                },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                NativeIcon(NativeGlyph.Shield, tint = colors.warn, size = 14.dp)
+                                Text(
+                                    "$pendingAttentionCount",
+                                    color = colors.warn,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
                     NativeIconButton(
                         glyph = NativeGlyph.NewChat,
                         description = "新会话",
