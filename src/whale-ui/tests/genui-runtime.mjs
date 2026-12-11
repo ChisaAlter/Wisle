@@ -18,6 +18,8 @@ const api = await loadGenui(`
  export * from './genui/client/artifact/html.ts'
  export * from './genui/client/artifact/parse.ts'
  export * from './genui/client/artifact/download.ts'
+ export * from './genui/client/artifact/types.ts'
+ export * from './genui/client/genui-runtime/limits.ts'
  export * from './genui/client/source-fence.ts'
  export * from './genui/client/asset-loader.ts'
  export * from './genui/client/genui-runtime/support.ts'
@@ -311,4 +313,121 @@ test('compileGenuiDocument accepts only whale-ui JSON specs and strips panel fla
   assert.equal(compiled.program.includes('"append"'), false)
   const legacy = api.compileGenuiDocument(json, 'dsh-ui')
   assert.equal(legacy.program, json)
+})
+
+test('artifact format uses whale-ui defaults, rejects legacy dsh-genui, and formats filenames', async () => {
+  assert.equal(api.GENUI_ARTIFACT_FORMAT, 'whale-ui')
+  assert.equal(api.sanitizeArtifactFilename(undefined, '.whale-ui.json'), 'whale-ui.whale-ui.json')
+  assert.equal(api.sanitizeArtifactFilename('   ', '.html'), 'whale-ui.html')
+  assert.equal(api.sanitizeArtifactFilename('Sales: Q1/Q2', '.whale-ui.json'), 'Sales Q1Q2.whale-ui.json')
+
+  const artifact = api.createGenuiArtifact({ items: [{ type: 'text', content: 'hello' }] }, undefined, { locale: 'en', theme: 'light' })
+  assert.equal(artifact.format, 'whale-ui')
+  assert.equal(api.parseGenuiArtifact({ ...artifact, format: 'dsh-genui' }), null)
+
+  const downloads = []
+  api.setGenuiDownloadHandler(async (blob, filename) => { downloads.push({ filename, text: await blob.text() }) })
+  api.setGenuiBundleLoader(async () => new TextEncoder().encode('// rt'))
+  await api.downloadGenuiArtifactJson(artifact)
+  await api.downloadGenuiArtifactHtml(artifact)
+  assert.equal(downloads[0].filename, 'whale-ui.whale-ui.json')
+  assert.equal(downloads[1].filename, 'whale-ui.html')
+})
+
+test('standalone HTML keeps safe relative media under about:srcdoc and file: while rejecting unsafe protocols', async () => {
+  const spec = {
+    items: [
+      { type: 'image', src: './photo.png', alt: 'Photo' },
+      { type: 'video', src: 'https://cdn.example/clip.mp4', poster: './poster.jpg' },
+      { type: 'image-group', items: [{ src: '/gallery/one.png', alt: 'One' }] },
+    ],
+  }
+  const artifact = api.createGenuiArtifact(spec, undefined, { locale: 'en', theme: 'light' })
+  const bundles = new Map([['standalone-runtime.js', new TextEncoder().encode('// rt')]])
+  const extractSpec = html => {
+    const encoded = /id="genui-artifact">([^<]+)/.exec(html)[1]
+    return JSON.parse(Buffer.from(encoded, 'base64').toString('utf8')).spec
+  }
+
+  for (const baseURI of ['about:srcdoc', 'file:///C:/test.html']) {
+    const restored = extractSpec(api.createStandaloneHtmlDocument(artifact, bundles, baseURI))
+    assert.equal(restored.items[0].src, './photo.png')
+    assert.equal(restored.items[1].src, 'https://cdn.example/clip.mp4')
+    assert.equal(restored.items[1].poster, './poster.jpg')
+    assert.equal(restored.items[2].items[0].src, '/gallery/one.png')
+  }
+
+  const httpRestored = extractSpec(api.createStandaloneHtmlDocument(artifact, bundles, 'https://whale.invalid/docs/view'))
+  assert.equal(httpRestored.items[0].src, 'https://whale.invalid/docs/photo.png')
+  assert.equal(httpRestored.items[1].poster, 'https://whale.invalid/docs/poster.jpg')
+  assert.equal(httpRestored.items[2].items[0].src, 'https://whale.invalid/gallery/one.png')
+
+  api.setGenuiBundleLoader(async () => new TextEncoder().encode('// srcdoc-rt'))
+  globalThis.document = { baseURI: 'about:srcdoc' }
+  try {
+    const built = extractSpec(await api.buildStandaloneHtml(artifact))
+    assert.equal(built.items[0].src, './photo.png')
+    assert.equal(built.items[1].poster, './poster.jpg')
+    assert.equal(built.items[2].items[0].src, '/gallery/one.png')
+  } finally {
+    delete globalThis.document
+  }
+
+  const unsafeArtifact = {
+    ...artifact,
+    spec: { items: [{ type: 'image', src: 'javascript:alert(1)', alt: 'Bad' }] },
+  }
+  assert.throws(
+    () => api.createStandaloneHtmlDocument(unsafeArtifact, bundles, 'about:srcdoc'),
+    error => error instanceof api.GenuiExportError && error.code === 'artifact-invalid',
+  )
+})
+
+test('createStandaloneHtmlDocument enforces artifact validity and customTypes gates directly', () => {
+  const bundles = new Map([['standalone-runtime.js', new TextEncoder().encode('// rt')]])
+  assert.throws(
+    () => api.createStandaloneHtmlDocument({ format: 'dsh-genui', version: 1, spec: { items: [] }, presentation: { locale: 'en', theme: 'light' } }, bundles),
+    error => error instanceof api.GenuiExportError && error.code === 'artifact-invalid',
+  )
+  const customArtifact = api.createGenuiArtifact({ items: [{ type: 'text', content: 'ok' }, { type: 'custom-widget' }] }, undefined, { locale: 'en', theme: 'light' })
+  assert.throws(
+    () => api.createStandaloneHtmlDocument(customArtifact, bundles, 'about:srcdoc'),
+    error => error instanceof api.GenuiExportError && error.code === 'unsupported-custom-component',
+  )
+})
+
+test('image-group items cap matches between portability analysis and standalone HTML export', () => {
+  const overCap = Array.from({ length: api.GENUI_LIMITS.maxImageGroupItems + 5 }, (_, index) => ({
+    src: `https://cdn.example/img-${index}.png`,
+    alt: `Img ${index}`,
+  }))
+  const overCapSpec = { items: [{ type: 'image-group', items: overCap }] }
+  const report = api.analyzeGenuiPortability(overCapSpec)
+  assert.equal(report.externalMedia.length, api.GENUI_LIMITS.maxImageGroupItems)
+  assert.throws(
+    () => api.createGenuiArtifact(overCapSpec, undefined, { locale: 'en', theme: 'light' }),
+    error => error instanceof api.GenuiExportError && error.code === 'artifact-invalid',
+  )
+
+  const atCapSpec = { items: [{ type: 'image-group', items: overCap.slice(0, api.GENUI_LIMITS.maxImageGroupItems) }] }
+  const artifact = api.createGenuiArtifact(atCapSpec, undefined, { locale: 'en', theme: 'light' })
+  const html = api.createStandaloneHtmlDocument(artifact, new Map([['standalone-runtime.js', new TextEncoder().encode('// rt')]]), 'https://whale.invalid/')
+  const encoded = /id="genui-artifact">([^<]+)/.exec(html)[1]
+  const restored = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'))
+  assert.equal(restored.spec.items[0].items.length, api.GENUI_LIMITS.maxImageGroupItems)
+})
+
+test('switching setGenuiBundleLoader invalidates cached runtime bundle bytes in buildStandaloneHtml', async () => {
+  const artifact = api.createGenuiArtifact({ items: [{ type: 'text', content: 'cache-test' }] }, undefined, { locale: 'en', theme: 'light' })
+  const decodeRuntime = html => {
+    const encoded = /data-genui-bundle="runtime">([^<]+)/.exec(html)[1]
+    return Buffer.from(encoded, 'base64').toString('utf8')
+  }
+  api.setGenuiBundleLoader(async () => new TextEncoder().encode('// bundle-v1'))
+  const firstHtml = await api.buildStandaloneHtml(artifact)
+  assert.equal(decodeRuntime(firstHtml), '// bundle-v1')
+
+  api.setGenuiBundleLoader(async () => new TextEncoder().encode('// bundle-v2'))
+  const secondHtml = await api.buildStandaloneHtml(artifact)
+  assert.equal(decodeRuntime(secondHtml), '// bundle-v2')
 })

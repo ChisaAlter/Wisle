@@ -804,35 +804,22 @@
         "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
-        "Property 'coords' does not exist on type '{}'.": 2,
-        "Property 'message' does not exist on type '{}'.": 4,
-        "Property 'q' does not exist on type '{}'.": 2,
-        "Property 'title' does not exist on type '{}'.": 2
-      },
-      "TS7005": {
-        "Variable 'photos' implicitly has an 'any[]' type.": 3
+        "Property 'message' does not exist on type '{}'.": 4
       },
       "TS7006": {
         "Parameter 'base64' implicitly has an 'any' type.": 1,
         "Parameter 'block' implicitly has an 'any' type.": 1,
         "Parameter 'bytes' implicitly has an 'any' type.": 1,
-        "Parameter 'candidate' implicitly has an 'any' type.": 1,
         "Parameter 'data' implicitly has an 'any' type.": 1,
         "Parameter 'entry' implicitly has an 'any' type.": 2,
         "Parameter 'error' implicitly has an 'any' type.": 1,
         "Parameter 'mode' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'pair' implicitly has an 'any' type.": 3,
-        "Parameter 'part' implicitly has an 'any' type.": 1,
         "Parameter 'path' implicitly has an 'any' type.": 1,
-        "Parameter 'payload' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 1
+        "Parameter 'payload' implicitly has an 'any' type.": 1
       },
       "TS7031": {
         "Binding element 'cardKey' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'photos' implicitly has type 'any[]' in some locations where its type cannot be determined.": 2
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{ '--whale-fg': string; '--whale-fg-muted': string; '--whale-fg-faint': string; '--whale-bg': string; '--whale-surface': string; '--whale-panel': string; '--whale-hover': string; '--whale-active': string; ... <n> more ...; '--whale-danger': string; }'.": 1
@@ -2691,9 +2678,6 @@
         "Parameter 'name' implicitly has an 'any' type.": 2,
         "Parameter 'resolve' implicitly has an 'any' type.": 1,
         "Parameter 'workerFile' implicitly has an 'any' type.": 1
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{ 'maplibre.js': () => { name: string; setup(build: any): void; }[]; }'.": 1
       }
     },
     "scripts/prestart-ensure.mjs": {

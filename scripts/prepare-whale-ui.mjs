@@ -165,8 +165,9 @@ function standaloneAssetLoaderPlugin() {
   const standaloneAssetLoader = path.join(source, 'genui/client/standalone/asset-loader.ts');
   return {
     name: 'whale-ui-standalone-asset-loader',
+    /** @param {any} build */
     setup(build) {
-      build.onResolve({ filter: /asset-loader(?:\.ts)?$/ }, args => {
+      build.onResolve({ filter: /asset-loader(?:\.ts)?$/ }, /** @param {{ path: string, resolveDir: string }} args */ args => {
         const candidate = args.path.endsWith('.ts') ? args.path : `${args.path}.ts`;
         if (path.resolve(args.resolveDir, candidate) === clientAssetLoader) {
           return { path: standaloneAssetLoader };

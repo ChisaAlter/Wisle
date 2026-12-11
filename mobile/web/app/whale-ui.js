@@ -192,6 +192,7 @@ function loadWhaleUiBundleBase64(name) {
   return task;
 }
 
+/** @param {string} key */
 function getCachedResource(key) {
   if (!whaleUiResourceCache.has(key)) return undefined;
   const value = whaleUiResourceCache.get(key);
@@ -200,6 +201,7 @@ function getCachedResource(key) {
   return value;
 }
 
+/** @param {string} key @param {any} value */
 function setCachedResource(key, value) {
   if (whaleUiResourceCache.has(key)) whaleUiResourceCache.delete(key);
   else if (whaleUiResourceCache.size >= MAX_WHALE_RESOURCE_CACHE) {
@@ -209,6 +211,7 @@ function setCachedResource(key, value) {
   whaleUiResourceCache.set(key, value);
 }
 
+/** @param {unknown} value */
 function safeHttpsImageUrl(value) {
   if (typeof value !== 'string') return '';
   try {
@@ -219,129 +222,231 @@ function safeHttpsImageUrl(value) {
   }
 }
 
+/** @param {string[]} photos @param {unknown} candidate @param {RegExp} rejectPattern */
+function pushFilteredPhoto(photos, candidate, rejectPattern) {
+  const url = safeHttpsImageUrl(candidate);
+  if (url && !photos.includes(url) && !rejectPattern.test(url)) {
+    photos.push(url);
+  }
+}
+
+/** @param {string[]} photos @param {any} media @param {RegExp} rejectPattern */
+function collectWikiMediaPhotos(photos, media, rejectPattern) {
+  for (const item of Array.isArray(media?.items) ? media.items : []) {
+    if (item?.type === 'image') {
+      const firstSource = Array.isArray(item.srcset) ? item.srcset[0] : null;
+      pushFilteredPhoto(photos, firstSource?.src, rejectPattern);
+    }
+    if (photos.length >= 3) break;
+  }
+}
+
+/** @param {Record<string, any>} query */
+async function resolveWikiResource(query) {
+  const title = typeof query.title === 'string' ? query.title.trim() : '';
+  if (!title || title.length > 200) {
+    return { status: 400, body: { error: { message: 'title must contain 1 to 200 characters.' } } };
+  }
+  const article = encodeURIComponent(title.replaceAll(' ', '_'));
+  const [summaryRes, mediaRes] = await Promise.all([
+    fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${article}`),
+    fetch(`https://en.wikipedia.org/api/rest_v1/page/media-list/${article}`),
+  ]);
+  const summary = summaryRes.ok ? await summaryRes.json() : {};
+  const media = mediaRes.ok ? await mediaRes.json() : {};
+  const rejectPattern = /\.(?:svg)(?:\?|$)|(?:flag|logo|coat_of_arms|locator_map)/i;
+  /** @type {string[]} */
+  const photos = [];
+  pushFilteredPhoto(photos, summary?.thumbnail?.source, rejectPattern);
+  collectWikiMediaPhotos(photos, media, rejectPattern);
+  const lat = summary?.coordinates?.lat;
+  const lng = summary?.coordinates?.lon;
+  const coords = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {};
+  return { status: 200, body: { ...coords, photos: photos.slice(0, 3) } };
+}
+
+/** @param {string[]} photos @param {string} term @param {RegExp} rejectPattern */
+async function appendCommonsImages(photos, term, rejectPattern) {
+  const commonsUrl = new URL('https://commons.wikimedia.org/w/api.php');
+  commonsUrl.search = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    formatversion: '2',
+    origin: '*',
+    generator: 'search',
+    gsrsearch: `${term} filetype:bitmap`,
+    gsrnamespace: '6',
+    gsrlimit: '8',
+    prop: 'imageinfo',
+    iiprop: 'url|mime',
+    iiurlwidth: '960',
+  }).toString();
+  const commonsRes = await fetch(commonsUrl.href);
+  if (!commonsRes.ok) return;
+  const commonsData = await commonsRes.json();
+  const files = (Array.isArray(commonsData?.query?.pages) ? commonsData.query.pages : [])
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => (a?.index ?? 0) - (b?.index ?? 0));
+  for (const page of files) {
+    for (const info of Array.isArray(page?.imageinfo) ? page.imageinfo : []) {
+      if (String(info?.mime ?? '').startsWith('image/')) {
+        pushFilteredPhoto(photos, info?.thumburl ?? info?.url, rejectPattern);
+      }
+    }
+  }
+}
+
+/** @param {Record<string, any>} query */
+async function resolveImageSearchResource(query) {
+  const term = typeof query.q === 'string' ? query.q.trim().replace(/\s+/g, ' ') : '';
+  if (term.length < 2 || term.length > 200) {
+    return { status: 400, body: { error: { message: 'q must contain 2 to 200 characters.' } } };
+  }
+  const rejectPattern = /\.(?:svg)(?:\?|$)|(?:flag|logo|coat_of_arms|locator_map|signature)/i;
+  /** @type {string[]} */
+  const photos = [];
+  const wikiUrl = new URL('https://en.wikipedia.org/w/api.php');
+  wikiUrl.search = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    formatversion: '2',
+    origin: '*',
+    generator: 'search',
+    gsrsearch: term,
+    gsrlimit: '6',
+    prop: 'pageimages',
+    piprop: 'thumbnail',
+    pithumbsize: '960',
+  }).toString();
+  const wikiRes = await fetch(wikiUrl.href);
+  if (!wikiRes.ok) throw new Error(`Resource service returned ${wikiRes.status}.`);
+  const wikiData = await wikiRes.json();
+  const pages = (Array.isArray(wikiData?.query?.pages) ? wikiData.query.pages : [])
+    .sort((/** @type {any} */ a, /** @type {any} */ b) => (a?.index ?? 0) - (b?.index ?? 0));
+  const words = term.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  for (const page of pages) {
+    if (words.some((/** @type {string} */ word) => String(page?.title ?? '').toLocaleLowerCase().includes(word))) {
+      pushFilteredPhoto(photos, page?.thumbnail?.source, rejectPattern);
+    }
+  }
+  if (photos.length < 4) await appendCommonsImages(photos, term, rejectPattern);
+  return { status: 200, body: { images: photos.slice(0, 4) } };
+}
+
+/** @param {Record<string, any>} query */
+async function resolveStreetRouteResource(query) {
+  const source = typeof query.coords === 'string' ? query.coords : '';
+  const points = source.split(';').map((pair) => pair.split(',').map((part) => (part.trim() === '' ? NaN : Number(part))));
+  const invalid = points.length < 2 || points.length > 25
+    || points.some((pair) => pair.length !== 2 || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1])
+      || Math.abs(pair[0]) > 180 || Math.abs(pair[1]) > 90);
+  if (invalid) {
+    return { status: 400, body: { error: { message: 'coords must contain 2 to 25 finite longitude,latitude pairs.' } } };
+  }
+  const coordinates = points.map((pair) => pair.join(',')).join(';');
+  const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false`);
+  const data = res.ok ? await res.json() : {};
+  const route = data?.routes?.[0]?.geometry?.coordinates;
+  if (!Array.isArray(route) || route.length < 2) throw new Error('No street route was returned.');
+  return { status: 200, body: { points: route.map(([lng, lat]) => [lat, lng]) } };
+}
+
 async function resolveWhaleUiResource(path, query = {}) {
   const key = JSON.stringify([path, query]);
   const cached = getCachedResource(key);
   if (cached !== undefined) return cached;
   try {
-    if (path === '/api/wiki') {
-      const title = typeof query.title === 'string' ? query.title.trim() : '';
-      if (!title || title.length > 200) return { status: 400, body: { error: { message: 'title must contain 1 to 200 characters.' } } };
-      const article = encodeURIComponent(title.replaceAll(' ', '_'));
-      const [summaryRes, mediaRes] = await Promise.all([
-        fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${article}`),
-        fetch(`https://en.wikipedia.org/api/rest_v1/page/media-list/${article}`),
-      ]);
-      const summary = summaryRes.ok ? await summaryRes.json() : {};
-      const media = mediaRes.ok ? await mediaRes.json() : {};
-      const photos = [];
-      const addPhoto = (candidate) => {
-        const url = safeHttpsImageUrl(candidate);
-        if (url && !photos.includes(url) && !/\.(?:svg)(?:\?|$)|(?:flag|logo|coat_of_arms|locator_map)/i.test(url)) {
-          photos.push(url);
-        }
-      };
-      addPhoto(summary?.thumbnail?.source);
-      for (const item of Array.isArray(media?.items) ? media.items : []) {
-        if (item?.type === 'image') {
-          for (const source of (item.srcset ?? []).slice(0, 1)) addPhoto(source?.src);
-        }
-        if (photos.length >= 3) break;
-      }
-      const lat = summary?.coordinates?.lat;
-      const lng = summary?.coordinates?.lon;
-      const body = { ...(Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : {}), photos: photos.slice(0, 3) };
-      const result = { status: 200, body };
-      setCachedResource(key, result);
-      return result;
-    }
-    if (path === '/api/image-search') {
-      const term = typeof query.q === 'string' ? query.q.trim().replace(/\s+/g, ' ') : '';
-      if (term.length < 2 || term.length > 200) return { status: 400, body: { error: { message: 'q must contain 2 to 200 characters.' } } };
-      const photos = [];
-      const addPhoto = (candidate) => {
-        const src = safeHttpsImageUrl(candidate);
-        if (src && !photos.includes(src) && !/\.(?:svg)(?:\?|$)|(?:flag|logo|coat_of_arms|locator_map|signature)/i.test(src)) {
-          photos.push(src);
-        }
-      };
-      const wikiUrl = new URL('https://en.wikipedia.org/w/api.php');
-      wikiUrl.search = new URLSearchParams({
-        action: 'query',
-        format: 'json',
-        formatversion: '2',
-        origin: '*',
-        generator: 'search',
-        gsrsearch: term,
-        gsrlimit: '6',
-        prop: 'pageimages',
-        piprop: 'thumbnail',
-        pithumbsize: '960',
-      }).toString();
-      const wikiRes = await fetch(wikiUrl.href);
-      if (!wikiRes.ok) throw new Error(`Resource service returned ${wikiRes.status}.`);
-      const wikiData = await wikiRes.json();
-      const pages = (Array.isArray(wikiData?.query?.pages) ? wikiData.query.pages : [])
-        .sort((a, b) => (a?.index ?? 0) - (b?.index ?? 0));
-      const words = term.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-      for (const page of pages) {
-        if (words.some((word) => String(page?.title ?? '').toLocaleLowerCase().includes(word))) {
-          addPhoto(page?.thumbnail?.source);
-        }
-      }
-      if (photos.length < 4) {
-        const commonsUrl = new URL('https://commons.wikimedia.org/w/api.php');
-        commonsUrl.search = new URLSearchParams({
-          action: 'query',
-          format: 'json',
-          formatversion: '2',
-          origin: '*',
-          generator: 'search',
-          gsrsearch: `${term} filetype:bitmap`,
-          gsrnamespace: '6',
-          gsrlimit: '8',
-          prop: 'imageinfo',
-          iiprop: 'url|mime',
-          iiurlwidth: '960',
-        }).toString();
-        const commonsRes = await fetch(commonsUrl.href);
-        if (commonsRes.ok) {
-          const commonsData = await commonsRes.json();
-          const files = (Array.isArray(commonsData?.query?.pages) ? commonsData.query.pages : [])
-            .sort((a, b) => (a?.index ?? 0) - (b?.index ?? 0));
-          for (const page of files) {
-            for (const info of Array.isArray(page?.imageinfo) ? page.imageinfo : []) {
-              if (String(info?.mime ?? '').startsWith('image/')) {
-                addPhoto(info?.thumburl ?? info?.url);
-              }
-            }
-          }
-        }
-      }
-      const result = { status: 200, body: { images: photos.slice(0, 4) } };
-      setCachedResource(key, result);
-      return result;
-    }
-    if (path === '/api/street-route') {
-      const source = typeof query.coords === 'string' ? query.coords : '';
-      const points = source.split(';').map((pair) => pair.split(',').map((part) => (part.trim() === '' ? NaN : Number(part))));
-      if (points.length < 2 || points.length > 25
-        || points.some((pair) => pair.length !== 2 || !Number.isFinite(pair[0]) || !Number.isFinite(pair[1])
-          || Math.abs(pair[0]) > 180 || Math.abs(pair[1]) > 90)) {
-        return { status: 400, body: { error: { message: 'coords must contain 2 to 25 finite longitude,latitude pairs.' } } };
-      }
-      const coordinates = points.map((pair) => pair.join(',')).join(';');
-      const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=false`);
-      const data = res.ok ? await res.json() : {};
-      const route = data?.routes?.[0]?.geometry?.coordinates;
-      if (!Array.isArray(route) || route.length < 2) throw new Error('No street route was returned.');
-      const result = { status: 200, body: { points: route.map(([lng, lat]) => [lat, lng]) } };
-      setCachedResource(key, result);
-      return result;
-    }
-    return { status: 404, body: { error: { message: 'Unknown resource path.' } } };
+    let result;
+    if (path === '/api/wiki') result = await resolveWikiResource(query);
+    else if (path === '/api/image-search') result = await resolveImageSearchResource(query);
+    else if (path === '/api/street-route') result = await resolveStreetRouteResource(query);
+    else return { status: 404, body: { error: { message: 'Unknown resource path.' } } };
+    if (result.status === 200) setCachedResource(key, result);
+    return result;
   } catch (error) {
     return { status: 502, body: { error: { message: error?.message || 'Resource unavailable.' } } };
+  }
+}
+
+/** @param {string} filename */
+function isSafeDownloadFilename(filename) {
+  return filename !== '' && filename.length <= 240
+    && !/[<>:"/\\|?*\u0000-\u001f\u007f]/u.test(filename)
+    && filename !== '.' && filename !== '..' && !/[. ]$/u.test(filename);
+}
+
+/** @param {string} content @returns {{ ok: true, payload: BlobPart } | { ok: false, error: string }} */
+function decodeDownloadPayload(content) {
+  if (!content.startsWith('data:')) return { ok: true, payload: content };
+  const comma = content.indexOf(',');
+  if (comma < 0) return { ok: false, error: 'The download data URL is invalid.' };
+  const header = content.slice(0, comma);
+  const rawPayload = content.slice(comma + 1);
+  const payload = /;base64$/u.test(header)
+    ? Uint8Array.from(atob(rawPayload), (character) => character.charCodeAt(0))
+    : decodeURIComponent(rawPayload);
+  return { ok: true, payload };
+}
+
+/** @param {Record<string, any>} data */
+function handleWhaleUiDownloadAction(data) {
+  try {
+    const filename = typeof data.filename === 'string' ? data.filename : '';
+    if (!isSafeDownloadFilename(filename)) return { ok: false, error: 'The download filename is invalid.' };
+    const mime = typeof data.mime === 'string' ? data.mime : '';
+    if (!/^[\w.+-]+\/[\w.+-]+(?:;[\w=.+ -]+)*$/u.test(mime)) {
+      return { ok: false, error: 'The download media type is invalid.' };
+    }
+    const decoded = decodeDownloadPayload(typeof data.content === 'string' ? data.content : '');
+    if (!decoded.ok) return decoded;
+    const blob = new Blob([decoded.payload], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    try {
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    setToast(`已下载 ${filename}`, { tone: 'success' });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error?.message || '下载失败' };
+  }
+}
+
+/** @param {Record<string, any>} data */
+function formatAssistantActionText(data) {
+  const parts = [];
+  const base = String(data.message || '').trim();
+  if (base) parts.push(base);
+  if (data.formState !== undefined && data.formState !== null) {
+    const serialized = JSON.stringify(data.formState);
+    if (serialized && serialized !== '{}') parts.push(`Whale UI form state:\n${serialized}`);
+  }
+  if (data.context !== undefined && data.context !== null && data.context !== '') {
+    const serialized = typeof data.context === 'string' ? data.context : JSON.stringify(data.context);
+    if (serialized && serialized !== '{}') parts.push(`Whale UI context:\n${serialized}`);
+  }
+  return parts.join('\n\n');
+}
+
+/** @param {Record<string, any>} data */
+async function handleWhaleUiAssistantAction(data) {
+  const text = formatAssistantActionText(data);
+  if (!text) return { ok: false, error: '消息内容为空' };
+  if (!state.sessionId || currentReadOnlyReason() || composerOffline()) {
+    return { ok: false, error: '当前会话不可发送消息' };
+  }
+  try {
+    draft.value = text;
+    renderComposer();
+    await sendPrompt();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error?.message || '发送失败' };
   }
 }
 
@@ -363,77 +468,8 @@ async function handleWhaleUiAction(data) {
       return { ok: false, error: error?.message || '链接无效' };
     }
   }
-  if (action === 'download') {
-    try {
-      const filename = typeof data.filename === 'string' ? data.filename : '';
-      if (filename === '' || filename.length > 240 || /[<>:"/\\|?*\u0000-\u001f\u007f]/u.test(filename)
-        || filename === '.' || filename === '..' || /[. ]$/u.test(filename)) {
-        return { ok: false, error: 'The download filename is invalid.' };
-      }
-      const mime = typeof data.mime === 'string' ? data.mime : '';
-      if (!/^[\w.+-]+\/[\w.+-]+(?:;[\w=.+ -]+)*$/u.test(mime)) {
-        return { ok: false, error: 'The download media type is invalid.' };
-      }
-      const content = typeof data.content === 'string' ? data.content : '';
-      /** @type {BlobPart} */
-      let payloadData = content;
-      if (content.startsWith('data:')) {
-        const comma = content.indexOf(',');
-        if (comma < 0) return { ok: false, error: 'The download data URL is invalid.' };
-        const header = content.slice(0, comma);
-        const rawPayload = content.slice(comma + 1);
-        payloadData = /;base64$/u.test(header)
-          ? Uint8Array.from(atob(rawPayload), (character) => character.charCodeAt(0))
-          : decodeURIComponent(rawPayload);
-      }
-      const blob = new Blob([payloadData], { type: mime });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      document.body.append(link);
-      try {
-        link.click();
-      } finally {
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
-      setToast(`已下载 ${filename}`, { tone: 'success' });
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: error?.message || '下载失败' };
-    }
-  }
-  if (action === 'assistant') {
-    const base = String(data.message || '').trim();
-    const parts = [];
-    if (base) parts.push(base);
-    if (data.formState !== undefined && data.formState !== null) {
-      const serialized = JSON.stringify(data.formState);
-      if (serialized && serialized !== '{}') {
-        parts.push(`Whale UI form state:\n${serialized}`);
-      }
-    }
-    if (data.context !== undefined && data.context !== null && data.context !== '') {
-      const serialized = typeof data.context === 'string' ? data.context : JSON.stringify(data.context);
-      if (serialized && serialized !== '{}') {
-        parts.push(`Whale UI context:\n${serialized}`);
-      }
-    }
-    const text = parts.join('\n\n');
-    if (!text) return { ok: false, error: '消息内容为空' };
-    if (!state.sessionId || currentReadOnlyReason() || composerOffline()) {
-      return { ok: false, error: '当前会话不可发送消息' };
-    }
-    try {
-      draft.value = text;
-      renderComposer();
-      await sendPrompt();
-      return { ok: true };
-    } catch (error) {
-      return { ok: false, error: error?.message || '发送失败' };
-    }
-  }
+  if (action === 'download') return handleWhaleUiDownloadAction(data);
+  if (action === 'assistant') return handleWhaleUiAssistantAction(data);
   return { ok: false, error: `Unsupported action: ${String(action)}` };
 }
 

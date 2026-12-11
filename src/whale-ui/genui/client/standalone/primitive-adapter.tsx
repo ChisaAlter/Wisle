@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import css from './PrimitiveAdapter.module.css'
 import { t } from '../i18n/index.ts'
 import { useGenuiComponentState } from '../component-state.tsx'
@@ -32,10 +32,13 @@ export interface JsonTreeLabels {
 /** 在独立页面显示可复制的代码内容。 */
 export function CodeBlock({ code, lang, copyLabel, copiedLabel }: { code: string; lang?: string; copyLabel?: string; copiedLabel?: string }): ReactNode {
   const [copied, setCopied] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => { if (timerRef.current !== undefined) clearTimeout(timerRef.current) }, [])
   const copy = async (): Promise<void> => {
     if (!await writeClipboard(code)) return
     setCopied(true)
-    window.setTimeout(() => setCopied(false), 1200)
+    if (timerRef.current !== undefined) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => { timerRef.current = undefined; setCopied(false) }, 1200)
   }
   return <div className={css.block}><div className={css.toolbar}><span>{lang ?? t('label.code')}</span><button className={css.button} type="button" onClick={() => void copy()}>{copied ? copiedLabel ?? t('label.copied') : copyLabel ?? t('label.copy')}</button></div><pre className={css.code}><code>{code}</code></pre></div>
 }
@@ -55,11 +58,14 @@ function formatDiffText(diff: { oldText?: string | null; newText?: string }): st
 function DiffItem({ diff, labels }: { diff: { path: string; oldText?: string | null; newText?: string }; labels?: DiffBlockLabels }): ReactNode {
   const [wrapped, setWrapped] = useState(true)
   const [copied, setCopied] = useState(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => { if (timerRef.current !== undefined) clearTimeout(timerRef.current) }, [])
   const text = formatDiffText(diff)
   const copy = async (): Promise<void> => {
     if (!await writeClipboard(text)) return
     setCopied(true)
-    setTimeout(() => setCopied(false), 1200)
+    if (timerRef.current !== undefined) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => { timerRef.current = undefined; setCopied(false) }, 1200)
   }
   return (
     <section className={css.block}>
@@ -102,12 +108,15 @@ export function DiffBlock({ diffs, labels }: { diffs: Array<{ path: string; oldT
 export function JsonTree({ data, label, copyable, labels }: { data: object | unknown[]; label?: string; copyable?: boolean; labels?: JsonTreeLabels }): ReactNode {
   const [expanded, setExpanded] = useGenuiComponentState('jsonExpanded', true)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle')
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => { if (timerRef.current !== undefined) clearTimeout(timerRef.current) }, [])
   const json = JSON.stringify(data, null, 2)
   /** 复制当前 JSON 内容并更新按钮反馈。 */
   const copy = async (): Promise<void> => {
     const ok = await writeClipboard(json)
     setCopyStatus(ok ? 'copied' : 'failed')
-    setTimeout(() => setCopyStatus('idle'), 1200)
+    if (timerRef.current !== undefined) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => { timerRef.current = undefined; setCopyStatus('idle') }, 1200)
   }
   const toggleLabel = expanded
     ? (labels?.collapseNode ?? t('label.collapseNode'))

@@ -1010,3 +1010,176 @@ test('GenuiBlock.tsx contains no raw NUL (0x00) bytes', () => {
   const bytes = readFileSync(new URL('../genui/client/GenuiBlock.tsx', import.meta.url))
   assert.equal(bytes.includes(0), false, 'GenuiBlock.tsx must use escaped \\0 instead of literal NUL byte')
 })
+
+test('ExportableGenuiBlock handles invalid spec lazily, reports export failure, and renders offline notices', async () => {
+  const local = await loadGenui(`
+    export { ExportableGenuiBlock } from './genui/client/artifact/ExportableGenuiBlock.tsx'
+    export { setGenuiDownloadHandler } from './genui/client/artifact/download.ts'
+    export { setLocale } from './genui/client/i18n/runtime.ts'
+  `)
+  local.setLocale('en')
+
+  // Invalid spec renders without crashing during mount or menu toggle; error only surfaces on export click.
+  const invalidSpec = { items: [{ type: 'stat', label: 'missing-value' }] }
+  await render(h(local.ExportableGenuiBlock, { spec: invalidSpec }))
+  const trigger = env.container.querySelector('[data-genui-export] button[aria-haspopup="menu"]')
+  assert(trigger)
+  assert.equal(env.container.querySelector('[aria-live="polite"]'), null)
+  await click(trigger)
+  assert(env.container.querySelector('[role="menu"]'))
+  await click(trigger)
+  assert.equal(env.container.querySelector('[role="menu"]'), null)
+  assert.equal(env.container.querySelector('[aria-live="polite"]'), null)
+
+  await click(trigger)
+  const jsonBtn = [...env.container.querySelectorAll('[role="menuitem"]')].find(btn => btn.textContent.includes('GenUI JSON'))
+  assert(jsonBtn)
+  await click(jsonBtn)
+  assert.equal(env.container.querySelector('[aria-live="polite"]')?.textContent, 'Export failed. Try again.')
+
+  // Valid spec with external media, model actions, and map shows all three offline notices when menu opens.
+  await unmount()
+  const richSpec = {
+    items: [
+      { type: 'image', src: 'https://cdn.example/pic.png', alt: 'Pic' },
+      { type: 'button', label: 'Ask model', action: 'ask' },
+      { type: 'map', locations: [{ id: 'a', label: 'A', coordinates: [121, 31] }] },
+    ],
+  }
+  await render(h(local.ExportableGenuiBlock, { spec: richSpec }))
+  await click(env.container.querySelector('[data-genui-export] button[aria-haspopup="menu"]'))
+  const menuText = env.container.querySelector('[role="menu"]')?.textContent ?? ''
+  assert(menuText.includes('External media may not appear when this file is opened offline.'))
+  assert(menuText.includes('Interactive model actions are disabled in offline HTML exports.'))
+  assert(menuText.includes('Online map tiles are unavailable offline; coordinates and routes remain visible.'))
+})
+
+test('standalone writeClipboard falls back to document.execCommand when navigator.clipboard rejects', async () => {
+  const local = await loadGenui(`
+    export { writeClipboard } from './genui/client/standalone/primitive-adapter.tsx'
+  `)
+  const prevClipboard = navigator.clipboard
+  const prevExecCommand = document.execCommand
+  const copied = []
+  let execResult = true
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async () => { throw new Error('NotAllowedError') } },
+  })
+  document.execCommand = cmd => {
+    assert.equal(cmd, 'copy')
+    const textarea = document.querySelector('textarea')
+    assert(textarea)
+    copied.push(textarea.value)
+    return execResult
+  }
+  try {
+    assert.equal(await local.writeClipboard('fallback text'), true)
+    assert.deepEqual(copied, ['fallback text'])
+    assert.equal(document.querySelector('textarea'), null)
+
+    execResult = false
+    assert.equal(await local.writeClipboard('rejected fallback'), false)
+    assert.equal(document.querySelector('textarea'), null)
+  } finally {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: prevClipboard })
+    document.execCommand = prevExecCommand
+  }
+})
+
+test('standalone DiffBlock omits blank old/new prefix lines and wires custom labels', async () => {
+  const local = await loadGenui(`
+    export { DiffBlock } from './genui/client/standalone/primitive-adapter.tsx'
+  `)
+  let copiedText = ''
+  const prevClipboard = navigator.clipboard
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async text => { copiedText = text } },
+  })
+  const labels = {
+    copy: 'CopyDiff',
+    copied: 'DiffCopied',
+    codeLabel: 'Code',
+    wrapLabel: 'DoWrap',
+    unwrapLabel: 'DoUnwrap',
+    collapseAria: 'Collapse',
+    expandAria: n => `Expand ${n}`,
+    collapse: 'Less',
+    expand: n => `More ${n}`,
+    files: n => `Changed: ${n}`,
+  }
+  try {
+    await render(h(local.DiffBlock, {
+      labels,
+      diffs: [
+        { path: 'added.ts', oldText: null, newText: 'lineA' },
+        { path: 'removed.ts', oldText: 'lineB', newText: '' },
+      ],
+    }))
+    assert(env.container.textContent.includes('Changed: 2'))
+    const pres = [...env.container.querySelectorAll('pre')]
+    assert.equal(pres.length, 2)
+    assert.equal(pres[0].textContent, '+ lineA')
+    assert.equal(pres[1].textContent, '- lineB')
+
+    const wrapBtn = [...env.container.querySelectorAll('button')].find(btn => btn.textContent === 'DoUnwrap')
+    assert(wrapBtn)
+    assert.equal(wrapBtn.getAttribute('aria-pressed'), 'true')
+    await click(wrapBtn)
+    assert.equal(wrapBtn.textContent, 'DoWrap')
+    assert.equal(wrapBtn.getAttribute('aria-pressed'), 'false')
+
+    const copyBtn = [...env.container.querySelectorAll('button')].find(btn => btn.textContent === 'CopyDiff')
+    assert(copyBtn)
+    await click(copyBtn)
+    assert.equal(copiedText, '+ lineA')
+    assert.equal(copyBtn.textContent, 'DiffCopied')
+  } finally {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: prevClipboard })
+  }
+})
+
+test('standalone JsonTree wires collapse/expand labels and surfaces copyFailed on clipboard rejection', async () => {
+  const local = await loadGenui(`
+    export { JsonTree } from './genui/client/standalone/primitive-adapter.tsx'
+  `)
+  const prevClipboard = navigator.clipboard
+  const prevExecCommand = document.execCommand
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async () => { throw new Error('blocked') } },
+  })
+  document.execCommand = () => false
+  const labels = {
+    copyValue: 'CopyVal',
+    copyJson: 'CopyPayload',
+    copyPath: 'CopyPath',
+    copyPrettyJson: 'CopyPretty',
+    copyCompactJson: 'CopyCompact',
+    copied: 'DoneCopy',
+    copyFailed: 'CopyOops',
+    collapseNode: 'HideNode',
+    expandNode: 'ShowNode',
+    copyButtonTitle: action => `Action: ${action}`,
+  }
+  try {
+    await render(h(local.JsonTree, { data: { hello: 'world' }, label: 'Payload', copyable: true, labels }))
+    const toggleBtn = env.container.querySelector('button[aria-expanded]')
+    assert(toggleBtn)
+    assert.equal(toggleBtn.textContent, 'HideNode Payload')
+    assert(env.container.querySelector('pre'))
+    await click(toggleBtn)
+    assert.equal(toggleBtn.textContent, 'ShowNode Payload')
+    assert.equal(env.container.querySelector('pre'), null)
+
+    const copyBtn = [...env.container.querySelectorAll('button')].find(btn => btn.textContent === 'CopyPayload')
+    assert(copyBtn)
+    assert.equal(copyBtn.getAttribute('title'), 'Action: CopyPayload')
+    await click(copyBtn)
+    assert.equal(copyBtn.textContent, 'CopyOops')
+  } finally {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: prevClipboard })
+    document.execCommand = prevExecCommand
+  }
+})

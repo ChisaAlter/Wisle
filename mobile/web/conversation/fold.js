@@ -259,7 +259,7 @@ function extractWhaleUi(call, result = call?.result, streaming = false) {
       : (hasSpec ? JSON.stringify(metaUi.spec) : '');
     if (program) {
       return {
-        language: normalizeWhaleUiLanguage(metaUi.language, hasSpec && typeof metaUi.program !== 'string'),
+        language: normalizeWhaleUiLanguage(metaUi.language),
         program,
         title: (typeof metaUi.title === 'string' && metaUi.title.trim()) || deriveWhaleUiTitle(program),
         streaming: false,
@@ -276,7 +276,7 @@ function extractWhaleUi(call, result = call?.result, streaming = false) {
         const program = typeof parsed.program === 'string'
           ? parsed.program
           : (hasSpec ? JSON.stringify(parsed.spec) : '');
-        const language = normalizeWhaleUiLanguage(parsed.language, hasSpec && typeof parsed.program !== 'string');
+        const language = normalizeWhaleUiLanguage(parsed.language);
         const title = (typeof parsed.title === 'string' && parsed.title.trim()) || deriveWhaleUiTitle(program);
         return { language, program, title, streaming: Boolean(streaming) };
       }
@@ -287,7 +287,7 @@ function extractWhaleUi(call, result = call?.result, streaming = false) {
       const partialTitle = extractPartialJsonString(argsRaw, 'title');
       const program = partialProgram ?? partialSpec ?? '';
       return {
-        language: normalizeWhaleUiLanguage(partialLang, partialSpec !== null && partialProgram === null),
+        language: normalizeWhaleUiLanguage(partialLang),
         program,
         title: (partialTitle && partialTitle.trim()) || deriveWhaleUiTitle(program),
         streaming: Boolean(streaming),
@@ -399,7 +399,7 @@ function foldTimelineItem(item, entry, fallbackId) {
         status: item.streaming === true ? 'running' : 'completed',
         detail: null,
         whaleUi: {
-          language: normalizeWhaleUiLanguage(item.language, hasSpec && typeof item.program !== 'string'),
+          language: normalizeWhaleUiLanguage(item.language),
           program,
           title: String(item.title || deriveWhaleUiTitle(program) || ''),
           streaming: item.streaming === true,
