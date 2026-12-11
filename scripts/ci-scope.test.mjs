@@ -242,6 +242,11 @@ test('development CI produces release assets on packaging runs; release has no r
   const uploadSigned = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64')
   assert.equal(uploadSigned.if, "github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'")
   assert.equal(uploadSigned.with['if-no-files-found'], 'error')
+  const refreshIdx = ci.jobs.windows.steps.findIndex(s => s.name === 'Refresh signed release metadata')
+  const uploadChecksumIdx = ci.jobs.windows.steps.findIndex(s => s.with?.name === 'Wisle-windows-x64-checksum')
+  assert.ok(refreshIdx >= 0 && uploadChecksumIdx > refreshIdx, 'Wisle-windows-x64-checksum must upload after signed metadata refresh')
+  assert.equal(ci.jobs.windows.steps[uploadChecksumIdx].if, "needs.scope.outputs.packaging == 'true'")
+  assert.equal(ci.jobs.windows.steps[uploadChecksumIdx].with['if-no-files-found'], 'error')
   assert.ok(release.on.workflow_run.workflows.includes(ci.name))
   assert.deepEqual(release.on.workflow_run.branches, ['main'])
   assert.equal(release.on.pull_request, undefined)
@@ -347,6 +352,7 @@ test('guard helper modules, cursor rules, agent policy files, and knip config st
   for (const file of [
     'knip.json',
     '.cursor/rules/example.mdc',
+    '.githooks/pre-commit',
     'AGENTS.md',
     'CLAUDE.md',
     'GEMINI.md',

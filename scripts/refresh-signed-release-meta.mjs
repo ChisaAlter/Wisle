@@ -14,11 +14,11 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
-const [exePath, blockmapPath, latestPath] = process.argv.slice(2);
+const [exePath, blockmapPath, latestPath, checksumPath] = process.argv.slice(2);
 if (!exePath || !blockmapPath || !latestPath) {
-  console.error('Usage: node scripts/refresh-signed-release-meta.mjs <signed-exe> <blockmap> <latest.yml>');
+  console.error('Usage: node scripts/refresh-signed-release-meta.mjs <signed-exe> <blockmap> <latest.yml> [windows-build-checksum.json]');
   process.exit(1);
 }
 for (const p of [exePath, latestPath]) {
@@ -59,4 +59,8 @@ if (!/^sha512: /m.test(latest) && !/^\s+sha512: /m.test(latest)) {
   process.exit(1);
 }
 writeFileSync(latestPath, latest);
+if (checksumPath) {
+  const sha256 = createHash('sha256').update(exeBuffer).digest('hex');
+  writeFileSync(checksumPath, `${JSON.stringify({ file: basename(exePath), sha256 }, null, 2)}\n`);
+}
 console.log(`Refreshed ${blockmapPath} and ${latestPath} for signed ${exePath} (size ${size}, sha512 ${sha512.slice(0, 16)}...)`);
