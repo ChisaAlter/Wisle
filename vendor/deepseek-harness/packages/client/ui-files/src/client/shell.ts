@@ -32,10 +32,47 @@ export interface ReadFileMediaResult {
   truncated?: boolean
 }
 
-/** writeFile IPC result. */
+/** writeFile and workspace CRUD IPC result. */
 export interface WriteFileResult {
   ok: boolean
+  code?: string
   message?: string
+  path?: string
+}
+
+/** One line match returned by workspace content search. */
+export interface SearchLineMatch {
+  line: number
+  column: number
+  length: number
+  preview: string
+}
+
+/** Grouped content search matches for one workspace-relative file. */
+export interface SearchFileResult {
+  path: string
+  matches: SearchLineMatch[]
+}
+
+/** Options accepted by workspace content search IPC. */
+export interface SearchContentOptions {
+  query: string
+  caseSensitive?: boolean
+  wholeWord?: boolean
+  regex?: boolean
+  searchId?: string
+  maxMatches?: number
+}
+
+/** searchContent IPC result. */
+export interface SearchContentResult {
+  ok: boolean
+  code?: string
+  message?: string
+  results?: SearchFileResult[]
+  totalMatches?: number
+  truncated?: boolean
+  cancelled?: boolean
 }
 
 /** Injected workspace listing callbacks. */
@@ -44,6 +81,12 @@ export interface FilesShellInjected {
   readFile: (cwd: string, relativePath: string) => Promise<ReadFileResult>
   readFileMedia: (cwd: string, relativePath: string) => Promise<ReadFileMediaResult>
   writeFile: (cwd: string, relativePath: string, text: string) => Promise<WriteFileResult>
+  createFile?: ((cwd: string, relativePath: string, text?: string) => Promise<WriteFileResult>) | undefined
+  createDir?: ((cwd: string, relativePath: string) => Promise<WriteFileResult>) | undefined
+  renamePath?: ((cwd: string, oldRelativePath: string, newRelativePath: string) => Promise<WriteFileResult>) | undefined
+  deleteToTrash?: ((cwd: string, relativePath: string) => Promise<WriteFileResult>) | undefined
+  searchContent?: ((cwd: string, options: SearchContentOptions) => Promise<SearchContentResult>) | undefined
+  cancelSearch?: ((searchId: string) => Promise<WriteFileResult>) | undefined
   mentionFile: (sessionId: string, relativePath: string) => void
   appendComposerText?: ((sessionId: string, text: string) => void) | undefined
   listEditors?: (() => Promise<{ id: string, label: string }[]>) | undefined
@@ -63,6 +106,12 @@ interface FilesShell {
   readFile?: (cwd: string, relativePath: string) => Promise<ReadFileResult>
   readFileMedia?: (cwd: string, relativePath: string) => Promise<ReadFileMediaResult>
   writeFile?: (cwd: string, relativePath: string, text: string) => Promise<WriteFileResult>
+  createFile?: (cwd: string, relativePath: string, text?: string) => Promise<WriteFileResult>
+  createDir?: (cwd: string, relativePath: string) => Promise<WriteFileResult>
+  renamePath?: (cwd: string, oldRelativePath: string, newRelativePath: string) => Promise<WriteFileResult>
+  deleteToTrash?: (cwd: string, relativePath: string) => Promise<WriteFileResult>
+  searchContent?: (cwd: string, options: SearchContentOptions) => Promise<SearchContentResult>
+  cancelSearch?: (searchId: string) => Promise<WriteFileResult>
   listEditors?: () => Promise<{ id: string, label: string }[]>
   openInEditor?: (input: {
     editor: string
@@ -91,6 +140,10 @@ function missingWrite(): WriteFileResult {
   return { ok: false, message: 'Workspace listing is unavailable.' }
 }
 
+function missingSearch(): SearchContentResult {
+  return { ok: false, message: 'Workspace search is unavailable.' }
+}
+
 /**
  * Bind desktop listing IPC when `window.shell` is present.
  * @returns injected list/read callbacks; each call no-ops outside the desktop app.
@@ -105,6 +158,14 @@ export function readFilesShell(): Omit<FilesShellInjected, 'mentionFile' | 'appe
     readFile: (cwd, relativePath) => shell?.readFile?.(cwd, relativePath) ?? Promise.resolve(missingRead()),
     readFileMedia: (cwd, relativePath) => shell?.readFileMedia?.(cwd, relativePath) ?? Promise.resolve(missingMedia()),
     writeFile: (cwd, relativePath, text) => shell?.writeFile?.(cwd, relativePath, text) ?? Promise.resolve(missingWrite()),
+    createFile: (cwd, relativePath, text) => shell?.createFile?.(cwd, relativePath, text) ?? Promise.resolve(missingWrite()),
+    createDir: (cwd, relativePath) => shell?.createDir?.(cwd, relativePath) ?? Promise.resolve(missingWrite()),
+    renamePath: (cwd, oldRelativePath, newRelativePath) => (
+      shell?.renamePath?.(cwd, oldRelativePath, newRelativePath) ?? Promise.resolve(missingWrite())
+    ),
+    deleteToTrash: (cwd, relativePath) => shell?.deleteToTrash?.(cwd, relativePath) ?? Promise.resolve(missingWrite()),
+    searchContent: (cwd, options) => shell?.searchContent?.(cwd, options) ?? Promise.resolve(missingSearch()),
+    cancelSearch: (searchId) => shell?.cancelSearch?.(searchId) ?? Promise.resolve({ ok: true }),
     listEditors: () => shell?.listEditors?.() ?? Promise.resolve([]),
     openInEditor: (input) => shell?.openInEditor?.(input) ?? Promise.resolve(missingWrite()),
     showItemInFolder: (cwd, relativePath) => (

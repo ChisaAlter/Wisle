@@ -40,9 +40,10 @@ function createDesktopAccount({ state, dsh }) {
   }
 
   function welcomeClientMetadata() {
+    const { getActiveDesktopLocale } = require('./desktop-locale-state');
     return {
       version: currentVersion(),
-      locale: welcomeLocale?.id ?? 'zh-CN',
+      locale: welcomeLocale?.id ?? getActiveDesktopLocale().id,
       timezoneOffsetSeconds: -new Date().getTimezoneOffset() * 60,
     };
   }
@@ -77,6 +78,7 @@ function createDesktopAccount({ state, dsh }) {
       try {
         const { connectWelcome } = require('./welcome-backend');
         const { resolveDesktopStartupLocale } = require('./desktop-locale');
+        const { readSystemLanguages, setActiveDesktopLocale } = require('./desktop-locale-state');
         welcomeBackend = await connectWelcome(new URL(targetUrl).origin, () => dsh.sessionCookie);
         if (state.quitting) return;
         let localePreference = null;
@@ -92,9 +94,14 @@ function createDesktopAccount({ state, dsh }) {
             localePreference = await welcomeBackend.readLocalePreference();
           }
           if (state.quitting) return;
-          const languages = [];
-          try { languages.push(app.getLocale()); } catch { /* pre-ready */ }
-          welcomeLocale = resolveDesktopStartupLocale(localePreference, languages.length === 0 ? ['zh-CN'] : languages);
+          const languages = readSystemLanguages(app);
+          welcomeLocale = resolveDesktopStartupLocale(localePreference, languages);
+          if (typeof localePreference === 'string' && localePreference.trim() !== '') {
+            let userData;
+            try { userData = app.getPath?.('userData'); } catch { userData = undefined; }
+            const { changed } = setActiveDesktopLocale(welcomeLocale.id, { userData });
+            if (changed) state.onLocaleChanged?.();
+          }
         } catch (error) {
           console.warn('dshd account: startup preferences failed', error);
         }
@@ -108,17 +115,39 @@ function createDesktopAccount({ state, dsh }) {
   }
 
   /**
+   * Read the saved Web UI locale preference from the connected welcome backend,
+   * waiting for any in-flight initialization or connecting lazily if needed.
+   * @param {string} [origin]
+   * @returns {Promise<string | null>}
+   */
+  async function readLocalePreference(origin) {
+    if (initializingDesktopAccount) {
+      await initializingDesktopAccount;
+    }
+    if (welcomeBackend === undefined && typeof origin === 'string' && origin.trim() !== '') {
+      await initializeDesktopAccount(origin);
+    }
+    if (welcomeBackend === undefined || typeof welcomeBackend.readLocalePreference !== 'function') {
+      return null;
+    }
+    const preference = await welcomeBackend.readLocalePreference();
+    return typeof preference === 'string' && preference.trim() !== '' ? preference : null;
+  }
+
+  /**
    * The whenReady phase reads the negotiated locale for the PlatformView
    * session parameter.
-   * @returns {string|undefined}
+   * @returns {string}
    */
   function getWelcomeLocaleId() {
-    return welcomeLocale?.id;
+    const { getActiveDesktopLocale } = require('./desktop-locale-state');
+    return getActiveDesktopLocale().id;
   }
 
   return {
     welcomeClientMetadata,
     initializeDesktopAccount,
+    readLocalePreference,
     getWelcomeLocaleId,
   };
 }

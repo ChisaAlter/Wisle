@@ -222,7 +222,8 @@ test('single-flight concurrent 401 refresh across all 6 consumers issues exactly
       await new Promise((r) => setTimeout(r, 15));
       const proxyBaseUrl = runtime.getState().proxyBaseUrl;
       assert.ok(proxyBaseUrl);
-      const proxyPort = Number(new URL(proxyBaseUrl).port);
+      const proxyUrl = new URL(proxyBaseUrl);
+      const proxyPort = Number(proxyUrl.port);
 
       // Expire the server-side accessToken while client still believes token is un-expired (reactive 401 storm).
       validAccessToken = 'jwt-server-invalidated';
@@ -239,7 +240,7 @@ test('single-flight concurrent 401 refresh across all 6 consumers issues exactly
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ msg: 'after-refresh' }),
         }).then((r) => r.json()),
-        probeUpgrade({ port: proxyPort, path: '/cloud-proxy/sp_1/spaces/sp_1/api/remote.mux' }),
+        probeUpgrade({ port: proxyPort, path: `${proxyUrl.pathname}/sp_1/spaces/sp_1/api/remote.mux` }),
       ]);
       unsub();
 

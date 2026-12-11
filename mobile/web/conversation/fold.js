@@ -1,3 +1,15 @@
+import {
+  applyCompactionEvent,
+  applyToolCallEvent,
+  applyToolResultEvent,
+  createEventFolderWith,
+} from './incremental-fold.js';
+
+const TURN_LIFECYCLE_EVENTS = new Set([
+  'turn/start', 'turn/started', 'turn/end', 'turn/completed', 'turn/interrupt', 'step/start', 'step/end',
+]);
+const COMPACTION_EVENTS = new Set(['compaction/start', 'compaction/end', 'compaction/summary']);
+
 function textFromBlocks(blocks) {
   if (!Array.isArray(blocks)) return '';
   return blocks.map((block) => {
@@ -452,49 +464,62 @@ function appendTurnEndRows(rows, data, eventSeq, turn) {
 }
 
 /**
- * Fold the raw dsh event log (plus ChisaCode projected `item` entries) into
- * flat timeline rows. Row roles: `user`, `assistant`, `reasoning`, `tool`,
- * `error`, `todo`, `changes`, `meta`. Every row carries `turn` (the dsh turn
- * number it belongs to, or null) so {@link groupTurns} can fold a finished
- * turn's process into one disclosure; the last streaming block is marked
- * `running` while its turn is still open.
+ * @param {Map<number, any>} partial
+ * @param {any} partialSeq
+ * @param {any} turn
  */
-function foldEvents(entries) {
+function materializePartialBlocks(partial, partialSeq, turn) {
+  if (!partial.size) return [];
+  const out = [];
+  const blocks = [...partial.entries()].sort((a, b) => a[0] - b[0]).map(([, block]) => block);
+  let text = '';
+  let textId = null;
+  const pushText = () => {
+    if (text === '' || textId === null) return;
+    out.push({ id: textId, role: 'assistant', text, turn, running: false });
+    text = '';
+    textId = null;
+  };
+  for (const block of blocks) {
+    if (block.kind === 'reasoning') {
+      pushText();
+      if (block.text !== '') {
+        out.push({ id: `reasoning-${partialSeq}-${block.index}`, role: 'reasoning', text: block.text, turn, running: false });
+      }
+    } else if (block.kind === 'text') {
+      if (textId === null) textId = `assistant-${partialSeq}`;
+      text += block.text;
+    }
+  }
+  pushText();
+  return out;
+}
+
+/** @param {{ turn?: any, rowOffset?: number }} [options] */
+function createFoldAccumulator({ turn = null, rowOffset = 0 } = {}) {
+  /** @type {any[]} */
   const rows = [];
-  // Streaming assistant blocks of the current step keyed by block index.
+  /** @type {Map<number, any>} */
   let partial = new Map();
+  /** @type {any} */
   let partialSeq = null;
-  let turn = null;
+  let currentTurn = turn;
   let turnOpen = false;
+  /** @type {Map<string, any>} */
   const toolRows = new Map();
 
   const flushPartial = () => {
     if (!partial.size) return;
-    const blocks = [...partial.entries()].sort((a, b) => a[0] - b[0]).map(([, block]) => block);
-    let text = '';
-    let textId = null;
-    const pushText = () => {
-      if (text === '' || textId === null) return;
-      rows.push({ id: textId, role: 'assistant', text, turn, running: false });
-      text = '';
-      textId = null;
-    };
-    for (const block of blocks) {
-      if (block.kind === 'reasoning') {
-        pushText();
-        if (block.text !== '') {
-          rows.push({ id: `reasoning-${partialSeq}-${block.index}`, role: 'reasoning', text: block.text, turn, running: false });
-        }
-      } else if (block.kind === 'text') {
-        if (textId === null) textId = `assistant-${partialSeq}`;
-        text += block.text;
-      }
-    }
-    pushText();
+    const flushed = materializePartialBlocks(partial, partialSeq, currentTurn);
+    for (const row of flushed) rows.push(row);
     partial = new Map();
     partialSeq = null;
   };
 
+  /**
+   * @param {number} index
+   * @param {string} kind
+   */
   const blockAt = (index, kind) => {
     let block = partial.get(index);
     if (!block) {
@@ -506,168 +531,158 @@ function foldEvents(entries) {
     return block;
   };
 
-  for (const entry of entries || []) {
+  /**
+   * @param {any} event
+   * @param {any} data
+   */
+  const stepAssistantChunk = (event, data) => {
+    const chunk = classifyChunk(data);
+    if (partialSeq === null) partialSeq = event.seq;
+    if (chunk.kind === 'start') {
+      blockAt(chunk.index, chunk.blockType === 'reasoning' ? 'reasoning' : chunk.blockType === 'text' ? 'text' : 'other');
+    } else if (chunk.kind === 'text' || chunk.kind === 'reasoning') {
+      blockAt(chunk.index, chunk.kind).text += chunk.text;
+    }
+    return { type: event.type };
+  };
+
+  /**
+   * @param {any} event
+   * @param {any} data
+   */
+  const stepAssistantMessage = (event, data) => {
+    partial = new Map();
+    partialSeq = event.seq;
+    const blocks = Array.isArray(data.message?.content) ? data.message.content : [];
+    blocks.forEach((/** @type {any} */ block, /** @type {number} */ index) => {
+      if (!block || typeof block !== 'object') return;
+      if (block.type === 'reasoning') blockAt(index, 'reasoning').text = String(block.text || '');
+      else if (block.type === 'text' || (block.type === undefined && typeof block.text === 'string')) blockAt(index, 'text').text = String(block.text || '');
+    });
+    flushPartial();
+    return { type: event.type };
+  };
+
+  /**
+   * @param {any} event
+   * @param {any} data
+   */
+  const stepTurnLifecycle = (event, data) => {
+    flushPartial();
+    if (event.type === 'turn/start' || event.type === 'turn/started') {
+      currentTurn = Number.isInteger(data.turn) ? data.turn : (currentTurn === null ? 0 : currentTurn + 1);
+      turnOpen = true;
+      return { type: event.type };
+    }
+    if (event.type === 'turn/end' || event.type === 'turn/completed') {
+      turnOpen = false;
+      for (const row of toolRows.values()) {
+        if ((row.turn === currentTurn || row.turn === null) && row.call.result === null) row.call.interrupted = true;
+      }
+      // A turn that closed in failure paints the desktop's 「本轮运行失败」
+      // row; without it the phone shows a bare user bubble and nothing else.
+      appendTurnEndRows(rows, data, event.seq, currentTurn);
+      return { type: event.type };
+    }
+    if (event.type === 'turn/interrupt') {
+      rows.push({ id: `interrupt-${event.seq}`, role: 'meta', text: '已停止', turn: currentTurn });
+    }
+    return { type: event.type };
+  };
+
+  /**
+   * @param {any} event
+   * @param {any} data
+   */
+  const stepUserMessage = (event, data) => {
+    if (!isVisibleUserMessageSource(data?.source)) return { type: 'noop' };
+    flushPartial();
+    rows.push({ id: String(data.id || event.seq), role: 'user', text: textFromBlocks(data.content), images: imagesFromBlocks(data.content), turn: null });
+    return { type: event.type };
+  };
+
+  /** @param {any} entry */
+  const step = (entry) => {
     const item = entry?.item;
     if (item && typeof item === 'object' && typeof item.type === 'string') {
       flushPartial();
-      rows.push({ ...foldTimelineItem(item, entry, rows.length), turn: null });
-      continue;
+      rows.push({ ...foldTimelineItem(item, entry, rowOffset + rows.length), turn: null });
+      return { type: 'item' };
     }
     const event = entry?.event || entry;
-    if (!event || typeof event.type !== 'string') continue;
+    if (!event || typeof event.type !== 'string') return { type: 'noop' };
     const data = event.data || {};
     // A paged history window can begin in the middle of a turn, before its
     // `turn/start` record. Every turn-scoped event repeats `data.turn`, so
     // use it as the location fallback for grouping and status rendering.
-    if (Number.isInteger(data.turn)) turn = data.turn;
-    if (event.type === 'turn/start' || event.type === 'turn/started') {
-      flushPartial();
-      turn = Number.isInteger(data.turn) ? data.turn : (turn === null ? 0 : turn + 1);
-      turnOpen = true;
-      continue;
+    if (Number.isInteger(data.turn)) currentTurn = data.turn;
+    const t = event.type;
+    if (t === 'assistant/chunk') return stepAssistantChunk(event, data);
+    if (t === 'assistant/message') return stepAssistantMessage(event, data);
+    if (TURN_LIFECYCLE_EVENTS.has(t)) return stepTurnLifecycle(event, data);
+    if (t === 'user/message') return stepUserMessage(event, data);
+    if (t === 'tool/call') { flushPartial(); return applyToolCallEvent(rows, toolRows, event, data, entry, currentTurn); }
+    if (t === 'tool/result') { flushPartial(); return applyToolResultEvent(rows, toolRows, event, data, currentTurn, toolResultOf); }
+    if (COMPACTION_EVENTS.has(t)) { flushPartial(); return applyCompactionEvent(rows, event, currentTurn); }
+    return { type: 'noop' };
+  };
+
+  const materialize = ({ cloneRows = false } = {}) => {
+    const extra = materializePartialBlocks(partial, partialSeq, currentTurn);
+    const out = cloneRows
+      ? rows.map((row) => (row.role === 'tool' && row.call ? { ...row, call: { ...row.call } } : { ...row }))
+      : rows.slice();
+    for (const row of extra) out.push(row);
+    // The streaming tail: only the newest block of an open turn is "running".
+    if (turnOpen && out.length) {
+      const last = out[out.length - 1];
+      if (last.role === 'assistant' || last.role === 'reasoning') {
+        out[out.length - 1] = { ...last, running: true };
+      }
     }
-    if (event.type === 'turn/end' || event.type === 'turn/completed') {
-      flushPartial();
-      turnOpen = false;
+    for (let i = 0; i < out.length; i += 1) {
+      const row = out[i];
+      if (row.role === 'tool' && row.call) {
+        const unsettled = row.call.result === null && !row.call.interrupted;
+        row.running = unsettled && turnOpen;
+        if (row.call.name === 'render_ui' || row.call.result?.meta?.whaleUi) {
+          row.whaleUi = extractWhaleUi(row.call, row.call.result, unsettled);
+        }
+      }
+    }
+    return out;
+  };
+
+  return {
+    rows,
+    toolRows,
+    step,
+    materialize,
+    get turn() { return currentTurn; },
+    get turnOpen() { return turnOpen; },
+    get hasPartial() { return partial.size > 0; },
+    get unsettledToolCount() {
+      let count = 0;
       for (const row of toolRows.values()) {
-        if ((row.turn === turn || row.turn === null) && row.call.result === null) row.call.interrupted = true;
+        if (row.call.result === null && !row.call.interrupted) count += 1;
       }
-      // A turn that closed in failure paints the desktop's 「本轮运行失败」
-      // row; without it the phone shows a bare user bubble and nothing else.
-      appendTurnEndRows(rows, data, event.seq, turn);
-      continue;
-    }
-    if (event.type === 'turn/interrupt') {
-      flushPartial();
-      rows.push({ id: `interrupt-${event.seq}`, role: 'meta', text: '已停止', turn });
-      continue;
-    }
-    if (event.type === 'step/start' || event.type === 'step/end') {
-      flushPartial();
-      continue;
-    }
-    if (event.type === 'user/message') {
-      if (!isVisibleUserMessageSource(data?.source)) continue;
-      flushPartial();
-      rows.push({
-        id: String(data.id || event.seq),
-        role: 'user',
-        text: textFromBlocks(data.content),
-        images: imagesFromBlocks(data.content),
-        turn: null,
-      });
-      continue;
-    }
-    if (event.type === 'assistant/chunk') {
-      const chunk = classifyChunk(data);
-      if (partialSeq === null) partialSeq = event.seq;
-      if (chunk.kind === 'start') {
-        blockAt(chunk.index, chunk.blockType === 'reasoning' ? 'reasoning' : chunk.blockType === 'text' ? 'text' : 'other');
-      } else if (chunk.kind === 'text' || chunk.kind === 'reasoning') {
-        blockAt(chunk.index, chunk.kind).text += chunk.text;
-      }
-      continue;
-    }
-    if (event.type === 'assistant/message') {
-      partial = new Map();
-      partialSeq = event.seq;
-      const blocks = Array.isArray(data.message?.content) ? data.message.content : [];
-      blocks.forEach((block, index) => {
-        if (!block || typeof block !== 'object') return;
-        if (block.type === 'reasoning') blockAt(index, 'reasoning').text = String(block.text || '');
-        else if (block.type === 'text' || (block.type === undefined && typeof block.text === 'string')) blockAt(index, 'text').text = String(block.text || '');
-      });
-      flushPartial();
-      continue;
-    }
-    if (event.type === 'tool/call') {
-      flushPartial();
-      const callId = String(data.callId || event.seq);
-      const nextArgsRaw = typeof data.arguments === 'string'
-        ? data.arguments
-        : (data.arguments == null ? '' : JSON.stringify(data.arguments));
-      const existing = toolRows.get(callId);
-      if (existing) {
-        if (typeof data.argumentsDelta === 'string') existing.call.argsRaw += data.argumentsDelta;
-        else if (nextArgsRaw) existing.call.argsRaw = nextArgsRaw;
-        if (data.name) {
-          existing.call.name = String(data.name);
-          existing.text = existing.call.name;
-        }
-        continue;
-      }
-      const call = {
-        callId,
-        name: String(data.name || ''),
-        argsRaw: typeof data.argumentsDelta === 'string' ? data.argumentsDelta : nextArgsRaw,
-        result: null,
-        interrupted: false,
-        time: event.time,
-      };
-      const row = {
-        id: callId,
-        role: 'tool',
-        text: call.name,
-        card: entry.view?.view?.card || call.name || 'tool',
-        detail: null,
-        call,
-        turn,
-      };
-      toolRows.set(callId, row);
-      rows.push(row);
-      continue;
-    }
-    if (event.type === 'tool/result') {
-      flushPartial();
-      const callId = String(data.message?.source?.callId || data.callId || '');
-      const row = toolRows.get(callId);
-      const result = toolResultOf(data);
-      if (row) {
-        row.call.result = result;
-        row.call.resultTime = event.time;
-        if (!row.call.name && data.message?.source?.name) {
-          row.call.name = String(data.message.source.name);
-          row.text = row.call.name;
-        }
-      } else if (callId) {
-        // Result whose call scrolled out of the loaded window: still a row.
-        const name = String(data.message?.source?.name || (result.meta?.whaleUi ? 'render_ui' : ''));
-        const call = { callId, name, argsRaw: '', result, interrupted: false };
-        const orphan = { id: callId, role: 'tool', text: call.name, card: call.name || 'tool', detail: null, call, turn };
-        toolRows.set(callId, orphan);
-        rows.push(orphan);
-      }
-      continue;
-    }
-    if (event.type === 'compaction/start') {
-      flushPartial();
-      rows.push({ id: `compaction-${event.seq}`, role: 'meta', text: '正在压缩上下文…', turn });
-      continue;
-    }
-    if (event.type === 'compaction/end' || event.type === 'compaction/summary') {
-      flushPartial();
-      const last = rows[rows.length - 1];
-      if (last?.role === 'meta' && last.text === '正在压缩上下文…') last.text = '上下文已压缩';
-      else if (event.type === 'compaction/end') rows.push({ id: `compaction-${event.seq}`, role: 'meta', text: '上下文已压缩', turn });
-      continue;
-    }
-  }
-  flushPartial();
-  // The streaming tail: only the newest block of an open turn is "running".
-  if (turnOpen && rows.length) {
-    const last = rows[rows.length - 1];
-    if (last.role === 'assistant' || last.role === 'reasoning') last.running = true;
-  }
-  for (const row of rows) {
-    if (row.role === 'tool' && row.call) {
-      const unsettled = row.call.result === null && !row.call.interrupted;
-      row.running = unsettled && turnOpen;
-      if (row.call.name === 'render_ui' || row.call.result?.meta?.whaleUi) {
-        row.whaleUi = extractWhaleUi(row.call, row.call.result, unsettled);
-      }
-    }
-  }
-  return rows;
+      return count;
+    },
+  };
+}
+
+/**
+ * Fold the raw dsh event log (plus ChisaCode projected `item` entries) into
+ * flat timeline rows. Row roles: `user`, `assistant`, `reasoning`, `tool`,
+ * `error`, `todo`, `changes`, `meta`. Every row carries `turn` (the dsh turn
+ * number it belongs to, or null) so {@link groupTurns} can fold a finished
+ * turn's process into one disclosure; the last streaming block is marked
+ * `running` while its turn is still open.
+ */
+function foldEvents(entries) {
+  const acc = createFoldAccumulator();
+  for (const entry of entries || []) acc.step(entry);
+  return acc.materialize();
 }
 
 /** Row kinds that make up a turn's process (everything but its final answer). */
@@ -687,6 +702,8 @@ function isWhaleUiProcessRow(row) {
  *
  * Output entries are either the original rows or
  * `{ role: 'turn-process', id, rows, toolCalls, messages, subagents, running }`.
+ * @param {any[]} rows
+ * @param {{ running?: boolean | null }} [options]
  */
 function groupTurns(rows, { running = null } = {}) {
   const out = [];
@@ -758,4 +775,8 @@ function groupTurns(rows, { running = null } = {}) {
   return out;
 }
 
-export { foldEvents, groupTurns, toolDetailView };
+function createEventFolder() {
+  return createEventFolderWith({ createFoldAccumulator, groupTurns, isVisibleUserMessageSource });
+}
+
+export { createEventFolder, foldEvents, groupTurns, toolDetailView };
