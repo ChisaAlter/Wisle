@@ -2,7 +2,7 @@
 
 const path = require('node:path');
 const { isHttpOrHttpsUrl, isLoopbackHttpUrl, isPackagedRendererFileUrl } = require('./local-url');
-const { onThemeChange } = require('./window-registry');
+const { onThemeChange, onLocaleChange } = require('./window-registry');
 
 const TOPBAR_HEIGHT = 38;
 const MAGPIE_PARTITION = 'persist:magpie';
@@ -19,17 +19,24 @@ let activeMeta = {};
 let activeOnClose = null;
 /** @type {(() => void) | null} */
 let unsubscribeTheme = null;
+/** @type {(() => void) | null} */
+let unsubscribeLocale = null;
 
 function clearThemeSubscription() {
   if (unsubscribeTheme) {
     unsubscribeTheme();
     unsubscribeTheme = null;
   }
+  if (unsubscribeLocale) {
+    unsubscribeLocale();
+    unsubscribeLocale = null;
+  }
 }
 
 function bindThemeSubscription() {
   clearThemeSubscription();
   unsubscribeTheme = onThemeChange(syncMagpieTheme);
+  unsubscribeLocale = onLocaleChange(syncMagpieLocale);
 }
 
 /**

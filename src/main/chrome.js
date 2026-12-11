@@ -13,6 +13,7 @@ const {
   getHarnessView,
   getHarnessWebContents,
   emitThemeChange,
+  emitLocaleChange,
 } = require('./window-registry');
 const { enableNativeWindowMotion, hasNativeWindowMotion, isNativeWindowMaximized, toggleNativeMaximize } = require('./native-window-motion');
 const {
@@ -494,8 +495,7 @@ function applyAppTheme() {
  */
 function applyAppLocale(explicitLocale) {
   const locale = normalizeLocale(explicitLocale !== undefined ? explicitLocale : loadConfig().locale);
-  const { getHarnessWebContents } = require('./window');
-  require('./magpie-window').syncMagpieLocale?.(locale);
+  emitLocaleChange(locale);
   for (const win of BrowserWindow.getAllWindows()) {
     if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) continue;
     const harnessWc = getHarnessWebContents(win);
