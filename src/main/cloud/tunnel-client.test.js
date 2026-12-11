@@ -562,13 +562,25 @@ test('tunnel client backs off on 4008 SESSION_REPLACED, enforces hello_ack/liven
       assert.equal(client.getState().tunnelError, '');
       assert.equal(client.getState().tunnelReconnectAttempt, 0);
 
+      /**
+       * Poll a condition instead of relying on tight fixed sleeps that flake on loaded Windows runners.
+       * @param {() => boolean} predicate
+       * @param {number} [timeoutMs]
+       */
+      const waitUntil = async (predicate, timeoutMs = 2000) => {
+        const deadline = Date.now() + timeoutMs;
+        while (!predicate() && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+      };
+
       // 1) 4008 SESSION_REPLACED must NOT become terminal; it enters reconnecting backoff and recovers.
       sockets[0].close(4008, 'session replaced');
       assert.equal(client.getState().tunnelState, 'reconnecting');
       assert.equal(client.getState().tunnelError, 'session-replaced');
       assert.equal(client.getState().tunnelReconnectAttempt, 1);
       assert.equal(client.getState().terminalState, null);
-      await new Promise((r) => setTimeout(r, 50));
+      await waitUntil(() => sockets.length >= 2);
       assert.equal(sockets.length, 2, '4008 SESSION_REPLACED must auto-reconnect after backoff');
       sockets[1].openNow();
       sockets[1].receiveFromServer({ type: 'device.hello_ack' });
@@ -576,14 +588,14 @@ test('tunnel client backs off on 4008 SESSION_REPLACED, enforces hello_ack/liven
       assert.equal(client.getState().tunnelReconnectAttempt, 0);
 
       // 2) Liveness watchdog sends ping after idle threshold; pong keeps socket alive; missing pong terminates & reconnects.
-      await new Promise((r) => setTimeout(r, 55));
+      await waitUntil(() => sockets[1].pingCount >= 1);
       assert.ok(sockets[1].pingCount >= 1, 'liveness watchdog should send WS ping after idle threshold');
       sockets[1].pongFromServer();
       assert.equal(sockets[1].terminated, false);
       assert.equal(client.getState().tunnelState, 'connected');
 
       // Now let pong time out -> socket terminated and reconnect scheduled.
-      await new Promise((r) => setTimeout(r, 110));
+      await waitUntil(() => sockets[1].terminated && sockets.length >= 3);
       assert.equal(sockets[1].terminated, true, 'missed pong must terminate half-open socket');
       assert.ok(sockets.length >= 3, 'liveness pong timeout must trigger reconnect');
       const liveSock = sockets[sockets.length - 1];
@@ -591,7 +603,7 @@ test('tunnel client backs off on 4008 SESSION_REPLACED, enforces hello_ack/liven
       // 3) device.hello_ack handshake timeout terminates stalled handshake and reconnects.
       liveSock.openNow();
       // Do NOT send hello_ack; wait for helloAckTimeoutMs (35ms) + backoff (15-20ms).
-      await new Promise((r) => setTimeout(r, 85));
+      await waitUntil(() => liveSock.terminated && sockets.length >= 4);
       assert.equal(liveSock.terminated, true, 'stalled device.hello handshake must terminate');
       assert.ok(sockets.length >= 4, 'hello_ack timeout must schedule reconnect');
 
@@ -618,7 +630,7 @@ test('tunnel client backs off on 4008 SESSION_REPLACED, enforces hello_ack/liven
         DEVICE_STATES.ACTIVE,
         'single raw 4001 must not immediately persist broken state',
       );
-      await new Promise((r) => setTimeout(r, 40));
+      await waitUntil(() => sockets[sockets.length - 1] !== postForceSock);
       const retry4001Sock = sockets[sockets.length - 1];
       assert.notEqual(retry4001Sock, postForceSock);
       retry4001Sock.openNow();
@@ -631,7 +643,7 @@ test('tunnel client backs off on 4008 SESSION_REPLACED, enforces hello_ack/liven
         deviceStore.getDeviceState({ serverOrigin: 'https://cloud.wisle.example', spaceId: 'sp_1', currentUserId: 'user_1' }).state,
         DEVICE_STATES.ACTIVE,
       );
-      await new Promise((r) => setTimeout(r, 40));
+      await waitUntil(() => sockets[sockets.length - 1] !== retry4001Sock);
       const second4004Sock = sockets[sockets.length - 1];
       second4004Sock.close(4004, 'device not found #2');
       assert.equal(
