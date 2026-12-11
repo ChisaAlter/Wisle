@@ -30,7 +30,7 @@ function collectGeneratedArtifactWatchPaths() {
 
 const generatedWatch = collectGeneratedArtifactWatchPaths()
 
-/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, tools: boolean, motion: boolean }} CiScope */
+/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, remote: boolean, tools: boolean, motion: boolean }} CiScope */
 /** @typedef {keyof CiScope} ScopeKey */
 /** @typedef {Map<string, ReadonlySet<string> | readonly string[]> | Record<string, ReadonlySet<string> | readonly string[]>} HarnessConsumerMap */
 /** @typedef {{ manual?: boolean, rootDir?: string, harnessConsumers?: HarnessConsumerMap | null }} SelectChecksOptions */
@@ -194,6 +194,15 @@ function isDshWhalePath(path) {
 }
 
 /** @param {string} path */
+function isRemotePath(path) {
+  return path.startsWith('vendor/chisacode-remote/') ||
+    path.startsWith('mobile/web/') ||
+    /^src\/main\/(?:dshd-|dsh-remote|mobile-web|remote-)/.test(path) ||
+    /^src\/shared\/(?:dshd-|lan\.)/.test(path) ||
+    /^scripts\/(?:prepare-dshd-remote|bundle-chisacode-mobile-client|link-chisacode-deps|test-remote-ci|lib\/dshd-remote-runtime)/.test(path)
+}
+
+/** @param {string} path */
 function isAgentPolicyPath(path) {
   return path === 'AGENTS.md' ||
     path === 'CLAUDE.md' ||
@@ -284,6 +293,7 @@ function classifyTestPath(path, scope, leafHarnessPackages, getHarnessConsumers)
   }
   if (isVendorPluginPath(path)) scope.vendor_plugins = true
   if (isDshWhalePath(path)) scope.whale_web = true
+  if (isRemotePath(path)) scope.remote = true
 }
 
 /** @param {string} path */
@@ -325,6 +335,7 @@ const SCOPE_RULES = [
     test: (path) => isDshWhalePath(path) ||
       /^scripts\/(?:build-dsh-whale-client|run-whale-big-fish-qa)\.mjs$/.test(path),
   },
+  { scopes: ['remote'], test: isRemotePath },
   { scopes: ['tools'], test: isGeneratedWatchPath },
   { scopes: ['motion'], test: isMotionPath },
 ]
@@ -359,6 +370,7 @@ function analyzePaths(paths, { manual = false, rootDir, harnessConsumers } = {})
     harness_full: manual,
     vendor_plugins: manual,
     whale_web: manual,
+    remote: manual,
     tools: manual,
     motion: manual,
   }
@@ -441,6 +453,7 @@ export function applyEventScope(scope, { release = false, mainPush = false } = {
     result.harness = true
     result.harness_full = true
     result.whale_web = true
+    result.remote = true
     result.motion = true
   }
   return result
