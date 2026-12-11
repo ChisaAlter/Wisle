@@ -1,6 +1,7 @@
 'use strict';
 
-const { renameWithRetrySync } = require('../shared/fs-safe');
+const { randomBytes } = require('node:crypto');
+const { atomicWriteFileSync, renameWithRetrySync } = require('../shared/fs-safe');
 
 /**
  * Plugin forensics, disable/enable/remove and recovery operations extracted
@@ -9,6 +10,7 @@ const { renameWithRetrySync } = require('../shared/fs-safe');
  * @param {any} deps
  */
 function createPluginConfigIO(deps) {
+  const customFs = deps.fs || null;
   const {
     app,
     loadConfig,
@@ -55,9 +57,19 @@ function createPluginConfigIO(deps) {
     const file = desktopConfigFile();
     const next = { ...loadPluginConfig(strict), ...patch };
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
-    renameWithRetrySync(tmp, file, { rename: fs.renameSync.bind(fs) });
+    const content = JSON.stringify(next, null, 2);
+    if (customFs) {
+      const tmp = `${file}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+      try {
+        customFs.writeFileSync(tmp, content, 'utf8');
+        renameWithRetrySync(tmp, file, { rename: customFs.renameSync.bind(customFs) });
+      } catch (error) {
+        try { customFs.unlinkSync?.(tmp); } catch { /* best effort */ }
+        throw error;
+      }
+    } else {
+      atomicWriteFileSync(file, content, { encoding: 'utf8' });
+    }
     return next;
   }
 
@@ -227,9 +239,7 @@ function createLauncherPluginService(deps) {
       };
       try {
         fs.mkdirSync(path.dirname(configFile), { recursive: true });
-        const tmp = `${configFile}.tmp`;
-        fs.writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`, 'utf8');
-        renameWithRetrySync(tmp, configFile, { rename: fs.renameSync.bind(fs) });
+        atomicWriteFileSync(configFile, `${JSON.stringify(next, null, 2)}\n`, { encoding: 'utf8' });
       } catch (error) {
         const err = /** @type {any} */ (error);
         return { ok: false, error: err?.message || 'config-write-failed' };

@@ -39,6 +39,7 @@ const {
   normalizeCaptureRect,
 } = require('./preview-pick-helpers');
 const fs = require('node:fs/promises');
+const { atomicWriteFile } = require('../shared/fs-safe');
 const { unknownPreviewId, failClosed, toBuffer, ensureDebugger, pipPreloadPath, pipWindowTitle, defaultAttach, sessionState, isPreviewRefreshShortcut, resolvePreviewLoadUrl, rejectRemote, previewScope, guardView, applyZoom, readZoomFactor, artifactSiteSlug, MAX_RECORDING_BYTES, resolvePreviewArtifactPath } = require('./preview-common');
 
 /**
@@ -475,7 +476,7 @@ function createPreviewController(options = {}) {
         const directory = path.join(userData, 'preview-recordings');
         const artifactPath = path.join(directory, `${fileId}.png`);
         await fs.mkdir(directory, { recursive: true });
-        await fs.writeFile(artifactPath, bytes);
+        await atomicWriteFile(artifactPath, bytes);
         return {
           ok: true,
           path: artifactPath,
@@ -708,7 +709,7 @@ function createPreviewController(options = {}) {
           return { ok: false, message: 'recording exceeds the 512 MiB limit' };
         }
         await fs.mkdir(directory, { recursive: true });
-        await fs.writeFile(artifactPath, bytes);
+        await atomicWriteFile(artifactPath, bytes);
         return {
           ok: true,
           id: recordingId,

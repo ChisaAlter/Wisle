@@ -13,6 +13,7 @@ const path = require('path');
 const { listLanCandidates, preferredLanIp } = require('../shared/lan');
 const { startGitTunnelServer } = require('./dshd-git-tunnel');
 const { spawnTreeOptions, killProcessTree } = require('../shared/process-tree');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 const { passSecretToChild } = require('../shared/secret');
 const {
   VENDOR_ROOT, SERVER_EXPORT, RUNNER_PATH, MOBILE_WEB_PORT, loadMobileWebServer,
@@ -486,7 +487,7 @@ class DshdRemote extends EventEmitter {
   async spawnDaemonProcess({ api, home, config, daemonConfig, assertCurrent = () => {} }) {
     const launchFile = path.join(home, 'daemon-launch.json');
     // No credentials in the launch file — DEEPSEEK_* rides the child env only.
-    fs.writeFileSync(
+    atomicWriteFileSync(
       launchFile,
       JSON.stringify({ serverExport: SERVER_EXPORT, daemonConfig }),
       { encoding: 'utf8', mode: 0o600 },

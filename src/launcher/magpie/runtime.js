@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { atomicWriteFileSync, renameWithRetrySync, safeRemoveSync } = require('../../shared/fs-safe');
-const { readProcessStartTimeSync, sameProcessStartTime, spawnTreeOptions } = require('../../shared/process-tree');
+const { acquireFileLockSync } = require('../../shared/file-lock');
+const { readProcessStartTimeSync, spawnTreeOptions } = require('../../shared/process-tree');
 const {
   DEFAULT_WEB_PORT,
   MAGPIE_ID,
@@ -396,18 +397,6 @@ function writePrefsSafe(prefsFile, enabled) {
   writeJsonSafe(prefsFile, { enabled: Boolean(enabled), updatedAt: new Date().toISOString() });
 }
 
-/** @param {any} owner @param {(pid: number) => boolean} alive */
-function isLockOwnerAlive(owner, alive) {
-  if (!owner?.pid || !alive(owner.pid)) return false;
-  if (owner.startTime) {
-    const currentStartTime = readProcessStartTimeSync(owner.pid);
-    if (currentStartTime && !sameProcessStartTime(currentStartTime, owner.startTime)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /**
  * Acquire `<root>/operation.lock`, throwing an error with `code = 'EEXIST'` only for lock contention.
  * @param {string} root
@@ -415,41 +404,12 @@ function isLockOwnerAlive(owner, alive) {
  */
 function acquireOperationLockSync(root, alive) {
   const lock = path.join(root, 'operation.lock');
-  fs.mkdirSync(root, { recursive: true });
-  if (fs.existsSync(lock)) {
-    const owner = readJsonSafe(lock);
-    let stat = null;
-    try { stat = fs.statSync(lock); } catch { /* removed concurrently */ }
-    if (stat) {
-      if (isLockOwnerAlive(owner, alive)) {
-        throw Object.assign(new Error('lock held by live process'), { code: 'EEXIST', isLockAcquireError: true });
-      }
-      if (!owner?.pid && Date.now() - stat.mtimeMs < 10_000) {
-        throw Object.assign(new Error('lock being initialized'), { code: 'EEXIST', isLockAcquireError: true });
-      }
-      const staleLock = path.join(root, `lock.stale.${process.pid}.${randomBytes(4).toString('hex')}`);
-      try {
-        fs.renameSync(lock, staleLock);
-        safeRemoveSync(staleLock);
-      } catch (renameErr) {
-        if (/** @type {NodeJS.ErrnoException} */ (renameErr)?.code !== 'ENOENT') {
-          throw Object.assign(new Error('stale lock contested'), { code: 'EEXIST', isLockAcquireError: true });
-        }
-      }
-    }
-  }
-  try {
-    fs.writeFileSync(lock, JSON.stringify({
-      pid: process.pid,
-      startTime: readProcessStartTimeSync(process.pid),
-      createdAt: new Date().toISOString(),
-    }), { flag: 'wx' });
-  } catch (error) {
-    const err = /** @type {NodeJS.ErrnoException & { isLockAcquireError?: boolean }} */ (error);
-    if (err.code === 'EEXIST') err.isLockAcquireError = true;
-    throw err;
-  }
-  return lock;
+  const handle = acquireFileLockSync(lock, {
+    format: 'json',
+    isPidAlive: alive,
+    staleGraceMs: 10_000,
+  });
+  return handle.lockPath;
 }
 
 /**

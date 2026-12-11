@@ -169,6 +169,7 @@ async function writeCrashReport(directory, input) {
   const file = path.join(directory, crashReportFileName(input.time, input.source));
   try {
     await fsp.mkdir(directory, { recursive: true, mode: 0o700 });
+    // eslint-disable-next-line no-restricted-syntax -- exclusive wx creation of timestamped diagnostic crash report
     await fsp.writeFile(file, renderCrashReport(input), { mode: 0o600, flag: 'wx' });
     return file;
   } catch (error) {

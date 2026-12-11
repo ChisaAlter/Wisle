@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 
 /**
  * @param {{ child_id?: unknown, hook_name?: unknown }} record
@@ -44,7 +45,7 @@ function createTrace2Monitor(onHook) {
     os.tmpdir(),
     `dshd-git-trace2-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`,
   );
-  fs.writeFileSync(traceFilePath, '');
+  atomicWriteFileSync(traceFilePath, '');
   let processedChars = 0;
   let remainder = '';
   const decoder = new StringDecoder('utf8');

@@ -7,6 +7,7 @@ const YAML = require('yaml');
 const { scanImportPipelineAsync } = require('./data-import-session-meta');
 const { randomUUID } = require('crypto');
 const { getDesktopDshHome, tryGetDesktopDshHome } = require('../shared/dsh-home');
+const { atomicWriteFileSync, renameWithRetrySync } = require('../shared/fs-safe');
 const { isPathInside } = require('./workspace-authority');
 const { DROPPED, OFFICIAL_TEMPLATE_BUNDLES, listInstalledPlugins, listInstalledPluginsAsync } = require('./plugins');
 const { isValidGithubSpec, isValidPackageName } = require('../host/install-dsh-plugin-client');
@@ -314,6 +315,7 @@ function writeFileAtomicPrivate(file, text) {
     if (!sameImportFile(owned, inspectPrivateImportFile(tmp))) {
       throw new Error('unsafe-destination-temp-changed');
     }
+    // eslint-disable-next-line no-restricted-syntax -- fd-staged write with fstatSync inode verification in writeFileAtomicPrivate
     fs.writeFileSync(fd, text, 'utf8');
     fs.fsyncSync(fd);
     fs.closeSync(fd);
@@ -322,7 +324,7 @@ function writeFileAtomicPrivate(file, text) {
     if (!sameImportFile(owned, inspectPrivateImportFile(tmp))) {
       throw new Error('unsafe-destination-temp-changed');
     }
-    fs.renameSync(tmp, file);
+    renameWithRetrySync(tmp, file);
     created = false;
   } catch (error) {
     try {
@@ -714,14 +716,7 @@ function probeImportHold({
 
 function writeJournal(file, payload) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
-  try {
-    fs.writeFileSync(tmp, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-    fs.renameSync(tmp, file);
-  } catch (error) {
-    try { fs.unlinkSync(tmp); } catch { /* Best-effort cleanup of staged journal file. */ }
-    throw error;
-  }
+  atomicWriteFileSync(file, `${JSON.stringify(payload, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
 }
 
 /**

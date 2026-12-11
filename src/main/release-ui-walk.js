@@ -6,8 +6,8 @@ const { connectWorkspaceViaPicker } = require('./release-ui-workspace-connect');
 const { recordDesktopTabsGeometry } = require('./desktop-tabs-geometry-guard');
 
 const { spawnSync } = require('node:child_process');
-const fs = require('node:fs');
 const path = require('node:path');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 const { buildSettingsSectionScript } = require('./settings-jump');
 const { REMOTE_FEATURE_ENABLED } = require('./config');
 const { ensureDesktopOverflowMenu, titlebarMenuOpen, openActiveSessionForWalk, probeActiveTitlebarControls } = require('./smoke/titlebar-probe');
@@ -130,7 +130,7 @@ function gitPorcelain(/** @type {string | undefined} */ workspacePath) {
 function dirtyQaNote(/** @type {string | undefined} */ workspacePath) {
   if (!workspacePath) return false;
   try {
-    fs.writeFileSync(
+    atomicWriteFileSync(
       path.join(workspacePath, 'note.md'),
       `composer official qa\nline-two\nqa-commit-${Date.now()}\n`,
     );

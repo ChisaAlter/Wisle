@@ -9,6 +9,7 @@ const { materializeRuntimeLinksAsync, removeRuntimeLinksAsync } = require('../sh
 const { checkInstallSpace } = require('./install-space');
 const { randomUUID } = require('node:crypto');
 const { hashRuntimeArchive, readRuntimeArchiveIdentity } = require('../shared/harness-runtime-identity');
+const { atomicWriteFileSync, renameWithRetry } = require('../shared/fs-safe');
 const {
   resolveDshBinEntry,
   resolveOfficialDesktopHostEntry,
@@ -68,7 +69,7 @@ function staleExtractPath(dest) {
 async function retireStaleExtract(dest, log = () => {}) {
   const stale = staleExtractPath(dest);
   try {
-    await fsp.rename(dest, stale);
+    await renameWithRetry(dest, stale);
   } catch {
     await fsp.rm(dest, { recursive: true, force: true });
     return null;
@@ -164,7 +165,7 @@ function readRuntimeStamp(dest) {
 }
 
 function writeRuntimeStamp(dest, identity) {
-  fs.writeFileSync(runtimeStampPath(dest), `${JSON.stringify(identity)}\n`);
+  atomicWriteFileSync(runtimeStampPath(dest), `${JSON.stringify(identity)}\n`);
 }
 
 function packagedRuntimeIdentity(pin, archiveBytes, archiveSha256) {
@@ -302,7 +303,7 @@ async function recoverRuntimeReplacement(dest, log) {
     return;
   }
   if (fs.existsSync(dest)) await retireStaleExtract(dest, log);
-  await fsp.rename(previous, dest);
+  await renameWithRetry(previous, dest);
   log('已恢复上次中断替换前的运行时，正在重新检查安装包。');
 }
 
@@ -398,17 +399,17 @@ async function preparePackagedHarness(log = () => {}, { signal } = {}) {
     let retired;
     if (fs.existsSync(dest)) {
       retired = `${dest}.previous`;
-      await fsp.rename(dest, retired);
+      await renameWithRetry(dest, retired);
     }
     let promoted = false;
     try {
-      await fsp.rename(staging, dest);
+      await renameWithRetry(staging, dest);
       promoted = true;
       await prepareRuntimeLinks(dest, { log });
       writeRuntimeStamp(dest, identity);
     } catch (error) {
-      if (promoted) await fsp.rename(dest, staging);
-      if (retired) await fsp.rename(retired, dest);
+      if (promoted) await renameWithRetry(dest, staging);
+      if (retired) await renameWithRetry(retired, dest);
       throw error;
     }
     if (retired) await retireStaleExtract(retired, log).catch((error) => log(`清理旧运行时失败：${error.message}`));
