@@ -3505,22 +3505,21 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
     return { ok: true, status: 200, json: async () => ({ ok: true, result }) };
   };
 
-  const savedGlobals = {
-    window: Object.getOwnPropertyDescriptor(globalThis, 'window'),
-    document: Object.getOwnPropertyDescriptor(globalThis, 'document'),
-    localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
-    EventSource: Object.getOwnPropertyDescriptor(globalThis, 'EventSource'),
-    fetch: Object.getOwnPropertyDescriptor(globalThis, 'fetch'),
-    IS_REACT_ACT_ENVIRONMENT: Object.getOwnPropertyDescriptor(globalThis, 'IS_REACT_ACT_ENVIRONMENT'),
-  };
-  Object.assign(globalThis, {
+  const globalValues = {
     window: dom.window,
     document: dom.window.document,
+    navigator: dom.window.navigator,
     localStorage: dom.window.localStorage,
     EventSource: FakeEventSource,
     fetch: fetchImpl,
     IS_REACT_ACT_ENVIRONMENT: true,
-  });
+  };
+  const savedGlobals = Object.fromEntries(
+    Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
+  );
+  for (const [k, v] of Object.entries(globalValues)) {
+    Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+  }
 
   let spec = null;
   dom.window.__ModuleLoader__ = { load: (entry) => { spec = entry; } };
@@ -3532,6 +3531,7 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
     {
       window: dom.window,
       document: dom.window.document,
+      navigator: dom.window.navigator,
       localStorage: dom.window.localStorage,
       EventSource: FakeEventSource,
       fetch: fetchImpl,
