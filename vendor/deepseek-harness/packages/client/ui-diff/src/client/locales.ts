@@ -47,6 +47,17 @@ export const zh = {
   'line.comment': '添加到对话',
   'diff.showMore': '显示更多 {next} 行（剩余 {remaining} 行）',
   'diff.expandRemaining': '展开剩余（{remaining} 行）',
+  'shortcut.nextHunk': '下一个变更块',
+  'shortcut.prevHunk': '上一个变更块',
+  'shortcut.nextFile': '下一个差异文件',
+  'shortcut.prevFile': '上一个差异文件',
+  'shortcut.toggleStageHunk': '暂存/取消暂存当前块',
+  'shortcut.toggleSplit': '切换分栏视图',
+  'hint.hunk': '块',
+  'hint.file': '文件',
+  'hint.stage': '暂存',
+  'hint.split': '分栏',
+  'hint.hunkCounter': '第 {current} / {total} 块',
 } satisfies Record<string, string>
 
 /** The diff namespace key union. */
@@ -99,6 +110,17 @@ export const en = {
   'line.comment': 'Add to chat',
   'diff.showMore': 'Show {next} more lines ({remaining} remaining)',
   'diff.expandRemaining': 'Expand remaining ({remaining} lines)',
+  'shortcut.nextHunk': 'Next diff hunk',
+  'shortcut.prevHunk': 'Previous diff hunk',
+  'shortcut.nextFile': 'Next diff file',
+  'shortcut.prevFile': 'Previous diff file',
+  'shortcut.toggleStageHunk': 'Stage/unstage active hunk',
+  'shortcut.toggleSplit': 'Toggle split diff view',
+  'hint.hunk': 'Hunk',
+  'hint.file': 'File',
+  'hint.stage': 'Stage',
+  'hint.split': 'Split',
+  'hint.hunkCounter': 'Hunk {current} of {total}',
 } satisfies Record<DiffKey, string>
 
 /** Dictionary namespace owned by this plugin. */
