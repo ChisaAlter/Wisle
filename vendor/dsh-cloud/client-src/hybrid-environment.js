@@ -6,11 +6,8 @@
 import * as React from 'react';
 import {
   CloudOutlineIcon,
-  DownloadIcon,
   LaptopIcon,
   ServerIcon,
-  TransferIcon,
-  UploadIcon,
 } from './HybridIcons.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
 import { isDeviceOnline } from '../../../src/shared/cloud-multiplexer/device-status.js';
@@ -83,12 +80,41 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
   };
 }
 
+function resolveActiveSshMachine(remoteMachines, remoteCurrentId, remoteStatus) {
+  if (!remoteStatus?.connected) return null;
+  const sshConnectedId = String(remoteStatus.machineId || remoteCurrentId || '');
+  const list = Array.isArray(remoteMachines) ? remoteMachines : [];
+  const matched = list.find((m) => String(m?.id || '') === sshConnectedId);
+  if (matched) return matched;
+  return remoteStatus.host ? { id: sshConnectedId || 'ssh', name: remoteStatus.host, host: remoteStatus.host } : null;
+}
+
 /**
  * Derive trigger icon, label, dot status, and Capy header subtitle strictly from `sessionId`.
  * Never reads global `state.executionTarget` so active conversations show their real host.
  */
-export function resolveConversationEnvironment({ sessionId, activeSessionDecoded, badgeKind, sessionMeta, state, localHostname, t }) {
+export function resolveConversationEnvironment({
+  sessionId,
+  activeSessionDecoded,
+  badgeKind,
+  sessionMeta,
+  state,
+  localHostname,
+  remoteMachines,
+  remoteCurrentId,
+  remoteStatus,
+  t,
+}) {
   if (!activeSessionDecoded) {
+    const activeSshMachine = resolveActiveSshMachine(remoteMachines, remoteCurrentId, remoteStatus);
+    if (activeSshMachine) {
+      return {
+        triggerIcon: h(ServerIcon, { size: 16 }),
+        triggerLabel: String(activeSshMachine.name || activeSshMachine.host),
+        triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
+        envSubtitle: t('sessionEnv.sshSubtitle'),
+      };
+    }
     return {
       triggerIcon: h(LaptopIcon, { size: 16 }),
       triggerLabel: localHostname,
@@ -166,7 +192,6 @@ export function resolveHeroEnvironment({ state, localHostname, otherCloudDevices
 export function buildConversationMenuItems({
   state,
   activeSessionDecoded,
-  activeSessionSpaceId,
   triggerLabel,
   envSubtitle,
   triggerDotClass,
@@ -204,20 +229,10 @@ export function buildConversationMenuItems({
       },
     ];
   }
-  const actionEntries = activeSessionDecoded
-    ? [
-      { id: 'session:handoff-to-local', icon: h(LaptopIcon, { size: 16 }), label: t('sessionEnv.moveToLocal') },
-      { id: 'session:bundle-import', icon: h(DownloadIcon, { size: 16 }), label: t('bundle.import'), disabled: !activeSessionSpaceId },
-      { type: 'separator', id: 'session-panel-sep' },
-      { id: 'session:bundle-panel', icon: h(TransferIcon, { size: 16 }), label: t('bundle.panelAction') },
-    ]
-    : [
-      { id: 'session:handoff-to-cloud', icon: h(CloudOutlineIcon, { size: 16 }), label: t('sessionEnv.moveToCloud'), disabled: !activeSessionSpaceId },
-      { id: 'session:bundle-export', icon: h(UploadIcon, { size: 16 }), label: t('bundle.export'), disabled: !activeSessionSpaceId },
-      { type: 'separator', id: 'session-panel-sep' },
-      { id: 'session:bundle-panel', icon: h(TransferIcon, { size: 16 }), label: t('bundle.panelAction') },
-    ];
-  return [headerEntry, sepEntry, ...actionEntries];
+  const transferEntry = activeSessionDecoded
+    ? { id: 'session:transfer-to-local', icon: h(LaptopIcon, { size: 16 }), label: t('sessionEnv.moveToLocal') }
+    : { id: 'session:transfer-to-cloud', icon: h(CloudOutlineIcon, { size: 16 }), label: t('sessionEnv.moveToCloud') };
+  return [headerEntry, sepEntry, transferEntry];
 }
 
 export function getWindowRef() {

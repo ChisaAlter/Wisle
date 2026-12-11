@@ -10,6 +10,7 @@ import {
   CheckIcon,
   ChevronUpIcon,
   CloudOutlineIcon,
+  FolderIcon,
   LaptopIcon,
   ServerIcon,
 } from './HybridIcons.js';
@@ -118,7 +119,6 @@ function buildHeroMenuItems({
   remoteStatus,
   activeTarget,
   activeSshMachine,
-  onOpenFolder,
   t,
 }) {
   const otherSubItems = otherCloudDevices.map((dev) => buildCloudDeviceSubItem(dev, activeTarget, state.targetDeviceId));
@@ -162,22 +162,12 @@ function buildHeroMenuItems({
           h('span', { className: 'dshc-menuRowTitle' }, localHostname),
           h('span', { className: 'dshc-menuMeta' }, t('machine.thisPc')),
         ),
-        h(
-          'span',
-          {
-            role: 'button',
-            tabIndex: 0,
-            className: 'dshc-menuInlineAction',
-            'data-cloud-open-folder': 'true',
-            onPointerDown: (e) => { e?.stopPropagation?.(); },
-            onClick: (e) => { void onOpenFolder(e); },
-            onKeyDown: (e) => {
-              if (e?.key === 'Enter' || e?.key === ' ') void onOpenFolder(e);
-            },
-          },
-          t('machine.openFolder'),
-        ),
       ),
+    },
+    {
+      id: 'local:open-folder',
+      icon: h(FolderIcon, { size: 16 }),
+      label: t('machine.openFolder'),
     },
     {
       id: 'other-devices',
@@ -193,29 +183,17 @@ function buildHeroMenuItems({
   ];
 }
 
-async function dispatchSessionMenuItem(itemId, { sessionController, sessionId, sessionCwd }) {
+function dispatchSessionMenuItem(itemId, { sessionController, sessionId, sessionCwd }) {
   if (itemId === 'session:signin-to-cloud') {
     openSettingsSection('account');
     return true;
   }
-  if (itemId === 'session:handoff-to-local') {
-    sessionController?.openHandoff({ mode: 'toLocal', sessionId, cwd: sessionCwd });
+  if (itemId === 'session:transfer-to-local') {
+    sessionController?.openTransfer({ direction: 'toLocal', sessionId, cwd: sessionCwd });
     return true;
   }
-  if (itemId === 'session:handoff-to-cloud') {
-    sessionController?.openHandoff({ mode: 'toCloud', sessionId, cwd: sessionCwd });
-    return true;
-  }
-  if (itemId === 'session:bundle-export') {
-    await sessionController?.runExportBundle({ sessionId, cwd: sessionCwd });
-    return true;
-  }
-  if (itemId === 'session:bundle-import') {
-    await sessionController?.runImportBundle({ sessionId, cwd: sessionCwd });
-    return true;
-  }
-  if (itemId === 'session:bundle-panel') {
-    sessionController?.openBundlePanel({ sessionId, cwd: sessionCwd });
+  if (itemId === 'session:transfer-to-cloud') {
+    sessionController?.openTransfer({ direction: 'toCloud', sessionId, cwd: sessionCwd });
     return true;
   }
   return false;
@@ -292,7 +270,7 @@ async function performSshMachineSelect({
   openWorkspacePickerFlow(onOpenWorkspacePicker);
 }
 
-function useRemoteHostDiscovery({ canFetch, isActiveConversation, open }) {
+function useRemoteHostDiscovery({ canFetch, shouldFetchRemote, open }) {
   const [presentHostName, setPresentHostName] = React.useState('');
   const [remoteMachines, setRemoteMachines] = React.useState(/** @type {Array<Record<string, any>>} */ ([]));
   const [remoteCurrentId, setRemoteCurrentId] = React.useState('');
@@ -328,10 +306,10 @@ function useRemoteHostDiscovery({ canFetch, isActiveConversation, open }) {
   }, [canFetch]);
 
   React.useEffect(() => {
-    if (canFetch && !isActiveConversation) {
+    if (shouldFetchRemote) {
       void refreshRemoteMachines();
     }
-  }, [canFetch, isActiveConversation, open, refreshRemoteMachines]);
+  }, [shouldFetchRemote, open, refreshRemoteMachines]);
 
   return {
     presentHostName,
@@ -385,6 +363,7 @@ async function performOpenFolder({
 function resolveSelectorContext({
   isActiveConversation,
   sessionId,
+  activeSessionDecoded,
   sessionsSnap,
   state,
   localHostname,
@@ -393,7 +372,6 @@ function resolveSelectorContext({
   remoteStatus,
   t,
 }) {
-  const activeSessionDecoded = sessionId ? decodeCloudId(sessionId) : null;
   const sessionMeta = sessionId ? sessionsSnap?.byId?.[sessionId] : undefined;
   const otherCloudDevices = isActiveConversation ? [] : getRoutableRemoteDevices(state);
   if (isActiveConversation) {
@@ -405,10 +383,12 @@ function resolveSelectorContext({
       sessionMeta,
       state,
       localHostname,
+      remoteMachines,
+      remoteCurrentId,
+      remoteStatus,
       t,
     });
     return {
-      activeSessionDecoded,
       otherCloudDevices,
       env: convEnv,
       activeTarget: 'local',
@@ -428,7 +408,6 @@ function resolveSelectorContext({
     t,
   });
   return {
-    activeSessionDecoded,
     otherCloudDevices,
     env: heroEnv,
     activeTarget: heroEnv.activeTarget,
@@ -476,7 +455,9 @@ export function createHeroTargetSelector({
     );
 
     const isActiveConversation = variant === 'composer' && Boolean(sessionId);
+    const activeSessionDecoded = sessionId ? decodeCloudId(sessionId) : null;
     const canFetch = typeof fetch === 'function' && Boolean(getWindowRef());
+    const shouldFetchRemote = canFetch && (!isActiveConversation || !activeSessionDecoded);
     const {
       presentHostName,
       remoteMachines,
@@ -485,13 +466,12 @@ export function createHeroTargetSelector({
       remoteStatus,
       setRemoteStatus,
       refreshRemoteMachines,
-    } = useRemoteHostDiscovery({ canFetch, isActiveConversation, open });
+    } = useRemoteHostDiscovery({ canFetch, shouldFetchRemote, open });
 
     if (!cloudStore.isAvailable() && !hasDesktopShell) return null;
 
     const localHostname = readDesktopHostname() || presentHostName || t('target.local');
     const {
-      activeSessionDecoded,
       otherCloudDevices,
       env,
       activeTarget,
@@ -502,6 +482,7 @@ export function createHeroTargetSelector({
     } = resolveSelectorContext({
       isActiveConversation,
       sessionId,
+      activeSessionDecoded,
       sessionsSnap,
       state,
       localHostname,
@@ -577,13 +558,11 @@ export function createHeroTargetSelector({
       });
     };
 
-    const activeSessionSpaceId = activeSessionDecoded?.spaceId || state.activeSpaceId || '';
     const sessionCwd = readSessionDirectory(sessionsSvc, sessionId);
     const menuItems = isActiveConversation
       ? buildConversationMenuItems({
         state,
         activeSessionDecoded,
-        activeSessionSpaceId,
         triggerLabel: env.triggerLabel,
         envSubtitle,
         triggerDotClass: env.triggerDotClass,
@@ -597,17 +576,20 @@ export function createHeroTargetSelector({
         remoteStatus,
         activeTarget,
         activeSshMachine,
-        onOpenFolder: handleOpenFolder,
         t,
       });
 
     const handleSelect = async (itemId) => {
+      if (itemId === 'local:open-folder') {
+        await handleOpenFolder();
+        return;
+      }
       const seq = ++selectionSeqRef.current;
       const prevTarget = activeTarget;
       const prevDeviceId = String(state.targetDeviceId || '');
       setOpen(false);
       if (typeof itemId === 'string' && itemId.startsWith('session:')) {
-        await dispatchSessionMenuItem(itemId, { sessionController, sessionId, sessionCwd });
+        dispatchSessionMenuItem(itemId, { sessionController, sessionId, sessionCwd });
         return;
       }
       if (itemId === 'cloud-sandbox') {

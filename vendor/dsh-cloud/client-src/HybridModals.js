@@ -1,14 +1,17 @@
 /**
- * Handoff and bundle migration modal dialogs plus bridge helpers
+ * Unified SessionTransferModal dialog plus bundle bridge helpers
  * shared by `hybrid-session-controller.js`.
  */
 
 import * as React from 'react';
+import * as Primitives from '@deepseek-ai/dsh-client-ui-primitives';
 import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives';
+import { CheckIcon } from './HybridIcons.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
 
 const { decodeCloudId } = muxPkg;
 const h = React.createElement;
+const isComponentType = (comp) => typeof comp === 'function' || (typeof comp === 'object' && comp !== null && '$$typeof' in comp);
 
 /**
  * Invoke `exportSessionToCloud` / `importSessionFromCloud` via `cloudStore` or direct desktop bridge.
@@ -53,193 +56,287 @@ export function buildImportPayload({ decoded, activeSpaceId, cloudSessionInput, 
   };
 }
 
-/** @param {Record<string, any>} props */
-export function HandoffModal({
-  modalMode,
-  repoPath,
-  setRepoPath,
+function readInputValue(e) {
+  return e?.target ? e.target.value : String(e || '');
+}
+
+function SafeDisclosureRow({ title, open, onToggle, children }) {
+  const DisclosureRow = Primitives.DisclosureRow;
+  if (isComponentType(DisclosureRow)) {
+    return h(
+      'div',
+      { className: 'dshc-transferAdvanced', 'data-transfer-advanced': open ? 'open' : 'closed' },
+      h(
+        DisclosureRow,
+        {
+          icon: null,
+          title,
+          open,
+          expandable: true,
+          expandOnRowClick: true,
+          onToggle,
+        },
+        children,
+      ),
+    );
+  }
+  return h(
+    'div',
+    { className: 'dshc-transferAdvanced', 'data-transfer-advanced': open ? 'open' : 'closed' },
+    h(
+      Button,
+      {
+        type: 'button',
+        variant: 'ghost',
+        size: 'sm',
+        'aria-expanded': open,
+        onClick: onToggle,
+      },
+      title,
+    ),
+    open ? children : null,
+  );
+}
+
+function TransferModeCard({ value, selected, title, desc, busy, onSelect }) {
+  return h(
+    'button',
+    {
+      type: 'button',
+      role: 'radio',
+      'aria-checked': selected,
+      'data-transfer-mode': value,
+      className: 'dshc-transferModeCard',
+      disabled: busy,
+      onClick: () => onSelect(value),
+    },
+    h(
+      'span',
+      { className: 'dshc-transferModeHead' },
+      h('span', { className: 'dshc-transferModeTitle' }, title),
+      h('span', { className: 'dshc-transferModeRadio', 'aria-hidden': 'true' }, selected ? h(CheckIcon) : null),
+    ),
+    h('p', { className: 'dshc-transferModeDesc' }, desc),
+  );
+}
+
+function TransferField({ label, value, onChange, placeholder }) {
+  return h(
+    'div',
+    { className: 'dshc-field' },
+    h('div', { className: 'dshc-fieldLabel' }, label),
+    h(Input, {
+      variant: 'form',
+      value,
+      onChange: (e) => onChange(readInputValue(e)),
+      placeholder,
+      'aria-label': label,
+    }),
+  );
+}
+
+function TransferAdvancedFields({
+  mode,
+  isToLocal,
   snapshotId,
   setSnapshotId,
   buildCmd,
   setBuildCmd,
+  cloudSessionInput,
+  setCloudSessionInput,
+  bundleIdInput,
+  setBundleIdInput,
+  t,
+}) {
+  if (mode === 'live' && isToLocal) {
+    return h(
+      'div',
+      { className: 'dshc-transferAdvancedFields', 'data-transfer-advanced-fields': 'true' },
+      h(TransferField, {
+        label: t('handoff.snapshotId'),
+        value: snapshotId,
+        onChange: setSnapshotId,
+        placeholder: t('handoff.snapshotPlaceholder'),
+      }),
+      h(TransferField, {
+        label: t('handoff.buildCommand'),
+        value: buildCmd,
+        onChange: setBuildCmd,
+        placeholder: t('handoff.buildCommandPlaceholder'),
+      }),
+    );
+  }
+  if (mode === 'live') {
+    return h(
+      'div',
+      { className: 'dshc-transferAdvancedFields', 'data-transfer-advanced-fields': 'true' },
+      h('div', { className: 'dshc-caption' }, t('transfer.advancedLiveToCloudHint')),
+    );
+  }
+  if (isToLocal) {
+    return h(
+      'div',
+      { className: 'dshc-transferAdvancedFields', 'data-transfer-advanced-fields': 'true' },
+      h(TransferField, {
+        label: t('bundle.cloudSessionId'),
+        value: cloudSessionInput,
+        onChange: setCloudSessionInput,
+        placeholder: t('bundle.cloudSessionPlaceholder'),
+      }),
+      h(TransferField, {
+        label: t('bundle.bundleId'),
+        value: bundleIdInput,
+        onChange: setBundleIdInput,
+        placeholder: t('bundle.bundleIdPlaceholder'),
+      }),
+    );
+  }
+  return h(
+    'div',
+    { className: 'dshc-transferAdvancedFields', 'data-transfer-advanced-fields': 'true' },
+    h('div', { className: 'dshc-caption' }, t('transfer.advancedCopyToCloudHint')),
+  );
+}
+
+/** @param {Record<string, any>} props */
+export function SessionTransferModal({
+  open,
+  direction,
+  mode,
+  setMode,
+  activeSpaceId,
+  isCloudSession,
+  repoPath,
+  setRepoPath,
+  onBrowseFolder,
+  snapshotId,
+  setSnapshotId,
+  buildCmd,
+  setBuildCmd,
+  cloudSessionInput,
+  setCloudSessionInput,
+  bundleIdInput,
+  setBundleIdInput,
+  advancedOpen,
+  setAdvancedOpen,
   busy,
   onClose,
   onConfirm,
   t,
 }) {
+  const isToLocal = direction === 'toLocal';
+  const liveDesc = isToLocal ? t('transfer.modeLiveToLocalDesc') : t('transfer.modeLiveToCloudDesc');
+  const copyDesc = isToLocal ? t('transfer.modeCopyToLocalDesc') : t('transfer.modeCopyToCloudDesc');
+  const missingSpace = !activeSpaceId;
+  const missingLivePath = mode === 'live' && !repoPath.trim();
+  const missingImportTarget = mode === 'copy' && isToLocal && !isCloudSession && !cloudSessionInput.trim() && !bundleIdInput.trim();
+  const submitDisabled = busy || missingSpace || missingLivePath || missingImportTarget;
+
   return h(
     Modal,
     {
-      open: modalMode !== null,
+      open,
+      className: 'dshc-transferModal',
       onClose: () => { if (!busy) onClose(); },
-      title: modalMode === 'toLocal' ? t('handoff.modalLocalTitle') : t('handoff.modalCloudTitle'),
+      title: isToLocal ? t('transfer.titleToLocal') : t('transfer.titleToCloud'),
       closeLabel: t('common.close'),
       footer: h(
         React.Fragment,
         null,
-        h(
-          Button,
-          { variant: 'ghost', size: 'sm', disabled: busy, onClick: onClose },
-          t('handoff.cancel'),
-        ),
+        h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: onClose }, t('handoff.cancel')),
         h(
           Button,
           {
             variant: 'primary',
             size: 'sm',
-            disabled: busy || !repoPath.trim(),
+            className: 'dshc-btnPrimary',
+            'data-transfer-submit': 'true',
+            disabled: submitDisabled,
             loading: busy,
             onClick: () => onConfirm(),
           },
-          t('handoff.confirm'),
+          t('transfer.confirm'),
         ),
       ),
     },
     h(
       'div',
-      { className: 'dshc-form' },
+      { className: 'dshc-form', 'data-session-transfer-modal': 'true' },
+      missingSpace
+        ? h(
+          'div',
+          { className: 'dshc-infoBanner dshc-deviceBanner', role: 'alert', 'data-transfer-no-space': 'true' },
+          t('transfer.noSpaceWarning'),
+        )
+        : null,
+      h(
+        'div',
+        { className: 'dshc-transferModeGrid', role: 'radiogroup', 'aria-label': t('transfer.modeLabel') },
+        h(TransferModeCard, {
+          value: 'live',
+          selected: mode === 'live',
+          title: t('transfer.modeLiveTitle'),
+          desc: liveDesc,
+          busy,
+          onSelect: setMode,
+        }),
+        h(TransferModeCard, {
+          value: 'copy',
+          selected: mode === 'copy',
+          title: t('transfer.modeCopyTitle'),
+          desc: copyDesc,
+          busy,
+          onSelect: setMode,
+        }),
+      ),
       h(
         'div',
         { className: 'dshc-field' },
-        h('div', { className: 'dshc-fieldLabel' }, t('handoff.targetRepo')),
-        h(Input, {
-          variant: 'form',
-          value: repoPath,
-          onChange: (e) => setRepoPath(e?.target ? e.target.value : String(e || '')),
-          placeholder: t('handoff.targetRepoPlaceholder'),
-          'aria-label': t('handoff.targetRepo'),
-        }),
-      ),
-      modalMode === 'toLocal'
-        ? h(
-          'div',
-          { className: 'dshc-field' },
-          h('div', { className: 'dshc-fieldLabel' }, t('handoff.snapshotId')),
-          h(Input, {
-            variant: 'form',
-            value: snapshotId,
-            onChange: (e) => setSnapshotId(e?.target ? e.target.value : String(e || '')),
-            placeholder: t('handoff.snapshotPlaceholder'),
-            'aria-label': t('handoff.snapshotId'),
-          }),
-        )
-        : null,
-      modalMode === 'toLocal'
-        ? h(
-          'div',
-          { className: 'dshc-field' },
-          h('div', { className: 'dshc-fieldLabel' }, t('handoff.buildCommand')),
-          h(Input, {
-            variant: 'form',
-            value: buildCmd,
-            onChange: (e) => setBuildCmd(e?.target ? e.target.value : String(e || '')),
-            placeholder: t('handoff.buildCommandPlaceholder'),
-            'aria-label': t('handoff.buildCommand'),
-          }),
-        )
-        : null,
-    ),
-  );
-}
-
-/** @param {Record<string, any>} props */
-export function BundleMigrationModal({
-  open,
-  busy,
-  isCloudSession,
-  activeSpaceId,
-  cloudSessionInput,
-  setCloudSessionInput,
-  bundleIdInput,
-  setBundleIdInput,
-  workspaceInput,
-  setWorkspaceInput,
-  onClose,
-  onExport,
-  onImport,
-  t,
-}) {
-  return h(
-    Modal,
-    {
-      open,
-      onClose: () => { if (!busy) onClose(); },
-      title: t('bundle.modalTitle'),
-      closeLabel: t('common.close'),
-      footer: h(
-        React.Fragment,
-        null,
+        h('div', { className: 'dshc-fieldLabel' }, t('transfer.repoFolderLabel')),
         h(
-          Button,
-          { variant: 'ghost', size: 'sm', disabled: busy, onClick: onClose },
-          t('handoff.cancel'),
-        ),
-        !isCloudSession
-          ? h(
+          'div',
+          { className: 'dshc-pathFieldRow' },
+          h(Input, {
+            variant: 'form',
+            className: 'dshc-grow',
+            value: repoPath,
+            onChange: (e) => setRepoPath(readInputValue(e)),
+            placeholder: t('transfer.repoFolderPlaceholder'),
+            'aria-label': t('transfer.repoFolderLabel'),
+          }),
+          h(
             Button,
             {
-              variant: 'primary',
+              type: 'button',
+              variant: 'ghost',
               size: 'sm',
-              'data-cloud-bundle-submit': 'export',
-              disabled: busy || !activeSpaceId,
-              loading: busy,
-              onClick: () => onExport(),
+              'data-transfer-browse': 'true',
+              disabled: busy,
+              onClick: () => onBrowseFolder(),
             },
-            t('bundle.confirmExport'),
-          )
-          : null,
-        h(
-          Button,
-          {
-            variant: isCloudSession ? 'primary' : 'ghost',
-            size: 'sm',
-            'data-cloud-bundle-submit': 'import',
-            disabled: busy || !activeSpaceId || (!isCloudSession && !cloudSessionInput.trim() && !bundleIdInput.trim()),
-            loading: busy,
-            onClick: () => onImport(),
-          },
-          t('bundle.confirmImport'),
+            t('transfer.browse'),
+          ),
         ),
       ),
-    },
-    h(
-      'div',
-      { className: 'dshc-form', 'data-cloud-bundle-panel': 'true' },
-      h('div', { className: 'dshc-caption' }, isCloudSession ? t('bundle.modalImportDesc') : t('bundle.modalExportDesc')),
       h(
-        'div',
-        { className: 'dshc-field' },
-        h('div', { className: 'dshc-fieldLabel' }, t('bundle.cloudSessionId')),
-        h(Input, {
-          variant: 'form',
-          value: cloudSessionInput,
-          onChange: (e) => setCloudSessionInput(e?.target ? e.target.value : String(e || '')),
-          placeholder: t('bundle.cloudSessionPlaceholder'),
-          'aria-label': t('bundle.cloudSessionId'),
-        }),
-      ),
-      h(
-        'div',
-        { className: 'dshc-field' },
-        h('div', { className: 'dshc-fieldLabel' }, t('bundle.bundleId')),
-        h(Input, {
-          variant: 'form',
-          value: bundleIdInput,
-          onChange: (e) => setBundleIdInput(e?.target ? e.target.value : String(e || '')),
-          placeholder: t('bundle.bundleIdPlaceholder'),
-          'aria-label': t('bundle.bundleId'),
-        }),
-      ),
-      h(
-        'div',
-        { className: 'dshc-field' },
-        h('div', { className: 'dshc-fieldLabel' }, t('bundle.targetWorkspace')),
-        h(Input, {
-          variant: 'form',
-          value: workspaceInput,
-          onChange: (e) => setWorkspaceInput(e?.target ? e.target.value : String(e || '')),
-          placeholder: t('bundle.targetWorkspacePlaceholder'),
-          'aria-label': t('bundle.targetWorkspace'),
+        SafeDisclosureRow,
+        {
+          title: t('transfer.advancedOptions'),
+          open: advancedOpen,
+          onToggle: () => setAdvancedOpen(!advancedOpen),
+        },
+        h(TransferAdvancedFields, {
+          mode,
+          isToLocal,
+          snapshotId,
+          setSnapshotId,
+          buildCmd,
+          setBuildCmd,
+          cloudSessionInput,
+          setCloudSessionInput,
+          bundleIdInput,
+          setBundleIdInput,
+          t,
         }),
       ),
     ),

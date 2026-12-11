@@ -55,7 +55,9 @@ export function ServerIcon({ size = 16 }) {
   );
 }
 
-export function UploadIcon({ size = 16 } = {}) {
+export function FolderIcon({ size = 16 } = {}) {
+  const Icon = Primitives.IconFolderOutline16;
+  if (isComponentType(Icon)) return h(Icon, { size });
   return h(
     'svg',
     {
@@ -64,55 +66,12 @@ export function UploadIcon({ size = 16 } = {}) {
       viewBox: '0 0 16 16',
       fill: 'none',
       stroke: 'currentColor',
-      strokeWidth: 1.4,
+      strokeWidth: 1.35,
       strokeLinecap: 'round',
       strokeLinejoin: 'round',
       'aria-hidden': 'true',
     },
-    h('path', { d: 'M8 10.25V2.5' }),
-    h('path', { d: 'M5 5.25 8 2.25l3 3' }),
-    h('path', { d: 'M2.75 10.5v2a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1v-2' }),
-  );
-}
-
-export function DownloadIcon({ size = 16 } = {}) {
-  return h(
-    'svg',
-    {
-      width: size,
-      height: size,
-      viewBox: '0 0 16 16',
-      fill: 'none',
-      stroke: 'currentColor',
-      strokeWidth: 1.4,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-      'aria-hidden': 'true',
-    },
-    h('path', { d: 'M8 2.25V10' }),
-    h('path', { d: 'M5 7.25 8 10.25l3-3' }),
-    h('path', { d: 'M2.75 10.5v2a1 1 0 0 0 1 1h8.5a1 1 0 0 0 1-1v-2' }),
-  );
-}
-
-export function TransferIcon({ size = 16 } = {}) {
-  return h(
-    'svg',
-    {
-      width: size,
-      height: size,
-      viewBox: '0 0 16 16',
-      fill: 'none',
-      stroke: 'currentColor',
-      strokeWidth: 1.4,
-      strokeLinecap: 'round',
-      strokeLinejoin: 'round',
-      'aria-hidden': 'true',
-    },
-    h('path', { d: 'M3 5.25h10' }),
-    h('path', { d: 'M10.5 2.75 13 5.25l-2.5 2.5' }),
-    h('path', { d: 'M13 10.75H3' }),
-    h('path', { d: 'M5.5 8.25 3 10.75l2.5 2.5' }),
+    h('path', { d: 'M2.25 4.25a1.25 1.25 0 0 1 1.25-1.25h2.7l1.35 1.5h5a1.25 1.25 0 0 1 1.25 1.25v6a1.25 1.25 0 0 1-1.25 1.25h-9A1.25 1.25 0 0 1 2.25 11.75v-7.5Z' }),
   );
 }
 
