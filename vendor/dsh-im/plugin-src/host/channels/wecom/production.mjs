@@ -12,6 +12,7 @@ import {
   BotWorkspaceStore,
   createBotWorkspaceScope,
   createWorkspaceAwareController,
+  observeBotConfigSaves,
   observeBotWorkspaceRemovals,
 } from '../../../../src/channels/shared/bot-workspace-store.mjs';
 import { listAgentPresetCatalog } from '../../../../src/channels/shared/agent-preset.mjs';
@@ -70,9 +71,11 @@ export async function createProductionController(ctx, config = {}, internals = {
   await Promise.all(configuredBots.map((bot) => workspaces.ensure(bot.botId, {
     defaultAgentPreset: config.agentPreset,
   })));
+  let supervisor = null;
+  const wakeSupervisor = () => supervisor?.wake?.();
   const observedConfigStore = typeof configStore.remove === 'function'
-    ? observeBotWorkspaceRemovals(configStore, { workspaces })
-    : configStore;
+    ? observeBotWorkspaceRemovals(configStore, { workspaces, onSave: wakeSupervisor })
+    : observeBotConfigSaves(configStore, { onSave: wakeSupervisor });
   const qrAuth = internals.qrAuth ?? new QrAuth({
     source: config.qrSource ?? 'deepseek-harness',
     platform: config.qrPlatform,
@@ -166,8 +169,9 @@ export async function createProductionController(ctx, config = {}, internals = {
     singleOwnerGate,
     channel: 'wecom',
     listBotConfigs: () => (typeof configStore.list === 'function' ? configStore.list() : []),
+    onReconnect: wakeSupervisor,
   });
-  const supervisor = createSupervisor({
+  supervisor = createSupervisor({
     controller,
     harness,
     logger,
