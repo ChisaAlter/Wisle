@@ -57,6 +57,10 @@
   --dsw-radius-composer-frame: 26px;
   --dsw-radius-panel: 28px;
 
+  /* Shared interactive target-size tokens (WCAG 2.2 SC 2.5.8 minimum / SC 2.5.5 touch). */
+  --dsw-target-size-min: 24px;
+  --dsw-target-size-touch: 44px;
+
   /* Concentric desktop shell geometry (DeepSeek default):
    * 20px window frame - 6px shell inset = 14px workspace card radius. */
   --dsh-frame-gap: 0px;

@@ -19,10 +19,7 @@ const {
   resolveDshAnchors,
   formatHostFailureMessage,
 } = require('./desktop-host-process');
-const {
-  missingDesktopForkPackages,
-  missingDesktopForkPackagesAsync,
-} = require('./desktop-fork-probe');
+const { missingDesktopForkPackages, missingDesktopForkPackagesAsync } = require('./desktop-fork-probe');
 const {
   createHostTransport,
   readyUrlPattern,
@@ -31,6 +28,7 @@ const {
 const { connectHost } = require('../shared/host-url');
 const { readPin } = require('../shared/harness-upstream');
 const { spawnTreeOptions, killProcessTree, sameProcessStartTime } = require('../shared/process-tree');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 const { probeHarnessReady, isUnpublishedHarnessNpm } = require('./harness-browser-auth');
 const { applyPreparedPluginOverlays } = require('./desktop-plugin-runtime');
 const {
@@ -257,7 +255,7 @@ function writePidFile(pid, port, startTime, shell = false) {
     return;
   }
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ pid, port, startTime, ...(shell ? { shell: true } : {}) }), 'utf8');
+  atomicWriteFileSync(file, JSON.stringify({ pid, port, startTime, ...(shell ? { shell: true } : {}) }), { encoding: 'utf8' });
 }
 
 function clearPidFile() {

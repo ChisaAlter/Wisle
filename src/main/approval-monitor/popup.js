@@ -11,6 +11,7 @@ const { BrowserWindow, screen, powerMonitor } = require('electron');
 const { markWindowTransparent } = require('../chrome');
 const { rendererFile } = require('../paths');
 const { isPackagedRendererFileUrl } = require('../local-url');
+const { createReloadBudget } = require('../renderer-recovery');
 const { watchDisplayChanges } = require('../window-geometry-guard');
 const { isWindowMainFrameSender } = require('../ipc-authorization');
 
@@ -85,8 +86,19 @@ function createApprovalPopupController(deps = {}) {
   let lastBounds = null;
   /** @type {(() => void) | null} */
   let unbindEnvironment = null;
+  const reloadBudget = createReloadBudget();
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let crashRetryTimer = null;
+  let crashCircuitOpen = false;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let idleDestroyTimer = null;
+
+  function clearCrashRetryTimer() {
+    if (crashRetryTimer) {
+      clearTimeout(crashRetryTimer);
+      crashRetryTimer = null;
+    }
+  }
 
   function currentWorkArea() {
     const display = screenApi?.getPrimaryDisplay?.();
@@ -267,9 +279,26 @@ function createApprovalPopupController(deps = {}) {
       log(`[approval-monitor] popup renderer exited (${details?.reason || 'unknown'})`);
       if (win !== created) return;
       destroyWindow();
-      if (desiredVisible && !disposed) {
-        ensureWindow();
+      const reason = details?.reason;
+      if (reason === 'clean-exit' || reason === 'killed') {
+        return;
       }
+      if (!desiredVisible || disposed || crashCircuitOpen) {
+        return;
+      }
+      clearCrashRetryTimer();
+      const delay = reloadBudget.take();
+      if (delay === null) {
+        crashCircuitOpen = true;
+        log('[approval-monitor] popup crash recovery budget exhausted; halting respawns');
+        return;
+      }
+      crashRetryTimer = setTimeout(() => {
+        crashRetryTimer = null;
+        if (!desiredVisible || disposed || crashCircuitOpen) return;
+        ensureWindow();
+      }, delay);
+      crashRetryTimer.unref?.();
     });
     created.on('closed', () => {
       if (win === created) {
@@ -290,18 +319,30 @@ function createApprovalPopupController(deps = {}) {
 
   /** @param {import('./state').PopupView} view */
   function sync(view) {
+    const wasVisible = desiredVisible;
     latestView = view;
     desiredVisible = Boolean(view.visible);
     if (disposed) return;
 
     if (desiredVisible) {
       cancelIdleDestroy();
+      if (!wasVisible) {
+        clearCrashRetryTimer();
+        crashCircuitOpen = false;
+        reloadBudget.reset();
+      }
+      if (crashCircuitOpen || crashRetryTimer) {
+        return;
+      }
       ensureWindow();
       try { win?.webContents?.setBackgroundThrottling?.(false); } catch { /* ignore */ }
       if (loaded) applyBoundsAndPresent();
       return;
     }
 
+    clearCrashRetryTimer();
+    crashCircuitOpen = false;
+    reloadBudget.reset();
     if (win && !win.isDestroyed()) {
       if (win.isVisible()) win.hide();
       try { win.webContents?.setBackgroundThrottling?.(true); } catch { /* ignore */ }
@@ -311,8 +352,9 @@ function createApprovalPopupController(deps = {}) {
 
   function recreateIfVisible() {
     if (disposed) return;
+    clearCrashRetryTimer();
     destroyWindow();
-    if (desiredVisible) {
+    if (desiredVisible && !crashCircuitOpen) {
       ensureWindow();
     }
   }
@@ -329,6 +371,7 @@ function createApprovalPopupController(deps = {}) {
   function dispose() {
     disposed = true;
     desiredVisible = false;
+    clearCrashRetryTimer();
     destroyWindow();
   }
 
