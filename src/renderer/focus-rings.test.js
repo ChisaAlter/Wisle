@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -11,6 +12,10 @@ const { killProcessTree, spawnTreeOptions } = require('../shared/process-tree');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const TMP_ENV_NAMES = new Set(['TMPDIR', 'TEMP', 'TMP']);
+const CDP_CONNECT_TIMEOUT_MS = 15_000;
+const CDP_COMMAND_TIMEOUT_MS = 15_000;
+const CDP_EVENT_TIMEOUT_MS = 15_000;
+const MAX_STDERR_TAIL = 16_384;
 
 function buildChildTmpEnv(tmpDir) {
   const env = {};
@@ -98,12 +103,193 @@ function startStaticServer() {
   });
 }
 
+function formatStderrSuffix(stderr) {
+  const trimmed = String(stderr || '').trim();
+  return trimmed ? `\nChrome stderr:\n${trimmed}` : '';
+}
+
+function waitForWebSocketOpen(ws, proc, timeoutMs = CDP_CONNECT_TIMEOUT_MS, getStderr = () => '') {
+  if (proc && (proc.exitCode !== null || proc.signalCode !== null)) {
+    return Promise.reject(new Error(`Chrome exited before CDP WebSocket opened (code=${proc.exitCode}, signal=${proc.signalCode})${formatStderrSuffix(getStderr())}`));
+  }
+  if (ws.readyState === 1) return Promise.resolve();
+  if (ws.readyState >= 2) {
+    return Promise.reject(new Error(`CDP WebSocket already closed (readyState=${ws.readyState})${formatStderrSuffix(getStderr())}`));
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const settle = (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ws.removeEventListener('open', onOpen);
+      ws.removeEventListener('error', onError);
+      ws.removeEventListener('close', onClose);
+      proc?.off?.('exit', onExit);
+      proc?.off?.('error', onProcError);
+      if (err) reject(err);
+      else resolve();
+    };
+    const onOpen = () => settle(null);
+    const onError = (evt) => {
+      const detail = evt?.error?.message || evt?.message || 'WebSocket error';
+      settle(new Error(`CDP WebSocket failed to open: ${detail}${formatStderrSuffix(getStderr())}`));
+    };
+    const onClose = (evt) => {
+      settle(new Error(`CDP WebSocket closed before opening (code=${evt?.code ?? 'unknown'})${formatStderrSuffix(getStderr())}`));
+    };
+    const onExit = (code, signal) => {
+      settle(new Error(`Chrome exited before CDP WebSocket opened (code=${code}, signal=${signal})${formatStderrSuffix(getStderr())}`));
+    };
+    const onProcError = (err) => {
+      settle(new Error(`Chrome process error before CDP WebSocket opened: ${err?.message || err}${formatStderrSuffix(getStderr())}`));
+    };
+    const timer = setTimeout(() => {
+      settle(new Error(`Timed out after ${timeoutMs}ms opening CDP WebSocket${formatStderrSuffix(getStderr())}`));
+    }, timeoutMs);
+    timer.unref?.();
+    ws.addEventListener('open', onOpen);
+    ws.addEventListener('error', onError);
+    ws.addEventListener('close', onClose);
+    proc?.on?.('exit', onExit);
+    proc?.on?.('error', onProcError);
+  });
+}
+
+function createCdpClient(ws, proc, {
+  commandTimeoutMs = CDP_COMMAND_TIMEOUT_MS,
+  eventTimeoutMs = CDP_EVENT_TIMEOUT_MS,
+  getStderr = () => '',
+} = {}) {
+  let nextId = 1;
+  /** @type {Map<number, { resolve: (value: any) => void, reject: (err: Error) => void, timer: ReturnType<typeof setTimeout> }>} */
+  const pending = new Map();
+  /** @type {Set<{ method: string, resolve: (value: any) => void, reject: (err: Error) => void, timer: ReturnType<typeof setTimeout> }>} */
+  const eventWaiters = new Set();
+  /** @type {Error | null} */
+  let closedError = null;
+  let detached = false;
+
+  const detach = () => {
+    if (detached) return;
+    detached = true;
+    ws.removeEventListener('message', onMessage);
+    ws.removeEventListener('close', onClose);
+    ws.removeEventListener('error', onError);
+    proc?.off?.('exit', onExit);
+    proc?.off?.('error', onProcError);
+  };
+
+  const abortAll = (reason) => {
+    if (closedError) return;
+    closedError = new Error(`${reason}${formatStderrSuffix(getStderr())}`);
+    detach();
+    for (const entry of pending.values()) {
+      clearTimeout(entry.timer);
+      entry.reject(closedError);
+    }
+    pending.clear();
+    for (const waiter of eventWaiters) {
+      clearTimeout(waiter.timer);
+      waiter.reject(closedError);
+    }
+    eventWaiters.clear();
+  };
+
+  const onMessage = (evt) => {
+    let msg;
+    try {
+      msg = JSON.parse(String(evt.data));
+    } catch {
+      return;
+    }
+    if (msg.id && pending.has(msg.id)) {
+      const entry = pending.get(msg.id);
+      pending.delete(msg.id);
+      clearTimeout(entry.timer);
+      if (msg.error) entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+      else entry.resolve(msg.result);
+    } else if (msg.method && eventWaiters.size > 0) {
+      for (const waiter of Array.from(eventWaiters)) {
+        if (waiter.method !== msg.method) continue;
+        eventWaiters.delete(waiter);
+        clearTimeout(waiter.timer);
+        waiter.resolve(msg.params);
+      }
+    }
+  };
+
+  const onClose = (evt) => abortAll(`CDP WebSocket closed unexpectedly (code=${evt?.code ?? 'unknown'})`);
+  const onError = (evt) => abortAll(`CDP WebSocket error: ${evt?.error?.message || evt?.message || 'unknown'}`);
+  const onExit = (code, signal) => abortAll(`Chrome exited unexpectedly during CDP session (code=${code}, signal=${signal})`);
+  const onProcError = (err) => abortAll(`Chrome process error during CDP session: ${err?.message || err}`);
+
+  ws.addEventListener('message', onMessage);
+  ws.addEventListener('close', onClose);
+  ws.addEventListener('error', onError);
+  proc?.on?.('exit', onExit);
+  proc?.on?.('error', onProcError);
+
+  if (proc && (proc.exitCode !== null || proc.signalCode !== null)) {
+    abortAll(`Chrome exited before CDP commands started (code=${proc.exitCode}, signal=${proc.signalCode})`);
+  } else if (ws.readyState >= 2) {
+    abortAll(`CDP WebSocket already closed (readyState=${ws.readyState})`);
+  }
+
+  function send(method, params = {}, timeoutMs = commandTimeoutMs) {
+    if (closedError) return Promise.reject(closedError);
+    if (ws.readyState !== 1) {
+      return Promise.reject(new Error(`CDP WebSocket is not open for ${method} (readyState=${ws.readyState})`));
+    }
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error(`Timed out after ${timeoutMs}ms waiting for CDP response to ${method}${formatStderrSuffix(getStderr())}`));
+      }, timeoutMs);
+      timer.unref?.();
+      pending.set(id, { resolve, reject, timer });
+      try {
+        ws.send(JSON.stringify({ id, method, params }));
+      } catch (err) {
+        pending.delete(id);
+        clearTimeout(timer);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      }
+    });
+  }
+
+  function onceEvent(method, timeoutMs = eventTimeoutMs) {
+    if (closedError) return Promise.reject(closedError);
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        method,
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          eventWaiters.delete(waiter);
+          reject(new Error(`Timed out after ${timeoutMs}ms waiting for CDP event ${method}${formatStderrSuffix(getStderr())}`));
+        }, timeoutMs),
+      };
+      waiter.timer.unref?.();
+      eventWaiters.add(waiter);
+    });
+  }
+
+  function dispose() {
+    abortAll('CDP session disposed');
+  }
+
+  return { send, onceEvent, dispose };
+}
+
 async function launchCdpSession(chromeBin) {
   const sessionDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-focus-chrome-'));
   const userDataDir = path.join(sessionDir, 'profile');
   const chromeTmpDir = path.join(sessionDir, 'tmp');
   fs.mkdirSync(userDataDir, { recursive: true });
   fs.mkdirSync(chromeTmpDir, { recursive: true });
+  // Leave stdout ignored so headless Chrome on Windows can never deadlock on an unread pipe buffer.
   const proc = spawn(chromeBin, [
     '--headless=new',
     '--no-sandbox',
@@ -120,51 +306,94 @@ async function launchCdpSession(chromeBin) {
   ], {
     ...spawnTreeOptions(),
     env: buildChildTmpEnv(chromeTmpDir),
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+
+  let stderrTail = '';
+  let onStderrChunk = null;
+  proc.stderr.on('data', (chunk) => {
+    const text = chunk.toString('utf8');
+    stderrTail = (stderrTail + text).slice(-MAX_STDERR_TAIL);
+    if (onStderrChunk) onStderrChunk(stderrTail);
   });
 
   let ws = null;
-  async function cleanup() {
-    if (ws) {
-      try { ws.close(); } catch { /* ignore websocket teardown errors */ }
-    }
-    const exited = await waitForProcessExit(proc, 5000);
-    if (!exited) {
-      await forceKillProcessTree(proc);
-      await waitForProcessExit(proc, 3000);
-    }
-    fs.rmSync(sessionDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  let client = null;
+  let cleanupPromise = null;
+  function cleanup() {
+    if (cleanupPromise) return cleanupPromise;
+    cleanupPromise = (async () => {
+      onStderrChunk = null;
+      client?.dispose();
+      if (ws) {
+        try { ws.close(); } catch { /* ignore websocket teardown errors */ }
+      }
+      const exited = await waitForProcessExit(proc, 5000);
+      if (!exited) {
+        await forceKillProcessTree(proc);
+        await waitForProcessExit(proc, 3000);
+      }
+      fs.rmSync(sessionDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+    })();
+    return cleanupPromise;
   }
 
-  let wsUrl;
   try {
-    wsUrl = await new Promise((resolve, reject) => {
-      let stderr = '';
-      const timer = setTimeout(() => reject(new Error(`Timed out waiting for Chrome DevTools:\n${stderr}`)), 15000);
-      proc.stderr.on('data', (chunk) => {
-        stderr += chunk.toString('utf8');
-        const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(stderr);
-        if (m) {
-          clearTimeout(timer);
-          resolve(m[1]);
-        }
-      });
-      proc.on('exit', (code) => {
+    const wsUrl = await new Promise((resolve, reject) => {
+      let settled = false;
+      const settle = (err, value) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
-        reject(new Error(`Chrome exited early (${code}):\n${stderr}`));
-      });
+        onStderrChunk = null;
+        proc.off('exit', onExit);
+        proc.off('error', onProcError);
+        if (err) reject(err);
+        else resolve(value);
+      };
+      const checkStderr = (buf) => {
+        const m = /DevTools listening on (ws:\/\/[^\s]+)/.exec(buf);
+        if (m) settle(null, m[1]);
+      };
+      const onExit = (code, signal) => {
+        settle(new Error(`Chrome exited early (code=${code}, signal=${signal})${formatStderrSuffix(stderrTail)}`));
+      };
+      const onProcError = (err) => {
+        settle(new Error(`Failed to spawn Chrome: ${err?.message || err}`));
+      };
+      const timer = setTimeout(() => {
+        settle(new Error(`Timed out waiting for Chrome DevTools${formatStderrSuffix(stderrTail)}`));
+      }, CDP_CONNECT_TIMEOUT_MS);
+      timer.unref?.();
+      onStderrChunk = checkStderr;
+      proc.on('exit', onExit);
+      proc.on('error', onProcError);
+      checkStderr(stderrTail);
     });
 
     const baseHttp = wsUrl.replace(/^ws:\/\//, 'http://').replace(/\/devtools\/browser\/.*$/, '');
-    const listRes = await fetch(`${baseHttp}/json/list`);
+    const listRes = await fetch(`${baseHttp}/json/list`, { signal: AbortSignal.timeout(10_000) });
+    assert.equal(listRes.ok, true, `Chrome /json/list returned HTTP ${listRes.status}`);
     const targets = await listRes.json();
     const pageTarget = targets.find((t) => t.type === 'page') || targets[0];
     assert.ok(pageTarget?.webSocketDebuggerUrl, 'expected a page target from Chrome CDP');
 
     ws = new WebSocket(pageTarget.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => {
-      ws.addEventListener('open', resolve, { once: true });
-      ws.addEventListener('error', reject, { once: true });
+    await waitForWebSocketOpen(ws, proc, CDP_CONNECT_TIMEOUT_MS, () => stderrTail);
+
+    client = createCdpClient(ws, proc, {
+      commandTimeoutMs: CDP_COMMAND_TIMEOUT_MS,
+      eventTimeoutMs: CDP_EVENT_TIMEOUT_MS,
+      getStderr: () => stderrTail,
+    });
+
+    await client.send('Page.enable');
+    await client.send('Runtime.enable');
+    await client.send('Emulation.setDeviceMetricsOverride', {
+      width: 960,
+      height: 720,
+      deviceScaleFactor: 2,
+      mobile: false,
     });
   } catch (err) {
     await forceKillProcessTree(proc);
@@ -172,52 +401,7 @@ async function launchCdpSession(chromeBin) {
     throw err;
   }
 
-  let nextId = 1;
-  const pending = new Map();
-  const eventListeners = new Map();
-
-  ws.addEventListener('message', (evt) => {
-    const msg = JSON.parse(String(evt.data));
-    if (msg.id && pending.has(msg.id)) {
-      const { resolve, reject } = pending.get(msg.id);
-      pending.delete(msg.id);
-      if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
-      else resolve(msg.result);
-    } else if (msg.method && eventListeners.has(msg.method)) {
-      for (const fn of eventListeners.get(msg.method)) fn(msg.params);
-    }
-  });
-
-  function send(method, params = {}) {
-    const id = nextId++;
-    return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
-      ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  function onceEvent(method, timeoutMs = 10000) {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error(`Timed out waiting for CDP event ${method}`)), timeoutMs);
-      const list = eventListeners.get(method) || [];
-      const handler = (params) => {
-        clearTimeout(timer);
-        eventListeners.set(method, (eventListeners.get(method) || []).filter((fn) => fn !== handler));
-        resolve(params);
-      };
-      list.push(handler);
-      eventListeners.set(method, list);
-    });
-  }
-
-  await send('Page.enable');
-  await send('Runtime.enable');
-  await send('Emulation.setDeviceMetricsOverride', {
-    width: 960,
-    height: 720,
-    deviceScaleFactor: 2,
-    mobile: false,
-  });
+  const { send, onceEvent } = client;
 
   async function evaluate(fnSource, ...args) {
     const expression = `(${fnSource})(${args.map((a) => JSON.stringify(a)).join(',')})`;
@@ -398,10 +582,9 @@ async function launchCdpSession(chromeBin) {
 
   async function close() {
     try {
-      await Promise.race([
-        send('Browser.close'),
-        new Promise((resolve) => setTimeout(resolve, 3000)),
-      ]);
+      if (ws && ws.readyState === 1) {
+        await send('Browser.close', {}, 3000);
+      }
     } catch { /* ignore CDP shutdown errors */ }
     await cleanup();
   }
@@ -421,13 +604,61 @@ function assertVisibleFocusRing(report, label) {
 
 const chromeBin = findChromiumBinary();
 
+test('CDP connection and command helpers reject promptly on timeout, socket close, and Chrome exit', async () => {
+  // 1. waitForWebSocketOpen rejects on timeout, close, and process exit
+  const slowWs = Object.assign(new EventTarget(), { readyState: 0 });
+  const aliveProc = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null });
+  await assert.rejects(
+    waitForWebSocketOpen(slowWs, aliveProc, 30),
+    /Timed out after 30ms opening CDP WebSocket/,
+  );
+
+  const closingWs = Object.assign(new EventTarget(), { readyState: 0 });
+  const closePromise = waitForWebSocketOpen(closingWs, aliveProc, 5000);
+  closingWs.dispatchEvent(Object.assign(new Event('close'), { code: 1006 }));
+  await assert.rejects(closePromise, /closed before opening/);
+
+  const exitingWs = Object.assign(new EventTarget(), { readyState: 0 });
+  const dyingProc = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null });
+  const exitPromise = waitForWebSocketOpen(exitingWs, dyingProc, 5000, () => 'fatal crash');
+  dyingProc.exitCode = 1;
+  dyingProc.emit('exit', 1, null);
+  await assert.rejects(exitPromise, /Chrome exited before CDP WebSocket opened.*fatal crash/s);
+
+  // 2. createCdpClient rejects send() on command timeout
+  const timeoutWs = Object.assign(new EventTarget(), { readyState: 1, send() {} });
+  const timeoutClient = createCdpClient(timeoutWs, aliveProc, { commandTimeoutMs: 30, eventTimeoutMs: 30 });
+  await assert.rejects(timeoutClient.send('Runtime.evaluate'), /Timed out after 30ms waiting for CDP response/);
+  timeoutClient.dispose();
+
+  // 3. createCdpClient rejects in-flight send() and onceEvent() when WebSocket closes
+  const dropWs = Object.assign(new EventTarget(), { readyState: 1, send() {} });
+  const dropClient = createCdpClient(dropWs, aliveProc, { commandTimeoutMs: 5000, eventTimeoutMs: 5000 });
+  const pendingSend = dropClient.send('Page.navigate');
+  const pendingEvent = dropClient.onceEvent('Page.loadEventFired');
+  dropWs.readyState = 3;
+  dropWs.dispatchEvent(Object.assign(new Event('close'), { code: 1006 }));
+  await assert.rejects(pendingSend, /CDP WebSocket closed unexpectedly/);
+  await assert.rejects(pendingEvent, /CDP WebSocket closed unexpectedly/);
+
+  // 4. createCdpClient rejects in-flight send() when Chrome process exits
+  const crashWs = Object.assign(new EventTarget(), { readyState: 1, send() {} });
+  const crashProc = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null });
+  const crashClient = createCdpClient(crashWs, crashProc, { commandTimeoutMs: 5000, getStderr: () => 'oom' });
+  const crashSend = crashClient.send('Input.dispatchKeyEvent');
+  crashProc.exitCode = 137;
+  crashProc.emit('exit', 137, null);
+  await assert.rejects(crashSend, /Chrome exited unexpectedly during CDP session.*oom/s);
+});
+
 test('browser focus-ring checks across approval-popup, pet-live2d, mobile web, Whale Bots, and OnboardingModal', {
   skip: !chromeBin && !process.env.WHALE_REQUIRE_TEST_PREREQS ? 'Chromium binary not found in environment' : false,
 }, async () => {
   assert.ok(chromeBin, 'Chromium binary is required when WHALE_REQUIRE_TEST_PREREQS is set');
   const { server, baseUrl } = await startStaticServer();
-  const cdp = await launchCdpSession(chromeBin);
+  let cdp = null;
   try {
+    cdp = await launchCdpSession(chromeBin);
     for (const theme of ['light', 'dark']) {
       await cdp.send('Emulation.setEmulatedMedia', {
         features: [{ name: 'prefers-color-scheme', value: theme }],
@@ -557,7 +788,7 @@ test('browser focus-ring checks across approval-popup, pet-live2d, mobile web, W
       assertVisibleFocusRing(await cdp.inspectRing('#modal-title'), `OnboardingModal .title (${theme})`);
     }
   } finally {
-    await cdp.close();
+    if (cdp) await cdp.close();
     server.closeAllConnections?.();
     await new Promise((resolve) => server.close(resolve));
   }
