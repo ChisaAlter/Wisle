@@ -416,3 +416,64 @@ test('file preview normalizes an absolute target and reads scratch text', async 
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test('file preview window attaches native context menu for selected text', async (t) => {
+  const electronPath = require.resolve('electron');
+  const prevElectron = require.cache[electronPath];
+  const builtTemplates = [];
+  const popups = [];
+
+  require.cache[electronPath] = {
+    id: electronPath,
+    filename: electronPath,
+    loaded: true,
+    exports: {
+      Menu: {
+        buildFromTemplate(template) {
+          builtTemplates.push(template);
+          return { popup(opts) { popups.push(opts); } };
+        },
+      },
+    },
+  };
+  t.after(() => {
+    if (prevElectron) require.cache[electronPath] = prevElectron;
+    else delete require.cache[electronPath];
+  });
+
+  const ipcMain = fakeIpcMain();
+  const windows = [];
+  const controller = createFilePreviewWindowController({
+    ipcMain,
+    workspacePreview: {
+      async fileUrl(input) {
+        return { ok: true, url: `http://127.0.0.1:9/token/${input.relativePath}` };
+      },
+    },
+    async readFile() {
+      return { ok: true, text: 'hello world' };
+    },
+    createWindow() {
+      const win = fakeWindow();
+      windows.push(win);
+      return win;
+    },
+    getTheme: () => ({ scheme: 'dark' }),
+    getLocale: () => 'zh',
+    preloadPath: 'preview-preload.js',
+    htmlPath: REAL_PREVIEW_HTML,
+    platform: 'win32',
+  });
+
+  await controller.open({ cwd: 'C:/repo', relativePath: 'src/main.ts' });
+  assert.equal(windows.length, 1);
+
+  windows[0].webContents.emit('context-menu', {}, {
+    isEditable: false,
+    selectionText: 'hello',
+    editFlags: { canCopy: true },
+  });
+  assert.equal(builtTemplates.length, 1);
+  assert.deepEqual(builtTemplates[0], [{ role: 'copy', enabled: true, label: '复制', accelerator: '' }]);
+  assert.deepEqual(popups, [{ window: windows[0] }]);
+});
