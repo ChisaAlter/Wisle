@@ -234,6 +234,14 @@ function buildClientResponseHeaders(upstreamHeaders, corsHeaders) {
     if (STRIPPED_RESPONSE_HEADERS.has(key.toLowerCase())) return;
     out[key] = value;
   });
+  const contentLength = upstreamHeaders.get('content-length');
+  if (
+    contentLength
+    && !upstreamHeaders.has('content-encoding')
+    && !upstreamHeaders.has('transfer-encoding')
+  ) {
+    out['Content-Length'] = contentLength;
+  }
   return out;
 }
 

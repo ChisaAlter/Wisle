@@ -3,6 +3,8 @@
 const crypto = require('node:crypto');
 const http = require('node:http');
 const https = require('node:https');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 const { readBodyLimited } = require('../../shared/secret');
 const { createCloudError, errorCodeOf, errorMessageOf, normalizeServerOrigin } = require('./crypto-envelope');
 const {
@@ -47,6 +49,42 @@ function sendJsonError(res, statusCode, code, message, extraHeaders) {
     'Cache-Control': 'no-store',
   });
   res.end(body);
+}
+
+/**
+ * Cancel an unread upstream response body stream without propagating teardown errors.
+ * @param {Response | null} upstreamRes
+ */
+async function cancelResponseBody(upstreamRes) {
+  if (!upstreamRes || !upstreamRes.body) return;
+  await upstreamRes.body.cancel().catch(() => { /* best-effort discard of unread or already-locked upstream stream */ });
+}
+
+/**
+ * Write filtered response headers and stream `upstreamRes.body` to `res` with backpressure.
+ * @param {Response} upstreamRes
+ * @param {import('http').ServerResponse} res
+ * @param {string} method
+ * @param {Record<string, string>} corsHeaders
+ */
+async function streamUpstreamResponse(upstreamRes, res, method, corsHeaders) {
+  const clientHeaders = buildClientResponseHeaders(upstreamRes.headers, corsHeaders);
+  res.writeHead(upstreamRes.status, clientHeaders);
+  const contentType = upstreamRes.headers.get('content-type') || '';
+  if (contentType.toLowerCase().includes('text/event-stream')) {
+    res.flushHeaders();
+  }
+  const hasNoBody = !upstreamRes.body
+    || method === 'HEAD'
+    || upstreamRes.status === 204
+    || upstreamRes.status === 304;
+  if (hasNoBody) {
+    await cancelResponseBody(upstreamRes);
+    res.end();
+    return;
+  }
+  const bodyStream = /** @type {import('node:stream/web').ReadableStream} */ (/** @type {unknown} */ (upstreamRes.body));
+  await pipeline(Readable.fromWeb(bodyStream), res);
 }
 
 /**
@@ -395,6 +433,16 @@ function createCloudProxyServer(options) {
       return;
     }
 
+    if (res.destroyed || res.writableEnded) return;
+
+    const abortController = new AbortController();
+    const onClientClose = () => {
+      if (!res.writableFinished) {
+        abortController.abort();
+      }
+    };
+    res.once('close', onClientClose);
+
     const targetUrl = new URL(target.upstreamPath, upstreamOrigin).toString();
     const sendUpstream = async (/** @type {string} */ token, /** @type {string} */ origin) => {
       const url = origin === upstreamOrigin ? targetUrl : new URL(target.upstreamPath, origin).toString();
@@ -404,29 +452,36 @@ function createCloudProxyServer(options) {
         headers: upstreamHeaders,
         body: bodyOutcome.body ? /** @type {BodyInit} */ (/** @type {unknown} */ (bodyOutcome.body)) : undefined,
         redirect: 'manual',
+        signal: abortController.signal,
       });
     };
+    /** @type {Response | null} */
+    let upstreamRes = null;
     try {
-      let upstreamRes = await sendUpstream(session.accessToken, upstreamOrigin);
-      let respBuf = Buffer.from(await upstreamRes.arrayBuffer());
+      upstreamRes = await sendUpstream(session.accessToken, upstreamOrigin);
       if (upstreamRes.status === 401 && typeof options.refreshAfterUnauthorized === 'function') {
         const refreshed = await options.refreshAfterUnauthorized(session.accessToken, session.sessionEpoch);
         if (refreshed) {
+          await cancelResponseBody(upstreamRes);
+          upstreamRes = null;
           if (!isSameProxySession(refreshed, session) || !isSameProxySession(options.getSession(), session)) {
             sendJsonError(res, 409, 'CLOUD_SESSION_CHANGED', 'Cloud session changed during proxy retry', corsHeaders);
             return;
           }
           const retryOrigin = normalizeServerOrigin(refreshed.serverOrigin);
           upstreamRes = await sendUpstream(refreshed.accessToken, retryOrigin);
-          respBuf = Buffer.from(await upstreamRes.arrayBuffer());
         }
       }
-      const clientHeaders = buildClientResponseHeaders(upstreamRes.headers, corsHeaders);
-      clientHeaders['Content-Length'] = String(respBuf.byteLength);
-      res.writeHead(upstreamRes.status, clientHeaders);
-      res.end(respBuf);
+      await streamUpstreamResponse(upstreamRes, res, method, corsHeaders);
     } catch {
-      sendJsonError(res, 502, 'PROXY_UPSTREAM_ERROR', 'Failed to reach configured cloud server', corsHeaders);
+      await cancelResponseBody(upstreamRes);
+      if (res.headersSent || abortController.signal.aborted || res.destroyed) {
+        if (!res.destroyed) res.destroy();
+      } else {
+        sendJsonError(res, 502, 'PROXY_UPSTREAM_ERROR', 'Failed to reach configured cloud server', corsHeaders);
+      }
+    } finally {
+      res.off('close', onClientClose);
     }
   }
 

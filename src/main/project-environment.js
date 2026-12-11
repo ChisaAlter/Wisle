@@ -6,7 +6,13 @@ const crypto = require('node:crypto');
 const os = require('node:os');
 const { getDesktopDshHome } = require('../shared/dsh-home');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
-const { loadWorkspaceAuthority, createWorkspaceAuthority, isPathInside, workspaceRootRefusal } = require('./workspace-authority');
+const {
+  loadWorkspaceAuthority,
+  createWorkspaceAuthority,
+  invalidateWorkspaceAuthorities,
+  isPathInside,
+  workspaceRootRefusal,
+} = require('./workspace-authority');
 const { runGit, safeRefName, gitFailureMessage } = require('./git-exec');
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$/;
@@ -63,6 +69,7 @@ function readRecord(file) {
 function writeRecord(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   atomicWriteFileSync(file, JSON.stringify(value, null, 2), { encoding: 'utf8', mode: 0o600 });
+  invalidateWorkspaceAuthorities();
 }
 
 /** Directory capabilities only. Worker commands and processes belong to Harness Jobs. */
