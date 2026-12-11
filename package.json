@@ -9,6 +9,7 @@
   "private": true,
   "scripts": {
     "prepare:openui": "node scripts/prepare-openui.mjs",
+    "generate:tokens": "node scripts/generate-token-mirrors.mjs",
     "prepare:whale-ui": "node scripts/prepare-whale-ui.mjs",
     "test:whale-ui": "node scripts/prepare-whale-ui.mjs && node --test src/whale-ui/tests/*.mjs",
     "typecheck:whale-ui": "node src/whale-ui/node_modules/typescript/bin/tsc --project src/whale-ui/tsconfig.json --noEmit",
@@ -19,7 +20,7 @@
     "lint": "eslint .",
     "typecheck": "node scripts/typecheck.mjs",
     "health": "node scripts/health.mjs",
-    "test": "node scripts/run-tests.mjs \"src/**/*.test.js\" \"mobile/web/**/*.test.js\" \"vendor/dsh-project/tests/*.test.mjs\" \"vendor/dsh-deepseek-tools/tests/*.test.mjs\" \"vendor/dsh-shared/lib/*.test.mjs\" \"vendor/dsh-engineering-policy/tests/*.test.mjs\" \"vendor/dsh-whale/tests/*.test.mjs\" \"vendor/dsh-task-control/tests/*.test.mjs\" \"vendor/dsh-platform-session/tests/*.test.mjs\" \"vendor/dsh-im/tests/*.test.mjs\" \"vendor/dsh-remote/lib/*.test.js\"",
+    "test": "node scripts/run-tests.mjs \"src/**/*.test.js\" \"tools/desktop-qa/**/*.test.js\" \"mobile/web/**/*.test.js\" \"vendor/dsh-project/tests/*.test.mjs\" \"vendor/dsh-deepseek-tools/tests/*.test.mjs\" \"vendor/dsh-shared/lib/*.test.mjs\" \"vendor/dsh-engineering-policy/tests/*.test.mjs\" \"vendor/dsh-whale/tests/*.test.mjs\" \"vendor/dsh-task-control/tests/*.test.mjs\" \"vendor/dsh-platform-session/tests/*.test.mjs\" \"vendor/dsh-im/tests/*.test.mjs\" \"vendor/dsh-remote/lib/*.test.js\"",
     "test:plugins": "node scripts/run-plugin-tests.mjs",
     "test:remote:ci": "node scripts/test-remote-ci.mjs",
     "test:deepseek-tools": "node --test vendor/dsh-deepseek-tools/tests/*.test.mjs",

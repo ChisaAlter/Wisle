@@ -117,6 +117,125 @@ export type PluginProgress = {
   line?: string
 }
 
+export type WorkspaceBundlePlugin = {
+  name: string
+  spec: string
+  reinstallSpec: string | null
+  valid: boolean
+  error: string | null
+  status: 'installed' | 'missing'
+}
+
+export type WorkspaceBundleSkill = {
+  id: string
+  name: string
+  source: string
+  sourceType: 'project' | 'github' | 'invalid'
+  valid: boolean
+  error: string | null
+  status: 'installed' | 'missing'
+}
+
+export type WorkspaceBundleMcp = {
+  id: string
+  name: string
+  transport: string
+  endpoint: string
+  valid: boolean
+  error: string | null
+  status: 'installed' | 'missing'
+  envVars: string[]
+  maskedEnv: Record<string, string>
+  maskedHeaders: Record<string, string>
+}
+
+export type WorkspaceBundleEnvVar = {
+  name: string
+  isSet: boolean
+  usedBy: string[]
+}
+
+export type WorkspaceBundleInspectResult = {
+  ok: boolean
+  exists: boolean
+  error?: string
+  projectRoot?: string
+  projectName?: string
+  bundlePath?: string
+  bundleRelPath?: string
+  version?: number | null
+  name?: string
+  plugins: WorkspaceBundlePlugin[]
+  skills: WorkspaceBundleSkill[]
+  mcpServers: WorkspaceBundleMcp[]
+  requiredEnvVars: WorkspaceBundleEnvVar[]
+  summary: { total: number; installed: number; missing: number }
+  rawYaml: string
+}
+
+export type WorkspaceBundleApplyOptions = {
+  projectRoot?: string
+  confirmed: boolean
+  selectedPlugins?: string[]
+  selectedSkills?: string[]
+  selectedMcpServers?: string[]
+  envValues?: Record<string, string>
+  overwrite?: boolean
+}
+
+export type WorkspaceBundleApplyResult = {
+  ok: boolean
+  requiresConfirmation?: boolean
+  error?: string
+  plugins: Array<{ name: string; spec: string; status: string; error?: string }>
+  skills: Array<{ id: string; status: string; error?: string }>
+  mcpServers: Array<{ id: string; status: string; error?: string }>
+  needsRestart: boolean
+  harnessStarted?: boolean
+}
+
+export type WorkspaceBundleExportResult = {
+  ok: boolean
+  error?: string
+  bundlePath?: string
+  bundleRelPath?: string
+  yaml: string
+  counts?: { plugins: number; skills: number; mcpServers: number }
+}
+
+export type IdeImportMcpRow = {
+  id: string
+  name: string
+  transport?: string
+  endpoint: string
+  enabled?: boolean
+  conflict?: boolean
+  hasSecrets?: boolean
+}
+
+export type IdeImportSkillRow = {
+  id: string
+  name: string
+  displayName?: string
+  conflict?: boolean
+}
+
+export type IdeImportScanResult = {
+  sourcePreset?: string
+  sourceHome?: string
+  sourceHasData?: boolean
+  mcp: IdeImportMcpRow[]
+  skills: IdeImportSkillRow[]
+  ideSources?: Array<{ preset: string; available: boolean; mcpCount: number; skillDirCount: number }>
+}
+
+export type IdeImportApplyResult = {
+  ok: boolean
+  error?: string
+  mcp?: Array<{ id: string; status: string; error?: string }>
+  skills?: Array<{ id: string; status: string; error?: string }>
+}
+
 /** The preload-exposed desktop API used by the marketplace section. */
 export type DesktopShell = {
   getMarketplaceDetails?: (id: string, options?: { force?: boolean }) => Promise<MarketplaceDetails>
@@ -130,6 +249,11 @@ export type DesktopShell = {
   updateMarketplacePlugin?: (id: string, options?: { allowBuilds?: string[] }) => Promise<PluginOpResult>
   uninstallPlugin?: (name: string) => Promise<PluginOpResult>
   onPluginProgress?: (listener: (payload: PluginProgress) => void) => () => void
+  inspectWorkspaceBundle?: (options?: { projectRoot?: string }) => Promise<WorkspaceBundleInspectResult>
+  applyWorkspaceBundle?: (options: WorkspaceBundleApplyOptions) => Promise<WorkspaceBundleApplyResult>
+  exportWorkspaceBundle?: (options?: { projectRoot?: string; name?: string; write?: boolean }) => Promise<WorkspaceBundleExportResult>
+  scanIdeImport?: (options?: { sourcePreset?: string; projectRoot?: string }) => Promise<IdeImportScanResult>
+  applyIdeImport?: (options: { sourcePreset?: string; confirmed?: boolean; selectedMcpIds?: string[]; selectedSkillIds?: string[]; overwrite?: boolean }) => Promise<IdeImportApplyResult>
 }
 
 /**
@@ -144,7 +268,7 @@ export function desktopShell(): DesktopShell | null {
 }
 
 /** Desktop shell object that actually implements the marketplace IPC methods. */
-type MarketDesktopApi = Required<Pick<
+type MarketDesktopApi = DesktopShell & Required<Pick<
   DesktopShell,
   'listMarketplace' | 'listInstalledPlugins' | 'checkMarketplaceUpdates'
   | 'getMarketplaceState' | 'setMarketplaceFavorite' | 'updateMarketplacePlugins'

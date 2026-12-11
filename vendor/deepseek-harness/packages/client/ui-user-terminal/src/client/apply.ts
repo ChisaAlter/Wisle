@@ -10,7 +10,7 @@ import { TerminalDrawer } from './TerminalDrawer.tsx'
 import { TerminalSurface } from './TerminalSurface.tsx'
 import { en, NS, zh, type TerminalKey } from './locales.ts'
 import { bindPtyListeners } from './pty-bridge.ts'
-import { readPtyShell, type TerminalShellInjected } from './shell.ts'
+import { readPtyShell, type PtyShell, type TerminalShellInjected } from './shell.ts'
 import { createTerminalSessionStore } from './stores.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
@@ -33,6 +33,7 @@ export const inject = ['slots', 'layout', 'locale']
 const OPEN_SURFACE_EVENT = 'dshd-open-surface'
 const PENDING_PREVIEW_URL_KEY = 'dshd-pending-preview-url'
 const PENDING_PREVIEW_SESSION_KEY = 'dshd-pending-preview-session'
+const PENDING_PREVIEW_FORWARD_KEY = 'dshd-pending-preview-forward'
 
 interface WorkspacesFace {
   openPath?: (path: string, options?: { line?: number }) => Promise<void>
@@ -91,17 +92,63 @@ export function apply(ctx: Context): void {
     // Loopback links open the surfaces Browser occupant of the Session that
     // raised them: the pending key launches the URL when the panel mounts,
     // the event reaches a live one, and the surfaces column opens.
-    openLocalUrl: (url) => {
-      try {
-        sessionStorage.setItem(PENDING_PREVIEW_URL_KEY, url)
-        sessionStorage.removeItem('dshd-pending-preview-presentation')
-        if (sessionId === undefined) sessionStorage.removeItem(PENDING_PREVIEW_SESSION_KEY)
-        else sessionStorage.setItem(PENDING_PREVIEW_SESSION_KEY, sessionId)
-      } catch {
-        // Quota / SecurityError: Preview still listens for the event when mounted.
+    openLocalUrl: (url, context) => {
+      const dispatchPreview = (
+        targetUrl: string,
+        forward?: {
+          id: string
+          remotePort: number
+          localPort: number
+          remoteUrl: string
+          localUrl: string
+          host?: string
+          username?: string
+        },
+      ): void => {
+        try {
+          sessionStorage.setItem(PENDING_PREVIEW_URL_KEY, targetUrl)
+          sessionStorage.removeItem('dshd-pending-preview-presentation')
+          if (sessionId === undefined) sessionStorage.removeItem(PENDING_PREVIEW_SESSION_KEY)
+          else sessionStorage.setItem(PENDING_PREVIEW_SESSION_KEY, sessionId)
+          if (forward === undefined) sessionStorage.removeItem(PENDING_PREVIEW_FORWARD_KEY)
+          else sessionStorage.setItem(PENDING_PREVIEW_FORWARD_KEY, JSON.stringify(forward))
+        } catch {
+          // Quota / SecurityError: Preview still listens for the event when mounted.
+        }
+        window.dispatchEvent(new CustomEvent(OPEN_SURFACE_EVENT, {
+          detail: forward === undefined
+            ? { kind: 'preview', url: targetUrl, sessionId }
+            : { kind: 'preview', url: targetUrl, sessionId, forward },
+        }))
       }
-      window.dispatchEvent(new CustomEvent(OPEN_SURFACE_EVENT, { detail: { kind: 'preview', url, sessionId } }))
-
+      const shell = typeof window === 'undefined'
+        ? undefined
+        : (window as Window & { shell?: PtyShell }).shell
+      const cwd = context?.cwd
+      if (cwd && typeof shell?.sshForwardOpen === 'function') {
+        void shell.sshForwardOpen({ cwd, url, ...(sessionId !== undefined ? { sessionId } : {}) })
+          .then((result) => {
+            if (result?.ok && result.forwarded && result.localUrl && result.id
+              && typeof result.remotePort === 'number' && typeof result.localPort === 'number') {
+              dispatchPreview(result.localUrl, {
+                id: result.id,
+                remotePort: result.remotePort,
+                localPort: result.localPort,
+                remoteUrl: result.remoteUrl ?? url,
+                localUrl: result.localUrl,
+                ...(result.host ? { host: result.host } : {}),
+                ...(result.username ? { username: result.username } : {}),
+              })
+              return
+            }
+            dispatchPreview(result?.localUrl || url)
+          })
+          .catch(() => {
+            dispatchPreview(url)
+          })
+        return
+      }
+      dispatchPreview(url)
     },
   })
 
