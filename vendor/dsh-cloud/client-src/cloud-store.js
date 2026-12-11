@@ -88,6 +88,7 @@ export function createCloudStore(options = {}) {
   const docObj = options.documentObj !== undefined
     ? options.documentObj
     : (typeof globalThis !== 'undefined' ? /** @type {any} */ (globalThis).document || null : null);
+  /** @type {Record<string, any>} */
   let state = {
     ...createEmptyCloudState(),
     available: Boolean(bridge),
@@ -546,7 +547,9 @@ export function createCloudStore(options = {}) {
     }
     lastProfileSyncAtMs = currentMs;
     const startCtx = authContextOf(state);
-    const run = (async () => {
+    /** @type {Promise<Record<string, any>> | null} */
+    let run = null;
+    run = (async () => {
       try {
         const res = typeof bridge.syncProfile === 'function'
           ? await bridge.syncProfile()
@@ -773,7 +776,8 @@ export function createCloudStore(options = {}) {
       if (!/^https?:\/\//i.test(target)) return;
       const win = typeof globalThis !== 'undefined' ? /** @type {any} */ (globalThis).window || globalThis : null;
       if (typeof win?.shell?.openExternal === 'function') {
-        void win.shell.openExternal(target).catch(() => {});
+        // eslint-disable-next-line whaleisle/open-external-http -- target is validated as http/https above; browser bundle cannot import src/main/open-external.js
+        void win.shell.openExternal(target).catch(() => { /* best-effort external browser launch */ });
         return;
       }
       win?.open?.(target, '_blank', 'noopener,noreferrer');
@@ -847,11 +851,14 @@ export function createCloudStore(options = {}) {
       return runBridgeCall('deleteLinkedServer', [payload], () => {
         const deletedId = String(payload?.id || '');
         linkedServersGen += 1;
-        setState((prev) => ({
-          ...prev,
-          linkedServers: (prev.linkedServers || []).filter((s) => s.id !== deletedId),
-          lastLinkedServerSecret: prev.lastLinkedServerSecret?.server?.id === deletedId ? null : prev.lastLinkedServerSecret,
-        }));
+        setState((prev) => {
+          const receiptServerId = prev.lastLinkedServerSecret?.server?.id;
+          return {
+            ...prev,
+            linkedServers: (prev.linkedServers || []).filter((s) => s.id !== deletedId),
+            lastLinkedServerSecret: receiptServerId === deletedId ? null : prev.lastLinkedServerSecret,
+          };
+        });
       }, undefined, {
         requireSameSession: true,
         requireSameSpace: false,

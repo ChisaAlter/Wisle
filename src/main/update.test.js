@@ -1343,3 +1343,56 @@ test('installRelease for a specific tag never touches the updater channel', asyn
     global.fetch = previousFetch;
   }
 });
+
+test('normalizeVersion and compareVersions preserve prereleases and enforce semver precedence', () => {
+  const { normalizeVersion, compareVersions, packagedChannelFromVersion } = require('./update');
+  assert.equal(normalizeVersion('v1.2.3-nightly.1+build.9'), '1.2.3-nightly.1');
+  assert.equal(normalizeVersion('v1.2.3+meta'), '1.2.3');
+  assert.equal(compareVersions('1.2.3-nightly.1', '1.2.3'), -1);
+  assert.equal(compareVersions('1.2.3', '1.2.3-nightly.1'), 1);
+  assert.equal(compareVersions('1.2.3-nightly.1', '1.2.2'), 1);
+  assert.equal(compareVersions('1.2.2', '1.2.3-nightly.1'), -1, 'returning to stable must not downgrade');
+  assert.equal(compareVersions('1.2.3-nightly.10', '1.2.3-nightly.2'), 1);
+  assert.equal(compareVersions('1.2.3-alpha.1', '1.2.3-alpha.beta'), -1);
+  assert.equal(compareVersions('1.2.3-alpha', '1.2.3-alpha.1'), -1);
+  assert.equal(compareVersions('1.2.3-nightly.1', '1.2.3-nightly.1'), 0);
+  assert.equal(packagedChannelFromVersion('1.2.3-nightly.1'), 'nightly');
+  assert.equal(packagedChannelFromVersion('1.2.3'), 'stable');
+});
+
+test('latestRelease selects stable-only on stable channel and includes prereleases on nightly channel', async (t) => {
+  useReleasePlatform(t, 'win32');
+  const { latestRelease, setUpdateChannelProvider } = require('./update');
+  const previousFetch = global.fetch;
+  const requests = [];
+  const stableRel = { tag_name: 'v1.2.2', draft: false, prerelease: false, assets: [] };
+  const nightlyRel = { tag_name: 'v1.2.3-nightly.2', draft: false, prerelease: true, assets: [] };
+  const olderNightly = { tag_name: 'v1.2.3-nightly.1', draft: false, prerelease: true, assets: [] };
+  const draftRel = { tag_name: 'v9.9.9-nightly.1', draft: true, prerelease: true, assets: [] };
+  const componentRel = { tag_name: 'magpie-v9.9.9', draft: false, prerelease: false, assets: [] };
+  global.fetch = async (url) => {
+    const href = String(url);
+    requests.push(href);
+    const body = href.endsWith('/releases/latest')
+      ? stableRel
+      : [draftRel, componentRel, olderNightly, nightlyRel, stableRel];
+    return { ok: true, status: 200, json: async () => body };
+  };
+  t.after(() => {
+    global.fetch = previousFetch;
+    setUpdateChannelProvider(null);
+  });
+
+  const stable = await latestRelease('github', 'stable');
+  assert.equal(stable.tag_name, 'v1.2.2');
+  assert.ok(requests.at(-1).endsWith('/releases/latest'));
+
+  const nightly = await latestRelease('github', 'nightly');
+  assert.equal(nightly.tag_name, 'v1.2.3-nightly.2');
+  assert.ok(requests.at(-1).includes('/releases?per_page=30'));
+
+  setUpdateChannelProvider(() => 'nightly');
+  const fromProvider = await latestRelease('github');
+  assert.equal(fromProvider.tag_name, 'v1.2.3-nightly.2');
+});
+
