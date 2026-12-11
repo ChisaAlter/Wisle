@@ -86,6 +86,25 @@ function isClearedState(loaded) {
     && loaded.target === null && loaded.plan === null && loaded.job === null);
 }
 
+/** @param {unknown} value @returns {'stable' | 'nightly' | ''} */
+function normalizeChannel(value) {
+  return value === 'stable' || value === 'nightly' ? value : '';
+}
+
+/** @param {unknown} version @returns {'stable' | 'nightly'} */
+function defaultPackagedChannel(version) {
+  const normalized = String(version || '').trim().replace(/^v/i, '').split('+')[0];
+  return /^\d+\.\d+\.\d+-[0-9a-z.-]+$/i.test(normalized) ? 'nightly' : 'stable';
+}
+
+/** @param {unknown} error @returns {'permission' | 'format' | 'save'} */
+function channelSaveFailureReason(error) {
+  const code = /** @type {any} */ (error)?.code || /** @type {any} */ (error)?.cause?.code;
+  if (code === 'EACCES' || code === 'EPERM') return 'permission';
+  if (error instanceof SyntaxError) return 'format';
+  return 'save';
+}
+
 function createUpdateCenter(deps) {
   const {
     userDataDir,
@@ -98,6 +117,9 @@ function createUpdateCenter(deps) {
     saveAutoDownload = () => {},
     getProxy = () => '',
     saveProxy = (/** @type {string} */ _value) => {},
+    getPackagedChannel = () => defaultPackagedChannel(typeof currentVersion === 'function' ? currentVersion() : ''),
+    getChannel = () => getPackagedChannel(),
+    saveChannel = (/** @type {'stable' | 'nightly'} */ _channel) => {},
     resolveRelease,
     planDelta = async () => ({ ok: false, reason: 'unsupported' }),
     readChecksum,
@@ -116,6 +138,14 @@ function createUpdateCenter(deps) {
   const updatesDir = path.join(userDataDir, 'updates');
   const stateFile = path.join(userDataDir, STATE_FILE);
   const listeners = new Set();
+  const channelListeners = new Set();
+  const packagedChannel = normalizeChannel(getPackagedChannel()) || 'stable';
+  /** @type {'stable' | 'nightly'} */
+  let activeChannel = normalizeChannel(getChannel()) || packagedChannel;
+  let channelSwitchCount = 0;
+  /** @type {Promise<void>} */
+  let channelSwitchTail = Promise.resolve();
+  let installing = false;
 
   /** @typedef {{method: string, downloadBytes: number, fullBytes: number}} DownloadPlan */
   /** @typedef {{file: string, expected: string, installerArgs: string[]}} VerifiedInstaller */
@@ -137,11 +167,29 @@ function createUpdateCenter(deps) {
   /** @type {symbol | null} */
   let latestCheck = null;
 
+  function channelState() {
+    return {
+      channel: activeChannel,
+      packagedChannel,
+      changing: channelSwitchCount > 0,
+    };
+  }
+
+  function emitChannel() {
+    const view = channelState();
+    for (const listener of channelListeners) {
+      try { listener(view); } catch (error) { log(`update-center channel listener failed: ${error instanceof Error ? error.message : String(error)}`); }
+    }
+    return view;
+  }
+
   function snapshot() {
     const target = saved.target;
     return {
       phase: model.phase,
       current: currentVersion(),
+      channel: activeChannel,
+      packagedChannel,
       checkedAt: model.checkedAt,
       route: getRoute(),
       routeExplicit: isRouteExplicit(),
@@ -259,14 +307,15 @@ function createUpdateCenter(deps) {
 
   async function resolveWithFallback(tag, isCurrent = () => true) {
     const route = getRoute();
+    const channel = activeChannel;
     try {
-      return { release: await resolveRelease(route, tag), route };
+      return { release: await resolveRelease(route, tag, { channel }), route };
     } catch (error) {
       const other = routes.map((row) => row.id).find((id) => id !== route);
       // A route the user picked stays picked; the default may fall back once.
       if (!isCurrent() || isRouteExplicit() || !other || !isNetworkError(error)) throw Object.assign(error, { route });
       log(`update-center ${route} unreachable (${error.message}); trying ${other}`);
-      return { release: await resolveRelease(other, tag), route: other };
+      return { release: await resolveRelease(other, tag, { channel }), route: other };
     }
   }
 
@@ -332,7 +381,8 @@ function createUpdateCenter(deps) {
     return publishAvailable(target, manual);
   }
 
-  async function check({ manual = false, replace = false } = {}) {
+  async function check({ manual = false, replace = false, allowDuringSwitch = false } = {}) {
+    if (!allowDuringSwitch && channelSwitchCount > 0) return snapshot();
     // A proxy change may supersede a latest-version check, but not an explicit install.
     if (BUSY.has(model.phase) && !(replace && latestCheck && model.phase === 'checking')) return snapshot();
     const owner = Symbol('latest update check');
@@ -481,34 +531,47 @@ function createUpdateCenter(deps) {
     await running?.catch(() => { /* The cancelled update operation reports its own failure; wait before starting another. */ });
   }
 
-  async function installNow() {
-    if (model.phase !== 'ready' || !saved.job?.ready) return snapshot();
-    const blocker = installMaintenanceBlocker(userDataDir);
-    if (blocker) return fail('install', blocker);
-    const { file, expected, installerArgs } = saved.job.ready;
-    set({ phase: 'verifying', error: null });
-    try {
-      await verifyFile(file, expected, {});
-    } catch (error) {
-      discardJob();
-      persist();
-      return fail('install', error);
-    }
+  /** @param {string} file @param {string[]} installerArgs */
+  async function commitInstall(file, installerArgs) {
     set({ phase: 'installing' });
     try {
       const result = await install(saved.target, file, { installerArgs });
-      if (result?.launched) return snapshot();
+      if (result?.launched) return { launched: true, view: snapshot() };
       if (result?.cancelled === true) {
         set({ phase: 'ready', error: null });
-        return snapshot();
+        return { launched: false, view: snapshot() };
       }
       if (result?.manualInstall) {
         set({ phase: 'ready', error: { operation: 'install', message: result.message || '', manual: true } });
-        return snapshot();
+        return { launched: false, view: snapshot() };
       }
-      return fail('install', Object.assign(new Error(result?.message || result?.code || '安装未启动'), { code: result?.code }));
+      return { launched: false, view: fail('install', Object.assign(new Error(result?.message || result?.code || '安装未启动'), { code: result?.code })) };
     } catch (error) {
-      return fail('install', error);
+      return { launched: false, view: fail('install', error) };
+    }
+  }
+
+  async function installNow() {
+    if (model.phase !== 'ready' || !saved.job?.ready || channelSwitchCount > 0 || installing) return snapshot();
+    const blocker = installMaintenanceBlocker(userDataDir);
+    if (blocker) return fail('install', blocker);
+    const { file, expected, installerArgs } = saved.job.ready;
+    installing = true;
+    let launched = false;
+    try {
+      set({ phase: 'verifying', error: null });
+      try {
+        await verifyFile(file, expected, {});
+      } catch (error) {
+        discardJob();
+        persist();
+        return fail('install', error);
+      }
+      const outcome = await commitInstall(file, installerArgs);
+      launched = outcome.launched;
+      return outcome.view;
+    } finally {
+      if (!launched) installing = false;
     }
   }
 
@@ -540,10 +603,63 @@ function createUpdateCenter(deps) {
     if (autoTimer) timers.clearTimeout(autoTimer);
     autoTimer = timers.setTimeout(async () => {
       autoTimer = null;
-      if (!BUSY.has(model.phase)) await check({ manual: false }).catch(() => { /* check publishes the update failure in model state; automatic polling must remain scheduled. */ });
+      if (!BUSY.has(model.phase) && channelSwitchCount === 0) {
+        await check({ manual: false }).catch(() => { /* check publishes the update failure in model state; automatic polling must remain scheduled. */ });
+      }
       if (!autoTimer) scheduleAuto(AUTO_INTERVAL_MS);
     }, delay);
     autoTimer?.unref?.();
+  }
+
+  function installingChannelError() {
+    return Object.assign(new Error('desktop update: installation is in progress'), {
+      code: 'ERR_UPDATE_INSTALLING',
+      channelFailureReason: 'apply',
+    });
+  }
+
+  /** Serialized channel switch matching DSH DesktopUpdateCoordinator.switchChannel. @param {'stable' | 'nightly'} nextChannel */
+  function setChannel(nextChannel) {
+    if (nextChannel !== 'stable' && nextChannel !== 'nightly') {
+      return Promise.reject(new Error('desktop update: unsupported channel'));
+    }
+    if (installing || model.phase === 'installing') return Promise.reject(installingChannelError());
+    channelSwitchCount += 1;
+    emitChannel();
+    const operation = channelSwitchTail.then(async () => {
+      if (installing || model.phase === 'installing') throw installingChannelError();
+      if (nextChannel === activeChannel) return 'unchanged';
+      try {
+        await saveChannel(nextChannel);
+      } catch (error) {
+        const failure = error instanceof Error ? error : new Error(String(error));
+        throw Object.assign(failure, { channelFailureReason: channelSaveFailureReason(error) });
+      }
+      latestCheck = null;
+      await stopActive('cancel');
+      discardJob();
+      saved.target = null;
+      saved.plan = null;
+      persist();
+      Object.assign(model, { phase: 'idle', progress: null, error: null });
+      cleanup();
+      activeChannel = nextChannel;
+      emitChannel();
+      await check({ manual: true, replace: true, allowDuringSwitch: true });
+      return 'applied';
+    }).then(
+      (kind) => {
+        channelSwitchCount -= 1;
+        return { kind, state: emitChannel() };
+      },
+      (error) => {
+        channelSwitchCount -= 1;
+        emitChannel();
+        throw error;
+      },
+    );
+    channelSwitchTail = operation.then(() => {}, () => {});
+    return operation;
   }
 
   function restore() {
@@ -631,13 +747,20 @@ function createUpdateCenter(deps) {
       emit();
       return snapshot();
     },
+    setChannel: (/** @type {'stable' | 'nightly'} */ channel) => setChannel(channel),
   };
 
   return {
     snapshot,
+    channelState,
+    setChannel,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    subscribeChannel(/** @type {(state: ReturnType<typeof channelState>) => void} */ listener) {
+      channelListeners.add(listener);
+      return () => channelListeners.delete(listener);
     },
     async command(action, arg) {
       const run = Object.prototype.hasOwnProperty.call(commands, action) ? commands[/** @type {keyof typeof commands} */ (action)] : null;

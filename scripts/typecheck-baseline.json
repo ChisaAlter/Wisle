@@ -6758,8 +6758,7 @@
         "Parameter 'name' implicitly has an 'any' type.": 1,
         "Parameter 'onProgress' implicitly has an 'any' type.": 2,
         "Parameter 'options' implicitly has an 'any' type.": 3,
-        "Parameter 'route' implicitly has an 'any' type.": 2,
-        "Parameter 'tag' implicitly has an 'any' type.": 1,
+        "Parameter 'route' implicitly has an 'any' type.": 1,
         "Parameter 'target' implicitly has an 'any' type.": 5,
         "Parameter 'url' implicitly has an 'any' type.": 3
       },
@@ -7010,7 +7009,6 @@
         "Parameter 'firstHop' implicitly has an 'any' type.": 1,
         "Parameter 'hops' implicitly has an 'any' type.": 1,
         "Parameter 'info' implicitly has an 'any' type.": 5,
-        "Parameter 'left' implicitly has an 'any' type.": 1,
         "Parameter 'message' implicitly has an 'any' type.": 1,
         "Parameter 'ms' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
@@ -7018,14 +7016,12 @@
         "Parameter 'progress' implicitly has an 'any' type.": 2,
         "Parameter 'provider' implicitly has an 'any' type.": 1,
         "Parameter 'release' implicitly has an 'any' type.": 1,
-        "Parameter 'right' implicitly has an 'any' type.": 1,
         "Parameter 'route' implicitly has an 'any' type.": 1,
         "Parameter 'sink' implicitly has an 'any' type.": 1,
         "Parameter 'state' implicitly has an 'any' type.": 1,
         "Parameter 'tag' implicitly has an 'any' type.": 1,
         "Parameter 'target' implicitly has an 'any' type.": 1,
-        "Parameter 'url' implicitly has an 'any' type.": 5,
-        "Parameter 'value' implicitly has an 'any' type.": 1
+        "Parameter 'url' implicitly has an 'any' type.": 5
       },
       "TS7031": {
         "Binding element 'installerArgs' implicitly has an 'any[]' type.": 1

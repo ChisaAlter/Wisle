@@ -44,6 +44,7 @@ const CHINA_TIME_ZONES = new Set([
 // Mirror uploads are staged as prereleases. Select stable versions by version
 // number so a later backfill of an older release does not become the update.
 const DESKTOP_TAG_RE = /^(?:v)?\d+\.\d+\.\d+(?:-[0-9a-z.-]+)?(?:\+[0-9a-z.-]+)?$/i;
+const PRERELEASE_TAG_RE = /^(?:v)?\d+\.\d+\.\d+-[0-9a-z.-]+(?:\+[0-9a-z.-]+)?$/i;
 const CNB_PAGE_SIZE = 100;
 const CNB_MAX_PAGES = 5;
 
@@ -105,13 +106,26 @@ function normalizeAssets(release) {
   };
 }
 
-/** @param {any} row */
-function isCnbDesktopRelease(row) {
-  if (!row || row.draft || row.prerelease) {
+/**
+ * @param {any} row
+ * @param {{ channel?: 'stable' | 'nightly' }} [options]
+ */
+function isCnbDesktopRelease(row, { channel = 'stable' } = {}) {
+  if (!row || row.draft) {
     return false;
   }
   const tag = String(row.tag_name || row.name || '').trim();
-  return DESKTOP_TAG_RE.test(tag);
+  if (!DESKTOP_TAG_RE.test(tag)) {
+    return false;
+  }
+  const isPrereleaseTag = PRERELEASE_TAG_RE.test(tag);
+  if (channel === 'nightly') {
+    // Mirror staging uploads reuse a stable tag with prerelease=true while
+    // attachments are still uploading; only published stable releases or
+    // prerelease-tagged nightly builds are eligible.
+    return !row.prerelease || isPrereleaseTag;
+  }
+  return !row.prerelease && !isPrereleaseTag;
 }
 
 module.exports = {
@@ -120,6 +134,7 @@ module.exports = {
   REPO_URL,
   RELEASES_PAGE,
   ROUTES,
+  DESKTOP_TAG_RE,
   CNB_PAGE_SIZE,
   CNB_MAX_PAGES,
   normalizeRoute,
