@@ -1,8 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { resolveInsideAuthorizedBase } = require('./workspace-authority');
 const {
   runGit,
-  resolveInsideWorkspace,
   GIT_MAX_OUTPUT_BYTES,
 } = require('./git-exec');
 
@@ -116,7 +116,7 @@ function isStrictlyInsideRoot(baseRoot, candidatePath) {
 async function resolveVerifiedUntrackedFile(root, rel, realRoot) {
   const target = realRoot
     ? path.resolve(root, rel)
-    : resolveInsideWorkspace(root, rel);
+    : resolveInsideAuthorizedBase(root, rel);
   if (!target) return null;
   if (realRoot && !isStrictlyInsideRoot(root, target)) return null;
 

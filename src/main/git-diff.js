@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnTreeOptions } = require('../shared/process-tree');
 const { invalidateReadContext } = require('./git-read-context');
+const { resolveInsideAuthorizedBase } = require('./workspace-authority');
 const {
   runGit,
   asCwd,
@@ -12,7 +13,6 @@ const {
   gitChildEnv,
   gitFailureMessage,
   killProcessTree,
-  resolveInsideWorkspace,
   GIT_TIMEOUT_MS,
   GIT_MAX_OUTPUT_BYTES,
 } = require('./git-exec');
@@ -183,11 +183,11 @@ function normalizeSafeDiffPath(root, rawPath) {
   if (typeof rawPath !== 'string' || rawPath.trim() === '' || rawPath.includes('\0')) {
     return null;
   }
-  if (!isSafePatchTarget(root, rawPath)) return null;
-  const target = resolveInsideWorkspace(root, rawPath);
+  if (!isSafeRelativePathSyntax(rawPath)) return null;
+  const target = resolveInsideAuthorizedBase(root, rawPath);
   if (!target) return null;
   const rel = path.relative(root, target).replaceAll('\\', '/');
-  if (!rel || !isSafePatchTarget(root, rel)) return null;
+  if (!rel || !isSafeRelativePathSyntax(rel)) return null;
   return rel;
 }
 
@@ -308,7 +308,7 @@ async function gitDiff(cwd, options) {
  */
 function isSafePatchTarget(root, rel) {
   if (!isSafeRelativePathSyntax(rel)) return false;
-  return resolveInsideWorkspace(root, rel) !== null;
+  return resolveInsideAuthorizedBase(root, rel) !== null;
 }
 
 /**
