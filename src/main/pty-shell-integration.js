@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { atomicWriteFileSync } = require('../shared/fs-safe');
 
 const MAX_COMMAND_HISTORY = 50;
 const MAX_COMMAND_OUTPUT_BYTES = 32 * 1024;
@@ -85,7 +86,7 @@ function writeFileIfChanged(filePath, content) {
   } catch {
     // Fall through to write.
   }
-  fs.writeFileSync(filePath, content, 'utf8');
+  atomicWriteFileSync(filePath, content, { encoding: 'utf8' });
 }
 
 const ZSH_ENV_SCRIPT = `# Wisle OSC 133 shell integration (.zshenv)

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { EventEmitter } = require('node:events');
 const vm = require('node:vm');
+const { presentWindow } = require('./window-geometry-guard');
 
 test('Windows window icons use the multi-size ICO instead of the full-resolution PNG', () => {
   const source = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8');
@@ -220,6 +221,7 @@ ${slice}
       attachPrivilegedNavigationGuards() {},
       attachRendererRecovery() {},
       isLauncherNavigationUrl: url => url.includes('launcher.html'),
+      presentWindow,
     },
   );
   const win = await api.prepareLauncher();
@@ -294,6 +296,7 @@ ${slice}
       attachPrivilegedNavigationGuards() {},
       attachRendererRecovery() {},
       isLauncherNavigationUrl: url => url.includes('launcher.html'),
+      presentWindow,
     },
   );
   await api.prepareLauncher();
@@ -505,8 +508,8 @@ test('harness view relayouts after cross-monitor moves and metric changes', () =
   const src = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8');
   assert.match(src, /win\.on\('moved', relayout\)/);
   assert.match(src, /win\.on\('restore', relayout\)/);
-  assert.match(src, /screen\.on\('display-metrics-changed', relayoutOnMetricsChange\)/);
-  assert.match(src, /win\.once\('closed',[\s\S]*?screen\.removeListener\('display-metrics-changed', relayoutOnMetricsChange\)/);
+  assert.match(src, /watchDisplayChanges\(screen, relayoutOnDisplayChange\)/);
+  assert.match(src, /win\.once\('closed',[\s\S]*?unwatchDisplayChanges\(\)/);
 });
 
 test('injected chrome re-applies on navigation commit and re-asserts on window return', () => {
@@ -1164,15 +1167,19 @@ test('harness window lifecycle registers one consolidated closed listener that c
     [acrylicPath, require.cache[acrylicPath]],
   ]);
   const fakeScreen = new EventEmitter();
+  let displays = [{ workArea: { x: 0, y: 0, width: 1440, height: 900 } }];
+  fakeScreen.getAllDisplays = () => displays;
+  fakeScreen.getPrimaryDisplay = () => displays[0];
+  fakeScreen.getDisplayMatching = () => displays[0];
   const fakePowerMonitor = new EventEmitter();
 
   class FakeWebContents extends EventEmitter {
-    constructor() { super(); this.destroyed = false; this.url = ''; }
+    constructor() { super(); this.destroyed = false; this.url = ''; this.invalidations = 0; }
     isDestroyed() { return this.destroyed; }
     getURL() { return this.url; }
     setWindowOpenHandler() {}
     send() {}
-    invalidate() {}
+    invalidate() { this.invalidations += 1; }
     close() { this.destroyed = true; }
     loadURL(url) { this.url = url; return Promise.resolve(); }
     executeJavaScript() { return Promise.resolve({ pending: true, ready: 0, total: 0, failed: false, hasApp: false, error: '' }); }
@@ -1182,8 +1189,18 @@ test('harness window lifecycle registers one consolidated closed listener that c
     setBounds() {}
   }
   class FakeBrowserWindow extends EventEmitter {
-    constructor() { super(); this.webContents = new FakeWebContents(); this.views = []; }
+    constructor() {
+      super();
+      this.webContents = new FakeWebContents();
+      this.views = [];
+      this.bounds = { x: 2400, y: 100, width: 1200, height: 800 };
+      this.boundsCalls = [];
+    }
     isDestroyed() { return false; }
+    isMinimized() { return false; }
+    isFullScreen() { return false; }
+    getBounds() { return { ...this.bounds }; }
+    setBounds(next) { this.bounds = { ...next }; this.boundsCalls.push({ ...next }); }
     setBackgroundColor() {}
     getContentBounds() { return { width: 1200, height: 800 }; }
     getBrowserViews() { return this.views; }
@@ -1234,12 +1251,24 @@ test('harness window lifecycle registers one consolidated closed listener that c
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(win.listenerCount('closed') - closedBefore, 1, 'must register a single consolidated closed listener');
     assert.equal(fakeScreen.listenerCount('display-metrics-changed'), 1);
+    assert.equal(fakeScreen.listenerCount('display-removed'), 1);
+    assert.equal(fakeScreen.listenerCount('display-added'), 1);
     assert.equal(fakePowerMonitor.listenerCount('resume'), 1);
     assert.equal(fakePowerMonitor.listenerCount('unlock-screen'), 1);
+
+    // Off-screen main window clamps back onto active display and invalidates surfaces on display-removed / display-added
+    fakeScreen.emit('display-removed');
+    assert.deepEqual(win.boundsCalls, [{ x: 240, y: 100, width: 1200, height: 800 }]);
+    assert.equal(win.webContents.invalidations, 1);
+    fakeScreen.emit('display-added');
+    assert.equal(win.webContents.invalidations, 2);
+
     win.emit('closed');
     const cancelled = await pending;
     assert.equal(cancelled?.code, 'HARNESS_OPERATION_CANCELLED');
     assert.equal(fakeScreen.listenerCount('display-metrics-changed'), 0);
+    assert.equal(fakeScreen.listenerCount('display-removed'), 0);
+    assert.equal(fakeScreen.listenerCount('display-added'), 0);
     assert.equal(fakePowerMonitor.listenerCount('resume'), 0);
     assert.equal(fakePowerMonitor.listenerCount('unlock-screen'), 0);
   } finally {
