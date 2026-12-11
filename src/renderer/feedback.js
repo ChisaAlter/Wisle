@@ -5,6 +5,83 @@
   const { h, mount } = (typeof module !== 'undefined' && module.exports)
     ? require('../shared/dom')
     : window.whaleDom;
+  const liveAnnouncerApi = (typeof module !== 'undefined' && module.exports)
+    ? require('../shared/live-announcer')
+    : (/** @type {{ whaleLiveAnnouncer?: { createLiveAnnouncer?: (opts?: Record<string, unknown>) => { announce: (message: string, options?: Record<string, unknown>) => boolean } } }} */ (/** @type {unknown} */ (window))).whaleLiveAnnouncer;
+
+  /** @type {{ announce: (message: string, options?: Record<string, unknown>) => boolean } | null} */
+  let announcer = null;
+  /** @type {{ polite: HTMLElement | null, assertive: HTMLElement | null }} */
+  const fallbackRegions = { polite: null, assertive: null };
+
+  /**
+   * @param {'polite' | 'assertive'} politeness
+   * @returns {HTMLElement | null}
+   */
+  function ensureFallbackRegion(politeness) {
+    if (fallbackRegions[politeness] && fallbackRegions[politeness].isConnected !== false) {
+      return fallbackRegions[politeness];
+    }
+    const target = document.body || document.documentElement;
+    if (!target) return null;
+    const node = document.createElement('div');
+    node.className = 'whale-live-region sr-only';
+    node.dataset.whaleLiveRegion = politeness;
+    node.setAttribute('role', politeness === 'assertive' ? 'alert' : 'status');
+    node.setAttribute('aria-live', politeness);
+    node.setAttribute('aria-atomic', 'true');
+    node.style.position = 'fixed';
+    node.style.width = '1px';
+    node.style.height = '1px';
+    node.style.padding = '0';
+    node.style.margin = '-1px';
+    node.style.overflow = 'hidden';
+    node.style.clip = 'rect(0, 0, 0, 0)';
+    node.style.whiteSpace = 'nowrap';
+    node.style.border = '0';
+    node.style.pointerEvents = 'none';
+    target.append(node);
+    fallbackRegions[politeness] = node;
+    return node;
+  }
+
+  function ensureAnnouncer() {
+    if (announcer) return announcer;
+    if (liveAnnouncerApi && typeof liveAnnouncerApi.createLiveAnnouncer === 'function') {
+      announcer = liveAnnouncerApi.createLiveAnnouncer({ doc: document });
+      return announcer;
+    }
+    ensureFallbackRegion('polite');
+    ensureFallbackRegion('assertive');
+    announcer = {
+      announce(message, options = {}) {
+        const text = String(message ?? '').replace(/\s+/g, ' ').trim();
+        if (!text) return false;
+        const politeness = options && options.politeness === 'assertive' ? 'assertive' : 'polite';
+        const node = ensureFallbackRegion(politeness);
+        if (!node) return false;
+        if (node.textContent === text) node.textContent = '';
+        node.textContent = text;
+        return true;
+      },
+    };
+    return announcer;
+  }
+
+  // Mount persistent live regions up front when the shared module is loaded (F103).
+  if (liveAnnouncerApi && typeof liveAnnouncerApi.createLiveAnnouncer === 'function' && (document.body || document.documentElement)) {
+    ensureAnnouncer();
+  }
+
+  /**
+   * Announce a status or alert message via persistent visually hidden live regions.
+   * @param {string} message
+   * @param {{ politeness?: 'polite' | 'assertive', dedupeKey?: string, force?: boolean, throttleMs?: number }} [options]
+   * @returns {boolean}
+   */
+  function announce(message, options) {
+    return ensureAnnouncer().announce(message, options);
+  }
 
   let stack;
   let placementFrame = 0;
@@ -624,5 +701,5 @@
     return () => { clearTimeout(timer); restore(); };
   }
 
-  window.shellFeedback = { notice, mountProgress, buttonBusy, buttonDone };
+  window.shellFeedback = { notice, mountProgress, buttonBusy, buttonDone, announce };
 })();
