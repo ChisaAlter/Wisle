@@ -11,57 +11,59 @@
   // mobile/android、docs/、构建产物。
   "entry": [
     // 按路径 spawn/fork 的子进程入口（index.js / dshd-remote.js / desktop-host-process.js / smoke 等）
-    "src/main/{dsh-cli-runner,dshd-daemon-runner,parent-lifeline,shortcuts-protocol,wisle-desktop-host}.mjs",
-    "src/main/command-manager-entry.js",
-    "src/main/cli/dsh-cli-shim.mjs",
+    "src/main/{dsh-cli-runner,dshd-daemon-runner,parent-lifeline,shortcuts-protocol,wisle-desktop-host}.mjs!",
+    "src/main/command-manager-entry.js!",
+    "src/main/cli/dsh-cli-shim.mjs!",
     // new Worker 按路径启动
-    "src/main/pet-*-worker.js",
-    "src/main/cloud/portable-bundle-worker.js",
-    // 按路径挂接的 preload（preview.js、preview guest）
-    "src/main/{preview-pip-preload,preview-guest-preload}.js",
+    "src/main/pet-*-worker.js!",
+    "src/main/cloud/portable-bundle-worker.js!",
+    // 按路径挂接的 preload（preview.js、preview guest 及构建产物）
+    "src/main/{preview-pip-preload,preview-guest-preload,preview-guest-preload.bundle}.js!",
     // import-crash.test.js 按路径 spawn 的夹具子进程
     "src/main/test-fixtures/**",
     // smoke 子进程入口
-    "src/main/smoke/**",
+    "src/main/smoke/**!",
     // 独立启动的 launcher 主进程（spawn 的第二个 Electron）
-    "src/main-launcher/**",
+    "src/main-launcher/**!",
     // 独立运行的插件安装进程
-    "src/host/**",
+    "src/host/**!",
     // 全部 preload 均按路径注入 webPreferences
-    "src/preload/**",
+    "src/preload/**!",
     // renderer：<script src>（boot/launcher/magpie-shell/pet/file-preview/update-dialog/
     // update-center/pet-live2d HTML）、vm 测试夹具（*.child.cjs）、
     // readFileSync 注入与 wasm 载荷——knip 不解析 HTML
-    "src/renderer/{approval-popup,bg-desktop-panel,boot,feedback,file-preview,ipc-resilience,launcher-components,magpie-shell,pet,pet-physics,pet-live2d,theme,update-dialog,update-center,update-center-model,window-controls,pet-dialogue,pet-wander,boot-recovery,launcher,launcher-core,launcher-versions,launcher-plugins,launcher-routes,launcher-home,launcher-import}.js",
-    "src/renderer/pet-live2d-*.js",
+    "src/renderer/{approval-popup,bg-desktop-panel,boot,feedback,file-preview,ipc-resilience,launcher-components,magpie-shell,pet,pet-physics,pet-live2d,theme,update-dialog,update-center,update-center-model,window-controls,pet-dialogue,pet-wander,boot-recovery,launcher,launcher-core,launcher-versions,launcher-plugins,launcher-routes,launcher-home,launcher-import}.js!",
+    "src/renderer/pet-live2d-*.js!",
     "src/renderer/**/*.child.cjs",
     // 测试按路径打包/装载的渲染夹具
     "src/renderer/**/*.fixture.*",
-    "src/renderer/pet-live2d/**",
+    "src/renderer/pet-live2d/**!",
+    // renderer HTML 通过 <script src="../shared/..."> 加载的共享脚本
+    "src/shared/{focus,status-indicator}.js!",
     // mobile/web：app.js 由 index.html 引用；entry.mjs 是
     // daemon-client.bundle.js 的 esbuild 输入
-    "mobile/web/app.js",
-    "mobile/web/chisacode/entry.mjs",
+    "mobile/web/app.js!",
+    "mobile/web/chisacode/entry.mjs!",
     // whale-ui 独立子包（自带 package.json/pnpm-lock）：esbuild 入口来自
     // scripts/prepare-whale-ui.mjs
-    "src/whale-ui/runtime/{guide,host,host-validator}.ts",
-    "src/whale-ui/viewer/{index.tsx,document.cjs}",
-    "src/whale-ui/resources/route.mjs",
-    "src/whale-ui/genui/client/{asset-mermaid,asset-three,asset-echarts-core,asset-echarts,asset-maplibre,embed,file-address,svg-fence}.{ts,tsx}",
-    "src/whale-ui/genui/client/icons/asset-icons.ts",
-    "src/whale-ui/genui/client/standalone/{runtime,asset-loader}.{ts,tsx}",
-    "src/whale-ui/genui/shared/panel-merge.ts",
-    "src/whale-ui/language/parser/validate-library.ts",
+    "src/whale-ui/runtime/{guide,host,host-validator}.ts!",
+    "src/whale-ui/viewer/{index.tsx,document.cjs}!",
+    "src/whale-ui/resources/route.mjs!",
+    "src/whale-ui/genui/client/{asset-mermaid,asset-three,asset-echarts-core,asset-echarts,asset-maplibre,embed,file-address,svg-fence}.{ts,tsx}!",
+    "src/whale-ui/genui/client/icons/asset-icons.ts!",
+    "src/whale-ui/genui/client/standalone/{runtime,asset-loader}.{ts,tsx}!",
+    "src/whale-ui/genui/shared/panel-merge.ts!",
+    "src/whale-ui/language/parser/validate-library.ts!",
     "src/whale-ui/tests/*.mjs",
     // 自有 vendor 插件：package.json main/exports 即宿主加载入口；
     // client/client.js 是 ModuleLoader 客户端工厂，按 exports["./client"] 加载
-    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-engineering-policy,dsh-platform-session,dsh-project,dsh-task-control,dsh-whale}/lib/**",
-    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-project,dsh-whale}/client/client.js",
-    "vendor/dsh-cloud/client-src/index.js",
-    "vendor/dsh-cloud/scripts/**",
-    "vendor/dsh-whale/src/client/index.tsx",
-    "vendor/dsh-whale/{presets,stickers}/**",
-    "vendor/dsh-shared/lib/**",
+    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-engineering-policy,dsh-platform-session,dsh-project,dsh-task-control,dsh-whale}/lib/**!",
+    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-project,dsh-whale}/client/client.js!",
+    "vendor/dsh-cloud/client-src/index.js!",
+    "vendor/dsh-cloud/scripts/**!",
+    "vendor/dsh-whale/src/client/index.tsx!",
+    "vendor/dsh-whale/{presets,stickers}/**!",
+    "vendor/dsh-shared/lib/**!",
     // 手动 UI QA 入口（不挂 npm script）
     "vendor/dsh-deepseek-tools/tests/**",
     "vendor/dsh-engineering-policy/tests/**",
@@ -90,16 +92,34 @@
     "tools/mobile-web-qa/{interaction-cases,run-qa,runtime-assets,server}.mjs",
     // tools/remote-web-qa/full-web-v2/run.mjs 按路径 spawnSync 的模块驱动与报告脚本
     "tools/remote-web-qa/full-web-v2/{probe-attach,report,retest-access-label,retest-git2,retest-git4,retest-lay-005-010,retest-list2,retest-list4,retest-menu3,retest-move,retest-search,retest-sync-reverse,run-chat-appr,run-cmp,run-final,run-git,run-lay,run-pair}.mjs",
-    // 全部测试文件（node --test 按路径运行）
+    // 全部测试文件（node --test 按路径运行）；生产模式下排除在入口外
+    "!**/*.test.{js,cjs,mjs}!",
     "**/*.test.{js,cjs,mjs}"
   ],
   "project": [
-    "*.{js,cjs,mjs}",
-    "src/**/*.{js,cjs,mjs,ts,tsx}",
+    "*.{js,cjs,mjs}!",
+    "src/**/*.{js,cjs,mjs,ts,tsx}!",
     "scripts/**/*.{js,cjs,mjs}",
-    "mobile/web/**/*.{js,cjs,mjs}",
+    "mobile/web/**/*.{js,cjs,mjs}!",
     "tools/**/*.{js,cjs,mjs}",
-    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-engineering-policy,dsh-platform-session,dsh-project,dsh-shared,dsh-task-control,dsh-whale}/**/*.{js,cjs,mjs,ts,tsx}"
+    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-engineering-policy,dsh-platform-session,dsh-project,dsh-shared,dsh-task-control,dsh-whale}/**/*.{js,cjs,mjs,ts,tsx}!",
+    "!**/*.test.{js,cjs,mjs}!",
+    "!src/main/test-fixtures/**!",
+    "!src/renderer/**/*.child.cjs!",
+    "!src/renderer/**/*.fixture.*!",
+    "!src/renderer/{fixture-wait,launcher-test-kit}.cjs!",
+    "!src/whale-ui/tests/*.mjs!",
+    "!vendor/{dsh-deepseek-tools,dsh-engineering-policy,dsh-project}/tests/**!",
+    // 仅由 scripts/、tools/ 或单测消费的既有 src/ 模块（非打包生产入口，普通 knip 模式仍覆盖）
+    "!src/launcher/delta/build.js!",
+    "!src/main/desktop-tabs-geometry-guard.js!",
+    "!src/shared/{harness-sync,harness-triage}.js!",
+    // 桌面技能录制服务（供 vendor/dsh-whale 通过 Symbol.for('whaleisle.desktop.skill-recorder') 桥接，待主进程接线，普通 knip 模式仍覆盖）
+    "!src/main/desktop-skill-recorder.js!",
+    // 既有仅由单测覆盖的 mobile/web 模块（独立于本轮 src/ 清理）
+    "!mobile/web/chisacode/{diff,extensions,files,parity}.js!",
+    "!mobile/web/host/slash.js!",
+    "!mobile/web/ui/recents.js!"
   ],
   "ignore": [
     // knip 会把嵌套 package.json 自动检测成 workspace；这些树在任务范围外，

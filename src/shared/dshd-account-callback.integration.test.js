@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createHash, randomUUID } = require('node:crypto');
+const { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } = require('node:crypto');
 const { mkdtemp, readFile, rm } = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const { createServer } = require('node:https');
@@ -10,9 +10,97 @@ const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { createRequire } = require('node:module');
 const { pathToFileURL } = require('node:url');
-const { generateTlsMaterial } = require('../main/remote-tls.js');
 const { forwardHostRpc } = require('./dshd-host-tunnel.js');
 const { prerequisiteSkip, requirePrerequisite } = require('../../scripts/lib/test-prerequisites.cjs');
+
+// Minimal self-signed ECDSA P-256 localhost certificate helper for this integration test.
+function derLength(length) {
+  if (length < 0x80) return Buffer.from([length]);
+  const bytes = [];
+  for (let rest = length; rest > 0; rest >>>= 8) bytes.unshift(rest & 0xff);
+  return Buffer.from([0x80 | bytes.length, ...bytes]);
+}
+
+function der(tag, content) {
+  return Buffer.concat([Buffer.from([tag]), derLength(content.length), content]);
+}
+
+function derSequence(...parts) {
+  return der(0x30, Buffer.concat(parts));
+}
+
+function derInteger(value) {
+  let content = Buffer.isBuffer(value) ? value : Buffer.from([value]);
+  let start = 0;
+  while (start < content.length - 1 && content[start] === 0x00 && !(content[start + 1] & 0x80)) start += 1;
+  content = content.subarray(start);
+  if (content.length === 0 || content[0] & 0x80) content = Buffer.concat([Buffer.from([0x00]), content]);
+  return der(0x02, content);
+}
+
+function derOid(dotted) {
+  const arcs = dotted.split('.').map(Number);
+  const bytes = [arcs[0] * 40 + arcs[1]];
+  for (const arc of arcs.slice(2)) {
+    const chunk = [];
+    let rest = arc;
+    do {
+      chunk.unshift(rest & 0x7f);
+      rest = Math.floor(rest / 128);
+    } while (rest > 0);
+    for (let i = 0; i < chunk.length - 1; i += 1) chunk[i] |= 0x80;
+    bytes.push(...chunk);
+  }
+  return der(0x06, Buffer.from(bytes));
+}
+
+function derUtcTime(date) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const text = pad(date.getUTCFullYear() % 100)
+    + pad(date.getUTCMonth() + 1)
+    + pad(date.getUTCDate())
+    + pad(date.getUTCHours())
+    + pad(date.getUTCMinutes())
+    + pad(date.getUTCSeconds())
+    + 'Z';
+  return der(0x17, Buffer.from(text, 'ascii'));
+}
+
+function generateLocalhostTls() {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const spki = publicKey.export({ type: 'spki', format: 'der' });
+  const serial = randomBytes(12);
+  serial[0] &= 0x7f;
+  const algorithm = derSequence(derOid('1.2.840.10045.4.3.2'));
+  const name = derSequence(der(0x31, derSequence(derOid('2.5.4.3'), der(0x0c, Buffer.from('localhost', 'utf8')))));
+  const now = Date.now();
+  const san = derSequence(
+    der(0x82, Buffer.from('localhost', 'ascii')),
+    der(0x87, Buffer.from([127, 0, 0, 1])),
+  );
+  const extensions = derSequence(
+    derSequence(derOid('2.5.29.19'), der(0x04, derSequence())),
+    derSequence(derOid('2.5.29.37'), der(0x04, derSequence(derOid('1.3.6.1.5.5.7.3.1')))),
+    derSequence(derOid('2.5.29.17'), der(0x04, san)),
+  );
+  const tbs = derSequence(
+    der(0xa0, derInteger(2)),
+    derInteger(serial),
+    algorithm,
+    name,
+    derSequence(derUtcTime(new Date(now - 24 * 60 * 60 * 1000)), derUtcTime(new Date(now + 24 * 60 * 60 * 1000))),
+    name,
+    spki,
+    der(0xa3, extensions),
+  );
+  const signature = sign('sha256', tbs, { key: privateKey, dsaEncoding: 'der' });
+  const certDer = derSequence(tbs, algorithm, der(0x03, Buffer.concat([Buffer.from([0x00]), signature])));
+  const body = certDer.toString('base64').replace(/(.{64})/g, '$1\n').trimEnd();
+  return {
+    key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    cert: `-----BEGIN CERTIFICATE-----\n${body}\n-----END CERTIFICATE-----\n`,
+  };
+}
 
 // A prepared checkout may be supplied for a local probe; CI uses its own built vendor artifacts.
 const harnessRoot = path.resolve(process.env.DSH_ACCOUNT_INTEGRATION_ROOT || path.join(__dirname, '../../vendor/deepseek-harness'));
@@ -41,7 +129,7 @@ async function fixture(t, attemptTimeoutMs = 5_000) {
     load('packages/credentials/credentials/lib/index.js'),
   ]);
   const home = await mkdtemp(path.join(tmpdir(), 'dsh-native-callback-integration-'));
-  const material = generateTlsMaterial();
+  const material = generateLocalhostTls();
   // The provider requests Platform through global fetch. undici is no longer an
   // importable Harness dependency, so the CA-trusting dispatcher is installed
   // through bundled undici's global-dispatcher symbol (its setGlobalDispatcher).
