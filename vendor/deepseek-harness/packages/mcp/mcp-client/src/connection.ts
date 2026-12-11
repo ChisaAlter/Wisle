@@ -248,6 +248,7 @@ export function startConnection(
           ...loader === undefined ? {} : { loader },
           ...config.toolDiscoveryMode !== undefined ? { toolDiscoveryMode: config.toolDiscoveryMode } : {},
           ...config.inlineToolThreshold !== undefined ? { inlineToolThreshold: config.inlineToolThreshold } : {},
+          ...config.globalInlineCap !== undefined ? { globalInlineCap: config.globalInlineCap } : {},
           ...schemaCache !== undefined ? { schemaCache } : {},
           ...syncOpts?.refreshSchemaCache ? { refreshSchemaCache: true } : {},
         }, disposers, () => isCurrent(record))
@@ -536,6 +537,7 @@ export function startConnection(
         closureFailure ??= { ...status.closure(), cleanupError: diagnostic(error, 'cleanup') }
       }
       clearTools()
+      ;(binding as { dispose?: () => void }).dispose?.()
       const result = closureFailure ?? status.closure()
       status.recordClosure(result)
       status.update({ state: 'closed', result })

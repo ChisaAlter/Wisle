@@ -235,3 +235,53 @@ test('createPluginConfigIO tolerates transient Windows rename locks via shared r
     assert.match(writtenTmp, /"disabledPlugins"/);
   }
 });
+
+test('slim startDesktop forwards allowlisted launcher tabs and preserves fail-closed import/plugin guards', async () => {
+  const importGuard = require('../main/import-guard');
+  const forwarded = [];
+  const createLauncherService = loadServiceWithMocks({
+    electron: { app: {}, dialog: {} },
+    '../main/window': { sendToLauncher() {} },
+    '../main/update': { currentVersion: () => '0.4.0' },
+    '../main/data-import': {},
+    '../main/marketplace-install': {},
+    '../main/plugins': { listInstalledPlugins: () => ({ plugins: [], bundles: [] }), OFFICIAL_TEMPLATE_BUNDLES: new Set() },
+    '../main/profile-ops': {},
+    '../main/task-protection': {},
+    '../main/plugin-forensics': { isPresetPlugin: () => false },
+    '../main/plugin-tree-failure': { isPluginTreeFailure: () => false },
+    '../main/launcher-gate': { readLastDesktopStart: () => null, peekParkedUpdateCheck: () => null },
+    '../main/config': { loadConfig: () => ({ downloadRoute: 'github' }) },
+    './release-source': { listRoutes: () => [] },
+    './runtime-install': {
+      installedInfo: () => ({ version: '0.4.0', registeredInstall: true }),
+      configuredRoute: () => 'github',
+      startExternalDesktop: async (args) => { forwarded.push(args); return { ok: true }; },
+    },
+    './forensics-log': {},
+    './product': { isLauncherPackage: () => true, desktopStateDir: () => __dirname },
+    '../main/import-guard': importGuard,
+  });
+
+  const service = createLauncherService({
+    dsh: { logs: [], snapshot: () => ({ state: 'idle' }) },
+    configPayload: (v) => v,
+    taskProtection: {},
+  });
+
+  assert.deepEqual(await service.startDesktop({ tab: 'import' }), { ok: true });
+  assert.deepEqual(await service.startDesktop({ tab: 'plugins' }), { ok: true });
+  assert.deepEqual(await service.startDesktop({ tab: 'settings' }), { ok: true });
+  assert.deepEqual(forwarded, [
+    ['--launcher-tab=import'],
+    ['--launcher-tab=plugins'],
+    [],
+  ]);
+
+  // Fail-closed backend guards remain intact in Slim mode.
+  const importRes = await service.runImport({ selectedRels: ['ws/alpha'] });
+  assert.deepEqual(importRes, { ok: false, error: 'slim-import-unsupported', capability: 'import' });
+  const removeRes = await service.removePlugin('demo-plugin');
+  assert.deepEqual(removeRes, { ok: false, error: 'desktop-only' });
+});
+

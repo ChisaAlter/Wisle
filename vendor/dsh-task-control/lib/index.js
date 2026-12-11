@@ -1,4 +1,4 @@
-import { internalSecret } from '../../dsh-shared/lib/internal-secret.mjs';
+import { internalSecret } from 'dsh-shared/internal-secret';
 import { admit, createControlState, lockStatus } from './state.js';
 import { CONTROL_PREFIX, createControlHandler } from './http.js';
 import { admittedBefore, disposeGuards, markAdmitted, undrained, wrapJobs, wrapSessionController, wrapWebServer } from './wrap.js';
