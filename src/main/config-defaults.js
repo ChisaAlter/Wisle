@@ -68,6 +68,8 @@ const DEFAULTS = {
   backgroundDesktopEnabled: false,
   // Developer mode — opt-in toggle permitting local link: plugin directory sideloading.
   developerMode: false,
+  // OSC 133 shell integration hook injection for integrated terminals — opt-outable.
+  terminalShellIntegrationEnabled: true,
   starPrompt: {
     starredAt: '',
     dismissedForever: false,

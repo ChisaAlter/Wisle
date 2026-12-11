@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { foldEvents, groupTurns, toolDetailView } from './fold.js';
+import { createEventFolder, foldEvents, groupTurns, toolDetailView } from './fold.js';
 
 test('foldEvents builds user, assistant, and tool bubbles', () => {
   const rows = foldEvents([
@@ -307,4 +307,66 @@ test('groupTurns keeps render_ui Whale UI rows visible outside collapsed turn-pr
     ['assistant', 'assistant-7'],
   ]);
   assert.equal(grouped[2].whaleUi?.title, '计算器');
+});
+
+test('createEventFolder matches full foldEvents and groupTurns across streaming ticks, tail replacement, and prepends', () => {
+  const folder = createEventFolder();
+  let events = [
+    { event: { type: 'user/message', seq: 1, data: { id: 'u1', source: { kind: 'user' }, content: [{ type: 'text', text: 'first' }] } } },
+    { event: { type: 'turn/start', seq: 2, data: { turn: 1 } } },
+    { event: { type: 'tool/call', seq: 3, data: { callId: 'c1', name: 'read', arguments: '{"path":"a.js"}', turn: 1 } } },
+    { event: { type: 'tool/result', seq: 4, data: { message: { source: { callId: 'c1' }, content: [{ type: 'tool-result', content: [{ type: 'text', text: 'ok' }] }] } } } },
+    { event: { type: 'assistant/message', seq: 5, data: { turn: 1, message: { content: [{ type: 'text', text: 'done 1' }] } } } },
+    { event: { type: 'turn/end', seq: 6, data: { turn: 1 } } },
+    { event: { type: 'user/message', seq: 7, data: { id: 'u2', source: { kind: 'user' }, content: [{ type: 'text', text: 'second' }] } } },
+    { event: { type: 'turn/start', seq: 8, data: { turn: 2 } } },
+  ];
+
+  const firstGrouped = folder.foldAndGroup(events, { running: true });
+  assert.deepEqual(folder.fold(events), foldEvents(events));
+  assert.deepEqual(firstGrouped, groupTurns(foldEvents(events), { running: true }));
+
+  // Stream 20 chunks incrementally; historical turn rows must keep identical object references.
+  let histUserRow = null;
+  let histProcessRow = null;
+  let histAnswerRow = null;
+  for (let i = 0; i < 20; i += 1) {
+    events = [
+      ...events,
+      { event: { type: 'assistant/chunk', seq: 9 + i, data: { turn: 2, chunk: { type: 'text-delta', index: 0, text: `tok${i} ` } } } },
+    ];
+    const incRows = folder.fold(events);
+    const incGrouped = folder.foldAndGroup(events, { running: true });
+    assert.deepEqual(incRows, foldEvents(events));
+    assert.deepEqual(incGrouped, groupTurns(foldEvents(events), { running: true }));
+    if (i === 0) {
+      histUserRow = incGrouped[0];
+      histProcessRow = incGrouped[1];
+      histAnswerRow = incGrouped[2];
+    } else {
+      assert.equal(incGrouped[0], histUserRow);
+      assert.equal(incGrouped[1], histProcessRow);
+      assert.equal(incGrouped[2], histAnswerRow);
+    }
+  }
+
+  // Replace streaming chunks with final committed assistant/message + turn/end (like mergeLatestHistory).
+  events = [
+    ...events.slice(0, 8),
+    { event: { type: 'assistant/message', seq: 30, data: { turn: 2, message: { content: [{ type: 'text', text: 'final 2' }] } } } },
+    { event: { type: 'turn/end', seq: 31, data: { turn: 2 } } },
+  ];
+  assert.deepEqual(folder.fold(events), foldEvents(events));
+  assert.deepEqual(folder.foldAndGroup(events, { running: false }), groupTurns(foldEvents(events), { running: false }));
+  // Historical turn 1 rows still preserved from checkpoint!
+  assert.equal(folder.foldAndGroup(events, { running: false })[0], histUserRow);
+  assert.equal(folder.foldAndGroup(events, { running: false })[1], histProcessRow);
+
+  // Prepend older history (like loadOlderMessages) falls back cleanly and matches full fold.
+  const prepended = [
+    { event: { type: 'user/message', seq: 0, data: { id: 'u0', source: { kind: 'user' }, content: [{ type: 'text', text: 'older' }] } } },
+    ...events,
+  ];
+  assert.deepEqual(folder.fold(prepended), foldEvents(prepended));
+  assert.deepEqual(folder.foldAndGroup(prepended, { running: false }), groupTurns(foldEvents(prepended), { running: false }));
 });

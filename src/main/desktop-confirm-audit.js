@@ -21,9 +21,11 @@ function setActiveAuditLogPath(nextPath) {
  * Recursively redact secrets from strings, arrays, plain objects, and built-ins
  * via canonical `secret-redactor` (`profile: 'audit'`), failing closed on error.
  * @param {unknown} value
+ * @param {number} [_depth]
+ * @param {number} [maxStringLength]
  * @returns {unknown}
  */
-function redactAuditSecrets(value) {
+function redactAuditSecrets(value, _depth = 0, maxStringLength = AUDIT_TEXT_LIMIT) {
   if (value === null || value === undefined) return value;
   try {
     return redactValue(value, /** @type {any} */ ({
@@ -31,7 +33,7 @@ function redactAuditSecrets(value) {
       marker: AUDIT_REDACTED,
       maxDepth: 6,
       maxArrayLength: 50,
-      maxStringLength: AUDIT_TEXT_LIMIT,
+      maxStringLength: Number.isFinite(maxStringLength) && maxStringLength > 0 ? maxStringLength : AUDIT_TEXT_LIMIT,
     }));
   } catch {
     return AUDIT_REDACTION_FAILURE;

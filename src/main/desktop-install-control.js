@@ -20,6 +20,7 @@ const {
 } = require('./desktop-confirm-audit.js');
 const { readBodyLimited } = require('../shared/secret');
 const { handleDesktopCloudCredentials, handleDesktopCloudStatus } = require('./cloud/desktop-cloud-control');
+const { handleDesktopTerminalList, handleDesktopTerminalRead } = require('./desktop-terminal-control');
 
 const SENSITIVE_CONFIG_KEYS = new Set(TOOLS.whale_desktop_config?.keys ?? []);
 
@@ -644,6 +645,8 @@ async function dispatchDesktopRoute(/** @type {any} */ req, /** @type {any} */ r
   if (req.method === 'POST' && pathname === '/desktop/html-preview') return handleHtmlPreview(req, res, desktop);
   if (req.method === 'GET' && pathname === '/desktop/state') return sendJson(res, 200, await desktop.state());
   if (req.method === 'POST' && pathname === '/desktop/project') return handleDesktopProject(req, res, desktop, auth);
+  if (req.method === 'GET' && pathname === '/desktop/terminal/list') return handleDesktopTerminalList(res, desktop, { sendJson, redactAuditSecrets });
+  if (req.method === 'POST' && pathname === '/desktop/terminal/read') return handleDesktopTerminalRead(req, res, desktop, { readJsonPayload, sendJson, badRequest, redactAuditSecrets });
   if (req.method === 'GET' && pathname === '/desktop/marketplace') {
     const { searchParams } = new URL(req.url ?? '/', 'http://dshd.internal');
     return sendJson(res, 200, await desktop.listMarketplace({
