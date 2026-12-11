@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import {
   Button, DEFAULT_PROGRESSIVE_CHUNK_LINES, DisclosureRow, IconCodeOutline16, IconCompareSplitOutlineRegular,
@@ -678,10 +678,6 @@ export function DiffPanel({
       key={row.key}
       data-diff-row={row.key}
       data-diff-row-active={activeCursor?.rowKey === row.key ? 'true' : undefined}
-      onClick={(event: MouseEvent<HTMLDivElement>) => {
-        const target = event.target as HTMLElement
-        if (target.closest(`.${css.fileTitle}`) !== null) void openWorkspaceFile(row.path)
-      }}
     >
       <DisclosureRow
         icon={<IconCodeOutline16 size={14} />}
@@ -690,6 +686,7 @@ export function DiffPanel({
         open={openKeys.has(row.key)}
         expandable
         onToggle={() => { toggle(row.key) }}
+        onTitleActivate={() => { void openWorkspaceFile(row.path) }}
         collapsedContent={actions}
         keepContentWhenOpen
       >
