@@ -1,7 +1,6 @@
 // Create / edit multi-bot group dialog with Tab-to-accept suggested name and animated checkmarks.
 
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
 import {
   BOT_GROUP_LIMITS,
   botGroupMissing,
@@ -17,6 +16,7 @@ import {
 } from '../store/bots-store';
 import { BotAvatar } from './BotAvatar';
 import { IconCheck, IconSearch, IconUsers, IconX } from './Icons';
+import { ModalDialog } from './Primitives';
 
 export interface BotGroupDialogProps {
   open: boolean;
@@ -56,19 +56,6 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
       setPickedIds([]);
     }
   }, [existingGroup, open, savedMemberIds]);
-
-  useEffect(() => {
-    if (!open) {
-      return undefined;
-    }
-    const handleEsc = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        onClose();
-      }
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [onClose, open]);
 
   const orderedIds = useMemo(
     () => (editing ? botGroupPickOrder(savedMemberIds, pickedIds) : pickedIds),
@@ -151,37 +138,27 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
     }
   };
 
-  if (!open || typeof document === 'undefined') {
-    return null;
-  }
-
-  return createPortal(
-    <div
-      className="dsh-bots-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
+  return (
+    <ModalDialog
+      open={open}
+      onClose={onClose}
+      closeDisabled={saving}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="dsh-bots-modal"
-      >
-        <div className="dsh-bots-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <IconUsers size={16} />
-            <span className="dsh-bots-modal-title">
-              {editing
-                ? tr('bots.groups.manageMembers', 'Manage members…').replace(/…$/, '')
-                : tr('bots.groups.newGroup', 'New group')}
-            </span>
+      {({ titleId }) => (
+        <>
+          <div className="dsh-bots-modal-header">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <IconUsers size={16} />
+              <span id={titleId} className="dsh-bots-modal-title">
+                {editing
+                  ? tr('bots.groups.manageMembers', 'Manage members…').replace(/…$/, '')
+                  : tr('bots.groups.newGroup', 'New group')}
+              </span>
+            </div>
+            <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
+              <IconX size={16} />
+            </button>
           </div>
-          <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
-            <IconX size={16} />
-          </button>
-        </div>
 
         <div className="dsh-bots-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div>
@@ -286,8 +263,8 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
             </button>
           </div>
         </div>
-      </div>
-    </div>,
-    document.body,
+        </>
+      )}
+    </ModalDialog>
   );
 }

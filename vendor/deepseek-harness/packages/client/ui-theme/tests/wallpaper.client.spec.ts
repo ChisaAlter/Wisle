@@ -11,7 +11,8 @@ import {
   TRANSPARENT_GLASS_SOLIDITY, WALLPAPER_ATTR, WALLPAPER_INNER_ID, WALLPAPER_LAYER_ID,
   WALLPAPER_RESIZE_DEBOUNCE_MS, WALLPAPER_SETTLE_BAKE_MS, WINDOW_HIDDEN_ATTR,
   adaptiveWallpaperEdgeCap, applyWallpaperLayer, clampWallpaperEffect,
-  computeGradientBufferSize, downscaleWallpaper, encodeWallpaperFile,
+  computeGradientBufferSize, cropWallpaper, decodeWallpaperBitmap,
+  disposeWallpaperLayer, downscaleWallpaper, encodeWallpaperFile,
   isWallpaperDataUrl, mixWallpaperSurfaces, readFileAsDataUrl,
   wallpaperBlurPx, wallpaperCanvasSolidity, wallpaperPixelFactor,
 } from '../src/wallpaper.ts'
@@ -985,5 +986,55 @@ describe('downscaleWallpaper', () => {
       } as unknown as HTMLCanvasElement
     })
     expect(await downscaleWallpaper(PNG)).toBe(PNG)
+  })
+
+  it('aborts downscale/crop cleanly, closes late ImageBitmaps, revokes Blob ObjectURLs, and clears wallpaper layer buffers', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    expect(await downscaleWallpaper(PNG, { signal: controller.signal })).toBeNull()
+    expect(await cropWallpaper(PNG, { sx: 0, sy: 0, sw: 1, sh: 1 }, { signal: controller.signal })).toBeNull()
+
+    // Late ImageBitmap arriving after abort must be closed immediately.
+    const lateClose = vi.fn()
+    let resolveBitmap: (bmp: ImageBitmap) => void = () => {}
+    vi.stubGlobal('createImageBitmap', () => new Promise<ImageBitmap>((resolve) => { resolveBitmap = resolve }))
+    const bitmapAbort = new AbortController()
+    const pendingBitmap = decodeWallpaperBitmap(new Blob(['img'], { type: 'image/png' }), { signal: bitmapAbort.signal })
+    bitmapAbort.abort()
+    resolveBitmap({ width: 10, height: 10, close: lateClose } as unknown as ImageBitmap)
+    expect(await pendingBitmap).toBeNull()
+    expect(lateClose).toHaveBeenCalledOnce()
+
+    // Without createImageBitmap, Blob decode revokes its temporary ObjectURL in finally.
+    vi.stubGlobal('createImageBitmap', undefined)
+    const createObjectURL = vi.fn(() => 'blob:wallpaper-temp')
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }))
+    vi.stubGlobal('Image', class {
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      set src(_value: string) { queueMicrotask(() => this.onerror?.()) }
+    })
+    expect(await decodeWallpaperBitmap(new Blob(['x'], { type: 'image/png' }))).toBeNull()
+    expect(createObjectURL).toHaveBeenCalledOnce()
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:wallpaper-temp')
+
+    // Dispose releases in-flight decode handles and zeroes layer canvas dimensions.
+    const releasedImages: Array<{ removeAttribute: ReturnType<typeof vi.fn> }> = []
+    vi.stubGlobal('Image', class {
+      complete = false
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      removeAttribute = vi.fn()
+      set src(_value: string) { releasedImages.push(this) }
+    })
+    applyWallpaperLayer({ wallpaperImage: PNG, wallpaperBlur: 0, wallpaperPixelate: 0 })
+    const layerCanvas = document.getElementById(WALLPAPER_INNER_ID) as HTMLCanvasElement
+    layerCanvas.width = 64
+    layerCanvas.height = 36
+    disposeWallpaperLayer()
+    expect(releasedImages[0]?.removeAttribute).toHaveBeenCalledWith('src')
+    expect(layerCanvas.width).toBe(0)
+    expect(layerCanvas.height).toBe(0)
   })
 })

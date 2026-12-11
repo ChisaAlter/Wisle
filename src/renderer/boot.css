@@ -223,14 +223,52 @@ body[data-state="error"] .horizon {
   line-height: 88px;
   font-weight: 400;
   letter-spacing: 0.1em;
-  text-indent: 0.1em;
-  background: linear-gradient(105deg,
-    var(--boot-brand-base) 45.5%, var(--boot-shine) 50%, var(--boot-brand-base) 54.5%);
-  background-size: 240% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
+  color: var(--boot-brand-base);
+}
+
+.brand-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.brand-word {
+  display: block;
+  width: 340px;
+  height: 88px;
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: visible;
+}
+
+.brand-glyphs {
+  font-family: inherit;
+  font-size: 76px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+}
+
+.brand-base-fill {
+  fill: var(--boot-brand-base);
+}
+
+.brand-sheen-edge {
+  stop-color: var(--boot-shine);
+  stop-opacity: 0;
+}
+
+.brand-sheen-peak {
+  stop-color: var(--boot-shine);
+  stop-opacity: 1;
+}
+
+.brand-glint {
+  fill: url(#brand-sheen-grad);
+  transform: translateX(460px) skewX(-15deg);
+  will-change: transform;
   animation: brand-sheen 6s var(--ds-ease-in-out) infinite;
 }
 
@@ -609,10 +647,10 @@ body[data-state="error"] .ticker-dot {
   30% { opacity: 1; }
 }
 
-/* 光泽从右肩扫到左肩：2s 扫掠 + 4s 停驻 */
+/* 光泽从右肩扫到左肩：2s 扫掠 + 4s 停驻（纯 GPU transform 合成） */
 @keyframes brand-sheen {
-  0%, 22% { background-position: 135% 0; }
-  55%, 100% { background-position: -35% 0; }
+  0%, 22% { transform: translateX(460px) skewX(-15deg); }
+  55%, 100% { transform: translateX(-140px) skewX(-15deg); }
 }
 
 @keyframes snow-fall {
@@ -633,13 +671,14 @@ body[data-state="error"] .ticker-dot {
 @media (prefers-reduced-motion: reduce) {
   .ticker-dot,
   .stars::after,
-  .brand,
+  .brand-glint,
   .snow,
   .status .dots i,
   .logdrawer,
   .logdrawer-panel {
     animation: none !important;
   }
+  .brand-glint { display: none; }
 
 }
 

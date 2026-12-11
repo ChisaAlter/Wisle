@@ -40,10 +40,31 @@ async function measure(width, height) {
   const metrics = await win.webContents.executeJavaScript(\`(() => {
     const brand = document.querySelector('.brand');
     const sub = document.querySelector('.brand-sub');
-    const titleNode = brand && brand.firstChild;
-    const titleRange = document.createRange();
-    titleRange.selectNodeContents(titleNode);
-    const titleRect = titleRange.getBoundingClientRect();
+    const sr = brand && brand.querySelector('.brand-sr');
+    const word = brand && brand.querySelector('svg.brand-word');
+    const glyphs = word && word.querySelector('.brand-glyphs');
+    let titleText;
+    let titleWidth;
+    let titleBottom;
+    if (word && glyphs) {
+      const wordRect = word.getBoundingClientRect();
+      const vb = word.viewBox && word.viewBox.baseVal;
+      const scaleX = vb && vb.width > 0 ? wordRect.width / vb.width : 1;
+      const glyphLength = typeof glyphs.getComputedTextLength === 'function' ? glyphs.getComputedTextLength() : 0;
+      const srText = sr ? sr.textContent.trim() : '';
+      const glyphText = glyphs.textContent.trim();
+      titleText = srText && srText === glyphText ? srText : (srText + '|' + glyphText);
+      titleWidth = glyphLength > 0 ? glyphLength * scaleX : wordRect.width;
+      titleBottom = wordRect.bottom;
+    } else {
+      const titleNode = brand && brand.firstChild;
+      const titleRange = document.createRange();
+      titleRange.selectNodeContents(titleNode);
+      const titleRect = titleRange.getBoundingClientRect();
+      titleText = titleNode.textContent;
+      titleWidth = titleRect.width;
+      titleBottom = titleRect.bottom;
+    }
     const subRange = document.createRange();
     subRange.selectNodeContents(sub.firstChild);
     const subRect = subRange.getBoundingClientRect();
@@ -52,15 +73,15 @@ async function measure(width, height) {
     return {
       width: window.innerWidth,
       height: window.innerHeight,
-      titleText: titleNode.textContent,
-      titleWidth: Number(titleRect.width.toFixed(2)),
-      titleBottom: Number(titleRect.bottom.toFixed(2)),
+      titleText,
+      titleWidth: Number(titleWidth.toFixed(2)),
+      titleBottom: Number(titleBottom.toFixed(2)),
       subText: sub.textContent,
       subWidth: Number(subRect.width.toFixed(2)),
       subTop: Number(subRect.top.toFixed(2)),
       statusBottom: Number(statusRect.bottom.toFixed(2)),
       horizonTop: Number(horizonRect.top.toFixed(2)),
-      fontSize: getComputedStyle(brand).fontSize,
+      fontSize: getComputedStyle(glyphs || brand).fontSize,
     };
   })()\`);
   win.destroy();
