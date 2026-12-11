@@ -74,6 +74,31 @@ function subscribe(renderer, channel) {
   };
 }
 
+/** @param {unknown} input */
+function allowShortcutInput(input) {
+  const payload = /** @type {{ kind?: unknown, frameName?: unknown } | null | undefined} */ (input);
+  if (!payload || (payload.kind !== 'iframe' && payload.kind !== 'webview')) return true;
+  if (typeof document === 'undefined' || typeof payload.frameName !== 'string' || payload.frameName === '') return false;
+  const element = /** @type {(Element & { name?: unknown }) | null} */ (document.activeElement);
+  if (!element || !element.isConnected || typeof element.matches !== 'function') return false;
+  if (payload.kind === 'iframe') {
+    if (typeof HTMLIFrameElement === 'function' && !(element instanceof HTMLIFrameElement)) return false;
+    return element.matches('iframe[data-sidebar-browser-frame], iframe[data-html-preview]')
+      && element.name === payload.frameName;
+  }
+  return element.matches('webview[data-sidebar-browser-frame]')
+    && typeof element.getAttribute === 'function'
+    && element.getAttribute('name') === payload.frameName;
+}
+
+/** @param {Electron.IpcRenderer} renderer */
+function subscribeKeyboardInput(renderer) {
+  const listen = subscribe(renderer, 'shell:shortcuts-input');
+  return (/** @type {(payload: unknown) => void} */ handler) => listen((payload) => {
+    if (allowShortcutInput(payload)) handler(payload);
+  });
+}
+
 /**
  * Read host platform, architecture, and hostname safely under Electron sandboxed preloads
  * where Node built-ins such as `os` may be unavailable.
@@ -529,7 +554,7 @@ if (role === 'harness' && isMainFrame) {
     },
     keyboard: {
       closeWindow: invoke(ipcRenderer, 'shell:shortcuts-close-window'),
-      subscribe: subscribe(ipcRenderer, 'shell:shortcuts-input'),
+      subscribe: subscribeKeyboardInput(ipcRenderer),
     },
     shortcuts: {
       get: (/** @type {unknown} */ definitions) => ipcRenderer.invoke(
