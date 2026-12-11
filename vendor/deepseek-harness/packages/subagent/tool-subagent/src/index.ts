@@ -43,7 +43,14 @@ export const inject = ['tools', 'subagents', 'systemPrompt']
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /** Host scheduling may accept a model delegation into a durable queue instead of starting it immediately. */
-    'subagent/delegate'(request: { provider: string; args: Record<string, unknown>; options: Record<string, unknown> }, exec: ToolExecution): Promise<{ kind: 'activation' | 'queued'; name: string } | void>
+    'subagent/delegate'(request: { provider: string; args: Record<string, unknown>; options: Record<string, unknown> }, exec: ToolExecution): Promise<{
+      kind: 'activation' | 'queued'
+      name: string
+      worktreeAdopted?: boolean
+      worktreePath?: string
+      branch?: string
+      worktreeBase?: SubagentWorktreeBaseMode
+    } | void>
   }
 }
 
@@ -385,12 +392,51 @@ export function apply(ctx: Context, config: Config): void {
         }
 
         const maxDepth = ctx.subagents.resolveMaxDepth(config.maxDepth)
+        const rawMaxDirtyFiles = (args as { maxDirtyFiles?: number }).maxDirtyFiles
+        const rawMaxDirtyBytes = (args as { maxDirtyBytes?: number }).maxDirtyBytes
+
+        const managed = await ctx.serial('subagent/delegate', {
+          provider: config.provider,
+          args,
+          options: {
+            agentPreset,
+            agentOptions: requestedChildAgentOptions,
+            maxDepth,
+            isolation,
+            ...worktreeBase === undefined ? {} : { worktreeBase },
+            ...rawMaxDirtyFiles === undefined ? {} : { maxDirtyFiles: rawMaxDirtyFiles },
+            ...rawMaxDirtyBytes === undefined ? {} : { maxDirtyBytes: rawMaxDirtyBytes },
+          },
+        }, exec)
+        if (managed !== undefined) {
+          if (isolation === 'worktree') {
+            const adopted = managed.worktreeAdopted === true || typeof managed.worktreePath === 'string'
+            if (!adopted) {
+              throw new SubagentError(
+                `subagent delegate for provider "${config.provider}" did not adopt requested isolation "worktree"`,
+                'UNSUPPORTED_CAPABILITY',
+              )
+            }
+          }
+          const resolvedWorktreeBase = managed.worktreeBase
+            ?? (isolation === 'worktree' ? worktreeBase : undefined)
+          return {
+            kind: managed.kind,
+            name: managed.name,
+            ...managed.worktreePath === undefined ? {} : { worktreePath: managed.worktreePath },
+            ...managed.branch === undefined ? {} : { branch: managed.branch },
+            ...resolvedWorktreeBase === undefined ? {} : { worktreeBase: resolvedWorktreeBase },
+          }
+        }
+
         let worktree: SubagentWorktreeSpec | undefined
         if (isolation === 'worktree') {
           const baseCwd = await ctx.subagents.resolveDirectory(parent, undefined, exec.signal)
           worktree = await createIsolatedSubagentWorktree(baseCwd, {
             ...(args.name === undefined ? {} : { nameHint: args.name }),
             ...(worktreeBase === undefined ? {} : { baseMode: worktreeBase }),
+            ...(rawMaxDirtyFiles === undefined ? {} : { maxDirtyFiles: rawMaxDirtyFiles }),
+            ...(rawMaxDirtyBytes === undefined ? {} : { maxDirtyBytes: rawMaxDirtyBytes }),
             signal: exec.signal,
           })
         }
@@ -404,27 +450,6 @@ export function apply(ctx: Context, config: Config): void {
             ...agentPreset === undefined ? {} : { agentPreset },
             ...requestedChildAgentOptions !== undefined ? { agentOptions: requestedChildAgentOptions } : {},
             ...maxDepth !== undefined ? { maxDepth } : {},
-          }
-
-          const managed = await ctx.serial('subagent/delegate', {
-            provider: config.provider,
-            args,
-            options: {
-              agentPreset,
-              agentOptions: requestedChildAgentOptions,
-              maxDepth,
-              ...worktree === undefined ? {} : { worktree },
-            },
-          }, exec)
-          if (managed !== undefined) {
-            return {
-              ...managed,
-              ...worktree === undefined ? {} : {
-                worktreePath: worktree.path,
-                branch: worktree.branch,
-                ...worktreeBase === undefined ? {} : { worktreeBase },
-              },
-            }
           }
 
           const started = await ctx.subagents.startActivation({

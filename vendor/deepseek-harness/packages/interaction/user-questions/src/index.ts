@@ -345,6 +345,7 @@ export class UserQuestionService extends TypertRemoteService {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647) {
       throw new UserQuestionError('timeout must fit a positive platform timer', 'BAD_TIMEOUT')
     }
+    this.assertLiveRoot(request.agent)
     for (const question of request.questions) {
       if (isOwnerOnlyBlockingIntent(question.intent)) {
         throw new UserQuestionError(
@@ -353,7 +354,6 @@ export class UserQuestionService extends TypertRemoteService {
         )
       }
     }
-    this.assertLiveRoot(request.agent)
     const calls = this.waits.get(request.agent) ?? new Map<ToolCallId, TimedQuestionWait>()
     if (calls.has(callId)) throw new UserQuestionError('the question call already has a foreground wait', 'DUPLICATE_WAIT')
     const wait = new TimedQuestionWait(Date.now() + timeoutMs, request.signal,

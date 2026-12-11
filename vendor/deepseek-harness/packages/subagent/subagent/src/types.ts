@@ -20,10 +20,19 @@ export interface SubagentParkedEventData {
   readonly atMs: number
 }
 
+/** Lightweight durable marker recording that a subagent was seeded from a working-tree snapshot. */
+export interface SubagentWorktreeSeedEventData {
+  readonly seedCommit: string
+  readonly includedDirtyFiles: number
+  readonly includedDirtyBytes: number
+}
+
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /** Durable parked-state transition preventing automatic wakes across restarts until explicitly resumed. */
     'subagent/parked': SubagentParkedEventData
+    /** Working-tree seed metadata persisted on creation so cold resumes retain seed guidance. */
+    'subagent/worktree-seed': SubagentWorktreeSeedEventData
   }
 }
 

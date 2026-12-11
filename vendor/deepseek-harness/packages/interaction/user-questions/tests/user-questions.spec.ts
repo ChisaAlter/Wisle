@@ -1070,4 +1070,76 @@ describe('fixed approval presentation', () => {
     })).rejects.toMatchObject({ code: 'BAD_INTENT', message })
     expect(p.seen).toEqual([])
   })
+
+  it('blocks answering a continued approval or plan-review question once intent is preserved in projection', async () => {
+    const ctx = await timedContext()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    const agent = liveAgent('continued-intent-guard')
+    ctx.agents.enter(agent)
+    const approvalCallId = brandString<ToolCallId>('call_continued_approval')
+    const schema: ToolSchema = {
+      name: 'ask_user_question',
+      description: 'Ask the user',
+      parameters: {
+        type: 'object',
+        properties: { questions: { type: 'array' }, timeout: { type: 'number' } },
+      },
+    }
+    agent.session.append('turn/start', { turn: 1 })
+    agent.session.append('step/start', { turn: 1, step: 1 })
+    agent.session.append('request/header', {
+      header: {
+        config: { provider: 'mock', model: 'mock' },
+        tools: [schema],
+      },
+      reason: 'initial',
+    })
+    agent.session.append('tool/call', {
+      turn: 1,
+      step: 1,
+      callId: approvalCallId,
+      name: 'ask_user_question',
+      arguments: JSON.stringify({
+        questions: [{
+          id: 'access',
+          question: 'Allow access?',
+          detail: 'Scope',
+          options: [{ label: 'Task' }, { label: 'Deny' }],
+          intent: { kind: 'approval', approve: 'Task', reject: 'Deny' },
+        }],
+      }),
+    })
+    agent.session.append('tool/result', {
+      turn: 1,
+      step: 1,
+      message: createToolResultMessage({
+        callId: approvalCallId,
+        content: [{ type: 'text', text: JSON.stringify({ pending: true, callId: approvalCallId }) }],
+        isError: false,
+      }),
+    }, { surfaceOp: 'append' })
+
+    expect(ctx.userQuestions.answer(agent, approvalCallId, {
+      answers: [{ id: 'access', selected: ['Task'] }],
+    })).toBe(false)
+    expect(agent.steer).not.toHaveBeenCalled()
+  })
+
+  it('checks assertLiveRoot before owner-only intent validation in askTimed (matching ask)', async () => {
+    const ctx = await timedContext()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    const nonLiveAgent = liveAgent('not-registered-agent')
+    await expect(ctx.userQuestions.askTimed(
+      { agent: nonLiveAgent, questions: [question] },
+      brandString<ToolCallId>('call_not_live'),
+      5_000,
+    )).rejects.toMatchObject({ code: 'CALLER_NOT_LIVE' })
+
+    ctx.agents.enter(nonLiveAgent)
+    await expect(ctx.userQuestions.askTimed(
+      { agent: nonLiveAgent, questions: [question] },
+      brandString<ToolCallId>('call_live_bad_intent'),
+      5_000,
+    )).rejects.toMatchObject({ code: 'BAD_INTENT' })
+  })
 })

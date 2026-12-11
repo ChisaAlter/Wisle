@@ -12,11 +12,8 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { promisify } from 'node:util'
 import { SubagentError } from './error.ts'
 import type { SubagentWorktreeBaseMode, SubagentWorktreeOutcome, SubagentWorktreeSpec } from './types.ts'
-
-const execFileAsync = promisify(execFile)
 
 const GIT_TIMEOUT_MS = 30_000
 const GIT_MAX_BUFFER_BYTES = 4 * 1024 * 1024
@@ -53,11 +50,12 @@ function isStrictlyInside(root: string, target: string): boolean {
   return rel.length > 0 && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel)
 }
 
-/** Verify a directory path is not a symlink/junction and matches its native realpath. */
+/** Verify a directory path is not a symlink/junction and its final segment is not redirected. */
 function verifyRealDirectory(dirPath: string, mustExist: boolean): string | null | false {
+  const normalized = resolve(dirPath)
   let stat
   try {
-    stat = lstatSync(dirPath)
+    stat = lstatSync(normalized)
   } catch (error: unknown) {
     if (!mustExist && error !== null && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
       return null
@@ -66,8 +64,13 @@ function verifyRealDirectory(dirPath: string, mustExist: boolean): string | null
   }
   if (stat.isSymbolicLink() || !stat.isDirectory()) return false
   try {
-    const real = realpathSync.native(dirPath)
-    return pathIdentity(real) === pathIdentity(dirPath) ? real : false
+    const real = realpathSync.native(normalized)
+    const parent = dirname(normalized)
+    if (pathIdentity(parent) === pathIdentity(normalized)) {
+      return real
+    }
+    const parentReal = realpathSync.native(parent)
+    return pathIdentity(dirname(real)) === pathIdentity(parentReal) ? real : false
   } catch {
     return false
   }
@@ -109,32 +112,51 @@ function gitFailureDetail(error: unknown): string {
   return String(error)
 }
 
-/** Execute a Git command with hooks and fsmonitor disabled and terminal prompts suppressed. */
+interface RunGitOptions {
+  readonly signal?: AbortSignal | undefined
+  readonly env?: NodeJS.ProcessEnv | undefined
+  readonly stdin?: string | Buffer | undefined
+}
+
+/** Execute a Git command with hooks, fsmonitor, submodule recursion, and optional locks disabled. */
 async function runGit(
   args: readonly string[],
   cwd: string,
-  signal?: AbortSignal,
-  envOverrides?: NodeJS.ProcessEnv,
+  options: RunGitOptions = {},
 ): Promise<{ stdout: string; stderr: string }> {
+  const { signal, env: envOverrides, stdin } = options
   signal?.throwIfAborted()
-  const { stdout, stderr } = await execFileAsync(
-    'git',
-    ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args],
-    {
-      cwd,
-      encoding: 'utf8',
-      windowsHide: true,
-      timeout: GIT_TIMEOUT_MS,
-      maxBuffer: GIT_MAX_BUFFER_BYTES,
-      ...(signal === undefined ? {} : { signal }),
-      env: {
-        ...process.env,
-        ...(envOverrides ?? {}),
-        GIT_TERMINAL_PROMPT: '0',
+  return await new Promise((resolvePromise, rejectPromise) => {
+    const child = execFile(
+      'git',
+      ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'submodule.recurse=false', ...args],
+      {
+        cwd,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: GIT_TIMEOUT_MS,
+        maxBuffer: GIT_MAX_BUFFER_BYTES,
+        ...(signal === undefined ? {} : { signal }),
+        env: {
+          ...process.env,
+          ...(envOverrides ?? {}),
+          GIT_OPTIONAL_LOCKS: '0',
+          GIT_TERMINAL_PROMPT: '0',
+        },
       },
-    },
-  )
-  return { stdout, stderr }
+      (error, stdout, stderr) => {
+        if (error !== null) {
+          rejectPromise(error)
+          return
+        }
+        resolvePromise({ stdout, stderr })
+      },
+    )
+    if (stdin !== undefined) {
+      child.stdin?.on('error', () => undefined)
+      child.stdin?.end(stdin)
+    }
+  })
 }
 
 /**
@@ -149,7 +171,7 @@ async function buildFilterDisabledEnv(
 ): Promise<NodeJS.ProcessEnv> {
   let configured = ''
   try {
-    configured = (await runGit(['config', '--null', '--name-only', '--get-regexp', '^filter\\.'], repoRoot, signal)).stdout
+    configured = (await runGit(['config', '--null', '--name-only', '--get-regexp', '^filter\\.'], repoRoot, { signal })).stdout
   } catch (error: unknown) {
     if (isAbortError(error, signal)) throw error
     const code = error !== null && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
@@ -178,40 +200,134 @@ async function buildFilterDisabledEnv(
   return env
 }
 
-function isExcludedWorktreePath(relPath: string): boolean {
-  const normalized = relPath.replaceAll('\\', '/')
-  return EXCLUDED_WORKTREE_PREFIXES.some(prefix => normalized === prefix || normalized.startsWith(`${prefix}/`))
+function validateDirtyLimit(name: string, value: number | undefined, fallback: number): number {
+  if (value === undefined) return fallback
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new SubagentError(
+      `invalid ${name} ${String(value)}; expected a non-negative safe integer`,
+      'WORKTREE_CREATE_FAILED',
+    )
+  }
+  return value
 }
 
-/** Parse `git status --porcelain=v1 -z` and measure dirty/untracked file count and bytes. */
-function measureWorkingTreeDirtiness(
+function isExcludedWorktreePath(relPath: string, extraExcludedPrefixes: readonly string[] = []): boolean {
+  const normalized = relPath.replaceAll('\\', '/').replace(/\/+$/, '')
+  return (
+    EXCLUDED_WORKTREE_PREFIXES.some(prefix => normalized === prefix || normalized.startsWith(`${prefix}/`)) ||
+    extraExcludedPrefixes.some(prefix => normalized === prefix || normalized.startsWith(`${prefix}/`))
+  )
+}
+
+interface ParsedWorkingTreeChanges {
+  readonly forceRemovePaths: readonly string[]
+  readonly addPaths: readonly string[]
+  readonly dirtyFiles: number
+  readonly dirtyBytes: number
+}
+
+/**
+ * Parse `git status --porcelain=v1 -z --untracked-files=all --ignore-submodules=none`,
+ * reject dirty submodules and untracked nested `.git` repositories fail-closed,
+ * enforce dirty limits, and partition paths for incremental index updates.
+ */
+function collectWorkingTreeChanges(
   repoRoot: string,
   porcelainZ: string,
-): { dirtyFiles: number; dirtyBytes: number } {
-  if (porcelainZ.length === 0) return { dirtyFiles: 0, dirtyBytes: 0 }
+  maxDirtyFiles: number,
+  maxDirtyBytes: number,
+  extraExcludedPrefixes: readonly string[],
+): ParsedWorkingTreeChanges {
+  if (porcelainZ.length === 0) {
+    return { forceRemovePaths: [], addPaths: [], dirtyFiles: 0, dirtyBytes: 0 }
+  }
   const tokens = porcelainZ.split('\0')
-  let dirtyFiles = 0
-  let dirtyBytes = 0
+  const activePaths = new Set<string>()
+  const renamedSources = new Set<string>()
+
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i]
     if (token === undefined || token.length < 4) continue
     const x = token[0]
     const y = token[1]
-    const filePath = token.slice(3)
+    const rawPath = token.slice(3)
+    let origPath: string | undefined
     if (x === 'R' || x === 'C' || y === 'R' || y === 'C') {
       // Rename/copy entries are followed by an extra NUL-terminated source path.
       i += 1
+      origPath = tokens[i]
     }
-    if (isExcludedWorktreePath(filePath)) continue
-    dirtyFiles += 1
-    try {
-      const st = lstatSync(join(repoRoot, filePath))
-      if (st.isFile() || st.isSymbolicLink()) dirtyBytes += st.size
-    } catch {
-      // Deleted or unreadable entry still counts toward dirtyFiles with 0 bytes.
+    const cleanPath = rawPath.replaceAll('\\', '/').replace(/\/+$/, '')
+    if (cleanPath.length > 0 && !isExcludedWorktreePath(cleanPath, extraExcludedPrefixes)) {
+      activePaths.add(cleanPath)
+    }
+    if ((x === 'R' || y === 'R') && origPath !== undefined) {
+      const cleanOrig = origPath.replaceAll('\\', '/').replace(/\/+$/, '')
+      if (cleanOrig.length > 0 && !isExcludedWorktreePath(cleanOrig, extraExcludedPrefixes)) {
+        renamedSources.add(cleanOrig)
+      }
     }
   }
-  return { dirtyFiles, dirtyBytes }
+
+  const forceRemovePaths: string[] = []
+  const addPaths: string[] = []
+  let dirtyFiles = 0
+  let dirtyBytes = 0
+
+  for (const origPath of renamedSources) {
+    if (!activePaths.has(origPath)) {
+      forceRemovePaths.push(origPath)
+    }
+  }
+
+  for (const filePath of activePaths) {
+    const abs = join(repoRoot, filePath)
+    let st
+    try {
+      st = lstatSync(abs)
+    } catch (error: unknown) {
+      if (error !== null && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
+        forceRemovePaths.push(filePath)
+        dirtyFiles += 1
+        if (dirtyFiles > maxDirtyFiles) {
+          throw new SubagentError(
+            `working-tree snapshot exceeds safety limits (${dirtyFiles} files / ${dirtyBytes} bytes; max ${maxDirtyFiles} files / ${maxDirtyBytes} bytes). Commit or clean changes, or use worktree_base: "head".`,
+            'WORKTREE_DIRTY_TOO_LARGE',
+          )
+        }
+        continue
+      }
+      throw new SubagentError(
+        `failed to inspect working-tree path "${filePath}": ${gitFailureDetail(error)}`,
+        'WORKTREE_CREATE_FAILED',
+        { cause: error },
+      )
+    }
+
+    if (st.isDirectory()) {
+      if (existsSync(join(abs, '.git'))) {
+        throw new SubagentError(
+          `cannot snapshot working-tree containing dirty submodule or nested git repository "${filePath}". Commit or clean it, or use worktree_base: "head".`,
+          'WORKTREE_CREATE_FAILED',
+        )
+      }
+      // Tracked file replaced by a directory: remove the old file entry; inner files are listed separately.
+      forceRemovePaths.push(filePath)
+      continue
+    }
+
+    addPaths.push(filePath)
+    dirtyFiles += 1
+    dirtyBytes += st.size
+    if (dirtyFiles > maxDirtyFiles || dirtyBytes > maxDirtyBytes) {
+      throw new SubagentError(
+        `working-tree snapshot exceeds safety limits (${dirtyFiles} files / ${dirtyBytes} bytes; max ${maxDirtyFiles} files / ${maxDirtyBytes} bytes). Commit or clean changes, or use worktree_base: "head".`,
+        'WORKTREE_DIRTY_TOO_LARGE',
+      )
+    }
+  }
+
+  return { forceRemovePaths, addPaths, dirtyFiles, dirtyBytes }
 }
 
 interface WorkingTreeSeedResult {
@@ -223,8 +339,9 @@ interface WorkingTreeSeedResult {
 
 /**
  * Snapshot uncommitted working-tree edits and untracked files into an isolated
- * synthetic commit using a temporary `GIT_INDEX_FILE` so the parent index is
- * never modified. Pins `refs/wisle/subagent-seed/<branch>` before returning.
+ * synthetic commit using a temporary `GIT_INDEX_FILE` and incremental index
+ * plumbing so the parent index is never modified. Pins
+ * `refs/wisle/subagent-seed/<branch>` before returning.
  */
 async function buildWorkingTreeSeed(
   repoRoot: string,
@@ -234,25 +351,26 @@ async function buildWorkingTreeSeed(
   maxDirtyFiles: number,
   maxDirtyBytes: number,
   filterEnv: NodeJS.ProcessEnv,
+  extraExcludedPrefixes: readonly string[],
   signal?: AbortSignal,
 ): Promise<WorkingTreeSeedResult> {
   const { stdout: statusOut } = await runGit(
     ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none'],
     repoRoot,
-    signal,
-    filterEnv,
+    { signal, env: filterEnv },
   )
-  const { dirtyFiles, dirtyBytes } = measureWorkingTreeDirtiness(repoRoot, statusOut)
-  if (dirtyFiles > maxDirtyFiles || dirtyBytes > maxDirtyBytes) {
-    throw new SubagentError(
-      `working-tree snapshot exceeds safety limits (${dirtyFiles} files / ${dirtyBytes} bytes; max ${maxDirtyFiles} files / ${maxDirtyBytes} bytes). Commit or clean changes, or use worktree_base: "head".`,
-      'WORKTREE_DIRTY_TOO_LARGE',
-    )
-  }
-  if (dirtyFiles === 0) {
+  const { forceRemovePaths, addPaths, dirtyFiles, dirtyBytes } = collectWorkingTreeChanges(
+    repoRoot,
+    statusOut,
+    maxDirtyFiles,
+    maxDirtyBytes,
+    extraExcludedPrefixes,
+  )
+  if (forceRemovePaths.length === 0 && addPaths.length === 0) {
     return { includedDirtyFiles: 0, includedDirtyBytes: 0 }
   }
 
+  const headTree = (await runGit(['rev-parse', '--verify', `${headCommit}^{tree}`], repoRoot, { signal })).stdout.trim()
   const tempIndexDir = mkdtempSync(join(tmpdir(), 'wisle-wt-seed-'))
   const tempIndexFile = join(tempIndexDir, 'index')
   try {
@@ -264,17 +382,32 @@ async function buildWorkingTreeSeed(
       GIT_COMMITTER_NAME: 'Wisle Subagent Seed',
       GIT_COMMITTER_EMAIL: 'subagent-seed@wisle.local',
     }
-    await runGit(['read-tree', headCommit], repoRoot, signal, seedEnv)
-    await runGit(['add', '-A', '--', '.'], repoRoot, signal, seedEnv)
-    const seedTree = (await runGit(['write-tree'], repoRoot, signal, seedEnv)).stdout.trim()
+    await runGit(['read-tree', headCommit], repoRoot, { signal, env: seedEnv })
+    if (forceRemovePaths.length > 0) {
+      await runGit(['update-index', '--force-remove', '-z', '--stdin'], repoRoot, {
+        signal,
+        env: seedEnv,
+        stdin: `${forceRemovePaths.join('\0')}\0`,
+      })
+    }
+    if (addPaths.length > 0) {
+      await runGit(['update-index', '--add', '--replace', '-z', '--stdin'], repoRoot, {
+        signal,
+        env: seedEnv,
+        stdin: `${addPaths.join('\0')}\0`,
+      })
+    }
+    const seedTree = (await runGit(['write-tree'], repoRoot, { signal, env: seedEnv })).stdout.trim()
+    if (seedTree === headTree) {
+      return { includedDirtyFiles: 0, includedDirtyBytes: 0 }
+    }
     const seedCommit = (await runGit(
       ['-c', 'commit.gpgsign=false', 'commit-tree', seedTree, '-p', headCommit, '-m', `wisle subagent working-tree seed (${branch})`],
       repoRoot,
-      signal,
-      seedEnv,
+      { signal, env: seedEnv },
     )).stdout.trim()
     const seedRef = `${SUBAGENT_SEED_REF_PREFIX}${branch}`
-    await runGit(['--git-dir', gitCommonDir, 'update-ref', seedRef, seedCommit], dirname(gitCommonDir), signal)
+    await runGit(['--git-dir', gitCommonDir, 'update-ref', seedRef, seedCommit], dirname(gitCommonDir), { signal })
     return {
       seedCommit,
       seedRef,
@@ -309,35 +442,61 @@ function createBranchName(nameHint?: string): string {
 }
 
 /** Ensure the worktree pool root exists, is not a symlink, and ignores nested worktree checkouts. */
-function ensurePoolDirectory(poolDir: string, repoRoot: string, isCustomPool: boolean): string {
+function ensurePoolDirectory(poolDir: string, repoRoot: string, isCustomPool: boolean): { realPoolDir: string; customPoolPrefix?: string } {
+  const resolvedPoolDir = resolve(poolDir)
   if (!isCustomPool) {
-    const agentsDir = dirname(poolDir)
+    const agentsDir = dirname(resolvedPoolDir)
     if (verifyRealDirectory(agentsDir, false) === false) {
       throw new SubagentError(
         `refusing to use symlinked or non-directory worktrees parent "${agentsDir}"`,
         'WORKTREE_CREATE_FAILED',
       )
     }
+  } else if (isStrictlyInside(repoRoot, resolvedPoolDir)) {
+    let cursor = repoRoot
+    for (const part of relative(repoRoot, resolvedPoolDir).split(sep).filter(Boolean)) {
+      cursor = join(cursor, part)
+      if (verifyRealDirectory(cursor, false) === false) {
+        throw new SubagentError(
+          `refusing to use symlinked or non-directory worktrees pool segment "${cursor}"`,
+          'WORKTREE_CREATE_FAILED',
+        )
+      }
+    }
   }
-  if (verifyRealDirectory(poolDir, false) === false) {
+  if (verifyRealDirectory(resolvedPoolDir, false) === false) {
     throw new SubagentError(
-      `refusing to use symlinked or non-directory worktrees pool "${poolDir}"`,
+      `refusing to use symlinked or non-directory worktrees pool "${resolvedPoolDir}"`,
       'WORKTREE_CREATE_FAILED',
     )
   }
-  mkdirSync(poolDir, { recursive: true })
-  const realPoolDir = verifyRealDirectory(poolDir, true)
+  mkdirSync(resolvedPoolDir, { recursive: true })
+  const realPoolDir = verifyRealDirectory(resolvedPoolDir, true)
   if (!realPoolDir) {
     throw new SubagentError(
-      `worktrees pool "${poolDir}" failed symlink containment verification`,
+      `worktrees pool "${resolvedPoolDir}" failed symlink containment verification`,
       'WORKTREE_CREATE_FAILED',
     )
   }
-  if (!isCustomPool && !isStrictlyInside(repoRoot, realPoolDir) && dirname(repoRoot) !== realPoolDir) {
+  if (!isCustomPool && !isStrictlyInside(repoRoot, realPoolDir) && pathIdentity(dirname(repoRoot)) !== pathIdentity(realPoolDir)) {
     throw new SubagentError(
       `worktrees pool "${realPoolDir}" escaped repository root "${repoRoot}"`,
       'WORKTREE_CREATE_FAILED',
     )
+  }
+  let customPoolPrefix: string | undefined
+  if (isCustomPool && isStrictlyInside(repoRoot, realPoolDir)) {
+    let cursor = repoRoot
+    for (const part of relative(repoRoot, realPoolDir).split(sep).filter(Boolean)) {
+      cursor = join(cursor, part)
+      if (verifyRealDirectory(cursor, true) === false) {
+        throw new SubagentError(
+          `worktrees pool segment "${cursor}" failed symlink containment verification`,
+          'WORKTREE_CREATE_FAILED',
+        )
+      }
+    }
+    customPoolPrefix = relative(repoRoot, realPoolDir).replaceAll('\\', '/')
   }
   const ignorePath = join(realPoolDir, '.gitignore')
   try {
@@ -345,11 +504,11 @@ function ensurePoolDirectory(poolDir: string, repoRoot: string, isCustomPool: bo
   } catch (error: unknown) {
     // Only ignore EEXIST when another worktree already wrote .gitignore.
     if (error !== null && typeof error === 'object' && 'code' in error && error.code === 'EEXIST') {
-      return realPoolDir
+      return customPoolPrefix === undefined ? { realPoolDir } : { realPoolDir, customPoolPrefix }
     }
     throw error
   }
-  return realPoolDir
+  return customPoolPrefix === undefined ? { realPoolDir } : { realPoolDir, customPoolPrefix }
 }
 
 /**
@@ -388,8 +547,8 @@ export async function createIsolatedSubagentWorktree(
       'WORKTREE_CREATE_FAILED',
     )
   }
-  const maxDirtyFiles = options.maxDirtyFiles ?? DEFAULT_MAX_DIRTY_FILES
-  const maxDirtyBytes = options.maxDirtyBytes ?? DEFAULT_MAX_DIRTY_BYTES
+  const maxDirtyFiles = validateDirtyLimit('maxDirtyFiles', options.maxDirtyFiles, DEFAULT_MAX_DIRTY_FILES)
+  const maxDirtyBytes = validateDirtyLimit('maxDirtyBytes', options.maxDirtyBytes, DEFAULT_MAX_DIRTY_BYTES)
 
   let cwdStats
   try {
@@ -411,8 +570,8 @@ export async function createIsolatedSubagentWorktree(
   let topLevel: string
   let commonDirRaw: string
   try {
-    topLevel = (await runGit(['rev-parse', '--show-toplevel'], baseCwd, signal)).stdout.trim()
-    commonDirRaw = (await runGit(['rev-parse', '--git-common-dir'], baseCwd, signal)).stdout.trim()
+    topLevel = (await runGit(['rev-parse', '--show-toplevel'], baseCwd, { signal })).stdout.trim()
+    commonDirRaw = (await runGit(['rev-parse', '--git-common-dir'], baseCwd, { signal })).stdout.trim()
   } catch (error: unknown) {
     if (isAbortError(error, signal)) throw error
     throw new SubagentError(
@@ -428,7 +587,7 @@ export async function createIsolatedSubagentWorktree(
 
   let headCommit: string
   try {
-    headCommit = (await runGit(['rev-parse', '--verify', 'HEAD^{commit}'], realBaseCwd, signal)).stdout.trim()
+    headCommit = (await runGit(['rev-parse', '--verify', 'HEAD^{commit}'], realBaseCwd, { signal })).stdout.trim()
   } catch (error: unknown) {
     if (isAbortError(error, signal)) throw error
     throw new SubagentError(
@@ -440,7 +599,7 @@ export async function createIsolatedSubagentWorktree(
 
   const isCustomPool = options.poolDir !== undefined
   const rawPoolDir = options.poolDir ?? defaultPoolDir(repoRoot)
-  const realPoolDir = ensurePoolDirectory(rawPoolDir, repoRoot, isCustomPool)
+  const { realPoolDir, customPoolPrefix } = ensurePoolDirectory(rawPoolDir, repoRoot, isCustomPool)
   ensureGitInfoExclude(gitCommonDir)
 
   const branch = createBranchName(options.nameHint)
@@ -464,6 +623,7 @@ export async function createIsolatedSubagentWorktree(
   }
 
   const filterEnv = await buildFilterDisabledEnv(repoRoot, signal)
+  const extraExcludedPrefixes = customPoolPrefix === undefined ? [] : [customPoolPrefix]
 
   let seed: WorkingTreeSeedResult | undefined
   if (baseMode === 'working-tree') {
@@ -475,73 +635,70 @@ export async function createIsolatedSubagentWorktree(
       maxDirtyFiles,
       maxDirtyBytes,
       filterEnv,
+      extraExcludedPrefixes,
       signal,
     )
   }
 
   const baseCommit = seed?.seedCommit ?? headCommit
+  let rollbackTarget: SubagentWorktreeSpec = {
+    path: rawWorktreePath,
+    branch,
+    baseCommit,
+    repoRoot,
+    gitCommonDir,
+    ...seed?.seedRef === undefined ? {} : { seedRef: seed.seedRef },
+    ...seed?.seedCommit === undefined ? {} : { seedCommit: seed.seedCommit },
+  }
 
   try {
     await runGit(
       ['worktree', 'add', '--no-checkout', '-b', branch, '--', rawWorktreePath, baseCommit],
       realBaseCwd,
-      signal,
-      filterEnv,
+      { signal, env: filterEnv },
     )
     await runGit(
       ['reset', '--hard', '--no-recurse-submodules', baseCommit],
       rawWorktreePath,
-      signal,
-      filterEnv,
+      { signal, env: filterEnv },
     )
-  } catch (error: unknown) {
-    // Clean any partially created checkout and synthetic seed ref before surfacing failure.
-    await cleanupWorktreeAndBranch({
-      path: rawWorktreePath,
+
+    const worktreePath = realpathSync.native(rawWorktreePath)
+    const relSubdir = relative(repoRoot, realBaseCwd)
+    const candidateChildCwd = relSubdir.length > 0 && !relSubdir.startsWith('..') && !isAbsolute(relSubdir)
+      ? join(worktreePath, relSubdir)
+      : worktreePath
+    const childCwd = existsSync(candidateChildCwd) ? candidateChildCwd : worktreePath
+
+    const spec: SubagentWorktreeSpec = {
+      path: worktreePath,
       branch,
       baseCommit,
       repoRoot,
       gitCommonDir,
-      ...seed?.seedRef === undefined ? {} : { seedRef: seed.seedRef },
-      ...seed?.seedCommit === undefined ? {} : { seedCommit: seed.seedCommit },
-    }).catch(() => undefined)
+      ...childCwd === worktreePath ? {} : { childCwd },
+      ...baseMode === 'working-tree' ? {
+        baseMode,
+        includedDirtyFiles: seed?.includedDirtyFiles ?? 0,
+        includedDirtyBytes: seed?.includedDirtyBytes ?? 0,
+        ...seed?.seedRef === undefined ? {} : { seedRef: seed.seedRef },
+        ...seed?.seedCommit === undefined ? {} : { seedCommit: seed.seedCommit },
+      } : {},
+    }
+    rollbackTarget = spec
+    signal?.throwIfAborted()
+    return spec
+  } catch (error: unknown) {
+    // Clean any partially created checkout, branch, and synthetic seed ref before surfacing failure.
+    await rollbackIsolatedSubagentWorktree(rollbackTarget)
     if (isAbortError(error, signal)) throw error
+    if (error instanceof SubagentError) throw error
     throw new SubagentError(
       `failed to create isolated Git worktree "${rawWorktreePath}": ${gitFailureDetail(error)}`,
       'WORKTREE_CREATE_FAILED',
       { cause: error },
     )
   }
-
-  const worktreePath = realpathSync.native(rawWorktreePath)
-  const relSubdir = relative(repoRoot, realBaseCwd)
-  const candidateChildCwd = relSubdir.length > 0 && !relSubdir.startsWith('..') && !isAbsolute(relSubdir)
-    ? join(worktreePath, relSubdir)
-    : worktreePath
-  const childCwd = existsSync(candidateChildCwd) ? candidateChildCwd : worktreePath
-
-  const spec: SubagentWorktreeSpec = {
-    path: worktreePath,
-    branch,
-    baseCommit,
-    repoRoot,
-    gitCommonDir,
-    ...childCwd === worktreePath ? {} : { childCwd },
-    ...baseMode === 'working-tree' ? {
-      baseMode,
-      includedDirtyFiles: seed?.includedDirtyFiles ?? 0,
-      includedDirtyBytes: seed?.includedDirtyBytes ?? 0,
-      ...seed?.seedRef === undefined ? {} : { seedRef: seed.seedRef },
-      ...seed?.seedCommit === undefined ? {} : { seedCommit: seed.seedCommit },
-    } : {},
-  }
-
-  if (signal?.aborted) {
-    await rollbackIsolatedSubagentWorktree(spec)
-    signal.throwIfAborted()
-  }
-
-  return spec
 }
 
 /** Read current commit for `refs/heads/<branch>` if the branch ref still exists. */
@@ -561,21 +718,48 @@ async function resolveBranchCommit(gitCommonDir: string, branch: string): Promis
 /** Remove an unchanged worktree checkout, its temporary branch, and any synthetic seed ref. */
 async function cleanupWorktreeAndBranch(spec: SubagentWorktreeSpec): Promise<void> {
   const gitParent = dirname(spec.gitCommonDir)
-  if (existsSync(spec.path)) {
-    await runGit(['--git-dir', spec.gitCommonDir, 'worktree', 'remove', '--force', spec.path], gitParent)
-    // Remove leftover empty directory only if git worktree remove left an empty shell.
-    if (existsSync(spec.path)) {
-      rmSync(spec.path, { recursive: true, force: true })
-    }
-  } else {
-    await runGit(['--git-dir', spec.gitCommonDir, 'worktree', 'prune', '--expire', 'now'], gitParent)
+  let firstError: unknown
+  const recordError = (error: unknown): void => {
+    if (firstError === undefined) firstError = error
   }
 
-  const branchCommit = await resolveBranchCommit(spec.gitCommonDir, spec.branch)
-  if (branchCommit === spec.baseCommit) {
-    await runGit(['--git-dir', spec.gitCommonDir, 'branch', '-D', spec.branch], gitParent)
+  try {
+    let worktreeRemoved = false
+    try {
+      if (existsSync(spec.path)) {
+        await runGit(['--git-dir', spec.gitCommonDir, 'worktree', 'remove', '--force', '--', spec.path], gitParent)
+        // Remove leftover empty directory only if git worktree remove left an empty shell.
+        if (existsSync(spec.path)) {
+          rmSync(spec.path, { recursive: true, force: true })
+        }
+        worktreeRemoved = !existsSync(spec.path)
+      } else {
+        await runGit(['--git-dir', spec.gitCommonDir, 'worktree', 'prune', '--expire', 'now'], gitParent)
+        worktreeRemoved = true
+      }
+    } catch (error: unknown) {
+      recordError(error)
+      await runGit(['--git-dir', spec.gitCommonDir, 'worktree', 'prune', '--expire', 'now'], gitParent).catch(() => undefined)
+      worktreeRemoved = !existsSync(spec.path)
+    }
+
+    if (worktreeRemoved) {
+      try {
+        const branchCommit = await resolveBranchCommit(spec.gitCommonDir, spec.branch)
+        if (branchCommit === spec.baseCommit) {
+          await runGit(['--git-dir', spec.gitCommonDir, 'branch', '-D', '--', spec.branch], gitParent)
+        }
+      } catch (error: unknown) {
+        recordError(error)
+      }
+    }
+  } finally {
+    await deleteSeedRef(spec.gitCommonDir, spec.seedRef, spec.seedCommit)
   }
-  await deleteSeedRef(spec.gitCommonDir, spec.seedRef, spec.seedCommit)
+
+  if (firstError !== undefined) {
+    throw firstError
+  }
 }
 
 /**
@@ -636,9 +820,11 @@ export async function finalizeIsolatedSubagentWorktree(
   }
 
   try {
+    const filterEnv = await buildFilterDisabledEnv(spec.path)
     const { stdout: statusOut } = await runGit(
       ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=none'],
       spec.path,
+      { env: filterEnv },
     )
     if (statusOut.length > 0) {
       await deleteSeedRef(spec.gitCommonDir, spec.seedRef, spec.seedCommit)

@@ -16,7 +16,8 @@ import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { specTypeSchemas, type Client, type ImageContent, type JsonSchemaType, type Tool } from '@modelcontextprotocol/client'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
+import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { isImageAdmissionError } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
@@ -29,6 +30,9 @@ import {
   countInlineMcpTools,
   createDeferredToolDefinitions,
   DEFAULT_GLOBAL_INLINE_TOOL_CAP,
+  DEFAULT_INLINE_TOOL_THRESHOLD,
+  DEFAULT_TOOL_DISCOVERY_MODE,
+  getScopeInlineBudget,
   resolveToolDiscoveryStrategy,
   type ToolDiscoveryMode,
 } from './deferred-tools.ts'
@@ -52,6 +56,8 @@ export interface ToolBridgeOptions {
   toolDiscoveryMode?: ToolDiscoveryMode
   /** Remote tool count ceiling for inline registration in `'auto'` mode (default 16). */
   inlineToolThreshold?: number
+  /** Cross-server ceiling on total inline MCP tools in `'auto'` mode (default `max(20, inlineToolThreshold)`). */
+  globalInlineCap?: number
   /** Optional on-disk tool schema cache for this server. */
   schemaCache?: McpSchemaCache
   /** When true, bypass schema cache reads and refresh from `tools/list`. */
@@ -104,6 +110,19 @@ const IMAGE_MEDIA_TYPES: readonly ImageMediaType[] = [
 
 /** Canonical RFC 4648 base64, excluding whitespace and URL-safe aliases. */
 const CANONICAL_BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+
+/** Active inline-generation token per registration scope and serverName. */
+const activeInlineGenerations = new WeakMap<object, Map<string, symbol>>()
+
+function getGenerationMap(ctx: Context): Map<string, symbol> {
+  const key = scopeOf(ctx) ?? ctx[Context.root]
+  let map = activeInlineGenerations.get(key)
+  if (map === undefined) {
+    map = new Map()
+    activeInlineGenerations.set(key, map)
+  }
+  return map
+}
 
 /**
  * Derive the model-facing public name for one MCP tool.
@@ -198,17 +217,30 @@ export async function syncTools(
     seenRawNames.add(tool.name)
   }
 
-  const strategy = opts.loader === undefined
-    ? resolveToolDiscoveryStrategy(
-      toolsList.length,
-      opts.toolDiscoveryMode,
-      opts.inlineToolThreshold,
-      {
-        existingInlineCount: countInlineMcpTools(ctx, opts.serverName),
-        globalInlineCap: DEFAULT_GLOBAL_INLINE_TOOL_CAP,
-      },
-    )
-    : 'eager'
+  const scopeBudget = getScopeInlineBudget(ctx)
+  const effectiveMode = opts.toolDiscoveryMode ?? DEFAULT_TOOL_DISCOVERY_MODE
+  const effectiveThreshold = opts.inlineToolThreshold ?? DEFAULT_INLINE_TOOL_THRESHOLD
+  const effectiveGlobalInlineCap = opts.globalInlineCap
+    ?? Math.max(DEFAULT_GLOBAL_INLINE_TOOL_CAP, effectiveThreshold)
+  const wasInline = opts.loader === undefined && previous.size > 0 && scopeBudget.hasServer(opts.serverName)
+  const stickyInlineRefresh = wasInline
+    && effectiveMode === 'auto'
+    && toolsList.length > 0
+    && toolsList.length <= effectiveThreshold
+
+  const strategy = opts.loader !== undefined
+    ? 'eager'
+    : stickyInlineRefresh
+      ? 'eager'
+      : resolveToolDiscoveryStrategy(
+        toolsList.length,
+        opts.toolDiscoveryMode,
+        opts.inlineToolThreshold,
+        {
+          existingInlineCount: countInlineMcpTools(ctx, opts.serverName),
+          globalInlineCap: effectiveGlobalInlineCap,
+        },
+      )
 
   if (strategy === 'deferred') {
     for (const definition of createDeferredToolDefinitions(ctx, client, opts, toolsList)) {
@@ -245,21 +277,55 @@ export async function syncTools(
   // state is published at its commit point or not at all.
   if (!eligible()) return previous
   for (const dispose of previous.values()) dispose()
+  const genMap = getGenerationMap(ctx)
   // Strict `ctx.get` reads the global service store; the `ctx.tools` property
   // proxy resolves through the caller's fiber chain and breaks for children
   // mounted after startup (mcp-servers-file remounts), where the chain cannot
   // cross the runtime's isolation topology.
   const tools = ctx.get('tools')
   if (tools === undefined) {
+    genMap.delete(opts.serverName)
+    scopeBudget.deleteServer(opts.serverName)
     throw new Error(`mcp-client(${opts.serverName}): the tools service is unavailable — mount the ToolRuntime before connecting MCP servers`)
   }
   const disposers: ToolDisposers = new Map()
+  const trackInlineBudget = opts.loader === undefined && strategy === 'eager' && definitions.size > 0
+  const genToken = trackInlineBudget ? Symbol(opts.serverName) : undefined
+  let remainingDisposers = 0
   try {
     if (opts.loader === undefined) {
+      if (trackInlineBudget && genToken !== undefined) {
+        genMap.set(opts.serverName, genToken)
+        scopeBudget.setServerCount(opts.serverName, definitions.size)
+      } else {
+        genMap.delete(opts.serverName)
+        scopeBudget.deleteServer(opts.serverName)
+      }
       for (const [publicName, { definition }] of definitions) {
-        disposers.set(publicName, tools.register(definition))
+        const rawDispose = tools.register(definition)
+        if (trackInlineBudget && genToken !== undefined) {
+          remainingDisposers += 1
+          let called = false
+          disposers.set(publicName, () => {
+            if (called) return
+            called = true
+            try {
+              rawDispose()
+            } finally {
+              remainingDisposers -= 1
+              if (remainingDisposers === 0 && genMap.get(opts.serverName) === genToken) {
+                genMap.delete(opts.serverName)
+                scopeBudget.deleteServer(opts.serverName)
+              }
+            }
+          })
+        } else {
+          disposers.set(publicName, rawDispose)
+        }
       }
     } else {
+      genMap.delete(opts.serverName)
+      scopeBudget.deleteServer(opts.serverName)
       const offered = new Map([...definitions.values()].map(({ rawName, definition }) => [rawName, definition]))
       disposers.set(opts.loader.name, opts.loader.publish(offered))
     }
@@ -268,6 +334,10 @@ export async function syncTools(
     // registration occupies this server's namespace. Roll back so the model
     // sees either the full generation or none of it — never a partial set.
     for (const dispose of disposers.values()) dispose()
+    if (genToken !== undefined && genMap.get(opts.serverName) === genToken) {
+      genMap.delete(opts.serverName)
+      scopeBudget.deleteServer(opts.serverName)
+    }
     ctx.logger.error(`mcp-client(${opts.serverName}): tool registration failed, no tools registered: ${String(error)}`)
     throw new McpToolRegistrationError('MCP tool registration failed', { cause: error })
   }
