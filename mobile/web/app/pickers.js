@@ -5,17 +5,29 @@ import { isRoutable, effortsFor } from '../host/models.js';
 import { gitStatusLine } from '../ui/settings-hub.js?v=20261028-mobile';
 import { openPullRequest, showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
 import { fileCamera, fileGallery, sheetRoot, state } from './context.js?v=20261117-app-split';
-import { renderDialog } from './dialogs.js?v=20261117-app-split';
-import { openFilesPane } from './files.js?v=20261117-app-split';
-import { currentQuick, gitAction, gitBusyLabel, loadBranches, maybeConfirm, refreshGit, runGitPrimary, switchBranch } from './git.js?v=20261117-app-split';
-import { currentModeState, currentReadOnlyReason } from './header.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { navigationBusy, preserveSurfaceInput, scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { clearExclusiveDialogs, startWorkspaceRename } from './new-session.js?v=20261117-app-split';
-import { descNode, fieldInput } from './nodes.js?v=20261117-app-split';
-import { setDrawerOpen } from './screens.js?v=20261117-app-split';
-import { startSessionConfirm } from './session-actions.js?v=20261117-app-split';
-import { changeAgentMode, changeAgentModel, loadModelPane, openSettings } from './settings.js?v=20261117-app-split';
+import { descNode, drillChevron, fieldInput } from './nodes.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentModeState, currentReadOnlyReason } from './selectors.js?v=20261117-app-split';
 import { closeGitLayer, renderApprovalInboxSheet, renderHistorySheet, renderNewSessionSheet, renderSessionMenuSheet, renderSubagentSheet, sheetItem, sheetLayer } from './sheets.js?v=20261117-app-split';
+
+const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
+const openFilesPane = (/** @type {any} */ path = undefined) => emit(AppEvents.FILES_OPEN_PANE, path);
+const currentQuick = () => invoke(AppCommands.GIT_CURRENT_QUICK);
+const gitAction = (/** @type {any[]} */ ...args) => invoke(AppCommands.GIT_ACTION, ...args);
+const gitBusyLabel = () => invoke(AppCommands.GIT_BUSY_LABEL);
+const loadBranches = () => invoke(AppCommands.GIT_LOAD_BRANCHES);
+const maybeConfirm = (/** @type {any} */ action = undefined, /** @type {any} */ extra = undefined) => emit(AppEvents.GIT_MAYBE_CONFIRM, { action, extra });
+const refreshGit = () => invoke(AppCommands.GIT_REFRESH);
+const runGitPrimary = () => invoke(AppCommands.GIT_RUN_PRIMARY);
+const switchBranch = (/** @type {any} */ name = undefined) => invoke(AppCommands.GIT_SWITCH_BRANCH, name);
+const startWorkspaceRename = (/** @type {any} */ ws = undefined) => emit(AppEvents.NEW_SESSION_START_WORKSPACE_RENAME, ws);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
+const startSessionConfirm = (/** @type {any} */ kind = undefined, /** @type {any} */ row = undefined) => emit(AppEvents.SESSION_START_CONFIRM, { kind, row });
+const changeAgentMode = (/** @type {any} */ id = undefined) => invoke(AppCommands.SETTINGS_CHANGE_MODE, id);
+const changeAgentModel = (/** @type {any} */ provider = undefined, /** @type {any} */ model = undefined, /** @type {any} */ effort = undefined) => invoke(AppCommands.SETTINGS_CHANGE_MODEL, provider, model, effort);
+const loadModelPane = () => invoke(AppCommands.SETTINGS_LOAD_MODEL_PANE);
+const openSettings = (/** @type {any} */ pane = undefined) => emit(AppEvents.SETTINGS_OPEN, pane);
 
 /** Row inside a picker sheet: label (+ hint) with the current choice marked. */
 function pickerRow({ label, hint = '', current = false, enabled = true, busy = false, onClick }) {
@@ -90,11 +102,6 @@ const DRILL_ICONS = {
     h('circle', { cx: '10', cy: '10', r: '1.5' }),
     h('circle', { cx: '15.5', cy: '10', r: '1.5' })),
 };
-
-export function drillChevron() {
-  return h('svg', { class: 'chev', width: '16', height: '16', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-    h('path', { d: 'm6 3.5 4.5 4.5L6 12.5', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
-}
 
 function drillRow({ icon, title, value, page = '', accent = false, enabled = true, onClick }) {
   const button = document.createElement('button');

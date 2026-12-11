@@ -6,7 +6,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { safeRemove } = require('../shared/fs-safe');
+const { renameWithRetry, safeRemove } = require('../shared/fs-safe');
 const { EventEmitter } = require('events');
 const { app } = require('electron');
 const checksumHelpers = require('./update-checksum');
@@ -294,7 +294,7 @@ async function stageVerifiedBaseCandidate({ source, installer, expected, key, re
     if (await helpers.sha512HexOfFile(staged, signal) !== expected) return null;
     checkCancelled();
     if (before !== installerStat(staged)) throw new Error('本地安装包已变化，请重新检查更新');
-    await fs.promises.rename(staged, installer);
+    await renameWithRetry(staged, installer);
     const recovered = installerStat(installer);
     // Rename can update ctime, but must preserve the verified inode/size/mtime.
     if (recovered?.split(':').slice(0, 4).join(':') !== before.split(':').slice(0, 4).join(':')) {
