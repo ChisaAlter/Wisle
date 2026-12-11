@@ -82,6 +82,10 @@ jobs:
         run: npm run check:mutation
       - name: checkJs diagnostics baseline
         run: npm run typecheck
+      - name: Install Whale UI dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts
+      - name: Whale UI TypeScript check
+        run: npm run typecheck:whale-ui
   web:
     # Browser lanes for desktop forks of the web composition. They follow the
     # upstream web e2e platform (Linux shell, sandbox and approval semantics).
