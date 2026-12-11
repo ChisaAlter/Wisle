@@ -221,19 +221,45 @@ test('openInEditor rejects Windows cmd quote/newline injection and missing targe
   }
 });
 
-test('openWithSystemDefault refuses executable, script, and shortcut extensions', async () => {
+test('openWithSystemDefault refuses non-allowlisted extensions, bundles, and symlinks while allowing safe documents', async () => {
   const cwd = makeTempDir();
   try {
     const opened = [];
-    for (const filename of ['run.bat', 'run.cmd', 'tool.exe', 'link.lnk', 'script.ps1', 'evil.vbs', 'run.command']) {
+    const shell = { async openPath(target) { opened.push(target); return ''; } };
+    const blockedFiles = [
+      'run.bat', 'run.cmd', 'tool.exe', 'link.lnk', 'script.ps1', 'evil.vbs', 'run.command',
+      'inert.tool', 'inert.jar', 'inert.chm', 'inert.msc', 'inert.msix', 'inert.webloc', 'inert.sh',
+      'INERT.TOOL', 'Inert.Sh', 'script.js', 'script.py', 'page.html', 'vector.svg', 'Makefile',
+    ];
+    for (const filename of blockedFiles) {
       fs.writeFileSync(path.join(cwd, filename), 'echo hi\n');
-      const res = await openWithSystemDefault(
-        { cwd, relativePath: filename },
-        { shell: { async openPath(target) { opened.push(target); return ''; } } },
-      );
+      const res = await openWithSystemDefault({ cwd, relativePath: filename }, { shell });
       assert.equal(res.ok, false, `must refuse ${filename}`);
     }
+
+    // Bundle directories are also rejected
+    for (const bundle of ['Inert.scptd', 'Inert.app']) {
+      fs.mkdirSync(path.join(cwd, bundle), { recursive: true });
+      const res = await openWithSystemDefault({ cwd, relativePath: bundle }, { shell });
+      assert.equal(res.ok, false, `must refuse bundle ${bundle}`);
+    }
+
+    // Symlink from safe extension to non-allowlisted target is refused
+    try {
+      fs.symlinkSync(path.join(cwd, 'inert.sh'), path.join(cwd, 'disguised.txt'));
+      assert.equal((await openWithSystemDefault({ cwd, relativePath: 'disguised.txt' }, { shell })).ok, false);
+    } catch (error) {
+      if (error.code !== 'EPERM' && error.code !== 'ENOTSUP') throw error;
+    }
     assert.deepEqual(opened, []);
+
+    // Allowlisted safe document/config/media files still open
+    for (const safeFile of ['readme.md', 'report.pdf', 'image.PNG', 'config.yaml', 'Cargo.toml', 'styles.css']) {
+      fs.writeFileSync(path.join(cwd, safeFile), 'ok\n');
+      const res = await openWithSystemDefault({ cwd, relativePath: safeFile }, { shell });
+      assert.equal(res.ok, true, `must allow ${safeFile}`);
+    }
+    assert.equal(opened.length, 6);
   } finally {
     setWorkspaceAuthority(null);
     fs.rmSync(cwd, { recursive: true, force: true });
