@@ -106,3 +106,44 @@ for (const refused of [false, true]) {
     assert.equal(importGuard.isMaintenanceHeld(), false);
   });
 }
+
+test('applyRendererConfigPatch prompts for confirmation on CREDENTIALS_DECRYPT_MISMATCH and retries when approved', async () => {
+  let config = { githubToken: '' };
+  let confirmCalls = 0;
+  const io = {
+    load: () => config,
+    save: (patch, opts) => {
+      if (!opts?.overwriteUnreadableCredentials) {
+        throw Object.assign(new Error('mismatch'), { code: 'CREDENTIALS_DECRYPT_MISMATCH' });
+      }
+      config = { ...config, ...patch };
+      return config;
+    },
+  };
+
+  await assert.rejects(
+    () => applyRendererConfigPatch({ githubToken: 'ghp_new' }, {
+      configIO: io,
+      confirmOverwriteUnreadableCredentials: async () => {
+        confirmCalls += 1;
+        return false;
+      },
+    }),
+    (err) => err && err.code === 'CREDENTIALS_DECRYPT_MISMATCH',
+  );
+  assert.equal(confirmCalls, 1);
+  assert.equal(config.githubToken, '');
+  assert.equal(importGuard.isMaintenanceHeld(), false);
+
+  const saved = await applyRendererConfigPatch({ githubToken: 'ghp_new' }, {
+    configIO: io,
+    confirmOverwriteUnreadableCredentials: async () => {
+      confirmCalls += 1;
+      return true;
+    },
+  });
+  assert.equal(confirmCalls, 2);
+  assert.equal(saved.githubToken, 'ghp_new');
+  assert.equal(config.githubToken, 'ghp_new');
+  assert.equal(importGuard.isMaintenanceHeld(), false);
+});
