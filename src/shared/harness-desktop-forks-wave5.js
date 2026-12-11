@@ -750,6 +750,7 @@ const WAVE5_FORK_FILE_MARKERS = [
   { file: 'packages/mcp/mcp-client/src/tools.ts', includes: ['countInlineMcpTools(ctx, opts.serverName)', 'globalInlineCap', 'stickyInlineRefresh'] },
   { file: 'packages/interaction/user-questions/src/index.ts', includes: ['isOwnerOnlyBlockingIntent'] },
   { file: 'packages/interaction/user-questions/src/projection.ts', includes: ['questionIntentSchema'] },
+  { file: 'scripts/build.ts', includes: ['cleanStaleHostBundleChunks'] },
 ];
 
 /**
