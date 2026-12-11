@@ -1,38 +1,12 @@
-// Zero-dependency CSS/HTML design-language & focus-ring invariant guard
-// used by scripts/check-regression-guards.mjs.
-import { join } from 'node:path';
-import { existsSync } from 'node:fs';
-import { fail, walk, rel, read } from './gate.mjs';
+// Pure CSS/HTML focus-ring outline suppression scanner shared by
+// `scripts/check-regression-guards.mjs` (zero third-party dependencies so the
+// guard runs standalone before `npm ci`).
 
-const DESIGN_SCAN_DIRS = ['src/renderer', 'src/shared', 'src/whale-ui', 'mobile/web', 'prototypes/boot-page'];
-const FOCUS_OUTLINE_EXTRA_PATHS = [
-  'vendor/dsh-whale/src/client/styles/bots.css',
-  'vendor/deepseek-harness/packages/client/ui-settings-models/src/client/OnboardingModal.module.css',
-];
 const BARE_OUTLINE_SUPPRESSION_RE = /(?:^|[;\s])outline\s*:\s*(?:none|0(?:px)?)\b/i;
-const BOOT_VAR_ALLOWED = new Set([
-  'src/renderer/boot.css',
-  'src/renderer/boot-tokens.css',
-  'src/renderer/boot.html',
-  'prototypes/boot-page/boot-prototype.css',
-  'prototypes/boot-page/boot-prototype.html',
-]);
-const SCROLLBAR_ALLOWED = new Set(['src/shared/dsh-webui-tokens.css']);
 const NESTED_AT_RULE_RE = /^@(?:media|supports|layer|container|scope|document)\b/i;
 
-/** @param {string} r */
-export function isIgnoredDesignAsset(r) {
-  return r.includes('/node_modules/')
-    || r.startsWith('src/renderer/openui/')
-    || r.startsWith('src/renderer/whale-ui/')
-    || r.startsWith('mobile/web/whale-ui/')
-    || r.startsWith('src/renderer/pet-live2d/ort/')
-    || r === 'src/renderer/welcome/welcome.js'
-    || r === 'src/renderer/pet-live2d/anime4k.js';
-}
-
 /** @param {string} text */
-function stripCssComments(text) {
+export function stripCssComments(text) {
   return text.replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
@@ -185,70 +159,10 @@ export function findBareOutlineSuppressions(cssText) {
  * @param {string} html
  * @returns {string}
  */
-function extractHtmlStyleBlocks(html) {
+export function extractHtmlStyleBlocks(html) {
   let css = '';
   for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
     css += `${m[1]}\n`;
   }
   return css;
-}
-
-/**
- * Report bare outline suppressions found in a CSS snippet.
- * @param {string} relPath
- * @param {string} cssText
- * @param {string[]} violations
- */
-function reportBareOutlineSuppressions(relPath, cssText, violations) {
-  if (!cssText) return;
-  for (const sel of findBareOutlineSuppressions(cssText)) {
-    fail(violations, relPath, `forbidden bare outline: none/0 on "${sel}" without matching :focus-visible indicator`);
-  }
-}
-
-/**
- * Check CSS-only design invariants on a comment-stripped stylesheet.
- * @param {string} relPath
- * @param {string} text
- * @param {string[]} violations
- */
-function checkCssDesignInvariants(relPath, text, violations) {
-  if (/#(?:2b5cff|6ea8ff|3964fe)\b/i.test(text)) {
-    fail(violations, relPath, 'forbidden parallel blue palette color; use --dsw-alias-* tokens');
-  }
-  if (/font-weight\s*:\s*650\b/.test(text)) {
-    fail(violations, relPath, 'forbidden font-weight: 650; use 400/500/600/700');
-  }
-  if (/(?:transition|animation)[^;{}]*backdrop-filter/i.test(text)) {
-    fail(violations, relPath, 'forbidden transition/animation on backdrop-filter; animate opacity/transform only');
-  }
-  if (!SCROLLBAR_ALLOWED.has(relPath) && /::-webkit-scrollbar/.test(text)) {
-    fail(violations, relPath, 'forbidden component ::-webkit-scrollbar; use shared src/shared/dsh-webui-tokens.css');
-  }
-}
-
-/**
- * @param {string} root
- * @param {string[]} violations
- */
-export function checkDesignInvariants(root, violations) {
-  for (const dir of DESIGN_SCAN_DIRS) {
-    for (const p of walk(join(root, dir))) {
-      const r = rel(root, p);
-      if (isIgnoredDesignAsset(r)) continue;
-      if (!r.endsWith('.css') && !r.endsWith('.html')) continue;
-      const raw = read(p);
-      const isCss = r.endsWith('.css');
-      const text = isCss ? stripCssComments(raw) : raw.replace(/<!--[\s\S]*?-->/g, '');
-      if (!BOOT_VAR_ALLOWED.has(r) && /--boot-/.test(text)) {
-        fail(violations, r, 'forbidden --boot-* token outside boot canvas');
-      }
-      reportBareOutlineSuppressions(r, isCss ? raw : extractHtmlStyleBlocks(text), violations);
-      if (isCss) checkCssDesignInvariants(r, text, violations);
-    }
-  }
-  for (const relPath of FOCUS_OUTLINE_EXTRA_PATHS) {
-    const abs = join(root, relPath);
-    if (existsSync(abs)) reportBareOutlineSuppressions(relPath, read(abs), violations);
-  }
 }

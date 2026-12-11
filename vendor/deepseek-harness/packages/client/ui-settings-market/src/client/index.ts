@@ -65,6 +65,21 @@ export function apply(ctx: Context): void {
     update: (id, options) => shell.updateMarketplacePlugin(id, options),
     uninstall: name => shell.uninstallPlugin(name),
     onProgress: listener => shell.onPluginProgress(listener),
+    ...(typeof shell.inspectWorkspaceBundle === 'function'
+      ? { inspectWorkspaceBundle: options => shell.inspectWorkspaceBundle!(options) }
+      : {}),
+    ...(typeof shell.applyWorkspaceBundle === 'function'
+      ? { applyWorkspaceBundle: options => shell.applyWorkspaceBundle!(options) }
+      : {}),
+    ...(typeof shell.exportWorkspaceBundle === 'function'
+      ? { exportWorkspaceBundle: options => shell.exportWorkspaceBundle!(options) }
+      : {}),
+    ...(typeof shell.scanIdeImport === 'function'
+      ? { scanIdeImport: options => shell.scanIdeImport!(options) }
+      : {}),
+    ...(typeof shell.applyIdeImport === 'function'
+      ? { applyIdeImport: options => shell.applyIdeImport!(options) }
+      : {}),
   })
 
   ctx.slots.inject('settings.section', () => ctx.slots.register({
