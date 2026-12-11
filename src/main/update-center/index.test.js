@@ -88,6 +88,43 @@ test('UpdateCenterWindow guards will-navigate/will-redirect and owns() validates
   assert.equal(centerWin.owns(fakeWin.webContents, fakeWin.webContents.mainFrame), false);
 });
 
+test('UpdateCenterWindow localizes window title and appends ?locale=en|zh query param', () => {
+  const { EventEmitter } = require('node:events');
+  const path = require('node:path');
+  const { pathToFileURL } = require('node:url');
+  const { UpdateCenterWindow } = require('./ipc');
+  const pageUrl = pathToFileURL(path.join(__dirname, '..', '..', 'renderer', 'update-center.html')).href;
+
+  for (const [locale, expectedTitle] of [['en', 'Updates'], ['zh', '更新']]) {
+    let createdTitle = null;
+    let loadedUrl = '';
+    const fakeWin = Object.assign(new EventEmitter(), {
+      webContents: Object.assign(new EventEmitter(), { mainFrame: { url: pageUrl } }),
+      isDestroyed: () => false,
+      focus: () => {},
+      destroy: () => {},
+      loadURL: (url) => { loadedUrl = url; return Promise.resolve(); },
+    });
+    const centerWin = new UpdateCenterWindow({
+      overlays: {
+        create: (_parent, _preload, title) => {
+          createdTitle = title;
+          return fakeWin;
+        },
+      },
+      preload: 'preload.js',
+      page: pageUrl,
+      theme: () => ({ scheme: 'light' }),
+      locale: () => locale,
+      isMaximized: () => false,
+    });
+    centerWin.open({ isDestroyed: () => false });
+    assert.equal(createdTitle, expectedTitle);
+    const parsed = new URL(loadedUrl);
+    assert.equal(parsed.searchParams.get('locale'), locale);
+  }
+});
+
 test('planDelta surfaces fetchBlockmap HTTP errors, corrupt gzip payloads, and invalid JSON', async () => {
   const availableUpdater = {
     differentialAvailability: async () => ({ ok: true, blockmapUrl: 'https://example.test/old.blockmap' }),
