@@ -28,10 +28,12 @@ const { watchWorkspaceRegistrations } = require('./git-workspace-watch');
 const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
 const { registerPreviewIpc } = require('./preview');
 const { registerPtyIpc } = require('./pty');
+const { registerSshForwardIpc } = require('./ssh-forward-ipc');
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
 const { registerIpc: registerChannel, ipcFailure } = require('./ipc-register');
 const { registerCloudIpc } = require('./cloud/cloud-ipc');
+const { registerWorkspaceBundleIpc } = require('./workspace-bundle-ipc');
 const { readDeviceInfo } = require('./device-info');
 
 const HARNESS_ONLY = [IPC_ROLES.HARNESS];
@@ -406,6 +408,17 @@ function registerIpc({
   });
 
   handle('shell:list-installed-plugins', () => require('./marketplace-install').listInstalledPlugins());
+
+  registerWorkspaceBundleIpc({
+    handle,
+    loadConfig,
+    app,
+    sendPluginProgress,
+    restartAfterProfileWrite,
+    startHarness,
+    harnessDownAfterAdd: HARNESS_DOWN_AFTER_ADD,
+  });
+
   handle('shell:marketplace-state', () => require('./marketplace-state').listMarketplaceState());
   handle('shell:marketplace-details', (_event, id, options = {}) => require('./marketplace-details').getMarketplaceDetails(id, { force: options?.force === true }));
   handle('shell:marketplace-favorite', (_event, id, favorite) => require('./marketplace-state').setMarketplaceFavorite(id, favorite));
@@ -560,6 +573,7 @@ function registerIpc({
   });
   const pty = registerPtyIpc(ipcMain, undefined, { authorize: authorizeHarness });
   const preview = registerPreviewIpc(ipcMain, undefined, { authorize: authorizeHarness });
+  const sshForward = registerSshForwardIpc(ipcMain, undefined, { authorize: authorizeHarness });
 
   handle('shell:get-remote', async () => {
     if (!REMOTE_FEATURE_ENABLED) {
@@ -698,7 +712,7 @@ function registerIpc({
     getHarnessWebContents: () => getHarnessWebContents(getMainWindow()),
   });
 
-  return { pty, preview, stopWorkspaceWatch, launcher };
+  return { pty, preview, sshForward, stopWorkspaceWatch, launcher };
 }
 
 module.exports = { registerIpc };

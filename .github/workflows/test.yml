@@ -25,6 +25,7 @@ concurrency:
 jobs:
   scope:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       product: ${{ steps.changes.outputs.product }}
       packaging: ${{ steps.changes.outputs.packaging }}
@@ -41,6 +42,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version-file: .nvmrc
@@ -59,6 +61,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-whale
         with:
           cache-electron: 'true'
@@ -86,6 +90,27 @@ jobs:
         run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts
       - name: Whale UI TypeScript check
         run: npm run typecheck:whale-ui
+  workflow-lint:
+    needs: scope
+    if: needs.scope.outputs.tools == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Audit workflows and actions with zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows .github/actions
+          config: .github/zizmor.yml
+          advanced-security: false
+          online-audits: false
+          annotations: true
+      - name: Lint workflows with actionlint
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
   web:
     # Browser lanes for desktop forks of the web composition. They follow the
     # upstream web e2e platform (Linux shell, sandbox and approval semantics).
@@ -97,6 +122,8 @@ jobs:
       LEFTHOOK: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - id: setup_whale
         uses: ./.github/actions/setup-whale
         with:
@@ -143,6 +170,8 @@ jobs:
       WHALE_REQUIRE_TEST_PREREQS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-whale
         with:
           cache-electron: 'true'
@@ -162,6 +191,9 @@ jobs:
       - run: node node_modules/electron/install.js
       - name: Build the shipped Harness profile
         run: npm run setup:harness
+      - name: Harness client artifact freshness
+        if: needs.scope.outputs.harness == 'true' || needs.scope.outputs.packaging == 'true'
+        run: node scripts/check-harness-client-freshness.mjs
       - name: Whale UI behavior tests
         run: npm run test:whale-ui
       - name: Build the vendored DSHD remote
@@ -288,6 +320,8 @@ jobs:
       LEFTHOOK: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-whale
         with:
           cache-electron: 'false'
@@ -341,6 +375,8 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-whale
         with:
           cache-electron: 'true'
@@ -408,7 +444,10 @@ jobs:
           APPLE_API_ISSUER: ${{ steps.mac_sign.outputs.notarize == 'true' && secrets.APPLE_API_ISSUER || '' }}
         run: |
           set -euo pipefail
-          dmg=$(ls -1 dist/Wisle-*-mac-arm64.dmg | head -n 1)
+          shopt -s nullglob
+          dmgs=(dist/Wisle-*-mac-arm64.dmg)
+          test "${#dmgs[@]}" -ge 1
+          dmg="${dmgs[0]}"
           test -f "$dmg"
           codesign --verify --deep --strict --verbose=2 dist/mac-arm64/Wisle.app
           codesign --verify --verbose=2 "$dmg"
@@ -452,6 +491,8 @@ jobs:
       WHALE_REQUIRE_TEST_PREREQS: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-whale
         with:
           cache-electron: 'true'
@@ -514,6 +555,8 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/setup-whale
         with:
           cache-electron: 'true'
@@ -548,8 +591,9 @@ jobs:
   result:
     name: CI
     if: always()
-    needs: [scope, tools, web, windows, windows-harness, macos, linux-tests, macos-tests]
+    needs: [scope, tools, workflow-lint, web, windows, windows-harness, macos, linux-tests, macos-tests]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - env:
           RESULTS: ${{ toJSON(needs) }}

@@ -23,7 +23,14 @@ import { repoRoot, fail, walk, rel, isMain, read } from './lib/gate.mjs';
 import { assertNodeVersion } from './lib/node-version.mjs';
 import { checkCrossLayerCyclesAndRatchet } from './lib/layer-boundary-cycles.mjs';
 import { checkBundledPluginTestsMapped } from './lib/bundled-plugin-tests-guard.mjs';
+import {
+  stripCssComments,
+  findBareOutlineSuppressions,
+  extractHtmlStyleBlocks,
+} from './lib/css-outline-guard.mjs';
 import { resolveMarkdownTarget, splitMarkdownLink } from './verify-md-links.mjs';
+
+export { findBareOutlineSuppressions };
 
 const localRequire = createRequire(import.meta.url);
 const MAX_AGENTS_MD_BYTES = 512;
@@ -50,7 +57,6 @@ const FOCUS_OUTLINE_EXTRA_PATHS = [
   'vendor/dsh-whale/src/client/styles/bots.css',
   'vendor/deepseek-harness/packages/client/ui-settings-models/src/client/OnboardingModal.module.css',
 ];
-const BARE_OUTLINE_SUPPRESSION_RE = /(?:^|[;\s])outline\s*:\s*(?:none|0(?:px)?)\b/i;
 const BOOT_VAR_ALLOWED = new Set([
   'src/renderer/boot.css',
   'src/renderer/boot-tokens.css',
@@ -361,170 +367,6 @@ function isIgnoredDesignAsset(r) {
     || r.startsWith('mobile/web/whale-ui/')
     || r.startsWith('src/renderer/pet-live2d/ort/')
     || r === 'src/renderer/pet-live2d/anime4k.js';
-}
-
-/** @param {string} text */
-function stripCssComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\//g, '');
-}
-
-/**
- * Split a comma-separated CSS selector list at top-level commas.
- * @param {string} selectorList
- * @returns {string[]}
- */
-function splitSelectors(selectorList) {
-  /** @type {string[]} */
-  const out = [];
-  let depth = 0;
-  let current = '';
-  for (const ch of selectorList) {
-    if (ch === '(' || ch === '[') depth += 1;
-    else if (ch === ')' || ch === ']') depth = Math.max(0, depth - 1);
-    if (ch === ',' && depth === 0) {
-      const trimmed = current.trim();
-      if (trimmed) out.push(trimmed);
-      current = '';
-      continue;
-    }
-    current += ch;
-  }
-  const trimmed = current.trim();
-  if (trimmed) out.push(trimmed);
-  return out;
-}
-
-/**
- * Advance past a balanced `{ ... }` block starting immediately after `{`.
- * @param {string} css
- * @param {number} start
- * @returns {number}
- */
-function skipBalancedBraces(css, start) {
-  let pos = start;
-  let depth = 1;
-  while (pos < css.length && depth > 0) {
-    if (css[pos] === '{') depth += 1;
-    else if (css[pos] === '}') depth -= 1;
-    pos += 1;
-  }
-  return pos;
-}
-
-/**
- * Find the end of a CSS rule header at top-level `{`, `;`, or `}`.
- * @param {string} css
- * @param {number} start
- * @returns {number}
- */
-function findRuleHeaderEnd(css, start) {
-  let pos = start;
-  let paren = 0;
-  let bracket = 0;
-  while (pos < css.length) {
-    const ch = css[pos];
-    if (ch === '(') paren += 1;
-    else if (ch === ')') paren = Math.max(0, paren - 1);
-    else if (ch === '[') bracket += 1;
-    else if (ch === ']') bracket = Math.max(0, bracket - 1);
-    else if (paren === 0 && bracket === 0 && (ch === '{' || ch === ';' || ch === '}')) break;
-    pos += 1;
-  }
-  return pos;
-}
-
-const NESTED_AT_RULE_RE = /^@(?:media|supports|layer|container|scope|document)\b/i;
-
-/**
- * Extract leaf CSS rules `{ selector, body }` from a comment-stripped stylesheet.
- * @param {string} css
- * @returns {Array<{ selector: string, body: string }>}
- */
-function extractCssRules(css) {
-  /** @type {Array<{ selector: string, body: string }>} */
-  const rules = [];
-  const n = css.length;
-  /** @param {number} start */
-  function scanBlock(start) {
-    let pos = start;
-    while (pos < n) {
-      while (pos < n && /[\s;]/.test(css[pos])) pos += 1;
-      if (pos >= n || css[pos] === '}') return pos + 1;
-      const headerStart = pos;
-      pos = findRuleHeaderEnd(css, pos);
-      if (pos >= n) return pos;
-      if (css[pos] === ';') { pos += 1; continue; }
-      if (css[pos] === '}') return pos + 1;
-      const header = css.slice(headerStart, pos).trim();
-      pos += 1; // skip '{'
-      if (header.startsWith('@')) {
-        pos = NESTED_AT_RULE_RE.test(header) ? scanBlock(pos) : skipBalancedBraces(css, pos);
-        continue;
-      }
-      const bodyStart = pos;
-      pos = skipBalancedBraces(css, pos);
-      const body = css.slice(bodyStart, pos - 1);
-      if (header) rules.push({ selector: header, body });
-    }
-    return pos;
-  }
-  scanBlock(0);
-  return rules;
-}
-
-/**
- * Find bare `outline: none` / `outline: 0` declarations lacking a matching `:focus-visible` rule.
- * @param {string} cssText
- * @returns {string[]}
- */
-export function findBareOutlineSuppressions(cssText) {
-  const rules = extractCssRules(stripCssComments(cssText));
-  /** @type {Set<string>} */
-  const focusVisibleBases = new Set();
-  /** @type {Set<string>} */
-  const delegatedFocusVisibleBases = new Set();
-  for (const { selector, body } of rules) {
-    const suppresses = BARE_OUTLINE_SUPPRESSION_RE.test(body);
-    const hasVisualReplacement = /\b(?:box-shadow|stroke)\s*:/i.test(body);
-    if (suppresses && !hasVisualReplacement) continue;
-    for (const sel of splitSelectors(selector)) {
-      if (/:not\(\s*:focus-visible\s*\)/i.test(sel) || !/:focus-visible\b/i.test(sel)) continue;
-      for (const m of sel.matchAll(/:has\(\s*(?:[>+~]\s*)?([^(),]+?):focus-visible\b/gi)) {
-        const delegated = m[1].replace(/\s+/g, ' ').trim();
-        if (delegated) delegatedFocusVisibleBases.add(delegated);
-      }
-      const base = sel.replace(/:focus-visible\b/gi, '').replace(/\s+/g, ' ').trim();
-      if (base) focusVisibleBases.add(base);
-    }
-  }
-  /** @type {string[]} */
-  const issues = [];
-  for (const { selector, body } of rules) {
-    if (!BARE_OUTLINE_SUPPRESSION_RE.test(body)) continue;
-    const hasVisualReplacement = /\b(?:box-shadow|stroke)\s*:/i.test(body);
-    for (const sel of splitSelectors(selector)) {
-      if (/:not\(\s*:focus-visible\s*\)/i.test(sel) || /:focus-within\b/i.test(sel)) continue;
-      if (/:focus-visible\b/i.test(sel) && hasVisualReplacement) continue;
-      const base = sel.replace(/:focus\b/gi, '').replace(/\s+/g, ' ').trim();
-      const focusVisibleBase = sel.replace(/:focus(?:-visible)?\b/gi, '').replace(/\s+/g, ' ').trim();
-      if (focusVisibleBases.has(base) || delegatedFocusVisibleBases.has(focusVisibleBase)) continue;
-      issues.push(sel.replace(/\s+/g, ' '));
-    }
-  }
-  return issues;
-}
-
-/**
- * Extract inline `<style>...</style>` CSS content from an HTML document.
- * @param {string} html
- * @returns {string}
- */
-function extractHtmlStyleBlocks(html) {
-  let css = '';
-  for (const m of html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
-    css += `${m[1]}\n`;
-  }
-  return css;
 }
 
 /**
