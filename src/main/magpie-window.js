@@ -2,6 +2,7 @@
 
 const path = require('node:path');
 const { isHttpOrHttpsUrl, isLoopbackHttpUrl, isPackagedRendererFileUrl } = require('./local-url');
+const { clampWindowToDisplays, presentWindow, watchDisplayChanges } = require('./window-geometry-guard');
 const { onThemeChange } = require('./window-registry');
 
 const TOPBAR_HEIGHT = 38;
@@ -17,6 +18,8 @@ let activeTargetUrl = '';
 let activeMeta = {};
 /** @type {(() => void) | null} */
 let activeOnClose = null;
+/** @type {(() => void) | null} */
+let activeUnwatchDisplay = null;
 /** @type {(() => void) | null} */
 let unsubscribeTheme = null;
 
@@ -115,12 +118,7 @@ function reuseActiveWindow(state, deps) {
     }
     state.activeView = deps.remount();
   }
-  if (deps.activate !== false) {
-    state.activeWindow.show();
-    state.activeWindow.focus();
-  } else {
-    state.activeWindow.showInactive();
-  }
+  presentWindow(state.activeWindow, { activate: deps.activate !== false });
   return state;
 }
 
@@ -224,7 +222,7 @@ function attachShellIpc(win, deps) {
  * }} options
  */
 function openMagpieWindow(options) {
-  const { BrowserWindow, WebContentsView, session } = require('electron');
+  const { BrowserWindow, WebContentsView, session, screen } = require('electron');
   const { openExternalHttp } = require('./open-external');
   const { assetFile, rendererFile } = require('./paths');
   const chrome = require('./chrome');
@@ -310,18 +308,26 @@ function openMagpieWindow(options) {
   const syncBounds = () => {
     applyViewBounds(win, /** @type {Electron.WebContentsView} */ (activeView), nativeMotion);
   };
-  for (const event of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen', 'resize']) {
+  for (const event of ['maximize', 'unmaximize', 'restore', 'enter-full-screen', 'leave-full-screen', 'resize', 'moved']) {
     win.on(/** @type {any} */ (event), () => {
       syncState();
       syncBounds();
     });
   }
+  const unwatchDisplay = watchDisplayChanges(screen, () => {
+    if (win.isDestroyed()) return;
+    clampWindowToDisplays(win, screen);
+    syncState();
+    syncBounds();
+  });
+  activeUnwatchDisplay = unwatchDisplay;
 
   activeView = mountMagpieView(win, targetUrl, origin, WebContentsView, session, openExternalHttp);
   syncBounds();
 
   win.once('ready-to-show', () => (options.activate !== false ? win.show() : win.showInactive()));
   win.once('closed', () => {
+    unwatchDisplay();
     const onClose = activeOnClose;
     if (activeWindow === win) {
       clearThemeSubscription();
@@ -329,6 +335,7 @@ function openMagpieWindow(options) {
       activeView = null;
       activeTargetUrl = '';
       activeOnClose = null;
+      activeUnwatchDisplay = null;
     }
     try {
       if (typeof onClose === 'function') {
@@ -438,11 +445,14 @@ function syncMagpieTheme(theme) {
 
 function closeMagpieWindow() {
   const win = activeWindow;
+  const unwatch = activeUnwatchDisplay;
   clearThemeSubscription();
   activeWindow = null;
   activeView = null;
   activeTargetUrl = '';
   activeOnClose = null;
+  activeUnwatchDisplay = null;
+  unwatch?.();
   if (win && !win.isDestroyed()) {
     win.destroy();
   }

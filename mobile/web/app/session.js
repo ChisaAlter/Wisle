@@ -27,14 +27,19 @@ import { titleFromProjection } from '../conversation/live.js';
 import { blankGreeting } from '../ui/greeting.js';
 import { flattenModels } from '../host/models.js';
 import { composerOffline, showBanner } from './chrome.js?v=20261117-app-split';
-import { renderComposer } from './composer.js?v=20261117-app-split';
 import { HISTORY_POLL_MS, blankEl, blankGreetingEl, blankWorkspaceChip, blankWorkspaceChipLabel, composer, logEl, origin, sendBtn, sheetRoot, state, stopBtn } from './context.js?v=20261117-app-split';
-import { openSession, renderSessions } from './drawer.js?v=20261117-app-split';
-import { currentReadOnlyReason, currentRow, promoteHeldLive, renderHeader } from './header.js?v=20261117-app-split';
-import { renderApproval, renderLog } from './log.js?v=20261117-app-split';
-import { clearExclusiveDialogs, historyRequest } from './new-session.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { renderSettings, renderSettingsForSession } from './settings.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentReadOnlyReason, currentRow, historyRequest, promoteHeldLive } from './selectors.js?v=20261117-app-split';
+
+const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
+const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
+const renderSessions = () => emit(AppEvents.RENDER_SESSIONS);
+const renderHeader = () => emit(AppEvents.RENDER_HEADER);
+const renderApproval = () => emit(AppEvents.RENDER_APPROVAL);
+const renderLog = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_LOG, opts);
+const renderSheet = () => emit(AppEvents.RENDER_SHEET);
+const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+const renderSettingsForSession = (/** @type {any} */ sessionId = undefined) => emit(AppEvents.RENDER_SETTINGS_FOR_SESSION, sessionId);
 
 let historyPollTimer = 0;
 

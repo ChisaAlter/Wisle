@@ -11,6 +11,8 @@ const { BrowserWindow, screen, powerMonitor } = require('electron');
 const { markWindowTransparent } = require('../chrome');
 const { rendererFile } = require('../paths');
 const { isPackagedRendererFileUrl } = require('../local-url');
+const { createReloadBudget } = require('../renderer-recovery');
+const { watchDisplayChanges } = require('../window-geometry-guard');
 const { isWindowMainFrameSender } = require('../ipc-authorization');
 
 const CARD_WIDTH = 380;
@@ -84,8 +86,19 @@ function createApprovalPopupController(deps = {}) {
   let lastBounds = null;
   /** @type {(() => void) | null} */
   let unbindEnvironment = null;
+  const reloadBudget = createReloadBudget();
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let crashRetryTimer = null;
+  let crashCircuitOpen = false;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let idleDestroyTimer = null;
+
+  function clearCrashRetryTimer() {
+    if (crashRetryTimer) {
+      clearTimeout(crashRetryTimer);
+      crashRetryTimer = null;
+    }
+  }
 
   function currentWorkArea() {
     const display = screenApi?.getPrimaryDisplay?.();
@@ -96,10 +109,14 @@ function createApprovalPopupController(deps = {}) {
     return { x: 0, y: 0, width: 1440, height: 900 };
   }
 
-  /** @param {{ x: number, y: number, width: number, height: number }} bounds */
-  function syncBounds(bounds) {
+  /**
+   * @param {{ x: number, y: number, width: number, height: number }} bounds
+   * @param {{ force?: boolean }} [options]
+   */
+  function syncBounds(bounds, { force = false } = {}) {
     if (!win || win.isDestroyed()) return;
-    const same = lastBounds
+    const same = !force
+      && lastBounds
       && lastBounds.x === bounds.x
       && lastBounds.y === bounds.y
       && lastBounds.width === bounds.width
@@ -168,22 +185,31 @@ function createApprovalPopupController(deps = {}) {
 
   function bindEnvironmentListeners() {
     detachEnvironmentListeners();
-    const reposition = () => {
-      if (!desiredVisible || !win || win.isDestroyed()) return;
+    const reposition = ({ force = false } = {}) => {
+      if (!win || win.isDestroyed()) return;
+      if (force) {
+        lastBounds = null;
+      }
+      if (!desiredVisible) return;
       if (loaded) {
-        syncBounds(computePopupBounds(currentWorkArea()));
+        syncBounds(computePopupBounds(currentWorkArea()), { force });
       }
       if (win.webContents && !win.webContents.isDestroyed()) {
         win.webContents.invalidate?.();
       }
     };
-    screenApi?.on?.('display-metrics-changed', reposition);
-    powerApi?.on?.('resume', reposition);
-    powerApi?.on?.('unlock-screen', reposition);
+    const onDisplayChange = (/** @type {string} */ eventName) => {
+      const topologyChanged = eventName === 'display-removed' || eventName === 'display-added';
+      reposition({ force: topologyChanged });
+    };
+    const onPowerChange = () => reposition();
+    const unwatchDisplay = watchDisplayChanges(screenApi, onDisplayChange);
+    powerApi?.on?.('resume', onPowerChange);
+    powerApi?.on?.('unlock-screen', onPowerChange);
     unbindEnvironment = () => {
-      screenApi?.removeListener?.('display-metrics-changed', reposition);
-      powerApi?.removeListener?.('resume', reposition);
-      powerApi?.removeListener?.('unlock-screen', reposition);
+      unwatchDisplay();
+      powerApi?.removeListener?.('resume', onPowerChange);
+      powerApi?.removeListener?.('unlock-screen', onPowerChange);
     };
   }
 
@@ -253,9 +279,26 @@ function createApprovalPopupController(deps = {}) {
       log(`[approval-monitor] popup renderer exited (${details?.reason || 'unknown'})`);
       if (win !== created) return;
       destroyWindow();
-      if (desiredVisible && !disposed) {
-        ensureWindow();
+      const reason = details?.reason;
+      if (reason === 'clean-exit' || reason === 'killed') {
+        return;
       }
+      if (!desiredVisible || disposed || crashCircuitOpen) {
+        return;
+      }
+      clearCrashRetryTimer();
+      const delay = reloadBudget.take();
+      if (delay === null) {
+        crashCircuitOpen = true;
+        log('[approval-monitor] popup crash recovery budget exhausted; halting respawns');
+        return;
+      }
+      crashRetryTimer = setTimeout(() => {
+        crashRetryTimer = null;
+        if (!desiredVisible || disposed || crashCircuitOpen) return;
+        ensureWindow();
+      }, delay);
+      crashRetryTimer.unref?.();
     });
     created.on('closed', () => {
       if (win === created) {
@@ -276,18 +319,30 @@ function createApprovalPopupController(deps = {}) {
 
   /** @param {import('./state').PopupView} view */
   function sync(view) {
+    const wasVisible = desiredVisible;
     latestView = view;
     desiredVisible = Boolean(view.visible);
     if (disposed) return;
 
     if (desiredVisible) {
       cancelIdleDestroy();
+      if (!wasVisible) {
+        clearCrashRetryTimer();
+        crashCircuitOpen = false;
+        reloadBudget.reset();
+      }
+      if (crashCircuitOpen || crashRetryTimer) {
+        return;
+      }
       ensureWindow();
       try { win?.webContents?.setBackgroundThrottling?.(false); } catch { /* ignore */ }
       if (loaded) applyBoundsAndPresent();
       return;
     }
 
+    clearCrashRetryTimer();
+    crashCircuitOpen = false;
+    reloadBudget.reset();
     if (win && !win.isDestroyed()) {
       if (win.isVisible()) win.hide();
       try { win.webContents?.setBackgroundThrottling?.(true); } catch { /* ignore */ }
@@ -297,8 +352,9 @@ function createApprovalPopupController(deps = {}) {
 
   function recreateIfVisible() {
     if (disposed) return;
+    clearCrashRetryTimer();
     destroyWindow();
-    if (desiredVisible) {
+    if (desiredVisible && !crashCircuitOpen) {
       ensureWindow();
     }
   }
@@ -315,6 +371,7 @@ function createApprovalPopupController(deps = {}) {
   function dispose() {
     disposed = true;
     desiredVisible = false;
+    clearCrashRetryTimer();
     destroyWindow();
   }
 

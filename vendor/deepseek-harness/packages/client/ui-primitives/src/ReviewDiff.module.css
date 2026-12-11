@@ -21,6 +21,7 @@
 .sign { text-align: center; user-select: none; }
 .text { padding-right: 16px; }
 .lineCommentBtn { position: absolute; left: 2px; top: 1px; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 20px; padding: 0; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-button-floating-fill); color: var(--dsw-alias-label-primary); font: inherit; font-size: 12px; line-height: 1; cursor: pointer; opacity: 0; }
+.lineCommentBtn::before { content: ''; position: absolute; left: -2px; top: 50%; min-width: var(--dsw-target-size-min); min-height: var(--dsw-target-size-min); width: 100%; height: 100%; transform: translateY(-50%); }
 .line:focus-within .lineCommentBtn,
 .sideLine:focus-within .lineCommentBtn,
 .cell:focus-within .lineCommentBtn,
@@ -33,8 +34,10 @@
 }
 .progressiveBar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px 4px; }
 .progressiveBtn { padding: 4px 10px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-secondary); font: var(--dsw-font-xs-13); cursor: pointer; }
+.lineExpandBtn { margin-left: 6px; padding: 0 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-tertiary); font: var(--dsw-font-xs-13); line-height: 18px; cursor: pointer; }
 @media (hover: hover) {
-  .progressiveBtn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+  .progressiveBtn:hover,
+  .lineExpandBtn:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 }
 .body[data-review-wrap] .line, .body[data-review-wrap] .splitLine { white-space: pre-wrap; }
 .body[data-review-wrap] .text { overflow-wrap: anywhere; }
