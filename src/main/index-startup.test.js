@@ -21,6 +21,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
+const { presentWindow } = require('./window-geometry-guard');
 
 const ENTRY_FILES = [
   'index.js',
@@ -308,6 +309,7 @@ ${slice}
       attachPrivilegedNavigationGuards() {},
       attachRendererRecovery() {},
       isLauncherNavigationUrl: (url) => url.includes('launcher.html'),
+      presentWindow,
     },
   );
   // 1) 直进工作台门禁路径下未曾调用 openLauncher 时不创建启动器实例
