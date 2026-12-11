@@ -8,12 +8,37 @@
 // the framework's own per-session fold remains the granularity.
 const BATCH_SIZE = 5
 const PROGRESS_EVERY = 200
+export const SCAN_CONCURRENCY = 16
 
 /** Yield to the event loop once (macrotask), letting pending I/O and timers run. */
 export function yieldLoop(): Promise<void> {
   return new Promise((resolve) => {
     setImmediate(resolve)
   })
+}
+
+/**
+ * Run an async worker across `items` with a bounded concurrency limit while
+ * preserving deterministic output order matching the input array.
+ */
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  if (items.length === 0) return results
+  const concurrency = Math.max(1, Math.min(limit, items.length))
+  let nextIndex = 0
+  async function runWorker(): Promise<void> {
+    while (nextIndex < items.length) {
+      const idx = nextIndex
+      nextIndex += 1
+      results[idx] = await worker(items[idx]!, idx)
+    }
+  }
+  await Promise.all(Array.from({ length: concurrency }, () => runWorker()))
+  return results
 }
 
 /** Progress log counter for a scan loop ("scanned N of M sessions"). */

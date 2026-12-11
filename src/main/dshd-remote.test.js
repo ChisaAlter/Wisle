@@ -1463,8 +1463,8 @@ test('LAN mode disables external relay, marks lanReady, and mints LAN-only Offer
   await remote.stopDaemon();
 });
 
-test('mobile-web-server bridges /ws to startLanE2eeTransport /lan-ws with real Curve25519 E2EE and DaemonClient', async (t) => {
-  if (prerequisiteSkip(t, VENDOR_BUILD)) return;
+test('mobile-web-server bridges /ws to startLanE2eeTransport /lan-ws with real Curve25519 E2EE and DaemonClient', { skip: prerequisiteSkip(VENDOR_BUILD) }, async (t) => {
+  if (!requirePrerequisite(t, VENDOR_BUILD)) return;
 
   const { pathToFileURL } = require('node:url');
   const { WebSocket } = require('ws');
@@ -1662,8 +1662,8 @@ test('mobile-web-server bridges /ws to startLanE2eeTransport /lan-ws with real C
   }
 });
 
-test('startLanE2eeTransport rejects mismatched serverId and createMobileWebServer rejects non-/ws upgrade paths with 404', async (t) => {
-  if (prerequisiteSkip(t, VENDOR_BUILD)) return;
+test('startLanE2eeTransport rejects mismatched serverId and createMobileWebServer rejects non-/ws upgrade paths with 404', { skip: prerequisiteSkip(VENDOR_BUILD) }, async (t) => {
+  if (!requirePrerequisite(t, VENDOR_BUILD)) return;
 
   const { pathToFileURL } = require('node:url');
   const { WebSocket } = require('ws');
