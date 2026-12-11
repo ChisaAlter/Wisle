@@ -46,7 +46,15 @@ export interface SurfacesRootInjected {
 export type SurfacesRootProps =
   & PropsRuntime<'surfaces'>
   & PropsStore<ReturnType<typeof createSurfacesStore>>
-  & PropsRenderSlots<'surfaces.browser' | 'surfaces.terminal' | 'surfaces.files' | 'surfaces.file' | 'surfaces.diff' | 'surfaces.agents'>
+  & PropsRenderSlots<
+    | 'surfaces.browser'
+    | 'surfaces.terminal'
+    | 'surfaces.files'
+    | 'surfaces.file'
+    | 'surfaces.diff'
+    | 'surfaces.agents'
+    | 'surfaces.whale-ui'
+  >
   & PropsLocale<typeof NS>
   & InjectFace<SurfacesRootInjected>
 
@@ -54,6 +62,7 @@ function renderOccupant(
   surface: Surface,
   renderSlot: SurfacesRootProps['renderSlot'],
   openFile: (relativePath: string) => void,
+  onCloseSurface: (id: string) => void,
   active: boolean,
   occluded: boolean,
   onDirtyChange: (dirty: boolean) => void,
@@ -83,6 +92,14 @@ function renderOccupant(
       return renderSlot('surfaces.diff', { openFile })
     case 'agents':
       return renderSlot('surfaces.agents', {})
+    case 'whale-ui':
+      return renderSlot('surfaces.whale-ui', {
+        instanceId: surface.instanceId,
+        title: surface.title,
+        code: surface.code,
+        active,
+        onClose: () => { onCloseSurface(surface.id) },
+      })
     /* v8 ignore start -- Surface is a closed union; the never arm is uninhabited. */
     default: {
       const _never: never = surface
@@ -216,14 +233,44 @@ function SurfacesBody({
   }, [key])
   useEffect(() => {
     const onOpen = (event: Event): void => {
-      const detail = (event as CustomEvent<{ kind?: string; sessionId?: string; presentation?: 'mini' } | undefined>).detail
+      const detail = (event as CustomEvent<{
+        kind?: string
+        sessionId?: string
+        presentation?: 'mini'
+        relativePath?: string
+        revealLine?: number
+        instanceId?: string
+        title?: string
+        code?: string
+      } | undefined>).detail
       const kind = detail?.kind
-      if (kind !== 'preview' && kind !== 'terminal' && kind !== 'files' && kind !== 'diff' && kind !== 'agents') {
-        return
-      }
       // The seat only renders its own bucket: an event naming another Session
       // would write a tab this host never shows and persist drops.
       if (detail?.sessionId !== undefined && detail.sessionId !== key) return
+      if (kind === 'file') {
+        if (typeof detail?.relativePath !== 'string' || detail.relativePath.length === 0) return
+        actions.openFile(
+          key,
+          detail.relativePath,
+          typeof detail.revealLine === 'number' ? { revealLine: detail.revealLine } : undefined,
+        )
+        openSurfaces()
+        return
+      }
+      if (kind === 'whale-ui') {
+        if (typeof detail?.instanceId !== 'string' || detail.instanceId.length === 0) return
+        if (typeof detail.code !== 'string') return
+        actions.openWhaleUi(key, {
+          instanceId: detail.instanceId,
+          title: typeof detail.title === 'string' ? detail.title : '',
+          code: detail.code,
+        })
+        openSurfaces()
+        return
+      }
+      if (kind !== 'preview' && kind !== 'terminal' && kind !== 'files' && kind !== 'diff' && kind !== 'agents') {
+        return
+      }
       actions.open(key, kind)
       if (detail?.presentation !== 'mini') openSurfaces()
     }
@@ -420,6 +467,7 @@ function SurfacesBody({
                   surface,
                   renderSlot,
                   openFile,
+                  (id) => { requestClose({ kind: 'one', id }) },
                   isActive,
                   tabsMenuOpen || pendingClose !== null,
                   dirtyChangeFor(surface.id),

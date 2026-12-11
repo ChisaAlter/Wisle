@@ -16,26 +16,30 @@
 const crypto = require('node:crypto');
 const path = require('node:path');
 const { atomicWriteFileSync, renameWithRetrySync, safeRemoveSync } = require('../../shared/fs-safe');
-const { constantTimeEqual } = require('../../shared/secret');
 const { loadWorkspaceAuthority } = require('../workspace-authority');
 const { verifyRequestPackPaths } = require('./handoff-git');
 const {
-  DEFAULT_ENVELOPE_SCHEME,
   assertRegularWriteTarget,
   canUseSafeStorage,
   createCloudError,
-  decryptEnvelope,
   encryptPayload,
   isPlainObject,
   readFileNoFollowSync,
   resolveSafeStorage,
   sha256Base64Url,
+  statFileFingerprintSync,
 } = require('./crypto-envelope');
+const {
+  TRUST_MODES,
+  TRUST_SEAL_SCHEME,
+  failClosedEnforceState,
+  buildLoadedTrustState,
+  verifySealedPair,
+} = require('./device-trust-seal');
 const {
   classifyInboundAction,
   isTierSpoofed,
   buildValidatedStandingGrant,
-  parseActiveStandingGrant,
   findMatchingStandingGrant,
   isSensitiveUserCredentialPath,
 } = require('./trust-policy');
@@ -43,9 +47,7 @@ const {
 const TRUST_FILENAME = 'device-trust.json';
 const TRUST_SEAL_FILENAME = 'device-trust.json.seal';
 const TRUST_NEXT_FILENAME = 'device-trust.json.next';
-const TRUST_SEAL_SCHEME = DEFAULT_ENVELOPE_SCHEME;
 
-const TRUST_MODES = new Set(['enforce', 'observe', 'off']);
 const MODE_STRICTNESS = Object.freeze({
   enforce: 3,
   observe: 2,
@@ -54,12 +56,10 @@ const MODE_STRICTNESS = Object.freeze({
 
 /**
  * @typedef {import('./crypto-envelope').SafeStorageLike} SafeStorageLike
+ * @typedef {import('./device-trust-seal').TrustMode} TrustMode
+ * @typedef {import('./device-trust-seal').LoadedTrustState} LoadedTrustState
  * @typedef {import('./trust-policy').StandingGrantRecord} StandingGrantRecord
  * @typedef {import('./trust-policy').PermissionTier} PermissionTier
- */
-
-/**
- * @typedef {'enforce' | 'observe' | 'off'} TrustMode
  */
 
 /**
@@ -70,45 +70,6 @@ const MODE_STRICTNESS = Object.freeze({
  * @property {StandingGrantRecord[]} standingGrants
  * @property {number} updatedAtMs
  */
-
-/**
- * @typedef {object} LoadedTrustState
- * @property {TrustMode} mode
- * @property {TrustMode} effectiveMode
- * @property {string[]} trustedWorkspaces
- * @property {StandingGrantRecord[]} standingGrants
- * @property {boolean} initialized
- * @property {boolean} sealIntact
- * @property {boolean} tamperDetected
- * @property {boolean} keychainUnavailable
- * @property {boolean} lockedToEnforce
- * @property {boolean} canDowngrade
- * @property {boolean} canIssueStandingGrant
- * @property {string} reason
- */
-
-/**
- * @param {string} reason
- * @param {boolean} keychainUnavailable
- * @param {boolean} tamperDetected
- * @returns {LoadedTrustState}
- */
-function failClosedEnforceState(reason, keychainUnavailable, tamperDetected) {
-  return {
-    mode: 'enforce',
-    effectiveMode: 'enforce',
-    trustedWorkspaces: [],
-    standingGrants: [],
-    initialized: false,
-    sealIntact: false,
-    tamperDetected,
-    keychainUnavailable,
-    lockedToEnforce: true,
-    canDowngrade: false,
-    canIssueStandingGrant: false,
-    reason,
-  };
-}
 
 /**
  * @param {unknown} decision
@@ -270,6 +231,17 @@ function createDeviceTrustManager(options) {
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const onWritePhase = typeof options.onWritePhase === 'function' ? options.onWritePhase : null;
 
+  /**
+   * @type {{
+   *   trustFp: string,
+   *   sealFp: string,
+   *   mode: TrustMode,
+   *   rawTrustedWorkspaces: unknown[],
+   *   rawStandingGrants: unknown[],
+   * } | null}
+   */
+  let trustCache = null;
+
   /** @returns {ReturnType<typeof loadWorkspaceAuthority>} */
   function authority() {
     return options.workspaceAuthority || loadWorkspaceAuthority();
@@ -300,6 +272,7 @@ function createDeviceTrustManager(options) {
     assertRegularWriteTarget(nextFilePath);
     assertRegularWriteTarget(sealFilePath);
     assertRegularWriteTarget(trustFilePath);
+    trustCache = null;
     try {
       atomicWriteFileSync(nextFilePath, jsonText, { encoding: 'utf8', mode: 0o600 });
       if (onWritePhase) onWritePhase('next', paths);
@@ -308,75 +281,12 @@ function createDeviceTrustManager(options) {
       renameWithRetrySync(nextFilePath, trustFilePath);
       if (onWritePhase) onWritePhase('rename', paths);
     } catch (error) {
+      trustCache = null;
       safeRemoveSync(nextFilePath);
       throw error;
     }
+    trustCache = null;
     return load();
-  }
-
-  /**
-   * Read and validate the sealed trust pair (`device-trust.json` + `.seal`).
-   * @param {string} trustText
-   * @param {string} sealText
-   * @returns {LoadedTrustState}
-   */
-  function verifySealedPair(trustText, sealText) {
-    /** @type {unknown} */
-    let rawSeal;
-    try {
-      rawSeal = JSON.parse(sealText);
-    } catch {
-      return failClosedEnforceState('seal-corrupt', false, true);
-    }
-    const decryptedSeal = decryptEnvelope(storage, rawSeal, TRUST_SEAL_SCHEME);
-    if (!decryptedSeal.ok) {
-      const keychainGone = decryptedSeal.reason === 'keychain-unavailable';
-      return failClosedEnforceState(keychainGone ? 'keychain-unavailable' : 'seal-decrypt-failed', keychainGone, true);
-    }
-    const sealObj = isPlainObject(decryptedSeal.data) ? decryptedSeal.data : null;
-    if (!sealObj || typeof sealObj.digest !== 'string' || !TRUST_MODES.has(String(sealObj.mode))) {
-      return failClosedEnforceState('seal-invalid-payload', false, true);
-    }
-    /** @type {unknown} */
-    let parsedTrust;
-    try {
-      parsedTrust = JSON.parse(trustText);
-    } catch {
-      return failClosedEnforceState('trust-corrupt', false, true);
-    }
-    if (!isPlainObject(parsedTrust) || !TRUST_MODES.has(String(parsedTrust.mode))) {
-      return failClosedEnforceState('trust-invalid-schema', false, true);
-    }
-    if (!constantTimeEqual(sha256Base64Url(trustText), sealObj.digest)) {
-      return failClosedEnforceState('digest-mismatch', false, true);
-    }
-    if (sealObj.mode !== parsedTrust.mode) {
-      return failClosedEnforceState('mode-conflict', false, true);
-    }
-    const currentMs = now();
-    const workspaces = Array.isArray(parsedTrust.trustedWorkspaces)
-      ? parsedTrust.trustedWorkspaces.filter((item) => typeof item === 'string' && Boolean(authority().resolveAuthorizedCwd(item)))
-      : [];
-    const grants = Array.isArray(parsedTrust.standingGrants)
-      ? parsedTrust.standingGrants
-        .map((item) => parseActiveStandingGrant(item, currentMs))
-        .filter((item) => item !== null)
-      : [];
-    const mode = /** @type {TrustMode} */ (parsedTrust.mode);
-    return {
-      mode,
-      effectiveMode: mode,
-      trustedWorkspaces: workspaces,
-      standingGrants: /** @type {StandingGrantRecord[]} */ (grants),
-      initialized: true,
-      sealIntact: true,
-      tamperDetected: false,
-      keychainUnavailable: false,
-      lockedToEnforce: false,
-      canDowngrade: true,
-      canIssueStandingGrant: true,
-      reason: 'ok',
-    };
   }
 
   /**
@@ -385,13 +295,35 @@ function createDeviceTrustManager(options) {
    * @returns {LoadedTrustState}
    */
   function load() {
-    const trustRead = readFileNoFollowSync(trustFilePath);
-    const sealRead = readFileNoFollowSync(sealFilePath);
-    const hasAnyArtifact = trustRead.status !== 'missing' || sealRead.status !== 'missing';
+    const trustFp = statFileFingerprintSync(trustFilePath);
+    const sealFp = statFileFingerprintSync(sealFilePath);
 
     if (!canUseSafeStorage(storage)) {
+      trustCache = null;
+      const hasAnyArtifact = trustFp.status !== 'missing' || sealFp.status !== 'missing';
       return failClosedEnforceState('keychain-unavailable', true, hasAnyArtifact);
     }
+
+    if (
+      trustCache !== null
+      && trustFp.status === 'file'
+      && sealFp.status === 'file'
+      && trustCache.trustFp === trustFp.key
+      && trustCache.sealFp === sealFp.key
+    ) {
+      return buildLoadedTrustState(
+        trustCache.mode,
+        trustCache.rawTrustedWorkspaces,
+        trustCache.rawStandingGrants,
+        authority(),
+        now(),
+      );
+    }
+
+    trustCache = null;
+    const trustRead = readFileNoFollowSync(trustFilePath);
+    const sealRead = readFileNoFollowSync(sealFilePath);
+
     if (trustRead.status === 'missing' && sealRead.status === 'missing') {
       return {
         mode: 'enforce',
@@ -416,7 +348,26 @@ function createDeviceTrustManager(options) {
       const reason = sealRead.status === 'missing' ? 'seal-missing' : `seal-${sealRead.status}`;
       return failClosedEnforceState(reason, false, true);
     }
-    return verifySealedPair(trustRead.text, sealRead.text);
+    const verified = verifySealedPair(storage, trustRead.text, sealRead.text);
+    if (!verified.ok) {
+      return verified.state;
+    }
+    if (trustFp.status === 'file' && sealFp.status === 'file') {
+      trustCache = {
+        trustFp: trustFp.key,
+        sealFp: sealFp.key,
+        mode: verified.mode,
+        rawTrustedWorkspaces: verified.rawTrustedWorkspaces,
+        rawStandingGrants: verified.rawStandingGrants,
+      };
+    }
+    return buildLoadedTrustState(
+      verified.mode,
+      verified.rawTrustedWorkspaces,
+      verified.rawStandingGrants,
+      authority(),
+      now(),
+    );
   }
 
   /**

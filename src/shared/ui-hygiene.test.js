@@ -153,6 +153,7 @@ function scanBareOutlineSuppressions(source) {
   const blockRe = /([^{}@;]+)\{([^{}]*)\}/g;
   const suppressRe = /(?:^|[;\s])outline\s*:\s*(?:none|0(?:px)?)\b/i;
   const focusVisibleBases = new Set();
+  const delegatedFocusVisibleBases = new Set();
   const blocks = [];
   for (const m of clean.matchAll(blockRe)) {
     const selector = m[1].trim();
@@ -164,6 +165,10 @@ function scanBareOutlineSuppressions(source) {
     if (suppresses && !hasVisualReplacement) continue;
     for (const sel of selector.split(',').map((s) => s.trim()).filter(Boolean)) {
       if (/:not\(\s*:focus-visible\s*\)/i.test(sel) || !/:focus-visible\b/i.test(sel)) continue;
+      for (const dm of sel.matchAll(/:has\(\s*(?:[>+~]\s*)?([^(),]+?):focus-visible\b/gi)) {
+        const delegated = dm[1].replace(/\s+/g, ' ').trim();
+        if (delegated) delegatedFocusVisibleBases.add(delegated);
+      }
       const base = sel.replace(/:focus-visible\b/gi, '').replace(/\s+/g, ' ').trim();
       if (base) focusVisibleBases.add(base);
     }
@@ -176,7 +181,8 @@ function scanBareOutlineSuppressions(source) {
       if (/:not\(\s*:focus-visible\s*\)/i.test(sel) || /:focus-within\b/i.test(sel)) continue;
       if (/:focus-visible\b/i.test(sel) && hasVisualReplacement) continue;
       const base = sel.replace(/:focus\b/gi, '').replace(/\s+/g, ' ').trim();
-      if (focusVisibleBases.has(base)) continue;
+      const focusVisibleBase = sel.replace(/:focus(?:-visible)?\b/gi, '').replace(/\s+/g, ' ').trim();
+      if (focusVisibleBases.has(base) || delegatedFocusVisibleBases.has(focusVisibleBase)) continue;
       const line = clean.slice(0, index).split('\n').length;
       violations.push(`line ${line}: bare outline suppression on "${sel.replace(/\s+/g, ' ')}"`);
     }
