@@ -303,7 +303,6 @@
       "ensureDesktopDshPad": 22
     },
     "src/main/dsh.js": {
-      "_start": 42,
       "buildLaunch": 23,
       "constructor": 21,
       "ensureOwnedPort": 25
@@ -325,8 +324,7 @@
       "readGitStatus": 31
     },
     "src/main/harness-controller.js": {
-      "constructor": 34,
-      "performStartOnce": 120
+      "constructor": 34
     },
     "src/main/harness-extract.js": {
       "preparePackagedHarness": 35
@@ -560,10 +558,10 @@
     "scripts/profile-import-scan.mjs": 1768,
     "src/main/data-import.js": 2052,
     "src/main/desktop-live2d.js": 1438,
-    "src/main/dsh.js": 1357,
+    "src/main/dsh.js": 1193,
     "src/main/dshd-remote.js": 900,
     "src/main/git.js": 1385,
-    "src/main/harness-controller.js": 1026,
+    "src/main/harness-controller.js": 808,
     "src/main/marketplace-install.js": 963,
     "src/main/pet-growth.js": 867,
     "src/main/preview-guest-preload.js": 1162,
