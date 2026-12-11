@@ -852,6 +852,142 @@ describe('FilesPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /apps\/web\/src\/index\.ts/ }))
     expect(openFile).toHaveBeenCalledWith('apps/web/src/index.ts')
   })
+
+  it('switches to Search mode, toggles flags, renders grouped results, and opens file at line', async () => {
+    const openFile = vi.fn()
+    const cancelSearch = vi.fn(async () => ({ ok: true }))
+    const searchContent = vi.fn(async (_cwd: string, _opts: { query: string; caseSensitive?: boolean; wholeWord?: boolean; regex?: boolean; searchId?: string }) => ({
+      ok: true,
+      results: [
+        {
+          path: 'src/app.ts',
+          matches: [
+            { line: 12, column: 7, length: 5, preview: 'const token = 1' },
+            { line: 28, column: 8, length: 5, preview: 'return token' },
+          ],
+        },
+      ],
+      totalMatches: 2,
+      truncated: false,
+    }))
+    render(
+      <FilesPanel
+        sessionId={SID}
+        useSessions={sel => sel(sessionList('/tmp/proj'))}
+        openFile={openFile}
+        listDir={async () => ({ ok: true, entries: [{ name: 'src', kind: 'directory' }] })}
+        readFile={async () => ({ ok: false })}
+        readFileMedia={async () => ({ ok: false })}
+        mentionFile={() => {}}
+        writeFile={async () => ({ ok: true })}
+        searchContent={searchContent}
+        cancelSearch={cancelSearch}
+        t={t}
+      />,
+    )
+    await screen.findByText('src')
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    const contentInput = screen.getByLabelText('Search in files…')
+    fireEvent.change(contentInput, { target: { value: 'token' } })
+    await waitFor(() => {
+      expect(searchContent).toHaveBeenCalledWith(
+        '/tmp/proj',
+        expect.objectContaining({ query: 'token', caseSensitive: false, wholeWord: false, regex: false }),
+      )
+    })
+    expect(await screen.findByText('src/app.ts')).toBeTruthy()
+    expect(screen.getByText('2 results in 1 files')).toBeTruthy()
+
+    // Toggle Match case flag and verify search re-runs with caseSensitive: true.
+    fireEvent.click(screen.getByRole('button', { name: 'Match case' }))
+    await waitFor(() => {
+      expect(searchContent).toHaveBeenLastCalledWith(
+        '/tmp/proj',
+        expect.objectContaining({ query: 'token', caseSensitive: true }),
+      )
+    })
+
+    // Click a matched line to jump to line 12.
+    fireEvent.click(screen.getByRole('button', { name: /12.*const token = 1/ }))
+    expect(openFile).toHaveBeenCalledWith('src/app.ts', 12)
+  })
+
+  it('supports inline New file, Rename, and Delete to trash confirmation in the file tree', async () => {
+    const entries: { name: string; kind: 'file' | 'directory' }[] = [
+      { name: 'README.md', kind: 'file' },
+    ]
+    const openFile = vi.fn()
+    const onPathRenamed = vi.fn()
+    const onPathDeleted = vi.fn()
+    const createFile = vi.fn(async (_cwd: string, rel: string) => {
+      entries.push({ name: rel, kind: 'file' })
+      return { ok: true, path: rel }
+    })
+    const renamePath = vi.fn(async (_cwd: string, from: string, to: string) => {
+      const idx = entries.findIndex(e => e.name === from)
+      if (idx !== -1) entries[idx] = { name: to, kind: 'file' }
+      return { ok: true, path: to }
+    })
+    const deleteToTrash = vi.fn(async (_cwd: string, rel: string) => {
+      const idx = entries.findIndex(e => e.name === rel)
+      if (idx !== -1) entries.splice(idx, 1)
+      return { ok: true }
+    })
+
+    render(
+      <FilesPanel
+        sessionId={SID}
+        useSessions={sel => sel(sessionList('/tmp/proj'))}
+        openFile={openFile}
+        onPathRenamed={onPathRenamed}
+        onPathDeleted={onPathDeleted}
+        listDir={async () => ({ ok: true, entries: [...entries] })}
+        readFile={async () => ({ ok: false })}
+        readFileMedia={async () => ({ ok: false })}
+        mentionFile={() => {}}
+        writeFile={async () => ({ ok: true })}
+        createFile={createFile}
+        createDir={async (_cwd, rel) => ({ ok: true, path: rel })}
+        renamePath={renamePath}
+        deleteToTrash={deleteToTrash}
+        t={t}
+      />,
+    )
+    await screen.findByText('README.md')
+
+    // New file via toolbar button.
+    fireEvent.click(screen.getByRole('button', { name: 'New file' }))
+    const createInput = screen.getByPlaceholderText('Enter name…') as HTMLInputElement
+    fireEvent.change(createInput, { target: { value: 'notes.ts' } })
+    fireEvent.keyDown(createInput, { key: 'Enter' })
+    await waitFor(() => {
+      expect(createFile).toHaveBeenCalledWith('/tmp/proj', 'notes.ts')
+    })
+    await screen.findByText('notes.ts')
+    expect(openFile).toHaveBeenCalledWith('notes.ts')
+
+    // Rename via context menu.
+    fireEvent.contextMenu(screen.getByRole('button', { name: /notes\.ts/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    const renameInput = screen.getByPlaceholderText('Enter name…') as HTMLInputElement
+    fireEvent.change(renameInput, { target: { value: 'guide.ts' } })
+    fireEvent.keyDown(renameInput, { key: 'Enter' })
+    await waitFor(() => {
+      expect(renamePath).toHaveBeenCalledWith('/tmp/proj', 'notes.ts', 'guide.ts')
+    })
+    expect(onPathRenamed).toHaveBeenCalledWith('notes.ts', 'guide.ts')
+    await screen.findByText('guide.ts')
+
+    // Delete to trash via context menu + confirmation modal.
+    fireEvent.contextMenu(screen.getByRole('button', { name: /guide\.ts/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete to trash' }))
+    const confirmBtn = await screen.findByRole('button', { name: 'Delete to trash' })
+    fireEvent.click(confirmBtn)
+    await waitFor(() => {
+      expect(deleteToTrash).toHaveBeenCalledWith('/tmp/proj', 'guide.ts')
+    })
+    expect(onPathDeleted).toHaveBeenCalledWith('guide.ts')
+  })
 })
 
 describe('FilePreview', () => {
