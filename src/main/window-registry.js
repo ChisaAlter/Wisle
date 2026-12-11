@@ -30,6 +30,8 @@ const harnessViewListeners = {
 
 /** @type {Set<(theme: any) => void>} */
 const themeListeners = new Set();
+/** @type {Set<(locale: 'zh' | 'en') => void>} */
+const localeListeners = new Set();
 
 /** @returns {any} */
 function getMainWindow() {
@@ -136,6 +138,31 @@ function emitThemeChange(theme) {
   }
 }
 
+/**
+ * Subscribe to application locale updates published by `chrome.applyAppLocale`.
+ * @param {(locale: 'zh' | 'en') => void} listener
+ * @returns {() => void}
+ */
+function onLocaleChange(listener) {
+  if (typeof listener !== 'function') return () => {};
+  localeListeners.add(listener);
+  return () => { localeListeners.delete(listener); };
+}
+
+/**
+ * Broadcast an updated UI locale to all registered subscribers.
+ * @param {'zh' | 'en'} locale
+ */
+function emitLocaleChange(locale) {
+  for (const listener of [...localeListeners]) {
+    try {
+      listener(locale);
+    } catch {
+      // Isolate subscriber failures so every window receives locale updates.
+    }
+  }
+}
+
 module.exports = {
   getMainWindow,
   setMainWindow,
@@ -150,4 +177,6 @@ module.exports = {
   emitHarnessViewEvent,
   onThemeChange,
   emitThemeChange,
+  onLocaleChange,
+  emitLocaleChange,
 };

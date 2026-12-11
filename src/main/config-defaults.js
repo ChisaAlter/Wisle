@@ -46,6 +46,8 @@ const DEFAULTS = {
   autoDownloadUpdates: true,
   // Plain HTTP proxy for update downloads ('' = follow the system proxy).
   updateProxy: '',
+  // Release update channel ('' = follow packaged channel; 'stable' | 'nightly').
+  updateChannel: '',
   // Download route for the managed DSHD runtime ('' = user has not picked yet;
   // enum mirrors src/launcher/release-source.js ROUTES keys).
   downloadRoute: '',
@@ -66,6 +68,8 @@ const DEFAULTS = {
   acpAgentsEnabled: false,
   // Windows RDP Child Session background desktop host — opt-in.
   backgroundDesktopEnabled: false,
+  // Developer mode — opt-in toggle permitting local link: plugin directory sideloading.
+  developerMode: false,
   // OSC 133 shell integration hook injection for integrated terminals — opt-outable.
   terminalShellIntegrationEnabled: true,
   starPrompt: {

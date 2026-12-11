@@ -7,8 +7,10 @@ const { createDshWatchWorker } = require('./pet-dsh-watch-host');
 const { createPetChat } = require('./pet-chat');
 const petStats = require('./pet-stats');
 const petSettings = require('./pet-settings');
-const { createRegisterIpc } = require('./ipc-register');
+const { createRegisterIpc, ipcFailure } = require('./ipc-register');
 const { createLive2dVoiceBridge } = require('./pet-voice-session');
+const { createWakeRecovery, bindDisplayResize, bindPowerMonitorEvents } = require('./desktop-live2d-surface');
+const { createReloadBudget } = require('./renderer-recovery');
 
 // Register privileged pet:// scheme before app ready so WebGPU & ES workers work.
 try {
@@ -108,27 +110,37 @@ function resolvePetAssetTarget(root, rel) {
   if (PET_ALLOWED_ROOT_FILES.has(rel) || PET_LIVE2D_MODULE_RE.test(rel)) return { base: root, file: path.resolve(root, rel), rootOnly: true };
   return null;
 }
+const PET_IMMUTABLE_EXTS = new Set(['.wasm', '.onnx', '.js', '.mjs', '.webp', '.png', '.gif']);
 function createPetProtocolHandler(rendererFile) {
   const root = path.dirname(rendererFile(RENDERER_PAGE));
   return async (request) => {
     try {
       const url = new URL(request.url);
       if (url.hostname !== 'pet') return new Response('not found', { status: 404 });
-      const target = resolvePetAssetTarget(root, decodeURIComponent(url.pathname).replace(/^\/+/, ''));
+      const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+      const target = resolvePetAssetTarget(root, rel);
       if (!target) return new Response('not found', { status: 404 });
       const realBase = await fs.promises.realpath(target.base);
       const realFile = await fs.promises.realpath(target.file);
       const inside = target.rootOnly
         ? path.dirname(realFile) === realBase
         : (realFile !== realBase && realFile.startsWith(`${realBase}${path.sep}`));
-      if (!inside || !(await fs.promises.stat(realFile)).isFile()) {
-        return new Response('not found', { status: 404 });
+      const stat = inside ? await fs.promises.stat(realFile) : null;
+      if (!inside || !stat?.isFile()) return new Response('not found', { status: 404 });
+      const ext = path.extname(realFile).toLowerCase();
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      if (rel.startsWith('pet-live2d/') && PET_IMMUTABLE_EXTS.has(ext)) {
+        const etag = `"${stat.size.toString(16)}-${Math.trunc(stat.mtimeMs).toString(16)}"`;
+        const cacheControl = 'public, max-age=31536000, immutable';
+        if (request.headers?.get?.('if-none-match')?.trim() === etag) {
+          return new Response(null, { status: 304, headers: { 'Cache-Control': cacheControl, ETag: etag } });
+        }
+        return new Response(await fs.promises.readFile(realFile), {
+          headers: { 'Content-Type': contentType, 'Cache-Control': cacheControl, ETag: etag },
+        });
       }
       return new Response(await fs.promises.readFile(realFile), {
-        headers: {
-          'Content-Type': MIME_TYPES[path.extname(realFile).toLowerCase()] || 'application/octet-stream',
-          'Cache-Control': 'no-store',
-        },
+        headers: { 'Content-Type': contentType, 'Cache-Control': 'no-store' },
       });
     } catch {
       return new Response('not found', { status: 404 });
@@ -142,19 +154,6 @@ function pointInPaddedRect(point, r, pad) {
 }
 function pointInsideBounds(point, b) {
   return point.x >= b.x && point.x < b.x + b.width && point.y >= b.y && point.y < b.y + b.height;
-}
-
-function bindPowerMonitorEvents(powerMonitor, surfaceWatch, onPause, onWake) {
-  if (!powerMonitor || typeof powerMonitor.on !== 'function') return;
-  for (const ev of ['suspend', 'lock-screen']) {
-    powerMonitor.on(ev, onPause);
-    surfaceWatch.push(() => powerMonitor.removeListener?.(ev, onPause));
-  }
-  for (const ev of ['resume', 'unlock-screen']) {
-    const handler = () => onWake(ev);
-    powerMonitor.on(ev, handler);
-    surfaceWatch.push(() => powerMonitor.removeListener?.(ev, handler));
-  }
 }
 
 function resolveLive2dStorageDeps(/** @type {Record<string, any>} */ options) {
@@ -209,13 +208,19 @@ function createLive2dPetManager(options = {}) {
   /** @type {any} */
   let win = null;
   const getWindow = () => win;
+  const reloadBudget = createReloadBudget();
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let crashRetryTimer = null;
+  let crashCircuitOpen = false;
+  const clearCrashRetryTimer = () => { if (crashRetryTimer) { clearTimeout(crashRetryTimer); crashRetryTimer = null; } };
+  /** @param {string} channel @param {unknown} payload */
+  function sendToPet(channel, payload) {
+    if (!win || win.isDestroyed?.() || !win.webContents || win.webContents.isDestroyed?.() || typeof win.webContents.send !== 'function') return false;
+    try { win.webContents.send(channel, payload); return true; } catch { return false; }
+  }
   const voice = createLive2dVoiceBridge({
     voiceOptions: /** @type {any} */ (options).voiceSession,
-    sendDshEvent: (/** @type {Record<string, unknown>} */ event) => {
-      const current = getWindow();
-      if (!current || current.isDestroyed?.()) return;
-      try { current.webContents.send('shell:live2d-dsh', event); } catch { /* overlay closing */ }
-    },
+    sendDshEvent: (/** @type {Record<string, unknown>} */ event) => { sendToPet('shell:live2d-dsh', event); },
   });
   let petRendererReady = false;
   let dshActivityState = 'idle';
@@ -279,18 +284,15 @@ function createLive2dPetManager(options = {}) {
         || (ev.type === 'dshWhale' && (!petRendererReady || !win.isVisible()))) {
         return false;
       }
-      try {
-        win.webContents.send('shell:live2d-dsh', { ...ev, category: ev.type });
-        return true;
-      } catch { return false; }
+      return sendToPet('shell:live2d-dsh', { ...ev, category: ev.type });
     },
     onState: (s) => {
       const changed = s !== lastDshState;
       dshActivityState = s;
-      if (!changed || !win || win.isDestroyed?.()) return;
-      lastDshState = s;
-      try { win.webContents.send('shell:live2d-dsh', { state: s }); }
-      catch { /* The overlay can be destroyed between the readiness check and this state push. */ }
+      if (!changed) return;
+      if (sendToPet('shell:live2d-dsh', { state: s })) {
+        lastDshState = s;
+      }
     },
     isPetVisible: () => Boolean(petRendererReady && win && !win.isDestroyed?.() && win.isVisible()),
   });
@@ -493,8 +495,7 @@ function createLive2dPetManager(options = {}) {
     }
     cursorIdlePolls = 0;
     lastCursorKey = key;
-    try { win.webContents.send('shell:live2d-cursor', inside ? { inside: true, x, y } : { inside: false }); }
-    catch { /* The overlay can close between cursor sampling and this transient push. */ }
+    sendToPet('shell:live2d-cursor', inside ? { inside: true, x, y } : { inside: false });
     return true;
   }
   function scheduleCursorTick(/** @type {boolean} */ active) {
@@ -540,8 +541,10 @@ function createLive2dPetManager(options = {}) {
   }
 
   function pushGrowth(snap) {
-    const payload = snap && typeof snap === 'object' ? { ...snap, stats: petStats.statsSnapshot(readStats()) } : snap;
-    win?.webContents?.send?.('shell:live2d-growth', payload);
+    const payload = snap && typeof snap === 'object'
+      ? { ...snap, stats: petStats.statsSnapshot(readStats()) }
+      : snap;
+    sendToPet('shell:live2d-growth', payload);
   }
 
   function settingsPayload() {
@@ -552,8 +555,9 @@ function createLive2dPetManager(options = {}) {
     const payload = settingsPayload();
     const key = JSON.stringify(payload);
     if (key === lastSettingsKey) return;
-    lastSettingsKey = key;
-    win?.webContents?.send?.('shell:live2d-settings', payload);
+    if (sendToPet('shell:live2d-settings', payload)) {
+      lastSettingsKey = key;
+    }
   }
 
   function applySettings(payload) {
@@ -732,9 +736,7 @@ function createLive2dPetManager(options = {}) {
   }
 
   function sendPetPosition() {
-    if (win && !win.isDestroyed?.()) {
-      win.webContents.send('shell:live2d-move', petPosition());
-    }
+    sendToPet('shell:live2d-move', petPosition());
   }
 
   // The renderer works in window coordinates; send the overlay's ACTUAL
@@ -760,8 +762,10 @@ function createLive2dPetManager(options = {}) {
     cachedFallbackZone = null;
     hitRects = [];
     dbg(`pet: layout origin=${JSON.stringify(origin)} displays=${JSON.stringify(displays)} home=${home} pet=${JSON.stringify(petPosition())}`);
-    win.webContents.send('shell:live2d-layout', {
-      origin: { x: origin.x, y: origin.y }, displays, home: home >= 0 ? home : 0,
+    sendToPet('shell:live2d-layout', {
+      origin: { x: origin.x, y: origin.y },
+      displays,
+      home: home >= 0 ? home : 0,
     });
   }
 
@@ -780,26 +784,21 @@ function createLive2dPetManager(options = {}) {
     } catch { /* Debug logging must not interrupt pet interaction. */ }
   }
 
+  function clearWindowState() {
+    win = null; petRendererReady = false; resetOverlayCaches();
+  }
+  function stopRuntimeTimers() {
+    clearInterval(growthTimer); growthTimer = 0; stopCursorPump(); stopDshWatchIfRunning();
+  }
   function createWindow() {
     petRendererReady = false;
     const bounds = overlayBounds();
     dbg(`pet: createWindow bounds ${JSON.stringify(bounds)} enabled=${state.enabled}`);
-    win = new BrowserWindow({
+    const created = new BrowserWindow({
       ...overlayBounds(),
-      transparent: true,
-      frame: false,
-      // Fullscreen overlay: its content must reach the display corners; the
-      // OS corner mask would clip the pet edge-on.
-      roundedCorners: false,
-      resizable: false,
-      minimizable: false,
-      maximizable: false,
-      fullscreenable: false,
-      hasShadow: false,
-      skipTaskbar: true,
-      alwaysOnTop: true,
-      focusable: false,
-      show: false,
+      transparent: true, frame: false, roundedCorners: false, resizable: false,
+      minimizable: false, maximizable: false, fullscreenable: false, hasShadow: false,
+      skipTaskbar: true, alwaysOnTop: true, focusable: false, show: false,
       backgroundColor: '#00000000',
       webPreferences: {
         preload: preloadFile(),
@@ -810,25 +809,27 @@ function createLive2dPetManager(options = {}) {
         spellcheck: false,
       },
     });
+    win = created;
     // Global theme updates repaint every BrowserWindow. Preserve the overlay's
     // alpha backing on every creation, including renderer/GPU recovery.
-    require('./chrome').markWindowTransparent(win);
+    require('./chrome').markWindowTransparent(created);
     // Creation clamps the window to the primary display's size; re-apply the
     // union bounds so the overlay really covers every monitor.
-    try { win.setBounds(overlayBounds()); } catch (error) { console.warn('[desktop-live2d] resize overlay failed', error); }
-    try { cachedWinBounds = win.getBounds(); dbg(`pet: actual bounds ${JSON.stringify(cachedWinBounds)}`); } catch { cachedWinBounds = null; }
-    win.setAlwaysOnTop(true, 'screen-saver');
-    win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
+    try { created.setBounds(overlayBounds()); } catch (error) { console.warn('[desktop-live2d] resize overlay failed', error); }
+    try { cachedWinBounds = created.getBounds(); dbg(`pet: actual bounds ${JSON.stringify(cachedWinBounds)}`); } catch { cachedWinBounds = null; }
+    created.setAlwaysOnTop(true, 'screen-saver');
+    created.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
     surfaceRegionKey = '';
     setSurfaceRegions([]);
     setInteractive(false);
-    win.webContents.setWindowOpenHandler?.(() => ({ action: 'deny' }));
+    created.webContents.setWindowOpenHandler?.(() => ({ action: 'deny' }));
     const blockNonPetUrl = (/** @type {any} */ event, /** @type {string} */ url) => { if (!isPetFrameUrl(url, petUrl)) event.preventDefault(); };
-    win.webContents.on?.('will-navigate', blockNonPetUrl);
-    win.webContents.on?.('will-redirect', blockNonPetUrl);
-    win.webContents.on?.('will-frame-navigate', (/** @type {any} */ event) => { if (!isPetFrameUrl(event.url, petUrl)) event.preventDefault(); });
-    win.once('ready-to-show', () => { dbg('pet: ready-to-show'); win?.showInactive(); });
-    win.webContents.once?.('did-finish-load', () => {
+    created.webContents.on?.('will-navigate', blockNonPetUrl);
+    created.webContents.on?.('will-redirect', blockNonPetUrl);
+    created.webContents.on?.('will-frame-navigate', (/** @type {any} */ event) => { if (!isPetFrameUrl(event.url, petUrl)) event.preventDefault(); });
+    created.once('ready-to-show', () => { if (win === created && !created.isDestroyed?.()) { dbg('pet: ready-to-show'); created.showInactive(); } });
+    created.webContents.once?.('did-finish-load', () => {
+      if (win !== created || created.isDestroyed?.()) return;
       petRendererReady = true;
       lastSettingsKey = '';
       lastMoveKey = '';
@@ -839,36 +840,52 @@ function createLive2dPetManager(options = {}) {
       pushSettings();
       void rescanGrowth().catch((err) => dbg(`pet: initial growth rescan failed ${String(err)}`));
       pushGrowth(growth.snapshot());
-      win.webContents.send('shell:live2d-dsh', { state: dshActivityState });
-      if (powerPaused || winSuspended) win.webContents.send('shell:live2d-power', { paused: true });
+      sendToPet('shell:live2d-dsh', { state: dshActivityState });
+      if (powerPaused || winSuspended) sendToPet('shell:live2d-power', { paused: true });
       voice.pushCurrentState();
     });
-    win.webContents.on?.('render-process-gone', (_e, details) => {
+    created.webContents.on?.('render-process-gone', (_e, details) => {
       dbg(`pet: render-process-gone ${JSON.stringify(details)}`);
-      // The overlay is a fullscreen transparent always-on-top window; when its
-      // renderer (or the GPU compositor it rides) dies, Windows can keep the
-      // surface opaque-black over the whole display. Rebuild from scratch.
-      recreateWindow();
+      if (win !== created) return;
+      // Destroy immediately before backoff/exit so Windows never keeps an opaque-black surface.
+      clearWindowState();
+      if (!created.isDestroyed?.()) created.destroy?.();
+      const reason = details?.reason;
+      if (reason === 'clean-exit' || reason === 'killed' || !state.enabled || crashCircuitOpen) return;
+      clearCrashRetryTimer();
+      const delay = reloadBudget.take();
+      if (delay === null) {
+        crashCircuitOpen = true;
+        stopRuntimeTimers();
+        dbg('pet: crash recovery budget exhausted; halting respawns');
+        return;
+      }
+      crashRetryTimer = setTimeout(() => {
+        crashRetryTimer = null;
+        if (state.enabled && !crashCircuitOpen) recreateWindow();
+      }, delay);
+      crashRetryTimer.unref?.();
     });
-    win.webContents.on?.('console-message', (_e, level, message) => dbg(`console[${level}] ${message}`));
-    win.webContents.on?.('did-fail-load', (_e, code, desc) => dbg(`pet: did-fail-load ${code} ${desc}`));
-    bindWindowLifecycleEvents(win);
-    void win.loadURL(petUrl).catch((/** @type {unknown} */ error) => { console.warn('[src/main/desktop-live2d.js] background operation failed', error); });
-    return win;
+    created.webContents.on?.('console-message', (_e, level, message) => dbg(`console[${level}] ${message}`));
+    created.webContents.on?.('did-fail-load', (_e, code, desc) => dbg(`pet: did-fail-load ${code} ${desc}`));
+    bindWindowLifecycleEvents(created);
+    void created.loadURL(petUrl).catch((/** @type {unknown} */ error) => { console.warn('[src/main/desktop-live2d.js] background operation failed', error); });
+    return created;
   }
 
   /** @param {any} overlayWin */
   function bindWindowLifecycleEvents(overlayWin) {
-    overlayWin.on?.('move', () => { cachedWinBounds = null; });
-    overlayWin.on?.('resize', () => { cachedWinBounds = null; });
-    overlayWin.on?.('minimize', () => setWindowSuspended(true));
-    overlayWin.on?.('hide', () => setWindowSuspended(true));
-    overlayWin.on?.('restore', () => setWindowSuspended(false));
-    overlayWin.on?.('show', () => setWindowSuspended(false));
+    overlayWin.on?.('move', () => { if (win === overlayWin) cachedWinBounds = null; });
+    overlayWin.on?.('resize', () => { if (win === overlayWin) cachedWinBounds = null; });
+    overlayWin.on?.('minimize', () => { if (win === overlayWin) setWindowSuspended(true); });
+    overlayWin.on?.('hide', () => { if (win === overlayWin) setWindowSuspended(true); });
+    overlayWin.on?.('restore', () => { if (win === overlayWin) setWindowSuspended(false); });
+    overlayWin.on?.('show', () => { if (win === overlayWin) setWindowSuspended(false); });
     overlayWin.on?.('closed', () => {
-      dbg('pet: closed');
-      win = null;
-      resetOverlayCaches();
+      if (win === overlayWin) {
+        dbg('pet: closed');
+        clearWindowState();
+      }
     });
   }
 
@@ -876,13 +893,14 @@ function createLive2dPetManager(options = {}) {
   let recreating = false;
   function recreateWindow() {
     if (!state.enabled || recreating) return;
+    clearCrashRetryTimer();
     recreating = true;
     try {
       const old = win;
-      win = null;
-      resetOverlayCaches();
+      clearWindowState();
       if (old && !old.isDestroyed?.()) old.destroy();
       createWindow();
+      startCursorPump();
     } catch (error) {
       dbg(`pet: recreate failed ${String(error)}`);
     } finally {
@@ -890,34 +908,33 @@ function createLive2dPetManager(options = {}) {
     }
   }
 
+  /** @type {Array<() => void>} */
   const surfaceWatch = [];
-  function onSurfaceRisk(target, eventName) {
-    if (!target || typeof target.on !== 'function') return;
-    const handler = () => {
-      if (state.enabled && win && !win.isDestroyed?.()) {
-        dbg(`pet: surface-risk ${eventName} → recreate`);
-        recreateWindow();
-      }
-    };
-    target.on(eventName, handler);
-    surfaceWatch.push(() => target.removeListener?.(eventName, handler));
-  }
+  const wakeOpts = /** @type {any} */ (options);
+  const wakeRecovery = createWakeRecovery({
+    isEnabled: () => state.enabled, getWindow, recreateWindow, dbg,
+    platform: wakeOpts.platform, wakeDebounceMs: wakeOpts.wakeDebounceMs,
+    checkSurfaceHealth: wakeOpts.checkSurfaceHealth,
+  });
   function bindSystemWatchers() {
     if (systemWatchersBound) return;
     systemWatchersBound = true;
-    for (const eventName of ['display-metrics-changed', 'display-added', 'display-removed']) {
-      onSurfaceRisk(screen, eventName);
-    }
+    bindDisplayResize({
+      screen, surfaceWatch, isEnabled: () => state.enabled, getWindow,
+      overlayBounds, setCachedBounds: (b) => { cachedWinBounds = b; }, sendLayout, dbg,
+    });
     bindPowerMonitorEvents(powerMonitor, surfaceWatch, pauseForPower, (ev) => {
       resumeFromPower();
-      if (state.enabled && win && !win.isDestroyed?.()) { dbg(`pet: surface-risk ${ev} → recreate`); recreateWindow(); }
+      wakeRecovery.schedule(ev);
     });
+    surfaceWatch.push(wakeRecovery.cancel);
   }
   function unbindSystemWatchers() {
     systemWatchersBound = false;
     powerPaused = false;
+    wakeRecovery.cancel();
     while (surfaceWatch.length) {
-      try { surfaceWatch.pop()(); } catch { /* Continue releasing remaining watchers */ }
+      try { surfaceWatch.pop()?.(); } catch { /* Continue releasing remaining watchers */ }
     }
   }
   function startDshWatchIfNeeded() {
@@ -930,18 +947,15 @@ function createLive2dPetManager(options = {}) {
     void dshWatch.stop().catch(() => { /* best-effort pause */ });
   }
   function suspendSamplingAndNotify() {
-    clearInterval(growthTimer);
-    growthTimer = 0;
-    stopCursorPump();
-    stopDshWatchIfRunning();
+    stopRuntimeTimers();
     void Promise.resolve(growth.pause?.()).catch(() => { /* best-effort non-terminal worker pause */ });
     void flushLedgerBestEffort();
-    try { win?.webContents?.send?.('shell:live2d-power', { paused: true }); } catch { /* overlay closing */ }
+    sendToPet('shell:live2d-power', { paused: true });
   }
   function resumeSamplingAndNotify() {
     if (powerPaused || winSuspended) return;
-    try { win?.webContents?.send?.('shell:live2d-power', { paused: false }); } catch { /* overlay closing */ }
-    if (state.enabled) {
+    sendToPet('shell:live2d-power', { paused: false });
+    if (state.enabled && !crashCircuitOpen) {
       startDshWatchIfNeeded();
       if (win && !win.isDestroyed?.()) { startGrowthTimer(); startCursorPump(); }
     }
@@ -995,6 +1009,9 @@ function createLive2dPetManager(options = {}) {
 
   function show() {
     if (!state.enabled) return null;
+    clearCrashRetryTimer();
+    crashCircuitOpen = false;
+    reloadBudget.reset();
     winSuspended = false;
     activateRuntime();
     if (!win || win.isDestroyed?.()) createWindow();
@@ -1006,18 +1023,17 @@ function createLive2dPetManager(options = {}) {
 
   function hide() {
     petRendererReady = false;
+    wakeRecovery.cancel();
+    clearCrashRetryTimer();
     winSuspended = false;
-    clearInterval(growthTimer);
-    growthTimer = 0;
+    stopRuntimeTimers();
     clearTimeout(chatFocusTimer);
     chatFocusTimer = 0;
-    stopCursorPump();
-    stopDshWatchIfRunning();
     // Non-terminal recycle so a subsequent show() cleanly respawns the worker.
     void Promise.resolve(growth.pause?.()).catch(() => { /* best-effort non-terminal worker pause */ });
-    if (win && !win.isDestroyed?.()) win.close();
-    win = null;
-    resetOverlayCaches();
+    const current = win;
+    clearWindowState();
+    if (current && !current.isDestroyed?.()) current.close();
     if (!state.enabled) deactivateRuntime();
     void flushLedgerBestEffort();
   }
@@ -1041,9 +1057,8 @@ function createLive2dPetManager(options = {}) {
     const px = Math.round(Number(x));
     const py = Math.round(Number(y));
     const key = `${px},${py}`;
-    if (key !== lastMoveKey) {
+    if (key !== lastMoveKey && sendToPet('shell:live2d-move', { x: px, y: py })) {
       lastMoveKey = key;
-      win.webContents.send('shell:live2d-move', { x: px, y: py });
     }
     return [px, py];
   }
@@ -1186,6 +1201,8 @@ function createLive2dPetManager(options = {}) {
       },
     });
     register({ channel: 'shell:live2d-file-eat', authorize: assertAuthorized, handler: (_event, payload) => fileEat(payload?.names) });
+    /** @param {string} reason @param {Record<string, unknown>} [extra] */
+    const reasonFailure = (reason, extra) => ipcFailure(reason, reason, { ...(extra || {}), reason });
     // The 「⚙ 设置」cell: the settings page lives in the main window's
     // Settings shell (section `pet`), so this channel only navigates — the
     // pet surface stays read-only for settings.
@@ -1193,9 +1210,9 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-open-settings',
       authorize: assertAuthorized,
       handler: async () => {
-        if (typeof options.openPetSettings !== 'function') return { ok: false, reason: 'unavailable' };
+        if (typeof options.openPetSettings !== 'function') return reasonFailure('unavailable');
         try { return (await options.openPetSettings()) || { ok: true }; }
-        catch (error) { return { ok: false, reason: String(error?.message || error) }; }
+        catch (error) { return reasonFailure(String(error?.message || error)); }
       },
     });
     // Quick chat (§B9): the renderer sends {text}; the reply is generated
@@ -1206,7 +1223,7 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-chat',
       authorize: assertAuthorized,
       handler: async (_event, payload) => {
-        if (!petSettings.normalizeSettings(state.settings).chatEnabled) return { ok: false, reason: 'disabled' };
+        if (!petSettings.normalizeSettings(state.settings).chatEnabled) return reasonFailure('disabled');
         return petChat.chat({ text: payload?.text, personality: petSettings.normalizeSettings(state.settings).personality });
       },
     });
@@ -1219,9 +1236,9 @@ function createLive2dPetManager(options = {}) {
       handler: async (_event, request) => {
         if (!whaleEnabled()) return { ok: true, enabled: false, models: [], selected: null, history: [] };
         const res = await whalePost('pet/state', { includeCatalog: request?.includeCatalog !== false });
-        if (!res.ok) return { ok: false, enabled: true, reason: res.reason };
+        if (!res.ok) return reasonFailure(res.reason, { enabled: true });
         const v = res.value || {};
-        if (v.ok === false) return { ok: false, enabled: true, reason: v.error || 'whale-failed' };
+        if (v.ok === false) return reasonFailure(v.error || 'whale-failed', { enabled: true });
         return {
           ok: true, enabled: true, sessionId: String(v.sessionId || ''), name: String(v.name || ''),
           groups: Array.isArray(v.groups) ? v.groups : null,
@@ -1235,15 +1252,15 @@ function createLive2dPetManager(options = {}) {
       channel: 'shell:live2d-chat-select-model',
       authorize: assertAuthorized,
       handler: async (_event, payload) => {
-        if (!whaleEnabled()) return { ok: false, reason: 'disabled' };
+        if (!whaleEnabled()) return reasonFailure('disabled');
         const provider = String(payload?.provider ?? '').trim();
         const model = String(payload?.model ?? '').trim();
-        if (!provider || !model) return { ok: false, reason: 'invalid-model' };
+        if (!provider || !model) return reasonFailure('invalid-model');
         const res = await whalePost('pet/select-model', {
           provider, model, reasoningEffort: String(payload?.reasoningEffort ?? '').trim(),
         });
-        if (!res.ok) return { ok: false, reason: res.reason };
-        if (res.value?.ok === false) return { ok: false, reason: res.value.error || 'whale-failed' };
+        if (!res.ok) return reasonFailure(res.reason);
+        if (res.value?.ok === false) return reasonFailure(res.value.error || 'whale-failed');
         return { ok: true, selected: res.value?.selected ?? null };
       },
     });
@@ -1254,12 +1271,12 @@ function createLive2dPetManager(options = {}) {
       authorize: assertAuthorized,
       handler: async () => {
       if (typeof options.openWhaleAssistant !== 'function') {
-        return { ok: false, reason: 'unavailable' };
+        return reasonFailure('unavailable');
       }
       try {
         return (await options.openWhaleAssistant()) || { ok: true };
       } catch (error) {
-        return { ok: false, reason: String(error?.message || error) };
+        return reasonFailure(String(error?.message || error));
       }
       },
     });
@@ -1315,16 +1332,16 @@ function createLive2dPetManager(options = {}) {
       // desktopCapturer: a look that cannot succeed must not take a
       // screenshot at all.
       if (!lookModelOf()) {
-        return { ok: false, reason: 'no-vision-model' };
+        return reasonFailure('no-vision-model');
       }
       const now = Date.now();
       if (now - lastLookAt < LOOK_COOLDOWN_MS) {
-        return { ok: false, reason: 'cooldown' };
+        return reasonFailure('cooldown');
       }
       lastLookAt = now;
       const capturer = electron.desktopCapturer;
       if (!capturer?.getSources) {
-        return { ok: false, reason: 'no-capturer' };
+        return reasonFailure('no-capturer');
       }
       try {
         const pet = petPosition();
@@ -1338,7 +1355,7 @@ function createLive2dPetManager(options = {}) {
           || sources[0];
         const jpeg = source?.thumbnail?.toJPEG?.(70);
         if (!jpeg || !jpeg.length) {
-          return { ok: false, reason: 'no-frame' };
+          return reasonFailure('no-frame');
         }
         const route = lookRouteOf();
         return petChat.look({
@@ -1348,7 +1365,7 @@ function createLive2dPetManager(options = {}) {
           personality: petSettings.normalizeSettings(state.settings).personality,
         });
       } catch {
-        return { ok: false, reason: 'capture-failed' };
+        return reasonFailure('capture-failed');
       }
       },
     });
@@ -1356,6 +1373,7 @@ function createLive2dPetManager(options = {}) {
   }
 
   function dispose() {
+    clearCrashRetryTimer();
     clearInterval(growthTimer);
     growthTimer = 0;
     const growthClosed = Promise.resolve(growth.close?.()).catch(() => { /* Continue releasing IPC, windows and watchers even if growth disposal failed. */ });

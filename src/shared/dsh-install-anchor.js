@@ -87,23 +87,6 @@ function resolveOfficialDesktopHostEntry(root) {
 }
 
 /**
- * Resolve the official Desktop Host CLI entry (`lib/cli.js`) under `root`.
- * Note: `desktop-host/lib/cli.js` exports `runDesktopCli(supportDir)` rather
- * than `runCli`, and expects `supportDir/primary-runtime/dependencies/pnpm`.
- * Callers driving `dsh-cli-runner.mjs` (`runCli`) should use {@link resolveDshBinEntry}.
- * @param {string | null | undefined} root
- * @returns {string | null}
- */
-function resolveOfficialDesktopHostCliEntry(root) {
-  const dir = normalizeRoot(root);
-  if (!dir) return null;
-  return firstExisting([
-    path.join(dir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'cli.js'),
-    path.join(dir, 'apps', 'desktop-host', 'lib', 'cli.js'),
-  ]);
-}
-
-/**
  * Resolve the built `@deepseek-ai/dsh` CLI binary entry (`lib/bin.js`, exporting `runCli`).
  * @param {string | null | undefined} root
  * @returns {string | null}
@@ -158,7 +141,6 @@ module.exports = {
   resolveDshInstallAnchors,
   resolveDshInstallAnchor,
   resolveOfficialDesktopHostEntry,
-  resolveOfficialDesktopHostCliEntry,
   resolveDshBinEntry,
   resolveDshCliEntry,
   resolveDshWebDistIndex,

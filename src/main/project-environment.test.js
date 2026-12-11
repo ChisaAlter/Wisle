@@ -533,6 +533,113 @@ test('v2 open-path authorizes project memory and registered task worktrees while
   );
 });
 
+test('authorizeUntrackedPaths batches check-ignore once per directory while still refusing non-ignored external junctions', async t => {
+  const { source, directory, home, authority, git } = await fixture(t);
+  const outside = path.join(directory, 'outside-batch');
+  const outsideEscaped = path.join(directory, 'outside-escaped');
+  fs.mkdirSync(outside);
+  fs.mkdirSync(outsideEscaped);
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'ignored external\n');
+  fs.writeFileSync(path.join(outsideEscaped, 'leak.txt'), 'must refuse\n');
+  fs.writeFileSync(path.join(outsideEscaped, '.gitignore'), '*\n');
+  fs.writeFileSync(path.join(source, '.gitignore'), 'ignored-*\nignored-junction\n');
+  for (let i = 0; i < 12; i++) {
+    const dir = path.join(source, `ignored-${i}`);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'skip.txt'), `skip ${i}\n`);
+  }
+  for (let i = 0; i < 6; i++) {
+    const dir = path.join(source, `untracked-${i}`);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'keep.txt'), `keep ${i}\n`);
+  }
+  fs.symlinkSync(outside, path.join(source, 'ignored-junction'), process.platform === 'win32' ? 'junction' : 'dir');
+
+  const calls = [];
+  const environment = createProjectEnvironment({
+    home,
+    authority,
+    runGit: (cwd, args, limits) => {
+      calls.push({ cwd, args, limits });
+      return runGit(cwd, args, limits);
+    },
+  });
+
+  const start = await environment.baseline({ workingDirectory: source });
+  const checkIgnoreCalls = calls.filter(call => call.args.includes('check-ignore'));
+  assert.equal(checkIgnoreCalls.length, 1, 'root directory with 19 candidate directories should spawn only one batched check-ignore');
+  assert.ok(checkIgnoreCalls[0].args.includes('--stdin'));
+  assert.ok(checkIgnoreCalls[0].args.includes('-z'));
+  assert.equal(typeof checkIgnoreCalls[0].limits?.input, 'string');
+
+  const entries = await git(source, ['ls-tree', '-r', start.tree]);
+  for (let i = 0; i < 6; i++) assert.match(entries, new RegExp(`untracked-${i}/keep\\.txt`));
+  assert.doesNotMatch(entries, /ignored-\d+|ignored-junction|secret\.txt/);
+
+  // Adding a non-ignored external junction must still be refused even with batched check-ignore.
+  fs.symlinkSync(outsideEscaped, path.join(source, 'escaped-junction'), process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(environment.baseline({ workingDirectory: source }), /需求快照路径超出授权工作目录.*escaped-junction/);
+});
+
+test('changeScope invokes repositoryAt once and snapshot invokes git status once with deterministic fingerprints', async t => {
+  const { source, home, authority, git, environment: preparing } = await fixture(t);
+  const crypto = require('node:crypto');
+  const payload = { projectId: 'probe-project', workstreamId: 'probe-stream', workingDirectory: source, mode: 'worktree' };
+  const workspace = await preparing.prepareWorkspace(payload);
+
+  const calls = [];
+  const environment = createProjectEnvironment({
+    home,
+    authority,
+    runGit: (cwd, args, limits) => {
+      calls.push({ cwd, args });
+      return runGit(cwd, args, limits);
+    },
+  });
+
+  const scoped = { projectId: payload.projectId, workstreamId: payload.workstreamId, workspace, workingDirectory: source };
+  await environment.baseline(scoped);
+  const toplevelCalls = calls.filter(call => call.args.includes('--show-toplevel'));
+  const statusCallsInBaseline = calls.filter(call => call.args.includes('status'));
+  assert.equal(toplevelCalls.length, 1, 'changeScope must reuse verifyWorkspace repositoryAt instead of calling it twice');
+  assert.equal(statusCallsInBaseline.length, 0, 'baseline must not invoke git status');
+
+  // Create more than HASH_CONCURRENCY dirty files to exercise bounded parallel hashing and verify deterministic order/fingerprint.
+  fs.writeFileSync(path.join(workspace.canonicalPath, 'file.txt'), 'modified tracked file\n');
+  for (let i = 0; i < 12; i++) {
+    const name = `batch-${String(i).padStart(2, '0')}.txt`;
+    fs.writeFileSync(path.join(workspace.canonicalPath, name), `payload-${i}-${'x'.repeat(i * 17)}\n`);
+  }
+
+  calls.length = 0;
+  const snap1 = await environment.snapshot({ projectId: payload.projectId, workstreamId: payload.workstreamId, workspace });
+  assert.equal(calls.filter(call => call.args.includes('status')).length, 1, 'workstream snapshot must invoke git status only once');
+
+  calls.length = 0;
+  const snap2 = await environment.snapshot({ projectId: payload.projectId, workstreamId: payload.workstreamId, workspace });
+  assert.equal(calls.filter(call => call.args.includes('status')).length, 1, 'repeated workstream snapshot must invoke git status only once');
+
+  // Verify exact ordering and SHA-256 fingerprint against reference calculation.
+  const expectedFiles = snap1.files.map(item => ({
+    path: item.path,
+    status: item.status,
+    sha256: crypto.createHash('sha256').update(fs.readFileSync(path.join(workspace.canonicalPath, item.path))).digest('hex'),
+  }));
+  const head = await git(workspace.canonicalPath, ['rev-parse', 'HEAD']);
+  const expectedFingerprint = crypto.createHash('sha256').update(JSON.stringify({ head, files: expectedFiles })).digest('hex');
+  assert.deepEqual(snap1.files, expectedFiles);
+  assert.equal(snap1.fingerprint, expectedFingerprint);
+  assert.equal(snap2.fingerprint, expectedFingerprint);
+  assert.deepEqual(snap2.files, snap1.files);
+
+  // Non-workstream snapshot also runs git status only once.
+  calls.length = 0;
+  const sourceSnap = await environment.snapshot({ workingDirectory: source });
+  assert.equal(calls.filter(call => call.args.includes('status')).length, 1, 'workingDirectory snapshot must invoke git status only once');
+  assert.equal(sourceSnap.isGit, true);
+  assert.equal(sourceSnap.dirty, false);
+});
+
 test('publish-pr validates repository, branch existence, delegates to publishBranchPr, and rejects non-Git or missing branches', async t => {
   const { source, home, git, authority } = await fixture(t, true);
   await git(source, ['checkout', '-b', 'dsh/project-demo/integration']);

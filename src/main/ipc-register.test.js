@@ -264,3 +264,48 @@ test('noArgs normalizes every call to zero handler arguments', () => {
   assert.deepEqual(noArgs([]), []);
   assert.deepEqual(noArgs([1, 'x', {}]), []);
 });
+
+test('result-mode invoke channels normalize ok:false payloads while keeping domain fields and unauthorized rejections', async () => {
+  const ipc = fakeIpc();
+  const register = createRegisterIpc(ipc, contract([
+    { channel: 'test:result-reason', kind: 'invoke', errorMode: 'result', roles: [IPC_ROLES.HARNESS],
+      authorize: 'channel-owned', validate: noArgs },
+    { channel: 'test:result-async', kind: 'invoke', errorMode: 'result', roles: [IPC_ROLES.HARNESS],
+      authorize: 'channel-owned', validate: noArgs },
+    { channel: 'test:result-auth', kind: 'invoke', errorMode: 'result', roles: [IPC_ROLES.HARNESS],
+      authorize: 'channel-owned', validate: noArgs },
+  ]));
+
+  register({
+    channel: 'test:result-reason',
+    authorize: () => {},
+    handler: () => ({ ok: false, reason: 'unavailable', extra: 1 }),
+  });
+  assert.deepEqual(ipc.handlers.get('test:result-reason')({}), {
+    ok: false,
+    reason: 'unavailable',
+    extra: 1,
+    code: 'unavailable',
+    message: 'unavailable',
+  });
+
+  register({
+    channel: 'test:result-async',
+    authorize: () => {},
+    handler: async () => ({ ok: false, error: 'boom', snapshot: { phase: 'idle' } }),
+  });
+  assert.deepEqual(await ipc.handlers.get('test:result-async')({}), {
+    ok: false,
+    error: 'boom',
+    snapshot: { phase: 'idle' },
+    code: 'boom',
+    message: 'boom',
+  });
+
+  register({
+    channel: 'test:result-auth',
+    authorize: () => { throw unauthorizedError(); },
+    handler: async () => ({ ok: true }),
+  });
+  await assert.rejects(() => ipc.handlers.get('test:result-auth')({}), { code: 'ERR_DSH_IPC_SENDER' });
+});

@@ -5,6 +5,8 @@
 
 /** @type {string | undefined} */
 let importSourceHome;
+/** @type {string} */
+let importSourcePreset = 'dsh';
 /** @type {string[]} */
 const extraSkillDirs = [];
 
@@ -14,6 +16,9 @@ function skillSourceLabel(source) {
   }
   if (source === 'agents') {
     return '用户技能目录';
+  }
+  if (typeof source === 'string' && source.startsWith('ide')) {
+    return '外部 IDE 技能目录';
   }
   return '额外目录';
 }
@@ -385,7 +390,7 @@ function buildSessionClusterNode(key, items, expanded, slimPackage) {
         class: `import-fold${expanded ? '' : ' is-collapsed'}`,
         dataset: { importFold: key },
         'aria-expanded': expanded ? 'true' : 'false',
-        'aria-label': '折叠或展开分组',
+        'aria-label': `折叠或展开分组：${label}`,
       },
         h('svg', { class: 'import-fold-icon', viewBox: '0 0 16 16', 'aria-hidden': 'true' },
           h('path', { fill: 'currentColor', d: 'M6.2 3.2 10.8 8 6.2 12.8 5.2 11.8 8.8 8 5.2 4.2z' }))),
@@ -497,9 +502,42 @@ function renderCheckList(targetId, rows, options) {
 
 function scanOptions() {
   return {
-    sourceHome: importSourceHome,
+    sourcePreset: importSourcePreset,
+    sourceHome: importSourcePreset === 'dsh' ? importSourceHome : undefined,
     extraSkillDirs: extraSkillDirs.slice(),
   };
+}
+
+/** @param {string} preset */
+function setImportPreset(preset) {
+  const next = ['dsh', 'cursor', 'claude', 'vscode'].includes(preset) ? preset : 'dsh';
+  if (next === importSourcePreset) return;
+  importSourcePreset = next;
+  document.querySelectorAll('.import-preset-btn').forEach((btn) => {
+    const active = /** @type {HTMLElement} */ (btn).dataset.importPreset === next;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  const pickSourceBtn = $('btn-pick-source');
+  if (pickSourceBtn) {
+    pickSourceBtn.hidden = next !== 'dsh';
+  }
+  if (next !== 'dsh' && importCat !== 'mcp' && importCat !== 'skills') {
+    showImportCat('mcp');
+  }
+  void refreshImport({ silent: true });
+}
+
+/** @param {Array<{ preset: string, mcpCount?: number, skillDirCount?: number }>} [sources] */
+function renderIdePresetCounts(sources) {
+  if (!Array.isArray(sources)) return;
+  for (const row of sources) {
+    const el = $(`preset-count-${row.preset}`);
+    if (!el) continue;
+    const count = Number(row.mcpCount || 0) + Number(row.skillDirCount || 0);
+    el.hidden = count <= 0;
+    el.textContent = count > 0 ? String(count) : '';
+  }
 }
 
 function countStatus(rows, status) {
@@ -613,9 +651,13 @@ async function refreshImport(options = {}) {
   const restore = launcherButtonBusy(btn, '正在扫描…');
   try {
     const scan = await api.scanImport(scanOptions());
+    renderIdePresetCounts(scan?.ideSources);
     importHomeDir = typeof scan?.homeDir === 'string' ? scan.homeDir : '';
+    /** @type {Record<string, string>} */
+    const presetLabels = { dsh: '官方 ~/.dsh', cursor: 'Cursor', claude: 'Claude', vscode: 'VS Code' };
+    const presetPrefix = importSourcePreset !== 'dsh' ? `[${presetLabels[importSourcePreset] || importSourcePreset}] ` : '';
     const sourceLine = scan?.sourceHome
-      ? `${scan.sourceHome}${scan.sourceHasData ? '（有可导入数据）' : '（没有可导入数据）'}${scan.destEmpty ? '；桌面会话为空' : ''}`
+      ? `${presetPrefix}${scan.sourceHome}${scan.sourceHasData ? '（有可导入数据）' : '（没有可导入数据）'}${scan.destEmpty ? '；桌面会话为空' : ''}`
       : '还没有扫描结果。';
     $('import-source').textContent = sourceLine;
     $('import-source').title = scan?.sourceHome || '';
@@ -670,9 +712,12 @@ async function refreshImport(options = {}) {
       title: (/** @type {any} */ row) => row.name || row.id,
       meta: (/** @type {any} */ row) => [
         row.enabled === false ? '已停用' : '已启用',
+        row.transport || '',
         row.id,
         row.endpoint,
+        row.hasSecrets ? '含密钥（预览已遮罩）' : '',
       ].filter(Boolean).join(' · '),
+      marks: (/** @type {any} */ row) => (row.hasSecrets ? h('span', { class: 'badge' }, '密钥已遮罩') : null),
       disabled: () => slimPackage,
       skipLabel: () => '',
       selections: savedSelections,

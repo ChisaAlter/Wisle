@@ -322,6 +322,17 @@
   pointer-events: auto;
 }
 
+.tab:focus-within .dot {
+  opacity: 0;
+}
+
+.closeBtn:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
 .closeBtn:active {
   transform: scale(0.93);
   transition-duration: var(--ds-duration-instant, 80ms);

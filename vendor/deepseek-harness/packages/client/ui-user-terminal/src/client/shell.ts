@@ -1,10 +1,34 @@
 import type { TerminalCommandDraft } from './selection.ts'
 import type { PtyCommandEvent } from './stores.ts'
 
+/** Remote SSH identity returned by `ptyCreate` for SSH mirror workspaces. */
+export interface TerminalRemoteIdentity {
+  host: string
+  port?: number
+  username?: string
+  remotePath: string
+}
+
+/** Result of opening an ephemeral SSH tunnel for a loopback URL. */
+export interface SshForwardOpenResult {
+  ok: boolean
+  forwarded: boolean
+  reused?: boolean
+  id?: string
+  localUrl?: string
+  remoteUrl?: string
+  remotePort?: number
+  localPort?: number
+  host?: string
+  username?: string
+  sessionId?: string | null
+  message?: string
+}
+
 /** Desktop PTY methods the Electron preload exposes on `window.shell`. */
 export interface PtyShell {
   ptyCanCreate?: (cwd: string) => Promise<boolean>
-  ptyCreate?: (input: { cwd: string }) => Promise<{ id: string }>
+  ptyCreate?: (input: { cwd: string }) => Promise<{ id: string; remote?: TerminalRemoteIdentity }>
   ptyWrite?: (id: string, data: string) => Promise<void>
   /** Cumulative acknowledgement: frame `seq` and every earlier frame were consumed. */
   ptyAck?: (id: string, seq: number) => Promise<void>
@@ -13,12 +37,13 @@ export interface PtyShell {
   onPtyData?: (handler: (payload: { id: string; data: string; seq: number }) => void) => () => void
   onPtyCommand?: (handler: (payload: PtyCommandEvent) => void) => () => void
   onPtyExit?: (handler: (payload: { id: string; code: number }) => void) => () => void
+  sshForwardOpen?: (input: { cwd: string; url: string; sessionId?: string }) => Promise<SshForwardOpenResult>
 }
 
 /** Injected PTY + layout writes shared by the drawer and the surface. */
 export interface TerminalShellInjected {
   ptyCanCreate: (cwd: string) => Promise<boolean>
-  ptyCreate: (input: { cwd: string }) => Promise<{ id: string }>
+  ptyCreate: (input: { cwd: string }) => Promise<{ id: string; remote?: TerminalRemoteIdentity }>
   ptyWrite: (id: string, data: string) => Promise<void>
   /** Cumulative acknowledgement: frame `seq` and every earlier frame were consumed. */
   ptyAck: (id: string, seq: number) => Promise<void>
@@ -32,7 +57,7 @@ export interface TerminalShellInjected {
   mentionTerminal: (sessionId: string, input: string | TerminalCommandDraft) => void
   writeClipboard: (text: string) => Promise<void>
   openWorkspacePath: (absolutePath: string, options?: { line?: number }) => void
-  openLocalUrl: (url: string) => void
+  openLocalUrl: (url: string, context?: { cwd?: string }) => void
   openExternal: (url: string) => void
 }
 

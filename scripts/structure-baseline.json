@@ -171,9 +171,6 @@
       "repairFlattenedVersionIsolation": 52,
       "repairFlattenedVersionIsolation/ensureDependencies": 28
     },
-    "scripts/c-acceptance/ui-audit.mjs": {
-      "auditDom/80cde43e286a975d": 28
-    },
     "scripts/check-release-assets.mjs": {
       "validateReleaseAssets": 41
     },
@@ -229,9 +226,6 @@
     "scripts/release-download.mjs": {
       "downloadArtifact": 36
     },
-    "scripts/run-cdp-remote-settings-smoke.mjs": {
-      "main": 26
-    },
     "scripts/runtime-instance-graph.js": {
       "assembleRuntimeInstances": 23
     },
@@ -285,13 +279,6 @@
     "src/main/app-ready.js": {
       "runAppReady": 22
     },
-    "src/main/appendix-a-qa.js": {
-      "runAppendixAQa": 22,
-      "runAppendixExtras": 78
-    },
-    "src/main/composer-official-qa.js": {
-      "runComposerOfficialQa": 70
-    },
     "src/main/config.js": {
       "normalizeRendererConfigPatch": 25,
       "readConfigLayers": 24
@@ -316,7 +303,6 @@
       "ensureDesktopDshPad": 22
     },
     "src/main/dsh.js": {
-      "_start": 42,
       "buildLaunch": 23,
       "constructor": 21,
       "ensureOwnedPort": 25
@@ -338,8 +324,7 @@
       "readGitStatus": 31
     },
     "src/main/harness-controller.js": {
-      "constructor": 34,
-      "performStartOnce": 120
+      "constructor": 34
     },
     "src/main/harness-extract.js": {
       "preparePackagedHarness": 35
@@ -395,29 +380,12 @@
     "src/main/project-environment.js": {
       "createProjectEnvironment/prepareWorkspace": 27
     },
-    "src/main/release-ui-walk.js": {
-      "runReleaseUiWalk": 262
-    },
-    "src/main/remote-gate-qa.js": {
-      "runRemoteGateQa": 62
-    },
-    "src/main/shell-p0-qa.js": {
-      "runRecoveryQa": 26,
-      "runShellP0Qa": 59
-    },
     "src/main/shortcuts-protocol.mjs": {
       "bindingIssue": 35,
       "parseShortcutDefinitions": 24
     },
     "src/main/shortcuts.js": {
       "createShortcutService/attachInput/beforeInput": 59
-    },
-    "src/main/smoke/index.js": {
-      "createSmokeRunner/keepRemotePhoneHost": 32,
-      "createSmokeRunner/runSmoke": 128
-    },
-    "src/main/smoke/welcome-presentation.js": {
-      "assertWelcomePresentation": 23
     },
     "src/main/update-dialog.js": {
       "show": 22
@@ -532,12 +500,6 @@
       "handleGitRpc": 21,
       "handleHostRpc": 116
     },
-    "tools/mobile-web-qa/run-live.mjs": {
-      "cleanupCreated": 23
-    },
-    "tools/remote-web-qa/run-ops.mjs": {
-      "main": 88
-    },
     "vendor/dsh-deepseek-tools/lib/api.js": {
       "wavChunks": 29
     },
@@ -591,24 +553,20 @@
     "scripts/lib/desktop-perf-worker.cjs": 856,
     "scripts/measure-desktop-lifecycle.mjs": 2019,
     "scripts/profile-import-scan.mjs": 1768,
-    "src/main/appendix-a-qa.js": 875,
     "src/main/data-import.js": 2052,
     "src/main/desktop-live2d.js": 1438,
-    "src/main/dsh.js": 1357,
+    "src/main/dsh.js": 1193,
     "src/main/dshd-remote.js": 900,
     "src/main/git.js": 1385,
-    "src/main/harness-controller.js": 1026,
+    "src/main/harness-controller.js": 808,
     "src/main/marketplace-install.js": 963,
     "src/main/pet-growth.js": 867,
     "src/main/preview-guest-preload.js": 1162,
     "src/main/pty.js": 894,
-    "src/main/release-ui-walk.js": 1814,
-    "src/main/smoke/index.js": 1012,
     "src/main/update.js": 1128,
     "src/main/wallpaper-catalog.js": 816,
     "src/main/window.js": 964,
     "tools/mobile-web-qa/fake-daemon-client.mjs": 1365,
-    "tools/mobile-web-qa/run-live.mjs": 1069,
     "vendor/dsh-project/lib/service.js": 980,
     "vendor/dsh-remote/lib/index.js": 2377,
     "vendor/dsh-whale/lib/index.js": 928

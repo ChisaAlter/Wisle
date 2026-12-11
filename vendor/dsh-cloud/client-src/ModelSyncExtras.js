@@ -192,6 +192,19 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
   );
 }
 
+function resolveModelSyncScopeState(state, providerId, uploadTarget, selectedScope) {
+  const creds = Array.isArray(state.syncedCredentials) ? state.syncedCredentials : [];
+  const providerCreds = creds.filter((item) => item && item.provider === providerId && item.enabled !== false);
+  const personalSynced = providerCreds.some((item) => (item.scope || 'personal') === 'personal');
+  const spaceSynced = providerCreds.some((item) => item.scope === 'space');
+  const hasAnySynced = personalSynced || spaceSynced;
+  const fallbackScope = personalSynced ? 'personal' : (spaceSynced ? 'space' : 'personal');
+  const scope = uploadTarget?.scope ?? selectedScope ?? fallbackScope;
+  const matching = providerCreds.find((item) => (item.scope || 'personal') === scope) || null;
+  const activeSpaceId = String(state.activeSpaceId || '').trim();
+  return { hasAnySynced, scope, matching, enabled: Boolean(matching), activeSpaceId };
+}
+
 /**
  * Create `ModelSyncExtras` bound to `cloudStore`.
  * @param {{ cloudStore: any, useCloudState: () => Record<string, any> }} deps
@@ -215,15 +228,12 @@ export function createModelSyncExtras({ cloudStore, useCloudState }) {
       return null;
     }
 
-    const creds = Array.isArray(state.syncedCredentials) ? state.syncedCredentials : [];
-    const providerCreds = creds.filter((item) => item && item.provider === providerId && item.enabled !== false);
-    const personalSynced = providerCreds.some((item) => (item.scope || 'personal') === 'personal');
-    const spaceSynced = providerCreds.some((item) => item.scope === 'space');
-    const hasAnySynced = personalSynced || spaceSynced;
-    const scope = uploadTarget?.scope ?? selectedScope ?? (personalSynced ? 'personal' : (spaceSynced ? 'space' : 'personal'));
-    const matching = providerCreds.find((item) => (item.scope || 'personal') === scope) || null;
-    const enabled = Boolean(matching);
-    const activeSpaceId = String(state.activeSpaceId || '').trim();
+    const { hasAnySynced, scope, matching, enabled, activeSpaceId } = resolveModelSyncScopeState(
+      state,
+      providerId,
+      uploadTarget,
+      selectedScope,
+    );
 
     const disableSync = async () => {
       setFeedback(null);

@@ -7,6 +7,22 @@
  */
 
 const { createCloudError } = require('./crypto-envelope');
+const { isPlainObject } = require('../../shared/ipc-validators');
+
+/**
+ * Defense-in-depth IPC payload guard for cloud session export/import channels.
+ * @param {any} payload
+ * @param {{ rejectInlineBundle?: boolean }} [opts]
+ */
+function assertSafeSessionTransferPayload(payload, opts) {
+  if (!isPlainObject(payload)) return;
+  if (Object.prototype.hasOwnProperty.call(payload, 'dshHome') && payload.dshHome !== undefined) {
+    throw createCloudError('VALIDATION_ERROR', 'dshHome override is not allowed');
+  }
+  if (opts?.rejectInlineBundle && Object.prototype.hasOwnProperty.call(payload, 'bundle') && payload.bundle !== undefined) {
+    throw createCloudError('VALIDATION_ERROR', 'inline bundle import is not allowed over IPC');
+  }
+}
 
 /**
  * @param {any} cloudRuntime
@@ -138,11 +154,17 @@ function registerCloudIpc(options) {
   });
   registerChannel({
     channel: 'shell:cloud-session-export',
-    handler: async (_event, payload) => requireRuntime(cloudRuntime).exportSessionToCloud(payload),
+    handler: async (_event, payload) => {
+      assertSafeSessionTransferPayload(payload);
+      return requireRuntime(cloudRuntime).exportSessionToCloud(payload);
+    },
   });
   registerChannel({
     channel: 'shell:cloud-session-import',
-    handler: async (_event, payload) => requireRuntime(cloudRuntime).importSessionFromCloud(payload),
+    handler: async (_event, payload) => {
+      assertSafeSessionTransferPayload(payload, { rejectInlineBundle: true });
+      return requireRuntime(cloudRuntime).importSessionFromCloud(payload);
+    },
   });
   registerChannel({
     channel: 'shell:cloud-linked-servers-list',

@@ -22,6 +22,7 @@ const NON_DESTRUCTIVE_ERROR_CODES = new Set([
   'GITHUB_RATE_LIMIT',
   'GITHUB_NETWORK_ERROR',
   'GITHUB_TRANSIENT_ERROR',
+  'GIT_NETWORK_ERROR',
 ]);
 
 /**
@@ -68,10 +69,18 @@ function parseArgs(argv) {
 function ensurePinCommitPresent(root, pin) {
   const check = spawnSync('git', ['cat-file', '-e', `${pin.sha}^{commit}`], { cwd: root, encoding: 'utf8' });
   if (check.status === 0) return;
-  const remotes = spawnSync('git', ['remote'], { cwd: root, encoding: 'utf8' }).stdout
-    .split(/\r?\n/).map((line) => line.trim());
+  const remotesResult = spawnSync('git', ['remote'], { cwd: root, encoding: 'utf8' });
+  const remotes = String(remotesResult.stdout || '').split(/\r?\n/).map((line) => line.trim());
   const source = remotes.includes(UPSTREAM_REMOTE) ? UPSTREAM_REMOTE : (pin.repo || DEFAULT_REPO);
-  spawnSync('git', ['fetch', '--no-tags', source, pin.ref], { cwd: root, encoding: 'utf8' });
+  const fetched = spawnSync('git', ['fetch', '--no-tags', source, pin.ref], { cwd: root, encoding: 'utf8' });
+  if (fetched.error || fetched.status !== 0) {
+    const detail = (fetched.error ? fetched.error.message : (fetched.stderr || fetched.stdout || '')).trim().slice(0, 300);
+    const err = /** @type {Error & { code: string }} */ (
+      new Error(`git fetch --no-tags ${source} ${pin.ref} failed (status ${fetched.status ?? 'null'}): ${detail}`)
+    );
+    err.code = 'GIT_NETWORK_ERROR';
+    throw err;
+  }
 }
 
 /**
@@ -98,6 +107,7 @@ async function evaluateCandidate(candidate, pin, issueOpts) {
   }} */ (syncHarness({
     root: ROOT,
     args: { mode: 'sync', ref: candidate.ref, sha: candidate.sha, dryRun: true },
+    quiet: true,
   }));
   const conflicts = rawDryRun.conflicts || [];
   const changedFiles = rawDryRun.changedFiles || [];
@@ -164,9 +174,16 @@ async function main(argv) {
   const repository = (process.env.GITHUB_REPOSITORY || '').trim();
   const pin = readPin(ROOT);
 
-  let candidates;
   try {
-    candidates = await discoverUpstreamReleases({ repoUrl: pin.repo, pin, targetRef, token });
+    const candidates = await discoverUpstreamReleases({ repoUrl: pin.repo, pin, targetRef, token });
+    if (candidates.length > 0) {
+      ensurePinCommitPresent(ROOT, pin);
+    }
+    const reports = [];
+    for (const candidate of candidates) {
+      reports.push(await evaluateCandidate(candidate, pin, { createIssue: args.createIssue, repository, token }));
+    }
+    emitOutputs(args, pin, reports);
   } catch (error) {
     const code = /** @type {{ code?: string }} */ (error)?.code || '';
     if (args.nonDestructive && NON_DESTRUCTIVE_ERROR_CODES.has(code)) {
@@ -176,13 +193,6 @@ async function main(argv) {
     }
     throw error;
   }
-
-  ensurePinCommitPresent(ROOT, pin);
-  const reports = [];
-  for (const candidate of candidates) {
-    reports.push(await evaluateCandidate(candidate, pin, { createIssue: args.createIssue, repository, token }));
-  }
-  emitOutputs(args, pin, reports);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

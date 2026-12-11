@@ -90,6 +90,19 @@ body {
   color: var(--dsw-alias-label-primary);
 }
 
+.error-banner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.error-banner-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .card {
   display: flex;
   flex-direction: column;
@@ -302,6 +315,7 @@ body {
 
 .btn.ghost {
   background: transparent;
+  border-color: var(--dsw-alias-border-control);
 }
 
 .log-card {
@@ -320,6 +334,12 @@ body {
   overflow-y: auto;
   font-size: 12px;
   line-height: 18px;
+}
+
+.event-list:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+  border-radius: var(--dsw-radius-sm, 6px);
 }
 
 .event-item {

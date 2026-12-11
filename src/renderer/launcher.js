@@ -83,6 +83,12 @@ function bindImportToolbar(api) {
     }
   });
   $('btn-scan')?.addEventListener('click', () => refreshImport());
+  document.querySelectorAll('.import-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = /** @type {HTMLElement} */ (btn).dataset.importPreset;
+      if (preset) setImportPreset(preset);
+    });
+  });
   for (const id of ['btn-import-handoff', 'btn-import-footer-handoff']) {
     const btn = /** @type {HTMLButtonElement | null} */ ($(id));
     if (btn) btn.addEventListener('click', () => void handoffToDesktop('import', btn));
@@ -517,6 +523,27 @@ function bind() {
 document.addEventListener('DOMContentLoaded', () => {
   if (typeof window.watchShellTheme === 'function') {
     window.watchShellTheme();
+  }
+  const i18n = /** @type {any} */ (window).shellI18n;
+  if (i18n) {
+    if (typeof i18n.hydrate === 'function') i18n.hydrate(document);
+    if (typeof i18n.watchLocale === 'function') i18n.watchLocale(pageShell());
+    if (typeof i18n.subscribe === 'function') {
+      i18n.subscribe(() => {
+        const g = /** @type {any} */ (globalThis);
+        if (lastStatus) {
+          renderHomeStatus(lastStatus);
+          renderInstallCard(lastStatus);
+          renderRouteControls(lastStatus);
+          if (typeof g.renderVersionsHead === 'function') g.renderVersionsHead(lastStatus);
+          syncLauncherState(lastStatus);
+          if (typeof g.lastConfig !== 'undefined' && g.lastConfig) syncSettingsControls(lastStatus, g.lastConfig);
+        }
+        if (centerView) renderCenterNotice(centerView);
+        else if (g.lastUpdateCheck) renderUpdateCheck(g.lastUpdateCheck);
+        if (g.lastReleasesPayload && typeof g.renderReleases === 'function') g.renderReleases(g.lastReleasesPayload);
+      });
+    }
   }
   bind();
   mountFeedbackSurfaces();

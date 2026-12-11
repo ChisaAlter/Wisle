@@ -4,7 +4,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { getDesktopDshHome } = require('../shared/dsh-home');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
-const { resolveDshInstallAnchor, resolveDshInstallAnchors } = require('../shared/dsh-install-anchor');
+const { resolveDshInstallAnchors } = require('../shared/dsh-install-anchor');
 
 const PROFILE = 'web';
 const DROPPED = [
@@ -113,15 +113,6 @@ function webProfileDir() {
   return path.join(dshHome(), 'profiles', PROFILE);
 }
 
-function defaultInstallAnchor() {
-  try {
-    const { harnessRoot } = require('./paths');
-    return resolveDshInstallAnchor(harnessRoot()) || '';
-  } catch {
-    return '';
-  }
-}
-
 /** @returns {string[]} */
 function defaultInstallAnchors() {
   try {
@@ -197,37 +188,14 @@ function writeAtomic(file, contents) {
   atomicWriteFileSync(file, contents, { encoding: 'utf8' });
 }
 
-function replaceManagedBlock(text, begin, end, block) {
-  const start = text.indexOf(begin);
-  const stop = text.indexOf(end);
-  if (start !== -1 && stop !== -1 && stop > start) {
-    return `${text.slice(0, start)}${block}${text.slice(stop + end.length).replace(/^\r?\n/, '')}`;
-  }
-  // The shipped profile template is comments plus a lone `[]`. Appending a
-  // second document after that array is invalid YAML and loadProfile fails.
-  const withoutEmpty = text.replace(/(^|\r?\n)\[\s*\][ \t]*(\r?\n)*$/, '$1');
-  const prefix = withoutEmpty.trimEnd();
-  return prefix ? `${prefix}\n\n${block}` : block;
-}
-
-function upsertManagedBlock(file, begin, end, body) {
-  const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  const block = `${begin}\n${body.trimEnd()}\n${end}\n`;
-  const next = replaceManagedBlock(existing, begin, end, block);
-  if (next === existing) {
-    return false;
-  }
-  writeAtomic(file, next);
-  return true;
-}
-
 function stripNamedBlock(text, begin, end) {
   const start = text.indexOf(begin);
   const stop = text.indexOf(end);
   if (start === -1 || stop === -1 || stop < start) {
     return text;
   }
-  return `${text.slice(0, start)}${text.slice(stop + end.length)}`.replace(/\n{3,}/g, '\n\n');
+  const tail = text.slice(stop + end.length).replace(/^\r?\n/, '');
+  return `${text.slice(0, start)}${tail}`.replace(/\n{3,}/g, '\n\n');
 }
 
 /** Whether the text carries any YAML document content (a non-comment line). */

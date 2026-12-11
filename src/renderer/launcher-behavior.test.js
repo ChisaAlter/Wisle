@@ -8,11 +8,11 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const kit = require('./launcher-test-kit.cjs');
+const { loadLauncherPage, launcherSources } = require('./launcher-test-kit.cjs');
 
 test('version installation displays manual DMG instructions and releases busy state', async () => {
   const api = { installRelease: async () => ({ manualInstall: true, launched: false, message: 'Drag into Applications' }) };
-  const { context, document: doc, evalIn } = kit.loadLauncherPage({ api });
+  const { context, document: doc, evalIn } = loadLauncherPage({ api });
   const phases = [];
   Object.assign(context, {
     // Slim launcher package: no update center answers, the legacy flow runs.
@@ -27,7 +27,7 @@ test('version installation displays manual DMG instructions and releases busy st
 });
 
 test('installation feedback distinguishes unknown length, retry and waiting for the wizard', () => {
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const installPhaseText = context.installPhaseText;
   const text = installPhaseText({ phase: 'download', percent: null, received: 1048576, total: 0 });
   assert.match(text, /1\.0 MB/);
@@ -49,7 +49,7 @@ test('delta fallback reports actual installer stages and only certifies applied 
     { result: { mode: 'full', cancelled: true, status: 'waiting', message: '已停止等待，安装向导仍在运行' }, phase: 'waiting' },
   ];
   for (const { result, phase } of scenarios) {
-    const { context, document: doc, evalIn } = kit.loadLauncherPage({
+    const { context, document: doc, evalIn } = loadLauncherPage({
       api: { installDelta: async () => result },
     });
     const phases = [];
@@ -77,7 +77,7 @@ test('delta fallback reports actual installer stages and only certifies applied 
 });
 
 test('unconfirmed installation clears activity and a retry restores the progress surface', () => {
-  const { context, document: doc } = kit.loadLauncherPage({ api: {} });
+  const { context, document: doc } = loadLauncherPage({ api: {} });
   const paintProgress = context.paintProgress;
   const wrap = doc.createElement('div');
   doc.body.appendChild(wrap);
@@ -102,7 +102,7 @@ function buttons(n, disabled = []) {
 }
 
 test('radioNextIndex advances right/down and wraps at the end', () => {
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const radioNextIndex = context.radioNextIndex;
   const enabled = buttons(3);
   assert.equal(radioNextIndex(enabled, 0, 'ArrowRight'), 1);
@@ -111,7 +111,7 @@ test('radioNextIndex advances right/down and wraps at the end', () => {
 });
 
 test('radioNextIndex retreats left/up and wraps at the start', () => {
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const radioNextIndex = context.radioNextIndex;
   const enabled = buttons(3);
   assert.equal(radioNextIndex(enabled, 2, 'ArrowLeft'), 1);
@@ -120,7 +120,7 @@ test('radioNextIndex retreats left/up and wraps at the start', () => {
 });
 
 test('radioNextIndex ignores non-arrow keys so other controls keep them', () => {
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const radioNextIndex = context.radioNextIndex;
   const enabled = buttons(2);
   assert.equal(radioNextIndex(enabled, 0, 'Tab'), -1);
@@ -132,7 +132,7 @@ test('radio group callers pre-filter disabled so the enabled list never lands on
   // The navigation helper is only ever handed the enabled subset — the same
   // filter renderRouteControls applies — so a disabled middle item is skipped
   // by construction (it is not in `enabled` at all).
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const radioNextIndex = context.radioNextIndex;
   const all = buttons(4, [1, 3]);
   const enabled = all.filter((b) => !b.disabled);
@@ -145,7 +145,7 @@ test('a single keypress maps to exactly one index step (no replay)', () => {
   // Regression for stacked listeners: the handler computes one `next` from
   // the live enabled list and applies it once. Multiple render passes must
   // not multiply the step — the container binds once via dataset.navBound.
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const enabled = buttons(3);
   const presses = ['ArrowRight'];
   const applied = presses.map((k) => context.radioNextIndex(enabled, 0, k)).filter((i) => i >= 0);
@@ -157,7 +157,7 @@ test('route pick serialization: Right then Left before refresh issues BOTH saves
   // Regression for the pickRoute race: Right (issue A) then Left (issue B)
   // before the status refresh re-renders must not drop B just because the
   // rendered selection still showed the first target.
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const issueRouteSave = context.issueRouteSave;
   const saved = [];
   const api = { saveLauncherConfig: async ({ downloadRoute }) => { saved.push(downloadRoute); } };
@@ -175,7 +175,7 @@ test('route pick serialization: Right then Left before refresh issues BOTH saves
 });
 
 test('route pick surfaces save errors only for the latest issued pick', async () => {
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const issueRouteSave = context.issueRouteSave;
   const saved = [];
   const api = {
@@ -193,7 +193,7 @@ test('a failed route save resets the issued marker so the same route can be retr
   // Regression for the dedup marker surviving a failed save: previously a
   // rejected write left `lastIssuedRoute` pointing at the un-persisted value,
   // so re-picking that route compared equal and was silently dropped.
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const issueRouteSave = context.issueRouteSave;
   const saved = [];
   let fail = true;
@@ -220,7 +220,7 @@ test('a resolved {ok:false} route-save refusal is treated as a failure, not succ
   // maintenance-in-progress) rather than reject. issueRouteSave must treat
   // that as a failed save — reset the marker and surface the error — instead
   // of returning success on a route that was never persisted.
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const issueRouteSave = context.issueRouteSave;
   const saved = [];
   let refuse = true;
@@ -258,7 +258,7 @@ test('launcher.html import sub-panes are div[role=tabpanel] with tabindex', () =
 
 test('route picker renders roving tabindex radios bound once via navBound', () => {
   // The picker buttons carry a roving tabindex (current = 0, rest = -1).
-  const src = [...kit.launcherSources().values()].join('\n');
+  const src = [...launcherSources().values()].join('\n');
   assert.match(src, /tabindex: route\.id === current \? '0' : '-1'/, 'picker radio must rove tabindex');
   // Focus handlers bind exactly once (navBound) for both picker and seg.
   const navBinds = (src.match(/dataset\.navBound = '1'/g) || []).length;
@@ -268,7 +268,7 @@ test('route picker renders roving tabindex radios bound once via navBound', () =
 });
 
 test('disable-suspects button visibility aligns with startupRecoveryGuidance kind', () => {
-  const { context, document } = kit.loadLauncherPage({ api: {} });
+  const { context, document } = loadLauncherPage({ api: {} });
   const btn = document.getElementById('btn-disable-suspects');
   context.renderHomeRecovery({
     lastStart: { ok: false },
@@ -289,7 +289,7 @@ test('disable-suspects button visibility aligns with startupRecoveryGuidance kin
 });
 
 test('appConfirm serializes overlapping prompts in FIFO order without cancelling earlier prompt', async () => {
-  const { context, document } = kit.loadLauncherPage({ api: {} });
+  const { context, document } = loadLauncherPage({ api: {} });
   context.bind();
   const p1 = context.appConfirm({ title: '确认一', body: 'first' });
   const p2 = context.appConfirm({ title: '确认二', body: 'second' });
@@ -317,7 +317,7 @@ test('appConfirm serializes overlapping prompts in FIFO order without cancelling
 });
 
 test('ERROR_LABELS and pluginErrorHint translate backend machine codes to Chinese', () => {
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   const codes = [
     'slim-import-unsupported',
     'operation-in-progress',
@@ -348,7 +348,7 @@ test('showTab temporarily hides #home-update off home and btn-check-update re-pr
     target: { version: '0.9.9' },
     releaseNotes: 'bug fixes',
   };
-  const { context, document } = kit.loadLauncherPage({
+  const { context, document } = loadLauncherPage({
     api: {
       launcherStatus: async () => ({ ok: true, config: {}, desktop: { state: 'ready' }, components: { items: [] } }),
       getConfig: async () => ({}),
@@ -382,7 +382,7 @@ test('showTab temporarily hides #home-update off home and btn-check-update re-pr
 
 test('route-pop closes without yanking focus on focusout, toggles via trigger click, and restores focus on Escape', () => {
   const routes = [{ id: 'cnb', label: '国内镜像' }, { id: 'github', label: 'GitHub' }];
-  const { context, document } = kit.loadLauncherPage({ api: {} });
+  const { context, document } = loadLauncherPage({ api: {} });
   context.bind();
   context.renderRouteControls({ downloadRoute: 'cnb', routes });
   const chip = document.getElementById('rail-route-btn');
@@ -415,7 +415,7 @@ test('route-pop closes without yanking focus on focusout, toggles via trigger cl
 });
 
 test('importProgressText formats mcp, settings, and credentials phases', () => {
-  const { context } = kit.loadLauncherPage({ api: {} });
+  const { context } = loadLauncherPage({ api: {} });
   assert.equal(
     context.importProgressText({ phase: 'mcp', id: 'ctx7', done: 1, total: 2 }),
     '正在导入MCP 1/2：ctx7',
@@ -431,7 +431,7 @@ test('importProgressText formats mcp, settings, and credentials phases', () => {
 });
 
 test('routeLabel strict mode resolves only registered route labels and drops unknown identifiers', () => {
-  const { context, document } = kit.loadLauncherPage({ api: {} });
+  const { context, document } = loadLauncherPage({ api: {} });
   const routes = [{ id: 'cnb', label: '国内镜像' }, { id: 'github', label: 'GitHub' }];
   assert.equal(context.routeLabel(routes, 'cnb'), '国内镜像');
   assert.equal(context.routeLabel(routes, 'custom-mirror'), 'custom-mirror');

@@ -708,3 +708,79 @@ test('system-level gitconfig discovery parses system excludesfile and falls back
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+test('parity: indexed literal/ext/negation interleaving, dirOnly conflicts, escaped literals, and prefilter buckets', async () => {
+  const root = makeTempDir();
+  const env = isolatedGitEnv(root);
+  try {
+    initRepo(root, env);
+    writeFiles(root, {
+      '.gitignore': [
+        '*.log', '!keep.log', '*.d.ts', '!keep.d.ts',
+        'foo', '!foo/', 'bar/', '!bar',
+        '*.mix', '!*.mix/', 'dirconflict', '!dirconflict/',
+        '\\*star.txt', '\\?q.txt', '\\[brk].txt',
+        'pkg/*.tmp', '!pkg/keep.tmp', 'pkg/sub/deep.bin',
+        'pre-*.out', '!pre-ok.out', '**/any-gen/*.js',
+      ].join('\n'),
+      'a.log': '', 'keep.log': '', 'a.d.ts': '', 'keep.d.ts': '',
+      'foo': '', 'bar/inside.txt': '', 'f.mix': '', 'd.mix/inside.txt': '',
+      'dirconflict/inside.txt': '',
+      'pre-1.out': '', 'pre-ok.out': '', 'unrelated.txt': '',
+      'pkg/drop.tmp': '', 'pkg/keep.tmp': '', 'pkg/sub/deep.bin': '', 'pkg/sub/stay.bin': '',
+      'nested/any-gen/x.js': '', 'nested/any-gen/x.ts': '',
+    });
+    await assertParityWithGit(root, '', env, 'indexed-root');
+    await assertParityWithGit(root, 'pkg', env, 'indexed-pkg');
+    await assertParityWithGit(root, 'pkg/sub', env, 'indexed-pkg-sub');
+    await assertParityWithGit(root, 'nested/any-gen', env, 'indexed-any-gen');
+    // Synthetic escaped-literal candidates (including characters invalid on Windows FS)
+    const realTarget = fs.realpathSync(root);
+    const synth = [
+      { name: '*star.txt', isDirectory: false },
+      { name: '?q.txt', isDirectory: false },
+      { name: '[brk].txt', isDirectory: false },
+      { name: 'foo', isDirectory: true },
+      { name: 'foo', isDirectory: false },
+    ];
+    const relPaths = ['*star.txt', '?q.txt', '[brk].txt', 'foo-dir', 'foo-file'];
+    const res = await matchGitIgnoredInProcess({
+      cwd: root, realCwd: realTarget, relativePath: '', target: realTarget, realTarget,
+      candidates: synth, relPaths, targetHasDotGit: true, targetHasGitIgnore: true, env,
+    });
+    assert.equal(res.handled, true);
+    assert.equal(res.ignored.has('*star.txt'), true);
+    assert.equal(res.ignored.has('?q.txt'), true);
+    assert.equal(res.ignored.has('[brk].txt'), true);
+    assert.equal(res.ignored.has('foo-dir'), false);
+    assert.equal(res.ignored.has('foo-file'), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('resolveGitDirEntry cache invalidates immediately when .git metadata is removed or replaced', async () => {
+  const root = makeTempDir();
+  const env = isolatedGitEnv(root);
+  try {
+    initRepo(root, env);
+    writeFiles(root, { '.gitignore': '*.log\n', 'a.log': '', 'b.txt': '' });
+    const first = await assertParityWithGit(root, '', env, 'gitdir-cache-valid');
+    assert.equal(first.has('a.log'), true);
+
+    // Replace .git directory with an empty directory (invalid repo) — must invalidate immediately.
+    fs.rmSync(path.join(root, '.git'), { recursive: true, force: true });
+    fs.mkdirSync(path.join(root, '.git'));
+    const second = await assertParityWithGit(root, '', env, 'gitdir-cache-invalidated-empty');
+    assert.equal(second.size, 0);
+
+    // Re-initialize .git — must invalidate cached null and resume ignoring *.log.
+    fs.rmSync(path.join(root, '.git'), { recursive: true, force: true });
+    initRepo(root, env);
+    const third = await assertParityWithGit(root, '', env, 'gitdir-cache-reinit');
+    assert.equal(third.has('a.log'), true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+

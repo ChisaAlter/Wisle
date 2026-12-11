@@ -9,9 +9,10 @@ const fs = require('fs');
 const path = require('path');
 const update = require('../../main/update');
 const { sanitizeDownloadFilename } = require('../../main/download-path');
+const { atomicWriteFileSync } = require('../../shared/fs-safe');
 const releaseSource = require('../release-source');
-const runtimeInstall = require('../runtime-install');
-const installDetect = require('../install-detect');
+const { installedInfo, configuredRoute, invalidateInstalledCache } = require('../runtime-install');
+const { updateRegistryDisplayVersion } = require('../install-detect');
 const { isLauncherPackage } = require('../product');
 const apply = require('./apply');
 const manifest = require('./manifest');
@@ -73,14 +74,14 @@ function defaultDeltaDir() {
 function syncPostDeltaState(installed, toVersion, deps = {}) {
   const invalidateCache = typeof deps.invalidateInstalledCache === 'function'
     ? deps.invalidateInstalledCache
-    : runtimeInstall.invalidateInstalledCache;
+    : invalidateInstalledCache;
   invalidateCache();
   if (!installed.registryKey) {
     return;
   }
   const syncDisplayVersion = typeof deps.updateRegistryDisplayVersion === 'function'
     ? deps.updateRegistryDisplayVersion
-    : installDetect.updateRegistryDisplayVersion;
+    : updateRegistryDisplayVersion;
   try {
     syncDisplayVersion(installed.registryKey, toVersion, deps);
   } catch {
@@ -114,13 +115,13 @@ async function installDelta(tag, onProgress, deps = {}) {
     }
     const installed = typeof deps.installedInfo === 'function'
       ? await deps.installedInfo({ fresh: true })
-      : runtimeInstall.installedInfo({ fresh: true });
+      : installedInfo({ fresh: true });
     if (!installed?.registeredInstall || !installed.installPath) {
       return failed('no-installed-base');
     }
 
     const route = releaseSource.normalizeRoute(deps.route)
-      || runtimeInstall.configuredRoute(deps)
+      || configuredRoute(deps)
       || 'github';
     const release = await fetchRelease(route, resolvedTag, deps);
     if (!release || release.draft) {
@@ -151,7 +152,7 @@ async function installDelta(tag, onProgress, deps = {}) {
     try {
       // Sidecar lets contributeStatus report the tag the cached artifact
       // belongs to (the filename only carries from/to versions).
-      fs.writeFileSync(`${dest}.json`, JSON.stringify({ tag: resolvedTag, from: installed.version, to: toVersion }));
+      atomicWriteFileSync(`${dest}.json`, JSON.stringify({ tag: resolvedTag, from: installed.version, to: toVersion }));
     } catch { /* status nicety only */ }
 
     const applied = await (deps.applyFile || apply.applyDeltaFile)(

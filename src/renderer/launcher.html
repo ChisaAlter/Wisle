@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="launcher.css" />
   <link rel="stylesheet" href="feedback.css" />
   <script src="theme.js"></script>
+  <script src="../shared/shell-i18n.js"></script>
   <script src="launcher-components.js" defer></script>
 </head>
 <body>
@@ -26,41 +27,41 @@
           <span class="brand-role">LAUNCHER</span>
         </span>
       </div>
-      <nav class="tabs" role="tablist" aria-label="启动器分区" aria-orientation="vertical">
+      <nav class="tabs" role="tablist" aria-label="启动器分区" data-i18n-attr="aria-label:launcher.nav.label" aria-orientation="vertical">
         <button type="button" class="tab is-active" data-tab="home" role="tab" aria-selected="true" id="tab-home" aria-controls="panel-home">
           <svg class="tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.75 7.25 7.45 2.4a.85.85 0 0 1 1.1 0l5.7 4.85" /><path d="M3.25 6v6.75c0 .69.56 1.25 1.25 1.25h7c.69 0 1.25-.56 1.25-1.25V6" /><path d="M6.25 14V9.75c0-.41.34-.75.75-.75h2c.41 0 .75.34.75.75V14" /></svg>
-          首页
+          <span data-i18n="launcher.nav.home">首页</span>
         </button>
         <button type="button" class="tab" data-tab="components" role="tab" aria-selected="false" id="tab-components-btn" aria-controls="tab-components" tabindex="-1">
           <svg class="tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.25" y="2.25" width="4" height="4" rx="1" /><rect x="2.25" y="9.75" width="4" height="4" rx="1" /><rect x="9.75" y="9.75" width="4" height="4" rx="1" /><path d="M11.75 1.75v5M9.25 4.25h5" /></svg>
-          组件
+          <span data-i18n="launcher.nav.components">组件</span>
           <span class="tab-badge" id="tab-badge-components" hidden></span>
         </button>
         <button type="button" class="tab" data-tab="versions" role="tab" aria-selected="false" id="tab-versions" aria-controls="panel-versions" tabindex="-1">
           <svg class="tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.481371 2.304371 a1.159971 1.159971 0 0 0-.962742 0 L2.547971 4.566371 a.580029 .580029 0 0 0 0 1.0614 l4.9764 2.267829 a1.159971 1.159971 0 0 0 .962829 0 l4.9764-2.262 a.580029 .580029 0 0 0 0-1.0614Z" /><path d="M2.199971 8 a.580029 .580029 0 0 0 .336429 .527829 l4.987971 2.267742 a1.159971 1.159971 0 0 0 .957 0 l4.9764-2.262 A.580029 .580029 0 0 0 13.800029 8" /><path d="M2.199971 10.899971 a.580029 .580029 0 0 0 .336429 .527829 l4.987971 2.267829 a1.159971 1.159971 0 0 0 .957 0 l4.9764-2.262 A.580029 .580029 0 0 0 13.800029 10.899971" /></svg>
-          版本
+          <span data-i18n="launcher.nav.versions">版本</span>
         </button>
         <button type="button" class="tab" data-tab="import" role="tab" aria-selected="false" id="tab-import" aria-controls="panel-import" tabindex="-1">
           <svg class="tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.95317V10.0469" /><path d="M4.25 6.29688L8 10.0469L11.75 6.29688" /><path d="M1.5 10.0469V13.158C1.5 13.3937 1.60536 13.6198 1.79289 13.7865C1.98043 13.9532 2.23478 14.0469 2.5 14.0469H13.5C13.7652 14.0469 14.0196 13.9532 14.2071 13.7865C14.3946 13.6198 14.5 13.3937 14.5 13.158V10.0469" /></svg>
-          导入
+          <span data-i18n="launcher.nav.import">导入</span>
         </button>
         <button type="button" class="tab" data-tab="plugins" role="tab" aria-selected="false" id="tab-plugins" aria-controls="panel-plugins" tabindex="-1">
           <svg class="tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.84457 5.06199C11.6605 4.93876 14.7962 6.14848 14.8484 7.76397C14.8875 8.97461 13.1838 10.0696 10.7215 10.5942" /><path d="M5.12742 8.07731C5.00419 4.26138 6.21391 1.12568 7.8294 1.07351C9.04004 1.03441 10.135 2.73808 10.6596 5.20037" /><path d="M8.02457 10.6802C4.20865 10.8034 1.07294 9.5937 1.02077 7.97821C0.981678 6.76758 2.68535 5.67262 5.14763 5.14798" /><path d="M10.7476 7.89535C10.8708 11.7113 9.66109 14.847 8.0456 14.8991C6.83496 14.9382 5.74 13.2346 5.21536 10.7723" /></svg>
-          插件排查
+          <span data-i18n="launcher.nav.plugins">插件排查</span>
         </button>
         <button type="button" class="tab" data-tab="settings" role="tab" aria-selected="false" id="tab-settings" aria-controls="panel-settings" tabindex="-1">
           <svg class="tab-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9.75012C8.9665 9.75012 9.75 8.96662 9.75 8.00012C9.75 7.03362 8.9665 6.25012 8 6.25012C7.0335 6.25012 6.25 7.03362 6.25 8.00012C6.25 8.96662 7.0335 9.75012 8 9.75012Z" /><path d="M13.0107 7.79377C12.9505 7.89401 12.9205 7.94413 12.9205 7.99951C12.9205 8.0549 12.9505 8.10502 13.0106 8.20528L13.9849 9.83006C14.045 9.93029 14.0751 9.9804 14.0751 10.0358C14.0751 10.0911 14.045 10.1413 13.9849 10.2415L13.0037 11.8777C12.9468 11.9726 12.9184 12.0201 12.8725 12.0461C12.8267 12.072 12.7713 12.072 12.6607 12.072H10.6704C10.5598 12.072 10.5045 12.072 10.4586 12.098C10.4128 12.1239 10.3843 12.1714 10.3274 12.2662L9.33825 13.9142C9.28133 14.009 9.25287 14.0564 9.20703 14.0823C9.16118 14.1083 9.10588 14.1083 8.99529 14.1083H7.00486C6.89426 14.1083 6.83896 14.1083 6.79312 14.0823C6.74727 14.0564 6.71881 14.009 6.6619 13.9142L5.67273 12.2662C5.61581 12.1714 5.58735 12.1239 5.54151 12.098C5.49566 12.072 5.44036 12.072 5.32977 12.072H3.33945C3.2288 12.072 3.17347 12.072 3.12761 12.0461C3.08176 12.0201 3.0533 11.9726 2.9964 11.8777L2.0152 10.2415C1.9551 10.1413 1.92505 10.0911 1.92505 10.0358C1.92505 9.9804 1.9551 9.93029 2.0152 9.83006L2.98951 8.20528C3.04963 8.10502 3.07969 8.0549 3.07969 7.99951C3.07968 7.94413 3.04961 7.89401 2.98946 7.79377L2.01529 6.17011C1.95514 6.06987 1.92507 6.01975 1.92507 5.96437C1.92506 5.90899 1.95512 5.85886 2.01524 5.7586L2.9964 4.1224C3.0533 4.0275 3.08176 3.98005 3.12761 3.95408C3.17347 3.92811 3.2288 3.92811 3.33945 3.92811H5.32977C5.44036 3.92811 5.49566 3.92811 5.54151 3.90216C5.58735 3.87621 5.61581 3.82879 5.67273 3.73397L6.6619 2.08599C6.71881 1.99116 6.74727 1.94375 6.79312 1.9178C6.83896 1.89185 6.89426 1.89185 7.00486 1.89185H8.99529C9.10588 1.89185 9.16118 1.89185 9.20703 1.9178C9.25287 1.94375 9.28133 1.99116 9.33825 2.08599L10.3274 3.73397C10.3843 3.82879 10.4128 3.87621 10.4586 3.90216C10.5045 3.92811 10.5598 3.92811 10.6704 3.92811H12.6607C12.7713 3.92811 12.8267 3.92811 12.8725 3.95408C12.9184 3.98005 12.9468 4.0275 13.0037 4.1224L13.9849 5.7586C14.045 5.85886 14.0751 5.90899 14.0751 5.96437C14.0751 6.01975 14.045 6.06987 13.9849 6.17011L13.0107 7.79377Z" stroke-miterlimit="10" /></svg>
-          设置
+          <span data-i18n="launcher.nav.settings">设置</span>
         </button>
       </nav>
       <div class="rail-foot">
         <span class="route-pop-wrap rail-route-wrap">
-          <button type="button" class="line-chip line-chip-btn" id="rail-route-btn" aria-haspopup="listbox" aria-expanded="false" title="切换下载线路">
+          <button type="button" class="line-chip line-chip-btn" id="rail-route-btn" aria-haspopup="listbox" aria-expanded="false" title="切换下载线路" data-i18n-attr="title:launcher.rail.routeTitle">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.99986 14.0887C11.3626 14.0887 14.0886 11.3627 14.0886 7.99998C14.0886 4.63727 11.3626 1.91125 7.99986 1.91125C4.63715 1.91125 1.91113 4.63727 1.91113 7.99998C1.91113 11.3627 4.63715 14.0887 7.99986 14.0887Z" /><path d="M2.34619 8H13.6538" /><path d="M7.99976 14.0889C9.23509 14.0889 10.1743 11.3629 10.1743 8.00006C10.1743 4.63739 9.23509 1.91138 7.99976 1.91138" /><path d="M7.99973 14.0889C6.76445 14.0889 5.8252 11.3629 5.8252 8.00006C5.8252 4.63739 6.76445 1.91138 7.99973 1.91138" /></svg>
-            <span class="route-chip-label">线路</span> <b class="cur-line" id="rail-route"></b>
+            <span class="route-chip-label" data-i18n="launcher.rail.routeLabel">线路</span> <b class="cur-line" id="rail-route"></b>
             <svg class="route-chip-chev" viewBox="1 1 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6" /></svg>
           </button>
-          <div class="route-pop route-pop-up" id="rail-route-pop" role="listbox" aria-label="下载线路" hidden></div>
+          <div class="route-pop route-pop-up" id="rail-route-pop" role="listbox" aria-label="下载线路" data-i18n-attr="aria-label:launcher.rail.routeListbox" hidden></div>
         </span>
       </div>
     </aside>
@@ -68,64 +69,64 @@
       <main>
         <h1 class="visually-hidden">Wisle 启动器</h1>
         <section id="panel-home" class="panel is-active" role="tabpanel" aria-labelledby="tab-home">
-          <header class="home-heading"><div><h2>首页</h2><p id="lede">桌面端与组件，一处管理。</p></div><button type="button" class="ghost small" data-goto="versions">版本管理</button></header>
+          <header class="home-heading"><div><h2 data-i18n="launcher.home.title">首页</h2><p id="lede" data-i18n="launcher.home.lede">桌面端与组件，一处管理。</p></div><button type="button" class="ghost small" data-goto="versions" data-i18n="launcher.home.manageVersions">版本管理</button></header>
           <section class="home-desktop" aria-labelledby="home-desktop-title">
-            <div class="home-desktop-head"><div class="home-product"><div><span class="home-eyebrow">桌面应用</span><h3 id="home-desktop-title">Wisle 桌面端</h3></div></div><span class="badge" id="home-version">读取版本…</span></div>
-            <p class="home-description">在桌面端开始对话，管理模型与工作区。</p>
-            <div class="home-desktop-controls"><p class="home-desktop-status"><span class="home-state-dot" id="home-state-dot" aria-hidden="true"></span><span id="home-status" role="status" aria-live="polite" aria-atomic="true">正在读取状态…</span><span id="home-run-badge" hidden></span></p>
+            <div class="home-desktop-head"><div class="home-product"><div><span class="home-eyebrow" data-i18n="launcher.home.eyebrowDesktop">桌面应用</span><h3 id="home-desktop-title" data-i18n="launcher.home.desktopTitle">Wisle 桌面端</h3></div></div><span class="badge" id="home-version" data-i18n="launcher.home.readingVersion">读取版本…</span></div>
+            <p class="home-description" data-i18n="launcher.home.desktopDesc">在桌面端开始对话，管理模型与工作区。</p>
+            <div class="home-desktop-controls"><p class="home-desktop-status"><span class="home-state-dot" id="home-state-dot" aria-hidden="true"></span><span id="home-status" role="status" aria-live="polite" aria-atomic="true" data-i18n="launcher.home.readingStatus">正在读取状态…</span><span id="home-run-badge" hidden></span></p>
             <div class="actions" id="home-actions">
-              <button type="button" class="primary" id="btn-start">启动桌面端</button>
-              <button type="button" class="ghost" id="btn-stop" hidden>关闭桌面端</button>
-              <button type="button" class="ghost" id="btn-check-update">检查更新</button>
+              <button type="button" class="primary" id="btn-start" data-i18n="launcher.home.startDesktop">启动桌面端</button>
+              <button type="button" class="ghost" id="btn-stop" hidden data-i18n="launcher.home.stopDesktop">关闭桌面端</button>
+              <button type="button" class="ghost" id="btn-check-update" data-i18n="launcher.home.checkUpdate">检查更新</button>
             </div></div>
             <p class="update-fail" data-update-fail role="status" hidden></p>
-            <p class="meta" id="home-running-note">桌面端运行时，关闭启动器窗口不会停止桌面端。可从托盘重新打开启动器。</p>
+            <p class="meta" id="home-running-note" data-i18n="launcher.home.runningNote">桌面端运行时，关闭启动器窗口不会停止桌面端。可从托盘重新打开启动器。</p>
             <div class="home-update" id="home-update" role="status" hidden>
-              <div><span class="home-eyebrow">桌面端更新</span><p id="home-update-text"></p></div><div class="home-update-actions"><button type="button" class="primary small" id="btn-home-update">立即更新</button><button type="button" class="ghost small" data-goto="versions">查看版本</button></div>
+              <div><span class="home-eyebrow" data-i18n="launcher.home.eyebrowUpdate">桌面端更新</span><p id="home-update-text"></p></div><div class="home-update-actions"><button type="button" class="primary small" id="btn-home-update" data-i18n="launcher.home.updateNow">立即更新</button><button type="button" class="ghost small" data-goto="versions" data-i18n="launcher.home.viewVersions">查看版本</button></div>
             </div>
           </section>
           <section id="home-install" class="card" hidden>
-            <h3 class="card-title">安装桌面端</h3>
-            <p class="lede lede-block" id="install-lede">未检测到本机安装的桌面端。选择下载线路后安装。</p>
-            <div class="line-grid" id="route-picker" role="radiogroup" aria-label="下载线路"></div>
+            <h3 class="card-title" data-i18n="launcher.home.installTitle">安装桌面端</h3>
+            <p class="lede lede-block" id="install-lede" data-i18n="launcher.home.installLede">未检测到本机安装的桌面端。选择下载线路后安装。</p>
+            <div class="line-grid" id="route-picker" role="radiogroup" aria-label="下载线路" data-i18n-attr="aria-label:launcher.rail.routeListbox"></div>
             <div class="actions">
-              <button type="button" class="primary" id="btn-install-runtime">下载并安装桌面端</button>
-              <button type="button" class="ghost" id="btn-install-cancel" hidden>取消</button>
-              <span class="row-meta install-meta">下载后校验文件完整性</span>
+              <button type="button" class="primary" id="btn-install-runtime" data-i18n="launcher.home.downloadInstall">下载并安装桌面端</button>
+              <button type="button" class="ghost" id="btn-install-cancel" hidden data-i18n="launcher.home.cancel">取消</button>
+              <span class="row-meta install-meta" data-i18n="launcher.home.verifyNote">下载后校验文件完整性</span>
             </div>
             <div class="progress-card" id="install-progress-card" hidden>
               <div class="progress-head">
-                <span class="ph-title" id="install-progress-title">正在安装桌面端</span>
-                <span class="badge blue" id="install-progress-kind" hidden>增量包</span>
+                <span class="ph-title" id="install-progress-title" data-i18n="launcher.home.installingTitle">正在安装桌面端</span>
+                <span class="badge blue" id="install-progress-kind" hidden data-i18n="launcher.home.deltaBadge">增量包</span>
                 <span class="ph-pct" id="install-progress-pct"></span>
               </div>
-              <div class="bar"><i id="install-progress-bar"></i></div>
+              <div class="bar" role="progressbar" aria-labelledby="install-progress-title" aria-valuemin="0" aria-valuemax="100"><i id="install-progress-bar"></i></div>
               <div class="phases" id="install-progress-phases"></div>
               <p class="progress" id="install-progress"></p>
             </div>
           </section>
           <section id="home-components" class="home-components" aria-labelledby="home-components-title" hidden>
-            <header class="home-section-head"><div><h3 id="home-components-title">我的组件</h3><p>按需开启，扩展 Wisle 的能力。</p></div><button type="button" class="ghost small" data-goto="components">管理组件</button></header>
+            <header class="home-section-head"><div><h3 id="home-components-title" data-i18n="launcher.home.myComponents">我的组件</h3><p data-i18n="launcher.home.myComponentsDesc">按需开启，扩展 Wisle 的能力。</p></div><button type="button" class="ghost small" data-goto="components" data-i18n="launcher.home.manageComponents">管理组件</button></header>
             <div class="home-component-grid" id="home-components-list"></div>
           </section>
           <section id="home-plugin-guidance" class="card" role="status" aria-labelledby="home-plugin-guidance-title" hidden>
-            <h3 class="card-title" id="home-plugin-guidance-title">插件加载失败</h3>
+            <h3 class="card-title" id="home-plugin-guidance-title" data-i18n="launcher.home.pluginFailTitle">插件加载失败</h3>
             <p class="recovery-verdict" id="home-plugin-guidance-body"></p>
             <div class="actions">
-              <button type="button" class="primary" id="btn-recover-plugins">禁用并启动 Wisle</button>
-              <button type="button" class="ghost" data-goto="plugins">查看插件排查</button>
+              <button type="button" class="primary" id="btn-recover-plugins" data-i18n="launcher.home.disableAndStart">禁用并启动 Wisle</button>
+              <button type="button" class="ghost" data-goto="plugins" data-i18n="launcher.home.viewPlugins">查看插件排查</button>
             </div>
           </section>
           <details id="home-recovery" class="recovery-board" hidden>
-            <summary class="recovery-head"><h3>启动诊断</h3></summary>
+            <summary class="recovery-head"><h3 data-i18n="launcher.home.diagnosticsTitle">启动诊断</h3></summary>
             <p class="recovery-verdict" id="home-recovery-verdict"></p>
             <div class="actions actions-recovery" id="home-recovery-actions" hidden>
-              <span class="actions-recovery-label">插件恢复</span>
-              <button type="button" class="ghost small" id="btn-skip">跳过用户插件启动</button>
-              <button type="button" class="ghost small" id="btn-retry-full">恢复完整插件并启动</button>
+              <span class="actions-recovery-label" data-i18n="launcher.home.pluginRecovery">插件恢复</span>
+              <button type="button" class="ghost small" id="btn-skip" data-i18n="launcher.home.skipUserPlugins">跳过用户插件启动</button>
+              <button type="button" class="ghost small" id="btn-retry-full" data-i18n="launcher.home.retryFullPlugins">恢复完整插件并启动</button>
             </div>
             <div class="actions recovery-actions">
-              <button type="button" class="ghost small" id="btn-disable-suspects">禁用失败插件并启动</button>
+              <button type="button" class="ghost small" id="btn-disable-suspects" data-i18n="launcher.home.disableSuspects">禁用失败插件并启动</button>
             </div>
             <ul id="home-recovery-list" class="list"></ul>
           </details>
@@ -133,107 +134,113 @@
         <section id="tab-components" class="panel" role="tabpanel" aria-labelledby="tab-components-btn" hidden></section>
         <section id="panel-versions" class="panel" role="tabpanel" aria-labelledby="tab-versions" hidden>
           <header class="page-head">
-            <h2>版本</h2>
+            <h2 data-i18n="launcher.versions.title">版本</h2>
             <span class="head-line" id="versions-route-wrap" hidden>
-              <span class="row-meta">当前线路</span>
+              <span class="row-meta" data-i18n="launcher.versions.currentRoute">当前线路</span>
               <span class="route-pop-wrap">
                 <button type="button" class="route-chip" id="versions-route-btn" aria-haspopup="listbox" aria-expanded="false">
                   <b class="cur-line" id="versions-route"></b>
                   <svg class="route-chip-chev" viewBox="1 1 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6" /></svg>
                 </button>
-                <div class="route-pop" id="versions-route-pop" role="listbox" aria-label="下载线路" hidden></div>
+                <div class="route-pop" id="versions-route-pop" role="listbox" aria-label="下载线路" data-i18n-attr="aria-label:launcher.rail.routeListbox" hidden></div>
               </span>
             </span>
           </header>
           <div class="need-install notice warn">
-            <span>需要先安装桌面端</span>
-            <span class="n-desc">选择线路后可继续浏览版本列表并下载安装。</span>
-            <button type="button" class="linklike" data-goto="home">回到首页安装</button>
+            <span data-i18n="launcher.versions.needInstallTitle">需要先安装桌面端</span>
+            <span class="n-desc" data-i18n="launcher.versions.needInstallDesc">选择线路后可继续浏览版本列表并下载安装。</span>
+            <button type="button" class="linklike" data-goto="home" data-i18n="launcher.versions.goHomeInstall">回到首页安装</button>
           </div>
           <section class="card ver-now" id="ver-now">
             <div class="ver-now-main">
-              <span class="ver-label" id="ver-label">本机版本</span>
+              <span class="ver-label" id="ver-label" data-i18n="launcher.versions.localVersion">本机版本</span>
               <span class="ver-num" id="ver-num">…</span>
-              <span class="badge green" id="ver-badge" hidden>已是最新</span>
+              <span class="badge green" id="ver-badge" hidden data-i18n="launcher.versions.upToDate">已是最新</span>
               <span class="ver-now-sub row-meta" id="ver-now-sub" hidden></span>
             </div>
             <span class="ver-now-actions" id="ver-now-actions">
               <span class="ver-cta" id="ver-cta"></span>
-              <button type="button" class="ghost small" id="btn-check-update-versions">检查更新</button>
+              <button type="button" class="ghost small" id="btn-check-update-versions" data-i18n="launcher.home.checkUpdate">检查更新</button>
             </span>
           </section>
           <p class="update-fail" data-update-fail role="status" hidden></p>
           <div class="card progress-card" id="update-progress-card" hidden>
             <div class="progress-head">
-              <span class="ph-title" id="update-progress-title">正在处理…</span>
-              <span class="badge blue" id="update-progress-kind" hidden>增量包</span>
+              <span class="ph-title" id="update-progress-title" data-i18n="launcher.versions.processing">正在处理…</span>
+              <span class="badge blue" id="update-progress-kind" hidden data-i18n="launcher.home.deltaBadge">增量包</span>
               <span class="ph-pct" id="update-progress-pct"></span>
             </div>
-            <div class="bar"><i id="update-progress-bar"></i></div>
+            <div class="bar" role="progressbar" aria-labelledby="update-progress-title" aria-valuemin="0" aria-valuemax="100"><i id="update-progress-bar"></i></div>
             <div class="phases" id="update-progress-phases"></div>
             <p class="progress" id="update-progress"></p>
-            <button type="button" class="ghost" id="btn-version-install-cancel" hidden>取消</button>
+            <button type="button" class="ghost" id="btn-version-install-cancel" hidden data-i18n="launcher.home.cancel">取消</button>
           </div>
           <div class="ver-list-head">
-            <span class="ver-list-title">全部版本<span class="row-meta ver-list-note"> · 点击版本行查看详情</span></span>
-            <button type="button" class="ghost small" id="btn-refresh-releases">刷新列表</button>
+            <span class="ver-list-title"><span data-i18n="launcher.versions.allVersions">全部版本</span><span class="row-meta ver-list-note" data-i18n="launcher.versions.clickRowHint"> · 点击版本行查看详情</span></span>
+            <button type="button" class="ghost small" id="btn-refresh-releases" data-i18n="launcher.versions.refreshList">刷新列表</button>
           </div>
           <ul id="release-list" class="list ver-list"></ul>
           <div class="ver-foot" id="ver-foot" hidden>
             <span class="ver-foot-meta row-meta" id="installed-uninstall-note" hidden></span>
-            <button type="button" class="danger small" id="btn-uninstall-app" hidden>卸载本机应用</button>
+            <button type="button" class="danger small" id="btn-uninstall-app" hidden data-i18n="launcher.versions.uninstallApp">卸载本机应用</button>
           </div>
         </section>
         <section id="panel-import" class="panel import-pane needs-runtime" role="tabpanel" aria-labelledby="tab-import" hidden>
           <header class="page-head">
-            <h2>导入</h2>
+            <h2 data-i18n="launcher.import.title">导入</h2>
           </header>
           <div class="need-install notice warn">
-            <span>需要先安装桌面端</span>
-            <span class="n-desc">导入写入桌面端 dsh-home；精简启动器仅预览扫描结果，安装完成后可前往完整桌面端执行导入。</span>
-            <button type="button" class="linklike" data-goto="home">回到首页安装</button>
+            <span data-i18n="launcher.versions.needInstallTitle">需要先安装桌面端</span>
+            <span class="n-desc" data-i18n="launcher.import.needInstallDesc">导入写入桌面端 dsh-home；精简启动器仅预览扫描结果，安装完成后可前往完整桌面端执行导入。</span>
+            <button type="button" class="linklike" data-goto="home" data-i18n="launcher.versions.goHomeInstall">回到首页安装</button>
           </div>
           <header class="import-head">
-            <p class="lede" id="import-lede">只读扫描官方 home。勾选后写入桌面 home，不修改官方目录，也不复制工程工作区。</p>
+            <p class="lede" id="import-lede" data-i18n="launcher.import.lede">只读扫描官方 home 或外部 IDE 配置。勾选后写入桌面 home，不修改原配置，也不复制工程工作区。</p>
+            <div class="import-presets" role="group" aria-label="导入来源预设">
+              <button type="button" class="import-preset-btn is-active" data-import-preset="dsh" aria-pressed="true">官方 ~/.dsh</button>
+              <button type="button" class="import-preset-btn" data-import-preset="cursor" aria-pressed="false">Cursor <span class="preset-count" id="preset-count-cursor" hidden></span></button>
+              <button type="button" class="import-preset-btn" data-import-preset="claude" aria-pressed="false">Claude <span class="preset-count" id="preset-count-claude" hidden></span></button>
+              <button type="button" class="import-preset-btn" data-import-preset="vscode" aria-pressed="false">VS Code <span class="preset-count" id="preset-count-vscode" hidden></span></button>
+            </div>
             <section id="import-slim-note" class="notice warn import-slim-banner" hidden>
               <span class="import-slim-icon" aria-hidden="true">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.25" /><path d="M8 7.25v3.5M8 4.75h.01" /></svg>
               </span>
               <div class="import-slim-copy">
-                <strong class="import-slim-title">精简启动器仅支持只读预览</strong>
-                <p class="import-slim-desc" id="import-slim-desc">桌面端已安装。前往完整桌面端可直接勾选项目并安全执行导入。</p>
+                <strong class="import-slim-title" data-i18n="launcher.import.slimBannerTitle">精简启动器仅支持只读预览</strong>
+                <p class="import-slim-desc" id="import-slim-desc" data-i18n="launcher.import.slimBannerDesc">桌面端已安装。前往完整桌面端可直接勾选项目并安全执行导入。</p>
               </div>
-              <button type="button" class="primary small" id="btn-import-handoff">打开完整桌面端执行导入</button>
+              <button type="button" class="primary small" id="btn-import-handoff" data-i18n="launcher.import.openDesktopImport">打开完整桌面端执行导入</button>
             </section>
-            <div class="import-scope-note">将迁移：会话、附件、技能、插件、MCP 与个性化设置；工作区文件不迁移。
+            <div class="import-scope-note"><span data-i18n="launcher.import.scopeSummary">将迁移：会话、附件、技能、插件、MCP 与个性化设置；工作区文件不迁移。</span>
               <details class="import-scope-detail">
-                <summary>查看完整迁移清单</summary>
-                <p id="import-scope-note">迁移项：会话、附件、技能、可重装插件、MCP、模型/提供方/默认模型/主题设置（随所选模型配置同步其引用的 API key，仅落盘不显示）、预设、全局指令。不迁移：工作区文件、profiles/ 与 node_modules、storages/ 内部状态、旧 SQLite 会话库、OAuth 会话态与未被引用的凭据。</p>
+                <summary data-i18n="launcher.import.viewScopeDetail">查看完整迁移清单</summary>
+                <p id="import-scope-note" data-i18n="launcher.import.scopeDetail">迁移项：会话、附件、技能、可重装插件、MCP、模型/提供方/默认模型/主题设置（随所选模型配置同步其引用的 API key，仅落盘不显示）、预设、全局指令。不迁移：工作区文件、profiles/ 与 node_modules、storages/ 内部状态、旧 SQLite 会话库、OAuth 会话态与未被引用的凭据。</p>
               </details>
             </div>
             <p class="import-source-line" id="import-source"></p>
             <p class="import-source-line" id="import-skill-roots" hidden></p>
             <ul id="import-extra-skill-dirs" class="import-extra-dirs" hidden></ul>
             <div class="import-toolbar">
-              <button type="button" class="ghost" id="btn-pick-source">选择目录</button>
-              <button type="button" class="ghost" id="btn-pick-skill">添加技能目录</button>
-              <button type="button" class="ghost" id="btn-scan">重新扫描</button>
+              <button type="button" class="ghost" id="btn-pick-source" data-i18n="launcher.import.pickSource">选择目录</button>
+              <button type="button" class="ghost" id="btn-pick-skill" data-i18n="launcher.import.pickSkill">添加技能目录</button>
+              <button type="button" class="ghost" id="btn-scan" data-i18n="launcher.import.rescan">重新扫描</button>
             </div>
           </header>
-          <div class="import-cats" role="tablist" aria-label="导入类别" aria-orientation="horizontal">
-            <button type="button" class="import-cat is-active" data-import-cat="sessions" role="tab" aria-selected="true" id="icat-sessions" aria-controls="import-pane-sessions">会话 <span id="import-sessions-count">0</span></button>
-            <button type="button" class="import-cat" data-import-cat="skills" role="tab" aria-selected="false" id="icat-skills" aria-controls="import-pane-skills" tabindex="-1">技能 <span id="import-skills-count">0</span></button>
-            <button type="button" class="import-cat" data-import-cat="plugins" role="tab" aria-selected="false" id="icat-plugins" aria-controls="import-pane-plugins" tabindex="-1">插件 <span id="import-plugins-count">0</span></button>
-            <button type="button" class="import-cat" data-import-cat="mcp" role="tab" aria-selected="false" id="icat-mcp" aria-controls="import-pane-mcp" tabindex="-1">MCP <span id="import-mcp-count">0</span></button>
-            <button type="button" class="import-cat" data-import-cat="settings" role="tab" aria-selected="false" id="icat-settings" aria-controls="import-pane-settings" tabindex="-1">设置 <span id="import-settings-count">0</span></button>
-            <button type="button" class="import-cat" data-import-cat="presets" role="tab" aria-selected="false" id="icat-presets" aria-controls="import-pane-presets" tabindex="-1">预设 <span id="import-presets-count">0</span></button>
+          <div class="import-cats" role="tablist" aria-label="导入类别" data-i18n-attr="aria-label:launcher.import.catsLabel" aria-orientation="horizontal">
+            <button type="button" class="import-cat is-active" data-import-cat="sessions" role="tab" aria-selected="true" id="icat-sessions" aria-controls="import-pane-sessions"><span data-i18n="launcher.import.cat.sessions">会话</span> <span id="import-sessions-count">0</span></button>
+            <button type="button" class="import-cat" data-import-cat="skills" role="tab" aria-selected="false" id="icat-skills" aria-controls="import-pane-skills" tabindex="-1"><span data-i18n="launcher.import.cat.skills">技能</span> <span id="import-skills-count">0</span></button>
+            <button type="button" class="import-cat" data-import-cat="plugins" role="tab" aria-selected="false" id="icat-plugins" aria-controls="import-pane-plugins" tabindex="-1"><span data-i18n="launcher.import.cat.plugins">插件</span> <span id="import-plugins-count">0</span></button>
+            <button type="button" class="import-cat" data-import-cat="mcp" role="tab" aria-selected="false" id="icat-mcp" aria-controls="import-pane-mcp" tabindex="-1"><span data-i18n="launcher.import.cat.mcp">MCP</span> <span id="import-mcp-count">0</span></button>
+            <button type="button" class="import-cat" data-import-cat="settings" role="tab" aria-selected="false" id="icat-settings" aria-controls="import-pane-settings" tabindex="-1"><span data-i18n="launcher.import.cat.settings">设置</span> <span id="import-settings-count">0</span></button>
+            <button type="button" class="import-cat" data-import-cat="presets" role="tab" aria-selected="false" id="icat-presets" aria-controls="import-pane-presets" tabindex="-1"><span data-i18n="launcher.import.cat.presets">预设</span> <span id="import-presets-count">0</span></button>
           </div>
           <div class="import-board">
             <div class="import-board-bar">
-              <p class="import-board-hint" id="import-board-hint">按目录分组</p>
+              <p class="import-board-hint" id="import-board-hint" data-i18n="launcher.import.groupByDir">按目录分组</p>
               <div class="import-board-actions">
-                <button type="button" class="ghost" id="btn-import-select-all">全选本栏</button>
-                <button type="button" class="ghost" id="btn-import-select-none">全不选</button>
+                <button type="button" class="ghost" id="btn-import-select-all" data-i18n="launcher.import.selectAll">全选本栏</button>
+                <button type="button" class="ghost" id="btn-import-select-none" data-i18n="launcher.import.selectNone">全不选</button>
               </div>
             </div>
             <div class="import-board-body" id="import-board-body">
@@ -258,74 +265,74 @@
             </div>
           </div>
           <footer class="import-foot">
-            <p id="import-scope" class="import-scope" aria-live="polite">保留已有同名项及关联凭据；跳过已安装的插件。不导入附件。</p>
+            <p id="import-scope" class="import-scope" aria-live="polite" data-i18n="launcher.import.defaultScope">保留已有同名项及关联凭据；跳过已安装的插件。不导入附件。</p>
             <div class="import-foot-opts">
-              <label class="switch-row compact" title="覆盖同名会话、技能、MCP，并重装已勾选插件。">
+              <label class="switch-row compact" title="覆盖同名会话、技能、MCP，并重装已勾选插件。" data-i18n-attr="title:launcher.import.overwriteTooltip">
                 <span class="switch-copy">
-                  <span class="switch-title">覆盖已有</span>
+                  <span class="switch-title" data-i18n="launcher.import.overwriteTitle">覆盖已有</span>
                 </span>
                 <span class="switch">
-                  <input type="checkbox" id="import-overwrite" />
+                  <input type="checkbox" id="import-overwrite" role="switch" />
                   <span class="switch-ui" aria-hidden="true"></span>
                 </span>
               </label>
-              <label class="switch-row compact" title="有会话被勾选时默认开启。整树拷贝 attachments/，不按会话切割。">
+              <label class="switch-row compact" title="有会话被勾选时默认开启。整树拷贝 attachments/，不按会话切割。" data-i18n-attr="title:launcher.import.attachmentsTooltip">
                 <span class="switch-copy">
-                  <span class="switch-title">导入附件</span>
+                  <span class="switch-title" data-i18n="launcher.import.attachmentsTitle">导入附件</span>
                 </span>
                 <span class="switch">
-                  <input type="checkbox" id="import-attachments" />
+                  <input type="checkbox" id="import-attachments" role="switch" />
                   <span class="switch-ui" aria-hidden="true"></span>
                 </span>
               </label>
             </div>
             <div class="import-foot-run">
-              <span class="import-selection-line" id="import-selection-line">未选择</span>
-              <button type="button" class="primary" id="btn-import" aria-describedby="import-scope import-selection-line">开始导入</button>
-              <button type="button" class="primary" id="btn-import-footer-handoff" hidden>打开完整桌面端执行导入</button>
+              <span class="import-selection-line" id="import-selection-line" data-i18n="launcher.import.noneSelected">未选择</span>
+              <button type="button" class="primary" id="btn-import" aria-describedby="import-scope import-selection-line" data-i18n="launcher.import.startImport">开始导入</button>
+              <button type="button" class="primary" id="btn-import-footer-handoff" hidden data-i18n="launcher.import.openDesktopImport">打开完整桌面端执行导入</button>
             </div>
           </footer>
         </section>
         <section id="panel-plugins" class="panel needs-runtime" role="tabpanel" aria-labelledby="tab-plugins" hidden>
           <header class="page-head">
-            <h2>插件排查</h2>
+            <h2 data-i18n="launcher.plugins.title">插件排查</h2>
           </header>
           <div class="need-install notice warn">
-            <span>需要先安装桌面端</span>
-            <span class="n-desc">插件名单来自桌面端运行时；安装完成后可查看与禁用，并在完整桌面端移除插件。</span>
-            <button type="button" class="linklike" data-goto="home">回到首页安装</button>
+            <span data-i18n="launcher.versions.needInstallTitle">需要先安装桌面端</span>
+            <span class="n-desc" data-i18n="launcher.plugins.needInstallDesc">插件名单来自桌面端运行时；安装完成后可查看与禁用，并在完整桌面端移除插件。</span>
+            <button type="button" class="linklike" data-goto="home" data-i18n="launcher.versions.goHomeInstall">回到首页安装</button>
           </div>
-          <p class="lede lede-block" id="forensics-summary">查看已安装插件，并根据启动日志识别可疑冲突。禁用或移除后可重新启动桌面端。</p>
+          <p class="lede lede-block" id="forensics-summary" data-i18n="launcher.plugins.lede">查看已安装插件，并根据启动日志识别可疑冲突。禁用或移除后可重新启动桌面端。</p>
           <div class="actions">
-            <button type="button" class="ghost" id="btn-refresh-plugins">刷新</button>
+            <button type="button" class="ghost" id="btn-refresh-plugins" data-i18n="launcher.plugins.refresh">刷新</button>
           </div>
           <ul id="plugin-list" class="list"></ul>
         </section>
         <section id="panel-settings" class="panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
           <header class="page-head">
-            <h2>设置</h2>
+            <h2 data-i18n="launcher.settings.title">设置</h2>
           </header>
-          <p class="lede lede-block">以下选项仅作用于启动器。完整应用设置请在桌面端中调整。</p>
+          <p class="lede lede-block" data-i18n="launcher.settings.lede">以下选项仅作用于启动器。完整应用设置请在桌面端中调整。</p>
           <div class="settings-group">
-            <span class="settings-group-title">下载与更新</span>
+            <span class="settings-group-title" data-i18n="launcher.settings.groupDownload">下载与更新</span>
             <div class="settings-card">
               <div class="switch-row">
                 <span class="switch-copy">
-                  <span class="switch-title">下载线路</span>
-                  <span class="switch-desc">桌面端安装与更新的下载来源。两条线路提供同一候选构建的相同文件；切换只影响之后发起的查询与下载，进行中的任务仍走原线路。</span>
+                  <span class="switch-title" data-i18n="launcher.settings.routeTitle">下载线路</span>
+                  <span class="switch-desc" data-i18n="launcher.settings.routeDesc">桌面端安装与更新的下载来源。两条线路提供同一候选构建的相同文件；切换只影响之后发起的查询与下载，进行中的任务仍走原线路。</span>
                 </span>
-                <span class="route-seg" id="route-seg" role="radiogroup" aria-label="下载线路"></span>
+                <span class="route-seg" id="route-seg" role="radiogroup" aria-label="下载线路" data-i18n-attr="aria-label:launcher.rail.routeListbox"></span>
               </div>
             </div>
             <p class="route-seg-note" id="route-seg-note" hidden></p>
           </div>
           <div class="settings-group">
-            <span class="settings-group-title">启动与窗口行为</span>
+            <span class="settings-group-title" data-i18n="launcher.settings.groupBehavior">启动与窗口行为</span>
             <div class="settings-card">
               <label class="switch-row">
                 <span class="switch-copy">
-                  <span class="switch-title">就绪后关闭启动器</span>
-                  <span class="switch-desc">桌面端就绪后自动关闭本窗口。若主窗口未打开，关闭启动器将退出应用。</span>
+                  <span class="switch-title" data-i18n="launcher.settings.quitAfterStartTitle">就绪后关闭启动器</span>
+                  <span class="switch-desc" data-i18n="launcher.settings.quitAfterStartDesc">桌面端就绪后自动关闭本窗口。若主窗口未打开，关闭启动器将退出应用。</span>
                 </span>
                 <span class="switch">
                   <input type="checkbox" id="opt-quit" />
@@ -334,8 +341,8 @@
               </label>
               <label class="switch-row" id="row-opt-tray" hidden>
                 <span class="switch-copy">
-                  <span class="switch-title">关闭时最小化到托盘</span>
-                  <span class="switch-desc">开启后点关闭按钮窗口会收进托盘，组件继续运行；托盘菜单可重新打开或完全退出。</span>
+                  <span class="switch-title" data-i18n="launcher.settings.closeToTrayTitle">关闭时最小化到托盘</span>
+                  <span class="switch-desc" data-i18n="launcher.settings.closeToTrayDesc">开启后点关闭按钮窗口会收进托盘，组件继续运行；托盘菜单可重新打开或完全退出。</span>
                 </span>
                 <span class="switch">
                   <input type="checkbox" id="opt-tray" />
@@ -344,8 +351,8 @@
               </label>
               <label class="switch-row">
                 <span class="switch-copy">
-                  <span class="switch-title">打开后自动启动桌面端</span>
-                  <span class="switch-desc">与桌面端「通用设置 → 启动时」同步。否：仅打开启动器；是：跳过启动器直接进桌面（启动器仍可从托盘右键打开）。存在更新确认、待导入或上次启动失败时不自动启动。</span>
+                  <span class="switch-title" data-i18n="launcher.settings.autoStartTitle">打开后自动启动桌面端</span>
+                  <span class="switch-desc" data-i18n="launcher.settings.autoStartDescFull">与桌面端「通用设置 → 启动时」同步。否：仅打开启动器；是：跳过启动器直接进桌面（启动器仍可从托盘右键打开）。存在更新确认、待导入或上次启动失败时不自动启动。</span>
                 </span>
                 <span class="switch">
                   <input type="checkbox" id="opt-auto" />
@@ -354,8 +361,8 @@
               </label>
               <label class="switch-row">
                 <span class="switch-copy">
-                  <span class="switch-title">发现新正式版时询问</span>
-                  <span class="switch-desc">关闭后仍可在「版本」中手动安装。草稿不会出现在 latest。</span>
+                  <span class="switch-title" data-i18n="launcher.settings.askOnUpdateTitle">发现新正式版时询问</span>
+                  <span class="switch-desc" data-i18n="launcher.settings.askOnUpdateDesc">关闭后仍可在「版本」中手动安装。草稿不会出现在 latest。</span>
                 </span>
                 <span class="switch">
                   <input type="checkbox" id="opt-ask" />
@@ -369,17 +376,17 @@
     </div>
   </div>
   <div class="progress-card" id="import-progress-card" hidden>
-    <div class="progress-head"><span class="ph-title">导入进度</span></div>
+    <div class="progress-head"><span class="ph-title" data-i18n="launcher.import.progressTitle">导入进度</span></div>
     <p id="import-result" class="import-summary" role="status" aria-live="polite"></p>
-    <button type="button" class="ghost" id="btn-import-cancel" hidden>取消导入</button>
+    <button type="button" class="ghost" id="btn-import-cancel" hidden data-i18n="launcher.import.cancelImport">取消导入</button>
   </div>
   <div class="modal-mask" id="app-confirm" hidden>
     <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="app-confirm-title" aria-describedby="app-confirm-body" aria-owns="shell-feedback-stack" tabindex="-1">
       <h3 class="modal-title" id="app-confirm-title"></h3>
       <p class="modal-body" id="app-confirm-body"></p>
       <div class="modal-actions">
-        <button type="button" class="ghost" id="app-confirm-cancel">取消</button>
-        <button type="button" class="primary" id="app-confirm-ok">确定</button>
+        <button type="button" class="ghost" id="app-confirm-cancel" data-i18n="launcher.modal.cancel">取消</button>
+        <button type="button" class="primary" id="app-confirm-ok" data-i18n="launcher.modal.confirm">确定</button>
       </div>
     </div>
   </div>

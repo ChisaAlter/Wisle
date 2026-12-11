@@ -12,7 +12,7 @@ import { writeSourceQaEvidence } from './source-qa-evidence.mjs'
 import { killProcessTree, spawnTreeOptions } from '../src/shared/process-tree.js'
 
 const require = createRequire(import.meta.url)
-const { assertReleaseQaResult } = require('../src/main/release-ui-walk.js')
+const { assertReleaseQaResult } = require('../tools/desktop-qa/suites/release-ui')
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const timeoutMs = Number(process.env.DSH_SMOKE_TIMEOUT_MS) || 600_000

@@ -10,7 +10,15 @@ const { spawn, execFileSync } = require('child_process');
 const { app } = require('electron');
 const update = require('../main/update');
 const { loadConfig } = require('../main/config');
+// Keep the namespace binding so tests can mock `installDetect.getInstalledAppInfo` via `t.mock.method`.
 const installDetect = require('./install-detect');
+const {
+  DESKTOP_TARGET,
+  probeDesktopProcess,
+  probeDesktopProcessAsync,
+  desktopExeCandidates,
+  productNames,
+} = require('./install-detect');
 const releaseSource = require('./release-source');
 const forensicsLog = require('./forensics-log');
 const { isLauncherPackage, runtimeTarget, desktopStateDir } = require('./product');
@@ -80,13 +88,12 @@ function isPackagedNow(deps = {}) {
 
 function runtimeTargetName(deps = {}) {
   const target = deps.target !== undefined ? deps.target : runtimeTarget();
-  return (target || installDetect.DESKTOP_TARGET).productName;
+  return (target || DESKTOP_TARGET).productName;
 }
 
 function runtimeExePath(info, deps = {}) {
   const exists = typeof deps.existsSync === 'function' ? deps.existsSync : fs.existsSync;
-  return installDetect
-    .desktopExeCandidates(info?.installPath, runtimeTargetName(deps))
+  return desktopExeCandidates(info?.installPath, runtimeTargetName(deps))
     .find((candidate) => exists(candidate)) || '';
 }
 
@@ -435,13 +442,13 @@ async function checkDesktopUpdate({ route, timeoutMs } = {}, deps = {}) {
 /** @param {any} [deps] */
 function probeDesktopRunning(deps = {}) {
   const target = deps.target !== undefined ? deps.target : runtimeTarget();
-  return installDetect.probeDesktopProcess({ ...deps, target });
+  return probeDesktopProcess({ ...deps, target });
 }
 
 /** @param {any} [deps] */
 function probeDesktopRunningAsync(deps = {}) {
   const target = deps.target !== undefined ? deps.target : runtimeTarget();
-  return installDetect.probeDesktopProcessAsync({ ...deps, target });
+  return probeDesktopProcessAsync({ ...deps, target });
 }
 
 const START_ALIVE_MS = 12_000;
@@ -597,11 +604,11 @@ async function startExternalDesktop(argv = [], deps = {}) {
 
 /** @param {any} [deps] */
 async function stopExternalDesktop(deps = {}) {
-  const target = deps.target !== undefined ? deps.target : (runtimeTarget() || installDetect.DESKTOP_TARGET);
+  const target = deps.target !== undefined ? deps.target : (runtimeTarget() || DESKTOP_TARGET);
   // Product renames change the exe image name — installed runtimes carry
   // whichever name they were built with, so kill every known image name.
-  const images = installDetect.productNames
-    ? installDetect.productNames(target.productName)
+  const images = productNames
+    ? productNames(target.productName)
     : [target.productName];
   const exec = deps.execFileSync || execFileSync;
   const probe = () => probeDesktopRunningAsync({ ...deps, target });
@@ -731,6 +738,5 @@ module.exports = {
   stopExternalDesktop,
   ensureExternalDesktopExited,
   probeDesktopRunning,
-  probeDesktopRunningAsync,
   waitForInstall,
 };

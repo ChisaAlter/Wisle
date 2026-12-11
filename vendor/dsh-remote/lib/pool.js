@@ -2,8 +2,9 @@
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
-import { toSftpPath, truncate } from './paths.js'
+import { shq, toSftpPath, truncate } from './paths.js'
 import { createHostKeyGuard } from './hostkey.js'
+import { openPoolShell, closePoolShells, readPartialSftp } from './pool-shell.js'
 
 let sshClientCtor = null
 async function loadSshClient() {
@@ -71,6 +72,8 @@ export class SshPool {
     this._sftpRaw = null
     this._sftpEpoch = 0
     this._sftpTargetEpoch = 0
+    /** Active interactive shell channels (closed automatically on invalidate/close). */
+    this._shells = new Set()
     /** Optional hook called with the live client after a successful connect. */
     this.onReady = null
     /** Optional hook called when the pool closes. */
@@ -394,11 +397,22 @@ export class SshPool {
       }
       if (this.platform === 'windows' && this.gitBashPath) {
         const script = String(command)
+        if (opts.stdin !== undefined) {
+          const stdinPayload = opts.stdin
+          return this._execRaw(`"${this.gitBashPath}" -c ${shq(script)}`, { ...opts, expectedTargetEpoch, timeoutMs: opts.timeoutMs || this.config.commandTimeoutMs }, (stream) => {
+            try { stream.end(stdinPayload) } catch (error) { stream.destroy(error) }
+          })
+        }
         return this._execRaw(`"${this.gitBashPath}" -s`, { ...opts, expectedTargetEpoch, timeoutMs: opts.timeoutMs || this.config.commandTimeoutMs }, (stream) => {
           try { stream.end(script) } catch (error) { stream.destroy(error) }
         })
       }
-      return this._execRaw(command, { ...opts, expectedTargetEpoch })
+      const stdinWriter = opts.stdin !== undefined
+        ? (stream) => {
+            try { stream.end(opts.stdin) } catch (error) { stream.destroy(error) }
+          }
+        : undefined
+      return this._execRaw(command, { ...opts, expectedTargetEpoch }, stdinWriter)
     })
   }
 
@@ -510,6 +524,14 @@ export class SshPool {
     )
   }
 
+  shell(opts = {}) {
+    return openPoolShell(this, opts)
+  }
+
+  _closeShells() {
+    closePoolShells(this._shells)
+  }
+
   _clearSftp(expectedRaw = null, expectedClient = null) {
     if (expectedRaw && this._sftpRaw !== expectedRaw) return
     if (expectedClient && this._sftpClient !== expectedClient) return
@@ -549,63 +571,7 @@ export class SshPool {
   }
 
   _readPartialSftp(sftp, clearThis, p, offset, length) {
-    return new Promise((resolve, reject) => {
-      const target = toSftpPath(p)
-      const want = Math.max(0, Number(length) || 0)
-      let settled = false
-      let openHandle = null
-      const closeHandle = () => {
-        const h = openHandle
-        openHandle = null
-        if (h) {
-          try { sftp.close(h, () => {}) } catch { /* ignore */ }
-        }
-      }
-      const finish = (e, v) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        closeHandle()
-        if (e) {
-          if (/channel open failure|open failed|unexpected sftp session termination|session termination|no response from server|not connected|stream closed|disconnect/i.test(String((e && e.message) || e))) {
-            clearThis()
-          }
-          reject(e)
-        } else {
-          resolve(v)
-        }
-      }
-      const timer = setTimeout(() => finish(new Error('sftp operation timed out')), this.config.commandTimeoutMs)
-      if (want === 0) { finish(null, Buffer.alloc(0)); return }
-      try {
-        sftp.open(target, 'r', (e, handle) => {
-          if (e) return finish(e)
-          if (settled) { try { sftp.close(handle, () => {}) } catch { /* ignore */ } return }
-          openHandle = handle
-          const buf = Buffer.alloc(want)
-          let totalRead = 0
-          const readNext = () => {
-            if (settled) return
-            const remaining = want - totalRead
-            if (remaining <= 0) return finish(null, buf.subarray(0, totalRead))
-            sftp.read(handle, buf, totalRead, remaining, offset + totalRead, (e2, bytesRead, data) => {
-              if (settled) return
-              if (e2) return finish(e2)
-              if (!bytesRead || bytesRead <= 0) return finish(null, buf.subarray(0, totalRead))
-              if (Buffer.isBuffer(data) && data !== buf) {
-                data.copy(buf, totalRead, 0, Math.min(bytesRead, remaining))
-              }
-              totalRead += Math.min(bytesRead, remaining)
-              if (totalRead >= want) return finish(null, buf.subarray(0, totalRead))
-              readNext()
-            })
-          }
-          readNext()
-        })
-      } catch (e) {
-        finish(e)
-      }
-    })
+    return readPartialSftp(sftp, clearThis, p, offset, length, this.config.commandTimeoutMs)
   }
 
   _wrapSftpClient(sftp, clearThis) {
@@ -750,6 +716,7 @@ export class SshPool {
    */
   invalidate() {
     this.epoch++
+    this._closeShells()
     this._closeSftp()
     const client = this.client
     this.client = null
@@ -770,6 +737,7 @@ export class SshPool {
   close() {
     this.epoch++
     this.targetEpoch++
+    this._closeShells()
     this._closeSftp()
     const client = this.client
     this.client = null

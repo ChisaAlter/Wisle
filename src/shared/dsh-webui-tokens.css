@@ -1,5 +1,8 @@
 /* Official dsh web semantic tokens for shells that cannot import ui-theme.
-   Values match packages/client/ui-theme/src/styles/design-platform.css. */
+   Values mirror vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css.
+   AUTO-GENERATED FILE — DO NOT EDIT DIRECTLY.
+   Source: vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css + scripts/token-mirrors.config.json.
+   Regenerate with: npm run generate:tokens */
 
 :root {
   color-scheme: light;
@@ -31,6 +34,10 @@
   --dsw-radius-panel: 28px;
   --dsw-radius-button-sm: 14px;
   --dsw-radius-button: 18px;
+  --dsw-target-size-min: 24px;
+  --dsw-target-size-touch: 44px;
+  --dsw-static-deepseek-400: rgb(94, 155, 255);
+  --dsw-static-amber-400: rgb(247, 173, 49);
   --dsw-alias-glass-opacity: 80%;
   --dsw-alias-bg-base: rgb(255, 255, 255);
   --dsw-alias-bg-layer-1: rgb(255, 255, 255);
@@ -39,10 +46,7 @@
   --dsw-alias-card-fill: rgb(250, 250, 250);
   --dsw-alias-card-fill-hover: rgb(245, 245, 245);
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
-  --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
   --dsh-panel-card-bg: rgb(255, 255, 255);
-  --dsh-panel-elevated-surface-bg: rgb(255, 255, 255);
-  --dsw-alias-bg-panel-solid: rgb(255, 255, 255);
   --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.24);
   --dsw-alias-bg-module-platform: rgb(244, 246, 249);
   --dsw-alias-bg-skeleton: rgba(17, 20, 26, 0.045);
@@ -52,7 +56,6 @@
   --dsw-alias-border-inverted: rgba(0, 0, 0, 0);
   --dsw-alias-border-l3: rgba(17, 20, 26, 0.145);
   --dsw-alias-border-l4: rgba(17, 20, 26, 0.2);
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l4);
   --dsw-alias-brand-primary: rgb(20, 22, 26);
   --dsw-alias-button-primary-fill: rgb(20, 22, 26);
   --dsw-alias-button-primary-hover: rgb(38, 42, 51);
@@ -65,41 +68,47 @@
   --dsw-alias-label-on-color: rgb(255, 255, 255);
   --dsw-alias-label-secondary: rgb(66, 73, 87);
   --dsw-alias-label-tertiary: rgb(100, 109, 126);
-  --dsw-alias-label-caption: rgb(141, 150, 166);
+  --dsw-alias-label-caption: rgb(100, 109, 126);
   --dsw-alias-label-dimmed: rgb(225, 229, 238);
   --dsw-alias-markdown-code-block: rgb(247, 248, 250);
-  --dsh-codeblock-bg: var(--dsw-alias-markdown-code-block);
+  --dsh-codeblock-bg: rgb(247, 248, 250);
   --dsw-alias-hovercard-bg: rgb(34, 37, 45);
-  /* Official Toast remains dark in both schemes (bluish-800 / bluish-750). */
   --dsw-alias-toast-bg: rgb(30, 33, 40);
   --dsw-alias-tooltip-bg: rgb(30, 33, 40);
   --dsw-alias-toast-label: rgb(255, 255, 255);
-  --dsw-static-deepseek-400: rgb(94, 155, 255);
-  --dsw-alias-state-business-primary: rgb(47, 107, 255);
+  --dsw-alias-state-business-primary: rgb(29, 86, 224);
   --dsw-alias-state-business-tertiary: rgba(47, 107, 255, 0.1);
-  --dsh-accent-soft: rgba(47, 107, 255, 0.1);
-  --dsh-accent-ring: rgba(47, 107, 255, 0.22);
-  --dsw-alias-state-error-primary: rgb(236, 19, 19);
+  --dsh-accent-soft: color-mix(in srgb, rgb(47, 107, 255) 10%, transparent);
+  --dsh-accent-ring: color-mix(in srgb, rgb(47, 107, 255) 22%, transparent);
+  --dsw-alias-state-error-primary: rgb(220, 18, 18);
   --dsw-alias-scrollbar-bg-l1: color-mix(in srgb, rgb(20, 22, 26) 18%, transparent);
   --dsw-alias-scrollbar-bg-l2: color-mix(in srgb, rgb(20, 22, 26) 18%, transparent);
   --dsw-alias-scrollbar-hover-l1: color-mix(in srgb, rgb(20, 22, 26) 30%, transparent);
   --dsw-alias-scrollbar-hover-l2: color-mix(in srgb, rgb(20, 22, 26) 30%, transparent);
-  --dsw-alias-state-success-primary: rgb(34, 197, 94);
-  --dsw-alias-state-warn-label: rgb(221, 134, 41);
-  --dsw-alias-state-warn-primary: rgb(245, 158, 11);
+  --dsw-alias-state-success-primary: rgb(21, 128, 61);
+  --dsw-alias-state-warn-label: rgb(158, 86, 0);
+  --dsw-alias-state-warn-primary: rgb(180, 100, 0);
   --dsw-alias-state-warn-secondary: rgb(247, 173, 49);
   --dsw-alias-state-warn-tertiary: rgb(254, 245, 231);
   --dsw-alias-switch-thumb: rgb(255, 255, 255);
   --dsw-alias-switch-thumb-checked: rgb(255, 255, 255);
   --dsw-alias-switch-track-checked: rgb(20, 22, 26);
-  --dsw-static-amber-400: rgb(247, 173, 49);
   --dsw-specific-bubble: rgb(238, 244, 255);
   --dsw-specific-input-major: color-mix(in srgb, rgb(255, 255, 255) 80%, transparent);
   --dsw-specific-menu: color-mix(in srgb, rgb(255, 255, 255) 80%, transparent);
   --dsw-specific-sidebar-fill: rgb(240, 242, 245);
-  --dsh-chrome-topbar-bg: var(--dsw-specific-sidebar-fill);
+  --dsh-chrome-topbar-bg: rgb(240, 242, 245);
   --dsw-specific-sidebar-nav-item-active: rgb(235, 238, 242);
   --dsw-specific-sidebar-nav-item-active-accent: rgb(228, 237, 253);
+  --dsw-alias-border-control: rgba(17, 20, 26, 0.46);
+  --dsw-alias-state-success-text: rgb(17, 108, 51);
+  --dsw-focus-ring-width: 2px;
+  --dsw-focus-ring-offset: 2px;
+  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
+  --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
+  --dsh-panel-elevated-surface-bg: rgb(255, 255, 255);
+  --dsw-alias-bg-panel-solid: rgb(255, 255, 255);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l4);
   --dsw-specific-sidebar-nav-item-hover: rgb(241, 243, 245);
 }
 
@@ -122,8 +131,6 @@ body[data-ds-dark-theme] {
   color-scheme: dark;
   --dsw-alias-border-l3: rgba(255, 255, 255, 0.145);
   --dsw-alias-border-l4: rgba(255, 255, 255, 0.2);
-  /* Dark menus lean on a stronger stroke; the soft shadows go near-invisible. */
-  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
   --dsw-alias-bg-base: rgb(24, 26, 31);
   --dsw-alias-bg-layer-1: rgb(31, 34, 41);
   --dsw-alias-bg-layer-2: rgb(31, 34, 41);
@@ -131,10 +138,7 @@ body[data-ds-dark-theme] {
   --dsw-alias-card-fill: rgb(31, 34, 41);
   --dsw-alias-card-fill-hover: rgb(38, 42, 51);
   --dsw-alias-settings-card-fill: var(--dsw-alias-bg-layer-2);
-  --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
   --dsh-panel-card-bg: rgb(31, 34, 41);
-  --dsh-panel-elevated-surface-bg: rgb(37, 40, 49);
-  --dsw-alias-bg-panel-solid: rgb(31, 34, 41);
   --dsw-alias-bg-mask-1: rgba(0, 0, 0, 0.5);
   --dsw-alias-bg-module-platform: rgb(28, 31, 38);
   --dsw-alias-bg-skeleton: rgba(255, 255, 255, 0.08);
@@ -153,22 +157,24 @@ body[data-ds-dark-theme] {
   --dsw-alias-label-primary-foreground: rgb(17, 18, 21);
   --dsw-alias-label-secondary: rgb(180, 186, 198);
   --dsw-alias-label-tertiary: rgb(136, 144, 160);
-  --dsw-alias-label-caption: rgb(93, 100, 115);
+  --dsw-alias-label-caption: rgb(136, 144, 160);
   --dsw-alias-label-dimmed: rgb(58, 63, 74);
   --dsw-alias-markdown-code-block: rgb(19, 21, 26);
-  --dsh-codeblock-bg: var(--dsw-alias-markdown-code-block);
+  --dsh-codeblock-bg: rgb(19, 21, 26);
   --dsw-alias-toast-bg: rgb(39, 43, 52);
   --dsw-alias-tooltip-bg: rgb(39, 43, 52);
+  --dsw-alias-toast-label: rgb(244, 246, 250);
   --dsw-alias-state-business-primary: rgb(94, 155, 255);
   --dsw-alias-state-business-tertiary: rgba(94, 155, 255, 0.15);
-  --dsh-accent-soft: rgba(94, 155, 255, 0.15);
-  --dsh-accent-ring: rgba(94, 155, 255, 0.3);
+  --dsh-accent-soft: color-mix(in srgb, rgb(94, 155, 255) 15%, transparent);
+  --dsh-accent-ring: color-mix(in srgb, rgb(94, 155, 255) 30%, transparent);
   --dsw-alias-state-error-primary: rgb(242, 90, 90);
   --dsw-alias-scrollbar-bg-l1: rgb(60, 60, 61);
   --dsw-alias-scrollbar-bg-l2: rgb(84, 85, 87);
   --dsw-alias-scrollbar-hover-l1: rgb(84, 85, 87);
   --dsw-alias-scrollbar-hover-l2: rgb(101, 103, 107);
-  --dsw-alias-state-warn-label: rgb(221, 134, 41);
+  --dsw-alias-state-success-primary: rgb(74, 222, 128);
+  --dsw-alias-state-warn-label: rgb(245, 166, 66);
   --dsw-alias-state-warn-primary: rgb(245, 158, 11);
   --dsw-alias-state-warn-secondary: rgb(247, 173, 49);
   --dsw-alias-state-warn-tertiary: rgb(39, 36, 31);
@@ -179,9 +185,18 @@ body[data-ds-dark-theme] {
   --dsw-specific-input-major: color-mix(in srgb, rgb(34, 37, 45) 80%, transparent);
   --dsw-specific-menu: color-mix(in srgb, rgb(48, 49, 54) 88%, transparent);
   --dsw-specific-sidebar-fill: rgb(17, 18, 21);
-  --dsh-chrome-topbar-bg: var(--dsw-specific-sidebar-fill);
+  --dsh-chrome-topbar-bg: rgb(17, 18, 21);
   --dsw-specific-sidebar-nav-item-active: rgb(37, 41, 50);
   --dsw-specific-sidebar-nav-item-active-accent: rgb(29, 39, 58);
+  --dsw-alias-border-control: rgba(255, 255, 255, 0.38);
+  --dsw-alias-state-success-text: rgb(74, 222, 128);
+  --dsw-focus-ring-width: 2px;
+  --dsw-focus-ring-offset: 2px;
+  --dsw-focus-ring-color: var(--dsw-alias-state-business-primary);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
+  --dsw-alias-settings-card-stroke: var(--dsw-alias-border-l4);
+  --dsh-panel-elevated-surface-bg: rgb(37, 40, 49);
+  --dsw-alias-bg-panel-solid: rgb(31, 34, 41);
   --dsw-specific-sidebar-nav-item-hover: rgb(31, 34, 41);
 }
 
@@ -239,4 +254,15 @@ body {
 
 ::-webkit-scrollbar-corner {
   background: transparent;
+}
+
+/* Shared focus-ring baseline mirroring vendor ui-theme focus.css. */
+:focus-visible {
+  outline-color: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-width: var(--dsw-focus-ring-width);
+}
+
+html[data-input-modality='pointer'] body :focus-visible:not(:read-write) {
+  --dsw-focus-ring-color: transparent;
+  outline-color: transparent;
 }

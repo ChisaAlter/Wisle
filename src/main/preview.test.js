@@ -810,7 +810,7 @@ test('floating-window IPC closes a delayed open when its sender was replaced', a
   );
   await handlers.get('shell:preview-state')({ sender: second }, 'preview-1');
   resolveOpen({ ok: true });
-  assert.deepEqual(await pending, { ok: false, message: 'Unauthorized IPC sender' });
+  await assert.rejects(pending, { code: 'ERR_DSH_IPC_SENDER' });
   assert.equal(closed, 1);
 });
 
@@ -2009,8 +2009,6 @@ test('native preview attachment preserves capture through menu hide, PiP, and si
   const win = {
     contentView: { addChildView: (view) => { children.add(view); frontView = view; },
       removeChildView: (view) => children.delete(view) },
-    addBrowserView: (view) => children.add(view),
-    removeBrowserView: (view) => children.delete(view),
   };
   let nativeView;
   class NativeView {
@@ -2039,7 +2037,7 @@ test('native preview attachment preserves capture through menu hide, PiP, and si
     vm.runInNewContext(source, {
     module: loaded, __dirname, Buffer, process, setInterval, clearInterval,
     require(id) {
-      if (id === 'electron') return { WebContentsView: NativeView, BrowserView: NativeView };
+      if (id === 'electron') return { WebContentsView: NativeView };
       if (id === './window') return { getMainWindow: () => win };
       if (id === './preview-session') return { ...require(id),
         previewSessionForPartition: () => ({ webRequest: { onBeforeRequest() {} } }) };

@@ -30,9 +30,53 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   height: 32px;
   padding: 0 8px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.remoteBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(72%, 440px);
+  padding: 2px 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-bg-layer-2);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.remoteDot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-state-success-primary);
+}
+
+.remotePrefix {
+  flex: none;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.remoteSep {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.remoteTarget {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .recentCommandsWrap {
@@ -239,6 +283,11 @@
 .action:active:not(:disabled) {
   transform: scale(0.94);
   transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
+}
+
+.action:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 @media (hover: hover) {
@@ -650,6 +699,9 @@
 }
 
 .groupItems {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin-left: 4px;
   padding-left: 6px;
   border-left: 0.5px solid var(--dsw-alias-border-l2);
@@ -658,7 +710,7 @@
 .sessionRow {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   padding: 2px 4px;
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-secondary);
@@ -701,6 +753,7 @@
 }
 
 .sessionClose {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -714,6 +767,18 @@
   color: inherit;
   opacity: 0;
   cursor: pointer;
+}
+
+.sessionClose::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  min-width: var(--dsw-target-size-min);
+  min-height: var(--dsw-target-size-min);
+  width: 100%;
+  height: 100%;
+  transform: translate(-50%, -50%);
 }
 
 .sessionRow:focus-within .sessionClose {
