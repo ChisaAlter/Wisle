@@ -6,55 +6,23 @@ const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEn
 const { startLoginShellEnvironmentProbe } = require('../shared/login-shell-environment');
 const { detectGpuTier } = require('./gpu-tier');
 const {
-  getMainWindow,
-  getLauncherWindow,
-  getHarnessWebContents,
-  getHarnessView,
-  getHarnessOrigin,
-  onHarnessOriginChange,
-  onMainWindowChange,
-  isHarnessLoaded,
-  sendToLauncher,
-  showMain,
-  openHarnessSettings,
-  openHarnessSession,
-  setRenderHintsSource,
+  getMainWindow, getLauncherWindow, getHarnessWebContents, getHarnessView,
+  getHarnessOrigin, onHarnessOriginChange, onMainWindowChange, isHarnessLoaded,
+  sendToLauncher, showMain, openHarnessSettings, openHarnessSession, setRenderHintsSource,
 } = require('./window');
 const { onHarnessViewEvent, onThemeChange } = require('./window-registry');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
 const { loadConfig, saveConfig, publicConfig, hasStoredWorkspace } = require('./config');
-const {
-  DESKTOP_PET_FEATURE,
-  configureDesktopPet,
-  getDesktopPet,
-} = require('./desktop-pet');
-const {
-  LIVE2D_PET_FEATURE,
-  configureLive2dPet,
-  getLive2dPet,
-} = require('./desktop-live2d');
+const { DESKTOP_PET_FEATURE, configureDesktopPet, getDesktopPet } = require('./desktop-pet');
+const { LIVE2D_PET_FEATURE, configureLive2dPet, getLive2dPet } = require('./desktop-live2d');
 const { watchSystemTheme, currentTheme, applyAppTheme } = require('./chrome');
 const {
-  applyRendererConfigPatch,
-  disablePlugins,
-  dshKernelState,
-  enablePlugin,
-  pluginRemoveGuardError,
-  configureProfileOps,
+  applyRendererConfigPatch, disablePlugins, dshKernelState,
+  enablePlugin, pluginRemoveGuardError, configureProfileOps,
 } = require('./profile-ops');
 const { readImportJournal, journalIsBlocked } = require('./data-import');
-const {
-  setGithubTokenProvider,
-  setUpdateRouteProvider,
-  setUpdateStateSink,
-  checkUpdate,
-  currentVersion,
-} = require('./update');
-const {
-  startDesktopInstallControl,
-  stopDesktopInstallControl,
-  desktopInstallReady,
-} = require('./desktop-install-control');
+const { setGithubTokenProvider, setUpdateRouteProvider, setUpdateStateSink, checkUpdate, currentVersion } = require('./update');
+const { startDesktopInstallControl, stopDesktopInstallControl, desktopInstallReady } = require('./desktop-install-control');
 const { isLauncherPackage } = require('../launcher/product');
 
 const YIELD_BUDGET_MS = 8;
