@@ -21,6 +21,7 @@ function createDynamicWorkspaceAuthority() {
  * Register desktop preview IPC on ipcMain.
  * @param {import('electron').IpcMain} ipcMain
  * @param {ReturnType<typeof createPreviewController>} [controller]
+ * @param {Record<string, any>} [options]
  */
 function registerPreviewIpc(ipcMain, controller, options = {}) {
   const authorize = typeof options.authorize === 'function' ? options.authorize : () => {};
@@ -42,6 +43,19 @@ function registerPreviewIpc(ipcMain, controller, options = {}) {
     preloadPath: options.filePreviewPreloadPath,
     htmlPath: options.filePreviewHtmlPath,
     platform: options.platform,
+    onOpenInWorkbench(/** @type {any} */ target) {
+      const focusHost = typeof options.focusHost === 'function'
+        ? options.focusHost
+        : () => {
+          try {
+            require('./window').showMain();
+          } catch {
+            // Outside Electron runtime (unit tests).
+          }
+        };
+      focusHost();
+      sendToHost('shell:open-workbench-file', target);
+    },
   });
   let host = null;
   let hostGeneration = 0;
