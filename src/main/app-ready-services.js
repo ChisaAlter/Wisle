@@ -12,7 +12,6 @@ const {
 } = require('./window');
 const { loadConfig, saveConfig } = require('./config');
 const { currentVersion } = require('./update');
-const { isLauncherPackage } = require('../launcher/product');
 
 /**
  * @param {import('./app-shell-state').ShellState} state
@@ -82,9 +81,9 @@ function installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow }) {
  * Create main-package Wisle Cloud runtime and bind graceful shutdown on quit commit.
  * @param {import('./app-shell-state').ShellState} state
  * @param {import('./dsh').DshManager} dsh
- * @param {{ taskProtection: any, presentNativeMessageBox?: (options: Record<string, any>) => Promise<any>, deepLinks?: any }} deps
+ * @param {{ taskProtection: any, presentNativeMessageBox?: (options: Record<string, any>) => Promise<any>, deepLinks?: any, isLauncherPackage?: () => boolean }} deps
  */
-function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks }) {
+function installDesktopCloudRuntime(state, dsh, { taskProtection, presentNativeMessageBox, deepLinks, isLauncherPackage }) {
   const { createCloudRuntime } = require('./cloud/cloud-runtime');
   state.cloudRuntime = createCloudRuntime({
     userDataDir: app.getPath('userData'),
