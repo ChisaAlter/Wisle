@@ -90,6 +90,7 @@ const LEGACY_DESKTOP_INSTALL_END = '# --- end dsh-gui-desktop-install ---';
 const DESKTOP_INSTALL_FILES = [
   'install-dsh-plugin.mjs',
   'install-dsh-plugin-client.js',
+  'desktop-terminal-client.js',
 ];
 const DESKTOP_INSTALL_OVERLAY_FILENAME = 'desktop-install.patch.yml';
 const LEGACY_SKIP_OVERLAY_FILENAME = 'skip-user-plugins.patch.yml';
