@@ -3,6 +3,7 @@
  * `tool_wal`, `bot_budgets`, `bot_usage_daily`, `crew_adoptions`) and shared query helpers.
  */
 import crypto from 'node:crypto';
+import { BOT_WEBHOOK_MAX_SKEW_SEC } from '../../src/shared/index.js';
 import { assertDatabaseWritable, withTransaction } from './db.js';
 import { BotWorkError, trimStr } from './work-store-helpers.js';
 
@@ -13,8 +14,53 @@ export const CLAIM_STATUSES = Object.freeze([
 export const WEBHOOK_EVENT_STATUSES = Object.freeze(['accepted', 'dispatched', 'failed', 'rejected']);
 export const TOOL_WAL_STATUSES = Object.freeze(['intent', 'committed', 'failed', 'unknown']);
 export const CREW_ADOPTION_STATUSES = Object.freeze(['active', 'released']);
+export const MAX_CLAIM_TRIGGER_CONTEXT_BYTES = 64 * 1024;
+export const MIN_WEBHOOK_EVENT_RETENTION_MS = BOT_WEBHOOK_MAX_SKEW_SEC * 2 * 1000;
+const MIN_CLAIM_PRUNE_RETENTION_MS = 15 * 60_000;
+const MIN_TOOL_WAL_PRUNE_RETENTION_MS = 86_400_000;
 
 const TERMINAL_CLAIM_STATUSES = new Set(['completed', 'failed', 'interrupted', 'skipped_budget']);
+
+/** @param {unknown} ctx */
+export function serializeClaimTriggerContext(ctx) {
+  if (ctx === null || ctx === undefined) return null;
+  let serialized;
+  try {
+    serialized = JSON.stringify(ctx);
+  } catch {
+    return null;
+  }
+  if (typeof serialized !== 'string') return null;
+  if (Buffer.byteLength(serialized, 'utf8') <= MAX_CLAIM_TRIGGER_CONTEXT_BYTES) {
+    return serialized;
+  }
+  const obj = typeof ctx === 'object' ? /** @type {Record<string, any>} */ (ctx) : {};
+  const rawPayload = typeof obj.payload === 'string'
+    ? obj.payload
+    : (() => {
+      try { return JSON.stringify(obj.payload ?? ctx); } catch { return String(obj.payload ?? ''); }
+    })();
+  const previewBudget = Math.max(256, MAX_CLAIM_TRIGGER_CONTEXT_BYTES - 2048);
+  const preview = Buffer.from(String(rawPayload), 'utf8').subarray(0, previewBudget).toString('utf8');
+  return JSON.stringify({
+    ...(obj.webhookId !== undefined ? { webhookId: obj.webhookId } : {}),
+    ...(obj.eventId !== undefined ? { eventId: obj.eventId } : {}),
+    ...(obj.watchPath !== undefined ? { watchPath: obj.watchPath } : {}),
+    ...(Array.isArray(obj.changedPaths) ? { changedPaths: obj.changedPaths.slice(0, 20) } : {}),
+    payload: preview,
+    payloadTruncated: true,
+  });
+}
+
+/** @param {unknown} raw */
+export function parseClaimTriggerContext(raw) {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
 
 /** @param {unknown} value @param {number} [fallback] */
 export const numOr = (value, fallback = 0) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
@@ -50,6 +96,8 @@ const mapClaimRow = (row) => (row ? {
   slotAt: row.slot_at, triggerKind: row.trigger_kind, status: row.status,
   coalescedCount: row.coalesced_count, runId: row.run_id ?? null,
   sessionId: row.session_id ?? null, error: row.error ?? null,
+  triggerContext: parseClaimTriggerContext(row.trigger_context),
+  bootEpoch: row.boot_epoch ?? null,
   claimedAt: row.claimed_at, finishedAt: row.finished_at ?? null,
 } : null);
 
@@ -92,30 +140,55 @@ const mapCrewAdoptionRow = (row) => (row ? {
   status: row.status, adoptedAt: row.adopted_at, releasedAt: row.released_at ?? null,
 } : null);
 
+/** @param {any} input @param {number} now */
+function parseClaimSlotInput(input, now) {
+  const src = input && typeof input === 'object' ? input : {};
+  const automationId = trimStr(src.automationId);
+  const botId = trimStr(src.botId);
+  const autoSlot = src.autoSlot === true;
+  const rawSlot = src.slotAt === undefined && autoSlot ? now : Number(src.slotAt);
+  const triggerKind = trimStr(src.triggerKind || 'schedule');
+  if (!automationId || !botId || !Number.isFinite(rawSlot) || !CLAIM_TRIGGER_KINDS.includes(triggerKind)) {
+    throw new BotWorkError('invalid_argument', 'automationId, botId, finite slotAt, and valid triggerKind are required');
+  }
+  return {
+    automationId,
+    botId,
+    autoSlot,
+    slotAt: Math.trunc(rawSlot),
+    triggerKind,
+    claimId: trimStr(src.claimId) || crypto.randomUUID(),
+    coalesced: Math.max(1, Math.floor(numOr(src.coalescedCount, 1))),
+    runId: trimStr(src.runId) || null,
+    sessionId: trimStr(src.sessionId) || null,
+    triggerContextJson: serializeClaimTriggerContext(src.triggerContext),
+    bootEpoch: trimStr(src.bootEpoch) || null,
+  };
+}
+
 /** @param {import('node:sqlite').DatabaseSync} db */
 export function createClaimsAccess(db) {
   const byId = db.prepare('SELECT * FROM automation_claims WHERE claim_id = ?');
   const bySlot = db.prepare('SELECT * FROM automation_claims WHERE automation_id = ? AND slot_at = ?');
+  const maxSlotStmt = db.prepare('SELECT coalesce(max(slot_at), 0) AS max_slot FROM automation_claims WHERE automation_id = ?');
 
   function claimAutomationSlot(/** @type {any} */ input, now = Date.now()) {
-    const automationId = trimStr(input?.automationId);
-    const botId = trimStr(input?.botId);
-    const slotAt = Number(input?.slotAt);
-    const triggerKind = trimStr(input?.triggerKind || 'schedule');
-    if (!automationId || !botId || !Number.isFinite(slotAt) || !CLAIM_TRIGGER_KINDS.includes(triggerKind)) {
-      throw new BotWorkError('invalid_argument', 'automationId, botId, finite slotAt, and valid triggerKind are required');
-    }
-    const claimId = trimStr(input?.claimId) || crypto.randomUUID();
-    const coalesced = Math.max(1, Math.floor(numOr(input?.coalescedCount, 1)));
+    const p = parseClaimSlotInput(input, now);
     return withTransaction(db, () => {
-      const existing = bySlot.get(automationId, Math.trunc(slotAt));
-      if (existing) return { claimed: false, claim: mapClaimRow(existing) };
+      let effectiveSlot = p.slotAt;
+      if (p.autoSlot) {
+        const maxSlot = Number(maxSlotStmt.get(p.automationId)?.max_slot ?? 0);
+        if (effectiveSlot <= maxSlot) effectiveSlot = maxSlot + 1;
+      } else {
+        const existing = bySlot.get(p.automationId, effectiveSlot);
+        if (existing) return { claimed: false, claim: mapClaimRow(existing) };
+      }
       db.prepare(
-        `INSERT INTO automation_claims (claim_id, automation_id, bot_id, slot_at, trigger_kind, status, coalesced_count, run_id, session_id, error, claimed_at, finished_at)
-         VALUES (?, ?, ?, ?, ?, 'claimed', ?, ?, ?, NULL, ?, NULL)`,
-      ).run(claimId, automationId, botId, Math.trunc(slotAt), triggerKind, coalesced,
-        trimStr(input?.runId) || null, trimStr(input?.sessionId) || null, now);
-      return { claimed: true, claim: mapClaimRow(byId.get(claimId)) };
+        `INSERT INTO automation_claims (claim_id, automation_id, bot_id, slot_at, trigger_kind, status, coalesced_count, run_id, session_id, error, trigger_context, boot_epoch, claimed_at, finished_at)
+         VALUES (?, ?, ?, ?, ?, 'claimed', ?, ?, ?, NULL, ?, ?, ?, NULL)`,
+      ).run(p.claimId, p.automationId, p.botId, effectiveSlot, p.triggerKind, p.coalesced,
+        p.runId, p.sessionId, p.triggerContextJson, p.bootEpoch, now);
+      return { claimed: true, claim: mapClaimRow(byId.get(p.claimId)) };
     });
   }
 
@@ -150,23 +223,43 @@ export function createClaimsAccess(db) {
       .all(...params, clampLimit(limit, 100)).map(mapClaimRow);
   }
 
-  function markInterruptedAutomationClaims(now = Date.now()) {
+  function markInterruptedAutomationClaims(now = Date.now(), options = /** @type {any} */ ({})) {
+    const excludeBootEpoch = trimStr(options?.excludeBootEpoch);
+    const excludeClaimIds = Array.isArray(options?.excludeClaimIds)
+      ? options.excludeClaimIds.map(String).filter(Boolean)
+      : [];
+    const { whereSql, params } = buildWhere([
+      ["status IN ('claimed','running')", true],
+      ['(boot_epoch IS NULL OR boot_epoch != ?)', excludeBootEpoch || null],
+      ['claim_id NOT IN (SELECT value FROM json_each(?))', excludeClaimIds.length > 0 ? JSON.stringify(excludeClaimIds) : null],
+    ]);
     return withTransaction(db, () => {
-      const claimIds = db.prepare("SELECT claim_id FROM automation_claims WHERE status IN ('claimed','running')")
-        .all().map((r) => String(r.claim_id));
+      const claimIds = db.prepare(`SELECT claim_id FROM automation_claims ${whereSql}`)
+        .all(...params).map((r) => String(r.claim_id));
       if (claimIds.length > 0) {
         db.prepare(
-          "UPDATE automation_claims SET status = 'interrupted', error = coalesce(error, 'process_restarted'), finished_at = coalesce(finished_at, ?) WHERE status IN ('claimed','running')",
-        ).run(now);
+          `UPDATE automation_claims SET status = 'interrupted', error = coalesce(error, 'process_restarted'), finished_at = coalesce(finished_at, ?) ${whereSql}`,
+        ).run(now, ...params);
       }
       return { count: claimIds.length, claimIds };
     });
   }
 
+  function pruneAutomationClaims(olderThanMs = 7 * 86_400_000, now = Date.now()) {
+    assertDatabaseWritable(db, 'db_read_only');
+    const retentionMs = Math.max(MIN_CLAIM_PRUNE_RETENTION_MS, numOr(olderThanMs, 7 * 86_400_000));
+    const cutoff = now - retentionMs;
+    return Number(
+      db.prepare(
+        "DELETE FROM automation_claims WHERE status IN ('completed','failed','interrupted','skipped_budget') AND coalesce(finished_at, claimed_at) < ?",
+      ).run(cutoff).changes ?? 0,
+    );
+  }
+
   return {
     claimAutomationSlot,
     getAutomationClaim: (/** @type {any} */ claimId) => mapClaimRow(byId.get(String(claimId))),
-    updateAutomationClaim, listAutomationClaims, markInterruptedAutomationClaims,
+    updateAutomationClaim, listAutomationClaims, markInterruptedAutomationClaims, pruneAutomationClaims,
   };
 }
 
@@ -174,8 +267,19 @@ export function createClaimsAccess(db) {
 export function createWebhookEventsAccess(db) {
   const byId = db.prepare('SELECT * FROM webhook_events WHERE id = ?');
   const byPair = db.prepare('SELECT * FROM webhook_events WHERE webhook_id = ? AND event_id = ?');
+  const claimById = db.prepare('SELECT * FROM automation_claims WHERE claim_id = ?');
+  const claimBySlot = db.prepare('SELECT * FROM automation_claims WHERE automation_id = ? AND slot_at = ?');
+  const maxClaimSlotStmt = db.prepare('SELECT coalesce(max(slot_at), 0) AS max_slot FROM automation_claims WHERE automation_id = ?');
+  const insertWebhookStmt = db.prepare(
+    'INSERT INTO webhook_events (id, bot_id, webhook_id, event_id, signature_ts, status, automation_id, payload_sha256, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  );
+  const insertClaimStmt = db.prepare(
+    `INSERT INTO automation_claims (claim_id, automation_id, bot_id, slot_at, trigger_kind, status, coalesced_count, run_id, session_id, error, trigger_context, boot_epoch, claimed_at, finished_at)
+     VALUES (?, ?, ?, ?, 'webhook', 'claimed', ?, ?, NULL, NULL, ?, ?, ?, NULL)`,
+  );
 
-  function recordWebhookEvent(/** @type {any} */ input, now = Date.now()) {
+  /** @param {any} input */
+  function parseWebhookRecordInput(input) {
     const botId = trimStr(input?.botId);
     const webhookId = trimStr(input?.webhookId);
     const eventId = trimStr(input?.eventId);
@@ -185,14 +289,131 @@ export function createWebhookEventsAccess(db) {
     if (!botId || !webhookId || !eventId || !payloadSha256 || !Number.isFinite(signatureTs) || !WEBHOOK_EVENT_STATUSES.includes(status)) {
       throw new BotWorkError('invalid_argument', 'Invalid webhook_events record input');
     }
-    const id = trimStr(input?.id) || crypto.randomUUID();
+    return {
+      id: trimStr(input?.id) || crypto.randomUUID(),
+      botId,
+      webhookId,
+      eventId,
+      payloadSha256,
+      status,
+      signatureTs: Math.trunc(signatureTs),
+      automationId: trimStr(input?.automationId) || null,
+    };
+  }
+
+  /** @param {any} existing @param {string} payloadSha256 */
+  function buildExistingWebhookOutcome(existing, payloadSha256) {
+    const existingEvent = mapWebhookEventRow(existing);
+    if (existingEvent && existingEvent.payloadSha256 !== payloadSha256) {
+      return {
+        ok: false,
+        status: 409,
+        duplicate: false,
+        conflict: true,
+        code: 'payload_conflict',
+        expectedPayloadSha256: existingEvent.payloadSha256,
+        receivedPayloadSha256: payloadSha256,
+        event: existingEvent,
+        claims: [],
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      duplicate: true,
+      conflict: false,
+      event: existingEvent,
+      claims: [],
+    };
+  }
+
+  /** @param {any} spec */
+  function parseWebhookClaimSpec(spec) {
+    const automationId = trimStr(spec?.automationId);
+    const claimBotId = trimStr(spec?.botId);
+    const requestedSlot = Number(spec?.slotAt);
+    if (!automationId || !claimBotId || !Number.isFinite(requestedSlot)) {
+      throw new BotWorkError('invalid_argument', 'Webhook claim requires automationId, botId, and finite slotAt');
+    }
+    return {
+      automationId,
+      claimBotId,
+      requestedSlot: Math.trunc(requestedSlot),
+      autoSlot: spec?.autoSlot === true,
+      claimId: trimStr(spec?.claimId) || crypto.randomUUID(),
+      runId: trimStr(spec?.runId) || null,
+      coalesced: Math.max(1, Math.floor(numOr(spec?.coalescedCount, 1))),
+      triggerContextJson: serializeClaimTriggerContext(spec?.triggerContext),
+      bootEpoch: trimStr(spec?.bootEpoch) || null,
+    };
+  }
+
+  /** @param {any} spec @param {number} now */
+  function claimWebhookTargetInTx(spec, now) {
+    const p = parseWebhookClaimSpec(spec);
+    let effectiveSlot = p.requestedSlot;
+    if (p.autoSlot) {
+      const maxSlot = Number(maxClaimSlotStmt.get(p.automationId)?.max_slot ?? 0);
+      if (effectiveSlot <= maxSlot) effectiveSlot = maxSlot + 1;
+    } else {
+      const existingClaim = claimBySlot.get(p.automationId, effectiveSlot);
+      if (existingClaim) {
+        return { automationId: p.automationId, botId: p.claimBotId, runId: p.runId, claimed: false, claim: mapClaimRow(existingClaim) };
+      }
+    }
+    insertClaimStmt.run(p.claimId, p.automationId, p.claimBotId, effectiveSlot, p.coalesced, p.runId, p.triggerContextJson, p.bootEpoch, now);
+    return { automationId: p.automationId, botId: p.claimBotId, runId: p.runId, claimed: true, claim: mapClaimRow(claimById.get(p.claimId)) };
+  }
+
+  function recordWebhookEvent(/** @type {any} */ input, now = Date.now()) {
+    const rec = parseWebhookRecordInput(input);
     return withTransaction(db, () => {
-      const existing = byPair.get(webhookId, eventId);
-      if (existing) return { duplicate: true, event: mapWebhookEventRow(existing) };
-      db.prepare(
-        'INSERT INTO webhook_events (id, bot_id, webhook_id, event_id, signature_ts, status, automation_id, payload_sha256, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(id, botId, webhookId, eventId, Math.trunc(signatureTs), status, trimStr(input?.automationId) || null, payloadSha256, now);
-      return { duplicate: false, event: mapWebhookEventRow(byId.get(id)) };
+      const existing = byPair.get(rec.webhookId, rec.eventId);
+      if (existing) {
+        const outcome = buildExistingWebhookOutcome(existing, rec.payloadSha256);
+        return outcome.conflict
+          ? {
+            duplicate: false,
+            conflict: true,
+            code: outcome.code,
+            expectedPayloadSha256: outcome.expectedPayloadSha256,
+            receivedPayloadSha256: outcome.receivedPayloadSha256,
+            event: outcome.event,
+          }
+          : { duplicate: true, conflict: false, event: outcome.event };
+      }
+      insertWebhookStmt.run(
+        rec.id, rec.botId, rec.webhookId, rec.eventId, rec.signatureTs, rec.status, rec.automationId, rec.payloadSha256, now,
+      );
+      return { duplicate: false, conflict: false, event: mapWebhookEventRow(byId.get(rec.id)) };
+    });
+  }
+
+  /**
+   * Atomically deduplicate `(webhook_id, event_id)` (detecting `payload_sha256`
+   * conflicts with HTTP 409 semantics), persist `webhook_events`, and insert all
+   * matching `automation_claims` rows inside ONE SQLite `BEGIN IMMEDIATE` transaction.
+   * @param {any} input
+   * @param {number} [now]
+   */
+  function ingestWebhookEventAtomic(input, now = Date.now()) {
+    const rec = parseWebhookRecordInput(input);
+    const claimSpecs = Array.isArray(input?.claims) ? input.claims : [];
+    return withTransaction(db, () => {
+      const existing = byPair.get(rec.webhookId, rec.eventId);
+      if (existing) return buildExistingWebhookOutcome(existing, rec.payloadSha256);
+      insertWebhookStmt.run(
+        rec.id, rec.botId, rec.webhookId, rec.eventId, rec.signatureTs, rec.status, rec.automationId, rec.payloadSha256, now,
+      );
+      const claims = claimSpecs.map((/** @type {any} */ spec) => claimWebhookTargetInTx(spec, now));
+      return {
+        ok: true,
+        status: 200,
+        duplicate: false,
+        conflict: false,
+        event: mapWebhookEventRow(byId.get(rec.id)),
+        claims,
+      };
     });
   }
 
@@ -217,15 +438,24 @@ export function createWebhookEventsAccess(db) {
       .all(...params, clampLimit(limit, 100)).map(mapWebhookEventRow);
   }
 
-  function pruneWebhookEvents(olderThanMs = 86_400_000, now = Date.now()) {
+  function pruneWebhookEvents(olderThanMs = 86_400_000, now = Date.now(), options = /** @type {any} */ ({})) {
     assertDatabaseWritable(db, 'db_read_only');
-    const cutoff = now - Math.max(0, numOr(olderThanMs, 86_400_000));
+    const customSkew = typeof options?.maxSkewSec === 'number' && Number.isFinite(options.maxSkewSec) && options.maxSkewSec > 0
+      ? options.maxSkewSec
+      : BOT_WEBHOOK_MAX_SKEW_SEC;
+    const minRetentionMs = Math.max(MIN_WEBHOOK_EVENT_RETENTION_MS, customSkew * 2 * 1000);
+    const effectiveRetention = Math.max(minRetentionMs, numOr(olderThanMs, 86_400_000));
+    const cutoff = now - effectiveRetention;
     return Number(db.prepare('DELETE FROM webhook_events WHERE received_at < ?').run(cutoff).changes ?? 0);
   }
 
   return {
-    recordWebhookEvent, getWebhookEvent: (/** @type {any} */ id) => mapWebhookEventRow(byId.get(String(id))),
-    updateWebhookEventStatus, listWebhookEvents, pruneWebhookEvents,
+    recordWebhookEvent,
+    ingestWebhookEventAtomic,
+    getWebhookEvent: (/** @type {any} */ id) => mapWebhookEventRow(byId.get(String(id))),
+    updateWebhookEventStatus,
+    listWebhookEvents,
+    pruneWebhookEvents,
   };
 }
 
@@ -288,11 +518,21 @@ export function createToolWalAccess(db) {
     });
   }
 
+  function pruneToolWal(olderThanMs = 7 * 86_400_000, now = Date.now()) {
+    assertDatabaseWritable(db, 'db_read_only');
+    const retentionMs = Math.max(MIN_TOOL_WAL_PRUNE_RETENTION_MS, numOr(olderThanMs, 7 * 86_400_000));
+    const cutoff = now - retentionMs;
+    return Number(
+      db.prepare("DELETE FROM tool_wal WHERE status IN ('committed','failed','unknown') AND updated_at < ?")
+        .run(cutoff).changes ?? 0,
+    );
+  }
+
   return {
     appendToolWalIntent, resolveToolWal,
     getToolWal: (/** @type {any} */ walId) => mapToolWalRow(byId.get(String(walId))),
     getToolWalByIdempotencyKey: (/** @type {any} */ botId, /** @type {any} */ key) => mapToolWalRow(byIdem.get(String(botId), String(key))),
-    listToolWal, markStaleToolWalUnknown,
+    listToolWal, markStaleToolWalUnknown, pruneToolWal,
   };
 }
 

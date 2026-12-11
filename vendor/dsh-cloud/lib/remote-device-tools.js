@@ -72,7 +72,15 @@ export function buildRemoteDeviceTools({ defineTool, config, fetchImpl, token })
       const rawItems = Array.isArray(res.data?.items)
         ? res.data.items
         : (Array.isArray(res.data?.devices) ? res.data.devices : (Array.isArray(res.data) ? res.data : []));
-      const isOnline = (dev) => dev?.status === 'online_idle' || dev?.status === 'busy' || dev?.status === 'online';
+      const isOnline = (dev) => {
+        if (!dev || typeof dev !== 'object') return false;
+        const st = typeof dev.status === 'string' ? dev.status.trim().toLowerCase() : '';
+        const state = typeof dev.state === 'string' ? dev.state.trim().toLowerCase() : '';
+        if (st === 'revoked' || st === 'paired_offline' || st === 'offline' || state === 'tombstone' || state === 'revoked') {
+          return false;
+        }
+        return st === 'online_idle' || st === 'busy' || st === 'online' || st === 'active' || dev.online === true;
+      };
       const devices = args.onlineOnly ? rawItems.filter(isOnline) : rawItems;
       return {
         ok: true,
