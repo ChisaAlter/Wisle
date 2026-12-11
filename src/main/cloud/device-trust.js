@@ -445,7 +445,7 @@ function createDeviceTrustManager(options) {
   /**
    * Reset a tampered store back to clean `enforce` (empty grants/workspaces)
    * after explicit native user confirmation. Still forbidden without Keychain.
-   * @param {{ confirmNative?: (prompt: Record<string, unknown>) => Promise<unknown> | unknown }} [opts]
+   * @param {{ reason?: string, confirmNative?: (prompt: Record<string, unknown>) => Promise<unknown> | unknown }} [opts]
    * @returns {Promise<LoadedTrustState>}
    */
   async function resetAfterTamper(opts = {}) {
@@ -453,9 +453,12 @@ function createDeviceTrustManager(options) {
       throw createCloudError('KEYCHAIN_UNAVAILABLE', 'Cannot seal device-trust without OS keychain');
     }
     const state = load();
+    const promptReason = typeof opts.reason === 'string' && opts.reason.trim()
+      ? opts.reason.trim()
+      : state.reason;
     await requireNativeApproval(
       opts.confirmNative || confirmNative,
-      { kind: 'trust-reset', reason: state.reason },
+      { kind: 'trust-reset', reason: promptReason },
       'NATIVE_CONFIRMATION_REQUIRED',
     );
     return writeSealedTrust({

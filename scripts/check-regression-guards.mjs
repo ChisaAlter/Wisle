@@ -274,17 +274,24 @@ function validateForkMarkerEntries(markers, violations) {
       ['includes', entry.includes],
       ['excludes', entry.excludes],
     ];
+    let invalidList = false;
+    let tokenCount = 0;
     for (const [field, value] of lists) {
       if (value === undefined) continue;
       if (!Array.isArray(value)) {
         fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" ${field} must be an array`);
+        invalidList = true;
         continue;
       }
+      tokenCount += value.length;
       for (const token of value) {
         if (typeof token !== 'string' || token.length === 0) {
           fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" contains an empty assertion string`);
         }
       }
+    }
+    if (!invalidList && tokenCount === 0) {
+      fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" must define at least one include or exclude token`);
     }
   }
 }

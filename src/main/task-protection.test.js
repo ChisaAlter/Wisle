@@ -410,7 +410,8 @@ function nativeQuitLifecycle({ blocked = '', pendingShutdown = false } = {}) {
   fixture.bindMainClose(windows[0]);
   fixture.bindLauncherClose(windows[1]);
   const { trayMenuTemplate } = require('./tray-menu');
-  const clickQuit = trayMenuTemplate({ onQuit: fixture.request }).find(item => item.label === '退出').click;
+  const { getActiveDesktopLocale } = require('./desktop-locale-state');
+  const clickQuit = trayMenuTemplate({ onQuit: fixture.request }).find(item => item.label === getActiveDesktopLocale().messages.quit).click;
   return { ...fixture, clock, events, windows, clickQuit, get shutdowns() { return shutdowns; }, finishShutdown: () => finishShutdown() };
 }
 
