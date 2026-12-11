@@ -45,6 +45,7 @@ function fileProps(state: DesktopFileState, injected = shell(), visible = true):
     useTabInfo: () => ({ tab: { id: 'tab-a' as TabId, contentId: ADDRESS, visible, navigation: { params: undefined, revision: 0 } } }),
     readFileBuffer: address => state.read(address),
     writeFileBuffer: (address, buffer) => { state.write(address, buffer) },
+    flushFileBuffer: address => { state.flush(address) },
     registerFileSave: (tabId, address, save) => { state.registerSave(tabId, address, save) },
   }
 }
@@ -111,11 +112,32 @@ describe('native Files adapters', () => {
     const editor = await screen.findByLabelText('src/a.ts')
     vi.useFakeTimers()
     fireEvent.change(editor, { target: { value: 'edited before switching' } })
-    expect(new DesktopFileState().read(ADDRESS)?.draft).toBe('edited before switching')
+    expect(state.read(ADDRESS)?.draft).toBe('edited before switching')
+    expect(new DesktopFileState().read(ADDRESS)).toBeUndefined()
     view.rerender(<SidebarFilePreview {...fileProps(state, injected, false)} />)
     await act(async () => { await vi.advanceTimersByTimeAsync(500) })
     expect(injected.writeFile).toHaveBeenCalledExactlyOnceWith('/tmp/owning', 'src/a.ts', 'edited before switching')
     expect(state.read(ADDRESS)).toEqual({ text: disk, draft: disk })
+  })
+
+  it('flushes pending localStorage draft on file unmount/switch without duplicate full-text sync writes', async () => {
+    const state = new DesktopFileState()
+    const writeBufferSpy = vi.fn((address: string, buffer: { text: string; draft: string } | null) => {
+      state.write(address, buffer)
+    })
+    const props = {
+      ...fileProps(state),
+      writeFileBuffer: writeBufferSpy,
+    }
+    const view = render(<SidebarFilePreview {...props} />)
+    const editor = await screen.findByLabelText('src/a.ts')
+    writeBufferSpy.mockClear()
+    vi.useFakeTimers()
+    fireEvent.change(editor, { target: { value: 'typed once' } })
+    expect(writeBufferSpy).toHaveBeenCalledTimes(1)
+    expect(new DesktopFileState().read(ADDRESS)).toBeUndefined()
+    view.unmount()
+    expect(new DesktopFileState().read(ADDRESS)).toEqual({ text: 'one\ntwo\nthree', draft: 'typed once' })
   })
 
   it('preserves a missing-workspace draft without reading or writing another Session cwd', async () => {

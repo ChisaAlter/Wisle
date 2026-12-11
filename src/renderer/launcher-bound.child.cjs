@@ -249,6 +249,7 @@ app.whenReady().then(async () => {
 
       const notInstalledRegions = await js(`(() => {
         const selectors = [
+          '.needs-runtime .import-head',
           '.needs-runtime .import-toolbar',
           '.needs-runtime .import-cats',
           '.needs-runtime .import-board',
@@ -260,7 +261,10 @@ app.whenReady().then(async () => {
           const nodes = [...document.querySelectorAll(sel)];
           return [sel, {
             count: nodes.length,
-            allInert: nodes.length > 0 && nodes.every((el) => el.inert === true && el.hasAttribute('inert')),
+            allInert: nodes.length > 0 && nodes.every((el) => {
+              const inertHost = el.closest('[inert]');
+              return Boolean(inertHost && inertHost.inert === true);
+            }),
           }];
         }));
         const banners = [...document.querySelectorAll('#panel-import .need-install, #panel-plugins .need-install')];

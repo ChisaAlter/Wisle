@@ -4,7 +4,7 @@
 // and the clean fallback (missing/unusable file → null) the host relies on.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, rmSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -146,4 +146,80 @@ test('loadMagpieSource ignores a partial trailing line of a live ledger', async 
   const source = await loadMagpieSource(file)
   assert.equal(source!.calls, 1)
   assert.equal(source!.totals.input, 100)
+})
+
+test('loadMagpieSource incrementally folds appends and completed partial lines without mutating prior snapshots', async (t) => {
+  resetMagpieCache()
+  const dir = mkdtempSync(join(tmpdir(), 'magpie-usage-inc-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'usage.jsonl')
+
+  const r1 = row({ t: '2026-10-21T10:00:00Z', in: 100, out: 20, cache_read: 0 })
+  const r2 = row({ t: '2026-10-22T10:00:00Z', req: 'anthropic/claude-opus', model: 'claude-opus', provider: 'anthropic', in: 300, out: 50, cache_read: 10 })
+  const splitAt = Math.floor(r2.length / 2)
+
+  // Initial state: 1 complete line + partial line 2
+  writeFileSync(file, `${r1}\n${r2.slice(0, splitAt)}`, 'utf8')
+  const first = await loadMagpieSource(file)
+  assert.ok(first)
+  assert.equal(first!.calls, 1)
+  assert.equal(first!.totals.input, 100)
+
+  // Finish partial line 2 + append line 3 (multibyte/large padding test over >64 KiB boundary)
+  const r3 = row({ t: '2026-10-23T10:00:00Z', in: 600, out: 80, cache_read: 40, note: '中文日志-'.repeat(8000) })
+  appendFileSync(file, `${r2.slice(splitAt)}\n${r3}\n`, 'utf8')
+  const second = await loadMagpieSource(file)
+  assert.ok(second)
+  assert.notEqual(second, first)
+  // Prior snapshot remains unmutated
+  assert.equal(first!.calls, 1)
+  assert.equal(first!.totals.input, 100)
+  // Appended rows accumulated accurately
+  assert.equal(second!.calls, 3)
+  assert.deepEqual(second!.totals, { input: 1000, output: 150, cacheRead: 50, cacheWrite: 0 })
+  assert.equal(second!.byModel['anthropic/claude-opus']?.input, 300)
+  assert.equal(Object.keys(second!.byDay).length, 3)
+})
+
+test('loadMagpieSource detects truncation, empty truncation, file removal, and rotation', async (t) => {
+  resetMagpieCache()
+  const dir = mkdtempSync(join(tmpdir(), 'magpie-usage-rot-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'usage.jsonl')
+
+  // Write two rows (large enough so replacement can match or exceed size)
+  const a1 = row({ t: '2026-10-21T01:00:00Z', in: 111, out: 10, cache_read: 0 })
+  const a2 = row({ t: '2026-10-21T02:00:00Z', in: 222, out: 20, cache_read: 0 })
+  writeFileSync(file, `${a1}\n${a2}\n`, 'utf8')
+  const initial = await loadMagpieSource(file)
+  assert.equal(initial!.calls, 2)
+  assert.equal(initial!.totals.input, 333)
+
+  // Rotate/overwrite with a DIFFERENT larger file (same path, larger size, different prefix)
+  const b1 = row({ t: '2026-10-24T01:00:00Z', in: 50, out: 5, cache_read: 0 })
+  const b2 = row({ t: '2026-10-24T02:00:00Z', in: 70, out: 7, cache_read: 0 })
+  const b3 = row({ t: '2026-10-24T03:00:00Z', in: 80, out: 8, cache_read: 0 })
+  writeFileSync(file, `${b1}\n${b2}\n${b3}\n`, 'utf8')
+  const rotated = await loadMagpieSource(file)
+  assert.equal(rotated!.calls, 3)
+  assert.equal(rotated!.totals.input, 200)
+
+  // Rotate with exact same byte length (different content, size === cachedSize)
+  const c1 = row({ t: '2026-10-25T01:00:00Z', in: 15, out: 5, cache_read: 0 })
+  const c2 = row({ t: '2026-10-25T02:00:00Z', in: 25, out: 7, cache_read: 0 })
+  const c3 = row({ t: '2026-10-25T03:00:00Z', in: 35, out: 8, cache_read: 0 })
+  writeFileSync(file, `${c1}\n${c2}\n${c3}\n`, 'utf8')
+  const sameSizeRotated = await loadMagpieSource(file)
+  assert.equal(sameSizeRotated!.calls, 3)
+  assert.equal(sameSizeRotated!.totals.input, 75)
+
+  // Truncate to empty -> must return null instead of stale cached fold
+  truncateSync(file, 0)
+  assert.equal(await loadMagpieSource(file), null)
+
+  // Refill then unlink -> must return null
+  writeFileSync(file, `${b1}\n`, 'utf8')
+  assert.equal((await loadMagpieSource(file))!.totals.input, 50)
+  unlinkSync(file)
+  assert.equal(await loadMagpieSource(file), null)
 })

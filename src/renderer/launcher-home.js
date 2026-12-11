@@ -639,11 +639,12 @@ function syncDesktopControls() {
 }
 
 function syncLauncherState(status) {
-  if (status) lastStatus = status;
+  if (status) {
+    lastStatus = status;
+  }
   const state = launcherState(lastStatus);
   document.body.dataset.launcherState = state;
-  setRegionInert(document.querySelectorAll(RUNTIME_INERT_SELECTOR), state === 'notinstalled',
-    () => [document.querySelector('.panel.is-active .need-install .linklike'), document.querySelector('.tab.is-active')]);
+  syncNeedsRuntimeInert(state === 'notinstalled');
   setRegionInert($('route-picker'), state === 'downloading', () => [$('btn-install-cancel'), $('install-progress-card')]);
   syncDesktopControls();
 }

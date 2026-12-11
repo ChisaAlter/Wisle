@@ -3,9 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
 const {
   ALLOWED_PREVIEW_PERMISSIONS,
   PREVIEW_PARTITION_PREFIX,
+  PREVIEW_MAX_ACTIVE_DEFAULT,
+  PREVIEW_MAX_ACTIVE_LOW_POWER,
   configurePreviewSession,
   createPreviewSessionCache,
   isPreviewPermissionAllowed,
@@ -14,6 +17,8 @@ const {
   previewGuestWebPreferences,
   previewPartitionForScope,
   stripPreviewUserAgent,
+  resolvePreviewMaxActive,
+  pickHibernatablePreviewSessions,
 } = require('./preview-session.js');
 
 const leftoverUaBrand = ['t', '3', 'code'].join('');
@@ -309,4 +314,142 @@ test('previewGuestWebPreferences pin sandbox, isolation, and disable nodeIntegra
   assert.equal(prefs.session, ses);
   assert.equal(prefs.preload, previewGuestPreloadPath());
   assert.match(prefs.preload, /preview-guest-preload\.bundle\.js$/);
+});
+
+test('resolvePreviewMaxActive and pickHibernatablePreviewSessions apply LRU bounds and protection rules', () => {
+  assert.equal(resolvePreviewMaxActive({ detectLowPowerGpu: () => false }), PREVIEW_MAX_ACTIVE_DEFAULT);
+  assert.equal(resolvePreviewMaxActive({ detectLowPowerGpu: () => true }), PREVIEW_MAX_ACTIVE_LOW_POWER);
+  assert.equal(resolvePreviewMaxActive({ lowPowerGpu: true }), 1);
+  assert.equal(resolvePreviewMaxActive({ maxActive: 5, lowPowerGpu: true }), 5);
+
+  const now = 10 * 60 * 1000;
+  const makeSession = (id, overrides = {}) => ({
+    id,
+    hidden: true,
+    hiddenAt: 0,
+    lastActiveAt: 0,
+    hibernated: false,
+    hibernating: false,
+    loading: false,
+    view: {
+      webContents: {
+        isDestroyed: () => false,
+        isCurrentlyAudible: () => false,
+        isFocused: () => false,
+        isDevToolsOpened: () => false,
+        isWaitingForResponse: () => false,
+      },
+    },
+    ...overrides,
+  });
+
+  const sessions = [
+    makeSession('s-visible', { hidden: false, hiddenAt: null, lastActiveAt: now }),
+    makeSession('s-recent-hidden', { hiddenAt: now - 60_000, lastActiveAt: now - 60_000 }),
+    makeSession('s-audible', {
+      lastActiveAt: 100,
+      view: { webContents: { isDestroyed: () => false, isCurrentlyAudible: () => true } },
+    }),
+    makeSession('s-recording', { lastActiveAt: 50 }),
+    makeSession('s-oldest', { lastActiveAt: 200, hiddenAt: 200 }),
+    makeSession('s-second', { lastActiveAt: 500, hiddenAt: 500 }),
+  ];
+
+  const picked = pickHibernatablePreviewSessions(sessions, {
+    maxActive: 3,
+    hibernateAfterMs: 5 * 60 * 1000,
+    isProtected: (id) => id === 's-recording',
+  }, now);
+  assert.deepEqual(picked.map((s) => s.id), ['s-oldest', 's-second']);
+});
+
+test('captureHtmlPreview reuses shared in-memory partition and cleans storage across calls', async () => {
+  const electronPath = require.resolve('electron');
+  const prevElectron = require.cache[electronPath];
+  const htmlPreviewPath = require.resolve('./html-preview');
+  const prevHtmlPreview = require.cache[htmlPreviewPath];
+
+  const partitionsRequested = [];
+  const sharedPartition = {
+    permissionRequests: 0,
+    permissionChecks: 0,
+    storageClears: 0,
+    cacheClears: 0,
+    authClears: 0,
+    beforeRequestCalls: 0,
+    willDownloadListeners: 0,
+    setPermissionRequestHandler() { this.permissionRequests += 1; },
+    setPermissionCheckHandler() { this.permissionChecks += 1; },
+    on(ev) { if (ev === 'will-download') this.willDownloadListeners += 1; },
+    webRequest: { onBeforeRequest(filter) { this.beforeRequestCalls = (this.beforeRequestCalls || 0) + (filter ? 1 : 0); } },
+    clearStorageData() { this.storageClears += 1; return Promise.resolve(); },
+    clearCache() { this.cacheClears += 1; return Promise.resolve(); },
+    clearAuthCache() { this.authClears += 1; return Promise.resolve(); },
+  };
+  sharedPartition.webRequest.onBeforeRequest = function (arg1, arg2) {
+    if (arg2) sharedPartition.beforeRequestCalls += 1;
+    else if (arg1 === null) sharedPartition.beforeRequestNulls = (sharedPartition.beforeRequestNulls || 0) + 1;
+  };
+
+  class FakePreviewWindow {
+    constructor() {
+      this.destroyed = false;
+      this.webContents = new EventEmitter();
+      this.webContents.setWindowOpenHandler = () => {};
+      this.webContents.loadURL = async () => {};
+      this.webContents.insertCSS = async () => {};
+      this.webContents.executeJavaScript = async (code) => {
+        if (code.includes('svg *')) return [];
+        if (code.includes('scrollHeight')) return 400;
+        return undefined;
+      };
+      this.webContents.capturePage = async () => ({
+        resize: () => ({ toPNG: () => Buffer.from('pngbytes') }),
+      });
+    }
+    setContentSize() {}
+    isDestroyed() { return this.destroyed; }
+    destroy() { this.destroyed = true; }
+  }
+
+  require.cache[electronPath] = {
+    id: electronPath,
+    filename: electronPath,
+    loaded: true,
+    exports: {
+      BrowserWindow: FakePreviewWindow,
+      session: {
+        fromPartition(name) {
+          partitionsRequested.push(name);
+          return sharedPartition;
+        },
+      },
+    },
+  };
+  delete require.cache[htmlPreviewPath];
+
+  try {
+    const { captureHtmlPreview, HTML_PREVIEW_PARTITION } = require('./html-preview');
+    assert.equal(HTML_PREVIEW_PARTITION, 'dshd-html-preview-shared');
+
+    const [first, second] = await Promise.all([
+      captureHtmlPreview({ html: '<p>One</p>', width: 640, appearance: 'light' }),
+      captureHtmlPreview({ html: '<p>Two</p>', width: 640, appearance: 'dark' }),
+    ]);
+
+    assert.equal(first.width, 640);
+    assert.equal(second.width, 640);
+    assert.deepEqual(partitionsRequested, ['dshd-html-preview-shared', 'dshd-html-preview-shared']);
+    assert.equal(sharedPartition.permissionRequests, 1, 'permission handler must be installed once on shared partition');
+    assert.equal(sharedPartition.permissionChecks, 1);
+    assert.equal(sharedPartition.willDownloadListeners, 1);
+    assert.equal(sharedPartition.storageClears, 2);
+    assert.equal(sharedPartition.cacheClears, 2);
+    assert.equal(sharedPartition.authClears, 2);
+  } finally {
+    if (prevElectron) require.cache[electronPath] = prevElectron;
+    else delete require.cache[electronPath];
+    if (prevHtmlPreview) require.cache[htmlPreviewPath] = prevHtmlPreview;
+    else delete require.cache[htmlPreviewPath];
+  }
 });

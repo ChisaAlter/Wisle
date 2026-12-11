@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import {
   HIGHLIGHT_MAX_CHARS,
   HIGHLIGHT_MAX_LINES,
@@ -10,7 +10,7 @@ import {
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { CodeEditorSurface } from '../src/client/CodeEditorSurface.tsx'
+import { CodeEditorSurface, HIGHLIGHT_DEBOUNCE_MS } from '../src/client/CodeEditorSurface.tsx'
 import { FilePreview } from '../src/client/FilePreview.tsx'
 import { resolveCenteredFileLineScrollTop } from '../src/client/fileLineReveal.ts'
 import { en, zh } from '../src/client/locales.ts'
@@ -186,6 +186,67 @@ describe('CodeEditorSurface syntax highlighting tiers', () => {
     const charBudgetView = render(<StatefulEditor initialValue={overMaxChars} relativePath="src/huge-chars.ts" />)
     expect(charBudgetView.container.querySelector('[data-code-editor]')?.getAttribute('data-highlight-tier')).toBe('plain')
     expect(charBudgetView.container.querySelectorAll('[data-code-highlight] span[style]').length).toBe(0)
+  })
+
+  it('debounces rapid syntax highlight updates while preserving unchanged lines', () => {
+    vi.useFakeTimers()
+    const { container } = render(
+      <StatefulEditor
+        initialValue={'const stable = 1\nconst target = 2'}
+        relativePath="src/debounce.ts"
+      />,
+    )
+    const textarea = screen.getByLabelText('src/debounce.ts') as HTMLTextAreaElement
+    const highlight = container.querySelector('[data-code-highlight]') as HTMLElement
+    expect(highlight.querySelectorAll('[data-code-line="1"] span[style]').length).toBeGreaterThan(0)
+
+    fireEvent.change(textarea, { target: { value: 'const stable = 1\nconst target = 20' } })
+    fireEvent.change(textarea, { target: { value: 'const stable = 1\nconst target = 200' } })
+    // Line 1 keeps cached styling; edited line 2 avoids stale text before debounce commits.
+    expect(highlight.querySelectorAll('[data-code-line="1"] span[style]').length).toBeGreaterThan(0)
+    expect(highlight.querySelector('[data-code-line="2"]')?.textContent).toBe('const target = 200')
+    expect(highlight.querySelectorAll('[data-code-line="2"] span[style]').length).toBe(0)
+
+    act(() => { vi.advanceTimersByTime(HIGHLIGHT_DEBOUNCE_MS - 1) })
+    expect(highlight.querySelectorAll('[data-code-line="2"] span[style]').length).toBe(0)
+
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(highlight.querySelectorAll('[data-code-line="2"] span[style]').length).toBeGreaterThan(0)
+  })
+})
+
+describe('CodeEditorSurface wordWrap visible and dirty line measurement', () => {
+  it('measures only visible and dirty lines instead of scanning all lines on each keystroke', () => {
+    const measuredLines: number[] = []
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const lineAttr = this.getAttribute('data-code-line')
+      if (lineAttr !== null) measuredLines.push(Number(lineAttr))
+      return {
+        x: 0, y: 0, width: 300, height: 20, top: 0, right: 300, bottom: 20, left: 0, toJSON: () => ({}),
+      }
+    })
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'clientWidth', { configurable: true, get: () => 300 })
+    Object.defineProperty(HTMLTextAreaElement.prototype, 'clientHeight', { configurable: true, get: () => 60 })
+    try {
+      const lines = Array.from({ length: 300 }, (_, idx) => `const line${idx + 1} = ${idx + 1}`).join('\n')
+      render(<StatefulEditor initialValue={lines} relativePath="src/long-wrap.ts" wordWrap />)
+      const textarea = screen.getByLabelText('src/long-wrap.ts') as HTMLTextAreaElement
+
+      // Viewport 60px + 200px overscan at 20px/line measures only the initial visible window (~14 lines), never 300.
+      expect(measuredLines.length).toBeGreaterThan(0)
+      expect(measuredLines.length).toBeLessThan(30)
+      expect(measuredLines).not.toContain(200)
+
+      measuredLines.length = 0
+      const updated = lines.replace('const line2 = 2', 'const line2 = 2222')
+      fireEvent.change(textarea, { target: { value: updated } })
+      // Single dirty line edit measures only the dirty line, not the whole file.
+      expect(measuredLines).toEqual([2])
+    } finally {
+      rectSpy.mockRestore()
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientWidth')
+      Reflect.deleteProperty(HTMLTextAreaElement.prototype, 'clientHeight')
+    }
   })
 })
 
