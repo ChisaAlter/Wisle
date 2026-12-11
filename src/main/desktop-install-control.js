@@ -11,71 +11,37 @@ const { constantTimeEqual, readBodyLimited } = require('../shared/secret');
 const { tryGetDesktopDshHome } = require('../shared/dsh-home');
 const { handleDesktopCloudCredentials, handleDesktopCloudStatus } = require('./cloud/desktop-cloud-control');
 const { handleDesktopTerminalList, handleDesktopTerminalRead } = require('./desktop-terminal-control');
+const { REDACTED_MARKER, redactValue } = require('../shared/secret-redactor');
 
 const SENSITIVE_CONFIG_KEYS = new Set(TOOLS.whale_desktop_config?.keys ?? []);
 
 const RESTART_DELAY_MS = 500;
 const MAX_BODY_BYTES = 64 * 1024;
 const AUDIT_TEXT_LIMIT = 1000;
-const AUDIT_REDACTED = '[REDACTED]';
-
-const AUDIT_SECRET_KEY_RE = /(?:secret|token|password|passwd|apikey|api_key|authorization|cookie|private_?key|credential)/i;
-const AUDIT_SECRET_PATTERNS = [
-  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
-  /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
-  /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  /\bsk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{16,}\b/g,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/g,
-  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-  /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
-  /\bAIza[0-9A-Za-z_-]{35}\b/g,
-  /\bAKIA[0-9A-Z]{16}\b/g,
-  /(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|webhook[_-]?secret|secret|token|password|passwd|cookie)\b\s*[:=]\s*['"]?)([^\s'",;]{6,})(['"]?)/gi,
-];
+const AUDIT_REDACTED = REDACTED_MARKER;
+const AUDIT_REDACTION_FAILURE = '[REDACTION_ERROR: output withheld for safety]';
 
 /**
- * Redact credential-like strings before persisting confirmation audit records.
- * @param {string} raw
- * @returns {string}
- */
-function redactAuditString(raw) {
-  let out = raw;
-  for (const pattern of AUDIT_SECRET_PATTERNS) {
-    out = out.replace(pattern, (...args) => {
-      if (args.length >= 6 && typeof args[1] === 'string' && typeof args[3] === 'string') {
-        return `${args[1]}${AUDIT_REDACTED}${args[3]}`;
-      }
-      return AUDIT_REDACTED;
-    });
-  }
-  return out;
-}
-
-/**
- * Recursively redact secrets from strings, arrays and plain objects.
+ * Recursively redact secrets from strings, arrays, plain objects, and built-ins
+ * via canonical `secret-redactor` (`profile: 'audit'`), failing closed on error.
  * @param {unknown} value
- * @param {number} [depth]
+ * @param {number} [_depth]
  * @param {number} [maxStringLength]
  * @returns {unknown}
  */
-function redactAuditSecrets(value, depth = 0, maxStringLength = AUDIT_TEXT_LIMIT) {
-  if (depth > 6 || value === null || value === undefined) return value;
-  if (typeof value === 'string') return redactAuditString(value).slice(0, maxStringLength);
-  if (typeof value === 'number' || typeof value === 'boolean') return value;
-  if (Array.isArray(value)) {
-    return value.slice(0, 50).map((item) => redactAuditSecrets(item, depth + 1, maxStringLength));
+function redactAuditSecrets(value, _depth = 0, maxStringLength = AUDIT_TEXT_LIMIT) {
+  if (value === null || value === undefined) return value;
+  try {
+    return redactValue(value, /** @type {any} */ ({
+      profile: 'audit',
+      marker: AUDIT_REDACTED,
+      maxDepth: 6,
+      maxArrayLength: 50,
+      maxStringLength: Number.isFinite(maxStringLength) && maxStringLength > 0 ? maxStringLength : AUDIT_TEXT_LIMIT,
+    }));
+  } catch {
+    return AUDIT_REDACTION_FAILURE;
   }
-  if (typeof value === 'object') {
-    /** @type {Record<string, unknown>} */
-    const out = {};
-    for (const [key, entry] of Object.entries(value)) {
-      out[key] = AUDIT_SECRET_KEY_RE.test(key)
-        ? AUDIT_REDACTED
-        : redactAuditSecrets(entry, depth + 1, maxStringLength);
-    }
-    return out;
-  }
-  return redactAuditString(String(value)).slice(0, maxStringLength);
 }
 
 let activeAuditLogPath = '';

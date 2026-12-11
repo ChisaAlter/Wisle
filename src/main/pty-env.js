@@ -1,5 +1,7 @@
 'use strict';
 
+const { getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
+
 const DEFAULT_OPEN_COLS = 120;
 const DEFAULT_OPEN_ROWS = 30;
 const TERMINAL_ENV_BLOCKLIST = new Set(['PORT', 'ELECTRON_RENDERER_PORT', 'ELECTRON_RUN_AS_NODE', 'DSH_DESKTOP_NODE_EXECUTABLE']);
@@ -94,7 +96,7 @@ function createTerminalSpawnEnv(baseEnv, runtimeEnv) {
  * @param {string} [platform]
  * @param {Record<string, string | undefined>} [env]
  */
-function ptySpawnOptions({ cwd, cols, rows }, platform = process.platform, env = process.env) {
+function ptySpawnOptions({ cwd, cols, rows }, platform = process.platform, env = getCachedLoginShellEnvironment()) {
   const spawnEnv = createTerminalSpawnEnv(env);
   // Windows node-pty never writes `name` into $TERM. Electron stamps
   // TERM=dumb on the GUI process; Ink then skips color. Drop only that stamp.

@@ -50,7 +50,7 @@ async function probeAntigravityLiveSession(ctx, agent, cwd, { binaryPath, versio
     ]);
     // sessionSetupResult.configOptions arrives synchronously in start(); one
     // explicit refresh also catches agents that publish them only later.
-    await conn._refreshModeAndConfig();
+    await conn.refreshModeAndConfig();
     return {
       ok: true,
       binaryPath,

@@ -12,6 +12,7 @@ const {
   createTerminalSpawnEnv,
   ptySpawnOptions,
 } = require('./pty-env');
+const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 
 const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true });
 
@@ -204,16 +205,17 @@ function defaultSpawn() {
     throw new Error('node-pty is not available');
   }
   return (/** @type {any} */ { cwd, cols, rows, shellIntegration, onData, onExit }) => {
-    const options = ptySpawnOptions({ cwd, cols, rows });
+    const env = getCachedLoginShellEnvironment();
+    const options = ptySpawnOptions({ cwd, cols, rows }, process.platform, env);
     const integrationEnabled = isShellIntegrationEnabled(
       { shellIntegration },
-      process.env,
+      env,
       loadShellIntegrationConfigDefault(),
     );
     const candidates = resolveShellCandidates(
-      () => defaultShellResolver(process.platform, process.env),
+      () => defaultShellResolver(process.platform, env),
       process.platform,
-      process.env,
+      env,
     );
     let term;
     let lastError;
@@ -576,6 +578,7 @@ function createPtyController(options = {}) {
         console.error('[pty] backend unavailable:', error && error.message ? error.message : error);
         throw new Error(BACKEND_UNAVAILABLE);
       }
+      await awaitLoginShellEnvironment();
       const id = randomUUID();
       const dimensions = normalizeTerminalDimensions(input.cols, input.rows);
       // Register before spawn: a backend is allowed to emit synchronously.

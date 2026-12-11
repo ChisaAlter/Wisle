@@ -13,6 +13,7 @@
 
 import { ToolBatchExecutionError } from './executor.ts'
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH } from './contracts.ts'
+import { redactToolResult } from './redaction.ts'
 import type { ToolBatchInput, ToolBatchResult, ToolCallResult } from './executor.ts'
 import { createToolResultMessage, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionSeq, UserMessage } from '@deepseek-ai/dsh-session'
@@ -450,22 +451,23 @@ class BatchSettlement {
   }
 
   commit(block: ToolCallBlock, result: ToolExecutionResult, callSeq: SessionSeq | undefined): void {
+    const safeResult = redactToolResult(result)
     if (this.input.log !== undefined) {
       const { agent, log: { turn, step } } = this.input
       // oxlint-disable-next-line typescript/no-non-null-assertion -- ToolBatchInput requires agent whenever log is provided
       agent!.session.append('tool/result', {
         turn, step,
-        message: createToolResultMessage({ callId: block.id, content: result.content, isError: result.isError }),
-        ...result.error?.info ? { error: result.error.info } : {},
-        ...result.meta !== undefined ? { meta: result.meta } : {},
+        message: createToolResultMessage({ callId: block.id, content: safeResult.content, isError: safeResult.isError }),
+        ...safeResult.error?.info ? { error: safeResult.error.info } : {},
+        ...safeResult.meta !== undefined ? { meta: safeResult.meta } : {},
       }, {
         surfaceOp: 'append',
         // oxlint-disable-next-line typescript/no-non-null-assertion -- start records a call seq whenever this batch logs results
         sourceEventSeqs: [callSeq!],
       })
     }
-    this.results.push({ callId: block.id, result })
-    this.contexts.push(...result.additionalContexts ?? [])
+    this.results.push({ callId: block.id, result: safeResult })
+    this.contexts.push(...safeResult.additionalContexts ?? [])
   }
 
   skip(block: ToolCallBlock): void {

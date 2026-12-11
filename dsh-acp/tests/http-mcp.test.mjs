@@ -5,13 +5,14 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { apply } from '../lib/index.js';
+import { isLoopbackHostHeader } from '../lib/http-transport.js';
 import { saveAgentsConfig } from '../lib/presets.js';
 import { createWhaleIsleMcp } from '../lib/mcp-server.js';
 import { allowDesktopConfirm } from './confirm-stub.mjs';
 
 const tempDir = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
-async function mountHttpPlugin({ admit, rpcHandle = false, storeFile }) {
+async function mountHttpPlugin({ admit, passPeer = false, rpcHandle = false, storeFile }) {
   const routes = [];
   const rpcHandlers = new Map();
   const cleanups = [];
@@ -21,8 +22,8 @@ async function mountHttpPlugin({ admit, rpcHandle = false, storeFile }) {
     const route = exact ?? routes.find((r) => target.pathname.startsWith(r.path));
     if (!route) { res.writeHead(404); res.end('no route'); return; }
     const policy = typeof route.auth === 'function' ? route.auth({ url: target, headers: req.headers, method: req.method }) : (route.auth ?? 'required');
-    if (policy === 'anonymous') {
-      void route.handler(req, res, undefined);
+    if (policy === 'anonymous' || !passPeer) {
+      void route.handler(req, res);
       return;
     }
     const admission = typeof admit === 'function' ? admit(req) : { rejection: 503 };
@@ -78,15 +79,19 @@ async function mountHttpPlugin({ admit, rpcHandle = false, storeFile }) {
   };
 }
 
-function rawRequest({ port, method = 'POST', path: reqPath, headers = {}, body = '' }) {
+function rawRequest({ port, method = 'POST', path: reqPath, headers = {}, body = '', chunks = null }) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, method, path: reqPath, headers }, (res) => {
-      const chunks = [];
-      res.on('data', (c) => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+      const data = [];
+      res.on('data', (c) => data.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(data).toString('utf8') }));
     });
     req.on('error', reject);
-    if (body) req.write(body);
+    if (Array.isArray(chunks)) {
+      for (const chunk of chunks) req.write(chunk);
+    } else if (body) {
+      req.write(body);
+    }
     req.end();
   });
 }
@@ -179,15 +184,59 @@ test('HTTP /dsh-acp-agents/* enforces fail-closed admit/peer, rpc.handle owner c
     // Invalid JSON -> 400
     assert.equal((await rawRequest({ port: host.port, path: '/dsh-acp-agents/catalog', headers: { 'content-type': 'application/json' }, body: '{bad' })).status, 400);
 
-    // Declared Content-Length > 2 MiB -> 413
+    // Declared Content-Length > 2 MiB -> real HTTP 413 (no ECONNRESET masking)
     const oversized = 'x'.repeat(2 * 1024 * 1024 + 10);
     const overRes = await rawRequest({
       port: host.port,
       path: '/dsh-acp-agents/catalog',
       headers: { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(oversized)) },
       body: oversized,
-    }).catch((err) => ({ status: err.code === 'ECONNRESET' ? 413 : 0 }));
+    });
     assert.equal(overRes.status, 413);
+
+    // Chunked transfer > 2 MiB -> real HTTP 413
+    const chunkedOver = await rawRequest({
+      port: host.port,
+      path: '/dsh-acp-agents/catalog',
+      headers: { 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+      chunks: [Buffer.alloc(1024 * 1024, 'x'), Buffer.alloc(1024 * 1024, 'x'), Buffer.from('extra-over-2mb')],
+    });
+    assert.equal(chunkedOver.status, 413);
+
+    // Direct peer pass-through path (passPeer: true)
+    let peerResult = { peer: ownerPeer };
+    const passPeerHost = await mountHttpPlugin({ passPeer: true, admit: () => peerResult, storeFile });
+    try {
+      peerResult = { peer: { id: 'guest-direct', principal: { kind: 'guest' }, signal: new AbortController().signal } };
+      assert.equal(
+        (await rawRequest({
+          port: passPeerHost.port,
+          path: '/dsh-acp-agents/catalog',
+          headers: { 'content-type': 'application/json' },
+          body: '{}',
+        })).status,
+        403,
+      );
+      peerResult = { peer: ownerPeer };
+      const okDirect = await rawRequest({
+        port: passPeerHost.port,
+        path: '/dsh-acp-agents/catalog',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: '1', method: 'catalog', payload: {} }),
+      });
+      assert.equal(okDirect.status, 200);
+      assert.equal(JSON.parse(okDirect.text).result.ok, true);
+    } finally {
+      await passPeerHost.dispose();
+    }
+
+    // isLoopbackHostHeader unit boundary assertions
+    assert.equal(isLoopbackHostHeader(undefined), true);
+    assert.equal(isLoopbackHostHeader('127.0.0.1:8080'), true);
+    assert.equal(isLoopbackHostHeader('[::1]:3000'), true);
+    for (const bad of ['', '   ', 'user@localhost', 'localhost/foo', 'localhost?x=1', 'localhost#frag', 'evil.example']) {
+      assert.equal(isLoopbackHostHeader(bad), false, `must reject Host=${JSON.stringify(bad)}`);
+    }
 
     // Invalid client-request envelope -> ok: false
     const badEnv = await rawRequest({
@@ -437,6 +486,90 @@ test('MCP server enforces token liveness, modelInvocable skill guards, whaleisle
     // Token liveness window expiry
     fakeNow += 6_000;
     assert.equal(mcp.sessionFor(token), null, 'expired token must be evicted and rejected');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Agent Teams teammate send_message enforces ended-task confirmation & revocation on non-parent child (HIGH #5)', async (t) => {
+  const root = tempDir('acp-team-followup-guard-');
+  const storeFile = path.join(root, 'agents.json');
+  try {
+    const { createTaskStore } = await import('../lib/tasks.js');
+    const lead = { id: 'lead-1', status: 'idle', session: { id: 'lead-1', header: { cwd: root }, snapshotEvents: () => [], append() {} } };
+    const childA = { id: 'child-a', status: 'idle', session: { id: 'child-a', header: { cwd: root, parentSession: 'lead-1' }, snapshotEvents: () => [], append() {} } };
+    const childB = {
+      id: 'child-b',
+      status: 'running',
+      options: { provider: 'acp:alpha' },
+      session: {
+        id: 'child-b',
+        header: { cwd: root, parentSession: 'lead-1' },
+        snapshotEvents: () => [{ type: 'turn/start', seq: 1 }],
+        append() {},
+      },
+    };
+    let sendMessageCalls = 0;
+    let allowedAgents = [{ id: 'beta' }];
+    const taskStore = createTaskStore({
+      agents: new Map([[lead.id, lead], [childA.id, childA], [childB.id, childB]]),
+      logger: { warn() {} },
+    }, storeFile);
+    const endedTask = taskStore.begin(lead, {
+      childId: childA.id,
+      agentId: 'beta',
+      agentName: 'Beta',
+      model: 'm',
+      cwd: root,
+    });
+    await taskStore.finish(lead, endedTask, { stopReason: 'completed', output: [] });
+
+    const mcp = createWhaleIsleMcp({
+      ctx: {
+        agents: new Map([[lead.id, lead], [childA.id, childA], [childB.id, childB]]),
+        subagents: {
+          resolveName: async (_p, name) => (name === 'lead/child-a' ? childA.id : name),
+          sendMessage: async (_sender, target) => {
+            sendMessageCalls += 1;
+            return `msg-to-${target}`;
+          },
+        },
+        get(name) { return this[name]; },
+      },
+      listAgents: () => allowedAgents,
+      tasks: taskStore,
+    });
+
+    const tokenB = mcp.issueToken({ cwd: root, agentName: 'ChildB', dshSession: childB.session });
+    mcp.bindSession(tokenB, childB.session, new AbortController().signal, 'acp:alpha');
+
+    // 1) Without desktop confirmation stub, teammate waking ended lead/child-a fails closed
+    const denied = await mcp.dispatch({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'send_message', arguments: { agent_id: 'lead/child-a', message: 'wake up' } },
+    }, mcp.sessionFor(tokenB));
+    assert.equal(denied.body.result.isError, true);
+    assert.equal(sendMessageCalls, 0);
+
+    // 2) With desktop confirmation allowed, if allowAsSubagent was revoked for 'beta', still blocked!
+    await allowDesktopConfirm(t);
+    allowedAgents = [];
+    const revoked = await mcp.dispatch({
+      jsonrpc: '2.0', id: 2, method: 'tools/call',
+      params: { name: 'send_message', arguments: { agent_id: 'lead/child-a', message: 'wake up' } },
+    }, mcp.sessionFor(tokenB));
+    assert.equal(revoked.body.result.isError, true);
+    assert.match(revoked.body.result.content[0].text, /no longer allowed as a subagent/);
+    assert.equal(sendMessageCalls, 0);
+
+    // 3) Once allowed & confirmed, teammate delivers via subagents.sendMessage (not parent followup)
+    allowedAgents = [{ id: 'beta' }];
+    const allowed = await mcp.dispatch({
+      jsonrpc: '2.0', id: 3, method: 'tools/call',
+      params: { name: 'send_message', arguments: { agent_id: 'lead/child-a', message: 'approved coordinate' } },
+    }, mcp.sessionFor(tokenB));
+    assert.equal(allowed.body.result.isError, undefined);
+    assert.equal(sendMessageCalls, 1);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
