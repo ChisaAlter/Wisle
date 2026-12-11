@@ -49,7 +49,6 @@ function setPasteExpanded(expanded, { focus = false } = {}) {
 }
 
 // —— 已保存的电脑（多台 sticky 选择，纯本地状态） —— //
-
 let connectBusy = false;
 let connectingServerId = '';
 let pendingConnect = null;
