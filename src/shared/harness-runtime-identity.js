@@ -69,7 +69,10 @@ async function writeRuntimeArchiveIdentity(archive) {
     throw new Error('Runtime archive changed while recording its identity');
   }
   const manifest = { version: 1, archiveBytes: after.size, archiveSha256 };
-  await fs.promises.writeFile(path.join(path.dirname(archive), RUNTIME_ARCHIVE_IDENTITY), `${JSON.stringify(manifest)}\n`);
+  // Lazy-require so standalone bundled copies (resources/runtime/install-harness.cjs)
+  // that only read/hash archives do not require fs-safe.js next to this file.
+  const { atomicWriteFile } = require('./fs-safe');
+  await atomicWriteFile(path.join(path.dirname(archive), RUNTIME_ARCHIVE_IDENTITY), `${JSON.stringify(manifest)}\n`);
   return manifest;
 }
 
