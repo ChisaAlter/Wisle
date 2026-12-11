@@ -5,7 +5,9 @@ import path from 'node:path';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
 import {
   checkVendorProvenance,
+  loadProvenance,
   recordTree,
+  repoRoot,
   hashFileSet,
 } from './check-vendor-provenance.mjs';
 
@@ -443,4 +445,9 @@ fs.writeFileSync('lib/vendor/mcp-bridge.cjs', '// bridge\\n' + fs.readFileSync('
       },
     },
   });
+});
+
+test('repository provenance.json disables esbuildHook for externalTrees.dsh-acp so --record uses its own pinned esbuild', () => {
+  const { data } = loadProvenance(path.join(repoRoot, 'vendor'));
+  assert.equal(data.externalTrees?.['dsh-acp']?.esbuildHook, false);
 });

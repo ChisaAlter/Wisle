@@ -165,6 +165,7 @@
       "path": "dsh-acp",
       "kind": "hashed",
       "origin": "https://github.com/ChisaAlter/dsh-acp-agents.git v0.5.0 (MIT)",
+      "esbuildHook": false,
       "source": {
         "repo": "https://github.com/ChisaAlter/dsh-acp-agents.git",
         "version": "0.5.0"
