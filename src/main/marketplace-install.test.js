@@ -1400,6 +1400,107 @@ test('rollback snapshot skips dangling symlinks during fs.promises.cp filter', a
   }
 });
 
+test('install rejects plugins with malformed dsh.desktop capability names or unknown effect levels', async () => {
+  const result = await installImportPlugin('bad-cap-plugin@1.0.0', {
+    runPlugin: async () => {
+      writeProfileDep('bad-cap-plugin', '1.0.0');
+      writePlugin('bad-cap-plugin', {
+        version: '1.0.0',
+        main: 'index.js',
+        dsh: {
+          desktop: {
+            desktopApiVersion: '1',
+            capabilities: ['confirm', 'not-a-real-cap'],
+          },
+        },
+      }, { 'index.js': 'module.exports = {}' });
+      return { ok: true, log: '' };
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Invalid or unsupported desktop capability/);
+  assert.equal(result.rolledBack, true);
+});
+
+test('Developer mode permits valid local link: sideloading while rejecting traversal, symlink escape, and remote file:/link: specs', async () => {
+  const { isAllowedMarketplaceSpec, validateLocalSideloadPath } = require('./marketplace-spec');
+  const { sideloadLocalPlugin } = require('./marketplace-install');
+
+  // Remote catalogs never allow file: or link:
+  assert.equal(isAllowedMarketplaceSpec('file:/tmp/plugin'), false);
+  assert.equal(isAllowedMarketplaceSpec('link:/tmp/plugin'), false);
+
+  // Traversal is rejected
+  assert.equal(validateLocalSideloadPath('/tmp/foo/../bar').ok, false);
+
+  const localDir = path.join(dshHomeDir, 'dev-note-sync');
+  fs.mkdirSync(localDir, { recursive: true });
+  fs.writeFileSync(path.join(localDir, 'package.json'), JSON.stringify({
+    name: '@community/note-sync',
+    version: '1.4.0',
+    main: 'index.js',
+    dsh: {
+      desktop: {
+        desktopApiVersion: '1',
+        capabilities: ['confirm', 'html-preview'],
+        toolEffects: { note_sync_write: { level: 'local', actions: { save: 'local' } } },
+      },
+    },
+  }));
+  fs.writeFileSync(path.join(localDir, 'index.js'), 'module.exports = {}');
+
+  // Valid folder passes path validation
+  const validPath = validateLocalSideloadPath(localDir);
+  assert.equal(validPath.ok, true);
+
+  // Symlink escaping the chosen folder is rejected
+  const outsideFile = path.join(dshHomeDir, 'outside-secret.txt');
+  fs.writeFileSync(outsideFile, 'secret');
+  const escapeLink = path.join(localDir, 'escape-link');
+  let symlinkCreated = false;
+  try {
+    fs.symlinkSync(outsideFile, escapeLink);
+    symlinkCreated = true;
+  } catch (err) {
+    if (process.platform !== 'win32' || err?.code !== 'EPERM') throw err;
+  }
+  if (symlinkCreated) {
+    const escaped = validateLocalSideloadPath(localDir);
+    assert.equal(escaped.ok, false);
+    assert.match(escaped.error, /符号链接|escape/i);
+    fs.unlinkSync(escapeLink);
+  }
+
+  // Sideloading is blocked when Developer mode is disabled
+  const blocked = await sideloadLocalPlugin(localDir, { developerMode: false });
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.error, /Developer mode/i);
+
+  // Sideloading succeeds when Developer mode is enabled
+  const allowed = await sideloadLocalPlugin(localDir, {
+    developerMode: true,
+    runPlugin: async (args) => {
+      assert.equal(args[0], 'add');
+      assert.ok(args[1].startsWith('link:'));
+      writeProfileDep('@community/note-sync', args[1]);
+      writePlugin('@community/note-sync', {
+        version: '1.4.0',
+        main: 'index.js',
+        dsh: {
+          desktop: {
+            desktopApiVersion: '1',
+            capabilities: ['confirm', 'html-preview'],
+          },
+        },
+      }, { 'index.js': 'module.exports = {}' });
+      return { ok: true, log: '' };
+    },
+  });
+  assert.equal(allowed.ok, true, allowed.error);
+  assert.equal(allowed.isLocalDev, true);
+  assert.equal(allowed.packageName, '@community/note-sync');
+});
+
 test('pluginEnv inherits cached login-shell variables and preserves desktop DSH_HOME', (t) => {
   const { pluginEnv } = require('./marketplace-install');
   const {

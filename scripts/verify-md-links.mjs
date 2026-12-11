@@ -54,6 +54,8 @@ function collectMarkdownFiles(root) {
     }
   }
   for (const f of readdirSync(root)) if (f.endsWith('.md')) files.push(join(root, f))
+  const vendorReadme = join(root, 'vendor/README.md')
+  if (existsSync(vendorReadme)) files.push(vendorReadme)
   return files
 }
 
