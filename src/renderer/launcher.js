@@ -518,6 +518,27 @@ document.addEventListener('DOMContentLoaded', () => {
   if (typeof window.watchShellTheme === 'function') {
     window.watchShellTheme();
   }
+  const i18n = /** @type {any} */ (window).shellI18n;
+  if (i18n) {
+    if (typeof i18n.hydrate === 'function') i18n.hydrate(document);
+    if (typeof i18n.watchLocale === 'function') i18n.watchLocale(pageShell());
+    if (typeof i18n.subscribe === 'function') {
+      i18n.subscribe(() => {
+        const g = /** @type {any} */ (globalThis);
+        if (lastStatus) {
+          renderHomeStatus(lastStatus);
+          renderInstallCard(lastStatus);
+          renderRouteControls(lastStatus);
+          if (typeof g.renderVersionsHead === 'function') g.renderVersionsHead(lastStatus);
+          syncLauncherState(lastStatus);
+          if (typeof g.lastConfig !== 'undefined' && g.lastConfig) syncSettingsControls(lastStatus, g.lastConfig);
+        }
+        if (centerView) renderCenterNotice(centerView);
+        else if (g.lastUpdateCheck) renderUpdateCheck(g.lastUpdateCheck);
+        if (g.lastReleasesPayload && typeof g.renderReleases === 'function') g.renderReleases(g.lastReleasesPayload);
+      });
+    }
+  }
   bind();
   mountFeedbackSurfaces();
   /** @type {any} */ (window).__launcherComponents?.mountHome($('home-components'), pageShell());

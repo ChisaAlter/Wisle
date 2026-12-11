@@ -745,7 +745,7 @@ test('live2d-open-settings reports unavailable/failure without breaking', async 
   t.after(() => manager.dispose());
   manager.show();
   const open = deps.electron.ipcMain.handlers.get('shell:live2d-open-settings');
-  assert.deepEqual(await open(authorizedEvent(deps)), { ok: false, reason: 'harness-not-ready' });
+  assert.deepEqual(await open(authorizedEvent(deps)), { ok: false, code: 'harness-not-ready', message: 'harness-not-ready', reason: 'harness-not-ready' });
 });
 
 test('live2d-open-settings reports unavailable when no navigation is wired', async (t) => {
@@ -754,7 +754,7 @@ test('live2d-open-settings reports unavailable when no navigation is wired', asy
   t.after(() => manager.dispose());
   manager.show();
   const open = deps.electron.ipcMain.handlers.get('shell:live2d-open-settings');
-  assert.deepEqual(await open(authorizedEvent(deps)), { ok: false, reason: 'unavailable' });
+  assert.deepEqual(await open(authorizedEvent(deps)), { ok: false, code: 'unavailable', message: 'unavailable', reason: 'unavailable' });
 });
 
 test('live2d-roam accepts a finite rect and never persists it', (t) => {
@@ -821,24 +821,24 @@ test('live2d-chat is authorized, gated by chatEnabled, and degrades without cred
   // Toggle chat off → short-circuit before any fetch.
   manager.applySettings({ patch: { chatEnabled: false } });
   const off = await chat(event, { text: '在吗' });
-  assert.deepEqual(off, { ok: false, reason: 'disabled' });
+  assert.deepEqual(off, { ok: false, code: 'disabled', message: 'disabled', reason: 'disabled' });
   // No vision model in the fixture → the look path refuses before any
   // capture attempt (the stub has no desktopCapturer; reaching it would
   // answer 'no-capturer' instead).
   const noLook = await look(event);
-  assert.deepEqual(noLook, { ok: false, reason: 'no-vision-model' });
+  assert.deepEqual(noLook, { ok: false, code: 'no-vision-model', message: 'no-vision-model', reason: 'no-vision-model' });
   // The settings-page look-model field wakes the feature live: the gate
   // passes and the next failure is the missing capturer stub.
   const get = deps.electron.ipcMain.handlers.get('shell:live2d-settings-get');
   manager.applySettings({ patch: { lookModel: 'vis-1' } });
   assert.equal(get(event).lookAvailable, true);
-  assert.deepEqual(await look(event), { ok: false, reason: 'no-capturer' });
+  assert.deepEqual(await look(event), { ok: false, code: 'no-capturer', message: 'no-capturer', reason: 'no-capturer' });
   // The cooldown stamps before capture — an immediate retry is throttled.
-  assert.deepEqual(await look(event), { ok: false, reason: 'cooldown' });
+  assert.deepEqual(await look(event), { ok: false, code: 'cooldown', message: 'cooldown', reason: 'cooldown' });
   // Clearing the field sleeps the feature again, before any capture.
   manager.applySettings({ patch: { lookModel: ' ' } });
   assert.equal(get(event).lookAvailable, false);
-  assert.deepEqual(await look(event), { ok: false, reason: 'no-vision-model' });
+  assert.deepEqual(await look(event), { ok: false, code: 'no-vision-model', message: 'no-vision-model', reason: 'no-vision-model' });
 });
 
 test('options.lookModel stays a wiring-time fallback for the look gate', async (t) => {
@@ -850,7 +850,7 @@ test('options.lookModel stays a wiring-time fallback for the look gate', async (
   const get = deps.electron.ipcMain.handlers.get('shell:live2d-settings-get');
   assert.equal(get(event).lookAvailable, true);
   const look = deps.electron.ipcMain.handlers.get('shell:live2d-look');
-  assert.deepEqual(await look(event), { ok: false, reason: 'no-capturer' });
+  assert.deepEqual(await look(event), { ok: false, code: 'no-capturer', message: 'no-capturer', reason: 'no-capturer' });
 });
 
 // 「看看」 dispatches the picked catalog route through the whale plugin's
@@ -940,7 +940,7 @@ test('live2d-look with a provider but assistant disabled reports assistant-off',
   manager.applySettings({ patch: { lookProvider: 'p', lookModel: 'm' } });
   const look = deps.electron.ipcMain.handlers.get('shell:live2d-look');
   const res = await look(event);
-  assert.deepEqual(res, { ok: false, reason: 'assistant-off' });
+  assert.deepEqual(res, { ok: false, code: 'assistant-off', message: 'assistant-off', reason: 'assistant-off' });
   assert.equal(posts.length, 0);
 });
 

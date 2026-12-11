@@ -123,7 +123,7 @@ test('Timer running deadline, baseline and Flashcard face survive unmount hydrat
  const source='root = Col([Timer($left, "Countdown"), Flashcard("Question", "Answer"), Button("Zero", @Set($left, 0))])\n$left = 10';
  let app;
  try{
-  app=await mounted(source);await click(button(app.element,'Start'));await click(app.element.querySelector('.whale-flashcard'));assert.match(app.element.querySelector('.whale-flashcard').textContent,/Answer/);
+  app=await mounted(source);await click(button(app.element,'Start'));const card=app.element.querySelector('.whale-flashcard');assert.equal(card.getAttribute('aria-label'),null);assert.match(card.textContent,/Question/);await click(card);assert.equal(card.getAttribute('aria-label'),null);assert.match(card.textContent,/Answer/);assert.ok(card.querySelector('.whale-sr-only'));
   const snapshot=app.states.at(-1);assert.ok(snapshot?.__whale_component_state__);await app.close();app=null;now+=4000;
   app=await mounted(source,{initialState:snapshot});assert.equal(app.element.querySelector('[role=timer]').textContent,'0:06');assert.match(app.element.querySelector('.whale-flashcard').textContent,/Answer/);await click(button(app.element,'Pause'));await click(button(app.element,'Reset'));assert.equal(app.element.querySelector('[role=timer]').textContent,'0:10');
   await click(button(app.element,'Zero'));assert.equal(app.element.querySelector('[role=timer]').textContent,'0:00');assert.equal(button(app.element,'Start').disabled,true);
@@ -135,7 +135,7 @@ test('all chart types preserve labels and numeric series; stacked negative domai
  const domain=ui.chartDomain([{a:3,b:-7},{a:4,b:5}],['a','b'],true);assert.ok(domain.min<-7&&domain.max>9);
  for(const type of ['bar','line','area','pie','donut','scatter']){
   const app=await mounted(`root = Col([Chart("${type}", [{label:"Jan",x:1,a:2,b:3},{label:"Feb",x:2,a:4,b:5}], "${type==='scatter'?'x':'label'}", ["a","b"])])`);
-  try{assert.ok(app.element.querySelector('svg[role=img]'));assert.ok(app.element.querySelectorAll('title').length>=3);if(!['pie','donut'].includes(type)){assert.match(app.element.textContent,type==='scatter'?/1/:/Jan/);await click(app.element.querySelector('.whale-chart-key'));assert.equal(app.element.querySelector('.whale-chart-key').getAttribute('aria-pressed'),'false');}}finally{await app.close();}
+  try{const svg=app.element.querySelector('svg[role=graphics-document]');assert.ok(svg);assert.equal(app.element.querySelector('svg[role=img]'),null);assert.ok(svg.getAttribute('aria-roledescription'));const tableId=svg.getAttribute('aria-describedby');assert.ok(tableId);const table=document.getElementById(tableId);assert.ok(table&&table.tagName==='TABLE'&&table.classList.contains('whale-sr-only'));assert.ok(table.querySelectorAll('tbody tr').length>=2);assert.ok(svg.querySelectorAll('[role=graphics-symbol][tabindex="0"]').length>=2);assert.ok(app.element.querySelectorAll('title').length>=3);if(!['pie','donut'].includes(type)){assert.match(app.element.textContent,type==='scatter'?/1/:/Jan/);await click(app.element.querySelector('.whale-chart-key'));assert.equal(app.element.querySelector('.whale-chart-key').getAttribute('aria-pressed'),'false');}}finally{await app.close();}
  }
 });
 

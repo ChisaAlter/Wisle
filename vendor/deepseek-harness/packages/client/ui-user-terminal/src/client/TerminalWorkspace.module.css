@@ -241,6 +241,11 @@
   transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
+.action:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
 @media (hover: hover) {
   .action:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover);
