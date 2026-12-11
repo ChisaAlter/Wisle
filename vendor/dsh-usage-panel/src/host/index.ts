@@ -53,8 +53,8 @@ import { CONVERSATION_SETTINGS_NS, createPricesSource } from './prices-source.ts
 import { createPricesRepair } from './prices-repair.ts'
 import { decodeStorageRecord, isRepairableSessionId, repairSessionLog, resolveDshHome } from './session-repair.ts'
 import { openStatsCache, statsCacheKey, type StatsCache } from './stats-cache.ts'
-import { scanPacer, withTimeout } from './pacing.ts'
-import type { HostConnection, HostLlm, HostSessionQuery, HostSettings, HostSettingsEventSource, LlmProviderInfoLike } from './types.ts'
+import { mapWithConcurrency, SCAN_CONCURRENCY, scanPacer, withTimeout } from './pacing.ts'
+import type { HostConnection, HostLlm, HostProjectionCache, HostProjectionSnapshot, HostSessionHeader, HostSessionQuery, HostSettings, HostSettingsEventSource, LlmProviderInfoLike } from './types.ts'
 
 export const name = 'dsh-usage-panel'
 export const inject = [
@@ -92,6 +92,7 @@ export function apply(ctx: Context): void {
   // type packages still describe the retired id-only coldSnapshot contract.
   const sq = ctx.get('sessionQuery') as unknown as HostSessionQuery
   const registry = ctx.get('sessionProjections') as SessionProjectionRegistry
+  const projCache = ctx.get('sessionProjectionCache') as unknown as HostProjectionCache | undefined
   const connection = scopedCtx.get('connection') as HostConnection | undefined
   const llm = ctx.get('llm') as HostLlm | undefined
 
@@ -128,12 +129,23 @@ export function apply(ctx: Context): void {
 
   let cache: { at: number; payload: Overview } | null = null
   let inflight: Promise<Overview> | null = null
+  let inflightForced = false
+  let hydrateInflight: Promise<Overview> | null = null
   let disposed = false
   // Full ranked session index (all-time, no title) rebuilt each scan — the
   // "显示更多" paging endpoints slice it on demand.
   let sessionIndex: SessionAgg[] = []
   // Failed-session ids (repair candidates) discovered by the last scan.
   let failedSessionIds: string[] = []
+  // Per-session projection state cache keyed by session ID + asOfSeq watermark
+  // so incremental non-forced scans can skip unchanged persisted sessions.
+  interface ObservedSessionEntry {
+    asOfSeq: number
+    value: UsagePanelState
+    title: string | null | undefined
+    cwd: string | null
+  }
+  const sessionStateMap = new Map<string, ObservedSessionEntry>()
   // Logged once per totals source (path), not on every keep-warm rescan.
   let reportedSource = ''
   // Sessions whose `session.cost` read already failed once (log dedupe).
@@ -142,9 +154,10 @@ export function apply(ctx: Context): void {
   // startup touches zero SQLite handles until overview data is queried or saved.
   let statsCache: StatsCache | null = null
   let statsCachePromise: Promise<StatsCache | null> | null = null
+  let statsCacheUnavailable = false
 
   function ensureStatsCache(): Promise<StatsCache | null> {
-    if (disposed) return Promise.resolve(null)
+    if (disposed || statsCacheUnavailable) return Promise.resolve(null)
     if (statsCache !== null) return Promise.resolve(statsCache)
     if (statsCachePromise === null) {
       statsCachePromise = openStatsCache(resolveDshHome(), (message) => console.warn(tag, message))
@@ -159,10 +172,17 @@ export function apply(ctx: Context): void {
             }
             return null
           }
+          if (opened === null) {
+            statsCacheUnavailable = true
+            return null
+          }
           statsCache = opened
           return opened
         })
-        .catch(() => null)
+        .catch(() => {
+          if (!disposed) statsCacheUnavailable = true
+          return null
+        })
         .finally(() => {
           statsCachePromise = null
         })
@@ -219,7 +239,28 @@ export function apply(ctx: Context): void {
     console.warn(tag, message)
   }
 
-  async function scanProjection(now: number, magpie: MagpieSource | null): Promise<Overview> {
+  function probeCachedSnapshot(header: HostSessionHeader): HostProjectionSnapshot | undefined {
+    if (!projCache || typeof projCache.cachedSnapshot !== 'function') return undefined
+    try {
+      return projCache.cachedSnapshot(header)
+    } catch {
+      return undefined
+    }
+  }
+
+  type ProjectionSessionOutcome =
+    | { kind: 'aborted' }
+    | { kind: 'missing-header' }
+    | { kind: 'pending' }
+    | { kind: 'ok'; id: string; value: UsagePanelState; title: string | null | undefined; cwd: string | null }
+    | { kind: 'failed'; id: string; gone: boolean; error: string }
+
+  async function scanProjection(
+    now: number,
+    magpie: MagpieSource | null,
+    sessions: readonly SessionRecord[],
+    force: boolean,
+  ): Promise<Overview> {
     let a = emptyAggregate()
     let sessionsTotal = 0
     let sessionsOk = 0
@@ -227,56 +268,134 @@ export function apply(ctx: Context): void {
     let sessionsPending = 0
     const failures: string[] = []
     const titles = new Map<string, string | null>()
-    let sessions: SessionRecord[] = []
-    try {
-      sessions = await sq.listSessions()
-    } catch (err) {
-      logFailure('listSessions failed: ' + String((err as Error)?.message ?? err))
-      return emptyOverview(now)
+    const listedIds = new Set<string>()
+    for (const rec of sessions) {
+      if (rec?.header?.id) listedIds.add(rec.header.id)
     }
-    // Cooperative pacing across a large corpus: cold folds (a v2-migration
-    // first pass) must not stall the host event loop.
+
+    await ensureStatsCache()
+
+    // Cooperative pacing + bounded concurrency across a large corpus: cold folds
+    // run up to SCAN_CONCURRENCY in parallel while yielding periodically so the
+    // host event loop stays responsive.
     const pacer = scanPacer((message) => console.log(tag, message))
-    const failed: string[] = []
-    for (let i = 0; i < sessions.length; i += 1) {
-      const rec = sessions[i]
-      const header = rec && rec.header
-      if (!header) {
-        sessionsTotal += 1
-        sessionsFailed += 1
-        await pacer.beat(i + 1, sessions.length)
-        continue
-      }
-      const id = header.id
-      sessionsTotal += 1
-      if (!rec.persisted) {
-        sessionsPending += 1
-        await pacer.beat(i + 1, sessions.length)
-        continue
-      }
-      try {
-        // The shared observation validates and prepares one exact Session cut.
-        // Its projections already include the checkpoint and unfurled tail.
-        using observation = await sq.observeSession(id)
-        const value = observation.projections?.values.usagePanel as UsagePanelState | undefined
-        const title = observation.projections?.values.title
-        if (typeof title === 'string' || title === null) titles.set(id, title)
-        if (!value) {
-          sessionsPending += 1 // no events / nothing folded yet
-          await pacer.beat(i + 1, sessions.length)
-          continue
+    let completed = 0
+    const outcomes = await mapWithConcurrency<SessionRecord, ProjectionSessionOutcome>(
+      sessions,
+      SCAN_CONCURRENCY,
+      async (rec): Promise<ProjectionSessionOutcome> => {
+        if (disposed) return { kind: 'aborted' }
+        const header = rec && (rec.header as HostSessionHeader | undefined)
+        if (!header) {
+          completed += 1
+          await pacer.beat(completed, sessions.length)
+          return { kind: 'missing-header' }
         }
-        a = mergeSessionValue(a, value, id, now, 0, observation.header.cwd ?? null)
-        sessionsOk += 1
-      } catch (err) {
+        const id = header.id
+        if (!rec.persisted) {
+          completed += 1
+          await pacer.beat(completed, sessions.length)
+          return { kind: 'pending' }
+        }
+
+        if (!force) {
+          const cachedSnap = probeCachedSnapshot(header)
+          if (cachedSnap !== undefined && typeof cachedSnap.asOfSeq === 'number') {
+            const mem = sessionStateMap.get(id)
+            const ledgerSeq = !disposed && statsCache !== null
+              ? await statsCache.ledgerGet(id)
+              : (mem ? mem.asOfSeq : null)
+            if (ledgerSeq !== null && cachedSnap.asOfSeq === ledgerSeq) {
+              const cachedValue = cachedSnap.values?.usagePanel as UsagePanelState | undefined
+              const cachedTitleRaw = cachedSnap.values?.title
+              const cachedTitle = typeof cachedTitleRaw === 'string' || cachedTitleRaw === null ? cachedTitleRaw : undefined
+              if (mem !== undefined && mem.asOfSeq === ledgerSeq) {
+                completed += 1
+                await pacer.beat(completed, sessions.length)
+                return { kind: 'ok', id, value: mem.value, title: mem.title, cwd: mem.cwd }
+              }
+              if (cachedValue !== undefined) {
+                const cwd = header.cwd ?? null
+                sessionStateMap.set(id, { asOfSeq: cachedSnap.asOfSeq, value: cachedValue, title: cachedTitle, cwd })
+                completed += 1
+                await pacer.beat(completed, sessions.length)
+                return { kind: 'ok', id, value: cachedValue, title: cachedTitle, cwd }
+              }
+            }
+          }
+        }
+
+        try {
+          // The shared observation validates and prepares one exact Session cut.
+          // Its projections already include the checkpoint and unfurled tail.
+          using observation = await sq.observeSession(id)
+          const asOfSeq = observation.projections?.asOfSeq
+          const value = observation.projections?.values.usagePanel as UsagePanelState | undefined
+          const titleRaw = observation.projections?.values.title
+          const title = typeof titleRaw === 'string' || titleRaw === null ? titleRaw : undefined
+          if (!value) {
+            completed += 1
+            await pacer.beat(completed, sessions.length)
+            return { kind: 'pending' } // no events / nothing folded yet
+          }
+          const cwd = observation.header.cwd ?? null
+          if (typeof asOfSeq === 'number') {
+            sessionStateMap.set(id, { asOfSeq, value, title, cwd })
+            if (!disposed && statsCache !== null) {
+              await statsCache.ledgerPut(id, asOfSeq)
+            }
+          }
+          completed += 1
+          await pacer.beat(completed, sessions.length)
+          return { kind: 'ok', id, value, title, cwd }
+        } catch (err) {
+          const gone = isSessionGone(err)
+          if (gone) {
+            sessionStateMap.delete(id)
+            if (!disposed && statsCache !== null) {
+              await statsCache.ledgerDelete(id)
+            }
+          }
+          completed += 1
+          await pacer.beat(completed, sessions.length)
+          return { kind: 'failed', id, gone, error: String((err as Error)?.message ?? err) }
+        }
+      },
+    )
+
+    if (disposed) return cache ? cache.payload : emptyOverview(now)
+
+    // Remove deleted sessions from in-memory state and persistent SQLite ledger.
+    for (const id of [...sessionStateMap.keys()]) {
+      if (!listedIds.has(id)) {
+        sessionStateMap.delete(id)
+        if (!disposed && statsCache !== null) {
+          await statsCache.ledgerDelete(id)
+        }
+      }
+    }
+
+    const failed: string[] = []
+    for (const outcome of outcomes) {
+      if (outcome.kind === 'aborted') continue
+      sessionsTotal += 1
+      if (outcome.kind === 'missing-header') {
+        sessionsFailed += 1
+      } else if (outcome.kind === 'pending') {
+        sessionsPending += 1
+      } else if (outcome.kind === 'failed') {
         sessionsFailed += 1
         // A session deleted between list and read is neither usage nor a
         // damaged artifact: counted failed, kept off the repair list.
-        if (!isSessionGone(err) && failed.length < 50) failed.push(id)
-        if (failures.length < 3) failures.push(String((err as Error)?.message ?? err))
+        if (!outcome.gone && failed.length < 50) failed.push(outcome.id)
+        if (failures.length < 3) failures.push(outcome.error)
+      } else {
+        if (outcome.title !== undefined) titles.set(outcome.id, outcome.title)
+        a = mergeSessionValue(a, outcome.value, outcome.id, now, 0, outcome.cwd)
+        sessionsOk += 1
       }
-      await pacer.beat(i + 1, sessions.length)
     }
+
     failedSessionIds = failed
     if (failures.length > 0) {
       logFailure(sessionsFailed + ' session(s) failed to read (first ' + failures.length + '): ' + failures.join(' | '))
@@ -320,15 +439,19 @@ export function apply(ctx: Context): void {
     return loadMagpieSource(undefined, (message) => console.warn(tag, message))
   }
 
-  async function scan(now: number, magpie: MagpieSource | null): Promise<Overview> {
+  async function scan(
+    now: number,
+    magpie: MagpieSource | null,
+    sessions: readonly SessionRecord[],
+    force: boolean,
+  ): Promise<Overview> {
     if (disposed) return cache ? cache.payload : emptyOverview(now)
-    if (mode === 'projection') return scanProjection(now, magpie)
-    return scanFallback({ sq, providerNames, logFailure, storeIndex: (rows) => { sessionIndex = rows }, storeFailed: (ids) => { failedSessionIds = ids }, magpie }, now)
+    if (mode === 'projection') return scanProjection(now, magpie, sessions, force)
+    return scanFallback({ sq, providerNames, logFailure, storeIndex: (rows) => { sessionIndex = rows }, storeFailed: (ids) => { failedSessionIds = ids }, magpie, sessions }, now)
   }
 
   /** Watermark of an overview for the SQLite cache (corpus shape). */
-  async function watermarkKey(): Promise<string> {
-    const sessions = await sq.listSessions()
+  function watermarkKeyOf(sessions: readonly SessionRecord[]): string {
     let to: number | null = null
     for (const rec of sessions) {
       const created = rec?.header?.createdAt
@@ -337,28 +460,23 @@ export function apply(ctx: Context): void {
     return statsCacheKey({ sessionsTotal: sessions.length, to })
   }
 
-  /** Retain the last durable overview while the first demand refresh is in flight. */
-  async function hydrateFromCache(): Promise<void> {
-    if (cache !== null || disposed) return
-    const dbCache = await ensureStatsCache()
-    if (dbCache === null || disposed || cache !== null) return
-    let payload: Overview | null = null
-    try {
-      payload = await dbCache.get(await watermarkKey())
-    } catch {
-      payload = null
-    }
-    if (payload !== null && !disposed) {
-      cache = { at: 0, payload }
-      console.log(tag, 'stats cache hit — awaiting exact demand refresh')
-    }
-  }
-
-  function startScan(): Promise<Overview> {
+  function startScan(opts: { force: boolean; prefetchedSessions?: readonly SessionRecord[] }): Promise<Overview> {
     if (disposed) return Promise.resolve(cache ? cache.payload : emptyOverview(Date.now()))
     if (inflight) return inflight
     const run = (async (): Promise<Overview> => {
-      await hydrateFromCache()
+      let sessions: readonly SessionRecord[]
+      if (opts.prefetchedSessions !== undefined) {
+        sessions = opts.prefetchedSessions
+      } else {
+        try {
+          sessions = await sq.listSessions()
+        } catch (err) {
+          logFailure('listSessions failed: ' + String((err as Error)?.message ?? err))
+          return emptyOverview(Date.now())
+        }
+      }
+      if (disposed) return cache ? cache.payload : emptyOverview(Date.now())
+      const cacheKey = watermarkKeyOf(sessions)
       // Optional gateway ledger (mtime+size cached inside). Loading it must not
       // break the scan: loadMagpieSource never throws (null = log-only).
       const magpie = await gatewaySource()
@@ -379,7 +497,7 @@ export function apply(ctx: Context): void {
       }
       // Each projection is a whole-session value, never an additive delta.
       // Rebuild the aggregate from each observation's checkpoint and current tail.
-      const payload = await scan(Date.now(), magpie)
+      const payload = await scan(Date.now(), magpie, sessions, opts.force)
       if (payload !== null && !disposed) {
         cache = { at: Date.now(), payload }
         // Cache write off the response path: serialize + SQLite round-trip is
@@ -391,9 +509,7 @@ export function apply(ctx: Context): void {
               try {
                 const dbCache = await ensureStatsCache()
                 if (dbCache === null || disposed) return
-                const key = await watermarkKey()
-                if (disposed) return
-                await dbCache.put(key, payload)
+                await dbCache.put(cacheKey, payload)
               } catch {
                 /* fail-soft */
               }
@@ -404,17 +520,71 @@ export function apply(ctx: Context): void {
       return payload
     })()
     inflight = run
+    inflightForced = opts.force
     run.catch(() => {}).then(() => {
-      if (inflight === run) inflight = null
+      if (inflight === run) {
+        inflight = null
+        inflightForced = false
+      }
     })
     return run
   }
 
+  function currentCachedPayload(now: number): Overview {
+    return cache ? cache.payload : emptyOverview(now)
+  }
+
   async function overview(args: { force?: boolean } | undefined): Promise<Overview> {
     const force = !!(args && args.force)
+    if (disposed) return currentCachedPayload(Date.now())
+    if (force) {
+      if (inflight !== null) {
+        if (inflightForced) return inflight
+        await inflight.catch(() => {})
+        if (disposed) return currentCachedPayload(Date.now())
+      }
+      return startScan({ force: true })
+    }
+    if (cache !== null) {
+      if (Date.now() - cache.at >= STALE_MS && inflight === null) {
+        void startScan({ force: false })
+      }
+      return cache.payload
+    }
     if (inflight !== null) return inflight
-    if (!force && cache !== null && Date.now() - cache.at < STALE_MS) return cache.payload
-    return startScan()
+    if (hydrateInflight !== null) return hydrateInflight
+    const run = (async (): Promise<Overview> => {
+      const dbCache = await ensureStatsCache()
+      if (disposed) return currentCachedPayload(Date.now())
+      let sessions: SessionRecord[]
+      try {
+        sessions = await sq.listSessions()
+      } catch (err) {
+        logFailure('listSessions failed: ' + String((err as Error)?.message ?? err))
+        return emptyOverview(Date.now())
+      }
+      if (disposed) return currentCachedPayload(Date.now())
+      if (dbCache !== null) {
+        let payload: Overview | null = null
+        try {
+          payload = await dbCache.get(watermarkKeyOf(sessions))
+        } catch {
+          payload = null
+        }
+        if (payload !== null && !disposed) {
+          cache = { at: 0, payload }
+          console.log(tag, 'stats cache hit — serving cached overview and refreshing in background')
+          void startScan({ force: false, prefetchedSessions: sessions })
+          return payload
+        }
+      }
+      return startScan({ force: false, prefetchedSessions: sessions })
+    })()
+    hydrateInflight = run
+    run.catch(() => {}).then(() => {
+      if (hydrateInflight === run) hydrateInflight = null
+    })
+    return run
   }
 
   const ZERO_TOTALS = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }
@@ -499,9 +669,16 @@ export function apply(ctx: Context): void {
 
   const sortOf = (payload: Partial<PageRequest> | undefined): 'tokens' | 'cost' => payload?.sort ?? 'tokens'
 
+  async function ensureSessionIndex(): Promise<void> {
+    await overview(undefined)
+    if (sessionIndex.length === 0 && inflight !== null) {
+      await inflight
+    }
+  }
+
   /** Next page of the ranked session list (titles fetched on demand). */
   async function sessionsMore(payload: Partial<PageRequest> | undefined): Promise<SessionPage> {
-    await overview(undefined)
+    await ensureSessionIndex()
     const offset = Math.max(0, payload?.offset ?? 0)
     const sort = sortOf(payload)
     const ranked = rankSessionsBy(sessionIndex, sort, pricesSource.snapshot(), true)
@@ -532,7 +709,7 @@ export function apply(ctx: Context): void {
 
   /** Next page of the project (= working directory) ranking. */
   async function projectsMore(payload: Partial<PageRequest> | undefined): Promise<ProjectPage> {
-    await overview(undefined)
+    await ensureSessionIndex()
     const offset = Math.max(0, payload?.offset ?? 0)
     const all = projectRowsOf(sessionIndex, sortOf(payload), pricesSource.snapshot(), true)
     const { rows, hasMore } = pageOf(all, offset, PAGE_SIZE)
@@ -551,8 +728,13 @@ export function apply(ctx: Context): void {
       throw new Error('invalid session id')
     }
     const outcome = await repairSessionLog(resolveDshHome(), sessionId, decodeStorageRecord)
-    // Drop the overview so the next scan reads the repaired artifact.
+    // Drop the overview and ledger entry so the next scan reads the repaired artifact.
     failedSessionIds = failedSessionIds.filter((id) => id !== sessionId)
+    sessionStateMap.delete(sessionId)
+    const dbCache = await ensureStatsCache()
+    if (dbCache !== null && !disposed) {
+      await dbCache.ledgerDelete(sessionId)
+    }
     cache = null
     return outcome
   }
