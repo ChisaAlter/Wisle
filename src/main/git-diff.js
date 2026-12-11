@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { invalidateReadContext } = require('./git-read-context');
 const { getSshBridge } = require('./ssh-bridge');
+const { resolveInsideAuthorizedBase } = require('./workspace-authority');
 const {
   runGit,
   runGitStdin,
@@ -10,7 +11,6 @@ const {
   fail,
   ok,
   gitFailureMessage,
-  resolveInsideWorkspace,
 } = require('./git-exec');
 
 const MAX_UNTRACKED_BYTES = 256 * 1024;
@@ -201,8 +201,8 @@ function lstatUntrackedTarget(target) {
  */
 function untrackedAsDiff(root, rel) {
   if (typeof rel !== 'string' || rel.trim() === '' || rel.includes('\0')) return null;
-  if (!isSafePatchTarget(root, rel)) return null;
-  const target = resolveInsideWorkspace(root, rel);
+  if (!hasSafePatchPathSyntax(rel)) return null;
+  const target = resolveInsideAuthorizedBase(root, rel);
   if (!target) return null;
   const stat = lstatUntrackedTarget(target);
   if (!stat || stat.isSymbolicLink() || !stat.isFile()) return null;
@@ -251,11 +251,11 @@ function normalizeSafeDiffPath(root, rawPath) {
   if (typeof rawPath !== 'string' || rawPath.trim() === '' || rawPath.includes('\0')) {
     return null;
   }
-  if (!isSafePatchTarget(root, rawPath)) return null;
-  const target = resolveInsideWorkspace(root, rawPath);
+  if (!hasSafePatchPathSyntax(rawPath)) return null;
+  const target = resolveInsideAuthorizedBase(root, rawPath);
   if (!target) return null;
   const rel = path.relative(root, target).replaceAll('\\', '/');
-  if (!rel || !isSafePatchTarget(root, rel)) return null;
+  if (!rel || !hasSafePatchPathSyntax(rel)) return null;
   return rel;
 }
 
@@ -416,11 +416,10 @@ function isNtfsReservedPatchPath(rel) {
 }
 
 /**
- * @param {string} root
  * @param {string} rel
  * @returns {boolean}
  */
-function isSafePatchTarget(root, rel) {
+function hasSafePatchPathSyntax(rel) {
   if (!rel || path.isAbsolute(rel) || rel.startsWith('/') || rel.startsWith('\\') || /^[A-Za-z]:/.test(rel)) {
     return false;
   }
@@ -429,7 +428,17 @@ function isSafePatchTarget(root, rel) {
     return false;
   }
   if (isNtfsReservedPatchPath(rel)) return false;
-  return resolveInsideWorkspace(root, rel) !== null;
+  return true;
+}
+
+/**
+ * @param {string} root
+ * @param {string} rel
+ * @returns {boolean}
+ */
+function isSafePatchTarget(root, rel) {
+  if (!hasSafePatchPathSyntax(rel)) return false;
+  return resolveInsideAuthorizedBase(root, rel) !== null;
 }
 
 /**

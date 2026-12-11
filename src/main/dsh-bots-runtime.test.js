@@ -2504,8 +2504,16 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
     const mock = createMockHarness();
     const projDir = path.join(root, 'proj-alpha');
     fs.mkdirSync(projDir, { recursive: true });
-    fs.writeFileSync(path.join(projDir, 'PROJECT_MEMORY.md'), '- 2026-12-01 Decided: Use SQLite WAL for billing queue\n', 'utf8');
 
+    const projectMemoryEntries = [
+      {
+        topic: 'billing-wal',
+        snippet: 'Decided: Use SQLite WAL for billing queue',
+        score: 12.5,
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        description: 'Billing queue storage mode',
+      },
+    ];
     const mockProjects = {
       inspectBridgeProject: ({ projectId }) => (
         projectId === 'proj-1'
@@ -2513,6 +2521,14 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
           : { available: true, found: false, project: null }
       ),
       listProjects: async () => [{ id: 'proj-1', name: 'Billing Core', workspace: projDir, goal: 'Zero-downtime settlement' }],
+      searchMemory: (projectId, query, { limit = 5 } = {}) => {
+        if (projectId !== 'proj-1') return [];
+        const q = String(query ?? '').trim().toLowerCase();
+        const hits = q
+          ? projectMemoryEntries.filter((e) => `${e.topic} ${e.snippet} ${e.description}`.toLowerCase().includes(q))
+          : projectMemoryEntries;
+        return hits.slice(0, limit);
+      },
     };
     const mockWsReg = {
       list: () => [
@@ -2597,13 +2613,14 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
     assert.equal(unmuted.muted, false);
     assert.equal(unmuted.projectId, 'proj-1');
 
-    // 6. P1-1 prompt injection + project memory FTS coordination
+    // 6. P1-1 prompt injection + unified ProjectService.searchMemory bridge (project memory isolated from static memoryPrompt)
     const inspected = inspectPrompt(runtime, created.bot.id);
     assert.match(inspected.live.identityPrompt, /## Bound Project/);
     assert.match(inspected.live.identityPrompt, /Billing Core/);
     assert.match(inspected.live.identityPrompt, /Zero-downtime settlement/);
-    assert.match(inspected.live.memoryPrompt, /## Project Memory/);
-    assert.match(inspected.live.memoryPrompt, /SQLite WAL/);
+    assert.doesNotMatch(inspected.live.memoryPrompt, /## Project Memory/);
+    assert.match(inspected.live.projectMemoryPrompt, /## Project Memory/);
+    assert.match(inspected.live.projectMemoryPrompt, /SQLite WAL/);
 
     const memSearch = await call('bots.memory.search', {
       botId: created.bot.id,

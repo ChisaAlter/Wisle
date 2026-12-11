@@ -2,6 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
 const { createRegisterIpc } = require('./ipc-register');
 const { defaultResolveRemote, defaultSpawnRemote, formatPtyCreateResult, spawnPtySession } = require('./pty-remote');
+const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 
 const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true });
 
@@ -263,7 +264,7 @@ function createTerminalSpawnEnv(baseEnv, runtimeEnv) {
   return stripAppImageRuntimeEnv(spawnEnv);
 }
 
-function ptySpawnOptions({ cwd, cols, rows }, platform = process.platform, env = process.env) {
+function ptySpawnOptions({ cwd, cols, rows }, platform = process.platform, env = getCachedLoginShellEnvironment()) {
   const spawnEnv = createTerminalSpawnEnv(env);
   // Windows node-pty never writes `name` into $TERM. Electron stamps
   // TERM=dumb on the GUI process; Ink then skips color. Drop only that stamp.
@@ -287,12 +288,9 @@ function defaultSpawn() {
     throw new Error('node-pty is not available');
   }
   return ({ cwd, cols, rows, onData, onExit }) => {
-    const options = ptySpawnOptions({ cwd, cols, rows });
-    const candidates = resolveShellCandidates(
-      () => defaultShellResolver(process.platform, process.env),
-      process.platform,
-      process.env,
-    );
+    const env = getCachedLoginShellEnvironment();
+    const options = ptySpawnOptions({ cwd, cols, rows }, process.platform, env);
+    const candidates = resolveShellCandidates(() => defaultShellResolver(process.platform, env), process.platform, env);
     let term;
     let lastError;
     for (const candidate of candidates) {
@@ -648,6 +646,7 @@ function createPtyController(options = {}) {
           throw new Error(BACKEND_UNAVAILABLE);
         }
       }
+      await awaitLoginShellEnvironment();
       const id = randomUUID();
       // Register before spawn: a backend is allowed to emit synchronously.
       activeOutputIds.add(id);
