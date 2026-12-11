@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
-const { createRegisterIpc } = require('./ipc-register');
+const { createRegisterIpc, unauthorizedError } = require('./ipc-register');
 const { defaultResolveRemote, defaultSpawnRemote, formatPtyCreateResult, spawnPtySession } = require('./pty-remote');
 const {
   isShellIntegrationEnabled,
@@ -747,9 +747,7 @@ function registerPtyIpc(ipcMain, controller, options = {}) {
     authorize(event);
     const sender = event.sender;
     if (!sender || (typeof sender.isDestroyed === 'function' && sender.isDestroyed())) {
-      const error = new Error('Unauthorized IPC sender');
-      error.code = 'ERR_DSH_IPC_SENDER';
-      throw error;
+      throw unauthorizedError();
     }
     let state = senderStates.get(sender);
     if (!state) {
@@ -778,9 +776,7 @@ function registerPtyIpc(ipcMain, controller, options = {}) {
   }
 
   function unauthorized() {
-    const error = new Error('Unauthorized IPC sender');
-    error.code = 'ERR_DSH_IPC_SENDER';
-    return error;
+    return unauthorizedError();
   }
 
   function requireOwner(context, id) {

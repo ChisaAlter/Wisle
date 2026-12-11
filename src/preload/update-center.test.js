@@ -68,7 +68,7 @@ test('update-center preload exposes expected IPC methods and cleans up listeners
   assert.equal(exposed?.name, 'whaleUpdateCenter');
   assert.deepEqual(
     Object.keys(exposed.api).sort(),
-    ['close', 'command', 'onTheme', 'onWindowState', 'state', 'subscribe'],
+    ['close', 'command', 'onLocale', 'onTheme', 'onWindowState', 'state', 'subscribe'],
   );
 
   await exposed.api.state();
@@ -97,6 +97,15 @@ test('update-center preload exposes expected IPC methods and cleans up listeners
   assert.equal(listeners.has('shell:theme'), false);
   ipcRenderer.emit('shell:theme', { scheme: 'light' });
   assert.deepEqual(themes, [{ scheme: 'dark' }]);
+
+  const locales = [];
+  const disposeLocale = exposed.api.onLocale((locale) => locales.push(locale));
+  ipcRenderer.emit('shell:locale', 'en');
+  assert.deepEqual(locales, ['en']);
+  disposeLocale();
+  assert.equal(listeners.has('shell:locale'), false);
+  ipcRenderer.emit('shell:locale', 'zh');
+  assert.deepEqual(locales, ['en']);
 
   const windowStates = [];
   const disposeWin = exposed.api.onWindowState((state) => windowStates.push(state));

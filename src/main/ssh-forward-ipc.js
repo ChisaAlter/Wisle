@@ -1,7 +1,7 @@
 'use strict';
 
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
-const { createRegisterIpc } = require('./ipc-register');
+const { createRegisterIpc, unauthorizedError } = require('./ipc-register');
 const { getSshBridge } = require('./ssh-bridge');
 
 function createDynamicWorkspaceAuthority() {
@@ -41,9 +41,7 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
     authorize(event);
     const sender = event && event.sender ? event.sender : null;
     if (!sender || (typeof sender.isDestroyed === 'function' && sender.isDestroyed())) {
-      const error = new Error('Unauthorized IPC sender');
-      /** @type {any} */ (error).code = 'ERR_DSH_IPC_SENDER';
-      throw error;
+      throw unauthorizedError();
     }
     return sender;
   }
@@ -136,9 +134,7 @@ function registerSshForwardIpc(ipcMain, bridge = null, options = {}) {
         if (!result.reused && result.id) {
           try { activeBridge.stopEphemeralForward(result.id); } catch { /* ignore */ }
         }
-        const error = new Error('Unauthorized IPC sender');
-        /** @type {any} */ (error).code = 'ERR_DSH_IPC_SENDER';
-        throw error;
+        throw unauthorizedError();
       }
       if (result.id) {
         trackForward(sender, result.id);

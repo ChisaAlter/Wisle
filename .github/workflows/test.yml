@@ -82,6 +82,10 @@ jobs:
         run: npm run check:mutation
       - name: checkJs diagnostics baseline
         run: npm run typecheck
+      - name: Install Whale UI dependencies
+        run: node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts
+      - name: Whale UI TypeScript check
+        run: npm run typecheck:whale-ui
   web:
     # Browser lanes for desktop forks of the web composition. They follow the
     # upstream web e2e platform (Linux shell, sandbox and approval semantics).
@@ -187,6 +191,9 @@ jobs:
         run: |
           npm run test:eval-harness
           node scripts/eval-harness.mjs --mode offline
+      - name: Bundled plugin tests
+        if: needs.scope.outputs.vendor_plugins == 'true' || needs.scope.outputs.release == 'true'
+        run: npm run test:plugins
       - name: Built desktop composition
         if: needs.scope.outputs.harness == 'true' || needs.scope.outputs.vendor_plugins == 'true'
         run: node scripts/check-skip-compose-contract.js vendor/deepseek-harness
@@ -350,6 +357,8 @@ jobs:
       - name: Whale UI behavior tests
         run: npm run test:whale-ui
       - run: npm test
+      - name: Bundled plugin tests
+        run: npm run test:plugins
       - name: Configure macOS signing
         id: mac_sign
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -467,6 +476,8 @@ jobs:
         # Keep Xvfb alive without resetting its display while the next client
         # connects; a reset can reject that connection before Electron starts.
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" npm test
+      - name: Bundled plugin tests
+        run: npm run test:plugins
       - name: Scripted source UI walkthrough
         env:
           DSH_QA_EVIDENCE_DIR: work/source-ui-walk
@@ -520,6 +531,8 @@ jobs:
         run: npm run prepare:dshd-remote
       - name: Desktop behavior tests
         run: npm test
+      - name: Bundled plugin tests
+        run: npm run test:plugins
       - name: Scripted source UI walkthrough
         env:
           DSH_QA_EVIDENCE_DIR: work/source-ui-walk

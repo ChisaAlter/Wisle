@@ -76,14 +76,13 @@ function loadWindowModule() {
     }
   }
 
-  class FakeBrowserView {
+  class FakeWebContentsView {
     constructor(options) {
       this.webContents = new FakeWebContents();
       this.webContents.ownerOptions = options;
     }
 
     setBounds() {}
-    setAutoResize() {}
   }
 
   class FakeBrowserWindow extends EventEmitter {
@@ -93,6 +92,18 @@ function loadWindowModule() {
       this.webContents = new FakeWebContents();
       this.webContents.ownerOptions = options;
       this.views = [];
+      this.contentView = {
+        children: this.views,
+        addChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+          this.views.push(view);
+        },
+        removeChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx !== -1) this.views.splice(idx, 1);
+        },
+      };
       this.loadedFiles = [];
       this.minimized = false;
       windows.push(this);
@@ -106,16 +117,6 @@ function loadWindowModule() {
     focus() {}
     setBackgroundColor() {}
     getContentBounds() { return { width: 1_440, height: 920 }; }
-    getBrowserViews() { return this.views; }
-    setTopBrowserView() {}
-
-    addBrowserView(view) {
-      if (!this.views.includes(view)) this.views.push(view);
-    }
-
-    removeBrowserView(view) {
-      this.views = this.views.filter((candidate) => candidate !== view);
-    }
 
     loadFile(file) {
       this.loadedFiles.push(file);
@@ -130,7 +131,7 @@ function loadWindowModule() {
     loaded: true,
     exports: {
       app: { isPackaged: false, getAppPath: () => 'C:/app' },
-      BrowserView: FakeBrowserView,
+      WebContentsView: FakeWebContentsView,
       BrowserWindow: FakeBrowserWindow,
       shell: { openExternal() {} },
       nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },

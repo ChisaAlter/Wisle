@@ -9,22 +9,33 @@
     document.documentElement.dataset.platform = shell.platform;
   }
 
-  const OWNERSHIP_LABELS = {
-    external: '本机实例',
-    'external-ui-companion': '本机实例',
-    'managed-shared-config': '托管 · 共享配置',
-    managed: '启动器托管',
+  const OWNERSHIP_KEYS = {
+    external: 'magpie.ownership.external',
+    'external-ui-companion': 'magpie.ownership.external',
+    'managed-shared-config': 'magpie.ownership.managedShared',
+    managed: 'magpie.ownership.managed',
   };
+
+  /** @param {string} key */
+  function magpieT(key) {
+    const i18n = (/** @type {any} */ (window)).shellI18n;
+    return i18n && typeof i18n.t === 'function' ? i18n.t(key) : key;
+  }
+
+  /** @type {any} */
+  let lastMeta = null;
 
   /** @param {any} meta */
   function renderMeta(meta) {
     if (!meta || typeof meta !== 'object') return;
+    lastMeta = meta;
     const dark = meta.theme?.scheme === 'dark';
     document.documentElement.toggleAttribute('data-ds-dark-theme', dark);
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
 
     const ownership = document.getElementById('magpie-ownership');
-    const label = OWNERSHIP_LABELS[/** @type {keyof typeof OWNERSHIP_LABELS} */ (meta.ownership)] || '';
+    const key = OWNERSHIP_KEYS[/** @type {keyof typeof OWNERSHIP_KEYS} */ (meta.ownership)];
+    const label = key ? magpieT(key) : '';
     if (ownership) {
       ownership.textContent = label;
       ownership.hidden = !label;
@@ -46,6 +57,12 @@
   if (typeof shell.getMeta === 'function') {
     Promise.resolve(shell.getMeta()).then(renderMeta).catch(() => {
       // Meta updates continue arriving via onMeta if the initial pull races close.
+    });
+  }
+  if ((/** @type {any} */ (window)).shellI18n) {
+    (/** @type {any} */ (window)).shellI18n.watchLocale(shell);
+    (/** @type {any} */ (window)).shellI18n.subscribe(() => {
+      if (lastMeta) renderMeta(lastMeta);
     });
   }
 })();

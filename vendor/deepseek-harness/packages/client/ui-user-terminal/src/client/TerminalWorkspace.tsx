@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import clsx from 'clsx'
 import {
   Button,
+  DEFAULT_RESIZE_PAGE_STEP,
+  DEFAULT_RESIZE_STEP,
+  IconChevronDownOutline14,
+  IconChevronUpOutline14,
   IconCloseOutline16,
   IconFullscreenOutline16,
   IconPanelBottomOutline16,
@@ -9,13 +13,14 @@ import {
   IconSplitOutline16,
   IconTrashOutline16,
   MenuSurface,
+  ResizeSeparator,
   Tooltip,
   Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
 import { cwdFromSessions } from './cwd.ts'
-import { clampDrawerHeight, maxDrawerHeight, TERMINAL_DRAWER_DEFAULT } from './height.ts'
+import { clampDrawerHeight, maxDrawerHeight, TERMINAL_DRAWER_DEFAULT, TERMINAL_DRAWER_MIN } from './height.ts'
 import { NS } from './locales.ts'
 import { extractOutputTail } from './selection.ts'
 import type { TerminalRemoteIdentity, TerminalShellInjected } from './shell.ts'
@@ -54,6 +59,9 @@ type ActionBarProps = {
   creating: 'ensure' | 'new' | TerminalSplitDirection | null
   t: TerminalWorkspaceProps['t']
   onSplit: (direction: TerminalSplitDirection) => void
+  onAdjustHeight: (delta: number) => void
+  canIncreaseHeight: boolean
+  canDecreaseHeight: boolean
   onMaximize: () => void
   maximizeLabel: string
   onNew: () => void
@@ -70,6 +78,9 @@ function ActionBar({
   creating,
   t,
   onSplit,
+  onAdjustHeight,
+  canIncreaseHeight,
+  canDecreaseHeight,
   onMaximize,
   maximizeLabel,
   onNew,
@@ -80,7 +91,7 @@ function ActionBar({
   const splitDisabled = !available || !hasSessions || atLimit || creating !== null
   const divider = (): ReactNode => compact ? null : <div className={css.rule} />
   return (
-    <div className={compact ? css.sidebarActions : css.toolbar}>
+    <div className={compact ? css.sidebarActions : css.toolbar} data-terminal-toolbar>
       <Tooltip label={splitH} side="bottom">
         <Button
           type="button"
@@ -111,6 +122,29 @@ function ActionBar({
       {divider()}
       {mode === 'drawer' ? (
         <>
+          <Tooltip label={t('action.increaseHeight')} side="bottom">
+            <button
+              type="button"
+              className={css.action}
+              aria-label={t('action.increaseHeight')}
+              disabled={!canIncreaseHeight}
+              onClick={() => { onAdjustHeight(DEFAULT_RESIZE_STEP) }}
+            >
+              <IconChevronUpOutline14 size={compact ? 12 : 14} />
+            </button>
+          </Tooltip>
+          <Tooltip label={t('action.decreaseHeight')} side="bottom">
+            <button
+              type="button"
+              className={css.action}
+              aria-label={t('action.decreaseHeight')}
+              disabled={!canDecreaseHeight}
+              onClick={() => { onAdjustHeight(-DEFAULT_RESIZE_STEP) }}
+            >
+              <IconChevronDownOutline14 size={compact ? 12 : 14} />
+            </button>
+          </Tooltip>
+          {divider()}
           <Tooltip label={maximizeLabel} side="bottom">
             <button
               type="button"
@@ -187,6 +221,8 @@ export function TerminalWorkspace({
   const rootRef = useRef<HTMLElement | null>(null)
   const drag = useRef<{ pointerId: number; startY: number; startHeight: number } | null>(null)
   const lastHeight = useRef(TERMINAL_DRAWER_DEFAULT)
+  const [viewportHeight, setViewportHeight] = useState(() => (typeof window === 'undefined' ? 900 : window.innerHeight))
+  const [drawerHeight, setDrawerHeight] = useState(TERMINAL_DRAWER_DEFAULT)
   const [maximized, setMaximized] = useState(false)
   const [creating, setCreating] = useState<'ensure' | 'new' | TerminalSplitDirection | null>(null)
   const [notice, setNotice] = useState<string>()
@@ -241,6 +277,18 @@ export function TerminalWorkspace({
     setCommandsMenuOpen(false)
   }, [actions, activeSession, cwd, mentionTerminal, sessionId])
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    const handleWindowResize = (): void => {
+      setViewportHeight(window.innerHeight)
+    }
+    window.addEventListener('resize', handleWindowResize)
+    return () => { window.removeEventListener('resize', handleWindowResize) }
+  }, [])
+
+  const maxHeight = maxDrawerHeight(viewportHeight)
+  const clampedDrawerHeight = clampDrawerHeight(drawerHeight, viewportHeight)
+
   const activeGroup = groups.find(group => group.terminalIds.includes(activeId)) ?? groups[0]
   const visibleIds = activeGroup?.terminalIds ?? (activeId ? [activeId] : [])
   const splitDirection: TerminalSplitDirection = activeGroup?.splitDirection ?? 'horizontal'
@@ -293,7 +341,9 @@ export function TerminalWorkspace({
     if (el === null || typeof ResizeObserver === 'undefined') return
     wasOpen.current = false
     const observer = new ResizeObserver(() => {
-      const open = el.clientHeight > 0
+      const measured = el.clientHeight
+      if (measured > 0) setDrawerHeight(clampDrawerHeight(measured, window.innerHeight))
+      const open = measured > 0
       const justOpened = open && !wasOpen.current
       wasOpen.current = open
       if (!justOpened) return
@@ -305,6 +355,16 @@ export function TerminalWorkspace({
     return () => { observer.disconnect() }
   }, [actions, available, create, createFailed, cwd])
 
+  const applyDrawerHeight = useCallback((next: number) => {
+    const vh = typeof window === 'undefined' ? viewportHeight : window.innerHeight
+    const max = maxDrawerHeight(vh)
+    const clamped = clampDrawerHeight(next, vh)
+    lastHeight.current = clamped
+    setDrawerHeight(clamped)
+    setMaximized(clamped >= max)
+    setTerminalDrawer(clamped)
+  }, [setTerminalDrawer, viewportHeight])
+
   const onResizePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
     event.preventDefault()
@@ -312,23 +372,17 @@ export function TerminalWorkspace({
     drag.current = {
       pointerId: event.pointerId,
       startY: event.clientY,
-      startHeight: height > 0 ? height : TERMINAL_DRAWER_DEFAULT,
+      startHeight: height > 0 ? height : clampedDrawerHeight,
     }
     event.currentTarget.setPointerCapture?.(event.pointerId)
-  }, [])
+  }, [clampedDrawerHeight])
 
   const onResizePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const state = drag.current
     if (!state || state.pointerId !== event.pointerId) return
     event.preventDefault()
-    const next = clampDrawerHeight(
-      state.startHeight + (state.startY - event.clientY),
-      window.innerHeight,
-    )
-    lastHeight.current = next
-    setMaximized(false)
-    setTerminalDrawer(next)
-  }, [setTerminalDrawer])
+    applyDrawerHeight(state.startHeight + (state.startY - event.clientY))
+  }, [applyDrawerHeight])
 
   const onResizePointerEnd = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (!drag.current || drag.current.pointerId !== event.pointerId) return
@@ -336,6 +390,16 @@ export function TerminalWorkspace({
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
       event.currentTarget.releasePointerCapture?.(event.pointerId)
     }
+  }, [])
+
+  const escapeTerminalFocus = useCallback(() => {
+    const root = rootRef.current
+    if (root === null) return
+    const target =
+      root.querySelector<HTMLElement>('[data-terminal-toolbar] button:not(:disabled)') ??
+      root.querySelector<HTMLElement>('[role="separator"]') ??
+      root.querySelector<HTMLElement>('[role="group"]')
+    target?.focus()
   }, [])
 
   const actionBar = (compact: boolean): ReactNode => (
@@ -349,16 +413,27 @@ export function TerminalWorkspace({
       creating={creating}
       t={t}
       onSplit={direction => { void create(direction) }}
+      onAdjustHeight={delta => {
+        const measured = rootRef.current?.clientHeight ?? 0
+        const base = measured > 0 ? measured : clampedDrawerHeight
+        applyDrawerHeight(base + delta)
+      }}
+      canIncreaseHeight={clampedDrawerHeight < maxHeight}
+      canDecreaseHeight={clampedDrawerHeight > TERMINAL_DRAWER_MIN}
       maximizeLabel={maximized ? t('action.restore') : t('action.maximize')}
       onMaximize={() => {
         const max = maxDrawerHeight(window.innerHeight)
         const current = rootRef.current?.clientHeight ?? 0
         if (maximized) {
-          setTerminalDrawer(lastHeight.current)
+          const restored = clampDrawerHeight(lastHeight.current, window.innerHeight)
+          setDrawerHeight(restored)
+          setTerminalDrawer(restored)
           setMaximized(false)
           return
         }
         if (current > 0 && current < max) lastHeight.current = current
+        else if (clampedDrawerHeight < max) lastHeight.current = clampedDrawerHeight
+        setDrawerHeight(max)
         setTerminalDrawer(max)
         setMaximized(true)
       }}
@@ -381,11 +456,16 @@ export function TerminalWorkspace({
       {notice !== undefined && <Toast key={notice} tone="error" text={notice} holdMs={null} dismissLabel={t('dismissFeedback')}
         onDone={() => { setNotice(undefined) }} actions={[{ label: t('action.new'), onClick: () => { void create('new') } }]} />}
       {mode === 'drawer' ? (
-        <div
+        <ResizeSeparator
           className={css.resize}
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label={t('resize')}
+          orientation="horizontal"
+          label={t('resize')}
+          value={clampedDrawerHeight}
+          min={TERMINAL_DRAWER_MIN}
+          max={maxHeight}
+          step={DEFAULT_RESIZE_STEP}
+          pageStep={DEFAULT_RESIZE_PAGE_STEP}
+          onChange={applyDrawerHeight}
           onPointerDown={onResizePointerDown}
           onPointerMove={onResizePointerMove}
           onPointerUp={onResizePointerEnd}
@@ -518,6 +598,7 @@ export function TerminalWorkspace({
                     output={output}
                     active={id === activeId}
                     onActivate={() => { actions.activate(id) }}
+                    onFocusEscape={escapeTerminalFocus}
                     sessionId={sessionId}
                     cwd={cwd}
                     mentionTerminal={mentionTerminal}
