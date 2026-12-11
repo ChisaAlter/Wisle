@@ -1,33 +1,32 @@
-const crypto = require('crypto');
 const fs = require('fs');
 const https = require('https');
 const path = require('path');
 const { spawn } = require('child_process');
 const { app, shell } = require('electron');
-const { downloadLatestViaUpdater, differentialAvailability } = require('./update-updater');
+const { downloadLatestViaUpdater, differentialAvailability, setDifferentialBaseHelpers } = require('./update-updater');
 const { UpdateJournal } = require('./update-journal');
 const { agentFor, systemFetch, hasUpdateProxy, explainUpdateProxyFailure } = require('./system-proxy');
 const { checkInstallSpace } = require('./install-space');
 const { openExternalHttp } = require('./open-external');
 const { sanitizeDownloadFilename } = require('./download-path');
+const {
+  GITHUB_OWNER, GITHUB_REPO, REPO_URL, RELEASES_PAGE, ROUTES,
+  normalizeRoute, defaultRouteForRegion, normalizeAssets,
+} = require('../shared/release-routes');
+const { fetchCnbDesktopReleases, fetchRouteReleaseRaw } = require('./update-route-fetch');
+const {
+  CHECK_TIMEOUT_MS, RETRYABLE_HTTP_STATUSES, RETRYABLE_NETWORK_CODES,
+  setChecksumHeadersProvider, cancelledError, isTimeoutError,
+  runDownloadAttempts, parseSha512Sums, sha512HexOfFile, readAssetChecksum, fullInstallerPath,
+} = require('./update-checksum');
 const { renameWithRetry } = require('../shared/fs-safe');
 const { setTimeout: delay } = require('node:timers/promises');
 const installDetect = require('../launcher/install-detect');
 const { currentVersion, getInstalledAppInfo } = installDetect;
-const GITHUB_OWNER = 'ChisaAlter';
-const GITHUB_REPO = 'Wisle';
 const RELEASES_LATEST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 const RELEASES_LIST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=30`;
-const RELEASES_PAGE = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
-const REPO_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}`;
-/** API check budget: a hung GitHub must not stall the cold-start gate. */
-const CHECK_TIMEOUT_MS = 10_000;
 /** Whole-download budget for one Setup asset (hundreds of MB on slow links). */
 const DOWNLOAD_TIMEOUT_MS = 2 * 60 * 60_000;
-const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
-const RETRYABLE_NETWORK_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED',
-  'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND', 'UND_ERR_CONNECT_TIMEOUT',
-  'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT', 'UND_ERR_SOCKET', 'ERR_PROXY_TUNNEL']);
 /**
  * Release asset with `sha512sum` lines for every installer. Releases that
  * carry it get mandatory post-download verification; older releases without
@@ -52,16 +51,43 @@ function setGithubTokenProvider(provider) {
  * Unpicked means the region default (release-source defaultRoute); outside
  * Electron (tests, source tools) that is GitHub.
  */
+/** @type {(() => string | undefined) | null} */
 let routeProvider = null;
+/** @type {{ getRoute?: () => string | undefined, releaseRaw?: Function, listFor?: Function, releaseFor?: Function } | null} */
+let routeResolver = null;
 
-function setUpdateRouteProvider(provider) {
+/**
+ * Inject runtime download-route selection (and optional custom route resolver).
+ * Accepts either a function returning the configured route id or an object
+ * `{ getRoute, releaseRaw, listFor, releaseFor }`.
+ * @param {any} provider
+ * @param {any} [resolver]
+ */
+function setUpdateRouteProvider(provider, resolver = null) {
+  if (provider && typeof provider === 'object') {
+    routeProvider = typeof provider.getRoute === 'function' ? provider.getRoute : null;
+    routeResolver = provider;
+    return;
+  }
   routeProvider = typeof provider === 'function' ? provider : null;
+  routeResolver = resolver && typeof resolver === 'object' ? resolver : null;
+}
+
+function defaultUpdateRoute() {
+  try {
+    if (!app?.isReady?.()) return 'github';
+    return defaultRouteForRegion({
+      locale: app.getSystemLocale?.() || app.getLocale?.() || '',
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+    });
+  } catch {
+    return 'github';
+  }
 }
 
 function updateRoute() {
   try {
-    const releaseSource = require('../launcher/release-source');
-    return releaseSource.normalizeRoute(routeProvider?.()) || releaseSource.defaultRoute();
+    return normalizeRoute(routeProvider?.()) || defaultUpdateRoute();
   } catch {
     return 'github';
   }
@@ -177,83 +203,6 @@ async function updateDownloadMethods(info, deps) {
   }
 }
 
-/**
- * Parse `sha512sum` output: one `<128-hex>  <filename>` line per asset
- * (`*` binary-mode marker tolerated).
- * @param {string} text
- * @returns {Map<string, string>} filename -> lower-case hex digest
- */
-function parseSha512Sums(text) {
-  const sums = new Map();
-  for (const line of String(text || '').split(/\r?\n/)) {
-    const match = line.match(/^([0-9a-fA-F]{128})\s+\*?(.+?)\s*$/);
-    if (match) {
-      sums.set(match[2], match[1].toLowerCase());
-    }
-  }
-  return sums;
-}
-
-function sha512HexOfFile(file, signal) {
-  return new Promise((resolve, reject) => {
-    const hash = crypto.createHash('sha512');
-    const stream = fs.createReadStream(file, { signal });
-    stream.on('error', reject);
-    stream.on('data', (chunk) => hash.update(chunk));
-    stream.on('end', () => resolve(hash.digest('hex')));
-  });
-}
-
-/**
- * Read one exact SHA512SUMS.txt entry. Base validation and recovery share
- * this manifest rather than fetching it again for each local candidate.
- * @param {string} assetName - original release asset name (manifest key).
- * @param {string} checksumUrl - browser_download_url of SHA512SUMS.txt.
- */
-async function readAssetChecksum(assetName, checksumUrl, {
-  signal, maxAttempts = 3, retryDelayMs = 1000, attemptTimeoutMs = CHECK_TIMEOUT_MS, onRetry,
-} = {}) {
-  return runDownloadAttempts(async (_attempt, remainingMs) => {
-    const requestSignal = AbortSignal.timeout(Math.max(1, Math.min(attemptTimeoutMs, remainingMs)));
-    let response;
-    let text;
-    try {
-      response = await systemFetch(checksumUrl, {
-        headers: downloadHeaders(true, checksumUrl),
-        signal: signal ? AbortSignal.any([signal, requestSignal]) : requestSignal,
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw Object.assign(new Error(`校验清单下载失败（HTTP ${response.status}）`), {
-          code: `HTTP_ERROR_${response.status}`, retryable: RETRYABLE_HTTP_STATUSES.has(response.status),
-        });
-      }
-      // The same per-attempt deadline covers both headers and the complete body.
-      text = await response.text();
-    } catch (error) {
-      if (signal?.aborted) throw cancelledError();
-      if (String(error.code || '').startsWith('HTTP_ERROR_')) throw error;
-      const code = error.code || error.cause?.code;
-      const timedOut = requestSignal.aborted || isTimeoutError(error)
-        || ['UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT'].includes(code);
-      throw Object.assign(new Error(timedOut ? '校验清单下载超时' : `校验清单下载失败：${error.message || String(error)}`), {
-        code: timedOut ? 'ETIMEDOUT' : code || 'ERR_UPDATER_CHECKSUM_FETCH_FAILED',
-        retryable: timedOut || RETRYABLE_NETWORK_CODES.has(code),
-      });
-    }
-    if (signal?.aborted) throw cancelledError();
-    const expected = parseSha512Sums(text).get(assetName);
-    if (!expected) {
-      throw Object.assign(new Error(`校验清单缺少 ${assetName} 的条目`), { code: 'ERR_UPDATER_CHECKSUM_ENTRY_MISSING' });
-    }
-    return expected;
-  }, {
-    signal, maxAttempts, retryDelayMs,
-    timeoutMs: maxAttempts * attemptTimeoutMs + retryDelayMs * maxAttempts * (maxAttempts - 1) / 2,
-    onRetry,
-  });
-}
-
 /** Hash the local bytes against the checksum pinned for this one operation. */
 async function verifyFileChecksum(dest, expected, { signal } = {}) {
   if (signal?.aborted) throw cancelledError();
@@ -325,17 +274,6 @@ async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
   }
 }
 
-function fullInstallerPath(info, { userDataDir } = {}) {
-  const dir = path.join(userDataDir || app.getPath('userData'), 'updates');
-  const safeName = sanitizeDownloadFilename(info.assetName || 'Wisle-Setup.exe');
-  return path.join(dir, safeName);
-}
-
-function isTimeoutError(error) {
-  return error instanceof Error
-    && (error.name === 'TimeoutError' || error.name === 'AbortError');
-}
-
 async function githubJson(url, timeoutMs = CHECK_TIMEOUT_MS, { signal } = {}) {
   let response;
   try {
@@ -374,13 +312,55 @@ async function githubJson(url, timeoutMs = CHECK_TIMEOUT_MS, { signal } = {}) {
 }
 
 /**
+ * @param {string} route
+ * @param {string | null | undefined} tag
+ * @param {{ timeoutMs?: number, signal?: AbortSignal }} [options]
+ */
+async function routeReleaseRaw(route, tag, { timeoutMs, signal } = {}) {
+  if (typeof routeResolver?.releaseRaw === 'function') {
+    return routeResolver.releaseRaw(route, tag, { timeoutMs, signal });
+  }
+  return fetchRouteReleaseRaw({
+    route,
+    tag,
+    userAgentVersion: currentVersion(),
+    githubJson,
+    compareVersions,
+    timeoutMs,
+    signal,
+  });
+}
+
+/**
+ * @param {string} route
+ * @param {string | null | undefined} tag
+ * @param {{ installedVersion?: string, timeoutMs?: number, signal?: AbortSignal }} [options]
+ */
+async function resolveRouteRelease(route, tag, { installedVersion = currentVersion(), timeoutMs, signal } = {}) {
+  if (typeof routeResolver?.releaseFor === 'function') {
+    return routeResolver.releaseFor(route, tag, { installedVersion, timeoutMs, signal });
+  }
+  const release = await routeReleaseRaw(route, tag, { timeoutMs, signal });
+  if (!release) return null;
+  const summary = summarizeRelease(normalizeAssets(release), installedVersion || '');
+  if (!summary) return null;
+  const desc = ROUTES[route];
+  return {
+    ...summary,
+    publishedAt: release.published_at || release.created_at || '',
+    htmlUrl: release.html_url || desc.page,
+    route,
+  };
+}
+
+/**
  * @template {object} T
  * @param {T} [extra]
  * @param {string} [route]
  * @returns {T & { current: string, repo: string, repoUrl: string, releasesUrl: string, route: string, status?: string, latest?: string, message?: string }}
  */
 function snapshot(extra = /** @type {T} */ ({}), route = 'github') {
-  const page = route === 'github' ? RELEASES_PAGE : require('../launcher/release-source').ROUTES[route].page;
+  const page = route === 'github' ? RELEASES_PAGE : ROUTES[route].page;
   return {
     current: currentVersion(),
     repo: `${GITHUB_OWNER}/${GITHUB_REPO}`,
@@ -402,8 +382,7 @@ let checkUpdateInFlight = null;
 /** The selected route's newest stable release, assets in GitHub shape. */
 async function latestRelease(route) {
   if (route === 'github') return githubJson(RELEASES_LATEST);
-  const releaseSource = require('../launcher/release-source');
-  return releaseSource.normalizeAssets(await releaseSource.releaseRaw(route, null));
+  return normalizeAssets(await routeReleaseRaw(route, null));
 }
 
 async function runUpdateCheck() {
@@ -516,33 +495,6 @@ function cleanupPartial(dest) {
   } catch {
     // ignore missing partials
   }
-}
-
-function cancelledError() {
-  const error = new Error('下载已取消');
-  error.name = 'AbortError';
-  error.code = 'ERR_UPDATER_CANCELLED';
-  return error;
-}
-
-async function runDownloadAttempts(run, {
-  timeoutMs, signal, maxAttempts = 3, retryDelayMs = 1000, onRetry,
-}) {
-  const deadline = Date.now() + timeoutMs;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    if (signal?.aborted) throw cancelledError();
-    try {
-      return await run(attempt, Math.max(1, deadline - Date.now()));
-    } catch (error) {
-      if (signal?.aborted) throw cancelledError();
-      if (!error.retryable || attempt === maxAttempts || Date.now() >= deadline) throw error;
-      onRetry?.({ retrying: true, attempt: attempt + 1, maxAttempts });
-      try {
-        await delay(Math.min(retryDelayMs * attempt, Math.max(1, deadline - Date.now())), undefined, { signal });
-      } catch { throw cancelledError(); }
-    }
-  }
-  throw new Error('下载重试次数无效');
 }
 
 async function downloadFile(url, dest, onProgress, options = {}) {
@@ -820,8 +772,35 @@ async function listReleases() {
   const route = updateRoute();
   const current = currentVersion();
   if (route !== 'github') {
-    const result = await require('../launcher/release-source').listFor(route, { installedVersion: current });
-    return snapshot({ ...result, installed: getInstalledAppInfo() }, route);
+    if (typeof routeResolver?.listFor === 'function') {
+      const result = await routeResolver.listFor(route, { installedVersion: current });
+      return snapshot({ ...result, installed: getInstalledAppInfo() }, route);
+    }
+    const desc = ROUTES[route];
+    try {
+      const list = route === 'cnb'
+        ? (await fetchCnbDesktopReleases(desc.apiBase, current, { minDesktopCount: 30 })).slice(0, 30)
+        : await githubJson(`${desc.apiBase}/releases?per_page=30`);
+      const releases = (Array.isArray(list) ? list : [])
+        .map((row) => {
+          const summary = summarizeRelease(normalizeAssets(row), current);
+          return summary ? {
+            ...summary,
+            publishedAt: row.published_at || row.created_at || '',
+            htmlUrl: row.html_url || desc.page,
+            route,
+          } : null;
+        })
+        .filter(Boolean);
+      return snapshot({ status: 'ok', releases, installed: getInstalledAppInfo() }, route);
+    } catch (error) {
+      return snapshot({
+        status: 'error',
+        releases: [],
+        installed: getInstalledAppInfo(),
+        message: error.message || String(error),
+      }, route);
+    }
   }
   try {
     const list = await githubJson(RELEASES_LIST);
@@ -1047,7 +1026,7 @@ async function installRelease(tag, onProgress, options = {}) {
       );
       summary = release && summarizeRelease(release, currentVersion());
     } else {
-      summary = await require('../launcher/release-source').releaseFor(route, raw, { installedVersion: currentVersion() });
+      summary = await resolveRouteRelease(route, raw, { installedVersion: currentVersion() });
     }
     if (!summary) {
       return snapshot({ status: 'error', message: 'release-not-found', launched: false }, route);
@@ -1126,3 +1105,12 @@ module.exports = {
   // existing consumers (index.js, ipc.js, tests) keep one import surface.
   ...installDetect,
 };
+
+setChecksumHeadersProvider(downloadHeaders);
+setDifferentialBaseHelpers({
+  cancelledError: () => module.exports.cancelledError(),
+  readAssetChecksum: (/** @type {string} */ assetName, /** @type {string} */ checksumUrl, /** @type {any} */ options) => module.exports.readAssetChecksum(assetName, checksumUrl, options),
+  sha512HexOfFile: (/** @type {string} */ file, /** @type {AbortSignal | undefined} */ signal) => module.exports.sha512HexOfFile(file, signal),
+  fullInstallerPath: (/** @type {any} */ info, /** @type {any} */ options) => module.exports.fullInstallerPath(info, options),
+  resolveCurrentRelease: (/** @type {string} */ route, /** @type {string} */ tag, /** @type {any} */ options) => resolveRouteRelease(route, tag, options),
+});
