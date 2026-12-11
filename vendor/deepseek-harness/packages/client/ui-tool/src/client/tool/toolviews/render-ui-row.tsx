@@ -1,4 +1,4 @@
-/** Present a completed generated interface through its Session-owned renderer. */
+/** Present a streaming or completed generated interface through its Session-owned renderer. */
 import { useCallback } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { PropsLocale, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
@@ -11,8 +11,13 @@ type RenderUiProps = ToolCallViewProps & ToolFileInjected & PropsLocale<'convers
 function isWhaleMetadata(value: unknown): boolean {
   if (typeof value !== 'object' || value === null || !('whaleUi' in value)) return false
   const payload = value.whaleUi
-  return typeof payload === 'object' && payload !== null && 'version' in payload && payload.version === 1
-    && 'language' in payload && payload.language === 'whale-ui'
+  if (typeof payload !== 'object' || payload === null || !('version' in payload) || payload.version !== 1) return false
+  if ('mode' in payload && payload.mode === 'state-patch') {
+    return 'targetId' in payload && typeof payload.targetId === 'string'
+      && 'statePatch' in payload && typeof payload.statePatch === 'object'
+      && payload.statePatch !== null && !Array.isArray(payload.statePatch)
+  }
+  return 'language' in payload && payload.language === 'whale-ui'
     && 'program' in payload && typeof payload.program === 'string'
 }
 function RenderUiRow(props: RenderUiProps) {
@@ -21,10 +26,26 @@ function RenderUiRow(props: RenderUiProps) {
   const getFileTriggerProps = useCallback((path: string) => getTriggerProps(() => ({
     kind: 'file', value: { sessionId, path: resolveFilePath(path) },
   })), [getTriggerProps, sessionId, resolveFilePath])
-  if (props.phase !== 'result' || props.block.isError || !isWhaleMetadata(props.block.meta)) {
+  if (props.phase === 'preparing' || props.phase === 'start') {
+    const program = props.block.args.text('program')
+    if (program !== undefined && program.trim() !== '') {
+      return props.renderSlot('tool.call.whale-ui', {
+        callId: props.callId,
+        streaming: true,
+        metadata: { whaleUi: { version: 1, language: 'whale-ui', program } },
+      })
+    }
     return <GenericToolCard {...props} getFileTriggerProps={getFileTriggerProps} />
   }
-  return props.renderSlot('tool.call.whale-ui', { callId: props.callId, seq: props.block.seq, metadata: props.block.meta })
+  if (props.block.isError || !isWhaleMetadata(props.block.meta)) {
+    return <GenericToolCard {...props} getFileTriggerProps={getFileTriggerProps} />
+  }
+  return props.renderSlot('tool.call.whale-ui', {
+    callId: props.callId,
+    seq: props.block.seq,
+    streaming: false,
+    metadata: props.block.meta,
+  })
 }
 
 /** Register the tool card while retaining generic preparation and failed results. */

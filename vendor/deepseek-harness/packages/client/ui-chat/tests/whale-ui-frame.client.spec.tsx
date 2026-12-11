@@ -8,7 +8,12 @@ import {
   WHALE_UI_STREAM_THROTTLE_MS,
   WhaleUiFrame,
 } from '../src/client/chat/WhaleUiFrame.tsx'
-import { readWhaleUiState, saveWhaleUiState } from '../src/client/chat/whale-ui.ts'
+import {
+  formatActiveWhaleUiState,
+  readWhaleUiState,
+  saveWhaleUiState,
+  whaleUiSurfaceRegistry,
+} from '../src/client/chat/whale-ui.ts'
 import { en } from '../src/client/locale.ts'
 
 const VIEWER = '<!doctype html><html><body><main id="whale-ui"></main></body></html>'
@@ -17,7 +22,10 @@ const previousShell = Object.getOwnPropertyDescriptor(window, 'shell')
 const previousClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
 type FrameProps = Parameters<typeof WhaleUiFrame>[0]
 
-beforeEach(() => { localStorage.clear() })
+beforeEach(() => {
+  localStorage.clear()
+  whaleUiSurfaceRegistry.clear()
+})
 afterEach(() => {
   vi.useRealTimers()
   cleanup()
@@ -601,5 +609,172 @@ describe('Whale UI performance optimization guards', () => {
 
     view.unmount()
     expect(disconnect).toHaveBeenCalled()
+  })
+
+  it('includes detected capabilities on initial render and sends lightweight context messages for theme/locale/panel-only updates', async () => {
+    const h = harness()
+    const view = render(<WhaleUiFrame {...h.props} streaming={false} />)
+    const { outbound } = await connect(view)
+
+    expect(outbound).toHaveBeenCalledOnce()
+    expect(outbound.mock.calls[0]?.[0]).toMatchObject({
+      channel: 'whale-ui',
+      version: 2,
+      instanceId: INSTANCE,
+      type: 'render',
+      program: h.props.program,
+      streaming: false,
+      capabilities: {
+        actions: ['assistant', 'clipboard', 'download', 'open-url'],
+        resources: ['/api/wiki', '/api/image-search', '/api/street-route'],
+        offline: false,
+      },
+    })
+
+    outbound.mockClear()
+    const lightTheme = { active: { colorScheme: 'light' } } as never
+    view.rerender(<WhaleUiFrame {...h.props} streaming={false} whaleUi={{ ...h.props.whaleUi, theme: lightTheme }} />)
+    expect(outbound).toHaveBeenCalledOnce()
+    const themeMsg = outbound.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(themeMsg).toMatchObject({
+      channel: 'whale-ui',
+      version: 2,
+      instanceId: INSTANCE,
+      type: 'context',
+      locale: 'en',
+      panel: false,
+      theme: { appearance: 'light' },
+      capabilities: {
+        actions: ['assistant', 'clipboard', 'download', 'open-url'],
+        resources: ['/api/wiki', '/api/image-search', '/api/street-route'],
+      },
+    })
+    expect(themeMsg).not.toHaveProperty('program')
+
+    outbound.mockClear()
+    view.rerender(<WhaleUiFrame {...h.props} streaming={false} whaleUi={{ ...h.props.whaleUi, theme: lightTheme, locale: 'zh' }} />)
+    expect(outbound).toHaveBeenCalledOnce()
+    const localeMsg = outbound.mock.calls[0]?.[0] as Record<string, unknown>
+    expect(localeMsg).toMatchObject({ type: 'context', locale: 'zh', panel: false })
+    expect(localeMsg).not.toHaveProperty('program')
+
+    outbound.mockClear()
+    view.rerender(<WhaleUiFrame {...h.props} streaming={false} program='root = Col([Text("Updated")])' whaleUi={{ ...h.props.whaleUi, theme: lightTheme, locale: 'zh' }} />)
+    expect(outbound).toHaveBeenCalledOnce()
+    expect(outbound.mock.calls[0]?.[0]).toMatchObject({
+      type: 'render',
+      program: 'root = Col([Text("Updated")])',
+      locale: 'zh',
+    })
+  })
+
+  it('pushes state-patch to live iframes, persists patches for hibernated frames, and formats <=2KB active UI state', async () => {
+    let observerCallback: IntersectionObserverCallback | null = null
+    let activeObserver: IntersectionObserver | null = null
+    class StubObserver implements IntersectionObserver {
+      readonly root = null
+      readonly rootMargin = ''
+      readonly scrollMargin = ''
+      readonly thresholds = [0]
+      constructor(callback: IntersectionObserverCallback) {
+        observerCallback = callback
+        activeObserver = this
+      }
+      observe = vi.fn()
+      unobserve = vi.fn()
+      disconnect = vi.fn()
+      takeRecords = vi.fn(() => [])
+    }
+    vi.stubGlobal('IntersectionObserver', StubObserver)
+
+    const h = harness()
+    const view = render(<WhaleUiFrame {...h.props} streaming={false} />)
+    const { frame, outbound } = await connect(view)
+    emit(frame, { type: 'title', title: 'Budget Planner' })
+    emit(frame, { type: 'state', state: { format: 'whale-ui-state', version: 1, values: { $budget: 1000 } } })
+
+    outbound.mockClear()
+    const livePatch = whaleUiSurfaceRegistry.applyStatePatch('original-session', INSTANCE, { $region: 'CN' })
+    expect(livePatch).toEqual({ applied: true, deduplicated: false, targetId: INSTANCE, patchedKeys: ['$region'] })
+    expect(outbound).toHaveBeenCalledWith(expect.objectContaining({
+      channel: 'whale-ui',
+      version: 2,
+      instanceId: INSTANCE,
+      type: 'state-patch',
+      patch: { $region: 'CN' },
+    }), '*')
+    expect(readWhaleUiState(INSTANCE)).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 1000, $region: 'CN' },
+    })
+
+    const formatted = formatActiveWhaleUiState('original-session')
+    expect(formatted).toBe(`<whale-ui-state surface="${INSTANCE}" title="Budget Planner">\n{"$budget":1000,"$region":"CN"}\n</whale-ui-state>`)
+
+    emit(frame, {
+      type: 'state',
+      state: {
+        format: 'whale-ui-state',
+        version: 1,
+        values: { $keep: 'ok', $huge: 'x'.repeat(2500), $tail: 1 },
+      },
+    })
+    const truncated = formatActiveWhaleUiState('original-session', 2048)
+    expect(truncated).not.toBeNull()
+    expect(new TextEncoder().encode(truncated!).byteLength).toBeLessThanOrEqual(2048)
+    const jsonBody = truncated!.split('\n')[1] ?? ''
+    expect(JSON.parse(jsonBody)).toEqual({ $keep: 'ok', __truncated: true })
+    view.unmount()
+
+    const sleepingId = 'original-session:tool:hibernated'
+    const sleepingView = render(<WhaleUiFrame {...h.props} instanceId={sleepingId} streaming={false} />)
+    await waitFor(() => { expect(sleepingView.container.querySelector('iframe')).not.toBeNull() })
+    const sleepingFrame = sleepingView.container.querySelector('iframe')!
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: sleepingFrame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId: sleepingId, type: 'ready' },
+      }))
+    })
+    act(() => {
+      observerCallback?.(
+        [{ isIntersecting: false, target: sleepingView.container.querySelector('section')!, intersectionRatio: 0 } as unknown as IntersectionObserverEntry],
+        activeObserver!,
+      )
+    })
+    expect(sleepingView.container.querySelector('iframe')).toBeNull()
+
+    const hibernatedPatch = whaleUiSurfaceRegistry.applyStatePatch('original-session', sleepingId, { $status: 'updated-offscreen' })
+    expect(hibernatedPatch.applied).toBe(true)
+    expect(sleepingView.container.querySelector('iframe')).toBeNull()
+    expect(readWhaleUiState(sleepingId)).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $status: 'updated-offscreen' },
+    })
+
+    act(() => {
+      observerCallback?.(
+        [{ isIntersecting: true, target: sleepingView.container.querySelector('section')!, intersectionRatio: 1 } as unknown as IntersectionObserverEntry],
+        activeObserver!,
+      )
+    })
+    const woken = await waitFor(() => {
+      const el = sleepingView.container.querySelector('iframe')
+      expect(el).not.toBeNull()
+      return el!
+    })
+    const wokenOutbound = vi.spyOn(woken.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: woken.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId: sleepingId, type: 'ready' },
+      }))
+    })
+    expect(wokenOutbound).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'render',
+      state: { format: 'whale-ui-state', version: 1, values: { $status: 'updated-offscreen' } },
+    }), '*')
   })
 })

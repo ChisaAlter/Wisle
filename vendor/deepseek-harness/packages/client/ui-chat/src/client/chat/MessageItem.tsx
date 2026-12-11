@@ -16,6 +16,22 @@ import css from './MessageItem.module.css'
 
 const EMPTY_TEXT_FACTS: Readonly<Partial<UserTextFacts>> = {}
 
+const WHALE_UI_STATE_TAG_RE = /\n*[ \t]*<whale-ui-state\b[^>]*>[\s\S]*?<\/whale-ui-state>[ \t]*\n*/gu
+
+/** Strip silent `<whale-ui-state>` context tags and surrounding blank lines from user-facing text. */
+export function stripWhaleUiStateTags(text: string): string {
+  if (!text.includes('<whale-ui-state')) return text
+  return text
+    .replace(/\r\n/gu, '\n')
+    .replace(WHALE_UI_STATE_TAG_RE, (match, offset: number, source: string) => {
+      const before = offset > 0 ? source.slice(0, offset) : ''
+      const after = source.slice(offset + match.length)
+      if (before.trim() === '' || after.trim() === '') return ''
+      return '\n\n'
+    })
+    .replace(/^\n+|\n+$/gu, '')
+}
+
 type UserImage = Extract<UserMessageNode['content'][number], { type: 'image' }>
 type UserFile = Extract<UserMessageNode['content'][number], { type: 'file' }>
 function contentParts(content: readonly unknown[]): {
@@ -37,7 +53,7 @@ function contentParts(content: readonly unknown[]): {
     }
     else rest.push(block)
   }
-  return { text: texts.join(''), attachments, rest }
+  return { text: stripWhaleUiStateTags(texts.join('')), attachments, rest }
 }
 
 function retrySeconds(milliseconds: number): number {

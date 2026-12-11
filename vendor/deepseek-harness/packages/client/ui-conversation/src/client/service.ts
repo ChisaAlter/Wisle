@@ -34,6 +34,62 @@ import type { ComposerModelCatalog, ComposerModelFacts } from './input/model-fac
 import type { InputSubmitMode } from './contract/composer-submission.ts'
 
 /**
+ * Per-session silent prompt-context provider registry (`ctx.conversation.promptContext`).
+ * Allows plugins without a direct dependency from `ui-conversation` to append bounded
+ * context snippets to outgoing prompts while keeping the local user echo unchanged.
+ */
+export interface ConversationPromptContext {
+  /**
+   * Register a named context provider for one Session (replacing any existing provider under the same key).
+   * @param sessionId - target Session identity.
+   * @param key - stable provider key within that Session.
+   * @param provider - returns a context snippet to append, or null when nothing should be added.
+   * @returns disposer that removes this registration if it is still current.
+   */
+  register(sessionId: SessionId, key: string, provider: () => string | null): () => void
+  /**
+   * Collect all non-empty context snippets currently registered for one Session.
+   * @param sessionId - target Session identity.
+   * @returns ordered non-empty snippets.
+   */
+  collect(sessionId: SessionId): string[]
+}
+
+class PromptContextRegistry implements ConversationPromptContext {
+  private readonly providers = new Map<SessionId, Map<string, () => string | null>>()
+
+  register(sessionId: SessionId, key: string, provider: () => string | null): () => void {
+    let entries = this.providers.get(sessionId)
+    if (entries === undefined) {
+      entries = new Map()
+      this.providers.set(sessionId, entries)
+    }
+    entries.set(key, provider)
+    return () => {
+      const current = this.providers.get(sessionId)
+      if (current?.get(key) !== provider) return
+      current.delete(key)
+      if (current.size === 0) this.providers.delete(sessionId)
+    }
+  }
+
+  collect(sessionId: SessionId): string[] {
+    const entries = this.providers.get(sessionId)
+    if (entries === undefined || entries.size === 0) return []
+    const snippets: string[] = []
+    for (const provider of entries.values()) {
+      const value = provider()
+      if (typeof value === 'string' && value.trim() !== '') snippets.push(value)
+    }
+    return snippets
+  }
+
+  clear(): void {
+    this.providers.clear()
+  }
+}
+
+/**
  * The outward conversation face (`ctx.conversation`): the scope-addressed
  * verbs and the input registry other plugins may reach — and exactly what a
  * test fake must supply.
@@ -58,6 +114,11 @@ export interface IConversation {
    * panel's dropdown.
    */
   readonly modelCatalog: ComposerModelCatalog
+  /**
+   * The per-session silent prompt-context registry: how plugins contribute
+   * bounded context snippets appended to outgoing prompts.
+   */
+  readonly promptContext: ConversationPromptContext
   /**
    * Send a prompt into the caller scope's session (queued turn).
    * @param text - prompt text, sent verbatim as one text block.
@@ -184,6 +245,9 @@ export class ConversationController extends Service implements IConversation {
   readonly modelFacts: ComposerModelFacts
   /** The per-session model-catalog registry. */
   readonly modelCatalog: ComposerModelCatalog
+  private readonly promptContextRegistry = new PromptContextRegistry()
+  /** The per-session silent prompt-context registry. */
+  readonly promptContext: ConversationPromptContext = this.promptContextRegistry
   /** Live upload state per draft that uploads when added: every file draft and every uploaded image draft. */
   readonly fileUploads: SnapshotStore<Record<string, DraftFileUpload>> = createSnapshotStore<Record<string, DraftFileUpload>>({})
   private readonly draftAttachments = new Map<DraftAttachmentId, ComposerAttachment>()
@@ -232,6 +296,7 @@ export class ConversationController extends Service implements IConversation {
       }
       this.draftAttachments.clear()
       this.fileUploads.set({})
+      this.promptContextRegistry.clear()
     }, 'conversation draft attachments')
   }
 
@@ -342,7 +407,14 @@ export class ConversationController extends Service implements IConversation {
     try {
       await nextPaint()
       const uploaded = await serializeAttachments()
-      content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }])]
+      const contextSnippets = text !== '' || uploaded.length > 0
+        ? this.promptContext.collect(session.sessionId)
+        : []
+      content = [
+        ...uploaded,
+        ...(text === '' ? [] : [{ type: 'text' as const, text }]),
+        ...contextSnippets.map(snippet => ({ type: 'text' as const, text: `\n\n${snippet}` })),
+      ]
     } catch (error) {
       submission.abandon()
       throw error

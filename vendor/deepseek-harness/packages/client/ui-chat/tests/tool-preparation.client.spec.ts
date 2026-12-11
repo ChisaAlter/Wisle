@@ -393,6 +393,27 @@ describe('Tool preparation and durable replay', () => {
     expect(ordinary.assembler.grouped('chat')?.entries.some(reference => reference.kind === 'group')).toBe(true)
   })
 
+  it('streams render_ui program incrementally through PartialArguments and keeps statePatch-only calls without program', () => {
+    const h = harness()
+    h.assembler.append(delta(2.1, first, '{"program":"root = Col([Text(\\"Hel', 'render_ui'))
+    const initial = h.tools()[0]!
+    expect(initial.data.root.args.text('program')).toBe('root = Col([Text("Hel')
+    h.assembler.append(delta(2.2, first, 'lo\\")])"}', null))
+    const updated = h.tools()[0]!
+    expect(updated.key).toBe(initial.key)
+    expect(updated.data.root.args.text('program')).toBe('root = Col([Text("Hello")])')
+    h.assembler.append(call(6, first, 'render_ui', '{"program":"root = Col([Text(\\"Hello\\")])"}'))
+    expect(h.tools()[0]?.key).toBe(initial.key)
+    expect(h.tools()[0]?.data.root.args.text('program')).toBe('root = Col([Text("Hello")])')
+    h.assembler.append(result(7, first))
+    expect(h.tools()[0]?.key).toBe(initial.key)
+
+    h.assembler.append(delta(8.1, second, '{"targetId":"latest","statePatch":{"$budget":5000}}', 'render_ui'))
+    const patchNode = h.tools().find(node => node.id === second)
+    expect(patchNode).toBeDefined()
+    expect(patchNode?.data.root.args.text('program')).toBeUndefined()
+  })
+
   it('abandons one attempt and lets a subsequent live attempt create its own preparation', () => {
     const h = harness()
     h.assembler.append(delta(2.1))

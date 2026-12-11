@@ -1,8 +1,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ThemeSnapshot } from '@deepseek-ai/dsh-client-ui-theme/client'
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionBinding } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type { IConversation } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { compactionRows } from './compaction-preview.ts'
 import type { PerformanceUsageMode } from '../../chat-settings.ts'
@@ -21,6 +22,7 @@ import { TurnProcessNodeView } from './TurnProcessNodeView.tsx'
 import { TurnTailNodeView } from './TurnTailNodeView.tsx'
 import { TurnTriggerNodeView } from './TurnTriggerNodeView.tsx'
 import {
+  formatActiveWhaleUiState,
   whaleUiActionText,
   readWhaleUiState,
   saveWhaleUiState,
@@ -63,8 +65,43 @@ export function registerChatNodeRenderers(
   const whaleUiLocale = createSnapshotStore<'zh' | 'en'>(ctx.locale.getLocale().active.startsWith('zh') ? 'zh' : 'en')
   ctx.on('locale/change', snapshot => { whaleUiLocale.set(snapshot.active.startsWith('zh') ? 'zh' : 'en') })
   const whaleUiStore = createWhaleUiStore()
+  const activeWhaleUiBindings = new Set<SessionBinding>()
+  const whaleUiPromptDisposers = new Map<SessionBinding, () => void>()
+  let activeConversation: IConversation | undefined
+  const attachWhaleUiPromptContext = (binding: SessionBinding): void => {
+    const promptContext = activeConversation?.promptContext
+    if (promptContext === undefined || whaleUiPromptDisposers.has(binding)) return
+    const dispose = promptContext.register(
+      binding.sessionId,
+      'whale-ui',
+      () => formatActiveWhaleUiState(binding.sessionId),
+    )
+    whaleUiPromptDisposers.set(binding, dispose)
+  }
+  const trackWhaleUiPromptSession = (binding: SessionBinding): void => {
+    if (!activeWhaleUiBindings.has(binding)) {
+      activeWhaleUiBindings.add(binding)
+      binding.ctx.effect(() => () => {
+        activeWhaleUiBindings.delete(binding)
+        const dispose = whaleUiPromptDisposers.get(binding)
+        whaleUiPromptDisposers.delete(binding)
+        dispose?.()
+      }, 'ui-chat: whale-ui prompt context')
+    }
+    attachWhaleUiPromptContext(binding)
+  }
+  ctx.inject(['conversation'], (child) => {
+    activeConversation = child.conversation
+    for (const binding of activeWhaleUiBindings) attachWhaleUiPromptContext(binding)
+    child.effect(() => () => {
+      if (activeConversation === child.conversation) activeConversation = undefined
+      for (const dispose of whaleUiPromptDisposers.values()) dispose()
+      whaleUiPromptDisposers.clear()
+    }, 'ui-chat: whale-ui prompt context registry')
+  })
   const injectWhaleUi = (sessionId: SessionId | undefined): WhaleUiInjected => {
     const binding = sessionId === undefined ? undefined : ctx.sessions.binding(sessionId)
+    if (binding !== undefined) trackWhaleUiPromptSession(binding)
 
     return {
       hooks: { whaleUiTheme, whaleUiLocale },

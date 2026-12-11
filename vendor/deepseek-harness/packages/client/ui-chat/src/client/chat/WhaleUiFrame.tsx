@@ -9,10 +9,15 @@ import {
   Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
-import type {
-  AssistantWhaleUi,
-  WhaleActionResult,
-  WhaleSourceLanguage,
+import {
+  mergeWhaleUiStatePatch,
+  sessionIdFromInstanceId,
+  whaleUiSurfaceRegistry,
+  type AssistantWhaleUi,
+  type WhaleActionName,
+  type WhaleActionResult,
+  type WhaleCapabilities,
+  type WhaleSourceLanguage,
 } from './whale-ui.ts'
 import type { WhalePanelOrder } from './whale-ui-store.ts'
 import a11yCss from './accessibility.module.css'
@@ -61,6 +66,14 @@ const TOKEN_MAP = [
   ['--text-secondary', '--dsw-alias-label-secondary'], ['--border', '--dsw-alias-border-l2'],
   ['--accent', '--dsw-alias-brand-primary'],
 ] as const
+
+function detectCapabilities(shell: WhaleUiShell | undefined): WhaleCapabilities {
+  const actions: WhaleActionName[] = ['assistant', 'clipboard', 'download']
+  if (typeof shell?.openExternal === 'function') actions.push('open-url')
+  const resources = typeof shell?.whaleUiApi === 'function' ? [...API_PATHS] : []
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+  return { actions, resources, offline }
+}
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -203,10 +216,12 @@ export function WhaleUiFrame({
   const lastRenderAtRef = useRef(0)
   const hasRenderedRef = useRef(false)
   const lastRenderedMetaRef = useRef<{
+    readonly program: string
     readonly language: WhaleSourceLanguage
+    readonly streaming: boolean
     readonly panel: boolean
     readonly theme: AssistantWhaleUi['theme']
-    readonly locale: string
+    readonly locale: 'zh' | 'en'
     readonly t: ChatViewSlotProps['t']
   } | null>(null)
 
@@ -259,16 +274,40 @@ export function WhaleUiFrame({
     return fresh
   }
 
+  const postContextNow = (): void => {
+    if (!ready.current || frame.current === null || !alive.current) return
+    const props = current.current
+    const locale = props.whaleUi.locale ?? 'en'
+    const theme = resolveTheme(frame.current, props.whaleUi.theme)
+    const shell = (window as Window & { shell?: WhaleUiShell }).shell
+    const capabilities = detectCapabilities(shell)
+    const previous = lastRenderedMetaRef.current
+    if (previous !== null) {
+      lastRenderedMetaRef.current = {
+        ...previous,
+        panel: props.panel,
+        theme: props.whaleUi.theme,
+        locale,
+        t: props.t,
+      }
+    }
+    post('context', { theme, locale, panel: props.panel, capabilities })
+  }
+
   const renderNow = (): void => {
     cancelScheduledRender()
     if (!ready.current || frame.current === null || !alive.current) return
     const props = current.current
     const locale = props.whaleUi.locale ?? 'en'
     const theme = resolveTheme(frame.current, props.whaleUi.theme)
+    const shell = (window as Window & { shell?: WhaleUiShell }).shell
+    const capabilities = detectCapabilities(shell)
     lastRenderAtRef.current = typeof performance === 'undefined' ? Date.now() : performance.now()
     hasRenderedRef.current = true
     lastRenderedMetaRef.current = {
+      program: props.program,
       language: props.language,
+      streaming: props.streaming,
       panel: props.panel,
       theme: props.whaleUi.theme,
       locale,
@@ -276,7 +315,7 @@ export function WhaleUiFrame({
     }
     post('render', {
       program: props.program, language: props.language, streaming: props.streaming, state: state.current,
-      theme, locale, panel: props.panel,
+      theme, locale, panel: props.panel, capabilities,
     })
   }
 
@@ -285,6 +324,21 @@ export function WhaleUiFrame({
     const props = current.current
     const locale = props.whaleUi.locale ?? 'en'
     const lastMeta = lastRenderedMetaRef.current
+    if (hasRenderedRef.current && lastMeta !== null) {
+      const sourceChanged = lastMeta.program !== props.program
+        || lastMeta.language !== props.language
+        || lastMeta.streaming !== props.streaming
+      const contextChanged = lastMeta.panel !== props.panel
+        || lastMeta.theme !== props.whaleUi.theme
+        || lastMeta.locale !== locale
+      if (!sourceChanged) {
+        if (contextChanged) postContextNow()
+        else if (lastMeta.t !== props.t) {
+          lastRenderedMetaRef.current = { ...lastMeta, t: props.t }
+        }
+        return
+      }
+    }
     const metaChanged = lastMeta === null
       || lastMeta.language !== props.language
       || lastMeta.panel !== props.panel
@@ -348,12 +402,14 @@ export function WhaleUiFrame({
     cancelScheduledRender()
     ready.current = false
     hasRenderedRef.current = false
+    lastRenderedMetaRef.current = null
     setLoaded(false)
   }, [hibernated])
 
   useEffect(() => {
     let active = true
     alive.current = true
+    const sessionId = current.current.whaleUi.sessionId ?? sessionIdFromInstanceId(instanceId)
     const label = (key: Parameters<ChatViewSlotProps['t']>[0]): string => current.current.t(key)
     const shell = (window as Window & { shell?: WhaleUiShell }).shell
     const hostFailure = (cause: unknown, source: Source): void => {
@@ -365,6 +421,22 @@ export function WhaleUiFrame({
       state.current = current.current.whaleUi.readState(instanceId)
       setHasActiveState(hasActiveWhaleUiState(state.current))
     } catch (cause: unknown) { setError(`${label('whaleUi.stateFailed')} ${messageOf(cause)}`) }
+    const unregisterSurface = whaleUiSurfaceRegistry.register(sessionId, {
+      instanceId,
+      title: '',
+      state: state.current,
+      applyStatePatch: (patch) => {
+        const nextState = mergeWhaleUiStatePatch(state.current, patch)
+        state.current = nextState
+        whaleUiSurfaceRegistry.updateState(sessionId, instanceId, nextState)
+        try { current.current.whaleUi.saveState(instanceId, nextState) }
+        catch (cause: unknown) { setError(`${label('whaleUi.stateFailed')} ${messageOf(cause)}`) }
+        if (ready.current && frame.current !== null && alive.current) {
+          setHasActiveState(hasActiveWhaleUiState(nextState))
+          post('state-patch', { patch })
+        }
+      },
+    })
     if (shell?.whaleUiViewer === undefined) {
       setError(label('whaleUi.desktopOnly'))
     } else {
@@ -415,6 +487,7 @@ export function WhaleUiFrame({
           ready.current = true
           hasRenderedRef.current = false
           setLoaded(true)
+          setHasActiveState(hasActiveWhaleUiState(state.current))
           renderNow()
           break
         case 'height':
@@ -423,12 +496,17 @@ export function WhaleUiFrame({
           }
           break
         case 'title':
-          if (typeof data.title === 'string') setTitle(data.title.trim().slice(0, 120))
+          if (typeof data.title === 'string') {
+            const nextTitle = data.title.trim().slice(0, 120)
+            setTitle(nextTitle)
+            whaleUiSurfaceRegistry.updateTitle(sessionId, instanceId, nextTitle)
+          }
           break
         case 'state':
           if (!record(data.state)) return
           state.current = data.state
           setHasActiveState(hasActiveWhaleUiState(data.state))
+          whaleUiSurfaceRegistry.updateState(sessionId, instanceId, data.state)
           try { current.current.whaleUi.saveState(instanceId, data.state) }
           catch (cause: unknown) { setError(`${label('whaleUi.stateFailed')} ${messageOf(cause)}`) }
           break
@@ -504,14 +582,25 @@ export function WhaleUiFrame({
           break
       }
     }
+    const onNetworkChange = (): void => {
+      if (active && hasRenderedRef.current && ready.current && frame.current !== null && alive.current) {
+        postContextNow()
+      }
+    }
     window.addEventListener('message', receive)
+    window.addEventListener('online', onNetworkChange)
+    window.addEventListener('offline', onNetworkChange)
     return () => {
       active = false
       alive.current = false
       ready.current = false
       hasRenderedRef.current = false
+      lastRenderedMetaRef.current = null
       cancelScheduledRender()
+      unregisterSurface()
       window.removeEventListener('message', receive)
+      window.removeEventListener('online', onNetworkChange)
+      window.removeEventListener('offline', onNetworkChange)
     }
   }, [instanceId])
 
@@ -534,7 +623,10 @@ export function WhaleUiFrame({
     data-in-surface={inSurface || undefined}
     data-whale-ui-hibernated={hibernated ? 'true' : undefined}
     aria-busy={(!hibernated && !loaded && error === null) || pending > 0}
-    onFocusCapture={() => { setFocused(true) }}
+    onFocusCapture={() => {
+      setFocused(true)
+      whaleUiSurfaceRegistry.touch(current.current.whaleUi.sessionId ?? sessionIdFromInstanceId(instanceId), instanceId)
+    }}
     onBlurCapture={(event) => {
       if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
         setFocused(false)
