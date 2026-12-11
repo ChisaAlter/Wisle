@@ -409,8 +409,8 @@ const {
   resumeRemoteConnection,
   attachChisaCodeSubscriptions,
 } = connectMod;
-const { state, deviceLine, connBanner, el } = contextMod;
-const { setToast } = chromeMod;
+const { state, deviceLine, connBanner, connectError, el } = contextMod;
+const { setToast, showError } = chromeMod;
 const { startLiveFollow, stopHistoryPoll, stopMux } = sessionMod;
 
 function resetTestState() {
@@ -450,6 +450,7 @@ function resetTestState() {
   state.toastTone = 'info';
   state.toastActions = [];
   deviceLine.textContent = '';
+  showError('');
   connBanner.replaceChildren();
   connBanner.classList.add('hidden');
   delete connBanner.dataset.phase;
@@ -518,15 +519,18 @@ test('runInitialConnect maps timeout errors, ignores stale controller errors, an
   });
 
   assert.equal(deviceLine.textContent, '连接失败');
-  assert.equal(state.toastTone, 'error');
-  assert.equal(state.gitToast, '连接超时。请确认服务端已就绪。');
+  assert.equal(connectError.getAttribute('role'), 'alert');
+  assert.equal(connectError.classList.contains('hidden'), false);
+  assert.equal(connectError.querySelector('.connect-error-text')?.textContent, '连接超时。请确认服务端已就绪。');
+  assert.equal(connectError.querySelector('.connect-retry')?.textContent, '重试');
   assert.equal(el('paste-enter').disabled, false);
   assert.equal(el('scan-open').disabled, false);
   assert.equal(el('paste-enter').getAttribute('aria-busy'), 'false');
   assert.equal(el('scan-open').getAttribute('aria-busy'), 'false');
 
-  // Stale controller throwing after being replaced must not trigger error toast.
+  // Stale controller throwing after being replaced must not trigger inline error or error toast.
   setToast('');
+  showError('');
   let rejectStale;
   const stalePromise = runInitialConnect(async () => {
     await new Promise((_resolve, reject) => { rejectStale = reject; });
@@ -537,6 +541,8 @@ test('runInitialConnect maps timeout errors, ignores stale controller errors, an
   rejectStale(new Error('stale failure'));
   await Promise.all([stalePromise, freshPromise]);
   assert.equal(deviceLine.textContent, '已配对');
+  assert.equal(connectError.classList.contains('hidden'), true);
+  assert.equal(connectError.children.length, 0);
   assert.equal(state.gitToast, '');
 });
 
