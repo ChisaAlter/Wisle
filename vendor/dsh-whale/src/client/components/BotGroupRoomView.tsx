@@ -125,14 +125,23 @@ interface GroupTurnRecord {
 }
 
 interface GroupPlanStep {
+  stepId?: string;
   botId?: string;
   botName?: string;
   task?: string;
   summary?: string;
+  workerAgent?: string | null;
+  workerLabel?: string | null;
+  workerRuntime?: 'acp' | 'native' | string | null;
+  verifyCmd?: string | null;
+  verifyStatus?: 'passed' | 'failed' | 'pending' | null;
+  verifyExitCode?: number | null;
+  verify?: { ok?: boolean; exitCode?: number } | null;
+  status?: string;
 }
 
 interface GroupPlanRecord {
-  status?: 'awaiting_approval' | 'approved' | 'running' | 'completed' | 'rejected';
+  status?: 'awaiting_approval' | 'approved' | 'executing' | 'running' | 'completed' | 'rejected' | 'failed' | 'stopped';
   coordinatorBotId?: string;
   summary?: string;
   steps?: GroupPlanStep[];
@@ -160,6 +169,7 @@ interface GroupMessageRecord {
   status?: string;
   planStatus?: string;
   plan?: GroupPlanRecord | null;
+  planGate?: GroupPlanRecord | null;
   images?: GroupImageItem[];
   turns?: GroupTurnRecord[];
   handoff?: GroupHandoffMeta | null;
@@ -231,7 +241,8 @@ function readFileAsDataUrl(file: File): Promise<GroupImageItem> {
 }
 
 function isMessageAwaitingPlanApproval(msg: GroupMessageRecord): boolean {
-  if (msg.plan?.status === 'awaiting_approval') return true;
+  const plan = msg.plan ?? msg.planGate;
+  if (plan?.status === 'awaiting_approval') return true;
   if (msg.planStatus === 'awaiting_approval' || msg.status === 'awaiting_approval') return true;
   return (msg.turns ?? []).some((t) => t.status === 'awaiting_approval');
 }
@@ -1640,8 +1651,10 @@ export function BotGroupRoomView() {
               }
 
               const stoppedMeta = msg.handoffStopped || msg.handoffPaused;
+              const activePlan = msg.plan ?? msg.planGate ?? null;
               const awaitingPlan = isMessageAwaitingPlanApproval(msg);
-              const planSteps = msg.plan?.steps ?? [];
+              const planSteps = activePlan?.steps ?? [];
+              const showPlanCard = awaitingPlan || (Boolean(activePlan) && planSteps.length > 0);
               const msgItemChips = extractGroupItemChips(msg);
               const visibleTurns = showQuietWakes
                 ? (msg.turns ?? [])
@@ -1690,53 +1703,122 @@ export function BotGroupRoomView() {
                   )}
 
                   {/* Coordinator Plan-Gate Approval Card */}
-                  {awaitingPlan && (
-                    <div className="dsh-bots-pcard dsh-bots-pcard-warn" data-dsh-bots-plan-card={msg.id}>
+                  {showPlanCard && (
+                    <div
+                      className={`dsh-bots-pcard${awaitingPlan ? ' dsh-bots-pcard-warn' : ''}`}
+                      data-dsh-bots-plan-card={msg.id}
+                    >
                       <div className="dsh-bots-row">
                         <span className="dsh-bots-row-left" style={{ fontWeight: 600 }}>
                           <IconShield size={13} />
-                          <span>{zh ? '协调者执行计划 · 待你批准' : 'Coordinator plan · Awaiting approval'}</span>
+                          <span>
+                            {awaitingPlan
+                              ? (zh ? '协调者执行计划 · 待你批准' : 'Coordinator Plan · Awaiting approval')
+                              : (zh ? '协调者执行计划' : 'Coordinator Plan')}
+                          </span>
                         </span>
-                        <span className="dsh-bots-badge dsh-bots-badge-warn">awaiting_approval</span>
+                        <span className="dsh-bots-row-left" style={{ gap: 6 }}>
+                          {planSteps.length > 0 && (
+                            <span className="dsh-bots-badge">
+                              {zh
+                                ? `${planSteps.length} 步骤 · Worktree 隔离`
+                                : `${planSteps.length} ${planSteps.length === 1 ? 'step' : 'steps'} · Worktree isolated`}
+                            </span>
+                          )}
+                          <span
+                            className={`dsh-bots-badge ${
+                              awaitingPlan
+                                ? 'dsh-bots-badge-warn'
+                                : activePlan?.status === 'completed'
+                                  ? 'dsh-bots-badge-success'
+                                  : activePlan?.status === 'failed' || activePlan?.status === 'rejected'
+                                    ? 'dsh-bots-badge-danger'
+                                    : 'dsh-bots-badge-accent'
+                            }`}
+                          >
+                            {activePlan?.status || (awaitingPlan ? 'awaiting_approval' : 'running')}
+                          </span>
+                        </span>
                       </div>
-                      {msg.plan?.summary && (
+                      {activePlan?.summary && (
                         <div style={{ fontSize: 13, lineHeight: '20px', whiteSpace: 'pre-wrap' }}>
-                          {msg.plan.summary}
+                          {activePlan.summary}
                         </div>
                       )}
                       {planSteps.length > 0 && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          {planSteps.map((step, sIdx) => (
-                            <div key={`step-${sIdx}`} className="dsh-bots-timeline-entry">
-                              <div className="dsh-bots-row">
-                                <span style={{ fontWeight: 600, fontSize: 12 }}>
-                                  {step.botName || step.botId || `${zh ? '步骤' : 'Step'} ${sIdx + 1}`}
-                                </span>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {planSteps.map((step, sIdx) => {
+                            const stepBot = bots.find((b) => b.id === step.botId);
+                            const workerAgentId = step.workerAgent || stepBot?.defaultWorkerAgent || '';
+                            const workerBadgeLabel = step.workerLabel
+                              || (workerAgentId || (zh ? 'Wisle 内核' : 'Wisle Core'));
+                            const isAcpWorker = step.workerRuntime === 'acp' || Boolean(workerAgentId);
+                            const verifyOutcome = step.verifyStatus
+                              ?? (step.verify ? (step.verify.ok ? 'passed' : 'failed') : null);
+                            return (
+                              <div key={step.stepId || `step-${sIdx}`} className="dsh-bots-timeline-entry" data-dsh-bots-plan-step={sIdx + 1}>
+                                <div className="dsh-bots-row">
+                                  <span className="dsh-bots-row-left" style={{ gap: 6 }}>
+                                    <span className="dsh-bots-badge" style={{ minWidth: 20, justifyContent: 'center' }}>{sIdx + 1}</span>
+                                    <span style={{ fontWeight: 600, fontSize: 12 }}>
+                                      {step.botName || stepBot?.name || step.botId || `${zh ? '步骤' : 'Step'} ${sIdx + 1}`}
+                                    </span>
+                                  </span>
+                                  <span className="dsh-bots-row-left" style={{ gap: 4 }}>
+                                    <span
+                                      className={`dsh-bots-badge${isAcpWorker ? ' dsh-bots-badge-accent' : ''}`}
+                                      data-dsh-bots-step-runtime={isAcpWorker ? 'acp' : 'native'}
+                                    >
+                                      {workerBadgeLabel}
+                                    </span>
+                                    {verifyOutcome === 'passed' && (
+                                      <span className="dsh-bots-badge dsh-bots-badge-success" data-dsh-bots-step-verify="passed">
+                                        {zh ? '校验通过' : 'Verified'}
+                                      </span>
+                                    )}
+                                    {verifyOutcome === 'failed' && (
+                                      <span className="dsh-bots-badge dsh-bots-badge-danger" data-dsh-bots-step-verify="failed">
+                                        {zh
+                                          ? `校验失败${typeof step.verifyExitCode === 'number' ? ` (${step.verifyExitCode})` : ''}`
+                                          : `Verify failed${typeof step.verifyExitCode === 'number' ? ` (${step.verifyExitCode})` : ''}`}
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                                <div className="dsh-bots-muted">{step.task || step.summary || ''}</div>
+                                {step.verifyCmd && (
+                                  <div style={{ marginTop: 4 }}>
+                                    <code className="dsh-bots-badge" style={{ fontFamily: 'var(--ds-font-mono, monospace)' }}>
+                                      {step.verifyCmd}
+                                    </code>
+                                  </div>
+                                )}
                               </div>
-                              <div className="dsh-bots-muted">{step.task || step.summary || ''}</div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
-                      <div className="dsh-bots-row">
-                        <span className="dsh-bots-muted">
-                          {zh ? '批准后按并发 ≤3、深度 ≤6 与防环规则分派执行。' : 'Dispatches with max concurrency 3 and loop guards upon approval.'}
-                        </span>
-                        <button
-                          type="button"
-                          className="dsh-bots-pbtn dsh-bots-pbtn-primary"
-                          data-dsh-bots-approve-plan={msg.id}
-                          disabled={approvingMsgId === msg.id}
-                          onClick={() => void handleApprovePlan(msg.id)}
-                        >
-                          <IconCheck size={12} />
-                          <span>
-                            {approvingMsgId === msg.id
-                              ? (zh ? '批准中…' : 'Approving…')
-                              : (zh ? '批准并执行计划' : 'Approve & run plan')}
+                      {awaitingPlan && (
+                        <div className="dsh-bots-row">
+                          <span className="dsh-bots-muted">
+                            {zh ? '批准后按并发 ≤3、深度 ≤6 与防环规则分派执行。' : 'Dispatches with max concurrency 3 and loop guards upon approval.'}
                           </span>
-                        </button>
-                      </div>
+                          <button
+                            type="button"
+                            className="dsh-bots-pbtn dsh-bots-pbtn-primary"
+                            data-dsh-bots-approve-plan={msg.id}
+                            disabled={approvingMsgId === msg.id}
+                            onClick={() => void handleApprovePlan(msg.id)}
+                          >
+                            <IconCheck size={12} />
+                            <span>
+                              {approvingMsgId === msg.id
+                                ? (zh ? '批准中…' : 'Approving…')
+                                : (zh ? '批准并执行计划' : 'Approve & Run')}
+                            </span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
 

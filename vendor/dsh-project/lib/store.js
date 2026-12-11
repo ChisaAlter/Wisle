@@ -94,19 +94,34 @@ export function createProjectStore({ home = '' } = {}) {
   const projectQueues = new Map();
   /** @type {Map<string, string>} coordinatorSessionId -> projectId */
   const coordinatorSessions = new Map();
+  /** @type {Map<string, string>} projectId -> coordinatorSessionId */
+  const projectCoordinatorSession = new Map();
   /** @type {Map<string, { projectId: string, taskId: string }>} childSessionId -> task owner */
   const workerSessions = new Map();
+  /** @type {Map<string, Set<string>>} projectId -> Set<childSessionId> */
+  const projectWorkerSessions = new Map();
   /** @type {Map<string, any>} */
   const projectsCache = new Map();
   /** @type {Set<(event: any) => void>} */
   const listeners = new Set();
+  let primed = false;
 
   function clearProjectIndices(projectId) {
-    for (const [sessionId, ownerId] of coordinatorSessions) {
-      if (ownerId === projectId) coordinatorSessions.delete(sessionId);
+    const prevCoordinator = projectCoordinatorSession.get(projectId);
+    if (prevCoordinator !== undefined) {
+      if (coordinatorSessions.get(prevCoordinator) === projectId) {
+        coordinatorSessions.delete(prevCoordinator);
+      }
+      projectCoordinatorSession.delete(projectId);
     }
-    for (const [sessionId, info] of workerSessions) {
-      if (info.projectId === projectId) workerSessions.delete(sessionId);
+    const prevWorkers = projectWorkerSessions.get(projectId);
+    if (prevWorkers) {
+      for (const sessionId of prevWorkers) {
+        if (workerSessions.get(sessionId)?.projectId === projectId) {
+          workerSessions.delete(sessionId);
+        }
+      }
+      projectWorkerSessions.delete(projectId);
     }
   }
 
@@ -119,12 +134,20 @@ export function createProjectStore({ home = '' } = {}) {
       : '';
     if (sessionId) {
       coordinatorSessions.set(sessionId, project.id);
+      projectCoordinatorSession.set(project.id, sessionId);
     }
+    /** @type {Set<string> | null} */
+    let ownedWorkers = null;
     for (const task of project.tasks || []) {
       const childId = typeof task?.childSessionId === 'string' ? task.childSessionId.trim() : '';
       if (childId) {
         workerSessions.set(childId, { projectId: project.id, taskId: task.id });
+        if (!ownedWorkers) ownedWorkers = new Set();
+        ownedWorkers.add(childId);
       }
+    }
+    if (ownedWorkers) {
+      projectWorkerSessions.set(project.id, ownedWorkers);
     }
   }
 
@@ -166,8 +189,11 @@ export function createProjectStore({ home = '' } = {}) {
 
   function primeSync() {
     coordinatorSessions.clear();
+    projectCoordinatorSession.clear();
     workerSessions.clear();
+    projectWorkerSessions.clear();
     projectsCache.clear();
+    primed = true;
     let entries;
     try {
       entries = readdirSync(rootDir(), { withFileTypes: true });
@@ -266,32 +292,58 @@ export function createProjectStore({ home = '' } = {}) {
     return normalized;
   }
 
-  async function listProjects() {
+  const LIST_READ_CONCURRENCY = 8;
+
+  async function listProjects({ refresh = false } = {}) {
+    if (primed && !refresh) {
+      return getCachedProjects();
+    }
     let entries;
     try {
       entries = await readdir(rootDir(), { withFileTypes: true });
     } catch {
+      coordinatorSessions.clear();
+      projectCoordinatorSession.clear();
+      workerSessions.clear();
+      projectWorkerSessions.clear();
       projectsCache.clear();
+      primed = true;
       return [];
     }
-    const projects = [];
-    const seen = new Set();
+    /** @type {string[]} */
+    const projectIds = [];
     for (const entry of entries) {
       if (!entry.isDirectory() || !PROJECT_ID_RE.test(entry.name)) continue;
-      try {
-        const project = await readProject(entry.name);
-        projects.push(project);
-        seen.add(project.id);
-      } catch {
-        // Ignore foreign or corrupt directories.
-      }
+      projectIds.push(entry.name);
     }
+    /** @type {any[]} */
+    const projects = [];
+    /** @type {Set<string>} */
+    const seen = new Set();
+    let cursor = 0;
+    const workerCount = Math.min(LIST_READ_CONCURRENCY, projectIds.length);
+    await Promise.all(
+      Array.from({ length: workerCount }, async () => {
+        while (cursor < projectIds.length) {
+          const id = projectIds[cursor];
+          cursor += 1;
+          try {
+            const project = await readProject(id);
+            projects.push(project);
+            seen.add(project.id);
+          } catch {
+            // Ignore foreign or corrupt directories.
+          }
+        }
+      }),
+    );
     for (const cachedId of [...projectsCache.keys()]) {
       if (!seen.has(cachedId)) {
         projectsCache.delete(cachedId);
         clearProjectIndices(cachedId);
       }
     }
+    primed = true;
     projects.sort((left, right) => right.updatedAt - left.updatedAt);
     return projects;
   }
@@ -359,6 +411,10 @@ export function createProjectStore({ home = '' } = {}) {
     return { projectId: ref.projectId, taskId: ref.taskId, project, task };
   }
 
+  function isPrimed() {
+    return primed;
+  }
+
   return {
     getHome,
     rootDir,
@@ -366,6 +422,7 @@ export function createProjectStore({ home = '' } = {}) {
     projectDir,
     projectFile,
     primeSync,
+    isPrimed,
     emitChange,
     subscribe,
     withProjectLock,

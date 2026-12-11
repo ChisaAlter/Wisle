@@ -1,5 +1,11 @@
+export declare const SCAN_CONCURRENCY = 16;
 /** Yield to the event loop once (macrotask), letting pending I/O and timers run. */
 export declare function yieldLoop(): Promise<void>;
+/**
+ * Run an async worker across `items` with a bounded concurrency limit while
+ * preserving deterministic output order matching the input array.
+ */
+export declare function mapWithConcurrency<T, R>(items: readonly T[], limit: number, worker: (item: T, index: number) => Promise<R>): Promise<R[]>;
 /** Progress log counter for a scan loop ("scanned N of M sessions"). */
 export declare function scanPacer(log: (message: string) => void): {
     beat: (index: number, total: number) => Promise<void>;

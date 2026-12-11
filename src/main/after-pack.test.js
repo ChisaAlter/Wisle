@@ -1363,3 +1363,17 @@ test('afterPack enforces dsh-engineering-policy and dsh-shared runtime exports w
   fs.writeFileSync(path.join(sharedDest, 'lib', 'a.test.mjs'), 'export {};\n');
   assert.throws(() => assertVendoredDirHasNoTests(resources, 'dsh-shared'), /a\.test\.mjs/);
 });
+
+test('package.json build.files 排除生产包不需要的测试夹具与子进程脚本', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../package.json'), 'utf8'));
+  const files = Array.isArray(pkg?.build?.files) ? pkg.build.files : [];
+  for (const pattern of [
+    '!**/*.test.js',
+    '!src/main/test-fixtures/**',
+    '!src/renderer/**/*.child.cjs',
+    '!src/renderer/fixture-wait.cjs',
+    '!src/renderer/**/*.fixture.*',
+  ]) {
+    assert.ok(files.includes(pattern), `build.files 缺少排除规则：${pattern}`);
+  }
+});

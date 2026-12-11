@@ -13,6 +13,7 @@ const EMPTY = {
   harness_full: false,
   vendor_plugins: false,
   whale_web: false,
+  remote: false,
   tools: false,
   motion: false,
 }
@@ -112,7 +113,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['vendor/dsh-whale client tsx', ['vendor/dsh-whale/src/client/BotSidebarCard.tsx'], scope({ product: true, vendor_plugins: true, whale_web: true, tools: true })],
     ['vendor/dsh-project/lib/runner.js', ['vendor/dsh-project/lib/runner.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['vendor/dsh-im/src/index.js', ['vendor/dsh-im/src/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
-    ['vendor/chisacode-remote server ts', ['vendor/chisacode-remote/packages/server/src/index.ts'], scope({ product: true, vendor_plugins: true, tools: true })],
+    ['vendor/chisacode-remote server ts', ['vendor/chisacode-remote/packages/server/src/index.ts'], scope({ product: true, vendor_plugins: true, remote: true, tools: true })],
     ['dsh-acp/lib/index.js', ['dsh-acp/lib/index.js'], scope({ product: true, vendor_plugins: true, tools: true })],
     ['scripts/setup-harness.js', ['scripts/setup-harness.js'], scope({ product: true, harness: true, harness_full: true, whale_web: true, tools: true })],
   ]
@@ -133,8 +134,8 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
 
   const rel = applyReleaseScope(selectChecks(['src/main/update.js']), true)
   assert.deepEqual(
-    { packaging: rel.packaging, harness: rel.harness, harness_full: rel.harness_full, whale_web: rel.whale_web, motion: rel.motion, release: rel.release },
-    { packaging: true, harness: true, harness_full: true, whale_web: true, motion: true, release: true },
+    { packaging: rel.packaging, harness: rel.harness, harness_full: rel.harness_full, whale_web: rel.whale_web, remote: rel.remote, motion: rel.motion, release: rel.release },
+    { packaging: true, harness: true, harness_full: true, whale_web: true, remote: true, motion: true, release: true },
   )
 })
 
@@ -367,6 +368,78 @@ test('guard helper modules, cursor rules, agent policy files, and knip config st
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:unused'))
 })
 
+test('remote transport, mobile/web, and remote desktop changes trigger the targeted remote Vitest CI gate', () => {
+  for (const file of [
+    'vendor/chisacode-remote/packages/server/src/server/relay-transport.ts',
+    'vendor/chisacode-remote/packages/server/src/server/lan-e2ee-transport.ts',
+    'mobile/web/chisacode/daemon-client.bundle.js',
+    'mobile/web/app.js',
+    'src/main/mobile-web-server.js',
+    'src/main/dshd-remote.js',
+    'src/main/dshd-remote.test.js',
+    'src/shared/lan.js',
+    'scripts/prepare-dshd-remote.mjs',
+    'scripts/test-remote-ci.mjs',
+  ]) {
+    const selected = selectChecks([file])
+    assert.equal(selected.remote, true, `expected remote scope for ${file}`)
+    assert.equal(selected.product, true, `expected product scope for ${file}`)
+  }
+  assert.equal(selectChecks(['src/main/update.js']).remote, false)
+
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  assert.equal(ci.jobs.scope.outputs.remote, '${{ steps.changes.outputs.remote }}')
+  const winSteps = ci.jobs.windows.steps
+  const prepareIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'npm run prepare:dshd-remote')
+  const remoteTestIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'npm run test:remote:ci')
+  const desktopTestIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'npm test')
+  assert.ok(prepareIdx >= 0 && remoteTestIdx > prepareIdx && remoteTestIdx < desktopTestIdx)
+  assertActiveStep(winSteps[remoteTestIdx], "needs.scope.outputs.remote == 'true'")
+})
+
+test('SLSA provenance and signing workflows enforce read-only top-level permissions, SHA pinning, and PR secret isolation', () => {
+  const PINNED_SHA = /^[^@]+@[0-9a-f]{40}$/
+  const release = load(readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
+  const android = load(readFileSync(new URL('../.github/workflows/release-android.yml', import.meta.url), 'utf8'))
+  const mirror = load(readFileSync(new URL('../.github/workflows/cnb-mirror.yml', import.meta.url), 'utf8'))
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  const macDiag = load(readFileSync(new URL('../.github/workflows/release-macos-diagnostic.yml', import.meta.url), 'utf8'))
+
+  for (const [name, wf] of [['release.yml', release], ['release-android.yml', android], ['cnb-mirror.yml', mirror], ['test.yml', ci], ['release-macos-diagnostic.yml', macDiag]]) {
+    assert.equal(wf.permissions.contents, 'read', `${name} top-level contents permission must stay read-only`)
+    assert.equal(wf.permissions['id-token'], undefined, `${name} top-level permissions must not grant id-token`)
+    assert.equal(wf.permissions.attestations, undefined, `${name} top-level permissions must not grant attestations`)
+    for (const [jobName, job] of Object.entries(wf.jobs)) {
+      for (const step of job.steps || []) {
+        if (typeof step.uses === 'string' && !step.uses.startsWith('./')) {
+          assert.match(step.uses, PINNED_SHA, `${name} job ${jobName} action must be pinned by full commit SHA: ${step.uses}`)
+        }
+      }
+    }
+  }
+
+  for (const [label, job] of [
+    ['release.yml#publish', release.jobs.publish],
+    ['release-android.yml#android', android.jobs.android],
+    ['cnb-mirror.yml#supplement-macos', mirror.jobs['supplement-macos']],
+  ]) {
+    assert.equal(job.permissions['id-token'], 'write', `${label} must grant id-token: write`)
+    assert.equal(job.permissions.attestations, 'write', `${label} must grant attestations: write`)
+    assert.ok(
+      job.steps.some(s => String(s.uses || '').startsWith('actions/attest-build-provenance@')),
+      `${label} must run actions/attest-build-provenance`,
+    )
+  }
+  assert.equal(mirror.jobs.sync.permissions, undefined, 'cnb-mirror.yml#sync must remain read-only')
+
+  assert.equal(ci.jobs.macos.env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
+  const macSignStep = ci.jobs.macos.steps.find(s => s.id === 'mac_sign')
+  assert.ok(macSignStep && macSignStep.if.includes("github.event_name != 'pull_request'"))
+  const winSignStep = ci.jobs.windows.steps.find(s => String(s.uses || '').startsWith('signpath/github-action-submit-signing-request@'))
+  assert.ok(winSignStep && winSignStep.if.includes("github.event_name != 'pull_request'"))
+  assert.equal(macDiag.jobs['packaged-chrome'].env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
+})
+
 test('mutation-gated test edits trigger tools and product while unrelated tests keep tools false', () => {
   assert.ok(mutationModules.length > 0, 'expected at least one mutation-gated module')
   for (const item of mutationModules) {
@@ -393,7 +466,7 @@ test('types, tools, whale-ui, mobile, and non-desktop workflows route to their i
   assert.deepEqual(selectChecks(['tools/remote-web-qa/full-web-v2/run.test.mjs']), scope({ tools: true }))
   assert.deepEqual(selectChecks(['src/whale-ui/genui/embed.ts']), scope({ product: true, tools: true }))
   assert.deepEqual(selectChecks(['mobile/android/app/build.gradle.kts']), EMPTY)
-  assert.deepEqual(selectChecks(['mobile/web/app.js']), scope({ product: true, tools: true }))
+  assert.deepEqual(selectChecks(['mobile/web/app.js']), scope({ product: true, remote: true, tools: true }))
 
   for (const workflow of [
     '.github/workflows/fuzz.yml',

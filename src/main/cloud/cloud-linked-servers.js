@@ -24,171 +24,68 @@ const {
   readFileNoFollowSync,
 } = require('./crypto-envelope');
 
+const {
+  CloudValidationError,
+  buildLinkedServerUpdatePayload,
+  normalizeLinkedServerItem: normalizeLinkedServerItemShared,
+  normalizeOidcProviderId: normalizeOidcProviderIdShared,
+  parseLinkedServerSecretReceipt: parseLinkedServerSecretReceiptShared,
+  toFiniteMs,
+  validateLinkedServerOrigin: validateLinkedServerOriginShared,
+} = require('../../shared/cloud-validation.mjs');
+
 const LINKED_SERVERS_CACHE_FILE = 'cloud-linked-servers.json';
-const OIDC_PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const REQUEST_TIMEOUT_MS = 10_000;
 
-/** @param {string} host @returns {boolean} */
-function isLocalOrPrivateHost(host) {
-  const clean = host.trim().toLowerCase().replace(/^\[/, '').replace(/\]$/, '');
-  if (clean === 'localhost' || clean === '127.0.0.1' || clean === '::1') return true;
-  const parts = clean.split('.');
-  if (parts.length !== 4) return false;
-  const nums = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : -1));
-  if (nums.some((n) => n < 0 || n > 255)) return false;
-  const [a, b] = nums;
-  return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+/**
+ * Execute a shared cloud validation helper and translate `CloudValidationError`
+ * into a desktop `createCloudError`.
+ * @template T
+ * @param {() => T} fn
+ * @returns {T}
+ */
+function runCloudValidation(fn) {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof CloudValidationError) {
+      throw createCloudError(error.code, error.message);
+    }
+    throw error;
+  }
 }
-
 /**
  * Validate a strict federated server origin (`https:` or local/private `http:` without path/query/hash/credentials).
  * @param {unknown} rawOrigin
  * @returns {string}
  */
 function validateLinkedServerOrigin(rawOrigin) {
-  const origin = normalizeServerOrigin(rawOrigin);
-  let parsed;
-  try {
-    parsed = new URL(String(rawOrigin).trim());
-  } catch {
-    throw createCloudError('VALIDATION_ERROR', 'serverOrigin must be a valid http(s) URL');
-  }
-  if (parsed.username !== '' || parsed.password !== '') {
-    throw createCloudError('VALIDATION_ERROR', 'serverOrigin must not contain embedded credentials');
-  }
-  if ((parsed.pathname !== '' && parsed.pathname !== '/') || parsed.search !== '' || parsed.hash !== '') {
-    throw createCloudError('VALIDATION_ERROR', 'serverOrigin must be a bare origin without path, query, or hash');
-  }
-  if (parsed.hostname === '0.0.0.0' || parsed.hostname === '::' || parsed.hostname === '[::]') {
-    throw createCloudError('VALIDATION_ERROR', 'serverOrigin cannot use an unspecified bind address');
-  }
-  if (parsed.protocol === 'http:' && !isLocalOrPrivateHost(parsed.hostname)) {
-    throw createCloudError('VALIDATION_ERROR', 'Public federated serverOrigin must use HTTPS');
-  }
-  return origin;
+  return runCloudValidation(() => validateLinkedServerOriginShared(rawOrigin));
 }
 
 /** @param {unknown} value @returns {string} */
 function normalizeOidcProviderId(value) {
-  if (value === undefined || value === null || value === '') return 'wisle';
-  const clean = normalizeNonEmptyId(value, 'oidcProviderId', 64);
-  if (!OIDC_PROVIDER_ID_RE.test(clean)) {
-    throw createCloudError('VALIDATION_ERROR', `Invalid oidcProviderId: ${clean}`);
-  }
-  return clean;
-}
-
-/** @param {unknown} value @returns {number} */
-function toFiniteMs(value) {
-  const num = Number(value);
-  return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : 0;
-}
-
-/** @param {unknown} value @returns {number | null} */
-function toNullableMs(value) {
-  if (value === null || value === undefined || value === '') return null;
-  const num = Number(value);
-  return Number.isFinite(num) && num >= 0 ? Math.trunc(num) : null;
+  return runCloudValidation(() => normalizeOidcProviderIdShared(value));
 }
 
 /**
  * Normalize a single non-sensitive linked-server directory record.
  * Deliberately strips any unexpected secret fields.
  * @param {unknown} raw
- * @returns {{
- *   id: string,
- *   name: string,
- *   serverOrigin: string,
- *   serverId: string | null,
- *   oidcProviderId: string,
- *   oidcClientId: string,
- *   redirectUri: string,
- *   allowAnyWisleUser: boolean,
- *   createdAtMs: number,
- *   updatedAtMs: number,
- *   lastUsedAtMs: number | null,
- * }}
+ * @returns {import('../../shared/cloud-validation.mjs').CloudLinkedServer}
  */
 function normalizeLinkedServerItem(raw) {
-  if (!isPlainObject(raw)) {
-    throw createCloudError('INVALID_RESPONSE', 'Linked server entry must be an object');
-  }
-  const id = normalizeNonEmptyId(raw.id, 'server.id', 128);
-  const name = normalizeNonEmptyId(raw.name, 'server.name', 80);
-  const serverOrigin = validateLinkedServerOrigin(raw.serverOrigin);
-  const serverId = typeof raw.serverId === 'string' && raw.serverId.trim() ? raw.serverId.trim() : null;
-  const oidcProviderId = normalizeOidcProviderId(raw.oidcProviderId);
-  const oidcClientId = normalizeNonEmptyId(raw.oidcClientId, 'server.oidcClientId', 128);
-  const redirectUri = normalizeNonEmptyId(raw.redirectUri, 'server.redirectUri', 1024);
-  return {
-    id,
-    name,
-    serverOrigin,
-    serverId,
-    oidcProviderId,
-    oidcClientId,
-    redirectUri,
-    allowAnyWisleUser: Boolean(raw.allowAnyWisleUser),
-    createdAtMs: toFiniteMs(raw.createdAtMs),
-    updatedAtMs: toFiniteMs(raw.updatedAtMs),
-    lastUsedAtMs: toNullableMs(raw.lastUsedAtMs),
-  };
+  return runCloudValidation(() => normalizeLinkedServerItemShared(raw));
 }
 
-/**
- * Validate a non-empty multi-line text field such as a `.env` snippet without NUL bytes.
- * @param {unknown} value
- * @param {string} fieldName
- * @param {number} [maxLength]
- * @returns {string}
- */
-function normalizeMultilineSnippet(value, fieldName, maxLength = 8192) {
-  if (typeof value !== 'string') {
-    throw createCloudError('INVALID_RESPONSE', `${fieldName} must be a non-empty string`);
-  }
-  const trimmed = value.trim();
-  if (!trimmed || trimmed.length > maxLength || trimmed.includes('\0')) {
-    throw createCloudError('INVALID_RESPONSE', `${fieldName} is empty or contains invalid characters`);
-  }
-  return trimmed;
-}
-
-/** @param {{ server?: unknown, oidcClientSecret?: unknown, oidcIssuer?: unknown, oidcEnvSnippet?: unknown }} data @param {string} fallbackIssuer */
+/** @param {unknown} data @param {string} fallbackIssuer */
 function parseLinkedServerSecretReceipt(data, fallbackIssuer) {
-  if (!isPlainObject(data)) {
-    throw createCloudError('INVALID_RESPONSE', 'Linked server response must be an object');
-  }
-  const server = normalizeLinkedServerItem(data.server);
-  const oidcClientSecret = normalizeNonEmptyId(data.oidcClientSecret, 'oidcClientSecret', 512);
-  const oidcEnvSnippet = normalizeMultilineSnippet(data.oidcEnvSnippet, 'oidcEnvSnippet', 8192);
-  const oidcIssuer = typeof data.oidcIssuer === 'string' && data.oidcIssuer.trim()
-    ? validateLinkedServerOrigin(data.oidcIssuer)
-    : fallbackIssuer;
-  return { server, oidcClientSecret, oidcIssuer, oidcEnvSnippet };
+  return runCloudValidation(() => parseLinkedServerSecretReceiptShared(data, fallbackIssuer));
 }
 
 /** @param {Record<string, unknown>} payload */
 function buildUpdatePayload(payload) {
-  /** @type {Record<string, unknown>} */
-  const body = {};
-  if (payload.name !== undefined) {
-    body.name = normalizeNonEmptyId(payload.name, 'name', 80);
-  }
-  if (payload.serverId !== undefined) {
-    body.serverId = payload.serverId === null
-      ? null
-      : (typeof payload.serverId === 'string' && payload.serverId.trim() ? payload.serverId.trim() : null);
-  }
-  if (payload.allowAnyWisleUser !== undefined) {
-    if (typeof payload.allowAnyWisleUser !== 'boolean') {
-      throw createCloudError('VALIDATION_ERROR', 'allowAnyWisleUser must be a boolean');
-    }
-    body.allowAnyWisleUser = payload.allowAnyWisleUser;
-  }
-  if (Object.keys(body).length === 0) {
-    throw createCloudError('VALIDATION_ERROR', 'updateLinkedServer requires at least one field to update');
-  }
-  return body;
+  return runCloudValidation(() => buildLinkedServerUpdatePayload(payload));
 }
 
 /**
@@ -364,9 +261,7 @@ function createLinkedServersOps(deps) {
         headers['Content-Type'] = 'application/json';
         bodyText = JSON.stringify(opts.body);
       }
-      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-        : undefined;
+      const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
       /** @type {Response} */
       let response;
       try {
@@ -374,7 +269,7 @@ function createLinkedServersOps(deps) {
           method: opts.method || 'GET',
           headers,
           body: bodyText,
-          ...(signal ? { signal } : {}),
+          signal,
         });
       } catch (error) {
         const msg = errorMessageOf(error) || `无法连接到服务器 ${origin}`;
@@ -508,7 +403,7 @@ function createLinkedServersOps(deps) {
             serverOrigin,
             ...(serverId !== undefined ? { serverId } : {}),
             oidcProviderId,
-            allowAnyWisleUser: Boolean(payload.allowAnyWisleUser),
+            allowAnyWisleUser: payload.allowAnyWisleUser === true,
           },
           fallbackCode: 'LINKED_SERVER_CREATE_FAILED',
         },
