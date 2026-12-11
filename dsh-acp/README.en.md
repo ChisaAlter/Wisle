@@ -4,7 +4,7 @@
 
 **Bring your coding agents into DeepSeek Harness and Wisle—for direct conversations and managed subagent collaboration.**
 
-Connect Claude Code, OpenAI Codex, Google Antigravity, Cognition Devin, and other services compatible with the [Agent Client Protocol (ACP)](https://agentclientprotocol.com/). Manage accounts, models, and runtime settings in **Settings → Agent**, then use the Agent-first picker at the bottom of the conversation to choose an Agent, model, and reasoning level.
+Connect Claude Code, OpenAI Codex, Google Antigravity, Cognition Devin, and other services compatible with the [Agent Client Protocol (ACP)](https://agentclientprotocol.com/). Manage accounts, models, and runtime settings in **Settings → Agent**, then use the single-column Agent-first picker at the bottom of the conversation to switch Agents via top tabs, search models, and choose inline reasoning levels.
 
 [Releases & downloads](https://github.com/ChisaAlter/dsh-acp-agents/releases) · [Report an issue](https://github.com/ChisaAlter/dsh-acp-agents/issues) · [License](LICENSE)
 
@@ -20,25 +20,32 @@ This repository is an independent Cordis plugin with a bundled ACP runtime. It d
 
 ## Screenshots
 
-### Choose an Agent, model, and reasoning level in one place
+### Switch Agents, models, and reasoning levels in a single-column picker
 
-Switch Agents on the left, search and select models in the center, and adjust advertised reasoning options on the right. The host's native Team control remains available. Narrow windows use a stacked layout.
+The composer picker uses a single-column popover layout: top horizontal Agent tabs switch between **Built-in** (**DeepSeek Harness**) and each enabled external ACP Agent; below them sit a model search box and grouped model list where hovering, activating, or focusing a model row reveals inline reasoning effort pills for one-step selection. A conditional ACP session options strip appears at the bottom only when the highlighted model advertises editable non-permission options (controls stay disabled with a notice until that model is selected in an active conversation), above a unified footer with **Manage Agents & Accounts…** and host controls that open embedded detail views (such as **Agent Teams**) right inside the popover with a Back button.
 
-![Agent-first picker in Wisle with Agent tabs, model search, reasoning options, and the native Team control](docs/screenshots/agent-picker.png)
+![Agent-first picker in Wisle (0.5.0 screenshot) with top horizontal Agent tabs, model search, inline effort pills, bottom session options strip, and native Team control](https://raw.githubusercontent.com/ChisaAlter/dsh-acp-agents/main/docs/screenshots/agent-picker.png)
 
 ### Disable an Agent without signing out
 
-Manage instances and accounts in **Settings → Agent**. In this screenshot, QA Agent is disabled but remains signed in. Refreshing or reenabling it does not sign the account out.
+Manage instances, accounts, and subagent delegation permissions in **Settings → Agent**. In this screenshot, QA Agent is disabled but remains signed in, alongside its per-instance **Allow as subagent** toggle. Refreshing or reenabling it does not sign the account out.
 
-![Agent settings showing QA Agent disabled while both the instance list and account details remain signed in](docs/screenshots/agent-account.png)
+![Agent settings (0.5.0 screenshot) showing QA Agent disabled while both the instance list and account details remain signed in, along with the Allow as subagent toggle](https://raw.githubusercontent.com/ChisaAlter/dsh-acp-agents/main/docs/screenshots/agent-account.png)
 
-These screenshots show version 0.4.8 running in Wisle with synthetic test Agents. The interface language is Simplified Chinese.
+These screenshots show version 0.5.0 running in Wisle with synthetic test Agents. The interface language is Simplified Chinese.
 
-## What's new in 0.4.9
+## What's new in 0.5.0
 
-- Browsing another Agent or model previews its own reasoning levels and session options without borrowing the current Agent's values. Browsing does not change the conversation route; select the model before editing options such as Multitask.
-- Selecting a model keeps the menu open so reasoning and session options can be adjusted immediately.
-- Reserved space for effort labels and save status keeps the composer controls steady. List navigation scrolls only the model list instead of moving the background.
+- **Single-column inline picker redesign:** Top horizontal Agent tabs filter between **Built-in** (**DeepSeek Harness**) and enabled external Agents. Hovering, activating, or focusing a model row reveals inline reasoning effort pills for one-step selection and automatic menu closing, returning focus to the trigger button (showing a Retry toast on failure, while `Enter` and `Ctrl+1..9` preserve non-default reasoning efforts).
+- **Conditional session options & embedded host panes:** Highlighting a model shows its conditional ACP session options strip at the bottom only when editable non-permission options exist (locked until that model is active). Footer controls open embedded host detail views (such as **Agent Teams**) inside the popover with a Back button, while reserved control widths and dynamic narrow-viewport sizing prevent layout shifts.
+- **Security & compliance hardening:** External delegation requires explicit per-instance opt-in (**Allow as subagent**, off by default), and all model-initiated `acp_delegate` calls plus `send_message` turns targeting finished children/teammates pass the main-process loopback desktop confirmation gate (fail-closed). `runtime_mode=approval-required` is enforced regardless of host policy, `cwd` and Antigravity file boundaries reject NUL bytes, Windows drive-relative paths, and disallowed UNC/device paths pre-filesystem, child terminal environments scrub host secret variables, and the local HTTP MCP bridge enforces 413 payload limits and loopback `Host` checks.
+- **Modular architecture, runtime cleanup & CI:** Split client code under `client-src/`, decomposed runtime and backend modules to eliminate circular dependencies, removed upstream temporary identifiers from the bundled runtime, added esbuild metafile-verified `THIRD_PARTY_NOTICES.md` checks, fixed ACP v2 background-wakeup deadlocks, runtime reconfiguration races, and stale form drafts on account/preset actions, and added cross-platform GitHub Actions CI (Ubuntu/Windows × Node 22/24).
+
+### 0.4.9
+
+- Previewed each browsed Agent/model's own reasoning levels and session options without switching the active route, and kept the picker open after selecting a model for immediate tuning.
+- Reserved effort-label and loading-indicator widths to prevent composer control shifts, scrolling only the model list during keyboard navigation.
+- Aligned boolean labels with checkboxes and retained a stable desktop frame with a stacked narrow-window layout.
 
 ### 0.4.8
 
@@ -64,17 +71,17 @@ Replace `<version>` with the version of the downloaded file, and use the profile
 git clone https://github.com/ChisaAlter/dsh-acp-agents.git
 cd dsh-acp-agents
 npm pack
-dsh plugin --profile web add ./dsh-acp-agents-0.4.9.tgz
+dsh plugin --profile web add ./dsh-acp-agents-0.5.0.tgz
 ```
 
-The current source package version is **0.4.9**. Assets on the releases page correspond to their own tags.
+The current source package version is **0.5.0**. Assets on the releases page correspond to their own tags.
 
 ### 2. Configure an account
 
 1. Open **Settings → Agent** and add or select an instance.
 2. Sign in, or enter the API credentials, command, and environment variables that Agent requires.
 3. Test the connection, synchronize models, and enable the instance.
-4. Return to the conversation and choose an Agent, model, and available reasoning level in the picker.
+4. Return to the conversation and choose an Agent, model, and available reasoning level in the single-column picker.
 
 The Agent switch controls availability for model selection and task execution. Disabling or reenabling an Agent does not sign it out; confirmed sign-in survives refreshes and restarts. Use **Sign out** to sign out of an account.
 
@@ -100,7 +107,7 @@ The plugin registers tools for host models and exposes them to external Agents t
 
 ### Discover Agents and start a task
 
-Call `acp_agents()` to obtain actual instance and model IDs, then call `acp_delegate`. For example, after discovering an instance named `codex`:
+An external Agent instance must be enabled in **Settings → Agent** with **Allow as subagent** turned on (`allowAsSubagent`, off by default) before it appears in `acp_agents()` and accepts delegation. Call `acp_agents()` to obtain actual instance and model IDs, then call `acp_delegate`. For example, after discovering an instance named `codex`:
 
 ```json
 {
@@ -206,7 +213,7 @@ Stop the host and back up the current file before repairing a preserved file and
 - Delegation additionally requires the host's `subagents`, `tools` (including `@deepseek-ai/dsh-tools`), managed local child-session interfaces, and the main-process desktop confirmation channel (`DSH_DESKTOP_INSTALL_URL` + in-process secret `DSH_DESKTOP_INSTALL_TOKEN`). On headless CLI/Web hosts without a desktop confirmation channel, `acp_delegate` fails closed while single-conversation Agent switching remains available.
 - Agent Teams requires a host Team service. Windows terminal sign-in requires correct ConPTY disposal in the host; installing this plugin does not update the host PTY module.
 
-**Standard DSH 0.2.2-rc.2:** the native settings entry and capability-driven reasoning options have been verified. Switching models with conversation history requires the paired server context-ownership correction (see `dsh-acp/tools/host-compat/`). The plugin package does not modify host modules automatically.
+**Standard DSH 0.2.2-rc.2:** the native settings entry and capability-driven reasoning options have been verified. Switching models with conversation history requires the paired [server context-ownership correction](tools/host-compat/README.md). The plugin package does not modify host modules automatically.
 
 **DSH 0.2.2-rc.3:** the previously reported inability to select models still awaits runtime verification. Its published source contains a switching restriction for unknown context capacity; do not apply the rc.2 server correction to it.
 

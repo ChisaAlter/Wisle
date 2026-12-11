@@ -1,5 +1,4 @@
-# Wisle
+# Wisle (`src/`, `mobile/`, `scripts/`, `vendor/deepseek-harness`)
 
-Electron desktop shell under `src/`, `mobile/`, and `scripts/` wrapping provenance-pinned `vendor/deepseek-harness`.
-
-Android (`mobile/android`): `bash gradlew :protocol:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease`
+- `npm run setup`, `npm run check`, `npm test` ([PRs](CONTRIBUTING.md))
+- mobile/android: `bash gradlew :protocol:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease`
