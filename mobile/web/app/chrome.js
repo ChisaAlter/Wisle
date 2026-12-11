@@ -7,10 +7,12 @@ import { clearButtonBusy, buttonBusy } from '../ui/button-busy.js?v=20261021-but
 import { connBannerAction } from '../ui/chrome.js';
 import { h } from '../ui/dom.js';
 import { BASE_TITLE, bannerEl, connBanner, connectError, darkQuery, dialogRoot, draft, origin, phone, sheetRoot, state, store, toastRoot } from './context.js?v=20261117-app-split';
-import { currentRow } from './header.js?v=20261117-app-split';
-import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
+import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { ghostButton } from './nodes.js?v=20261117-app-split';
-import { broadcastWhaleUiTheme } from './whale-ui.js?v=20261117-app-split';
+import { currentRow } from './selectors.js?v=20261117-app-split';
+
+const scheduleNativeSnapshot = () => emit(AppEvents.NATIVE_SNAPSHOT);
+const broadcastWhaleUiTheme = () => emit(AppEvents.WHALE_THEME);
 
 export let toastTimer = 0;
 
