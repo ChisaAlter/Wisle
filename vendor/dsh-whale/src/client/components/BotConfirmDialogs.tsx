@@ -113,7 +113,7 @@ function clearLocalDraftsForBot(botId: string, homeSessionId?: string | null, it
   }
 }
 
-function ConfirmDialogShell({
+export function ConfirmDialogShell({
   open,
   title,
   description,
