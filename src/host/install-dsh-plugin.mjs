@@ -3,7 +3,14 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const { executeInstallDshPlugin, renderInstall, internalSecret } = createRequire(import.meta.url)('./install-dsh-plugin-client.js')
+const localRequire = createRequire(import.meta.url)
+const { executeInstallDshPlugin, renderInstall, internalSecret } = localRequire('./install-dsh-plugin-client.js')
+const {
+  executeDesktopTerminalList,
+  executeDesktopTerminalRead,
+  renderTerminalList,
+  renderTerminalRead,
+} = localRequire('./desktop-terminal-client.js')
 
 export const name = 'dshd-desktop-plugin-install'
 export const inject = ['tools']
@@ -131,5 +138,72 @@ export async function apply(ctx) {
     },
     /** @param {{spec?: unknown}} args */
     presentCall: args => ({ card: 'generic', title: '安装插件', kind: 'other', rawInput: args.spec }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'desktop_terminal_list',
+    description: 'Read-only inspection of active integrated desktop terminals in authorized workspaces. Returns terminal ids, working directories, shell integration status, and recent command metadata. Never writes to any terminal.',
+    parameters: {},
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ok: { type: 'boolean', required: true },
+          sessions: { type: 'array', required: true },
+          error: { type: 'string', required: true },
+        },
+      },
+      render: (/** @type {any} */ _args, /** @type {any} */ value) => [{ type: 'text', text: renderTerminalList(value) }],
+    },
+    async execute() {
+      return executeDesktopTerminalList(control)
+    },
+    presentCall: () => ({ card: 'generic', title: 'Read terminals', kind: 'read' }),
+  }))
+
+  ctx.tools.register(defineTool({
+    name: 'desktop_terminal_read',
+    description: 'Read-only inspection of an active integrated desktop terminal. Returns redacted recent command blocks (command text, cwd, exit code, output tail) and fallback scrollback tail. Never writes to any terminal.',
+    parameters: {
+      id: {
+        type: 'string',
+        required: true,
+        description: 'Terminal session id from desktop_terminal_list.',
+      },
+      maxLines: {
+        type: 'number',
+        description: 'Maximum trailing output lines per command or fallback tail (1-500, default 100).',
+      },
+      maxCommands: {
+        type: 'number',
+        description: 'Maximum recent completed commands to include (1-50, default 10).',
+      },
+      commandId: {
+        type: 'string',
+        description: 'Optional specific command id to inspect.',
+      },
+    },
+    output: {
+      schema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ok: { type: 'boolean', required: true },
+          id: { type: 'string', required: true },
+          cwd: { type: 'string', required: true },
+          hasShellIntegration: { type: 'boolean', required: true },
+          activeCommand: { type: 'object', nullable: true },
+          commands: { type: 'array', required: true },
+          outputTail: { type: 'string', required: true },
+          error: { type: 'string', required: true },
+        },
+      },
+      render: (/** @type {any} */ _args, /** @type {any} */ value) => [{ type: 'text', text: renderTerminalRead(value) }],
+    },
+    async execute(/** @type {any} */ args) {
+      return executeDesktopTerminalRead(control, args)
+    },
+    presentCall: (/** @type {any} */ args) => ({ card: 'generic', title: 'Read terminal', kind: 'read', rawInput: args.id }),
   }))
 }
