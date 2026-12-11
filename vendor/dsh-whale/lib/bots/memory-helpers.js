@@ -4,7 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { createSecretRedactor } from 'dsh-shared/secret-redactor';
+import { createSecretRedactor, defaultSecretRedactor } from 'dsh-shared/secret-redactor';
 import {
   parseBotMemoryLine,
   scanBotMemoryLines,
@@ -15,7 +15,7 @@ export const MEMORY_MAX_LOADED_LINES = 200;
 export const MEMORY_SOURCE_SEPARATOR = ' · from: ';
 
 const SPOOFED_SOURCE_RE = /\s*·\s*from\s*:/giu;
-const memoryRedactor = createSecretRedactor({ profile: 'memory' });
+const memoryRedactor = createSecretRedactor({ pool: defaultSecretRedactor.pool, profile: 'memory' });
 
 export class BotMemoryError extends Error {
   /**

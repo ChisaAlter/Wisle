@@ -1,5 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import * as plugin from '../lib/index.js';
 import {
   CODING_PRESETS,
@@ -9,6 +10,7 @@ import {
   ENGINEERING_POLICY_STATS,
   ENGINEERING_POLICY_TEXT,
   isCodingSession,
+  isUnderLegacyWhaleHome,
 } from '../lib/policy.js';
 
 function makeAgentCtx(composed, coldFallback) {
@@ -159,6 +161,102 @@ describe('vendor/dsh-engineering-policy plugin & scoping matrix', () => {
       }),
       false,
     );
+
+    // P2-4: historical `owner: 'project'` is excluded.
+    assert.equal(
+      isCodingSession(hostCtx, {
+        agent: {
+          ctx: makeAgentCtx('standard', undefined),
+          session: {
+            header: { cwd: '/work/my-project', presentation: { owner: 'project', title: 'Legacy' } },
+          },
+        },
+      }),
+      false,
+    );
+
+    // P2-4: `session/presentation: null` (or `{ presentation: null }`) authoritatively clears headerOwner.
+    assert.equal(
+      isCodingSession(hostCtx, {
+        agent: {
+          ctx: makeAgentCtx('standard', undefined),
+          session: {
+            header: { cwd: '/work/my-project', presentation: { owner: 'dsh-project', title: 'Old' } },
+            snapshotEvents: () => [
+              { type: 'session/presentation', data: null },
+            ],
+          },
+        },
+      }),
+      true,
+    );
+    assert.equal(
+      isCodingSession(hostCtx, {
+        agent: {
+          ctx: makeAgentCtx('standard', undefined),
+          session: {
+            header: { cwd: '/work/my-project', presentation: { owner: 'dsh-project', title: 'Old' } },
+            snapshotEvents: () => [
+              { type: 'session/presentation', data: { presentation: null } },
+            ],
+          },
+        },
+      }),
+      true,
+    );
+
+    // P2-4: Forked coding session ignores inherited non-coding `subagent/descriptor` & excluded markers.
+    assert.equal(
+      isCodingSession(hostCtx, {
+        agent: {
+          ctx: makeAgentCtx('standard', undefined),
+          session: {
+            header: { cwd: '/work/my-project', isSeeded: true },
+            inheritedEventCount: 2,
+            snapshotEvents: () => [
+              { type: 'subagent/descriptor', data: { agentPreset: 'minimal' } },
+              { type: 'whale/role', data: { role: 'assistant' } },
+              { type: 'session/end-seed', data: { inherited: true } },
+            ],
+          },
+        },
+      }),
+      true,
+    );
+    // Fallback to `session/end-seed` (`inherited: true`) when `inheritedEventCount` is omitted.
+    assert.equal(
+      isCodingSession(hostCtx, {
+        agent: {
+          ctx: makeAgentCtx('standard', undefined),
+          session: {
+            header: { cwd: '/work/my-project', isSeeded: true },
+            snapshotEvents: () => [
+              { type: 'subagent/descriptor', data: { agentPreset: 'minimal' } },
+              { type: 'session/end-seed', data: { inherited: true } },
+              { type: 'user/message', data: {} },
+            ],
+          },
+        },
+      }),
+      true,
+    );
+    // Own non-coding `subagent/descriptor` after inherited cut IS excluded.
+    assert.equal(
+      isCodingSession(hostCtx, {
+        agent: {
+          ctx: makeAgentCtx('standard', undefined),
+          session: {
+            header: { cwd: '/work/my-project', isSeeded: true },
+            inheritedEventCount: 1,
+            snapshotEvents: () => [
+              { type: 'session/end-seed', data: { inherited: true } },
+              { type: 'subagent/descriptor', data: { agentPreset: 'minimal' } },
+            ],
+          },
+        },
+      }),
+      false,
+    );
   });
 
   test('isCodingSession excludes read-only, unreconstructed, minimal, Whale assistant/task, Bots, and guest-readonly', () => {
@@ -191,15 +289,38 @@ describe('vendor/dsh-engineering-policy plugin & scoping matrix', () => {
       }),
       false,
     );
-    assert.equal(
-      isCodingSession(hostCtx, {
-        agent: {
-          ctx: makeAgentCtx('standard', undefined),
-          session: { header: { cwd: '/home/user/data/whale/main' } },
-        },
-      }),
-      false,
-    );
+    // P3-2: legacy whale home is anchored to `$DSH_HOME/data/whale`; ordinary repos under `.../data/whale` are NOT excluded.
+    const prevDshHome = process.env.DSH_HOME;
+    const fakeDshHome = path.resolve('/tmp/fake-dsh-home');
+    try {
+      process.env.DSH_HOME = fakeDshHome;
+      assert.equal(isUnderLegacyWhaleHome(path.join(fakeDshHome, 'data', 'whale', 'main'), fakeDshHome), true);
+      assert.equal(isUnderLegacyWhaleHome(path.join(fakeDshHome, 'data', 'whale'), fakeDshHome), true);
+      assert.equal(isUnderLegacyWhaleHome(path.resolve('/projects/acme/data/whale/app'), fakeDshHome), false);
+      assert.equal(isUnderLegacyWhaleHome(path.resolve('/projects/acme/data/whale/app'), ''), false);
+
+      assert.equal(
+        isCodingSession(hostCtx, {
+          agent: {
+            ctx: makeAgentCtx('standard', undefined),
+            session: { header: { cwd: path.join(fakeDshHome, 'data', 'whale', 'main') } },
+          },
+        }),
+        false,
+      );
+      assert.equal(
+        isCodingSession(hostCtx, {
+          agent: {
+            ctx: makeAgentCtx('standard', undefined),
+            session: { header: { cwd: path.resolve('/projects/acme/data/whale/app') } },
+          },
+        }),
+        true,
+      );
+    } finally {
+      if (prevDshHome === undefined) delete process.env.DSH_HOME;
+      else process.env.DSH_HOME = prevDshHome;
+    }
     // Bots via `dsh-bots:*` presentation owner
     for (const owner of ['dsh-bots:home', 'dsh-bots:chat', 'dsh-bots:group-member', 'dsh-bots:work', 'dsh-bots:automation']) {
       assert.equal(

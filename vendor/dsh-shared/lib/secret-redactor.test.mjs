@@ -290,4 +290,263 @@ describe('dsh-shared secret-redactor (ESM + CJS)', () => {
       cjs.unregisterActiveSecret(id);
     }
   });
+
+  test('P0-5: ReDoS-hardened regexes finish 60 KB pathological inputs in < 50ms across all profiles', () => {
+    const redactor = createSecretRedactor();
+    const pathological = [
+      'a.'.repeat(30_000),
+      `${'a'.repeat(60_000)}:${'b'.repeat(60_000)}`,
+      `password="${'x'.repeat(60_000)}`,
+      `https://${'u'.repeat(60_000)}`,
+      `-----BEGIN ${'A '.repeat(30_000)}`,
+    ];
+    for (const profile of /** @type {const} */ (['tool-output', 'memory', 'audit'])) {
+      for (const input of pathological) {
+        const t0 = performance.now();
+        const res = redactor.redactText(input, { profile });
+        const elapsedMs = performance.now() - t0;
+        assert.equal(res.ok, true);
+        assert.ok(elapsedMs < 50, `ReDoS regression (${profile}, len=${input.length}): ${elapsedMs.toFixed(1)}ms`);
+      }
+    }
+  });
+
+  test('P1-1 & P1-2: URL Basic Auth edge cases, bare URL false-positive gates, quoted/prefix-bypass assignments', () => {
+    const redactor = createSecretRedactor();
+
+    // P1-2: empty-user protocol URLs and newly covered schemes are redacted in tool-output.
+    for (const url of [
+      'redis://:pass1234@127.0.0.1:6379/0',
+      'rediss://:superpass@cache.internal:6380',
+      'amqps://guest:secretpass@mq.internal:5671/vhost',
+      'sftp://deploy:mysecret@files.example.com',
+    ]) {
+      const res = redactor.redactText(url, { profile: 'tool-output' });
+      assert.equal(res.ok, true);
+      assert.equal(res.redacted, true, `expected protocol URL redacted: ${url}`);
+      assert.ok(res.text.includes(`${REDACTED_MARKER}@`), `expected marker@ in ${res.text}`);
+      // Idempotency
+      const twice = redactor.redactText(res.text, { profile: 'tool-output' });
+      assert.equal(twice.redacted, false);
+      assert.equal(twice.text, res.text);
+    }
+
+    // P1-2: query/fragment emails in URLs must NOT be falsely redacted in any profile.
+    for (const safeUrl of [
+      'https://localhost:3000?email=alice@example.com',
+      'https://localhost:3000/invite#user=bob@example.com',
+      'https://example.com:8443/path/alice@example.com',
+    ]) {
+      for (const profile of /** @type {const} */ (['tool-output', 'memory', 'audit'])) {
+        const res = redactor.redactText(safeUrl, { profile });
+        assert.equal(res.ok, true);
+        assert.equal(res.redacted, false, `must not false-positive (${profile}): ${safeUrl}`);
+        assert.equal(res.text, safeUrl);
+      }
+    }
+
+    // P1-2: bare user:pass@host in memory/audit catches IPv4 & localhost while sparing package specs & emails.
+    for (const cred of ['bob:pass9876@127.0.0.1:6379', 'admin:secret123@localhost:5432']) {
+      const res = redactor.redactText(cred, { profile: 'memory' });
+      assert.equal(res.redacted, true, `expected bare cred redacted: ${cred}`);
+      assert.ok(res.text.includes(`${REDACTED_MARKER}@`));
+    }
+    for (const benign of [
+      'npm:lodash-es@4.17.21',
+      'pnpm:react@19.0.0',
+      'mailto:alice@example.com',
+      'email:alice.smith@example.com',
+      'docker:nginx@sha256:abcdef0123456789',
+      'foo:barbaz@1.2.3-beta.1',
+    ]) {
+      const res = redactor.redactText(benign, { profile: 'audit' });
+      assert.equal(res.redacted, false, `bare URL rule must not corrupt: ${benign}`);
+      assert.equal(res.text, benign);
+    }
+
+    // P1-1: quoted multi-word secrets, escaped quotes, prefix bypass, and short benign quotes.
+    const quoted = redactor.redactText('password="my super secret phrase"', { profile: 'memory' });
+    assert.equal(quoted.text, `password="${REDACTED_MARKER}"`);
+    assert.equal(redactor.redactText(quoted.text, { profile: 'memory' }).redacted, false);
+
+    const escaped = redactor.redactText('password="my \\"escaped\\" secret"', { profile: 'audit' });
+    assert.equal(escaped.text, `password="${REDACTED_MARKER}"`);
+
+    const singleQuoted = redactor.redactText("token='single quoted secret value'", { profile: 'memory' });
+    assert.equal(singleQuoted.text, `token='${REDACTED_MARKER}'`);
+
+    const bypassUnquoted = redactor.redactText('password=[REDACTED]RealSecret123', { profile: 'audit' });
+    assert.equal(bypassUnquoted.redacted, true);
+    assert.equal(bypassUnquoted.text, `password=${REDACTED_MARKER}`);
+    assert.equal(redactor.redactText(bypassUnquoted.text, { profile: 'audit' }).redacted, false);
+
+    const bypassQuoted = redactor.redactText('password="[REDACTED]RealSecret"', { profile: 'audit' });
+    assert.equal(bypassQuoted.redacted, true);
+    assert.equal(bypassQuoted.text, `password="${REDACTED_MARKER}"`);
+
+    for (const shortVal of ['password=""', 'password="none"', 'password="false"', 'password="   "']) {
+      const res = redactor.redactText(shortVal, { profile: 'audit' });
+      assert.equal(res.redacted, false, `short benign value must stay intact: ${shortVal}`);
+      assert.equal(res.text, shortVal);
+    }
+  });
+
+  test('P0-3: streaming redactor enforces sticky PEM on prefix error, holds long JWTs, and swallows oversized secrets', () => {
+    // Sticky PEM when prefix redaction fails
+    const broken = createSecretRedactor({ extraPatterns: [/** @type {any} */ ('broken')] });
+    const stickyStream = broken.createStreamRedactor({ profile: 'tool-output' });
+    const r1 = stickyStream.push('prefix-fails\n-----BEGIN RSA PRIVATE KEY-----\nSECRET_LINE_ONE\n');
+    assert.equal(r1.ok, false);
+    assert.equal(r1.text, REDACTION_FAILURE_TEXT);
+    const r2 = stickyStream.push('SECRET_LINE_TWO_MUST_NOT_LEAK\n-----END RSA PRIVATE KEY-----\nafter');
+    assert.equal(r2.text.includes('SECRET_LINE_TWO'), false);
+    const r3 = stickyStream.flush();
+    assert.equal(r3.text.includes('SECRET_LINE_TWO'), false);
+
+    // 1200-char JWT split across 50-char chunks
+    const redactor = createSecretRedactor();
+    const longJwt = `eyJ${'a'.repeat(400)}.${'b'.repeat(400)}.${'c'.repeat(400)}`;
+    const doc = `hdr Authorization: Bearer ${longJwt} done`;
+    const jwtStream = redactor.createStreamRedactor({ lookbehindChars: 96, profile: 'tool-output' });
+    let jwtOut = '';
+    for (let i = 0; i < doc.length; i += 50) {
+      jwtOut += jwtStream.push(doc.slice(i, i + 50)).text;
+    }
+    jwtOut += jwtStream.flush().text;
+    assert.equal(jwtOut, `hdr Authorization: ${REDACTED_MARKER} done`);
+
+    // Oversized secret > 16 KiB emits single marker and swallows tail until whitespace with zero leak
+    const hugeSecret = `eyJ${'A'.repeat(20_000)}.${'B'.repeat(2_000)}.${'C'.repeat(2_000)}`;
+    const hugeDoc = `start ${hugeSecret} tail-ok`;
+    const hugeStream = redactor.createStreamRedactor({ profile: 'tool-output' });
+    let hugeOut = '';
+    for (let i = 0; i < hugeDoc.length; i += 4096) {
+      hugeOut += hugeStream.push(hugeDoc.slice(i, i + 4096)).text;
+    }
+    hugeOut += hugeStream.flush().text;
+    assert.equal(hugeOut, `start ${REDACTED_MARKER} tail-ok`);
+    assert.equal(hugeOut.includes('AAAA'), false);
+    assert.equal(hugeOut.includes('CCCC'), false);
+  });
+
+  test('P1-5 & P3-1: redactValueWithStatus covers DAG/cycles/budget, built-ins, class instances, and nested failures', () => {
+    const redactor = createSecretRedactor();
+    const secret = 'sk-proj-abcdef1234567890';
+
+    // Shared DAG reference is NOT falsely marked [CIRCULAR]; true cycle IS marked [CIRCULAR].
+    const shared = { info: `token=${secret}` };
+    const dag = { a: shared, b: shared };
+    const dagRes = redactor.redactValueWithStatus(dag);
+    assert.equal(dagRes.ok, true);
+    assert.equal(dagRes.hadFailure, false);
+    assert.equal(dagRes.redacted, true);
+    assert.deepEqual(dagRes.value, { a: { info: `token=${REDACTED_MARKER}` }, b: { info: `token=${REDACTED_MARKER}` } });
+
+    const cyc = { name: 'root' };
+    cyc.self = cyc;
+    const cycRes = redactor.redactValueWithStatus(cyc);
+    assert.equal(cycRes.ok, true);
+    assert.equal(/** @type {any} */ (cycRes.value).self, '[CIRCULAR]');
+
+    // Diamond DAG of depth 30 completes instantaneously via memoization.
+    let node = { leaf: secret };
+    for (let i = 0; i < 30; i += 1) node = { left: node, right: node };
+    const t0 = performance.now();
+    const diamondRes = redactor.redactValueWithStatus(node);
+    assert.equal(diamondRes.ok, true);
+    assert.ok(performance.now() - t0 < 50);
+
+    // Node budget cap fails closed.
+    const bigArr = Array.from({ length: 20 }, () => ({ x: 1 }));
+    const budgetRes = redactor.redactValueWithStatus(bigArr, { maxNodes: 5 });
+    assert.equal(budgetRes.ok, false);
+    assert.equal(budgetRes.hadFailure, true);
+    assert.equal(budgetRes.errorCode, 'REDACTION_NODE_BUDGET_EXCEEDED');
+
+    // Built-in objects: Error, AggregateError, URL, URLSearchParams, Date, RegExp, Map, Set, Buffer/Uint8Array
+    const causeErr = new Error(`cause ${secret}`);
+    const err = new Error(`boom ${secret}`, { cause: causeErr });
+    const agg = new AggregateError([err], `agg ${secret}`);
+    const errRes = redactor.redactValueWithStatus(agg);
+    assert.equal(errRes.ok, true);
+    assert.equal(JSON.stringify(errRes.value).includes(secret), false);
+    assert.ok(JSON.stringify(errRes.value).includes(REDACTED_MARKER));
+
+    const urlRes = redactor.redactValueWithStatus(new URL('https://alice:topsecret@db.internal/x'));
+    assert.equal(urlRes.value, `https://${REDACTED_MARKER}@db.internal/x`);
+
+    const paramsRes = redactor.redactValueWithStatus(
+      new URLSearchParams({ token: 'my-secret-value', page: '2' }),
+      { profile: 'audit' },
+    );
+    assert.equal(String(paramsRes.value).includes('my-secret-value'), false);
+    assert.ok(String(paramsRes.value).includes('page=2'));
+
+    const d = new Date('2026-01-02T03:04:05.000Z');
+    const dateRes = redactor.redactValueWithStatus({ d });
+    assert.ok(/** @type {any} */ (dateRes.value).d instanceof Date);
+    assert.equal(/** @type {any} */ (dateRes.value).d.toISOString(), d.toISOString());
+
+    const cleanRe = /hello/i;
+    const dirtyRe = new RegExp(secret);
+    assert.equal(redactor.redactValueWithStatus(cleanRe).value, cleanRe);
+    assert.equal(String(redactor.redactValueWithStatus(dirtyRe).value).includes(secret), false);
+
+    const m = new Map([['password', 'secret-val'], ['note', `see ${secret}`]]);
+    const mRes = redactor.redactValueWithStatus(m, { profile: 'audit', marker: '***' });
+    assert.ok(mRes.value instanceof Map);
+    assert.equal(mRes.value.get('password'), '***');
+    assert.equal(mRes.value.get('note'), 'see ***');
+
+    const s = new Set([`val=${secret}`, 'clean']);
+    const sRes = redactor.redactValueWithStatus(s);
+    assert.ok(sRes.value instanceof Set);
+    assert.equal(sRes.value.has(`val=${REDACTED_MARKER}`), true);
+    assert.equal(sRes.value.has('clean'), true);
+
+    // Binary buffers: benign PNG stays untouched, secret-bearing buffer is redacted
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const pngRes = redactor.redactValueWithStatus(pngBytes);
+    assert.equal(pngRes.value, pngBytes);
+    const secretBuf = Buffer.from(`key=${secret}`, 'utf8');
+    const secretBufRes = redactor.redactValueWithStatus(secretBuf);
+    assert.ok(Buffer.isBuffer(secretBufRes.value));
+    assert.equal(secretBufRes.value.toString('utf8'), `key=${REDACTED_MARKER}`);
+
+    // Sensitive key rules spare numeric/boolean metadata and redact non-empty Buffer/string with options.marker
+    const metaObj = redactor.redactValueWithStatus(
+      { maxTokens: 4096, hasPassword: false, apiKey: Buffer.from('raw-bytes'), secret: 'abc' },
+      { profile: 'audit', marker: '<MASK>' },
+    );
+    assert.deepEqual(metaObj.value, { maxTokens: 4096, hasPassword: false, apiKey: '<MASK>', secret: '<MASK>' });
+
+    // Unknown class instances: clean preserved, dirty sanitized to plain object
+    class CustomImage {
+      constructor(label) {
+        this.label = label;
+      }
+    }
+    const cleanImg = new CustomImage('ok.png');
+    const cleanImgRes = redactor.redactValueWithStatus(cleanImg);
+    assert.equal(cleanImgRes.value, cleanImg);
+    assert.ok(cleanImgRes.value instanceof CustomImage);
+
+    const dirtyImg = new CustomImage(`img ${secret}`);
+    const dirtyImgRes = redactor.redactValueWithStatus(dirtyImg);
+    assert.equal(dirtyImgRes.value instanceof CustomImage, false);
+    assert.deepEqual(dirtyImgRes.value, { label: `img ${REDACTED_MARKER}` });
+
+    // Nested throwing getter propagates hadFailure = true and ok = false
+    const nestedHostile = { okField: 'fine', inner: {} };
+    Object.defineProperty(nestedHostile.inner, 'boom', {
+      enumerable: true,
+      get() {
+        throw new Error('boom');
+      },
+    });
+    const hostileRes = redactor.redactValueWithStatus(nestedHostile);
+    assert.equal(hostileRes.ok, false);
+    assert.equal(hostileRes.hadFailure, true);
+    assert.equal(/** @type {any} */ (hostileRes.value).inner.boom, REDACTION_FAILURE_TEXT);
+  });
 });

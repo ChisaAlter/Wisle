@@ -7,6 +7,7 @@
  * - Exact text size (LF, no trailing newline): 3,142 UTF-8 bytes / 472 English words.
  */
 import crypto from 'node:crypto';
+import path from 'node:path';
 
 export const ENGINEERING_POLICY_SECTION_NAME = 'wisle:engineering-policy';
 export const ENGINEERING_POLICY_ORDER = 10250;
@@ -60,6 +61,7 @@ const EXCLUDED_ORIGINS = new Set([
 
 const EXCLUDED_PRESENTATION_OWNERS = new Set([
   'dsh-project',
+  'project',
   'dsh-whale:assistant',
   'dsh-whale:task',
 ]);
@@ -72,11 +74,36 @@ const EXCLUDED_EVENT_TYPES = new Set([
   'bot/guest-readonly',
 ]);
 
-const LEGACY_WHALE_HOME_RE = /(?:^|[\\/])data[\\/]whale(?:[\\/]|$)/i;
+/**
+ * Normalize a filesystem path for containment comparison (case-insensitive on Windows).
+ * @param {string} rawPath
+ * @returns {string}
+ */
+function normalizeFsPath(rawPath) {
+  const resolved = path.resolve(rawPath);
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+/**
+ * Return true only when `cwd` is strictly under `<dshHome>/data/whale` (anchored to `$DSH_HOME`).
+ * Ordinary repositories whose paths happen to contain `/data/whale` are NOT excluded.
+ * @param {string} cwd
+ * @param {string | undefined} [dshHome]
+ * @returns {boolean}
+ */
+export function isUnderLegacyWhaleHome(cwd, dshHome = process.env.DSH_HOME) {
+  if (typeof cwd !== 'string' || !cwd.trim()) return false;
+  if (typeof dshHome !== 'string' || !dshHome.trim()) return false;
+  const legacyRoot = normalizeFsPath(path.join(dshHome.trim(), 'data', 'whale'));
+  const target = normalizeFsPath(cwd.trim());
+  const rel = path.relative(legacyRoot, target);
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+}
 
 /**
  * Resolve the effective `presentation.owner` from session header and any
- * subsequent `session/presentation` events (latest event wins).
+ * subsequent `session/presentation` events (latest event is authoritative,
+ * including explicit `null` clearing).
  * @param {any} session
  * @param {unknown[] | null} events
  * @returns {string}
@@ -89,11 +116,12 @@ function resolvePresentationOwner(session, events) {
     for (let i = events.length - 1; i >= 0; i -= 1) {
       const evt = /** @type {any} */ (events[i]);
       if (evt?.type !== 'session/presentation') continue;
-      const eventOwner = typeof evt.data?.owner === 'string'
-        ? evt.data.owner.trim()
-        : (typeof evt.data?.presentation?.owner === 'string' ? evt.data.presentation.owner.trim() : '');
-      if (eventOwner) return eventOwner;
-      break;
+      if (evt.data === null || evt.data?.presentation === null) return '';
+      if (typeof evt.data?.owner === 'string') return evt.data.owner.trim();
+      if (evt.data?.owner === null) return '';
+      if (typeof evt.data?.presentation?.owner === 'string') return evt.data.presentation.owner.trim();
+      if (evt.data?.presentation?.owner === null) return '';
+      return '';
     }
   }
   return headerOwner;
@@ -101,7 +129,7 @@ function resolvePresentationOwner(session, events) {
 
 /**
  * Check whether a presentation owner belongs to a non-coding role
- * (e.g. historical `dsh-project` Coordinator, Whale assistant/readonly task, or Bots).
+ * (e.g. historical `dsh-project`/`project` Coordinator, Whale assistant/readonly task, or Bots).
  * Note: `dsh-whale:todo` (`workspace-task`) stays eligible as a coding session.
  * @param {string} owner
  * @returns {boolean}
@@ -127,32 +155,59 @@ function hasExcludedHeaderMarker(header) {
   if (header.guestReadonly === true || header.taintedGuest === true) return true;
 
   const cwd = typeof header.cwd === 'string' ? header.cwd : '';
-  return Boolean(cwd && LEGACY_WHALE_HOME_RE.test(cwd));
+  return isUnderLegacyWhaleHome(cwd);
 }
 
 /**
- * Check session events for non-coding durable role markers.
+ * Resolve the index where this session's own (non-fork-inherited) events begin.
+ * @param {any} session
+ * @param {unknown[]} events
+ * @returns {number}
+ */
+function resolveOwnEventStart(session, events) {
+  const inherited = session?.inheritedEventCount;
+  if (typeof inherited === 'number' && Number.isSafeInteger(inherited) && inherited >= 0) {
+    return Math.min(inherited, events.length);
+  }
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const evt = /** @type {any} */ (events[i]);
+    if (evt?.type === 'session/end-seed' && evt?.data?.inherited === true) {
+      return i + 1;
+    }
+  }
+  return 0;
+}
+
+/**
+ * Check this session's own events (excluding fork-inherited prefix) for non-coding
+ * durable role markers. For `subagent/descriptor`, only the latest own descriptor applies.
+ * @param {any} session
  * @param {unknown[] | null} events
  * @returns {boolean}
  */
-function hasExcludedEventMarker(events) {
-  if (!Array.isArray(events)) return false;
-  for (const rawEvt of events) {
+function hasExcludedEventMarker(session, events) {
+  if (!Array.isArray(events) || events.length === 0) return false;
+  const ownStart = resolveOwnEventStart(session, events);
+  const ownEvents = events.slice(ownStart);
+  /** @type {string | null} */
+  let latestDescPreset = null;
+  for (const rawEvt of ownEvents) {
     const evt = /** @type {any} */ (rawEvt);
     if (!evt || typeof evt !== 'object') continue;
     if (typeof evt.type === 'string' && EXCLUDED_EVENT_TYPES.has(evt.type)) return true;
     if (evt.type === 'subagent/descriptor' && evt.data && typeof evt.data === 'object') {
       const descPreset = typeof evt.data.agentPreset === 'string' ? evt.data.agentPreset.trim().toLowerCase() : '';
-      if (descPreset && !CODING_PRESETS.has(descPreset)) return true;
+      latestDescPreset = descPreset;
     }
   }
+  if (latestDescPreset && !CODING_PRESETS.has(latestDescPreset)) return true;
   return false;
 }
 
 /**
  * Check whether a session carries non-coding durable role markers
  * (e.g. historical `dsh-project` Coordinator `header.presentation.owner === 'dsh-project'`,
- * legacy `data/whale` home, Whale assistant/task, Bot, or guest-readonly).
+ * legacy `$DSH_HOME/data/whale` home, Whale assistant/task, Bot, or guest-readonly).
  * @param {any} session
  * @returns {boolean}
  */
@@ -164,7 +219,7 @@ function hasExcludedDurableRole(session) {
 
   const events = typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : null;
   if (isExcludedPresentationOwner(resolvePresentationOwner(session, events))) return true;
-  return hasExcludedEventMarker(events);
+  return hasExcludedEventMarker(session, events);
 }
 
 /**

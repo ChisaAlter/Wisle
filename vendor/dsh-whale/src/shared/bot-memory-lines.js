@@ -2,7 +2,7 @@
 // provenance tagging, anti-forgery sanitization, unauthorized-delete restoration,
 // and secret redaction for 90-day undo history.
 
-import { createSecretRedactor } from 'dsh-shared/secret-redactor';
+import { createSecretRedactor, defaultSecretRedactor } from 'dsh-shared/secret-redactor';
 import { parseMemoryLineKind } from './bot-memory-line-kinds.js';
 
 export * from './bot-memory-line-kinds.js';
@@ -36,7 +36,7 @@ const STARTER_GUIDANCE_PATTERNS = [
   /^_?\s*(?:跨对话保留的笔记|每行一条带日期的事实|这里记录长期记忆|在这里记录长期记忆|长期记忆笔记)[。.!]?\s*_?$/u,
 ];
 
-const memoryRedactor = createSecretRedactor({ profile: 'memory' });
+const memoryRedactor = createSecretRedactor({ pool: defaultSecretRedactor.pool, profile: 'memory' });
 
 function splitLines(text) {
   const safe = typeof text === 'string' ? text : '';

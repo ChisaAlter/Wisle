@@ -88,41 +88,27 @@ function ensureDesktopEngineeringPolicy(options = {}) {
 }
 
 /**
- * Wrap `dsh.start` once so every Harness start (full and `--skip-user-plugins`)
- * attaches the zero-fork `dsh-engineering-policy` overlay without duplicates.
- *
- * @param {any} dsh
- * @param {() => { ok?: boolean, overlayFile?: string, error?: string }} [ensureOverlay]
- * @returns {any}
+ * Prepare `dsh-engineering-policy` as an optional built-in during `HarnessController.performStartOnce`.
+ * @param {any} controller
+ * @param {() => void} checkCurrent
+ * @param {string[]} patchFiles
  */
-function attachDesktopEngineeringPolicyOverlay(dsh, ensureOverlay = ensureDesktopEngineeringPolicy) {
-  if (!dsh || typeof dsh.start !== 'function') return dsh;
-  if (dsh.start._wisleEngineeringPolicyAttached === true) return dsh;
-  const origStart = dsh.start.bind(dsh);
-  /** @param {any} [startOptions] */
-  const wrappedStart = async (startOptions = {}) => {
-    const basePatches = Array.isArray(startOptions?.patchFiles) ? startOptions.patchFiles : [];
-    const patchFiles = [...basePatches];
-    try {
-      const result = ensureOverlay();
-      if (result?.ok && result.overlayFile && !patchFiles.includes(result.overlayFile)) {
-        patchFiles.push(result.overlayFile);
-      } else if (result && result.ok === false) {
-        dsh.log?.(`桌面工程规范插件未接入：${result.error || 'unknown'}`, 'app');
-      }
-    } catch (error) {
-      dsh.log?.(`桌面工程规范插件准备失败：${error instanceof Error ? error.message : String(error)}`, 'app');
-    }
-    return origStart({ ...startOptions, patchFiles });
-  };
-  wrappedStart._wisleEngineeringPolicyAttached = true;
-  dsh.start = wrappedStart;
-  return dsh;
+async function prepareEngineeringPolicyForStart(controller, checkCurrent, patchFiles) {
+  const result = await controller.prepareOptionalBuiltin(
+    '桌面工程规范（dsh-engineering-policy）',
+    () => controller.ensureEngineeringPolicyPlugin(),
+    checkCurrent,
+  );
+  if (result?.overlayFile) patchFiles.push(result.overlayFile);
+  if (result && result.ok && result.overlayFile) {
+    controller.dsh.log(result.added ? '已接入桌面工程规范' : '桌面工程规范已就绪', 'app');
+  }
+  return result;
 }
 
 module.exports = {
   ENGINEERING_POLICY_PACKAGE,
   ENGINEERING_POLICY_INSERT_ID,
   ensureDesktopEngineeringPolicy,
-  attachDesktopEngineeringPolicyOverlay,
+  prepareEngineeringPolicyForStart,
 };

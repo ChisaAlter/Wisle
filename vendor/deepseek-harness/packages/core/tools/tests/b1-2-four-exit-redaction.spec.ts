@@ -62,11 +62,11 @@ describe('B1-2 4-exit secret redaction (tool-output, spill, session-log, PTC)', 
 
     try {
       const seenPostExecute: string[] = []
-      ctx.on('tools/post-execute', (_exec, result) => {
+      ctx.on('tools/post-execute', async (_exec, result, next) => {
         for (const block of result.content) {
           if (block.type === 'text') seenPostExecute.push(block.text)
         }
-        return undefined
+        return next()
       })
 
       ctx.tools.register(defineTool({
@@ -77,7 +77,7 @@ describe('B1-2 4-exit secret redaction (tool-output, spill, session-log, PTC)', 
           schema: { type: 'object', additionalProperties: false, properties: { text: { type: 'string', required: true } } },
           render: (_args: Record<string, never>, value: { text: string }) => [{ type: 'text', text: value.text }],
         },
-        execute: () => ({ text: `leaked=${canary}` }),
+        execute: async () => ({ text: `leaked=${canary}` }),
       }))
 
       ctx.tools.register(defineTool({
@@ -155,8 +155,101 @@ describe('B1-2 4-exit secret redaction (tool-output, spill, session-log, PTC)', 
       expect(brokenReasonRes.isError && brokenReasonRes.error.info?.reason).not.toContain(canary)
       expect(REDACTION_FAILURE_TEXT).toContain('REDACTION_ERROR')
     } finally {
-      unregisterActiveSecret(secretId)
+      if (secretId !== null) unregisterActiveSecret(secretId)
       await ctx.fiber.dispose()
+    }
+  })
+
+  it('P1-4 & P3-1: sanitizes all 6 durable session event types, propagates nested failures, and scopes sanitizer lifecycle', async () => {
+    const canary = 'wisle_session_log_canary_2026!'
+    const secretId = registerActiveSecret('session-log-canary', canary)
+    const ctxA = new Context()
+    const ctxB = new Context()
+    await ctxA.plugin(SystemPrompt)
+    await ctxA.plugin(SessionProjectionRegistry)
+    await ctxA.plugin(ToolsService)
+    await ctxB.plugin(SystemPrompt)
+    await ctxB.plugin(SessionProjectionRegistry)
+    await ctxB.plugin(ToolsService)
+
+    try {
+      const sanitizerA = SessionModule.getSessionAppendSanitizer(ctxA[Context.root])
+      expect(typeof sanitizerA).toBe('function')
+
+      // 1. tool/call arguments redacted
+      const callEv = sanitizerA!('tool/call', {
+        turn: 1,
+        step: 1,
+        callId: ToolCallId('c-call'),
+        name: 'bash',
+        arguments: JSON.stringify({ cmd: `curl -H "Authorization: Bearer ${canary}"` }),
+      }) as { arguments: string }
+      expect(callEv.arguments).not.toContain(canary)
+      expect(callEv.arguments).toContain(REDACTED_MARKER)
+
+      // 2. turn/end error & hook-abort reason redacted
+      const turnErr = sanitizerA!('turn/end', {
+        turn: 1,
+        reason: { kind: 'error', error: { message: `failed ${canary}`, code: 'UNKNOWN', detail: `sk-proj-abcdef1234567890` } },
+      }) as { reason: { kind: string; error: { message: string; detail?: string } } }
+      expect(turnErr.reason.error.message).not.toContain(canary)
+      expect(turnErr.reason.error.detail).not.toContain('sk-proj-abcdef1234567890')
+
+      const turnAbort = sanitizerA!('turn/end', {
+        turn: 1,
+        reason: { kind: 'aborted', reason: { kind: 'hook', reason: `blocked ${canary}` } },
+      }) as { reason: { reason: { reason: string } } }
+      expect(turnAbort.reason.reason.reason).not.toContain(canary)
+      expect(turnAbort.reason.reason.reason).toContain(REDACTED_MARKER)
+
+      // 3. tool/ptc-dispatch-start redacted
+      const ptcStart = sanitizerA!('tool/ptc-dispatch-start', {
+        rootCallId: ToolCallId('r1'),
+        parentCallId: ToolCallId('p1'),
+        subCallId: ToolCallId('s1'),
+        name: 'fetch',
+        arguments: { token: canary },
+      }) as { arguments: { token: string } }
+      expect(ptcStart.arguments.token).not.toContain(canary)
+
+      // 4. Nested throwing getter fails closed in safeOutputPublish (P3-1) AND tool/result sanitizer never throws
+      const hostile: Record<string, unknown> = { ok: 'yes', nested: {} }
+      Object.defineProperty(hostile['nested'], 'boom', {
+        enumerable: true,
+        get() { throw new Error('getter boom') },
+      })
+      const pubFail = safeOutputPublish('session-log', hostile)
+      expect(pubFail.ok).toBe(false)
+
+      const safeFallback = sanitizerA!('tool/result', {
+        turn: 1,
+        step: 1,
+        message: { role: 'tool', toolCallId: ToolCallId('c-bad'), content: [{ type: 'text', text: canary }], isError: false },
+        meta: hostile,
+      }) as { message: { isError: boolean; content: Array<{ text: string }> }; error?: { code: string }; meta?: unknown }
+      expect(safeFallback.message.isError).toBe(true)
+      expect(safeFallback.message.content[0]?.text).toBe(REDACTION_FAILURE_TEXT)
+      expect(safeFallback.error?.code).toBe('REDACTION_ENGINE_FAILURE')
+      expect(safeFallback.meta).toBeUndefined()
+
+      // 5. redactToolResult redacts all fields on error.info (not just reason)
+      const fullInfoRes = redactToolResult({
+        isError: true,
+        content: [{ type: 'text', text: 'err' }],
+        error: {
+          message: 'err',
+          info: { name: `Err ${canary}`, code: 'E_TEST', reason: 'ok' },
+        },
+      })
+      expect(fullInfoRes.isError && fullInfoRes.error.info?.name).not.toContain(canary)
+
+      // 6. Disposing ctxA leaves ctxB's scoped sanitizer intact
+      await ctxA.fiber.dispose()
+      expect(SessionModule.getSessionAppendSanitizer(ctxB[Context.root])).toBeDefined()
+    } finally {
+      if (secretId !== null) unregisterActiveSecret(secretId)
+      await ctxA.fiber.dispose()
+      await ctxB.fiber.dispose()
     }
   })
 })

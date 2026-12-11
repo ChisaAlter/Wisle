@@ -10,7 +10,7 @@ const { effectOf, NEVER_ALWAYS_LEVELS, TOOLS } = require('../shared/model-tool-e
 const { constantTimeEqual, readBodyLimited } = require('../shared/secret');
 const { tryGetDesktopDshHome } = require('../shared/dsh-home');
 const { handleDesktopCloudCredentials, handleDesktopCloudStatus } = require('./cloud/desktop-cloud-control');
-const { REDACTED_MARKER, SECRET_KEY_NAME_RE, redactText } = require('../shared/secret-redactor');
+const { REDACTED_MARKER, redactValue } = require('../shared/secret-redactor');
 
 const SENSITIVE_CONFIG_KEYS = new Set(TOOLS.whale_desktop_config?.keys ?? []);
 
@@ -18,46 +18,27 @@ const RESTART_DELAY_MS = 500;
 const MAX_BODY_BYTES = 64 * 1024;
 const AUDIT_TEXT_LIMIT = 1000;
 const AUDIT_REDACTED = REDACTED_MARKER;
+const AUDIT_REDACTION_FAILURE = '[REDACTION_ERROR: output withheld for safety]';
 
 /**
- * Redact credential-like strings before persisting confirmation audit records
- * using canonical `secret-redactor` (`profile: 'audit'`).
- * @param {string} raw
- * @returns {string}
- */
-function redactAuditString(raw) {
-  try {
-    const res = redactText(raw, { profile: 'audit' });
-    return typeof res?.text === 'string' ? res.text : AUDIT_REDACTED;
-  } catch {
-    return AUDIT_REDACTED;
-  }
-}
-
-/**
- * Recursively redact secrets from strings, arrays and plain objects.
+ * Recursively redact secrets from strings, arrays, plain objects, and built-ins
+ * via canonical `secret-redactor` (`profile: 'audit'`), failing closed on error.
  * @param {unknown} value
- * @param {number} [depth]
  * @returns {unknown}
  */
-function redactAuditSecrets(value, depth = 0) {
-  if (depth > 6 || value === null || value === undefined) return value;
-  if (typeof value === 'string') return redactAuditString(value).slice(0, AUDIT_TEXT_LIMIT);
-  if (typeof value === 'number' || typeof value === 'boolean') return value;
-  if (Array.isArray(value)) {
-    return value.slice(0, 50).map((item) => redactAuditSecrets(item, depth + 1));
+function redactAuditSecrets(value) {
+  if (value === null || value === undefined) return value;
+  try {
+    return redactValue(value, /** @type {any} */ ({
+      profile: 'audit',
+      marker: AUDIT_REDACTED,
+      maxDepth: 6,
+      maxArrayLength: 50,
+      maxStringLength: AUDIT_TEXT_LIMIT,
+    }));
+  } catch {
+    return AUDIT_REDACTION_FAILURE;
   }
-  if (typeof value === 'object') {
-    /** @type {Record<string, unknown>} */
-    const out = {};
-    for (const [key, entry] of Object.entries(value)) {
-      out[key] = SECRET_KEY_NAME_RE.test(key)
-        ? AUDIT_REDACTED
-        : redactAuditSecrets(entry, depth + 1);
-    }
-    return out;
-  }
-  return redactAuditString(String(value)).slice(0, AUDIT_TEXT_LIMIT);
 }
 
 let activeAuditLogPath = '';

@@ -28,11 +28,13 @@ import type { ToolHistory } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed } from './fork.ts'
 import { SessionForkError } from './fork-error.ts'
 import { buildSessionHeader } from './validation.ts'
+import { REDACTION_FAILURE_TEXT } from './redaction-core.ts'
 
 export { buildForkSeed } from './fork.ts'
 export { SessionForkError } from './fork-error.ts'
 export type { SessionForkErrorCode } from './fork-error.ts'
 export * from './types.ts'
+export * from './redaction-core.ts'
 export { SessionPreparation } from './preparation.ts'
 export type { SessionPreparationOptions } from './preparation.ts'
 export type { AssistantMessage, DeveloperMessage, SystemMessage, ToolResultMessage, UserMessage } from '@deepseek-ai/dsh-llm'
@@ -49,24 +51,178 @@ export { buildSessionHeader, needsInheritedSeedMarker, validateSessionLog } from
  */
 export type SessionAppendSanitizer = (type: string, data: unknown) => unknown
 
-let activeAppendSanitizer: SessionAppendSanitizer | undefined
+let globalAppendSanitizer: SessionAppendSanitizer | undefined
+const scopedAppendSanitizers = new WeakMap<object, SessionAppendSanitizer>()
+const fallbackSanitizerStack: Array<{ readonly token: object; readonly sanitizer: SessionAppendSanitizer }> = []
 
-/** Install or clear the synchronous session-append sanitizer (owned by `@deepseek-ai/dsh-tools`). */
-export function setSessionAppendSanitizer(sanitizer: SessionAppendSanitizer | undefined): void {
-  activeAppendSanitizer = sanitizer
+/**
+ * Install or clear the synchronous session-append sanitizer (owned by `@deepseek-ai/dsh-tools`).
+ * Passing `scope` (typically `ctx[Context.root]`) scopes the sanitizer to that host context so
+ * concurrent contexts never overwrite each other; returns an idempotent disposer.
+ */
+export function setSessionAppendSanitizer(
+  sanitizer: SessionAppendSanitizer | undefined,
+  scope?: object,
+): () => void {
+  if (scope !== undefined) {
+    if (sanitizer === undefined) {
+      scopedAppendSanitizers.delete(scope)
+      for (let i = fallbackSanitizerStack.length - 1; i >= 0; i -= 1) {
+        if (fallbackSanitizerStack[i]?.token === scope) fallbackSanitizerStack.splice(i, 1)
+      }
+      return () => {}
+    }
+    const entry = { token: scope, sanitizer }
+    scopedAppendSanitizers.set(scope, sanitizer)
+    for (let i = fallbackSanitizerStack.length - 1; i >= 0; i -= 1) {
+      if (fallbackSanitizerStack[i]?.token === scope) fallbackSanitizerStack.splice(i, 1)
+    }
+    fallbackSanitizerStack.push(entry)
+    let disposed = false
+    return () => {
+      if (disposed) return
+      disposed = true
+      if (scopedAppendSanitizers.get(scope) === sanitizer) {
+        scopedAppendSanitizers.delete(scope)
+      }
+      const idx = fallbackSanitizerStack.indexOf(entry)
+      if (idx !== -1) fallbackSanitizerStack.splice(idx, 1)
+    }
+  }
+  globalAppendSanitizer = sanitizer
+  if (sanitizer === undefined) return () => {}
+  let disposed = false
+  return () => {
+    if (disposed) return
+    disposed = true
+    if (globalAppendSanitizer === sanitizer) {
+      globalAppendSanitizer = undefined
+    }
+  }
 }
 
 /** Read the currently installed synchronous session-append sanitizer, if any. */
-export function getSessionAppendSanitizer(): SessionAppendSanitizer | undefined {
-  return activeAppendSanitizer
+export function getSessionAppendSanitizer(scope?: object): SessionAppendSanitizer | undefined {
+  if (scope !== undefined) {
+    const scoped = scopedAppendSanitizers.get(scope)
+    if (scoped !== undefined) return scoped
+  }
+  if (globalAppendSanitizer !== undefined) return globalAppendSanitizer
+  return fallbackSanitizerStack.at(-1)?.sanitizer
+}
+
+function readSafeField(obj: unknown, key: string): unknown {
+  if (obj === null || typeof obj !== 'object') return undefined
+  try {
+    return (obj as Record<string, unknown>)[key]
+  } catch {
+    return undefined
+  }
+}
+
+function readSafeNumber(obj: unknown, key: string, fallback = 0): number {
+  const val = readSafeField(obj, key)
+  return typeof val === 'number' && Number.isFinite(val) ? val : fallback
+}
+
+function readSafeString(obj: unknown, key: string, fallback = ''): string {
+  const val = readSafeField(obj, key)
+  return typeof val === 'string' ? val : fallback
+}
+
+/**
+ * Deterministic fail-closed fallback payload when an append sanitizer throws,
+ * ensuring `Session.append` never leaks raw plaintext AND never breaks recovery
+ * or `turn/end` bookkeeping.
+ */
+function fallbackSanitizedEventData(type: string, data: unknown): unknown {
+  if (type === 'tool/result') {
+    const msg = readSafeField(data, 'message')
+    const callId = readSafeString(msg, 'toolCallId', '') || 'redaction-fallback'
+    const msgId = readSafeString(msg, 'id', '') || `redaction-fallback:${callId}`
+    return {
+      turn: readSafeNumber(data, 'turn', 0),
+      step: readSafeNumber(data, 'step', 0),
+      message: {
+        role: 'tool',
+        id: msgId,
+        source: { kind: 'tool', callId },
+        toolCallId: callId,
+        content: [{ type: 'text', text: REDACTION_FAILURE_TEXT }],
+        isError: true,
+      },
+      error: {
+        name: 'RedactionError',
+        code: 'REDACTION_ENGINE_FAILURE',
+      },
+    }
+  }
+  if (type === 'tool/call') {
+    return {
+      turn: readSafeNumber(data, 'turn', 0),
+      step: readSafeNumber(data, 'step', 0),
+      callId: readSafeString(data, 'callId', ''),
+      name: readSafeString(data, 'name', ''),
+      arguments: JSON.stringify({ error: REDACTION_FAILURE_TEXT }),
+    }
+  }
+  if (type === 'turn/end') {
+    return {
+      turn: readSafeNumber(data, 'turn', 0),
+      reason: {
+        kind: 'error',
+        error: {
+          message: REDACTION_FAILURE_TEXT,
+          code: 'REDACTION_ENGINE_FAILURE',
+        },
+      },
+    }
+  }
+  if (type === 'tool/ptc-dispatch-start') {
+    return {
+      rootCallId: readSafeString(data, 'rootCallId', ''),
+      parentCallId: readSafeString(data, 'parentCallId', ''),
+      subCallId: readSafeString(data, 'subCallId', ''),
+      name: readSafeString(data, 'name', ''),
+      arguments: { error: REDACTION_FAILURE_TEXT },
+    }
+  }
+  if (type === 'tool/ptc-dispatch') {
+    return {
+      rootCallId: readSafeString(data, 'rootCallId', ''),
+      parentCallId: readSafeString(data, 'parentCallId', ''),
+      subCallId: readSafeString(data, 'subCallId', ''),
+      name: readSafeString(data, 'name', ''),
+      arguments: { error: REDACTION_FAILURE_TEXT },
+      isError: true,
+      content: [{ type: 'text', text: REDACTION_FAILURE_TEXT }],
+      error: {
+        name: 'RedactionError',
+        code: 'REDACTION_ENGINE_FAILURE',
+      },
+    }
+  }
+  if (type === 'hook/result') {
+    return {
+      error: REDACTION_FAILURE_TEXT,
+    }
+  }
+  return { error: REDACTION_FAILURE_TEXT }
 }
 
 function sanitizeEventDataSync<T extends SessionEventType>(
+  session: Session,
   type: T,
   data: SessionEventMap[T] | undefined,
 ): SessionEventMap[T] | undefined {
-  if (activeAppendSanitizer === undefined) return data
-  return activeAppendSanitizer(type, data) as SessionEventMap[T] | undefined
+  const scope = attachments.get(session)?.emitCtx[Context.root]
+  const sanitizer = getSessionAppendSanitizer(scope)
+  if (sanitizer === undefined) return data
+  try {
+    return sanitizer(type, data) as SessionEventMap[T] | undefined
+  } catch {
+    return fallbackSanitizedEventData(type, data) as SessionEventMap[T] | undefined
+  }
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -595,7 +751,7 @@ export class Session {
   ): SessionEvent | readonly SessionEvent[] {
     if (typeof type !== 'string') return this.#appendEvents(type)
     this.publicationEntry()
-    const sanitizedData = sanitizeEventDataSync(type, data)
+    const sanitizedData = sanitizeEventDataSync(this, type, data)
     const snapshot = snapshotAppend(type, sanitizedData, opts[0], `session event "${type}"`)
     // Payload getters can detach the Session while the snapshots are read.
     const entry = this.publicationEntry()
@@ -617,7 +773,7 @@ export class Session {
       const input = inputs.at(index)
       if (input === undefined) throw new Error(`session batch has an empty member at index ${index}`)
       const [type, data, surfaceOpts] = input
-      const sanitizedData = sanitizeEventDataSync(type, data)
+      const sanitizedData = sanitizeEventDataSync(this, type, data)
       return snapshotAppend(type, sanitizedData, surfaceOpts, `session batch member ${index} ("${type}")`)
     })
     // Payload getters may append to or detach the Session.

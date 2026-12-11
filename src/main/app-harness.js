@@ -3,7 +3,6 @@
 const { app } = require('electron');
 const { DshManager, ensureOwnedPort } = require('./dsh');
 const { HarnessController } = require('./harness-controller');
-const { attachDesktopEngineeringPolicyOverlay } = require('./dsh-engineering-policy-desktop');
 const { loadConfig, saveConfig, readConfigSnapshot, configRevision } = require('./config');
 const {
   getMainWindow,
@@ -31,8 +30,6 @@ const {
  * @returns {HarnessController}
  */
 function createAppHarness({ state, dsh, remote, createMainWindow, initializeDesktopAccount }) {
-  attachDesktopEngineeringPolicyOverlay(dsh);
-
   /**
    * Resolve the port from the start's config snapshot. The revision is handed
    * back so `performStartOnce` can prove the port still belongs to the config
@@ -77,6 +74,7 @@ function createAppHarness({ state, dsh, remote, createMainWindow, initializeDesk
     ensureDshProjectPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-project-desktop')).ensureDesktopDshProject(...args),
     projectAvailable: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-project-desktop')).projectAvailable(...args),
     ensureTaskControlPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./task-control-overlay')).ensureDesktopTaskControl(...args),
+    ensureEngineeringPolicyPlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-engineering-policy-desktop')).ensureDesktopEngineeringPolicy(...args),
     ensureDesktopPlatformSession: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./platform-session-overlay')).ensureDesktopPlatformSession(...args),
     ensureDesktopAcpAgents: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-acp-agents-desktop')).ensureDesktopAcpAgents(...args),
     ensureDshWhalePlugin: (/** @type {any[]} */ ...args) => /** @type {any} */ (require('./dsh-whale-desktop')).ensureDesktopDshWhaleAsync(...args),

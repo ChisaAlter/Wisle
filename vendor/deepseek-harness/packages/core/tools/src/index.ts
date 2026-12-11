@@ -12,7 +12,7 @@ import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import { projectToolSchema } from './schema.ts'
 import { assertSupportedJsonSchema } from './json-schema.ts'
 import { RUN_CODE_NAME, ToolActivationError } from './contracts.ts'
-import { safeOutputPublish } from './redaction.ts'
+import { REDACTION_FAILURE_TEXT, safeOutputPublish } from './redaction.ts'
 import type {
   ToolDefinition, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial,
   ResolvedToolSet, ToolActivationContext, ToolRegistrationOptions,
@@ -98,6 +98,149 @@ class GuardLayer {
   isEmpty(): boolean { return this.guards.isEmpty() }
 }
 
+function safeReadProp(obj: unknown, key: string): unknown {
+  if (obj === null || typeof obj !== 'object') return undefined
+  try {
+    return (obj as Record<string, unknown>)[key]
+  } catch {
+    return undefined
+  }
+}
+
+function safeNumberProp(obj: unknown, key: string, fallback = 0): number {
+  const val = safeReadProp(obj, key)
+  return typeof val === 'number' && Number.isFinite(val) ? val : fallback
+}
+
+function safeStringProp(obj: unknown, key: string, fallback = ''): string {
+  const val = safeReadProp(obj, key)
+  return typeof val === 'string' ? val : fallback
+}
+
+function sanitizeSessionLogEvent(eventType: string, data: unknown): unknown {
+  if (eventType === 'tool/call') {
+    const turn = safeNumberProp(data, 'turn', 0)
+    const step = safeNumberProp(data, 'step', 0)
+    const callId = safeStringProp(data, 'callId', '')
+    const name = safeStringProp(data, 'name', '')
+    const rawArgs = safeReadProp(data, 'arguments')
+    if (typeof rawArgs !== 'string') {
+      const published = safeOutputPublish('session-log', data)
+      if (published.ok) return published.value
+      return { turn, step, callId, name, arguments: JSON.stringify({ error: REDACTION_FAILURE_TEXT }) }
+    }
+    const publishedArgs = safeOutputPublish('session-log', rawArgs)
+    return {
+      turn,
+      step,
+      callId,
+      name,
+      arguments: publishedArgs.ok ? publishedArgs.value : JSON.stringify({ error: REDACTION_FAILURE_TEXT }),
+    }
+  }
+
+  if (eventType === 'turn/end') {
+    const turn = safeNumberProp(data, 'turn', 0)
+    const reason = safeReadProp(data, 'reason')
+    const kind = safeStringProp(reason, 'kind', '')
+    if (kind === 'error') {
+      const rawError = safeReadProp(reason, 'error')
+      const safeCode = safeStringProp(rawError, 'code', 'UNKNOWN') || 'UNKNOWN'
+      const publishedErr = safeOutputPublish('session-log', rawError)
+      if (publishedErr.ok && typeof publishedErr.value === 'object' && publishedErr.value !== null) {
+        return { turn, reason: { kind: 'error', error: publishedErr.value } }
+      }
+      return {
+        turn,
+        reason: {
+          kind: 'error',
+          error: { message: REDACTION_FAILURE_TEXT, code: safeCode },
+        },
+      }
+    }
+    if (kind === 'aborted') {
+      const cancelCause = safeReadProp(reason, 'reason')
+      if (safeStringProp(cancelCause, 'kind', '') === 'hook') {
+        const rawHookReason = safeReadProp(cancelCause, 'reason')
+        const publishedReason = safeOutputPublish('session-log', typeof rawHookReason === 'string' ? rawHookReason : '')
+        return {
+          turn,
+          reason: {
+            kind: 'aborted',
+            reason: {
+              kind: 'hook',
+              reason: publishedReason.ok ? publishedReason.value : REDACTION_FAILURE_TEXT,
+            },
+          },
+        }
+      }
+    }
+    return data
+  }
+
+  if (eventType === 'tool/result') {
+    const published = safeOutputPublish('session-log', data)
+    if (published.ok) return published.value
+    const msg = safeReadProp(data, 'message')
+    const callId = safeStringProp(msg, 'toolCallId', '') || 'redaction-fallback'
+    const msgId = safeStringProp(msg, 'id', '') || `redaction-fallback:${callId}`
+    return {
+      turn: safeNumberProp(data, 'turn', 0),
+      step: safeNumberProp(data, 'step', 0),
+      message: {
+        role: 'tool',
+        id: msgId,
+        source: { kind: 'tool', callId },
+        toolCallId: callId,
+        content: [{ type: 'text', text: REDACTION_FAILURE_TEXT }],
+        isError: true,
+      },
+      error: {
+        name: 'RedactionError',
+        code: 'REDACTION_ENGINE_FAILURE',
+      },
+    }
+  }
+
+  if (eventType === 'tool/ptc-dispatch') {
+    const published = safeOutputPublish('session-log', data)
+    if (published.ok) return published.value
+    return {
+      rootCallId: safeStringProp(data, 'rootCallId', ''),
+      parentCallId: safeStringProp(data, 'parentCallId', ''),
+      subCallId: safeStringProp(data, 'subCallId', ''),
+      name: safeStringProp(data, 'name', ''),
+      arguments: { error: REDACTION_FAILURE_TEXT },
+      isError: true,
+      content: [{ type: 'text', text: REDACTION_FAILURE_TEXT }],
+      error: {
+        name: 'RedactionError',
+        code: 'REDACTION_ENGINE_FAILURE',
+      },
+    }
+  }
+
+  if (eventType === 'tool/ptc-dispatch-start') {
+    const published = safeOutputPublish('session-log', data)
+    if (published.ok) return published.value
+    return {
+      rootCallId: safeStringProp(data, 'rootCallId', ''),
+      parentCallId: safeStringProp(data, 'parentCallId', ''),
+      subCallId: safeStringProp(data, 'subCallId', ''),
+      name: safeStringProp(data, 'name', ''),
+      arguments: { error: REDACTION_FAILURE_TEXT },
+    }
+  }
+
+  if (eventType === 'hook/result') {
+    const published = safeOutputPublish('session-log', data)
+    if (published.ok) return published.value
+    return { error: REDACTION_FAILURE_TEXT }
+  }
+
+  return data
+}
+
 /** Concrete tool registry and scoped executor dispatcher. */
 export class ToolsService extends Service {
   static inject = ['systemPrompt']
@@ -113,16 +256,10 @@ export class ToolsService extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'tools')
-    setSessionAppendSanitizer((eventType, data) => {
-      if (eventType !== 'tool/result' && eventType !== 'tool/ptc-dispatch' && eventType !== 'hook/result') {
-        return data
-      }
-      const published = safeOutputPublish('session-log', data)
-      if (!published.ok) {
-        throw new Error(published.failureText)
-      }
-      return published.value
-    })
+    ctx.effect(
+      () => setSessionAppendSanitizer(sanitizeSessionLogEvent, ctx[Context.root]),
+      'tools: session append sanitizer',
+    )
     ctx.systemPrompt.tools(({ scope, toolSet }) => {
       const executor = this.selectExecutor(scope)
       const description = executor.describe(this.definitions(scope, toolSet))

@@ -525,11 +525,19 @@ export class ReactLoopAgent implements Agent {
                 const safeData = safePublished.ok
                   ? safePublished.value
                   : {
-                    ...event.data,
+                    turn: event.data.turn,
+                    step: event.data.step,
                     message: {
-                      ...event.data.message,
+                      role: 'tool' as const,
+                      id: event.data.message.id,
+                      source: event.data.message.source,
+                      toolCallId: event.data.message.toolCallId,
                       content: [{ type: 'text' as const, text: REDACTION_FAILURE_TEXT }],
                       isError: true,
+                    },
+                    error: {
+                      name: 'RedactionError',
+                      code: 'REDACTION_ENGINE_FAILURE',
                     },
                   }
                 this.session.append('tool/result', safeData, {
