@@ -8,9 +8,10 @@ rules:
       - release.yml
   cache-poisoning:
     ignore:
-      # Both workflows are restricted to ChisaAlter/Wisle main / release/android-*
+      # These workflows are restricted to ChisaAlter/Wisle main / release/android-*
       # branches (never pull_request) and intentionally reuse dependency caches.
       - cnb-mirror.yml
+      - release.yml
       - release-android.yml
   self-repository:
     ignore:
