@@ -93,6 +93,8 @@ export type SubagentErrorCode =
   | 'WORKTREE_UNBORN_HEAD'
   /** Creating the isolated Git worktree failed. */
   | 'WORKTREE_CREATE_FAILED'
+  /** Creating a working-tree seeded worktree exceeded dirty file or byte limits. */
+  | 'WORKTREE_DIRTY_TOO_LARGE'
 
 /** Typed failure for the subagent seam; `code` is one {@link SubagentErrorCode}. */
 export class SubagentError extends HarnessError {

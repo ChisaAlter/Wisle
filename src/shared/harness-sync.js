@@ -293,13 +293,48 @@ function assertPrefixOnly(git, root, candidate) {
  * @param {GitRunner} git
  * @param {string} root
  * @param {string} pinSha
- * @returns {void}
+ * @returns {Array<{ status: string, path: string }>}
  */
-function printBaseNameStatus(git, root, pinSha) {
-  const diff = git(['diff-tree', '--name-status', '-r', `${pinSha}^{tree}`, `HEAD:${PREFIX}`], { cwd: root });
+function collectBaseDivergence(git, root, pinSha) {
+  const diff = git(['-c', 'core.quotepath=false', 'diff-tree', '--name-status', '-r', `${pinSha}^{tree}`, `HEAD:${PREFIX}`], { cwd: root });
   if (diff.stdout.trim()) {
     console.log(diff.stdout);
   }
+  return diff.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [status, ...rest] = line.split('\t');
+      return { status: status || 'M', path: rest.join('\t') };
+    })
+    .filter((entry) => entry.path.length > 0);
+}
+
+/**
+ * @param {string} name
+ * @returns {string}
+ */
+function stripVendorPrefix(name) {
+  return name.startsWith(`${PREFIX}/`) ? name.slice(PREFIX.length + 1) : name;
+}
+
+/**
+ * @param {GitRunner} git
+ * @param {string} worktree
+ * @param {string[]} conflicts
+ * @returns {string[]}
+ */
+function collectWorktreeChangedFiles(git, worktree, conflicts) {
+  const staged = git(['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only'], { cwd: worktree });
+  const paths = new Set(conflicts);
+  for (const line of staged.stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed) {
+      paths.add(trimmed);
+    }
+  }
+  return [...paths].sort();
 }
 
 /**
@@ -393,59 +428,94 @@ function continueSync(git, root, io) {
  * @param {string} root
  * @param {{ ref?: string, sha?: string, dryRun?: boolean }} args
  * @param {typeof fs} io
- * @returns {{ status: string, pin?: HarnessPin, worktree?: string, conflicts?: string[] }}
+ * @returns {{
+ *   status: string,
+ *   pin?: HarnessPin,
+ *   worktree?: string,
+ *   conflicts?: string[],
+ *   changedFiles?: string[],
+ *   baseDivergence?: Array<{ status: string, path: string }>,
+ *   targetRef?: string,
+ *   targetSha?: string,
+ * }}
  */
 function startSync(git, root, args, io) {
   assertClean(git, root);
   const pin = readPin(root, io);
   const gitDir = resolveGitDir(git, root);
   gitOk(git, ['update-ref', BACKUP_REF, 'HEAD'], { cwd: root });
-  const targetSha = fetchTarget(git, root, pin, /** @type {string} */ (args.ref), /** @type {string} */ (args.sha));
-  assertRc5Witness(bindGit(git, root), pin);
-  const oursTree = gitOk(git, ['rev-parse', `HEAD:${PREFIX}`], { cwd: root }).stdout.trim();
-  const synthetic = gitOk(
-    git,
-    ['commit-tree', oursTree, '-p', pin.sha, '-m', 'dsh-harness-sync synthetic ours'],
-    { cwd: root },
-  ).stdout.trim();
   const worktree = path.join(gitDir, WORKTREE_NAME);
-  if (io.existsSync(worktree)) {
-    throw new Error(`sync worktree already exists at ${worktree}; run --abort first`);
-  }
-  gitOk(git, ['worktree', 'add', '--detach', worktree, synthetic], { cwd: root });
-  const merge = git(['merge', '--no-commit', '--no-ff', targetSha], { cwd: worktree });
-  const conflicts = unmergedPaths(git, worktree);
-  printBaseNameStatus(git, root, pin.sha);
-  if (merge.status !== 0 || conflicts.length > 0) {
-    if (args.dryRun) {
-      removeWorktree(git, root, worktree);
-      git(['update-ref', '-d', BACKUP_REF], { cwd: root });
-      console.log(`conflicts:\n${conflicts.join('\n')}`);
-      return { status: 'dry-run', conflicts, worktree };
+  let worktreeCreated = false;
+  try {
+    const targetSha = fetchTarget(git, root, pin, /** @type {string} */ (args.ref), /** @type {string} */ (args.sha));
+    assertRc5Witness(bindGit(git, root), pin);
+    const oursTree = gitOk(git, ['rev-parse', `HEAD:${PREFIX}`], { cwd: root }).stdout.trim();
+    const synthetic = gitOk(
+      git,
+      ['commit-tree', oursTree, '-p', pin.sha, '-m', 'dsh-harness-sync synthetic ours'],
+      { cwd: root },
+    ).stdout.trim();
+    if (io.existsSync(worktree)) {
+      throw new Error(`sync worktree already exists at ${worktree}; run --abort first`);
     }
-    writeState(gitDir, {
-      worktree,
-      backupRef: BACKUP_REF,
-      targetRef: args.ref,
-      targetSha,
-      syntheticOurs: synthetic,
-      pinBefore: pin,
-    }, io);
-    console.log(`conflict in isolated worktree: ${worktree}`);
-    console.log('resolve, git add, then: npm run sync:harness -- --continue');
-    return { status: 'conflict', worktree, conflicts, pin };
+    gitOk(git, ['worktree', 'add', '--detach', worktree, synthetic], { cwd: root });
+    worktreeCreated = true;
+    const merge = git(['merge', '--no-commit', '--no-ff', targetSha], { cwd: worktree });
+    const conflicts = unmergedPaths(git, worktree);
+    const baseDivergence = collectBaseDivergence(git, root, pin.sha);
+    if (merge.status !== 0 || conflicts.length > 0) {
+      if (args.dryRun) {
+        const changedFiles = collectWorktreeChangedFiles(git, worktree, conflicts);
+        console.log(`conflicts:\n${conflicts.join('\n')}`);
+        return {
+          status: 'dry-run',
+          pin,
+          targetRef: args.ref,
+          targetSha,
+          conflicts,
+          changedFiles,
+          baseDivergence,
+          worktree,
+        };
+      }
+      writeState(gitDir, {
+        worktree,
+        backupRef: BACKUP_REF,
+        targetRef: args.ref,
+        targetSha,
+        syntheticOurs: synthetic,
+        pinBefore: pin,
+      }, io);
+      console.log(`conflict in isolated worktree: ${worktree}`);
+      console.log('resolve, git add, then: npm run sync:harness -- --continue');
+      return { status: 'conflict', worktree, conflicts, pin };
+    }
+    const mergedTree = writeTree(git, worktree);
+    if (args.dryRun) {
+      const candidate = buildCandidate(git, root, mergedTree);
+      const changedFiles = assertPrefixOnly(git, root, candidate).map(stripVendorPrefix).sort();
+      return {
+        status: 'dry-run',
+        pin,
+        targetRef: args.ref,
+        targetSha,
+        conflicts: [],
+        changedFiles,
+        baseDivergence,
+        worktree,
+      };
+    }
+    const next = applyMergedTree(git, root, pin, /** @type {string} */ (args.ref), targetSha, mergedTree, io);
+    cleanupSyncArtifacts(git, root, gitDir, worktree, io);
+    return { status: 'applied', pin: next, worktree };
+  } finally {
+    if (args.dryRun) {
+      if (worktreeCreated) {
+        removeWorktree(git, root, worktree);
+      }
+      git(['update-ref', '-d', BACKUP_REF], { cwd: root });
+    }
   }
-  const mergedTree = writeTree(git, worktree);
-  if (args.dryRun) {
-    const candidate = buildCandidate(git, root, mergedTree);
-    assertPrefixOnly(git, root, candidate);
-    removeWorktree(git, root, worktree);
-    git(['update-ref', '-d', BACKUP_REF], { cwd: root });
-    return { status: 'dry-run', worktree };
-  }
-  const next = applyMergedTree(git, root, pin, /** @type {string} */ (args.ref), targetSha, mergedTree, io);
-  cleanupSyncArtifacts(git, root, gitDir, worktree, io);
-  return { status: 'applied', pin: next, worktree };
 }
 
 /**

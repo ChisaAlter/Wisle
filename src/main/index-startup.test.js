@@ -189,7 +189,7 @@ test('启动顺序：ready 阶段步骤次序固定', () => {
 test('启动顺序：冷启动直进工作台不预建启动器，且 openLauncher 前的 sendToLauncher 消息完整保留', async () => {
   const winSrc = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8').replace(/\r\n/g, '\n');
   const slice = winSrc.slice(
-    winSrc.indexOf('function getLauncherWindow'),
+    winSrc.indexOf('function isLauncherLoaded'),
     winSrc.indexOf('module.exports = {'),
   );
   const sent = [];
@@ -214,7 +214,11 @@ test('启动顺序：冷启动直进工作台不预建启动器，且 openLaunch
     showInactive() {}
   }
   const api = vm.runInNewContext(
-    `let launcherWindow = null;\n${slice}\n({ getLauncherWindow, showLauncher, sendToLauncher, closeLauncherWindow })`,
+    `let launcherWindow = null;
+function getLauncherWindow() { return launcherWindow && !launcherWindow.isDestroyed() ? launcherWindow : null; }
+function setLauncherWindow(win) { launcherWindow = win || null; }
+${slice}
+({ getLauncherWindow, showLauncher, sendToLauncher, closeLauncherWindow })`,
     {
       BrowserWindow: FakeLauncherWindow,
       shellWindowChrome: (o) => o,
@@ -737,3 +741,15 @@ test('Harness 组装：showHarness 不等待账号服务且携带会话 cookie',
   assert.match(body[1], /cookie:\s*dsh\.sessionCookie/);
   assert.match(body[1], /activate:\s*!(?:state\.)?backgroundStartup/);
 });
+
+test('启动序列：runAppReady 在 setDesktopDshHome 后启动登录 shell 探测并挂接 will-quit 中止', () => {
+  assertOrdered('async function runAppReady(', [
+    'sanitizePackagedDshHomeEnv',
+    'setDesktopDshHome',
+    'new AbortController()',
+    "app.once('will-quit'",
+    'startLoginShellEnvironmentProbe(',
+    'dsh.log(`desktop login shell:',
+  ]);
+});
+

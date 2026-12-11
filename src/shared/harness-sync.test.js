@@ -316,3 +316,32 @@ test('runSyncUpstream checks desktop forks on applied sync and preserves other e
   }), 0);
   assert.equal(nonAppliedChecks, 0);
 });
+
+test('dry-run returns structured changedFiles, conflicts, and baseDivergence and cleans up refs/worktrees', (t) => {
+  const { upstream, shaA, shaB } = makeUpstream(t);
+  const cleanDesktop = makeDesktop(t, upstream, shaA, 'base\n');
+  const cleanResult = syncHarness({
+    root: cleanDesktop,
+    args: { mode: 'sync', ref: shaB, sha: shaB, dryRun: true },
+  });
+  assert.equal(cleanResult.status, 'dry-run');
+  assert.deepEqual(cleanResult.conflicts, []);
+  assert.ok(Array.isArray(cleanResult.changedFiles) && cleanResult.changedFiles.includes('new.txt'));
+  assert.ok(Array.isArray(cleanResult.baseDivergence) && cleanResult.baseDivergence.some((d) => d.path === 'desktop-only.txt'));
+  assert.equal(git(cleanDesktop, ['rev-parse', BACKUP_REF]).status !== 0, true);
+  assert.equal(fs.existsSync(cleanResult.worktree), false);
+
+  const conflictDesktop = makeDesktop(t, upstream, shaA, 'ours\n');
+  const conflictResult = syncHarness({
+    root: conflictDesktop,
+    args: { mode: 'sync', ref: shaB, sha: shaB, dryRun: true },
+  });
+  assert.equal(conflictResult.status, 'dry-run');
+  assert.deepEqual(conflictResult.conflicts, ['keep.txt']);
+  assert.ok(Array.isArray(conflictResult.changedFiles) && conflictResult.changedFiles.includes('keep.txt'));
+  assert.ok(conflictResult.changedFiles.includes('new.txt'));
+  assert.ok(Array.isArray(conflictResult.baseDivergence) && conflictResult.baseDivergence.some((d) => d.path === 'keep.txt'));
+  assert.equal(git(conflictDesktop, ['status', '--porcelain']).stdout.trim(), '');
+  assert.equal(git(conflictDesktop, ['rev-parse', BACKUP_REF]).status !== 0, true);
+  assert.equal(fs.existsSync(conflictResult.worktree), false);
+});
