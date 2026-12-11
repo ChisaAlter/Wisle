@@ -169,7 +169,7 @@ export function labeledFieldNode({
 
 /**
  * @param {{
- *   tabs: Array<{ id: string, label: string, idAttr?: string, controls?: string }>,
+ *   tabs: Array<{ id: string, label: string, idAttr?: string, controls?: string, focusKey?: string }>,
  *   activeId: string,
  *   label?: string,
  *   className?: string,
@@ -199,6 +199,7 @@ export function tabListNode({
     button.tabIndex = selected ? 0 : -1;
     if (tab.idAttr) button.id = tab.idAttr;
     if (tab.controls) button.setAttribute('aria-controls', tab.controls);
+    if (tab.focusKey) button.dataset.focusKey = tab.focusKey;
     button.textContent = tab.label;
     button.addEventListener('click', () => onSelect(tab.id));
     list.append(button);
