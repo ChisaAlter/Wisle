@@ -54,6 +54,13 @@
       #pet-chat .pc-avatar { width: 16px; height: 16px; object-fit: contain; }
       #pet-chat .pc-name { font-weight: 600; font-size: 12px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       #pet-chat .pc-x, #pet-chat .pc-tool {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        min-width: var(--dsw-target-size-min);
+        min-height: var(--dsw-target-size-min);
+        box-sizing: border-box;
         border: 0;
         background: transparent;
         color: var(--dsw-alias-label-primary);
