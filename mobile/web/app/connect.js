@@ -352,7 +352,7 @@ export function forceLogout(message, { forget = true } = {}) {
   stopMux();
   state.slash = { open: false, loading: false, error: '', commands: [] };
   state.settingsOpen = false;
-  state.settingsPane = '';
+  state.settingsPane = ''; state.settingsParentPane = '';
   state.gitDialog = '';
   state.connPhase = 'online';
   state.connLabel = '';
@@ -651,7 +651,7 @@ async function finishChisaCodeConnect(paired, reconnected, signal, { transport =
 export async function connect(offerUrl) {
   return runInitialConnect(async (signal) => {
     if (!hasOfferFragment(offerUrl)) {
-      throw new Error('请使用桌面端扫码配对二维码（dshd offer）');
+      throw new Error('请扫描桌面端生成的配对二维码');
     }
     const api = await loadChisaCodeApi();
     await finishChisaCodeConnect(await pairFromOfferUrl(api, offerUrl, { signal }), false, signal);
