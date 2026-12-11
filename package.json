@@ -135,6 +135,7 @@
     "asarUnpack": [
       "src/main/dsh-cli-runner.mjs",
       "src/main/wisle-desktop-host.mjs",
+      "src/main/wisle-desktop-host-controls.mjs",
       "src/main/parent-lifeline.mjs",
       "src/shared/dsh-install-anchor.js",
       "src/shared/process-tree.js",

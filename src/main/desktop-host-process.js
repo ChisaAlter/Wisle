@@ -21,11 +21,18 @@ const {
   resolveDshWebDistIndex,
 } = require('../shared/dsh-install-anchor');
 const { resolveDesktopNodeBinDir } = require('./pnpm-runtime');
+const {
+  attachLineCapture,
+  isPlainObject,
+  parseControlReply,
+  parseOwnedHostUrl,
+  sanitizeChildEnv,
+  sanitizeInternalSecrets,
+} = require('./desktop-host-ipc-protocol');
 
 const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 const POST_SHUTDOWN_EXIT_GRACE_MS = 2_000;
 const CONTROL_REQUEST_TIMEOUT_MS = 5_000;
-const MAX_OUTPUT_LINES = 80;
 const BASE64URL_SECRET_RE = /^[A-Za-z0-9_-]{43}$/u;
 
 const SENSITIVE_ENV_KEYS = new Set([
@@ -158,105 +165,6 @@ function generateHostSecret() {
 }
 
 /**
- * @param {unknown} value
- * @returns {value is Record<string, unknown>}
- */
-function isPlainObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** @param {string} rawUrl @param {string} expectedHost */
-function parseOwnedHostUrl(rawUrl, expectedHost) {
-  let parsed;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-  const host = parsed.hostname.toLowerCase();
-  const allowed = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
-  if (expectedHost && expectedHost !== '0.0.0.0' && expectedHost !== '::') {
-    allowed.add(expectedHost.replace(/^\[|\]$/g, '').toLowerCase());
-  }
-  if (!allowed.has(host) && !allowed.has(`[${host}]`)) return null;
-  if (!parsed.port) return null;
-  return parsed;
-}
-
-/** @param {Record<string, string | undefined> | undefined} sourceEnv */
-function sanitizeChildEnv(sourceEnv) {
-  /** @type {Record<string, string>} */
-  const env = {};
-  if (sourceEnv && typeof sourceEnv === 'object') {
-    for (const [key, value] of Object.entries(sourceEnv)) {
-      if (!SENSITIVE_ENV_KEYS.has(key) && typeof value === 'string') {
-        env[key] = value;
-      }
-    }
-  }
-  env.ELECTRON_RUN_AS_NODE = '1';
-  return env;
-}
-
-/** @param {Record<string, string> | undefined} secrets */
-function sanitizeInternalSecrets(secrets) {
-  /** @type {Record<string, string>} */
-  const clean = {};
-  if (!secrets || typeof secrets !== 'object') return clean;
-  for (const [key, value] of Object.entries(secrets)) {
-    if (typeof value === 'string' && value.length > 0) clean[key] = value;
-  }
-  return clean;
-}
-
-/**
- * Attach newline-delimited stream forwarding and capture bounded output lines.
- * @param {import('node:stream').Readable | null} stream
- * @param {'info' | 'error'} level
- * @param {string[]} lines
- * @param {(line: string, level: 'info' | 'error') => void} [onLog]
- */
-function attachLineCapture(stream, level, lines, onLog) {
-  if (!stream) return;
-  let buffer = '';
-  const pushLine = (/** @type {string} */ line) => {
-    const cleaned = line.replace(/\r$/, '');
-    if (!cleaned) return;
-    lines.push(cleaned);
-    if (lines.length > MAX_OUTPUT_LINES) lines.shift();
-    if (onLog) onLog(cleaned, level);
-  };
-  stream.on('data', (chunk) => {
-    buffer += String(chunk);
-    const parts = buffer.split('\n');
-    buffer = parts.pop() || '';
-    for (const part of parts) pushLine(part);
-  });
-  stream.on('end', () => {
-    if (buffer) pushLine(buffer);
-    buffer = '';
-  });
-}
-
-/** Validates an incoming IPC control response payload. @param {Record<string, unknown>} message */
-function parseControlReply(message) {
-  if (typeof message.requestId !== 'number' || !Number.isSafeInteger(message.requestId)) return null;
-  if (message.type === 'update-tasks') {
-    if (typeof message.active !== 'boolean') return null;
-    if (message.error !== undefined && typeof message.error !== 'string') return null;
-    return { requestId: message.requestId, payload: message };
-  }
-  if (message.type === 'quit-inspection') {
-    if (typeof message.activeTasks !== 'boolean'
-      || typeof message.scheduledTasks !== 'boolean') return null;
-    if (message.error !== undefined && typeof message.error !== 'string') return null;
-    return { requestId: message.requestId, payload: message };
-  }
-  return null;
-}
-
-/**
  * Manages the lifecycle and IPC handshake of a spawned Wisle thin-wrapper Host process.
  */
 class DesktopHostProcess extends EventEmitter {
@@ -279,6 +187,7 @@ class DesktopHostProcess extends EventEmitter {
    *   nodeExecutable?: string,
    *   extraArgs?: string[],
    *   shutdownTimeoutMs?: number,
+   *   controlRequestTimeoutMs?: number,
    *   spawn?: Function,
    *   killProcessTree?: Function,
    *   onLog?: (line: string, level: 'info' | 'error') => void,
@@ -318,6 +227,9 @@ class DesktopHostProcess extends EventEmitter {
     this._shutdownTimeoutMs = Number(options.shutdownTimeoutMs) > 0
       ? Number(options.shutdownTimeoutMs)
       : DEFAULT_SHUTDOWN_TIMEOUT_MS;
+    this._controlRequestTimeoutMs = Number(options.controlRequestTimeoutMs) > 0
+      ? Number(options.controlRequestTimeoutMs)
+      : CONTROL_REQUEST_TIMEOUT_MS;
     this._credential = '';
     this._startReject = null;
     this._startResolve = null;
@@ -347,7 +259,7 @@ class DesktopHostProcess extends EventEmitter {
     const nodeExecutable = this.options.nodeExecutable || process.execPath;
     const extraArgs = Array.isArray(this.options.extraArgs) ? this.options.extraArgs : [];
     const args = ['--expose-internals', ...extraArgs, entryPath];
-    const env = sanitizeChildEnv(this.options.env);
+    const env = sanitizeChildEnv(this.options.env, SENSITIVE_ENV_KEYS);
     const spawnOpts = {
       cwd: this.options.workspace || undefined,
       env,
@@ -456,7 +368,7 @@ class DesktopHostProcess extends EventEmitter {
       ...(this.options.pnpmEntry ? { pnpmEntry: this.options.pnpmEntry } : {}),
       nodeBinDir: this.options.nodeBinDir !== undefined ? this.options.nodeBinDir : resolveNodeBinDir(this.options.harnessRoot),
       internalSecrets: sanitizeInternalSecrets(this.options.internalSecrets),
-      env: sanitizeChildEnv(this.options.env),
+      env: sanitizeChildEnv(this.options.env, SENSITIVE_ENV_KEYS),
     });
   }
 
@@ -559,7 +471,7 @@ class DesktopHostProcess extends EventEmitter {
       const timer = setTimeout(() => {
         this._pendingRequests.delete(requestId);
         reject(new Error(`Desktop host request ${payload.type} timed out`));
-      }, CONTROL_REQUEST_TIMEOUT_MS);
+      }, this._controlRequestTimeoutMs);
       timer.unref?.();
       this._pendingRequests.set(requestId, { resolve, reject, timer });
       try {

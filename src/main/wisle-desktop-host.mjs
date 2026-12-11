@@ -9,10 +9,15 @@ import * as nodeModule from 'node:module';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { inspect } from 'node:util';
+import {
+  formatFatalDiagnostic,
+  installHostControls,
+  installMessageRouter,
+  isPlainObject,
+} from './wisle-desktop-host-controls.mjs';
 
 const require = nodeModule.createRequire(import.meta.url);
-const { constantTimeEqual, storeInternalSecrets } = require('../shared/secret.js');
+const { storeInternalSecrets } = require('../shared/secret.js');
 const { resolveDshInstallAnchor } = require('../shared/dsh-install-anchor.js');
 
 const SECRET_ENV_KEYS = new Set([
@@ -21,10 +26,6 @@ const SECRET_ENV_KEYS = new Set([
   'DSHD_PLATFORM_TOKEN',
 ]);
 const DSH_HOME_KEY = ['DSH', 'HOME'].join('_');
-const BASE64URL_SECRET_RE = /^[A-Za-z0-9_-]{43}$/u;
-const MAX_FATAL_DIAGNOSTIC_CHARS = 64 * 1024;
-const MAX_ORIGINAL_ERROR_CHARS = 8 * 1024;
-const MAX_STARTUP_ENTRY_CHARS = 8 * 1024;
 
 /** @param {Record<string, unknown>} payload @returns {Promise<void>} */
 function sendIpc(payload) {
@@ -46,20 +47,6 @@ function flushCacheSafe() {
   } catch {
     /* best-effort V8 compile cache flush */
   }
-}
-
-/** @param {unknown} value @returns {value is Record<string, unknown>} */
-function isPlainObject(value) {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** @param {unknown} message @returns {message is { type: 'desktop-auth', secret: string }} */
-function isValidDesktopAuthMessage(message) {
-  if (!isPlainObject(message) || message.type !== 'desktop-auth') return false;
-  if (Object.keys(message).length !== 2 || typeof message.secret !== 'string') return false;
-  if (!BASE64URL_SECRET_RE.test(message.secret)) return false;
-  const canonical = Buffer.from(message.secret, 'base64url').toString('base64url');
-  return constantTimeEqual(canonical, message.secret);
 }
 
 /** @param {string} harnessRoot */
@@ -173,205 +160,10 @@ function loadTargetProfile(appBoot, installAnchor, bootConfig) {
   return { profileName, loadedProfile };
 }
 
-/** @param {any} ctx */
-function hasActiveDesktopTasks(ctx) {
-  const agents = ctx.get?.('agents');
-  const jobs = ctx.get?.('jobs');
-  if (!agents || !jobs) return null;
-  const liveAgents = agents.list();
-  const active = liveAgents.some((/** @type {any} */ agent) => agent.status === 'running'
-    || agent.inbox?.nextTurn?.length > 0
-    || agent.inbox?.nextStep?.length > 0)
-    || [undefined, ...liveAgents].some((/** @type {any} */ agent) => jobs.list(agent?.id)
-      .some((/** @type {any} */ job) => job.status === 'running' || job.status === 'stopping'));
-  return { active, liveAgents };
-}
-
-/** @param {any} ctx */
-function installHostControls(ctx) {
-  let locked = false;
-  let lockGeneration = 0;
-  let stopped = false;
-  const pendingRequests = new Set();
-  ctx.effect?.(() => () => { stopped = true; });
-  ctx.on?.('connection/request', async (/** @type {any} */ _request, /** @type {any} */ response, /** @type {() => Promise<void>} */ next) => {
-    if (locked) {
-      response.writeHead(503);
-      response.end();
-      return;
-    }
-    /** @type {() => void} */
-    let resolveDone = () => {};
-    const done = /** @type {Promise<void>} */ (new Promise((resolve) => {
-      resolveDone = () => resolve();
-    }));
-    pendingRequests.add(done);
-    try { await next(); } finally {
-      pendingRequests.delete(done);
-      resolveDone();
-    }
-  });
-  return {
-    /** @param {'inspect' | 'lock' | 'unlock'} action */
-    async updateTasks(action) {
-      if (stopped) throw new Error('desktop update: Host is stopping');
-      if (action === 'unlock') { locked = false; lockGeneration += 1; }
-      const state = hasActiveDesktopTasks(ctx);
-      if (!state) return false;
-      if (action === 'lock') {
-        locked = true;
-        const generation = ++lockGeneration;
-        await Promise.all(pendingRequests);
-        if (stopped) throw new Error('desktop update: Host is stopping');
-        if (generation !== lockGeneration) throw new Error('desktop update: admission lock was superseded');
-        return Boolean(hasActiveDesktopTasks(ctx)?.active);
-      }
-      return state.active;
-    },
-    async quitInspection() {
-      if (stopped) throw new Error('desktop quit: Host is stopping');
-      const state = hasActiveDesktopTasks(ctx);
-      if (!state) return { activeTasks: false, scheduledTasks: false };
-      let scheduledTasks = false;
-      for (const agent of state.liveAgents) {
-        const activity = await ctx.waterfall?.('workspace/session-activity', { sessionId: agent.id }, () => Promise.resolve([]));
-        if (Array.isArray(activity) && activity.some((/** @type {any} */ entry) => entry.kind === 'schedule')) {
-          scheduledTasks = true;
-          break;
-        }
-      }
-      return { activeTasks: state.active, scheduledTasks };
-    },
-  };
-}
-
-/** @param {string} text @param {number} limit @param {string} label */
-function truncateText(text, limit, label) {
-  if (text.length <= limit) return text;
-  const clipped = text.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, '');
-  return `${clipped}\n… (${label} truncated at ${limit} characters)`;
-}
-
-/** @param {unknown} error @param {any} [StartupError] */
-function formatFatalDiagnostic(error, StartupError) {
-  const original = inspect(error, { depth: 4, maxArrayLength: 50 });
-  /** @type {string[]} */
-  const sections = [];
-  const seen = new Set();
-  /** @param {unknown} value */
-  function visit(value) {
-    if (!(value instanceof Error) || seen.has(value)) return;
-    seen.add(value);
-    if (typeof StartupError === 'function' && value instanceof StartupError) {
-      const se = /** @type {any} */ (value);
-      if (se.startup?.configurationPath) sections.push(`Configuration file: ${se.startup.configurationPath}`);
-      const entries = inspect(se.entries, { depth: 6, maxArrayLength: null, maxStringLength: 4096 });
-      sections.push('--- startup entries ---', truncateText(entries, MAX_STARTUP_ENTRY_CHARS, 'startup entries'));
-      if (se.composition) {
-        const { plugins, services, omittedPlugins, omittedServices } = se.composition;
-        const sources = [...new Set(plugins.map((/** @type {any} */ plugin) => plugin.source))];
-        sections.push(
-          '--- startup composition ---',
-          `Omitted plugin rows: ${omittedPlugins}; omitted missing-service observations: ${omittedServices}.`,
-          '--- missing services ---', ...services.map((/** @type {any} */ service) => JSON.stringify(service)),
-          '--- plugin sources (sourceIndex) ---', ...sources.map((source, index) => JSON.stringify({ index, source })),
-          '--- plugins (inactive first) ---', ...plugins.map((/** @type {any} */ { source, ...plugin }) => JSON.stringify({ ...plugin, sourceIndex: sources.indexOf(source) })),
-        );
-      }
-    }
-    visit(value.cause);
-    if (value instanceof AggregateError) value.errors.forEach(visit);
-  }
-  visit(error);
-  sections.unshift(sections.length === 0 ? original : truncateText(original, MAX_ORIGINAL_ERROR_CHARS, 'original error'));
-  return truncateText(sections.join('\n'), MAX_FATAL_DIAGNOSTIC_CHARS, 'Host diagnostic');
-}
-
 /** @param {string | undefined} host */
 function formatConnectHost(host) {
   if (!host || host === '0.0.0.0' || host === '::' || host === '::0') return '127.0.0.1';
   return host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
-}
-
-/** @param {unknown} message @param {any} state @param {() => Promise<void>} stopFn */
-function handleControlIpc(message, state, stopFn) {
-  if (!isPlainObject(message) || typeof message.type !== 'string') return;
-  if (message.type === 'shutdown') {
-    void stopFn();
-    return;
-  }
-  if (message.type === 'quit-inspection' && typeof message.requestId === 'number' && Number.isSafeInteger(message.requestId)) {
-    const requestId = message.requestId;
-    void (async () => {
-      try {
-        if (state.stopping || !state.controls?.quitInspection) throw new Error('desktop quit: Host is unavailable');
-        const inspection = await state.controls.quitInspection();
-        await sendIpc({ type: 'quit-inspection', requestId, ...inspection });
-      } catch (error) {
-        await sendIpc({
-          type: 'quit-inspection',
-          requestId,
-          activeTasks: true,
-          scheduledTasks: false,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    })().catch((error) => { console.error(error); });
-    return;
-  }
-  if (message.type === 'update-tasks' && typeof message.requestId === 'number' && Number.isSafeInteger(message.requestId)
-    && ['inspect', 'lock', 'unlock'].includes(String(message.action))) {
-    const requestId = message.requestId;
-    const action = message.action;
-    void (async () => {
-      try {
-        if (state.stopping || !state.controls?.updateTasks) throw new Error('desktop update: Host is unavailable');
-        const active = await state.controls.updateTasks(action);
-        await sendIpc({ type: 'update-tasks', requestId, active });
-      } catch (error) {
-        await sendIpc({
-          type: 'update-tasks',
-          requestId,
-          active: true,
-          error: error instanceof Error ? error.message : String(error),
-        });
-      }
-    })().catch((error) => { console.error(error); });
-  }
-}
-
-/**
- * @param {any} state
- * @param {() => Promise<void>} stopFn
- * @param {{ onReadyHandshake: (v: { authSecret: string, bootConfig: any }) => void, onFatalHandshake: (e: Error) => void }} callbacks
- */
-function installMessageRouter(state, stopFn, callbacks) {
-  /** @type {string | null} */
-  let authSecret = null;
-  /** @type {any} */
-  let bootConfig = null;
-  process.on('message', (/** @type {unknown} */ message) => {
-    if (isPlainObject(message) && message.type === 'desktop-auth') {
-      if (authSecret !== null) {
-        void stopFn();
-        return;
-      }
-      if (!isValidDesktopAuthMessage(message)) {
-        callbacks.onFatalHandshake(new Error('Invalid desktop-auth credential received from parent'));
-        return;
-      }
-      authSecret = message.secret;
-      if (bootConfig) callbacks.onReadyHandshake({ authSecret, bootConfig });
-      return;
-    }
-    if (isPlainObject(message) && message.type === 'wisle-boot-config') {
-      if (bootConfig !== null) return;
-      bootConfig = message;
-      if (authSecret !== null) callbacks.onReadyHandshake({ authSecret, bootConfig });
-      return;
-    }
-    handleControlIpc(message, state, stopFn);
-  });
 }
 
 /** @param {any} bootConfig @param {string} authSecret @param {any} state */
@@ -470,7 +262,7 @@ async function main() {
   installMessageRouter(state, stopFn, {
     onReadyHandshake: resolveHandshake,
     onFatalHandshake: rejectHandshake,
-  });
+  }, { sendIpc });
   process.once('disconnect', () => { void stopFn(); });
   await sendIpc({ type: 'starting', runId });
 
