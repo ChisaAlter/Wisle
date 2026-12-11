@@ -29,6 +29,7 @@ import {
 import { acpErrorMessage } from './errors.js';
 import { confirmModelAction, DECLINED_TEXT } from './desktop-confirm.js';
 import { TEAM_TOOLS, executeTeamTool, isTeamTool, listTeamMembers, teamAvailable, teamEnabled } from './team.js';
+import { BOT_DELEGATE_TOOL, createBotDelegateHandler } from './bot-delegate.js';
 
 const MCP_PROTOCOL_VERSION = '2025-06-18';
 const SERVER_INFO = { name: 'whaleisle', title: 'Wisle', version: '0.1.0' };
@@ -39,6 +40,7 @@ const LOOKUP_MISS_MAX_PER_WINDOW = 10;
 const WRITE_CONTROL_TOOLS = new Set([
   'acp_delegate',
   'acp_cancel',
+  'bot_delegate',
   'send_message',
   'interrupt_agent',
   'team_task_create',
@@ -48,6 +50,7 @@ const WRITE_CONTROL_TOOLS = new Set([
 const TOOL_DEFINITIONS = [
   ...AGENT_TOOLS,
   ...CONTROL_TOOLS,
+  BOT_DELEGATE_TOOL,
   {
     name: 'send_message',
     description: 'Send a message to another agent in your subagent tree: your parent ("lead" for the root), a child, or a teammate. A working agent receives it at its next step; an idle agent starts a new turn with it.',
@@ -150,6 +153,8 @@ export function createWhaleIsleMcp({
   preflightDelegate,
   tasks,
   waitTask,
+  getBotsRuntime,
+  confirmBotDelegate,
   livenessWindowMs = DEFAULT_LIVENESS_WINDOW_MS,
   now = () => Date.now(),
 }) {
@@ -410,7 +415,17 @@ export function createWhaleIsleMcp({
     return textResult(JSON.stringify({ messageId }));
   }
 
+  const handleBotDelegate = createBotDelegateHandler({
+    safeGetService: service,
+    checkOwnershipAndTurn,
+    getBotsRuntime,
+    ...(typeof confirmBotDelegate === 'function' ? { confirmAction: confirmBotDelegate } : {}),
+  });
+
   async function callTool(name, args, session) {
+    if (name === 'bot_delegate') {
+      return handleBotDelegate(args, session);
+    }
     const preRejection = checkOwnershipAndTurn(name, session);
     if (preRejection) return errorResult(preRejection);
     if (isTeamTool(name)) {

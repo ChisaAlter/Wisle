@@ -597,14 +597,21 @@ function targetStatus(controller) {
   return Promise.resolve(controller.status());
 }
 
-/** Observe the config store's durable removal commit without changing its API. */
+/** Observe the config store's durable removal (and optional save) commits without changing its API. */
 export function observeBotWorkspaceRemovals(
   configStore,
-  { workspaces, method = 'remove', botIdFromRemoved = (removed) => removed?.botId },
+  {
+    workspaces,
+    method = 'remove',
+    botIdFromRemoved = (removed) => removed?.botId,
+    saveMethods = ['save', 'saveBot'],
+    onSave = null,
+  },
 ) {
   if (!configStore || !workspaces || typeof configStore[method] !== 'function') {
     throw new TypeError('configStore removal observer dependencies are required');
   }
+  const observedSaveMethods = typeof onSave === 'function' ? new Set(saveMethods) : null;
   return new Proxy(configStore, {
     get(target, property) {
       const value = Reflect.get(target, property, target);
@@ -614,6 +621,35 @@ export function observeBotWorkspaceRemovals(
           const botId = removed ? botIdFromRemoved(removed, args) : null;
           if (botId) await workspaces.retireAfterConfigCommit(botId);
           return removed;
+        };
+      }
+      if (observedSaveMethods?.has(property) && typeof value === 'function') {
+        return async (...args) => {
+          const saved = await value.apply(target, args);
+          onSave(saved, args);
+          return saved;
+        };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+/** Observe the config store's durable save commits without changing its API. */
+export function observeBotConfigSaves(
+  configStore,
+  { saveMethods = ['save', 'saveBot'], onSave = null } = {},
+) {
+  if (!configStore || typeof onSave !== 'function') return configStore;
+  const observedSaveMethods = new Set(saveMethods);
+  return new Proxy(configStore, {
+    get(target, property) {
+      const value = Reflect.get(target, property, target);
+      if (observedSaveMethods.has(property) && typeof value === 'function') {
+        return async (...args) => {
+          const saved = await value.apply(target, args);
+          onSave(saved, args);
+          return saved;
         };
       }
       return typeof value === 'function' ? value.bind(target) : value;
@@ -977,6 +1013,7 @@ export function createWorkspaceAwareController(controller, {
   singleOwnerGate = null,
   channel = null,
   listBotConfigs = null,
+  onReconnect = null,
 } = {}) {
   if (!controller || !workspaces || typeof stateFor !== 'function') {
     throw new TypeError('controller, workspaces, and stateFor are required');
@@ -1097,6 +1134,15 @@ export function createWorkspaceAwareController(controller, {
           const botId = before?.bots?.[0]?.botId;
           if (!botId) return decorate(value.apply(target, args));
           return deleteWithWorkspace(botId, () => value.apply(target, args));
+        };
+      }
+      if ((property === 'reconnectBot' || property === 'reconnect') && typeof onReconnect === 'function') {
+        return async (...args) => {
+          try {
+            return await decorate(value.apply(target, args));
+          } finally {
+            onReconnect();
+          }
         };
       }
       return (...args) => decorate(value.apply(target, args));
