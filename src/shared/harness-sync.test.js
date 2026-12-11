@@ -239,3 +239,41 @@ test('dry-run returns structured changedFiles, conflicts, and baseDivergence and
   assert.equal(git(conflictDesktop, ['rev-parse', BACKUP_REF]).status !== 0, true);
   assert.equal(fs.existsSync(conflictResult.worktree), false);
 });
+
+test('dry-run with quiet: true succeeds without git user.name/user.email and emits no stdout logs', (t) => {
+  const { upstream, shaA, shaB } = makeUpstream(t);
+  const cleanDesktop = makeDesktop(t, upstream, shaA, 'base\n');
+  const conflictDesktop = makeDesktop(t, upstream, shaA, 'ours\n');
+
+  for (const dir of [cleanDesktop, conflictDesktop]) {
+    git(dir, ['config', '--unset', 'user.name']);
+    git(dir, ['config', '--unset', 'user.email']);
+    assert.notEqual(git(dir, ['config', 'user.name']).status, 0);
+    assert.notEqual(git(dir, ['config', 'user.email']).status, 0);
+  }
+
+  /** @type {string[]} */
+  const logged = [];
+  const origLog = console.log;
+  console.log = (...args) => { logged.push(args.join(' ')); };
+  try {
+    const cleanResult = syncHarness({
+      root: cleanDesktop,
+      args: { mode: 'sync', ref: shaB, sha: shaB, dryRun: true },
+      quiet: true,
+    });
+    assert.equal(cleanResult.status, 'dry-run');
+    assert.deepEqual(cleanResult.conflicts, []);
+    assert.ok(Array.isArray(cleanResult.changedFiles) && cleanResult.changedFiles.includes('new.txt'));
+
+    const conflictResult = syncHarness({
+      root: conflictDesktop,
+      args: { mode: 'sync', ref: shaB, sha: shaB, dryRun: true, quiet: true },
+    });
+    assert.equal(conflictResult.status, 'dry-run');
+    assert.deepEqual(conflictResult.conflicts, ['keep.txt']);
+  } finally {
+    console.log = origLog;
+  }
+  assert.deepEqual(logged, []);
+});
