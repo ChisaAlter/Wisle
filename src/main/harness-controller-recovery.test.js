@@ -231,7 +231,7 @@ test('plugin recovery holds the real guard through start; real launcher import r
 // Cancellation must stop both successful AND failed late completions; log-only
 // cleanup errors must not swallow cancellation and fall through to another write.
 const recoverySteps = [
-  'resolveLaunchTarget', 'ensureTaskControlPlugin', 'ensureDesktopPlatformSession',
+  'resolveLaunchTarget', 'ensureTaskControlPlugin', 'ensureEngineeringPolicyPlugin', 'ensureDesktopPlatformSession',
   'ensureDesktopOfficeRuntime', 'removeDshMarketPreset', 'ensureDesktopUsagePanel',
   'ensureDesktopDshIm', 'ensureDesktopMarket', 'removeLegacyDshbotPreset',
   'ensureDshProjectPlugin', 'ensureDshWhalePlugin', 'ensureDeepSeekToolsPlugin', 'ensureDshRemotePlugin', 'ensureDshCloudPlugin',

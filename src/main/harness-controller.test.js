@@ -1743,3 +1743,71 @@ test('stopDesktop breaks reverse deadlock by calling dsh.stop and remote.stopDae
     await f.controller.shutdown();
   }
 });
+
+test('P1-6: ensureEngineeringPolicyPlugin attaches right after taskControl on full & skipUserPlugins starts', async () => {
+  const f = fixture({
+    ensureTaskControlPlugin: async () => ({ ok: true, added: false, overlayFile: 'C:/task-control.patch.yml' }),
+    ensureEngineeringPolicyPlugin: async () => ({ ok: true, added: true, overlayFile: 'C:/engineering-policy.patch.yml' }),
+    ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: 'C:/desktop-install.patch.yml' }),
+    ensureDesktopUsagePanel: async () => ({ ok: true, added: false, overlayFile: 'C:/usage.patch.yml' }),
+  });
+  try {
+    await f.controller.start();
+    assert.deepEqual(f.dsh.startOptions[0].patchFiles.slice(0, 4), [
+      'C:/task-control.patch.yml',
+      'C:/engineering-policy.patch.yml',
+      'C:/desktop-install.patch.yml',
+      'C:/usage.patch.yml',
+    ]);
+    assert.equal(f.dsh.startOptions[0].skipUserPlugins, false);
+
+    // Also attached at position #2 during skipUserPlugins recovery start.
+    const fSkip = fixture({
+      initialConfig: {
+        pluginRecovery: { skipUserPlugins: true, reason: 'broken', at: '2026-01-01T00:00:00Z', appVersion: '1.2.3' },
+      },
+      ensureTaskControlPlugin: async () => ({ ok: true, added: false, overlayFile: 'C:/task-control.patch.yml' }),
+      ensureEngineeringPolicyPlugin: async () => ({ ok: true, added: false, overlayFile: 'C:/engineering-policy.patch.yml' }),
+      ensureDesktopInstallPlugin: () => ({ ok: true, overlayFile: 'C:/desktop-install.patch.yml' }),
+    });
+    try {
+      await fSkip.controller.start();
+      assert.equal(fSkip.dsh.startOptions[0].skipUserPlugins, true);
+      assert.deepEqual(fSkip.dsh.startOptions[0].patchFiles.slice(0, 3), [
+        'C:/task-control.patch.yml',
+        'C:/engineering-policy.patch.yml',
+        'C:/desktop-install.patch.yml',
+      ]);
+    } finally {
+      await fSkip.controller.shutdown();
+    }
+  } finally {
+    await f.controller.shutdown();
+  }
+});
+
+test('P1-6: ensureEngineeringPolicyPlugin failure degrades into skippedBuiltins while DSH_CANCELLED aborts start', async () => {
+  const f = fixture({
+    ensureEngineeringPolicyPlugin: async () => ({ ok: false, error: 'missing-source:package.json' }),
+  });
+  try {
+    await f.controller.start();
+    assert.equal(f.dsh.state, 'ready');
+    const skipped = f.controller.snapshot().skippedBuiltins;
+    assert.ok(skipped.some((row) => row.label.includes('dsh-engineering-policy') && row.error.includes('missing-source:package.json')));
+  } finally {
+    await f.controller.shutdown();
+  }
+
+  const fCancel = fixture({
+    ensureEngineeringPolicyPlugin: async () => {
+      throw Object.assign(new Error('cancelled'), { code: 'DSH_CANCELLED' });
+    },
+  });
+  try {
+    await assert.rejects(() => fCancel.controller.start(), { code: 'DSH_CANCELLED' });
+    assert.equal(fCancel.dsh.startCalls, 0);
+  } finally {
+    await fCancel.controller.shutdown();
+  }
+});

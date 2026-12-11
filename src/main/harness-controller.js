@@ -6,12 +6,15 @@ const { prepareDshImForStart } = require('./dsh-im-desktop');
 const { prepareDshCloudForStart, resolveDshCloudEnsure } = require('./dsh-cloud-desktop');
 const { startDshProjectForStart } = require('./dsh-project-desktop');
 const { prepareAcpAgentsStep, recordAcpAgentsResult } = require('./dsh-acp-agents-desktop');
+const { prepareEngineeringPolicyForStart } = require('./dsh-engineering-policy-desktop');
 const importGuard = require('./import-guard');
 const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
 
 const DEFAULT_STABLE_MS = 60_000;
 const MAX_RESTART_DELAY_MS = 30_000;
 const STOP_DRAIN_MS = 2000;
+const DEFAULT_ENSURE_PLUGIN = async () => ({ ok: true, added: false });
+const ensureFn = (/** @type {any} */ fn) => fn || DEFAULT_ENSURE_PLUGIN;
 
 function errorMessage(error) {
   if (error instanceof Error) return error.message;
@@ -61,12 +64,10 @@ class HarnessController extends EventEmitter {
     this.currentConfigRevision = options.currentConfigRevision || (() => undefined);
     this.stripDroppedPlugins = options.stripDroppedPlugins;
     this.ensureDesktopInstallPlugin = options.ensureDesktopInstallPlugin || (() => {});
-    this.ensureTaskControlPlugin = options.ensureTaskControlPlugin
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDesktopPlatformSession = options.ensureDesktopPlatformSession
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDesktopAcpAgents = options.ensureDesktopAcpAgents
-      || (async () => ({ ok: true, added: false }));
+    this.ensureTaskControlPlugin = ensureFn(options.ensureTaskControlPlugin);
+    this.ensureEngineeringPolicyPlugin = ensureFn(options.ensureEngineeringPolicyPlugin);
+    this.ensureDesktopPlatformSession = ensureFn(options.ensureDesktopPlatformSession);
+    this.ensureDesktopAcpAgents = ensureFn(options.ensureDesktopAcpAgents);
     this.removeDshMarketPreset = options.removeDshMarketPreset
       || (async () => ({ ok: true, changed: false }));
     this.ensureDesktopUsagePanel = options.ensureDesktopUsagePanel
@@ -672,6 +673,7 @@ class HarnessController extends EventEmitter {
       }
       throw new Error(`桌面内置任务保护失败：${errorMessage(error)}`);
     }
+    await prepareEngineeringPolicyForStart(this, checkCurrent, patchFiles);
     // Independent overlays (no shared cordis.patch.yml mutation) yield between sync FS probes.
     const [platformSession, acpAgents, office] = await this.runYieldedPrepBatch([
       () => this.prepareLoggedStep('平台文档会话路由未接入', () => (typeof this.ensureDesktopPlatformSession === 'function' ? this.ensureDesktopPlatformSession() : null), checkCurrent),
