@@ -159,5 +159,39 @@
       "kind": "source",
       "origin": "attribution stub; npm dshmarket@1.14.0 source snapshot removed (DESKTOP-FORK.md)"
     }
+  },
+  "externalTrees": {
+    "dsh-acp": {
+      "path": "dsh-acp",
+      "kind": "hashed",
+      "origin": "https://github.com/ChisaAlter/dsh-acp-agents.git v0.5.0 (MIT)",
+      "esbuildHook": false,
+      "source": {
+        "repo": "https://github.com/ChisaAlter/dsh-acp-agents.git",
+        "version": "0.5.0"
+      },
+      "hashed": {
+        "sources": [
+          "client-src",
+          "tools/build-client.mjs",
+          "tools/runtime-build"
+        ],
+        "artifacts": [
+          "client/client.js",
+          "lib/vendor/agent-runtime.cjs",
+          "lib/vendor/mcp-bridge.cjs"
+        ],
+        "sourceHash": "91bf6ef6fc25bbe118b17b54f4da2a49a26ee32708201c2bd2cf43d85bbd8f46",
+        "artifactHash": "6701788179f3f45f75fee87f07d7a7b99079970dd6b65f91a3301d29929b6d75"
+      },
+      "recordCommands": [
+        [
+          "tools/build-client.mjs"
+        ],
+        [
+          "tools/runtime-build/build.mjs"
+        ]
+      ]
+    }
   }
 }

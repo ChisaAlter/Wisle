@@ -42,8 +42,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
+
+const require = createRequire(import.meta.url);
+const { readPin, parsePin } = require('../src/shared/harness-upstream.js');
+const { assertDesktopForks } = require('../src/shared/harness-desktop-forks.js');
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const esbuildHookPath = path.join(repoRoot, 'scripts', 'plugin-build-esbuild.mjs');
@@ -283,24 +288,153 @@ function hashedSpecProblems(spec) {
   return problems;
 }
 
-function checkSchema(name, entry) {
+/**
+ * @param {string} raw
+ * @returns {string}
+ */
+function normalizeRelPath(raw) {
+  return raw.replaceAll('\\', '/').replace(/^(?:\.\/)+/, '').replace(/\/+$/, '');
+}
+
+/**
+ * @param {string} raw
+ * @returns {string | null}
+ */
+function externalPathProblem(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    return 'external tree requires a non-empty relative "path"';
+  }
+  if (path.isAbsolute(raw)) {
+    return `external tree path "${raw}" must be relative to the repository root`;
+  }
+  const norm = normalizeRelPath(raw);
+  if (!norm || norm === '.' || norm === '..' || norm.startsWith('../') || norm.includes('/../')) {
+    return `external tree path "${raw}" must stay inside the repository root`;
+  }
+  if (norm === 'vendor' || norm.startsWith('vendor/')) {
+    return `external tree path "${raw}" is under vendor/ and belongs in "trees"`;
+  }
+  return null;
+}
+
+/**
+ * @param {string} name
+ * @param {Record<string, any>} entry
+ * @param {string} pkgDir
+ * @param {string} vendorDir
+ * @param {{ assertDesktopForksFn?: (vendorRoot: string, npmVersion: string) => void }} [options]
+ * @returns {string[]}
+ */
+function checkPinnedTree(name, entry, pkgDir, vendorDir, { assertDesktopForksFn = assertDesktopForks } = {}) {
+  /** @type {string[]} */
   const problems = [];
+  const pinPath = path.join(vendorDir, entry.pin);
+  if (!fs.existsSync(pinPath)) {
+    return [`declared pin file "${entry.pin}" is missing`];
+  }
+  let pin;
+  try {
+    const upstreamPinPath = path.resolve(vendorDir, 'harness-upstream.json');
+    pin = path.resolve(pinPath) === upstreamPinPath
+      ? readPin(path.dirname(vendorDir))
+      : parsePin(fs.readFileSync(pinPath, 'utf8'));
+  } catch (error) {
+    return [`invalid pin file "${entry.pin}": ${error instanceof Error ? error.message : String(error)}`];
+  }
+
+  const pkgJsonPath = path.join(pkgDir, 'package.json');
+  if (!fs.existsSync(pkgJsonPath)) {
+    return ['package.json is missing'];
+  }
+  let pkg;
+  try {
+    pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+  } catch (error) {
+    return [`package.json is invalid JSON: ${error instanceof Error ? error.message : String(error)}`];
+  }
+  if (pkg.version !== pin.npm) {
+    problems.push(
+      `package.json version ${JSON.stringify(pkg.version)} does not match ${entry.pin} npm ${JSON.stringify(pin.npm)}`,
+    );
+  }
+  if (name === 'deepseek-harness' || entry.desktopForks === true) {
+    try {
+      assertDesktopForksFn(pkgDir, pin.npm);
+    } catch (error) {
+      problems.push(`desktop forks check failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * @param {Record<string, any>} entry
+ * @param {string} pkgDir
+ * @returns {string[]}
+ */
+function checkSourceVersion(entry, pkgDir) {
+  const expectedVersion = typeof entry.source?.version === 'string' ? entry.source.version.trim() : '';
+  if (!expectedVersion) return [];
+  const pkgJsonPath = path.join(pkgDir, 'package.json');
+  if (!fs.existsSync(pkgJsonPath)) return ['package.json is missing (required to verify source.version)'];
+  let pkg;
+  try {
+    pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+  } catch (error) {
+    return [`package.json is invalid JSON: ${error instanceof Error ? error.message : String(error)}`];
+  }
+  if (pkg.version !== expectedVersion) {
+    return [
+      `package.json version ${JSON.stringify(pkg.version)} does not match registered source.version ${JSON.stringify(expectedVersion)}`,
+    ];
+  }
+  return [];
+}
+
+/**
+ * @param {string} name
+ * @param {Record<string, any>} entry
+ * @returns {string[]}
+ */
+function checkRebuildSchema(name, entry) {
+  /** @type {string[]} */
+  const problems = [];
+  const spec = entry.rebuild;
+  if (!spec || !Array.isArray(spec.commands) || spec.commands.length === 0 ||
+      !Array.isArray(spec.outputs) || spec.outputs.length === 0) {
+    problems.push('kind "rebuild" requires rebuild.commands and rebuild.outputs');
+  }
+  const invalidSibling = (/** @type {unknown} */ s) =>
+    typeof s !== 'string' || !/^[^/\\]+$/.test(s) || s === '.' || s === '..' || s === name;
+  if (spec?.siblings !== undefined && (!Array.isArray(spec.siblings) || spec.siblings.some(invalidSibling))) {
+    problems.push('rebuild.siblings must be an array of other vendor directory names');
+  }
+  if (entry.hashed) problems.push(...hashedSpecProblems(entry.hashed));
+  return problems;
+}
+
+/**
+ * @param {string} name
+ * @param {Record<string, any>} entry
+ * @param {{ isExternal?: boolean }} [options]
+ * @returns {string[]}
+ */
+function checkSchema(name, entry, { isExternal = false } = {}) {
+  /** @type {string[]} */
+  const problems = [];
+  if (isExternal) {
+    const pathProblem = externalPathProblem(entry.path);
+    if (pathProblem) problems.push(pathProblem);
+  }
   if (!KNOWN_KINDS.has(entry.kind)) {
     problems.push(`unknown kind "${entry.kind}"`);
     return problems;
   }
+  if (entry.kind === 'pinned' && (typeof entry.pin !== 'string' || entry.pin.trim() === '')) {
+    problems.push('kind "pinned" requires a non-empty "pin" file path');
+  }
   if (entry.kind === 'rebuild') {
-    const spec = entry.rebuild;
-    if (!spec || !Array.isArray(spec.commands) || spec.commands.length === 0 ||
-        !Array.isArray(spec.outputs) || spec.outputs.length === 0) {
-      problems.push('kind "rebuild" requires rebuild.commands and rebuild.outputs');
-    }
-    if (spec?.siblings !== undefined && (!Array.isArray(spec.siblings) ||
-        spec.siblings.some((s) => typeof s !== 'string' ||
-          !/^[^/\\]+$/.test(s) || s === '.' || s === '..' || s === name))) {
-      problems.push('rebuild.siblings must be an array of other vendor directory names');
-    }
-    if (entry.hashed) problems.push(...hashedSpecProblems(entry.hashed));
+    problems.push(...checkRebuildSchema(name, entry));
   }
   if (entry.kind === 'hashed') {
     problems.push(...hashedSpecProblems(entry.hashed));
@@ -314,79 +448,250 @@ function checkSchema(name, entry) {
   return problems;
 }
 
-async function checkTree(name, entry, vendorDir) {
-  const pkgDir = path.join(vendorDir, name);
-  const problems = checkSchema(name, entry);
+/**
+ * @param {string} name
+ * @param {Record<string, any>} entry
+ * @param {string} vendorDir
+ * @param {{
+ *   pkgDir?: string,
+ *   isExternal?: boolean,
+ *   assertDesktopForksFn?: (vendorRoot: string, npmVersion: string) => void,
+ * }} [options]
+ * @returns {Promise<string[]>}
+ */
+async function checkTree(name, entry, vendorDir, {
+  pkgDir = path.join(vendorDir, name),
+  isExternal = false,
+  assertDesktopForksFn = assertDesktopForks,
+} = {}) {
+  const problems = checkSchema(name, entry, { isExternal });
   if (problems.length) return problems;
-  if (!fs.existsSync(pkgDir)) return [`registered but vendor/${name} does not exist`];
+  const displayPath = isExternal ? normalizeRelPath(entry.path) : `vendor/${name}`;
+  if (!fs.existsSync(pkgDir)) return [`registered but ${displayPath} does not exist`];
+  if (entry.kind === 'pinned') {
+    problems.push(...checkPinnedTree(name, entry, pkgDir, vendorDir, { assertDesktopForksFn }));
+  }
+  problems.push(...checkSourceVersion(entry, pkgDir));
   if (entry.rebuild) problems.push(...await checkRebuildTree(name, entry.rebuild, pkgDir));
   if (entry.hashed) problems.push(...checkHashedTree(name, entry.hashed, pkgDir));
   if (entry.kind === 'artifacts') problems.push(...checkArtifactsTree(name, entry.artifacts ?? {}, pkgDir));
   return problems;
 }
 
-/** Run the whole registration + consistency check. Returns problem strings. */
-export async function checkVendorProvenance(vendorDir, { only } = {}) {
+/**
+ * Verify that non-vendor/ directories packaged via package.json build.extraResources
+ * are registered in provenance.json externalTrees.
+ * @param {string} rootDir
+ * @param {Record<string, Record<string, any>>} externalTrees
+ * @returns {string[]}
+ */
+function checkExtraResourcesRegistration(rootDir, externalTrees) {
+  const pkgPath = path.join(rootDir, 'package.json');
+  if (!fs.existsSync(pkgPath)) return [];
+  let pkg;
+  try {
+    pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  } catch {
+    return [];
+  }
+  const extraResources = pkg?.build?.extraResources;
+  if (!Array.isArray(extraResources)) return [];
+
+  const registeredPaths = new Set();
+  for (const entry of Object.values(externalTrees)) {
+    if (typeof entry?.path === 'string' && entry.path.trim() !== '') {
+      registeredPaths.add(normalizeRelPath(entry.path));
+    }
+  }
+
+  /** @type {string[]} */
   const problems = [];
+  for (const item of extraResources) {
+    if (typeof item?.from !== 'string') continue;
+    const norm = normalizeRelPath(item.from);
+    if (!norm || norm === 'vendor' || norm.startsWith('vendor/') || norm.startsWith('build/')) {
+      continue;
+    }
+    if (!registeredPaths.has(norm)) {
+      problems.push(`package.json build.extraResources "${norm}" is not registered in provenance.json externalTrees`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * @param {string} rootDir
+ * @param {Record<string, Record<string, any>>} trees
+ * @param {Record<string, Record<string, any>>} externalTrees
+ * @returns {string[]}
+ */
+function checkExternalTreeRegistry(rootDir, trees, externalTrees) {
+  /** @type {string[]} */
+  const problems = [];
+  const seenPaths = new Map();
+  for (const [name, entry] of Object.entries(externalTrees)) {
+    if (trees[name]) {
+      problems.push(`externalTrees "${name}" collides with vendor trees entry "${name}"`);
+    }
+    if (typeof entry?.path === 'string' && !externalPathProblem(entry.path)) {
+      const norm = normalizeRelPath(entry.path);
+      if (seenPaths.has(norm)) {
+        problems.push(`externalTrees "${name}" duplicates path "${norm}" already registered by "${seenPaths.get(norm)}"`);
+      } else {
+        seenPaths.set(norm, name);
+      }
+      if (!fs.existsSync(path.join(rootDir, norm))) {
+        problems.push(`provenance.json externalTrees registers missing ${norm}`);
+      }
+    }
+  }
+  problems.push(...checkExtraResourcesRegistration(rootDir, externalTrees));
+  return problems;
+}
+
+/**
+ * @param {string} vendorDir
+ * @param {string[]} onDisk
+ * @param {Record<string, Record<string, any>>} trees
+ * @param {Record<string, Record<string, any>>} externalTrees
+ * @returns {string[]}
+ */
+function checkReadmeTable(vendorDir, onDisk, trees, externalTrees) {
+  const readmePath = path.join(vendorDir, 'README.md');
+  if (!fs.existsSync(readmePath)) return ['vendor/README.md is missing'];
+  /** @type {string[]} */
+  const problems = [];
+  const inReadme = readmeTreeNames(fs.readFileSync(readmePath, 'utf8'));
+  for (const name of onDisk) {
+    if (!inReadme.has(name)) problems.push(`vendor/${name} has no row in the README table`);
+  }
+  for (const name of Object.keys(externalTrees).sort()) {
+    if (!inReadme.has(name)) problems.push(`external tree ${name} has no row in the README table`);
+  }
+  for (const name of inReadme) {
+    if (!trees[name] && !externalTrees[name]) {
+      problems.push(`README table row "${name}/" is not in provenance.json`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * @param {Record<string, any>} data
+ * @param {string} vendorDir
+ * @param {string} name
+ * @returns {{ entry: Record<string, any>, pkgDir: string, isExternal: boolean, displayName: string } | null}
+ */
+function resolveRegisteredTree(data, vendorDir, name) {
+  const trees = data.trees ?? {};
+  const externalTrees = data.externalTrees ?? {};
+  if (trees[name]) {
+    return {
+      entry: trees[name],
+      pkgDir: path.join(vendorDir, name),
+      isExternal: false,
+      displayName: `vendor/${name}`,
+    };
+  }
+  if (externalTrees[name]) {
+    const entry = externalTrees[name];
+    const relPath = typeof entry.path === 'string' ? entry.path : name;
+    return {
+      entry,
+      pkgDir: path.join(path.dirname(vendorDir), relPath),
+      isExternal: true,
+      displayName: normalizeRelPath(relPath),
+    };
+  }
+  return null;
+}
+
+/**
+ * Run the whole registration + consistency check. Returns problem strings.
+ * @param {string} vendorDir
+ * @param {{ only?: string, assertDesktopForks?: (vendorRoot: string, npmVersion: string) => void }} [options]
+ * @returns {Promise<string[]>}
+ */
+export async function checkVendorProvenance(vendorDir, {
+  only,
+  assertDesktopForks: assertDesktopForksFn = assertDesktopForks,
+} = {}) {
+  /** @type {string[]} */
+  const problems = [];
+  const rootDir = path.dirname(vendorDir);
   const { data } = loadProvenance(vendorDir);
   const trees = data.trees ?? {};
+  const externalTrees = data.externalTrees ?? {};
   const registered = Object.keys(trees).sort();
+  const externalNames = Object.keys(externalTrees).sort();
   const onDisk = vendorTreeNames(vendorDir);
+
   for (const name of onDisk) {
     if (!trees[name]) problems.push(`vendor/${name} is not registered in provenance.json`);
   }
   for (const name of registered) {
     if (!onDisk.includes(name)) problems.push(`provenance.json registers missing vendor/${name}`);
   }
-  const readmePath = path.join(vendorDir, 'README.md');
-  if (!fs.existsSync(readmePath)) {
-    problems.push('vendor/README.md is missing');
-  } else {
-    const inReadme = readmeTreeNames(fs.readFileSync(readmePath, 'utf8'));
-    for (const name of onDisk) {
-      if (!inReadme.has(name)) problems.push(`vendor/${name} has no row in the README table`);
-    }
-    for (const name of inReadme) {
-      if (!trees[name]) problems.push(`README table row "${name}/" is not in provenance.json`);
-    }
-  }
-  const names = only ? [only] : registered;
+  problems.push(...checkExternalTreeRegistry(rootDir, trees, externalTrees));
+  problems.push(...checkReadmeTable(vendorDir, onDisk, trees, externalTrees));
+
+  const allNames = [...new Set([...registered, ...externalNames])].sort();
+  const names = only ? [only] : allNames;
   for (const name of names) {
-    if (!trees[name]) {
+    const resolved = resolveRegisteredTree(data, vendorDir, name);
+    if (!resolved) {
       problems.push(`--only target "${name}" is not registered`);
       continue;
     }
-    for (const problem of await checkTree(name, trees[name], vendorDir)) {
+    const treeProblems = await checkTree(name, resolved.entry, vendorDir, {
+      pkgDir: resolved.pkgDir,
+      isExternal: resolved.isExternal,
+      assertDesktopForksFn,
+    });
+    for (const problem of treeProblems) {
       problems.push(`${name}: ${problem}`);
     }
   }
   return problems;
 }
 
-/** Refresh a registration the legitimate way (see the file header). */
-export async function recordTree(vendorDir, name) {
-  const { file, data } = loadProvenance(vendorDir);
-  const entry = data.trees?.[name];
-  if (!entry) throw new Error(`vendor/${name} is not registered in provenance.json`);
-  const pkgDir = path.join(vendorDir, name);
+/**
+ * @param {string} name
+ * @param {Record<string, any>} entry
+ * @param {string} pkgDir
+ * @param {string} displayName
+ * @returns {boolean}
+ */
+function applyRecordMutation(name, entry, pkgDir, displayName) {
   if (entry.kind === 'rebuild' || entry.kind === 'hashed') {
     const commands = entry.recordCommands ?? entry.rebuild?.commands;
     if (!commands?.length) {
-      throw new Error(`vendor/${name} declares no rebuild commands to record with`);
+      throw new Error(`${displayName} declares no rebuild commands to record with`);
     }
     runCommands(commands, pkgDir, { esbuildHook: entry.esbuildHook !== false });
-    if (!entry.hashed) return { wrote: false, note: `rebuilt ${name} artifacts in place` };
+    if (!entry.hashed) return false;
     entry.hashed.sourceHash = hashFileSet(pkgDir, entry.hashed.sources ?? []).digest;
     entry.hashed.artifactHash = hashFileSet(pkgDir, entry.hashed.artifacts ?? []).digest;
-  } else if (entry.kind === 'artifacts') {
+    return true;
+  }
+  if (entry.kind === 'artifacts') {
     const result = hashFileSet(pkgDir, entry.artifacts?.paths ?? ['.']);
     if (result.missing.length) {
       throw new Error(`cannot record ${name}: missing ${result.missing.join(', ')}`);
     }
     entry.artifacts.artifactHash = result.digest;
-  } else {
-    throw new Error(`vendor/${name} is kind "${entry.kind}" — nothing to record`);
+    return true;
   }
+  throw new Error(`${displayName} is kind "${entry.kind}" — nothing to record`);
+}
+
+/** Refresh a registration the legitimate way (see the file header). */
+export async function recordTree(vendorDir, name) {
+  const { file, data } = loadProvenance(vendorDir);
+  const resolved = resolveRegisteredTree(data, vendorDir, name);
+  if (!resolved) throw new Error(`${name} is not registered in provenance.json`);
+  const wrote = applyRecordMutation(name, resolved.entry, resolved.pkgDir, resolved.displayName);
+  if (!wrote) return { wrote: false, note: `rebuilt ${name} artifacts in place` };
   fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
   return { wrote: true, note: `updated ${file}` };
 }
