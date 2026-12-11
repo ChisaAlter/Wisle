@@ -31,6 +31,17 @@ export function createTaskStore(ctx, storeFile) {
     warn: (message) => (ctx.logger?.warn ? ctx.logger.warn(message) : console.warn(message)),
   });
   const tasks = new Map((stored?.tasks || []).map((task) => [task.taskId, task]));
+  const byChild = new Map();
+  const indexTaskByChild = (task) => {
+    if (!task?.childId) return;
+    let list = byChild.get(task.childId);
+    if (!list) {
+      list = [];
+      byChild.set(task.childId, list);
+    }
+    list.push(task);
+  };
+  for (const task of tasks.values()) indexTaskByChild(task);
   const receipts = new Map();
   const active = new Map();
   const settling = new Map();
@@ -43,7 +54,9 @@ export function createTaskStore(ctx, storeFile) {
     const { requestKey, requestArguments, ...presentation } = task;
     parent.session.append(`acp-delegation/${kind}`, JSON.parse(JSON.stringify({ ...presentation, runId: task.taskId, preview: text(task.output).slice(0, 1200) })), { ignorable: true });
   };
-  const latest = (parentId, childId) => [...tasks.values()].findLast((task) => task.parentId === parentId && task.childId === childId);
+  const latestByChild = (childId) => byChild.get(childId)?.at(-1);
+  const activeByChild = (childId) => byChild.get(childId)?.findLast((task) => !terminal(task));
+  const latest = (parentId, childId) => byChild.get(childId)?.findLast((task) => task.parentId === parentId);
   function removeTaskNotices(parent, task) {
     if (!parent?.inbox?.remove) return;
     const queued = [...(parent.inbox.nextTurn || []), ...(parent.inbox.nextStep || [])];
@@ -57,7 +70,7 @@ export function createTaskStore(ctx, storeFile) {
     }
   }
   function activity(childId, update) {
-    const task = [...tasks.values()].findLast(item => item.childId === childId && !terminal(item));
+    const task = activeByChild(childId);
     if (!task) return;
     Object.assign(task, update, { quiet: false });
     dirty.add(task.taskId);
@@ -162,7 +175,9 @@ export function createTaskStore(ctx, storeFile) {
     const taskId = extra.taskId || crypto.randomUUID();
     const task = { ...identity, ...extra, parentId: parent.id, taskId, runId: taskId,
       startedAt: Date.now(), lastActivityAt: Date.now(), usagePending: true, quiet: false, quietNoticeAt: undefined, activeTools: [], startSeq: service('agents')?.get(identity.childId)?.session.seq ?? 0, status: 'running', deliveryState: 'pending', deliveryMessageId: `acp-result-${taskId}`, output: [] };
-    tasks.set(taskId, task); save(); append(parent, 'start', task); return task;
+    tasks.set(taskId, task);
+    indexTaskByChild(task);
+    save(); append(parent, 'start', task); return task;
   }
   function lookupIdempotent(parentId, requestId, args) {
     if (requestId === undefined) return null;
@@ -349,9 +364,9 @@ export function createTaskStore(ctx, storeFile) {
       }
     }, { global: true });
   }
-  return { begin, attach, once, lookupIdempotent, snapshot, cancel, recover, get, latest, install, save, finish, tasks, activity, checkActivity,
+  return { begin, attach, once, lookupIdempotent, snapshot, cancel, recover, get, latest, latestByChild, activeByChild, install, save, finish, tasks, activity, checkActivity,
     setInteraction(childId, interaction) {
-      const task = [...tasks.values()].findLast((item) => item.childId === childId && !terminal(item));
+      const task = activeByChild(childId);
       if (task) { task.pendingInteraction = interaction; task.lastActivityAt = Date.now(); task.quiet = false; save(); const parent = service('agents')?.get(task.parentId); if (parent) append(parent, 'state', task); }
     },
     async followup(parent, childId, message, signal) {

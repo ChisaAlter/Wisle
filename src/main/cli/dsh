@@ -1,0 +1,24 @@
+#!/bin/sh
+# Stable, unversioned Wisle CLI shim. Resolves the installed bundle's bundled Node
+# and delegates to dsh-cli-shim.mjs which runs the active extractedHarnessRoot().
+set -e
+launcher=$0
+while [ -L "$launcher" ]; do
+  directory=$(CDPATH= cd -- "$(dirname -- "$launcher")" && pwd -P)
+  target=$(readlink "$launcher")
+  case "$target" in
+    /*) launcher=$target ;;
+    *) launcher=$directory/$target ;;
+  esac
+done
+resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
+node_bin=""
+if [ -x "$resources/runtime/primary-runtime/dependencies/node/bin/node" ]; then
+  node_bin="$resources/runtime/primary-runtime/dependencies/node/bin/node"
+elif [ -x "$resources/node" ]; then
+  node_bin="$resources/node"
+else
+  echo "Wisle CLI: bundled Node binary was not found under $resources" >&2
+  exit 1
+fi
+exec "$node_bin" "$resources/runtime/cli/dsh-cli-shim.mjs" "$resources" "$@"
