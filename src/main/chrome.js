@@ -26,6 +26,12 @@ const {
   applyWindowMaterial,
   resetWindowMaterial,
 } = require('./window-material');
+const {
+  canCaptureNormalBounds,
+  clampRectToDisplays,
+  isRectVisibleOnDisplays,
+  isValidRect,
+} = require('./window-geometry-guard');
 
 const TITLEBAR_HEIGHT = 44;
 // The inject script builds its window controls through window.whaleDom; the
@@ -248,10 +254,22 @@ const DEFAULT_NORMAL_SIZE = { width: 1440, height: 920 };
  */
 function restorableNormalBounds(win) {
   const bounds = win.getBounds();
-  const area = screen.getDisplayMatching(bounds).workArea;
+  const area = screen.getDisplayMatching?.(bounds)?.workArea
+    || screen.getPrimaryDisplay?.()?.workArea
+    || { x: 0, y: 0, width: DEFAULT_NORMAL_SIZE.width, height: DEFAULT_NORMAL_SIZE.height };
   const normal = win._dshNormalBounds;
-  if (normal && !coversWorkArea(normal, area)) {
-    return normal;
+  if (isValidRect(normal)) {
+    if (isRectVisibleOnDisplays(normal, screen)) {
+      const normalArea = screen.getDisplayMatching?.(normal)?.workArea || area;
+      if (!coversWorkArea(normal, normalArea)) {
+        return normal;
+      }
+    } else {
+      const clamped = clampRectToDisplays(normal, screen, { fallbackWorkArea: area });
+      if (clamped && !coversWorkArea(clamped, area)) {
+        return clamped;
+      }
+    }
   }
   const width = Math.min(DEFAULT_NORMAL_SIZE.width, area.width);
   const height = Math.min(DEFAULT_NORMAL_SIZE.height, area.height);
@@ -575,14 +593,19 @@ function attachIntegratedChrome(win, options = {}) {
   win._dshNormalBounds = win.getBounds();
   let lastMaximized = null;
   const syncMaximizedState = () => {
-    if (!transparentWindows.has(win)) return;
+    if (win.isDestroyed() || !transparentWindows.has(win)) {
+      return;
+    }
     const maximized = isEffectivelyMaximized(win);
     if (maximized !== lastMaximized) {
       lastMaximized = maximized;
       sendWindowState(win);
     }
-    if (!maximized) {
-      win._dshNormalBounds = win.getBounds();
+    if (!maximized && canCaptureNormalBounds(win)) {
+      const nextBounds = win.getBounds();
+      if (isValidRect(nextBounds)) {
+        win._dshNormalBounds = nextBounds;
+      }
     }
   };
   win.on('resize', syncMaximizedState);

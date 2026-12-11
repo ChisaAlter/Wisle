@@ -58,24 +58,6 @@ const yieldTurn = () => {
 function persistInitialWorkspace(workspace) {
   if (!hasStoredWorkspace(workspace)) saveConfig({ workspace });
 }
-
-/**
- * Bind browser guests to the current and future harness views.
- * @param {() => any} getBrowserGuests
- * @param {() => any} getShortcutService
- */
-function subscribeBrowserGuests(getBrowserGuests, getShortcutService) {
-  const bind = (/** @type {any} */ view, /** @type {any} */ win) => {
-    getBrowserGuests()?.bind(
-      view.webContents,
-      win,
-      (/** @type {any} */ guest, /** @type {any} */ name) => getShortcutService()?.attachGuest(guest, name),
-    );
-  };
-  onHarnessViewEvent('created', bind);
-  const existingView = getHarnessView();
-  if (existingView) bind(existingView, getMainWindow());
-}
 const listInstalledPlugins = () => require('./plugins').listInstalledPlugins();
 /** @param {any} spec @param {any} options */
 const installPlugin = (spec, options) => require('./marketplace-install').installPlugin(spec, options);
@@ -87,6 +69,24 @@ const uninstallPlugin = (name, options) => require('./marketplace-install').unin
 const listMarketplace = (options) => require('./marketplace-catalog').listMarketplace(options);
 /** @param {any} kind @param {any} target @param {any} run */
 const recordMarketplaceOperation = (kind, target, run) => require('./marketplace-state').recordMarketplaceOperation(kind, target, run);
+
+/** @param {import('./app-shell-state').ShellState} state */
+function clearBackgroundIfPendingActivation(state) {
+  if (state.pendingForegroundActivation) state.backgroundStartup = false;
+}
+
+/**
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {() => void} showForeground
+ * @param {boolean} shouldActivate
+ * @param {(tab: 'import' | 'plugins') => void | Promise<unknown>} [openLauncherTab]
+ * @param {'import' | 'plugins' | null} [pendingLauncherTab]
+ */
+function flushPendingForegroundActivation(state, showForeground, shouldActivate, openLauncherTab, pendingLauncherTab) {
+  if (state.quitting) return;
+  if (pendingLauncherTab && typeof openLauncherTab === 'function') { void openLauncherTab(pendingLauncherTab); return; }
+  if (shouldActivate) showForeground();
+}
 
 /**
  * Run macOS legacy Keychain migration at startup and log non-trivial outcomes.
@@ -608,7 +608,9 @@ async function runAppReady({
     getView: () => getHarnessView(),
     getOrigin: () => getHarnessOrigin(),
   });
-  subscribeBrowserGuests(getBrowserGuests, getShortcutService);
+  const { installDesktopProductBridges, subscribeBrowserGuests } = require('./desktop-product-bridges');
+  subscribeBrowserGuests({ getBrowserGuests, getShortcutService, onHarnessViewEvent, getHarnessView, getMainWindow });
+  state.disposeFileDrag = installDesktopProductBridges({ ipcMain, app, session: session.defaultSession, getView: () => getHarnessView(), getOrigin: () => getHarnessOrigin(), getWindow: () => getMainWindow() });
 
   // Embedded Platform documents (usage/top-up): an isolated WebContentsView
   // child with account-scoped partitions and main-owned credential header
@@ -665,7 +667,11 @@ async function runAppReady({
 
   await yieldTurn();
   startDesktopCloudRuntime(state, dsh);
+  clearBackgroundIfPendingActivation(state);
   const startupOptions = { activate: !state.backgroundStartup };
+  let shouldActivate = false;
+  /** @type {'import' | 'plugins' | null} */
+  let pendingLauncherTab = null;
   try {
     if (process.argv.includes('--dshd-from-launcher')) {
       const handoffTab = ['import', 'plugins'].find((tab) => process.argv.includes(`--launcher-tab=${tab}`));
@@ -689,7 +695,16 @@ async function runAppReady({
     }
   } finally {
     state.backgroundStartup = false;
+    state.shellReady = true;
+    shouldActivate = state.pendingForegroundActivation;
+    pendingLauncherTab = state.pendingLauncherTab;
+    state.pendingForegroundActivation = false;
+    state.pendingLauncherTab = null;
   }
+  flushPendingForegroundActivation(state, showForeground, shouldActivate, async (tab) => {
+    await openLauncher({ activate: true });
+    sendToLauncher('shell:show-tab', { tab });
+  }, pendingLauncherTab);
 }
 
 module.exports = { runAppReady };

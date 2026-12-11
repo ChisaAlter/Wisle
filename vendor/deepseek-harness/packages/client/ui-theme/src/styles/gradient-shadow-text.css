@@ -48,6 +48,14 @@ html[data-dsh-low-power-gpu]:not([data-dsh-minimal]):not([data-dsh-skin='codex']
   --dsw-menu-backdrop-filter: blur(12px) saturate(130%);
 }
 
+html[data-dshd-window-blurred]:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop] body {
+  --dsw-menu-backdrop-filter: blur(8px) saturate(120%);
+}
+
+html[data-dshd-window-hidden]:not([data-dsh-minimal]):not([data-dsh-skin='codex'])[data-dsh-backdrop] body {
+  --dsw-menu-backdrop-filter: none;
+}
+
 body[data-ds-dark-theme] [data-menu-material] {
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
 }
