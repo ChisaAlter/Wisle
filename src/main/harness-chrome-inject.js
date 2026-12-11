@@ -228,6 +228,7 @@
       || resolveTokenHex(style, '--dsw-alias-bg-layer-1');
   }
 
+  /** @param {Element | null} [el] */
   function opaqueBg(el) {
     const targetBg = readElementOrTokenBg(el || document.body || document.documentElement);
     if (targetBg) {
@@ -526,26 +527,60 @@
     return host;
   }
 
-  function placeControls(host) {
-    host.style.top = '0px';
-    host.style.right = '0px';
-    host.style.width = `${windowControlsRight()}px`;
-    host.style.height = `${CAPTION_HEIGHT}px`;
-    host.style.gap = `${CONTROL_GAP}px`;
-    host.style.padding = `${EDGE_Y}px ${EDGE}px`;
+  /** @param {any} styleObj @param {string} key @param {string} value */
+  function setStyleProp(styleObj, key, value) {
+    if (styleObj[key] !== value) {
+      styleObj[key] = value;
+    }
   }
 
+  /** @param {string} name @param {string} value */
+  function setCssVar(name, value) {
+    const winAny = /** @type {any} */ (window);
+    const cache = winAny.__dshShellCssVars || (winAny.__dshShellCssVars = {});
+    if (cache[name] !== value) {
+      cache[name] = value;
+      document.documentElement.style.setProperty(name, value);
+    }
+  }
+
+  /** @param {Element} el @param {string} name @param {boolean} active */
+  function setToggleAttr(el, name, active) {
+    const present = el.hasAttribute(name);
+    if (active) {
+      if (!present) el.setAttribute(name, '');
+    } else if (present) {
+      el.removeAttribute(name);
+    }
+  }
+
+  /** @param {Element | null} el @param {string} name @param {string} value */
+  function setAttrIfChanged(el, name, value) {
+    if (el && el.getAttribute(name) !== value) {
+      el.setAttribute(name, value);
+    }
+  }
+
+  /** @param {HTMLElement} host */
+  function placeControls(host) {
+    setStyleProp(host.style, 'top', '0px');
+    setStyleProp(host.style, 'right', '0px');
+    setStyleProp(host.style, 'width', `${windowControlsRight()}px`);
+    setStyleProp(host.style, 'height', `${CAPTION_HEIGHT}px`);
+    setStyleProp(host.style, 'gap', `${CONTROL_GAP}px`);
+    setStyleProp(host.style, 'padding', `${EDGE_Y}px ${EDGE}px`);
+  }
+
+  /** @param {HTMLElement} host @param {boolean} maximized */
   function applyControlTheme(host, maximized) {
     const labels = controlLabels();
     const langChanged = host.dataset.lang !== labels.langKey;
     if (langChanged) {
       host.dataset.lang = labels.langKey;
-      const minBtn = host.querySelector('[data-act="minimize"]');
-      if (minBtn) minBtn.setAttribute('aria-label', labels.minimize);
-      const closeBtn = host.querySelector('[data-act="close"]');
-      if (closeBtn) closeBtn.setAttribute('aria-label', labels.close);
+      setAttrIfChanged(host.querySelector('[data-act="minimize"]'), 'aria-label', labels.minimize);
+      setAttrIfChanged(host.querySelector('[data-act="close"]'), 'aria-label', labels.close);
     }
-    const maxBtn = host.querySelector('[data-act="maximize"]');
+    const maxBtn = /** @type {HTMLElement | null} */ (host.querySelector('[data-act="maximize"]'));
     if (!maxBtn) {
       return;
     }
@@ -553,9 +588,9 @@
     if (maxBtn.dataset.mode !== mode) {
       maxBtn.dataset.mode = mode;
       mount(maxBtn, maximized ? iconRestore() : iconMax());
-      maxBtn.setAttribute('aria-label', maximized ? labels.restore : labels.maximize);
+      setAttrIfChanged(maxBtn, 'aria-label', maximized ? labels.restore : labels.maximize);
     } else if (langChanged) {
-      maxBtn.setAttribute('aria-label', maximized ? labels.restore : labels.maximize);
+      setAttrIfChanged(maxBtn, 'aria-label', maximized ? labels.restore : labels.maximize);
     }
   }
 
@@ -573,26 +608,18 @@
     return sample;
   }
 
-  function measure() {
-    document.documentElement.style.setProperty('--dsh-window-hairline', `${1 / (window.devicePixelRatio || 1)}px`);
+  function measure(reportBg = false) {
+    setCssVar('--dsh-window-hairline', `${1 / (window.devicePixelRatio || 1)}px`);
     ensureStyle();
     const host = ensureControls();
     placeControls(host);
-    document.documentElement.style.setProperty('--dshd-wco-controls', `${windowControlsRight()}px`);
-    document.documentElement.style.setProperty('--dshd-wco-caption', `${CAPTION_HEIGHT}px`);
+    setCssVar('--dshd-wco-controls', `${windowControlsRight()}px`);
+    setCssVar('--dshd-wco-caption', `${CAPTION_HEIGHT}px`);
     const winAny = /** @type {any} */ (window);
-    if (window.__dshShellMaximized) {
-      document.documentElement.setAttribute('data-window-maximized', '');
-    } else {
-      document.documentElement.removeAttribute('data-window-maximized');
-    }
-    if (winAny.__dshShellFullscreen) {
-      document.documentElement.setAttribute('data-fullscreen', '');
-    } else {
-      document.documentElement.removeAttribute('data-fullscreen');
-    }
+    setToggleAttr(document.documentElement, 'data-window-maximized', Boolean(window.__dshShellMaximized));
+    setToggleAttr(document.documentElement, 'data-fullscreen', Boolean(winAny.__dshShellFullscreen));
     applyControlTheme(host, Boolean(window.__dshShellMaximized));
-    return reportChromeBg();
+    return reportBg ? reportChromeBg() : { bg: winAny.__dshShellLastBg || '' };
   }
 
   function syncThemeChrome() {
@@ -612,9 +639,24 @@
       timer = window.setTimeout(measure, 80);
     };
     let themeTimer = 0;
+    let themeRaf = 0;
     const scheduleThemeSync = () => {
       window.clearTimeout(themeTimer);
-      themeTimer = window.setTimeout(syncThemeChrome, 40);
+      if (themeRaf && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(themeRaf);
+        themeRaf = 0;
+      }
+      themeTimer = window.setTimeout(() => {
+        themeTimer = 0;
+        if (typeof window.requestAnimationFrame === 'function') {
+          themeRaf = window.requestAnimationFrame(() => {
+            themeRaf = 0;
+            syncThemeChrome();
+          });
+        } else {
+          syncThemeChrome();
+        }
+      }, 40);
     };
     window.addEventListener('resize', schedule);
     const watchDpr = () => {
@@ -686,7 +728,7 @@
       rebindThemeObserver();
     }
     if (window.shell && typeof window.shell.onWindowState === 'function') {
-      window.shell.onWindowState((state) => {
+      window.shell.onWindowState((/** @type {any} */ state) => {
         window.__dshShellMaximized = Boolean(state && state.maximized);
         (/** @type {any} */ (window)).__dshShellFullscreen = Boolean(state && state.fullscreen);
         measure();
@@ -703,9 +745,12 @@
       }).catch((error) => { console.warn('[src/main/harness-chrome-inject.js] background operation failed', error); });
     }
     if (document.readyState && document.readyState !== 'complete') {
-      window.addEventListener('load', schedule, { once: true });
+      window.addEventListener('load', () => {
+        schedule();
+        scheduleThemeSync();
+      }, { once: true });
     }
   }
 
-  return measure();
+  return measure(true);
 })();

@@ -186,7 +186,7 @@ test('createMemoryFtsAccess sanitizes queries, falls back to LIKE on malformed M
   assert.equal(botIdx.files, 3); // MEMORY.md + 2 daily files (archive.md skipped)
   assert.equal(botIdx.total, 3);
   access.indexTeamMemory({ groupId: 'grp-1' });
-  access.indexProjectMemory({ projectId: 'proj-1', projectDir });
+  access.indexProjectMemory({ projectId: 'proj-1', content: '- Project release guide\n' });
 
   // Punctuation-only query returns empty array without querying DB
   assert.deepEqual(access.searchMemory({ query: '*** ( ) : +- "' }), []);

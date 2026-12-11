@@ -53,7 +53,7 @@ body {
   font-size: 12px;
   line-height: 18px;
   font-weight: 500;
-  background: var(--dsw-alias-bg-layer-1);
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));
   color: var(--dsw-alias-label-primary);
 }
 
@@ -96,7 +96,7 @@ body {
   gap: 10px;
   padding: 12px 14px;
   border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));
   border: 0.5px solid var(--dsw-alias-border-l2);
 }
 
@@ -324,6 +324,7 @@ body {
 
 .event-item {
   display: flex;
+  align-items: flex-start;
   gap: 8px;
   color: var(--dsw-alias-label-secondary);
 }
@@ -334,6 +335,29 @@ body {
 
 .event-item[data-level='warn'] {
   color: color-mix(in srgb, var(--dsw-alias-state-warn-label) 65%, var(--dsw-alias-label-primary));
+}
+
+.event-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.event-badge-icon {
+  flex: none;
+  display: block;
+}
+
+.event-message {
+  min-width: 0;
+  flex: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {

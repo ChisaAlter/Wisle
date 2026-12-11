@@ -8,7 +8,7 @@
  * tool reports 'desktop-unavailable' instead of pretending.
  */
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { internalSecret } from '../../dsh-shared/lib/internal-secret.mjs';
+import { internalSecret } from 'dsh-shared/internal-secret';
 import { genericOutput, trimTo } from './shared.js';
 import {
   ABORTED_TEXT,

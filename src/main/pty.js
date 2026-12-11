@@ -1,6 +1,7 @@
 const { randomUUID } = require('node:crypto');
 const { createCachedWorkspaceAuthority } = require('./workspace-authority');
 const { createRegisterIpc } = require('./ipc-register');
+const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 
 const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true });
 
@@ -20,7 +21,7 @@ const MIN_TERMINAL_COLUMNS = 1;
 const MIN_TERMINAL_ROWS = 1;
 const MAX_TERMINAL_COLUMNS = 1_000;
 const MAX_TERMINAL_ROWS = 1_000;
-const TERMINAL_ENV_BLOCKLIST = new Set(['PORT', 'ELECTRON_RENDERER_PORT', 'ELECTRON_RUN_AS_NODE']);
+const TERMINAL_ENV_BLOCKLIST = new Set(['PORT', 'ELECTRON_RENDERER_PORT', 'ELECTRON_RUN_AS_NODE', 'DSH_DESKTOP_NODE_EXECUTABLE']);
 const leftoverEnvPrefix = ['T', '3CODE_'].join('');
 
 /**
@@ -262,7 +263,7 @@ function createTerminalSpawnEnv(baseEnv, runtimeEnv) {
   return stripAppImageRuntimeEnv(spawnEnv);
 }
 
-function ptySpawnOptions({ cwd, cols, rows }, platform = process.platform, env = process.env) {
+function ptySpawnOptions({ cwd, cols, rows }, platform = process.platform, env = getCachedLoginShellEnvironment()) {
   const spawnEnv = createTerminalSpawnEnv(env);
   // Windows node-pty never writes `name` into $TERM. Electron stamps
   // TERM=dumb on the GUI process; Ink then skips color. Drop only that stamp.
@@ -286,12 +287,9 @@ function defaultSpawn() {
     throw new Error('node-pty is not available');
   }
   return ({ cwd, cols, rows, onData, onExit }) => {
-    const options = ptySpawnOptions({ cwd, cols, rows });
-    const candidates = resolveShellCandidates(
-      () => defaultShellResolver(process.platform, process.env),
-      process.platform,
-      process.env,
-    );
+    const env = getCachedLoginShellEnvironment();
+    const options = ptySpawnOptions({ cwd, cols, rows }, process.platform, env);
+    const candidates = resolveShellCandidates(() => defaultShellResolver(process.platform, env), process.platform, env);
     let term;
     let lastError;
     for (const candidate of candidates) {
@@ -644,6 +642,7 @@ function createPtyController(options = {}) {
         console.error('[pty] backend unavailable:', error && error.message ? error.message : error);
         throw new Error(BACKEND_UNAVAILABLE);
       }
+      await awaitLoginShellEnvironment();
       const id = randomUUID();
       // Register before spawn: a backend is allowed to emit synchronously.
       activeOutputIds.add(id);

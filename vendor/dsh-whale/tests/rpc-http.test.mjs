@@ -45,10 +45,9 @@ function makeRes() {
   };
 }
 
-function makeRuntime({ botsEnabled = true, verifyResult = null, triggerResult = null, triggerError = null } = {}) {
-  const statusUpdates = [];
+function makeRuntime({ botsEnabled = true, verifyResult = null, ingestResult = null, ingestError = null, ipRateResult = null } = {}) {
   const sseCalls = [];
-  const triggered = [];
+  const ingested = [];
   return {
     botsService: { getGlobalSettings: () => ({ botsEnabled }) },
     eventBus: {
@@ -59,21 +58,18 @@ function makeRuntime({ botsEnabled = true, verifyResult = null, triggerResult = 
       },
     },
     connectorsService: {
+      ...(ipRateResult ? { checkWebhookIpRateLimit: (ip) => (typeof ipRateResult === 'function' ? ipRateResult(ip) : ipRateResult) } : {}),
       verifyInboundWebhook: (args) => (typeof verifyResult === 'function' ? verifyResult(args) : verifyResult),
     },
     automationsService: {
-      triggerWebhook: async (args) => {
-        triggered.push(args);
-        if (triggerError) throw triggerError;
-        return triggerResult ?? { matched: 1, dispatches: ['d-1'] };
+      ingestWebhook: async (args) => {
+        ingested.push(args);
+        if (ingestError) throw ingestError;
+        return ingestResult ?? { matched: 1, dispatches: ['d-1'] };
       },
     },
-    workStore: {
-      updateWebhookEventStatus: (id, status, meta) => statusUpdates.push({ id, status, meta }),
-    },
-    statusUpdates,
     sseCalls,
-    triggered,
+    ingested,
   };
 }
 
@@ -219,9 +215,18 @@ test('buildBotsHttpHandler handles inbound HMAC webhook verification, deduplicat
   assert.equal(r503.status, 503);
   assert.equal(r503.json().error.code, 'bots_disabled');
 
-  // 2. Duplicate event deduplicates with 200 without invoking triggerWebhook
+  // 2. Duplicate event deduplicates with 200 via transactional ingestWebhook
   const dupRuntime = makeRuntime({
-    verifyResult: { ok: false, duplicate: true, code: 'duplicate_event', event: { id: 'ev-1' } },
+    verifyResult: {
+      ok: true,
+      webhookId: 'wh-1',
+      automationId: 'auto-1',
+      botId: 'bot-1',
+      eventId: 'ev-1',
+      signatureTs: 1700000000,
+      payloadSha256: 'sha-1',
+    },
+    ingestResult: { duplicate: true, event: { id: 'ev-1' } },
   });
   const dupHandler = buildBotsHttpHandler(dupRuntime, {}).handler;
   const rDup = makeRes();
@@ -233,7 +238,37 @@ test('buildBotsHttpHandler handles inbound HMAC webhook verification, deduplicat
   }), rDup);
   assert.equal(rDup.status, 200);
   assert.equal(rDup.json().deduplicated, true);
-  assert.equal(dupRuntime.triggered.length, 0);
+  assert.equal(rDup.json().duplicate, true);
+  assert.equal(dupRuntime.ingested.length, 1);
+
+  // 2b. EventId reused with different payload digest returns 409 payload_conflict
+  const conflictRuntime = makeRuntime({
+    verifyResult: {
+      ok: true,
+      webhookId: 'wh-1',
+      automationId: 'auto-1',
+      botId: 'bot-1',
+      eventId: 'ev-1',
+      signatureTs: 1700000000,
+      payloadSha256: 'sha-2',
+    },
+    ingestResult: {
+      conflict: true,
+      status: 409,
+      code: 'payload_conflict',
+      expectedPayloadSha256: 'sha-1',
+      receivedPayloadSha256: 'sha-2',
+    },
+  });
+  const rConflict = makeRes();
+  await buildBotsHttpHandler(conflictRuntime, {}).handler(makeReq({
+    method: 'POST',
+    url: '/dsh-bots/webhooks/wh-1',
+    body: '{"hello":"changed"}',
+  }), rConflict);
+  assert.equal(rConflict.status, 409);
+  assert.equal(rConflict.json().conflict, true);
+  assert.equal(rConflict.json().error.code, 'payload_conflict');
 
   // 3. Invalid HMAC signature / rate-limit forwards status and retry-after header
   const rejRuntime = makeRuntime({
@@ -248,7 +283,20 @@ test('buildBotsHttpHandler handles inbound HMAC webhook verification, deduplicat
   assert.equal(rRej.status, 429);
   assert.equal(rRej.headers['retry-after'], '30');
 
-  // 4. Verified webhook dispatches and marks event dispatched
+  // 3b. Pre-body IP rate limit rejects with 429 and retry-after
+  const ipRateRuntime = makeRuntime({
+    ipRateResult: { allowed: false, retryAfterSec: 15 },
+  });
+  const rIpRate = makeRes();
+  await buildBotsHttpHandler(ipRateRuntime, {}).handler(makeReq({
+    method: 'POST',
+    url: '/dsh-bots/webhooks/wh-1',
+    body: '{}',
+  }), rIpRate);
+  assert.equal(rIpRate.status, 429);
+  assert.equal(rIpRate.headers['retry-after'], '15');
+
+  // 4. Verified webhook dispatches via ingestWebhook
   const okRuntime = makeRuntime({
     verifyResult: {
       ok: true,
@@ -256,7 +304,8 @@ test('buildBotsHttpHandler handles inbound HMAC webhook verification, deduplicat
       automationId: 'auto-1',
       botId: 'bot-1',
       eventId: 'ev-2',
-      event: { id: 'row-2' },
+      signatureTs: 1700000001,
+      payloadSha256: 'sha-ok',
     },
   });
   const rOk = makeRes();
@@ -267,11 +316,11 @@ test('buildBotsHttpHandler handles inbound HMAC webhook verification, deduplicat
   }), rOk);
   assert.equal(rOk.status, 200);
   assert.equal(rOk.json().duplicate, false);
-  assert.equal(okRuntime.triggered.length, 1);
-  assert.deepEqual(okRuntime.triggered[0].payload, { event: 'push' });
-  assert.deepEqual(okRuntime.statusUpdates, [{ id: 'row-2', status: 'dispatched', meta: { automationId: 'auto-1' } }]);
+  assert.equal(okRuntime.ingested.length, 1);
+  assert.deepEqual(okRuntime.ingested[0].payload, { event: 'push' });
+  assert.equal(okRuntime.ingested[0].payloadSha256, 'sha-ok');
 
-  // 5. Dispatch error marks event failed and returns 500
+  // 5. Dispatch error returns 500 with webhook_dispatch_failed
   const errRuntime = makeRuntime({
     verifyResult: {
       ok: true,
@@ -279,9 +328,10 @@ test('buildBotsHttpHandler handles inbound HMAC webhook verification, deduplicat
       automationId: 'auto-1',
       botId: 'bot-1',
       eventId: 'ev-3',
-      event: { id: 'row-3' },
+      signatureTs: 1700000002,
+      payloadSha256: 'sha-err',
     },
-    triggerError: new Error('downstream_failed'),
+    ingestError: new Error('downstream_failed'),
   });
   const rErr = makeRes();
   await buildBotsHttpHandler(errRuntime, {}).handler(makeReq({
@@ -291,5 +341,4 @@ test('buildBotsHttpHandler handles inbound HMAC webhook verification, deduplicat
   }), rErr);
   assert.equal(rErr.status, 500);
   assert.equal(rErr.json().error.code, 'webhook_dispatch_failed');
-  assert.deepEqual(errRuntime.statusUpdates, [{ id: 'row-3', status: 'failed', meta: { automationId: 'auto-1' } }]);
 });

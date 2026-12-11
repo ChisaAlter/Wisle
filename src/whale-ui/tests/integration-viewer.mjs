@@ -32,14 +32,14 @@ const css = { name: 'integration-viewer-css', setup(builder) {
     const source = await readFile(args.path, 'utf8');
     const bootstrap = "createRoot(document.getElementById('root')!).render(<Viewer />);";
     assert.ok(source.includes(bootstrap), 'Viewer bootstrap is recognizable');
-    return { contents: source.replace(bootstrap, 'export { Viewer };'), loader: 'tsx', resolveDir: path.dirname(args.path) };
+    return { contents: source.replace(bootstrap, "export { Viewer }; export { useGenuiMapConfig } from '../genui/client/map-config.ts';"), loader: 'tsx', resolveDir: path.dirname(args.path) };
   });
 } };
 const bundled = await build({ entryPoints: [viewerPath], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic', packages: 'external', tsconfigRaw: {},
   define: { __WHALE_MAP_WORKER_SOURCE__: '""' }, alias: { '@whale-ui/react': path.join(base, 'react/index.ts'), '@whale-ui/language': path.join(base, 'language/index.ts') }, plugins: [css], logLevel: 'silent' });
 const loaded = { exports: {} };
 new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(require, loaded, loaded.exports);
-const { Viewer } = loaded.exports;
+const { Viewer, useGenuiMapConfig } = loaded.exports;
 let nextInstance = 0;
 const baseTheme = { appearance: 'light', variables: {} };
 const h = React.createElement;
@@ -245,4 +245,40 @@ test('link failure follows source identity and pending actions ignore theme and 
     assert.equal(assistant.message, 'still current');
     await app.respond(assistant, { ok: true });
   } finally { await app.close(); }
+});
+
+test('Viewer switches genui Carto raster basemap config between light and dark themes', async () => {
+  let observedConfig;
+  function MapConfigProbe() {
+    observedConfig = useGenuiMapConfig();
+    return null;
+  }
+  const app = await mount();
+  const probeEl = document.createElement('div');
+  document.body.append(probeEl);
+  const probeRoot = createRoot(probeEl);
+  try {
+    await act(async () => probeRoot.render(h(MapConfigProbe)));
+    await app.render(good, { theme: { appearance: 'light', variables: {} } });
+    const lightConfig = observedConfig;
+    assert.deepEqual(lightConfig?.style?.sources?.carto?.tiles, ['https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png']);
+
+    await app.render(good, { theme: { appearance: 'dark', variables: {} } });
+    const darkConfig = observedConfig;
+    assert.deepEqual(darkConfig?.style?.sources?.carto?.tiles, ['https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png']);
+    assert.equal(document.documentElement.dataset.theme, 'dark');
+    assert.equal(document.body.hasAttribute('data-ds-dark-theme'), true);
+
+    // Changing locale without changing appearance keeps the cached dark config reference.
+    await app.render(good, { theme: { appearance: 'dark', variables: {} }, locale: 'zh' });
+    assert.equal(observedConfig, darkConfig);
+
+    // Switching back to light restores the cached light config reference.
+    await app.render(good, { theme: { appearance: 'light', variables: {} }, locale: 'en' });
+    assert.equal(observedConfig, lightConfig);
+  } finally {
+    await act(async () => probeRoot.unmount());
+    probeEl.remove();
+    await app.close();
+  }
 });

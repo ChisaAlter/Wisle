@@ -52,7 +52,7 @@ test('sweepSettledWorktrees fails closed on invalid windows, missing/unreadable 
   fs.mkdirSync(badLayoutWt);
   fs.mkdirSync(selfRootWt);
   fs.mkdirSync(path.join(worktreesRoot, '.hidden'));
-  fs.symlinkSync(repoRoot, path.join(worktreesRoot, 'disp-symlink'));
+  fs.symlinkSync(repoRoot, path.join(worktreesRoot, 'disp-symlink'), process.platform === 'win32' ? 'junction' : 'dir');
 
   // 4. Missing both workStore and db -> work_store_unavailable
   const noStoreRes = await sweepSettledWorktrees({

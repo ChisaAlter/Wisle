@@ -379,6 +379,62 @@ test('native Windows frame skips frame-canvas and frame-ring injection while pre
   assert.match(styleNode.textContent, /html\[data-native-window-frame\] body/);
 });
 
+test('unchanged measure skips redundant DOM/CSS-var writes and defers getComputedStyle until theme change rAF', () => {
+  let stateListener = null;
+  let computedCalls = 0;
+  let setPropCalls = 0;
+  let rafQueue = [];
+  const sandbox = createInjectSandbox({
+    shell: {
+      reportChrome() {},
+      onWindowState(fn) { stateListener = fn; },
+    },
+    getComputedStyle() {
+      computedCalls += 1;
+      return { backgroundColor: 'rgb(255, 255, 255)', getPropertyValue: () => '' };
+    },
+  });
+  sandbox.window.requestAnimationFrame = (fn) => {
+    rafQueue.push(fn);
+    return rafQueue.length;
+  };
+  sandbox.window.cancelAnimationFrame = () => { rafQueue = []; };
+  const origSetProp = sandbox.document.documentElement.style.setProperty;
+  sandbox.document.documentElement.style.setProperty = (name, value) => {
+    setPropCalls += 1;
+    origSetProp(name, value);
+  };
+  let removeAttrCalls = 0;
+  const origRemoveAttr = sandbox.document.documentElement.removeAttribute;
+  sandbox.document.documentElement.removeAttribute = (name) => {
+    removeAttrCalls += 1;
+    origRemoveAttr(name);
+  };
+
+  const context = vm.createContext(sandbox);
+  vm.runInContext(domSource, context);
+  vm.runInContext(injectSource, context);
+
+  assert.equal(computedCalls, 1, 'initial mount computes chrome background once');
+  const setPropsAfterInit = setPropCalls;
+  const removeAttrsAfterInit = removeAttrCalls;
+
+  stateListener({ maximized: false, fullscreen: false });
+  assert.equal(setPropCalls, setPropsAfterInit, 'unchanged window state must not rewrite CSS custom properties');
+  assert.equal(removeAttrCalls, removeAttrsAfterInit, 'absent attributes must not trigger redundant removeAttribute');
+  assert.equal(computedCalls, 1, 'window state push must not call getComputedStyle');
+
+  // Triggering theme observer should debounce and coalesce via requestAnimationFrame.
+  const themeObserver = context.__test.observers[1];
+  themeObserver.callback([{ attributeName: 'data-dsh-skin' }]);
+  assert.equal(computedCalls, 1, 'theme change debounces before rAF');
+  context.__test.runTimers();
+  assert.equal(rafQueue.length, 1);
+  assert.equal(computedCalls, 1);
+  rafQueue.shift()();
+  assert.equal(computedCalls, 2);
+});
+
 function createInjectSandbox(options = {}) {
   const cssVars = options.cssVars ?? {};
   class HTMLElement {}
