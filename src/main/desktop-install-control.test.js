@@ -1119,6 +1119,29 @@ describe('desktop install control', { concurrency: false }, () => {
       });
       assert.equal(redactedObj.apiKey, '[REDACTED]');
       assert.equal(redactedObj.nested.note, '[REDACTED]');
+
+      // P2-3: depth > 6 truncates safely (never leaks raw deep secret), cycles never overflow,
+      // built-ins are sanitized, and numeric/boolean metadata fields are preserved.
+      const deep = {
+        a: { b: { c: { d: { e: { f: { g: { secret: 'ghp_1234567890abcdefghij' } } } } } } },
+        maxTokens: 4096,
+        hasPassword: false,
+        err: new Error('failed sk-proj-abcdef1234567890'),
+        url: new URL('https://alice:topsecret@db.internal/x'),
+      };
+      const redactedDeep = /** @type {any} */ (redactAuditSecrets(deep));
+      assert.equal(redactedDeep.a.b.c.d.e.f.g, '[TRUNCATED]');
+      assert.equal(JSON.stringify(redactedDeep).includes('ghp_1234567890abcdefghij'), false);
+      assert.equal(redactedDeep.maxTokens, 4096);
+      assert.equal(redactedDeep.hasPassword, false);
+      assert.equal(JSON.stringify(redactedDeep.err).includes('sk-proj-abcdef1234567890'), false);
+      assert.equal(redactedDeep.url, 'https://[REDACTED]@db.internal/x');
+
+      const circular = { label: 'audit-cycle', password: 'plain-password-123' };
+      circular.self = circular;
+      const redactedCircular = /** @type {any} */ (redactAuditSecrets(circular));
+      assert.equal(redactedCircular.password, '[REDACTED]');
+      assert.equal(redactedCircular.self, '[CIRCULAR]');
     } finally {
       fs.rmSync(tmpHome, { recursive: true, force: true });
     }
