@@ -609,7 +609,7 @@ test('open-path blocks executable, script, shortcut, and macOS bundle targets wh
     openPath: async target => { opened.push(target); return ''; },
   });
 
-  // Blocked regular files (including case variations and .js)
+  // Blocked regular files (including case variations, .js, and non-allowlisted extensions)
   const blockedFiles = [
     'benign-marker.bat',
     'RUN.BAT',
@@ -622,6 +622,13 @@ test('open-path blocks executable, script, shortcut, and macOS bundle targets wh
     'target.lnk',
     'app.js',
     'fake.app',
+    'inert.tool',
+    'inert.jar',
+    'inert.chm',
+    'inert.msc',
+    'inert.msix',
+    'inert.webloc',
+    'inert.sh',
   ];
   for (const name of blockedFiles) {
     const filePath = path.join(source, name);
@@ -633,8 +640,8 @@ test('open-path blocks executable, script, shortcut, and macOS bundle targets wh
     );
   }
 
-  // Blocked macOS executable bundle directories (.app, .action, .workflow)
-  for (const bundleName of ['Evil.app', 'Automator.action', 'Runner.workflow']) {
+  // Blocked macOS executable bundle directories (.app, .action, .workflow, .scptd, .osax, .pkg, Contents/Info.plist)
+  for (const bundleName of ['Evil.app', 'Automator.action', 'Runner.workflow', 'Inert.scptd', 'Ext.osax', 'Installer.pkg']) {
     const bundleDir = path.join(source, bundleName);
     fs.mkdirSync(bundleDir);
     await assert.rejects(
@@ -643,6 +650,15 @@ test('open-path blocks executable, script, shortcut, and macOS bundle targets wh
       `open-path must reject bundle directory ${bundleName}`,
     );
   }
+
+  const plistBundle = path.join(source, 'DisguisedBundle');
+  fs.mkdirSync(path.join(plistBundle, 'Contents'), { recursive: true });
+  fs.writeFileSync(path.join(plistBundle, 'Contents', 'Info.plist'), '<plist/>');
+  await assert.rejects(
+    environment.dispatch({ action: 'open-path', projectId, workingDirectory: source, path: plistBundle }),
+    /拒绝直接打开可执行文件/,
+    'open-path must reject directory containing Contents/Info.plist',
+  );
 
   // Symlink edge cases: safe link -> blocked target, blocked link -> safe target, safe link -> .app bundle
   const safeTxt = path.join(source, 'notes.txt');

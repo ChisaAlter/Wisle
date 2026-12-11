@@ -14,20 +14,7 @@ const {
   workspaceRootRefusal,
 } = require('./workspace-authority');
 const { runGit, safeRefName, gitFailureMessage } = require('./git-exec');
-const { isBlockedExecutablePath } = require('./editors');
-
-const BLOCKED_DIRECTORY_BUNDLE_EXTENSIONS = new Set(['.app', '.action', '.workflow']);
-
-/**
- * True when `target` ends with a macOS bundle directory extension that
- * `shell.openPath` launches/executes instead of browsing.
- * @param {unknown} target
- * @returns {boolean}
- */
-function isBlockedExecutableBundlePath(target) {
-  const ext = path.extname(String(target || '')).toLowerCase();
-  return ext !== '' && BLOCKED_DIRECTORY_BUNDLE_EXTENSIONS.has(ext);
-}
+const { evaluateOpenPathPolicy } = require('./open-path-policy');
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$/;
 const SHA = /^[a-f0-9]{40,64}$/i;
@@ -350,11 +337,13 @@ function createProjectEnvironment(options = {}) {
     if (!isPathInside(fs.realpathSync.native(root), canonicalPath)) throw new Error('Project 文件链接越界');
     if (payload.action === 'resolve-path') return { ok: true, canonicalPath, root: fs.realpathSync.native(root) };
     const isDirectory = fs.statSync(canonicalPath).isDirectory();
-    const isBlocked = isDirectory
-      ? (isBlockedExecutableBundlePath(payload.path) || isBlockedExecutableBundlePath(canonicalPath))
-      : (isBlockedExecutablePath(payload.path) || isBlockedExecutablePath(canonicalPath));
-    if (isBlocked) {
-      throw new Error('拒绝直接打开可执行文件、脚本或应用程序包');
+    const policy = evaluateOpenPathPolicy({
+      requestedPath: payload.path,
+      resolvedPath: canonicalPath,
+      isDirectory,
+    });
+    if (!policy.allowed) {
+      throw new Error('拒绝直接打开可执行文件、脚本、应用程序包或不受支持的文件类型');
     }
     const open = options.openPath || (target => require('electron').shell.openPath(target));
     const error = await open(canonicalPath); if (error) throw new Error(String(error));
