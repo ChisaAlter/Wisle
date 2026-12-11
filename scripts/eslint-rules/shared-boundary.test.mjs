@@ -151,10 +151,10 @@ describe('eslint.config.mjs shared-layer-boundary integration', () => {
   });
 
   it('exempts src/shared test files and allows intra-shared imports', () => {
-    const prodMsgs = lintFile("const { IPC_ROLES } = require('./ipc-roles');\n", 'src/shared/example.js');
+    const prodMsgs = lintFile("const { IPC_ROLES } = require('./ipc-roles');\nmodule.exports = { IPC_ROLES };\n", 'src/shared/example.js');
     assert.deepEqual(prodMsgs, []);
 
-    const testMsgs = lintFile("const real = require('../main/ipc-register');\n", 'src/shared/example.test.js');
+    const testMsgs = lintFile("const real = require('../main/ipc-register');\nmodule.exports = { real };\n", 'src/shared/example.test.js');
     assert.deepEqual(testMsgs, []);
   });
 });
