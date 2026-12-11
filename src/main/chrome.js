@@ -2,6 +2,7 @@ const { BrowserWindow, ipcMain, nativeTheme, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { loadConfig } = require('./config');
+const { normalizeLocale } = require('../shared/shell-i18n');
 const { resolveTheme, officialShellBackground, windowBackgroundForShell } = require('../shared/themes');
 const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
@@ -12,6 +13,7 @@ const {
   getHarnessView,
   getHarnessWebContents,
   emitThemeChange,
+  emitLocaleChange,
 } = require('./window-registry');
 const { enableNativeWindowMotion, hasNativeWindowMotion, isNativeWindowMaximized, toggleNativeMaximize } = require('./native-window-motion');
 const {
@@ -503,6 +505,38 @@ function applyAppTheme() {
 }
 
 /**
+ * Broadcast the active UI locale (`en` or `zh`) to every open desktop
+ * lifecycle window so open Boot, Launcher, Update Center, and Magpie windows
+ * update immediately without reloading.
+ * @param {unknown} [explicitLocale]
+ * @returns {'zh' | 'en'}
+ */
+function applyAppLocale(explicitLocale) {
+  const locale = normalizeLocale(explicitLocale !== undefined ? explicitLocale : loadConfig().locale);
+  emitLocaleChange(locale);
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) continue;
+    const harnessWc = getHarnessWebContents(win);
+    if (harnessWc && isHarnessUrl(harnessWc.getURL())) {
+      continue;
+    }
+    if (isHarnessUrl(win.webContents.getURL())) {
+      continue;
+    }
+    try {
+      const url = win.webContents.getURL() || '';
+      if (/update-center\.html(?:[?#].*)?$/u.test(url)) {
+        win.setTitle(locale === 'en' ? 'Updates' : '更新');
+      }
+      win.webContents.send('shell:locale', locale);
+    } catch {
+      // Ignore windows mid-teardown.
+    }
+  }
+  return locale;
+}
+
+/**
  * Repaint every window when the OS light/dark preference flips so themes
  * that follow the system table stay current without a restart.
  * Injectable for tests; returns an unsubscribe.
@@ -620,6 +654,7 @@ module.exports = {
   hideNativeMenu,
   attachIntegratedChrome,
   applyAppTheme,
+  applyAppLocale,
   watchSystemTheme,
   prepareHarnessChrome,
   syncHarnessChrome,

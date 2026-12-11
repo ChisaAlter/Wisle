@@ -3,7 +3,8 @@ const { allowHangCallStacks, attachRendererRecovery } = require('./window-render
 const { attachNativeContextMenu } = require('./native-context-menu');
 const { rendererFile, assetFile, preloadFile } = require('./paths');
 const { applyWindowsAppDetails } = require('./window-app-details');
-const { REMOTE_FEATURE_ENABLED } = require('./config');
+const { REMOTE_FEATURE_ENABLED, loadConfig } = require('./config');
+const { normalizeLocale } = require('../shared/shell-i18n');
 const { shellWindowChrome, attachIntegratedChrome, hideNativeMenu, prepareHarnessChrome, syncHarnessChrome, reassertHarnessChrome, currentTheme, markWindowTransparent, paintBackground, resetWindowMaterial } = require('./chrome');
 const { normalizeSettingsSection, buildSettingsSectionScript } = require('./settings-jump');
 const { buildMarketplaceScript } = require('./marketplace-jump');
@@ -697,13 +698,24 @@ function ensureHarnessView(win) {
   return harnessView;
 }
 
+function currentLocale() {
+  try {
+    return normalizeLocale(loadConfig()?.locale);
+  } catch {
+    return 'zh';
+  }
+}
+
 function showBoot(options = {}) {
   const win = createMainWindow(options);
   hideHarnessView(win);
   const seq = viewTransitionSeq;
   paintBackground(win, currentTheme().bg);
   try { win.webContents.setBackgroundThrottling?.(false); } catch { /* ignore */ }
-  const loaded = isBootLoaded(win) ? Promise.resolve() : win.loadFile(rendererFile('boot.html'));
+  const locale = typeof currentLocale === 'function' ? currentLocale() : 'zh';
+  const loaded = isBootLoaded(win)
+    ? Promise.resolve()
+    : win.loadFile(rendererFile('boot.html'), { query: { locale } });
   return loaded.then(() => {
     if (seq === viewTransitionSeq && !win.isDestroyed() && !getHarnessView() && isBootLoaded(win)) scheduleHarnessPrewarm(win);
   });
@@ -717,7 +729,10 @@ function showHarness(baseUrl, options = {}) {
   const win = createMainWindow(options);
   hideHarnessView(win, { keepPrewarmed: true });
   const seq = viewTransitionSeq;
-  const bootReady = isBootLoaded(win) ? Promise.resolve() : win.loadFile(rendererFile('boot.html'));
+  const locale = typeof currentLocale === 'function' ? currentLocale() : 'zh';
+  const bootReady = isBootLoaded(win)
+    ? Promise.resolve()
+    : win.loadFile(rendererFile('boot.html'), { query: { locale } });
   return bootReady.then(async () => {
     await renderHintsSettled();
     if (seq !== viewTransitionSeq || win.isDestroyed()) throw pluginBootCancelled();
@@ -870,7 +885,7 @@ function showLauncher({ activate = true } = {}) {
   const ready = isLauncherLoaded(win) && !win._dshLauncherLoad
     ? Promise.resolve()
     : (win._dshLauncherLoad ||= Promise.resolve(win.loadFile(rendererFile('launcher.html'), {
-      query: { dark: isDark ? '1' : '0' },
+      query: { dark: isDark ? '1' : '0', locale: typeof currentLocale === 'function' ? currentLocale() : 'zh' },
     })).then(() => {
       win._dshLauncherLoad = null;
       if (win.isDestroyed()) {
