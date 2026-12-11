@@ -38,56 +38,12 @@ import { installAgentPermissionSync } from './permission-sync.js';
 
 export { evaluateBotToolGuard, createBotSkillsProvider, setActiveBotsRuntime };
 import { botPresetDefinition, botWorkerPresetDefinition } from '../preset.js';
-import { bindImNeedsYouActionHandler, resolveRawImOutboundBridge } from './im-needs-you.js';
+import { bindImNeedsYouActionHandler } from './im-needs-you.js';
+import { bindRuntimeImBridges, createLazyImOutboundBridge } from './im-group-bridge.js';
 
 const SKILL_RECORDER_SYMBOL = Symbol.for('whaleisle.desktop.skill-recorder');
 const PET_VOICE_BRIDGE_SYMBOL = Symbol.for('whaleisle.desktop.pet-voice');
 const PERIODIC_SWEEP_INTERVAL_MS = 15 * 60_000;
-
-/**
- * Create a lazy IM outbound bridge facade that dynamically resolves
- * `dsh-im`'s registered bridge via `Symbol.for('whaleisle.dsh-im.bot-outbound-bridge')`
- * (or `ctx`/`options`), adapting `deliverReply` for `sendText`/`deliver` consumers.
- * @param {{ explicitBridge?: any, ctx?: any }} params
- */
-function createLazyImOutboundBridge({ explicitBridge = null, ctx = null }) {
-  const resolveRaw = () => resolveRawImOutboundBridge({ explicitBridge, ctx });
-
-  /** @param {any} raw */
-  const adaptSend = (raw) => {
-    if (!raw || typeof raw !== 'object') return undefined;
-    if (typeof raw.sendText === 'function') return (/** @type {any} */ payload) => raw.sendText(payload);
-    if (typeof raw.deliver === 'function') return (/** @type {any} */ payload) => raw.deliver(payload);
-    if (typeof raw.deliverReply === 'function') {
-      return (/** @type {any} */ payload) => raw.deliverReply({
-        botId: payload?.botId,
-        channel: payload?.channel,
-        accountId: payload?.accountId,
-        targetId: payload?.targetId ?? payload?.chatId ?? payload?.sessionId ?? '',
-        text: payload?.text,
-        card: payload?.card,
-        ...(payload?.leaveThread ? { leaveThread: true } : {}),
-        replyTo: payload?.replyTo ?? payload?.replyToMessageId,
-        signal: payload?.signal,
-      });
-    }
-    return undefined;
-  };
-
-  return {
-    get current() { return resolveRaw(); },
-    get sendText() { return adaptSend(resolveRaw()); },
-    get deliver() { return adaptSend(resolveRaw()); },
-    get deliverReply() {
-      const raw = resolveRaw();
-      return typeof raw?.deliverReply === 'function' ? raw.deliverReply.bind(raw) : undefined;
-    },
-    get sendNeedsYouCard() {
-      const raw = resolveRaw();
-      return typeof raw?.sendNeedsYouCard === 'function' ? raw.sendNeedsYouCard.bind(raw) : undefined;
-    },
-  };
-}
 
 /**
  * Create safe desktop bridge methods (`recordSkillDraft`, `voiceState`, `voiceToggle`)
@@ -208,6 +164,14 @@ function resolveImOwnerAuthOptions(options) {
     verifyImOwner: typeof options.verifyImOwner === 'function' ? options.verifyImOwner : null,
     singleOwnerGate: options.singleOwnerGate ?? null,
     authorizedMemberLookup: options.authorizedMemberLookup ?? null,
+  };
+}
+
+/** @param {Record<string, any>} options */
+function resolveWebhookRateOptions(options) {
+  return {
+    ...(options.webhookRateLimitPerMin !== undefined ? { webhookRateLimitPerMin: options.webhookRateLimitPerMin } : {}),
+    ...(options.webhookIpRateLimitPerMin !== undefined ? { webhookIpRateLimitPerMin: options.webhookIpRateLimitPerMin } : {}),
   };
 }
 
@@ -427,9 +391,8 @@ export function createBotsRuntime(options) {
   });
 
   runtime.connectorsService = createConnectorsService({
-    dshHome, botsStore, workStore, eventBus,
-    ...(options.webhookRateLimitPerMin !== undefined ? { webhookRateLimitPerMin: options.webhookRateLimitPerMin } : {}),
-    ...(options.webhookIpRateLimitPerMin !== undefined ? { webhookIpRateLimitPerMin: options.webhookIpRateLimitPerMin } : {}),
+    dshHome, botsStore, groupsStore, workStore, eventBus,
+    ...resolveWebhookRateOptions(options),
     onBotUpdated: (/** @type {any} */ bot) => {
       if (botsStore.getGlobalConfig().petBotId === bot?.id || bot?.imDefault !== undefined) {
         runtime.legacyCompat?.syncLegacySettingsProjection(bot);
@@ -471,13 +434,14 @@ export function createBotsRuntime(options) {
 
   runtime.http = createBotsHttpHandler(runtime);
 
-  const disposeImActionBinding = options._skipImActionBinding === true
-    ? () => {}
-    : bindImNeedsYouActionHandler({
-        ctx,
-        explicitBridge: options.imOutboundBridge ?? null,
-        getRuntime: () => runtime,
-      });
+  const imBridges = bindRuntimeImBridges({
+    skip: options._skipImActionBinding === true,
+    ctx,
+    explicitOutboundBridge: options.imOutboundBridge ?? null,
+    getRuntime: () => runtime,
+    bindActionHandler: bindImNeedsYouActionHandler,
+  });
+  runtime.imGroupBridge = imBridges.groupBridge;
 
   if (options.autoRecovery === false && options.reconcileMailOnStart !== false && typeof options.wakeBot === 'function' && itemsStore.owedMail().length > 0) {
     void Promise.resolve()
@@ -635,11 +599,10 @@ export function createBotsRuntime(options) {
       clearInterval(sweepTimer);
       sweepTimer = null;
     }
-    try { disposeImActionBinding(); } catch { /* Best-effort IM action teardown. */ }
+    imBridges.dispose();
     runtime.tidyUpService.stopScheduler();
     runtime.automationsService.close();
     runtime.lookAroundService.close();
-    runtime.tidyUpService.stopScheduler?.();
     runtime.tidyUpService.close();
     runtime.mcpManager.close();
     void Promise.resolve(runtime.worktreeRunner.cleanupAll()).catch((error) => {
