@@ -2,9 +2,23 @@
 
 const path = require('node:path');
 
-/** @import { DshPageHelpers, QaRecorder, QaWebContents } from './release-ui-page-globals' */
+/** @import { DshPageHelpers, QaRecorder, QaWebContents } from '../../core/page-globals' */
 
 const PICKER_DIALOG_PATTERN = 'select workspace directory|选择工作区目录';
+
+/**
+ * Extract the lowercased target folder basename for both POSIX and Windows paths.
+ * @param {string} workspacePath
+ * @returns {string}
+ */
+function expectedWorkspaceFolderName(workspacePath) {
+  const raw = String(workspacePath || '').trim();
+  if (!raw) return '';
+  if (raw.includes('\\')) {
+    return path.win32.basename(path.win32.resolve(raw)).toLowerCase();
+  }
+  return path.basename(path.resolve(raw)).toLowerCase();
+}
 
 /**
  * @param {string} crumbName
@@ -131,7 +145,7 @@ async function navigatePickerToTargetAndOpen(wc, workspacePath, deps, timing = {
   const maxAttempts = timing.maxAttempts ?? 3;
   const editorTimeoutMs = timing.editorTimeoutMs ?? 4_000;
   const navigateTimeoutMs = timing.navigateTimeoutMs ?? 6_000;
-  const expectedFolderName = path.basename(path.resolve(workspacePath)).toLowerCase();
+  const expectedFolderName = expectedWorkspaceFolderName(workspacePath);
   let lastObservedCrumb = '';
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {

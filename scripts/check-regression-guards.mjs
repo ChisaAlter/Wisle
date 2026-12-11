@@ -22,14 +22,15 @@ import { createRequire } from 'node:module';
 import { repoRoot, fail, walk, rel, isMain, read } from './lib/gate.mjs';
 import { assertNodeVersion } from './lib/node-version.mjs';
 import { checkCrossLayerCyclesAndRatchet } from './lib/layer-boundary-cycles.mjs';
+import { getPluginTestManifestMap } from './lib/plugin-test-manifest.mjs';
 import {
   stripCssComments,
   findBareOutlineSuppressions,
   extractHtmlStyleBlocks,
-  reportBareOutlineSuppressions,
-} from './lib/css-focus-outline.mjs';
-import { getPluginTestManifestMap } from './lib/plugin-test-manifest.mjs';
+} from './lib/css-outline-guard.mjs';
 import { resolveMarkdownTarget, splitMarkdownLink } from './verify-md-links.mjs';
+
+export { findBareOutlineSuppressions };
 
 const localRequire = createRequire(import.meta.url);
 const MAX_AGENTS_MD_BYTES = 512;
@@ -369,7 +370,18 @@ function isIgnoredDesignAsset(r) {
     || r === 'src/renderer/pet-live2d/anime4k.js';
 }
 
-export { findBareOutlineSuppressions };
+/**
+ * Report bare outline suppressions found in a CSS snippet.
+ * @param {string} relPath
+ * @param {string} cssText
+ * @param {string[]} violations
+ */
+function reportBareOutlineSuppressions(relPath, cssText, violations) {
+  if (!cssText) return;
+  for (const sel of findBareOutlineSuppressions(cssText)) {
+    fail(violations, relPath, `forbidden bare outline: none/0 on "${sel}" without matching :focus-visible indicator`);
+  }
+}
 
 /**
  * Check CSS-only design invariants on a comment-stripped stylesheet.

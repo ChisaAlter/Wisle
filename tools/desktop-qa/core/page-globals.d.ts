@@ -1,6 +1,6 @@
 /**
- * Scoped type declarations for browser-page helpers injected by `release-ui-page-helpers.js`
- * and Node-side contracts shared by `release-ui-walk.js`.
+ * Scoped type declarations for browser-page helpers injected by `page-helpers.js`
+ * and Node-side contracts shared across `tools/desktop-qa/`.
  *
  * Kept as a module (has `export`) so page-only helpers never leak into the Node global scope
  * across `tsconfig.check.json`; only callbacks passed to `pageEvalHelpers` receive them.
@@ -98,9 +98,12 @@ export interface DshHarnessWindow extends Window {
 }
 
 export interface QaWebContents {
-  executeJavaScript(code: string): Promise<unknown>;
+  executeJavaScript(code: string, userGesture?: boolean): Promise<unknown>;
   sendInputEvent?: (inputEvent: Electron.MouseInputEvent | Electron.KeyboardInputEvent) => void;
   insertText?: (text: string) => Promise<void> | void;
+  focus?: () => void;
+  isDestroyed?: () => boolean;
+  focusedFrame?: unknown;
   debugger?: {
     isAttached(): boolean;
     attach(protocolVersion?: string): Promise<void> | void;
@@ -116,6 +119,13 @@ export interface QaStep {
   detail: string;
 }
 
+export interface QaRecorderOptions {
+  tag?: string;
+  maxDetail?: number;
+  allowOptional?: boolean;
+  logger?: (line: string) => void;
+}
+
 export type QaRecorder = (name: string, ok: boolean, detail?: unknown, optional?: boolean) => void;
 
 export interface RemoteQaSnapshot {
@@ -124,8 +134,10 @@ export interface RemoteQaSnapshot {
   listening?: boolean;
   port?: number | null;
   mode?: string;
+  lanReady?: boolean;
+  relayConnected?: boolean;
   token?: string;
-  urls?: unknown[];
+  urls?: Array<{ url?: string; pairingUrl?: string } | unknown>;
   error?: unknown;
 }
 

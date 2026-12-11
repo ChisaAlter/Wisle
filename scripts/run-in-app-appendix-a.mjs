@@ -19,7 +19,7 @@ import {
 import { killProcessTree, spawnTreeOptions } from '../src/shared/process-tree.js'
 
 const require = createRequire(import.meta.url)
-const { assertAppendixAQaResult, pinAgentDefaultModel, stripVisionFallback } = require('../src/main/appendix-a-qa.js')
+const { assertAppendixAQaResult, pinAgentDefaultModel, stripVisionFallback } = require('../tools/desktop-qa/suites/appendix-a')
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const timeoutMs = Number(process.env.DSH_SMOKE_TIMEOUT_MS) || 900_000

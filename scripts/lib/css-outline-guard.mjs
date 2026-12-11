@@ -1,6 +1,6 @@
-// Zero-dependency CSS/HTML focus-ring outline suppression scanner shared by
-// scripts/check-regression-guards.mjs.
-import { fail } from './gate.mjs';
+// Pure CSS/HTML focus-ring outline suppression scanner shared by
+// `scripts/check-regression-guards.mjs` (zero third-party dependencies so the
+// guard runs standalone before `npm ci`).
 
 const BARE_OUTLINE_SUPPRESSION_RE = /(?:^|[;\s])outline\s*:\s*(?:none|0(?:px)?)\b/i;
 const NESTED_AT_RULE_RE = /^@(?:media|supports|layer|container|scope|document)\b/i;
@@ -165,17 +165,4 @@ export function extractHtmlStyleBlocks(html) {
     css += `${m[1]}\n`;
   }
   return css;
-}
-
-/**
- * Report bare outline suppressions found in a CSS snippet.
- * @param {string} relPath
- * @param {string} cssText
- * @param {string[]} violations
- */
-export function reportBareOutlineSuppressions(relPath, cssText, violations) {
-  if (!cssText) return;
-  for (const sel of findBareOutlineSuppressions(cssText)) {
-    fail(violations, relPath, `forbidden bare outline: none/0 on "${sel}" without matching :focus-visible indicator`);
-  }
 }
