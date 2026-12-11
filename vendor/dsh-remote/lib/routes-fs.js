@@ -131,7 +131,7 @@ export function createFsRoutes({
           if (body.expectedMtime != null && st && st.mtime !== Number(body.expectedMtime)) {
             return sendJson(res, 409, { ok: false, error: `远端文件已变化（mtime ${st.mtime} ≠ ${body.expectedMtime}），已放弃保存——请重新读取后再编辑` })
           }
-          const buf = encodeText(String(body.content ?? ''), body.encoding || config.encoding)
+          const buf = await encodeText(String(body.content ?? ''), body.encoding || config.encoding)
           if (!st) await mkdirRemoteDirs(sftp, remoteDirname(p))
           await sftp.writeFile(p, buf)
           audit('write', `write ${p}`, 0, b)
@@ -186,9 +186,9 @@ export function createFsRoutes({
             if (!p || p === '/') return sendJson(res, 400, { ok: false, error: 'path required' })
             let content = ''
             if (op === 'append') {
-              try { content = decodeBuf(await sftp.readFile(p), body.encoding || config.encoding) } catch { /* new */ }
+              try { content = await decodeBuf(await sftp.readFile(p), body.encoding || config.encoding) } catch { /* new */ }
             }
-            const buf = encodeText(content + String(body.content ?? ''), body.encoding || config.encoding)
+            const buf = await encodeText(content + String(body.content ?? ''), body.encoding || config.encoding)
             if (op === 'write' && !(await sftp.stat(p).catch(() => null))) await mkdirRemoteDirs(sftp, remoteDirname(p))
             await sftp.writeFile(p, buf)
             audit(op, `${op} ${p}`, 0, b)

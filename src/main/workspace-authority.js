@@ -3,36 +3,42 @@ const os = require('node:os');
 const path = require('node:path');
 const { logicalRealpathSync } = require('./logical-realpath');
 const { getDesktopDshHome, tryGetDesktopDshHome } = require('../shared/dsh-home');
+const {
+  computeRegistryStamp,
+  readHarnessRegisteredWorkspacePaths,
+  readLegacyProjectRegisteredPaths,
+  readProjectExecutionPaths,
+  readProjectRegisteredPaths,
+  scanProjectsDirectory,
+} = require('./workspace-root-registry');
+
+/** @typedef {{ exactKeys: Set<string>, entries: Array<{ root: string, key: string, prefix: string }> }} RootLookup */
+/** @typedef {{ roots: string[], lookup?: RootLookup, fromCache: boolean }} RootSnapshot */
 
 /** @type {WeakMap<Function, (cwd: unknown, relativePath: unknown) => { base: string, target: string } | null>} */
 const defaultResolveInsideWithBase = new WeakMap();
 
 /**
- * Workspace authority: the trust roots for desktop capabilities that touch
- * the filesystem (git, PTY, file browse/read). Every renderer-supplied cwd
- * must resolve inside the configured boot workspace, an explicit extra root
- * (for example the Host-owned no-workspace scratch cwd), or a workspace the
- * running harness has persisted under `$DSH_HOME/storages/workspace.json`.
- * Those registered roots may be siblings of the boot folder (a user-opened
- * project). A plugin that writes a filesystem root (`C:\`, `/`) into that
- * file does not expand the allowlist to the whole volume.
+ * Workspace authority: trust roots for desktop filesystem/git/PTY capabilities.
+ * Every renderer cwd must resolve inside the boot workspace, an explicit extra
+ * root, or a workspace persisted under `$DSH_HOME/storages/workspace.json` /
+ * projects (never volume roots or high-risk anchors).
  * @param {{
  *   workspace?: string,
  *   extraWorkspaces?: unknown,
  *   listRegisteredWorkspaces?: () => unknown,
+ *   getRootsSnapshot?: (options?: { forceRefresh?: boolean }) => { roots: string[], lookup?: { exactKeys: Set<string>, entries: Array<{ root: string, key: string, prefix: string }> }, fromCache: boolean },
  * }} options - boot workspace plus optional extra roots.
  */
 function createWorkspaceAuthority({
   workspace = '',
   extraWorkspaces = [],
   listRegisteredWorkspaces,
+  getRootsSnapshot,
 } = {}) {
   function bootRoot() {
-    return typeof workspace === 'string' && workspace.trim() !== ''
-      ? path.resolve(workspace)
-      : null;
+    return typeof workspace === 'string' && workspace.trim() !== '' ? path.resolve(workspace) : null;
   }
-
   /**
    * The configured boot filesystem root (null when none is configured).
    * Extra harness-registered roots are not this value; use
@@ -44,15 +50,48 @@ function createWorkspaceAuthority({
 
   /** Live allowlist: boot workspace plus every extra / registered root. */
   function authorizedRoots() {
+    if (typeof getRootsSnapshot === 'function') {
+      return getRootsSnapshot({ forceRefresh: false }).roots.slice();
+    }
     return collectRoots([bootRoot(), ...listExtras()]);
   }
 
   function listExtras() {
     const extras = Array.isArray(extraWorkspaces) ? extraWorkspaces : [];
-    const listed = typeof listRegisteredWorkspaces === 'function'
+    const registered = typeof listRegisteredWorkspaces === 'function'
       ? safeListedWorkspaces(listRegisteredWorkspaces)
       : [];
-    return [...extras, ...listed];
+    return [...extras, ...registered];
+  }
+
+  /**
+   * @param {string} real
+   * @param {string[]} roots
+   * @param {RootLookup} [lookup]
+   * @returns {string | null}
+   */
+  function matchAuthorizedRoot(real, roots, lookup) {
+    if (lookup) {
+      const realKey = identityKey(real);
+      if (lookup.exactKeys.has(realKey)) return real;
+      for (const entry of lookup.entries) {
+        if (!realKey.startsWith(entry.prefix)) continue;
+        if (!containedIn(entry.root, real)) continue;
+        if (hasGitDirSegment(path.relative(entry.root, real))) continue;
+        return real;
+      }
+      return null;
+    }
+    for (const root of roots) {
+      if (!containedIn(root, real)) continue;
+      // The `.git` rule is anchored to the trusted root, never to the caller's
+      // chosen base. Without this, `writeFile(cwd, 'hooks/pre-commit')` with
+      // cwd = <root>/.git produces a relative path that no longer contains the
+      // segment, and the metadata directory becomes writable again.
+      if (hasGitDirSegment(path.relative(root, real))) continue;
+      return real;
+    }
+    return null;
   }
 
   /**
@@ -78,16 +117,17 @@ function createWorkspaceAuthority({
       return null;
     }
     if (hasGitMetadataTarget(real)) return null;
-    for (const root of authorizedRoots()) {
-      if (!containedIn(root, real)) continue;
-      // The `.git` rule is anchored to the trusted root, never to the caller's
-      // chosen base. Without this, `writeFile(cwd, 'hooks/pre-commit')` with
-      // cwd = <root>/.git produces a relative path that no longer contains the
-      // segment, and the metadata directory becomes writable again.
-      if (hasGitDirSegment(path.relative(root, real))) continue;
-      return real;
+    if (typeof getRootsSnapshot === 'function') {
+      const snapshot = getRootsSnapshot({ forceRefresh: false });
+      const matched = matchAuthorizedRoot(real, snapshot.roots, snapshot.lookup);
+      if (matched !== null) return matched;
+      if (snapshot.fromCache) {
+        const refreshed = getRootsSnapshot({ forceRefresh: true });
+        return matchAuthorizedRoot(real, refreshed.roots, refreshed.lookup);
+      }
+      return null;
     }
-    return null;
+    return matchAuthorizedRoot(real, authorizedRoots());
   }
 
   /**
@@ -98,32 +138,8 @@ function createWorkspaceAuthority({
   function resolveInsidePair(cwd, relativePath) {
     const base = resolveAuthorizedCwd(cwd);
     if (base === null) return null;
-    const rel = typeof relativePath === 'string' ? relativePath : '';
-    if (/[\0\r\n]/.test(rel)) return null;
-    const target = path.resolve(base, rel);
-    const fromBase = path.relative(base, target);
-    if (escapesBase(fromBase)) return null;
-    if (hasUnsafeRelativeChars(fromBase)) return null;
-    if (hasGitDirSegment(fromBase)) return null;
-    let node = target;
-    while (true) {
-      const nodeReal = realPathOrNull(node);
-      if (nodeReal !== null) {
-        if (!containedIn(base, nodeReal)) return null;
-        // Canonical form: catches `.git` reached through a link whose own name
-        // is innocuous, and `.GIT` on case-insensitive filesystems.
-        if (hasGitDirSegment(path.relative(base, nodeReal)) || hasGitMetadataTarget(nodeReal)) return null;
-        return { base, target };
-      }
-      // realpath failed. Only a genuinely absent node may be folded into a
-      // not-yet-existing path: an existing link whose destination cannot be
-      // resolved is a dangling link, and a later write would follow it to a
-      // destination this check never authorized.
-      if (!isAbsentNode(node)) return null;
-      const parent = path.dirname(node);
-      if (parent === node) return null;
-      node = parent;
-    }
+    const target = resolveInsideAuthorizedBase(base, relativePath);
+    return target === null ? null : { base, target };
   }
 
   /**
@@ -167,13 +183,49 @@ function resolveInsideWithBase(auth, cwd, relativePath) {
   return target === null ? null : { base: null, target };
 }
 
-function safeListedWorkspaces(listRegisteredWorkspaces) {
-  try {
-    const listed = listRegisteredWorkspaces();
-    return Array.isArray(listed) ? listed : [];
-  } catch {
-    return [];
+/**
+ * Resolve a relative path inside an already-authorized canonical base
+ * directory without re-running workspace root discovery. Enforces the same
+ * traversal, symlink-escape, dangling-link, and `.git` checks as
+ * {@link createWorkspaceAuthority}'s `resolveInside`.
+ * @param {unknown} base - canonical authorized base directory from `resolveAuthorizedCwd`.
+ * @param {unknown} relativePath - path relative to `base`.
+ * @returns {string | null} the lexical target inside `base`, or null.
+ */
+function resolveInsideAuthorizedBase(base, relativePath) {
+  if (typeof base !== 'string' || base.trim() === '' || /[\0\r\n]/.test(base)) {
+    return null;
   }
+  const rel = typeof relativePath === 'string' ? relativePath : '';
+  if (/[\0\r\n]/.test(rel)) return null;
+  const target = path.resolve(base, rel);
+  const fromBase = path.relative(base, target);
+  if (escapesBase(fromBase)) return null;
+  if (hasUnsafeRelativeChars(fromBase)) return null;
+  if (hasGitDirSegment(fromBase)) return null;
+  let node = target;
+  while (true) {
+    const nodeReal = realPathOrNull(node);
+    if (nodeReal !== null) {
+      if (!containedIn(base, nodeReal)) return null;
+      // Canonical form: catches `.git` reached through a link whose own name
+      // is innocuous, and `.GIT` on case-insensitive filesystems.
+      if (hasGitDirSegment(path.relative(base, nodeReal)) || hasGitMetadataTarget(nodeReal)) return null;
+      return target;
+    }
+    // realpath failed. Only a genuinely absent node may be folded into a
+    // not-yet-existing path: an existing link whose destination cannot be
+    // resolved is a dangling link, and a later write would follow it to a
+    // destination this check never authorized.
+    if (!isAbsentNode(node)) return null;
+    const parent = path.dirname(node);
+    if (parent === node) return null;
+    node = parent;
+  }
+}
+
+function safeListedWorkspaces(listRegisteredWorkspaces) {
+  try { const listed = listRegisteredWorkspaces(); return Array.isArray(listed) ? listed : []; } catch { return []; }
 }
 
 function collectRoots(candidates) {
@@ -182,20 +234,11 @@ function collectRoots(candidates) {
   for (const raw of candidates) {
     if (typeof raw !== 'string' || raw.trim() === '') continue;
     const resolved = path.resolve(raw);
-    try {
-      if (!fs.statSync(resolved).isDirectory()) continue;
-    } catch {
-      continue;
-    }
-    // Roots and checked cwds must live on the same path plane: a lexical root
-    // (e.g. macOS /var/...) never contains the realpathSync'd candidate
-    // (/private/var/...), so every accepted root is canonicalized here.
     let real;
     try {
+      if (!fs.statSync(resolved).isDirectory()) continue;
       real = logicalRealpathSync(resolved);
-    } catch {
-      continue;
-    }
+    } catch { continue; }
     const key = identityKey(real);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -204,6 +247,10 @@ function collectRoots(candidates) {
   return roots;
 }
 
+/**
+ * @param {string} resolved
+ * @returns {string}
+ */
 function identityKey(resolved) {
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
@@ -230,18 +277,10 @@ function realPathOrNull(target) {
  * @returns {boolean}
  */
 function isAbsentNode(node) {
-  try {
-    fs.lstatSync(node);
-    return false;
-  } catch (error) {
-    return error.code === 'ENOENT' || error.code === 'ENOTDIR';
-  }
+  try { fs.lstatSync(node); return false; } catch (error) { return error.code === 'ENOENT' || error.code === 'ENOTDIR'; }
 }
-
-function containedIn(root, candidate) {
-  const fromRoot = path.relative(root, candidate);
-  return !escapesBase(fromRoot);
-}
+/** @param {string} root @param {string} candidate */
+function containedIn(root, candidate) { return !escapesBase(path.relative(root, candidate)); }
 
 /**
  * `path.relative()` reports a path outside the base either as absolute (other
@@ -321,229 +360,6 @@ function dshHome() {
  */
 function scratchWorkspacePath(homeDir = dshHome()) {
   return path.join(homeDir, 'no-workspace');
-}
-
-/**
- * Paths persisted by `dsh-workspace` under `$DSH_HOME/storages/workspace.json`.
- * Missing, unreadable, or malformed files yield an empty list rather than
- * disabling the boot workspace.
- * @param {string} [homeDir] - harness home; defaults to the desktop DSH home.
- * @returns {string[]} registered workspace paths.
- */
-function readHarnessRegisteredWorkspacePaths(homeDir = dshHome()) {
-  const file = path.join(homeDir, 'storages', 'workspace.json');
-  let text;
-  try {
-    text = fs.readFileSync(file, 'utf8');
-  } catch {
-    return [];
-  }
-  let document;
-  try {
-    document = JSON.parse(text);
-  } catch {
-    return [];
-  }
-  if (typeof document !== 'object' || document === null) return [];
-  const unit = document.unit;
-  if (typeof unit !== 'object' || unit === null || unit.name !== 'workspace') {
-    return [];
-  }
-  const tables = document.tables;
-  if (typeof tables !== 'object' || tables === null) return [];
-  const records = tables.workspaces;
-  if (typeof records !== 'object' || records === null || Array.isArray(records)) {
-    return [];
-  }
-  const paths = [];
-  for (const record of Object.values(records)) {
-    if (typeof record !== 'object' || record === null) continue;
-    if (typeof record.path === 'string' && record.path.trim() !== '') {
-      paths.push(record.path);
-    }
-  }
-  return paths;
-}
-
-const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$/;
-
-function createSafeHomeResolver(realHome) {
-  return (...parts) => {
-    let current = realHome;
-    for (const part of parts) {
-      current = path.join(current, part);
-      try {
-        if (fs.lstatSync(current).isSymbolicLink()
-          || identityKey(fs.realpathSync.native(current)) !== identityKey(current)) return null;
-      } catch { return null; }
-    }
-    return current;
-  };
-}
-
-function collectV2ProjectExecutionPaths(safePath, projectId, pushUnique) {
-  const projectFile = safePath('projects', projectId, 'project.json');
-  if (!projectFile) return;
-  let doc;
-  try {
-    doc = JSON.parse(fs.readFileSync(projectFile, 'utf8'));
-  } catch { return; }
-  const tasks = Array.isArray(doc?.tasks) ? doc.tasks : [];
-  for (const task of tasks) {
-    const taskId = typeof task?.id === 'string' ? task.id : '';
-    if (!SAFE_ID_RE.test(taskId)) continue;
-    if (typeof task?.worktreePath !== 'string' || !task.worktreePath.trim()) continue;
-    const cwd = safePath('project-worktrees', projectId, taskId);
-    if (!cwd) continue;
-    try {
-      const declaredReal = fs.realpathSync.native(path.resolve(task.worktreePath));
-      if (identityKey(declaredReal) === identityKey(cwd) && fs.statSync(cwd).isDirectory()) {
-        pushUnique(cwd);
-      }
-    } catch { /* Missing or moved worktree grants no authority. */ }
-  }
-}
-
-function isValidLegacyReceipt(record, projectId, workstreamId, cwd) {
-  return record.projectId === projectId
-    && record.workstreamId === workstreamId
-    && record.ownership === 'project'
-    && record.mode === 'worktree'
-    && record.state === 'ready'
-    && typeof record.receipt === 'string'
-    && Boolean(record.receipt)
-    && typeof record.canonicalPath === 'string'
-    && identityKey(record.canonicalPath) === identityKey(cwd)
-    && record.directoryIdentity === identityKey(cwd);
-}
-
-function collectLegacyProjectExecutionPaths(safePath, projectId, pushUnique) {
-  const bindings = safePath('projects', projectId, 'internal', 'desktop-workspaces');
-  if (!bindings) return;
-  let files;
-  try { files = fs.readdirSync(bindings); } catch { return; }
-  for (const filename of files) {
-    const workstreamId = filename.replace(/\.json$/, '');
-    if (filename !== `${workstreamId}.json` || !SAFE_ID_RE.test(workstreamId)) continue;
-    const file = safePath('projects', projectId, 'internal', 'desktop-workspaces', filename);
-    const cwd = safePath('project-worktrees', projectId, workstreamId);
-    if (!file || !cwd) continue;
-    try {
-      const record = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (!isValidLegacyReceipt(record, projectId, workstreamId, cwd)) continue;
-      if (!fs.statSync(cwd).isDirectory()) continue;
-      pushUnique(cwd);
-    } catch { /* An unavailable or invalid receipt grants no authority. */ }
-  }
-}
-
-/**
- * App-created worktrees are execution directories, not user Workspace rows.
- * Only exact ready receipts beneath the desktop home add a root; neither the
- * Project store nor a receipt-supplied arbitrary path becomes authorized.
- */
-function readProjectExecutionPaths(homeDir = dshHome()) {
-  const paths = [];
-  let realHome;
-  try { realHome = fs.realpathSync.native(homeDir); } catch { return paths; }
-  const safePath = createSafeHomeResolver(realHome);
-  const projects = safePath('projects');
-  if (!projects) return paths;
-  let projectIds;
-  try { projectIds = fs.readdirSync(projects); } catch { return paths; }
-  const seen = new Set();
-  const pushUnique = (candidate) => {
-    const key = identityKey(candidate);
-    if (!seen.has(key)) {
-      seen.add(key);
-      paths.push(candidate);
-    }
-  };
-  for (const projectId of projectIds) {
-    if (!SAFE_ID_RE.test(projectId)) continue;
-    collectV2ProjectExecutionPaths(safePath, projectId, pushUnique);
-    collectLegacyProjectExecutionPaths(safePath, projectId, pushUnique);
-  }
-  return paths;
-}
-
-function readV2ProjectPaths(homeDir) {
-  const paths = [];
-  let realHome;
-  try { realHome = fs.realpathSync.native(homeDir); } catch { return paths; }
-  const projectsDir = path.join(realHome, 'projects');
-  try {
-    if (fs.lstatSync(projectsDir).isSymbolicLink()
-      || identityKey(fs.realpathSync.native(projectsDir)) !== identityKey(projectsDir)) return paths;
-  } catch { return paths; }
-  let projectIds;
-  try { projectIds = fs.readdirSync(projectsDir); } catch { return paths; }
-  for (const projectId of projectIds) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$/.test(projectId)) continue;
-    const projectDir = path.join(projectsDir, projectId);
-    const projectFile = path.join(projectDir, 'project.json');
-    try {
-      if (fs.lstatSync(projectDir).isSymbolicLink()
-        || identityKey(fs.realpathSync.native(projectDir)) !== identityKey(projectDir)) continue;
-      if (fs.lstatSync(projectFile).isSymbolicLink()
-        || identityKey(fs.realpathSync.native(projectFile)) !== identityKey(projectFile)) continue;
-      const doc = JSON.parse(fs.readFileSync(projectFile, 'utf8'));
-      if (typeof doc?.workspace !== 'string' || !doc.workspace.trim()) continue;
-      const real = fs.realpathSync.native(path.resolve(doc.workspace));
-      if (fs.statSync(real).isDirectory()) paths.push(real);
-    } catch { /* Missing or malformed v2 project record never disables other projects. */ }
-  }
-  return paths;
-}
-
-function verifiedProjectPaths(projects) {
-  if (!Array.isArray(projects)) return [];
-  return projects.flatMap(project => {
-    if (!project || !['ready', 'archived'].includes(project.lifecycle) || typeof project.canonicalWorkingDirectory !== 'string') return [];
-    try {
-      const real = fs.realpathSync.native(project.canonicalWorkingDirectory);
-      return identityKey(real) === project.directoryIdentity && identityKey(real) === identityKey(project.canonicalWorkingDirectory) ? [real] : [];
-    } catch { return []; }
-  });
-}
-
-function readPerRecordProjects(homeDir) {
-  const dir = path.join(homeDir, 'storages', 'whale_project_local', 'projects');
-  let names;
-  try { names = fs.readdirSync(dir); } catch { return null; }
-  const projects = [];
-  for (const name of names) {
-    if (!name.endsWith('.json')) continue;
-    try {
-      const doc = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'));
-      if (doc?.version === 1 && doc.record && typeof doc.record === 'object') projects.push(doc.record);
-    } catch { /* One malformed record file never disables other registered projects. */ }
-  }
-  return projects;
-}
-
-/** Project selections are registered roots without creating ordinary Workspace rows. */
-function readProjectRegisteredPaths(homeDir = dshHome()) {
-  const roots = [...readV2ProjectPaths(homeDir)];
-  const perRecord = readPerRecordProjects(homeDir);
-  if (perRecord !== null) {
-    roots.push(...verifiedProjectPaths(perRecord));
-  } else {
-    try {
-      const file = path.join(homeDir, 'storages', 'whale_project_local.json');
-      const document = JSON.parse(fs.readFileSync(file, 'utf8'));
-      if (document.unit?.name === 'whale_project_local') {
-        roots.push(...verifiedProjectPaths(document.tables?.state?.catalog?.projects));
-      }
-    } catch { /* No legacy single-file project catalog. */ }
-  }
-  const seen = new Set();
-  return roots.filter(root => {
-    const key = identityKey(root);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
 }
 
 /**
@@ -687,6 +503,111 @@ function filterRegisteredWorkspaceRoots(listed) {
 
 let authorityEpoch = 0;
 
+/** Bounded TTL for stat-validated root snapshots so revoked roots expire promptly. */
+const ROOT_SNAPSHOT_TTL_MS = 2_000;
+const ROOT_SNAPSHOT_CACHE_MAX_ENTRIES = 32;
+
+/**
+ * Shared canonicalized root snapshots keyed by
+ * `[dshHome, bootRoot, allowScratchCwd, authorityEpoch, configRevision]`.
+ * @type {Map<string, {
+ *   roots: string[],
+ *   lookup: RootLookup,
+ *   stamp: string,
+ *   createdAt: number,
+ *   realpath: typeof fs.realpathSync,
+ *   realpathNative: typeof fs.realpathSync.native,
+ * }>}
+ */
+const rootSnapshotCache = new Map();
+
+/**
+ * @param {string[]} roots
+ * @returns {RootLookup}
+ */
+function buildRootLookup(roots) {
+  /** @type {Set<string>} */
+  const exactKeys = new Set();
+  const entries = roots.map((root) => {
+    const key = identityKey(root);
+    exactKeys.add(key);
+    const prefix = key.endsWith(path.sep) ? key : `${key}${path.sep}`;
+    return { root, key, prefix };
+  });
+  return { exactKeys, entries };
+}
+
+/**
+ * @param {string | null} homeDir
+ * @param {string | null} bootRoot
+ * @param {boolean} allowScratchCwd
+ * @returns {string[]}
+ */
+function collectProductionRoots(homeDir, bootRoot, allowScratchCwd) {
+  if (!homeDir) {
+    return collectRoots([bootRoot]);
+  }
+  const { v2WorkspacePaths, executionPaths } = scanProjectsDirectory(homeDir, {
+    includeWorkspaces: true,
+    includeExecution: true,
+  });
+  const registered = filterRegisteredWorkspaceRoots([
+    ...readHarnessRegisteredWorkspacePaths(homeDir),
+    ...v2WorkspacePaths,
+    ...readLegacyProjectRegisteredPaths(homeDir),
+  ]);
+  const extras = allowScratchCwd ? [scratchWorkspacePath(homeDir)] : [];
+  return collectRoots([bootRoot, ...extras, ...registered, ...executionPaths]);
+}
+
+/**
+ * Resolve the canonicalized production root list from the shared stat-validated
+ * snapshot cache, refreshing synchronously when the stamp changes, TTL expires,
+ * or `forceRefresh` is requested (e.g. on an authorization miss).
+ * @param {{ bootRoot: string | null, allowScratchCwd: boolean }} config
+ * @param {{ forceRefresh?: boolean }} [options]
+ * @returns {RootSnapshot}
+ */
+function resolveProductionRootsSnapshot({ bootRoot, allowScratchCwd }, { forceRefresh = false } = {}) {
+  const homeDir = tryGetDesktopDshHome();
+  const revision = readConfigRevision();
+  const cacheKey = JSON.stringify([
+    homeDir || '',
+    bootRoot || '',
+    allowScratchCwd,
+    authorityEpoch,
+    revision ?? null,
+  ]);
+  const stamp = computeRegistryStamp(homeDir);
+  const now = Date.now();
+  const cached = rootSnapshotCache.get(cacheKey);
+  if (
+    !forceRefresh
+    && cached
+    && cached.stamp === stamp
+    && cached.realpath === fs.realpathSync
+    && cached.realpathNative === fs.realpathSync.native
+    && now >= cached.createdAt
+    && (now - cached.createdAt) < ROOT_SNAPSHOT_TTL_MS
+  ) {
+    return { roots: cached.roots, lookup: cached.lookup, fromCache: true };
+  }
+  const roots = collectProductionRoots(homeDir, bootRoot, allowScratchCwd);
+  const lookup = buildRootLookup(roots);
+  if (rootSnapshotCache.size >= ROOT_SNAPSHOT_CACHE_MAX_ENTRIES && !rootSnapshotCache.has(cacheKey)) {
+    rootSnapshotCache.clear();
+  }
+  rootSnapshotCache.set(cacheKey, {
+    roots,
+    lookup,
+    stamp,
+    createdAt: now,
+    realpath: fs.realpathSync,
+    realpathNative: fs.realpathSync.native,
+  });
+  return { roots, lookup, fromCache: false };
+}
+
 /**
  * Invalidate cached production workspace authorities after workspace changes
  * or registration updates so main-process modules reload from live config.
@@ -694,6 +615,7 @@ let authorityEpoch = 0;
 function invalidateWorkspaceAuthorities() {
   authorityEpoch += 1;
   highRiskAnchorCache = null;
+  rootSnapshotCache.clear();
 }
 
 function readConfigRevision() {
@@ -708,14 +630,17 @@ function readConfigRevision() {
 /** @param {{ allowScratchCwd?: boolean }} [options] */
 function buildProductionWorkspaceAuthority(options = {}) {
   const { loadConfig } = require('./config');
+  const workspace = loadConfig().workspace;
+  const bootRoot = typeof workspace === 'string' && workspace.trim() !== ''
+    ? path.resolve(workspace)
+    : null;
+  const allowScratchCwd = Boolean(options.allowScratchCwd);
   return createWorkspaceAuthority({
-    workspace: loadConfig().workspace,
-    extraWorkspaces: options.allowScratchCwd ? [scratchWorkspacePath()] : [],
-    listRegisteredWorkspaces: () => [
-      ...filterRegisteredWorkspaceRoots(readHarnessRegisteredWorkspacePaths()),
-      ...filterRegisteredWorkspaceRoots(readProjectRegisteredPaths()),
-      ...readProjectExecutionPaths(),
-    ],
+    workspace,
+    getRootsSnapshot: (snapshotOptions) => resolveProductionRootsSnapshot(
+      { bootRoot, allowScratchCwd },
+      snapshotOptions,
+    ),
   });
 }
 
@@ -787,5 +712,6 @@ module.exports = {
   hasGitDirSegment,
   hasGitMetadataTarget,
   isPathInside,
+  resolveInsideAuthorizedBase,
   resolveInsideWithBase,
 };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { backTarget, createNavigation } from './navigation.js';
+import { backTarget, createNavigation, stepBackSettingsPane } from './navigation.js';
 
 test('Back resolves only the top task, keeping business objects out of history', () => {
   assert.equal(backTarget({ settingsOpen: true, settingsPane: '模型', pickerSheet: 'model' }), 'picker');
@@ -90,4 +90,29 @@ test('a queued Back cannot dismiss a replacement surface', () => {
   f.setDepth(0); f.setDepth(2); f.flush();
   assert.equal(f.depth, 2);
   f.nav.back(); f.flush(); assert.equal(f.depth, 1);
+});
+
+test('connection sub-panes step back to 连接详情 before returning to Settings Hub', () => {
+  const fromDetails = { settingsOpen: true, settingsPane: '云端空间', settingsParentPane: '连接详情' };
+  assert.equal(backTarget(fromDetails), 'settingsSubPane');
+  assert.equal(stepBackSettingsPane(fromDetails), '连接详情');
+
+  const atDetails = { settingsOpen: true, settingsPane: '连接详情', settingsParentPane: '' };
+  assert.equal(backTarget(atDetails), 'settingsPane');
+  assert.equal(stepBackSettingsPane(atDetails), '');
+
+  const atHub = { settingsOpen: true, settingsPane: '', settingsParentPane: '' };
+  assert.equal(backTarget(atHub), 'settings');
+
+  // Direct entry from Settings Hub returns directly to Settings Hub.
+  const directHub = { settingsOpen: true, settingsPane: '账号与账单', settingsParentPane: '' };
+  assert.equal(backTarget(directHub), 'settingsPane');
+  assert.equal(stepBackSettingsPane(directHub), '');
+
+  // Fallback when settingsParentPane is omitted for a connection sub-pane.
+  for (const subPane of ['云端空间', '账号与账单', '高级网络与迁移']) {
+    const implicit = { settingsOpen: true, settingsPane: subPane };
+    assert.equal(backTarget(implicit), 'settingsSubPane');
+    assert.equal(stepBackSettingsPane(implicit), '连接详情');
+  }
 });

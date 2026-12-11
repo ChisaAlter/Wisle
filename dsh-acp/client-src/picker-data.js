@@ -350,11 +350,11 @@ function handleShortcutOrRouteKey(event, deps) {
   routePrintableToSearch(event, searchEl);
 }
 
-function isOptionControlTarget(event, searchEl) {
+export function isOptionControlTarget(event, searchEl) {
   return (
     isElement(event.target)
     && event.target !== searchEl
-    && Boolean(event.target.closest('input, select, textarea, .dsh-acp-ms-session-options'))
+    && Boolean(event.target.closest('input, select, textarea, .dsh-acp-ms-session-options, .dsh-acp-ms-model-options'))
   );
 }
 

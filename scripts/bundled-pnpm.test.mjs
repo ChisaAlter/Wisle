@@ -100,12 +100,15 @@ export async function runCli({ packageManager }) {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.copyFileSync(path.join(root, rel), target);
   }
+  const pnpmRequire = createRequire(path.join(mainDir, 'pnpm-runtime.js'));
+  const dshInstallAnchor = require('../src/shared/dsh-install-anchor');
+  const fsSafe = require('../src/shared/fs-safe');
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).devDependencies.pnpm;
   for (const packaged of [false, true]) {
     const runtimeProcess = { platform: process.platform, env: baseEnv,
       resourcesPath: packaged ? resources : path.join(temp, 'empty resources') };
     const runtime = { exports: {} };
-    vm.runInNewContext(pnpmRuntimeSource, { module: runtime, require, process: runtimeProcess,
+    vm.runInNewContext(pnpmRuntimeSource, { module: runtime, require: pnpmRequire, process: runtimeProcess,
       __dirname: packaged ? path.join(resources, 'app.asar', 'src', 'main') : mainDir,
     }, { filename: path.join(mainDir, 'pnpm-runtime.js') });
     const pnpmEntry = packaged ? path.join(resources, 'pnpm', 'bin', 'pnpm.mjs')
@@ -121,7 +124,13 @@ export async function runCli({ packageManager }) {
       './pnpm-runtime': runtime.exports,
       './plugins': { PROFILE: 'web' },
       './marketplace-allowbuilds': require('../src/main/marketplace-allowbuilds'),
+      '../shared/dsh-install-anchor': dshInstallAnchor,
+      '../shared/fs-safe': fsSafe,
       '../shared/child-spawn-env': { childSpawnEnv: (config, options) => childSpawnEnv(config, { ...options, baseEnv }) },
+      '../shared/login-shell-environment': {
+        awaitLoginShellEnvironment: async () => baseEnv,
+        getCachedLoginShellEnvironment: () => baseEnv,
+      },
       '../shared/process-tree': require('../src/shared/process-tree'),
     };
     const module = { exports: {} };
@@ -132,6 +141,106 @@ export async function runCli({ packageManager }) {
     assert.equal(result.ok, true, result.log);
     assert.equal(result.log, version);
   }
+});
+
+test('packaged Electron mode resolves official @deepseek-ai/dsh layout without system Node or resources/node.exe', async t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-electron-pnpm '));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const resources = path.join(temp, 'resources');
+  copyBundledPnpm(root, resources, { platform: process.platform, arch: process.arch });
+  const runtimeBinDir = path.join(resources, 'runtime', 'bin');
+  fs.mkdirSync(runtimeBinDir, { recursive: true });
+  const shim = process.platform === 'win32' ? 'node.cmd' : 'node';
+  fs.writeFileSync(path.join(runtimeBinDir, shim), process.platform === 'win32'
+    ? '@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"%DSH_DESKTOP_NODE_EXECUTABLE%" --expose-internals %*\r\n'
+    : '#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec "$DSH_DESKTOP_NODE_EXECUTABLE" --expose-internals "$@"\n', { mode: 0o755 });
+
+  const electronBinDir = path.join(temp, 'electron app');
+  const electronExe = path.join(electronBinDir, path.basename(process.execPath));
+  fs.mkdirSync(electronBinDir);
+  fs.copyFileSync(process.execPath, electronExe);
+  if (process.platform !== 'win32') fs.chmodSync(electronExe, 0o755);
+
+  const harness = path.join(temp, 'harness');
+  const officialCli = path.join(harness, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
+  fs.mkdirSync(path.dirname(officialCli), { recursive: true });
+  fs.writeFileSync(path.join(harness, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', type: 'module' }));
+  fs.writeFileSync(officialCli, `import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+export async function runCli({ packageManager }) {
+  assert.deepEqual(process.argv.slice(1), [fileURLToPath(import.meta.url), 'plugin', '--profile', 'web', 'add', 'fixture']);
+  assert.equal(process.env.ELECTRON_RUN_AS_NODE, '1');
+  assert.equal(process.env.DSH_DESKTOP_NODE_EXECUTABLE, ${JSON.stringify(electronExe)});
+  assert.ok(process.execArgv.includes('--expose-internals'));
+  const pathKey = Object.keys(process.env).find(k => k.toUpperCase() === 'PATH');
+  assert.ok(process.env[pathKey].startsWith(${JSON.stringify(runtimeBinDir)}));
+  const result = spawnSync(packageManager.command, [...packageManager.args, '--version'], {
+    env: { ...process.env, ...packageManager.env }, shell: false, encoding: 'utf8', windowsHide: true,
+  });
+  assert.ifError(result.error);
+  process.stdout.write(result.stdout || '');
+  process.stderr.write(result.stderr || '');
+  process.exitCode = result.status ?? 1;
+}`);
+  const baseEnv = Object.fromEntries(Object.entries(process.env)
+    .filter(([key]) => !['PATH', 'APPDATA', 'ELECTRON_RUN_AS_NODE', 'ELECTRON_NO_ASAR'].includes(key.toUpperCase())));
+  Object.assign(baseEnv, { PATH: '', COREPACK_ENABLE_NETWORK: '0', DSHD_HOME: temp });
+  const { setDesktopDshHome, clearDesktopDshHome } = require('../src/shared/dsh-home');
+  setDesktopDshHome(temp);
+  t.after(clearDesktopDshHome);
+  const { childSpawnEnv } = require('../src/shared/child-spawn-env');
+  const mainDir = path.join(root, 'src', 'main');
+  for (const rel of localImportClosure(root, path.join(mainDir, 'dsh-cli-runner.mjs'))) {
+    const target = path.join(resources, 'app.asar.unpacked', rel);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(root, rel), target);
+  }
+  const runtimeProcess = {
+    platform: process.platform,
+    env: baseEnv,
+    execPath: electronExe,
+    versions: { ...process.versions, electron: '44.11.5' },
+    resourcesPath: resources,
+  };
+  const runtime = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(mainDir, 'pnpm-runtime.js'), 'utf8'), {
+    module: runtime,
+    require: createRequire(path.join(mainDir, 'pnpm-runtime.js')),
+    process: runtimeProcess,
+    __dirname: path.join(resources, 'app.asar', 'src', 'main'),
+  }, { filename: path.join(mainDir, 'pnpm-runtime.js') });
+  const dependencies = {
+    './config': { loadConfig: () => ({}) },
+    './dsh': { resolveNodeBin: () => null, sourceHarnessStatus: () => ({}) },
+    './paths': { harnessRoot: () => harness },
+    './pnpm-runtime': runtime.exports,
+    './plugins': { PROFILE: 'web' },
+    './marketplace-allowbuilds': require('../src/main/marketplace-allowbuilds'),
+    '../shared/dsh-install-anchor': require('../src/shared/dsh-install-anchor'),
+    '../shared/fs-safe': require('../src/shared/fs-safe'),
+    '../shared/child-spawn-env': { childSpawnEnv: (config, options) => childSpawnEnv(config, { ...options, baseEnv }) },
+    '../shared/login-shell-environment': {
+      awaitLoginShellEnvironment: async () => baseEnv,
+      getCachedLoginShellEnvironment: () => baseEnv,
+    },
+    '../shared/process-tree': require('../src/shared/process-tree'),
+  };
+  const mod = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(mainDir, 'marketplace-install.js'), 'utf8'), {
+    module: mod,
+    process: runtimeProcess,
+    require: name => ['fs', 'os', 'path', 'child_process'].includes(name) ? require(name) : dependencies[name] || {},
+  }, { filename: path.join(mainDir, 'marketplace-install.js') });
+  const resolved = mod.exports.resolveCli();
+  assert.equal(resolved.ok, true);
+  assert.equal(resolved.isElectron, true);
+  assert.equal(resolved.cli, officialCli);
+  assert.deepEqual(Array.from(resolved.execArgs), ['--expose-internals']);
+  const result = await mod.exports.runPlugin(['add', 'fixture']);
+  assert.equal(result.ok, true, result.log);
+  const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).devDependencies.pnpm;
+  assert.equal(result.log, version);
 });
 
 test('packaging refuses a native executable from a different pnpm version', t => {

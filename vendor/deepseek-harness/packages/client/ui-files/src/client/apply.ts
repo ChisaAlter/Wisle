@@ -63,6 +63,7 @@ export function apply(ctx: Context): void {
     },
     readFileBuffer: address => files.read(address),
     writeFileBuffer: (address, buffer) => { files.write(address, buffer) },
+    flushFileBuffer: address => { files.flush(address) },
     registerFileSave: (tabId, address, save) => { files.registerSave(tabId, address, save) },
     openWorkspaceFile: async (sessionId, cwd, relativePath) => {
       const workspaces = ctx.workspaces as typeof ctx.workspaces & {

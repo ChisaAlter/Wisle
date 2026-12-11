@@ -369,10 +369,18 @@
           },
           "isolation": {
             "type": "string",
-            "description": "Optional workspace isolation mode ('none' default, or 'worktree'). When set to 'worktree', runs the subagent in an isolated Git worktree and branch created from HEAD.",
+            "description": "Optional workspace isolation mode ('none' default, or 'worktree'). When set to 'worktree', runs the subagent in an isolated Git worktree and branch (from HEAD by default, or from the current working tree when worktree_base is 'working-tree').",
             "enum": [
               "none",
               "worktree"
+            ]
+          },
+          "worktree_base": {
+            "type": "string",
+            "description": "Optional base snapshot for isolation: 'worktree'. 'head' (default) branches from committed HEAD; 'working-tree' captures current uncommitted edits and untracked files into an isolated synthetic seed commit without touching the parent Git index. Only valid when isolation is 'worktree'.",
+            "enum": [
+              "head",
+              "working-tree"
             ]
           }
         },

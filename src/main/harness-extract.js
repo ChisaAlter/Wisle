@@ -9,6 +9,11 @@ const { materializeRuntimeLinksAsync, removeRuntimeLinksAsync } = require('../sh
 const { checkInstallSpace } = require('./install-space');
 const { randomUUID } = require('node:crypto');
 const { hashRuntimeArchive, readRuntimeArchiveIdentity } = require('../shared/harness-runtime-identity');
+const {
+  resolveDshBinEntry,
+  resolveOfficialDesktopHostEntry,
+  resolveDshWebDistIndex,
+} = require('../shared/dsh-install-anchor');
 
 function looseHarnessRoot() {
   return path.join(process.resourcesPath, 'vendor', 'deepseek-harness');
@@ -106,9 +111,20 @@ async function sweepStaleExtracts(runtimeRoot, log = () => {}) {
  * @returns {boolean}
  */
 function hasBuiltHarness(root) {
-  return fs.existsSync(path.join(root, 'apps', 'cli', 'lib', 'bin.js'))
-    && fs.existsSync(path.join(root, 'apps', 'web', 'dist', 'index.html'))
+  const hasEntry = Boolean(resolveDshBinEntry(root) || resolveOfficialDesktopHostEntry(root));
+  return hasEntry
+    && Boolean(resolveDshWebDistIndex(root))
     && harnessHasGhosttyAssets(root);
+}
+
+/** @returns {string | null} */
+function installedPackagedHarnessRoot() {
+  const candidates = [
+    path.join(process.resourcesPath, 'dsh'),
+    path.join(process.resourcesPath, 'app.asar', 'dsh'),
+    looseHarnessRoot(),
+  ];
+  return candidates.find((candidate) => hasBuiltHarness(candidate)) || null;
 }
 
 function packagedPinPath() {
@@ -203,8 +219,8 @@ function canReuseExtractedHarness(dest, identity) {
 }
 
 function packagedHarnessRoot() {
-  const loose = looseHarnessRoot();
-  if (hasBuiltHarness(loose)) return loose;
+  const installed = installedPackagedHarnessRoot();
+  if (installed) return installed;
   const extracted = extractedHarnessRoot();
   if (hasBuiltHarness(extracted)) {
     return extracted;
@@ -311,11 +327,10 @@ async function preparePackagedHarness(log = () => {}, { signal } = {}) {
   if (signal?.aborted) throw extractionCancelled();
   // Windows NSIS prepares the immutable runtime and its links before promoting the application.
   // Prefer it to an older same-version userData extract, without writing to either tree.
-  const installed = looseHarnessRoot();
-  if (hasBuiltHarness(installed)) return installed;
+  const installed = installedPackagedHarnessRoot();
+  if (installed) return installed;
   const dest = extractedHarnessRoot();
   const archive = harnessArchivePath();
-  const loose = looseHarnessRoot();
   await recoverRuntimeReplacement(dest, log);
   // Listing is cheap and must finish before any rename below so the sweep
   // and retireStaleExtract never race on the same directory.
@@ -340,8 +355,9 @@ async function preparePackagedHarness(log = () => {}, { signal } = {}) {
   if (!archiveExists) {
     // Degraded install (archive stripped or corrupted away). Never delete a
     // runtime we cannot re-create: reuse what still boots and warn.
-    if (hasBuiltHarness(loose)) {
-      return loose;
+    const fallbackInstalled = installedPackagedHarnessRoot();
+    if (fallbackInstalled) {
+      return fallbackInstalled;
     }
     if (hasBuiltHarness(dest)) {
       log('安装包缺少运行时归档 deepseek-harness.tar，降级复用已解压的运行时。建议重新安装。');
@@ -349,8 +365,9 @@ async function preparePackagedHarness(log = () => {}, { signal } = {}) {
     }
     throw new Error('安装包缺少运行时归档 deepseek-harness.tar');
   }
-  if (hasBuiltHarness(loose)) {
-    return loose;
+  const builtInstalled = installedPackagedHarnessRoot();
+  if (builtInstalled) {
+    return builtInstalled;
   }
   // Uncompressed tar size + filesystem overhead + reserve; the existing
   // runtime stays in place until a replacement has been validated.
