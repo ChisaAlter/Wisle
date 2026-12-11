@@ -23,7 +23,8 @@ const shotsDir = flags.shots
 // The chat host resolves --dsw-* from ui-theme's design-platform.css (which has the -secondary/-tertiary state tokens the
 // declarative components read); the desktop mirror in src/shared is a subset, used only when the vendor tree is absent.
 const designPlatformPath = path.join(root, 'vendor', 'deepseek-harness', 'packages', 'client', 'ui-theme', 'src', 'styles', 'design-platform.css')
-const tokensPath = fs.existsSync(designPlatformPath) ? designPlatformPath : path.join(root, 'src', 'shared', 'dsh-webui-tokens.css')
+const sharedTokensPath = path.join(root, 'src', 'shared', 'dsh-webui-tokens.css')
+const tokenStylesheets = fs.existsSync(designPlatformPath) ? [designPlatformPath, sharedTokensPath] : [sharedTokensPath]
 const auditSource = fs.readFileSync(path.join(__dirname, 'audit-page.cjs'), 'utf8')
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -44,7 +45,8 @@ function parseCanvas(value) {
 
 function writeHostPage(directory) {
   const file = path.join(directory, 'host.html')
-  fs.writeFileSync(file, `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(tokensPath).href}"><style>html,body{margin:0;background:transparent}iframe{display:block;border:0;width:900px;height:3200px}</style>`
+  const tokenLinks = tokenStylesheets.map((sheet) => `<link rel="stylesheet" href="${pathToFileURL(sheet).href}">`).join('')
+  fs.writeFileSync(file, `<!doctype html><meta charset="utf-8">${tokenLinks}<style>html,body{margin:0;background:transparent}iframe{display:block;border:0;width:900px;height:3200px}</style>`
     + `<iframe id="viewer" name="whale-ui:audit" src="${pathToFileURL(viewerPath).href}"></iframe>`
     + `<script>window.__messages=[];addEventListener('message',function(e){if(e.source===document.getElementById('viewer').contentWindow)window.__messages.push(e.data)});`
     + `window.__theme=function(dark){document.body.toggleAttribute('data-ds-dark-theme',dark);var frame=document.getElementById('viewer'),computed=getComputedStyle(frame),variables={};Array.from(computed).forEach(function(n){if(n.indexOf('--dsw-')===0)variables[n]=computed.getPropertyValue(n).trim()});var probe=document.createElement('div');probe.style.background='var(--dsw-alias-bg-base)';document.body.appendChild(probe);var canvas=getComputedStyle(probe).backgroundColor;probe.remove();return{variables:variables,canvas:canvas}};`
@@ -95,6 +97,9 @@ async function auditPage(win, hostFile, theme, page) {
   const diagnostics = messages.filter((m) => m.type === 'diagnostics').flatMap((m) => m.diagnostics)
   const options = JSON.stringify({ backdrop })
   const main = await inFrame(viewer, `auditContrast(${options})`)
+  const tokenAudit = await inFrame(viewer, `auditTokenContrast(${options})`)
+  main.checked += tokenAudit.checked
+  main.findings.push(...tokenAudit.findings)
   const backdrops = await inFrame(viewer, `frameBackdrops(${options})`)
   const frames = []
   for (const [index, child] of viewer.frames.entries()) {
@@ -144,6 +149,11 @@ app.whenReady().then(async () => {
     const result = await run()
     if (!outPath) throw new Error('missing --out=<path> argument')
     fs.writeFileSync(outPath, JSON.stringify(result, null, 2))
+    const hasViolation = result.results.some((entry) => {
+      const docs = [entry.main, ...(entry.frames || [])]
+      return docs.some((doc) => (doc.findings || []).some(/** @param {{ severity?: string }} finding */ (finding) => finding.severity === 'fail' || finding.severity === 'warn'))
+    })
+    if (hasViolation) code = 1
   } catch (error) {
     code = 2
     const payload = JSON.stringify({ error: error instanceof Error ? error.stack || error.message : String(error) })

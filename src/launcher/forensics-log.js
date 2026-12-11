@@ -9,6 +9,7 @@
 // in launcher-service.
 const fs = require('fs');
 const path = require('path');
+const { atomicWriteFile } = require('../shared/fs-safe');
 
 const MAX_BYTES = 512 * 1024;
 const ROTATE_KEEP_BYTES = Math.floor(MAX_BYTES / 2);
@@ -29,15 +30,21 @@ function bootLogPath(stateDir) {
 /**
  * @param {string} file
  * @param {typeof fs.promises} fsp
+ * @param {boolean} useAtomic
  */
-async function rotateTail(file, fsp) {
+async function rotateTail(file, fsp, useAtomic) {
   const buf = await fsp.readFile(file);
   let tail = buf.subarray(Math.max(0, buf.length - ROTATE_KEEP_BYTES));
   const newline = tail.indexOf(0x0a);
   if (newline >= 0 && newline < tail.length - 1) {
     tail = tail.subarray(newline + 1);
   }
-  await fsp.writeFile(file, tail);
+  if (useAtomic) {
+    await atomicWriteFile(file, tail);
+  } else {
+    // eslint-disable-next-line no-restricted-syntax -- injected deps.fs test seam
+    await fsp.writeFile(file, tail);
+  }
   return tail.length;
 }
 
@@ -47,6 +54,7 @@ async function rotateTail(file, fsp) {
  * @param {{ fs?: typeof fs }} [deps]
  */
 function attachBootLog(child, file, deps = {}) {
+  const useAtomic = !deps.fs;
   const fsp = (deps.fs || fs).promises;
   if (!file) {
     return { write: noop, line: noop, flush: async () => ({ ok: true }) };
@@ -64,7 +72,12 @@ function attachBootLog(child, file, deps = {}) {
   const failed = (/** @type {any} */ error) => { lastError = error; };
   let pending = Promise.resolve().then(async () => {
     await fsp.mkdir(path.dirname(file), { recursive: true });
-    await fsp.writeFile(file, '');
+    if (useAtomic) {
+      await atomicWriteFile(file, '');
+    } else {
+      // eslint-disable-next-line no-restricted-syntax -- injected deps.fs test seam
+      await fsp.writeFile(file, '');
+    }
   }).catch(failed);
   const flowControl = () => {
     if (!paused && queuedBytes >= WRITE_HIGH_WATER_BYTES) {
@@ -83,7 +96,7 @@ function attachBootLog(child, file, deps = {}) {
       await fsp.appendFile(file, buf);
       size += buf.length;
       if (size > MAX_BYTES) {
-        size = await rotateTail(file, fsp);
+        size = await rotateTail(file, fsp, useAtomic);
       }
     }).catch(failed).finally(() => {
       queuedBytes -= buf.length;
