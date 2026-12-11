@@ -172,11 +172,15 @@ function loadIpc(options = {}) {
     normalizeLauncherConfigPatch: (patch) => patch || {},
     credentialStorageMode: options.credentialStorageMode || (() => 'encrypted'),
   });
-  stub('./window', {
+  const windowGetters = {
     getMainWindow: options.getMainWindow || (() => null),
     getHarnessWebContents: options.getHarnessWebContents || (() => null),
     getHarnessOrigin: options.getHarnessOrigin || (() => null),
     getLauncherWindow: () => null,
+  };
+  stub('./window-registry', windowGetters);
+  stub('./window', {
+    ...windowGetters,
     hideHarnessView: options.hideHarnessView || (() => {}),
     dismissMainWindow: options.dismissMainWindow || (() => false),
     openHarnessSettings() {},
@@ -342,17 +346,23 @@ function loadIpc(options = {}) {
     openuiApi: options.openuiApi || (async () => ({ status: 200, body: {} })),
     openuiBundle: options.openuiBundle || (async () => ''),
   });
-  stub('./ipc-authorization', {
-    assertIpcSender: options.actualAuthorization ? assertIpcSender : function (event, roles) {
-      const allowed = new Set(roles);
-      if (!event?.role || !allowed.has(event.role)) {
-        const error = new Error('Unauthorized IPC sender');
-        error.code = 'ERR_DSH_IPC_SENDER';
-        throw error;
-      }
-      return event.role;
-    },
-  });
+  if (options.actualAuthorization) {
+    const authPath = require.resolve('./ipc-authorization');
+    restoreEntries.push({ filename: authPath, previous: require.cache[authPath] });
+    delete require.cache[authPath];
+  } else {
+    stub('./ipc-authorization', {
+      assertIpcSender: function (event, roles) {
+        const allowed = new Set(roles);
+        if (!event?.role || !allowed.has(event.role)) {
+          const error = new Error('Unauthorized IPC sender');
+          error.code = 'ERR_DSH_IPC_SENDER';
+          throw error;
+        }
+        return event.role;
+      },
+    });
+  }
 
   const previousIpc = require.cache[ipcPath];
   const previousProfileOps = require.cache[profileOpsPath];
