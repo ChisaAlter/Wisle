@@ -19,6 +19,8 @@ const {
   setChecksumHeadersProvider, cancelledError, isTimeoutError,
   runDownloadAttempts, parseSha512Sums, sha512HexOfFile, readAssetChecksum, fullInstallerPath,
 } = require('./update-checksum');
+const { renameWithRetry } = require('../shared/fs-safe');
+const { setTimeout: delay } = require('node:timers/promises');
 const installDetect = require('../launcher/install-detect');
 const { currentVersion, getInstalledAppInfo } = installDetect;
 const RELEASES_LATEST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
@@ -232,8 +234,7 @@ async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
   if (info.checksumUrl) {
     const checksumProgress = (retry = {}) => onProgress?.({ phase: 'resolve', stage: 'checksum', ...retry });
     checksumProgress();
-    // Resolve before transferring the large asset. A successful operation does
-    // not depend on a second network request after all bytes have arrived.
+    // Resolve before transferring so success never needs a post-download network fetch.
     expected = await readAssetChecksum(info.assetName, info.checksumUrl, { signal, onRetry: checksumProgress });
   }
   fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -250,7 +251,7 @@ async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
         if (!fs.existsSync(candidate)) continue;
         try {
           await verify(candidate, true);
-          if (candidate === partial) fs.renameSync(partial, dest);
+          if (candidate === partial) await renameWithRetry(partial, dest, /** @type {any} */ (options).renameOptions);
           return dest;
         } catch (error) {
           if (error.code !== 'ERR_UPDATER_CHECKSUM_MISMATCH') throw error;
@@ -263,7 +264,7 @@ async function downloadReleaseAsset(info, dest, onProgress, options = {}) {
     complete = true;
     if (expected) await verify(partial, false);
     if (signal?.aborted) throw cancelledError();
-    fs.renameSync(partial, dest);
+    await renameWithRetry(partial, dest, /** @type {any} */ (options).renameOptions);
     return dest;
   } catch (error) {
     // Never append across operations. Retain completed bytes only for a fresh

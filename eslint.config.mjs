@@ -289,8 +289,10 @@ export default [
   },
   // The shared request-body primitive is the one place allowed to accumulate
   // req 'data' chunks; every caller goes through readBodyLimited.
+  // Standalone bundled plugin dsh-acp ships independently and implements its own
+  // bounded request-body reader with oversize drain in lib/http-transport.js.
   {
-    files: ['src/shared/secret.js'],
+    files: ['src/shared/secret.js', 'dsh-acp/lib/http-transport.js'],
     rules: { 'whaleisle/no-request-body-accumulate': 'off' },
   },
   {
@@ -467,6 +469,21 @@ export default [
           },
         },
       ],
+    },
+  },
+  // Main-process circular-dependency guardrail: prevent new static require/import
+  // cycles in src/main/**. Pre-existing out-of-scope cycles stay allowlisted.
+  {
+    files: ['src/main/**/*.{js,cjs}'],
+    ignores: ['**/*.test.{js,mjs,cjs}', '**/*.bundle.js'],
+    plugins: { whaleisle },
+    rules: {
+      'whaleisle/no-circular-deps': ['error', {
+        rootDir: 'src/main',
+        allowCycles: [
+          ['src/main/update.js', 'src/main/update-updater.js'],
+        ],
+      }],
     },
   },
 ];

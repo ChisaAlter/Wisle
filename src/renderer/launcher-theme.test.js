@@ -190,7 +190,7 @@ test('launcher.css uses shared tokens for radii/shadows, focus-visible on route-
 
 test('dsh-webui-tokens.css defines layer-3 and settings-card-fill tokens', () => {
   assert.match(tokensCss, /--dsw-alias-bg-layer-3:\s*rgb\(255,\s*255,\s*255\)/);
-  assert.match(tokensCss, /--dsw-alias-bg-layer-3:\s*rgb\(53,\s*54,\s*56\)/);
+  assert.match(tokensCss, /--dsw-alias-bg-layer-3:\s*rgb\(34,\s*37,\s*45\)/);
   assert.match(tokensCss, /--dsw-alias-settings-card-fill:\s*var\(--dsw-alias-bg-layer-2\)/);
 });
 

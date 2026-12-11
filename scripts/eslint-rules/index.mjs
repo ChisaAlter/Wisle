@@ -1,6 +1,7 @@
 import { maxLines, complexity } from './structure.mjs';
 import { noEmptyPromiseCatch } from './empty-catch.mjs';
 import { layerBoundary } from './layer-boundary.mjs';
+import { noCircularDeps } from './no-circular-deps.mjs';
 // Local guardrail rules for the desktop shell. Every message carries the
 // reason and the replacement so a single review correction keeps protecting
 // the codebase; see docs/maintenance/README.md.
@@ -685,5 +686,6 @@ export default {
     'no-bare-error-assert': noBareErrorAssert,
     'no-silent-lstat-catch': noSilentLstatCatch,
     'layer-boundary': layerBoundary,
+    'no-circular-deps': noCircularDeps,
   },
 };
