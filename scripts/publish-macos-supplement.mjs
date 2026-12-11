@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { copyFile, lstat, readFile, readdir, writeFile } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { withOwnedTempDir } from '../src/shared/fs-safe.js'
@@ -147,6 +147,22 @@ function protectState(before, after, names, macosName, { checksumMayChange = fal
   }
 }
 
+/**
+ * @param {(args: string[]) => any} gh
+ * @param {string | number} runId
+ * @param {string} repo
+ * @param {string} directory
+ */
+async function downloadBuildSource(gh, runId, repo, directory) {
+  const sourceDir = join(directory, 'build-source')
+  await gh(['run', 'download', String(runId), '--repo', repo, '--name', sourceArtifactName, '--dir', sourceDir])
+  const sourceNames = await readdir(sourceDir)
+  const sourcePath = join(sourceDir, sourceFileName)
+  const sourceInfo = sourceNames.length === 1 && sourceNames[0] === sourceFileName ? await lstat(sourcePath) : null
+  if (!sourceInfo?.isFile() || sourceInfo.isSymbolicLink()) throw new Error('Build-source artifact must contain only macos-build-source.json')
+  return JSON.parse(await readFile(sourcePath, 'utf8'))
+}
+
 /** @param {string} macosDir @param {string} macosName */
 async function readVerifiedMacosArtifact(macosDir, macosName) {
   const macosNames = await readdir(macosDir)
@@ -162,8 +178,34 @@ async function readVerifiedMacosArtifact(macosDir, macosName) {
   return { macosPath, macos: { name: macosName, size: info.size, sha512: await hash(macosPath) } }
 }
 
+/**
+ * @param {(args: string[]) => any} gh
+ * @param {string | number} runId
+ * @param {string} repo
+ * @param {string} directory
+ * @param {string} macosName
+ */
+async function downloadOriginalMacos(gh, runId, repo, directory, macosName) {
+  const macosDir = join(directory, 'original-macos')
+  await gh(['run', 'download', String(runId), '--repo', repo, '--name', artifactName, '--dir', macosDir])
+  return readVerifiedMacosArtifact(macosDir, macosName)
+}
+
+/**
+ * @param {string} stageDir
+ * @param {string} verifiedDir
+ * @param {string[]} names
+ */
+async function stageSupplementFiles(stageDir, verifiedDir, names) {
+  if (!stageDir) return
+  await mkdir(stageDir, { recursive: true })
+  for (const name of names) {
+    await copyFile(join(verifiedDir, name), join(stageDir, name))
+  }
+}
+
 export async function supplementMacosRelease({ repo, runId, tag, request, gh, mirrorRequest, mirrorRepo,
-  fetchImpl = fetch, output = console.log, mirror = supplementMacosMirror }) {
+  stageDir = '', fetchImpl = fetch, output = console.log, mirror = supplementMacosMirror }) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !/^\d+$/.test(String(runId)) || !/^v\d+\.\d+\.\d+$/.test(tag)) {
     throw new Error('Repository, numeric macOS run ID and stable release tag are required')
   }
@@ -177,23 +219,16 @@ export async function supplementMacosRelease({ repo, runId, tag, request, gh, mi
   const { macosName, oldNames } = macosSupplementDecision({ repo, tag, run, release: before.release, tagSha: before.sha, artifacts })
   requireAssets(before.release, oldNames, macosName)
   return withOwnedTempDir('whale-macos-supplement-', async (directory) => {
-    const sourceDir = join(directory, 'build-source')
-    await gh(['run', 'download', String(runId), '--repo', repo, '--name', sourceArtifactName, '--dir', sourceDir])
-    const sourceNames = await readdir(sourceDir)
-    const sourcePath = join(sourceDir, sourceFileName)
-    const sourceInfo = sourceNames.length === 1 && sourceNames[0] === sourceFileName ? await lstat(sourcePath) : null
-    if (!sourceInfo?.isFile() || sourceInfo.isSymbolicLink()) throw new Error('Build-source artifact must contain only macos-build-source.json')
-    await validateMacosBuildSource({ source: JSON.parse(await readFile(sourcePath, 'utf8')), tag, tagSha: before.sha, run, request, prefix })
+    const source = await downloadBuildSource(gh, runId, repo, directory)
+    await validateMacosBuildSource({ source, tag, tagSha: before.sha, run, request, prefix })
     const originalDir = join(directory, 'published')
-    const macosDir = join(directory, 'original-macos')
     await gh(['release', 'download', tag, '--repo', repo, '--dir', originalDir])
     const downloaded = await readdir(originalDir)
     if (downloaded.length !== before.release.assets.length || downloaded.some(name => !before.release.assets.some(asset => asset.name === name))) {
       throw new Error('GitHub download did not contain the exact published asset set')
     }
     const oldFiles = await validateMirrorAssets(before.release, originalDir, { allowExtraChecksumNames: [macosName] })
-    await gh(['run', 'download', String(runId), '--repo', repo, '--name', artifactName, '--dir', macosDir])
-    const { macosPath, macos } = await readVerifiedMacosArtifact(macosDir, macosName)
+    const { macos, macosPath } = await downloadOriginalMacos(gh, runId, repo, directory, macosName)
     const existingMacos = oldFiles.find(file => file.name === macosName)
     if (existingMacos && (existingMacos.size !== macos.size || existingMacos.sha512 !== macos.sha512)) {
       throw new Error('Published macOS DMG does not match the original artifact; replacement is forbidden')
@@ -222,6 +257,7 @@ export async function supplementMacosRelease({ repo, runId, tag, request, gh, mi
     }
     const mirrored = await mirror({ release: after.release, directory: verifiedDir, sha: before.sha,
       request: mirrorRequest, fetchImpl, repo: mirrorRepo, expectedMacos: macos, output })
+    await stageSupplementFiles(stageDir, verifiedDir, [macosName, sumsName])
     output('Verified macOS supplement: ' + after.release.html_url)
     return { url: after.release.html_url, sha: before.sha, macos, mirror: mirrored }
   })
@@ -240,6 +276,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     }
     await supplementMacosRelease({ repo: process.env.GITHUB_REPOSITORY, runId: process.env.MACOS_RUN_ID,
       tag: process.env.RELEASE_TAG, request, mirrorRequest, mirrorRepo: process.env.CNB_REPO,
+      stageDir: process.env.SUPPLEMENT_STAGE_DIR || '',
       gh: args => execFileSync(process.env.GH_PATH || 'gh', args, { stdio: 'inherit' }) })
   } catch (error) { console.error(error.message); process.exitCode = 1 }
 }
