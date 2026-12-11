@@ -48,10 +48,7 @@ function normalizePetState(value) {
 
 /** @param {Record<string, any>} config @returns {Record<string, any>} */
 function normalizePetStateInConfig(config) {
-  return {
-    ...config,
-    pet: normalizePetState(config?.pet),
-  };
+  return { ...config, pet: normalizePetState(config?.pet) };
 }
 
 /** @param {unknown} value @returns {Record<string, any>} */
