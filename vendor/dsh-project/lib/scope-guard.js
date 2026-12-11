@@ -42,6 +42,7 @@ export const RESEARCH_NETWORK_READ_TOOLS = Object.freeze(new Set([
 ]));
 
 const READ_ONLY_MEMORY_ACTIONS = Object.freeze(new Set(['read', 'index', 'search']));
+const READ_ONLY_ARTIFACT_ACTIONS = Object.freeze(new Set(['list']));
 
 const PATH_CHECKED_WRITE_TOOLS = Object.freeze(new Set([
   'write', 'write_file', 'fs_write', 'create_file',
@@ -396,6 +397,11 @@ function isAllowedReadOnlyTool(normTool, args, allowNetwork, readOnlyMemory) {
     const action = typeof args?.action === 'string' ? args.action.trim().toLowerCase() : 'read';
     return READ_ONLY_MEMORY_ACTIONS.has(action);
   }
+  if (normTool === 'projects_artifacts') {
+    if (!readOnlyMemory) return true;
+    const action = typeof args?.action === 'string' ? args.action.trim().toLowerCase() : 'list';
+    return READ_ONLY_ARTIFACT_ACTIONS.has(action);
+  }
   return false;
 }
 
@@ -406,6 +412,13 @@ function guardReadOnlyOrResearch(task, ceiling, normTool, rawTool, args) {
       const action = typeof args?.action === 'string' ? args.action.trim().toLowerCase() : 'read';
       if (!READ_ONLY_MEMORY_ACTIONS.has(action)) {
         return `Task ${task.id} has scopeCeiling="readonly": mutating shared memory (${action}) is not permitted.`;
+      }
+      return undefined;
+    }
+    if (normTool === 'projects_artifacts') {
+      const action = typeof args?.action === 'string' ? args.action.trim().toLowerCase() : 'list';
+      if (!READ_ONLY_ARTIFACT_ACTIONS.has(action)) {
+        return `Task ${task.id} has scopeCeiling="readonly": registering task artifacts (${action}) is not permitted.`;
       }
       return undefined;
     }

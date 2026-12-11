@@ -2,7 +2,7 @@
 // (respecting single-right-panel-contract). Houses Orca's 4 tabs (Home, Connectors, Chats, Files),
 // BotPanelHeader, inline BotSettingsView (host="panel"), and Group workbench (Items + Members).
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import {
   botsStore,
   useBotById,
@@ -20,6 +20,7 @@ import { BotFilesTab } from './BotFilesTab';
 import { BotGroupItemsPanel } from './BotGroupItemsPanel';
 import { BotPanelHeader } from './BotPanelHeader';
 import { BotSettingsView } from './BotSettingsView';
+import { TabList, TabPanel, type TabListItem } from './Primitives';
 import {
   IconBot,
   IconCheck,
@@ -93,6 +94,8 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
   const [filterOpen, setFilterOpen] = useState(false);
   const [groupTab, setGroupTab] = useState<GroupRightPanelTab>('items');
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const groupTabsId = useId();
+  const botTabsId = useId();
   const offscreen = usePanelOffscreen(rootRef);
 
   useEffect(() => {
@@ -145,37 +148,34 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
         </div>
 
         <div className="dsh-bots-panel-tabs-wrap">
-          <div className="dsh-bots-panel-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={groupTab === 'items'}
-              className="dsh-bots-panel-tab"
-              onClick={() => setGroupTab('items')}
-            >
-              <IconCheck size={13} />
-              <span>{zh ? '群工作项' : 'Items'}</span>
-              {groupNeedsYouCount > 0 && (
-                <span className="dsh-bots-badge dsh-bots-badge-warn">{groupNeedsYouCount}</span>
-              )}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={groupTab === 'members'}
-              className="dsh-bots-panel-tab"
-              onClick={() => setGroupTab('members')}
-            >
-              <IconUsers size={13} />
-              <span>{zh ? '群成员' : 'Members'}</span>
-              <span className="dsh-bots-badge">{memberBots.length}</span>
-            </button>
-          </div>
+          <TabList<GroupRightPanelTab>
+            idPrefix={groupTabsId}
+            ariaLabel={zh ? '群工作台视图' : 'Group workbench views'}
+            activeId={groupTab}
+            onSelect={setGroupTab}
+            tabs={[
+              {
+                id: 'items',
+                label: zh ? '群工作项' : 'Items',
+                icon: <IconCheck size={13} />,
+                badge: groupNeedsYouCount > 0 ? (
+                  <span className="dsh-bots-badge dsh-bots-badge-warn">{groupNeedsYouCount}</span>
+                ) : undefined,
+              },
+              {
+                id: 'members',
+                label: zh ? '群成员' : 'Members',
+                icon: <IconUsers size={13} />,
+                badge: <span className="dsh-bots-badge">{memberBots.length}</span>,
+              },
+            ]}
+          />
         </div>
 
-        {groupTab === 'items' ? (
+        <TabPanel idPrefix={groupTabsId} tabId="items" active={groupTab === 'items'}>
           <BotGroupItemsPanel group={activeGroup} memberBots={memberBots} />
-        ) : (
+        </TabPanel>
+        <TabPanel idPrefix={groupTabsId} tabId="members" active={groupTab === 'members'}>
           <div className="dsh-bots-panel-scroll">
             <div className="dsh-bots-psection">
               <div className="dsh-bots-section-head">
@@ -244,7 +244,7 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
               <span>{tr('bots.groups.delete', 'Delete group…')}</span>
             </button>
           </div>
-        )}
+        </TabPanel>
       </div>
     );
   }
@@ -293,8 +293,13 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
 
   const needsYouCount = needsYouMap[bot.id] ?? bot.needsYouCount ?? 0;
 
-  const tabs: Array<{ id: BotRightPanelTab; label: string; icon: ReactNode; badge?: number }> = [
-    { id: 'home', label: tr('bots.items.tab', '概览'), icon: <IconHome size={13} />, badge: needsYouCount },
+  const tabs: TabListItem<BotRightPanelTab>[] = [
+    {
+      id: 'home',
+      label: tr('bots.items.tab', '概览'),
+      icon: <IconHome size={13} />,
+      badge: needsYouCount > 0 ? <span className="dsh-bots-badge dsh-bots-badge-warn">{needsYouCount}</span> : undefined,
+    },
     { id: 'connectors', label: tr('bots.connectors.tab', '连接器'), icon: <IconPlug size={13} /> },
     { id: 'chats', label: tr('bots.chats.title', '聊天'), icon: <IconMessageSquare size={13} /> },
     { id: 'files', label: tr('bots.files.tab', '文件'), icon: <IconFileText size={13} /> },
@@ -321,30 +326,27 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
       />
 
       <div className="dsh-bots-panel-tabs-wrap">
-        <div className="dsh-bots-panel-tabs" role="tablist">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              className="dsh-bots-panel-tab"
-              onClick={() => botsStore.setRightPanelTab(tab.id, bot.id)}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-              {tab.badge && tab.badge > 0 ? (
-                <span className="dsh-bots-badge dsh-bots-badge-warn">{tab.badge}</span>
-              ) : null}
-            </button>
-          ))}
-        </div>
+        <TabList<BotRightPanelTab>
+          idPrefix={botTabsId}
+          ariaLabel={zh ? '队友视图标签' : 'Bot panel views'}
+          activeId={activeTab}
+          onSelect={(tabId) => botsStore.setRightPanelTab(tabId, bot.id)}
+          tabs={tabs}
+        />
       </div>
 
-      {activeTab === 'home' && <BotActivityTab bot={bot} filterOpen={filterOpen} />}
-      {activeTab === 'connectors' && <BotConnectorsTab bot={bot} />}
-      {activeTab === 'chats' && <BotChatsTab bot={bot} />}
-      {activeTab === 'files' && <BotFilesTab bot={bot} />}
+      <TabPanel idPrefix={botTabsId} tabId="home" active={activeTab === 'home'}>
+        <BotActivityTab bot={bot} filterOpen={filterOpen} />
+      </TabPanel>
+      <TabPanel idPrefix={botTabsId} tabId="connectors" active={activeTab === 'connectors'}>
+        <BotConnectorsTab bot={bot} />
+      </TabPanel>
+      <TabPanel idPrefix={botTabsId} tabId="chats" active={activeTab === 'chats'}>
+        <BotChatsTab bot={bot} />
+      </TabPanel>
+      <TabPanel idPrefix={botTabsId} tabId="files" active={activeTab === 'files'}>
+        <BotFilesTab bot={bot} />
+      </TabPanel>
     </div>
   );
 }
