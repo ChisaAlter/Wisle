@@ -343,9 +343,7 @@ function createLinkedServersOps(deps) {
         headers['Content-Type'] = 'application/json';
         bodyText = JSON.stringify(opts.body);
       }
-      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-        ? AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-        : undefined;
+      const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
       /** @type {Response} */
       let response;
       try {
@@ -353,7 +351,7 @@ function createLinkedServersOps(deps) {
           method: opts.method || 'GET',
           headers,
           body: bodyText,
-          ...(signal ? { signal } : {}),
+          signal,
         });
       } catch (error) {
         const msg = errorMessageOf(error) || `无法连接到服务器 ${origin}`;
