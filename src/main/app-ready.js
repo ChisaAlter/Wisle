@@ -58,24 +58,6 @@ const yieldTurn = () => {
 function persistInitialWorkspace(workspace) {
   if (!hasStoredWorkspace(workspace)) saveConfig({ workspace });
 }
-
-/**
- * Bind browser guests to the current and future harness views.
- * @param {() => any} getBrowserGuests
- * @param {() => any} getShortcutService
- */
-function subscribeBrowserGuests(getBrowserGuests, getShortcutService) {
-  const bind = (/** @type {any} */ view, /** @type {any} */ win) => {
-    getBrowserGuests()?.bind(
-      view.webContents,
-      win,
-      (/** @type {any} */ guest, /** @type {any} */ name) => getShortcutService()?.attachGuest(guest, name),
-    );
-  };
-  onHarnessViewEvent('created', bind);
-  const existingView = getHarnessView();
-  if (existingView) bind(existingView, getMainWindow());
-}
 const listInstalledPlugins = () => require('./plugins').listInstalledPlugins();
 /** @param {any} spec @param {any} options */
 const installPlugin = (spec, options) => require('./marketplace-install').installPlugin(spec, options);
@@ -635,7 +617,9 @@ async function runAppReady({
     getView: () => getHarnessView(),
     getOrigin: () => getHarnessOrigin(),
   });
-  subscribeBrowserGuests(getBrowserGuests, getShortcutService);
+  const { installDesktopProductBridges, subscribeBrowserGuests } = require('./desktop-product-bridges');
+  subscribeBrowserGuests({ getBrowserGuests, getShortcutService, onHarnessViewEvent, getHarnessView, getMainWindow });
+  state.disposeFileDrag = installDesktopProductBridges({ ipcMain, app, session: session.defaultSession, getView: () => getHarnessView(), getOrigin: () => getHarnessOrigin(), getWindow: () => getMainWindow() });
 
   // Embedded Platform documents (usage/top-up): an isolated WebContentsView
   // child with account-scoped partitions and main-owned credential header
