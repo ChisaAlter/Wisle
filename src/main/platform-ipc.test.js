@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { registerPlatformIpc } = require('./platform-ipc');
-const { PLATFORM_IPC } = require('./platform-view');
+const { DesktopPlatformView, PLATFORM_IPC } = require('./platform-view');
 
 test('registerPlatformIpc rejects null harnessView, empty/mismatched origins, and subframe native-theme requests', async () => {
   const handlers = new Map();
@@ -66,6 +66,80 @@ test('registerPlatformIpc rejects null harnessView, empty/mismatched origins, an
   assert.equal(opened, 1);
   themeHandler({ sender: webContents, senderFrame: mainFrame }, 'dark');
   assert.equal(nativeTheme.themeSource, 'dark');
+});
+
+test('dsh-platform:bootstrap returns credentials only to the active Platform mainFrame and falls back to null on invalid senders', () => {
+  const handlers = new Map();
+  const ipcMain = {
+    handle(channel, fn) { handlers.set(`invoke:${channel}`, fn); },
+    on(channel, fn) { handlers.set(`on:${channel}`, fn); },
+  };
+  const platformView = new DesktopPlatformView(
+    'platform-preload.js',
+    () => 'zh_CN',
+    'win32',
+    () => ({ version: '0.3.17', locale: 'zh_CN', timezoneOffsetSeconds: 28800 }),
+  );
+  const platformMainFrame = { url: 'https://platform.deepseek.com/usage?dist=1' };
+  const platformWc = { mainFrame: platformMainFrame, isDestroyed: () => false };
+  platformView.account = { origin: 'https://platform.deepseek.com', token: 'secret-token' };
+  platformView.view = { webContents: platformWc };
+
+  registerPlatformIpc({
+    ipcMain,
+    platformView,
+    refreshSession: () => {},
+    getHarnessView: () => null,
+    getHarnessOrigin: () => '',
+    getMainWindow: () => null,
+    nativeTheme: { themeSource: 'system' },
+  });
+
+  const bootstrapHandler = handlers.get(`on:${PLATFORM_IPC.bootstrap}`);
+  assert.ok(bootstrapHandler);
+
+  // Authorized Platform mainFrame with matching origin receives bootstrap payload.
+  const okEvent = { sender: platformWc, senderFrame: platformMainFrame, returnValue: undefined };
+  bootstrapHandler(okEvent);
+  assert.deepEqual(okEvent.returnValue, {
+    origin: 'https://platform.deepseek.com',
+    token: 'secret-token',
+    locale: 'zh_CN',
+  });
+
+  // Null senderFrame, undefined senderFrame, subframe, wrong webContents, and mismatched origin all fall back to null.
+  const otherFrame = { url: 'https://platform.deepseek.com/usage' };
+  const otherWc = { mainFrame: otherFrame, isDestroyed: () => false };
+  const wrongOriginFrame = { url: 'https://attacker.example/usage' };
+  for (const badEvent of [
+    { sender: platformWc, senderFrame: null, returnValue: 'sentinel' },
+    { sender: platformWc, senderFrame: undefined, returnValue: 'sentinel' },
+    { sender: platformWc, senderFrame: { url: 'https://platform.deepseek.com/embed' }, returnValue: 'sentinel' },
+    { sender: otherWc, senderFrame: otherFrame, returnValue: 'sentinel' },
+    { sender: platformWc, senderFrame: wrongOriginFrame, returnValue: 'sentinel' },
+  ]) {
+    bootstrapHandler(badEvent);
+    assert.equal(badEvent.returnValue, null);
+  }
+
+  // Mismatched origin on the mainFrame itself also falls back to null.
+  platformMainFrame.url = 'https://attacker.example/usage';
+  const navigatedEvent = { sender: platformWc, senderFrame: platformMainFrame, returnValue: 'sentinel' };
+  bootstrapHandler(navigatedEvent);
+  assert.equal(navigatedEvent.returnValue, null);
+  platformMainFrame.url = 'https://platform.deepseek.com/usage';
+
+  // Missing account or missing view falls back to null.
+  platformView.account = null;
+  const noAccountEvent = { sender: platformWc, senderFrame: platformMainFrame, returnValue: 'sentinel' };
+  bootstrapHandler(noAccountEvent);
+  assert.equal(noAccountEvent.returnValue, null);
+
+  platformView.account = { origin: 'https://platform.deepseek.com', token: 'secret-token' };
+  platformView.view = undefined;
+  const noViewEvent = { sender: platformWc, senderFrame: platformMainFrame, returnValue: 'sentinel' };
+  bootstrapHandler(noViewEvent);
+  assert.equal(noViewEvent.returnValue, null);
 });
 
 test('DesktopPlatformView thoroughly tears down webContents listeners, tolerates destroyed owner, and clears storageCleanup', async () => {

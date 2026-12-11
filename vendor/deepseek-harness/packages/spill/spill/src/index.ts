@@ -15,10 +15,38 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
+import { defaultSecretRedactor, REDACTION_FAILURE_TEXT } from '@deepseek-ai/dsh-session'
 import type { SaveTextSpill, SpillRef } from './types.ts'
 
 export { SpillLocator } from './types.ts'
 export type { SaveTextSpill, SpillOwner, SpillRef, SpillSource } from './types.ts'
+
+/** Raised when spill content cannot be safely redacted before persisting to disk. */
+export class SpillRedactionError extends Error {
+  readonly code = 'REDACTION_ENGINE_FAILURE'
+
+  constructor(message = REDACTION_FAILURE_TEXT) {
+    super(message)
+    this.name = 'SpillRedactionError'
+  }
+}
+
+/**
+ * Redact spill text under the canonical `'tool-output'` profile before any spill backend writes it.
+ * Fails closed by throwing {@link SpillRedactionError} so unredacted plaintext never reaches disk.
+ */
+export function sanitizeSpillText(content: string): string {
+  let res
+  try {
+    res = defaultSecretRedactor.redactText(content, { profile: 'tool-output' })
+  } catch {
+    throw new SpillRedactionError(REDACTION_FAILURE_TEXT)
+  }
+  if (!res.ok) {
+    throw new SpillRedactionError(res.text || REDACTION_FAILURE_TEXT)
+  }
+  return res.text
+}
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

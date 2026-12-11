@@ -33,7 +33,7 @@ test('LF templates apply to CRLF sources and keep the source line endings', () =
 // Pure string check of the real manifest against the current sources, in both
 // checkout styles (Linux CI checks out LF, Windows autocrlf checks out CRLF).
 test('every critical-boundary template matches the current source exactly once in LF and CRLF', () => {
-  assert.equal(modules.flatMap(item => item.mutations).length, 30);
+  assert.equal(modules.flatMap(item => item.mutations).length, 50);
   for (const item of modules) {
     const lf = readFileSync(join(ROOT, item.file), 'utf8').replace(/\r\n/g, '\n');
     for (const [style, source] of [['LF', lf], ['CRLF', lf.replace(/\n/g, '\r\n')]]) {
