@@ -20,10 +20,18 @@ import { SystemPromptNodeView } from './SystemPromptRow.tsx'
 import { TurnProcessNodeView } from './TurnProcessNodeView.tsx'
 import { TurnTailNodeView } from './TurnTailNodeView.tsx'
 import { TurnTriggerNodeView } from './TurnTriggerNodeView.tsx'
-import { openUiActionText, readOpenUiState, saveOpenUiState, type OpenUiInjected } from './openui.ts'
+import {
+  openUiActionText,
+  readOpenUiState,
+  saveOpenUiState,
+  validateWorkspaceSavePath,
+  type OpenUiInjected,
+  type WhaleActionResult,
+} from './openui.ts'
 import { createWhaleUiStore } from './whale-ui-store.ts'
 import { WhaleUiPanel } from './WhaleUiPanel.tsx'
 import { WhaleUiToolView } from './WhaleUiPanelToolView.tsx'
+import { WhaleUiSurfaceView } from './WhaleUiSurfaceView.tsx'
 
 /**
  * Register this package's business renderers behind the keyed Chat Node seat.
@@ -56,20 +64,98 @@ export function registerChatNodeRenderers(
   const openUiLocale = createSnapshotStore<'zh' | 'en'>(ctx.locale.getLocale().active.startsWith('zh') ? 'zh' : 'en')
   ctx.on('locale/change', snapshot => { openUiLocale.set(snapshot.active.startsWith('zh') ? 'zh' : 'en') })
   const whaleUiStore = createWhaleUiStore()
-  const injectWhaleUi = (sessionId: SessionId): OpenUiInjected => {
-    const binding = ctx.sessions.binding(sessionId)
-    if (binding === undefined) throw new Error('The Whale UI conversation is no longer available.')
+  const injectWhaleUi = (sessionId: SessionId | undefined): OpenUiInjected => {
+    const binding = sessionId === undefined ? undefined : ctx.sessions.binding(sessionId)
+    const resolveCwd = (): string | undefined => {
+      if (sessionId === undefined) return undefined
+      const summary = ctx.sessions.list.getSnapshot().byId[sessionId]
+      return summary?.presentation?.workingDirectory ?? summary?.cwd
+    }
+    const desktopShell = (): {
+      writeFile?: (cwd: string, relativePath: string, content: string) => Promise<{ ok?: boolean; error?: string } | undefined>
+    } | undefined => (typeof window === 'undefined' ? undefined : (window as Window & {
+      shell?: {
+        writeFile?: (cwd: string, relativePath: string, content: string) => Promise<{ ok?: boolean; error?: string } | undefined>
+      }
+    }).shell)
+
     return {
       hooks: { openUiTheme, openUiLocale },
       readOpenUiState,
       saveOpenUiState,
-      sendOpenUiAction: async (action) => {
-        if (ctx.sessions.binding(sessionId) !== binding) return { ok: false, error: 'The Whale UI conversation is no longer available.' }
+      sendOpenUiAction: async (action): Promise<WhaleActionResult> => {
+        if (sessionId === undefined || binding === undefined || ctx.sessions.binding(sessionId) !== binding) {
+          return { ok: false, error: 'The Whale UI conversation is no longer available.' }
+        }
         const result = await binding.session.prompt([{ type: 'text', text: openUiActionText(action) }], 'queue')
         return result.ok ? { ok: true } : { ok: false, error: result.error.message }
       },
+      openWorkspaceFile: async (relativePath, options): Promise<WhaleActionResult> => {
+        window.dispatchEvent(new CustomEvent('dshd-open-surface', {
+          detail: {
+            kind: 'file',
+            relativePath,
+            ...(options?.line === undefined ? {} : { revealLine: options.line }),
+            ...(sessionId === undefined ? {} : { sessionId }),
+          },
+        }))
+        return { ok: true }
+      },
+      openWorkspaceDiff: async (relativePath): Promise<WhaleActionResult> => {
+        window.dispatchEvent(new CustomEvent('dshd-open-surface', {
+          detail: {
+            kind: 'diff',
+            ...(relativePath ? { relativePath } : {}),
+            ...(sessionId === undefined ? {} : { sessionId }),
+          },
+        }))
+        return { ok: true }
+      },
+      saveWorkspaceFile: async (relativePath, content): Promise<WhaleActionResult> => {
+        const normalized = validateWorkspaceSavePath(relativePath)
+        if (normalized === null) {
+          return { ok: false, error: 'Save path must stay inside the workspace and outside .git.' }
+        }
+        const cwd = resolveCwd()
+        if (typeof cwd !== 'string' || cwd.length === 0) {
+          return { ok: false, error: 'No workspace directory is available for this session.' }
+        }
+        const writeFile = desktopShell()?.writeFile
+        if (typeof writeFile !== 'function') {
+          return { ok: false, error: 'Workspace file saving is only available in Wisle desktop.' }
+        }
+        const result = await writeFile(cwd, normalized, content)
+        if (result?.ok === true) return { ok: true }
+        return { ok: false, error: result?.error ?? 'Failed to save file.' }
+      },
+      pinWhaleUiToPanel: (target) => {
+        window.dispatchEvent(new CustomEvent('dshd-open-surface', {
+          detail: {
+            kind: 'whale-ui',
+            instanceId: target.instanceId,
+            title: target.title,
+            code: target.code,
+            ...(sessionId === undefined ? {} : { sessionId }),
+          },
+        }))
+      },
+      popOutWhaleUi: (target) => {
+        window.dispatchEvent(new CustomEvent('dshd-whale-ui-popout', {
+          detail: {
+            instanceId: target.instanceId,
+            title: target.title,
+            code: target.code,
+            ...(sessionId === undefined ? {} : { sessionId }),
+          },
+        }))
+      },
     }
   }
+  ctx.slots.inject('surfaces.whale-ui', () => ctx.slots.register({
+    name: 'surfaces.whale-ui',
+    locale: NS,
+    inject: injectWhaleUi,
+  }, WhaleUiSurfaceView))
   ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
     name: 'conversation.input.dock',
     id: 'whale-ui',

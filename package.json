@@ -19,7 +19,7 @@
     "lint": "eslint .",
     "typecheck": "node scripts/typecheck.mjs",
     "health": "node scripts/health.mjs",
-    "test": "node scripts/run-tests.mjs \"src/**/*.test.js\" \"mobile/web/**/*.test.js\" \"vendor/dsh-project/tests/*.test.mjs\" \"vendor/dsh-deepseek-tools/tests/*.test.mjs\" \"vendor/dsh-shared/lib/*.test.mjs\" \"vendor/dsh-engineering-policy/tests/*.test.mjs\" \"vendor/dsh-whale/tests/*.test.mjs\" \"vendor/dsh-task-control/tests/*.test.mjs\" \"vendor/dsh-platform-session/tests/*.test.mjs\" \"vendor/dsh-im/tests/*.test.mjs\"",
+    "test": "node scripts/run-tests.mjs \"src/**/*.test.js\" \"mobile/web/**/*.test.js\" \"vendor/dsh-project/tests/*.test.mjs\" \"vendor/dsh-deepseek-tools/tests/*.test.mjs\" \"vendor/dsh-shared/lib/*.test.mjs\" \"vendor/dsh-engineering-policy/tests/*.test.mjs\" \"vendor/dsh-whale/tests/*.test.mjs\" \"vendor/dsh-task-control/tests/*.test.mjs\" \"vendor/dsh-platform-session/tests/*.test.mjs\" \"vendor/dsh-im/tests/*.test.mjs\" \"vendor/dsh-remote/lib/*.test.js\"",
     "test:deepseek-tools": "node --test vendor/dsh-deepseek-tools/tests/*.test.mjs",
     "test:project-composition": "node --test vendor/dsh-project/tests/*.test.mjs",
     "setup": "node scripts/setup.mjs",
@@ -298,9 +298,11 @@
     "mac": {
       "icon": "assets/icon.png",
       "category": "public.app-category.developer-tools",
-      "identity": null,
-      "hardenedRuntime": false,
-      "gatekeeperAssess": false,
+      "hardenedRuntime": true,
+      "gatekeeperAssess": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": true,
       "target": [
         {
           "target": "dmg",
