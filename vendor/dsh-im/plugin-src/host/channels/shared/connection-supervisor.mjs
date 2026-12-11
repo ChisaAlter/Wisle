@@ -1,4 +1,8 @@
-const DEFAULT_RETRY_DELAYS_MS = Object.freeze([250, 1_000, 3_000, 5_000, 10_000, 30_000]);
+export const DEFAULT_RETRY_DELAYS_MS = Object.freeze([250, 1_000, 3_000, 5_000, 10_000, 30_000]);
+
+function safeDelay(value, fallback) {
+  return Number.isFinite(value) && value >= 0 ? value : fallback;
+}
 
 function retryDelays(value) {
   if (!Array.isArray(value) || value.length === 0) return [...DEFAULT_RETRY_DELAYS_MS];
@@ -6,11 +10,41 @@ function retryDelays(value) {
   return valid.length > 0 ? valid : [...DEFAULT_RETRY_DELAYS_MS];
 }
 
-export class TokenConnectionSupervisor {
-  #channel;
+function totals(status) {
+  const configured = Number.isInteger(status?.totals?.configured)
+    ? status.totals.configured
+    : (Array.isArray(status?.bots)
+      ? status.bots.length
+      : (Array.isArray(status?.accounts) ? status.accounts.length : 0));
+  const connected = Number.isInteger(status?.totals?.connected)
+    ? status.totals.connected
+    : (Array.isArray(status?.bots)
+      ? status.bots.filter((bot) => bot?.connected === true).length
+      : (Array.isArray(status?.accounts)
+        ? status.accounts.filter((account) => account?.connected === true).length
+        : 0));
+  return { configured, connected };
+}
+
+function isStatusSnapshot(value) {
+  return Boolean(
+    value
+    && typeof value === 'object'
+    && (value.totals || Array.isArray(value.bots) || Array.isArray(value.accounts)),
+  );
+}
+
+/**
+ * Supervises IM channel bot connections against the in-process Harness HTTP API.
+ * Remains dormant with zero scheduled timers when no bots are configured, and
+ * wakes immediately when configuration changes or reconnect is requested.
+ */
+export class ChannelConnectionSupervisor {
   #controller;
   #harness;
   #logger;
+  #logPrefix;
+  #unitLabel;
   #retryDelays;
   #healthyIntervalMs;
   #setTimeout;
@@ -20,11 +54,17 @@ export class TokenConnectionSupervisor {
   #retryIndex = 0;
   #closed = false;
   #started = false;
+  #dormant = false;
+  #woken = false;
+  #wakeRequested = false;
   #ready;
   #resolveReady;
 
   constructor({
     channel,
+    logPrefix,
+    unitLabel = 'bots',
+    errorPrefix = 'ConnectionSupervisor',
     controller,
     harness,
     logger = console,
@@ -32,21 +72,20 @@ export class TokenConnectionSupervisor {
     healthyIntervalMs = 15_000,
     setTimeoutImpl = setTimeout,
     clearTimeoutImpl = clearTimeout,
-  }) {
-    if (!channel) throw new TypeError('TokenConnectionSupervisor requires a channel');
+  } = {}) {
     if (!controller || typeof controller.initialize !== 'function' || typeof controller.status !== 'function') {
-      throw new TypeError('TokenConnectionSupervisor requires a controller');
+      throw new TypeError(`${errorPrefix} requires a controller`);
     }
     if (!harness || typeof harness.ensureRunning !== 'function') {
-      throw new TypeError('TokenConnectionSupervisor requires a Harness client');
+      throw new TypeError(`${errorPrefix} requires a Harness client`);
     }
-    this.#channel = channel;
     this.#controller = controller;
     this.#harness = harness;
     this.#logger = logger;
+    this.#logPrefix = logPrefix ?? (channel ? `[dsh-im:${channel}]` : '[dsh-im]');
+    this.#unitLabel = unitLabel;
     this.#retryDelays = retryDelays(retryDelaysMs);
-    this.#healthyIntervalMs = Number.isFinite(healthyIntervalMs) && healthyIntervalMs >= 0
-      ? healthyIntervalMs : 15_000;
+    this.#healthyIntervalMs = safeDelay(healthyIntervalMs, 15_000);
     this.#setTimeout = setTimeoutImpl;
     this.#clearTimeout = clearTimeoutImpl;
     this.#ready = new Promise((resolve) => {
@@ -58,25 +97,93 @@ export class TokenConnectionSupervisor {
     return this.#ready;
   }
 
+  get dormant() {
+    return this.#dormant;
+  }
+
   start() {
     if (this.#started || this.#closed) return this;
     this.#started = true;
-    this.#schedule(0);
+    this.#boot();
+    return this;
+  }
+
+  wake() {
+    if (this.#closed) return this;
+    if (this.#running !== null) {
+      this.#wakeRequested = true;
+      this.#retryIndex = 0;
+      return this;
+    }
+    if (this.#dormant) {
+      this.#dormant = false;
+      this.#woken = true;
+      this.#retryIndex = 0;
+      this.#schedule(0);
+      return this;
+    }
+    if (this.#started && this.#timer === null) {
+      this.#woken = true;
+      this.#retryIndex = 0;
+      this.#schedule(0);
+    }
     return this;
   }
 
   async close() {
     if (this.#closed) return;
     this.#closed = true;
-    if (this.#timer !== null) this.#clearTimeout(this.#timer);
-    this.#timer = null;
+    this.#dormant = false;
+    this.#wakeRequested = false;
+    this.#clearPendingTimer();
     await this.#running?.catch(() => undefined);
     this.#resolveReady?.(null);
     this.#resolveReady = null;
   }
 
+  #clearPendingTimer() {
+    if (this.#timer !== null) {
+      this.#clearTimeout(this.#timer);
+      this.#timer = null;
+    }
+  }
+
+  #boot() {
+    let statusResult;
+    try {
+      statusResult = this.#controller.status();
+    } catch {
+      this.#schedule(0);
+      return;
+    }
+    const handleInitialStatus = (status) => {
+      if (this.#closed) return;
+      if (this.#woken || this.#timer !== null || this.#running !== null) return;
+      const { configured } = totals(status);
+      if (configured === 0) {
+        this.#dormant = true;
+        this.#retryIndex = 0;
+        this.#resolveReady?.(status);
+        this.#resolveReady = null;
+        return;
+      }
+      this.#dormant = false;
+      this.#schedule(0);
+    };
+    if (statusResult && typeof statusResult.then === 'function') {
+      statusResult.then(handleInitialStatus, () => {
+        if (!this.#closed && !this.#woken && this.#timer === null && this.#running === null) {
+          this.#schedule(0);
+        }
+      });
+    } else {
+      handleInitialStatus(statusResult);
+    }
+  }
+
   #schedule(delayMs) {
     if (this.#closed) return;
+    this.#clearPendingTimer();
     this.#timer = this.#setTimeout(() => {
       this.#timer = null;
       void this.#run();
@@ -92,6 +199,12 @@ export class TokenConnectionSupervisor {
       await operation;
     } finally {
       if (this.#running === operation) this.#running = null;
+      if (this.#wakeRequested && !this.#closed) {
+        this.#wakeRequested = false;
+        this.#dormant = false;
+        this.#retryIndex = 0;
+        this.#schedule(0);
+      }
     }
   }
 
@@ -99,16 +212,27 @@ export class TokenConnectionSupervisor {
     try {
       await this.#harness.ensureRunning();
       if (this.#closed) return;
-      const status = await this.#controller.initialize();
+      const initialized = await this.#controller.initialize();
+      if (this.#closed) return;
+      const status = isStatusSnapshot(initialized)
+        ? initialized
+        : await this.#controller.status();
       if (this.#closed) return;
       this.#resolveReady?.(status);
       this.#resolveReady = null;
-      const { configured, connected } = status.totals;
+      const { configured, connected } = totals(status);
+      if (configured === 0) {
+        this.#retryIndex = 0;
+        this.#dormant = true;
+        this.#clearPendingTimer();
+        return;
+      }
+      this.#dormant = false;
       if (connected < configured) {
         const delay = this.#retryDelays[Math.min(this.#retryIndex, this.#retryDelays.length - 1)];
         this.#retryIndex += 1;
         this.#logger.warn?.(
-          `[dsh-im:${this.#channel}] ${connected}/${configured} bots connected; retrying in ${delay}ms`,
+          `${this.#logPrefix} ${connected}/${configured} ${this.#unitLabel} connected; retrying in ${delay}ms`,
         );
         this.#schedule(delay);
         return;
@@ -120,11 +244,23 @@ export class TokenConnectionSupervisor {
       const delay = this.#retryDelays[Math.min(this.#retryIndex, this.#retryDelays.length - 1)];
       this.#retryIndex += 1;
       this.#logger.warn?.(
-        `[dsh-im:${this.#channel}] connection reconciliation failed; retrying in ${delay}ms`,
+        `${this.#logPrefix} connection reconciliation failed; retrying in ${delay}ms`,
         error,
       );
       this.#schedule(delay);
     }
+  }
+}
+
+export class TokenConnectionSupervisor extends ChannelConnectionSupervisor {
+  constructor(options = {}) {
+    if (!options?.channel) {
+      throw new TypeError('TokenConnectionSupervisor requires a channel');
+    }
+    super({
+      ...options,
+      errorPrefix: 'TokenConnectionSupervisor',
+    });
   }
 }
 

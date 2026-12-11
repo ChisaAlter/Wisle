@@ -460,6 +460,26 @@ const IPC_CONTRACT = Object.freeze([
     validate: prependAuth(firstArg) },
   { channel: 'shell:browser-open-requested', kind: 'event', roles: HARNESS_ONLY },
 
+  // --- File actions, native file drag, device info, and locale (harness-owned) --------
+  { channel: 'shell:file-save', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredObject) },
+  { channel: 'shell:clipboard-image-read', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+  { channel: 'shell:file-drag-prepare', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth((args) => {
+      if (!isPlainObject(args[0])) throw new TypeError('Invalid file drag source');
+      if (typeof args[1] !== 'string' || args[1].length === 0 || args[1].length > 128) {
+        throw new TypeError('Invalid file preparation identity');
+      }
+      return [args[0], args[1]];
+    }) },
+  { channel: 'shell:file-drag-cancel', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+  { channel: 'shell:file-drag-start', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+  { channel: 'shell:file-drag-release', kind: 'invoke', roles: HARNESS_ONLY, authorize: OWNED,
+    validate: prependAuth(requiredString) },
+
   // --- Embedded platform doc (own contents.ipc surface + harness callers) --------------
   // `dsh-platform:bootstrap` rides ipcRenderer.sendSync, which hits ipcMain.on;
   // ownership is re-checked inside platformView.bootstrap itself.
