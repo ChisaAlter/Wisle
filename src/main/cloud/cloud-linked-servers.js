@@ -32,7 +32,7 @@ const {
   parseLinkedServerSecretReceipt: parseLinkedServerSecretReceiptShared,
   toFiniteMs,
   validateLinkedServerOrigin: validateLinkedServerOriginShared,
-} = require('../../../mobile/web/cloud/cloud-validation.js');
+} = require('../../shared/cloud-validation.mjs');
 
 const LINKED_SERVERS_CACHE_FILE = 'cloud-linked-servers.json';
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -73,7 +73,7 @@ function normalizeOidcProviderId(value) {
  * Normalize a single non-sensitive linked-server directory record.
  * Deliberately strips any unexpected secret fields.
  * @param {unknown} raw
- * @returns {import('../../../mobile/web/cloud/cloud-validation.js').CloudLinkedServer}
+ * @returns {import('../../shared/cloud-validation.mjs').CloudLinkedServer}
  */
 function normalizeLinkedServerItem(raw) {
   return runCloudValidation(() => normalizeLinkedServerItemShared(raw));

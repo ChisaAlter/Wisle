@@ -632,6 +632,25 @@ test('desktop and mobile wrappers produce identical normalized outputs and error
   assert.equal(desktopBilling.subscription.enforcementEnabled, false);
 });
 
+test('src/shared/cloud-validation.mjs and mobile/web/cloud/cloud-validation.js stay verbatim identical', () => {
+  const sharedPath = path.join(__dirname, '..', '..', 'shared', 'cloud-validation.mjs');
+  const mobilePath = path.join(__dirname, '..', '..', '..', 'mobile', 'web', 'cloud', 'cloud-validation.js');
+  const sharedText = fs.readFileSync(sharedPath, 'utf8').replace(/\r\n/g, '\n');
+  const mobileText = fs.readFileSync(mobilePath, 'utf8').replace(/\r\n/g, '\n');
+  assert.equal(sharedText, mobileText, 'src/shared/cloud-validation.mjs and mobile/web/cloud/cloud-validation.js must stay byte-for-byte identical');
+
+  const {
+    isLocalOrPrivateHost,
+    normalizeNonEmptyText,
+    toNullableMs,
+  } = require('../../shared/cloud-validation.mjs');
+  assert.equal(isLocalOrPrivateHost('127.0.0.1'), true);
+  assert.equal(isLocalOrPrivateHost('example.com'), false);
+  assert.equal(normalizeNonEmptyText('  ok  ', 'field'), 'ok');
+  assert.equal(toNullableMs(null), null);
+  assert.equal(toNullableMs(1234), 1234);
+});
+
 test('cloud-validation.js loads cleanly via CJS require() without mobile/web/package.json (packaged ASAR layout)', () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-cloud-val-packaged-'));
   /** @type {Array<{ code?: string, message?: string }>} */
