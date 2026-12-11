@@ -2,9 +2,11 @@
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { sessionTitle, isBlankSession } from '../conversation/title.js';
 import { h } from '../ui/dom.js';
-import { groupSessionRows, isSubagentRow, visibleSessionRows } from '../chisacode/directory.js?v=20261115-subagents';
+import { createStatusGlyph } from '../ui/status-indicator.js';
+import { groupSessionRows, visibleSessionRows, isSubagentRow, parentSessionIdOf } from '../chisacode/directory.js?v=20261115-subagents';
 import { workspaceDrawerSections } from '../host/catalog.js';
 import { hostCall } from '../host/backend.js';
+import { requestNotificationPermission } from '../ui/notifications.js';
 import { operationError, showBanner } from './chrome.js?v=20261117-app-split';
 import { drawerAccount, drawerAccountName, drawerAvatar, drawerDirectory, drawerStatus, navSessionsCount, search, sessionList, state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
@@ -35,6 +37,7 @@ export function openSessionsPage() {
   state.sessionMenu = '';
   state.workspaceMenu = '';
   state.subagentSheet = false;
+  state.approvalInboxOpen = false;
   state.gitDialog = '';
   clearExclusiveDialogs();
   renderSheet(); renderDialog();
@@ -53,11 +56,31 @@ export function openSubagentSheet() {
   state.attachOpen = false;
   state.history = null;
   state.newSession = null;
+  state.approvalInboxOpen = false;
   state.gitDialog = '';
   setDrawerOpen(false);
   state.subagentSheet = true;
   void loadSubagentCatalog(state.sessionId);
   renderSheet();
+}
+
+export function openApprovalInbox() {
+  if (navigationBusy()) return;
+  void requestNotificationPermission();
+  state.sessionMenu = '';
+  state.workspaceMenu = '';
+  state.pickerSheet = '';
+  state.pickerPage = '';
+  state.attachOpen = false;
+  state.history = null;
+  state.newSession = null;
+  state.subagentSheet = false;
+  state.gitDialog = '';
+  clearExclusiveDialogs();
+  setDrawerOpen(false);
+  state.approvalInboxOpen = !state.approvalInboxOpen;
+  renderSheet();
+  renderDialog();
 }
 
 /**
@@ -105,22 +128,29 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
   button.className = `session${row.sessionId === state.sessionId ? ' active' : ''}`;
   const title = document.createElement('b');
   title.textContent = sessionTitle(row);
+  const hasPending = Boolean(row.sessionId) && (
+    state.pendingApprovals.some((/** @type {any} */ item) => (item.sessionId || state.sessionId) === row.sessionId)
+    || state.pendingQuestions.some((/** @type {any} */ item) => item.sessionId === row.sessionId)
+  );
+  const status = hasPending ? 'wait' : row.running ? 'run' : '';
   const meta = document.createElement('span');
   meta.className = 'session-meta';
   meta.textContent = [
+    status === 'wait' ? '等待审批' : '',
     subagentCount > 0 ? `${subagentCount} 个 subagent` : '',
     row.running ? '运行中' : '',
     row.searchSnippet || '',
   ].filter(Boolean).join(' · ');
-  const status = row.sessionId === state.sessionId && state.pendingApprovals.length
-    ? 'wait' : row.running ? 'run' : '';
   wrap.dataset.state = status;
   const dot = document.createElement('span');
   dot.className = 'session-state';
   dot.setAttribute('aria-hidden', 'true');
+  if (status === 'run' || status === 'wait') {
+    dot.append(createStatusGlyph(status, { className: 'session-state-glyph', size: 12 }));
+  }
   button.append(dot, title);
   if (meta.textContent) button.append(meta);
-  button.setAttribute('aria-label', [sessionTitle(row), meta.textContent, status === 'wait' ? '等待审批' : ''].filter(Boolean).join(' · '));
+  button.setAttribute('aria-label', [sessionTitle(row), meta.textContent].filter(Boolean).join(' · '));
   button.addEventListener('click', () => {
     if (row.archived) return;
     openSession(row.sessionId).catch((error) => showBanner(error.message));

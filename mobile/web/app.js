@@ -13,13 +13,13 @@ import { insertMention, renderComposer, renderSlashPop } from './app/composer.js
 import { connect, connectCloud, connectSaved } from './app/connect.js?v=20261117-app-split';
 // @ts-expect-error cache-busting query string on browser ESM sibling import
 import { clearApproval, draftStore, forceLogout, logoutCloudAccount, onCloudBundleImported, openSession, renderCloudDock, renderSavedComputers, resumeRemoteConnection, runReconnectResync, shell, switchCloudSpace } from './app/connect.js?v=20261117-app-split';
-import { accessChip, backdrop, blankWorkspaceChip, el, phone, planChip, settingsBack, state, stopBtn, subagentsBtn } from './app/context.js?v=20261117-app-split';
+import { accessChip, approvalInboxBtn, backdrop, blankWorkspaceChip, el, phone, planChip, settingsBack, state, stopBtn, subagentsBtn } from './app/context.js?v=20261117-app-split';
 import { copyGitError, renderDialog, renderLightbox, startConfirmAction } from './app/dialogs.js?v=20261117-app-split';
-import { loadSubagentCatalog, openSessionsPage, openSubagentSheet, renderDrawer, renderSessions } from './app/drawer.js?v=20261117-app-split';
+import { loadSubagentCatalog, openApprovalInbox, openSessionsPage, openSubagentSheet, renderDrawer, renderSessions } from './app/drawer.js?v=20261117-app-split';
 import { AppCommands, AppEvents, handle, on } from './app/events.js?v=20261117-app-split';
 import { openFilesPane, resetWorkPanes } from './app/files.js?v=20261117-app-split';
 import { createBranch, currentQuick, gitAction, gitBusyLabel, loadBranches, loadCommitFiles, maybeConfirm, refreshGit, runGitPrimary, switchBranch } from './app/git.js?v=20261117-app-split';
-import { renderHeader, syncSubagentButton } from './app/header.js?v=20261117-app-split';
+import { renderHeader, syncApprovalInboxButton, syncSubagentButton } from './app/header.js?v=20261117-app-split';
 import { updateQueueItem } from './app/log-rows.js?v=20261117-app-split';
 import { loadOlderMessages, renderApproval, renderLog } from './app/log.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './app/native.js?v=20261117-app-split';
@@ -45,6 +45,7 @@ function registerAppBus() {
   on(AppEvents.RENDER_DIALOG, () => renderDialog());
   on(AppEvents.RENDER_LIGHTBOX, () => renderLightbox());
   on(AppEvents.RENDER_HEADER, () => renderHeader());
+  on(AppEvents.HEADER_SYNC_APPROVAL_INBOX, () => syncApprovalInboxButton());
   on(AppEvents.RENDER_COMPOSER, renderComposer);
   on(AppEvents.RENDER_SLASH_POP, () => renderSlashPop());
   on(AppEvents.RENDER_LOG, renderLog);
@@ -162,6 +163,8 @@ el('new-chat-top').addEventListener('click', () => {
 
 subagentsBtn.addEventListener('click', () => openSubagentSheet());
 
+approvalInboxBtn?.addEventListener('click', () => openApprovalInbox());
+
 el('nav-sessions').addEventListener('click', () => openSessionsPage());
 
 el('nav-workspace').addEventListener('click', () => openWorkspacePane());
@@ -193,6 +196,7 @@ el('attach-toggle').addEventListener('click', () => {
   state.pickerSheet = '';
   state.pickerPage = '';
   state.newSession = null;
+  state.approvalInboxOpen = false;
   state.attachOpen = !state.attachOpen;
   state.gitDialog = '';
   renderSheet();

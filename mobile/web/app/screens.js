@@ -34,9 +34,13 @@ export function renderScreen() {
     renderCloudDock();
   }
   screenConnect.classList.toggle('hidden', name !== 'connect');
+  screenConnect.hidden = name !== 'connect';
   screenScan.classList.toggle('hidden', name !== 'scan');
+  screenScan.hidden = name !== 'scan';
   screenPermission.classList.toggle('hidden', name !== 'permission');
+  screenPermission.hidden = name !== 'permission';
   screenChat.classList.toggle('hidden', name !== 'chat');
+  screenChat.hidden = name !== 'chat';
   settings.classList.toggle('hidden', !(name === 'chat' && state.settingsOpen));
   sessionsPage.classList.toggle('hidden', !(name === 'chat' && state.sessionsOpen));
   syncBotsDrawerEntry({ drawer: el('drawer'), state, onOpen: openBotsPane });

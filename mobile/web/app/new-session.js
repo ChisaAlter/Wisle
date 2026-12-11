@@ -43,6 +43,7 @@ export function startNewSessionChooser() {
   state.sessionMenu = '';
   state.workspaceMenu = '';
   state.subagentSheet = false;
+  state.approvalInboxOpen = false;
   state.attachOpen = false;
   state.gitDialog = '';
   setDrawerOpen(false);
@@ -238,7 +239,8 @@ export function clearSessionView(sessionId) {
   state.subagentRow = null;
   state.subagentCatalog = null;
   state.events = [];
-  state.pendingApprovals = [];
+  state.pendingApprovals = state.pendingApprovals.filter((/** @type {any} */ item) => item && item.rpcId && item.sessionId && item.sessionId !== sessionId);
+  state.pendingQuestions = state.pendingQuestions.filter((/** @type {any} */ item) => item && item.sessionId && item.sessionId !== sessionId);
   state.sessionValues = {};
   state.outbox = [];
   state.timelinePage = { hasOlder: false, beforeSeq: null };

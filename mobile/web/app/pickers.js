@@ -9,7 +9,7 @@ import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app
 import { navigationBusy, preserveSurfaceInput, scheduleNavigation } from './navigation.js?v=20261117-app-split';
 import { descNode, drillChevron, fieldInput } from './nodes.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentModeState, currentReadOnlyReason } from './selectors.js?v=20261117-app-split';
-import { closeGitLayer, renderHistorySheet, renderNewSessionSheet, renderSessionMenuSheet, renderSubagentSheet, sheetItem, sheetLayer } from './sheets.js?v=20261117-app-split';
+import { closeGitLayer, renderApprovalInboxSheet, renderHistorySheet, renderNewSessionSheet, renderSessionMenuSheet, renderSubagentSheet, sheetItem, sheetLayer } from './sheets.js?v=20261117-app-split';
 
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const openFilesPane = (/** @type {any} */ path = undefined) => emit(AppEvents.FILES_OPEN_PANE, path);
@@ -290,6 +290,37 @@ export function openPicker(kind) {
   renderSheet();
 }
 
+function renderWorkspaceMenuSheet() {
+  const workspace = (state.workspaces.items || []).find((item) => item.workspaceId === state.workspaceMenu);
+  if (!workspace) {
+    state.workspaceMenu = '';
+    return false;
+  }
+  const { layer, sheet } = sheetLayer(workspace.title || workspace.path, () => {
+    state.workspaceMenu = '';
+    renderSheet();
+  });
+  sheet.append(
+    sheetItem({
+      label: '重命名工作区',
+      onClick: () => startWorkspaceRename(workspace),
+    }),
+    sheetItem({
+      label: '从列表移除',
+      hint: '不删除磁盘上的文件夹',
+      onClick: () => {
+        state.workspaceMenu = '';
+        startSessionConfirm('workspace-delete', {
+          sessionId: workspace.workspaceId,
+          projections: { values: { title: workspace.title || workspace.path } },
+        });
+      },
+    }),
+  );
+  sheetRoot.append(layer);
+  return true;
+}
+
 export function renderSheet() {
   scheduleNavigation();
   preserveSurfaceInput(sheetRoot);
@@ -307,35 +338,10 @@ export function renderSheet() {
     renderSessionMenuSheet();
     if (state.sessionMenu) return;
   }
-  if (state.workspaceMenu) {
-    const workspace = (state.workspaces.items || []).find((item) => item.workspaceId === state.workspaceMenu);
-    if (!workspace) {
-      state.workspaceMenu = '';
-    } else {
-      const { layer, sheet } = sheetLayer(workspace.title || workspace.path, () => {
-        state.workspaceMenu = '';
-        renderSheet();
-      });
-      sheet.append(
-        sheetItem({
-          label: '重命名工作区',
-          onClick: () => startWorkspaceRename(workspace),
-        }),
-        sheetItem({
-          label: '从列表移除',
-          hint: '不删除磁盘上的文件夹',
-          onClick: () => {
-            state.workspaceMenu = '';
-            startSessionConfirm('workspace-delete', {
-              sessionId: workspace.workspaceId,
-              projections: { values: { title: workspace.title || workspace.path } },
-            });
-          },
-        }),
-      );
-      sheetRoot.append(layer);
-      return;
-    }
+  if (state.workspaceMenu && renderWorkspaceMenuSheet()) return;
+  if (state.approvalInboxOpen) {
+    renderApprovalInboxSheet();
+    return;
   }
   if (state.subagentSheet) {
     renderSubagentSheet();

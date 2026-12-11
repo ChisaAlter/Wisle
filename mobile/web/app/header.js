@@ -3,7 +3,7 @@ import { gitPillLabel as gitPillText } from '../git/quick.js';
 import { isSubagentRow, directSubagentRows } from '../chisacode/directory.js?v=20261115-subagents';
 import { sessionTitle } from '../conversation/title.js';
 import { updateDocumentTitle } from './chrome.js?v=20261117-app-split';
-import { blankWorkspaceChip, chatTitle, composer, gitPill, gitPillCount, gitPillLabel, hostLine, phone, sendBtn, state, stopBtn, store, subagentsBtn } from './context.js?v=20261117-app-split';
+import { approvalInboxBtn, approvalInboxCount, blankWorkspaceChip, chatTitle, composer, gitPill, gitPillCount, gitPillLabel, hostLine, phone, sendBtn, state, stopBtn, store, subagentsBtn } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { currentRow } from './selectors.js?v=20261117-app-split';
@@ -48,8 +48,18 @@ export function renderHeader() {
     gitPillCount.textContent = hasRef && state.gitStatus.aheadCount > 0 ? `↑${state.gitStatus.aheadCount}` : '';
   }
   syncSubagentButton(row);
+  syncApprovalInboxButton();
   syncRunning();
   scheduleNativeSnapshot();
+}
+
+export function syncApprovalInboxButton() {
+  if (!approvalInboxBtn || !approvalInboxCount) return;
+  const total = state.pendingApprovals.length + state.pendingQuestions.length;
+  approvalInboxBtn.classList.toggle('hidden', total === 0);
+  approvalInboxBtn.setAttribute('aria-label', total > 0 ? `待处理审批（${total} 项）` : '待处理审批');
+  approvalInboxBtn.setAttribute('aria-expanded', String(Boolean(state.approvalInboxOpen)));
+  approvalInboxCount.textContent = String(total);
 }
 
 /**

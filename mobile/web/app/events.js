@@ -29,6 +29,7 @@ export const AppEvents = Object.freeze({
   WHALE_RESET: 'whale:reset',
   DRAWER_SET_OPEN: 'drawer:set-open',
   HEADER_SYNC_SUBAGENT: 'header:sync-subagent',
+  HEADER_SYNC_APPROVAL_INBOX: 'header:sync-approval-inbox',
   SCAN_CLOSE: 'scan:close',
   BOTS_STEP_BACK: 'bots:step-back',
   NEW_SESSION_UPDATE: 'new-session:update',

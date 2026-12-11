@@ -5,6 +5,12 @@ const {
 } = require('./local-url');
 
 const { IPC_ROLES } = require('../shared/ipc-roles');
+const {
+  getMainWindow,
+  getHarnessWebContents,
+  getHarnessOrigin,
+  getLauncherWindow,
+} = require('./window-registry');
 
 /**
  * ipcMain 事件的结构化最低形态：sender 为 WebContents，senderFrame 为顶层
@@ -24,12 +30,6 @@ const { IPC_ROLES } = require('../shared/ipc-roles');
  */
 
 function defaultSurfaces() {
-  const {
-    getMainWindow,
-    getHarnessWebContents,
-    getHarnessOrigin,
-    getLauncherWindow,
-  } = require('./window');
   const mainWindow = getMainWindow();
   const launcherWindow = getLauncherWindow();
   return {
@@ -146,4 +146,62 @@ function assertIpcSender(event, allowedRoles, options) {
   return /** @type {string} */ (role);
 }
 
-module.exports = { ipcSenderRole, assertIpcSender, resolveAllowedRoleSet };
+/**
+ * @typedef {Object} WindowLike
+ * @property {() => boolean} [isDestroyed]
+ * @property {{ isDestroyed?(): boolean, mainFrame?: { url?: unknown } } | null} [webContents]
+ */
+
+/**
+ * Strictly verify that an IPC event came from the live mainFrame of `targetWindow`
+ * and that the frame URL satisfies `isAllowedUrl`. Never falls back to
+ * `event.sender.getURL()` or `sender.mainFrame`.
+ * @param {IpcEventLike | null | undefined} event
+ * @param {WindowLike | null | undefined} targetWindow
+ * @param {(url: string) => boolean} isAllowedUrl
+ * @returns {boolean}
+ */
+function isWindowMainFrameSender(event, targetWindow, isAllowedUrl) {
+  if (!targetWindow || (typeof targetWindow.isDestroyed === 'function' && targetWindow.isDestroyed())) {
+    return false;
+  }
+  const contents = targetWindow.webContents;
+  if (!contents || (typeof contents.isDestroyed === 'function' && contents.isDestroyed())) {
+    return false;
+  }
+  const sender = event?.sender;
+  const frame = event?.senderFrame;
+  if (
+    !sender
+    || sender !== contents
+    || !frame
+    || !contents.mainFrame
+    || frame !== contents.mainFrame
+    || typeof frame.url !== 'string'
+    || typeof isAllowedUrl !== 'function'
+  ) {
+    return false;
+  }
+  return Boolean(isAllowedUrl(frame.url));
+}
+
+/**
+ * @param {IpcEventLike | null | undefined} event
+ * @param {WindowLike | null | undefined} targetWindow
+ * @param {(url: string) => boolean} isAllowedUrl
+ * @returns {true}
+ */
+function assertWindowMainFrameSender(event, targetWindow, isAllowedUrl) {
+  if (!isWindowMainFrameSender(event, targetWindow, isAllowedUrl)) {
+    throw Object.assign(new Error('Unauthorized IPC sender'), { code: 'ERR_DSH_IPC_SENDER' });
+  }
+  return true;
+}
+
+module.exports = {
+  ipcSenderRole,
+  assertIpcSender,
+  resolveAllowedRoleSet,
+  isWindowMainFrameSender,
+  assertWindowMainFrameSender,
+};

@@ -1,7 +1,7 @@
 // app/navigation.js — split from app.js (#442).
 import { createNavigation, backTarget, stepBackSettingsPane } from '../ui/navigation.js?v=20261115-subagents';
 import { hasOfferFragment } from '../chisacode/session.js';
-import { accessChip, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot } from './context.js?v=20261117-app-split';
+import { accessChip, approvalInboxBtn, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 
 const getBotsOverlayElement = (/** @type {any} */ root = undefined) => invoke(AppCommands.BOTS_OVERLAY_ELEMENT, root);
@@ -78,6 +78,7 @@ function dismissBasicSurface(target) {
   else if (target === 'settings') state.settingsOpen = false;
   else if (target === 'drawer') setDrawerOpen(false);
   else if (target === 'sessionMenu' || target === 'workspaceMenu') state[target] = '';
+  else if (target === 'approvalInbox') state.approvalInboxOpen = false;
   else if (target === 'subagents') state.subagentSheet = false;
   else if (target === 'sessions') state.sessionsOpen = false;
   else if (target === 'bots') stepBackBotsView(state);
@@ -124,6 +125,7 @@ export function scheduleNavigation() {
     const active = activeSurfaceElement();
     syncSurfaceInert(active);
     el('attach-toggle').setAttribute('aria-expanded', String(state.attachOpen));
+    approvalInboxBtn?.setAttribute('aria-expanded', String(state.approvalInboxOpen));
     accessChip.setAttribute('aria-expanded', String(state.pickerSheet === 'mode'));
     modelChip.setAttribute('aria-expanded', String(state.pickerSheet === 'model'));
     const menu = active?.matches('.menu-layer') ? active : null;

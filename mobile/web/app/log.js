@@ -19,6 +19,7 @@ const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} *
 const renderDrawer = () => emit(AppEvents.RENDER_DRAWER);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
 const renderBlankHero = () => emit(AppEvents.RENDER_BLANK_HERO);
+const syncApprovalInboxButton = () => emit(AppEvents.HEADER_SYNC_APPROVAL_INBOX);
 const answerLegacyApproval = (/** @type {any} */ outcome = undefined, /** @type {any} */ expected = undefined) => invoke(AppCommands.SESSION_ANSWER_LEGACY_APPROVAL, outcome, expected);
 const respondToPendingApproval = (/** @type {any} */ pending = undefined, /** @type {any} */ reply = undefined) => invoke(AppCommands.SESSION_RESPOND_APPROVAL, pending, reply);
 
@@ -192,7 +193,8 @@ function approvalActionButton(label, className, onClick, actionId) {
  */
 export function renderApproval() {
   const readOnly = currentReadOnlyReason();
-  const pending = readOnly ? null : state.pendingApprovals[0] || null;
+  const activePending = state.pendingApprovals.find((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId) || null;
+  const pending = readOnly ? null : activePending;
   readonlyNote.textContent = readOnly;
   readonlyNote.classList.toggle('hidden', !readOnly);
   composer.classList.toggle('hidden', Boolean(pending) || Boolean(readOnly));
@@ -204,8 +206,11 @@ export function renderApproval() {
   // Always re-render the slash popup: it must hide itself when an approval
   // arrives mid-typing and may return once the approval resolves.
   renderSlashPop();
+  syncApprovalInboxButton();
   scheduleNativeSnapshot();
   updateDocumentTitle();
+  renderDrawer();
+  if (state.approvalInboxOpen) renderSheet();
   if (!pending) return;
   approvalTitle.textContent = pending.title || '需要审批';
   approvalCommand.textContent = pending.command || '';

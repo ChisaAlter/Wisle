@@ -86,6 +86,27 @@ function themeColors(el?: HTMLElement | null): {
   }
 }
 
+const CHART_COLOR_TOKENS = CHART_COLORS.map((c, i) => [
+  c.replace('var(', '').replace(')', ''),
+  SERIES_FALLBACK[i % SERIES_FALLBACK.length]!,
+] as const)
+
+/** Compute a deterministic key over all host tokens read by preset charts. */
+function themeKey(el?: HTMLElement | null): string {
+  const t = themeColors(el)
+  const palette = CHART_COLOR_TOKENS.map(([name, fallback]) => readToken(name, fallback, el))
+  const contentFontSize = typeof document === 'undefined' || document.body === null
+    ? ''
+    : getComputedStyle(document.body).getPropertyValue('--dsh-content-font-size').trim()
+  return [
+    t.accent, t.labelPrimary, t.labelSecondary, t.labelTertiary,
+    t.border, t.bgLayer1,
+    String(t.fontData), String(t.fontMeta), String(t.fontDisplay),
+    contentFontSize,
+    ...palette,
+  ].join('\n')
+}
+
 /** Build a full ECharts option from a preset + the simple data/series shape.
  *  `el` is the chart's own container: theme tokens are resolved against it so
  *  host colours are found wherever the host defines them. */
@@ -96,8 +117,7 @@ export function presetOption(node: GenuiEChart, el?: HTMLElement | null): Record
   // back to the accent for every slot, so every chart came out one colour).
   const colors = node.palette !== undefined && node.palette.length > 0
     ? [...node.palette]
-    : CHART_COLORS.map((c, i) =>
-      readToken(c.replace('var(', '').replace(')', ''), SERIES_FALLBACK[i % SERIES_FALLBACK.length]!, el))
+    : CHART_COLOR_TOKENS.map(([name, fallback]) => readToken(name, fallback, el))
   // Axis presets keep empty positions; independent marks drop missing values
   // while preserving real zeros.
   const independentMarks = ['wordCloud', 'pie', 'gauge', 'funnel', 'treemap'].includes(node.preset ?? '')
@@ -413,20 +433,26 @@ function optItemStyleColor(color: string | undefined, _i: number, _series: unkno
   return color !== undefined ? { itemStyle: { color } } : {}
 }
 
-/** Refresh typography without replaying preset data or interactive defaults. */
-function fontSizeOption(option: Record<string, unknown>): Record<string, unknown> {
+const THEME_STYLE_KEYS = new Set(['fontSize', 'sizeRange', 'color', 'backgroundColor', 'borderColor'])
+
+/** Refresh theme colors and typography without replaying preset data or interactive defaults. */
+export function themeStyleOption(option: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(option)) {
-    if (key === 'fontSize' || key === 'sizeRange') {
+    if (THEME_STYLE_KEYS.has(key)) {
       result[key] = value
+    } else if (key === 'data') {
+      // wordCloud carries per-item textStyle.color on each datum; all other
+      // presets omit `data` so theme patches never reset series or axis data.
+      if (option.type === 'wordCloud' && Array.isArray(value)) result[key] = value
     } else if (Array.isArray(value)) {
       const children = value.map(item => item !== null && typeof item === 'object'
-        ? fontSizeOption(item as Record<string, unknown>) : {})
+        ? themeStyleOption(item as Record<string, unknown>) : {})
       // ECharts merges component arrays by index. Keep empty entries so a
-      // slider's text style cannot be applied to the preceding inside zoom.
+      // slider's style cannot be applied to the preceding inside zoom.
       if (children.some(child => Object.keys(child).length > 0)) result[key] = children
     } else if (value !== null && typeof value === 'object') {
-      const child = fontSizeOption(value as Record<string, unknown>)
+      const child = themeStyleOption(value as Record<string, unknown>)
       if (Object.keys(child).length > 0) result[key] = child
     }
   }
@@ -500,18 +526,43 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
       setStatus('ready')
     } catch (error) { fail(error); return }
     if (node.option !== undefined) return
-    // Host font-size changes rebuild preset text scales (full `option` specs
-    // opt out — the host cannot see inside them).
-    let contentFontSize = getComputedStyle(document.body).getPropertyValue('--dsh-content-font-size').trim()
-    const observer = new MutationObserver(() => {
-      const nextContentFontSize = getComputedStyle(document.body).getPropertyValue('--dsh-content-font-size').trim()
-      if (nextContentFontSize === contentFontSize) return
-      contentFontSize = nextContentFontSize
+    // Host theme and font-size changes rebuild preset colors and text scales
+    // (full `option` specs opt out — the host cannot see inside them).
+    let previousTheme = themeKey(ref.current)
+    const onTheme = (): void => {
+      const nextTheme = themeKey(ref.current)
+      if (nextTheme === previousTheme) return
+      previousTheme = nextTheme
       if (instanceRef.current === null) return
-      try { instanceRef.current.setOption(fontSizeOption(presetOption(node, ref.current))) } catch (error) { fail(error) }
-    })
-    observer.observe(document.body, { attributes: true, attributeFilter: ['style'] })
-    return () => observer.disconnect()
+      try { instanceRef.current.setOption(themeStyleOption(presetOption(node, ref.current))) } catch (error) { fail(error) }
+    }
+    const observer = new MutationObserver(onTheme)
+    const targets = new Set<HTMLElement>()
+    for (let target: HTMLElement | null = ref.current; target !== null; target = target.parentElement) {
+      targets.add(target)
+    }
+    if (document.body !== null) targets.add(document.body)
+    if (document.documentElement !== null) targets.add(document.documentElement)
+    for (const target of targets) {
+      observer.observe(target, {
+        attributes: true,
+        attributeFilter: ['class', 'style', 'data-theme', 'data-ds-dark-theme'],
+      })
+    }
+    if (document.head !== null) {
+      observer.observe(document.head, {
+        childList: true, characterData: true, subtree: true,
+        attributes: true, attributeFilter: ['href', 'rel', 'media', 'disabled'],
+      })
+      document.head.addEventListener('load', onTheme, true)
+    }
+    const scheme = window.matchMedia?.('(prefers-color-scheme: dark)')
+    scheme?.addEventListener('change', onTheme)
+    return () => {
+      observer.disconnect()
+      document.head?.removeEventListener('load', onTheme, true)
+      scheme?.removeEventListener('change', onTheme)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [node, instanceVersion])
 
