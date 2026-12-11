@@ -71,11 +71,13 @@ function loadChromeHarness({
       screen: { getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1707, height: 920 } }) },
     }),
     stubModule('./config', { loadConfig: () => ({}) }),
-    stubModule('./window', {
+    stubModule('./window-registry', {
       getMainWindow: () => mainWindow,
       getLauncherWindow: () => launcherWindow,
+      getHarnessView: () => null,
       getHarnessWebContents: () => harnessWc,
       getHarnessOrigin: () => harnessOrigin,
+      emitThemeChange: () => {},
     }),
   ];
   const previousChrome = require.cache[chromePath];

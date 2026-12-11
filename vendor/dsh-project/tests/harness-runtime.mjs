@@ -33,6 +33,8 @@ registerHooks({
       && !specifier.startsWith('.')
       && !specifier.startsWith('node:')
       && !specifier.startsWith('file:')
+      && specifier !== 'dsh-shared'
+      && !specifier.startsWith('dsh-shared/')
     ) {
       return { url: pathToFileURL(resolvePackage(specifier)).href, shortCircuit: true };
     }
@@ -44,3 +46,7 @@ export const { ProjectService } = await import(pathToFileURL(join(projectPackage
 export const { apply } = await import(pathToFileURL(join(projectPackage, 'lib/index.js')).href);
 export const { registerProjectTools } = await import(pathToFileURL(join(projectPackage, 'lib/tools.js')).href);
 export const { createWorkerScopeGuard } = await import(pathToFileURL(join(projectPackage, 'lib/scope-guard.js')).href);
+export const {
+  acceptAuthorizedHandoff,
+  settleIdleHandoffGrantsForTurn,
+} = await import(pathToFileURL(join(projectPackage, 'lib/bridge.js')).href);

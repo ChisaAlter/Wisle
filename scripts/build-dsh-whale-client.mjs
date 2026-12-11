@@ -42,7 +42,14 @@ export function newestMtime(target) {
   if (!stat.isDirectory()) return stat.mtimeMs;
   let newest = stat.mtimeMs;
   for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === '.tmp') continue;
+    if (
+      entry.name === 'node_modules'
+      || entry.name === '.tmp'
+      || entry.name === 'tests'
+      || /\.test\.[^.]+$/i.test(entry.name)
+    ) {
+      continue;
+    }
     newest = Math.max(newest, newestMtime(path.join(target, entry.name)));
   }
   return newest;
@@ -180,6 +187,7 @@ async function bundleEntry({ packageRoot, entry, minify }) {
  *   minify?: boolean,
  *   strict?: boolean,
  *   silent?: boolean,
+ *   extraWatchPaths?: string[],
  * }} [options]
  */
 export async function buildDshWhaleClient(options = {}) {
@@ -197,10 +205,18 @@ export async function buildDshWhaleClient(options = {}) {
     throw new Error(`[dsh-whale] client entry is missing: ${entry}`);
   }
 
+  const sharedRoot = path.resolve(packageRoot, '..', 'dsh-shared');
+  const extraWatchMtimes = Array.isArray(options.extraWatchPaths)
+    ? options.extraWatchPaths.map((watchPath) => newestMtime(path.resolve(watchPath)))
+    : [];
   const sourceMtime = Math.max(
     newestMtime(path.join(packageRoot, 'src')),
     newestMtime(entry),
     newestMtime(path.join(packageRoot, 'package.json')),
+    newestMtime(path.join(sharedRoot, 'lib')),
+    newestMtime(path.join(sharedRoot, 'package.json')),
+    newestMtime(fileURLToPath(import.meta.url)),
+    ...extraWatchMtimes,
   );
   const outputMtime = fs.existsSync(output) ? fs.statSync(output).mtimeMs : 0;
   if (!shouldBuildDshWhaleClient({ force: options.force === true, sourceMtime, outputMtime })) {

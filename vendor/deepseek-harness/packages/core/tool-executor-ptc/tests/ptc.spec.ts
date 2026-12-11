@@ -1496,7 +1496,7 @@ describe('the run_code dispatch bridge', () => {
     }
   })
 
-  it('a throwing tools/ptc-dispatch-log listener is contained: the original settled content is logged', async () => {
+  it('a throwing tools/ptc-dispatch-log listener is contained and fails closed without logging raw content', async () => {
     const { ctx, runtime } = await setup({ mode: 'ptc' })
     registerEcho(ctx)
     ctx.on('tools/ptc-dispatch-log', () => { throw new Error('log-content listener failed') })
@@ -1508,7 +1508,7 @@ describe('the run_code dispatch bridge', () => {
     const result = await runCode(ctx, 'program', { agent })
     expect(result.isError).toBe(false)
     const settle = events.find(event => event.type === 'tool/ptc-dispatch')
-    expect(settle?.data).toMatchObject({ name: 'echo', isError: false, content: [{ type: 'text', text: 'echo:x' }] })
+    expect(settle?.data).toMatchObject({ name: 'echo', isError: false, content: [{ type: 'text', text: '[REDACTION_ERROR: output withheld for safety]' }] })
   })
 
   it('a throwing tools/pre-execute listener settles the sub-call without post-execute', async () => {
