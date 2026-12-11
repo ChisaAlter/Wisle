@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   INTERNAL_SECRETS_KEY,
   storeInternalSecrets,
-} from '../../dsh-shared/lib/internal-secret.mjs';
+} from 'dsh-shared/internal-secret';
 import { apply as applyHostPlugin } from '../lib/index.js';
 import {
   registerCloudCredentialDecorator,

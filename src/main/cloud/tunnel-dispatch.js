@@ -34,6 +34,7 @@ const SHELL_BINARIES = new Set([
  * @property {string} id
  * @property {string} method
  * @property {string | null} spaceId
+ * @property {string | null} [partitionKey]
  * @property {number} startedAtMs
  * @property {string} [label]
  */
@@ -153,9 +154,45 @@ function decodeOptionalPackBuffer(params) {
   return undefined;
 }
 
+/** @param {Record<string, any> | undefined} request @param {() => string | null} fallbackFn */
+function resolveEffectiveDeviceId(request, fallbackFn) {
+  return request && typeof request.deviceId === 'string' && request.deviceId.trim()
+    ? request.deviceId.trim()
+    : fallbackFn();
+}
+
+/** @param {string} rpcId @param {Record<string, any>} request @param {string | null} deviceId @param {string | null} partitionKey @param {string} method */
+function buildRpcAuditBase(rpcId, request, deviceId, partitionKey, method) {
+  return {
+    rpcId,
+    spaceId: request.spaceId || null,
+    deviceId: deviceId || null,
+    partitionKey,
+    actorUserId: request.actorUserId || null,
+    method,
+  };
+}
+
 /** @param {Record<string, any> | undefined} request */
 function normalizeOptionalSpaceId(request) {
   return request && typeof request.spaceId === 'string' && request.spaceId.trim() ? request.spaceId.trim() : null;
+}
+
+/** @param {Record<string, any> | undefined} request */
+function normalizeOptionalPartitionKey(request) {
+  return request && typeof request.partitionKey === 'string' && request.partitionKey.trim()
+    ? request.partitionKey.trim()
+    : null;
+}
+
+/** @param {{ spaceId: string | null, partitionKey?: string | null }} record @param {Record<string, any> | undefined} request */
+function matchesRequestPartition(record, request) {
+  if (record.spaceId !== normalizeOptionalSpaceId(request)) return false;
+  const reqPart = normalizeOptionalPartitionKey(request);
+  if (record.partitionKey || reqPart) {
+    return record.partitionKey === reqPart;
+  }
+  return true;
 }
 
 /** @param {Map<string, any>} devLoops @param {unknown} rawLoopId @param {Record<string, any> | undefined} request */
@@ -163,7 +200,7 @@ function requireAuthorizedDevLoop(devLoops, rawLoopId, request) {
   const loopId = normalizeNonEmptyId(rawLoopId, 'loopId', 128);
   const record = devLoops.get(loopId);
   if (!record) throw createCloudError('DEV_LOOP_NOT_FOUND', `Unknown dev loop: ${loopId}`);
-  if (record.spaceId !== normalizeOptionalSpaceId(request)) {
+  if (!matchesRequestPartition(record, request)) {
     throw createCloudError('DEV_LOOP_FORBIDDEN', `Dev loop ${loopId} is not accessible from this space`);
   }
   return record;
@@ -212,9 +249,9 @@ function createTunnelDispatcher(options) {
   const activeRpcTasks = new Map();
   /** @type {Map<number, { child: import('child_process').ChildProcess, startedAtMs: number }>} */
   const activeSubprocesses = new Map();
-  /** @type {Map<string, { loopId: string, spaceId: string | null, cwd: string, command: string, args: string[], pid: number | null, status: string, exitCode: number | null, startedAtMs: number, logs: string[], child: import('child_process').ChildProcess | null }>} */
+  /** @type {Map<string, { loopId: string, spaceId: string | null, partitionKey: string | null, cwd: string, command: string, args: string[], pid: number | null, status: string, exitCode: number | null, startedAtMs: number, logs: string[], child: import('child_process').ChildProcess | null }>} */
   const devLoops = new Map();
-  /** @type {Map<string, { forwardId: string, listenHost: '127.0.0.1', listenPort: number, targetPort: number, server: net.Server }>} */
+  /** @type {Map<string, { forwardId: string, spaceId: string | null, partitionKey: string | null, listenHost: '127.0.0.1', listenPort: number, targetPort: number, server: net.Server }>} */
   const portForwards = new Map();
 
   /** @param {Record<string, any>} entry */
@@ -234,6 +271,7 @@ function createTunnelDispatcher(options) {
         id: loop.loopId,
         method: 'dev_loop_start',
         spaceId: loop.spaceId,
+        partitionKey: loop.partitionKey,
         startedAtMs: loop.startedAtMs,
         label: loop.command,
       });
@@ -437,16 +475,13 @@ function createTunnelDispatcher(options) {
     dev_loop_start: async (params, request) => startDevLoop(params, request),
     dev_loop_stop: async (params, request) => stopDevLoop(params, request),
     dev_loop_status: async (params, request) => getDevLoopStatus(params, request),
-    'ports.list': async () => ({
-      forwards: Array.from(portForwards.values()).map(({ forwardId, listenHost, listenPort, targetPort }) => ({
-        forwardId,
-        listenHost,
-        listenPort,
-        targetPort,
-      })),
+    'ports.list': async (_params, request) => ({
+      forwards: Array.from(portForwards.values())
+        .filter((entry) => matchesRequestPartition(entry, request))
+        .map(({ forwardId, listenHost, listenPort, targetPort }) => ({ forwardId, listenHost, listenPort, targetPort })),
     }),
-    'ports.forward': async (params) => startPortForward(params),
-    'ports.close': async (params) => closePortForward(params),
+    'ports.forward': async (params, request) => startPortForward(params, request),
+    'ports.close': async (params, request) => closePortForward(params, request),
   };
 
   /**
@@ -559,8 +594,9 @@ function createTunnelDispatcher(options) {
       ? normalizeNonEmptyId(params.loopId, 'loopId', 128)
       : `loop_${crypto.randomUUID().slice(0, 12)}`;
     const reqSpaceId = normalizeOptionalSpaceId(request);
+    const reqPartitionKey = normalizeOptionalPartitionKey(request);
     const existing = devLoops.get(loopId);
-    if (existing && existing.spaceId !== reqSpaceId) {
+    if (existing && !matchesRequestPartition(existing, request)) {
       throw createCloudError('DEV_LOOP_FORBIDDEN', `Dev loop ${loopId} is not accessible from this space`);
     }
     if (existing && existing.status === 'running') {
@@ -576,6 +612,7 @@ function createTunnelDispatcher(options) {
     const record = {
       loopId,
       spaceId: reqSpaceId,
+      partitionKey: reqPartitionKey,
       cwd,
       command: spec.command,
       args: spec.args,
@@ -633,23 +670,21 @@ function createTunnelDispatcher(options) {
         cwd: record.cwd, exitCode: record.exitCode, logs: record.logs.slice(-50),
       };
     }
-    const reqSpaceId = normalizeOptionalSpaceId(request);
     return {
       loops: Array.from(devLoops.values())
-        .filter((r) => r.spaceId === reqSpaceId)
+        .filter((r) => matchesRequestPartition(r, request))
         .map((r) => ({ loopId: r.loopId, status: r.status, pid: r.pid, cwd: r.cwd, exitCode: r.exitCode })),
     };
   }
 
-  /** @param {Record<string, any>} params */
-  async function startPortForward(params) {
+  /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
+  async function startPortForward(params, request) {
     const targetPort = Number(params.targetPort);
     if (!Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
       throw createCloudError('VALIDATION_ERROR', 'targetPort must be an integer between 1 and 65535');
     }
     const extraBlocked = typeof options.blockedControlOrigins === 'function' ? options.blockedControlOrigins() : options.blockedControlOrigins;
-    const blockedOrigins = Array.isArray(extraBlocked) ? extraBlocked : [];
-    const blockedByControl = isBlockedControlUrl(new URL(`http://127.0.0.1:${targetPort}`), { blockedOrigins });
+    const blockedByControl = isBlockedControlUrl(new URL(`http://127.0.0.1:${targetPort}`), { blockedOrigins: Array.isArray(extraBlocked) ? extraBlocked : [] });
     if (blockedByControl || (typeof options.isBlockedTargetPort === 'function' && options.isBlockedTargetPort(targetPort))) {
       throw createCloudError('VALIDATION_ERROR', `Port forwarding to desktop control-plane port is forbidden: ${targetPort}`);
     }
@@ -671,15 +706,21 @@ function createTunnelDispatcher(options) {
       throw createCloudError('PORT_FORWARD_FAILED', 'Failed to bind loopback forward socket');
     }
     const forwardId = `fwd_${crypto.randomUUID().slice(0, 12)}`;
-    portForwards.set(forwardId, { forwardId, listenHost: '127.0.0.1', listenPort: addr.port, targetPort, server });
+    portForwards.set(forwardId, {
+      forwardId, spaceId: normalizeOptionalSpaceId(request), partitionKey: normalizeOptionalPartitionKey(request),
+      listenHost: '127.0.0.1', listenPort: addr.port, targetPort, server,
+    });
     return { forwardId, listenHost: '127.0.0.1', listenPort: addr.port, targetPort };
   }
 
-  /** @param {Record<string, any>} params */
-  async function closePortForward(params) {
+  /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
+  async function closePortForward(params, request) {
     const forwardId = normalizeNonEmptyId(params.forwardId, 'forwardId', 128);
     const entry = portForwards.get(forwardId);
     if (!entry) throw createCloudError('PORT_FORWARD_NOT_FOUND', `Unknown forwardId: ${forwardId}`);
+    if (!matchesRequestPartition(entry, request)) {
+      throw createCloudError('PORT_FORWARD_FORBIDDEN', `Port forward ${forwardId} is not accessible from this space`);
+    }
     portForwards.delete(forwardId);
     await new Promise((resolve) => {
       const srv = /** @type {any} */ (entry.server);
@@ -689,11 +730,7 @@ function createTunnelDispatcher(options) {
     return { ok: true, forwardId };
   }
 
-  /**
-   * Evaluate trust, enforce workspace-authority, log redacted audit, and execute RPC.
-   * @param {Record<string, any>} request
-   * @returns {Promise<any>}
-   */
+  /** Evaluate trust, enforce workspace-authority, log redacted audit, and execute RPC. @param {Record<string, any>} request */
   async function dispatch(request) {
     if (!isPlainObject(request)) {
       throw createCloudError('VALIDATION_ERROR', 'rpc.request payload must be an object');
@@ -701,60 +738,29 @@ function createTunnelDispatcher(options) {
     const rpcId = normalizeNonEmptyId(request.rpcId || crypto.randomUUID(), 'rpcId', 128);
     const method = normalizeNonEmptyId(request.method, 'method', 128);
     const params = isPlainObject(request.params) ? request.params : {};
-    const trustReq = buildTrustEvaluationRequest(request, params, getDeviceId());
-
-    const gate = await options.deviceTrust.evaluateInboundAction(trustReq, {
-      confirmAction: options.confirmAction,
-    });
+    const effectiveDeviceId = resolveEffectiveDeviceId(request, getDeviceId);
+    const partitionKey = normalizeOptionalPartitionKey(request);
+    const auditBase = buildRpcAuditBase(rpcId, request, effectiveDeviceId, partitionKey, method);
+    const gate = await options.deviceTrust.evaluateInboundAction(
+      buildTrustEvaluationRequest(request, params, effectiveDeviceId),
+      { confirmAction: options.confirmAction },
+    );
     if (!gate.allowed) {
-      writeRedactedAudit({
-        event: 'tunnel.rpc.denied',
-        rpcId,
-        spaceId: request.spaceId || null,
-        actorUserId: request.actorUserId || null,
-        method,
-        tier: gate.tier,
-        mode: gate.mode,
-        reason: gate.reason || 'denied',
-      });
+      writeRedactedAudit({ event: 'tunnel.rpc.denied', ...auditBase, tier: gate.tier, mode: gate.mode, reason: gate.reason || 'denied' });
       throw createCloudError(gate.code || 'DEVICE_TRUST_DENIED', gate.reason || 'Permission denied');
     }
-
     const handler = handlers[method];
-    if (!handler) {
-      throw createCloudError('RPC_METHOD_NOT_FOUND', `Unsupported tunnel RPC method: ${method}`);
-    }
-
-    writeRedactedAudit({
-      event: 'tunnel.rpc.allowed',
-      rpcId,
-      spaceId: request.spaceId || null,
-      actorUserId: request.actorUserId || null,
-      method,
-      tier: gate.tier,
-      decision: gate.decision,
-      grantId: gate.grantId || null,
-      params,
-    });
-
+    if (!handler) throw createCloudError('RPC_METHOD_NOT_FOUND', `Unsupported tunnel RPC method: ${method}`);
+    writeRedactedAudit({ event: 'tunnel.rpc.allowed', ...auditBase, tier: gate.tier, decision: gate.decision, grantId: gate.grantId || null, params });
     activeRpcTasks.set(rpcId, {
-      kind: 'cloud-rpc',
-      id: rpcId,
-      method,
-      spaceId: typeof request.spaceId === 'string' ? request.spaceId : null,
-      startedAtMs: now(),
+      kind: 'cloud-rpc', id: rpcId, method,
+      spaceId: normalizeOptionalSpaceId(request), partitionKey, startedAtMs: now(),
     });
     emitTasks();
     try {
       return await handler(params, request);
     } catch (error) {
-      writeRedactedAudit({
-        event: 'tunnel.rpc.error',
-        rpcId,
-        method,
-        code: errorCodeOf(error),
-        message: errorMessageOf(error),
-      });
+      writeRedactedAudit({ event: 'tunnel.rpc.error', ...auditBase, code: errorCodeOf(error), message: errorMessageOf(error) });
       throw error;
     } finally {
       activeRpcTasks.delete(rpcId);
@@ -762,10 +768,7 @@ function createTunnelDispatcher(options) {
     }
   }
 
-  /**
-   * Stop all running tunnel dev loops, active subprocesses, and port forwards.
-   * @returns {Promise<void>}
-   */
+  /** Stop all running tunnel dev loops, active subprocesses, and port forwards. */
   async function dispose() {
     for (const [pid] of activeSubprocesses.entries()) {
       await killTreeImpl(pid, { graceMs: 300 }).catch(() => false);
