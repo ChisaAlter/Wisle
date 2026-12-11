@@ -99,6 +99,19 @@ test('docs ceiling enforces all write/edit/delete aliases and blocks non-doc ext
   assert.match(String(guard({ name: 'edit_file', arguments: { path: 'src/app.js' }, agent })), /not permitted/i);
   assert.match(String(guard({ name: 'rm', arguments: { path: 'docs/other.md' }, agent })), /outside allowed writePaths/i);
   assert.equal(guard({ name: 'edit_file', arguments: { path: 'docs/guide.md' }, agent }), undefined);
+  assert.equal(guard({ name: 'projects_artifacts', arguments: { action: 'register', artifacts: [{ path: 'docs/guide.md' }] }, agent }), undefined);
+});
+
+test('readonly ceiling blocks projects_artifacts register while allowing list', () => {
+  const guard = createWorkerScopeGuard(makeService({ scopeCeiling: 'readonly' }));
+  const agent = workerAgent();
+
+  assert.equal(guard({ name: 'projects_artifacts', arguments: { action: 'list' }, agent }), undefined);
+  assert.equal(guard({ name: 'projects_artifacts', arguments: {}, agent }), undefined);
+  assert.match(
+    String(guard({ name: 'projects_artifacts', arguments: { action: 'register', artifacts: [{ path: 'README.md' }] }, agent })),
+    /scopeCeiling="readonly".*register/i,
+  );
 });
 
 test('#08 clampTaskScope empty writePaths intersection produces explicit writeDenied=true and blocks all writes/shell', () => {

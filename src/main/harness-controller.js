@@ -67,6 +67,7 @@ class HarnessController extends EventEmitter {
     this.ensureTaskControlPlugin = ensureFn(options.ensureTaskControlPlugin);
     this.ensureEngineeringPolicyPlugin = ensureFn(options.ensureEngineeringPolicyPlugin);
     this.ensureDesktopPlatformSession = ensureFn(options.ensureDesktopPlatformSession);
+    this.ensureDesktopSidebarBrowser = options.ensureDesktopSidebarBrowser;
     this.ensureDesktopAcpAgents = ensureFn(options.ensureDesktopAcpAgents);
     this.removeDshMarketPreset = options.removeDshMarketPreset
       || (async () => ({ ok: true, changed: false }));
@@ -79,15 +80,11 @@ class HarnessController extends EventEmitter {
     this.ensureDshProjectPlugin = options.ensureDshProjectPlugin
       || (async () => ({ ok: true, added: false }));
     this.projectAvailable = options.projectAvailable || (() => true);
-    this.ensureDshWhalePlugin = options.ensureDshWhalePlugin
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDshRemotePlugin = options.ensureDshRemotePlugin
-      || (async () => ({ ok: true, added: false }));
+    this.ensureDshWhalePlugin = ensureFn(options.ensureDshWhalePlugin);
+    this.ensureDshRemotePlugin = ensureFn(options.ensureDshRemotePlugin);
     this.ensureDshCloudPlugin = resolveDshCloudEnsure(options);
-    this.ensureDshPadPlugin = options.ensureDshPadPlugin
-      || (async () => ({ ok: true, added: false }));
-    this.ensureDeepSeekToolsPlugin = options.ensureDeepSeekToolsPlugin
-      || (async () => ({ ok: true, added: false }));
+    this.ensureDshPadPlugin = ensureFn(options.ensureDshPadPlugin);
+    this.ensureDeepSeekToolsPlugin = ensureFn(options.ensureDeepSeekToolsPlugin);
     this.ensureDesktopMarket = options.ensureDesktopMarket
       || (async () => ({ ok: true, added: false }));
     this.ensureDesktopOfficeRuntime = options.ensureDesktopOfficeRuntime

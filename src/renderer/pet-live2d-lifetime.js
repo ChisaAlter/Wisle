@@ -52,6 +52,10 @@ const petLifetime = (() => {
       frames.add(id);
       return id;
     },
+    /** @param {number} frameId */
+    clearFrame(frameId) {
+      if (frameId) { cancelAnimationFrame(frameId); frames.delete(frameId); }
+    },
     dispose() {
       if (disposed) { return; }
       disposed = true;

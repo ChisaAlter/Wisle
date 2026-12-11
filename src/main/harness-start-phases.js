@@ -149,17 +149,22 @@ async function prepareCoreBuiltinOverlays(controller, startConfig, skipUserPlugi
   await prepareTaskControlOverlay(controller, checkCurrent, patchFiles);
   await prepareEngineeringPolicyForStart(controller, checkCurrent, patchFiles);
 
-  const [platformSession, acpAgents, office] = await controller.runYieldedPrepBatch([
+  const [platformSession, sidebarBrowser, acpAgents, office] = await controller.runYieldedPrepBatch([
     () => controller.prepareLoggedStep(
       '平台文档会话路由未接入',
       () => (typeof controller.ensureDesktopPlatformSession === 'function' ? controller.ensureDesktopPlatformSession() : null),
+      checkCurrent,
+    ),
+    () => controller.prepareLoggedStep(
+      '侧边栏浏览器未接入',
+      () => (typeof controller.ensureDesktopSidebarBrowser === 'function' ? controller.ensureDesktopSidebarBrowser() : null),
       checkCurrent,
     ),
     () => controller.prepareLoggedStep('外部 ACP 智能体插件未接入', () => prepareAcpAgentsStep(controller, startConfig), checkCurrent),
     () => controller.prepareOptionalBuiltin('Office 运行时', () => controller.ensureDesktopOfficeRuntime(), checkCurrent),
   ], checkCurrent);
   checkCurrent();
-  if (platformSession?.overlayFile) patchFiles.push(platformSession.overlayFile);
+  for (const res of [platformSession, sidebarBrowser]) { if (res?.overlayFile) patchFiles.push(res.overlayFile); }
   recordAcpAgentsResult(controller, acpAgents, patchFiles);
   if (desktopInstall?.overlayFile) patchFiles.push(desktopInstall.overlayFile);
   recordOfficeRuntimeResult(controller, office, patchFiles);
