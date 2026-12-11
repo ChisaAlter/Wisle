@@ -21,6 +21,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
+const { presentWindow } = require('./window-geometry-guard');
 
 const ENTRY_FILES = [
   'index.js',
@@ -149,7 +150,7 @@ test('启动顺序：commandLine 开关 → preserveUserDataPath → 单实例�
 
   const launcherIndex = fs.readFileSync(path.join(__dirname, '..', 'main-launcher', 'index.js'), 'utf8').replace(/\r\n/g, '\n');
   assert.ok(launcherIndex.includes("require('../shared/single-instance-bootstrap')"), 'slim launcher 必须复用共享单实例引导模块');
-  assert.match(launcherIndex, /bootstrapSingleInstance\(\{[\s\S]*?isLauncherPackage:\s*\(\)\s*=>\s*true[\s\S]*?showForeground:\s*openLauncher/, 'slim launcher 必须禁用 deep links 并委托 openLauncher');
+  assert.match(launcherIndex, /bootstrapSingleInstance\(\{[\s\S]*?isLauncherPackage:\s*\(\)\s*=>\s*true[\s\S]*?showForeground:\s*requestOpenLauncher/, 'slim launcher 必须禁用 deep links 并委托 requestOpenLauncher');
   assert.match(launcherIndex, /if \(gotLock\) \{[\s\S]*?app\.whenReady\(\)/, 'slim launcher 必须在获锁分支内调用 whenReady');
 });
 
@@ -308,6 +309,7 @@ ${slice}
       attachPrivilegedNavigationGuards() {},
       attachRendererRecovery() {},
       isLauncherNavigationUrl: (url) => url.includes('launcher.html'),
+      presentWindow,
     },
   );
   // 1) 直进工作台门禁路径下未曾调用 openLauncher 时不创建启动器实例
@@ -845,3 +847,83 @@ test('启动序列：runAppReady 在 setDesktopDshHome 后启动登录 shell 探
   ]);
 });
 
+// ---------------------------------------------------------------------------
+// 启动期激活排队（shellReady / pendingForegroundActivation）
+
+test('启动期激活：createShellState 默认未就绪且无待冲刷激活', () => {
+  const { createShellState } = require('./app-shell-state');
+  const state = createShellState();
+  assert.equal(state.shellReady, false);
+  assert.equal(state.pendingForegroundActivation, false);
+  assert.equal(state.pendingLauncherTab, null);
+});
+
+test('启动期激活：早到 second-instance / open-url 覆盖 backgroundStartup 并在闸门结束后单次冲刷', async () => {
+  const appReadySource = fs.readFileSync(path.join(__dirname, 'app-ready.js'), 'utf8').replace(/\r\n/g, '\n');
+  const helpers = appReadySource.slice(
+    appReadySource.indexOf('function clearBackgroundIfPendingActivation('),
+    appReadySource.indexOf('async function runAppReady('),
+  );
+  const gateRegion = appReadySource.slice(
+    appReadySource.indexOf('clearBackgroundIfPendingActivation(state);'),
+    appReadySource.indexOf('\n}\n\nmodule.exports = { runAppReady };'),
+  );
+  assert.ok(helpers.includes('function flushPendingForegroundActivation('));
+  assert.ok(gateRegion.includes('state.shellReady = true;'));
+
+  const runGateSlice = async ({ state, gateFn, argv = [] }) => {
+    let showForegroundCalls = 0;
+    const seenStartupOptions = [];
+    const context = {
+      state,
+      process: { argv },
+      harness: null,
+      startDesktopFromLauncher: async (opts) => { seenStartupOptions.push(opts); },
+      checkUpdate: () => {},
+      runColdStartGate: async (opts) => {
+        seenStartupOptions.push(opts);
+        if (gateFn) await gateFn();
+      },
+      showForeground: () => { showForegroundCalls += 1; },
+      openLauncher: async () => {},
+      sendToLauncher: () => {},
+    };
+    await vm.runInNewContext(`${helpers}\n(async () => {\n${gateRegion}\n})()`, context);
+    return { showForegroundCalls, seenStartupOptions };
+  };
+
+  // Pre-gate pending activation clears backgroundStartup and flushes once after runColdStartGate settles.
+  {
+    const state = shellState({
+      backgroundStartup: true,
+      shellReady: false,
+      pendingForegroundActivation: true,
+    });
+    const res = await runGateSlice({
+      state,
+      gateFn: async () => {
+        // Another early activation during runColdStartGate must coalesce without racing.
+        assert.equal(state.shellReady, false);
+        state.pendingForegroundActivation = true;
+      },
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(res.seenStartupOptions)), [{ activate: true }]);
+    assert.equal(state.backgroundStartup, false);
+    assert.equal(state.shellReady, true);
+    assert.equal(state.pendingForegroundActivation, false);
+    assert.equal(res.showForegroundCalls, 1);
+  }
+
+  // Quitting before gate settles must not call showForeground.
+  {
+    const state = shellState({
+      quitting: true,
+      shellReady: false,
+      pendingForegroundActivation: true,
+    });
+    const res = await runGateSlice({ state });
+    assert.equal(state.shellReady, true);
+    assert.equal(state.pendingForegroundActivation, false);
+    assert.equal(res.showForegroundCalls, 0);
+  }
+});
