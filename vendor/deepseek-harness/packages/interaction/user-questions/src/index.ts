@@ -54,6 +54,10 @@ export class UserQuestionError extends HarnessError {
   }
 }
 
+function isOwnerOnlyBlockingIntent(intent: AskUserQuestionRequest['questions'][number]['intent']): boolean {
+  return intent?.kind === 'approval' || intent?.kind === 'plan-review'
+}
+
 function abortedQuestion(cause?: unknown): UserQuestionError {
   return new UserQuestionError(
     'ask_user_question was aborted before the user answered',
@@ -265,6 +269,9 @@ export class UserQuestionService extends TypertRemoteService {
     // fold directly also keeps this method off any answerer a viewer could install.
     const question = this.continued(agent).find(item => item.callId === callId)
     if (question === undefined) return false
+    // Defense-in-depth: owner-only blocking intents (`approval`, `plan-review`)
+    // must never be answered through the read-role `continued` question path.
+    if (question.questions.some(item => isOwnerOnlyBlockingIntent(item.intent))) return false
     const queued = this.queuedReplies.get(agent.session)
     const matches = (message: UserMessage): boolean =>
       message.source.kind === 'user-question-reply' && message.source.callId === callId
@@ -339,6 +346,14 @@ export class UserQuestionService extends TypertRemoteService {
       throw new UserQuestionError('timeout must fit a positive platform timer', 'BAD_TIMEOUT')
     }
     this.assertLiveRoot(request.agent)
+    for (const question of request.questions) {
+      if (isOwnerOnlyBlockingIntent(question.intent)) {
+        throw new UserQuestionError(
+          `${question.intent!.kind} question ${question.id} requires a blocking request without wait`,
+          'BAD_INTENT',
+        )
+      }
+    }
     const calls = this.waits.get(request.agent) ?? new Map<ToolCallId, TimedQuestionWait>()
     if (calls.has(callId)) throw new UserQuestionError('the question call already has a foreground wait', 'DUPLICATE_WAIT')
     const wait = new TimedQuestionWait(Date.now() + timeoutMs, request.signal,
@@ -416,15 +431,18 @@ export class UserQuestionService extends TypertRemoteService {
         const detail = intent.kind === 'approval' ? 'scope detail it requires' : 'detail it reviews'
         throw new UserQuestionError(`question ${question.id} declares intent ${intent.kind} without the ${detail}`, 'BAD_INTENT')
       }
+      if (isOwnerOnlyBlockingIntent(intent) && request.wait !== undefined) {
+        throw new UserQuestionError(
+          `${intent.kind} question ${question.id} requires a blocking request without wait`,
+          'BAD_INTENT',
+        )
+      }
       if (intent.kind === 'approval') {
         if (request.questions.length !== 1) {
           throw new UserQuestionError(`approval presentation requires one question; received ${request.questions.length}`, 'BAD_INTENT')
         }
         if (question.multiSelect === true) {
           throw new UserQuestionError(`approval question ${question.id} does not support multiSelect`, 'BAD_INTENT')
-        }
-        if (request.wait !== undefined) {
-          throw new UserQuestionError(`approval question ${question.id} requires a blocking request without wait`, 'BAD_INTENT')
         }
         if (new Set(labels).size !== labels.length) {
           throw new UserQuestionError(`approval question ${question.id} requires distinct action labels; received ${JSON.stringify(labels)}`, 'BAD_INTENT')

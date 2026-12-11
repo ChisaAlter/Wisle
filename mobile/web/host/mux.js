@@ -32,6 +32,39 @@ function approvalResolvedId(frame) {
   return typeof payload.approvalId === 'string' ? payload.approvalId : '';
 }
 
+/** @param {any} frame */
+function questionFromMux(frame) {
+  const { rpcId, payload } = muxPayload(frame);
+  if (!rpcId || payload?.type !== 'question/requested') return null;
+  const requestId = typeof payload.requestId === 'string' && payload.requestId
+    ? payload.requestId
+    : (typeof payload.id === 'string' ? payload.id : '');
+  const sessionId = typeof payload.sessionId === 'string' ? payload.sessionId : '';
+  if (!requestId || !sessionId) return null;
+  const questions = Array.isArray(payload.questions) ? payload.questions : [];
+  const first = questions[0] && typeof questions[0] === 'object' ? questions[0] : null;
+  const prompt = (typeof first?.header === 'string' && first.header.trim())
+    || (typeof first?.question === 'string' && first.question.trim())
+    || '需要回答问题';
+  return {
+    rpcId,
+    sessionId,
+    requestId,
+    callId: typeof payload.callId === 'string' ? payload.callId : '',
+    title: prompt,
+    questions,
+    host: true,
+  };
+}
+
+/** @param {any} frame */
+function questionResolvedId(frame) {
+  const { payload } = muxPayload(frame);
+  if (payload?.type !== 'question/resolved') return '';
+  if (typeof payload.requestId === 'string' && payload.requestId) return payload.requestId;
+  return typeof payload.id === 'string' ? payload.id : '';
+}
+
 function runningFromMux(frame) {
   const { payload } = muxPayload(frame);
   if (payload?.type !== 'host/session-status' && payload?.type !== 'session/running') return null;
@@ -44,4 +77,12 @@ function muxEventShouldApply(payload) {
   return payload.event?.type !== 'assistant/chunk';
 }
 
-export { approvalFromMux, approvalResolvedId, muxEventShouldApply, muxPayload, runningFromMux };
+export {
+  approvalFromMux,
+  approvalResolvedId,
+  muxEventShouldApply,
+  muxPayload,
+  questionFromMux,
+  questionResolvedId,
+  runningFromMux,
+};

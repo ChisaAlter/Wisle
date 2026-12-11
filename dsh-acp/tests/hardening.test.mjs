@@ -304,7 +304,8 @@ test('delegate cwd blocks APPDATA, LOCALAPPDATA, ~/.config and userData subdirec
 
 test('root session ACP connections release subprocesses and MCP tokens on ctx.effect or agent/disposed', async (t) => {
   const { createAcpAgentsManager, apply } = await import('../lib/index.js');
-  const { AcpSessionConnection, AcpTurnExecution } = await import('../lib/acp-session.js');
+  const { AcpSessionConnection } = await import('../lib/acp-session.js');
+  const { AcpTurnExecution } = await import('../lib/acp-turn.js');
   const root = tempDir('acp-root-dispose-');
   const storeFile = path.join(root, 'agents.json');
   saveAgentsConfig([{ id: 'root-agent', name: 'Root Agent', enabled: true, command: process.execPath, models: [{ id: 'default' }] }], storeFile);
@@ -383,7 +384,8 @@ test('root session ACP connections release subprocesses and MCP tokens on ctx.ef
 
 test('requestAcpApproval honors allowed-always, session/options guards non-object option, and failed worktree preparation cleans up', async (t) => {
   const { createAcpAgentsManager } = await import('../lib/index.js');
-  const { AcpSessionConnection, AcpTurnExecution } = await import('../lib/acp-session.js');
+  const { AcpSessionConnection } = await import('../lib/acp-session.js');
+  const { AcpTurnExecution } = await import('../lib/acp-turn.js');
   const root = tempDir('acp-p2-fixes-');
   const storeFile = path.join(root, 'agents.json');
   saveAgentsConfig([{ id: 'p2-agent', name: 'P2 Agent', enabled: true, allowAsSubagent: true, command: process.execPath, models: [{ id: 'default', options: [{ id: 'opt', type: 'boolean' }] }] }], storeFile);
@@ -470,7 +472,7 @@ test('requestAcpApproval honors allowed-always, session/options guards non-objec
     }, { storeFile });
     try {
       await assert.rejects(
-        wtManager.delegate({ agent: 'p2-agent', prompt: 'do work', isolation: 'worktree' }, parent, new AbortController().signal, 'caller'),
+        wtManager.delegate({ agent: 'p2-agent', prompt: 'do work', isolation: 'worktree' }, parent, new AbortController().signal),
         /simulated startup failure/,
       );
       const worktreeBase = path.join(repo, '.agent-worktrees');
