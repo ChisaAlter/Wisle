@@ -5,6 +5,12 @@ const {
 } = require('./local-url');
 
 const { IPC_ROLES } = require('../shared/ipc-roles');
+const {
+  getMainWindow,
+  getHarnessWebContents,
+  getHarnessOrigin,
+  getLauncherWindow,
+} = require('./window-registry');
 
 /**
  * ipcMain 事件的结构化最低形态：sender 为 WebContents，senderFrame 为顶层
@@ -24,12 +30,6 @@ const { IPC_ROLES } = require('../shared/ipc-roles');
  */
 
 function defaultSurfaces() {
-  const {
-    getMainWindow,
-    getHarnessWebContents,
-    getHarnessOrigin,
-    getLauncherWindow,
-  } = require('./window');
   const mainWindow = getMainWindow();
   const launcherWindow = getLauncherWindow();
   return {
@@ -75,6 +75,63 @@ function ipcSenderRole(event, options = {}) {
   return null;
 }
 
+const EMPTY_ROLE_SET = new Set();
+/** @type {Map<string, Set<string>>} */
+const SINGLE_ROLE_SETS = new Map(/** @type {Array<[string, Set<string>]>} */ ([
+  [IPC_ROLES.BOOT, new Set([IPC_ROLES.BOOT])],
+  [IPC_ROLES.HARNESS, new Set([IPC_ROLES.HARNESS])],
+  [IPC_ROLES.LAUNCHER, new Set([IPC_ROLES.LAUNCHER])],
+]));
+/** @type {WeakMap<readonly string[], Set<string>>} */
+const FROZEN_ROLE_SET_CACHE = new WeakMap();
+
+/**
+ * Resolve a reusable or prebuilt allowed-role Set without allocating per call
+ * for empty sets, single standard roles, existing Sets, or frozen role lists.
+ * @param {Iterable<string> | Set<string> | null | undefined} allowedRoles
+ * @returns {Set<string>}
+ */
+function resolveAllowedRoleSet(allowedRoles) {
+  if (!allowedRoles) return EMPTY_ROLE_SET;
+  if (allowedRoles instanceof Set) return allowedRoles;
+  if (Array.isArray(allowedRoles)) {
+    if (allowedRoles.length === 0) return EMPTY_ROLE_SET;
+    if (allowedRoles.length === 1) {
+      const prebuilt = SINGLE_ROLE_SETS.get(allowedRoles[0]);
+      if (prebuilt) return prebuilt;
+    }
+    if (Object.isFrozen(allowedRoles)) {
+      let cached = FROZEN_ROLE_SET_CACHE.get(allowedRoles);
+      if (!cached) {
+        cached = new Set(allowedRoles);
+        FROZEN_ROLE_SET_CACHE.set(allowedRoles, cached);
+      }
+      return cached;
+    }
+  }
+  return new Set(allowedRoles);
+}
+
+/**
+ * Check role membership without allocating temporary Set objects on hot IPC paths.
+ * @param {Iterable<string> | Set<string> | null | undefined} allowedRoles
+ * @param {string | null} role
+ * @returns {boolean}
+ */
+function isRoleAllowed(allowedRoles, role) {
+  if (!role || !allowedRoles) return false;
+  if (allowedRoles instanceof Set) return allowedRoles.has(role);
+  if (Array.isArray(allowedRoles)) {
+    if (allowedRoles.length === 0) return false;
+    if (allowedRoles.length === 1) return allowedRoles[0] === role;
+    if (Object.isFrozen(allowedRoles)) {
+      return resolveAllowedRoleSet(allowedRoles).has(role);
+    }
+    return allowedRoles.includes(role);
+  }
+  return resolveAllowedRoleSet(allowedRoles).has(role);
+}
+
 /**
  * @param {IpcEventLike | null | undefined} event
  * @param {Iterable<string> | Set<string> | null | undefined} allowedRoles
@@ -82,12 +139,69 @@ function ipcSenderRole(event, options = {}) {
  * @returns {string}
  */
 function assertIpcSender(event, allowedRoles, options) {
-  const allowed = allowedRoles instanceof Set ? allowedRoles : new Set(allowedRoles || []);
   const role = ipcSenderRole(event, options);
-  if (!role || !allowed.has(role)) {
+  if (!isRoleAllowed(allowedRoles, role)) {
     throw Object.assign(new Error('Unauthorized IPC sender'), { code: 'ERR_DSH_IPC_SENDER' });
   }
-  return role;
+  return /** @type {string} */ (role);
 }
 
-module.exports = { ipcSenderRole, assertIpcSender };
+/**
+ * @typedef {Object} WindowLike
+ * @property {() => boolean} [isDestroyed]
+ * @property {{ isDestroyed?(): boolean, mainFrame?: { url?: unknown } } | null} [webContents]
+ */
+
+/**
+ * Strictly verify that an IPC event came from the live mainFrame of `targetWindow`
+ * and that the frame URL satisfies `isAllowedUrl`. Never falls back to
+ * `event.sender.getURL()` or `sender.mainFrame`.
+ * @param {IpcEventLike | null | undefined} event
+ * @param {WindowLike | null | undefined} targetWindow
+ * @param {(url: string) => boolean} isAllowedUrl
+ * @returns {boolean}
+ */
+function isWindowMainFrameSender(event, targetWindow, isAllowedUrl) {
+  if (!targetWindow || (typeof targetWindow.isDestroyed === 'function' && targetWindow.isDestroyed())) {
+    return false;
+  }
+  const contents = targetWindow.webContents;
+  if (!contents || (typeof contents.isDestroyed === 'function' && contents.isDestroyed())) {
+    return false;
+  }
+  const sender = event?.sender;
+  const frame = event?.senderFrame;
+  if (
+    !sender
+    || sender !== contents
+    || !frame
+    || !contents.mainFrame
+    || frame !== contents.mainFrame
+    || typeof frame.url !== 'string'
+    || typeof isAllowedUrl !== 'function'
+  ) {
+    return false;
+  }
+  return Boolean(isAllowedUrl(frame.url));
+}
+
+/**
+ * @param {IpcEventLike | null | undefined} event
+ * @param {WindowLike | null | undefined} targetWindow
+ * @param {(url: string) => boolean} isAllowedUrl
+ * @returns {true}
+ */
+function assertWindowMainFrameSender(event, targetWindow, isAllowedUrl) {
+  if (!isWindowMainFrameSender(event, targetWindow, isAllowedUrl)) {
+    throw Object.assign(new Error('Unauthorized IPC sender'), { code: 'ERR_DSH_IPC_SENDER' });
+  }
+  return true;
+}
+
+module.exports = {
+  ipcSenderRole,
+  assertIpcSender,
+  resolveAllowedRoleSet,
+  isWindowMainFrameSender,
+  assertWindowMainFrameSender,
+};

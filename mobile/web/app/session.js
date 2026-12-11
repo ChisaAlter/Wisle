@@ -10,7 +10,8 @@ import { queuedMessages } from '../host/projections.js?v=20261028-mobile';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { createCatalogRefreshScheduler, catalogRefreshReason } from '../host/catalog-refresh.js';
 import { sessionTitle } from '../conversation/title.js';
-import { approvalFromMux, approvalResolvedId, muxPayload, muxEventShouldApply, runningFromMux } from '../host/mux.js';
+import { approvalFromMux, approvalResolvedId, muxPayload, muxEventShouldApply, questionFromMux, questionResolvedId, runningFromMux } from '../host/mux.js';
+import { createAttentionNotifier } from '../ui/notifications.js';
 import { hostFrameNeedsCatalogRefresh, applyHostFrame } from '../host/frames.js';
 import { titleFromProjection } from '../conversation/live.js';
 import { blankGreeting } from '../ui/greeting.js';
@@ -18,7 +19,7 @@ import { flattenModels } from '../host/models.js';
 import { composerOffline, showBanner } from './chrome.js?v=20261117-app-split';
 import { renderComposer } from './composer.js?v=20261117-app-split';
 import { HISTORY_POLL_MS, blankEl, blankGreetingEl, blankWorkspaceChip, blankWorkspaceChipLabel, composer, logEl, origin, sendBtn, sheetRoot, state, stopBtn } from './context.js?v=20261117-app-split';
-import { renderSessions } from './drawer.js?v=20261117-app-split';
+import { openSession, renderSessions } from './drawer.js?v=20261117-app-split';
 import { currentReadOnlyReason, currentRow, promoteHeldLive, renderHeader } from './header.js?v=20261117-app-split';
 import { renderApproval, renderLog } from './log.js?v=20261117-app-split';
 import { clearExclusiveDialogs, historyRequest } from './new-session.js?v=20261117-app-split';
@@ -28,6 +29,19 @@ import { renderSettings, renderSettingsForSession } from './settings.js?v=202611
 let historyPollTimer = 0;
 
 let muxUnsub = null;
+
+const attentionNotifier = createAttentionNotifier({
+  onSelectSession: (sessionId) => {
+    openSession(sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话'));
+  },
+});
+
+/** @param {string} sessionId */
+function sessionLabelFor(sessionId) {
+  const row = state.sessions.find((/** @type {any} */ item) => item.sessionId === sessionId)
+    || (state.heldSession?.sessionId === sessionId ? state.heldSession : null);
+  return row ? sessionTitle(row) : '后台会话';
+}
 
 // —— 主机 RPC / shell —— //
 
@@ -63,6 +77,7 @@ export function stopHistoryPoll() {
 export function stopMux() {
   try { muxUnsub?.(); } catch { /* ignore */ }
   muxUnsub = null;
+  attentionNotifier.clear();
 }
 
 /**
@@ -166,6 +181,7 @@ export function applyHistoryPayload(payload, { merge = false } = {}) {
   state.pendingApprovals = mergeApprovalPending(
     state.pendingApprovals,
     pendingFromHistoryEvents(state.events, state.sessionId),
+    state.sessionId,
   );
   syncModelSelection();
   if (state.outbox.length) {
@@ -275,24 +291,81 @@ if (muxDebug) {
   };
 }
 
+/** @param {any} frame */
+function handleMuxApprovalFrame(frame) {
+  const pending = approvalFromMux(frame);
+  if (pending) {
+    const duplicate = state.pendingApprovals.some((item) => (
+      item.rpcId === pending.rpcId
+      || (pending.approvalId && item.approvalId === pending.approvalId && item.sessionId === pending.sessionId)
+    ));
+    if (!duplicate) {
+      state.pendingApprovals = [...state.pendingApprovals, pending];
+      renderApproval();
+      const isBackground = (pending.sessionId && pending.sessionId !== state.sessionId)
+        || document.visibilityState === 'hidden';
+      if (isBackground) {
+        const label = sessionLabelFor(pending.sessionId);
+        const detail = pending.command ? `${pending.title}: ${pending.command}` : pending.title;
+        attentionNotifier.notify({
+          key: `approval:${pending.approvalId || pending.rpcId}`,
+          sessionId: pending.sessionId,
+          title: `需要审批 · ${label}`,
+          body: detail,
+        });
+      }
+    }
+  }
+  const resolved = approvalResolvedId(frame);
+  if (resolved) {
+    const before = state.pendingApprovals.length;
+    state.pendingApprovals = state.pendingApprovals.filter((item) => item.approvalId !== resolved);
+    attentionNotifier.dismiss(`approval:${resolved}`);
+    if (state.pendingApprovals.length !== before) renderApproval();
+  }
+}
+
+/** @param {any} frame */
+function handleMuxQuestionFrame(frame) {
+  const pendingQuestion = questionFromMux(frame);
+  if (pendingQuestion) {
+    const duplicate = state.pendingQuestions.some((/** @type {any} */ item) => (
+      item.rpcId === pendingQuestion.rpcId
+      || (item.requestId === pendingQuestion.requestId && item.sessionId === pendingQuestion.sessionId)
+    ));
+    if (!duplicate) {
+      state.pendingQuestions = [...state.pendingQuestions, pendingQuestion];
+      renderApproval();
+      const isBackground = (pendingQuestion.sessionId && pendingQuestion.sessionId !== state.sessionId)
+        || document.visibilityState === 'hidden';
+      if (isBackground) {
+        const label = sessionLabelFor(pendingQuestion.sessionId);
+        attentionNotifier.notify({
+          key: `question:${pendingQuestion.requestId || pendingQuestion.rpcId}`,
+          sessionId: pendingQuestion.sessionId,
+          title: `等待回复 · ${label}`,
+          body: pendingQuestion.title,
+        });
+      }
+    }
+  }
+  const resolvedQuestion = questionResolvedId(frame);
+  if (resolvedQuestion) {
+    const before = state.pendingQuestions.length;
+    state.pendingQuestions = state.pendingQuestions.filter((/** @type {any} */ item) => item.requestId !== resolvedQuestion);
+    attentionNotifier.dismiss(`question:${resolvedQuestion}`);
+    if (state.pendingQuestions.length !== before) renderApproval();
+  }
+}
+
 function handleMuxFrame(frame) {
   if (muxDebug) {
     const { payload: dbg } = muxPayload(frame);
     window.__dshdMux.push({ at: Date.now(), type: dbg?.type || '', event: dbg?.event?.type || '', sessionId: dbg?.sessionId || '', key: dbg?.key || '' });
     if (window.__dshdMux.length > 400) window.__dshdMux.shift();
   }
-  const pending = approvalFromMux(frame);
-  if (pending && pending.sessionId === state.sessionId) {
-    if (!state.pendingApprovals.some((item) => item.rpcId === pending.rpcId)) {
-      state.pendingApprovals = [...state.pendingApprovals, pending];
-      renderApproval();
-    }
-  }
-  const resolved = approvalResolvedId(frame);
-  if (resolved) {
-    state.pendingApprovals = state.pendingApprovals.filter((item) => item.approvalId !== resolved);
-    renderApproval();
-  }
+  handleMuxApprovalFrame(frame);
+  handleMuxQuestionFrame(frame);
   const { payload } = muxPayload(frame);
   // Desktop-side title / first-turn frames for *other* sessions promote the
   // blank rows announced by host/session-added (DEF-SYNC-REVERSE).

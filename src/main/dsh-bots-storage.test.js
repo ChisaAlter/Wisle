@@ -887,47 +887,53 @@ test('legacy-migration.js: lossless read-only migration from data/whale/ and ide
   });
 });
 
-test('db.js v3 migration: fresh v0->v3 and v1->v3 idempotent upgrade with FTS5, v2 tables, and v3 waiting/assignee columns & indexes', async () => {
+test('db.js v4 migration: fresh v0->v4, v1->v4, and v3->v4 idempotent upgrade with FTS5, v2/v3 tables, and v4 claim columns & index', async () => {
   const { DatabaseSync } = require('node:sqlite');
   const { openBotsDatabase, botsDbPath, BOTS_SCHEMA_VERSION } = await importBotsModule('db.js');
-  assert.equal(BOTS_SCHEMA_VERSION, 3);
+  const { SCHEMA_V1_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL } = await importBotsModule('db-schema.js');
+  assert.equal(BOTS_SCHEMA_VERSION, 4);
 
   const v3Tables = [
     'automation_claims', 'webhook_events', 'memory_index_meta', 'memory_fts',
     'tool_wal', 'bot_budgets', 'bot_usage_daily', 'crew_adoptions',
   ];
-  const v3Indexes = [
+  const v4Indexes = [
     'idx_bot_items_owner_open',
     'idx_bot_items_needs_you',
     'idx_bot_items_needs_you_covering',
     'idx_bot_items_working',
     'idx_bot_items_waiting',
     'idx_bot_work_live_bot',
+    'idx_automation_claims_epoch',
   ];
 
-  // 1. Fresh v0 -> v3 migration + FTS5 + v3 columns & indexes check
-  await withTempWorkspace('db-v0-v3', async ({ root, registerClose }) => {
+  // 1. Fresh v0 -> v4 migration + FTS5 + v3/v4 columns & indexes check
+  await withTempWorkspace('db-v0-v4', async ({ root, registerClose }) => {
     const handle = openBotsDatabase({ dshHome: root });
     registerClose(() => handle.close());
 
-    assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 3);
+    assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 4);
     const tables = handle.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
       .all()
       .map((r) => r.name);
     for (const t of v3Tables) {
-      assert.ok(tables.includes(t), `v0->v3 missing table ${t}`);
+      assert.ok(tables.includes(t), `v0->v4 missing table ${t}`);
     }
     const cols = handle.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
     for (const col of ['wait_note', 'wait_until', 'wait_checked_at', 'assignee_kind']) {
-      assert.ok(cols.includes(col), `v0->v3 missing bot_items column ${col}`);
+      assert.ok(cols.includes(col), `v0->v4 missing bot_items column ${col}`);
+    }
+    const claimCols = handle.db.prepare('PRAGMA table_info(automation_claims)').all().map((c) => c.name);
+    for (const col of ['trigger_context', 'boot_epoch']) {
+      assert.ok(claimCols.includes(col), `v0->v4 missing automation_claims column ${col}`);
     }
     const indexes = handle.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
       .all()
       .map((r) => r.name);
-    for (const idx of v3Indexes) {
-      assert.ok(indexes.includes(idx), `v0->v3 missing index ${idx}`);
+    for (const idx of v4Indexes) {
+      assert.ok(indexes.includes(idx), `v0->v4 missing index ${idx}`);
     }
 
     handle.db.prepare(
@@ -937,8 +943,8 @@ test('db.js v3 migration: fresh v0->v3 and v1->v3 idempotent upgrade with FTS5, 
     assert.equal(hit.entry_id, 'e1');
   });
 
-  // 2. Existing v1 -> v3 upgrade preserves v1 data and is idempotent on re-open
-  await withTempWorkspace('db-v1-v3', async ({ root, registerClose }) => {
+  // 2. Existing v1 -> v4 upgrade preserves v1 data and is idempotent on re-open
+  await withTempWorkspace('db-v1-v4', async ({ root, registerClose }) => {
     const dbFile = botsDbPath(root);
     fs.mkdirSync(path.dirname(dbFile), { recursive: true });
     const legacy = new DatabaseSync(dbFile);
@@ -959,28 +965,54 @@ test('db.js v3 migration: fresh v0->v3 and v1->v3 idempotent upgrade with FTS5, 
 
     const upgraded = openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 3);
+      assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 4);
       assert.equal(upgraded.bots.getBot('b-old').name, 'Old Bot');
       const tables = upgraded.db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
         .all()
         .map((r) => r.name);
       for (const t of v3Tables) {
-        assert.ok(tables.includes(t), `v1->v3 missing table ${t}`);
+        assert.ok(tables.includes(t), `v1->v4 missing table ${t}`);
       }
       const cols = upgraded.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
       for (const col of ['wait_note', 'wait_until', 'wait_checked_at', 'assignee_kind']) {
-        assert.ok(cols.includes(col), `v1->v3 missing bot_items column ${col}`);
+        assert.ok(cols.includes(col), `v1->v4 missing bot_items column ${col}`);
       }
+      const claimCols = upgraded.db.prepare('PRAGMA table_info(automation_claims)').all().map((c) => c.name);
+      assert.ok(claimCols.includes('trigger_context'));
+      assert.ok(claimCols.includes('boot_epoch'));
     } finally {
       upgraded.close();
     }
 
-    // Second open at v3 is a no-op
+    // Second open at v4 is a no-op
     const reopened = openBotsDatabase({ dshHome: root });
     registerClose(() => reopened.close());
-    assert.equal(reopened.db.prepare('PRAGMA user_version').get().user_version, 3);
+    assert.equal(reopened.db.prepare('PRAGMA user_version').get().user_version, 4);
     assert.equal(reopened.bots.getBot('b-old').name, 'Old Bot');
+  });
+
+  // 3. Existing v3 -> v4 upgrade preserves existing automation_claims rows with null trigger_context/boot_epoch
+  await withTempWorkspace('db-v3-v4', async ({ root, registerClose }) => {
+    const dbFile = botsDbPath(root);
+    fs.mkdirSync(path.dirname(dbFile), { recursive: true });
+    const v3Db = new DatabaseSync(dbFile);
+    v3Db.exec(SCHEMA_V1_SQL);
+    v3Db.exec(SCHEMA_V2_SQL);
+    v3Db.exec(SCHEMA_V3_SQL);
+    v3Db.prepare(
+      "INSERT INTO automation_claims (claim_id, automation_id, bot_id, slot_at, trigger_kind, status, coalesced_count, claimed_at) VALUES ('cl-v3', 'a1', 'b1', 1000, 'webhook', 'claimed', 1, 1000)",
+    ).run();
+    v3Db.exec('PRAGMA user_version = 3');
+    v3Db.close();
+
+    const upgraded = openBotsDatabase({ dshHome: root });
+    registerClose(() => upgraded.close());
+    assert.equal(upgraded.db.prepare('PRAGMA user_version').get().user_version, 4);
+    const row = upgraded.db.prepare('SELECT claim_id, trigger_context, boot_epoch FROM automation_claims WHERE claim_id = ?').get('cl-v3');
+    assert.equal(row.claim_id, 'cl-v3');
+    assert.equal(row.trigger_context, null);
+    assert.equal(row.boot_epoch, null);
   });
 });
 
@@ -1078,7 +1110,10 @@ test('work-store.js v2: ACCESS_DECISIONS normalization + claims, webhooks, tool_
     const dispatched = store.updateWebhookEventStatus(w1.event.id, 'dispatched', { automationId: 'a1' });
     assert.equal(dispatched.status, 'dispatched');
     assert.equal(dispatched.automationId, 'a1');
-    assert.equal(store.pruneWebhookEvents(1000, 12_000), 1);
+    // pruneWebhookEvents enforces >= 600_000ms replay-window retention floor
+    assert.equal(store.pruneWebhookEvents(1000, 12_000), 0);
+    assert.equal(store.listWebhookEvents({ botId: 'b1' }).length, 1);
+    assert.equal(store.pruneWebhookEvents(1000, 10_000 + 601_000), 1);
     assert.equal(store.listWebhookEvents({ botId: 'b1' }).length, 0);
 
     // 4. tool_wal: idempotency + stale intent -> unknown (never replays)

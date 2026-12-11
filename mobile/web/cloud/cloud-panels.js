@@ -86,7 +86,7 @@ export function openSafeExternalBrowserUrl(rawUrl) {
  */
 function formatBillingStatusLabel(status) {
   if (status === 'active') return '正常';
-  if (status === 'quota_exceeded') return '超出配额 (402)';
+  if (status === 'quota_exceeded') return '超出配额';
   if (status === 'frozen') return '已冻结';
   return status || '正常';
 }
@@ -150,7 +150,7 @@ export function renderExternalAuthProvidersBlock({
       anchor.target = '_blank';
       anchor.rel = 'noopener noreferrer';
       anchor.textContent = '如未自动跳转，点此打开授权页';
-      linkRow.append(anchor, document.createTextNode('（完成后可粘贴得到的 Bearer Token 登录）'));
+      linkRow.append(anchor, document.createTextNode('（完成后可粘贴登录凭证继续）'));
       wrap.append(linkRow);
     } catch {
       /* Ignore unsafe pending URLs */
@@ -289,11 +289,11 @@ export function renderBillingSummarySection(params) {
     });
   }
 
-  options.append(sectionNode('账户余额与周期配额', '由 Wisle-Cloud 账本实时结算，余额不足或超限时将拒绝新推理任务（HTTP 402）。', wrap));
+  options.append(sectionNode('账户余额与周期配额', '由云端账单实时结算，余额不足或超出配额时将暂停新的对话任务。', wrap));
 }
 
 /**
- * Render Portable Session Bundle v1 export and import controls inside Settings -> 连接详情.
+ * Render session backup export and import controls inside Settings -> 高级网络与迁移.
  * @param {{
  *   options: HTMLElement,
  *   ui: CloudSettingsUi,
@@ -331,23 +331,23 @@ export function renderBundleMigrationSection({
 
   const exportRow = document.createElement('div');
   exportRow.className = 'cloud-actions';
-  const exportBtn = primaryButton(busy ? '导出处理中…' : '导出当前会话 Bundle', onExport);
+  const exportBtn = primaryButton(busy ? '导出处理中…' : '导出当前会话备份', onExport);
   exportBtn.disabled = busy || !sessionId || !spaceId;
   exportRow.append(exportBtn);
 
   if (exportedBundle) {
-    const downloadBtn = ghostButton('下载 JSON 文件', onDownloadBundle);
+    const downloadBtn = ghostButton('下载备份文件', onDownloadBundle);
     downloadBtn.disabled = busy;
     exportRow.append(downloadBtn);
   }
   wrap.append(exportRow);
 
   if (!sessionId) {
-    wrap.append(descNode('先打开一个云端会话即可导出其 Portable Session Bundle v1。', 'row-desc'));
+    wrap.append(descNode('先打开一个云端会话即可导出备份文件。', 'row-desc'));
   } else if (exportedBundle) {
     const digest = String(exportedBundle.bundleSha256 || '').slice(0, 16);
     const idLabel = exportedBundle.bundleId || exportedBundle.sessionId || sessionId;
-    wrap.append(descNode(`已生成 Bundle：${idLabel}${digest ? ` · sha256:${digest}…` : ''}`, 'cloud-info'));
+    wrap.append(descNode(`已生成会话备份：${idLabel}${digest ? ` · 校验码 ${digest}…` : ''}`, 'cloud-info'));
   }
 
   const fileInput = document.createElement('input');
@@ -355,7 +355,7 @@ export function renderBundleMigrationSection({
   fileInput.accept = '.json,application/json';
   fileInput.className = 'cloud-bundle-file';
   fileInput.disabled = busy;
-  fileInput.setAttribute('aria-label', '选择 Portable Session Bundle JSON 文件');
+  fileInput.setAttribute('aria-label', '选择会话备份文件');
   fileInput.addEventListener('change', () => {
     const file = fileInput.files?.[0];
     if (!file) return;
@@ -368,12 +368,12 @@ export function renderBundleMigrationSection({
   textarea.className = 'cloud-bundle-textarea';
   textarea.rows = 3;
   textarea.disabled = busy;
-  textarea.placeholder = '粘贴 Portable Session Bundle v1 JSON（含 manifest、eventsGzipBase64 与 bundleSha256）';
+  textarea.placeholder = '粘贴已导出的会话备份内容，或从上方选择备份文件';
   textarea.value = importText;
-  textarea.setAttribute('aria-label', 'Portable Session Bundle JSON');
+  textarea.setAttribute('aria-label', '会话备份内容');
   textarea.addEventListener('input', () => onImportTextChange(textarea.value));
 
-  const importBtn = ghostButton(busy ? '导入处理中…' : '导入会话 Bundle 到当前空间', onImportSubmit);
+  const importBtn = ghostButton(busy ? '导入处理中…' : '导入会话备份到当前空间', onImportSubmit);
   importBtn.disabled = busy || !spaceId || !importText.trim();
 
   wrap.append(fileInput, textarea, importBtn);
@@ -381,8 +381,8 @@ export function renderBundleMigrationSection({
   if (error) wrap.append(descNode(error, 'cloud-error'));
 
   options.append(sectionNode(
-    '会话迁移（Portable Bundle v1）',
-    '结构化导出与校验导入会话记录（含事件与 SHA-256 校验），不拷贝 SQLite 文件。',
+    '会话备份与迁移',
+    '导出当前会话记录以便备份，或将已有备份导入到当前云端空间。',
     wrap,
   ));
 }
@@ -710,7 +710,7 @@ export function renderCloudCredentialInputs({
     tokenInput.className = 'cloud-input';
     tokenInput.type = 'password';
     tokenInput.autocomplete = 'off';
-    tokenInput.placeholder = '粘贴 Wisle Bearer JWT Token';
+    tokenInput.placeholder = '粘贴 Wisle 登录凭证';
     tokenInput.value = token;
     tokenInput.disabled = busy;
     tokenInput.addEventListener('input', () => onTokenInput(tokenInput.value));

@@ -130,6 +130,10 @@
       document.documentElement.toggleAttribute('data-ds-dark-theme', isDark);
       document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     }
+    const applyShellTheme = /** @type {{ applyShellTheme?: (theme: unknown) => void }} */ (/** @type {unknown} */ (window)).applyShellTheme;
+    if (typeof applyShellTheme === 'function' && typeof theme.scheme === 'string') {
+      applyShellTheme(theme);
+    }
     if (typeof theme.minimalMode === 'boolean') {
       document.documentElement.toggleAttribute('data-dsh-minimal', theme.minimalMode);
     }
@@ -163,19 +167,29 @@
   }
 
   /**
+   * @typedef {{ action: ApprovalAction, label: string, variant: 'primary' | 'outline' | 'danger', shortcut: string | null }} ActionSpec
+   * @typedef {HTMLButtonElement & {
+   *   _actionCtx?: { eventId: string, action: ApprovalAction },
+   *   _copy?: typeof COPY.zh,
+   *   _labelEl?: HTMLSpanElement,
+   *   _kbdEl?: HTMLElement,
+   * }} ActionButton
+   */
+
+  /**
    * @param {ProjectedItem} item
    * @param {typeof COPY.zh} copy
-   * @returns {Array<{ action: ApprovalAction, label: string, variant: 'primary' | 'outline' | 'danger' }>}
+   * @returns {ActionSpec[]}
    */
   function buildActionSpecs(item, copy) {
-    /** @type {Array<{ action: ApprovalAction, label: string, variant: 'primary' | 'outline' | 'danger' }>} */
+    /** @type {ActionSpec[]} */
     const specs = [];
     const caps = item.capabilities;
     if (caps.reject) {
-      specs.push({ action: 'reject', label: copy.reject, variant: 'danger' });
+      specs.push({ action: 'reject', label: copy.reject, variant: 'danger', shortcut: 'R' });
     }
     if (caps.requestChanges) {
-      specs.push({ action: 'request-changes', label: copy.requestChanges, variant: 'outline' });
+      specs.push({ action: 'request-changes', label: copy.requestChanges, variant: 'outline', shortcut: null });
     }
     if (caps.allowOnce) {
       const label = item.kind === 'plan-review'
@@ -185,18 +199,72 @@
         action: 'allow-once',
         label,
         variant: caps.allowAlways ? 'outline' : 'primary',
+        shortcut: '↵',
       });
     }
     if (caps.allowAlways) {
-      specs.push({ action: 'allow-always', label: copy.allowAlways, variant: 'primary' });
+      specs.push({ action: 'allow-always', label: copy.allowAlways, variant: 'primary', shortcut: '⇧↵' });
     }
     return specs;
   }
 
   /**
-   * @param {HTMLButtonElement & { _actionCtx?: { eventId: string, action: ApprovalAction }, _copy?: typeof COPY.zh }} btn
    * @param {ProjectedItem} item
-   * @param {{ action: ApprovalAction, label: string, variant: 'primary' | 'outline' | 'danger' }} spec
+   * @param {ApprovalAction} action
+   * @returns {boolean}
+   */
+  function isActionAllowed(item, action) {
+    const caps = item.capabilities;
+    if (action === 'allow-once') return Boolean(caps.allowOnce);
+    if (action === 'allow-always') return Boolean(caps.allowAlways);
+    if (action === 'reject') return Boolean(caps.reject);
+    if (action === 'request-changes') return Boolean(caps.requestChanges);
+    return false;
+  }
+
+  /**
+   * @param {string} key
+   * @returns {ActionButton | null}
+   */
+  function findActionButton(key) {
+    const container = els.actions;
+    if (!container) return null;
+    const children = /** @type {ActionButton[]} */ ([...container.children]);
+    return children.find((child) => child.dataset?.actionKey === key) || null;
+  }
+
+  /**
+   * @param {ApprovalAction} action
+   * @param {ActionButton | null} [sourceBtn]
+   * @returns {boolean}
+   */
+  function triggerAction(action, sourceBtn = null) {
+    const item = currentView?.activeItem;
+    if (!item || item.busyAction !== null) return false;
+    if (sourceBtn?._actionCtx && sourceBtn._actionCtx.eventId !== item.eventId) return false;
+    if (!isActionAllowed(item, action)) return false;
+
+    const key = `${item.eventId}:${action}`;
+    const btn = sourceBtn || findActionButton(key);
+    if (btn) {
+      lockedWidths.set(key, Math.ceil(btn.getBoundingClientRect().width));
+    }
+    const locale = currentView?.locale === 'en' ? 'en' : 'zh';
+    const activeCopy = btn?._copy || COPY[locale];
+    void bridge.decide(item.eventId, action).then((result) => {
+      if (result && result.ok === false && result.error) {
+        showToast(result.error);
+      }
+    }).catch(() => {
+      showToast(activeCopy.actionFailed);
+    });
+    return true;
+  }
+
+  /**
+   * @param {ActionButton} btn
+   * @param {ProjectedItem} item
+   * @param {ActionSpec} spec
    * @param {typeof COPY.zh} copy
    * @param {boolean} isBusy
    */
@@ -209,7 +277,26 @@
     const key = `${item.eventId}:${spec.action}`;
     const activeBusy = item.busyAction === spec.action;
     const label = activeBusy ? copy.busy : spec.label;
-    if (btn.textContent !== label) btn.textContent = label;
+    if (!btn._labelEl) {
+      const labelEl = document.createElement('span');
+      labelEl.className = 'action-label';
+      btn.appendChild(labelEl);
+      btn._labelEl = labelEl;
+    }
+    if (btn._labelEl.textContent !== label) btn._labelEl.textContent = label;
+    if (spec.shortcut) {
+      if (!btn._kbdEl) {
+        const kbdEl = document.createElement('kbd');
+        kbdEl.className = 'action-kbd';
+        kbdEl.setAttribute('aria-hidden', 'true');
+        btn.appendChild(kbdEl);
+        btn._kbdEl = kbdEl;
+      }
+      if (btn._kbdEl.textContent !== spec.shortcut) btn._kbdEl.textContent = spec.shortcut;
+      btn._kbdEl.hidden = isBusy;
+    } else if (btn._kbdEl) {
+      btn._kbdEl.hidden = true;
+    }
     btn.disabled = isBusy;
     btn.setAttribute('aria-label', spec.label);
     btn.dataset.actionKey = key;
@@ -234,9 +321,7 @@
     if (!container) return;
     const specs = buildActionSpecs(item, copy);
     const isBusy = item.busyAction !== null;
-    const existing = /** @type {Array<HTMLButtonElement & { _actionCtx?: { eventId: string, action: ApprovalAction }, _copy?: typeof COPY.zh }>} */ (
-      [...container.children]
-    );
+    const existing = /** @type {ActionButton[]} */ ([...container.children]);
     const sameShape = existing.length === specs.length
       && specs.every((spec, idx) => existing[idx]?.dataset?.actionKey === `${item.eventId}:${spec.action}`);
     if (sameShape) {
@@ -245,24 +330,13 @@
     }
     const fragment = document.createDocumentFragment();
     for (const spec of specs) {
-      const btn = /** @type {HTMLButtonElement & { _actionCtx?: { eventId: string, action: ApprovalAction }, _copy?: typeof COPY.zh }} */ (
-        document.createElement('button')
-      );
+      const btn = /** @type {ActionButton} */ (document.createElement('button'));
       btn.type = 'button';
       updateActionButton(btn, item, spec, copy, isBusy);
       btn.addEventListener('click', () => {
         const ctx = btn._actionCtx;
-        if (!ctx || !currentView?.activeItem || currentView.activeItem.busyAction !== null) return;
-        const key = `${ctx.eventId}:${ctx.action}`;
-        lockedWidths.set(key, Math.ceil(btn.getBoundingClientRect().width));
-        const activeCopy = btn._copy || copy;
-        void bridge.decide(ctx.eventId, ctx.action).then((result) => {
-          if (result && result.ok === false && result.error) {
-            showToast(result.error);
-          }
-        }).catch(() => {
-          showToast(activeCopy.actionFailed);
-        });
+        if (!ctx) return;
+        triggerAction(ctx.action, btn);
       });
       fragment.appendChild(btn);
     }
@@ -360,15 +434,15 @@
       els.card.setAttribute('data-state', view.visible && view.activeItem ? 'open' : 'closed');
     }
     if (els.dismissBtn) {
-      els.dismissBtn.title = copy.dismiss;
+      els.dismissBtn.title = `${copy.dismiss} (Esc)`;
       els.dismissBtn.setAttribute('aria-label', copy.dismiss);
     }
     if (els.prevBtn) {
-      els.prevBtn.title = copy.prev;
+      els.prevBtn.title = `${copy.prev} (←)`;
       els.prevBtn.setAttribute('aria-label', copy.prev);
     }
     if (els.nextBtn) {
-      els.nextBtn.title = copy.next;
+      els.nextBtn.title = `${copy.next} (→)`;
       els.nextBtn.setAttribute('aria-label', copy.next);
     }
     if (els.openSessionBtn) {
@@ -420,11 +494,97 @@
     });
   });
 
+  let isComposing = false;
+  let compositionEnded = false;
+
+  window.addEventListener('compositionstart', () => {
+    isComposing = true;
+  }, true);
+  window.addEventListener('compositionend', () => {
+    isComposing = false;
+    compositionEnded = true;
+  }, true);
+  window.addEventListener('keyup', () => {
+    compositionEnded = false;
+  }, true);
+
+  /**
+   * @param {EventTarget | null} target
+   * @param {string} selector
+   * @returns {boolean}
+   */
+  function matchesTarget(target, selector) {
+    if (!target || typeof (/** @type {any} */ (target)).closest !== 'function') return false;
+    return /** @type {Element} */ (target).closest(selector) !== null;
+  }
+
+  /**
+   * @param {EventTarget | null} target
+   * @returns {boolean}
+   */
+  function isEditableTarget(target) {
+    if (!target) return false;
+    if (/** @type {any} */ (target).isContentEditable) return true;
+    return matchesTarget(target, 'input, textarea, select, [contenteditable="true"], [contenteditable=""]');
+  }
+
+  /**
+   * @param {KeyboardEvent} event
+   * @returns {boolean}
+   */
+  function shouldIgnoreKeydown(event) {
+    if (event.defaultPrevented) return true;
+    if (event.ctrlKey || event.metaKey || event.altKey) return true;
+    if (event.repeat || isComposing || compositionEnded || event.isComposing || event.keyCode === 229) return true;
+    return isEditableTarget(event.target || document.activeElement);
+  }
+
+  /**
+   * @param {KeyboardEvent} event
+   * @returns {boolean}
+   */
+  function handlePagingKey(event) {
+    if (event.shiftKey) return false;
+    const delta = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (delta === 0) return false;
+    if (currentView && currentView.items.length > 1) {
+      event.preventDefault();
+      stepSelection(delta);
+    }
+    return true;
+  }
+
+  /**
+   * @param {KeyboardEvent} event
+   * @param {EventTarget | null} target
+   */
+  function handleDecisionKey(event, target) {
+    if (event.key === 'Enter') {
+      if (matchesTarget(target, 'button, a[href], [role="button"]')) return;
+      const action = event.shiftKey ? 'allow-always' : 'allow-once';
+      if (triggerAction(action)) event.preventDefault();
+      return;
+    }
+    const isRejectKey = (event.key === 'Backspace' && !event.shiftKey)
+      || event.key === 'r'
+      || event.key === 'R';
+    if (isRejectKey && triggerAction('reject')) {
+      event.preventDefault();
+    }
+  }
+
   window.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (shouldIgnoreKeydown(event)) return;
+
+    if (event.key === 'Escape' && !event.shiftKey) {
       event.preventDefault();
       bridge.dismiss();
+      return;
     }
+
+    if (!currentView || !currentView.visible || !currentView.activeItem) return;
+    if (handlePagingKey(event)) return;
+    handleDecisionKey(event, event.target || document.activeElement);
   });
 
   bridge.onState(render);

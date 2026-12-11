@@ -196,6 +196,18 @@ jobs:
       - name: Build Windows installer
         if: needs.scope.outputs.packaging == 'true'
         run: npm run dist
+      - name: Record Windows installer SHA-256
+        if: needs.scope.outputs.packaging == 'true'
+        run: |
+          node --input-type=module -e '
+            import { createHash } from "node:crypto";
+            import { createReadStream, readFileSync, writeFileSync } from "node:fs";
+            const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+            const file = "Wisle-Setup-" + version + ".exe";
+            const hash = createHash("sha256");
+            for await (const chunk of createReadStream("dist/" + file)) hash.update(chunk);
+            writeFileSync("dist/windows-build-checksum.json", JSON.stringify({ file, sha256: hash.digest("hex") }, null, 2) + "\n");
+          '
       - name: Start the packaged application
         if: needs.scope.outputs.packaging == 'true'
         env:
@@ -209,6 +221,13 @@ jobs:
             dist/Wisle-Setup-*.exe
             dist/Wisle-Setup-*.exe.blockmap
             dist/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: needs.scope.outputs.packaging == 'true'
+        with:
+          name: Wisle-windows-x64-checksum
+          path: dist/windows-build-checksum.json
           if-no-files-found: error
           retention-days: 30
   windows-harness:

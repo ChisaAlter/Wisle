@@ -64,6 +64,11 @@ const {
   TASK_CONTROL_PACKAGE,
   TASK_CONTROL_INSERT_ID,
 } = require('../src/main/task-control-overlay');
+const {
+  ensureDesktopEngineeringPolicy,
+  ENGINEERING_POLICY_PACKAGE,
+  ENGINEERING_POLICY_INSERT_ID,
+} = require('../src/main/dsh-engineering-policy-desktop');
 
 /**
  * Skip compose contract against the REAL dsh CLI (`dsh web --dump-config`):
@@ -86,6 +91,7 @@ const {
 
 const CANARY_ID = 'dshd-contract-canary-user-plugin';
 const TASK_CONTROL_ID = TASK_CONTROL_INSERT_ID;
+const ENGINEERING_POLICY_ID = ENGINEERING_POLICY_INSERT_ID;
 const INSTALL_ID = 'dshd-desktop-plugin-install';
 const IM_ID = DSH_IM_INSERT_ID;
 const USAGE_ID = 'usage-stats';
@@ -339,6 +345,30 @@ function writeTaskControlFixture(home) {
 }
 
 /**
+ * Minimal first-party dsh-engineering-policy fixture staged via real ensureDesktopEngineeringPolicy.
+ * @param {string} home
+ * @returns {string}
+ */
+function writeEngineeringPolicyFixture(home) {
+  const dir = path.join(home, 'fixtures', 'dsh-engineering-policy');
+  fs.mkdirSync(path.join(dir, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({
+    name: ENGINEERING_POLICY_PACKAGE,
+    version: '0.0.0-contract',
+    type: 'module',
+    main: './lib/index.js',
+    exports: {
+      '.': './lib/index.js',
+      './cordis.patch.yml': './cordis.patch.yml',
+    },
+    dependencies: {},
+  }, null, 2), 'utf8');
+  fs.writeFileSync(path.join(dir, 'lib', 'index.js'), 'export function apply() {}\n', 'utf8');
+  fs.writeFileSync(path.join(dir, 'cordis.patch.yml'), `- insert:\n    - id: ${ENGINEERING_POLICY_ID}\n      name: ${JSON.stringify(ENGINEERING_POLICY_PACKAGE)}\n`, 'utf8');
+  return dir;
+}
+
+/**
  * Minimal bundled Office payload fixture so the REAL
  * ensureDesktopOfficeRuntime writes its overlay in the contract run: a
  * runtime.json matching the host, a stub standalone Node binary, and the
@@ -384,6 +414,7 @@ function composeContractProblems(round, stdout) {
   const problems = [];
   const requiredRows = [
     [TASK_CONTROL_ID, '桌面内置任务保护'],
+    [ENGINEERING_POLICY_ID, '桌面内置编码工程规范'],
     [INSTALL_ID, '桌面安装插件'],
     [USAGE_ID, '桌面内置用量统计'],
     [IM_ID, '桌面内置 dsh-im'],
@@ -526,6 +557,8 @@ async function stageContractProfile(home, harnessRoot) {
   );
   const taskControlEnsure = ensureDesktopTaskControl({ sourceDir: writeTaskControlFixture(home), profileDir });
   assertEnsureOk('ensureDesktopTaskControl', taskControlEnsure);
+  const engineeringPolicyEnsure = ensureDesktopEngineeringPolicy({ sourceDir: writeEngineeringPolicyFixture(home), profileDir });
+  assertEnsureOk('ensureDesktopEngineeringPolicy', engineeringPolicyEnsure);
   const ensure = ensureDesktopInstallPlugin({ profileDir });
   assertEnsureOk('ensureDesktopInstallPlugin', ensure);
   const officeEnsure = ensureDesktopOfficeRuntime({
@@ -561,6 +594,7 @@ async function stageContractProfile(home, harnessRoot) {
   }
   const baseOverlays = [
     taskControlEnsure.overlayFile,
+    engineeringPolicyEnsure.overlayFile,
     ensure.overlayFile,
     officeEnsure.overlayFile,
     usageEnsure.overlayFile,
@@ -654,6 +688,7 @@ async function runSkipComposeContract(harnessRoot, options = {}) {
 module.exports = {
   CANARY_ID,
   TASK_CONTROL_ID,
+  ENGINEERING_POLICY_ID,
   INSTALL_ID,
   IM_ID,
   USAGE_ID,

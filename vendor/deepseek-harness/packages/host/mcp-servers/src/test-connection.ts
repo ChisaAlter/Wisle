@@ -1,10 +1,7 @@
 /** One-shot MCP connection probe used by the Settings test action. */
 
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
-import { ListToolsResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { McpServerRecord } from '@deepseek-ai/dsh-mcp-servers-file'
 import type { McpServerTestResult } from './types.ts'
 
@@ -16,6 +13,28 @@ const MCP_TEST_CLOSE_TIMEOUT_MS = 5_000
 
 type ProbeTransport = Transport & { close: () => Promise<void> }
 
+type LoadedMcpSdk = {
+  Client: typeof import('@modelcontextprotocol/sdk/client/index.js').Client
+  StdioClientTransport: typeof import('@modelcontextprotocol/sdk/client/stdio.js').StdioClientTransport
+  StreamableHTTPClientTransport: typeof import('@modelcontextprotocol/sdk/client/streamableHttp.js').StreamableHTTPClientTransport
+  ListToolsResultSchema: typeof import('@modelcontextprotocol/sdk/types.js').ListToolsResultSchema
+}
+
+async function loadMcpSdk(): Promise<LoadedMcpSdk> {
+  const [
+    { Client },
+    { StdioClientTransport },
+    { StreamableHTTPClientTransport },
+    { ListToolsResultSchema },
+  ] = await Promise.all([
+    import('@modelcontextprotocol/sdk/client/index.js'),
+    import('@modelcontextprotocol/sdk/client/stdio.js'),
+    import('@modelcontextprotocol/sdk/client/streamableHttp.js'),
+    import('@modelcontextprotocol/sdk/types.js'),
+  ])
+  return { Client, StdioClientTransport, StreamableHTTPClientTransport, ListToolsResultSchema }
+}
+
 /**
  * Connect to one MCP record, discover every advertised tool, and close the
  * temporary transport before resolving or rejecting.
@@ -24,6 +43,7 @@ type ProbeTransport = Transport & { close: () => Promise<void> }
  * @returns the server identity, transport, discovered names, and elapsed time.
  */
 export async function testMcpServer(record: McpServerRecord, signal: AbortSignal): Promise<McpServerTestResult> {
+  if (signal.aborted) throw signal.reason ?? new Error(`MCP test for "${record.serverName}" was cancelled`)
   const startedAt = Date.now()
   const timeoutController = new AbortController()
   const operationSignal = AbortSignal.any([signal, timeoutController.signal])
@@ -31,14 +51,17 @@ export async function testMcpServer(record: McpServerRecord, signal: AbortSignal
   const timeout = setTimeout(() => timeoutController.abort(timeoutError), MCP_TEST_TIMEOUT_MS)
   timeout.unref()
 
-  const transport = createTransport(record)
-  const client = new Client(
-    { name: 'dsh-mcp-settings-test', version: '0.0.1' },
-    { capabilities: {} },
-  )
+  let transport: ProbeTransport | undefined
+  let client: Client | undefined
   let failure: unknown
   try {
-    const operation = probe(client, transport, operationSignal, record.serverName)
+    const sdk = await loadMcpSdk()
+    transport = createTransport(record, sdk)
+    client = new sdk.Client(
+      { name: 'dsh-mcp-settings-test', version: '0.0.1' },
+      { capabilities: {} },
+    )
+    const operation = probe(client, transport, operationSignal, record.serverName, sdk.ListToolsResultSchema)
     const result = await raceWithAbort(operation, operationSignal)
     return {
       ok: true,
@@ -58,14 +81,16 @@ export async function testMcpServer(record: McpServerRecord, signal: AbortSignal
     )
   } finally {
     clearTimeout(timeout)
-    try {
-      await closeWithTimeout(client, transport)
-    } catch (closeError) {
-      if (failure === undefined) {
-        throw new Error(
-          `MCP test connected to "${record.serverName}" but cleanup failed: ${errorMessage(closeError)}`,
-          { cause: closeError },
-        )
+    if (client !== undefined && transport !== undefined) {
+      try {
+        await closeWithTimeout(client, transport)
+      } catch (closeError) {
+        if (failure === undefined) {
+          throw new Error(
+            `MCP test connected to "${record.serverName}" but cleanup failed: ${errorMessage(closeError)}`,
+            { cause: closeError },
+          )
+        }
       }
     }
   }
@@ -76,6 +101,7 @@ async function probe(
   transport: ProbeTransport,
   signal: AbortSignal,
   serverName: string,
+  ListToolsResultSchema: LoadedMcpSdk['ListToolsResultSchema'],
 ): Promise<string[]> {
   await client.connect(transport, { signal, timeout: MCP_TEST_TIMEOUT_MS })
   const names: string[] = []
@@ -93,16 +119,19 @@ async function probe(
   return names
 }
 
-function createTransport(record: McpServerRecord): ProbeTransport {
+function createTransport(
+  record: McpServerRecord,
+  sdk: Pick<LoadedMcpSdk, 'StdioClientTransport' | 'StreamableHTTPClientTransport'>,
+): ProbeTransport {
   if (record.transport === 'stdio') {
-    return new StdioClientTransport({
+    return new sdk.StdioClientTransport({
       command: record.command,
       args: [...(record.args ?? [])],
       env: { ...scrubbedParentEnv(), ...(record.env ?? {}) },
       ...(record.cwd === undefined || record.cwd === '' ? {} : { cwd: record.cwd }),
     })
   }
-  return new StreamableHTTPClientTransport(
+  return new sdk.StreamableHTTPClientTransport(
     new URL(record.url),
     { requestInit: record.headers === undefined ? {} : { headers: { ...record.headers } } },
   ) as ProbeTransport

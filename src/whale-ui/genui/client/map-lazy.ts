@@ -4,6 +4,7 @@ import type { GenuiMapConfig } from './map-config.ts'
 
 export interface MapController {
   update(node: GenuiMap, selected: string): void
+  setStyle(config?: GenuiMapConfig | undefined): void
   select(id: string): void
   reset(): void
   zoom(delta: number): void
