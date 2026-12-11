@@ -219,6 +219,14 @@ test('main-process registrations equal the contract invoke/send rows', (t) => {
       getMainWindow: () => null,
       nativeTheme: {},
     })],
+    ['../main/locale-ipc', (m) => m.registerLocaleIpc({
+      ipcMain: {},
+      getHarnessView: () => undefined,
+      getHarnessOrigin: () => 'http://127.0.0.1:1',
+      getSystemLanguages: () => ['en-US'],
+      readLocalePreference: async () => null,
+      onLocaleChanged() {},
+    })],
     ['../main/desktop-pet', (m) => m.createDesktopPetManager({
       ipcMain: { handle() {} },
       loadConfig: () => ({}),
