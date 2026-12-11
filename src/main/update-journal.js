@@ -55,6 +55,7 @@ class UpdateJournal {
     this.sequence = 0;
     /** @type {string | undefined} */
     this.previousState = undefined;
+    // eslint-disable-next-line no-restricted-syntax -- exclusive wx creation of append-only JSONL update journal
     fs.writeFileSync(this.path, '', { flag: 'wx', mode: 0o600 });
     this.action('started');
   }

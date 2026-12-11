@@ -13,28 +13,28 @@ import { resyncAfterReconnect, checkForegroundConnection, watchConnection, watch
 import { switchDraft } from '../conversation/draft-switch.js';
 import { classifyScan } from '../pair/scan.js';
 import { composerOffline, operationError, renderConnBanner, setToast, showBanner, showError } from './chrome.js?v=20261117-app-split';
-import { renderComposer, renderSlashPop } from './composer.js?v=20261117-app-split';
 import { attachmentReads, composerBehavior, deviceLine, draft, el, logList, origin, pasteInput, pastePanel, pasteToggle, savedComputersEl, state } from './context.js?v=20261117-app-split';
-import { renderDialog, renderLightbox } from './dialogs.js?v=20261117-app-split';
-import { loadSubagentCatalog, renderSessions, subagentHistoryAddress } from './drawer.js?v=20261117-app-split';
-import { resetWorkPanes } from './files.js?v=20261117-app-split';
-import { refreshGit } from './git.js?v=20261117-app-split';
-import { currentRow, promoteHeldLive, renderHeader } from './header.js?v=20261117-app-split';
-import { renderApproval, renderLog } from './log.js?v=20261117-app-split';
-import { clearExclusiveDialogs, historyRequest } from './new-session.js?v=20261117-app-split';
-import { renderSheet } from './pickers.js?v=20261117-app-split';
-import { renderScreen, setDrawerOpen } from './screens.js?v=20261117-app-split';
+import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentRow, historyRequest, promoteHeldLive, subagentHistoryAddress } from './selectors.js?v=20261117-app-split';
 import { applyHistoryPayload, applyHostCatalog, assertNotLegacyHostRpc, call, loadSessionModels, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero, startLiveFollow, stopHistoryPoll, stopMux } from './session.js?v=20261117-app-split';
-import { renderSettings } from './settings.js?v=20261117-app-split';
 import { resetWhaleUiCards } from './whale-ui.js?v=20261117-app-split';
 
-/** Lazy-loaded ChisaCode protocol client (DaemonClient + offer v2). */
-let chisacodeApi = null;
+const [renderComposer, renderSlashPop, renderDialog, renderLightbox, renderSessions] = [
+  (/** @type {any} */ o = undefined) => emit(AppEvents.RENDER_COMPOSER, o), () => emit(AppEvents.RENDER_SLASH_POP),
+  () => emit(AppEvents.RENDER_DIALOG), () => emit(AppEvents.RENDER_LIGHTBOX), () => emit(AppEvents.RENDER_SESSIONS),
+];
+const [renderHeader, renderApproval, renderLog, renderSheet, renderScreen, renderSettings] = [
+  () => emit(AppEvents.RENDER_HEADER), () => emit(AppEvents.RENDER_APPROVAL), (/** @type {any} */ o = undefined) => emit(AppEvents.RENDER_LOG, o),
+  () => emit(AppEvents.RENDER_SHEET), () => emit(AppEvents.RENDER_SCREEN), () => emit(AppEvents.RENDER_SETTINGS),
+];
+const loadSubagentCatalog = (/** @type {any} */ id = undefined) => invoke(AppCommands.DRAWER_LOAD_SUBAGENT_CATALOG, id);
+const resetWorkPanes = () => emit(AppEvents.FILES_RESET_WORK_PANES);
+const refreshGit = () => invoke(AppCommands.GIT_REFRESH);
+const setDrawerOpen = (/** @type {any} */ open = undefined) => emit(AppEvents.DRAWER_SET_OPEN, open);
 
+let chisacodeApi = null;
 async function loadChisaCodeApi() {
-  if (!chisacodeApi) {
-    chisacodeApi = await import('../chisacode/daemon-client.bundle.js');
-  }
+  if (!chisacodeApi) chisacodeApi = await import('../chisacode/daemon-client.bundle.js');
   return chisacodeApi;
 }
 

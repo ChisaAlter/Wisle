@@ -1,15 +1,10 @@
 'use strict';
 
-const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
-const path = require('node:path');
-const { killProcessTree, spawnTreeOptions } = require('../../shared/process-tree');
 const { constantTimeEqual } = require('../../shared/secret');
 const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
+const { parseSafeBuildCommand, runLocalBuildCommand } = require('./handoff-build-command');
 
-const MAX_BUILD_OUTPUT_BYTES = 512 * 1024;
-const BUILD_COMMAND_TIMEOUT_MS = 120_000;
-const SHELL_META_RE = /[;|&`$\r\n<>]/;
 const SUBSCRIPTION_BOOLEAN_KEYS = ['allowCloudSandbox', 'allowHandoff', 'allowBundleSync', 'enforcementEnabled'];
 const SUBSCRIPTION_MINUTE_KEYS = ['includedComputeMinutes', 'usedComputeMinutes', 'remainingComputeMinutes'];
 const SPACE_BOOLEAN_KEYS = ['sandboxMachineSizeExplicit', 'sandboxConfigAllowed'];
@@ -696,93 +691,10 @@ function decodeRemoteHandoffPayload(remoteSnapshot) {
   };
 }
 
-/**
- * Parse a simple whitespace-tokenized local build command (no shell operators)
- * into executable + argv array so `runBuildCommand` runs safely with `shell: false`.
- * @param {string} rawCommand
- * @returns {{ command: string, args: string[] }}
- */
-function parseSafeBuildCommand(rawCommand) {
-  const trimmed = normalizeNonEmptyId(rawCommand, 'runBuildCommand', 1024);
-  if (SHELL_META_RE.test(trimmed)) {
-    throw createCloudError('VALIDATION_ERROR', 'runBuildCommand forbids shell chaining characters');
-  }
-  /** @type {string[]} */
-  const tokens = [];
-  const tokenRe = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let match;
-  while ((match = tokenRe.exec(trimmed)) !== null) {
-    tokens.push(match[1] ?? match[2] ?? match[3]);
-  }
-  if (tokens.length === 0) {
-    throw createCloudError('VALIDATION_ERROR', 'runBuildCommand is empty');
-  }
-  const [command, ...args] = tokens;
-  const exe = path.basename(command).toLowerCase();
-  if (exe === 'cmd' || exe === 'cmd.exe' || exe === 'powershell' || exe === 'powershell.exe' || exe === 'sh' || exe === 'bash') {
-    throw createCloudError('VALIDATION_ERROR', `Direct shell binary is forbidden in runBuildCommand: ${exe}`);
-  }
-  return { command, args };
-}
-
-/**
- * Run a bounded local build command inside an authorized repository directory (`shell: false`).
- * @param {string} cwd
- * @param {string} rawCommand
- * @returns {Promise<{ exitCode: number | null, signal: NodeJS.Signals | null, stdout: string, stderr: string }>}
- */
-async function runLocalBuildCommand(cwd, rawCommand) {
-  const spec = parseSafeBuildCommand(rawCommand);
-  return await new Promise((resolve, reject) => {
-    const child = spawn(spec.command, spec.args, {
-      cwd,
-      shell: false,
-      windowsHide: true,
-      ...spawnTreeOptions(),
-    });
-    const pid = typeof child.pid === 'number' ? child.pid : null;
-    /** @type {Buffer[]} */
-    const out = [];
-    /** @type {Buffer[]} */
-    const err = [];
-    let total = 0;
-
-    const timer = setTimeout(() => {
-      if (pid !== null) void killProcessTree(pid, { graceMs: 500 });
-    }, BUILD_COMMAND_TIMEOUT_MS);
-    if (typeof timer.unref === 'function') timer.unref();
-
-    /** @param {Buffer[]} list @param {Buffer} chunk */
-    const collect = (list, chunk) => {
-      if (total >= MAX_BUILD_OUTPUT_BYTES) return;
-      const slice = chunk.length > MAX_BUILD_OUTPUT_BYTES - total
-        ? chunk.subarray(0, MAX_BUILD_OUTPUT_BYTES - total)
-        : chunk;
-      total += slice.length;
-      list.push(slice);
-    };
-    if (child.stdout) child.stdout.on('data', (c) => collect(out, Buffer.from(c)));
-    if (child.stderr) child.stderr.on('data', (c) => collect(err, Buffer.from(c)));
-
-    child.once('error', (error) => {
-      clearTimeout(timer);
-      reject(createCloudError('BUILD_COMMAND_FAILED', errorMessageOf(error)));
-    });
-    child.once('close', (code, signal) => {
-      clearTimeout(timer);
-      resolve({
-        exitCode: code,
-        signal,
-        stdout: Buffer.concat(out).toString('utf8'),
-        stderr: Buffer.concat(err).toString('utf8'),
-      });
-    });
-  });
-}
-
 module.exports = {
   createCloudApiClient,
   decodeRemoteHandoffPayload,
+  parseSafeBuildCommand,
   runLocalBuildCommand,
   unwrapApiResponse,
   validateRedeemSubscriptionReceipt,
