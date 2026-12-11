@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
+const { app, ipcMain, session, shell, nativeTheme, systemPreferences, powerMonitor } = require('electron');
 const fs = require('fs');
 const { setDesktopDshHome, desktopDshHomeFromUserData, sanitizePackagedDshHomeEnv } = require('../shared/dsh-home');
 const { startLoginShellEnvironmentProbe } = require('../shared/login-shell-environment');
@@ -47,7 +47,6 @@ const {
   setGithubTokenProvider,
   setUpdateRouteProvider,
   setUpdateChannelProvider,
-  setUpdateStateSink,
   checkUpdate,
   currentVersion,
 } = require('./update');
@@ -244,26 +243,6 @@ function installPluginQuiesceHandler(dsh, taskProtection) {
     await dsh.stop();
   });
   taskProtection?.onCommitCleanup?.(() => registerHostQuiesceHandler(null));
-}
-
-function harnessWebContentsList() {
-  const targets = new Set();
-  const primary = getHarnessWebContents(getMainWindow());
-  if (primary) targets.add(primary);
-  for (const win of BrowserWindow.getAllWindows()) {
-    const wc = getHarnessWebContents(win);
-    if (wc) targets.add(wc);
-  }
-  return targets;
-}
-
-/** @param {any} updateCenter */
-function channelWiringFor(updateCenter) {
-  if (!updateCenter) return {};
-  return {
-    initialChannelState: updateCenter.channelState(),
-    onSetChannel: (/** @type {'stable' | 'nightly'} */ channel) => updateCenter.setChannel(channel),
-  };
 }
 
 /**
@@ -685,55 +664,21 @@ async function runAppReady({
   watchSystemTheme();
   await yieldTurn();
 
-  // In-app update indicator backend (upstream dshDesktop.updates): the Web
-  // chip reads status() and open() joins the shell-owned check→confirm→
-  // install flow — identical gates to the launcher ask.
   const { createUpdatesState } = require('./updates-state');
+  const { channelWiringFor, wireUpdatesCenter } = require('./app-ready-updates');
   const updatesState = createUpdatesState({
     onOpen: openDesktopUpdate,
     ...channelWiringFor(state.updateCenter),
   });
-  if (state.updateCenter) {
-    state.updateCenter.subscribeChannel((/** @type {any} */ nextChannelState) => {
-      updatesState.presentChannel(nextChannelState);
-      updatesState.broadcastChannel(harnessWebContentsList());
-    });
-    let lastPhase = '';
-    const { registerUpdateCenterIpc } = require('./update-center/ipc');
-    const { ipcSenderRole } = require('./ipc-authorization');
-    registerUpdateCenterIpc({
-      ipcMain,
-      center: state.updateCenter,
-      centerWindow: updateCenterWindow,
-      releaseNotes: require('../shared/release-notes'),
-      authorize: (/** @type {any} */ event) => ipcSenderRole(event),
-      parentFor: (/** @type {any} */ role) => (role === 'launcher' ? getLauncherWindow() : getMainWindow()) || getLauncherWindow(),
-      surfaces: () => [getLauncherWindow()?.webContents, getHarnessWebContents(getMainWindow())],
-      onPresentation: (/** @type {any} */ presentation) => {
-        updatesState.present(presentation);
-        const wc = getHarnessWebContents(getMainWindow());
-        if (wc) updatesState.broadcast([wc]);
-        const phase = state.updateCenter.snapshot().phase;
-        if (phase !== lastPhase) {
-          refreshTrayMenu();
-          // A finished background download is announced once; an open
-          // update center already shows it.
-          const anchor = getMainWindow() || getLauncherWindow();
-          if (phase === 'ready' && lastPhase && !updateCenterWindow.webContents && anchor && !anchor.isDestroyed()) {
-            updateReadyAttention.ready(String(presentation.version || 'update'), anchor, null, () => openUpdateCenter());
-          }
-          lastPhase = phase;
-        }
-      },
-    });
-    state.updateCenter.start();
-  } else {
-    setUpdateStateSink((/** @type {any} */ updateState) => {
-      updatesState.publish(updateState);
-      const wc = getHarnessWebContents(getMainWindow());
-      if (wc) updatesState.broadcast([wc]);
-    });
-  }
+  wireUpdatesCenter({
+    ipcMain,
+    updatesState,
+    updateCenter: state.updateCenter,
+    updateCenterWindow,
+    updateReadyAttention,
+    openUpdateCenter,
+    refreshTrayMenu,
+  });
   await yieldTurn();
 
   // Sidebar browser guests (upstream webview model): lease-checked
