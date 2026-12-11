@@ -16,7 +16,7 @@ const fallbackAppliedCalls = new Map();
  * @param {unknown} value
  * @returns {value is Record<string, any>}
  */
-export function isPlainRecord(value) {
+function isPlainRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
@@ -45,7 +45,7 @@ export function stripWhaleUiStateTags(input) {
  * @param {unknown} patch
  * @returns {patch is Record<string, any>}
  */
-export function isValidWhaleUiStatePatch(patch) {
+function isValidWhaleUiStatePatch(patch) {
   if (!isPlainRecord(patch)) return false;
   const keys = Object.keys(patch);
   if (keys.length === 0 || keys.length > MAX_STATE_PATCH_KEYS) return false;
@@ -58,7 +58,7 @@ export function isValidWhaleUiStatePatch(patch) {
  * @param {Record<string, any>} patch
  * @returns {Record<string, any>}
  */
-export function mergeWhaleUiStatePatch(current, patch) {
+function mergeWhaleUiStatePatch(current, patch) {
   const base = isPlainRecord(current) ? current : {};
   const existingValues = base.format === 'whale-ui-state' && isPlainRecord(base.values)
     ? base.values
@@ -148,7 +148,7 @@ function safeDecodeSegment(segment) {
  * @param {string} targetId
  * @returns {{ kind: 'latest' | 'candidates' | 'cross-session' | 'invalid', candidates: string[] }}
  */
-export function resolveSessionTargetCandidates(sessionId, targetId) {
+function resolveSessionTargetCandidates(sessionId, targetId) {
   const owner = typeof sessionId === 'string' ? sessionId.trim() : '';
   const target = normalizeTargetId(targetId);
   if (!owner || !target) return { kind: 'invalid', candidates: [] };
@@ -261,7 +261,7 @@ function saveAppliedPatchEntries(entries) {
  * @param {string} callKey
  * @returns {{ key: string, targetId: string } | null}
  */
-export function getAppliedWhaleUiPatchCall(callKey) {
+function getAppliedWhaleUiPatchCall(callKey) {
   if (!callKey) return null;
   const entries = loadAppliedPatchEntries();
   return entries.find((item) => item.key === callKey) || null;
@@ -272,7 +272,7 @@ export function getAppliedWhaleUiPatchCall(callKey) {
  * @param {string} callKey
  * @param {string} targetId
  */
-export function recordAppliedWhaleUiPatchCall(callKey, targetId) {
+function recordAppliedWhaleUiPatchCall(callKey, targetId) {
   if (!callKey || !targetId) return;
   const entries = loadAppliedPatchEntries().filter((item) => item.key !== callKey);
   entries.push({ key: callKey, targetId });
