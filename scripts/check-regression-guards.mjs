@@ -249,12 +249,13 @@ function verifyVendorForks(root, mod, violations) {
   try {
     const { readPin } = loadUpstreamPinModule(root);
     const pin = readPin(root);
-    const result = mod.assertDesktopForks(vendorRoot, pin.npm);
+    const npmVersion = pin.npm.trim();
+    const result = mod.assertDesktopForks(vendorRoot, npmVersion);
     return {
       desktopPackages: typeof result?.desktopPackages === 'number' ? result.desktopPackages : mod.DESKTOP_PACKAGES.length,
       compositionRows: typeof result?.compositionRows === 'number' ? result.compositionRows : mod.COMPOSITION_ROWS.length,
       forkMarkers: typeof result?.forkMarkers === 'number' ? result.forkMarkers : mod.FORK_FILE_MARKERS.length,
-      npmVersion: pin.npm,
+      npmVersion,
     };
   } catch (error) {
     fail(violations, 'src/shared/harness-desktop-forks.js', error instanceof Error ? error.message : String(error));
