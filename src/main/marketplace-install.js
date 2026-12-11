@@ -21,12 +21,8 @@ const {
   isValidAllowBuild,
   normalizeAllowBuilds,
 } = require('../host/install-dsh-plugin-client');
-const {
-  GITHUB_PATH_SPEC,
-  parseGithubSpec,
-  githubIdentity,
-  isAllowedMarketplaceSpec,
-} = require('./marketplace-spec');
+const { GITHUB_PATH_SPEC, parseGithubSpec, githubIdentity, isAllowedMarketplaceSpec } = require('./marketplace-spec');
+const { prepareLocalSideload, findInvalidDesktopManifest } = require('./marketplace-sideload');
 const {
   resolveMarketplaceUpdate,
   marketplaceUpdateTarget,
@@ -536,6 +532,8 @@ function validateAddedPlugins(added, before, beforeModules) {
       failure: loadableInstallFailure(added, `插件包 ${unidentifiable} 缺少 name 或 version 声明`),
     };
   }
+  const manifestError = findInvalidDesktopManifest(names, packageInstallDir);
+  if (manifestError) return { names: [], failure: loadableInstallFailure(added, manifestError) };
   return { names, failure: null };
 }
 
@@ -720,22 +718,28 @@ async function addPluginSpec(spec, options) {
   return failedInstall(withGitAllowBuilds(result, pinned), pinned);
 }
 
+/** @param {string} spec @param {Record<string, any>} [options] */
 async function installPlugin(spec, options = {}) {
   const name = String(spec || '').trim();
-  if (!name) {
-    return { ok: false, error: '缺少安装规格' };
-  }
+  if (!name) return { ok: false, error: '缺少安装规格' };
   return withPluginLock(async () => {
-    if (!isValidGithubSpec(name)) {
-      return { ok: false, error: '仅支持 github:owner/repo[#ref] 安装规格' };
+    if (name.startsWith('link:')) {
+      const p = prepareLocalSideload(name, options);
+      if (!p.ok) return { ok: false, error: p.error };
+      const { added, failure } = await addAndValidate(p.spec, options);
+      return failure || { ...added, pluginId: p.packageName, packageName: p.packageName, isLocalDev: true, localPath: p.dir };
     }
-    if (isDroppedInstallSpec(name)) {
-      return { ok: false, error: '该插件已退役，不再提供安装' };
-    }
+    if (!isValidGithubSpec(name)) return { ok: false, error: '仅支持 github:owner/repo[#ref] 安装规格' };
+    if (isDroppedInstallSpec(name)) return { ok: false, error: '该插件已退役，不再提供安装' };
     const { added, failure } = await addAndValidate(name, options);
     return failure || added;
   }, options);
 }
+/** @param {string} dirPath @param {Record<string, any>} [options] */
+const sideloadLocalPlugin = async (dirPath, options = {}) => {
+  const p = prepareLocalSideload(dirPath, options);
+  return p.ok ? installPlugin(p.spec, options) : { ok: false, error: p.error };
+};
 
 /** Launcher-import registry spec: `name@1.2.3` / `name@^1.2.3` / `name@~1.2.3`. */
 const IMPORT_REGISTRY_VERSION = /^[\^~]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -939,6 +943,7 @@ async function updateMarketplacePlugins(ids, options = {}) {
 module.exports = {
   listInstalledPlugins,
   installPlugin,
+  sideloadLocalPlugin,
   installImportPlugin,
   parseImportRegistrySpec,
   isDroppedInstallSpec,

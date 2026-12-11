@@ -508,3 +508,49 @@ test('ForwardManager.attach does not treat null/empty machineId as wildcard for 
   assert.deepEqual(started, [owned.id, unowned.id])
   manager.detach()
 })
+
+test('ForwardManager ephemeral forwards bind OS port, reuse per session/target, never persist, and tear down on session/detach', async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'dsh-ephemeral-fw-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'forwards.json')
+  const client = new FakeClient()
+  const manager = new ForwardManager(fakePool(client), { file })
+
+  const first = await manager.startEphemeral({ targetHost: '127.0.0.1', targetPort: 5173, sessionId: 'sess-1' })
+  assert.equal(first.ok, true)
+  assert.equal(first.reused, false)
+  assert.ok(first.listenPort > 0)
+  assert.equal(first.targetPort, 5173)
+  assert.equal(first.sessionId, 'sess-1')
+
+  // Must not persist to forwards.json or appear in persisted list()
+  assert.deepEqual(manager.list(), [])
+  assert.throws(() => readFileSync(file, 'utf8'), /ENOENT/)
+
+  // Same session + target reuses existing tunnel
+  const reused = await manager.startEphemeral({ targetHost: '127.0.0.1', targetPort: 5173, sessionId: 'sess-1' })
+  assert.equal(reused.ok, true)
+  assert.equal(reused.reused, true)
+  assert.equal(reused.id, first.id)
+  assert.equal(reused.listenPort, first.listenPort)
+
+  // Different session opens a distinct tunnel
+  const second = await manager.startEphemeral({ targetHost: '127.0.0.1', targetPort: 5173, sessionId: 'sess-2' })
+  assert.equal(second.ok, true)
+  assert.equal(second.reused, false)
+  assert.notEqual(second.id, first.id)
+  assert.notEqual(second.listenPort, first.listenPort)
+
+  assert.equal(manager.listEphemeral().length, 2)
+  assert.equal(manager.listEphemeral('sess-1').length, 1)
+
+  // Session-scoped teardown only stops sess-1
+  assert.equal(manager.stopEphemeralsForSession('sess-1'), 1)
+  assert.equal(manager.listEphemeral().length, 1)
+  assert.equal(manager.listEphemeral()[0].id, second.id)
+
+  // detach() tears down all remaining ephemeral tunnels
+  manager.detach()
+  assert.equal(manager.listEphemeral().length, 0)
+})
+

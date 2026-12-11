@@ -10,7 +10,9 @@ const {
   DESKTOP_PACKAGES,
   COMPOSITION_ROWS,
   FORK_FILE_MARKERS,
+  NON_BEHAVIORAL_UPSTREAM_DIFFS,
   assertDesktopForks,
+  assertUpstreamDiffCoverage,
 } = require('./harness-desktop-forks');
 const { WAVE1_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave1');
 const { WAVE2_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave2');
@@ -31,9 +33,13 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
   const deps = {};
   const clientRefs = [];
   for (const pkg of DESKTOP_PACKAGES) {
-    writeFile(root, `${pkg.dir}/package.json`, `${JSON.stringify({ name: pkg.name, version: npmVersion }, null, 2)}\n`);
+    const manifest = { name: pkg.name, version: pkg.version ?? npmVersion };
+    if (pkg.dir === 'packages/client/ui-codex-sidebar') {
+      manifest.dsh = { client: { platform: 'web' } };
+    }
+    writeFile(root, `${pkg.dir}/package.json`, `${JSON.stringify(manifest, null, 2)}\n`);
     deps[pkg.name] = 'workspace:^';
-    if (pkg.dir.startsWith('packages/client/')) {
+    if (!pkg.skipTsconfig && pkg.dir.startsWith('packages/client/')) {
       clientRefs.push(`    { "path": "./${pkg.dir}" }`);
     }
   }
@@ -138,6 +144,7 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
       'packages/client/ui-sidebar/src/client/index.ts': "selectTab\n'sidebar.sections.before'\n'sidebar.sections.after'\n",
       'packages/client/ui-primitives/src/index.ts': "export { SettingsSelect } from './SettingsSelect.tsx'\nexport { ReviewDiff } from './ReviewDiff.tsx'\nexport { ResizeSeparator } from './ResizeSeparator.tsx'\n",
       'packages/client/ui-primitives/src/ResizeSeparator.tsx': 'export function ResizeSeparator() { return <div role="separator" aria-valuenow={0} /> }\n',
+      'packages/client/ui-primitives/src/ResizeSeparator.module.css': '.separator:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color); }\n',
       'packages/client/ui-primitives/src/SettingsSelect.tsx': 'material="translucent"\n',
       'packages/client/ui-primitives/src/Input.tsx': "variant?: 'default' | 'form'\n",
       'packages/client/ui-primitives/src/Button.tsx': "shape?: 'rounded' | 'pill'\n",
@@ -437,7 +444,6 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
       'packages/client/ui-theme/src/client/styles.ts': 'skins.css\nmaterial.css\n',
       'packages/client/ui-theme/src/styles/base.css': '--dsh-bubble-radius\n--dsh-workspace-radius\n--ds-ease-spring-snappy\n--ds-ease-spring-smooth\n--ds-ease-silk-exit\n--ds-ease-micro-press\n',
       'packages/client/ui-theme/src/styles/skins.css': "data-dsh-skin='codex'\ndata-dsh-skin='claude'\n--dsh-windows-sidebar-width\ndata-dsh-hero-headline\ndata-dsh-message-bubble\ndata-dsh-sidebar-brand-identity\ndata-dsh-mascot\n",
-      'packages/client/ui-codex-sidebar/package.json': 'dsh-plugin-codex-ui\nplatform\n',
       'packages/client/ui-codex-sidebar/lib/client.js': "data-dsh-skin\nreturn 'Wisle'\ninstallNow\n",
       'packages/client/ui-codex-sidebar/VENDORED.md': 'ice-ai-lab/dsh-plugin-codex-ui\nMIT\n',
       'packages/client/ui-theme/tests/theme-family.client.spec.ts': "'codex'\n'claude'\nskin\n",
@@ -719,4 +725,127 @@ test('assertDesktopForks catches regressions in Settings UI overhaul markers', (
   const inputCssPath = path.join(inputRoot, ...'packages/client/ui-conversation/src/client/skeleton/InputBar.module.css'.split('/'));
   fs.appendFileSync(inputCssPath, '\n.dock[data-composer-footer]:empty { display: grid; }\n');
   assert.throws(() => assertDesktopForks(inputRoot, '0.1.0-rc.5'), /InputBar\.module\.css must not contain/);
+});
+
+test('assertDesktopForks throws when ui-visual-replies or ui-codex-sidebar is removed from cordis or manifests', (t) => {
+  const dropVisualManifest = makeFixture(t);
+  fs.rmSync(path.join(dropVisualManifest, 'packages/client/ui-visual-replies/package.json'));
+  assert.throws(() => assertDesktopForks(dropVisualManifest, '0.1.0-rc.5'), /missing desktop packages.*ui-visual-replies/);
+
+  const dropCodexManifest = makeFixture(t);
+  fs.rmSync(path.join(dropCodexManifest, 'packages/client/ui-codex-sidebar/package.json'));
+  assert.throws(() => assertDesktopForks(dropCodexManifest, '0.1.0-rc.5'), /missing desktop packages.*ui-codex-sidebar/);
+
+  const dropVisualCordis = makeFixture(t);
+  const visualCordisPath = path.join(dropVisualCordis, 'packages/bundle/web-app/cordis.patch.yml');
+  fs.writeFileSync(
+    visualCordisPath,
+    fs.readFileSync(visualCordisPath, 'utf8').replace(/\s*- id: visual-replies\n\s*name: '@deepseek-ai\/dsh-client-ui-visual-replies'/, ''),
+  );
+  assert.throws(() => assertDesktopForks(dropVisualCordis, '0.1.0-rc.5'), /missing composition id visual-replies/);
+
+  const dropCodexCordis = makeFixture(t);
+  const codexCordisPath = path.join(dropCodexCordis, 'packages/bundle/web-app/cordis.patch.yml');
+  fs.writeFileSync(
+    codexCordisPath,
+    fs.readFileSync(codexCordisPath, 'utf8').replace(/\s*- id: ui-codex-sidebar\n\s*name: 'dsh-plugin-codex-ui'/, ''),
+  );
+  assert.throws(() => assertDesktopForks(dropCodexCordis, '0.1.0-rc.5'), /missing composition id ui-codex-sidebar/);
+});
+
+test('assertUpstreamDiffCoverage enforces marker or waiver coverage and skips shallow clones gracefully', (t) => {
+  const { spawnSync } = require('node:child_process');
+  const git = (cwd, args) => spawnSync('git', args, { cwd, encoding: 'utf8', shell: false });
+
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'diff-cov-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  git(repo, ['init', '-b', 'main']);
+  git(repo, ['config', 'user.email', 'test@example.com']);
+  git(repo, ['config', 'user.name', 'test']);
+  writeFile(repo, 'vendor/harness-upstream.json', '{"repo":"x","ref":"v1","sha":"0000000000000000000000000000000000000000","npm":"1.0.0"}\n');
+  writeFile(repo, 'vendor/deepseek-harness/packages/client/a/src/index.ts', 'export const a = 1;\n');
+  writeFile(repo, 'vendor/deepseek-harness/packages/client/a/tests/index.spec.ts', 'test();\n');
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-m', 'baseline']);
+
+  // Clean repo passes
+  const cleanRes = assertUpstreamDiffCoverage(repo, {
+    desktopPackages: [],
+    forkMarkers: [],
+    nonBehavioralDiffs: [],
+  });
+  assert.equal(cleanRes.skipped, false);
+  assert.equal(cleanRes.checked, 0);
+
+  // Modifying a test file alone passes
+  writeFile(repo, 'vendor/deepseek-harness/packages/client/a/tests/index.spec.ts', 'test(2);\n');
+  const testOnlyRes = assertUpstreamDiffCoverage(repo, {
+    desktopPackages: [],
+    forkMarkers: [],
+    nonBehavioralDiffs: [],
+  });
+  assert.equal(testOnlyRes.skipped, false);
+
+  // Modifying an unguarded upstream source file fails with exact path
+  writeFile(repo, 'vendor/deepseek-harness/packages/client/a/src/index.ts', 'export const a = 2;\n');
+  assert.throws(
+    () => assertUpstreamDiffCoverage(repo, {
+      desktopPackages: [],
+      forkMarkers: [],
+      nonBehavioralDiffs: [],
+    }),
+    /packages\/client\/a\/src\/index\.ts/,
+  );
+
+  // Adding a fork marker covers it
+  const coveredRes = assertUpstreamDiffCoverage(repo, {
+    desktopPackages: [],
+    forkMarkers: [{ file: 'packages/client/a/src/index.ts', includes: ['a = 2'] }],
+    nonBehavioralDiffs: [],
+  });
+  assert.equal(coveredRes.skipped, false);
+
+  // Adding a waiver with a reason covers it; empty reason throws
+  const waivedRes = assertUpstreamDiffCoverage(repo, {
+    desktopPackages: [],
+    forkMarkers: [],
+    nonBehavioralDiffs: [{ file: 'packages/client/a/src/index.ts', reason: 'Non-behavioral formatting tweak.' }],
+  });
+  assert.equal(waivedRes.skipped, false);
+
+  assert.throws(
+    () => assertUpstreamDiffCoverage(repo, {
+      desktopPackages: [],
+      forkMarkers: [],
+      nonBehavioralDiffs: [{ file: 'packages/client/a/src/index.ts', reason: '   ' }],
+    }),
+    /missing a non-empty reason/,
+  );
+
+  // Shallow clone with no parent on baseline commit skips gracefully
+  const shallowRes = assertUpstreamDiffCoverage(repo, {
+    desktopPackages: [],
+    forkMarkers: [],
+    nonBehavioralDiffs: [],
+    git: (_cwd, args) => {
+      if (args[0] === 'rev-parse' && args[1] === '--is-inside-work-tree') return { status: 0, stdout: 'true\n', stderr: '' };
+      if (args[0] === 'log') return { status: 0, stdout: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n', stderr: '' };
+      if (args[0] === 'rev-parse' && args[1] === '--is-shallow-repository') return { status: 0, stdout: 'true\n', stderr: '' };
+      if (args[0] === 'rev-parse' && args[1] === '--verify') return { status: 128, stdout: '', stderr: 'unknown revision' };
+      return { status: 0, stdout: '', stderr: '' };
+    },
+  });
+  assert.equal(shallowRes.skipped, true);
+  assert.match(shallowRes.reason, /shallow clone/);
+
+  // Real repository passes cleanly (or skips gracefully in shallow CI clones)
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const isShallow = git(repoRoot, ['rev-parse', '--is-shallow-repository']).stdout.trim() === 'true';
+  const realRes = assertUpstreamDiffCoverage(repoRoot);
+  if (isShallow && realRes.skipped) {
+    assert.match(realRes.reason || '', /shallow clone|no git history/);
+  } else {
+    assert.equal(realRes.skipped, false);
+  }
+  assert.ok(NON_BEHAVIORAL_UPSTREAM_DIFFS.length > 0);
 });

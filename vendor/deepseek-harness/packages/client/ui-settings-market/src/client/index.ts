@@ -3,20 +3,31 @@
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { desktopShell, hasMarketApi } from './desktop-shell.ts'
 import { MarketSection, type MarketSectionInjected } from './MarketSection.tsx'
+import {
+  PluginDetailActions,
+  PluginDetailBadges,
+  PluginDetailSection,
+  type PluginDesktopDetailInjected,
+} from './PluginDesktopDetail.tsx'
 import { en, zh, type MarketLocaleKey } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 
 export type { MarketSectionInjected, MarketSectionProps } from './MarketSection.tsx'
+export type { PluginDesktopDetailInjected } from './PluginDesktopDetail.tsx'
+export { PluginDetailActions, PluginDetailBadges, PluginDetailSection } from './PluginDesktopDetail.tsx'
 export type { MarketLocaleKey } from './locales.ts'
 export type {
+  DesktopCompatibilityStatus,
   InstalledPlugin,
   MarketCatalog,
   MarketCategory,
   MarketItem,
   MarketplaceUpdateStatus,
   MarketplaceUpdatesPayload,
+  PluginCapabilityInfo,
   PluginOpResult,
   PluginProgress,
 } from './desktop-shell.ts'
@@ -65,6 +76,27 @@ export function apply(ctx: Context): void {
     update: (id, options) => shell.updateMarketplacePlugin(id, options),
     uninstall: name => shell.uninstallPlugin(name),
     onProgress: listener => shell.onPluginProgress(listener),
+    ...(shell.reloadHarness ? { reloadHarness: () => shell.reloadHarness!() } : {}),
+    ...(shell.reloadPlugin ? { reloadPlugin: (pluginId: string) => shell.reloadPlugin!(pluginId) } : {}),
+    ...(shell.pickLocalPluginDir ? { pickLocalPluginDir: () => shell.pickLocalPluginDir!() } : {}),
+    ...(shell.sideloadLocalPlugin ? { sideloadLocalPlugin: (dirPath: string, options?: { grantedCapabilities?: string[] }) => shell.sideloadLocalPlugin!(dirPath, options) } : {}),
+    ...(shell.getConfig ? { getDeveloperMode: async () => Boolean((await shell.getConfig!())?.developerMode) } : {}),
+    ...(shell.saveConfig ? { setDeveloperMode: (enabled: boolean) => shell.saveConfig!({ developerMode: enabled }) } : {}),
+    ...(typeof shell.inspectWorkspaceBundle === 'function'
+      ? { inspectWorkspaceBundle: options => shell.inspectWorkspaceBundle!(options) }
+      : {}),
+    ...(typeof shell.applyWorkspaceBundle === 'function'
+      ? { applyWorkspaceBundle: options => shell.applyWorkspaceBundle!(options) }
+      : {}),
+    ...(typeof shell.exportWorkspaceBundle === 'function'
+      ? { exportWorkspaceBundle: options => shell.exportWorkspaceBundle!(options) }
+      : {}),
+    ...(typeof shell.scanIdeImport === 'function'
+      ? { scanIdeImport: options => shell.scanIdeImport!(options) }
+      : {}),
+    ...(typeof shell.applyIdeImport === 'function'
+      ? { applyIdeImport: options => shell.applyIdeImport!(options) }
+      : {}),
   })
 
   ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -75,4 +107,37 @@ export function apply(ctx: Context): void {
     locale: NS,
     inject: injected,
   }, MarketSection))
+
+  if (shell.getPluginCapabilities && shell.setPluginCapability && shell.reloadPlugin && shell.reloadHarness) {
+    const detailInjected = (): PluginDesktopDetailInjected => ({
+      getPluginCapabilities: pluginId => shell.getPluginCapabilities!(pluginId),
+      setPluginCapability: (pluginId, capability, granted) => shell.setPluginCapability!(pluginId, capability, granted),
+      reloadPlugin: pluginId => shell.reloadPlugin!(pluginId),
+      reloadHarness: () => shell.reloadHarness!(),
+    })
+
+    ctx.slots.inject('plugins.detail.actions', () => ctx.slots.register({
+      name: 'plugins.detail.actions',
+      id: 'market.desktop-reload',
+      order: 10,
+      locale: NS,
+      inject: detailInjected,
+    }, PluginDetailActions))
+
+    ctx.slots.inject('plugins.detail.badge', () => ctx.slots.register({
+      name: 'plugins.detail.badge',
+      id: 'market.desktop-badges',
+      order: 10,
+      locale: NS,
+      inject: detailInjected,
+    }, PluginDetailBadges))
+
+    ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
+      name: 'plugins.detail.section',
+      id: 'market.desktop-capabilities',
+      order: 20,
+      locale: NS,
+      inject: detailInjected,
+    }, PluginDetailSection))
+  }
 }

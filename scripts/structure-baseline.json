@@ -171,9 +171,6 @@
       "repairFlattenedVersionIsolation": 52,
       "repairFlattenedVersionIsolation/ensureDependencies": 28
     },
-    "scripts/c-acceptance/ui-audit.mjs": {
-      "auditDom/80cde43e286a975d": 28
-    },
     "scripts/check-release-assets.mjs": {
       "validateReleaseAssets": 41
     },
@@ -228,9 +225,6 @@
     },
     "scripts/release-download.mjs": {
       "downloadArtifact": 36
-    },
-    "scripts/run-cdp-remote-settings-smoke.mjs": {
-      "main": 26
     },
     "scripts/runtime-instance-graph.js": {
       "assembleRuntimeInstances": 23
@@ -511,12 +505,6 @@
       "handleGitRpc": 21,
       "handleHostRpc": 116
     },
-    "tools/mobile-web-qa/run-live.mjs": {
-      "cleanupCreated": 23
-    },
-    "tools/remote-web-qa/run-ops.mjs": {
-      "main": 88
-    },
     "vendor/dsh-deepseek-tools/lib/api.js": {
       "wavChunks": 29
     },
@@ -584,7 +572,6 @@
     "src/main/wallpaper-catalog.js": 816,
     "src/main/window.js": 964,
     "tools/mobile-web-qa/fake-daemon-client.mjs": 1365,
-    "tools/mobile-web-qa/run-live.mjs": 1069,
     "vendor/dsh-project/lib/service.js": 980,
     "vendor/dsh-remote/lib/index.js": 2377,
     "vendor/dsh-whale/lib/index.js": 928

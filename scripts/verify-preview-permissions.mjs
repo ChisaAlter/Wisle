@@ -29,9 +29,8 @@ const { app, BrowserWindow, session } = isElectron
   ? electronModule
   : { app: null, BrowserWindow: null, session: null };
 const {
-  ALLOWED_PREVIEW_PERMISSIONS,
-  createPreviewSessionCache,
-  isPreviewPermissionAllowed,
+  ALLOWED_PREVIEW_PERMISSIONS, configurePreviewSession,
+  createPreviewSessionCache, isPreviewPermissionAllowed,
 } = require('../src/main/preview-session.js');
 
 const POSITIVE_CONTROL = process.argv.includes('--positive-control');
@@ -451,7 +450,7 @@ async function run(profile) {
     const capture = instrumentPreviewSession(previewSession);
     // Re-run the production configuration on the captured setters: this session
     // is the one the cache returns, so `webContents.session === ses` still holds.
-    require('../src/main/preview-session.js').configurePreviewSession(previewSession);
+    configurePreviewSession(previewSession);
 
     const topUrl = `http://127.0.0.1:${main.port}/main.html`;
     guestWindow = new BrowserWindow({
