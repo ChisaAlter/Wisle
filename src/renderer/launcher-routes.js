@@ -130,7 +130,7 @@ function renderRouteControls(status) {
   };
   const railRoute = $('rail-route');
   if (railRoute) {
-    railRoute.textContent = routeLabel(routes, current, { strict: true }) || '未选择';
+    railRoute.textContent = routeLabel(routes, current, { strict: true }) || lt('launcher.route.unselected', '未选择');
   }
   const railPop = $('rail-route-pop');
   if (railPop) {
@@ -157,7 +157,7 @@ function renderRouteControls(status) {
       h('span', { class: 'lc-title' },
         h('span', { class: 'lc-radio', 'aria-hidden': 'true' }),
         route.label,
-        route.verified ? null : [' ', h('span', { class: 'badge warn' }, '未启用')]),
+        route.verified ? null : [' ', h('span', { class: 'badge warn' }, lt('launcher.route.disabled', '未启用'))]),
       h('span', { class: 'lc-desc' }, route.detail || ''))));
     picker.querySelectorAll('[data-route-pick]').forEach((button) => {
       button.addEventListener('click', () => pickRoute(button.dataset.routePick, current));
@@ -197,13 +197,13 @@ function renderRouteControls(status) {
       disabled: route.verified ? undefined : true,
       'aria-checked': route.id === current ? 'true' : 'false',
       tabindex: route.id === current ? '0' : '-1',
-      title: `${route.detail || ''}${route.verified ? '' : '（待验证）'}`,
+      title: `${route.detail || ''}${route.verified ? '' : lt('launcher.route.unverified', '（待验证）')}`,
     }, route.label)));
     if (segNote) {
       const disabled = routes.filter((route) => !route.verified);
       segNote.hidden = disabled.length === 0;
       segNote.textContent = disabled.length
-        ? disabled.map((route) => `${route.label}：待验证，暂不可用`).join('；')
+        ? disabled.map((route) => lt('launcher.route.unverifiedNote', '{label}：待验证，暂不可用', { label: route.label })).join('；')
         : '';
     }
     seg.querySelectorAll('[data-route]').forEach((button) => {
@@ -278,8 +278,8 @@ function renderRouteOptions(pop, routes, routeId, onPick) {
     h('span', { class: 'route-opt-body' },
       h('span', { class: 'route-opt-title' },
         route.label || route.id,
-        route.verified ? null : [' ', h('span', { class: 'badge warn' }, '未启用')]),
-      h('span', { class: 'route-opt-desc' }, `${route.detail || ''}${route.verified ? '' : '（待验证，暂不可用）'}`)))));
+        route.verified ? null : [' ', h('span', { class: 'badge warn' }, lt('launcher.route.disabled', '未启用'))]),
+      h('span', { class: 'route-opt-desc' }, `${route.detail || ''}${route.verified ? '' : lt('launcher.route.unverifiedDesc', '（待验证，暂不可用）')}`)))));
   pop.querySelectorAll('[data-route-opt]').forEach((button) => {
     button.addEventListener('click', () => { void onPick(button.dataset.routeOpt); });
   });

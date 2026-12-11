@@ -72,7 +72,7 @@
 .whale-button { --button-color: var(--whale-button); display: inline-flex; flex: 0 0 auto; align-self: flex-start; justify-content: center; align-items: center; gap: 4px; height: auto; min-height: max(36px, calc(1rem * 22 / 14 + 14px)); max-width: 100%; padding: 0 16px; border: 1px solid transparent; border-radius: 18px; font: 500 1rem/calc(1rem * 22 / 14) var(--whale-font); cursor: pointer; background: var(--button-color); color: var(--whale-on-button); text-decoration: none; white-space: nowrap; }
 .whale-button[data-color=danger] { --button-color: var(--whale-danger-solid); }
 .whale-button[data-color=success] { --button-color: var(--whale-ok-solid); }
-.whale-button[data-variant=outline] { background: transparent; color: var(--whale-fg); border-color: var(--whale-border); }
+.whale-button[data-variant=outline] { background: transparent; color: var(--whale-fg); border-color: var(--whale-border-control); }
 .whale-button[data-variant=soft] { background: var(--whale-hover); color: var(--whale-fg); }
 .whale-button[data-variant=ghost] { background: transparent; color: var(--whale-fg-muted); }
 .whale-button[data-size=sm] { height: auto; min-height: max(28px, calc(1rem * 18 / 14 + 10px)); padding-inline: 12px; font-size: calc(1rem * 12 / 14); line-height: calc(1rem * 18 / 14); border-radius: 14px; }
@@ -88,7 +88,7 @@
 .whale-pressable[data-selected=true] { border-color: var(--whale-accent); background: var(--whale-active); }
 .whale-pressable[aria-disabled=true] { opacity: .4; cursor: not-allowed; }
 .whale-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.whale-input { box-sizing: border-box; width: 100%; min-width: 0; height: max(36px, calc(1rem * 22 / 14 + 14px)); padding: 6px 12px; background: transparent; color: var(--whale-fg); border: 1px solid var(--whale-border); border-radius: 8px; font: 400 1rem/calc(1rem * 22 / 14) var(--whale-font); }
+.whale-input { box-sizing: border-box; width: 100%; min-width: 0; height: max(36px, calc(1rem * 22 / 14 + 14px)); padding: 6px 12px; background: transparent; color: var(--whale-fg); border: 1px solid var(--whale-border-control); border-radius: 8px; font: 400 1rem/calc(1rem * 22 / 14) var(--whale-font); }
 .whale-input::placeholder { color: var(--whale-faint-text); opacity: 1; }
 .whale-input:disabled { opacity: .4; }
 .whale-input[type=date] { color-scheme: inherit; }
@@ -104,7 +104,7 @@ textarea.whale-input { height: auto; min-height: 80px; resize: vertical; padding
 .whale-slider-marks > span[data-edge=max] { transform: translateX(-100%); }
 .whale-check { display: inline-flex; gap: 8px; align-items: flex-start; font-size: 1rem; line-height: calc(1rem * 22 / 14); cursor: pointer; }
 .whale-check input { margin: 3px 0 0; width: 16px; height: 16px; accent-color: var(--whale-accent); flex-shrink: 0; }
-.whale-segments { display: inline-flex; align-self: flex-start; border-radius: 8px; padding: 0; background: transparent; border: 1px solid var(--whale-border); max-width: 100%; overflow-x: auto; }
+.whale-segments { display: inline-flex; align-self: flex-start; border-radius: 8px; padding: 0; background: transparent; border: 1px solid var(--whale-border-control); max-width: 100%; overflow-x: auto; }
 .whale-segments[data-block=true] { display: flex; width: 100%; align-self: stretch; }
 .whale-segment { flex: 1; min-height: 32px; white-space: nowrap; border: 0; border-radius: 8px; padding: 4px 12px; background: transparent; color: var(--whale-fg-muted); font: 400 1rem/calc(1rem * 22 / 14) var(--whale-font); cursor: pointer; }
 .whale-segment:hover { background: var(--whale-hover); }
@@ -113,10 +113,10 @@ textarea.whale-input { height: auto; min-height: 80px; resize: vertical; padding
 .whale-radio-group legend { margin-bottom: 8px; }
 .whale-radio-option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; font-size: 1rem; line-height: calc(1rem * 22 / 14); }
 .whale-radio-option input { accent-color: var(--whale-accent); margin: 4px 0 0; flex-shrink: 0; }
-.whale-radio-group[data-variant=cards] > .whale-radio-option { padding: 12px; border: 1px solid var(--whale-border); border-radius: 8px; }
+.whale-radio-group[data-variant=cards] > .whale-radio-option { padding: 12px; border: 1px solid var(--whale-border-control); border-radius: 8px; }
 .whale-radio-group[data-variant=cards] > .whale-radio-option[data-selected=true] { border-color: var(--whale-accent); background: var(--whale-active); }
 .whale-radio-group[data-variant=pills] { flex-direction: row; flex-wrap: wrap; }
-.whale-radio-group[data-variant=pills] > .whale-radio-option { padding: 4px 12px; min-height: 32px; border: 1px solid var(--whale-border); border-radius: 16px; }
+.whale-radio-group[data-variant=pills] > .whale-radio-option { padding: 4px 12px; min-height: 32px; border: 1px solid var(--whale-border-control); border-radius: 16px; }
 .whale-radio-group[data-variant=pills] > .whale-radio-option[data-selected=true] { border-color: var(--whale-accent); background: var(--whale-active); color: var(--whale-accent-text); }
 .whale-timer { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 20px; border: 1px solid var(--whale-border); border-radius: var(--whale-radius-surface); background: var(--whale-panel); }
 .whale-timer output { font-family: var(--whale-mono); font-size: calc(1rem * 32 / 14); line-height: calc(1rem * 40 / 14); font-variant-numeric: tabular-nums; }
@@ -138,7 +138,8 @@ textarea.whale-input { height: auto; min-height: 80px; resize: vertical; padding
 .whale-youtube { border: 0; border-radius: var(--whale-radius-surface); width: 100%; aspect-ratio: 16 / 9; background: var(--whale-surface); }
 .whale-chart { margin: 0; min-width: 0; }
 .whale-chart-svg { display: block; width: 100%; height: auto; max-height: 70vh; overflow: visible; font-family: var(--whale-font); }
-.whale-chart-svg :is(path,circle,rect):focus { outline: none; stroke: var(--whale-fg); stroke-width: 2px; }
+.whale-chart-svg :is(path,circle,rect):focus:not(:focus-visible) { outline: none; }
+.whale-chart-svg :is(path,circle,rect):focus-visible { outline: none; stroke: var(--whale-fg); stroke-width: 2px; }
 .whale-chart-legend { display: flex; justify-content: center; gap: 8px 12px; flex-wrap: wrap; padding: 8px 0 0; }
 .whale-chart-key { display: flex; align-items: center; gap: 4px; background: none; border: 0; color: var(--whale-fg-muted); font: calc(1rem * 12 / 14)/calc(1rem * 18 / 14) var(--whale-font); padding: 4px; cursor: pointer; }
 .whale-chart-key > span { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }

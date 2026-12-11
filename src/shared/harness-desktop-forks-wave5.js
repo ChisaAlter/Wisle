@@ -751,21 +751,23 @@ const WAVE5_FORK_FILE_MARKERS = [
   { file: 'packages/interaction/user-questions/src/index.ts', includes: ['isOwnerOnlyBlockingIntent'] },
   { file: 'packages/interaction/user-questions/src/projection.ts', includes: ['questionIntentSchema'] },
   { file: 'scripts/build.ts', includes: ['cleanStaleHostBundleChunks'] },
+  // Unified shared focus-ring tokens and :focus-visible styling in upstream-owned desktop welcome and onboarding CSS.
+  { file: 'apps/desktop/renderer/welcome.css', includes: ['--dsw-focus-ring-width: 2px;', '--dsw-focus-ring-color:', '.key-field input:focus-visible', '.actions button:focus-visible'] },
+  { file: 'packages/client/ui-settings-models/src/client/OnboardingModal.module.css', includes: ['.title:focus:not(:focus-visible)', '.title:focus-visible'] },
+  // WCAG 2.2 SC 2.5.8 shared target-size tokens and ::before hit-area expansion.
+  { file: 'packages/client/ui-theme/src/styles/base.css', includes: ['--dsw-target-size-min: 24px;', '--dsw-target-size-touch: 44px;'] },
+  { file: 'packages/client/ui-user-terminal/src/client/TerminalWorkspace.module.css', includes: ['.sessionClose::before', 'min-width: var(--dsw-target-size-min);', 'min-height: var(--dsw-target-size-min);'] },
+  { file: 'packages/client/ui-diff/src/client/DiffPanel.module.css', includes: ['min-width: var(--dsw-target-size-min);', 'min-height: var(--dsw-target-size-min);'] },
+  { file: 'packages/client/ui-primitives/src/ReviewDiff.module.css', includes: ['.lineCommentBtn::before', 'min-width: var(--dsw-target-size-min);', 'min-height: var(--dsw-target-size-min);'] },
   // Accessibility live-region and error-identification bindings (WCAG 4.1.3 & 3.3.1).
-  {
-    file: 'packages/client/ui-settings-models/src/client/ProviderEditor.tsx',
-    includes: [
-      'const credentialErrorId = `${props.provider}-credential-error`',
-      'aria-errormessage={hasCredentialError ? credentialErrorId : undefined}',
-      "role={protocolKeyMissing ? undefined : 'alert'}",
-    ],
-  },
-  {
-    file: 'packages/client/ui-primitives/src/ConnectionBanner.tsx',
-    includes: [
-      'return <div className={css.banner} role="status">{label}</div>',
-    ],
-  },
+  { file: 'packages/client/ui-settings-models/src/client/ProviderEditor.tsx', includes: ['const credentialErrorId = `${props.provider}-credential-error`', 'aria-errormessage={hasCredentialError ? credentialErrorId : undefined}', "role={protocolKeyMissing ? undefined : 'alert'}"] },
+  { file: 'packages/client/ui-primitives/src/ConnectionBanner.tsx', includes: ['return <div className={css.banner} role="status">{label}</div>'] },
+  // WAI-ARIA roving tablist and desktopTabs chrome focus restoration.
+  { file: 'packages/client/ui-workspace/src/client/SessionTabBar.tsx', includes: ['readonly focusable: boolean', 'tabIndex={focusable ? 0 : -1}', 'if (event.target !== event.currentTarget) return', 'handleTabListKeyDown', 'focusableTabId'] },
+  { file: 'packages/client/ui-workspace/src/client/SessionTabBar.module.css', includes: ['.tab:focus-within .dot', '.closeBtn:focus-visible'] },
+  { file: 'packages/client/ui-sidebar/src/client/stores.ts', includes: ['bindFocusHandlers', 'focusControl'] },
+  { file: 'packages/client/ui-sidebar/src/client/HeaderLeadingControls.tsx', includes: ['sidebarChrome.bindFocusHandlers', 'ref={searchBtnRef}', 'ref={toggleBtnRef}'] },
+  { file: 'packages/client/ui-sidebar/src/client/SidebarRoot.tsx', includes: ["sidebarChrome?.focusControl('toggle')", "sidebarChrome?.focusControl('search')"] },
 ];
 
 /**

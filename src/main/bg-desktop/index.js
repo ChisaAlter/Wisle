@@ -2,7 +2,7 @@
 
 const path = require('node:path');
 const { ipcMain } = require('electron');
-const { createRegisterIpc, unauthorizedError } = require('../ipc-register');
+const { createRegisterIpc, unauthorizedError, ipcFailure } = require('../ipc-register');
 const {
   PHASE,
   createInitialState,
@@ -159,7 +159,7 @@ function createBackgroundDesktopManager(deps = {}) {
   /** @param {{ allowTsConnections?: boolean, suppressMinimized?: boolean }} opts */
   async function runEnable(opts) {
     if (!state.supported) {
-      return { ok: false, error: state.unsupportedReason, snapshot: projectSnapshot(state) };
+      return ipcFailure('unsupported', state.unsupportedReason, { error: state.unsupportedReason, snapshot: projectSnapshot(state) });
     }
     dispatch({ type: 'PHASE', phase: PHASE.ENABLING, error: '' });
     const res = await sidecar.enable(opts);
@@ -174,21 +174,23 @@ function createBackgroundDesktopManager(deps = {}) {
       dispatch({ type: 'PHASE', phase: activeServe ? state.phase : PHASE.IDLE, error: '' });
       return { ok: true, snapshot: projectSnapshot(state) };
     }
-    const errMsg = res.data?.cancelled
+    const cancelled = Boolean(res.data?.cancelled);
+    const code = cancelled ? 'enable_cancelled' : 'enable_failed';
+    const errMsg = cancelled
       ? '已取消 UAC 管理员授权，未修改系统设置。'
       : (res.data?.error || res.error || '启用后台桌面环境失败。');
     dispatch({
       type: 'PHASE',
-      phase: res.data?.cancelled ? PHASE.IDLE : PHASE.ERROR,
-      error: res.data?.cancelled ? '' : errMsg,
+      phase: cancelled ? PHASE.IDLE : PHASE.ERROR,
+      error: cancelled ? '' : errMsg,
     });
     dispatch({
       type: 'APPEND_EVENT',
-      level: res.data?.cancelled ? 'info' : 'error',
-      code: res.data?.cancelled ? 'enable_cancelled' : 'enable_failed',
+      level: cancelled ? 'info' : 'error',
+      code,
       message: errMsg,
     });
-    return { ok: false, error: errMsg, snapshot: projectSnapshot(state) };
+    return ipcFailure(code, errMsg, { error: errMsg, snapshot: projectSnapshot(state) });
   }
 
   async function stopActiveServe() {
@@ -202,7 +204,7 @@ function createBackgroundDesktopManager(deps = {}) {
 
   async function runRestore() {
     if (!state.supported) {
-      return { ok: false, error: state.unsupportedReason, snapshot: projectSnapshot(state) };
+      return ipcFailure('unsupported', state.unsupportedReason, { error: state.unsupportedReason, snapshot: projectSnapshot(state) });
     }
     await stopActiveServe();
     const res = await sidecar.restore();
@@ -226,14 +228,15 @@ function createBackgroundDesktopManager(deps = {}) {
       code: res.data?.cancelled ? 'restore_cancelled' : 'restore_failed',
       message: errMsg,
     });
-    return { ok: false, error: errMsg, snapshot: projectSnapshot(state) };
+    const code = res.data?.cancelled ? 'restore_cancelled' : 'restore_failed';
+    return ipcFailure(code, errMsg, { error: errMsg, snapshot: projectSnapshot(state) });
   }
 
   /** @param {{ authMode: string, windowMode: string }} opts */
   async function runStart(opts) {
-    if (disposed) return { ok: false, error: '后台桌面管理器已关闭。', snapshot: projectSnapshot(state) };
+    if (disposed) return ipcFailure('disposed', '后台桌面管理器已关闭。', { error: '后台桌面管理器已关闭。', snapshot: projectSnapshot(state) });
     if (!state.supported) {
-      return { ok: false, error: state.unsupportedReason, snapshot: projectSnapshot(state) };
+      return ipcFailure('unsupported', state.unsupportedReason, { error: state.unsupportedReason, snapshot: projectSnapshot(state) });
     }
     if (!state.precheck) {
       await runPrecheck();
@@ -241,7 +244,7 @@ function createBackgroundDesktopManager(deps = {}) {
     if (state.precheck && !state.precheck.childSessionsEnabled) {
       const msg = 'Windows 子会话尚未启用，请先点击“启用后台桌面环境”。';
       dispatch({ type: 'APPEND_EVENT', level: 'warn', code: 'child_disabled', message: msg });
-      return { ok: false, error: msg, snapshot: projectSnapshot(state) };
+      return ipcFailure('child_disabled', msg, { error: msg, snapshot: projectSnapshot(state) });
     }
     await stopActiveServe();
 
@@ -286,22 +289,20 @@ function createBackgroundDesktopManager(deps = {}) {
     const cmd = validateBgDesktopCommand(payload);
     if (cmd.action === 'set_visibility') {
       if (!activeServe) {
-        return Promise.resolve({
-          ok: false,
+        return Promise.resolve(ipcFailure('not_started', '后台桌面尚未启动。', {
           error: '后台桌面尚未启动。',
           snapshot: projectSnapshot(state),
-        });
+        }));
       }
       activeServe.send({ cmd: 'set_visibility', mode: cmd.windowMode });
       return Promise.resolve({ ok: true, snapshot: projectSnapshot(state) });
     }
     if (cmd.action === 'focus') {
       if (!activeServe) {
-        return Promise.resolve({
-          ok: false,
+        return Promise.resolve(ipcFailure('not_started', '后台桌面尚未启动。', {
           error: '后台桌面尚未启动。',
           snapshot: projectSnapshot(state),
-        });
+        }));
       }
       activeServe.send({ cmd: 'focus' });
       return Promise.resolve({ ok: true, snapshot: projectSnapshot(state) });
@@ -326,7 +327,7 @@ function createBackgroundDesktopManager(deps = {}) {
           await stopActiveServe();
           return { ok: true, snapshot: projectSnapshot(state) };
         default:
-          return { ok: false, error: '未知操作', snapshot: projectSnapshot(state) };
+          return ipcFailure('unknown_action', '未知操作', { error: '未知操作', snapshot: projectSnapshot(state) });
       }
     });
   }

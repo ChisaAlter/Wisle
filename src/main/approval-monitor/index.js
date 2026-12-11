@@ -1,7 +1,7 @@
 'use strict';
 
 const { app, ipcMain, nativeImage } = require('electron');
-const { createRegisterIpc, unauthorizedError } = require('../ipc-register');
+const { createRegisterIpc, unauthorizedError, ipcFailure } = require('../ipc-register');
 const { currentTheme } = require('../chrome');
 const { getMinimalMode } = require('../render-mode');
 const {
@@ -263,7 +263,7 @@ function createApprovalMonitor(deps) {
     }
     const target = state.items.find((item) => item.eventId === eventId);
     if (!target) return { ok: true };
-    if (state.inflight.has(eventId)) return { ok: false, error: 'busy' };
+    if (state.inflight.has(eventId)) return ipcFailure('busy', 'busy', { error: 'busy' });
 
     dispatch({ type: 'SETTLE_START', eventId, action });
     try {
@@ -277,7 +277,7 @@ function createApprovalMonitor(deps) {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       dispatch({ type: 'SETTLE_FAILED', eventId, message });
-      return { ok: false, error: message };
+      return ipcFailure('settle-failed', message, { error: message });
     }
   }
 

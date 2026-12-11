@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { atomicWriteFile } = require('../shared/fs-safe');
+const { atomicWriteFile, renameWithRetry } = require('../shared/fs-safe');
 const { logicalRealpathSync } = require('./logical-realpath');
 const { spawn } = require('node:child_process');
 const { spawnTreeOptions } = require('../shared/process-tree');
@@ -595,7 +595,7 @@ async function renamePath(cwd, oldRelativePath, newRelativePath) {
     if (!verifiedOld || !verifiedNew) {
       return fail('Path is outside the workspace.', 'workspace/outside');
     }
-    await fs.promises.rename(verifiedOld, verifiedNew);
+    await renameWithRetry(verifiedOld, verifiedNew);
   } catch (error) {
     return fail(error instanceof Error ? error.message : 'Could not rename path.');
   }

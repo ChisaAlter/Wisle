@@ -88,6 +88,43 @@ test('UpdateCenterWindow guards will-navigate/will-redirect and owns() validates
   assert.equal(centerWin.owns(fakeWin.webContents, fakeWin.webContents.mainFrame), false);
 });
 
+test('UpdateCenterWindow localizes window title and appends ?locale=en|zh query param', () => {
+  const { EventEmitter } = require('node:events');
+  const path = require('node:path');
+  const { pathToFileURL } = require('node:url');
+  const { UpdateCenterWindow } = require('./ipc');
+  const pageUrl = pathToFileURL(path.join(__dirname, '..', '..', 'renderer', 'update-center.html')).href;
+
+  for (const [locale, expectedTitle] of [['en', 'Updates'], ['zh', '更新']]) {
+    let createdTitle = null;
+    let loadedUrl = '';
+    const fakeWin = Object.assign(new EventEmitter(), {
+      webContents: Object.assign(new EventEmitter(), { mainFrame: { url: pageUrl } }),
+      isDestroyed: () => false,
+      focus: () => {},
+      destroy: () => {},
+      loadURL: (url) => { loadedUrl = url; return Promise.resolve(); },
+    });
+    const centerWin = new UpdateCenterWindow({
+      overlays: {
+        create: (_parent, _preload, title) => {
+          createdTitle = title;
+          return fakeWin;
+        },
+      },
+      preload: 'preload.js',
+      page: pageUrl,
+      theme: () => ({ scheme: 'light' }),
+      locale: () => locale,
+      isMaximized: () => false,
+    });
+    centerWin.open({ isDestroyed: () => false });
+    assert.equal(createdTitle, expectedTitle);
+    const parsed = new URL(loadedUrl);
+    assert.equal(parsed.searchParams.get('locale'), locale);
+  }
+});
+
 test('planDelta surfaces fetchBlockmap HTTP errors, corrupt gzip payloads, and invalid JSON', async () => {
   const availableUpdater = {
     differentialAvailability: async () => ({ ok: true, blockmapUrl: 'https://example.test/old.blockmap' }),
@@ -150,6 +187,8 @@ test('createDesktopUpdateCenter rolls back setUpdateProxy on saveConfig failure 
     },
     '../update': {
       currentVersion: () => '0.3.16',
+      packagedChannelFromVersion: (version) => (String(version || '').includes('-') ? 'nightly' : 'stable'),
+      normalizeUpdateChannel: (channel) => (channel === 'stable' || channel === 'nightly' ? channel : ''),
       DOWNLOAD_TIMEOUT_MS: 30_000,
       readAssetChecksum: async () => 'a'.repeat(128),
       downloadFile: async () => {},
@@ -401,13 +440,17 @@ test('registerUpdateCenterIpc enforces overlay/harness/launcher roles, boot reje
     assert.throws(() => closeHandler(badOverlay), (err) => err.code === 'ERR_DSH_IPC_SENDER');
   }
 
-  // Command allowlist: valid commands forward to center.command; unknown commands reject without forwarding.
+  // Command allowlist: valid commands forward to center.command; invalid arg types and unknown commands reject without forwarding.
   const afterCheck = await commandHandler(harnessEvent, 'check');
   assert.equal(afterCheck.phase, 'available');
-  await commandHandler(launcherEvent, 'setRoute', { route: 'mirror' });
+  await commandHandler(launcherEvent, 'setRoute', 'mirror');
   await commandHandler(currentOverlayEvent, 'pause');
-  assert.deepEqual(commands, [['check', undefined], ['setRoute', { route: 'mirror' }], ['pause', undefined]]);
+  assert.deepEqual(commands, [['check', undefined], ['setRoute', 'mirror'], ['pause', undefined]]);
 
+  await assert.rejects(
+    () => commandHandler(launcherEvent, 'setRoute', { route: 'mirror' }),
+    /expected a string or boolean update-center command argument/,
+  );
   await assert.rejects(
     () => commandHandler(harnessEvent, 'bogus'),
     /unknown update command bogus/,
