@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const YAML = require('yaml');
 
 const { getDesktopDshHome, tryGetDesktopDshHome } = require('../shared/dsh-home');
-const { atomicWriteFileSync } = require('../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetrySync } = require('../shared/fs-safe');
 const { isPathInside } = require('./workspace-authority');
 const { isValidGithubSpec } = require('../host/install-dsh-plugin-client');
 const { DROPPED, OFFICIAL_TEMPLATE_BUNDLES, isDroppedPluginName } = require('./plugins');
@@ -206,7 +206,7 @@ function copySkillDirAtomic(sourceDir, destDir) {
   try {
     fs.cpSync(sourceDir, stage, { recursive: true, dereference: false });
     if (fs.existsSync(destDir)) fs.rmSync(destDir, { recursive: true, force: true });
-    fs.renameSync(stage, destDir);
+    renameWithRetrySync(stage, destDir);
   } catch (error) {
     try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* ignore */ }
     throw error;
