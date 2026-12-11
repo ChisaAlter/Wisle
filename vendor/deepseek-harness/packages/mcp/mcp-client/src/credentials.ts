@@ -2,6 +2,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
+import { registerActiveSecret, unregisterActiveSecret } from '@deepseek-ai/dsh-tools'
 import { assertTemplateSyntax, credentialRefsIn, resolveTemplateString } from './templates.ts'
 import { describeError, McpLocalError, redactSecrets } from './diagnostic.ts'
 import type { Config } from './index.ts'
@@ -26,12 +27,19 @@ export function templatedFields(config: Config): Array<[value: string, field: st
   ]
 }
 
+let nextBindingInstanceId = 0
+
 /** Resolves raw configuration through the current credential provider and redacts every secret the instance sent. */
 export class McpTemplateBinding<T extends Config = Config> {
   /** Enabled credential references from raw configuration, including currently unconfigured references. */
   readonly refs: ReadonlySet<string>
   /** Resolved values and their URL-encoded forms, retained for the instance lifetime. */
   private readonly secrets = new Set<string>()
+  private readonly instanceId = ++nextBindingInstanceId
+  private secretSeq = 0
+  private readonly registeredSecretIds = new Set<string>()
+  private readonly registeredValues = new Set<string>()
+  private disposed = false
 
   constructor(private readonly ctx: Context, private readonly config: T) {
     const strings = templatedFields(config).map(([value]) => value)
@@ -42,6 +50,7 @@ export class McpTemplateBinding<T extends Config = Config> {
         throw new McpLocalError('MCP credential templates require a credentials provider', 'MCP_CREDENTIALS_UNAVAILABLE')
       }
     }
+    ctx.effect(() => () => { this.dispose() }, 'mcp-client: template binding secrets')
   }
 
   /**
@@ -50,8 +59,29 @@ export class McpTemplateBinding<T extends Config = Config> {
    * @returns the same value, for use inline.
    */
   remember<V extends string | undefined>(value: V): V {
-    if (value !== undefined && value !== '') this.secrets.add(value).add(encodeURIComponent(value))
+    if (value !== undefined && value !== '') {
+      this.secrets.add(value).add(encodeURIComponent(value))
+      if (!this.disposed && !this.registeredValues.has(value)) {
+        this.registeredValues.add(value)
+        const id = registerActiveSecret(
+          `mcp:${this.instanceId}:${this.config.serverName}:${++this.secretSeq}`,
+          value,
+        )
+        if (id !== null) this.registeredSecretIds.add(id)
+      }
+    }
     return value
+  }
+
+  /** Release every active-pool registration created by this binding (idempotent). */
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    for (const id of this.registeredSecretIds) {
+      unregisterActiveSecret(id)
+    }
+    this.registeredSecretIds.clear()
+    this.registeredValues.clear()
   }
 
   /** Whether this instance sends secrets: templates are expanded or OAuth is configured. */

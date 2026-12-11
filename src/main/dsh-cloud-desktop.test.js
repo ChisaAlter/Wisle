@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const {
   DSH_CLOUD_BEGIN,
   DSH_CLOUD_END,
@@ -178,4 +179,32 @@ test('prepareDshCloudForStart appends overlayFile to patchFiles on full and skip
 test('dsh-cloud-desktop.js never calls symlinkSync directly', () => {
   const src = fs.readFileSync(path.join(__dirname, 'dsh-cloud-desktop.js'), 'utf8');
   assert.equal(/\bfs\.symlinkSync\s*\(/.test(src), false);
+});
+
+test('staged dsh-cloud runtime resolves dsh-shared/* cleanly from isolated packaged vendor layout', async (t) => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-dsh-cloud-packaged-'));
+  t.after(() => fs.rmSync(tmpRoot, { recursive: true, force: true }));
+  const vendorRoot = path.join(tmpRoot, 'resources', 'vendor');
+  const packagedCloudDir = path.join(vendorRoot, 'dsh-cloud');
+  const packagedSharedDir = path.join(vendorRoot, 'dsh-shared');
+  const profileDir = path.join(tmpRoot, 'profile');
+  fs.cpSync(SOURCE_DIR, packagedCloudDir, { recursive: true });
+  fs.cpSync(path.join(ROOT, 'vendor', 'dsh-shared'), packagedSharedDir, { recursive: true });
+
+  const mounted = ensureDesktopDshCloud({ sourceDir: packagedCloudDir, profileDir });
+  assert.equal(mounted.ok, true);
+  assert.equal(
+    fs.existsSync(path.join(mounted.runtimeDir, 'node_modules', 'dsh-shared', 'package.json')),
+    true,
+  );
+  assert.equal(fs.existsSync(path.join(mounted.runtimeDir, '..', 'dsh-shared')), false);
+
+  const decoratorMod = await import(
+    pathToFileURL(path.join(mounted.runtimeDir, 'lib', 'cloud-credential-decorator.js')).href
+  );
+  const remoteClientMod = await import(
+    pathToFileURL(path.join(mounted.runtimeDir, 'lib', 'remote-device-client.js')).href
+  );
+  assert.equal(typeof decoratorMod.resolveCredentialControlConfig, 'function');
+  assert.equal(typeof remoteClientMod.resolveRemoteDeviceToolsConfig, 'function');
 });

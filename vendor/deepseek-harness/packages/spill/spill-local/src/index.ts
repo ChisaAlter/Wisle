@@ -13,7 +13,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import z from '@deepseek-ai/schemastery'
-import { type SpillLocator, SpillStore } from '@deepseek-ai/dsh-spill'
+import { sanitizeSpillText, type SpillLocator, SpillStore } from '@deepseek-ai/dsh-spill'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
 import { gatherSweepRoots, sweepSpillRoots } from './cleanup.ts'
@@ -148,11 +148,12 @@ export class LocalSpillStore extends SpillStore {
   }
 
   async saveText(input: SaveTextSpill): Promise<SpillRef> {
+    const safeContent = sanitizeSpillText(input.content)
     const saved = await saveTextFile({
       root: this.root,
       sessionId: input.owner.sessionId,
       suggestedName: input.suggestedName,
-      content: input.content,
+      content: safeContent,
     })
     return {
       locator: brandString<SpillLocator>(saved.path),
