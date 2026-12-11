@@ -83,6 +83,24 @@ async function reasoningOf(llm, providerId, modelId) {
   return { efforts, ...(defaultEffort === undefined ? {} : { defaultEffort }) };
 }
 
+const CREATE_PROJECT_ALLOW_KEYS = Object.freeze([
+  'name', 'goal', 'autonomy', 'concurrency', 'paused',
+  'model', 'agentPreset', 'reasoningEffort', 'autoCompact',
+  'memoryBudget', 'worktreeIsolation',
+]);
+
+function buildNewProjectInput(input, workspace, verifyProfiles) {
+  /** @type {Record<string, any>} */
+  const out = { id: newId('p'), workspace, createdAt: Date.now(), updatedAt: Date.now(), tasks: [] };
+  if (input && typeof input === 'object') {
+    for (const key of CREATE_PROJECT_ALLOW_KEYS) {
+      if (input[key] !== undefined) out[key] = input[key];
+    }
+  }
+  if (verifyProfiles) out.verifyProfiles = verifyProfiles;
+  return out;
+}
+
 function resolveProjectVerifyProfilesInput(rawProfiles, actor) {
   if (rawProfiles === undefined) return undefined;
   if (actor === 'coordinator') {
@@ -422,15 +440,7 @@ export class ProjectService {
     const workspace = input?.workspace !== undefined
       ? await validateWorkspacePath(input.workspace, this.store.getHome())
       : '';
-    const project = normalizeProject({
-      ...input,
-      id: newId('p'),
-      workspace,
-      ...(verifyProfiles ? { verifyProfiles } : {}),
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      tasks: [],
-    });
+    const project = normalizeProject(buildNewProjectInput(input, workspace, verifyProfiles));
     const saved = await this.store.writeProject(project);
     this.store.emitChange({ type: 'project.created', projectId: saved.id });
     return saved;

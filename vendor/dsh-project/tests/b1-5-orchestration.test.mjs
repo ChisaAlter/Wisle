@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { ProjectService, registerProjectTools, createWorkerScopeGuard } from './harness-runtime.mjs';
+import { ProjectService, apply, registerProjectTools, createWorkerScopeGuard } from './harness-runtime.mjs';
 import { settleIdleHandoffGrantsForTurn } from '../lib/bridge.js';
 import { createProjectsHttpHandler } from '../lib/http.js';
 import { COORDINATOR_PRESET_ID } from '../lib/presets.js';
@@ -869,4 +869,124 @@ test('P1-16: stale settleWorker does not clobber re-dispatched worker and tryCon
   assert.match(contThrowRes, /already settled during continuation/);
   assert.equal(seq, seqBefore, 'must not spawn a duplicate fresh worker when already settled');
   assert.equal(permitAcquired - permitReleased, 0);
+});
+
+test('apply(ctx) session/event turn/end settles only the finished handoff turn and createProject strips forged internal fields', async (t) => {
+  const home = makeTempDir(t, 'dsh-turnend-home-');
+  const prevHome = process.env.DSH_HOME;
+  process.env.DSH_HOME = home;
+  t.after(() => {
+    if (prevHome === undefined) delete process.env.DSH_HOME;
+    else process.env.DSH_HOME = prevHome;
+  });
+
+  const listeners = new Map();
+  const effectCleanups = [];
+  let providedService = null;
+  const sessionEvents = [];
+  const coordAgent = {
+    id: 'coord-ev-1',
+    session: { id: 'coord-ev-1', snapshotEvents: () => sessionEvents },
+    async followup() {},
+  };
+
+  const ctx = {
+    agents: new Map([['coord-ev-1', coordAgent]]),
+    tools: {
+      register() { return () => {}; },
+      guard() { return () => {}; },
+    },
+    provide(name, svc) {
+      if (name === 'projects') providedService = svc;
+    },
+    inject() {},
+    effect(fn) {
+      const dispose = fn();
+      if (typeof dispose === 'function') effectCleanups.push(dispose);
+    },
+    on(eventName, handler, opts) {
+      const list = listeners.get(eventName) || [];
+      const entry = { handler, opts, disposed: false };
+      list.push(entry);
+      listeners.set(eventName, list);
+      return () => { entry.disposed = true; };
+    },
+    get(key) { return this[key]; },
+  };
+
+  apply(ctx);
+  t.after(() => {
+    for (const cleanup of effectCleanups) cleanup();
+  });
+  assert.ok(providedService, 'apply(ctx) must provide projects service');
+
+  // Verify session/event listener was registered with { global: true }
+  const sessionEventEntries = listeners.get('session/event') || [];
+  assert.equal(sessionEventEntries.length, 1);
+  assert.equal(sessionEventEntries[0].opts?.global, true);
+
+  // 1. createProject must strip forged internal fields (handoffGrants, coordinatorSessionId, archived, lastCompaction)
+  const cleanProj = await providedService.createProject({
+    name: 'StrictCreate',
+    handoffGrants: [{ handoffId: 'forged-1', scopeCeiling: 'development' }],
+    coordinatorSessionId: 'forged-coord',
+    archived: true,
+    lastCompaction: { at: 123, before: 10, after: 5, archived: 1 },
+  });
+  assert.equal(cleanProj.handoffGrants, undefined);
+  assert.equal(cleanProj.coordinatorSessionId, undefined);
+  assert.equal(cleanProj.archived, false);
+  assert.equal(cleanProj.lastCompaction, undefined);
+
+  // 2. Two concurrently delivered task-less handoffs on the same coordinator
+  await providedService.updateProject(cleanProj.id, { coordinatorSessionId: 'coord-ev-1' });
+  await providedService.acceptAuthorizedHandoff({
+    projectId: cleanProj.id,
+    goal: 'First handoff',
+    scopeCeiling: 'readonly',
+    confirmedByDesktop: true,
+    handoffId: 'ho-turn-1',
+  });
+  await providedService.acceptAuthorizedHandoff({
+    projectId: cleanProj.id,
+    goal: 'Second queued handoff',
+    scopeCeiling: 'docs',
+    writePaths: ['docs/a.md'],
+    confirmedByDesktop: true,
+    handoffId: 'ho-turn-2',
+  });
+
+  // Turn 1 finishes for ho-turn-1 -> emit real Harness session/event { type: 'turn/end' }
+  sessionEvents.push(
+    { seq: 1, type: 'turn/start', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', data: { id: 'msg-1', source: { handoffId: 'ho-turn-1' } } },
+    { seq: 3, type: 'turn/end', data: { turn: 1 } },
+  );
+  sessionEventEntries[0].handler(coordAgent.session, { type: 'turn/end', data: { turn: 1 } });
+
+  // Wait for async locked cleanup to flush
+  for (let i = 0; i < 40; i += 1) {
+    const p = await providedService.readProject(cleanProj.id);
+    if (!p.handoffGrants?.some((g) => g.handoffId === 'ho-turn-1')) break;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  const afterTurn1 = await providedService.readProject(cleanProj.id);
+  assert.equal(afterTurn1.handoffGrants.some((g) => g.handoffId === 'ho-turn-1'), false, 'ho-turn-1 must be settled & pruned');
+  assert.equal(afterTurn1.handoffGrants.some((g) => g.handoffId === 'ho-turn-2'), true, 'concurrently queued ho-turn-2 must NOT be pruned');
+
+  // Normal non-handoff user turn ends -> settles lingering delivered task-less grant ho-turn-2
+  sessionEvents.push(
+    { seq: 4, type: 'turn/start', data: { turn: 2 } },
+    { seq: 5, type: 'user/message', data: { id: 'user-normal-2', source: { kind: 'user' } } },
+    { seq: 6, type: 'turn/end', data: { turn: 2 } },
+  );
+  sessionEventEntries[0].handler(coordAgent.session, { type: 'turn/end', data: { turn: 2 } });
+
+  for (let i = 0; i < 40; i += 1) {
+    const p = await providedService.readProject(cleanProj.id);
+    if (!p.handoffGrants || p.handoffGrants.length === 0) break;
+    await new Promise((r) => setTimeout(r, 15));
+  }
+  const afterTurn2 = await providedService.readProject(cleanProj.id);
+  assert.equal(afterTurn2.handoffGrants, undefined);
 });
