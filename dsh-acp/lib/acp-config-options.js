@@ -1,6 +1,5 @@
 import { runtimeBundle } from './agent-runtime.js';
-
-const FORBIDDEN_OPTION_KEY_RE = /mode|permission|approval|sandbox|trust|yolo|auto[-_]?approve|bypass|danger/i;
+import { FORBIDDEN_OPTION_KEY_RE } from './shared-patterns.js';
 
 /**
  * Raw session configOptions → normalized [{id, name}] model list. The model
@@ -18,9 +17,11 @@ export function optionChoiceId(value) {
 }
 
 export function configOptionDescriptors(configOptions) {
-  const rawOptions = (configOptions || []).filter((option) => option.id !== 'model' && option.category !== 'model')
+  const rawOptions = (configOptions || [])
+    .filter((option) => option.id !== 'model' && option.category !== 'model' && !FORBIDDEN_OPTION_KEY_RE.test(`${option.id} ${option.category || ''}`))
     .map((option) => option.type === 'select' && option.currentValue === undefined ? { ...option, currentValue: '' } : option);
   return runtimeBundle().modelOptionDescriptors({ configOptions: rawOptions, modeState: undefined })
+    .filter((option) => !FORBIDDEN_OPTION_KEY_RE.test(`${option.id} ${option.category || ''}`))
     .map((option) => {
       const raw = rawOptions.find((entry) => entry.id === option.id);
       return { ...option, name: option.label, category: raw?.category,

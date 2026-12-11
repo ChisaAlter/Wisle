@@ -261,7 +261,7 @@ export async function sendPrompt() {
   const text = draft.value.trim();
   const images = state.attachments.slice();
   if (!state.sessionId || (!text && !images.length)) return;
-  if (state.pendingApprovals.length) return;
+  if (state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId)) return;
   if (currentReadOnlyReason()) {
     showBanner('只读会话不能发送消息');
     return;
@@ -413,8 +413,8 @@ export async function respondToPendingApproval(pending, response) {
   }
 }
 
-export async function answerLegacyApproval(outcome, expected = state.pendingApprovals[0]) {
-  const pending = state.pendingApprovals[0];
+export async function answerLegacyApproval(outcome, expected = state.pendingApprovals.find((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId)) {
+  const pending = state.pendingApprovals.find((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId);
   if (!pending || (pending.approvalId || pending.rpcId || pending.requestId) !== (expected?.approvalId || expected?.rpcId || expected?.requestId)) {
     operationError('审批已结束，请查看当前会话');
     return;

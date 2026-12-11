@@ -209,6 +209,7 @@ function createDshWatch({
   let lastPollAt = 0;
   let lastState = '';
   let lastUsageJson = '';
+  /** @type {any} */
   let runtimeDsh = null;
   // Per-session lastWins usage slots: {sessKey: Map<'t:s', tokens>}.
   // In-memory only — a restart may re-count one in-flight turn's usage,
@@ -440,6 +441,9 @@ function createDshWatch({
         }
       }
     }
+    const prevRuntimeDsh = runtimeDsh;
+    const prevLastState = lastState;
+    const prevLastPollAt = lastPollAt;
     lastPollAt = t;
 
     const state = activeNow ? 'working' : 'idle';
@@ -450,14 +454,37 @@ function createDshWatch({
     runtimeDsh = dsh;
     // Keep the active-time clock in memory between writes. Log cursors and
     // reminders are committed immediately; elapsed time alone is checkpointed
-    // once a minute instead of rewriting config and credentials every 2s.
+    // once a minute instead of rewriting the ledger every 2s.
     const persistedProjection = normalizeDshState(persistedDsh);
     const runtimeProjection = normalizeDshState(dsh);
     const withoutActiveTime = (value) => JSON.stringify({ ...value, activeMsToday: 0 });
     let saved;
+    /** @param {unknown} deferred */
+    function restoreDeferredOutbox(deferred) {
+      // Visibility may change during a scan. Unaccepted outbox lines stay
+      // unread even if the main ledger write also failed in that poll.
+      if (deferred && outboxBefore) {
+        if (outboxBefore.offset === undefined) delete dsh.files[outboxFile];
+        else dsh.files[outboxFile] = outboxBefore.offset;
+        dsh.lastSeenAt = outboxBefore.lastSeenAt;
+      }
+    }
+    /** @param {unknown} deferred */
+    function rollbackFailedCheckpoint(deferred) {
+      restoreDeferredOutbox(deferred);
+      runtimeDsh = prevRuntimeDsh;
+      lastState = prevLastState;
+      lastPollAt = prevLastPollAt;
+      usageSeen.clear();
+    }
     if (withoutActiveTime(runtimeProjection) !== withoutActiveTime(persistedProjection)
         || runtimeProjection.activeMsToday - persistedProjection.activeMsToday >= 60000) {
-      saved = write(dsh, outboxBefore);
+      try {
+        saved = write(dsh, outboxBefore);
+      } catch (error) {
+        rollbackFailedCheckpoint(/** @type {any} */ (error)?.outboxDeferred);
+        throw error;
+      }
     }
     // Daily-usage snapshot for the whale assistant's whale_usage_today
     // tool — written only when the counters move (this poll runs every 2s).
@@ -486,20 +513,11 @@ function createDshWatch({
     }
     // In-process consumers stay synchronous. The production worker waits for
     // the main process to commit this checkpoint before publishing its mirror.
-    function restoreDeferredOutbox(deferred) {
-      // Visibility may change during a scan. Unaccepted outbox lines stay
-      // unread even if the main config write also failed in that poll.
-      if (deferred && outboxBefore) {
-        if (outboxBefore.offset === undefined) delete dsh.files[outboxFile];
-        else dsh.files[outboxFile] = outboxBefore.offset;
-        dsh.lastSeenAt = outboxBefore.lastSeenAt;
-      }
-    }
-    if (saved && typeof saved.then === 'function') return saved.then((commit) => {
+    if (saved && typeof saved.then === 'function') return saved.then((/** @type {any} */ commit) => {
       restoreDeferredOutbox(commit?.outboxDeferred);
       mirrorUsage();
-    }, (error) => {
-      restoreDeferredOutbox(error?.outboxDeferred);
+    }, (/** @type {unknown} */ error) => {
+      rollbackFailedCheckpoint(/** @type {any} */ (error)?.outboxDeferred);
       throw error;
     });
     mirrorUsage();

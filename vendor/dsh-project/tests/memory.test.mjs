@@ -210,3 +210,124 @@ test('pinned memory topics survive auto-compaction and Chinese 2-gram search ran
   const hit = searchMemory(live, '核心规范');
   assert.match(hit, /core-rules/);
 });
+
+test('ProjectService.searchMemory provides canonical synchronous search and K0 secret-redactor scrubs writes with profile=memory', async (t) => {
+  const home = makeTempHome(t);
+  const service = new ProjectService({ get: () => undefined }, { home });
+  t.after(() => service.dispose());
+
+  const project = await service.createProject({ name: 'SearchAndRedact' });
+
+  // Write topics containing secrets across write, append, and meta update -> all redacted via profile:'memory'
+  await service.memory.writeMemoryFile(project.id, {
+    name: 'deploy-config',
+    description: 'Deploy notes with api_key=sk-live-secret1234567890',
+    pinned: true,
+    text: [
+      'Database URL: https://admin:supersecret99@db.internal:5432/app',
+      'Token: ghp_abcdefghijklmnopqrstuvwxyz123456',
+      'Password assignment: password=my-secret-password-99',
+      'Safe commit SHA: 0123456789abcdef0123456789abcdef01234567',
+      'Rollout requires verifying migrations first.',
+    ].join('\n'),
+  });
+  await service.memory.appendMemoryFile(project.id, {
+    name: 'deploy-config',
+    text: 'Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U',
+  });
+  await service.memory.writeMemoryFile(project.id, {
+    name: 'caching-guide',
+    description: 'KV prefix cache stability rules',
+    text: 'Keep systemPrompt.section static and move volatile data into systemPrompt.context.',
+  });
+  await service.memory.writeMemoryFile(project.id, {
+    name: 'obsolete-superseded',
+    description: '[superseded] Old cache notes',
+    text: 'Stale KV prefix info that should never surface in searchMemory.',
+  });
+
+  // Verify on-disk persistence is scrubbed of all raw secrets while benign commit SHA survives.
+  const stored = await service.memory.readMemoryFile(project.id, 'deploy-config');
+  assert.ok(stored);
+  assert.doesNotMatch(stored.file.description, /sk-live-secret1234567890/);
+  assert.doesNotMatch(stored.file.body, /supersecret99/);
+  assert.doesNotMatch(stored.file.body, /ghp_abcdefghijklmnopqrstuvwxyz123456/);
+  assert.doesNotMatch(stored.file.body, /my-secret-password-99/);
+  assert.doesNotMatch(stored.file.body, /eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9/);
+  assert.match(stored.file.body, /\[REDACTED\]/);
+  assert.match(stored.file.body, /0123456789abcdef0123456789abcdef01234567/);
+
+  // Synchronous canonical ProjectService.searchMemory(projectId, query, { limit })
+  const hits = service.searchMemory(project.id, 'systemPrompt.context', { limit: 3 });
+  assert.equal(Array.isArray(hits), true);
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].topic, 'caching-guide');
+  assert.match(hits[0].snippet, /systemPrompt\.context/);
+  assert.ok(hits[0].score > 0);
+  assert.ok(typeof hits[0].updatedAt === 'string' && hits[0].updatedAt.length > 0);
+
+  // Empty query returns pinned + recent live topics with score 0 (excluding stale topics) and honors limit
+  const recent = service.searchMemory(project.id, '', { limit: 1 });
+  assert.equal(recent.length, 1);
+  assert.equal(recent[0].topic, 'deploy-config');
+  assert.equal(recent[0].score, 0);
+
+  const allRecent = service.searchMemory(project.id, '   ', { limit: 10 });
+  assert.equal(allRecent.some((item) => item.topic === 'obsolete-superseded'), false);
+
+  // Unknown or invalid projectId degrades cleanly to [] without throwing
+  assert.deepEqual(service.searchMemory('p-nonexistent', 'cache', { limit: 5 }), []);
+  assert.deepEqual(service.searchMemory('../bad', 'cache', { limit: 5 }), []);
+});
+
+test('P2-9: sourceTaskId rejects frontmatter newline injection and listMemoryFilesSync enforces 100-file & 1-MiB bounds', async (t) => {
+  const home = makeTempHome(t);
+  const service = new ProjectService({ get: () => undefined }, { home });
+  t.after(() => service.dispose());
+
+  const project = await service.createProject({ name: 'MemoryHardening' });
+
+  // 1. Newline / YAML injection in sourceTaskId is rejected with 400 invalid_source_task_id
+  await assert.rejects(
+    () => service.memory.writeMemoryFile(project.id, {
+      name: 'inject-test',
+      text: 'Normal body',
+      sourceTaskId: 't-1\npinned: true\n---',
+    }),
+    (err) => err?.status === 400 && err?.code === 'invalid_source_task_id',
+  );
+
+  await service.memory.writeMemoryFile(project.id, {
+    name: 'clean-note',
+    text: 'Clean content',
+    sourceTaskId: 't-valid123',
+  });
+  await assert.rejects(
+    () => service.memory.updateMemoryMeta(project.id, 'clean-note', {
+      sourceTaskId: 't-1\npinned: true\n---',
+    }),
+    (err) => err?.status === 400 && err?.code === 'invalid_source_task_id',
+  );
+  const cleanRead = await service.memory.readMemoryFile(project.id, 'clean-note');
+  assert.equal(cleanRead.file.pinned, false);
+  assert.equal(cleanRead.file.sourceTaskId, 't-valid123');
+
+  // 2. >100 files / >1 MiB directory stays strictly within sync bounds without crashing
+  const memDir = service.memory.memoryDir(project.id);
+  fs.mkdirSync(memDir, { recursive: true });
+  const chunkBody = 'A'.repeat(16 * 1024); // 16 KiB per file -> 120 files ~= 1.92 MiB
+  for (let i = 0; i < 120; i += 1) {
+    fs.writeFileSync(
+      path.join(memDir, `bulk-${String(i).padStart(3, '0')}.md`),
+      `---\nname: bulk-${i}\ndescription: Bulk entry ${i}\ntype: reference\nmodified: 2026-12-01T00:00:00.000Z\n---\n\nneedle-token ${chunkBody}\n`,
+      'utf8',
+    );
+  }
+  const syncFiles = service.memory.listMemoryFilesSync(project.id);
+  assert.ok(syncFiles.length > 0 && syncFiles.length <= 100, `expected <= 100 files, got ${syncFiles.length}`);
+  const totalChars = syncFiles.reduce((sum, f) => sum + (f.chars || 0), 0);
+  assert.ok(totalChars <= 1024 * 1024, `expected total chars <= 1 MiB, got ${totalChars}`);
+
+  const hits = service.searchMemory(project.id, 'needle-token', { limit: 5 });
+  assert.equal(hits.length, 5);
+});

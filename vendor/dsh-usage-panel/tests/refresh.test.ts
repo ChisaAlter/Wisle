@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -91,5 +91,75 @@ test('overview refresh replaces session totals, observes new usage and removes d
     else process.env.DSH_HOME = previousHome
     if (previousMagpie === undefined) delete process.env.MAGPIE_USAGE_FILE
     else process.env.MAGPIE_USAGE_FILE = previousMagpie
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('SQLite statsCache is lazy-opened on first query/write and closed cleanly on ctx.effect dispose', async () => {
+  const previousHome = process.env.DSH_HOME
+  const previousMagpie = process.env.MAGPIE_USAGE_FILE
+  const home = mkdtempSync(join(tmpdir(), 'usage-sqlite-lazy-'))
+  process.env.DSH_HOME = home
+  process.env.MAGPIE_USAGE_FILE = join(home, 'no-magpie-usage.jsonl')
+  const cleanups: Array<() => void> = []
+  let handler!: (endpoint: string, payload: unknown) => Promise<RpcResult<Overview>>
+  const header = { id: 'session-lazy', createdAt: 1, isSeeded: false }
+  const services: Record<string, unknown> = {
+    settings: { describe: () => [{ ns: 'ui-conversation', value: {} }] },
+    sessionProjections: { register: () => () => {} },
+    sessionQuery: {
+      listSessions: async () => [{ header, persisted: true }],
+      observeSession: async () => {
+        const events: SessionEvent[] = [
+          { type: 'assistant/message', seq: 0, time: Date.now(), data: { turn: 1, step: 1, usage: { inputTokens: 42 } } },
+          { type: 'step/end', seq: 1, time: Date.now(), data: { turn: 1, step: 1 } },
+        ]
+        return {
+          header,
+          projections: { asOfSeq: 1, values: { usagePanel: events.reduce(applyEvent, initState(undefined, 0)) } },
+          [Symbol.dispose]: () => {},
+        }
+      },
+      readTitle: async () => ({ title: 'lazy' }),
+    },
+    sessionProjectionCache: {
+      cachedSnapshot: () => undefined,
+      coldSnapshot: (_header: unknown, inherited: number, events: SessionEvent[]) => ({
+        asOfSeq: 1,
+        values: { usagePanel: events.reduce(applyEvent, initState(undefined, inherited)) },
+      }),
+    },
+    connection: { rpc: { handle: (_channel: string, next: typeof handler) => { handler = next; return () => {} } } },
+  }
+  const ctx = {
+    get: (name: string) => services[name],
+    sessionProjections: services.sessionProjections,
+    on: () => () => {},
+    interval: () => () => {},
+    effect: (effect: () => () => void) => cleanups.push(effect()),
+  } as unknown as Context
+
+  const dbPath = join(home, 'dsh-usage-panel.sqlite')
+  try {
+    apply(ctx)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    await new Promise<void>(resolve => setTimeout(resolve, 25))
+    // Must not open or create SQLite file eagerly during apply()
+    assert.equal(existsSync(dbPath), false)
+
+    const result = await handler('overview', { force: true })
+    assert.equal(result.ok, true)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    await new Promise<void>(resolve => setTimeout(resolve, 25))
+    assert.equal(existsSync(dbPath), true)
+  } finally {
+    for (const cleanup of cleanups) cleanup()
+    await new Promise<void>(resolve => setTimeout(resolve, 25))
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
+    if (previousMagpie === undefined) delete process.env.MAGPIE_USAGE_FILE
+    else process.env.MAGPIE_USAGE_FILE = previousMagpie
+    // Succeeds only when the SQLite DatabaseSync handle was closed on dispose
+    rmSync(home, { recursive: true, force: true })
   }
 })

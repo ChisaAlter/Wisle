@@ -4,7 +4,7 @@ const { WAVE1_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave1');
 const { WAVE2_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave2');
 const { WAVE3_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave3');
 const { WAVE4_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave4');
-const { WAVE5_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave5');
+const { WAVE5_FORK_FILE_MARKERS, HOST_COMPILED_RUNTIME_MARKERS } = require('./harness-desktop-forks-wave5');
 const { WAVE6_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave6');
 const { runDesktopForkAssertions } = require('./harness-desktop-forks-assert');
 const {
@@ -720,6 +720,7 @@ module.exports = {
   COMPOSITION_ROWS,
   FORK_FILE_MARKERS,
   NON_BEHAVIORAL_UPSTREAM_DIFFS,
+  HOST_COMPILED_RUNTIME_MARKERS,
   assertDesktopForks,
   assertUpstreamDiffCoverage,
 };

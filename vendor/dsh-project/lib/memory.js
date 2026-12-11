@@ -2,9 +2,12 @@
  * Per-topic shared project memory manager under `$DSH_HOME/projects/<projectId>/memory/`.
  * Delegates pure formatting/indexing/search helpers to `./memory-format.js`.
  */
+import { readdirSync, statSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createSerialQueue } from '../../dsh-shared/lib/managed-task-runtime.mjs';
+import { createSerialQueue } from 'dsh-shared/managed-task-runtime';
+import { redactText } from 'dsh-shared/secret-redactor';
+import { safeReadStoreFileSync } from './files.js';
 import {
   MEMORY_INDEX_DESCRIPTION,
   MEMORY_INDEX_FILE,
@@ -12,6 +15,7 @@ import {
   archiveSummary,
   compactionNote,
   compareMemoryFiles,
+  extractMemorySnippet,
   findMemoryFile,
   isMemoryIndexName,
   legacyMemoryDate,
@@ -28,6 +32,7 @@ import {
   parseMemoryFile,
   planFileArchive,
   renderMemoryIndexFile,
+  sanitizeSourceTaskId,
   searchMemory,
   searchMemoryRanked,
   serializeMemoryFile,
@@ -39,13 +44,22 @@ import {
   MEMORY_BUDGET,
   MEMORY_INDEX_TOOL_LIMIT,
   MEMORY_TARGET_RATIO,
+  PROJECT_ID_RE,
   estimateTokens,
   httpError,
+  intIn,
   memoryBudgetOf,
   messageOf,
-  text,
 } from './schema.js';
 import { pathExists, statOrNull, writeFileAtomic } from './store.js';
+
+export const SYNC_MEMORY_MAX_DIR_ENTRIES = 256;
+export const SYNC_MEMORY_MAX_FILES = 100;
+export const SYNC_MEMORY_MAX_TOTAL_BYTES = 1024 * 1024;
+
+function redactMemoryText(raw) {
+  return redactText(String(raw ?? ''), { profile: 'memory' }).text;
+}
 
 export {
   MEMORY_INDEX_DESCRIPTION,
@@ -165,6 +179,7 @@ export function createMemoryManager(store) {
     return candidate;
   }
 
+  /** @param {any} id @param {any} raw */
   async function migrateLegacyMemory(id, raw) {
     await mkdir(memoryDir(id), { recursive: true });
     await mkdir(memoryArchiveDir(id), { recursive: true });
@@ -180,11 +195,13 @@ export function createMemoryManager(store) {
       const date = legacyMemoryDate(title);
       const base = date ? Date.parse(`${date}T00:00:00.000Z`) : fallback;
       const modified = new Date(base + index * 1_000).toISOString();
-      const body = title ? `# ${title}\n\n${block.body}`.trimEnd() : block.body;
+      const rawBody = title ? `# ${title}\n\n${block.body}`.trimEnd() : block.body;
+      const body = redactMemoryText(rawBody);
+      const description = redactMemoryText(memoryDescription(body) || memoryDescription(title) || name);
       files.push({
         name,
         fileName: name,
-        description: memoryDescription(block.body) || memoryDescription(title) || name,
+        description,
         type: 'reference',
         modified,
         body,
@@ -261,17 +278,18 @@ export function createMemoryManager(store) {
   async function writeMemoryFileUnlocked(id, input, knownFiles) {
     const files = knownFiles || (await readMemoryFiles(id));
     const existing = files.find((file) => file.name === input.name);
-    const raw = String(input.text ?? '');
+    const raw = redactMemoryText(String(input.text ?? ''));
     const truncated = raw.length > MAX_MEMORY;
     const body = (truncated ? raw.slice(0, MAX_MEMORY) : raw).replace(/\n+$/, '');
-    const description =
+    const rawDescription =
       memoryDescriptionLine(input.description)
       || existing?.description
       || memoryDescription(body)
       || input.name;
+    const description = memoryDescriptionLine(redactMemoryText(rawDescription)) || input.name;
     const pinned = typeof input.pinned === 'boolean' ? input.pinned : Boolean(existing?.pinned);
     const sourceTaskId = input.sourceTaskId !== undefined
-      ? text(input.sourceTaskId, 64).trim()
+      ? sanitizeSourceTaskId(input.sourceTaskId, { strict: true })
       : (existing?.sourceTaskId || '');
     const file = {
       name: input.name,
@@ -326,10 +344,12 @@ export function createMemoryManager(store) {
         ...existing,
         ...(typeof patch.pinned === 'boolean' ? { pinned: patch.pinned } : {}),
         ...(patch.description !== undefined
-          ? { description: memoryDescriptionLine(patch.description) || existing.description }
+          ? { description: memoryDescriptionLine(redactMemoryText(patch.description)) || existing.description }
           : {}),
         ...(patch.type !== undefined ? { type: memoryTypeOf(patch.type) } : {}),
-        ...(patch.sourceTaskId !== undefined ? { sourceTaskId: text(patch.sourceTaskId, 64).trim() } : {}),
+        ...(patch.sourceTaskId !== undefined
+          ? { sourceTaskId: sanitizeSourceTaskId(patch.sourceTaskId, { strict: true }) }
+          : {}),
         modified: nextMemoryModified(files),
       };
       await writeFileAtomic(existing.path, serializeMemoryFile(updated));
@@ -513,6 +533,90 @@ export function createMemoryManager(store) {
     return archived ? `${live}\n\n${archived}` : live;
   }
 
+  /**
+   * Synchronously read live topic memory files from `$DSH_HOME/projects/<id>/memory/*.md`.
+   * Used by `ProjectService.searchMemory()` so synchronous callers (`systemPrompt.context`,
+   * Bots bridge) share the single canonical project memory store.
+   * @param {any} id
+   */
+  function listMemoryFilesSync(id) {
+    const key = String(id || '').trim();
+    if (!PROJECT_ID_RE.test(key)) return [];
+    const dir = memoryDir(key);
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const bounded = entries.slice(0, SYNC_MEMORY_MAX_DIR_ENTRIES);
+    const files = [];
+    let totalBytes = 0;
+    for (const entry of bounded) {
+      if (files.length >= SYNC_MEMORY_MAX_FILES || totalBytes >= SYNC_MEMORY_MAX_TOTAL_BYTES) break;
+      if (!entry.isFile() || !/\.md$/i.test(entry.name)) continue;
+      if (entry.name.toLowerCase() === MEMORY_INDEX_FILE.toLowerCase()) continue;
+      const remaining = SYNC_MEMORY_MAX_TOTAL_BYTES - totalBytes;
+      if (remaining <= 0) break;
+      let raw;
+      try {
+        raw = safeReadStoreFileSync(dir, entry.name, Math.min(MAX_MEMORY + 8_192, remaining));
+      } catch {
+        continue;
+      }
+      if (raw === null) continue;
+      totalBytes += Buffer.byteLength(raw, 'utf8');
+      const filePath = join(dir, entry.name);
+      const fileName = entry.name.replace(/\.md$/i, '');
+      const file = parseMemoryFile(raw, { name: fileName, path: filePath });
+      if (!file.modified) {
+        try {
+          file.modified = new Date(statSync(filePath).mtimeMs).toISOString();
+        } catch {
+          file.modified = new Date().toISOString();
+        }
+      }
+      files.push(file);
+    }
+    return files.sort(compareMemoryFiles);
+  }
+
+  /**
+   * Canonical synchronous project memory search returning `[{ topic, snippet, score, updatedAt, description }]`.
+   * Empty query returns pinned + most recently modified live topics with `score: 0`.
+   * @param {any} id
+   * @param {string} [query]
+   * @param {{ limit?: number }} [options]
+   */
+  function searchMemoryEntriesSync(id, query = '', { limit = 5 } = {}) {
+    const files = listMemoryFilesSync(id);
+    const live = files.filter((/** @type {any} */ file) => !file.stale);
+    if (live.length === 0) return [];
+    const cap = intIn(limit, 1, 50, 5);
+    const needle = String(query ?? '').trim();
+    if (!needle) {
+      const recent = [...live].sort(
+        (left, right) => (right.pinned ? 1 : 0) - (left.pinned ? 1 : 0) || compareMemoryFiles(right, left),
+      );
+      return recent.slice(0, cap).map((file) => ({
+        topic: file.name,
+        snippet: extractMemorySnippet(file, '', 400),
+        score: 0,
+        updatedAt: file.modified,
+        description: file.description,
+      }));
+    }
+    const ranked = searchMemoryRanked(live, needle, cap);
+    return ranked.matches.map((entry) => ({
+      topic: entry.file.name,
+      snippet: extractMemorySnippet(entry.file, needle, 400),
+      score: entry.score,
+      updatedAt: entry.file.modified,
+      description: entry.file.description,
+    }));
+  }
+
   return {
     memoryDir,
     memoryIndexFile,
@@ -521,6 +625,8 @@ export function createMemoryManager(store) {
     readMemoryFile,
     readMemoryIndexFile,
     listArchiveFiles,
+    listMemoryFilesSync,
+    searchMemoryEntriesSync,
     writeMemoryFile,
     appendMemoryFile,
     updateMemoryMeta,

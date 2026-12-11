@@ -106,8 +106,20 @@ function isGeneratedArtifact(path) {
  */
 const CLIENT_BUNDLE_ARTIFACT = /(^|\/)client(?:\.[^/]+)?\.js(?:\.map)?$/u
 
-/** Browser bundles and the Ghostty payload copied by the Client build gate. */
+/**
+ * TypeScript declaration and build-info outputs emitted by `tsc -b tsconfig.client.json`
+ * during `build:lib:client`. Assigning them to the `client` stage prevents a
+ * partial `['client', 'web']` rebuild from invalidating the cached `host` stage.
+ */
+const CLIENT_TSBUILDINFO_ARTIFACT = /(^|\/)lib\/(?:types\/)?tsconfig\.client\.tsbuildinfo$/u
+const CLIENT_PACKAGE_DECLARATION_ARTIFACT = /^packages\/client\/[^/]+\/lib\/(?:types\/|[^/]+\.d\.ts(?:\.map)?$)/u
+const CLIENT_SUBPATH_DECLARATION_ARTIFACT = /(^|\/)lib\/(?:client\/|types\/client\/)/u
+
+/** Browser bundles, client declaration/build-info files, and the Ghostty payload copied by the Client build gate. */
 const isClientArtifact = path => CLIENT_BUNDLE_ARTIFACT.test(path)
+  || CLIENT_TSBUILDINFO_ARTIFACT.test(path)
+  || CLIENT_PACKAGE_DECLARATION_ARTIFACT.test(path)
+  || CLIENT_SUBPATH_DECLARATION_ARTIFACT.test(path)
   || path.startsWith('packages/client/ui-user-terminal/lib/assets/')
 
 /** Every artifact under a package's generated `lib` tree belongs to a lib face. */

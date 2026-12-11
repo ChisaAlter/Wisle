@@ -4,7 +4,6 @@ import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { ConversationContentProps, ConversationViewsProps, InputZone } from '../contract/slots.ts'
-import { conversationPhase } from '../contract/snapshot.ts'
 import { HeroShell, WorkspaceChip, workspaceLabel } from './EmptyHero.tsx'
 import {
   canCollapseComposer, INITIAL_COMPOSER_COLLAPSE_STATE, isComposerCollapsed,
@@ -20,9 +19,29 @@ const SIZE_SETTLE_MAX_MS = 400
 
 const POPOVER_SELECTOR = '[data-trigger-menu], [aria-expanded="true"], [data-composer-overlay] [data-dsh-motion="popover"]:not([aria-hidden="true"])'
 
+function scanNonFlowScrollerFlags(
+  scroller: HTMLElement,
+  seat: HTMLElement,
+): { hasOverlay: boolean; followingTail: boolean } {
+  let hasOverlay = false
+  let followingTail = false
+  const visit = (el: Element): void => {
+    for (let child = el.firstElementChild; child !== null; child = child.nextElementSibling) {
+      if (child === seat || isChatFlowBoundary(child)) continue
+      if (!hasOverlay && child.hasAttribute('data-conversation-composer-overlay')) hasOverlay = true
+      if (!followingTail && child.hasAttribute('data-chat-following-tail')) followingTail = true
+      if (hasOverlay && followingTail) return
+      visit(child)
+      if (hasOverlay && followingTail) return
+    }
+  }
+  visit(scroller)
+  return { hasOverlay, followingTail }
+}
+
 function hasDomCollapseBlockers(seat: HTMLElement, scroller: HTMLElement): boolean {
   return (
-    scroller.querySelector('[data-conversation-composer-overlay]') !== null
+    scanNonFlowScrollerFlags(scroller, seat).hasOverlay
     || seat.querySelector(POPOVER_SELECTOR) !== null
   )
 }
@@ -77,10 +96,12 @@ export function ConversationContent(props: ConversationContentProps) {
     moveDraft, selectNoDirectory, openWithDraft, t, useFactorySlot,
   } = props
   const session = useSession(snapshot => snapshot)
-  const conversation = useConversation(snapshot => snapshot)
-  const shellPhase = session === undefined || conversation === undefined
+  const hasActiveTargets = useConversation(snapshot => snapshot.activeTargets.size > 0)
+  const shellPhase = session === undefined || hasActiveTargets === undefined
     ? 'blank'
-    : conversationPhase(session, conversation)
+    : (hasActiveTargets || (!session.blank && !session.awaitingFirstTurn) || session.running)
+      ? 'active'
+      : session.promptAttempted ? 'engaging' : 'blank'
   const presentationOwned = useSessions(s =>
     sessionId !== undefined && s.byId[sessionId]?.presentation !== undefined,
   )
@@ -98,7 +119,14 @@ export function ConversationContent(props: ConversationContentProps) {
   ) === true
   const hasEditSession = useInput(s => s.edit != null) === true
   const cwd = useSessions(s => sessionId === undefined ? undefined : sessionWorkingDirectory(s.byId[sessionId]))
-  const workspaces = useWorkspaces(s => s)
+  const workspacesPhase = useWorkspaces(s => s.phase)
+  const scratchCwd = useWorkspaces(s => s.scratchCwd)
+  const sessionWorkspaceId = useWorkspaces(s =>
+    sessionId === undefined ? undefined : s.items.find(workspace => workspace.sessionIds.includes(sessionId))?.workspaceId,
+  )
+  const sessionWorkspaceTitle = useWorkspaces(s =>
+    sessionId === undefined ? undefined : s.items.find(workspace => workspace.sessionIds.includes(sessionId))?.title,
+  )
   // A plugin this package cannot import (ui-model-selection) says this session cannot
   // send; its reason is already localized by whoever raised it.
   const composerBlock = useComposerBlock(block => block)
@@ -107,6 +135,12 @@ export function ConversationContent(props: ConversationContentProps) {
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState<WorkspaceId | undefined>()
   const [pendingNoDirectory, setPendingNoDirectory] = useState(false)
   const pickerAnchor = useRef<HTMLButtonElement>(null)
+  const pendingWorkspaceTitle = useWorkspaces(s =>
+    pendingWorkspaceId === undefined ? undefined : s.items.find(workspace => workspace.workspaceId === pendingWorkspaceId)?.title,
+  )
+  const hasPendingWorkspace = useWorkspaces(s =>
+    pendingWorkspaceId !== undefined && s.items.some(workspace => workspace.workspaceId === pendingWorkspaceId),
+  )
 
   const [collapseState, setCollapseState] = useState(INITIAL_COMPOSER_COLLAPSE_STATE)
   const scrollerRef = useRef<HTMLDivElement | null>(null)
@@ -318,20 +352,23 @@ export function ConversationContent(props: ConversationContentProps) {
         scroller.style.setProperty('--dsh-conversation-viewport-height', viewportH)
       }
     }
-    const readDomGuards = (): ComposerCollapseGuards => ({
+    const readDomGuards = (hasOverlay?: boolean): ComposerCollapseGuards => ({
       ...guardsRef.current,
-      hasOverlay: scroller.querySelector('[data-conversation-composer-overlay]') !== null,
+      hasOverlay: hasOverlay ?? scanNonFlowScrollerFlags(scroller, seat).hasOverlay,
       hasOpenPopover: seat.querySelector(POPOVER_SELECTOR) !== null,
     })
-    const onScroll = () => {
-      const guards = readDomGuards()
+    let scrollFrame = 0
+    const flushScroll = () => {
+      scrollFrame = 0
+      const flags = scanNonFlowScrollerFlags(scroller, seat)
+      const guards = readDomGuards(flags.hasOverlay)
       const sample: ComposerScrollSample = {
         scrollTop: scroller.scrollTop,
         scrollHeight: scroller.scrollHeight,
         clientHeight: scroller.clientHeight,
         prevScrollTop: prevScrollTopRef.current,
         prevScrollHeight: prevScrollHeightRef.current,
-        followingTail: scroller.querySelector('[data-chat-following-tail]') !== null,
+        followingTail: flags.followingTail,
       }
       prevScrollTopRef.current = sample.scrollTop
       prevScrollHeightRef.current = sample.scrollHeight
@@ -339,6 +376,17 @@ export function ConversationContent(props: ConversationContentProps) {
         const next = reduceComposerScroll(prev, sample, guards)
         return next.mode === prev.mode && next.pinnedScrollTop === prev.pinnedScrollTop ? prev : next
       })
+    }
+    const onScroll = () => {
+      if (scrollFrame !== 0) return
+      scrollFrame = requestAnimationFrame(flushScroll)
+    }
+    const onScrollEnd = () => {
+      if (scrollFrame !== 0) {
+        cancelAnimationFrame(scrollFrame)
+        scrollFrame = 0
+      }
+      flushScroll()
     }
     let frame = 0
     let settle: ReturnType<typeof setTimeout> | undefined
@@ -373,7 +421,7 @@ export function ConversationContent(props: ConversationContentProps) {
     publishViewportWidth()
     publishSettled()
     scroller.addEventListener('scroll', onScroll, { passive: true })
-    scroller.addEventListener('scrollend', onScroll, { passive: true })
+    scroller.addEventListener('scrollend', onScrollEnd, { passive: true })
 
     // A viewport-positioned child does not participate in its DOM parent's
     // native wheel chain. Preserve footer scrolling, while answer fields and
@@ -405,9 +453,10 @@ export function ConversationContent(props: ConversationContentProps) {
       observer.disconnect()
       cancelFlips()
       cancelAnimationFrame(frame)
+      cancelAnimationFrame(scrollFrame)
       clearTimeout(settle)
       scroller.removeEventListener('scroll', onScroll)
-      scroller.removeEventListener('scrollend', onScroll)
+      scroller.removeEventListener('scrollend', onScrollEnd)
       seat.removeEventListener('wheel', onWheel)
       scroller.style.removeProperty('--dsh-composer-live-height')
       if (scrollerRef.current === scroller) scrollerRef.current = null
@@ -415,12 +464,6 @@ export function ConversationContent(props: ConversationContentProps) {
     }
   }, [])
 
-  const sessionWorkspace = sessionId === undefined
-    ? undefined
-    : workspaces.items.find(workspace => workspace.sessionIds.includes(sessionId))
-  const pendingWorkspace = workspaces.items.find(
-    workspace => workspace.workspaceId === pendingWorkspaceId,
-  )
   // A no-directory task is a Session living in the Host scratch cwd with no
   // Workspace membership. Membership alone is not enough: a blank Session
   // whose Workspace was deleted from the sidebar is also unaccounted, and that
@@ -428,20 +471,20 @@ export function ConversationContent(props: ConversationContentProps) {
   const cloudSession = sessionId !== undefined && sessionId.startsWith('cloud:')
   const noDirectorySession = sessionId !== undefined
     && !presentationOwned
-    && workspaces.phase === 'ready'
-    && sessionWorkspace === undefined
-    && ((workspaces.scratchCwd !== undefined && cwd === workspaces.scratchCwd)
+    && workspacesPhase === 'ready'
+    && sessionWorkspaceId === undefined
+    && ((scratchCwd !== undefined && cwd === scratchCwd)
       || (cloudSession && (cwd === undefined || cwd === '')))
 
   // Clear the pending pick once the session lands in it, or when the picked
   // workspace disappears from a ready list (deleted from the sidebar).
   useEffect(() => {
     if (pendingWorkspaceId === undefined) return
-    if (sessionWorkspace?.workspaceId === pendingWorkspaceId
-      || (workspaces.phase === 'ready' && pendingWorkspace === undefined)) {
+    if (sessionWorkspaceId === pendingWorkspaceId
+      || (workspacesPhase === 'ready' && !hasPendingWorkspace)) {
       setPendingWorkspaceId(undefined)
     }
-  }, [pendingWorkspaceId, sessionWorkspace?.workspaceId, workspaces.phase, pendingWorkspace])
+  }, [pendingWorkspaceId, sessionWorkspaceId, workspacesPhase, hasPendingWorkspace])
 
   useEffect(() => {
     if (pendingNoDirectory && noDirectorySession) setPendingNoDirectory(false)
@@ -516,14 +559,14 @@ export function ConversationContent(props: ConversationContentProps) {
   const noDirectoryTitle = pendingNoDirectory || noDirectorySession ? t('hero.noDirectory') : undefined
   // A title still automatic reads in the reader's language, matching the
   // sidebar row the same Workspace has there.
-  const storedChipTitle = pendingWorkspace?.title
+  const storedChipTitle = pendingWorkspaceTitle
     ?? noDirectoryTitle
     ?? (sessionId === undefined
       ? undefined
-      : sessionWorkspace?.title
+      : sessionWorkspaceTitle
         ?? (cloudSession && cwd !== undefined && cwd !== ''
           ? workspaceLabel(cwd)
-          : (workspaces.phase === 'ready' || cwd === undefined || cwd === ''
+          : (workspacesPhase === 'ready' || cwd === undefined || cwd === ''
             ? undefined
             : workspaceLabel(cwd))))
   const chipTitle = storedChipTitle === undefined
@@ -548,7 +591,7 @@ export function ConversationContent(props: ConversationContentProps) {
       {renderSlot('conversation.hero.workspace', {
         open: pickerOpen,
         anchorRef: pickerAnchor,
-        selectedId: pendingWorkspaceId ?? sessionWorkspace?.workspaceId,
+        selectedId: pendingWorkspaceId ?? sessionWorkspaceId,
         noDirectorySelected: pendingWorkspaceId === undefined && (pendingNoDirectory || noDirectorySession),
         onPick: (workspaceId) => {
           setPickerOpen(false)

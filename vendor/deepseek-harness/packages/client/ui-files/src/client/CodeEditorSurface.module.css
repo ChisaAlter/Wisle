@@ -13,7 +13,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  background: var(--dsw-alias-bg-panel-solid);
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-1));
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
@@ -61,7 +61,7 @@
   padding: 12px 0;
   overflow: hidden;
   border-right: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-base);
+  background: transparent;
   font: var(--dsw-font-markdown-code-block);
   color: var(--dsw-alias-label-tertiary);
   text-align: right;

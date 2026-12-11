@@ -279,6 +279,16 @@ function createDynamicConnectionRpc(): ClientConnectionRpc {
       ) => open.call(target, channel, endpoint, payload, signal, uplink)
     },
   })
+  Object.defineProperty(dynamicRpc, 'resetStreams', {
+    enumerable: true,
+    configurable: true,
+    get() {
+      const target = resolveRpc()
+      const resetStreams = target.resetStreams
+      if (resetStreams === undefined) return undefined
+      return () => { resetStreams.call(target) }
+    },
+  })
   return dynamicRpc
 }
 
@@ -393,7 +403,8 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
           sinks.onStateChange?.(state)
         },
       }, { ...recovery, ...config })
-      const current = { token, source, controller, stopNetworkWatch: watchBrowserNetwork(controller) }
+      const stopNetworkWatch = handle.isLoopback ? () => {} : watchBrowserNetwork(controller)
+      const current = { token, source, controller, stopNetworkWatch }
       owner = current
       controller.start()
       return {
