@@ -236,9 +236,10 @@ test('open-url refocuses foreground for dsh://open and dsh://open/ without calli
   const registerAppEvents = loadAppEvents({ app });
   let foregroundCalls = 0;
   const deepLinkUrls = [];
+  const state = { shellReady: true, quitting: false, pendingForegroundActivation: false };
 
   registerAppEvents({
-    state: {},
+    state,
     showForeground: () => { foregroundCalls += 1; },
     log: () => {},
     onDeepLinkUrl: (rawUrl) => { deepLinkUrls.push(rawUrl); },
@@ -250,6 +251,18 @@ test('open-url refocuses foreground for dsh://open and dsh://open/ without calli
     assert.equal(prevented, true, `${url} must prevent default`);
   }
 
+  assert.equal(foregroundCalls, 3);
+  assert.deepEqual(deepLinkUrls, []);
+
+  state.shellReady = false;
+  app.emit('open-url', { preventDefault: () => {} }, 'dsh://open');
+  assert.equal(foregroundCalls, 3);
+  assert.equal(state.pendingForegroundActivation, true);
+  assert.deepEqual(deepLinkUrls, []);
+
+  state.quitting = true;
+  state.shellReady = true;
+  app.emit('open-url', { preventDefault: () => {} }, 'dsh://open');
   assert.equal(foregroundCalls, 3);
   assert.deepEqual(deepLinkUrls, []);
 });
