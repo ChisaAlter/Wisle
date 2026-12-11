@@ -51,8 +51,8 @@ function workflowFace(ctx: Context): Pick<
   'mentionTerminal' | 'writeClipboard' | 'openWorkspacePath' | 'openExternal'
 > {
   return {
-    mentionTerminal: (sessionId, text) => {
-      const fragment = formatTerminalDraft(text)
+    mentionTerminal: (sessionId, input) => {
+      const fragment = formatTerminalDraft(input)
       if (fragment.length === 0) return
       appendToDraft(ctx, sessionId, fragment)
     },

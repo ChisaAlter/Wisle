@@ -22,9 +22,18 @@ export const zh = {
   dismissFeedback: '关闭提示',
   'action.copy': '复制',
   'action.addToChat': '加入对话',
+  'action.askToFix': '让代理修复',
+  'action.dismiss': '忽略',
+  'action.recentCommands': '最近命令',
+  'action.sendLatestOutput': '发送最新输出',
   'action.openLink': '打开链接',
   'action.openPath': '打开文件',
   'remote.label': '远程 SSH 终端',
+  'command.exitCode': '退出 {code}',
+  'command.running': '运行中',
+  'command.empty': '暂无已记录的命令',
+  'command.fallbackHint': '当前 Shell 未上报 OSC 133 命令标记，可发送最近输出尾部。',
+  'command.unnamed': '（命令）',
 } satisfies Record<string, string>
 
 /** The terminal namespace key union. */
@@ -52,9 +61,18 @@ export const en = {
   dismissFeedback: 'Dismiss notification',
   'action.copy': 'Copy',
   'action.addToChat': 'Add to chat',
+  'action.askToFix': 'Ask agent to fix',
+  'action.dismiss': 'Dismiss',
+  'action.recentCommands': 'Recent commands',
+  'action.sendLatestOutput': 'Send latest output',
   'action.openLink': 'Open link',
   'action.openPath': 'Open file',
   'remote.label': 'Remote SSH terminal',
+  'command.exitCode': 'Exit {code}',
+  'command.running': 'Running',
+  'command.empty': 'No recorded commands yet',
+  'command.fallbackHint': 'This shell does not emit OSC 133 markers. You can send the latest output tail.',
+  'command.unnamed': '(command)',
 } satisfies Record<TerminalKey, string>
 
 /** Dictionary namespace owned by this plugin. */

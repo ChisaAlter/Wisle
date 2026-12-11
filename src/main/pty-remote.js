@@ -42,20 +42,21 @@ function formatPtyCreateResult(id, remoteBinding) {
  * @param {{
  *   cwd: string,
  *   dimensions: { cols: number, rows: number },
+ *   shellIntegration?: boolean,
  *   remoteBinding: any,
  *   backend: Function | null,
  *   spawnRemote: (binding: any, opts: any) => Promise<any>,
  *   callbacks: { onData: (data: string) => void, onExit: (code: number) => void },
  * }} params
  */
-async function spawnPtySession({ cwd, dimensions, remoteBinding, backend, spawnRemote, callbacks }) {
+async function spawnPtySession({ cwd, dimensions, shellIntegration, remoteBinding, backend, spawnRemote, callbacks }) {
   if (remoteBinding) {
     return spawnRemote(remoteBinding, { cols: dimensions.cols, rows: dimensions.rows, ...callbacks });
   }
   if (!backend) {
     throw new Error('terminal backend unavailable');
   }
-  return backend({ cwd, cols: dimensions.cols, rows: dimensions.rows, ...callbacks });
+  return backend({ cwd, cols: dimensions.cols, rows: dimensions.rows, shellIntegration, ...callbacks });
 }
 
 module.exports = {

@@ -14,6 +14,8 @@ export const DEFAULT_TERMINAL_COLS = 120
 export const DEFAULT_TERMINAL_ROWS = 30
 /** Retained scrollback cap; appendData drops from the head past this length. */
 export const MAX_TERMINAL_BUFFER = 256 * 1024
+/** Retained OSC 133 command block cap per PTY session. */
+export const MAX_TERMINAL_COMMANDS = 50
 
 /**
  * How far past the cap cut appendData scans for a clean boundary. A cut at an
@@ -39,6 +41,31 @@ export function realignBufferStart(text: string, start: number): number {
   return Number.isFinite(aligned) ? aligned : start
 }
 
+/** One structured command execution tracked via OSC 133 shell integration. */
+export type TerminalCommandBlock = {
+  id: string
+  command: string
+  cwd: string
+  startedAt: number
+  endedAt?: number
+  exitCode?: number
+  outputTail: string
+  phase: 'start' | 'end'
+}
+
+/** Structured command lifecycle event emitted by the main PTY controller. */
+export type PtyCommandEvent = {
+  id: string
+  commandId: string
+  phase: 'start' | 'end'
+  command: string
+  cwd: string
+  startedAt: number
+  endedAt?: number
+  exitCode?: number
+  outputTail: string
+}
+
 /** One live PTY session owned by a single terminal shell. */
 export type TerminalSessionRecord = {
   id: string
@@ -46,6 +73,10 @@ export type TerminalSessionRecord = {
   cols: number
   rows: number
   remote?: TerminalRemoteIdentity
+  commands?: TerminalCommandBlock[]
+  latestExitCode?: number
+  dismissedCommandId?: string
+  hasShellIntegration?: boolean
 }
 
 /** Monotonic position inside a terminal's bounded circular output buffer. */
@@ -117,6 +148,8 @@ type TerminalSessionActions = {
   split: (draft: TerminalSessionState, id: string, cwd: string, direction: TerminalSplitDirection, remote?: TerminalRemoteIdentity) => void
   close: (draft: TerminalSessionState, id: string) => void
   setSize: (draft: TerminalSessionState, id: string, cols: number, rows: number) => void
+  recordCommand: (draft: TerminalSessionState, event: PtyCommandEvent) => void
+  dismissFailedCommand: (draft: TerminalSessionState, id: string, commandId: string) => void
   failCreate: (draft: TerminalSessionState) => void
 }
 
@@ -131,6 +164,7 @@ export type TerminalSessionStoreHandle = EngineStoreHandle<TerminalSessionState,
    * acknowledgement must reflect only what a store really took in.
    */
   dispatchData: (id: string, data: string, seq: number) => number
+  dispatchCommand: (event: PtyCommandEvent) => void
   dispatchExit: (id: string) => void
   clearOutput: (id: string) => void
 }
@@ -443,6 +477,43 @@ export function createTerminalSessionStore(): TerminalSessionStoreHandle {
         session.cols = cols
         session.rows = rows
       },
+      recordCommand: (draft, event: PtyCommandEvent) => {
+        const session = draft.sessions.find(item => item.id === event.id)
+        if (session === undefined) return
+        session.hasShellIntegration = true
+        if (event.cwd) session.cwd = event.cwd
+        const commands = session.commands ?? (session.commands = [])
+        const existingIndex = commands.findIndex(cmd => cmd.id === event.commandId)
+        const nextBlock: TerminalCommandBlock = {
+          id: event.commandId,
+          command: event.command,
+          cwd: event.cwd || session.cwd,
+          startedAt: event.startedAt,
+          ...(event.endedAt !== undefined ? { endedAt: event.endedAt } : {}),
+          ...(event.exitCode !== undefined ? { exitCode: event.exitCode } : {}),
+          outputTail: event.outputTail,
+          phase: event.phase,
+        }
+        if (existingIndex >= 0) {
+          commands[existingIndex] = nextBlock
+        } else {
+          commands.push(nextBlock)
+          if (commands.length > MAX_TERMINAL_COMMANDS) {
+            commands.splice(0, commands.length - MAX_TERMINAL_COMMANDS)
+          }
+        }
+        if (event.phase === 'end' && typeof event.exitCode === 'number') {
+          session.latestExitCode = event.exitCode
+          if (event.exitCode !== 0 && session.dismissedCommandId !== event.commandId) {
+            delete session.dismissedCommandId
+          }
+        }
+      },
+      dismissFailedCommand: (draft, id: string, commandId: string) => {
+        const session = draft.sessions.find(item => item.id === id)
+        if (session === undefined) return
+        session.dismissedCommandId = commandId
+      },
       failCreate: (draft) => {
         draft.createFailed = true
       },
@@ -487,6 +558,9 @@ export function createTerminalSessionStore(): TerminalSessionStoreHandle {
         }
       }
       return consumed
+    },
+    dispatchCommand(event: PtyCommandEvent) {
+      for (const inst of live) inst.actions.recordCommand(event)
     },
     dispatchExit(id: string) {
       for (const inst of live) inst.actions.close(id)

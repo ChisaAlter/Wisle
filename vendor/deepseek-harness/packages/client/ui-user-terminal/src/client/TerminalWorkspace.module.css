@@ -24,10 +24,12 @@
 }
 
 .headerBar {
+  position: relative;
+  z-index: 4;
   display: flex;
   flex: none;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 8px;
   height: 32px;
   padding: 0 8px;
@@ -38,7 +40,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-right: auto;
   min-width: 0;
   max-width: min(72%, 440px);
   padding: 2px 8px;
@@ -76,6 +77,180 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--dsw-alias-label-secondary);
+}
+
+.recentCommandsWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.recentCommandsTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ds-font-family-sans, inherit);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 14px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .recentCommandsTrigger:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.recentCommandsChevron {
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+.recentCommandsMenu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: 320px;
+  max-width: min(360px, 85vw);
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
+  background: var(--dsh-panel-bg, var(--dsw-alias-bg-base));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.recentCommandRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.recentCommandMain {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 5px 6px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .recentCommandMain:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.recentCommandMain:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.recentCommandStatus {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  corner-shape: round;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.recentCommandStatusOk {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.recentCommandStatusFail {
+  border: 0.5px solid var(--dsw-alias-state-error-primary, #cf4a54);
+  background: rgba(207, 74, 84, 0.16);
+  color: var(--dsw-alias-state-error-primary, #ff989e);
+}
+
+.recentCommandText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recentCommandFix {
+  flex: none;
+  padding: 3px 6px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--ds-font-family-sans, inherit);
+  font-size: 10px;
+  line-height: 14px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .recentCommandFix:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.recentCommandEmpty {
+  padding: 8px 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ds-font-family-sans, inherit);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.recentCommandsFooter {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.recentCommandFallback {
+  width: 100%;
+  padding: 5px 6px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: var(--ds-font-family-sans, inherit);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .recentCommandFallback:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.recentCommandFallback:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .toolbar {
@@ -214,8 +389,136 @@
   isolation: isolate;
   display: flex;
   flex: 1;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+.paneCanvasWrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.failureBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  background: var(--dsh-panel-bg, var(--dsw-alias-bg-base));
+}
+
+.failureMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.failureBadge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border: 0.5px solid var(--dsw-alias-state-error-primary, #cf4a54);
+  border-radius: 999px;
+  corner-shape: round;
+  background: rgba(207, 74, 84, 0.2);
+  color: var(--dsw-alias-state-error-primary, #ff989e);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.failureCommand {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.failureActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.failurePrimaryAction {
+  padding: 4px 10px;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
+  background: var(--dsw-alias-brand-primary, #7aa2f7);
+  color: var(--dsw-alias-brand-primary-invert, #001a43);
+  font-family: var(--ds-font-family-sans, inherit);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.failurePrimaryAction:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.failurePrimaryAction:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.failureSecondaryAction {
+  padding: 3px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--ds-font-family-sans, inherit);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .failureSecondaryAction:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.failureSecondaryAction:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.failureDismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .failureDismiss:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .panePending {
