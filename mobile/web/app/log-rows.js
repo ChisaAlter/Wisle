@@ -1,5 +1,6 @@
 // app/log-rows.js — split from app.js (#442).
 import { h } from '../ui/dom.js';
+import { createStatusGlyph, getStatusMeta } from '../ui/status-indicator.js';
 import { lineDiff, toolRowModel } from '../conversation/tool-model.js?v=20260902-mobile-ui';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { hostCall } from '../host/backend.js';
@@ -103,6 +104,9 @@ function flowRowNode({ id, icon, title, summary, state, body, variant = '', extr
   const dot = document.createElement('span');
   dot.className = 'state-dot';
   dot.dataset.state = state;
+  dot.setAttribute('role', 'img');
+  dot.setAttribute('aria-label', getStatusMeta(state).label);
+  dot.append(createStatusGlyph(state, { className: 'state-dot-glyph', size: 12 }));
   lead.append(dot, flowIcon(icon));
   const titleNode = document.createElement('span');
   titleNode.className = 'flow-title';
@@ -483,6 +487,9 @@ export function logRowNode(row, { nested = false } = {}) {
     const dot = document.createElement('span');
     dot.className = 'state-dot';
     dot.dataset.state = 'error';
+    dot.setAttribute('role', 'img');
+    dot.setAttribute('aria-label', getStatusMeta('error').label);
+    dot.append(createStatusGlyph('error', { className: 'state-dot-glyph', size: 12 }));
     const main = document.createElement('span');
     main.className = 'turn-error-main';
     if (row.title) {

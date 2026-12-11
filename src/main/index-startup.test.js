@@ -189,7 +189,7 @@ test('启动顺序：ready 阶段步骤次序固定', () => {
 test('启动顺序：冷启动直进工作台不预建启动器，且 openLauncher 前的 sendToLauncher 消息完整保留', async () => {
   const winSrc = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8').replace(/\r\n/g, '\n');
   const slice = winSrc.slice(
-    winSrc.indexOf('function getLauncherWindow'),
+    winSrc.indexOf('function isLauncherLoaded'),
     winSrc.indexOf('module.exports = {'),
   );
   const sent = [];
@@ -214,7 +214,11 @@ test('启动顺序：冷启动直进工作台不预建启动器，且 openLaunch
     showInactive() {}
   }
   const api = vm.runInNewContext(
-    `let launcherWindow = null;\n${slice}\n({ getLauncherWindow, showLauncher, sendToLauncher, closeLauncherWindow })`,
+    `let launcherWindow = null;
+function getLauncherWindow() { return launcherWindow && !launcherWindow.isDestroyed() ? launcherWindow : null; }
+function setLauncherWindow(win) { launcherWindow = win || null; }
+${slice}
+({ getLauncherWindow, showLauncher, sendToLauncher, closeLauncherWindow })`,
     {
       BrowserWindow: FakeLauncherWindow,
       shellWindowChrome: (o) => o,

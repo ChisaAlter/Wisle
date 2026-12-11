@@ -10,6 +10,7 @@ const {
   onHarnessOriginChange, onMainWindowChange, isHarnessLoaded, sendToLauncher, showMain,
   openHarnessSettings, openHarnessSession, setRenderHintsSource,
 } = require('./window');
+const { onHarnessViewEvent, onThemeChange } = require('./window-registry');
 const { migrateLegacyNotificationShortcut } = require('./legacy-notification-shortcut');
 const { loadConfig, saveConfig, publicConfig, hasStoredWorkspace } = require('./config');
 const { DESKTOP_PET_FEATURE, configureDesktopPet, getDesktopPet } = require('./desktop-pet');
@@ -37,6 +38,24 @@ const yieldTurn = () => {
 /** @param {string} workspace */
 function persistInitialWorkspace(workspace) {
   if (!hasStoredWorkspace(workspace)) saveConfig({ workspace });
+}
+
+/**
+ * Bind browser guests to the current and future harness views.
+ * @param {() => any} getBrowserGuests
+ * @param {() => any} getShortcutService
+ */
+function subscribeBrowserGuests(getBrowserGuests, getShortcutService) {
+  const bind = (/** @type {any} */ view, /** @type {any} */ win) => {
+    getBrowserGuests()?.bind(
+      view.webContents,
+      win,
+      (/** @type {any} */ guest, /** @type {any} */ name) => getShortcutService()?.attachGuest(guest, name),
+    );
+  };
+  onHarnessViewEvent('created', bind);
+  const existingView = getHarnessView();
+  if (existingView) bind(existingView, getMainWindow());
 }
 const listInstalledPlugins = () => require('./plugins').listInstalledPlugins();
 /** @param {any} spec @param {any} options */
@@ -311,6 +330,10 @@ async function runAppReady({
   });
   const config = loadConfig();
   configureDesktopPet({ loadConfig, saveConfig, currentTheme });
+  onHarnessViewEvent('hide', (/** @type {any} */ win) => getDesktopPet()?.hide(win));
+  onHarnessViewEvent('layout', (/** @type {any} */ win) => getDesktopPet()?.layout(win));
+  onHarnessViewEvent('show', (/** @type {any} */ win) => getDesktopPet()?.show(win));
+  onThemeChange((/** @type {any} */ theme) => getDesktopPet()?.setTheme(theme));
   // Profile/config mutations must refuse BEFORE writing while a blocked
   // import journal persists — the same persistent verdict every other
   // write boundary honors, applied here because profile-ops owns no
@@ -567,6 +590,7 @@ async function runAppReady({
   });
   const existingView = getHarnessView();
   if (existingView) getShortcutService().attach(existingView);
+  onHarnessViewEvent('created', (/** @type {any} */ view) => getShortcutService()?.attach(view));
   const { buildMenu } = require('./menu');
   const rebuildMenu = () => buildMenu({
     onOpenWorkspace: () => ignoreFailure(pickWorkspace()),
@@ -658,12 +682,13 @@ async function runAppReady({
   // Sidebar browser guests (upstream webview model): lease-checked
   // will-attach-webview, per-workspace locked-down partitions, Host origin
   // unreachable from guests.
-  const { BrowserGuests, installBrowserGuests } = require('./browser-guests');
+  const { BrowserGuests, installBrowserGuests, getBrowserGuests } = require('./browser-guests');
   installBrowserGuests(new BrowserGuests(() => getHarnessOrigin()), {
     ipcMain,
     getView: () => getHarnessView(),
     getOrigin: () => getHarnessOrigin(),
   });
+  subscribeBrowserGuests(getBrowserGuests, getShortcutService);
 
   // Embedded Platform documents (usage/top-up): an isolated WebContentsView
   // child with account-scoped partitions and main-owned credential header
