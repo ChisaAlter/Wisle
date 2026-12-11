@@ -550,9 +550,25 @@ function linkRuntimeEntries(sourceDir, runtimeDir, linkedEntries, label) {
 }
 
 /**
+ * Remove legacy sibling `<owned>/dsh-shared` link left by pre-package-exports
+ * staging without descending into the target directory.
+ * @param {string} owned
+ */
+function removeLegacySiblingSharedLink(owned) {
+  const legacyLink = path.join(owned, 'dsh-shared');
+  const info = linkInfo(legacyLink);
+  if (!info) return;
+  if (info.isSymbolicLink() || info.isFile()) {
+    fs.unlinkSync(legacyLink);
+  } else {
+    fs.rmSync(legacyLink, { recursive: true, force: true });
+  }
+}
+
+/**
  * Copy a first-party vendor plugin into a profile-owned writable runtime
- * directory, wire Harness peers into its `node_modules`, link sibling
- * `dsh-shared`, and expose `<profileDir>/node_modules/<packageName>`.
+ * directory, wire Harness peers and `dsh-shared` into its `node_modules`,
+ * and expose `<profileDir>/node_modules/<packageName>`.
  * @param {{
  *   packageName: string,
  *   sourceDir: string,
@@ -605,9 +621,9 @@ function stageDesktopPluginRuntime({
 
   const modules = ownedDirectory(runtimeDir, 'node_modules', label);
   const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
+  removeLegacySiblingSharedLink(owned);
   if (fs.existsSync(path.join(sharedSrc, 'lib'))) {
-    // Plugins import sibling ../../dsh-shared/lib/*.mjs relative to runtime/lib/*.
-    ensureDirectoryLink(sharedSrc, path.join(owned, 'dsh-shared'));
+    // Staged plugins import public package exports (`dsh-shared/*`) via runtime/node_modules.
     ensureDirectoryLink(sharedSrc, path.join(modules, 'dsh-shared'));
   }
 
@@ -681,8 +697,8 @@ async function stageDesktopPluginRuntimeAsync({
 
     const modules = ownedDirectory(runtimeDir, 'node_modules', label);
     const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
+    removeLegacySiblingSharedLink(owned);
     if (fs.existsSync(path.join(sharedSrc, 'lib'))) {
-      ensureDirectoryLink(sharedSrc, path.join(owned, 'dsh-shared'));
       ensureDirectoryLink(sharedSrc, path.join(modules, 'dsh-shared'));
     }
 
