@@ -170,6 +170,7 @@ const TOOLS = Object.freeze({
   projects_add_task: { level: 'local', confirm: false, reason: '在项目内登记新任务及依赖，不直接执行外部命令。' },
   projects_update_task: { level: 'local', confirm: false, reason: '更新任务描述、备注、依赖、路由或验收状态。' },
   projects_memory: { level: 'local', confirm: false, reason: '读写或整理项目专属共享记忆目录内的主题文件。' },
+  projects_artifacts: { level: 'local', confirm: false, reason: '列出项目资料库产物或为当前任务登记交付物路径。' },
   projects_dispatch: { level: 'harness-governed', confirm: false, reason: '派发或续跑 Project 子任务；子会话的 shell/fs 由 Harness 沙箱与审批管理。' },
 
   // ---------- dsh-deepseek-tools ----------

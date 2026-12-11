@@ -9,6 +9,9 @@ let lastRigRect = null;
 let lastFullClear = 0;
 let renderLoopActive = false;
 let paintRequested = false;
+let windowOccluded = false;
+/** @type {(() => void) | null} */
+let wakeLoopFn = null;
 
 // ── presentation scheduler ──
 // Producers (inference completion, event handlers, settings pushes) mark the
@@ -73,7 +76,11 @@ function __setPerfOverrides({ presentPerSecond, inferPerSecond, superResolution 
 let presentScheduled = false;
 function requestFrame() {
   invalidate();
-  if (renderLoopActive || presentScheduled) { return; }
+  if (renderLoopActive) {
+    if (wakeLoopFn) { wakeLoopFn(); }
+    return;
+  }
+  if (presentScheduled) { return; }
   presentScheduled = true;
   const run = (now) => {
     presentScheduled = false;
@@ -84,6 +91,43 @@ function requestFrame() {
   };
   if (typeof requestAnimationFrame === 'function') { petLifetime.frame(run); }
   else { petLifetime.timeout(run, 16); }
+}
+
+/**
+ * True when an interactive or kinetic gesture demands 60fps updates.
+ * @param {number} now
+ * @returns {boolean}
+ */
+function hasActiveGestureCadence(now) {
+  if (interactive || dragging || dragMoved || thrown) { return true; }
+  if (stillAnimatingNow) { return true; }
+  if (typeof sleeping === 'boolean' && sleeping) { return false; }
+  if (stillCtl.entry && stillCtl.alpha > 0.01) { return true; }
+  return (now - landT < 600) || (now - throwT < 950) || (now - idle.lastInteract < 3000);
+}
+
+/**
+ * Determine active RAF tier: 60fps interactive active, 30fps normal idle,
+ * 15fps sleeping/powerSave/occluded, or 0fps standby when static/hidden/paused.
+ * @param {number} now
+ * @param {boolean} paused
+ * @param {boolean} [hasAvatarEngine]
+ * @returns {{ fps: number, intervalMs: number, tier: 'standby' | 'low' | 'idle' | 'active' }}
+ */
+function resolveLoopCadence(now, paused, hasAvatarEngine) {
+  if (paused || (typeof document !== 'undefined' && document.hidden)) {
+    return { fps: 0, intervalMs: 0, tier: 'standby' };
+  }
+  if (hasActiveGestureCadence(now)) {
+    return { fps: 60, intervalMs: 1000 / 60, tier: 'active' };
+  }
+  if (hasAvatarEngine === false && !paintRequested && !hasPendingDirtyRect()) {
+    return { fps: 0, intervalMs: 0, tier: 'standby' };
+  }
+  if ((typeof sleeping === 'boolean' && sleeping) || powerSaving(now) || windowOccluded) {
+    return { fps: 15, intervalMs: 1000 / 15, tier: 'low' };
+  }
+  return { fps: 30, intervalMs: 1000 / 30, tier: 'idle' };
 }
 
 // The single presentation gate. `now` is the rAF timestamp when available.
@@ -104,16 +148,51 @@ function maybePresent(now) {
   paintFrame();
 }
 
+/** @returns {boolean} */
+function hasPendingDirtyRect() {
+  return Boolean(lastPaintRect || lastFeedRect || lastParticleRect || lastBubbleRect || lastPanelRect);
+}
+
 /** @param {any} activeStill */
 function hasVisibleCanvasState(activeStill) {
   return Boolean(painted || activeStill || feed || particles.length || bubble || panel
-    || lastPaintRect || lastFeedRect || lastParticleRect || lastBubbleRect || lastPanelRect);
+    || hasPendingDirtyRect());
 }
 
 function syncIdleSurfaceRegions() {
   if (chatRect || chatFeedbackRect || surfaceRegionKey) {
     reportSurfaceRegions();
   }
+}
+
+/**
+ * Compute tight character dirty rect clamped to the viewport.
+ * @returns {{ x: number, y: number, w: number, h: number }}
+ */
+function characterDirtyRect() {
+  const b = petBodyBounds();
+  const pad = 24;
+  const x = Math.floor(Math.min(drawPos.x, b.x)) - pad;
+  const y = Math.floor(Math.min(drawPos.y, b.y)) - pad;
+  const right = Math.ceil(Math.max(drawPos.x + petW(), b.right)) + pad;
+  const bottom = Math.ceil(Math.max(drawPos.y + petH(), b.bottom)) + pad;
+  const vw = window.innerWidth || (x + 1);
+  const vh = window.innerHeight || (y + 1);
+  const cx0 = Math.max(0, x);
+  const cy0 = Math.max(0, y);
+  const cx1 = Math.min(vw, right);
+  const cy1 = Math.min(vh, bottom);
+  return { x: cx0, y: cy0, w: Math.max(1, cx1 - cx0), h: Math.max(1, cy1 - cy0) };
+}
+
+/**
+ * Compare two integer rectangles to avoid duplicate clearRect passes.
+ * @param {{ x: number, y: number, w: number, h: number } | null} a
+ * @param {{ x: number, y: number, w: number, h: number } | null} b
+ * @returns {boolean}
+ */
+function sameDirtyRect(a, b) {
+  return Boolean(a && b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h);
 }
 
 function paintFrame() {
@@ -127,32 +206,9 @@ function paintFrame() {
     syncIdleSurfaceRegions();
     return;
   }
-  // Self-healing sweep: every ~1.5s clear the WHOLE surface once. Dirty
-  // rects track each painter's ink, but any pixel that slips outside its
-  // tracked rect (shadow bleed, emoji overshoot, transform slips) would
-  // otherwise stay on this layered window forever — the sweep bounds every
-  // leak's lifetime to ~1.5s regardless of which painter missed.
-  const nowMs = performance.now();
-  // Rig path: always full-clear. Dirty rects leaked ghosts whenever ink
-  // escaped a tracked rect (fast throws, pose swaps, half-faded tails) —
-  // on a transparent layered window each miss persisted as a splice mark.
-  // One clearRect is ~free at this canvas size and makes ghosts impossible.
-  if (rig.ready || nowMs - lastFullClear > 1500) {
-    lastFullClear = nowMs;
-    const clearStart = petPerf.enabled ? performance.now() : 0;
-    ctx2d.clearRect(0, 0, window.innerWidth, window.innerHeight);
-    petPerf.bump('fullSurfaceClear');
-    if (petPerf.enabled) { petPerf.record('fullClear', performance.now() - clearStart); }
-  }
-  // Clear the full draw region, not the measured alpha box: body morphing
-  // can push pixels (tail, hair) past the box measured on an early frame,
-  // and anything painted outside the cleared rect smears across the screen.
-  const rect = {
-    x: Math.floor(drawPos.x) - 24,
-    y: Math.floor(drawPos.y) - 24,
-    w: petW() + 48,
-    h: petH() + 48,
-  };
+  // Compute tight character bounding rect (rig AABB or body bounds) so only
+  // the dirty character region is cleared and redrawn — zero blind full clears.
+  const rect = rig.ready ? rigDirtyRect() : characterDirtyRect();
   // A hanging still is drawn at the cursor, which can sit far from drawPos
   // — union its real rect into the clear region or it smears.
   if (stillCtl.entry && stillCtl.alpha > 0.01) {
@@ -178,8 +234,9 @@ function paintFrame() {
   }
   // ALL clears first, then all draws — a clear after a draw erases part of
   // the character (the spray band once cut her in half).
-  if (lastPaintRect) {
-    ctx2d.clearRect(lastPaintRect.x, lastPaintRect.y, lastPaintRect.w, lastPaintRect.h);
+  const prevPaint = lastPaintRect;
+  if (prevPaint) {
+    ctx2d.clearRect(prevPaint.x, prevPaint.y, prevPaint.w, prevPaint.h);
   }
   if (lastFeedRect) {
     ctx2d.clearRect(lastFeedRect.x, lastFeedRect.y, lastFeedRect.w, lastFeedRect.h);
@@ -197,7 +254,9 @@ function paintFrame() {
     ctx2d.clearRect(lastPanelRect.x, lastPanelRect.y, lastPanelRect.w, lastPanelRect.h);
     lastPanelRect = null;
   }
-  ctx2d.clearRect(rect.x, rect.y, rect.w, rect.h);
+  if (!sameDirtyRect(prevPaint, rect)) {
+    ctx2d.clearRect(rect.x, rect.y, rect.w, rect.h);
+  }
   // The falling bowl lives outside the pet rect — it needs its own cleared
   // column spanning the whole drop path, or each frame's bowl smears down
   // the screen into a capsule-shaped streak.
@@ -239,7 +298,7 @@ function paintFrame() {
       drawLive();
     }
   } else if (rig.ready) {
-    drawRig();
+    blitRig();
   } else {
     if (painted && liveAlpha > 0.01) {
       const opacity = Math.max(0.3, Math.min(1, settings.opacity || 1));
@@ -264,7 +323,7 @@ function paintFrame() {
   if (particles.length) {
     drawParticles(performance.now());
   }
-  lastBubbleRect = drawBubble(performance.now()) || null;
+  lastBubbleRect = blitBubble(performance.now()) || null;
   // The card rides a cached raster — one clearRect + one drawImage per frame
   // instead of ~270 lines of text metrics and gradient fills.
   lastPanelRect = blitPanel() || null;

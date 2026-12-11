@@ -30,7 +30,7 @@ function collectGeneratedArtifactWatchPaths() {
 
 const generatedWatch = collectGeneratedArtifactWatchPaths()
 
-/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, tools: boolean, motion: boolean }} CiScope */
+/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, remote: boolean, tools: boolean, motion: boolean }} CiScope */
 /** @typedef {keyof CiScope} ScopeKey */
 
 const CI_INFRA_RE = /^\.github\/(?:workflows|actions)\//
@@ -82,6 +82,15 @@ function isDshWhalePath(path) {
 }
 
 /** @param {string} path */
+function isRemotePath(path) {
+  return path.startsWith('vendor/chisacode-remote/') ||
+    path.startsWith('mobile/web/') ||
+    /^src\/main\/(?:dshd-|dsh-remote|mobile-web|remote-)/.test(path) ||
+    /^src\/shared\/(?:dshd-|lan\.)/.test(path) ||
+    /^scripts\/(?:prepare-dshd-remote|bundle-chisacode-mobile-client|link-chisacode-deps|test-remote-ci|lib\/dshd-remote-runtime)/.test(path)
+}
+
+/** @param {string} path */
 function isAgentPolicyPath(path) {
   return path === 'AGENTS.md' ||
     path === 'CLAUDE.md' ||
@@ -102,16 +111,17 @@ function isIgnoredDocPath(path) {
 /** @param {string} path */
 function isTypecheckSourcePath(path) {
   return /^tsconfig\.check(\.(dom|launcher|pet))?\.json$/.test(path) ||
-    (/^(src\/(shared|preload|main|main-launcher|host|launcher|renderer)\/|mobile\/web\/)/.test(path) && !/\.test\.(js|mjs|cjs)$/.test(path))
+    (/^(src\/(shared|preload|main|main-launcher|host|launcher|renderer|whale-ui)\/|mobile\/web\/|types\/)/.test(path) && !/\.test\.(js|mjs|cjs)$/.test(path))
 }
 
 /** @param {string} path */
 function isToolOnlyInfraPath(path) {
   return path === 'knip.json' ||
     path.startsWith('.cursor/rules/') ||
+    path.startsWith('tools/') ||
     path.startsWith('.githooks/') ||
     isAgentPolicyPath(path) ||
-    /^\.github\/workflows\/(?:magpie-)?cnb-mirror\.yml$/.test(path) ||
+    /^\.github\/workflows\/(?:(?:magpie-)?cnb-mirror|fuzz|flaky|desktop-performance|release-android)\.yml$/.test(path) ||
     /^scripts\/(verify-md-links\.mjs|check-regression-guards\.mjs|check-project-guards\.mjs|lib\/(?:gate|cnb-client)\.mjs|publish-release\.mjs|publish-macos-supplement\.mjs|sync-cnb\.mjs|sync-magpie-cnb\.mjs|release-download\.mjs|ci-scope\.mjs)$/.test(path)
 }
 
@@ -165,6 +175,7 @@ function classifyTestPath(path, scope, leafHarnessPackages) {
   }
   if (isVendorPluginPath(path)) scope.vendor_plugins = true
   if (isDshWhalePath(path)) scope.whale_web = true
+  if (isRemotePath(path)) scope.remote = true
 }
 
 /** @param {string} path */
@@ -185,7 +196,7 @@ function isVendorProvenancePath(path) {
 const SCOPE_RULES = [
   {
     scopes: ['product'],
-    test: (path) => /^(src\/|mobile\/|dsh-acp\/|assets\/|build\/)/.test(path) ||
+    test: (path) => /^(src\/|mobile\/web\/|dsh-acp\/|assets\/|build\/)/.test(path) ||
       /^(pnpm(-lock\.yaml|-workspace\.yaml)|\.npmrc|electron-builder.*\.yml)$/.test(path),
   },
   {
@@ -206,6 +217,7 @@ const SCOPE_RULES = [
     test: (path) => isDshWhalePath(path) ||
       /^scripts\/(?:build-dsh-whale-client|run-whale-big-fish-qa)\.mjs$/.test(path),
   },
+  { scopes: ['remote'], test: isRemotePath },
   { scopes: ['tools'], test: isGeneratedWatchPath },
   { scopes: ['motion'], test: isMotionPath },
 ]
@@ -216,7 +228,7 @@ const SCOPE_RULES = [
  * @param {Set<string>} leafHarnessPackages
  */
 function classifyPath(path, scope, leafHarnessPackages) {
-  if (path.startsWith('scripts/') || isTypecheckSourcePath(path)) scope.tools = true
+  if (path.startsWith('scripts/') || path.startsWith('dsh-acp/') || isTypecheckSourcePath(path)) scope.tools = true
   if (isToolOnlyInfraPath(path)) { scope.tools = true; return }
   if (/\.test\.(js|mjs)$/.test(path)) { classifyTestPath(path, scope, leafHarnessPackages); return }
   if (isHarnessTrigger(path)) markHarnessTrigger(path, scope, leafHarnessPackages)
@@ -239,6 +251,7 @@ function analyzePaths(paths, { manual = false } = {}) {
     harness_full: manual,
     vendor_plugins: manual,
     whale_web: manual,
+    remote: manual,
     tools: manual,
     motion: manual,
   }
@@ -312,6 +325,7 @@ export function applyEventScope(scope, { release = false, mainPush = false } = {
     result.harness = true
     result.harness_full = true
     result.whale_web = true
+    result.remote = true
     result.motion = true
   }
   return result

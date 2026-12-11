@@ -855,19 +855,23 @@ export class DiscordRuntime {
     this.#unregisterOutbound();
     const bridge = this.#outboundBridge ?? getActiveBotOutboundBridge();
     if (!bridge || typeof bridge.registerSender !== 'function') return;
+    const deliver = async (payload) => {
+      if (!this.#status.ready || !this.#api) {
+        throw Object.assign(new Error('Discord bot is not connected'), { code: 'channel_not_connected' });
+      }
+      const components = Array.isArray(payload.card?.components) ? payload.card.components : undefined;
+      const res = await this.#api.createMessage({
+        channelId: payload.targetId,
+        content: payload.text,
+        replyToMessageId: payload.replyTo,
+        ...(components ? { components } : {}),
+        signal: payload.signal ?? this.#abortController?.signal,
+      });
+      return { messageId: typeof res?.id === 'string' && res.id ? res.id : null };
+    };
     this.#unregisterOutboundSender = bridge.registerSender('discord', {
-      sendText: async (payload) => {
-        if (!this.#status.ready || !this.#api) {
-          throw Object.assign(new Error('Discord bot is not connected'), { code: 'channel_not_connected' });
-        }
-        const res = await this.#api.createMessage({
-          channelId: payload.targetId,
-          content: payload.text,
-          replyToMessageId: payload.replyTo,
-          signal: payload.signal ?? this.#abortController?.signal,
-        });
-        return { messageId: typeof res?.id === 'string' && res.id ? res.id : null };
-      },
+      sendCard: deliver,
+      sendText: deliver,
     }, { accountId: this.#config.botId });
   }
 
