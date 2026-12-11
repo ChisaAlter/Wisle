@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { parse as load } from 'yaml'
 import { applyEventScope, applyReleaseScope, parseTargetedHarnessArgs, selectChecks, selectHarnessTargets, versionChanged } from './ci-scope.mjs'
+import { modules as mutationModules } from './mutation/critical-boundaries.mjs'
 
 const EMPTY = {
   product: false,
@@ -354,4 +355,24 @@ test('guard helper modules, cursor rules, agent policy files, and knip config st
   const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   assert.ok(ci.jobs.tools.steps.some(s => String(s.run || '').includes('npm run check:guards')))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:unused'))
+})
+
+test('mutation-gated test edits trigger tools and product while unrelated tests keep tools false', () => {
+  assert.ok(mutationModules.length > 0, 'expected at least one mutation-gated module')
+  for (const item of mutationModules) {
+    assert.deepEqual(
+      selectChecks([item.test]),
+      scope({ product: true, tools: true }),
+      `${item.test} must enable product and tools`,
+    )
+  }
+  for (const unrelatedTest of ['src/main/update.test.js', 'src/preload/file-preview.test.js']) {
+    assert.deepEqual(
+      selectChecks([unrelatedTest]),
+      scope({ product: true }),
+      `${unrelatedTest} should not trigger tools`,
+    )
+  }
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:mutation'))
 })

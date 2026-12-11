@@ -38,6 +38,7 @@
     "src/launcher/**/*",
     "scripts/**/*",
     "vendor/dsh-deepseek-tools/**/*",
+    "vendor/dsh-engineering-policy/**/*",
     "vendor/dsh-platform-session/**/*",
     "vendor/dsh-project/**/*",
     "vendor/dsh-shared/**/*",

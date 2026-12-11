@@ -3,7 +3,7 @@ import path from 'node:path';
 import { runtimeBundle } from './agent-runtime.js';
 import { acpErrorMessage } from './errors.js';
 import { stageLog } from './store-file.js';
-import { assertWorkspaceContainment } from './delegate-cwd.js';
+import { assertWorkspaceContainment, isWindowsUncOrDevicePath } from './delegate-cwd.js';
 import {
   providerRequestKind,
   permissionDecisionOf,
@@ -13,6 +13,18 @@ import {
 
 const MAX_WRITTEN_PATHS = 4096;
 const DANGEROUS_TERMINAL_ENV_RE = /^(?:LD_PRELOAD|LD_LIBRARY_PATH|DYLD_.*|NODE_OPTIONS|PYTHONSTARTUP|BASH_ENV|ENV|IFS|PATH)$/i;
+
+function resolveBridgePathRequest(request, cwd) {
+  if (!request || typeof request !== 'object') return request;
+  const rawPath = typeof request.path === 'string' ? request.path : '';
+  if (!rawPath || rawPath.includes('\0') || isWindowsUncOrDevicePath(rawPath) || path.isAbsolute(rawPath)) {
+    return request;
+  }
+  if (process.platform === 'win32' && /^[A-Za-z]:/.test(rawPath)) {
+    return request;
+  }
+  return { ...request, path: path.resolve(cwd, rawPath) };
+}
 
 export function sanitizeTerminalRequestEnv(rawEnv) {
   if (Array.isArray(rawEnv)) {
@@ -65,36 +77,38 @@ export async function wireSessionHandlers(conn) {
 
   // ACP runtime AntigravityClientFiles: symlink-aware containment inside the session
   // workspace, 8 MiB read cap, 1-indexed line/limit slicing.
-  const clientFs = await clientFileSystem([conn.cwd]);
-  const fullFs = await clientFileSystem([path.parse(path.resolve(conn.cwd)).root]);
+  const clientFs = await clientFileSystem([conn.cwd], conn.cwd);
+  const fullFs = await clientFileSystem([path.parse(path.resolve(conn.cwd)).root], conn.cwd);
   const fileBridge = () => runtimePolicy.sandboxPolicy?.type === 'dangerFullAccess' ? fullFs : clientFs;
   stageLog('clientfs-ready');
 
   const handlers = {
     handleRequestPermission: async (params, requestContext) =>
-      conn._resolvePermission(params, runtimePolicy, requestContext),
+      resolveSessionPermission(conn, params, runtimePolicy, requestContext),
     handleReadTextFile: async (request) => {
-      stageLog('fs-read ' + JSON.stringify(request).slice(0, 300));
-      const out = await fileBridge().readTextFile(request);
+      const normalized = resolveBridgePathRequest(request, conn.cwd);
+      stageLog('fs-read ' + JSON.stringify(normalized).slice(0, 300));
+      const out = await fileBridge().readTextFile(normalized);
       stageLog('fs-read-done');
       return out;
     },
     handleWriteTextFile: async (request) => {
       if (runtimePolicy.sandboxPolicy?.type === 'readOnly') throw new Error('The active runtime policy is read-only.');
+      const normalized = resolveBridgePathRequest(request, conn.cwd);
       if (runtimePolicy.approvalPolicy !== 'never') {
-        const decision = await conn._requestApproval({ title: `Write file: ${request.path}`, kind: 'edit', params: {}, toolCall: { kind: 'edit', rawInput: { path: request.path } } });
+        const decision = await conn._requestApproval({ title: `Write file: ${normalized.path}`, kind: 'edit', params: {}, toolCall: { kind: 'edit', rawInput: { path: normalized.path } } });
         if (!['accept', 'acceptForSession'].includes(decision)) throw new Error('File write was not approved.');
       }
       stageLog('fs-write ' + JSON.stringify({
-        path: request?.path,
-        bytes: typeof request?.content === 'string' ? Buffer.byteLength(request.content, 'utf8') : 0,
+        path: normalized?.path,
+        bytes: typeof normalized?.content === 'string' ? Buffer.byteLength(normalized.content, 'utf8') : 0,
       }));
-      const out = await fileBridge().writeTextFile(request);
+      const out = await fileBridge().writeTextFile(normalized);
       stageLog('fs-write-done');
       if (conn.writtenPaths.size >= MAX_WRITTEN_PATHS) {
         conn.writtenPaths.delete(conn.writtenPaths.values().next().value);
       }
-      conn.writtenPaths.add(path.resolve(conn.cwd, String(request?.path ?? '')));
+      conn.writtenPaths.add(path.resolve(conn.cwd, String(normalized?.path ?? '')));
       return out;
     },
     // ACP runtime adapter.ts:6121-6195 — codex MCP approvals go through policy (the
@@ -213,7 +227,7 @@ export async function wireSessionHandlers(conn) {
     // run with host privileges, so creation passes the execute disposition —
     // allow, a recorded approval grant, or a fresh interactive approval.
     handlers.handleCreateTerminal = (request) =>
-      conn._handleCreateTerminal(request, terminals, runtimePolicy, providers, toPromise);
+      handleCreateTerminal(conn, request, terminals, runtimePolicy, providers, toPromise);
     handlers.handleTerminalOutput = (request) =>
       toPromise(terminals.output(request));
     handlers.handleTerminalWaitForExit = (request) =>
@@ -236,7 +250,7 @@ export async function wireSessionHandlers(conn) {
         conn._copilotRouting.registerExtensions({
           runtime: conn.handle.service,
           finishSubagent: (notice) =>
-            effect.Effect.sync(() => conn._finishSubagent(notice)),
+            effect.Effect.sync(() => finishSubagentNotice(conn, notice)),
         }),
       )
       .catch(() => { /* Copilot routing is an optional notification; it must not change the completed session event. */ });
@@ -274,6 +288,7 @@ export async function requestTerminalExecuteApproval(conn, request, envKeys = []
   if (decision === 'acceptForSession') {
     conn._policyGrants?.recordApproval({
       kind: 'command',
+      toolKind: 'execute',
       scope: 'session',
       turnKey: turn?.turnKey ?? null,
     });
@@ -286,12 +301,22 @@ export async function handleCreateTerminal(conn, request, terminals, runtimePoli
   if (disposition === 'deny') {
     throw new Error('The active runtime policy does not allow terminal/create.');
   }
-  if (request?.cwd && runtimePolicy.sandboxPolicy?.type !== 'dangerFullAccess') {
-    assertWorkspaceContainment(conn.cwd, String(request.cwd), { label: String(request.cwd) });
+  let resolvedCwd;
+  if (request?.cwd) {
+    const rawCwd = String(request.cwd);
+    if (runtimePolicy.sandboxPolicy?.type !== 'dangerFullAccess') {
+      resolvedCwd = assertWorkspaceContainment(conn.cwd, rawCwd, { label: rawCwd });
+    } else {
+      resolvedCwd = path.isAbsolute(rawCwd) ? rawCwd : path.resolve(conn.cwd, rawCwd);
+    }
   }
   const { sanitizedEnv, envKeys } = sanitizeTerminalRequestEnv(request?.env);
   const safeRequest = request && typeof request === 'object'
-    ? { ...request, ...(sanitizedEnv !== undefined ? { env: sanitizedEnv } : {}) }
+    ? {
+        ...request,
+        ...(resolvedCwd !== undefined ? { cwd: resolvedCwd } : {}),
+        ...(sanitizedEnv !== undefined ? { env: sanitizedEnv } : {}),
+      }
     : request;
   const turn = conn.activeTurn;
   const grants = conn._policyGrants;
@@ -301,7 +326,7 @@ export async function handleCreateTerminal(conn, request, terminals, runtimePoli
       : grants.allowsExecute(turn.turnKey)),
   );
   if (disposition !== 'allow' && !granted) {
-    await conn._requestTerminalExecuteApproval(safeRequest, envKeys);
+    await requestTerminalExecuteApproval(conn, safeRequest, envKeys);
   }
   if (conn.closed) throw new Error('ACP connection closed before terminal creation.');
   return toPromise(terminals.create(safeRequest));
@@ -402,6 +427,7 @@ export async function resolveSessionPermission(conn, params, runtimePolicy) {
     ) {
       conn._policyGrants?.recordApproval({
         kind: 'command',
+        toolKind: toolCall.kind,
         scope: decision === 'acceptForSession' ? 'session' : 'turn',
         turnKey: turn.turnKey,
       });
