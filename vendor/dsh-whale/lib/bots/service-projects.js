@@ -33,12 +33,13 @@ async function readRawProjectsList(projectsSvc) {
 
 /** @param {any} proj */
 function normalizeProjectOption(proj) {
-  if (!proj || typeof proj !== 'object' || proj.archived === true) return null;
-  const id = typeof proj.id === 'string' ? proj.id.trim() : '';
+  if (!proj || typeof proj !== 'object' || proj.archived === true || proj.lifecycle === 'archived') return null;
+  const rawId = proj.projectId ?? proj.id;
+  const id = typeof rawId === 'string' ? rawId.trim() : '';
   if (!id) return null;
-  const rawPath = proj.workspace ?? proj.path ?? proj.dir ?? null;
+  const rawPath = proj.canonicalWorkingDirectory ?? proj.workspace ?? proj.path ?? proj.dir ?? null;
   const dirPath = typeof rawPath === 'string' && rawPath.trim() ? rawPath.trim() : null;
-  const title = String(proj.name ?? proj.title ?? (dirPath ? path.basename(dirPath) : id)).trim() || id;
+  const title = String(proj.title ?? proj.name ?? (dirPath ? path.basename(dirPath) : id)).trim() || id;
   return { id, title, path: dirPath, kind: /** @type {const} */ ('project') };
 }
 

@@ -202,6 +202,15 @@ function createDesktopCapabilityBridges({ ctx = null, options = {} }) {
   return { recordSkillDraft, voiceState, voiceToggle };
 }
 
+/** @param {Record<string, any>} options */
+function resolveImOwnerAuthOptions(options) {
+  return {
+    verifyImOwner: typeof options.verifyImOwner === 'function' ? options.verifyImOwner : null,
+    singleOwnerGate: options.singleOwnerGate ?? null,
+    authorizedMemberLookup: options.authorizedMemberLookup ?? null,
+  };
+}
+
 /**
  * Boot the complete Bots runtime for a given `$DSH_HOME`.
  * @param {{
@@ -222,12 +231,17 @@ function createDesktopCapabilityBridges({ ctx = null, options = {} }) {
  *   recordSkillDraft?: any,
  *   voiceBridge?: any,
  *   onError?: (error: unknown, context?: Record<string, any>) => void,
+ *   verifyImOwner?: (params: Record<string, any>) => boolean | { ok?: boolean, authorized?: boolean, role?: string, reason?: string },
+ *   singleOwnerGate?: any,
+ *   authorizedMemberLookup?: any,
  *   _skipImActionBinding?: boolean,
  *   installAgentPermissionSync?: boolean,
  *   getRecentOwnerMessages?: (bot: any, opts?: any) => Promise<any[]> | any[],
  *   runLookAroundSweep?: (bot: any, prompt: string) => Promise<{ ok: boolean, summary?: string }>,
  *   runTidyUpModel?: (bot: any, prompt: string, route?: any, options?: any) => Promise<string | null>,
  *   sweepIntervalMs?: number,
+ *   webhookRateLimitPerMin?: number,
+ *   webhookIpRateLimitPerMin?: number,
  * }} options
  */
 export function createBotsRuntime(options) {
@@ -250,7 +264,7 @@ export function createBotsRuntime(options) {
   const itemsStore = createItemsStore(db, { dshHome, botsStore });
   const groupsStore = createGroupsStore(db);
   const workStore = createWorkStore(db);
-  const memoryService = createMemoryService({ metaRoot, db });
+  const memoryService = createMemoryService({ metaRoot, db, ctx });
 
   // Zero-LLM monthly journal hook: append closed Work Items to memory/journal/YYYY-MM.md
   itemsStore.onItemClosed((/** @type {any} */ item) => {
@@ -309,6 +323,7 @@ export function createBotsRuntime(options) {
     hasCustomWakeBot: typeof options.wakeBot === 'function',
     startupRecovery: { toolWal: toolWalRecovery },
     onError: options.onError ?? null,
+    ...resolveImOwnerAuthOptions(options),
     isClosed: () => closed,
     recordSkillDraft: desktopBridges.recordSkillDraft,
     voiceState: desktopBridges.voiceState,
@@ -386,6 +401,7 @@ export function createBotsRuntime(options) {
   });
 
   runtime.groupsService = createGroupsService({
+    ctx,
     botsStore,
     groupsStore,
     sessionRuntime: runtime.sessionRuntime,
@@ -411,11 +427,10 @@ export function createBotsRuntime(options) {
   });
 
   runtime.connectorsService = createConnectorsService({
-    dshHome,
-    botsStore,
-    workStore,
-    eventBus,
-    onBotUpdated: (bot) => {
+    dshHome, botsStore, workStore, eventBus,
+    ...(options.webhookRateLimitPerMin !== undefined ? { webhookRateLimitPerMin: options.webhookRateLimitPerMin } : {}),
+    ...(options.webhookIpRateLimitPerMin !== undefined ? { webhookIpRateLimitPerMin: options.webhookIpRateLimitPerMin } : {}),
+    onBotUpdated: (/** @type {any} */ bot) => {
       if (botsStore.getGlobalConfig().petBotId === bot?.id || bot?.imDefault !== undefined) {
         runtime.legacyCompat?.syncLegacySettingsProjection(bot);
       }
@@ -571,30 +586,27 @@ export function createBotsRuntime(options) {
     }
   }
 
-  /**
-   * Periodic maintenance sweep:
-   * 1. Auto-close completed/7-day quiet side chats (skipping Home & open tabs)
-   * 2. Trigger 3-day check-backs on waiting items without triggers
-   * 3. Sweep settled/merged retained worktrees via `worktreeRunner?.sweepSettledWorktrees?.()`
-   * @param {{ now?: number, quiet?: any, waiting?: any }} [sweepOpts]
-   */
+  /** @param {any} govOpts @param {number} now */
+  function sweepGovernanceRecords(govOpts, now) {
+    return {
+      webhookEventsPruned: workStore.pruneWebhookEvents?.(govOpts?.webhookEventsOlderThanMs, now) ?? 0,
+      automationClaimsPruned: workStore.pruneAutomationClaims?.(govOpts?.automationClaimsOlderThanMs, now) ?? 0,
+      toolWalPruned: workStore.pruneToolWal?.(govOpts?.toolWalOlderThanMs, now) ?? 0,
+    };
+  }
+
+  /** @param {{ now?: number, quiet?: any, waiting?: any, governance?: any }} [sweepOpts] */
   runtime.runPeriodicSweeps = async (sweepOpts = {}) => {
-    if (closed || dbHandle.isReadOnly) {
-      return { ok: false, skipped: true };
-    }
+    if (closed || dbHandle.isReadOnly) return { ok: false, skipped: true };
     const now = Number.isFinite(sweepOpts?.now) ? Number(sweepOpts.now) : Date.now();
     const quiet = await runtime.sessionRuntime?.sweepQuietChats?.({ now, ...(sweepOpts?.quiet ?? {}) });
     const waiting = runtime.itemsStore?.sweepWaitingCheckBacks?.({ now, ...(sweepOpts?.waiting ?? {}) }) ?? null;
     notifyWaitingCheckBackMail(waiting);
     const worktrees = await runtime.worktreeRunner?.sweepSettledWorktrees?.({
-      now,
-      db,
-      botsStore,
-      workStore,
-      itemsStore,
-      botsRoot: botsRootDir(dshHome),
+      now, db, botsStore, workStore, itemsStore, botsRoot: botsRootDir(dshHome),
     });
-    return { ok: true, quiet, waiting, worktrees };
+    const governance = sweepGovernanceRecords(sweepOpts?.governance, now);
+    return { ok: true, quiet, waiting, worktrees, governance };
   };
 
   /** @type {ReturnType<typeof setInterval> | null} */
