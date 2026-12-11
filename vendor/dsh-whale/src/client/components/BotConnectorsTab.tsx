@@ -3,7 +3,14 @@
 // schema v2 single-channel -> Bot or Group Room route bindings, card capability badges, per-channel /task toggles,
 // docked Plan-Gate Card Preview, and local inbound Webhooks with full URL & HMAC-SHA256 status.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  extractCreatedWebhookSecret,
+  formatConnectorError,
+  reconcileConnectorsLoad,
+  reduceWebhookDeleteConfirm,
+  shouldClearRevealedSecret,
+} from '../../shared/bot-connectors-state.js';
 import {
   BOT_IM_CHANNELS,
   BOT_WEBHOOK_MAX_SKEW_SEC,
@@ -18,8 +25,10 @@ import {
   setConnectorChannelTaskEnabled,
   type BotRecord,
 } from '../store/rpc';
+import { ConfirmDialogShell } from './BotConfirmDialogs';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import {
+  IconAlertTriangle,
   IconCopy,
   IconPlug,
   IconPlus,
@@ -72,6 +81,12 @@ interface WebhookInfo {
   createdAt?: number | null;
 }
 
+interface RevealedWebhookSecret {
+  webhookId: string;
+  name: string;
+  secret: string;
+}
+
 interface ConnectorsPayload {
   botId?: string;
   imDefault?: boolean;
@@ -122,20 +137,47 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
   const [previewChannelKind, setPreviewChannelKind] = useState<string>('feishu');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [webhooksError, setWebhooksError] = useState<string | null>(null);
   const [addingHook, setAddingHook] = useState(false);
   const [hookName, setHookName] = useState('');
   const [hookSecret, setHookSecret] = useState('');
+  const [revealedSecret, setRevealedSecret] = useState<RevealedWebhookSecret | null>(null);
+  const [pendingDeleteHook, setPendingDeleteHook] = useState<WebhookInfo | null>(null);
   const [hmacGuideOpen, setHmacGuideOpen] = useState(false);
+  const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    setData(null);
+    setWebhooks([]);
+    setRouteEntries({});
+    setLoadError(null);
+    setWebhooksError(null);
+    setAddingHook(false);
+    setHookName('');
+    setHookSecret('');
+    setRevealedSecret((cur) => (shouldClearRevealedSecret(cur, { type: 'bot-switch' }) ? null : cur));
+    setPendingDeleteHook((cur) => reduceWebhookDeleteConfirm(cur, { type: 'bot-switch' }).pending);
+    return () => {
+      loadSeqRef.current += 1;
+      setRevealedSecret(null);
+    };
+  }, [bot.id]);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const [connRes, hookRes] = await Promise.allSettled([
         callBotRpc<ConnectorsPayload>('bots.connectors.list', { botId: bot.id }),
         callBotRpc<WebhookInfo[] | { webhooks?: WebhookInfo[] }>(RPC_METHODS.CONNECTORS_WEBHOOK_LIST, { botId: bot.id }),
       ]);
-      if (connRes.status === 'fulfilled' && connRes.value && typeof connRes.value === 'object') {
-        const payload = connRes.value;
+      if (seq !== loadSeqRef.current) {
+        return;
+      }
+      const next = reconcileConnectorsLoad(connRes, hookRes, bot.id);
+      if (next.hasData && next.data) {
+        const payload = next.data as ConnectorsPayload;
         setData(payload);
         const nextEntries: Record<string, RouteEntryState> = {};
 
@@ -163,26 +205,19 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
           };
         }
         setRouteEntries(nextEntries);
-        if (hookRes.status !== 'fulfilled') {
-          setWebhooks(Array.isArray(payload.webhooks) ? payload.webhooks : []);
-        }
       }
-      if (hookRes.status === 'fulfilled') {
-        const val = hookRes.value;
-        const list = Array.isArray(val) ? val : (Array.isArray(val?.webhooks) ? val.webhooks : []);
-        if (list.length > 0 || connRes.status !== 'fulfilled' || !(connRes.value?.webhooks?.length)) {
-          setWebhooks(list);
-        } else if (connRes.status === 'fulfilled' && Array.isArray(connRes.value?.webhooks)) {
-          setWebhooks(connRes.value.webhooks);
-        }
+      if (next.webhooks !== null) {
+        setWebhooks(next.webhooks as WebhookInfo[]);
       }
-    } catch (err) {
-      botsStore.pushToast({
-        message: err instanceof Error ? err.message : String(err),
-        tone: 'error',
-      });
+      setLoadError(next.loadError);
+      setWebhooksError(next.webhooksError);
+      for (const message of next.toastMessages) {
+        botsStore.pushToast({ message, tone: 'error' });
+      }
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [bot.id]);
 
@@ -396,24 +431,27 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
     }
     setSaving(true);
     try {
-      await callBotRpc(RPC_METHODS.CONNECTORS_WEBHOOK_CREATE, {
-        botId: bot.id,
-        name: trimmed,
-        ...(hookSecret.trim() ? { secret: hookSecret.trim() } : {}),
-      });
+      const created = await callBotRpc<{ webhook?: WebhookInfo; secret?: string }>(
+        RPC_METHODS.CONNECTORS_WEBHOOK_CREATE,
+        {
+          botId: bot.id,
+          name: trimmed,
+          ...(hookSecret.trim() ? { secret: hookSecret.trim() } : {}),
+        },
+      );
+      const extracted = extractCreatedWebhookSecret(created, trimmed);
+      if (extracted) {
+        setRevealedSecret(extracted);
+      }
       setHookName('');
       setHookSecret('');
       setAddingHook(false);
       await load();
-    } catch {
-      const nextHooks = [
-        ...webhooks.map((w) => ({ id: w.id, name: w.name, enabled: w.enabled, createdAt: w.createdAt })),
-        { name: trimmed, enabled: true, ...(hookSecret.trim() ? { secret: hookSecret.trim() } : {}) },
-      ];
-      await updatePatch({ webhooks: nextHooks });
-      setHookName('');
-      setHookSecret('');
-      setAddingHook(false);
+    } catch (err) {
+      botsStore.pushToast({
+        message: formatConnectorError(err, zh ? '创建 Webhook 失败' : 'Failed to create webhook'),
+        tone: 'error',
+      });
     } finally {
       setSaving(false);
     }
@@ -423,12 +461,14 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
     setSaving(true);
     try {
       await callBotRpc(RPC_METHODS.CONNECTORS_WEBHOOK_DELETE, { botId: bot.id, webhookId: id, id });
+      setPendingDeleteHook(null);
+      setRevealedSecret((cur) => (shouldClearRevealedSecret(cur, { type: 'webhook-deleted', webhookId: id }) ? null : cur));
       await load();
-    } catch {
-      const nextHooks = webhooks
-        .filter((w) => w.id !== id)
-        .map((w) => ({ id: w.id, name: w.name, enabled: w.enabled, createdAt: w.createdAt }));
-      await updatePatch({ webhooks: nextHooks });
+    } catch (err) {
+      botsStore.pushToast({
+        message: formatConnectorError(err, zh ? '删除 Webhook 失败' : 'Failed to delete webhook'),
+        tone: 'error',
+      });
     } finally {
       setSaving(false);
     }
@@ -465,134 +505,159 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
             </button>
           </div>
 
-          <div className="dsh-bots-settings-row">
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontWeight: 500, fontSize: 13 }}>
-                {zh ? '作为默认 IM 接待队友' : 'Default IM routing bot'}
-              </div>
-              <div className="dsh-bots-muted">
-                {zh
-                  ? '未单独绑定 Bot 或群聊室路由的渠道消息将自动回退到此队友；通道凭据请在「设置 › 远程 › 消息渠道」配置。'
-                  : 'Unassigned IM messages fall back to this bot. Configure channel credentials in Settings › Remote › Channels.'}
-              </div>
-            </div>
-            <Switch
-              checked={Boolean(data?.imDefault)}
-              label={zh ? '设为全局 IM 默认入口队友' : 'Global IM default bot'}
-              disabled={saving || loading}
-              onChange={() => void updatePatch({ imDefault: !data?.imDefault })}
-            />
-          </div>
-
-          <div className="dsh-bots-pcard" style={{ padding: 0, overflow: 'hidden' }}>
-            {channels.map((ch) => {
-              const isGroup = ch.targetKind === 'group';
-              const isInteractive = ch.cardCapability === 'interactive_card';
-              const selectOptions = isGroup
-                ? [
-                    { id: '', label: zh ? '选择群聊室...' : 'Select Group Room...' },
-                    ...allGroups.map((group) => {
-                      const isCoordinator = typeof group.replyMode === 'object'
-                        ? group.replyMode?.kind === 'coordinator'
-                        : group.replyMode === 'coordinator';
-                      return {
-                        id: group.id,
-                        label: isCoordinator
-                          ? `${group.name} (${zh ? '群聊 · Plan-Gate' : 'Group · Plan-Gate'})`
-                          : `${group.name} (${zh ? '群聊' : 'Group'})`,
-                      };
-                    }),
-                  ]
-                : [
-                    { id: '', label: zh ? '默认回退' : 'Default fallback' },
-                    ...allBots.map((candidate) => ({ id: candidate.id, label: candidate.name })),
-                  ];
-              return (
-                <div
-                  key={ch.kind}
-                  className="dsh-bots-channel-row"
-                  data-dsh-bots-channel={ch.kind}
-                  data-dsh-bots-channel-target-kind={ch.targetKind}
-                  data-dsh-bots-channel-capability={ch.cardCapability}
-                  onClick={() => setPreviewChannelKind(ch.kind)}
+          {loadError && (
+            <div className="dsh-bots-pcard dsh-bots-pcard-warn" role="alert" data-dsh-bots-connectors-error="channels">
+              <div className="dsh-bots-row">
+                <div className="dsh-bots-row-left" style={{ fontWeight: 600 }}>
+                  <IconAlertTriangle size={14} className="dsh-bots-text-warn" />
+                  <span>{zh ? '加载 IM 渠道失败' : 'Failed to load IM channels'}</span>
+                </div>
+                <button
+                  type="button"
+                  className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+                  disabled={loading}
+                  onClick={() => void load()}
                 >
-                  <div className="dsh-bots-channel-meta">
-                    <span style={{ fontWeight: 500 }}>{ch.label}</span>
-                    <span className={`dsh-bots-badge ${ch.configured ? 'dsh-bots-badge-success' : ''}`}>
-                      {ch.configured ? (zh ? '已配置' : 'Configured') : (zh ? '未配置' : 'Not configured')}
-                    </span>
+                  <IconRefresh size={11} />
+                  <span>{zh ? '重试' : 'Retry'}</span>
+                </button>
+              </div>
+              <div className="dsh-bots-muted">{loadError}</div>
+            </div>
+          )}
+
+          {(data !== null || !loadError) && (
+            <>
+              <div className="dsh-bots-settings-row">
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontWeight: 500, fontSize: 13 }}>
+                    {zh ? '作为默认 IM 接待队友' : 'Default IM routing bot'}
                   </div>
-
-                  <div className="dsh-bots-channel-controls">
-                    <div
-                      className="dsh-bots-segmented"
-                      role="group"
-                      aria-label={zh ? `${ch.label} 路由目标类型` : `${ch.label} route target type`}
-                    >
-                      <button
-                        type="button"
-                        className={`dsh-bots-segmented-btn ${!isGroup ? 'is-active' : ''}`}
-                        aria-pressed={!isGroup}
-                        disabled={saving}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleSwitchTargetKind(ch.kind, 'bot');
-                        }}
-                      >
-                        {zh ? 'Bot' : 'Bot'}
-                      </button>
-                      <button
-                        type="button"
-                        className={`dsh-bots-segmented-btn ${isGroup ? 'is-active' : ''}`}
-                        aria-pressed={isGroup}
-                        disabled={saving || allGroups.length === 0}
-                        title={allGroups.length === 0 ? (zh ? '请先创建群聊室' : 'Create a Group Room first') : undefined}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleSwitchTargetKind(ch.kind, 'group');
-                        }}
-                      >
-                        {zh ? '群聊室' : 'Group Room'}
-                      </button>
-                    </div>
-
-                    <SettingsSelect
-                      data-dsh-bots-channel-route={ch.kind}
-                      aria-label={zh ? `${ch.label} 路由目标` : `${ch.label} route target`}
-                      variant="inline"
-                      size="sm"
-                      align="end"
-                      fallbackClassName="dsh-bots-pselect dsh-bots-route-select"
-                      value={isGroup ? (ch.routeGroupId ?? '') : (ch.routeBotId ?? '')}
-                      disabled={saving}
-                      options={selectOptions}
-                      onChange={(next) => void handleSetRouteTarget(ch.kind, ch.targetKind, next)}
-                    />
-
-                    <span className={`dsh-bots-badge ${isInteractive ? 'dsh-bots-badge-accent' : ''}`}>
-                      {isInteractive
-                        ? (zh ? '交互卡片' : 'Interactive Card')
-                        : (zh ? '指令回退' : 'Command Fallback')}
-                    </span>
-
-                    <div
-                      className="dsh-bots-task-toggle"
-                      data-dsh-bots-channel-tasks={ch.kind}
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <span>/task</span>
-                      <Switch
-                        checked={ch.tasksEnabled}
-                        label={zh ? `${ch.label} 启用 /task 后台任务` : `Enable /task background runs for ${ch.label}`}
-                        disabled={saving}
-                        onChange={() => void handleToggleTasksEnabled(ch.kind, !ch.tasksEnabled)}
-                      />
-                    </div>
+                  <div className="dsh-bots-muted">
+                    {zh
+                      ? '未单独绑定 Bot 或群聊室路由的渠道消息将自动回退到此队友；通道凭据请在「设置 › 远程 › 消息渠道」配置。'
+                      : 'Unassigned IM messages fall back to this bot. Configure channel credentials in Settings › Remote › Channels.'}
                   </div>
                 </div>
-              );
-            })}
-          </div>
+                <Switch
+                  checked={Boolean(data?.imDefault)}
+                  label={zh ? '设为全局 IM 默认入口队友' : 'Global IM default bot'}
+                  disabled={saving || loading}
+                  onChange={() => void updatePatch({ imDefault: !data?.imDefault })}
+                />
+              </div>
+
+              <div className="dsh-bots-pcard" style={{ padding: 0, overflow: 'hidden' }}>
+                {channels.map((ch) => {
+                  const isGroup = ch.targetKind === 'group';
+                  const isInteractive = ch.cardCapability === 'interactive_card';
+                  const selectOptions = isGroup
+                    ? [
+                        { id: '', label: zh ? '选择群聊室...' : 'Select Group Room...' },
+                        ...allGroups.map((group) => {
+                          const isCoordinator = typeof group.replyMode === 'object'
+                            ? group.replyMode?.kind === 'coordinator'
+                            : group.replyMode === 'coordinator';
+                          return {
+                            id: group.id,
+                            label: isCoordinator
+                              ? `${group.name} (${zh ? '群聊 · Plan-Gate' : 'Group · Plan-Gate'})`
+                              : `${group.name} (${zh ? '群聊' : 'Group'})`,
+                          };
+                        }),
+                      ]
+                    : [
+                        { id: '', label: zh ? '默认回退' : 'Default fallback' },
+                        ...allBots.map((candidate) => ({ id: candidate.id, label: candidate.name })),
+                      ];
+                  return (
+                    <div
+                      key={ch.kind}
+                      className="dsh-bots-channel-row"
+                      data-dsh-bots-channel={ch.kind}
+                      data-dsh-bots-channel-target-kind={ch.targetKind}
+                      data-dsh-bots-channel-capability={ch.cardCapability}
+                      onClick={() => setPreviewChannelKind(ch.kind)}
+                    >
+                      <div className="dsh-bots-channel-meta">
+                        <span style={{ fontWeight: 500 }}>{ch.label}</span>
+                        <span className={`dsh-bots-badge ${ch.configured ? 'dsh-bots-badge-success' : ''}`}>
+                          {ch.configured ? (zh ? '已配置' : 'Configured') : (zh ? '未配置' : 'Not configured')}
+                        </span>
+                      </div>
+
+                      <div className="dsh-bots-channel-controls">
+                        <div
+                          className="dsh-bots-segmented"
+                          role="group"
+                          aria-label={zh ? `${ch.label} 路由目标类型` : `${ch.label} route target type`}
+                        >
+                          <button
+                            type="button"
+                            className={`dsh-bots-segmented-btn ${!isGroup ? 'is-active' : ''}`}
+                            aria-pressed={!isGroup}
+                            disabled={saving}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleSwitchTargetKind(ch.kind, 'bot');
+                            }}
+                          >
+                            {zh ? 'Bot' : 'Bot'}
+                          </button>
+                          <button
+                            type="button"
+                            className={`dsh-bots-segmented-btn ${isGroup ? 'is-active' : ''}`}
+                            aria-pressed={isGroup}
+                            disabled={saving || allGroups.length === 0}
+                            title={allGroups.length === 0 ? (zh ? '请先创建群聊室' : 'Create a Group Room first') : undefined}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleSwitchTargetKind(ch.kind, 'group');
+                            }}
+                          >
+                            {zh ? '群聊室' : 'Group Room'}
+                          </button>
+                        </div>
+
+                        <SettingsSelect
+                          data-dsh-bots-channel-route={ch.kind}
+                          aria-label={zh ? `${ch.label} 路由目标` : `${ch.label} route target`}
+                          variant="inline"
+                          size="sm"
+                          align="end"
+                          fallbackClassName="dsh-bots-pselect dsh-bots-route-select"
+                          value={isGroup ? (ch.routeGroupId ?? '') : (ch.routeBotId ?? '')}
+                          disabled={saving}
+                          options={selectOptions}
+                          onChange={(next) => void handleSetRouteTarget(ch.kind, ch.targetKind, next)}
+                        />
+
+                        <span className={`dsh-bots-badge ${isInteractive ? 'dsh-bots-badge-accent' : ''}`}>
+                          {isInteractive
+                            ? (zh ? '交互卡片' : 'Interactive Card')
+                            : (zh ? '指令回退' : 'Command Fallback')}
+                        </span>
+
+                        <div
+                          className="dsh-bots-task-toggle"
+                          data-dsh-bots-channel-tasks={ch.kind}
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span>/task</span>
+                          <Switch
+                            checked={ch.tasksEnabled}
+                            label={zh ? `${ch.label} 启用 /task 后台任务` : `Enable /task background runs for ${ch.label}`}
+                            disabled={saving}
+                            onChange={() => void handleToggleTasksEnabled(ch.kind, !ch.tasksEnabled)}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
 
         <div className="dsh-bots-psection">
@@ -664,10 +729,96 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
             </div>
           )}
 
-          {webhooks.length === 0 ? (
-            <div className="dsh-bots-empty">
-              {zh ? '尚未配置本地 Webhook。创建后可接收签名外部事件触发机器人处理。' : 'No local webhooks configured yet.'}
+          {revealedSecret && (
+            <div
+              className="dsh-bots-pcard dsh-bots-pcard-warn"
+              role="status"
+              data-dsh-bots-webhook-secret={revealedSecret.webhookId || 'created'}
+            >
+              <div className="dsh-bots-row-left" style={{ fontWeight: 600 }}>
+                <IconAlertTriangle size={14} className="dsh-bots-text-warn" />
+                <span>
+                  {zh
+                    ? `请保存「${revealedSecret.name}」的 HMAC 密钥`
+                    : `Save HMAC secret for ${revealedSecret.name}`}
+                </span>
+              </div>
+              <div className="dsh-bots-muted">
+                {zh
+                  ? '此密钥仅展示一次，关闭后将无法再次查看，请立即复制保存。'
+                  : 'Shown once only. Store this signing secret now because it cannot be viewed again.'}
+              </div>
+              <div
+                className="dsh-bots-tsv-mono"
+                style={{
+                  padding: '7px 10px',
+                  borderRadius: 'var(--dsw-radius-sm)',
+                  border: '0.5px solid var(--dsw-alias-border-l1)',
+                  background: 'var(--dsw-alias-bg-layer-1)',
+                  wordBreak: 'break-all',
+                  userSelect: 'all',
+                  fontSize: 12,
+                  lineHeight: '18px',
+                }}
+              >
+                {revealedSecret.secret}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
+                  onClick={() => {
+                    void botsStore.copyToClipboard(revealedSecret.secret).then((ok) => {
+                      botsStore.pushToast({
+                        message: ok
+                          ? (zh ? '已复制 Webhook 密钥' : 'Copied webhook secret')
+                          : (zh ? '复制失败' : 'Copy failed'),
+                        tone: ok ? 'success' : 'error',
+                      });
+                    });
+                  }}
+                >
+                  <IconCopy size={12} />
+                  <span>{zh ? '复制密钥' : 'Copy secret'}</span>
+                </button>
+                <button
+                  type="button"
+                  className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+                  onClick={() => setRevealedSecret((cur) => (shouldClearRevealedSecret(cur, { type: 'dismiss' }) ? null : cur))}
+                >
+                  {zh ? '关闭' : 'Dismiss'}
+                </button>
+              </div>
             </div>
+          )}
+
+          {webhooksError && (
+            <div className="dsh-bots-pcard dsh-bots-pcard-warn" role="alert" data-dsh-bots-connectors-error="webhooks">
+              <div className="dsh-bots-row">
+                <div className="dsh-bots-row-left" style={{ fontWeight: 600 }}>
+                  <IconAlertTriangle size={14} className="dsh-bots-text-warn" />
+                  <span>{zh ? '加载 Webhook 列表失败' : 'Failed to load webhooks'}</span>
+                </div>
+                <button
+                  type="button"
+                  className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+                  disabled={loading}
+                  onClick={() => void load()}
+                >
+                  <IconRefresh size={11} />
+                  <span>{zh ? '重试' : 'Retry'}</span>
+                </button>
+              </div>
+              <div className="dsh-bots-muted">{webhooksError}</div>
+            </div>
+          )}
+
+          {webhooks.length === 0 ? (
+            !webhooksError ? (
+              <div className="dsh-bots-empty">
+                {zh ? '尚未配置本地 Webhook。创建后可接收签名外部事件触发机器人处理。' : 'No local webhooks configured yet.'}
+              </div>
+            ) : null
           ) : (
             webhooks.map((hook) => {
               const fullUrl = buildWebhookDisplayUrl(hook);
@@ -706,7 +857,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                         type="button"
                         className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon dsh-bots-pbtn-danger"
                         title={zh ? '删除' : 'Delete'}
-                        onClick={() => void handleRemoveWebhook(hook.id)}
+                        onClick={() => setPendingDeleteHook((cur) => reduceWebhookDeleteConfirm(cur, { type: 'request', hook }).pending)}
                       >
                         <IconTrash size={12} />
                       </button>
@@ -796,6 +947,30 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
           </div>
         </aside>
       )}
+
+      <ConfirmDialogShell
+        open={Boolean(pendingDeleteHook)}
+        danger
+        busy={saving}
+        title={pendingDeleteHook
+          ? (zh ? `删除 Webhook「${pendingDeleteHook.name}」？` : `Delete webhook "${pendingDeleteHook.name}"?`)
+          : ''}
+        description={zh
+          ? '删除后，使用该 Webhook 的入站请求将立即失败，且无法撤销。'
+          : 'Inbound requests using this webhook will immediately fail. This action cannot be undone.'}
+        confirmLabel={zh ? '删除 Webhook' : 'Delete webhook'}
+        onCancel={() => {
+          if (!saving) {
+            setPendingDeleteHook((cur) => reduceWebhookDeleteConfirm(cur, { type: 'cancel' }).pending);
+          }
+        }}
+        onConfirm={() => {
+          const { executeDeleteId } = reduceWebhookDeleteConfirm(pendingDeleteHook, { type: 'confirm' });
+          if (executeDeleteId) {
+            void handleRemoveWebhook(executeDeleteId);
+          }
+        }}
+      />
     </div>
   );
 
