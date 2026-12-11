@@ -8,34 +8,7 @@ import {
   IconSettingsOutline16,
 } from './primitives.js';
 import { ACP_PREFIX, editableModelOptions } from './utils.js';
-
-function renderSessionOptionField({ option, value, disabled, onChange, t }) {
-  return h(
-    'label',
-    { key: option.id, className: 'dsh-acp-session-option', title: option.description || '' },
-    h('span', null, option.name || option.label || option.id),
-    option.type === 'boolean'
-      ? h('input', {
-          type: 'checkbox',
-          checked: value === true,
-          disabled,
-          onChange: (event) => void onChange(option, event.target.checked),
-        })
-      : h(
-          'select',
-          {
-            className: 'dsh-acp-settings-select',
-            value: value ?? '',
-            disabled,
-            onChange: (event) => void onChange(option, event.target.value),
-          },
-          value === undefined ? h('option', { value: '', disabled: true }, t('effort.providerDefault')) : null,
-          (option.options || []).map((choice) =>
-            h('option', { key: choice.id, value: choice.id }, choice.name || choice.label || choice.id),
-          ),
-        ),
-  );
-}
+import { renderOptionField, resolveOptionValue } from './option-control.js';
 
 export function AgentSessionOptions({ sessionId, directory, rpc, openAgentSettings, t, locked, dismiss, reportFailure }) {
   const state = useSyncExternalStore(
@@ -116,16 +89,17 @@ export function AgentSessionOptions({ sessionId, directory, rpc, openAgentSettin
       },
     },
     !sessionId && agentId && modelId
-      ? h('div', { className: 'dsh-acp-ms-aside-meta' }, t('options.needsSession'))
+      ? h('div', { className: 'dsh-acp-ms-option-note' }, t('options.needsSession'))
       : null,
     config?.key === key && (!config.sessionId || config.sessionId === sessionId)
       ? config.options.map((option) =>
-          renderSessionOptionField({
+          renderOptionField({
             option,
-            value: config.selections.find((selection) => selection.id === option.id)?.value ?? option.currentValue,
+            value: resolveOptionValue(config.selections, option),
             disabled: Boolean(locked || saving || state.pending),
             onChange: changeOption,
             t,
+            className: 'dsh-acp-session-option',
           }),
         )
       : null,
@@ -133,7 +107,6 @@ export function AgentSessionOptions({ sessionId, directory, rpc, openAgentSettin
       Button,
       {
         size: 'sm',
-        shape: 'pill',
         disabled: locked,
         icon: h(IconSettingsOutline16, { size: 14 }),
         onClick: () => {

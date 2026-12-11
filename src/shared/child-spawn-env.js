@@ -5,6 +5,7 @@ const path = require('node:path');
 const { DESKTOP_DSH_HOME_DIRNAME, applyDesktopDshHome } = require('./dsh-home');
 const { applyOfficialDeepSeekSpawnEnv } = require('./official-deepseek-env');
 const { prependPath } = require('./env-path');
+const { getCachedLoginShellEnvironment } = require('./login-shell-environment');
 const { safeRemove } = require('./fs-safe');
 
 const COMPILE_CACHE_DIR_PARTS = ['cache', 'v8-compile-cache'];
@@ -218,7 +219,7 @@ async function pruneStaleCompileCaches(managedRoot, keepVersion, options = {}) {
  */
 function childSpawnEnv(config, {
   extras = [],
-  baseEnv = process.env,
+  baseEnv = getCachedLoginShellEnvironment(),
   userDataDir,
   appVersion,
   compileCacheDir,
