@@ -213,8 +213,8 @@ button { cursor: pointer; }
 }
 .primary-btn:hover { background: var(--dsw-alias-button-primary-hover); }
 .connect-dock > .primary-btn:hover { filter: brightness(1.06); }
-.ghost-btn { border: 1px solid var(--dsw-alias-border-l2); background: transparent; }
-.connect-dock > .ghost-btn { border-color: var(--mobile-connect-panel-border); color: var(--mobile-connect-ink); }
+.ghost-btn { border: 1px solid var(--dsw-alias-border-control); background: transparent; }
+.connect-dock > .ghost-btn { color: var(--mobile-connect-ink); }
 .ghost-btn:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .primary-btn:disabled, .ghost-btn:disabled {
   opacity: 0.48; cursor: not-allowed; filter: none;
@@ -242,7 +242,7 @@ button { cursor: pointer; }
   margin: 0; text-align: center; color: var(--mobile-connect-muted);
 }
 .connect-trust { font-size: 11px; line-height: 18px; letter-spacing: 0.04em; }
-.connect-entry-hint { font-size: 10px; line-height: 16px; opacity: 0.78; }
+.connect-entry-hint { font-size: 10px; line-height: 16px; }
 .connect-dock > .row-desc { margin: 0; padding: 0 8px; text-align: center; color: var(--mobile-connect-muted); }
 /* 已保存的电脑：连接坞内的紧凑重连行。 */
 .saved-computers { display: flex; flex-direction: column; gap: 6px; }
@@ -295,7 +295,7 @@ button { cursor: pointer; }
 .cloud-head-title { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 19px; font-weight: 600; color: var(--mobile-connect-ink); }
 .cloud-badge {
   padding: 1px 7px; border-radius: 999px; font-size: 10px; line-height: 16px; font-weight: 500;
-  color: var(--dsw-alias-state-success-primary);
+  color: var(--dsw-alias-state-success-text);
   background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent);
 }
 .cloud-meta { font-size: 11px; line-height: 16px; color: var(--mobile-connect-muted); overflow-wrap: anywhere; }
@@ -929,7 +929,7 @@ button { cursor: pointer; }
   flex: none; display: grid; place-items: center;
   width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
   background: var(--dsw-alias-state-business-primary);
-  color: var(--dsw-static-neutral-bluish-00);
+  color: var(--dsw-alias-label-primary-foreground);
   font-size: 13px; line-height: 20px; font-weight: 600;
 }
 .new-session {
@@ -1060,7 +1060,8 @@ button { cursor: pointer; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .tile:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.tile[aria-pressed="true"] {
+.tile[aria-pressed="true"],
+.tile[aria-selected="true"] {
   border-color: var(--dsw-alias-state-business-primary);
   background: var(--dsw-specific-sidebar-nav-item-active-accent);
   color: var(--dsw-alias-state-business-primary);
@@ -1562,7 +1563,8 @@ button { cursor: pointer; }
   width: 100%; padding: 6px 10px; border: 0; border-radius: 8px;
   background: transparent; text-align: left;
 }
-.slash-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.slash-item:hover,
+.slash-item[aria-selected="true"] { background: var(--dsw-alias-interactive-bg-hover); }
 .slash-item b { font-weight: 500; font-size: 13px; line-height: 20px; font-family: var(--ds-font-family-code); }
 .slash-item span {
   font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary);
