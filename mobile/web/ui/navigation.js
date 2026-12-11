@@ -13,7 +13,8 @@ export function stepBackSettingsPane(state) {
   return '';
 }
 
-const DIRECT_BACK_TARGETS = [
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const BACK_MODAL_TARGETS = [
   ['lightbox', 'lightbox'],
   ['sessionConfirm', 'sessionConfirm'],
   ['confirmAction', 'confirmAction'],
@@ -24,7 +25,8 @@ const DIRECT_BACK_TARGETS = [
   ['gitDialog', 'git'],
 ];
 
-const SECONDARY_BACK_TARGETS = [
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const BACK_SURFACE_TARGETS = [
   ['history', 'history'],
   ['sessionMenu', 'sessionMenu'],
   ['workspaceMenu', 'workspaceMenu'],
@@ -35,15 +37,25 @@ const SECONDARY_BACK_TARGETS = [
   ['sessionsOpen', 'sessions'],
 ];
 
+/**
+ * Find the first truthy state key in priority order and return its target name.
+ * @param {any} state
+ * @param {ReadonlyArray<readonly [string, string]>} entries
+ */
+function firstMatchingTarget(state, entries) {
+  for (const [key, target] of entries) {
+    if (state[key]) return target;
+  }
+  return '';
+}
+
 /** Navigation is projected from owned UI state, never from host payloads. */
 export function backTarget(state) {
-  for (const [key, target] of DIRECT_BACK_TARGETS) {
-    if (state[key]) return target;
-  }
+  const modalTarget = firstMatchingTarget(state, BACK_MODAL_TARGETS);
+  if (modalTarget) return modalTarget;
   if (state.newSession) return state.newSession.step === 'browse' ? 'directory' : 'newSession';
-  for (const [key, target] of SECONDARY_BACK_TARGETS) {
-    if (state[key]) return target;
-  }
+  const surfaceTarget = firstMatchingTarget(state, BACK_SURFACE_TARGETS);
+  if (surfaceTarget) return surfaceTarget;
   if (state.settingsOpen) {
     if (!state.settingsPane) return 'settings';
     return stepBackSettingsPane(state) ? 'settingsSubPane' : 'settingsPane';
