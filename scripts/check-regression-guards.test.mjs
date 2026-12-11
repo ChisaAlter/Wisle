@@ -251,6 +251,34 @@ test('design invariants guard blocks boot token leaks, parallel palette, fw 650,
   assert.match(out, /mobile\/web\/index\.html: forbidden --boot-\* token/);
 });
 
+test('focus-ring outline guard rejects bare outline: none/0 without :focus-visible in CSS and HTML', (t) => {
+  const clean = makeFixture(t, {
+    'src/renderer/sample.css': [
+      '.ok1:focus:not(:focus-visible) { outline: none; }',
+      '.ok1:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color); }',
+      '.ok2:focus { outline: none; }',
+      '.ok2:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); }',
+      '.box:focus-within .inner:focus { outline: none; }',
+      '.delegated-btn:focus-visible { outline: none; }',
+      '.row:has(> .delegated-btn:focus-visible) { outline: 2px solid var(--dsw-focus-ring-color); }',
+    ].join('\n'),
+    'src/renderer/pet.html': '<style>.field:focus:not(:focus-visible) { outline: none; } .field:focus-visible { outline: 2px solid blue; }</style>\n',
+  });
+  assert.deepEqual(collect(clean), []);
+
+  const bad = makeFixture(t, {
+    'src/renderer/sample.css': '.bad-none { outline: none; }\n.bad-zero { outline: 0; }\n.bad-fv:focus-visible { outline: none; }\n',
+    'src/renderer/pet.html': '<style>#chat textarea { outline: none; }</style>\n',
+    'vendor/dsh-whale/src/client/styles/bots.css': '.dsh-bots-inline-rename { outline: none; }\n',
+  });
+  const out = collect(bad).join('\n');
+  assert.match(out, /sample\.css: forbidden bare outline: none\/0 on "\.bad-none"/);
+  assert.match(out, /sample\.css: forbidden bare outline: none\/0 on "\.bad-zero"/);
+  assert.match(out, /sample\.css: forbidden bare outline: none\/0 on "\.bad-fv:focus-visible"/);
+  assert.match(out, /pet\.html: forbidden bare outline: none\/0 on "#chat textarea"/);
+  assert.match(out, /bots\.css: forbidden bare outline: none\/0 on "\.dsh-bots-inline-rename"/);
+});
+
 test('retired HTTP RemoteGateway guard rejects resurrected files, legacy URL, and RemoteGateway instantiation', (t) => {
   const bad = makeFixture(t, {
     'src/main/remote.js': 'module.exports = {};\n',
