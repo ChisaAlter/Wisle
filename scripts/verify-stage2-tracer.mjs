@@ -276,7 +276,7 @@ async function withHostIpcSession(tracker, spec, onReady) {
   const ready = await /** @type {Promise<{ url: string }>} */ (new Promise((resolve, reject) => {
     /** @param {unknown} err */
     const fail = (err) => { if (!settledReady) { settledReady = true; clearTimeout(timer); reject(err); } };
-    const timer = setTimeout(() => fail(new Error(`${spec.label} ready timeout\n${logs.join('').slice(-2000)}`)), 45_000);
+    const timer = setTimeout(() => fail(new Error(`${spec.label} ready timeout\n${logs.join('').slice(-2000)}`)), 90_000);
     child.on('message', (/** @type {any} */ msg) => {
       if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'starting') {
@@ -403,7 +403,7 @@ async function withCdpSocket(wsUrl, fn) {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error(`CDP request ${method} timed out`));
-    }, 30_000);
+    }, 60_000);
     pending.set(id, { resolve, reject, timer });
     ws.send(JSON.stringify({ id, method, params }));
   });

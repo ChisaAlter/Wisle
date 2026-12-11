@@ -4,12 +4,12 @@
  * hunk data and localized strings — no host queries, git actions, or feature
  * locales — so any comparison surface can render it.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode, UIEvent } from 'react'
 import {
   grammarLoadCount, highlighterWarmed, StreamingHighlightSession, subscribeGrammarLoaded, warmHighlighter,
 } from './markdown/highlight.ts'
-import { dispatchHighlightJobs } from './markdown/highlight-jobs.ts'
+import { dispatchHighlightJobs, type HighlightJobRun } from './markdown/highlight-jobs.ts'
 import type { HighlightSpan } from './code-highlighting.ts'
 import css from './ReviewDiff.module.css'
 
@@ -18,6 +18,9 @@ export const MAX_RENDERED_LINES = 5000
 
 /** Default per-chunk line budget when progressive expansion is enabled. */
 export const DEFAULT_PROGRESSIVE_CHUNK_LINES = 400
+
+/** Maximum characters rendered inline on a single diff line before folding behind an expand toggle. */
+export const MAX_DISPLAY_LINE_CHARS = 4096
 
 /**
  * A unified-diff hunk in the shape every comparison surface can produce:
@@ -85,13 +88,9 @@ export function hunkRows(hunk: ReviewHunk): DiffRow[] {
 }
 
 /**
- * Pair a hunk's lines for the side-by-side view: each run of deletions is
- * aligned with the run of additions that follows it, row by row, and context
- * lines sit on both sides. `\` annotations become full-width marker rows.
- * @param hunk - a served hunk.
- * @returns the rows in order.
+ * Pair pre-numbered unified rows for the side-by-side view.
  */
-export function splitRows(hunk: ReviewHunk): SplitRow[] {
+function splitRowsFromUnified(unified: readonly DiffRow[]): SplitRow[] {
   const rows: SplitRow[] = []
   let dels: NonNullable<SplitRow['left']>[] = []
   let adds: NonNullable<SplitRow['right']>[] = []
@@ -104,7 +103,7 @@ export function splitRows(hunk: ReviewHunk): SplitRow[] {
     dels = []
     adds = []
   }
-  for (const row of hunkRows(hunk)) {
+  for (const row of unified) {
     if (row.kind === 'eof') {
       flush()
       rows.push({ eof: row.text })
@@ -119,6 +118,17 @@ export function splitRows(hunk: ReviewHunk): SplitRow[] {
   }
   flush()
   return rows
+}
+
+/**
+ * Pair a hunk's lines for the side-by-side view: each run of deletions is
+ * aligned with the run of additions that follows it, row by row, and context
+ * lines sit on both sides. `\` annotations become full-width marker rows.
+ * @param hunk - a served hunk.
+ * @returns the rows in order.
+ */
+export function splitRows(hunk: ReviewHunk): SplitRow[] {
+  return splitRowsFromUnified(hunkRows(hunk))
 }
 
 /**
@@ -170,6 +180,9 @@ export const HIGHLIGHT_MAX_LINES = 2000
 export const HIGHLIGHT_MAX_CHARS = 512 * 1024
 /** A side containing one line this long skips highlighting: tokenizing it would be one unbounded task. */
 export const HIGHLIGHT_MAX_LINE_CHARS = 8 * 1024
+/** Comparison-wide highlight ceilings across all hunks in one ReviewDiff instance. */
+export const HIGHLIGHT_TOTAL_MAX_LINES = 3000
+export const HIGHLIGHT_TOTAL_MAX_CHARS = 512 * 1024
 
 /** Performance-observer mark for queued highlight jobs dropped by newer input; `detail` is the job count. */
 const DISCARD_MARK = 'dsh.reviewDiff.discard'
@@ -191,24 +204,37 @@ function observeHighlight(label: 'mark' | 'measure', name: string, options?: obj
   }
 }
 
-/** The numbered source lines one side of one hunk contributes, or `undefined` when the side is empty. */
-function sideSource(hunk: ReviewHunk, side: 'old' | 'new'): { no: number; text: string }[] | undefined {
-  const source = hunkRows(hunk).flatMap((row) => {
-    const no = row[side]
-    return no === undefined ? [] : [{ no, text: row.text }]
-  })
-  return source.length === 0 ? undefined : source
+interface SideSourceItem {
+  readonly no: number
+  readonly text: string
 }
 
-function sideWithinBudget(source: readonly { text: string }[]): boolean {
-  if (source.length > HIGHLIGHT_MAX_LINES) return false
+/** Extract both old and new side sources in one hunkRows pass. */
+function hunkSideSources(rows: readonly DiffRow[]): {
+  readonly old: SideSourceItem[] | undefined
+  readonly new: SideSourceItem[] | undefined
+} {
+  const oldLines: SideSourceItem[] = []
+  const newLines: SideSourceItem[] = []
+  for (const row of rows) {
+    if (row.old !== undefined) oldLines.push({ no: row.old, text: row.text })
+    if (row.new !== undefined) newLines.push({ no: row.new, text: row.text })
+  }
+  return {
+    old: oldLines.length === 0 ? undefined : oldLines,
+    new: newLines.length === 0 ? undefined : newLines,
+  }
+}
+
+function measureSideChars(source: readonly { text: string }[]): number | null {
+  if (source.length > HIGHLIGHT_MAX_LINES) return null
   let chars = 0
   for (const line of source) {
-    if (line.text.length > HIGHLIGHT_MAX_LINE_CHARS) return false
+    if (line.text.length > HIGHLIGHT_MAX_LINE_CHARS) return null
     chars += line.text.length + 1
-    if (chars > HIGHLIGHT_MAX_CHARS) return false
+    if (chars > HIGHLIGHT_MAX_CHARS) return null
   }
-  return true
+  return chars
 }
 
 /**
@@ -314,33 +340,103 @@ function scheduleSlice(run: () => void): void {
 export function useReviewHighlights(hunks: readonly ReviewHunk[], language: string | undefined): {
   highlights: readonly (HunkHighlights | undefined)[]
   skipped: boolean
+  observeHunk: (index: number, element: HTMLElement | null) => void
 } {
   const loaded = useSyncExternalStore(subscribeGrammarLoaded, grammarLoadCount, grammarLoadCount)
-  const cache = useRef<{ source: readonly ReviewHunk[]; results: readonly (HunkHighlights | undefined)[]; skipped: boolean }>()
+  const cache = useRef<{
+    source: readonly ReviewHunk[]
+    language: string | undefined
+    loaded: number
+    results: (HunkHighlights | undefined)[]
+    skipped: boolean
+  }>()
   const [, bump] = useState(0)
+  const activateRef = useRef<(index: number) => void>(() => {})
+  const observedEls = useRef(new Map<number, HTMLElement>())
+  const elToIndex = useRef(new WeakMap<Element, number>())
+  const ioRef = useRef<IntersectionObserver | null>(null)
+
+  const observeHunk = useCallback((index: number, element: HTMLElement | null): void => {
+    const prev = observedEls.current.get(index)
+    if (prev === element) return
+    if (prev !== undefined) {
+      ioRef.current?.unobserve(prev)
+      observedEls.current.delete(index)
+    }
+    if (element !== null) {
+      observedEls.current.set(index, element)
+      elToIndex.current.set(element, index)
+      ioRef.current?.observe(element)
+    }
+  }, [])
+
   useEffect(() => {
+    const previousCache = cache.current
+    const canReuse = previousCache !== undefined
+      && previousCache.language === language
+      && previousCache.loaded === loaded
     const results: (HunkHighlights | undefined)[] = new Array(hunks.length)
-    const works: SideWork[] = []
+    const worksByHunk = new Map<number, SideWork[]>()
+    const allWorks: SideWork[] = []
     let skipped = false
+    let totalLines = 0
+    let totalChars = 0
+
     if (language !== undefined) {
       hunks.forEach((hunk, hunkAt) => {
-        for (const side of ['old', 'new'] as const) {
-          const source = sideSource(hunk, side)
-          if (source === undefined) continue
-          if (!sideWithinBudget(source)) { skipped = true; continue }
-          works.push(sideWork(works.length, hunkAt, side, source))
+        if (canReuse && previousCache.source[hunkAt] === hunk && previousCache.results[hunkAt] !== undefined) {
+          results[hunkAt] = previousCache.results[hunkAt]
+          return
         }
+        const sides = hunkSideSources(hunkRows(hunk))
+        const hunkWorks: SideWork[] = []
+        for (const side of ['old', 'new'] as const) {
+          const source = sides[side]
+          if (source === undefined) continue
+          const chars = measureSideChars(source)
+          if (chars === null
+            || totalLines + source.length > HIGHLIGHT_TOTAL_MAX_LINES
+            || totalChars + chars > HIGHLIGHT_TOTAL_MAX_CHARS) {
+            skipped = true
+            continue
+          }
+          totalLines += source.length
+          totalChars += chars
+          const work = sideWork(allWorks.length, hunkAt, side, source)
+          allWorks.push(work)
+          hunkWorks.push(work)
+        }
+        if (hunkWorks.length > 0) worksByHunk.set(hunkAt, hunkWorks)
       })
     }
+
     let cancelled = false
-    /** Work indexes whose apply already landed; the failure fallback runs the rest inline. */
     const applied = new Set<number>()
-    const commit = (): void => {
-      cache.current = { source: hunks, results: results.slice(), skipped }
+    const dispatchedHunks = new Set<number>()
+    const activeRuns: HighlightJobRun[] = []
+    let commitScheduled = false
+    let commitFrame = 0
+
+    const flushCommit = (): void => {
+      commitScheduled = false
+      commitFrame = 0
+      if (cancelled) return
+      cache.current = { source: hunks, language, loaded, results: results.slice(), skipped }
       bump(n => n + 1)
     }
+
+    const scheduleCommit = (): void => {
+      if (commitScheduled || cancelled) return
+      commitScheduled = true
+      if (typeof requestAnimationFrame === 'function') {
+        commitFrame = requestAnimationFrame(flushCommit)
+      } else {
+        queueMicrotask(flushCommit)
+      }
+    }
+
     const applySpans = (workIndex: number, spans: readonly HighlightSpan[][] | undefined): void => {
-      const work = works[workIndex]
+      const work = allWorks[workIndex]
       if (work === undefined) return
       applied.add(workIndex)
       const entry: HunkHighlights = results[work.hunk] ?? { old: undefined, new: undefined }
@@ -349,10 +445,12 @@ export function useReviewHighlights(hunks: readonly ReviewHunk[], language: stri
         return [no, spans[index] ?? []] as const
       }))
       results[work.hunk] = entry
-      commit()
+      scheduleCommit()
     }
-    const startInline = (pending: readonly number[]): void => {
-      const jobs = pending.map(workIndex => sideJob(works[workIndex]!))
+
+    const startInline = (pendingWorks: readonly SideWork[]): void => {
+      if (pendingWorks.length === 0) return
+      const jobs = pendingWorks.map(work => sideJob(work))
       const step = (): void => {
         if (cancelled) return
         const started = performance.now()
@@ -379,39 +477,113 @@ export function useReviewHighlights(hunks: readonly ReviewHunk[], language: stri
       warmHighlighter()
       void highlighterWarmed().then(() => { if (!cancelled) scheduleSlice(step) })
     }
-    if (works.length === 0) {
-      commit()
-      return () => { cancelled = true }
+
+    const dispatchHunk = (hunkAt: number): void => {
+      if (cancelled || dispatchedHunks.has(hunkAt)) return
+      const hunkWorks = worksByHunk.get(hunkAt)
+      if (hunkWorks === undefined || hunkWorks.length === 0) return
+      dispatchedHunks.add(hunkAt)
+      const run = dispatchHighlightJobs(
+        hunkWorks.map(work => ({ code: work.code, ...(language === undefined ? {} : { lang: language }) })), {
+          cancelled: () => cancelled,
+          apply: (localJob, spans, workMs) => {
+            if (cancelled) return
+            const started = performance.now()
+            const targetWork = hunkWorks[localJob]
+            if (targetWork !== undefined) applySpans(targetWork.index, spans)
+            observeHighlight('measure', SLICE_MEASURE, { start: started, end: performance.now() })
+            observeHighlight('mark', WORKER_MARK, { detail: { workMs } })
+          },
+          failed: () => {
+            if (cancelled) return
+            startInline(hunkWorks.filter(work => !applied.has(work.index)))
+          },
+        })
+      if (run === undefined) startInline(hunkWorks.filter(work => !applied.has(work.index)))
+      else activeRuns.push(run)
     }
-    const pendingIndexes = (): number[] =>
-      works.map(work => work.index).filter(index => !applied.has(index))
-    const run = dispatchHighlightJobs(
-      works.map(work => ({ code: work.code, ...(language === undefined ? {} : { lang: language }) })), {
-      cancelled: () => cancelled,
-      apply: (job, spans, workMs) => {
-        if (cancelled) return
-        const started = performance.now()
-        applySpans(job, spans)
-        observeHighlight('measure', SLICE_MEASURE, { start: started, end: performance.now() })
-        observeHighlight('mark', WORKER_MARK, { detail: { workMs } })
-      },
-      failed: () => { if (!cancelled) startInline(pendingIndexes()) },
-    })
-    if (run === undefined) startInline(pendingIndexes())
+
+    activateRef.current = dispatchHunk
+
+    // Seed immediately so skipped flags and reused progressive hunks reflect without delay.
+    cache.current = { source: hunks, language, loaded, results: results.slice(), skipped }
+    bump(n => n + 1)
+
+    if (worksByHunk.size === 0) {
+      return () => {
+        cancelled = true
+        activateRef.current = () => {}
+        if (commitFrame !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(commitFrame)
+      }
+    }
+
+    if (typeof IntersectionObserver === 'undefined') {
+      for (const hunkAt of worksByHunk.keys()) dispatchHunk(hunkAt)
+    } else {
+      const observer = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue
+          const index = elToIndex.current.get(entry.target)
+          observer.unobserve(entry.target)
+          if (index !== undefined) dispatchHunk(index)
+        }
+      }, { rootMargin: '240px 0px' })
+      ioRef.current = observer
+      for (const [, el] of observedEls.current) observer.observe(el)
+      // Always eagerly highlight the leading hunk so cold first paint never waits for IO delivery.
+      const firstWorkHunk = worksByHunk.keys().next().value
+      if (firstWorkHunk !== undefined) dispatchHunk(firstWorkHunk)
+    }
+
     return () => {
       cancelled = true
-      run?.cancel()
-      const pending = pendingIndexes().length
+      activateRef.current = () => {}
+      ioRef.current?.disconnect()
+      ioRef.current = null
+      if (commitFrame !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(commitFrame)
+      for (const run of activeRuns) run.cancel()
+      let pending = 0
+      for (const hunkAt of dispatchedHunks) {
+        for (const work of worksByHunk.get(hunkAt) ?? []) {
+          if (!applied.has(work.index)) pending += 1
+        }
+      }
       if (pending > 0) observeHighlight('mark', DISCARD_MARK, { detail: pending })
     }
   }, [hunks, language, loaded])
+
   const current = cache.current !== undefined && cache.current.source === hunks ? cache.current : undefined
-  return { highlights: current?.results ?? EMPTY_HIGHLIGHTS, skipped: current?.skipped ?? false }
+  return { highlights: current?.results ?? EMPTY_HIGHLIGHTS, skipped: current?.skipped ?? false, observeHunk }
 }
 
 const EMPTY_HIGHLIGHTS: readonly (HunkHighlights | undefined)[] = []
 
+function LongDiffText({ text }: { text: string }): ReactNode {
+  const [expanded, setExpanded] = useState(false)
+  if (expanded) return <span className={css.text}>{text}</span>
+  return (
+    <span className={css.text}>
+      {text.slice(0, MAX_DISPLAY_LINE_CHARS)}
+      {'…'}
+      <button
+        type="button"
+        className={css.lineExpandBtn}
+        data-diff-line-expand
+        onClick={(event) => {
+          event.stopPropagation()
+          setExpanded(true)
+        }}
+      >
+        +{text.length - MAX_DISPLAY_LINE_CHARS}
+      </button>
+    </span>
+  )
+}
+
 function DiffText({ text, spans }: { text: string; spans: readonly HighlightSpan[] | undefined }): ReactNode {
+  if (text.length > MAX_DISPLAY_LINE_CHARS && spans === undefined) {
+    return <LongDiffText text={text} />
+  }
   return <span className={css.text} data-diff-code={spans === undefined ? undefined : ''}>
     {spans === undefined ? text : spans.map((span, index) => <span key={index} style={span.style}>{span.text}</span>)}
   </span>
@@ -523,6 +695,153 @@ function LineCommentTrigger({
   )
 }
 
+interface PreparedHunk {
+  readonly header: string
+  readonly unified: readonly DiffRow[]
+  readonly split: readonly SplitRow[]
+}
+
+const UnifiedOrWrappedSplitHunk = memo(function UnifiedOrWrappedSplitHunk({
+  position,
+  prepared,
+  fullHunk,
+  effectiveSplit,
+  highlighted,
+  renderHunkActions,
+  onLineComment,
+  commentLabel,
+  observeHunk,
+  active,
+}: {
+  position: number
+  prepared: PreparedHunk
+  fullHunk: ReviewHunk
+  effectiveSplit: boolean
+  highlighted: HunkHighlights | undefined
+  renderHunkActions?: ((hunk: ReviewHunk, index: number) => ReactNode) | undefined
+  onLineComment?: ((target: ReviewLineCommentTarget) => void) | undefined
+  commentLabel: string
+  observeHunk: (index: number, element: HTMLElement | null) => void
+  active?: boolean | undefined
+}): ReactNode {
+  return (
+    <section
+      className={css.hunk}
+      data-diff-hunk
+      data-diff-hunk-active={active ? 'true' : undefined}
+      ref={(element) => { observeHunk(position, element) }}
+    >
+      <div className={css.hunkHeader} data-diff-hunk-header>
+        <span className={css.hunkHeaderText}>{prepared.header}</span>
+        {renderHunkActions !== undefined && (
+          <span className={css.hunkActions} data-diff-hunk-actions>
+            {renderHunkActions(fullHunk, position)}
+          </span>
+        )}
+      </div>
+      {effectiveSplit ? prepared.split.map((row, at) => (
+        row.eof !== undefined
+          ? <div key={at} className={css.splitLine} data-diff-line="eof"><span className={`${css.cell} ${css.eof}`}><span className={css.number} /><DiffText text={row.eof} spans={undefined} /></span></div>
+          : <div key={at} className={css.splitLine} data-diff-line={splitRowKind(row)}>
+            <span className={`${css.cell} ${row.left === undefined ? css.empty : css[row.left.kind]}`}>
+              <LineCommentTrigger
+                label={commentLabel}
+                target={splitCellCommentTarget(row.left, 'old', fullHunk)}
+                onComment={onLineComment}
+              />
+              <span className={css.number}>{row.left?.no ?? ''}</span>
+              <DiffText text={row.left?.text ?? ''} spans={row.left?.no === undefined ? undefined : highlighted?.old?.get(row.left.no)} />
+            </span>
+            <span className={`${css.cell} ${row.right === undefined ? css.empty : css[row.right.kind]}`}>
+              <LineCommentTrigger
+                label={commentLabel}
+                target={splitCellCommentTarget(row.right, 'new', fullHunk)}
+                onComment={onLineComment}
+              />
+              <span className={css.number}>{row.right?.no ?? ''}</span>
+              <DiffText text={row.right?.text ?? ''} spans={row.right?.no === undefined ? undefined : highlighted?.new?.get(row.right.no)} />
+            </span>
+          </div>
+      )) : prepared.unified.map((row, at) => (
+        <div key={at} className={`${css.line} ${css[row.kind]}`} data-diff-line={row.kind}>
+          <LineCommentTrigger
+            label={commentLabel}
+            target={unifiedCommentTarget(row, fullHunk)}
+            onComment={onLineComment}
+          />
+          <span className={css.number}>{row.old ?? ''}</span>
+          <span className={css.number}>{row.new ?? ''}</span>
+          <span className={css.sign}>{row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' '}</span>
+          <DiffText text={row.text} spans={row.kind === 'add'
+            ? (row.new === undefined ? undefined : highlighted?.new?.get(row.new))
+            : (row.old === undefined ? undefined : highlighted?.old?.get(row.old))} />
+        </div>
+      ))}
+    </section>
+  )
+})
+
+const SplitColumnHunk = memo(function SplitColumnHunk({
+  position,
+  side,
+  header,
+  rows,
+  fullHunk,
+  highlighted,
+  renderHunkActions,
+  onLineComment,
+  commentLabel,
+  observeHunk,
+  active,
+}: {
+  position: number
+  side: 'left' | 'right'
+  header: string
+  rows: readonly SplitRow[]
+  fullHunk: ReviewHunk
+  highlighted: HunkHighlights | undefined
+  renderHunkActions?: ((hunk: ReviewHunk, index: number) => ReactNode) | undefined
+  onLineComment?: ((target: ReviewLineCommentTarget) => void) | undefined
+  commentLabel: string
+  observeHunk?: ((index: number, element: HTMLElement | null) => void) | undefined
+  active?: boolean | undefined
+}): ReactNode {
+  const targetSide = side === 'left' ? 'old' : 'new'
+  const sideHighlights = highlighted?.[targetSide]
+  return (
+    <section
+      className={css.hunk}
+      data-diff-hunk
+      data-diff-hunk-active={active ? 'true' : undefined}
+      ref={observeHunk === undefined ? undefined : (element) => { observeHunk(position, element) }}
+    >
+      <div className={css.hunkHeader} data-diff-hunk-header>
+        <span className={css.hunkHeaderText}>{header}</span>
+        {side === 'right' && renderHunkActions !== undefined && (
+          <span className={css.hunkActions} data-diff-hunk-actions>
+            {renderHunkActions(fullHunk, position)}
+          </span>
+        )}
+      </div>
+      {rows.map((row, at) => {
+        if (row.eof !== undefined) {
+          return <div key={at} className={`${css.sideLine} ${css.eof}`} data-diff-line="eof"><span className={css.number} /><DiffText text={row.eof} spans={undefined} /></div>
+        }
+        const cell = row[side]
+        const spans = cell === undefined || cell.no === undefined ? undefined : sideHighlights?.get(cell.no)
+        const target = splitCellCommentTarget(cell, targetSide, fullHunk)
+        return (
+          <div key={at} className={`${css.sideLine} ${cell === undefined ? css.empty : css[cell.kind]}`} data-diff-line={splitRowKind(row)}>
+            <LineCommentTrigger label={commentLabel} target={target} onComment={onLineComment} />
+            <span className={css.number}>{cell?.no ?? ''}</span>
+            <DiffText text={cell?.text ?? ''} spans={spans} />
+          </div>
+        )
+      })}
+    </section>
+  )
+})
+
 /**
  * The side-by-side view without wrapping: two columns that clip their long
  * lines and scroll together on both axes, so a long line on one side never
@@ -532,22 +851,25 @@ function LineCommentTrigger({
  */
 function SplitColumns({
   hunks,
+  paired,
   fullHunks,
   highlights,
   renderHunkActions,
   onLineComment,
   commentLabel,
+  observeHunk,
   activeHunkIndex,
 }: {
   hunks: readonly ReviewHunk[]
+  paired: readonly PreparedHunk[]
   fullHunks: readonly ReviewHunk[]
   highlights: readonly (HunkHighlights | undefined)[]
   renderHunkActions?: ((hunk: ReviewHunk, index: number) => ReactNode) | undefined
   onLineComment?: ((target: ReviewLineCommentTarget) => void) | undefined
   commentLabel: string
+  observeHunk: (index: number, element: HTMLElement | null) => void
   activeHunkIndex?: number | null | undefined
 }): ReactNode {
-  const paired = useMemo(() => hunks.map(hunk => ({ header: hunkHeader(hunk), rows: splitRows(hunk) })), [hunks])
   const columns = useRef<Record<'left' | 'right', HTMLDivElement | null>>({ left: null, right: null })
   const offsets = useRef({ left: { scrollLeft: 0, scrollTop: 0 }, right: { scrollLeft: 0, scrollTop: 0 } })
   const follow = (side: 'left' | 'right') => (event: UIEvent<HTMLDivElement>): void => {
@@ -570,39 +892,22 @@ function SplitColumns({
         <div key={side} className={css.column} data-diff-side={side}
           ref={(element) => { columns.current[side] = element }} onScroll={follow(side)}>
           {paired.map((hunk, position) => {
-            const fullHunk = fullHunks[position] ?? hunks[position]
-            const targetSide = side === 'left' ? 'old' : 'new'
+            const fullHunk = fullHunks[position] ?? hunks[position]!
             return (
-              <section
+              <SplitColumnHunk
                 key={position}
-                className={css.hunk}
-                data-diff-hunk
-                data-diff-hunk-active={activeHunkIndex === position ? 'true' : undefined}
-              >
-                <div className={css.hunkHeader} data-diff-hunk-header>
-                  <span className={css.hunkHeaderText}>{hunk.header}</span>
-                  {side === 'right' && renderHunkActions !== undefined && fullHunk !== undefined && (
-                    <span className={css.hunkActions} data-diff-hunk-actions>
-                      {renderHunkActions(fullHunk, position)}
-                    </span>
-                  )}
-                </div>
-                {hunk.rows.map((row, at) => {
-                  if (row.eof !== undefined) {
-                    return <div key={at} className={`${css.sideLine} ${css.eof}`} data-diff-line="eof"><span className={css.number} /><DiffText text={row.eof} spans={undefined} /></div>
-                  }
-                  const cell = row[side]
-                  const spans = cell === undefined || cell.no === undefined ? undefined : highlights[position]?.[targetSide]?.get(cell.no)
-                  const target = fullHunk === undefined ? undefined : splitCellCommentTarget(cell, targetSide, fullHunk)
-                  return (
-                    <div key={at} className={`${css.sideLine} ${cell === undefined ? css.empty : css[cell.kind]}`} data-diff-line={splitRowKind(row)}>
-                      <LineCommentTrigger label={commentLabel} target={target} onComment={onLineComment} />
-                      <span className={css.number}>{cell?.no ?? ''}</span>
-                      <DiffText text={cell?.text ?? ''} spans={spans} />
-                    </div>
-                  )
-                })}
-              </section>
+                position={position}
+                side={side}
+                header={hunk.header}
+                rows={hunk.split}
+                fullHunk={fullHunk}
+                highlighted={highlights[position]}
+                renderHunkActions={renderHunkActions}
+                onLineComment={onLineComment}
+                commentLabel={commentLabel}
+                observeHunk={side === 'left' ? observeHunk : undefined}
+                active={activeHunkIndex === position}
+              />
             )
           })}
         </div>
@@ -652,10 +957,21 @@ export function ReviewDiff({
   const visibleCount = useMemo(() => visibleHunks.reduce((sum, hunk) => sum + hunk.lines.length, 0), [visibleHunks])
   const remainingLines = Math.max(0, totalKeptLines - visibleCount)
   const nextChunkCount = chunkSize === undefined ? remainingLines : Math.min(chunkSize, remainingLines)
-  const { highlights, skipped } = useReviewHighlights(visibleHunks, language)
-  const hasAdditions = kept.some(hunk => hunk.lines.some(line => line.startsWith('+')))
-  const hasDeletions = kept.some(hunk => hunk.lines.some(line => line.startsWith('-')))
-  const effectiveSplit = split && !(hasAdditions !== hasDeletions)
+  const { highlights, skipped, observeHunk } = useReviewHighlights(visibleHunks, language)
+  const effectiveSplit = useMemo(() => {
+    if (!split) return false
+    const hasAdditions = kept.some(hunk => hunk.lines.some(line => line.startsWith('+')))
+    const hasDeletions = kept.some(hunk => hunk.lines.some(line => line.startsWith('-')))
+    return !(hasAdditions !== hasDeletions)
+  }, [kept, split])
+  const preparedHunks = useMemo<PreparedHunk[]>(() => visibleHunks.map((hunk) => {
+    const unified = hunkRows(hunk)
+    return {
+      header: hunkHeader(hunk),
+      unified,
+      split: effectiveSplit ? splitRowsFromUnified(unified) : [],
+    }
+  }), [visibleHunks, effectiveSplit])
   const commentLabel = lineCommentLabel ?? 'Add to chat'
   const showMoreText = typeof showMoreLabel === 'function'
     ? showMoreLabel(remainingLines, nextChunkCount)
@@ -671,70 +987,30 @@ export function ReviewDiff({
       {effectiveSplit && !wrap ? (
         <SplitColumns
           hunks={visibleHunks}
+          paired={preparedHunks}
           fullHunks={kept}
           highlights={highlights}
           renderHunkActions={renderHunkActions}
           onLineComment={onLineComment}
           commentLabel={commentLabel}
+          observeHunk={observeHunk}
           activeHunkIndex={activeHunkIndex}
         />
-      ) : visibleHunks.map((hunk, position) => {
-        const highlighted = highlights[position]
-        const fullHunk = kept[position] ?? hunk
-        return <section
+      ) : preparedHunks.map((prepared, position) => (
+        <UnifiedOrWrappedSplitHunk
           key={position}
-          className={css.hunk}
-          data-diff-hunk
-          data-diff-hunk-active={activeHunkIndex === position ? 'true' : undefined}
-        >
-          <div className={css.hunkHeader} data-diff-hunk-header>
-            <span className={css.hunkHeaderText}>{hunkHeader(hunk)}</span>
-            {renderHunkActions !== undefined && (
-              <span className={css.hunkActions} data-diff-hunk-actions>
-                {renderHunkActions(fullHunk, position)}
-              </span>
-            )}
-          </div>
-          {effectiveSplit ? splitRows(hunk).map((row, at) => (
-            row.eof !== undefined
-              ? <div key={at} className={css.splitLine} data-diff-line="eof"><span className={`${css.cell} ${css.eof}`}><span className={css.number} /><DiffText text={row.eof} spans={undefined} /></span></div>
-              : <div key={at} className={css.splitLine} data-diff-line={splitRowKind(row)}>
-                <span className={`${css.cell} ${row.left === undefined ? css.empty : css[row.left.kind]}`}>
-                  <LineCommentTrigger
-                    label={commentLabel}
-                    target={splitCellCommentTarget(row.left, 'old', fullHunk)}
-                    onComment={onLineComment}
-                  />
-                  <span className={css.number}>{row.left?.no ?? ''}</span>
-                  <DiffText text={row.left?.text ?? ''} spans={row.left?.no === undefined ? undefined : highlighted?.old?.get(row.left.no)} />
-                </span>
-                <span className={`${css.cell} ${row.right === undefined ? css.empty : css[row.right.kind]}`}>
-                  <LineCommentTrigger
-                    label={commentLabel}
-                    target={splitCellCommentTarget(row.right, 'new', fullHunk)}
-                    onComment={onLineComment}
-                  />
-                  <span className={css.number}>{row.right?.no ?? ''}</span>
-                  <DiffText text={row.right?.text ?? ''} spans={row.right?.no === undefined ? undefined : highlighted?.new?.get(row.right.no)} />
-                </span>
-              </div>
-          )) : hunkRows(hunk).map((row, at) => (
-            <div key={at} className={`${css.line} ${css[row.kind]}`} data-diff-line={row.kind}>
-              <LineCommentTrigger
-                label={commentLabel}
-                target={unifiedCommentTarget(row, fullHunk)}
-                onComment={onLineComment}
-              />
-              <span className={css.number}>{row.old ?? ''}</span>
-              <span className={css.number}>{row.new ?? ''}</span>
-              <span className={css.sign}>{row.kind === 'add' ? '+' : row.kind === 'del' ? '-' : ' '}</span>
-              <DiffText text={row.text} spans={row.kind === 'add'
-                ? (row.new === undefined ? undefined : highlighted?.new?.get(row.new))
-                : (row.old === undefined ? undefined : highlighted?.old?.get(row.old))} />
-            </div>
-          ))}
-        </section>
-      })}
+          position={position}
+          prepared={prepared}
+          fullHunk={kept[position] ?? visibleHunks[position]!}
+          effectiveSplit={effectiveSplit}
+          highlighted={highlights[position]}
+          renderHunkActions={renderHunkActions}
+          onLineComment={onLineComment}
+          commentLabel={commentLabel}
+          observeHunk={observeHunk}
+          active={activeHunkIndex === position}
+        />
+      ))}
       {remainingLines > 0 && (
         <div className={css.progressiveBar} data-diff-progressive>
           <button

@@ -45,6 +45,7 @@ export function OnboardingProcessStep({ t, heading, busy, process, onSelect, onC
         className={`${css.card} ${process === option.value ? css.selected : ''}`}
         aria-disabled={busy} onClick={() => { if (!busy) onSelect(option.value) }}
         onKeyDown={(event) => { onKeyDown(event, option.value) }}>
+        <span className={css.cardBorderMask} aria-hidden="true"><span className={css.cardBorderRotor} /></span>
         <span className={css.processIcon}><img src={option.icon} width={option.size} height={option.size} alt="" /></span>
         <span className={css.cardTitle}>{t(option.titleKey)}</span>
         <span className={css.cardDescription}>{t(option.descriptionKey)}</span>

@@ -28,10 +28,12 @@ function fakeIpcMain() {
 
 function fakeWindow() {
   const calls = [];
+  const sent = [];
   const listeners = new Map();
   let destroyed = false;
   let onClosed = null;
   const webContents = {
+    send(channel, payload) { sent.push([channel, payload]); },
     setWindowOpenHandler(handler) { calls.push(['window-open-handler', handler({})]); },
     on(event, handler) {
       const list = listeners.get(event) ?? [];
@@ -44,6 +46,7 @@ function fakeWindow() {
   };
   return {
     calls,
+    sent,
     webContents,
     isDestroyed: () => destroyed,
     setMenuBarVisibility(value) { calls.push(['menu', value]); },
@@ -157,14 +160,22 @@ test('file preview opens one always-on-top window and exposes state only to its 
   assert.equal(subFrameNav.defaultPrevented, false);
 
   await controller.open({ cwd: 'C:/repo', relativePath: 'image.png' });
-  assert.equal(windows.length, 1);
-  assert.equal(windows[0].calls.filter(call => call[0] === 'load').length, 2);
+  assert.equal(windows.length, 2);
+  assert.equal(windows[0].calls.filter(call => call[0] === 'load').length, 1);
+  assert.equal(windows[1].calls.filter(call => call[0] === 'load').length, 1);
+  const secondTopFrame = { url: REAL_PREVIEW_URL };
+  windows[1].webContents.mainFrame = secondTopFrame;
   assert.equal((await stateHandler({
     sender: windows[0].webContents,
     senderFrame: topFrame,
+  })).kind, 'text');
+  assert.equal((await stateHandler({
+    sender: windows[1].webContents,
+    senderFrame: secondTopFrame,
   })).kind, 'image');
   await controller.close();
   assert.ok(windows[0].calls.some(call => call[0] === 'close'));
+  assert.ok(windows[1].calls.some(call => call[0] === 'close'));
 });
 
 test('binary text fallback opens an explicit unsupported state', async () => {
@@ -190,7 +201,7 @@ test('binary text fallback opens an explicit unsupported state', async () => {
   assert.match(state.message, /binary file/);
 });
 
-test('file preview reuses one window across files and replaces it after close', async () => {
+test('file preview keeps separate windows per file, reuses same path, and replaces after close', async () => {
   const ipcMain = fakeIpcMain();
   const windows = [];
   const controller = createFilePreviewWindowController({
@@ -214,12 +225,141 @@ test('file preview reuses one window across files and replaces it after close', 
 
   await controller.open({ cwd: '/repo', relativePath: 'one.html' });
   await controller.open({ cwd: '/repo', relativePath: 'two.txt' });
-  assert.equal(windows.length, 1);
+  assert.equal(windows.length, 2);
+  await controller.open({ cwd: '/repo', relativePath: 'one.html' });
+  assert.equal(windows.length, 2);
   assert.equal(windows[0].calls.filter(call => call[0] === 'load').length, 2);
   await controller.close();
   assert.equal(windows[0].isDestroyed(), true);
+  assert.equal(windows[1].isDestroyed(), true);
   await controller.open({ cwd: '/repo', relativePath: 'three.txt' });
-  assert.equal(windows.length, 2);
+  assert.equal(windows.length, 3);
+  await controller.close();
+});
+
+test('file preview caps concurrent windows at 5 and evicts the least recently used window', async () => {
+  const ipcMain = fakeIpcMain();
+  const windows = [];
+  const controller = createFilePreviewWindowController({
+    ipcMain,
+    workspacePreview: {
+      async fileUrl(input) {
+        return { ok: true, url: `http://127.0.0.1:9/token/${input.relativePath}` };
+      },
+    },
+    readFile: async (_cwd, rel) => ({ ok: true, text: `body of ${rel}` }),
+    createWindow() {
+      const win = fakeWindow();
+      windows.push(win);
+      return win;
+    },
+    getTheme: () => ({ scheme: 'light' }),
+    getLocale: () => 'en',
+    preloadPath: 'preview-preload.js',
+    htmlPath: 'preview.html',
+  });
+
+  for (let i = 1; i <= 5; i += 1) {
+    await controller.open({ cwd: '/repo', relativePath: `file-${i}.txt` });
+  }
+  assert.equal(windows.length, 5);
+  assert.equal(windows.every(win => !win.isDestroyed()), true);
+
+  // Touch file-1 so file-2 becomes least recently used.
+  await controller.open({ cwd: '/repo', relativePath: 'file-1.txt' });
+  await controller.open({ cwd: '/repo', relativePath: 'file-6.txt' });
+
+  assert.equal(windows.length, 6);
+  assert.equal(windows[0].isDestroyed(), false);
+  assert.equal(windows[1].isDestroyed(), true);
+  assert.equal(windows[5].isDestroyed(), false);
+  await controller.close();
+});
+
+test('file preview watches open text files and pushes live updates within 500ms', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-preview-live-'));
+  const filePath = path.join(root, 'live.md');
+  fs.writeFileSync(filePath, '# Initial\n');
+  const ipcMain = fakeIpcMain();
+  const windows = [];
+  const controller = createFilePreviewWindowController({
+    ipcMain,
+    workspacePreview: {
+      async fileUrl(input) {
+        return { ok: true, url: `http://127.0.0.1:9/token/${input.relativePath}` };
+      },
+    },
+    async readFile(cwd, relativePath) {
+      return { ok: true, text: fs.readFileSync(path.join(cwd, relativePath), 'utf8') };
+    },
+    createWindow() {
+      const win = fakeWindow();
+      windows.push(win);
+      return win;
+    },
+    getTheme: () => ({ scheme: 'light' }),
+    getLocale: () => 'en',
+    preloadPath: 'preview-preload.js',
+    htmlPath: 'preview.html',
+  });
+
+  try {
+    await controller.open({ cwd: root, relativePath: 'live.md' });
+    const win = windows[0];
+    fs.writeFileSync(filePath, '# Updated live\n\nSecond line.\n');
+
+    const deadline = Date.now() + 500;
+    let updateCall;
+    while (Date.now() < deadline) {
+      updateCall = win.sent.find(([channel]) => channel === 'shell:file-preview-update');
+      if (updateCall) break;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.ok(updateCall, 'expected shell:file-preview-update within 500ms');
+    assert.equal(updateCall[1].kind, 'text');
+    assert.match(updateCall[1].text, /Updated live/);
+  } finally {
+    await controller.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('file preview open-in-workbench IPC delegates the sender window path', async () => {
+  const ipcMain = fakeIpcMain();
+  const windows = [];
+  const openedInWorkbench = [];
+  const controller = createFilePreviewWindowController({
+    ipcMain,
+    workspacePreview: {
+      async fileUrl(input) {
+        return { ok: true, url: `http://127.0.0.1:9/token/${input.relativePath}` };
+      },
+    },
+    readFile: async () => ({ ok: true, text: 'hello' }),
+    onOpenInWorkbench(target) {
+      openedInWorkbench.push(target);
+      return { ok: true };
+    },
+    createWindow() {
+      const win = fakeWindow();
+      windows.push(win);
+      return win;
+    },
+    getTheme: () => ({ scheme: 'light' }),
+    getLocale: () => 'en',
+    preloadPath: 'preview-preload.js',
+    htmlPath: REAL_PREVIEW_HTML,
+  });
+
+  await controller.open({ cwd: '/repo', relativePath: 'src/app.ts' });
+  const win = windows[0];
+  win.webContents.mainFrame = { url: REAL_PREVIEW_URL };
+  const handler = ipcMain.handlers.get('shell:file-preview-open-in-workbench');
+  assert.equal(typeof handler, 'function');
+  const result = await handler({ sender: win.webContents, senderFrame: win.webContents.mainFrame });
+  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(openedInWorkbench, [{ cwd: '/repo', relativePath: 'src/app.ts' }]);
+  await controller.close();
 });
 
 test('file preview normalizes an absolute target and reads scratch text', async () => {
@@ -269,7 +409,8 @@ test('file preview normalizes an absolute target and reads scratch text', async 
       [fs.realpathSync.native(root), 'note.txt'],
       [fs.realpathSync.native(scratch), 'scratch.txt'],
     ]);
-    assert.equal(windows.length, 1);
+    assert.equal(windows.length, 2);
+    await controller.close();
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(scratch, { recursive: true, force: true });
