@@ -97,6 +97,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['AGENTS.md', ['AGENTS.md'], scope({ tools: true })],
     ['plugin README.md', ['vendor/dsh-whale/README.md'], EMPTY],
     ['src/main/update.js', ['src/main/update.js'], scope({ product: true, tools: true })],
+    ['src/whale-ui/viewer/index.tsx', ['src/whale-ui/viewer/index.tsx'], scope({ product: true, tools: true })],
     ['src/native/window-acrylic.cpp', ['src/native/window-acrylic.cpp'], scope({ product: true, motion: true })],
     ['scripts/build-window-acrylic.cjs', ['scripts/build-window-acrylic.cjs'], scope({ product: true, tools: true, motion: true })],
     ['scripts/after-pack.js', ['scripts/after-pack.js'], scope({ product: true, packaging: true, tools: true })],
@@ -177,6 +178,10 @@ test('tool test edits run independently and manual builds have full scope', () =
   assert.ok(ci.jobs.scope.steps.some(s => s.run === 'node scripts/verify-md-links.mjs'))
   assert.ok(ci.jobs.scope.steps.some(s => s.run === 'node scripts/check-regression-guards.mjs'))
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run lint'))
+  const toolsRuns = ci.jobs.tools.steps.map(s => String(s.run || '').trim())
+  const installWhaleUiIdx = toolsRuns.indexOf('node node_modules/pnpm/bin/pnpm.mjs install --dir src/whale-ui --ignore-workspace --frozen-lockfile --ignore-scripts')
+  const typecheckWhaleUiIdx = toolsRuns.indexOf('npm run typecheck:whale-ui')
+  assert.ok(installWhaleUiIdx >= 0 && typecheckWhaleUiIdx > installWhaleUiIdx, 'tools job must install src/whale-ui deps before npm run typecheck:whale-ui')
 })
 
 test('the main push that bumps the version also builds the macOS installer', () => {
