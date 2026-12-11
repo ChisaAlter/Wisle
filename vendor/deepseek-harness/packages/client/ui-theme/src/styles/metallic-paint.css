@@ -40,3 +40,11 @@
     }
   }
 }
+
+@media (hover: hover) {
+  html[data-dshd-window-hidden][data-dsh-metallic-paint] button:not(:disabled):not([aria-disabled='true']):hover,
+  html[data-dshd-window-blurred][data-dsh-metallic-paint] button:not(:disabled):not([aria-disabled='true']):hover,
+  html[data-dsh-low-power-gpu][data-dsh-metallic-paint] button:not(:disabled):not([aria-disabled='true']):hover {
+    animation: none;
+  }
+}

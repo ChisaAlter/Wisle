@@ -2,8 +2,7 @@
 // Enhanced with active-chat rim flash feedback, hover '...' & context menu (Open / Stop / Delete),
 // and live 1s worker elapsed clock with hover Stop control.
 
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import {
   CHAT_TREE_CAPS,
   botChatFoldKey,
@@ -20,7 +19,7 @@ import {
 } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotChatRow, type BotRecord, type BotWorkerRow } from '../store/rpc';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
-import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
+import { AccessibleMenu, SplitRow } from './Primitives';
 import {
   IconExternalLink,
   IconGlobe,
@@ -240,13 +239,16 @@ function BotChatWorkerRows({
         const menuOpen = openMenuKey === menuKey;
 
         return (
-          <div
+          <SplitRow
             key={key}
             className="dsh-bots-worker-row"
             data-active={isRowActive ? 'true' : 'false'}
             data-active-worker={active ? 'true' : 'false'}
             data-menu-open={menuOpen ? 'true' : 'false'}
-            onClick={(e) => {
+            primaryDisabled={!hasSession}
+            primaryAriaCurrent={isRowActive ? 'page' : undefined}
+            primaryTitle={worker.statusText || worker.taskId || label}
+            onPrimaryClick={(e) => {
               e.stopPropagation();
               if (worker.sessionId) {
                 onOpenSession(worker.sessionId, isRowActive);
@@ -258,12 +260,7 @@ function BotChatWorkerRows({
               onOpenWorkerContextMenu(worker, menuKey, label, isRowActive, canStop, e.clientX, e.clientY, e.currentTarget);
             } : undefined}
             title={worker.statusText || worker.taskId || label}
-          >
-            <span className="dsh-bots-worker-icon" aria-hidden="true">
-              <span className="dsh-bots-worker-dot" data-state={worker.state} />
-            </span>
-            <span className="dsh-bots-subrow-title">{label}</span>
-            {(elapsed || hasMenu) && (
+            trailing={(elapsed || hasMenu) ? (
               <span className="dsh-bots-worker-tail">
                 {elapsed && (
                   <span className="dsh-bots-worker-elapsed">{elapsed}</span>
@@ -300,8 +297,13 @@ function BotChatWorkerRows({
                   </button>
                 )}
               </span>
-            )}
-          </div>
+            ) : undefined}
+          >
+            <span className="dsh-bots-worker-icon" aria-hidden="true">
+              <span className="dsh-bots-worker-dot" data-state={worker.state} />
+            </span>
+            <span className="dsh-bots-subrow-title">{label}</span>
+          </SplitRow>
         );
       })}
       {remaining > 0 ? (
@@ -368,15 +370,6 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
   const [menuState, setMenuState] = useState<RowMenuState | null>(null);
   const [deletingChatId, setDeletingChatId] = useState<string | null>(null);
   const [stoppingKey, setStoppingKey] = useState<string | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useAnchoredPopoverDismiss({
-    open: Boolean(menuState),
-    popoverRef: menuRef,
-    triggerEl: menuState?.triggerEl ?? null,
-    contextTriggerEl: menuState?.contextTriggerEl ?? null,
-    onClose: () => setMenuState(null),
-  });
 
   const { homeRunning, homeFinished, subChats } = useMemo(() => {
     const owned = rawTree ? (botOwnChatTree(rawTree) as { chats: BotChatRow[] }) : null;
@@ -557,13 +550,15 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
 
         return (
           <div key={chatKey}>
-            <div
+            <SplitRow
               className="dsh-bots-subrow"
               data-active={isActive ? 'true' : 'false'}
               data-unread={chat.unread ? 'true' : 'false'}
               data-menu-open={menuOpen ? 'true' : 'false'}
               title={label}
-              onClick={(e) => {
+              primaryTitle={label}
+              primaryAriaCurrent={isActive ? 'page' : undefined}
+              onPrimaryClick={(e) => {
                 e.stopPropagation();
                 openChatRow(chat, isActive);
               }}
@@ -572,59 +567,62 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                 e.stopPropagation();
                 openChatMenuAt(chat, isActive, e.clientX, e.clientY, null, e.currentTarget);
               }}
+              trailing={(
+                <>
+                  <span className="dsh-bots-subrow-tail">
+                    {foldText ? (
+                      <button
+                        type="button"
+                        className="dsh-bots-subrow-fold-meta"
+                        aria-expanded={!folded}
+                        onClick={toggleWorkers}
+                      >
+                        {foldText}
+                      </button>
+                    ) : timeText ? (
+                      <span className="dsh-bots-subrow-meta">{timeText}</span>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      className="dsh-bots-icon-btn dsh-bots-icon-btn-sm dsh-bots-subrow-more-btn"
+                      aria-label={zh ? '更多对话操作' : 'Chat actions'}
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        if (menuState?.kind === 'chat' && menuState.key === chatKey) {
+                          setMenuState(null);
+                        } else {
+                          openChatMenuAt(chat, isActive, rect.left, rect.bottom + 4, e.currentTarget);
+                        }
+                      }}
+                    >
+                      <IconMoreHorizontal size={13} />
+                    </button>
+                  </span>
+
+                  {hasWorkers && (
+                    <button
+                      type="button"
+                      className="dsh-bots-icon-btn dsh-bots-icon-btn-sm"
+                      aria-expanded={!folded}
+                      onClick={toggleWorkers}
+                      aria-label={folded ? 'Expand workers' : 'Collapse workers'}
+                    >
+                      <BotChevron open={!folded} size={12} />
+                    </button>
+                  )}
+                </>
+              )}
             >
               <span className="dsh-bots-subrow-icon">
                 <ChatOriginIcon origin={chat.origin} />
                 <ChatLiveBadge live={chat.live} />
               </span>
               <span className="dsh-bots-subrow-title">{label}</span>
-
-              <span className="dsh-bots-subrow-tail">
-                {foldText ? (
-                  <button
-                    type="button"
-                    className="dsh-bots-subrow-fold-meta"
-                    aria-expanded={!folded}
-                    onClick={toggleWorkers}
-                  >
-                    {foldText}
-                  </button>
-                ) : timeText ? (
-                  <span className="dsh-bots-subrow-meta">{timeText}</span>
-                ) : null}
-
-                <button
-                  type="button"
-                  className="dsh-bots-icon-btn dsh-bots-icon-btn-sm dsh-bots-subrow-more-btn"
-                  aria-label={zh ? '更多对话操作' : 'Chat actions'}
-                  aria-haspopup="menu"
-                  aria-expanded={menuOpen}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    if (menuState?.kind === 'chat' && menuState.key === chatKey) {
-                      setMenuState(null);
-                    } else {
-                      openChatMenuAt(chat, isActive, rect.left, rect.bottom + 4, e.currentTarget);
-                    }
-                  }}
-                >
-                  <IconMoreHorizontal size={13} />
-                </button>
-              </span>
-
-              {hasWorkers && (
-                <button
-                  type="button"
-                  className="dsh-bots-icon-btn dsh-bots-icon-btn-sm"
-                  aria-expanded={!folded}
-                  onClick={toggleWorkers}
-                  aria-label={folded ? 'Expand workers' : 'Collapse workers'}
-                >
-                  <BotChevron open={!folded} size={12} />
-                </button>
-              )}
-            </div>
+            </SplitRow>
             <BotDisclosure open={hasWorkers && !folded} className="dsh-bots-workers-disclosure">
               <BotChatWorkerRows
                 botId={bot.id}
@@ -655,11 +653,14 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
         );
       })}
 
-      {menuState && typeof document !== 'undefined' && createPortal(
-        <div
-          ref={menuRef}
-          className="dsh-bots-popover dsh-bots-chat-row-menu"
-          role="menu"
+      {menuState && typeof document !== 'undefined' && (
+        <AccessibleMenu
+          open
+          onClose={() => setMenuState(null)}
+          ariaLabel={menuState.kind === 'chat' ? (zh ? '对话操作菜单' : 'Chat actions') : (zh ? '子代理操作菜单' : 'Worker actions')}
+          triggerEl={menuState.triggerEl}
+          contextTriggerEl={menuState.contextTriggerEl}
+          className="dsh-bots-chat-row-menu"
           style={{ left: menuState.x, top: menuState.y, width: 176 }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -700,7 +701,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
                   <span>{zh ? '停止运行' : 'Stop worker'}</span>
                 </button>
               )}
-              <div className="dsh-bots-menu-sep" />
+              <div className="dsh-bots-menu-sep" role="separator" />
               <button
                 type="button"
                 className="dsh-bots-menu-item dsh-bots-menu-item-danger"
@@ -748,7 +749,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
               )}
               {menuState.worker.sessionId && (
                 <>
-                  <div className="dsh-bots-menu-sep" />
+                  <div className="dsh-bots-menu-sep" role="separator" />
                   <button
                     type="button"
                     className="dsh-bots-menu-item dsh-bots-menu-item-danger"
@@ -763,8 +764,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
               )}
             </>
           )}
-        </div>,
-        document.body,
+        </AccessibleMenu>
       )}
     </div>
   );
