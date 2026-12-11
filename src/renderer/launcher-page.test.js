@@ -8,7 +8,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const kit = require('./launcher-test-kit.cjs');
+const { loadLauncherPage, dispatch } = require('./launcher-test-kit.cjs');
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 // Values returned by page scripts carry the vm realm's Object.prototype, so
@@ -38,7 +38,7 @@ function apiWith(overrides = {}) {
 }
 
 test('every launcher page script evaluates in one shared scope', () => {
-  const { context, window: win } = kit.loadLauncherPage({ api: apiWith() });
+  const { context, window: win } = loadLauncherPage({ api: apiWith() });
   for (const name of ['showTab', 'activateTab', 'refreshStatus', 'refreshImport',
     'refreshReleases', 'refreshPlugins', 'installRuntime', 'installTag', 'installDelta',
     'runDesktopAction', 'checkUpdateNow', 'saveSettings', 'renderReleases',
@@ -58,7 +58,7 @@ test('DOMContentLoaded binds controls, mounts feedback surfaces and paints home 
     launcherStatus: async () => { calls.push('launcherStatus'); return status({ config: { quitAfterStart: false, autoStartDesktop: false, askOnUpdate: false } }); },
     componentsList: async () => { calls.push('componentsList'); return { components: [] }; },
   });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   assert.ok(calls.includes('launcherStatus'));
@@ -86,7 +86,7 @@ test('tab clicks switch the visible panel and kick that pane refresh', async () 
     pluginForensics: async () => { calls.push('pluginForensics'); return { plugins: [] }; },
     scanImport: async () => { calls.push('scanImport'); return { sessions: [], skills: [], plugins: [], mcp: [], settings: [], presets: [] }; },
   });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   calls.length = 0;
@@ -127,7 +127,7 @@ test('import scan renders grouped sessions, keeps selections and folds across re
     presets: [{ id: 'p1' }],
   };
   const api = apiWith({ scanImport: async () => scan });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   doc.querySelector('[data-tab="import"]').click();
@@ -169,7 +169,7 @@ test('import scan renders grouped sessions, keeps selections and folds across re
 
 test('import categories switch panes through click and the summary line follows', async () => {
   const api = apiWith({ scanImport: async () => ({ sessions: [], skills: [{ id: 's1', name: 'x', source: 'home' }], plugins: [], mcp: [], settings: [], presets: [] }) });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   doc.querySelector('[data-tab="import"]').click();
@@ -193,7 +193,7 @@ test('btn-import posts the checked ids and lands the terminal summary', async ()
     }),
     runImport: async (opts) => { payload = opts; return { ok: true, sessions: [{ rel: 'ws/alpha', status: 'copied' }], plugins: [{ name: 'plug', status: 'installed' }] }; },
   });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   doc.querySelector('[data-tab="import"]').click();
@@ -213,7 +213,7 @@ test('btn-import posts the checked ids and lands the terminal summary', async ()
 test('settings toggles post the whole options patch', async () => {
   const saved = [];
   const api = apiWith({ saveLauncherConfig: async (patch) => { saved.push(patch); return { ok: true }; } });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   const auto = doc.getElementById('opt-auto');
@@ -227,7 +227,7 @@ test('an up-to-date check answers on its own buttons; a failure lands under them
   const api = apiWith({
     checkUpdate: async () => ({ status: 'current', currentVersion: '9.9.9' }),
   });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   const btn = doc.getElementById('btn-check-update');
@@ -238,7 +238,7 @@ test('an up-to-date check answers on its own buttons; a failure lands under them
   assert.deepEqual([...doc.querySelectorAll('[data-update-fail]')].map((n) => n.textContent), ['', '']);
 
   const apiFail = apiWith({ checkUpdate: async () => ({ status: 'error', hint: '连接超时' }) });
-  const second = kit.loadLauncherPage({ api: apiFail });
+  const second = loadLauncherPage({ api: apiFail });
   second.fireDOMContentLoaded();
   await flush();
   second.document.getElementById('btn-check-update-versions').click();
@@ -252,7 +252,7 @@ test('route radio picks persist through the shared save flow', async () => {
   const api = apiWith({
     saveLauncherConfig: async (patch) => { saved.push(patch); return { ok: true }; },
   });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   const radios = doc.getElementById('route-picker').querySelectorAll('[data-route-pick]');
@@ -268,7 +268,7 @@ test('the versions route chip opens a listbox and a pick saves the route', async
     saveLauncherConfig: async (patch) => { saved.push(patch); return { ok: true }; },
     listReleases: async () => ({ status: 'ok', releases: [] }),
   });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   const chip = doc.getElementById('rail-route-btn');
@@ -292,7 +292,7 @@ test('plugin forensics render rows whose buttons call the bridge', async () => {
     pluginForensics: async () => forensics,
     disablePlugin: async (name) => { calls.push(['disablePlugin', name]); return { ok: true, forensics }; },
   });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   doc.querySelector('[data-tab="plugins"]').click();
@@ -308,7 +308,7 @@ test('plugin forensics render rows whose buttons call the bridge', async () => {
 });
 
 test('summarizeImport and importProgressText keep their user-facing shapes', () => {
-  const { context } = kit.loadLauncherPage({ api: apiWith() });
+  const { context } = loadLauncherPage({ api: apiWith() });
   const summary = context.summarizeImport({
     ok: true,
     sessions: [{ status: 'copied' }, { status: 'skipped' }],
@@ -338,7 +338,7 @@ test('component manage dropdown toggles cleanly, closes on outside/Esc, enforces
   const api = apiWith({
     componentsList: async () => ({ components }),
   });
-  const { document: doc, window: win, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, window: win, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
 
@@ -490,7 +490,7 @@ test('components refresh coalesces in-flight requests, keeps post-action callbac
     componentsUninstall: async () => ({ ok: true }),
   });
 
-  const { document: doc, window: win, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, window: win, fireDOMContentLoaded } = loadLauncherPage({ api });
   const origNotice = win.appNotice;
   win.appNotice = async (opts) => { notices.push(opts); return origNotice(opts); };
 
@@ -623,7 +623,7 @@ test('onDesktopStopped, onDesktopReady, and foreground focus/visibility events s
     onDesktopStopped: (cb) => { stoppedCb = cb; return () => {}; },
     onDesktopReady: (cb) => { readyCb = cb; return () => {}; },
   });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({
     api,
     window: win,
     sandbox: { Date: Object.assign(function (...a) { return new Date(...a); }, Date, { now: () => fakeNow }) },
@@ -656,12 +656,12 @@ test('onDesktopStopped, onDesktopReady, and foreground focus/visibility events s
   assert.equal(compCalls, initComp + 3);
 
   fakeNow += 500;
-  kit.dispatch(doc, { type: 'visibilitychange' });
+  dispatch(doc, { type: 'visibilitychange' });
   await flush();
   assert.equal(statusCalls, initStatus + 3, 'throttled within 1500ms');
 
   fakeNow += 2000;
-  kit.dispatch(doc, { type: 'visibilitychange' });
+  dispatch(doc, { type: 'visibilitychange' });
   await flush();
   assert.equal(statusCalls, initStatus + 4);
   assert.equal(compCalls, initComp + 4);
@@ -680,7 +680,7 @@ test('adoptUpdateCenter defers listReleases off the Versions tab until activatin
       onState: () => () => {},
     },
   });
-  const { context, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { context, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   assert.equal(releasesCalls, 0, 'cold Home init does not eagerly fetch all releases');
@@ -699,7 +699,7 @@ test('Slim mode hides #opt-quit, updates #opt-auto copy, and omits quitAfterStar
     }),
     saveLauncherConfig: async (patch) => { saved.push(patch); return { ok: true }; },
   });
-  const { document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   const quitRow = doc.getElementById('opt-quit').closest('.switch-row');
@@ -728,7 +728,7 @@ test('Slim import marks #import-slim-note and disables categories; Full import h
     settings: [{ id: 'ui-theme' }],
     presets: [{ id: 'pr1' }],
   };
-  const slimKit = kit.loadLauncherPage({
+  const slimKit = loadLauncherPage({
     api: apiWith({
       launcherStatus: async () => status({ launcherPackage: true }),
       scanImport: async () => scanPayload,
@@ -749,7 +749,7 @@ test('Slim import marks #import-slim-note and disables categories; Full import h
   let pickSourceCount = 0;
   let resolveRun = null;
   const fullCalls = [];
-  const fullKit = kit.loadLauncherPage({
+  const fullKit = loadLauncherPage({
     api: apiWith({
       launcherStatus: async () => status({ launcherPackage: false }),
       pickImportSource: async () => `C:\\picked-${++pickSourceCount}`,
@@ -809,7 +809,7 @@ test('explicit desktop failure opens #home-recovery and keeps #home-status.title
     installRelease: () => new Promise((r) => { resolveInstall = r; }),
     cancelRuntimeInstall: async () => { cancelCount += 1; return { ok: true }; },
   });
-  const { context, document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { context, document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
 
@@ -861,7 +861,7 @@ test('syncLauncherState marks .needs-runtime zones inert in notinstalled and #ro
     launcherStatus: async () => notInstalledStatus(),
     installRuntime: () => new Promise((r) => { resolveInstall = r; }),
   });
-  const { context, document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { context, document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
 
@@ -913,7 +913,7 @@ test('notinstalled state sets inert on .needs-runtime interactive subtrees, pres
     }),
     pluginForensics: async () => ({ plugins: [] }),
   });
-  const { context, document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { context, document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
 
@@ -988,7 +988,7 @@ test('installed Slim Import renders read-only preview and wires both desktop han
     startDesktop: async (opts) => { handoffs.push(opts); return { ok: true }; },
   });
 
-  const { context, document: doc, fireDOMContentLoaded } = kit.loadLauncherPage({ api });
+  const { context, document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });
   fireDOMContentLoaded();
   await flush();
   context.activateTab('import');

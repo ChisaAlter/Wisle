@@ -1,14 +1,14 @@
 const EventEmitter = require('events');
 const { isPluginTreeFailure } = require('./plugin-tree-failure');
-const { canonicalHarnessRoot } = require('./desktop-plugin-runtime');
 const { stickySkipActive, kernelLogTail } = require('./launcher-gate');
-const { prepareDshImForStart } = require('./dsh-im-desktop');
-const { prepareDshCloudForStart, resolveDshCloudEnsure } = require('./dsh-cloud-desktop');
-const { startDshProjectForStart } = require('./dsh-project-desktop');
-const { prepareAcpAgentsStep, recordAcpAgentsResult } = require('./dsh-acp-agents-desktop');
-const { prepareEngineeringPolicyForStart } = require('./dsh-engineering-policy-desktop');
+const { resolveDshCloudEnsure } = require('./dsh-cloud-desktop');
+const {
+  resolveStartConfigPhase,
+  prepareBuiltinOverlaysPhase,
+  launchHostPhase,
+  postStartRegistrationPhase,
+} = require('./harness-start-phases');
 const importGuard = require('./import-guard');
-const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
 
 const DEFAULT_STABLE_MS = 60_000;
 const MAX_RESTART_DELAY_MS = 30_000;
@@ -609,228 +609,10 @@ class HarnessController extends EventEmitter {
       await this.ensureBootVisible(checkCurrent);
     }
     checkCurrent();
-    // One config read for the whole start. Port, disabled list, and every
-    // built-in toggle read the *same* snapshot, so a Settings save landing
-    // mid-start cannot produce a start that mixes two config versions. If a
-    // save does land while the port is being resolved, take a fresh snapshot
-    // instead of spawning a child against half-applied settings.
-    let snapshot = this.readConfigSnapshot();
-    let startConfig = snapshot?.config || this.loadConfig();
-    let target = await this.resolveLaunchTarget(snapshot);
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      checkCurrent();
-      const revision = snapshot?.revision;
-      if (typeof revision !== 'number' || this.currentConfigRevision?.() === revision) break;
-      snapshot = this.readConfigSnapshot();
-      startConfig = snapshot?.config || this.loadConfig();
-      target = await this.resolveLaunchTarget(snapshot);
-    }
-    checkCurrent();
-    this._prepYieldAt = Date.now();
-    try {
-      this.stripDroppedPlugins();
-    } catch (error) {
-      checkCurrent();
-      this.dsh.log(`插件清理失败：${errorMessage(error)}`, 'app');
-    }
-    let healed;
-    try {
-      healed = this.healDanglingBundles();
-      if (healed?.removed?.length) {
-        this.dsh.log(`已修复悬挂插件 bundle：${healed.removed.join(', ')}`, 'app');
-      }
-    } catch (error) {
-      checkCurrent();
-      this.dsh.log(`插件 bundle 修复失败：${errorMessage(error)}`, 'app');
-    }
-    if (healed?.requiresInstall?.length) {
-      const commands = healed.requiresInstall.map(name => `dsh plugin --profile web add ${name}`).join('；');
-      const message = `已保留所选 Codex/Claude 插件配置，但对应插件尚未安装。请补装后重试完整插件：${commands}`;
-      this.dsh.log(message, 'app');
-      if (!skipUserPlugins) {
-        throw Object.assign(new Error(message), { code: 'DSH_OPTIONAL_PROVIDER_NOT_INSTALLED' });
-      }
-    }
-    await this.yieldPrep(checkCurrent);
-    const desktopInstall = this.ensureDesktopInstallPlugin();
-    if (desktopInstall && desktopInstall.ok === false) throw new Error(`桌面安装插件写入失败：${desktopInstall.reason || 'unknown'}`);
-    // Desktop-owned rows ride --patch overlays on every start; cordis.patch.yml stays user-owned.
-    const patchFiles = [];
-    try {
-      await this.yieldPrep(checkCurrent);
-      const taskControl = await this.ensureTaskControlPlugin(); checkCurrent();
-      if (taskControl && taskControl.ok === false) throw new Error(`桌面内置任务保护失败：${taskControl.error || 'unknown'}`);
-      if (taskControl?.overlayFile) patchFiles.push(taskControl.overlayFile);
-      if (taskControl && taskControl.ok) this.dsh.log(taskControl.added ? '已接入桌面任务保护' : '桌面任务保护已就绪', 'app');
-    } catch (error) {
-      checkCurrent();
-      if (isCancellation(error)) throw error;
-      if (error instanceof Error && error.message.startsWith('桌面内置任务保护失败：')) {
-        throw error;
-      }
-      throw new Error(`桌面内置任务保护失败：${errorMessage(error)}`);
-    }
-    await prepareEngineeringPolicyForStart(this, checkCurrent, patchFiles);
-    // Independent overlays (no shared cordis.patch.yml mutation) yield between sync FS probes.
-    const [platformSession, sidebarBrowser, acpAgents, office] = await this.runYieldedPrepBatch([
-      () => this.prepareLoggedStep('平台文档会话路由未接入', () => (typeof this.ensureDesktopPlatformSession === 'function' ? this.ensureDesktopPlatformSession() : null), checkCurrent),
-      () => this.prepareLoggedStep('侧边栏浏览器未接入', () => (typeof this.ensureDesktopSidebarBrowser === 'function' ? this.ensureDesktopSidebarBrowser() : null), checkCurrent),
-      () => this.prepareLoggedStep('外部 ACP 智能体插件未接入', () => prepareAcpAgentsStep(this, startConfig), checkCurrent),
-      () => this.prepareOptionalBuiltin('Office 运行时', () => this.ensureDesktopOfficeRuntime(), checkCurrent),
-    ], checkCurrent);
-    checkCurrent();
-    for (const res of [platformSession, sidebarBrowser]) { if (res?.overlayFile) patchFiles.push(res.overlayFile); }
-    recordAcpAgentsResult(this, acpAgents, patchFiles);
-    for (const res of [desktopInstall, office]) { if (res?.overlayFile) patchFiles.push(res.overlayFile); }
-    if (office && office.ok && office.disabled) {
-      this.dsh.log('桌面内置 Office 已按环境变量关闭', 'app');
-    } else if (office && office.ok && office.present) {
-      this.dsh.log(office.added ? '已接入桌面内置 Office 运行时' : '桌面内置 Office 运行时已就绪', 'app');
-    } else if (office && office.warning) {
-      this.dsh.log(office.warning, 'app');
-    }
-    // Clear retired dshmarket preset residue without changing user installs.
-    const dshmarket = await this.prepareLoggedStep('清理 dshmarket 预置残留失败', () => this.removeDshMarketPreset(), checkCurrent);
-    if (dshmarket?.ok !== false && dshmarket?.changed) this.dsh.log('已清理 dshmarket 桌面预置残留', 'app');
-    // Usage stats is desktop built-in Settings → 用量统计 — not a user
-    // plugin. Its overlay rides --patch on every start (including
-    // skipUserPlugins recovery); the disable list never applies; missing
-    // vendor deps leave it off for this start (listed in 启动诊断).
-    const usage = await this.prepareOptionalBuiltin('用量统计', () => this.ensureDesktopUsagePanel(), checkCurrent);
-    if (usage?.overlayFile) patchFiles.push(usage.overlayFile);
-    if (usage && usage.ok) this.dsh.log(usage.added ? '已接入桌面内置用量统计' : '桌面内置用量统计已就绪', 'app');
-    if (!skipUserPlugins) {
-      const search = await this.prepareLoggedStep('预置会话搜索失败', () => this.ensureSessionSearchOverlay(), checkCurrent);
-      if (search?.ok !== false && search?.overlayFile) patchFiles.push(search.overlayFile);
-    } else {
-      this.dsh.log('跳过用户插件：不预置会话搜索', 'app');
-    }
-    await prepareDshImForStart(this, startConfig, skipUserPlugins, checkCurrent, patchFiles);
-    await prepareDshCloudForStart(this, startConfig, skipUserPlugins, checkCurrent, patchFiles);
-    await this.yieldPrep(checkCurrent);
-    const projectStart = startDshProjectForStart(this, startConfig, skipUserPlugins, checkCurrent);
-    projectStart.promise.catch(() => { /* Drained below; prevent unhandled rejection if an earlier step throws. */ });
-    /** @type {Promise<any> | null} */
-    let whalePromise = null;
-    let batchResults;
-    let whale;
-    let preStagedProject;
-    try {
-      await this.yieldPrep(checkCurrent);
-      whalePromise = this.prepareOptionalBuiltin('鲸鱼娘助理（dsh-whale）', () => this.ensureDshWhalePlugin({
-        enabled: startConfig.whaleAssistantEnabled !== false,
-      }), checkCurrent);
-      whalePromise.catch(() => { /* Drained below; prevent unhandled rejection if the batch throws first. */ });
-      batchResults = await this.runYieldedPrepBatch([
-        () => this.prepareOptionalBuiltin('插件市场', () => this.ensureDesktopMarket(), checkCurrent),
-        () => this.prepareLoggedStep('清理 dshbot 预置残留失败', () => this.removeLegacyDshbotPreset(), checkCurrent),
-        async () => { checkCurrent(); const res = await this.ensureDeepSeekToolsPlugin(); checkCurrent(); return res; },
-        () => this.prepareOptionalBuiltin('远程工作区（dsh-remote）', () => this.ensureDshRemotePlugin({
-          enabled: startConfig.remoteWorkspaceEnabled !== false,
-        }), checkCurrent),
-        () => this.prepareOptionalBuiltin('悬浮面板（dsh-pad）',
-          () => this.ensureDshPadPlugin({ skipUserPlugins, disabledPlugins: startConfig.disabledPlugins }), checkCurrent),
-      ], checkCurrent);
-      [whale, preStagedProject] = await Promise.all([whalePromise, projectStart.promise]);
-      checkCurrent();
-    } catch (error) {
-      await Promise.allSettled(whalePromise ? [whalePromise, projectStart.promise] : [projectStart.promise]);
-      throw error;
-    }
-    const [market, removedDshbot, deepseekTools, remotePlugin, pad] = batchResults;
-    const prepareProjectPlugin = projectStart.makePrepare(preStagedProject);
-    if (market?.overlayFile) patchFiles.push(market.overlayFile);
-    if (market?.ok) this.dsh.log('桌面内置插件市场已就绪：设置 → 市场', 'app');
-    if (removedDshbot?.ok !== false && removedDshbot?.changed) this.dsh.log('已清理 dshbot 旧版预置残留', 'app');
-    if (whale?.overlayFile) patchFiles.push(whale.overlayFile);
-    if (whale?.ok && whale.disabled) this.dsh.log('桌面内置 dsh-whale 已按设置关闭', 'app');
-    else if (whale?.ok) this.dsh.log(whale.added ? '已接入桌面内置 dsh-whale（鲸鱼娘助理）' : '桌面内置 dsh-whale 已就绪', 'app');
-    /** @param {{ harnessRoot?: string }} [opts] */
-    const prepareWhalePlugin = async ({ harnessRoot } = {}) => {
-      if (startConfig.whaleAssistantEnabled === false || !whale?.ok || !harnessRoot) return null;
-      if (whale.peersHarnessRoot && whale.peersHarnessRoot === canonicalHarnessRoot(harnessRoot)) return whale;
-      return this.prepareOptionalBuiltin('鲸鱼娘助理（dsh-whale）', () => this.ensureDshWhalePlugin({
-        enabled: true,
-        harnessRoot,
-      }), checkCurrent);
-    };
-    if (deepseekTools?.ok === false) throw new Error(`DeepSeek 应用接口不可用：${deepseekTools.error}`);
-    if (remotePlugin?.overlayFile) patchFiles.push(remotePlugin.overlayFile);
-    if (remotePlugin?.ok && remotePlugin.disabled) this.dsh.log('桌面内置 dsh-remote 已按设置关闭', 'app');
-    else if (remotePlugin?.ok) this.dsh.log(remotePlugin.added ? '已接入桌面内置 dsh-remote（远程工作区）' : '桌面内置 dsh-remote 已就绪', 'app');
-    const defaultPatchFile = pad?.overlayFile;
-    if (pad?.userProvided) this.dsh.log('已保留用户安装的 dsh-pad 及其配置', 'app');
-    else if (pad?.disabled) this.dsh.log('dsh-pad 已按用户设置关闭', 'app');
-    else if (pad?.ok) this.dsh.log(pad.added ? '已接入桌面内置 dsh-pad（悬浮面板）' : '桌面内置 dsh-pad 已就绪', 'app');
-    try {
-      const disabled = this.applyDisabledBundles(startConfig.disabledPlugins);
-      if (disabled && disabled.changed) {
-        this.dsh.log('已按启动器禁用名单更新插件 bundles', 'app');
-      } else if (disabled && disabled.ok === false && disabled.reason) {
-        this.dsh.log(`应用插件禁用名单跳过：${disabled.reason}`, 'app');
-      }
-    } catch (error) {
-      checkCurrent();
-      this.dsh.log(`应用插件禁用名单失败：${errorMessage(error)}`, 'app');
-    }
-    const startOptions = {
-      ...target,
-      configSnapshot: startConfig,
-      skipUserPlugins,
-      patchFiles,
-      defaultPatchFile,
-      prepareProjectPlugin,
-      prepareWhalePlugin,
-    };
-    checkCurrent();
-    const url = await this.dsh.start(startOptions);
-    checkCurrent();
-    if (this.dsh.state !== 'ready') {
-      throw operationCancelled('Harness 在打开界面前已停止');
-    }
-    const { workspace } = startConfig;
-    const workspaceTask = (async () => {
-      try {
-        await this.ensureWorkspace(url, workspace);
-        invalidateWorkspaceAuthorities?.();
-        checkCurrent();
-        this.dsh.log(`已注册工作区 ${workspace}`);
-      } catch (error) {
-        invalidateWorkspaceAuthorities?.();
-        if (isCancellation(error)) throw error;
-        checkCurrent();
-        this.dsh.log(`工作区自动注册跳过：${errorMessage(error)}`, 'app');
-      }
-    })();
-    try {
-      await this.showHarness(url);
-      checkCurrent();
-      if (this.dsh.state !== 'ready') {
-        throw operationCancelled('Harness 在界面加载期间已停止');
-      }
-    } catch (error) {
-      workspaceTask.catch(() => { /* The harness load failure or cancellation owns this start's rejection. */ });
-      checkCurrent();
-      if (isCancellation(error) || this.dsh.failure?.phase === 'runtime') {
-        await this.ensureBootVisible(checkCurrent).catch(() => { /* Preserve the original cancellation or runtime failure if boot navigation also fails. */ });
-        throw isCancellation(error)
-          ? error
-          : operationCancelled('Harness 在界面加载期间已停止');
-      }
-      await this.dsh.stop();
-      checkCurrent();
-      throw new Error(`Web UI 加载失败：${errorMessage(error)}`);
-    }
-    await workspaceTask;
-    checkCurrent();
-    checkCurrent();
-    await this.syncRemoteLogged();
-    checkCurrent();
-    if (this.loadConfig().openDevTools) {
-      const harnessWc = this.getHarnessWebContents(win);
-      (harnessWc || win.webContents).openDevTools({ mode: 'detach' });
-    }
-    return url;
+    const { startConfig, target } = await resolveStartConfigPhase(this, checkCurrent);
+    const prepared = await prepareBuiltinOverlaysPhase(this, startConfig, skipUserPlugins, checkCurrent);
+    const url = await launchHostPhase(this, { target, startConfig, skipUserPlugins, prepared, checkCurrent });
+    return postStartRegistrationPhase(this, { win, url, startConfig, checkCurrent });
   }
 
   async performStart({ showBoot, generation, assertCurrent = () => {} }) {

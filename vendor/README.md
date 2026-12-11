@@ -3,7 +3,7 @@
 Index of everything vendored into the desktop app. Per-tree provenance and
 divergence notes live in each tree's own `DESKTOP-FORK.md` / `AGENTS.md`.
 
-历史修复说明见 [docs/history/vendor-notes.md](../docs/history/vendor-notes.md)。
+历史修复说明与上游同步指南见 [deepseek-harness/DESKTOP-FORK.md](deepseek-harness/DESKTOP-FORK.md)。
 
 Every tree is registered in `provenance.json` (kind / origin / source location /
 rebuild / consistency spec). `npm run check:vendor` fails when a tree is
@@ -36,11 +36,11 @@ that `sync:harness` and `setup:harness` operate against.
 
 The ChisaCode workspace lock resolves its root `@types/node` override to 22.20.4 with npm registry integrity metadata, matching npm 11's clean-install resolution under Node 24.21.0. Other locked packages are unchanged; the packaging path still uses `npm ci`.
 
-The source baseline is `dsh-v0.2.3-alpha.2` (`4b399c39a6d1479cd84ca591b4d7c88e24d38a96`). Desktop consumers use retained Session references and workspace navigation, including draft transfer before releasing the previous Session. Compatibility decisions and validation gates live in [harness-upstream-sync](../docs/features/harness-upstream-sync.md).
+The source baseline is `dsh-v0.2.3-alpha.2` (`4b399c39a6d1479cd84ca591b4d7c88e24d38a96`). Desktop consumers use retained Session references and workspace navigation, including draft transfer before releasing the previous Session. Compatibility decisions and validation gates live in [deepseek-harness/DESKTOP-FORK.md](deepseek-harness/DESKTOP-FORK.md#upstream-sync-steps).
 
 ```powershell
 cd C:\ai\Deepseek-Harness-Desktop
 npm run setup:harness
 ```
 
-Release repairs preserve modal focus ownership, retained exits and desktop role geometry through shared tokens; regression fixtures follow the current service and provider contracts. See [GUI and core reconciliation](../docs/decisions/implemented/bug-fix/2026-09-28-release-gui-contract-reconciliation.md). Packaging preserves source module instances through a relocatable directory-link manifest; see [runtime instance layout](../docs/decisions/implemented/architecture/2026-09-28-runtime-instance-layout.md).
+Release repairs preserve modal focus ownership, retained exits and desktop role geometry through shared tokens; regression fixtures follow the current service and provider contracts. See [GUI and core reconciliation](deepseek-harness/DESKTOP-FORK.md#gui-contract-invariants). Packaging preserves source module instances through a relocatable directory-link manifest; see [runtime instance layout](deepseek-harness/DESKTOP-FORK.md#runtime-instance-layout).

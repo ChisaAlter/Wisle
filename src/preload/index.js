@@ -74,6 +74,30 @@ function subscribe(renderer, channel) {
   };
 }
 
+/** @param {unknown} input */
+function allowShortcutInput(input) {
+  const payload = /** @type {{ kind?: unknown, frameName?: unknown } | null | undefined} */ (input);
+  if (!payload || (payload.kind !== 'iframe' && payload.kind !== 'webview')) return true;
+  if (typeof document === 'undefined' || typeof payload.frameName !== 'string' || payload.frameName === '') return false;
+  const element = /** @type {(Element & { name?: unknown }) | null} */ (document.activeElement);
+  if (!element || !element.isConnected || typeof element.matches !== 'function') return false;
+  if (payload.kind === 'iframe') {
+    if (typeof HTMLIFrameElement === 'function' && !(element instanceof HTMLIFrameElement)) return false;
+    return element.matches('iframe[data-sidebar-browser-frame], iframe[data-html-preview]')
+      && element.name === payload.frameName;
+  }
+  return element.matches('webview[data-sidebar-browser-frame]')
+    && typeof element.getAttribute === 'function'
+    && element.getAttribute('name') === payload.frameName;
+}
+
+/** @param {(handler: (payload: unknown) => void) => () => void} listen */
+function filterShortcutInput(listen) {
+  return (/** @type {(payload: unknown) => void} */ handler) => listen((payload) => {
+    if (allowShortcutInput(payload)) handler(payload);
+  });
+}
+
 /**
  * Read host platform, architecture, and hostname safely under Electron sandboxed preloads
  * where Node built-ins such as `os` may be unavailable.
@@ -194,6 +218,12 @@ function harnessApi(renderer, remoteFeature) {
     installMarketplacePlugin: invoke(renderer, 'shell:install-marketplace-plugin'),
     updateMarketplacePlugin: invoke(renderer, 'shell:update-marketplace-plugin'),
     uninstallPlugin: invoke(renderer, 'shell:uninstall-plugin'),
+    reloadHarness: invoke(renderer, 'shell:reload-harness'),
+    reloadPlugin: invoke(renderer, 'shell:reload-plugin'),
+    pickLocalPluginDir: invoke(renderer, 'shell:pick-local-plugin-dir'),
+    sideloadLocalPlugin: invoke(renderer, 'shell:sideload-local-plugin'),
+    getPluginCapabilities: invoke(renderer, 'shell:get-plugin-capabilities'),
+    setPluginCapability: invoke(renderer, 'shell:set-plugin-capability'),
     onPluginProgress: subscribe(renderer, 'shell:plugin-progress'),
     gitStatus: invoke(renderer, 'shell:git-status'),
     gitFetchForStatus: invoke(renderer, 'shell:git-fetch-status'),
@@ -242,6 +272,9 @@ function harnessApi(renderer, remoteFeature) {
     onPtyData: subscribe(renderer, 'shell:pty-data'),
     onPtyCommand: subscribe(renderer, 'shell:pty-command'),
     onPtyExit: subscribe(renderer, 'shell:pty-exit'),
+    sshForwardOpen: invoke(renderer, 'shell:ssh-forward-open'),
+    sshForwardStop: invoke(renderer, 'shell:ssh-forward-stop'),
+    sshForwardList: invoke(renderer, 'shell:ssh-forward-list'),
     previewOpen: invoke(renderer, 'shell:preview-open'),
     previewWorkspaceFile: invoke(renderer, 'shell:preview-workspace-file'),
     previewOpenFileWindow: invoke(renderer, 'shell:preview-open-file-window'),
@@ -555,32 +588,7 @@ if (role === 'harness' && isMainFrame) {
     },
     keyboard: {
       closeWindow: invoke(ipcRenderer, 'shell:shortcuts-close-window'),
-      subscribe: (/** @type {(input: unknown) => void} */ listener) => {
-        /** @param {unknown} _event @param {any} input */
-        const handle = (_event, input) => {
-          if (input && typeof input === 'object') {
-            if (input.kind === 'iframe') {
-              const element = typeof document !== 'undefined' ? document.activeElement : null;
-              if (typeof HTMLIFrameElement !== 'function' || !(element instanceof HTMLIFrameElement)
-                || !element.isConnected
-                || typeof element.matches !== 'function'
-                || !element.matches('iframe[data-sidebar-browser-frame], iframe[data-html-preview]')) return;
-              if (input.frameName === '' || element.name !== input.frameName) return;
-            }
-            if (input.kind === 'webview') {
-              const element = typeof document !== 'undefined' ? document.activeElement : null;
-              if (typeof element?.matches !== 'function'
-                || element.matches('webview[data-sidebar-browser-frame]') !== true
-                || !element.isConnected
-                || input.frameName === ''
-                || element.getAttribute('name') !== input.frameName) return;
-            }
-          }
-          listener(input);
-        };
-        ipcRenderer.on('shell:shortcuts-input', handle);
-        return () => { ipcRenderer.removeListener('shell:shortcuts-input', handle); };
-      },
+      subscribe: filterShortcutInput(subscribe(ipcRenderer, 'shell:shortcuts-input')),
     },
     shortcuts: {
       get: (/** @type {unknown} */ definitions) => ipcRenderer.invoke(
@@ -721,12 +729,8 @@ if (role === 'harness' && isMainFrame) {
       if (!root) return false;
       installed = true;
       if (materialBridgeActive) {
-        if (acrylicSupported) {
-          root.setAttribute('data-window-material-supported', '');
-        }
-        if (transparencyDisabledState) {
-          root.setAttribute('data-window-transparency-disabled', '');
-        }
+        if (acrylicSupported) root.setAttribute('data-window-material-supported', '');
+        if (transparencyDisabledState) root.setAttribute('data-window-transparency-disabled', '');
         root.setAttribute('data-window-crystal-supported', '');
       }
       if (typeof MutationObserver === 'function') {
@@ -752,9 +756,7 @@ if (role === 'harness' && isMainFrame) {
           if (liveTransparencyPushSeq !== seqAtQuery || typeof enabled !== 'boolean') return;
           applyTransparencyEnabled(enabled);
         })
-        .catch(() => {
-          // Live transparency query is cosmetic; fallback keeps argv and live push sync.
-        });
+        .catch(() => { /* Live transparency query is cosmetic; fallback keeps argv and live push sync. */ });
     }
     if (!installRootBridge()) {
       if (typeof MutationObserver === 'function') {

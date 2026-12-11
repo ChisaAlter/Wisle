@@ -511,7 +511,6 @@ function createSmokeRunner(deps) {
     loadConfig,
     saveConfig,
     getHarnessWebContents,
-    getWelcomeWebContents = () => null,
     showMain,
     invokeTrayAction,
     probeRemoteSnapshot,
@@ -571,7 +570,7 @@ function createSmokeRunner(deps) {
     };
     let wc;
     try {
-      wc = /** @type {Electron.WebContents} */ (await waitForHarnessContents(getHarnessWebContents, win, undefined, getWelcomeWebContents, () => {
+      wc = /** @type {Electron.WebContents} */ (await waitForHarnessContents(getHarnessWebContents, win, undefined, () => {
         const start = readLastDesktopStart(app.getPath('userData'));
         return start.ok === false ? start.error || 'desktop start rejected' : null;
       }));

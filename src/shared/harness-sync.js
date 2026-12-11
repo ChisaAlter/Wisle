@@ -14,6 +14,7 @@ const {
   assertRc5Witness,
   DEFAULT_REPO,
 } = require('./harness-upstream');
+const { assertDesktopForks } = require('./harness-desktop-forks');
 
 const PREFIX = 'vendor/deepseek-harness';
 const STATE_RELATIVE = 'dsh-harness-sync.json';
@@ -357,9 +358,13 @@ function collectWorktreeChangedFiles(git, worktree, conflicts) {
  * @param {string} sha
  * @param {string} mergedTree
  * @param {typeof fs} io
+ * @param {string} worktree
+ * @param {(vendorRoot: string, npmVersion: string) => void} assertForks
  * @returns {HarnessPin}
  */
-function applyMergedTree(git, root, pin, ref, sha, mergedTree, io) {
+function applyMergedTree(git, root, pin, ref, sha, mergedTree, io, worktree, assertForks) {
+  const npm = readNpmVersion(bindGit(git, root), sha);
+  assertForks(worktree, npm);
   const candidate = buildCandidate(git, root, mergedTree);
   assertPrefixOnly(git, root, candidate);
   assertClean(git, root);
@@ -368,7 +373,6 @@ function applyMergedTree(git, root, pin, ref, sha, mergedTree, io) {
   // leave the index and worktree instead of lingering as pre-merge content.
   gitOk(git, ['rm', '-r', '-q', '--ignore-unmatch', '--', PREFIX], { cwd: root });
   gitOk(git, ['checkout', candidate, '--', PREFIX], { cwd: root });
-  const npm = readNpmVersion(bindGit(git, root), sha);
   const next = { repo: pin.repo, ref, sha, npm };
   writePin(root, next, io);
   return next;
@@ -423,16 +427,18 @@ function abortSync(git, root, io) {
  * @param {GitRunner} git
  * @param {string} root
  * @param {typeof fs} io
+ * @param {(vendorRoot: string, npmVersion: string) => void} assertForks
  * @returns {{ status: string, pin: HarnessPin, worktree: string | undefined }}
  */
-function continueSync(git, root, io) {
+function continueSync(git, root, io, assertForks) {
   const gitDir = resolveGitDir(git, root);
   const { state } = readState(gitDir, io);
-  const mergedTree = writeTree(git, /** @type {string} */ (state.worktree));
+  const worktree = /** @type {string} */ (state.worktree);
+  const mergedTree = writeTree(git, worktree);
   const next = applyMergedTree(git, root, /** @type {HarnessPin} */ (state.pinBefore),
-    /** @type {string} */ (state.targetRef), /** @type {string} */ (state.targetSha), mergedTree, io);
-  cleanupSyncArtifacts(git, root, gitDir, state.worktree, io);
-  return { status: 'applied', pin: next, worktree: state.worktree };
+    /** @type {string} */ (state.targetRef), /** @type {string} */ (state.targetSha), mergedTree, io, worktree, assertForks);
+  cleanupSyncArtifacts(git, root, gitDir, worktree, io);
+  return { status: 'applied', pin: next, worktree };
 }
 
 /**
@@ -440,6 +446,7 @@ function continueSync(git, root, io) {
  * @param {string} root
  * @param {{ ref?: string, sha?: string, dryRun?: boolean, quiet?: boolean }} args
  * @param {typeof fs} io
+ * @param {(vendorRoot: string, npmVersion: string) => void} assertForks
  * @returns {{
  *   status: string,
  *   pin?: HarnessPin,
@@ -451,7 +458,7 @@ function continueSync(git, root, io) {
  *   targetSha?: string,
  * }}
  */
-function startSync(git, root, args, io) {
+function startSync(git, root, args, io, assertForks) {
   const quiet = Boolean(args.quiet);
   assertClean(git, root);
   const pin = readPin(root, io);
@@ -509,6 +516,8 @@ function startSync(git, root, args, io) {
     }
     const mergedTree = writeTree(git, worktree);
     if (args.dryRun) {
+      const nextNpm = readNpmVersion(bindGit(git, root), targetSha);
+      assertForks(worktree, nextNpm);
       const candidate = buildCandidate(git, root, mergedTree);
       const changedFiles = assertPrefixOnly(git, root, candidate, quiet).map(stripVendorPrefix).sort();
       return {
@@ -522,7 +531,7 @@ function startSync(git, root, args, io) {
         worktree,
       };
     }
-    const next = applyMergedTree(git, root, pin, /** @type {string} */ (args.ref), targetSha, mergedTree, io);
+    const next = applyMergedTree(git, root, pin, /** @type {string} */ (args.ref), targetSha, mergedTree, io, worktree, assertForks);
     cleanupSyncArtifacts(git, root, gitDir, worktree, io);
     return { status: 'applied', pin: next, worktree };
   } finally {
@@ -536,18 +545,19 @@ function startSync(git, root, args, io) {
 }
 
 /**
- * @param {{ root: string, args: { mode: string, ref?: string, sha?: string, dryRun?: boolean, quiet?: boolean }, quiet?: boolean, git?: GitRunner, io?: typeof fs }} options
+ * @param {{ root: string, args: { mode: string, ref?: string, sha?: string, dryRun?: boolean, quiet?: boolean }, quiet?: boolean, git?: GitRunner, io?: typeof fs, assertForks?: (vendorRoot: string, npmVersion: string) => void }} options
  */
 function syncHarness(options) {
   const git = options.git || realGit;
   const io = options.io || fs;
+  const assertForks = options.assertForks || assertDesktopForks;
   const { root, args } = options;
   const quiet = Boolean(options.quiet ?? args.quiet);
   if (args.mode === 'abort') {
     return abortSync(git, root, io);
   }
   if (args.mode === 'continue') {
-    return continueSync(git, root, io);
+    return continueSync(git, root, io, assertForks);
   }
   if (args.mode !== 'sync') {
     throw new Error(`unknown sync mode: ${args.mode}`);
@@ -555,7 +565,7 @@ function syncHarness(options) {
   if (!args.ref || !args.sha) {
     throw new Error('sync requires --ref and --sha');
   }
-  return startSync(git, root, { ...args, sha: assertFullSha(args.sha), quiet }, io);
+  return startSync(git, root, { ...args, sha: assertFullSha(args.sha), quiet }, io, assertForks);
 }
 
 module.exports = {

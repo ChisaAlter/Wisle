@@ -52,7 +52,7 @@ describe('repository build CLI', () => {
 
   it('retains the desktop force-rebuild option', () => {
     expect(parseBuildArguments(['--profile', 'official', '--force']))
-      .toEqual({ scope: 'complete', profile: 'official', force: true })
+      .toEqual({ scope: 'complete', profile: 'official', serial: false, force: true })
   })
 
   it.each([
@@ -88,6 +88,27 @@ describe('repository build steps', () => {
     expect(graph(reusableBuildGates(buildGates(root, 'complete'), [])))
       .toEqual({ 'host-check': [], 'client-check': [] })
     expect(reusableBuildGates(buildGates(root, 'artifacts'), [])).toEqual([])
+  })
+
+  it('skips host-typert during partial client/web artifact rebuilds and retains it when host rebuilds', () => {
+    expect(graph(reusableBuildGates(buildGates(root, 'artifacts'), ['client', 'web'])))
+      .toEqual({
+        'client-src': [],
+        'client-bundle': ['client-src'],
+        'terminal-assets': ['client-bundle'],
+        'web': ['terminal-assets'],
+      })
+    expect(graph(reusableBuildGates(buildGates(root, 'artifacts'), ['host', 'client', 'web'])))
+      .toEqual({
+        'host-typert': [],
+        'host-src': ['host-typert'],
+        'host-bundle': ['host-src'],
+        'desktop-bundle': ['host-bundle'],
+        'client-src': ['desktop-bundle'],
+        'client-bundle': ['client-src'],
+        'terminal-assets': ['client-bundle'],
+        'web': ['terminal-assets'],
+      })
   })
 
   it('parses the explicit serial build option', () => {

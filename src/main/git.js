@@ -3,6 +3,7 @@ const path = require('node:path');
 const { atomicWriteFileSync, withOwnedTempDir } = require('../shared/fs-safe');
 const { generateCommitMessage, generatePrContent } = require('./git-generate');
 const { createTrace2Monitor } = require('./git-trace2');
+const { getSshBridge, statWorkspacePath, statRegularFileSize } = require('./ssh-bridge');
 const {
   isNtfsReservedGitPath,
   resolvePorcelainFailureStatus,
@@ -12,6 +13,7 @@ const {
 } = require('./git-status-parse');
 const { unquoteGitPath } = require('./git-diff');
 const { resolveInsideAuthorizedBase } = require('./workspace-authority');
+const { evaluateOpenPathPolicy } = require('./open-path-policy');
 const {
   asCwd,
   fail,
@@ -927,7 +929,6 @@ async function gitPublishRepository(cwd, input, onProgress) {
   });
 }
 
-const BLOCKED_OPEN_EXTS = new Set(['.exe', '.bat', '.cmd', '.com', '.msi', '.msp', '.scr', '.pif', '.lnk', '.url', '.ps1', '.psm1', '.psd1', '.vbs', '.vbe', '.js', '.jse', '.wsf', '.wsh', '.hta', '.cpl', '.reg', '.inf', '.app', '.command', '.action', '.workflow', '.desktop']);
 async function openWorkspacePath(cwd, relativePath) {
   const target = resolveInsideWorkspace(cwd, relativePath);
   if (!target) return fail('Path is outside the workspace.');
@@ -941,7 +942,12 @@ async function openWorkspacePath(cwd, relativePath) {
     const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
     if (code !== 'ENOENT' && code !== 'ENOTDIR') return fail(error instanceof Error ? error.message : 'Unable to open file');
   }
-  if (!isDir && (BLOCKED_OPEN_EXTS.has(path.extname(target).toLowerCase()) || BLOCKED_OPEN_EXTS.has(path.extname(realTarget).toLowerCase()))) return fail('Refusing to open executable or script file with system default handler.');
+  const policy = evaluateOpenPathPolicy({
+    requestedPath: target,
+    resolvedPath: realTarget,
+    isDirectory: isDir,
+  });
+  if (!policy.allowed) return fail(policy.reason);
   try {
     const error = await require('electron').shell.openPath(realTarget);
     return error ? fail(error) : ok();
@@ -1019,13 +1025,10 @@ async function gitDiscard(cwd, relativePath) {
     ? (listed.entries || []).find((entry) => entry.path === rel || entry.path === `${rel}/`)?.xy
     : undefined;
   if (xy === '??') {
-    let directory = false;
-    try {
-      directory = fs.statSync(path.join(root, rel)).isDirectory();
-    } catch {
-      return fail('Path is missing.');
-    }
-    return gitPathOp(cwd, relativePath, directory ? ['clean', '-fd'] : ['clean', '-f'], 'git clean failed.');
+    const remoteBinding = await getSshBridge().resolveWorkspace(root);
+    const stat = await statWorkspacePath(path.join(root, rel), rel, { remoteBinding, followSymlinks: true });
+    if (!stat) return fail('Path is missing.');
+    return gitPathOp(cwd, relativePath, stat.isDirectory ? ['clean', '-fd'] : ['clean', '-f'], 'git clean failed.');
   }
   return gitPathOp(cwd, relativePath, ['checkout'], 'git checkout failed.');
 }
@@ -1168,6 +1171,7 @@ async function gitCheckLargeFiles(cwd) {
   if (listed.code !== 0) return fail(gitFailureMessage(listed, 'git status failed.'));
   // The path list was cut short, so "no large files" would be a lie.
   if (listed.truncated) return fail('Too many changed files to check for large files.');
+  const remoteBinding = await getSshBridge().resolveWorkspace(root);
   const files = [];
   for (const entry of parsePorcelainZ(listed.stdout)) {
     // A rename/copy record lists the destination first; that is the path
@@ -1180,15 +1184,9 @@ async function gitCheckLargeFiles(cwd) {
     if (!filePath) continue;
     const target = resolveInsideAuthorizedBase(scanRoot, filePath);
     if (!target) continue;
-    try {
-      const stat = fs.lstatSync(target);
-      if (stat.isFile() && stat.size > LARGE_FILE_WARNING_BYTES) {
-        // Report the repository-relative path git itself uses, so the client
-        // can match it against status.workingTree files.
-        files.push({ path: repoPath, size: stat.size });
-      }
-    } catch {
-      // Vanished between `git status` and here, or unreadable: nothing to warn about.
+    const size = await statRegularFileSize(target, filePath, remoteBinding);
+    if (size !== null && size > LARGE_FILE_WARNING_BYTES) {
+      files.push({ path: repoPath, size });
     }
   }
   files.sort((left, right) => left.path.localeCompare(right.path));
