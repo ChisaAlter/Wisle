@@ -26,6 +26,8 @@
  * @property {any} cloudRuntime — Wisle Cloud runtime orchestrator (main package)
  * @property {any} bgDesktop — Windows background desktop manager
  * @property {(() => Promise<void>)|undefined} disposeFileDrag — file-drag temp-file cleanup
+ * @property {any} commandManager — CLI command manager (macOS/Windows)
+ * @property {boolean} updateInstalling — legacy/launcher update installer is actively running
  */
 
 /**
@@ -58,6 +60,8 @@ function createShellState() {
     cloudRuntime: null,
     bgDesktop: null,
     disposeFileDrag: undefined,
+    commandManager: null,
+    updateInstalling: false,
   };
 }
 
