@@ -135,8 +135,26 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
 
   const rel = applyReleaseScope(selectChecks(['src/main/update.js']), true)
   assert.deepEqual(
-    { packaging: rel.packaging, harness: rel.harness, harness_full: rel.harness_full, whale_web: rel.whale_web, remote: rel.remote, motion: rel.motion, release: rel.release },
-    { packaging: true, harness: true, harness_full: true, whale_web: true, remote: true, motion: true, release: true },
+    {
+      packaging: rel.packaging,
+      harness: rel.harness,
+      harness_full: rel.harness_full,
+      vendor_plugins: rel.vendor_plugins,
+      whale_web: rel.whale_web,
+      remote: rel.remote,
+      motion: rel.motion,
+      release: rel.release,
+    },
+    {
+      packaging: true,
+      harness: true,
+      harness_full: true,
+      vendor_plugins: true,
+      whale_web: true,
+      remote: true,
+      motion: true,
+      release: true,
+    },
   )
 })
 
@@ -321,6 +339,7 @@ test('windows-harness supports targeted leaf PR runs and full suites while windo
     ['npm run lint', "needs.scope.outputs.tools != 'true'"],
     ['npm test', undefined],
     ['node scripts/eval-harness.mjs --mode offline', undefined],
+    ['npm run test:plugins', "needs.scope.outputs.vendor_plugins == 'true' || needs.scope.outputs.release == 'true'"],
     ['node scripts/check-skip-compose-contract.js vendor/deepseek-harness', "needs.scope.outputs.harness == 'true' || needs.scope.outputs.vendor_plugins == 'true'"],
     ['node scripts/check-built-shell.mjs', "needs.scope.outputs.harness == 'true' || needs.scope.outputs.vendor_plugins == 'true'"],
     ['node scripts/run-window-motion-qa.mjs', "needs.scope.outputs.motion == 'true'"],
@@ -426,6 +445,45 @@ test('all workflows enforce persist-credentials: false, concurrency, timeouts, s
   }
   assert.ok(lintJob.steps.some(s => String(s.uses || '').startsWith('zizmorcore/zizmor-action@')))
   assert.ok(lintJob.steps.some(s => String(s.uses || '').startsWith('raven-actions/actionlint@')))
+})
+
+test('bundled plugin path routing sets vendor_plugins while non-plugin edits stay scoped out until release', () => {
+  for (const pluginFile of [
+    'vendor/dsh-usage-panel/src/host/usage.ts',
+    'vendor/dsh-usage-panel/tests/usage.test.ts',
+    'vendor/dsh-im/outbound-bridge-lifecycle.test.mjs',
+    'vendor/dsh-project/tests/worktree.test.mjs',
+    'vendor/dsh-deepseek-tools/lib/desktop-confirm.test.js',
+    'vendor/dsh-remote/lib/binding.test.js',
+    'vendor/dsh-cloud/tests/plugin-ui.test.mjs',
+    'vendor/dsh-whale/tests/confirmation-provider.test.mjs',
+    'vendor/dsh-whale/src/client/store/bot-fork-focus.test.mjs',
+    'vendor/dsh-task-control/lib/index.js',
+    'vendor/dsh-platform-session/lib/index.js',
+    'vendor/dsh-shared/lib/index.js',
+    'vendor/dsh-engineering-policy/tests/policy.test.mjs',
+    'vendor/dsh-pad/lib/index.js',
+    'dsh-acp/lib/acp-session.js',
+    'dsh-acp/tests/runtime-lifecycle.test.mjs',
+  ]) {
+    assert.equal(selectChecks([pluginFile]).vendor_plugins, true, pluginFile)
+    assert.equal(selectChecks([pluginFile]).product, true, pluginFile)
+  }
+
+  // Non-plugin desktop edits must not trigger vendor_plugins on PRs, but release forces it.
+  const desktopPr = selectChecks(['src/main/update.js'])
+  assert.equal(desktopPr.vendor_plugins, false)
+  assert.equal(applyEventScope(desktopPr, { mainPush: true }).vendor_plugins, false)
+  assert.equal(applyEventScope(desktopPr, { release: true }).vendor_plugins, true)
+
+  // Cross-platform workflow jobs all execute npm run test:plugins.
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  for (const jobName of ['macos', 'macos-tests', 'linux-tests']) {
+    const step = ci.jobs[jobName].steps.find(s => String(s.run || '').trim() === 'npm run test:plugins')
+    assertActiveStep(step)
+  }
+  const macRuns = ci.jobs.macos.steps.map(s => String(s.run || '').trim())
+  assert.ok(macRuns.indexOf('npm run test:plugins') < macRuns.indexOf('npm run dist:mac'))
 })
 
 test('remote transport, mobile/web, and remote desktop changes trigger the targeted remote Vitest CI gate', () => {

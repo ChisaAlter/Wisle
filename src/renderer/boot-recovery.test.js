@@ -103,3 +103,16 @@ test('boot.html loads recovery and shared floating feedback before boot.js', () 
   assert.ok(feedback > recovery && boot > feedback);
   assert.match(html, /href="feedback\.css"/);
 });
+
+test('boot-recovery helpers return English copy when locale is en', () => {
+  assert.deepEqual(skipStartingCopy('en'), {
+    status: 'Starting with official bundle',
+    hint: 'Third-party plugins caused the last startup failure and have been temporarily skipped',
+  });
+  assert.equal(startupErrorLabel('en'), 'Desktop failed to start');
+  assert.equal(retryActionLabel(false, 'en'), 'Retry');
+  assert.equal(retryActionLabel(true, 'en'), 'Restart now');
+  assert.equal(downloadLogLabel('en'), 'Download log');
+  assert.equal(openLauncherLabel('en'), 'Troubleshoot in Launcher');
+});
+

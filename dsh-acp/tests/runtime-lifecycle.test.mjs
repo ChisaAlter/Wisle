@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { apply, createAcpAgentsManager } from '../lib/index.js';
 import { AcpSessionConnection } from '../lib/acp-session.js';
@@ -431,7 +432,7 @@ test('HIGH #4: async disposeAgentRuntime race preserves new owner B initPromise 
     assert.equal(activeRuntime, false);
   `;
   execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-    cwd: process.cwd(),
+    cwd: fileURLToPath(new URL('..', import.meta.url)),
     stdio: 'pipe',
     encoding: 'utf8',
     windowsHide: true,
@@ -558,8 +559,8 @@ test('P1-10 & P1-11: tasks cancel/offer race, idle grandchild workState, diagnos
 });
 
 test('P2 contracts: writeJsonStore retries transient EBUSY/EPERM, approvalPolicyOf fails closed on unknown object, and team.js validates filter types', async (t) => {
+  // writeJsonStore transient Windows rename retry (store-file.js only retries EBUSY/EPERM on win32)
   if (process.platform === 'win32') {
-    // writeJsonStore transient Windows rename retry
     const root = tempDir('acp-store-retry-');
     try {
       const file = path.join(root, 'state.json');

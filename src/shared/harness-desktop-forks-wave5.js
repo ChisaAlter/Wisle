@@ -759,6 +759,12 @@ const WAVE5_FORK_FILE_MARKERS = [
   // Accessibility live-region and error-identification bindings (WCAG 4.1.3 & 3.3.1).
   { file: 'packages/client/ui-settings-models/src/client/ProviderEditor.tsx', includes: ['const credentialErrorId = `${props.provider}-credential-error`', 'aria-errormessage={hasCredentialError ? credentialErrorId : undefined}', "role={protocolKeyMissing ? undefined : 'alert'}"] },
   { file: 'packages/client/ui-primitives/src/ConnectionBanner.tsx', includes: ['return <div className={css.banner} role="status">{label}</div>'] },
+  // WAI-ARIA roving tablist and desktopTabs chrome focus restoration.
+  { file: 'packages/client/ui-workspace/src/client/SessionTabBar.tsx', includes: ['readonly focusable: boolean', 'tabIndex={focusable ? 0 : -1}', 'if (event.target !== event.currentTarget) return', 'handleTabListKeyDown', 'focusableTabId'] },
+  { file: 'packages/client/ui-workspace/src/client/SessionTabBar.module.css', includes: ['.tab:focus-within .dot', '.closeBtn:focus-visible'] },
+  { file: 'packages/client/ui-sidebar/src/client/stores.ts', includes: ['bindFocusHandlers', 'focusControl'] },
+  { file: 'packages/client/ui-sidebar/src/client/HeaderLeadingControls.tsx', includes: ['sidebarChrome.bindFocusHandlers', 'ref={searchBtnRef}', 'ref={toggleBtnRef}'] },
+  { file: 'packages/client/ui-sidebar/src/client/SidebarRoot.tsx', includes: ["sidebarChrome?.focusControl('toggle')", "sidebarChrome?.focusControl('search')"] },
 ];
 
 /**

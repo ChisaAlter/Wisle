@@ -299,7 +299,7 @@ test('every desktop renderer HTML shell has a non-empty <title> and key shells e
   const missingTitles = [];
   for (const name of htmlFiles) {
     const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', name), 'utf8');
-    const titleMatch = html.match(/<title>([^<]*)<\/title>/i);
+    const titleMatch = html.match(/<title\b[^>]*>([^<]*)<\/title>/i);
     if (!titleMatch || titleMatch[1].trim().length === 0) {
       missingTitles.push(name);
     }
