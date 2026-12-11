@@ -326,7 +326,7 @@ internal fun NativeDrawer(
                     DrawerSessionRow(
                         row = row,
                         active = row.id == state.sessionId && !multiSelect,
-                        awaitingApproval = state.approval?.let { it.sessionId.ifBlank { state.sessionId } == row.id } == true,
+                        awaitingApproval = isSessionAwaitingAttention(state, row.id),
                         isRunning = if (row.id == state.sessionId) state.running else row.running,
                         relativeTime = remember(row.updatedAtMs, nowMs) { formatRelativeSessionTime(row.updatedAtMs, nowMs) },
                         subagentCount = subagentsByParent[row.id].orEmpty().size,
@@ -395,8 +395,7 @@ internal fun NativeDrawer(
                             DrawerSessionRow(
                                 row = row,
                                 active = row.id == state.sessionId && !multiSelect,
-                                awaitingApproval = state.approval?.let { it.sessionId.ifBlank { state.sessionId } == row.id } == true ||
-                                    state.question?.let { it.sessionId.ifBlank { state.sessionId } == row.id } == true,
+                                awaitingApproval = isSessionAwaitingAttention(state, row.id),
                                 isRunning = if (row.id == state.sessionId) state.running else row.running,
                                 relativeTime = remember(row.updatedAtMs, nowMs) { formatRelativeSessionTime(row.updatedAtMs, nowMs) },
                                 subagentCount = subagentsByParent[row.id].orEmpty().size,
@@ -533,7 +532,7 @@ internal fun NativeDrawer(
                             DrawerSessionRow(
                                 row = row,
                                 active = row.id == state.sessionId && !multiSelect,
-                                awaitingApproval = state.approval?.let { it.sessionId.ifBlank { state.sessionId } == row.id } == true,
+                                awaitingApproval = isSessionAwaitingAttention(state, row.id),
                                 isRunning = if (row.id == state.sessionId) state.running else row.running,
                                 relativeTime = remember(row.updatedAtMs, nowMs) { formatRelativeSessionTime(row.updatedAtMs, nowMs) },
                                 subagentCount = subagentsByParent[row.id].orEmpty().size,
@@ -1043,6 +1042,14 @@ private fun DrawerSessionRow(
             }
         }
     }
+}
+
+private fun isSessionAwaitingAttention(state: NativeChatState, sessionId: String): Boolean {
+    if (sessionId.isBlank()) return false
+    if (state.approval?.sessionId == sessionId || state.question?.sessionId == sessionId) return true
+    if (state.pendingApprovals.any { it.sessionId == sessionId }) return true
+    if (state.pendingQuestions.any { it.sessionId == sessionId }) return true
+    return false
 }
 
 private fun Modifier.drawSidebarEdge(color: Color): Modifier = this.then(Modifier.drawBehind {

@@ -1,194 +1,24 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWriteFileSync } = require('../../shared/fs-safe');
 const { createCloudError, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
-
-const FIVE_MINUTES_MS = 5 * 60 * 1000;
-const DEFAULT_MINT_MIN_TTL_SEC = 360;
-const POSIX_ENV_REF_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-/** @type {Readonly<Record<string, readonly string[]>>} */
-const PROVIDER_ENV_REFS = Object.freeze({
-  deepseek: ['DEEPSEEK_API_KEY'],
-  openai: ['OPENAI_API_KEY'],
-  anthropic: ['ANTHROPIC_API_KEY'],
-  google: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
-  gemini: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
-  openrouter: ['OPENROUTER_API_KEY'],
-  groq: ['GROQ_API_KEY'],
-  mistral: ['MISTRAL_API_KEY'],
-  xai: ['XAI_API_KEY'],
-  moonshot: ['MOONSHOT_API_KEY'],
-  zhipu: ['ZHIPU_API_KEY'],
-  siliconflow: ['SILICONFLOW_API_KEY'],
-  cohere: ['COHERE_API_KEY'],
-});
-
-/**
- * Check whether a credential provider slug maps to a POSIX env reference.
- * @param {string} provider
- * @param {string} ref
- */
-function providerMatchesEnvRef(provider, ref) {
-  const norm = String(provider || '').trim().toLowerCase();
-  if (!norm) return false;
-  const known = PROVIDER_ENV_REFS[norm];
-  if (known && known.includes(ref)) return true;
-  const derived = `${norm.replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').toUpperCase()}_API_KEY`;
-  return derived === ref;
-}
-
-/**
- * Parse `<scope>/<id>` or bare `<id>` credential record keys safely.
- * @param {unknown} rawKey
- * @returns {{ scope: string | null, id: string } | null}
- */
-function parseCredentialRecordKey(rawKey) {
-  if (typeof rawKey !== 'string') return null;
-  const trimmed = rawKey.trim();
-  if (!trimmed || trimmed.includes('..') || trimmed.includes('\\')) return null;
-  const parts = trimmed.split('/');
-  if (parts.length === 1) return { scope: null, id: parts[0] };
-  if (parts.length === 2 && parts[0] && parts[1]) return { scope: parts[0], id: parts[1] };
-  return null;
-}
-
-/**
- * Select active synced credentials matching `predicate`, ordered by routing tier preference.
- * @param {Array<Record<string, any>>} items
- * @param {{ tierOrder: ReadonlyArray<string> }} policy
- * @param {string | null} spaceId
- * @param {(item: Record<string, any>) => boolean} predicate
- */
-function selectOrderedCloudCredentials(items, policy, spaceId, predicate) {
-  const rank = (/** @type {string} */ scope) => {
-    const idx = policy.tierOrder.indexOf(scope);
-    return idx === -1 ? policy.tierOrder.length : idx;
-  };
-  return items
-    .filter((item) => item && item.status !== 'reauth_required'
-      && (item.scope === 'personal' || !spaceId || item.spaceId === spaceId)
-      && predicate(item))
-    .sort((a, b) => rank(a.scope) - rank(b.scope));
-}
-
-/**
- * Filter an env object down to string-valued POSIX environment entries.
- * @param {unknown} rawEnv
- * @returns {Record<string, string> | undefined}
- */
-function normalizeEnvRecord(rawEnv) {
-  if (!isPlainObject(rawEnv)) return undefined;
-  /** @type {Record<string, string>} */
-  const out = {};
-  for (const [k, v] of Object.entries(rawEnv)) {
-    if (typeof v === 'string') out[k] = v;
-  }
-  return out;
-}
-/** @type {Readonly<{ tierOrder: ReadonlyArray<'personal' | 'space' | 'server_default'>, blockServerFallback: boolean, preferredProvider?: string, preferredModel?: string }>} */
-const DEFAULT_ROUTING_POLICY = Object.freeze({
-  tierOrder: Object.freeze(/** @type {const} */ (['personal', 'space', 'server_default'])),
-  blockServerFallback: false,
-});
-
-/**
- * Strip `refreshToken` and client-secret properties so Mode A local inference
- * receives only short-lived `accessToken` material and `pi-ai`'s 5-minute
- * background refresh path is never triggered.
- * @param {Record<string, any>} raw
- * @returns {{
- *   credentialId: string,
- *   provider: string,
- *   accessToken: string,
- *   tokenType: string,
- *   expiresAtMs: number,
- *   expiresInSec: number,
- *   refreshed: boolean,
- *   source: 'cloud-broker',
- * }}
- */
-function sanitizeInferenceCredential(raw) {
-  const credentialId = normalizeNonEmptyId(raw.credentialId, 'credentialId', 256);
-  const provider = normalizeNonEmptyId(raw.provider, 'provider', 128);
-  const accessToken = normalizeNonEmptyId(raw.accessToken, 'accessToken', 16_384);
-  const expiresAtMs = Number(raw.expiresAtMs);
-  if (!Number.isFinite(expiresAtMs) || expiresAtMs <= 0) {
-    throw createCloudError('CREDENTIAL_INVALID', 'Brokered access token is missing valid expiresAtMs');
-  }
-  return {
-    credentialId,
-    provider,
-    accessToken,
-    tokenType: typeof raw.tokenType === 'string' && raw.tokenType.trim() ? raw.tokenType.trim() : 'Bearer',
-    expiresAtMs: Math.trunc(expiresAtMs),
-    expiresInSec: Number.isFinite(raw.expiresInSec) ? Math.max(0, Math.trunc(Number(raw.expiresInSec))) : 0,
-    refreshed: Boolean(raw.refreshed),
-    source: 'cloud-broker',
-  };
-}
-
-/**
- * Parse API JSON wrapper `{ ok, data, error }`.
- * @param {Response} response
- * @param {string} fallbackCode
- * @returns {Promise<any>}
- */
-async function readCloudApiJson(response, fallbackCode) {
-  const payload = /** @type {any} */ (await response.json().catch(() => null));
-  if (!response.ok || (payload && payload.ok === false)) {
-    const err = payload && payload.error;
-    const code = err && typeof err.code === 'string' ? err.code : fallbackCode;
-    const message = err && typeof err.message === 'string'
-      ? err.message
-      : `Cloud API request failed with HTTP ${response.status}`;
-    const error = createCloudError(code, message);
-    /** @type {any} */ (error).status = response.status;
-    throw error;
-  }
-  if (payload && payload.ok === true && 'data' in payload) {
-    return payload.data;
-  }
-  return payload;
-}
-
-/**
- * Validate and normalize 3-tier model routing policy (`personal > space > server_default`).
- * @param {unknown} rawPolicy
- * @returns {{ tierOrder: Array<'personal' | 'space' | 'server_default'>, blockServerFallback: boolean, preferredProvider?: string, preferredModel?: string }}
- */
-function normalizeRoutingPolicy(rawPolicy) {
-  if (!isPlainObject(rawPolicy)) {
-    throw createCloudError('VALIDATION_ERROR', 'routing policy must be a plain object');
-  }
-  const allowed = new Set(['personal', 'space', 'server_default']);
-  /** @type {Array<'personal' | 'space' | 'server_default'>} */
-  const tierOrder = [];
-  if (Array.isArray(rawPolicy.tierOrder)) {
-    for (const tier of rawPolicy.tierOrder) {
-      if (typeof tier !== 'string' || !allowed.has(tier) || tierOrder.includes(/** @type {any} */ (tier))) {
-        throw createCloudError('VALIDATION_ERROR', `Invalid routing tier: ${String(tier)}`);
-      }
-      tierOrder.push(/** @type {any} */ (tier));
-    }
-  }
-  for (const fallbackTier of DEFAULT_ROUTING_POLICY.tierOrder) {
-    if (!tierOrder.includes(fallbackTier)) tierOrder.push(fallbackTier);
-  }
-  /** @type {{ tierOrder: Array<'personal' | 'space' | 'server_default'>, blockServerFallback: boolean, preferredProvider?: string, preferredModel?: string }} */
-  const normalized = {
-    tierOrder,
-    blockServerFallback: rawPolicy.blockServerFallback === true,
-  };
-  if (typeof rawPolicy.preferredProvider === 'string' && rawPolicy.preferredProvider.trim()) {
-    normalized.preferredProvider = rawPolicy.preferredProvider.trim();
-  }
-  if (typeof rawPolicy.preferredModel === 'string' && rawPolicy.preferredModel.trim()) {
-    normalized.preferredModel = rawPolicy.preferredModel.trim();
-  }
-  return normalized;
-}
+const {
+  FIVE_MINUTES_MS,
+  DEFAULT_MINT_MIN_TTL_SEC,
+  DEFAULT_CATALOG_TTL_MS,
+  POSIX_ENV_REF_RE,
+  DEFAULT_ROUTING_POLICY,
+  providerMatchesEnvRef,
+  parseCredentialRecordKey,
+  selectOrderedCloudCredentials,
+  normalizeEnvRecord,
+  sanitizeInferenceCredential,
+  readCloudApiJson,
+  normalizeRoutingPolicy,
+} = require('./credential-broker-helpers');
 
 /**
  * Mode A Credential Broker & Decorator (`CloudBackedCredentialProvider`).
@@ -210,6 +40,7 @@ class CloudBackedCredentialProvider {
    *   fetchImpl?: typeof fetch,
    *   now?: () => number,
    *   minSafeTtlMs?: number,
+   *   catalogTtlMs?: number,
    * }} options
    */
   constructor(options) {
@@ -224,6 +55,9 @@ class CloudBackedCredentialProvider {
     this.minSafeTtlMs = Number.isFinite(options.minSafeTtlMs) && Number(options.minSafeTtlMs) >= FIVE_MINUTES_MS
       ? Number(options.minSafeTtlMs)
       : FIVE_MINUTES_MS;
+    this.catalogTtlMs = Number.isFinite(options.catalogTtlMs) && Number(options.catalogTtlMs) >= 0
+      ? Math.trunc(Number(options.catalogTtlMs))
+      : DEFAULT_CATALOG_TTL_MS;
     this.resolveExternalRef = typeof (/** @type {any} */ (options)).resolveRefValue === 'function'
       ? /** @type {(ref: string, opts?: any) => Promise<string | undefined> | string | undefined} */ ((/** @type {any} */ (options)).resolveRefValue)
       : null;
@@ -233,6 +67,14 @@ class CloudBackedCredentialProvider {
 
     /** @type {Map<string, ReturnType<typeof sanitizeInferenceCredential>>} */
     this.accessTokenCache = new Map();
+    /** @type {Map<string, Promise<ReturnType<typeof sanitizeInferenceCredential>>>} */
+    this.accessTokenInflight = new Map();
+    this.accessTokenGeneration = 0;
+    /** @type {Map<string, { items: Array<Record<string, any>>, expiresAtMs: number }>} */
+    this.catalogCache = new Map();
+    /** @type {Map<string, Promise<Array<Record<string, any>>>>} */
+    this.catalogInflight = new Map();
+    this.catalogGeneration = 0;
     /** @type {Map<string, { provider: string, scope: string, spaceId: string | null, apiKey?: string, env?: Record<string, string>, maskedPreview?: string }>} */
     this.syncedSecretCache = new Map();
     /** @type {Map<string, ReturnType<typeof normalizeRoutingPolicy>>} */
@@ -325,8 +167,38 @@ class CloudBackedCredentialProvider {
   }
 
   /**
+   * Build an isolated cache key for credential catalog metadata scoped by
+   * `(serverOrigin, requestedSpaceId, activeSpaceId, sessionTokenHash)`.
+   * Returns `null` when no authenticated session is active.
+   * @param {string} requestedSpaceId
+   * @returns {string | null}
+   */
+  buildCatalogCacheKey(requestedSpaceId) {
+    const session = this.getSession();
+    if (!session || typeof session.accessToken !== 'string' || !session.accessToken.trim()) {
+      return null;
+    }
+    const origin = normalizeServerOrigin(session.serverOrigin);
+    const activeSpaceId = typeof session.activeSpaceId === 'string' && session.activeSpaceId.trim()
+      ? session.activeSpaceId.trim()
+      : '';
+    const tokenHash = crypto.createHash('sha256').update(session.accessToken).digest('hex');
+    return `${origin}\0${requestedSpaceId}\0${activeSpaceId}\0${tokenHash}`;
+  }
+
+  /**
+   * Immediately clear cached catalog metadata and pending catalog requests.
+   */
+  invalidateCatalogCache() {
+    this.catalogGeneration += 1;
+    this.catalogCache.clear();
+    this.catalogInflight.clear();
+  }
+
+  /**
    * Mint or return cached short-lived OAuth access token guaranteed to have
    * remaining lifetime strictly `> 5 minutes` (never contains `refreshToken`).
+   * Concurrent cold reads for the same `credentialId` share one in-flight mint request.
    * @param {string} credentialId
    * @param {{ minTtlSec?: number, forceRefresh?: boolean }} [opts]
    */
@@ -341,21 +213,48 @@ class CloudBackedCredentialProvider {
     const requestedMinSec = Number.isFinite(opts.minTtlSec)
       ? Math.max(Math.ceil(this.minSafeTtlMs / 1000) + 1, Math.trunc(Number(opts.minTtlSec)))
       : DEFAULT_MINT_MIN_TTL_SEC;
+    const inflightKey = `${cleanId}\0${requestedMinSec}`;
 
-    const minted = await this.apiJson(`/api/v1/credentials/${encodeURIComponent(cleanId)}/access-token`, {
-      method: 'POST',
-      body: { minTtlSec: requestedMinSec },
-      fallbackCode: 'CREDENTIAL_MINT_FAILED',
-    });
-    const sanitized = sanitizeInferenceCredential(minted);
-    if ((sanitized.expiresAtMs - this.now()) <= this.minSafeTtlMs) {
-      throw createCloudError(
-        'CREDENTIAL_TTL_TOO_SHORT',
-        'Brokered OAuth access token TTL does not exceed 5-minute safety margin',
-      );
+    if (!opts.forceRefresh) {
+      const existingInflight = this.accessTokenInflight.get(inflightKey);
+      if (existingInflight) {
+        const shared = await existingInflight;
+        return { ...shared };
+      }
     }
-    this.accessTokenCache.set(cleanId, sanitized);
-    return { ...sanitized };
+
+    const generation = this.accessTokenGeneration;
+    /** @type {Promise<ReturnType<typeof sanitizeInferenceCredential>>} */
+    const mintPromise = (async () => {
+      const minted = await this.apiJson(`/api/v1/credentials/${encodeURIComponent(cleanId)}/access-token`, {
+        method: 'POST',
+        body: { minTtlSec: requestedMinSec },
+        fallbackCode: 'CREDENTIAL_MINT_FAILED',
+      });
+      const sanitized = sanitizeInferenceCredential(minted);
+      if ((sanitized.expiresAtMs - this.now()) <= this.minSafeTtlMs) {
+        throw createCloudError(
+          'CREDENTIAL_TTL_TOO_SHORT',
+          'Brokered OAuth access token TTL does not exceed 5-minute safety margin',
+        );
+      }
+      if (generation === this.accessTokenGeneration) {
+        this.accessTokenCache.set(cleanId, sanitized);
+      }
+      return sanitized;
+    })();
+
+    if (!opts.forceRefresh) {
+      this.accessTokenInflight.set(inflightKey, mintPromise);
+    }
+    try {
+      const result = await mintPromise;
+      return { ...result };
+    } finally {
+      if (this.accessTokenInflight.get(inflightKey) === mintPromise) {
+        this.accessTokenInflight.delete(inflightKey);
+      }
+    }
   }
 
   /**
@@ -378,23 +277,85 @@ class CloudBackedCredentialProvider {
   }
 
   /**
+   * Read fresh cached catalog items for `cacheKey`, evicting expired entries.
+   * @param {string | null} cacheKey
+   * @returns {Array<Record<string, any>> | null}
+   */
+  readCachedCatalog(cacheKey) {
+    if (!cacheKey || this.catalogTtlMs <= 0) return null;
+    const cached = this.catalogCache.get(cacheKey);
+    if (!cached) return null;
+    if (cached.expiresAtMs > this.now()) return cached.items;
+    this.catalogCache.delete(cacheKey);
+    return null;
+  }
+
+  /**
+   * Store fetched catalog items if the catalog generation has not been invalidated.
+   * @param {string | null} cacheKey
+   * @param {string} requestedSpaceId
+   * @param {number} generation
+   * @param {Array<Record<string, any>>} items
+   */
+  writeCachedCatalog(cacheKey, requestedSpaceId, generation, items) {
+    if (!cacheKey || this.catalogTtlMs <= 0 || generation !== this.catalogGeneration) return;
+    const expiresAtMs = this.now() + this.catalogTtlMs;
+    const snapshot = [...items];
+    this.catalogCache.set(cacheKey, { items: snapshot, expiresAtMs });
+    const postFetchKey = this.buildCatalogCacheKey(requestedSpaceId);
+    if (postFetchKey && postFetchKey !== cacheKey) {
+      this.catalogCache.set(postFetchKey, { items: snapshot, expiresAtMs });
+    }
+  }
+
+  /**
    * List synced credential metadata visible to the signed-in user and optional space.
+   * Uses a short-TTL per-session-scope cache and in-flight singleflight coalescing.
    * Never returns plaintext secrets or refresh tokens.
-   * @param {{ spaceId?: string }} [opts]
+   * @param {{ spaceId?: string, forceRefresh?: boolean }} [opts]
    */
   async listSyncedCredentials(opts = {}) {
-    const query = typeof opts?.spaceId === 'string' && opts.spaceId.trim()
-      ? `?spaceId=${encodeURIComponent(opts.spaceId.trim())}`
+    const requestedSpaceId = typeof opts?.spaceId === 'string' && opts.spaceId.trim()
+      ? opts.spaceId.trim()
       : '';
-    const data = await this.apiJson(`/api/v1/credentials${query}`, {
-      method: 'GET',
-      fallbackCode: 'CREDENTIAL_LIST_FAILED',
-    });
-    const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
-    return {
-      items,
-      routingPolicy: this.getModelRouting(opts?.spaceId),
-    };
+    const cacheKey = this.buildCatalogCacheKey(requestedSpaceId);
+    const useCache = Boolean(cacheKey && !opts?.forceRefresh);
+    if (useCache) {
+      const cachedItems = this.readCachedCatalog(cacheKey);
+      if (cachedItems) {
+        return { items: [...cachedItems], routingPolicy: this.getModelRouting(opts?.spaceId) };
+      }
+      const existingInflight = this.catalogInflight.get(/** @type {string} */ (cacheKey));
+      if (existingInflight) {
+        const sharedItems = await existingInflight;
+        return { items: [...sharedItems], routingPolicy: this.getModelRouting(opts?.spaceId) };
+      }
+    }
+
+    const query = requestedSpaceId ? `?spaceId=${encodeURIComponent(requestedSpaceId)}` : '';
+    const generation = this.catalogGeneration;
+    /** @type {Promise<Array<Record<string, any>>>} */
+    const fetchPromise = (async () => {
+      const data = await this.apiJson(`/api/v1/credentials${query}`, {
+        method: 'GET',
+        fallbackCode: 'CREDENTIAL_LIST_FAILED',
+      });
+      const items = Array.isArray(data?.items) ? data.items : (Array.isArray(data) ? data : []);
+      this.writeCachedCatalog(cacheKey, requestedSpaceId, generation, items);
+      return items;
+    })();
+
+    if (useCache) {
+      this.catalogInflight.set(/** @type {string} */ (cacheKey), fetchPromise);
+    }
+    try {
+      const items = await fetchPromise;
+      return { items: [...items], routingPolicy: this.getModelRouting(opts?.spaceId) };
+    } finally {
+      if (cacheKey && this.catalogInflight.get(cacheKey) === fetchPromise) {
+        this.catalogInflight.delete(cacheKey);
+      }
+    }
   }
 
   /**
@@ -439,6 +400,7 @@ class CloudBackedCredentialProvider {
         maskedPreview: typeof meta.maskedPreview === 'string' ? meta.maskedPreview : undefined,
       });
     }
+    this.invalidateCatalogCache();
     return { enabled: true, revokedUpstream: false, credential: meta };
   }
 
@@ -458,11 +420,16 @@ class CloudBackedCredentialProvider {
         fallbackCode: 'CREDENTIAL_UNSYNC_FAILED',
       });
       this.accessTokenCache.delete(targetId);
+      this.accessTokenGeneration += 1;
+      for (const key of this.accessTokenInflight.keys()) {
+        if (key.startsWith(`${targetId}\0`)) this.accessTokenInflight.delete(key);
+      }
       this.syncedSecretCache.delete(targetId);
+      this.invalidateCatalogCache();
       deletedIds.push(targetId);
       return { enabled: false, revokedUpstream: false, deletedIds };
     }
-    const list = await this.listSyncedCredentials({ spaceId: effectiveSpaceId || undefined });
+    const list = await this.listSyncedCredentials({ spaceId: effectiveSpaceId || undefined, forceRefresh: true });
     for (const item of list.items) {
       const matchesScope = item.scope === payload.scope
         && (payload.scope === 'personal' || item.spaceId === effectiveSpaceId);
@@ -472,10 +439,15 @@ class CloudBackedCredentialProvider {
           fallbackCode: 'CREDENTIAL_UNSYNC_FAILED',
         });
         this.accessTokenCache.delete(item.id);
+        this.accessTokenGeneration += 1;
+        for (const key of this.accessTokenInflight.keys()) {
+          if (key.startsWith(`${item.id}\0`)) this.accessTokenInflight.delete(key);
+        }
         this.syncedSecretCache.delete(item.id);
         deletedIds.push(item.id);
       }
     }
+    this.invalidateCatalogCache();
     return { enabled: false, revokedUpstream: false, deletedIds };
   }
 
@@ -554,6 +526,7 @@ class CloudBackedCredentialProvider {
     const key = typeof payload.spaceId === 'string' && payload.spaceId.trim() ? payload.spaceId.trim() : '__default__';
     this.routingPolicies.set(key, normalized);
     this.savePersistedRouting();
+    this.invalidateCatalogCache();
     return this.getModelRouting(key === '__default__' ? null : key);
   }
 
@@ -785,11 +758,14 @@ class CloudBackedCredentialProvider {
   }
 
   /**
-   * Clear in-memory minted token and synced API-key caches (e.g., on sign-out).
+   * Clear in-memory minted token, catalog, and synced API-key caches (e.g., on sign-out).
    */
   clearCache() {
+    this.accessTokenGeneration += 1;
     this.accessTokenCache.clear();
+    this.accessTokenInflight.clear();
     this.syncedSecretCache.clear();
+    this.invalidateCatalogCache();
   }
 }
 

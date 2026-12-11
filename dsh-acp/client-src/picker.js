@@ -26,38 +26,16 @@ import {
   buildTriggerLabels,
   handlePickerKeyDown,
 } from './picker-data.js';
-import { renderPickerPopoverMenu } from './picker-aside.js';
+import { buildModelSelection, renderPickerPopoverMenu } from './picker-aside.js';
 
-function usePickerEffects({
-  available,
-  open,
-  mounted,
-  directory,
-  sessionId,
-  previewCategory,
-  previewModel,
-  previewKey,
-  editableOptionsCount,
-  activeModelIndex,
-  effectiveActiveTab,
-  detailPane,
-  query,
-  rpc,
-  loadRef,
-  refreshAcpCatalog,
-  rootRef,
-  menuRef,
-  triggerRef,
-  groupsRef,
-  itemRefs,
-  prevSessionIdRef,
-  toastSeq,
-  setToast,
-  setFailedAction,
-  setOpen,
-  setOptionState,
-  setMenuPos,
-}) {
+function usePickerEffects({ refs, state, actions, host }) {
+  const { rootRef, menuRef, triggerRef, groupsRef, itemRefs, prevSessionIdRef, toastSeq } = refs;
+  const { open, mounted, preview, effectiveActiveTab, detailPane, query } = state;
+  const { previewCategory, previewModel, previewKey, editableOptions, activeModelIndex } = preview;
+  const { setToast, setFailedAction, setOpen, setOptionState, setMenuPos } = actions;
+  const { available, directory, sessionId, rpc, loadRef, refreshAcpCatalog } = host;
+  const editableOptionsCount = editableOptions.length;
+
   useEffect(() => {
     if (prevSessionIdRef.current !== sessionId) {
       prevSessionIdRef.current = sessionId;
@@ -84,7 +62,7 @@ function usePickerEffects({
         .catch((error) => {
           if (active) {
             toastSeq.current += 1;
-            setToast({ seq: toastSeq.current, text: error?.message || String(error), tone: 'error' });
+            setToast({ seq: toastSeq.current, text: error?.message || String(error) });
           }
         });
     }
@@ -253,12 +231,13 @@ function buildToastActions(toast, failedAction, reload, retryFailed) {
 
 function derivePickerPreview({ state, allChoices, filteredCategories, highlightedIndex, sessionId, optionState }) {
   const visibleModels = filteredCategories.flatMap((cat) =>
-    (cat.models || []).map((model) => ({
-      category: cat,
-      provider: cat.id,
-      model: model.id,
-      reasoningEffort: model.reasoning?.defaultEffort,
-    })),
+    (cat.models || []).map((model) => {
+      const selected = state?.current?.provider === cat.id && state?.current?.model === model.id;
+      return {
+        ...buildModelSelection(cat.id, model, selected, state?.current),
+        category: cat,
+      };
+    }),
   );
   const currentVisibleIndex = visibleModels.findIndex(
     (m) => m.provider === state?.current?.provider && m.model === state?.current?.model,
@@ -293,44 +272,32 @@ function derivePickerPreview({ state, allChoices, filteredCategories, highlighte
   };
 }
 
-function createPickerActions({
-  state,
-  busy,
-  rpc,
-  load,
-  select,
-  sessionId,
-  savingOption,
-  previewChoice,
-  previewCategory,
-  previewModel,
-  previewIsCurrent,
-  previewEffort,
-  previewKey,
-  optionsReady,
-  currentProviderId,
-  filterTabs,
-  lastActionRef,
-  mountedRef,
-  toastSeq,
-  triggerRef,
-  searchRef,
-  rootRef,
-  menuRef,
-  detailPane,
-  setDetailPane,
-  setOpen,
-  setQuery,
-  setHighlightedIndex,
-  setSelectionFocus,
-  setActiveTab,
-  setToast,
-  setFailedAction,
-  setOptionState,
-  setSavingOption,
-  refreshAcpCatalog,
-  t,
-}) {
+function createPickerActions({ refs, state, actions, host }) {
+  const { lastActionRef, mountedRef, toastSeq, triggerRef, searchRef, rootRef, menuRef } = refs;
+  const {
+    directoryState,
+    busy,
+    savingOption,
+    preview,
+    currentProviderId,
+    filterTabs,
+    detailPane,
+  } = state;
+  const { previewChoice, previewCategory, previewModel, previewIsCurrent, previewKey, optionsReady } = preview;
+  const {
+    setDetailPane,
+    setOpen,
+    setQuery,
+    setHighlightedIndex,
+    setSelectionFocus,
+    setActiveTab,
+    setToast,
+    setFailedAction,
+    setOptionState,
+    setSavingOption,
+  } = actions;
+  const { rpc, load, select, sessionId, refreshAcpCatalog, t } = host;
+
   const reload = () => {
     lastActionRef.current = 'load';
     setToast((current) => (current?.catalog === true ? null : current));
@@ -368,7 +335,7 @@ function createPickerActions({
       error?.code === 'session/writer-held'
         ? t('error.sessionInUse')
         : t('error.action', { message: `${error?.code || 'error'}: ${error?.message || String(error)}` });
-    setToast({ seq: toastSeq.current, text, tone: 'error' });
+    setToast({ seq: toastSeq.current, text });
   };
   const submitSelection = (selection, category = null) => {
     if (busy) return;
@@ -390,9 +357,9 @@ function createPickerActions({
   };
   const chooseModel = async (selection, category) => {
     const nextSel = category?.isExternal ? { provider: selection.provider, model: selection.model } : selection;
-    const sameModel = state?.current?.provider === nextSel.provider && state?.current?.model === nextSel.model;
+    const sameModel = directoryState?.current?.provider === nextSel.provider && directoryState?.current?.model === nextSel.model;
     const sameEffort =
-      nextSel.reasoningEffort === undefined || state?.current?.reasoningEffort === nextSel.reasoningEffort;
+      nextSel.reasoningEffort === undefined || directoryState?.current?.reasoningEffort === nextSel.reasoningEffort;
     if (sameModel && sameEffort) {
       closeAfterSelection();
       return;
@@ -407,25 +374,14 @@ function createPickerActions({
       ...(effort === undefined ? {} : { reasoningEffort: effort }),
     };
     const modelDefault = model.reasoning?.defaultEffort;
-    const currentEffective = state?.current?.reasoningEffort ?? modelDefault;
-    const sameModel = state?.current?.provider === category.id && state?.current?.model === model.id;
+    const currentEffective = directoryState?.current?.reasoningEffort ?? modelDefault;
+    const sameModel = directoryState?.current?.provider === category.id && directoryState?.current?.model === model.id;
     const sameEffort = currentEffective === effort;
     if (sameModel && sameEffort) {
       closeAfterSelection();
       return;
     }
     submitSelection(nextSel, category);
-  };
-  const chooseEffort = (effort) => {
-    if (!previewChoice) return;
-    if (previewIsCurrent && previewEffort === effort) {
-      closeAfterSelection();
-      return;
-    }
-    submitSelection(
-      { provider: previewCategory.id, model: previewModel.id, ...(effort === undefined ? {} : { reasoningEffort: effort }) },
-      previewCategory,
-    );
   };
   const retrySelection = (selection, category) => {
     if (!selection) return;
@@ -458,16 +414,14 @@ function createPickerActions({
     const inside = rootRef.current?.contains(event.relatedTarget) === true || menuRef.current?.contains(event.relatedTarget) === true;
     if (!event.relatedTarget || !inside) close();
   };
-  return { reload, close, closeAfterSelection, show, chooseModel, chooseModelWithEffort, chooseEffort, retrySelection, chooseOption, onRootBlur };
+  return { reload, close, closeAfterSelection, show, chooseModel, chooseModelWithEffort, retrySelection, chooseOption, onRootBlur };
 }
 
-function deriveReasoningState({ state, currentChoice, preview, t }) {
+function deriveReasoningState({ state, currentChoice, t }) {
   const reasoning = currentChoice?.model?.reasoning;
   const effectiveEffort = reasoning === undefined ? undefined : state?.current?.reasoningEffort ?? reasoning.defaultEffort;
   const effortLabel = resolveEffortLabel(reasoning, effectiveEffort, t);
-  const previewReasoning = preview.previewModel?.reasoning;
-  const previewEffort = preview.previewIsCurrent ? effectiveEffort : previewReasoning?.defaultEffort;
-  return { reasoning, effortLabel, previewReasoning, previewEffort };
+  return { reasoning, effortLabel };
 }
 
 function findCurrentChoice(state, allChoices) {
@@ -486,9 +440,8 @@ function buildToastElement({ toast, failedAction, setFailedAction, setToast, act
   return h(Toast, {
     key: toast.seq,
     text: toast.text,
-    tone: toast.tone ?? 'error',
     icon: IconWarningOutlineRegular ? h(IconWarningOutlineRegular) : undefined,
-    holdMs: null,
+    holdMs: toast.catalog === true ? null : undefined,
     dismissLabel: t('modal.close'),
     actions: buildToastActions(
       { ...toast, reloadLabel: t('action.reload'), retryLabel: t('action.retry') },
@@ -563,12 +516,7 @@ export function AgentModelSelect(props) {
     const text = buildLoadToastText(state, t);
     if (text !== '') {
       toastSeq.current += 1;
-      setToast({
-        seq: toastSeq.current,
-        text,
-        catalog: true,
-        tone: state?.error != null ? 'error' : 'warning',
-      });
+      setToast({ seq: toastSeq.current, text, catalog: true });
     } else {
       setToast((current) => (current?.catalog === true ? null : current));
     }
@@ -592,29 +540,46 @@ export function AgentModelSelect(props) {
     [state, allChoices, filteredCategories, highlightedIndex, sessionId, optionState],
   );
 
-  const { reasoning, effortLabel, previewReasoning, previewEffort } = deriveReasoningState({
-    state, currentChoice, preview, t,
+  const { reasoning, effortLabel } = deriveReasoningState({
+    state, currentChoice, t,
   });
-  const effortChoices = useMemo(() => computeEffortChoices(previewReasoning, t), [previewReasoning, t]);
+
+  const pickerRefs = {
+    lastActionRef, mountedRef, toastSeq, rootRef, triggerRef, searchRef,
+    menuRef, groupsRef, itemRefs, prevSessionIdRef, loadRef,
+  };
+  const pickerSetters = {
+    setDetailPane, setOpen, setQuery, setHighlightedIndex, setSelectionFocus,
+    setActiveTab, setToast, setFailedAction, setOptionState, setSavingOption, setMenuPos,
+  };
 
   usePickerEffects({
-    available, open, mounted, directory, sessionId, previewCategory: preview.previewCategory,
-    previewModel: preview.previewModel, previewKey: preview.previewKey, editableOptionsCount: preview.editableOptions.length,
-    activeModelIndex: preview.activeModelIndex, effectiveActiveTab, detailPane, query, rpc, loadRef, refreshAcpCatalog,
-    rootRef, menuRef, triggerRef, groupsRef, itemRefs, prevSessionIdRef, toastSeq, setToast, setFailedAction, setOpen, setOptionState, setMenuPos,
+    refs: pickerRefs,
+    state: { open, mounted, preview, effectiveActiveTab, detailPane, query },
+    actions: pickerSetters,
+    host: { available, directory, sessionId, rpc, loadRef, refreshAcpCatalog },
   });
 
   if (!available) return null;
 
   const busy = Boolean(locked || state?.pending);
   const actions = createPickerActions({
-    state, busy, rpc, load, select, sessionId, savingOption, ...preview, previewEffort, currentProviderId, filterTabs,
-    lastActionRef, mountedRef, toastSeq, triggerRef, searchRef, rootRef, menuRef, detailPane, setDetailPane, setOpen, setQuery, setHighlightedIndex,
-    setSelectionFocus, setActiveTab, setToast, setFailedAction, setOptionState, setSavingOption, refreshAcpCatalog, t,
+    refs: pickerRefs,
+    state: {
+      directoryState: state,
+      busy,
+      savingOption,
+      preview,
+      currentProviderId,
+      filterTabs,
+      detailPane,
+    },
+    actions: pickerSetters,
+    host: { rpc, load, select, sessionId, refreshAcpCatalog, t },
   });
   const waiting = state?.current === null && state?.status === 'loading';
   const labels = buildTriggerLabels({ state, currentChoice, currentCategory, effortLabel, waiting, t });
-  const pushToast = (text) => { setFailedAction(null); toastSeq.current += 1; setToast({ seq: toastSeq.current, text, tone: 'error' }); };
+  const pushToast = (text) => { setFailedAction(null); toastSeq.current += 1; setToast({ seq: toastSeq.current, text }); };
   const exitDetail = () => {
     setDetailPane(null);
     const focusSearch = () => searchRef.current?.focus();
@@ -647,9 +612,9 @@ export function AgentModelSelect(props) {
             menuRef, id, menuPos, state, busy, motionState, open, filterTabs, effectiveActiveTab, setActiveTab,
             setHighlightedIndex, searchRef, query, setQuery, groupsRef, filteredCategories, allChoices,
             itemRefs, locked, close: actions.close, triggerRef, renderHostOptions, renderHostPane, detailPane,
-            setDetailPane, exitDetail, effortChoices, previewEffort, computeEffortChoices,
+            setDetailPane, exitDetail, computeEffortChoices,
             ...preview, chooseModel: actions.chooseModel, chooseModelWithEffort: actions.chooseModelWithEffort,
-            chooseEffort: actions.chooseEffort, chooseOption: actions.chooseOption,
+            chooseOption: actions.chooseOption,
             savingOption, t, reportHostOptionFailure: pushToast,
             onManageAgents: () => { actions.close(false); if (openAgentSettings?.() === false) pushToast(t('error.settingsNav')); },
           }),

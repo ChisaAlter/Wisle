@@ -10,9 +10,10 @@ const { spawn, execFileSync } = require('child_process');
 const { app } = require('electron');
 const update = require('../main/update');
 const { loadConfig } = require('../main/config');
+// Keep the namespace binding so tests can mock `installDetect.getInstalledAppInfo` via `t.mock.method`.
+const installDetect = require('./install-detect');
 const {
   DESKTOP_TARGET,
-  getInstalledAppInfo,
   probeDesktopProcess,
   probeDesktopProcessAsync,
   desktopExeCandidates,
@@ -33,6 +34,7 @@ function normalizeVersionString(v) {
   return String(v || '').trim().replace(/^v/i, '');
 }
 
+/** @type {{ at: number, value: ReturnType<typeof installDetect.getInstalledAppInfo> | null }} */
 let installedCache = { at: 0, value: null };
 
 function resolveInstalledInfo(deps = {}) {
@@ -47,7 +49,7 @@ function installedInfo({ fresh = false, deps = {} } = {}) {
   if (!fresh && installedCache.value && now - installedCache.at < INSTALLED_CACHE_MS) {
     return installedCache.value;
   }
-  const value = getInstalledAppInfo({ target: runtimeTarget() });
+  const value = installDetect.getInstalledAppInfo({ target: runtimeTarget() });
   installedCache = { at: now, value };
   return value;
 }
@@ -727,6 +729,7 @@ async function ensureExternalDesktopExited(deps = {}) {
 
 module.exports = {
   installedInfo,
+  invalidateInstalledCache,
   configuredRoute,
   checkDesktopUpdate,
   installRuntime,

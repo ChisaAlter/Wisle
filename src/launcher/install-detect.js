@@ -11,6 +11,15 @@ const {
   nsisUninstallRegistryId,
   matchesProductEntry,
 } = require('../shared/product-identity');
+const {
+  getNativeRegistryApi,
+  splitRegistryKey,
+  updateRegistryDisplayVersion,
+  REG_KEY_READ,
+  REG_VALUE_STRING_FLAGS,
+  REG_ERROR_MORE_DATA,
+  REG_ERROR_NO_MORE_ITEMS,
+} = require('./windows-registry');
 // The desktop runtime keeps this identity even once a slim launcher package
 // exists: the launcher then scans for this product, not for itself.
 const DESKTOP_TARGET = { appId: APP_ID, productName: PRODUCT_NAME };
@@ -18,7 +27,7 @@ const WINDOWS_UNINSTALL_REL = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uni
 const WINDOWS_UNINSTALL_WOW = 'Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall';
 const SETTINGS_APPS_URL = 'ms-settings:appsfeatures';
 
-/** @typedef {{ target?: { appId?: string, productName?: string }, execFile?: typeof execFile, execFileSync?: typeof execFileSync, statSync?: typeof fs.statSync, existsSync?: typeof fs.existsSync, platform?: string, isPackaged?: boolean, spawn?: typeof spawn }} InstallDeps */
+/** @typedef {{ target?: { appId?: string, productName?: string }, execFile?: typeof execFile, execFileSync?: typeof execFileSync, statSync?: typeof fs.statSync, existsSync?: typeof fs.existsSync, platform?: string, isPackaged?: boolean, spawn?: typeof spawn, nativeRegistryApi?: any }} InstallDeps */
 
 // `deps.target` selects which product's install registration to inspect.
 // Absent → self (today's full package installs the desktop identity).
@@ -216,41 +225,6 @@ function uninstallSearchRoots() {
     }
   }
   return roots;
-}
-
-/** @type {{ open: any, enumKey: any, getValue: any, close: any } | null} */
-let nativeRegistryApi = null;
-
-function getNativeRegistryApi() {
-  if (!nativeRegistryApi) {
-    const advapi32 = require('koffi').load('advapi32.dll');
-    nativeRegistryApi = {
-      open: advapi32.func('int32_t __stdcall RegOpenKeyExW(intptr_t, str16, uint32_t, uint32_t, _Out_ intptr_t *)'),
-      enumKey: advapi32.func('int32_t __stdcall RegEnumKeyExW(intptr_t, uint32_t, void *, _Inout_ uint32_t *, void *, void *, void *, void *)'),
-      getValue: advapi32.func('int32_t __stdcall RegGetValueW(intptr_t, str16, str16, uint32_t, void *, void *, _Inout_ uint32_t *)'),
-      close: advapi32.func('int32_t __stdcall RegCloseKey(intptr_t)'),
-    };
-  }
-  return nativeRegistryApi;
-}
-
-const REG_HIVE_CU = -2147483647;
-const REG_HIVE_LM = -2147483646;
-const REG_KEY_READ = 0x20019;
-const REG_VALUE_STRING_FLAGS = 0x10000006; // REG_SZ/REG_EXPAND_SZ, without expansion.
-const REG_ERROR_MORE_DATA = 234;
-const REG_ERROR_NO_MORE_ITEMS = 259;
-
-/** @param {string} key */
-function splitRegistryKey(key) {
-  const match = String(key).match(/^(HKCU|HKLM|HKEY_CURRENT_USER|HKEY_LOCAL_MACHINE)\\(.+)$/i);
-  if (!match) return null;
-  const isCu = /^(HKCU|HKEY_CURRENT_USER)$/i.test(match[1]);
-  return {
-    hive: isCu ? REG_HIVE_CU : REG_HIVE_LM,
-    hiveName: isCu ? 'HKEY_CURRENT_USER' : 'HKEY_LOCAL_MACHINE',
-    subkey: match[2],
-  };
 }
 
 /**
@@ -550,6 +524,18 @@ async function openWindowsAppsSettings(deps = {}) {
   }
 }
 
+/**
+ * @param {string} installPath
+ * @param {string} registryVersion
+ * @param {{ productName: string, explicit: boolean }} target
+ * @param {string} runningVersion
+ * @param {InstallDeps} deps
+ */
+function resolveRegisteredVersion(installPath, registryVersion, target, runningVersion, deps) {
+  const exeVersion = installPath ? installedExeVersion(installPath, target, deps) : '';
+  return exeVersion || registryVersion || (target.explicit ? '' : runningVersion);
+}
+
 /** @param {InstallDeps} [deps] */
 function getInstalledAppInfo(deps = {}) {
   const packaged = deps.isPackaged !== undefined ? deps.isPackaged : readPackagedFlag();
@@ -567,15 +553,14 @@ function getInstalledAppInfo(deps = {}) {
   const uninstallAvailable = discovery.uninstallMode === 'direct'
     || discovery.uninstallMode === 'settings';
 
-  // For an explicit target the queried product's version comes only from the
-  // registry record — the running process's own version says nothing about it.
+  // For an explicit target the queried product's version comes from its
+  // installed runtime executable (falling back to the registry record) —
+  // the running process's own version says nothing about it.
   let version = target.explicit ? '' : runningVersion;
   let installPath = '';
   if (registeredInstall) {
     installPath = discovery.installPath || '';
-    version = discovery.version
-      || installedExeVersion(installPath, target, deps)
-      || (target.explicit ? '' : runningVersion);
+    version = resolveRegisteredVersion(installPath, discovery.version, target, runningVersion, deps);
   } else if (packaged && !target.explicit) {
     try {
       installPath = path.dirname(process.execPath);
@@ -605,6 +590,7 @@ function getInstalledAppInfo(deps = {}) {
   return {
     version,
     installPath,
+    registryKey: discovery.registryKey || '',
     packaged,
     runningFromSource,
     registeredInstall,
@@ -770,6 +756,7 @@ module.exports = {
   currentVersion,
   discoverWindowsInstall,
   getInstalledAppInfo,
+  updateRegistryDisplayVersion,
   launchUninstaller,
   findRegisteredWindowsInstall,
   probeDesktopProcess,

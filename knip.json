@@ -12,6 +12,8 @@
   "entry": [
     // 按路径 spawn/fork 的子进程入口（index.js / dshd-remote.js / desktop-host-process.js / smoke 等）
     "src/main/{dsh-cli-runner,dshd-daemon-runner,parent-lifeline,shortcuts-protocol,wisle-desktop-host}.mjs",
+    "src/main/command-manager-entry.js",
+    "src/main/cli/dsh-cli-shim.mjs",
     // new Worker 按路径启动
     "src/main/pet-*-worker.js",
     // 按路径挂接的 preload（preview.js、preview guest）
