@@ -38,7 +38,7 @@ function registerSlimIpc({ launcherConfirm } = {}) {
     snapshot: () => ({ state: 'external' }),
     log: (/** @type {string} */ line) => console.log(line),
   };
-  const startExternal = () => runtimeInstall.startExternalDesktop();
+  const startExternal = (/** @type {any} */ options) => runtimeInstall.startExternalDesktop(options);
   const launcher = createLauncherService({
     dsh,
     harness: null,

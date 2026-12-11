@@ -1,7 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { IPC_ROLES } = require('../shared/ipc-roles');
-const { ipcSenderRole, assertIpcSender } = require('./ipc-authorization');
+const {
+  ipcSenderRole,
+  assertIpcSender,
+  resolveAllowedRoleSet,
+  isWindowMainFrameSender,
+  assertWindowMainFrameSender,
+} = require('./ipc-authorization');
 
 function contents(url) {
   const mainFrame = { url };
@@ -111,5 +117,112 @@ test('boot and launcher require both their registered contents and their package
     assert.equal(ipcSenderRole(eventFor(contents(url)), policy), null, `${surface} URL does not grant another contents its role`);
     policy.surfaces[surface].mainFrame.url = 'https://attacker.example/';
     assert.equal(ipcSenderRole(eventFor(policy.surfaces[surface]), policy), null, `${surface} contents loses its role after remote navigation`);
+  }
+});
+
+test('isWindowMainFrameSender and assertWindowMainFrameSender enforce live window, mainFrame, and allowed URL', () => {
+  const allowedUrl = 'file:///app/src/renderer/approval-popup.html';
+  const isAllowed = (url) => url === allowedUrl;
+  const wc = {
+    mainFrame: { url: allowedUrl },
+    isDestroyed: () => false,
+    getURL: () => allowedUrl,
+  };
+  const win = {
+    webContents: wc,
+    isDestroyed: () => false,
+  };
+
+  // Authorized top-level mainFrame with allowed URL succeeds.
+  const validEvent = { sender: wc, senderFrame: wc.mainFrame };
+  assert.equal(isWindowMainFrameSender(validEvent, win, isAllowed), true);
+  assert.equal(assertWindowMainFrameSender(validEvent, win, isAllowed), true);
+
+  // Missing/null/undefined event, sender, or senderFrame (no fallback to sender.getURL or sender.mainFrame).
+  for (const badEvent of [
+    null,
+    undefined,
+    {},
+    { sender: null, senderFrame: wc.mainFrame },
+    { sender: wc, senderFrame: null },
+    { sender: wc, senderFrame: undefined },
+    { sender: wc },
+    // Subframe with identical URL must be rejected.
+    { sender: wc, senderFrame: { url: allowedUrl } },
+    // Wrong webContents with identical URL must be rejected.
+    { sender: contents(allowedUrl), senderFrame: contents(allowedUrl).mainFrame },
+  ]) {
+    assert.equal(isWindowMainFrameSender(badEvent, win, isAllowed), false);
+    assert.throws(
+      () => assertWindowMainFrameSender(badEvent, win, isAllowed),
+      (error) => error.code === 'ERR_DSH_IPC_SENDER',
+    );
+  }
+
+  // Foreign URL and non-string frame.url must be rejected.
+  wc.mainFrame.url = 'https://attacker.example/approval-popup.html';
+  assert.equal(isWindowMainFrameSender(validEvent, win, isAllowed), false);
+  assert.throws(
+    () => assertWindowMainFrameSender(validEvent, win, isAllowed),
+    (error) => error.code === 'ERR_DSH_IPC_SENDER',
+  );
+  wc.mainFrame.url = null;
+  assert.equal(isWindowMainFrameSender(validEvent, win, isAllowed), false);
+  wc.mainFrame.url = allowedUrl;
+
+  // Missing mainFrame on webContents must be rejected.
+  const savedMainFrame = wc.mainFrame;
+  wc.mainFrame = null;
+  assert.equal(isWindowMainFrameSender({ sender: wc, senderFrame: savedMainFrame }, win, isAllowed), false);
+  wc.mainFrame = savedMainFrame;
+
+  // Destroyed webContents must be rejected.
+  wc.isDestroyed = () => true;
+  assert.equal(isWindowMainFrameSender(validEvent, win, isAllowed), false);
+  assert.throws(
+    () => assertWindowMainFrameSender(validEvent, win, isAllowed),
+    (error) => error.code === 'ERR_DSH_IPC_SENDER',
+  );
+  wc.isDestroyed = () => false;
+
+  // Destroyed window, null window, or missing webContents must be rejected.
+  assert.equal(isWindowMainFrameSender(validEvent, null, isAllowed), false);
+  assert.equal(isWindowMainFrameSender(validEvent, { isDestroyed: () => false, webContents: null }, isAllowed), false);
+  win.isDestroyed = () => true;
+  assert.equal(isWindowMainFrameSender(validEvent, win, isAllowed), false);
+  win.isDestroyed = () => false;
+
+  // Missing URL validator fails closed.
+  assert.equal(isWindowMainFrameSender(validEvent, win, /** @type {any} */ (null)), false);
+});
+
+test('assertIpcSender and resolveAllowedRoleSet reuse cached/prebuilt sets without allocating Set per call', () => {
+  const policy = options();
+  const frozenRoles = Object.freeze([IPC_ROLES.BOOT, IPC_ROLES.HARNESS]);
+  const cachedA = resolveAllowedRoleSet(frozenRoles);
+  const cachedB = resolveAllowedRoleSet(frozenRoles);
+  assert.equal(cachedA, cachedB, 'frozen role array must reuse WeakMap-cached Set');
+  assert.equal(
+    resolveAllowedRoleSet([IPC_ROLES.HARNESS]),
+    resolveAllowedRoleSet([IPC_ROLES.HARNESS]),
+    'single built-in role arrays reuse prebuilt singleton Set',
+  );
+
+  let setAllocations = 0;
+  const OriginalSet = globalThis.Set;
+  globalThis.Set = new Proxy(OriginalSet, {
+    construct(target, args, newTarget) {
+      setAllocations += 1;
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  try {
+    assert.equal(assertIpcSender(eventFor(policy.surfaces.harness), [IPC_ROLES.HARNESS], policy), IPC_ROLES.HARNESS);
+    assert.equal(assertIpcSender(eventFor(policy.surfaces.harness), [IPC_ROLES.BOOT, IPC_ROLES.HARNESS], policy), IPC_ROLES.HARNESS);
+    assert.equal(assertIpcSender(eventFor(policy.surfaces.boot), frozenRoles, policy), IPC_ROLES.BOOT);
+    assert.equal(assertIpcSender(eventFor(policy.surfaces.harness), cachedA, policy), IPC_ROLES.HARNESS);
+    assert.equal(setAllocations, 0, 'hot assertIpcSender paths must allocate zero temporary Sets');
+  } finally {
+    globalThis.Set = OriginalSet;
   }
 });

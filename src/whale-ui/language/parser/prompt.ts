@@ -615,8 +615,7 @@ function generateComponentSignatures(
 
 // ─── Prompt assembly ────────────────────────────────────────────────────────
 
-/** @deprecated Use {@link generateSystemPrompt}. */
-export function generatePrompt(spec: PromptSpec): string {
+function assemblePrompt(spec: PromptSpec): string {
   const rootName = spec.root ?? "Root";
   const hasTools = !!spec.tools?.length;
 
@@ -737,5 +736,5 @@ export interface SystemPromptSpec {
 }
 
 export function generateSystemPrompt(spec: SystemPromptSpec | PromptSpec): string {
-  return generatePrompt("library" in spec ? { ...spec.library, ...spec.promptOptions } : spec);
+  return assemblePrompt("library" in spec ? { ...spec.library, ...spec.promptOptions } : spec);
 }

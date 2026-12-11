@@ -9,8 +9,8 @@ import { loadCloudSession } from './cloud/cloud-store.js';
 import { applyAppearance, applyComposerPreferences, showBanner, showError } from './app/chrome.js?v=20261117-app-split';
 import { renderComposer } from './app/composer.js?v=20261117-app-split';
 import { connect, connectCloud, connectSaved } from './app/connect.js?v=20261117-app-split';
-import { accessChip, backdrop, blankWorkspaceChip, el, phone, planChip, settingsBack, state, stopBtn, subagentsBtn } from './app/context.js?v=20261117-app-split';
-import { openSessionsPage, openSubagentSheet } from './app/drawer.js?v=20261117-app-split';
+import { accessChip, approvalInboxBtn, backdrop, blankWorkspaceChip, el, phone, planChip, settingsBack, state, stopBtn, subagentsBtn } from './app/context.js?v=20261117-app-split';
+import { openApprovalInbox, openSessionsPage, openSubagentSheet } from './app/drawer.js?v=20261117-app-split';
 import { navigation, navigationBusy } from './app/navigation.js?v=20261117-app-split';
 import { openDirectoryBrowse, startNewSessionChooser } from './app/new-session.js?v=20261117-app-split';
 import { openPicker, renderSheet } from './app/pickers.js?v=20261117-app-split';
@@ -41,6 +41,8 @@ el('new-chat-top').addEventListener('click', () => {
 });
 
 subagentsBtn.addEventListener('click', () => openSubagentSheet());
+
+approvalInboxBtn?.addEventListener('click', () => openApprovalInbox());
 
 el('nav-sessions').addEventListener('click', () => openSessionsPage());
 
@@ -73,6 +75,7 @@ el('attach-toggle').addEventListener('click', () => {
   state.pickerSheet = '';
   state.pickerPage = '';
   state.newSession = null;
+  state.approvalInboxOpen = false;
   state.attachOpen = !state.attachOpen;
   state.gitDialog = '';
   renderSheet();

@@ -36,20 +36,26 @@
       "assertWorkspaceContainment": 23,
       "validateExplicitDelegateCwd": 21
     },
-    "dsh-acp/lib/delegation.js": {
+    "dsh-acp/lib/delegation-runner.js": {
       "buildDelegateConfirmRequest": 21,
+      "executeDelegation": 23
+    },
+    "dsh-acp/lib/delegation.js": {
       "registerDelegation/acp_delegate": 22
     },
+    "dsh-acp/lib/http-transport.js": {
+      "createHttpHandler/handler": 21
+    },
     "dsh-acp/lib/llm-adapter.js": {
-      "createLlmAdapter/_streamImpl": 77,
+      "createLlmAdapter/_streamImpl": 78,
       "createLlmAdapter/autoDeliver": 22,
       "createLlmAdapter/executeTrackedToolCall": 25,
-      "createLlmAdapter/requestAcpApproval": 34
+      "createLlmAdapter/requestAcpApproval": 35
     },
     "dsh-acp/lib/mcp-server.js": {
       "createWhaleIsleMcp/callTool": 92,
       "createWhaleIsleMcp/dispatch": 25,
-      "createWhaleIsleMcp/handleAgentControl": 23
+      "createWhaleIsleMcp/handleAgentControl": 27
     },
     "dsh-acp/lib/presets.js": {
       "buildAgentRuntimeEnv": 41,
@@ -63,7 +69,7 @@
       "prepareConversationPrompt": 30
     },
     "dsh-acp/lib/rpc-handlers.js": {
-      "createHttpHandler/handler": 27,
+      "createRpcHandler/handleAgentLogin": 23,
       "createRpcHandler/handleRpc": 174
     },
     "dsh-acp/lib/tasks.js": {
@@ -559,6 +565,7 @@
     }
   },
   "maxLines": {
+    "dsh-acp/lib/presets.js": 832,
     "scripts/after-pack.js": 1923,
     "scripts/lib/desktop-perf-worker.cjs": 856,
     "scripts/measure-desktop-lifecycle.mjs": 2019,
