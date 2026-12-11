@@ -7,7 +7,9 @@
 .column + .column { border-left: 0.5px solid var(--dsw-alias-border-l3); }
 .sideLine { position: relative; display: grid; grid-template-columns: 3.5em max-content; box-sizing: border-box; min-width: 100%; width: max-content; min-height: 22px; line-height: 22px; white-space: pre; }
 .note { margin: 0; padding: 4px 16px 8px; font: var(--dsw-font-xs-13); color: var(--dsw-alias-label-tertiary); }
-.hunk { margin-bottom: 8px; }
+.hunk { margin-bottom: 8px; border-radius: var(--dsw-radius-sm); }
+.hunk[data-diff-hunk-active='true'] { box-shadow: inset 2px 0 0 var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)), inset 0 0 0 1px color-mix(in srgb, var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)) 55%, transparent); }
+.hunk[data-diff-hunk-active='true'] .hunkHeader { background: color-mix(in srgb, var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)) 8%, transparent); color: var(--dsw-alias-state-business-primary); }
 .hunkHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; box-sizing: border-box; padding: 4px 16px; color: var(--dsw-alias-label-tertiary); white-space: pre; }
 .hunkHeaderText { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hunkActions { display: inline-flex; flex: none; align-items: center; gap: 4px; }
