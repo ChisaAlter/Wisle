@@ -22,6 +22,74 @@ export const BOT_WORKER_PRESET_ID = 'dsh-bot-worker';
 export const WHALE_PRESET_COMPOSITION = 'agent.cordis.yml';
 export const SKILLS_DIR_PLACEHOLDER = '__WHALE_SKILLS_DIR__';
 
+/** @param {any} value */
+function nonEmptyString(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/** @param {any} target */
+function extractPresetTarget(target) {
+  const isObj = Boolean(target && typeof target === 'object');
+  const directAgent = isObj && ('ctx' in target || 'session' in target) && !('header' in target) ? target : null;
+  const agent = target?.agent ?? directAgent;
+  const directSession = isObj && ('header' in target || typeof target.snapshotEvents === 'function') ? target : null;
+  const session = agent?.session ?? target?.session ?? directSession;
+  const directCtx = isObj && typeof target.get === 'function' ? target : null;
+  const agentCtx = agent?.ctx ?? directCtx;
+  return { session, agentCtx };
+}
+
+/** @param {any} presets @param {any} agentCtx @param {any} session */
+function queryPresetRegistry(presets, agentCtx, session) {
+  if (!presets) return null;
+  if (agentCtx && typeof presets.composedPreset === 'function') {
+    try {
+      const live = nonEmptyString(presets.composedPreset(agentCtx));
+      if (live) return live;
+    } catch { /* Fall through to cold-recovery session projection. */ }
+  }
+  if (session && typeof presets.presetForSession === 'function') {
+    try {
+      const restored = nonEmptyString(presets.presetForSession(session));
+      if (restored) return restored;
+    } catch { /* Fall through to observed event replay. */ }
+  }
+  return null;
+}
+
+/** @param {any[]} events */
+function replaySelectedPresetEvent(events) {
+  if (!Array.isArray(events)) return null;
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const ev = events[i];
+    if (ev?.type === 'agent-preset/selected') {
+      const id = nonEmptyString(ev?.data?.agentPreset);
+      if (id) return id;
+    }
+  }
+  return null;
+}
+
+/**
+ * Resolve the active agent preset id from live composition (`agentPresets.composedPreset(agent.ctx)`),
+ * falling back to cold-recovery session projection (`agentPresets.presetForSession(session)`)
+ * and `agent-preset/selected` event replay. Never reads frozen creation-time `header.agentPreset`.
+ *
+ * @param {any} target
+ * @param {any} [hostCtx]
+ * @returns {string | null}
+ */
+export function resolveLiveAgentPreset(target, hostCtx = null) {
+  const { session, agentCtx } = extractPresetTarget(target);
+  const presets = agentCtx?.get?.('agentPresets') ?? hostCtx?.get?.('agentPresets') ?? hostCtx?.agentPresets ?? null;
+  const fromRegistry = queryPresetRegistry(presets, agentCtx, session);
+  if (fromRegistry) return fromRegistry;
+  const events = Array.isArray(target?.events)
+    ? target.events
+    : (typeof session?.snapshotEvents === 'function' ? session.snapshotEvents() : null);
+  return replaySelectedPresetEvent(events);
+}
+
 export function whalePresetSourceDir() {
   return fileURLToPath(new URL(`../presets/${WHALE_PRESET_ID}/`, import.meta.url));
 }

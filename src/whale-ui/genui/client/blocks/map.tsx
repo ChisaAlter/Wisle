@@ -20,8 +20,9 @@ export function MapNode({ node: raw, answers }: { node: GenuiMap; answers?: Answ
   const canvas = useRef<HTMLDivElement>(null)
   const controller = useRef<MapController | undefined>(undefined)
   const uid = useId()
-  const latest = useRef({ node, selected, answers, t })
-  latest.current = { node, selected, answers, t }
+  const latest = useRef({ node, selected, answers, t, config })
+  latest.current = { node, selected, answers, t, config }
+  const mountedConfig = useRef(config)
 
   function choose(id: string): void {
     const current = latest.current
@@ -47,8 +48,9 @@ export function MapNode({ node: raw, answers }: { node: GenuiMap; answers?: Answ
     void loadMapEngine().then(engine => {
       if (cancelled || canvas.current === null) return
       const current = latest.current
+      mountedConfig.current = current.config
       mounted = engine.mountMap(canvas.current, current.node, current.selected, {
-        config, onSelect: choose,
+        config: current.config, onSelect: choose,
         onError: () => { failed = true; if (!cancelled) setStatus('failed') },
         onReady: () => { if (!cancelled && !failed) setStatus('ready') },
         markerLabel: label => latest.current.t('map.marker', { label }),
@@ -60,6 +62,11 @@ export function MapNode({ node: raw, answers }: { node: GenuiMap; answers?: Answ
       }
     }).catch(() => { if (!cancelled) setStatus('failed') })
     return () => { cancelled = true; observer?.disconnect(); mounted?.destroy(); controller.current = undefined }
+  }, [])
+  useEffect(() => {
+    if (controller.current === undefined || mountedConfig.current === config) return
+    mountedConfig.current = config
+    controller.current.setStyle(config)
   }, [config])
   useEffect(() => { controller.current?.update(node, selected) }, [node, selected])
   const hasPolarCoordinates = node.locations.some(location => !isMapProjectable(location.coordinates))

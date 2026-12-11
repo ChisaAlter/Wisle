@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, readFileSync, rmSync, symlinkSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { load } from 'js-yaml'
-import { cnbClient, mirrorRelease, supplementMacosMirror, syncSource, validateMirrorAssets } from './sync-cnb.mjs'
+import { cnbClient, mirrorRelease, resolveGitHubDesktopRelease, supplementMacosMirror, syncSource, validateMirrorAssets } from './sync-cnb.mjs'
 
 test('validateMirrorAssets validates desktop vX.Y.Z assets and rejects retired whalebridge-v* tags', async t => {
   const directory = mkdtempSync(join(tmpdir(), 'cnb-desktop-validate-'))
@@ -34,7 +34,7 @@ test('validateMirrorAssets validates desktop vX.Y.Z assets and rejects retired w
       [blockmapName, blockmapBytes],
       ['latest.yml', ymlBytes],
       ['SHA512SUMS.txt', sumsBytes],
-    ].map(([name, b]) => ({ name, size: b.length })),
+    ].map(([name, b]) => ({ name, size: b.length, digest: 'sha256:' + createHash('sha256').update(b).digest('hex') })),
   }
   assert.equal((await validateMirrorAssets(desktopRelease, directory)).length, 4)
 
@@ -43,6 +43,131 @@ test('validateMirrorAssets validates desktop vX.Y.Z assets and rejects retired w
     assets: [{ name: 'WhaleBridge-component.json', size: 2 }],
   }
   await assert.rejects(validateMirrorAssets(retiredWhaleBridge, directory), /published stable GitHub release/)
+})
+
+test('validateMirrorAssets rejects symlinks, unlisted extensions, duplicate/extra checksums, and missing/mismatched Setup digest', async t => {
+  const makeBase = () => {
+    const directory = mkdtempSync(join(tmpdir(), 'cnb-hardening-'))
+    t.after(() => rmSync(directory, { recursive: true, force: true }))
+    const setupName = 'Wisle-Setup-1.2.3.exe'
+    const setupBytes = Buffer.from('installer')
+    const blockmapName = setupName + '.blockmap'
+    const blockmapBytes = Buffer.from('blockmap')
+    const ymlBytes = Buffer.from(JSON.stringify({
+      version: '1.2.3',
+      files: [{ url: setupName, size: setupBytes.length, sha512: digest(setupBytes, 'sha512', 'base64') }],
+    }))
+    const files = new Map([
+      [setupName, setupBytes],
+      [blockmapName, blockmapBytes],
+      ['latest.yml', ymlBytes],
+    ])
+    const sumsBytes = Buffer.from([...files].map(([n, b]) => digest(b) + '  ' + n).join('\n') + '\n')
+    files.set('SHA512SUMS.txt', sumsBytes)
+    for (const [n, b] of files) writeFileSync(join(directory, n), b)
+    const release = {
+      tag_name: 'v1.2.3',
+      draft: false,
+      prerelease: false,
+      assets: [...files].map(([name, b]) => ({ name, size: b.length, digest: 'sha256:' + digest(b, 'sha256') })),
+    }
+    return { directory, release, setupName, setupBytes, files }
+  }
+
+  // Symlink rejection via lstat
+  const symCase = makeBase()
+  const outside = join(mkdtempSync(join(tmpdir(), 'cnb-outside-')), 'real.blockmap')
+  t.after(() => rmSync(join(outside, '..'), { recursive: true, force: true }))
+  writeFileSync(outside, symCase.files.get(symCase.setupName + '.blockmap'))
+  rmSync(join(symCase.directory, symCase.setupName + '.blockmap'))
+  symlinkSync(outside, join(symCase.directory, symCase.setupName + '.blockmap'))
+  await assert.rejects(validateMirrorAssets(symCase.release, symCase.directory), /regular file/)
+
+  // Non-regular file (directory) rejection
+  const dirCase = makeBase()
+  rmSync(join(dirCase.directory, 'SHA512SUMS.txt'))
+  mkdirSync(join(dirCase.directory, 'SHA512SUMS.txt'))
+  await assert.rejects(validateMirrorAssets(dirCase.release, dirCase.directory), /regular file/)
+
+  // Unlisted extension (.zip) not in SHA512SUMS.txt is rejected
+  const extraExtCase = makeBase()
+  const zipBytes = Buffer.from('extra zip payload')
+  writeFileSync(join(extraExtCase.directory, 'extra.zip'), zipBytes)
+  extraExtCase.release.assets.push({ name: 'extra.zip', size: zipBytes.length, digest: 'sha256:' + digest(zipBytes, 'sha256') })
+  await assert.rejects(validateMirrorAssets(extraExtCase.release, extraExtCase.directory), /checksum manifest mismatch: extra\.zip/)
+
+  // Duplicate entry in SHA512SUMS.txt is rejected
+  const dupCase = makeBase()
+  const dupSums = Buffer.concat([
+    dupCase.files.get('SHA512SUMS.txt'),
+    Buffer.from(digest(dupCase.setupBytes) + '  ' + dupCase.setupName + '\n'),
+  ])
+  writeFileSync(join(dupCase.directory, 'SHA512SUMS.txt'), dupSums)
+  Object.assign(dupCase.release.assets.find(a => a.name === 'SHA512SUMS.txt'), { size: dupSums.length, digest: 'sha256:' + digest(dupSums, 'sha256') })
+  await assert.rejects(validateMirrorAssets(dupCase.release, dupCase.directory), /Duplicate GitHub SHA512SUMS\.txt/)
+
+  // Extra entry in SHA512SUMS.txt is rejected
+  const extraEntryCase = makeBase()
+  const extraSums = Buffer.concat([
+    extraEntryCase.files.get('SHA512SUMS.txt'),
+    Buffer.from('a'.repeat(128) + '  ghost.zip\n'),
+  ])
+  writeFileSync(join(extraEntryCase.directory, 'SHA512SUMS.txt'), extraSums)
+  Object.assign(extraEntryCase.release.assets.find(a => a.name === 'SHA512SUMS.txt'), { size: extraSums.length, digest: 'sha256:' + digest(extraSums, 'sha256') })
+  await assert.rejects(validateMirrorAssets(extraEntryCase.release, extraEntryCase.directory), /Unexpected GitHub checksum manifest entry: ghost\.zip/)
+
+  // Missing Setup asset.digest is rejected unless explicit expectedSetupSha256 is supplied
+  const noDigestCase = makeBase()
+  delete noDigestCase.release.assets.find(a => a.name === noDigestCase.setupName).digest
+  await assert.rejects(validateMirrorAssets(noDigestCase.release, noDigestCase.directory), /Setup asset digest is required/)
+  assert.equal(
+    (await validateMirrorAssets(noDigestCase.release, noDigestCase.directory, { expectedSetupSha256: digest(noDigestCase.setupBytes, 'sha256') })).length,
+    4,
+  )
+  await assert.rejects(
+    validateMirrorAssets(noDigestCase.release, noDigestCase.directory, { expectedSetupSha256: '0'.repeat(64) }),
+    /SHA256/,
+  )
+
+  // Mismatched Setup asset.digest is rejected
+  const badDigestCase = makeBase()
+  badDigestCase.release.assets.find(a => a.name === badDigestCase.setupName).digest = 'sha256:' + '0'.repeat(64)
+  await assert.rejects(validateMirrorAssets(badDigestCase.release, badDigestCase.directory), /digest mismatch/)
+})
+
+test('resolveGitHubDesktopRelease paginates and selects the highest published vX.Y.Z tag across non-desktop releases', () => {
+  const page1 = Array.from({ length: 100 }, (_, i) => ({
+    tag_name: i % 2 === 0 ? `magpie-v0.1.${4700 + i}` : `android-v0.3.${10 + i}`,
+    draft: false,
+    prerelease: false,
+  }))
+  const page2 = [
+    { tag_name: 'v1.4.0', draft: true, prerelease: false },
+    { tag_name: 'v1.5.0', draft: false, prerelease: true },
+    { tag_name: 'v1.2.10', draft: false, prerelease: false },
+    { tag_name: 'v1.2.9', draft: false, prerelease: false },
+    { tag_name: 'magpie-v9.9.9', draft: false, prerelease: false },
+  ]
+  const seen = []
+  const gh = args => {
+    seen.push(args)
+    if (args[1].endsWith('page=1')) return JSON.stringify(page1)
+    if (args[1].endsWith('page=2')) return JSON.stringify(page2)
+    if (args[1].endsWith('/releases/tags/v1.2.9')) return JSON.stringify({ tag_name: 'v1.2.9', draft: false, prerelease: false })
+    throw new Error('Unexpected gh call: ' + args.join(' '))
+  }
+  const resolved = resolveGitHubDesktopRelease({ repo: 'ChisaAlter/Wisle', gh })
+  assert.equal(resolved.tag_name, 'v1.2.10')
+  assert.ok(seen.some(args => args[1] === 'repos/ChisaAlter/Wisle/releases?per_page=100&page=1'))
+  assert.ok(seen.some(args => args[1] === 'repos/ChisaAlter/Wisle/releases?per_page=100&page=2'))
+  assert.ok(!seen.some(args => args[1].includes('/releases/latest')))
+
+  assert.equal(resolveGitHubDesktopRelease({ repo: 'ChisaAlter/Wisle', tag: 'v1.2.9', gh }).tag_name, 'v1.2.9')
+  assert.throws(() => resolveGitHubDesktopRelease({ repo: 'ChisaAlter/Wisle', tag: 'magpie-v0.1.1', gh }), /stable version tag/)
+  assert.throws(
+    () => resolveGitHubDesktopRelease({ repo: 'ChisaAlter/Wisle', gh: () => JSON.stringify([{ tag_name: 'android-v1.0.0', draft: false, prerelease: false }]) }),
+    /No published stable desktop release/,
+  )
 })
 
 const repo = 'ayasealter/WhaleIsle'
@@ -232,9 +357,12 @@ test('workflow covers main pushes, automatic-token releases and manual backfill 
   assert.deepEqual(workflow.on.release.types, ['published'])
   assert.ok(workflow.on.workflow_dispatch.inputs.tag)
   assert.equal(workflow.concurrency['cancel-in-progress'], false)
+  assert.match(workflow.jobs.sync.if, /startsWith\(github\.event\.release\.tag_name, 'v'\)/)
+  assert.match(workflow.on.workflow_dispatch.inputs.tag.description, /vX\.Y\.Z/)
   const steps = workflow.jobs.sync.steps
   assert.equal(steps[0].with['fetch-depth'], 0)
   assert.equal(steps.at(-1).env.CNB_TOKEN, '${{ secrets.CNB_TOKEN }}')
+  assert.doesNotMatch(steps.at(-1).env.RELEASE_TAG, /latest/)
   assert.ok(!steps.some(step => /npm (test|run (dist|setup:harness))/.test(step.run || '')))
 })
 

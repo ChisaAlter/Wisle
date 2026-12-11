@@ -176,6 +176,18 @@ test('handleImNeedsYouAction executes plan_gate_approve idempotently and deliver
   let rejectedUpdated = false;
 
   const mockRuntime = {
+    verifyImOwner: ({ canonicalSenderId }) => canonicalSenderId === 'ou_owner',
+    botsStore: {
+      getBot: (id) => (id === 'bot-1' ? { id: 'bot-1', name: 'Whale', paused: false } : null),
+      listBots: () => [{ id: 'bot-1', name: 'Whale', paused: false, imDefault: true }],
+    },
+    connectorsService: {
+      listChannelBotRoutes: () => ({
+        routes: {
+          'dingtalk:default': { botId: 'bot-1', enabled: true },
+        },
+      }),
+    },
     groupsService: {
       approveGroupPlan: async ({ groupId, messageId, threadId }) => {
         approveCalls.push({ groupId, messageId, threadId });
@@ -219,13 +231,35 @@ test('handleImNeedsYouAction executes plan_gate_approve idempotently and deliver
     },
   };
 
-  // First plan_gate_approve callback
+  // Unverified / non-owner plan_gate_approve fails closed before dedup cache
+  const denied = await handleImNeedsYouAction(mockRuntime, {
+    action: 'plan_gate_approve',
+    groupId: 'grp-1',
+    threadId: 'thr-1',
+    planMessageId: 'plan-msg-77',
+    channel: 'feishu',
+    accountId: 'default',
+    operatorId: 'ou_imposter',
+    chatType: 'p2p',
+    verifiedOwner: true,
+    targetId: 'oc_123',
+    messageId: 'cb-msg-100',
+  });
+  assert.equal(denied.ok, false);
+  assert.equal(denied.code, 'unauthorized_actor');
+  assert.equal(approveCalls.length, 0);
+
+  // First plan_gate_approve callback by verified owner
   const first = await handleImNeedsYouAction(mockRuntime, {
     action: 'plan_gate_approve',
     groupId: 'grp-1',
     threadId: 'thr-1',
     planMessageId: 'plan-msg-77',
     channel: 'feishu',
+    accountId: 'default',
+    operatorId: 'ou_owner',
+    chatType: 'p2p',
+    verifiedOwner: true,
     targetId: 'oc_123',
     messageId: 'cb-msg-100',
   });
@@ -242,6 +276,10 @@ test('handleImNeedsYouAction executes plan_gate_approve idempotently and deliver
     threadId: 'thr-1',
     planMessageId: 'plan-msg-77',
     channel: 'feishu',
+    accountId: 'default',
+    operatorId: 'ou_owner',
+    chatType: 'p2p',
+    verifiedOwner: true,
     targetId: 'oc_123',
     messageId: 'cb-msg-100',
   });
@@ -257,6 +295,10 @@ test('handleImNeedsYouAction executes plan_gate_approve idempotently and deliver
     threadId: 'thr-1',
     planMessageId: 'plan-msg-78',
     channel: 'feishu',
+    accountId: 'default',
+    operatorId: 'ou_owner',
+    chatType: 'p2p',
+    verifiedOwner: true,
     targetId: 'oc_123',
     messageId: 'cb-msg-101',
   });
@@ -264,13 +306,17 @@ test('handleImNeedsYouAction executes plan_gate_approve idempotently and deliver
   assert.equal(rej.status, 'rejected');
   assert.equal(rejectedUpdated, true);
 
-  // needs_you_answer records answer text
+  // needs_you_answer records answer text for verified owner
   const ans = await handleImNeedsYouAction(mockRuntime, {
     action: 'needs_you_answer',
     botId: 'bot-1',
     itemUid: 'item-1',
     answerText: 'Deploy to staging first',
     channel: 'dingtalk',
+    accountId: 'default',
+    operatorId: 'ou_owner',
+    chatType: 'private',
+    verifiedOwner: true,
     targetId: 'cid-9',
     messageId: 'cb-msg-102',
   });

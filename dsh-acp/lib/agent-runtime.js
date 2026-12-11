@@ -10,7 +10,6 @@ const require = createRequire(import.meta.url);
 let bundle = null;
 
 let initPromise = null;
-let initError = null;
 let hostContext = null;
 const activeOwners = new Set();
 let lifecycleChain = Promise.resolve();
@@ -33,10 +32,11 @@ export function configureRuntimeHost(ctx) {
       const pendingInit = initPromise;
       await pendingInit?.catch(() => { /* A failed initialization still needs final runtime disposal. */ });
       if (activeOwners.size > 0) return;
+      // Clear init state synchronously before awaiting disposal so any new owner
+      // mounting mid-disposal creates a fresh initPromise after lifecycleChain.
+      initPromise = null;
       await bundle?.disposeAgentRuntime();
       if (activeOwners.size === 0) {
-        initPromise = null;
-        initError = null;
         hostContext = null;
       }
     });
@@ -81,8 +81,8 @@ function hostPtyAdapter() {
 
 /**
  * The vendored ACP runtime is a process-wide ManagedRuntime. It is initialized
- * lazily on first use; initialization failures are memoized so a broken vendor
- * bundle surfaces one consistent error instead of repeatedly half-starting.
+ * lazily on first use; transient startup failures reset `initPromise` so a
+ * subsequent call can retry once the underlying condition recovers.
  */
 export function runtimeBundle() {
   if (!bundle) bundle = require('./vendor/agent-runtime.cjs');
@@ -98,12 +98,10 @@ export function runtimeHomeDir() {
 }
 
 export async function initAgentRuntime() {
-  if (initError) throw initError;
   if (!initPromise) {
     const pendingCleanup = lifecycleChain;
-    initPromise = pendingCleanup
+    const attempt = pendingCleanup
       .then(() => {
-        if (initError) throw initError;
         const base = runtimeHomeDir();
         return runtimeBundle().initAgentRuntime({
           cacheDir: path.join(base, 'provider-status-cache'),
@@ -118,10 +116,10 @@ export async function initAgentRuntime() {
         });
       })
       .catch((err) => {
-        initError = err instanceof Error ? err : new Error(String(err));
-        initPromise = null;
-        throw initError;
+        if (initPromise === attempt) initPromise = null;
+        throw err;
       });
+    initPromise = attempt;
   }
   return initPromise;
 }

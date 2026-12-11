@@ -686,6 +686,7 @@ export class TextHarnessBridge {
           return;
         }
         const rec = verified.record;
+        const chatType = message.kind === 'group' ? 'group' : 'private';
         const outcome = typeof bridge?.dispatchNeedsYouAction === 'function'
           ? await bridge.dispatchNeedsYouAction({
               action: rec.action,
@@ -698,10 +699,14 @@ export class TextHarnessBridge {
               channel: this.#descriptor.key,
               accountId: this.#accessGate?.botId ?? rec.accountId ?? null,
               operatorId: senderId,
+              canonicalSenderId: senderId,
               chatId: message.conversationId,
+              chatType,
               targetId: rec.targetId ?? message.conversationId,
               replyTo: rec.replyTo ?? messageId,
               messageId,
+              verifiedOwner: isOwner,
+              role: isOwner ? 'owner' : 'guest',
             })
           : { ok: false, handled: false, code: 'no_action_handler' };
         if (outcome?.handled && outcome.ok) {

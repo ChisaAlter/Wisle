@@ -6,7 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function loadMenu(platform, shortcuts) {
+function loadMenu(platform, shortcuts, extraOptions = {}) {
   const calls = [];
   let applicationMenu;
   let dockMenu;
@@ -48,6 +48,7 @@ function loadMenu(platform, shortcuts) {
     onRestart: () => calls.push(['restart']),
     onReload: () => calls.push(['reload']),
     shortcuts,
+    ...extraOptions,
   });
   return { applicationMenu, dockMenu, calls };
 }
@@ -137,3 +138,38 @@ for (const platform of ['win32', 'linux']) {
     assert.ok(file.submenu.some(item => item.label === '在资源管理器中打开工作区'));
   });
 }
+
+test('Manage dsh Command appears in macOS app menu and Windows File menu, and is omitted on Linux', () => {
+  const macClicks = [];
+  const mac = loadMenu('darwin', undefined, {
+    onManageCommand: () => macClicks.push('mac'),
+    manageCommandLabel: 'Manage dsh Command…',
+  });
+  const macApp = mac.applicationMenu.find(item => item.label === 'Wisle');
+  const macEntry = macApp.submenu.find(item => item.label === 'Manage dsh Command…');
+  assert.ok(macEntry);
+  macEntry.click();
+  assert.deepEqual(macClicks, ['mac']);
+  assert.equal(
+    mac.applicationMenu.find(item => item.label === '文件').submenu.some(item => item.label === 'Manage dsh Command…'),
+    false,
+  );
+
+  const winClicks = [];
+  const win = loadMenu('win32', undefined, {
+    onManageCommand: () => winClicks.push('win'),
+    manageCommandLabel: '管理 dsh 命令…',
+  });
+  const winFile = win.applicationMenu.find(item => item.label === '文件');
+  const winEntry = winFile.submenu.find(item => item.label === '管理 dsh 命令…');
+  assert.ok(winEntry);
+  winEntry.click();
+  assert.deepEqual(winClicks, ['win']);
+
+  const linux = loadMenu('linux', undefined, {
+    onManageCommand: () => { throw new Error('Linux should not expose Manage dsh Command'); },
+    manageCommandLabel: 'Manage dsh Command…',
+  });
+  const linuxFile = linux.applicationMenu.find(item => item.label === '文件');
+  assert.equal(linuxFile.submenu.some(item => item.label === 'Manage dsh Command…'), false);
+});

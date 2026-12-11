@@ -2,7 +2,17 @@
  * Pure IM route normalization, hydration, and connector view helpers shared by
  * `connectors-service.js`.
  */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { BOT_IM_CHANNELS } from '../../src/shared/index.js';
+
+/** @type {Readonly<Record<string, string>>} */
+const CHANNEL_LABELS = Object.freeze({
+  feishu: 'Feishu', wecom: 'WeCom', dingtalk: 'DingTalk',
+  telegram: 'Telegram', discord: 'Discord', slack: 'Slack',
+  qq: 'QQ', weixin: 'Weixin', whatsapp: 'WhatsApp',
+});
 
 /** @type {Readonly<Record<string, 'interactive_card' | 'command_fallback'>>} */
 export const IM_CHANNEL_CARD_CAPABILITIES = Object.freeze({
@@ -228,4 +238,124 @@ export function formatImChannelRouteFields(ch, allRoutes, routes) {
     routeGroupName: null,
     routeThreadId: '',
   };
+}
+
+/** @param {any} obj @param {string[]} keys */
+function firstCleanField(obj, keys) {
+  for (const k of keys) {
+    const val = cleanStr(obj?.[k]);
+    if (val) return val;
+  }
+  return '';
+}
+
+/** @param {string} filePath */
+function readJsonSafe(filePath) {
+  if (!fs.existsSync(filePath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {any} item @param {string} [channel] */
+function resolveAccountIdForChannel(item, channel) {
+  const primary = firstCleanField(item, ['botId', 'id']);
+  if (primary) return primary;
+  if (channel === 'dingtalk') {
+    const clientId = cleanStr(item?.clientId);
+    if (clientId) return `dt_${crypto.createHash('sha256').update(clientId).digest('hex').slice(0, 24)}`;
+  }
+  return firstCleanField(item, ['accountId', 'appId', 'clientId', 'platformId']);
+}
+
+/** @param {any} item @param {string} [channel] */
+function mapAccountEntry(item, channel) {
+  if (!item || typeof item !== 'object' || item.deletionPending === true) return null;
+  const accountId = resolveAccountIdForChannel(item, channel);
+  if (!accountId) return null;
+  const label = firstCleanField(item, ['botName', 'name', 'displayName']) || accountId;
+  return { accountId, label, enabled: item.enabled !== false };
+}
+
+/** @param {any} entry @param {string} [channel] */
+function extractAccountsFromChannelDoc(entry, channel) {
+  if (!entry || typeof entry !== 'object') return [];
+  const rawList = Array.isArray(entry.bots) ? entry.bots : (Array.isArray(entry.accounts) ? entry.accounts : []);
+  const accounts = rawList.map((/** @type {any} */ item) => mapAccountEntry(item, channel)).filter(Boolean);
+  if (accounts.length > 0) return accounts;
+  const fallbackId = resolveAccountIdForChannel(entry, channel);
+  if (!fallbackId) return [];
+  return [{ accountId: fallbackId, label: firstCleanField(entry, ['botName', 'name']) || fallbackId, enabled: entry.enabled !== false }];
+}
+
+/** @param {string} dshHome @param {string} kind */
+function probeDirectChannelFiles(dshHome, kind) {
+  const candidates = [
+    path.join(dshHome, 'integrations', 'dsh-im', kind, 'config.json'),
+    path.join(dshHome, 'integrations', 'dsh-im', `${kind}.json`),
+    path.join(dshHome, 'integrations', `dsh-${kind}`, 'config.json'),
+  ];
+  for (const file of candidates) {
+    const doc = readJsonSafe(file);
+    if (!doc) continue;
+    const accounts = extractAccountsFromChannelDoc(doc, kind);
+    const hasConfigured = accounts.length > 0 || doc.enabled === true;
+    if (hasConfigured || doc.enabled !== undefined) {
+      return { configured: hasConfigured && doc.enabled !== false, accounts, source: file };
+    }
+  }
+  return null;
+}
+
+/** @param {any} section @param {string} source @param {boolean} requireKeys @param {string} kind */
+function probeSectionEntry(section, source, requireKeys, kind) {
+  if (!section || typeof section !== 'object') return null;
+  const accounts = extractAccountsFromChannelDoc(section, kind);
+  const nonEmpty = !requireKeys || accounts.length > 0 || Object.keys(section).length > 0;
+  return { configured: section.enabled !== false && nonEmpty, accounts, source };
+}
+
+/** @param {string} dshHome @param {string} kind @param {any} unifiedIm @param {any} legacyIm */
+function probeChannelConfig(dshHome, kind, unifiedIm, legacyIm) {
+  const direct = probeDirectChannelFiles(dshHome, kind);
+  if (direct) return direct;
+  const fromUnified = probeSectionEntry(
+    unifiedIm?.channels?.[kind] ?? unifiedIm?.[kind],
+    path.join(dshHome, 'integrations', 'dsh-im', 'config.json'),
+    true,
+    kind,
+  );
+  if (fromUnified) return fromUnified;
+  const fromLegacy = probeSectionEntry(
+    legacyIm?.channels?.[kind] ?? legacyIm?.[kind],
+    path.join(dshHome, 'data', 'im', 'config.json'),
+    false,
+    kind,
+  );
+  return fromLegacy ?? { configured: false, accounts: [], source: null };
+}
+
+/**
+ * Inspect local `dsh-im` configuration files read-only across all 9 channels.
+ * Reads `$DSH_HOME/integrations/dsh-im/` (and per-channel `integrations/dsh-<kind>/`),
+ * falling back to legacy `$DSH_HOME/data/im/config.json`.
+ * @param {string} dshHome
+ */
+export function inspectLocalImChannels(dshHome) {
+  const unifiedIm = dshHome ? readJsonSafe(path.join(dshHome, 'integrations', 'dsh-im', 'config.json')) : null;
+  const legacyIm = dshHome ? readJsonSafe(path.join(dshHome, 'data', 'im', 'config.json')) : null;
+  return BOT_IM_CHANNELS.map((kind) => {
+    const probed = dshHome ? probeChannelConfig(dshHome, kind, unifiedIm, legacyIm) : { configured: false, accounts: [], source: null };
+    return {
+      kind,
+      configured: probed.configured,
+      enabled: probed.configured,
+      label: CHANNEL_LABELS[kind] ?? kind,
+      accounts: probed.accounts,
+      configSource: probed.source,
+    };
+  });
 }

@@ -70,6 +70,8 @@ export function buildFeishuNeedsYouCard({ botId, item }) {
   const title = cleanStr(item?.title) || '需要你拍板';
   const summary = cleanStr(item?.summary ?? item?.description ?? item?.comment) || '有待你确认的事项。';
   const itemUid = cleanStr(item?.uid ?? item?.id);
+  const expectedVersion = Number.isSafeInteger(item?.version) && item.version >= 0 ? item.version : undefined;
+  const versionFields = expectedVersion !== undefined ? { expectedVersion } : {};
   const botLabel = cleanStr(item?.botName) || cleanStr(botId) || 'Wisle Bot';
   const lines = [
     `**来源 Bot**：${botLabel}`,
@@ -91,7 +93,7 @@ export function buildFeishuNeedsYouCard({ botId, item }) {
             text: { tag: 'plain_text', content: '批准 / 处理' },
             type: 'primary',
             width: 'fill',
-            behaviors: [{ type: 'callback', value: { action: 'needs_you_approve', botId, itemUid } }],
+            behaviors: [{ type: 'callback', value: { action: 'needs_you_approve', botId, itemUid, ...versionFields } }],
           }],
         },
         {
@@ -103,7 +105,7 @@ export function buildFeishuNeedsYouCard({ botId, item }) {
             text: { tag: 'plain_text', content: '稍后提醒' },
             type: 'default',
             width: 'fill',
-            behaviors: [{ type: 'callback', value: { action: 'needs_you_snooze', botId, itemUid } }],
+            behaviors: [{ type: 'callback', value: { action: 'needs_you_snooze', botId, itemUid, ...versionFields } }],
           }],
         },
       ],
@@ -209,7 +211,7 @@ function issuePlanGateTokens(registry, { groupId, messageId, threadId, channel, 
 }
 
 const NEEDS_YOU_RENDERERS = Object.freeze({
-  feishu: ({ botId, item, itemUid, text }) => ({
+  feishu: ({ botId, item, itemUid, text, versionFields = {} }) => ({
     text,
     card: {
       kind: 'needs_you',
@@ -217,15 +219,17 @@ const NEEDS_YOU_RENDERERS = Object.freeze({
       msgType: 'interactive',
       content: buildFeishuNeedsYouCard({ botId, item }),
       itemUid,
+      ...versionFields,
     },
   }),
-  slack: ({ botId, item, itemUid, title, summary, botLabel, text }) => ({
+  slack: ({ botId, itemUid, title, summary, botLabel, text, versionFields = {} }) => ({
     text,
     card: {
       kind: 'needs_you',
       format: 'slack-block-kit',
       title: `需要你拍板 · ${title}`,
       itemUid,
+      ...versionFields,
       fallbackText: text,
       blocks: [
         { type: 'header', text: { type: 'plain_text', text: `需要你拍板 · ${title}`, emoji: true } },
@@ -238,20 +242,20 @@ const NEEDS_YOU_RENDERERS = Object.freeze({
               text: { type: 'plain_text', text: '批准 / 处理', emoji: true },
               style: 'primary',
               action_id: 'needs_you_approve',
-              value: JSON.stringify({ action: 'needs_you_approve', botId, itemUid }),
+              value: JSON.stringify({ action: 'needs_you_approve', botId, itemUid, ...versionFields }),
             },
             {
               type: 'button',
               text: { type: 'plain_text', text: '稍后提醒', emoji: true },
               action_id: 'needs_you_snooze',
-              value: JSON.stringify({ action: 'needs_you_snooze', botId, itemUid }),
+              value: JSON.stringify({ action: 'needs_you_snooze', botId, itemUid, ...versionFields }),
             },
           ],
         },
       ],
     },
   }),
-  telegram: ({ itemUid, text }) => {
+  telegram: ({ itemUid, text, versionFields = {} }) => {
     const inlineKeyboard = [[
       { text: '批准 / 处理', callback_data: `needs_you:approve:${itemUid}` },
       { text: '稍后提醒', callback_data: `needs_you:snooze:${itemUid}` },
@@ -262,17 +266,19 @@ const NEEDS_YOU_RENDERERS = Object.freeze({
         kind: 'needs_you',
         format: 'telegram-inline',
         itemUid,
+        ...versionFields,
         inlineKeyboard,
         replyMarkup: { inline_keyboard: inlineKeyboard },
       },
     };
   },
-  discord: ({ itemUid, text }) => ({
+  discord: ({ itemUid, text, versionFields = {} }) => ({
     text,
     card: {
       kind: 'needs_you',
       format: 'discord-components',
       itemUid,
+      ...versionFields,
       components: [{
         type: 1,
         components: [
@@ -282,7 +288,7 @@ const NEEDS_YOU_RENDERERS = Object.freeze({
       }],
     },
   }),
-  command_fallback: ({ botId, itemUid, title, summary, botLabel, text, channel, tokens }) => {
+  command_fallback: ({ botId, itemUid, title, summary, botLabel, text, channel, tokens, versionFields = {} }) => {
     const commandLines = tokens
       ? [
           `回复以下命令处理：`,
@@ -308,6 +314,7 @@ const NEEDS_YOU_RENDERERS = Object.freeze({
           title: `需要你拍板 · ${title}`,
           markdown: mdLines.join('\n'),
           itemUid,
+          ...versionFields,
           ...(tokens ? { tokens } : {}),
         },
       };
@@ -321,6 +328,7 @@ const NEEDS_YOU_RENDERERS = Object.freeze({
         summary,
         botId,
         itemUid,
+        ...versionFields,
         ...(tokens ? { tokens } : {}),
       },
     };
@@ -484,6 +492,8 @@ export function buildNeedsYouCardPayload({
   const title = cleanStr(item?.title) || '需要你拍板';
   const summary = cleanStr(item?.summary ?? item?.description ?? item?.comment) || '有待你确认的事项。';
   const itemUid = cleanStr(item?.uid ?? item?.id);
+  const expectedVersion = Number.isSafeInteger(item?.version) && item.version >= 0 ? item.version : undefined;
+  const versionFields = expectedVersion !== undefined ? { expectedVersion } : {};
   const botLabel = cleanStr(item?.botName) || cleanStr(botId) || 'Wisle Bot';
   const text = [`[需要你拍板] ${title}`, `来源：${botLabel}`, summary, item?.link ? `链接：${item.link}` : '']
     .filter(Boolean)
@@ -494,7 +504,7 @@ export function buildNeedsYouCardPayload({
     ? issueNeedsYouTokens(actionTokenRegistry, { botId, itemUid, channel: normChannel, accountId, targetId, replyTo })
     : null;
   const renderer = NEEDS_YOU_RENDERERS[rendererKey] ?? NEEDS_YOU_RENDERERS.command_fallback;
-  return renderer({ botId, item, itemUid, title, summary, botLabel, text, channel: normChannel, tokens });
+  return renderer({ botId, item, itemUid, title, summary, botLabel, text, channel: normChannel, tokens, versionFields });
 }
 
 /**
@@ -753,11 +763,20 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
     channel = null,
     accountId = null,
     operatorId = null,
+    canonicalSenderId = null,
     chatId = null,
     targetId = null,
     replyTo = null,
+    chatType = null,
     messageId = null,
     eventId = null,
+    verifiedOwner = undefined,
+    role = null,
+    senderRole = null,
+    actor = null,
+    expectedVersion = undefined,
+    expectedRevision = undefined,
+    version = undefined,
   } = {}) {
     const normAction = normalizeNeedsYouAction(action);
     if (!normAction) {
@@ -797,6 +816,14 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
       plan_gate_approve: 'plan_approve',
       plan_gate_reject: 'plan_reject',
     };
+    const normOperatorId = cleanStr(operatorId) || null;
+    const normCanonicalSenderId = cleanStr(canonicalSenderId) || normOperatorId;
+    const rawExpectedVersion = expectedVersion !== undefined
+      ? expectedVersion
+      : (expectedRevision !== undefined ? expectedRevision : version);
+    const normActor = actor && typeof actor === 'object'
+      ? { kind: cleanStr(actor.kind).toLowerCase() || null }
+      : null;
     const event = {
       action: normAction,
       kind: kindMap[normAction],
@@ -808,12 +835,19 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
       ...(cleanStr(answerText ?? text) ? { answerText: cleanStr(answerText ?? text) } : {}),
       channel: normalizeChannel(channel) || cleanStr(channel) || null,
       accountId: cleanStr(accountId) || null,
-      operatorId: cleanStr(operatorId) || null,
+      operatorId: normOperatorId,
+      canonicalSenderId: normCanonicalSenderId,
       chatId: cleanStr(chatId) || null,
       targetId: cleanStr(targetId || chatId) || null,
       replyTo: cleanStr(replyTo) || null,
+      chatType: cleanStr(chatType).toLowerCase() || null,
       messageId: cleanStr(messageId) || null,
       eventId: cleanStr(eventId) || null,
+      verifiedOwner: typeof verifiedOwner === 'boolean' ? verifiedOwner : undefined,
+      role: cleanStr(role).toLowerCase() || null,
+      senderRole: cleanStr(senderRole).toLowerCase() || null,
+      actor: normActor,
+      ...(rawExpectedVersion !== undefined ? { expectedVersion: rawExpectedVersion } : {}),
     };
     const handlers = [...actionHandlers].reverse();
     for (const handler of handlers) {

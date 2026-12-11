@@ -268,3 +268,75 @@ export function bindImGroupBridge({ ctx = null, explicitOutboundBridge = null, g
     },
   };
 }
+
+/**
+ * Bind both the IM Needs You action handler and the IM Group Room bridge for a BotsRuntime.
+ * @param {{
+ *   skip: boolean,
+ *   ctx: any,
+ *   explicitOutboundBridge: any,
+ *   getRuntime: () => any,
+ *   bindActionHandler: (params: { ctx: any, explicitBridge: any, getRuntime: () => any }) => () => void,
+ * }} params
+ */
+export function bindRuntimeImBridges({ skip, ctx, explicitOutboundBridge, getRuntime, bindActionHandler }) {
+  if (skip) return { groupBridge: null, dispose: () => {} };
+  const disposeAction = bindActionHandler({ ctx, explicitBridge: explicitOutboundBridge, getRuntime });
+  const groupBinding = bindImGroupBridge({ ctx, explicitOutboundBridge, getRuntime });
+  return {
+    groupBridge: groupBinding.bridge,
+    dispose() {
+      try { disposeAction(); } catch { /* Best-effort IM action teardown. */ }
+      try { groupBinding.dispose(); } catch { /* Best-effort IM group bridge teardown. */ }
+    },
+  };
+}
+
+/**
+ * Create a lazy IM outbound bridge facade that dynamically resolves
+ * `dsh-im`'s registered bridge via `Symbol.for('whaleisle.dsh-im.bot-outbound-bridge')`
+ * (or `ctx`/`options`), adapting `deliverReply` for `sendText`/`deliver` consumers.
+ * @param {{ explicitBridge?: any, ctx?: any }} params
+ */
+export function createLazyImOutboundBridge({ explicitBridge = null, ctx = null }) {
+  const resolveRaw = () => resolveRawImOutboundBridge({ explicitBridge, ctx });
+
+  /** @param {any} raw */
+  const adaptSend = (raw) => {
+    if (!raw || typeof raw !== 'object') return undefined;
+    if (typeof raw.sendText === 'function') return (/** @type {any} */ payload) => raw.sendText(payload);
+    if (typeof raw.deliver === 'function') return (/** @type {any} */ payload) => raw.deliver(payload);
+    if (typeof raw.deliverReply === 'function') {
+      return (/** @type {any} */ payload) => raw.deliverReply({
+        botId: payload?.botId,
+        channel: payload?.channel,
+        accountId: payload?.accountId,
+        targetId: payload?.targetId ?? payload?.chatId ?? payload?.sessionId ?? '',
+        text: payload?.text,
+        card: payload?.card,
+        ...(payload?.leaveThread ? { leaveThread: true } : {}),
+        replyTo: payload?.replyTo ?? payload?.replyToMessageId,
+        signal: payload?.signal,
+      });
+    }
+    return undefined;
+  };
+
+  return {
+    get current() { return resolveRaw(); },
+    get sendText() { return adaptSend(resolveRaw()); },
+    get deliver() { return adaptSend(resolveRaw()); },
+    get deliverReply() {
+      const raw = resolveRaw();
+      return typeof raw?.deliverReply === 'function' ? raw.deliverReply.bind(raw) : undefined;
+    },
+    get sendNeedsYouCard() {
+      const raw = resolveRaw();
+      return typeof raw?.sendNeedsYouCard === 'function' ? raw.sendNeedsYouCard.bind(raw) : undefined;
+    },
+    get sendPlanGateCard() {
+      const raw = resolveRaw();
+      return typeof raw?.sendPlanGateCard === 'function' ? raw.sendPlanGateCard.bind(raw) : undefined;
+    },
+  };
+}

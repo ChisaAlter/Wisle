@@ -1,5 +1,4 @@
 import {
-  enrichErrors,
   type OpenUIError,
   type ParseResult,
   type QuerySnapshot,
@@ -77,11 +76,15 @@ export function useOpenUIErrors({
 
     if (result?.meta.errors.length) {
       errors.push(
-        ...enrichErrors(
-          result.meta.errors,
-          library.toJSONSchema(),
-          Object.keys(library.components),
-        ),
+        ...result.meta.errors.map((ve): OpenUIError => ({
+          source: "parser",
+          code: ve.code,
+          message: ve.message,
+          component: ve.component,
+          path: ve.path || undefined,
+          statementId: ve.statementId,
+          ...(ve.severity && { severity: ve.severity }),
+        })),
       );
     }
 

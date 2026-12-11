@@ -3,8 +3,6 @@
  * signed Webhooks) and Who-Can-Ask Access Approval service.
  */
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   BOT_IM_CHANNELS,
   BOT_LIMITS,
@@ -25,130 +23,67 @@ import {
   buildRouteKey,
   formatConnectorChannelView,
   hydrateRouteEntry,
+  inspectLocalImChannels,
   resolveTasksEnabled,
 } from './im-routes.js';
 
-export { IM_CHANNEL_CARD_CAPABILITIES };
-
-/** @type {Readonly<Record<string, string>>} */
-const CHANNEL_LABELS = Object.freeze({
-  feishu: 'Feishu', wecom: 'WeCom', dingtalk: 'DingTalk',
-  telegram: 'Telegram', discord: 'Discord', slack: 'Slack',
-  qq: 'QQ', weixin: 'Weixin', whatsapp: 'WhatsApp',
-});
+export { IM_CHANNEL_CARD_CAPABILITIES, inspectLocalImChannels };
 
 const RATE_WINDOW_MS = 60_000;
+const MAX_IP_RATE_BUCKETS = 4096;
+const MAX_WEBHOOK_RATE_BUCKETS = 2048;
 const HEX_SIG_RE = /^(?:(?:sha256|v1)=)?([0-9a-f]{64})$/iu;
+
+/**
+ * Bounded LRU/TTL sliding-window rate limiter preventing unbounded memory growth.
+ * @param {{ maxPerWindow: number, windowMs?: number, maxKeys?: number }} options
+ */
+export function createBoundedRateLimiter({ maxPerWindow, windowMs = RATE_WINDOW_MS, maxKeys = MAX_WEBHOOK_RATE_BUCKETS }) {
+  /** @type {Map<string, number[]>} */
+  const buckets = new Map();
+  const limit = Math.max(1, Math.trunc(maxPerWindow));
+  const cap = Math.max(1, Math.trunc(maxKeys));
+
+  /** @param {number} now */
+  function evictIfNeeded(now) {
+    const cutoff = now - windowMs;
+    for (const [key, stamps] of buckets) {
+      if (buckets.size < cap) break;
+      if ((stamps[stamps.length - 1] ?? 0) <= cutoff) buckets.delete(key);
+      else break;
+    }
+    while (buckets.size >= cap) {
+      const oldest = buckets.keys().next().value;
+      if (oldest === undefined) break;
+      buckets.delete(oldest);
+    }
+  }
+
+  return {
+    /** @param {string} key @param {number} [now] */
+    check(key, now = Date.now()) {
+      const k = cleanStr(key) || 'unknown';
+      const cutoff = now - windowMs;
+      const existing = buckets.get(k);
+      const active = existing ? existing.filter((ts) => ts > cutoff) : [];
+      if (existing) buckets.delete(k);
+      else if (buckets.size >= cap) evictIfNeeded(now);
+      if (active.length >= limit) {
+        buckets.set(k, active);
+        return { allowed: false, retryAfterSec: Math.ceil(Math.max(1000, active[0] + windowMs - now) / 1000) };
+      }
+      active.push(now);
+      buckets.set(k, active);
+      return { allowed: true, retryAfterSec: 0 };
+    },
+    /** @param {string} key */
+    delete(key) { buckets.delete(cleanStr(key)); },
+    size() { return buckets.size; },
+  };
+}
 
 /** @param {unknown} value */
 const cleanStr = (value) => (typeof value === 'string' && value.trim() ? value.trim() : '');
-
-/** @param {any} obj @param {string[]} keys */
-function firstCleanField(obj, keys) {
-  for (const k of keys) {
-    const val = cleanStr(obj?.[k]);
-    if (val) return val;
-  }
-  return '';
-}
-
-/** @param {string} filePath */
-function readJsonSafe(filePath) {
-  if (!fs.existsSync(filePath)) return null;
-  try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
-/** @param {any} item */
-function mapAccountEntry(item) {
-  if (!item || typeof item !== 'object' || item.deletionPending === true) return null;
-  const accountId = firstCleanField(item, ['botId', 'id', 'accountId', 'appId', 'clientId', 'platformId']);
-  if (!accountId) return null;
-  const label = firstCleanField(item, ['botName', 'name', 'displayName']) || accountId;
-  return { accountId, label, enabled: item.enabled !== false };
-}
-
-/** @param {any} entry */
-function extractAccountsFromChannelDoc(entry) {
-  if (!entry || typeof entry !== 'object') return [];
-  const rawList = Array.isArray(entry.bots) ? entry.bots : (Array.isArray(entry.accounts) ? entry.accounts : []);
-  const accounts = rawList.map(mapAccountEntry).filter(Boolean);
-  if (accounts.length > 0) return accounts;
-  const fallbackId = firstCleanField(entry, ['id', 'botId', 'accountId', 'appId', 'clientId']);
-  if (!fallbackId) return [];
-  return [{ accountId: fallbackId, label: firstCleanField(entry, ['botName', 'name']) || fallbackId, enabled: entry.enabled !== false }];
-}
-
-/** @param {string} dshHome @param {string} kind */
-function probeDirectChannelFiles(dshHome, kind) {
-  const candidates = [
-    path.join(dshHome, 'integrations', 'dsh-im', kind, 'config.json'),
-    path.join(dshHome, 'integrations', 'dsh-im', `${kind}.json`),
-    path.join(dshHome, 'integrations', `dsh-${kind}`, 'config.json'),
-  ];
-  for (const file of candidates) {
-    const doc = readJsonSafe(file);
-    if (!doc) continue;
-    const accounts = extractAccountsFromChannelDoc(doc);
-    const hasConfigured = accounts.length > 0 || doc.enabled === true;
-    if (hasConfigured || doc.enabled !== undefined) {
-      return { configured: hasConfigured && doc.enabled !== false, accounts, source: file };
-    }
-  }
-  return null;
-}
-
-/** @param {any} section @param {string} source @param {boolean} requireKeys */
-function probeSectionEntry(section, source, requireKeys) {
-  if (!section || typeof section !== 'object') return null;
-  const accounts = extractAccountsFromChannelDoc(section);
-  const nonEmpty = !requireKeys || accounts.length > 0 || Object.keys(section).length > 0;
-  return { configured: section.enabled !== false && nonEmpty, accounts, source };
-}
-
-/** @param {string} dshHome @param {string} kind @param {any} unifiedIm @param {any} legacyIm */
-function probeChannelConfig(dshHome, kind, unifiedIm, legacyIm) {
-  const direct = probeDirectChannelFiles(dshHome, kind);
-  if (direct) return direct;
-  const fromUnified = probeSectionEntry(
-    unifiedIm?.channels?.[kind] ?? unifiedIm?.[kind],
-    path.join(dshHome, 'integrations', 'dsh-im', 'config.json'),
-    true,
-  );
-  if (fromUnified) return fromUnified;
-  const fromLegacy = probeSectionEntry(
-    legacyIm?.channels?.[kind] ?? legacyIm?.[kind],
-    path.join(dshHome, 'data', 'im', 'config.json'),
-    false,
-  );
-  return fromLegacy ?? { configured: false, accounts: [], source: null };
-}
-
-/**
- * Inspect local `dsh-im` configuration files read-only across all 9 channels.
- * Reads `$DSH_HOME/integrations/dsh-im/` (and per-channel `integrations/dsh-<kind>/`),
- * falling back to legacy `$DSH_HOME/data/im/config.json`.
- * @param {string} dshHome
- */
-export function inspectLocalImChannels(dshHome) {
-  const unifiedIm = dshHome ? readJsonSafe(path.join(dshHome, 'integrations', 'dsh-im', 'config.json')) : null;
-  const legacyIm = dshHome ? readJsonSafe(path.join(dshHome, 'data', 'im', 'config.json')) : null;
-  return BOT_IM_CHANNELS.map((kind) => {
-    const probed = dshHome ? probeChannelConfig(dshHome, kind, unifiedIm, legacyIm) : { configured: false, accounts: [], source: null };
-    return {
-      kind,
-      configured: probed.configured,
-      enabled: probed.configured,
-      label: CHANNEL_LABELS[kind] ?? kind,
-      accounts: probed.accounts,
-      configSource: probed.source,
-    };
-  });
-}
 
 /** @param {any} raw */
 export function normalizeWebhookContains(raw) {
@@ -173,23 +108,14 @@ export function normalizeWebhookContains(raw) {
 /** @param {any} value @param {string[]} out @param {number} [depth] */
 function collectJsonSearchTexts(value, out, depth = 0) {
   if (depth > 20 || value === null || value === undefined) return;
-  if (typeof value === 'string') {
-    out.push(value);
-    return;
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    out.push(String(value));
-    return;
-  }
+  if (typeof value === 'string') { out.push(value); return; }
+  if (typeof value === 'number' || typeof value === 'boolean') { out.push(String(value)); return; }
   if (Array.isArray(value)) {
     for (const item of value) collectJsonSearchTexts(item, out, depth + 1);
     return;
   }
   if (typeof value === 'object') {
-    for (const [k, v] of Object.entries(value)) {
-      out.push(k);
-      collectJsonSearchTexts(v, out, depth + 1);
-    }
+    for (const [k, v] of Object.entries(value)) { out.push(k); collectJsonSearchTexts(v, out, depth + 1); }
   }
 }
 
@@ -202,11 +128,7 @@ function appendRawBodyCandidates(rawBody, payload, candidates) {
   candidates.push(rawText);
   const trimmed = rawText.trim();
   if (trimmed.startsWith('{') || trimmed.startsWith('[') || trimmed.startsWith('"')) {
-    try {
-      collectJsonSearchTexts(JSON.parse(trimmed), candidates);
-    } catch {
-      /* Non-JSON payload uses raw text matching only. */
-    }
+    try { collectJsonSearchTexts(JSON.parse(trimmed), candidates); } catch { /* Non-JSON payload uses raw text matching only. */ }
   }
 }
 
@@ -215,19 +137,11 @@ function appendPayloadCandidates(payload, rawBody, candidates) {
   if (payload === null || payload === undefined) return;
   if (typeof payload !== 'string') {
     collectJsonSearchTexts(payload, candidates);
-    try {
-      candidates.push(JSON.stringify(payload));
-    } catch {
-      /* Ignore unstringifiable objects. */
-    }
+    try { candidates.push(JSON.stringify(payload)); } catch { /* Ignore unstringifiable objects. */ }
     return;
   }
   if (!rawBody && payload.trim().startsWith('"')) {
-    try {
-      collectJsonSearchTexts(JSON.parse(payload), candidates);
-    } catch {
-      /* Ignore non-JSON scalar string. */
-    }
+    try { collectJsonSearchTexts(JSON.parse(payload), candidates); } catch { /* Ignore non-JSON scalar string. */ }
   }
 }
 
@@ -264,14 +178,21 @@ function sanitizeWebhooksForView(webhooks) {
   }));
 }
 
+/** @param {string | Buffer | Uint8Array | null | undefined} rawBody */
+function toRawBodyBuffer(rawBody) {
+  if (Buffer.isBuffer(rawBody)) return rawBody;
+  if (rawBody instanceof Uint8Array) return Buffer.from(rawBody.buffer, rawBody.byteOffset, rawBody.byteLength);
+  return Buffer.from(String(rawBody ?? ''), 'utf8');
+}
+
 /**
- * Compute canonical `HMAC-SHA256(secret, `${timestamp}.${rawBody}`)` hex signature.
- * @param {{ secret: string, timestamp: string | number, rawBody: string | Buffer }} input
+ * Compute canonical `HMAC-SHA256(secret, `${timestamp}.${rawBody}`)` hex signature without UTF-8 loss.
+ * @param {{ secret: string, timestamp: string | number, rawBody: string | Buffer | Uint8Array }} input
  */
 export function signWebhookPayload({ secret, timestamp, rawBody }) {
   const tsStr = String(timestamp ?? '').trim();
-  const bodyStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody ?? '');
-  return crypto.createHmac('sha256', String(secret)).update(`${tsStr}.${bodyStr}`).digest('hex');
+  const bodyBuf = toRawBodyBuffer(rawBody);
+  return crypto.createHmac('sha256', String(secret)).update(`${tsStr}.`, 'utf8').update(bodyBuf).digest('hex');
 }
 
 /** @param {string} expectedHex @param {string} providedHeader */
@@ -323,6 +244,9 @@ function validateWebhookEnvelope(rawInput) {
  *   onBotUpdated?: (bot: any) => void,
  *   webhookMaxSkewSec?: number,
  *   webhookRateLimitPerMin?: number,
+ *   webhookIpRateLimitPerMin?: number,
+ *   webhookIpRateMaxKeys?: number,
+ *   webhookRateMaxKeys?: number,
  * }} deps
  */
 export function createConnectorsService(deps) {
@@ -334,8 +258,41 @@ export function createConnectorsService(deps) {
   const rateLimitPerMin = typeof deps.webhookRateLimitPerMin === 'number' && Number.isFinite(deps.webhookRateLimitPerMin)
     ? deps.webhookRateLimitPerMin
     : BOT_WEBHOOK_RATE_LIMIT_PER_MIN;
-  /** @type {Map<string, number[]>} */
-  const rateBuckets = new Map();
+  const ipRateLimitPerMin = typeof deps.webhookIpRateLimitPerMin === 'number' && Number.isFinite(deps.webhookIpRateLimitPerMin)
+    ? deps.webhookIpRateLimitPerMin
+    : Math.max(rateLimitPerMin * 4, 120);
+  const ipRateBuckets = createBoundedRateLimiter({
+    maxPerWindow: ipRateLimitPerMin,
+    windowMs: RATE_WINDOW_MS,
+    maxKeys: deps.webhookIpRateMaxKeys ?? MAX_IP_RATE_BUCKETS,
+  });
+  const webhookRateBuckets = createBoundedRateLimiter({
+    maxPerWindow: rateLimitPerMin,
+    windowMs: RATE_WINDOW_MS,
+    maxKeys: deps.webhookRateMaxKeys ?? MAX_WEBHOOK_RATE_BUCKETS,
+  });
+
+  /** @param {string} botId @param {string} webhookId @param {Record<string, any>} creds */
+  function assertWebhookIdAvailable(botId, webhookId, creds) {
+    if (creds[webhookId] && creds[webhookId].botId && creds[webhookId].botId !== botId) {
+      throw Object.assign(new Error(`Webhook id already owned by another bot: ${webhookId}`), { code: 'already_exists' });
+    }
+    for (const other of botsStore.listBots?.() ?? []) {
+      if (!other || other.id === botId) continue;
+      if (Array.isArray(other.connectors?.webhooks) && other.connectors.webhooks.some((/** @type {any} */ w) => w.id === webhookId)) {
+        throw Object.assign(new Error(`Webhook id already owned by another bot: ${webhookId}`), { code: 'already_exists' });
+      }
+    }
+  }
+
+  /** @param {string} botId @param {string | null} automationId */
+  function assertWebhookAutomationOwnership(botId, automationId) {
+    if (!automationId || typeof workStore?.getAutomation !== 'function') return;
+    const targetAuto = workStore.getAutomation(automationId);
+    if (targetAuto && targetAuto.botId && targetAuto.botId !== botId) {
+      throw Object.assign(new Error(`Automation ${automationId} belongs to a different bot`), { code: 'bot_mismatch' });
+    }
+  }
 
   /** @param {string} botId */
   function requireBot(botId) {
@@ -535,8 +492,11 @@ export function createConnectorsService(deps) {
     if (existing.some((w) => w.id === id)) {
       throw Object.assign(new Error(`Webhook already exists: ${id}`), { code: 'already_exists' });
     }
-    const secret = cleanStr(params.secret) || crypto.randomBytes(32).toString('hex');
     const creds = readWebhookCredentials(metaRoot);
+    assertWebhookIdAvailable(bot.id, id, creds);
+    const automationId = cleanStr(params.automationId) || null;
+    assertWebhookAutomationOwnership(bot.id, automationId);
+    const secret = cleanStr(params.secret) || crypto.randomBytes(32).toString('hex');
     creds[id] = { botId: bot.id, secret, createdAt: now, updatedAt: now };
     writeWebhookCredentials(metaRoot, creds);
 
@@ -546,7 +506,7 @@ export function createConnectorsService(deps) {
       name: String(params.name || 'Webhook').trim().slice(0, 80) || 'Webhook',
       enabled: params.enabled !== false,
       secretHash: crypto.createHash('sha256').update(secret).digest('hex'),
-      automationId: cleanStr(params.automationId) || null,
+      automationId,
       ...(normalizedContains !== null ? { contains: normalizedContains } : {}),
       createdAt: now,
     };
@@ -570,6 +530,7 @@ export function createConnectorsService(deps) {
     if (creds[cleanId] && creds[cleanId].botId === bot.id) {
       delete creds[cleanId];
       writeWebhookCredentials(metaRoot, creds);
+      webhookRateBuckets.delete(cleanId);
     }
     if (deleted) {
       const updated = botsStore.updateBot(bot.id, { connectors: { ...prev, webhooks: nextWebhooks } });
@@ -583,10 +544,19 @@ export function createConnectorsService(deps) {
   function syncWebhooksPatch(botId, rawWebhooks) {
     const creds = readWebhookCredentials(metaRoot);
     const keepIds = new Set();
-    let credsDirty = false;
-    const sanitized = rawWebhooks.slice(0, 16).map((/** @type {any} */ w) => {
+    const prepared = rawWebhooks.slice(0, 16).map((/** @type {any} */ w) => {
       const id = cleanStr(w.id) || `wh_${crypto.randomBytes(6).toString('hex')}`;
+      if (keepIds.has(id)) {
+        throw Object.assign(new Error(`Duplicate webhook id in patch: ${id}`), { code: 'webhook_conflict' });
+      }
       keepIds.add(id);
+      assertWebhookIdAvailable(botId, id, creds);
+      const automationId = cleanStr(w.automationId) || null;
+      assertWebhookAutomationOwnership(botId, automationId);
+      return { w, id, automationId };
+    });
+    let credsDirty = false;
+    const sanitized = prepared.map(({ w, id, automationId }) => {
       let secretHash = w.secretHash ?? null;
       const rawSecret = cleanStr(w.secret);
       if (rawSecret) {
@@ -600,7 +570,7 @@ export function createConnectorsService(deps) {
         name: String(w.name || 'Webhook').trim().slice(0, 80) || 'Webhook',
         enabled: w.enabled !== false,
         secretHash,
-        automationId: cleanStr(w.automationId) || null,
+        automationId,
         ...(normalizedContains !== null ? { contains: normalizedContains } : {}),
         createdAt: w.createdAt ?? Date.now(),
       };
@@ -608,6 +578,7 @@ export function createConnectorsService(deps) {
     for (const [credId, entry] of Object.entries(creds)) {
       if (entry?.botId === botId && !keepIds.has(credId)) {
         delete creds[credId];
+        webhookRateBuckets.delete(credId);
         credsDirty = true;
       }
     }
@@ -635,17 +606,14 @@ export function createConnectorsService(deps) {
     return listConnectors(bot.id);
   }
 
+  /** @param {string} sourceIp @param {number} [now] */
+  function checkWebhookIpRateLimit(sourceIp, now = Date.now()) {
+    return ipRateBuckets.check(sourceIp, now);
+  }
+
   /** @param {string} webhookId @param {number} now */
   function checkWebhookRateLimit(webhookId, now) {
-    const cutoff = now - RATE_WINDOW_MS;
-    const active = (rateBuckets.get(webhookId) ?? []).filter((ts) => ts > cutoff);
-    if (active.length >= rateLimitPerMin) {
-      rateBuckets.set(webhookId, active);
-      return { allowed: false, retryAfterSec: Math.ceil(Math.max(1000, active[0] + RATE_WINDOW_MS - now) / 1000) };
-    }
-    active.push(now);
-    rateBuckets.set(webhookId, active);
-    return { allowed: true, retryAfterSec: 0 };
+    return webhookRateBuckets.check(webhookId, now);
   }
 
   /** @param {string} webhookId */
@@ -678,66 +646,40 @@ export function createConnectorsService(deps) {
     return { ok: true, parsedTs };
   }
 
-  /**
-   * Verify an inbound signed webhook request:
-   * - Per-hook 30 req/min sliding window rate limit
-   * - Timestamp window check (±300s)
-   * - Constant-time HMAC-SHA256 verification (`HMAC-SHA256(secret, `${ts}.${rawBody}`)`)
-   * - Replay/idempotency ledger via `workStore.recordWebhookEvent`
-   * @param {Record<string, any>} [input]
-   */
+  /** @param {Record<string, any>} [input] */
   function verifyInboundWebhook(input = {}) {
     const now = typeof input?.now === 'number' && Number.isFinite(input.now) ? input.now : Date.now();
+    if (input?.sourceIp && input?.ipRateChecked !== true) {
+      const ipRate = checkWebhookIpRateLimit(input.sourceIp, now);
+      if (!ipRate.allowed) {
+        return { ok: false, status: 429, code: 'rate_limited', retryAfterSec: ipRate.retryAfterSec, error: `Webhook IP rate limit exceeded (${ipRateLimitPerMin} req/min)` };
+      }
+    }
     const env = validateWebhookEnvelope(input);
     if (!env.ok) return env.rejection;
-
-    const rate = checkWebhookRateLimit(env.webhookId, now);
-    if (!rate.allowed) {
-      return { ok: false, status: 429, code: 'rate_limited', retryAfterSec: rate.retryAfterSec, error: `Webhook rate limit exceeded (${rateLimitPerMin} req/min)` };
-    }
     const tsCheck = checkWebhookTimestamp(input.timestamp, now);
     if (!tsCheck.ok) return tsCheck.rejection;
-
     const resolved = resolveWebhookConfig(env.webhookId);
     if (!resolved) return { ok: false, status: 404, code: 'webhook_not_found', error: `Unknown webhook: ${env.webhookId}` };
     if (resolved.meta?.enabled === false) {
       return { ok: false, status: 403, code: 'webhook_disabled', error: `Webhook is disabled: ${env.webhookId}` };
     }
-
-    const rawBodyBuf = Buffer.isBuffer(env.rawBody) ? env.rawBody : Buffer.from(String(env.rawBody), 'utf8');
+    const rawBodyBuf = toRawBodyBuffer(env.rawBody);
     const expectedHex = signWebhookPayload({ secret: resolved.cred.secret, timestamp: tsCheck.parsedTs.raw, rawBody: rawBodyBuf });
     if (!verifyHmacSignature(expectedHex, env.signature)) {
       return { ok: false, status: 401, code: 'invalid_signature', error: 'Invalid webhook HMAC-SHA256 signature' };
     }
-
-    const payloadSha256 = crypto.createHash('sha256').update(rawBodyBuf).digest('hex');
-    const recorded = workStore.recordWebhookEvent({
-      botId: resolved.bot.id,
-      webhookId: env.webhookId,
-      eventId: env.eventId,
-      signatureTs: tsCheck.parsedTs.seconds,
-      status: 'accepted',
-      automationId: resolved.meta?.automationId ?? null,
-      payloadSha256,
-    }, now);
-
-    if (recorded.duplicate) {
-      return { ok: false, status: 409, code: 'duplicate_event', duplicate: true, event: recorded.event, error: `Duplicate webhook event: ${env.eventId}` };
+    const rate = checkWebhookRateLimit(env.webhookId, now);
+    if (!rate.allowed) {
+      return { ok: false, status: 429, code: 'rate_limited', retryAfterSec: rate.retryAfterSec, error: `Webhook rate limit exceeded (${rateLimitPerMin} req/min)` };
     }
+    const payloadSha256 = crypto.createHash('sha256').update(rawBodyBuf).digest('hex');
     const configuredContains = normalizeWebhookContains(resolved.meta?.contains);
     const containsMatched = matchesWebhookContains({ contains: configuredContains, rawBody: rawBodyBuf });
     return {
-      ok: true,
-      status: 200,
-      botId: resolved.bot.id,
-      webhookId: env.webhookId,
-      eventId: env.eventId,
-      automationId: resolved.meta?.automationId ?? null,
-      contains: configuredContains,
-      containsMatched,
-      filtered: !containsMatched,
-      payloadSha256,
-      event: recorded.event,
+      ok: true, status: 200, botId: resolved.bot.id, webhookId: env.webhookId, eventId: env.eventId,
+      signatureTs: tsCheck.parsedTs.seconds, automationId: resolved.meta?.automationId ?? null,
+      contains: configuredContains, containsMatched, filtered: !containsMatched, payloadSha256,
     };
   }
 
@@ -779,18 +721,9 @@ export function createConnectorsService(deps) {
   }
 
   return {
-    listConnectors,
-    updateConnectors,
-    setChannelBotRoute,
-    setChannelTaskEnabled,
-    listChannelBotRoutes,
-    syncBotImRoutes,
-    listWebhooks,
-    createWebhook,
-    deleteWebhook,
-    verifyInboundWebhook,
-    listAccessRequests,
-    decideAccessRequest,
-    redeemAccessToken,
+    listConnectors, updateConnectors, setChannelBotRoute, setChannelTaskEnabled, listChannelBotRoutes, syncBotImRoutes,
+    listWebhooks, createWebhook, deleteWebhook, checkWebhookIpRateLimit, verifyInboundWebhook,
+    getRateLimiterStats: () => ({ ipBucketCount: ipRateBuckets.size(), webhookBucketCount: webhookRateBuckets.size() }),
+    listAccessRequests, decideAccessRequest, redeemAccessToken,
   };
 }

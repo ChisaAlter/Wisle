@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnTreeOptions } = require('../shared/process-tree');
 const { invalidateReadContext } = require('./git-read-context');
+const { resolveInsideAuthorizedBase } = require('./workspace-authority');
 const {
   runGit,
   asCwd,
@@ -12,7 +13,6 @@ const {
   gitChildEnv,
   gitFailureMessage,
   killProcessTree,
-  resolveInsideWorkspace,
   GIT_TIMEOUT_MS,
   GIT_MAX_OUTPUT_BYTES,
 } = require('./git-exec');
@@ -201,8 +201,8 @@ function lstatUntrackedTarget(target) {
 
 function untrackedAsDiff(root, rel) {
   if (typeof rel !== 'string' || rel.trim() === '' || rel.includes('\0')) return null;
-  if (!isSafePatchTarget(root, rel)) return null;
-  const target = resolveInsideWorkspace(root, rel);
+  if (!hasSafePatchPathSyntax(rel)) return null;
+  const target = resolveInsideAuthorizedBase(root, rel);
   if (!target) return null;
   const stat = lstatUntrackedTarget(target);
   if (!stat || stat.isSymbolicLink() || !stat.isFile()) return null;
@@ -251,11 +251,11 @@ function normalizeSafeDiffPath(root, rawPath) {
   if (typeof rawPath !== 'string' || rawPath.trim() === '' || rawPath.includes('\0')) {
     return null;
   }
-  if (!isSafePatchTarget(root, rawPath)) return null;
-  const target = resolveInsideWorkspace(root, rawPath);
+  if (!hasSafePatchPathSyntax(rawPath)) return null;
+  const target = resolveInsideAuthorizedBase(root, rawPath);
   if (!target) return null;
   const rel = path.relative(root, target).replaceAll('\\', '/');
-  if (!rel || !isSafePatchTarget(root, rel)) return null;
+  if (!rel || !hasSafePatchPathSyntax(rel)) return null;
   return rel;
 }
 
@@ -386,11 +386,10 @@ function isNtfsReservedPatchPath(rel) {
 }
 
 /**
- * @param {string} root
  * @param {string} rel
  * @returns {boolean}
  */
-function isSafePatchTarget(root, rel) {
+function hasSafePatchPathSyntax(rel) {
   if (!rel || path.isAbsolute(rel) || rel.startsWith('/') || rel.startsWith('\\') || /^[A-Za-z]:/.test(rel)) {
     return false;
   }
@@ -399,7 +398,17 @@ function isSafePatchTarget(root, rel) {
     return false;
   }
   if (isNtfsReservedPatchPath(rel)) return false;
-  return resolveInsideWorkspace(root, rel) !== null;
+  return true;
+}
+
+/**
+ * @param {string} root
+ * @param {string} rel
+ * @returns {boolean}
+ */
+function isSafePatchTarget(root, rel) {
+  if (!hasSafePatchPathSyntax(rel)) return false;
+  return resolveInsideAuthorizedBase(root, rel) !== null;
 }
 
 /**

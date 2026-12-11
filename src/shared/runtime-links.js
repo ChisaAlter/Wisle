@@ -97,11 +97,17 @@ function materializeRuntimeLinks(root, { targetRoot = root } = {}) {
  */
 function removeRuntimeLinks(root) {
   const links = readRuntimeLinks(root);
+  if (!links.length) return;
+  const rootReal = fs.realpathSync(root);
   for (const { from } of links.reverse()) {
     let info;
     try { info = fs.lstatSync(from); } catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; }
     if (!info) continue;
     if (!info.isSymbolicLink()) throw new Error(`Runtime archive link is not a link: ${from}`);
+    const parentReal = fs.realpathSync(path.dirname(from));
+    if (parentReal !== rootReal && !parentReal.startsWith(rootReal + path.sep)) {
+      throw new Error(`Runtime link parent escapes root: ${from}`);
+    }
     fs.unlinkSync(from);
   }
 }

@@ -38,61 +38,12 @@ import { installAgentPermissionSync } from './permission-sync.js';
 
 export { evaluateBotToolGuard, createBotSkillsProvider, setActiveBotsRuntime };
 import { botPresetDefinition, botWorkerPresetDefinition } from '../preset.js';
-import { bindImNeedsYouActionHandler, resolveRawImOutboundBridge } from './im-needs-you.js';
-import { bindImGroupBridge } from './im-group-bridge.js';
+import { bindImNeedsYouActionHandler } from './im-needs-you.js';
+import { bindRuntimeImBridges, createLazyImOutboundBridge } from './im-group-bridge.js';
 
 const SKILL_RECORDER_SYMBOL = Symbol.for('whaleisle.desktop.skill-recorder');
 const PET_VOICE_BRIDGE_SYMBOL = Symbol.for('whaleisle.desktop.pet-voice');
 const PERIODIC_SWEEP_INTERVAL_MS = 15 * 60_000;
-
-/**
- * Create a lazy IM outbound bridge facade that dynamically resolves
- * `dsh-im`'s registered bridge via `Symbol.for('whaleisle.dsh-im.bot-outbound-bridge')`
- * (or `ctx`/`options`), adapting `deliverReply` for `sendText`/`deliver` consumers.
- * @param {{ explicitBridge?: any, ctx?: any }} params
- */
-function createLazyImOutboundBridge({ explicitBridge = null, ctx = null }) {
-  const resolveRaw = () => resolveRawImOutboundBridge({ explicitBridge, ctx });
-
-  /** @param {any} raw */
-  const adaptSend = (raw) => {
-    if (!raw || typeof raw !== 'object') return undefined;
-    if (typeof raw.sendText === 'function') return (/** @type {any} */ payload) => raw.sendText(payload);
-    if (typeof raw.deliver === 'function') return (/** @type {any} */ payload) => raw.deliver(payload);
-    if (typeof raw.deliverReply === 'function') {
-      return (/** @type {any} */ payload) => raw.deliverReply({
-        botId: payload?.botId,
-        channel: payload?.channel,
-        accountId: payload?.accountId,
-        targetId: payload?.targetId ?? payload?.chatId ?? payload?.sessionId ?? '',
-        text: payload?.text,
-        card: payload?.card,
-        ...(payload?.leaveThread ? { leaveThread: true } : {}),
-        replyTo: payload?.replyTo ?? payload?.replyToMessageId,
-        signal: payload?.signal,
-      });
-    }
-    return undefined;
-  };
-
-  return {
-    get current() { return resolveRaw(); },
-    get sendText() { return adaptSend(resolveRaw()); },
-    get deliver() { return adaptSend(resolveRaw()); },
-    get deliverReply() {
-      const raw = resolveRaw();
-      return typeof raw?.deliverReply === 'function' ? raw.deliverReply.bind(raw) : undefined;
-    },
-    get sendNeedsYouCard() {
-      const raw = resolveRaw();
-      return typeof raw?.sendNeedsYouCard === 'function' ? raw.sendNeedsYouCard.bind(raw) : undefined;
-    },
-    get sendPlanGateCard() {
-      const raw = resolveRaw();
-      return typeof raw?.sendPlanGateCard === 'function' ? raw.sendPlanGateCard.bind(raw) : undefined;
-    },
-  };
-}
 
 /**
  * Create safe desktop bridge methods (`recordSkillDraft`, `voiceState`, `voiceToggle`)
@@ -207,6 +158,23 @@ function createDesktopCapabilityBridges({ ctx = null, options = {} }) {
   return { recordSkillDraft, voiceState, voiceToggle };
 }
 
+/** @param {Record<string, any>} options */
+function resolveImOwnerAuthOptions(options) {
+  return {
+    verifyImOwner: typeof options.verifyImOwner === 'function' ? options.verifyImOwner : null,
+    singleOwnerGate: options.singleOwnerGate ?? null,
+    authorizedMemberLookup: options.authorizedMemberLookup ?? null,
+  };
+}
+
+/** @param {Record<string, any>} options */
+function resolveWebhookRateOptions(options) {
+  return {
+    ...(options.webhookRateLimitPerMin !== undefined ? { webhookRateLimitPerMin: options.webhookRateLimitPerMin } : {}),
+    ...(options.webhookIpRateLimitPerMin !== undefined ? { webhookIpRateLimitPerMin: options.webhookIpRateLimitPerMin } : {}),
+  };
+}
+
 /**
  * Boot the complete Bots runtime for a given `$DSH_HOME`.
  * @param {{
@@ -227,12 +195,17 @@ function createDesktopCapabilityBridges({ ctx = null, options = {} }) {
  *   recordSkillDraft?: any,
  *   voiceBridge?: any,
  *   onError?: (error: unknown, context?: Record<string, any>) => void,
+ *   verifyImOwner?: (params: Record<string, any>) => boolean | { ok?: boolean, authorized?: boolean, role?: string, reason?: string },
+ *   singleOwnerGate?: any,
+ *   authorizedMemberLookup?: any,
  *   _skipImActionBinding?: boolean,
  *   installAgentPermissionSync?: boolean,
  *   getRecentOwnerMessages?: (bot: any, opts?: any) => Promise<any[]> | any[],
  *   runLookAroundSweep?: (bot: any, prompt: string) => Promise<{ ok: boolean, summary?: string }>,
  *   runTidyUpModel?: (bot: any, prompt: string, route?: any, options?: any) => Promise<string | null>,
  *   sweepIntervalMs?: number,
+ *   webhookRateLimitPerMin?: number,
+ *   webhookIpRateLimitPerMin?: number,
  * }} options
  */
 export function createBotsRuntime(options) {
@@ -255,7 +228,7 @@ export function createBotsRuntime(options) {
   const itemsStore = createItemsStore(db, { dshHome, botsStore });
   const groupsStore = createGroupsStore(db);
   const workStore = createWorkStore(db);
-  const memoryService = createMemoryService({ metaRoot, db });
+  const memoryService = createMemoryService({ metaRoot, db, ctx });
 
   // Zero-LLM monthly journal hook: append closed Work Items to memory/journal/YYYY-MM.md
   itemsStore.onItemClosed((/** @type {any} */ item) => {
@@ -314,6 +287,7 @@ export function createBotsRuntime(options) {
     hasCustomWakeBot: typeof options.wakeBot === 'function',
     startupRecovery: { toolWal: toolWalRecovery },
     onError: options.onError ?? null,
+    ...resolveImOwnerAuthOptions(options),
     isClosed: () => closed,
     recordSkillDraft: desktopBridges.recordSkillDraft,
     voiceState: desktopBridges.voiceState,
@@ -391,6 +365,7 @@ export function createBotsRuntime(options) {
   });
 
   runtime.groupsService = createGroupsService({
+    ctx,
     botsStore,
     groupsStore,
     sessionRuntime: runtime.sessionRuntime,
@@ -416,12 +391,9 @@ export function createBotsRuntime(options) {
   });
 
   runtime.connectorsService = createConnectorsService({
-    dshHome,
-    botsStore,
-    groupsStore,
-    workStore,
-    eventBus,
-    onBotUpdated: (bot) => {
+    dshHome, botsStore, groupsStore, workStore, eventBus,
+    ...resolveWebhookRateOptions(options),
+    onBotUpdated: (/** @type {any} */ bot) => {
       if (botsStore.getGlobalConfig().petBotId === bot?.id || bot?.imDefault !== undefined) {
         runtime.legacyCompat?.syncLegacySettingsProjection(bot);
       }
@@ -462,22 +434,14 @@ export function createBotsRuntime(options) {
 
   runtime.http = createBotsHttpHandler(runtime);
 
-  const disposeImActionBinding = options._skipImActionBinding === true
-    ? () => {}
-    : bindImNeedsYouActionHandler({
-        ctx,
-        explicitBridge: options.imOutboundBridge ?? null,
-        getRuntime: () => runtime,
-      });
-
-  const groupBridgeBinding = options._skipImActionBinding === true
-    ? { bridge: null, dispose: () => {} }
-    : bindImGroupBridge({
-        ctx,
-        explicitOutboundBridge: options.imOutboundBridge ?? null,
-        getRuntime: () => runtime,
-      });
-  runtime.imGroupBridge = groupBridgeBinding.bridge;
+  const imBridges = bindRuntimeImBridges({
+    skip: options._skipImActionBinding === true,
+    ctx,
+    explicitOutboundBridge: options.imOutboundBridge ?? null,
+    getRuntime: () => runtime,
+    bindActionHandler: bindImNeedsYouActionHandler,
+  });
+  runtime.imGroupBridge = imBridges.groupBridge;
 
   if (options.autoRecovery === false && options.reconcileMailOnStart !== false && typeof options.wakeBot === 'function' && itemsStore.owedMail().length > 0) {
     void Promise.resolve()
@@ -586,30 +550,27 @@ export function createBotsRuntime(options) {
     }
   }
 
-  /**
-   * Periodic maintenance sweep:
-   * 1. Auto-close completed/7-day quiet side chats (skipping Home & open tabs)
-   * 2. Trigger 3-day check-backs on waiting items without triggers
-   * 3. Sweep settled/merged retained worktrees via `worktreeRunner?.sweepSettledWorktrees?.()`
-   * @param {{ now?: number, quiet?: any, waiting?: any }} [sweepOpts]
-   */
+  /** @param {any} govOpts @param {number} now */
+  function sweepGovernanceRecords(govOpts, now) {
+    return {
+      webhookEventsPruned: workStore.pruneWebhookEvents?.(govOpts?.webhookEventsOlderThanMs, now) ?? 0,
+      automationClaimsPruned: workStore.pruneAutomationClaims?.(govOpts?.automationClaimsOlderThanMs, now) ?? 0,
+      toolWalPruned: workStore.pruneToolWal?.(govOpts?.toolWalOlderThanMs, now) ?? 0,
+    };
+  }
+
+  /** @param {{ now?: number, quiet?: any, waiting?: any, governance?: any }} [sweepOpts] */
   runtime.runPeriodicSweeps = async (sweepOpts = {}) => {
-    if (closed || dbHandle.isReadOnly) {
-      return { ok: false, skipped: true };
-    }
+    if (closed || dbHandle.isReadOnly) return { ok: false, skipped: true };
     const now = Number.isFinite(sweepOpts?.now) ? Number(sweepOpts.now) : Date.now();
     const quiet = await runtime.sessionRuntime?.sweepQuietChats?.({ now, ...(sweepOpts?.quiet ?? {}) });
     const waiting = runtime.itemsStore?.sweepWaitingCheckBacks?.({ now, ...(sweepOpts?.waiting ?? {}) }) ?? null;
     notifyWaitingCheckBackMail(waiting);
     const worktrees = await runtime.worktreeRunner?.sweepSettledWorktrees?.({
-      now,
-      db,
-      botsStore,
-      workStore,
-      itemsStore,
-      botsRoot: botsRootDir(dshHome),
+      now, db, botsStore, workStore, itemsStore, botsRoot: botsRootDir(dshHome),
     });
-    return { ok: true, quiet, waiting, worktrees };
+    const governance = sweepGovernanceRecords(sweepOpts?.governance, now);
+    return { ok: true, quiet, waiting, worktrees, governance };
   };
 
   /** @type {ReturnType<typeof setInterval> | null} */
@@ -638,12 +599,10 @@ export function createBotsRuntime(options) {
       clearInterval(sweepTimer);
       sweepTimer = null;
     }
-    try { disposeImActionBinding(); } catch { /* Best-effort IM action teardown. */ }
-    try { groupBridgeBinding.dispose(); } catch { /* Best-effort IM group bridge teardown. */ }
+    imBridges.dispose();
     runtime.tidyUpService.stopScheduler();
     runtime.automationsService.close();
     runtime.lookAroundService.close();
-    runtime.tidyUpService.stopScheduler?.();
     runtime.tidyUpService.close();
     runtime.mcpManager.close();
     void Promise.resolve(runtime.worktreeRunner.cleanupAll()).catch((error) => {
