@@ -149,3 +149,106 @@ test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and r
   assert.equal(preInert.inert, true, 'pre-existing inert state is preserved on close');
   assert.equal(doc.activeElement, ticker, 'closing drawer restores prior focus');
 });
+
+test('boot.html removes aria-live from .ticker and boot.js routes transitions through shellFeedback.announce without 250ms tick spam', async () => {
+  const html = fs.readFileSync(path.join(__dirname, 'boot.html'), 'utf8');
+  assert.doesNotMatch(html, /<div class="ticker"[^>]*aria-live/);
+  assert.match(html, /src="\.\.\/shared\/live-announcer\.js"/);
+
+  class El {
+    constructor(tag = 'div', id = '') {
+      this.tagName = tag.toUpperCase();
+      this.id = id;
+      this.children = [];
+      this.hidden = false;
+      this.disabled = false;
+      this.inert = false;
+      this.scrollTop = 0;
+      this.scrollHeight = 100;
+      this.textContent = '';
+      this.className = '';
+      this.dataset = {};
+      this.listeners = new Map();
+      this.attrs = new Map();
+      this.style = { setProperty() {} };
+      const cls = new Set();
+      this.classList = {
+        add: (...names) => names.forEach((n) => cls.add(n)),
+        remove: (...names) => names.forEach((n) => cls.delete(n)),
+        toggle: (n, on) => (on ? cls.add(n) : cls.delete(n)),
+        contains: (n) => cls.has(n),
+      };
+    }
+    setAttribute(k, v) { this.attrs.set(k, String(v)); }
+    getAttribute(k) { return this.attrs.get(k) ?? null; }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    appendChild(child) { this.children.push(child); return child; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = [...nodes]; }
+  }
+
+  const byId = new Map();
+  for (const id of ['status', 'status-text', 'failure', 'actions', 'log', 'ticker-inner', 'ticker-line',
+    'ticker-count', 'log-count', 'log-close', 'retry', 'cancel-restart', 'open-launcher', 'save-log']) {
+    byId.set(id, new El(id === 'log-close' || id === 'retry' ? 'button' : 'div', id));
+  }
+  const doc = {
+    activeElement: null,
+    documentElement: new El('html'),
+    body: new El('body'),
+    getElementById: (id) => byId.get(id) || null,
+    createElement: (tag) => new El(tag),
+    querySelector: () => null,
+    addEventListener: () => {},
+  };
+  let onStateCb = null;
+  const announced = [];
+  const intervals = [];
+  const win = {
+    shellFeedback: {
+      mountProgress: () => ({ show() {}, hide() {} }),
+      notice() {},
+      announce: (message, options) => { announced.push({ message, options }); return true; },
+    },
+    shell: {
+      getState: async () => ({ state: 'starting', logs: [] }),
+      onState: (cb) => { onStateCb = cb; return () => {}; },
+      onLog: () => () => {},
+      onPluginBoot: () => () => {},
+    },
+  };
+  const sandbox = {
+    document: doc,
+    window: win,
+    console,
+    Date,
+    setTimeout,
+    clearTimeout,
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    clearInterval: () => {},
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'boot.js'), 'utf8'), sandbox);
+  await new Promise((r) => setImmediate(r));
+
+  const countBeforeSchedule = announced.length;
+  onStateCb({
+    state: 'error',
+    failure: { phase: 'runtime', message: 'dsh 进程结束' },
+    recovery: { status: 'scheduled', attempt: 1, maxAttempts: 3, nextRetryAt: Date.now() + 5000 },
+    logs: [],
+  });
+  assert.ok(announced.length > countBeforeSchedule, 'error + scheduled recovery transition should announce');
+  assert.equal(intervals.length, 1);
+  assert.equal(intervals[0].ms, 250);
+
+  const countAfterSchedule = announced.length;
+  // Simulate multiple 250ms countdown ticks — visual ticker updates, zero live-region spam.
+  intervals[0].fn();
+  intervals[0].fn();
+  intervals[0].fn();
+  assert.equal(announced.length, countAfterSchedule, '250ms countdown ticks must not fire live-region announcements');
+});
+
