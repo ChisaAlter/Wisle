@@ -225,6 +225,7 @@ export const state = {
   connected: false,
   settingsOpen: false,
   settingsPane: '',
+  settingsParentPane: '',
   sessionsOpen: false,
   drawerOpen: false,
   sessionEpoch: 0,

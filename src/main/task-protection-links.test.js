@@ -7,17 +7,18 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
+const { pathToFileURL } = require('node:url');
 
 function fixture(t, overrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-link-test-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const sourceDir = path.join(root, 'vendor');
   const profileDir = path.join(root, 'profile');
-  const link = path.join(profileDir, 'node_modules', 'dsh-task-control');
+  const link = path.join(profileDir, 'node_modules', 'dsh-platform-session');
   fs.mkdirSync(sourceDir);
   fs.writeFileSync(path.join(sourceDir, 'package.json'), '{}');
   fs.mkdirSync(path.dirname(link), { recursive: true });
-  const file = path.join(__dirname, 'task-control-overlay.js');
+  const file = path.join(__dirname, 'platform-session-overlay.js');
   const realRequire = createRequire(file);
   const io = { ...fs, ...overrides };
   const module = { exports: {} };
@@ -37,7 +38,7 @@ function fixture(t, overrides = {}) {
       return realRequire(name);
     },
   });
-  return { sourceDir, profileDir, link, ensure: () => module.exports.ensureDesktopTaskControl({ sourceDir, profileDir }) };
+  return { sourceDir, profileDir, link, ensure: () => module.exports.ensureDesktopPlatformSession({ sourceDir, profileDir }) };
 }
 
 test('valid built-in junction is reused without unlink or recreation', t => {
@@ -119,16 +120,51 @@ test('Windows source path casing does not recreate a valid link', { skip: proces
 });
 
 test('all built-in profile links use the shared preparation', () => {
-  for (const name of ['task-control-overlay', 'platform-session-overlay', 'usage-panel-preset', 'dsh-im-desktop', 'dsh-remote-desktop']) {
+  for (const name of ['platform-session-overlay', 'usage-panel-preset', 'dsh-im-desktop', 'dsh-remote-desktop']) {
     const source = fs.readFileSync(path.join(__dirname, `${name}.js`), 'utf8');
     assert.match(source, /require\('\.\/desktop-plugin-link'\)/, name);
     assert.doesNotMatch(source, /fs\.symlinkSync\(/, name);
   }
-  const whaleSource = fs.readFileSync(path.join(__dirname, 'dsh-whale-desktop.js'), 'utf8');
-  assert.match(whaleSource, /require\('\.\/desktop-plugin-runtime'\)/, 'dsh-whale-desktop');
-  assert.match(whaleSource, /\bstageDesktopPluginRuntime\(/, 'dsh-whale-desktop');
-  assert.doesNotMatch(whaleSource, /fs\.symlinkSync\(/, 'dsh-whale-desktop');
+  for (const name of ['task-control-overlay', 'dsh-whale-desktop', 'dsh-cloud-desktop']) {
+    const source = fs.readFileSync(path.join(__dirname, `${name}.js`), 'utf8');
+    assert.match(source, /require\('\.\/desktop-plugin-runtime'\)/, name);
+    assert.match(source, /\bstageDesktopPluginRuntime\(/, name);
+    assert.doesNotMatch(source, /fs\.symlinkSync\(/, name);
+  }
   const runtimeSource = fs.readFileSync(path.join(__dirname, 'desktop-plugin-runtime.js'), 'utf8');
   assert.match(runtimeSource, /require\('\.\/desktop-plugin-link'\)/, 'desktop-plugin-runtime');
   assert.doesNotMatch(runtimeSource, /fs\.symlinkSync\(/, 'desktop-plugin-runtime');
+});
+
+test('ensureDesktopTaskControl stages runtime so dsh-task-control resolves dsh-shared/* under isolated packaged resources layout', async (t) => {
+  const { ensureDesktopTaskControl } = require('./task-control-overlay');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'desktop-task-control-packaged-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const packagedVendor = path.join(root, 'resources', 'vendor');
+  const packagedTaskControl = path.join(packagedVendor, 'dsh-task-control');
+  const packagedShared = path.join(packagedVendor, 'dsh-shared');
+  const unpackedSecret = path.join(root, 'resources', 'app.asar.unpacked', 'src', 'shared', 'secret.js');
+  const profileDir = path.join(root, 'profile');
+  fs.cpSync(path.join(repoRoot, 'vendor', 'dsh-task-control'), packagedTaskControl, { recursive: true });
+  fs.cpSync(path.join(repoRoot, 'vendor', 'dsh-shared'), packagedShared, { recursive: true });
+  fs.mkdirSync(path.dirname(unpackedSecret), { recursive: true });
+  fs.copyFileSync(path.join(repoRoot, 'src', 'shared', 'secret.js'), unpackedSecret);
+
+  const mounted = ensureDesktopTaskControl({ sourceDir: packagedTaskControl, profileDir });
+  assert.equal(mounted.ok, true);
+  assert.ok(mounted.runtimeDir);
+  assert.equal(
+    fs.existsSync(path.join(mounted.runtimeDir, 'node_modules', 'dsh-shared', 'package.json')),
+    true,
+  );
+  assert.equal(
+    fs.realpathSync(path.join(profileDir, 'node_modules', 'dsh-task-control')),
+    fs.realpathSync(mounted.runtimeDir),
+  );
+
+  const indexMod = await import(pathToFileURL(path.join(mounted.runtimeDir, 'lib', 'index.js')).href);
+  const httpMod = await import(pathToFileURL(path.join(profileDir, 'node_modules', 'dsh-task-control', 'lib', 'http.js')).href);
+  assert.equal(typeof indexMod.apply, 'function');
+  assert.equal(typeof httpMod.createControlHandler, 'function');
 });
