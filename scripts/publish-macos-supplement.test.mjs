@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { appendMacosChecksum, macosSupplementDecision, supplementMacosRelease } from './publish-macos-supplement.mjs'
 
@@ -217,4 +218,15 @@ test('source provenance binds tag, tooling commit, only the two build tools and 
   const identical = fixture({ compareStatus: 'identical' })
   await supplementMacosRelease(identical.options)
   assert.deepEqual(identical.uploads(), ['SHA512SUMS.txt', macosName])
+})
+
+test('stageDir captures the verified supplemented DMG and updated SHA512SUMS.txt for SLSA attestation', async t => {
+  const f = fixture()
+  const stageDir = await mkdtemp(join(tmpdir(), 'supplement-stage-'))
+  t.after(() => rm(stageDir, { recursive: true, force: true }))
+  await supplementMacosRelease({ ...f.options, stageDir })
+  assert.deepEqual((await readdir(stageDir)).sort(), ['SHA512SUMS.txt', macosName])
+  const sums = await readFile(join(stageDir, 'SHA512SUMS.txt'), 'utf8')
+  const dmgBytes = await readFile(join(stageDir, macosName))
+  assert.match(sums, new RegExp(digest(dmgBytes) + '  ' + macosName.replaceAll('.', '\\.')))
 })
