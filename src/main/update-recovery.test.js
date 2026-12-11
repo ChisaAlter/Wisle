@@ -193,3 +193,36 @@ test('a confirmed operation keeps its original asset after the caller changes th
   assert.deepEqual(fs.readFileSync(f.dest), f.bytes);
   assert.equal(f.downloads(), 1);
 });
+
+test('downloadReleaseAsset retries transient Windows rename locks on fresh and cached .part promotion', async (t) => {
+  for (const mode of ['fresh', 'cached']) {
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+      const f = assetFixture(t);
+      if (mode === 'cached') {
+        fs.mkdirSync(path.dirname(f.dest), { recursive: true });
+        fs.writeFileSync(`${f.dest}.part`, f.bytes);
+      }
+      let attempts = 0;
+      const sleeps = [];
+      const dest = await downloadReleaseAsset(f.info, f.dest, null, {
+        renameOptions: {
+          platform: 'win32',
+          sleep: async (ms) => { sleeps.push(ms); },
+          rename: async (from, to) => {
+            attempts += 1;
+            if (attempts <= 2) {
+              throw Object.assign(new Error(`${code}: transient antivirus lock`), { code });
+            }
+            return fs.promises.rename(from, to);
+          },
+        },
+      });
+      assert.equal(dest, f.dest, `${mode}/${code}`);
+      assert.equal(attempts, 3, `${mode}/${code}: should retry transient lock and succeed`);
+      assert.equal(sleeps.length, 2, `${mode}/${code}: should back off between retries`);
+      assert.deepEqual(fs.readFileSync(f.dest), f.bytes, `${mode}/${code}`);
+      assert.equal(fs.existsSync(`${f.dest}.part`), false, `${mode}/${code}`);
+      assert.equal(f.downloads(), mode === 'cached' ? 0 : 1, `${mode}/${code}`);
+    }
+  }
+});

@@ -1,14 +1,13 @@
 #!/usr/bin/env node
-// Pre-packaging gate: verify vendor/deepseek-harness/packages/client/* built
+// Pre-packaging gate: verify vendor/deepseek-harness host & client built
 // outputs exist and are fresh before `pack`/`dist`/`dist:mac` run.
 // When official build credentials (`.dsh-build/build-stage-credentials.json` +
-// `client-build-environment.json`) are present, freshness of the `client` and
-// `web` stages is verified directly by content digests via
+// `client-build-environment.json`) are present, freshness of the `host`,
+// `client`, and `web` stages is verified directly by content digests via
 // `verifyStageCredential` so CI cache restores and partial-stage rebuilds
-// (where `client-src` emits `.d.ts` into `packages/client/*/lib` and upstream
-// `buildStageCredentials` omits `stages.host`) never false-fail, while any
-// client/web source or artifact drift still fails closed. Without official
-// credentials, falls back to src/ vs lib/ mtime comparison.
+// never false-fail while any host/client/web source or artifact drift fails
+// closed. Without official credentials, falls back to src/ vs lib/ mtime
+// comparison across both client and host packages.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
@@ -25,7 +24,8 @@ const IGNORED_DIRS = new Set(['node_modules', '.git', '.tmp', 'tests', '__tests_
 const TEST_FILE_RE = /\.(?:test|spec)\.[^.]+$/i;
 const STAGE_CREDENTIAL_REL = join('.dsh-build', 'build-stage-credentials.json');
 const BUILD_ENV_REL = join('.dsh-build', 'client-build-environment.json');
-const CLIENT_FRESHNESS_STAGES = /** @type {const} */ (['client', 'web']);
+const CLIENT_FRESHNESS_STAGES = /** @type {const} */ (['host', 'client', 'web']);
+const LIB_JS_OUTPUT_RE = /^(?:\.\/)?lib\/.*\.(?:js|mjs|cjs)$/i;
 
 /**
  * @param {string} root
@@ -54,6 +54,29 @@ export function declaredClientOutputs(pkg) {
     }
   }
   if (outputs.size === 0 && typeof pkg?.main === 'string' && /\.(?:js|mjs|cjs)$/i.test(pkg.main)) {
+    outputs.add(pkg.main);
+  }
+  return [...outputs].sort();
+}
+
+/**
+ * Collect declared JS runtime output paths from a host package.json (`exports['.']` or `main` under `lib/`).
+ * @param {Record<string, any>} pkg
+ * @returns {string[]}
+ */
+export function declaredHostOutputs(pkg) {
+  /** @type {Set<string>} */
+  const outputs = new Set();
+  const rootExp = pkg?.exports?.['.'];
+  if (typeof rootExp === 'string') {
+    if (LIB_JS_OUTPUT_RE.test(rootExp)) outputs.add(rootExp);
+  } else if (rootExp && typeof rootExp === 'object') {
+    for (const [key, value] of Object.entries(rootExp)) {
+      if (key === 'types' || typeof value !== 'string') continue;
+      if (LIB_JS_OUTPUT_RE.test(value)) outputs.add(value);
+    }
+  }
+  if (outputs.size === 0 && typeof pkg?.main === 'string' && LIB_JS_OUTPUT_RE.test(pkg.main)) {
     outputs.add(pkg.main);
   }
   return [...outputs].sort();
@@ -97,6 +120,47 @@ function hasOfficialBuildCredentials(harnessDir) {
 }
 
 /**
+ * Check one package directory's declared outputs for existence and optional mtime freshness.
+ * @param {string} rootDir
+ * @param {string} pkgDir
+ * @param {(pkg: Record<string, any>) => string[]} resolveOutputs
+ * @param {string} artifactLabel
+ * @param {boolean} checkMtime
+ * @param {number} toleranceMs
+ * @param {string[]} problems
+ */
+function inspectSinglePackage(rootDir, pkgDir, resolveOutputs, artifactLabel, checkMtime, toleranceMs, problems) {
+  const pkgPath = join(pkgDir, 'package.json');
+  const srcDir = join(pkgDir, 'src');
+  if (!existsSync(pkgPath) || !existsSync(srcDir)) return;
+  /** @type {Record<string, any>} */
+  let pkg;
+  try {
+    pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
+  } catch (error) {
+    problems.push(`${relPosix(rootDir, pkgPath)}: invalid JSON (${error instanceof Error ? error.message : String(error)})`);
+    return;
+  }
+  const outputs = resolveOutputs(pkg);
+  if (outputs.length === 0) return;
+  const newestSrc = checkMtime ? newestSourceFile(srcDir) : null;
+  for (const relOut of outputs) {
+    const outPath = resolve(pkgDir, relOut);
+    if (!existsSync(outPath)) {
+      problems.push(`${relPosix(rootDir, outPath)}: missing built ${artifactLabel} artifact (run npm run setup:harness)`);
+      continue;
+    }
+    if (!newestSrc) continue;
+    const outMtimeMs = statSync(outPath).mtimeMs;
+    if (newestSrc.mtimeMs - outMtimeMs > toleranceMs) {
+      problems.push(
+        `${relPosix(rootDir, outPath)}: stale built artifact older than ${relPosix(rootDir, newestSrc.file)} (run npm run setup:harness)`,
+      );
+    }
+  }
+}
+
+/**
  * Check declared client output existence (and optional mtime freshness when no credentials exist).
  * @param {string} rootDir
  * @param {string} clientRoot
@@ -107,35 +171,56 @@ function hasOfficialBuildCredentials(harnessDir) {
 function inspectClientPackages(rootDir, clientRoot, checkMtime, toleranceMs, problems) {
   for (const entry of readdirSync(clientRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory()) continue;
-    const pkgDir = join(clientRoot, entry.name);
-    const pkgPath = join(pkgDir, 'package.json');
-    const srcDir = join(pkgDir, 'src');
-    if (!existsSync(pkgPath) || !existsSync(srcDir)) continue;
-    /** @type {Record<string, any>} */
-    let pkg;
-    try {
-      pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-    } catch (error) {
-      problems.push(`${relPosix(rootDir, pkgPath)}: invalid JSON (${error instanceof Error ? error.message : String(error)})`);
-      continue;
-    }
-    const outputs = declaredClientOutputs(pkg);
-    if (outputs.length === 0) continue;
-    const newestSrc = checkMtime ? newestSourceFile(srcDir) : null;
-    for (const relOut of outputs) {
-      const outPath = resolve(pkgDir, relOut);
-      if (!existsSync(outPath)) {
-        problems.push(`${relPosix(rootDir, outPath)}: missing built Harness client artifact (run npm run setup:harness)`);
-        continue;
-      }
-      if (!newestSrc) continue;
-      const outMtimeMs = statSync(outPath).mtimeMs;
-      if (newestSrc.mtimeMs - outMtimeMs > toleranceMs) {
-        problems.push(
-          `${relPosix(rootDir, outPath)}: stale built artifact older than ${relPosix(rootDir, newestSrc.file)} (run npm run setup:harness)`,
+    inspectSinglePackage(
+      rootDir,
+      join(clientRoot, entry.name),
+      declaredClientOutputs,
+      'Harness client',
+      checkMtime,
+      toleranceMs,
+      problems,
+    );
+  }
+}
+
+/**
+ * Check declared host package outputs (packages/<group>/<pkg> and apps/cli) in fallback mtime mode.
+ * @param {string} rootDir
+ * @param {string} harnessDir
+ * @param {number} toleranceMs
+ * @param {string[]} problems
+ */
+function inspectHostPackages(rootDir, harnessDir, toleranceMs, problems) {
+  const packagesRoot = join(harnessDir, 'packages');
+  if (existsSync(packagesRoot)) {
+    for (const group of readdirSync(packagesRoot, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!group.isDirectory() || IGNORED_DIRS.has(group.name)) continue;
+      const groupDir = join(packagesRoot, group.name);
+      for (const pkgEntry of readdirSync(groupDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        if (!pkgEntry.isDirectory() || IGNORED_DIRS.has(pkgEntry.name)) continue;
+        inspectSinglePackage(
+          rootDir,
+          join(groupDir, pkgEntry.name),
+          declaredHostOutputs,
+          'Harness host',
+          true,
+          toleranceMs,
+          problems,
         );
       }
     }
+  }
+  const cliDir = join(harnessDir, 'apps', 'cli');
+  if (existsSync(cliDir)) {
+    inspectSinglePackage(
+      rootDir,
+      cliDir,
+      declaredHostOutputs,
+      'Harness host',
+      true,
+      toleranceMs,
+      problems,
+    );
   }
 }
 
@@ -172,7 +257,7 @@ function expectedOfficialClientEnvironment(harnessDir, rootDir) {
 
 /**
  * Verify official build environment record and content-digest credentials for
- * the client-facing stages (`client`, `web`).
+ * the host and client-facing stages (`host`, `client`, `web`).
  * @param {string} harnessDir
  * @param {string} rootDir
  * @returns {Promise<string>}
@@ -242,6 +327,8 @@ export async function checkHarnessClientFreshness(rootDir = DEFAULT_ROOT, option
     if (reason) {
       problems.push(`${relPosix(rootDir, harnessDir)}: ${reason} (run npm run setup:harness)`);
     }
+  } else {
+    inspectHostPackages(rootDir, harnessDir, toleranceMs, problems);
   }
   return problems;
 }

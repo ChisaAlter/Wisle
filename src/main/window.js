@@ -26,6 +26,18 @@ const { isSoftwareGpu } = require('./gpu-tier');
 const { applyHarnessCookieToSession, launchTokenFromUrl, loadUrlAfterRedeem } = require('./harness-browser-auth');
 const { createForegroundPolicy } = require('./foreground');
 const { getMinimalMode } = require('./render-mode');
+const {
+  getMainWindow,
+  setMainWindow,
+  getHarnessView,
+  setHarnessView,
+  getHarnessWebContents,
+  getHarnessOrigin,
+  setHarnessOrigin,
+  getLauncherWindow,
+  setLauncherWindow,
+  emitHarnessViewEvent,
+} = require('./window-registry');
 // Render hints (src/main/gpu-tier.js), resolved once after ready. The Harness
 // view waits briefly for them because its preload reads them from argv.
 const RENDER_HINTS_WAIT_MS = 3000;
@@ -84,11 +96,13 @@ const mainWindowListeners = createListenerSet();
 const sessionJump = createSessionJumpQueue();
 let pluginBootWatch = null;
 let pendingMarketplaceJump = false;
+/** @type {any} */
 let launcherWindow = null;
 
-function desktopPet() {
-  return require('./desktop-pet').getDesktopPet();
-}
+setMainWindow(null);
+setHarnessView(null);
+setHarnessOrigin('');
+setLauncherWindow(null);
 
 function pluginBootCancelled(message = 'Web UI 插件加载已取消') {
   const error = new Error(message);
@@ -143,7 +157,7 @@ function createMainWindow({ activate = true } = {}) {
       additionalArguments: [
         '--dshd-shell-role=boot',
         ...(typeof process !== 'undefined' && process.platform === 'win32' ? ['--dshd-native-window-frame=1'] : []),
-        ...(require('./render-mode').getMinimalMode() ? ['--dshd-minimal=1'] : []),
+        ...(getMinimalMode() ? ['--dshd-minimal=1'] : []),
       ],
       contextIsolation: true,
       nodeIntegration: false,
@@ -151,6 +165,7 @@ function createMainWindow({ activate = true } = {}) {
       spellcheck: false,
     },
   });
+  setMainWindow(mainWindow);
 
   attachWindowsAppDetails(mainWindow);
   if (process.platform !== 'win32') {
@@ -167,6 +182,7 @@ function createMainWindow({ activate = true } = {}) {
   mainWindow.on('closed', () => {
     hideHarnessView(mainWindow);
     mainWindow = null;
+    setMainWindow(null);
     mainWindowListeners.emit(null);
   });
 
@@ -193,7 +209,7 @@ function attachPrivilegedNavigationGuards(contents, options) {
   // Remember the frame identity before its scripts can change window.name.
   const generatedFrames = new Set();
   const isGeneratedFrame = (frame) => frame?.name === 'whale-visual-reply'
-    || (typeof frame?.name === 'string' && (frame.name.startsWith('whale-openui:') || frame.name.startsWith('whale-ui:')));
+    || (typeof frame?.name === 'string' && (frame.name.startsWith('whale-openui:') || frame.name.startsWith('whale-ui:') || frame.name.startsWith('dsh-pad:')));
   contents.on('frame-created', (_event, { frame }) => {
     if (isGeneratedFrame(frame)) generatedFrames.add(frame.frameTreeNodeId);
   });
@@ -244,14 +260,6 @@ function attachPrivilegedNavigationGuards(contents, options) {
   });
 }
 
-const getMainWindow = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null);
-const getHarnessView = () => (harnessView && harnessView.webContents && !harnessView.webContents.isDestroyed() ? harnessView : null);
-function getHarnessWebContents(win) {
-  if (!harnessView || harnessView.webContents.isDestroyed()) return null;
-  const owner = getMainWindow();
-  return win && owner && win !== owner ? null : harnessView.webContents;
-}
-const getHarnessOrigin = () => (getHarnessWebContents() ? harnessOrigin : '');
 const onHarnessOriginChange = (listener) => harnessOriginListeners.add(listener);
 /** @param {(win: Electron.BrowserWindow | null) => void} listener */
 const onMainWindowChange = (listener) => mainWindowListeners.add(listener);
@@ -318,16 +326,18 @@ function hideHarnessView(win, { keepPrewarmed = false, keepTransitionSeq = false
   if (!keepPrewarmed) disposePrewarmedHarnessView();
   harnessRevealed = false;
   harnessOrigin = '';
+  setHarnessOrigin('');
   notifyHarnessOrigin();
   setBootHarnessCovered(win, false);
   resetWindowMaterial?.(win);
   cancelPluginBootWatch();
-  desktopPet()?.hide(win);
+  emitHarnessViewEvent('hide', win);
   if (!harnessView) {
     return;
   }
   const view = harnessView;
   harnessView = null;
+  setHarnessView(null);
   try {
     win?.removeBrowserView(view);
   } catch {
@@ -345,7 +355,7 @@ function layoutHarnessView(win) {
   // while layoutHarnessView calibrates bounds on initial mount and DPI/snap transitions.
   harnessView.setBounds({ x: 0, y: 0, width: bounds.width, height: bounds.height });
   harnessView.setAutoResize({ width: true, height: true });
-  desktopPet()?.layout(win);
+  emitHarnessViewEvent('layout', win);
 }
 
 // Keep the Harness view invisible only while initial chrome injection and two
@@ -423,7 +433,7 @@ async function revealHarnessView(win) {
   }
   if (!current()) return;
   setBootHarnessCovered(win, true);
-  desktopPet()?.show(win);
+  emitHarnessViewEvent('show', win);
   consumePendingMarketplaceJump(win);
   consumePendingSessionJump(win);
 }
@@ -645,25 +655,11 @@ function ensureHarnessView(win) {
     disposePrewarmedHarnessView();
     harnessView = createHarnessBrowserView(win);
   }
+  setHarnessView(harnessView);
   win.addBrowserView(harnessView);
   harnessView.setBounds({ x: 0, y: 0, width: 0, height: 0 });
   allowHangCallStacks(harnessView.webContents.session);
-  try {
-    require('./shortcuts').getShortcutService()?.attach(harnessView);
-  } catch {
-    // The shortcut service installs during app ready; a view created earlier
-    // simply runs without the bridge until the next view creation.
-  }
-  try {
-    require('./browser-guests').getBrowserGuests()?.bind(
-      harnessView.webContents,
-      win,
-      (guest, name) => require('./shortcuts').getShortcutService()?.attachGuest(guest, name),
-    );
-  } catch {
-    // Guest binding installs during app ready; a view created earlier simply
-    // runs without webview guests until the next view creation.
-  }
+  emitHarnessViewEvent('created', harnessView, win);
   attachPrivilegedNavigationGuards(harnessView.webContents, {
     allowUrl: isHarnessNavigationUrl,
     openDeniedExternal: true,
@@ -678,10 +674,16 @@ function ensureHarnessView(win) {
     prepareHarnessChrome(win);
     syncHarnessChrome(win, harnessView.webContents);
   };
+  const reassertInPageChrome = () => {
+    if (!harnessRevealed || !harnessView || harnessView.webContents.isDestroyed()) {
+      return;
+    }
+    void reassertHarnessChrome(win, harnessView.webContents);
+  };
   harnessView.webContents.on('did-finish-load', applyChrome);
   harnessView.webContents.on('dom-ready', applyChrome);
   harnessView.webContents.on('did-navigate', applyChrome);
-  harnessView.webContents.on('did-navigate-in-page', applyChrome);
+  harnessView.webContents.on('did-navigate-in-page', reassertInPageChrome);
   bindHarnessWindowLifecycle(win);
   win._dshSyncSystemTransparency?.(true);
   return harnessView;
@@ -713,6 +715,7 @@ function showHarness(baseUrl, options = {}) {
     if (seq !== viewTransitionSeq || win.isDestroyed()) throw pluginBootCancelled();
     const view = ensureHarnessView(win);
     harnessOrigin = new URL(viewUrl).origin;
+    setHarnessOrigin(harnessOrigin);
     notifyHarnessOrigin();
     if (cookie) await applyHarnessCookieToSession(view.webContents.session, harnessOrigin, cookie);
     if (seq !== viewTransitionSeq || win.isDestroyed() || view.webContents.isDestroyed()) throw pluginBootCancelled();
@@ -787,8 +790,6 @@ function sendToBoot(channel, payload) {
   if (isLocalAppNavigationUrl(win.webContents.getURL())) win.webContents.send(channel, payload);
 }
 
-function getLauncherWindow() { return launcherWindow && !launcherWindow.isDestroyed() ? launcherWindow : null; }
-
 function isLauncherLoaded(win) {
   if (!win || win.isDestroyed?.() || !win.webContents || win.webContents.isDestroyed?.()) return false;
   try { return isLauncherNavigationUrl(win.webContents.getURL() || ''); } catch { return false; }
@@ -821,7 +822,13 @@ function createLauncherWindow() {
       spellcheck: false,
     },
   });
+  setLauncherWindow(launcherWindow);
   attachWindowsAppDetails(launcherWindow);
+  const launcherFn = /** @type {any} */ (createLauncherWindow);
+  if (Array.isArray(launcherFn._pending) && launcherFn._pending.length) {
+    /** @type {any} */ (launcherWindow)._dshPendingMessages = launcherFn._pending;
+    launcherFn._pending = null;
+  }
   if (typeof process === 'undefined' || process.platform !== 'win32') {
     markWindowTransparent(launcherWindow);
   }
@@ -831,6 +838,8 @@ function createLauncherWindow() {
   });
   launcherWindow.on('closed', () => {
     launcherWindow = null;
+    setLauncherWindow(null);
+    if (launcherFn._pending) launcherFn._pending = null;
   });
   attachPrivilegedNavigationGuards(launcherWindow.webContents, {
     allowUrl: isLauncherNavigationUrl,
@@ -879,12 +888,14 @@ function showLauncher({ activate = true } = {}) {
 function prepareLauncher() { return Promise.resolve(createLauncherWindow()); }
 
 function sendToLauncher(channel, payload) {
+  if (launcherWindow && launcherWindow.isDestroyed()) return;
   const win = getLauncherWindow();
-  if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed?.()) return;
-  if (!win._dshLauncherLoad && isLauncherNavigationUrl(win.webContents.getURL())) {
+  if (win && (!win.webContents || win.webContents.isDestroyed?.())) return;
+  if (win && !win._dshLauncherLoad && isLauncherNavigationUrl(win.webContents.getURL())) {
     win.webContents.send(channel, payload); return;
   }
-  const queued = (win._dshPendingMessages ||= []);
+  const launcherFn = /** @type {any} */ (createLauncherWindow);
+  const queued = win ? (win._dshPendingMessages ||= []) : (launcherFn._pending ||= []);
   if (channel === 'shell:show-tab' || channel === 'shell:update-progress'
     || channel === 'shell:desktop-ready' || channel === 'shell:desktop-failed'
     || channel === 'shell:desktop-stopped') {
@@ -897,11 +908,13 @@ function sendToLauncher(channel, payload) {
 
 function closeLauncherWindow() {
   const win = getLauncherWindow();
+  const launcherFn = /** @type {any} */ (createLauncherWindow);
   if (win) win.close();
+  else if (launcherFn._pending) launcherFn._pending = null;
 }
 
 module.exports = {
-  setRenderHintsSource, createMainWindow, getMainWindow, getHarnessView, getHarnessWebContents,
+  setRenderHintsSource, isLowPowerGpu: () => renderHints.lowPowerGpu, createMainWindow, getMainWindow, getHarnessView, getHarnessWebContents,
   getHarnessOrigin, onHarnessOriginChange, onMainWindowChange, isHarnessNavigationUrl, hideHarnessView,
   dismissMainWindow, showBoot, showHarness, showMain, openHarnessSettings, openMarketplace, openHarnessSession,
   sendToBoot, createLauncherWindow, getLauncherWindow, showLauncher, prepareLauncher, sendToLauncher,

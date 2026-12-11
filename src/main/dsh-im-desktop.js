@@ -114,14 +114,6 @@ function ensureDesktopDshIm(options = {}) {
   return /** @type {any} */ (dshImInstaller.ensure(options));
 }
 
-/**
- * @deprecated Use ensureDesktopDshIm — kept as alias for harness wiring.
- * @param {Parameters<typeof ensureDesktopDshIm>[0]} options
- */
-function ensureDshImPlugin(options) {
-  return ensureDesktopDshIm(options);
-}
-
 const withoutDshImAliases = createAliasFilter(DSH_IM_ALIASES);
 
 /**
@@ -154,7 +146,7 @@ async function prepareDshImForStart(controller, startConfig, skipUserPlugins, ch
   const imEnabledByConfig = startConfig.dshImEnabled !== false;
   const imRecoverySkip = skipUserPlugins && imEnabledByConfig && dshImImplicated(
     [controller.pluginRecovery?.reason, ...(controller.pluginRecovery?.logTail || [])].join('\n'));
-  const im = await controller.prepareOptionalBuiltin('消息渠道（dsh-im）', () => controller.ensureDshImPlugin({
+  const im = await controller.prepareOptionalBuiltin('消息渠道（dsh-im）', () => controller.ensureDesktopDshIm({
     enabled: imEnabledByConfig && !imRecoverySkip,
   }), checkCurrent);
   if (im?.overlayFile) {
@@ -181,5 +173,4 @@ module.exports = {
   withoutDshImAliases,
   dshImImplicated,
   ensureDesktopDshIm,
-  ensureDshImPlugin,
 };

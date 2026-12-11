@@ -4,6 +4,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { getDesktopDshHome } = require('../shared/dsh-home');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
+const { resolveDshInstallAnchor, resolveDshInstallAnchors } = require('../shared/dsh-install-anchor');
 
 const PROFILE = 'web';
 const DROPPED = [
@@ -114,9 +115,19 @@ function webProfileDir() {
 function defaultInstallAnchor() {
   try {
     const { harnessRoot } = require('./paths');
-    return path.join(harnessRoot(), 'apps', 'cli', 'package.json');
+    return resolveDshInstallAnchor(harnessRoot()) || '';
   } catch {
     return '';
+  }
+}
+
+/** @returns {string[]} */
+function defaultInstallAnchors() {
+  try {
+    const { harnessRoot } = require('./paths');
+    return resolveDshInstallAnchors(harnessRoot());
+  } catch {
+    return [];
   }
 }
 
@@ -135,7 +146,8 @@ function packageDirFromAnchor(anchor, packageName) {
 }
 
 function bundleResolves(packageName, profileDir, installAnchor) {
-  return [installAnchor, path.join(profileDir, 'package.json')]
+  const extra = Array.isArray(installAnchor) ? installAnchor : [installAnchor];
+  return [...extra, path.join(profileDir, 'package.json')]
     .filter(Boolean)
     .some((anchor) => Boolean(packageDirFromAnchor(anchor, packageName)));
 }
@@ -153,7 +165,7 @@ function healDanglingBundles(options = {}) {
   }
   const current = manifest.dsh?.profile?.bundles;
   if (!Array.isArray(current)) return { ok: true, changed: false, removed: [] };
-  const installAnchor = options.installAnchor || defaultInstallAnchor();
+  const installAnchor = options.installAnchor || defaultInstallAnchors();
   const unresolved = current.filter((name) => (
     typeof name === 'string'
     && !OFFICIAL_TEMPLATE_BUNDLES.has(name)
@@ -288,6 +300,13 @@ function ensureDesktopInstallPlugin(options = {}) {
     const contents = fs.readFileSync(src);
     const unchanged = fs.existsSync(dest) && fs.readFileSync(dest).equals(contents);
     if (!unchanged) fs.copyFileSync(src, dest);
+  }
+  const anchorSource = path.join(sourceDir, '..', 'shared', 'dsh-install-anchor.js');
+  if (fs.existsSync(anchorSource)) {
+    const anchorDest = path.join(destDir, 'dsh-install-anchor.js');
+    const anchorContents = fs.readFileSync(anchorSource);
+    const anchorUnchanged = fs.existsSync(anchorDest) && fs.readFileSync(anchorDest).equals(anchorContents);
+    if (!anchorUnchanged) fs.copyFileSync(anchorSource, anchorDest);
   }
   // The overlay mounts install-dsh-plugin.mjs by file URL. The request-time
   // plugin-package inventory resolves such an entry's owning manifest by

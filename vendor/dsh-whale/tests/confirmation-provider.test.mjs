@@ -5,7 +5,7 @@ import test from 'node:test';
 import {
   INTERNAL_SECRETS_KEY,
   storeInternalSecrets,
-} from '../../dsh-shared/lib/internal-secret.mjs';
+} from 'dsh-shared/internal-secret';
 import {
   ABORTED_TEXT,
   DECLINED_TEXT,

@@ -12,6 +12,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {
+  stageDesktopPluginRuntime,
+  stageDesktopPluginRuntimeAsync,
+} = require('./desktop-plugin-runtime');
+const {
   createAliasFilter,
   createOverlayInstaller,
   resolveDefaultHarnessRoot,
@@ -49,6 +53,21 @@ const DSH_CLOUD_LINKED_ENTRIES = ['client'];
  * @property {string} [error]
  */
 
+/** @param {Record<string, any>} ctx */
+function cloudStagingParams(ctx) {
+  return {
+    packageName: DSH_CLOUD_PACKAGE,
+    sourceDir: ctx.sourceDir,
+    profileDir: ctx.profileDir,
+    harnessRoot: ctx.resolvedHarness,
+    manifest: ctx.manifest,
+    entries: DSH_CLOUD_ENTRIES,
+    linkedEntries: DSH_CLOUD_LINKED_ENTRIES,
+    label: 'Cloud',
+    linkPeers: ctx.harnessReady,
+  };
+}
+
 const dshCloudInstaller = createOverlayInstaller({
   packageName: DSH_CLOUD_PACKAGE,
   overlayFilename: DSH_CLOUD_OVERLAY_FILENAME,
@@ -85,6 +104,8 @@ const dshCloudInstaller = createOverlayInstaller({
       return { resolvedHarness, harnessReady, peersHarnessRoot: null };
     },
   },
+  stageRuntime: (ctx) => stageDesktopPluginRuntime(cloudStagingParams(ctx)),
+  stageRuntimeAsync: (ctx) => stageDesktopPluginRuntimeAsync(cloudStagingParams(ctx)),
   renderOverlay: () => [
     '# Desktop-owned Wisle Cloud plugin, mounted via --patch.',
     '# User cordis.patch.yml never stores this entry.',
