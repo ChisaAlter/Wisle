@@ -110,3 +110,37 @@ test('installBrowserGuests handles null view, empty origin, and port-prefix coll
   mainFrame.url = 'http://127.0.0.1:3080/chat';
   assert.ok(acquire({ sender: webContents, senderFrame: mainFrame }, 'ws-1').lease);
 });
+
+test('browser guests block navigations, subrequests, and WebSockets to active cloud proxy origin', async () => {
+  const { createCloudProxyServer } = require('./cloud/cloud-proxy');
+  const proxy = createCloudProxyServer({
+    getSession: () => ({ serverOrigin: 'https://cloud.example', accessToken: 'jwt-guest-test' }),
+  });
+  let onBeforeRequest;
+  const ses = {
+    setPermissionRequestHandler() {},
+    setPermissionCheckHandler() {},
+    setDevicePermissionHandler() {},
+    setDisplayMediaRequestHandler() {},
+    on() {},
+    webRequest: { onBeforeRequest(fn) { onBeforeRequest = fn; } },
+  };
+  const guests = new BrowserGuests(() => 'http://127.0.0.1:3080/', () => ses);
+  guests.configureSession(ses);
+  const check = (details) => {
+    let verdict;
+    onBeforeRequest(details, (res) => { verdict = res; });
+    return verdict.cancel;
+  };
+
+  try {
+    const proxyBaseUrl = await proxy.start();
+    const proxyPort = Number(new URL(proxyBaseUrl).port);
+    assert.equal(guests.allowedNavigation(`${proxyBaseUrl}/sp_1/api/health`), false);
+    assert.equal(guests.allowedNavigation(`http://localhost:${proxyPort}/cloud-proxy/sp_1/api/health`), false);
+    assert.equal(check({ url: `${proxyBaseUrl}/sp_1/api/health`, resourceType: 'xhr' }), true);
+    assert.equal(check({ url: `ws://127.0.0.1:${proxyPort}/cloud-proxy/sp_1/ws`, resourceType: 'webSocket' }), true);
+  } finally {
+    await proxy.stop();
+  }
+});

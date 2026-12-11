@@ -21,6 +21,7 @@ import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-cli
 import { cwdFromSessions } from './cwd.ts'
 import { clampDrawerHeight, maxDrawerHeight, TERMINAL_DRAWER_DEFAULT, TERMINAL_DRAWER_MIN } from './height.ts'
 import { NS } from './locales.ts'
+import { extractOutputTail } from './selection.ts'
 import type { TerminalShellInjected } from './shell.ts'
 import {
   acquireCreate,
@@ -28,6 +29,7 @@ import {
   releaseCreate,
   snapshotOf,
   terminalOutputOf,
+  type TerminalCommandBlock,
   type TerminalSplitDirection,
   type createTerminalSessionStore,
 } from './stores.ts'
@@ -38,7 +40,7 @@ export type TerminalWorkspaceProps =
   & Pick<PropsRuntime<'shell.terminalDrawer'>, 'useSessions'>
   & PropsStore<ReturnType<typeof createTerminalSessionStore>>
   & PropsLocale<typeof NS>
-  & Omit<TerminalShellInjected, 'onPtyData' | 'onPtyExit'>
+  & Omit<TerminalShellInjected, 'onPtyData' | 'onPtyCommand' | 'onPtyExit'>
   & { mode: 'drawer' | 'surface'; sessionId: SessionId | undefined }
 
 type ActionBarProps = {
@@ -218,6 +220,56 @@ export function TerminalWorkspace({
   const [maximized, setMaximized] = useState(false)
   const [creating, setCreating] = useState<'ensure' | 'new' | TerminalSplitDirection | null>(null)
   const [notice, setNotice] = useState<string>()
+  const [commandsMenuOpen, setCommandsMenuOpen] = useState(false)
+  const commandsMenuRef = useRef<HTMLDivElement | null>(null)
+
+  const activeSession = sessions.find(item => item.id === activeId) ?? sessions[0]
+  const recentCommands: TerminalCommandBlock[] = activeSession?.commands
+    ? [...activeSession.commands].reverse().slice(0, 15)
+    : []
+
+  useEffect(() => {
+    if (!commandsMenuOpen) return
+    const handlePointerDown = (event: PointerEvent): void => {
+      if (commandsMenuRef.current && !commandsMenuRef.current.contains(event.target as Node)) {
+        setCommandsMenuOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setCommandsMenuOpen(false)
+    }
+    window.addEventListener('pointerdown', handlePointerDown)
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [commandsMenuOpen])
+
+  const sendCommandToChat = useCallback((cmd: TerminalCommandBlock, askToFix: boolean) => {
+    if (sessionId === undefined) return
+    mentionTerminal(sessionId, {
+      command: cmd.command,
+      cwd: cmd.cwd || cwd,
+      exitCode: cmd.exitCode,
+      output: cmd.outputTail,
+      askToFix,
+    })
+    setCommandsMenuOpen(false)
+  }, [cwd, mentionTerminal, sessionId])
+
+  const sendLatestOutputTail = useCallback(() => {
+    if (sessionId === undefined || activeSession === undefined) return
+    const rawBuffer = terminalOutputOf(actions, activeSession.id)?.readText() ?? ''
+    const tail = extractOutputTail(rawBuffer)
+    if (tail.length === 0) return
+    mentionTerminal(sessionId, {
+      command: '',
+      cwd: activeSession.cwd || cwd,
+      output: tail,
+    })
+    setCommandsMenuOpen(false)
+  }, [actions, activeSession, cwd, mentionTerminal, sessionId])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -417,6 +469,82 @@ export function TerminalWorkspace({
 
       {!hasTerminalSidebar ? (
         <div className={css.headerBar}>
+          <div ref={commandsMenuRef} className={css.recentCommandsWrap}>
+            {activeSession !== undefined ? (
+              <>
+                <button
+                  type="button"
+                  className={css.recentCommandsTrigger}
+                  aria-expanded={commandsMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => { setCommandsMenuOpen(open => !open) }}
+                >
+                  <span>{t('action.recentCommands')}</span>
+                  <span className={css.recentCommandsChevron} aria-hidden="true">▾</span>
+                </button>
+                {commandsMenuOpen ? (
+                  <div className={css.recentCommandsMenu} role="menu" aria-label={t('action.recentCommands')}>
+                    {recentCommands.length > 0 ? (
+                      recentCommands.map((cmd) => {
+                        const failed = cmd.phase === 'end' && typeof cmd.exitCode === 'number' && cmd.exitCode !== 0
+                        const statusText = cmd.phase === 'start'
+                          ? t('command.running')
+                          : t('command.exitCode', { code: String(cmd.exitCode ?? 0) })
+                        return (
+                          <div key={cmd.id} className={css.recentCommandRow} role="none">
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className={css.recentCommandMain}
+                              disabled={sessionId === undefined}
+                              onClick={() => { sendCommandToChat(cmd, false) }}
+                            >
+                              <span
+                                className={clsx(
+                                  css.recentCommandStatus,
+                                  failed ? css.recentCommandStatusFail : css.recentCommandStatusOk,
+                                )}
+                              >
+                                {statusText}
+                              </span>
+                              <span className={css.recentCommandText} title={cmd.command || t('command.unnamed')}>
+                                {cmd.command || t('command.unnamed')}
+                              </span>
+                            </button>
+                            {failed ? (
+                              <button
+                                type="button"
+                                className={css.recentCommandFix}
+                                disabled={sessionId === undefined}
+                                onClick={() => { sendCommandToChat(cmd, true) }}
+                              >
+                                {t('action.askToFix')}
+                              </button>
+                            ) : null}
+                          </div>
+                        )
+                      })
+                    ) : (
+                      <div className={css.recentCommandEmpty}>
+                        <span>{activeSession.hasShellIntegration ? t('command.empty') : t('command.fallbackHint')}</span>
+                      </div>
+                    )}
+                    <div className={css.recentCommandsFooter}>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className={css.recentCommandFallback}
+                        disabled={sessionId === undefined || (terminalOutputOf(actions, activeSession.id)?.readText().trim().length ?? 0) === 0}
+                        onClick={sendLatestOutputTail}
+                      >
+                        {t('action.sendLatestOutput')}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </div>
           {actionBar(false)}
         </div>
       ) : null}
@@ -433,6 +561,7 @@ export function TerminalWorkspace({
             style={paneGridStyle}
           >
             {visibleIds.map(id => {
+              const session = sessions.find(item => item.id === id)
               const output = terminalOutputOf(actions, id)
               return (
                 <div
@@ -447,6 +576,7 @@ export function TerminalWorkspace({
                 >
                   <TerminalPane
                     id={id}
+                    session={session}
                     output={output}
                     active={id === activeId}
                     onActivate={() => { actions.activate(id) }}
@@ -458,6 +588,7 @@ export function TerminalWorkspace({
                     openWorkspacePath={openWorkspacePath}
                     openLocalUrl={openLocalUrl}
                     openExternal={openExternal}
+                    onDismissFailedCommand={(commandId) => { actions.dismissFailedCommand(id, commandId) }}
                     t={t}
                     onData={bytes => { void ptyWrite(id, bytes) }}
                     onResize={(cols, rows) => {

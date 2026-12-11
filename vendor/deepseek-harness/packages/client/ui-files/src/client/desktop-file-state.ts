@@ -214,6 +214,91 @@ export class DesktopFileState {
     this.finishClose()
   }
 
+  /**
+   * Move any remembered or persisted draft buffer from `oldAddress` to `newAddress`.
+   * Removes the old localStorage key so no orphaned dirty draft remains.
+   * @param oldAddress - previous resource address.
+   * @param newAddress - renamed resource address.
+   */
+  renameAddress(oldAddress: string, newAddress: string): void {
+    if (oldAddress === newAddress) return
+    const existing = this.read(oldAddress)
+    this.write(oldAddress, null)
+    if (existing !== undefined) {
+      this.write(newAddress, existing)
+      this.flush(newAddress)
+    }
+  }
+
+  /**
+   * Migrate all in-memory and persisted drafts under a renamed folder address prefix.
+   * @param oldPrefix - previous folder address prefix (without trailing slash).
+   * @param newPrefix - renamed folder address prefix (without trailing slash).
+   */
+  renamePrefix(oldPrefix: string, newPrefix: string): void {
+    if (oldPrefix === newPrefix) return
+    const matchPrefix = `${oldPrefix}/`
+    const toMigrate = new Set<string>()
+    for (const address of this.buffers.keys()) {
+      if (address === oldPrefix || address.startsWith(matchPrefix)) {
+        toMigrate.add(address)
+      }
+    }
+    try {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i)
+        if (key === null || !key.startsWith(DRAFT_PREFIX)) continue
+        const address = key.slice(DRAFT_PREFIX.length)
+        if (address === oldPrefix || address.startsWith(matchPrefix)) {
+          toMigrate.add(address)
+        }
+      }
+    } catch (_error: unknown) {
+      // Ignore storage access errors.
+    }
+    for (const oldAddress of toMigrate) {
+      const suffix = oldAddress.slice(oldPrefix.length)
+      this.renameAddress(oldAddress, `${newPrefix}${suffix}`)
+    }
+  }
+
+  /**
+   * Discard any remembered or persisted draft for a deleted file address.
+   * @param address - deleted resource address.
+   */
+  deleteAddress(address: string): void {
+    this.write(address, null)
+  }
+
+  /**
+   * Discard all remembered or persisted drafts for a deleted file or folder prefix.
+   * @param prefix - deleted resource address or folder prefix (without trailing slash).
+   */
+  deletePrefix(prefix: string): void {
+    const matchPrefix = `${prefix}/`
+    const toDelete = new Set<string>()
+    for (const address of this.buffers.keys()) {
+      if (address === prefix || address.startsWith(matchPrefix)) {
+        toDelete.add(address)
+      }
+    }
+    try {
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i)
+        if (key === null || !key.startsWith(DRAFT_PREFIX)) continue
+        const address = key.slice(DRAFT_PREFIX.length)
+        if (address === prefix || address.startsWith(matchPrefix)) {
+          toDelete.add(address)
+        }
+      }
+    } catch (_error: unknown) {
+      // Ignore storage access errors.
+    }
+    for (const address of toDelete) {
+      this.write(address, null)
+    }
+  }
+
   /** Flush pending drafts and release interaction callbacks without deleting recoverable dirty drafts. */
   dispose(): void {
     this.flush()

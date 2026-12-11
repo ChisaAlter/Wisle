@@ -216,6 +216,7 @@ async function mount(opts: {
     dataHandlers.push(handler)
     return () => {}
   })
+  const onPtyCommand = vi.fn(() => () => {})
   const onPtyExit = vi.fn((handler: (payload: { id: string; code: number }) => void) => {
     exitHandlers.push(handler)
     return () => {}
@@ -254,6 +255,7 @@ async function mount(opts: {
     ptyResize,
     ptyKill,
     onPtyData,
+    onPtyCommand,
     onPtyExit,
     toggleTerminalDrawer,
     setTerminalDrawer,
@@ -1152,6 +1154,70 @@ describe('TerminalPane', () => {
     expect(ctx.ptyWrite).not.toHaveBeenCalled()
     const toolbar = document.querySelector('[data-terminal-toolbar]')
     expect(toolbar?.contains(document.activeElement)).toBe(true)
+  })
+
+  it('shows docked failure triage bar on non-zero exit and populates composer via Ask agent to fix, Add to chat, and Dismiss', async () => {
+    const m = await mount({ cwd: '/work' })
+    fireEvent.click(screen.getByRole('button', { name: en['action.new'] }))
+    await waitFor(() => { expect(m.ptyCreate).toHaveBeenCalledTimes(1) })
+
+    act(() => {
+      m.handle.dispatchCommand({
+        id: 'pty-1',
+        commandId: 'cmd-fail-1',
+        phase: 'end',
+        command: 'npm test',
+        cwd: '/work',
+        startedAt: 1000,
+        endedAt: 1412,
+        exitCode: 1,
+        outputTail: 'TypeError: Cannot read properties of undefined',
+      })
+    })
+
+    const bar = await screen.findByTestId('terminal-failure-bar')
+    expect(bar.textContent).toContain('Exit 1')
+    expect(bar.textContent).toContain('npm test')
+
+    fireEvent.click(screen.getByRole('button', { name: en['action.askToFix'] }))
+    expect(m.mentionTerminal).toHaveBeenCalledWith(SID, {
+      command: 'npm test',
+      cwd: '/work',
+      exitCode: 1,
+      output: 'TypeError: Cannot read properties of undefined',
+      askToFix: true,
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: en['action.addToChat'] }))
+    expect(m.mentionTerminal).toHaveBeenLastCalledWith(SID, {
+      command: 'npm test',
+      cwd: '/work',
+      exitCode: 1,
+      output: 'TypeError: Cannot read properties of undefined',
+      askToFix: false,
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: en['action.dismiss'] }))
+    expect(screen.queryByTestId('terminal-failure-bar')).toBeNull()
+  })
+
+  it('offers Recent commands menu and fallback Send latest output tail when no OSC 133 markers exist', async () => {
+    const m = await mount({ cwd: '/work' })
+    fireEvent.click(screen.getByRole('button', { name: en['action.new'] }))
+    await waitFor(() => { expect(m.ptyCreate).toHaveBeenCalledTimes(1) })
+
+    act(() => {
+      m.handle.dispatchData('pty-1', 'plain fallback line 1\r\nplain fallback line 2\r\n', 1)
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: en['action.recentCommands'] }))
+    expect(screen.getByText(en['command.fallbackHint'])).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: en['action.sendLatestOutput'] }))
+    expect(m.mentionTerminal).toHaveBeenCalledWith(SID, {
+      command: '',
+      cwd: '/work',
+      output: 'plain fallback line 1\nplain fallback line 2',
+    })
   })
 })
 
