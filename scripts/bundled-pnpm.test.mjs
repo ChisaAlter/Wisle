@@ -127,6 +127,10 @@ export async function runCli({ packageManager }) {
       '../shared/dsh-install-anchor': dshInstallAnchor,
       '../shared/fs-safe': fsSafe,
       '../shared/child-spawn-env': { childSpawnEnv: (config, options) => childSpawnEnv(config, { ...options, baseEnv }) },
+      '../shared/login-shell-environment': {
+        awaitLoginShellEnvironment: async () => baseEnv,
+        getCachedLoginShellEnvironment: () => baseEnv,
+      },
       '../shared/process-tree': require('../src/shared/process-tree'),
     };
     const module = { exports: {} };
@@ -216,6 +220,10 @@ export async function runCli({ packageManager }) {
     '../shared/dsh-install-anchor': require('../src/shared/dsh-install-anchor'),
     '../shared/fs-safe': require('../src/shared/fs-safe'),
     '../shared/child-spawn-env': { childSpawnEnv: (config, options) => childSpawnEnv(config, { ...options, baseEnv }) },
+    '../shared/login-shell-environment': {
+      awaitLoginShellEnvironment: async () => baseEnv,
+      getCachedLoginShellEnvironment: () => baseEnv,
+    },
     '../shared/process-tree': require('../src/shared/process-tree'),
   };
   const mod = { exports: {} };

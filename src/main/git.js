@@ -10,6 +10,7 @@ const {
   readWorkingTreeNumstat,
   buildWorkingTree,
 } = require('./git-status-parse');
+const { resolveInsideAuthorizedBase } = require('./workspace-authority');
 const {
   asCwd,
   fail,
@@ -994,7 +995,7 @@ function parsePorcelainZ(stdout) {
 function resolveGitPath(cwd, relativePath) {
   const root = asCwd(cwd);
   if (!root) return { root: null, rel: null };
-  const target = resolveInsideWorkspace(cwd, relativePath);
+  const target = resolveInsideAuthorizedBase(root, relativePath);
   if (!target) return { root, rel: null };
   const rel = path.relative(root, target).replaceAll('\\', '/');
   // `!isPathInside(...)` rather than `rel.startsWith('..')`: a real child named
@@ -1194,7 +1195,7 @@ async function gitCheckLargeFiles(cwd) {
     if (!useRepoPaths && !repoPath.startsWith(`${cwdPrefix}/`)) continue;
     const filePath = useRepoPaths ? repoPath : repoPath.slice(cwdPrefix.length + 1);
     if (!filePath) continue;
-    const target = resolveInsideWorkspace(scanRoot, filePath);
+    const target = resolveInsideAuthorizedBase(scanRoot, filePath);
     if (!target) continue;
     try {
       const stat = fs.lstatSync(target);

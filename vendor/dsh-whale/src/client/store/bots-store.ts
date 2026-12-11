@@ -1,6 +1,6 @@
 // Central reactive store for WhaleIsle Bots UI (built on React useSyncExternalStore).
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   DEFAULT_BOT_SIDEBAR_VIEW,
   normalizeBotChatFolds,
@@ -771,9 +771,77 @@ class BotsStore {
 
 export const botsStore = new BotsStore();
 
-export function useBotsState<T>(selector: (state: BotsState) => T): T {
-  const state = useSyncExternalStore(botsStore.subscribe, botsStore.getState, botsStore.getState);
-  return selector(state);
+export function shallowEqual<T>(a: T, b: T): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) return false;
+  const isArrayA = Array.isArray(a);
+  if (isArrayA !== Array.isArray(b)) return false;
+  if (isArrayA) {
+    const arrA = a as unknown[];
+    const arrB = b as unknown[];
+    if (arrA.length !== arrB.length) return false;
+    for (let i = 0; i < arrA.length; i += 1) {
+      if (!Object.is(arrA[i], arrB[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA);
+  const keysB = Object.keys(objB);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i += 1) {
+    const key = keysA[i];
+    if (!Object.prototype.hasOwnProperty.call(objB, key) || !Object.is(objA[key], objB[key])) return false;
+  }
+  return true;
+}
+
+export function useBotsState<T>(
+  selector: (state: BotsState) => T,
+  isEqual: (a: T, b: T) => boolean = Object.is,
+): T {
+  const cacheRef = useRef<{
+    hasValue: boolean;
+    state: BotsState | undefined;
+    selector: ((state: BotsState) => T) | undefined;
+    isEqual: ((a: T, b: T) => boolean) | undefined;
+    value: T | undefined;
+  }>({
+    hasValue: false,
+    state: undefined,
+    selector: undefined,
+    isEqual: undefined,
+    value: undefined,
+  });
+
+  const getSnapshot = useCallback((): T => {
+    const state = botsStore.getState();
+    const cache = cacheRef.current;
+    if (
+      cache.hasValue
+      && cache.state === state
+      && cache.selector === selector
+      && cache.isEqual === isEqual
+    ) {
+      return cache.value as T;
+    }
+    const nextValue = selector(state);
+    if (cache.hasValue && isEqual(cache.value as T, nextValue)) {
+      cache.state = state;
+      cache.selector = selector;
+      cache.isEqual = isEqual;
+      return cache.value as T;
+    }
+    cache.hasValue = true;
+    cache.state = state;
+    cache.selector = selector;
+    cache.isEqual = isEqual;
+    cache.value = nextValue;
+    return nextValue;
+  }, [selector, isEqual]);
+
+  return useSyncExternalStore(botsStore.subscribe, getSnapshot, getSnapshot);
 }
 
 export function useBotById(botId: string | null | undefined): BotRecord | null {

@@ -184,3 +184,225 @@ test('probeDesktopProcessAsync uses non-blocking execFile and respects sync fall
 
   assert.equal(await detect.probeDesktopProcessAsync({ platform: 'linux' }), false);
 });
+
+test('getInstalledAppInfo prefers installedExeVersion over stale older DisplayVersion and exposes registryKey', () => {
+  const regKey = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui';
+  const info = detect.getInstalledAppInfo({
+    platform: 'win32',
+    isPackaged: true,
+    target: detect.DESKTOP_TARGET,
+    existsSync: () => true,
+    statSync: () => ({ mtimeMs: 1001 }),
+    execFileSync: (command, args) => {
+      if (command === 'reg') {
+        if (args[0] === 'query' && args[1] === regKey) {
+          return [
+            regKey,
+            '    DisplayName    REG_SZ    Wisle',
+            '    DisplayVersion    REG_SZ    1.0.0',
+            '    InstallLocation    REG_SZ    C:\\Apps\\Wisle-StaleReg',
+            '    UninstallString    REG_SZ    "C:\\Apps\\Wisle-StaleReg\\Uninstall Wisle.exe" /currentuser',
+            '',
+          ].join('\r\n');
+        }
+        throw new Error('not found');
+      }
+      if (command === 'powershell') {
+        return '1.1.0.0\r\n';
+      }
+      throw new Error(`unexpected ${command} ${args}`);
+    },
+  });
+  assert.equal(info.registeredInstall, true);
+  assert.equal(info.version, '1.1.0');
+  assert.equal(info.installPath, 'C:\\Apps\\Wisle-StaleReg');
+  assert.equal(info.registryKey, regKey);
+});
+
+test('getInstalledAppInfo falls back to DisplayVersion when executable probe returns empty', () => {
+  const regKey = 'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui';
+  const info = detect.getInstalledAppInfo({
+    platform: 'win32',
+    isPackaged: true,
+    target: detect.DESKTOP_TARGET,
+    existsSync: () => true,
+    statSync: () => ({ mtimeMs: 1002 }),
+    execFileSync: (command, args) => {
+      if (command === 'reg') {
+        if (args[0] === 'query' && args[1] === regKey) {
+          return [
+            regKey,
+            '    DisplayName    REG_SZ    Wisle',
+            '    DisplayVersion    REG_SZ    1.0.0',
+            '    InstallLocation    REG_SZ    C:\\Apps\\Wisle-EmptyExe',
+            '    UninstallString    REG_SZ    "C:\\Apps\\Wisle-EmptyExe\\Uninstall Wisle.exe" /allusers',
+            '',
+          ].join('\r\n');
+        }
+        throw new Error('not found');
+      }
+      if (command === 'powershell') {
+        return '\r\n';
+      }
+      throw new Error(`unexpected ${command} ${args}`);
+    },
+  });
+  assert.equal(info.registeredInstall, true);
+  assert.equal(info.version, '1.0.0');
+  assert.equal(info.registryKey, regKey);
+});
+
+test('exeVersionCache keys by exePath and mtimeMs and normalizes four-part PE versions (prerelease suffix limitation)', () => {
+  let mtimeMs = 2001;
+  let psCalls = 0;
+  let psOutput = '1.2.3.0\r\n';
+  const regBlock = [
+    'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui',
+    '    DisplayName    REG_SZ    Wisle',
+    '    DisplayVersion    REG_SZ    1.2.3-beta.1',
+    '    InstallLocation    REG_SZ    C:\\Apps\\Wisle-CacheTest',
+    '    UninstallString    REG_SZ    "C:\\Apps\\Wisle-CacheTest\\Uninstall Wisle.exe" /currentuser',
+    '',
+  ].join('\r\n');
+  const probe = () => detect.getInstalledAppInfo({
+    platform: 'win32',
+    isPackaged: true,
+    target: detect.DESKTOP_TARGET,
+    existsSync: () => true,
+    statSync: () => ({ mtimeMs }),
+    execFileSync: (command) => {
+      if (command === 'reg') return regBlock;
+      if (command === 'powershell') {
+        psCalls += 1;
+        return psOutput;
+      }
+      throw new Error(`unexpected ${command}`);
+    },
+  });
+
+  // Known limitation: Windows four-part numeric ProductVersion resources
+  // normalize "1.2.3.0" -> "1.2.3", dropping any prerelease suffix carried by
+  // DisplayVersion.
+  assert.equal(probe().version, '1.2.3');
+  assert.equal(psCalls, 1);
+  // Same exePath + mtimeMs must hit exeVersionCache without spawning powershell.
+  assert.equal(probe().version, '1.2.3');
+  assert.equal(psCalls, 1);
+
+  // When a delta replaces the binary (new mtimeMs), the cache re-probes.
+  // Explicit prerelease ProductVersion strings (not four-part numeric) are preserved.
+  mtimeMs = 2002;
+  psOutput = '1.2.4-beta.2\r\n';
+  assert.equal(probe().version, '1.2.4-beta.2');
+  assert.equal(psCalls, 2);
+});
+
+test('updateRegistryDisplayVersion uses native advapi32 RegOpenKeyExW and RegSetValueExW', () => {
+  const calls = [];
+  const fakeApi = {
+    open(hive, subkey, options, samDesired, handleOut) {
+      calls.push({ op: 'open', hive, subkey, options, samDesired });
+      handleOut[0] = 77;
+      return 0;
+    },
+    setValue(hKey, valueName, reserved, type, data, cbData) {
+      calls.push({
+        op: 'setValue',
+        hKey,
+        valueName,
+        reserved,
+        type,
+        value: data.toString('utf16le'),
+        cbData,
+      });
+      return 0;
+    },
+    close(hKey) {
+      calls.push({ op: 'close', hKey });
+      return 0;
+    },
+  };
+  const key = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui';
+  const ok = detect.updateRegistryDisplayVersion(key, '2.0.0', {
+    platform: 'win32',
+    nativeRegistryApi: fakeApi,
+  });
+  assert.equal(ok, true);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].op, 'open');
+  assert.equal(calls[0].hive, -2147483647);
+  assert.equal(calls[0].subkey, 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui');
+  assert.equal(calls[0].samDesired, 0x0002);
+  assert.equal(calls[1].op, 'setValue');
+  assert.equal(calls[1].hKey, 77);
+  assert.equal(calls[1].valueName, 'DisplayVersion');
+  assert.equal(calls[1].type, 1);
+  assert.equal(calls[1].value, '2.0.0\0');
+  assert.equal(calls[1].cbData, Buffer.from('2.0.0\0', 'utf16le').length);
+  assert.deepEqual(calls[2], { op: 'close', hKey: 77 });
+
+  // Access denied (ERROR_ACCESS_DENIED = 5) on HKLM returns false without
+  // calling setValue, close, or reg.exe.
+  let regFallbackCalled = false;
+  const denied = detect.updateRegistryDisplayVersion(
+    'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui',
+    '2.0.0',
+    {
+      platform: 'win32',
+      nativeRegistryApi: {
+        open: () => 5,
+        setValue: () => { assert.fail('must not call setValue when open fails'); },
+        close: () => { assert.fail('must not call close when open fails'); },
+      },
+      execFileSync: () => {
+        regFallbackCalled = true;
+        return '';
+      },
+    },
+  );
+  assert.equal(denied, false);
+  assert.equal(regFallbackCalled, false);
+});
+
+test('updateRegistryDisplayVersion reg.exe fallback updates only existing keys and handles permission errors', () => {
+  const key = 'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ai.deepseek.harness.gui';
+  const commands = [];
+  const ok = detect.updateRegistryDisplayVersion(key, '1.5.0', {
+    platform: 'win32',
+    execFileSync: (cmd, args) => {
+      commands.push([cmd, ...args]);
+      return '';
+    },
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(commands, [
+    ['reg', 'query', key],
+    ['reg', 'add', key, '/v', 'DisplayVersion', '/t', 'REG_SZ', '/d', '1.5.0', '/f'],
+  ]);
+
+  // Missing key: reg query fails so reg add is never invoked (never creates keys).
+  const missingCommands = [];
+  const missing = detect.updateRegistryDisplayVersion(key, '1.5.0', {
+    platform: 'win32',
+    execFileSync: (cmd, args) => {
+      missingCommands.push([cmd, ...args]);
+      if (args[0] === 'query') throw new Error('ERROR: The system was unable to find the specified registry key');
+      return '';
+    },
+  });
+  assert.equal(missing, false);
+  assert.deepEqual(missingCommands, [['reg', 'query', key]]);
+
+  // Permission error on reg add returns false instead of throwing.
+  const denied = detect.updateRegistryDisplayVersion(key, '1.5.0', {
+    platform: 'win32',
+    execFileSync: (_cmd, args) => {
+      if (args[0] === 'add') throw new Error('ERROR: Access is denied.');
+      return '';
+    },
+  });
+  assert.equal(denied, false);
+
+  // Non-Windows platform is a no-op returning false.
+  assert.equal(detect.updateRegistryDisplayVersion(key, '1.5.0', { platform: 'linux' }), false);
+});

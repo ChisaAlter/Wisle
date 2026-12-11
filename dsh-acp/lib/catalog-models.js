@@ -1,15 +1,12 @@
 import {
-  BUILTIN_AGENT_PRESETS,
   isSecretEnvKey,
-  normalizeAgentRecord,
   resolveCommandBinary,
   resolveProfilesBaseDir,
-  saveAgentsConfig,
 } from './presets.js';
 import {
   modelsFromConfigOptions,
   modelOptionMetadata,
-} from './acp-session.js';
+} from './acp-config-options.js';
 import { listStoreIssues } from './store-file.js';
 
 // Secret-shaped env vars: catalog payloads must never broadcast their values to
@@ -83,15 +80,104 @@ export function extractModelsFromProbe(probe) {
   return found;
 }
 
+export function createConnectionRegistry({ liveModelIds, revokeMcpToken } = {}) {
+  const connections = new Map();
+  const pendingTools = new Map();
+
+  function releaseToken(conn) {
+    const token = conn?.mcpToken;
+    if (conn) conn.mcpToken = null;
+    if (token) revokeMcpToken?.(token);
+  }
+
+  function purgeToolsForConn(conn) {
+    if (!conn) return;
+    for (const [id, tracked] of pendingTools) {
+      if (tracked.conn === conn) pendingTools.delete(id);
+    }
+  }
+
+  function purgeToolsForTurn(turn) {
+    if (!turn) return;
+    for (const [id, tracked] of pendingTools) {
+      if (tracked.turn === turn && !tracked.entry?.projected) {
+        pendingTools.delete(id);
+      }
+    }
+  }
+
+  async function closeConnection(key, conn = connections.get(key), onError = null) {
+    if (key !== undefined && connections.get(key) === conn) {
+      connections.delete(key);
+    }
+    if (!conn) return;
+    purgeToolsForConn(conn);
+    releaseToken(conn);
+    await conn.close().catch((err) => {
+      onError?.(err);
+    });
+  }
+
+  async function closeMatching(predicate) {
+    const closing = [];
+    for (const [key, conn] of connections.entries()) {
+      if (predicate(key, conn)) closing.push(closeConnection(key, conn));
+    }
+    await Promise.all(closing);
+  }
+
+  async function closeByAgentId(agentId) {
+    liveModelIds?.delete(agentId);
+    await closeMatching((key) => decodeConnKey(key)[1] === agentId);
+    for (const [id, tracked] of pendingTools) {
+      if (tracked.conn?.agentConfig?.id === agentId) pendingTools.delete(id);
+    }
+  }
+
+  async function closeByHostAgent(agent) {
+    if (!agent?.id) return;
+    await closeMatching((key) => decodeConnKey(key)[0] === agent.id);
+  }
+
+  async function closeAll() {
+    await closeMatching(() => true);
+  }
+
+  function ownForHostAgent(agent) {
+    if (!agent || typeof agent.ctx?.effect !== 'function') return;
+    for (const [key, conn] of connections) {
+      if (decodeConnKey(key)[0] !== agent.id || conn.ownerBound) continue;
+      conn.ownerBound = true;
+      agent.ctx.effect(function* () { yield () => closeConnection(key, conn); });
+    }
+  }
+
+  return {
+    connections,
+    pendingTools,
+    get: (key) => connections.get(key),
+    set: (key, conn) => connections.set(key, conn),
+    entries: () => connections.entries(),
+    values: () => connections.values(),
+    releaseToken,
+    purgeToolsForConn,
+    purgeToolsForTurn,
+    closeConnection,
+    closeByAgentId,
+    closeByHostAgent,
+    closeAll,
+    ownForHostAgent,
+  };
+}
+
 export function createCatalogManager({
   storeFile,
   ownedStoreFiles,
   discoveredModels,
   liveModelIds,
-  sessionConnections,
+  registry,
   authManager,
-  getAgentList,
-  setAgentList,
+  agentStore,
   syncAdapterRoutes,
   appendAcpErrorLog,
 }) {
@@ -106,7 +192,7 @@ export function createCatalogManager({
     const hiddenSet = new Set(Array.isArray(agent?.hiddenModels) ? agent.hiddenModels : []);
     const seen = new Set();
     const all = [];
-    const live = [...sessionConnections.values()].find((connection) => !connection.closed && connection.capabilitiesKnown && connection.agentConfig.id === agent.id);
+    const live = [...registry.values()].find((connection) => !connection.closed && connection.capabilitiesKnown && connection.agentConfig.id === agent.id);
 
     for (const item of [...base, ...extra]) {
       const id = String(item?.id || '').trim();
@@ -156,7 +242,7 @@ export function createCatalogManager({
   }
 
   function listDelegationAgents() {
-    return getAgentList().filter((agent) => agent.enabled && agent.allowAsSubagent === true).map((agent) => ({
+    return agentStore.getAgents().filter((agent) => agent.enabled && agent.allowAsSubagent === true).map((agent) => ({
       id: agent.id,
       name: agent.name,
       provider: agent.providerId,
@@ -166,11 +252,11 @@ export function createCatalogManager({
   }
 
   async function buildCatalog({ refreshAccounts = false } = {}) {
-    const agentList = getAgentList();
+    const agentList = agentStore.getAgents();
     const activeByAgent = new Map();
     const commandsByAgent = new Map();
     const activeSessions = [];
-    for (const [key, conn] of sessionConnections.entries()) {
+    for (const [key, conn] of registry.entries()) {
       if (conn.closed) continue;
       const [sessionId, agentId] = decodeConnKey(key);
       activeByAgent.set(agentId, (activeByAgent.get(agentId) || 0) + 1);
@@ -246,7 +332,7 @@ export function createCatalogManager({
     if (!Array.isArray(found) || found.length === 0) return 0;
     if (JSON.stringify(discoveredModels.get(agentId)) === JSON.stringify(found)) return 0;
     discoveredModels.set(agentId, found);
-    const agentList = getAgentList();
+    const agentList = agentStore.getAgents();
     const agent = agentList.find((a) => a.id === agentId);
     const existing = Array.isArray(agent?.models) ? agent.models : [];
     const known = new Set(existing.map((m) => String(m?.id || '')));
@@ -271,7 +357,7 @@ export function createCatalogManager({
       a.id === agentId ? { ...a, models: [...enriched, ...additions] } : a,
     );
     // Mutate in-memory state only after the write succeeds (AC-030).
-    setAgentList(saveAgentsConfig(nextAgents, storeFile));
+    agentStore.saveAgents(nextAgents);
     syncAdapterRoutes();
     return additions.length;
   }
@@ -281,20 +367,14 @@ export function createCatalogManager({
   // interactive login has completed — otherwise session/new always fails for
   // auth-required agents and discovery can never recover.
   function markAcpAuthed(agentId) {
-    const agentList = getAgentList();
-    const agent = agentList.find((a) => a.id === agentId);
+    const agent = agentStore.getAgentById(agentId);
     if (!agent) return;
     // Persist the runtime's confirmed-auth marker too — account status reads authState,
     // not acpAuthedAt, so without this the UI reports "未登录" forever and
     // re-prompts sign-in after every successful session authenticate.
     void authManager?.markAuthenticated?.(agent).catch((error) => appendAcpErrorLog('authentication/persist', error, { agentId }));
     if (agent.acpAuthedAt) return;
-    const updated = normalizeAgentRecord(
-      { ...agent, acpAuthedAt: Date.now() },
-      BUILTIN_AGENT_PRESETS.find((p) => p.id === agentId) || null,
-    );
-    const nextAgents = agentList.map((a) => (a.id === agentId ? updated : a));
-    setAgentList(saveAgentsConfig(nextAgents, storeFile));
+    agentStore.updateAgent(agentId, { acpAuthedAt: Date.now() });
   }
 
   return {
