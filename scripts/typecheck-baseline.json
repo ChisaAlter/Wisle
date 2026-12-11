@@ -1907,9 +1907,6 @@
       }
     },
     "scripts/check-vendor-provenance.mjs": {
-      "TS2339": {
-        "Property 'only' does not exist on type '{}'.": 1
-      },
       "TS7005": {
         "Variable 'problems' implicitly has an 'any[]' type.": 1
       },
@@ -1919,16 +1916,14 @@
         "Parameter 'base' implicitly has an 'any' type.": 1,
         "Parameter 'commands' implicitly has an 'any' type.": 1,
         "Parameter 'cwd' implicitly has an 'any' type.": 1,
-        "Parameter 'entry' implicitly has an 'any' type.": 2,
         "Parameter 'expected' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 6,
+        "Parameter 'name' implicitly has an 'any' type.": 4,
         "Parameter 'pkgDir' implicitly has an 'any' type.": 4,
         "Parameter 'readmeText' implicitly has an 'any' type.": 1,
         "Parameter 'rel' implicitly has an 'any' type.": 1,
         "Parameter 'relPaths' implicitly has an 'any' type.": 1,
-        "Parameter 's' implicitly has an 'any' type.": 1,
         "Parameter 'spec' implicitly has an 'any' type.": 4,
-        "Parameter 'vendorDir' implicitly has an 'any' type.": 5
+        "Parameter 'vendorDir' implicitly has an 'any' type.": 3
       },
       "TS7023": {
         "'collectFiles' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.": 1
