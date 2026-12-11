@@ -23528,6 +23528,40 @@ function renderSubpageBody(page, bot, memoryTab, onRegisterLeaveGuard) {
       return /* @__PURE__ */ (0, import_jsx_runtime31.jsx)(BotBudgetSubpage, { bot });
   }
 }
+function resolvePasteTargetElement(target) {
+  if (!target || typeof target !== "object") {
+    return null;
+  }
+  if ("tagName" in target && typeof target.tagName === "string") {
+    return target;
+  }
+  if ("parentElement" in target) {
+    const parent = target.parentElement;
+    if (parent && typeof parent === "object" && "tagName" in parent && typeof parent.tagName === "string") {
+      return parent;
+    }
+  }
+  return null;
+}
+function isEditablePasteTarget(target) {
+  const el = resolvePasteTargetElement(target);
+  if (!el) {
+    return false;
+  }
+  const tag = el.tagName.toUpperCase();
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+    return true;
+  }
+  if (el.isContentEditable) {
+    return true;
+  }
+  const editableHost = typeof el.closest === "function" ? el.closest("[contenteditable]") : null;
+  if (editableHost) {
+    const attr = editableHost.getAttribute("contenteditable");
+    return attr !== null && attr.toLowerCase() !== "false";
+  }
+  return false;
+}
 function BotSettingsView({ host, botId: propBotId, onClosePage }) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === "zh-CN";
@@ -23617,52 +23651,45 @@ function BotSettingsView({ host, botId: propBotId, onClosePage }) {
     window.addEventListener("keydown", handleEsc);
     return () => window.removeEventListener("keydown", handleEsc);
   }, [host, navigateWithGuard, onClosePage, subpage]);
-  (0, import_react31.useEffect)(() => {
-    if (!bot) {
-      return void 0;
+  const handlePaste = (0, import_react31.useCallback)((event) => {
+    if (!bot || subpage !== null || event.defaultPrevented || isEditablePasteTarget(event.target)) {
+      return;
     }
-    const handlePaste = (event) => {
-      if (event.defaultPrevented) {
-        return;
+    const items = event.clipboardData?.items;
+    if (!items) {
+      return;
+    }
+    for (const item of Array.from(items)) {
+      if (!item.type.startsWith("image/")) {
+        continue;
       }
-      const items = event.clipboardData?.items;
-      if (!items) {
-        return;
+      const file = item.getAsFile();
+      if (!file) {
+        continue;
       }
-      for (const item of Array.from(items)) {
-        if (!item.type.startsWith("image/")) {
-          continue;
+      event.preventDefault();
+      const snapshot = { avatar: bot.avatar ?? null, avatarColor: bot.avatarColor ?? null };
+      void cropImageFileToPng512(file).then(async (cropped) => {
+        await callBotRpc(RPC_METHODS2.AVATAR_UPLOAD, { botId: bot.id, base64Png: cropped.base64Png });
+        if (!normalizeBotAvatarColor(bot.avatarColor) && cropped.edgeColor === TRANSPARENT_BOT_AVATAR_COLOR) {
+          await botsStore.updateBot(bot.id, { avatarColor: TRANSPARENT_BOT_AVATAR_COLOR });
         }
-        const file = item.getAsFile();
-        if (!file) {
-          continue;
+        invalidateUploadedAvatarCache(bot.id);
+        await botsStore.refresh();
+        setUndoAvatar(snapshot);
+        if (undoTimerRef.current !== null) {
+          window.clearTimeout(undoTimerRef.current);
         }
-        event.preventDefault();
-        const snapshot = { avatar: bot.avatar ?? null, avatarColor: bot.avatarColor ?? null };
-        void cropImageFileToPng512(file).then(async (cropped) => {
-          await callBotRpc(RPC_METHODS2.AVATAR_UPLOAD, { botId: bot.id, base64Png: cropped.base64Png });
-          if (!normalizeBotAvatarColor(bot.avatarColor) && cropped.edgeColor === TRANSPARENT_BOT_AVATAR_COLOR) {
-            await botsStore.updateBot(bot.id, { avatarColor: TRANSPARENT_BOT_AVATAR_COLOR });
-          }
-          invalidateUploadedAvatarCache(bot.id);
-          await botsStore.refresh();
-          setUndoAvatar(snapshot);
-          if (undoTimerRef.current !== null) {
-            window.clearTimeout(undoTimerRef.current);
-          }
-          undoTimerRef.current = window.setTimeout(() => {
-            setUndoAvatar(null);
-            undoTimerRef.current = null;
-          }, 8e3);
-        }).catch((err) => {
-          botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
-        });
-        break;
-      }
-    };
-    window.addEventListener("paste", handlePaste);
-    return () => window.removeEventListener("paste", handlePaste);
-  }, [bot]);
+        undoTimerRef.current = window.setTimeout(() => {
+          setUndoAvatar(null);
+          undoTimerRef.current = null;
+        }, 8e3);
+      }).catch((err) => {
+        botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: "error" });
+      });
+      break;
+    }
+  }, [bot, subpage]);
   if (!bot) {
     return /* @__PURE__ */ (0, import_jsx_runtime31.jsx)("div", { className: host === "page" ? "dsh-bots-settings-page" : "dsh-bots-settings-panel", children: /* @__PURE__ */ (0, import_jsx_runtime31.jsx)("div", { className: "dsh-bots-empty", style: { margin: 20 }, children: zh ? "\u672A\u627E\u5230\u76EE\u6807\u5927\u80A5\u9C7C\u961F\u53CB\u3002" : "Bot not found." }) });
   }
@@ -23989,6 +24016,8 @@ function BotSettingsView({ host, botId: propBotId, onClosePage }) {
         ref: scrollContainerRef,
         className: "dsh-bots-settings-page",
         "data-dsh-bots-settings-host": "page",
+        tabIndex: -1,
+        onPaste: handlePaste,
         children: /* @__PURE__ */ (0, import_jsx_runtime31.jsxs)("div", { className: "dsh-bots-settings-page-inner", children: [
           breadcrumb,
           innerContent
@@ -23996,10 +24025,19 @@ function BotSettingsView({ host, botId: propBotId, onClosePage }) {
       }
     );
   }
-  return /* @__PURE__ */ (0, import_jsx_runtime31.jsxs)("div", { className: "dsh-bots-settings-panel", "data-dsh-bots-settings-host": "panel", children: [
-    breadcrumb,
-    /* @__PURE__ */ (0, import_jsx_runtime31.jsx)("div", { ref: scrollContainerRef, className: "dsh-bots-settings-body", children: innerContent })
-  ] });
+  return /* @__PURE__ */ (0, import_jsx_runtime31.jsxs)(
+    "div",
+    {
+      className: "dsh-bots-settings-panel",
+      "data-dsh-bots-settings-host": "panel",
+      tabIndex: -1,
+      onPaste: handlePaste,
+      children: [
+        breadcrumb,
+        /* @__PURE__ */ (0, import_jsx_runtime31.jsx)("div", { ref: scrollContainerRef, className: "dsh-bots-settings-body", children: innerContent })
+      ]
+    }
+  );
 }
 
 // vendor/dsh-whale/src/client/components/BotRightPanel.tsx
