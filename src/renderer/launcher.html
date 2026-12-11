@@ -99,7 +99,7 @@
                 <span class="badge blue" id="install-progress-kind" hidden>增量包</span>
                 <span class="ph-pct" id="install-progress-pct"></span>
               </div>
-              <div class="bar"><i id="install-progress-bar"></i></div>
+              <div class="bar" role="progressbar" aria-labelledby="install-progress-title" aria-valuemin="0" aria-valuemax="100"><i id="install-progress-bar"></i></div>
               <div class="phases" id="install-progress-phases"></div>
               <p class="progress" id="install-progress"></p>
             </div>
@@ -169,7 +169,7 @@
               <span class="badge blue" id="update-progress-kind" hidden>增量包</span>
               <span class="ph-pct" id="update-progress-pct"></span>
             </div>
-            <div class="bar"><i id="update-progress-bar"></i></div>
+            <div class="bar" role="progressbar" aria-labelledby="update-progress-title" aria-valuemin="0" aria-valuemax="100"><i id="update-progress-bar"></i></div>
             <div class="phases" id="update-progress-phases"></div>
             <p class="progress" id="update-progress"></p>
             <button type="button" class="ghost" id="btn-version-install-cancel" hidden>取消</button>
@@ -271,7 +271,7 @@
                   <span class="switch-title">覆盖已有</span>
                 </span>
                 <span class="switch">
-                  <input type="checkbox" id="import-overwrite" />
+                  <input type="checkbox" id="import-overwrite" role="switch" />
                   <span class="switch-ui" aria-hidden="true"></span>
                 </span>
               </label>
@@ -280,7 +280,7 @@
                   <span class="switch-title">导入附件</span>
                 </span>
                 <span class="switch">
-                  <input type="checkbox" id="import-attachments" />
+                  <input type="checkbox" id="import-attachments" role="switch" />
                   <span class="switch-ui" aria-hidden="true"></span>
                 </span>
               </label>

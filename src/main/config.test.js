@@ -600,6 +600,21 @@ test('the update proxy is stored in canonical form and a stored invalid value fa
   assert.equal(saveConfig({ updateProxy: '' }).updateProxy, '');
 });
 
+test('updateChannel defaults to empty and persists only stable or nightly', () => {
+  const before = loadConfig();
+  try {
+    assert.equal(DEFAULTS.updateChannel, '');
+    assert.equal(saveConfig({ updateChannel: 'nightly' }).updateChannel, 'nightly');
+    assert.equal(loadConfig().updateChannel, 'nightly');
+    assert.equal(saveConfig({ updateChannel: 'stable' }).updateChannel, 'stable');
+    assert.equal(loadConfig().updateChannel, 'stable');
+    assert.equal(saveConfig({ updateChannel: 'beta' }).updateChannel, '');
+    assert.equal(loadConfig().updateChannel, '');
+  } finally {
+    saveConfig({ updateChannel: before.updateChannel });
+  }
+});
+
 test('packaged defaultWorkspace preserves existing WhaleIsle, Whale Isle, and Deepseek-Harness-Desktop folders before creating Wisle', () => {
   const { defaultWorkspace } = require('./config');
   const appMock = require('electron').app;

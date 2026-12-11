@@ -553,7 +553,7 @@ code {
 }
 
 .ghost {
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--dsw-alias-border-control);
   background: transparent;
   color: var(--dsw-alias-label-primary);
 }
