@@ -104,25 +104,24 @@ function installPhaseText(payload) {
 }
 
 const PHASE_STEPS = ['resolve', 'download', 'verify', 'install', 'install-wait'];
-const PHASE_LABELS = {
-  resolve: '解析版本',
-  download: '下载',
-  verify: '校验',
-  install: '安装',
-  'install-wait': '确认结果',
-};
-const PHASE_FILL = {
-  resolve: 8,
-  verify: 72,
-  install: 88,
-  'install-wait': 94,
-  done: 100,
-};
+const PHASE_LABELS = { resolve: '解析版本', download: '下载', verify: '校验', install: '安装', 'install-wait': '确认结果' };
+const PHASE_FILL = { resolve: 8, verify: 72, install: 88, 'install-wait': 94, done: 100 };
 
 function phaseRank(phase) {
   if (phase === 'done') return PHASE_STEPS.length;
   const index = PHASE_STEPS.indexOf(phase);
   return index === -1 ? 0 : index;
+}
+
+/** @param {string} prefix @param {string} phase @param {number | null} percent @param {boolean} unsettled */
+function paintProgressBar(prefix, phase, percent, unsettled) {
+  const bar = $(`${prefix}-bar`);
+  if (!bar) return;
+  const track = bar.parentElement;
+  if (track) track.hidden = unsettled;
+  const fill = percent === null ? (phase === 'download' ? 0 : /** @type {Record<string, number>} */ (PHASE_FILL)[phase] ?? null) : percent;
+  if (fill !== null) { bar.style.transform = `scaleX(${fill / 100})`; track?.setAttribute('aria-valuenow', String(Math.round(fill))); }
+  else track?.removeAttribute('aria-valuenow');
 }
 
 /** @param {HTMLElement} host @param {string} phase @param {boolean} unsettled */
@@ -154,12 +153,7 @@ function paintProgress(prefix, payload) {
   const percent = phase === 'download' && Number.isFinite(payload?.percent) ? Math.max(0, Math.min(100, Number(payload.percent))) : null;
   const pct = $(`${prefix}-pct`);
   if (pct) pct.textContent = percent === null ? '' : `${percent}%`;
-  const bar = $(`${prefix}-bar`);
-  if (bar) {
-    bar.parentElement.hidden = unsettled;
-    const fill = percent === null ? (phase === 'download' ? 0 : PHASE_FILL[phase] ?? null) : percent;
-    if (fill !== null) bar.style.transform = `scaleX(${fill / 100})`;
-  }
+  paintProgressBar(prefix, phase, percent, unsettled);
   const kind = $(`${prefix}-kind`);
   if (kind) kind.hidden = !(payload?.differential || payload?.delta === true || payload?.mode === 'delta');
   const host = $(`${prefix}-phases`);

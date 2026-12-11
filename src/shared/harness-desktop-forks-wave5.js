@@ -751,21 +751,14 @@ const WAVE5_FORK_FILE_MARKERS = [
   { file: 'packages/interaction/user-questions/src/index.ts', includes: ['isOwnerOnlyBlockingIntent'] },
   { file: 'packages/interaction/user-questions/src/projection.ts', includes: ['questionIntentSchema'] },
   { file: 'scripts/build.ts', includes: ['cleanStaleHostBundleChunks'] },
+  // WCAG 2.2 SC 2.5.8 shared target-size tokens and ::before hit-area expansion.
+  { file: 'packages/client/ui-theme/src/styles/base.css', includes: ['--dsw-target-size-min: 24px;', '--dsw-target-size-touch: 44px;'] },
+  { file: 'packages/client/ui-user-terminal/src/client/TerminalWorkspace.module.css', includes: ['.sessionClose::before', 'min-width: var(--dsw-target-size-min);', 'min-height: var(--dsw-target-size-min);'] },
+  { file: 'packages/client/ui-diff/src/client/DiffPanel.module.css', includes: ['min-width: var(--dsw-target-size-min);', 'min-height: var(--dsw-target-size-min);'] },
+  { file: 'packages/client/ui-primitives/src/ReviewDiff.module.css', includes: ['.lineCommentBtn::before', 'min-width: var(--dsw-target-size-min);', 'min-height: var(--dsw-target-size-min);'] },
   // Accessibility live-region and error-identification bindings (WCAG 4.1.3 & 3.3.1).
-  {
-    file: 'packages/client/ui-settings-models/src/client/ProviderEditor.tsx',
-    includes: [
-      'const credentialErrorId = `${props.provider}-credential-error`',
-      'aria-errormessage={hasCredentialError ? credentialErrorId : undefined}',
-      "role={protocolKeyMissing ? undefined : 'alert'}",
-    ],
-  },
-  {
-    file: 'packages/client/ui-primitives/src/ConnectionBanner.tsx',
-    includes: [
-      'return <div className={css.banner} role="status">{label}</div>',
-    ],
-  },
+  { file: 'packages/client/ui-settings-models/src/client/ProviderEditor.tsx', includes: ['const credentialErrorId = `${props.provider}-credential-error`', 'aria-errormessage={hasCredentialError ? credentialErrorId : undefined}', "role={protocolKeyMissing ? undefined : 'alert'}"] },
+  { file: 'packages/client/ui-primitives/src/ConnectionBanner.tsx', includes: ['return <div className={css.banner} role="status">{label}</div>'] },
 ];
 
 /**

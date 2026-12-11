@@ -47,7 +47,7 @@ export const YouTube = define("YouTube", { video: z.string(), title: z.string().
 });
 function FlashcardView(p: any) {
   const [flipped, setFlipped] = useComponentState("flipped", false), streaming = useIsStreaming();
-  return <button type="button" className="whale-flashcard" data-flipped={flipped || undefined} aria-pressed={flipped} aria-label={flipped ? t("back") : t("front")} disabled={streaming} onClick={() => setFlipped(!flipped)}><span className="whale-flashcard-face">{p.render(flipped ? p.back : p.front)}</span><span className="whale-caption">{flipped ? t("showFront") : p.hint ?? t("reveal")}</span></button>;
+  return <button type="button" className="whale-flashcard" data-flipped={flipped || undefined} aria-pressed={flipped} disabled={streaming} onClick={() => setFlipped(!flipped)}><span className="whale-flashcard-face">{p.render(flipped ? p.back : p.front)}</span><span className="whale-caption">{flipped ? t("showFront") : p.hint ?? t("reveal")}</span><span className="whale-sr-only">{flipped ? t("back") : t("front")}</span></button>;
 }
 export const Flashcard = define("Flashcard", { front: content, back: content, hint: z.string().optional() }, "Tap to reveal a flashcard answer; flipped state persists across remounts.", (p, render) => <FlashcardView {...p} render={render} />);
 function CelebrationView({ when }: { when: boolean }) {
