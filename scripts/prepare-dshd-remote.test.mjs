@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
-import { stageAndPromoteRuntime, pruneSqlitePrebuilds } from './prepare-dshd-remote.mjs';
+import { stageAndPromoteRuntime, pruneSqlitePrebuilds, probeElectronWeriftRuntime } from './prepare-dshd-remote.mjs';
 
 test('stageAndPromoteRuntime cleans staging on failure without publishing an unverified runtime', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-dshd-remote-stage-'));
@@ -118,6 +118,24 @@ test('pruneSqlitePrebuilds keeps only the target platform prebuild and strips C+
     assert.throws(
       () => pruneSqlitePrebuilds(sqlitePkg, 'linux-arm64'),
       /better-sqlite3 prebuild is missing for linux-arm64/,
+    );
+  });
+});
+
+test('probeElectronWeriftRuntime fails when pruned werift entry is missing or broken', async () => {
+  await withOwnedTempDir('whale-werift-probe-', async (dir) => {
+    await assert.rejects(
+      () => probeElectronWeriftRuntime(dir),
+      /pruned werift entry is missing/,
+    );
+
+    const brokenEntry = path.join(dir, 'node_modules', 'werift', 'lib', 'index.mjs');
+    fs.mkdirSync(path.dirname(brokenEntry), { recursive: true });
+    fs.writeFileSync(brokenEntry, 'export const RTCPeerConnection = null;\n');
+
+    await assert.rejects(
+      () => probeElectronWeriftRuntime(dir, { timeoutMs: 10_000 }),
+      /Electron werift loopback probe failed/,
     );
   });
 });

@@ -10,9 +10,9 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import { buildSingleHunkPatch, formatDiffLineComment } from './hunk-patch.ts'
 import { NS } from './locales.ts'
 import {
-  buildFileViews, buildVisibleRows, canPatchSingleHunk, COLLAPSE_FILE_THRESHOLD, listNavigableHunks,
-  needsSingleFileFetch, PANEL_RENDER_BUDGET, reconcileDiffCursor, resolveRowFile, stepFileCursor,
-  stepHunkCursor, type DiffCursor, type FileView, type VisibleDiffRow,
+  buildFileViews, buildVisibleRows, canPatchSingleHunk, indexFilesByPath,
+  listNavigableHunks, needsSingleFileFetch, PANEL_RENDER_BUDGET, reconcileDiffCursor, resolveRowFile,
+  shouldCollapseInitialFiles, stepFileCursor, stepHunkCursor, type DiffCursor, type FileView, type VisibleDiffRow,
 } from './panel-model.ts'
 import {
   isStaged, isUnstaged, type DiffBranchRef, type DiffCommandAction, type DiffFile, type DiffShellInjected,
@@ -32,6 +32,65 @@ export interface DiffPanelInjected extends DiffShellInjected {
 }
 
 type PendingFileAction = 'stage' | 'unstage' | 'discard' | 'stage-hunk' | 'unstage-hunk'
+
+const MAX_CACHED_SECTION_FILES = 24
+
+function pruneClosedSectionFiles(
+  previous: Readonly<Record<string, DiffFile>>,
+  openKeys: ReadonlySet<string>,
+): Readonly<Record<string, DiffFile>> {
+  const entries = Object.entries(previous)
+  if (entries.length <= MAX_CACHED_SECTION_FILES) return previous
+  let toDrop = entries.length - MAX_CACHED_SECTION_FILES
+  const next: Record<string, DiffFile> = {}
+  for (const [entryKey, entryFile] of entries) {
+    if (toDrop > 0 && !openKeys.has(entryKey)) {
+      toDrop -= 1
+      continue
+    }
+    next[entryKey] = entryFile
+  }
+  return next
+}
+
+function setBoundedSectionFile(
+  previous: Readonly<Record<string, DiffFile>>,
+  key: string,
+  file: DiffFile,
+  openKeys: ReadonlySet<string>,
+): Readonly<Record<string, DiffFile>> {
+  const filtered = Object.entries(previous).filter(([entryKey]) => entryKey !== key)
+  const capacity = Math.max(0, MAX_CACHED_SECTION_FILES - 1)
+  let toDrop = filtered.length - capacity
+  const next: Record<string, DiffFile> = {}
+  for (const [entryKey, entryFile] of filtered) {
+    if (toDrop > 0 && !openKeys.has(entryKey)) {
+      toDrop -= 1
+      continue
+    }
+    next[entryKey] = entryFile
+  }
+  next[key] = file
+  return next
+}
+
+const singleHunkPatchCache = new WeakMap<DiffFile, WeakMap<object, string | null>>()
+
+function cachedSingleHunkPatch(
+  file: DiffFile,
+  targetHunk: Parameters<typeof buildSingleHunkPatch>[1],
+): string | null {
+  let perFile = singleHunkPatchCache.get(file)
+  if (perFile === undefined) {
+    perFile = new WeakMap<object, string | null>()
+    singleHunkPatchCache.set(file, perFile)
+  }
+  const cached = perFile.get(targetHunk)
+  if (cached !== undefined) return cached
+  const patch = buildSingleHunkPatch(file, targetHunk)
+  perFile.set(targetHunk, patch)
+  return patch
+}
 
 const DIFF_HINT_ITEMS = [
   { keys: 'j / k', labelKey: 'hint.hunk' },
@@ -110,6 +169,17 @@ export function DiffPanel({
     setNotification({ id: ++notificationId.current, text, retry })
   }, [])
   const [openKeys, setOpenKeys] = useState<ReadonlySet<string>>(new Set())
+  const openKeysRef = useRef(openKeys)
+  openKeysRef.current = openKeys
+  const cachedSectionKeysRef = useRef<string[]>([])
+  useEffect(() => {
+    const currentKeys = new Set(Object.keys(sectionFiles))
+    const loadId = activeLoadIdRef.current
+    for (const previousKey of cachedSectionKeysRef.current) {
+      if (!currentKeys.has(previousKey)) attemptedKeysRef.current.delete(`${loadId}:${previousKey}`)
+    }
+    cachedSectionKeysRef.current = [...currentKeys]
+  }, [sectionFiles])
   const [discardPath, setDiscardPath] = useState<string | null>(null)
   const [generation, setGeneration] = useState(0)
   const [split, setSplit] = useState(false)
@@ -182,7 +252,7 @@ export function DiffPanel({
       setFiles(diff.files)
       setTruncated(diff.truncated === true)
       setEntries(porcelainEntries)
-      setOpenKeys(rowCount > COLLAPSE_FILE_THRESHOLD ? new Set() : new Set(initialRows.map(row => row.key)))
+      setOpenKeys(shouldCollapseInitialFiles(rowCount, diff.files) ? new Set() : new Set(initialRows.map(row => row.key)))
       setError(null)
       setNotification(null)
     }).catch(() => {
@@ -198,6 +268,7 @@ export function DiffPanel({
 
   const staged = useMemo(() => entries?.filter(entry => isStaged(entry.xy)) ?? [], [entries])
   const unstaged = useMemo(() => entries?.filter(entry => isUnstaged(entry.xy)) ?? [], [entries])
+  const initialFilesByPath = useMemo(() => indexFilesByPath(files), [files])
   const visibleRows = useMemo(
     () => buildVisibleRows(scope, entries, staged, unstaged, files),
     [scope, entries, staged, unstaged, files],
@@ -211,7 +282,7 @@ export function DiffPanel({
       if (!openKeys.has(row.key)) continue
       const attemptToken = `${loadId}:${row.key}`
       if (attemptedKeysRef.current.has(attemptToken)) continue
-      const initialFile = files.find(file => file.path === row.path)
+      const initialFile = initialFilesByPath.get(row.path)
       if (!needsSingleFileFetch(row, initialFile, truncated, files.length, scope)) continue
       attemptedKeysRef.current.add(attemptToken)
       pendingRows.push(row)
@@ -237,7 +308,7 @@ export function DiffPanel({
           if (!mountedRef.current || activeLoadIdRef.current !== loadId) return
           const matched = result?.files.find(entry => entry.path === row.path)
           if (matched !== undefined) {
-            setSectionFiles(previous => ({ ...previous, [row.key]: matched }))
+            setSectionFiles(previous => setBoundedSectionFile(previous, row.key, matched, openKeysRef.current))
           }
         })
         .catch(() => {
@@ -253,13 +324,22 @@ export function DiffPanel({
           })
         })
     }
-  }, [loading, available, cwd, visibleRows, openKeys, files, truncated, scope, baseRef, gitDiff])
+  }, [loading, available, cwd, visibleRows, openKeys, files, initialFilesByPath, truncated, scope, baseRef, gitDiff])
 
   const toggle = (key: string): void => {
     const next = new Set(openKeys)
-    if (next.has(key)) next.delete(key)
+    const closing = next.has(key)
+    if (closing) next.delete(key)
     else next.add(key)
+    openKeysRef.current = next
     setOpenKeys(next)
+    setSectionFiles((previous) => {
+      if (closing) return pruneClosedSectionFiles(previous, next)
+      const touched = previous[key]
+      if (touched === undefined) return previous
+      const { [key]: _, ...rest } = previous
+      return { ...rest, [key]: touched }
+    })
   }
 
   const runOp = async (
@@ -325,8 +405,8 @@ export function DiffPanel({
   }
 
   const fileViews = useMemo(
-    () => buildFileViews(visibleRows, openKeys, files, sectionFiles),
-    [visibleRows, openKeys, files, sectionFiles],
+    () => buildFileViews(visibleRows, openKeys, files, sectionFiles, initialFilesByPath),
+    [visibleRows, openKeys, files, sectionFiles, initialFilesByPath],
   )
 
   const navigableHunks = useMemo(
@@ -505,7 +585,7 @@ export function DiffPanel({
   }
 
   const hunksFor = (row: VisibleDiffRow): ReactNode => {
-    const file = resolveRowFile(row.key, row.path, files, sectionFiles)
+    const file = resolveRowFile(row.key, row.path, files, sectionFiles, initialFilesByPath)
     if (file === undefined) {
       if (!loadingKeys.has(row.key)) return null
       return (
@@ -540,7 +620,7 @@ export function DiffPanel({
         if (!allowed) return null
         const patchOp = row.section === 'staged' ? gitUnstagePatch : gitStagePatch
         if (patchOp === undefined) return null
-        const patchText = buildSingleHunkPatch(file, file.hunks[index] ?? hunk)
+        const patchText = cachedSingleHunkPatch(file, file.hunks[index] ?? hunk)
         if (patchText === null) return null
         const action = row.section === 'staged' ? 'unstage-hunk' : 'stage-hunk'
         const hunkOpKey = `${row.key}:${index}`
