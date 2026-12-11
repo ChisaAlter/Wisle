@@ -412,6 +412,14 @@ test('createMainWindow, ensureHarnessView, and createLauncherWindow attach nativ
       super();
       this.destroyed = false;
       this.views = [];
+      this.contentView = {
+        children: this.views,
+        addChildView: (view) => { this.views.push(view); },
+        removeChildView: (view) => {
+          const idx = this.views.indexOf(view);
+          if (idx >= 0) this.views.splice(idx, 1);
+        },
+      };
       this.webContents = Object.assign(new EventEmitter(), {
         destroyed: false,
         isDestroyed: () => this.webContents.destroyed,
@@ -423,9 +431,6 @@ test('createMainWindow, ensureHarnessView, and createLauncherWindow attach nativ
     }
     isDestroyed() { return this.destroyed; }
     isMinimized() { return false; }
-    getBrowserViews() { return this.views; }
-    addBrowserView(view) { this.views.push(view); }
-    removeBrowserView(view) { this.views = this.views.filter((v) => v !== view); }
     getContentBounds() { return { x: 0, y: 0, width: 1200, height: 800 }; }
     loadFile() { return Promise.resolve(); }
     show() {}
@@ -433,7 +438,7 @@ test('createMainWindow, ensureHarnessView, and createLauncherWindow attach nativ
     focus() {}
   }
 
-  class FakeBrowserView {
+  class FakeWebContentsView {
     constructor() {
       this.webContents = Object.assign(new EventEmitter(), {
         destroyed: false,
@@ -445,17 +450,17 @@ test('createMainWindow, ensureHarnessView, and createLauncherWindow attach nativ
         insertCSS: () => Promise.resolve('css-key'),
         removeInsertedCSS: () => Promise.resolve(),
         executeJavaScript: () => Promise.resolve({ hasApp: true, error: null }),
+        close() { this.destroyed = true; },
       });
     }
     setBackgroundColor() {}
     setBounds() {}
-    setAutoResize() {}
   }
 
   require.cache[electronPath] = {
     id: electronPath, filename: electronPath, loaded: true,
     exports: {
-      BrowserView: FakeBrowserView,
+      WebContentsView: FakeWebContentsView,
       BrowserWindow: FakeBrowserWindow,
       Menu: {
         buildFromTemplate(template) {
@@ -515,7 +520,7 @@ test('createMainWindow, ensureHarnessView, and createLauncherWindow attach nativ
 
     await winMod.showHarness('http://127.0.0.1:3080/', { activate: false });
     const harnessView = winMod.getHarnessView();
-    assert.ok(harnessView, 'expected Harness BrowserView to be created');
+    assert.ok(harnessView, 'expected Harness WebContentsView to be created');
     assert.equal(harnessView.webContents.listenerCount('context-menu'), 1);
     harnessView.webContents.emit('context-menu', {}, {
       isEditable: false,
