@@ -171,6 +171,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:reload-page', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:live2d-pet-settings', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: objectArg },
   { channel: 'shell:open-dsh-home', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:device-info', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-activity', kind: 'send', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-state', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
   { channel: 'shell:star-prompt-action', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: requiredObject },

@@ -32,6 +32,7 @@ const { IPC_ROLES } = require('../shared/ipc-roles');
 const { assertIpcSender } = require('./ipc-authorization');
 const { registerIpc: registerChannel, ipcFailure } = require('./ipc-register');
 const { registerCloudIpc } = require('./cloud/cloud-ipc');
+const { readDeviceInfo } = require('./device-info');
 
 const HARNESS_ONLY = [IPC_ROLES.HARNESS];
 // Boot page and harness may summon the launcher window; the launcher itself
@@ -110,6 +111,7 @@ function registerIpc({
     return result;
   });
   handle('shell:claim-minimal-suggestion', () => renderMode.claimMinimalSuggestion());
+  handle('shell:device-info', () => readDeviceInfo());
   const authorizeHarness = (event) => assertIpcSender(event, HARNESS_ONLY);
   let pendingWorkspaceDirectoryDialog = null;
   // Launcher orchestration lives in the service; handlers below stay thin

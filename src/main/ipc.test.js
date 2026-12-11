@@ -2935,3 +2935,27 @@ test('shell:git-stage-patch and shell:git-unstage-patch authorize harness, guard
     ipc.restore();
   }
 });
+
+test('shell:device-info authorizes only harness senders, drops extra args via noArgs, and returns formatted device info', async () => {
+  const ipc = loadIpc();
+  try {
+    const info = await ipc.invoke('shell:device-info', harnessEvent());
+    assert.equal(typeof info, 'string');
+    const fields = info.split('; ');
+    assert.ok(fields.includes(`platform=${process.platform}`));
+    assert.ok(fields.includes(`app_arch=${process.arch}`));
+
+    for (const event of [bootEvent(), launcherEvent(), leftoverMarketplaceEvent()]) {
+      await assert.rejects(
+        async () => ipc.invoke('shell:device-info', event),
+        (error) => error?.code === 'ERR_DSH_IPC_SENDER',
+      );
+    }
+
+    const withExtraArg = await ipc.invoke('shell:device-info', harnessEvent(), { platform: 'spoofed' });
+    assert.ok(withExtraArg.split('; ').includes(`platform=${process.platform}`));
+    assert.equal(withExtraArg.includes('spoofed'), false);
+  } finally {
+    ipc.restore();
+  }
+});
