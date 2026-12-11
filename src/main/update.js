@@ -21,8 +21,7 @@ const {
 } = require('./update-checksum');
 const { renameWithRetry } = require('../shared/fs-safe');
 const { setTimeout: delay } = require('node:timers/promises');
-const installDetect = require('../launcher/install-detect');
-const { currentVersion, getInstalledAppInfo } = installDetect;
+const { APP_ID, PRODUCT_NAME, currentVersion, discoverWindowsInstall, getInstalledAppInfo, launchUninstaller, parseRegBlock, uninstallExeCandidates } = require('../launcher/install-detect');
 const { normalizeVersion, compareVersions, normalizeUpdateChannel, packagedChannelFromVersion, pickLatestPublishedRelease } = require('./update-version');
 const RELEASES_LATEST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 const RELEASES_LIST = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=30`;
@@ -1103,7 +1102,7 @@ module.exports = {
   pickChecksumAsset,
   // Install detection moved to src/launcher/install-detect.js; re-exported so
   // existing consumers (index.js, ipc.js, tests) keep one import surface.
-  ...installDetect,
+  APP_ID, PRODUCT_NAME, currentVersion, discoverWindowsInstall, getInstalledAppInfo, launchUninstaller, parseRegBlock, uninstallExeCandidates,
 };
 
 setChecksumHeadersProvider(downloadHeaders);

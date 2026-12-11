@@ -8,9 +8,9 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const kit = require('./launcher-test-kit.cjs');
+const { loadLauncherPage } = require('./launcher-test-kit.cjs');
 
-const { context, document: doc, evalIn } = kit.loadLauncherPage({ api: {} });
+const { context, document: doc, evalIn } = loadLauncherPage({ api: {} });
 const renderReleases = context.renderReleases;
 const el = (id) => doc.getElementById(id);
 
