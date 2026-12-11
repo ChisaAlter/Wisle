@@ -799,6 +799,9 @@ function createLauncherWindow() {
   if (launcherWindow && !launcherWindow.isDestroyed()) {
     return launcherWindow;
   }
+  if (typeof app !== 'undefined' && app && typeof app.isReady === 'function' && !app.isReady()) {
+    throw new Error('createLauncherWindow() cannot be called before Electron app is ready');
+  }
   const minimalMode = typeof getMinimalMode === 'function' && Boolean(getMinimalMode());
   launcherWindow = new BrowserWindow({
     ...shellWindowChrome({
