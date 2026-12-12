@@ -730,7 +730,7 @@ const WAVE5_FORK_FILE_MARKERS = [
   { file: 'packages/bundle/web-app/presets/ptc.patch.yml', includes: ['interrupt: true'], excludes: ['deferLoading: true'] },
   { file: 'packages/bundle/web-app/presets/cordis.patch.yml', includes: ['interrupt: true'] },
   { file: 'apps/cli/tests/web-agent-presets.e2e.ts', includes: ['enables interruption by default in %s', 'disables interruption through a complete %s declaration override'] },
-  { file: 'scripts/build-stage-credentials.mjs', includes: ['CLIENT_TSBUILDINFO_ARTIFACT', 'CLIENT_PACKAGE_DECLARATION_ARTIFACT'] },
+  { file: 'scripts/build-stage-credentials.mjs', includes: ['CLIENT_TSBUILDINFO_ARTIFACT', 'CLIENT_PACKAGE_DECLARATION_ARTIFACT', 'HOST_TYPERT_ARTIFACT', 'HOST_TSBUILDINFO_ARTIFACT', 'isClientPhaseTsdownConfig'] },
   { file: 'packages/subagent/subagent/src/types.ts', includes: ['SubagentParkedEventData', 'SubagentWorktreeBaseMode', 'SubagentWorktreeSeedEventData', "'subagent/worktree-seed'"] },
   { file: 'packages/subagent/subagent/src/error.ts', includes: ['WORKTREE_DIRTY_TOO_LARGE'] },
   { file: 'packages/subagent/subagent/src/child-agent.ts', includes: ['WORKING_TREE_SEED_CONTEXT'] },
@@ -746,7 +746,7 @@ const WAVE5_FORK_FILE_MARKERS = [
   { file: 'packages/mcp/mcp-client/src/tools.ts', includes: ['countInlineMcpTools(ctx, opts.serverName)', 'globalInlineCap', 'stickyInlineRefresh'] },
   { file: 'packages/interaction/user-questions/src/index.ts', includes: ['isOwnerOnlyBlockingIntent'] },
   { file: 'packages/interaction/user-questions/src/projection.ts', includes: ['questionIntentSchema'] },
-  { file: 'scripts/build.ts', includes: ['cleanStaleHostBundleChunks'] },
+  { file: 'scripts/build.ts', includes: ['cleanStaleHostBundleChunks', "'host-typert': 'host'"] },
   // Unified shared focus-ring tokens and :focus-visible styling in upstream-owned desktop welcome and onboarding CSS.
   { file: 'apps/desktop/renderer/welcome.css', includes: ['--dsw-focus-ring-width: 2px;', '--dsw-focus-ring-color:', '.key-field input:focus-visible', '.actions button:focus-visible'] },
   { file: 'packages/client/ui-settings-models/src/client/OnboardingModal.module.css', includes: ['.title:focus:not(:focus-visible)', '.title:focus-visible'] },

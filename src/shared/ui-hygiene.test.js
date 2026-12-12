@@ -10,7 +10,6 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const TOKEN_SOURCE_FILES = [
   'src/shared/dsh-webui-tokens.css',
   'mobile/web/tokens.css',
-  'src/renderer/assets/window-material.css',
   'vendor/deepseek-harness/packages/client/ui-theme/src/client/index.ts',
 ];
 
@@ -242,7 +241,6 @@ test('standalone shell token stylesheets define shared --dsw-focus-ring-* tokens
 test('standalone shells, Whale Bots, and OnboardingModal contain no bare outline: none/0 suppressions', () => {
   const focusTargets = [
     'src/renderer/approval-popup.css',
-    'src/renderer/welcome-layout.css',
     'src/renderer/update-dialog.css',
     'mobile/web/app.css',
     'vendor/dsh-whale/src/client/styles/bots.css',

@@ -4,7 +4,7 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { getDesktopDshHome } = require('../shared/dsh-home');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
-const { resolveDshInstallAnchor, resolveDshInstallAnchors } = require('../shared/dsh-install-anchor');
+const { resolveDshInstallAnchors } = require('../shared/dsh-install-anchor');
 
 const PROFILE = 'web';
 const DROPPED = [
@@ -113,15 +113,6 @@ function webProfileDir() {
   return path.join(dshHome(), 'profiles', PROFILE);
 }
 
-function defaultInstallAnchor() {
-  try {
-    const { harnessRoot } = require('./paths');
-    return resolveDshInstallAnchor(harnessRoot()) || '';
-  } catch {
-    return '';
-  }
-}
-
 /** @returns {string[]} */
 function defaultInstallAnchors() {
   try {
@@ -195,30 +186,6 @@ function patchPath() {
 function writeAtomic(file, contents) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   atomicWriteFileSync(file, contents, { encoding: 'utf8' });
-}
-
-function replaceManagedBlock(text, begin, end, block) {
-  const start = text.indexOf(begin);
-  const stop = text.indexOf(end);
-  if (start !== -1 && stop !== -1 && stop > start) {
-    return `${text.slice(0, start)}${block}${text.slice(stop + end.length).replace(/^\r?\n/, '')}`;
-  }
-  // The shipped profile template is comments plus a lone `[]`. Appending a
-  // second document after that array is invalid YAML and loadProfile fails.
-  const withoutEmpty = text.replace(/(^|\r?\n)\[\s*\][ \t]*(\r?\n)*$/, '$1');
-  const prefix = withoutEmpty.trimEnd();
-  return prefix ? `${prefix}\n\n${block}` : block;
-}
-
-function upsertManagedBlock(file, begin, end, body) {
-  const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
-  const block = `${begin}\n${body.trimEnd()}\n${end}\n`;
-  const next = replaceManagedBlock(existing, begin, end, block);
-  if (next === existing) {
-    return false;
-  }
-  writeAtomic(file, next);
-  return true;
 }
 
 function stripNamedBlock(text, begin, end) {
@@ -542,6 +509,36 @@ function setBundleEnabled(name, enabled, options = {}) {
   return { ok: true, changed, bundles };
 }
 
+/** @type {Map<string, Promise<void>>} */
+const userPatchLocks = new Map();
+
+/**
+ * Serialize async read-modify-write migrations targeting `<profileDir>/cordis.patch.yml`
+ * so parallel built-in preparation steps cannot race or overwrite user edits.
+ * @template T
+ * @param {string} profileDir
+ * @param {() => Promise<T> | T} task
+ * @returns {Promise<T>}
+ */
+async function withUserPatchLock(profileDir, task) {
+  const resolved = path.resolve(profileDir, 'cordis.patch.yml');
+  const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  const previous = userPatchLocks.get(key) || Promise.resolve();
+  /** @type {() => void} */
+  let release = () => {};
+  /** @type {Promise<void>} */
+  const gate = new Promise((resolve) => { release = () => resolve(); });
+  const tail = previous.then(() => gate);
+  userPatchLocks.set(key, tail);
+  await previous;
+  try {
+    return await task();
+  } finally {
+    release();
+    if (userPatchLocks.get(key) === tail) userPatchLocks.delete(key);
+  }
+}
+
 module.exports = {
   PROFILE,
   DROPPED,
@@ -556,6 +553,7 @@ module.exports = {
   setBundleEnabled,
   ensureDesktopInstallPlugin,
   stripBlockFromFile,
+  withUserPatchLock,
   DESKTOP_INSTALL_BEGIN,
   DESKTOP_INSTALL_END,
   LEGACY_DESKTOP_INSTALL_BEGIN,

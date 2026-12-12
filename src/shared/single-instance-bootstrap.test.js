@@ -248,6 +248,7 @@ test('registerEvents receives gated showForeground and deep-link callbacks for o
   const deepLinks = createDeepLinkCoordinator({ isLauncherPackage: () => false });
   let shown = 0;
 
+  const deepLinkResults = [];
   bootstrapSingleInstance({
     app,
     processObj: { argv: ['Wisle.exe'], execPath: 'Wisle.exe', defaultApp: false },
@@ -261,14 +262,16 @@ test('registerEvents receives gated showForeground and deep-link callbacks for o
       });
       injectedApp.on('open-url', (event, rawUrl) => {
         event.preventDefault();
-        onDeepLinkUrl(rawUrl);
+        deepLinkResults.push(onDeepLinkUrl(rawUrl));
       });
     },
   });
 
   let prevented = false;
   app.emit('open-url', { preventDefault: () => { prevented = true; } }, 'wisle://cloud/callback?code=mac');
+  app.emit('open-url', { preventDefault: () => {} }, 'dsh://other');
   assert.equal(prevented, true);
+  assert.deepEqual(deepLinkResults, [true, false]);
   assert.equal(deepLinks.pendingCount(), 1);
 
   app.emit('second-instance', {}, ['Wisle.exe', 'wisle://cloud/callback?code=win']);

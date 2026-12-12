@@ -40,15 +40,20 @@ import {
   type TextMatchRange,
 } from './codeEditorHelpers.ts'
 import { resolveCenteredFileLineScrollTop } from './fileLineReveal.ts'
+import { LineHeightIndex } from './lineHeightIndex.ts'
 import { NS } from './locales.ts'
 import css from './CodeEditorSurface.module.css'
 
 const MAX_RENDERED_FIND_MARKS = 10_000
 /** Debounce window before re-tokenizing syntax highlighting after edits. */
 export const HIGHLIGHT_DEBOUNCE_MS = 150
+const VIRTUALIZE_MIN_LINES = 100
 const WRAP_OVERSCAN_PX = 200
 const WRAP_HEAD_FALLBACK_LINES = 50
 const WRAP_MAX_OFFSCREEN_DIRTY_LINES = 32
+const WRAP_TARGET_WINDOW_RADIUS = 32
+/** Hard cap on synchronous off-screen `.wrapMeasure` DOM probes per measurement pass. */
+export const WRAP_MAX_SYNC_PROBES = 256
 const DEFAULT_WRAP_LINE_HEIGHT_PX = 20
 
 interface HighlightCacheEntry {
@@ -96,32 +101,22 @@ function reuseUnchangedLineSpans(
   return partial
 }
 
-function findVisibleWrapRange(
-  lineCount: number,
-  cachedHeights: readonly (number | undefined)[],
-  scrollTop: number,
-  clientHeight: number,
-  defaultLineHeight: number,
-): readonly [number, number] {
-  if (lineCount === 0) return [0, -1]
-  if (clientHeight <= 0) {
-    return [0, Math.min(lineCount - 1, WRAP_HEAD_FALLBACK_LINES - 1)]
+function findFirstMatchIndexAtOrAfter(
+  matches: readonly TextMatchRange[],
+  offset: number,
+): number {
+  let low = 0
+  let high = matches.length
+  while (low < high) {
+    const mid = (low + high) >> 1
+    const match = matches[mid]
+    if (match !== undefined && match.end <= offset) {
+      low = mid + 1
+    } else {
+      high = mid
+    }
   }
-  const visibleTop = Math.max(0, scrollTop - WRAP_OVERSCAN_PX)
-  const visibleBottom = scrollTop + clientHeight + WRAP_OVERSCAN_PX
-  let y = 0
-  let first = -1
-  let last = -1
-  for (let index = 0; index < lineCount; index += 1) {
-    const height = cachedHeights[index] ?? defaultLineHeight
-    const nextY = y + height
-    if (nextY >= visibleTop && first === -1) first = index
-    if (y <= visibleBottom) last = index
-    if (y > visibleBottom) break
-    y = nextY
-  }
-  if (first === -1) return [0, -1]
-  return [first, Math.max(first, last)]
+  return low
 }
 
 /** Imperative controls exposed by {@link CodeEditorSurface} for host shortcuts and reveal sync. */
@@ -187,8 +182,8 @@ function isReplaceShortcut(event: KeyboardEvent<HTMLElement>): boolean {
 
 /**
  * Code editor surface backed by a real controlled `<textarea>` with a scroll-synced
- * line gutter, tiered async Shiki syntax highlighting overlay, indentation ergonomics,
- * and an accessible in-file `Ctrl/Cmd+F` find bar.
+ * virtualized line gutter, tiered async Shiki syntax highlighting overlay,
+ * indentation ergonomics, and an accessible in-file `Ctrl/Cmd+F` find bar.
  * @param props - editor state, path, wrap flag, locale, and callbacks.
  * @returns the composed editor surface element.
  */
@@ -208,14 +203,21 @@ export function CodeEditorSurface({
   const localTextareaRef = useRef<HTMLTextAreaElement | null>(null)
   const gutterRef = useRef<HTMLDivElement | null>(null)
   const highlightRef = useRef<HTMLPreElement | null>(null)
+  const wrapMeasureRef = useRef<HTMLDivElement | null>(null)
+  const gutterTopSpacerRef = useRef<HTMLDivElement | null>(null)
+  const gutterBottomSpacerRef = useRef<HTMLDivElement | null>(null)
+  const highlightTopSpacerRef = useRef<HTMLDivElement | null>(null)
+  const highlightBottomSpacerRef = useRef<HTMLDivElement | null>(null)
   const findInputRef = useRef<HTMLInputElement | null>(null)
   const replaceInputRef = useRef<HTMLInputElement | null>(null)
   const gutterLineRefs = useRef<(HTMLDivElement | null)[]>([])
   const highlightLineRefs = useRef<(HTMLDivElement | null)[]>([])
   const pendingSelectionRef = useRef<PendingSelection | null>(null)
+  const pendingRevealFirstMatchRef = useRef(false)
+  const activeLineRef = useRef(1)
   const prevLinesRef = useRef<readonly string[]>([])
   const cachedWrapHeightsRef = useRef<(number | undefined)[]>([])
-  const appliedGutterHeightsRef = useRef<string[]>([])
+  const lineHeightIndexRef = useRef(new LineHeightIndex(0, DEFAULT_WRAP_LINE_HEIGHT_PX))
   const wrapDirtyAllRef = useRef(true)
   const lastWrapWidthRef = useRef(-1)
   const lastWordWrapRef = useRef(wordWrap)
@@ -238,7 +240,6 @@ export function CodeEditorSurface({
     }
   }, [textareaRef])
 
-  const [activeLine, setActiveLine] = useState(1)
   const [findOpen, setFindOpen] = useState(false)
   const [replaceOpen, setReplaceOpen] = useState(false)
   const [findFocusNonce, setFindFocusNonce] = useState(0)
@@ -249,8 +250,75 @@ export function CodeEditorSurface({
   const [activeMatchIndex, setActiveMatchIndex] = useState(0)
 
   const lines = useMemo(() => value.split('\n'), [value])
+  const lineStartOffsets = useMemo(() => {
+    const offsets = new Uint32Array(lines.length)
+    let offset = 0
+    for (let index = 0; index < lines.length; index += 1) {
+      offsets[index] = offset
+      offset += (lines[index]?.length ?? 0) + 1
+    }
+    return offsets
+  }, [lines])
+
   gutterLineRefs.current.length = lines.length
   highlightLineRefs.current.length = lines.length
+
+  const isVirtualized = lines.length > VIRTUALIZE_MIN_LINES
+  const [visibleRange, setVisibleRange] = useState<readonly [number, number]>(() => [
+    0,
+    Math.min(Math.max(0, lines.length - 1), WRAP_HEAD_FALLBACK_LINES - 1),
+  ])
+  const visibleRangeRef = useRef<readonly [number, number]>(visibleRange)
+  visibleRangeRef.current = visibleRange
+
+  const updateVisibleRange = useCallback((nextStart: number, nextEnd: number): void => {
+    const current = visibleRangeRef.current
+    if (current[0] === nextStart && current[1] === nextEnd) return
+    const next: readonly [number, number] = [nextStart, nextEnd]
+    visibleRangeRef.current = next
+    setVisibleRange(next)
+  }, [])
+
+  const applyActiveGutterLine = useCallback((nextLine: number): void => {
+    const clamped = Math.min(Math.max(1, nextLine), Math.max(1, lines.length))
+    const prev = activeLineRef.current
+    activeLineRef.current = clamped
+    const activeClass = css.gutterLineActive
+    if (prev !== clamped) {
+      const prevEl = gutterLineRefs.current[prev - 1]
+      if (prevEl !== undefined && prevEl !== null) {
+        if (activeClass !== undefined) prevEl.classList.remove(activeClass)
+        prevEl.removeAttribute('data-active')
+      }
+    }
+    const nextEl = gutterLineRefs.current[clamped - 1]
+    if (nextEl !== undefined && nextEl !== null) {
+      if (activeClass !== undefined) nextEl.classList.add(activeClass)
+      nextEl.setAttribute('data-active', 'true')
+    }
+  }, [lines.length])
+
+  const syncSpacerHeights = useCallback((start: number, end: number): void => {
+    const index = lineHeightIndexRef.current
+    const topPx = isVirtualized && start > 0 ? index.getOffset(start) : 0
+    const bottomPx = isVirtualized && end >= 0 && end < lines.length - 1
+      ? Math.max(0, index.getTotalHeight() - index.getOffset(end + 1))
+      : 0
+    const topStyle = `${topPx}px`
+    const bottomStyle = `${bottomPx}px`
+    if (gutterTopSpacerRef.current !== null && gutterTopSpacerRef.current.style.height !== topStyle) {
+      gutterTopSpacerRef.current.style.height = topStyle
+    }
+    if (gutterBottomSpacerRef.current !== null && gutterBottomSpacerRef.current.style.height !== bottomStyle) {
+      gutterBottomSpacerRef.current.style.height = bottomStyle
+    }
+    if (highlightTopSpacerRef.current !== null && highlightTopSpacerRef.current.style.height !== topStyle) {
+      highlightTopSpacerRef.current.style.height = topStyle
+    }
+    if (highlightBottomSpacerRef.current !== null && highlightBottomSpacerRef.current.style.height !== bottomStyle) {
+      highlightBottomSpacerRef.current.style.height = bottomStyle
+    }
+  }, [isVirtualized, lines.length])
 
   const language = useMemo(() => languageForPath(relativePath), [relativePath])
   const highlight = useCodeHighlighter(language)
@@ -345,7 +413,7 @@ export function CodeEditorSurface({
     ? 0
     : Math.min(activeMatchIndex, matches.length - 1)
 
-  const measureWrapLines = useCallback((includeDirty: boolean): void => {
+  const measureWrapLines = useCallback((includeDirty: boolean, targetMaxIndex?: number): void => {
     const textarea = localTextareaRef.current
     const gutterNodes = gutterLineRefs.current
     const highlightNodes = highlightLineRefs.current
@@ -353,26 +421,53 @@ export function CodeEditorSurface({
 
     const lineCount = lines.length
     const cached = cachedWrapHeightsRef.current
-    const applied = appliedGutterHeightsRef.current
+    const index = lineHeightIndexRef.current
     cached.length = lineCount
-    applied.length = lineCount
 
     const parsedLineHeight = Number.parseFloat(window.getComputedStyle(textarea).lineHeight)
     const defaultLineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0
       ? parsedLineHeight
       : DEFAULT_WRAP_LINE_HEIGHT_PX
 
-    const [visStart, visEnd] = findVisibleWrapRange(
-      lineCount,
-      cached,
+    if (index.getCount() !== lineCount || index.getDefaultHeight() !== defaultLineHeight) {
+      index.reset(lineCount, defaultLineHeight, cached)
+    }
+
+    const [visStart, visEnd] = index.findVisibleRange(
       textarea.scrollTop,
       textarea.clientHeight,
-      defaultLineHeight,
+      WRAP_OVERSCAN_PX,
+      WRAP_HEAD_FALLBACK_LINES,
     )
 
-    const toMeasure: number[] = []
-    for (let index = visStart; index <= visEnd; index += 1) {
-      if (cached[index] === undefined) toMeasure.push(index)
+    const seen = new Set<number>()
+    const mountedIndices: number[] = []
+    const unmountedIndices: number[] = []
+    const enqueueMeasure = (idx: number): boolean => {
+      if (idx < 0 || idx >= lineCount || cached[idx] !== undefined || seen.has(idx)) return true
+      const lineNode = highlightNodes[idx]
+      if (lineNode !== undefined && lineNode !== null) {
+        seen.add(idx)
+        mountedIndices.push(idx)
+        return true
+      }
+      if (unmountedIndices.length >= WRAP_MAX_SYNC_PROBES) return false
+      seen.add(idx)
+      unmountedIndices.push(idx)
+      return true
+    }
+
+    for (let idx = visStart; idx <= visEnd; idx += 1) {
+      if (!enqueueMeasure(idx)) break
+    }
+
+    if (targetMaxIndex !== undefined && targetMaxIndex >= 0 && targetMaxIndex < lineCount) {
+      enqueueMeasure(targetMaxIndex)
+      const targetStart = Math.max(0, targetMaxIndex - WRAP_TARGET_WINDOW_RADIUS)
+      const targetEnd = Math.min(lineCount - 1, targetMaxIndex + WRAP_TARGET_WINDOW_RADIUS)
+      for (let idx = targetStart; idx <= targetEnd; idx += 1) {
+        if (!enqueueMeasure(idx)) break
+      }
     }
 
     if (includeDirty) {
@@ -380,39 +475,115 @@ export function CodeEditorSurface({
       if (dirty !== null) {
         const dirtySpan = dirty.end - dirty.start
         if (dirtySpan > 0 && dirtySpan <= WRAP_MAX_OFFSCREEN_DIRTY_LINES) {
-          for (let index = dirty.start; index < dirty.end; index += 1) {
-            if (index < visStart || index > visEnd) {
-              if (cached[index] === undefined) toMeasure.push(index)
-            }
+          for (let idx = dirty.start; idx < dirty.end; idx += 1) {
+            if (!enqueueMeasure(idx)) break
           }
         }
         dirtyWrapRangeRef.current = null
       }
     }
 
-    if (toMeasure.length > 0) {
-      const measured: number[] = []
-      for (const index of toMeasure) {
-        const lineNode = highlightNodes[index]
-        measured.push(lineNode === undefined || lineNode === null ? 0 : lineNode.getBoundingClientRect().height)
+    // Only backfill all skipped lines `0..skippedMax` when the unmeasured prefix
+    // fits within the remaining synchronous probe budget; for far jumps in large
+    // files, keep estimated heights on skipped lines and measure progressively.
+    const skippedMax = Math.min(
+      lineCount - 1,
+      Math.max(visStart - 1, targetMaxIndex ?? -1),
+    )
+    const remainingBudget = WRAP_MAX_SYNC_PROBES - unmountedIndices.length
+    if (skippedMax >= 0 && remainingBudget > 0) {
+      const skippedMounted: number[] = []
+      const skippedUnmounted: number[] = []
+      let fitsBudget = true
+      for (let idx = 0; idx <= skippedMax; idx += 1) {
+        if (cached[idx] !== undefined || seen.has(idx)) continue
+        const lineNode = highlightNodes[idx]
+        if (lineNode !== undefined && lineNode !== null) {
+          skippedMounted.push(idx)
+        } else {
+          if (skippedUnmounted.length >= remainingBudget) {
+            fitsBudget = false
+            break
+          }
+          skippedUnmounted.push(idx)
+        }
       }
-      for (let i = 0; i < toMeasure.length; i += 1) {
-        const index = toMeasure[i]!
-        cached[index] = measured[i]
+      if (fitsBudget) {
+        for (const idx of skippedMounted) enqueueMeasure(idx)
+        for (const idx of skippedUnmounted) enqueueMeasure(idx)
       }
     }
 
-    for (let index = 0; index < gutterNodes.length; index += 1) {
-      const node = gutterNodes[index]
-      if (node === undefined || node === null) continue
-      const height = cached[index]
-      const target = height !== undefined && height > 0 ? `${height}px` : ''
-      if (applied[index] !== target) {
-        applied[index] = target
-        if (node.style.height !== target) node.style.height = target
+    let heightsChanged = false
+    const measuredCount = mountedIndices.length + unmountedIndices.length
+    if (measuredCount > 0) {
+      const measuredValues = new Map<number, number>()
+      for (const idx of mountedIndices) {
+        const lineNode = highlightNodes[idx]
+        measuredValues.set(idx, lineNode === undefined || lineNode === null ? 0 : lineNode.getBoundingClientRect().height)
+      }
+
+      if (unmountedIndices.length > 0) {
+        const mirror = wrapMeasureRef.current
+        if (mirror !== null) {
+          const fragment = document.createDocumentFragment()
+          const probes: { readonly idx: number; readonly el: HTMLDivElement }[] = []
+          for (const idx of unmountedIndices) {
+            const probe = document.createElement('div')
+            probe.className = css.highlightLine ?? ''
+            probe.setAttribute('data-code-line', String(idx + 1))
+            probe.textContent = lines[idx] ?? ''
+            fragment.appendChild(probe)
+            probes.push({ idx, el: probe })
+          }
+          mirror.textContent = ''
+          mirror.appendChild(fragment)
+          for (const probe of probes) {
+            measuredValues.set(probe.idx, probe.el.getBoundingClientRect().height)
+          }
+          mirror.textContent = ''
+        } else {
+          for (const idx of unmountedIndices) {
+            measuredValues.set(idx, defaultLineHeight)
+          }
+        }
+      }
+
+      for (const [idx, measured] of measuredValues) {
+        cached[idx] = measured
+        if (index.setHeight(idx, measured)) {
+          heightsChanged = true
+        }
       }
     }
-  }, [lines.length, wordWrap])
+
+    const [nextStart, nextEnd] = index.findVisibleRange(
+      textarea.scrollTop,
+      textarea.clientHeight,
+      WRAP_OVERSCAN_PX,
+      WRAP_HEAD_FALLBACK_LINES,
+    )
+    if (isVirtualized) {
+      updateVisibleRange(nextStart, nextEnd)
+    }
+
+    const loopStart = isVirtualized ? Math.min(visStart, nextStart) : 0
+    const loopEnd = isVirtualized ? Math.max(visEnd, nextEnd) : lineCount - 1
+    for (let idx = loopStart; idx <= loopEnd; idx += 1) {
+      const node = gutterNodes[idx]
+      if (node === undefined || node === null) continue
+      const height = cached[idx]
+      const target = height !== undefined && height > 0 ? `${height}px` : ''
+      if (node.style.height !== target) node.style.height = target
+    }
+
+    syncSpacerHeights(nextStart, nextEnd)
+
+    if (heightsChanged || measuredCount > 0) {
+      if (gutterRef.current !== null) gutterRef.current.scrollTop = textarea.scrollTop
+      if (highlightRef.current !== null) highlightRef.current.scrollTop = textarea.scrollTop
+    }
+  }, [isVirtualized, lines, syncSpacerHeights, updateVisibleRange, wordWrap])
 
   const syncGeometry = useCallback((widthChanged = false): void => {
     const textarea = localTextareaRef.current
@@ -426,24 +597,40 @@ export function CodeEditorSurface({
 
     highlightEl.style.width = clientWidth > 0 ? `${clientWidth}px` : ''
     highlightEl.style.height = clientHeight > 0 ? `${clientHeight}px` : ''
+    if (wrapMeasureRef.current !== null) {
+      wrapMeasureRef.current.style.width = clientWidth > 0 ? `${clientWidth}px` : ''
+    }
     gutterEl.style.paddingBottom = scrollbarHeight > 0 ? `${12 + scrollbarHeight}px` : ''
+
+    const parsedLineHeight = Number.parseFloat(window.getComputedStyle(textarea).lineHeight)
+    const defaultLineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0
+      ? parsedLineHeight
+      : DEFAULT_WRAP_LINE_HEIGHT_PX
 
     const gutterNodes = gutterLineRefs.current
     if (!wordWrap) {
-      const applied = appliedGutterHeightsRef.current
-      for (let index = 0; index < applied.length; index += 1) {
-        if (applied[index] === '' || applied[index] === undefined) continue
-        const node = gutterNodes[index]
+      for (let idx = 0; idx < gutterNodes.length; idx += 1) {
+        const node = gutterNodes[idx]
         if (node !== undefined && node !== null && node.style.height !== '') {
           node.style.height = ''
         }
       }
-      appliedGutterHeightsRef.current = []
       cachedWrapHeightsRef.current = []
+      lineHeightIndexRef.current.reset(lines.length, defaultLineHeight)
       prevLinesRef.current = lines
       wrapDirtyAllRef.current = true
       lastWordWrapRef.current = false
       dirtyWrapRangeRef.current = null
+      if (isVirtualized) {
+        const [nextStart, nextEnd] = lineHeightIndexRef.current.findVisibleRange(
+          textarea.scrollTop,
+          clientHeight,
+          WRAP_OVERSCAN_PX,
+          WRAP_HEAD_FALLBACK_LINES,
+        )
+        updateVisibleRange(nextStart, nextEnd)
+        syncSpacerHeights(nextStart, nextEnd)
+      }
       return
     }
 
@@ -463,11 +650,11 @@ export function CodeEditorSurface({
       const { prefix, suffix } = commonLineWindow(prevLines, lines)
       const prevHeights = cachedWrapHeightsRef.current
       const nextHeights = new Array<number | undefined>(lines.length)
-      for (let index = 0; index < prefix; index += 1) {
-        nextHeights[index] = prevHeights[index]
+      for (let idx = 0; idx < prefix; idx += 1) {
+        nextHeights[idx] = prevHeights[idx]
       }
-      for (let index = 0; index < suffix; index += 1) {
-        nextHeights[lines.length - 1 - index] = prevHeights[prevLines.length - 1 - index]
+      for (let idx = 0; idx < suffix; idx += 1) {
+        nextHeights[lines.length - 1 - idx] = prevHeights[prevLines.length - 1 - idx]
       }
       cachedWrapHeightsRef.current = nextHeights
       const dirtyStart = prefix
@@ -476,8 +663,9 @@ export function CodeEditorSurface({
     }
     prevLinesRef.current = lines
 
+    lineHeightIndexRef.current.reset(lines.length, defaultLineHeight, cachedWrapHeightsRef.current)
     measureWrapLines(true)
-  }, [lines, measureWrapLines, wordWrap])
+  }, [isVirtualized, lines, measureWrapLines, syncSpacerHeights, updateVisibleRange, wordWrap])
 
   const syncScroll = useCallback((): void => {
     const textarea = localTextareaRef.current
@@ -487,13 +675,23 @@ export function CodeEditorSurface({
       highlightRef.current.scrollTop = textarea.scrollTop
       highlightRef.current.scrollLeft = textarea.scrollLeft
     }
+    if (isVirtualized) {
+      const [nextStart, nextEnd] = lineHeightIndexRef.current.findVisibleRange(
+        textarea.scrollTop,
+        textarea.clientHeight,
+        WRAP_OVERSCAN_PX,
+        WRAP_HEAD_FALLBACK_LINES,
+      )
+      updateVisibleRange(nextStart, nextEnd)
+      syncSpacerHeights(nextStart, nextEnd)
+    }
     if (wordWrap && scrollMeasureFrameRef.current === null && typeof requestAnimationFrame === 'function') {
       scrollMeasureFrameRef.current = requestAnimationFrame(() => {
         scrollMeasureFrameRef.current = null
         measureWrapLines(false)
       })
     }
-  }, [measureWrapLines, wordWrap])
+  }, [isVirtualized, measureWrapLines, syncSpacerHeights, updateVisibleRange, wordWrap])
 
   useEffect(() => () => {
     if (scrollMeasureFrameRef.current !== null) {
@@ -510,7 +708,8 @@ export function CodeEditorSurface({
   useLayoutEffect(() => {
     syncGeometry()
     syncScroll()
-  }, [lines.length, value, wordWrap, findOpen, replaceOpen, syncGeometry, syncScroll])
+    applyActiveGutterLine(activeLineRef.current)
+  }, [lines.length, value, wordWrap, findOpen, replaceOpen, syncGeometry, syncScroll, applyActiveGutterLine])
 
   useEffect(() => {
     const textarea = localTextareaRef.current
@@ -532,9 +731,9 @@ export function CodeEditorSurface({
     if (pending === null || textarea === null || pending.value !== value) return
     pendingSelectionRef.current = null
     textarea.setSelectionRange(pending.start, pending.end)
-    setActiveLine(lineNumberAtOffset(value, pending.start))
+    applyActiveGutterLine(lineNumberAtOffset(value, pending.start))
     if (pending.syncSelection) onSelectionSyncRef.current?.(textarea)
-  }, [value])
+  }, [applyActiveGutterLine, value])
 
   useLayoutEffect(() => {
     if (!findOpen) return
@@ -551,18 +750,27 @@ export function CodeEditorSurface({
     if (textarea === null) return
     textarea.setSelectionRange(match.start, match.end)
     const targetLine = lineNumberAtOffset(value, match.start)
-    setActiveLine(targetLine)
+    applyActiveGutterLine(targetLine)
 
-    const lineEl = highlightLineRefs.current[targetLine - 1]
+    const targetIndex = targetLine - 1
+    if (wordWrap) {
+      measureWrapLines(false, targetIndex)
+    }
+
+    const lineEl = highlightLineRefs.current[targetIndex]
     const computed = window.getComputedStyle(textarea)
     const parsedLineHeight = Number.parseFloat(computed.lineHeight)
-    const lineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0 ? parsedLineHeight : 20
+    const lineHeight = Number.isFinite(parsedLineHeight) && parsedLineHeight > 0 ? parsedLineHeight : DEFAULT_WRAP_LINE_HEIGHT_PX
     const parsedPaddingTop = Number.parseFloat(computed.paddingTop)
     const topInset = Number.isFinite(parsedPaddingTop) ? parsedPaddingTop : 12
-    const rectHeight = lineEl?.getBoundingClientRect().height ?? 0
-    const measuredTop = lineEl !== undefined && lineEl !== null && lineEl.offsetHeight > 0
-      ? Math.max(0, lineEl.offsetTop - topInset)
-      : (targetLine - 1) * lineHeight
+    const index = lineHeightIndexRef.current
+    const hasIndex = wordWrap && index.getCount() === lines.length
+    const rectHeight = hasIndex ? index.getHeight(targetIndex) : (lineEl?.getBoundingClientRect().height ?? 0)
+    const measuredTop = hasIndex
+      ? index.getOffset(targetIndex)
+      : lineEl !== undefined && lineEl !== null && lineEl.offsetHeight > 0
+        ? Math.max(0, lineEl.offsetTop - topInset)
+        : targetIndex * lineHeight
     const measuredHeight = rectHeight > 0 ? rectHeight : lineHeight
     const rect = textarea.getBoundingClientRect()
 
@@ -575,7 +783,14 @@ export function CodeEditorSurface({
       estimatedLine: { top: measuredTop, height: measuredHeight },
     })
     syncScroll()
-  }, [syncScroll, value])
+  }, [applyActiveGutterLine, lines.length, measureWrapLines, syncScroll, value, wordWrap])
+
+  useLayoutEffect(() => {
+    if (!pendingRevealFirstMatchRef.current) return
+    pendingRevealFirstMatchRef.current = false
+    const first = matches[0]
+    if (first !== undefined) revealMatch(first)
+  }, [matches, revealMatch])
 
   const seedFindFromSelection = useCallback((): string => {
     const textarea = localTextareaRef.current
@@ -633,21 +848,15 @@ export function CodeEditorSurface({
   }, [matches, revealMatch, safeActiveMatchIndex])
 
   const handleFindQueryChange = (event: ChangeEvent<HTMLInputElement>): void => {
-    const nextQuery = event.target.value
-    setFindQuery(nextQuery)
+    pendingRevealFirstMatchRef.current = true
+    setFindQuery(event.target.value)
     setActiveMatchIndex(0)
-    const nextMatches = findAllMatches(value, nextQuery, caseSensitive)
-    const first = nextMatches[0]
-    if (first !== undefined) revealMatch(first)
   }
 
   const toggleCaseSensitive = (): void => {
-    const nextCase = !caseSensitive
-    setCaseSensitive(nextCase)
+    pendingRevealFirstMatchRef.current = true
+    setCaseSensitive(prev => !prev)
     setActiveMatchIndex(0)
-    const nextMatches = findAllMatches(value, findQuery, nextCase)
-    const first = nextMatches[0]
-    if (first !== undefined) revealMatch(first)
   }
 
   const handleReplaceOne = (): void => {
@@ -737,7 +946,7 @@ export function CodeEditorSurface({
     pendingSelectionRef.current = null
     const nextValue = event.target.value
     const caret = event.target.selectionStart
-    setActiveLine(lineNumberAtOffset(nextValue, caret))
+    applyActiveGutterLine(lineNumberAtOffset(nextValue, caret))
     onChange(nextValue)
   }
 
@@ -776,7 +985,7 @@ export function CodeEditorSurface({
 
   const updateCaretLine = (textarea: HTMLTextAreaElement): void => {
     const caret = textarea.selectionStart
-    setActiveLine(lineNumberAtOffset(textarea.value, caret))
+    applyActiveGutterLine(lineNumberAtOffset(textarea.value, caret))
   }
 
   const handleTextareaCaretEvent = (event: SyntheticEvent<HTMLTextAreaElement>): void => {
@@ -788,11 +997,55 @@ export function CodeEditorSurface({
     onSelectRef.current?.(event)
   }
 
+  const renderStart = isVirtualized
+    ? Math.max(0, Math.min(visibleRange[0], Math.max(0, lines.length - 1)))
+    : 0
+  const renderEnd = isVirtualized
+    ? (lines.length === 0 ? -1 : Math.max(renderStart, Math.min(visibleRange[1], lines.length - 1)))
+    : lines.length - 1
+
+  const indexForSpacers = lineHeightIndexRef.current
+  const spacerReady = indexForSpacers.getCount() === lines.length
+  const topSpacerHeight = isVirtualized && renderStart > 0
+    ? (spacerReady ? indexForSpacers.getOffset(renderStart) : renderStart * DEFAULT_WRAP_LINE_HEIGHT_PX)
+    : 0
+  const bottomSpacerHeight = isVirtualized && renderEnd >= 0 && renderEnd < lines.length - 1
+    ? (spacerReady
+      ? Math.max(0, indexForSpacers.getTotalHeight() - indexForSpacers.getOffset(renderEnd + 1))
+      : (lines.length - 1 - renderEnd) * DEFAULT_WRAP_LINE_HEIGHT_PX)
+    : 0
+
   const gutterDigits = Math.max(2, String(lines.length).length)
   const gutterStyle = { '--code-gutter-digits': String(gutterDigits) } as CSSProperties
-  const clampedActiveLine = Math.min(Math.max(1, activeLine), lines.length)
+  const clampedActiveLine = Math.min(Math.max(1, activeLineRef.current), Math.max(1, lines.length))
+
+  const renderedGutterLines = useMemo(() => {
+    const items: ReactNode[] = []
+    for (let idx = renderStart; idx <= renderEnd; idx += 1) {
+      const lineNumber = idx + 1
+      const isActive = lineNumber === clampedActiveLine
+      const cachedHeight = wordWrap ? cachedWrapHeightsRef.current[idx] : undefined
+      const rowStyle = cachedHeight !== undefined && cachedHeight > 0
+        ? { height: `${cachedHeight}px` }
+        : undefined
+      items.push(
+        <div
+          key={lineNumber}
+          ref={(el) => { gutterLineRefs.current[idx] = el }}
+          className={clsx(css.gutterLine, isActive && css.gutterLineActive)}
+          data-line-number={lineNumber}
+          data-active={isActive ? 'true' : undefined}
+          style={rowStyle}
+        >
+          {lineNumber}
+        </div>,
+      )
+    }
+    return items
+  }, [renderStart, renderEnd, clampedActiveLine, wordWrap])
 
   const renderedHighlightLines = useMemo(() => {
+    if (renderEnd < renderStart) return []
     const activeMatch = matches[safeActiveMatchIndex]
     const decoratedMatches: readonly TextMatchRange[] = matches.length <= MAX_RENDERED_FIND_MARKS
       ? matches
@@ -801,13 +1054,15 @@ export function CodeEditorSurface({
         : [activeMatch]
     const decoratedActiveIndex = matches.length <= MAX_RENDERED_FIND_MARKS ? safeActiveMatchIndex : 0
 
-    let offset = 0
-    let matchCursor = 0
-    return lines.map((lineText, index) => {
-      const lineNumber = index + 1
-      const lineStartOffset = offset
-      offset += lineText.length + 1
-      const lineSpans = activeSpans?.[index]
+    const firstOffset = lineStartOffsets[renderStart] ?? 0
+    let matchCursor = findFirstMatchIndexAtOrAfter(decoratedMatches, firstOffset)
+    const items: ReactNode[] = []
+
+    for (let idx = renderStart; idx <= renderEnd; idx += 1) {
+      const lineText = lines[idx] ?? ''
+      const lineNumber = idx + 1
+      const lineStartOffset = lineStartOffsets[idx] ?? 0
+      const lineSpans = activeSpans?.[idx]
       const { segments, nextMatchCursor } = splitLineSpansWithMatches(
         lineText,
         lineStartOffset,
@@ -818,10 +1073,10 @@ export function CodeEditorSurface({
       )
       matchCursor = nextMatchCursor
 
-      return (
+      items.push(
         <div
           key={lineNumber}
-          ref={(el) => { highlightLineRefs.current[index] = el }}
+          ref={(el) => { highlightLineRefs.current[idx] = el }}
           className={css.highlightLine}
           data-code-line={lineNumber}
         >
@@ -844,10 +1099,11 @@ export function CodeEditorSurface({
             }
             return segment.text
           })}
-        </div>
+        </div>,
       )
-    })
-  }, [lines, activeSpans, matches, safeActiveMatchIndex])
+    }
+    return items
+  }, [lines, lineStartOffsets, renderStart, renderEnd, activeSpans, matches, safeActiveMatchIndex])
 
   return (
     <div
@@ -989,21 +1245,21 @@ export function CodeEditorSurface({
           aria-hidden="true"
           style={gutterStyle}
         >
-          {lines.map((_line, index) => {
-            const lineNumber = index + 1
-            const isActive = lineNumber === clampedActiveLine
-            return (
-              <div
-                key={lineNumber}
-                ref={(el) => { gutterLineRefs.current[index] = el }}
-                className={clsx(css.gutterLine, isActive && css.gutterLineActive)}
-                data-line-number={lineNumber}
-                data-active={isActive ? 'true' : undefined}
-              >
-                {lineNumber}
-              </div>
-            )
-          })}
+          {isVirtualized ? (
+            <div
+              ref={gutterTopSpacerRef}
+              className={css.virtualSpacer}
+              style={{ height: `${topSpacerHeight}px` }}
+            />
+          ) : null}
+          {renderedGutterLines}
+          {isVirtualized ? (
+            <div
+              ref={gutterBottomSpacerRef}
+              className={css.virtualSpacer}
+              style={{ height: `${bottomSpacerHeight}px` }}
+            />
+          ) : null}
         </div>
         <div className={css.codeStage}>
           <pre
@@ -1012,8 +1268,29 @@ export function CodeEditorSurface({
             aria-hidden="true"
             data-code-highlight=""
           >
+            {isVirtualized ? (
+              <div
+                ref={highlightTopSpacerRef}
+                className={css.virtualSpacer}
+                style={{ height: `${topSpacerHeight}px` }}
+              />
+            ) : null}
             {renderedHighlightLines}
+            {isVirtualized ? (
+              <div
+                ref={highlightBottomSpacerRef}
+                className={css.virtualSpacer}
+                style={{ height: `${bottomSpacerHeight}px` }}
+              />
+            ) : null}
           </pre>
+          {wordWrap ? (
+            <div
+              ref={wrapMeasureRef}
+              className={clsx(css.highlight, css.wrap, css.wrapMeasure)}
+              aria-hidden="true"
+            />
+          ) : null}
           <textarea
             ref={attachTextarea}
             className={clsx(css.textarea, wordWrap && css.wrap)}

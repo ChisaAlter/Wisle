@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { assertNodeVersion } from './lib/node-version.mjs';
 import { harnessInstallReason, officialBuildReason, pnpmInstallEnv } from './prestart-ensure.mjs';
@@ -68,46 +68,71 @@ function electronDistBinary() {
   return path.join(dist, 'electron');
 }
 
-async function harnessReady() {
-  if (harnessInstallReason(harness)) return false;
-  if (await officialBuildReason(harness, root)) return false;
-  if (!fs.existsSync(path.join(root, 'src', 'main', 'preview-guest-preload.bundle.js'))) return false;
-  if (missingPluginRuntimeClosure(path.join(root, 'vendor', 'dsh-usage-panel')).length > 0) return false;
-  if (missingPluginRuntimeClosure(path.join(root, 'vendor', 'dsh-im')).length > 0) return false;
-  return harnessHasGhosttyAssets(harness);
+/**
+ * @param {{
+ *   rootDir?: string,
+ *   harnessDir?: string,
+ *   harnessInstallReasonFn?: typeof harnessInstallReason,
+ *   officialBuildReasonFn?: typeof officialBuildReason,
+ *   missingPluginRuntimeClosureFn?: (dir: string) => string[],
+ *   harnessHasGhosttyAssetsFn?: (dir: string) => boolean,
+ * }} [options]
+ * @returns {Promise<boolean>}
+ */
+export async function harnessReady({
+  rootDir = root,
+  harnessDir = path.join(rootDir, 'vendor', 'deepseek-harness'),
+  harnessInstallReasonFn = harnessInstallReason,
+  officialBuildReasonFn = officialBuildReason,
+  missingPluginRuntimeClosureFn = missingPluginRuntimeClosure,
+  harnessHasGhosttyAssetsFn = harnessHasGhosttyAssets,
+} = {}) {
+  if (harnessInstallReasonFn(harnessDir)) return false;
+  if (await officialBuildReasonFn(harnessDir, rootDir)) return false;
+  if (!fs.existsSync(path.join(rootDir, 'src', 'main', 'preview-guest-preload.bundle.js'))) return false;
+  if (missingPluginRuntimeClosureFn(path.join(rootDir, 'vendor', 'dsh-usage-panel')).length > 0) return false;
+  if (missingPluginRuntimeClosureFn(path.join(rootDir, 'vendor', 'dsh-im')).length > 0) return false;
+  if (missingPluginRuntimeClosureFn(path.join(rootDir, 'vendor', 'dsh-remote')).length > 0) return false;
+  return harnessHasGhosttyAssetsFn(harnessDir);
 }
 
-assertNodeVersion(process.versions.node, manifest.engines?.node);
-console.log(`[setup] Node v${process.versions.node} 满足 engines ${manifest.engines.node}`);
+async function main() {
+  assertNodeVersion(process.versions.node, manifest.engines?.node);
+  console.log(`[setup] Node v${process.versions.node} 满足 engines ${manifest.engines.node}`);
 
-if (rootDepsCurrent()) {
-  console.log('[setup] 根目录 node_modules 与 package-lock.json 一致，跳过 npm ci');
-} else {
-  run(npm, ['ci'], { shell: process.platform === 'win32' });
+  if (rootDepsCurrent()) {
+    console.log('[setup] 根目录 node_modules 与 package-lock.json 一致，跳过 npm ci');
+  } else {
+    run(npm, ['ci'], { shell: process.platform === 'win32' });
+  }
+  if (!fs.existsSync(electronDistBinary())) {
+    run(process.execPath, [path.join('node_modules', 'electron', 'install.js')]);
+  }
+  ensureSourceRuntimeIntegrity(root);
+
+  if (await harnessReady({ rootDir: root, harnessDir: harness })) {
+    console.log('[setup] Harness 依赖与官方客户端构建已就绪，跳过 setup:harness');
+  } else {
+    run(process.execPath, [path.join('scripts', 'setup-harness.js')]);
+  }
+
+  // prepare-whale-ui installs the whale-ui dependencies and self-skips a fresh
+  // build; typecheck:whale-ui only needs the dependency half.
+  run(process.execPath, [path.join('scripts', 'prepare-whale-ui.mjs')]);
+
+  // The vendored daemon dist feeds the dshd-remote behavior tests (strict
+  // WHALE_REQUIRE_TEST_PREREQS mode included); the script self-skips once the
+  // vendored workspace deps and packages/*/dist are fresh.
+  run(process.execPath, [path.join('scripts', 'prepare-dshd-remote.mjs')]);
+
+  // Configure repository-local `.githooks` using the caller's real env (not
+  // pnpmInstallEnv's forced CI=true) so local setup enables pre-commit checks
+  // while real CI runners still skip silently.
+  run(process.execPath, [path.join('scripts', 'install-hooks.mjs')], { env: process.env });
+
+  console.log('[setup] 开发环境就绪');
 }
-if (!fs.existsSync(electronDistBinary())) {
-  run(process.execPath, [path.join('node_modules', 'electron', 'install.js')]);
+
+if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
+  await main();
 }
-ensureSourceRuntimeIntegrity(root);
-
-if (await harnessReady()) {
-  console.log('[setup] Harness 依赖与官方客户端构建已就绪，跳过 setup:harness');
-} else {
-  run(process.execPath, [path.join('scripts', 'setup-harness.js')]);
-}
-
-// prepare-whale-ui installs the whale-ui dependencies and self-skips a fresh
-// build; typecheck:whale-ui only needs the dependency half.
-run(process.execPath, [path.join('scripts', 'prepare-whale-ui.mjs')]);
-
-// The vendored daemon dist feeds the dshd-remote behavior tests (strict
-// WHALE_REQUIRE_TEST_PREREQS mode included); the script self-skips once the
-// vendored workspace deps and packages/*/dist are fresh.
-run(process.execPath, [path.join('scripts', 'prepare-dshd-remote.mjs')]);
-
-// Configure repository-local `.githooks` using the caller's real env (not
-// pnpmInstallEnv's forced CI=true) so local setup enables pre-commit checks
-// while real CI runners still skip silently.
-run(process.execPath, [path.join('scripts', 'install-hooks.mjs')], { env: process.env });
-
-console.log('[setup] 开发环境就绪');

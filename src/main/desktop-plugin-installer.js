@@ -17,8 +17,8 @@ const {
   stageDesktopPluginRuntime,
   stageDesktopPluginRuntimeAsync,
 } = require('./desktop-plugin-runtime');
-const { missingDeclaredEntries, missingRuntimeFiles } = require('./plugin-runtime-files');
-const { webProfileDir, stripBlockFromFile } = require('./plugins');
+const { missingDeclaredEntries, missingRuntimeFiles, missingRuntimeFilesAsync } = require('./plugin-runtime-files');
+const { webProfileDir, stripBlockFromFile, withUserPatchLock } = require('./plugins');
 const { atomicWriteFileIfChanged, atomicWriteFileIfChangedSync } = require('../shared/fs-safe');
 
 /**
@@ -139,6 +139,99 @@ function validatePluginSource(sourceDir, options = {}) {
   if (options.expectedName && manifest.name !== options.expectedName) {
     missingExtra.push('package.json:name');
   }
+  if (missingEntries.length || missingDeps.length || missingExtra.length) {
+    return {
+      ok: false,
+      sourceDir,
+      error: formatValidationError({ missingEntries, missingDeps, missingExtra }, options),
+    };
+  }
+  return { ok: true, manifest };
+}
+
+/**
+ * Read and parse `package.json` asynchronously for {@link validatePluginSourceAsync}.
+ * @param {string} sourceDir
+ * @param {ValidatePluginSourceOptions} options
+ * @returns {Promise<{ ok: true, manifest: Record<string, any> } | { ok: false, sourceDir: string | null, error: string }>}
+ */
+async function readPluginManifestAsync(sourceDir, options) {
+  const pkgFile = path.join(sourceDir, 'package.json');
+  const missingPkgSourceDir = options.missingPackageSourceDir !== undefined
+    ? options.missingPackageSourceDir
+    : null;
+  let rawPkg;
+  try {
+    rawPkg = await fs.promises.readFile(pkgFile, 'utf8');
+  } catch (error) {
+    const code = /** @type {NodeJS.ErrnoException} */ (error)?.code;
+    const detail = code === 'ENOENT'
+      ? `ENOENT: no such file or directory, open '${pkgFile}'`
+      : (error instanceof Error ? error.message : String(error));
+    return {
+      ok: false,
+      sourceDir: code === 'ENOENT' ? missingPkgSourceDir : sourceDir,
+      error: options.includeParseErrorDetail ? `missing-source:package.json (${detail})` : 'missing-source:package.json',
+    };
+  }
+
+  try {
+    const manifest = JSON.parse(rawPkg);
+    if (manifest && typeof manifest === 'object') return { ok: true, manifest };
+  } catch (error) {
+    if (options.includeParseErrorDetail) {
+      const detail = error instanceof Error ? error.message : String(error || 'invalid manifest');
+      return { ok: false, sourceDir, error: `missing-source:package.json (${detail})` };
+    }
+  }
+  if (options.includeParseErrorDetail) {
+    return { ok: false, sourceDir, error: 'missing-source:package.json (invalid manifest)' };
+  }
+  const missingDeps = await missingRuntimeFilesAsync(sourceDir);
+  const error = formatValidationError({ missingEntries: ['package.json'], missingDeps, missingExtra: [] }, options);
+  return { ok: false, sourceDir, error };
+}
+
+/**
+ * Check optional `requiredFiles` and `expectedName` asynchronously.
+ * @param {string} sourceDir
+ * @param {Record<string, any>} manifest
+ * @param {ValidatePluginSourceOptions} options
+ * @returns {Promise<string[]>}
+ */
+async function collectMissingExtraAsync(sourceDir, manifest, options) {
+  /** @type {string[]} */
+  const missingExtra = [];
+  for (const rel of options.requiredFiles || []) {
+    try {
+      await fs.promises.access(path.join(sourceDir, ...rel.split('/')));
+    } catch {
+      missingExtra.push(rel);
+    }
+  }
+  if (options.expectedName && manifest.name !== options.expectedName) {
+    missingExtra.push('package.json:name');
+  }
+  return missingExtra;
+}
+
+/**
+ * Async variant of {@link validatePluginSource} using `fs.promises.readFile`
+ * and `missingRuntimeFilesAsync` so startup validation stays off the main thread.
+ * @param {string} sourceDir
+ * @param {ValidatePluginSourceOptions} [options]
+ * @returns {Promise<{ ok: true, manifest: Record<string, any> } | { ok: false, sourceDir: string | null, error: string }>}
+ */
+async function validatePluginSourceAsync(sourceDir, options = {}) {
+  const read = await readPluginManifestAsync(sourceDir, options);
+  if (!read.ok) return read;
+
+  const { manifest } = read;
+  const missingEntries = missingDeclaredEntries(sourceDir, manifest);
+  const [missingDeps, missingExtra] = await Promise.all([
+    missingRuntimeFilesAsync(sourceDir),
+    collectMissingExtraAsync(sourceDir, manifest, options),
+  ]);
   if (missingEntries.length || missingDeps.length || missingExtra.length) {
     return {
       ok: false,
@@ -295,6 +388,19 @@ function runSourceValidation(config, sourceDir, options) {
 }
 
 /**
+ * Async variant of {@link runSourceValidation}.
+ * @param {OverlayInstallerConfig} config
+ * @param {string | null} sourceDir
+ * @param {Record<string, any>} options
+ */
+async function runSourceValidationAsync(config, sourceDir, options) {
+  if (typeof config.validateSource === 'function') {
+    return config.validateSource(sourceDir, options);
+  }
+  return validatePluginSourceAsync(/** @type {string} */ (sourceDir), config.validation);
+}
+
+/**
  * Prepare shared inputs, legacy migration, disabled early-exit, and validation
  * for both sync and async overlay installation.
  * @param {OverlayInstallerConfig} config
@@ -356,6 +462,85 @@ function prepareOverlayInstall(config, options) {
 
   ctx.manifest = check.manifest || null;
   ctx.existed = fs.existsSync(overlayFile);
+  if (config.runtimeStaging) {
+    const harnessInfo = typeof config.runtimeStaging.resolveHarness === 'function'
+      ? config.runtimeStaging.resolveHarness(options)
+      : defaultResolveHarness(options);
+    Object.assign(ctx, harnessInfo);
+  }
+  if (typeof config.beforeLink === 'function') {
+    config.beforeLink(ctx);
+  }
+  return { done: false, ctx };
+}
+
+/**
+ * Async variant of {@link prepareOverlayInstall} that serializes legacy
+ * `cordis.patch.yml` migration via `withUserPatchLock` and validates sources
+ * off the main thread via `validatePluginSourceAsync`.
+ * @param {OverlayInstallerConfig} config
+ * @param {Record<string, any>} options
+ * @returns {Promise<{ done: true, result: OverlayInstallResult } | { done: false, ctx: Record<string, any> }>}
+ */
+async function prepareOverlayInstallAsync(config, options) {
+  const sourceDir = resolveSourceForOptions(config, options);
+  const profileDir = options.profileDir || webProfileDir();
+  const destDir = path.join(profileDir, 'desktop-plugins', config.overlayDirName || config.packageName);
+  const overlayFile = path.join(destDir, config.overlayFilename);
+  const patchFile = path.join(profileDir, 'cordis.patch.yml');
+  const { legacyBlock } = config;
+  const patchChanged = legacyBlock
+    ? await withUserPatchLock(
+      profileDir,
+      () => stripBlockFromFile(patchFile, legacyBlock.begin, legacyBlock.end),
+    )
+    : false;
+
+  const ctx = {
+    options,
+    sourceDir,
+    profileDir,
+    destDir,
+    overlayFile,
+    patchFile,
+    patchChanged,
+    manifest: /** @type {Record<string, any> | null} */ (null),
+    existed: false,
+    resolvedHarness: /** @type {string | null} */ (null),
+    harnessReady: false,
+    peersHarnessRoot: /** @type {string | null} */ (null),
+    runtimeDir: /** @type {string | undefined} */ (undefined),
+    overlayChanged: false,
+  };
+
+  if (typeof config.beforeValidate === 'function') {
+    const early = config.beforeValidate(ctx);
+    if (early) return { done: true, result: /** @type {OverlayInstallResult} */ (early) };
+  }
+
+  if (typeof config.isDisabled === 'function' && config.isDisabled(options)) {
+    const overlayRemoved = removeOverlayFileSafe(profileDir, destDir, overlayFile, config.label || config.packageName);
+    const disabledResult = typeof config.formatDisabledResult === 'function'
+      ? config.formatDisabledResult({ ...ctx, overlayRemoved })
+      : { ok: true, added: false, disabled: true, sourceDir };
+    return { done: true, result: /** @type {OverlayInstallResult} */ (disabledResult) };
+  }
+
+  const check = await runSourceValidationAsync(config, sourceDir, options);
+  if (!check.ok) {
+    return {
+      done: true,
+      result: {
+        ok: false,
+        ...(config.includeAddedOnError !== false ? { added: false } : {}),
+        sourceDir: check.sourceDir !== undefined ? check.sourceDir : sourceDir,
+        error: check.error,
+      },
+    };
+  }
+
+  ctx.manifest = check.manifest || null;
+  ctx.existed = await fs.promises.access(overlayFile).then(() => true, () => false);
   if (config.runtimeStaging) {
     const harnessInfo = typeof config.runtimeStaging.resolveHarness === 'function'
       ? config.runtimeStaging.resolveHarness(options)
@@ -433,7 +618,7 @@ function createOverlayInstaller(config) {
    * @returns {Promise<OverlayInstallResult>}
    */
   async function ensureAsync(options = {}) {
-    const prep = prepareOverlayInstall(config, options);
+    const prep = await prepareOverlayInstallAsync(config, options);
     if (prep.done) return prep.result;
     const { ctx } = prep;
 

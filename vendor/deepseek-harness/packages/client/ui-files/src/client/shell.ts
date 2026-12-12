@@ -40,6 +40,24 @@ export interface WriteFileResult {
   path?: string
 }
 
+/** Options accepted by bounded workspace file-name search IPC. */
+export interface SearchFilesOptions {
+  query?: string
+  maxDirs?: number
+  maxFiles?: number
+  searchId?: string
+}
+
+/** searchFiles IPC result. */
+export interface SearchFilesResult {
+  ok: boolean
+  code?: string
+  message?: string
+  files?: string[]
+  truncated?: boolean
+  cancelled?: boolean
+}
+
 /** One line match returned by workspace content search. */
 export interface SearchLineMatch {
   line: number
@@ -85,6 +103,7 @@ export interface FilesShellInjected {
   createDir?: ((cwd: string, relativePath: string) => Promise<WriteFileResult>) | undefined
   renamePath?: ((cwd: string, oldRelativePath: string, newRelativePath: string) => Promise<WriteFileResult>) | undefined
   deleteToTrash?: ((cwd: string, relativePath: string) => Promise<WriteFileResult>) | undefined
+  searchFiles?: ((cwd: string, options?: SearchFilesOptions) => Promise<SearchFilesResult>) | undefined
   searchContent?: ((cwd: string, options: SearchContentOptions) => Promise<SearchContentResult>) | undefined
   cancelSearch?: ((searchId: string) => Promise<WriteFileResult>) | undefined
   mentionFile: (sessionId: string, relativePath: string) => void
@@ -110,6 +129,7 @@ interface FilesShell {
   createDir?: (cwd: string, relativePath: string) => Promise<WriteFileResult>
   renamePath?: (cwd: string, oldRelativePath: string, newRelativePath: string) => Promise<WriteFileResult>
   deleteToTrash?: (cwd: string, relativePath: string) => Promise<WriteFileResult>
+  searchFiles?: (cwd: string, options?: SearchFilesOptions) => Promise<SearchFilesResult>
   searchContent?: (cwd: string, options: SearchContentOptions) => Promise<SearchContentResult>
   cancelSearch?: (searchId: string) => Promise<WriteFileResult>
   listEditors?: () => Promise<{ id: string, label: string }[]>
@@ -164,6 +184,9 @@ export function readFilesShell(): Omit<FilesShellInjected, 'mentionFile' | 'appe
       shell?.renamePath?.(cwd, oldRelativePath, newRelativePath) ?? Promise.resolve(missingWrite())
     ),
     deleteToTrash: (cwd, relativePath) => shell?.deleteToTrash?.(cwd, relativePath) ?? Promise.resolve(missingWrite()),
+    searchFiles: shell?.searchFiles === undefined
+      ? undefined
+      : (cwd, options) => shell.searchFiles!(cwd, options),
     searchContent: (cwd, options) => shell?.searchContent?.(cwd, options) ?? Promise.resolve(missingSearch()),
     cancelSearch: (searchId) => shell?.cancelSearch?.(searchId) ?? Promise.resolve({ ok: true }),
     listEditors: () => shell?.listEditors?.() ?? Promise.resolve([]),

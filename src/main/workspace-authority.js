@@ -15,7 +15,7 @@ const {
 /** @typedef {{ exactKeys: Set<string>, entries: Array<{ root: string, key: string, prefix: string }> }} RootLookup */
 /** @typedef {{ roots: string[], lookup?: RootLookup, fromCache: boolean }} RootSnapshot */
 
-/** @type {WeakMap<Function, (cwd: unknown, relativePath: unknown) => { base: string, target: string } | null>} */
+/** @type {WeakMap<Function, (cwd: unknown, relativePath: unknown) => { base: string, target: string, realTarget: string | null } | null>} */
 const defaultResolveInsideWithBase = new WeakMap();
 
 /**
@@ -133,13 +133,13 @@ function createWorkspaceAuthority({
   /**
    * @param {unknown} cwd
    * @param {unknown} relativePath
-   * @returns {{ base: string, target: string } | null}
+   * @returns {{ base: string, target: string, realTarget: string | null } | null}
    */
   function resolveInsidePair(cwd, relativePath) {
     const base = resolveAuthorizedCwd(cwd);
     if (base === null) return null;
-    const target = resolveInsideAuthorizedBase(base, relativePath);
-    return target === null ? null : { base, target };
+    const resolved = resolveInsideAuthorizedBaseDetails(base, relativePath, true);
+    return resolved === null ? null : { base, target: resolved.target, realTarget: resolved.realTarget };
   }
 
   /**
@@ -174,13 +174,57 @@ function createWorkspaceAuthority({
  * @param {{ resolveInside: (cwd: unknown, relativePath: unknown) => string | null }} auth
  * @param {unknown} cwd
  * @param {unknown} relativePath
- * @returns {{ base: string | null, target: string } | null}
+ * @returns {{ base: string | null, target: string, realTarget: string | null } | null}
  */
 function resolveInsideWithBase(auth, cwd, relativePath) {
   const fast = defaultResolveInsideWithBase.get(auth.resolveInside);
   if (fast) return fast(cwd, relativePath);
   const target = auth.resolveInside(cwd, relativePath);
-  return target === null ? null : { base: null, target };
+  return target === null ? null : { base: null, target, realTarget: null };
+}
+
+/**
+ * Internal helper returning both the lexical target and, when the target node
+ * itself already exists and passed canonical containment and `.git` checks, its
+ * validated `realTarget`.
+ * @param {unknown} base - canonical authorized base directory from `resolveAuthorizedCwd`.
+ * @param {unknown} relativePath - path relative to `base`.
+ * @param {boolean} [baseVerified] - true when `base` was just validated by `resolveAuthorizedCwd`.
+ * @returns {{ target: string, realTarget: string | null } | null}
+ */
+function resolveInsideAuthorizedBaseDetails(base, relativePath, baseVerified = false) {
+  if (typeof base !== 'string' || base.trim() === '' || /[\0\r\n]/.test(base)) {
+    return null;
+  }
+  const rel = typeof relativePath === 'string' ? relativePath : '';
+  if (/[\0\r\n]/.test(rel)) return null;
+  const target = path.resolve(base, rel);
+  const fromBase = path.relative(base, target);
+  if (escapesBase(fromBase)) return null;
+  if (hasUnsafeRelativeChars(fromBase)) return null;
+  if (hasGitDirSegment(fromBase)) return null;
+  if (baseVerified && fromBase === '') {
+    return { target, realTarget: base };
+  }
+  let node = target;
+  while (true) {
+    const nodeReal = realPathOrNull(node);
+    if (nodeReal !== null) {
+      if (!containedIn(base, nodeReal)) return null;
+      // Canonical form: catches `.git` reached through a link whose own name
+      // is innocuous, and `.GIT` on case-insensitive filesystems.
+      if (hasGitDirSegment(path.relative(base, nodeReal)) || hasGitMetadataTarget(nodeReal)) return null;
+      return { target, realTarget: node === target ? nodeReal : null };
+    }
+    // realpath failed. Only a genuinely absent node may be folded into a
+    // not-yet-existing path: an existing link whose destination cannot be
+    // resolved is a dangling link, and a later write would follow it to a
+    // destination this check never authorized.
+    if (!isAbsentNode(node)) return null;
+    const parent = path.dirname(node);
+    if (parent === node) return null;
+    node = parent;
+  }
 }
 
 /**
@@ -193,35 +237,8 @@ function resolveInsideWithBase(auth, cwd, relativePath) {
  * @returns {string | null} the lexical target inside `base`, or null.
  */
 function resolveInsideAuthorizedBase(base, relativePath) {
-  if (typeof base !== 'string' || base.trim() === '' || /[\0\r\n]/.test(base)) {
-    return null;
-  }
-  const rel = typeof relativePath === 'string' ? relativePath : '';
-  if (/[\0\r\n]/.test(rel)) return null;
-  const target = path.resolve(base, rel);
-  const fromBase = path.relative(base, target);
-  if (escapesBase(fromBase)) return null;
-  if (hasUnsafeRelativeChars(fromBase)) return null;
-  if (hasGitDirSegment(fromBase)) return null;
-  let node = target;
-  while (true) {
-    const nodeReal = realPathOrNull(node);
-    if (nodeReal !== null) {
-      if (!containedIn(base, nodeReal)) return null;
-      // Canonical form: catches `.git` reached through a link whose own name
-      // is innocuous, and `.GIT` on case-insensitive filesystems.
-      if (hasGitDirSegment(path.relative(base, nodeReal)) || hasGitMetadataTarget(nodeReal)) return null;
-      return target;
-    }
-    // realpath failed. Only a genuinely absent node may be folded into a
-    // not-yet-existing path: an existing link whose destination cannot be
-    // resolved is a dangling link, and a later write would follow it to a
-    // destination this check never authorized.
-    if (!isAbsentNode(node)) return null;
-    const parent = path.dirname(node);
-    if (parent === node) return null;
-    node = parent;
-  }
+  const resolved = resolveInsideAuthorizedBaseDetails(base, relativePath);
+  return resolved ? resolved.target : null;
 }
 
 function safeListedWorkspaces(listRegisteredWorkspaces) {

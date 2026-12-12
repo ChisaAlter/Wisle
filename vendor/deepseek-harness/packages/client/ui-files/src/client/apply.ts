@@ -40,6 +40,8 @@ export type {
   SearchContentOptions,
   SearchContentResult,
   SearchFileResult,
+  SearchFilesOptions,
+  SearchFilesResult,
   SearchLineMatch,
   WriteFileResult,
 } from './shell.ts'

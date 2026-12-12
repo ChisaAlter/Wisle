@@ -16,28 +16,28 @@ const { platformToken } = require('./platform-session');
 const { resolvePnpmEntry } = require('./pnpm-runtime');
 const {
   DesktopHostProcess,
-  DesktopHostUncleanExitError,
   resolveDshAnchors,
   formatHostFailureMessage,
-  buildDesktopHostOptions,
-  missingDesktopForkPackages,
-  missingDesktopForkPackagesAsync,
 } = require('./desktop-host-process');
+const { missingDesktopForkPackages, missingDesktopForkPackagesAsync } = require('./desktop-fork-probe');
+const {
+  createHostTransport,
+  readyUrlPattern,
+  extractTransportExitStatus,
+} = require('./dsh-host-transport');
+const { connectHost } = require('../shared/host-url');
 const { readPin } = require('../shared/harness-upstream');
 const { spawnTreeOptions, killProcessTree, sameProcessStartTime } = require('../shared/process-tree');
 const { atomicWriteFileSync } = require('../shared/fs-safe');
-const { passSecretToChild, INTERNAL_SECRETS_END, INTERNAL_SECRETS_ENV } = require('../shared/secret');
 const { probeHarnessReady, isUnpublishedHarnessNpm } = require('./harness-browser-auth');
 const { applyPreparedPluginOverlays } = require('./desktop-plugin-runtime');
-const { attachLineStream } = require('./dsh-output-buffer');
 const {
-  resolveKillArgs, pidFileShellContext, trackManagedShell,
+  resolveKillArgs, pidFileShellContext,
   managedShellStopContext, windowsProcessImageName, windowsProcessStartTime, isSafeWindowsShell,
 } = require('./dsh-win-process');
 
 const PORT_SCAN_RANGE = 50;
 
-const READY_TIMEOUT_MS = 180_000;
 const LOG_LIMIT = 400;
 const YIELD_BUDGET_MS = 8;
 
@@ -376,41 +376,6 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/**
- * Host usable for TCP connects / fetch / BrowserView loads. Wildcard binds
- * (`0.0.0.0`, `::`) accept connections on loopback but are not themselves
- * connectable targets on every platform (Windows rejects them outright).
- */
-function connectHost(host) {
-  const value = String(host || '').trim().replace(/^\[|\]$/g, '');
-  if (!value || value === '0.0.0.0' || value === '::' || value === '*') {
-    return '127.0.0.1';
-  }
-  return value;
-}
-
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Readiness-line matcher for `dsh web: <url>`. The harness prints the
- * loopback URL today, but an externally installed dsh may echo the configured
- * host, so the pattern accepts loopback, localhost, the configured host, and
- * its connectable form instead of hardcoding `127.0.0.1|localhost` (L-2).
- */
-function readyUrlPattern(host) {
-  const hosts = new Set(['127.0.0.1', 'localhost']);
-  const configured = String(host || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
-  if (configured) {
-    // IPv6 literals appear bracketed inside URLs.
-    hosts.add(configured.includes(':') ? `[${configured}]` : configured);
-  }
-  hosts.add(connectHost(host).toLowerCase());
-  const alternatives = [...hosts].map(escapeRegExp).join('|');
-  return new RegExp(`dsh web:\\s*(https?:\\/\\/(?:${alternatives}):\\d+(?:\\/[^\\s]*)?)`, 'i');
-}
-
 function isPortInUse(host, port) {
   return new Promise((resolve) => {
     const socket = net.connect({ host, port });
@@ -590,16 +555,6 @@ async function ensureOwnedPort(host, wantedPort, log = () => {}, deps = {}) {
   return next;
 }
 
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
-
 function cancelledError(message = '启动已取消') {
   const error = new Error(message);
   error.code = 'DSH_CANCELLED';
@@ -679,8 +634,8 @@ class DshManager extends EventEmitter {
    */
   constructor(options = {}) {
     super();
-    /** @type {any} */ this.child = null; /** @type {any} */ this._hostProcess = null; this.state = 'idle'; this.logs = []; this.startLogIndex = null;
-    this.error = ''; this.failure = null; this.baseUrl = ''; this.sessionCookie = ''; this.injections = /** @type {unknown[]} */ ([]);
+    /** @type {any} */ this.child = null; /** @type {any} */ this._transport = null; this.state = 'idle'; this.logs = []; this.startLogIndex = null;
+    this.error = ''; this.failure = null; this.baseUrl = ''; this.sessionCookie = '';
     this.webReady = false; this.attached = false; this.host = '127.0.0.1'; this.port = 3080;
     this.generation = 0; this.inFlight = null; this._stopPromise = null; this._shellPids = new Map();
     this._compileCachePruned = false; this._pendingCompileCache = null;
@@ -874,25 +829,6 @@ class DshManager extends EventEmitter {
     return env;
   }
 
-  attachOutput(child) {
-    const pattern = readyUrlPattern(this.host);
-    const onLine = (line) => {
-      this.log(line, 'dsh');
-      const match = line.match(pattern);
-      if (!match) return;
-      // Wildcard hosts in the announced URL are bind targets, not connect
-      // targets: rewrite them so reachability checks and the BrowserView
-      // load use a connectable address.
-      const url = new URL(match[1]);
-      url.hostname = connectHost(url.hostname);
-      this.baseUrl = url.toString().replace(/\/$/, '');
-      this.webReady = true;
-      this._readyWaker?.();
-    };
-    attachLineStream(child.stdout, onLine);
-    attachLineStream(child.stderr, onLine);
-  }
-
   /**
    * 单飞入口：已有 in-flight start 时直接复用；ready 且子进程存活时直接返回。
    */
@@ -914,6 +850,36 @@ class DshManager extends EventEmitter {
     }
   }
 
+  /** @param {() => boolean} isCurrent */
+  async _cleanupLeftoverTransport(isCurrent) {
+    const leftover = this._transport;
+    if (leftover) {
+      this.log(`清理残留 ${leftover.label} 进程（pid ${leftover.pid ?? 'unknown'}）`);
+      await leftover.stop(false).catch(() => { /* best-effort leftover cleanup */ });
+      if (this._transport === leftover) this._transport = null;
+      if (this.child === leftover.child) this.child = null;
+      this._clearPidFile();
+      if (!isCurrent()) throw cancelledError();
+      return;
+    }
+    if (this.child) {
+      const leftoverChild = this.child;
+      this.log(`清理残留 dsh 进程（pid ${leftoverChild.pid}）`);
+      await this._stopOwnedProcess(leftoverChild.pid, { directChild: true });
+      if (this.child === leftoverChild) this.child = null;
+      this._clearPidFile();
+      await this._sleep(300);
+      if (!isCurrent()) throw cancelledError();
+    }
+  }
+
+  /** @param {any} launch */
+  _logLaunchMode(launch) {
+    if (launch.mode === 'desktop-host') this.log(`从官方 Host 启动 ${launch.harnessRoot || launch.args[0]}`);
+    else if (launch.kind === 'dsh') this.log(`启动 ${launch.command}`);
+    else this.log('通过 npx 启动 @deepseek-ai/dsh（首次会下载运行时）');
+  }
+
   async _start(options = {}) {
     const gen = ++this.generation;
     const isCurrent = () => gen === this.generation;
@@ -922,56 +888,33 @@ class DshManager extends EventEmitter {
       await this._stopPromise;
       if (!isCurrent()) throw cancelledError();
     }
-    // The controller opens the boundary before preparation; direct starts
-    // open it here. Keep the full history for diagnostics, not attribution.
     if (this.state !== 'starting') this.beginStartLog();
-
-    if (this._hostProcess) {
-      const leftoverHost = this._hostProcess;
-      this.log(`清理残留 desktop-host 进程（pid ${leftoverHost.pid ?? 'unknown'}）`);
-      await leftoverHost.stop(false).catch(() => { /* best-effort leftover cleanup */ });
-      if (this._hostProcess === leftoverHost) this._hostProcess = null;
-      if (this.child === leftoverHost.child) this.child = null;
-      this._clearPidFile();
-    } else if (this.child) {
-      const leftoverChild = this.child;
-      const leftover = leftoverChild.pid;
-      this.log(`清理残留 dsh 进程（pid ${leftover}）`);
-      await this._stopOwnedProcess(leftover, { directChild: true });
-      if (this.child === leftoverChild) this.child = null;
-      this._clearPidFile();
-      await this._sleep(300);
-      if (!isCurrent()) throw cancelledError();
-    }
+    await this._cleanupLeftoverTransport(isCurrent);
 
     const config = options.configSnapshot || this._loadConfig();
     if (!config.workspace || !fs.existsSync(config.workspace)) {
       throw new Error(`工作区不存在：${config.workspace || '(空)'}`);
     }
-    const preparedHarnessRoot = await this._prepareStartRuntime(isCurrent);
-    options = await applyPreparedPluginOverlays(options, { harnessRoot: preparedHarnessRoot, isCurrent, cancelledError });
-    await awaitLoginShellEnvironment();
+    const loginEnv = awaitLoginShellEnvironment();
+    const prepOverlays = this._prepareStartRuntime(isCurrent).then((harnessRoot) => applyPreparedPluginOverlays(options, { harnessRoot, isCurrent, cancelledError }));
+    [options] = await Promise.all([prepOverlays, loginEnv]);
     if (!isCurrent()) throw cancelledError();
+
     const launchPrepStart = Date.now();
     const port = Number(options.port) || Number(config.port) || 3080;
     const launch = await this._buildLaunchAsync({ ...config, ...options, port });
     await yieldIfSlow(launchPrepStart);
     if (!isCurrent()) throw cancelledError();
+
     const expectedUrl = `http://${connectHost(launch.host)}:${launch.port}`;
     this.host = launch.host; this.port = launch.port; this.error = '';
-    this.attached = false; this.webReady = false; this.sessionCookie = ''; this.injections = [];
+    this.attached = false; this.webReady = false; this.sessionCookie = '';
     this.setState('starting', { baseUrl: expectedUrl, attached: false, failure: null });
     this.log(`工作区 ${config.workspace}`);
     this.log(`启动本机服务 ${expectedUrl}`);
-    if (launch.mode === 'desktop-host') this.log(`从官方 Host 启动 ${launch.harnessRoot || launch.args[0]}`);
-    else if (launch.kind === 'source') this.log(`从官方源码启动 ${launch.args[0]}`);
-    else if (launch.kind === 'dsh') this.log(`启动 ${launch.command}`);
-    else this.log('通过 npx 启动 @deepseek-ai/dsh（首次会下载运行时）');
+    this._logLaunchMode(launch);
 
-    const startCtx = { gen, isCurrent, config, options, launch, expectedUrl };
-    return launch.mode === 'desktop-host'
-      ? this._startDesktopHost(startCtx)
-      : this._startChildLaunch(startCtx);
+    return this._startTransport({ gen, isCurrent, config, options, launch, expectedUrl });
   }
 
   _prepareStartEnv(/** @type {any} */ config, /** @type {any} */ options, /** @type {any} */ launch) {
@@ -990,206 +933,111 @@ class DshManager extends EventEmitter {
     return { promise, getError: () => pidRecordError };
   }
 
-  _onHostUnexpectedExit(/** @type {number} */ gen, /** @type {any} */ hostProcess, /** @type {{ code?: number | null, signal?: string | null }} */ info) {
-    if (gen !== this.generation || this._hostProcess !== hostProcess) return;
-    if (this._hostProcess === hostProcess) this._hostProcess = null;
-    if (this.child === hostProcess.child) this.child = null;
+  /** @param {number} gen @param {any} transport @param {{ code?: number | null, signal?: string | null, message?: string }} info */
+  _onTransportExit(gen, transport, info) {
+    if (gen !== this.generation || this._transport !== transport) return;
+    this._transport = null;
+    if (this.child === transport.child) this.child = null;
     this._clearPidFile();
     this.sessionCookie = '';
     if (this.state === 'stopping' || this.state === 'idle' || (this.state === 'error' && this.failure)) return;
-    const message = `desktop-host 进程结束（code ${info.code ?? 'null'}, signal ${info.signal || 'none'}）`;
+    const message = info.message || `${transport.label} 进程结束（code ${info.code ?? 'null'}, signal ${info.signal || 'none'}）`;
     this.error = message;
     this.log(message, 'error');
     this.setState('error', { error: message, failure: failureRecord('runtime', message, info.code ?? null, info.signal ?? null) });
   }
 
-  async _handleDesktopHostError(/** @type {any} */ error, /** @type {() => boolean} */ isCurrent, /** @type {any} */ hostProcess, /** @type {any} */ spawnedChild) {
-    await hostProcess?.stop(false).catch(() => { /* cleanup after host startup abort */ });
-    if (this._hostProcess === hostProcess) this._hostProcess = null;
-    if (this.child === spawnedChild) this.child = null;
-    this._clearPidFile();
+  /** @param {any} error @param {() => boolean} isCurrent @param {any} transport @param {any} spawnedChild */
+  async _handleTransportStartError(error, isCurrent, transport, spawnedChild) {
     if (!isCurrent()) {
+      await transport?.stop(false).catch(() => { /* cleanup after cancelled start */ });
+      if (this._transport === transport) this._transport = null;
+      if (this.child === spawnedChild) this.child = null;
+      this._clearPidFile();
       throw error && error.code === 'DSH_CANCELLED' ? error : cancelledError();
     }
     if (!this.failure) {
       const message = formatHostFailureMessage(error);
       this.error = message;
       for (const line of String(message).split(/\r?\n/)) { if (line) this.log(line, 'error'); }
-      const code = error instanceof DesktopHostUncleanExitError ? error.code : null;
-      const signal = error instanceof DesktopHostUncleanExitError ? error.signal : null;
+      const { code, signal } = extractTransportExitStatus(error);
       this.setState('error', { error: message, failure: failureRecord('startup', message, code, signal) });
     }
+    await transport?.stop(false).catch(() => { /* cleanup after startup abort */ });
+    if (this._transport === transport) this._transport = null;
+    if (this.child === spawnedChild) this.child = null;
+    this._clearPidFile();
     throw error;
   }
 
-  async _startDesktopHost(/** @type {{ gen: number, isCurrent: () => boolean, config: any, options: any, launch: any }} */ { gen, isCurrent, config, options, launch }) {
+  /** @param {{ gen: number, isCurrent: () => boolean, config: any, options: any, launch: any, expectedUrl: string }} ctx */
+  async _startTransport({ gen, isCurrent, config, options, launch, expectedUrl }) {
     const env = this._prepareStartEnv(config, options, launch);
     if (!isCurrent()) throw cancelledError();
-    /** @type {any} */ let hostProcess = null;
+    /** @type {any} */ let transport = null;
     /** @type {any} */ let spawnedChild = null;
     const safeRoot = () => { try { return harnessRoot(); } catch { return ''; } };
     try {
-      hostProcess = this._deps.createDesktopHostProcess(buildDesktopHostOptions({
-        launch, config, options, env, harnessRootFallback: launch.harnessRoot || safeRoot(),
+      transport = createHostTransport({
+        launch,
+        config,
+        options,
+        env,
+        expectedUrl,
+        harnessRootFallback: launch.harnessRoot || safeRoot(),
         pnpmEntry: this._deps.resolvePnpmEntry(),
-        internalSecrets: { DSH_DESKTOP_INSTALL_TOKEN: this._deps.desktopInstallToken(), DSHD_TASK_CONTROL_TOKEN: this._deps.taskControlToken(), DSHD_PLATFORM_TOKEN: this._deps.platformToken() },
-        onLog: (line) => this.log(line, 'dsh'),
-        onExit: (info) => this._onHostUnexpectedExit(gen, hostProcess, info),
-      }));
-      this._hostProcess = hostProcess;
-      const startPromise = hostProcess.start();
-      spawnedChild = hostProcess.child || null;
+        internalSecrets: {
+          DSH_DESKTOP_INSTALL_TOKEN: this._deps.desktopInstallToken(),
+          DSHD_TASK_CONTROL_TOKEN: this._deps.taskControlToken(),
+          DSHD_PLATFORM_TOKEN: this._deps.platformToken(),
+        },
+        createDesktopHostProcess: this._deps.createDesktopHostProcess,
+        isCurrent,
+        cancelledError,
+        spawnHarness: (cmd, args, opts) => this._spawnHarness(cmd, args, opts),
+        isReachable: (url, guard) => this._isReachable(url, guard),
+        sleep: (ms) => this._sleep(ms),
+        stopOwnedProcess: (pid, ctxOverride) => this._stopOwnedProcess(pid, ctxOverride),
+        isSafeToKill,
+        shellPids: this._shellPids,
+        onWebReady: (url) => {
+          if (gen === this.generation && this._transport === transport) {
+            this.baseUrl = url;
+            this.webReady = true;
+          }
+        },
+      });
+      transport.onLog((line) => this.log(line, 'dsh'));
+      transport.onExit((/** @type {any} */ info) => this._onTransportExit(gen, transport, info));
+      this._transport = transport;
+
+      const startPromise = transport.start();
+      spawnedChild = transport.child || null;
       this.child = spawnedChild;
-      const pidTracker = this._trackSpawnedPid(spawnedChild, launch.port, false, isCurrent);
+      const pidTracker = this._trackSpawnedPid(
+        spawnedChild,
+        launch.port,
+        transport.isShell,
+        () => !transport.ended && isCurrent(),
+      );
       const ready = await startPromise;
       await pidTracker.promise;
       if (pidTracker.getError()) throw pidTracker.getError();
       if (!isCurrent()) throw cancelledError();
-      this.sessionCookie = ready.authenticationCookie || '';
-      this.injections = Array.isArray(ready.injections) ? ready.injections : [];
+      if (ready.authenticationCookie) this.sessionCookie = ready.authenticationCookie;
       this.webReady = true;
       this.setState('ready', { baseUrl: ready.baseUrl, attached: false, failure: null });
       this._pruneStaleCompileCacheOnce();
       this.log(`Web UI 就绪 ${ready.baseUrl}`);
       return ready.baseUrl;
     } catch (error) {
-      return this._handleDesktopHostError(error, isCurrent, hostProcess, spawnedChild);
+      return this._handleTransportStartError(error, isCurrent, transport, spawnedChild);
     }
-  }
-
-  async _startChildLaunch(/** @type {{ gen: number, isCurrent: () => boolean, config: any, options: any, launch: any, expectedUrl: string }} */ { gen, isCurrent, config, options, launch, expectedUrl }) {
-    const readiness = /** @type {any} */ (deferred());
-    /** @type {any} */ let child = null;
-    try {
-      const env = this._prepareStartEnv(config, options, launch);
-      const stdinSecrets = launch.kind === 'source';
-      if (stdinSecrets) env[INTERNAL_SECRETS_ENV] = '1';
-      if (!isCurrent()) throw cancelledError();
-      child = this._spawnHarness(launch.command, launch.args, { cwd: config.workspace, env, stdio: ['pipe', 'pipe', 'pipe'] });
-      this.child = child;
-      if (stdinSecrets) {
-        try {
-          passSecretToChild(child, 'DSH_DESKTOP_INSTALL_TOKEN', this._deps.desktopInstallToken());
-          passSecretToChild(child, 'DSHD_TASK_CONTROL_TOKEN', this._deps.taskControlToken());
-          passSecretToChild(child, 'DSHD_PLATFORM_TOKEN', this._deps.platformToken());
-          child.stdin.write(`${INTERNAL_SECRETS_END}\n`);
-        } catch (/** @type {any} */ error) {
-          this.log(`内部令牌下发失败：${error && error.message ? error.message : error}`, 'error');
-        }
-      }
-      this.attachOutput(child);
-      let childEnded = false;
-      child.on('error', (/** @type {any} */ error) => { childEnded = true; this._onChildError(gen, child, error, readiness); });
-      child.on('exit', (/** @type {any} */ code, /** @type {any} */ signal) => { childEnded = true; this._onChildExit(gen, child, code, signal, readiness); });
-      const spawned = child;
-      const isShell = trackManagedShell(this._shellPids, spawned, launch.command);
-      const pidTracker = this._trackSpawnedPid(spawned, launch.port, isShell, () => !childEnded && isCurrent());
-      this.waitUntilReady(expectedUrl, child, gen).then((url) => readiness.resolve(url), (error) => readiness.reject(error));
-      const url = await readiness.promise;
-      await pidTracker.promise;
-      if (pidTracker.getError()) throw pidTracker.getError();
-      if (!isCurrent()) throw cancelledError();
-      this.setState('ready', { baseUrl: url, attached: false, failure: null });
-      this._pruneStaleCompileCacheOnce();
-      this.log(`Web UI 就绪 ${url}`);
-      return url;
-    } catch (/** @type {any} */ error) {
-      if (!isCurrent()) throw error;
-      const pid = (child || this.child)?.pid;
-      if (!this.failure) {
-        const message = error && error.message ? error.message : String(error);
-        this.error = message; this.log(message, 'error');
-        this.setState('error', { error: message, failure: failureRecord('startup', message, null, null) });
-      }
-      if (pid) await this._stopOwnedProcess(pid, child && pid === child.pid ? { directChild: true } : undefined);
-      if (this.child === child) this.child = null;
-      this._clearPidFile();
-      throw error;
-    }
-  }
-
-  /** 当前代 child 的 error 事件：立即失败，保留真实错误，不等超时。 */
-  _onChildError(gen, child, error, readiness) {
-    if (gen !== this.generation || this.child !== child) {
-      return; // 旧 child 或已失效 generation 的事件，一律无效
-    }
-    const message = error && error.message ? error.message : String(error);
-    if (!child.pid || child.exitCode !== null || child.signalCode) {
-      this.child = null;
-      this._clearPidFile();
-    }
-    this.error = message;
-    this.log(message, 'error');
-    const phase = this.state === 'ready' ? 'runtime' : 'startup';
-    const failure = failureRecord(phase, message, null, null);
-    this.setState('error', { error: message, failure });
-    this._readyWaker?.();
-    readiness.reject(error instanceof Error ? error : new Error(message));
-  }
-
-  /** 当前代 child 的 exit 事件：就绪前立即失败；就绪后记录 runtime failure；同时清 PID。 */
-  _onChildExit(gen, child, code, signal, readiness) {
-    if (gen !== this.generation || this.child !== child) {
-      return; // 旧 child 或已失效 generation 的事件，一律无效
-    }
-    this.child = null;
-    this._clearPidFile();
-    if (this.state === 'stopping' || this.state === 'idle') {
-      return; // stop 主动结束，状态由 stop() 收尾
-    }
-    if (this.state === 'error' && this.failure) {
-      return; // The first child error remains the cause; exit only releases ownership.
-    }
-    const message = `dsh 进程结束（code ${code ?? 'null'}, signal ${signal || 'none'}）`;
-    const phase = this.state === 'ready' ? 'runtime' : 'startup';
-    const failure = failureRecord(phase, message, code, signal);
-    this.error = message;
-    this.log(message, 'error');
-    this.setState('error', { error: message, failure });
-    if (phase === 'startup') {
-      this._readyWaker?.();
-      readiness.reject(new Error(message));
-    }
-  }
-
-  /**
-   * 就绪轮询：每一轮都校验 generation 与 child 身份；被 stop 取消时抛 DSH_CANCELLED。
-   * 启动期失败由 error/exit 处理器即时 reject readiness，这里负责正常就绪与超时。
-   */
-  async waitUntilReady(baseUrl, child, gen) {
-    const started = Date.now();
-    while (true) {
-      if (gen !== this.generation || this.child !== child) throw cancelledError();
-      if (child.exitCode !== null) throw new Error(this.error || `dsh 已退出（code ${child.exitCode}）`);
-      const target = this.baseUrl || baseUrl;
-      const stillCurrent = () => gen === this.generation && this.child === child;
-      if (this.webReady && await this._isReachable(target, stillCurrent)) {
-        // 注入的探活实现可能忽略 guard：发布 URL 前必须再次校验代际与 child。
-        if (!stillCurrent()) throw cancelledError();
-        this.baseUrl = target;
-        return target;
-      }
-      if (Date.now() - started >= READY_TIMEOUT_MS) {
-        throw new Error('启动超时。若本机已安装 dsh，检查端口占用；否则确认 npx 能运行 @deepseek-ai/dsh。');
-      }
-      await this._sleepUntilReady(400);
-    }
-  }
-
-  /** @param {number} ms */
-  _sleepUntilReady(ms) {
-    if (this.webReady) return this._sleep(ms);
-    return new Promise((resolve) => {
-      const done = () => { if (this._readyWaker === done) this._readyWaker = null; resolve(undefined); };
-      this._readyWaker = done;
-      Promise.resolve(this._sleep(ms)).then(done, done);
-    });
   }
 
   async stop() {
     // Every stop request also cancels a start queued behind an earlier stop.
     this.generation += 1;
-    this._readyWaker?.();
     this.preparationAbort?.abort();
     this.inFlight = null;
     if (this._stopPromise) {
@@ -1238,55 +1086,41 @@ class DshManager extends EventEmitter {
   async _doStop() {
     this.attached = false;
     this.sessionCookie = '';
-    this.injections = [];
-    const hp = this._hostProcess;
+    const transport = this._transport;
     const child = this.child;
-    if (hp) {
-      this.setState('stopping', { error: '' });
-      this.log(`停止 desktop-host（pid ${hp.pid ?? 'unknown'}）`);
-      try {
-        await hp.stop(false);
-        if (this._hostProcess === hp) this._hostProcess = null;
-        return this._finishIdleStop(child);
-      } catch (error) {
-        const message = error?.message || String(error);
-        this.log(message, 'error');
-        this.setState('error', { error: message, failure: failureRecord('stop', message, null, null) });
-        throw error;
-      }
-    }
-    const target = child?.pid ? { pid: child.pid, context: { directChild: true } } : await this._resolvePidFileTarget();
+    const targetPid = transport?.pid ?? child?.pid ?? null;
     try {
-      if (target) {
+      if (transport) {
         this.setState('stopping', { error: '' });
-        this.log(`停止 dsh（pid ${target.pid}）`);
-        let stopContext = /** @type {any} */ (target.context);
-        if (child && process.platform !== 'win32') {
-          const safeBeforeTerm = await isSafeToKill(target.pid, undefined, stopContext);
-          const exited = new Promise((r) => { child.once?.('exit', r); });
-          try { child.kill('SIGTERM'); } catch { /* Tree cleanup below owns the stop result. */ }
-          await Promise.race([exited, this._sleep(800)]);
-          if (safeBeforeTerm) stopContext = { ...(stopContext || {}), preverifiedGroup: true };
+        this.log(`停止 ${transport.label}（pid ${transport.pid ?? 'unknown'}）`);
+        await transport.stop(false);
+        if (this._transport === transport) this._transport = null;
+      } else {
+        const target = await this._resolvePidFileTarget();
+        if (target) {
+          this.setState('stopping', { error: '' });
+          this.log(`停止 dsh（pid ${target.pid}）`);
+          await this._stopOwnedProcess(target.pid, target.context);
         }
-        await this._stopOwnedProcess(target.pid, stopContext);
       }
     } catch (error) {
       const message = error?.message || String(error);
       this.log(message, 'error');
-      if (target && !this._processAlive(target.pid)) return this._finishIdleStop(child);
+      const fallbackPid = targetPid ?? pidFilePid(this._readPidFile());
+      if (fallbackPid && !this._processAlive(fallbackPid)) return this._finishIdleStop(child);
       this.setState('error', { error: message, failure: failureRecord('stop', message, null, null) });
       throw error;
     }
     this._finishIdleStop(child);
   }
+
   _finishIdleStop(/** @type {any} */ child) {
-    this._hostProcess = null;
+    this._transport = null;
     if (this.child === child) this.child = null;
     this._clearPidFile();
     this.baseUrl = '';
     this.webReady = false;
     this.sessionCookie = '';
-    this.injections = [];
     if (this.state !== 'idle') this.setState('idle', { error: '', failure: null });
   }
   async restart() { await this.stop(); await this._sleep(50); return this.start(); }

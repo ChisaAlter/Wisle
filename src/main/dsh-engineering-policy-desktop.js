@@ -87,28 +87,8 @@ function ensureDesktopEngineeringPolicy(options = {}) {
   };
 }
 
-/**
- * Prepare `dsh-engineering-policy` as an optional built-in during `HarnessController.performStartOnce`.
- * @param {any} controller
- * @param {() => void} checkCurrent
- * @param {string[]} patchFiles
- */
-async function prepareEngineeringPolicyForStart(controller, checkCurrent, patchFiles) {
-  const result = await controller.prepareOptionalBuiltin(
-    '桌面工程规范（dsh-engineering-policy）',
-    () => controller.ensureEngineeringPolicyPlugin(),
-    checkCurrent,
-  );
-  if (result?.overlayFile) patchFiles.push(result.overlayFile);
-  if (result && result.ok && result.overlayFile) {
-    controller.dsh.log(result.added ? '已接入桌面工程规范' : '桌面工程规范已就绪', 'app');
-  }
-  return result;
-}
-
 module.exports = {
   ENGINEERING_POLICY_PACKAGE,
   ENGINEERING_POLICY_INSERT_ID,
   ensureDesktopEngineeringPolicy,
-  prepareEngineeringPolicyForStart,
 };

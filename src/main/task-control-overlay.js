@@ -1,6 +1,9 @@
 'use strict';
 
-const { stageDesktopPluginRuntime } = require('./desktop-plugin-runtime');
+const {
+  stageDesktopPluginRuntime,
+  stageDesktopPluginRuntimeAsync,
+} = require('./desktop-plugin-runtime');
 const {
   createAliasFilter,
   createOverlayInstaller,
@@ -22,6 +25,15 @@ const taskControlInstaller = createOverlayInstaller({
   overlayFilename: TASK_CONTROL_OVERLAY_FILENAME,
   resolveSourceDir: () => resolveProjectSourceDir('vendor', TASK_CONTROL_PACKAGE),
   stageRuntime: ({ sourceDir, profileDir, manifest }) => stageDesktopPluginRuntime({
+    packageName: TASK_CONTROL_PACKAGE,
+    sourceDir,
+    profileDir,
+    manifest,
+    entries: TASK_CONTROL_ENTRIES,
+    label: 'Task Control',
+    linkPeers: false,
+  }),
+  stageRuntimeAsync: ({ sourceDir, profileDir, manifest }) => stageDesktopPluginRuntimeAsync({
     packageName: TASK_CONTROL_PACKAGE,
     sourceDir,
     profileDir,
@@ -63,6 +75,15 @@ function ensureDesktopTaskControl(options = {}) {
   return taskControlInstaller.ensure(options);
 }
 
+/**
+ * Async variant of {@link ensureDesktopTaskControl} used on the Electron
+ * startup path so runtime staging and overlay writes stay off the main thread.
+ * @param {{ sourceDir?: string, profileDir?: string }} [options]
+ */
+async function ensureDesktopTaskControlAsync(options = {}) {
+  return taskControlInstaller.ensureAsync(options);
+}
+
 const withoutTaskControlAliases = createAliasFilter(TASK_CONTROL_ALIASES);
 
 module.exports = {
@@ -70,4 +91,5 @@ module.exports = {
   TASK_CONTROL_INSERT_ID,
   withoutTaskControlAliases,
   ensureDesktopTaskControl,
+  ensureDesktopTaskControlAsync,
 };

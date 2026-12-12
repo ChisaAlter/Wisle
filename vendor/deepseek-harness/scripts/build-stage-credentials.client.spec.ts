@@ -297,6 +297,105 @@ describe('build stage credentials', () => {
     expect(after.stages.web?.outputs).toBe(before.stages.web?.outputs)
   })
 
+  it('preserves host credentials across partial client/web rebuilds when client-phase Node bundles, assets, and tsbuildinfo change', async () => {
+    const root = repository()
+    const envV1 = { DSH_CLIENT_COMMIT_HASH: 'aaaaaaa' }
+    const envV2 = { DSH_CLIENT_COMMIT_HASH: 'bbbbbbb' }
+
+    // Client-phase package (`clientBundle` without `hostPhase: true`), like `packages/client/modules`.
+    mkdirSync(resolve(root, 'packages/client/modules/lib/types'), { recursive: true })
+    writeFileSync(
+      resolve(root, 'packages/client/modules/tsdown.config.ts'),
+      "import { clientBundle } from '../tsdown.client.ts'\nexport default clientBundle(import.meta.dirname, ['lib/types/index.js'])\n",
+    )
+    writeFileSync(resolve(root, 'packages/client/modules/lib/index.js'), 'export const commit = "aaaaaaa"\n')
+    writeFileSync(resolve(root, 'packages/client/modules/lib/client.js'), 'export const client = "aaaaaaa"\n')
+    writeFileSync(resolve(root, 'packages/client/modules/lib/tsconfig.tsbuildinfo'), '{"v":1}\n')
+
+    // Client package assets (`lib/assets/`) outside `ui-user-terminal`.
+    mkdirSync(resolve(root, 'packages/client/ui-brand-official/lib/assets'), { recursive: true })
+    writeFileSync(resolve(root, 'packages/client/ui-brand-official/lib/assets/logo-111111111111.png'), 'png-v1')
+
+    // Client-phase package that also owns Host Typert + Host tsbuildinfo (like `packages/client/file-upload`).
+    mkdirSync(resolve(root, 'packages/client/file-upload/lib'), { recursive: true })
+    writeFileSync(
+      resolve(root, 'packages/client/file-upload/tsdown.config.ts'),
+      "import { clientBundle } from '../tsdown.client.ts'\nexport default clientBundle(import.meta.dirname, ['lib/types/index.js'])\n",
+    )
+    writeFileSync(resolve(root, 'packages/client/file-upload/lib/index.js'), 'export const upload = 1\n')
+    writeFileSync(resolve(root, 'packages/client/file-upload/lib/client.js'), 'export const uploadClient = 1\n')
+    writeFileSync(resolve(root, 'packages/client/file-upload/lib/typert.host.js'), 'export const typert = 1\n')
+    writeFileSync(resolve(root, 'packages/client/file-upload/lib/typert.host.d.ts'), 'export declare const typert: number\n')
+    writeFileSync(resolve(root, 'packages/client/file-upload/lib/tsconfig.host.tsbuildinfo'), '{"host":1}\n')
+
+    // Host-phase package (`hostPhase: true`), like `packages/client/hmr`.
+    mkdirSync(resolve(root, 'packages/client/hmr/lib'), { recursive: true })
+    writeFileSync(
+      resolve(root, 'packages/client/hmr/tsdown.config.ts'),
+      "import { clientBundle } from '../tsdown.client.ts'\nexport default clientBundle(import.meta.dirname, ['lib/types/index.js'], { hostPhase: true })\n",
+    )
+    writeFileSync(resolve(root, 'packages/client/hmr/lib/index.js'), 'export const hmrHost = 1\n')
+    writeFileSync(resolve(root, 'packages/client/hmr/lib/client.js'), 'export const hmrClient = 1\n')
+
+    // Non-`packages/client/*` packages: one client-only, one dual-face (`tsconfig.host.json`).
+    mkdirSync(resolve(root, 'packages/experimental/client-ui-voice-input/lib/types'), { recursive: true })
+    writeFileSync(
+      resolve(root, 'packages/experimental/client-ui-voice-input/tsdown.config.ts'),
+      "import { clientBundle } from '../../client/tsdown.client.ts'\nexport default clientBundle(import.meta.dirname, ['lib/types/index.js'])\n",
+    )
+    writeFileSync(resolve(root, 'packages/experimental/client-ui-voice-input/lib/index.js'), 'export const voice = 1\n')
+    writeFileSync(resolve(root, 'packages/experimental/client-ui-voice-input/lib/client.js'), 'export const voiceClient = 1\n')
+    writeFileSync(resolve(root, 'packages/experimental/client-ui-voice-input/lib/tsconfig.tsbuildinfo'), '{"v":1}\n')
+    writeFileSync(resolve(root, 'packages/experimental/client-ui-voice-input/lib/types/index.d.ts'), 'export declare const voice: number\n')
+
+    mkdirSync(resolve(root, 'packages/api/gateway/lib/types'), { recursive: true })
+    writeFileSync(resolve(root, 'packages/api/gateway/tsconfig.host.json'), '{}\n')
+    writeFileSync(
+      resolve(root, 'packages/api/gateway/tsdown.config.ts'),
+      "import { clientBundle } from '../../client/tsdown.client.ts'\nexport default clientBundle(import.meta.dirname, ['lib/types/index.js'], { dualClient: true })\n",
+    )
+    writeFileSync(resolve(root, 'packages/api/gateway/lib/types/index.js'), 'export const gwTypes = 1\n')
+    writeFileSync(resolve(root, 'packages/api/gateway/lib/index.js'), 'export const gw = 1\n')
+    writeFileSync(resolve(root, 'packages/api/gateway/lib/client.js'), 'export const gwClient = 1\n')
+
+    const before = await recordAll(root, envV1)
+
+    // Simulate a partial ['client', 'web'] rebuild for envV2 mutating only client-owned outputs.
+    writeFileSync(resolve(root, 'packages/client/modules/lib/index.js'), 'export const commit = "bbbbbbb"\n')
+    writeFileSync(resolve(root, 'packages/client/modules/lib/client.js'), 'export const client = "bbbbbbb"\n')
+    writeFileSync(resolve(root, 'packages/client/modules/lib/tsconfig.tsbuildinfo'), '{"v":2}\n')
+    writeFileSync(resolve(root, 'packages/client/ui-brand-official/lib/assets/logo-111111111111.png'), 'png-v2')
+    writeFileSync(resolve(root, 'packages/client/file-upload/lib/index.js'), 'export const upload = 2\n')
+    writeFileSync(resolve(root, 'packages/experimental/client-ui-voice-input/lib/index.js'), 'export const voice = 2\n')
+    writeFileSync(resolve(root, 'packages/experimental/client-ui-voice-input/lib/tsconfig.tsbuildinfo'), '{"v":2}\n')
+    writeFileSync(resolve(root, 'packages/api/gateway/lib/index.js'), 'export const gw = 2\n')
+
+    const after = await buildStageCredentials(root, envV2, ['client', 'web'], before, createTreeIndex(root))
+    expect(after.stages.host).toEqual(before.stages.host)
+    await writeStageCredentials(root, after)
+    await expect(stagesToRun(root, envV2, readStageCredentials(root))).resolves.toEqual([])
+
+    // Tampering with a client-phase Node bundle invalidates only client/web, not host.
+    writeFileSync(resolve(root, 'packages/client/modules/lib/index.js'), 'export const commit = "tampered"\n')
+    await expect(stagesToRun(root, envV2, readStageCredentials(root))).resolves.toEqual(['client', 'web'])
+    writeFileSync(resolve(root, 'packages/client/modules/lib/index.js'), 'export const commit = "bbbbbbb"\n')
+
+    // Host-owned outputs (hostPhase Node bundle, Host Typert, Host tsbuildinfo, dual-face host lib/types) still fail closed on host.
+    for (const hostOutput of [
+      'packages/client/hmr/lib/index.js',
+      'packages/client/file-upload/lib/typert.host.js',
+      'packages/client/file-upload/lib/typert.host.d.ts',
+      'packages/client/file-upload/lib/tsconfig.host.tsbuildinfo',
+      'packages/api/gateway/lib/types/index.js',
+    ]) {
+      const target = resolve(root, hostOutput)
+      const original = readFileSync(target, 'utf8')
+      writeFileSync(target, `${original}// drifted\n`)
+      await expect(stagesToRun(root, envV2, readStageCredentials(root))).resolves.toEqual(['host', 'client', 'web'])
+      writeFileSync(target, original)
+    }
+  })
+
   it('records diagnostics for every stage it captures', async () => {
     const root = repository()
     const credential = await captureStageCredential(root, 'host', {}, createTreeIndex(root))

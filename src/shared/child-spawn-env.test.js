@@ -241,7 +241,7 @@ test('pruneStaleCompileCaches 异步清理旧版本目录并保留当前版本',
 
 test('dsh-cli-runner 常驻服务主动 flushCompileCache，在强杀后仍保留非空编译缓存', async (t) => {
   const runnerSrc = fs.readFileSync(path.join(__dirname, '..', 'main', 'dsh-cli-runner.mjs'), 'utf8');
-  assert.match(runnerSrc, /flushCompileCache/);
+  assert.match(runnerSrc, /scheduleCompileCacheFlush|flushCompileCache/);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-flush-cache-'));
   const cacheDir = path.join(root, 'cache');
   const modFile = path.join(root, 'resident-mod.mjs');

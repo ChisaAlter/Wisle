@@ -150,9 +150,13 @@ const CHECK_IGNORE_TIMEOUT_MS = 10_000;
  * @param {string} command
  * @param {string} cwd
  * @param {string[]} relPaths
+ * @param {AbortSignal} [signal]
  * @returns {Promise<{ ignored: Set<string>, gitMissing: boolean, enoent: boolean }>}
  */
-function runCheckIgnore(command, cwd, relPaths) {
+function runCheckIgnore(command, cwd, relPaths, signal) {
+  if (signal?.aborted) {
+    return Promise.resolve({ ignored: new Set(), gitMissing: true, enoent: false });
+  }
   return new Promise((resolve) => {
     const child = spawn(command, ['-C', cwd, 'check-ignore', '--no-index', '--stdin', '-z'], {
       windowsHide: true,
@@ -164,13 +168,20 @@ function runCheckIgnore(command, cwd, relPaths) {
     let bytes = 0;
     let overflow = false;
     let settled = false;
+    let onAbort = () => {};
     /** @param {{ ignored: Set<string>, gitMissing: boolean, enoent: boolean }} result */
     const finish = (result) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       resolve(result);
     };
+    onAbort = () => {
+      killProcessTree(child);
+      finish({ ignored: new Set(), gitMissing: true, enoent: false });
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
     const timer = setTimeout(() => {
       killProcessTree(child);
       finish({ ignored: new Set(), gitMissing: true, enoent: false });
@@ -207,22 +218,54 @@ function runCheckIgnore(command, cwd, relPaths) {
 /**
  * @param {string} cwd
  * @param {string[]} relPaths
+ * @param {{ signal?: AbortSignal }} [options]
  */
-async function gitIgnoredSet(cwd, relPaths) {
-  if (relPaths.length === 0) return { ignored: new Set(), gitMissing: false };
-  let res = await runCheckIgnore('git', cwd, relPaths);
-  if (res.enoent) {
+async function gitIgnoredSet(cwd, relPaths, options) {
+  const signal = options?.signal;
+  if (relPaths.length === 0 || signal?.aborted) return { ignored: new Set(), gitMissing: false };
+  let res = await runCheckIgnore('git', cwd, relPaths, signal);
+  if (res.enoent && !signal?.aborted) {
     const fallback = probeGitExecutable();
-    if (fallback) res = await runCheckIgnore(fallback, cwd, relPaths);
+    if (fallback) res = await runCheckIgnore(fallback, cwd, relPaths, signal);
   }
   return { ignored: res.ignored, gitMissing: res.gitMissing };
+}
+
+/**
+ * Single-pass filter of `readdir` entries: drops `.git`, builds relative paths,
+ * and records whether `.git` or `.gitignore` exists in the listed directory.
+ * @param {fs.Dirent[]} names
+ * @param {string} relativePath
+ */
+function partitionDirEntries(names, relativePath) {
+  /** @type {fs.Dirent[]} */
+  const candidates = [];
+  /** @type {string[]} */
+  const relPaths = [];
+  let targetHasDotGit = false;
+  let targetHasGitIgnore = false;
+  const caseInsensitiveFs = process.platform === 'win32' || process.platform === 'darwin';
+  for (let i = 0; i < names.length; i += 1) {
+    const entry = names[i];
+    const name = entry.name;
+    const lowered = caseInsensitiveFs ? name.toLowerCase() : name;
+    if (lowered === '.git') {
+      targetHasDotGit = true;
+      if (name === '.git') continue;
+    } else if (lowered === '.gitignore') {
+      targetHasGitIgnore = true;
+    }
+    candidates.push(entry);
+    relPaths.push(entryRelativePath(relativePath, name));
+  }
+  return { candidates, relPaths, targetHasDotGit, targetHasGitIgnore };
 }
 
 async function listDir(cwd, relativePath) {
   const auth = authority();
   const resolved = resolveInsideWithBase(auth, cwd, relativePath);
   if (!resolved) return fail('Path is outside the workspace.', 'workspace/outside');
-  const realTarget = await canonicalInside(cwd, resolved.target, auth, resolved.base);
+  const realTarget = resolved.realTarget ?? await canonicalInside(cwd, resolved.target, auth, resolved.base);
   if (!realTarget) return fail('Path is outside the workspace.', 'workspace/outside');
   let names;
   try {
@@ -230,8 +273,7 @@ async function listDir(cwd, relativePath) {
   } catch (error) {
     return fail(error.message || 'Could not list directory.');
   }
-  const candidates = names.filter((entry) => entry.name !== '.git');
-  const relPaths = candidates.map((entry) => entryRelativePath(relativePath, entry.name));
+  const { candidates, relPaths, targetHasDotGit, targetHasGitIgnore } = partitionDirEntries(names, relativePath);
   let ignored;
   let gitMissing = false;
   if (candidates.length === 0) {
@@ -239,11 +281,14 @@ async function listDir(cwd, relativePath) {
   } else {
     const fast = await matchGitIgnoredInProcess({
       cwd,
+      realCwd: resolved.base ?? undefined,
       relativePath,
       target: resolved.target,
       realTarget,
       candidates,
       relPaths,
+      targetHasDotGit,
+      targetHasGitIgnore,
     });
     if (fast.handled) {
       ignored = fast.ignored;
@@ -632,13 +677,14 @@ async function deleteToTrash(cwd, relativePath) {
 }
 
 const { createWorkspaceSearcher } = require('./workspace-search');
-const { searchContent, cancelSearch } = createWorkspaceSearcher({
+const { searchFiles, searchContent, cancelSearch } = createWorkspaceSearcher({
   asCwd: (cwd) => authority().resolveAuthorizedCwd(cwd),
   authority,
   canonicalInside,
   entryRelativePath,
   looksBinary,
   matchGitIgnoredInProcess,
+  gitIgnoredSet,
 });
 
 module.exports = {
@@ -651,6 +697,7 @@ module.exports = {
   createDir,
   renamePath,
   deleteToTrash,
+  searchFiles,
   searchContent,
   cancelSearch,
   setWorkspaceAuthority,

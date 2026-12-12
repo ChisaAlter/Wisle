@@ -3,7 +3,15 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
-const { ensureDirectoryLink, linkInfo } = require('./desktop-plugin-link');
+const { ensureDirectoryLink, linkInfo, linkInfoAsync } = require('./desktop-plugin-link');
+const {
+  tryMatchStageStampSync,
+  tryMatchStageStampAsync,
+  removeStageStampSync,
+  removeStageStampAsync,
+  writeStageStampSync,
+  writeStageStampAsync,
+} = require('./desktop-plugin-stamp');
 const { inspectDeclaredEntries } = require('./plugin-runtime-files');
 const { resolveDshInstallAnchor, resolveDshInstallAnchors } = require('../shared/dsh-install-anchor');
 
@@ -143,6 +151,23 @@ function ownedDirectory(parent, name, label = 'Plugin') {
     throw new Error(`${label} runtime directory was replaced: ${target}`);
   }
   if (!info) fs.mkdirSync(target);
+  return target;
+}
+
+/** @param {string} parent @param {string} name @param {string} [label] */
+async function ownedDirectoryAsync(parent, name, label = 'Plugin') {
+  const target = path.join(parent, name);
+  let info = await linkInfoAsync(target);
+  if (!info) {
+    try { await fs.promises.mkdir(target); return target; }
+    catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw error;
+      info = await linkInfoAsync(target);
+    }
+  }
+  if (!info || info.isSymbolicLink() || !info.isDirectory()) {
+    throw new Error(`${label} runtime directory was replaced: ${target}`);
+  }
   return target;
 }
 
@@ -565,6 +590,24 @@ function removeLegacySiblingSharedLink(owned) {
   }
 }
 
+/** @param {{ sourceDir: string, owned: string, runtimeDir: string, profileDir: string, packageName: string, linkedEntries: string[], peers: Map<string, string>, label: string }} ctx */
+function finalizeRuntimeLinks({ sourceDir, owned, runtimeDir, profileDir, packageName, linkedEntries, peers, label }) {
+  linkRuntimeEntries(sourceDir, runtimeDir, linkedEntries, label);
+  const modules = ownedDirectory(runtimeDir, 'node_modules', label);
+  const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
+  removeLegacySiblingSharedLink(owned);
+  if (fs.existsSync(path.join(sharedSrc, 'lib'))) {
+    // Staged plugins import public package exports (`dsh-shared/*`) via runtime/node_modules.
+    ensureDirectoryLink(sharedSrc, path.join(modules, 'dsh-shared'));
+  }
+  for (const [name, dir] of peers) {
+    const parts = name.split('/');
+    const parent = parts.length === 2 ? ownedDirectory(modules, parts[0], label) : modules;
+    ensureDirectoryLink(dir, path.join(parent, parts[parts.length - 1]));
+  }
+  ensureDirectoryLink(runtimeDir, path.join(profileDir, 'node_modules', packageName));
+}
+
 /**
  * Copy a first-party vendor plugin into a profile-owned writable runtime
  * directory, wire Harness peers and `dsh-shared` into its `node_modules`,
@@ -579,6 +622,7 @@ function removeLegacySiblingSharedLink(owned) {
  *   linkedEntries?: string[],
  *   label?: string,
  *   linkPeers?: boolean,
+ *   packagedRuntime?: import('./desktop-plugin-stamp').PackagedRuntimeInfo,
  * }} opts
  */
 function stageDesktopPluginRuntime({
@@ -591,15 +635,22 @@ function stageDesktopPluginRuntime({
   linkedEntries = [],
   label = 'Plugin',
   linkPeers = true,
+  packagedRuntime,
 }) {
   const peerNames = Object.keys(manifest?.peerDependencies || {});
   const peers = linkPeers && peerNames.length
     ? resolveHarnessPeerDirectories(harnessRoot || require('./paths').harnessRoot(), manifest, { label })
     : new Map();
   fs.mkdirSync(profileDir, { recursive: true });
-  const pluginsDir = ownedDirectory(fs.realpathSync.native(profileDir), 'desktop-plugins', label);
+  const realProfileDir = fs.realpathSync.native(profileDir);
+  const pluginsDir = ownedDirectory(realProfileDir, 'desktop-plugins', label);
   const owned = ownedDirectory(pluginsDir, packageName, label);
   const runtimeDir = ownedDirectory(owned, 'runtime', label);
+
+  const stampOpts = { sourceDir, runtimeDir, profileDir, packageName, entries, linkedEntries, peers, packagedRuntime };
+  const stampCheck = tryMatchStageStampSync(owned, stampOpts);
+  if (stampCheck.matched) return { owned, runtimeDir, peers };
+  removeStageStampSync(owned);
 
   // Installed resources may be read-only. Copy shipped entries into the
   // profile runtime and remove any obsolete entries when upgrading.
@@ -617,23 +668,8 @@ function stageDesktopPluginRuntime({
       fs.rmSync(dst, { recursive: true, force: true });
     }
   }
-  linkRuntimeEntries(sourceDir, runtimeDir, linkedEntries, label);
-
-  const modules = ownedDirectory(runtimeDir, 'node_modules', label);
-  const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
-  removeLegacySiblingSharedLink(owned);
-  if (fs.existsSync(path.join(sharedSrc, 'lib'))) {
-    // Staged plugins import public package exports (`dsh-shared/*`) via runtime/node_modules.
-    ensureDirectoryLink(sharedSrc, path.join(modules, 'dsh-shared'));
-  }
-
-  for (const [name, dir] of peers) {
-    const parts = name.split('/');
-    const parent = parts.length === 2 ? ownedDirectory(modules, parts[0], label) : modules;
-    ensureDirectoryLink(dir, path.join(parent, parts.at(-1)));
-  }
-
-  ensureDirectoryLink(runtimeDir, path.join(profileDir, 'node_modules', packageName));
+  finalizeRuntimeLinks({ sourceDir, owned, runtimeDir, profileDir, packageName, linkedEntries, peers, label });
+  writeStageStampSync(owned, stampCheck.expected, runtimeDir);
   return { owned, runtimeDir, peers };
 }
 
@@ -650,6 +686,7 @@ function stageDesktopPluginRuntime({
  *   linkedEntries?: string[],
  *   label?: string,
  *   linkPeers?: boolean,
+ *   packagedRuntime?: import('./desktop-plugin-stamp').PackagedRuntimeInfo,
  * }} opts
  */
 async function stageDesktopPluginRuntimeAsync({
@@ -662,6 +699,7 @@ async function stageDesktopPluginRuntimeAsync({
   linkedEntries = [],
   label = 'Plugin',
   linkPeers = true,
+  packagedRuntime,
 }) {
   const peerNames = Object.keys(manifest?.peerDependencies || {});
   const peers = linkPeers && peerNames.length
@@ -669,14 +707,31 @@ async function stageDesktopPluginRuntimeAsync({
     : new Map();
   await yieldMacrotask();
   await fs.promises.mkdir(profileDir, { recursive: true });
-  const realProfileDir = fs.realpathSync.native(profileDir);
+  const realProfileDir = await fs.promises.realpath(profileDir);
   const lockKey = process.platform === 'win32'
     ? `${realProfileDir.toLowerCase()}|${packageName.toLowerCase()}`
     : `${realProfileDir}|${packageName}`;
   return withStagingLock(lockKey, async () => {
-    const pluginsDir = ownedDirectory(realProfileDir, 'desktop-plugins', label);
-    const owned = ownedDirectory(pluginsDir, packageName, label);
-    const runtimeDir = ownedDirectory(owned, 'runtime', label);
+    const pluginsDir = path.join(realProfileDir, 'desktop-plugins');
+    const owned = path.join(pluginsDir, packageName);
+    const runtimeDir = path.join(owned, 'runtime');
+    const [pluginsInfo, ownedInfo, runtimeInfo] = await Promise.all([
+      linkInfoAsync(pluginsDir).catch(() => null),
+      linkInfoAsync(owned).catch(() => null),
+      linkInfoAsync(runtimeDir).catch(() => null),
+    ]);
+    const allOwnedDirs = [pluginsInfo, ownedInfo, runtimeInfo].every(
+      (info) => Boolean(info && !info.isSymbolicLink() && info.isDirectory()),
+    );
+    if (!allOwnedDirs) {
+      await ownedDirectoryAsync(realProfileDir, 'desktop-plugins', label);
+      await ownedDirectoryAsync(pluginsDir, packageName, label);
+      await ownedDirectoryAsync(owned, 'runtime', label);
+    }
+    const stampOpts = { sourceDir, runtimeDir, profileDir, packageName, entries, linkedEntries, peers, packagedRuntime };
+    const stampCheck = await tryMatchStageStampAsync(owned, stampOpts);
+    if (stampCheck.matched) return { owned, runtimeDir, peers };
+    await removeStageStampAsync(owned);
 
     for (const name of entries) {
       const src = path.join(sourceDir, name);
@@ -693,41 +748,29 @@ async function stageDesktopPluginRuntimeAsync({
       }
     }
     await yieldMacrotask();
-    linkRuntimeEntries(sourceDir, runtimeDir, linkedEntries, label);
-
-    const modules = ownedDirectory(runtimeDir, 'node_modules', label);
-    const sharedSrc = path.join(path.dirname(path.resolve(sourceDir)), 'dsh-shared');
-    removeLegacySiblingSharedLink(owned);
-    if (fs.existsSync(path.join(sharedSrc, 'lib'))) {
-      ensureDirectoryLink(sharedSrc, path.join(modules, 'dsh-shared'));
-    }
-
-    for (const [name, dir] of peers) {
-      const parts = name.split('/');
-      const parent = parts.length === 2 ? ownedDirectory(modules, parts[0], label) : modules;
-      ensureDirectoryLink(dir, path.join(parent, parts.at(-1)));
-    }
-
-    ensureDirectoryLink(runtimeDir, path.join(profileDir, 'node_modules', packageName));
+    finalizeRuntimeLinks({ sourceDir, owned, runtimeDir, profileDir, packageName, linkedEntries, peers, label });
+    await writeStageStampAsync(owned, stampCheck.expected, runtimeDir);
     return { owned, runtimeDir, peers };
   });
 }
 
 /**
  * Run optional start-time desktop plugin preparers (`prepareWhalePlugin`)
- * against `harnessRoot` and append any returned `overlayFile` entries to
- * `options.patchFiles` without duplicates.
+ * against `harnessRoot` concurrently and append any returned `overlayFile`
+ * entries to `options.patchFiles` in fixed order without duplicates.
  * @param {Record<string, any>} options
  * @param {{ harnessRoot: string | undefined, isCurrent: () => boolean, cancelledError: () => Error }} context
  * @returns {Promise<Record<string, any>>}
  */
 async function applyPreparedPluginOverlays(options, { harnessRoot, isCurrent, cancelledError }) {
+  const keys = ['prepareWhalePlugin'];
+  const results = await Promise.all(keys.map((key) => {
+    const prepare = options?.[key];
+    return typeof prepare === 'function' ? prepare({ harnessRoot }) : null;
+  }));
+  if (!isCurrent()) throw cancelledError();
   let next = options;
-  for (const key of ['prepareWhalePlugin']) {
-    const prepare = next?.[key];
-    if (typeof prepare !== 'function') continue;
-    const result = await prepare({ harnessRoot });
-    if (!isCurrent()) throw cancelledError();
+  for (const result of results) {
     const overlayFile = result?.overlayFile;
     if (overlayFile && !(next.patchFiles || []).includes(overlayFile)) {
       next = { ...next, patchFiles: [...(next.patchFiles || []), overlayFile] };

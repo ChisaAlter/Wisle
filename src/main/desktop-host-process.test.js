@@ -20,8 +20,12 @@ const {
   resolveWisleDesktopHostEntry,
   resolveDshAnchors,
   formatHostFailureMessage,
-  missingDesktopForkPackages,
 } = require('./desktop-host-process');
+const {
+  missingDesktopForkPackages,
+  missingDesktopForkPackagesAsync,
+} = require('./desktop-fork-probe');
+const { localImportClosure } = require('../../scripts/lib/import-closure.cjs');
 
 const { DESKTOP_PACKAGES } = require('../shared/harness-desktop-forks');
 const { setDesktopDshHome, clearDesktopDshHome } = require('../shared/dsh-home');
@@ -254,7 +258,7 @@ test('resolveDshAnchors & missingDesktopForkPackages support packaged and source
   assert.ok(srcInfo.dshAnchor.endsWith(path.join('apps', 'cli', 'package.json')));
 });
 
-test('DesktopHostProcess completes IPC handshake, strips secrets from env, correlates controls, and stops gracefully', async (t) => {
+test('DesktopHostProcess completes IPC handshake, strips secrets from env, decodes split UTF-8 logs, and stops gracefully', async (t) => {
   const dir = makeTempDir('wisle-fake-host-');
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const reportFile = path.join(dir, 'report.json');
@@ -274,15 +278,12 @@ process.on('message', (msg) => {
       authSecretLen: auth?.secret?.length,
       bootConfig: boot,
     }));
-    process.send({ type: 'ready', url: 'http://127.0.0.1:45678/', injections: ['<script></script>'] });
-    return;
-  }
-  if (msg?.type === 'update-tasks') {
-    process.send({ type: 'update-tasks', requestId: msg.requestId, active: msg.action === 'lock' });
-    return;
-  }
-  if (msg?.type === 'quit-inspection') {
-    process.send({ type: 'quit-inspection', requestId: msg.requestId, activeTasks: true, scheduledTasks: false });
+    const utf8Line = Buffer.from('桌面就绪🚀\\n', 'utf8');
+    process.stdout.write(utf8Line.subarray(0, 5));
+    setTimeout(() => {
+      process.stdout.write(utf8Line.subarray(5));
+      process.send({ type: 'ready', url: 'http://127.0.0.1:45678/', injections: ['<script></script>'] });
+    }, 15);
     return;
   }
   if (msg?.type === 'shutdown') {
@@ -293,6 +294,7 @@ process.send({ type: 'starting', runId: 'run-123' });
 `);
 
   let killCalls = 0;
+  const logs = [];
   const host = new DesktopHostProcess({
     harnessRoot: dir,
     workspace: dir,
@@ -314,6 +316,7 @@ process.send({ type: 'starting', runId: 'run-123' });
     entryPath: fakeEntry,
     nodeExecutable: process.execPath,
     killProcessTree: async () => { killCalls += 1; },
+    onLog: (line, level) => logs.push({ line, level }),
   });
 
   const ready = await host.start();
@@ -321,12 +324,7 @@ process.send({ type: 'starting', runId: 'run-123' });
   assert.equal(ready.baseUrl, 'http://127.0.0.1:45678');
   assert.deepEqual(ready.injections, ['<script></script>']);
   assert.match(ready.authenticationCookie, /^dsh-desktop-session=[A-Za-z0-9_-]{43}$/);
-
-  const lockReply = await host.updateTasks('lock');
-  assert.equal(lockReply.active, true);
-  const quitReply = await host.inspectQuit();
-  assert.equal(quitReply.activeTasks, true);
-  assert.equal(quitReply.scheduledTasks, false);
+  assert.equal(logs.some((entry) => entry.line === '桌面就绪🚀' && entry.level === 'info'), true);
 
   await host.stop(true);
   assert.equal(killCalls, 0);
@@ -458,12 +456,6 @@ test('wisle-desktop-host.mjs boots real ESM entry with dual anchors, cold-start 
   assert.deepEqual(ready.injections, [{ kind: 'meta', peer: 'desktop-peer' }]);
   assert.match(ready.authenticationCookie, /^dsh-desktop-session=[A-Za-z0-9_-]{43}$/);
 
-  const updateRes = await realHost.updateTasks('inspect');
-  assert.equal(updateRes.active, true);
-  const quitRes = await realHost.inspectQuit();
-  assert.equal(quitRes.activeTasks, true);
-  assert.equal(quitRes.scheduledTasks, true);
-
   await realHost.stop(true);
 
   const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
@@ -574,4 +566,39 @@ test('applyHarnessCookieToSession compatibility: DesktopHostProcess cookie match
   assert.equal(captured[0].value, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno');
   await manager.stop();
   assert.equal(manager.sessionCookie, '');
+});
+
+test('missingDesktopForkPackagesAsync reads manifests concurrently and matches sync missingDesktopForkPackages', async (t) => {
+  const root = makeTempDir('wisle-fork-async-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const cliDir = path.join(root, 'node_modules', '@deepseek-ai', 'dsh');
+  fs.mkdirSync(path.join(cliDir, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(cliDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh' }));
+  fs.writeFileSync(path.join(cliDir, 'lib', 'bin.js'), 'export {};\n');
+
+  // Populate all DESKTOP_PACKAGES except the first (missing) and second (missing entry).
+  for (let i = 1; i < DESKTOP_PACKAGES.length; i += 1) {
+    const pkg = DESKTOP_PACKAGES[i];
+    const pkgDir = path.join(root, 'node_modules', ...pkg.name.split('/'));
+    writeFakeForkPackage(pkgDir, pkg);
+    if (i === 1) fs.unlinkSync(path.join(pkgDir, 'lib', 'index.js'));
+  }
+
+  const syncMissing = missingDesktopForkPackages(root);
+  const asyncMissing = await missingDesktopForkPackagesAsync(root);
+  assert.deepEqual(asyncMissing, syncMissing);
+  assert.equal(asyncMissing.length, 2);
+  assert.equal(asyncMissing[0], DESKTOP_PACKAGES[0].name);
+  assert.equal(asyncMissing[1], `${DESKTOP_PACKAGES[1].name}/lib/index.js`);
+});
+
+test('wisle-desktop-host.mjs import closure is shipped via build.asarUnpack', () => {
+  const root = path.join(__dirname, '..', '..');
+  const pkg = require('../../package.json');
+  const unpacked = new Set(pkg.build.asarUnpack);
+  const reachable = localImportClosure(root, path.join(root, 'src', 'main', 'wisle-desktop-host.mjs'));
+  for (const rel of reachable) {
+    assert.ok(unpacked.has(rel), `${rel} is imported by wisle-desktop-host.mjs but missing from build.asarUnpack`);
+  }
 });

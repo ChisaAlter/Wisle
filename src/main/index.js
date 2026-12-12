@@ -179,13 +179,17 @@ function crashLogDir() {
 }
 
 const dialogs = createShellDialogs();
-const account = createDesktopAccount({ state, dsh });
 const windows = createAppWindows({
   state,
   quitApp,
   isDesktopKernelRunning: () => lifecycle.isDesktopKernelRunning(),
   drainParkedUpdateCheck: { drain: (options) => updates.drainParkedUpdateCheck.drain(options) },
   log: (message) => dsh.log(message, 'error'),
+});
+const account = createDesktopAccount({
+  state,
+  dsh,
+  showForeground: windows.showForeground,
 });
 const harness = createAppHarness({
   state,
@@ -297,8 +301,6 @@ if (gotLock) {
         loadConfig,
         saveConfig,
         getHarnessWebContents,
-        getWelcomeWebContents: () => require('electron').BrowserWindow.getAllWindows()
-          .find(window => !window.isDestroyed() && /\/welcome\.html(?:[?#]|$)/.test(window.webContents.getURL()))?.webContents,
         showMain,
         invokeTrayAction,
         probeRemoteSnapshot,

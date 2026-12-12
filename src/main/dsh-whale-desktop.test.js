@@ -96,7 +96,11 @@ test('ensureDesktopDshWhale writes the desktop overlay and junctions node_module
     // The junction resolves to the profile-staged runtime (not the stale legacy dump).
     assert.equal(fs.realpathSync(linked), fs.realpathSync(result.runtimeDir));
     // Stale legacy top-level package.json in desktop-plugins/dsh-whale is reclaimed.
-    assert.deepEqual(fs.readdirSync(legacyCopy).sort(), [DSH_WHALE_OVERLAY_FILENAME, 'runtime']);
+    assert.deepEqual(fs.readdirSync(legacyCopy).sort(), [
+      '.stage-stamp.json',
+      DSH_WHALE_OVERLAY_FILENAME,
+      'runtime',
+    ]);
 
     const overlay = fs.readFileSync(result.overlayFile, 'utf8');
     assert.match(overlay, new RegExp(`id: ${DSH_WHALE_INSERT_ID}`));

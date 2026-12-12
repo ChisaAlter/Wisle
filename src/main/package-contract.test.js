@@ -93,6 +93,7 @@ test('manifest keeps the packaging contract after-pack depends on', () => {
     'src/shared/dshd-mux-sse.js',
     'src/main/pet-growth.js',
     'src/main/pet-growth-scan-worker.js',
+    'src/main/cloud/portable-bundle-worker.js',
     'src/renderer/whale-ui/host.cjs',
     'src/renderer/whale-ui/host-validator.cjs',
   ]) {
@@ -228,6 +229,23 @@ test('launcher package and main app exclude non-shipped renderer/native surfaces
   }
   assert.equal(pkg.build?.files?.includes('!src/renderer/openui/**'), true, 'main manifest missing !src/renderer/openui/**');
   assert.equal(pkg.build?.files?.includes('!node_modules/dsh-shared/**'), true, 'main manifest missing !node_modules/dsh-shared/**');
+  for (const retired of [
+    'src/main/welcome-window.js',
+    'src/preload/welcome.js',
+    'src/main/smoke/welcome-presentation.js',
+    'src/renderer/welcome',
+    'src/renderer/welcome.html',
+    'src/renderer/welcome-layout.css',
+    'src/renderer/assets/welcome-brand.svg',
+    'src/renderer/assets/window-material.css',
+    'src/renderer/welcome-renderer.child.cjs',
+  ]) {
+    assert.equal(
+      fs.existsSync(path.join(ROOT, retired)),
+      false,
+      `retired welcome window surface asset must stay removed from packaged builds: ${retired}`,
+    );
+  }
 });
 
 test('source-only desktop QA suites stay outside src/main and excluded from app.asar', () => {
