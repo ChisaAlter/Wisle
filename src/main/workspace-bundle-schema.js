@@ -1,9 +1,11 @@
 'use strict';
 
+const fs = require('node:fs');
 const path = require('node:path');
 const YAML = require('yaml');
 
-const { isPathInside } = require('./workspace-authority');
+const { isPathInside, resolveInsideAuthorizedBase } = require('./workspace-authority');
+const { logicalRealpathSync } = require('./logical-realpath');
 const { isValidPackageName } = require('../host/install-dsh-plugin-client');
 const { DROPPED, OFFICIAL_TEMPLATE_BUNDLES, isDroppedPluginName } = require('./plugins');
 const { isAllowedMarketplaceSpec, parseGithubSpec } = require('./marketplace-spec');
@@ -222,6 +224,159 @@ function validateGithubSkillSource(id, name, source) {
 }
 
 /**
+ * Check whether an error is a filesystem ENOENT.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isEnoentError(error) {
+  return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT');
+}
+
+/**
+ * Validate `.dsh` and `.dsh/bundle.yaml` under `projectRoot`, enforcing
+ * canonical containment via `resolveInsideAuthorizedBase` and rejecting
+ * symlinks, dangling links, non-directory `.dsh`, non-file `bundle.yaml`, and
+ * non-ENOENT inspection errors fail-closed.
+ * @param {string} projectRoot
+ * @returns {{
+ *   safe: boolean,
+ *   exists: boolean,
+ *   error: string | null,
+ *   bundlePath: string,
+ *   canonicalBundlePath: string,
+ * }}
+ */
+function validateWorkspaceBundlePath(projectRoot) {
+  if (typeof projectRoot !== 'string' || !projectRoot.trim()) {
+    const fallbackPath = path.join(path.resolve(''), BUNDLE_REL_PATH);
+    return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath: fallbackPath, canonicalBundlePath: fallbackPath };
+  }
+  const root = path.resolve(projectRoot);
+  const bundlePath = path.join(root, BUNDLE_REL_PATH);
+  if (!isPathInside(root, bundlePath)) {
+    return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath: bundlePath };
+  }
+
+  try {
+    fs.lstatSync(root);
+  } catch (error) {
+    if (isEnoentError(error)) {
+      return { safe: true, exists: false, error: null, bundlePath, canonicalBundlePath: bundlePath };
+    }
+    return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath: bundlePath };
+  }
+
+  let canonicalRoot;
+  try {
+    if (!fs.statSync(root).isDirectory()) {
+      return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath: bundlePath };
+    }
+    canonicalRoot = logicalRealpathSync(root);
+  } catch {
+    return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath: bundlePath };
+  }
+
+  const dshDir = path.join(canonicalRoot, '.dsh');
+  const canonicalBundlePath = path.join(canonicalRoot, BUNDLE_REL_PATH);
+
+  let dshStat;
+  try {
+    dshStat = fs.lstatSync(dshDir);
+  } catch (error) {
+    if (isEnoentError(error)) {
+      const authorizedMissing = resolveInsideAuthorizedBase(canonicalRoot, BUNDLE_REL_PATH);
+      if (!authorizedMissing) {
+        return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath };
+      }
+      return { safe: true, exists: false, error: null, bundlePath, canonicalBundlePath: authorizedMissing };
+    }
+    return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath };
+  }
+  if (dshStat.isSymbolicLink() || !dshStat.isDirectory() || !resolveInsideAuthorizedBase(canonicalRoot, '.dsh')) {
+    return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath };
+  }
+
+  let fileStat;
+  try {
+    fileStat = fs.lstatSync(canonicalBundlePath);
+  } catch (error) {
+    if (isEnoentError(error)) {
+      const authorizedMissingFile = resolveInsideAuthorizedBase(canonicalRoot, BUNDLE_REL_PATH);
+      if (!authorizedMissingFile) {
+        return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath };
+      }
+      return { safe: true, exists: false, error: null, bundlePath, canonicalBundlePath: authorizedMissingFile };
+    }
+    return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath };
+  }
+  if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
+    return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath };
+  }
+  const authorizedFile = resolveInsideAuthorizedBase(canonicalRoot, BUNDLE_REL_PATH);
+  if (!authorizedFile) {
+    return { safe: false, exists: false, error: 'unsafe-bundle-path', bundlePath, canonicalBundlePath };
+  }
+  return { safe: true, exists: true, error: null, bundlePath, canonicalBundlePath: authorizedFile };
+}
+
+/**
+ * Validate that a project-relative skill directory stays canonically inside
+ * `projectRoot` and that neither the skill directory nor any existing
+ * intermediate segment under `projectRoot` is a symlink.
+ * @param {string} projectRoot
+ * @param {string} source
+ * @returns {{ valid: true, resolvedPath: string } | { valid: false, error: 'unsafe-project-skill-path' | 'skill-path-outside-project' }}
+ */
+function validateProjectSkillPath(projectRoot, source) {
+  if (typeof projectRoot !== 'string' || !projectRoot.trim()) {
+    return { valid: false, error: 'unsafe-project-skill-path' };
+  }
+  if (path.isAbsolute(source) || /(^|[\\/])\.\.([\\/]|$)/.test(source)) {
+    return { valid: false, error: 'unsafe-project-skill-path' };
+  }
+  let canonicalRoot;
+  try {
+    const resolvedRoot = path.resolve(projectRoot);
+    if (!fs.statSync(resolvedRoot).isDirectory()) {
+      return { valid: false, error: 'unsafe-project-skill-path' };
+    }
+    canonicalRoot = logicalRealpathSync(resolvedRoot);
+  } catch {
+    return { valid: false, error: 'unsafe-project-skill-path' };
+  }
+
+  const resolved = path.resolve(canonicalRoot, source);
+  if (!isPathInside(canonicalRoot, resolved)) {
+    return { valid: false, error: 'skill-path-outside-project' };
+  }
+
+  const authorized = resolveInsideAuthorizedBase(canonicalRoot, source);
+  if (!authorized) {
+    return { valid: false, error: 'skill-path-outside-project' };
+  }
+
+  const rel = path.relative(canonicalRoot, authorized);
+  if (rel) {
+    let cursor = canonicalRoot;
+    for (const segment of rel.split(path.sep).filter(Boolean)) {
+      cursor = path.join(cursor, segment);
+      let stat;
+      try {
+        stat = fs.lstatSync(cursor);
+      } catch (error) {
+        if (isEnoentError(error)) break;
+        return { valid: false, error: 'unsafe-project-skill-path' };
+      }
+      if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        return { valid: false, error: 'unsafe-project-skill-path' };
+      }
+    }
+  }
+
+  return { valid: true, resolvedPath: authorized };
+}
+
+/**
  * Validate a bundle skill entry (project-relative path or github:owner/repo#path).
  * @param {unknown} raw
  * @param {string} projectRoot
@@ -246,14 +401,11 @@ function validateBundleSkill(raw, projectRoot) {
   if (source.startsWith('github:')) {
     return validateGithubSkillSource(id, name, source);
   }
-  if (path.isAbsolute(source) || /(^|[\\/])\.\.([\\/]|$)/.test(source)) {
-    return { valid: false, id, name, source, sourceType: 'invalid', error: 'unsafe-project-skill-path' };
+  const checked = validateProjectSkillPath(projectRoot, source);
+  if (!checked.valid) {
+    return { valid: false, id, name, source, sourceType: 'invalid', error: checked.error };
   }
-  const resolved = path.resolve(projectRoot, source);
-  if (!isPathInside(projectRoot, resolved)) {
-    return { valid: false, id, name, source, sourceType: 'invalid', error: 'skill-path-outside-project' };
-  }
-  return { valid: true, id, name, source, sourceType: 'project', resolvedPath: resolved };
+  return { valid: true, id, name, source, sourceType: 'project', resolvedPath: checked.resolvedPath };
 }
 
 /** @param {Record<string, any>} item */
@@ -341,6 +493,8 @@ module.exports = {
   BUNDLE_SCHEMA_VERSION,
   BUNDLE_REL_PATH,
   SAFE_SKILL_ID,
+  isEnoentError,
+  validateWorkspaceBundlePath,
   extractEnvPlaceholders,
   substituteEnvString,
   sanitizeMcpServerForBundle,

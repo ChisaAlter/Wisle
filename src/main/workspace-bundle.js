@@ -7,7 +7,9 @@ const YAML = require('yaml');
 
 const { getDesktopDshHome, tryGetDesktopDshHome } = require('../shared/dsh-home');
 const { atomicWriteFileSync, renameWithRetrySync } = require('../shared/fs-safe');
-const { isPathInside } = require('./workspace-authority');
+const { isPathInside, resolveInsideAuthorizedBase } = require('./workspace-authority');
+const { logicalRealpathSync } = require('./logical-realpath');
+const { parentChainIsLinkFree } = require('./import-transaction');
 const { isValidGithubSpec } = require('../host/install-dsh-plugin-client');
 const { DROPPED, OFFICIAL_TEMPLATE_BUNDLES, isDroppedPluginName } = require('./plugins');
 const { githubIdentity } = require('./marketplace-spec');
@@ -21,6 +23,8 @@ const {
   BUNDLE_SCHEMA_VERSION,
   BUNDLE_REL_PATH,
   SAFE_SKILL_ID,
+  isEnoentError,
+  validateWorkspaceBundlePath,
   extractEnvPlaceholders,
   substituteEnvString,
   sanitizeMcpServerForBundle,
@@ -78,7 +82,28 @@ function inspectWorkspaceBundle({
   const bundlePath = path.join(root, BUNDLE_REL_PATH);
   const projectName = path.basename(root);
 
-  if (!fs.existsSync(bundlePath)) {
+  const bundleCheck = validateWorkspaceBundlePath(projectRoot);
+  if (!bundleCheck.safe) {
+    return {
+      ok: false,
+      exists: false,
+      error: 'unsafe-bundle-path',
+      projectRoot: root,
+      projectName,
+      bundlePath,
+      bundleRelPath: '.dsh/bundle.yaml',
+      version: null,
+      name: '',
+      plugins: [],
+      skills: [],
+      mcpServers: [],
+      requiredEnvVars: [],
+      summary: { total: 0, installed: 0, missing: 0 },
+      rawYaml: '',
+    };
+  }
+
+  if (!bundleCheck.exists) {
     return {
       ok: true,
       exists: false,
@@ -97,7 +122,7 @@ function inspectWorkspaceBundle({
     };
   }
 
-  const rawYaml = fs.readFileSync(bundlePath, 'utf8');
+  const rawYaml = fs.readFileSync(bundleCheck.canonicalBundlePath, 'utf8');
   const parsed = parseBundleYaml(rawYaml, root);
   if (!parsed.ok) {
     return {
@@ -193,20 +218,176 @@ function inspectWorkspaceBundle({
 }
 
 /**
- * @param {string} sourceDir
- * @param {string} destDir
+ * Verify that `resolvedSource` lies canonically inside `projectRoot` and has no
+ * symlinked path segments under `projectRoot`.
+ * @param {string} resolvedSource
+ * @param {string} projectRoot
+ * @returns {{ targetSource: string, canonicalProjectRoot: string }}
  */
-function copySkillDirAtomic(sourceDir, destDir) {
-  if (!fs.existsSync(path.join(sourceDir, SKILL_DOC))) {
+function assertSkillSourceInsideProject(resolvedSource, projectRoot) {
+  const resolvedRoot = path.resolve(projectRoot);
+  let canonicalProjectRoot;
+  try {
+    if (!fs.statSync(resolvedRoot).isDirectory()) {
+      throw new Error('unsafe-project-skill-path');
+    }
+    canonicalProjectRoot = logicalRealpathSync(resolvedRoot);
+  } catch {
+    throw new Error('unsafe-project-skill-path');
+  }
+
+  let relFromRoot = null;
+  if (isPathInside(resolvedRoot, resolvedSource)) {
+    relFromRoot = path.relative(resolvedRoot, resolvedSource);
+  } else if (isPathInside(canonicalProjectRoot, resolvedSource)) {
+    relFromRoot = path.relative(canonicalProjectRoot, resolvedSource);
+  }
+  if (relFromRoot === null) {
+    throw new Error('skill-path-outside-project');
+  }
+  const authorized = resolveInsideAuthorizedBase(canonicalProjectRoot, relFromRoot);
+  if (!authorized) {
+    throw new Error('skill-path-outside-project');
+  }
+
+  let cursor = canonicalProjectRoot;
+  for (const segment of path.relative(canonicalProjectRoot, authorized).split(path.sep).filter(Boolean)) {
+    cursor = path.join(cursor, segment);
+    let segStat;
+    try {
+      segStat = fs.lstatSync(cursor);
+    } catch (error) {
+      throw new Error(isEnoentError(error) ? 'unsafe-project-skill-path' : 'unsafe-skill-source');
+    }
+    if (segStat.isSymbolicLink() || !segStat.isDirectory()) {
+      throw new Error('unsafe-skill-symlink');
+    }
+  }
+  return { targetSource: authorized, canonicalProjectRoot };
+}
+
+/**
+ * Verify that `sourceDir` is a real directory (not a symlink) containing a
+ * real `SKILL.md` file and, when `projectRoot` is provided, sits canonically
+ * inside `projectRoot`.
+ * @param {string} sourceDir
+ * @param {string | undefined} projectRoot
+ * @returns {{ canonicalSourceDir: string, canonicalProjectRoot: string | null }}
+ */
+function assertSafeSkillSourceDir(sourceDir, projectRoot) {
+  const resolvedSource = path.resolve(String(sourceDir || ''));
+  /** @type {string | null} */
+  let canonicalProjectRoot = null;
+  let targetSource = resolvedSource;
+
+  if (typeof projectRoot === 'string' && projectRoot.trim()) {
+    const projectChecked = assertSkillSourceInsideProject(resolvedSource, projectRoot);
+    targetSource = projectChecked.targetSource;
+    canonicalProjectRoot = projectChecked.canonicalProjectRoot;
+  }
+
+  let srcStat;
+  try {
+    srcStat = fs.lstatSync(targetSource);
+  } catch (error) {
+    throw new Error(isEnoentError(error) ? 'unsafe-skill-source' : 'unsafe-skill-source');
+  }
+  if (srcStat.isSymbolicLink()) {
+    throw new Error('unsafe-skill-symlink');
+  }
+  if (!srcStat.isDirectory()) {
+    throw new Error('unsafe-skill-source');
+  }
+
+  let canonicalSourceDir;
+  try {
+    canonicalSourceDir = logicalRealpathSync(targetSource);
+  } catch {
+    throw new Error('unsafe-skill-source');
+  }
+  if (canonicalProjectRoot && !isPathInside(canonicalProjectRoot, canonicalSourceDir)) {
+    throw new Error('skill-path-outside-project');
+  }
+
+  const skillDocPath = path.join(canonicalSourceDir, SKILL_DOC);
+  let docStat;
+  try {
+    docStat = fs.lstatSync(skillDocPath);
+  } catch (error) {
+    throw new Error(isEnoentError(error) ? 'skill-missing-SKILL.md' : 'unsafe-skill-source');
+  }
+  if (docStat.isSymbolicLink()) {
+    throw new Error('unsafe-skill-symlink');
+  }
+  if (!docStat.isFile()) {
     throw new Error('skill-missing-SKILL.md');
   }
-  const parent = path.dirname(destDir);
+
+  return { canonicalSourceDir, canonicalProjectRoot };
+}
+
+/**
+ * Recursively copy `srcDir` into `dstDir` while rejecting any symlink or
+ * non-regular entry in the source tree.
+ * @param {string} srcDir
+ * @param {string} dstDir
+ * @param {string | null} canonicalBoundaryRoot
+ */
+function copyDirTreeNoSymlinksSync(srcDir, dstDir, canonicalBoundaryRoot) {
+  const dirStat = fs.lstatSync(srcDir);
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    throw new Error('unsafe-skill-symlink');
+  }
+  fs.mkdirSync(dstDir, { recursive: true });
+  const entries = fs.readdirSync(srcDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) {
+      throw new Error('unsafe-skill-symlink');
+    }
+    const srcEntry = path.join(srcDir, entry.name);
+    const dstEntry = path.join(dstDir, entry.name);
+    const entryStat = fs.lstatSync(srcEntry);
+    if (entryStat.isSymbolicLink()) {
+      throw new Error('unsafe-skill-symlink');
+    }
+    if (canonicalBoundaryRoot) {
+      const realEntry = logicalRealpathSync(srcEntry);
+      if (!isPathInside(canonicalBoundaryRoot, realEntry)) {
+        throw new Error('skill-path-outside-project');
+      }
+    }
+    if (entryStat.isDirectory()) {
+      copyDirTreeNoSymlinksSync(srcEntry, dstEntry, canonicalBoundaryRoot);
+    } else if (entryStat.isFile()) {
+      fs.copyFileSync(srcEntry, dstEntry);
+    } else {
+      throw new Error('unsafe-skill-entry');
+    }
+  }
+}
+
+/**
+ * @param {string} sourceDir
+ * @param {string} destDir
+ * @param {{ projectRoot?: string, destSkillsRoot?: string }} [options]
+ */
+function copySkillDirAtomic(sourceDir, destDir, options = {}) {
+  const { canonicalSourceDir, canonicalProjectRoot } = assertSafeSkillSourceDir(sourceDir, options.projectRoot);
+  const resolvedDest = path.resolve(String(destDir || ''));
+  const parent = path.dirname(resolvedDest);
+  const stopAt = options.destSkillsRoot ? path.dirname(path.resolve(options.destSkillsRoot)) : parent;
+  if (!parentChainIsLinkFree(resolvedDest, stopAt)) {
+    throw new Error('unsafe-skill-dest');
+  }
+  if (options.destSkillsRoot && !isPathInside(options.destSkillsRoot, resolvedDest)) {
+    throw new Error('unsafe-skill-dest');
+  }
   fs.mkdirSync(parent, { recursive: true });
-  const stage = path.join(parent, `.${path.basename(destDir)}.bundle-tmp-${randomUUID()}`);
+  const stage = path.join(parent, `.${path.basename(resolvedDest)}.bundle-tmp-${randomUUID()}`);
   try {
-    fs.cpSync(sourceDir, stage, { recursive: true, dereference: false });
-    if (fs.existsSync(destDir)) fs.rmSync(destDir, { recursive: true, force: true });
-    renameWithRetrySync(stage, destDir);
+    copyDirTreeNoSymlinksSync(canonicalSourceDir, stage, canonicalProjectRoot || canonicalSourceDir);
+    if (fs.existsSync(resolvedDest)) fs.rmSync(resolvedDest, { recursive: true, force: true });
+    renameWithRetrySync(stage, resolvedDest);
   } catch (error) {
     try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* ignore */ }
     throw error;
@@ -270,11 +451,13 @@ async function applyBundlePlugins(plugins, chosen, installPluginFn) {
  * @param {Record<string, any>} skill
  * @param {string} destDir
  * @param {Function | undefined} installGithubSkillFn
+ * @param {string} projectRoot
+ * @param {string} destSkillsRoot
  */
-async function applySingleSkill(skill, destDir, installGithubSkillFn) {
+async function applySingleSkill(skill, destDir, installGithubSkillFn, projectRoot, destSkillsRoot) {
   if (skill.sourceType === 'project' && skill.resolvedPath) {
     try {
-      copySkillDirAtomic(skill.resolvedPath, destDir);
+      copySkillDirAtomic(skill.resolvedPath, destDir, { projectRoot, destSkillsRoot });
       return { id: skill.id, status: 'installed' };
     } catch (error) {
       return { id: skill.id, status: 'failed', error: error instanceof Error ? error.message : String(error) };
@@ -302,17 +485,20 @@ async function applySingleSkill(skill, destDir, installGithubSkillFn) {
  * @param {string} destSkillsRoot
  * @param {boolean} overwrite
  * @param {Function | undefined} installGithubSkillFn
+ * @param {string} projectRoot
  */
-async function applyBundleSkills(skills, chosen, destSkillsRoot, overwrite, installGithubSkillFn) {
+async function applyBundleSkills(skills, chosen, destSkillsRoot, overwrite, installGithubSkillFn, projectRoot) {
   const results = [];
+  const resolvedSkillsRoot = path.resolve(destSkillsRoot);
+  const dshHomeRoot = path.dirname(resolvedSkillsRoot);
   for (const skill of skills) {
     if (chosen && !chosen.has(skill.id)) continue;
     if (!skill.valid) {
       results.push({ id: skill.id, status: 'rejected', error: skill.error || 'invalid-skill' });
       continue;
     }
-    const destDir = path.join(destSkillsRoot, skill.id);
-    if (!isPathInside(destSkillsRoot, destDir)) {
+    const destDir = path.join(resolvedSkillsRoot, skill.id);
+    if (!isPathInside(resolvedSkillsRoot, destDir) || !parentChainIsLinkFree(destDir, dshHomeRoot)) {
       results.push({ id: skill.id, status: 'rejected', error: 'unsafe-skill-dest' });
       continue;
     }
@@ -320,7 +506,7 @@ async function applyBundleSkills(skills, chosen, destSkillsRoot, overwrite, inst
       results.push({ id: skill.id, status: 'skipped' });
       continue;
     }
-    results.push(await applySingleSkill(skill, destDir, installGithubSkillFn));
+    results.push(await applySingleSkill(skill, destDir, installGithubSkillFn, projectRoot, resolvedSkillsRoot));
   }
   return results;
 }
@@ -386,11 +572,14 @@ async function applyWorkspaceBundle(options) {
   }
   const root = path.resolve(String(options.projectRoot || ''));
   const dshHome = resolveDshHome(options.dshHome);
-  const bundlePath = path.join(root, BUNDLE_REL_PATH);
-  if (!fs.existsSync(bundlePath)) {
+  const bundleCheck = validateWorkspaceBundlePath(options.projectRoot);
+  if (!bundleCheck.safe) {
+    return { ok: false, error: 'unsafe-bundle-path', rawYaml: '', plugins: [], skills: [], mcpServers: [], needsRestart: false };
+  }
+  if (!bundleCheck.exists) {
     return { ok: false, error: 'bundle-not-found', plugins: [], skills: [], mcpServers: [], needsRestart: false };
   }
-  const parsed = parseBundleYaml(fs.readFileSync(bundlePath, 'utf8'), root);
+  const parsed = parseBundleYaml(fs.readFileSync(bundleCheck.canonicalBundlePath, 'utf8'), root);
   if (!parsed.ok) {
     return { ok: false, error: parsed.error, plugins: [], skills: [], mcpServers: [], needsRestart: false };
   }
@@ -402,7 +591,7 @@ async function applyWorkspaceBundle(options) {
   const effectiveEnv = buildEffectiveEnv(options.env, options.envValues);
 
   const pluginOutcome = await applyBundlePlugins(parsed.plugins, chosenPlugins, options.installPluginFn);
-  const skillResults = await applyBundleSkills(parsed.skills, chosenSkills, path.join(dshHome, 'skills'), overwrite, options.installGithubSkillFn);
+  const skillResults = await applyBundleSkills(parsed.skills, chosenSkills, path.join(dshHome, 'skills'), overwrite, options.installGithubSkillFn, root);
   const mcpResults = applyBundleMcpServers(parsed.mcpServers, chosenMcp, dshHome, overwrite, effectiveEnv);
 
   const isSettled = (/** @type {{ status: string }} */ r) => r.status === 'installed' || r.status === 'skipped';
@@ -476,7 +665,8 @@ function exportWorkspaceBundle({
   const root = path.resolve(String(projectRoot || ''));
   const dshHome = resolveDshHome(explicitDshHome);
   const bundlePath = path.join(root, BUNDLE_REL_PATH);
-  if (!isPathInside(root, bundlePath)) {
+  const bundleCheck = validateWorkspaceBundlePath(projectRoot);
+  if (!bundleCheck.safe) {
     return { ok: false, error: 'unsafe-bundle-path', yaml: '', bundlePath };
   }
 
@@ -516,6 +706,7 @@ function exportWorkspaceBundle({
 module.exports = {
   validateBundlePluginSpec,
   validateBundleSkill,
+  copySkillDirAtomic,
   inspectWorkspaceBundle,
   applyWorkspaceBundle,
   exportWorkspaceBundle,
