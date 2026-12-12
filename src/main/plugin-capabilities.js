@@ -146,9 +146,11 @@ function setPluginCapability(pluginId, capability, granted) {
 
 /**
  * Set multiple capability grants for a plugin (e.g., from install confirmation).
+ * Accepts either an array of capability names to grant (`string[]`) or a
+ * boolean grant map (`Record<string, boolean>`).
  * Any capability not explicitly set to `true` stays denied.
  * @param {string} pluginId
- * @param {Record<string, boolean>} grantsPatch
+ * @param {string[] | Record<string, boolean>} grantsPatch
  * @returns {{ ok: boolean, pluginId: string, grants: Record<string, boolean> }}
  */
 function setPluginCapabilities(pluginId, grantsPatch) {
@@ -158,7 +160,13 @@ function setPluginCapabilities(pluginId, grantsPatch) {
   }
   const store = readGrantsStore();
   const current = store[id] ? { ...store[id] } : {};
-  if (grantsPatch && typeof grantsPatch === 'object') {
+  if (Array.isArray(grantsPatch)) {
+    for (const cap of grantsPatch) {
+      if (typeof cap === 'string' && THIRD_PARTY_CAPABILITY_SET.has(cap)) {
+        current[cap] = true;
+      }
+    }
+  } else if (grantsPatch && typeof grantsPatch === 'object') {
     for (const [cap, value] of Object.entries(grantsPatch)) {
       if (THIRD_PARTY_CAPABILITY_SET.has(cap) && typeof value === 'boolean') {
         current[cap] = value;
@@ -429,9 +437,17 @@ function registerPluginCapabilityIpc({
     return getPluginCapabilityInfo(name);
   });
 
-  handle('shell:set-plugin-capability', (/** @type {any} */ _event, /** @type {any} */ pluginId, /** @type {any} */ capability, /** @type {any} */ granted) => (
-    setPluginCapability(pluginId, capability, granted)
-  ));
+  handle('shell:set-plugin-capability', (/** @type {any} */ _event, /** @type {any} */ pluginId, /** @type {any} */ capability, /** @type {any} */ granted) => {
+    const result = setPluginCapability(pluginId, capability, granted);
+    if (!result.ok) {
+      return {
+        ok: false,
+        pluginId: result.pluginId,
+        error: result.error || '无法更新插件能力权限',
+      };
+    }
+    return getPluginCapabilityInfo(result.pluginId);
+  });
 }
 
 module.exports = {

@@ -2961,3 +2961,36 @@ test('shell:device-info authorizes only harness senders, drops extra args via no
     ipc.restore();
   }
 });
+
+test('shell:install-marketplace-plugin persists string[] grantedCapabilities and shell:set-plugin-capability returns full PluginCapabilityInfo', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-ipc-cap-'));
+  const storePath = path.join(tmpDir, 'plugin-capabilities.json');
+  const pluginCaps = require('./plugin-capabilities');
+  pluginCaps.setCapabilitiesStorePath(storePath);
+  const ipc = loadIpc({ installResult: { ok: true } });
+  try {
+    const installRes = await ipc.invoke('shell:install-marketplace-plugin', harnessEvent(), 'acme/demo', {
+      packageName: '@community/demo',
+      grantedCapabilities: ['confirm', 'html-preview', 'unknown-cap'],
+    });
+    assert.equal(installRes.ok, true);
+    assert.equal(pluginCaps.isCapabilityGranted('@community/demo', 'confirm'), true);
+    assert.equal(pluginCaps.isCapabilityGranted('@community/demo', 'html-preview'), true);
+    assert.equal(pluginCaps.isCapabilityGranted('@community/demo', 'show-secret'), false);
+
+    const toggled = await ipc.invoke('shell:set-plugin-capability', harnessEvent(), '@community/demo', 'confirm', false);
+    assert.equal(toggled.ok, true);
+    assert.equal(toggled.pluginId, '@community/demo');
+    assert.ok(Array.isArray(toggled.declaredCapabilities));
+    assert.deepEqual(toggled.grantedCapabilities, ['html-preview']);
+
+    const invalid = await ipc.invoke('shell:set-plugin-capability', harnessEvent(), '@community/demo', 'not-allowed', true);
+    assert.equal(invalid.ok, false);
+    assert.ok(typeof invalid.error === 'string' && invalid.error.length > 0);
+  } finally {
+    ipc.restore();
+    pluginCaps.setCapabilitiesStorePath('');
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+

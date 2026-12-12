@@ -756,4 +756,73 @@ describe('MarketSection', () => {
     expect(install).toHaveBeenCalledTimes(1)
     expect(unsubscribe).toHaveBeenCalledTimes(1)
   })
+
+  it('shows a loading state in the install modal until capabilities load and forwards checked capabilities', async () => {
+    let resolveDetails: ((value: { ok: boolean; partial: boolean; readme: string; version: string; requirements: string[]; capabilities?: string[] }) => void) | undefined
+    const getDetails = vi.fn(() => new Promise<{ ok: boolean; partial: boolean; readme: string; version: string; requirements: string[]; capabilities?: string[] }>((resolve) => {
+      resolveDetails = resolve
+    }))
+    const props = renderMarket({ getDetails })
+
+    fireEvent.click(await screen.findByRole('button', { name: en.install }))
+    expect(await screen.findByText(en.installCapabilitiesLoading)).toBeTruthy()
+    const confirmBtn = screen.getByRole('button', { name: en.confirmAction })
+    expect(confirmBtn).toHaveProperty('disabled', true)
+
+    await act(async () => {
+      resolveDetails!({
+        ok: true,
+        partial: false,
+        readme: '',
+        version: '1.0.0',
+        requirements: [],
+        capabilities: ['confirm', 'html-preview'],
+      })
+    })
+
+    expect(await screen.findByText(en.installCapabilitiesHeading)).toBeTruthy()
+    expect(screen.getByRole('button', { name: en.confirmAction })).toHaveProperty('disabled', false)
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'confirm' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'html-preview' }))
+    fireEvent.click(screen.getByRole('button', { name: en.confirmAction }))
+
+    await waitFor(() => {
+      expect(props.install).toHaveBeenCalledWith('acme/demo', {
+        grantedCapabilities: ['confirm', 'html-preview'],
+        packageName: 'demo',
+      })
+    })
+  })
+
+  it('shows a fallback notice and allows default-deny install when capability metadata fails to load', async () => {
+    const props = renderMarket({
+      getDetails: vi.fn(async () => ({ ok: false, partial: true, readme: '', version: '', requirements: [] })),
+    })
+
+    fireEvent.click(await screen.findByRole('button', { name: en.install }))
+    expect(await screen.findByText(en.installCapabilitiesLoadFailed)).toBeTruthy()
+    const confirmBtn = screen.getByRole('button', { name: en.confirmAction })
+    expect(confirmBtn).toHaveProperty('disabled', false)
+
+    fireEvent.click(confirmBtn)
+    await waitFor(() => {
+      expect(props.install).toHaveBeenCalledWith('acme/demo', undefined)
+    })
+  })
+
+  it('shows dedicated Harness reloaded copy after reloading Harness', async () => {
+    const reloadHarness = vi.fn(async () => ({ ok: true, harnessStarted: true }))
+    renderMarket({
+      install: vi.fn(async () => ({ ok: true, restartPending: true })),
+      reloadHarness,
+    })
+
+    await clickMutation(await screen.findByRole('button', { name: en.install }))
+    const reloadBtn = await screen.findByRole('button', { name: en.reloadHarness })
+    fireEvent.click(reloadBtn)
+
+    expect(await screen.findByText(en.reloadHarnessDone)).toBeTruthy()
+    expect(reloadHarness).toHaveBeenCalledTimes(1)
+  })
 })
