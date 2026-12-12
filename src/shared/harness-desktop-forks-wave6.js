@@ -434,6 +434,11 @@ const WAVE6_FORK_FILE_MARKERS = [
     file: 'packages/subagent/subagent/src/index.ts',
     includes: ['SubagentBriefTracker', 'prepareIsolatedWorktree', "'subagent/brief'", 'publishBrief('],
   },
+  {
+    file: 'packages/client/ui-chat/tests/chat-view.client.spec.tsx',
+    includes: ["label: 'Completed in 4s'"],
+    excludes: ['本轮回复结束，用时 4秒', 'Response finished in 4s'],
+  },
 ];
 
 module.exports = { WAVE6_FORK_FILE_MARKERS };

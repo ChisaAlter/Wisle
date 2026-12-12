@@ -2969,11 +2969,11 @@ describe('ChatView', () => {
 
   it.each([
     { kind: 'ordinary chat', presentation: undefined, timed: true, english: false, label: '已完成，用时 4秒' },
-    { kind: 'Project coordinator', presentation: { owner: 'project', title: 'Project' }, timed: true, english: false, label: '本轮回复结束，用时 4秒' },
+    { kind: 'Project coordinator', presentation: { owner: 'project', title: 'Project' }, timed: true, english: false, label: '已完成，用时 4秒' },
     { kind: 'managed Project worker', presentation: { owner: 'project', title: 'Worker', composer: 'managed' }, timed: true, english: false, label: '已完成，用时 4秒' },
     { kind: 'other plugin', presentation: { owner: 'other', title: 'Other' }, timed: true, english: false, label: '已完成，用时 4秒' },
-    { kind: 'Project coordinator without timing', presentation: { owner: 'project', title: 'Project' }, timed: false, english: false, label: '本轮回复结束' },
-    { kind: 'English Project coordinator', presentation: { owner: 'project', title: 'Project' }, timed: true, english: true, label: 'Response finished in 4s' },
+    { kind: 'Project coordinator without timing', presentation: { owner: 'project', title: 'Project' }, timed: false, english: false, label: '已完成' },
+    { kind: 'English Project coordinator', presentation: { owner: 'project', title: 'Project' }, timed: true, english: true, label: 'Completed in 4s' },
   ] as const)('keeps the settled turn label scoped to $kind', ({ presentation, timed, english, label }) => {
     const h = makeHarness({
       nodes: [user(1, 'question'), reasoningAssistant(2, 'inspect the repository', 1, 1), toolResult(3, 'a'), assistant(5, 'progress reply', 1, 2)],
