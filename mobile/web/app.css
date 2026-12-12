@@ -12,8 +12,8 @@ button, input, textarea { letter-spacing: 0; }
   flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 24px;
   font-weight: 600; overflow-wrap: anywhere;
 }
-.surface-title:focus:not(:focus-visible), .drawer-head h2:focus:not(:focus-visible) { outline: none; }
-.surface-title:focus-visible, .drawer-head h2:focus-visible {
+.surface-title:focus:not(:focus-visible), .drawer-head h2:focus:not(:focus-visible), .set-head h2:focus:not(:focus-visible), .screen h1:focus:not(:focus-visible), .screen h2:focus:not(:focus-visible) { outline: none; }
+.surface-title:focus-visible, .drawer-head h2:focus-visible, .set-head h2:focus-visible, .screen h1:focus-visible, .screen h2:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: var(--dsw-focus-ring-offset);
   border-radius: 4px;
@@ -501,7 +501,13 @@ button { cursor: pointer; }
   background: var(--dsw-specific-bubble);
 }
 .bubble-images { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
-.bubble-images img { border-radius: 16px; object-fit: cover; }
+.lightbox-image-btn {
+  display: inline-block; padding: 0; border: 0; background: transparent;
+  cursor: pointer; line-height: 0; color: inherit;
+}
+.lightbox-image-btn:disabled { cursor: default; }
+.bubble-images .bubble-image-btn { border-radius: 16px; }
+.bubble-images img { display: block; border-radius: 16px; object-fit: cover; }
 .bubble-images img.solo { width: 180px; height: 180px; }
 .bubble-images img.multi { width: 64px; height: 64px; }
 .assistant p { margin: 0 0 8px; }
@@ -1696,8 +1702,11 @@ button { cursor: pointer; }
   font-family: var(--ds-font-family-code); font-size: 12px; line-height: 18px;
   overflow-x: auto; white-space: pre;
 }
+.preview-image-btn {
+  display: block; max-width: 100%; margin: 8px 0 0; border-radius: 8px;
+}
 .preview-image {
-  margin: 8px 0 0; max-width: 100%; border-radius: 8px;
+  display: block; max-width: 100%; border-radius: 8px;
   border: 1px solid var(--dsw-alias-border-l1);
 }
 .diff-scopes { margin: 4px 0 8px; }

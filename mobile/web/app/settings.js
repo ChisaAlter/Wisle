@@ -1,6 +1,8 @@
 // app/settings.js — split from app.js (#442).
 import { UnauthorizedError } from '../shell/remote-shell.js';
 import { h } from '../ui/dom.js';
+// @ts-expect-error -- query-stamped import for browser ESM cache busting
+import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { settingsGroups, gitStatusLine, hostSettingsSection } from '../ui/settings-hub.js?v=20261028-mobile';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { permissionCommand, DEFAULT_PRESETS } from '../host/permission.js';
@@ -160,6 +162,7 @@ function renderSettingsHub() {
   const computer = document.createElement('button');
   computer.type = 'button';
   computer.className = 'group acct';
+  computer.dataset.focusKey = 'settings:hub:connection';
   const host = document.createElement('b');
   host.textContent = state.hostName;
   const tag = document.createElement('span');
@@ -183,6 +186,7 @@ function renderSettingsHub() {
     const open = document.createElement('button');
     open.type = 'button';
     open.className = 'primary-btn promo-btn';
+    open.dataset.focusKey = 'settings:hub:workspace';
     open.textContent = '打开工作区';
     open.addEventListener('click', () => openSettingsRow('工作区'));
     card.append(h, p, open);
@@ -213,6 +217,7 @@ function renderSettingsHub() {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'link-row';
+      button.dataset.focusKey = `settings:hub:${item.pane}`;
       button.append(settingsRowIcon(item.pane));
       const main = document.createElement('span');
       main.className = 'link-main';
@@ -239,6 +244,7 @@ function renderSettingsHub() {
   const dangerRow = document.createElement('button');
   dangerRow.type = 'button';
   dangerRow.className = 'link-row danger';
+  dangerRow.dataset.focusKey = 'settings:hub:logout';
   dangerRow.append(h('svg', { width: '18', height: '18', viewBox: '0 0 20 20', fill: 'none', 'aria-hidden': 'true' },
     h('path', { d: 'M8 3.5H4.5v13H8M12 6.5 15.5 10 12 13.5M15.5 10H7.5', stroke: 'currentColor', 'stroke-width': '1.4', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
   const dangerMain = document.createElement('span');
@@ -265,6 +271,7 @@ function renderPhoneAppearance() {
     const tile = document.createElement('button');
     tile.type = 'button';
     tile.className = 'tile';
+    tile.dataset.focusKey = `settings:scheme:${id}`;
     tile.textContent = label;
     tile.setAttribute('aria-pressed', String(store.scheme === id));
     tile.addEventListener('click', () => {
@@ -284,6 +291,7 @@ function renderPhoneAppearance() {
   sliderValue.textContent = `${store.glass}%`;
   const slider = document.createElement('input');
   slider.className = 'slider';
+  slider.dataset.focusKey = 'settings:glass';
   slider.type = 'range';
   slider.min = '0';
   slider.max = '100';
@@ -305,6 +313,7 @@ function renderPhoneAppearance() {
     persistPhoneStore('uiFont', value);
     applyAppearance();
   }, { label: '界面字体' });
+  fontInput.dataset.focusKey = 'settings:ui-font';
   options.append(sectionNode(
     '字体',
     '留空则用系统默认。只作用于这台手机。',
@@ -354,6 +363,7 @@ function renderModePane() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'sheet-item mode-row';
+    button.dataset.focusKey = `settings:mode:${mode.id}`;
     button.disabled = state.modeBusy;
     button.setAttribute('aria-pressed', String(mode.id === state.permission.current));
     const main = document.createElement('span');
@@ -467,6 +477,7 @@ function renderModelPane() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'sheet-item mode-row';
+    button.dataset.focusKey = `settings:model:${row.provider}:${row.id}`;
     const routable = isRoutable(row);
     button.disabled = state.modelBusy || !routable;
     button.setAttribute('aria-pressed', String(current?.provider === row.provider && current?.model === row.id));
@@ -496,6 +507,7 @@ function renderModelPane() {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'sheet-item mode-row';
+      button.dataset.focusKey = `settings:effort:${effort.id}`;
       button.setAttribute('aria-pressed', String(current?.reasoningEffort === effort.id));
       button.disabled = state.modelBusy;
       const main = document.createElement('span');
@@ -525,10 +537,10 @@ function renderWorkspacePane() {
   options.append(gitBlock);
   const tabs = tabListNode({
     tabs: [
-      { id: 'changes', label: '更改', idAttr: 'ws-tab-changes', controls: 'ws-tabpanel' },
-      { id: 'files', label: '文件', idAttr: 'ws-tab-files', controls: 'ws-tabpanel' },
-      { id: 'terminal', label: '终端', idAttr: 'ws-tab-terminal', controls: 'ws-tabpanel' },
-      { id: 'automation', label: '自动化', idAttr: 'ws-tab-automation', controls: 'ws-tabpanel' },
+      { id: 'changes', label: '更改', idAttr: 'ws-tab-changes', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:changes' },
+      { id: 'files', label: '文件', idAttr: 'ws-tab-files', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:files' },
+      { id: 'terminal', label: '终端', idAttr: 'ws-tab-terminal', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:terminal' },
+      { id: 'automation', label: '自动化', idAttr: 'ws-tab-automation', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:automation' },
     ],
     activeId: state.wsTab,
     label: '工作区视图',
@@ -593,15 +605,17 @@ function renderHostRequestPane(pane) {
 
 /** Phone-only boolean preference row; the consumer re-renders what it affects. */
 function preferenceSwitch(key, label, after) {
-  return extToggle(store[key], label, () => {
+  const sw = extToggle(store[key], label, () => {
     store[key] = !store[key];
     persistPhoneStore(key, store[key]);
     after?.();
     renderSettings();
   }, false);
+  sw.dataset.focusKey = `settings:pref:${key}`;
+  return sw;
 }
 
-function choiceTiles(choices, current, label, onChoose) {
+function choiceTiles(choices, current, label, onChoose, keyPrefix = '') {
   const tiles = document.createElement('div');
   tiles.className = 'tiles';
   tiles.setAttribute('role', 'group');
@@ -610,6 +624,7 @@ function choiceTiles(choices, current, label, onChoose) {
     const tile = document.createElement('button');
     tile.type = 'button';
     tile.className = 'tile';
+    if (keyPrefix) tile.dataset.focusKey = `${keyPrefix}:${value}`;
     tile.textContent = text;
     tile.setAttribute('aria-pressed', String(current === value));
     tile.addEventListener('click', () => onChoose(value));
@@ -630,7 +645,7 @@ function renderReadingPane() {
       persistPhoneStore('messageScale', value);
       applyAppearance();
       renderSettings();
-    },
+    }, 'settings:scale',
   )));
   options.append(sectionNode('对话显示', null, groupNode(
     hairRow('显示思考过程', '关闭后隐藏智能体的思考行。', preferenceSwitch('showReasoning', '显示思考过程', repaintLogForPreferences)),
@@ -646,7 +661,7 @@ function renderReadingPane() {
       persistPhoneStore('runningSend', value);
       renderComposer();
       renderSettings();
-    },
+    }, 'settings:running-send',
   )));
   options.append(descNode('这些偏好只保存在这台手机，不写回电脑。', 'row-desc settings-note'));
 }
@@ -667,6 +682,7 @@ function renderUsagePane() {
     await refreshProjections();
     renderSettings();
   });
+  refresh.dataset.focusKey = 'settings:usage:refresh';
   if (!usage) {
     options.append(sectionNode(null, '电脑尚未提供这个会话的用量数据。', refresh));
     return;
@@ -753,20 +769,19 @@ export function renderSettings() {
   settingsTitle.textContent = pane || '设置';
   settingsBack.classList.toggle('hidden', !pane);
   el('close-settings').classList.remove('hidden');
-  clearButtonBusy(options);
-  options.replaceChildren();
-  surfaceBusy(options, false);
-  const renderPane = Object.hasOwn(PANE_RENDERERS, pane) ? PANE_RENDERERS[pane] : null;
-  if (renderPane) {
-    renderPane();
-    return;
-  }
-  const extKind = Object.keys(EXT_PANES).find((kind) => EXT_PANES[kind] === pane);
-  if (extKind && (state.transport === 'chisacode' || state.transport === 'cloud')) {
-    renderExtensionsPane(extKind);
-    return;
-  }
-  renderHostRequestPane(pane);
+  preserveFocusAcrossRender(options, () => {
+    clearButtonBusy(options);
+    options.replaceChildren();
+    surfaceBusy(options, false);
+    const renderPane = Object.hasOwn(PANE_RENDERERS, pane) ? PANE_RENDERERS[pane] : null;
+    if (renderPane) { renderPane(); return; }
+    const extKind = Object.keys(EXT_PANES).find((kind) => EXT_PANES[kind] === pane);
+    if (extKind && (state.transport === 'chisacode' || state.transport === 'cloud')) {
+      renderExtensionsPane(extKind);
+      return;
+    }
+    renderHostRequestPane(pane);
+  }, { scrollTarget: options, fallbackElement: () => settingsTitle });
 }
 
 /** Session-scoped panes follow live projection frames; long task panes keep their input. */

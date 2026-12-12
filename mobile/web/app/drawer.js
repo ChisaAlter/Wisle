@@ -2,13 +2,15 @@
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { sessionTitle, isBlankSession } from '../conversation/title.js';
 import { h } from '../ui/dom.js';
+// @ts-expect-error -- query-stamped import for browser ESM cache busting
+import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { createStatusGlyph } from '../ui/status-indicator.js';
 import { groupSessionRows, visibleSessionRows, isSubagentRow, parentSessionIdOf } from '../chisacode/directory.js?v=20261115-subagents';
 import { workspaceDrawerSections } from '../host/catalog.js';
 import { hostCall } from '../host/backend.js';
 import { requestNotificationPermission } from '../ui/notifications.js';
 import { operationError, showBanner } from './chrome.js?v=20261117-app-split';
-import { drawerAccount, drawerAccountName, drawerAvatar, drawerDirectory, drawerStatus, navSessionsCount, search, sessionList, state } from './context.js?v=20261117-app-split';
+import { drawerAccount, drawerAccountName, drawerAvatar, drawerDirectory, drawerStatus, el, navSessionsCount, search, sessionList, state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
@@ -126,6 +128,7 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = `session${row.sessionId === state.sessionId ? ' active' : ''}`;
+  if (row.sessionId) button.dataset.focusKey = `session:open:${row.sessionId}`;
   const title = document.createElement('b');
   title.textContent = sessionTitle(row);
   const hasPending = Boolean(row.sessionId) && (
@@ -160,6 +163,7 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
     const more = document.createElement('button');
     more.type = 'button';
     more.className = 'session-more';
+    if (row.sessionId) more.dataset.focusKey = `session:more:${row.sessionId}`;
     more.setAttribute('aria-label', '会话操作');
     more.textContent = '⋯';
     more.addEventListener('click', (event) => {
@@ -188,6 +192,7 @@ function workspaceHeadNode(workspace, { count = 0 } = {}) {
   const expand = document.createElement('button');
   expand.type = 'button';
   expand.className = 'session workspace-toggle';
+  expand.dataset.focusKey = `ws:toggle:${workspace.workspaceId || ''}`;
   expand.setAttribute('aria-expanded', expanded ? 'true' : 'false');
   expand.setAttribute('aria-label', `${expanded ? '折叠' : '展开'}工作区 ${workspace.title || workspace.path || ''}`.trim());
   const lead = document.createElement('span');
@@ -221,6 +226,7 @@ function workspaceHeadNode(workspace, { count = 0 } = {}) {
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'session-more';
+  add.dataset.focusKey = `ws:new:${workspace.workspaceId || ''}`;
   add.setAttribute('aria-label', '在此工作区新建会话');
   add.textContent = '+';
   add.addEventListener('click', (event) => {
@@ -230,6 +236,7 @@ function workspaceHeadNode(workspace, { count = 0 } = {}) {
   const more = document.createElement('button');
   more.type = 'button';
   more.className = 'session-more';
+  more.dataset.focusKey = `ws:more:${workspace.workspaceId || ''}`;
   more.setAttribute('aria-label', '工作区操作');
   more.textContent = '⋯';
   more.addEventListener('click', (event) => {
@@ -243,11 +250,12 @@ function workspaceHeadNode(workspace, { count = 0 } = {}) {
   return wrap;
 }
 
-function drawerFootButton(label, { disabled = false, onClick }) {
+function drawerFootButton(label, { disabled = false, onClick, focusKey = '' }) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'session-list-action';
   button.disabled = disabled;
+  if (focusKey) button.setAttribute('data-focus-key', focusKey);
   button.textContent = label;
   button.addEventListener('click', onClick);
   return button;
@@ -268,7 +276,7 @@ function appendGroupedRows(nodes, rows, { inWorkspace = false } = {}) {
 function appendSessionsError(nodes, busy) {
   if (!state.sessionsError) return;
   nodes.push(descNode(state.sessionsError, 'row-desc drawer-empty'));
-  nodes.push(drawerFootButton('重试加载会话', { disabled: busy, onClick: () => runReconnectResync() }));
+  nodes.push(drawerFootButton('重试加载会话', { disabled: busy, focusKey: 'sessions:retry', onClick: () => runReconnectResync() }));
 }
 
 export function renderSessions() {
@@ -277,6 +285,7 @@ export function renderSessions() {
   // desktop reuses blank as New Session, so the drawer hides them until a
   // title or first turn lands (LIST-006).
   const rows = state.sessions.filter((row) => !row.archived && !isBlankSession(row));
+  /** @type {any[]} */
   const nodes = [];
   sessionList.classList.toggle('surface-busy', state.searchLoading);
   sessionList.setAttribute('aria-busy', String(state.searchLoading));
@@ -329,15 +338,20 @@ export function renderSessions() {
     nodes.push(drawerFootButton(
       state.sessionView === 'grouped' ? '一个列表' : '按工作区分组',
       {
+        focusKey: 'sessions:view-toggle',
         onClick: () => {
           state.sessionView = state.sessionView === 'grouped' ? 'flat' : 'grouped';
           renderSessions();
         },
       },
     ));
-    nodes.push(drawerFootButton('已归档会话', { onClick: () => openHistorySheet() }));
+    nodes.push(drawerFootButton('已归档会话', { focusKey: 'sessions:archived', onClick: () => openHistorySheet() }));
   }
-  sessionList.replaceChildren(...nodes);
+  preserveFocusAcrossRender(
+    sessionList,
+    () => { sessionList.replaceChildren(...nodes); },
+    { scrollTarget: sessionList, fallbackElement: () => el('sessions-title') },
+  );
   renderDrawer(rows);
   syncSubagentButton();
   scheduleNativeSnapshot();
@@ -357,6 +371,7 @@ export function renderDrawer(visibleRows) {
   const busy = state.catalogBusy === true;
   drawerDirectory.classList.toggle('surface-busy', busy);
   drawerDirectory.setAttribute('aria-busy', String(busy));
+  /** @type {any[]} */
   const nodes = [];
   const { sections, ungrouped } = workspaceDrawerSections(rows, state.workspaces);
   for (const section of sections) {
@@ -380,11 +395,13 @@ export function renderDrawer(visibleRows) {
   }
   appendSessionsError(nodes, busy);
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
-    nodes.push(drawerFootButton('已归档会话', { onClick: () => openHistorySheet() }));
+    nodes.push(drawerFootButton('已归档会话', { focusKey: 'drawer:archived', onClick: () => openHistorySheet() }));
   }
-  const scroll = drawerDirectory.scrollTop;
-  drawerDirectory.replaceChildren(...nodes);
-  drawerDirectory.scrollTop = scroll;
+  preserveFocusAcrossRender(
+    drawerDirectory,
+    () => { drawerDirectory.replaceChildren(...nodes); },
+    { scrollTarget: drawerDirectory, fallbackElement: () => el('drawer')?.querySelector('h2') || null },
+  );
   if (state.sessionMenu || state.workspaceMenu) {
     const trigger = sheetTrigger();
     if (trigger) scheduleNavigation();
