@@ -13,6 +13,7 @@ import { inspect } from 'node:util';
 
 const require = nodeModule.createRequire(import.meta.url);
 const {
+  INTERNAL_SECRET_KEYS,
   constantTimeEqual,
   storeInternalSecrets,
   stripSensitiveEnvKeys,
@@ -29,6 +30,10 @@ const BASE64URL_SECRET_RE = /^[A-Za-z0-9_-]{43}$/u;
 const MAX_FATAL_DIAGNOSTIC_CHARS = 64 * 1024;
 const MAX_ORIGINAL_ERROR_CHARS = 8 * 1024;
 const MAX_STARTUP_ENTRY_CHARS = 8 * 1024;
+const HOST_INTERNAL_SECRET_KEYS = Object.freeze([
+  ...INTERNAL_SECRET_KEYS,
+  'DSH_CAPTAIN_CLOUD_CONTROL_TOKEN',
+]);
 
 /** @param {Record<string, unknown>} payload @returns {Promise<void>} */
 function sendIpc(payload) {
@@ -101,7 +106,7 @@ async function importOfficialHostPackages(harnessRoot) {
 /** @param {unknown} rawSecrets */
 function applyInternalSecrets(rawSecrets) {
   deleteSensitiveEnvKeys(process.env);
-  const clean = sanitizeInternalSecrets(rawSecrets);
+  const clean = sanitizeInternalSecrets(rawSecrets, HOST_INTERNAL_SECRET_KEYS);
   storeInternalSecrets(Object.entries(clean));
 }
 

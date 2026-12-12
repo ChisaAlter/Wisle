@@ -1,33 +1,57 @@
 /**
- * SQLite FTS5 indexing and BM25 x time-decay memory search for `memory-service.js`.
+ * SQLite FTS5 recursive indexing and BM25 x time-decay memory search for Capy five-way routing.
+ *
+ * Recursively scans:
+ * - `NOTES.md`
+ * - `memory/**` (including `memory/journal/YYYY-MM.md`, `memory/legacy-memory.md`, daily logs)
+ * - `reports/**`
+ * - `decisions/**`
+ *
+ * Preserves existing `scope IN ('bot','team','project')` SQLite CHECK constraint without
+ * requiring an FTS table rebuild.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { withTransaction } from './db.js';
-import { sha256Hex } from './fs-home.js';
-import { parseMemoryLine, splitLines } from './memory-helpers.js';
+import { DECISIONS_TSV_HEADER, assertNotWhaleV1Path, sha256Hex } from './fs-home.js';
+import { parseMemoryLine, readNotesRaw, splitLines } from './memory-helpers.js';
 
 const DAILY_FILE_DATE_RE = /^memory\/(\d{4}-\d{2}-\d{2})\.md$/u;
+const JOURNAL_FILE_MONTH_RE = /^memory\/journal\/(\d{4}-\d{2})\.md$/u;
+const INDEXABLE_TEXT_EXT_RE = /\.(?:md|txt|tsv)$/iu;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DECAY_HALF_LIFE_DAYS = 60;
 const MAX_QUERY_TOKENS = 16;
 const MAX_TOKEN_CHARS = 128;
+const MAX_RECURSION_DEPTH = 8;
 
 /** @param {string} content @param {{ scope: string, scopeId: string, sourceFile: string, defaultDate?: string | null }} opts */
 function extractIndexableEntries(content, { scope, scopeId, sourceFile, defaultDate = null }) {
   const entries = [];
   const seen = new Set();
+  const isTsv = sourceFile.toLowerCase().endsWith('.tsv');
   for (const line of splitLines(content)) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    const parsed = parseMemoryLine(line);
-    const body = parsed.isFact ? parsed.body : trimmed;
+    if (isTsv && trimmed === DECISIONS_TSV_HEADER) continue;
+    let body = trimmed;
+    let factDate = defaultDate;
+    if (isTsv) {
+      const cols = line.split('\t').map((c) => c.trim());
+      const isoMatch = /^(\d{4}-\d{2}-\d{2})/u.exec(cols[0] ?? '');
+      if (isoMatch) factDate = isoMatch[1];
+      body = cols.filter(Boolean).join(' | ');
+    } else {
+      const parsed = parseMemoryLine(line);
+      body = parsed.isFact ? parsed.body : trimmed;
+      factDate = parsed.date ?? defaultDate;
+    }
     if (!body) continue;
-    const lineHash = sha256Hex(`${parsed.date ?? defaultDate ?? ''}|${body}`);
+    const lineHash = sha256Hex(`${factDate ?? ''}|${body}`);
     const entryId = `${scope}:${scopeId}:${sourceFile}:${lineHash.slice(0, 16)}`;
     if (seen.has(entryId)) continue;
     seen.add(entryId);
-    entries.push({ entryId, lineHash, factDate: parsed.date ?? defaultDate, body });
+    entries.push({ entryId, lineHash, factDate, body });
   }
   return entries;
 }
@@ -89,7 +113,7 @@ function escapeLikePattern(value) {
   return value.replace(/([%_\\])/gu, '\\$1');
 }
 
-/** @param {string} factDate @param {number} updatedAt @param {number} at */
+/** @param {string | null} factDate @param {number} updatedAt @param {number} at */
 function computeTimeDecay(factDate, updatedAt, at) {
   let refMs = updatedAt;
   if (typeof factDate === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(factDate)) {
@@ -146,27 +170,113 @@ function queryMemoryFtsRows(db, tokens, scopeWhere, safeLimit) {
   }
 }
 
-/** @param {{ db: any, metaRoot: string, readMemoryRaw: (homeDir: string) => string, readTeamMemoryFile: (metaRoot: string, groupId: string) => string, now: () => number }} deps */
-export function createMemoryFtsAccess({ db, metaRoot, readMemoryRaw, readTeamMemoryFile, now }) {
+/**
+ * Recursively collect indexable text files under `dirPath` without following symlinks.
+ * @param {string} rootDir
+ * @param {string} relPrefix
+ * @param {Array<{ relPath: string, fullPath: string, defaultDate: string | null }>} out
+ * @param {number} [depth]
+ */
+function collectRecursiveFiles(rootDir, relPrefix, out, depth = 0) {
+  if (depth > MAX_RECURSION_DEPTH || !fs.existsSync(rootDir)) return;
+  let rootStat;
+  try { rootStat = fs.lstatSync(rootDir); } catch { return; }
+  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) return;
+
+  for (const name of fs.readdirSync(rootDir).sort()) {
+    const fullPath = path.join(rootDir, name);
+    let stat;
+    try { stat = fs.lstatSync(fullPath); } catch { continue; }
+    if (stat.isSymbolicLink()) continue;
+    const relPath = `${relPrefix}/${name}`;
+    if (stat.isDirectory()) {
+      collectRecursiveFiles(fullPath, relPath, out, depth + 1);
+      continue;
+    }
+    if (!stat.isFile()) continue;
+    if (relPath === 'memory/archive.md') continue;
+    if (!INDEXABLE_TEXT_EXT_RE.test(name)) continue;
+    const dailyMatch = DAILY_FILE_DATE_RE.exec(relPath);
+    const journalMatch = !dailyMatch ? JOURNAL_FILE_MONTH_RE.exec(relPath) : null;
+    out.push({
+      relPath,
+      fullPath,
+      defaultDate: dailyMatch ? dailyMatch[1] : (journalMatch ? `${journalMatch[1]}-01` : null),
+    });
+  }
+}
+
+/**
+ * Collect all indexable Bot Home documents for recursive FTS5 indexing:
+ * `NOTES.md`, `memory/**` (including `memory/journal/YYYY-MM.md`, `memory/legacy-memory.md`),
+ * `reports/**`, and `decisions/**`.
+ * @param {string} homeDir
+ */
+export function collectBotIndexableFiles(homeDir) {
+  assertNotWhaleV1Path(homeDir);
+  /** @type {Array<{ relPath: string, fullPath: string, defaultDate: string | null }>} */
+  const files = [];
+  for (const dirName of ['memory', 'reports', 'decisions']) {
+    collectRecursiveFiles(path.join(homeDir, dirName), dirName, files, 0);
+  }
+  return files;
+}
+
+/** @param {any} db @param {string} botId */
+function listIndexedBotSourceFiles(db, botId) {
+  try {
+    const rows = db.prepare(
+      "SELECT DISTINCT source_file FROM memory_index_meta WHERE scope = 'bot' AND scope_id = ?",
+    ).all(botId);
+    return rows.map((/** @type {any} */ r) => String(r.source_file));
+  } catch {
+    return [];
+  }
+}
+
+/** @param {{ db: any, metaRoot: string, readNotesRaw?: (homeDir: string) => string, readMemoryRaw?: (homeDir: string) => string, readTeamMemoryFile: (metaRoot: string, groupId: string) => string, now: () => number }} deps */
+export function createMemoryFtsAccess({ db, metaRoot, readNotesRaw: readNotesFn, readMemoryRaw: legacyReadFn, readTeamMemoryFile, now }) {
+  const loadNotes = typeof readNotesFn === 'function'
+    ? readNotesFn
+    : (typeof legacyReadFn === 'function' ? legacyReadFn : readNotesRaw);
+
   /** @param {{ botId: string, homeDir: string, at?: number }} args */
   function indexBotMemory({ botId, homeDir, at = now() }) {
     if (!db || !botId || !homeDir) return { inserted: 0, deleted: 0, total: 0, files: 0 };
+    assertNotWhaleV1Path(homeDir);
     const id = String(botId);
     const acc = { inserted: 0, deleted: 0, total: 0, files: 0 };
-    const addRes = (/** @type {any} */ res) => { acc.inserted += res.inserted; acc.deleted += res.deleted; acc.total += res.total; acc.files += 1; };
-    addRes(syncDocumentToFts(db, { scope: 'bot', scopeId: id, botId: id, sourceFile: 'MEMORY.md', content: readMemoryRaw(homeDir), at }));
-    const memDir = path.join(homeDir, 'memory');
-    if (fs.existsSync(memDir)) {
-      for (const name of fs.readdirSync(memDir).sort()) {
-        if (!name.endsWith('.md') || name === 'archive.md') continue;
-        const rel = `memory/${name}`;
-        const dateMatch = DAILY_FILE_DATE_RE.exec(rel);
-        addRes(syncDocumentToFts(db, {
-          scope: 'bot', scopeId: id, botId: id, sourceFile: rel,
-          content: fs.readFileSync(path.join(memDir, name), 'utf8'),
-          defaultDate: dateMatch ? dateMatch[1] : null, at,
-        }));
-      }
+    const seenSourceFiles = new Set(['NOTES.md']);
+    const addRes = (/** @type {any} */ res, countFile = true) => {
+      acc.inserted += res.inserted;
+      acc.deleted += res.deleted;
+      acc.total += res.total;
+      if (countFile) acc.files += 1;
+    };
+
+    addRes(syncDocumentToFts(db, {
+      scope: 'bot', scopeId: id, botId: id, sourceFile: 'NOTES.md', content: loadNotes(homeDir), at,
+    }), true);
+
+    for (const file of collectBotIndexableFiles(homeDir)) {
+      seenSourceFiles.add(file.relPath);
+      addRes(syncDocumentToFts(db, {
+        scope: 'bot',
+        scopeId: id,
+        botId: id,
+        sourceFile: file.relPath,
+        content: fs.readFileSync(file.fullPath, 'utf8'),
+        defaultDate: file.defaultDate,
+        at,
+      }), true);
+    }
+
+    // Prune stale source files (e.g., retired MEMORY.md or deleted reports).
+    for (const prevSourceFile of listIndexedBotSourceFiles(db, id)) {
+      if (seenSourceFiles.has(prevSourceFile)) continue;
+      addRes(syncDocumentToFts(db, {
+        scope: 'bot', scopeId: id, botId: id, sourceFile: prevSourceFile, content: '', at,
+      }), false);
     }
     return acc;
   }

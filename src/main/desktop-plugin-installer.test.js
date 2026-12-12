@@ -14,7 +14,6 @@ const {
 const { ensureDesktopDshIm } = require('./dsh-im-desktop');
 const { withoutDshCloudAliases } = require('./dsh-cloud-desktop');
 const { ensureDesktopDshPad } = require('./dsh-pad-desktop');
-const { ensureDesktopDshProject } = require('./dsh-project-desktop');
 const { ensureDesktopMarket } = require('./dsh-market-desktop');
 
 const WIRING_MODULES = [
@@ -27,7 +26,6 @@ const WIRING_MODULES = [
   'dsh-cloud-desktop.js',
   'dsh-pad-desktop.js',
   'dsh-market-desktop.js',
-  'dsh-project-desktop.js',
 ];
 
 function makeTempDir(t, prefix) {
@@ -56,7 +54,7 @@ test('resolveProjectSourceDir falls back via path.join when ./paths throws', () 
   }
 });
 
-test('dsh-pad-desktop and dsh-project-desktop resolve default vendor paths when ./paths throws', async (t) => {
+test('dsh-pad-desktop resolves default vendor paths when ./paths throws', async (t) => {
   const profileDir = makeTempDir(t, 'wisle-fallback-profile-');
   const pathsMod = require('./paths');
   const origProjectRoot = pathsMod.projectRoot;
@@ -65,11 +63,6 @@ test('dsh-pad-desktop and dsh-project-desktop resolve default vendor paths when 
     const pad = ensureDesktopDshPad({ profileDir, disabledPlugins: ['dsh-pad'] });
     assert.equal(pad.ok, true);
     assert.equal(pad.disabled, true);
-
-    const project = await ensureDesktopDshProject({ profileDir, enabled: false });
-    assert.equal(project.ok, true);
-    assert.equal(project.disabled, true);
-    assert.equal(project.sourceDir, path.join(__dirname, '..', '..', 'vendor', 'dsh-project'));
   } finally {
     pathsMod.projectRoot = origProjectRoot;
   }

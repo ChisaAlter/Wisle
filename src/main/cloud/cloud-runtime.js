@@ -5,10 +5,14 @@ const { getActiveGitTunnelOrigins } = require('../dshd-git-tunnel');
 const { loadWorkspaceAuthority } = require('../workspace-authority');
 const { createCloudApiClient } = require('./cloud-api');
 const { createLinkedServersOps } = require('./cloud-linked-servers');
-const { performHandoffToCloud, performHandoffToLocal, runNativeTrustDialog } = require('./cloud-handoff');
+const { createAuthEpochFence, performHandoffToCloud, performHandoffToLocal, runNativeTrustDialog } = require('./cloud-handoff');
 const { createCloudProxyServer } = require('./cloud-proxy');
 const { createPhase2CloudOps } = require('./cloud-phase2-ops');
+const { getRegisteredControlOrigins } = require('./control-origin-guard');
 const { createCloudDeviceOps, createCloudSyncCoordinator } = require('./cloud-sync-coordinator');
+const { createWorkspaceMoveCoordinator } = require('./workspace-move-coordinator');
+const { createSpaceDriveSyncClient } = require('./space-drive-sync');
+const { createCloudWorkerMeteringController } = require('./cloud-worker-metering');
 const {
   resolveConfiguredOfficialOrigin, loadServerPreference, saveServerPreference, formatCloudRuntimeState,
   normalizeSpaceSummary, mergeUpdatedSpace, resolveSignInProfile, pickInitialSpaceId, computeNextUserProfile,
@@ -55,6 +59,10 @@ const { createTunnelDispatcher } = require('./tunnel-dispatch');
  *   startupRetryMaxMs?: number,
  *   resumeThrottleMs?: number,
  *   getAllowedProxyOrigin?: () => string | null,
+ *   getControlBridgeOrigin?: () => string | null,
+ *   blockedControlOrigins?: string[] | (() => string[]),
+ *   lookupHost?: (host: string, opts?: any) => Promise<any>,
+ *   getBudgetLimitUsd?: () => number | null | undefined,
  *   isLauncherPackage?: () => boolean,
  *   deepLinkCoordinator?: ReturnType<typeof createDeepLinkCoordinator>,
  *   now?: () => number,
@@ -136,6 +144,21 @@ function createCloudRuntime(options) {
   });
   if (options.deepLinkCoordinator) deepLinkCoordinator.setHandler(handleDeepLink);
 
+  const authEpochFence = createAuthEpochFence();
+  const resolveBlockedControlOrigins = () => {
+    const extra = typeof options.blockedControlOrigins === 'function'
+      ? options.blockedControlOrigins()
+      : options.blockedControlOrigins;
+    return [
+      ...getRegisteredControlOrigins(),
+      cloudProxy.getBaseUrl(),
+      typeof options.getAllowedProxyOrigin === 'function' ? options.getAllowedProxyOrigin() : null,
+      typeof options.getControlBridgeOrigin === 'function' ? options.getControlBridgeOrigin() : null,
+      ...(Array.isArray(extra) ? extra : []),
+      ...getActiveGitTunnelOrigins(),
+    ].filter(/** @returns {origin is string} */ (origin) => typeof origin === 'string' && origin.trim().length > 0);
+  };
+
   const dispatcher = createTunnelDispatcher({
     deviceTrust,
     workspaceAuthority: () => authority(),
@@ -144,11 +167,8 @@ function createCloudRuntime(options) {
     confirmAction: confirmNative,
     auditLog: (entry) => log(`[cloud-audit] ${JSON.stringify(entry)}`),
     onTasksChanged: () => emitStateChanged(),
-    blockedControlOrigins: () => [
-      cloudProxy.getBaseUrl(),
-      typeof options.getAllowedProxyOrigin === 'function' ? options.getAllowedProxyOrigin() : null,
-      ...getActiveGitTunnelOrigins(),
-    ].filter(/** @returns {origin is string} */ (origin) => typeof origin === 'string' && origin.trim().length > 0),
+    blockedControlOrigins: resolveBlockedControlOrigins,
+    lookupHost: options.lookupHost,
     now,
   });
 
@@ -189,6 +209,7 @@ function createCloudRuntime(options) {
         tunnelPool.stop({ keepDispatcher: false }).catch(() => undefined),
       ]);
     },
+    runInAuthEpochFence: (fn) => authEpochFence.run(fn),
     ensureDeviceConnectedIfNeeded: (expectedEpoch) => recoveryController.ensureDeviceConnectedIfNeeded(expectedEpoch),
     withFreshAuth: () => refreshManager.withFreshAuth,
     now,
@@ -232,13 +253,10 @@ function createCloudRuntime(options) {
   const cloudProxy = createCloudProxyServer({
     fetchImpl,
     getAllowedOrigin: options.getAllowedProxyOrigin,
+    blockedControlOrigins: resolveBlockedControlOrigins,
+    lookupHost: options.lookupHost,
     getSession: () => (activeSession
-      ? {
-        serverOrigin: activeSession.serverOrigin,
-        accessToken: activeSession.accessToken,
-        userId: activeSession.userId,
-        sessionEpoch,
-      }
+      ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, userId: activeSession.userId, sessionEpoch }
       : null),
     ensureFreshSession: refreshManager.ensureFreshSession,
     refreshAfterUnauthorized: refreshManager.refreshAfterUnauthorized,
@@ -247,28 +265,18 @@ function createCloudRuntime(options) {
   function getCurrentDeviceState() {
     if (!activeSpaceId) {
       return {
-        state: DEVICE_STATES.UNPAIRED,
-        reason: activeSession ? 'no-active-space' : 'not-signed-in',
-        deviceId: null,
-        serverId: null,
-        minClientVersion: null,
-        matchedUserId: activeSession ? activeSession.userId : null,
+        state: DEVICE_STATES.UNPAIRED, reason: activeSession ? 'no-active-space' : 'not-signed-in',
+        deviceId: null, serverId: null, minClientVersion: null, matchedUserId: activeSession ? activeSession.userId : null,
       };
     }
     const { deviceSecret: _omit, ...publicState } = deviceStore.getDeviceState({
       serverOrigin: activeSession ? activeSession.serverOrigin : serverConfig.serverOrigin,
-      spaceId: activeSpaceId,
-      currentUserId: activeSession ? activeSession.userId : null,
-      clientVersion,
-      includeSecret: false,
+      spaceId: activeSpaceId, currentUserId: activeSession ? activeSession.userId : null, clientVersion, includeSecret: false,
     });
     return publicState;
   }
 
-  function activeShellWork() {
-    return [...dispatcher.activeShellWork(), ...Array.from(activeHandoffTasks.values())];
-  }
-
+  function activeShellWork() { return [...dispatcher.activeShellWork(), ...Array.from(activeHandoffTasks.values())]; }
   function getActiveTunnelFilter() {
     return {
       serverOrigin: activeSession ? activeSession.serverOrigin : serverConfig.serverOrigin,
@@ -276,10 +284,7 @@ function createCloudRuntime(options) {
       spaceId: activeSpaceId || undefined,
     };
   }
-
-  function getActiveTunnelState() {
-    return tunnelPool.getActivePartitionState(getActiveTunnelFilter());
-  }
+  function getActiveTunnelState() { return tunnelPool.getActivePartitionState(getActiveTunnelFilter()); }
 
   function getState() {
     const { signInPending, pendingAuthorizeUrl } = authAttempts.getPendingState();
@@ -399,22 +404,18 @@ function createCloudRuntime(options) {
     if (tunnelPool.listPartitions().length > 0) {
       await tunnelPool.stop({ keepDispatcher: true });
     }
-    sessionEpoch += 1;
-    const signedInEpoch = sessionEpoch;
-    sessionExpired = false;
-    sessionExpiredReason = '';
-    activeSession = sessionStore.save(buildSignedInSessionRecord({
-      serverOrigin: cleanOrigin,
-      userId,
-      user,
-      accessToken,
-      authPayload,
-      activeSpaceId: chosenSpaceId,
-      now,
-    }));
-    spaces = resolvedSpaces.map(normalizeSpaceSummary);
-    activeSpaceId = chosenSpaceId;
-    profileSyncSeq += 1;
+    const signedInEpoch = await authEpochFence.run(() => {
+      sessionEpoch += 1;
+      sessionExpired = false;
+      sessionExpiredReason = '';
+      activeSession = sessionStore.save(buildSignedInSessionRecord({
+        serverOrigin: cleanOrigin, userId, user, accessToken, authPayload, activeSpaceId: chosenSpaceId, now,
+      }));
+      spaces = resolvedSpaces.map(normalizeSpaceSummary);
+      activeSpaceId = chosenSpaceId;
+      profileSyncSeq += 1;
+      return sessionEpoch;
+    });
     linkedServersOps.reconcileAccountCache({ serverOrigin: cleanOrigin, userId });
 
     await cloudProxy.start();
@@ -471,11 +472,13 @@ function createCloudRuntime(options) {
       if (verify) throw error;
       probedInfo = null;
     }
-    serverConfig = saveServerPreference(userDataDir, mode, targetOrigin);
-    serverInfo = probedInfo;
-    recoveryController.resetRecoveryState();
-    sessionEpoch += 1;
-    profileSyncSeq += 1;
+    await authEpochFence.run(() => {
+      serverConfig = saveServerPreference(userDataDir, mode, targetOrigin);
+      serverInfo = probedInfo;
+      recoveryController.resetRecoveryState();
+      sessionEpoch += 1;
+      profileSyncSeq += 1;
+    });
     emitStateChanged();
     return getState();
   }
@@ -570,18 +573,21 @@ function createCloudRuntime(options) {
     syncCoordinator.clearDebounceTimers();
     recoveryController.resetRecoveryState();
     await authAttempts.invalidate();
-    const previousSession = activeSession;
-    credentialBroker.clearCache();
-    linkedServersOps.clearCache();
-    sessionStore.clear();
-    deviceStore.markAllSignedOut();
-    activeSession = null;
-    spaces = [];
-    activeSpaceId = null;
-    sessionEpoch += 1;
-    sessionExpired = false;
-    sessionExpiredReason = '';
-    profileSyncSeq += 1;
+    const previousSession = await authEpochFence.run(() => {
+      const prev = activeSession;
+      credentialBroker.clearCache();
+      linkedServersOps.clearCache();
+      sessionStore.clear();
+      deviceStore.markAllSignedOut();
+      activeSession = null;
+      spaces = [];
+      activeSpaceId = null;
+      sessionEpoch += 1;
+      sessionExpired = false;
+      sessionExpiredReason = '';
+      profileSyncSeq += 1;
+      return prev;
+    });
     emitStateChanged();
     await Promise.all([
       cloudProxy.stop({ drainTimeoutMs: 300 }),
@@ -656,8 +662,33 @@ function createCloudRuntime(options) {
       return false;
     },
     getDefaultDshHome: () => (typeof options.dshHome === 'string' && options.dshHome.trim() ? options.dshHome.trim() : tryGetDesktopDshHome()),
+    getBudgetLimitUsd: options.getBudgetLimitUsd,
     clientVersion,
     now,
+  });
+
+  const workspaceMoveCoordinator = createWorkspaceMoveCoordinator({
+    stagingRoot: userDataDir,
+    authEpochFence,
+    fetchImpl,
+    blockedControlOrigins: resolveBlockedControlOrigins,
+    lookupHost: options.lookupHost,
+    getActiveSpaceId: () => activeSpaceId,
+    getAuthState: () => ({
+      authEpoch: sessionEpoch, signedIn: Boolean(activeSession), accountId: activeSession?.userId || null,
+      serverOrigin: activeSession?.serverOrigin || null, accessToken: activeSession?.accessToken || null,
+    }),
+    workspaceAuthority: authority(),
+    dshHome: typeof options.dshHome === 'string' && options.dshHome.trim() ? options.dshHome.trim() : (tryGetDesktopDshHome() || undefined),
+    now,
+  });
+  const readDriveSession = () => (activeSession ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, activeSpaceId } : null);
+  const spaceDriveSync = createSpaceDriveSyncClient({
+    fetchImpl, withFreshAuth: refreshManager.withFreshAuth, blockedControlOrigins: resolveBlockedControlOrigins, lookupHost: options.lookupHost, getSession: readDriveSession,
+  });
+  const workerMetering = createCloudWorkerMeteringController({
+    handleCloudBilling: phase2Ops.handleCloudBilling, getAuthoritativeReservation: phase2Ops.getDispatchReservation,
+    fetchImpl, getSession: readDriveSession, blockedControlOrigins: resolveBlockedControlOrigins, lookupHost: options.lookupHost, now,
   });
 
   const getDesktopCloudStatus = () => formatDesktopCloudStatus(getState());
@@ -678,78 +709,37 @@ function createCloudRuntime(options) {
   function buildHandoffContext() {
     return {
       session: activeSession
-        ? {
-          serverOrigin: activeSession.serverOrigin,
-          accessToken: activeSession.accessToken,
-          userId: activeSession.userId,
-          sessionEpoch,
-        }
+        ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, userId: activeSession.userId, sessionEpoch }
         : null,
-      sessionEpoch,
-      getActiveSession: () => activeSession,
-      getSessionEpoch: () => sessionEpoch,
-      withFreshAuth: refreshManager.withFreshAuth,
-      authority: authority(),
-      apiClient,
-      trackTask: trackHandoffTask,
-      confirmNative,
+      sessionEpoch, getActiveSession: () => activeSession, getSessionEpoch: () => sessionEpoch,
+      withFreshAuth: refreshManager.withFreshAuth, authority: authority(), apiClient, trackTask: trackHandoffTask, confirmNative,
     };
   }
 
   return {
-    start,
-    stop,
-    getState,
-    syncProfile: syncCoordinator.syncProfile,
-    reconnect: recoveryController.reconnect,
-    handleSystemResume: recoveryController.handleSystemResume,
-    listAuthProviders: phase2Ops.listAuthProviders,
-    signInExternalOAuth: phase2Ops.signInExternalOAuth,
-    getBillingSummary: phase2Ops.getBillingSummary,
-    redeemSubscriptionCode: phase2Ops.redeemSubscriptionCode,
-    setSpaceSandboxConfig: phase2Ops.setSpaceSandboxConfig,
-    exportSessionToCloud: phase2Ops.exportSessionToCloud,
-    importSessionFromCloud: phase2Ops.importSessionFromCloud,
-    listLinkedServers: linkedServersOps.listLinkedServers,
-    createLinkedServer: linkedServersOps.createLinkedServer,
-    updateLinkedServer: linkedServersOps.updateLinkedServer,
-    rotateLinkedServerSecret: linkedServersOps.rotateLinkedServerSecret,
-    deleteLinkedServer: linkedServersOps.deleteLinkedServer,
-    switchLinkedServer: linkedServersOps.switchLinkedServer,
-    getDesktopCloudStatus,
+    start, stop, getState, syncProfile: syncCoordinator.syncProfile, reconnect: recoveryController.reconnect,
+    handleSystemResume: recoveryController.handleSystemResume, listAuthProviders: phase2Ops.listAuthProviders,
+    signInExternalOAuth: phase2Ops.signInExternalOAuth, getBillingSummary: phase2Ops.getBillingSummary,
+    handleCloudBilling: phase2Ops.handleCloudBilling, redeemSubscriptionCode: phase2Ops.redeemSubscriptionCode,
+    setSpaceSandboxConfig: phase2Ops.setSpaceSandboxConfig, exportSessionToCloud: phase2Ops.exportSessionToCloud,
+    importSessionFromCloud: phase2Ops.importSessionFromCloud, listLinkedServers: linkedServersOps.listLinkedServers,
+    createLinkedServer: linkedServersOps.createLinkedServer, updateLinkedServer: linkedServersOps.updateLinkedServer,
+    rotateLinkedServerSecret: linkedServersOps.rotateLinkedServerSecret, deleteLinkedServer: linkedServersOps.deleteLinkedServer,
+    switchLinkedServer: linkedServersOps.switchLinkedServer, getDesktopCloudStatus,
     handleDesktopCredentialRequest: (/** @type {any} */ req) => credentialBroker.handleDesktopControlRequest(req, { spaceId: activeSpaceId }),
-    setServer,
-    signInOAuth,
-    cancelSignIn,
-    signInPassword,
-    signOut,
-    confirmForeignDevice,
-    repairDevice,
-    listDevices,
-    revokeDevice,
-    setTrustMode,
-    resetTrustAfterTamper,
-    grantStanding,
-    revokeStanding,
+    setServer, signInOAuth, cancelSignIn, signInPassword, signOut, confirmForeignDevice, repairDevice, listDevices, revokeDevice,
+    setTrustMode, resetTrustAfterTamper, grantStanding, revokeStanding,
     listSyncedCredentials: (/** @type {{ spaceId?: string }} */ opts = {}) => credentialBroker.listSyncedCredentials(opts),
     setCredentialSync: (/** @type {any} */ payload) => credentialBroker.setCredentialSync(payload),
     setModelRouting: (/** @type {{ spaceId?: string, policy: Record<string, any> }} */ payload) => {
-      const updated = credentialBroker.setModelRouting(payload);
-      emitStateChanged();
-      return updated;
+      const updated = credentialBroker.setModelRouting(payload); emitStateChanged(); return updated;
     },
     handoffToLocal: (/** @type {Record<string, any>} */ payload) => performHandoffToLocal(buildHandoffContext(), payload),
     handoffToCloud: (/** @type {Record<string, any>} */ payload) => performHandoffToCloud(buildHandoffContext(), payload),
-    onStateChanged,
-    activeShellWork,
-    deepLinkCoordinator,
-    credentialBroker,
-    cloudProxy,
-    tunnelPool,
-    tunnelClient: tunnelPool,
-    deviceStore,
-    deviceTrust,
-    sessionStore,
+    moveWorkspace: workspaceMoveCoordinator.moveWorkspace, spaceDriveSync, workerMetering, authEpochFence,
+    getBlockedControlOrigins: resolveBlockedControlOrigins,
+    onStateChanged, activeShellWork, setAdmissionPaused: dispatcher.setAdmissionPaused,
+    deepLinkCoordinator, credentialBroker, cloudProxy, tunnelPool, tunnelClient: tunnelPool, deviceStore, deviceTrust, sessionStore,
   };
 }
 

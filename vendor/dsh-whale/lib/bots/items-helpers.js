@@ -1,7 +1,9 @@
 /**
  * Pure state-transition, permission, and payload helpers for `items-store.js`.
  */
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import {
   BotItemError,
   CROSS_BOT_ATTACH_LINK_KINDS,
@@ -9,6 +11,7 @@ import {
   formatAskAsText,
   formatEventId,
   isClosedStatus,
+  isWorkerSettledActor,
   normalizeAttachmentList,
   normalizeOptionalText,
   parseEventId,
@@ -17,13 +20,105 @@ import {
   validateAsk,
   validateAssigneeKind,
   validateLinks,
+  validateNodeKind,
   validateSource,
   validateStatus,
 } from './items-validation.js';
 
+/** @param {unknown} value @returns {string} */
+export function canonicalJson(value) {
+  if (value === null || value === undefined) return 'null';
+  if (typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  const obj = /** @type {Record<string, unknown>} */ (value);
+  const keys = Object.keys(obj).filter((k) => obj[k] !== undefined).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(',')}}`;
+}
+
+/** @param {unknown} value */
+export function sha256Digest(value) {
+  const input = typeof value === 'string' ? value : canonicalJson(value);
+  return crypto.createHash('sha256').update(input, 'utf8').digest('hex');
+}
+
+/** @param {any} command */
+export function canonicalArgsDigest(command) {
+  const cleaned = { ...(command && typeof command === 'object' ? command : {}) };
+  delete cleaned.actor;
+  delete cleaned.principal;
+  delete cleaned.approverPrincipal;
+  delete cleaned.now;
+  return sha256Digest(cleaned);
+}
+
+/** @param {{ title?: string | null, description?: string | null, doneMeans?: string | null }} item */
+export function computeItemSpecDigest(item) {
+  return sha256Digest({
+    title: item?.title ?? '',
+    description: item?.description ?? null,
+    doneMeans: item?.doneMeans ?? null,
+  });
+}
+
+/**
+ * Enqueue a terminal item journal projection row inside the SAME SQLite transaction.
+ * @param {import('node:sqlite').DatabaseSync} db
+ * @param {any} item
+ * @param {any} nextFields
+ * @param {number} terminalVersion
+ * @param {number} now
+ */
+export function enqueueJournalOutboxInTx(db, item, nextFields, terminalVersion, now) {
+  if (!isClosedStatus(nextFields?.status)) return false;
+  const linkRows = db.prepare('SELECT kind, ref, meta FROM bot_item_links WHERE item_uid = ? ORDER BY added_event ASC')
+    .all(item.uid);
+  const links = linkRows.map((row) => {
+    let meta = null;
+    if (row.meta) {
+      try { meta = JSON.parse(String(row.meta)); } catch { meta = null; }
+    }
+    return { kind: row.kind, ref: row.ref, ...(meta ? { meta } : {}) };
+  });
+  const ownerBotId = nextFields.ownerBotId ?? item.ownerBotId;
+  const eventType = nextFields.status === 'done' ? 'item_done' : 'item_canceled';
+  const payload = {
+    uid: item.uid,
+    number: item.number,
+    ownerBotId,
+    title: nextFields.title ?? item.title,
+    status: nextFields.status,
+    closeNote: nextFields.closeNote ?? null,
+    closedAt: nextFields.closedAt ?? now,
+    version: terminalVersion,
+    acceptedReviewUid: nextFields.acceptedReviewUid ?? null,
+    links,
+  };
+  const info = db.prepare(`
+    INSERT OR IGNORE INTO bot_journal_outbox (
+      bot_id, item_uid, terminal_version, event_type, payload_json, created_at, projected_at
+    ) VALUES (?, ?, ?, ?, ?, ?, NULL)
+  `).run(ownerBotId, item.uid, terminalVersion, eventType, JSON.stringify(payload), now);
+  return Number(info.changes ?? 0) > 0;
+}
+
 /** @param {any} actor */
 export function isSystemActor(actor) {
   return actor?.kind === 'orca';
+}
+
+/** @param {any} actor */
+export function shouldRefreshActivity(actor) {
+  return !isSystemActor(actor) || isWorkerSettledActor(actor);
+}
+
+/** @param {any} params */
+export function extractWorkerReceiptMeta(params) {
+  const out = /** @type {Record<string, any>} */ ({});
+  if (typeof params?.dispatchId === 'string' && params.dispatchId.trim()) out.dispatchId = params.dispatchId.trim();
+  if (typeof params?.executionId === 'string' && params.executionId.trim()) out.executionId = params.executionId.trim();
+  if (Number.isInteger(params?.attemptEpoch) && params.attemptEpoch > 0) out.attemptEpoch = params.attemptEpoch;
+  if (params?.receipt && typeof params.receipt === 'object') out.receipt = params.receipt;
+  return out;
 }
 
 /** @param {any} actor @param {any} item */
@@ -121,22 +216,48 @@ export function parseAddQuestionAndLinks(p, status) {
   return { validLinks, ask, commentText, images, files };
 }
 
-/** @param {any} params @param {number} [now] */
-export function parseAddParams(params, now = Date.now()) {
-  const p = params ?? {};
-  const status = p.status ? validateStatus(p.status) : 'planned';
-  if (isClosedStatus(status)) {
-    throw new BotItemError('invalid_argument', 'Cannot create an item directly in a closed status');
+/** @param {any} p */
+function parseAddHierarchy(p) {
+  const nodeKind = p.nodeKind != null ? validateNodeKind(p.nodeKind) : 'task';
+  const parentUid = p.parentUid != null && String(p.parentUid).trim() !== ''
+    ? requireString(p.parentUid, 'parentUid', 128)
+    : null;
+  if (parentUid && nodeKind !== 'task') {
+    throw new BotItemError('invalid_argument', 'Only task items may have a parentUid');
   }
+  const prerequisites = Array.isArray(p.prerequisites)
+    ? [...new Set(p.prerequisites.map((/** @type {any} */ v) => requireString(v, 'prerequisiteUid', 128)))]
+    : [];
+  if (prerequisites.length > 0 && nodeKind !== 'task') {
+    throw new BotItemError('invalid_argument', 'Only task items may have prerequisites');
+  }
+  return { nodeKind, parentUid, prerequisites };
+}
+
+/** @param {any} p @param {string} status @param {number} now */
+function parseAddWaitFields(p, status, now) {
   const waitNote = p.waitNote !== undefined ? normalizeOptionalText(p.waitNote, 'waitNote', ITEM_LIMITS.note) : null;
   const parsedWaitUntil = p.waitUntil !== undefined ? parseWaitUntil(p.waitUntil) : null;
   if (status !== 'waiting' && (waitNote !== null || parsedWaitUntil !== null)) {
     throw new BotItemError('invalid_argument', 'waitNote and waitUntil can only be set when status is waiting');
   }
-  const waitUntil = status === 'waiting' ? (parsedWaitUntil ?? (now + ITEM_LIMITS.waitDefaultMs)) : null;
-  const assigneeKind = p.assigneeKind !== undefined && p.assigneeKind !== null
-    ? validateAssigneeKind(p.assigneeKind)
-    : 'bot';
+  return { waitNote, waitUntil: status === 'waiting' ? (parsedWaitUntil ?? (now + ITEM_LIMITS.waitDefaultMs)) : null };
+}
+
+/** @param {any} params @param {number} [now] */
+export function parseAddParams(params, now = Date.now()) {
+  const p = params ?? {};
+  const status = p.status ? validateStatus(p.status) : 'planned';
+  if (isClosedStatus(status) || status === 'review') {
+    throw new BotItemError('invalid_argument', 'Cannot create an item directly in a closed or review status');
+  }
+  const hierarchy = parseAddHierarchy(p);
+  const wait = parseAddWaitFields(p, status, now);
+  const assigneeKind = p.assigneeKind != null ? validateAssigneeKind(p.assigneeKind) : 'bot';
+  const offeredSessionId = p.offeredSessionId !== undefined
+    ? normalizeOptionalText(p.offeredSessionId, 'offeredSessionId', 256)
+    : null;
+  const syncMeta = p.syncMeta && typeof p.syncMeta === 'object' ? p.syncMeta : null;
   const extra = parseAddQuestionAndLinks(p, status);
   return {
     uid: p.uid ? requireString(p.uid, 'uid', 128) : crypto.randomUUID(),
@@ -146,24 +267,19 @@ export function parseAddParams(params, now = Date.now()) {
     title: requireString(p.title, 'title', ITEM_LIMITS.title),
     description: normalizeOptionalText(p.description, 'description', ITEM_LIMITS.description),
     doneMeans: normalizeOptionalText(p.doneMeans, 'doneMeans', ITEM_LIMITS.doneMeans),
-    status,
-    waitNote,
-    waitUntil,
-    waitCheckedAt: null,
-    assigneeKind,
-    ...extra,
-    madeBy: p.madeBy ?? null,
+    status, ...hierarchy, ...wait, offeredSessionId, syncMeta, waitCheckedAt: null, assigneeKind,
+    ...extra, madeBy: p.madeBy ?? null,
   };
 }
 
-/** @param {any} params @param {string | undefined} status @param {boolean} force @param {boolean} hasReassign */
-function validateReasonAndAskOnSet(params, status, force, hasReassign) {
+/** @param {any} params @param {string | undefined} status @param {boolean} hasReassign */
+function validateReasonAndAskOnSet(params, status, hasReassign) {
   const hasReason = params.reason !== undefined && params.reason !== null && String(params.reason).trim() !== '';
   if (status === 'canceled' && !hasReason) {
     throw new BotItemError('invalid_argument', 'Canceling an item requires a non-empty reason');
   }
-  if (hasReason && status !== 'canceled' && !(status === 'done' && force) && !hasReassign) {
-    throw new BotItemError('invalid_argument', 'reason can only be set when status is canceled, force completing, or reassigning');
+  if (hasReason && status !== 'canceled' && !hasReassign) {
+    throw new BotItemError('invalid_argument', 'reason can only be set when status is canceled or reassigning');
   }
   if (params.ask !== undefined && status !== 'needs_you') {
     throw new BotItemError('invalid_argument', 'ask can only be provided when setting status to needs_you');
@@ -187,9 +303,8 @@ function validateWaitArgsOnSet(params, hasStatus, status) {
 export function validateSetArgs(params) {
   const hasStatus = params.status !== undefined;
   const status = hasStatus ? validateStatus(params.status) : undefined;
-  const force = params.force === true;
   const hasReassign = params.reassignTo != null && String(params.reassignTo).trim() !== '';
-  const reason = validateReasonAndAskOnSet(params, status, force, hasReassign);
+  const reason = validateReasonAndAskOnSet(params, status, hasReassign);
   const { waitNote, waitUntil } = validateWaitArgsOnSet(params, hasStatus, status);
   const images = normalizeAttachmentList(params.images, 'images', 20);
   const files = normalizeAttachmentList(params.files, 'files', 10);
@@ -202,7 +317,6 @@ export function validateSetArgs(params) {
   return {
     hasStatus,
     status,
-    force,
     waitNote,
     waitUntil,
     ask: params.ask !== undefined ? validateAsk(params.ask) : undefined,
@@ -260,7 +374,6 @@ function applyStatusTransition(item, parsed, next, tx, actor, mail, now) {
   const statusData = { from: item.status, to: parsed.status };
   if (parsed.reason) statusData.reason = parsed.reason;
   if (parsed.note) statusData.note = parsed.note;
-  if (parsed.force) statusData.force = true;
   if (parsed.status === 'waiting') {
     next.waitNote = parsed.waitNote !== undefined ? parsed.waitNote : null;
     next.waitUntil = parsed.waitUntil !== undefined && parsed.waitUntil !== null
@@ -276,16 +389,14 @@ function applyStatusTransition(item, parsed, next, tx, actor, mail, now) {
   }
   const statusEv = tx.append('status', actor, statusData, mail, now);
   next.status = parsed.status;
-  if (!isSystemActor(actor)) next.lastActivityAt = now;
+  if (shouldRefreshActivity(actor)) next.lastActivityAt = now;
   if (parsed.status !== 'needs_you') {
     next.questionEvent = null;
     endSnooze(next, tx, actor, now, isClosedStatus(parsed.status) ? 'closed' : 'status');
   }
   if (isClosedStatus(parsed.status)) {
     next.closedAt = now;
-    next.closeNote = parsed.status === 'canceled'
-      ? parsed.reason
-      : (parsed.note ?? (parsed.force ? parsed.reason : null));
+    next.closeNote = parsed.status === 'canceled' ? parsed.reason : (parsed.note ?? null);
     return isClosedStatus(item.status) ? null : statusEv;
   }
   next.closedAt = null;
@@ -307,7 +418,7 @@ function applySetCommentOrQuestion(parsed, next, tx, actor, mail, now) {
       ...(parsed.files.length ? { files: parsed.files } : {}),
     };
     next.questionEvent = tx.append('commented', actor, qData, mail, now).id;
-    if (!isSystemActor(actor)) next.lastActivityAt = now;
+    if (shouldRefreshActivity(actor)) next.lastActivityAt = now;
     return;
   }
   if (parsed.hasStatus && (parsed.commentText || hasAttachments)) {
@@ -317,7 +428,7 @@ function applySetCommentOrQuestion(parsed, next, tx, actor, mail, now) {
       ...(parsed.files.length ? { files: parsed.files } : {}),
     };
     tx.append('commented', actor, cData, mail, now);
-    if (!isSystemActor(actor)) next.lastActivityAt = now;
+    if (shouldRefreshActivity(actor)) next.lastActivityAt = now;
   }
 }
 
@@ -412,7 +523,162 @@ export function itemMutableState(item) {
     waitUntil: item.waitUntil ?? null,
     waitCheckedAt: item.waitCheckedAt ?? null,
     assigneeKind: item.assigneeKind || 'bot',
+    nodeKind: item.nodeKind || 'task',
+    parentUid: item.parentUid ?? null,
+    offeredSessionId: item.offeredSessionId ?? null,
+    executorRef: item.executorRef ?? null,
+    executionFence: Number(item.executionFence ?? 0),
+    leaseUntil: item.leaseUntil ?? null,
+    leaseBootEpoch: item.leaseBootEpoch ?? null,
+    acceptedReviewUid: item.acceptedReviewUid ?? null,
+    legacyDone: Boolean(item.legacyDone),
+    originNodeId: item.originNodeId ?? '',
+    syncMeta: item.syncMeta ?? null,
     closedAt: item.closedAt,
     lastActivityAt: item.lastActivityAt,
   };
+}
+
+export const HEX_OID_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/i;
+const HEX_SHA1_RE = /^[0-9a-f]{40}$/i;
+
+/**
+ * Parse a stored `candidate_digest` into its typed form.
+ * Never treats a bare 64-char internal SHA-256 as a Git tree OID.
+ * @param {any} value
+ */
+export function parseCandidateDigest(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return { kind: /** @type {const} */ ('none'), raw: '' };
+  if (raw.startsWith('git-tree:')) {
+    const hex = raw.slice('git-tree:'.length).trim();
+    return HEX_OID_RE.test(hex)
+      ? { kind: /** @type {const} */ ('git-tree'), treeOid: hex.toLowerCase(), raw }
+      : { kind: /** @type {const} */ ('invalid'), raw };
+  }
+  if (raw.startsWith('commit-oid:')) {
+    const hex = raw.slice('commit-oid:'.length).trim();
+    return HEX_OID_RE.test(hex)
+      ? { kind: /** @type {const} */ ('commit-oid'), commitOid: hex.toLowerCase(), raw }
+      : { kind: /** @type {const} */ ('invalid'), raw };
+  }
+  if (raw.startsWith('spec-sha256:')) {
+    return { kind: /** @type {const} */ ('spec-sha256'), hash: raw.slice('spec-sha256:'.length).trim(), raw };
+  }
+  if (HEX_SHA1_RE.test(raw)) {
+    return { kind: /** @type {const} */ ('git-tree'), treeOid: raw.toLowerCase(), raw };
+  }
+  return { kind: /** @type {const} */ ('other'), raw };
+}
+
+/** @param {string | null | undefined} targetKey */
+export function extractRepoPathFromTargetKey(targetKey) {
+  const s = String(targetKey ?? '').trim();
+  const idx = s.lastIndexOf('::');
+  if (idx <= 0) return null;
+  return s.slice(0, idx).trim() || null;
+}
+
+/** @param {import('node:sqlite').DatabaseSync} db @param {string} itemUid */
+export function lookupRepoPathForItem(db, itemUid) {
+  try {
+    const byExec = db.prepare(
+      'SELECT repo_root FROM bot_executions WHERE item_uid = ? AND repo_root IS NOT NULL ORDER BY updated_at DESC LIMIT 1',
+    ).get(itemUid);
+    if (byExec?.repo_root) return String(byExec.repo_root).trim();
+  } catch { /* Table may not exist in minimal DBs */ }
+  try {
+    const byLink = db.prepare(`
+      SELECT w.repo_root
+      FROM bot_item_links l
+      JOIN bot_worktrees w ON w.dispatch_id = l.ref
+      WHERE l.item_uid = ? AND l.kind = 'dispatch' AND w.repo_root IS NOT NULL
+      ORDER BY w.updated_at DESC LIMIT 1
+    `).get(itemUid);
+    if (byLink?.repo_root) return String(byLink.repo_root).trim();
+  } catch { /* Ignore */ }
+  return null;
+}
+
+/**
+ * Synchronously resolve `<ref>^{tree}` in `repoPath`. Fails closed on any error.
+ * @param {string} repoPath
+ * @param {string} ref
+ */
+export function resolveGitTreeOidSync(repoPath, ref) {
+  const dir = String(repoPath ?? '').trim();
+  const target = String(ref ?? '').trim();
+  if (!dir || !target || !fs.existsSync(dir)) {
+    throw new BotItemError('invalid_argument', `Cannot resolve Git tree OID for "${target}" in "${dir}"`);
+  }
+  let stdout = '';
+  try {
+    stdout = execFileSync('git', ['rev-parse', '--verify', `${target}^{tree}`], {
+      cwd: dir, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  } catch (err) {
+    throw new BotItemError(
+      'invalid_argument',
+      `Failed to resolve Git tree OID for "${target}" in "${dir}": ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  if (!HEX_OID_RE.test(stdout)) {
+    throw new BotItemError('invalid_argument', `Resolved tree OID for "${target}" is not a valid Git SHA`);
+  }
+  return stdout.toLowerCase();
+}
+
+/** @param {string} raw @param {string} expectedHex @param {string} label */
+function assertCallerTreeMatches(raw, expectedHex, label) {
+  if (!raw) return;
+  const parsed = parseCandidateDigest(raw);
+  const callerHex = parsed.kind === 'git-tree' ? parsed.treeOid : (HEX_OID_RE.test(raw) ? raw.toLowerCase() : null);
+  if (!callerHex || callerHex !== expectedHex) {
+    throw new BotItemError('review_candidate_mismatch', label);
+  }
+}
+
+/**
+ * Resolve the exact expected Git tree OID for a review during publish.
+ * Rejects mutable refs lacking a frozen `git-tree:` digest and validates `commit-oid:` pins.
+ * @param {any} review
+ * @param {string} sourceRef
+ * @param {string} repoPath
+ * @param {string | null | undefined} [callerExpectedTreeOid]
+ */
+export function resolveExpectedSourceTreeOidForPublish(review, sourceRef, repoPath, callerExpectedTreeOid = null) {
+  const parsed = parseCandidateDigest(review?.candidateDigest);
+  const callerRaw = String(callerExpectedTreeOid ?? '').trim();
+  if (parsed.kind === 'git-tree') {
+    assertCallerTreeMatches(callerRaw, parsed.treeOid, 'Caller expectedSourceTreeOid does not match frozen git-tree digest');
+    return parsed.treeOid;
+  }
+  if (parsed.kind === 'commit-oid') {
+    const cleanRef = String(sourceRef ?? '').trim().toLowerCase();
+    if (!cleanRef || cleanRef !== parsed.commitOid) {
+      throw new BotItemError('review_candidate_mismatch', `sourceRef (${sourceRef}) does not match frozen commit-oid (${parsed.commitOid})`);
+    }
+    let resolvedTree;
+    try {
+      resolvedTree = resolveGitTreeOidSync(repoPath, parsed.commitOid);
+    } catch (err) {
+      throw new BotItemError('review_candidate_mismatch', err instanceof Error ? err.message : String(err));
+    }
+    assertCallerTreeMatches(callerRaw, resolvedTree, 'Caller expectedSourceTreeOid does not match commit-oid tree');
+    return resolvedTree;
+  }
+  throw new BotItemError(
+    'review_candidate_mismatch',
+    'Git publish requires a review frozen with a git-tree or immutable commit-oid digest',
+  );
+}
+
+/** @param {string} frozenDigest @param {string} rawDigest */
+export function candidateDigestsMatch(frozenDigest, rawDigest) {
+  if (frozenDigest === rawDigest) return true;
+  const a = parseCandidateDigest(frozenDigest);
+  const b = parseCandidateDigest(rawDigest);
+  if (a.kind === 'git-tree' && b.kind === 'git-tree') return a.treeOid === b.treeOid;
+  if (a.kind === 'commit-oid' && b.kind === 'commit-oid') return a.commitOid === b.commitOid;
+  return false;
 }

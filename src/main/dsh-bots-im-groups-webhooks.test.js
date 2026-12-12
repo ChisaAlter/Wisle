@@ -373,7 +373,8 @@ test('dsh-whale BotsRuntime registers Needs You action handler on dsh-im outboun
     });
     assert.equal(approveAskRes.ok, true);
     assert.equal(approveAskRes.handled, true);
-    assert.equal(rt.itemsStore.get(itemWithAsk.uid).status, 'working');
+    // Answering a needs_you question via ownerComment moves the item to 'planned' (queued for leased execution) without inline 'working' mutation.
+    assert.equal(rt.itemsStore.get(itemWithAsk.uid).status, 'planned');
 
     const approveStatusRes = await bridge.dispatchNeedsYouAction({
       action: 'needs_you_approve',

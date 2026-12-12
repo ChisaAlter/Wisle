@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import test from 'node:test';
 
 import { CONTROL_PREFIX, createControlHandler } from '../lib/http.js';
-import { createControlState } from '../lib/state.js';
+import { createControlState, registerTask, unregisterTask } from '../lib/state.js';
 
 function makeReq({ method = 'GET', path = '/status', token = null, body = null } = {}) {
   const req = new EventEmitter();
@@ -171,4 +171,36 @@ test('createControlHandler handles acquire, cancel 409 mismatch, cancel 200 with
   assert.equal(r500.status, 500);
   assert.equal(r500.json().code, 'dshd/internal');
   assert.equal(r500.json().detail, 'inspect_exploded');
+});
+
+test('inspect surfaces registered long-lived tasks and botsTaskControl fail-closed states', async () => {
+  const state = createControlState();
+  const reg = registerTask(state, 'dispatch-1', { kind: 'bot-worker', label: 'worker:1', owner: 'bot-a' });
+  assert.equal(reg.accepted, true);
+  let botsAvailable = true;
+  const ctx = makeCtx({
+    agents: { list: () => [] },
+    jobs: { list: () => [] },
+    botsTaskControl: {
+      get available() { return botsAvailable; },
+      inspect: () => [{ kind: 'bot-worker', id: 'dispatch-1', detail: 'running' }, { kind: 'bot-worker', id: 'dispatch-2', detail: 'running' }],
+    },
+  });
+  const handler = createControlHandler(ctx, state, { token: 'tok-3' });
+
+  const rOk = makeRes();
+  await handler(makeReq({ method: 'GET', path: '/inspect', token: 'tok-3' }), rOk);
+  assert.equal(rOk.status, 200);
+  const okBody = rOk.json();
+  assert.equal(okBody.coverage.botsTaskControl, 'ok');
+  // dispatch-1 deduplicated between registeredTasks and botsTaskControl
+  assert.equal(okBody.activeWork.filter((w) => w.kind === 'bot-worker').length, 2);
+
+  botsAvailable = false;
+  const rClosed = makeRes();
+  await handler(makeReq({ method: 'GET', path: '/inspect', token: 'tok-3' }), rClosed);
+  assert.equal(rClosed.status, 200);
+  assert.equal(rClosed.json().coverage.botsTaskControl, 'unavailable');
+
+  assert.equal(unregisterTask(state, 'dispatch-1'), true);
 });

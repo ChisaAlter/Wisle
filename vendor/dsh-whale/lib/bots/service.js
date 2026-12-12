@@ -29,8 +29,13 @@ import {
   writeManagedFiles,
   writeSoul,
 } from './fs-home.js';
-import { MEMORY_MAX_LOADED_LINES, parseMemoryLine } from './memory-service.js';
-import { listBindableProjects } from './service-projects.js';
+import {
+  MEMORY_MIGRATION_REL_PATH,
+  parseMemoryLine,
+  readMemoryMigrationReceipt,
+  readNotesRaw,
+} from './memory-service.js';
+import { listBindableWorkspaces } from './service-projects.js';
 import {
   applyBotFieldPatch,
   createBotFromTemplateWithRollback,
@@ -274,7 +279,7 @@ export function createBotsService(deps) {
       try {
         provisioned = await createBotFromTemplateWithRollback({
           botsRoot,
-          metaRoot,
+          metaRoot, dshHome,
           botsStore,
           workStore,
           sessionRuntime,
@@ -351,7 +356,7 @@ export function createBotsService(deps) {
         name = check.name;
       }
 
-      const next = applyBotFieldPatch({ ...existing, name }, patch, now);
+      const next = applyBotFieldPatch({ ...existing, name }, patch, now, { dshHome });
       const hasLaunchPatch = Object.prototype.hasOwnProperty.call(patch, 'launch');
       if (hasLaunchPatch && options.skipModelApply !== true && existing.chatSessionId) {
         await sessionRuntime.applyLaunchModel(null, existing.chatSessionId, next.launch, {
@@ -405,8 +410,7 @@ export function createBotsService(deps) {
       try { db.prepare('DELETE FROM bot_requests WHERE from_bot_id = ? OR to_bot_id = ?').run(botId, botId); } catch { /* Best-effort cleanup. */ }
     }
     removeBotKeyFromMetaJson(path.join(metaRoot, 'bot-look-around.json'), botId);
-    removeBotKeyFromMetaJson(path.join(metaRoot, 'bot-tidy-up-state.json'), botId);
-    safeRemoveMetaEntry(metaRoot, path.join(metaRoot, 'bot-memory-history', `${safeId}.json`));
+    memoryService?.clearBotCompactionState?.(botId);
     safeRemoveMetaEntry(metaRoot, path.join(metaRoot, 'bot-credentials', `${safeId}.json`));
     safeRemoveMetaEntry(metaRoot, path.join(metaRoot, 'bot-linked-skills', safeId));
     for (const chat of chats) {
@@ -488,11 +492,10 @@ export function createBotsService(deps) {
   }
 
   /**
-   * List bindable `dsh-project` projects and Harness workspaces, gracefully
-   * degrading to workspaces alone when the `projects` plugin is unavailable.
+   * List bindable Harness workspaces for Bot workspace binding.
    */
   async function listProjects() {
-    return listBindableProjects(deps.ctx ?? null);
+    return listBindableWorkspaces(deps.ctx ?? null, { dshHome });
   }
 
   function avatarRead(botId) {
@@ -557,7 +560,14 @@ export function createBotsService(deps) {
 
   function filesWrite(botId, relPath, content) {
     const bot = requireBot(botId);
-    const res = writeHomeFile(homeDirFor(bot), relPath, content, { botId: bot.id });
+    const homeDir = homeDirFor(bot);
+    const normRel = String(relPath ?? '').replace(/\\/gu, '/').replace(/^\.\//u, '');
+    const res = normRel === 'NOTES.md' && typeof memoryService?.writeNotes === 'function'
+      ? memoryService.writeNotes({ botId: bot.id, homeDir, content })
+      : writeHomeFile(homeDir, relPath, content, { botId: bot.id });
+    if (normRel !== 'NOTES.md' && (normRel.startsWith('memory/') || normRel.startsWith('reports/') || normRel.startsWith('decisions/'))) {
+      memoryService?.indexBotMemory?.({ botId: bot.id, homeDir });
+    }
     eventBus.emit({ botIds: [bot.id], kinds: ['bot'] });
     return { botId: bot.id, path: relPath, bytes: res.bytes };
   }
@@ -565,54 +575,39 @@ export function createBotsService(deps) {
   function memoryList(botId) {
     const bot = requireBot(botId);
     const homeDir = homeDirFor(bot);
-    const memPath = path.join(homeDir, 'MEMORY.md');
-    const raw = fs.existsSync(memPath) ? fs.readFileSync(memPath, 'utf8') : '';
+    const raw = readNotesRaw(homeDir);
     const lines = raw ? raw.replace(/\r\n/gu, '\n').split('\n') : [];
     const facts = lines.map((line, index) => ({ ...parseMemoryLine(line), lineNumber: index + 1 })).filter((f) => f.isFact);
     const memDir = path.join(homeDir, 'memory');
     const topicFiles = fs.existsSync(memDir)
       ? fs.readdirSync(memDir).filter((n) => n.endsWith('.md') && n !== 'archive.md').sort()
       : [];
+    const journalDir = path.join(memDir, 'journal');
+    const journalFiles = fs.existsSync(journalDir)
+      ? fs.readdirSync(journalDir).filter((n) => n.endsWith('.md')).sort()
+      : [];
+    const migration = readMemoryMigrationReceipt(path.join(homeDir, MEMORY_MIGRATION_REL_PATH));
     return {
       botId: bot.id,
+      content: raw,
       facts,
-      loadedLimit: MEMORY_MAX_LOADED_LINES,
       totalLines: lines.length,
-      truncatedCount: Math.max(0, lines.length - MEMORY_MAX_LOADED_LINES),
       topicFiles,
-      archiveExists: fs.existsSync(path.join(memDir, 'archive.md')),
+      journalFiles,
+      migration,
     };
   }
 
   function memoryAdd(botId, { text, date = null, sourceLabel = null }) {
     const bot = requireBot(botId);
-    const res = memoryService.addFact({ botId: bot.id, homeDir: homeDirFor(bot), text, date, sourceLabel, actor: 'owner' });
+    const res = memoryService.addFact({ botId: bot.id, homeDir: homeDirFor(bot), text, date, sourceLabel });
     eventBus.emit({ botIds: [bot.id], kinds: ['bot'] });
     return res;
   }
 
   function memoryEdit(botId, { match, nextText, date = null }) {
     const bot = requireBot(botId);
-    const res = memoryService.editFact({ botId: bot.id, homeDir: homeDirFor(bot), match, nextText, date, actor: 'owner' });
-    eventBus.emit({ botIds: [bot.id], kinds: ['bot'] });
-    return res;
-  }
-
-  function memoryForget(botId, { fact, actor = 'owner' }) {
-    const bot = requireBot(botId);
-    const res = memoryService.forgetFact({ botId: bot.id, homeDir: homeDirFor(bot), fact, actor });
-    eventBus.emit({ botIds: [bot.id], kinds: ['bot'] });
-    return res;
-  }
-
-  function memoryHistory(botId, { limit = 100 } = {}) {
-    const bot = requireBot(botId);
-    return { botId: bot.id, entries: memoryService.listHistory(bot.id, { limit }) };
-  }
-
-  function memoryUndo(botId, { changeId }) {
-    const bot = requireBot(botId);
-    const res = memoryService.undoChange({ botId: bot.id, homeDir: homeDirFor(bot), changeId });
+    const res = memoryService.editFact({ botId: bot.id, homeDir: homeDirFor(bot), match, nextText, date });
     eventBus.emit({ botIds: [bot.id], kinds: ['bot'] });
     return res;
   }
@@ -746,39 +741,10 @@ export function createBotsService(deps) {
   }
 
   return {
-    getGlobalSettings,
-    updateGlobalSettings,
-    listBotsView,
-    createBot,
-    updateBot,
-    deleteBot,
-    deleteChat,
-    stopWork,
-    roster,
-    listProjects,
-    avatarRead,
-    avatarUpload,
-    soulRead,
-    soulWrite,
-    filesList,
-    filesRead,
-    filesWrite,
-    memoryList,
-    memoryAdd,
-    memoryEdit,
-    memoryForget,
-    memoryHistory,
-    memoryUndo,
-    toolsList,
-    toolsAdd,
-    toolsUpdate,
-    toolsRemove,
-    toolsDetails,
-    scanSkillProjects,
-    adoptSession,
-    releaseCrewSession,
-    listCrewAdoptions,
-    decisionsRead,
-    decisionsAppend,
+    getGlobalSettings, updateGlobalSettings, listBotsView, createBot, updateBot, deleteBot,
+    deleteChat, stopWork, roster, listProjects, avatarRead, avatarUpload, soulRead, soulWrite,
+    filesList, filesRead, filesWrite, memoryList, memoryAdd, memoryEdit,
+    toolsList, toolsAdd, toolsUpdate, toolsRemove, toolsDetails, scanSkillProjects,
+    adoptSession, releaseCrewSession, listCrewAdoptions, decisionsRead, decisionsAppend,
   };
 }

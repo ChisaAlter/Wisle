@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import { modelsFromConfigOptions } from './acp-config-options.js';
 import { confirmModelAction, DECLINED_TEXT } from './desktop-confirm.js';
 import { resolveDelegationCwd } from './delegate-cwd.js';
-import { TASK_ADMISSION } from './tasks.js';
-import { createTaskCheckout, removeTaskCheckout } from './isolation.js';
+import { clearCheckoutMetadata, TASK_ADMISSION } from './tasks.js';
+import { createTaskCheckout, normalizeWorktreeBase, removeTaskCheckout } from './isolation.js';
 import { acpErrorMessage, preparationError } from './errors.js';
 import { safeGetService } from './host-contract.js';
 import { encodeConnKey } from './catalog-models.js';
@@ -27,12 +27,17 @@ export function formatConfirmPromptSection(rawText) {
   );
 }
 
+function formatIsolationLabel(args) {
+  const isolation = String(args?.isolation || 'shared');
+  return isolation === 'worktree' && args?.worktree_base ? `${isolation} (${args.worktree_base})` : isolation;
+}
+
 /** Build the desktop confirmation payload for `acp_delegate`, exposing all security-relevant parameters. */
 export function buildDelegateConfirmRequest(args = {}, { resolvedCwd = '', effectiveModel = '' } = {}) {
   const agent = String(args?.agent ?? '?');
   const cwd = String(resolvedCwd || '').trim();
   const model = String(effectiveModel || args?.model || 'default');
-  const isolation = String(args?.isolation || 'shared');
+  const isolation = formatIsolationLabel(args);
   const runtimeMode = String(args?.runtime_mode || 'inherit');
   const interactionMode = String(args?.interaction_mode || 'default');
   const metaLines = [
@@ -118,6 +123,10 @@ export function createDelegationRunner({
     if (args.mode !== undefined && !['async', 'wait'].includes(args.mode)) throw new Error('mode must be async or wait.');
     if (args.timeout_ms !== undefined && (!Number.isInteger(args.timeout_ms) || args.timeout_ms < 0 || args.timeout_ms > 20000)) throw new Error('timeout_ms must be from 0 to 20000.');
     if (args.isolation !== undefined && !['shared', 'worktree'].includes(args.isolation)) throw new Error('isolation must be shared or worktree.');
+    if (args.worktree_base !== undefined) {
+      normalizeWorktreeBase(args.worktree_base);
+      if (args.isolation !== 'worktree') throw new Error('worktree_base requires isolation="worktree".');
+    }
     if (args.interaction_mode !== undefined && !['default', 'plan'].includes(args.interaction_mode)) throw new Error('interaction_mode must be default or plan.');
     if (args.runtime_mode !== undefined && !['inherit', 'read-only', 'approval-required'].includes(args.runtime_mode)) throw new Error('runtime_mode cannot raise the host permission policy.');
   }
@@ -172,8 +181,11 @@ export function createDelegationRunner({
       if (args.isolation === 'worktree') {
         setStage('worktree');
         if (identity.interactionMode === 'plan' || identity.runtimeMode === 'read-only' || currentSandbox(parent) === 'read-only') throw new Error('Worktree creation requires a writable host policy.');
-        if (!(await askOperation(parent, signal, `Create an isolated checkout from committed HEAD for ${agent.name}?`, { requirePrompt: identity.runtimeMode === 'approval-required' }))) throw new Error('Worktree creation was not approved.');
-        createdWorktree = await createTaskCheckout(identity.cwd, identity.taskId, signal);
+        const worktreeBase = normalizeWorktreeBase(args.worktree_base);
+        const baseLabel = worktreeBase === 'working-tree' ? 'working-tree snapshot' : 'committed HEAD';
+        if (!(await askOperation(parent, signal, `Create an isolated checkout from ${baseLabel} for ${agent.name}?`, { requirePrompt: identity.runtimeMode === 'approval-required' }))) throw new Error('Worktree creation was not approved.');
+        const prepareCheckout = typeof tasks?.prepareCheckout === 'function' ? tasks.prepareCheckout : createTaskCheckout;
+        createdWorktree = await prepareCheckout(identity.cwd, identity.taskId, { signal, worktree_base: worktreeBase });
         Object.assign(identity, createdWorktree);
       }
       setStage('connection/authentication');
@@ -196,9 +208,9 @@ export function createDelegationRunner({
       return conn;
     } catch (error) {
       if (conn) error._failedConn = conn;
-      if (createdWorktree && await removeTaskCheckout(createdWorktree.repositoryRoot, createdWorktree.cwd)) {
-        delete identity.repositoryRoot;
-        delete identity.baseCommit;
+      const cleanupCheckout = typeof tasks?.cleanupCheckout === 'function' ? tasks.cleanupCheckout : removeTaskCheckout;
+      if (createdWorktree && await cleanupCheckout(createdWorktree.repositoryRoot, createdWorktree.cwd, createdWorktree)) {
+        clearCheckoutMetadata(identity);
       }
       throw error;
     } finally {
@@ -209,13 +221,10 @@ export function createDelegationRunner({
   async function handleFailedDelegationAttempt(error, { connKey, conn, task, parent, signal, stage, agent, identity, activated = false }) {
     await registry.closeConnection(connKey, conn, (closeErr) => appendAcpErrorLog('delegation/close', closeErr, { connKey }));
     if (!activated && identity.repositoryRoot) {
-      if (await removeTaskCheckout(identity.repositoryRoot, identity.cwd)) {
-        delete identity.repositoryRoot;
-        delete identity.baseCommit;
-        if (task) {
-          delete task.repositoryRoot;
-          delete task.baseCommit;
-        }
+      const cleanupCheckout = typeof tasks?.cleanupCheckout === 'function' ? tasks.cleanupCheckout : removeTaskCheckout;
+      if (await cleanupCheckout(identity.repositoryRoot, identity.cwd, identity)) {
+        clearCheckoutMetadata(identity);
+        clearCheckoutMetadata(task);
       }
     }
     if (task) {

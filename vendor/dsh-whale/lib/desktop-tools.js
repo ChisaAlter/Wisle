@@ -28,7 +28,7 @@ const INSTALL_TIMEOUT_MS = CONFIRM_TOOL_TIMEOUT_MS;
 // the desktop first. Ordinary appearance/policy keys stay local.
 export const SENSITIVE_CONFIG_KEYS = new Set([
   'githubToken', 'remoteWorkspaceEnabled', 'dshImEnabled', 'acpAgentsEnabled', 'backgroundDesktopEnabled', 'openAtLogin', 'autoStartDesktop',
-  'openDevTools', 'downloadRoute', 'projectEnabled', 'whaleAssistantEnabled',
+  'openDevTools', 'downloadRoute', 'whaleAssistantEnabled',
 ]);
 
 // Credential keys: a patch writing one replaces the stored secret, so it
@@ -256,7 +256,7 @@ export function registerDesktopTools(ctx) {
     name: 'whale_desktop_config',
     description:
       'Patch renderer-writable desktop settings (same whitelist as the Settings UI: theme, '
-      + 'locale, openAtLogin, closeToTray, projectEnabled, whaleAssistantEnabled, harness* '
+      + 'locale, openAtLogin, closeToTray, whaleAssistantEnabled, harness* '
       + 'policy keys, githubToken). Built-in plugin toggles and theme apply immediately; '
       + 'toggling a built-in plugin restarts Harness — your own session '
       + 'goes with it, so tell the user first.',
@@ -266,7 +266,7 @@ export function registerDesktopTools(ctx) {
         type: 'object',
         required: true,
         additionalProperties: true,
-        description: 'Config patch, e.g. {theme:"dark"} or {projectEnabled:true}.',
+        description: 'Config patch, e.g. {theme:"dark"} or {whaleAssistantEnabled:true}.',
       },
     },
     output: genericOutput,
@@ -292,7 +292,7 @@ export function registerDesktopTools(ctx) {
           action: touchesCredential ? 'patch-credentials' : 'patch',
           effect: touchesCredential ? 'destructive' : 'external',
           // The endpoint keys a run-scoped "always" grant by this exact key
-          // set: approving {projectEnabled} never covers {githubToken} or any
+          // set: approving {whaleAssistantEnabled} never covers {githubToken} or any
           // other combination.
           scope: sensitive.join(','),
           summary: `修改影响安全或对外暴露的桌面配置：${sensitive.join(', ')}`,

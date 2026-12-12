@@ -37,7 +37,6 @@ import {
   BotPermissionsSubpage,
   BotProjectBindingRow,
   BotSoulSubpage,
-  BotTidyUpSubpage,
   type BotSettingsLeaveGuard,
 } from './BotSettingsSubpagesA';
 import {
@@ -64,7 +63,6 @@ import {
   IconFolder,
   IconGlobe,
   IconPlug,
-  IconRefresh,
   IconShare,
   IconShield,
   IconSparkles,
@@ -86,7 +84,6 @@ type SubpageId =
   | 'permissions'
   | 'computer'
   | 'look-around'
-  | 'tidy-up'
   | 'soul'
   | 'memory'
   | 'connectors'
@@ -100,11 +97,10 @@ type SubpageId =
 const SUBPAGE_META: Array<{ id: SubpageId; zh: string; en: string; descZh: string; descEn: string }> = [
   { id: 'agent', zh: '智能体和模型', en: 'Agent & model', descZh: '模型选择与推理强度', descEn: 'Model and reasoning effort' },
   { id: 'permissions', zh: '权限', en: 'Permissions', descZh: '会话起始工具与写入权限', descEn: 'Starting permission mode' },
-  { id: 'computer', zh: '电脑与目录', en: 'Computer', descZh: '运行主机与 Home 文件夹路径', descEn: 'Host and bot home folder' },
+  { id: 'computer', zh: '电脑与目录', en: 'Computer', descZh: '运行主机、Home 目录与授权非 Git 资料目录', descEn: 'Host, home folder, and authorized non-Git folders' },
   { id: 'look-around', zh: '定期巡视', en: 'Periodic sweep', descZh: '定期查看工作动态与关注重点', descEn: 'Periodic sweep cadence and focus' },
-  { id: 'tidy-up', zh: '记忆维护', en: 'Memory maintenance', descZh: '定期精简记忆与归档旧记录', descEn: 'Scheduled memory condensation' },
   { id: 'soul', zh: '人设与灵魂', en: 'Identity & soul', descZh: '人设、职责与行为指令', descEn: 'Identity, role, and instructions' },
-  { id: 'memory', zh: '记忆', en: 'Memory', descZh: '已记住的事实、主题笔记与 90 天撤销历史', descEn: 'Facts, topic files, and 90-day history' },
+  { id: 'memory', zh: '记忆与笔记', en: 'Memory & notes', descZh: '查看编辑 NOTES.md 与全文搜索历史记录', descEn: 'View/edit NOTES.md and FTS5 memory search' },
   { id: 'connectors', zh: '连接器', en: 'Connectors', descZh: 'IM 渠道与本地 Webhook 接入', descEn: 'IM channels and local webhooks' },
   { id: 'who-can-ask', zh: '谁可以提问', en: 'Who can ask', descZh: '外部成员白名单与访问审批', descEn: 'Member allowlist and access requests' },
   { id: 'tools', zh: '扩展工具', en: 'Tools', descZh: '此队友专属的外部工具连接', descEn: 'External tools for this teammate' },
@@ -120,7 +116,6 @@ function renderSubpageIcon(id: SubpageId) {
     case 'permissions': return <IconShield size={14} />;
     case 'computer': return <IconFolder size={14} />;
     case 'look-around': return <IconSparkles size={14} />;
-    case 'tidy-up': return <IconRefresh size={14} />;
     case 'soul': return <IconFileText size={14} />;
     case 'memory': return <IconBrain size={14} />;
     case 'connectors': return <IconPlug size={14} />;
@@ -136,7 +131,6 @@ function renderSubpageIcon(id: SubpageId) {
 function renderSubpageBody(
   page: SubpageId,
   bot: BotRecord,
-  memoryTab: 'facts' | 'history' | undefined,
   onRegisterLeaveGuard: (guard: BotSettingsLeaveGuard | null) => void,
 ) {
   switch (page) {
@@ -144,9 +138,8 @@ function renderSubpageBody(
     case 'permissions': return <BotPermissionsSubpage bot={bot} />;
     case 'computer': return <BotComputerSubpage bot={bot} />;
     case 'look-around': return <BotLookAroundSubpage bot={bot} />;
-    case 'tidy-up': return <BotTidyUpSubpage bot={bot} />;
     case 'soul': return <BotSoulSubpage bot={bot} onRegisterLeaveGuard={onRegisterLeaveGuard} />;
-    case 'memory': return <BotMemorySubpage bot={bot} initialTab={memoryTab} />;
+    case 'memory': return <BotMemorySubpage bot={bot} />;
     case 'connectors': return <BotConnectorsSubpage bot={bot} />;
     case 'who-can-ask': return <BotWhoCanAskSubpage bot={bot} />;
     case 'tools': return <BotToolsSubpage bot={bot} />;
@@ -427,13 +420,13 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
             }}
           >
             <IconUndo size={11} />
-            <span>{tr('settings.bots.memoryUndo', 'Undo')}</span>
+            <span>{zh ? '撤销' : 'Undo'}</span>
           </button>
         </div>
       )}
 
       {subpage ? (
-        renderSubpageBody(subpage, bot, route?.memoryTab, registerLeaveGuard)
+        renderSubpageBody(subpage, bot, registerLeaveGuard)
       ) : (
         <>
           {/* Hero profile card */}

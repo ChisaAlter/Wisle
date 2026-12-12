@@ -98,10 +98,10 @@ function createSafeGroupOpQueue() {
 
 /**
  * Create the multi-bot groups runtime service.
- * @param {{ ctx?: any, botsStore: any, groupsStore: any, sessionRuntime: any, eventBus: any, logger?: any }} deps
+ * @param {{ ctx?: any, dshHome?: string, botsStore: any, groupsStore: any, sessionRuntime: any, executionEngine?: any, eventBus: any, logger?: any }} deps
  */
 export function createGroupsService(deps) {
-  const { ctx = null, botsStore, groupsStore, sessionRuntime, eventBus, logger = console } = deps;
+  const { ctx = null, dshHome = '', botsStore, groupsStore, sessionRuntime, eventBus, executionEngine = null, logger = console } = deps;
 
   const enqueueGroupOp = createSafeGroupOpQueue();
   /** @type {Map<string, { operationId: string, groupId: string, botId: string, sessionId: string, messageId: string, rootSequence: number, startedAt?: number }>} */
@@ -505,12 +505,15 @@ export function createGroupsService(deps) {
     resumePlanningPhase,
     listActivePlanExecutions,
   } = createCoordinatorPlanGate({
+    ctx,
+    dshHome,
     botsStore,
     groupsStore,
     eventBus,
     enrichGroup,
     ensureMemberSession,
     driveMemberReply,
+    executionEngine,
     beginAdmission,
     isAdmissionOpen,
   });

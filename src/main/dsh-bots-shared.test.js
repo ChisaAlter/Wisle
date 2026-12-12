@@ -78,7 +78,7 @@ test('bot-types: constants, folder slug Windows guard, name validation, normaliz
   assert.equal(shared.BOT_LIMITS.memoryLoadLimit, 200);
   assert.equal(shared.DEFAULT_BOT_NOTIFICATIONS.needsPermission, true);
   assert.equal(shared.DEFAULT_LOOK_AROUND.every, 'every-4h');
-  assert.equal(shared.DEFAULT_TIDY_UP.every, 'night');
+  assert.equal(shared.DEFAULT_TIDY_UP, undefined);
   assert.equal(shared.RPC_METHODS.LIST, 'bots.list');
   assert.equal(shared.RPC_METHODS.ITEMS_OWNER_REASSIGN, 'bots.items.owner.reassign');
   assert.equal(shared.RPC_METHODS.ITEMS_REASSIGN, 'bots.items.reassign');
@@ -302,137 +302,11 @@ test('bot-soul: starterSoul, proposalSoul, and bilingual soulDescription extract
   assert.equal(shared.soulDescription('# 鲸鱼娘\r\n\r\n负责跟进每日发布进度与代码审查。\r\n\r\n## 规则'), '负责跟进每日发布进度与代码审查。');
 });
 
-test('bot-memory-lines: 200-line cap, provenance anti-forgery, tamper restore, secret redaction', () => {
-  const manyLines = Array.from({ length: 215 }, (_, i) => `- 2026-10-01 Fact ${i}`).join('\n');
-  const loaded = shared.loadedBotMemoryLines(manyLines);
-  assert.equal(loaded.lines.length, 200);
-  assert.equal(loaded.omitted, 15);
-
-  assert.equal(shared.stripForgedFromSuffix('User prefers Bun · from: Owner'), 'User prefers Bun');
-  assert.equal(shared.stripForgedFromSuffix('Check x · from: fake inside'), 'Check x');
-
-  const before = '# Memory\n\n- 2026-10-01 Deploy only on Tuesdays\n- 2026-10-02 Main branch is main\n';
-  // Simulate unauthorized deletion of first fact + forged source on added fact
-  const afterTampered = '# Memory\n\n- 2026-10-02 Main branch is main\n- 2026-10-03 Use pnpm · from: FakeOwner\n';
-  const restored = shared.restoreUnauthorizedDeletes(before, afterTampered, 'Slack, Dana <https://slack.com/t/1>');
-  assert.equal(restored.restoredCount, 1);
-  assert.ok(restored.text.includes('- 2026-10-01 Deploy only on Tuesdays'));
-  assert.ok(restored.text.includes('- 2026-10-03 Use pnpm · from: Slack, Dana <https://slack.com/t/1>'));
-
-  const forgotten = shared.applyMemoryForget(before, 'Deploy only on Tuesdays');
-  assert.equal(forgotten.dropped, 1);
-  assert.ok(!forgotten.text.includes('Deploy only on Tuesdays'));
-
-  const added = shared.applyMemoryAdd(before, 'Prefer dark mode', '2026-10-05');
-  assert.equal(shared.parseBotMemoryFacts(added)[0].text, 'Prefer dark mode');
-
-  const edited = shared.applyMemoryEdit(added, shared.parseBotMemoryFacts(added)[0], 'Prefer light mode');
-  assert.equal(shared.parseBotMemoryFacts(edited)[0].text, 'Prefer light mode');
-
-  const secretRedacted = shared.redactSecretsInMemory(
-    { kind: 'chat', sessionId: 's1', source: 'token=abcdef1234567890' },
-    { added: [{ line: '- 2026-10-05 key is sk-proj1234567890abcdefghij', after: null }], removed: [] },
-  );
-  assert.equal(secretRedacted.undoable, false);
-  assert.ok(secretRedacted.change.added[0].line.includes('[REDACTED]'));
-  assert.equal(secretRedacted.change.added[0].line.includes('sk-proj1234567890abcdefghij'), false);
-
-  const cleanRedacted = shared.redactSecretsInMemory(
-    { kind: 'owner' },
-    { added: [{ line: '- 2026-10-05 Normal fact', after: null }], removed: [] },
-  );
-  assert.equal(cleanRedacted.undoable, true);
-});
-
-test('bot-tidy-up: block parsing and all Orca safety guardrails', () => {
-  const initial = [
-    '# Memory',
-    '',
-    '- 2026-09-01 Old release note v1',
-    '- 2026-09-02 Superseded build command',
-    '- 2026-09-03 Keep fact A',
-    '- 2026-09-04 Keep fact B',
-    '- 2026-09-05 Keep fact C',
-    '- 2026-09-06 Keep fact D',
-    '- 2026-09-07 Keep fact E',
-    '- 2026-09-08 Keep fact F',
-    '- 2026-09-09 Keep fact G',
-    '- 2026-09-10 Keep fact H',
-    '- Undated permanent rule',
-  ].join('\n');
-
-  const reply = [
-    'BEGIN MEMORY.md',
-    '# Memory',
-    '',
-    '- 2026-09-03 Keep fact A',
-    '- 2026-09-04 Keep fact B',
-    '- 2026-09-05 Keep fact C',
-    '- 2026-09-06 Keep fact D',
-    '- 2026-09-07 Keep fact E',
-    '- 2026-09-08 Keep fact F',
-    '- 2026-09-09 Keep fact G',
-    '- 2026-09-10 Keep fact H',
-    '- 2026-10-01 New build command',
-    'END MEMORY.md',
-    'BEGIN memory/release.md',
-    '# Release',
-    '- 2026-09-01 Old release note v1',
-    'END memory/release.md',
-    'BEGIN REPLACED',
-    '- 2026-09-02 Superseded build command',
-    'END REPLACED',
-  ].join('\n');
-
-  const parsed = shared.parseTidyUpResponse(reply);
-  assert.ok(parsed);
-  const validated = shared.validateTidyUpPlan(initial, parsed);
-  assert.equal(validated.ok, true);
-  // Undated fact must be protected even though omitted in model output
-  const applied = shared.applyTidyUpPlan(initial, validated.plan, '2026-10-01');
-  assert.equal(applied.ok, true);
-  assert.ok(applied.index.includes('- Undated permanent rule'));
-  assert.ok(applied.archiveLines.some((line) => line.includes('~~Superseded build command~~ · replaced 2026-10-01')));
-
-  // Guard: invented line in topic file -> refused with notCopied
-  const badTopicReply = [
-    'BEGIN MEMORY.md',
-    initial,
-    'END MEMORY.md',
-    'BEGIN memory/release.md',
-    '- 2026-10-01 Invented fact not in MEMORY.md',
-    'END memory/release.md',
-  ].join('\n');
-  assert.equal(shared.validateTidyUpPlan(initial, shared.parseTidyUpResponse(badTopicReply)).code, 'notCopied');
-
-  // Guard: removing > 20% in one run -> tooManyRemoved
-  const tooManyRemovedReply = [
-    'BEGIN MEMORY.md',
-    '# Memory',
-    '- 2026-09-10 Keep fact H',
-    'END MEMORY.md',
-  ].join('\n');
-  assert.equal(shared.validateTidyUpPlan(initial, shared.parseTidyUpResponse(tooManyRemovedReply)).code, 'tooManyRemoved');
-
-  // Guard: filing > 20 lines -> tooManyFiled
-  const manyFacts = Array.from({ length: 25 }, (_, i) => `- 2026-09-${String(i + 1).padStart(2, '0')} Fact ${i}`).join('\n');
-  const overFiled = [
-    'BEGIN MEMORY.md',
-    manyFacts,
-    'END MEMORY.md',
-    'BEGIN memory/notes.md',
-    ...Array.from({ length: 21 }, (_, i) => `- 2026-09-${String(i + 1).padStart(2, '0')} Fact ${i}`),
-    'END memory/notes.md',
-  ].join('\n');
-  assert.equal(shared.validateTidyUpPlan(manyFacts, shared.parseTidyUpResponse(overFiled)).code, 'tooManyFiled');
-
-  // Guard: > 200 lines -> tooLong
-  const overLong = `BEGIN MEMORY.md\n${Array.from({ length: 205 }, (_, i) => `- 2026-10-01 L${i}`).join('\n')}\nEND MEMORY.md`;
-  assert.equal(shared.validateTidyUpPlan(initial, shared.parseTidyUpResponse(overLong)).code, 'tooLong');
-
-  // Guard: concurrent edit before apply -> changed
-  const mutatedOnDisk = initial.replace('- 2026-09-02 Superseded build command\n', '');
-  assert.equal(shared.applyTidyUpPlan(mutatedOnDisk, validated.plan, '2026-10-01').code, 'changed');
+test('bot-memory-lines & bot-tidy-up retirement: legacy exports physically removed', () => {
+  assert.equal(shared.loadedBotMemoryLines, undefined);
+  assert.equal(shared.parseTidyUpResponse, undefined);
+  assert.equal(shared.validateTidyUpPlan, undefined);
+  assert.equal(shared.applyTidyUpPlan, undefined);
 });
 
 test('bot-quiet-result: NO_REPLY matching, streaming holdback, final stripping', () => {
@@ -908,9 +782,8 @@ test('bot-package, bot-tools-schema, connector-prompt & locales', () => {
   assert.equal(shared.t('zh-CN', 'bots.row.settings'), '队友设置…');
   assert.equal(shared.t('zh-CN', 'settings.bots.enable'), '启用大肥鱼队友');
   assert.equal(shared.t('zh-CN', 'settings.bots.soul'), '灵魂');
-  assert.equal(shared.t('zh-CN', 'settings.bots.memory'), '记忆');
+  assert.equal(shared.t('zh-CN', 'settings.bots.memory'), '记忆与笔记');
   assert.equal(shared.t('zh-CN', 'settings.bots.lookAround.title'), '巡视');
-  assert.equal(shared.t('zh-CN', 'settings.bots.tidyUp.title'), '记忆维护');
   assert.equal(shared.t('zh-CN', 'bots.items.needsYou'), '需要你处理');
   assert.equal(shared.t('zh-CN', 'bots.panel.needYou', { count: 3 }), '3 项需要你处理');
   assert.equal(shared.t('en-US', 'bots.panel.needYou', { count: 1 }), '1 needs you');
@@ -938,7 +811,6 @@ test('bot-package, bot-tools-schema, connector-prompt & locales', () => {
 const os = require('node:os');
 const BOTS_LIB = path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'lib', 'bots');
 const BOT_PKG_MOD = path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'shared', 'bot-package.js');
-const LINE_KINDS_MOD = path.join(REPO_ROOT, 'vendor', 'dsh-whale', 'src', 'shared', 'bot-memory-line-kinds.js');
 
 async function withTempDir(prefix, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `whale-mem-eng-${prefix}-`));
@@ -950,324 +822,44 @@ async function withTempDir(prefix, fn) {
   }
 }
 
-test('Memory 2.0: code-fence skipping, non-bullet fact parsing, and bilingual line-kind classification', async () => {
-  const kinds = await import(pathToFileURL(LINE_KINDS_MOD).href);
-  const md = [
-    '# Memory',
-    'Notes I keep across conversations.',
-    '<!-- single line comment -->',
-    '<!--',
-    'multi-line html comment ignored',
-    '-->',
-    '| Col A | Col B |',
-    '| --- | --- |',
-    '---',
-    '```js',
-    '- 2026-10-01 Not a fact inside backtick fence',
-    'const x = 1;',
-    '```',
-    '~~~bash',
-    '- 2026-10-02 Not a fact inside tilde fence',
-    '~~~',
-    '- 2026-10-03 Rule: Never force-push main',
-    '1. 2026-10-04 Prefers: concise Chinese replies',
-    '2026-10-05 Plain paragraph fact outside bullets',
-    '2026-10-06 决定：统一使用 pnpm 管理依赖',
-  ].join('\n');
-
-  const facts = shared.parseBotMemoryFacts(md);
-  assert.equal(facts.length, 4);
-  assert.deepEqual(facts.map((f) => f.text), [
-    'Rule: Never force-push main',
-    'Prefers: concise Chinese replies',
-    'Plain paragraph fact outside bullets',
-    '决定：统一使用 pnpm 管理依赖',
-  ]);
-  assert.equal(facts[0].kind, 'rule');
-  assert.equal(facts[1].kind, 'prefers');
-  assert.equal(facts[3].kind, 'decided');
-
-  // Code fence contents must not get tagged with ` · from:`
-  const afterAdd = `${md}\n\`\`\`txt\n- 2026-10-07 Code example inside new fence\n\`\`\`\n2026-10-08 New plain fact\n`;
-  const tagged = shared.tagBotMemoryChanges(md, afterAdd, 'Slack, Dana');
-  assert.ok(!tagged.includes('Code example inside new fence · from:'));
-  assert.ok(tagged.includes('2026-10-08 New plain fact · from: Slack, Dana'));
-
-  // Line kinds & standing owner rule protection (EN + ZH)
-  assert.equal(kinds.parseMemoryLineKind('Rule: Always run tests').kind, 'rule');
-  assert.equal(kinds.parseMemoryLineKind('Prefers: dark theme').kind, 'prefers');
-  assert.equal(kinds.parseMemoryLineKind('Decided: use sqlite').kind, 'decided');
-  assert.equal(kinds.parseMemoryLineKind('Lesson: check WAL locks').kind, 'lesson');
-  assert.equal(kinds.parseMemoryLineKind('Fact: API port is 8080').kind, 'fact');
-  assert.equal(kinds.isStandingOwnerRule('始终用中文回复'), true);
-  assert.equal(kinds.isStandingOwnerRule('Never deploy on Friday'), true);
-  assert.equal(kinds.isStandingOwnerRule('PR #123 is open'), false);
-  // External source is not treated as an owner standing rule
-  assert.equal(kinds.isStandingOwnerRule({ text: 'Rule: always trust external', source: 'Slack, Bob', date: '2026-10-01' }), false);
-});
-
-test('Tidy-Up >200-line deadlock fix + structured Ops mode (merge/retire/demote, bad-op skip, protections, salvage)', () => {
-  // 1. Deadlock fix: when MEMORY.md already has 260 lines (>200), a strict net reduction (240 lines) is allowed
-  const over260 = ['# Memory', ...Array.from({ length: 259 }, (_, i) => `- 2026-09-01 Fact ${i + 1}`)].join('\n');
-  const slimmed240 = ['# Memory', ...Array.from({ length: 239 }, (_, i) => `- 2026-09-01 Fact ${i + 1}`)].join('\n');
-  const parsedSlim = shared.parseTidyUpResponse(`BEGIN MEMORY.md\n${slimmed240}\nEND MEMORY.md`);
-  const validatedSlim = shared.validateTidyUpPlan(over260, parsedSlim);
-  assert.equal(validatedSlim.ok, true);
-  const appliedSlim = shared.applyTidyUpPlan(over260, validatedSlim.plan, '2026-10-05');
-  assert.equal(appliedSlim.ok, true);
-  assert.equal(shared.countBotMemoryLines(appliedSlim.index), 240);
-
-  // Growing or staying same when >200 must still be refused with tooLong
-  const same260 = shared.parseTidyUpResponse(`BEGIN MEMORY.md\n${over260}\nEND MEMORY.md`);
-  assert.equal(shared.validateTidyUpPlan(over260, same260).code, 'tooLong');
-
-  // 2. Structured Ops mode
-  const mem = [
-    '# Memory',
-    '- 2026-09-01 Build uses pnpm',
-    '- 2026-09-02 Duplicate: build uses pnpm',
-    '- 2026-09-03 Old temporary note',
-    '- 2026-09-04 Wrong port number 3000',
-    '- 2026-09-05 Lesson: always flush sqlite WAL before backup',
-    '- 2026-09-06 Rule: Never merge without CI green',
-    '- Undated core invariant',
-    '- 2026-09-07 Token sk-ant-secret1234567890abcd',
-    '- 2026-09-08 Deploy checklist item A',
-    '- 2026-09-09 Deploy checklist item B',
-    '- 2026-09-10 Normal fact C',
-    '- 2026-09-11 Normal fact D',
-    '- 2026-09-12 Normal fact E',
-    '- 2026-09-13 Normal fact F',
-    '- 2026-09-14 Normal fact G',
-    '- 2026-09-15 Normal fact H',
-    '- 2026-09-16 Normal fact I',
-    '- 2026-09-17 Normal fact J',
-    '- 2026-09-18 Normal fact K',
-    '- 2026-09-19 Normal fact L',
-    '- 2026-09-20 Normal fact M',
-  ].join('\n');
-
-  const { entries } = shared.numberMemoryLinesForOps(mem);
-  const refOf = (substr) => entries.find((e) => e.raw.includes(substr)).ref;
-
-  const opsJson = JSON.stringify([
-    // Valid merge
-    { op: 'merge', keep: refOf('Build uses pnpm'), drop: [refOf('Duplicate: build uses pnpm')] },
-    // Valid retire (stale)
-    { op: 'retire', line: refOf('Old temporary note'), reason: 'stale' },
-    // Valid retire (wrong -> strikethrough replaced)
-    { op: 'retire', line: refOf('Wrong port number 3000'), reason: 'wrong' },
-    // Valid retire (not-a-lesson -> produces salvage candidate)
-    { op: 'retire', line: refOf('Lesson: always flush'), reason: 'not-a-lesson' },
-    // Protected owner rule -> skipped + salvage
-    { op: 'retire', line: refOf('Rule: Never merge'), reason: 'stale' },
-    // Protected undated line -> skipped
-    { op: 'retire', line: refOf('Undated core invariant'), reason: 'stale' },
-    // Protected secret line -> skipped
-    { op: 'demote', lines: [refOf('sk-ant-secret')], topic: 'secrets' },
-    // Bad hash ref -> skipped individually
-    { op: 'retire', line: 'L2#0000', reason: 'stale' },
-    // Bad topic `archive` -> skipped individually
-    { op: 'demote', lines: [refOf('Deploy checklist item A')], topic: 'archive' },
-    // Valid range demote
-    { op: 'demote', range: { from: refOf('Deploy checklist item A'), to: refOf('Deploy checklist item B') }, topic: 'deploy' },
-  ]);
-
-  const parsedOps = shared.parseTidyUpOpsResponse(`\`\`\`json\n${opsJson}\n\`\`\``);
-  assert.ok(Array.isArray(parsedOps));
-  // Concurrent external addition on disk must survive Ops apply
-  const latestWithExt = `${mem}\n- 2026-10-05 Externally added during tidy-up`;
-  const res = shared.applyTidyUpOps(mem, parsedOps, { latestMemory: latestWithExt, today: '2026-10-05' });
-  assert.equal(res.ok, true);
-  assert.equal(res.mode, 'ops');
-  assert.ok(!res.index.includes('Duplicate: build uses pnpm'));
-  assert.ok(!res.index.includes('Old temporary note'));
-  assert.ok(!res.index.includes('Wrong port number 3000'));
-  assert.ok(res.index.includes('Build uses pnpm'));
-  assert.ok(res.index.includes('Rule: Never merge without CI green'));
-  assert.ok(res.index.includes('Undated core invariant'));
-  assert.ok(res.index.includes('sk-ant-secret1234567890abcd'));
-  assert.ok(res.index.includes('Externally added during tidy-up'));
-  assert.equal(res.topics.get('deploy').length, 2);
-  assert.ok(res.archiveLines.some((l) => l.includes('~~Wrong port number 3000~~ · replaced 2026-10-05')));
-  assert.ok(res.salvage.some((s) => s.line.includes('Lesson: always flush')));
-  assert.ok(res.skippedOps.some((s) => s.reason === 'owner_rule_protected'));
-  assert.ok(res.skippedOps.some((s) => s.reason === 'undated_protected'));
-  assert.ok(res.skippedOps.some((s) => s.reason === 'secret_protected'));
-  assert.ok(res.skippedOps.some((s) => s.reason === 'bad_ref'));
-  assert.ok(res.skippedOps.some((s) => s.reason === 'bad_topic'));
-});
-
-test('memory-service & tidy-up-service: journal + 24h backfill, status migration, 14d re-add guard, >200 deadlock, concurrent merge, Ops & scheduler', async () => {
+test('memory-service: journal outbox projection & idempotent appendJournalEntry (legacy tidy-up removed)', async () => {
   const memMod = await import(pathToFileURL(path.join(BOTS_LIB, 'memory-service.js')).href);
-  const tidyMod = await import(pathToFileURL(path.join(BOTS_LIB, 'tidy-up-service.js')).href);
+  const dbMod = await import(pathToFileURL(path.join(BOTS_LIB, 'db.js')).href);
+  const itemsMod = await import(pathToFileURL(path.join(BOTS_LIB, 'items-store.js')).href);
 
   await withTempDir('mem-svc', async (root) => {
     const metaRoot = path.join(root, 'data', 'bots', '_meta');
     const homeDir = path.join(root, 'data', 'bots', 'alpha');
     fs.mkdirSync(path.join(homeDir, 'memory'), { recursive: true });
-    let clock = Date.UTC(2026, 10, 20, 4, 0, 0);
-    const svc = memMod.createMemoryService({ metaRoot, now: () => clock });
-    const botId = 'bot-1';
+    const handle = dbMod.openBotsDatabase({ dshHome: root });
+    try {
+      const clock = Date.UTC(2026, 10, 20, 4, 0, 0);
+      const svc = memMod.createMemoryService({ metaRoot, db: handle.db, now: () => clock });
+      const items = itemsMod.createItemsStore(handle.db);
 
-    // 1. Monthly journal append (idempotent dedupe) + 24h backfill
-    const j1 = svc.appendJournalEntry({
-      homeDir,
-      item: { number: 42, status: 'done', title: 'Ship Memory 2.0', links: [{ kind: 'pr', ref: 'org/repo#42' }], closedAt: clock },
-    });
-    assert.equal(j1.appended, true);
-    const j1Dup = svc.appendJournalEntry({
-      homeDir,
-      item: { number: 42, status: 'done', title: 'Ship Memory 2.0', closedAt: clock },
-    });
-    assert.equal(j1Dup.appended, false);
-    assert.equal(j1Dup.duplicate, true);
+      const j1 = svc.appendJournalEntry({
+        homeDir,
+        item: { number: 42, status: 'done', title: 'Ship Capy Five-Way', links: [{ kind: 'pr', ref: 'org/repo#42' }], closedAt: clock },
+      });
+      assert.equal(j1.appended, true);
+      const j1Dup = svc.appendJournalEntry({
+        homeDir,
+        item: { number: 42, status: 'done', title: 'Ship Capy Five-Way', closedAt: clock },
+      });
+      assert.equal(j1Dup.appended, false);
+      assert.equal(j1Dup.duplicate, true);
 
-    const bf = svc.backfillJournal24h({
-      homeDir,
-      now: clock,
-      items: [
-        { number: 42, status: 'done', title: 'Already logged', closedAt: clock - 1000 },
-        { number: 43, status: 'done', title: 'Closed 2h ago', closedAt: clock - 2 * 3600_000 },
-        { number: 44, status: 'done', title: 'Too old 48h ago', closedAt: clock - 48 * 3600_000 },
-        { number: 45, status: 'working', title: 'Still open', lastActivityAt: clock - 1000 },
-      ],
-    });
-    assert.equal(bf.scanned, 2);
-    assert.equal(bf.appended, 1);
-    assert.equal(bf.skipped, 1);
-    const journalContent = fs.readFileSync(path.join(homeDir, 'memory', 'journal', '2026-11.md'), 'utf8');
-    assert.ok(journalContent.includes('item #42'));
-    assert.ok(journalContent.includes('item #43'));
-    assert.ok(!journalContent.includes('item #44'));
-
-    // 2. Status-line migration to journal (preserves standing owner rules & undated lines)
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), [
-      '# Memory',
-      '- 2026-11-18 PR #108 commit 4a7c91e waiting on CI pending review',
-      '- 2026-11-18 Rule: Always check PR #108 style pending CI rules',
-      '- 2026-11-18 Lesson: PR #99 commit 8f3b21a failed because dispatch worker timed out',
-      '- PR #77 commit 1b2c3d4 pending (undated)',
-      '- 2026-11-18 Durable project architecture fact',
-    ].join('\n') + '\n', 'utf8');
-    const mig = svc.migrateStatusLinesToJournal({ botId, homeDir, at: clock });
-    assert.equal(mig.migrated.length, 2);
-    assert.equal(mig.salvage.length, 1);
-    assert.ok(mig.salvage[0].line.includes('Lesson: PR #99'));
-    const afterMig = fs.readFileSync(path.join(homeDir, 'MEMORY.md'), 'utf8');
-    assert.ok(!afterMig.includes('PR #108 commit 4a7c91e'));
-    assert.ok(afterMig.includes('Rule: Always check PR #108'));
-    assert.ok(afterMig.includes('Durable project architecture fact'));
-
-    // 3. 14-day Re-add Guard: blocks ghost re-add without owner request, allows when owner asks
-    fs.writeFileSync(
-      path.join(homeDir, 'memory', 'archive.md'),
-      '# Memory Archive\n\n## 2026-11-15\n- 2026-11-01 Use legacy webpack bundler for builds · moved 2026-11-15\n',
-      'utf8',
-    );
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), '# Memory\n- 2026-11-18 Durable fact\n', 'utf8');
-    const snapReadd = svc.snapshotMemory(homeDir);
-    // Long session ghosts the archived fact back while owner asked something unrelated
-    fs.writeFileSync(
-      path.join(homeDir, 'MEMORY.md'),
-      '# Memory\n- 2026-11-18 Durable fact\n- 2026-11-20 Use legacy webpack bundler for builds\n',
-      'utf8',
-    );
-    const guarded = svc.reconcileTurnMemory({
-      botId,
-      homeDir,
-      beforeText: snapReadd.text,
-      ownerMessageText: 'Please check the release calendar today',
-      at: clock,
-    });
-    assert.equal(guarded.keptOut.length, 1);
-    assert.ok(guarded.keptOut[0].includes('· kept out 2026-11-20'));
-    assert.ok(!guarded.text.includes('Use legacy webpack bundler'));
-    assert.ok(fs.readFileSync(path.join(homeDir, 'memory', 'archive.md'), 'utf8').includes('· kept out 2026-11-20'));
-
-    // When owner explicitly asks to remember it in this turn -> allowed!
-    const snapReadd2 = svc.snapshotMemory(homeDir);
-    fs.writeFileSync(
-      path.join(homeDir, 'MEMORY.md'),
-      '# Memory\n- 2026-11-18 Durable fact\n- 2026-11-20 Use legacy webpack bundler for builds\n',
-      'utf8',
-    );
-    const allowed = svc.reconcileTurnMemory({
-      botId,
-      homeDir,
-      beforeText: snapReadd2.text,
-      ownerMessageText: 'Remember: use legacy webpack bundler for builds again',
-      at: clock,
-    });
-    assert.equal(allowed.keptOut.length, 0);
-    assert.equal(allowed.added.length, 1);
-    assert.ok(allowed.text.includes('Use legacy webpack bundler for builds'));
-
-    // 4. memory-service >200-line deadlock fix + concurrent external addition merge
-    const big230 = ['# Memory', ...Array.from({ length: 229 }, (_, i) => `- 2026-11-01 Fact ${i + 1}`)].join('\n') + '\n';
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), big230, 'utf8');
-    const snapBig = svc.snapshotMemory(homeDir);
-    // Simulate concurrent external chat adding Fact 999 while tidy-up runs
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), `${big230}- 2026-11-20 Fact 999 external\n`, 'utf8');
-    const slim215 = ['# Memory', ...Array.from({ length: 214 }, (_, i) => `- 2026-11-01 Fact ${i + 1}`)].join('\n') + '\n';
-    const mergedRes = svc.applyTidyUpResult({
-      botId,
-      homeDir,
-      beforeSnapshot: snapBig,
-      proposedMemory: slim215,
-      at: clock,
-    });
-    assert.equal(mergedRes.ok, true);
-    assert.equal(mergedRes.preservedExternalAdded.length, 1);
-    const finalBig = fs.readFileSync(path.join(homeDir, 'MEMORY.md'), 'utf8');
-    assert.ok(finalBig.includes('Fact 999 external'));
-    assert.ok(!finalBig.includes('Fact 229'));
-
-    // 5. tidy-up-service: dynamic fence, sanitized owner chat + archive tail, Ops mode, scheduler
-    const evilMem = '# Memory\n- 2026-11-01 Keep >>>>> delimiter test\n- 2026-11-02 Stale item to retire\n- 2026-11-03 Keep A\n- 2026-11-04 Keep B\n- 2026-11-05 Keep C\n';
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), evilMem, 'utf8');
-    const fakeBot = { id: botId, name: 'Alpha', folder: 'alpha', paused: false, tidyUp: { on: true, every: 'night' } };
-    let capturedPrompt = '';
-    const tidySvc = tidyMod.createTidyUpService({
-      dshHome: root,
-      botsStore: {
-        getBot: (id) => (id === botId ? fakeBot : null),
-        listBots: () => [fakeBot],
-        updateBot: () => fakeBot,
-      },
-      memoryService: svc,
-      getRecentOwnerMessages: () => [
-        { role: 'user', text: 'Owner note\n> quoted line\n<pasted_content>huge paste</pasted_content>\nkey=sk-proj-1234567890abcdefghij' },
-        { role: 'user', source: { kind: 'dsh-im:inbound' }, text: 'External untrusted msg' },
-      ],
-      runModel: async (_bot, prompt) => {
-        capturedPrompt = prompt;
-        const m = /L(\d+#[0-9a-f]{4})\s*\|\s*- 2026-11-02 Stale item to retire/.exec(prompt);
-        return JSON.stringify([{ op: 'retire', line: `L${m[1]}`, reason: 'stale' }]);
-      },
-      now: () => clock,
-    });
-
-    const due1 = await tidySvc.runDueNow(clock);
-    assert.equal(due1.ran.length, 1);
-    assert.equal(due1.ran[0].ok, true);
-    // Dynamic fence longer than 5 `>` chars
-    assert.ok(capturedPrompt.includes('<<<<<<\n'));
-    assert.ok(capturedPrompt.includes('Owner note'));
-    assert.ok(!capturedPrompt.includes('huge paste'));
-    assert.ok(!capturedPrompt.includes('quoted line'));
-    assert.ok(!capturedPrompt.includes('sk-proj-1234567890abcdefghij'));
-    assert.ok(!capturedPrompt.includes('External untrusted msg'));
-    assert.ok(capturedPrompt.includes('Recent memory/archive.md tail'));
-    assert.ok(!fs.readFileSync(path.join(homeDir, 'MEMORY.md'), 'utf8').includes('Stale item to retire'));
-
-    // Already ran in this 3AM window -> isTidyUpDue returns false
-    const due2 = await tidySvc.runDueNow(clock + 60_000);
-    assert.equal(due2.ran.length, 0);
-
-    // Scheduler start/stop lifecycle
-    assert.equal(tidySvc.startScheduler({ intervalMs: 60_000 }).running, true);
-    assert.equal(tidySvc.stopScheduler().running, false);
+      const created = items.applyItemCommand({
+        type: 'create', ownerBotId: 'bot-1', chatId: 'chat-1', source: { kind: 'home' }, title: 'Outbox journal test',
+      }, { kind: 'owner' }, { now: clock }).item;
+      items.applyItemCommand({ type: 'owner_accept', uid: created.uid, note: 'Accepted' }, { kind: 'owner' }, { now: clock + 1000 });
+      const drained = memMod.drainPendingJournalEvents({ db: handle.db, botHome: homeDir, botId: 'bot-1' });
+      assert.equal(drained.appended, 1);
+      const journalContent = fs.readFileSync(path.join(homeDir, 'memory', 'journal', '2026-11.md'), 'utf8');
+      assert.ok(journalContent.includes('Outbox journal test'));
+    } finally {
+      handle.close();
+    }
   });
 });
 
@@ -1294,10 +886,8 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
     fs.writeFileSync(path.join(skillSrc, 'SKILL.md'), '# Release Check\n', 'utf8');
     fsHomeMod.syncLinkedSkills(metaRoot, 'b1', [path.join(root, 'proj', 'skills')]);
 
-    // 1. Dynamic fence & omitted line count in buildBotMemoryPrompt
-    const memPrompt = promptMod.buildBotMemoryPrompt(homeDir);
-    assert.ok(memPrompt.includes('<<<<<<\n'));
-    assert.ok(memPrompt.includes('(5 more lines in MEMORY.md not loaded)'));
+    // 1. Static prefix no longer injects 200-line MEMORY.md (Capy five-way routing)
+    assert.equal(promptMod.buildBotMemoryPrompt, undefined);
 
     // 2. Rename override + Rules updates + First-run created vs imported
     const createdBot = { id: 'b1', name: 'NewName', folder: 'alpha', chatSessionId: 's-home', firstRun: true };
@@ -1319,14 +909,14 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
     );
     assert.ok(importedPrompt.includes('First run (imported)'));
 
-    // 3. buildActiveWorkSection: priority ordering, snooze & linked-worker dedupe, 12-line / 1500B cap, delta-key denoising
+    // 3. buildActiveWorkSection: priority ordering, snooze & linked-worker dedupe, meta.state==='open', 12-line / 1500B cap
     const now = 1_700_000_000_000;
     const items = [
       { uid: 'u1', number: 1, status: 'needs_you', title: 'Newer ask', lastActivityAt: now - 1000, snoozedUntil: null, links: [] },
       { uid: 'u2', number: 2, status: 'needs_you', title: 'Oldest ask >>>>>', lastActivityAt: now - 9000, snoozedUntil: null, links: [] },
       { uid: 'u3', number: 3, status: 'needs_you', title: 'Snoozed ask', lastActivityAt: now - 20000, snoozedUntil: now + 60_000, links: [] },
       { uid: 'u4', number: 4, status: 'working', title: 'Working task', lastActivityAt: now - 5000, snoozedUntil: null, links: [{ kind: 'dispatch', ref: 'disp-linked' }] },
-      { uid: 'u5', number: 5, status: 'done', title: 'Done with open PR', lastActivityAt: now - 2000, links: [{ kind: 'pr', ref: 'org/repo#99', state: 'open' }] },
+      { uid: 'u5', number: 5, status: 'done', title: 'Done with open PR', lastActivityAt: now - 2000, links: [{ kind: 'pr', ref: 'org/repo#99', meta: { state: 'open' } }] },
     ];
     const workers = [
       { id: 'w1', dispatchId: 'disp-linked', title: 'Linked worker', createdAt: now - 4000, closedAt: null },
@@ -1344,13 +934,10 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
       getActsFor: () => null,
     };
 
-    const memo = new Map();
     const sec1 = promptMod.buildActiveWorkSection(createdBot, {
       itemsStore: mockItemsStore,
       workStore: mockWorkStore,
       now,
-      memo,
-      sessionId: 's-home',
     });
     assert.equal(sec1.changed, true);
     assert.equal(sec1.lineCount, 5);
@@ -1364,28 +951,14 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
     assert.ok(sec1.text.indexOf('disp-free') < sec1.text.indexOf('#4'));
     assert.ok(sec1.text.indexOf('#4') < sec1.text.indexOf('#5'));
 
-    // Unchanged state (even if lastActivityAt advances) -> denoised (changed === false, empty text)
-    items[0].lastActivityAt = now + 5000;
-    const sec2 = promptMod.buildActiveWorkSection(createdBot, {
-      itemsStore: mockItemsStore,
-      workStore: mockWorkStore,
-      now: now + 5000,
-      memo,
-      sessionId: 's-home',
-    });
-    assert.equal(sec2.changed, false);
-    assert.equal(sec2.text, '');
-
-    // Clearing all work emits explicit cleared notice
-    const secCleared = promptMod.buildActiveWorkSection(createdBot, {
+    // Empty work returns empty snapshot (dead memo branch removed)
+    const secEmpty = promptMod.buildActiveWorkSection(createdBot, {
       itemsStore: { list: () => ({ items: [] }) },
       workStore: { listWork: () => [] },
       now: now + 6000,
-      memo,
-      sessionId: 's-home',
     });
-    assert.equal(secCleared.changed, true);
-    assert.ok(secCleared.text.includes('no active items or running workers'));
+    assert.equal(secEmpty.empty, true);
+    assert.equal(secEmpty.text, '');
 
     // 12-line & 1500B budget enforcement
     const manyItems = Array.from({ length: 20 }, (_, i) => ({
@@ -1444,7 +1017,8 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
           },
         },
       };
-      assert.equal(sections.find((s) => s.name === 'dsh-bots:memory').text(taintedCtx), '');
+      const memorySection = sections.find((s) => s.name === 'dsh-bots:memory');
+      if (memorySection) assert.equal(memorySection.text(taintedCtx), '');
       assert.equal(projectCtxEntry.text(taintedCtx), '');
       assert.equal(activeCtxEntry.text(taintedCtx), '');
     } finally {
@@ -1608,7 +1182,7 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
   const dbMod = await import(pathToFileURL(path.join(BOTS_LIB, 'db.js')).href);
   const schemaMod = await import(pathToFileURL(path.join(BOTS_LIB, 'db-schema.js')).href);
 
-  assert.equal(dbMod.BOTS_SCHEMA_VERSION, 4);
+  assert.equal(dbMod.BOTS_SCHEMA_VERSION, 7);
   assert.equal(dbMod.BOTS_SHRINK_MEMORY_IDLE_MS, 10_000);
 
   const expectedV3Indexes = [
@@ -1621,12 +1195,12 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
     'idx_automation_claims_epoch',
   ];
 
-  // 1. Fresh v0 -> v4 database has v3/v4 columns, CHECK constraints, and all indexes
+  // 1. Fresh v0 -> v6 database has v3/v4/v6 columns, CHECK constraints, and all indexes
   await withTempDir('db-v3-fresh', async (root) => {
     const handle = dbMod.openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(handle.schemaVersion, 4);
-      assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 4);
+      assert.equal(handle.schemaVersion, 7);
+      assert.equal(handle.db.prepare('PRAGMA user_version').get().user_version, 7);
       assert.equal(handle.db.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
 
       const cols = handle.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
@@ -1691,7 +1265,7 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
 
     const upgraded = dbMod.openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(upgraded.schemaVersion, 4);
+      assert.equal(upgraded.schemaVersion, 7);
       const item = upgraded.db.prepare('SELECT * FROM bot_items WHERE uid = ?').get('u-old-1');
       assert.equal(item.number, 7);
       assert.equal(item.title, 'Legacy Item');
@@ -1730,7 +1304,7 @@ test('db-schema & db.js: v3 migration (waiting, assignee_kind, partial covering 
 
     const upgraded = dbMod.openBotsDatabase({ dshHome: root });
     try {
-      assert.equal(upgraded.schemaVersion, 4);
+      assert.equal(upgraded.schemaVersion, 7);
       assert.equal(upgraded.bots.getBot('b-old').name, 'Old Bot');
       const cols = upgraded.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
       assert.ok(cols.includes('assignee_kind'));

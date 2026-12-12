@@ -1,5 +1,6 @@
 // Right-panel Files tab: browse and view/edit files in the bot's Home folder
-// (SOUL.md, MEMORY.md, memory/*.md, AGENTS.md, bot.json, skills/*) with save state & conflict detection.
+// (SOUL.md, CREW.md, NOTES.md, AGENTS.md, bot.json, memory/*, reports/*, decisions/*, skills/*)
+// with save state & conflict detection.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { botsStore, useBotsLocale } from '../store/bots-store';
@@ -19,7 +20,7 @@ interface HomeFileEntry {
   size?: number;
 }
 
-const PINNED_FILES = ['SOUL.md', 'MEMORY.md', 'AGENTS.md', 'bot.json'];
+const PINNED_FILES = ['SOUL.md', 'CREW.md', 'NOTES.md', 'AGENTS.md', 'bot.json'];
 
 function normalizeEntries(raw: unknown): HomeFileEntry[] {
   const list = Array.isArray(raw)

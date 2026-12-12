@@ -12,14 +12,12 @@ import {
   BOT_SHARED_SETUP_FILE,
   DEFAULT_BOT_NOTIFICATIONS,
   DEFAULT_LOOK_AROUND,
-  DEFAULT_TIDY_UP,
   botTemplate,
   localizeTemplate,
   mascotAvatar,
   newBotName,
   normalizeBotAvatarColor,
   patchLookAround,
-  patchTidyUp,
   planBotFromPackage,
   proposalSoul,
   randomMascotAvatar,
@@ -36,6 +34,7 @@ import {
   writeBotToolsConfig,
   writeHomeFile,
 } from './fs-home.js';
+import { validateAndNormalizeWritableDirs } from './runtime-live-wiring.js';
 
 export const BOT_SHARED_SETUP_JSON_FILE = 'import/shared-setup.json';
 
@@ -341,6 +340,7 @@ function rollbackCreatedBotAssets({ botsRoot, metaRoot, homeDir, botId, inserted
  * @param {{
  *   botsRoot: string,
  *   metaRoot?: string,
+ *   dshHome?: string,
  *   botsStore: any,
  *   workStore: any,
  *   sessionRuntime?: any,
@@ -351,14 +351,14 @@ function rollbackCreatedBotAssets({ botsRoot, metaRoot, homeDir, botId, inserted
  * @param {any} [params]
  */
 export async function createBotFromTemplateWithRollback(deps, params = {}) {
-  const { botsRoot, metaRoot = path.join(botsRoot, '_meta'), botsStore, workStore, sessionRuntime } = deps;
+  const { botsRoot, metaRoot = path.join(botsRoot, '_meta'), dshHome = '', botsStore, workStore, sessionRuntime } = deps;
   const now = typeof deps.now === 'number' && Number.isFinite(deps.now) ? deps.now : Date.now();
   const existing = botsStore.listBots();
   const template = resolveTemplateForCreate(params);
 
   const name = String(resolveNewBotName(params, template, existing));
   const { folder, homeDir } = reserveBotFolder(botsRoot, name, existing.map((/** @type {any} */ b) => b.folder));
-  const botRecord = buildNewBotRecord({ params, name, folder, template, existing, now });
+  const botRecord = buildNewBotRecord({ params, name, folder, template, existing, now, dshHome });
 
   /** @type {string[]} */
   const createdAutomationIds = [];
@@ -453,12 +453,15 @@ function pickInitialAvatar(params, template, existing) {
   return randomMascotAvatar(existing.map((b) => b.avatar));
 }
 
-/** @param {{ params: any, name: string, folder: string, template: any, existing: any[], now: number }} args */
-export function buildNewBotRecord({ params, name, folder, template, existing, now }) {
+/** @param {{ params: any, name: string, folder: string, template: any, existing: any[], now: number, dshHome?: string }} args */
+export function buildNewBotRecord({ params, name, folder, template, existing, now, dshHome = '' }) {
   const projectCheck = validateBotProjectId(params.projectId);
   if (!projectCheck.ok) {
     throw Object.assign(new Error(projectCheck.reason), { code: projectCheck.code });
   }
+  const writableDirs = params.writableDirs !== undefined
+    ? validateAndNormalizeWritableDirs(params.writableDirs, { dshHome })
+    : [];
   return {
     id: crypto.randomUUID(),
     name,
@@ -475,12 +478,12 @@ export function buildNewBotRecord({ params, name, folder, template, existing, no
     ...(typeof params.imDefault === 'boolean' ? { imDefault: params.imDefault } : {}),
     notifications: { ...DEFAULT_BOT_NOTIFICATIONS },
     members: [],
+    writableDirs,
     skillProjects: Array.isArray(params.skillProjects)
       ? params.skillProjects.slice(0, BOT_LIMITS.maxSkillProjects)
       : [],
     chatSessionId: null,
     lookAround: { ...DEFAULT_LOOK_AROUND },
-    tidyUp: { ...DEFAULT_TIDY_UP },
     itemsStale: 5,
     firstRun: true,
     ...(template ? { templateId: template.id } : {}),
@@ -508,8 +511,8 @@ export function mergeMembersPatch(currentMembers, patch) {
   return list.slice(0, BOT_LIMITS.maxMembers);
 }
 
-/** @param {any} existing @param {any} patch @param {any} next @param {number} now */
-function applyStructuredBotPatchFields(existing, patch, next, now) {
+/** @param {any} existing @param {any} patch @param {any} next @param {number} now @param {{ dshHome?: string }} [options] */
+function applyStructuredBotPatchFields(existing, patch, next, now, options = {}) {
   if (Object.prototype.hasOwnProperty.call(patch, 'muted')) {
     next.muted = patch.muted === true;
   }
@@ -529,24 +532,24 @@ function applyStructuredBotPatchFields(existing, patch, next, now) {
   if (patch.lookAround && typeof patch.lookAround === 'object') {
     next.lookAround = patchLookAround(existing.lookAround ?? DEFAULT_LOOK_AROUND, patch.lookAround, now);
   }
-  if (patch.tidyUp && typeof patch.tidyUp === 'object') {
-    next.tidyUp = patchTidyUp(existing.tidyUp ?? DEFAULT_TIDY_UP, patch.tidyUp, now);
-  }
   if (patch.members || patch.addMembers || patch.removeMember || patch.removeMembers) {
     next.members = mergeMembersPatch(existing.members, patch);
   }
   if (Array.isArray(patch.skillProjects)) {
     next.skillProjects = [...new Set(patch.skillProjects.map(String).filter(Boolean))].slice(0, BOT_LIMITS.maxSkillProjects);
   }
+  if (Object.prototype.hasOwnProperty.call(patch, 'writableDirs')) {
+    next.writableDirs = validateAndNormalizeWritableDirs(patch.writableDirs, { dshHome: options.dshHome ?? '' });
+  }
 }
 
-/** @param {any} existing @param {any} patch @param {number} now */
-export function applyBotFieldPatch(existing, patch, now) {
+/** @param {any} existing @param {any} patch @param {number} now @param {{ dshHome?: string }} [options] */
+export function applyBotFieldPatch(existing, patch, now, options = {}) {
   const next = { ...existing };
   for (const key of ['avatar', 'paused', 'permissionMode', 'launch', 'defaultWorkerAgent', 'defaultWorkerModel', 'itemsStale', 'sidebarOrder', 'connectors', 'imDefault', 'firstRun']) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) next[key] = patch[key];
   }
-  applyStructuredBotPatchFields(existing, patch, next, now);
+  applyStructuredBotPatchFields(existing, patch, next, now, options);
   return next;
 }
 

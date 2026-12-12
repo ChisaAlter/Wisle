@@ -194,7 +194,7 @@ npm start
 | `src/main`、`src/preload`、`src/renderer` | Electron 主进程、沙箱预加载、启动器、启动页与审批浮窗 |
 | `src/whale-ui` | Whale UI 交互页面运行时与组件库 |
 | `vendor/deepseek-harness` | 上游 DeepSeek Harness（钉版同步） |
-| `vendor/dsh-project`、`vendor/dsh-whale` 等 | 内置第一方插件（Project、大肥鱼队友、SSH 远程、悬浮面板、用量与 IM） |
+| `vendor/dsh-whale`、`vendor/dsh-remote` 等 | 内置第一方插件（大肥鱼队友、SSH 远程、悬浮面板、用量与 IM） |
 | `dsh-acp` | 内置 ACP 0.4.9 与 Agent Teams 适配包 |
 | `mobile/` | 原生 Android 客户端与移动端远程网页 |
 | `scripts/` | 构建、校验、打包与发布脚本 |

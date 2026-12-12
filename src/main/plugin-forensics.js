@@ -2,7 +2,6 @@
 
 const { OFFICIAL_TEMPLATE_BUNDLES } = require('./plugins');
 const { DESKTOP_PACKAGES } = require('../shared/harness-desktop-forks');
-const { DSH_PROJECT_ALIASES, projectAvailable } = require('./dsh-project-desktop');
 const { DSH_WHALE_ALIASES } = require('./dsh-whale-desktop');
 const { DSH_REMOTE_ALIASES } = require('./dsh-remote-desktop');
 const { DSH_ACP_AGENTS_ALIASES } = require('./dsh-acp-agents-desktop');
@@ -31,8 +30,8 @@ const WEB_BOOT_AUDIT_ENTRY = /^\s*(?:\[(?:app|error|dsh)\]\s*)?(@?[\w.-]+(?:\/[\
 // mounts via the desktop overlay). dsh-usage-panel, dsh-im, and dsh-whale are
 // desktop built-in modules, but the `preset` marker
 // only gates removal; disable is blocked separately via IPC and config
-// alias-stripping. Project retains this removal guard while honoring disable.
-const PRESET_PLUGINS = new Set(['dsh-usage-panel', '@xmanrui/dsh-im', 'dsh-im', 'xmanrui-dsh-im', ...DSH_PROJECT_ALIASES, ...DSH_WHALE_ALIASES, ...DSH_REMOTE_ALIASES, ...DSH_ACP_AGENTS_ALIASES, 'dsh-deepseek-tools']);
+// alias-stripping.
+const PRESET_PLUGINS = new Set(['dsh-usage-panel', '@xmanrui/dsh-im', 'dsh-im', 'xmanrui-dsh-im', ...DSH_WHALE_ALIASES, ...DSH_REMOTE_ALIASES, ...DSH_ACP_AGENTS_ALIASES, 'dsh-deepseek-tools']);
 const EVIDENCE_LINE_MAX = 240;
 
 // In-box names cover the harness fork packages plus the desktop built-in
@@ -160,6 +159,7 @@ function buildForensicsSummary(forensics) {
   };
 }
 
+/** @param {Record<string, any>} [options] */
 function inspectPlugins({
   logs,
   lastStartError,
@@ -168,12 +168,11 @@ function inspectPlugins({
   plugins,
   bundles,
   disabledPlugins,
-  projectEnabled = true,
 } = {}) {
   const logText = Array.isArray(logs) ? logs.join('\n') : String(logs || '');
   const corpus = [logText, lastStartError, recovery?.reason].filter(Boolean).join('\n');
   const genericCause = classifyGenericFailure(corpus);
-  const pluginNames = new Set([...(plugins || []).map((row) => row.name || row), ...DSH_PROJECT_ALIASES]);
+  const pluginNames = new Set((plugins || []).map((row) => row.name || row));
   const seenEvidence = new Set();
   const evidence = extractEvidence(corpus).map((row) => {
     // Profile dependencies and disableable bundles use the package root.
@@ -190,10 +189,7 @@ function inspectPlugins({
   const suspectSet = new Set(suspects);
   const disabled = new Set(Array.isArray(disabledPlugins) ? disabledPlugins : []);
   const bundleSet = new Set(Array.isArray(bundles) ? bundles : []);
-  // Project is shipped through an overlay, but remains disableable in the existing board
-  // whenever it is mounted at all.
   const listed = [...(plugins || [])];
-  if (projectAvailable(process.env, { projectEnabled }) && !listed.some(row => DSH_PROJECT_ALIASES.includes(row.name || row))) listed.push({ name: 'dsh-project', spec: 'desktop' });
   const rows = listed.map((row) => {
     const name = row.name || row;
     return {

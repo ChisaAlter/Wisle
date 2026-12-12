@@ -11,6 +11,7 @@ export const BOT_LIMITS = Object.freeze({
   maxMembers: 200,
   maxConnectorWorkspaces: 8,
   maxSkillProjects: 20,
+  maxWritableDirs: 32,
   memoryLoadLimit: 200,
   memoryHistoryDays: 90,
   memoryHistoryMaxRows: 1000,
@@ -87,11 +88,6 @@ export const DEFAULT_LOOK_AROUND = Object.freeze({
   every: 'every-4h',
   weekdaysOnly: true,
   focus: '',
-});
-
-export const DEFAULT_TIDY_UP = Object.freeze({
-  on: true,
-  every: 'night',
 });
 
 export const BOT_ITEMS_STALE_CHOICES = Object.freeze([3, 5, 7, 14, 'never']);
@@ -258,7 +254,6 @@ const CONTROL_CHAR_RE = /\p{Cc}/u;
 const WINDOWS_RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/;
 const FOLDER_SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const LOOK_AROUND_EVERY_SET = new Set(['every-4h', 'every-2h', 'twice-daily', 'mornings']);
-const TIDY_UP_EVERY_SET = new Set(['night', 'week']);
 
 export function validateBotName(name, options = {}) {
   if (typeof name !== 'string') {
@@ -469,18 +464,6 @@ function normalizeLookAroundField(raw) {
   };
 }
 
-function normalizeTidyUpField(raw) {
-  if (!raw || typeof raw !== 'object' || typeof raw.on !== 'boolean') {
-    return undefined;
-  }
-  const every = TIDY_UP_EVERY_SET.has(raw.every) ? raw.every : DEFAULT_TIDY_UP.every;
-  return {
-    on: raw.on,
-    every,
-    ...(typeof raw.since === 'number' && Number.isFinite(raw.since) ? { since: raw.since } : {}),
-  };
-}
-
 function normalizeMembersField(raw) {
   if (!Array.isArray(raw)) {
     return [];
@@ -546,20 +529,42 @@ function normalizeDisplayOptionals(raw) {
   return out;
 }
 
+/**
+ * Normalizes a persisted or incoming `writableDirs` list (`string[]`).
+ * Deduplicates and trims non-empty paths up to `BOT_LIMITS.maxWritableDirs`.
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+export function normalizeBotWritableDirs(raw) {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const clean = entry.trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= BOT_LIMITS.maxWritableDirs) break;
+  }
+  return out;
+}
+
 function normalizeRuntimeOptionals(raw) {
   const out = {};
   const lookAround = normalizeLookAroundField(raw.lookAround);
   if (lookAround) {
     out.lookAround = lookAround;
   }
-  const tidyUp = normalizeTidyUpField(raw.tidyUp);
-  if (tidyUp) {
-    out.tidyUp = tidyUp;
-  }
   if (Array.isArray(raw.skillProjects)) {
     out.skillProjects = raw.skillProjects
       .filter((id) => typeof id === 'string' && id.length > 0)
       .slice(0, BOT_LIMITS.maxSkillProjects);
+  }
+  if (Array.isArray(raw.writableDirs)) {
+    out.writableDirs = normalizeBotWritableDirs(raw.writableDirs);
   }
   if (raw.launch && typeof raw.launch === 'object' && !Array.isArray(raw.launch)) {
     out.launch = raw.launch;

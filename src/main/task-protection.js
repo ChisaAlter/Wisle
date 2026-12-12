@@ -55,6 +55,7 @@ function inspectionClean(inspection) {
  *   hostRunning?: () => boolean,
  *   confirm?: (operation: string, inspection: object) => Promise<boolean>,
  *   shellWork?: () => Array<object>,
+ *   onAdmissionLockChange?: (locked: boolean) => void,
  *   commitCleanups?: Array<() => (void|Promise<void>)>,
  *   fetchImpl?: typeof fetch,
  *   log?: (message: string) => void,
@@ -66,6 +67,12 @@ function inspectionClean(inspection) {
 function createTaskProtection(options = {}) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const log = typeof options.log === 'function' ? options.log : () => {};
+  const notifyAdmissionLock = (/** @type {boolean} */ locked) => {
+    if (typeof options.onAdmissionLockChange !== 'function') return;
+    try { options.onAdmissionLockChange(locked); } catch (error) {
+      log(`task-protection admission callback failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
   const commitCleanups = [];
   let coordinating = null;
   let committed = false;
@@ -174,6 +181,7 @@ function createTaskProtection(options = {}) {
     if (currentLock === null) return;
     const lock = currentLock;
     currentLock = null;
+    notifyAdmissionLock(false);
     if (!hostRunning()) return;
     const result = await controlOp('release', { lockId: lock.lockId, owner: lock.owner });
     if (result.ok !== true) {
@@ -183,6 +191,7 @@ function createTaskProtection(options = {}) {
 
   async function acquire(operation, drainTimeoutMs) {
     const drainMs = drainTimeoutMs || options.drainTimeoutMs || DEFAULT_DRAIN_TIMEOUT_MS;
+    notifyAdmissionLock(true);
     const result = await controlOp('acquire', {
       owner: `desktop-${operation}`,
       kind: operation,
@@ -191,6 +200,8 @@ function createTaskProtection(options = {}) {
     }, Math.max(options.inspectTimeoutMs || DEFAULT_INSPECT_TIMEOUT_MS, drainMs + 2500));
     if (result.ok === true) {
       currentLock = { lockId: result.lockId, owner: `desktop-${operation}` };
+    } else {
+      notifyAdmissionLock(false);
     }
     return result;
   }

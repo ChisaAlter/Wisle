@@ -4704,7 +4704,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'settings.section\' (client-ui-settings-general), so it exists while that entry is mounted',
     occupants: [
-      'client-ui-settings-general ProjectRow id \'project\'',
       'client-ui-settings-general DshImRow id \'dsh-im\'',
       'client-ui-settings-general RemoteWorkspaceRow id \'remote-workspace\'',
       'client-ui-settings-general AcpAgentsRow id \'acp-agents\'',

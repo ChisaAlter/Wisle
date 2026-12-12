@@ -2,7 +2,6 @@ import type { ContextFormed } from '@deepseek-ai/dsh-llm';
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    'dsh-bots:tidy-up': { kind: 'dsh-bots:tidy-up' };
     'dsh-whale:pulse': { kind: 'dsh-whale:pulse'; rpcId?: string } & ContextFormed;
     'dsh-whale:look': { kind: 'dsh-whale:look' } & Partial<ContextFormed>;
     'dsh-whale:pre-compaction-flush': { kind: 'dsh-whale:pre-compaction-flush'; subtype?: string } & ContextFormed;

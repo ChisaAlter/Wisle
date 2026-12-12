@@ -4,11 +4,32 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
+const { createRequire } = require('node:module');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 require('../../scripts/lib/harness-peer-hook.cjs');
 
 const BOTS_LIB_DIR = path.resolve(__dirname, '../../vendor/dsh-whale/lib/bots');
+const HARNESS_DIR = path.resolve(__dirname, '../../vendor/deepseek-harness');
+
+/** @param {string} pkgName */
+function resolveHarnessPackage(pkgName) {
+  const cliRequire = createRequire(path.join(HARNESS_DIR, 'apps/cli/package.json'));
+  const anchors = [
+    cliRequire,
+    ...['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'].map((name) =>
+      createRequire(cliRequire.resolve(`${name}/package.json`)),
+    ),
+  ];
+  for (const anchor of anchors) {
+    try {
+      return anchor.resolve(pkgName);
+    } catch (error) {
+      if (!['MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED'].includes(/** @type {any} */ (error).code)) throw error;
+    }
+  }
+  throw new Error(`Missing built Harness dependency ${pkgName}.`);
+}
 
 /** @param {string} filename */
 function importBots(filename) {
@@ -193,7 +214,7 @@ test('B1-5 Group Plan-Gate synchronous SQLite CAS: concurrent approve runs once,
   });
 });
 
-test('B1-5 Prompt KV Cache stability + real ProjectService.searchMemory end-to-end bridge (prompt/RPC/tool)', async () => {
+test('B1-5 Prompt KV Cache stability + bot memory search end-to-end (prompt/RPC/tool)', async () => {
   const { openBotsDatabase } = await importBots('db.js');
   const { botsRootDir, botMetaDir } = await importBots('fs-home.js');
   const { createItemsStore } = await importBots('items-store.js');
@@ -202,41 +223,23 @@ test('B1-5 Prompt KV Cache stability + real ProjectService.searchMemory end-to-e
   const { installBotPromptAndTurnHooks } = await importBots('prompt-engine.js');
   const { buildRpcDispatchTable } = await importBots('rpc-router.js');
   const { registerBotTools } = await importBots('bot-tools-registry.js');
-  const { ProjectService } = await import('../../vendor/dsh-project/tests/harness-runtime.mjs');
 
-  await withTempDir('kv-and-proj-mem', async ({ root, onClose }) => {
+  await withTempDir('kv-and-bot-mem', async ({ root, onClose }) => {
     const dbHandle = openBotsDatabase({ dshHome: root });
     onClose(() => dbHandle.close());
     const itemsStore = createItemsStore(dbHandle.db);
     const workStore = createWorkStore(dbHandle.db);
 
-    const projectSvc = new ProjectService(null, { home: root });
-    onClose(() => projectSvc.close());
-    const createdProj = await projectSvc.createProject({ name: 'Atlas Core', goal: 'Unify memory bridge' });
-    const projectId = createdProj.id;
-    await projectSvc.memory.writeMemoryFile(projectId, {
-      name: 'release-policy',
-      description: 'Release rollback rules',
-      text: 'Always run canary verification and check sqlite WAL checkpoints before cutover.',
-      pinned: true,
-    });
-    await projectSvc.memory.writeMemoryFile(projectId, {
-      name: 'kv-cache-design',
-      description: 'KV cache prefix layout',
-      text: 'Keep static systemPrompt.section byte-stable and isolate dynamic turn data in systemPrompt.context.',
-    });
-
     const bot = dbHandle.bots.insertBot({
       id: 'b-atlas',
       name: 'AtlasBot',
       folder: 'atlas',
-      projectId,
       chatSessionId: 'sess-atlas-home',
     });
     const homeDir = path.join(botsRootDir(root), bot.folder);
     fs.mkdirSync(homeDir, { recursive: true });
     fs.writeFileSync(path.join(homeDir, 'SOUL.md'), 'You are AtlasBot.\n', 'utf8');
-    fs.writeFileSync(path.join(homeDir, 'MEMORY.md'), '- 2026-04-01 Local bot note about canary metrics\n', 'utf8');
+    fs.writeFileSync(path.join(homeDir, 'NOTES.md'), '- 2026-04-01 Local bot note about canary metrics and sqlite WAL checkpoints\n', 'utf8');
 
     /** @type {Array<any>} */
     const sections = [];
@@ -248,10 +251,7 @@ test('B1-5 Prompt KV Cache stability + real ProjectService.searchMemory end-to-e
     const listeners = new Map();
 
     const ctx = {
-      get(/** @type {string} */ key) {
-        if (key === 'projects') return projectSvc;
-        return undefined;
-      },
+      get() { return undefined; },
       on(/** @type {string} */ event, /** @type {(...args: any[]) => void} */ fn) {
         const set = listeners.get(event) ?? new Set();
         set.add(fn);
@@ -293,8 +293,9 @@ test('B1-5 Prompt KV Cache stability + real ProjectService.searchMemory end-to-e
     onClose(unmountTools);
 
     // 1. Verify section vs context placement for KV Cache stability.
-    assert.deepEqual(sections.map((s) => s.name), ['dsh-bots:identity', 'dsh-bots:memory']);
-    assert.deepEqual(contexts.map((c) => c.name), ['dsh-bots:project-memory', 'dsh-bots:active-work']);
+    assert.deepEqual(sections.map((s) => s.name), ['dsh-bots:identity']);
+    const activeWorkCtx = contexts.find((c) => c.name === 'dsh-bots:active-work');
+    assert.ok(activeWorkCtx);
     for (const c of contexts) {
       assert.equal(c.required, true);
       assert.equal(c.interpolate, false);
@@ -302,10 +303,7 @@ test('B1-5 Prompt KV Cache stability + real ProjectService.searchMemory end-to-e
 
     const assembleTurn1 = { agent: { id: bot.chatSessionId, session: { id: bot.chatSessionId } }, query: 'canary' };
     const staticTurn1 = sections.map((s) => s.text(assembleTurn1)).join('\n---\n');
-    const projCtxTurn1 = contexts[0].text(assembleTurn1);
-    const workCtxTurn1 = contexts[1].text(assembleTurn1);
-    assert.match(projCtxTurn1, /release-policy/);
-    assert.match(projCtxTurn1, /canary verification/);
+    const workCtxTurn1 = activeWorkCtx.text(assembleTurn1);
 
     // Mutate dynamic state (new open work item + different user query) between turns.
     itemsStore.add(
@@ -314,43 +312,31 @@ test('B1-5 Prompt KV Cache stability + real ProjectService.searchMemory end-to-e
     );
     const assembleTurn2 = { agent: { id: bot.chatSessionId, session: { id: bot.chatSessionId } }, query: 'kv cache prefix' };
     const staticTurn2 = sections.map((s) => s.text(assembleTurn2)).join('\n---\n');
-    const projCtxTurn2 = contexts[0].text(assembleTurn2);
-    const workCtxTurn2 = contexts[1].text(assembleTurn2);
+    const workCtxTurn2 = activeWorkCtx.text(assembleTurn2);
 
     // Static systemPrompt.section prefix MUST remain byte-identical across turns.
     assert.equal(staticTurn2, staticTurn1);
-    assert.match(projCtxTurn2, /kv-cache-design/);
     assert.notEqual(workCtxTurn2, workCtxTurn1);
     assert.match(workCtxTurn2, /Cutover audit ticket/);
 
-    // 2. Verify memoryService.searchMemory(scope='project' and scope='all') reads real ProjectService.searchMemory.
-    const projOnly = memoryService.searchMemory({ botId: bot.id, projectId, scope: 'project', query: 'canary', limit: 5 });
-    assert.ok(projOnly.length >= 1);
-    assert.equal(projOnly[0].scope, 'project');
-    assert.equal(projOnly[0].scopeId, projectId);
-    assert.match(projOnly[0].body, /canary verification/);
-
-    const allHits = memoryService.searchMemory({ botId: bot.id, projectId, scope: null, query: 'canary', limit: 10 });
-    assert.ok(allHits.some((/** @type {any} */ h) => h.scope === 'project' && h.scopeId === projectId));
+    // 2. Verify memoryService.searchMemory(scope='bot' and scope='all') reads local bot memory.
+    const allHits = memoryService.searchMemory({ botId: bot.id, scope: null, query: 'canary', limit: 10 });
     assert.ok(allHits.some((/** @type {any} */ h) => h.scope === 'bot' && h.botId === bot.id));
 
-    // 3. Verify bot_memory_search tool resolves caller.bot.projectId for scope='project' & scope='all'.
+    // 3. Verify bot_memory_search tool searches local bot memory.
     const searchTool = tools.get('bot_memory_search');
     assert.ok(searchTool);
     const toolRes = await searchTool.execute(
-      { query: 'canary', scope: 'project' },
+      { query: 'canary', scope: 'bot' },
       { agent: { id: bot.chatSessionId, session: { id: bot.chatSessionId } } },
     );
     assert.equal(toolRes.ok, true);
     const toolPayload = JSON.parse(toolRes.detail);
-    assert.ok(toolPayload.results.some((/** @type {any} */ r) => r.scope === 'project' && r.scopeId === projectId));
+    assert.ok(toolPayload.results.some((/** @type {any} */ r) => r.scope === 'bot' && r.botId === bot.id));
 
-    // 4. Verify bots.memory.search RPC handler bridges ProjectService.searchMemory.
+    // 4. Verify bots.memory.search RPC handler queries bot memory.
     const rpcTable = buildRpcDispatchTable(runtime);
-    const rpcOut = await rpcTable['bots.memory.search']({ botId: bot.id, scope: 'project', query: 'sqlite WAL' });
-    assert.ok(rpcOut.results.some((/** @type {any} */ r) => r.scope === 'project' && /sqlite WAL/i.test(r.body)));
     const rpcAll = await rpcTable['bots.memory.search']({ botId: bot.id, scope: 'all', query: 'canary' });
-    assert.ok(rpcAll.results.some((/** @type {any} */ r) => r.scope === 'project' && r.scopeId === projectId));
     assert.ok(rpcAll.results.some((/** @type {any} */ r) => r.scope === 'bot' && r.botId === bot.id));
   });
 });
@@ -993,16 +979,15 @@ test('P1-17 Phase 1 restart recovery: resumes phase=plan with Phase 1 prompt, bl
   });
 });
 
-test('P1-18 Prompt Engine + real Harness ReactLoopAgent: Step 1 project-memory hit, Step 2 zero churn, byte-stable KV cache, Turn 2 switch, pre-step reject isolation, Step 1 guest taint', async () => {
+test('P1-18 Prompt Engine + real Harness ReactLoopAgent: Step 2 zero churn, byte-stable KV cache, pre-step reject isolation, Step 1 guest taint', async () => {
   const { openBotsDatabase } = await importBots('db.js');
   const { botsRootDir, botMetaDir } = await importBots('fs-home.js');
   const { createItemsStore } = await importBots('items-store.js');
   const { createWorkStore } = await importBots('work-store.js');
   const { createMemoryService } = await importBots('memory-service.js');
   const { installBotPromptAndTurnHooks } = await importBots('prompt-engine.js');
-  const { ProjectService, resolvePackage } = await import('../../vendor/dsh-project/tests/harness-runtime.mjs');
 
-  const importHarness = (/** @type {string} */ pkg) => import(pathToFileURL(resolvePackage(pkg)).href);
+  const importHarness = (/** @type {string} */ pkg) => import(pathToFileURL(resolveHarnessPackage(pkg)).href);
   const { Context } = await importHarness('@deepseek-ai/cordis');
   const { default: LlmRuntime, LlmAdapter, createUserMessage } = await importHarness('@deepseek-ai/dsh-llm');
   const { default: SessionStore } = await importHarness('@deepseek-ai/dsh-session');
@@ -1073,25 +1058,10 @@ test('P1-18 Prompt Engine + real Harness ReactLoopAgent: Step 1 project-memory h
     const itemsStore = createItemsStore(dbHandle.db);
     const workStore = createWorkStore(dbHandle.db);
 
-    const projectSvc = new ProjectService(null, { home: root });
-    onClose(() => projectSvc.close());
-    const proj = await projectSvc.createProject({ name: 'Hyperion', goal: 'KV stability' });
-    await projectSvc.memory.writeMemoryFile(proj.id, {
-      name: 'wal-cutover',
-      description: 'SQLite WAL cutover checklist',
-      text: 'Verify sqlite WAL checkpoint and canary health before production cutover.',
-    });
-    await projectSvc.memory.writeMemoryFile(proj.id, {
-      name: 'gpu-quantization',
-      description: 'GPU quantization guidelines',
-      text: 'Use FP8 calibration with per-channel scaling for tensor cores.',
-    });
-
     const bot = dbHandle.bots.insertBot({
       id: 'b-hyperion',
       name: 'HyperionBot',
       folder: 'hyperion',
-      projectId: proj.id,
       chatSessionId: 'sess-hyperion-1',
       firstRun: true,
     });
@@ -1099,7 +1069,6 @@ test('P1-18 Prompt Engine + real Harness ReactLoopAgent: Step 1 project-memory h
       id: 'b-guest-check',
       name: 'GuestGuardBot',
       folder: 'guest-guard',
-      projectId: proj.id,
       chatSessionId: 'sess-guest-guard',
     });
     for (const b of [bot, guestBot]) {
@@ -1117,7 +1086,6 @@ test('P1-18 Prompt Engine + real Harness ReactLoopAgent: Step 1 project-memory h
     ]);
 
     const ctx = new Context();
-    ctx.provide('projects', projectSvc);
     await ctx.plugin(LlmRuntime);
     await ctx.plugin(SessionStore);
     await ctx.plugin(SessionProjectionRegistry);
@@ -1187,7 +1155,11 @@ test('P1-18 Prompt Engine + real Harness ReactLoopAgent: Step 1 project-memory h
     // Transition to steady-state (firstRun: false) before measuring cross-turn KV cache byte stability.
     dbHandle.bots.updateBot(bot.id, { firstRun: false });
 
-    // 2. Turn 1 (2 steps via tool call): Step 1 hits wal-cutover project memory; Step 2 appends ZERO extra runtime-context!
+    // 2. Turn 1 (2 steps via tool call): Step 2 appends ZERO extra runtime-context and system prompt is byte-identical!
+    itemsStore.add(
+      { ownerBotId: bot.id, chatId: bot.chatSessionId, title: 'WAL cutover checklist', status: 'working', source: { kind: 'home' } },
+      { kind: 'bot', botId: bot.id, chatId: bot.chatSessionId },
+    );
     agent.followup(createUserMessage({
       content: [{ type: 'text', text: 'Check sqlite WAL cutover steps' }],
       source: { kind: 'user' },
@@ -1201,13 +1173,12 @@ test('P1-18 Prompt Engine + real Harness ReactLoopAgent: Step 1 project-memory h
     const rtCtxT1S1 = extractRuntimeContextMessages(reqT1S1);
     const rtCtxT1S2 = extractRuntimeContextMessages(reqT1S2);
     assert.equal(rtCtxT1S1.length, 1);
-    assert.match(messageText(rtCtxT1S1[0]), /## Project Memory/);
-    assert.match(messageText(rtCtxT1S1[0]), /wal-cutover/);
+    assert.match(messageText(rtCtxT1S1[0]), /WAL cutover checklist/);
     // Zero mid-turn context churn: Step 2 must NOT append a second runtime-context message!
     assert.equal(rtCtxT1S2.length, 1);
     assert.equal(extractSystemText(reqT1S2), extractSystemText(reqT1S1));
 
-    // 3. Turn 2 (new query): Step 1 immediately switches to gpu-quantization while system prompt remains byte-identical!
+    // 3. Turn 2 (new query): system prompt remains byte-identical!
     agent.followup(createUserMessage({
       content: [{ type: 'text', text: 'Explain FP8 GPU quantization scaling' }],
       source: { kind: 'user' },
@@ -1217,11 +1188,8 @@ test('P1-18 Prompt Engine + real Harness ReactLoopAgent: Step 1 project-memory h
     assert.equal(adapter.requests.length, 3);
     const reqT2S1 = adapter.requests[2];
     assert.equal(extractSystemText(reqT2S1), extractSystemText(reqT1S1));
-    const rtCtxT2S1 = extractRuntimeContextMessages(reqT2S1);
-    assert.equal(rtCtxT2S1.length, 2);
-    assert.match(messageText(rtCtxT2S1[1]), /gpu-quantization/);
 
-    // 4. Step 1 Guest IM taint: blocks dsh-bots:memory / project-memory / active-work BEFORE user/message commits to session!
+    // 4. Step 1 Guest IM taint: blocks dsh-bots:memory / active-work BEFORE user/message commits to session!
     itemsStore.add(
       { ownerBotId: guestBot.id, chatId: guestBot.chatSessionId, title: 'Private Owner Work Item', status: 'working', source: { kind: 'home' } },
       { kind: 'bot', botId: guestBot.id, chatId: guestBot.chatSessionId },

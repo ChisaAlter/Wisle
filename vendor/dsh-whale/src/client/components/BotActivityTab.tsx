@@ -56,6 +56,7 @@ import {
   type AskQuestionShape,
   type AskSubmitPayload,
 } from './BotItemQuestionStep';
+import { BotParkedBadge, BotWorkReviewPanel } from './BotWorkReviewPanel';
 import {
   IconAlertTriangle,
   IconCheck,
@@ -95,8 +96,10 @@ type DigestWorkItem = WorkItemFull & {
 };
 const STATUS_GROUPS: Array<WorkItemFull['status']> = [
   'needs_you',
+  'review',
   'working',
   'waiting',
+  'parked',
   'planned',
   'done',
   'canceled',
@@ -321,6 +324,14 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
     () => filteredItems.filter((item) => item.status === 'working'),
     [filteredItems],
   );
+  const reviewItems = useMemo(
+    () => filteredItems.filter((item) => item.status === 'review'),
+    [filteredItems],
+  );
+  const parkedItems = useMemo(
+    () => filteredItems.filter((item) => item.status === 'parked' || Boolean(item.parkedReason)),
+    [filteredItems],
+  );
   const staleItems = useMemo(
     () => (staleDays === 'never' ? [] : filteredItems.filter((item) => isBotItemStale(item, staleDays, now))),
     [filteredItems, now, staleDays],
@@ -329,6 +340,8 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
 
   const showAllClear = !bot.paused
     && needsYouItems.length === 0
+    && reviewItems.length === 0
+    && parkedItems.length === 0
     && accessRequests.length === 0
     && workingItems.length === 0
     && (bot.workers?.working ?? 0) === 0
@@ -797,8 +810,8 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                       const stale = staleDays !== 'never' && isBotItemStale(item, staleDays, now);
                       const snoozed = isBotItemSnoozed(item, now);
                       return (
+                        <div key={item.uid} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <SplitRow
-                          key={item.uid}
                           className="dsh-bots-item-row"
                           data-selected={checked ? 'true' : 'false'}
                           onPrimaryClick={() => botsStore.setRightPanelItemId(item.uid)}
@@ -902,6 +915,9 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                                   <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
                                 </span>
                               )}
+                              {(item.status === 'parked' || Boolean(item.parkedReason)) && (
+                                <BotParkedBadge reason={item.parkedReason} deadline={item.parkedDeadline} />
+                              )}
                               {stale && <span className="dsh-bots-badge dsh-bots-badge-warn">{tr('bots.items.stale', 'Stale')}</span>}
                               {snoozed && <span className="dsh-bots-badge dsh-bots-badge-accent">{tr('bots.items.snoozed', 'Snoozed')}</span>}
                               {item.status === 'waiting' && item.waitNote && (
@@ -915,6 +931,15 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                             </div>
                           </div>
                         </SplitRow>
+                        {item.status === 'review' && (
+                          <BotWorkReviewPanel
+                            botId={bot.id}
+                            item={item}
+                            compact
+                            onMutated={() => void reloadAll()}
+                          />
+                        )}
+                        </div>
                       );
                     })}
                   </div>

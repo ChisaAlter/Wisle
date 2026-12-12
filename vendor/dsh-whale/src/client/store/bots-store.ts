@@ -45,7 +45,6 @@ export interface BotSettingsRoute {
   host: 'panel' | 'page';
   botId: string;
   page: string | null;
-  memoryTab?: 'facts' | 'history';
 }
 
 export interface NewBotModalDraft {
@@ -375,6 +374,14 @@ class BotsStore {
     }
   }
 
+  applyBotPatchLocal(botId: string, patch: Partial<BotRecord>): void {
+    this.editVersion += 1;
+    this.setState((prev) => ({
+      ...prev,
+      bots: prev.bots.map((b) => (b.id === botId ? { ...b, ...patch } : b)),
+    }));
+  }
+
   async setBotMuted(botId: string, muted: boolean): Promise<BotRecord | null> {
     return this.updateBot(botId, { muted });
   }
@@ -664,9 +671,9 @@ class BotsStore {
     }
   }
 
-  openBotSettings(botId: string, options: { host?: 'panel' | 'page'; page?: string | null; memoryTab?: 'facts' | 'history' } = {}): void {
+  openBotSettings(botId: string, options: { host?: 'panel' | 'page'; page?: string | null } = {}): void {
     const host = options.host ?? 'page';
-    this.setState({ activeBotId: botId, settingsRoute: { host, botId, page: options.page ?? null, memoryTab: options.memoryTab } });
+    this.setState({ activeBotId: botId, settingsRoute: { host, botId, page: options.page ?? null } });
     if (host === 'page') this.host.selectPanel?.('dsh-bots:settings', { botId, page: options.page ?? null });
     else this.host.openRightPanel?.(botId, this.state.rightPanelTab);
   }

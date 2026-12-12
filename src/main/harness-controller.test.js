@@ -82,8 +82,6 @@ class FakeDsh extends EventEmitter {
 
   async start(options = {}) {
     this.startCalls += 1;
-    const project = await options.prepareProjectPlugin?.({});
-    if (project?.overlayFile) options = { ...options, patchFiles: [...(options.patchFiles || []), project.overlayFile] };
     this.startOptions.push(options);
     const result = this.startResults.length ? this.startResults.shift() : 'http://127.0.0.1:3080';
     if (result instanceof Error) {
@@ -202,49 +200,17 @@ function fixture(overrides = {}) {
   };
 }
 
-test('optional Project omission and preparation failure keep ordinary Harness startup available', async () => {
-  for (const failure of [{ ok: false, overlayFile: '/stale/project.patch.yml', error: 'missing-source:peer' }, new Error('runtime link replaced')]) {
-    const f = fixture({ ensureDshProjectPlugin: async () => { if (failure instanceof Error) throw failure; return failure; } });
-    await f.controller.start();
-    assert.equal(f.dsh.startCalls, 1);
-    assert.equal(f.dsh.state, 'ready');
-    assert.ok(!f.dsh.startOptions[0].patchFiles?.includes('/stale/project.patch.yml'));
-    assert.ok(f.dsh.logs.some(line => line.includes('Project 不可用')));
-    await f.controller.shutdown();
-  }
-});
-
-test('Project enable and recovery flags reach the optional mount without enabling Team', async () => {
-  for (const disabled of [false, true]) {
-    const calls = [], f = fixture({ initialConfig: { disabledPlugins: disabled ? ['dsh-project'] : [] },
-      ensureDshProjectPlugin: async options => { calls.push(options); return { ok: true, disabled: options.skipUserPlugins || !options.enabled,
-        ...(options.skipUserPlugins || !options.enabled ? {} : { overlayFile: '/project.patch.yml' }) }; } });
-    await f.controller.start();
-    assert.equal(calls[0].enabled, !disabled); assert.equal(calls[0].skipUserPlugins, false);
-    assert.equal(f.dsh.startOptions[0].patchFiles?.includes('/project.patch.yml') || false, !disabled);
-    f.controller.writePluginSkip(new Error('recover'));
-    await f.controller.restart('recover');
-    assert.equal(calls.at(-1).skipUserPlugins, true);
-    assert.ok(!f.dsh.startOptions.at(-1).patchFiles?.includes('/project.patch.yml'));
-    await f.controller.shutdown();
-  }
-});
-
-test('a held-back Project is not mounted even when its plugin is enabled', async () => {
-  const calls = [], f = fixture({ projectAvailable: () => false,
-    ensureDshProjectPlugin: async options => { calls.push(options); return { ok: true, disabled: !options.enabled }; } });
+test('start cleans up retired legacy dsh-project preset residue without blocking startup', async () => {
+  let cleaned = 0;
+  const f = fixture({
+    removeLegacyDshProjectPreset: () => {
+      cleaned += 1;
+      return { ok: true, changed: true, removedLink: true, removedOverlay: true };
+    },
+  });
   await f.controller.start();
-  assert.equal(calls[0].enabled, false);
-  await f.controller.shutdown();
-});
-
-test('the Project switch reaches the mount decision through the start config', async () => {
-  const calls = [], seen = [], f = fixture({ initialConfig: { projectEnabled: true },
-    projectAvailable: (_env, config) => { seen.push(config.projectEnabled); return config.projectEnabled === true; },
-    ensureDshProjectPlugin: async options => { calls.push(options); return { ok: true, disabled: !options.enabled }; } });
-  await f.controller.start();
-  assert.deepEqual(seen, [true]);
-  assert.equal(calls[0].enabled, true);
+  assert.equal(cleaned, 1);
+  assert.ok(f.dsh.logs.some(line => line.includes('dsh-project 旧版预置残留')));
   await f.controller.shutdown();
 });
 
@@ -1595,36 +1561,6 @@ test('showHarness starts concurrently with ensureWorkspace and start still await
   await f.controller.shutdown();
 });
 
-test('prepareProjectPlugin overlaps staging and skips duplicate staging when peersHarnessRoot matches harnessRoot', async () => {
-  const path = require('node:path');
-  const fs = require('node:fs');
-  const os = require('node:os');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hc-project-peer-'));
-  try {
-    const canonical = fs.realpathSync.native(dir);
-    const projectCalls = [];
-    const f = fixture({
-      ensureDshProjectPlugin: async (opts) => {
-        projectCalls.push(opts);
-        return { ok: true, overlayFile: path.join(dir, 'project.yml'), peersHarnessRoot: canonical };
-      },
-    });
-    await f.controller.start();
-    assert.equal(projectCalls.length, 1);
-    const reused = await f.dsh.startOptions[0].prepareProjectPlugin({ harnessRoot: dir });
-    assert.equal(projectCalls.length, 1, 'matching harnessRoot must not restage dsh-project');
-    assert.equal(reused.peersHarnessRoot, canonical);
-
-    const otherDir = path.join(dir, 'other-harness');
-    await f.dsh.startOptions[0].prepareProjectPlugin({ harnessRoot: otherDir });
-    assert.equal(projectCalls.length, 2, 'different harnessRoot must restage with explicit harnessRoot');
-    assert.equal(projectCalls[1].harnessRoot, otherDir);
-    await f.controller.shutdown();
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test('clearPluginRecovery skips redundant saveConfig when recovery is already empty', async () => {
   let saves = 0;
   const f = fixture({
@@ -1642,29 +1578,18 @@ test('clearPluginRecovery skips redundant saveConfig when recovery is already em
   await f.controller.shutdown();
 });
 
-test('cancellation during runYieldedPrepBatch drains in-flight project and whale staging before rejecting', async () => {
-  let releaseProject;
+test('cancellation during runYieldedPrepBatch drains in-flight whale staging before rejecting', async () => {
   let releaseWhale;
-  let markProjectStarted;
   let markWhaleStarted;
   let markMarketEntered;
-  const projectGate = new Promise((resolve) => { releaseProject = resolve; });
   const whaleGate = new Promise((resolve) => { releaseWhale = resolve; });
-  const projectStarted = new Promise((resolve) => { markProjectStarted = resolve; });
   const whaleStarted = new Promise((resolve) => { markWhaleStarted = resolve; });
   const marketEntered = new Promise((resolve) => { markMarketEntered = resolve; });
 
-  let projectDone = false;
   let whaleDone = false;
   let cancelPromise = null;
 
   const f = fixture({
-    ensureDshProjectPlugin: async () => {
-      markProjectStarted();
-      await projectGate;
-      projectDone = true;
-      return { ok: true, overlayFile: 'C:/project.yml' };
-    },
     ensureDshWhalePlugin: async () => {
       markWhaleStarted();
       await whaleGate;
@@ -1672,7 +1597,7 @@ test('cancellation during runYieldedPrepBatch drains in-flight project and whale
       return { ok: true, overlayFile: 'C:/whale.yml' };
     },
     ensureDesktopMarket: async () => {
-      await Promise.all([projectStarted, whaleStarted]);
+      await whaleStarted;
       markMarketEntered();
       cancelPromise = f.controller.stopDesktop();
       return { ok: true };
@@ -1688,14 +1613,8 @@ test('cancellation during runYieldedPrepBatch drains in-flight project and whale
 
   await marketEntered;
   await new Promise((resolve) => setTimeout(resolve, 25));
-  assert.equal(startSettled, false, 'cancelled start must not reject while project and whale staging are still in flight');
-  assert.equal(projectDone, false);
+  assert.equal(startSettled, false, 'cancelled start must not reject while whale staging is still in flight');
   assert.equal(whaleDone, false);
-
-  releaseProject();
-  await new Promise((resolve) => setTimeout(resolve, 25));
-  assert.equal(projectDone, true);
-  assert.equal(startSettled, false, 'cancelled start must still wait for whale staging to settle');
 
   releaseWhale();
   await starting;

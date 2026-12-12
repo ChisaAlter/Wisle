@@ -417,11 +417,61 @@ async function performHandoffToCloud(ctx, payload) {
   }
 }
 
+/**
+ * Create a FIFO serial fence that orders auth state transitions (sign-in, sign-out,
+ * account switch) against workspace-move publish CAS commits so no commit can race
+ * an in-flight account change.
+ */
+function createAuthEpochFence() {
+  let tail = Promise.resolve();
+  return {
+    /**
+     * @template T
+     * @param {() => Promise<T> | T} fn
+     * @returns {Promise<T>}
+     */
+    run(fn) {
+      const next = tail.then(() => fn(), () => fn());
+      tail = next.then(() => undefined, () => undefined);
+      return next;
+    },
+  };
+}
+
+/**
+ * Verify that live auth state (`authEpoch`, `signedIn`, `accountId`/`userId`, `serverOrigin`)
+ * has not drifted from the snapshot captured at move start.
+ * @param {{ authEpoch: number, signedIn: boolean, accountId: string | null, serverOrigin: string | null }} expected
+ * @param {{ authEpoch: number, signedIn: boolean, accountId: string | null, serverOrigin: string | null }} live
+ */
+function assertAuthEpochCasUnchanged(expected, live) {
+  if (!live || typeof live.authEpoch !== 'number') {
+    throw createCloudError('MOVE_AUTH_EPOCH_CONFLICT', 'Live auth state unavailable at pre-publish CAS fence');
+  }
+  if (live.authEpoch !== expected.authEpoch) {
+    throw createCloudError(
+      'MOVE_AUTH_EPOCH_CONFLICT',
+      `Auth epoch drifted before publish (expected ${expected.authEpoch}, got ${live.authEpoch})`,
+    );
+  }
+  if (expected.signedIn && !live.signedIn) {
+    throw createCloudError('MOVE_AUTH_EPOCH_CONFLICT', 'Cloud account signed out before workspace move commit');
+  }
+  if ((expected.accountId || live.accountId) && expected.accountId !== live.accountId) {
+    throw createCloudError('MOVE_AUTH_EPOCH_CONFLICT', 'Cloud account switched before workspace move commit');
+  }
+  if ((expected.serverOrigin || live.serverOrigin) && expected.serverOrigin !== live.serverOrigin) {
+    throw createCloudError('MOVE_AUTH_EPOCH_CONFLICT', 'Cloud server origin changed before workspace move commit');
+  }
+}
+
 module.exports = {
   DAY_MS,
   RUN_DEFAULT_ALLOWLIST,
   resolveStandingPathPrefixes,
   runNativeTrustDialog,
+  createAuthEpochFence,
+  assertAuthEpochCasUnchanged,
   performHandoffToLocal,
   performHandoffToCloud,
 };

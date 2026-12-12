@@ -126,10 +126,7 @@ function renameRetryOptions(options) {
  * Rename `from` over `to`, tolerating transient Windows sharing violations
  * (see above). Test seams: `options.rename` supplies the rename call,
  * `options.platform` the platform gate, `options.sleep` the backoff wait and
- * `options.budgetMs` the total retry window. The vendored copy in
- * vendor/dsh-project/lib/files.js implements the same contract because the
- * plugin runtime is copied into profiles and cannot import this file; its
- * behavior is pinned by the cases in fs-safe.test.js.
+ * `options.budgetMs` the total retry window.
  * @param {string} from
  * @param {string} to
  * @param {RenameRetryOptions} [options]

@@ -1308,11 +1308,14 @@ test('assertHostCompiledMarkers scans recursive lib chunks, ignores lib/types, a
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   writeHostCompiledMarkerPackages(root);
 
-  // Move one marker into a sibling chunk under lib/_chunks/ to mirror tsdown output.
+  // Split PTC markers across lib/index.js and a sibling chunk under lib/_chunks/ to mirror tsdown output.
+  const ptcEntry = HOST_COMPILED_RUNTIME_MARKERS.find((entry) => entry.pkg === '@deepseek-ai/dsh-tool-executor-ptc');
+  assert.ok(ptcEntry && ptcEntry.includes.length >= 2);
   const ptcLib = path.join(root, 'node_modules', '@deepseek-ai', 'dsh-tool-executor-ptc', 'lib');
-  fs.writeFileSync(path.join(ptcLib, 'index.js'), '// withholding durable copy (fail-closed)\nexport {}\n');
+  fs.writeFileSync(path.join(ptcLib, 'index.js'), `// ${ptcEntry.includes[0]}\nexport {}\n`);
   fs.mkdirSync(path.join(ptcLib, '_chunks'), { recursive: true });
-  fs.writeFileSync(path.join(ptcLib, '_chunks', 'ptc-calls-hash.js'), '// ptc-program\nexport {}\n');
+  const ptcChunkBody = ptcEntry.includes.slice(1).map((token) => `// ${token}`).join('\n');
+  fs.writeFileSync(path.join(ptcLib, '_chunks', 'ptc-calls-hash.js'), `${ptcChunkBody}\nexport {}\n`);
   // A forbidden string inside lib/types/ must be ignored.
   fs.mkdirSync(path.join(ptcLib, 'types'), { recursive: true });
   fs.writeFileSync(path.join(ptcLib, 'types', 'index.d.ts'), '// logging the original settled content\n');

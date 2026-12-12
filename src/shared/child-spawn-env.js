@@ -15,6 +15,7 @@ const DISABLE_SENTINELS = new Set(['0', 'false', 'off', 'none']);
 const SENSITIVE_BUILD_ENV_PREFIXES = [
   'DSH_CLOUD_',
   'WISLE_CLOUD_',
+  'DSH_CAPTAIN_CLOUD_CONTROL_',
   'DSHD_TASK_CONTROL_',
   'DSHD_PLATFORM_',
   'DSH_DESKTOP_INSTALL_',
@@ -242,6 +243,8 @@ function childSpawnEnv(config, {
   const env = applyDesktopDshHome({ ...baseEnv });
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_NO_ASAR;
+  deleteEnvIgnoreCase(env, 'DSH_CAPTAIN_CLOUD_CONTROL_TOKEN');
+  deleteEnvIgnoreCase(env, 'DSH_CAPTAIN_CLOUD_CONTROL_ORIGIN');
   applyOfficialDeepSeekSpawnEnv(env, config);
   env.npm_config_update_notifier = 'false';
   env.DSHD_PLUGIN_MARKET_INDEX = resolveMarketplaceCatalogUrl(env);

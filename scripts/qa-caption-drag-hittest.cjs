@@ -162,8 +162,8 @@ app.whenReady().then(async () => {
               </div>
             </div>
           </div>
-          <header class="pjTopbar" id="pj-topbar" data-projects-topbar="true" data-window-drag-controls="">
-            <button type="button" class="pjPill" id="pj-pill">Project</button>
+          <header class="pjTopbar" id="panel-topbar" data-panel-topbar="true" data-window-drag-controls="">
+            <button type="button" class="pjPill" id="panel-pill">Panel</button>
           </header>
           <div class="titlebarTrailing" data-titlebar-trailing data-window-drag-controls>
             <button type="button" class="trailBtn" id="trail-btn-1">Git</button>
@@ -240,18 +240,18 @@ app.whenReady().then(async () => {
     assert.equal(scrolledSide.region, 'none', 'scrolled sidebar row button must not carry no-drag');
     await expectHit(win, 140, 24, HTCAPTION, 'scrolled sidebar session button behind logoRow still drags');
 
-    // 4. dsh-project topbar (`data-window-drag-controls`): pill stays clickable, blank still drags.
-    const pjPill = await view.webContents.executeJavaScript(`(() => {
+    // 4. Panel topbar (`data-window-drag-controls`): pill stays clickable, blank still drags.
+    const panelPill = await view.webContents.executeJavaScript(`(() => {
       document.getElementById('conv-root').style.display = 'none';
-      const bar = document.getElementById('pj-topbar');
+      const bar = document.getElementById('panel-topbar');
       bar.style.display = 'flex';
-      const r = document.getElementById('pj-pill').getBoundingClientRect();
+      const r = document.getElementById('panel-pill').getBoundingClientRect();
       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
     })()`);
-    await expectHit(win, pjPill.x, pjPill.y, HTCLIENT, 'dsh-project topbar pill stays clickable');
-    await expectHit(win, 550, 24, HTCAPTION, 'dsh-project topbar blank drags');
+    await expectHit(win, panelPill.x, panelPill.y, HTCLIENT, 'panel topbar pill stays clickable');
+    await expectHit(win, 550, 24, HTCAPTION, 'panel topbar blank drags');
     await view.webContents.executeJavaScript(`(() => {
-      document.getElementById('pj-topbar').style.display = 'none';
+      document.getElementById('panel-topbar').style.display = 'none';
       document.getElementById('conv-root').style.display = '';
     })()`);
 

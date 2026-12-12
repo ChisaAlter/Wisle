@@ -277,7 +277,7 @@ test('evaluateHardCodePolicy enforces ratchet and zero modes with exact exemptio
   assert.equal(HARD_FAIL_CODES.has('TS2304'), true);
   assert.equal(HARD_FAIL_CODES.has('TS2554'), true);
   assert.equal(HARD_FAIL_CODES.has('TS7006'), false);
-  assert.equal(HARD_FAIL_EXEMPT.unresolvedModules.length, 39);
+  assert.equal(HARD_FAIL_EXEMPT.unresolvedModules.length, 38);
 
   const base = parseDiagnostics([
     "src/a.js(1,1): error TS2554: Expected 1 arguments, but got 2.",

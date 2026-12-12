@@ -252,6 +252,16 @@ export function redactToolResult(
     const valueRes = redactor.redactValueWithStatus(result.value, options)
     if (!valueRes.ok || valueRes.hadFailure) return failClosedToolResult(hadReason)
 
+    let redactedConclusion = result.conclusion
+    if (result.concludesTurn && result.conclusion?.reason !== undefined) {
+      const reasonRes = redactor.redactText(result.conclusion.reason, options)
+      if (!reasonRes.ok) return failClosedToolResult(hadReason)
+      redactedConclusion = {
+        ...result.conclusion.presentation !== undefined ? { presentation: result.conclusion.presentation } : {},
+        reason: reasonRes.text,
+      }
+    }
+
     return {
       isError: false,
       value: valueRes.value as JsonValue,
@@ -259,6 +269,7 @@ export function redactToolResult(
       ...meta !== undefined ? { meta } : {},
       ...ctxRes.contexts !== undefined ? { additionalContexts: ctxRes.contexts } : {},
       ...result.concludesTurn ? { concludesTurn: true as const } : {},
+      ...result.concludesTurn && redactedConclusion !== undefined ? { conclusion: redactedConclusion } : {},
     }
   } catch {
     return failClosedToolResult(hadReason)

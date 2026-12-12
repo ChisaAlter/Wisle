@@ -13,8 +13,10 @@ import { diffPromptSnapshots, inspectPrompt } from './prompt-engine.js';
 import { formatImChannelRouteFields } from './im-routes.js';
 import { resolveEffectiveBotPermission } from './permission-sync.js';
 import { buildBotsHttpHandler } from './rpc-http.js';
+import { buildItemRpcHandlers, buildWorkPublishRpcHandlers } from './rpc-work-items.js';
 import { scanTextForSecrets } from './share-import-service.js';
 import { listAcpCodingWorkers } from './acp-worker-bridge.js';
+import { getBotView, validateWritableDirsRpc } from './runtime-live-wiring.js';
 
 /** @param {any} ctx */
 function resolveRegisteredWorkspaceDirs(ctx) {
@@ -113,6 +115,7 @@ function buildGroupItemsCounts(rows, statusCounts, now) {
   return {
     planned: Number(statusCounts?.planned ?? 0),
     working: Number(statusCounts?.working ?? 0),
+    review: Number(statusCounts?.review ?? 0),
     needs_you: Number(statusCounts?.needs_you ?? 0),
     waiting: Number(statusCounts?.waiting ?? 0),
     done: Number(statusCounts?.done ?? 0),
@@ -122,38 +125,6 @@ function buildGroupItemsCounts(rows, statusCounts, now) {
     needsYou,
     byBot,
   };
-}
-
-/** @param {any} p */
-function buildOwnerItemsListQuery(p) {
-  /** @type {Record<string, any>} */
-  const query = {
-    ownerBotId: p?.botId ?? p?.ownerBotId,
-    includeClosed: p?.includeClosed === true,
-  };
-  if (Array.isArray(p?.uids)) query.uids = p.uids;
-  if (Array.isArray(p?.chatIds)) query.chatIds = p.chatIds;
-  if (p?.chatId) query.chatId = p.chatId;
-  if (p?.closedOnly === true) query.closedOnly = true;
-  for (const key of ['closedCursor', 'cursor', 'link', 'limit']) {
-    if (p?.[key] !== undefined) query[key] = p[key];
-  }
-  return query;
-}
-
-/** @param {any} p */
-function normalizeOwnerSnoozeTargets(p) {
-  if (Array.isArray(p?.items)) return p.items;
-  if (Array.isArray(p?.uids)) return p.uids.map((/** @type {any} */ uid) => ({ uid }));
-  const singleUid = p?.uid ?? p?.id;
-  if (singleUid) {
-    const entry = { uid: singleUid };
-    if (p?.othersLastEventId !== undefined) {
-      return [{ ...entry, othersLastEventId: p.othersLastEventId }];
-    }
-    return [entry];
-  }
-  return [];
 }
 
 /** @param {any} p */
@@ -349,159 +320,6 @@ function triggerOwedMail(runtime, reason) {
   }
 }
 
-/**
- * @param {any} runtime
- * @param {any} ownerActor
- * @returns {Record<string, (p: any) => any>}
- */
-function buildItemRpcHandlers(runtime, ownerActor) {
-  const { itemsStore, botsStore, eventBus } = runtime;
-
-  /** @param {any} p */
-  const ownerShow = (p) => {
-    const uid = String(p?.uid ?? p?.id ?? '');
-    const item = itemsStore.get(uid);
-    if (!item) throw Object.assign(new Error(`Item not found: ${uid}`), { code: 'not_found' });
-    return {
-      item,
-      links: itemsStore.links(uid),
-      ...itemsStore.events(uid, { after: p?.after ?? 0, limit: p?.limit }),
-    };
-  };
-
-  /** @param {any} p */
-  const ownerStatus = (p) => {
-    const uids = p?.uids ?? (p?.uid ? [p.uid] : []);
-    const res = itemsStore.ownerStatus(uids, { status: p?.status, reason: p?.reason, note: p?.note }, ownerActor);
-    const affected = [...new Set(res.updated.map((/** @type {any} */ i) => i.ownerBotId))];
-    if (affected.length) {
-      eventBus.emit({ botIds: affected, kinds: ['items'] });
-      triggerOwedMail(runtime, 'ownerStatus');
-    }
-    return res;
-  };
-
-  /** @param {any} p */
-  const ownerSnooze = (p) => {
-    // Snooze intentionally never triggers sendOwedMail().
-    const res = itemsStore.ownerSnooze({ items: normalizeOwnerSnoozeTargets(p), until: p?.until ?? null }, ownerActor);
-    const affected = [...new Set(res.items.map((/** @type {any} */ i) => i.ownerBotId))];
-    if (affected.length) eventBus.emit({ botIds: affected, kinds: ['items'] });
-    if (runtime.hasCustomWakeBot) scheduleOwedMailReconcile(runtime, 'ownerSnooze');
-    return res;
-  };
-
-  /** @param {any} p */
-  const ownerComment = (p) => {
-    const res = itemsStore.ownerComment(p?.uid ?? p?.id, {
-      text: p?.text,
-      images: p?.images,
-      files: p?.files,
-      requestId: p?.requestId,
-      questionEventId: p?.questionEventId ?? p?.answers,
-      plain: p?.plain === true,
-      askedInConversation: p?.askedInConversation,
-    }, ownerActor);
-    eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
-    triggerOwedMail(runtime, 'ownerComment');
-    return res;
-  };
-
-  /** @param {any} p @param {any} actor */
-  const reassignItem = (p, actor) => {
-    const uid = String(p?.uid ?? p?.id ?? p?.itemUid ?? '');
-    const res = itemsStore.reassignItem(uid, {
-      toBotId: p?.toBotId ?? p?.ownerBotId ?? p?.targetBotId,
-      assigneeKind: p?.assigneeKind,
-      reason: p?.reason ?? p?.note,
-      toChatId: p?.toChatId,
-      dshHome: runtime.dshHome,
-      botsStore,
-    }, actor);
-    const affected = [...new Set([res.previousOwnerBotId, res.item.ownerBotId].filter(Boolean))];
-    if (affected.length) eventBus.emit({ botIds: affected, kinds: ['items'] });
-    if (res.mailQueued) triggerOwedMail(runtime, 'reassign');
-    return res;
-  };
-
-  return {
-    'bots.items.owner.list': (p) => ({
-      items: itemsStore.viewRows(buildOwnerItemsListQuery(p)),
-      latestEventId: itemsStore.latestEventId(p?.botId ?? p?.ownerBotId ?? null),
-    }),
-    'bots.items.owner.show': ownerShow,
-    'bots.items.detail': ownerShow,
-    'bots.items.owner.opened': (p) => {
-      const botId = String(p?.botId ?? p?.id ?? '');
-      const seen = Number.isInteger(p?.eventId) ? p.eventId : itemsStore.latestEventId(botId);
-      botsStore.updateBot(botId, { itemsSeen: seen });
-      eventBus.emit({ botIds: [botId], kinds: ['items'] });
-      return { ok: true, botId, itemsSeen: seen };
-    },
-    'bots.items.owner.status': ownerStatus,
-    'bots.items.ownerStatus': ownerStatus,
-    'bots.items.owner.snooze': ownerSnooze,
-    'bots.items.ownerSnooze': ownerSnooze,
-    'bots.items.owner.comment': ownerComment,
-    'bots.items.ownerComment': ownerComment,
-    'bots.items.owner.reassign': (p) => reassignItem(p, ownerActor),
-    'bots.items.ownerReassign': (p) => reassignItem(p, ownerActor),
-    'bots.items.reassign': (p) => reassignItem(p, p?.actor ?? ownerActor),
-    'bots.items.add': (p) => {
-      const res = itemsStore.add(p, p?.actor ?? ownerActor);
-      eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
-      return res;
-    },
-    'bots.items.set': (p) => {
-      const res = itemsStore.set(p?.uid ?? p?.id, p, p?.actor ?? ownerActor);
-      eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
-      return res;
-    },
-    'bots.items.comment': (p) => {
-      const res = itemsStore.comment(p?.uid ?? p?.id, p, p?.actor ?? ownerActor);
-      eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
-      return res;
-    },
-    'bots.items.done': (p) => {
-      const res = itemsStore.completeItem(
-        p?.uid ?? p?.id,
-        { note: p?.note, force: p?.force === true, reason: p?.reason },
-        p?.actor ?? ownerActor,
-      );
-      eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
-      return res;
-    },
-    'bots.items.cancel': (p) => {
-      const res = itemsStore.close(p?.uid ?? p?.id, { status: 'canceled', reason: p?.reason }, p?.actor ?? ownerActor);
-      eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
-      return res;
-    },
-    'bots.items.link': (p) => {
-      const res = itemsStore.link(p?.uid ?? p?.id, p?.links ?? [], p?.actor ?? ownerActor);
-      eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
-      return res;
-    },
-    'bots.items.list': (p) => itemsStore.list({
-      ...(p ?? {}),
-      ...(p?.botId !== undefined ? { botId: p.botId } : {}),
-      ...(p?.ownerBotId !== undefined ? { ownerBotId: p.ownerBotId } : {}),
-      ...(Array.isArray(p?.botIds) ? { botIds: p.botIds } : {}),
-      ...(Array.isArray(p?.uids) ? { uids: p.uids } : {}),
-      ...(Array.isArray(p?.chatIds) ? { chatIds: p.chatIds } : {}),
-      ...(p?.closedCursor !== undefined ? { closedCursor: p.closedCursor } : {}),
-      ...(p?.closedOnly !== undefined ? { closedOnly: p.closedOnly === true } : {}),
-      ...(p?.cursor !== undefined ? { cursor: p.cursor } : {}),
-      ...(p?.link !== undefined ? { link: p.link } : {}),
-    }),
-    'bots.items.show': (p) => {
-      const uid = String(p?.uid ?? p?.id ?? '');
-      const item = itemsStore.get(uid);
-      if (!item) throw Object.assign(new Error(`Item not found: ${uid}`), { code: 'not_found' });
-      return { item, links: itemsStore.links(uid), ...itemsStore.events(uid, { after: p?.after ?? 0 }) };
-    },
-  };
-}
-
 /** @param {any} runtime @param {any} botId @param {string | null} scope @param {any} p */
 function resolveSearchProjectId(runtime, botId, scope, p) {
   if (p?.projectId !== undefined && p?.projectId !== null) return p.projectId;
@@ -528,7 +346,7 @@ async function handleMemorySearchRpc(runtime, memoryService, p) {
  * @returns {Record<string, (p: any) => any>}
  */
 function buildMemoryAndGovernanceRpcHandlers(runtime) {
-  const { botsService, memoryService, tidyUpService, budgetService, mcpManager } = runtime;
+  const { botsService, memoryService, budgetService, mcpManager } = runtime;
   /** @param {any} p */
   const readTeam = (p) => memoryService.readTeamMemory(p?.groupId ?? p?.id);
   /** @param {any} p */
@@ -562,22 +380,17 @@ function buildMemoryAndGovernanceRpcHandlers(runtime) {
       p?.row ?? p,
     ),
 
-    // Memory & Tidy-up
+    // Memory (Capy five-way routing: NOTES.md + FTS5 + team memory; no legacy tidyUp or 90d history)
     'bots.memory.list': (p) => botsService.memoryList(p?.botId ?? p?.id),
     'bots.memory.read': (p) => botsService.memoryList(p?.botId ?? p?.id),
     'bots.memory.add': (p) => botsService.memoryAdd(p?.botId ?? p?.id, p),
     'bots.memory.edit': (p) => botsService.memoryEdit(p?.botId ?? p?.id, p),
     'bots.memory.forget': (p) => botsService.memoryForget(p?.botId ?? p?.id, p),
-    'bots.memory.history': (p) => botsService.memoryHistory(p?.botId ?? p?.id, p),
-    'bots.memory.undo': (p) => botsService.memoryUndo(p?.botId ?? p?.id, p),
     'bots.memory.search': (p) => handleMemorySearchRpc(runtime, memoryService, p),
     'bots.memory.teamRead': readTeam,
     'bots.memory.team.read': readTeam,
     'bots.memory.teamWrite': writeTeam,
     'bots.memory.team.write': writeTeam,
-    'bots.tidyUp.get': (p) => tidyUpService.getStatus(p?.botId ?? p?.id),
-    'bots.tidyUp.now': (p) => tidyUpService.runNow(p?.botId ?? p?.id),
-    'bots.tidyUp.undo': (p) => tidyUpService.undoLast(p?.botId ?? p?.id, p?.changeId ?? null),
 
     // Per-Bot MCP tools problems
     'bots.tools.problems': (p) => mcpManager.listBotToolsProblems(p?.botId ?? p?.id ?? null),
@@ -611,6 +424,8 @@ export function buildRpcDispatchTable(runtime) {
   const table = {
     // Global & list
     'bots.list': () => botsService.listBotsView(),
+    'bots.get': (p) => getBotView(runtime, p?.botId ?? p?.id),
+    'bots.writableDirs.validate': (p) => validateWritableDirsRpc(p, { dshHome: runtime.dshHome }),
     'bots.settings.get': () => botsService.getGlobalSettings(),
     'bots.settings.set': (p) => botsService.updateGlobalSettings(p),
     'bots.settings.update': (p) => botsService.updateGlobalSettings(p),
@@ -689,7 +504,8 @@ export function buildRpcDispatchTable(runtime) {
     'bots.files.write': (p) => botsService.filesWrite(p?.botId ?? p?.id, p?.path ?? p?.relPath, p?.content),
 
     ...buildMemoryAndGovernanceRpcHandlers(runtime),
-    ...buildItemRpcHandlers(runtime, ownerActor),
+    ...buildItemRpcHandlers(runtime, ownerActor, triggerOwedMail, scheduleOwedMailReconcile),
+    ...buildWorkPublishRpcHandlers(runtime, ownerActor),
 
     // Look Around & Up Next
     'bots.lookAround.lookNow': (p) => lookAroundService.lookNow(p?.botId ?? p?.id, undefined, {

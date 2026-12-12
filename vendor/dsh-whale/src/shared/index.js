@@ -38,8 +38,7 @@ export {
   getMascotAssetPaths,
 } from './bot-avatar.js';
 export * from './bot-soul.js';
-export * from './bot-memory-lines.js';
-export * from './bot-tidy-up.js';
+export * from './bot-secret-filter.js';
 export * from './bot-quiet-result.js';
 export * from './bot-sidebar-logic.js';
 export * from './bot-items.js';

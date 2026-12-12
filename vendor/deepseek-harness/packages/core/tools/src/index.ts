@@ -12,6 +12,7 @@ import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import { projectToolSchema } from './schema.ts'
 import { assertSupportedJsonSchema } from './json-schema.ts'
 import { RUN_CODE_NAME, ToolActivationError } from './contracts.ts'
+import { createEndTurnTool } from './end-turn.ts'
 import { REDACTION_FAILURE_TEXT, safeOutputPublish } from './redaction.ts'
 import type {
   ToolDefinition, ToolRestriction, ToolExecution, ToolGuard, ToolGuardDenial,
@@ -247,6 +248,7 @@ export class ToolsService extends Service {
   static Config = z.object({
     mode: z.never().description('Removed. Mount a native or PTC tool executor instead.'),
     maxParallelSubCalls: z.never().description('Moved to the PTC tool executor configuration.'),
+    builtinEndTurn: z.boolean().default(false).description('Register the built-in silent end_turn tool globally.'),
   })
 
   private readonly layers = new ScopedLayers(scope => new ToolLayer(scope), () => { this.ctx.emit('tools/change') })
@@ -254,7 +256,7 @@ export class ToolsService extends Service {
   private root: Registration | undefined
   private readonly guards = new ScopedLayers(() => new GuardLayer(), () => {})
 
-  constructor(ctx: Context) {
+  constructor(ctx: Context, config?: { readonly builtinEndTurn?: boolean }) {
     super(ctx, 'tools')
     ctx.effect(
       () => setSessionAppendSanitizer(sanitizeSessionLogEvent, ctx[Context.root]),
@@ -265,6 +267,18 @@ export class ToolsService extends Service {
       const description = executor.describe(this.definitions(scope, toolSet))
       return { ...description, knownNames: description.knownNames ?? [...this.view(scope).knownNames] }
     })
+    if (config?.builtinEndTurn === true) {
+      this.register(createEndTurnTool())
+    }
+  }
+
+  /**
+   * Register the built-in silent `end_turn` tool in the calling scope.
+   * @param options - optional step-time activation condition.
+   * @returns the exact disposer that unregisters `end_turn`.
+   */
+  registerEndTurn(options: ToolRegistrationOptions = {}): () => void {
+    return this.register(createEndTurnTool(), options)
   }
 
 
@@ -559,6 +573,7 @@ export class ToolsService extends Service {
 export default ToolsService
 
 export * from './contracts.ts'
+export * from './end-turn.ts'
 export * from './executor.ts'
 export * from './schema.ts'
 export * from './json-schema.ts'

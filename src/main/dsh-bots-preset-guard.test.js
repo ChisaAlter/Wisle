@@ -89,8 +89,6 @@ test('dsh-bot and dsh-bot-worker presets reference only real Harness packages an
     }
     assert.equal(rows.some((r) => r.name === '@deepseek-ai/dsh-tool-shell'), false);
     for (const expected of [
-      '@deepseek-ai/dsh-tool-bash',
-      '@deepseek-ai/dsh-tool-pwsh',
       '@deepseek-ai/dsh-tool-jobs',
       '@deepseek-ai/dsh-tool-web',
       '@deepseek-ai/dsh-tool-todo',
@@ -103,17 +101,30 @@ test('dsh-bot and dsh-bot-worker presets reference only real Harness packages an
         `Preset "${def.id}" must include ${expected}`,
       );
     }
+    if (def.id === preset.BOT_PRESET_ID) {
+      assert.equal(rows.some((r) => r.name === '@deepseek-ai/dsh-tool-pwsh'), false, 'dsh-bot body must omit unsandboxed tool-pwsh');
+      assert.equal(rows.some((r) => r.name === '@deepseek-ai/dsh-tool-bash'), false, 'dsh-bot body must omit unsandboxed tool-bash');
+      const toolFs = rows.find((r) => r.name === '@deepseek-ai/dsh-tool-fs');
+      assert.deepEqual(
+        toolFs?.config,
+        { read: true, readImage: true, write: false, edit: false, applyPatch: false },
+        'dsh-bot body must mount @deepseek-ai/dsh-tool-fs as read-only (mutations go through handle-bound bot_file_write/edit)',
+      );
+    } else {
+      assert.equal(rows.some((r) => r.name === '@deepseek-ai/dsh-tool-pwsh'), true, 'dsh-bot-worker must retain tool-pwsh');
+      assert.equal(rows.some((r) => r.name === '@deepseek-ai/dsh-tool-bash'), true, 'dsh-bot-worker must retain tool-bash');
+      const workerFs = rows.find((r) => r.name === '@deepseek-ai/dsh-tool-fs');
+      assert.equal(workerFs?.config?.write, undefined, 'dsh-bot-worker must retain full tool-fs');
+    }
   }
 
-  for (const factory of [preset.botPresetDefinition, preset.botWorkerPresetDefinition]) {
-    const winDef = factory(fakeHome, { platform: 'win32' });
-    assert.equal(winDef.plugins.find((p) => p.name === '@deepseek-ai/dsh-tool-pwsh').disabled, false);
-    assert.equal(winDef.plugins.find((p) => p.name === '@deepseek-ai/dsh-tool-bash').disabled, true);
+  const winWorker = preset.botWorkerPresetDefinition(fakeHome, { platform: 'win32' });
+  assert.equal(winWorker.plugins.find((p) => p.name === '@deepseek-ai/dsh-tool-pwsh').disabled, false);
+  assert.equal(winWorker.plugins.find((p) => p.name === '@deepseek-ai/dsh-tool-bash').disabled, true);
 
-    const linuxDef = factory(fakeHome, { platform: 'linux' });
-    assert.equal(linuxDef.plugins.find((p) => p.name === '@deepseek-ai/dsh-tool-pwsh').disabled, true);
-    assert.equal(linuxDef.plugins.find((p) => p.name === '@deepseek-ai/dsh-tool-bash').disabled, false);
-  }
+  const linuxWorker = preset.botWorkerPresetDefinition(fakeHome, { platform: 'linux' });
+  assert.equal(linuxWorker.plugins.find((p) => p.name === '@deepseek-ai/dsh-tool-pwsh').disabled, true);
+  assert.equal(linuxWorker.plugins.find((p) => p.name === '@deepseek-ai/dsh-tool-bash').disabled, false);
 });
 
 test('bot skills stay isolated per-bot via dynamic provider without static cross-bot leaks or stale collectCache', async () => {
@@ -264,15 +275,34 @@ test('unified ctx.tools.guard blocks side-effect tools across read-only, Look Ar
     });
 
     const sideEffectTools = [
-      'pwsh', 'bash', 'write', 'edit', 'apply_patch',
+      'pwsh', 'bash', 'write', 'edit', 'apply_patch', 'bot_file_write', 'bot_file_edit',
       'pad_test_source', 'pad_create', 'pad_update', 'pad_delete',
       'job_kill', 'schedule_create', 'schedule_edit', 'todo_write', 'office_convert',
       'bot_work_start', 'bot_send', 'bot_reply', 'bot_item_add', 'custom_mcp_mutator',
     ];
     const readOnlyTools = ['read', 'read_image', 'glob', 'grep', 'job_list', 'job_output', 'schedule_list', 'skill', 'web_search', 'pad_list', 'bot_list', 'bot_chats', 'bot_item_list'];
 
-    // 1. workspace-write owner turn allows generic tools
-    for (const tool of ['pwsh', 'bash', 'write', 'edit', 'apply_patch', 'pad_test_source', 'read', 'glob']) {
+    // 1. workspace-write owner turn: dsh-bot body blocks unsandboxed shell & unbound path-mutation tools, allows handle-bound bot_file_write/edit
+    for (const shellTool of ['pwsh', 'bash']) {
+      assert.equal(
+        runBotGuard(makeExec(homeSid, shellTool))?.info?.code,
+        'BOT_SHELL_BOUNDARY_BLOCKED',
+        `dsh-bot body must block unsandboxed ${shellTool}`,
+      );
+      assert.equal(
+        runWorkerGuard(makeExec(workerSid, shellTool, {}, null, 'dsh-bot-worker')),
+        undefined,
+        `dsh-bot-worker must retain ${shellTool}`,
+      );
+    }
+    for (const unboundMut of ['write', 'edit', 'apply_patch', 'delete_file', 'move_file']) {
+      const denial = runBotGuard(makeExec(homeSid, unboundMut, { path: 'NOTES.md' }));
+      assert.equal(denial?.info?.code, 'BOT_WRITE_FENCE_BLOCKED', `dsh-bot body must block unbound ${unboundMut}`);
+      assert.equal(denial?.info?.detailCode, 'unbound_fs_mutation_denied');
+    }
+    assert.equal(runBotGuard(makeExec(homeSid, 'bot_file_write', { path: 'NOTES.md', content: 'hi' })), undefined);
+    assert.equal(runBotGuard(makeExec(homeSid, 'bot_file_edit', { path: 'NOTES.md', oldText: 'a', newText: 'b' })), undefined);
+    for (const tool of ['pad_test_source', 'read', 'glob', 'bot_git_inspect', 'bot_gh_inspect']) {
       assert.equal(runBotGuard(makeExec(homeSid, tool)), undefined, `workspace-write owner turn should allow ${tool}`);
     }
 

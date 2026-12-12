@@ -1,6 +1,6 @@
 /**
  * Zero-dependency shared filesystem boundary and atomic write helpers for
- * first-party vendored plugins (`dsh-whale`, `dsh-project`, `dsh-task-control`).
+ * first-party vendored plugins (`dsh-whale`, `dsh-task-control`).
  */
 import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
@@ -8,6 +8,52 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 const identity = (value) => (process.platform === 'win32' ? value.toLowerCase() : value);
+
+const EXTENDED_OR_DEVICE_PREFIX_RE = /^(?:[\\/]{2}[?.](?:[\\/]|$)|[\\/]\?\?(?:[\\/]|$))/u;
+const SAFE_LOCAL_EXTENDED_DRIVE_RE = /^\\\\\?\\([A-Za-z]:\\.*)$/su;
+const PARENT_TRAVERSAL_SEGMENT_RE = /(?:^|[\\/])\.\.(?:[\\/]|$)/u;
+
+/**
+ * Strip ONLY a safe Windows extended-length local drive prefix (`\\?\C:\...`).
+ * Rejects UNC extended prefixes (`\\?\UNC\...`), device namespace paths (`\\.\...`),
+ * NT object paths (`\??\...`), slash-forged prefixes (`//?/...`, `//./...`),
+ * volume GUID paths (`\\?\Volume{...}\`), drive-relative extended paths (`\\?\C:foo`),
+ * and control characters or `..` traversal embedded behind `\\?\`.
+ * Non-extended paths are returned unchanged.
+ * @param {string} rawPath
+ * @returns {string}
+ */
+export function stripSafeLocalExtendedPrefix(rawPath) {
+  if (typeof rawPath !== 'string') {
+    throw Object.assign(new TypeError('Path must be a string'), { code: 'INVALID_PATH' });
+  }
+  if (!EXTENDED_OR_DEVICE_PREFIX_RE.test(rawPath)) {
+    return rawPath;
+  }
+  if (/[\0\r\n]/u.test(rawPath)) {
+    throw Object.assign(new Error('Unsafe control character in extended path prefix'), {
+      code: 'UNSAFE_EXTENDED_PATH',
+    });
+  }
+  const match = SAFE_LOCAL_EXTENDED_DRIVE_RE.exec(rawPath);
+  if (!match) {
+    throw Object.assign(new Error(`Unsafe extended or device path prefix is not allowed: ${rawPath}`), {
+      code: 'UNSAFE_EXTENDED_PATH',
+    });
+  }
+  const stripped = match[1];
+  if (EXTENDED_OR_DEVICE_PREFIX_RE.test(stripped) || /^(?:\\\\|\/\/)/u.test(stripped)) {
+    throw Object.assign(new Error(`Nested or UNC extended path prefix is not allowed: ${rawPath}`), {
+      code: 'UNSAFE_EXTENDED_PATH',
+    });
+  }
+  if (PARENT_TRAVERSAL_SEGMENT_RE.test(stripped)) {
+    throw Object.assign(new Error(`Parent traversal is not allowed in extended path: ${rawPath}`), {
+      code: 'UNSAFE_EXTENDED_PATH',
+    });
+  }
+  return stripped;
+}
 
 /**
  * Canonical lexical comparison key treating Windows drive/path casing and

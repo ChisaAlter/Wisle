@@ -38,7 +38,11 @@ import {
   DEFAULT_MAX_PARALLEL_TOOL_CALLS,
   DEFAULT_MAX_STEPS_PER_TURN,
   DEFAULT_MAX_TOKENS_RECOVERY_LIMIT,
+  DEFAULT_TURN_STOPPING_DEADLINE_MS,
+  MAX_TURN_STOPPING_INTERCEPTS,
 } from './constants.ts'
+export { TurnStoppingConvergenceGate } from './turn-stopping-gate.ts'
+export type { TurnStoppingGateDecision, TurnStoppingGateOptions } from './turn-stopping-gate.ts'
 import { pendingInteractionResumePlan } from './pending-interaction-recovery.ts'
 import type {} from './runtime-context.ts'
 
@@ -206,7 +210,7 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-export { DEFAULT_MAX_PARALLEL_TOOL_CALLS }
+export { DEFAULT_MAX_PARALLEL_TOOL_CALLS, DEFAULT_TURN_STOPPING_DEADLINE_MS, MAX_TURN_STOPPING_INTERCEPTS }
 
 /**
  * One launcher-selected session identity for a configured agent. `resume`
@@ -272,6 +276,11 @@ export interface Config {
    * Omission defaults to {@link DEFAULT_MAX_STEPS_PER_TURN}.
    */
   maxStepsPerTurn: Volatile<number>
+  /**
+   * Wall-clock deadline budget (ms) for the `agent/turn-stopping` convergence gate per turn.
+   * Omission defaults to {@link DEFAULT_TURN_STOPPING_DEADLINE_MS}.
+   */
+  turnStoppingDeadlineMs: Volatile<number>
   /** Agents created or resumed at plugin startup; a resumed agent records its configured route as the Session's model selection. */
   agents: (AgentOptions & {
     /** Stable config label used in logs and as the fresh combined-id prefix. */
@@ -308,6 +317,7 @@ export interface ConfigInput {
   maxParallelToolCalls?: number
   maxTokensRecoveryLimit?: number
   maxStepsPerTurn?: number
+  turnStoppingDeadlineMs?: number
 }
 
 /** Concrete agent factory and driver service. */
@@ -319,6 +329,7 @@ export class AgentLoop extends Service implements AgentFactory {
     maxParallelToolCalls: z.number().step(1).min(1).default(DEFAULT_MAX_PARALLEL_TOOL_CALLS).volatile(),
     maxTokensRecoveryLimit: z.number().step(1).min(0).default(DEFAULT_MAX_TOKENS_RECOVERY_LIMIT).volatile(),
     maxStepsPerTurn: z.number().step(1).min(1).default(DEFAULT_MAX_STEPS_PER_TURN).volatile(),
+    turnStoppingDeadlineMs: z.number().step(1).min(0).default(DEFAULT_TURN_STOPPING_DEADLINE_MS).volatile(),
     agents: z.array(z.object({
       id: z.string().required(),
       sessionId: z.string().min(1),
@@ -347,6 +358,7 @@ export class AgentLoop extends Service implements AgentFactory {
       maxParallelToolCalls: config.maxParallelToolCalls,
       maxTokensRecoveryLimit: config.maxTokensRecoveryLimit,
       maxStepsPerTurn: config.maxStepsPerTurn,
+      turnStoppingDeadlineMs: config.turnStoppingDeadlineMs,
     }
     validateConfiguredAgents(this.config.agents)
     this.ownership = new FactoryOwnership(ctx.fiber)

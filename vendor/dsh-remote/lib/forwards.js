@@ -12,17 +12,20 @@
 // every tunnel is torn down when the pool disconnects — reverse tunnels are
 // never auto-restarted (they would re-expose a local port without asking).
 import net from 'node:net'
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
+import { checkForwardTargetSafety } from './control-guard.js'
 
 export class ForwardManager {
   /** @param {object} pool SshPool (needs .connect() returning the ssh2 client). */
-  constructor(pool, { file } = {}) {
+  constructor(pool, { file, blockedControlOrigins, lookupHost } = {}) {
     this.pool = pool
     this.file = file || null
+    this.blockedControlOrigins = blockedControlOrigins || null
+    this.lookupHost = typeof lookupHost === 'function' ? lookupHost : null
     this.defs = this._load()
     this.servers = new Map() // id → { server | remoteListen, sockets:Set, client }
-    this.ephemerals = new Map() // id → { id, sessionId, targetHost, targetPort, listenPort, localHost }
+    this.ephemerals = new Map() // id → { id, sessionId, targetHost, targetPort, listenPort, localHost, leaseTtlMs, leaseExpiresAtMs, leaseTimer, onLeaseExpired }
     this.client = null
     this.onTcpip = null
     this.onClose = null
@@ -114,9 +117,71 @@ export class ForwardManager {
     return false
   }
 
+  async _checkTargetSafety(targetHost, targetPort) {
+    return await checkForwardTargetSafety({
+      targetHost,
+      targetPort,
+      blockedOrigins: this.blockedControlOrigins,
+      lookupHost: this.lookupHost,
+    })
+  }
+
+  _clearEphemeralLeaseTimer(eph) {
+    if (!eph || !eph.leaseTimer) return
+    clearTimeout(eph.leaseTimer)
+    eph.leaseTimer = null
+  }
+
+  _armEphemeralLease(eph, ttlMs, onLeaseExpired) {
+    this._clearEphemeralLeaseTimer(eph)
+    if (!Number.isFinite(ttlMs) || ttlMs <= 0) {
+      eph.leaseTtlMs = null
+      eph.leaseExpiresAtMs = null
+      return
+    }
+    const cleanTtl = Math.max(10, Math.trunc(ttlMs))
+    eph.leaseTtlMs = cleanTtl
+    eph.leaseExpiresAtMs = Date.now() + cleanTtl
+    if (typeof onLeaseExpired === 'function') eph.onLeaseExpired = onLeaseExpired
+    eph.leaseTimer = setTimeout(() => {
+      eph.leaseTimer = null
+      if (!this.servers.has(eph.id) && !this.ephemerals.has(eph.id)) return
+      const cb = eph.onLeaseExpired
+      this.stop(eph.id)
+      if (typeof cb === 'function') {
+        try {
+          cb({
+            id: eph.id,
+            sessionId: eph.sessionId,
+            targetHost: eph.targetHost,
+            targetPort: eph.targetPort,
+            reason: 'lease_expired',
+          })
+        } catch { /* ignore lease callback errors */ }
+      }
+    }, cleanTtl)
+    if (typeof eph.leaseTimer.unref === 'function') eph.leaseTimer.unref()
+  }
+
+  _publicEphemeralRecord(eph) {
+    return {
+      id: eph.id,
+      sessionId: eph.sessionId,
+      targetHost: eph.targetHost,
+      targetPort: eph.targetPort,
+      listenPort: eph.listenPort,
+      localHost: eph.localHost,
+      ...(eph.leaseExpiresAtMs ? { leaseExpiresAtMs: eph.leaseExpiresAtMs } : {}),
+    }
+  }
+
   async start(def) {
     const d = this.defs.find((x) => x.id === def.id) || def
     if (this.servers.has(d.id)) return { ok: true, active: true }
+    const safety = await this._checkTargetSafety(d.targetHost, d.targetPort)
+    if (safety.blocked) {
+      return { ok: false, code: safety.code, error: safety.error }
+    }
     let client = await this.pool.connect()
     if (!this.client) this.attach(client)
     if (this.client !== client) {
@@ -148,49 +213,70 @@ export class ForwardManager {
     return null
   }
 
-  /**
-   * Create or reuse an ephemeral session-scoped local SSH tunnel bound to an
-   * OS-assigned loopback port (`127.0.0.1:0`). Never persisted to `forwards.json`.
-   * Automatically torn down when the session closes or the SSH pool disconnects.
-   */
-  async startEphemeral({ targetHost = '127.0.0.1', targetPort, sessionId = null } = {}) {
+  _maybeApplyLease(record, leaseTtlMs, onLeaseExpired) {
+    const ttl = leaseTtlMs != null ? Number(leaseTtlMs) : NaN
+    if (Number.isFinite(ttl) && ttl > 0) {
+      this._armEphemeralLease(record, ttl, onLeaseExpired)
+    }
+  }
+
+  _normalizeEphemeralTarget(targetHost, targetPort, sessionId) {
     const host = String(targetHost || '127.0.0.1').trim() || '127.0.0.1'
     const port = Number(targetPort)
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
       return { ok: false, error: `无效的目标端口: ${targetPort}` }
     }
     const sid = sessionId != null && String(sessionId).trim() ? String(sessionId).trim() : null
+    return { ok: true, host, port, sid }
+  }
 
+  /**
+   * Create or reuse an ephemeral session-scoped local SSH tunnel bound to an
+   * OS-assigned loopback port (`127.0.0.1:0`). Never persisted to `forwards.json`.
+   * Automatically torn down when the session closes, the lease expires, or the SSH pool disconnects.
+   */
+  async startEphemeral({ targetHost = '127.0.0.1', targetPort, sessionId = null, leaseTtlMs = null, onLeaseExpired = null } = {}) {
+    const parsed = this._normalizeEphemeralTarget(targetHost, targetPort, sessionId)
+    if (!parsed.ok) return parsed
+    const { host, port, sid } = parsed
+    const safety = await this._checkTargetSafety(host, port)
+    if (safety.blocked) return { ok: false, code: safety.code, error: safety.error }
     const existing = this._findActiveEphemeral(sid, host, port)
     if (existing) {
-      return { ok: true, reused: true, ...existing }
+      this._maybeApplyLease(existing, leaseTtlMs, onLeaseExpired)
+      return { ok: true, reused: true, ...this._publicEphemeralRecord(existing) }
     }
-
     let client = await this.pool.connect()
     if (!this.client) this.attach(client)
     if (this.client) client = this.client
-    const def = {
-      id: this._ephemeralId(),
-      direction: 'local',
-      listenPort: 0,
-      targetHost: host,
-      targetPort: port,
-    }
+    const def = { id: this._ephemeralId(), direction: 'local', listenPort: 0, targetHost: host, targetPort: port }
     try {
       const listenPort = await this._startLocal(def, client)
       const record = {
-        id: def.id,
-        sessionId: sid,
-        targetHost: host,
-        targetPort: port,
-        listenPort,
-        localHost: '127.0.0.1',
+        id: def.id, sessionId: sid, targetHost: host, targetPort: port, listenPort, localHost: '127.0.0.1',
+        leaseTtlMs: null, leaseExpiresAtMs: null, leaseTimer: null,
+        onLeaseExpired: typeof onLeaseExpired === 'function' ? onLeaseExpired : null,
       }
       this.ephemerals.set(def.id, record)
-      return { ok: true, reused: false, ...record }
+      this._maybeApplyLease(record, leaseTtlMs, onLeaseExpired)
+      return { ok: true, reused: false, ...this._publicEphemeralRecord(record) }
     } catch (err) {
       return { ok: false, error: String((err && err.message) || err) }
     }
+  }
+
+  /** Heartbeat/renew an active ephemeral forward's local lease timer. */
+  renewEphemeralLease(id, ttlMs = undefined) {
+    const eph = this.ephemerals.get(id)
+    if (!eph || !this.servers.has(id)) {
+      return { ok: false, code: 'LEASE_NOT_FOUND', error: `临时转发不存在或已过期: ${id}` }
+    }
+    const nextTtl = ttlMs !== undefined ? Number(ttlMs) : eph.leaseTtlMs
+    if (!Number.isFinite(nextTtl) || nextTtl <= 0) {
+      return { ok: false, code: 'VALIDATION_ERROR', error: '续租需要正整数 ttlMs' }
+    }
+    this._armEphemeralLease(eph, nextTtl, eph.onLeaseExpired)
+    return { ok: true, id, leaseExpiresAtMs: eph.leaseExpiresAtMs }
   }
 
   /** List active ephemeral tunnels, optionally filtered by sessionId. */
@@ -199,7 +285,7 @@ export class ForwardManager {
     for (const eph of this.ephemerals.values()) {
       if (!this.servers.has(eph.id)) continue
       if (sessionId !== undefined && eph.sessionId !== sessionId) continue
-      out.push({ ...eph, active: true })
+      out.push({ ...this._publicEphemeralRecord(eph), active: true })
     }
     return out
   }
@@ -228,19 +314,30 @@ export class ForwardManager {
       const sockets = new Set()
       const server = net.createServer((socket) => {
         sockets.add(socket)
-        client.forwardOut('127.0.0.1', 0, d.targetHost, d.targetPort, (err, channel) => {
-          if (err) { sockets.delete(socket); socket.destroy(); return }
-          socket.pipe(channel)
-          channel.pipe(socket)
-          const kill = () => {
+        void this._checkTargetSafety(d.targetHost, d.targetPort).then((safety) => {
+          if (safety.blocked || socket.destroyed) {
             sockets.delete(socket)
-            try { socket.destroy() } catch { /* The peer may have closed first; still release the other half of the tunnel. */ }
-            try { channel.close() } catch { /* The peer may have closed first; still release the other half of the tunnel. */ }
+            try { socket.destroy() } catch { /* ignore */ }
+            return
           }
-          socket.on('error', kill)
-          channel.on('error', kill)
-          socket.on('close', kill)
-          channel.on('close', kill)
+          const connectHost = (safety.resolvedAddresses && safety.resolvedAddresses[0]) || d.targetHost
+          client.forwardOut('127.0.0.1', 0, connectHost, d.targetPort, (err, channel) => {
+            if (err) { sockets.delete(socket); socket.destroy(); return }
+            socket.pipe(channel)
+            channel.pipe(socket)
+            const kill = () => {
+              sockets.delete(socket)
+              try { socket.destroy() } catch { /* The peer may have closed first; still release the other half of the tunnel. */ }
+              try { channel.close() } catch { /* The peer may have closed first; still release the other half of the tunnel. */ }
+            }
+            socket.on('error', kill)
+            channel.on('error', kill)
+            socket.on('close', kill)
+            channel.on('close', kill)
+          })
+        }, () => {
+          sockets.delete(socket)
+          try { socket.destroy() } catch { /* ignore */ }
         })
       })
       server.on('error', (e) => reject(new Error(`本地转发 ${d.listenPort} 启动失败: ${e.message}`)))
@@ -269,25 +366,41 @@ export class ForwardManager {
   }
 
   _handleTcpip(info, accept, reject) {
+    let matchedEntry = null
+    let matchedDef = null
     for (const entry of this.servers.values()) {
       if (entry.kind === 'reverse' && Number(info.destPort) === Number(this._defFor(entry).listenPort)) {
-        const channel = accept()
-        const socket = net.connect({ host: this._defFor(entry).targetHost, port: this._defFor(entry).targetPort })
-        socket.pipe(channel)
-        channel.pipe(socket)
-        entry.sockets.add(socket)
-        const kill = () => {
-          try { socket.destroy() } catch { /* The peer may have already destroyed its socket. */ }
-          try { channel.close() } catch { /* The SSH channel may have already closed. */ }
-          entry.sockets.delete(socket)
-        }
-        socket.on('error', kill)
-        channel.on('error', kill)
-        socket.on('close', kill)
-        return
+        matchedEntry = entry
+        matchedDef = this._defFor(entry)
+        break
       }
     }
-    reject()
+    if (!matchedEntry || !matchedDef) {
+      reject()
+      return
+    }
+    void this._checkTargetSafety(matchedDef.targetHost, matchedDef.targetPort).then((safety) => {
+      if (safety.blocked || !this.servers.has(matchedDef.id)) {
+        reject()
+        return
+      }
+      const connectHost = (safety.resolvedAddresses && safety.resolvedAddresses[0]) || matchedDef.targetHost
+      const channel = accept()
+      const socket = net.connect({ host: connectHost, port: matchedDef.targetPort })
+      socket.pipe(channel)
+      channel.pipe(socket)
+      matchedEntry.sockets.add(socket)
+      const kill = () => {
+        try { socket.destroy() } catch { /* The peer may have already destroyed its socket. */ }
+        try { channel.close() } catch { /* The SSH channel may have already closed. */ }
+        matchedEntry.sockets.delete(socket)
+      }
+      socket.on('error', kill)
+      channel.on('error', kill)
+      socket.on('close', kill)
+    }, () => {
+      reject()
+    })
   }
 
   _defFor(entry) {
@@ -298,8 +411,13 @@ export class ForwardManager {
   }
 
   stop(id) {
+    const eph = this.ephemerals.get(id)
+    if (eph) this._clearEphemeralLeaseTimer(eph)
     const entry = this.servers.get(id)
-    if (!entry) return
+    if (!entry) {
+      this.ephemerals.delete(id)
+      return
+    }
     try {
       if (entry.kind === 'local') {
         entry.server.close()

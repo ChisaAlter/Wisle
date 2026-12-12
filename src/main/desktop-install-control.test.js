@@ -146,22 +146,6 @@ describe('desktop install control', { concurrency: false }, () => {
     assert.equal(response.status, 400);
   });
 
-  test('/desktop/project authenticates and routes narrow Project actions without accepting malformed requests', async () => {
-    const calls = [];
-    startDesktopInstallControl({ installPlugin: async () => ({ ok: true }), startHarness: async () => {},
-      confirmModelAction: async () => true,
-      desktop: { project: async payload => { calls.push(payload); return { ok: true, canonicalPath: 'bound-directory' }; } } });
-    const { url, token } = await desktopInstallReady(), endpoint = new URL('/desktop/project', url);
-    assert.equal((await fetch(endpoint, { method: 'POST', body: '{}' })).status, 401);
-    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
-    const payload = { action: 'canonicalize', workingDirectory: 'chosen-directory' };
-    const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(payload) });
-    assert.equal(response.status, 200); assert.equal((await response.json()).canonicalPath, 'bound-directory');
-    assert.deepEqual(calls, [payload]);
-    for (const body of ['[1]', 'invalid']) assert.equal((await fetch(endpoint, { method: 'POST', headers, body })).status, 400);
-    assert.deepEqual(calls, [payload]);
-  });
-
   test('/desktop/state returns the desktop ops payload', async () => {
     startDesktopInstallControl({
       installPlugin: async () => ({ ok: true }),
@@ -890,14 +874,14 @@ describe('desktop install control', { concurrency: false }, () => {
     const patch = (scope, action = 'patch', effect = 'external') => ({
       tool: 'whale_desktop_config', action, effect, scope, summary: '写敏感配置',
     });
-    assert.equal((await post(patch('projectEnabled'))).ok, true);
+    assert.equal((await post(patch('remoteWorkspaceEnabled'))).ok, true);
     // The identical key set is remembered.
-    assert.equal((await post(patch('projectEnabled'))).ok, true);
+    assert.equal((await post(patch('remoteWorkspaceEnabled'))).ok, true);
     assert.equal(seen.length, 1);
     // A different key set asks again — and scope order cannot mint grants.
-    assert.equal((await post(patch('openAtLogin,projectEnabled'))).ok, true);
+    assert.equal((await post(patch('openAtLogin,remoteWorkspaceEnabled'))).ok, true);
     assert.equal(seen.length, 2);
-    assert.equal((await post(patch('projectEnabled, openAtLogin'))).ok, true);
+    assert.equal((await post(patch('remoteWorkspaceEnabled, openAtLogin'))).ok, true);
     assert.equal(seen.length, 2);
     // Credential writes resolve destructive: 'always' is never stored.
     assert.equal((await post(patch('githubToken', 'patch-credentials', 'destructive'))).ok, true);
@@ -1374,7 +1358,7 @@ describe('desktop install control', { concurrency: false }, () => {
     const os = require('node:os');
     const path = require('node:path');
     const { mintPluginToken, revokePluginToken } = require('./desktop-install-control');
-    const grants = new Map([['@community/note-sync', new Set(['html-preview', 'project-read'])]]);
+    const grants = new Map([['@community/note-sync', new Set(['html-preview'])]]);
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-audit-'));
     const auditLogPath = path.join(tmpDir, 'confirm-audit.jsonl');
     startDesktopInstallControl({
@@ -1411,10 +1395,6 @@ describe('desktop install control', { concurrency: false }, () => {
         const res = await postAsPlugin(adminRoute, { action: 'get' });
         assert.equal(res.status, 403, `Expected 403 on ${adminRoute}`);
       }
-
-      // project-read allows read-only actions and blocks mutating actions
-      assert.equal((await postAsPlugin('/desktop/project', { action: 'get' })).status, 200);
-      assert.equal((await postAsPlugin('/desktop/project', { action: 'delete' })).status, 403);
 
       // Live revocation without restarting server -> immediate 403
       grants.get('@community/note-sync').delete('html-preview');

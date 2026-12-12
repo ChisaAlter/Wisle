@@ -405,26 +405,12 @@ test('dev mode stage stamp verifies runtimeTreeDigest and detects missing, tampe
   assert.equal(fs.readFileSync(syncEntry, 'utf8'), 'export const v = "v1";\n');
 });
 
-test('applyPreparedPluginOverlays runs project and whale preparers concurrently and preserves [project, whale] order', async () => {
-  const events = [];
-  let releaseProject;
-  const projectGate = new Promise((resolve) => { releaseProject = resolve; });
-  let markWhaleStarted;
-  const whaleStarted = new Promise((resolve) => { markWhaleStarted = resolve; });
-
-  const pending = applyPreparedPluginOverlays({
+test('applyPreparedPluginOverlays runs whale preparer and appends overlayFile without duplicates', async () => {
+  const seen = [];
+  const next = await applyPreparedPluginOverlays({
     patchFiles: ['C:/existing.yml'],
-    prepareProjectPlugin: async () => {
-      events.push('project:start');
-      await whaleStarted;
-      await projectGate;
-      events.push('project:end');
-      return { overlayFile: 'C:/project.yml' };
-    },
-    prepareWhalePlugin: async () => {
-      events.push('whale:start');
-      markWhaleStarted();
-      events.push('whale:end');
+    prepareWhalePlugin: async ({ harnessRoot }) => {
+      seen.push(harnessRoot);
       return { overlayFile: 'C:/whale.yml' };
     },
   }, {
@@ -433,9 +419,16 @@ test('applyPreparedPluginOverlays runs project and whale preparers concurrently 
     cancelledError: () => new Error('cancelled'),
   });
 
-  await whaleStarted;
-  releaseProject();
-  const next = await pending;
-  assert.equal(events.indexOf('whale:start') < events.indexOf('project:end'), true, 'whale must start before project finishes');
-  assert.deepEqual(next.patchFiles, ['C:/existing.yml', 'C:/project.yml', 'C:/whale.yml']);
+  assert.deepEqual(seen, ['/tmp/harness']);
+  assert.deepEqual(next.patchFiles, ['C:/existing.yml', 'C:/whale.yml']);
+
+  const deduped = await applyPreparedPluginOverlays({
+    patchFiles: ['C:/existing.yml', 'C:/whale.yml'],
+    prepareWhalePlugin: async () => ({ overlayFile: 'C:/whale.yml' }),
+  }, {
+    harnessRoot: '/tmp/harness',
+    isCurrent: () => true,
+    cancelledError: () => new Error('cancelled'),
+  });
+  assert.deepEqual(deduped.patchFiles, ['C:/existing.yml', 'C:/whale.yml']);
 });

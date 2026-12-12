@@ -46,6 +46,7 @@ const {
   installPluginQuiesceHandler,
   resolveDesktopCloudCredentials,
   readDesktopCloudStatus,
+  createDesktopControlExtensions,
 } = require('./app-ready-services');
 
 const YIELD_BUDGET_MS = 8;
@@ -158,7 +159,6 @@ function offerTrustSealRecovery(state, dsh, migration) {
  * @param {() => string} deps.crashLogDir
  * @param {(promise: any) => void} deps.ignoreFailure
  * @param {() => void} deps.quitApp
- * @param {any} deps.projectEnvironment
  * @param {(options?: Record<string, any>) => Promise<any>} deps.openLauncher
  * @param {() => void} deps.showForeground
  * @param {(options?: Record<string, any>) => Promise<any>} deps.startDesktopFromLauncher
@@ -192,7 +192,6 @@ async function runAppReady({
   crashLogDir,
   ignoreFailure,
   quitApp,
-  projectEnvironment,
   openLauncher,
   showForeground,
   startDesktopFromLauncher,
@@ -346,7 +345,6 @@ async function runAppReady({
     // so config writes and plugin toggles share one serialized align
     // chain no matter which surface asked.
     desktop: {
-      project: (/** @type {any} */ payload) => projectEnvironment.dispatch(payload),
       htmlPreview: (/** @type {any} */ input, /** @type {any} */ signal) => require('./html-preview').captureHtmlPreview(input, signal),
       state: () => {
         const configNow = loadConfig();
@@ -440,6 +438,7 @@ async function runAppReady({
         state.desktopResources?.pty?.readSession?.(payload?.id, payload)
         ?? { ok: false, status: 404, error: 'terminal session not found' }
       ),
+      ...createDesktopControlExtensions(state, taskProtection),
     },
   });
   try {
@@ -577,7 +576,7 @@ async function runAppReady({
   }));
   state.startupUiReady = true;
 
-  installApprovalMonitor(state, dsh);
+  installApprovalMonitor(state, dsh, taskProtection);
   installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow });
   watchSystemTheme();
   await yieldTurn();

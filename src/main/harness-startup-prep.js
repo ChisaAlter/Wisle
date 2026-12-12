@@ -2,7 +2,6 @@
 
 const { canonicalHarnessRoot } = require('./desktop-plugin-runtime');
 const { dshImImplicated } = require('./dsh-im-desktop');
-const { startDshProjectForStart } = require('./dsh-project-desktop');
 const { prepareAcpAgentsStep, recordAcpAgentsResult } = require('./dsh-acp-agents-desktop');
 
 const PHASE_B_CONCURRENCY = 4;
@@ -135,6 +134,14 @@ async function runPhaseALegacyCleanups(controller, checkCurrent) {
   if (removedDshbot?.ok !== false && removedDshbot?.changed) {
     controller.dsh.log('已清理 dshbot 旧版预置残留', 'app');
   }
+  const removedDshProject = await controller.prepareLoggedStep(
+    '清理 dsh-project 预置残留失败',
+    () => controller.removeLegacyDshProjectPreset(),
+    checkCurrent,
+  );
+  if (removedDshProject?.ok !== false && removedDshProject?.changed) {
+    controller.dsh.log('已清理 dsh-project 旧版预置残留', 'app');
+  }
 }
 
 /**
@@ -223,8 +230,6 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
   const imRecoverySkip = skipUserPlugins && imEnabledByConfig && dshImImplicated(
     [controller.pluginRecovery?.reason, ...(controller.pluginRecovery?.logTail || [])].join('\n'),
   );
-  /** @type {ReturnType<typeof startDshProjectForStart> | null} */
-  let projectStart = null;
 
   /** @type {Array<{ key: string, run: () => Promise<any> }>} */
   const tasks = [
@@ -235,14 +240,6 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
         const res = await controller.ensureTaskControlPlugin();
         checkCurrent();
         return res;
-      },
-    },
-    {
-      key: 'project',
-      run: async () => {
-        checkCurrent();
-        projectStart = startDshProjectForStart(controller, startConfig, skipUserPlugins, checkCurrent);
-        return projectStart.promise;
       },
     },
     {
@@ -348,7 +345,6 @@ async function runPhaseBParallelBuiltins(controller, startConfig, skipUserPlugin
   return assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCurrent, {
     desktopInstall,
     imRecoverySkip,
-    projectStart,
     out,
   });
 }
@@ -449,9 +445,9 @@ function commitPadBuiltin(controller, out) {
  * @param {Record<string, any>} startConfig
  * @param {boolean} skipUserPlugins
  * @param {() => void} checkCurrent
- * @param {{ desktopInstall: any, imRecoverySkip: boolean, projectStart: any, out: Record<string, any> }} ctx
+ * @param {{ desktopInstall: any, imRecoverySkip: boolean, out: Record<string, any> }} ctx
  */
-function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCurrent, { desktopInstall, imRecoverySkip, projectStart, out }) {
+function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCurrent, { desktopInstall, imRecoverySkip, out }) {
   /** @type {string[]} */
   const patchFiles = [];
   commitCoreBuiltins(controller, patchFiles, out, desktopInstall);
@@ -459,7 +455,6 @@ function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCu
   const { whale } = commitFeatureBuiltins(controller, patchFiles, out);
   const defaultPatchFile = commitPadBuiltin(controller, out);
 
-  const prepareProjectPlugin = projectStart ? projectStart.makePrepare(out.project) : async () => null;
   /** @param {{ harnessRoot?: string }} [opts] */
   const prepareWhalePlugin = async ({ harnessRoot } = {}) => {
     if (startConfig.whaleAssistantEnabled === false || !whale?.ok || !harnessRoot) return null;
@@ -470,7 +465,7 @@ function assemblePhaseBResults(controller, startConfig, skipUserPlugins, checkCu
     }), checkCurrent);
   };
 
-  return { patchFiles, defaultPatchFile, prepareProjectPlugin, prepareWhalePlugin };
+  return { patchFiles, defaultPatchFile, prepareWhalePlugin };
 }
 
 /**

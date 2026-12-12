@@ -34,7 +34,6 @@ function fixture(initialConfig = {}, extra = {}) {
       this.starts.push({ skipUserPlugins: options.skipUserPlugins });
       record('dsh.start', { count: this.starts.length, skipUserPlugins: options.skipUserPlugins, maintenanceOwner: importGuard.maintenanceOwner()?.kind || null });
       if (this.startFailures.length) { const err = new Error(this.startFailures.shift()); this.setState('error', { error: err.message, failure: { phase: 'startup', message: err.message } }); throw err; }
-      await options.prepareProjectPlugin?.();
       this.setState('ready', { error: '', failure: null, baseUrl: 'http://fixture.invalid:3080' }); return this.baseUrl;
     }
     async stop() { this.stopCalls++; record('dsh.stop', { count: this.stopCalls }); this.setState('idle', { error: '', failure: null, baseUrl: '' }); }
@@ -233,8 +232,8 @@ test('plugin recovery holds the real guard through start; real launcher import r
 const recoverySteps = [
   'resolveLaunchTarget', 'ensureTaskControlPlugin', 'ensureEngineeringPolicyPlugin', 'ensureDesktopPlatformSession',
   'ensureDesktopOfficeRuntime', 'removeDshMarketPreset', 'ensureDesktopUsagePanel',
-  'ensureDesktopDshIm', 'ensureDesktopMarket', 'removeLegacyDshbotPreset',
-  'ensureDshProjectPlugin', 'ensureDshWhalePlugin', 'ensureDeepSeekToolsPlugin', 'ensureDshRemotePlugin', 'ensureDshCloudPlugin',
+  'ensureDesktopDshIm', 'ensureDesktopMarket', 'removeLegacyDshbotPreset', 'removeLegacyDshProjectPreset',
+  'ensureDshWhalePlugin', 'ensureDeepSeekToolsPlugin', 'ensureDshRemotePlugin', 'ensureDshCloudPlugin',
   'ensureWorkspace', 'showHarness',
 ];
 for (const step of recoverySteps) {

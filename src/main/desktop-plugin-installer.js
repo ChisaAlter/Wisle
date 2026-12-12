@@ -279,7 +279,7 @@ function removeOverlayFileSafe(profileDir, destDir, overlayFile, label = 'Plugin
  */
 
 /**
- * Default Harness resolution used by runtime-staged plugins (`dsh-whale`, `dsh-project`).
+ * Default Harness resolution used by runtime-staged plugins (`dsh-whale`).
  * @param {Record<string, any>} options
  * @returns {{ resolvedHarness: string, harnessReady: boolean, peersHarnessRoot: string | null }}
  */

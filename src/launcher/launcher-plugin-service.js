@@ -155,7 +155,6 @@ function createLauncherPluginService(deps) {
       plugins: listed.plugins || [],
       bundles: listed.bundles || [],
       disabledPlugins: config.disabledPlugins,
-      projectEnabled: config.projectEnabled !== false,
     });
   }
 

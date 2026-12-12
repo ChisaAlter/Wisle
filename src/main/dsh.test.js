@@ -214,25 +214,25 @@ test('Project peer mount waits for packaged runtime preparation and reaches laun
   const build = h.manager._deps.buildLaunch;
   h.manager._deps.buildLaunch = (config) => { order.push('launch'); launchConfig = config; return build(config); };
   h.setReachable(true);
-  await h.manager.start({ patchFiles: ['C:/desktop.patch.yml'], prepareProjectPlugin: async ({ harnessRoot }) => {
+  await h.manager.start({ patchFiles: ['C:/desktop.patch.yml'], prepareWhalePlugin: async ({ harnessRoot }) => {
     assert.equal(harnessRoot, preparedRoot);
     assert.deepEqual(order, ['runtime']);
-    order.push('project');
-    return { overlayFile: 'C:/project.patch.yml' };
+    order.push('whale');
+    return { overlayFile: 'C:/whale.patch.yml' };
   } });
-  assert.deepEqual(order, ['runtime', 'project', 'launch']);
-  assert.deepEqual(launchConfig.patchFiles, ['C:/desktop.patch.yml', 'C:/project.patch.yml']);
+  assert.deepEqual(order, ['runtime', 'whale', 'launch']);
+  assert.deepEqual(launchConfig.patchFiles, ['C:/desktop.patch.yml', 'C:/whale.patch.yml']);
   await h.manager.stop();
 });
 
-test('stop during Project mounting prevents stale packaged launch', async (t) => {
+test('stop during Whale plugin mounting prevents stale packaged launch', async (t) => {
   let releaseMount, enteredMount;
   const gate = new Promise(resolve => { releaseMount = resolve; });
   const entered = new Promise(resolve => { enteredMount = resolve; });
   const h = makeHarness();
   t.after(h.cleanup);
-  const outcome = settle(h.manager.start({ prepareProjectPlugin: async () => {
-    enteredMount(); await gate; return { overlayFile: 'C:/project.patch.yml' };
+  const outcome = settle(h.manager.start({ prepareWhalePlugin: async () => {
+    enteredMount(); await gate; return { overlayFile: 'C:/whale.patch.yml' };
   } }));
   await entered;
   await h.manager.stop();
@@ -2028,6 +2028,8 @@ test('desktop-host mode populates baseUrl + sessionCookie, passes internalSecret
   const capturedOpts = [];
   let stopCalls = 0;
   let seq = 0;
+  let captainSeq = 0;
+  const revokedCallers = [];
   const manager = new DshManager({
     loadConfig: () => ({ workspace, host: '127.0.0.1', port: 3080, primaryRuntime: '' }),
     ensurePackagedHarness: async () => 'C:/harness',
@@ -2038,6 +2040,14 @@ test('desktop-host mode populates baseUrl + sessionCookie, passes internalSecret
     desktopInstallToken: () => 'tok-install',
     taskControlToken: () => 'tok-task',
     platformToken: () => 'tok-plat',
+    mintCaptainCloudControlToken: (callerId) => {
+      assert.equal(callerId, 'dsh-whale-host');
+      captainSeq += 1;
+      return `dsh_capt_host_${captainSeq}`;
+    },
+    revokeCaptainCloudControlToken: (callerId) => {
+      revokedCallers.push(callerId);
+    },
     resolvePnpmEntry: () => 'C:/pnpm.mjs',
     createDesktopHostProcess: (opts) => {
       capturedOpts.push(opts);
@@ -2069,16 +2079,22 @@ test('desktop-host mode populates baseUrl + sessionCookie, passes internalSecret
     DSH_DESKTOP_INSTALL_TOKEN: 'tok-install',
     DSHD_TASK_CONTROL_TOKEN: 'tok-task',
     DSHD_PLATFORM_TOKEN: 'tok-plat',
+    DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: 'dsh_capt_host_1',
   });
+  assert.equal(capturedOpts[0].env.DSH_CAPTAIN_CLOUD_CONTROL_TOKEN, undefined);
 
   await manager.restart();
   assert.equal(stopCalls, 1);
   assert.equal(manager.sessionCookie, 'dsh-desktop-session=secret-2');
+  assert.equal(capturedOpts[1].internalSecrets.DSH_CAPTAIN_CLOUD_CONTROL_TOKEN, 'dsh_capt_host_2');
+  assert.ok(revokedCallers.includes('dsh-whale-host'));
 
+  const revokesBeforeStop = revokedCallers.length;
   await manager.stop();
   assert.equal(stopCalls, 2);
   assert.equal(manager.state, 'idle');
   assert.equal(manager.sessionCookie, '');
+  assert.ok(revokedCallers.length > revokesBeforeStop);
 });
 
 test('desktop-host mode preserves IPC fatal diagnostic for plugin-tree recovery and handles mid-start cancel', async (t) => {

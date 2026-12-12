@@ -67,18 +67,14 @@ test('whale assistant defaults on while an explicit opt-out persists', () => {
   }
 });
 
-test('Project defaults on for new and existing settings without a saved choice, while explicit opt-out persists', () => {
+test('legacy projectEnabled key in config.json is silently ignored on load and rejected by renderer patch', () => {
   const before = loadConfig();
   try {
-    assert.equal(DEFAULTS.projectEnabled, true);
-    fs.unlinkSync(path.join(userData, 'config.json'));
-    assert.equal(loadConfig().projectEnabled, true, 'new profile');
-    fs.writeFileSync(path.join(userData, 'config.json'), '{}');
-    assert.equal(loadConfig().projectEnabled, true, 'existing profile without a saved Project choice');
-    saveConfig({ projectEnabled: false });
-    assert.equal(loadConfig().projectEnabled, false);
-    saveConfig({ projectEnabled: true });
-    assert.equal(loadConfig().projectEnabled, true);
+    assert.equal(Object.hasOwn(DEFAULTS, 'projectEnabled'), false);
+    fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify({ projectEnabled: false, theme: 'deepseek' }));
+    const loaded = loadConfig();
+    assert.equal(loaded.theme, 'deepseek');
+    assert.throws(() => normalizeRendererConfigPatch({ projectEnabled: true }));
   } finally {
     saveConfig(before);
   }
@@ -121,7 +117,7 @@ test('Harness recovery defaults are bounded and enabled', () => {
   assert.equal(DEFAULTS.harnessRestartMaxAttempts, 3);
   assert.equal(DEFAULTS.harnessRestartBaseDelayMs, 1000);
   assert.equal(Object.hasOwn(DEFAULTS, 'dshbotEnabled'), false);
-  assert.equal(DEFAULTS.projectEnabled, true);
+  assert.equal(Object.hasOwn(DEFAULTS, 'projectEnabled'), false);
   assert.deepEqual(normalizeHarnessRecovery({}), {
     harnessAutoRestart: true,
     harnessRestartMaxAttempts: 3,
@@ -151,7 +147,6 @@ test('renderer config patch only accepts safe typed fields', () => {
     locale: 'en',
     harnessRestartMaxAttempts: 4,
     githubToken: ' token ',
-    projectEnabled: true,
     remoteWorkspaceEnabled: false,
     dshImEnabled: false,
     acpAgentsEnabled: true,
@@ -161,7 +156,6 @@ test('renderer config patch only accepts safe typed fields', () => {
     locale: 'en',
     harnessRestartMaxAttempts: 4,
     githubToken: 'token',
-    projectEnabled: true,
     remoteWorkspaceEnabled: false,
     dshImEnabled: false,
     acpAgentsEnabled: true,
@@ -173,7 +167,6 @@ test('renderer config patch only accepts safe typed fields', () => {
     { baseUrl: 'https://attacker.invalid' },
     { closeToTray: 'yes' },
     { dshbotEnabled: true },
-    { projectEnabled: 'yes' },
     { remoteWorkspaceEnabled: 'yes' },
     { dshImEnabled: 'yes' },
     { acpAgentsEnabled: 'yes' },
@@ -479,11 +472,11 @@ test('launcher defaults auto-start desktop, ask on update, and quit after a succ
 test('normalizeDisabledPlugins strips desktop built-in dsh-im, usage-panel, and remote aliases', () => {
   const before = loadConfig();
   saveConfig({
-    disabledPlugins: ['@xmanrui/dsh-im', 'dsh-im', 'dsh-usage-panel', 'dsh-remote', 'dsh-project', 'user-pack'],
+    disabledPlugins: ['@xmanrui/dsh-im', 'dsh-im', 'dsh-usage-panel', 'dsh-remote', 'user-pack'],
   });
   try {
     const loaded = loadConfig();
-    assert.deepEqual(loaded.disabledPlugins, ['dsh-project', 'user-pack']);
+    assert.deepEqual(loaded.disabledPlugins, ['user-pack']);
   } finally {
     saveConfig({ disabledPlugins: before.disabledPlugins });
   }

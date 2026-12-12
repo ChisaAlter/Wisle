@@ -88,14 +88,6 @@ const TOOLS = Object.freeze({
   whale_todo_start: { level: 'harness-governed', confirm: false, reason: '在独立隔离会话启动任务卡；其审批通过 Harness 委托审批直通主对话。' },
   whale_todo_stop: { level: 'local', confirm: false, reason: '停止正在执行的任务卡并排空 jobs，历史保留。' },
   whale_todo_continue: { level: 'harness-governed', confirm: false, reason: '在原任务会话续接追问修订；仍受 Harness 沙箱与委托审批管理。' },
-  whale_list_projects: { level: 'read', confirm: false, reason: '只读桌面已绑定 Project 摘要列表。' },
-  whale_inspect_project: { level: 'read', confirm: false, reason: '只读单个 Project 的状态与最近交付。' },
-  whale_handoff_to_project: {
-    level: 'code', confirm: true, reason: '经桌面显式确认后将任务移交给目录绑定型 Project 协调员执行。',
-    actions: {
-      handoff: { level: 'code', reason: '向目标 Project 协调会话投递用户授权需求并在其绑定目录内推进。' },
-    },
-  },
   whale_task_start: { level: 'local', confirm: false, reason: '接纳资料整理任务；worker 无 shell/fs/网络工具。' },
   whale_task_list: { level: 'read', confirm: false, reason: '读后台任务列表。' },
   whale_task_status: { level: 'read', confirm: false, reason: '读单个后台任务结果。' },
@@ -111,7 +103,7 @@ const TOOLS = Object.freeze({
   whale_marketplace: { level: 'read', confirm: false, reason: '读插件目录。' },
   whale_desktop_config: {
     level: 'local', confirm: 'keys',
-    keys: ['githubToken', 'remoteWorkspaceEnabled', 'dshImEnabled', 'acpAgentsEnabled', 'backgroundDesktopEnabled', 'openAtLogin', 'autoStartDesktop', 'openDevTools', 'downloadRoute', 'projectEnabled', 'whaleAssistantEnabled'],
+    keys: ['githubToken', 'remoteWorkspaceEnabled', 'dshImEnabled', 'acpAgentsEnabled', 'backgroundDesktopEnabled', 'openAtLogin', 'autoStartDesktop', 'openDevTools', 'downloadRoute', 'whaleAssistantEnabled'],
     reason: '普通外观/策略键本地可逆；列出的键写凭据、改变对外暴露边界或切换内置能力。',
     actions: {
       patch: { level: 'external', reason: '写敏感键（对外暴露边界、内置能力或启动项）；"始终允许"按实际写入的键集合记忆。' },
@@ -161,17 +153,6 @@ const TOOLS = Object.freeze({
   },
   pad_submit_data: { level: 'local', confirm: false, reason: '面板刷新代理提交数据。' },
   pad_report_failure: { level: 'local', confirm: false, reason: '面板刷新代理上报失败原因。' },
-
-  // ---------- dsh-project ----------
-  projects_list: { level: 'read', confirm: false, reason: '只读列出本机 Project 列表与状态摘要。' },
-  projects_get: { level: 'read', confirm: false, reason: '只读查看单个 Project 详情、任务列表与记忆索引。' },
-  projects_create: { level: 'local', confirm: false, reason: '在本机 Project 目录中创建新项目记录。' },
-  projects_update: { level: 'local', confirm: false, reason: '更新项目指令、并发、模型、审批模式、暂停或归档状态。' },
-  projects_add_task: { level: 'local', confirm: false, reason: '在项目内登记新任务及依赖，不直接执行外部命令。' },
-  projects_update_task: { level: 'local', confirm: false, reason: '更新任务描述、备注、依赖、路由或验收状态。' },
-  projects_memory: { level: 'local', confirm: false, reason: '读写或整理项目专属共享记忆目录内的主题文件。' },
-  projects_artifacts: { level: 'local', confirm: false, reason: '列出项目资料库产物或为当前任务登记交付物路径。' },
-  projects_dispatch: { level: 'harness-governed', confirm: false, reason: '派发或续跑 Project 子任务；子会话的 shell/fs 由 Harness 沙箱与审批管理。' },
 
   // ---------- dsh-deepseek-tools ----------
   deepseek_tts: {
@@ -291,7 +272,6 @@ const ENDPOINTS = Object.freeze({
   'POST /desktop/config': { level: 'local', confirm: false, reason: '应用 renderer 白名单配置补丁；敏感键在上游工具确认。' },
   'GET /desktop/pet-settings': { level: 'read', confirm: false, reason: '读桌宠设置。' },
   'POST /desktop/pet-settings': { level: 'local', confirm: false, reason: '写桌宠外观/行为白名单字段。' },
-  'POST /desktop/project': { level: 'local', confirm: false, reason: 'Project 环境桥（含 revert/cleanup），由 Project 服务自身授权模型驱动，非模型直连。' },
   'POST /desktop/html-preview': { level: 'local', confirm: false, reason: '本地渲染 HTML 预览截图。' },
   'POST /desktop/cloud-credentials': { level: 'read', confirm: false, reason: '模式 A 宿主按需向主进程解析云端同步凭据引用与短期访问令牌（严禁返回刷新令牌）。' },
   'POST /desktop/cloud-status': { level: 'read', confirm: false, reason: '查询桌面端 Wisle Cloud 当前登录状态、空间与设备标识。' },
@@ -382,6 +362,60 @@ const BOT_TOOLS = Object.freeze({
       adopt: { level: 'local', reason: '登记已有本地普通会话为船员映射。' },
       release: { level: 'local', reason: '解除普通会话的船员映射，保留原会话数据。' },
     },
+  },
+  bot_git_inspect: {
+    level: 'read',
+    confirm: false,
+    reason: '通过固定只读 argv 白名单探测本地 Git 仓库状态、日志、差异、提交与分支，禁止写参数与配置注入。',
+    actions: {
+      inspect: { level: 'read', reason: '只读探测本地 Git 仓库状态、日志、差异、提交与分支。' },
+    },
+  },
+  bot_gh_inspect: {
+    level: 'read',
+    confirm: false,
+    reason: '通过固定只读 argv 白名单查询 GitHub PR 与 Issue 状态及检查结果，禁止写操作。',
+    actions: {
+      inspect: { level: 'read', reason: '只读查询 GitHub PR 与 Issue 元数据及检查结果。' },
+    },
+  },
+  bot_file_write: {
+    level: 'local',
+    confirm: false,
+    reason: '经句柄绑定硬写围栏原子写入 <botHome> 可写文件、非 Git 白名单目录或一次性导出目录，保护托管文件与 SOUL.md Never 段。',
+    actions: {
+      write: { level: 'local', reason: '经句柄绑定硬写围栏原子写入允许目录内的单个文件。' },
+    },
+  },
+  bot_file_edit: {
+    level: 'local',
+    confirm: false,
+    reason: '经句柄绑定硬写围栏基于已验句柄原子编辑 <botHome> 可写文件或非 Git 白名单目录文件，防 TOCTOU 并保护 SOUL.md Never 段。',
+    actions: {
+      edit: { level: 'local', reason: '经句柄绑定硬写围栏原子编辑允许目录内的单个文件。' },
+    },
+  },
+  bot_machine_list: {
+    level: 'read',
+    confirm: false,
+    reason: '按宿主可信上下文先按授权范围过滤再计数，仅经显式公开白名单投影可用本机/云端/配对设备/SSH 执行节点。',
+    actions: {
+      list: { level: 'read', reason: '只读列出当前授权范围内可见的执行节点元数据。' },
+    },
+  },
+  bot_workspace_move: {
+    level: 'local',
+    confirm: true,
+    reason: '经主进程两阶段 staging 与 authEpoch CAS 栅栏跨机迁移工作区，执行前需桌面确认。',
+    actions: {
+      move: { level: 'local', reason: '跨机迁移工作区并在校验清单与认证 Epoch CAS 通过后提交。' },
+    },
+  },
+  // Built-in Harness core silent turn-conclusion control tool (registered in vendor/deepseek-harness/packages/core/tools).
+  end_turn: {
+    level: 'read',
+    confirm: false,
+    reason: '内建静默结束当前回合控制工具，无外部或本地文件副作用。',
   },
 });
 

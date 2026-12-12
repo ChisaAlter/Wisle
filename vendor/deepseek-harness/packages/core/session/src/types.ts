@@ -214,7 +214,13 @@ export type TurnEndCancelCause = AgentCancelCause | { readonly kind: 'legacy' }
  * Why a turn ended. Merge-extensible sum type.
  */
 export interface TurnEndReasonMap {
-  completed: { kind: 'completed' }
+  completed: {
+    kind: 'completed'
+    /** Optional presentation hint propagated from a concluding tool (e.g. `'silent'` from `end_turn`). */
+    presentation?: 'silent'
+    /** Optional concise reason propagated from a concluding tool. */
+    reason?: string
+  }
   /** A cancellation request interrupted the live turn. */
   aborted: { kind: 'aborted'; reason: TurnEndCancelCause }
 
@@ -228,6 +234,18 @@ export interface TurnEndReasonMap {
   error: { kind: 'error'; error: LlmFailure }
   /** At least one step reached its output-token ceiling, even if a plugin continued the turn. */
   'max-tokens': { kind: 'max-tokens' }
+  /**
+   * The turn-stopping convergence gate exhausted its hard intercept budget,
+   * stalled without monotonic progress, or exceeded its wall-clock deadline
+   * and released the turn without fulfilling all frozen obligations.
+   */
+  incomplete: {
+    kind: 'incomplete'
+    /** Concise reason explaining why the convergence gate released the turn. */
+    reason?: string
+    /** Unresolved obligation IDs frozen by the convergence gate. */
+    obligationIds?: string[]
+  }
   /**
    * A crash-orphaned turn was closed after the fact: agent-loop resume appends
    * this closer for a stored log whose last turn never ended, and session-query

@@ -295,30 +295,26 @@ test('Lifecycle, template provisioning, SOUL optimistic lock, avatar, memory, ti
     const rd = await call('bots.avatar.read', { botId: bot1.id });
     assert.match(rd.dataUrl, /^data:image\/png;base64,/);
 
-    // 4. Memory CRUD + Tidy-up + Undo
+    // 4. Memory CRUD on NOTES.md (legacy bots.tidyUp.* and bots.memory.history physically removed)
     for (const label of ['Fact one', 'Fact two', 'Fact three', 'Fact four', 'Fact five']) {
       await call('bots.memory.add', { botId: bot1.id, text: label, date: '2026-11-01' });
     }
     const memList = await call('bots.memory.list', { botId: bot1.id });
     assert.equal(memList.facts.length, 5);
-    const tidy = await call('bots.tidyUp.now', { botId: bot1.id });
-    assert.equal(tidy.ok, true);
-    assert.equal(tidyCalls, 1);
-    assert.deepEqual(tidy.topicsWritten, ['ops']);
-    const tidyStatus = await call('bots.tidyUp.get', { botId: bot1.id });
-    assert.equal(tidyStatus.lastStatus, 'ok');
-    const undone = await call('bots.tidyUp.undo', { botId: bot1.id });
-    assert.equal(undone.ok, true);
+    await assert.rejects(() => call('bots.tidyUp.now', { botId: bot1.id }), (e) => e.code === 'unknown_method');
+    await assert.rejects(() => call('bots.tidyUp.get', { botId: bot1.id }), (e) => e.code === 'unknown_method');
+    await assert.rejects(() => call('bots.tidyUp.undo', { botId: bot1.id }), (e) => e.code === 'unknown_method');
+    await assert.rejects(() => call('bots.memory.history', { botId: bot1.id }), (e) => e.code === 'unknown_method');
 
-    // 5. Work Items owner RPC flow
-    const addedItem = await call('bots.items.add', {
+    // 5. Work Items owner RPC flow (bot creates via Bot adapter; owner answers -> planned)
+    const addedItem = runtime.itemsStore.createBotItemAdapter({ botId: bot1.id, chatId: tplRes.sessionId }).apply({
+      type: 'create',
       ownerBotId: bot1.id,
       chatId: tplRes.sessionId,
       source: { kind: 'home', title: null },
       title: 'Approve hotfix',
       status: 'needs_you',
       comment: 'Ship now?',
-      actor: { kind: 'bot', botId: bot1.id, chatId: tplRes.sessionId },
     });
     const ownerList = await call('bots.items.owner.list', { botId: bot1.id });
     assert.equal(ownerList.items.length, 1);
@@ -327,7 +323,7 @@ test('Lifecycle, template provisioning, SOUL optimistic lock, avatar, memory, ti
       text: 'Yes ship it',
       requestId: 'req-owner-1',
     });
-    assert.equal(ownerAns.item.status, 'working');
+    assert.equal(ownerAns.item.status, 'planned');
 
     // 6. Look Around + Up Next
     const sweep = await call('bots.lookAround.lookNow', { botId: bot1.id });
@@ -430,27 +426,24 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
     const sid = created.sessionId;
     await runtime.botsService.memoryAdd(bot.id, { text: 'Owner hates long walls of text', date: '2026-11-01' });
 
-    // 1. Prompt assembly includes WhaleIsle identity, SOUL.md, and fenced MEMORY.md
+    // 1. Prompt assembly includes Wisle identity and SOUL.md (Capy five-way: NOTES.md is on-demand, not dumped into static prefix)
     assert.match(bot.avatar, /^mascot:W[1-8]$/);
     const assembleCtx = { agent: { id: sid, session: { id: sid, header: { cwd: bot.homePath } } } };
     const renderedPrompts = mock.ctx.systemPrompt.sections.map((s) => s.text(assembleCtx)).join('\n');
     assert.match(renderedPrompts, /You are 鲸鱼娘/);
     assert.match(renderedPrompts, /Wisle/);
     assert.equal(renderedPrompts.includes('Orca'), false);
-    assert.match(renderedPrompts, /Owner hates long walls of text/);
+    assert.match(fs.readFileSync(path.join(bot.homePath, 'NOTES.md'), 'utf8'), /Owner hates long walls of text/);
 
-    // 2. Turn-end hook restores unauthorized deletion and clears firstRun after real owner turn
+    // 2. Turn-end hook clears firstRun after real owner turn
     mock.ctx.emit('session/event', { id: sid }, { type: 'turn/start', data: {} });
     mock.ctx.emit('session/event', { id: sid }, { type: 'user/message', data: { content: [{ type: 'text', text: 'Hi there' }] } });
-    // Agent deletes fact directly on disk without calling `bot_memory_forget`
-    fs.writeFileSync(path.join(bot.homePath, 'MEMORY.md'), '# Memory\n\n', 'utf8');
     mock.ctx.emit('session/event', { id: sid }, { type: 'assistant/message', data: { content: [{ type: 'text', text: 'Hello!' }] } });
     mock.ctx.emit('session/event', { id: sid }, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
-    assert.match(fs.readFileSync(path.join(bot.homePath, 'MEMORY.md'), 'utf8'), /Owner hates long walls of text/);
     assert.equal(runtime.botsStore.getBot(bot.id).firstRun, false);
 
-    // 3. All 25 native tools registered; cross-boundary tools fail closed on decline,
-    // while Harness-governed/local bot tools run directly without desktop confirm popups.
+    // 3. All 28 native tools registered (bot_memory_forget removed; bot_git_inspect, bot_gh_inspect, bot_file_write & bot_file_edit added);
+    // cross-boundary tools fail closed on decline, while Harness-governed/local bot tools run directly.
     const confirmCalls = [];
     let allowConfirm = false;
     const defs = buildBotToolDefinitions(() => runtime, {
@@ -459,8 +452,15 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
         return allowConfirm ? { ok: true } : { ok: false };
       },
     });
-    assert.equal(defs.length, 25);
+    assert.equal(defs.length, 30);
     const byName = new Map(defs.map((d) => [d.name, d]));
+    assert.equal(byName.has('bot_memory_forget'), false);
+    assert.equal(byName.has('bot_git_inspect'), true);
+    assert.equal(byName.has('bot_gh_inspect'), true);
+    assert.equal(byName.has('bot_file_write'), true);
+    assert.equal(byName.has('bot_file_edit'), true);
+    assert.equal(byName.has('bot_machine_list'), true);
+    assert.equal(byName.has('bot_workspace_move'), true);
     const execCtx = { agent: { id: sid, session: { id: sid } } };
     const nonOwnerImCtx = {
       agent: {
@@ -481,10 +481,18 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
     assert.equal(confirmCalls.length, 0);
 
     // Cross-boundary & worker tools require desktop confirm and fail closed when declined
+    const workDir = path.join(root, 'work-dir');
+    fs.mkdirSync(workDir, { recursive: true });
+    // Default new-worktree mode on a non-Git directory refuses before confirmation (never silently falls back)
+    const nonGitRefused = await byName.get('bot_work_start').execute({ cwd: workDir, prompt: 'Run tests' }, execCtx);
+    assert.equal(nonGitRefused.ok, false);
+    assert.match(nonGitRefused.detail, /非 Git 目录/);
+    assert.equal(confirmCalls.length, 0);
+
     const desktopGuardedCalls = [
       ['bot_tools_manage', { action: 'add', server: { name: 'mcp1', url: 'https://example.com' } }, 'add', 'code'],
       ['bot_reply', { text: 'External reply' }, 'reply', 'external'],
-      ['bot_work_start', { cwd: root, prompt: 'Run tests' }, 'start', 'code'],
+      ['bot_work_start', { cwd: workDir, prompt: 'Run tests', useWorktree: false }, 'start', 'code'],
     ];
     for (const [name, args, expAction, expEffect] of desktopGuardedCalls) {
       const res = await byName.get(name).execute(args, execCtx);
@@ -503,7 +511,7 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
       ['bot_new_chat', { title: 'Side topic' }],
     ];
     const confirmCountBefore = confirmCalls.length;
-    for (const [name, args] of [...harnessGovernedCalls, ['bot_work_start', { cwd: root, prompt: 'Run tests' }], ['bot_tools_manage', { action: 'list' }]]) {
+    for (const [name, args] of [...harnessGovernedCalls, ['bot_work_start', { cwd: workDir, prompt: 'Run tests', useWorktree: false }], ['bot_tools_manage', { action: 'list' }]]) {
       const blockedRes = await byName.get(name).execute(args, nonOwnerImCtx);
       assert.equal(blockedRes.ok, false, `${name} must refuse non-owner IM turns`);
       assert.match(blockedRes.detail, /非主人 IM/);
@@ -522,7 +530,7 @@ test('Prompt hooks, tamper restore, all 25 native tools, Harness-governed auto-r
 
     // When desktop confirm approves, cross-boundary & worker tools execute cleanly
     allowConfirm = true;
-    const workOk = await byName.get('bot_work_start').execute({ cwd: root, prompt: 'Run tests' }, execCtx);
+    const workOk = await byName.get('bot_work_start').execute({ cwd: workDir, prompt: 'Run tests', useWorktree: false }, execCtx);
     assert.equal(workOk.ok, true);
     assert.equal(runtime.workStore.listWork({ botId: bot.id }).length, 1);
     const replyOk = await byName.get('bot_reply').execute({ text: 'External reply' }, execCtx);
@@ -727,7 +735,7 @@ test('Wave 3 E2E: signed webhooks, prompt inspect/diff, budget fuse, crew, decis
       mock.ctx.emit('session/event', { id: b1.chatSessionId }, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
     }
     const inspected = await call('bots.prompt.inspect', { botId: b1.id });
-    assert.ok(inspected.snapshots.length >= 2 && inspected.systemPrompt.includes('Beta rule'));
+    assert.ok(inspected.snapshots.length >= 2 && inspected.systemPrompt.includes(b1.name));
     const diffed = await call('bots.prompt.diff', { botId: b1.id, fromIdx: 0, toIdx: 1 });
     assert.equal(diffed.changed, true);
     assert.ok(diffed.addedTools.includes('bot_memory_search'));
@@ -860,6 +868,7 @@ test('Wave 2 wiring: owedMail delivery & restart recovery, snooze no-mail, item-
       enableSchedulers: false,
       getController: () => activeController?.controller ?? null,
     });
+    onClose(() => runtime1.close());
     const call1 = (method, params) => runtime1.http.invokeRpc(method, params);
 
     const created = await call1('bots.create', { name: 'MailBot', skipKickoff: true });
@@ -867,15 +876,15 @@ test('Wave 2 wiring: owedMail delivery & restart recovery, snooze no-mail, item-
     const homeSid = created.sessionId;
     const side = await call1('bots.session.start', { botId: bot.id, title: 'Feature Thread' });
 
-    // 1. Add needs_you item on side chat, snooze must NOT queue or send owed mail
-    const added = await call1('bots.items.add', {
+    // 1. Bot creates needs_you item on side chat, snooze must NOT queue or send owed mail
+    const added = runtime1.itemsStore.createBotItemAdapter({ botId: bot.id, chatId: side.sessionId }).apply({
+      type: 'create',
       ownerBotId: bot.id,
       chatId: side.sessionId,
       source: { kind: 'chat', title: 'Feature Thread' },
       title: 'Deploy v2',
       status: 'needs_you',
       comment: 'Ready to deploy?',
-      actor: { kind: 'bot', botId: bot.id, chatId: side.sessionId },
     });
     const promptCountBeforeSnooze = activeController.prompted.length;
     await call1('bots.items.owner.snooze', {
@@ -902,7 +911,7 @@ test('Wave 2 wiring: owedMail delivery & restart recovery, snooze no-mail, item-
     assert.ok(mailPrompt, 'owed mail should route to askedInConversation');
     assert.equal(runtime1.itemsStore.owedMail().length, 0);
 
-    // 3. Owner answer with questionEventId resolves needs_you -> working
+    // 3. Owner answer with questionEventId resolves needs_you -> planned
     const qEventId = commentRes.item.questionEventId;
     const ansRes = await call1('bots.items.owner.comment', {
       uid: added.item.uid,
@@ -910,7 +919,7 @@ test('Wave 2 wiring: owedMail delivery & restart recovery, snooze no-mail, item-
       questionEventId: qEventId,
       requestId: 'req-mail-2',
     });
-    assert.equal(ansRes.item.status, 'working');
+    assert.equal(ansRes.item.status, 'planned');
     await runtime1.sessionRuntime.sendOwedMail();
     assert.equal(runtime1.itemsStore.owedMail().length, 0);
 
@@ -933,14 +942,14 @@ test('Wave 2 wiring: owedMail delivery & restart recovery, snooze no-mail, item-
     assert.match(journalText, /PR org\/repo#99/);
     assert.match(journalText, /Deploy v2/);
 
-    // 5. Simulate controller offline -> owner status queues owedMail -> restart recovers mail & backfills deleted journal
-    const item2 = await call1('bots.items.add', {
+    // 5. Simulate controller offline -> owner status queues owedMail -> restart recovers mail & drains pending journal outbox
+    const item2 = runtime1.itemsStore.createBotItemAdapter({ botId: bot.id, chatId: homeSid }).apply({
+      type: 'create',
       ownerBotId: bot.id,
       chatId: homeSid,
       source: { kind: 'home', title: null },
       title: 'Restart Recovery Item',
       status: 'planned',
-      actor: { kind: 'bot', botId: bot.id, chatId: homeSid },
     });
     activeController = null; // Controller temporarily unavailable
     const refusalProbe = await runtime1.sessionRuntime.runSingleTurn(homeSid, 'ping');
@@ -957,8 +966,9 @@ test('Wave 2 wiring: owedMail delivery & restart recovery, snooze no-mail, item-
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(runtime1.itemsStore.owedMail().length, 1, 'owed mail remains queued when controller is offline');
 
-    // Remove journal to verify startup 24h backfill restores it
+    // Simulate crash between DB terminal commit and journal projection by removing file & resetting projected_at = NULL
     fs.unlinkSync(journalPath);
+    runtime1.db.prepare('UPDATE bot_journal_outbox SET projected_at = NULL WHERE item_uid = ?').run(added.item.uid);
     assert.equal(fs.existsSync(journalPath), false);
     runtime1.close();
 
@@ -1380,15 +1390,16 @@ test('Wave 3 RPC contracts: owner.snooze single/uids/items, work.stop sessionId/
     const botId = created.bot.id;
 
     // 1. bots.items.owner.snooze supports single { uid }, { uids }, and { items } without emitting owedMail
-    const addItem = async (title) => (await call('bots.items.add', {
+    const botAdapter = runtime.itemsStore.createBotItemAdapter({ botId, chatId: created.sessionId });
+    const addItem = async (title) => botAdapter.apply({
+      type: 'create',
       ownerBotId: botId,
       chatId: created.sessionId,
       source: { kind: 'home', title: null },
       title,
       status: 'needs_you',
       comment: 'Waiting for owner',
-      actor: { kind: 'bot', botId, chatId: created.sessionId },
-    })).item;
+    }).item;
 
     const itemSingle = await addItem('Snooze via single uid');
     const itemUids = await addItem('Snooze via uids array');
@@ -1600,10 +1611,10 @@ test('Audit regressions: P0-2 internal source.kind + call-origin, P0-3 cwd/verif
     // [P0-3] cwd sensitive boundary + verifyCmd injection guard
     const homeBlocked = await byName.get('bot_work_start').execute({ cwd: os.homedir(), prompt: 'x' }, execA);
     assert.equal(homeBlocked.ok, false);
-    assert.match(homeBlocked.detail, /broad base directory|sensitive/i);
+    assert.match(homeBlocked.detail, /broad base directory|sensitive|home directory|temp root|ancestor/i);
     const metaBlocked = await byName.get('bot_work_start').execute({ cwd: path.join(dshHome, 'data', 'bots', '_meta'), prompt: 'x' }, execA);
     assert.equal(metaBlocked.ok, false);
-    assert.match(metaBlocked.detail, /metadata directory/i);
+    assert.match(metaBlocked.detail, /metadata directory|forbidden root/i);
 
     for (const badCmd of ['node -e 1 && echo pwned', 'echo a | cat', 'bash -c "echo hi"', 'node $(whoami)']) {
       const badVerify = await byName.get('bot_work_start').execute({ cwd: workDir, prompt: 'x', verifyCmd: badCmd }, execA);
@@ -1962,15 +1973,15 @@ test('Bot mail pipeline regressions: internal notice channel, coalescing, inbox 
     const homeSid = created.sessionId;
     const agent = getOrSeedAgent(homeSid);
 
-    // 1. Add needs_you item + quick-answer via RPC `answers` alias -> switches to working; duplicate click is idempotent
-    const added = await call('bots.items.add', {
+    // 1. Add needs_you item + quick-answer via RPC `answers` alias -> switches to planned; duplicate click is idempotent
+    const added = rt.itemsStore.createBotItemAdapter({ botId, chatId: homeSid }).apply({
+      type: 'create',
       ownerBotId: botId,
       chatId: homeSid,
       source: { kind: 'home', title: null },
       title: 'Refactor mail queue',
       status: 'needs_you',
       comment: 'Proceed with notice channel?',
-      actor: { kind: 'bot', botId, chatId: homeSid },
     });
     const qEvId = added.item.questionEventId;
     const firstQuick = await call('bots.items.owner.comment', {
@@ -1979,7 +1990,7 @@ test('Bot mail pipeline regressions: internal notice channel, coalescing, inbox 
       answers: qEvId,
       requestId: 'rpc-quick-1',
     });
-    assert.equal(firstQuick.item.status, 'working');
+    assert.equal(firstQuick.item.status, 'planned');
     const dupQuick = await call('bots.items.owner.comment', {
       uid: added.item.uid,
       text: 'Yes, proceed',
@@ -2502,34 +2513,20 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
 
   await withTempDir('p01-p07-p11-p14', async ({ root, onClose }) => {
     const mock = createMockHarness();
+    const dshHome = path.join(root, 'dsh-home');
     const projDir = path.join(root, 'proj-alpha');
+    fs.mkdirSync(dshHome, { recursive: true });
     fs.mkdirSync(projDir, { recursive: true });
+    const canonicalProjDir = fs.realpathSync.native(projDir);
+    // Legacy read-only `$DSH_HOME/projects/<id>/project.json` metadata (survives dsh-project retirement)
+    const legacyProjMetaDir = path.join(dshHome, 'projects', 'proj-1');
+    fs.mkdirSync(legacyProjMetaDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(legacyProjMetaDir, 'project.json'),
+      JSON.stringify({ id: 'proj-1', name: 'Billing Core', workspace: projDir, goal: 'Zero-downtime settlement' }),
+      'utf8',
+    );
 
-    const projectMemoryEntries = [
-      {
-        topic: 'billing-wal',
-        snippet: 'Decided: Use SQLite WAL for billing queue',
-        score: 12.5,
-        updatedAt: '2026-12-01T00:00:00.000Z',
-        description: 'Billing queue storage mode',
-      },
-    ];
-    const mockProjects = {
-      inspectBridgeProject: ({ projectId }) => (
-        projectId === 'proj-1'
-          ? { available: true, found: true, project: { id: 'proj-1', name: 'Billing Core', workspace: projDir, goal: 'Zero-downtime settlement' } }
-          : { available: true, found: false, project: null }
-      ),
-      listProjects: async () => [{ id: 'proj-1', name: 'Billing Core', workspace: projDir, goal: 'Zero-downtime settlement' }],
-      searchMemory: (projectId, query, { limit = 5 } = {}) => {
-        if (projectId !== 'proj-1') return [];
-        const q = String(query ?? '').trim().toLowerCase();
-        const hits = q
-          ? projectMemoryEntries.filter((e) => `${e.topic} ${e.snippet} ${e.description}`.toLowerCase().includes(q))
-          : projectMemoryEntries;
-        return hits.slice(0, limit);
-      },
-    };
     const mockWsReg = {
       list: () => [
         { id: 'bot-ws:ignored', name: 'Bot Internal', path: path.join(root, 'bot-internal') },
@@ -2542,18 +2539,17 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
       set: () => {},
       setPreset: () => {},
     };
-    let projectsEnabled = true;
+    let wsRegEnabled = true;
     const origGet = mock.ctx.get.bind(mock.ctx);
     mock.ctx.get = (key) => {
-      if (key === 'projects') return projectsEnabled ? mockProjects : undefined;
-      if (key === 'workspaceRegistry') return mockWsReg;
+      if (key === 'workspaceRegistry') return wsRegEnabled ? mockWsReg : undefined;
       if (key === 'permissionPresets') return mockPermPresets;
       return origGet(key);
     };
 
     const runtime = createBotsRuntime({
       ctx: mock.ctx,
-      dshHome: root,
+      dshHome,
       enableSchedulers: false,
       getController: () => mock.controller,
     });
@@ -2561,17 +2557,15 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
     await runtime.recoveryPromise;
     const call = (method, params = {}) => runtime.http.invokeRpc(method, params);
 
-    // 2. P1-1 bots.projects.list with projects plugin and graceful fallback without it
-    const withProj = await call('bots.projects.list');
-    assert.equal(withProj.projects.length, 2);
-    assert.deepEqual(withProj.projects[0], { id: 'proj-1', title: 'Billing Core', path: projDir, kind: 'project' });
-    assert.deepEqual(withProj.projects[1], { id: 'ws-local-1', title: 'Local Repo', path: projDir, kind: 'workspace' });
+    // 2. P1-1 bots.projects.list lists Harness workspaceRegistry entries (filtering bot-ws:*) and degrades cleanly without registry
+    const withWs = await call('bots.projects.list');
+    assert.equal(withWs.projects.length, 1);
+    assert.deepEqual(withWs.projects[0], { id: 'ws-local-1', title: 'Local Repo', path: canonicalProjDir, kind: 'workspace' });
 
-    projectsEnabled = false;
-    const fallbackProj = await call('bots.projects.list');
-    assert.equal(fallbackProj.projects.length, 1);
-    assert.equal(fallbackProj.projects[0].kind, 'workspace');
-    projectsEnabled = true;
+    wsRegEnabled = false;
+    const withoutWs = await call('bots.projects.list');
+    assert.equal(withoutWs.projects.length, 0);
+    wsRegEnabled = true;
 
     // 3. P1-1 projectId + P1-4 muted create/update persistence
     const created = await call('bots.create', {
@@ -2588,7 +2582,7 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
     const activeForPet = await call('bots.update', { botId: created.bot.id, muted: false });
     assert.equal(maybeNotifyPetOutbox(runtime, activeForPet, 'NO_REPLY', 'completed'), false);
     assert.equal(maybeNotifyPetOutbox(runtime, activeForPet, 'Billing build passed\nNO_REPLY', 'completed'), true);
-    const outboxLines = fs.readFileSync(whaleOutboxFile(root), 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
+    const outboxLines = fs.readFileSync(whaleOutboxFile(dshHome), 'utf8').trim().split(/\r?\n/).filter(Boolean).map((l) => JSON.parse(l));
     assert.equal(outboxLines.length, 1);
     assert.match(outboxLines[0].text, /Billing build passed/);
     assert.doesNotMatch(outboxLines[0].text, /NO_REPLY/);
@@ -2613,14 +2607,17 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
     assert.equal(unmuted.muted, false);
     assert.equal(unmuted.projectId, 'proj-1');
 
-    // 6. P1-1 prompt injection + unified ProjectService.searchMemory bridge (project memory isolated from static memoryPrompt)
+    // 6. P1-1 prompt injection + local SQLite FTS5 workspace memory search (isolated from static memoryPrompt)
+    runtime.memoryService.indexProjectMemory({
+      projectId: 'proj-1',
+      content: '- [2026-12-01] Decided: Use SQLite WAL for billing queue',
+    });
     const inspected = inspectPrompt(runtime, created.bot.id);
-    assert.match(inspected.live.identityPrompt, /## Bound Project/);
+    assert.match(inspected.live.identityPrompt, /## Bound Workspace/);
     assert.match(inspected.live.identityPrompt, /Billing Core/);
     assert.match(inspected.live.identityPrompt, /Zero-downtime settlement/);
-    assert.doesNotMatch(inspected.live.memoryPrompt, /## Project Memory/);
-    assert.match(inspected.live.projectMemoryPrompt, /## Project Memory/);
-    assert.match(inspected.live.projectMemoryPrompt, /SQLite WAL/);
+    assert.doesNotMatch(inspected.live.memoryPrompt, /## Workspace Memory/);
+    assert.equal(inspected.live.projectMemoryPrompt, '');
 
     const memSearch = await call('bots.memory.search', {
       botId: created.bot.id,
@@ -2629,6 +2626,7 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
     });
     assert.equal(memSearch.results.length, 1);
     assert.equal(memSearch.results[0].scopeId, 'proj-1');
+    assert.match(memSearch.results[0].body, /SQLite WAL/);
 
     // Unbinding projectId clears it cleanly
     const unbound = await call('bots.update', { botId: created.bot.id, projectId: null });

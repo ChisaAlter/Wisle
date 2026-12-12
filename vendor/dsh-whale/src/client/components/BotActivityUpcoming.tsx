@@ -1,13 +1,12 @@
 // Right-panel Activity tab lower sections:
 // 3. Upcoming (Automations sorted failed -> running -> soonest -> paused, capped at 5 with fold
 //    keeping failed/broken rows visible even when collapsed; '+' opens Home Chat with prefill draft;
-//    Look Around, Tidy Up, one-shot Waits + Cancel)
+//    Look Around, one-shot Waits + Cancel)
 // 4. Up Next (Look Around suggestion cards with bots.upNext.seen/unseen unread dots,
 //    clickable external links, Start/Dismiss + Look Now)
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { botLookAround, nextLookAroundAt } from '../../shared/bot-look-around.js';
-import { TIDY_UP_HOURS, botTidyUp } from '../../shared/bot-tidy-up.js';
 import { botsStore, useBotsLocale } from '../store/bots-store';
 import { RPC_METHODS, callBotRpc, type BotRecord } from '../store/rpc';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
@@ -207,23 +206,6 @@ function isSuggestionUnread(sug: SuggestionRow, fallbackSeenAt?: number | null):
   return false;
 }
 
-function computeNextTidyUpAt(cfg: { on: boolean; every: 'night' | 'week' }, now: number): number | null {
-  if (!cfg.on) {
-    return null;
-  }
-  const d = new Date(now);
-  d.setHours(TIDY_UP_HOURS.from, 0, 0, 0);
-  if (d.getTime() <= now) {
-    d.setDate(d.getDate() + 1);
-  }
-  if (cfg.every === 'week') {
-    while (d.getDay() !== 0) {
-      d.setDate(d.getDate() + 1);
-    }
-  }
-  return d.getTime();
-}
-
 function formatFutureTime(ts: number | null | undefined, locale: string): string {
   if (!ts || !Number.isFinite(ts)) {
     return '—';
@@ -307,9 +289,7 @@ export function BotActivityUpcoming({
   const hiddenAutoCount = Math.max(0, scheduledAutos.length - visibleAutos.length);
   const oneShotWaits = automations.filter((a) => Boolean(a.once) && a.enabled);
   const lookCfg = botLookAround(bot);
-  const tidyCfg = botTidyUp(bot);
   const nextLookTs = bot.paused ? null : nextLookAroundAt(lookCfg, now);
-  const nextTidyTs = bot.paused ? null : computeNextTidyUpAt(tidyCfg as { on: boolean; every: 'night' | 'week' }, now);
 
   // Sync unread markers from server and automatically mark seen when viewing Up Next.
   const unreadSuggestions = useMemo(
@@ -780,12 +760,6 @@ export function BotActivityUpcoming({
                 <span style={{ fontWeight: 500 }}>{tr('settings.bots.lookAround.title', 'Look around')}</span>
                 <span className="dsh-bots-muted">
                   {lookCfg.on ? formatFutureTime(nextLookTs, locale) : (zh ? '已关闭' : 'Off')}
-                </span>
-              </div>
-              <div className="dsh-bots-row">
-                <span style={{ fontWeight: 500 }}>{tr('settings.bots.tidyUp.title', 'Tidy up')}</span>
-                <span className="dsh-bots-muted">
-                  {tidyCfg.on ? formatFutureTime(nextTidyTs, locale) : (zh ? '已关闭' : 'Off')}
                 </span>
               </div>
             </div>

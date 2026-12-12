@@ -57,6 +57,9 @@ import type {
 } from './control-types.ts'
 import type {
   ContinuationAdmission,
+  SubagentBriefAdmissionResult,
+  SubagentBriefEnvelope,
+  SubagentBriefSlotState,
   SubagentCapabilities,
   SubagentCapacity,
   SubagentActivation,
@@ -96,6 +99,12 @@ export type {
   SubagentCapacity,
   SubagentActivation,
   SubagentActivationSpec,
+  SubagentBriefAdmissionResult,
+  SubagentBriefArtifact,
+  SubagentBriefEnvelope,
+  SubagentBriefOutcome,
+  SubagentBriefSlotState,
+  SubagentBriefState,
   SubagentInterruptAuthority,
   SubagentInterruptOptions,
   SubagentMemberNames,
@@ -113,17 +122,18 @@ export type {
   SubagentWorktreeSeedEventData,
   SubagentWorktreeSpec,
 } from './types.ts'
-export { isSessionParked } from './manager.ts'
+export { isSessionParked, SubagentBriefTracker } from './manager.ts'
 export {
   createIsolatedSubagentWorktree,
   DEFAULT_MAX_DIRTY_BYTES,
   DEFAULT_MAX_DIRTY_FILES,
   finalizeIsolatedSubagentWorktree,
   formatWorktreeOutcomeNotice,
+  prepareIsolatedWorktree,
   rollbackIsolatedSubagentWorktree,
   SUBAGENT_SEED_REF_PREFIX,
 } from './worktree.ts'
-export type { CreateSubagentWorktreeOptions } from './worktree.ts'
+export type { CreateSubagentWorktreeOptions, PrepareIsolatedWorktreeOptions } from './worktree.ts'
 export {
   foldSubagentDescriptor,
   snapshotSubagentDescriptor,
@@ -193,6 +203,13 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'subagent/end'(this: Scoped<SubagentRuntime>, info: SubagentRunEndInfo): void
+    /**
+     * Unified three-state brief envelope (`working` | `final` | `needs_you`) emitted
+     * for a subagent run after enforcing absorbing-final and unresolved-decision guards.
+     * @param envelope - validated brief envelope.
+     * @mode emit
+     */
+    'subagent/brief'(this: Scoped<SubagentRuntime>, envelope: SubagentBriefEnvelope): void
   }
 }
 
@@ -432,6 +449,21 @@ export class SubagentRuntime extends TypertRemoteService {
    */
   /** Whether this exact root has resident children or admitted creation work. */
   hasTreeWork(root: Agent): boolean { return this.manager?.hasTreeWork(root) ?? false }
+
+  /** Admit and publish a cross-runtime three-state brief envelope through the active manager. */
+  publishBrief(envelope: SubagentBriefEnvelope, root?: Agent): SubagentBriefAdmissionResult {
+    return this.requireManager().publishBrief(envelope, root)
+  }
+
+  /** Mark a mandatory `needs_you` decision resolved for `(runId, generation)`. */
+  resolveBriefDecision(runId: string, generation: number, decisionId: string, revision?: number): boolean {
+    return this.requireManager().resolveBriefDecision(runId, generation, decisionId, revision)
+  }
+
+  /** Read tracked brief state for `(runId, generation)`. */
+  getBriefSlot(runId: string, generation: number): SubagentBriefSlotState | undefined {
+    return this.manager?.getBriefSlot(runId, generation)
+  }
 
   async waitForTreeWork(root: Agent): Promise<boolean> {
     return this.manager?.waitForTreeWork(root) ?? false

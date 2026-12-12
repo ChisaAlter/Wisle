@@ -57,8 +57,8 @@
     "src/whale-ui/tests/*.mjs",
     // 自有 vendor 插件：package.json main/exports 即宿主加载入口；
     // client/client.js 是 ModuleLoader 客户端工厂，按 exports["./client"] 加载
-    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-engineering-policy,dsh-platform-session,dsh-project,dsh-task-control,dsh-whale}/lib/**!",
-    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-project,dsh-whale}/client/client.js!",
+    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-engineering-policy,dsh-platform-session,dsh-task-control,dsh-whale}/lib/**!",
+    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-whale}/client/client.js!",
     "vendor/dsh-cloud/client-src/index.js!",
     "vendor/dsh-cloud/scripts/**!",
     "vendor/dsh-whale/src/client/index.tsx!",
@@ -67,7 +67,6 @@
     // 手动 UI QA 入口（不挂 npm script）
     "vendor/dsh-deepseek-tools/tests/**",
     "vendor/dsh-engineering-policy/tests/**",
-    "vendor/dsh-project/tests/**",
     // package.json / .github/workflows/*.yml 未直接调用的活跃脚本（子进程 spawn、
     // electron-builder / NSIS 打包载荷、Python 诊断夹具、generated-artifacts 重建脚本、手动 CLI 等）
     "scripts/after-pack.js",
@@ -102,14 +101,14 @@
     "scripts/**/*.{js,cjs,mjs}",
     "mobile/web/**/*.{js,cjs,mjs}!",
     "tools/**/*.{js,cjs,mjs}",
-    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-engineering-policy,dsh-platform-session,dsh-project,dsh-shared,dsh-task-control,dsh-whale}/**/*.{js,cjs,mjs,ts,tsx}!",
+    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-engineering-policy,dsh-platform-session,dsh-shared,dsh-task-control,dsh-whale}/**/*.{js,cjs,mjs,ts,tsx}!",
     "!**/*.test.{js,cjs,mjs}!",
     "!src/main/test-fixtures/**!",
     "!src/renderer/**/*.child.cjs!",
     "!src/renderer/**/*.fixture.*!",
     "!src/renderer/{fixture-wait,launcher-test-kit}.cjs!",
     "!src/whale-ui/tests/*.mjs!",
-    "!vendor/{dsh-deepseek-tools,dsh-engineering-policy,dsh-project}/tests/**!",
+    "!vendor/{dsh-deepseek-tools,dsh-engineering-policy}/tests/**!",
     // 仅由 scripts/、tools/ 或单测消费的既有 src/ 模块（非打包生产入口，普通 knip 模式仍覆盖）
     "!src/launcher/delta/build.js!",
     "!src/main/desktop-tabs-geometry-guard.js!",
@@ -175,8 +174,8 @@
     "src/whale-ui/runtime/host.ts": ["unresolved"],
     "vendor/dsh-whale/src/**": ["exports", "types", "duplicates"],
     "dsh-acp/tools/runtime-build/**": ["unlisted"],
-    "{dsh-acp/client,dsh-acp/client-src,vendor/dsh-cloud/client,vendor/dsh-cloud/client-src,vendor/dsh-deepseek-tools/client,vendor/dsh-project/client,vendor/dsh-whale/client}/**": ["unlisted"],
-    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-platform-session,dsh-project,dsh-task-control,dsh-whale}/**": ["unlisted"],
+    "{dsh-acp/client,dsh-acp/client-src,vendor/dsh-cloud/client,vendor/dsh-cloud/client-src,vendor/dsh-deepseek-tools/client,vendor/dsh-whale/client}/**": ["unlisted"],
+    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-platform-session,dsh-task-control,dsh-whale}/**": ["unlisted"],
     // 测试渲染夹具的 react 由 whale-ui/宿主运行时解析
     "src/renderer/**/*.fixture.*": ["unlisted"],
     // 测试夹具里的假包名（a/b/q/package.json 等），只存在于临时目录

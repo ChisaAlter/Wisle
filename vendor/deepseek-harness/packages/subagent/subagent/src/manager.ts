@@ -42,7 +42,8 @@ import type {
   ContinuationAdmission, ContinuableCreateRequest, ContinuableCreateSpec, SubagentInterruptAuthority,
   SubagentInterruptOptions, SubagentCapacity, SubagentActivationSpec, SubagentActivation, SubagentMemberNames,
   SubagentStartRequest, SubagentRun, SubagentSendMessageOptions, SubagentResult, SubagentRunInfo,
-  ResolvedSubagentStartRequest, SubagentWorktreeSpec,
+  ResolvedSubagentStartRequest, SubagentWorktreeSpec, SubagentBriefAdmissionResult, SubagentBriefEnvelope,
+  SubagentBriefOutcome, SubagentBriefSlotState,
 } from './types.ts'
 import { finalizeIsolatedSubagentWorktree, rollbackIsolatedSubagentWorktree } from './worktree.ts'
 import { attachStructuredRuntime } from './structured.ts'
@@ -179,8 +180,170 @@ function hasLatestParkedLogMarker(events: readonly SessionEvent[]): boolean {
   return false
 }
 
+interface BriefSlotRecord {
+  readonly rootRunId: string
+  readonly runId: string
+  readonly generation: number
+  finalized: boolean
+  lastSeq: number
+  readonly unresolvedDecisions: Map<string, number>
+  latest: SubagentBriefEnvelope
+}
+
+const VALID_BRIEF_STATES = new Set(['working', 'final', 'needs_you'])
+
+/**
+ * State tracker enforcing cross-runtime three-state brief envelope invariants:
+ * - `final` is an absorbing state per `(runId, generation)` (rejects late `working`, `needs_you`, or duplicate `final`).
+ * - A higher `generation` or new `runId` starts a fresh lifecycle cleanly.
+ * - Unresolved mandatory `needs_you` decisions (`decisionId`) hard-reject a success `final` until resolved.
+ */
+export class SubagentBriefTracker {
+  private readonly slots = new Map<string, BriefSlotRecord>()
+  private readonly maxGenerationByRun = new Map<string, number>()
+
+  private key(runId: string, generation: number): string {
+    return `${runId}\u0000${generation}`
+  }
+
+  /** Admit one three-state brief envelope after enforcing absorbing-final and unresolved-decision guards. */
+  admit(envelope: SubagentBriefEnvelope): SubagentBriefAdmissionResult {
+    if (
+      envelope === null
+      || typeof envelope !== 'object'
+      || typeof envelope.rootRunId !== 'string' || envelope.rootRunId.trim().length === 0
+      || typeof envelope.runId !== 'string' || envelope.runId.trim().length === 0
+      || typeof envelope.generation !== 'number' || !Number.isSafeInteger(envelope.generation) || envelope.generation < 0
+      || typeof envelope.seq !== 'number' || !Number.isSafeInteger(envelope.seq) || envelope.seq < 0
+      || !VALID_BRIEF_STATES.has(envelope.state)
+      || typeof envelope.summary !== 'string'
+    ) {
+      return {
+        accepted: false,
+        code: 'invalid_envelope',
+        reason: 'brief envelope is missing required rootRunId, runId, generation, seq, state, or summary fields',
+      }
+    }
+
+    const latestGen = this.maxGenerationByRun.get(envelope.runId)
+    if (latestGen !== undefined && envelope.generation < latestGen) {
+      return {
+        accepted: false,
+        code: 'stale_generation',
+        reason: `brief generation ${envelope.generation} for run "${envelope.runId}" is older than active generation ${latestGen}`,
+      }
+    }
+
+    const slotKey = this.key(envelope.runId, envelope.generation)
+    const existing = this.slots.get(slotKey)
+
+    // Invariant 1: `final` is an absorbing state for `(runId, generation)`.
+    if (existing?.finalized === true) {
+      return {
+        accepted: false,
+        code: 'already_finalized',
+        reason: `run "${envelope.runId}" generation ${envelope.generation} has already settled final; ignoring "${envelope.state}"`,
+      }
+    }
+
+    // Invariant 2: Unresolved mandatory `needs_you` decision hard-rejects a success `final`.
+    if (envelope.state === 'final') {
+      const isSuccessFinal = envelope.outcome === undefined || envelope.outcome === 'succeeded'
+      if (isSuccessFinal && existing !== undefined && existing.unresolvedDecisions.size > 0) {
+        const pendingIds = [...existing.unresolvedDecisions.keys()].join(', ')
+        return {
+          accepted: false,
+          code: 'unresolved_mandatory_decision',
+          reason: `cannot commit succeeded final for run "${envelope.runId}" generation ${envelope.generation} while mandatory needs_you decisions remain open: ${pendingIds}`,
+        }
+      }
+    }
+
+    const slot: BriefSlotRecord = existing ?? {
+      rootRunId: envelope.rootRunId,
+      runId: envelope.runId,
+      generation: envelope.generation,
+      finalized: false,
+      lastSeq: envelope.seq,
+      unresolvedDecisions: new Map<string, number>(),
+      latest: envelope,
+    }
+
+    if (envelope.state === 'needs_you' && typeof envelope.decisionId === 'string' && envelope.decisionId.trim().length > 0) {
+      const rev = typeof envelope.revision === 'number' && Number.isSafeInteger(envelope.revision) && envelope.revision > 0
+        ? envelope.revision
+        : 1
+      slot.unresolvedDecisions.set(envelope.decisionId.trim(), rev)
+    }
+
+    if (envelope.state === 'final') {
+      slot.finalized = true
+    }
+
+    if (envelope.seq > slot.lastSeq) slot.lastSeq = envelope.seq
+    slot.latest = envelope
+    this.slots.set(slotKey, slot)
+    if (latestGen === undefined || envelope.generation > latestGen) {
+      this.maxGenerationByRun.set(envelope.runId, envelope.generation)
+    }
+
+    return { accepted: true, envelope }
+  }
+
+  /** Mark a mandatory `needs_you` decision resolved so the `(runId, generation)` may commit a success `final`. */
+  resolveDecision(runId: string, generation: number, decisionId: string, revision?: number): boolean {
+    const slot = this.slots.get(this.key(runId, generation))
+    if (slot === undefined) return false
+    const trimmed = decisionId.trim()
+    const recordedRevision = slot.unresolvedDecisions.get(trimmed)
+    if (recordedRevision === undefined) return false
+    if (revision !== undefined && revision < recordedRevision) return false
+    return slot.unresolvedDecisions.delete(trimmed)
+  }
+
+  /** Next monotonic sequence number for `(runId, generation)`. */
+  nextSeq(runId: string, generation: number): number {
+    const slot = this.slots.get(this.key(runId, generation))
+    return slot === undefined ? 1 : slot.lastSeq + 1
+  }
+
+  /** Inspect current brief state for `(runId, generation)`. */
+  getSlot(runId: string, generation: number): SubagentBriefSlotState | undefined {
+    const slot = this.slots.get(this.key(runId, generation))
+    if (slot === undefined) return undefined
+    return {
+      rootRunId: slot.rootRunId,
+      runId: slot.runId,
+      generation: slot.generation,
+      finalized: slot.finalized,
+      lastSeq: slot.lastSeq,
+      unresolvedDecisionIds: Object.freeze([...slot.unresolvedDecisions.keys()]),
+      latest: slot.latest,
+    }
+  }
+}
+
+function stopReasonToBriefOutcome(stopReason: SubagentResult['stopReason']): SubagentBriefOutcome {
+  switch (stopReason) {
+    case 'completed': return 'succeeded'
+    case 'aborted': return 'aborted'
+    default: return 'failed'
+  }
+}
+
+function summarizeBriefOutput(terminal: SubagentResult): string {
+  for (const block of terminal.output) {
+    if (block.type === 'text' && block.text.trim().length > 0) {
+      return block.text.trim().slice(0, 240)
+    }
+  }
+  return `Subagent finished with stopReason=${terminal.stopReason}`
+}
+
 /** Own subagent requests and the resources of every live activation. */
 export class SubagentManager {
+  /** Cross-runtime three-state brief envelope tracker enforcing absorbing-final and unresolved-decision guards. */
+  readonly briefs = new SubagentBriefTracker()
   /** Child session id → its live Activation. Process-local, never durable. */
   private readonly resident = new Map<SessionId, Activation>()
   /** Root identities retain their pool across child settlement without retaining dead roots. */
@@ -466,6 +629,31 @@ export class SubagentManager {
   hasTreeWork(root: Agent): boolean {
     return [...this.resident.values()].some(item => item.root === root)
       || [...this.materializations].some(item => item.root === root)
+  }
+
+  /**
+   * Admit and publish a unified cross-runtime three-state brief envelope.
+   * Enforces absorbing `final` per `(runId, generation)` and hard-rejects
+   * succeeded `final` while mandatory `needs_you` decisions remain open.
+   */
+  publishBrief(envelope: SubagentBriefEnvelope, root?: Agent): SubagentBriefAdmissionResult {
+    const admitted = this.briefs.admit(envelope)
+    if (!admitted.accepted) return admitted
+    const resolvedRoot = root ?? [...this.resident.values()].find(item => item.runId === envelope.runId)?.root
+    if (resolvedRoot !== undefined) {
+      this.host.emitLifecycle('subagent/brief', admitted.envelope, resolvedRoot)
+    }
+    return admitted
+  }
+
+  /** Mark a mandatory `needs_you` decision resolved for `(runId, generation)`. */
+  resolveBriefDecision(runId: string, generation: number, decisionId: string, revision?: number): boolean {
+    return this.briefs.resolveDecision(runId, generation, decisionId, revision)
+  }
+
+  /** Inspect tracked brief state for `(runId, generation)`. */
+  getBriefSlot(runId: string, generation: number): SubagentBriefSlotState | undefined {
+    return this.briefs.getSlot(runId, generation)
   }
 
   /** Stop selected managed children and their resident descendants without closing the root. */
@@ -1376,6 +1564,17 @@ export class SubagentManager {
       ? result
       : { output: [], stopReason: 'error', ...result.worktree === undefined ? {} : { worktree: result.worktree } }
     await this.notifySettlement(activation, result)
+    // Publish terminal three-state brief envelope before `subagent/end` while respecting absorbing-final & needs_you guards.
+    this.publishBrief({
+      rootRunId: activation.root.id,
+      runId: activation.runId,
+      generation: 1,
+      seq: this.briefs.nextSeq(activation.runId, 1),
+      state: 'final',
+      summary: summarizeBriefOutput(terminal),
+      outcome: stopReasonToBriefOutcome(terminal.stopReason),
+      ...(terminal.worktree === undefined ? {} : { disposition: terminal.worktree.status }),
+    }, activation.root)
     // The sole end publication follows resource release and parent notification,
     // before result delivery.
     this.host.emitLifecycle('subagent/end', {

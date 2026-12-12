@@ -79,7 +79,6 @@ async function launchHostPhase(controller, { target, startConfig, skipUserPlugin
     skipUserPlugins,
     patchFiles: prepared.patchFiles,
     defaultPatchFile: prepared.defaultPatchFile,
-    prepareProjectPlugin: prepared.prepareProjectPlugin,
     prepareWhalePlugin: prepared.prepareWhalePlugin,
   };
   checkCurrent();

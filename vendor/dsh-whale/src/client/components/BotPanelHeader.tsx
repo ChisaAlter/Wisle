@@ -5,7 +5,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_BOT_AVATAR_COLOR, normalizeBotAvatarColor } from '../../shared/bot-avatar-color.js';
 import { botLookAround, nextLookAroundAt } from '../../shared/bot-look-around.js';
-import { TIDY_UP_HOURS, botTidyUp } from '../../shared/bot-tidy-up.js';
 import { botsStore, useBotsLocale, useBotsState, useNow } from '../store/bots-store';
 import {
   RPC_METHODS,
@@ -39,17 +38,6 @@ interface AutomationSummary {
   enabled?: boolean;
   nextRunAt?: number | null;
   once?: { by?: number } | null;
-}
-
-function computeNextTidyUpAt(cfg: { on: boolean; every: 'night' | 'week' }, now: number): number | null {
-  if (!cfg.on) return null;
-  const d = new Date(now);
-  d.setHours(TIDY_UP_HOURS.from, 0, 0, 0);
-  if (d.getTime() <= now) d.setDate(d.getDate() + 1);
-  if (cfg.every === 'week') {
-    while (d.getDay() !== 0) d.setDate(d.getDate() + 1);
-  }
-  return d.getTime();
 }
 
 function formatNextRunTime(ts: number, now: number, locale: 'zh-CN' | 'en-US'): string {
@@ -174,11 +162,6 @@ export function BotPanelHeader({
     const nextLook = nextLookAroundAt(lookCfg, now);
     if (typeof nextLook === 'number' && Number.isFinite(nextLook) && nextLook > now) {
       candidates.push(nextLook);
-    }
-    const tidyCfg = botTidyUp(bot) as { on: boolean; every: 'night' | 'week' };
-    const nextTidy = computeNextTidyUpAt(tidyCfg, now);
-    if (nextTidy && nextTidy > now) {
-      candidates.push(nextTidy);
     }
     if (Array.isArray(bot.waits)) {
       for (const w of bot.waits) {

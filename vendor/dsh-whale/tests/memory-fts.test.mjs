@@ -45,7 +45,12 @@ function createFakeFtsDb({ failMatch = false, emptyMatch = false } = {}) {
     calls,
     exec() {},
     prepare(sql) {
-      if (sql.startsWith('SELECT entry_id, line_hash FROM memory_index_meta')) {
+    if (sql.startsWith('SELECT DISTINCT source_file FROM memory_index_meta')) {
+      return {
+        all: (scopeId) => [...new Set([...meta.values()].filter((r) => r.scope === 'bot' && r.scope_id === scopeId).map((r) => r.source_file))].map((source_file) => ({ source_file })),
+      };
+    }
+    if (sql.startsWith('SELECT entry_id, line_hash FROM memory_index_meta')) {
         return {
           all: (scope, scopeId, sourceFile) => [...meta.values()]
             .filter((r) => r.scope === scope && r.scope_id === scopeId && r.source_file === sourceFile)
@@ -165,10 +170,13 @@ test('createMemoryFtsAccess sanitizes queries, falls back to LIKE on malformed M
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   const homeDir = path.join(tmpDir, 'bot-home');
   const projectDir = path.join(tmpDir, 'proj');
-  fs.mkdirSync(path.join(homeDir, 'memory'), { recursive: true });
+  fs.mkdirSync(path.join(homeDir, 'memory', 'journal'), { recursive: true });
+  fs.mkdirSync(path.join(homeDir, 'reports'), { recursive: true });
   fs.mkdirSync(projectDir, { recursive: true });
   fs.writeFileSync(path.join(homeDir, 'memory', '2026-10-10.md'), '- Release checklist alpha\n', 'utf8');
   fs.writeFileSync(path.join(homeDir, 'memory', '2026-12-09.md'), '- Release checklist alpha\n', 'utf8');
+  fs.writeFileSync(path.join(homeDir, 'memory', 'journal', '2026-12.md'), '- 2026-12-08 | item #12 | done | Journal nested entry\n', 'utf8');
+  fs.writeFileSync(path.join(homeDir, 'reports', 'summary.md'), '- 2026-12-09 Report nested entry\n', 'utf8');
   fs.writeFileSync(path.join(homeDir, 'memory', 'archive.md'), '- Release checklist archived\n', 'utf8');
   fs.writeFileSync(path.join(projectDir, 'PROJECT_MEMORY.md'), '- Project release guide\n', 'utf8');
 
@@ -177,14 +185,14 @@ test('createMemoryFtsAccess sanitizes queries, falls back to LIKE on malformed M
   const access = createMemoryFtsAccess({
     db,
     metaRoot: tmpDir,
-    readMemoryRaw: () => '- Bot root memory note\n',
+    readNotesRaw: () => '- Bot root notes entry\n',
     readTeamMemoryFile: () => '- Team release schedule\n',
     now: () => nowMs,
   });
 
   const botIdx = access.indexBotMemory({ botId: 'bot-1', homeDir });
-  assert.equal(botIdx.files, 3); // MEMORY.md + 2 daily files (archive.md skipped)
-  assert.equal(botIdx.total, 3);
+  assert.equal(botIdx.files, 5); // NOTES.md + 2 daily + 1 journal + 1 report (archive.md skipped)
+  assert.equal(botIdx.total, 5);
   access.indexTeamMemory({ groupId: 'grp-1' });
   access.indexProjectMemory({ projectId: 'proj-1', content: '- Project release guide\n' });
 

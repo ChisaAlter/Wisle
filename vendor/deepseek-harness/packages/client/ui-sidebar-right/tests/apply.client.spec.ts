@@ -175,15 +175,6 @@ describe('ui-sidebar-right apply', () => {
     expect(ctx.sidebarRight.mounted.getSnapshot()).toBeUndefined()
     layout.panelInfo.set({ activePanelId: null })
     expect(ctx.sidebarRight.mounted.getSnapshot()).toBe(SESSION)
-    // Switching to the Projects panel clears the on-screen Session until a preview opens.
-    layout.panelInfo.set({ activePanelId: 'projects' })
-    expect(ctx.sidebarRight.mounted.getSnapshot()).toBeUndefined()
-    ctx.sidebarRightTabs.register({ id: 'spec/file', kind: 'file', patterns: ['dsh-resource://file/**'], title: () => 'file' })
-    const projectSession = 'project-coord-1' as SessionId
-    expect(ctx.sidebarRight.openResourceIn(projectSession, 'dsh-resource://file/session/project-coord-1/a.ts')).toBe(true)
-    expect(ctx.sidebarRight.mounted.getSnapshot()).toBe(projectSession)
-    layout.panelInfo.set({ activePanelId: null })
-    expect(ctx.sidebarRight.mounted.getSnapshot()).toBe(SESSION)
     current.set({ key: undefined })
     expect(ctx.sidebarRight.mounted.getSnapshot()).toBeUndefined()
   })
@@ -370,7 +361,7 @@ describe('ui-sidebar-right apply', () => {
   })
 
   it('registers its rightbar toggle with ctx.layout and unregisters on dispose', async () => {
-    const { ctx, layout, current, fiber, seat } = await boot()
+    const { layout, current, fiber, seat } = await boot()
     expect(layout.registerRightbarToggle).toHaveBeenCalledOnce()
     const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
     const instance = handle.create(SESSION)
@@ -384,22 +375,6 @@ describe('ui-sidebar-right apply', () => {
     expect(instance.getSnapshot().bySession[SESSION]?.layout.expanded).toBe(true)
     expect(layout.toggleRightbar()).toBe(true)
     expect(instance.getSnapshot().bySession[SESSION]?.layout.expanded).toBe(false)
-
-    // Projects panel blocks opening without an active preview, and allows closing an open project preview.
-    layout.panelInfo.set({ activePanelId: 'projects' })
-    expect(layout.toggleRightbar()).toBe(true)
-    expect(ctx.sidebarRight.isExpanded()).toBe(false)
-
-    ctx.sidebarRightTabs.register({ id: 'spec/file', kind: 'file', patterns: ['dsh-resource://file/**'], title: () => 'file' })
-    const projectSession = 'project-coord-toggle' as SessionId
-    const projectInstance = handle.create(projectSession)
-    projectInstance.clearPersisted()
-    expect(ctx.sidebarRight.openResourceIn(projectSession, 'dsh-resource://file/session/project-coord-toggle/a.ts')).toBe(true)
-    expect(projectInstance.getSnapshot().bySession[projectSession]?.layout.expanded).toBe(true)
-    expect(layout.toggleRightbar()).toBe(true)
-    expect(projectInstance.getSnapshot().bySession[projectSession]?.layout.expanded).toBe(false)
-    expect(layout.toggleRightbar()).toBe(true)
-    expect(projectInstance.getSnapshot().bySession[projectSession]?.layout.expanded).toBe(false)
 
     await fiber.dispose()
     expect(layout.toggleRightbar()).toBe(false)

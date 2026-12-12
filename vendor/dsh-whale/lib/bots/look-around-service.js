@@ -1,30 +1,16 @@
 /**
- * Look Around & Up Next service.
- * Persists per-bot sweep history, open/started/dismissed suggestions, armedAt
- * gate, circuit-breaker counters, and seen markers in `_meta/bot-look-around.json`,
- * reusing deduplication & schedule math from `src/shared/bot-look-around.js`.
- *
- * Enhancements:
- * - Code-level read-only tool policy (`isLookAroundToolAllowed` / `evaluateLookAroundToolPolicy`)
- * - Sweep prompt injection of `history.open`, `history.started`, `history.dismissed`
- * - `armedAt` gate (`markFirstOwnerChat`) so fresh bots do not sweep before first owner chat
- * - Consecutive-failure circuit breaker (auto-disables after 3 consecutive failures)
- * - Automatic replacement of previous round's `open` suggestions on successful sweep
+ * Look Around & Up Next service (`_meta/bot-look-around.json`): read-only tool policy,
+ * suggestion dedupe, `armedAt` gate, and consecutive-failure circuit breaker.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  SUGGESTION_LIMITS,
-  botLookAround,
-  checkSuggestionDedupe,
-  fenceQuotedText,
-  nextLookAroundAt,
-  normalizeSuggestion,
-  patchLookAround,
-  pruneLookAroundState,
+  SUGGESTION_LIMITS, botLookAround, checkSuggestionDedupe, fenceQuotedText,
+  nextLookAroundAt, normalizeSuggestion, patchLookAround, pruneLookAroundState,
 } from '../../src/shared/index.js';
 import { botMetaDir, writeAtomicFile } from './fs-home.js';
+import { extractSweepUsageFields, recordLookAroundUsage } from './usage-metering.js';
 
 const TICK_MS = 60_000;
 export const LOOK_AROUND_MAX_CONSECUTIVE_FAILURES = 3;
@@ -33,18 +19,19 @@ export const LOOK_AROUND_MAX_CONSECUTIVE_FAILURES = 3;
 export const LOOK_AROUND_ALLOWED_TOOLS = Object.freeze(new Set([
   // Native bot read-only & suggest tools
   'bot_suggest', 'bot_list', 'bot_chats', 'bot_work_list', 'bot_item_list', 'bot_item_show', 'bot_memory_search',
+  'bot_git_inspect', 'bot_gh_inspect',
   // Standard read-only filesystem / code inspection tools
   'read_file', 'view_file', 'view_file_outline', 'view_code_item', 'read', 'read_image',
   'list_dir', 'list_directory', 'ls', 'glob', 'find_files', 'find_by_name',
   'grep', 'grep_search', 'ripgrep', 'search_files', 'file_search', 'stat_file',
-  // Read-only git inspection tools
-  'git_status', 'git_log', 'git_diff', 'git_show',
+  // Read-only git inspection tools & silent turn conclusion
+  'git_status', 'git_log', 'git_diff', 'git_show', 'end_turn',
 ]));
 
 /** Explicit write / side-effect / shell / external tools always blocked. */
 export const LOOK_AROUND_DISALLOWED_TOOLS = Object.freeze(new Set([
   'bot_work_start', 'bot_work_forget', 'bot_tools_manage', 'bot_reply', 'bot_send',
-  'bot_create_offer', 'bot_automation_create', 'bot_new_chat', 'bot_memory_forget',
+  'bot_create_offer', 'bot_automation_create', 'bot_new_chat',
   'bot_look_around_set', 'bot_item_add', 'bot_item_set', 'bot_item_comment',
   'bot_item_done', 'bot_item_cancel', 'bot_item_link',
   'write_file', 'edit_file', 'replace_file_content', 'multi_replace_file_content',
@@ -493,7 +480,7 @@ export function createLookAroundService(deps) {
         timeoutMs: 90_000, botId: bot.id, isBackground: true,
         sourceKind: 'dsh-bots:look-around', source: { kind: 'dsh-bots:look-around', phase: 'sweep' },
       });
-      return { ok: Boolean(res.ok), summary: res.error || 'completed' };
+      return { ok: Boolean(res.ok), summary: res.error || 'completed', ...extractSweepUsageFields(res, started.sessionId) };
     } finally {
       if (!closed) {
         const cleaned = typeof sessionRuntime.deleteChat === 'function'
@@ -526,18 +513,11 @@ export function createLookAroundService(deps) {
     } else {
       circuitTripped = recordSweepFailure(state, bot, botsStore, maxConsecutiveFailures, now);
     }
+    recordLookAroundUsage(budgetService, bot, runId, outcome, now);
     state.runs = [...(state.runs ?? []), { id: runId, at: now, ok: Boolean(outcome?.ok), summary: outcome?.summary ?? '' }];
     writeBotState(bot.id, state, now);
     eventBus.emit({ botIds: [bot.id], kinds: circuitTripped ? ['lookAround', 'bot'] : ['lookAround'] });
-    return {
-      ok: Boolean(outcome?.ok),
-      runId,
-      botId: bot.id,
-      summary: outcome?.summary ?? '',
-      replacedCount,
-      consecutiveFailures: state.consecutiveFailures,
-      circuitTripped,
-    };
+    return { ok: Boolean(outcome?.ok), runId, botId: bot.id, summary: outcome?.summary ?? '', replacedCount, consecutiveFailures: state.consecutiveFailures, circuitTripped };
   }
 
   /** @param {string} botId @param {number} [now] @param {{ isBackground?: boolean, background?: boolean }} [options] */
@@ -693,41 +673,22 @@ export function createLookAroundService(deps) {
     return { ok: true, suggestion: entry };
   }
 
-  /** @param {string} botId @param {number | { id?: string, suggestionId?: string, ids?: string[], now?: number }} [optionsOrNow] */
-  function markSeen(botId, optionsOrNow = Date.now()) {
+  /** @param {string} botId @param {number | { id?: string, suggestionId?: string, ids?: string[], now?: number }} optionsOrNow @param {boolean} seen */
+  function mutateSuggestionSeen(botId, optionsOrNow, seen) {
     const { now, targetIds } = parseSeenMutationArgs(optionsOrNow);
     const state = readBotState(botId, now);
     if (targetIds.length > 0) {
       const seenSet = new Set(state.seenIds);
       const unseenSet = new Set(state.unseenIds);
       for (const id of targetIds) {
-        seenSet.add(id);
-        unseenSet.delete(id);
+        if (seen) { seenSet.add(id); unseenSet.delete(id); }
+        else { unseenSet.add(id); seenSet.delete(id); }
       }
       state.seenIds = [...seenSet];
       state.unseenIds = [...unseenSet];
-    } else {
+    } else if (seen) {
       state.seenAt = Math.max(now, ...state.suggestions.map((/** @type {any} */ s) => Number(s.createdAt) || 0));
       state.unseenIds = [];
-    }
-    writeBotState(botId, state, now);
-    eventBus.emit({ botIds: [botId], kinds: ['lookAround', 'bot'] });
-    return { ok: true, botId, seenAt: state.seenAt, ...(targetIds.length > 0 ? { ids: targetIds } : {}) };
-  }
-
-  /** @param {string} botId @param {number | { id?: string, suggestionId?: string, ids?: string[], now?: number }} [optionsOrNow] */
-  function markUnseen(botId, optionsOrNow = Date.now()) {
-    const { now, targetIds } = parseSeenMutationArgs(optionsOrNow);
-    const state = readBotState(botId, now);
-    if (targetIds.length > 0) {
-      const seenSet = new Set(state.seenIds);
-      const unseenSet = new Set(state.unseenIds);
-      for (const id of targetIds) {
-        unseenSet.add(id);
-        seenSet.delete(id);
-      }
-      state.seenIds = [...seenSet];
-      state.unseenIds = [...unseenSet];
     } else {
       state.seenAt = 0;
       state.seenIds = [];
@@ -737,12 +698,12 @@ export function createLookAroundService(deps) {
     return { ok: true, botId, seenAt: state.seenAt, ...(targetIds.length > 0 ? { ids: targetIds } : {}) };
   }
 
-  /**
-   * Single scheduler sweep over all bots. Respects the `armedAt` gate so
-   * newly created bots never run periodic sweeps before their first owner chat.
-   * @param {number} [now]
-   * @param {{ isBackground?: boolean }} [options]
-   */
+  /** @param {string} botId @param {number | { id?: string, suggestionId?: string, ids?: string[], now?: number }} [optionsOrNow] */
+  const markSeen = (botId, optionsOrNow = Date.now()) => mutateSuggestionSeen(botId, optionsOrNow, true);
+  /** @param {string} botId @param {number | { id?: string, suggestionId?: string, ids?: string[], now?: number }} [optionsOrNow] */
+  const markUnseen = (botId, optionsOrNow = Date.now()) => mutateSuggestionSeen(botId, optionsOrNow, false);
+
+  /** @param {number} [now] @param {{ isBackground?: boolean }} [options] */
   async function tick(now = Date.now(), options = {}) {
     const triggered = [];
     const skippedUnarmed = [];
@@ -753,22 +714,15 @@ export function createLookAroundService(deps) {
       const cfg = botLookAround(bot);
       if (!cfg.on) continue;
       const state = readBotState(bot.id, now);
-      if (state.armedAt === null) {
-        skippedUnarmed.push(bot.id);
-        continue;
-      }
+      if (state.armedAt === null) { skippedUnarmed.push(bot.id); continue; }
       const lastAt = state.runs?.at(-1)?.at ?? Math.max(cfg.since ?? 0, state.armedAt);
       const dueAt = nextLookAroundAt(cfg, lastAt);
       if (dueAt !== null && dueAt <= now) {
         triggered.push(bot.id);
         void lookNow(bot.id, now, isBackground ? { isBackground: true } : {}).then((res) => {
           const r = /** @type {any} */ (res);
-          if (r?.skipped) {
-            deferredUntil.set(bot.id, r.deferUntilMs ?? (now + TICK_MS));
-          }
-        }).catch((error) => {
-          reportError(error, { phase: 'scheduler', botId: bot.id });
-        });
+          if (r?.skipped) deferredUntil.set(bot.id, r.deferUntilMs ?? (now + TICK_MS));
+        }).catch((error) => { reportError(error, { phase: 'scheduler', botId: bot.id }); });
       }
     }
     return { triggered, skippedUnarmed };
@@ -777,9 +731,7 @@ export function createLookAroundService(deps) {
   let timer = null;
   if (deps.enableScheduler !== false) {
     timer = setInterval(() => {
-      void tick(Date.now(), { isBackground: true }).catch((error) => {
-        reportError(error, { phase: 'scheduler' });
-      });
+      void tick(Date.now(), { isBackground: true }).catch((error) => { reportError(error, { phase: 'scheduler' }); });
     }, TICK_MS);
     timer.unref?.();
   }

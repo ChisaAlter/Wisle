@@ -38,15 +38,9 @@ import { createProcessShutdown, type ProcessShutdown } from './process-shutdown.
 
 const NAME = 'dsh'
 
-/** Drain the optional Project owner before parallel root teardown closes its storage. */
+/** Drain the profile context cleanly on process teardown. */
 export async function disposeProfileApplication(ctx: Context | undefined): Promise<void> {
-  const projects = ctx?.get('projects') as { dispose?: () => Promise<void> } | undefined
-  const failures: unknown[] = []
-  for (const release of [() => projects?.dispose?.(), () => ctx?.fiber.dispose()]) {
-    try { await release() } catch (error) { failures.push(error) }
-  }
-  if (failures.length === 1) throw failures[0]
-  if (failures.length > 1) throw new AggregateError(failures, 'dsh: application cleanup failed')
+  await ctx?.fiber.dispose()
 }
 
 /** Launcher-owned readiness signal committed only after boot and host setup succeed. */

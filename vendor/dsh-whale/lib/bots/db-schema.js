@@ -428,3 +428,91 @@ ALTER TABLE automation_claims ADD COLUMN trigger_context TEXT;
 ALTER TABLE automation_claims ADD COLUMN boot_epoch TEXT;
 CREATE INDEX IF NOT EXISTS idx_automation_claims_epoch ON automation_claims(status, boot_epoch);
 `;
+
+export const SCHEMA_V5_SQL = `
+CREATE TABLE IF NOT EXISTS bot_executions (
+  execution_id TEXT PRIMARY KEY,
+  dispatch_id TEXT NOT NULL UNIQUE,
+  bot_id TEXT NOT NULL,
+  parent_session_id TEXT NOT NULL,
+  worker_session_id TEXT,
+  item_uid TEXT,
+  attempt_epoch INTEGER NOT NULL DEFAULT 1,
+  state TEXT NOT NULL CHECK(state IN ('queued','preparing','running','verifying','succeeded','failed','stopped','canceled')),
+  spec_digest TEXT NOT NULL,
+  spec_json TEXT NOT NULL,
+  cwd TEXT NOT NULL,
+  original_cwd TEXT NOT NULL,
+  isolated_worktree INTEGER NOT NULL DEFAULT 0,
+  repo_root TEXT,
+  worktree_path TEXT,
+  branch_name TEXT,
+  base_sha TEXT,
+  tree_digest TEXT,
+  receipt_json TEXT,
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  settled_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_bot_executions_bot_state ON bot_executions(bot_id, state);
+CREATE INDEX IF NOT EXISTS idx_bot_executions_state_updated ON bot_executions(state, updated_at);
+
+CREATE TABLE IF NOT EXISTS bot_worktrees (
+  dispatch_id TEXT PRIMARY KEY,
+  execution_id TEXT,
+  bot_id TEXT,
+  repo_root TEXT,
+  worktree_path TEXT NOT NULL,
+  branch_name TEXT,
+  base_sha TEXT,
+  status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','retained','cleanup_pending','cleaned')),
+  cleanup_error TEXT,
+  cleanup_attempts INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_worktrees_status ON bot_worktrees(status, updated_at);
+
+CREATE TABLE IF NOT EXISTS bot_wake_outbox (
+  id TEXT PRIMARY KEY,
+  execution_id TEXT NOT NULL,
+  dispatch_id TEXT NOT NULL,
+  bot_id TEXT NOT NULL,
+  parent_session_id TEXT NOT NULL,
+  item_uid TEXT,
+  payload_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','delivered','failed')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  delivered_at INTEGER,
+  UNIQUE(dispatch_id, execution_id)
+);
+CREATE INDEX IF NOT EXISTS idx_bot_wake_outbox_pending ON bot_wake_outbox(status, created_at);
+
+CREATE TABLE IF NOT EXISTS bot_usage_events (
+  usage_event_id TEXT PRIMARY KEY,
+  day_utc TEXT NOT NULL,
+  bot_id TEXT NOT NULL,
+  source_kind TEXT NOT NULL,
+  model_id TEXT,
+  matched_model TEXT,
+  occurred_at INTEGER NOT NULL,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  cost_usd REAL,
+  cost_known INTEGER NOT NULL DEFAULT 0,
+  is_peak INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_usage_events_bot_day ON bot_usage_events(bot_id, day_utc, occurred_at DESC);
+
+ALTER TABLE bot_usage_daily ADD COLUMN unknown_cost_events INTEGER NOT NULL DEFAULT 0;
+`;
+
+export { SCHEMA_V6_SQL } from './db-schema-v6.js';
+export { SCHEMA_V7_SQL } from './db-schema-v7.js';

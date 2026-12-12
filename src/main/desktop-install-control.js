@@ -5,7 +5,6 @@ const crypto = require('crypto');
 
 const { isValidGithubSpec, normalizeAllowBuilds } = require('../host/install-dsh-plugin-client.js');
 const { effectOf, NEVER_ALWAYS_LEVELS, TOOLS } = require('../shared/model-tool-effects.js');
-const { isReadOnlyProjectPayload } = require('../shared/desktop-capabilities.js');
 const {
   resolveAuthContext: resolveScopedAuthContext,
   mintScopedPluginToken,
@@ -20,6 +19,14 @@ const {
 } = require('./desktop-confirm-audit.js');
 const { readBodyLimited } = require('../shared/secret');
 const { handleDesktopCloudCredentials, handleDesktopCloudStatus } = require('./cloud/desktop-cloud-control');
+const {
+  resolveCaptainAuthContext, mintCaptainControlToken, revokeCaptainControlToken,
+  authorizeCaptainScopeBoundary, dispatchCaptainCloudRoute,
+} = require('./cloud/desktop-captain-routes');
+const {
+  registerControlOrigin, unregisterControlOrigin, registerControlSecret,
+  unregisterControlSecret, stripControlBridgeSecretsFromEnv,
+} = require('./cloud/control-origin-guard');
 const { handleDesktopTerminalList, handleDesktopTerminalRead } = require('./desktop-terminal-control');
 
 const SENSITIVE_CONFIG_KEYS = new Set(TOOLS.whale_desktop_config?.keys ?? []);
@@ -53,56 +60,38 @@ let active = null;
 
 /** @param {string} pluginId @returns {string} */
 function mintPluginToken(pluginId) {
-  return mintScopedPluginToken(pluginId, active);
+  const token = mintScopedPluginToken(pluginId, active);
+  if (token) registerControlSecret(token);
+  return token;
 }
 
 /** @param {string} pluginId */
 function revokePluginToken(pluginId) {
+  const existing = active?.pluginTokensById?.get(String(pluginId || '').trim());
   revokeScopedPluginToken(pluginId, active);
+  if (existing) unregisterControlSecret(existing);
 }
 
-/** @param {any} res @param {string} [error] @param {Record<string, unknown>} [extra] */
-function forbidden(res, error = 'forbidden', extra = {}) {
-  sendJson(res, 403, { ok: false, error, ...extra });
-}
+/** @param {string} [callerId] @returns {string} */
+function mintCaptainCloudControlToken(callerId = 'captain-default') { return mintCaptainControlToken(callerId, active); }
+
+/** @param {string} callerIdOrToken */
+function revokeCaptainCloudControlToken(callerIdOrToken) { revokeCaptainControlToken(callerIdOrToken, active); }
 
 // Only the loopback URL rides the child env (#427): the Bearer token is a
 // credential and reaches the host over the stdin secret channel instead, so
 // tool-spawned grandchildren can never inherit it. desktopInstallToken() is
 // the producer-side getter for that write.
-function desktopInstallEnv() {
-  if (!active?.url || !active?.token) {
-    return {};
-  }
-  return {
-    DSH_DESKTOP_INSTALL_URL: active.url,
-  };
-}
-
-function desktopInstallToken() {
-  return active?.token || '';
-}
-
-function desktopInstallReady() {
-  return active?.ready || Promise.resolve();
-}
-
+function desktopInstallEnv() { return active?.url && active?.token ? { DSH_DESKTOP_INSTALL_URL: active.url } : {}; }
+function desktopInstallToken() { return active?.token || ''; }
+function desktopInstallReady() { return active?.ready || Promise.resolve(); }
 function sendJson(res, status, body) {
   const payload = JSON.stringify(body);
-  res.writeHead(status, {
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(payload),
-  });
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(payload) });
   res.end(payload);
 }
-
-function unauthorized(res) {
-  sendJson(res, 401, { ok: false, error: 'unauthorized' });
-}
-
-function badRequest(res, error) {
-  sendJson(res, 400, { ok: false, error });
-}
+function unauthorized(res) { sendJson(res, 401, { ok: false, error: 'unauthorized' }); }
+function badRequest(res, error) { sendJson(res, 400, { ok: false, error }); }
 
 function serverError(res, error) {
   sendJson(res, 500, {
@@ -615,36 +604,9 @@ async function handleHtmlPreview(/** @type {any} */ req, /** @type {any} */ res,
   }
 }
 
-async function handleDesktopProject(/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ desktop, /** @type {{ kind: 'host' | 'plugin', pluginId: string | null }} */ auth = { kind: 'host', pluginId: null }) {
-  const payload = await readJsonPayload(req, res);
-  if (!payload) return;
-  if (typeof payload !== 'object' || Array.isArray(payload) || typeof desktop.project !== 'function') {
-    badRequest(res, 'Project capability is unavailable or invalid');
-    return;
-  }
-  if (auth?.kind === 'plugin' && !isReadOnlyProjectPayload(payload)) {
-    appendConfirmAudit({
-      route: '/desktop/project',
-      pluginId: auth.pluginId || 'unknown',
-      decision: 'forbidden_project_mutation',
-      allowed: false,
-      action: String(payload.action || payload.op || ''),
-      reason: 'project-read capability only allows read-only project actions',
-    });
-    forbidden(res, 'project-read capability only allows read-only actions', {
-      code: 'capability_scope_denied',
-      capability: 'project-read',
-      pluginId: auth.pluginId,
-    });
-    return;
-  }
-  sendJson(res, 200, await desktop.project(payload));
-}
-
-async function dispatchDesktopRoute(/** @type {any} */ req, /** @type {any} */ res, /** @type {string} */ pathname, /** @type {any} */ desktop, /** @type {any} */ ops, /** @type {{ kind: 'host' | 'plugin', pluginId: string | null }} */ auth) {
+async function dispatchDesktopRoute(/** @type {any} */ req, /** @type {any} */ res, /** @type {string} */ pathname, /** @type {any} */ desktop, /** @type {any} */ ops) {
   if (req.method === 'POST' && pathname === '/desktop/html-preview') return handleHtmlPreview(req, res, desktop);
   if (req.method === 'GET' && pathname === '/desktop/state') return sendJson(res, 200, await desktop.state());
-  if (req.method === 'POST' && pathname === '/desktop/project') return handleDesktopProject(req, res, desktop, auth);
   if (req.method === 'GET' && pathname === '/desktop/terminal/list') return handleDesktopTerminalList(res, desktop, { sendJson, redactAuditSecrets });
   if (req.method === 'POST' && pathname === '/desktop/terminal/read') return handleDesktopTerminalRead(req, res, desktop, { readJsonPayload, sendJson, badRequest, redactAuditSecrets });
   if (req.method === 'GET' && pathname === '/desktop/marketplace') {
@@ -668,7 +630,30 @@ async function dispatchDesktopSettingsOrPlugin(/** @type {any} */ req, /** @type
   if (req.method === 'POST' && pathname === '/desktop/plugin') return handleDesktopPlugin(req, res, desktop, ops);
   if (req.method === 'POST' && pathname === '/desktop/cloud-credentials') return handleDesktopCloudCredentials(req, res, desktop, { readJsonPayload, sendJson, badRequest });
   if (req.method === 'POST' && pathname === '/desktop/cloud-status') return handleDesktopCloudStatus(req, res, desktop, { readJsonPayload, sendJson });
+  if (await dispatchCaptainCloudRoute(req, res, pathname, desktop, { readJsonPayload, sendJson, badRequest })) return;
   sendJson(res, 404, { ok: false, error: 'not found' });
+}
+
+/** @param {any} req @param {any} res @param {string} pathname @param {(pluginId: string, capability: string) => boolean | Promise<boolean>} checkCapability */
+async function authenticateControlRequest(req, res, pathname, checkCapability) {
+  const auth = resolveScopedAuthContext(req.headers.authorization || '', active)
+    || resolveCaptainAuthContext(req.headers.authorization || '', active);
+  if (!auth) { unauthorized(res); return null; }
+  const scopeVerdict = authorizeCaptainScopeBoundary(req.method || '', pathname, auth);
+  if (!scopeVerdict.allowed) {
+    if (scopeVerdict.audit) appendConfirmAudit(scopeVerdict.audit);
+    sendJson(res, scopeVerdict.status || 403, scopeVerdict.body);
+    return null;
+  }
+  if (auth.kind === 'plugin') {
+    const verdict = await authorizePluginRoute(req.method || '', pathname, auth.pluginId, checkCapability);
+    if (!verdict.allowed) {
+      if (verdict.audit) appendConfirmAudit(verdict.audit);
+      sendJson(res, 403, verdict.body);
+      return null;
+    }
+  }
+  return auth;
 }
 
 /** @param {Record<string, any>} options */
@@ -676,46 +661,22 @@ function createHandler({ installPlugin, startHarness, desktop, restartDelayMs, c
   const delay = Number.isFinite(restartDelayMs) ? restartDelayMs : RESTART_DELAY_MS;
   const checkCapability = typeof hasPluginCapability === 'function' ? hasPluginCapability : () => false;
   const ops = {
-    installPlugin,
-    startHarness,
-    restartDelayMs: delay,
-    confirmModelAction,
-    showSecret,
-    sessionAllowed: new Set(),
-    onceGrants: new Map(),
+    installPlugin, startHarness, restartDelayMs: delay, confirmModelAction, showSecret,
+    sessionAllowed: new Set(), onceGrants: new Map(),
   };
   return async (req, res) => {
     let pathname;
     try { pathname = new URL(req.url ?? '/', 'http://dshd.internal').pathname; } catch { sendJson(res, 400, { ok: false, error: 'invalid url' }); return; }
-    if (pathname !== '/install' && !pathname.startsWith('/desktop/')) {
-      sendJson(res, 404, { ok: false, error: 'not found' });
-      return;
-    }
-    const auth = resolveScopedAuthContext(req.headers.authorization || '', active);
-    if (!auth) {
-      unauthorized(res);
-      return;
-    }
-    if (auth.kind === 'plugin') {
-      const verdict = await authorizePluginRoute(req.method || '', pathname, auth.pluginId, checkCapability);
-      if (!verdict.allowed) {
-        if (verdict.audit) appendConfirmAudit(verdict.audit);
-        sendJson(res, 403, verdict.body);
-        return;
-      }
-    }
+    if (pathname !== '/install' && !pathname.startsWith('/desktop/')) { sendJson(res, 404, { ok: false, error: 'not found' }); return; }
+    const auth = await authenticateControlRequest(req, res, pathname, checkCapability);
+    if (!auth) return;
     if (req.method === 'POST' && pathname === '/install') return handleInstall(req, res, ops);
-    if (req.method === 'POST' && pathname === '/desktop/confirm') return handleDesktopConfirm(req, res, ops, auth);
+    if (req.method === 'POST' && pathname === '/desktop/confirm') {
+      return handleDesktopConfirm(req, res, ops, auth.kind === 'plugin' ? auth : { kind: 'host', pluginId: null });
+    }
     if (req.method === 'POST' && pathname === '/desktop/show-secret') return handleShowSecret(req, res, ops);
-    if (!desktop) {
-      sendJson(res, 404, { ok: false, error: 'not found' });
-      return;
-    }
-    try {
-      await dispatchDesktopRoute(req, res, pathname, desktop, ops, auth);
-    } catch (error) {
-      serverError(res, error);
-    }
+    if (!desktop) { sendJson(res, 404, { ok: false, error: 'not found' }); return; }
+    try { await dispatchDesktopRoute(req, res, pathname, desktop, ops); } catch (error) { serverError(res, error); }
   };
 }
 
@@ -725,34 +686,35 @@ function startDesktopInstallControl(options = {}) {
   const auditOption = /** @type {{ auditLogPath?: unknown }} */ (options).auditLogPath;
   setActiveAuditLogPath(typeof auditOption === 'string' ? auditOption : '');
   const token = crypto.randomBytes(32).toString('hex');
+  registerControlSecret(token);
   const server = http.createServer(createHandler(options));
   const ready = new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
       const address = server.address();
       const url = `http://127.0.0.1:${address.port}`;
-      if (active) {
-        active.url = url;
-        active.token = token;
-      }
+      if (active) { active.url = url; active.token = token; registerControlOrigin(url); }
       resolve({ url, token });
     });
   });
   active = {
-    url: '',
-    token,
-    server,
-    ready,
-    restartTimer: null,
-    pluginTokensById: new Map(),
-    pluginIdsByToken: new Map(),
+    url: '', token, server, ready, restartTimer: null,
+    pluginTokensById: new Map(), pluginIdsByToken: new Map(),
+    captainTokensById: new Map(), captainIdsByToken: new Map(),
   };
-  return { ready, close: stopDesktopInstallControl, mintPluginToken, revokePluginToken };
+  return {
+    ready, close: stopDesktopInstallControl, mintPluginToken, revokePluginToken,
+    mintCaptainCloudControlToken, revokeCaptainCloudControlToken,
+  };
 }
 
 function stopDesktopInstallControl() {
   setActiveAuditLogPath('');
   if (!active) return;
+  if (active.url) unregisterControlOrigin(active.url);
+  if (active.token) unregisterControlSecret(active.token);
+  for (const tok of active.pluginIdsByToken?.keys() || []) unregisterControlSecret(tok);
+  for (const tok of active.captainIdsByToken?.keys() || []) unregisterControlSecret(tok);
   if (active.restartTimer) clearTimeout(active.restartTimer);
   try { active.server.close(); } catch { /* already closed */ }
   active = null;
@@ -760,7 +722,7 @@ function stopDesktopInstallControl() {
 
 module.exports = {
   desktopInstallEnv, desktopInstallToken, desktopInstallReady,
-  mintPluginToken, revokePluginToken,
+  mintPluginToken, revokePluginToken, mintCaptainCloudControlToken, revokeCaptainCloudControlToken,
   startDesktopInstallControl, stopDesktopInstallControl,
-  redactAuditSecrets, resolveConfirmAuditPath,
+  redactAuditSecrets, resolveConfirmAuditPath, stripControlBridgeSecretsFromEnv,
 };

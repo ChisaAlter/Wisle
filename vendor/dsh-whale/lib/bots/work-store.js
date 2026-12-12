@@ -37,6 +37,7 @@ import {
   createToolWalAccess,
   createWebhookEventsAccess,
 } from './work-store-governance.js';
+import { createExecutionStoreAccess } from './work-store-executions.js';
 
 export {
   ACCESS_DECISIONS,
@@ -339,38 +340,67 @@ function createCoreWorkAccess(db) {
   }
 
   /**
-   * Close a work row. When `generation` is provided, enforces optimistic CAS
-   * (`WHERE id = ? AND generation = ? AND closed_at IS NULL`) and returns `null` on mismatch.
-   * Remains backward-compatible when `generation` is omitted.
+   * Close a work row with optional optimistic `generation` CAS and optional 4-tuple
+   * item lease ABA guard `(itemUid, executorRef, executionFence, leaseBootEpoch)`.
    * @param {string} id
-   * @param {{ reason: string, generation?: number, now?: number }} options
+   * @param {{
+   *   reason: string,
+   *   generation?: number,
+   *   lease?: { itemUid: string, executorRef: string, executionFence: number, leaseBootEpoch: string, releaseItemLease?: boolean },
+   *   now?: number,
+   * }} options
    */
-  function closeWork(id, { reason, generation = undefined, now = Date.now() }) {
+  function closeWork(id, { reason, generation = undefined, lease = undefined, now = Date.now() }) {
     assertDatabaseWritable(db, 'db_read_only');
     const validReason = validateCloseReason(reason);
-    let info;
-    if (generation !== undefined && generation !== null) {
-      if (!Number.isInteger(generation) || generation <= 0) {
-        throw new BotWorkError('invalid_argument', 'generation must be a positive integer');
-      }
-      info = db.prepare(
-        'UPDATE bot_work SET current = 0, closed_at = ?, close_reason = ? WHERE id = ? AND generation = ? AND closed_at IS NULL',
-      ).run(now, validReason, String(id), generation);
-    } else {
-      info = db.prepare(
-        'UPDATE bot_work SET current = 0, closed_at = coalesce(closed_at, ?), close_reason = coalesce(close_reason, ?) WHERE id = ? AND closed_at IS NULL',
-      ).run(now, validReason, String(id));
+    if (generation !== undefined && generation !== null && (!Number.isInteger(generation) || generation <= 0)) {
+      throw new BotWorkError('invalid_argument', 'generation must be a positive integer');
     }
-    if (Number(info.changes ?? 0) === 0) return null;
-    return mapWorkRow(selectWorkByIdStmt.get(String(id)));
+
+    const executeClose = () => {
+      if (lease && typeof lease === 'object') {
+        const itemUid = trimStr(lease.itemUid);
+        const executorRef = trimStr(lease.executorRef);
+        const leaseBootEpoch = trimStr(lease.leaseBootEpoch);
+        const executionFence = Number(lease.executionFence);
+        if (!itemUid || !executorRef || !leaseBootEpoch || !Number.isInteger(executionFence) || executionFence < 0) {
+          throw new BotWorkError('invalid_argument', 'lease requires itemUid, executorRef, non-negative executionFence, and leaseBootEpoch');
+        }
+        const matched = db.prepare(`
+          SELECT uid FROM bot_items
+          WHERE uid = ? AND executor_ref = ? AND execution_fence = ? AND lease_boot_epoch = ?
+        `).get(itemUid, executorRef, executionFence, leaseBootEpoch);
+        if (!matched) return null;
+      }
+
+      const info = generation !== undefined && generation !== null
+        ? db.prepare(
+          'UPDATE bot_work SET current = 0, closed_at = ?, close_reason = ? WHERE id = ? AND generation = ? AND closed_at IS NULL',
+        ).run(now, validReason, String(id), generation)
+        : db.prepare(
+          'UPDATE bot_work SET current = 0, closed_at = coalesce(closed_at, ?), close_reason = coalesce(close_reason, ?) WHERE id = ? AND closed_at IS NULL',
+        ).run(now, validReason, String(id));
+      if (Number(info.changes ?? 0) === 0) return null;
+
+      if (lease && typeof lease === 'object' && lease.releaseItemLease !== false) {
+        db.prepare(`
+          UPDATE bot_items
+          SET lease_until = NULL, updated_at = max(updated_at, ?)
+          WHERE uid = ? AND executor_ref = ? AND execution_fence = ? AND lease_boot_epoch = ?
+        `).run(now, trimStr(lease.itemUid), trimStr(lease.executorRef), Number(lease.executionFence), trimStr(lease.leaseBootEpoch));
+      }
+      return mapWorkRow(selectWorkByIdStmt.get(String(id)));
+    };
+
+    return lease ? withTransaction(db, executeClose) : executeClose();
   }
 
-  function closeWorkByDispatch(dispatchId, { reason, generation = undefined, now = Date.now() }) {
+  function closeWorkByDispatch(dispatchId, { reason, generation = undefined, lease = undefined, now = Date.now() }) {
     assertDatabaseWritable(db, 'db_read_only');
     const validReason = validateCloseReason(reason);
     const row = selectWorkByDispatchStmt.get(String(dispatchId));
     if (!row) return null;
-    return closeWork(String(row.id), { reason: validReason, generation, now });
+    return closeWork(String(row.id), { reason: validReason, generation, lease, now });
   }
 
   /**
@@ -651,5 +681,6 @@ export function createWorkStore(db) {
     ...createToolWalAccess(db),
     ...createBudgetAccess(db),
     ...createCrewAdoptionAccess(db),
+    ...createExecutionStoreAccess(db),
   };
 }

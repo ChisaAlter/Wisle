@@ -169,8 +169,8 @@ function botCompactionGroup() {
   };
 }
 
-/** Platform-gated shell + background jobs plugin rows shared by bot & worker presets. @param {string} [platform] */
-function botShellAndJobPlugins(platform = process.platform) {
+/** Platform-gated shell + background jobs plugin rows for isolated `dsh-bot-worker` preset. @param {string} [platform] */
+function botWorkerShellAndJobPlugins(platform = process.platform) {
   return [
     { id: 'tool-bash', name: '@deepseek-ai/dsh-tool-bash', disabled: platform === 'win32' },
     { id: 'tool-pwsh', name: '@deepseek-ai/dsh-tool-pwsh', disabled: platform !== 'win32' },
@@ -188,9 +188,15 @@ function botStandardToolPlugins() {
   ];
 }
 
-/** Hidden preset for all Wisle Bots (`dsh-bot`) sessions. @param {string} homeDir @param {{ platform?: string }} [options] */
-export function botPresetDefinition(homeDir, options = {}) {
-  const platform = options?.platform ?? process.platform;
+/**
+ * Hidden preset for all Wisle Bots (`dsh-bot`) sessions.
+ * Unsandboxed shell tools (`tool-pwsh` / `tool-bash`) are intentionally omitted from the
+ * `dsh-bot` body (retained strictly in `dsh-bot-worker` isolated workers); read-only repo
+ * inspection goes through fixed-argv `bot_git_inspect` / `bot_gh_inspect`.
+ * @param {string} homeDir
+ * @param {{ platform?: string }} [_options]
+ */
+export function botPresetDefinition(homeDir, _options = {}) {
   return {
     id: BOT_PRESET_ID,
     name: 'Wisle Bot',
@@ -201,8 +207,8 @@ export function botPresetDefinition(homeDir, options = {}) {
       { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { includeRuntimeContext: false, prefix: '' } },
       { id: 'time-context', name: '@deepseek-ai/dsh-time-context' },
       { id: 'agent-instructions', name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } },
-      ...botShellAndJobPlugins(platform),
-      { id: 'tool-fs', name: '@deepseek-ai/dsh-tool-fs' },
+      { id: 'tool-jobs', name: '@deepseek-ai/dsh-tool-jobs' },
+      { id: 'tool-fs', name: '@deepseek-ai/dsh-tool-fs', config: { read: true, readImage: true, write: false, edit: false, applyPatch: false } },
       { id: 'tool-fs-search', name: '@deepseek-ai/dsh-tool-fs-search', config: { sampleOverCapGlobResults: false } },
       { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem', config: { includeDefaultRoots: true, customSkillDirs: botCustomSkillDirs(homeDir) } },
       { id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' },
@@ -228,7 +234,7 @@ export function botWorkerPresetDefinition(homeDir, options = {}) {
       { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { includeRuntimeContext: false, prefix: '' } },
       { id: 'time-context', name: '@deepseek-ai/dsh-time-context' },
       { id: 'agent-instructions', name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } },
-      ...botShellAndJobPlugins(platform),
+      ...botWorkerShellAndJobPlugins(platform),
       { id: 'tool-fs', name: '@deepseek-ai/dsh-tool-fs' },
       { id: 'tool-fs-search', name: '@deepseek-ai/dsh-tool-fs-search', config: { sampleOverCapGlobResults: false } },
       { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem', config: { includeDefaultRoots: true, customSkillDirs: botCustomSkillDirs(homeDir) } },

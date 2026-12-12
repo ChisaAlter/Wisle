@@ -89,7 +89,18 @@ export { CodeRunFailedError, CodeResetFailedError } from './errors.ts'
 export type { CodeRunErrorCode } from './errors.ts'
 export type { PtcDispatchLog } from './runtime-types.ts'
 export type { PtcDispatchStartEventData, PtcDispatchEventData } from './types.ts'
-export { jsonSchemaToTs, renderToolsSdk, type ToolSdkSchema } from './ts-types.ts'
+export {
+  isDeferredCatalogTool,
+  jsonSchemaToTs,
+  partitionToolsSdkSchemas,
+  PTC_CACHE_BOUNDARY,
+  PTC_CATALOG_GLOBAL,
+  renderCoreToolsSdk,
+  renderDeferredToolsCatalog,
+  renderToolSdkDescriptor,
+  renderToolsSdk,
+  type ToolSdkSchema,
+} from './ts-types.ts'
 
 /** Cordis plugin name. */
 export const name = 'ptc-tool-executor'

@@ -176,7 +176,8 @@ function passSecretToChild(child, name, value) {
  * 进程内密钥存储（议题 #427）。
  *
  * 桌面主进程用 passSecretToChild 经 stdin 控制通道把内部控制令牌
- * （DSH_DESKTOP_INSTALL_TOKEN / DSHD_TASK_CONTROL_TOKEN / DSHD_PLATFORM_TOKEN）
+ * （DSH_DESKTOP_INSTALL_TOKEN / DSHD_TASK_CONTROL_TOKEN / DSHD_PLATFORM_TOKEN /
+ * DSH_CAPTAIN_CLOUD_CONTROL_TOKEN）
  * 按行下发给 host runner；runner 在加载任何插件前用 collectInternalSecrets
  * 收齐，存成 globalThis[Symbol.for('whaleisle.internalSecrets')] 上的只读
  * 密钥视图（仅暴露 get(name)，底层 Map 私有、不可经视图改写）。令牌不落
@@ -195,7 +196,9 @@ const INTERNAL_SECRET_KEYS = Object.freeze([
   'DSH_DESKTOP_INSTALL_TOKEN',
   'DSHD_TASK_CONTROL_TOKEN',
   'DSHD_PLATFORM_TOKEN',
+  'DSH_CAPTAIN_CLOUD_CONTROL_TOKEN',
 ]);
+const INTERNAL_SECRET_KEY_SET = new Set(INTERNAL_SECRET_KEYS);
 /** 禁止通过子进程环境变量透传的敏感键集合（含内部令牌与门控标志）。 */
 const SENSITIVE_ENV_KEYS = new Set([
   INTERNAL_SECRETS_ENV,
@@ -234,17 +237,19 @@ function deleteSensitiveEnvKeys(env) {
 }
 
 /**
- * 过滤内部密钥字典，只保留非空字符串值。
+ * 过滤内部密钥字典，只保留白名单内且非空字符串的条目。
  *
  * @param {unknown} secrets
+ * @param {Iterable<string>} [allowedKeys]
  * @returns {Record<string, string>}
  */
-function sanitizeInternalSecrets(secrets) {
+function sanitizeInternalSecrets(secrets, allowedKeys) {
   /** @type {Record<string, string>} */
   const clean = {};
   if (!secrets || typeof secrets !== 'object' || Array.isArray(secrets)) return clean;
+  const allowSet = allowedKeys ? new Set(allowedKeys) : INTERNAL_SECRET_KEY_SET;
   for (const [key, value] of Object.entries(secrets)) {
-    if (typeof value === 'string' && value.length > 0) clean[key] = value;
+    if (allowSet.has(key) && typeof value === 'string' && value.length > 0) clean[key] = value;
   }
   return clean;
 }

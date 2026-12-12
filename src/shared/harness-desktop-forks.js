@@ -111,9 +111,8 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-primitives/src/markdown/MarkdownText.tsx', includes: ['renderCodeFence', 'MarkdownCodeFenceRenderer'] },
   { file: 'packages/client/ui-chat/src/index.ts', includes: ['DSHD_WHALE_UI_ENABLED', "name: 'whale-ui'", 'renderUiTool'] },
   { file: 'packages/client/ui-chat/src/client/chat/AssistantMarkdown.tsx', includes: ['OpenUiFrame', 'renderCodeFence'] },
-  // Local Project continuations use explicit cwd/preset and admission policy.
-  // Ordinary Team and Session ownership are not changed by this feature.
-  { file: 'apps/cli/src/profile-boot.ts', includes: ['export async function disposeProfileApplication', 'for (const release of [() => projects?.dispose?.(), () => ctx?.fiber.dispose()])', 'disposeProfileApplication(app.current)', 'installFailLoud(NAME, process, dispose)'] },
+  // Profile teardown drains the root fiber cleanly on shutdown.
+  { file: 'apps/cli/src/profile-boot.ts', includes: ['export async function disposeProfileApplication', 'await ctx?.fiber.dispose()', 'disposeProfileApplication(app.current)', 'installFailLoud(NAME, process, dispose)'] },
   { file: 'packages/subagent/subagent/src/types.ts', includes: ['interface ContinuableEnvironment', 'readonly cwd?: string', 'readonly agentPreset?: string', 'readonly admissionPolicy?: string'] },
   { file: 'packages/subagent/subagent/src/child-agent.ts', includes: ['const cwd = selectedCwd ?? parentHeader.cwd', 'return presets.mount(childCtx, composition.agentPreset)'] },
   { file: 'packages/subagent/subagent/src/descriptor.ts', includes: ['agentPreset', 'admissionPolicy'] },
@@ -183,12 +182,10 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-settings-general/src/client/index.ts', includes: ['AcpAgentsRow'] },
   { file: 'packages/client/ui-settings-general/src/client/locales.ts', includes: ['acpAgents.title'] },
   { file: 'packages/client/ui-settings-general/src/client/desktop-shell.ts', includes: ['acpAgentsEnabled'] },
-  // Project toggle (default off) with its help tip, in the same Interface section.
-  { file: 'packages/client/ui-settings-general/src/client/ProjectRow.tsx', includes: ['projectEnabled', "t('project.help')"], excludes: ['restartHint'] },
-  { file: 'packages/client/ui-settings-general/src/client/ProjectRow.module.css', includes: ['padding: 14px 0;', 'font-weight: 500;'], excludes: ['.hint'] },
-  { file: 'packages/client/ui-settings-general/src/client/index.ts', includes: ['ProjectRow', 'leaveProjectLead', 'ApprovalPopupRow'] },
-  { file: 'packages/client/ui-settings-general/src/client/locales.ts', includes: ['project.help', 'approvalPopup.title', 'Wisle 后台服务', 'Appearance & behavior', 'under Whale'], excludes: ['切换后会自动重启 Harness', 'Desktop appearance & behavior', 'dsh-im'] },
-  { file: 'packages/client/ui-settings-general/src/client/desktop-shell.ts', includes: ['projectEnabled', 'restartCancelled', 'approvalPopupEnabled'] },
+  // Desktop settings toggles and approval popup toggle.
+  { file: 'packages/client/ui-settings-general/src/client/index.ts', includes: ['ApprovalPopupRow'] },
+  { file: 'packages/client/ui-settings-general/src/client/locales.ts', includes: ['approvalPopup.title', 'Wisle 后台服务', 'Appearance & behavior', 'under Whale'], excludes: ['切换后会自动重启 Harness', 'Desktop appearance & behavior', 'dsh-im'] },
+  { file: 'packages/client/ui-settings-general/src/client/desktop-shell.ts', includes: ['restartCancelled', 'approvalPopupEnabled'] },
   // Minimized approval popup toggle in General settings.
   { file: 'packages/client/ui-settings-general/src/client/ApprovalPopupRow.tsx', includes: ['approvalPopupEnabled', "t('approvalPopup.title')"] },
   { file: 'packages/client/locale/src/client/LanguageRow.tsx', includes: ['SettingsSelect'] },
@@ -580,9 +577,8 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-sidebar-right/src/client/tabs/guide/GuideBody.tsx', includes: ['ShippedGuide', 'css.grid'] },
   { file: 'packages/client/ui-sidebar-right/src/client/tabs/guide/GuideBody.module.css', includes: ['.grid {', 'aspect-ratio: 1 / 1'] },
   { file: 'packages/client/ui-sidebar-right/src/client/locales.ts', includes: ["'tab.guide.heading'"] },
-  { file: 'packages/client/ui-sidebar-right/src/client/index.ts', includes: ['locale: NS', 'PROJECTS_PANEL_ID', 'openInProjectsPanel'] },
-  { file: 'packages/client/ui-sidebar-right/src/client/shell/RightbarRoot.tsx', includes: ["info.activePanelId === 'projects'"] },
-  { file: 'packages/client/ui-settings-general/src/client/index.ts', includes: ['leaveProjectPanel'] },
+  { file: 'packages/client/ui-sidebar-right/src/client/index.ts', includes: ['locale: NS'] },
+  { file: 'packages/client/ui-sidebar-right/src/client/shell/RightbarRoot.tsx', includes: ['info.activePanelId === null'] },
   // ui-preview reads sidebarRightTabs via ctx.get at apply time; upstream's
   // inject list omits it because the web profile disables the Browser type
   // anyway. On our web+desktop profile the entry must register, so the

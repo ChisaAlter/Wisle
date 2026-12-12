@@ -563,7 +563,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
           />
           <SettingsRow
             title={zh ? '仅谷段跑后台任务' : 'Off-peak only for background runs'}
-            description={zh ? '工作日峰段（09:00–12:00 / 14:00–18:00）自动顺延定时巡视与整理任务至谷段执行。' : 'Defer scheduled sweeps and tidy-up tasks during peak hours.'}
+            description={zh ? '工作日峰段（09:00–12:00 / 14:00–18:00）自动顺延定时巡视与后台任务至谷段执行。' : 'Defer scheduled sweeps and background automations during peak hours.'}
             control={(
               <Switch
                 checked={offPeakOnly}

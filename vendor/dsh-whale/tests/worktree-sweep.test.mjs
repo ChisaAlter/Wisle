@@ -105,19 +105,16 @@ test('sweepSettledWorktrees removes merged and closed-idle worktrees and fails c
   fs.utimesSync(closedIdleWt, oldDate, oldDate);
 
   const removedCommands = [];
-  const activeWorktrees = new Map([
-    ['disp-merged', { path: mergedWt }],
-    ['disp-closed-idle', { path: closedIdleWt }],
-  ]);
+  const cleanedInDb = [];
 
   const res = await sweepSettledWorktrees({
     worktreesRoot,
     now: Date.now(),
     settledMs: 2 * 86_400_000,
-    activeWorktrees,
     workStore: {
       listWork: () => [],
       getWorkByDispatch: () => ({ closedAt: Date.now() - 1000 }),
+      markWorktreeCleaned: (dispatchId) => { cleanedInDb.push(dispatchId); },
     },
     itemsStore: {
       linksTo: (kind, ref) => {
@@ -168,7 +165,7 @@ test('sweepSettledWorktrees removes merged and closed-idle worktrees and fails c
   const removedMap = new Map(res.removed.map((r) => [r.dispatchId, r.reason]));
   assert.equal(removedMap.get('disp-merged'), 'merged_into_base');
   assert.equal(removedMap.get('disp-closed-idle'), 'closed_items_idle');
-  assert.equal(activeWorktrees.size, 0);
+  assert.deepEqual(cleanedInDb.sort(), ['disp-closed-idle', 'disp-merged']);
   assert.equal(removedCommands.length, 2);
   assert.equal(removedCommands.every((c) => c.cwd === repoRoot), true);
 

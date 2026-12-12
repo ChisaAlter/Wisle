@@ -25,7 +25,6 @@ import { registerDesktopTools } from './desktop-tools.js';
 import { registerStickerTools } from './sticker-tools.js';
 import { registerProfileTools } from './profile-tools.js';
 import { registerTaskTools } from './task-tools.js';
-import { registerProjectBridgeTools } from './project-bridge-tools.js';
 import { registerMemoryTools } from './memory-tools.js';
 import { registerDiscoveryTools } from './discovery-tools.js';
 import { registerBotTools } from './bots/bot-tools-registry.js';
@@ -70,7 +69,7 @@ async function isHiddenPreset(ctx, presetId) {
   return false;
 }
 
-const INTERNAL_OWNER_PREFIXES = ['dsh-whale:task', 'project:', 'dsh-project:'];
+const INTERNAL_OWNER_PREFIXES = ['dsh-whale:task', 'project:'];
 const INTERNAL_OWNERS = new Set(['dsh-whale:assistant', 'project']);
 
 function isInternalPresentationOwner(owner) {
@@ -614,7 +613,6 @@ export function apply(ctx) {
   registerSessionTools(ctx, { getSelfId });
   registerDiscoveryTools(ctx, { getSelfId });
   registerTaskTools(ctx);
-  registerProjectBridgeTools(ctx, { getSelfId });
   registerDesktopTools(ctx);
   registerProfileTools(ctx);
   registerStickerTools(ctx);

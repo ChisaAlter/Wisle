@@ -1,8 +1,8 @@
 /**
  * Top-level Bots Runtime assembly (`createBotsRuntime`).
- * Wires SQLite stores, legacy Whale read-only migration, FTS5 memory service,
+ * Wires SQLite stores, legacy Whale read-only migration, Capy five-way FTS5 memory service,
  * Tool WAL, Worktree runner, Per-Bot MCP manager, Budget service, Mail reconciler,
- * IM Outbound bridge, event bus, session runtime, Look Around, Tidy-up, Groups,
+ * IM Outbound bridge, event bus, session runtime, Look Around, Groups,
  * Automations, Connectors, Share/Import, Legacy compat, safe desktop bridges,
  * and the `/dsh-bots` HTTP router.
  */
@@ -19,7 +19,6 @@ import { createBotsEventBus } from './event-bus.js';
 import { createSessionRuntime } from './session-runtime.js';
 import { createBotsService } from './service.js';
 import { createLookAroundService } from './look-around-service.js';
-import { createTidyUpService } from './tidy-up-service.js';
 import { createGroupsService } from './groups-service.js';
 import { createAutomationsService } from './automations-service.js';
 import { createConnectorsService } from './connectors-service.js';
@@ -27,11 +26,14 @@ import { createShareImportService } from './share-import-service.js';
 import { createLegacyCompat } from './legacy-compat.js';
 import { createToolWalManager } from './tool-wal.js';
 import { createWorktreeRunner } from './worktree-runner.js';
+import { createExecutionEngine } from './execution-engine.js';
 import { createMcpManager } from './mcp-manager.js';
 import { createBudgetService } from './budget-service.js';
 import { createMailReconciler } from './mail-reconciler.js';
 import { createBotsHttpHandler } from './rpc-router.js';
 import { installBotPromptAndTurnHooks } from './prompt-engine.js';
+import { createBriefAggregator } from './brief-aggregator.js';
+import { ensureBuiltinEndTurnTool, installBriefAggregatorWakeSubscription, installSubagentBriefListener } from './runtime-live-wiring.js';
 import { evaluateBotToolGuard, installBotToolGuard, setActiveBotsRuntime } from './bot-tools-registry.js';
 import { createBotSkillsProvider, installBotSkillsProvider } from './bot-skills-provider.js';
 import { installAgentPermissionSync } from './permission-sync.js';
@@ -53,117 +55,127 @@ const PERIODIC_SWEEP_INTERVAL_MS = 15 * 60_000;
  */
 function createDesktopCapabilityBridges({ ctx = null, options = {} }) {
   async function recordSkillDraft(params = {}) {
-    const provider = options.recordSkillDraft
-      ?? ctx?.get?.('desktopSkillRecorder')
-      ?? /** @type {Record<symbol, any>} */ (globalThis)[SKILL_RECORDER_SYMBOL]
-      ?? null;
-    const fn = typeof provider === 'function'
-      ? provider
-      : (typeof provider?.recordSkillDraft === 'function' ? provider.recordSkillDraft.bind(provider) : null);
-    if (!fn) {
-      return {
-        ok: false,
-        reason: 'capture_unavailable',
-        message: 'Desktop screen capture is unavailable in this environment.',
-      };
-    }
+    const provider = options.recordSkillDraft ?? ctx?.get?.('desktopSkillRecorder') ?? /** @type {Record<symbol, any>} */ (globalThis)[SKILL_RECORDER_SYMBOL] ?? null;
+    const fn = typeof provider === 'function' ? provider : (typeof provider?.recordSkillDraft === 'function' ? provider.recordSkillDraft.bind(provider) : null);
+    if (!fn) return { ok: false, reason: 'capture_unavailable', message: 'Desktop screen capture is unavailable in this environment.' };
     try {
       const res = await fn(params ?? {});
-      if (res && typeof res === 'object') return res;
-      return { ok: false, reason: 'capture_unavailable', message: 'Empty skill recording draft response.' };
+      return res && typeof res === 'object' ? res : { ok: false, reason: 'capture_unavailable', message: 'Empty skill recording draft response.' };
     } catch (error) {
       const err = /** @type {any} */ (error);
-      return {
-        ok: false,
-        reason: String(err?.code || 'capture_unavailable'),
-        message: String(err?.message ?? err),
-      };
+      return { ok: false, reason: String(err?.code || 'capture_unavailable'), message: String(err?.message ?? err) };
     }
   }
 
-  function resolveVoiceBridge() {
-    return options.voiceBridge
-      ?? ctx?.get?.('petVoiceBridge')
-      ?? /** @type {Record<symbol, any>} */ (globalThis)[PET_VOICE_BRIDGE_SYMBOL]
-      ?? null;
-  }
-
-  function voiceUnavailable(message = 'Desktop pet voice is unavailable in this environment.') {
-    return {
-      ok: false,
-      available: false,
-      enabled: false,
-      state: 'unavailable',
-      reason: 'voice_unavailable',
-      message,
-    };
-  }
+  const resolveVoiceBridge = () => options.voiceBridge ?? ctx?.get?.('petVoiceBridge') ?? /** @type {Record<symbol, any>} */ (globalThis)[PET_VOICE_BRIDGE_SYMBOL] ?? null;
+  const voiceUnavailable = (message = 'Desktop pet voice is unavailable in this environment.') => ({
+    ok: false, available: false, enabled: false, state: 'unavailable', reason: 'voice_unavailable', message,
+  });
 
   async function voiceState() {
     const bridge = resolveVoiceBridge();
-    const fn = typeof bridge?.getVoiceState === 'function'
-      ? bridge.getVoiceState.bind(bridge)
-      : (typeof bridge?.getState === 'function' ? bridge.getState.bind(bridge) : null);
+    const fn = typeof bridge?.getVoiceState === 'function' ? bridge.getVoiceState.bind(bridge) : (typeof bridge?.getState === 'function' ? bridge.getState.bind(bridge) : null);
     if (!fn) return voiceUnavailable();
     try {
       const raw = await fn();
       if (!raw || typeof raw !== 'object') return voiceUnavailable();
       const available = raw.available !== false && raw.reason !== 'voice_unavailable';
-      return {
-        ok: available,
-        available,
-        enabled: Boolean(raw.enabled),
-        state: available ? (raw.state ?? 'idle') : 'unavailable',
-        ...(!available ? { reason: raw.reason ?? 'voice_unavailable' } : {}),
-        ...raw,
-      };
+      return { ok: available, available, enabled: Boolean(raw.enabled), state: available ? (raw.state ?? 'idle') : 'unavailable', ...(!available ? { reason: raw.reason ?? 'voice_unavailable' } : {}), ...raw };
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      return voiceUnavailable(String(err?.message ?? err));
+      return voiceUnavailable(String(/** @type {any} */ (error)?.message ?? error));
     }
   }
 
   /** @param {boolean} enabled */
   async function voiceToggle(enabled) {
     const bridge = resolveVoiceBridge();
-    const fn = typeof bridge?.toggleVoice === 'function'
-      ? bridge.toggleVoice.bind(bridge)
-      : (typeof bridge?.toggle === 'function' ? bridge.toggle.bind(bridge) : null);
+    const fn = typeof bridge?.toggleVoice === 'function' ? bridge.toggleVoice.bind(bridge) : (typeof bridge?.toggle === 'function' ? bridge.toggle.bind(bridge) : null);
     if (!fn) return voiceUnavailable();
     try {
       const raw = await fn(Boolean(enabled));
       if (!raw || typeof raw !== 'object') return voiceUnavailable();
       if (raw.ok === false || raw.reason === 'voice_unavailable' || raw.available === false) {
-        return {
-          ...voiceUnavailable(raw.message),
-          ...raw,
-          ok: false,
-          available: false,
-          reason: raw.reason ?? 'voice_unavailable',
-        };
+        return { ...voiceUnavailable(raw.message), ...raw, ok: false, available: false, reason: raw.reason ?? 'voice_unavailable' };
       }
-      return {
-        ok: true,
-        available: true,
-        enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : Boolean(enabled),
-        state: raw.state ?? (enabled ? 'listening' : 'idle'),
-        ...raw,
-      };
+      return { ok: true, available: true, enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : Boolean(enabled), state: raw.state ?? (enabled ? 'listening' : 'idle'), ...raw };
     } catch (error) {
-      const err = /** @type {any} */ (error);
-      return voiceUnavailable(String(err?.message ?? err));
+      return voiceUnavailable(String(/** @type {any} */ (error)?.message ?? error));
     }
   }
 
   return { recordSkillDraft, voiceState, voiceToggle };
 }
 
-/** @param {Record<string, any>} options */
+/** @param {any} runtime @param {{ db: any, botsStore: any, dshHome: string }} deps @param {number} now */
+function drainRuntimeJournalOutbox(runtime, { db, botsStore, dshHome }, now) {
+  const fn = runtime.memoryService?.drainPendingJournalEvents;
+  if (typeof fn !== 'function') return { ok: true, scanned: 0, appended: 0, duplicates: 0, skipped: 0, files: [] };
+  return fn({
+    db,
+    resolveBotHome: (/** @type {string} */ botId) => {
+      const bot = botsStore.getBot(botId);
+      return bot ? path.join(botsRootDir(dshHome), bot.folder) : null;
+    },
+    at: now,
+  });
+}
+
+/** @param {any} runtime @param {number} now */
+async function drainExecutionQueues(runtime, now) {
+  const engine = runtime.executionEngine;
+  if (!engine) return { wakeOutbox: undefined, expiredParked: undefined };
+  const wakeOutbox = engine.drainWakeOutbox ? await engine.drainWakeOutbox() : undefined;
+  const expiredParked = engine.reapExpiredParkedExecutions ? await engine.reapExpiredParkedExecutions({ now }) : undefined;
+  return { wakeOutbox, expiredParked };
+}
+
+/** @param {any} runtime @param {any} deps @param {any} sweepOpts */
+async function executePeriodicSweeps(runtime, { db, botsStore, workStore, itemsStore, dshHome, notifyWaitingCheckBackMail, sweepGovernanceRecords }, sweepOpts) {
+  const now = Number.isFinite(sweepOpts?.now) ? Number(sweepOpts.now) : Date.now();
+  const quiet = await runtime.sessionRuntime?.sweepQuietChats?.({ now, ...(sweepOpts?.quiet ?? {}) });
+  const waiting = runtime.itemsStore?.sweepWaitingCheckBacks?.({ now, ...(sweepOpts?.waiting ?? {}) }) ?? null;
+  notifyWaitingCheckBackMail(waiting);
+  const worktrees = await runtime.worktreeRunner?.sweepSettledWorktrees?.({ now, db, botsStore, workStore, itemsStore, botsRoot: botsRootDir(dshHome) });
+  const pendingCleanups = await runtime.worktreeRunner?.retryPendingCleanups?.();
+  const { wakeOutbox, expiredParked } = await drainExecutionQueues(runtime, now);
+  const journalOutbox = drainRuntimeJournalOutbox(runtime, { db, botsStore, dshHome }, now);
+  return { ok: true, quiet, waiting, worktrees, pendingCleanups, wakeOutbox, expiredParked, journalOutbox, governance: sweepGovernanceRecords(sweepOpts?.governance, now) };
+}
+
+/** @param {any} runtime @param {any} workStore */
+function collectRuntimeTaskControlWork(runtime, workStore) {
+  const seen = new Set();
+  /** @type {any[]} */
+  const active = [];
+  for (const ex of runtime.executionEngine?.inspectActiveExecutions?.() ?? []) {
+    const id = String(ex.dispatchId || ex.executionId || '');
+    if (id) seen.add(id);
+    active.push({ kind: 'bot-execution', id, executionId: ex.executionId, dispatchId: ex.dispatchId, botId: ex.botId, detail: ex.state, label: ex.label || id });
+  }
+  for (const w of workStore.listWork?.({ status: 'open', limit: 200 }) ?? []) {
+    const id = String(w.dispatchId || '');
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    active.push({ kind: 'bot-worker', id, botId: w.botId, detail: w.status, label: w.label || id });
+  }
+  for (const g of runtime.groupsService?.inspectActiveWork?.() ?? []) active.push(g);
+  return active;
+}
+
+/** @param {any} options */
 function resolveImOwnerAuthOptions(options) {
   return {
     verifyImOwner: typeof options.verifyImOwner === 'function' ? options.verifyImOwner : null,
     singleOwnerGate: options.singleOwnerGate ?? null,
     authorizedMemberLookup: options.authorizedMemberLookup ?? null,
+  };
+}
+
+/** @param {Record<string, any>} options */
+function resolveMultimachineOptions(options) {
+  return {
+    controlBridge: options.controlBridge ?? null,
+    spaceId: options.spaceId ?? null,
   };
 }
 
@@ -200,12 +212,9 @@ function resolveWebhookRateOptions(options) {
  *   authorizedMemberLookup?: any,
  *   _skipImActionBinding?: boolean,
  *   installAgentPermissionSync?: boolean,
- *   getRecentOwnerMessages?: (bot: any, opts?: any) => Promise<any[]> | any[],
  *   runLookAroundSweep?: (bot: any, prompt: string) => Promise<{ ok: boolean, summary?: string }>,
- *   runTidyUpModel?: (bot: any, prompt: string, route?: any, options?: any) => Promise<string | null>,
  *   sweepIntervalMs?: number,
- *   webhookRateLimitPerMin?: number,
- *   webhookIpRateLimitPerMin?: number,
+ *   webhookRateLimitPerMin?: number, webhookIpRateLimitPerMin?: number, briefAggregator?: any, wakeCaptain?: any,
  * }} options
  */
 export function createBotsRuntime(options) {
@@ -230,58 +239,33 @@ export function createBotsRuntime(options) {
   const workStore = createWorkStore(db);
   const memoryService = createMemoryService({ metaRoot, db, ctx });
 
-  // Zero-LLM monthly journal hook: append closed Work Items to memory/journal/YYYY-MM.md
-  itemsStore.onItemClosed((/** @type {any} */ item) => {
-    const bot = botsStore.getBot(item?.ownerBotId);
-    if (!bot) return;
-    const homeDir = path.join(botsRootDir(dshHome), bot.folder);
-    if (!fs.existsSync(homeDir)) return;
-    const links = itemsStore.links(item.uid);
-    memoryService.appendJournalEntry({
-      homeDir,
-      item: { ...item, links },
+  // Zero-LLM monthly journal hook: drain transactional `bot_journal_outbox` on item close
+  if (typeof itemsStore.onItemClosed === 'function') {
+    itemsStore.onItemClosed((/** @type {any} */ item) => {
+      const bot = botsStore.getBot(item?.ownerBotId);
+      if (!bot) return;
+      const homeDir = path.join(botsRootDir(dshHome), bot.folder);
+      if (!fs.existsSync(homeDir)) return;
+      memoryService.drainPendingJournalEvents({ db, botHome: homeDir, botId: bot.id });
     });
-  });
+  }
 
-  const migration = migrateLegacyWhaleIfNeeded({
-    dshHome,
-    db,
-    botsStore,
-    allowMigration: options.allowLegacyMigration !== false,
-  });
-
-  const eventBus = createBotsEventBus({
-    botsStore,
-    workStore,
-    getNeedsYou: () => itemsStore.needsYouCounts(botsStore.listBots(), Date.now()),
-  });
-
+  const migration = migrateLegacyWhaleIfNeeded({ dshHome, db, botsStore, allowMigration: options.allowLegacyMigration !== false });
+  const eventBus = createBotsEventBus({ botsStore, workStore, getNeedsYou: () => itemsStore.needsYouCounts(botsStore.listBots(), Date.now()) });
   const toolWal = createToolWalManager({ workStore });
   const toolWalRecovery = toolWal.recoverStaleIntents();
   const worktreeRunner = createWorktreeRunner({ metaRoot, workStore });
   const mcpManager = createMcpManager({ dshHome, botsStore, probeServer: options.probeMcpServer });
   const budgetService = createBudgetService({ workStore, botsStore, itemsStore, eventBus });
   const imOutboundBridge = createLazyImOutboundBridge({ explicitBridge: options.imOutboundBridge, ctx });
+  const briefAggregator = createBriefAggregator(options.briefAggregator);
   const desktopBridges = createDesktopCapabilityBridges({ ctx, options });
 
   /** @type {any} */
   const runtime = {
-    ctx,
-    dshHome,
-    dbHandle,
-    db,
-    botsStore,
-    itemsStore,
-    groupsStore,
-    workStore,
-    memoryService,
-    eventBus,
-    migration,
-    toolWal,
-    worktreeRunner,
-    mcpManager,
-    budgetService,
-    imOutboundBridge,
+    ctx, dshHome, dbHandle, db, botsStore, itemsStore, groupsStore, workStore, memoryService, eventBus,
+    migration, toolWal, worktreeRunner, mcpManager, budgetService, imOutboundBridge, briefAggregator,
+    ...resolveMultimachineOptions(options),
     imService: options.imService ?? options.imSender ?? null,
     hadImService: Boolean(options.imService ?? options.imSender),
     hasCustomWakeBot: typeof options.wakeBot === 'function',
@@ -310,6 +294,10 @@ export function createBotsRuntime(options) {
     onFirstOwnerChat: (botId) => runtime.lookAroundService?.markFirstOwnerChat?.(botId),
   });
 
+  runtime.executionEngine = createExecutionEngine({ runtime, worktreeRunner, controlBridge: runtime.controlBridge });
+  const disposeBriefWake = installBriefAggregatorWakeSubscription(runtime, { getController: options.getController, wakeCaptain: options.wakeCaptain, onError: options.onError });
+  const disposeBriefListener = installSubagentBriefListener(ctx, () => runtime);
+
   runtime.botsService = createBotsService({
     ctx,
     dshHome,
@@ -323,7 +311,6 @@ export function createBotsRuntime(options) {
     eventBus,
     getLookAroundUpNextCount: (botId) => runtime.lookAroundService?.countUnseenUpNext(botId) ?? 0,
     getLookAroundService: () => runtime.lookAroundService,
-    getTidyUpService: () => runtime.tidyUpService,
     getAutomationsService: () => runtime.automationsService,
     getGroupsService: () => runtime.groupsService,
     getGroupsList: () => runtime.groupsService?.list() ?? [],
@@ -350,25 +337,13 @@ export function createBotsRuntime(options) {
     enableScheduler: options.enableSchedulers !== false,
   });
 
-  runtime.tidyUpService = createTidyUpService({
+  runtime.groupsService = createGroupsService({
     ctx,
     dshHome,
     botsStore,
-    memoryService,
-    sessionRuntime: runtime.sessionRuntime,
-    eventBus,
-    itemsStore,
-    budgetService,
-    enableScheduler: options.enableSchedulers !== false,
-    runModel: options.runTidyUpModel,
-    getRecentOwnerMessages: options.getRecentOwnerMessages,
-  });
-
-  runtime.groupsService = createGroupsService({
-    ctx,
-    botsStore,
     groupsStore,
     sessionRuntime: runtime.sessionRuntime,
+    executionEngine: runtime.executionEngine,
     eventBus,
   });
 
@@ -454,10 +429,11 @@ export function createBotsRuntime(options) {
 
   /**
    * Serial startup recovery:
-   * 1. Drain owed Work Item mail
-   * 2. Resume pending multi-bot group deliveries & sweep orphaned dead turns
-   * 3. Backfill last 24h closed Work Items into each bot's monthly journal
-   * 4. Start Tidy-Up scheduler when `options.enableSchedulers !== false`
+   * 1. Recover orphaned executions after host restart
+   * 2. Drain owed Work Item mail
+   * 3. Resume pending multi-bot group deliveries & sweep orphaned dead turns
+   * 4. Drain execution wake outbox
+   * 5. Migrate legacy `MEMORY.md -> NOTES.md` (two-phase atomic) & drain `bot_journal_outbox`
    * @param {{ waitForReplies?: boolean }} [recoveryOptions]
    */
   runtime.startRecovery = (recoveryOptions = {}) => {
@@ -466,12 +442,20 @@ export function createBotsRuntime(options) {
         return { ok: false, closed: true };
       }
       /** @type {any} */
+      let orphanedExecutions = { ok: true, recoveredCount: 0, recoveredDispatchIds: [], skippedInFlight: 0 };
+      /** @type {any} */
       let mail = { ok: true, deliveredGroups: 0, deliveredEvents: 0, skippedGroups: 0, details: [] };
       /** @type {any} */
       let groups = { resumedCount: 0, cleanedDeadCount: 0, discardedCount: 0, operations: [] };
-      const journal = { bots: 0, scanned: 0, appended: 0, skipped: 0 };
+      /** @type {any} */
+      let wakeOutbox = { ok: true, delivered: 0, failed: 0 };
+      const memoryMigrations = { bots: 0, migrated: 0, conflicts: 0 };
+      const journal = { bots: 0, scanned: 0, appended: 0, duplicates: 0, skipped: 0 };
 
       if (!dbHandle.isReadOnly) {
+        orphanedExecutions = await runtime.executionEngine.recoverOrphanedExecutions().catch((/** @type {any} */ err) => ({
+          ok: false, recoveredCount: 0, recoveredDispatchIds: [], skippedInFlight: 0, error: String(err?.message ?? err),
+        }));
         if (typeof options.wakeBot === 'function') {
           if (options.reconcileMailOnStart !== false) {
             const rec = await runtime.mailReconciler.reconcileOwedMail().catch((/** @type {any} */ err) => ({
@@ -511,27 +495,28 @@ export function createBotsRuntime(options) {
           error: String(err?.message ?? err),
         }));
 
+        wakeOutbox = await runtime.executionEngine.drainWakeOutbox().catch((/** @type {any} */ err) => ({
+          ok: false, delivered: 0, failed: 0, error: String(err?.message ?? err),
+        }));
         const allBots = botsStore.listBots();
         for (const bot of allBots) {
           const homeDir = path.join(botsRootDir(dshHome), bot.folder);
           if (!fs.existsSync(homeDir)) continue;
-          const closedList = itemsStore.list({ ownerBotId: bot.id, closedOnly: true, limit: 200 }).items;
-          const hydrated = closedList.filter(Boolean).map((/** @type {any} */ it) => ({ ...it, links: itemsStore.links(it.uid) }));
-          const res = memoryService.backfillJournal24h({ homeDir, items: hydrated });
+          const migRes = memoryService.migrateLegacyMemory({ botId: bot.id, homeDir });
+          memoryMigrations.bots += 1;
+          if (migRes?.migrated) memoryMigrations.migrated += 1;
+          if (migRes?.conflict) memoryMigrations.conflicts += 1;
+
+          const res = memoryService.drainPendingJournalEvents({ db, botHome: homeDir, botId: bot.id });
           journal.bots += 1;
           journal.scanned += res.scanned;
           journal.appended += res.appended;
+          journal.duplicates += res.duplicates;
           journal.skipped += res.skipped;
         }
       }
 
-      let tidyUpSchedulerStarted = false;
-      if (!closed && options.enableSchedulers !== false) {
-        runtime.tidyUpService.startScheduler();
-        tidyUpSchedulerStarted = true;
-      }
-
-      return { ok: true, mail, groups, journal, tidyUpSchedulerStarted };
+      return { ok: true, orphanedExecutions, mail, groups, wakeOutbox, memoryMigrations, journal };
     });
     recoveryChain = run.catch(() => null);
     return run;
@@ -560,18 +545,11 @@ export function createBotsRuntime(options) {
   }
 
   /** @param {{ now?: number, quiet?: any, waiting?: any, governance?: any }} [sweepOpts] */
-  runtime.runPeriodicSweeps = async (sweepOpts = {}) => {
-    if (closed || dbHandle.isReadOnly) return { ok: false, skipped: true };
-    const now = Number.isFinite(sweepOpts?.now) ? Number(sweepOpts.now) : Date.now();
-    const quiet = await runtime.sessionRuntime?.sweepQuietChats?.({ now, ...(sweepOpts?.quiet ?? {}) });
-    const waiting = runtime.itemsStore?.sweepWaitingCheckBacks?.({ now, ...(sweepOpts?.waiting ?? {}) }) ?? null;
-    notifyWaitingCheckBackMail(waiting);
-    const worktrees = await runtime.worktreeRunner?.sweepSettledWorktrees?.({
-      now, db, botsStore, workStore, itemsStore, botsRoot: botsRootDir(dshHome),
-    });
-    const governance = sweepGovernanceRecords(sweepOpts?.governance, now);
-    return { ok: true, quiet, waiting, worktrees, governance };
-  };
+  runtime.runPeriodicSweeps = (sweepOpts = {}) => (closed || dbHandle.isReadOnly
+    ? Promise.resolve({ ok: false, skipped: true })
+    : executePeriodicSweeps(runtime, { db, botsStore, workStore, itemsStore, dshHome, notifyWaitingCheckBackMail, sweepGovernanceRecords }, sweepOpts));
+
+  runtime.inspectTaskControlWork = () => (closed ? [] : collectRuntimeTaskControlWork(runtime, workStore));
 
   /** @type {ReturnType<typeof setInterval> | null} */
   let sweepTimer = null;
@@ -595,21 +573,11 @@ export function createBotsRuntime(options) {
   runtime.close = () => {
     if (closed) return;
     closed = true;
-    if (sweepTimer) {
-      clearInterval(sweepTimer);
-      sweepTimer = null;
-    }
+    if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
+    disposeBriefListener(); disposeBriefWake();
     imBridges.dispose();
-    runtime.tidyUpService.stopScheduler();
-    runtime.automationsService.close();
-    runtime.lookAroundService.close();
-    runtime.tidyUpService.close();
-    runtime.mcpManager.close();
-    void Promise.resolve(runtime.worktreeRunner.cleanupAll()).catch((error) => {
-      reportRuntimeError('worktree_cleanup', error);
-    });
-    runtime.sessionRuntime.close();
-    runtime.eventBus.close();
+    runtime.briefAggregator.close(); runtime.automationsService.close(); runtime.lookAroundService.close();
+    runtime.mcpManager.close(); runtime.sessionRuntime.close(); runtime.eventBus.close();
     dbHandle.close();
   };
 
@@ -646,6 +614,7 @@ export function attachBotsHostHooks(ctx, { getRuntimeIfReady, ensureRuntime }) {
  */
 export function mountBotsIntoHost(ctx, { home, allowLegacyMigration = true }) {
   if (!home) return null;
+  /** @type {any} */
   let instance = null;
   let disposed = false;
   const dbFile = botsDbPath(home);
@@ -712,7 +681,11 @@ export function mountBotsIntoHost(ctx, { home, allowLegacyMigration = true }) {
   }), 'dsh-bots:http');
 
   ctx.inject?.(['tools'], (/** @type {any} */ host) => {
-    const install = () => installBotToolGuard(host, () => getRuntimeIfReady(), { presetScoped: false });
+    const install = () => {
+      const offGuard = installBotToolGuard(host, () => getRuntimeIfReady(), { presetScoped: false });
+      const offEndTurn = ensureBuiltinEndTurnTool(host);
+      return () => { offEndTurn(); offGuard(); };
+    };
     return typeof host.effect === 'function' ? host.effect(install, 'dsh-bots:tool-guard') : install();
   });
 
@@ -730,12 +703,29 @@ export function mountBotsIntoHost(ctx, { home, allowLegacyMigration = true }) {
     };
   }));
 
-  return {
-    ensureRuntime,
-    getRuntimeIfReady,
-    close: disposeAll,
-    get instance() { return instance; },
-  };
+  ctx.provide?.('botsTaskControl', {
+    get available() { return !disposed; },
+    async inspect() {
+      if (disposed) return { available: false, reason: 'disposed' };
+      if (!instance && !fs.existsSync(dbFile)) return { available: true, activeWork: [], details: [] };
+      try {
+        const rt = ensureRuntime();
+        if (!rt) return { available: false, reason: 'bots_runtime_unavailable' };
+        const activeWork = rt.inspectTaskControlWork?.() ?? [];
+        return { available: true, activeWork, details: activeWork };
+      } catch (err) { return { available: false, reason: String(/** @type {any} */ (err)?.message ?? err) }; }
+    },
+    async resumeAfterUnlock() {
+      if (disposed || (!instance && !fs.existsSync(dbFile))) return { ok: true, resumed: false };
+      const rt = ensureRuntime();
+      if (!rt) return { ok: false, resumed: false };
+      await rt.groupsService?.resumePending?.();
+      await rt.executionEngine?.drainWakeOutbox?.();
+      await rt.worktreeRunner?.retryPendingCleanups?.();
+      return { ok: true, resumed: true };
+    },
+  });
+  return { ensureRuntime, getRuntimeIfReady, close: disposeAll, get instance() { return instance; } };
 }
 
 /**

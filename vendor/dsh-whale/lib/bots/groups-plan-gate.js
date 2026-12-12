@@ -3,7 +3,6 @@
  * cycle guards, Phase 2 summary) and group image/reply-mode normalization helpers.
  */
 import crypto from 'node:crypto';
-import { parseAndValidateVerifyCommand } from 'dsh-shared/verify-command';
 import {
   BOT_GROUP_LIMITS,
   BOT_WORKER_MAX_CONCURRENCY,
@@ -13,6 +12,7 @@ import {
 import { isStoppedAt } from './groups-store.js';
 import { memberSessionKey } from './groups-handoff.js';
 import { createPlanExecutionRunner } from './groups-plan-runner.js';
+import { normalizePlanStepExecutionFields } from './groups-plan-spec.js';
 
 export const MAX_PLAN_DEPTH = 6;
 export const MAX_PLAN_CONCURRENCY = BOT_WORKER_MAX_CONCURRENCY;
@@ -127,8 +127,8 @@ function hasGraphCycle(adj) {
   return false;
 }
 
-/** @param {any} raw @param {number} idx @param {string} coordinatorBotId @param {Set<string>} memberSet @param {number} baseDepth @param {number} maxDepth @param {Set<string>} pausedSet @param {((botId: string) => boolean) | null} isBotStopped */
-function normalizeAndCheckStep(raw, idx, coordinatorBotId, memberSet, baseDepth, maxDepth, pausedSet, isBotStopped) {
+/** @param {any} raw @param {number} idx @param {string} coordinatorBotId @param {Set<string>} memberSet @param {number} baseDepth @param {number} maxDepth @param {Set<string>} pausedSet @param {((botId: string) => boolean) | null} isBotStopped @param {Record<string, any>} [specOptions] */
+function normalizeAndCheckStep(raw, idx, coordinatorBotId, memberSet, baseDepth, maxDepth, pausedSet, isBotStopped, specOptions = {}) {
   if (!raw || typeof raw !== 'object') {
     throw Object.assign(new Error(`Plan step #${idx + 1} must be an object`), { code: 'invalid_argument' });
   }
@@ -158,7 +158,8 @@ function normalizeAndCheckStep(raw, idx, coordinatorBotId, memberSet, baseDepth,
       code: 'depth_exceeded', data: { stepId, depth, maxDepth },
     });
   }
-  return { stepId, fromBotId, botId, task, depth, dependsOn };
+  const execFields = normalizePlanStepExecutionFields(raw, stepId, specOptions);
+  return { stepId, fromBotId, botId, task, depth, dependsOn, ...execFields };
 }
 
 /** @param {Array<any>} normalized @param {Map<string, any>} byId */
@@ -210,6 +211,9 @@ function assertNoPlanCycles(normalized, byId) {
  *   maxDepth?: number,
  *   pausedBotIds?: Iterable<string> | null,
  *   isBotStopped?: ((botId: string) => boolean) | null,
+ *   allowCustomVerifyCmd?: boolean,
+ *   customVerifyProfiles?: Record<string, string> | null,
+ *   dshHome?: string,
  * }} input
  */
 export function validatePlanSteps({
@@ -220,16 +224,20 @@ export function validatePlanSteps({
   maxDepth = MAX_PLAN_DEPTH,
   pausedBotIds = null,
   isBotStopped = null,
+  allowCustomVerifyCmd = false,
+  customVerifyProfiles = null,
+  dshHome = '',
 }) {
   if (!Array.isArray(steps) || steps.length === 0) {
     throw Object.assign(new Error('Plan must include at least one step'), { code: 'invalid_argument' });
   }
   const memberSet = new Set(memberBotIds ?? []);
   const pausedSet = new Set(pausedBotIds ?? []);
+  const specOptions = { allowCustomVerifyCmd, customVerifyProfiles, dshHome };
   /** @type {Map<string, any>} */
   const byId = new Map();
   const normalized = steps.map((raw, idx) => {
-    const item = normalizeAndCheckStep(raw, idx, coordinatorBotId, memberSet, baseDepth, maxDepth, pausedSet, isBotStopped);
+    const item = normalizeAndCheckStep(raw, idx, coordinatorBotId, memberSet, baseDepth, maxDepth, pausedSet, isBotStopped, specOptions);
     if (byId.has(item.stepId)) {
       throw Object.assign(new Error(`Duplicate plan stepId: ${item.stepId}`), {
         code: 'invalid_argument', data: { stepId: item.stepId },
@@ -274,19 +282,28 @@ function extractJsonPlan(planText) {
   try { return JSON.parse(candidate); } catch { return null; }
 }
 
+const OPTIONAL_PLAN_STEP_STR_KEYS = Object.freeze(['verifyProfileId', 'verifyCmd', 'cwd', 'into', 'doneMeans']);
+
 /** @param {any} entry @param {any} target */
 function resolvePlanStepWorkerMeta(entry, target) {
-  const workerAgent = cleanStr(entry.workerAgent) || cleanStr(target?.defaultWorkerAgent) || null;
-  const workerRuntime = workerAgent ? 'acp' : 'native';
-  const workerLabel = cleanStr(entry.workerLabel) || workerAgent || 'Wisle Core';
-  const rawVerifyCmd = cleanStr(entry.verifyCmd);
-  const verifyCmd = rawVerifyCmd && parseAndValidateVerifyCommand(rawVerifyCmd).ok ? rawVerifyCmd : null;
-  return {
+  const nested = entry?.executionSpec && typeof entry.executionSpec === 'object' ? entry.executionSpec : null;
+  const src = nested ? { ...entry, ...nested } : (entry ?? {});
+  const workerAgent = cleanStr(src.workerAgent) || cleanStr(target?.defaultWorkerAgent) || null;
+  const workerRuntime = cleanStr(src.workerRuntime) || (workerAgent ? 'acp' : 'native');
+  const workerModel = cleanStr(src.workerModel) || cleanStr(target?.defaultWorkerModel) || null;
+  /** @type {Record<string, any>} */
+  const meta = {
     workerAgent,
     workerRuntime,
-    workerLabel,
-    ...(verifyCmd ? { verifyCmd } : {}),
+    workerLabel: cleanStr(src.workerLabel) || workerAgent || 'Wisle Core',
   };
+  if (workerModel) meta.workerModel = workerModel;
+  for (const key of OPTIONAL_PLAN_STEP_STR_KEYS) {
+    const val = cleanStr(src[key]);
+    if (val) meta[key] = val;
+  }
+  if (nested) meta.executionSpec = nested;
+  return meta;
 }
 
 /** @param {any} entry @param {number} index @param {Array<any>} memberBots @param {string} coordinatorBotId */
@@ -355,12 +372,15 @@ function parseCoordinatorPlanSteps(planText, allMemberBots, coordinatorBotId) {
 
 /** @param {any} deps */
 export function createCoordinatorPlanGate({
+  ctx = null,
+  dshHome = '',
   botsStore,
   groupsStore,
   eventBus,
   enrichGroup,
   ensureMemberSession,
   driveMemberReply,
+  executionEngine = null,
   beginAdmission = null,
   isAdmissionOpen = null,
 }) {
@@ -520,10 +540,13 @@ export function createCoordinatorPlanGate({
     return { kind: 'coordinator', group, coordinatorBot, sessionId, opId, quotedHistory, appended, deduplicated: false, targetBotIds: [coordinatorBot.id] };
   }
 
-  const { prepareApprovedStepPlans, executeClaimedPlan, resumeExecutingPlan, resumePlanningPhase } = createPlanExecutionRunner({
+  const { prepareApprovedStepPlans, executeClaimedPlan, resumeExecutingPlan, resumePlanningPhase, recordPlanStepResult } = createPlanExecutionRunner({
+    ctx,
+    dshHome,
     groupsStore,
     botsStore,
     eventBus,
+    executionEngine,
     activePlanExecutions,
     admissionOpen,
     findGroupMessage,
@@ -572,9 +595,10 @@ export function createCoordinatorPlanGate({
       const preSid = cleanStr(rawGroup.memberSessionIds?.[memberSessionKey(bot.id, threadId)]) || null;
       const workerMeta = resolvePlanStepWorkerMeta(step, bot);
       const entry = {
-        stepId: step.stepId, stepKey, planRevision, fromBotId: step.fromBotId,
+        stepId: step.stepId, stepKey, planRevision, attemptEpoch: 1, fromBotId: step.fromBotId,
         botId: bot.id, botName: bot.name, task: step.task, depth: step.depth, dependsOn: step.dependsOn,
         ...workerMeta,
+        ...(step.executionSpec ? { executionSpec: step.executionSpec } : {}),
         operationId, sessionId: preSid, status: 'pending', verifyStatus: null, verifyExitCode: null, reply: null, error: null,
       };
       activeSteps.push(entry);
@@ -769,6 +793,7 @@ export function createCoordinatorPlanGate({
     approveGroupPlan,
     resumeExecutingPlan,
     resumePlanningPhase,
+    recordPlanStepResult,
     listActivePlanExecutions,
   };
 }

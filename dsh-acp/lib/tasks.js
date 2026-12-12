@@ -2,10 +2,26 @@
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { listDirectChildren, safeGetService } from './host-contract.js';
+import { createTaskCheckout, normalizeWorktreeBase, removeTaskCheckout } from './isolation.js';
 import { readJsonStore, writeJsonStore } from './store-file.js';
 
 export const TASK_ADMISSION = 'configured-agent-task';
 export const TASK_QUIET_MS = 5 * 60 * 1000;
+const CHECKOUT_FIELDS = ['repositoryRoot', 'baseCommit', 'headCommit', 'worktreeBase', 'seedCommit', 'seedRef', 'includedDirtyFiles', 'includedDirtyBytes', 'seedRefCleaned'];
+
+export function pickCheckoutMetadata(source) {
+  if (!source?.repositoryRoot) return {};
+  const meta = { repositoryRoot: source.repositoryRoot, baseCommit: source.baseCommit };
+  if (source.headCommit) meta.headCommit = source.headCommit;
+  if (source.worktreeBase) meta.worktreeBase = source.worktreeBase;
+  if (source.seedCommit) meta.seedCommit = source.seedCommit;
+  return meta;
+}
+
+export function clearCheckoutMetadata(target) {
+  if (!target || typeof target !== 'object') return;
+  for (const field of CHECKOUT_FIELDS) delete target[field];
+}
 const terminal = (task) => Boolean(task?.endedAt);
 const text = (output = []) => output.filter((part) => part.type === 'text').map((part) => part.text).join('\n');
 const statusOf = (reason) => reason === 'completed' ? 'completed' : reason === 'aborted' ? 'cancelled' : 'failed';
@@ -365,6 +381,13 @@ export function createTaskStore(ctx, storeFile) {
     }, { global: true });
   }
   return { begin, attach, once, lookupIdempotent, snapshot, cancel, recover, get, latest, latestByChild, activeByChild, install, save, finish, tasks, activity, checkActivity,
+    prepareCheckout(cwd, taskId, optionsOrSignal) {
+      return createTaskCheckout(cwd, taskId, optionsOrSignal);
+    },
+    cleanupCheckout(repositoryRoot, directory, options) {
+      return removeTaskCheckout(repositoryRoot, directory, options);
+    },
+    normalizeWorktreeBase,
     setInteraction(childId, interaction) {
       const task = activeByChild(childId);
       if (task) { task.pendingInteraction = interaction; task.lastActivityAt = Date.now(); task.quiet = false; save(); const parent = service('agents')?.get(task.parentId); if (parent) append(parent, 'state', task); }
@@ -372,7 +395,7 @@ export function createTaskStore(ctx, storeFile) {
     async followup(parent, childId, message, signal) {
       const previous = latest(parent.id, childId);
       let task = previous;
-      if (previous && terminal(previous)) task = begin(parent, { childId, agentId: previous.agentId, agentName: previous.agentName, model: previous.model, modelName: previous.modelName, task: message, cwd: previous.cwd, options: previous.options, interactionMode: previous.interactionMode, runtimeMode: previous.runtimeMode, ...(previous.repositoryRoot ? { repositoryRoot: previous.repositoryRoot, baseCommit: previous.baseCommit } : {}) }, { delivery: 'host' });
+      if (previous && terminal(previous)) task = begin(parent, { childId, agentId: previous.agentId, agentName: previous.agentName, model: previous.model, modelName: previous.modelName, task: message, cwd: previous.cwd, options: previous.options, interactionMode: previous.interactionMode, runtimeMode: previous.runtimeMode, ...pickCheckoutMetadata(previous) }, { delivery: 'host' });
       try { return await service('subagents').sendMessage(parent, childId, [{ type: 'text', text: message }], { signal }); }
       catch (error) { if (task !== previous) await finish(parent, task, { output: [], stopReason: 'error', diagnostic: error.message }); throw error; }
     },

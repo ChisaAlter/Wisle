@@ -378,14 +378,15 @@ function createTunnelClient(options) {
     });
   }
 
-  /** @param {any} boundWs @param {number} boundGen @param {string} rpcId @param {string} code @param {string} message */
-  function sendRpcError(boundWs, boundGen, rpcId, code, message) {
+  /** @param {any} boundWs @param {number} boundGen @param {string} rpcId @param {string} code @param {string} message @param {Record<string, unknown>} [extra] */
+  function sendRpcError(boundWs, boundGen, rpcId, code, message, extra) {
     if (!rpcId) return;
+    const error = extra && typeof extra === 'object' ? { code, message, ...extra } : { code, message };
     sendFrameOnSocket(boundWs, boundGen, {
       type: 'rpc.response',
       rpcId,
       ok: false,
-      error: { code, message },
+      error,
     });
   }
 
@@ -435,7 +436,8 @@ function createTunnelClient(options) {
         sendFrameOnSocket(boundWs, boundGen, { type: 'rpc.response', rpcId, ok: true, result });
       }
     } catch (error) {
-      sendRpcError(boundWs, boundGen, rpcId, errorCodeOf(error), errorMessageOf(error));
+      const retryable = Boolean(error && typeof error === 'object' && 'retryable' in error && /** @type {any} */ (error).retryable === true);
+      sendRpcError(boundWs, boundGen, rpcId, errorCodeOf(error), errorMessageOf(error), retryable ? { retryable: true } : undefined);
     } finally {
       inFlightRpcs = Math.max(0, inFlightRpcs - 1);
     }

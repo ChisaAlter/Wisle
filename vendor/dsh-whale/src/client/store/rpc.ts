@@ -23,6 +23,9 @@ export const RPC_METHODS = Object.freeze({
   GROUP_ITEMS_LIST: sharedMethods.GROUP_ITEMS_LIST ?? 'bots.groups.items',
   CHAT_DELETE: sharedMethods.CHAT_DELETE ?? 'bots.chat.delete',
   WORK_STOP: sharedMethods.WORK_STOP ?? 'bots.work.stop',
+  WORK_DIFF: sharedMethods.WORK_DIFF ?? 'bots.work.diff',
+  WORK_MERGE: sharedMethods.WORK_MERGE ?? 'bots.work.merge',
+  WORK_DISCARD: sharedMethods.WORK_DISCARD ?? 'bots.work.discard',
 } as const);
 
 export type BotRpcMethodName = (typeof RPC_METHODS)[keyof typeof RPC_METHODS];
@@ -104,7 +107,9 @@ export interface BotWorkerRow {
   sessionId?: string;
   title?: string;
   label?: string;
-  state: 'running' | 'working' | 'needs-you' | 'failed' | 'done' | 'sleeping' | 'unreachable';
+  state: 'running' | 'working' | 'needs-you' | 'parked' | 'failed' | 'done' | 'sleeping' | 'unreachable';
+  parkedReason?: string | null;
+  parkedDeadline?: number | null;
   startedAt?: number;
   settledAt?: number;
   updatedAt?: number;
@@ -153,6 +158,7 @@ export interface BotRecord {
   muted?: boolean;
   projectId?: string | null;
   permissionMode?: string | null;
+  writableDirs?: string[];
   paused?: boolean;
   disconnected?: boolean;
   hostName?: string | null;
@@ -179,7 +185,6 @@ export interface BotRecord {
   notifications?: BotNotifications;
   lookAroundEnabled?: boolean;
   lookAroundInterval?: string;
-  tidyUpEnabled?: boolean;
   kickoff?: BotKickoffState | null;
   waits?: BotWaitEntry[];
   workers?: { permission?: number; working?: number; failed?: number };
@@ -228,7 +233,9 @@ export interface BotItemRecord {
   id: string;
   botId: string;
   title: string;
-  status: 'planned' | 'working' | 'needs_you' | 'done' | 'canceled';
+  status: 'planned' | 'working' | 'review' | 'needs_you' | 'waiting' | 'parked' | 'done' | 'canceled';
+  parkedReason?: string | null;
+  parkedDeadline?: number | null;
   summary?: string;
   doneMeans?: string;
   links?: Array<{ label?: string; url: string }>;
@@ -1086,7 +1093,7 @@ export async function togglePetVoice(enabled: boolean): Promise<PetVoiceState> {
   }
 }
 
-export type BotItemStatus = 'planned' | 'working' | 'needs_you' | 'waiting' | 'done' | 'canceled';
+export type BotItemStatus = 'planned' | 'working' | 'review' | 'needs_you' | 'waiting' | 'parked' | 'done' | 'canceled';
 
 export interface BotProjectOption {
   id: string;
@@ -1182,6 +1189,118 @@ export async function renameBotGroup(params: {
   threadTitle?: string;
 }): Promise<{ group?: BotGroupRecord; thread?: BotGroupThread } | null> {
   return callBotRpc<{ group?: BotGroupRecord; thread?: BotGroupThread } | null>(RPC_METHODS.GROUPS_RENAME, params);
+}
+
+export interface BotWorkDiffParams {
+  botId?: string;
+  itemUid?: string;
+  dispatchId?: string;
+  repoPath?: string;
+  worktreePath?: string;
+  baseRef?: string;
+  targetRef?: string;
+}
+
+export interface BotWorkDiffFile {
+  path: string;
+  status?: string;
+  additions?: number;
+  deletions?: number;
+}
+
+export interface BotWorkDiffResult {
+  ok?: boolean;
+  diff?: string;
+  files?: Array<string | BotWorkDiffFile>;
+  treeOid?: string | null;
+  candidateOid?: string | null;
+  targetOid?: string | null;
+  headOid?: string | null;
+  baseRef?: string | null;
+  targetRef?: string | null;
+  branchName?: string | null;
+  dispatchId?: string | null;
+  itemUid?: string | null;
+  mergePreview?: {
+    clean?: boolean;
+    conflicts?: string[];
+    summary?: string;
+  } | string | null;
+  summary?: string | null;
+}
+
+export interface BotWorkMergeParams {
+  botId?: string;
+  itemUid?: string;
+  reviewUid?: string;
+  dispatchId?: string;
+  repoPath?: string;
+  worktreePath?: string;
+  sourceRef?: string;
+  targetRef?: string;
+  expectedSourceTreeOid?: string;
+  expectedTargetOid?: string;
+  candidateDigest?: string;
+  note?: string;
+  strategy?: string;
+}
+
+export interface BotWorkMergeResult {
+  ok?: boolean;
+  dispatchId?: string | null;
+  merged?: boolean;
+  item?: Record<string, unknown>;
+  review?: Record<string, unknown>;
+  merge?: Record<string, unknown>;
+  cleanup?: Record<string, unknown> | null;
+}
+
+export interface BotWorkDiscardParams {
+  botId?: string;
+  itemUid?: string;
+  reviewUid?: string;
+  dispatchId?: string;
+  repoPath?: string;
+  worktreePath?: string;
+  branchName?: string;
+  reason?: string;
+}
+
+export interface BotWorkDiscardResult {
+  ok?: boolean;
+  discarded?: boolean;
+  dispatchId?: string | null;
+  review?: Record<string, unknown> | null;
+  cleanup?: Record<string, unknown> | null;
+}
+
+export async function workDiff(params: BotWorkDiffParams): Promise<BotWorkDiffResult> {
+  const res = await callBotRpc<BotWorkDiffResult | null>(RPC_METHODS.WORK_DIFF, { ...params });
+  return res && typeof res === 'object' ? res : { ok: false, diff: '' };
+}
+
+export async function workMerge(params: BotWorkMergeParams): Promise<BotWorkMergeResult> {
+  const res = await callBotRpc<BotWorkMergeResult | null>(RPC_METHODS.WORK_MERGE, { ...params });
+  return res && typeof res === 'object' ? res : { ok: true };
+}
+
+export async function workDiscard(params: BotWorkDiscardParams): Promise<BotWorkDiscardResult> {
+  const res = await callBotRpc<BotWorkDiscardResult | null>(RPC_METHODS.WORK_DISCARD, { ...params });
+  return res && typeof res === 'object' ? res : { ok: true, discarded: true };
+}
+
+export async function updateBotWritableDirs(
+  botId: string,
+  writableDirs: string[],
+): Promise<BotRecord | null> {
+  const res = await callBotRpc<{ bot?: BotRecord } | BotRecord | null>(RPC_METHODS.UPDATE, {
+    id: botId,
+    botId,
+    patch: { writableDirs },
+    writableDirs,
+  });
+  if (!res || typeof res !== 'object') return null;
+  return ('bot' in res && res.bot ? res.bot : res) as BotRecord;
 }
 
 export async function sweepQuietBotChats(openTabSessionIds: string[]): Promise<{ closedCount?: number; ok?: boolean } | null> {

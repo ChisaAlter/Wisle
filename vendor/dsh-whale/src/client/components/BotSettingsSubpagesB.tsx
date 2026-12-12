@@ -1,7 +1,7 @@
-// Bot Settings Drill-down Subpages B (3 of 12):
-// 7. memory (Facts add/edit/forget + memory/ topic files; History 90-day audit + Undo)
-// 8. connectors (embeds BotConnectorsTab)
-// 9. who-can-ask (<=200 member allowlist + pending access requests)
+// Bot Settings Drill-down Subpages B:
+// 6. memory (NOTES.md viewer/editor + FTS5 full-text search across NOTES/journal/reports/decisions)
+// 7. connectors (embeds BotConnectorsTab)
+// 8. who-can-ask (<=200 member allowlist + pending access requests)
 // Re-exports BotToolsSubpage, BotSkillsSubpage, BotSharingSubpage from BotSettingsSubpagesC.
 
 import { useCallback, useEffect, useState } from 'react';
@@ -16,8 +16,8 @@ import {
 } from '../store/rpc';
 import { BotConnectorsTab } from './BotConnectorsTab';
 import type { SubpageProps } from './BotSettingsSubpagesA';
-import { IconCheck, IconEdit, IconFileText, IconPlus, IconSearch, IconTrash, IconUndo } from './Icons';
-import { Button, SettingsSelect } from './Primitives';
+import { IconFileText, IconPlus, IconSearch, IconTrash } from './Icons';
+import { Button, SettingsDirtyBar, SettingsSelect, SettingsTextarea } from './Primitives';
 
 export {
   BotSharingSubpage,
@@ -25,84 +25,58 @@ export {
   BotToolsSubpage,
 } from './BotSettingsSubpagesC';
 
-// Mirrors `parseMemoryLine()` + `lineNumber` from lib/bots/service.js `memoryList`.
-interface MemoryFactRow {
-  isFact?: boolean;
-  raw?: string;
-  bullet?: string;
-  date?: string | null;
-  body?: string;
-  source?: string | null;
-  key?: string;
-  lineNumber?: number;
-  text?: string;
+interface MemoryNotesPayload {
+  content?: string;
+  topicFiles?: string[];
+  journalFiles?: string[];
 }
 
-interface MemoryListPayload {
-  facts: MemoryFactRow[];
-  loadedLimit: number;
-  totalLines: number;
-  truncatedCount: number;
-  topicFiles: string[];
-  archiveExists: boolean;
-}
-
-type MemoryHistoryLine = string | { line?: string } | null | undefined;
-
-// Mirrors `appendHistory()` entries from lib/bots/memory-service.js (`added`/`removed` are string[]).
-interface MemoryHistoryEntry {
-  id: string;
-  kind?: string;
-  actor?: string;
-  at?: number;
-  of?: string;
-  sourceLabel?: string;
-  added?: MemoryHistoryLine[];
-  removed?: MemoryHistoryLine[];
-  kept?: MemoryHistoryLine[];
-  redacted?: boolean;
-  undoable?: boolean;
-  createdAt?: number;
-}
-
-function factBody(fact: MemoryFactRow | null | undefined): string {
-  return String(fact?.body ?? fact?.text ?? fact?.raw ?? '');
-}
-
-function factMatch(fact: MemoryFactRow): string {
-  return String(fact.raw ?? '').trim() || factBody(fact);
-}
-
-function historyLine(item: MemoryHistoryLine): string {
-  return typeof item === 'string' ? item : String(item?.line ?? '');
-}
-
-function undoneChangeIds(entries: MemoryHistoryEntry[]): Set<string> {
-  const ids = new Set<string>();
-  for (const entry of entries) {
-    if (entry?.kind === 'undo' && typeof entry.of === 'string') ids.add(entry.of);
-  }
-  return ids;
-}
-
-export function BotMemorySubpage({
-  bot,
-  initialTab = 'facts',
-}: SubpageProps & { initialTab?: 'facts' | 'history' }) {
+export function BotMemorySubpage({ bot }: SubpageProps) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
-  const [tab, setTab] = useState<'facts' | 'history'>(initialTab);
-  const [mem, setMem] = useState<MemoryListPayload | null>(null);
-  const [history, setHistory] = useState<MemoryHistoryEntry[]>([]);
-  const [newFact, setNewFact] = useState('');
-  const [editingIdx, setEditingIdx] = useState<number | null>(null);
-  const [editDraft, setEditDraft] = useState('');
-  const [topicPreview, setTopicPreview] = useState<{ name: string; content: string } | null>(null);
+  const [diskNotes, setDiskNotes] = useState('');
+  const [notesDraft, setNotesDraft] = useState('');
+  const [loadingNotes, setLoadingNotes] = useState(true);
+  const [savingNotes, setSavingNotes] = useState(false);
+  const [extraFiles, setExtraFiles] = useState<string[]>([]);
+  const [filePreview, setFilePreview] = useState<{ relPath: string; content: string } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchScope, setSearchScope] = useState<'all' | 'bot' | 'team' | 'project'>('all');
   const [searchHits, setSearchHits] = useState<BotMemorySearchHit[] | null>(null);
   const [searching, setSearching] = useState(false);
-  const [busy, setBusy] = useState(false);
+
+  const loadNotes = useCallback(async () => {
+    setLoadingNotes(true);
+    try {
+      let text = '';
+      try {
+        const fileRes = await callBotRpc<{ content?: string }>(RPC_METHODS.FILES_READ, {
+          botId: bot.id,
+          path: 'NOTES.md',
+          relPath: 'NOTES.md',
+        });
+        text = typeof fileRes?.content === 'string' ? fileRes.content : '';
+      } catch {
+        const listRes = await callBotRpc<MemoryNotesPayload>('bots.memory.list', { botId: bot.id }).catch(() => null);
+        text = typeof listRes?.content === 'string' ? listRes.content : '';
+      }
+      setDiskNotes(text);
+      setNotesDraft(text);
+
+      const listRes = await callBotRpc<MemoryNotesPayload>('bots.memory.list', { botId: bot.id }).catch(() => null);
+      const topics = Array.isArray(listRes?.topicFiles) ? listRes.topicFiles.map((n) => `memory/${n}`) : [];
+      const journals = Array.isArray(listRes?.journalFiles) ? listRes.journalFiles.map((n) => `memory/journal/${n}`) : [];
+      setExtraFiles([...journals, ...topics]);
+    } catch (err) {
+      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+    } finally {
+      setLoadingNotes(false);
+    }
+  }, [bot.id]);
+
+  useEffect(() => {
+    void loadNotes();
+  }, [loadNotes]);
 
   const runMemorySearch = async () => {
     const q = searchQuery.trim();
@@ -127,415 +101,179 @@ export function BotMemorySubpage({
     }
   };
 
-  const loadFacts = useCallback(async () => {
+  const saveNotes = async () => {
+    if (savingNotes) return;
+    setSavingNotes(true);
     try {
-      const res = await callBotRpc<MemoryListPayload>('bots.memory.list', { botId: bot.id });
-      const facts = Array.isArray(res?.facts) ? res.facts.filter((f) => f && f.isFact !== false) : [];
-      setMem(res ? { ...res, facts, topicFiles: Array.isArray(res.topicFiles) ? res.topicFiles : [] } : null);
-    } catch (err) {
-      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
-    }
-  }, [bot.id]);
-
-  const loadHistory = useCallback(async () => {
-    try {
-      const res = await callBotRpc<{ entries?: MemoryHistoryEntry[] } | MemoryHistoryEntry[]>(
-        RPC_METHODS.MEMORY_HISTORY,
-        { botId: bot.id, limit: 100 },
-      );
-      const list = Array.isArray(res) ? res : (res?.entries ?? []);
-      setHistory(Array.isArray(list) ? list.filter((e) => e && typeof e.id === 'string') : []);
-    } catch (err) {
-      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
-    }
-  }, [bot.id]);
-
-  useEffect(() => {
-    void loadFacts();
-    void loadHistory();
-  }, [loadFacts, loadHistory]);
-
-  const addFact = async () => {
-    const text = newFact.trim();
-    if (!text || busy) {
-      return;
-    }
-    setBusy(true);
-    try {
-      await callBotRpc('bots.memory.add', { botId: bot.id, text });
-      setNewFact('');
-      await Promise.all([loadFacts(), loadHistory()]);
-    } catch (err) {
-      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const commitEdit = async (fact: MemoryFactRow) => {
-    const nextText = editDraft.trim();
-    if (!nextText) {
-      return;
-    }
-    setBusy(true);
-    try {
-      await callBotRpc(RPC_METHODS.MEMORY_EDIT, {
+      await callBotRpc(RPC_METHODS.FILES_WRITE, {
         botId: bot.id,
-        match: factMatch(fact),
-        nextText,
-        date: fact.date ?? undefined,
+        path: 'NOTES.md',
+        relPath: 'NOTES.md',
+        content: notesDraft,
       });
-      setEditingIdx(null);
-      await Promise.all([loadFacts(), loadHistory()]);
+      setDiskNotes(notesDraft);
+      botsStore.pushToast({ message: `NOTES.md · ${tr('settings.bots.saved', 'Saved')}`, tone: 'success' });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     } finally {
-      setBusy(false);
+      setSavingNotes(false);
     }
   };
 
-  const forgetFact = async (fact: MemoryFactRow) => {
-    setBusy(true);
-    try {
-      await callBotRpc(RPC_METHODS.MEMORY_FORGET, { botId: bot.id, fact: factMatch(fact) });
-      await Promise.all([loadFacts(), loadHistory()]);
-    } catch (err) {
-      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const undoEntry = async (changeId: string) => {
-    setBusy(true);
-    try {
-      await callBotRpc(RPC_METHODS.MEMORY_UNDO, { botId: bot.id, changeId });
-      botsStore.pushToast({ message: zh ? '已撤销记忆变更' : 'Memory change undone', tone: 'success' });
-      await Promise.all([loadFacts(), loadHistory()]);
-    } catch (err) {
-      botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const dirty = notesDraft !== diskNotes;
 
   return (
     <div className="dsh-bots-psection">
       <div className="dsh-bots-row">
-        <div className="dsh-bots-picker-seg">
-          <button
-            type="button"
-            className="dsh-bots-picker-seg-btn"
-            aria-pressed={tab === 'facts'}
-            onClick={() => setTab('facts')}
-          >
-            {tr('settings.bots.memoryFacts', 'Facts')} ({mem?.facts.length ?? 0})
-          </button>
-          <button
-            type="button"
-            className="dsh-bots-picker-seg-btn"
-            aria-pressed={tab === 'history'}
-            onClick={() => setTab('history')}
-          >
-            {tr('settings.bots.memoryHistory', 'History')} ({history.length})
-          </button>
-        </div>
-        {mem && mem.truncatedCount > 0 && (
-          <span className="dsh-bots-badge dsh-bots-badge-warn">
-            {zh ? `超出 ${mem.loadedLimit} 行上限 (+${mem.truncatedCount})` : `+${mem.truncatedCount} over cap`}
-          </span>
-        )}
+        <input
+          type="text"
+          className="dsh-bots-pinput"
+          placeholder={zh ? '全文检索记忆（NOTES / 日志 / 报告 / 决策 / 团队）…' : 'Search memory (NOTES / journal / reports / decisions / team)…'}
+          value={searchQuery}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            if (!e.target.value.trim()) setSearchHits(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void runMemorySearch();
+            }
+          }}
+        />
+        <SettingsSelect
+          aria-label={zh ? '记忆检索作用域' : 'Memory search scope'}
+          variant="inline"
+          size="sm"
+          align="end"
+          className="dsh-bots-select-inline"
+          fallbackClassName="dsh-bots-pselect dsh-bots-select-inline"
+          value={searchScope}
+          options={[
+            { id: 'all', label: zh ? '全部' : 'All' },
+            { id: 'bot', label: zh ? '队友' : 'Bot' },
+            { id: 'team', label: zh ? '团队' : 'Team' },
+            { id: 'project', label: zh ? '项目' : 'Project' },
+          ]}
+          onChange={(next) => setSearchScope(next as 'all' | 'bot' | 'team' | 'project')}
+        />
+        <Button
+          variant="outline"
+          size="sm"
+          shape="pill"
+          disabled={!searchQuery.trim() || searching}
+          onClick={() => void runMemorySearch()}
+        >
+          <IconSearch size={12} />
+          <span>{searching ? (zh ? '检索中' : '…') : (zh ? '检索' : 'Search')}</span>
+        </Button>
       </div>
 
-      {tab === 'facts' ? (
-        <>
+      {searchHits !== null && (
+        <div className="dsh-bots-pcard" data-dsh-bots-memory-search-results="">
           <div className="dsh-bots-row">
-            <input
-              type="text"
-              className="dsh-bots-pinput"
-              placeholder={zh ? '全文检索记忆（本队友 / 团队 / 项目）…' : 'Search memory (bot / team / project)…'}
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                if (!e.target.value.trim()) setSearchHits(null);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void runMemorySearch();
-                }
-              }}
-            />
-            <SettingsSelect
-              aria-label={zh ? '记忆检索作用域' : 'Memory search scope'}
-              variant="inline"
-              size="sm"
-              align="end"
-              className="dsh-bots-select-inline"
-              fallbackClassName="dsh-bots-pselect dsh-bots-select-inline"
-              value={searchScope}
-              options={[
-                { id: 'all', label: zh ? '全部' : 'All' },
-                { id: 'bot', label: zh ? '队友' : 'Bot' },
-                { id: 'team', label: zh ? '团队' : 'Team' },
-                { id: 'project', label: zh ? '项目' : 'Project' },
-              ]}
-              onChange={(next) => setSearchScope(next as 'all' | 'bot' | 'team' | 'project')}
-            />
-            <Button
-              variant="outline"
-              size="sm"
-              shape="pill"
-              disabled={!searchQuery.trim() || searching}
-              onClick={() => void runMemorySearch()}
-            >
-              <IconSearch size={12} />
-              <span>{searching ? (zh ? '检索中' : '…') : (zh ? '检索' : 'Search')}</span>
-            </Button>
-          </div>
-
-          {searchHits !== null && (
-            <div className="dsh-bots-pcard" data-dsh-bots-memory-search-results="">
-              <div className="dsh-bots-row">
-                <span className="dsh-bots-section-title">
-                  {zh ? `检索结果 (${searchHits.length})` : `Search results (${searchHits.length})`}
-                </span>
-                <button
-                  type="button"
-                  className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSearchHits(null);
-                  }}
-                >
-                  {zh ? '清除' : 'Clear'}
-                </button>
-              </div>
-              {searchHits.length === 0 ? (
-                <div className="dsh-bots-muted">{zh ? '未命中相关记忆条目。' : 'No matching memories.'}</div>
-              ) : (
-                searchHits.map((hit, idx) => (
-                  <div key={hit.entryId ?? idx} className="dsh-bots-timeline-entry">
-                    <div className="dsh-bots-row">
-                      <span className="dsh-bots-badge">{hit.scope || 'bot'}</span>
-                      <span className="dsh-bots-muted">{[hit.factDate, hit.sourceFile].filter(Boolean).join(' · ')}</span>
-                    </div>
-                    <div style={{ fontSize: 12.5, lineHeight: '19px' }}>{hit.body}</div>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-
-          <div className="dsh-bots-row">
-            <input
-              type="text"
-              className="dsh-bots-pinput"
-              placeholder={tr('settings.bots.addMemoryPlaceholder', 'Remember something new…')}
-              value={newFact}
-              onChange={(e) => setNewFact(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void addFact();
-                }
-              }}
-            />
+            <span className="dsh-bots-section-title">
+              {zh ? `检索结果 (${searchHits.length})` : `Search results (${searchHits.length})`}
+            </span>
             <button
               type="button"
-              className="dsh-bots-pbtn dsh-bots-pbtn-primary"
-              disabled={!newFact.trim() || busy}
-              onClick={() => void addFact()}
+              className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+              onClick={() => {
+                setSearchQuery('');
+                setSearchHits(null);
+              }}
             >
-              <IconPlus size={12} />
-              <span>{zh ? '添加' : 'Add'}</span>
+              {zh ? '清除' : 'Clear'}
             </button>
           </div>
-
-          {(mem?.facts ?? []).length === 0 ? (
-            <div className="dsh-bots-empty">{tr('settings.bots.memoryEmpty', 'No facts saved yet.')}</div>
+          {searchHits.length === 0 ? (
+            <div className="dsh-bots-muted">{zh ? '未命中相关记忆条目。' : 'No matching memories.'}</div>
           ) : (
-            (mem?.facts ?? []).map((fact, idx) => (
-              <div key={`${fact.lineNumber ?? idx}-${factBody(fact).slice(0, 24)}`} className="dsh-bots-pcard">
-                {editingIdx === idx ? (
-                  <div style={{ display: 'flex', gap: 6 }}>
-                    <input
-                      type="text"
-                      className="dsh-bots-pinput"
-                      value={editDraft}
-                      onChange={(e) => setEditDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          void commitEdit(fact);
-                        } else if (e.key === 'Escape') {
-                          setEditingIdx(null);
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-primary"
-                      onClick={() => void commitEdit(fact)}
-                    >
-                      <IconCheck size={11} />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="dsh-bots-row" style={{ alignItems: 'flex-start' }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ lineHeight: 1.5 }}>{factBody(fact)}</div>
-                      <div className="dsh-bots-muted" style={{ marginTop: 2 }}>
-                        {[fact.date, fact.source ? `from: ${fact.source}` : null].filter(Boolean).join(' · ')}
-                      </div>
-                    </div>
-                    <div style={{ display: 'inline-flex', gap: 2 }}>
-                      <button
-                        type="button"
-                        className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-                        title={zh ? '编辑' : 'Edit'}
-                        onClick={() => {
-                          setEditingIdx(idx);
-                          setEditDraft(factBody(fact));
-                        }}
-                      >
-                        <IconEdit size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon dsh-bots-pbtn-danger"
-                        title={zh ? '遗忘' : 'Forget'}
-                        onClick={() => void forgetFact(fact)}
-                      >
-                        <IconTrash size={11} />
-                      </button>
-                    </div>
-                  </div>
-                )}
+            searchHits.map((hit, idx) => (
+              <div key={hit.entryId ?? idx} className="dsh-bots-timeline-entry">
+                <div className="dsh-bots-row">
+                  <span className="dsh-bots-badge">{hit.scope || 'bot'}</span>
+                  <span className="dsh-bots-muted">{[hit.factDate, hit.sourceFile].filter(Boolean).join(' · ')}</span>
+                </div>
+                <div style={{ fontSize: 12.5, lineHeight: '19px' }}>{hit.body}</div>
               </div>
             ))
           )}
+        </div>
+      )}
 
-          {((mem?.topicFiles?.length ?? 0) > 0 || mem?.archiveExists) && (
-            <div className="dsh-bots-psection" style={{ marginTop: 6 }}>
-              <span className="dsh-bots-section-title">{zh ? '主题记忆文件' : 'Topic files'}</span>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                {[...(mem?.topicFiles ?? []), ...(mem?.archiveExists ? ['archive.md'] : [])].map((name) => (
-                  <Button
-                    key={name}
-                    variant="outline"
-                    size="sm"
-                    shape="pill"
-                    onClick={async () => {
-                      const res = await callBotRpc<{ content?: string }>(RPC_METHODS.FILES_READ, {
-                        botId: bot.id,
-                        path: `memory/${name}`,
-                        relPath: `memory/${name}`,
-                      });
-                      setTopicPreview({ name, content: res?.content ?? '' });
-                    }}
-                  >
-                    <IconFileText size={11} />
-                    <span>{name}</span>
-                  </Button>
-                ))}
+      <div className="dsh-bots-psection">
+        <div className="dsh-bots-row">
+          <span className="dsh-bots-section-title" style={{ fontFamily: 'var(--ds-font-family-code)' }}>NOTES.md</span>
+          <span className="dsh-bots-muted">
+            {zh ? '按需读写的长期笔记（压缩后首轮自动提示回读）' : 'On-demand durable notes (re-read automatically after compaction)'}
+          </span>
+        </div>
+        <SettingsTextarea
+          mono
+          style={{ minHeight: 240 }}
+          disabled={loadingNotes}
+          placeholder={tr('settings.bots.memoryEmpty', 'No notes saved yet.')}
+          value={notesDraft}
+          onChange={(e) => setNotesDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+              e.preventDefault();
+              if (dirty) void saveNotes();
+            }
+          }}
+        />
+        <SettingsDirtyBar
+          dirty={dirty}
+          busy={savingNotes}
+          saveDisabled={loadingNotes}
+          message={zh ? 'NOTES.md 有未保存更改' : 'Unsaved changes in NOTES.md'}
+          discardLabel={zh ? '还原' : 'Discard'}
+          saveLabel={savingNotes ? tr('settings.bots.saving', 'Saving…') : (zh ? '保存' : 'Save')}
+          onDiscard={() => setNotesDraft(diskNotes)}
+          onSave={() => void saveNotes()}
+        />
+      </div>
+
+      {extraFiles.length > 0 && (
+        <div className="dsh-bots-psection" style={{ marginTop: 6 }}>
+          <span className="dsh-bots-section-title">{zh ? '工作日志与历史归档' : 'Journals & archives'}</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+            {extraFiles.map((relPath) => (
+              <Button
+                key={relPath}
+                variant="outline"
+                size="sm"
+                shape="pill"
+                onClick={async () => {
+                  const res = await callBotRpc<{ content?: string }>(RPC_METHODS.FILES_READ, {
+                    botId: bot.id,
+                    path: relPath,
+                    relPath,
+                  });
+                  setFilePreview({ relPath, content: res?.content ?? '' });
+                }}
+              >
+                <IconFileText size={11} />
+                <span>{relPath}</span>
+              </Button>
+            ))}
+          </div>
+          {filePreview && (
+            <div className="dsh-bots-pcard">
+              <div className="dsh-bots-row">
+                <strong style={{ fontFamily: 'var(--ds-font-family-code)', fontSize: 12 }}>{filePreview.relPath}</strong>
+                <Button variant="ghost" size="sm" shape="pill" onClick={() => setFilePreview(null)}>
+                  {zh ? '关闭' : 'Close'}
+                </Button>
               </div>
-              {topicPreview && (
-                <div className="dsh-bots-pcard">
-                  <div className="dsh-bots-row">
-                    <strong style={{ fontFamily: 'var(--ds-font-family-code)', fontSize: 12 }}>{topicPreview.name}</strong>
-                    <Button variant="ghost" size="sm" shape="pill" onClick={() => setTopicPreview(null)}>
-                      {zh ? '关闭' : 'Close'}
-                    </Button>
-                  </div>
-                  <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 11.5, maxHeight: 180, overflowY: 'auto' }}>
-                    {topicPreview.content}
-                  </pre>
-                </div>
-              )}
+              <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 11.5, maxHeight: 180, overflowY: 'auto' }}>
+                {filePreview.content}
+              </pre>
             </div>
-          )}
-        </>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {history.length === 0 ? (
-            <div className="dsh-bots-empty">{zh ? '近 90 天暂无记忆变更记录。' : 'No memory history in the last 90 days.'}</div>
-          ) : (
-            (() => {
-              const undone = undoneChangeIds(history);
-              return history.map((entry) => (
-                <MemoryHistoryCard
-                  key={entry.id}
-                  entry={entry}
-                  undone={undone.has(entry.id)}
-                  busy={busy}
-                  zh={zh}
-                  locale={locale}
-                  undoLabel={tr('settings.bots.memoryUndo', 'Undo')}
-                  onUndo={(id) => void undoEntry(id)}
-                />
-              ));
-            })()
           )}
         </div>
       )}
-    </div>
-  );
-}
-
-function memoryHistoryStatus(entry: MemoryHistoryEntry, undone: boolean, zh: boolean): string {
-  if (undone) return zh ? '已撤销' : 'Undone';
-  if (entry.redacted) return zh ? '含脱敏内容不可撤销' : 'Redacted';
-  return zh ? '不可撤销' : 'Not undoable';
-}
-
-function MemoryHistoryCard({
-  entry,
-  undone,
-  busy,
-  zh,
-  locale,
-  undoLabel,
-  onUndo,
-}: {
-  entry: MemoryHistoryEntry;
-  undone: boolean;
-  busy: boolean;
-  zh: boolean;
-  locale: string;
-  undoLabel: string;
-  onUndo: (changeId: string) => void;
-}) {
-  const ts = Number(entry.at ?? entry.createdAt ?? 0);
-  const added = (Array.isArray(entry.added) ? entry.added : []).map(historyLine).filter(Boolean);
-  const removed = (Array.isArray(entry.removed) ? entry.removed : []).map(historyLine).filter(Boolean);
-  const kept = (Array.isArray(entry.kept) ? entry.kept : []).map(historyLine).filter(Boolean);
-  const canUndo = entry.undoable === true && !undone;
-  return (
-    <div className="dsh-bots-pcard">
-      <div className="dsh-bots-row">
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <span className="dsh-bots-badge">{entry.kind || 'edit'}</span>
-          <span className="dsh-bots-muted">{entry.actor || 'owner'}</span>
-          <span className="dsh-bots-muted">{ts > 0 ? new Date(ts).toLocaleString(locale) : ''}</span>
-        </div>
-        {canUndo ? (
-          <button type="button" className="dsh-bots-pbtn dsh-bots-pbtn-xs" disabled={busy} onClick={() => onUndo(entry.id)}>
-            <IconUndo size={11} />
-            <span>{undoLabel}</span>
-          </button>
-        ) : (
-          <span className="dsh-bots-muted">{memoryHistoryStatus(entry, undone, zh)}</span>
-        )}
-      </div>
-      {added.map((line, i) => (
-        <div key={`a-${i}`} className="dsh-bots-diff-add">+ {line}</div>
-      ))}
-      {removed.map((line, i) => (
-        <div key={`r-${i}`} className="dsh-bots-diff-del">− {line}</div>
-      ))}
-      {kept.map((line, i) => (
-        <div key={`k-${i}`} className="dsh-bots-muted">= {line}</div>
-      ))}
     </div>
   );
 }

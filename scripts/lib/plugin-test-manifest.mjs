@@ -8,10 +8,6 @@
 /** @type {readonly PureNodePluginSuite[]} */
 export const PURE_NODE_PLUGIN_SUITES = [
   {
-    dir: 'vendor/dsh-project',
-    globs: ['vendor/dsh-project/tests/*.test.mjs'],
-  },
-  {
     dir: 'vendor/dsh-deepseek-tools',
     globs: [
       'vendor/dsh-deepseek-tools/tests/*.test.mjs',

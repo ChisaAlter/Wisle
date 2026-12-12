@@ -17,7 +17,6 @@ const THIRD_PARTY_CAPABILITIES = Object.freeze([
   'show-secret',
   'html-preview',
   'state-read',
-  'project-read',
 ]);
 
 const THIRD_PARTY_CAPABILITY_SET = new Set(THIRD_PARTY_CAPABILITIES);
@@ -39,7 +38,6 @@ const ROUTE_CAPABILITY_MAP = Object.freeze({
   'POST /desktop/show-secret': 'show-secret',
   'POST /desktop/html-preview': 'html-preview',
   'GET /desktop/state': 'state-read',
-  'POST /desktop/project': 'project-read',
 });
 
 /** First-party admin routes permanently locked to the host Bearer token. */
@@ -54,18 +52,6 @@ const FIRST_PARTY_ONLY_ROUTES = Object.freeze([
 ]);
 
 const FIRST_PARTY_ONLY_ROUTE_SET = new Set(FIRST_PARTY_ONLY_ROUTES);
-
-/** Read-only project actions permitted under the `project-read` capability. */
-const PROJECT_READ_ACTIONS = new Set([
-  'list',
-  'get',
-  'status',
-  'inspect',
-  'summary',
-  'read',
-  'info',
-  'metadata',
-]);
 
 /**
  * @param {unknown} value
@@ -300,22 +286,6 @@ function isFirstPartyOnlyRoute(pathname) {
   return FIRST_PARTY_ONLY_ROUTE_SET.has(String(pathname || ''));
 }
 
-/**
- * Whether a `/desktop/project` payload represents a read-only query.
- * @param {unknown} payload
- * @returns {boolean}
- */
-function isReadOnlyProjectPayload(payload) {
-  if (!isPlainObject(payload)) return false;
-  const action = typeof payload.action === 'string'
-    ? payload.action.trim().toLowerCase()
-    : typeof payload.op === 'string'
-      ? payload.op.trim().toLowerCase()
-      : '';
-  if (!action) return true;
-  return PROJECT_READ_ACTIONS.has(action);
-}
-
 module.exports = {
   DESKTOP_API_VERSION,
   THIRD_PARTY_CAPABILITIES,
@@ -324,5 +294,4 @@ module.exports = {
   validateDesktopManifest,
   capabilityForRoute,
   isFirstPartyOnlyRoute,
-  isReadOnlyProjectPayload,
 };

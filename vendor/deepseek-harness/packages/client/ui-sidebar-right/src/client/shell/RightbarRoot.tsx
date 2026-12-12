@@ -32,7 +32,7 @@ const SessionView = memo(function SessionView({ view, visible, SessionProvider, 
  * @returns the foreground and retained background Sidebars.
  */
 export function RightbarRoot({ usePanelInfo, useViews, ...props }: RootProps) {
-  const visible = usePanelInfo(info => info.activePanelId === null || info.activePanelId === 'projects')
+  const visible = usePanelInfo(info => info.activePanelId === null)
   const views = useViews(value => value)
   return <>{views.map(view => <SessionView key={view.sessionId} {...props} view={view} visible={visible} />)}</>
 }

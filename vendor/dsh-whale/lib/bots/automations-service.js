@@ -315,7 +315,7 @@ export function createAutomationsService(deps) {
     const rawReply = String(turn?.reply ?? '').trim();
     const normalizedQuiet = normalizeQuietDelivery(rawReply);
     const cleanReply = normalizedQuiet.text.trim();
-    const quiet = ok && (isStrictlyQuietResult(rawReply) || !cleanReply);
+    const quiet = ok && (turn?.silent === true || turn?.presentation === 'silent' || isStrictlyQuietResult(rawReply) || !cleanReply);
     const lastError = ok ? null : (turn?.error || 'turn-failed');
 
     const { routed, deliveredTo } = await routeAutomationOutcome({

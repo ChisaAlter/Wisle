@@ -1,6 +1,6 @@
 /**
  * Shared zero-dependency runtime primitives for managed task engines (`dsh-whale`
- * and `dsh-project`): serial queues, desktop admission permits, job/agent subtree
+ * and `dsh-task-control`): serial queues, desktop admission permits, job/agent subtree
  * inspection & draining, delegated approval routing, and runtime error classification.
  */
 

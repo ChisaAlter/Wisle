@@ -19,7 +19,7 @@ import type {
   RequestErrorAction,
 } from '@deepseek-ai/dsh-agent'
 import { AgentModel, agentEvents, assembleContextFor } from '@deepseek-ai/dsh-agent'
-import type { ContextFormed, GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, ContextFormed, GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@deepseek-ai/dsh-llm'
 import {
   HarnessError,
   MALFORMED_RESPONSE_CODE,
@@ -34,6 +34,7 @@ import {
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'max-tokens-recovery': { kind: 'max-tokens-recovery' } & ContextFormed
+    'turn-stopping-gate': { kind: 'turn-stopping-gate' } & ContextFormed
   }
 }
 import { assertNever, deepFreeze } from '@deepseek-ai/dsh-util-values'
@@ -44,11 +45,12 @@ import { canonicalHeader, headerEquals, ToolCallRecovery } from '@deepseek-ai/ds
 import { renderContextSections } from '@deepseek-ai/dsh-system-prompt'
 import type { PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
 import { REDACTION_FAILURE_TEXT, safeOutputPublish, ToolActivationError, ToolBatchExecutionError } from '@deepseek-ai/dsh-tools'
-import type { ResolvedToolSet } from '@deepseek-ai/dsh-tools'
+import type { ResolvedToolSet, TurnConclusion } from '@deepseek-ai/dsh-tools'
 import type { Context } from '@deepseek-ai/cordis'
 import { ReactLoopInbox } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
+import { TurnStoppingConvergenceGate } from './turn-stopping-gate.ts'
 import type { PendingInteractionResumePlan } from './pending-interaction-recovery.ts'
 
 /** Projected facts consumed by this driver; registration stays with the factory. */
@@ -91,6 +93,41 @@ type PreparedStep =
     /** Admission shared by the step's declarations and dispatch; the turn disposes it after the step. */
     toolSet: ResolvedToolSet
   })
+
+/** Whether an assistant step emitted any visible text (non-whitespace) or attachment blocks. */
+function hasVisibleAssistantOutput(content: readonly ContentBlock[]): boolean {
+  for (const block of content) {
+    if (block.type === 'tool-call' || block.type === 'reasoning' || block.type === 'tool-addition' || block.type === 'tool-removal') {
+      continue
+    }
+    if (block.type === 'text') {
+      if (block.text.trim().length > 0) return true
+      continue
+    }
+    return true
+  }
+  return false
+}
+
+/**
+ * Build a `completed` turn end reason from tool conclusion metadata.
+ * Invariant: if the same assistant step produced non-whitespace visible text or attachments,
+ * `'silent'` presentation is automatically revoked so real replies are never swallowed.
+ */
+function buildCompletedTurnEnd(
+  conclusion: TurnConclusion | undefined,
+  hasVisibleOutput: boolean,
+): Extract<TurnEndReason, { kind: 'completed' }> {
+  const presentation = conclusion?.presentation === 'silent' && !hasVisibleOutput
+    ? 'silent' as const
+    : undefined
+  const reason = conclusion?.reason
+  return {
+    kind: 'completed',
+    ...presentation !== undefined ? { presentation } : {},
+    ...reason !== undefined ? { reason } : {},
+  }
+}
 
 /** Remove adapter-derived values before plugins propose the next request config. */
 function requestProposal(header: EpochHeader): LlmCallConfig {
@@ -360,7 +397,13 @@ export class ReactLoopAgent implements Agent {
           for (const context of result.additionalContexts) {
             this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
           }
-          turnEnds = result.concluded ? { kind: 'completed' } : null
+          const stepAssistant = this.session.snapshotEvents().findLast(
+            event => event.type === 'assistant/message' && event.data.turn === plan.turn && event.data.step === plan.step,
+          )
+          const visibleOutput = stepAssistant?.type === 'assistant/message'
+            ? hasVisibleAssistantOutput(stepAssistant.data.message.content)
+            : false
+          turnEnds = result.concluded ? buildCompletedTurnEnd(result.conclusion, visibleOutput) : null
         } catch (error: unknown) {
           if (!(error instanceof ToolBatchExecutionError)) throw error
           for (const context of error.partial.additionalContexts) {
@@ -470,6 +513,9 @@ export class ReactLoopAgent implements Agent {
     let turnEnds: TurnEndReason | null = initialTurnEnds
     let target: InboxTarget = initialTarget
     let consecutiveMaxTokensRecoveries = 0
+    const turnStoppingGate = new TurnStoppingConvergenceGate({
+      deadlineBudgetMs: this.loopCtx.agentLoop.config.turnStoppingDeadlineMs.get(),
+    })
     try {
       while (true) {
         signal.throwIfAborted()
@@ -559,8 +605,28 @@ export class ReactLoopAgent implements Agent {
         }
         signal.throwIfAborted()
         if (turnEnds && this.inbox.nextStep.length === 0) {
-          await this.dispatch.serial('agent/turn-stopping', { turn, signal })
+          const check = turnStoppingGate.beginCheck(turnEnds)
+          await this.dispatch.serial('agent/turn-stopping', {
+            turn,
+            signal,
+            turnEnds: check.turnEnds,
+            get obligations() { return check.turnEnds.obligations },
+            interceptCount: check.turnEnds.interceptCount,
+            maxIntercepts: check.turnEnds.maxIntercepts,
+            deadlineMs: check.turnEnds.deadlineMs,
+            requestIntercept: check.turnEnds.requestIntercept,
+          })
           signal.throwIfAborted()
+          const gateDecision = check.evaluate()
+          if (gateDecision.kind === 'incomplete') {
+            // Hard convergence release: drop any pending gate steering and close turn as incomplete.
+            turnEnds = gateDecision.reason
+            break
+          }
+          if (gateDecision.kind === 'continue') {
+            this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [gateDecision.message])
+            turnEnds = null
+          }
         }
         if (turnEnds && this.inbox.nextStep.length === 0) break
         target = 'next-step'
@@ -821,7 +887,9 @@ export class ReactLoopAgent implements Agent {
           for (const context of result.additionalContexts) {
             this.inbox.splice('next-step', this.inbox.nextStep.length, 0, [context])
           }
-          return result.concluded ? { kind: 'completed' } : null
+          return result.concluded
+            ? buildCompletedTurnEnd(result.conclusion, hasVisibleAssistantOutput(message.content))
+            : null
         } catch (error: unknown) {
           if (!(error instanceof ToolBatchExecutionError)) throw error
           for (const context of error.partial.additionalContexts) {

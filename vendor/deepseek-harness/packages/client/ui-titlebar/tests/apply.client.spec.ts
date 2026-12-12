@@ -108,35 +108,4 @@ describe('ui-titlebar apply', () => {
     redeclare()
     await b.fiber.dispose()
   })
-
-  it('blocks toggling an unmounted rightbar on the projects panel and allows closing an expanded preview', async () => {
-    const b = await bench()
-    let activePanelId: string | null = 'projects'
-    Object.assign(b.layout, { panelInfo: { getSnapshot: () => ({ activePanelId }) } })
-    const entry = b.slots.entries('shell.titlebar.trailing')[0]
-    const injected = (entry?.inject as unknown as () => PanelTogglesInjected)()
-    const surfacesShortcut = b.shortcuts.register.mock.calls
-      .map(call => call[0])
-      .find(cmd => cmd.id === 'surfaces.toggle')
-    const terminalShortcut = b.shortcuts.register.mock.calls
-      .map(call => call[0])
-      .find(cmd => cmd.id === 'terminal.drawer.toggle')
-
-    expect((surfacesShortcut as { regions?: readonly string[] } | undefined)?.regions).toContain('editable')
-    expect((terminalShortcut as { regions?: readonly string[] } | undefined)?.regions).toContain('editable')
-
-    b.sidebarRight.isExpanded.mockReturnValue(false)
-    injected.toggleSurfaces()
-    expect(b.sidebarRight.toggleExpanded).not.toHaveBeenCalled()
-    expect(surfacesShortcut?.resolve().status).toBe('blocked')
-
-    b.sidebarRight.isExpanded.mockReturnValue(true)
-    const openRes = surfacesShortcut?.resolve()
-    expect(openRes?.status).toBe('handled')
-    openRes?.run?.()
-    expect(b.sidebarRight.toggleExpanded).toHaveBeenCalledOnce()
-
-    activePanelId = null
-    await b.fiber.dispose()
-  })
 })

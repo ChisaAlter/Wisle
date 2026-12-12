@@ -26,20 +26,23 @@ import {
   refusalTextFor,
 } from '../desktop-confirm.js';
 import { genericOutput } from '../shared.js';
-import { buildBotItemTools } from './bot-tools-items.js';
+import { createHandleBoundBotFsTools } from './bot-tools-fs.js';
+import { buildZeroTrustBotItemTools } from './bot-tools-items-adapter.js';
+import { READONLY_SCM_TOOL_NAMES, createReadonlyScmTools } from './bot-tools-readonly-scm.js';
 import {
   executeBotReply,
   executeBotSend,
   formatReplyConfirmDetails,
-  resolveDshImSender,
 } from './bot-tools-reply.js';
 import { appendDecisionTsv, botMetaDir, botsRootDir } from './fs-home.js';
 import { evaluateLookAroundToolPolicy } from './look-around-service.js';
 import { resolveBotForSession } from './prompt-engine.js';
 import { createToolWalManager } from './tool-wal.js';
 import { createWorktreeRunner } from './worktree-runner.js';
-import { executeWorkStart } from './bot-tools-work.js';
+import { BOT_WORK_START_PARAMETERS, executeWorkStart } from './bot-tools-work.js';
+import { buildMachineTools } from './bot-tools-machines.js';
 import { evaluateBotToolGuard, installBotToolGuard } from './bot-tools-guard.js';
+import { ensureBuiltinEndTurnTool } from './runtime-live-wiring.js';
 
 export { evaluateBotToolGuard, installBotToolGuard };
 
@@ -58,6 +61,8 @@ export const READ_ONLY_ALLOWED_TOOLS = Object.freeze([
   'bot_item_list',
   'bot_item_show',
   'bot_memory_search',
+  'bot_machine_list',
+  ...READONLY_SCM_TOOL_NAMES,
 ]);
 
 export const WORKER_ALLOWED_TOOLS = Object.freeze([
@@ -136,34 +141,21 @@ function resolveCallerBot(runtime, exec) {
 }
 
 /** @param {any} caller @param {any} exec */
-function isLookAroundContext(caller, exec) {
-  return (
-    caller?.kind === 'look-around'
-    || caller?.chat?.kind === 'look-around'
-    || exec?.caller?.kind === 'look-around'
-    || exec?.sessionKind === 'look-around'
-  );
-}
+const isLookAroundContext = (caller, exec) => (
+  caller?.kind === 'look-around' || caller?.chat?.kind === 'look-around'
+  || exec?.caller?.kind === 'look-around' || exec?.sessionKind === 'look-around'
+);
 
 /** @param {any} caller */
-function isGroupContext(caller) {
-  return Boolean(
-    caller?.groupId
-    || caller?.kind === 'group'
-    || caller?.kind === 'group-member'
-    || caller?.chat?.kind === 'group-member'
-    || caller?.chat?.origin === 'group',
-  );
-}
+const isGroupContext = (caller) => Boolean(
+  caller?.groupId || caller?.kind === 'group' || caller?.kind === 'group-member'
+  || caller?.chat?.kind === 'group-member' || caller?.chat?.origin === 'group',
+);
 
 /** @param {any} caller */
-function isWorkerContext(caller) {
-  return (
-    caller?.kind === 'worker'
-    || caller?.chat?.kind === 'worker'
-    || caller?.chat?.origin === 'work'
-  );
-}
+const isWorkerContext = (caller) => (
+  caller?.kind === 'worker' || caller?.chat?.kind === 'worker' || caller?.chat?.origin === 'work'
+);
 
 /** @param {any} toolDef @param {() => any} getRuntime */
 function wrapWithLookAroundPolicy(toolDef, getRuntime) {
@@ -266,8 +258,10 @@ function fallbackScanBotMemory(homeDir, query, limit) {
   const tokens = String(query ?? '').toLowerCase().split(/\s+/u).filter(Boolean);
   if (tokens.length === 0) return [];
   const files = [];
-  const memFile = path.join(homeDir, 'MEMORY.md');
-  if (fs.existsSync(memFile)) files.push({ rel: 'MEMORY.md', full: memFile });
+  for (const name of ['NOTES.md', 'MEMORY.md']) {
+    const full = path.join(homeDir, name);
+    if (fs.existsSync(full)) files.push({ rel: name, full });
+  }
   const memDir = path.join(homeDir, 'memory');
   if (fs.existsSync(memDir)) {
     for (const entry of fs.readdirSync(memDir, { withFileTypes: true })) {
@@ -351,17 +345,6 @@ function buildBasicBotTools(getRuntime) {
       const caller = resolveCallerBot(runtime, exec);
       if (!caller) return errOut('Caller bot context unavailable.');
       return executeMemorySearch(runtime, caller, args);
-    }),
-
-    makeTool('bot_memory_forget', 'Remove a fact from MEMORY.md so turn-end guard does not restore it.', {
-      fact: { type: 'string', description: 'Exact or normalized fact text to forget.', required: true },
-    }, async (args, exec) => {
-      const runtime = getRuntime();
-      const caller = resolveCallerBot(runtime, exec);
-      if (!caller) return errOut('Caller bot context unavailable.');
-      const res = runtime.botsService.memoryForget(caller.bot.id, { fact: args.fact, actor: 'bot' });
-      if (res.forgottenKeys.length > 0) runtime.recordForgottenMemoryKeys?.(caller.sessionId, res.forgottenKeys);
-      return okOut(JSON.stringify(res));
     }),
 
     makeTool('bot_decision_append', 'Append an auditable decision row to `<botHome>/decisions/<itemUid>.tsv`.', {
@@ -492,19 +475,7 @@ function buildGuardedBotTools(getRuntime, options) {
   const refuseNonOwnerIm = (exec) => (isNonOwnerImTurn(exec) ? errOut(NON_OWNER_IM_REFUSAL_TEXT) : null);
 
   return [
-    makeTool('bot_work_start', 'Dispatch a coding worker (`dsh-bot-worker` or configured ACP agent) with optional Git worktree isolation and empirical verification.', {
-      cwd: { type: 'string', description: 'Absolute path to target project repository.', required: true },
-      prompt: { type: 'string', description: 'Task instructions for the coding worker.', required: true },
-      itemUid: { type: 'string', description: 'Optional Work Item uid or #number to link and verify.' },
-      title: { type: 'string', description: 'Optional worker title.' },
-      doneMeans: { type: 'string', description: 'Acceptance criteria for the coding worker.' },
-      verifyCmd: { type: 'string', description: 'Optional command (no shell chaining/redirection) to empirically verify worker output.' },
-      workerAgent: { type: 'string', description: 'Optional coding worker runtime: omit or "wisle-core" for native worker, or pass an enabled ACP agent id (allowed as subagent).' },
-      workerModel: { type: 'string', description: 'Optional model id for the selected ACP coding worker.' },
-      useWorktree: { type: 'boolean', description: 'Isolate inside a detached Git worktree when cwd is a Git repo (default true).' },
-      keepWorktree: { type: 'boolean', description: 'Keep the isolated worktree after completion (default false).' },
-      awaitCompletion: { type: 'boolean', description: 'Wait for worker turn and verification before returning (default false).' },
-    }, async (args, exec) => {
+    makeTool('bot_work_start', 'Dispatch a coding worker across local, cloud, paired-device, or ssh carriers with isolation and verification.', BOT_WORK_START_PARAMETERS, async (args, exec) => {
       const blocked = refuseNonOwnerIm(exec);
       if (blocked) return blocked;
       if (isUnattendedPulseTurn(exec)) return errOut(UNATTENDED_REFUSAL_TEXT);
@@ -660,56 +631,73 @@ function buildGuardedBotTools(getRuntime, options) {
       cwd: { type: 'string', description: 'Optional working directory.' },
       title: { type: 'string', description: 'Optional session title.' },
       role: { type: 'string', description: 'Optional crew role (default crew).' },
-    }, async (args, exec) => {
-      const runtime = getRuntime();
-      const caller = resolveCallerBot(runtime, exec);
-      if (!caller) return errOut('Caller bot context unavailable.');
-      const action = String(args.action || 'adopt').trim().toLowerCase();
-      if (action === 'list') {
-        return okOut(JSON.stringify({ action: 'list', adoptions: runtime.workStore.listCrewAdoptions({ botId: caller.bot.id, status: 'active' }) }));
-      }
-      const blocked = refuseNonOwnerIm(exec);
-      if (blocked) return blocked;
-      const sid = String(args.sessionId ?? '').trim();
-      if (!sid) return errOut('sessionId is required for adopt/release.');
-      if (action === 'adopt') {
-        const adoption = runtime.workStore.adoptCrewSession({
-          sessionId: sid, botId: caller.bot.id, workspaceId: args.workspaceId ?? null,
-          cwd: args.cwd ?? null, title: args.title ?? null, role: args.role || 'crew',
-        });
-        runtime.eventBus?.emit({ botIds: [caller.bot.id], kinds: ['chats', 'workers'] });
-        return okOut(JSON.stringify({ ok: true, action: 'adopt', adoption }));
-      }
-      if (action === 'release') {
-        const existing = runtime.workStore.getCrewAdoption(sid);
-        if (!existing) return errOut(`Crew adoption not found: ${sid}`);
-        if (existing.botId !== caller.bot.id) return errOut('Cannot release a crew session owned by another bot.');
-        const released = runtime.workStore.releaseCrewSession(sid);
-        runtime.eventBus?.emit({ botIds: [caller.bot.id], kinds: ['chats', 'workers'] });
-        return okOut(JSON.stringify({ ok: true, action: 'release', adoption: released }));
-      }
-      return errOut(`Invalid bot_crew_adopt action: ${action}`);
-    }),
+    }, async (args, exec) => executeBotCrewAdopt(getRuntime(), exec, args, refuseNonOwnerIm)),
   ];
 }
 
+/** @param {any} runtime @param {any} caller @param {string} sid @param {any} args */
+function runAdoptCrewAction(runtime, caller, sid, args) {
+  try {
+    const adoption = runtime.workStore.adoptCrewSession({
+      sessionId: sid, botId: caller.bot.id, workspaceId: args.workspaceId ?? null,
+      cwd: args.cwd ?? null, title: args.title ?? null, role: args.role || 'crew',
+    });
+    runtime.eventBus?.emit({ botIds: [caller.bot.id], kinds: ['chats', 'workers'] });
+    return okOut(JSON.stringify({ ok: true, action: 'adopt', adoption }));
+  } catch (err) {
+    const e = /** @type {any} */ (err);
+    return errOut(`${e?.code ? `${e.code}: ` : ''}${e?.message ?? String(err)}`);
+  }
+}
+
+/** @param {any} runtime @param {any} exec @param {any} args @param {(e: any) => any} refuseNonOwnerIm */
+function executeBotCrewAdopt(runtime, exec, args, refuseNonOwnerIm) {
+  const caller = resolveCallerBot(runtime, exec);
+  if (!caller) return errOut('Caller bot context unavailable.');
+  const action = String(args.action || 'adopt').trim().toLowerCase();
+  if (action === 'list') {
+    return okOut(JSON.stringify({ action: 'list', adoptions: runtime.workStore.listCrewAdoptions({ botId: caller.bot.id, status: 'active' }) }));
+  }
+  const blocked = refuseNonOwnerIm(exec);
+  if (blocked) return blocked;
+  const sid = String(args.sessionId ?? '').trim();
+  if (!sid) return errOut('sessionId is required for adopt/release.');
+  if (action === 'adopt') return runAdoptCrewAction(runtime, caller, sid, args);
+  if (action !== 'release') return errOut(`Invalid bot_crew_adopt action: ${action}`);
+  const existing = runtime.workStore.getCrewAdoption(sid);
+  if (!existing) return errOut(`Crew adoption not found: ${sid}`);
+  if (existing.botId !== caller.bot.id) return errOut('Cannot release a crew session owned by another bot.');
+  const released = runtime.workStore.releaseCrewSession(sid, { botId: caller.bot.id, membershipEpoch: existing.membershipEpoch });
+  if (!released) return errOut('Crew adoption state changed concurrently; release aborted.');
+  runtime.eventBus?.emit({ botIds: [caller.bot.id], kinds: ['chats', 'workers'] });
+  return okOut(JSON.stringify({ ok: true, action: 'release', adoption: released }));
+}
+
 /**
- * Build all 25 native bot tool definitions with `read-only` permission enforcement.
- * @param {() => any} getRuntime
- * @param {{
- *   confirmAction?: typeof confirmModelAction,
- *   imOutboundBridge?: any,
- *   worktreeRunner?: any,
- *   toolWal?: any,
- *   execGit?: any,
- *   execCommand?: any,
- * }} [options]
+ * Build all native bot tool definitions with `read-only` permission enforcement.
+ * @param {() => any} [getRuntime]
+ * @param {Record<string, any>} [options]
  */
 export function buildBotToolDefinitions(getRuntime = getActiveBotsRuntime, options = {}) {
   const allDefs = [
     ...buildBasicBotTools(getRuntime),
-    ...buildBotItemTools(getRuntime, resolveCallerBot),
+    ...createHandleBoundBotFsTools({ getRuntime, resolveCaller: resolveCallerBot }),
+    ...buildZeroTrustBotItemTools(getRuntime, resolveCallerBot),
+    ...createReadonlyScmTools({
+      getRuntime,
+      resolveCaller: resolveCallerBot,
+      execFile: options?.execFile,
+    }),
     ...buildGuardedBotTools(getRuntime, options),
+    ...buildMachineTools(getRuntime, options, {
+      resolveCallerBot,
+      requireConfirm: async (/** @type {any} */ req, /** @type {any} */ exec) => {
+        const confirmAction = options.confirmAction ?? confirmModelAction;
+        const decision = await confirmAction(req, exec?.signal, exec);
+        return decision?.ok === true ? null : errOut(refusalTextFor(decision, exec?.signal));
+      },
+      makeTool,
+    }),
   ].map((def) => wrapWithLookAroundPolicy(def, getRuntime));
   return allDefs.map((def) => ({
     ...def,
@@ -725,21 +713,15 @@ export function buildBotToolDefinitions(getRuntime = getActiveBotsRuntime, optio
   }));
 }
 
-/**
- * Register all 25 native `bot_*` tools on a Harness `ctx.tools` registry.
- * @param {any} ctx
- * @param {Record<string, any>} [options]
- */
-export function registerBotTools(ctx, options = {}) {
-  const wrap = typeof options.defineTool === 'function' ? options.defineTool : (/** @type {any} */ spec) => spec;
-  const getRuntime = options.getRuntime ?? getActiveBotsRuntime;
-  const defs = buildBotToolDefinitions(getRuntime, options);
+/** @param {any} ctx @param {any[]} defs @param {() => any} getRuntime @param {(spec: any) => any} wrap */
+function registerDefsAndGuard(ctx, defs, getRuntime, wrap) {
   /** @type {Array<() => void>} */
   const disposers = [];
   for (const def of defs) {
     const off = ctx?.tools?.register?.(wrap(def));
     if (typeof off === 'function') disposers.push(off);
   }
+  disposers.push(ensureBuiltinEndTurnTool(ctx, { defineTool: wrap }));
   disposers.push(installBotToolGuard(ctx, getRuntime, { presetScoped: true }));
   return () => {
     for (const off of disposers) {
@@ -748,27 +730,17 @@ export function registerBotTools(ctx, options = {}) {
   };
 }
 
-/**
- * Register ONLY the worker-safe subset (`WORKER_ALLOWED_TOOLS`) on `ctx.tools`,
- * stripping orchestration, external reply, automation, and MCP-management tools.
- * @param {any} ctx
- * @param {Record<string, any>} [options]
- */
+/** @param {any} ctx @param {Record<string, any>} [options] */
+export function registerBotTools(ctx, options = {}) {
+  const wrap = typeof options.defineTool === 'function' ? options.defineTool : (/** @type {any} */ spec) => spec;
+  const getRuntime = options.getRuntime ?? getActiveBotsRuntime;
+  return registerDefsAndGuard(ctx, buildBotToolDefinitions(getRuntime, options), getRuntime, wrap);
+}
+
+/** @param {any} ctx @param {Record<string, any>} [options] */
 export function registerWorkerTools(ctx, options = {}) {
   const wrap = typeof options.defineTool === 'function' ? options.defineTool : (/** @type {any} */ spec) => spec;
   const getRuntime = options.getRuntime ?? getActiveBotsRuntime;
-  const defs = buildBotToolDefinitions(getRuntime, options)
-    .filter((def) => WORKER_ALLOWED_SET.has(def.name));
-  /** @type {Array<() => void>} */
-  const disposers = [];
-  for (const def of defs) {
-    const off = ctx?.tools?.register?.(wrap(def));
-    if (typeof off === 'function') disposers.push(off);
-  }
-  disposers.push(installBotToolGuard(ctx, getRuntime, { presetScoped: true }));
-  return () => {
-    for (const off of disposers) {
-      try { off(); } catch { /* Best-effort tool unregister. */ }
-    }
-  };
+  const defs = buildBotToolDefinitions(getRuntime, options).filter((def) => WORKER_ALLOWED_SET.has(def.name));
+  return registerDefsAndGuard(ctx, defs, getRuntime, wrap);
 }

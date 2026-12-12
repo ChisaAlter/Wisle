@@ -6,28 +6,60 @@
 import {
   BOT_ITEM_ASSIGNEE_KINDS,
   BOT_ITEM_LINKS_LIMIT,
-  BOT_ITEM_OPEN_STATUSES,
   BOT_ITEM_PLANNED_STALE_FACTOR,
-  BOT_ITEM_STATUSES,
   BOT_ITEM_WAIT_DEFAULT_MS,
   BOT_ITEM_WAITING_CHECK_BACK_MS,
 } from '../../src/shared/bot-items.js';
 
-export const ITEM_STATUSES = BOT_ITEM_STATUSES;
-export const OPEN_ITEM_STATUSES = BOT_ITEM_OPEN_STATUSES;
+export const ITEM_STATUSES = Object.freeze([
+  'planned',
+  'working',
+  'review',
+  'needs_you',
+  'waiting',
+  'done',
+  'canceled',
+]);
+export const OPEN_ITEM_STATUSES = Object.freeze(['planned', 'working', 'review', 'needs_you', 'waiting']);
 export const CLOSED_ITEM_STATUSES = Object.freeze(['done', 'canceled']);
+export const ITEM_NODE_KINDS = Object.freeze(['task', 'group']);
+export const REVIEW_PHASES = Object.freeze([
+  'pending',
+  'verifying',
+  'approved',
+  'publishing',
+  'settled',
+  'rejected',
+  'superseded',
+]);
+export const ACTIVE_REVIEW_PHASES = Object.freeze(['pending', 'verifying', 'approved', 'publishing']);
 export const ITEM_ASSIGNEE_KINDS = BOT_ITEM_ASSIGNEE_KINDS;
 export const ITEM_LINK_KINDS = Object.freeze(['dispatch', 'pr', 'url', 'file']);
 export const CROSS_BOT_ATTACH_LINK_KINDS = Object.freeze(['dispatch', 'pr', 'url']);
 export const ITEM_EVENT_KINDS = Object.freeze([
   'made', 'edited', 'status', 'commented', 'linked', 'snoozed', 'unsnoozed', 'reassigned',
+  'review', 'dependency',
 ]);
+export const WORKER_SETTLED_ACTOR_WHY = 'worker_settled';
+
+/** @param {any} actor */
+export function isWorkerSettledActor(actor) {
+  return Boolean(actor && actor.kind === 'orca' && String(actor.why ?? '').trim() === WORKER_SETTLED_ACTOR_WHY);
+}
 
 export const ITEM_ERROR_CODES = Object.freeze([
   'invalid_argument',
   'not_found',
   'item_closed',
   'not_owner',
+  'unauthorized',
+  'review_required',
+  'dependency_cycle',
+  'dependency_blocked',
+  'publish_conflict',
+  'oid_drift',
+  'idempotency_conflict',
+  'invalid_lease',
   'items_read_only',
   'items_unavailable',
   'item_changed',
@@ -159,6 +191,75 @@ export function validateAssigneeKind(kind) {
   return kind;
 }
 
+/** @param {unknown} nodeKind */
+export function validateNodeKind(nodeKind) {
+  if (typeof nodeKind !== 'string' || !ITEM_NODE_KINDS.includes(nodeKind)) {
+    throw new BotItemError('invalid_argument', `Invalid nodeKind: ${String(nodeKind)}`);
+  }
+  return nodeKind;
+}
+
+/** @param {any} value */
+function optionalTrimmedStr(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+/** @param {any} principal */
+function buildOwnerPrincipal(principal) {
+  const device = optionalTrimmedStr(principal.device);
+  const subjectId = optionalTrimmedStr(principal.subjectId);
+  const suffix = device || subjectId || 'local';
+  return {
+    kind: 'owner',
+    actor: device ? { kind: 'owner', device } : { kind: 'owner' },
+    principalKey: `owner:${suffix}`,
+    approverPrincipal: `owner:${suffix}`,
+    isOwner: true, isHost: false, isBot: false, isTrustedHostOrOwner: true,
+  };
+}
+
+/** @param {any} principal */
+function buildHostPrincipal(principal) {
+  const why = optionalTrimmedStr(principal.why) ?? String(principal.why ?? '').trim();
+  if (!why) throw new BotItemError('unauthorized', 'host/orca principal requires why');
+  return {
+    kind: 'host', why,
+    actor: { kind: 'orca', why },
+    principalKey: `host:${why}`,
+    approverPrincipal: `host:${why}`,
+    isOwner: false, isHost: true, isBot: false, isTrustedHostOrOwner: true,
+  };
+}
+
+/** @param {any} principal */
+function buildBotPrincipal(principal) {
+  const botId = optionalTrimmedStr(principal.botId) ?? '';
+  const chatId = optionalTrimmedStr(principal.chatId) ?? '';
+  if (!botId || !chatId) throw new BotItemError('unauthorized', 'bot principal requires botId and chatId');
+  return {
+    kind: 'bot', botId, chatId,
+    actor: { kind: 'bot', botId, chatId },
+    principalKey: `bot:${botId}`,
+    approverPrincipal: null,
+    isOwner: false, isHost: false, isBot: true, isTrustedHostOrOwner: false,
+  };
+}
+
+/**
+ * Validate a host-authenticated principal for `applyItemCommand`.
+ * Never falls back to an implicit owner principal.
+ * @param {any} principal
+ */
+export function validatePrincipal(principal) {
+  if (!principal || typeof principal !== 'object') {
+    throw new BotItemError('unauthorized', 'Authenticated principal is required');
+  }
+  if (principal.kind === 'owner') return buildOwnerPrincipal(principal);
+  if (principal.kind === 'host' || principal.kind === 'orca') return buildHostPrincipal(principal);
+  if (principal.kind === 'bot') return buildBotPrincipal(principal);
+  throw new BotItemError('unauthorized', `Invalid principal kind: ${String(principal.kind)}`);
+}
+
 /**
  * Parse an optional `waitUntil` timestamp (epoch ms or ISO date string).
  * @param {unknown} value
@@ -198,10 +299,11 @@ export function validateActor(actor) {
     return { kind: 'bot', botId: String(actor.botId), chatId: String(actor.chatId) };
   }
   if (actor.kind === 'orca') {
-    if (!actor.why) {
+    const why = typeof actor.why === 'string' ? actor.why.trim() : String(actor.why ?? '').trim();
+    if (!why) {
       throw new BotItemError('invalid_argument', 'orca actor requires why');
     }
-    return { kind: 'orca', why: String(actor.why) };
+    return { kind: 'orca', why };
   }
   throw new BotItemError('invalid_argument', `Invalid actor kind: ${String(actor.kind)}`);
 }
@@ -218,12 +320,25 @@ export function validateSource(source) {
   return { kind: source.kind, title };
 }
 
+/** @param {unknown} rawMeta */
+export function normalizeLinkMeta(rawMeta) {
+  if (rawMeta === undefined || rawMeta === null) return null;
+  if (typeof rawMeta !== 'object' || Array.isArray(rawMeta)) {
+    throw new BotItemError('invalid_argument', 'link.meta must be a plain object');
+  }
+  const serialized = JSON.stringify(rawMeta);
+  if (Buffer.byteLength(serialized, 'utf8') > 4096) {
+    throw new BotItemError('invalid_argument', 'link.meta exceeds 4096 bytes');
+  }
+  return JSON.parse(serialized);
+}
+
 /** @param {any} links */
 export function validateLinks(links) {
   if (!Array.isArray(links)) {
     throw new BotItemError('invalid_argument', 'links must be an array');
   }
-  /** @type {{ kind: string, ref: string }[]} */
+  /** @type {{ kind: string, ref: string, meta?: Record<string, any> | null }[]} */
   const out = [];
   const seen = new Set();
   for (const entry of links) {
@@ -234,7 +349,11 @@ export function validateLinks(links) {
     const key = `${entry.kind}\0${ref}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ kind: entry.kind, ref });
+    let meta = normalizeLinkMeta(entry.meta);
+    if (!meta && entry.kind === 'pr' && typeof entry.state === 'string' && ['open', 'merged', 'closed'].includes(entry.state)) {
+      meta = { state: entry.state };
+    }
+    out.push(meta ? { kind: entry.kind, ref, meta } : { kind: entry.kind, ref });
   }
   if (out.length > ITEM_LIMITS.links) {
     throw new BotItemError('invalid_argument', `At most ${ITEM_LIMITS.links} links allowed`);
@@ -327,9 +446,34 @@ export function formatAskAsText(ask) {
   return lines.join('\n').slice(0, ITEM_LIMITS.text);
 }
 
+/** @param {any} raw */
+function parseJsonOrNull(raw) {
+  if (!raw) return null;
+  try { return JSON.parse(String(raw)); } catch { return null; }
+}
+
+/** @param {any} row */
+function mapItemV6Meta(row) {
+  return {
+    assigneeKind: row.assignee_kind || 'bot',
+    nodeKind: row.node_kind || 'task',
+    parentUid: row.parent_uid ?? null,
+    offeredSessionId: row.offered_session_id ?? null,
+    executorRef: row.executor_ref ?? null,
+    executionFence: Number(row.execution_fence ?? 0),
+    leaseUntil: row.lease_until ?? null,
+    leaseBootEpoch: row.lease_boot_epoch ?? null,
+    acceptedReviewUid: row.accepted_review_uid ?? null,
+    legacyDone: Boolean(row.legacy_done),
+    originNodeId: row.origin_node_id ?? '',
+    syncMeta: parseJsonOrNull(row.sync_meta),
+  };
+}
+
 /** @param {any} row */
 export function mapItemRow(row) {
   if (!row) return null;
+  const othersLast = row.others_last_event_id ?? 0;
   return {
     uid: row.uid,
     number: row.number,
@@ -347,17 +491,56 @@ export function mapItemRow(row) {
     version: row.version,
     lastEventId: row.last_event_id,
     lastEventRef: formatEventId(row.last_event_id),
-    othersLastEventId: row.others_last_event_id ?? 0,
-    othersLastEventRef: formatEventId(row.others_last_event_id ?? 0),
+    othersLastEventId: othersLast,
+    othersLastEventRef: formatEventId(othersLast),
     snoozedUntil: row.snoozed_until ?? null,
     waitNote: row.wait_note ?? null,
     waitUntil: row.wait_until ?? null,
     waitCheckedAt: row.wait_checked_at ?? null,
-    assigneeKind: row.assignee_kind || 'bot',
+    ...mapItemV6Meta(row),
     lastActivityAt: row.last_activity_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     closedAt: row.closed_at ?? null,
+  };
+}
+
+/** @param {any} row */
+export function mapLinkRow(row) {
+  if (!row) return null;
+  let meta = null;
+  if (row.meta) {
+    try { meta = JSON.parse(String(row.meta)); } catch { meta = null; }
+  }
+  const addedEvent = row.added_event == null ? null : Number(row.added_event);
+  return {
+    kind: row.kind,
+    ref: row.ref,
+    addedEvent: row.added_event,
+    addedEventId: formatEventId(addedEvent),
+    meta,
+    ...(meta && typeof meta.state === 'string' ? { state: meta.state } : {}),
+  };
+}
+
+/** @param {any} row */
+export function mapReviewRow(row) {
+  if (!row) return null;
+  return {
+    reviewUid: row.review_uid,
+    itemUid: row.item_uid,
+    phase: row.phase,
+    specDigest: row.spec_digest ?? null,
+    candidateDigest: row.candidate_digest ?? null,
+    profileId: row.profile_id ?? null,
+    profileDigest: row.profile_digest ?? null,
+    targetKey: row.target_key ?? null,
+    expectedOid: row.expected_oid ?? null,
+    candidateOid: row.candidate_oid ?? null,
+    runGeneration: Number(row.run_generation ?? 1),
+    approverPrincipal: row.approver_principal ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -384,6 +567,7 @@ export function mapEventRow(row) {
  */
 export function shouldQueueMail(item, actor) {
   if (actor.kind === 'owner') return true;
+  if (isWorkerSettledActor(actor)) return true;
   if (actor.kind === 'bot') {
     if (item.ownerBotId && actor.botId !== item.ownerBotId) return true;
     if (actor.chatId !== item.chatId) return true;

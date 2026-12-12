@@ -227,12 +227,12 @@ test('legacy config.json credentials survive a save while credentials.json is un
 test('an unparsable config file is moved aside before defaults are saved', () => {
   resetDisk();
   const file = path.join(userData, 'config.json');
-  fs.writeFileSync(file, '{"projectEnabled": tru', 'utf8');
+  fs.writeFileSync(file, '{"whaleAssistantEnabled": tru', 'utf8');
 
   saveConfig({ theme: 'midnight' });
   const aside = fs.readdirSync(userData).filter(name => name.startsWith('config.json.corrupt-'));
   assert.equal(aside.length, 1);
-  assert.equal(fs.readFileSync(path.join(userData, aside[0]), 'utf8'), '{"projectEnabled": tru');
+  assert.equal(fs.readFileSync(path.join(userData, aside[0]), 'utf8'), '{"whaleAssistantEnabled": tru');
   assert.equal(loadConfig().theme, 'midnight');
 });
 

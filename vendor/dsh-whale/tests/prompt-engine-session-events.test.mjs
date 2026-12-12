@@ -92,10 +92,7 @@ test('dispatchSessionEvent pre-filters ignored events before runtime and bot loo
           return origGetByChat(sessionId);
         },
       },
-      memoryService: {
-        snapshotMemory: () => ({ text: '' }),
-        reconcileTurnMemory: () => ({ changed: false }),
-      },
+      memoryService: {},
       workStore: null,
       eventBus: null,
     };
@@ -147,7 +144,6 @@ test('dispatchSessionEvent handles turn lifecycle and tool/* events using indexe
     }, 100);
 
     let listBotsCalls = 0;
-    const reconciled = [];
     const emittedBusEvents = [];
 
     const origListBots = handle.bots.listBots;
@@ -160,13 +156,7 @@ test('dispatchSessionEvent handles turn lifecycle and tool/* events using indexe
           return origListBots();
         },
       },
-      memoryService: {
-        snapshotMemory: () => ({ text: 'before' }),
-        reconcileTurnMemory: (payload) => {
-          reconciled.push(payload);
-          return { changed: true };
-        },
-      },
+      memoryService: {},
       workStore: null,
       eventBus: {
         emit(evt) {
@@ -200,8 +190,6 @@ test('dispatchSessionEvent handles turn lifecycle and tool/* events using indexe
 
     assert.equal(listBotsCalls, 0, 'handled events must use getBotByChatSessionId instead of listBots()');
     assert.equal(handle.bots.getBot('bot-1')?.firstRun, false, 'home chat completion should clear firstRun');
-    assert.equal(reconciled.length, 1);
-    assert.equal(reconciled[0].ownerMessageText, 'Please check the status');
     assert.ok(emittedBusEvents.length >= 1);
 
     const snapshots = readPromptSnapshots(path.join(root, 'data', 'bots', '_meta'), 'bot-1');

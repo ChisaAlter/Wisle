@@ -9,7 +9,6 @@ import { apply, inject } from '@deepseek-ai/dsh-client-ui-settings-general/clien
 import { CloseBehaviorRow } from '../src/client/CloseBehaviorRow.tsx'
 import { AutoStartDesktopRow } from '../src/client/AutoStartDesktopRow.tsx'
 import { ApprovalPopupRow } from '../src/client/ApprovalPopupRow.tsx'
-import { ProjectRow } from '../src/client/ProjectRow.tsx'
 import { RemoteWorkspaceRow } from '../src/client/RemoteWorkspaceRow.tsx'
 import { DshImRow } from '../src/client/DshImRow.tsx'
 import { AcpAgentsRow } from '../src/client/AcpAgentsRow.tsx'
@@ -83,10 +82,6 @@ describe('ui-settings-general desktop close-behavior row', () => {
     expect(approvalPopupRow.options).toMatchObject({ id: 'approval-popup', order: 27 })
     expect(approvalPopupRow.locale).toBe('settings')
     const featureRows = b.slots.entries('settings.features.item')
-    const projectRow = featureRows.find(row => row.options.id === 'project')!
-    expect(projectRow.component).toBe(ProjectRow)
-    expect(projectRow.options).toMatchObject({ id: 'project', order: 79 })
-    expect(projectRow.locale).toBe('settings')
     const dshImRow = featureRows.find(row => row.options.id === 'dsh-im')!
     expect(dshImRow.component).toBe(DshImRow)
     expect(dshImRow.options).toMatchObject({ id: 'dsh-im', order: 80 })
@@ -103,57 +98,11 @@ describe('ui-settings-general desktop close-behavior row', () => {
       .find(row => row.options.id === 'whale-assistant')!
     expect(whaleRow.component).toBe(WhaleAssistantRow)
     expect(b.slots.entries('settings.features.item').map(row => row.options.id))
-      .toEqual(['whale-assistant', 'project', 'dsh-im', 'remote-workspace', 'acp-agents'])
+      .toEqual(['whale-assistant', 'dsh-im', 'remote-workspace', 'acp-agents'])
     await fiber.dispose()
     expect(b.slots.entries('settings.general.item')).toEqual([])
     expect(b.slots.entries('settings.interface.item')).toEqual([])
     expect(b.slots.entries('settings.features.item')).toEqual([])
-  })
-
-  it('turning Project off leaves an open Lead for its Workspace or the no-directory Session', async () => {
-    ;(window as Window & { shell?: unknown }).shell = {
-      getConfig: async () => ({ projectEnabled: true }),
-      saveConfig: async () => ({ projectEnabled: false }),
-    }
-    const b = await bench()
-    declare(b.slots)
-    const opened: string[] = []
-    let byId: Record<string, unknown> = {
-      lead: { id: 'lead', cwd: '/repo', retainedBy: { mainView: 1 }, presentation: { owner: 'project', workingDirectory: '/repo' } },
-    }
-    const settled: string[] = []
-    b.ctx.provide('sessions', {
-      list: { getSnapshot: () => ({ byId }) },
-      retain: (id: string) => ({ ready: Promise.resolve().then(() => { settled.push(id) }), release: () => {} }),
-    } as never)
-    b.ctx.provide('workspaces', { list: { getSnapshot: () => ({ items: [{ workspaceId: 'ws-repo', path: '/repo' }] }) } } as never)
-    b.ctx.provide('uiWorkspace', {
-      openWorkspace: async (id: string) => {
-        opened.push(`workspace:${id}`)
-        byId = { ...byId, lead: { ...byId.lead as object, retainedBy: {} }, blank: { id: 'blank', cwd: '/repo', retainedBy: { mainView: 1 } } }
-      },
-      openNoDirectory: async () => { opened.push('no-directory') },
-    } as never)
-    const selectedPanels: Array<string | null> = []
-    b.ctx.provide('layout', {
-      panelInfo: { getSnapshot: () => ({ activePanelId: 'projects' }), subscribe: () => () => {} },
-      selectPanel: (id: string | null) => { selectedPanels.push(id) },
-    } as never)
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
-    const row = b.slots.entries('settings.features.item').find(entry => entry.options.id === 'project')!
-    const leave = () => (row.inject as unknown as () => { leaveProjectLead(): Promise<void> })().leaveProjectLead()
-    await leave()
-    expect(selectedPanels).toEqual([null])
-    expect(opened).toEqual(['workspace:ws-repo'])
-    expect(settled).toEqual(['blank'])
-    byId = { lead: { id: 'lead', cwd: '/elsewhere', retainedBy: { mainView: 1 }, presentation: { owner: 'project', workingDirectory: '/elsewhere' } } }
-    await leave()
-    expect(opened).toEqual(['workspace:ws-repo', 'no-directory'])
-    byId = { chat: { id: 'chat', cwd: '/repo', retainedBy: { mainView: 1 } }, lead: { id: 'lead', cwd: '/repo', retainedBy: {}, presentation: { owner: 'project' } } }
-    await leave()
-    expect(opened).toHaveLength(2)
-    await fiber.dispose()
   })
 
   it('withholds the row without a persistable desktop shell', async () => {

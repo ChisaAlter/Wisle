@@ -77,9 +77,6 @@ class HarnessController extends EventEmitter {
       || (async () => ({ ok: true }));
     this.ensureDesktopDshIm = options.ensureDesktopDshIm
       || (async () => ({ ok: true, added: false }));
-    this.ensureDshProjectPlugin = options.ensureDshProjectPlugin
-      || (async () => ({ ok: true, added: false }));
-    this.projectAvailable = options.projectAvailable || (() => true);
     this.ensureDshWhalePlugin = ensureFn(options.ensureDshWhalePlugin);
     this.ensureDshRemotePlugin = ensureFn(options.ensureDshRemotePlugin);
     this.ensureDshCloudPlugin = resolveDshCloudEnsure(options);
@@ -90,6 +87,8 @@ class HarnessController extends EventEmitter {
     this.ensureDesktopOfficeRuntime = options.ensureDesktopOfficeRuntime
       || (async () => ({ ok: true, present: false }));
     this.removeLegacyDshbotPreset = options.removeLegacyDshbotPreset
+      || (async () => ({ ok: true, changed: false }));
+    this.removeLegacyDshProjectPreset = options.removeLegacyDshProjectPreset
       || (async () => ({ ok: true, changed: false }));
     this.applyDisabledBundles = options.applyDisabledBundles
       || (() => ({ ok: true, changed: false }));
