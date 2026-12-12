@@ -489,3 +489,84 @@ test('sync reconciler with no ownership context also fails closed', () => {
   assert.equal(fs.existsSync(txn), true);
   t.cleanup();
 });
+
+test('replaceDirJournaled refuses a symlinked source root without mutating dest or leaving tmp', async (ctx) => {
+  const t = makeRoot();
+  const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-src-out-')));
+  tempDirs.push(outside);
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'CANARY_SECRET');
+  const linkSrc = path.join(t.root, 'link-src');
+  try {
+    fs.symlinkSync(outside, linkSrc, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (error) {
+    t.cleanup(); fs.rmSync(outside, { recursive: true, force: true });
+    ctx.skip(`symlink creation unsupported: ${error && error.code ? error.code : 'link'}`);
+    return;
+  }
+  fs.mkdirSync(t.dest, { recursive: true });
+  fs.writeFileSync(path.join(t.dest, 'keep.txt'), 'original');
+  const result = await replaceDirJournaled(linkSrc, t.dest, { opId: 'srclink1' });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'unsafe-source-link');
+  assert.equal(fs.readFileSync(path.join(t.dest, 'keep.txt'), 'utf8'), 'original');
+  assert.equal(fs.existsSync(path.join(t.dest, 'secret.txt')), false);
+  assert.equal(fs.readdirSync(t.root).filter((n) => n.includes('.import-')).length, 0);
+  t.cleanup(); fs.rmSync(outside, { recursive: true, force: true });
+});
+
+test('replaceDirJournaled refuses source trees with abs/rel/broken/dir symlinks and preserves existing dest', async (ctx) => {
+  const cases = [
+    {
+      name: 'absolute file symlink',
+      setup(src, canaryFile) {
+        fs.symlinkSync(canaryFile, path.join(src, 'abs-ref.txt'));
+      },
+    },
+    {
+      name: 'relative file symlink',
+      setup(src, canaryFile) {
+        fs.symlinkSync(path.relative(src, canaryFile), path.join(src, 'rel-ref.txt'));
+      },
+    },
+    {
+      name: 'broken symlink',
+      setup(src) {
+        fs.symlinkSync(path.join(src, 'does-not-exist-target.txt'), path.join(src, 'broken-ref.txt'));
+      },
+    },
+    {
+      name: 'nested symlinked subdirectory',
+      setup(src, _canaryFile, outsideDir) {
+        const nested = path.join(src, 'nested');
+        fs.mkdirSync(nested, { recursive: true });
+        fs.symlinkSync(outsideDir, path.join(nested, 'linked-sub'), process.platform === 'win32' ? 'junction' : 'dir');
+      },
+    },
+  ];
+
+  for (const tc of cases) {
+    const t = makeRoot();
+    const outsideDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-canary-')));
+    tempDirs.push(outsideDir);
+    const canaryFile = path.join(outsideDir, 'canary.txt');
+    fs.writeFileSync(canaryFile, 'TOP_SECRET_CANARY');
+    fs.mkdirSync(t.src, { recursive: true });
+    fs.writeFileSync(path.join(t.src, 'legit.txt'), 'legit-content');
+    fs.mkdirSync(t.dest, { recursive: true });
+    fs.writeFileSync(path.join(t.dest, 'existing.txt'), 'must-survive');
+    try {
+      tc.setup(t.src, canaryFile, outsideDir);
+    } catch (error) {
+      t.cleanup(); fs.rmSync(outsideDir, { recursive: true, force: true });
+      ctx.skip(`symlink creation unsupported (${tc.name}): ${error && error.code ? error.code : 'link'}`);
+      return;
+    }
+    const result = await replaceDirJournaled(t.src, t.dest, { opId: `sym-${tc.name.replace(/\s+/g, '-')}` });
+    assert.equal(result.ok, false, `${tc.name} must be rejected`);
+    assert.equal(result.error, 'unsafe-source-link', `${tc.name} must return unsafe-source-link`);
+    assert.equal(fs.readFileSync(path.join(t.dest, 'existing.txt'), 'utf8'), 'must-survive', `${tc.name} must preserve existing dest`);
+    assert.equal(fs.existsSync(path.join(t.dest, 'legit.txt')), false, `${tc.name} must not partially commit`);
+    assert.equal(fs.readdirSync(t.root).filter((n) => n.includes('.import-')).length, 0, `${tc.name} must clean up tmp`);
+    t.cleanup(); fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
