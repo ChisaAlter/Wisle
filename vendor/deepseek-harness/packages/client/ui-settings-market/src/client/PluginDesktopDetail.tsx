@@ -13,6 +13,7 @@ import {
   IconRefreshOutline16,
   Switch,
   Tag,
+  Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -118,29 +119,134 @@ function flattenToolEffects(toolEffects: Record<string, unknown>): ToolEffectRow
   return rows
 }
 
+type CapabilityListener = (info: PluginCapabilityInfo | null) => void
+
+interface CapabilityStoreEntry {
+  info: PluginCapabilityInfo | null
+  inflight: Promise<void> | null
+  loaded: boolean
+  version: number
+  listeners: Set<CapabilityListener>
+}
+
+const capabilityStore = new Map<string, CapabilityStoreEntry>()
+
+function getOrCreateCapabilityEntry(pluginId: string): CapabilityStoreEntry {
+  let entry = capabilityStore.get(pluginId)
+  if (!entry) {
+    entry = {
+      info: null,
+      inflight: null,
+      loaded: false,
+      version: 0,
+      listeners: new Set(),
+    }
+    capabilityStore.set(pluginId, entry)
+  }
+  return entry
+}
+
+function notifyCapabilityEntry(entry: CapabilityStoreEntry): void {
+  for (const listener of entry.listeners) {
+    listener(entry.info)
+  }
+}
+
+function updateSharedPluginCapabilityInfo(pluginId: string, next: PluginCapabilityInfo | null): void {
+  const entry = capabilityStore.get(pluginId)
+  if (!entry) return
+  entry.version += 1
+  entry.info = next
+  entry.loaded = true
+  notifyCapabilityEntry(entry)
+}
+
+function fetchSharedPluginCapabilityInfo(
+  pluginId: string,
+  getPluginCapabilities: PluginDesktopDetailInjected['getPluginCapabilities'],
+  force = false,
+): void {
+  const entry = getOrCreateCapabilityEntry(pluginId)
+  if (!force && (entry.inflight || entry.loaded)) return
+  const readVersion = entry.version
+  const pending = Promise.resolve()
+    .then(() => getPluginCapabilities(pluginId))
+    .then((result) => {
+      if (capabilityStore.get(pluginId) !== entry) return
+      if (entry.version !== readVersion) return
+      entry.loaded = true
+      entry.info = result && result.ok ? result : null
+      notifyCapabilityEntry(entry)
+    })
+    .catch(() => {
+      if (capabilityStore.get(pluginId) !== entry) return
+      if (entry.version !== readVersion) return
+      entry.loaded = true
+      entry.info = null
+      notifyCapabilityEntry(entry)
+    })
+    .finally(() => {
+      if (entry.inflight === pending) {
+        entry.inflight = null
+      }
+    })
+  entry.inflight = pending
+}
+
+/** Clear the module-level plugin capability store (intended for tests). */
+export function resetPluginCapabilityStore(): void {
+  capabilityStore.clear()
+}
+
 function usePluginCapabilityInfo(
   pluginId: string | null,
   getPluginCapabilities: PluginDesktopDetailInjected['getPluginCapabilities'],
 ): {
   info: PluginCapabilityInfo | null
   setInfo: (next: PluginCapabilityInfo | null) => void
+  refresh: () => void
 } {
-  const [info, setInfo] = useState<PluginCapabilityInfo | null>(null)
+  const [info, setLocalInfo] = useState<PluginCapabilityInfo | null>(() => (
+    pluginId ? (capabilityStore.get(pluginId)?.info ?? null) : null
+  ))
+
   useEffect(() => {
     if (!pluginId) {
-      setInfo(null)
+      setLocalInfo(null)
       return
     }
-    let live = true
-    void getPluginCapabilities(pluginId).then((result) => {
-      if (live && result.ok) setInfo(result)
-    }).catch(() => {
-      if (live) setInfo(null)
-    })
-    return () => { live = false }
+    const entry = getOrCreateCapabilityEntry(pluginId)
+    const listener: CapabilityListener = (next) => {
+      setLocalInfo(next)
+    }
+    entry.listeners.add(listener)
+    setLocalInfo(entry.info)
+    fetchSharedPluginCapabilityInfo(pluginId, getPluginCapabilities)
+    return () => {
+      entry.listeners.delete(listener)
+      if (entry.listeners.size === 0 && capabilityStore.get(pluginId) === entry) {
+        capabilityStore.delete(pluginId)
+      }
+    }
   }, [pluginId, getPluginCapabilities])
-  return { info, setInfo }
+
+  const setInfo = useCallback((next: PluginCapabilityInfo | null) => {
+    if (!pluginId) {
+      setLocalInfo(next)
+      return
+    }
+    updateSharedPluginCapabilityInfo(pluginId, next)
+  }, [pluginId])
+
+  const refresh = useCallback(() => {
+    if (!pluginId) return
+    fetchSharedPluginCapabilityInfo(pluginId, getPluginCapabilities, true)
+  }, [pluginId, getPluginCapabilities])
+
+  return { info, setInfo, refresh }
 }
+
+type ReloadNotice = { kind: 'ok' | 'error'; text: string; seq: number } | null
 
 /**
  * Head action button (`Reload plugin`) for local dev / third-party bundles.
@@ -154,32 +260,62 @@ export function PluginDetailActions({
   const pluginId = subject.kind === 'bundle' && subject.pkg.installed && !subject.pkg.official
     ? subject.pkg.name
     : null
-  const { info } = usePluginCapabilityInfo(pluginId, getPluginCapabilities)
+  const { info, setInfo, refresh } = usePluginCapabilityInfo(pluginId, getPluginCapabilities)
   const [reloading, setReloading] = useState(false)
+  const [notice, setNotice] = useState<ReloadNotice>(null)
 
-  if (!pluginId || !info) return null
-  if (!info.isLocalDev && info.declaredCapabilities.length === 0 && !info.desktopApiVersion) return null
+  const toast = notice ? (
+    <Toast
+      key={notice.seq}
+      text={notice.text}
+      tone={notice.kind === 'ok' ? 'success' : 'error'}
+      holdMs={notice.kind === 'error' ? 9000 : 3000}
+      onDone={() => { setNotice(current => (current?.seq === notice.seq ? null : current)) }}
+    />
+  ) : null
+
+  if (!pluginId || !info) return toast
+  if (!info.isLocalDev && info.declaredCapabilities.length === 0 && !info.desktopApiVersion) return toast
+
+  const showNotice = (kind: 'ok' | 'error', text: string): void => {
+    setNotice(current => ({ kind, text, seq: (current?.seq ?? 0) + 1 }))
+  }
 
   const onReload = async () => {
     setReloading(true)
     try {
-      await reloadPlugin(pluginId)
+      const res = await reloadPlugin(pluginId)
+      if (res?.info && res.info.ok) {
+        setInfo(res.info)
+      }
+      if (res?.ok) {
+        if (!res.info?.ok) refresh()
+        showNotice('ok', t('reloadPluginDone'))
+      } else {
+        showNotice('error', res?.error || t('reloadPluginFailed'))
+      }
+    } catch (caught) {
+      const message = caught instanceof Error && caught.message ? caught.message : t('reloadPluginFailed')
+      showNotice('error', message)
     } finally {
       setReloading(false)
     }
   }
 
   return (
-    <Button
-      size="sm"
-      variant="outline"
-      icon={<IconRefreshOutline16 />}
-      loading={reloading}
-      disabled={reloading}
-      onClick={() => { void onReload() }}
-    >
-      {reloading ? t('reloadingPlugin') : t('reloadPlugin')}
-    </Button>
+    <>
+      <Button
+        size="sm"
+        variant="outline"
+        icon={<IconRefreshOutline16 />}
+        loading={reloading}
+        disabled={reloading}
+        onClick={() => { void onReload() }}
+      >
+        {reloading ? t('reloadingPlugin') : t('reloadPlugin')}
+      </Button>
+      {toast}
+    </>
   )
 }
 

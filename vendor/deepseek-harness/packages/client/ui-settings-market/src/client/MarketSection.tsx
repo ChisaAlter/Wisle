@@ -294,6 +294,7 @@ export function MarketSection({
   const [ask, setAsk] = useState<AllowBuildsAsk>(null)
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
   const [installFacts, setInstallFacts] = useState<MarketplaceDetails | null>(null)
+  const [installFactsStatus, setInstallFactsStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [installCapabilities, setInstallCapabilities] = useState<string[]>([])
   const [restartPending, setRestartPending] = useState(false)
   const [reloadingHarness, setReloadingHarness] = useState(false)
@@ -326,15 +327,28 @@ export function MarketSection({
   useEffect(() => {
     if (!confirmation || confirmation.kind !== 'install') {
       setInstallFacts(null)
+      setInstallFactsStatus('idle')
       setInstallCapabilities([])
       return
     }
     let live = true
     setInstallFacts(null)
+    setInstallFactsStatus('loading')
     setInstallCapabilities([])
     void getDetails(confirmation.item.id).then((value: MarketplaceDetails) => {
-      if (live && value.ok) setInstallFacts(value)
-    }).catch(() => {})
+      if (!live) return
+      if (value.ok) {
+        setInstallFacts(value)
+        setInstallFactsStatus('ready')
+      } else {
+        setInstallFacts(null)
+        setInstallFactsStatus('error')
+      }
+    }).catch(() => {
+      if (!live) return
+      setInstallFacts(null)
+      setInstallFactsStatus('error')
+    })
     return () => { live = false }
   }, [confirmation, getDetails])
 
@@ -520,7 +534,7 @@ export function MarketSection({
       if (!alive.current) return
       if (result.ok === true && result.harnessStarted !== false) {
         setRestartPending(false)
-        notify({ kind: 'ok', text: t('installDone') })
+        notify({ kind: 'ok', text: t('reloadHarnessDone') })
       } else {
         notify({ kind: 'error', text: result.error || t('harnessDown') })
       }
@@ -741,7 +755,7 @@ export function MarketSection({
         className={css.confirmModal} contentClassName={css.dialogContent}
         closeLabel={t('close')} onClose={() => { setConfirmation(null) }}
         footer={<><Button size="sm" variant="ghost" onClick={() => { setConfirmation(null) }}>{t('allowBuildsCancel')}</Button>
-          <Button size="sm" variant="primary" disabled={isBusy} onClick={() => {
+          <Button size="sm" variant="primary" disabled={isBusy || (confirmation.kind === 'install' && (installFactsStatus === 'idle' || installFactsStatus === 'loading'))} onClick={() => {
             const action = confirmation
             const granted = action.kind === 'install' ? [...installCapabilities] : undefined
             setConfirmation(null)
@@ -752,7 +766,16 @@ export function MarketSection({
         <p className={css.detailsCopy}>{t(confirmation.kind === 'install' ? 'installWarning' : confirmation.kind === 'batch' ? 'batchWarning' : 'uninstallWarning')}</p>
         <pre className={css.confirmTarget}>{confirmation.kind === 'install' ? confirmation.item.installSpec
           : confirmation.kind === 'batch' ? confirmation.ids.join('\n') : confirmation.name}</pre>
-        {confirmation.kind === 'install' && installFacts?.capabilities && installFacts.capabilities.length > 0 ? (
+        {confirmation.kind === 'install' && (installFactsStatus === 'idle' || installFactsStatus === 'loading') ? (
+          <div className={css.installCapabilitiesStatus} role="status" aria-live="polite" aria-busy="true">
+            <StateDot state="ongoing" size={14} />
+            <span>{t('installCapabilitiesLoading')}</span>
+          </div>
+        ) : null}
+        {confirmation.kind === 'install' && installFactsStatus === 'error' ? (
+          <p className={css.installCapabilitiesNotice} role="status">{t('installCapabilitiesLoadFailed')}</p>
+        ) : null}
+        {confirmation.kind === 'install' && installFactsStatus === 'ready' && installFacts?.capabilities && installFacts.capabilities.length > 0 ? (
           <div className={css.installCapabilities}>
             <p className={css.installCapabilitiesHeading}>{t('installCapabilitiesHeading')}</p>
             {installFacts.capabilities.map((cap) => (

@@ -141,6 +141,8 @@ export type PluginOpResult = {
   isLocalDev?: boolean
   localPath?: string
   packageName?: string
+  pluginId?: string
+  info?: PluginCapabilityInfo
   rolledBack?: boolean
   rollbackError?: string
   historyWarning?: string
