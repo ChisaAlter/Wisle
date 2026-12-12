@@ -9,6 +9,13 @@ const { spawnSync } = require('node:child_process');
 
 const { readPin, writePin } = require('./harness-upstream');
 const { parseSyncArgs, syncHarness, BACKUP_REF, STATE_RELATIVE } = require('./harness-sync');
+const {
+  DESKTOP_PACKAGES,
+  COMPOSITION_ROWS,
+  FORK_FILE_MARKERS,
+  assertDesktopForks,
+} = require('./harness-desktop-forks');
+const { classifyWisleDryRun } = require('./harness-triage');
 const { runSyncUpstream } = require('../../scripts/sync-upstream');
 
 // Keep git fixtures hermetic: no global insteadOf rewrites or system config.
@@ -221,6 +228,10 @@ test('dropped fork marker fails sync before mutating vendor tree or pin (clean, 
   assert.deepEqual(readPin(cleanDesk), cleanPinBefore);
   assert.equal(fs.readFileSync(path.join(cleanDesk, 'vendor', 'deepseek-harness', 'keep.txt'), 'utf8'), 'base\n');
   assert.equal(git(cleanDesk, ['status', '--porcelain']).stdout.trim(), '');
+  const cleanGitDir = path.resolve(cleanDesk, git(cleanDesk, ['rev-parse', '--git-dir']).stdout.trim());
+  assert.equal(fs.existsSync(path.join(cleanGitDir, 'dsh-harness-sync-worktree')), false);
+  assert.equal(fs.existsSync(path.join(cleanGitDir, STATE_RELATIVE)), false);
+  assert.notEqual(git(cleanDesk, ['rev-parse', BACKUP_REF]).status, 0);
 
   // 2. Dry-run: dropped fork marker fails and cleans up temporary worktree
   const dry = makeUpstream(t);
@@ -457,3 +468,224 @@ test('dry-run with quiet: true succeeds without git user.name/user.email and emi
   }
   assert.deepEqual(logged, []);
 });
+
+function copyRealVendorForkFixture(destVendorRoot, baseNpmVersion) {
+  const realVendorRoot = path.resolve(__dirname, '..', '..', 'vendor', 'deepseek-harness');
+  const relFiles = new Set([
+    'packages/bundle/web-app/package.json',
+    'packages/bundle/base/package.json',
+    'tsconfig.client.json',
+    'packages/client/ui-layout/src/client/index.ts',
+    'packages/client/ui-renderer/src/client/scoped-slots.tsx',
+  ]);
+  for (const pkg of DESKTOP_PACKAGES) {
+    relFiles.add(`${pkg.dir}/package.json`);
+  }
+  for (const row of COMPOSITION_ROWS) {
+    relFiles.add(row.file);
+  }
+  for (const marker of FORK_FILE_MARKERS) {
+    relFiles.add(marker.file);
+  }
+  for (const rel of relFiles) {
+    const src = path.join(realVendorRoot, ...rel.split('/'));
+    const dst = path.join(destVendorRoot, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+  }
+  for (const pkg of DESKTOP_PACKAGES) {
+    const manifestPath = path.join(destVendorRoot, ...pkg.dir.split('/'), 'package.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    manifest.version = pkg.version ?? baseNpmVersion;
+    fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  }
+}
+
+function makeVersionUpgradeFixture(t, keepContent, options = {}) {
+  const upstream = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-up-ver-'));
+  t.after(() => fs.rmSync(upstream, { recursive: true, force: true }));
+  initRepo(upstream);
+  writeFile(upstream, 'keep.txt', 'base\n');
+  writeFile(upstream, 'apps/cli/package.json', `${JSON.stringify({ version: '0.2.3-alpha.2' }, null, 2)}\n`);
+  if (options.dropScopedSlotInB) {
+    writeFile(
+      upstream,
+      'packages/client/ui-renderer/src/client/scoped-slots.tsx',
+      "export const scopedStoreBinding = scope === 'session-maybe' ? { key: '' } : scopeBinding;\n",
+    );
+  }
+  const shaA = commitAll(upstream, 'A 0.2.3-alpha.2');
+
+  writeFile(upstream, 'keep.txt', 'theirs\n');
+  writeFile(upstream, 'new.txt', 'added-in-alpha3\n');
+  writeFile(upstream, 'apps/cli/package.json', `${JSON.stringify({ version: '0.2.3-alpha.3' }, null, 2)}\n`);
+  if (options.dropScopedSlotInB) {
+    writeFile(
+      upstream,
+      'packages/client/ui-renderer/src/client/scoped-slots.tsx',
+      'export const scopedStoreBinding = scopeBinding;\n',
+    );
+  }
+  const shaB = commitAll(upstream, 'B 0.2.3-alpha.3');
+
+  const desktop = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-desk-ver-'));
+  t.after(() => fs.rmSync(desktop, { recursive: true, force: true }));
+  initRepo(desktop);
+  const vendorRoot = path.join(desktop, 'vendor', 'deepseek-harness');
+  copyRealVendorForkFixture(vendorRoot, '0.2.3-alpha.2');
+  writeFile(desktop, 'vendor/deepseek-harness/keep.txt', keepContent);
+  writeFile(desktop, 'vendor/deepseek-harness/apps/cli/package.json', `${JSON.stringify({ version: '0.2.3-alpha.2' }, null, 2)}\n`);
+  if (options.dropScopedSlotInB) {
+    writeFile(
+      desktop,
+      'vendor/deepseek-harness/packages/client/ui-renderer/src/client/scoped-slots.tsx',
+      "export const scopedStoreBinding = scope === 'session-maybe' ? { key: '' } : scopeBinding;\n",
+    );
+  }
+  writePin(desktop, {
+    repo: 'https://github.com/deepseek-ai/deepseek-harness.git',
+    ref: shaA,
+    sha: shaA,
+    npm: '0.2.3-alpha.2',
+  });
+  commitAll(desktop, 'desktop baseline 0.2.3-alpha.2');
+  git(desktop, ['remote', 'add', 'upstream-harness', upstream]);
+  return { upstream, desktop, shaA, shaB };
+}
+
+test('version upgrade with real assertDesktopForks succeeds across dry-run, clean merge, and conflict continue', (t) => {
+  const unpinnedRelPaths = DESKTOP_PACKAGES
+    .filter((pkg) => pkg.version === undefined)
+    .map((pkg) => `${pkg.dir}/package.json`);
+  assert.equal(unpinnedRelPaths.length, 20);
+
+  // 1. Dry-run succeeds with real assertDesktopForks and keeps changedFiles unpolluted
+  const dryFixture = makeVersionUpgradeFixture(t, 'base\n');
+  const dryPinBefore = readPin(dryFixture.desktop);
+  const dryResult = syncHarness({
+    root: dryFixture.desktop,
+    args: { mode: 'sync', ref: dryFixture.shaB, sha: dryFixture.shaB, dryRun: true },
+    quiet: true,
+  });
+  assert.equal(dryResult.status, 'dry-run');
+  assert.deepEqual(dryResult.conflicts, []);
+  assert.ok(Array.isArray(dryResult.changedFiles));
+  assert.ok(dryResult.changedFiles.includes('new.txt'));
+  assert.ok(dryResult.changedFiles.includes('apps/cli/package.json'));
+  for (const rel of unpinnedRelPaths) {
+    assert.equal(dryResult.changedFiles.includes(rel), false, `dry-run changedFiles must not include ${rel}`);
+  }
+  const triage = classifyWisleDryRun({ conflicts: dryResult.conflicts, changedFiles: dryResult.changedFiles });
+  assert.deepEqual(triage.affectedDesktopPackages, []);
+  assert.deepEqual(readPin(dryFixture.desktop), dryPinBefore);
+  assert.equal(git(dryFixture.desktop, ['status', '--porcelain']).stdout.trim(), '');
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(dryFixture.desktop, 'vendor', 'deepseek-harness', unpinnedRelPaths[0]), 'utf8')).version,
+    '0.2.3-alpha.2',
+  );
+  const dryGitDir = path.resolve(dryFixture.desktop, git(dryFixture.desktop, ['rev-parse', '--git-dir']).stdout.trim());
+  assert.equal(fs.existsSync(path.join(dryGitDir, 'dsh-harness-sync-worktree')), false);
+  assert.notEqual(git(dryFixture.desktop, ['rev-parse', BACKUP_REF]).status, 0);
+
+  // 2. Clean merge via runSyncUpstream succeeds with real assertDesktopForks (both in-sync and post-check)
+  const cleanFixture = makeVersionUpgradeFixture(t, 'base\n');
+  const exitCode = runSyncUpstream({
+    argv: ['--ref', cleanFixture.shaB, '--sha', cleanFixture.shaB],
+    root: cleanFixture.desktop,
+  });
+  assert.equal(exitCode, 0);
+  const cleanPin = readPin(cleanFixture.desktop);
+  assert.equal(cleanPin.sha, cleanFixture.shaB);
+  assert.equal(cleanPin.npm, '0.2.3-alpha.3');
+  const cleanVendorRoot = path.join(cleanFixture.desktop, 'vendor', 'deepseek-harness');
+  for (const rel of unpinnedRelPaths) {
+    const raw = fs.readFileSync(path.join(cleanVendorRoot, ...rel.split('/')), 'utf8');
+    assert.ok(raw.endsWith('\n'));
+    assert.equal(JSON.parse(raw).version, '0.2.3-alpha.3');
+  }
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(cleanVendorRoot, 'packages/client/ui-codex-sidebar/package.json'), 'utf8')).version,
+    '0.2.0',
+  );
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(cleanVendorRoot, 'packages/client/ui-visual-replies/package.json'), 'utf8')).version,
+    '0.2.1-alpha.1',
+  );
+  assertDesktopForks(cleanVendorRoot, '0.2.3-alpha.3');
+  const cleanGitDir = path.resolve(cleanFixture.desktop, git(cleanFixture.desktop, ['rev-parse', '--git-dir']).stdout.trim());
+  assert.equal(fs.existsSync(path.join(cleanGitDir, 'dsh-harness-sync-worktree')), false);
+  assert.equal(fs.existsSync(path.join(cleanGitDir, STATE_RELATIVE)), false);
+  assert.notEqual(git(cleanFixture.desktop, ['rev-parse', BACKUP_REF]).status, 0);
+
+  // 3. Conflict + --continue succeeds with real assertDesktopForks and bumps desktop packages
+  const conflictFixture = makeVersionUpgradeFixture(t, 'ours\n');
+  const paused = syncHarness({
+    root: conflictFixture.desktop,
+    args: { mode: 'sync', ref: conflictFixture.shaB, sha: conflictFixture.shaB, dryRun: false },
+    quiet: true,
+  });
+  assert.equal(paused.status, 'conflict');
+  fs.writeFileSync(path.join(paused.worktree, 'keep.txt'), 'resolved\n');
+  git(paused.worktree, ['add', 'keep.txt']);
+  const continued = syncHarness({
+    root: conflictFixture.desktop,
+    args: { mode: 'continue', dryRun: false },
+  });
+  assert.equal(continued.status, 'applied');
+  assert.equal(readPin(conflictFixture.desktop).npm, '0.2.3-alpha.3');
+  const contVendorRoot = path.join(conflictFixture.desktop, 'vendor', 'deepseek-harness');
+  for (const rel of unpinnedRelPaths) {
+    assert.equal(JSON.parse(fs.readFileSync(path.join(contVendorRoot, ...rel.split('/')), 'utf8')).version, '0.2.3-alpha.3');
+  }
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(contVendorRoot, 'packages/client/ui-codex-sidebar/package.json'), 'utf8')).version,
+    '0.2.0',
+  );
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(contVendorRoot, 'packages/client/ui-visual-replies/package.json'), 'utf8')).version,
+    '0.2.1-alpha.1',
+  );
+  assertDesktopForks(contVendorRoot, '0.2.3-alpha.3');
+  const contGitDir = path.resolve(conflictFixture.desktop, git(conflictFixture.desktop, ['rev-parse', '--git-dir']).stdout.trim());
+  assert.equal(fs.existsSync(path.join(contGitDir, 'dsh-harness-sync-worktree')), false);
+  assert.equal(fs.existsSync(path.join(contGitDir, STATE_RELATIVE)), false);
+  assert.notEqual(git(conflictFixture.desktop, ['rev-parse', BACKUP_REF]).status, 0);
+});
+
+test('non-dry-run clean merge failure cleans up worktree and backup ref so retry works without --abort', (t) => {
+  const { upstream, desktop, shaB } = makeVersionUpgradeFixture(t, 'base\n', { dropScopedSlotInB: true });
+  const pinBefore = readPin(desktop);
+
+  assert.throws(
+    () => syncHarness({
+      root: desktop,
+      args: { mode: 'sync', ref: shaB, sha: shaB, dryRun: false },
+      quiet: true,
+    }),
+    /scoped-slots\.tsx no longer binds session-maybe/,
+  );
+
+  assert.deepEqual(readPin(desktop), pinBefore);
+  assert.equal(git(desktop, ['status', '--porcelain']).stdout.trim(), '');
+  const gitDir = path.resolve(desktop, git(desktop, ['rev-parse', '--git-dir']).stdout.trim());
+  assert.equal(fs.existsSync(path.join(gitDir, 'dsh-harness-sync-worktree')), false);
+  assert.equal(fs.existsSync(path.join(gitDir, STATE_RELATIVE)), false);
+  assert.notEqual(git(desktop, ['rev-parse', BACKUP_REF]).status, 0);
+
+  // Immediately retry against a fixed upstream commit without needing --abort
+  writeFile(
+    upstream,
+    'packages/client/ui-renderer/src/client/scoped-slots.tsx',
+    "export const scopedStoreBinding = scope === 'session-maybe' ? { key: '' } : scopeBinding;\n",
+  );
+  const shaC = commitAll(upstream, 'C restore scoped-slots');
+  const retry = syncHarness({
+    root: desktop,
+    args: { mode: 'sync', ref: shaC, sha: shaC, dryRun: false },
+    quiet: true,
+  });
+  assert.equal(retry.status, 'applied');
+  assert.equal(readPin(desktop).sha, shaC);
+  assert.equal(readPin(desktop).npm, '0.2.3-alpha.3');
+});
+

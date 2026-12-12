@@ -6,7 +6,10 @@ const { WAVE3_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave3');
 const { WAVE4_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave4');
 const { WAVE5_FORK_FILE_MARKERS, HOST_COMPILED_RUNTIME_MARKERS } = require('./harness-desktop-forks-wave5');
 const { WAVE6_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave6');
-const { runDesktopForkAssertions } = require('./harness-desktop-forks-assert');
+const {
+  runDesktopForkAssertions,
+  syncDesktopPackageVersions: syncDesktopPackageVersionsImpl,
+} = require('./harness-desktop-forks-assert');
 const {
   NON_BEHAVIORAL_UPSTREAM_DIFFS,
   runUpstreamDiffCoverage,
@@ -685,6 +688,16 @@ const FORK_FILE_MARKERS = [
 /**
  * @param {string} vendorRoot
  * @param {string} npmVersion
+ * @param {typeof DESKTOP_PACKAGES} [desktopPackages]
+ * @returns {string[]}
+ */
+function syncDesktopPackageVersions(vendorRoot, npmVersion, desktopPackages = DESKTOP_PACKAGES) {
+  return syncDesktopPackageVersionsImpl(vendorRoot, npmVersion, desktopPackages);
+}
+
+/**
+ * @param {string} vendorRoot
+ * @param {string} npmVersion
  */
 function assertDesktopForks(vendorRoot, npmVersion) {
   runDesktopForkAssertions(vendorRoot, npmVersion, {
@@ -721,6 +734,7 @@ module.exports = {
   FORK_FILE_MARKERS,
   NON_BEHAVIORAL_UPSTREAM_DIFFS,
   HOST_COMPILED_RUNTIME_MARKERS,
+  syncDesktopPackageVersions,
   assertDesktopForks,
   assertUpstreamDiffCoverage,
 };

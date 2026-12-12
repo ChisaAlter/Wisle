@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { atomicWriteFileSync } = require('./fs-safe');
 
 /**
  * @param {string} vendorRoot
@@ -155,6 +156,38 @@ function runDesktopForkAssertions(vendorRoot, npmVersion, spec) {
   assertForkFileMarkers(vendorRoot, spec.forkFileMarkers);
 }
 
+/**
+ * Align unpinned desktop-owned package manifests under `vendorRoot` to `npmVersion`.
+ * Skips packages with an explicit `version` override or missing manifest file.
+ * @param {string} vendorRoot
+ * @param {string} npmVersion
+ * @param {Array<{ dir: string, name: string, version?: string, skipTsconfig?: boolean }>} desktopPackages
+ * @returns {string[]}
+ */
+function syncDesktopPackageVersions(vendorRoot, npmVersion, desktopPackages) {
+  /** @type {string[]} */
+  const updated = [];
+  for (const pkg of desktopPackages) {
+    if (pkg.version !== undefined) {
+      continue;
+    }
+    const relPath = `${pkg.dir}/package.json`;
+    const manifestPath = path.join(vendorRoot, ...pkg.dir.split('/'), 'package.json');
+    if (!fs.existsSync(manifestPath)) {
+      continue;
+    }
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    if (manifest.version === npmVersion) {
+      continue;
+    }
+    manifest.version = npmVersion;
+    atomicWriteFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    updated.push(relPath);
+  }
+  return updated;
+}
+
 module.exports = {
   runDesktopForkAssertions,
+  syncDesktopPackageVersions,
 };
