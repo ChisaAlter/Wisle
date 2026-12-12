@@ -213,13 +213,236 @@ function assertCommandPrefixesAllowed(argv, rawCommandPrefixes) {
 
 /** @param {unknown[]} values @returns {string} */
 function firstString(...values) {
-  const f = values.find((v) => typeof v === 'string');
-  return typeof f === 'string' ? f : '';
+  const f = values.find((v) => typeof v === 'string' && v.trim().length > 0);
+  return typeof f === 'string' ? f.trim() : '';
 }
 
 /** @param {unknown} value @returns {string | undefined} */
 function trimmedOptional(value) {
-  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+  return firstString(value) || undefined;
+}
+
+const ALL_WORKSPACE_KEYS = Object.freeze([
+  'workspacePath',
+  'repoPath',
+  'targetWorktreePath',
+  'worktreePath',
+  'cwd',
+  'worktreeRoot',
+]);
+const ALL_TARGET_KEYS = Object.freeze([
+  'targetPath',
+  'path',
+  'filePath',
+  'relativePath',
+  'subPath',
+]);
+const FOLDER_ROOT_KEYS = Object.freeze([
+  'workspacePath',
+  'cwd',
+  'path',
+  'repoPath',
+  'targetWorktreePath',
+  'worktreePath',
+  'worktreeRoot',
+]);
+const FOLDER_TARGET_KEYS = Object.freeze([
+  'subPath',
+  'targetPath',
+  'filePath',
+  'relativePath',
+]);
+const WORKTREE_DELETE_REPO_KEYS = Object.freeze(['repoPath']);
+const WORKTREE_DELETE_TARGET_KEYS = Object.freeze(['worktreePath', 'workspacePath', 'targetWorktreePath', 'cwd']);
+const WORKTREE_ENSURE_REPO_KEYS = Object.freeze(['repoPath', 'workspacePath', 'cwd', 'targetWorktreePath', 'worktreePath']);
+const WORKTREE_ENSURE_ROOT_KEYS = Object.freeze(['worktreeRoot']);
+const FS_METHODS = new Set(['fs.stat', 'fs.read', 'fs.write', 'fs.delete']);
+const FOLDER_LIST_METHODS = new Set(['folder_browse', 'fs.list']);
+const WORKTREE_DELETE_METHODS = new Set(['worktree_delete', 'worktree_archive']);
+
+/**
+ * Normalize a workspace/directory path string for equivalence comparison.
+ * @param {string} rawValue
+ * @returns {string}
+ */
+function normalizeWorkspaceComparable(rawValue) {
+  const resolved = path.resolve(rawValue.trim());
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+/**
+ * Normalize a relative target path string for equivalence comparison.
+ * @param {string} rawValue
+ * @returns {string}
+ */
+function normalizeRelativeComparable(rawValue) {
+  const replaced = rawValue.trim().replaceAll('\\', '/');
+  let normalized = path.posix.normalize(replaced);
+  while (normalized.length > 1 && normalized.endsWith('/')) {
+    normalized = normalized.slice(0, -1);
+  }
+  if (normalized.startsWith('./')) {
+    normalized = normalized.slice(2);
+  }
+  return normalized || '.';
+}
+
+/**
+ * Resolve a single canonical path value from a group of alias keys.
+ * Rejects non-string values, control characters, empty-vs-non-empty fallback confusion,
+ * and conflicting alias values that do not normalize to the same path.
+ * @param {Record<string, any>} params
+ * @param {readonly string[]} keys
+ * @param {'workspace' | 'relative'} kind
+ * @param {string} label
+ * @returns {string | undefined}
+ */
+function resolveAliasGroup(params, keys, kind, label) {
+  /** @type {Array<{ key: string, value: string, comparable: string }>} */
+  const nonEmpty = [];
+  /** @type {string[]} */
+  const emptyKeys = [];
+
+  for (const key of keys) {
+    if (!Object.prototype.hasOwnProperty.call(params, key)) continue;
+    const raw = params[key];
+    if (raw === undefined || raw === null) continue;
+    if (typeof raw !== 'string') {
+      throw createCloudError('VALIDATION_ERROR', `${key} must be a string`);
+    }
+    if (/[\0\r\n]/.test(raw)) {
+      throw createCloudError('VALIDATION_ERROR', `${key} contains invalid control characters`);
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      emptyKeys.push(key);
+      continue;
+    }
+    const comparable = kind === 'workspace'
+      ? normalizeWorkspaceComparable(trimmed)
+      : normalizeRelativeComparable(trimmed);
+    nonEmpty.push({ key, value: trimmed, comparable });
+  }
+
+  if (nonEmpty.length === 0) {
+    return undefined;
+  }
+  if (emptyKeys.length > 0) {
+    throw createCloudError(
+      'VALIDATION_ERROR',
+      `Conflicting ${label} aliases: ${emptyKeys[0]} is empty while ${nonEmpty[0].key} is set`,
+    );
+  }
+  const canonical = nonEmpty[0];
+  for (let i = 1; i < nonEmpty.length; i += 1) {
+    if (nonEmpty[i].comparable !== canonical.comparable) {
+      throw createCloudError(
+        'VALIDATION_ERROR',
+        `Conflicting ${label} aliases: ${canonical.key} and ${nonEmpty[i].key} disagree`,
+      );
+    }
+  }
+  return canonical.value;
+}
+
+/**
+ * Build a normalized resolved-params record with default empty fields.
+ * @param {Partial<{
+ *   cwd: string | undefined,
+ *   relativePath: string | undefined,
+ *   worktreeRoot: string | undefined,
+ *   worktreePath: string | undefined,
+ *   additionalWorkspaces: string[],
+ *   additionalTargets: string[],
+ *   packPath: string | undefined,
+ *   packOutPath: string | undefined,
+ * }>} fields
+ */
+function buildResolvedParams(fields = {}) {
+  return {
+    cwd: fields.cwd,
+    relativePath: fields.relativePath,
+    worktreeRoot: fields.worktreeRoot,
+    worktreePath: fields.worktreePath,
+    additionalWorkspaces: fields.additionalWorkspaces || [],
+    additionalTargets: fields.additionalTargets || [],
+    packPath: fields.packPath,
+    packOutPath: fields.packOutPath,
+  };
+}
+
+/**
+ * Extract validated `files[]` relative targets for `handoff_probe`.
+ * @param {string} method
+ * @param {Record<string, any>} safeParams
+ * @returns {string[]}
+ */
+function extractProbeTargetFiles(method, safeParams) {
+  if (method !== 'handoff_probe' || !Array.isArray(safeParams.files)) return [];
+  /** @type {string[]} */
+  const out = [];
+  for (const fileEntry of safeParams.files) {
+    if (typeof fileEntry !== 'string' || !fileEntry.trim() || /[\0\r\n]/.test(fileEntry)) {
+      throw createCloudError('VALIDATION_ERROR', 'handoff_probe files entries must be non-empty strings');
+    }
+    out.push(fileEntry.trim());
+  }
+  return out;
+}
+
+/**
+ * Resolve canonical workspace, target, additional workspace/target, and pack paths
+ * for a specific tunnel RPC method. Both trust evaluation and RPC handlers MUST
+ * consume the returned object so policy checks and execution never diverge.
+ * @param {string} method
+ * @param {Record<string, any>} params
+ * @returns {ReturnType<typeof buildResolvedParams>}
+ */
+function resolveMethodParams(method, params) {
+  const safeParams = isPlainObject(params) ? params : {};
+  if (method === 'drive_status') return buildResolvedParams();
+
+  if (FOLDER_LIST_METHODS.has(method)) {
+    return buildResolvedParams({
+      cwd: resolveAliasGroup(safeParams, FOLDER_ROOT_KEYS, 'workspace', 'workspace'),
+      relativePath: resolveAliasGroup(safeParams, FOLDER_TARGET_KEYS, 'relative', 'target'),
+    });
+  }
+
+  if (method === 'worktree_ensure') {
+    const worktreeRoot = resolveAliasGroup(safeParams, WORKTREE_ENSURE_ROOT_KEYS, 'workspace', 'worktreeRoot');
+    return buildResolvedParams({
+      cwd: resolveAliasGroup(safeParams, WORKTREE_ENSURE_REPO_KEYS, 'workspace', 'workspace'),
+      relativePath: resolveAliasGroup(safeParams, ALL_TARGET_KEYS, 'relative', 'target'),
+      worktreeRoot,
+      additionalWorkspaces: worktreeRoot ? [worktreeRoot] : [],
+    });
+  }
+
+  if (WORKTREE_DELETE_METHODS.has(method)) {
+    if (safeParams.worktreeRoot !== undefined && safeParams.worktreeRoot !== null) {
+      throw createCloudError('VALIDATION_ERROR', `Unexpected worktreeRoot parameter for ${method}`);
+    }
+    const worktreePath = resolveAliasGroup(safeParams, WORKTREE_DELETE_TARGET_KEYS, 'workspace', 'worktreePath');
+    return buildResolvedParams({
+      cwd: resolveAliasGroup(safeParams, WORKTREE_DELETE_REPO_KEYS, 'workspace', 'repoPath'),
+      relativePath: resolveAliasGroup(safeParams, ALL_TARGET_KEYS, 'relative', 'target'),
+      worktreePath,
+      additionalWorkspaces: worktreePath ? [worktreePath] : [],
+    });
+  }
+
+  if (FS_METHODS.has(method) && safeParams.worktreeRoot !== undefined && safeParams.worktreeRoot !== null) {
+    throw createCloudError('VALIDATION_ERROR', `Unexpected worktreeRoot parameter for ${method}`);
+  }
+  const hasPackMethod = PACK_PATH_METHODS.has(method);
+  return buildResolvedParams({
+    cwd: resolveAliasGroup(safeParams, ALL_WORKSPACE_KEYS, 'workspace', 'workspace'),
+    relativePath: resolveAliasGroup(safeParams, ALL_TARGET_KEYS, 'relative', 'target'),
+    additionalTargets: extractProbeTargetFiles(method, safeParams),
+    packPath: hasPackMethod ? resolveAliasGroup(safeParams, ['packPath'], 'workspace', 'packPath') : undefined,
+    packOutPath: hasPackMethod ? resolveAliasGroup(safeParams, ['packOutPath'], 'workspace', 'packOutPath') : undefined,
+  });
 }
 
 /**
@@ -227,15 +450,14 @@ function trimmedOptional(value) {
  * @param {Record<string, any>} request
  * @param {Record<string, any>} params
  * @param {string | null} deviceId
+ * @param {ReturnType<typeof resolveMethodParams>} [resolvedParams]
  * @returns {Record<string, any>}
  */
-function buildTrustEvaluationRequest(request, params, deviceId) {
+function buildTrustEvaluationRequest(request, params, deviceId, resolvedParams) {
   const method = String(request.method || '');
-  const workspacePath = firstString(params.workspacePath, params.repoPath, params.targetWorktreePath, params.worktreePath, params.cwd);
-  const targetPath = firstString(params.targetPath, params.filePath, params.relativePath);
+  const resolved = resolvedParams || resolveMethodParams(method, params);
   const argText = Array.isArray(params.args) ? params.args.filter((item) => typeof item === 'string').join(' ') : '';
   const command = typeof params.command === 'string' ? (argText ? `${params.command} ${argText}` : params.command) : undefined;
-  const hasPackMethod = PACK_PATH_METHODS.has(method);
   return {
     method,
     permissionTier: request.permissionTier,
@@ -243,11 +465,12 @@ function buildTrustEvaluationRequest(request, params, deviceId) {
     botId: trimmedOptional(request.botId) || 'space-actor',
     deviceId: deviceId || undefined,
     logicalRepoKey: typeof params.logicalRepoKey === 'string' ? params.logicalRepoKey : undefined,
-    cwd: workspacePath || undefined,
-    relativePath: targetPath || undefined,
-    path: typeof params.path === 'string' ? params.path : undefined,
-    packPath: hasPackMethod ? trimmedOptional(params.packPath) : undefined,
-    packOutPath: hasPackMethod ? trimmedOptional(params.packOutPath) : undefined,
+    cwd: resolved.cwd,
+    relativePath: resolved.relativePath,
+    additionalWorkspaces: resolved.additionalWorkspaces.length > 0 ? resolved.additionalWorkspaces : undefined,
+    additionalTargets: resolved.additionalTargets.length > 0 ? resolved.additionalTargets : undefined,
+    packPath: resolved.packPath,
+    packOutPath: resolved.packOutPath,
     command,
   };
 }
@@ -340,6 +563,7 @@ module.exports = {
   hasCommandExecutionParams,
   assertPathPrefixesAllowed,
   assertCommandPrefixesAllowed,
+  resolveMethodParams,
   buildTrustEvaluationRequest,
   resolveAuthorizedTarget,
   decodeOptionalPackBuffer,

@@ -746,3 +746,104 @@ test('computer-use ALWAYS requires explicit confirmation across off, observe, an
     assert.equal(unavailableCu.reason, 'trust-tampered:keychain-unavailable');
   });
 });
+
+test('verifyRequestWorkspacePath rejects conflicting relativePath vs path and validates additionalWorkspaces and additionalTargets', async () => {
+  await withOwnedTempDir('wisle-trust-path-contract-', async (dir) => {
+    const ws = path.join(dir, 'workspace');
+    const allowedSub = path.join(ws, 'allowed-dir');
+    const otherSub = path.join(ws, 'other-dir');
+    const extraWs = path.join(dir, 'extra-ws');
+    const outside = path.join(dir, 'outside');
+    for (const d of [ws, allowedSub, otherSub, extraWs, outside]) {
+      fs.mkdirSync(d, { recursive: true });
+    }
+    const authority = createWorkspaceAuthority({ workspace: ws, extraWorkspaces: [extraWs] });
+    const manager = createDeviceTrustManager({
+      userDataDir: dir,
+      safeStorage: createFakeSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => ({ approved: true }),
+      now: () => 1_796_100_000_000,
+    });
+    await manager.issueStandingGrant({
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      allowedTier: 'run',
+      toolAllowlist: ['fs.write', 'worktree_ensure'],
+      pathPrefixes: ['allowed-dir'],
+      ttlMs: 3600_000,
+    });
+
+    // Conflicting relativePath and path must be denied fail-closed.
+    const conflictRes = await manager.evaluateInboundAction({
+      method: 'fs.write',
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      cwd: ws,
+      relativePath: 'allowed-dir/decoy.txt',
+      path: 'outside-canary.txt',
+    });
+    assert.equal(conflictRes.allowed, false);
+    assert.equal(conflictRes.reason, 'conflicting-target-paths');
+
+    // Equivalent normalized relativePath and path must be accepted.
+    const equivRes = await manager.evaluateInboundAction({
+      method: 'fs.write',
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      cwd: ws,
+      relativePath: './allowed-dir/ok.txt',
+      path: 'allowed-dir/ok.txt',
+    });
+    assert.equal(equivRes.allowed, true);
+    assert.equal(equivRes.decision, 'allow-standing-grant');
+
+    // Unauthorized additionalWorkspaces must be denied before grant/confirmation.
+    const badExtraWs = await manager.evaluateInboundAction({
+      method: 'worktree_ensure',
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      cwd: ws,
+      relativePath: 'allowed-dir',
+      additionalWorkspaces: [outside],
+    });
+    assert.equal(badExtraWs.allowed, false);
+    assert.equal(badExtraWs.reason, 'workspace-unauthorized');
+
+    // Authorized additionalWorkspaces inside cwd but outside pathPrefixes must not match standing grant.
+    const outOfPrefixSub = await manager.evaluateInboundAction({
+      method: 'worktree_ensure',
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      cwd: ws,
+      relativePath: 'allowed-dir',
+      additionalWorkspaces: [otherSub],
+    });
+    assert.equal(outOfPrefixSub.allowed, false);
+    assert.equal(outOfPrefixSub.reason, 'confirmation-required');
+
+    // Authorized additionalWorkspaces inside pathPrefixes matches standing grant.
+    const inPrefixSub = await manager.evaluateInboundAction({
+      method: 'worktree_ensure',
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      cwd: ws,
+      relativePath: 'allowed-dir',
+      additionalWorkspaces: [allowedSub],
+    });
+    assert.equal(inPrefixSub.allowed, true);
+    assert.equal(inPrefixSub.decision, 'allow-standing-grant');
+
+    // Escaping additionalTargets must be denied with path-escape-blocked.
+    const badExtraTarget = await manager.evaluateInboundAction({
+      method: 'fs.write',
+      spaceId: 'spc_1',
+      botId: 'bot_1',
+      cwd: ws,
+      relativePath: 'allowed-dir/ok.txt',
+      additionalTargets: ['../outside/secret.txt'],
+    });
+    assert.equal(badExtraTarget.allowed, false);
+    assert.equal(badExtraTarget.reason, 'path-escape-blocked');
+  });
+});

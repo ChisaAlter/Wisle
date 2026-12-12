@@ -17,7 +17,6 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { atomicWriteFileSync, renameWithRetrySync, safeRemoveSync } = require('../../shared/fs-safe');
 const { loadWorkspaceAuthority } = require('../workspace-authority');
-const { verifyRequestPackPaths } = require('./handoff-git');
 const {
   assertRegularWriteTarget,
   canUseSafeStorage,
@@ -41,7 +40,7 @@ const {
   isTierSpoofed,
   buildValidatedStandingGrant,
   findMatchingStandingGrant,
-  isSensitiveUserCredentialPath,
+  verifyRequestWorkspacePath,
 } = require('./trust-policy');
 
 const TRUST_FILENAME = 'device-trust.json';
@@ -94,75 +93,6 @@ async function requireNativeApproval(confirmNative, payload, errorCode) {
   if (!isNativeApprovalGranted(decision)) {
     throw createCloudError(errorCode, 'User declined native security confirmation');
   }
-}
-
-const WORKSPACE_SCOPED_PREFIXES = ['fs.', 'git.', 'worktree_', 'handoff_'];
-
-/**
- * @param {string} method
- * @returns {boolean}
- */
-function requiresWorkspaceScope(method) {
-  if (method === 'subprocess.exec' || method === 'dev_loop_start') return true;
-  return WORKSPACE_SCOPED_PREFIXES.some((prefix) => method.startsWith(prefix));
-}
-
-/**
- * @param {unknown} value
- * @returns {string}
- */
-function trimmedString(value) {
-  return typeof value === 'string' ? value.trim() : '';
-}
-
-/**
- * Verify workspace/path requirements for an inbound tunnel request.
- * @param {ReturnType<typeof loadWorkspaceAuthority>} authority
- * @param {Record<string, unknown>} request
- * @param {PermissionTier} tier
- * @returns {{ ok: true, relativePath: string, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, reason: string }}
- */
-function verifyRequestWorkspacePath(authority, request, tier) {
-  const method = String(request.method || '');
-  const reqPath = trimmedString(request.path);
-  const reqCwd = trimmedString(request.cwd);
-  const reqRel = trimmedString(request.relativePath);
-  const packCandidates = [trimmedString(request.packPath), trimmedString(request.packOutPath)].filter(Boolean);
-  if (method === 'drive_status') return { ok: true, relativePath: '.', packRelativePaths: [], packPathOutsideCwd: false };
-  if (method === 'folder_browse') {
-    return reqPath && isSensitiveUserCredentialPath(reqPath)
-      ? { ok: false, reason: 'sensitive-path-blocked' }
-      : { ok: true, relativePath: '.', packRelativePaths: [], packPathOutsideCwd: false };
-  }
-  if (!requiresWorkspaceScope(method) && !reqCwd && !reqPath) {
-    return { ok: true, relativePath: '.', packRelativePaths: [], packPathOutsideCwd: false };
-  }
-  if (!reqCwd) {
-    if (reqPath && tier === 'read-only' && isSensitiveUserCredentialPath(reqPath)) {
-      return { ok: false, reason: 'sensitive-path-blocked' };
-    }
-    return { ok: false, reason: 'workspace-cwd-required' };
-  }
-  const authorizedCwd = authority.resolveAuthorizedCwd(reqCwd);
-  if (!authorizedCwd) return { ok: false, reason: 'workspace-unauthorized' };
-  let rel = '.';
-  const candidateRel = reqRel || reqPath;
-  if (candidateRel) {
-    const resolvedInside = authority.resolveInside(authorizedCwd, candidateRel);
-    if (!resolvedInside) return { ok: false, reason: 'path-escape-blocked' };
-    rel = path.relative(authorizedCwd, resolvedInside).replaceAll('\\', '/') || '.';
-  }
-  if (packCandidates.length === 0) {
-    return { ok: true, relativePath: rel, packRelativePaths: [], packPathOutsideCwd: false };
-  }
-  const packCheck = verifyRequestPackPaths(authority.authorizedRoots(), authorizedCwd, packCandidates);
-  if (!packCheck.ok) return packCheck;
-  return {
-    ok: true,
-    relativePath: rel,
-    packRelativePaths: packCheck.packRelativePaths,
-    packPathOutsideCwd: packCheck.packPathOutsideCwd,
-  };
 }
 
 /**
@@ -577,6 +507,8 @@ function createDeviceTrustManager(options) {
    *   cwd?: string,
    *   path?: string,
    *   relativePath?: string,
+   *   additionalWorkspaces?: string[],
+   *   additionalTargets?: string[],
    *   packPath?: string,
    *   packOutPath?: string,
    *   logicalRepoKey?: string,
@@ -658,6 +590,8 @@ function createDeviceTrustManager(options) {
           deviceId: request.deviceId,
           logicalRepoKey: request.logicalRepoKey,
           relativePath: pathCheck.relativePath,
+          additionalRelativePaths: pathCheck.additionalRelativePaths,
+          additionalPathOutsideCwd: pathCheck.additionalPathOutsideCwd,
           packRelativePaths: pathCheck.packRelativePaths,
           packPathOutsideCwd: pathCheck.packPathOutsideCwd,
           command: request.command,
