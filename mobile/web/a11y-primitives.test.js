@@ -271,3 +271,36 @@ test('mobile web index.html and app.css maintain label, combobox, and ARIA state
   assert.match(css, /\.tile\[aria-selected="true"\]/);
   assert.match(css, /\.slash-item\[aria-selected="true"\]/);
 });
+
+test('mobile web enforces semantic lightbox image buttons, focusable overlay/screen headings, and unified focus preservation', () => {
+  const webRoot = join(import.meta.dirname);
+  const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
+  assert.match(html, /<h2 id="sessions-title" tabindex="-1">/);
+  assert.match(html, /<h2 id="settings-title" tabindex="-1">/);
+  assert.match(html, /<h1 class="title" id="chat-title" tabindex="-1">/);
+  assert.match(html, /<h1 tabindex="-1">扫描配对二维码<\/h1>/);
+  assert.match(html, /<h2 tabindex="-1">让 Wisle 看见二维码<\/h2>/);
+
+  const logRows = readFileSync(join(webRoot, 'app', 'log-rows.js'), 'utf8');
+  const filesJs = readFileSync(join(webRoot, 'app', 'files.js'), 'utf8');
+  assert.match(logRows, /createLightboxImageButton\(/);
+  assert.match(filesJs, /createLightboxImageButton\(/);
+  assert.doesNotMatch(logRows, /\bimg\.addEventListener\(\s*['"]click['"]/);
+  assert.doesNotMatch(filesJs, /\bimg\.addEventListener\(\s*['"]click['"]/);
+
+  const botsView = readFileSync(join(webRoot, 'app', 'bots-view.js'), 'utf8');
+  assert.match(botsView, /h\('h2',\s*\{\s*tabindex:\s*'-1'\s*\},\s*'大肥鱼'\)/);
+  assert.match(botsView, /preserveFocusAcrossRender\(/);
+
+  const screensJs = readFileSync(join(webRoot, 'app', 'screens.js'), 'utf8');
+  assert.match(screensJs, /focusScreenRoot\(/);
+
+  const drawerJs = readFileSync(join(webRoot, 'app', 'drawer.js'), 'utf8');
+  assert.match(drawerJs, /ws:toggle:/);
+  assert.match(drawerJs, /sessions:view-toggle/);
+  assert.match(drawerJs, /preserveFocusAcrossRender\(/);
+
+  const settingsJs = readFileSync(join(webRoot, 'app', 'settings.js'), 'utf8');
+  assert.match(settingsJs, /settings:scheme:/);
+  assert.match(settingsJs, /preserveFocusAcrossRender\(/);
+});

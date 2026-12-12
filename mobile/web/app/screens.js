@@ -1,8 +1,10 @@
 // app/screens.js — split from app.js (#442).
 import { visibleScreen } from '../ui/chrome.js';
 // @ts-expect-error cache-busting query string on browser ESM sibling import
+import { focusScreenRoot } from '../ui/surfaces.js?v=20261025-anchored-menus';
+// @ts-expect-error cache-busting query string on browser ESM sibling import
 import { refreshBotsOverview, renderBotsOverlay, syncBotsDrawerEntry } from './bots-view.js?v=20261117-app-split';
-import { backdrop, el, phone, screenChat, screenConnect, screenPermission, screenScan, sessionsPage, settings, state } from './context.js?v=20261117-app-split';
+import { backdrop, dialogRoot, el, lightboxRoot, phone, screenChat, screenConnect, screenPermission, screenScan, sessionsPage, settings, sheetRoot, state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { navigation, scheduleNavigation } from './navigation.js?v=20261117-app-split';
@@ -17,6 +19,8 @@ const openChangesTab = () => emit(AppEvents.WORK_OPEN_CHANGES_TAB);
 
 const botsBack = () => { navigation.back(); };
 
+let lastVisibleScreen = '';
+
 function openBotsPane() {
   setDrawerOpen(false);
   state.settingsOpen = false;
@@ -29,6 +33,8 @@ function openBotsPane() {
 export function renderScreen() {
   scheduleNavigation();
   const name = visibleScreen(state);
+  const prevScreen = lastVisibleScreen;
+  lastVisibleScreen = name;
   if (name === 'connect') {
     renderSavedComputers();
     renderCloudDock();
@@ -46,6 +52,21 @@ export function renderScreen() {
   syncBotsDrawerEntry({ drawer: el('drawer'), state, onOpen: openBotsPane });
   renderBotsOverlay({ phone, state, visible: name === 'chat' && Boolean(state.botsOpen), onBack: botsBack });
   renderBlankHero();
+  const hasOpenSurface = Boolean(
+    lightboxRoot.firstElementChild
+    || dialogRoot.firstElementChild
+    || sheetRoot.firstElementChild
+    || (name === 'chat' && (state.settingsOpen || state.sessionsOpen || state.botsOpen || state.drawerOpen)),
+  );
+  if (prevScreen && prevScreen !== name && !hasOpenSurface) {
+    const screenMap = {
+      connect: screenConnect,
+      scan: screenScan,
+      permission: screenPermission,
+      chat: screenChat,
+    };
+    focusScreenRoot(screenMap[name]);
+  }
   scheduleNativeSnapshot();
 }
 

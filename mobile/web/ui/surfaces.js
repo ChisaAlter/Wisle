@@ -114,6 +114,330 @@ export function createMenuPositioner(document, frame) {
   };
 }
 
+/**
+ * Ensure a programmatically focused heading carries `tabindex="-1"` before calling `.focus()`.
+ * @param {HTMLElement | null | undefined} target
+ */
+function focusProgrammaticTarget(target) {
+  if (!target) return;
+  const tag = target.tagName;
+  const isHeading = tag === 'H1' || tag === 'H2' || tag === 'H3'
+    || (typeof target.matches === 'function' && target.matches('.surface-title'));
+  if (isHeading && (typeof target.hasAttribute !== 'function' || !target.hasAttribute('tabindex'))) {
+    target.tabIndex = -1;
+  }
+  target.focus({ preventScroll: true });
+}
+
+/**
+ * Create a semantic `<button type="button">` wrapping an `<img>` for opening a lightbox.
+ * Keeps keyboard activation (Enter/Space) and screen-reader button semantics while
+ * letting asynchronous image loaders enable the button once image data is ready.
+ * @param {Document} document
+ * @param {{
+ *   src?: string,
+ *   alt?: string,
+ *   label: string,
+ *   buttonClassName?: string,
+ *   imageClassName?: string,
+ *   disabled?: boolean,
+ *   decoding?: 'async' | 'sync' | 'auto',
+ *   loading?: 'eager' | 'lazy',
+ *   onOpen?: (() => void) | null,
+ * }} options
+ */
+export function createLightboxImageButton(document, {
+  src = '',
+  alt = '',
+  label,
+  buttonClassName = '',
+  imageClassName = '',
+  disabled = false,
+  decoding,
+  loading,
+  onOpen = null,
+}) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = buttonClassName ? `lightbox-image-btn ${buttonClassName}` : 'lightbox-image-btn';
+  button.setAttribute('aria-label', label);
+  const img = document.createElement('img');
+  if (imageClassName) img.className = imageClassName;
+  img.alt = alt;
+  if (decoding) img.decoding = decoding;
+  if (loading) img.loading = loading;
+  if (src) img.src = src;
+  button.append(img);
+
+  /** @type {(() => void) | null} */
+  let openHandler = typeof onOpen === 'function' ? onOpen : null;
+  button.disabled = Boolean(disabled || !openHandler);
+  button.addEventListener('click', () => {
+    if (!button.disabled && openHandler) openHandler();
+  });
+
+  /**
+   * Bind the loaded image source and lightbox opener, enabling the trigger button.
+   * @param {string} nextSrc
+   * @param {(() => void) | null} [nextOnOpen]
+   */
+  const setLoaded = (nextSrc, nextOnOpen = openHandler) => {
+    img.src = nextSrc;
+    openHandler = typeof nextOnOpen === 'function' ? nextOnOpen : null;
+    button.disabled = !openHandler;
+  };
+
+  return { button, img, setLoaded };
+}
+
+/**
+ * Check whether an element inside a screen is visible and eligible for programmatic focus.
+ * @param {HTMLElement} node
+ */
+function isScreenTargetVisible(node) {
+  if (node.hidden || node.classList?.contains('hidden')) return false;
+  if (node.closest?.('[inert],.hidden,[hidden]')) return false;
+  return !(/** @type {HTMLButtonElement} */ (node)).disabled;
+}
+
+/**
+ * Move keyboard focus into a newly activated top-level screen.
+ * Prefers an explicit `tabindex="-1"` heading (`h1`/`h2`), falling back to the first
+ * visible heading or the first visible primary focusable control.
+ * @param {HTMLElement | null | undefined} screenEl
+ * @returns {HTMLElement | null}
+ */
+export function focusScreenRoot(screenEl) {
+  if (!screenEl || !isScreenTargetVisible(screenEl)) return null;
+  const explicit = [...screenEl.querySelectorAll('h1[tabindex="-1"], h2[tabindex="-1"]')]
+    .find((node) => isScreenTargetVisible(/** @type {HTMLElement} */ (node)));
+  const heading = explicit || [...screenEl.querySelectorAll('h1, h2')]
+    .find((node) => isScreenTargetVisible(/** @type {HTMLElement} */ (node)));
+  const target = /** @type {HTMLElement | null} */ (
+    heading
+    || [...screenEl.querySelectorAll(FOCUSABLE)].find((node) => isScreenTargetVisible(/** @type {HTMLElement} */ (node)))
+    || null
+  );
+  if (!target) return null;
+  focusProgrammaticTarget(target);
+  return target;
+}
+
+/**
+ * @typedef {{
+ *   scrollSelector?: string,
+ *   scrollTarget?: HTMLElement | null | (() => HTMLElement | null),
+ *   preserveScroll?: boolean,
+ *   fallbackKey?: string,
+ *   fallbackElement?: HTMLElement | null | (() => HTMLElement | null),
+ *   document?: Document,
+ * }} FocusPreserveOptions
+ */
+
+/**
+ * @typedef {{
+ *   wasFocused: boolean,
+ *   active: HTMLElement | null,
+ *   scrollTop: number,
+ *   focusKey: string,
+ *   ariaLabel: string | null,
+ *   textContent: string,
+ *   editing: boolean,
+ *   placeholder: string | null,
+ *   selection: [number | null, number | null] | null,
+ * }} FocusSnapshot
+ */
+
+/**
+ * @param {HTMLElement | null | undefined} root
+ * @param {FocusPreserveOptions} [options]
+ * @returns {HTMLElement | null}
+ */
+function resolveScrollElement(root, options = {}) {
+  if (!root) return null;
+  if (typeof options.scrollTarget === 'function') return options.scrollTarget();
+  if (options.scrollTarget) return options.scrollTarget;
+  const selector = options.scrollSelector ?? '.surface-content';
+  return selector ? /** @type {HTMLElement | null} */ (root.querySelector?.(selector) || null) : null;
+}
+
+/**
+ * @param {HTMLElement} active
+ * @returns {boolean}
+ */
+function isEditableTextControl(active) {
+  if (active.tagName === 'TEXTAREA') return true;
+  if (active.tagName !== 'INPUT') return false;
+  const type = (/** @type {HTMLInputElement} */ (active).type || '').toLowerCase();
+  return type !== 'checkbox' && type !== 'radio' && type !== 'range' && type !== 'button' && type !== 'submit';
+}
+
+/**
+ * @param {HTMLElement} active
+ * @param {number} scrollTop
+ * @returns {FocusSnapshot}
+ */
+function buildActiveFocusSnapshot(active, scrollTop) {
+  const editing = isEditableTextControl(active);
+  const input = /** @type {HTMLInputElement} */ (active);
+  const getAttr = (/** @type {string} */ name) => (
+    typeof active.getAttribute === 'function' ? active.getAttribute(name) : null
+  );
+  const placeholder = editing ? getAttr('placeholder') : null;
+  /** @type {[number | null, number | null] | null} */
+  const selection = editing ? [input.selectionStart ?? null, input.selectionEnd ?? null] : null;
+  return {
+    wasFocused: true,
+    active,
+    scrollTop,
+    focusKey: getAttr('data-focus-key') || '',
+    ariaLabel: getAttr('aria-label'),
+    textContent: active.textContent || '',
+    editing,
+    placeholder,
+    selection,
+  };
+}
+
+/**
+ * Capture the active focus target and scroll offset inside `root` before a DOM re-render.
+ * @param {HTMLElement | null | undefined} root
+ * @param {FocusPreserveOptions} [options]
+ * @returns {FocusSnapshot}
+ */
+export function captureFocusSnapshot(root, options = {}) {
+  const scrollEl = resolveScrollElement(root, options);
+  const scrollTop = scrollEl ? scrollEl.scrollTop : 0;
+  const doc = options.document || (root && root.ownerDocument) || (typeof document !== 'undefined' ? document : null);
+  const active = /** @type {HTMLElement | null} */ (doc ? doc.activeElement : null);
+  if (!root || !active || !root.contains(active)) {
+    return {
+      wasFocused: false,
+      active: null,
+      scrollTop,
+      focusKey: '',
+      ariaLabel: null,
+      textContent: '',
+      editing: false,
+      placeholder: null,
+      selection: null,
+    };
+  }
+  return buildActiveFocusSnapshot(active, scrollTop);
+}
+
+/**
+ * @param {HTMLElement[]} candidates
+ * @param {string} key
+ * @returns {HTMLElement | null}
+ */
+function findEnabledByFocusKey(candidates, key) {
+  if (!key) return null;
+  return candidates.find((node) => (
+    !(/** @type {HTMLButtonElement} */ (node)).disabled
+    && typeof node.getAttribute === 'function'
+    && node.getAttribute('data-focus-key') === key
+  )) || null;
+}
+
+/**
+ * @param {HTMLElement[]} controls
+ * @param {FocusSnapshot} snapshot
+ * @returns {HTMLElement | null}
+ */
+function findControlByLabelAndText(controls, snapshot) {
+  return controls.find((node) => {
+    if ((/** @type {HTMLButtonElement} */ (node)).disabled) return false;
+    if (node.tabIndex !== undefined && node.tabIndex < 0) return false;
+    const label = typeof node.getAttribute === 'function' ? node.getAttribute('aria-label') : null;
+    return label === snapshot.ariaLabel && (node.textContent || '') === snapshot.textContent;
+  }) || null;
+}
+
+/**
+ * @param {HTMLElement} root
+ * @param {FocusPreserveOptions} options
+ * @returns {HTMLElement | null}
+ */
+function resolveFallbackFocusTarget(root, options) {
+  const explicit = typeof options.fallbackElement === 'function'
+    ? options.fallbackElement()
+    : (options.fallbackElement || null);
+  if (explicit) return explicit;
+  if (typeof root.querySelector !== 'function') return null;
+  return /** @type {HTMLElement | null} */ (root.querySelector('.surface-title') || root.querySelector('h2'));
+}
+
+/**
+ * @param {HTMLElement} root
+ * @param {FocusSnapshot} snapshot
+ * @param {FocusPreserveOptions} options
+ * @returns {HTMLElement | null}
+ */
+function matchRestoredFocusTarget(root, snapshot, options) {
+  const scope = /** @type {HTMLElement} */ ((typeof root.querySelector === 'function' && root.querySelector('.surface-panel')) || root);
+  const controls = /** @type {HTMLElement[]} */ (typeof scope.querySelectorAll === 'function' ? [...scope.querySelectorAll('button,[tabindex]')] : []);
+  const inputs = /** @type {HTMLElement[]} */ (typeof root.querySelectorAll === 'function' ? [...root.querySelectorAll('input,textarea')] : []);
+  const allCandidates = [...controls, ...inputs];
+
+  const bySavedKey = findEnabledByFocusKey(allCandidates, snapshot.focusKey);
+  if (bySavedKey) return bySavedKey;
+  if (snapshot.editing) {
+    const matchedInput = inputs.find((node) => (
+      !(/** @type {HTMLButtonElement} */ (node)).disabled
+      && node.getAttribute('placeholder') === snapshot.placeholder
+    ));
+    if (matchedInput) return matchedInput;
+  }
+  return findControlByLabelAndText(controls, snapshot)
+    || findEnabledByFocusKey(allCandidates, options.fallbackKey || '')
+    || resolveFallbackFocusTarget(root, options);
+}
+
+/**
+ * Restore scroll offset and focus captured by `captureFocusSnapshot`.
+ * @param {HTMLElement | null | undefined} root
+ * @param {FocusSnapshot} snapshot
+ * @param {FocusPreserveOptions} [options]
+ * @returns {HTMLElement | null}
+ */
+export function restoreFocusSnapshot(root, snapshot, options = {}) {
+  if (!root) return null;
+  if (options.preserveScroll !== false) {
+    const scrollEl = resolveScrollElement(root, options);
+    if (scrollEl) scrollEl.scrollTop = snapshot.scrollTop;
+  }
+  if (!snapshot.wasFocused) return null;
+  if (snapshot.active && snapshot.active.isConnected && root.contains(snapshot.active)) {
+    return snapshot.active;
+  }
+  const next = matchRestoredFocusTarget(root, snapshot, options);
+  if (!next || (/** @type {HTMLButtonElement} */ (next)).disabled || next.closest?.('[inert]')) return null;
+  focusProgrammaticTarget(next);
+  if (snapshot.editing && snapshot.selection && snapshot.selection[0] !== null) {
+    const input = /** @type {HTMLInputElement} */ (next);
+    if (typeof input.setSelectionRange === 'function') {
+      input.setSelectionRange(snapshot.selection[0], snapshot.selection[1] ?? snapshot.selection[0]);
+    }
+  }
+  return next;
+}
+
+/**
+ * Run a DOM re-render (`renderFn`) while preserving keyboard focus and scroll position inside `root`.
+ * Matches `data-focus-key` first, then editable input `placeholder` + selection, then `aria-label` + text,
+ * then explicit fallbacks or the surface heading.
+ * @param {HTMLElement | null | undefined} root
+ * @param {() => void} renderFn
+ * @param {FocusPreserveOptions} [options]
+ * @returns {HTMLElement | null}
+ */
+export function preserveFocusAcrossRender(root, renderFn, options = {}) {
+  const snapshot = captureFocusSnapshot(root, options);
+  renderFn();
+  return restoreFocusSnapshot(root, snapshot, options);
+}
+
 export function createFocusScope(document) {
   let current = null;
   let key = '';
@@ -172,7 +496,10 @@ export function createFocusScope(document) {
       current = next;
       key = nextKey;
       if (next && (changed || displaced)) {
-        (next.querySelector('.surface-title, [role="menu"] button:not([disabled]), h2') || next.querySelector('.surface-panel') || next).focus({ preventScroll: true });
+        const target = next.querySelector('.surface-title, [role="menu"] button:not([disabled]), h2')
+          || next.querySelector('.surface-panel')
+          || next;
+        focusProgrammaticTarget(target);
       } else if (!next && origin) {
         const editable = origin.matches('input,textarea,[contenteditable]');
         if (origin.isConnected && (!editable || openedByKeyboard) && !origin.closest('[inert]')) {

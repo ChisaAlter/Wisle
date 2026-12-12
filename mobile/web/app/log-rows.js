@@ -1,5 +1,7 @@
 // app/log-rows.js — split from app.js (#442).
 import { h } from '../ui/dom.js';
+// @ts-expect-error -- query-stamped import for browser ESM cache busting
+import { createLightboxImageButton } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { createStatusGlyph, getStatusMeta } from '../ui/status-indicator.js';
 import { lineDiff, toolRowModel } from '../conversation/tool-model.js?v=20260902-mobile-ui';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
@@ -397,21 +399,24 @@ function turnProcessNode(group) {
  * stays a visible placeholder without re-requesting on every live tick.
  */
 function messageImageNode(image, className) {
-  const img = document.createElement('img');
-  img.className = className;
-  img.alt = '消息图片';
-  img.decoding = 'async';
-  img.loading = 'lazy';
+  const { button, img, setLoaded } = createLightboxImageButton(document, {
+    alt: '消息图片',
+    label: '查看大图：消息图片',
+    buttonClassName: 'bubble-image-btn',
+    imageClassName: className,
+    decoding: 'async',
+    loading: 'lazy',
+    disabled: !image.data,
+  });
   const open = (loaded) => {
-    img.src = `data:${loaded.mediaType};base64,${loaded.data}`;
-    img.addEventListener('click', () => {
+    setLoaded(`data:${loaded.mediaType};base64,${loaded.data}`, () => {
       state.lightbox = loaded;
       renderLightbox();
     });
   };
   if (image.data) {
     open(image);
-    return img;
+    return button;
   }
   img.classList.add('is-loading');
   const owner = sessionOwner(state);
@@ -436,9 +441,9 @@ function messageImageNode(image, className) {
     const failed = document.createElement('span');
     failed.className = `${className} image-failed`;
     failed.textContent = `图片无法读取：${error?.message || '电脑没有响应'}`;
-    img.replaceWith(failed);
+    button.replaceWith(failed);
   });
-  return img;
+  return button;
 }
 
 function messageActionsNode(text) {

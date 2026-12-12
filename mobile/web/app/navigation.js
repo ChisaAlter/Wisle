@@ -1,5 +1,7 @@
 // app/navigation.js — split from app.js (#442).
 import { createNavigation, backTarget, stepBackSettingsPane } from '../ui/navigation.js?v=20261115-subagents';
+// @ts-expect-error -- query-stamped import for browser ESM cache busting
+import { captureFocusSnapshot, restoreFocusSnapshot } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { hasOfferFragment } from '../chisacode/session.js';
 import { accessChip, approvalInboxBtn, backdrop, dialogRoot, el, focusScope, lightboxRoot, menuPositioner, modelChip, phone, sessionsPage, settings, sheetRoot, state, toastRoot } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
@@ -147,25 +149,10 @@ function surfaceIdentity() {
 
 export function preserveSurfaceInput(root) {
   const identity = surfaceIdentity();
-  const active = document.activeElement;
-  const editing = root.contains(active) && active.matches('input:not([type=checkbox]),textarea');
-  const focused = root.contains(active);
-  const label = focused ? active.getAttribute('aria-label') : null;
-  const text = focused ? active.textContent : '';
-  const placeholder = editing ? active.getAttribute('placeholder') : null;
-  const selection = editing ? [active.selectionStart, active.selectionEnd] : null;
-  const scroll = root.querySelector('.surface-content')?.scrollTop || 0;
+  const snapshot = captureFocusSnapshot(root, { scrollSelector: '.surface-content' });
   queueMicrotask(() => {
     if (surfaceIdentity() !== identity) return;
-    const content = root.querySelector('.surface-content');
-    if (content) content.scrollTop = scroll;
-    if (!focused || active.isConnected) return;
-    const next = editing
-      ? [...root.querySelectorAll('input,textarea')].find((node) => node.getAttribute('placeholder') === placeholder)
-      : [...(root.querySelector('.surface-panel') || root).querySelectorAll('button,[tabindex]')].find((node) => node.tabIndex >= 0 && !node.disabled && node.getAttribute('aria-label') === label && node.textContent === text) || root.querySelector('.surface-title');
-    if (!next || next.disabled || next.closest('[inert]')) return;
-    next.focus({ preventScroll: true });
-    if (selection && selection[0] !== null) next.setSelectionRange(...selection);
+    restoreFocusSnapshot(root, snapshot, { scrollSelector: '.surface-content' });
   });
 }
 

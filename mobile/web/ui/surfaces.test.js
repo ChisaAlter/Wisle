@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createFocusScope } from './surfaces.js';
+import {
+  createFocusScope,
+  createLightboxImageButton,
+  focusScreenRoot,
+  preserveFocusAcrossRender,
+} from './surfaces.js';
 
 function createFakeDom() {
   const listeners = new Map();
@@ -244,4 +249,307 @@ test('createFocusScope cycles Tab and Shift+Tab through summaries and open diff 
   assert.equal(doc.activeElement, outerSummary);
   doc.dispatchTab();
   assert.equal(doc.activeElement, hiddenInnerSummary);
+});
+
+function createInteractiveFakeDom() {
+  class NodeEl {
+    constructor(tagName) {
+      this.tagName = tagName.toUpperCase();
+      this.className = '';
+      this.type = '';
+      this.alt = '';
+      this.src = '';
+      this.disabled = false;
+      this.hidden = false;
+      this.inert = false;
+      this.scrollTop = 0;
+      this.selectionStart = null;
+      this.selectionEnd = null;
+      this.parentElement = null;
+      this.children = [];
+      this.attrs = new Map();
+      this.listeners = new Map();
+      this.textContent = '';
+      this.ownerDocument = doc;
+      this.classList = {
+        contains: (name) => this.className.split(/\s+/).includes(name),
+      };
+    }
+
+    get isConnected() {
+      for (let cur = this; cur; cur = cur.parentElement) if (cur === doc.body) return true;
+      return false;
+    }
+
+    get tabIndex() {
+      if (this.attrs.has('tabindex')) return Number(this.attrs.get('tabindex'));
+      if (['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT'].includes(this.tagName)) return 0;
+      return -1;
+    }
+
+    set tabIndex(value) {
+      this.attrs.set('tabindex', String(value));
+    }
+
+    setAttribute(name, value) {
+      this.attrs.set(name, String(value));
+    }
+
+    getAttribute(name) {
+      return this.attrs.has(name) ? this.attrs.get(name) : null;
+    }
+
+    hasAttribute(name) {
+      return this.attrs.has(name);
+    }
+
+    append(...nodes) {
+      for (const node of nodes) {
+        node.parentElement = this;
+        this.children.push(node);
+      }
+    }
+
+    replaceChildren(...nodes) {
+      for (const child of this.children) child.parentElement = null;
+      this.children = [];
+      this.append(...nodes);
+      if (doc.activeElement && !doc.activeElement.isConnected) doc.activeElement = doc.body;
+    }
+
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+
+    click() {
+      for (const fn of this.listeners.get('click') || []) fn({ preventDefault() {} });
+    }
+
+    setSelectionRange(start, end) {
+      this.selectionStart = start;
+      this.selectionEnd = end;
+    }
+
+    matchesSingle(sel) {
+      const s = sel.trim();
+      if (s === '.surface-title') return this.classList.contains('surface-title');
+      if (s === '.surface-panel') return this.classList.contains('surface-panel');
+      if (s === '.surface-content') return this.classList.contains('surface-content');
+      if (s === '.hidden') return this.classList.contains('hidden');
+      if (s === '[hidden]') return this.hidden;
+      if (s === '[inert]') return this.inert;
+      if (s === 'h1') return this.tagName === 'H1';
+      if (s === 'h2') return this.tagName === 'H2';
+      if (s === 'h1[tabindex="-1"]') return this.tagName === 'H1' && this.getAttribute('tabindex') === '-1';
+      if (s === 'h2[tabindex="-1"]') return this.tagName === 'H2' && this.getAttribute('tabindex') === '-1';
+      if (s === 'button') return this.tagName === 'BUTTON';
+      if (s === 'button:not([disabled])') return this.tagName === 'BUTTON' && !this.disabled;
+      if (s === 'input') return this.tagName === 'INPUT';
+      if (s === 'input:not([disabled])') return this.tagName === 'INPUT' && !this.disabled;
+      if (s === 'textarea') return this.tagName === 'TEXTAREA';
+      if (s === 'textarea:not([disabled])') return this.tagName === 'TEXTAREA' && !this.disabled;
+      if (s === '[tabindex]') return this.hasAttribute('tabindex');
+      return false;
+    }
+
+    matches(selectorList) {
+      return selectorList.split(',').some((sel) => this.matchesSingle(sel));
+    }
+
+    closest(selectorList) {
+      for (let cur = this; cur; cur = cur.parentElement) if (cur.matches(selectorList)) return cur;
+      return null;
+    }
+
+    contains(target) {
+      for (let cur = target; cur; cur = cur.parentElement) if (cur === this) return true;
+      return false;
+    }
+
+    querySelectorAll(selectorList) {
+      const out = [];
+      const walk = (node) => {
+        for (const child of node.children) {
+          if (child.matches(selectorList)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+
+    querySelector(selectorList) {
+      return this.querySelectorAll(selectorList)[0] || null;
+    }
+
+    focus() {
+      const nativelyFocusable = ['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT'].includes(this.tagName);
+      if (nativelyFocusable || this.hasAttribute('tabindex')) {
+        doc.activeElement = this;
+      }
+    }
+  }
+
+  const doc = {
+    body: null,
+    activeElement: null,
+    createElement(tag) { return new NodeEl(tag); },
+    addEventListener() {},
+    querySelectorAll() { return []; },
+  };
+  doc.body = new NodeEl('body');
+  doc.activeElement = doc.body;
+  return doc;
+}
+
+test('createLightboxImageButton wraps <img> in a semantic <button type="button"> and enables on load', () => {
+  const doc = createInteractiveFakeDom();
+  let opened = 0;
+  const { button, img, setLoaded } = createLightboxImageButton(doc, {
+    alt: '消息图片',
+    label: '查看大图：消息图片',
+    buttonClassName: 'bubble-image-btn',
+    imageClassName: 'solo',
+    disabled: true,
+  });
+
+  assert.equal(button.tagName, 'BUTTON');
+  assert.equal(button.type, 'button');
+  assert.equal(button.getAttribute('aria-label'), '查看大图：消息图片');
+  assert.equal(button.disabled, true);
+  assert.equal(button.children[0], img);
+  assert.equal(img.tagName, 'IMG');
+  assert.equal(img.className, 'solo');
+
+  // Clicking while still loading does not fire.
+  button.click();
+  assert.equal(opened, 0);
+
+  setLoaded('data:image/png;base64,AAA', () => { opened += 1; });
+  assert.equal(button.disabled, false);
+  assert.equal(img.src, 'data:image/png;base64,AAA');
+  button.click();
+  assert.equal(opened, 1);
+});
+
+test('createFocusScope.sync sets tabIndex=-1 defensively on modal h2 missing tabindex', () => {
+  const doc = createInteractiveFakeDom();
+  const modal = doc.createElement('section');
+  const heading = doc.createElement('h2');
+  heading.textContent = '会话';
+  modal.append(heading);
+  doc.body.append(modal);
+
+  assert.equal(heading.hasAttribute('tabindex'), false);
+  const scope = createFocusScope(doc);
+  scope.sync(modal, 'sessions');
+  assert.equal(heading.getAttribute('tabindex'), '-1');
+  assert.equal(doc.activeElement, heading);
+});
+
+test('focusScreenRoot focuses explicit heading, auto-fixes plain heading, and falls back to control', () => {
+  const doc = createInteractiveFakeDom();
+
+  const screenWithExplicit = doc.createElement('section');
+  const h1 = doc.createElement('h1');
+  h1.setAttribute('tabindex', '-1');
+  screenWithExplicit.append(h1);
+  doc.body.append(screenWithExplicit);
+  assert.equal(focusScreenRoot(screenWithExplicit), h1);
+  assert.equal(doc.activeElement, h1);
+
+  const screenWithPlainHeading = doc.createElement('section');
+  const h2 = doc.createElement('h2');
+  screenWithPlainHeading.append(h2);
+  doc.body.append(screenWithPlainHeading);
+  assert.equal(focusScreenRoot(screenWithPlainHeading), h2);
+  assert.equal(h2.getAttribute('tabindex'), '-1');
+  assert.equal(doc.activeElement, h2);
+
+  const screenWithoutHeading = doc.createElement('section');
+  const primaryBtn = doc.createElement('button');
+  screenWithoutHeading.append(primaryBtn);
+  doc.body.append(screenWithoutHeading);
+  assert.equal(focusScreenRoot(screenWithoutHeading), primaryBtn);
+  assert.equal(doc.activeElement, primaryBtn);
+
+  screenWithoutHeading.hidden = true;
+  assert.equal(focusScreenRoot(screenWithoutHeading), null);
+});
+
+test('preserveFocusAcrossRender keeps focus by data-focus-key despite aria-label change and preserves scrollTop', () => {
+  const doc = createInteractiveFakeDom();
+  const container = doc.createElement('div');
+  const makeToggle = (expanded) => {
+    const btn = doc.createElement('button');
+    btn.setAttribute('data-focus-key', 'ws:toggle:w1');
+    btn.setAttribute('aria-label', expanded ? '折叠工作区 Alpha' : '展开工作区 Alpha');
+    btn.textContent = 'Alpha';
+    return btn;
+  };
+  const initialBtn = makeToggle(true);
+  container.append(initialBtn);
+  container.scrollTop = 148;
+  doc.body.append(container);
+  initialBtn.focus();
+  assert.equal(doc.activeElement, initialBtn);
+
+  let nextBtn = null;
+  preserveFocusAcrossRender(
+    container,
+    () => {
+      nextBtn = makeToggle(false);
+      container.replaceChildren(nextBtn);
+    },
+    { scrollTarget: container },
+  );
+
+  assert.equal(doc.activeElement, nextBtn);
+  assert.equal(container.scrollTop, 148);
+});
+
+test('preserveFocusAcrossRender restores input selection, falls back safely, and ignores external focus', () => {
+  const doc = createInteractiveFakeDom();
+  const root = doc.createElement('div');
+  const outside = doc.createElement('button');
+  const title = doc.createElement('h2');
+  title.setAttribute('tabindex', '-1');
+  const input1 = doc.createElement('input');
+  input1.type = 'text';
+  input1.setAttribute('placeholder', '搜索分支');
+  input1.selectionStart = 2;
+  input1.selectionEnd = 5;
+  root.append(input1);
+  doc.body.append(outside, title, root);
+
+  // 1. Input placeholder + selection preservation.
+  input1.focus();
+  let input2 = null;
+  preserveFocusAcrossRender(root, () => {
+    input2 = doc.createElement('input');
+    input2.type = 'text';
+    input2.setAttribute('placeholder', '搜索分支');
+    root.replaceChildren(input2);
+  });
+  assert.equal(doc.activeElement, input2);
+  assert.equal(input2.selectionStart, 2);
+  assert.equal(input2.selectionEnd, 5);
+
+  // 2. Removed node falls back to explicit fallbackElement.
+  preserveFocusAcrossRender(
+    root,
+    () => { root.replaceChildren(); },
+    { fallbackElement: () => title },
+  );
+  assert.equal(doc.activeElement, title);
+
+  // 3. Focus outside root is never stolen.
+  outside.focus();
+  preserveFocusAcrossRender(
+    root,
+    () => { root.replaceChildren(doc.createElement('button')); },
+    { fallbackElement: () => title },
+  );
+  assert.equal(doc.activeElement, outside);
 });

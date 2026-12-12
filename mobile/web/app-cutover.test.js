@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { clearButtonBusy } from './ui/button-busy.js';
 import { h } from './ui/dom.js';
+import { preserveFocusAcrossRender } from './ui/surfaces.js';
 import { gitTunnelAction, gitCommitPayload } from './git/bridge.js';
 
 const webDir = dirname(fileURLToPath(import.meta.url));
@@ -438,6 +439,7 @@ test('renderDrawer and renderSessions show visible sessionsError copy alongside 
     syncSubagentButton: () => {}, scheduleNativeSnapshot: () => {},
     runReconnectResync: () => {}, openHistorySheet: () => {},
     sheetTrigger: () => null, scheduleNavigation: () => {}, renderSheet: () => {},
+    preserveFocusAcrossRender, el: () => null,
   };
   runInNewContext(sliceInFile('function drawerFootButton(', 'async function runSessionSearch('), context);
   context.renderSessions();

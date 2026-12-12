@@ -3,6 +3,8 @@ import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { hostCall } from '../host/backend.js';
 import { fileArgs, fileEntries, isImagePath, fileReadArgs, imagePreview, filePage, fileSize, FILE_PAGE_LINES, pathSegments, parentPath } from '../host/desktop.js?v=20261028-mobile';
 import { h } from '../ui/dom.js';
+// @ts-expect-error -- query-stamped import for browser ESM cache busting
+import { createLightboxImageButton } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { copyText, surfaceBusy } from './chrome.js?v=20261117-app-split';
 import { options, state } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
@@ -204,15 +206,18 @@ function filePreviewNodes(pane) {
   }
   if (!data) return nodes;
   if (data.kind === 'image') {
-    const img = document.createElement('img');
-    img.className = 'preview-image';
-    img.alt = preview.path;
-    img.src = `data:${data.mediaType};base64,${data.data}`;
-    img.addEventListener('click', () => {
-      state.lightbox = { mediaType: data.mediaType, data: data.data };
-      renderLightbox();
+    const { button } = createLightboxImageButton(document, {
+      src: `data:${data.mediaType};base64,${data.data}`,
+      alt: preview.path,
+      label: `查看大图：${preview.path}`,
+      buttonClassName: 'preview-image-btn',
+      imageClassName: 'preview-image',
+      onOpen: () => {
+        state.lightbox = { mediaType: data.mediaType, data: data.data };
+        renderLightbox();
+      },
     });
-    nodes.push(img);
+    nodes.push(button);
     return nodes;
   }
   if (!data.lines) {

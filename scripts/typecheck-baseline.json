@@ -485,18 +485,13 @@
       }
     },
     "mobile/web/app/navigation.js": {
-      "TS18047": {
-        "'active' is possibly 'null'.": 7
-      },
       "TS2307": {
         "Cannot find module '../ui/navigation.js?v=20261115-subagents' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
-        "Property '__dshdNavigation' does not exist on type 'Window & typeof globalThis'.": 1,
-        "Property 'selectionEnd' does not exist on type 'Element'.": 1,
-        "Property 'selectionStart' does not exist on type 'Element'.": 1
+        "Property '__dshdNavigation' does not exist on type 'Window & typeof globalThis'.": 1
       },
       "TS7006": {
         "Parameter 'current' implicitly has an 'any' type.": 1,
