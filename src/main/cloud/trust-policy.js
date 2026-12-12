@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { isPathInside } = require('../workspace-authority');
 const { createCloudError, isPlainObject, normalizeNonEmptyId } = require('./crypto-envelope');
+const { verifyRequestPackPaths } = require('./handoff-git');
 
 const MAX_STANDING_GRANT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -349,10 +350,12 @@ function matchesPathPrefixes(candidateRelPath, prefixes) {
 }
 
 /**
- * Check whether request relativePath and any workspace-located pack paths
- * stay within the standing grant's `pathPrefixes`.
+ * Check whether request relativePath, additional workspace/target paths, and any
+ * workspace-located pack paths stay within the standing grant's `pathPrefixes`.
  * @param {{
  *   relativePath?: string,
+ *   additionalRelativePaths?: string[],
+ *   additionalPathOutsideCwd?: boolean,
  *   packRelativePaths?: string[],
  *   packPathOutsideCwd?: boolean,
  * }} request
@@ -362,7 +365,13 @@ function matchesPathPrefixes(candidateRelPath, prefixes) {
 function matchesGrantPathScope(request, pathPrefixes) {
   if (pathPrefixes.length === 0) return true;
   if (!matchesPathPrefixes(request.relativePath || '.', pathPrefixes)) return false;
-  if (request.packPathOutsideCwd) return false;
+  if (request.packPathOutsideCwd || request.additionalPathOutsideCwd) return false;
+  if (
+    Array.isArray(request.additionalRelativePaths)
+    && !request.additionalRelativePaths.every((extraRel) => matchesPathPrefixes(extraRel, pathPrefixes))
+  ) {
+    return false;
+  }
   if (Array.isArray(request.packRelativePaths)) {
     return request.packRelativePaths.every((packRel) => matchesPathPrefixes(packRel, pathPrefixes));
   }
@@ -379,6 +388,8 @@ function matchesGrantPathScope(request, pathPrefixes) {
  *   deviceId?: string,
  *   logicalRepoKey?: string,
  *   relativePath?: string,
+ *   additionalRelativePaths?: string[],
+ *   additionalPathOutsideCwd?: boolean,
  *   packRelativePaths?: string[],
  *   packPathOutsideCwd?: boolean,
  *   command?: string,
@@ -411,6 +422,8 @@ function doesGrantAuthorizeRequest(grant, request, maxRank, currentMs) {
  *   deviceId?: string,
  *   logicalRepoKey?: string,
  *   relativePath?: string,
+ *   additionalRelativePaths?: string[],
+ *   additionalPathOutsideCwd?: boolean,
  *   packRelativePaths?: string[],
  *   packPathOutsideCwd?: boolean,
  *   command?: string,
@@ -443,13 +456,175 @@ function isSensitiveUserCredentialPath(candidatePath) {
   return segments.includes('.ssh') || segments.includes('.aws') || segments.includes('.gnupg');
 }
 
+const WORKSPACE_SCOPED_PREFIXES = ['fs.', 'git.', 'worktree_', 'handoff_'];
+
+const EMPTY_PATH_CHECK_OK = Object.freeze({
+  ok: /** @type {const} */ (true),
+  relativePath: '.',
+  additionalRelativePaths: /** @type {string[]} */ ([]),
+  additionalPathOutsideCwd: false,
+  packRelativePaths: /** @type {string[]} */ ([]),
+  packPathOutsideCwd: false,
+});
+
+/** @param {string} method @returns {boolean} */
+function requiresWorkspaceScope(method) {
+  return method === 'subprocess.exec' || method === 'dev_loop_start'
+    || WORKSPACE_SCOPED_PREFIXES.some((prefix) => method.startsWith(prefix));
+}
+
+/** @param {unknown} value @returns {string} */
+function trimmedString(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** @param {string} value @returns {string} */
+function normalizeComparableRelativePath(value) {
+  let normalized = path.posix.normalize(value.trim().replaceAll('\\', '/'));
+  while (normalized.length > 1 && normalized.endsWith('/')) {
+    normalized = normalized.slice(0, -1);
+  }
+  if (normalized.startsWith('./')) normalized = normalized.slice(2);
+  return normalized || '.';
+}
+
+/**
+ * @param {unknown} raw
+ * @param {string} failReason
+ * @returns {{ ok: true, items: unknown[] } | { ok: false, reason: string }}
+ */
+function parseOptionalPathArray(raw, failReason) {
+  if (raw === undefined) return { ok: true, items: [] };
+  if (!Array.isArray(raw)) return { ok: false, reason: failReason };
+  return { ok: true, items: raw };
+}
+
+/**
+ * @param {string} method
+ * @param {string} reqCwd
+ * @param {string} reqPath
+ * @param {string} reqRel
+ * @param {boolean} hasExtras
+ * @returns {{ handled: false } | { handled: true, result: { ok: true, relativePath: string, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, reason: string } }}
+ */
+function checkWorkspaceOptionalShortcuts(method, reqCwd, reqPath, reqRel, hasExtras) {
+  if (method === 'drive_status') return { handled: true, result: EMPTY_PATH_CHECK_OK };
+  const hasAnyPath = Boolean(reqCwd || reqPath || reqRel || hasExtras);
+  if (method === 'folder_browse') {
+    if (!hasAnyPath) return { handled: true, result: EMPTY_PATH_CHECK_OK };
+    if ((reqCwd && isSensitiveUserCredentialPath(reqCwd)) || (reqPath && isSensitiveUserCredentialPath(reqPath))) {
+      return { handled: true, result: { ok: false, reason: 'sensitive-path-blocked' } };
+    }
+    if (!reqCwd && reqPath && !reqRel && !hasExtras) return { handled: true, result: EMPTY_PATH_CHECK_OK };
+  }
+  if ((method === 'fs.list' || !requiresWorkspaceScope(method)) && !hasAnyPath) {
+    return { handled: true, result: EMPTY_PATH_CHECK_OK };
+  }
+  return { handled: false };
+}
+
+/**
+ * @param {any} authority
+ * @param {string} authorizedCwd
+ * @param {unknown[]} additionalWorkspaces
+ * @param {unknown[]} additionalTargets
+ * @returns {{ ok: true, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean } | { ok: false, reason: string }}
+ */
+function verifyAdditionalPaths(authority, authorizedCwd, additionalWorkspaces, additionalTargets) {
+  /** @type {string[]} */
+  const additionalRelativePaths = [];
+  let additionalPathOutsideCwd = false;
+  for (const extraWs of additionalWorkspaces) {
+    const trimmedExtraWs = trimmedString(extraWs);
+    const authorizedExtra = trimmedExtraWs ? authority.resolveAuthorizedCwd(trimmedExtraWs) : null;
+    if (!authorizedExtra) return { ok: false, reason: 'workspace-unauthorized' };
+    if (isPathInside(authorizedCwd, authorizedExtra)) {
+      additionalRelativePaths.push(path.relative(authorizedCwd, authorizedExtra).replaceAll('\\', '/') || '.');
+    } else {
+      additionalPathOutsideCwd = true;
+    }
+  }
+  for (const extraTarget of additionalTargets) {
+    const trimmedExtraTarget = trimmedString(extraTarget);
+    const resolvedExtra = trimmedExtraTarget ? authority.resolveInside(authorizedCwd, trimmedExtraTarget) : null;
+    if (!resolvedExtra) return { ok: false, reason: 'path-escape-blocked' };
+    additionalRelativePaths.push(path.relative(authorizedCwd, resolvedExtra).replaceAll('\\', '/') || '.');
+  }
+  return { ok: true, additionalRelativePaths, additionalPathOutsideCwd };
+}
+
+/**
+ * @param {any} authority
+ * @param {string} authorizedCwd
+ * @param {string} candidateRel
+ * @returns {{ ok: true, relativePath: string } | { ok: false, reason: string }}
+ */
+function verifyPrimaryRelativeTarget(authority, authorizedCwd, candidateRel) {
+  if (!candidateRel) return { ok: true, relativePath: '.' };
+  const resolvedInside = authority.resolveInside(authorizedCwd, candidateRel);
+  if (!resolvedInside) return { ok: false, reason: 'path-escape-blocked' };
+  return { ok: true, relativePath: path.relative(authorizedCwd, resolvedInside).replaceAll('\\', '/') || '.' };
+}
+
+/**
+ * Verify workspace/path requirements for an inbound tunnel request.
+ * @param {any} authority
+ * @param {Record<string, unknown>} request
+ * @param {PermissionTier} tier
+ * @returns {{ ok: true, relativePath: string, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, reason: string }}
+ */
+function verifyRequestWorkspacePath(authority, request, tier) {
+  const method = String(request.method || '');
+  const reqPath = trimmedString(request.path);
+  const reqCwd = trimmedString(request.cwd);
+  const reqRel = trimmedString(request.relativePath);
+  if (reqRel && reqPath && normalizeComparableRelativePath(reqRel) !== normalizeComparableRelativePath(reqPath)) {
+    return { ok: false, reason: 'conflicting-target-paths' };
+  }
+  const extraWsCheck = parseOptionalPathArray(request.additionalWorkspaces, 'workspace-unauthorized');
+  if (!extraWsCheck.ok) return extraWsCheck;
+  const extraTargetCheck = parseOptionalPathArray(request.additionalTargets, 'path-escape-blocked');
+  if (!extraTargetCheck.ok) return extraTargetCheck;
+
+  const hasExtras = extraWsCheck.items.length > 0 || extraTargetCheck.items.length > 0;
+  const shortcut = checkWorkspaceOptionalShortcuts(method, reqCwd, reqPath, reqRel, hasExtras);
+  if (shortcut.handled) return shortcut.result;
+
+  if (!reqCwd) {
+    return reqPath && tier === 'read-only' && isSensitiveUserCredentialPath(reqPath)
+      ? { ok: false, reason: 'sensitive-path-blocked' }
+      : { ok: false, reason: 'workspace-cwd-required' };
+  }
+  const authorizedCwd = authority.resolveAuthorizedCwd(reqCwd);
+  if (!authorizedCwd) return { ok: false, reason: 'workspace-unauthorized' };
+
+  const relCheck = verifyPrimaryRelativeTarget(authority, authorizedCwd, reqRel || reqPath);
+  if (!relCheck.ok) return relCheck;
+  const extrasCheck = verifyAdditionalPaths(authority, authorizedCwd, extraWsCheck.items, extraTargetCheck.items);
+  if (!extrasCheck.ok) return extrasCheck;
+
+  const packCandidates = [trimmedString(request.packPath), trimmedString(request.packOutPath)].filter(Boolean);
+  const packCheck = packCandidates.length > 0
+    ? verifyRequestPackPaths(authority.authorizedRoots(), authorizedCwd, packCandidates)
+    : { ok: /** @type {const} */ (true), packRelativePaths: /** @type {string[]} */ ([]), packPathOutsideCwd: false };
+  if (!packCheck.ok) return packCheck;
+  return {
+    ok: true,
+    relativePath: relCheck.relativePath,
+    additionalRelativePaths: extrasCheck.additionalRelativePaths,
+    additionalPathOutsideCwd: extrasCheck.additionalPathOutsideCwd,
+    packRelativePaths: packCheck.packRelativePaths,
+    packPathOutsideCwd: packCheck.packPathOutsideCwd,
+  };
+}
+
 module.exports = {
   MAX_STANDING_GRANT_TTL_MS,
   READ_ONLY_METHODS,
   classifyInboundAction,
   isTierSpoofed,
+  verifyRequestWorkspacePath,
   buildValidatedStandingGrant,
   parseActiveStandingGrant,
   findMatchingStandingGrant,
-  isSensitiveUserCredentialPath,
 };

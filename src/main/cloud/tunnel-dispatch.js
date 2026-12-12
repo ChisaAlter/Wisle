@@ -25,6 +25,7 @@ const {
   requireAuthorizedDevLoop,
   resolveAuthorizedTarget,
   resolveEffectiveDeviceId,
+  resolveMethodParams,
 } = require('./tunnel-dispatch-helpers');
 const { createPortForwardManager } = require('./tunnel-port-forwards');
 
@@ -158,17 +159,17 @@ function createTunnelDispatcher(options) {
     onTasksChanged(activeShellWork());
   }
 
-  /** @type {Record<string, (params: Record<string, any>, request: Record<string, any>) => Promise<any>>} */
+  /** @type {Record<string, (params: Record<string, any>, request: Record<string, any>, resolved: ReturnType<typeof resolveMethodParams>) => Promise<any>>} */
   const handlers = {
     drive_status: async () => ({
       roots: authority().authorizedRoots().map((root) => ({ path: root })),
     }),
 
-    folder_browse: async (params) => listDirectoryEntries(authority(), params),
-    'fs.list': async (params) => listDirectoryEntries(authority(), params),
+    folder_browse: async (_params, _request, resolved) => listDirectoryEntries(authority(), resolved),
+    'fs.list': async (_params, _request, resolved) => listDirectoryEntries(authority(), resolved),
 
-    'fs.stat': async (params) => {
-      const { targetPath, cwd } = resolveAuthorizedTarget(authority(), params.workspacePath || params.cwd, params.targetPath || params.path);
+    'fs.stat': async (_params, _request, resolved) => {
+      const { targetPath, cwd } = resolveAuthorizedTarget(authority(), resolved.cwd, resolved.relativePath);
       const target = targetPath || cwd;
       const stat = await fs.promises.stat(target);
       return {
@@ -180,8 +181,8 @@ function createTunnelDispatcher(options) {
       };
     },
 
-    'fs.read': async (params) => {
-      const { targetPath } = resolveAuthorizedTarget(authority(), params.workspacePath || params.cwd, params.targetPath || params.path);
+    'fs.read': async (params, _request, resolved) => {
+      const { targetPath } = resolveAuthorizedTarget(authority(), resolved.cwd, resolved.relativePath);
       if (!targetPath) throw createCloudError('VALIDATION_ERROR', 'fs.read requires targetPath');
       const stat = await fs.promises.stat(targetPath);
       if (!stat.isFile()) throw createCloudError('VALIDATION_ERROR', 'Target is not a regular file');
@@ -191,11 +192,11 @@ function createTunnelDispatcher(options) {
       return { content: buf.toString(encoding), encoding, size: buf.length };
     },
 
-    'fs.write': async (params) => {
+    'fs.write': async (params, _request, resolved) => {
       const { targetPath } = resolveAuthorizedTarget(
         authority(),
-        params.workspacePath || params.cwd,
-        params.targetPath || params.path,
+        resolved.cwd,
+        resolved.relativePath,
         { forbidGitDir: true },
       );
       if (!targetPath) throw createCloudError('VALIDATION_ERROR', 'fs.write requires targetPath');
@@ -208,11 +209,11 @@ function createTunnelDispatcher(options) {
       return { ok: true, bytesWritten: buf.length };
     },
 
-    'fs.delete': async (params) => {
+    'fs.delete': async (_params, _request, resolved) => {
       const { targetPath } = resolveAuthorizedTarget(
         authority(),
-        params.workspacePath || params.cwd,
-        params.targetPath || params.path,
+        resolved.cwd,
+        resolved.relativePath,
         { forbidGitDir: true },
       );
       if (!targetPath) throw createCloudError('VALIDATION_ERROR', 'fs.delete requires targetPath');
@@ -220,62 +221,62 @@ function createTunnelDispatcher(options) {
       return { ok: true, removed: true };
     },
 
-    'git.status': async (params) => {
+    'git.status': async (_params, _request, resolved) => {
       const auth = authority();
-      const repoCwd = auth.resolveAuthorizedCwd(params.workspacePath || params.repoPath || params.cwd);
+      const repoCwd = auth.resolveAuthorizedCwd(resolved.cwd);
       if (!repoCwd) throw createCloudError('WORKSPACE_UNAUTHORIZED', 'repoPath is outside workspace-authority');
       const res = await execGitOrThrow(repoCwd, ['status', '--porcelain=v1', '-z'], { binary: true });
       return parsePorcelainZ(res.stdoutBuffer);
     },
 
-    'git.diff': async (params) => {
+    'git.diff': async (params, _request, resolved) => {
       const auth = authority();
-      const repoCwd = auth.resolveAuthorizedCwd(params.workspacePath || params.repoPath || params.cwd);
+      const repoCwd = auth.resolveAuthorizedCwd(resolved.cwd);
       if (!repoCwd) throw createCloudError('WORKSPACE_UNAUTHORIZED', 'repoPath is outside workspace-authority');
       const args = params.staged ? ['diff', '--staged'] : ['diff'];
       const res = await execGitOrThrow(repoCwd, args);
       return { diff: res.stdout };
     },
 
-    'git.log': async (params) => {
+    'git.log': async (params, _request, resolved) => {
       const auth = authority();
-      const repoCwd = auth.resolveAuthorizedCwd(params.workspacePath || params.repoPath || params.cwd);
+      const repoCwd = auth.resolveAuthorizedCwd(resolved.cwd);
       if (!repoCwd) throw createCloudError('WORKSPACE_UNAUTHORIZED', 'repoPath is outside workspace-authority');
       const limit = Math.max(1, Math.min(50, Number(params.limit) || 20));
       const res = await execGitOrThrow(repoCwd, ['log', `-n`, String(limit), '--oneline']);
       return { entries: res.stdout.split(/\r?\n/).filter(Boolean) };
     },
 
-    'git.branch_list': async (params) => {
+    'git.branch_list': async (_params, _request, resolved) => {
       const auth = authority();
-      const repoCwd = auth.resolveAuthorizedCwd(params.workspacePath || params.repoPath || params.cwd);
+      const repoCwd = auth.resolveAuthorizedCwd(resolved.cwd);
       if (!repoCwd) throw createCloudError('WORKSPACE_UNAUTHORIZED', 'repoPath is outside workspace-authority');
       const res = await execGitOrThrow(repoCwd, ['branch', '--list']);
       return { branches: res.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean) };
     },
 
-    worktree_list: async (params) => {
+    worktree_list: async (_params, _request, resolved) => {
       const auth = authority();
-      const repoCwd = auth.resolveAuthorizedCwd(params.repoPath || params.workspacePath);
+      const repoCwd = auth.resolveAuthorizedCwd(resolved.cwd);
       if (!repoCwd) throw createCloudError('WORKSPACE_UNAUTHORIZED', 'repoPath is outside workspace-authority');
       const res = await execGitOrThrow(repoCwd, ['worktree', 'list', '--porcelain']);
       return { raw: res.stdout };
     },
 
-    worktree_ensure: async (params) => handoffApi.ensureHandoffWorktree({
-      repoPath: String(params.repoPath || params.workspacePath || ''),
-      worktreeRoot: String(params.worktreeRoot || ''),
+    worktree_ensure: async (params, _request, resolved) => handoffApi.ensureHandoffWorktree({
+      repoPath: resolved.cwd || '',
+      worktreeRoot: resolved.worktreeRoot || '',
       worktreeId: String(params.worktreeId || ''),
       baseRef: typeof params.baseRef === 'string' ? params.baseRef : undefined,
       workspaceAuthority: authority(),
     }),
 
-    worktree_restore: async (params) => handoffApi.restoreToWorktree({
-      targetWorktreePath: String(params.targetWorktreePath || params.worktreePath || params.workspacePath || ''),
+    worktree_restore: async (params, _request, resolved) => handoffApi.restoreToWorktree({
+      targetWorktreePath: resolved.cwd || '',
       snapshotCommitSha: typeof params.snapshotCommitSha === 'string' ? params.snapshotCommitSha : undefined,
       refName: typeof params.refName === 'string' ? params.refName : undefined,
       packBuffer: decodeOptionalPackBuffer(params),
-      packPath: typeof params.packPath === 'string' ? params.packPath : undefined,
+      packPath: resolved.packPath,
       expectedBundleSha256: typeof params.expectedBundleSha256 === 'string' ? params.expectedBundleSha256 : undefined,
       expectedFingerprint: params.expectedFingerprint,
       expectedBaseSha: params.expectedBaseSha,
@@ -284,37 +285,37 @@ function createTunnelDispatcher(options) {
       workspaceAuthority: authority(),
     }),
 
-    worktree_delete: async (params) => handoffApi.removeHandoffWorktree({
-      repoPath: String(params.repoPath || ''),
-      worktreePath: String(params.worktreePath || params.workspacePath || ''),
+    worktree_delete: async (params, _request, resolved) => handoffApi.removeHandoffWorktree({
+      repoPath: resolved.cwd || '',
+      worktreePath: resolved.worktreePath || '',
       force: Boolean(params.force),
       workspaceAuthority: authority(),
     }),
 
-    worktree_archive: async (params) => handoffApi.removeHandoffWorktree({
-      repoPath: String(params.repoPath || ''),
-      worktreePath: String(params.worktreePath || params.workspacePath || ''),
+    worktree_archive: async (params, _request, resolved) => handoffApi.removeHandoffWorktree({
+      repoPath: resolved.cwd || '',
+      worktreePath: resolved.worktreePath || '',
       force: Boolean(params.force),
       workspaceAuthority: authority(),
     }),
 
-    handoff_probe: async (params) => handoffApi.probeUntouched({
-      repoPath: String(params.repoPath || params.workspacePath || ''),
+    handoff_probe: async (params, _request, resolved) => handoffApi.probeUntouched({
+      repoPath: resolved.cwd || '',
       expectedFingerprint: params.expectedFingerprint,
       expectedBaseSha: params.expectedBaseSha,
       files: params.files,
       workspaceAuthority: authority(),
     }),
 
-    handoff_capture: async (params) => {
+    handoff_capture: async (params, _request, resolved) => {
       const captured = await handoffApi.captureSnapshot({
-        repoPath: String(params.repoPath || params.workspacePath || ''),
+        repoPath: resolved.cwd || '',
         snapshotId: typeof params.snapshotId === 'string' && params.snapshotId.length > 0
           ? params.snapshotId
           : `snap_${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`,
         baseSha: typeof params.baseSha === 'string' ? params.baseSha : undefined,
         includeUntracked: params.includeUntracked !== false,
-        packOutPath: typeof params.packOutPath === 'string' ? params.packOutPath : undefined,
+        packOutPath: resolved.packOutPath,
         workspaceAuthority: authority(),
       });
       const includePackBase64 = params.includePackBase64 !== false;
@@ -324,12 +325,12 @@ function createTunnelDispatcher(options) {
         : meta;
     },
 
-    handoff_restore: async (params) => handoffApi.restoreToWorktree({
-      targetWorktreePath: String(params.targetWorktreePath || params.worktreePath || params.workspacePath || ''),
+    handoff_restore: async (params, _request, resolved) => handoffApi.restoreToWorktree({
+      targetWorktreePath: resolved.cwd || '',
       snapshotCommitSha: typeof params.snapshotCommitSha === 'string' ? params.snapshotCommitSha : undefined,
       refName: typeof params.refName === 'string' ? params.refName : undefined,
       packBuffer: decodeOptionalPackBuffer(params),
-      packPath: typeof params.packPath === 'string' ? params.packPath : undefined,
+      packPath: resolved.packPath,
       expectedBundleSha256: typeof params.expectedBundleSha256 === 'string' ? params.expectedBundleSha256 : undefined,
       expectedFingerprint: params.expectedFingerprint,
       expectedBaseSha: params.expectedBaseSha,
@@ -338,16 +339,16 @@ function createTunnelDispatcher(options) {
       workspaceAuthority: authority(),
     }),
 
-    handoff_release: async (params) => handoffApi.releaseSnapshot({
-      repoPath: String(params.repoPath || params.workspacePath || ''),
+    handoff_release: async (params, _request, resolved) => handoffApi.releaseSnapshot({
+      repoPath: resolved.cwd || '',
       snapshotId: String(params.snapshotId || ''),
-      packPath: typeof params.packPath === 'string' ? params.packPath : undefined,
+      packPath: resolved.packPath,
       workspaceAuthority: authority(),
     }),
 
-    'subprocess.exec': async (params, request) => runAuthorizedSubprocess(params, request),
+    'subprocess.exec': async (params, request, resolved) => runAuthorizedSubprocess(params, request, resolved),
     'subprocess.kill': async (params, request) => stopAuthorizedSubprocess(params, request),
-    dev_loop_start: async (params, request) => startDevLoop(params, request),
+    dev_loop_start: async (params, request, resolved) => startDevLoop(params, request, resolved),
     dev_loop_stop: async (params, request) => stopDevLoop(params, request),
     dev_loop_status: async (params, request) => getDevLoopStatus(params, request),
     'ports.list': async (_params, request) => portForwardManager.list(request),
@@ -361,17 +362,17 @@ function createTunnelDispatcher(options) {
 
   /**
    * @param {ReturnType<typeof loadWorkspaceAuthority>} auth
-   * @param {Record<string, any>} params
+   * @param {ReturnType<typeof resolveMethodParams>} resolved
    */
-  async function listDirectoryEntries(auth, params) {
-    const rawRoot = params.workspacePath || params.cwd || params.path;
+  async function listDirectoryEntries(auth, resolved) {
+    const rawRoot = resolved.cwd;
     if (!rawRoot) {
       return {
         cwd: null,
         entries: auth.authorizedRoots().map((root) => ({ name: root, path: root, kind: 'directory' })),
       };
     }
-    const { cwd, targetPath } = resolveAuthorizedTarget(auth, rawRoot, params.subPath || params.targetPath);
+    const { cwd, targetPath } = resolveAuthorizedTarget(auth, rawRoot, resolved.relativePath);
     const dir = targetPath || cwd;
     const dirents = await fs.promises.readdir(dir, { withFileTypes: true });
     const entries = dirents
@@ -381,9 +382,9 @@ function createTunnelDispatcher(options) {
     return { cwd: dir, entries };
   }
 
-  /** @param {Record<string, any>} params @param {Record<string, any>} [request] */
-  async function runAuthorizedSubprocess(params, request) {
-    const cwd = authority().resolveAuthorizedCwd(params.workspacePath || params.cwd);
+  /** @param {Record<string, any>} params @param {Record<string, any>} [request] @param {ReturnType<typeof resolveMethodParams>} [resolved] */
+  async function runAuthorizedSubprocess(params, request, resolved) {
+    const cwd = authority().resolveAuthorizedCwd(resolved ? resolved.cwd : undefined);
     if (!cwd) throw createCloudError('WORKSPACE_UNAUTHORIZED', 'subprocess cwd is outside workspace-authority');
     const spec = parseSafeCommandSpec(params.command, params.args);
     const timeoutMs = Number.isFinite(params.timeoutMs)
@@ -498,9 +499,10 @@ function createTunnelDispatcher(options) {
   /**
    * @param {Record<string, any>} params
    * @param {Record<string, any>} request
+   * @param {ReturnType<typeof resolveMethodParams>} [resolved]
    */
-  async function startDevLoop(params, request) {
-    const cwd = authority().resolveAuthorizedCwd(params.workspacePath || params.cwd);
+  async function startDevLoop(params, request, resolved) {
+    const cwd = authority().resolveAuthorizedCwd(resolved ? resolved.cwd : undefined);
     if (!cwd) throw createCloudError('WORKSPACE_UNAUTHORIZED', 'dev_loop cwd is outside workspace-authority');
     const spec = parseSafeCommandSpec(params.command, params.args);
     const loopId = typeof params.loopId === 'string' && params.loopId.trim()
@@ -654,8 +656,9 @@ function createTunnelDispatcher(options) {
     const partitionKey = normalizeOptionalPartitionKey(request);
     const auditBase = buildRpcAuditBase(rpcId, request, effectiveDeviceId, partitionKey, method);
     assertAdmissionAllowed(method, auditBase);
+    const resolvedParams = resolveMethodParams(method, params);
     const gate = await options.deviceTrust.evaluateInboundAction(
-      buildTrustEvaluationRequest(request, params, effectiveDeviceId),
+      buildTrustEvaluationRequest(request, params, effectiveDeviceId, resolvedParams),
       { confirmAction: options.confirmAction },
     );
     if (!gate.allowed) {
@@ -672,7 +675,7 @@ function createTunnelDispatcher(options) {
     });
     emitTasks();
     try {
-      return await handler(params, request);
+      return await handler(params, request, resolvedParams);
     } catch (error) {
       writeRedactedAudit({ event: 'tunnel.rpc.error', ...auditBase, code: errorCodeOf(error), message: errorMessageOf(error) });
       throw error;

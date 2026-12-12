@@ -2016,3 +2016,324 @@ test('tunnel dispatcher re-checks admission pause after async trust authorizatio
     }
   }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
 });
+
+test('tunnel dispatcher unifies RPC path alias resolution and blocks decoy/empty-fallback parameter confusion', async () => {
+  await withOwnedTempDir('wisle-tunnel-param-policy-', async (tmpDir) => {
+    const userDataDir = path.join(tmpDir, 'userdata');
+    const workspaceDir = path.join(tmpDir, 'workspace');
+    const allowedDir = path.join(workspaceDir, 'allowed-dir');
+    const secretDir = path.join(workspaceDir, 'secret-dir');
+    const secondWorkspaceDir = path.join(tmpDir, 'workspace-2');
+    const worktreeRootDir = path.join(tmpDir, 'worktrees');
+    const outsideDir = path.join(tmpDir, 'outside');
+    for (const dir of [userDataDir, workspaceDir, allowedDir, secretDir, secondWorkspaceDir, worktreeRootDir, outsideDir]) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(path.join(allowedDir, 'keep.txt'), 'allowed', 'utf8');
+    fs.writeFileSync(path.join(workspaceDir, 'victim.txt'), 'do-not-delete', 'utf8');
+    fs.writeFileSync(path.join(secretDir, 'secret.txt'), 'secret', 'utf8');
+
+    const authority = createWorkspaceAuthority({
+      workspace: workspaceDir,
+      extraWorkspaces: [secondWorkspaceDir, worktreeRootDir],
+    });
+    const deviceTrust = createDeviceTrustManager({
+      userDataDir,
+      safeStorage: createMockSafeStorage(),
+      workspaceAuthority: authority,
+      confirmNative: async () => true,
+    });
+    deviceTrust.ensureInitialized();
+    await deviceTrust.issueStandingGrant({
+      spaceId: 'space-1',
+      botId: 'bot-1',
+      allowedTier: 'run',
+      toolAllowlist: [
+        'fs.write',
+        'fs.delete',
+        'worktree_ensure',
+        'worktree_restore',
+        'worktree_delete',
+        'worktree_archive',
+        'handoff_restore',
+      ],
+      pathPrefixes: ['allowed-dir'],
+      ttlMs: 3600_000,
+    });
+
+    /** @type {any[]} */
+    const confirmPrompts = [];
+    let allowConfirm = false;
+    /** @type {any[]} */
+    const handoffCalls = [];
+    const dispatcher = createTunnelDispatcher({
+      deviceTrust,
+      workspaceAuthority: authority,
+      confirmAction: async (prompt) => {
+        confirmPrompts.push(prompt);
+        return { approved: allowConfirm };
+      },
+      handoffApi: {
+        ensureHandoffWorktree: async (opts) => {
+          handoffCalls.push({ op: 'ensure', opts });
+          return { worktreePath: path.join(opts.worktreeRoot, opts.worktreeId) };
+        },
+        restoreToWorktree: async (opts) => {
+          handoffCalls.push({ op: 'restore', opts });
+          return { restored: true, targetWorktreePath: opts.targetWorktreePath };
+        },
+        removeHandoffWorktree: async (opts) => {
+          handoffCalls.push({ op: 'remove', opts });
+          return { removed: true };
+        },
+      },
+    });
+
+    try {
+      // 1a) Exact reproducer: fs.write with decoy filePath inside pathPrefixes + out-of-scope path must be rejected.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-bypass-1',
+          method: 'fs.write',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            workspacePath: workspaceDir,
+            filePath: 'allowed-dir/decoy.txt',
+            path: 'outside-canary.txt',
+            content: 'canary',
+          },
+        }),
+        { code: 'VALIDATION_ERROR' },
+      );
+      assert.equal(fs.existsSync(path.join(workspaceDir, 'outside-canary.txt')), false);
+      assert.equal(confirmPrompts.length, 0);
+
+      // 1b) fs.delete with decoy relativePath + out-of-scope path must be rejected and preserve victim.txt.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-bypass-delete',
+          method: 'fs.delete',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            workspacePath: workspaceDir,
+            relativePath: 'allowed-dir/keep.txt',
+            path: 'victim.txt',
+          },
+        }),
+        { code: 'VALIDATION_ERROR' },
+      );
+      assert.equal(fs.existsSync(path.join(workspaceDir, 'victim.txt')), true);
+
+      // 2a) worktree_restore / handoff_restore with decoy workspacePath + different targetWorktreePath must be rejected.
+      for (const method of ['worktree_restore', 'handoff_restore']) {
+        await assert.rejects(
+          () => dispatcher.dispatch({
+            rpcId: `rpc-bypass-${method}`,
+            method,
+            spaceId: 'space-1',
+            botId: 'bot-1',
+            params: {
+              workspacePath: workspaceDir,
+              targetWorktreePath: secondWorkspaceDir,
+              relativePath: 'allowed-dir',
+              snapshotCommitSha: '0'.repeat(40),
+            },
+          }),
+          { code: 'VALIDATION_ERROR' },
+        );
+      }
+
+      // 2b) worktree_ensure with decoy workspacePath + different repoPath must be rejected.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-bypass-ensure-conflict',
+          method: 'worktree_ensure',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            workspacePath: workspaceDir,
+            repoPath: secondWorkspaceDir,
+            worktreeRoot: worktreeRootDir,
+            worktreeId: 'wt-1',
+          },
+        }),
+        { code: 'VALIDATION_ERROR' },
+      );
+
+      // 2c) worktree_ensure with unauthorized worktreeRoot must fail in deviceTrust BEFORE confirmAction/handler.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-bypass-ensure-root',
+          method: 'worktree_ensure',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            repoPath: workspaceDir,
+            worktreeRoot: outsideDir,
+            worktreeId: 'wt-2',
+          },
+        }),
+        { code: 'DEVICE_TRUST_DENIED' },
+      );
+      assert.equal(confirmPrompts.length, 0);
+
+      // 2d) worktree_ensure with authorized worktreeRoot outside cwd must NOT auto-match pathPrefixes grant,
+      //     and native confirmation prompt must expose both cwd and additionalWorkspaces (worktreeRoot).
+      allowConfirm = true;
+      const ensured = await dispatcher.dispatch({
+        rpcId: 'rpc-ensure-confirm',
+        method: 'worktree_ensure',
+        spaceId: 'space-1',
+        botId: 'bot-1',
+        params: {
+          repoPath: workspaceDir,
+          worktreeRoot: worktreeRootDir,
+          worktreeId: 'wt-3',
+          relativePath: 'allowed-dir',
+        },
+      });
+      assert.equal(ensured.worktreePath, path.join(worktreeRootDir, 'wt-3'));
+      assert.equal(confirmPrompts.length, 1);
+      assert.equal(confirmPrompts[0].request.cwd, workspaceDir);
+      assert.deepEqual(confirmPrompts[0].request.additionalWorkspaces, [worktreeRootDir]);
+      allowConfirm = false;
+
+      // 2e) worktree_delete / worktree_archive validate dual paths (repoPath + worktreePath) and reject decoy workspacePath.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-delete-conflict',
+          method: 'worktree_delete',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            repoPath: workspaceDir,
+            workspacePath: workspaceDir,
+            worktreePath: worktreeRootDir,
+          },
+        }),
+        { code: 'VALIDATION_ERROR' },
+      );
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-archive-unauthorized-wt',
+          method: 'worktree_archive',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            repoPath: workspaceDir,
+            worktreePath: outsideDir,
+          },
+        }),
+        { code: 'DEVICE_TRUST_DENIED' },
+      );
+      assert.equal(handoffCalls.length, 1);
+
+      // 3) folder_browse and fs.list: subPath validation, traversal block, conflict rejection, and omitted-root root listing.
+      for (const method of ['folder_browse', 'fs.list']) {
+        const rootsRes = await dispatcher.dispatch({
+          rpcId: `rpc-${method}-roots`,
+          method,
+          spaceId: 'space-1',
+          params: {},
+        });
+        assert.equal(rootsRes.cwd, null);
+        assert.ok(rootsRes.entries.length >= 1);
+
+        const subRes = await dispatcher.dispatch({
+          rpcId: `rpc-${method}-sub`,
+          method,
+          spaceId: 'space-1',
+          params: { workspacePath: workspaceDir, subPath: 'allowed-dir' },
+        });
+        assert.ok(subRes.entries.some((e) => e.name === 'keep.txt'));
+
+        await assert.rejects(
+          () => dispatcher.dispatch({
+            rpcId: `rpc-${method}-escape`,
+            method,
+            spaceId: 'space-1',
+            params: { workspacePath: workspaceDir, subPath: '../outside' },
+          }),
+          { code: 'DEVICE_TRUST_DENIED' },
+        );
+
+        await assert.rejects(
+          () => dispatcher.dispatch({
+            rpcId: `rpc-${method}-conflict`,
+            method,
+            spaceId: 'space-1',
+            params: { workspacePath: workspaceDir, targetPath: 'allowed-dir', subPath: 'secret-dir' },
+          }),
+          { code: 'VALIDATION_ERROR' },
+        );
+      }
+
+      // 4) Empty/whitespace string fallback confusion must be rejected.
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-empty-target-fallback',
+          method: 'fs.write',
+          spaceId: 'space-1',
+          botId: 'bot-1',
+          params: {
+            workspacePath: workspaceDir,
+            targetPath: '',
+            path: 'outside-canary.txt',
+            content: 'canary',
+          },
+        }),
+        { code: 'VALIDATION_ERROR' },
+      );
+      assert.equal(fs.existsSync(path.join(workspaceDir, 'outside-canary.txt')), false);
+
+      await assert.rejects(
+        () => dispatcher.dispatch({
+          rpcId: 'rpc-blank-workspace-fallback',
+          method: 'fs.read',
+          spaceId: 'space-1',
+          params: {
+            workspacePath: '   ',
+            cwd: workspaceDir,
+            targetPath: 'allowed-dir/keep.txt',
+          },
+        }),
+        { code: 'VALIDATION_ERROR' },
+      );
+
+      // 5) Compatibility: single legacy alias (path only / cwd only) and equivalent normalized aliases succeed without false positives.
+      const legacyWrite = await dispatcher.dispatch({
+        rpcId: 'rpc-legacy-path-only',
+        method: 'fs.write',
+        spaceId: 'space-1',
+        botId: 'bot-1',
+        params: {
+          cwd: workspaceDir,
+          path: 'allowed-dir/legacy-ok.txt',
+          content: 'legacy-ok',
+        },
+      });
+      assert.equal(legacyWrite.ok, true);
+      assert.equal(fs.readFileSync(path.join(allowedDir, 'legacy-ok.txt'), 'utf8'), 'legacy-ok');
+
+      const equivalentWrite = await dispatcher.dispatch({
+        rpcId: 'rpc-equivalent-aliases',
+        method: 'fs.write',
+        spaceId: 'space-1',
+        botId: 'bot-1',
+        params: {
+          workspacePath: `${workspaceDir}${path.sep}`,
+          cwd: workspaceDir,
+          targetPath: './allowed-dir/equiv-ok.txt',
+          path: 'allowed-dir/equiv-ok.txt',
+          content: 'equiv-ok',
+        },
+      });
+      assert.equal(equivalentWrite.ok, true);
+      assert.equal(fs.readFileSync(path.join(allowedDir, 'equiv-ok.txt'), 'utf8'), 'equiv-ok');
+    } finally {
+      await dispatcher.dispose();
+    }
+  }, { rmOptions: { maxRetries: 10, retryDelay: 50 } });
+});
