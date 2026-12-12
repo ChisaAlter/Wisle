@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { ComponentProps } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -73,9 +74,9 @@ function renderAllSlots(overrides: Partial<PluginDesktopDetailInjected> = {}) {
 
   render(
     <div>
-      <PluginDetailActions {...makeSlotProps()} />
-      <PluginDetailBadges {...makeSlotProps()} />
-      <PluginDetailSection {...makeSlotProps()} />
+      <PluginDetailActions {...(makeSlotProps() as unknown as ComponentProps<typeof PluginDetailActions>)} />
+      <PluginDetailBadges {...(makeSlotProps() as unknown as ComponentProps<typeof PluginDetailBadges>)} />
+      <PluginDetailSection {...(makeSlotProps() as unknown as ComponentProps<typeof PluginDetailSection>)} />
     </div>,
   )
 
