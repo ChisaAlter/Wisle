@@ -11,6 +11,7 @@ const {
   COMPOSITION_ROWS,
   FORK_FILE_MARKERS,
   NON_BEHAVIORAL_UPSTREAM_DIFFS,
+  syncDesktopPackageVersions,
   assertDesktopForks,
   assertUpstreamDiffCoverage,
 } = require('./harness-desktop-forks');
@@ -847,3 +848,46 @@ test('assertUpstreamDiffCoverage enforces marker or waiver coverage and skips sh
   }
   assert.ok(NON_BEHAVIORAL_UPSTREAM_DIFFS.length > 0);
 });
+
+test('syncDesktopPackageVersions aligns only unpinned desktop packages and preserves pinned overrides', (t) => {
+  const root = makeFixture(t, '0.2.3-alpha.2');
+  const expectedUpdated = DESKTOP_PACKAGES
+    .filter((pkg) => pkg.version === undefined)
+    .map((pkg) => `${pkg.dir}/package.json`);
+  assert.equal(expectedUpdated.length, 20);
+
+  const codexPath = path.join(root, 'packages', 'client', 'ui-codex-sidebar', 'package.json');
+  const visualPath = path.join(root, 'packages', 'client', 'ui-visual-replies', 'package.json');
+  const codexBefore = fs.readFileSync(codexPath, 'utf8');
+  const visualBefore = fs.readFileSync(visualPath, 'utf8');
+
+  assert.throws(() => assertDesktopForks(root, '0.2.3-alpha.3'), /version is 0\.2\.3-alpha\.2, expected 0\.2\.3-alpha\.3/);
+
+  const updated = syncDesktopPackageVersions(root, '0.2.3-alpha.3');
+  assert.deepEqual(updated, expectedUpdated);
+
+  for (const rel of expectedUpdated) {
+    const raw = fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8');
+    assert.ok(raw.endsWith('\n'), `${rel} should keep trailing newline`);
+    assert.ok(raw.includes('\n  "version": "0.2.3-alpha.3"'), `${rel} should preserve 2-space indentation`);
+    assert.equal(JSON.parse(raw).version, '0.2.3-alpha.3');
+  }
+
+  assert.equal(fs.readFileSync(codexPath, 'utf8'), codexBefore);
+  assert.equal(fs.readFileSync(visualPath, 'utf8'), visualBefore);
+  assert.equal(JSON.parse(codexBefore).version, '0.2.0');
+  assert.equal(JSON.parse(visualBefore).version, '0.2.1-alpha.1');
+
+  assertDesktopForks(root, '0.2.3-alpha.3');
+
+  // Idempotent when versions already match
+  assert.deepEqual(syncDesktopPackageVersions(root, '0.2.3-alpha.3'), []);
+
+  // Missing manifests are skipped gracefully
+  const missingManifestPath = path.join(root, ...expectedUpdated[0].split('/'));
+  fs.rmSync(missingManifestPath);
+  const updatedAfterDelete = syncDesktopPackageVersions(root, '0.2.3-alpha.4');
+  assert.equal(updatedAfterDelete.length, expectedUpdated.length - 1);
+  assert.equal(updatedAfterDelete.includes(expectedUpdated[0]), false);
+});
+

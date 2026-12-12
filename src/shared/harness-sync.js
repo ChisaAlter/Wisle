@@ -14,7 +14,10 @@ const {
   assertRc5Witness,
   DEFAULT_REPO,
 } = require('./harness-upstream');
-const { assertDesktopForks } = require('./harness-desktop-forks');
+const {
+  assertDesktopForks,
+  syncDesktopPackageVersions,
+} = require('./harness-desktop-forks');
 
 const PREFIX = 'vendor/deepseek-harness';
 const STATE_RELATIVE = 'dsh-harness-sync.json';
@@ -364,8 +367,14 @@ function collectWorktreeChangedFiles(git, worktree, conflicts) {
  */
 function applyMergedTree(git, root, pin, ref, sha, mergedTree, io, worktree, assertForks) {
   const npm = readNpmVersion(bindGit(git, root), sha);
+  const bumped = syncDesktopPackageVersions(worktree, npm);
+  let effectiveTree = mergedTree;
+  if (bumped.length > 0) {
+    gitOk(git, ['add', '--', ...bumped], { cwd: worktree });
+    effectiveTree = writeTree(git, worktree);
+  }
   assertForks(worktree, npm);
-  const candidate = buildCandidate(git, root, mergedTree);
+  const candidate = buildCandidate(git, root, effectiveTree);
   assertPrefixOnly(git, root, candidate);
   assertClean(git, root);
   // checkout <tree> -- <path> only overwrites paths the tree still has; drop
@@ -466,6 +475,7 @@ function startSync(git, root, args, io, assertForks) {
   gitOk(git, ['update-ref', BACKUP_REF, 'HEAD'], { cwd: root });
   const worktree = path.join(gitDir, WORKTREE_NAME);
   let worktreeCreated = false;
+  let keepForConflict = false;
   try {
     const targetSha = fetchTarget(git, root, pin, /** @type {string} */ (args.ref), /** @type {string} */ (args.sha));
     assertRc5Witness(bindGit(git, root), pin);
@@ -508,6 +518,7 @@ function startSync(git, root, args, io, assertForks) {
         syntheticOurs: synthetic,
         pinBefore: pin,
       }, io);
+      keepForConflict = true;
       if (!quiet) {
         console.log(`conflict in isolated worktree: ${worktree}`);
         console.log('resolve, git add, then: npm run sync:harness -- --continue');
@@ -516,10 +527,11 @@ function startSync(git, root, args, io, assertForks) {
     }
     const mergedTree = writeTree(git, worktree);
     if (args.dryRun) {
-      const nextNpm = readNpmVersion(bindGit(git, root), targetSha);
-      assertForks(worktree, nextNpm);
       const candidate = buildCandidate(git, root, mergedTree);
       const changedFiles = assertPrefixOnly(git, root, candidate, quiet).map(stripVendorPrefix).sort();
+      const nextNpm = readNpmVersion(bindGit(git, root), targetSha);
+      syncDesktopPackageVersions(worktree, nextNpm);
+      assertForks(worktree, nextNpm);
       return {
         status: 'dry-run',
         pin,
@@ -533,9 +545,10 @@ function startSync(git, root, args, io, assertForks) {
     }
     const next = applyMergedTree(git, root, pin, /** @type {string} */ (args.ref), targetSha, mergedTree, io, worktree, assertForks);
     cleanupSyncArtifacts(git, root, gitDir, worktree, io);
+    worktreeCreated = false;
     return { status: 'applied', pin: next, worktree };
   } finally {
-    if (args.dryRun) {
+    if (args.dryRun || !keepForConflict) {
       if (worktreeCreated) {
         removeWorktree(git, root, worktree);
       }

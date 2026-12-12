@@ -14,16 +14,17 @@ Single reconciliation runbook for Wisle's vendored fork of [deepseek-ai/deepseek
    ```bash
    npm run sync:harness -- --dry-run --ref <tag> --sha <40-char-sha>
    ```
-   `sync:harness` creates an isolated detached worktree, merges the target commit onto the current `vendor/deepseek-harness/` tree, and runs `assertDesktopForks` before cleaning up. Neither `vendor/deepseek-harness/` nor `vendor/harness-upstream.json` is mutated during `--dry-run`.
+   `sync:harness` creates an isolated detached worktree, merges the target commit onto the current `vendor/deepseek-harness/` tree, computes `changedFiles` from the pure git merge tree, aligns unpinned `DESKTOP_PACKAGES` manifests in the temporary worktree to the target upstream `npm` version (without staging them into `changedFiles`), and runs `assertDesktopForks` before cleaning up. Neither `vendor/deepseek-harness/` nor `vendor/harness-upstream.json` is mutated during `--dry-run`.
 3. Execute the sync:
    ```bash
    npm run sync:harness -- --ref <tag> --sha <40-char-sha>
    ```
-   - On a clean merge, `sync:harness` runs `assertDesktopForks` against the merged worktree, then applies the merged tree under `vendor/deepseek-harness/` and updates `vendor/harness-upstream.json`.
-   - On conflicts (exit code `2`), resolve conflicts inside the isolated worktree printed by the command, stage resolved files with `git add`, and run:
+   - On a clean merge, `sync:harness` aligns all unpinned `DESKTOP_PACKAGES` manifests inside the isolated worktree to the target upstream `npm` version (leaving explicitly pinned overrides such as `ui-codex-sidebar` and `ui-visual-replies` untouched), stages those manifest updates, runs `assertDesktopForks` against the merged worktree, and then applies the merged tree under `vendor/deepseek-harness/` and updates `vendor/harness-upstream.json`. If a clean merge fails before applying (for example, when `assertDesktopForks` detects a dropped fork marker), the main working tree and `vendor/harness-upstream.json` remain untouched and the isolated worktree and `refs/backup/harness-pre-sync` are automatically cleaned up so the command can be retried immediately without `--abort`.
+   - On conflicts (exit code `2`), `sync:harness` preserves the isolated worktree, `refs/backup/harness-pre-sync`, and `dsh-harness-sync.json`. Resolve conflicts inside the isolated worktree printed by the command, stage resolved files with `git add`, and run:
      ```bash
      npm run sync:harness -- --continue
      ```
+     `--continue` automatically aligns unpinned `DESKTOP_PACKAGES` manifests to the target upstream `npm` version and stages them before running `assertDesktopForks` and applying the merged tree.
    - To cancel an in-progress sync and remove the isolated worktree and backup ref:
      ```bash
      npm run sync:harness -- --abort
