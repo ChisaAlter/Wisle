@@ -261,17 +261,51 @@ test('development CI produces release assets on packaging runs; release has no r
   assert.deepEqual(ci.on.push.branches, ['main'])
   const commands = ci.jobs.windows.steps.map(s => s.run)
   assert.ok(commands.indexOf('npm run dist') < commands.indexOf('npm run smoke:packaged'))
-  const uploadUnsigned = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64-unsigned')
-  assert.equal(uploadUnsigned.if, "needs.scope.outputs.packaging == 'true'")
-  assert.equal(uploadUnsigned.with['if-no-files-found'], 'error')
-  const uploadSigned = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64')
-  assert.equal(uploadSigned.if, "github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'")
-  assert.equal(uploadSigned.with['if-no-files-found'], 'error')
-  const refreshIdx = ci.jobs.windows.steps.findIndex(s => s.name === 'Refresh signed release metadata')
+  assert.equal(ci.on.workflow_dispatch.inputs.include_windows_test_signing.type, 'boolean')
+  assert.equal(ci.on.workflow_dispatch.inputs.include_windows_test_signing.default, false)
+
+  const uploadRelease = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64')
+  assert.ok(uploadRelease, 'Wisle-windows-x64 upload step must exist')
+  assert.equal(uploadRelease.if, "needs.scope.outputs.packaging == 'true'")
+  assert.equal(uploadRelease.with['if-no-files-found'], 'error')
+  assert.match(uploadRelease.with.path, /dist\/Wisle-Setup-\*\.exe/)
+  assert.match(uploadRelease.with.path, /dist\/Wisle-Setup-\*\.exe\.blockmap/)
+  assert.match(uploadRelease.with.path, /dist\/latest\.yml/)
+  assert.doesNotMatch(uploadRelease.with.path, /signed/)
+
   const uploadChecksumIdx = ci.jobs.windows.steps.findIndex(s => s.with?.name === 'Wisle-windows-x64-checksum')
-  assert.ok(refreshIdx >= 0 && uploadChecksumIdx > refreshIdx, 'Wisle-windows-x64-checksum must upload after signed metadata refresh')
+  assert.ok(uploadChecksumIdx >= 0)
   assert.equal(ci.jobs.windows.steps[uploadChecksumIdx].if, "needs.scope.outputs.packaging == 'true'")
   assert.equal(ci.jobs.windows.steps[uploadChecksumIdx].with['if-no-files-found'], 'error')
+
+  const winSignGate = ci.jobs.windows.steps.find(s => s.id === 'win_sign')
+  assert.ok(winSignGate, 'windows job must define win_sign secret check step')
+  assert.equal(
+    winSignGate.if,
+    "github.event_name == 'workflow_dispatch' && inputs.include_windows_test_signing && github.ref == 'refs/heads/main' && needs.scope.outputs.packaging == 'true'",
+  )
+  assert.equal(winSignGate.env?.SIGNPATH_API_TOKEN, '${{ secrets.SIGNPATH_API_TOKEN }}')
+
+  const submitTestSign = ci.jobs.windows.steps.find(s => String(s.uses || '').startsWith('signpath/github-action-submit-signing-request@'))
+  assert.ok(submitTestSign)
+  assert.equal(submitTestSign.if, "steps.win_sign.outputs.enabled == 'true'")
+  assert.equal(submitTestSign.with['signing-policy-slug'], 'test-signing')
+
+  const refreshTestStep = ci.jobs.windows.steps.find(s => s.name === 'Refresh test-signed release metadata')
+  assert.ok(refreshTestStep)
+  assert.equal(refreshTestStep.if, "steps.win_sign.outputs.enabled == 'true'")
+  assert.match(refreshTestStep.run, /signed-test-flat/)
+  assert.doesNotMatch(refreshTestStep.run, /windows-build-checksum\.json/)
+
+  const uploadTestSigned = ci.jobs.windows.steps.find(s => s.with?.name === 'Wisle-windows-x64-test-signed')
+  assert.ok(uploadTestSigned)
+  assert.equal(uploadTestSigned.if, "steps.win_sign.outputs.enabled == 'true'")
+  assert.equal(uploadTestSigned.with['if-no-files-found'], 'error')
+  assert.match(uploadTestSigned.with.path, /signed-test-flat\/Wisle-Setup-\*\.exe/)
+  assert.match(uploadTestSigned.with.path, /signed-test-flat\/Wisle-Setup-\*\.exe\.blockmap/)
+  assert.match(uploadTestSigned.with.path, /signed-test-flat\/latest\.yml/)
+  assert.equal(ci.jobs.windows.steps.filter(s => s.with?.name === 'Wisle-windows-x64').length, 1)
+
   assert.ok(release.on.workflow_run.workflows.includes(ci.name))
   assert.deepEqual(release.on.workflow_run.branches, ['main'])
   assert.equal(release.on.pull_request, undefined)
@@ -667,8 +701,15 @@ test('SLSA provenance and signing workflows enforce read-only top-level permissi
   assert.equal(ci.jobs.macos.env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
   const macSignStep = ci.jobs.macos.steps.find(s => s.id === 'mac_sign')
   assert.ok(macSignStep && macSignStep.if.includes("github.event_name != 'pull_request'"))
+  const winSignGate = ci.jobs.windows.steps.find(s => s.id === 'win_sign')
+  assert.ok(
+    winSignGate &&
+      winSignGate.if.includes("github.event_name == 'workflow_dispatch'") &&
+      winSignGate.if.includes('inputs.include_windows_test_signing') &&
+      winSignGate.if.includes("github.ref == 'refs/heads/main'"),
+  )
   const winSignStep = ci.jobs.windows.steps.find(s => String(s.uses || '').startsWith('signpath/github-action-submit-signing-request@'))
-  assert.ok(winSignStep && winSignStep.if.includes("github.event_name != 'pull_request'"))
+  assert.ok(winSignStep && winSignStep.if === "steps.win_sign.outputs.enabled == 'true'")
   assert.equal(macDiag.jobs['packaged-chrome'].env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
 })
 

@@ -94,6 +94,9 @@ async function readBuildChecksum(checksumDir, setupName) {
       typeof parsed.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(parsed.sha256)) {
     throw new Error('Windows build checksum does not match ' + setupName)
   }
+  if (parsed.signingPolicy === 'test-signing') {
+    throw new Error('Refusing to publish Windows installer signed with test-signing policy')
+  }
   return parsed.sha256
 }
 /** @param {string} macDir @param {string} version @returns {Promise<string>} */

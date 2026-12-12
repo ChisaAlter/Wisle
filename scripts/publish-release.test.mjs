@@ -219,12 +219,14 @@ test('an existing matching tag resolves its commit and may resume publication', 
   assert.match((await publish(f.options)).url, /v1.2.3$/)
   assert.ok(f.calls.some(([path]) => path.endsWith('/commits/v1.2.3')))
 })
-test('corrupt assets, build-time checksum failures, and a tag on another commit never upload', async t => {
+test('corrupt assets, build-time checksum failures, test-signing policy, and a tag on another commit never upload', async t => {
+  const validSha256 = createHash('sha256').update('installer bytes').digest('hex')
   const cases = [
     { corrupt: true },
     { tagSha: 'b'.repeat(40) },
     { checksumOverride: JSON.stringify({ file: 'Wisle-Setup-1.2.3.exe', sha256: '0'.repeat(64) }) },
     { checksumOverride: JSON.stringify({ file: 'Wisle-Setup-9.9.9.exe', sha256: '0'.repeat(64) }) },
+    { checksumOverride: JSON.stringify({ file: 'Wisle-Setup-1.2.3.exe', sha256: validSha256, signingPolicy: 'test-signing' }) },
     { checksumOverride: '{not json' },
     { checksumSymlink: true },
     { extraChecksumFile: true },
@@ -235,6 +237,15 @@ test('corrupt assets, build-time checksum failures, and a tag on another commit 
     assert.ok(!f.calls.some(([name, args]) => name === 'gh' && args[0] === 'release'))
     assert.ok(!f.calls.some(([, o]) => o.method === 'POST'))
   }
+  const rejectedTestSigned = fixture(t, {
+    checksumOverride: JSON.stringify({ file: 'Wisle-Setup-1.2.3.exe', sha256: validSha256, signingPolicy: 'test-signing' }),
+  })
+  await assert.rejects(publish(rejectedTestSigned.options), /test-signing/)
+
+  const unsignedExplicit = fixture(t, {
+    checksumOverride: JSON.stringify({ file: 'Wisle-Setup-1.2.3.exe', sha256: validSha256, signingPolicy: 'unsigned' }),
+  })
+  assert.match((await publish(unsignedExplicit.options)).url, /v1\.2\.3$/)
 })
 test('macOS DMG symlinks, directories, and zero-byte files are rejected before any upload', async t => {
   for (const input of [{ dmgSymlink: true }, { dmgDirectory: true }, { dmgEmpty: true }]) {
@@ -298,11 +309,13 @@ test('stageDir captures all verified published release assets and SHA512SUMS.txt
   }
 })
 
-test('Development CI emits and uploads the separate Windows build checksum artifact', () => {
+test('Development CI emits and uploads the separate Windows build checksum artifact without test-signing overwrite', () => {
   const ci = parseYaml(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
   const steps = ci.jobs.windows.steps
   const distIndex = steps.findIndex(s => s.run === 'npm run dist')
-  const checksumIndex = steps.findIndex(s => String(s.run || '').includes('dist/windows-build-checksum.json'))
+  const checksumSteps = steps.filter(s => String(s.run || '').includes('dist/windows-build-checksum.json'))
+  assert.equal(checksumSteps.length, 1, 'only the unsigned SHA-256 recording step may write dist/windows-build-checksum.json')
+  const checksumIndex = steps.indexOf(checksumSteps[0])
   assert.ok(distIndex >= 0 && checksumIndex > distIndex)
   assert.equal(steps[checksumIndex].if, "needs.scope.outputs.packaging == 'true'")
   const upload = steps.find(s => s.with?.name === 'Wisle-windows-x64-checksum')
@@ -311,4 +324,9 @@ test('Development CI emits and uploads the separate Windows build checksum artif
   assert.equal(upload.with.path, 'dist/windows-build-checksum.json')
   assert.equal(upload.with['if-no-files-found'], 'error')
   assert.equal(upload.with['retention-days'], 30)
+
+  const testSignedUpload = steps.find(s => s.with?.name === 'Wisle-windows-x64-test-signed')
+  assert.ok(testSignedUpload)
+  assert.equal(testSignedUpload.if, "steps.win_sign.outputs.enabled == 'true'")
+  assert.match(testSignedUpload.with.path, /signed-test-flat\//)
 })
