@@ -30,7 +30,12 @@
 }
 
 .modeButton {
-  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  height: 24px;
   padding: 0 8px;
   border: none;
   border-radius: var(--dsw-radius-xs);
@@ -40,6 +45,11 @@
   font-weight: 500;
   line-height: 16px;
   cursor: pointer;
+}
+
+.modeButton:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
 }
 
 @media (hover: hover) {
@@ -62,7 +72,6 @@
 .searchBar {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   padding: 8px 12px 0;
 }
 
@@ -80,6 +89,7 @@
 }
 
 .searchSummary {
+  margin-top: 6px;
   font-size: 11px;
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
@@ -99,7 +109,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 20px;
+  min-width: 24px;
+  min-height: 24px;
+  height: 24px;
   padding: 0 5px;
   border: 1px solid transparent;
   border-radius: var(--dsw-radius-xs);
@@ -108,6 +120,11 @@
   font: var(--dsw-font-markdown-code-block);
   font-size: 11px;
   cursor: pointer;
+}
+
+.flagButton:focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: -2px;
 }
 
 @media (hover: hover) {

@@ -83,6 +83,10 @@ export const zh = {
   'crud.deleteBody': '确定要将此项目移至系统回收站吗？',
   'crud.deleteConfirm': '移至回收站',
   'crud.cancel': '取消',
+  'editor.tabEscapeHint': '按 Tab 缩进代码；按 Ctrl+M 或 Escape 切换为使用 Tab 移出焦点。',
+  'editor.tabMovesFocusOn': '已切换为 Tab 移出焦点模式，按 Tab 或 Shift+Tab 可离开编辑器。',
+  'editor.tabMovesFocusOff': '已切换为 Tab 缩进模式。',
+  'tree.label': '工作区文件树',
 } satisfies Record<string, string>
 
 /** The files namespace key union. */
@@ -171,6 +175,10 @@ export const en = {
   'crud.deleteBody': 'Are you sure you want to move this item to the system trash?',
   'crud.deleteConfirm': 'Delete to trash',
   'crud.cancel': 'Cancel',
+  'editor.tabEscapeHint': 'Press Tab to indent; press Ctrl+M or Escape to let Tab move focus out of the editor.',
+  'editor.tabMovesFocusOn': 'Tab now moves focus out of the editor. Press Tab or Shift+Tab to leave.',
+  'editor.tabMovesFocusOff': 'Tab now indents code.',
+  'tree.label': 'Workspace files',
 } satisfies Record<FilesKey, string>
 
 /** Dictionary namespace owned by this plugin. */

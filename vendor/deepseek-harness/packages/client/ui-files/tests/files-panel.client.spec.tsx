@@ -114,17 +114,17 @@ describe('FileTree', () => {
       />,
     )
     expect(screen.getByText('src')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /README.md/ }))
     expect(onOpenFile).toHaveBeenCalledWith('README.md')
     fireEvent.click(screen.getByRole('button', { name: 'Mention in composer' }))
     expect(onMention).toHaveBeenCalledWith('README.md')
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy relative path' }))
     expect(onCopyRelative).toHaveBeenCalledWith('README.md')
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy absolute path' }))
     expect(onCopyAbsolute).toHaveBeenCalledWith('README.md')
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.keyDown(document, { key: 'Escape' })
   })
 
@@ -148,16 +148,16 @@ describe('FileTree', () => {
         openWithSystemDefaultLabel="系统默认程序"
       />,
     )
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: '在文件夹中显示' }))
     expect(onShowInFolder).toHaveBeenCalledWith('README.md')
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'VS Code' }))
     expect(onOpenInEditor).toHaveBeenCalledWith('vscode', 'README.md')
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: '系统默认程序' }))
     expect(onOpenWithSystemDefault).toHaveBeenCalledWith('README.md')
-    fireEvent.contextMenu(screen.getByRole('button', { name: /src/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /src/ }))
     expect(screen.getByRole('menuitem', { name: '在文件夹中显示' })).toBeTruthy()
     expect(screen.queryByRole('menuitem', { name: 'VS Code' })).toBeNull()
     expect(screen.queryByRole('menuitem', { name: '系统默认程序' })).toBeNull()
@@ -177,8 +177,8 @@ describe('FileTree', () => {
         onOpenFile={onOpenFile}
       />,
     )
-    const fileRow = screen.getByRole('button', { name: /README.md/ })
-    const dirRow = screen.getByRole('button', { name: /src/ })
+    const fileRow = screen.getByRole('treeitem', { name: /README.md/ })
+    const dirRow = screen.getByRole('treeitem', { name: /src/ })
     expect(fileRow.getAttribute('draggable')).toBe('true')
     expect(fileRow.getAttribute('data-item-path')).toBe('README.md')
     expect(dirRow.getAttribute('draggable')).not.toBe('true')
@@ -205,7 +205,7 @@ describe('FileTree', () => {
         onOpenFile={() => {}}
       />,
     )
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     expect(screen.queryByRole('menu')).toBeNull()
   })
 })
@@ -229,7 +229,7 @@ describe('FilesPanel', () => {
       listDir={listDir} readFile={async () => ({ ok: false })} readFileMedia={async () => ({ ok: false })}
       mentionFile={() => {}} writeFile={async () => ({ ok: true })} t={t}
     />)
-    await screen.findByRole('button', { name: /d0/ })
+    await screen.findByRole('treeitem', { name: /d0/ })
     fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'leaf' } })
     await waitFor(() => { expect(pending.size).toBe(4) })
     expect(screen.getByRole('status').textContent).toBe('Searching files…')
@@ -243,7 +243,7 @@ describe('FilesPanel', () => {
       })
       if (batch[0] === 3) await waitFor(() => { expect(pending.size).toBe(4) })
     }
-    await waitFor(() => { expect(screen.queryByRole('status')).toBeNull() })
+    await waitFor(() => { expect(screen.getByRole('status').textContent).toBe('') })
     const rows = screen.getAllByRole('button').filter(button => button.textContent?.includes('leaf'))
     expect(rows.map(row => row.textContent)).toEqual(dirs.map((_, index) => `leaf${index}.tsd${index}/leaf${index}.ts`))
     expect(peak).toBe(4)
@@ -265,7 +265,7 @@ describe('FilesPanel', () => {
       listDir={listDir} readFile={async () => ({ ok: false })} readFileMedia={async () => ({ ok: false })}
       mentionFile={() => {}} writeFile={async () => ({ ok: true })} t={t}
     />)
-    await screen.findByRole('button', { name: /d0/ })
+    await screen.findByRole('treeitem', { name: /d0/ })
     fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'leaf' } })
     await waitFor(() => { expect(pending.length).toBe(4) })
     const calls = listDir.mock.calls.length
@@ -274,8 +274,8 @@ describe('FilesPanel', () => {
       for (const finish of pending) finish({ ok: true, entries: [{ name: 'deeper', kind: 'directory' }] })
     })
     expect(listDir.mock.calls.length).toBe(calls)
-    expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.getByRole('button', { name: /d0/ })).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('')
+    expect(screen.getByRole('treeitem', { name: /d0/ })).toBeTruthy()
   })
 
   it('keeps a late expansion from an earlier workspace out of the current tree', async () => {
@@ -292,11 +292,11 @@ describe('FilesPanel', () => {
       mentionFile: () => {}, writeFile: async () => ({ ok: true }), t,
     }
     const view = render(<FilesPanel {...props} />)
-    fireEvent.click(await screen.findByRole('button', { name: /src/ }))
+    fireEvent.click(await screen.findByRole('treeitem', { name: /src/ }))
     cwd = '/tmp/current'
     view.rerender(<FilesPanel {...props} />)
     await act(async () => { await Promise.resolve() })
-    fireEvent.click(await screen.findByRole('button', { name: /src/ }))
+    fireEvent.click(await screen.findByRole('treeitem', { name: /src/ }))
     await screen.findByText('current.ts')
     await act(async () => {
       finishOld({ ok: true, entries: [{ name: 'stale.ts', kind: 'file' }] })
@@ -342,19 +342,19 @@ describe('FilesPanel', () => {
       expect(screen.getByText('README.md')).toBeTruthy()
     })
     expect(listDir).toHaveBeenCalledWith('/tmp/proj', '')
-    fireEvent.click(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /README.md/ }))
     expect(openFile).toHaveBeenCalledWith('README.md')
-    fireEvent.click(screen.getByRole('button', { name: /src/ }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /src/ }))
     await waitFor(() => {
       expect(listDir).toHaveBeenCalledWith('/tmp/proj', 'src')
     })
     await waitFor(() => {
       expect(screen.getByText('index.ts')).toBeTruthy()
     })
-    fireEvent.click(screen.getByRole('button', { name: /index.ts/ }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /index.ts/ }))
     expect(openFile).toHaveBeenCalledWith('src/index.ts')
-    fireEvent.click(screen.getByRole('button', { name: /src/ }))
-    fireEvent.click(screen.getByRole('button', { name: /src/ }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /src/ }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /src/ }))
     expect(screen.getByText('index.ts')).toBeTruthy()
   })
 
@@ -421,31 +421,31 @@ describe('FilesPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('README.md')).toBeTruthy()
     })
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy relative path' }))
     await waitFor(() => {
       expect(writeClipboard).toHaveBeenCalledWith('README.md')
     })
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy absolute path' }))
     await waitFor(() => {
       expect(writeClipboard).toHaveBeenCalledWith('/tmp/proj/README.md')
     })
     vi.useFakeTimers()
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy relative path' }))
     await act(async () => {
       await Promise.resolve()
     })
     // Copy feedback is its own status marker; the Refresh control is untouched.
-    expect(screen.getByRole('status').textContent).toBe('Copied')
+    expect(screen.getAllByRole('status').some(el => el.textContent === 'Copied')).toBe(true)
     expect(screen.getByRole('button', { name: 'Refresh' }).getAttribute('aria-busy')).toBeNull()
     await act(async () => {
       vi.advanceTimersByTime(1199)
     })
-    expect(screen.getByRole('status').textContent).toBe('Copied')
+    expect(screen.getAllByRole('status').some(el => el.textContent === 'Copied')).toBe(true)
     await act(async () => { vi.advanceTimersByTime(1) })
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getAllByRole('status').some(el => el.textContent === 'Copied')).toBe(false)
     vi.useRealTimers()
   })
 
@@ -467,7 +467,7 @@ describe('FilesPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('README.md')).toBeTruthy()
     })
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy mention' }))
     await waitFor(() => {
       expect(writeClipboard).toHaveBeenCalledWith('[README.md](README.md)')
@@ -592,9 +592,9 @@ describe('FilesPanel', () => {
       expect(screen.getByText('README.md')).toBeTruthy()
     })
     expect(screen.queryByRole('button', { name: 'Mention in composer' })).toBeNull()
-    fireEvent.contextMenu(screen.getByRole('button', { name: /README.md/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /README.md/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy relative path' }))
-    fireEvent.click(screen.getByRole('button', { name: /src/ }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /src/ }))
     expect(await screen.findByText('Could not list the directory.')).toBeTruthy()
   })
 
@@ -618,7 +618,7 @@ describe('FilesPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('README.md')).toBeTruthy()
     })
-    fireEvent.click(screen.getByRole('button', { name: /src/ }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /src/ }))
     expect(await screen.findByText('Could not list the directory.')).toBeTruthy()
   })
 
@@ -695,8 +695,8 @@ describe('FilesPanel', () => {
     await waitFor(() => {
       expect(screen.getByText('src')).toBeTruthy()
     })
-    fireEvent.click(screen.getByRole('button', { name: /src/ }))
-    fireEvent.click(screen.getByRole('button', { name: /src/ }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /src/ }))
+    fireEvent.click(screen.getByRole('treeitem', { name: /src/ }))
     expect(screen.getByText('src')).toBeTruthy()
   })
 
@@ -967,7 +967,7 @@ describe('FilesPanel', () => {
     expect(openFile).toHaveBeenCalledWith('notes.ts')
 
     // Rename via context menu.
-    fireEvent.contextMenu(screen.getByRole('button', { name: /notes\.ts/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /notes\.ts/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
     const renameInput = screen.getByPlaceholderText('Enter name…') as HTMLInputElement
     fireEvent.change(renameInput, { target: { value: 'guide.ts' } })
@@ -979,7 +979,7 @@ describe('FilesPanel', () => {
     await screen.findByText('guide.ts')
 
     // Delete to trash via context menu + confirmation modal.
-    fireEvent.contextMenu(screen.getByRole('button', { name: /guide\.ts/ }))
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: /guide\.ts/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete to trash' }))
     const confirmBtn = await screen.findByRole('button', { name: 'Delete to trash' })
     fireEvent.click(confirmBtn)
@@ -2825,7 +2825,7 @@ describe('FilesPanel bounded file search and FileTree virtualization', () => {
     // Narrowing query keeps matching prior results mounted while pending (no blank screen or empty state).
     fireEvent.change(input, { target: { value: 'app-u' } })
     expect(screen.getByText('src/app-utils.ts')).toBeTruthy()
-    expect(screen.queryByRole('status')).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe('')
     expect(container.querySelector('[data-files-search-empty]')).toBeNull()
     expect(container.querySelector('[data-files-search-pending="true"]')).toBeTruthy()
 

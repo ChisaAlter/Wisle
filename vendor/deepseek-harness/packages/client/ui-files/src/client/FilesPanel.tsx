@@ -976,14 +976,20 @@ export function FilesPanel({
               </Tooltip>
             </div>
           </div>
-          {contentQuery.trim() !== '' && !contentSearching && contentError === null && (
-            <div className={css.searchMeta}>
+          <div
+            className={css.searchMeta}
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            data-files-search-status=""
+          >
+            {contentQuery.trim() !== '' && !contentSearching && contentError === null ? (
               <span className={css.searchSummary}>
                 {contentTotalMatches > 0 ? searchSummaryText : t('search.noResults')}
                 {contentTruncated ? ` · ${t('search.truncated')}` : ''}
               </span>
-            </div>
-          )}
+            ) : null}
+          </div>
         </div>
       )}
 
@@ -994,7 +1000,7 @@ export function FilesPanel({
           ) : contentQuery.trim() === '' ? (
             <p className={css.message}>{t('search.contentPlaceholder')}</p>
           ) : contentSearching ? (
-            <p className={css.message} role="status">{t('search.pending')}</p>
+            <p className={css.message}>{t('search.pending')}</p>
           ) : contentError !== null ? (
             <p className={css.message} role="alert">{contentError}</p>
           ) : contentResults.length === 0 ? (
@@ -1042,7 +1048,20 @@ export function FilesPanel({
           )
         ) : (
           <>
-            {showPendingBanner ? <p className={css.message} role="status">{t('search.pending')}</p> : null}
+            <div
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+              data-files-search-status=""
+            >
+              {showPendingBanner ? <p className={css.message}>{t('search.pending')}</p> : null}
+              {searching && !showPendingBanner && searchFilesTruncated ? (
+                <p className={css.searchTruncated} data-files-search-truncated="">{t('search.truncated')}</p>
+              ) : null}
+              {searching && !showPendingBanner && displayedPickerMatches.length === 0 && error === null ? (
+                <p className={css.message} data-files-search-empty="">{t('search.empty')}</p>
+              ) : null}
+            </div>
             {cwd === undefined ? (
               <p className={css.message}>{t('empty.cwd')}</p>
             ) : listing === 'pending' && root.length === 0 ? (
@@ -1051,36 +1070,28 @@ export function FilesPanel({
               error === null ? <p className={css.message}>{t('empty.dir')}</p> : null
             ) : (
               searching ? (
-                showPendingBanner ? null : (
-                  <>
-                    {searchFilesTruncated ? (
-                      <p className={css.searchTruncated} data-files-search-truncated="">{t('search.truncated')}</p>
-                    ) : null}
-                    {displayedPickerMatches.length === 0 ? (
-                      error === null ? <p className={css.message} data-files-search-empty="">{t('search.empty')}</p> : null
-                    ) : (
-                      <div
-                        className={clsx(css.picker, searchPending && css.pickerPending)}
-                        data-files-search-pending={searchPending ? 'true' : undefined}
+                showPendingBanner || displayedPickerMatches.length === 0 ? null : (
+                  <div
+                    className={clsx(css.picker, searchPending && css.pickerPending)}
+                    data-files-search-pending={searchPending ? 'true' : undefined}
+                  >
+                    {displayedPickerMatches.map(match => (
+                      <button
+                        key={match.path}
+                        type="button"
+                        className={css.pickerRow}
+                        onClick={() => { void openFileInWorkspace(match.path) }}
                       >
-                        {displayedPickerMatches.map(match => (
-                          <button
-                            key={match.path}
-                            type="button"
-                            className={css.pickerRow}
-                            onClick={() => { void openFileInWorkspace(match.path) }}
-                          >
-                            <span className={css.pickerName}>{match.name}</span>
-                            <span className={css.pickerPath}>{match.path}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </>
+                        <span className={css.pickerName}>{match.name}</span>
+                        <span className={css.pickerPath}>{match.path}</span>
+                      </button>
+                    ))}
+                  </div>
                 )
               ) : (
                 <FileTree
                   scrollElementRef={bodyRef}
+                  treeLabel={t('tree.label')}
                   entries={root}
                   childrenByPath={childrenByPath}
                   expanded={expanded}
