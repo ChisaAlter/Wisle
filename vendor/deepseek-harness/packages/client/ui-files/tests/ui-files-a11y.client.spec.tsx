@@ -438,10 +438,12 @@ describe('ui-files focus-visible and 24px target size CSS contracts (WCAG 2.4.7 
 
     expect(editorCss).not.toMatch(/\.textarea:focus\s*\{\s*outline:\s*none;?\s*\}/)
     expect(editorCss).toContain('.textarea:focus-visible')
+    expect(editorCss).toContain('--dsw-focus-ring-color')
     expect(editorCss).toContain('--dsw-alias-state-business-primary')
 
     expect(treeCss).toContain('.inlineInput:focus-visible')
     expect(treeCss).toContain('.row:focus-visible')
+    expect(treeCss).toContain('--dsw-focus-ring-color')
     expect(treeCss).toContain('--dsw-alias-state-business-primary')
   })
 
@@ -454,5 +456,6 @@ describe('ui-files focus-visible and 24px target size CSS contracts (WCAG 2.4.7 
     expect(panelCss).toMatch(/\.flagButton\s*\{[^}]*min-width:\s*24px;[^}]*min-height:\s*24px;/s)
     expect(panelCss).toContain('.modeButton:focus-visible')
     expect(panelCss).toContain('.flagButton:focus-visible')
+    expect(panelCss).toContain('--dsw-focus-ring-color')
   })
 })
