@@ -261,7 +261,7 @@ describe('native Files adapters', () => {
   it('routes tree and search browser documents through the originating Session', async () => {
     const openWorkspaceFile = vi.fn(async () => {})
     render(<SidebarFilesPanel {...shell()} t={t} useSessions={useSessions} sessionId={SID} openWorkspaceFile={openWorkspaceFile} />)
-    fireEvent.click(await screen.findByRole('button', { name: /page.html/ }))
+    fireEvent.click(await screen.findByRole('treeitem', { name: /page.html/ }))
     expect(openWorkspaceFile).toHaveBeenCalledWith(SID, '/tmp/owning', 'page.html')
     fireEvent.change(screen.getByRole('textbox', { name: 'Search files' }), { target: { value: 'pdf' } })
     fireEvent.click(await screen.findByRole('button', { name: /report.pdf/ }))

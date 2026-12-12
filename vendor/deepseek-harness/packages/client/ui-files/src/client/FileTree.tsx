@@ -1,9 +1,12 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type FocusEvent,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -49,6 +52,10 @@ type FlattenedTreeRow =
       readonly key: string
       readonly entry: TreeEntry
       readonly depth: number
+      readonly level: number
+      readonly setSize: number
+      readonly posInSet: number
+      readonly parentPath: string
     }
   | {
       readonly kind: 'inline-create'
@@ -99,6 +106,8 @@ export interface FileTreeProps {
   dragMention?: FileTreeDragMentionController | undefined
   /** Scroll container ref used by the row virtualizer when mounted inside a scrollable panel. */
   scrollElementRef?: RefObject<HTMLElement | null> | undefined
+  /** Accessible label for the root tree element. */
+  treeLabel?: string | undefined
 }
 
 /**
@@ -139,8 +148,18 @@ function flattenVisibleTree(
       })
     }
     const visible = filterEntries(list, query, childrenByPath)
-    for (const entry of visible) {
-      rows.push({ kind: 'entry', key: entry.path, entry, depth })
+    const setSize = visible.length
+    for (const [index, entry] of visible.entries()) {
+      rows.push({
+        kind: 'entry',
+        key: entry.path,
+        entry,
+        depth,
+        level: depth + 1,
+        setSize,
+        posInSet: index + 1,
+        parentPath: parent,
+      })
       if (entry.kind === 'directory' && expanded.has(entry.path)) {
         visit(childrenByPath[entry.path] ?? [], entry.path, depth + 1)
       }
@@ -218,6 +237,7 @@ function InlineNameRow({
   return (
     <li
       ref={measureRef}
+      role="none"
       data-index={dataIndex}
       className={css.inlineItem}
       data-file-tree-inline-edit={kind}
@@ -297,6 +317,7 @@ export function FileTree({
   root = true,
   dragMention: inherited,
   scrollElementRef,
+  treeLabel,
 }: FileTreeProps): ReactNode {
   const owned = useRef<FileTreeDragMentionController | undefined>(undefined)
   if (inherited === undefined && owned.current === undefined) {
@@ -304,11 +325,26 @@ export function FileTree({
   }
   const dragMention = inherited ?? owned.current!
   const fallbackScrollRef = useRef<HTMLDivElement | null>(null)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const listRef = useRef<HTMLUListElement | null>(null)
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
+  const focusInsideTreeRef = useRef(false)
+  const parkingSentinelRef = useRef(false)
+  const pendingFocusPathRef = useRef<string | null>(null)
+  const [activePath, setActivePath] = useState<string | null>(null)
 
   const rows = useMemo(
     () => flattenVisibleTree(entries, childrenByPath, expanded, query, inlineEdit, parentPath),
     [entries, childrenByPath, expanded, query, inlineEdit, parentPath],
   )
+
+  const effectiveActivePath = useMemo(() => {
+    if (activePath !== null && rows.some(row => row.kind === 'entry' && row.entry.path === activePath)) {
+      return activePath
+    }
+    const first = rows.find(row => row.kind === 'entry')
+    return first?.kind === 'entry' ? first.entry.path : null
+  }, [activePath, rows])
 
   const virtualizer = useVirtualizer<HTMLElement, HTMLLIElement>({
     count: rows.length,
@@ -342,76 +378,290 @@ export function FileTree({
   })
 
   const virtualItems = virtualizer.getVirtualItems()
-  const listNode = (
-    <ul
-      className={css.list}
-      {...(root ? { 'data-file-tree': true } : {})}
-      style={{ height: `${virtualizer.getTotalSize()}px` }}
-    >
-      {virtualItems.map((virtualRow) => {
-        const row = rows[virtualRow.index]
-        if (row === undefined) return null
-        const rowStyle: CSSProperties = {
-          transform: `translateY(${virtualRow.start}px)`,
-          paddingLeft: row.depth > 0 ? `${row.depth * TREE_INDENT_PX}px` : undefined,
+  const isActiveMounted = effectiveActivePath !== null && virtualItems.some((virtualRow) => {
+    const row = rows[virtualRow.index]
+    return row?.kind === 'entry' && row.entry.path === effectiveActivePath
+  })
+
+  const findTreeItemEl = useCallback((targetPath: string): HTMLElement | null => {
+    const list = listRef.current
+    if (list === null) return null
+    const items = list.querySelectorAll<HTMLElement>('[role="treeitem"][data-item-path]')
+    for (const item of items) {
+      if (item.dataset.itemPath === targetPath) return item
+    }
+    return null
+  }, [])
+
+  const focusRowByPath = useCallback((targetPath: string): void => {
+    const targetIndex = rows.findIndex(row => row.kind === 'entry' && row.entry.path === targetPath)
+    if (targetIndex === -1) return
+    setActivePath(targetPath)
+    focusInsideTreeRef.current = true
+    virtualizer.scrollToIndex(targetIndex, { align: 'auto' })
+    const mountedEl = findTreeItemEl(targetPath)
+    if (mountedEl !== null) {
+      pendingFocusPathRef.current = null
+      mountedEl.focus()
+      return
+    }
+    pendingFocusPathRef.current = targetPath
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (pendingFocusPathRef.current !== targetPath) return
+        const el = findTreeItemEl(targetPath)
+        if (el !== null) {
+          pendingFocusPathRef.current = null
+          el.focus()
         }
-        if (row.kind === 'inline-create') {
+      })
+    }
+  }, [findTreeItemEl, rows, virtualizer])
+
+  useLayoutEffect(() => {
+    const activeEl = document.activeElement
+    const isEditingInlineInput = inlineEdit != null
+      || (activeEl instanceof HTMLInputElement && (containerRef.current?.contains(activeEl) ?? false))
+    if (isEditingInlineInput) {
+      pendingFocusPathRef.current = null
+      return
+    }
+
+    const pendingPath = pendingFocusPathRef.current
+    if (pendingPath !== null) {
+      const el = findTreeItemEl(pendingPath)
+      if (el !== null) {
+        pendingFocusPathRef.current = null
+        focusInsideTreeRef.current = true
+        el.focus()
+        return
+      }
+    }
+
+    if (
+      effectiveActivePath !== null
+      && !isActiveMounted
+      && focusInsideTreeRef.current
+      && (activeEl === null || activeEl === document.body)
+    ) {
+      const sentinel = sentinelRef.current
+      if (sentinel !== null) {
+        parkingSentinelRef.current = true
+        sentinel.focus({ preventScroll: true })
+        parkingSentinelRef.current = false
+      }
+    }
+  }, [effectiveActivePath, findTreeItemEl, inlineEdit, isActiveMounted, virtualItems])
+
+  const handleTreeKeyDown = useCallback((event: KeyboardEvent<HTMLElement>, sourcePath: string | null): void => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (sourcePath === null) return
+
+    const currentIndex = rows.findIndex(row => row.kind === 'entry' && row.entry.path === sourcePath)
+    if (currentIndex === -1) return
+    const currentRow = rows[currentIndex]
+    if (currentRow?.kind !== 'entry') return
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault()
+      for (let i = currentIndex + 1; i < rows.length; i += 1) {
+        const candidate = rows[i]
+        if (candidate?.kind === 'entry') {
+          focusRowByPath(candidate.entry.path)
+          return
+        }
+      }
+      return
+    }
+
+    if (event.key === 'ArrowUp') {
+      event.preventDefault()
+      for (let i = currentIndex - 1; i >= 0; i -= 1) {
+        const candidate = rows[i]
+        if (candidate?.kind === 'entry') {
+          focusRowByPath(candidate.entry.path)
+          return
+        }
+      }
+      return
+    }
+
+    if (event.key === 'Home') {
+      event.preventDefault()
+      const first = rows.find(row => row.kind === 'entry')
+      if (first?.kind === 'entry') focusRowByPath(first.entry.path)
+      return
+    }
+
+    if (event.key === 'End') {
+      event.preventDefault()
+      for (let i = rows.length - 1; i >= 0; i -= 1) {
+        const candidate = rows[i]
+        if (candidate?.kind === 'entry') {
+          focusRowByPath(candidate.entry.path)
+          return
+        }
+      }
+      return
+    }
+
+    if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      if (currentRow.entry.kind !== 'directory') return
+      if (!expanded.has(currentRow.entry.path)) {
+        onToggle(currentRow.entry.path)
+        return
+      }
+      const next = rows[currentIndex + 1]
+      if (next?.kind === 'entry' && next.parentPath === currentRow.entry.path) {
+        focusRowByPath(next.entry.path)
+      }
+      return
+    }
+
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      if (currentRow.entry.kind === 'directory' && expanded.has(currentRow.entry.path)) {
+        onToggle(currentRow.entry.path)
+        return
+      }
+      if (currentRow.parentPath !== '') {
+        focusRowByPath(currentRow.parentPath)
+      }
+      return
+    }
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      if (currentRow.entry.kind === 'file') {
+        onOpenFile(currentRow.entry.path)
+      } else {
+        onToggle(currentRow.entry.path)
+      }
+    }
+  }, [expanded, focusRowByPath, onOpenFile, onToggle, rows])
+
+  const handleContainerFocusCapture = (event: FocusEvent<HTMLDivElement>): void => {
+    const target = event.target
+    if (target instanceof HTMLInputElement) {
+      focusInsideTreeRef.current = false
+      return
+    }
+    if (target instanceof HTMLElement && (target.getAttribute('role') === 'treeitem' || target === sentinelRef.current)) {
+      focusInsideTreeRef.current = true
+    }
+  }
+
+  const handleContainerBlurCapture = (event: FocusEvent<HTMLDivElement>): void => {
+    const nextTarget = event.relatedTarget
+    if (nextTarget instanceof Node && !(containerRef.current?.contains(nextTarget) ?? false)) {
+      focusInsideTreeRef.current = false
+    }
+  }
+
+  const listNode = (
+    <div
+      ref={containerRef}
+      className={css.treeContainer}
+      onFocusCapture={handleContainerFocusCapture}
+      onBlurCapture={handleContainerBlurCapture}
+    >
+      <div
+        ref={sentinelRef}
+        className={css.treeSentinel}
+        data-file-tree-sentinel=""
+        tabIndex={effectiveActivePath !== null && !isActiveMounted ? 0 : -1}
+        aria-label={treeLabel ?? 'Files'}
+        onFocus={() => {
+          if (parkingSentinelRef.current) return
+          if (effectiveActivePath !== null) {
+            focusRowByPath(effectiveActivePath)
+          }
+        }}
+        onKeyDown={(event) => {
+          handleTreeKeyDown(event, effectiveActivePath)
+        }}
+      />
+      <ul
+        ref={listRef}
+        className={css.list}
+        role={root ? 'tree' : 'group'}
+        aria-label={root ? (treeLabel ?? 'Files') : undefined}
+        {...(root ? { 'data-file-tree': true } : {})}
+        style={{ height: `${virtualizer.getTotalSize()}px` }}
+      >
+        {virtualItems.map((virtualRow) => {
+          const row = rows[virtualRow.index]
+          if (row === undefined) return null
+          const rowStyle: CSSProperties = {
+            transform: `translateY(${virtualRow.start}px)`,
+            paddingLeft: row.depth > 0 ? `${row.depth * TREE_INDENT_PX}px` : undefined,
+          }
+          if (row.kind === 'inline-create') {
+            return (
+              <InlineNameRow
+                key={row.key}
+                measureRef={virtualizer.measureElement}
+                dataIndex={virtualRow.index}
+                style={rowStyle}
+                kind={row.edit.kind}
+                initialValue={row.edit.initialValue}
+                placeholder={inlineNamePlaceholder}
+                error={row.edit.error}
+                onCommit={onCommitInlineEdit}
+                onCancel={onCancelInlineEdit}
+              />
+            )
+          }
           return (
-            <InlineNameRow
+            <TreeNode
               key={row.key}
               measureRef={virtualizer.measureElement}
               dataIndex={virtualRow.index}
               style={rowStyle}
-              kind={row.edit.kind}
-              initialValue={row.edit.initialValue}
-              placeholder={inlineNamePlaceholder}
-              error={row.edit.error}
-              onCommit={onCommitInlineEdit}
-              onCancel={onCancelInlineEdit}
+              entry={row.entry}
+              level={row.level}
+              setSize={row.setSize}
+              posInSet={row.posInSet}
+              isActive={effectiveActivePath === row.entry.path}
+              onActivate={setActivePath}
+              onTreeKeyDown={handleTreeKeyDown}
+              expanded={expanded}
+              onToggle={onToggle}
+              onOpenFile={onOpenFile}
+              onMention={onMention}
+              onCopyRelative={onCopyRelative}
+              onCopyAbsolute={onCopyAbsolute}
+              onCopyMention={onCopyMention}
+              mentionLabel={mentionLabel}
+              copyRelativeLabel={copyRelativeLabel}
+              copyAbsoluteLabel={copyAbsoluteLabel}
+              copyMentionLabel={copyMentionLabel}
+              onShowInFolder={onShowInFolder}
+              onOpenInEditor={onOpenInEditor}
+              onOpenWithSystemDefault={onOpenWithSystemDefault}
+              editors={editors}
+              showInFolderLabel={showInFolderLabel}
+              openWithSystemDefaultLabel={openWithSystemDefaultLabel}
+              onNewFile={onNewFile}
+              onNewFolder={onNewFolder}
+              onRename={onRename}
+              onDeleteToTrash={onDeleteToTrash}
+              newFileLabel={newFileLabel}
+              newFolderLabel={newFolderLabel}
+              renameLabel={renameLabel}
+              deleteToTrashLabel={deleteToTrashLabel}
+              inlineEdit={inlineEdit}
+              inlineNamePlaceholder={inlineNamePlaceholder}
+              onCommitInlineEdit={onCommitInlineEdit}
+              onCancelInlineEdit={onCancelInlineEdit}
+              dragMention={dragMention}
             />
           )
-        }
-        return (
-          <TreeNode
-            key={row.key}
-            measureRef={virtualizer.measureElement}
-            dataIndex={virtualRow.index}
-            style={rowStyle}
-            entry={row.entry}
-            expanded={expanded}
-            onToggle={onToggle}
-            onOpenFile={onOpenFile}
-            onMention={onMention}
-            onCopyRelative={onCopyRelative}
-            onCopyAbsolute={onCopyAbsolute}
-            onCopyMention={onCopyMention}
-            mentionLabel={mentionLabel}
-            copyRelativeLabel={copyRelativeLabel}
-            copyAbsoluteLabel={copyAbsoluteLabel}
-            copyMentionLabel={copyMentionLabel}
-            onShowInFolder={onShowInFolder}
-            onOpenInEditor={onOpenInEditor}
-            onOpenWithSystemDefault={onOpenWithSystemDefault}
-            editors={editors}
-            showInFolderLabel={showInFolderLabel}
-            openWithSystemDefaultLabel={openWithSystemDefaultLabel}
-            onNewFile={onNewFile}
-            onNewFolder={onNewFolder}
-            onRename={onRename}
-            onDeleteToTrash={onDeleteToTrash}
-            newFileLabel={newFileLabel}
-            newFolderLabel={newFolderLabel}
-            renameLabel={renameLabel}
-            deleteToTrashLabel={deleteToTrashLabel}
-            inlineEdit={inlineEdit}
-            inlineNamePlaceholder={inlineNamePlaceholder}
-            onCommitInlineEdit={onCommitInlineEdit}
-            onCancelInlineEdit={onCancelInlineEdit}
-            dragMention={dragMention}
-          />
-        )
-      })}
-    </ul>
+        })}
+      </ul>
+    </div>
   )
 
   if (scrollElementRef !== undefined) return listNode
@@ -424,6 +674,12 @@ export function FileTree({
 
 function TreeNode({
   entry,
+  level,
+  setSize,
+  posInSet,
+  isActive,
+  onActivate,
+  onTreeKeyDown,
   expanded,
   onToggle,
   onOpenFile,
@@ -459,6 +715,12 @@ function TreeNode({
   style,
 }: {
   entry: TreeEntry
+  level: number
+  setSize: number
+  posInSet: number
+  isActive: boolean
+  onActivate: (path: string) => void
+  onTreeKeyDown: (event: KeyboardEvent<HTMLElement>, path: string) => void
   expanded: ReadonlySet<string>
   onToggle: (path: string) => void
   onOpenFile: (path: string) => void
@@ -493,7 +755,8 @@ function TreeNode({
   dataIndex: number
   style: CSSProperties
 }): ReactNode {
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; fromKeyboard: boolean } | null>(null)
+  const rowButtonRef = useRef<HTMLButtonElement | null>(null)
   const items: MenuEntry[] = []
   if (onNewFile !== undefined && newFileLabel !== undefined) {
     items.push({ id: 'crud.newFile', label: newFileLabel })
@@ -531,7 +794,28 @@ function TreeNode({
   const onContext = (event: MouseEvent) => {
     if (items.length === 0) return
     event.preventDefault()
-    setMenu({ x: event.clientX, y: event.clientY })
+    onActivate(entry.path)
+    setMenu({ x: event.clientX, y: event.clientY, fromKeyboard: false })
+  }
+
+  const onRowKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
+    if (
+      items.length > 0
+      && !event.nativeEvent.isComposing
+      && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      onActivate(entry.path)
+      const rect = event.currentTarget.getBoundingClientRect()
+      setMenu({
+        x: Math.round(rect.left + Math.min(rect.width / 2, 24)),
+        y: Math.round(rect.bottom),
+        fromKeyboard: true,
+      })
+      return
+    }
+    onTreeKeyDown(event, entry.path)
   }
 
   const isRenaming = inlineEdit?.kind === 'rename' && inlineEdit.targetPath === entry.path
@@ -555,12 +839,22 @@ function TreeNode({
   const isExpanded = entry.kind === 'directory' && expanded.has(entry.path)
   const row = (
     <button
+      ref={rowButtonRef}
       type="button"
+      role="treeitem"
+      tabIndex={isActive ? 0 : -1}
       className={css.row}
       draggable={entry.kind === 'file'}
       data-item-path={entry.path}
+      aria-level={level}
+      aria-setsize={setSize}
+      aria-posinset={posInSet}
+      aria-selected={isActive}
       aria-expanded={entry.kind === 'directory' ? isExpanded : undefined}
+      onFocus={() => { onActivate(entry.path) }}
+      onKeyDown={onRowKeyDown}
       onClick={() => {
+        onActivate(entry.path)
         if (entry.kind === 'file') {
           if (dragMention.isDragInProgress()) return
           onOpenFile(entry.path)
@@ -599,6 +893,7 @@ function TreeNode({
   const mention = entry.kind === 'file' && onMention !== undefined && mentionLabel !== undefined ? (
     <button
       type="button"
+      tabIndex={isActive ? 0 : -1}
       className={css.mention}
       aria-label={mentionLabel}
       onClick={(event) => {
@@ -617,6 +912,8 @@ function TreeNode({
       open
       portal
       compact
+      autoFocus={menu.fromKeyboard}
+      returnFocus={() => rowButtonRef.current}
       getAnchorRect={() => new DOMRect(menu.x, menu.y, 0, 0)}
       items={items}
       onSelect={(id) => {
@@ -661,7 +958,10 @@ function TreeNode({
         if (id !== 'absolute') return
         onCopyAbsolute?.(entry.path)
       }}
-      onClose={() => { setMenu(null) }}
+      onClose={() => {
+        setMenu(null)
+        rowButtonRef.current?.focus()
+      }}
       anchor={<span className={css.contextAnchor} />}
     />
   ) : null
@@ -669,6 +969,7 @@ function TreeNode({
   return (
     <li
       ref={measureRef}
+      role="none"
       data-index={dataIndex}
       className={css.item}
       style={style}

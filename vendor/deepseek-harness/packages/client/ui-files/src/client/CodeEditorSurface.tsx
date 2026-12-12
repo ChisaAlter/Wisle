@@ -2,6 +2,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -248,6 +249,9 @@ export function CodeEditorSurface({
   const [replaceValue, setReplaceValue] = useState('')
   const [caseSensitive, setCaseSensitive] = useState(false)
   const [activeMatchIndex, setActiveMatchIndex] = useState(0)
+  const [tabMovesFocus, setTabMovesFocus] = useState(false)
+  const [tabModeStatus, setTabModeStatus] = useState('')
+  const tabHintId = useId()
 
   const lines = useMemo(() => value.split('\n'), [value])
   const lineStartOffsets = useMemo(() => {
@@ -954,8 +958,39 @@ export function CodeEditorSurface({
     onKeyDown?.(event)
     if (event.defaultPrevented || event.nativeEvent.isComposing) return
 
+    if (
+      event.ctrlKey
+      && !event.metaKey
+      && !event.altKey
+      && !event.shiftKey
+      && event.key.toLowerCase() === 'm'
+    ) {
+      event.preventDefault()
+      const next = !tabMovesFocus
+      setTabMovesFocus(next)
+      setTabModeStatus(t(next ? 'editor.tabMovesFocusOn' : 'editor.tabMovesFocusOff'))
+      return
+    }
+
+    if (
+      !findOpen
+      && event.key === 'Escape'
+      && !event.ctrlKey
+      && !event.metaKey
+      && !event.altKey
+      && !event.shiftKey
+    ) {
+      event.preventDefault()
+      if (!tabMovesFocus) {
+        setTabMovesFocus(true)
+        setTabModeStatus(t('editor.tabMovesFocusOn'))
+      }
+      return
+    }
+
     const textarea = event.currentTarget
     if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (tabMovesFocus) return
       event.preventDefault()
       const edit = applyTabIndent(value, textarea.selectionStart, textarea.selectionEnd, event.shiftKey)
       if (!edit.changed) return
@@ -981,6 +1016,10 @@ export function CodeEditorSurface({
       }
       onChange(edit.value)
     }
+  }
+
+  const handleTextareaBlur = (): void => {
+    setTabMovesFocus(false)
   }
 
   const updateCaretLine = (textarea: HTMLTextAreaElement): void => {
@@ -1154,11 +1193,17 @@ export function CodeEditorSurface({
                 Aa
               </button>
             </Tooltip>
-            {findQuery !== '' ? (
-              <span className={css.findCount} data-file-find-count="" aria-live="polite">
-                {matches.length > 0 ? `${safeActiveMatchIndex + 1}/${matches.length}` : t('find.noResults')}
-              </span>
-            ) : null}
+            <span
+              className={css.findCount}
+              data-file-find-count=""
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {findQuery !== ''
+                ? (matches.length > 0 ? `${safeActiveMatchIndex + 1}/${matches.length}` : t('find.noResults'))
+                : ''}
+            </span>
             <div className={css.findActions}>
               <Tooltip label={t('find.previous')} side="bottom" delayMs={500} disabled={matches.length === 0}>
                 <Button
@@ -1296,6 +1341,8 @@ export function CodeEditorSurface({
             className={clsx(css.textarea, wordWrap && css.wrap)}
             value={value}
             aria-label={relativePath}
+            aria-describedby={tabHintId}
+            data-tab-moves-focus={tabMovesFocus ? 'true' : 'false'}
             spellCheck={false}
             autoCapitalize="off"
             autoComplete="off"
@@ -1306,8 +1353,21 @@ export function CodeEditorSurface({
             onKeyUp={handleTextareaCaretEvent}
             onSelect={handleTextareaSelect}
             onFocus={handleTextareaCaretEvent}
+            onBlur={handleTextareaBlur}
             onScroll={syncScroll}
           />
+          <span id={tabHintId} className={css.srOnly}>
+            {t('editor.tabEscapeHint')}
+          </span>
+          <span
+            className={css.srOnly}
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+            data-editor-tab-status=""
+          >
+            {tabModeStatus}
+          </span>
         </div>
       </div>
     </div>
