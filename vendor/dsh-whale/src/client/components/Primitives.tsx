@@ -10,6 +10,7 @@ import {
   type ButtonHTMLAttributes,
   type ComponentType,
   type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
   type ForwardRefExoticComponent,
   type HTMLAttributes,
   type InputHTMLAttributes,
@@ -536,10 +537,13 @@ export interface SplitRowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chi
   children: ReactNode;
   onPrimaryClick?: (event: ReactMouseEvent<HTMLElement>) => void;
   onPrimaryKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  onPrimaryFocus?: (event: ReactFocusEvent<HTMLButtonElement>) => void;
+  onPrimaryBlur?: (event: ReactFocusEvent<HTMLButtonElement>) => void;
   primaryRef?: Ref<HTMLButtonElement>;
   primaryClassName?: string;
   primaryAriaLabel?: string;
   primaryAriaCurrent?: ButtonHTMLAttributes<HTMLButtonElement>['aria-current'];
+  primaryAriaDescribedBy?: string;
   primaryTitle?: string;
   primaryDisabled?: boolean;
   /** Set false when rendering an inline <input> (e.g. rename) so no interactive control nests inside a <button>. */
@@ -553,10 +557,13 @@ export const SplitRow = forwardRef<HTMLDivElement, SplitRowProps>(function Split
     children,
     onPrimaryClick,
     onPrimaryKeyDown,
+    onPrimaryFocus,
+    onPrimaryBlur,
     primaryRef,
     primaryClassName,
     primaryAriaLabel,
     primaryAriaCurrent,
+    primaryAriaDescribedBy,
     primaryTitle,
     primaryDisabled = false,
     primaryInteractive = true,
@@ -591,6 +598,7 @@ export const SplitRow = forwardRef<HTMLDivElement, SplitRowProps>(function Split
           className={primaryCls}
           aria-label={primaryAriaLabel}
           aria-current={primaryAriaCurrent}
+          aria-describedby={primaryAriaDescribedBy}
           title={primaryTitle}
           disabled={primaryDisabled}
           onClick={(event) => {
@@ -598,6 +606,8 @@ export const SplitRow = forwardRef<HTMLDivElement, SplitRowProps>(function Split
             onPrimaryClick?.(event);
           }}
           onKeyDown={onPrimaryKeyDown}
+          onFocus={onPrimaryFocus}
+          onBlur={onPrimaryBlur}
         >
           {children}
         </button>
@@ -798,7 +808,7 @@ export interface ModalDialogProps {
   closeOnBackdropClick?: boolean;
   initialFocusRef?: RefObject<HTMLElement | null>;
   dialogRef?: Ref<HTMLDivElement>;
-  dialogProps?: HTMLAttributes<HTMLDivElement>;
+  dialogProps?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, string | undefined>;
   children: ReactNode | ((ids: ModalDialogRenderIds) => ReactNode);
 }
 

@@ -1561,3 +1561,264 @@ domTest('BotItemQuestionStep expands all questions vertically with 1..n keys, Re
     'clicking cancel must directly cancel item',
   );
 });
+
+domTest('BotChatsTab and BotRightPanel adopt Primitives a11y contracts (ModalDialog, SplitRow, AccessibleMenu, tooltip, ARIA, 24px targets)', async (t) => {
+  const fixtures = defaultFixtures();
+  fixtures.bots.push({
+    id: 'bot-helper',
+    name: '海豚二号',
+    purpose: '辅助测试',
+    avatar: 'mascot:W2',
+    avatarColor: '#10b981',
+    paused: false,
+    dotState: 'idle',
+    homeSessionId: 'sess-helper-home',
+    chatSessionId: 'sess-helper-home',
+  });
+  fixtures.groups = [
+    {
+      id: 'group-ocean',
+      name: '海洋协作群',
+      members: [{ botId: 'bot-whale' }, { botId: 'bot-helper' }],
+      unread: false,
+    },
+  ];
+  fixtures.chatsByBot['bot-whale'] = {
+    chats: [
+      {
+        chatId: 'chat-home',
+        sessionId: 'sess-whale-home',
+        title: '主对话',
+        origin: 'home',
+        live: 'idle',
+        updatedAt: Date.now(),
+        running: [
+          {
+            id: 'work-run-1',
+            title: '扫描仓库无障碍',
+            state: 'running',
+            startedAt: Date.now() - 5000,
+            cwd: '/repo/wisle',
+            parentSessionId: 'sess-whale-home',
+          },
+        ],
+        finished: [],
+      },
+      {
+        chatId: 'chat-side-1',
+        sessionId: 'sess-whale-side-1',
+        title: '重构支线',
+        origin: 'chat',
+        live: 'idle',
+        updatedAt: Date.now() - 1000,
+        running: [],
+        finished: [],
+      },
+    ],
+  };
+
+  const crewRows = [
+    {
+      sessionId: 'sess-crew-1',
+      title: '前端重构船员',
+      role: 'crew',
+      cwd: '/repo/wisle/client',
+    },
+  ];
+
+  const { dom, doc, root, act, h, host, flush, pressAndClick, pressKey, slotComp } = createDomHarness(t, {
+    fixtures,
+    rpcOverride: (method) => {
+      if (method === 'bots.crew.list') {
+        return crewRows;
+      }
+      if (method === 'bots.chats.search') {
+        return {
+          chats: fixtures.chatsByBot['bot-whale'].chats,
+          workers: [
+            {
+              id: 'work-run-1',
+              title: '扫描仓库无障碍',
+              state: 'running',
+              startedAt: Date.now() - 5000,
+              cwd: '/repo/wisle',
+              parentSessionId: 'sess-whale-home',
+            },
+          ],
+        };
+      }
+      return undefined;
+    },
+  });
+
+  const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+  await act(async () => {
+    root.render(
+      h('div', { id: 'a11y-test-shell' },
+        h('section', { id: 'sidebar-host' }, h(SidebarComp)),
+        h('section', { id: 'right-panel-host' }, h(RightPanelComp, { botId: 'bot-whale' })),
+      ),
+    );
+  });
+  await flush();
+
+  // Switch to Chats tab
+  const tabBtns = [...doc.querySelectorAll('#right-panel-host [role="tab"]')];
+  await pressAndClick(tabBtns[2]);
+
+  // 1. Search input ARIA label & 24x24 clear button
+  const searchInput = doc.querySelector('#right-panel-host input.dsh-bots-pinput');
+  assert.ok(searchInput, 'search input must render');
+  assert.ok((searchInput.getAttribute('aria-label') || '').trim().length > 0, 'search input must have aria-label');
+  const inputSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+  await act(async () => {
+    inputSetter.call(searchInput, '无障碍');
+    searchInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    const propsKey = Object.keys(searchInput).find((k) => k.startsWith('__reactProps$'));
+    if (propsKey && typeof searchInput[propsKey]?.onChange === 'function') {
+      searchInput[propsKey].onChange({ target: searchInput, currentTarget: searchInput });
+    }
+  });
+  await flush();
+  const clearBtn = doc.querySelector('#right-panel-host .dsh-bots-search-clear-btn');
+  assert.ok(clearBtn, 'clear search button must render when query is non-empty');
+  assert.equal(clearBtn.style.width, '24px', 'clear search button width must be at least 24px');
+  assert.equal(clearBtn.style.height, '24px', 'clear search button height must be at least 24px');
+  await pressAndClick(clearBtn);
+
+  // 2. Adopted crew toggle aria-expanded & aria-controls, and SplitRow crew row without nested buttons
+  const crewToggleBtn = doc.querySelector('#right-panel-host .dsh-bots-item-group-btn');
+  assert.ok(crewToggleBtn);
+  assert.equal(crewToggleBtn.getAttribute('aria-expanded'), 'true');
+  const crewControlsId = crewToggleBtn.getAttribute('aria-controls');
+  assert.ok(crewControlsId && doc.getElementById(crewControlsId), 'aria-controls must point to an existing container');
+
+  const crewRow = doc.querySelector('#right-panel-host [data-dsh-bots-crew-row="sess-crew-1"]');
+  assert.ok(crewRow, 'adopted crew row must render');
+  const crewPrimary = crewRow.querySelector(':scope > button.dsh-bots-split-row-primary');
+  assert.ok(crewPrimary, 'adopted crew row must use SplitRow native primary button');
+  assert.equal(crewPrimary.querySelector('button'), null, 'crew primary button must not contain nested buttons');
+
+  await pressAndClick(crewToggleBtn);
+  assert.equal(crewToggleBtn.getAttribute('aria-expanded'), 'false', 'crew toggle must update aria-expanded when collapsed');
+  await pressAndClick(crewToggleBtn);
+  assert.equal(crewToggleBtn.getAttribute('aria-expanded'), 'true', 'crew toggle must update aria-expanded when expanded');
+
+  // 3. Adopt modal uses ModalDialog: aria-labelledby, aria-describedby, initial focus, background inert/aria-hidden, Tab trap, Escape focus restore
+  const adoptTrigger = doc.querySelector('#right-panel-host [data-dsh-bots-adopt-trigger]');
+  assert.ok(adoptTrigger);
+  adoptTrigger.focus();
+  await pressAndClick(adoptTrigger);
+
+  const adoptDialog = doc.querySelector('[data-dsh-bots-adopt-modal][role="dialog"]');
+  assert.ok(adoptDialog, 'adopt modal must render with role="dialog" and data-dsh-bots-adopt-modal');
+  assert.equal(adoptDialog.getAttribute('aria-modal'), 'true');
+  const labelledBy = adoptDialog.getAttribute('aria-labelledby');
+  const describedBy = adoptDialog.getAttribute('aria-describedby');
+  assert.ok(labelledBy && doc.getElementById(labelledBy), 'adopt modal must link aria-labelledby to title');
+  assert.ok(describedBy && doc.getElementById(describedBy), 'adopt modal must link aria-describedby to description');
+
+  const sessionIdInput = adoptDialog.querySelector('input.dsh-bots-input');
+  assert.equal(doc.activeElement, sessionIdInput, 'initial focus must land on session ID input');
+  const mainEl = doc.querySelector('main');
+  assert.equal(mainEl?.getAttribute('aria-hidden'), 'true', 'background content must be aria-hidden while modal is open');
+
+  // Verify Tab wraps inside dialog
+  const dialogFocusables = [...adoptDialog.querySelectorAll('button:not([disabled]), input:not([disabled])')];
+  assert.ok(dialogFocusables.length >= 2);
+  dialogFocusables[dialogFocusables.length - 1].focus();
+  await pressKey(doc, 'Tab');
+  assert.equal(doc.activeElement, dialogFocusables[0], 'Tab from last focusable must wrap to first focusable inside modal');
+  await act(async () => {
+    doc.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+  });
+  await flush();
+  assert.equal(doc.activeElement, dialogFocusables[dialogFocusables.length - 1], 'Shift+Tab from first focusable must wrap to last focusable inside modal');
+
+  // Escape closes modal and restores focus to trigger
+  await pressKey(doc, 'Escape');
+  assert.equal(doc.querySelector('[data-dsh-bots-adopt-modal]'), null, 'Escape must close adopt modal');
+  assert.equal(doc.activeElement, adoptTrigger, 'closing adopt modal must restore focus to adopt trigger button');
+
+  // 4. Chat rows use SplitRow with >=24px expand button and no nested interactive buttons
+  const chatRow = doc.querySelector('#right-panel-host .dsh-bots-tree-row.dsh-bots-chat-row');
+  assert.ok(chatRow);
+  const chatPrimary = chatRow.querySelector(':scope > button.dsh-bots-split-row-primary');
+  assert.ok(chatPrimary, 'chat row must use SplitRow native primary button');
+  assert.equal(chatPrimary.querySelector('button'), null, 'chat primary button must not contain nested buttons');
+  const expandBtn = chatRow.querySelector(':scope > button[aria-expanded]');
+  assert.ok(expandBtn, 'chat with workers must render leading expand button');
+  assert.equal(expandBtn.style.minWidth, '24px', 'expand button minWidth must be 24px');
+  assert.equal(expandBtn.style.minHeight, '24px', 'expand button minHeight must be 24px');
+
+  // Expand workers
+  await pressAndClick(expandBtn);
+  assert.equal(expandBtn.getAttribute('aria-expanded'), 'true');
+
+  // 5. Worker row uses SplitRow, no nested stop button, tooltip on focus + Escape dismiss without moving focus, parentSessionId fallback
+  const workerRow = doc.querySelector('#right-panel-host .dsh-bots-worker-monitor-row');
+  assert.ok(workerRow, 'worker row must render after expanding');
+  const workerPrimary = workerRow.querySelector(':scope > button.dsh-bots-split-row-primary');
+  assert.ok(workerPrimary, 'worker row must use SplitRow native primary button');
+  assert.equal(workerPrimary.querySelector('button'), null, 'worker primary button must not contain nested stop button');
+  const stopBtn = workerRow.querySelector('.dsh-bots-worker-stop-btn');
+  assert.ok(stopBtn, 'running worker must render sibling stop button');
+
+  // Focus worker primary button -> tooltip appears immediately with linked id
+  await act(async () => {
+    workerPrimary.focus();
+  });
+  await flush();
+  const tooltipEl = doc.querySelector('[role="tooltip"].dsh-bots-worker-tooltip');
+  assert.ok(tooltipEl, 'focusing worker primary button must immediately show tooltip');
+  assert.ok(tooltipEl.id, 'tooltip must have a unique id');
+  assert.equal(workerPrimary.getAttribute('aria-describedby'), tooltipEl.id, 'worker primary button must reference tooltip via aria-describedby');
+
+  // Escape dismisses tooltip while keeping focus on worker primary button
+  await pressKey(doc, 'Escape');
+  assert.equal(doc.querySelector('[role="tooltip"].dsh-bots-worker-tooltip'), null, 'Escape must dismiss worker tooltip');
+  assert.equal(doc.activeElement, workerPrimary, 'dismissing tooltip with Escape must not move focus');
+
+  // Activating worker primary button without sessionId falls back to parentSessionId
+  const openCountBefore = host.calls.openSession.length;
+  await pressAndClick(workerPrimary);
+  assert.equal(host.calls.openSession.length, openCountBefore + 1, 'activating worker without sessionId must open parentSessionId');
+  assert.equal(host.calls.openSession.at(-1), 'sess-whale-home');
+
+  // 6. Row action menu uses AccessibleMenu with aria-label, arrow navigation, and Escape focus restore
+  const moreBtn = chatRow.querySelector('.dsh-bots-chat-more-btn');
+  assert.ok(moreBtn);
+  moreBtn.focus();
+  await pressAndClick(moreBtn);
+  const rowMenu = doc.querySelector('[data-dsh-bots-popover="chats-row-menu"][role="menu"]');
+  assert.ok(rowMenu, 'row action menu must render with role="menu"');
+  assert.ok((rowMenu.getAttribute('aria-label') || '').trim().length > 0, 'row action menu must have aria-label');
+  const firstMenuItem = rowMenu.querySelector('[role="menuitem"]:not([disabled])');
+  assert.equal(doc.activeElement, firstMenuItem, 'opening AccessibleMenu must focus first enabled menuitem');
+  await pressKey(doc, 'Escape');
+  assert.equal(doc.querySelector('[data-dsh-bots-popover="chats-row-menu"]'), null, 'Escape must close row action menu');
+  assert.equal(doc.activeElement, moreBtn, 'closing row action menu with Escape must restore focus to trigger');
+
+  // 7. BotRightPanel Group Members tab uses native <button class="dsh-bots-settings-row">
+  await act(async () => {
+    root.render(
+      h('div', { id: 'a11y-test-shell-group' },
+        h('section', { id: 'sidebar-host' }, h(SidebarComp)),
+        h('section', { id: 'right-panel-host' }, h(RightPanelComp)),
+      ),
+    );
+  });
+  await flush();
+  const groupCardPrimary = [...doc.querySelectorAll('#sidebar-host .dsh-bots-card > button.dsh-bots-split-row-primary')]
+    .find((btn) => (btn.textContent || '').includes('海洋协作群'));
+  assert.ok(groupCardPrimary, 'group sidebar card must render');
+  await pressAndClick(groupCardPrimary);
+  const groupTabs = [...doc.querySelectorAll('#right-panel-host [role="tab"]')];
+  assert.equal(groupTabs.length, 2, 'group right panel must render Items and Members tabs');
+  await pressAndClick(groupTabs[1]);
+
+  const memberButtons = [...doc.querySelectorAll('#right-panel-host button.dsh-bots-settings-row')];
+  assert.equal(memberButtons.length, 2, 'group members must render as native <button class="dsh-bots-settings-row">');
+  assert.equal(doc.querySelector('#right-panel-host div.dsh-bots-settings-row[role="button"]'), null, 'no div[role="button"] group member rows may remain');
+});
