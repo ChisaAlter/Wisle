@@ -17,6 +17,10 @@ on:
         description: Run Linux desktop compatibility diagnostics
         type: boolean
         default: false
+      include_windows_test_signing:
+        description: Also submit the Windows installer to SignPath test-signing (uploads a separate Wisle-windows-x64-test-signed artifact)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -248,59 +252,23 @@ jobs:
             const file = "Wisle-Setup-" + version + ".exe";
             const hash = createHash("sha256");
             for await (const chunk of createReadStream("dist/" + file)) hash.update(chunk);
-            writeFileSync("dist/windows-build-checksum.json", JSON.stringify({ file, sha256: hash.digest("hex") }, null, 2) + "\n");
+            writeFileSync("dist/windows-build-checksum.json", JSON.stringify({ file, sha256: hash.digest("hex"), signingPolicy: "unsigned" }, null, 2) + "\n");
           '
       - name: Start the packaged application
         if: needs.scope.outputs.packaging == 'true'
         env:
           DSH_SMOKE_TIMEOUT_MS: '600000'
         run: npm run smoke:packaged
-      - name: Upload unsigned Windows installer
-        id: upload-unsigned-artifact
+      - name: Upload Windows installer
+        id: upload-windows-artifact
         if: needs.scope.outputs.packaging == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: Wisle-windows-x64-unsigned
-          path: |
-            dist/Wisle-Setup-*.exe
-            dist/Wisle-Setup-*.exe.blockmap
-            dist/latest.yml
-          if-no-files-found: error
-          retention-days: 30
-      - name: Submit signing request (test-signing)
-        if: github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
-        with:
-          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
-          organization-id: '25db986f-78fc-420a-84e1-a0774191d7a7'
-          project-slug: 'Wisle'
-          signing-policy-slug: 'test-signing'
-          artifact-configuration-slug: 'windows-installer'
-          github-artifact-id: '${{ steps.upload-unsigned-artifact.outputs.artifact-id }}'
-          wait-for-completion: true
-          output-artifact-directory: 'signed'
-      - name: Refresh signed release metadata
-        if: github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'
-        shell: pwsh
-        run: |
-          $exe = (Get-ChildItem -Path signed -Filter 'Wisle-Setup-*.exe' -Recurse | Select-Object -First 1).FullName
-          if (-not $exe) { throw 'Signed installer not found under signed/' }
-          $dir = Split-Path $exe -Parent
-          $base = [System.IO.Path]::GetFileNameWithoutExtension($exe)
-          node scripts/refresh-signed-release-meta.mjs $exe "$dir/$base.exe.blockmap" "$dir/latest.yml" dist/windows-build-checksum.json
-          New-Item -ItemType Directory -Force -Path signed-flat | Out-Null
-          Copy-Item $exe signed-flat/
-          Copy-Item "$dir/$base.exe.blockmap" signed-flat/
-          Copy-Item "$dir/latest.yml" signed-flat/
-      - name: Upload signed Windows installer
-        if: github.event_name != 'pull_request' && needs.scope.outputs.packaging == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: Wisle-windows-x64
           path: |
-            signed-flat/Wisle-Setup-*.exe
-            signed-flat/Wisle-Setup-*.exe.blockmap
-            signed-flat/latest.yml
+            dist/Wisle-Setup-*.exe
+            dist/Wisle-Setup-*.exe.blockmap
+            dist/latest.yml
           if-no-files-found: error
           retention-days: 30
       - name: Upload Windows installer checksum
@@ -309,6 +277,54 @@ jobs:
         with:
           name: Wisle-windows-x64-checksum
           path: dist/windows-build-checksum.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Configure Windows test signing
+        id: win_sign
+        if: github.event_name == 'workflow_dispatch' && inputs.include_windows_test_signing && github.ref == 'refs/heads/main' && needs.scope.outputs.packaging == 'true'
+        shell: pwsh
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN)) {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "enabled=false"
+          } else {
+            Add-Content -Path $env:GITHUB_OUTPUT -Value "enabled=true"
+          }
+      - name: Submit signing request (test-signing)
+        if: steps.win_sign.outputs.enabled == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b
+        with:
+          api-token: '${{ secrets.SIGNPATH_API_TOKEN }}'
+          organization-id: '25db986f-78fc-420a-84e1-a0774191d7a7'
+          project-slug: 'Wisle'
+          signing-policy-slug: 'test-signing'
+          artifact-configuration-slug: 'windows-installer'
+          github-artifact-id: '${{ steps.upload-windows-artifact.outputs.artifact-id }}'
+          wait-for-completion: true
+          output-artifact-directory: 'signed-test'
+      - name: Refresh test-signed release metadata
+        if: steps.win_sign.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem -Path signed-test -Filter 'Wisle-Setup-*.exe' -Recurse | Select-Object -First 1).FullName
+          if (-not $exe) { throw 'Test-signed installer not found under signed-test/' }
+          $dir = Split-Path $exe -Parent
+          $base = [System.IO.Path]::GetFileNameWithoutExtension($exe)
+          New-Item -ItemType Directory -Force -Path signed-test-flat | Out-Null
+          Copy-Item $exe signed-test-flat/
+          Copy-Item "$dir/$base.exe.blockmap" signed-test-flat/
+          Copy-Item "$dir/latest.yml" signed-test-flat/
+          node scripts/refresh-signed-release-meta.mjs "signed-test-flat/$base.exe" "signed-test-flat/$base.exe.blockmap" "signed-test-flat/latest.yml"
+      - name: Upload test-signed Windows installer
+        if: steps.win_sign.outputs.enabled == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Wisle-windows-x64-test-signed
+          path: |
+            signed-test-flat/Wisle-Setup-*.exe
+            signed-test-flat/Wisle-Setup-*.exe.blockmap
+            signed-test-flat/latest.yml
           if-no-files-found: error
           retention-days: 30
   windows-harness:
