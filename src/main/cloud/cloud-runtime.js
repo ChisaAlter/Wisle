@@ -11,6 +11,8 @@ const { createPhase2CloudOps } = require('./cloud-phase2-ops');
 const { getRegisteredControlOrigins } = require('./control-origin-guard');
 const { createCloudDeviceOps, createCloudSyncCoordinator } = require('./cloud-sync-coordinator');
 const { createWorkspaceMoveCoordinator } = require('./workspace-move-coordinator');
+const { createSpaceDriveSyncClient } = require('./space-drive-sync');
+const { createCloudWorkerMeteringController } = require('./cloud-worker-metering');
 const {
   resolveConfiguredOfficialOrigin, loadServerPreference, saveServerPreference, formatCloudRuntimeState,
   normalizeSpaceSummary, mergeUpdatedSpace, resolveSignInProfile, pickInitialSpaceId, computeNextUserProfile,
@@ -668,15 +670,25 @@ function createCloudRuntime(options) {
   const workspaceMoveCoordinator = createWorkspaceMoveCoordinator({
     stagingRoot: userDataDir,
     authEpochFence,
+    fetchImpl,
+    blockedControlOrigins: resolveBlockedControlOrigins,
+    lookupHost: options.lookupHost,
+    getActiveSpaceId: () => activeSpaceId,
     getAuthState: () => ({
-      authEpoch: sessionEpoch,
-      signedIn: Boolean(activeSession),
-      accountId: activeSession?.userId || null,
-      serverOrigin: activeSession?.serverOrigin || null,
+      authEpoch: sessionEpoch, signedIn: Boolean(activeSession), accountId: activeSession?.userId || null,
+      serverOrigin: activeSession?.serverOrigin || null, accessToken: activeSession?.accessToken || null,
     }),
     workspaceAuthority: authority(),
     dshHome: typeof options.dshHome === 'string' && options.dshHome.trim() ? options.dshHome.trim() : (tryGetDesktopDshHome() || undefined),
     now,
+  });
+  const readDriveSession = () => (activeSession ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, activeSpaceId } : null);
+  const spaceDriveSync = createSpaceDriveSyncClient({
+    fetchImpl, withFreshAuth: refreshManager.withFreshAuth, blockedControlOrigins: resolveBlockedControlOrigins, lookupHost: options.lookupHost, getSession: readDriveSession,
+  });
+  const workerMetering = createCloudWorkerMeteringController({
+    handleCloudBilling: phase2Ops.handleCloudBilling, getAuthoritativeReservation: phase2Ops.getDispatchReservation,
+    fetchImpl, getSession: readDriveSession, blockedControlOrigins: resolveBlockedControlOrigins, lookupHost: options.lookupHost, now,
   });
 
   const getDesktopCloudStatus = () => formatDesktopCloudStatus(getState());
@@ -724,7 +736,7 @@ function createCloudRuntime(options) {
     },
     handoffToLocal: (/** @type {Record<string, any>} */ payload) => performHandoffToLocal(buildHandoffContext(), payload),
     handoffToCloud: (/** @type {Record<string, any>} */ payload) => performHandoffToCloud(buildHandoffContext(), payload),
-    moveWorkspace: workspaceMoveCoordinator.moveWorkspace, authEpochFence,
+    moveWorkspace: workspaceMoveCoordinator.moveWorkspace, spaceDriveSync, workerMetering, authEpochFence,
     getBlockedControlOrigins: resolveBlockedControlOrigins,
     onStateChanged, activeShellWork, setAdmissionPaused: dispatcher.setAdmissionPaused,
     deepLinkCoordinator, credentialBroker, cloudProxy, tunnelPool, tunnelClient: tunnelPool, deviceStore, deviceTrust, sessionStore,

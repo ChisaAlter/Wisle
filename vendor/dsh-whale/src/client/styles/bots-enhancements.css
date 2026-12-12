@@ -1201,3 +1201,95 @@
   resize: none;
   overflow-y: auto;
 }
+
+/* ---- Wave 5: Non-Git writableDirs, Work Review Diff/Merge/Discard & Parked Badge ---- */
+.dsh-bots-writable-dir-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dsh-bots-writable-dir-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-sm);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.dsh-bots-writable-dir-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dsh-bots-writable-dir-err {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--dsw-radius-sm);
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, transparent);
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 17px;
+  word-break: break-word;
+}
+
+.dsh-bots-badge-parked {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);
+  color: var(--dsw-alias-state-warn-primary);
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 38%, transparent);
+  font-weight: 600;
+}
+
+.dsh-bots-parked-reason {
+  max-width: 200px;
+  font-size: 11px;
+}
+
+.dsh-bots-work-review {
+  gap: 8px;
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, var(--dsw-alias-border-l2));
+}
+
+.dsh-bots-work-review-compact {
+  padding: 8px 10px;
+}
+
+.dsh-bots-work-review-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.dsh-bots-work-diff-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-bots-work-diff-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.dsh-bots-work-diff-pre {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre;
+  font-size: 11.5px;
+  line-height: 17px;
+}

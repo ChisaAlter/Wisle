@@ -3873,3 +3873,332 @@ domTest('shared accessible primitives: SplitRow, manual sort reorder, Accessible
   assert.equal(doc.activeElement, tabs[3], 'ArrowLeft must move focus to wrapped last tab');
 });
 
+domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,discard} review actions, and parked badge', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+    url: 'http://localhost:3123/',
+    pretendToBeVisual: true,
+  });
+
+  const eventSources = [];
+  const rpcCalls = [];
+  const FakeEventSource = createFakeEventSourceClass(eventSources);
+  const fixtures = defaultBotFixtures();
+  fixtures.bots[0].writableDirs = ['C:/Data/Reports'];
+
+  let reviewItems = [
+    {
+      uid: 'item-review-1',
+      number: 11,
+      title: '完成安全合入改动',
+      status: 'review',
+      dispatchId: 'disp-review-1',
+      repoPath: 'C:/Repo/App',
+      worktreePath: 'C:/Repo/.worktrees/w1',
+      branchName: 'bot/fix-cas',
+      targetRef: 'main',
+      activeReview: {
+        reviewUid: 'rev-1',
+        phase: 'pending',
+        candidateOid: '1111111111111111111111111111111111111111',
+        candidateDigest: 'git-tree:2222222222222222222222222222222222222222',
+        expectedOid: '3333333333333333333333333333333333333333',
+        targetKey: 'C:/Repo/App::main',
+      },
+      updatedAt: Date.now(),
+    },
+    {
+      uid: 'item-review-2',
+      number: 12,
+      title: '待放弃实验分支',
+      status: 'review',
+      dispatchId: 'disp-review-2',
+      repoPath: 'C:/Repo/App',
+      worktreePath: 'C:/Repo/.worktrees/w2',
+      branchName: 'bot/exp-discard',
+      updatedAt: Date.now(),
+    },
+    {
+      uid: 'item-parked-1',
+      number: 13,
+      title: '跨机任务等待节点恢复',
+      status: 'parked',
+      parkedReason: 'node_offline',
+      parkedDeadline: Date.now() + 3600_000,
+      updatedAt: Date.now(),
+    },
+  ];
+
+  const fetchImpl = async (url, init = {}) => {
+    if (!String(url).endsWith('/dsh-bots/rpc')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }), text: async () => '<svg></svg>' };
+    }
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    rpcCalls.push(body);
+    const { method, params = {} } = body;
+
+    if (method === 'bots.list') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: fixtures }) };
+    }
+    if (method === 'bots.update') {
+      const nextDirs = params.patch?.writableDirs ?? params.writableDirs;
+      if (Array.isArray(nextDirs) && nextDirs.some((d) => /git-repo/i.test(d))) {
+        return {
+          ok: false,
+          status: 400,
+          statusText: 'Bad Request',
+          json: async () => ({
+            ok: false,
+            error: {
+              code: 'writable_dir_inside_git_repo',
+              message: 'Directory is inside a Git repository and rejected by write fence',
+            },
+          }),
+        };
+      }
+      const target = fixtures.bots.find((b) => b.id === (params.botId ?? params.id));
+      if (target && Array.isArray(nextDirs)) {
+        target.writableDirs = [...nextDirs];
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: { bot: target } }) };
+    }
+    if (method === 'bots.items.owner.list') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: { items: reviewItems } }) };
+    }
+    if (method === 'bots.work.diff') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          ok: true,
+          result: {
+            ok: true,
+            diff: 'diff --git a/src/a.js b/src/a.js\n+export const safe = true;',
+            files: [{ path: 'src/a.js', status: 'M', additions: 1, deletions: 0 }],
+            candidateOid: '1111111111111111111111111111111111111111',
+            treeOid: '2222222222222222222222222222222222222222',
+            targetOid: '3333333333333333333333333333333333333333',
+            mergePreview: { clean: true, summary: 'Fast-forward clean' },
+          },
+        }),
+      };
+    }
+    if (method === 'bots.work.merge') {
+      reviewItems = reviewItems.map((it) => (it.uid === params.itemUid ? { ...it, status: 'done' } : it));
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: { ok: true, merged: true } }) };
+    }
+    if (method === 'bots.work.discard') {
+      reviewItems = reviewItems.map((it) => (it.uid === params.itemUid ? { ...it, status: 'canceled' } : it));
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: { ok: true, discarded: true } }) };
+    }
+    if (method === 'bots.projects.list') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: { projects: [] } }) };
+    }
+    if (method === 'bots.budget.usage') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: { costUsd: 0 } }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, result: { items: [], automations: [], requests: [], suggestions: [] } }),
+    };
+  };
+
+  const pickedPaths = ['C:/Data/PickedNotes'];
+  dom.window.shell = {
+    pickWorkspaceDirectory: async () => pickedPaths.shift() ?? null,
+  };
+
+  const globalValues = {
+    window: dom.window,
+    document: dom.window.document,
+    navigator: dom.window.navigator,
+    localStorage: dom.window.localStorage,
+    EventSource: FakeEventSource,
+    fetch: fetchImpl,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  };
+  const savedGlobals = Object.fromEntries(
+    Object.keys(globalValues).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]),
+  );
+  for (const [k, v] of Object.entries(globalValues)) {
+    Object.defineProperty(globalThis, k, { configurable: true, writable: true, value: v });
+  }
+
+  let spec = null;
+  dom.window.__ModuleLoader__ = { load: (entry) => { spec = entry; } };
+  dom.window.EventSource = FakeEventSource;
+  dom.window.fetch = fetchImpl;
+
+  vm.runInNewContext(
+    fs.readFileSync(CLIENT_FILE, 'utf8'),
+    {
+      window: dom.window,
+      document: dom.window.document,
+      navigator: dom.window.navigator,
+      localStorage: dom.window.localStorage,
+      EventSource: FakeEventSource,
+      fetch: fetchImpl,
+      setTimeout: dom.window.setTimeout.bind(dom.window),
+      clearTimeout: dom.window.clearTimeout.bind(dom.window),
+      setInterval: dom.window.setInterval.bind(dom.window),
+      clearInterval: dom.window.clearInterval.bind(dom.window),
+      AbortController,
+      URL,
+      URLSearchParams,
+      CustomEvent: dom.window.CustomEvent,
+      console,
+    },
+    { filename: CLIENT_FILE },
+  );
+
+  const pluginExports = spec.factory((id) => {
+    if (id === 'react') return React;
+    if (id === 'react/jsx-runtime') return ReactJsxRuntime;
+    if (id === 'react-dom') return ReactDOM;
+    if (id === 'react-dom/client') return { createRoot };
+    return {};
+  });
+
+  const disposers = [];
+  const host = makeHarnessCtx({ disposers });
+  pluginExports.apply(host.ctx);
+
+  const slotComp = (pred) => host.registrations.find((r) => pred(r.decl))?.component;
+  const SettingsPageComp = slotComp((d) => d.name === 'main' && d.key === 'dsh-bots:settings');
+  const RightPanelComp = slotComp((d) => d.name === 'sidebar.right.pane.tab');
+
+  const root = createRoot(dom.window.document.querySelector('main'));
+  t.after(async () => {
+    await act(async () => root.unmount());
+    for (const d of disposers.splice(0).reverse()) d?.();
+    for (const es of eventSources) if (!es.closed) es.close();
+    dom.window.close();
+    for (const [k, desc] of Object.entries(savedGlobals)) {
+      if (desc) Object.defineProperty(globalThis, k, desc);
+      else delete globalThis[k];
+    }
+  });
+
+  const flush = async () => {
+    for (let i = 0; i < 6; i += 1) {
+      await act(async () => { await new Promise((r) => setImmediate(r)); });
+    }
+  };
+  const setInputVal = async (input, val) => {
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set;
+      setter.call(input, val);
+      input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      const propsKey = Object.keys(input).find((k) => k.startsWith('__reactProps$'));
+      if (propsKey && typeof input[propsKey]?.onChange === 'function') {
+        input[propsKey].onChange({ target: input, currentTarget: input });
+      }
+    });
+    await flush();
+  };
+
+  // 1. Bot Settings -> Computer subpage -> BotWritableDirsSection.
+  await act(async () => {
+    root.render(h('div', null, h(SettingsPageComp, {}), h(RightPanelComp, { sessionId: 'sess-whale-home' })));
+  });
+  await flush();
+
+  const doc = dom.window.document;
+  const computerRow = doc.querySelector('[data-settings-subpage-row="computer"]');
+  assert.ok(computerRow, 'BotSettingsView must list computer subpage');
+  await act(async () => { computerRow.click(); });
+  await flush();
+
+  const wdSection = doc.querySelector('[data-dsh-bots-writable-dirs="bot-whale"]');
+  assert.ok(wdSection, 'BotComputerSubpage must mount BotWritableDirsSection');
+  assert.ok(
+    wdSection.querySelector('[data-dsh-bots-writable-dir-item="C:/Data/Reports"]'),
+    'existing writableDirs must render',
+  );
+
+  // Add a valid non-Git directory via input + Add button.
+  const wdInput = wdSection.querySelector('[data-dsh-bots-writable-dirs-input]');
+  const wdAddBtn = wdSection.querySelector('[data-dsh-bots-writable-dirs-add]');
+  await setInputVal(wdInput, 'C:/Data/Docs');
+  await act(async () => { wdAddBtn.click(); });
+  await flush();
+  assert.ok(
+    rpcCalls.some((c) => c.method === 'bots.update' && c.params?.patch?.writableDirs?.includes('C:/Data/Docs')),
+    'adding writableDir must invoke bots.update with patch.writableDirs',
+  );
+  assert.ok(wdSection.querySelector('[data-dsh-bots-writable-dir-item="C:/Data/Docs"]'));
+
+  // Browse button picks a folder via window.shell.pickWorkspaceDirectory.
+  const wdBrowseBtn = wdSection.querySelector('[data-dsh-bots-writable-dirs-browse]');
+  assert.ok(wdBrowseBtn, 'Browse button must render when shell.pickWorkspaceDirectory exists');
+  await act(async () => { wdBrowseBtn.click(); });
+  await flush();
+  assert.ok(wdSection.querySelector('[data-dsh-bots-writable-dir-item="C:/Data/PickedNotes"]'));
+
+  // Adding a Git repository path surfaces backend write-fence rejection reason inline.
+  await setInputVal(wdInput, 'C:/Code/git-repo');
+  await act(async () => { wdAddBtn.click(); });
+  await flush();
+  const wdErr = wdSection.querySelector('[data-dsh-bots-writable-dirs-error]');
+  assert.ok(wdErr, 'backend rejection must display inline error alert');
+  assert.match(wdErr.textContent || '', /Git repository.*write fence/i);
+  assert.equal(wdSection.querySelector('[data-dsh-bots-writable-dir-item="C:/Code/git-repo"]'), null);
+
+  // Removing a directory calls bots.update without that path.
+  const wdRemoveBtn = wdSection.querySelector('[data-dsh-bots-writable-dir-remove="C:/Data/Docs"]');
+  assert.ok(wdRemoveBtn);
+  await act(async () => { wdRemoveBtn.click(); });
+  await flush();
+  assert.equal(wdSection.querySelector('[data-dsh-bots-writable-dir-item="C:/Data/Docs"]'), null);
+
+  // 2. Work Item review Diff / Merge / Discard actions & [已泊车] parked badge.
+  const parkedBadge = doc.querySelector('[data-dsh-bots-parked-badge]');
+  assert.ok(parkedBadge, 'parked item must render [已泊车] badge');
+  assert.match(parkedBadge.textContent || '', /\[已泊车\]/);
+  const parkedReason = doc.querySelector('[data-dsh-bots-parked-reason]');
+  assert.ok(parkedReason, 'parked item must render parkedReason hint');
+  assert.match(parkedReason.textContent || '', /node_offline/);
+
+  const reviewCard1 = doc.querySelector('[data-dsh-bots-work-review="item-review-1"]');
+  assert.ok(reviewCard1, 'status=review item must render BotWorkReviewPanel');
+  const diffBtn = reviewCard1.querySelector('[data-dsh-bots-review-action="diff"]');
+  const mergeBtn = reviewCard1.querySelector('[data-dsh-bots-review-action="merge"]');
+  const discardBtn1 = reviewCard1.querySelector('[data-dsh-bots-review-action="discard"]');
+  assert.ok(diffBtn && mergeBtn && discardBtn1, 'review panel must render Diff, Merge, and Discard buttons');
+
+  // Click View Diff -> bots.work.diff -> renders frozen summary & diff content.
+  await act(async () => { diffBtn.click(); });
+  await flush();
+  const diffCall = rpcCalls.find((c) => c.method === 'bots.work.diff' && c.params?.itemUid === 'item-review-1');
+  assert.ok(diffCall, 'clicking View Diff must invoke bots.work.diff');
+  assert.equal(diffCall.params.dispatchId, 'disp-review-1');
+  const diffBox = doc.querySelector('[data-dsh-bots-work-diff="item-review-1"]');
+  assert.ok(diffBox, 'diff preview box must render after bots.work.diff');
+  assert.match(diffBox.textContent || '', /11111111/);
+  assert.match(diffBox.textContent || '', /22222222/);
+  assert.match(diffBox.textContent || '', /export const safe = true;/);
+
+  // Click Approve & Merge -> bots.work.merge with CAS refs -> reloads list.
+  await act(async () => { mergeBtn.click(); });
+  await flush();
+  const mergeCall = rpcCalls.find((c) => c.method === 'bots.work.merge' && c.params?.itemUid === 'item-review-1');
+  assert.ok(mergeCall, 'clicking Approve & Merge must invoke bots.work.merge');
+  assert.equal(mergeCall.params.sourceRef, '1111111111111111111111111111111111111111');
+  assert.equal(mergeCall.params.expectedSourceTreeOid, '2222222222222222222222222222222222222222');
+  assert.equal(mergeCall.params.expectedTargetOid, '3333333333333333333333333333333333333333');
+  assert.equal(doc.querySelector('[data-dsh-bots-work-review="item-review-1"]'), null, 'merged item leaves review state after reload');
+
+  // Click Discard Changes on second review item -> bots.work.discard -> reloads list.
+  const reviewCard2 = doc.querySelector('[data-dsh-bots-work-review="item-review-2"]');
+  assert.ok(reviewCard2);
+  const discardBtn2 = reviewCard2.querySelector('[data-dsh-bots-review-action="discard"]');
+  await act(async () => { discardBtn2.click(); });
+  await flush();
+  const discardCall = rpcCalls.find((c) => c.method === 'bots.work.discard' && c.params?.itemUid === 'item-review-2');
+  assert.ok(discardCall, 'clicking Discard Changes must invoke bots.work.discard');
+  assert.equal(discardCall.params.dispatchId, 'disp-review-2');
+  assert.equal(discardCall.params.branchName, 'bot/exp-discard');
+  assert.equal(doc.querySelector('[data-dsh-bots-work-review="item-review-2"]'), null, 'discarded item leaves review state after reload');
+});
+
+

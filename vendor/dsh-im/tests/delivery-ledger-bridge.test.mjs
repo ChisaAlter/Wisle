@@ -269,3 +269,97 @@ test('standalone local ledger blocks blind resend on non-idempotent transport er
   assert.equal(dedup.suppressedReason, 'already_sent');
   assert.equal(idempCalls, 2);
 });
+
+test('cross-process auto delivery ledger uses DSH_DESKTOP_INSTALL_URL + internalSecret(DSH_CAPTAIN_CLOUD_CONTROL_TOKEN) and falls back locally without bridge', async (t) => {
+  const {
+    startDesktopInstallControl,
+    stopDesktopInstallControl,
+    mintCaptainCloudControlToken,
+  } = require('../../../src/main/desktop-install-control.js');
+  const { createDecisionLedgerService } = require('../../../src/main/approval-monitor/decision-ledger-service.js');
+  const { INTERNAL_SECRETS_KEY, storeInternalSecrets } = require('../../../src/shared/secret.js');
+
+  const prevStore = Reflect.get(globalThis, INTERNAL_SECRETS_KEY);
+  const prevUrl = process.env.DSH_DESKTOP_INSTALL_URL;
+  const service = createDecisionLedgerService();
+  const control = startDesktopInstallControl({
+    desktop: { decisionLedger: (payload) => service.handleAction(payload) },
+  });
+  t.after(() => {
+    stopDesktopInstallControl();
+    service.close();
+    if (prevUrl === undefined) delete process.env.DSH_DESKTOP_INSTALL_URL;
+    else process.env.DSH_DESKTOP_INSTALL_URL = prevUrl;
+    if (prevStore === undefined) Reflect.deleteProperty(globalThis, INTERNAL_SECRETS_KEY);
+    else Reflect.set(globalThis, INTERNAL_SECRETS_KEY, prevStore);
+  });
+
+  const { url } = await control.ready;
+  const captainToken = mintCaptainCloudControlToken('dsh-whale-host');
+  process.env.DSH_DESKTOP_INSTALL_URL = url;
+  storeInternalSecrets([['DSH_CAPTAIN_CLOUD_CONTROL_TOKEN', captainToken]]);
+
+  service.coordinator.register({
+    decisionId: 'dec-xproc-1',
+    kind: 'needs_you',
+    objectId: 'dec-xproc-1',
+    sessionId: 'sess-xproc',
+    summary: 'Cross-process delivery test',
+  });
+
+  // Default createBotOutboundBridge (no explicit deliveryLedger) automatically bridges to main process
+  const bridge = createBotOutboundBridge(null, { logger: { warn: () => {} } });
+  let sendCount = 0;
+  bridge.registerSender('feishu', async () => {
+    sendCount += 1;
+    return { message_id: `om_xproc_${sendCount}` };
+  });
+
+  const sent = await bridge.sendNeedsYouCard({
+    botId: 'bot-xproc',
+    item: { uid: 'dec-xproc-1', title: 'Approve', revision: 1 },
+    channel: 'feishu',
+    targetId: 'oc_xproc',
+    targetUserId: 'u-owner',
+    decisionId: 'dec-xproc-1',
+    revision: 1,
+  });
+  assert.equal(sent.ok, true);
+  assert.equal(sent.deliveryStatus, 'sent');
+  assert.equal(sent.messageId, 'om_xproc_1');
+  assert.equal(sendCount, 1);
+
+  // Main-process SQLite ledger recorded the cross-process send!
+  const persisted = service.ledger.listClaims({ decisionId: 'dec-xproc-1' });
+  assert.equal(persisted.length, 1);
+  assert.equal(persisted[0].status, 'sent');
+  assert.equal(persisted[0].messageId, 'om_xproc_1');
+
+  // Second send is suppressed by main-process SQLite ledger
+  const suppressed = await bridge.sendNeedsYouCard({
+    botId: 'bot-xproc',
+    item: { uid: 'dec-xproc-1', title: 'Approve', revision: 1 },
+    channel: 'feishu',
+    targetId: 'oc_xproc',
+    targetUserId: 'u-owner',
+    decisionId: 'dec-xproc-1',
+    revision: 1,
+  });
+  assert.equal(suppressed.suppressed, true);
+  assert.equal(suppressed.suppressedReason, 'already_sent');
+  assert.equal(sendCount, 1);
+
+  // Without control bridge env/secret, auto ledger seamlessly falls back to local in-memory ledger
+  delete process.env.DSH_DESKTOP_INSTALL_URL;
+  storeInternalSecrets([]);
+  const localSend = await bridge.deliverReply({
+    channel: 'feishu',
+    targetId: 'oc_xproc',
+    text: 'Standalone fallback',
+    decisionId: 'dec-local-fallback',
+    revision: 1,
+  });
+  assert.equal(localSend.ok, true);
+  assert.equal(localSend.deliveryStatus, 'sent');
+  assert.equal(sendCount, 2);
+});

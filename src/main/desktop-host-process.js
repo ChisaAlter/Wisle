@@ -10,7 +10,7 @@ const { spawn: defaultSpawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { killProcessTree: defaultKillProcessTree, spawnTreeOptions } = require('../shared/process-tree');
-const { stripSensitiveEnvKeys, sanitizeInternalSecrets } = require('../shared/secret');
+const { INTERNAL_SECRET_KEYS, stripSensitiveEnvKeys, sanitizeInternalSecrets } = require('../shared/secret');
 const { parseOwnedHostUrl } = require('../shared/host-url');
 const {
   resolveDshInstallAnchor,
@@ -24,6 +24,10 @@ const DEFAULT_SHUTDOWN_TIMEOUT_MS = 10_000;
 const POST_SHUTDOWN_EXIT_GRACE_MS = 2_000;
 const MAX_OUTPUT_LINES = 80;
 const BASE64URL_SECRET_RE = /^[A-Za-z0-9_-]{43}$/u;
+const DESKTOP_HOST_INTERNAL_SECRET_KEYS = Object.freeze([
+  ...INTERNAL_SECRET_KEYS,
+  'DSH_CAPTAIN_CLOUD_CONTROL_TOKEN',
+]);
 
 /** Error raised when the Host child reports a structured fatal startup failure over IPC. */
 class DesktopHostFatalError extends Error {
@@ -333,7 +337,7 @@ class DesktopHostProcess {
       ...(this.options.dshHome ? { dshHome: this.options.dshHome } : {}),
       ...(this.options.pnpmEntry ? { pnpmEntry: this.options.pnpmEntry } : {}),
       nodeBinDir,
-      internalSecrets: sanitizeInternalSecrets(this.options.internalSecrets),
+      internalSecrets: sanitizeInternalSecrets(this.options.internalSecrets, DESKTOP_HOST_INTERNAL_SECRET_KEYS),
       env: sanitizeChildEnv(this.options.env),
     });
   }

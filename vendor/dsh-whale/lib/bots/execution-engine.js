@@ -31,6 +31,7 @@ import {
 } from './execution-spec.js';
 import { appendDecisionTsv, botMetaDir, botsRootDir, resolveWorktreePath } from './fs-home.js';
 import { BOT_OWNER_WORK } from './session-runtime.js';
+import { ingestExecutionBrief } from './runtime-live-wiring.js';
 import { ACTIVE_EXECUTION_STATES } from './work-store-executions.js';
 import {
   createWorktreeRunner,
@@ -268,6 +269,7 @@ export function createExecutionEngine(deps) {
     });
     runtime.eventBus?.emit?.({ botIds: [bot.id], kinds: ['workers', 'items', 'chats'] });
     if (settled.settled) {
+      ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 4, state: 'final', outcome: passed ? 'succeeded' : terminalState, disposition: passed ? 'completed' : 'needs_you', summary: itemOutcome.comment, artifacts: worktree?.worktreePath ? [worktree.worktreePath] : undefined });
       void drainWakeOutbox().catch((err) => onError?.('execution_engine:wake', err, { dispatchId: spec.dispatchId }));
     }
     return { ...settled, receipt, treeDigest, decisionEntry: itemOutcome.decisionEntry, itemUid: itemOutcome.itemUid };
@@ -293,9 +295,11 @@ export function createExecutionEngine(deps) {
         workerPrompt: formatWorkerPrompt(spec, prepared.cwd), effectiveCwd: prepared.cwd,
         dispatchId: spec.dispatchId, sessionId: launched.workerSessionId,
       });
+      if (turn?.needsYou) ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 3, state: 'needs_you', decisionId: turn.decisionId || `worker:${spec.dispatchId}:${attemptEpoch}`, summary: String(turn.needsYouSummary || turn.error || turn.reply || 'Worker requires owner decision.') });
       let verify = null;
       if (turn?.ok !== false && spec.verifyCmd) {
         runtime.workStore.transitionExecutionState({ dispatchId: spec.dispatchId, attemptEpoch, expectedState: 'running', nextState: 'verifying' });
+        ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 2, state: 'working', summary: `Verifying worker ${spec.dispatchId} (${spec.verifyCmd})` });
         verify = await worktreeRunner.verifyWorkerResult(spec.verifyCmd, { cwd: prepared.cwd });
       }
       const evalRes = evaluateTurnOutcome(turn, verify);
@@ -347,6 +351,7 @@ export function createExecutionEngine(deps) {
           runtime.workStore.transitionExecutionState({
             dispatchId: spec.dispatchId, attemptEpoch, expectedState: 'running', nextState: 'verifying',
           });
+          ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 2, state: 'working', summary: `Verifying remote worker ${spec.dispatchId}` });
         },
       });
       if (remoteRes.parked) {
@@ -356,6 +361,7 @@ export function createExecutionEngine(deps) {
           checkpoint: remoteRes.checkpoint ?? null, parkedReason: remoteRes.parkedReason || 'node_offline',
           deadlineMs: spec.parkDeadlineMs,
         });
+        ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 3, state: 'needs_you', decisionId: `parked:${spec.dispatchId}:${attemptEpoch}`, disposition: 'parked', summary: `Remote execution ${spec.dispatchId} parked (${remoteRes.parkedReason || 'node_offline'})` });
         return {
           ok: true, parked: true, state: 'parked', exitCode: null,
           parkedReason: remoteRes.parkedReason || 'node_offline', deadline: parked.deadline,
@@ -510,6 +516,7 @@ export function createExecutionEngine(deps) {
       patch: { workerSessionId: remoteSessionId, cwd: safeCwd, isolatedWorktree: spec.useWorktree },
     });
     safeLinkStartedWorker(spec, bot);
+    ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 1, state: 'working', summary: `Remote worker ${spec.dispatchId} running on ${spec.machineKind}` });
     runtime.eventBus?.emit?.({ botIds: [bot.id], kinds: ['workers', 'items', 'chats'] });
     const prepared = { cwd: safeCwd, isolatedWorktree: spec.useWorktree, branchName: spec.branchName ?? null };
     const launched = {
@@ -585,6 +592,7 @@ export function createExecutionEngine(deps) {
       },
     });
     safeLinkStartedWorker(spec, bot);
+    ingestExecutionBrief(runtime, { bot, spec, executionId, attemptEpoch, seq: 1, state: 'working', summary: `Worker ${spec.dispatchId} running in ${prepared.cwd}` });
     runtime.eventBus?.emit?.({ botIds: [bot.id], kinds: ['workers', 'items', 'chats'] });
 
     const lifecycle = runLocalWorkerLifecycle({

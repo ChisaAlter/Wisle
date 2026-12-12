@@ -16,6 +16,7 @@ import { buildBotsHttpHandler } from './rpc-http.js';
 import { buildItemRpcHandlers, buildWorkPublishRpcHandlers } from './rpc-work-items.js';
 import { scanTextForSecrets } from './share-import-service.js';
 import { listAcpCodingWorkers } from './acp-worker-bridge.js';
+import { getBotView, validateWritableDirsRpc } from './runtime-live-wiring.js';
 
 /** @param {any} ctx */
 function resolveRegisteredWorkspaceDirs(ctx) {
@@ -423,6 +424,8 @@ export function buildRpcDispatchTable(runtime) {
   const table = {
     // Global & list
     'bots.list': () => botsService.listBotsView(),
+    'bots.get': (p) => getBotView(runtime, p?.botId ?? p?.id),
+    'bots.writableDirs.validate': (p) => validateWritableDirsRpc(p, { dshHome: runtime.dshHome }),
     'bots.settings.get': () => botsService.getGlobalSettings(),
     'bots.settings.set': (p) => botsService.updateGlobalSettings(p),
     'bots.settings.update': (p) => botsService.updateGlobalSettings(p),

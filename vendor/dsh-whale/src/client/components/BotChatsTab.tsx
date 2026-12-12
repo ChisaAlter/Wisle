@@ -110,6 +110,9 @@ function workerBadgeClass(state: BotWorkerRow['state']): string {
   if (state === 'needs-you') {
     return 'dsh-bots-badge dsh-bots-badge-warn';
   }
+  if (state === 'parked') {
+    return 'dsh-bots-badge dsh-bots-badge-parked';
+  }
   if (state === 'failed') {
     return 'dsh-bots-badge dsh-bots-badge-danger';
   }
@@ -122,6 +125,7 @@ function workerBadgeClass(state: BotWorkerRow['state']): string {
 function workerStateLabel(state: BotWorkerRow['state'], zh: boolean): string {
   const map: Record<string, [string, string]> = {
     'needs-you': ['等待处理', 'Needs you'],
+    parked: ['[已泊车]', '[Parked]'],
     running: ['运行中', 'Running'],
     working: ['进行中', 'Working'],
     failed: ['失败', 'Failed'],
@@ -620,8 +624,14 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
             {elapsedMs !== null && (
               <span className="dsh-bots-worker-elapsed">{formatWorkerDuration(elapsedMs)}</span>
             )}
-            <span className={workerBadgeClass(enriched.state)}>
-              {workerStateLabel(enriched.state, zh)}
+            <span
+              className={workerBadgeClass(enriched.state)}
+              data-dsh-bots-parked-badge={enriched.state === 'parked' || enriched.parkedReason ? '' : undefined}
+              title={enriched.parkedReason ? (zh ? `原因：${enriched.parkedReason}` : `Reason: ${enriched.parkedReason}`) : undefined}
+            >
+              {enriched.state !== 'parked' && enriched.parkedReason
+                ? (zh ? `[已泊车] ${workerStateLabel(enriched.state, zh)}` : `[Parked] ${workerStateLabel(enriched.state, zh)}`)
+                : workerStateLabel(enriched.state, zh)}
             </span>
           </div>
 

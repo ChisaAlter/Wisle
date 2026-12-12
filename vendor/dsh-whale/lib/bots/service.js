@@ -279,7 +279,7 @@ export function createBotsService(deps) {
       try {
         provisioned = await createBotFromTemplateWithRollback({
           botsRoot,
-          metaRoot,
+          metaRoot, dshHome,
           botsStore,
           workStore,
           sessionRuntime,
@@ -356,7 +356,7 @@ export function createBotsService(deps) {
         name = check.name;
       }
 
-      const next = applyBotFieldPatch({ ...existing, name }, patch, now);
+      const next = applyBotFieldPatch({ ...existing, name }, patch, now, { dshHome });
       const hasLaunchPatch = Object.prototype.hasOwnProperty.call(patch, 'launch');
       if (hasLaunchPatch && options.skipModelApply !== true && existing.chatSessionId) {
         await sessionRuntime.applyLaunchModel(null, existing.chatSessionId, next.launch, {

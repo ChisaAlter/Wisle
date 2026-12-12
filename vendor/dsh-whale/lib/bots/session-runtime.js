@@ -682,6 +682,7 @@ export function createSessionRuntime(deps) {
       : (kickoffEntry ? formatKickoffView({ ...kickoffEntry, status: 'ready', step: 'done', error: null }) : undefined);
     return {
       ...bot,
+      writableDirs: Array.isArray(bot.writableDirs) ? [...bot.writableDirs] : [],
       homePath,
       description,
       activityLine,

@@ -67,20 +67,41 @@ function lookupDispatchContext(runtime, dispatchId) {
   return { worktreeRec, execRec, workRec, linkedUid };
 }
 
+/** @param {any} runtime @param {string} itemUid @param {string | null} botId */
+function resolveDispatchIdFromItem(runtime, itemUid, botId) {
+  if (!itemUid) return null;
+  const links = typeof runtime.itemsStore?.links === 'function' ? runtime.itemsStore.links(itemUid) : [];
+  const dispatchLinks = Array.isArray(links) ? links.filter((/** @type {any} */ l) => l?.kind === 'dispatch' && l.ref) : [];
+  if (dispatchLinks.length > 0) return String(dispatchLinks[dispatchLinks.length - 1].ref).trim() || null;
+  const execs = typeof runtime.workStore?.listExecutions === 'function'
+    ? runtime.workStore.listExecutions({ ...(botId ? { botId } : {}), limit: 100 })
+    : [];
+  const matched = Array.isArray(execs) ? execs.find((/** @type {any} */ e) => e?.itemUid === itemUid && e.dispatchId) : null;
+  return matched ? String(matched.dispatchId).trim() : null;
+}
+
 /** @param {any} runtime @param {any} p */
 function resolveWorkTarget(runtime, p) {
   const params = p ?? {};
-  const dispatchId = firstTrimmed(params.dispatchId) || null;
+  const explicitItemUid = firstTrimmed(params.itemUid, params.uid) || null;
+  const dispatchId = firstTrimmed(params.dispatchId) || resolveDispatchIdFromItem(runtime, explicitItemUid || '', firstTrimmed(params.botId) || null);
   const { worktreeRec, execRec, workRec, linkedUid } = lookupDispatchContext(runtime, dispatchId);
   const wt = worktreeRec ?? {};
   const ex = execRec ?? {};
+  const itemUid = explicitItemUid || firstTrimmed(ex.itemUid, linkedUid) || null;
+  const activeReview = itemUid && typeof runtime.itemsStore?.getActiveReview === 'function'
+    ? runtime.itemsStore.getActiveReview(itemUid)
+    : null;
+  const reviewRepo = typeof activeReview?.targetKey === 'string' && activeReview.targetKey.includes('::')
+    ? activeReview.targetKey.slice(0, activeReview.targetKey.lastIndexOf('::')).trim()
+    : '';
   return {
     dispatchId, worktreeRec, execRec, workRec,
-    repoPath: firstTrimmed(params.repoPath, wt.repoRoot, ex.repoRoot),
+    repoPath: firstTrimmed(params.repoPath, wt.repoRoot, ex.repoRoot, reviewRepo),
     worktreePath: firstTrimmed(params.worktreePath, wt.worktreePath, ex.worktreePath),
     branchName: firstTrimmed(params.branchName, wt.branchName, ex.branchName) || null,
     baseRef: firstTrimmed(params.baseRef, wt.baseSha, ex.baseSha) || undefined,
-    itemUid: firstTrimmed(params.itemUid, params.uid, ex.itemUid, linkedUid) || null,
+    itemUid,
   };
 }
 

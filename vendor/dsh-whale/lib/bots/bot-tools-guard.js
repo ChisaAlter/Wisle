@@ -52,8 +52,8 @@ const BASE_READ_ONLY_TOOLS = Object.freeze([
   'job_list', 'job_output', 'schedule_list', 'schedule_view', 'skill', 'web_search',
   // Read-only dsh-pad metadata inspection (never `pad_test_source` or mutations)
   'pad_list', 'pad_get', 'pad_guide', 'pad_models',
-  // Native read-only non-memory bot tools
-  'bot_list', 'bot_chats', 'bot_work_list', 'bot_item_list', 'bot_item_show',
+  // Native read-only non-memory bot tools & silent turn conclusion
+  'bot_list', 'bot_chats', 'bot_work_list', 'bot_item_list', 'bot_item_show', 'end_turn',
 ]);
 
 /** Explicit fail-closed allowlist for Bot `permissionMode === 'read-only'`. */

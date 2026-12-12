@@ -11,6 +11,7 @@ export const BOT_LIMITS = Object.freeze({
   maxMembers: 200,
   maxConnectorWorkspaces: 8,
   maxSkillProjects: 20,
+  maxWritableDirs: 32,
   memoryLoadLimit: 200,
   memoryHistoryDays: 90,
   memoryHistoryMaxRows: 1000,
@@ -528,6 +529,29 @@ function normalizeDisplayOptionals(raw) {
   return out;
 }
 
+/**
+ * Normalizes a persisted or incoming `writableDirs` list (`string[]`).
+ * Deduplicates and trims non-empty paths up to `BOT_LIMITS.maxWritableDirs`.
+ * @param {unknown} raw
+ * @returns {string[]}
+ */
+export function normalizeBotWritableDirs(raw) {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    if (typeof entry !== 'string') continue;
+    const clean = entry.trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= BOT_LIMITS.maxWritableDirs) break;
+  }
+  return out;
+}
+
 function normalizeRuntimeOptionals(raw) {
   const out = {};
   const lookAround = normalizeLookAroundField(raw.lookAround);
@@ -538,6 +562,9 @@ function normalizeRuntimeOptionals(raw) {
     out.skillProjects = raw.skillProjects
       .filter((id) => typeof id === 'string' && id.length > 0)
       .slice(0, BOT_LIMITS.maxSkillProjects);
+  }
+  if (Array.isArray(raw.writableDirs)) {
+    out.writableDirs = normalizeBotWritableDirs(raw.writableDirs);
   }
   if (raw.launch && typeof raw.launch === 'object' && !Array.isArray(raw.launch)) {
     out.launch = raw.launch;

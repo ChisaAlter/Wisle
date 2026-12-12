@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('node:path');
 const { app, powerMonitor } = require('electron');
 const {
   getMainWindow,
@@ -14,12 +15,33 @@ const { loadConfig, saveConfig } = require('./config');
 const { currentVersion } = require('./update');
 
 /**
+ * Lazily create and share a single main-process SQLite `DecisionCoordinator` +
+ * `DeliveryLedger` instance between `approval-monitor` and `/desktop/decision-ledger`.
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {any} [taskProtection]
+ */
+function ensureDecisionLedgerService(state, taskProtection) {
+  if (state.decisionLedger) return state.decisionLedger;
+  const { createDecisionLedgerService } = require('./approval-monitor/decision-ledger-service');
+  const dbPath = path.join(app.getPath('userData'), 'decision-ledger.sqlite');
+  const service = createDecisionLedgerService({ dbPath });
+  state.decisionLedger = service;
+  taskProtection?.onCommitCleanup?.(() => {
+    try { service.close(); } catch { /* already closed */ }
+    if (state.decisionLedger === service) state.decisionLedger = null;
+  });
+  return service;
+}
+
+/**
  * @param {import('./app-shell-state').ShellState} state
  * @param {import('./dsh').DshManager} dsh
+ * @param {any} [taskProtection]
  */
-function installApprovalMonitor(state, dsh) {
+function installApprovalMonitor(state, dsh, taskProtection) {
   const { createApprovalMonitor } = require('./approval-monitor');
   const { getBaseTrayIcon, setTrayBadge } = require('./tray');
+  const decisionService = ensureDecisionLedgerService(state, taskProtection);
   const monitor = createApprovalMonitor({
     getMainWindow,
     openHarnessSession,
@@ -27,6 +49,8 @@ function installApprovalMonitor(state, dsh) {
     getBaseTrayIcon,
     setTrayBadge,
     getSessionCookie: () => dsh.sessionCookie || '',
+    decisionCoordinator: decisionService.coordinator,
+    deliveryLedger: decisionService.ledger,
     log: (line) => dsh.log(line, 'app'),
   });
   state.approvalMonitor = monitor;
@@ -185,6 +209,44 @@ function readDesktopCloudStatus(state) {
   return runtime.getDesktopCloudStatus();
 }
 
+/**
+ * Build lazy desktop control bridge extensions wired to the live shared
+ * `DecisionCoordinator` + `DeliveryLedger` and `cloudRuntime` instances.
+ * @param {import('./app-shell-state').ShellState} state
+ * @param {any} [taskProtection]
+ */
+function createDesktopControlExtensions(state, taskProtection) {
+  return {
+    decisionLedger: (/** @type {any} */ payload) => ensureDecisionLedgerService(state, taskProtection).handleAction(payload),
+    cloudWorkspaceMove: async (/** @type {any} */ payload) => {
+      if (!state.cloudRuntime?.moveWorkspace) {
+        return { ok: false, code: 'CLOUD_WORKSPACE_MOVE_UNAVAILABLE', error: 'cloudRuntime is unavailable' };
+      }
+      return await state.cloudRuntime.moveWorkspace(payload);
+    },
+    cloudBilling: (/** @type {any} */ payload) => {
+      if (!state.cloudRuntime?.handleCloudBilling) {
+        return { ok: false, code: 'CLOUD_BILLING_UNAVAILABLE', error: 'cloudRuntime is unavailable' };
+      }
+      const res = state.cloudRuntime.handleCloudBilling(payload);
+      if (payload?.action === 'reserve' && res?.ok && res?.reservation && state.cloudRuntime.workerMetering?.trackRun) {
+        state.cloudRuntime.workerMetering.trackRun({
+          dispatchId: res.reservation.dispatchId,
+          hardCapUsd: res.reservation.estimatedUsd,
+          reservationId: res.reservation.reservationId,
+        });
+      }
+      return res;
+    },
+    cloudWorkerMetering: async (/** @type {any} */ payload) => {
+      if (!state.cloudRuntime?.workerMetering) {
+        return { ok: false, code: 'CLOUD_METERING_UNAVAILABLE', error: 'cloudRuntime workerMetering is unavailable' };
+      }
+      return await state.cloudRuntime.workerMetering.ingestMeteringEvent(payload);
+    },
+  };
+}
+
 module.exports = {
   installApprovalMonitor,
   installStarPrompt,
@@ -194,4 +256,5 @@ module.exports = {
   installPluginQuiesceHandler,
   resolveDesktopCloudCredentials,
   readDesktopCloudStatus,
+  createDesktopControlExtensions,
 };

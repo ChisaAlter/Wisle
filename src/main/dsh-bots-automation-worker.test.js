@@ -620,22 +620,23 @@ test('bot-tools-registry & plugins: dsh-bot-worker empirical verify/needs_you, b
     const execCtx = { agent: { id: sid, session: { id: sid } } };
 
     // 1. Plugin tool registration isolation:
-    // bot-tools registers ONLY bot_* (30 tools, 0 whale_*); worker-tools registers ONLY WORKER_ALLOWED_TOOLS (4 tools)
+    // bot-tools registers 30 bot_* tools + built-in end_turn (0 whale_*); worker-tools registers WORKER_ALLOWED_TOOLS + end_turn
     const botToolNames = [];
     registerBotTools({ tools: { register: (t) => { botToolNames.push(t.name); return () => {}; } } }, { getRuntime: () => rt });
-    assert.equal(botToolNames.length, 30);
+    assert.equal(botToolNames.length, 31);
+    assert.equal(botToolNames.includes('end_turn'), true);
     assert.equal(botToolNames.includes('bot_git_inspect'), true);
     assert.equal(botToolNames.includes('bot_gh_inspect'), true);
     assert.equal(botToolNames.includes('bot_file_write'), true);
     assert.equal(botToolNames.includes('bot_file_edit'), true);
     assert.equal(botToolNames.includes('bot_machine_list'), true);
     assert.equal(botToolNames.includes('bot_workspace_move'), true);
-    assert.equal(botToolNames.every((n) => n.startsWith('bot_')), true);
+    assert.equal(botToolNames.every((n) => n.startsWith('bot_') || n === 'end_turn'), true);
     assert.equal(botToolNames.some((n) => n.startsWith('whale_')), false);
 
     const workerToolNames = [];
     registerWorkerTools({ tools: { register: (t) => { workerToolNames.push(t.name); return () => {}; } } }, { getRuntime: () => rt });
-    assert.deepEqual([...workerToolNames].sort(), [...WORKER_ALLOWED_TOOLS].sort());
+    assert.deepEqual([...workerToolNames].sort(), [...WORKER_ALLOWED_TOOLS, 'end_turn'].sort());
     for (const forbidden of ['bot_reply', 'bot_send', 'bot_work_start', 'bot_tools_manage', 'bot_automation_create', 'bot_crew_adopt', 'bot_new_chat', 'bot_machine_list', 'bot_workspace_move']) {
       assert.equal(workerToolNames.includes(forbidden), false, `Worker must strip ${forbidden}`);
     }

@@ -23,10 +23,11 @@ const {
   parseStructuredArgv,
   validateCommandPrefixesSpec,
 } = require('./tunnel-dispatch-helpers');
+const { executeDecisionLedgerAction } = require('../approval-monitor/decision-ledger-service');
 
 const VALID_MACHINE_KINDS = new Set(['local', 'cloud', 'paired-device', 'ssh']);
 const VALID_SPACE_SESSION_ACTIONS = new Set(['start', 'status', 'stop', 'fetch-diff']);
-const VALID_BILLING_ACTIONS = new Set(['reserve', 'settle', 'release']);
+const VALID_BILLING_ACTIONS = new Set(['reserve', 'settle', 'release', 'meter']);
 const VALID_CLOUD_MACHINE_SIZES = new Set(['s_1c2g', 'm_2c4g']);
 
 const SENSITIVE_LABEL_RE = /(?:^|[\s(@/\\])(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]{0,4}:[0-9a-f:]+|[a-z]:\\|\/(?:Users|home|root|etc|var|opt)\/|[^\s@]+@[^\s@]+)/i;
@@ -125,7 +126,7 @@ function authorizeCaptainScopeBoundary(method, pathname, auth) {
       },
     };
   }
-  if (auth.kind === 'plugin' && pathname.startsWith('/desktop/cloud-')) {
+  if (auth.kind === 'plugin' && (pathname.startsWith('/desktop/cloud-') || pathname === '/desktop/decision-ledger')) {
     return {
       allowed: false,
       status: 403,
@@ -496,39 +497,59 @@ function parseOptionalNonNegInt(raw, fieldName) {
   return { ok: true, value: raw };
 }
 
+/** @param {Record<string, any>} payload @param {string[]} keys */
+function pickOptionalTrimmedStrings(payload, keys) {
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const key of keys) {
+    const val = payload[key];
+    if (typeof val === 'string' && val.trim()) out[key] = val.trim();
+  }
+  return out;
+}
+
 /** @param {unknown} payload */
 function parseCloudWorkspaceMoveRequest(payload) {
   if (!isPlainObject(payload)) return { ok: false, error: 'cloud-workspace-move body must be an object' };
-  const requestId = typeof payload.requestId === 'string' ? payload.requestId.trim() : '';
-  const sourceMachineRef = typeof payload.sourceMachineRef === 'string' ? payload.sourceMachineRef.trim() : '';
-  const targetMachineRef = typeof payload.targetMachineRef === 'string' ? payload.targetMachineRef.trim() : '';
-  if (!requestId || !sourceMachineRef || !targetMachineRef || payload.workspaceRef === undefined) {
+  const reqFields = pickOptionalTrimmedStrings(payload, ['requestId', 'sourceMachineRef', 'targetMachineRef']);
+  if (!reqFields.requestId || !reqFields.sourceMachineRef || !reqFields.targetMachineRef || payload.workspaceRef === undefined) {
     return { ok: false, error: 'requestId, sourceMachineRef, targetMachineRef, and workspaceRef are required' };
   }
   const expectedAuthEpoch = parseOptionalNonNegInt(payload.expectedAuthEpoch, 'expectedAuthEpoch');
   if (!expectedAuthEpoch.ok) return { ok: false, error: expectedAuthEpoch.error };
-  const expectedSourceGen = parseOptionalNonNegInt(payload.expectedSourceGeneration, 'expectedSourceGeneration');
+  const hasGen = payload.expectedGeneration !== undefined;
+  const expectedSourceGen = parseOptionalNonNegInt(
+    hasGen ? payload.expectedGeneration : payload.expectedSourceGeneration,
+    hasGen ? 'expectedGeneration' : 'expectedSourceGeneration',
+  );
   if (!expectedSourceGen.ok) return { ok: false, error: expectedSourceGen.error };
+  const optionalStrings = pickOptionalTrimmedStrings(payload, [
+    'moveId', 'sourcePath', 'expectedHostId', 'targetHostId', 'spaceId', 'sessionId',
+  ]);
   return {
     ok: true,
     request: {
-      requestId,
-      sourceMachineRef,
-      targetMachineRef,
+      ...reqFields,
+      ...optionalStrings,
       workspaceRef: payload.workspaceRef,
-      ...(typeof payload.moveId === 'string' && payload.moveId.trim() ? { moveId: payload.moveId.trim() } : {}),
-      ...(typeof payload.sourcePath === 'string' && payload.sourcePath.trim() ? { sourcePath: payload.sourcePath.trim() } : {}),
       ...(payload.targetWorkspaceRef !== undefined ? { targetWorkspaceRef: payload.targetWorkspaceRef } : {}),
+      ...(payload.commitRemoteLocation === true ? { commitRemoteLocation: true } : {}),
       ...(expectedAuthEpoch.value !== undefined ? { expectedAuthEpoch: expectedAuthEpoch.value } : {}),
-      ...(expectedSourceGen.value !== undefined ? { expectedSourceGeneration: expectedSourceGen.value } : {}),
-      ...(typeof payload.sessionId === 'string' && payload.sessionId.trim() ? { sessionId: payload.sessionId.trim() } : {}),
+      ...(expectedSourceGen.value !== undefined
+        ? { expectedSourceGeneration: expectedSourceGen.value, expectedGeneration: expectedSourceGen.value }
+        : {}),
     },
   };
 }
 
 /** @param {string} code */
 function workspaceMoveErrorStatus(code) {
-  if (code === 'MOVE_AUTH_EPOCH_CONFLICT' || code === 'MOVE_SOURCE_GENERATION_CONFLICT' || code === 'REQUEST_ID_CONFLICT') return 409;
+  if (
+    code === 'MOVE_AUTH_EPOCH_CONFLICT'
+    || code === 'MOVE_SOURCE_GENERATION_CONFLICT'
+    || code === 'MOVE_LOCATION_CAS_CONFLICT'
+    || code === 'REQUEST_ID_CONFLICT'
+  ) return 409;
   return code === 'MOVE_STAGING_DIGEST_MISMATCH' || code === 'VALIDATION_ERROR' ? 400 : 500;
 }
 
@@ -557,7 +578,7 @@ function parseCloudBillingRequest(payload) {
   const action = typeof payload.action === 'string' ? payload.action.trim() : '';
   const dispatchId = typeof payload.dispatchId === 'string' ? payload.dispatchId.trim() : '';
   if (!VALID_BILLING_ACTIONS.has(action) || !dispatchId) {
-    return { ok: false, error: 'cloud-billing requires valid action (reserve|settle|release) and dispatchId' };
+    return { ok: false, error: 'cloud-billing requires valid action (reserve|settle|release|meter) and dispatchId' };
   }
   return {
     ok: true,
@@ -567,6 +588,9 @@ function parseCloudBillingRequest(payload) {
       ...(typeof payload.reservationId === 'string' && payload.reservationId.trim() ? { reservationId: payload.reservationId.trim() } : {}),
       ...(payload.estimatedUsd !== undefined ? { estimatedUsd: Number(payload.estimatedUsd) } : {}),
       ...(payload.actualUsd !== undefined ? { actualUsd: Number(payload.actualUsd) } : {}),
+      ...(payload.deltaUsd !== undefined ? { deltaUsd: Number(payload.deltaUsd) } : {}),
+      ...(payload.cumulativeUsd !== undefined ? { cumulativeUsd: Number(payload.cumulativeUsd) } : {}),
+      ...(payload.hardCapUsd !== undefined ? { hardCapUsd: Number(payload.hardCapUsd) } : {}),
       ...(typeof payload.usageEventId === 'string' && payload.usageEventId.trim() ? { usageEventId: payload.usageEventId.trim() } : {}),
       ...(typeof payload.reason === 'string' && payload.reason.trim() ? { reason: payload.reason.trim() } : {}),
     },
@@ -576,7 +600,12 @@ function parseCloudBillingRequest(payload) {
 /** @param {string} code */
 function billingErrorStatus(code) {
   if (code === 'BILLING_INSUFFICIENT_BUDGET') return 402;
-  if (code === 'BILLING_RESERVATION_CONFLICT' || code === 'BILLING_SETTLE_CONFLICT' || code === 'BILLING_ALREADY_SETTLED') return 409;
+  if (
+    code === 'BILLING_RESERVATION_CONFLICT'
+    || code === 'BILLING_SETTLE_CONFLICT'
+    || code === 'BILLING_ALREADY_SETTLED'
+    || code === 'METERING_EVENT_CONFLICT'
+  ) return 409;
   return 400;
 }
 
@@ -586,12 +615,23 @@ async function handleDesktopCloudBilling(req, res, desktop, { readJsonPayload, s
   if (!payload) return;
   const parsed = parseCloudBillingRequest(payload);
   if (!parsed.ok || !parsed.request) { badRequest(res, parsed.error || 'invalid cloud-billing payload'); return; }
-  if (typeof desktop.cloudBilling !== 'function') {
+  const handler = parsed.request.action === 'meter' && typeof desktop.cloudWorkerMetering === 'function'
+    ? desktop.cloudWorkerMetering
+    : desktop.cloudBilling;
+  if (typeof handler !== 'function') {
     sendJson(res, 503, { ok: false, code: 'CLOUD_BILLING_UNAVAILABLE', error: 'cloudBilling handler is unavailable' });
     return;
   }
   try {
-    const result = await desktop.cloudBilling(parsed.request);
+    const result = await handler(parsed.request);
+    if (
+      parsed.request.action === 'reserve'
+      && result?.ok !== false
+      && result?.reservation
+      && typeof desktop.syncWorkerMeteringReservation === 'function'
+    ) {
+      desktop.syncWorkerMeteringReservation(result.reservation);
+    }
     sendJson(res, 200, isPlainObject(result) ? { ok: result.ok !== false, ...result } : { ok: true, result });
   } catch (error) {
     const code = errorCodeOf(error);
@@ -599,8 +639,35 @@ async function handleDesktopCloudBilling(req, res, desktop, { readJsonPayload, s
   }
 }
 
+/** @param {any} req @param {any} res @param {any} desktop @param {{ readJsonPayload: Function, sendJson: Function, badRequest: Function }} io */
+async function handleDesktopDecisionLedger(req, res, desktop, { readJsonPayload, sendJson }) {
+  const payload = await readJsonPayload(req, res);
+  if (!payload) return;
+  const direct = typeof desktop.decisionLedger === 'function'
+    ? desktop.decisionLedger
+    : (desktop.decisionCoordinator && desktop.deliveryLedger
+      ? (/** @type {any} */ body) => executeDecisionLedgerAction(desktop.decisionCoordinator, desktop.deliveryLedger, body)
+      : null);
+  if (!direct) {
+    sendJson(res, 503, { ok: false, code: 'DECISION_LEDGER_UNAVAILABLE', error: 'decisionLedger handler is unavailable' });
+    return;
+  }
+  try {
+    const result = await direct(payload);
+    sendJson(res, 200, isPlainObject(result) ? result : { ok: true, result });
+  } catch (error) {
+    const code = errorCodeOf(error);
+    const isValidation = error instanceof TypeError || code === 'VALIDATION_ERROR';
+    sendJson(res, isValidation ? 400 : 500, {
+      ok: false,
+      code: isValidation ? 'VALIDATION_ERROR' : (code || 'DECISION_LEDGER_FAILED'),
+      error: errorMessageOf(error),
+    });
+  }
+}
+
 /**
- * Dispatch the 5 narrow `captain-cloud-control` routes. Returns `true` if handled.
+ * Dispatch the narrow `captain-cloud-control` routes (`/desktop/cloud-*` and `/desktop/decision-ledger`). Returns `true` if handled.
  * @param {any} req @param {any} res @param {string} pathname @param {any} desktop
  * @param {{ readJsonPayload: Function, sendJson: Function, badRequest: Function }} io
  * @returns {Promise<boolean>}
@@ -612,6 +679,7 @@ async function dispatchCaptainCloudRoute(req, res, pathname, desktop, io) {
   if (pathname === '/desktop/cloud-space-session') { await handleDesktopCloudSpaceSession(req, res, desktop, io); return true; }
   if (pathname === '/desktop/cloud-workspace-move') { await handleDesktopCloudWorkspaceMove(req, res, desktop, io); return true; }
   if (pathname === '/desktop/cloud-billing') { await handleDesktopCloudBilling(req, res, desktop, io); return true; }
+  if (pathname === '/desktop/decision-ledger') { await handleDesktopDecisionLedger(req, res, desktop, io); return true; }
   return false;
 }
 

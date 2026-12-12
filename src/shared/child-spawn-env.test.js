@@ -43,6 +43,9 @@ test('childSpawnEnv 强制桌面 DSH_HOME 并清掉 Electron 启动变量', () =
       dsh_home: '/home/user/.dsh-variant',
       ELECTRON_RUN_AS_NODE: '1',
       ELECTRON_NO_ASAR: '1',
+      DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: 'dsh_capt_leak',
+      DSH_CAPTAIN_CLOUD_CONTROL_ORIGIN: 'http://127.0.0.1:44444',
+      dsh_captain_cloud_control_token: 'dsh_capt_leak_lower',
       PATH: '/usr/bin',
     },
   });
@@ -50,6 +53,9 @@ test('childSpawnEnv 强制桌面 DSH_HOME 并清掉 Electron 启动变量', () =
   assert.equal(env.dsh_home, undefined);
   assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
   assert.equal(env.ELECTRON_NO_ASAR, undefined);
+  assert.equal(env.DSH_CAPTAIN_CLOUD_CONTROL_TOKEN, undefined);
+  assert.equal(env.DSH_CAPTAIN_CLOUD_CONTROL_ORIGIN, undefined);
+  assert.equal(env.dsh_captain_cloud_control_token, undefined);
   assert.equal(env.npm_config_update_notifier, 'false');
   assert.equal(env.DSHD_PLUGIN_MARKET_INDEX, DEFAULT_MARKETPLACE_CATALOG_URL);
 });
@@ -90,6 +96,8 @@ test('scrubBuildChildEnv strips cloud tokens, API keys, secrets, and Electron va
     GITHUB_TOKEN: 'ghp_secret',
     NPM_TOKEN: 'npm_secret',
     DSH_DESKTOP_INSTALL_TOKEN: 'install-tok',
+    DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: 'dsh_capt_tok',
+    DSH_CAPTAIN_CLOUD_CONTROL_ORIGIN: 'http://127.0.0.1:45555',
     DSHD_TASK_CONTROL_TOKEN: 'ctrl-tok',
     DSHD_PLATFORM_TOKEN: 'plat-tok',
     MY_PASSWORD: 'pw',
@@ -114,6 +122,8 @@ test('scrubBuildChildEnv strips cloud tokens, API keys, secrets, and Electron va
     'GITHUB_TOKEN',
     'NPM_TOKEN',
     'DSH_DESKTOP_INSTALL_TOKEN',
+    'DSH_CAPTAIN_CLOUD_CONTROL_TOKEN',
+    'DSH_CAPTAIN_CLOUD_CONTROL_ORIGIN',
     'DSHD_TASK_CONTROL_TOKEN',
     'DSHD_PLATFORM_TOKEN',
     'MY_PASSWORD',

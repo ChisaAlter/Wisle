@@ -51,6 +51,11 @@ import {
   type AskSubmitPayload,
 } from './BotItemQuestionStep';
 import { BotItemReplyingTo } from './BotItemReplyingTo';
+import {
+  BotParkedBadge,
+  BotWorkReviewPanel,
+  type WorkItemReviewSummary,
+} from './BotWorkReviewPanel';
 import { SettingsSelect } from './Primitives';
 import {
   IconCheck,
@@ -94,7 +99,18 @@ export interface WorkItemFull {
   description?: string | null;
   summary?: string | null;
   doneMeans?: string | null;
-  status: 'planned' | 'working' | 'needs_you' | 'waiting' | 'done' | 'canceled';
+  status: 'planned' | 'working' | 'review' | 'needs_you' | 'waiting' | 'parked' | 'done' | 'canceled';
+  parkedReason?: string | null;
+  parkedDeadline?: number | null;
+  dispatchId?: string | null;
+  repoPath?: string | null;
+  worktreePath?: string | null;
+  branchName?: string | null;
+  baseRef?: string | null;
+  targetRef?: string | null;
+  reviewUid?: string | null;
+  activeReview?: WorkItemReviewSummary | null;
+  reviews?: WorkItemReviewSummary[];
   snoozedUntil?: number | null;
   waitNote?: string | null;
   waitUntil?: number | null;
@@ -300,6 +316,7 @@ export function BotItemDetailView({
   const [item, setItem] = useState<WorkItemFull | null>(null);
   const [events, setEvents] = useState<WorkItemEvent[]>([]);
   const [links, setLinks] = useState<WorkItemLink[]>([]);
+  const [reviews, setReviews] = useState<WorkItemReviewSummary[]>([]);
   const [decisionRows, setDecisionRows] = useState<BotDecisionRow[]>([]);
   const [decisionsPath, setDecisionsPath] = useState<string>('');
   const [decisionsOpen, setDecisionsOpen] = useState(false);
@@ -375,6 +392,7 @@ export function BotItemDetailView({
           item?: WorkItemFull;
           events?: WorkItemEvent[];
           links?: WorkItemLink[];
+          reviews?: WorkItemReviewSummary[];
         } & Partial<WorkItemFull>>(RPC_METHODS.ITEMS_OWNER_SHOW, {
           botId,
           uid: itemUid,
@@ -388,6 +406,7 @@ export function BotItemDetailView({
         setItem(resolved);
         setEvents(Array.isArray(res?.events) ? res.events : (resolved?.events ?? []));
         setLinks(Array.isArray(res?.links) ? res.links : (resolved?.links ?? []));
+        setReviews(Array.isArray(res?.reviews) ? res.reviews : (resolved?.reviews ?? []));
       } else {
         throw showRes.reason;
       }
@@ -1006,6 +1025,9 @@ export function BotItemDetailView({
                     <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
                   </span>
                 )}
+                {(item.status === 'parked' || Boolean(item.parkedReason)) && (
+                  <BotParkedBadge reason={item.parkedReason} deadline={item.parkedDeadline} />
+                )}
                 {item.assigneeKind === 'owner' && (
                   <span className="dsh-bots-badge">
                     {tr('bots.items.assigneeOwner', 'Assigned to you')}
@@ -1045,7 +1067,10 @@ export function BotItemDetailView({
                 align="start"
                 fallbackClassName="dsh-bots-pselect"
                 value={item.status}
-                options={BOT_ITEM_STATUSES.map((st) => ({ id: st, label: statusLabel(st, tr) }))}
+                options={[
+                  ...(BOT_ITEM_STATUSES.includes(item.status) ? [] : [{ id: item.status, label: statusLabel(item.status, tr) }]),
+                  ...BOT_ITEM_STATUSES.map((st) => ({ id: st, label: statusLabel(st, tr) })),
+                ]}
                 onChange={(next) => {
                   const nextStatus = next as WorkItemFull['status'];
                   void updateStatus(nextStatus);
@@ -1173,6 +1198,18 @@ export function BotItemDetailView({
               </div>
             </div>
           </div>
+
+          {item.status === 'review' && (
+            <BotWorkReviewPanel
+              botId={botId}
+              item={item}
+              reviews={reviews}
+              onMutated={() => {
+                void load();
+                onMutated();
+              }}
+            />
+          )}
 
           {closeBlockedMsg && (
             <div className="dsh-bots-pcard dsh-bots-pcard-warn" role="alert">

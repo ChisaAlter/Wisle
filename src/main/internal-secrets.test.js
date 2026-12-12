@@ -25,6 +25,7 @@ const TOKENS = {
   DSH_DESKTOP_INSTALL_TOKEN: 'install-token-4a51',
   DSHD_TASK_CONTROL_TOKEN: 'task-control-token-9b22',
   DSHD_PLATFORM_TOKEN: 'platform-token-77cc',
+  DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: 'dsh_capt_stdin_only_88dd',
 };
 
 // 桩 CLI 在 runner 同进程执行：核对进程内存储、枚举自身环境、再派生一个
@@ -124,7 +125,12 @@ describe('internal secrets channel', { concurrency: false }, () => {
       const { code, stderr } = await runRunner({ cli, pnpm, result, secrets: null, declareChannel: false });
       assert.equal(code, 0, stderr);
       const report = JSON.parse(fs.readFileSync(result, 'utf8'));
-      assert.deepEqual(report.secrets, { DSH_DESKTOP_INSTALL_TOKEN: '', DSHD_TASK_CONTROL_TOKEN: '', DSHD_PLATFORM_TOKEN: '' });
+      assert.deepEqual(report.secrets, {
+        DSH_DESKTOP_INSTALL_TOKEN: '',
+        DSHD_TASK_CONTROL_TOKEN: '',
+        DSHD_PLATFORM_TOKEN: '',
+        DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: '',
+      });
       assert.deepEqual(report.childLeak, []);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

@@ -59,8 +59,12 @@ export function stripCloudControlEnv(env) {
 
 /** @param {{ url?: string, token?: string }} [options] */
 export function resolveCloudControlConfig(options = {}) {
-  const url = optTrimmedStr(options?.url) || optTrimmedStr(process.env.DSH_DESKTOP_INSTALL_URL);
-  const token = optTrimmedStr(options?.token) || optTrimmedStr(internalSecret(CLOUD_CONTROL_TOKEN_KEY));
+  const url = optTrimmedStr(options?.url)
+    || optTrimmedStr(process.env.DSH_CAPTAIN_CLOUD_CONTROL_ORIGIN)
+    || optTrimmedStr(process.env.DSH_DESKTOP_INSTALL_URL);
+  const token = optTrimmedStr(options?.token)
+    || optTrimmedStr(internalSecret(CLOUD_CONTROL_TOKEN_KEY))
+    || optTrimmedStr(process.env[CLOUD_CONTROL_TOKEN_KEY]);
   return url && token ? { url: url.replace(/\/+$/u, ''), token } : null;
 }
 

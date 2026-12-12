@@ -97,7 +97,7 @@ type SubpageId =
 const SUBPAGE_META: Array<{ id: SubpageId; zh: string; en: string; descZh: string; descEn: string }> = [
   { id: 'agent', zh: '智能体和模型', en: 'Agent & model', descZh: '模型选择与推理强度', descEn: 'Model and reasoning effort' },
   { id: 'permissions', zh: '权限', en: 'Permissions', descZh: '会话起始工具与写入权限', descEn: 'Starting permission mode' },
-  { id: 'computer', zh: '电脑与目录', en: 'Computer', descZh: '运行主机与 Home 文件夹路径', descEn: 'Host and bot home folder' },
+  { id: 'computer', zh: '电脑与目录', en: 'Computer', descZh: '运行主机、Home 目录与授权非 Git 资料目录', descEn: 'Host, home folder, and authorized non-Git folders' },
   { id: 'look-around', zh: '定期巡视', en: 'Periodic sweep', descZh: '定期查看工作动态与关注重点', descEn: 'Periodic sweep cadence and focus' },
   { id: 'soul', zh: '人设与灵魂', en: 'Identity & soul', descZh: '人设、职责与行为指令', descEn: 'Identity, role, and instructions' },
   { id: 'memory', zh: '记忆与笔记', en: 'Memory & notes', descZh: '查看编辑 NOTES.md 与全文搜索历史记录', descEn: 'View/edit NOTES.md and FTS5 memory search' },

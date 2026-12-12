@@ -88,6 +88,10 @@ function isMainWindowVisible(win) {
  * @param {any} [deps.nativeImageImpl]
  * @param {() => { scheme: string }} [deps.getTheme]
  * @param {() => boolean} [deps.getMinimal]
+ * @param {import('./decision-coordinator').DecisionCoordinator} [deps.decisionCoordinator]
+ * @param {import('./delivery-ledger').DeliveryLedger} [deps.deliveryLedger]
+ * @param {number} [deps.escalationDelayMs]
+ * @param {(ctx: any) => any} [deps.onImEscalate]
  */
 function createApprovalMonitor(deps) {
   const log = typeof deps.log === 'function' ? deps.log : () => {};
@@ -133,6 +137,11 @@ function createApprovalMonitor(deps) {
 
   const wire = createApprovalWireClient({
     log,
+    decisionCoordinator: deps.decisionCoordinator,
+    deliveryLedger: deps.deliveryLedger,
+    isDesktopFocused: () => isMainWindowVisible(deps.getMainWindow()),
+    ...(deps.escalationDelayMs !== undefined ? { escalationDelayMs: deps.escalationDelayMs } : {}),
+    ...(typeof deps.onImEscalate === 'function' ? { onImEscalate: deps.onImEscalate } : {}),
     onReady: () => {
       dispatch({ type: 'ADVANCE_EPOCH' });
     },

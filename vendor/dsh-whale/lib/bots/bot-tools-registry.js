@@ -42,6 +42,7 @@ import { createWorktreeRunner } from './worktree-runner.js';
 import { BOT_WORK_START_PARAMETERS, executeWorkStart } from './bot-tools-work.js';
 import { buildMachineTools } from './bot-tools-machines.js';
 import { evaluateBotToolGuard, installBotToolGuard } from './bot-tools-guard.js';
+import { ensureBuiltinEndTurnTool } from './runtime-live-wiring.js';
 
 export { evaluateBotToolGuard, installBotToolGuard };
 
@@ -720,6 +721,7 @@ function registerDefsAndGuard(ctx, defs, getRuntime, wrap) {
     const off = ctx?.tools?.register?.(wrap(def));
     if (typeof off === 'function') disposers.push(off);
   }
+  disposers.push(ensureBuiltinEndTurnTool(ctx, { defineTool: wrap }));
   disposers.push(installBotToolGuard(ctx, getRuntime, { presetScoped: true }));
   return () => {
     for (const off of disposers) {

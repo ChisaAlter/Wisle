@@ -210,6 +210,7 @@ function buildBotJson(bot) {
     avatar: bot.avatar ?? null,
     ...(bot.avatarColor !== undefined ? { avatarColor: bot.avatarColor } : {}),
     members: Array.isArray(bot.members) ? bot.members : [],
+    writableDirs: Array.isArray(bot.writableDirs) ? bot.writableDirs : [],
     ...(Array.isArray(bot.skillProjects) && bot.skillProjects.length > 0
       ? { skillProjects: bot.skillProjects }
       : {}),

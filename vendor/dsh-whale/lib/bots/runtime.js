@@ -33,6 +33,7 @@ import { createMailReconciler } from './mail-reconciler.js';
 import { createBotsHttpHandler } from './rpc-router.js';
 import { installBotPromptAndTurnHooks } from './prompt-engine.js';
 import { createBriefAggregator } from './brief-aggregator.js';
+import { ensureBuiltinEndTurnTool, installBriefAggregatorWakeSubscription, installSubagentBriefListener } from './runtime-live-wiring.js';
 import { evaluateBotToolGuard, installBotToolGuard, setActiveBotsRuntime } from './bot-tools-registry.js';
 import { createBotSkillsProvider, installBotSkillsProvider } from './bot-skills-provider.js';
 import { installAgentPermissionSync } from './permission-sync.js';
@@ -213,8 +214,7 @@ function resolveWebhookRateOptions(options) {
  *   installAgentPermissionSync?: boolean,
  *   runLookAroundSweep?: (bot: any, prompt: string) => Promise<{ ok: boolean, summary?: string }>,
  *   sweepIntervalMs?: number,
- *   webhookRateLimitPerMin?: number,
- *   webhookIpRateLimitPerMin?: number, briefAggregator?: any,
+ *   webhookRateLimitPerMin?: number, webhookIpRateLimitPerMin?: number, briefAggregator?: any, wakeCaptain?: any,
  * }} options
  */
 export function createBotsRuntime(options) {
@@ -295,6 +295,8 @@ export function createBotsRuntime(options) {
   });
 
   runtime.executionEngine = createExecutionEngine({ runtime, worktreeRunner, controlBridge: runtime.controlBridge });
+  const disposeBriefWake = installBriefAggregatorWakeSubscription(runtime, { getController: options.getController, wakeCaptain: options.wakeCaptain, onError: options.onError });
+  const disposeBriefListener = installSubagentBriefListener(ctx, () => runtime);
 
   runtime.botsService = createBotsService({
     ctx,
@@ -571,17 +573,11 @@ export function createBotsRuntime(options) {
   runtime.close = () => {
     if (closed) return;
     closed = true;
-    if (sweepTimer) {
-      clearInterval(sweepTimer);
-      sweepTimer = null;
-    }
+    if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
+    disposeBriefListener(); disposeBriefWake();
     imBridges.dispose();
-    runtime.briefAggregator.close();
-    runtime.automationsService.close();
-    runtime.lookAroundService.close();
-    runtime.mcpManager.close();
-    runtime.sessionRuntime.close();
-    runtime.eventBus.close();
+    runtime.briefAggregator.close(); runtime.automationsService.close(); runtime.lookAroundService.close();
+    runtime.mcpManager.close(); runtime.sessionRuntime.close(); runtime.eventBus.close();
     dbHandle.close();
   };
 
@@ -685,7 +681,11 @@ export function mountBotsIntoHost(ctx, { home, allowLegacyMigration = true }) {
   }), 'dsh-bots:http');
 
   ctx.inject?.(['tools'], (/** @type {any} */ host) => {
-    const install = () => installBotToolGuard(host, () => getRuntimeIfReady(), { presetScoped: false });
+    const install = () => {
+      const offGuard = installBotToolGuard(host, () => getRuntimeIfReady(), { presetScoped: false });
+      const offEndTurn = ensureBuiltinEndTurnTool(host);
+      return () => { offEndTurn(); offGuard(); };
+    };
     return typeof host.effect === 'function' ? host.effect(install, 'dsh-bots:tool-guard') : install();
   });
 

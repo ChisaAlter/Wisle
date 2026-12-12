@@ -16,6 +16,7 @@ const CAPTAIN_CLOUD_CONTROL_ROUTES = Object.freeze([
   'POST /desktop/cloud-space-session',
   'POST /desktop/cloud-workspace-move',
   'POST /desktop/cloud-billing',
+  'POST /desktop/decision-ledger',
 ]);
 const CAPTAIN_CLOUD_CONTROL_ROUTE_SET = new Set(CAPTAIN_CLOUD_CONTROL_ROUTES);
 const INTERNAL_CONTROL_SCOPES = Object.freeze({

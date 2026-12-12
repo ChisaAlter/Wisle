@@ -9,7 +9,7 @@ const { harnessRoot } = require('./paths');
 const { ensurePackagedHarness, harnessArchivePath } = require('./harness-extract');
 const { childSpawnEnv, resolveCompileCacheConfig, pruneStaleCompileCaches } = require('../shared/child-spawn-env');
 const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
-const { desktopInstallEnv, desktopInstallToken } = require('./desktop-install-control');
+const { desktopInstallEnv, desktopInstallToken, mintCaptainCloudControlToken, revokeCaptainCloudControlToken } = require('./desktop-install-control');
 const { officeRuntimeEnv } = require('./office-runtime');
 const { taskControlToken } = require('./task-protection');
 const { platformToken } = require('./platform-session');
@@ -37,9 +37,9 @@ const {
 } = require('./dsh-win-process');
 
 const PORT_SCAN_RANGE = 50;
-
 const LOG_LIMIT = 400;
 const YIELD_BUDGET_MS = 8;
+const CAPTAIN_HOST_CALLER_ID = 'dsh-whale-host';
 
 /** @param {number} since */
 function yieldIfSlow(since) {
@@ -616,7 +616,7 @@ function resolveDshDeps(manager, options) {
     readPidFile, writePidFile, clearPidFile, killTree, processAlive, processStartTime,
     sourceHarnessStatus, resolveDshBin, resolveNpx, resolveNodeBin,
     missingDesktopForkPackages, readPin: defaultReadPin,
-    resolvePnpmEntry, desktopInstallToken, taskControlToken, platformToken,
+    resolvePnpmEntry, desktopInstallToken, taskControlToken, platformToken, mintCaptainCloudControlToken, revokeCaptainCloudControlToken,
     createDesktopHostProcess: (/** @type {any} */ opts) => new DesktopHostProcess(opts),
     isReachable: (/** @type {string} */ url, /** @type {any} */ guard) => manager.isReachable(url, guard),
     buildLaunch: manager._defaultBuildLaunch,
@@ -657,26 +657,16 @@ class DshManager extends EventEmitter {
 
   setState(state, extra = {}) {
     this.state = state;
-    if (extra.error !== undefined) {
-      this.error = extra.error;
-    }
-    if (extra.baseUrl !== undefined) {
-      this.baseUrl = extra.baseUrl;
-    }
-    if (extra.attached !== undefined) {
-      this.attached = extra.attached;
-    }
-    if (extra.failure !== undefined) {
-      this.failure = extra.failure;
-    }
+    if (extra.error !== undefined) this.error = extra.error;
+    if (extra.baseUrl !== undefined) this.baseUrl = extra.baseUrl;
+    if (extra.attached !== undefined) this.attached = extra.attached;
+    if (extra.failure !== undefined) this.failure = extra.failure;
     this.emit('state', this.snapshot());
   }
 
   log(line, source = 'app') {
     const text = String(line).replace(/\s+$/, '');
-    if (!text) {
-      return;
-    }
+    if (!text) return;
     const entry = `[${source}] ${text}`;
     this.logs.push(entry);
     if (this.logs.length > LOG_LIMIT) {
@@ -697,12 +687,8 @@ class DshManager extends EventEmitter {
 
   async isReachable(baseUrl, guard) {
     const probed = await this._deps.probeHarnessReady(baseUrl, { fetchImpl: fetch, timeoutMs: 1500 });
-    if (typeof guard === 'function' && guard() !== true) {
-      return false;
-    }
-    if (probed.cookie) {
-      this.sessionCookie = probed.cookie;
-    }
+    if (typeof guard === 'function' && guard() !== true) return false;
+    if (probed.cookie) this.sessionCookie = probed.cookie;
     return probed.ok;
   }
 
@@ -939,6 +925,7 @@ class DshManager extends EventEmitter {
     this._transport = null;
     if (this.child === transport.child) this.child = null;
     this._clearPidFile();
+    this._revokeCaptainControlToken();
     this.sessionCookie = '';
     if (this.state === 'stopping' || this.state === 'idle' || (this.state === 'error' && this.failure)) return;
     const message = info.message || `${transport.label} 进程结束（code ${info.code ?? 'null'}, signal ${info.signal || 'none'}）`;
@@ -954,6 +941,7 @@ class DshManager extends EventEmitter {
       if (this._transport === transport) this._transport = null;
       if (this.child === spawnedChild) this.child = null;
       this._clearPidFile();
+      this._revokeCaptainControlToken();
       throw error && error.code === 'DSH_CANCELLED' ? error : cancelledError();
     }
     if (!this.failure) {
@@ -967,6 +955,7 @@ class DshManager extends EventEmitter {
     if (this._transport === transport) this._transport = null;
     if (this.child === spawnedChild) this.child = null;
     this._clearPidFile();
+    this._revokeCaptainControlToken();
     throw error;
   }
 
@@ -990,6 +979,7 @@ class DshManager extends EventEmitter {
           DSH_DESKTOP_INSTALL_TOKEN: this._deps.desktopInstallToken(),
           DSHD_TASK_CONTROL_TOKEN: this._deps.taskControlToken(),
           DSHD_PLATFORM_TOKEN: this._deps.platformToken(),
+          DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: this._rotateCaptainControlToken(),
         },
         createDesktopHostProcess: this._deps.createDesktopHostProcess,
         isCurrent,
@@ -1118,10 +1108,16 @@ class DshManager extends EventEmitter {
     this._transport = null;
     if (this.child === child) this.child = null;
     this._clearPidFile();
+    this._revokeCaptainControlToken();
     this.baseUrl = '';
     this.webReady = false;
     this.sessionCookie = '';
     if (this.state !== 'idle') this.setState('idle', { error: '', failure: null });
+  }
+  _revokeCaptainControlToken() { this._deps.revokeCaptainCloudControlToken?.(CAPTAIN_HOST_CALLER_ID); }
+  _rotateCaptainControlToken() {
+    this._revokeCaptainControlToken();
+    return this._deps.mintCaptainCloudControlToken?.(CAPTAIN_HOST_CALLER_ID) || '';
   }
   async restart() { await this.stop(); await this._sleep(50); return this.start(); }
 

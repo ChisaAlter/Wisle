@@ -167,7 +167,14 @@ function createDispatchBillingLedger(opts = {}) {
     throw createCloudError('VALIDATION_ERROR', `Unsupported cloud-billing action: ${action || 'missing'}`);
   }
 
-  return { reserve, settle, release, handle, snapshotSummary };
+  /** @param {string} dispatchId */
+  function getReservation(dispatchId) {
+    const key = typeof dispatchId === 'string' ? dispatchId.trim() : '';
+    const rec = key ? byDispatchId.get(key) : null;
+    return rec ? { ...rec } : null;
+  }
+
+  return { reserve, settle, release, handle, snapshotSummary, getReservation };
 }
 
 /**
@@ -524,6 +531,7 @@ function createPhase2CloudOps(deps) {
     signInExternalOAuth,
     getBillingSummary,
     handleCloudBilling: billingLedger.handle,
+    getDispatchReservation: billingLedger.getReservation,
     reserveDispatchBudget: billingLedger.reserve,
     settleDispatchBudget: billingLedger.settle,
     releaseDispatchBudget: billingLedger.release,

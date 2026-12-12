@@ -24,8 +24,8 @@ export const LOOK_AROUND_ALLOWED_TOOLS = Object.freeze(new Set([
   'read_file', 'view_file', 'view_file_outline', 'view_code_item', 'read', 'read_image',
   'list_dir', 'list_directory', 'ls', 'glob', 'find_files', 'find_by_name',
   'grep', 'grep_search', 'ripgrep', 'search_files', 'file_search', 'stat_file',
-  // Read-only git inspection tools
-  'git_status', 'git_log', 'git_diff', 'git_show',
+  // Read-only git inspection tools & silent turn conclusion
+  'git_status', 'git_log', 'git_diff', 'git_show', 'end_turn',
 ]));
 
 /** Explicit write / side-effect / shell / external tools always blocked. */

@@ -374,6 +374,14 @@ class BotsStore {
     }
   }
 
+  applyBotPatchLocal(botId: string, patch: Partial<BotRecord>): void {
+    this.editVersion += 1;
+    this.setState((prev) => ({
+      ...prev,
+      bots: prev.bots.map((b) => (b.id === botId ? { ...b, ...patch } : b)),
+    }));
+  }
+
   async setBotMuted(botId: string, muted: boolean): Promise<BotRecord | null> {
     return this.updateBot(botId, { muted });
   }

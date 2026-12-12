@@ -29,6 +29,7 @@
  * @property {Function|undefined} platformSessionRefresh — session refetch hook
  * @property {(() => void)|undefined} onLocaleChanged — live native shell locale refresh hook
  * @property {any} approvalMonitor — minimized approval popup & app badge coordinator
+ * @property {any} decisionLedger — shared DecisionCoordinator + DeliveryLedger service
  * @property {any} starPrompt — idle GitHub star prompt coordinator
  * @property {any} cloudRuntime — Wisle Cloud runtime orchestrator (main package)
  * @property {any} bgDesktop — Windows background desktop manager
@@ -68,6 +69,7 @@ function createShellState() {
     platformSessionRefresh: undefined,
     onLocaleChanged: undefined,
     approvalMonitor: null,
+    decisionLedger: null,
     starPrompt: null,
     cloudRuntime: null,
     bgDesktop: null,

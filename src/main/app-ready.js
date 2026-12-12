@@ -46,6 +46,7 @@ const {
   installPluginQuiesceHandler,
   resolveDesktopCloudCredentials,
   readDesktopCloudStatus,
+  createDesktopControlExtensions,
 } = require('./app-ready-services');
 
 const YIELD_BUDGET_MS = 8;
@@ -437,6 +438,7 @@ async function runAppReady({
         state.desktopResources?.pty?.readSession?.(payload?.id, payload)
         ?? { ok: false, status: 404, error: 'terminal session not found' }
       ),
+      ...createDesktopControlExtensions(state, taskProtection),
     },
   });
   try {
@@ -574,7 +576,7 @@ async function runAppReady({
   }));
   state.startupUiReady = true;
 
-  installApprovalMonitor(state, dsh);
+  installApprovalMonitor(state, dsh, taskProtection);
   installStarPrompt(state, dsh, { shellOverlays, updateCenterWindow });
   watchSystemTheme();
   await yieldTurn();

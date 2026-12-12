@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { orderBotChats } from '../../src/shared/index.js';
 import { isClosedStatus } from './items-validation.js';
+import { isSilentTurnEndReason } from './runtime-live-wiring.js';
 import { createSessionHandoverOps } from './session-handover.js';
 
 const LEGACY_WORKER_MATCH_BEFORE_MS = 5_000;
@@ -592,6 +593,18 @@ async function admitTurnContentForAgent(ctx, contentParts) {
   return { ok: true, content: cleanStored };
 }
 
+/** @param {any} reason @param {string[]} texts */
+function buildControllerTurnEndResult(reason, texts) {
+  const kind = reason?.kind ?? 'completed';
+  const silent = isSilentTurnEndReason(reason);
+  return {
+    ok: kind === 'completed',
+    reply: silent ? '' : texts.join('\n').trim(),
+    reason: kind,
+    ...(silent ? { presentation: 'silent', silent: true } : {}),
+  };
+}
+
 /** @param {any} params */
 export function executeControllerTurn(params) {
   const { ctx, controller, sessionId, promptText, images = [], timeoutMs, requestId, effectiveSource, registerInFlight, eventText } = params;
@@ -657,8 +670,7 @@ export function executeControllerTurn(params) {
           const t = eventText({ data: d }).trim();
           if (t) texts.push(t);
         } else if (event?.type === 'turn/end') {
-          const kind = d.reason?.kind ?? 'completed';
-          finish({ ok: kind === 'completed', reply: texts.join('\n').trim(), reason: kind });
+          finish(buildControllerTurnEndResult(d.reason, texts));
         }
       }, { global: true })
       : null;

@@ -6,7 +6,8 @@ const path = require('node:path');
 const { atomicWriteFile, safeRemove } = require('../../shared/fs-safe');
 const { constantTimeEqual } = require('../../shared/secret');
 const { assertAuthEpochCasUnchanged, createAuthEpochFence } = require('./cloud-handoff');
-const { createCloudError, isPlainObject, normalizeNonEmptyId } = require('./crypto-envelope');
+const { assertUrlNotBlockedControlOrigin } = require('./control-origin-guard');
+const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
 const handoffSnapshot = require('./handoff-snapshot');
 const { computeBundleSha256, packLocalSessionToBundle, sha256Hex } = require('./portable-bundle');
 const { assertNoSymlinkSegmentsUnder } = require('./portable-bundle-jsonl');
@@ -17,7 +18,7 @@ const STAGING_DIR_NAME = '.wisle-move-staging';
 /**
  * Normalize an auth-state object into canonical CAS comparison fields.
  * @param {Record<string, any> | null | undefined} raw
- * @returns {{ authEpoch: number, signedIn: boolean, accountId: string | null, serverOrigin: string | null }}
+ * @returns {{ authEpoch: number, signedIn: boolean, accountId: string | null, serverOrigin: string | null, accessToken: string | null }}
  */
 function normalizeAuthState(raw) {
   const obj = isPlainObject(raw) ? raw : {};
@@ -28,8 +29,113 @@ function normalizeAuthState(raw) {
   const serverOrigin = typeof obj.serverOrigin === 'string' && obj.serverOrigin.trim()
     ? obj.serverOrigin.trim()
     : null;
+  const accessToken = typeof obj.accessToken === 'string' && obj.accessToken.trim()
+    ? obj.accessToken.trim()
+    : null;
   const signedIn = typeof obj.signedIn === 'boolean' ? obj.signedIn : Boolean(accountId);
-  return { authEpoch, signedIn, accountId, serverOrigin };
+  return { authEpoch, signedIn, accountId, serverOrigin, accessToken };
+}
+
+/** @param {Record<string, any>} deps @param {Record<string, any>} ctx */
+function resolveLocationCasEndpoint(deps, ctx) {
+  const rawOrigin = ctx.liveAuth.serverOrigin || deps.locationCasOrigin || '';
+  if (!rawOrigin) {
+    throw createCloudError('CLOUD_NOT_SIGNED_IN', 'Remote location CAS commit requires an active serverOrigin');
+  }
+  const serverOrigin = normalizeServerOrigin(rawOrigin);
+  const rawSpace = typeof ctx.payload.spaceId === 'string' ? ctx.payload.spaceId.trim() : '';
+  const spaceId = rawSpace || (typeof deps.getActiveSpaceId === 'function' ? deps.getActiveSpaceId() : '') || '';
+  const customPath = typeof ctx.payload.locationCasPath === 'string' && ctx.payload.locationCasPath.startsWith('/api/')
+    ? ctx.payload.locationCasPath
+    : '';
+  const apiPath = customPath || (spaceId
+    ? `/api/v1/spaces/${encodeURIComponent(spaceId)}/workspaces/location-cas`
+    : '/api/v1/workspaces/location-cas');
+  return new URL(apiPath, serverOrigin).toString();
+}
+
+/** @param {any} parsed @param {string} fallback */
+function extractCasErrorMessage(parsed, fallback) {
+  const errObj = isPlainObject(parsed?.error) ? parsed.error : null;
+  if (typeof errObj?.message === 'string' && errObj.message) return errObj.message;
+  if (typeof parsed?.error === 'string' && parsed.error) return parsed.error;
+  return fallback;
+}
+
+/** @param {Response} response @param {any} parsed @param {string} targetHostId */
+function parseLocationCasResponse(response, parsed, targetHostId) {
+  if (response.status === 409) {
+    const msg = extractCasErrorMessage(parsed, 'Multi-host workspace takeover CAS conflict (409)');
+    const currentLocation = parsed?.currentLocation ?? parsed?.error?.details ?? null;
+    throw Object.assign(createCloudError('MOVE_LOCATION_CAS_CONFLICT', msg), { status: 409, currentLocation });
+  }
+  if (!response.ok || parsed?.ok === false) {
+    const code = typeof parsed?.error?.code === 'string' ? parsed.error.code : 'MOVE_LOCATION_CAS_FAILED';
+    const msg = extractCasErrorMessage(parsed, `Remote location CAS failed with HTTP ${response.status}`);
+    throw Object.assign(createCloudError(code, msg), { status: response.status });
+  }
+  const data = parsed?.ok === true && isPlainObject(parsed.data)
+    ? parsed.data
+    : (isPlainObject(parsed) ? parsed : {});
+  const hostId = typeof data.hostId === 'string' && data.hostId ? data.hostId : targetHostId;
+  return { remoteCommitted: true, hostId, location: data };
+}
+
+/**
+ * Commit a multi-host workspace takeover location CAS to Wisle-Cloud.
+ * Sends `expectedHostId`, `expectedGeneration`, and `authEpoch` and maps HTTP 409
+ * to `MOVE_LOCATION_CAS_CONFLICT` so the caller atomically rolls back local staging.
+ * @param {Record<string, any>} deps
+ * @param {Record<string, any>} ctx
+ */
+async function commitRemoteWorkspaceLocationCas(deps, ctx) {
+  const url = resolveLocationCasEndpoint(deps, ctx);
+  await assertUrlNotBlockedControlOrigin(url, {
+    blockedOrigins: deps.blockedControlOrigins,
+    lookupImpl: deps.lookupHost,
+  });
+  const fetchImpl = typeof deps.fetchImpl === 'function' ? deps.fetchImpl : fetch;
+  /** @type {Record<string, string>} */
+  const headers = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+    'Idempotency-Key': ctx.genCtx.requestId,
+  };
+  if (ctx.liveAuth.accessToken) headers.Authorization = `Bearer ${ctx.liveAuth.accessToken}`;
+  const body = {
+    moveId: ctx.genCtx.moveId,
+    requestId: ctx.genCtx.requestId,
+    workspaceRef: ctx.genCtx.workspaceRef,
+    targetWorkspaceRef: ctx.targetWorkspaceRef,
+    sourceMachineRef: ctx.genCtx.sourceMachineRef,
+    targetMachineRef: ctx.genCtx.targetMachineRef,
+    expectedHostId: ctx.expectedHostId,
+    targetHostId: ctx.targetHostId,
+    expectedGeneration: ctx.capturedGeneration,
+    nextGeneration: ctx.nextGeneration,
+    authEpoch: ctx.liveAuth.authEpoch,
+    manifestSha256: ctx.manifestSha256,
+  };
+  let response;
+  try {
+    response = await fetchImpl(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (error) {
+    throw createCloudError('MOVE_LOCATION_CAS_FAILED', `Remote location CAS request failed: ${errorMessageOf(error)}`);
+  }
+  if (response.status >= 300 && response.status < 400) {
+    throw Object.assign(
+      createCloudError('SSRF_REDIRECT_BLOCKED', `Remote location CAS redirect (HTTP ${response.status}) is blocked (fail-closed)`),
+      { status: response.status, location: response.headers.get('location') || '' },
+    );
+  }
+  const parsed = /** @type {any} */ (await response.json().catch(() => null));
+  return parseLocationCasResponse(response, parsed, ctx.targetHostId);
 }
 
 /**
@@ -306,6 +412,12 @@ async function packMoveArtifacts(deps, payload, moveId) {
  *   stageToTarget?: (ctx: Record<string, any>) => Promise<void> | void,
  *   verifyStaging?: (ctx: Record<string, any>) => Promise<void> | void,
  *   commitTargetLocation?: (ctx: Record<string, any>) => Promise<Record<string, any> | void> | Record<string, any> | void,
+ *   fetchImpl?: typeof fetch,
+ *   blockedControlOrigins?: string[] | (() => string[]),
+ *   lookupHost?: (host: string, opts?: any) => Promise<any>,
+ *   getActiveSpaceId?: () => string | null,
+ *   locationCasOrigin?: string,
+ *   commitRemoteLocation?: boolean,
  *   workspaceAuthority?: any,
  *   dshHome?: string,
  *   now?: () => number,
@@ -401,8 +513,11 @@ function createWorkspaceMoveCoordinator(deps) {
     }
     const genCtx = { moveId, requestId, sourceMachineRef, targetMachineRef, workspaceRef: payload.workspaceRef };
     const capturedGeneration = await readSourceGeneration(genCtx);
-    if (payload.expectedSourceGeneration !== undefined && capturedGeneration !== payload.expectedSourceGeneration) {
-      throw createCloudError('MOVE_SOURCE_GENERATION_CONFLICT', `Expected source generation ${payload.expectedSourceGeneration}, current is ${capturedGeneration}`);
+    const expectedGen = payload.expectedGeneration !== undefined
+      ? payload.expectedGeneration
+      : payload.expectedSourceGeneration;
+    if (expectedGen !== undefined && capturedGeneration !== expectedGen) {
+      throw createCloudError('MOVE_SOURCE_GENERATION_CONFLICT', `Expected source generation ${expectedGen}, current is ${capturedGeneration}`);
     }
 
     /** @type {{ unfreeze?: () => Promise<void> | void } | null} */
@@ -458,24 +573,52 @@ function createWorkspaceMoveCoordinator(deps) {
         );
       }
       const nextGeneration = capturedGeneration + 1;
-      const published = typeof deps.commitTargetLocation === 'function'
-        ? await deps.commitTargetLocation({
+      const targetWorkspaceRef = payload.targetWorkspaceRef ?? payload.workspaceRef;
+      const expectedHostId = typeof payload.expectedHostId === 'string' && payload.expectedHostId.trim()
+        ? payload.expectedHostId.trim()
+        : genCtx.sourceMachineRef;
+      const targetHostId = typeof payload.targetHostId === 'string' && payload.targetHostId.trim()
+        ? payload.targetHostId.trim()
+        : genCtx.targetMachineRef;
+      const shouldCommitRemote = typeof deps.commitTargetLocation !== 'function'
+        && Boolean(liveAuth.serverOrigin || deps.locationCasOrigin)
+        && (Boolean(payload.expectedHostId) || payload.commitRemoteLocation === true || deps.commitRemoteLocation === true);
+      let published = null;
+      if (typeof deps.commitTargetLocation === 'function') {
+        published = await deps.commitTargetLocation({
           ...genCtx,
           stagingDir,
-          targetWorkspaceRef: payload.targetWorkspaceRef ?? payload.workspaceRef,
+          targetWorkspaceRef,
+          expectedHostId,
+          targetHostId,
+          expectedGeneration: capturedGeneration,
           previousGeneration: capturedGeneration,
           generation: nextGeneration,
           authEpoch: liveAuth.authEpoch,
           manifest: verified.manifest,
           manifestSha256,
-        })
-        : null;
+        });
+      } else if (shouldCommitRemote) {
+        published = await commitRemoteWorkspaceLocationCas(deps, {
+          genCtx,
+          liveAuth,
+          payload,
+          targetWorkspaceRef,
+          expectedHostId,
+          targetHostId,
+          capturedGeneration,
+          nextGeneration,
+          manifestSha256,
+        });
+      }
       if (typeof deps.getSourceGeneration !== 'function') generations.set(workspaceKey(genCtx), nextGeneration);
       return {
         ok: true,
         status: 'committed',
         ...genCtx,
-        targetWorkspaceRef: payload.targetWorkspaceRef ?? payload.workspaceRef,
+        targetWorkspaceRef,
+        expectedHostId,
+        targetHostId,
         previousGeneration: capturedGeneration,
         generation: nextGeneration,
         authEpoch: liveAuth.authEpoch,

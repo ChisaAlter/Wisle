@@ -10,10 +10,12 @@
  *   hard-suppresses all future blind resends for `(decisionId, channel, revision)`.
  */
 import crypto from 'node:crypto';
+import { internalSecret } from '../../../../dsh-shared/lib/internal-secret.mjs';
 import { createDingtalkApi } from '../dingtalk/dingtalk-api.mjs';
 import { TelegramApi, validTelegramToken } from '../telegram/telegram-api.mjs';
 
 export const SUPPRESSED_UNKNOWN_NO_BLIND_RESEND = 'delivery_status_unknown_no_blind_resend';
+const DECISION_LEDGER_BRIDGE_TIMEOUT_MS = 10_000;
 
 function cleanStr(value) {
   return typeof value === 'string' && value.trim() ? value.trim() : '';
@@ -181,6 +183,126 @@ export function createLocalDeliveryLedger({ nowImpl = Date.now } = {}) {
     listClaims: ({ decisionId } = {}) => [...claimsById.values()]
       .filter((c) => !decisionId || c.decisionId === decisionId)
       .map((c) => ({ ...c })),
+  };
+}
+
+/**
+ * Resolve desktop control-bridge connection info for cross-process
+ * `POST /desktop/decision-ledger`. Bearer credentials are read strictly from
+ * the in-process read-only secret store (`internalSecret`), never `process.env`.
+ */
+export function resolveDesktopDecisionLedgerConfig({ env = process.env, readSecret = internalSecret } = {}) {
+  const url = cleanStr(env?.DSH_DESKTOP_INSTALL_URL) || cleanStr(env?.DSH_CAPTAIN_CLOUD_CONTROL_ORIGIN);
+  const token = cleanStr(readSecret('DSH_CAPTAIN_CLOUD_CONTROL_TOKEN'))
+    || cleanStr(readSecret('DSH_DESKTOP_INSTALL_TOKEN'));
+  return url && token ? { url: url.replace(/\/+$/, ''), token } : null;
+}
+
+/**
+ * Create an HTTP client for main-process `POST /desktop/decision-ledger`.
+ */
+export function createRemoteDecisionLedgerClient({
+  getConfig = () => resolveDesktopDecisionLedgerConfig(),
+  fetchImpl = fetch,
+  timeoutMs = DECISION_LEDGER_BRIDGE_TIMEOUT_MS,
+} = {}) {
+  async function postAction(action, body = {}) {
+    const cfg = typeof getConfig === 'function' ? getConfig() : null;
+    if (!cfg) {
+      throw Object.assign(new Error('Desktop decision-ledger control bridge is not configured'), {
+        code: 'bridge_unavailable',
+      });
+    }
+    const response = await fetchImpl(`${cfg.url}/desktop/decision-ledger`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${cfg.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ action, ...body }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const parsed = await response.json().catch(() => null);
+    if (!response.ok || !parsed || typeof parsed !== 'object') {
+      const errMsg = parsed?.error || `Decision ledger bridge failed with HTTP ${response.status}`;
+      throw Object.assign(new Error(errMsg), {
+        code: cleanStr(parsed?.code) || 'bridge_http_error',
+        status: response.status,
+      });
+    }
+    return parsed;
+  }
+
+  return {
+    register: (input) => postAction('register', input),
+    bumpRevision: (decisionId, nextPayload, options = {}) => postAction('bump-revision', {
+      decisionId,
+      nextPayload,
+      ...options,
+    }),
+    claimSend: (input) => postAction('claim-send', input),
+    completeSend: (claimId, fencingToken, outcome = {}) => postAction('complete-send', {
+      claimId,
+      fencingToken,
+      outcome,
+    }),
+    act: (decisionId, expectedRevision, decisionAction, actionId, actor, options = {}) => postAction('act', {
+      decisionId,
+      expectedRevision,
+      decisionAction,
+      actionId,
+      actor,
+      ...options,
+    }),
+    observe: (input) => postAction('observe', input),
+    get: (decisionId) => postAction('get', { decisionId }),
+  };
+}
+
+/**
+ * Auto-selecting delivery ledger for `dsh-im`:
+ * - Uses main-process `POST /desktop/decision-ledger` whenever the control bridge
+ *   URL and `internalSecret('DSH_CAPTAIN_CLOUD_CONTROL_TOKEN')` (or install token) are active.
+ * - Falls back seamlessly to the local in-memory ledger in standalone/unit-test runs.
+ */
+export function createAutoDeliveryLedger({
+  fallbackLedger = createLocalDeliveryLedger(),
+  env = process.env,
+  readSecret = internalSecret,
+  fetchImpl = fetch,
+  timeoutMs = DECISION_LEDGER_BRIDGE_TIMEOUT_MS,
+} = {}) {
+  const getConfig = () => resolveDesktopDecisionLedgerConfig({ env, readSecret });
+  const remote = createRemoteDecisionLedgerClient({ getConfig, fetchImpl, timeoutMs });
+  /** @type {Set<string>} */
+  const remoteClaimIds = new Set();
+
+  return {
+    isRemoteActive: () => Boolean(getConfig()),
+    async claimSend(input) {
+      if (getConfig()) {
+        const res = await remote.claimSend(input);
+        if (res?.allowed && res?.claimId) remoteClaimIds.add(res.claimId);
+        return res;
+      }
+      return fallbackLedger.claimSend(input);
+    },
+    async completeSend(claimId, fencingToken, outcome = {}) {
+      if (remoteClaimIds.has(claimId) || getConfig()) {
+        remoteClaimIds.delete(claimId);
+        return remote.completeSend(claimId, fencingToken, outcome);
+      }
+      return fallbackLedger.completeSend(claimId, fencingToken, outcome);
+    },
+    register: (input) => (getConfig() ? remote.register(input) : null),
+    bumpRevision: (decisionId, nextPayload, options = {}) => (getConfig() ? remote.bumpRevision(decisionId, nextPayload, options) : null),
+    act: (decisionId, expectedRevision, decisionAction, actionId, actor, options = {}) => (
+      getConfig() ? remote.act(decisionId, expectedRevision, decisionAction, actionId, actor, options) : null
+    ),
+    observe: (input) => (getConfig() ? remote.observe(input) : null),
+    get: (decisionId) => (getConfig() ? remote.get(decisionId) : null),
+    getClaim: (claimId) => fallbackLedger.getClaim(claimId),
+    listClaims: (filter) => fallbackLedger.listClaims(filter),
   };
 }
 

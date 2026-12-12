@@ -17,6 +17,7 @@ import {
 } from './prompt-project-context.js';
 import { recordSessionAssistantUsage } from './usage-metering.js';
 import { installTurnStoppingGate } from './turn-stopping-gate.js';
+import { isSilentTurnEndReason } from './runtime-live-wiring.js';
 
 export {
   ACTIVE_WORK_MAX_BYTES, ACTIVE_WORK_MAX_LINES, buildActiveWorkSection,
@@ -365,9 +366,9 @@ function notifyPetFailureTurn(runtime, bot, reasonKind) {
   return true;
 }
 
-/** @param {any} runtime @param {any} bot @param {string} finalText @param {string} reasonKind */
-export function maybeNotifyPetOutbox(runtime, bot, finalText, reasonKind) {
-  if (!runtime?.dshHome) return false;
+/** @param {any} runtime @param {any} bot @param {string} finalText @param {string} reasonKind @param {any} [reason] */
+export function maybeNotifyPetOutbox(runtime, bot, finalText, reasonKind, reason = null) {
+  if (!runtime?.dshHome || isSilentTurnEndReason(reason)) return false;
   const petBotId = runtime.botsStore?.getGlobalConfig?.()?.petBotId ?? null;
   if (petBotId && petBotId !== bot.id) return false;
   const delivery = normalizeQuietDelivery(finalText);
@@ -620,14 +621,15 @@ export function installBotPromptAndTurnHooks(ctx, runtimeOrGetter) {
     if (!turn) return;
     persistTurnSnapshot(runtime, sessionId, turn);
     if (turn.isWorker || !turn.isV2Body) return;
-    const reasonKind = String(event?.data?.reason?.kind ?? 'completed');
+    const reason = event?.data?.reason;
+    const reasonKind = String(reason?.kind ?? 'completed');
     const finalText = turn.assistantTexts.join('\n').trim();
     const currentBot = runtime.botsStore.getBot(turn.botId);
     if (currentBot?.firstRun && turn.hasOwnerMsg && !turn.isKickoff && reasonKind === 'completed' && currentBot.chatSessionId === sessionId) {
       runtime.botsStore.updateBot(currentBot.id, { firstRun: false });
       runtime.eventBus?.emit({ botIds: [currentBot.id], kinds: ['bot'] });
     }
-    if (currentBot) maybeNotifyPetOutbox(runtime, currentBot, finalText, reasonKind);
+    if (currentBot && !isSilentTurnEndReason(reason)) maybeNotifyPetOutbox(runtime, currentBot, finalText, reasonKind, reason);
   };
 
   /** @param {any} payload */

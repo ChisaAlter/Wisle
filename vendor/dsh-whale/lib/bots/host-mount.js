@@ -14,6 +14,7 @@ import {
   botPresetDefinition,
   botWorkerPresetDefinition,
 } from '../preset.js';
+import { ensureBuiltinEndTurnTool, installSubagentBriefListener } from './runtime-live-wiring.js';
 
 /** @param {unknown} preset */
 function isBotPresetId(preset) {
@@ -150,6 +151,11 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
       }
     });
     if (typeof offCreated === 'function') hookDisposers.push(offCreated);
+    const offBrief = installSubagentBriefListener(ctx, () => getRuntimeIfReady(), {
+      loadRuntimeMod,
+      shouldLazyLoad: (parent) => !disposed && (isBotExecution(parent) || fs.existsSync(dbFile)),
+    });
+    if (typeof offBrief === 'function') hookDisposers.push(offBrief);
   }
 
   const disposeAll = () => {
@@ -192,14 +198,21 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
   }), 'dsh-bots:http');
 
   ctx.inject?.(['tools'], (/** @type {any} */ host) => {
-    const install = () => host.tools?.guard?.((/** @type {any} */ exec) => {
-      if (disposed) return undefined;
-      if (!runtimeMod) {
-        if (isBotExecution(exec)) void loadRuntimeMod();
-        return undefined;
-      }
-      return runtimeMod.evaluateBotToolGuard(getRuntimeIfReady(), exec, { presetScoped: false });
-    }) ?? (() => {});
+    const install = () => {
+      const offGuard = host.tools?.guard?.((/** @type {any} */ exec) => {
+        if (disposed) return undefined;
+        if (!runtimeMod) {
+          if (isBotExecution(exec)) void loadRuntimeMod();
+          return undefined;
+        }
+        return runtimeMod.evaluateBotToolGuard(getRuntimeIfReady(), exec, { presetScoped: false });
+      });
+      const offEndTurn = ensureBuiltinEndTurnTool(host);
+      return () => {
+        try { offEndTurn?.(); } catch { /* Best-effort end_turn teardown. */ }
+        try { offGuard?.(); } catch { /* Best-effort tool guard teardown. */ }
+      };
+    };
     return typeof host.effect === 'function' ? host.effect(install, 'dsh-bots:tool-guard') : install();
   });
 

@@ -29,6 +29,7 @@ import {
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { BotItemDetailView, type WorkItemFull } from './BotItemDetailView';
+import { BotParkedBadge } from './BotWorkReviewPanel';
 import {
   IconCheck,
   IconChevronLeft,
@@ -64,14 +65,7 @@ export interface BotGroupItemsPanelProps {
 
 const RPC_GROUPS_ITEMS = RPC_METHODS.GROUPS_ITEMS;
 
-const STATUS_GROUPS: Array<WorkItemFull['status']> = [
-  'needs_you',
-  'working',
-  'waiting',
-  'planned',
-  'done',
-  'canceled',
-];
+const STATUS_GROUPS: Array<WorkItemFull['status']> = ['needs_you', 'review', 'working', 'waiting', 'parked', 'planned', 'done', 'canceled'];
 
 function normalizeGroupItems(rawItems: unknown, fallbackBotId?: string): GroupWorkItem[] {
   if (!Array.isArray(rawItems)) {
@@ -629,6 +623,9 @@ export function BotGroupItemsPanel({
                                   <span className="dsh-bots-waiting-ring" aria-hidden="true" />
                                   <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
                                 </span>
+                              )}
+                              {(item.status === 'parked' || Boolean(item.parkedReason)) && (
+                                <BotParkedBadge reason={item.parkedReason} deadline={item.parkedDeadline} />
                               )}
                               {stale && (
                                 <span className="dsh-bots-badge dsh-bots-badge-warn">

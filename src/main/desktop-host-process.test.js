@@ -123,7 +123,7 @@ export async function runProfile(options) {
       composition: { plugins: [{ name: 'bad', source: 'user' }], services: [], omittedPlugins: 0, omittedServices: 0 },
     });
   }
-  const secretKeysInEnv = ['DSH_DESKTOP_INSTALL_TOKEN', 'DSHD_TASK_CONTROL_TOKEN', 'DSHD_PLATFORM_TOKEN']
+  const secretKeysInEnv = ['DSH_DESKTOP_INSTALL_TOKEN', 'DSHD_TASK_CONTROL_TOKEN', 'DSHD_PLATFORM_TOKEN', 'DSH_CAPTAIN_CLOUD_CONTROL_TOKEN']
     .filter((key) => Object.prototype.hasOwnProperty.call(process.env, key));
   writeFileSync(${JSON.stringify(recordFile)}, JSON.stringify({
     cwd: process.cwd(),
@@ -141,6 +141,8 @@ export async function runProfile(options) {
       install: internalSecret('DSH_DESKTOP_INSTALL_TOKEN'),
       task: internalSecret('DSHD_TASK_CONTROL_TOKEN'),
       platform: internalSecret('DSHD_PLATFORM_TOKEN'),
+      captain: internalSecret('DSH_CAPTAIN_CLOUD_CONTROL_TOKEN'),
+      disallowed: internalSecret('UNLISTED_SECRET_KEY'),
     },
     execArgv: process.execArgv,
     electronRunAsNode: process.env.ELECTRON_RUN_AS_NODE,
@@ -274,7 +276,7 @@ process.on('message', (msg) => {
     writeFileSync(${JSON.stringify(reportFile)}, JSON.stringify({
       execArgv: process.execArgv,
       electronRunAsNode: process.env.ELECTRON_RUN_AS_NODE,
-      envSecrets: ['DSH_DESKTOP_INSTALL_TOKEN', 'DSHD_TASK_CONTROL_TOKEN', 'DSHD_PLATFORM_TOKEN'].filter((k) => k in process.env),
+      envSecrets: ['DSH_DESKTOP_INSTALL_TOKEN', 'DSHD_TASK_CONTROL_TOKEN', 'DSHD_PLATFORM_TOKEN', 'DSH_CAPTAIN_CLOUD_CONTROL_TOKEN'].filter((k) => k in process.env),
       authSecretLen: auth?.secret?.length,
       bootConfig: boot,
     }));
@@ -308,10 +310,13 @@ process.send({ type: 'starting', runId: 'run-123' });
       DSH_DESKTOP_INSTALL_TOKEN: 'install-sec',
       DSHD_TASK_CONTROL_TOKEN: 'task-sec',
       DSHD_PLATFORM_TOKEN: 'plat-sec',
+      DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: 'dsh_capt_sec',
+      UNLISTED_SECRET_KEY: 'must-be-dropped',
     },
     env: {
       PLAIN_VAR: 'kept',
       DSH_DESKTOP_INSTALL_TOKEN: 'must-be-stripped',
+      DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: 'must-be-stripped-captain',
     },
     entryPath: fakeEntry,
     nodeExecutable: process.execPath,
@@ -338,6 +343,8 @@ process.send({ type: 'starting', runId: 'run-123' });
   assert.equal(report.bootConfig.skipUserPlugins, true);
   assert.deepEqual(report.bootConfig.patchFiles, ['a.patch.yml']);
   assert.equal(report.bootConfig.internalSecrets.DSH_DESKTOP_INSTALL_TOKEN, 'install-sec');
+  assert.equal(report.bootConfig.internalSecrets.DSH_CAPTAIN_CLOUD_CONTROL_TOKEN, 'dsh_capt_sec');
+  assert.equal(report.bootConfig.internalSecrets.UNLISTED_SECRET_KEY, undefined);
 });
 
 test('DesktopHostProcess surfaces fatal diagnostic, rejects unowned URLs, and escalates hung stop to killProcessTree', async (t) => {
@@ -446,6 +453,11 @@ test('wisle-desktop-host.mjs boots real ESM entry with dual anchors, cold-start 
       DSH_DESKTOP_INSTALL_TOKEN: 'real-install-token',
       DSHD_TASK_CONTROL_TOKEN: 'real-task-token',
       DSHD_PLATFORM_TOKEN: 'real-platform-token',
+      DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: 'dsh_capt_real_host_token',
+      UNLISTED_SECRET_KEY: 'must-not-store',
+    },
+    env: {
+      DSH_CAPTAIN_CLOUD_CONTROL_TOKEN: 'env-leak-must-strip',
     },
     nodeExecutable: process.execPath,
   });
@@ -474,6 +486,8 @@ test('wisle-desktop-host.mjs boots real ESM entry with dual anchors, cold-start 
     install: 'real-install-token',
     task: 'real-task-token',
     platform: 'real-platform-token',
+    captain: 'dsh_capt_real_host_token',
+    disallowed: '',
   });
 
   // Second boot with existing profiles/web/package.json hits loadProfileDirectory instead of loadProfile.

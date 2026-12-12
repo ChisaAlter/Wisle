@@ -7,7 +7,7 @@
  * delivery outcomes when a channel is disconnected or rejects delivery.
  */
 import { getSharedActionTokenRegistry } from './action-tokens.mjs';
-import { executeClaimedDelivery, validateDeliveryRequest } from './delivery-claim.mjs';
+import { createAutoDeliveryLedger, executeClaimedDelivery, validateDeliveryRequest } from './delivery-claim.mjs';
 
 export const BOT_OUTBOUND_BRIDGE_SYMBOL = Symbol.for('whaleisle.dsh-im.bot-outbound-bridge');
 
@@ -638,7 +638,9 @@ export function createBotOutboundBridge(ctx = null, options = {}) {
   /** @type {Set<Function>} */
   const actionHandlers = new Set();
   const logger = options.logger ?? (typeof ctx?.logger === 'function' ? ctx.logger('dsh-im:bot-outbound') : console);
-  let activeDeliveryLedger = options.deliveryLedger ?? null;
+  let activeDeliveryLedger = options.deliveryLedger === undefined
+    ? createAutoDeliveryLedger({ fetchImpl: options.fetchImpl })
+    : options.deliveryLedger;
 
   if (options.senders && typeof options.senders === 'object') {
     for (const [key, handler] of Object.entries(options.senders)) {

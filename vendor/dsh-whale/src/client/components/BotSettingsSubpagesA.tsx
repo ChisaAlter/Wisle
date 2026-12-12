@@ -26,6 +26,7 @@ import {
   type BotResolvedPermissions,
   type BotWorkerAgentOption,
 } from '../store/rpc';
+import { BotWritableDirsSection } from './BotWritableDirsSection';
 import {
   IconAlertTriangle,
   IconCopy,
@@ -484,6 +485,8 @@ export function BotComputerSubpage({ bot }: SubpageProps) {
       <SettingsGroup title={tr('settings.bots.project.title', 'Linked project')}>
         <BotProjectBindingRow bot={bot} />
       </SettingsGroup>
+
+      <BotWritableDirsSection bot={bot} />
     </div>
   );
 }
