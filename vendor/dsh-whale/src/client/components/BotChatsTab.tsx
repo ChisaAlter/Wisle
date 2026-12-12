@@ -6,6 +6,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -31,8 +32,7 @@ import {
   type BotWorkerRow,
 } from '../store/rpc';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
-import { SettingsSelect } from './Primitives';
-import { useAnchoredPopoverDismiss } from './useAnchoredPopoverDismiss';
+import { AccessibleMenu, ModalDialog, SettingsSelect, SplitRow } from './Primitives';
 import {
   IconExternalLink,
   IconHome,
@@ -80,6 +80,8 @@ interface ChatContextMenuState {
 }
 
 interface WorkerTooltipState {
+  key: string;
+  tooltipId: string;
   worker: ExtendedWorkerRow;
   rect: DOMRect;
 }
@@ -229,8 +231,11 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
   const [stoppingWorkIds, setStoppingWorkIds] = useState<Record<string, boolean>>({});
   const [tooltip, setTooltip] = useState<WorkerTooltipState | null>(null);
 
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  const crewPanelId = useId();
+  const workerTooltipIdPrefix = useId();
+  const adoptSessionInputRef = useRef<HTMLInputElement | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
+  const hideTimerRef = useRef<number | null>(null);
 
   const loadCrew = useCallback(async () => {
     const rows = await botsStore.listCrew(bot.id);
@@ -268,37 +273,47 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
   }, [bot.id, changeSeq, loadCrew]);
 
   useEffect(() => {
-    if (!adoptModalOpen) return undefined;
-    const handleEsc = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setAdoptModalOpen(false);
-    };
-    document.addEventListener('keydown', handleEsc);
-    return () => document.removeEventListener('keydown', handleEsc);
-  }, [adoptModalOpen]);
-
-  useEffect(() => {
     if (changeSeq > 0) {
       void botsStore.refreshBotChatTree(bot.id);
     }
   }, [bot.id, changeSeq]);
 
-  // Dismiss context menu on outside pointerdown / Escape / scroll (excluding its trigger button)
-  useAnchoredPopoverDismiss({
-    open: Boolean(menuState),
-    popoverRef: menuRef,
-    triggerEl: menuState?.triggerEl ?? null,
-    contextTriggerEl: menuState?.contextTriggerEl ?? null,
-    onClose: () => setMenuState(null),
-    closeOnScroll: true,
-  });
+  const clearTooltipTimers = useCallback(() => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current);
+      hoverTimerRef.current = null;
+    }
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+  }, []);
+
+  const hideWorkerTooltip = useCallback(() => {
+    clearTooltipTimers();
+    setTooltip(null);
+  }, [clearTooltipTimers]);
+
+  useEffect(() => {
+    if (!tooltip || typeof document === 'undefined') {
+      return undefined;
+    }
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        hideWorkerTooltip();
+      }
+    };
+    document.addEventListener('keydown', handleEsc, true);
+    return () => document.removeEventListener('keydown', handleEsc, true);
+  }, [hideWorkerTooltip, tooltip]);
 
   useEffect(() => {
     return () => {
-      if (hoverTimerRef.current !== null) {
-        window.clearTimeout(hoverTimerRef.current);
-      }
+      clearTooltipTimers();
     };
-  }, []);
+  }, [clearTooltipTimers]);
 
   // Debounced search RPC (supports both flat array and { chats, workers } split payloads)
   useEffect(() => {
@@ -554,22 +569,37 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
     setMenuState({ chat, isHome, isRunning, x, y, triggerEl, contextTriggerEl });
   };
 
-  const showWorkerTooltip = (worker: ExtendedWorkerRow, el: HTMLElement) => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-    }
+  const showWorkerTooltip = (
+    key: string,
+    tooltipId: string,
+    worker: ExtendedWorkerRow,
+    el: HTMLElement,
+    immediate = false,
+  ) => {
+    clearTooltipTimers();
     const rect = el.getBoundingClientRect();
+    if (immediate) {
+      setTooltip({ key, tooltipId, worker, rect });
+      return;
+    }
     hoverTimerRef.current = window.setTimeout(() => {
-      setTooltip({ worker, rect });
+      hoverTimerRef.current = null;
+      setTooltip({ key, tooltipId, worker, rect });
     }, 240);
   };
 
-  const hideWorkerTooltip = () => {
+  const scheduleHideWorkerTooltip = () => {
     if (hoverTimerRef.current !== null) {
       window.clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = null;
     }
-    setTooltip(null);
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+    }
+    hideTimerRef.current = window.setTimeout(() => {
+      hideTimerRef.current = null;
+      setTooltip(null);
+    }, 120);
   };
 
   const renderWorkerRow = (worker: ExtendedWorkerRow, key: string, parentChatTitle?: string) => {
@@ -587,68 +617,62 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
         ? Math.max(0, (enriched.settledAt ?? enriched.closedAt ?? startTs) - startTs)
         : null);
     const titleText = enriched.title || enriched.label || (zh ? '后台任务' : 'Worker');
+    const tooltipId = `${workerTooltipIdPrefix}-${key}`;
 
     return (
-      <div
+      <SplitRow
         key={key}
         className="dsh-bots-worker-monitor-row"
         data-stoppable={running && Boolean(workId) ? 'true' : 'false'}
-        tabIndex={0}
-        role="button"
-        onMouseEnter={(e) => showWorkerTooltip(enriched, e.currentTarget)}
-        onMouseLeave={hideWorkerTooltip}
-        onClick={() => {
+        onMouseEnter={(e) => showWorkerTooltip(key, tooltipId, enriched, e.currentTarget)}
+        onMouseLeave={scheduleHideWorkerTooltip}
+        onPrimaryFocus={(e) => showWorkerTooltip(key, tooltipId, enriched, e.currentTarget, true)}
+        onPrimaryBlur={hideWorkerTooltip}
+        primaryAriaDescribedBy={tooltip?.key === key ? tooltip.tooltipId : undefined}
+        onPrimaryClick={() => {
           hideWorkerTooltip();
-          if (enriched.sessionId) {
-            botsStore.openBotChat(bot.id, enriched.sessionId);
-          } else if (enriched.parentSessionId) {
-            botsStore.openBotChat(bot.id, enriched.parentSessionId);
+          const targetSessionId = enriched.sessionId ?? enriched.parentSessionId;
+          if (targetSessionId) {
+            botsStore.openBotChat(bot.id, targetSessionId);
           }
         }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            if (enriched.sessionId) {
-              botsStore.openBotChat(bot.id, enriched.sessionId);
-            }
-          }
-        }}
+        trailing={(
+          <div className="dsh-bots-worker-right-slot">
+            <div className="dsh-bots-worker-status-group">
+              {elapsedMs !== null && (
+                <span className="dsh-bots-worker-elapsed">{formatWorkerDuration(elapsedMs)}</span>
+              )}
+              <span
+                className={workerBadgeClass(enriched.state)}
+                data-dsh-bots-parked-badge={enriched.state === 'parked' || enriched.parkedReason ? '' : undefined}
+                title={enriched.parkedReason ? (zh ? `原因：${enriched.parkedReason}` : `Reason: ${enriched.parkedReason}`) : undefined}
+              >
+                {enriched.state !== 'parked' && enriched.parkedReason
+                  ? (zh ? `[已泊车] ${workerStateLabel(enriched.state, zh)}` : `[Parked] ${workerStateLabel(enriched.state, zh)}`)
+                  : workerStateLabel(enriched.state, zh)}
+              </span>
+            </div>
+
+            {running && workId && (
+              <button
+                type="button"
+                className="dsh-bots-worker-stop-btn"
+                disabled={stopping}
+                aria-label={zh ? `停止任务 ${titleText}` : `Stop ${titleText}`}
+                onClick={(e) => void handleStopWorker(enriched, e)}
+              >
+                {stopping ? <IconSpinner size={10} /> : <IconStopSquare size={9} />}
+                <span>{stopping ? (zh ? '停止中' : 'Stopping') : (zh ? '停止' : 'Stop')}</span>
+              </button>
+            )}
+          </div>
+        )}
       >
         <span className="dsh-bots-worker-dot" data-state={enriched.state} />
         <span className="dsh-bots-ellipsis" style={{ flex: 1, fontSize: 12 }}>
           {isSearching ? highlightMatch(titleText, trimmedQuery) : titleText}
         </span>
-
-        <div className="dsh-bots-worker-right-slot">
-          <div className="dsh-bots-worker-status-group">
-            {elapsedMs !== null && (
-              <span className="dsh-bots-worker-elapsed">{formatWorkerDuration(elapsedMs)}</span>
-            )}
-            <span
-              className={workerBadgeClass(enriched.state)}
-              data-dsh-bots-parked-badge={enriched.state === 'parked' || enriched.parkedReason ? '' : undefined}
-              title={enriched.parkedReason ? (zh ? `原因：${enriched.parkedReason}` : `Reason: ${enriched.parkedReason}`) : undefined}
-            >
-              {enriched.state !== 'parked' && enriched.parkedReason
-                ? (zh ? `[已泊车] ${workerStateLabel(enriched.state, zh)}` : `[Parked] ${workerStateLabel(enriched.state, zh)}`)
-                : workerStateLabel(enriched.state, zh)}
-            </span>
-          </div>
-
-          {running && workId && (
-            <button
-              type="button"
-              className="dsh-bots-worker-stop-btn"
-              disabled={stopping}
-              aria-label={zh ? `停止任务 ${titleText}` : `Stop ${titleText}`}
-              onClick={(e) => void handleStopWorker(enriched, e)}
-            >
-              {stopping ? <IconSpinner size={10} /> : <IconStopSquare size={9} />}
-              <span>{stopping ? (zh ? '停止中' : 'Stopping') : (zh ? '停止' : 'Stop')}</span>
-            </button>
-          )}
-        </div>
-      </div>
+      </SplitRow>
     );
   };
 
@@ -670,23 +694,23 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
 
     return (
       <div key={chat.chatId} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-        <div
+        <SplitRow
           className="dsh-bots-tree-row dsh-bots-chat-row"
           data-active={active ? 'true' : 'false'}
           data-menu-open={menuOpenForRow ? 'true' : 'false'}
           style={isDeleting ? { opacity: 0.5, pointerEvents: 'none' } : undefined}
-          onClick={() => openChat(chat, isHome)}
+          primaryAriaCurrent={active ? 'page' : undefined}
+          onPrimaryClick={() => openChat(chat, isHome)}
           onContextMenu={(e) => {
             e.preventDefault();
             e.stopPropagation();
             openChatMenuAt(chat, isHome, isRunning, e.clientX, e.clientY, null, e.currentTarget);
           }}
-        >
-          {workers.length > 0 && !isSearching ? (
+          leading={workers.length > 0 && !isSearching ? (
             <button
               type="button"
               className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-              style={{ width: 18, height: 18 }}
+              style={{ minWidth: 24, minHeight: 24, width: 24, height: 24 }}
               aria-label={expanded ? (zh ? '收起后台任务' : 'Collapse workers') : (zh ? '展开后台任务' : 'Expand workers')}
               aria-expanded={expanded}
               onClick={(e) => {
@@ -697,40 +721,41 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
               <BotChevron open={expanded} size={11} />
             </button>
           ) : (
-            <span style={{ width: 18, display: 'inline-flex', justifyContent: 'center', opacity: 0.7 }}>
+            <span style={{ width: 24, display: 'inline-flex', justifyContent: 'center', opacity: 0.7, flexShrink: 0 }}>
               {chatOriginIcon(chat.origin)}
             </span>
           )}
-
-          <div style={{ flex: 1, minWidth: 0 }}>
+          trailing={(
+            <div className="dsh-bots-chat-meta-slot">
+              <span className="dsh-bots-chat-time">
+                {formatRelativeTime(chat.lastActiveAt ?? chat.updatedAt, now, locale)}
+              </span>
+              <button
+                type="button"
+                className="dsh-bots-chat-more-btn"
+                aria-label={zh ? '更多对话操作' : 'Chat actions'}
+                aria-haspopup="menu"
+                aria-expanded={menuOpenForRow}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (menuState?.chat.chatId === chat.chatId) {
+                    setMenuState(null);
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  openChatMenuAt(chat, isHome, isRunning, rect.right, rect.bottom + 4, e.currentTarget);
+                }}
+              >
+                <IconMoreHorizontal size={13} />
+              </button>
+            </div>
+          )}
+        >
+          <div style={{ flex: 1, minWidth: 0, width: '100%' }}>
             <div className="dsh-bots-row">
               <span className="dsh-bots-ellipsis" style={{ fontWeight: chat.unread || active ? 600 : 500 }}>
                 {isSearching ? highlightMatch(title, trimmedQuery) : title}
               </span>
-
-              <div className="dsh-bots-chat-meta-slot">
-                <span className="dsh-bots-chat-time">
-                  {formatRelativeTime(chat.lastActiveAt ?? chat.updatedAt, now, locale)}
-                </span>
-                <button
-                  type="button"
-                  className="dsh-bots-chat-more-btn"
-                  aria-label={zh ? '更多对话操作' : 'Chat actions'}
-                  aria-haspopup="menu"
-                  aria-expanded={menuOpenForRow}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (menuState?.chat.chatId === chat.chatId) {
-                      setMenuState(null);
-                      return;
-                    }
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    openChatMenuAt(chat, isHome, isRunning, rect.right, rect.bottom + 4, e.currentTarget);
-                  }}
-                >
-                  <IconMoreHorizontal size={13} />
-                </button>
-              </div>
             </div>
 
             <div className="dsh-bots-row">
@@ -755,7 +780,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
               </div>
             </div>
           </div>
-        </div>
+        </SplitRow>
 
         {!isSearching && workers.length > 0 && (
           <BotDisclosure open={expanded}>
@@ -812,7 +837,8 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
           <input
             type="text"
             className="dsh-bots-pinput"
-            style={{ paddingLeft: 26, paddingRight: query ? 24 : 10, height: 28 }}
+            aria-label={tr('bots.chats.searchPlaceholder', '搜索对话和后台任务')}
+            style={{ paddingLeft: 26, paddingRight: query ? 28 : 10, height: 28 }}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -826,16 +852,20 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
           {query && (
             <button
               type="button"
+              className="dsh-bots-search-clear-btn"
               aria-label={tr('bots.search.clear', '清除搜索')}
               style={{
                 position: 'absolute',
-                right: 4,
+                right: 2,
                 top: '50%',
                 transform: 'translateY(-50%)',
-                width: 20,
-                height: 20,
+                minWidth: 24,
+                minHeight: 24,
+                width: 24,
+                height: 24,
                 padding: 0,
                 border: 'none',
+                borderRadius: 'var(--dsw-radius-xs)',
                 background: 'transparent',
                 color: 'var(--dsw-alias-label-tertiary)',
                 cursor: 'pointer',
@@ -867,6 +897,8 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
             type="button"
             className="dsh-bots-item-group-btn"
             style={{ width: 'auto', flex: 1 }}
+            aria-expanded={crewOpen}
+            aria-controls={crewPanelId}
             onClick={() => setCrewOpen((prev) => !prev)}
           >
             <BotChevron open={crewOpen} size={12} />
@@ -889,51 +921,55 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
             <span>{zh ? '收编普通会话为船员…' : 'Adopt session…'}</span>
           </button>
         </div>
-        <BotDisclosure open={crewOpen}>
-          {crewList.length === 0 ? (
-            <div className="dsh-bots-muted" style={{ marginTop: 4 }}>
-              {zh
-                ? '暂无收编的普通会话。可把已有开发/调研会话纳入当前队友麾下协同调度。'
-                : 'No adopted crew sessions yet.'}
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
-              {crewList.map((crew) => (
-                <div
-                  key={crew.sessionId}
-                  className="dsh-bots-tree-row"
-                  data-dsh-bots-crew-row={crew.sessionId}
-                  onClick={() => botsStore.openBotChat(bot.id, crew.sessionId)}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div className="dsh-bots-row">
-                      <span className="dsh-bots-ellipsis" style={{ fontWeight: 500, fontSize: 12 }}>
-                        {crew.title || crew.sessionId}
-                      </span>
-                      <span className="dsh-bots-badge dsh-bots-badge-accent">{crew.role || 'crew'}</span>
-                    </div>
-                    {crew.cwd && (
-                      <div className="dsh-bots-muted dsh-bots-ellipsis dsh-bots-tsv-mono" style={{ fontSize: 11 }}>
-                        {crew.cwd}
-                      </div>
+        <div id={crewPanelId}>
+          <BotDisclosure open={crewOpen}>
+            {crewList.length === 0 ? (
+              <div className="dsh-bots-muted" style={{ marginTop: 4 }}>
+                {zh
+                  ? '暂无收编的普通会话。可把已有开发/调研会话纳入当前队友麾下协同调度。'
+                  : 'No adopted crew sessions yet.'}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                {crewList.map((crew) => (
+                  <SplitRow
+                    key={crew.sessionId}
+                    className="dsh-bots-tree-row"
+                    data-dsh-bots-crew-row={crew.sessionId}
+                    onPrimaryClick={() => botsStore.openBotChat(bot.id, crew.sessionId)}
+                    trailing={(
+                      <button
+                        type="button"
+                        className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+                        disabled={releasingId === crew.sessionId}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleReleaseCrew(crew.sessionId);
+                        }}
+                      >
+                        {zh ? '释放' : 'Release'}
+                      </button>
                     )}
-                  </div>
-                  <button
-                    type="button"
-                    className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-                    disabled={releasingId === crew.sessionId}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleReleaseCrew(crew.sessionId);
-                    }}
                   >
-                    {zh ? '释放' : 'Release'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </BotDisclosure>
+                    <div style={{ flex: 1, minWidth: 0, width: '100%' }}>
+                      <div className="dsh-bots-row">
+                        <span className="dsh-bots-ellipsis" style={{ fontWeight: 500, fontSize: 12 }}>
+                          {crew.title || crew.sessionId}
+                        </span>
+                        <span className="dsh-bots-badge dsh-bots-badge-accent">{crew.role || 'crew'}</span>
+                      </div>
+                      {crew.cwd && (
+                        <div className="dsh-bots-muted dsh-bots-ellipsis dsh-bots-tsv-mono" style={{ fontSize: 11 }}>
+                          {crew.cwd}
+                        </div>
+                      )}
+                    </div>
+                  </SplitRow>
+                ))}
+              </div>
+            )}
+          </BotDisclosure>
+        </div>
       </div>
 
       {/* Inline confirmation when deleting a running chat */}
@@ -1085,11 +1121,14 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
       )}
 
       {/* Portal context / action menu for chat row */}
-      {menuState && typeof document !== 'undefined' && createPortal(
-        <div
-          ref={menuRef}
-          className="dsh-bots-popover"
-          role="menu"
+      {menuState && typeof document !== 'undefined' && (
+        <AccessibleMenu
+          open
+          onClose={() => setMenuState(null)}
+          ariaLabel={zh ? '对话操作菜单' : 'Chat actions'}
+          triggerEl={menuState.triggerEl}
+          contextTriggerEl={menuState.contextTriggerEl}
+          closeOnScroll
           data-dsh-bots-popover="chats-row-menu"
           style={{
             left: Math.max(8, Math.min(menuState.x - 168, window.innerWidth - 208)),
@@ -1110,7 +1149,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
             <IconExternalLink size={13} />
             <span>{zh ? '打开' : 'Open'}</span>
           </button>
-          <div className="dsh-bots-menu-sep" />
+          <div className="dsh-bots-menu-sep" role="separator" />
           <button
             type="button"
             role="menuitem"
@@ -1132,8 +1171,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
               )}
             </span>
           </button>
-        </div>,
-        document.body,
+        </AccessibleMenu>
       )}
 
       {/* Portal Worker detail tooltip */}
@@ -1153,9 +1191,17 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
 
           return (
             <div
+              id={tooltip.tooltipId}
               className="dsh-bots-worker-tooltip"
               role="tooltip"
               style={{ left: resolvedLeft, top }}
+              onMouseEnter={() => {
+                if (hideTimerRef.current !== null) {
+                  window.clearTimeout(hideTimerRef.current);
+                  hideTimerRef.current = null;
+                }
+              }}
+              onMouseLeave={hideWorkerTooltip}
             >
               <div className="dsh-bots-row">
                 <span className="dsh-bots-ellipsis" style={{ fontWeight: 600 }}>
@@ -1206,30 +1252,33 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
       )}
 
       {/* Lightweight Adopt Ordinary Session as Crew Modal */}
-      {adoptModalOpen && typeof document !== 'undefined' && createPortal(
-        <div
-          className="dsh-bots-backdrop"
-          data-dsh-bots-adopt-modal=""
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setAdoptModalOpen(false);
-          }}
-        >
-          <div role="dialog" aria-modal="true" className="dsh-bots-modal dsh-bots-modal-sm">
+      <ModalDialog
+        open={adoptModalOpen}
+        onClose={() => setAdoptModalOpen(false)}
+        closeDisabled={adopting}
+        hasDescription
+        dialogClassName="dsh-bots-modal-sm"
+        initialFocusRef={adoptSessionInputRef}
+        dialogProps={{ 'data-dsh-bots-adopt-modal': '' }}
+      >
+        {({ titleId, descriptionId }) => (
+          <>
             <div className="dsh-bots-modal-header">
-              <div className="dsh-bots-modal-title">
+              <div id={titleId} className="dsh-bots-modal-title">
                 {zh ? '收编普通会话为船员' : 'Adopt ordinary session as crew'}
               </div>
               <button
                 type="button"
                 className="dsh-bots-icon-btn"
                 aria-label={zh ? '关闭' : 'Close'}
+                disabled={adopting}
                 onClick={() => setAdoptModalOpen(false)}
               >
                 <IconX size={15} />
               </button>
             </div>
             <div className="dsh-bots-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div className="dsh-bots-muted">
+              <div id={descriptionId} className="dsh-bots-muted">
                 {zh
                   ? `将已有普通会话纳入「${bot.name}」的船员编队，随时可一键释放，不会修改原会话历史。`
                   : `Link an existing session under "${bot.name}" as a crew member. Reversible at any time.`}
@@ -1237,6 +1286,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
               <label className="dsh-bots-field">
                 <span className="dsh-bots-muted">{zh ? '会话 ID (sessionId)' : 'Session ID'}</span>
                 <input
+                  ref={adoptSessionInputRef}
                   type="text"
                   className="dsh-bots-input"
                   placeholder={zh ? '输入或粘贴会话 ID…' : 'Enter or paste session ID…'}
@@ -1296,10 +1346,9 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                 {adopting ? (zh ? '收编中…' : 'Adopting…') : (zh ? '确认收编' : 'Adopt crew')}
               </button>
             </div>
-          </div>
-        </div>,
-        document.body,
-      )}
+          </>
+        )}
+      </ModalDialog>
     </div>
   );
 }

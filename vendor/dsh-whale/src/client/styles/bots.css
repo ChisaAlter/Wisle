@@ -2088,6 +2088,8 @@
 .dsh-bots-worker-row:focus-visible,
 .dsh-bots-worker-row:has(> .dsh-bots-split-row-primary:focus-visible),
 .dsh-bots-item-row:has(> .dsh-bots-split-row-primary:focus-visible),
+.dsh-bots-tree-row:has(> .dsh-bots-split-row-primary:focus-visible),
+.dsh-bots-worker-monitor-row:has(> .dsh-bots-split-row-primary:focus-visible),
 .dsh-bots-menu-item:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;

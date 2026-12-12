@@ -194,19 +194,11 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
               {memberBots.map((member) => {
                 const memberNeedsYou = needsYouMap[member.id] ?? member.needsYouCount ?? 0;
                 return (
-                  <div
+                  <button
                     key={member.id}
+                    type="button"
                     className="dsh-bots-settings-row"
-                    role="button"
-                    tabIndex={0}
-                    style={{ cursor: 'pointer' }}
                     onClick={() => void botsStore.openBotHome(member.id)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        void botsStore.openBotHome(member.id);
-                      }
-                    }}
                   >
                     <div className="dsh-bots-row-left">
                       <BotAvatar
@@ -231,7 +223,7 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
                         {member.paused ? tr('bots.row.paused', 'Paused') : tr('bots.panel.idle', 'Idle')}
                       </span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
