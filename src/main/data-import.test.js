@@ -1529,3 +1529,172 @@ test('consumeJsonlSlice skips giant non-session lines split across multiple 4-by
   assert.equal(state.pending.length, 0);
   assert.equal(state.pendingBytes, 0);
 });
+
+test('IDE cursor skill import rejects skill containing abs/rel symlinks to external canary', async (ctx) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ide-symlink-')));
+  tempDirs.push(root);
+  const fakeHome = path.join(root, 'home');
+  const projectRoot = path.join(root, 'project');
+  const destHome = path.join(root, 'dest-home');
+  const userDataDir = path.join(root, 'user-data');
+  const canaryFile = path.join(root, 'canary.txt');
+  fs.mkdirSync(fakeHome, { recursive: true });
+  fs.mkdirSync(destHome, { recursive: true });
+  fs.mkdirSync(userDataDir, { recursive: true });
+  fs.writeFileSync(canaryFile, 'SECRET_CANARY_PAYLOAD');
+
+  const skillDir = path.join(projectRoot, '.cursor', 'skills', 'demo-skill');
+  fs.mkdirSync(skillDir, { recursive: true });
+  fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: Demo Skill\n---\n# Demo\n');
+  try {
+    fs.symlinkSync(canaryFile, path.join(skillDir, 'abs-ref.txt'));
+    fs.symlinkSync(path.relative(skillDir, canaryFile), path.join(skillDir, 'rel-ref.txt'));
+  } catch (error) {
+    ctx.skip(`symlink creation unsupported: ${error && error.code ? error.code : 'link'}`);
+    return;
+  }
+
+  const { scanImportAsync, runImport } = require('./data-import');
+  const scan = await scanImportAsync({ sourcePreset: 'cursor', homeDir: fakeHome, projectRoot, destHome });
+  const targetSkill = scan.skills.find((s) => s.destName === 'demo-skill');
+  assert.ok(targetSkill, 'demo-skill with real SKILL.md should be discovered');
+
+  const result = await runImport({
+    sourcePreset: 'cursor',
+    homeDir: fakeHome,
+    projectRoot,
+    destHome,
+    userDataDir,
+    selectedSkillIds: [targetSkill.id],
+    overwrite: true,
+  });
+  const skillResult = result.skills.find((s) => s.id === targetSkill.id);
+  assert.equal(skillResult?.status, 'failed');
+  assert.equal(skillResult?.error, 'unsafe-source-link');
+
+  const destSkillDir = path.join(destHome, 'skills', 'demo-skill');
+  assert.equal(fs.existsSync(path.join(destSkillDir, 'abs-ref.txt')), false);
+  assert.equal(fs.existsSync(path.join(destSkillDir, 'rel-ref.txt')), false);
+  assert.equal(fs.existsSync(destSkillDir), false);
+});
+
+test('scanImportAsync ignores symlinked skill roots, symlinked skill dirs, and symlinked SKILL.md', async (ctx) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-scan-symlink-')));
+  tempDirs.push(root);
+  const outside = path.join(root, 'outside');
+  const outsideSkill = path.join(outside, 'escaped-skill');
+  fs.mkdirSync(outsideSkill, { recursive: true });
+  const canarySkillDoc = path.join(outsideSkill, 'SKILL.md');
+  fs.writeFileSync(canarySkillDoc, '---\nname: LEAKED_CANARY_NAME\n---\n# Secret\n');
+
+  const source = path.join(root, 'source');
+  const dest = path.join(root, 'dest');
+  const skillsRoot = path.join(source, 'skills');
+  fs.mkdirSync(skillsRoot, { recursive: true });
+  fs.mkdirSync(dest, { recursive: true });
+
+  // 1. Valid skill (control)
+  writeSkill(skillsRoot, 'real-skill', '---\nname: Real Skill\n---\n# Real\n');
+
+  // 2. Skill whose SKILL.md is a symlink to external canary
+  const linkedDocSkill = path.join(skillsRoot, 'linked-doc-skill');
+  fs.mkdirSync(linkedDocSkill, { recursive: true });
+
+  // 3. Skill whose SKILL.md is a broken symlink
+  const brokenDocSkill = path.join(skillsRoot, 'broken-doc-skill');
+  fs.mkdirSync(brokenDocSkill, { recursive: true });
+
+  // 4. Symlinked skill directory inside skillsRoot
+  const linkedSkillDir = path.join(skillsRoot, 'linked-dir-skill');
+
+  // 5. Symlinked extra skill root
+  const linkedExtraRoot = path.join(root, 'linked-extra-skills');
+
+  try {
+    fs.symlinkSync(canarySkillDoc, path.join(linkedDocSkill, 'SKILL.md'));
+    fs.symlinkSync(path.join(root, 'missing-skill-doc.md'), path.join(brokenDocSkill, 'SKILL.md'));
+    fs.symlinkSync(outsideSkill, linkedSkillDir, process.platform === 'win32' ? 'junction' : 'dir');
+    fs.symlinkSync(outside, linkedExtraRoot, process.platform === 'win32' ? 'junction' : 'dir');
+  } catch (error) {
+    ctx.skip(`symlink creation unsupported: ${error && error.code ? error.code : 'link'}`);
+    return;
+  }
+
+  setDesktopDshHome(dest);
+  try {
+    const { scanImport, scanImportAsync } = require('./data-import');
+    const scanOpts = {
+      sourceHome: source,
+      destHome: dest,
+      agentsSkillsRoot: path.join(root, 'no-agents'),
+      extraSkillDirs: [linkedExtraRoot],
+    };
+    const scan = await scanImport(scanOpts);
+    assert.deepEqual(scan.skills.map((s) => s.destName), ['real-skill']);
+    assert.equal(scan.skills.some((s) => s.displayName.includes('LEAKED_CANARY_NAME')), false);
+
+    // Also exercise sync listSkillPackages via IDE preset scan path.
+    const ideHome = path.join(root, 'ide-home');
+    const ideSkills = path.join(ideHome, '.cursor', 'skills');
+    fs.mkdirSync(ideSkills, { recursive: true });
+    writeSkill(ideSkills, 'ide-real', '---\nname: IDE Real\n---\n# Real\n');
+    const ideLinkedDoc = path.join(ideSkills, 'ide-linked-doc');
+    fs.mkdirSync(ideLinkedDoc, { recursive: true });
+    fs.symlinkSync(canarySkillDoc, path.join(ideLinkedDoc, 'SKILL.md'));
+    const ideProject = path.join(root, 'ide-project');
+    fs.mkdirSync(path.join(ideProject, '.cursor'), { recursive: true });
+    fs.symlinkSync(outside, path.join(ideProject, '.cursor', 'skills'), process.platform === 'win32' ? 'junction' : 'dir');
+    const ideScan = await scanImportAsync({
+      sourcePreset: 'cursor',
+      homeDir: ideHome,
+      projectRoot: ideProject,
+      destHome: dest,
+    });
+    assert.deepEqual(ideScan.skills.map((s) => s.destName), ['ide-real']);
+    assert.equal(ideScan.skills.some((s) => s.displayName.includes('LEAKED_CANARY_NAME')), false);
+  } finally {
+    clearDesktopDshHome();
+  }
+});
+
+test('runImport rejects sessions and presets containing symlinks without planting links or canary data', async (ctx) => {
+  const tree = makeTree();
+  const canaryFile = path.join(tree.root, 'outside-canary.txt');
+  fs.writeFileSync(canaryFile, 'EXTERNAL_CANARY_CONTENT');
+
+  const sessionDir = path.join(tree.source, 'sessions', 'proj', 'sess-a');
+  const presetDir = path.join(tree.source, '.agent-presets', 'preset-one');
+  fs.mkdirSync(presetDir, { recursive: true });
+  fs.writeFileSync(path.join(presetDir, 'agent.cordis.yml'), 'name: Preset One\n');
+
+  try {
+    fs.symlinkSync(canaryFile, path.join(sessionDir, 'leak.txt'));
+    fs.symlinkSync(path.relative(presetDir, canaryFile), path.join(presetDir, 'leak-rel.txt'));
+  } catch (error) {
+    ctx.skip(`symlink creation unsupported: ${error && error.code ? error.code : 'link'}`);
+    return;
+  }
+
+  const { runImport } = require('./data-import');
+  const result = await runImport({
+    sourceHome: tree.source,
+    destHome: tree.dest,
+    userDataDir: tree.userData,
+    agentsSkillsRoot: path.join(tree.root, 'no-agents'),
+    selectedRels: ['proj/sess-a'],
+    selectedPresetIds: ['preset-one'],
+    importAttachments: false,
+    overwrite: true,
+  });
+
+  const sessRow = result.sessions.find((r) => r.rel === 'proj/sess-a');
+  assert.equal(sessRow?.status, 'failed');
+  assert.equal(sessRow?.error, 'unsafe-source-link');
+  assert.equal(fs.existsSync(path.join(tree.dest, 'sessions', 'proj', 'sess-a')), false);
+
+  const presetRow = result.presets.find((r) => r.id === 'preset-one');
+  assert.equal(presetRow?.status, 'failed');
+  assert.equal(presetRow?.error, 'unsafe-source-link');
+  assert.equal(fs.existsSync(path.join(tree.dest, '.agent-presets', 'preset-one')), false);
+  clearDesktopDshHome();
+});

@@ -3922,7 +3922,7 @@
         "Variable 'credentials' implicitly has an 'any[]' type.": 2,
         "Variable 'current' implicitly has an 'any[]' type.": 1,
         "Variable 'entries' implicitly has an 'any[]' type.": 2,
-        "Variable 'found' implicitly has an 'any[]' type.": 4,
+        "Variable 'found' implicitly has an 'any[]' type.": 2,
         "Variable 'removed' implicitly has an 'any[]' type.": 1,
         "Variable 'results' implicitly has an 'any[]' type.": 4
       },

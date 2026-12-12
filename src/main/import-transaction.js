@@ -406,6 +406,39 @@ async function commitStagedDir(stagingDir, dest, { opId } = {}) {
 }
 
 /**
+ * Recursively copy a real directory tree from `from` to `to`, refusing any
+ * symlink encountered in the source tree and skipping non-file/non-directory
+ * special entries. Uses `lstat` and `readdir({ withFileTypes: true })` so
+ * broken symlinks and symlinked subdirectories are rejected without following
+ * them or throwing ENOENT.
+ * @param {string} from
+ * @param {string} to
+ */
+async function copyDirSafe(from, to) {
+  const stat = await fs.promises.lstat(from);
+  if (stat.isSymbolicLink()) {
+    throw new Error('unsafe-source-link');
+  }
+  if (!stat.isDirectory()) {
+    throw new Error(`source-not-directory: ${from}`);
+  }
+  await fs.promises.mkdir(to, { recursive: true });
+  const entries = await fs.promises.readdir(from, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) {
+      throw new Error('unsafe-source-link');
+    }
+    const src = path.join(from, entry.name);
+    const dst = path.join(to, entry.name);
+    if (entry.isDirectory()) {
+      await copyDirSafe(src, dst);
+    } else if (entry.isFile()) {
+      await fs.promises.copyFile(src, dst);
+    }
+  }
+}
+
+/**
  * Transactionally replace the directory at `dest` with the contents of
  * `from`: stages `from` under the transaction tmp name first, then commits.
  */
@@ -421,10 +454,19 @@ async function replaceDirJournaled(from, dest, { opId } = {}) {
   if (!parentChainIsLinkFree(path.dirname(dest), path.parse(path.resolve(path.dirname(dest))).root)) {
     return { ok: false, opId: id, error: 'unsafe-destination-link' };
   }
+  // Refuse a symlinked source root before touching staging or destination parent.
+  try {
+    const srcStat = await fs.promises.lstat(from);
+    if (srcStat.isSymbolicLink()) {
+      return { ok: false, opId: id, error: 'unsafe-source-link' };
+    }
+  } catch (srcError) {
+    return { ok: false, opId: id, error: srcError instanceof Error ? srcError.message : String(srcError) };
+  }
   try {
     await fs.promises.rm(tmp, { recursive: true, force: true });
     await fs.promises.mkdir(path.dirname(dest), { recursive: true });
-    await fs.promises.cp(from, tmp, { recursive: true, verbatimSymlinks: false });
+    await copyDirSafe(from, tmp);
   } catch (error) {
     await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => { /* Return the original import failure even if removal of the task temporary copy fails. */ });
     return { ok: false, opId: id, error: error.message || String(error) };

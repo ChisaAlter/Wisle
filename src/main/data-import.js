@@ -154,6 +154,32 @@ async function walkSessionDirsAsync(sessionsRoot) {
 }
 
 /**
+ * @param {string} dirPath
+ * @returns {boolean}
+ */
+function isRealDirNoFollow(dirPath) {
+  try {
+    const st = fs.lstatSync(dirPath);
+    return !st.isSymbolicLink() && st.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * @param {string} filePath
+ * @returns {boolean}
+ */
+function isRegularFileNoFollow(filePath) {
+  try {
+    const st = fs.lstatSync(filePath);
+    return !st.isSymbolicLink() && st.isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Best-effort `name` from SKILL.md YAML frontmatter.
  * @param {string} skillDir
  * @returns {string}
@@ -161,7 +187,11 @@ async function walkSessionDirsAsync(sessionsRoot) {
 
 function readSkillDisplayName(skillDir) {
   try {
-    const text = fs.readFileSync(path.join(skillDir, SKILL_DOC), 'utf8');
+    const skillDoc = path.join(skillDir, SKILL_DOC);
+    if (!isRealDirNoFollow(skillDir) || !isRegularFileNoFollow(skillDoc)) {
+      return '';
+    }
+    const text = fs.readFileSync(skillDoc, 'utf8');
     const fence = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     if (!fence) {
       return '';
@@ -315,25 +345,12 @@ function publicMcpRow(server, destIds) {
 }
 
 function isSkillPackage(dir) {
-  try {
-    return fs.existsSync(path.join(dir, SKILL_DOC));
-  } catch {
-    return false;
-  }
+  return isRealDirNoFollow(dir) && isRegularFileNoFollow(path.join(dir, SKILL_DOC));
 }
 
 function listSkillPackages(root, prefix) {
   const found = [];
-  if (!root || !fs.existsSync(root)) {
-    return found;
-  }
-  let stat;
-  try {
-    stat = fs.statSync(root);
-  } catch {
-    return found;
-  }
-  if (!stat.isDirectory()) {
+  if (!root || !isRealDirNoFollow(root)) {
     return found;
   }
   if (isSkillPackage(root)) {
@@ -357,7 +374,7 @@ function listSkillPackages(root, prefix) {
     return found;
   }
   for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name === '.' || entry.name === '..' || entry.name.startsWith('.')) {
+    if (entry.isSymbolicLink() || !entry.isDirectory() || entry.name === '.' || entry.name === '..' || entry.name.startsWith('.')) {
       continue;
     }
     const abs = path.join(root, entry.name);
@@ -910,7 +927,7 @@ function hasImportableSession(sessionsRoot) {
 }
 
 function hasAnySkillPackage(root) {
-  if (!root || !fs.existsSync(root)) {
+  if (!root || !isRealDirNoFollow(root)) {
     return false;
   }
   if (isSkillPackage(root)) {

@@ -498,10 +498,17 @@ async function hasAnySessionDirAsync(sessionsRoot) {
   return false;
 }
 
+/** @param {string} p */
+async function isRealDirAsync(p) { try { const st = await fs.promises.lstat(p); return !st.isSymbolicLink() && st.isDirectory(); } catch { return false; } }
+/** @param {string} p */
+async function isRegularFileAsync(p) { try { const st = await fs.promises.lstat(p); return !st.isSymbolicLink() && st.isFile(); } catch { return false; } }
+
 /** @param {string} skillDir */
 async function readSkillDisplayNameAsync(skillDir) {
   try {
-    const text = await fs.promises.readFile(path.join(skillDir, SKILL_DOC), 'utf8');
+    const skillDoc = path.join(skillDir, SKILL_DOC);
+    if (!(await isRealDirAsync(skillDir)) || !(await isRegularFileAsync(skillDoc))) return '';
+    const text = await fs.promises.readFile(skillDoc, 'utf8');
     const fence = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     if (!fence) return '';
     const match = fence[1].match(/^name:\s*(.+)\s*$/m);
@@ -518,15 +525,8 @@ async function readSkillDisplayNameAsync(skillDir) {
 
 /** @param {string} root @param {string} prefix */
 async function listSkillPackagesAsync(root, prefix) {
-  if (!root) return [];
-  let stat;
-  try {
-    stat = await fs.promises.stat(root);
-  } catch {
-    return [];
-  }
-  if (!stat.isDirectory()) return [];
-  if (await existsAsync(path.join(root, SKILL_DOC))) {
+  if (!root || !(await isRealDirAsync(root))) return [];
+  if (await isRegularFileAsync(path.join(root, SKILL_DOC))) {
     const name = path.basename(root);
     if (name.startsWith('.')) return [];
     return [{
@@ -546,9 +546,9 @@ async function listSkillPackagesAsync(root, prefix) {
     return [];
   }
   const rows = await Promise.all(entries.map(async (entry) => {
-    if (!entry.isDirectory() || entry.name === '.' || entry.name === '..' || entry.name.startsWith('.')) return null;
+    if (entry.isSymbolicLink() || !entry.isDirectory() || entry.name === '.' || entry.name === '..' || entry.name.startsWith('.')) return null;
     const abs = path.join(root, entry.name);
-    if (!(await existsAsync(path.join(abs, SKILL_DOC)))) return null;
+    if (!(await isRegularFileAsync(path.join(abs, SKILL_DOC)))) return null;
     return {
       id: `${prefix}:${entry.name}`,
       name: entry.name,
