@@ -95,7 +95,7 @@ export function mountMap(container: HTMLElement, initial: GenuiMap, initialSelec
   let map: maplibre.Map
   try {
     map = new maplibre.Map({
-      container, style: (options.config?.style as StyleSpecification | undefined) ?? offlineMapStyle(),
+      container, style: (options.config?.style as string | StyleSpecification | undefined) ?? offlineMapStyle(),
       center: initial.center !== undefined && isMapProjectable(initial.center) ? initial.center : [0, 0], zoom: initial.zoom ?? 1,
       minZoom: 0, maxZoom: 20, scrollZoom: false, dragRotate: false, touchPitch: false, attributionControl: {}, renderWorldCopies: true,
     })
@@ -184,7 +184,7 @@ export function mountMap(container: HTMLElement, initial: GenuiMap, initialSelec
     setStyle(config) {
       if (destroyed || failed) return
       styleReady = false
-      map.setStyle((config?.style as StyleSpecification | undefined) ?? offlineMapStyle())
+      map.setStyle((config?.style as string | StyleSpecification | undefined) ?? offlineMapStyle())
     },
     select, reset,
     zoom(delta) { if (!destroyed && !failed) map.zoomTo(Math.min(20, Math.max(0, map.getZoom() + delta)), { duration: 0 }) },

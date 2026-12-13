@@ -2,7 +2,7 @@
  * The recursive render dispatcher: maps the white-listed GenuiNode union to
  * concrete components. Leaf cases render inline; compound families live in
  * the sibling block modules. Depth-guarded against pathological specs.
- * @module @changfenhuang/dsh-genui/client/blocks/render-node
+ * @module whale-ui/genui/client/blocks/render-node
  */
 import { type ReactNode, useEffect, useState, type CSSProperties } from 'react'
 import { GenuiComponentPathContext } from '../component-state.tsx'
@@ -548,5 +548,3 @@ function renderNodeBody(node: GenuiNode, key: string, onAction: GenuiBlockProps[
     default: return <GenuiRenderError key={key} component={(node as { type: string }).type} message={t('err.unsupportedComponent', { type: (node as { type: string }).type, path: key })} />
   }
 }
-
-/* ---------------- v1.1 nodes ---------------- */

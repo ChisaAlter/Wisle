@@ -13,7 +13,7 @@
  * before it is injected (see `assertSafeSvg` in mermaid-safe): the injection
  * point is the only place in GenUI that uses `dangerouslySetInnerHTML`, so
  * the last line of defense lives here, not inside mermaid.
- * @module @changfenhuang/dsh-genui/client/mermaid-core
+ * @module whale-ui/genui/client/mermaid-core
  */
 import { assertSafeSvg, ensureFlowchartKind, repairMermaidSource, mermaidKind } from './mermaid-safe.ts'
 import { readMermaidThemeColor } from './mermaid-colors.ts'

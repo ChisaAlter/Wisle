@@ -2,7 +2,7 @@ import type { LocaleId } from '../i18n/runtime.ts'
 import type { GenuiSpec } from '../spec.ts'
 import type { BlockInteractionState } from '../interaction-state.ts'
 
-export const GENUI_ARTIFACT_FORMAT = 'dsh-genui'
+export const GENUI_ARTIFACT_FORMAT = 'whale-ui'
 export const GENUI_ARTIFACT_VERSION = 1 as const
 
 export type GenuiArtifactTheme = 'light' | 'dark'

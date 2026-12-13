@@ -131,8 +131,8 @@ test('a dropped-plugin error stays a failure without restart', () => {
   const result = normalizeInstallResult({
     ok: false,
     error: '该插件已退役，不再提供安装',
-    spec: 'github:x/dsh-genui',
-  }, 'github:x/dsh-genui');
+    spec: 'github:x/dsh-im',
+  }, 'github:x/dsh-im');
   assert.equal(result.restarting, false);
   assert.match(renderInstall(result), /Install failed/);
 });

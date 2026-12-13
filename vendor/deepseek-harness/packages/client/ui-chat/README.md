@@ -221,7 +221,7 @@ Markdown files, links, images, reference chips, and tool-file controls forward e
 <a id="model-experience"></a>
 ## Whale UI
 
-When the desktop declares `DSHD_WHALE_UI_ENABLED=1`, its fixed `DSHD_WHALE_UI_HOST` validator supplies the `render_ui` tool and the generated registry guide. New assistant programs use `whale-ui`; `openui`, `openui-lang` and declarative `dsh-ui` history use the same opaque viewer. Tool cards read successful program metadata from the persisted tool result and render through the `tool.call.whale-ui` child slot. They do not infer a Session from current selection.
+When the desktop declares `DSHD_WHALE_UI_ENABLED=1`, its fixed `DSHD_WHALE_UI_HOST` validator supplies the `render_ui` tool and the generated registry guide. Assistant programs use the `whale-ui` fence and render in the single opaque viewer. Tool cards read successful program metadata from the persisted tool result and render through the `tool.call.whale-ui` child slot. They do not infer a Session from current selection.
 
 One Session-scoped store owns assistant panel publications and the input dock. Publications use real log sequence, block index and source offset; hydration, append, source replacement and a clear barrier are deterministic. Browser-local document state remains versioned and opaque to Chat, and legacy storage is retained. State/panel persistence failures stay visible. Actions await the exact Session's prompt queue result and report failures; unrelated bindings are excluded from Form submissions.
 

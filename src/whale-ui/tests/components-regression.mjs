@@ -11,22 +11,7 @@ import React, { act } from 'react';
 
 const base = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
-const mapFixture = `
-export function setWorkerUrl(url){globalThis.__whaleMapProbe?.events.push(['worker',url]);}
-export class Map {
- constructor(options){this.options=options;this.style=options.style;this.handlers={};this.sources={};this.layers={};this.loaded=false;globalThis.__whaleMapProbe?.events.push(['map']);globalThis.__whaleMapProbe?.maps.push(this);}
- addControl(){} on(type,fn){this.handlers[type]=fn;return this;} getZoom(){return 3;} flyTo(options){this.flight=options;} fitBounds(bounds){this.bounds=bounds;}
- setStyle(style){this.style=style;this.sources={};this.layers={};this.loaded=false;globalThis.__whaleMapProbe?.events.push(['style',style]);}
- isStyleLoaded(){return this.loaded;} getSource(id){return this.sources[id];} addSource(id,source){this.sources[id]={...source,setData(data){this.data=data}};}
- getLayer(id){return this.layers[id];} addLayer(layer){this.layers[layer.id]=layer;} removeLayer(id){delete this.layers[id];} removeSource(id){delete this.sources[id];}
- resize(){} remove(){this.removed=true;globalThis.__whaleMapProbe?.events.push(['remove']);}
-}
-export class NavigationControl {constructor(options){this.options=options;}}
-export class LngLatBounds {constructor(){this.points=[];}extend(point){this.points.push(point);return this;}}
-export class Marker {constructor(options){this.options=options;globalThis.__whaleMapProbe?.markers.push(this);}setLngLat(point){this.point=point;return this;}addTo(map){map.options.container.append(this.options.element);return this;}remove(){this.removed=true;this.options.element.remove();}}
-`;
-const mapPlugin = {name:'map-contract-fixture',setup(builder){builder.onResolve({filter:/^maplibre-gl$/},()=>({path:'mock-map',namespace:'map-fixture'}));builder.onLoad({filter:/.*/,namespace:'map-fixture'},()=>({contents:mapFixture,loader:'js'}));}};
-const bundle = await build({ plugins:[mapPlugin], stdin: { contents: `export * from './library'; export * from './react'; export {chartColumns, chartDomain, chartTicks} from './components/chart'; export {balancedColumns} from './components/layout'; export {color} from './components/common'; export {htmlDocument} from './components/drawing'; export {routeCoordinates,markerData} from './components/map'; export {youtubeId} from './components/media';`, sourcefile:'component-tests.ts', resolveDir:base, loader:'ts' }, write:false, bundle:true, platform:'node', format:'cjs', jsx:'automatic', packages:'external', tsconfigRaw:{compilerOptions:{jsx:'react-jsx'}}, alias:{'@whale-ui/react':path.join(base,'react/index.ts')}, logLevel:'silent' });
+const bundle = await build({ stdin: { contents: `export * from './library'; export * from './react'; export { setGenuiAssetLoader } from './genui/client/asset-loader.ts'; export {chartColumns, chartDomain, chartTicks} from './components/chart'; export {balancedColumns} from './components/layout'; export {color} from './components/common'; export {htmlDocument} from './components/drawing'; export {routeCoordinates,markerData} from './components/map'; export {youtubeId} from './components/media';`, sourcefile:'component-tests.ts', resolveDir:base, loader:'ts' }, write:false, bundle:true, platform:'node', format:'cjs', jsx:'automatic', packages:'external', tsconfigRaw:{compilerOptions:{jsx:'react-jsx'}}, alias:{'@whale-ui/react':path.join(base,'react/index.ts')}, logLevel:'silent' });
 const loaded = {exports:{}};
 new Function('require','module','exports', bundle.outputFiles[0].text)(require,loaded,loaded.exports);
 const ui = loaded.exports;
@@ -221,19 +206,46 @@ test('map route pair contract and video host parsing retain bounded, explicit be
  assert.equal(ui.youtubeId('https://youtu.be/dQw4w9WgXcQ'),'dQw4w9WgXcQ');assert.equal(ui.youtubeId('https://evil.test/watch?v=dQw4w9WgXcQ'),undefined);
 });
 
-test('Map configures worker, draws early route after delayed load, selects and releases obsolete engine',async()=>{
- const originalFetch=globalThis.fetch, probe={events:[],maps:[],markers:[]}, requests=[];globalThis.__whaleMapProbe=probe;globalThis.__WHALE_MAP_WORKER_URL__='blob:owned-worker';
+function installMapEngineProbe() {
+ const probe = { loads: [], maps: [] };
+ ui.setGenuiAssetLoader(async (name) => {
+  probe.loads.push(name);
+  return {
+   mountMap(_container, node, selected, options) {
+    const entry = { node, selected, options, styles: [options.config?.style], selectedCalls: [], updates: [], destroyed: false };
+    probe.maps.push(entry);
+    options.onReady();
+    return {
+     update(next, nextSelected) { entry.node = next; entry.selected = nextSelected; entry.updates.push(next); },
+     setStyle(config) { entry.styles.push(config?.style); },
+     select(id) { entry.selected = id; entry.selectedCalls.push(id); },
+     reset() {},
+     zoom() {},
+     resize() {},
+     destroy() { entry.destroyed = true; },
+    };
+   },
+  };
+ });
+ return probe;
+}
+
+test('Map lazily loads the shared maplibre engine, updates routes, selects and destroys obsolete instances',async()=>{
+ const originalFetch=globalThis.fetch, probe=installMapEngineProbe(), requests=[];
  globalThis.fetch=async(url,init)=>{requests.push({url,signal:init.signal});return {ok:true,json:async()=>({points:[[35,139],[36,140]]})}};
  let app;
  try{
   app=await mounted('root = Col([Map([MapMarker("First", 35, 139, "Start"), MapMarker("Second", 36, 140, "End")], true, $selected), Text($selected)])\n$selected = "First"');
-  assert.deepEqual(probe.events.slice(0,2),[['worker','blob:owned-worker'],['map']]);assert.equal(probe.maps.length,1);assert.ok(requests[0].url.includes('139%2C35%3B140%2C36'));
-  const map=probe.maps[0];await act(async()=>{map.loaded=true;map.handlers.load();});
-  assert.deepEqual(map.sources['whale-street-route'].data.geometry.coordinates,[[139,35],[140,36]]);assert.equal(probe.markers[0].options.element.dataset.selected,'true');assert.deepEqual(map.bounds.points,[[139,35],[140,36]]);
-  await click(probe.markers[1].options.element);assert.equal(app.states.at(-1).$selected,'Second');assert.deepEqual(map.flight.center,[140,36]);
-  await app.change({response:'root = Col([Map([MapMarker("Third", 37, 141)], false)])'});assert.equal(map.removed,true);assert.ok(probe.markers.every(m=>m.removed));assert.equal(requests[0].signal.aborted,true);
-  await app.close();app=null;assert.ok(probe.maps.every(map=>map.removed));
- }finally{if(app)await app.close();globalThis.fetch=originalFetch;delete globalThis.__whaleMapProbe;delete globalThis.__WHALE_MAP_WORKER_URL__;}
+  assert.deepEqual(probe.loads,['maplibre']);assert.equal(probe.maps.length,1);assert.ok(requests[0].url.includes('139%2C35%3B140%2C36'));
+  const map=probe.maps[0];
+  assert.deepEqual(map.node.routes[0].coordinates,[[139,35],[140,36]]);
+  assert.equal(map.selected,'First');
+  await act(async()=>{map.options.onSelect('Second');});
+  assert.equal(app.states.at(-1).$selected,'Second');
+  assert.equal(map.selectedCalls.at(-1),'Second');
+  await app.change({response:'root = Col([Map([MapMarker("Third", 37, 141)], false)])'});assert.equal(map.destroyed,true);assert.equal(requests[0].signal.aborted,true);
+  await app.close();app=null;assert.ok(probe.maps.every(m=>m.destroyed));
+ }finally{if(app)await app.close();globalThis.fetch=originalFetch;}
 });
 
 test('Chinese host locale localizes component chrome without changing model content',async()=>{
@@ -295,54 +307,68 @@ test('color palette lookup ignores Object.prototype properties',()=>{
  }
 });
 
-test('Map switches Carto basemaps on live theme changes and restores street route with updated accent color',async()=>{
- const originalFetch=globalThis.fetch, probe={events:[],maps:[],markers:[]}; globalThis.__whaleMapProbe=probe;
+test('Map switches Carto basemaps on live theme changes in place without remounting',async()=>{
+ const originalFetch=globalThis.fetch, probe=installMapEngineProbe();
  globalThis.fetch=async()=>({ok:true,json:async()=>({points:[[35,139],[36,140]]})});
  const flushMutations=()=>act(async()=>{await new Promise(resolve=>queueMicrotask(resolve));});
  let app;
  try{
   delete document.documentElement.dataset.theme;
   document.body.removeAttribute('data-ds-dark-theme');
-  document.documentElement.style.setProperty('--whale-accent','#1155cc');
   app=await mounted('root = Col([Map([MapMarker("First", 35, 139), MapMarker("Second", 36, 140)], true)])');
   assert.equal(probe.maps.length,1);
   const map=probe.maps[0];
-  assert.match(map.options.style,/positron-gl-style/);
-  await act(async()=>{map.loaded=true;map.handlers.load();});
-  assert.equal(map.layers['whale-street-route'].paint['line-color'],'#1155cc');
+  assert.match(map.styles.at(-1),/positron-gl-style/);
 
-  // Switch to dark theme in place without remounting the map or markers.
-  document.documentElement.style.setProperty('--whale-accent','#66aaff');
+  // Switch to dark theme in place without remounting the map.
   document.documentElement.dataset.theme='dark';
   document.body.setAttribute('data-ds-dark-theme','');
   await flushMutations();
   assert.equal(probe.maps.length,1);
-  assert.ok(!map.removed);
-  assert.ok(probe.markers.every(m=>!m.removed));
-  assert.match(map.style,/dark-matter-gl-style/);
-  assert.equal(map.sources['whale-street-route'],undefined);
-  await act(async()=>{map.loaded=true;map.handlers['style.load']();});
-  assert.deepEqual(map.sources['whale-street-route'].data.geometry.coordinates,[[139,35],[140,36]]);
-  assert.equal(map.layers['whale-street-route'].paint['line-color'],'#66aaff');
+  assert.equal(map.destroyed,false);
+  assert.match(map.styles.at(-1),/dark-matter-gl-style/);
 
   // Switch back to light theme.
   delete document.documentElement.dataset.theme;
   document.body.removeAttribute('data-ds-dark-theme');
   await flushMutations();
-  assert.match(map.style,/positron-gl-style/);
+  assert.match(map.styles.at(-1),/positron-gl-style/);
   await app.close(); app=null;
 
   // Initializing while dark theme is already active picks dark-matter-gl-style immediately.
   document.documentElement.dataset.theme='dark';
   app=await mounted('root = Col([Map([MapMarker("Only", 35, 139)])])');
   assert.equal(probe.maps.length,2);
-  assert.match(probe.maps[1].options.style,/dark-matter-gl-style/);
+  assert.match(probe.maps[1].styles.at(-1),/dark-matter-gl-style/);
  }finally{
   if(app)await app.close();
   delete document.documentElement.dataset.theme;
   document.body.removeAttribute('data-ds-dark-theme');
-  document.documentElement.style.removeProperty('--whale-accent');
   globalThis.fetch=originalFetch;
-  delete globalThis.__whaleMapProbe;
+ }
+});
+
+test('Map renders streaming placeholder without initializing MapLibre while streaming and mounts once settled',async()=>{
+ const originalFetch=globalThis.fetch, probe=installMapEngineProbe(), requests=[];
+ globalThis.fetch=async(url,init)=>{requests.push({url,signal:init.signal});return {ok:true,json:async()=>({points:[[35,139],[36,140]]})}};
+ let app;
+ try{
+  app=await mounted('root = Col([Map([MapMarker("First", 35, 139), MapMarker("Second", 36, 140)], true)])',{isStreaming:true});
+  const placeholder=app.element.querySelector('.whale-streaming-placeholder');
+  assert.ok(placeholder,'Map must render streaming placeholder while isStreaming is true');
+  assert.equal(placeholder.getAttribute('role'),'status');
+  assert.equal(placeholder.getAttribute('aria-busy'),'true');
+  assert.equal(probe.loads.length,0,'MapLibre engine must not load while streaming');
+  assert.equal(probe.maps.length,0,'MapLibre must not mount while streaming');
+  assert.equal(requests.length,0,'Street route must not fetch while streaming');
+
+  await app.change({isStreaming:false});
+  assert.equal(app.element.querySelector('.whale-streaming-placeholder'),null,'placeholder clears after streaming ends');
+  assert.deepEqual(probe.loads,['maplibre']);
+  assert.equal(probe.maps.length,1);
+  assert.equal(requests.length,1);
+ }finally{
+  if(app)await app.close();
+  globalThis.fetch=originalFetch;
  }
 });

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BlockInteractionState } from '../interaction-state.ts'
 import { useT } from '../i18n/index.ts'
 import { GenuiBlock } from '../GenuiBlock.tsx'
 import type { GenuiBlockProps } from '../blocks/state.ts'
+import type { GenuiSpec } from '../spec.ts'
 import { analyzeGenuiPortability } from './portability.ts'
 import { createGenuiArtifact } from './create.ts'
 import { downloadGenuiArtifactHtml, downloadGenuiArtifactJson } from './download.ts'
@@ -10,6 +11,7 @@ import { GenuiExportError } from './types.ts'
 import css from './ArtifactExport.module.css'
 
 interface ArtifactExportMenuProps {
+  spec: GenuiSpec
   getArtifact: () => ReturnType<typeof createGenuiArtifact>
 }
 
@@ -25,12 +27,12 @@ function ExportGlyph() {
 }
 
 /** 提供 JSON 和 HTML 的本地化导出菜单。 */
-function ArtifactExportMenu({ getArtifact }: ArtifactExportMenuProps) {
+function ArtifactExportMenu({ spec, getArtifact }: ArtifactExportMenuProps) {
   const t = useT()
   const rootRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
-  const report = analyzeGenuiPortability(getArtifact().spec)
+  const report = useMemo(() => analyzeGenuiPortability(spec), [spec])
 
   useEffect(() => {
     if (!open) return
@@ -59,25 +61,28 @@ function ArtifactExportMenu({ getArtifact }: ArtifactExportMenuProps) {
     } catch (error) {
       if (error instanceof GenuiExportError) {
         if (error.code === 'unsupported-custom-component') {
-          console.warn('[dsh-genui] standalone export rejected:', error.message)
+          console.warn('[whale-ui] standalone export rejected:', error.message)
           setErrorMessage(t('artifact.unsupportedCustom', { types: report.customTypes.join(', ') }))
         } else {
-          console.warn('[dsh-genui] artifact export failed:', error.code, error.message)
+          console.warn('[whale-ui] artifact export failed:', error.code, error.message)
           setErrorMessage(t('artifact.exportFailed'))
         }
       } else {
-        console.warn('[dsh-genui] artifact export failed:', error instanceof Error ? error.message : 'unknown error')
+        console.warn('[whale-ui] artifact export failed:', error instanceof Error ? error.message : 'unknown error')
         setErrorMessage(t('artifact.exportFailed'))
       }
     }
   }
 
+  const offlineNotices: string[] = []
+  if (report.externalMedia.length > 0) offlineNotices.push(t('artifact.externalMediaNotice'))
+  if (report.hasModelActions) offlineNotices.push(t('artifact.modelActionsNotice'))
+  if (report.requiredAssets.includes('maplibre')) offlineNotices.push(t('artifact.offlineMapNotice'))
+
   return (
     <div className={css.chrome} ref={rootRef} data-genui-export>
-      {report.externalMedia.length > 0 && <span className={css.notice}>{t('artifact.externalMediaNotice')}</span>}
       {errorMessage !== '' && <span className={css.statusError} aria-live="polite">{errorMessage}</span>}
-      {/* 无边框图标入口：完成态内容不再多出一个描边按钮。图标按钮的 aria-label
-          + title 组合与项目里的 panelTpl / panelToggle 一致。 */}
+      {/* 无边框图标入口：完成态内容不再多出一个描边按钮，通过 aria-label + title 提供可访问说明。 */}
       <button
         type="button"
         className={css.trigger}
@@ -93,6 +98,9 @@ function ArtifactExportMenu({ getArtifact }: ArtifactExportMenuProps) {
         <div className={css.menu} role="menu">
           <button type="button" role="menuitem" className={css.item} disabled={report.customTypes.length > 0} onClick={() => void exportAs('html')}>{t('artifact.exportHtml')}</button>
           {report.customTypes.length > 0 && <span className={css.menuNotice}>{t('artifact.unsupportedCustom', { types: report.customTypes.join(', ') })}</span>}
+          {report.customTypes.length === 0 && offlineNotices.map((notice, index) => (
+            <span key={index} className={css.menuHint}>{notice}</span>
+          ))}
           <button type="button" role="menuitem" className={css.item} onClick={() => void exportAs('json')}>{t('artifact.exportJson')}</button>
         </div>
       )}
@@ -116,7 +124,7 @@ export function ExportableGenuiBlock(props: ExportableGenuiBlockProps) {
   return (
     <div data-genui-artifact>
       <GenuiBlock {...blockProps} onStateSnapshot={captureState} />
-      {exportEnabled && <ArtifactExportMenu getArtifact={getArtifact} />}
+      {exportEnabled && <ArtifactExportMenu spec={props.spec} getArtifact={getArtifact} />}
     </div>
   )
 }

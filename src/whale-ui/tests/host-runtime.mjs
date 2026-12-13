@@ -6,7 +6,7 @@ import { createResourceHandlers } from '../resources/handlers.mjs';
 const require = createRequire(import.meta.url);
 const { renderUiTool: tool } = require('../../renderer/whale-ui/host.cjs');
 
-test('built standalone artifact embeds KaTeX accessibility styles and offline fonts', () => {
+test('built standalone artifact embeds KaTeX accessibility styles, offline fonts, and preloaded asset loader', () => {
   const runtime = readFileSync(new URL('../../renderer/whale-ui/assets/standalone-runtime.js', import.meta.url), 'utf8');
   const rule = /\.katex\s+\.katex-mathml\{([^}]+)\}/.exec(runtime)?.[1] ?? '';
   assert.match(rule, /position:absolute/);
@@ -14,6 +14,8 @@ test('built standalone artifact embeds KaTeX accessibility styles and offline fo
   assert.match(rule, /width:1px/);
   assert.match(rule, /height:1px/);
   assert.match(runtime, /data:font\/woff2;base64,/);
+  assert.match(runtime, /was not preloaded/);
+  assert.doesNotMatch(runtime, /GenUI asset URL is not configured/);
 });
 
 test('built validator retains complete programs and emits durable presentation metadata', async () => {
@@ -22,16 +24,64 @@ test('built validator retains complete programs and emits durable presentation m
   assert.deepEqual(value, { version: 1, language: 'whale-ui', program });
   assert.deepEqual(tool.output.presentationMeta({}, value), { whaleUi: value });
   assert.match(tool.output.render({}, value)[0].text, /ready/);
-  assert.equal((await tool.execute({ spec: { items: [{ type: 'text', content: 'ready' }] } })).language, 'dsh-ui');
+  assert.equal((await tool.execute({ spec: { items: [{ type: 'text', content: 'ready' }] } })).language, 'whale-ui');
   assert.equal((await tool.execute({ program: 'root = Col([Plot({series:[{expr:"sin(x)"}],xMin:-6,xMax:6})])' })).version, 1);
 });
 
 test('documented complete page patterns run through the built tool validator', async () => {
-  const guideModule = readFileSync(new URL('../../../vendor/deepseek-harness/packages/client/ui-chat/src/openui-guide.ts', import.meta.url), 'utf8');
-  const guide = JSON.parse(guideModule.slice(guideModule.indexOf(' = ') + 3).trim());
+  const guideModule = readFileSync(new URL('../../../vendor/deepseek-harness/packages/client/ui-chat/src/whale-ui-guide.generated.ts', import.meta.url), 'utf8');
+  const compactMatch = /export const WHALE_UI_COMPACT_GUIDE = ("(?:\\.|[^"\\])*")/.exec(guideModule);
+  const fullMatch = /export const WHALE_UI_GUIDE = ("(?:\\.|[^"\\])*")/.exec(guideModule);
+  assert.ok(compactMatch, 'generated guide exports WHALE_UI_COMPACT_GUIDE');
+  assert.ok(fullMatch, 'generated guide exports WHALE_UI_GUIDE');
+  const compactGuide = JSON.parse(compactMatch[1]);
+  assert.ok(compactGuide.length <= 1500, `compact guide too long: ${compactGuide.length}`);
+  assert.match(compactGuide, /whale-ui/);
+  assert.match(compactGuide, /render_ui/);
+  assert.match(compactGuide, /whale_ui_guide/);
+  assert.match(compactGuide, /statePatch/);
+  assert.equal(compactGuide.toLowerCase().includes('openui'), false);
+  const guide = JSON.parse(fullMatch[1]);
   const examples = guide.split('## Examples')[1].split('## Important Rules')[0].match(/^root = .*\n(?:[^\n]+\n?)*/gm) ?? [];
   assert.ok(examples.length >= 4);
   for (const program of examples) assert.equal((await tool.execute({ program: program.trim() })).program, program.trim());
+});
+
+test('render_ui supports in-place targetId + statePatch updates and rejects invalid patches', async () => {
+  const patched = await tool.execute({ targetId: 'latest', statePatch: { $budget: 5000, $region: 'CN' } });
+  assert.deepEqual(patched, { version: 1, mode: 'state-patch', targetId: 'latest', statePatch: { $budget: 5000, $region: 'CN' } });
+  assert.deepEqual(tool.output.presentationMeta({}, patched), { whaleUi: patched });
+  assert.match(tool.output.render({}, patched)[0].text, /updated in place/i);
+
+  await assert.rejects(tool.execute({ targetId: '', statePatch: { $a: 1 } }), /targetId/i);
+  await assert.rejects(tool.execute({ targetId: 'latest', statePatch: {} }), /between 1 and 64/i);
+  await assert.rejects(tool.execute({ targetId: 'latest', statePatch: { budget: 1 } }), /Invalid statePatch key/i);
+  await assert.rejects(tool.execute({ targetId: 'latest', statePatch: { $a: 1 }, program: 'root = Col([])' }), /Cannot combine/i);
+  const tooMany = Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`$k${i}`, i]));
+  await assert.rejects(tool.execute({ targetId: 'latest', statePatch: tooMany }), /between 1 and 64/i);
+  await assert.rejects(tool.execute({ targetId: 'latest', statePatch: { $big: 'x'.repeat(33_000) } }), /32768 byte limit/i);
+});
+
+test('built validator attaches deduplicated self-healing signature hints (at most 3) on errors', async () => {
+  await assert.rejects(
+    tool.execute({ program: 'root = Col([Mermaid({})])' }),
+    error => {
+      const msg = error.message;
+      const hints = msg.split('\n').filter(line => line.startsWith('Hint: '));
+      assert.ok(hints.length >= 1 && hints.length <= 3, `expected 1..3 hints, got: ${msg}`);
+      assert.ok(hints.some(line => line.includes('Mermaid(') && line.includes('code:string')), msg);
+      return true;
+    },
+  );
+  await assert.rejects(
+    tool.execute({ program: 'root = Col([Buttton("Go")])' }),
+    error => {
+      const hints = error.message.split('\n').filter(line => line.startsWith('Hint: '));
+      assert.ok(hints.length >= 1 && hints.length <= 3, error.message);
+      assert.ok(hints.some(line => line.includes('Button(')), error.message);
+      return true;
+    },
+  );
 });
 
 test('built validator rejects incomplete final source, missing references, budgets and dropped specialized nodes', async () => {

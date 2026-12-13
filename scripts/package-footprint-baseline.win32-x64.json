@@ -193,16 +193,6 @@
       "status": "forbidden"
     },
     {
-      "id": "renderer-openui",
-      "owner": "A",
-      "bytes": 7243302,
-      "files": 6,
-      "baselineBytes": null,
-      "deltaBytes": null,
-      "maxBytes": null,
-      "status": "forbidden"
-    },
-    {
       "id": "whale-ui-renderer",
       "owner": "A",
       "bytes": 18128015,
@@ -357,42 +347,6 @@
       "owner": "E",
       "path": "asar/mobile/web/whale-ui/viewer.html",
       "bytes": 5309872
-    },
-    {
-      "component": "renderer-openui",
-      "owner": "A",
-      "path": "asar/src/renderer/openui/OPENUI-SDK-LICENSES.txt",
-      "bytes": 3348
-    },
-    {
-      "component": "renderer-openui",
-      "owner": "A",
-      "path": "asar/src/renderer/openui/UPSTREAM.md",
-      "bytes": 2111
-    },
-    {
-      "component": "renderer-openui",
-      "owner": "A",
-      "path": "asar/src/renderer/openui/api/image-search.cjs",
-      "bytes": 3943
-    },
-    {
-      "component": "renderer-openui",
-      "owner": "A",
-      "path": "asar/src/renderer/openui/api/street-route.cjs",
-      "bytes": 2892
-    },
-    {
-      "component": "renderer-openui",
-      "owner": "A",
-      "path": "asar/src/renderer/openui/api/wiki.cjs",
-      "bytes": 3249
-    },
-    {
-      "component": "renderer-openui",
-      "owner": "A",
-      "path": "asar/src/renderer/openui/viewer.html",
-      "bytes": 7227759
     },
     {
       "component": "pet-ort-nonjsep",

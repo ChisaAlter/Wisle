@@ -219,7 +219,6 @@ test('launcher package and main app exclude non-shipped renderer/native surfaces
     '!src/native/**',
     '!src/whale-ui/**',
     '!src/renderer/whale-ui/**',
-    '!src/renderer/openui/**',
     '!src/renderer/pet-live2d/**',
     '!src/renderer/pet/**',
     '!node_modules/node-pty/**',
@@ -227,7 +226,6 @@ test('launcher package and main app exclude non-shipped renderer/native surfaces
   ]) {
     assert.equal(launcherFiles.includes(pattern), true, `launcher config missing exclusion: ${pattern}`);
   }
-  assert.equal(pkg.build?.files?.includes('!src/renderer/openui/**'), true, 'main manifest missing !src/renderer/openui/**');
   assert.equal(pkg.build?.files?.includes('!node_modules/dsh-shared/**'), true, 'main manifest missing !node_modules/dsh-shared/**');
   for (const retired of [
     'src/main/welcome-window.js',

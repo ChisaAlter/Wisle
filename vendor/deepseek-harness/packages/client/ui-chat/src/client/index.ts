@@ -1,7 +1,7 @@
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /** Browser Chat target plugin. */
 export { apply, inject } from './apply.ts'
-export type {} from './chat/openui.ts'
+export type {} from './chat/whale-ui.ts'
 export type {} from './conversation-nodes/assistant.ts'
 export type {} from './conversation-nodes/command.ts'
 export type {} from './conversation-nodes/compaction.ts'

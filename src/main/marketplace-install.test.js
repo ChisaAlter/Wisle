@@ -49,7 +49,7 @@ const { getMarketplaceDetails } = require('./marketplace-details');
 const NPM_ID = '13071301808/dsh-composer-expand';
 const GITHUB_ID = '01Virex/dsh-status-rotator';
 const PATH_ID = 'DamonKoy/dsh-web-ui#dsh-aionui-panel';
-const DROPPED_ID = 'omdsh-dev/dsh-genui';
+const DROPPED_ID = 'xmanrui/dsh-im';
 const NPM_SPEC = 'dsh-composer-expand';
 const GITHUB_SPEC = 'github:01Virex/dsh-status-rotator';
 const PATH_SPEC = 'github:DamonKoy/dsh-web-ui#path:/packages/dsh-aionui-panel';
@@ -756,7 +756,7 @@ test('installImportPlugin rejects tarballs, dist-tags, and local specs before th
 
 test('installImportPlugin rejects a DROPPED plugin name before the CLI', async () => {
   const { calls, runPlugin } = recordRunner();
-  const result = await installImportPlugin('@dsh-external/dsh-genui@1.0.0', { runPlugin });
+  const result = await installImportPlugin('@huanlin/dsh-plugin-yet-another-subagent@1.0.0', { runPlugin });
   assert.equal(result.ok, false);
   assert.match(result.error, /退役/);
   assert.equal(calls.length, 0);
@@ -773,8 +773,8 @@ test('installImportPlugin rejects first-party dsh-im (Settings → Remote channe
 test('dropped basenames are rejected under any scope or GitHub owner (rename bypass)', async () => {
   const { calls, runPlugin } = recordRunner();
   for (const spec of [
-    '@changfenhuang/dsh-genui@1.0.0',
-    'dsh-genui@1.0.0',
+    '@another-scope/dsh-remote@1.0.0',
+    'dsh-remote@1.0.0',
     '@another-scope/dsh-im@9.9.9',
   ]) {
     const result = await installImportPlugin(spec, { runPlugin });
@@ -782,8 +782,8 @@ test('dropped basenames are rejected under any scope or GitHub owner (rename byp
     assert.match(result.error, /退役/);
   }
   for (const spec of [
-    'github:changfenhuang/dsh-genui',
-    'github:someone/dsh-genui#0123456789abcdef0123456789abcdef01234567',
+    'github:another-owner/dsh-im',
+    'github:someone/dsh-remote#0123456789abcdef0123456789abcdef01234567',
   ]) {
     const viaImport = await installImportPlugin(spec, { runPlugin });
     assert.equal(viaImport.ok, false, `import spec should be rejected: ${spec}`);
@@ -794,20 +794,20 @@ test('dropped basenames are rejected under any scope or GitHub owner (rename byp
   }
   // The `#path:` monorepo channel only exists for curated catalog rows;
   // its dropped-basename gate is the shared isDroppedInstallSpec predicate.
-  assert.equal(isDroppedInstallSpec('github:acme/monorepo#path:/plugins/dsh-genui'), true);
-  assert.equal(isDroppedInstallSpec('github:acme/monorepo#path:/plugins/dsh-genui-viewer'), false);
+  assert.equal(isDroppedInstallSpec('github:acme/monorepo#path:/plugins/dsh-im'), true);
+  assert.equal(isDroppedInstallSpec('github:acme/monorepo#path:/plugins/dsh-im-bridge'), false);
   assert.equal(calls.length, 0);
 });
 
 test('segment-exact dropped matching keeps different packages installable', async () => {
   const { calls, runPlugin } = recordRunner((spec) => {
-    const name = spec.startsWith('github:') ? 'dsh-im-bridge' : 'dsh-genui-viewer';
+    const name = spec.startsWith('github:') ? 'dsh-im-bridge' : 'dsh-remote-viewer';
     writeProfileDep(name, spec);
     writeClientPlugin(name);
   });
   const bridge = await installPlugin('github:acme/dsh-im-bridge', { runPlugin });
   assert.equal(bridge.ok, true);
-  const viewer = await installImportPlugin('dsh-genui-viewer@1.0.0', { runPlugin });
+  const viewer = await installImportPlugin('dsh-remote-viewer@1.0.0', { runPlugin });
   assert.equal(viewer.ok, true);
   assert.equal(calls.length, 2);
 });
@@ -831,8 +831,8 @@ test('installMarketplacePlugin rejects a DROPPED catalog plugin before invoking 
   // its own test), so seed the dropped row through the disk registry — the
   // live registry can always still list one.
   writeDiskRegistry([{
-    ...githubRow('omdsh-dev', 'dsh-genui', 'https://github.com/omdsh-dev/dsh-genui', '@dsh-external/dsh-genui'),
-    npm: '@dsh-external/dsh-genui',
+    ...githubRow('xmanrui', 'dsh-im', 'https://github.com/xmanrui/dsh-im', '@xmanrui/dsh-im'),
+    npm: '@xmanrui/dsh-im',
   }]);
   const { calls, runPlugin } = recordRunner();
   const result = await installMarketplacePlugin(DROPPED_ID, { runPlugin });

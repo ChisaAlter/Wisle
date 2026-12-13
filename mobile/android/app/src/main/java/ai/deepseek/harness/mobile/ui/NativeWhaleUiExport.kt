@@ -16,17 +16,20 @@ internal fun openExternalWhaleUiUrl(
     context: Context,
     rawUrl: String,
     onNotify: ((String) -> Unit)? = null,
-) {
-    val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull() ?: return
-    val scheme = uri.scheme?.lowercase() ?: return
+): Pair<Boolean, String?> {
+    val uri = runCatching { Uri.parse(rawUrl.trim()) }.getOrNull()
+        ?: return false to "Invalid URL."
+    val scheme = uri.scheme?.lowercase() ?: return false to "Invalid URL."
     if (scheme !in setOf("http", "https")) {
         onNotify?.invoke("链接不是可打开的网页")
-        return
+        return false to "Only HTTP(S) links can be opened."
     }
-    try {
+    return try {
         context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true to null
     } catch (_: Exception) {
         onNotify?.invoke("未找到可打开链接的应用")
+        false to "No application found to open URL."
     }
 }
 
@@ -37,8 +40,8 @@ internal suspend fun shareWhaleUiDownload(
     content: String,
     encoding: String,
     onNotify: ((String) -> Unit)? = null,
-) {
-    try {
+): Pair<Boolean, String?> {
+    return try {
         val (safeName, file) = withContext(Dispatchers.IO) {
             val cleanName = filename.substringAfterLast('/').substringAfterLast('\\')
                 .replace(Regex("""[^a-zA-Z0-9._-]"""), "_")
@@ -69,9 +72,12 @@ internal suspend fun shareWhaleUiDownload(
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(Intent.createChooser(intent, safeName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true to null
     } catch (error: Exception) {
         if (error is CancellationException) throw error
-        onNotify?.invoke(error.message ?: "导出文件失败")
+        val msg = error.message ?: "导出文件失败"
+        onNotify?.invoke(msg)
+        false to msg
     }
 }
 

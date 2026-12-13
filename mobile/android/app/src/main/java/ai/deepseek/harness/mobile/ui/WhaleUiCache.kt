@@ -16,13 +16,23 @@ import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+internal data class NativeWhaleUiStatePatch(
+    val callId: String,
+    val targetId: String,
+    val statePatch: JsonObject,
+    val streaming: Boolean = false,
+)
+
 internal data class NativeWhaleUiPayload(
     val instanceKey: String,
     val language: String = "whale-ui",
-    val program: String,
+    val program: String = "",
     val title: String = "",
     val streaming: Boolean = false,
-)
+    val statePatch: NativeWhaleUiStatePatch? = null,
+) {
+    val isStatePatch: Boolean get() = statePatch != null
+}
 
 internal class BoundedLruCache<K, V>(private val maxEntries: Int) {
     private val map = object : LinkedHashMap<K, V>(maxEntries + 1, 0.75f, true) {
@@ -70,15 +80,86 @@ internal class BoundedLruCache<K, V>(private val maxEntries: Int) {
 
 internal object WhaleUiStateMemory {
     private const val MAX_FORM_STATES = 64
+    private const val MAX_APPLIED_PATCH_CALLS = 256
     private const val MAX_RESOURCES = 32
     private const val MAX_ASSET_BYTES_ENTRIES = 12
     private const val MAX_BUNDLE_B64_ENTRIES = 8
+    private const val PREFS_NAME = "wisle_whale_ui_state"
+    private const val APPLIED_PATCHES_KEY = "applied_patch_calls_v1"
 
     private val formStates = BoundedLruCache<String, JsonObject>(MAX_FORM_STATES)
+    private val appliedPatchCalls = LinkedHashMap<String, String>(MAX_APPLIED_PATCH_CALLS + 1, 0.75f, false)
+    @Volatile
+    private var appContext: Context? = null
+    private var appliedLoadedFromDisk: Boolean = false
     internal val resourceCache = BoundedLruCache<String, Pair<Int, JsonObject>>(MAX_RESOURCES)
     internal val viewerHtmlCache = BoundedLruCache<String, String>(2)
     internal val bundleBase64Cache = BoundedLruCache<String, String>(MAX_BUNDLE_B64_ENTRIES)
     internal val assetBytesCache = BoundedLruCache<String, ByteArray>(MAX_ASSET_BYTES_ENTRIES)
+
+    fun attachContext(context: Context) {
+        appContext = context.applicationContext
+        ensureAppliedPatchesLoaded()
+    }
+
+    @Synchronized
+    private fun ensureAppliedPatchesLoaded() {
+        if (appliedLoadedFromDisk) return
+        val ctx = appContext ?: return
+        appliedLoadedFromDisk = true
+        runCatching {
+            val raw = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(APPLIED_PATCHES_KEY, null) ?: return
+            val arr = Json.parseToJsonElement(raw).arrayValue()
+            for (item in arr) {
+                val obj = item as? JsonObject ?: continue
+                val key = obj.string("key")
+                val targetId = obj.string("targetId")
+                if (key.isNotBlank() && targetId.isNotBlank()) {
+                    appliedPatchCalls[key] = targetId
+                }
+            }
+            trimAppliedPatchCallsLocked()
+        }
+    }
+
+    private fun trimAppliedPatchCallsLocked() {
+        while (appliedPatchCalls.size > MAX_APPLIED_PATCH_CALLS) {
+            val eldest = appliedPatchCalls.keys.firstOrNull() ?: break
+            appliedPatchCalls.remove(eldest)
+        }
+    }
+
+    private fun persistAppliedPatchesLocked() {
+        val ctx = appContext ?: return
+        runCatching {
+            val encoded = JsonArray(
+                appliedPatchCalls.entries.map { (key, targetId) ->
+                    obj("key" to key, "targetId" to targetId)
+                },
+            ).toString()
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(APPLIED_PATCHES_KEY, encoded)
+                .apply()
+        }
+    }
+
+    @Synchronized
+    fun getAppliedPatchTarget(callKey: String): String? {
+        ensureAppliedPatchesLoaded()
+        return appliedPatchCalls[callKey]
+    }
+
+    @Synchronized
+    fun recordAppliedPatchCall(callKey: String, targetId: String) {
+        if (callKey.isBlank() || targetId.isBlank()) return
+        ensureAppliedPatchesLoaded()
+        appliedPatchCalls.remove(callKey)
+        appliedPatchCalls[callKey] = targetId
+        trimAppliedPatchCallsLocked()
+        persistAppliedPatchesLocked()
+    }
 
     fun formKey(scopeKey: String, instanceId: String): String =
         if (scopeKey.isBlank()) instanceId else "$scopeKey/$instanceId"
@@ -377,7 +458,14 @@ internal fun resolveWhaleUiResource(
                 if (term.length < 2 || term.length > 200) {
                     return err(400, "q must contain 2 to 200 characters.")
                 }
-                val url = "https://en.wikipedia.org/w/api.php".toHttpUrlOrNull()!!.newBuilder()
+                val photos = mutableListOf<String>()
+                fun addPhoto(candidate: String?) {
+                    val src = candidate?.let(::safeWhaleUiImageUrl).orEmpty()
+                    if (src.isNotEmpty() && src !in photos && !whaleUiSearchPhotoReject.containsMatchIn(src)) {
+                        photos += src
+                    }
+                }
+                val wikiUrl = "https://en.wikipedia.org/w/api.php".toHttpUrlOrNull()!!.newBuilder()
                     .addQueryParameter("action", "query")
                     .addQueryParameter("format", "json")
                     .addQueryParameter("formatversion", "2")
@@ -389,12 +477,40 @@ internal fun resolveWhaleUiResource(
                     .addQueryParameter("piprop", "thumbnail")
                     .addQueryParameter("pithumbsize", "960")
                     .build()
-                val data = getJson(url.toString())
-                val photos = mutableListOf<String>()
-                for (page in data["query"].objectValue()["pages"].arrayValue()) {
-                    val src = safeWhaleUiImageUrl(page.objectValue()["thumbnail"].objectValue()["source"].text())
-                    if (src.isNotEmpty() && src !in photos && !whaleUiSearchPhotoReject.containsMatchIn(src)) {
-                        photos += src
+                val wikiData = getJson(wikiUrl.toString())
+                val words = term.lowercase().split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() }
+                val wikiPages = wikiData["query"].objectValue()["pages"].arrayValue()
+                    .sortedBy { it.objectValue()["index"]?.jsonPrimitive?.intOrNull ?: 0 }
+                for (page in wikiPages) {
+                    val title = page.objectValue()["title"].text().lowercase()
+                    if (words.any { word -> title.contains(word) }) {
+                        addPhoto(page.objectValue()["thumbnail"].objectValue()["source"].text())
+                    }
+                }
+                if (photos.size < 4) {
+                    val commonsUrl = "https://commons.wikimedia.org/w/api.php".toHttpUrlOrNull()!!.newBuilder()
+                        .addQueryParameter("action", "query")
+                        .addQueryParameter("format", "json")
+                        .addQueryParameter("formatversion", "2")
+                        .addQueryParameter("origin", "*")
+                        .addQueryParameter("generator", "search")
+                        .addQueryParameter("gsrsearch", "$term filetype:bitmap")
+                        .addQueryParameter("gsrnamespace", "6")
+                        .addQueryParameter("gsrlimit", "8")
+                        .addQueryParameter("prop", "imageinfo")
+                        .addQueryParameter("iiprop", "url|mime")
+                        .addQueryParameter("iiurlwidth", "960")
+                        .build()
+                    val commonsData = runCatching { getJson(commonsUrl.toString()) }.getOrNull()
+                    val files = commonsData?.get("query").objectValue()["pages"].arrayValue()
+                        .sortedBy { it.objectValue()["index"]?.jsonPrimitive?.intOrNull ?: 0 }
+                    for (page in files) {
+                        for (info in page.objectValue()["imageinfo"].arrayValue()) {
+                            val infoObj = info.objectValue()
+                            if (infoObj["mime"].text().startsWith("image/")) {
+                                addPhoto(infoObj["thumburl"].text().ifBlank { infoObj["url"].text() })
+                            }
+                        }
                     }
                 }
                 200 to obj("images" to JsonArray(photos.take(4).map(::JsonPrimitive)))
@@ -403,9 +519,12 @@ internal fun resolveWhaleUiResource(
                 val source = query.objectValue().string("coords")
                 val points = source.split(';').map { pair -> pair.split(',').map { it.trim() } }
                 val valid = points.size in 2..25 && points.all { pair ->
-                    pair.size == 2 && pair.all { it.toDoubleOrNull()?.isFinite() == true }
+                    if (pair.size != 2) return@all false
+                    val lng = pair[0].toDoubleOrNull() ?: return@all false
+                    val lat = pair[1].toDoubleOrNull() ?: return@all false
+                    lng.isFinite() && lat.isFinite() && kotlin.math.abs(lng) <= 180.0 && kotlin.math.abs(lat) <= 90.0
                 }
-                if (!valid) return err(400, "Invalid coordinates.")
+                if (!valid) return err(400, "coords must contain 2 to 25 finite longitude,latitude pairs.")
                 val coordinates = points.joinToString(";") { it.joinToString(",") }
                 val data = getJson(
                     "https://router.project-osrm.org/route/v1/driving/$coordinates?overview=full&geometries=geojson&steps=false",

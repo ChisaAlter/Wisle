@@ -9,13 +9,14 @@
  * to a themed option template that reads the same `data`/`series` shape as
  * the `chart` node, so a model can upgrade a `chart` to ECharts by changing
  * `type` to `echart` and adding `preset`.
- * @module @changfenhuang/dsh-genui/client/EChartNode
+ * @module whale-ui/genui/client/EChartNode
  */
 import { renderInline } from './inline.ts'
 import { useEffect, useRef, useState } from 'react'
 import css from './GenuiBlock.module.css'
 import { createChart as lazyCreateChart, type EChartsInstance } from './echarts-lazy.ts'
 import { echartEngineFor } from './echarts-engine.ts'
+import { sanitizeEChartOption } from './guard.ts'
 import { useT } from './i18n/index.ts'
 import { useGenuiRenderReporter } from './render-diagnostics.tsx'
 import { CHART_COLORS } from './blocks/charts.tsx'
@@ -50,7 +51,13 @@ function readToken(name: string, fallback: string, el?: HTMLElement | null): str
 
 /** 通过实际计算后的 font-size 获取字号，供 ECharts 的数字字号字段使用。 */
 function readFontSize(name: string, fallback: number, el?: HTMLElement | null): number {
-  if (el === undefined || el === null) return fallback
+  const raw = readToken(name, '', el)
+  const px = /^(\d+(?:\.\d+)?)px$/i.exec(raw)
+  if (px !== null) {
+    const parsed = Number.parseFloat(px[1]!)
+    if (Number.isFinite(parsed) && parsed > 0) return parsed
+  }
+  if (raw === '' || el === undefined || el === null) return fallback
   const probe = document.createElement('span')
   probe.style.fontSize = `var(${name})`
   el.appendChild(probe)
@@ -60,8 +67,22 @@ function readFontSize(name: string, fallback: number, el?: HTMLElement | null): 
 }
 
 function resolveSurfaceColor(names: readonly string[], fallback: string, el?: HTMLElement | null): string {
+  // Fast path: read already-resolved color literals directly without inserting DOM probes.
+  for (const name of names) {
+    const raw = readToken(name, '', el)
+    if (
+      raw !== ''
+      && raw !== 'transparent'
+      && raw !== 'rgba(0, 0, 0, 0)'
+      && !raw.includes('var(')
+      && !raw.includes('color-mix(')
+    ) {
+      return raw
+    }
+  }
   if (el !== undefined && el !== null && typeof document !== 'undefined') {
     for (const name of names) {
+      if (readToken(name, '', el) === '') continue
       const probe = document.createElement('span')
       probe.style.backgroundColor = `var(${name})`
       el.appendChild(probe)
@@ -77,11 +98,43 @@ function resolveSurfaceColor(names: readonly string[], fallback: string, el?: HT
       }
     }
   }
-  for (const name of names) {
-    const raw = readToken(name, '', el)
-    if (raw !== '' && !raw.includes('var(') && !raw.includes('color-mix(')) return raw
-  }
   return fallback
+}
+
+function isHeadStyleNode(node: Node | null): boolean {
+  if (node === null) return false
+  if (node.nodeType === 1) {
+    const el = node as Element
+    const tag = el.tagName.toUpperCase()
+    if (tag === 'STYLE') return true
+    if (tag === 'LINK') return el.getAttribute('rel')?.toLowerCase().split(/\s+/).includes('stylesheet') === true
+    return false
+  }
+  return node.parentNode !== null && node.parentNode.nodeType === 1
+    && (node.parentNode as Element).tagName.toUpperCase() === 'STYLE'
+}
+
+function affectsHeadStyles(records: readonly MutationRecord[]): boolean {
+  for (const record of records) {
+    if (document.head === null || !document.head.contains(record.target)) return true
+    if (record.type === 'childList') {
+      for (const node of record.addedNodes) if (isHeadStyleNode(node)) return true
+      for (const node of record.removedNodes) if (isHeadStyleNode(node)) return true
+      if (isHeadStyleNode(record.target)) return true
+    } else if (isHeadStyleNode(record.target)) {
+      return true
+    }
+  }
+  return false
+}
+
+function resolveOption(node: GenuiEChart, el: HTMLElement | null): Record<string, unknown> {
+  if (node.option !== undefined) {
+    const sanitized = sanitizeEChartOption(node.option)
+    if (sanitized === null) throw new Error('ECharts option failed safety validation')
+    return sanitized
+  }
+  return presetOption(node, el)
 }
 
 /** Resolve the host accent and label colors for ECharts theming. */
@@ -517,7 +570,7 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
     void (async () => {
       // Full `option` wins over preset shorthand. Catch synchronous option and
       // engine failures as well as asset rejections in the same diagnostic.
-      const option = node.option ?? presetOption(node, el)
+      const option = resolveOption(node, el)
       const inst = await lazyCreateChart(el, option, { height: node.height ?? 300 }, engine)
       if (!alive) { inst.dispose(); return }
       instanceRef.current = inst
@@ -573,7 +626,7 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
   useEffect(() => {
     if (instanceRef.current === null) return
     try {
-      const option = node.option ?? presetOption(node, ref.current)
+      const option = resolveOption(node, ref.current)
       instanceRef.current.setOption(option, true)
       report(null)
       setErrorMessage(null)
@@ -590,7 +643,13 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
       if (instanceRef.current === null) return
       try { instanceRef.current.setOption(themeStyleOption(presetOption(node, ref.current))) } catch (error) { fail(error) }
     }
-    const observer = new MutationObserver(onTheme)
+    const observer = new MutationObserver(records => {
+      if (!affectsHeadStyles(records)) return
+      onTheme()
+    })
+    const onHeadLoad = (event: Event): void => {
+      if (isHeadStyleNode(event.target as Node | null)) onTheme()
+    }
     const targets = new Set<HTMLElement>()
     for (let target: HTMLElement | null = ref.current; target !== null; target = target.parentElement) {
       targets.add(target)
@@ -608,13 +667,13 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
         childList: true, characterData: true, subtree: true,
         attributes: true, attributeFilter: ['href', 'rel', 'media', 'disabled'],
       })
-      document.head.addEventListener('load', onTheme, true)
+      document.head.addEventListener('load', onHeadLoad, true)
     }
     const scheme = window.matchMedia?.('(prefers-color-scheme: dark)')
     scheme?.addEventListener('change', onTheme)
     return () => {
       observer.disconnect()
-      document.head?.removeEventListener('load', onTheme, true)
+      document.head?.removeEventListener('load', onHeadLoad, true)
       scheme?.removeEventListener('change', onTheme)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -2,16 +2,13 @@
  * Editorial diagram geometry: the mandatory orthogonal-connector system from
  * diagram-design §6, ported to pure functions producing SVG path strings.
  *
- * Rules enforced here (the "non-negotiable" list):
- *  1. Rounded right-angle (orthogonal) elbows with r=8 — never diagonal lines
- *     between off-axis nodes.
+ * Rules enforced here:
+ *  1. Rounded right-angle (orthogonal) elbows with r=8 (clamped for short
+ *     spans) — never diagonal lines between off-axis nodes.
  *  2. Edge labels sit 6–10px off the stroke behind an opaque mask.
- *  3. No two connectors share a path — parallel connectors offset ≥12px.
- *  4. Shared-edge attach points fan ≥12px apart.
- *  5. A connector never passes behind a non-endpoint box (dashed-transit
- *     exception only when geometrically unavoidable).
- *  6. Label masks never overlap nodes (nodes paint after labels).
- * @module @changfenhuang/dsh-genui/client/blocks/diagram/geometry
+ *  3. Shared-edge attach points fan apart via the (k+1)/(n+1) rule.
+ *  4. Label masks never overlap nodes (nodes paint after labels).
+ * @module whale-ui/genui/client/blocks/diagram/geometry
  */
 
 /** Axis-aligned box. */
@@ -80,30 +77,33 @@ export function orthogonalPath(a: Attach, b: Attach): string {
   if (a.x === b.x) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`
   if (a.y === b.y) return `M ${a.x} ${a.y} L ${b.x} ${b.y}`
 
+  const dx = b.x - a.x
+  const dy = b.y - a.y
+  const sx = Math.sign(dx)
+  const sy = Math.sign(dy)
   const horizA = a.port === 'left' || a.port === 'right'
   const horizB = b.port === 'left' || b.port === 'right'
 
   // Horizontal exit + horizontal entry: two elbows through the midpoint x.
   if (horizA && horizB) {
     const midX = (a.x + b.x) / 2
-    const dirA = a.port === 'right' ? 1 : -1
-    return `M ${a.x} ${a.y} H ${midX - dirA * R} Q ${midX} ${a.y} ${midX} ${a.y + R} V ${b.y - R} Q ${midX} ${b.y} ${midX + R} ${b.y} H ${b.x}`
+    const r = Math.min(R, Math.abs(dx) / 2, Math.abs(dy) / 2)
+    return `M ${a.x} ${a.y} H ${midX - sx * r} Q ${midX} ${a.y} ${midX} ${a.y + sy * r} V ${b.y - sy * r} Q ${midX} ${b.y} ${midX + sx * r} ${b.y} H ${b.x}`
   }
 
   // Vertical exit + vertical entry: two elbows through the midpoint y.
   if (!horizA && !horizB) {
     const midY = (a.y + b.y) / 2
-    const dirA = a.port === 'bottom' ? 1 : -1
-    return `M ${a.x} ${a.y} V ${midY - dirA * R} Q ${a.x} ${midY} ${a.x + R} ${midY} H ${b.x - R} Q ${b.x} ${midY} ${b.x} ${midY + R} V ${b.y}`
+    const r = Math.min(R, Math.abs(dx) / 2, Math.abs(dy) / 2)
+    return `M ${a.x} ${a.y} V ${midY - sy * r} Q ${a.x} ${midY} ${a.x + sx * r} ${midY} H ${b.x - sx * r} Q ${b.x} ${midY} ${b.x} ${midY + sy * r} V ${b.y}`
   }
 
-  // Mixed exit/entry: one orthogonal bend, then travel along the entry axis.
+  // Mixed exit/entry: single rounded 90-degree elbow.
+  const r = Math.min(R, Math.abs(dx), Math.abs(dy))
   if (horizA) {
-    const dirA = a.port === 'right' ? 1 : -1
-    return `M ${a.x} ${a.y} H ${a.x + dirA * R * 2} Q ${a.x + dirA * R * 2} ${a.y} ${a.x + dirA * R * 2} ${b.y} V ${b.y} H ${b.x}`
+    return `M ${a.x} ${a.y} H ${b.x - sx * r} Q ${b.x} ${a.y} ${b.x} ${a.y + sy * r} V ${b.y}`
   }
-  const dirA = a.port === 'bottom' ? 1 : -1
-  return `M ${a.x} ${a.y} V ${a.y + dirA * R * 2} Q ${a.x} ${a.y + dirA * R * 2} ${b.x} ${a.y + dirA * R * 2} H ${b.x} V ${b.y}`
+  return `M ${a.x} ${a.y} V ${b.y - sy * r} Q ${a.x} ${b.y} ${a.x + sx * r} ${b.y} H ${b.x}`
 }
 
 /**
@@ -141,11 +141,4 @@ export function labelGeometry(a: Attach, b: Attach): { cx: number; cy: number; m
     return { cx: cx + side * 16, cy, maskY: cy - 6, vertical }
   }
   return { cx, cy, maskY: cy - 20, vertical }
-}
-
-/** Hop / bridge arc for a crossing connector (applied to the less important edge). */
-export function bridgePath(cx: number, cy: number, horizontal: boolean): string {
-  return horizontal
-    ? `M ${cx - 8} ${cy} a 8,8 0 0,1 16,0`
-    : `M ${cx} ${cy - 8} a 8,8 0 0,0 0,16`
 }

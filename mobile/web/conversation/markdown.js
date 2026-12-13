@@ -80,12 +80,12 @@ function parseInline(text) {
   return spans;
 }
 
-const UI_FENCE_LANG = /^(openui|openui-lang|whale-ui|dsh-ui)$/;
+const UI_FENCE_LANG = /^whale-ui$/;
 // Mirrors src/whale-ui/genui/shared/fence-language.ts: labels may carry trailing punctuation.
 const UI_FENCE_TRAILING = /[>`"'.,;:)\]】」』]+$/;
 
 /**
- * True when a code fence carries an interactive UI program (whale-ui/OpenUI/dsh-ui).
+ * True when a code fence carries an interactive Whale UI program.
  * @param {string|null|undefined} lang
  */
 function isUiFenceLang(lang) {
@@ -96,14 +96,14 @@ function isUiFenceLang(lang) {
 }
 
 /**
- * Normalize a UI fence/tool language tag to a valid Whale UI protocol language.
+ * Normalize a UI fence/tool language tag to the Whale UI protocol language.
  * @param {string|null|undefined} lang
- * @returns {'whale-ui'|'openui'|'openui-lang'|'dsh-ui'}
+ * @returns {'whale-ui'}
  */
 function normalizeUiLanguage(lang) {
   if (typeof lang !== 'string') return 'whale-ui';
   const trimmed = lang.trim().toLowerCase().replace(UI_FENCE_TRAILING, '');
-  return UI_FENCE_LANG.test(trimmed) ? /** @type {'whale-ui'|'openui'|'openui-lang'|'dsh-ui'} */ (trimmed) : 'whale-ui';
+  return UI_FENCE_LANG.test(trimmed) ? 'whale-ui' : 'whale-ui';
 }
 
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;

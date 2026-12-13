@@ -226,7 +226,7 @@ test('visual reply frame cannot navigate after changing its window name', () => 
   }
 });
 
-test('OpenUI frames retain their navigation veto across names and viewer updates', () => {
+test('Whale UI frames retain their navigation veto across names and viewer updates', () => {
   const opened = [];
   const loaded = loadWindowWithOpenExternal(opened);
   try {
@@ -242,7 +242,7 @@ test('OpenUI frames retain their navigation veto across names and viewer updates
     first.name = 'renamed';
     const next = { name: '', frameTreeNodeId: 82 };
     contents.emit('frame-created', {}, { frame: next });
-    next.name = 'whale-openui:message-2';
+    next.name = 'whale-ui:message-2';
     assert.equal(navigate(next, 'about:srcdoc'), false);
     next.name = 'renamed-too';
 

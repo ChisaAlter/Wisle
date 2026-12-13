@@ -74,17 +74,17 @@ const LIVE_REGISTRY = {
       added: '2026-08-18',
     },
     {
-      name: 'dsh-genui',
-      owner: 'omdsh-dev',
-      url: 'https://github.com/omdsh-dev/dsh-genui',
+      name: 'dsh-im',
+      owner: 'xmanrui',
+      url: 'https://github.com/xmanrui/dsh-im',
       category: 'ui',
       description: {
-        en: 'Dropped genui package.',
-        zh: '已下架的 genui 包。',
+        en: 'Dropped im package.',
+        zh: '已下架的 im 包。',
       },
-      npm: '@dsh-external/dsh-genui',
+      npm: '@xmanrui/dsh-im',
       stars: 196,
-      install: 'dsh plugin --profile web add @dsh-external/dsh-genui',
+      install: 'dsh plugin --profile web add @xmanrui/dsh-im',
       added: '2026-08-13',
     },
     {
@@ -423,14 +423,14 @@ test('listMarketplace hides DROPPED packages; getMarketplacePlugin still returns
   const { listMarketplace, getMarketplacePlugin } = loadCatalog();
   const listed = await listMarketplace();
 
-  assert.equal(byId(listed.items, 'omdsh-dev/dsh-genui'), undefined);
-  assert.equal(listed.items.some((item) => item.packageName === '@dsh-external/dsh-genui'), false);
+  assert.equal(byId(listed.items, 'xmanrui/dsh-im'), undefined);
+  assert.equal(listed.items.some((item) => item.packageName === '@xmanrui/dsh-im'), false);
 
-  const dropped = getMarketplacePlugin('omdsh-dev/dsh-genui');
-  assert.equal(dropped.id, 'omdsh-dev/dsh-genui');
-  assert.equal(dropped.packageName, '@dsh-external/dsh-genui');
-  assert.equal(dropped.npm, '@dsh-external/dsh-genui');
-  assert.equal(dropped.description, '已下架的 genui 包。');
+  const dropped = getMarketplacePlugin('xmanrui/dsh-im');
+  assert.equal(dropped.id, 'xmanrui/dsh-im');
+  assert.equal(dropped.packageName, '@xmanrui/dsh-im');
+  assert.equal(dropped.npm, '@xmanrui/dsh-im');
+  assert.equal(dropped.description, '已下架的 im 包。');
 
   assert.equal(getMarketplacePlugin('missing/plugin'), null);
 });
@@ -442,25 +442,25 @@ test('a scope-renamed dropped plugin stays hidden (rename bypass closed)', async
     plugins: [
       ...LIVE_REGISTRY.plugins,
       {
-        name: 'dsh-genui',
-        owner: 'changfenhuang',
-        url: 'https://github.com/changfenhuang/dsh-genui',
+        name: 'dsh-im',
+        owner: 'another-owner',
+        url: 'https://github.com/another-owner/dsh-im',
         category: 'ui',
-        description: { en: 'Renamed genui.', zh: '改名后的 genui。' },
-        npm: '@changfenhuang/dsh-genui',
+        description: { en: 'Renamed im.', zh: '改名后的 im。' },
+        npm: '@another-owner/dsh-im',
         stars: 1,
-        install: 'dsh plugin --profile web add @changfenhuang/dsh-genui',
+        install: 'dsh plugin --profile web add @another-owner/dsh-im',
         added: '2026-08-27',
       },
       {
-        name: 'dsh-genui',
+        name: 'dsh-im',
         owner: 'no-npm-fork',
-        url: 'https://github.com/no-npm-fork/dsh-genui',
+        url: 'https://github.com/no-npm-fork/dsh-im',
         category: 'ui',
-        description: { en: 'GitHub-only genui fork.', zh: '仅 GitHub 的 genui fork。' },
+        description: { en: 'GitHub-only im fork.', zh: '仅 GitHub 的 im fork。' },
         npm: null,
         stars: 1,
-        install: 'dsh plugin --profile web add github:no-npm-fork/dsh-genui',
+        install: 'dsh plugin --profile web add github:no-npm-fork/dsh-im',
         added: '2026-08-27',
       },
     ],
@@ -468,9 +468,9 @@ test('a scope-renamed dropped plugin stays hidden (rename bypass closed)', async
   mockFetch(async () => jsonResponse(renamed));
   const { listMarketplace } = loadCatalog();
   const listed = await listMarketplace({ refresh: true });
-  assert.equal(byId(listed.items, 'changfenhuang/dsh-genui'), undefined);
-  assert.equal(byId(listed.items, 'no-npm-fork/dsh-genui'), undefined);
-  assert.equal(listed.items.some((item) => item.packageName === '@changfenhuang/dsh-genui'), false);
+  assert.equal(byId(listed.items, 'another-owner/dsh-im'), undefined);
+  assert.equal(byId(listed.items, 'no-npm-fork/dsh-im'), undefined);
+  assert.equal(listed.items.some((item) => item.packageName === '@another-owner/dsh-im'), false);
 });
 
 test('the shipped offline snapshot carries no dropped-family rows', () => {

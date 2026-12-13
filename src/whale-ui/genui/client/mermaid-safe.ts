@@ -2,7 +2,7 @@
  * Pure mermaid source utilities — no mermaid import, so this module can ship
  * in the main client bundle while the heavy mermaid engine lives in a lazy
  * asset bundle (`lib/assets/mermaid.js`, loaded on demand by mermaid-lazy).
- * @module @changfenhuang/dsh-genui/client/mermaid-safe
+ * @module whale-ui/genui/client/mermaid-safe
  */
 
 /** Elements mermaid 11 emits across the whitelisted diagram kinds (verified
@@ -313,7 +313,7 @@ export function assertSafeSvg(svg: string): string {
  * Best-effort repair of common model-authored label mistakes in graph /
  * flowchart sources, used only when the original fails to render:
  * - drop backticks — lexically illegal in mermaid labels (models embed
- *   ```dsh-ui style fences, which break the parser with "Lexical error");
+ *   ```whale-ui style fences, which break the parser with "Lexical error");
  * - strip `<br/>` tags, which require htmlLabels (never enabled here);
  * - quote unquoted node labels containing CJK, spaces, or other characters
  *   mermaid's bare-label grammar rejects (observed live: `A[模型生成 spec]`).

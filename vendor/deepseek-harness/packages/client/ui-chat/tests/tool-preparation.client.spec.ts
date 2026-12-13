@@ -11,6 +11,7 @@ import { assistantDefinition } from '../src/client/conversation-nodes/assistant.
 import { toolDefinition } from '../src/client/conversation-nodes/tool.ts'
 import { chatViewDefinition } from '../src/client/conversation-nodes/chat-snapshot-builder.ts'
 import { processGroupDefinition } from '../src/client/conversation-nodes/process-groups.ts'
+import { streamingRenderUiProgram } from '../../ui-tool/src/client/tool/toolviews/render-ui-row.tsx'
 
 const attemptId = brandString<LlmAttemptId>('preparing-test')
 const first = brandString<ToolCallId>('write-one')
@@ -391,6 +392,52 @@ describe('Tool preparation and durable replay', () => {
     const ordinary = harness([...opening, call(6), completed])
     expect(ordinary.tools()[0]?.groupTree).toBeUndefined()
     expect(ordinary.assembler.grouped('chat')?.entries.some(reference => reference.kind === 'group')).toBe(true)
+  })
+
+  it('streams render_ui program incrementally through PartialArguments and keeps statePatch-only calls without program', () => {
+    const h = harness()
+    h.assembler.append(delta(2.1, first, '{"program":"root = Col([Text(\\"Hel', 'render_ui'))
+    const initial = h.tools()[0]!
+    expect(initial.data.root.args.text('program')).toBe('root = Col([Text("Hel')
+    h.assembler.append(delta(2.2, first, 'lo\\")])"}', null))
+    const updated = h.tools()[0]!
+    expect(updated.key).toBe(initial.key)
+    expect(updated.data.root.args.text('program')).toBe('root = Col([Text("Hello")])')
+    h.assembler.append(call(6, first, 'render_ui', '{"program":"root = Col([Text(\\"Hello\\")])"}'))
+    expect(h.tools()[0]?.key).toBe(initial.key)
+    expect(h.tools()[0]?.data.root.args.text('program')).toBe('root = Col([Text("Hello")])')
+    h.assembler.append(result(7, first))
+    expect(h.tools()[0]?.key).toBe(initial.key)
+
+    h.assembler.append(delta(8.1, second, '{"targetId":"latest","statePatch":{"$budget":5000}}', 'render_ui'))
+    const patchNode = h.tools().find(node => node.id === second)
+    expect(patchNode).toBeDefined()
+    expect(patchNode?.data.root.args.text('program')).toBeUndefined()
+    expect(streamingRenderUiProgram(patchNode!.data.root.args)).toBeUndefined()
+  })
+
+  it('streams render_ui spec objects and JSON spec prefixes cleanly via PartialArguments without regex parsing', () => {
+    const h = harness()
+    const specPayload = { title: 'Sales', items: [{ type: 'text', content: 'Revenue: $1M' }] }
+    const serializedSpec = JSON.stringify(specPayload)
+    h.assembler.append(delta(2.1, first, '{"spec":{"title":"Sales","items":[{"type":"text","content":"Rev', 'render_ui'))
+    const initial = h.tools()[0]!
+    expect(streamingRenderUiProgram(initial.data.root.args)).toBeUndefined()
+
+    h.assembler.append(delta(2.2, first, 'enue: $1M"}]}}', null))
+    const completedPreparing = h.tools()[0]!
+    expect(completedPreparing.key).toBe(initial.key)
+    expect(streamingRenderUiProgram(completedPreparing.data.root.args)).toBe(serializedSpec)
+
+    h.assembler.append(call(6, first, 'render_ui', JSON.stringify({ spec: specPayload })))
+    const started = h.tools()[0]!
+    expect(started.key).toBe(initial.key)
+    expect(streamingRenderUiProgram(started.data.root.args)).toBe(serializedSpec)
+
+    // String-form streaming spec prefix is also surfaced progressively once `{` arrives.
+    h.assembler.append(delta(7.1, second, '{"spec":"{\\"title\\":\\"Live\\",\\"items\\":[{\\"type\\":\\"text\\"', 'render_ui'))
+    const stringSpecNode = h.tools().find(node => node.id === second)!
+    expect(streamingRenderUiProgram(stringSpecNode.data.root.args)).toBe('{"title":"Live","items":[{"type":"text"')
   })
 
   it('abandons one attempt and lets a subsequent live attempt create its own preparation', () => {

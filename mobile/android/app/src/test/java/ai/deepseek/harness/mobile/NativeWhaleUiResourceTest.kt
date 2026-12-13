@@ -40,6 +40,33 @@ class NativeWhaleUiResourceTest {
         val tooMany = (1..26).joinToString(";") { "$it,$it" }
         val (tooManyStatus, _) = resolveWhaleUiResource("/api/street-route", obj("coords" to tooMany))
         assertEquals(400, tooManyStatus)
+        val (outOfLng, _) = resolveWhaleUiResource("/api/street-route", obj("coords" to "181,0;1,2"))
+        assertEquals(400, outOfLng)
+        val (outOfLat, _) = resolveWhaleUiResource("/api/street-route", obj("coords" to "0,91;1,2"))
+        assertEquals(400, outOfLat)
+    }
+
+    @Test
+    fun imageSearchFallsBackToCommonsWikimediaAndFiltersTitles() {
+        val urls = mutableListOf<String>()
+        val (status, body) = resolveWhaleUiResource("/api/image-search", obj("q" to "Sakura blossom")) { url ->
+            urls += url
+            if (url.contains("en.wikipedia.org")) {
+                kotlinx.serialization.json.Json.parseToJsonElement(
+                    """{"query":{"pages":[{"title":"Sakura blossom","index":1,"thumbnail":{"source":"https://upload.wikimedia.org/sakura.jpg"}},{"title":"Unrelated","index":2,"thumbnail":{"source":"https://upload.wikimedia.org/unrelated.jpg"}}]}}""",
+                ) as kotlinx.serialization.json.JsonObject
+            } else {
+                kotlinx.serialization.json.Json.parseToJsonElement(
+                    """{"query":{"pages":[{"index":1,"imageinfo":[{"mime":"image/jpeg","thumburl":"https://upload.wikimedia.org/blossom.jpg"}]}]}}""",
+                ) as kotlinx.serialization.json.JsonObject
+            }
+        }
+        assertEquals(200, status)
+        assertTrue(urls.any { it.contains("commons.wikimedia.org") })
+        val text = body.toString()
+        assertTrue(text.contains("https://upload.wikimedia.org/sakura.jpg"))
+        assertTrue(text.contains("https://upload.wikimedia.org/blossom.jpg"))
+        assertFalse(text.contains("unrelated.jpg"))
     }
 
     @Test

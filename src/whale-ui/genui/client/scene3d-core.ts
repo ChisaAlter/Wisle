@@ -9,7 +9,7 @@
  * custom shaders — everything is geometry + material colors constructed
  * locally. The renderer mounts into a caller-owned container and returns a
  * disposer that tears down the WebGL context.
- * @module @changfenhuang/dsh-genui/client/scene3d-core
+ * @module whale-ui/genui/client/scene3d-core
  */
 import type { GenuiScene3D } from './spec.ts'
 
@@ -53,6 +53,21 @@ function geometryFor(
   }
 }
 
+function isDarkTheme(): boolean {
+  if (typeof document === 'undefined') return false
+  return document.documentElement?.dataset.theme === 'dark'
+    || document.body?.hasAttribute('data-ds-dark-theme') === true
+}
+
+function safeColor(THREE: typeof import('three'), raw: string | undefined, fallback: number): import('three').Color {
+  if (raw === undefined) return new THREE.Color(fallback)
+  try {
+    return new THREE.Color(raw)
+  } catch {
+    return new THREE.Color(fallback)
+  }
+}
+
 /**
  * Mount a GenUI 3D scene into `container`.
  * @param container - the DOM node to host the WebGL canvas.
@@ -87,14 +102,22 @@ export async function mountScene(container: HTMLElement, scene: GenuiScene3D): P
   rim.position.set(-4, -2, -4)
   threeScene.add(rim)
 
-  // Wireframe-ish ground grid for spatial reference.
-  const grid = new THREE.GridHelper(8, 16, 0x3a4152, 0x232a38)
+  // Theme-aware ground grid for spatial reference.
+  const dark = isDarkTheme()
+  const grid = new THREE.GridHelper(
+    8,
+    16,
+    dark ? 0x3a4152 : 0xc2cad6,
+    dark ? 0x232a38 : 0xdce2eb,
+  )
   threeScene.add(grid)
 
+  const disposables: Array<{ dispose: () => void }> = []
   for (const mesh of scene.meshes) {
     const geo = geometryFor(THREE, mesh.shape, mesh.size)
-    const color = new THREE.Color(mesh.color ?? '#6ea8ff')
+    const color = safeColor(THREE, mesh.color, 0x6ea8ff)
     const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.15 })
+    disposables.push(geo, mat)
     const obj = new THREE.Mesh(geo, mat)
     const p = mesh.position ?? [0, 0, 0]
     obj.position.set(p[0] ?? 0, p[1] ?? 0, p[2] ?? 0)
@@ -150,6 +173,8 @@ export async function mountScene(container: HTMLElement, scene: GenuiScene3D): P
     try { canvas.releasePointerCapture(e.pointerId) } catch { /* jsdom */ }
   }
   const onWheel = (e: WheelEvent): void => {
+    // Require Ctrl/Cmd so ordinary conversation scrolling over a 3D card is never trapped.
+    if (!e.ctrlKey && !e.metaKey) return
     e.preventDefault()
     radius = Math.max(2.5, Math.min(14, radius + e.deltaY * 0.005))
     orbit()
@@ -187,7 +212,19 @@ export async function mountScene(container: HTMLElement, scene: GenuiScene3D): P
     canvas.removeEventListener('pointerup', onPointerEnd)
     canvas.removeEventListener('pointercancel', onPointerEnd)
     canvas.removeEventListener('wheel', onWheel)
+    for (const resource of disposables) resource.dispose()
+    if (typeof (grid as { dispose?: () => void }).dispose === 'function') {
+      ;(grid as { dispose: () => void }).dispose()
+    } else {
+      grid.geometry?.dispose?.()
+      if (Array.isArray(grid.material)) {
+        for (const m of grid.material) m.dispose?.()
+      } else {
+        grid.material?.dispose?.()
+      }
+    }
     renderer.dispose()
+    renderer.forceContextLoss?.()
     if (renderer.domElement.parentElement === container) {
       container.removeChild(renderer.domElement)
     }

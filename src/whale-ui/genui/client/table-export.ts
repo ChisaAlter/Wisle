@@ -20,11 +20,14 @@ export function tableToMarkdown(columns: string[], rows: Array<Array<TableCell>>
   return [head, rule, ...body].join('\n')
 }
 
-/** CSV text for the copy action, with the web renderer's existing escaping. */
-export function tableToCsv(rows: Array<Array<TableCell>>): string {
+/** CSV text for the copy action, with RFC 4180 escaping and header row. */
+export function tableToCsv(columns: string[], rows: Array<Array<TableCell>>): string {
   const cell = (v: unknown): string => {
     const s = tableCellText(v)
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
-  return rows.map(row => row.map(cell).join(',')).join('\n')
+  if (columns.length === 0) return rows.map(row => row.map(cell).join(',')).join('\n')
+  const head = columns.map(cell).join(',')
+  const body = rows.map(row => columns.map((_c, i) => cell(row[i])).join(','))
+  return [head, ...body].join('\n')
 }

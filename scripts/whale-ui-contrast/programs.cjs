@@ -62,7 +62,7 @@ const html = [
   'root = Col([Title("HtmlView","md"),HtmlView("<label>Target chip<br><select style=\'background:transparent;color:var(--whale-fg);border:1px solid var(--whale-border);padding:6px 10px;border-radius:8px\'><option>ESP32-S3 — 8 MB Flash</option><option>nRF52840 — 1 MB Flash</option></select></label><p>Plain paragraph</p>",140)],4)',
 ].join('\n')
 
-/** The declarative (dsh-ui / genui) component family shares the viewer but not the Whale UI stylesheet. */
+/** The declarative component family shares the viewer. */
 const genui = {
   items: [
     { type: 'text', size: 'h2', content: 'Declarative page' },
@@ -139,6 +139,6 @@ module.exports = [
   { name: 'display', language: 'whale-ui', program: display },
   { name: 'rich', language: 'whale-ui', program: rich },
   { name: 'html-view', language: 'whale-ui', program: html },
-  { name: 'declarative', language: 'dsh-ui', program: JSON.stringify(genui) },
-  { name: 'declarative-more', language: 'dsh-ui', program: JSON.stringify(genuiMore) },
+  { name: 'declarative', language: 'whale-ui', program: JSON.stringify(genui) },
+  { name: 'declarative-more', language: 'whale-ui', program: JSON.stringify(genuiMore) },
 ]

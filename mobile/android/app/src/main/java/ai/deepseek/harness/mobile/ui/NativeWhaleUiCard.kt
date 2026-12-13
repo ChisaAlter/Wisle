@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -48,8 +49,14 @@ internal fun NativeWhaleUiCard(
     modifier: Modifier = Modifier,
     onSendAssistantMessage: ((String) -> Unit)? = null,
 ) {
+    val statePatch = payload.statePatch
+    if (statePatch != null) {
+        NativeWhaleUiStatePatchRow(patch = statePatch, modifier = modifier)
+        return
+    }
     val colors = dsh()
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val density = LocalDensity.current
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -58,6 +65,10 @@ internal fun NativeWhaleUiCard(
     val instanceId = payload.instanceKey.ifBlank { "whale-ui-default" }
     val binding = LocalWhaleUiHostBinding.current
     val scopeKey = binding.scopeKey
+
+    LaunchedEffect(context) {
+        WhaleUiStateMemory.attachContext(context)
+    }
 
     var showSource by rememberSaveable(scopeKey, instanceId) { mutableStateOf(false) }
     var viewerTitle by rememberSaveable(scopeKey, instanceId) { mutableStateOf("") }
@@ -222,41 +233,16 @@ internal fun NativeWhaleUiCard(
 
                 fun sendRenderMessage(ctrl: WhaleUiBridgeController?, force: Boolean = false) {
                     val c = ctrl ?: return
-                    val themeHash = currentThemeVars.hashCode()
-                    if (!force &&
-                        c.lastRenderProgram == currentPayload.program &&
-                        c.lastRenderLanguage == currentPayload.language &&
-                        c.lastRenderStreaming == currentPayload.streaming &&
-                        c.lastRenderAppearance == currentAppearance &&
-                        c.lastThemeHash == themeHash
-                    ) {
-                        return
-                    }
-                    c.lastRenderProgram = currentPayload.program
-                    c.lastRenderLanguage = currentPayload.language
-                    c.lastRenderStreaming = currentPayload.streaming
-                    c.lastRenderAppearance = currentAppearance
-                    c.lastThemeHash = themeHash
-                    val savedState = WhaleUiStateMemory.getFormState(currentScopeKey, instanceId) ?: obj()
-                    c.postToViewer(
-                        obj(
-                            "channel" to "whale-ui",
-                            "version" to 2,
-                            "instanceId" to instanceId,
-                            "type" to "render",
-                            "program" to currentPayload.program,
-                            "language" to currentPayload.language,
-                            "streaming" to currentPayload.streaming,
-                            "state" to savedState,
-                            "theme" to obj(
-                                "appearance" to currentAppearance,
-                                "variables" to JsonObject(currentThemeVars.mapValues { JsonPrimitive(it.value) }),
-                            ),
-                            "locale" to if (java.util.Locale.getDefault().language == "en") "en" else "zh",
-                            "density" to "coarse",
-                            "panel" to false,
-                        ),
-                    )
+                    val message = nextWhaleUiHostMessage(
+                        sync = c.renderSync,
+                        instanceId = instanceId,
+                        payload = currentPayload,
+                        appearance = currentAppearance,
+                        themeVars = currentThemeVars,
+                        savedState = WhaleUiStateMemory.getFormState(currentScopeKey, instanceId) ?: obj(),
+                        force = force,
+                    ) ?: return
+                    c.postToViewer(message)
                 }
 
                 LaunchedEffect(viewerReady, payload.program, payload.streaming, payload.language, appearance, themeVars) {
@@ -266,6 +252,16 @@ internal fun NativeWhaleUiCard(
                 }
 
                 DisposableEffect(scopeKey, instanceId, lifecycleOwner) {
+                    val unregisterSurface = WhaleUiSurfaceRegistry.register(
+                        scopeKey = scopeKey,
+                        instanceId = instanceId,
+                        initialState = WhaleUiStateMemory.getFormState(scopeKey, instanceId),
+                    ) { message ->
+                        val ctrl = bridgeRef
+                        if (ctrl != null && ctrl.isReady) {
+                            ctrl.postToViewer(message)
+                        }
+                    }
                     val observer = LifecycleEventObserver { _, event ->
                         when (event) {
                             Lifecycle.Event.ON_PAUSE -> bridgeRef?.webView?.onPause()
@@ -275,6 +271,7 @@ internal fun NativeWhaleUiCard(
                     }
                     lifecycleOwner.lifecycle.addObserver(observer)
                     onDispose {
+                        unregisterSurface()
                         lifecycleOwner.lifecycle.removeObserver(observer)
                         viewerReady = false
                         val ctrl = bridgeRef
@@ -301,7 +298,7 @@ internal fun NativeWhaleUiCard(
                     },
                     onState = { stateJson ->
                         if (stateJson != null) {
-                            WhaleUiStateMemory.putFormState(currentScopeKey, instanceId, stateJson)
+                            WhaleUiSurfaceRegistry.updateState(currentScopeKey, instanceId, stateJson)
                         }
                     },
                     onAssistantAction = { prompt ->
@@ -351,6 +348,72 @@ internal fun NativeWhaleUiCard(
     }
 }
 
+internal fun formatWhaleUiStatePatchSummary(
+    patch: NativeWhaleUiStatePatch,
+    result: WhaleUiStatePatchResult?,
+    locale: String = if (java.util.Locale.getDefault().language == "en") "en" else "zh",
+): String {
+    val isZh = locale != "en"
+    if (patch.streaming) {
+        return if (isZh) "正在更新 Whale UI 状态…" else "Updating Whale UI state…"
+    }
+    val keys = patch.statePatch.keys.joinToString(", ")
+    if (result != null && !result.applied) {
+        val target = patch.targetId.ifBlank { "unknown" }
+        return if (isZh) "未找到可更新的 Whale UI 界面（$target）" else "No Whale UI surface found to update ($target)"
+    }
+    return if (isZh) {
+        if (keys.isEmpty()) "已原地更新 Whale UI 状态" else "已原地更新 Whale UI 状态（$keys）"
+    } else {
+        if (keys.isEmpty()) "Updated Whale UI state in place" else "Updated Whale UI state in place ($keys)"
+    }
+}
+
+@Composable
+private fun NativeWhaleUiStatePatchRow(
+    patch: NativeWhaleUiStatePatch,
+    modifier: Modifier = Modifier,
+) {
+    val colors = dsh()
+    val context = LocalContext.current
+    val binding = LocalWhaleUiHostBinding.current
+    val scopeKey = binding.scopeKey
+    var patchResult by remember(scopeKey, patch.callId) { mutableStateOf<WhaleUiStatePatchResult?>(null) }
+
+    LaunchedEffect(context, scopeKey, patch.callId, patch.targetId, patch.statePatch, patch.streaming) {
+        WhaleUiStateMemory.attachContext(context)
+        if (!patch.streaming) {
+            patchResult = WhaleUiSurfaceRegistry.applyStatePatchCall(
+                scopeKey = scopeKey,
+                callId = patch.callId,
+                targetId = patch.targetId,
+                patch = patch.statePatch,
+            )
+        }
+    }
+
+    val summary = remember(patch, patchResult) {
+        formatWhaleUiStatePatchSummary(patch, patchResult)
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        color = colors.bgModule,
+        border = BorderStroke(0.5.dp, colors.borderHair),
+    ) {
+        Text(
+            text = summary,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            color = colors.labelSecondary,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 private data class WhaleSourceViewTag(
     val program: String,
     val bgArgb: Int,
@@ -359,6 +422,69 @@ private data class WhaleSourceViewTag(
     val lineHeight: Float,
     val isRtl: Boolean,
 )
+
+internal fun buildCapabilitiesJson(offline: Boolean = false): JsonObject = obj(
+    "actions" to listOf("assistant", "open-url", "clipboard", "download"),
+    "resources" to listOf("/api/wiki", "/api/image-search", "/api/street-route"),
+    "offline" to offline,
+)
+
+internal fun nextWhaleUiHostMessage(
+    sync: WhaleUiRenderSyncState,
+    instanceId: String,
+    payload: NativeWhaleUiPayload,
+    appearance: String,
+    themeVars: Map<String, String>,
+    savedState: JsonObject = obj(),
+    locale: String = if (java.util.Locale.getDefault().language == "en") "en" else "zh",
+    capabilities: JsonObject = buildCapabilitiesJson(),
+    force: Boolean = false,
+): JsonObject? {
+    val programUnchanged = sync.lastRenderProgram != null &&
+        sync.lastRenderProgram == payload.program &&
+        sync.lastRenderLanguage == payload.language &&
+        sync.lastRenderStreaming == payload.streaming
+    val themeUnchanged = sync.lastRenderAppearance == appearance && sync.lastThemeVars == themeVars
+    if (!force && programUnchanged && themeUnchanged) {
+        return null
+    }
+    sync.lastRenderProgram = payload.program
+    sync.lastRenderLanguage = payload.language
+    sync.lastRenderStreaming = payload.streaming
+    sync.lastRenderAppearance = appearance
+    sync.lastThemeVars = themeVars
+    val themeJson = obj(
+        "appearance" to appearance,
+        "variables" to JsonObject(themeVars.mapValues { JsonPrimitive(it.value) }),
+    )
+    if (!force && programUnchanged) {
+        return obj(
+            "channel" to "whale-ui",
+            "version" to 2,
+            "instanceId" to instanceId,
+            "type" to "context",
+            "theme" to themeJson,
+            "locale" to locale,
+            "density" to "coarse",
+            "capabilities" to capabilities,
+        )
+    }
+    return obj(
+        "channel" to "whale-ui",
+        "version" to 2,
+        "instanceId" to instanceId,
+        "type" to "render",
+        "program" to payload.program,
+        "language" to payload.language,
+        "streaming" to payload.streaming,
+        "state" to savedState,
+        "theme" to themeJson,
+        "locale" to locale,
+        "density" to "coarse",
+        "panel" to false,
+        "capabilities" to capabilities,
+    )
+}
 
 @Composable
 private fun WhaleModePill(

@@ -1,5 +1,5 @@
 /**
- * Localized labels required by the DSH UI primitives.
+ * Localized labels required by the Whale UI primitives.
  *
  * The primitives take their chrome as plain label objects, so these are built
  * PER RENDER from the active locale (`labelsOf*()`) rather than frozen at

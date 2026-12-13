@@ -2,7 +2,7 @@
  * Advanced family: callout/steps/keyvalue, plot/diff/json/code, tabs and
  * accordion containers (recursing through renderNode), copy, mermaid,
  * scene3d, timeline, file-tree, quiz, breadcrumb.
- * @module @changfenhuang/dsh-genui/client/blocks/advanced
+ * @module whale-ui/genui/client/blocks/advanced
  */
 import { memo, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { GenuiComponentPathContext, useGenuiComponentState } from '../component-state.tsx'
@@ -118,12 +118,7 @@ export const CodeNode = memo(function CodeNode({ node }: { node: GenuiCode }) {
   return <CodeBlock {...codeBlockLabels()} code={node.code.slice(0, GENUI_LIMITS.maxCode)} lang={node.lang} />
 })
 
-/**
- * Table: LOCAL sorting (v2.9) — click a header to sort ascending, click
- * again for descending, a third click restores the spec order. Zero model
- * round trip. Numeric cells (numbers or numeric strings) compare numerically;
- * everything else compares as text.
- */
+/** Tabs: tabbed section container with keyboard navigation and local state. */
 export function TabsNode({ tabs, onAction, depth = 0, answers }: {
   tabs: GenuiTabs
   onAction?: GenuiBlockProps['onAction']
@@ -184,15 +179,8 @@ export function TabsNode({ tabs, onAction, depth = 0, answers }: {
   )
 }
 
-/** Radio: one option from a group; local selection state. The group name is
- * useId-based so sibling groups never collide (deterministic per mount).
- *
- * v2.5 aggregation: when `group` is set, the selection is recorded into the
- * block-wide answers registry instead of firing a per-click action — a
- * sibling `submit` node then grades the paper IN PLACE (v2.6, questions
- * carry `answer` data) or collects all groups in ONE action. Without
- * `group`, the legacy per-click action fires. After a local grading the
- * group locks until 重新作答 resets it. */
+/** Accordion: collapsible sections with local open state. Headings and
+ * bodies are wired via useId (`aria-controls`/`aria-labelledby`). */
 export function AccordionNode({ node, onAction, depth = 0, answers }: {
   node: GenuiAccordion
   onAction?: GenuiBlockProps['onAction']
@@ -230,35 +218,6 @@ export function AccordionNode({ node, onAction, depth = 0, answers }: {
   )
 }
 
-async function writeCopyText(text: string): Promise<boolean> {
-  /* oxlint-disable-next-line typescript/no-unnecessary-condition */
-  const hasAsyncClipboard = typeof navigator.clipboard?.writeText === 'function'
-  const accepted = await writeClipboard(text)
-  if (accepted || !hasAsyncClipboard) return accepted
-
-  // ponytail: remove this retry once the host helper falls back after Clipboard API rejection.
-  /* oxlint-disable typescript/no-deprecated */
-  const exec = typeof document.execCommand === 'function'
-    ? document.execCommand.bind(document)
-    : undefined
-  if (exec === undefined) return false
-  const el = document.createElement('textarea')
-  el.value = text
-  el.setAttribute('readonly', '')
-  el.style.position = 'fixed'
-  el.style.left = '-9999px'
-  document.body.appendChild(el)
-  el.select()
-  try {
-    return exec('copy')
-  } catch {
-    return false
-  } finally {
-    el.remove()
-  }
-  /* oxlint-enable typescript/no-deprecated */
-}
-
 /** Keep the first N logical preview lines without normalizing line endings. */
 function firstCopyLines(text: string, lines: number): string {
   let remaining = lines
@@ -284,7 +243,7 @@ export const CopyNode = memo(function CopyNode({ node, path }: { node: GenuiCopy
         type="button"
         className={`${css.copyChip} ${copied ? css.copyChipDone : ''}`}
         onClick={() => {
-          void writeCopyText(node.text).then((ok) => {
+          void writeClipboard(node.text).then((ok) => {
             if (ok) {
               setCopied(true)
               setTimeout(() => setCopied(false), 1500)
@@ -665,12 +624,3 @@ export const BreadcrumbNode = memo(function BreadcrumbNode({ node }: { node: Gen
     </nav>
   )
 })
-
-/**
- * Trailing debounce window (ms) for one `[genui-action]` name: rapid
- * repeated interactions on one control (button mashing, switch flipping)
- * collapse into a single action with the LAST payload. Different action
- * names stay independent. The model round-trip takes seconds, so a few
- * hundred ms of trailing delay is imperceptible — and it stops bursts of
- * queued user turns.
- */

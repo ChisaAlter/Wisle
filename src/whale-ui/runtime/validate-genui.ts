@@ -23,11 +23,12 @@ export function validateSpecializedNodes(root: unknown): string[] {
   return errors;
 }
 
-/** Historical JSON normalization stays independent of the React renderers. */
+/** Whale UI JSON spec normalization stays independent of the React renderers. */
 export function compileGenuiDocument(program: string, language: SourceLanguage) {
-  if (language !== 'dsh-ui' && !(language === 'whale-ui' && program.trimStart().startsWith('{'))) return { program, errors: [] as string[] };
+  if (language !== 'whale-ui' || !program.trimStart().startsWith('{')) return { program, errors: [] as string[] };
   const result = resolveFence(program, { settled: true });
   const errors = [...result.errors];
   if (!result.complete || !result.spec) { if (!errors.length) errors.push('The declarative interface is incomplete.'); }
-  return { program: result.spec ? `root = Col([Genui(${JSON.stringify(result.spec)})])` : 'root = Col([])', errors };
+  const cleanSpec = result.spec ? (({ panel: _panel, append: _append, ...rest }) => rest)(result.spec) : null;
+  return { program: cleanSpec ? `root = Col([Genui(${JSON.stringify(cleanSpec)})])` : 'root = Col([])', errors };
 }

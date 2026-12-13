@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
@@ -14,7 +14,7 @@ import type {
   ChatConversationViewNode, SteeringMessageNode, UserMessageNode,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ChatNodeViewProps, UserContentInput } from '../src/client/contract/slots.ts'
-import { SteeringMessageNodeView, UserMessageNodeView } from '../src/client/chat/MessageItem.tsx'
+import { SteeringMessageNodeView, stripWhaleUiStateTags, UserMessageNodeView } from '../src/client/chat/MessageItem.tsx'
 import { zh } from '../src/client/locale.ts'
 import { createUserContentFixture } from './user-content-component-fixture.tsx'
 import { unusedImageLoader } from './reasoning-component-fixture.tsx'
@@ -140,5 +140,35 @@ describe('official user renderer origin seat', () => {
     expect(view.container.querySelectorAll('[data-test-origin]')).toHaveLength(1)
     expect(steeringRow.querySelector('[data-test-origin]')).toBeNull()
     expect(view.container.querySelector('[data-chat-steering-batch]')).toBeNull()
+  })
+
+  it('strips silent <whale-ui-state> tags from user bubble display and copied text', async () => {
+    const previousClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      const taggedUser: UserMessageNode = {
+        ...userData,
+        content: [
+          { type: 'text', text: '按最新预算重新计算' },
+          { type: 'text', text: '\n\n<whale-ui-state surface="s1:tool:1" title="预算">\n{"$budget":5000}\n</whale-ui-state>' },
+        ] as never,
+      }
+      const view = render(<UserMessageNodeView {...viewProps(taggedUser)} {...userSlots} />)
+      expect(view.getByText('按最新预算重新计算')).toBeTruthy()
+      expect(view.container.textContent).not.toContain('whale-ui-state')
+      expect(view.container.textContent).not.toContain('$budget')
+
+      await act(async () => {
+        fireEvent.click(view.getByRole('button', { name: '复制' }))
+        await Promise.resolve()
+      })
+      expect(writeText).toHaveBeenCalledWith('按最新预算重新计算')
+      expect(stripWhaleUiStateTags('first\n\n<whale-ui-state surface="a" title="b">\n{"$x":1}\n</whale-ui-state>\n\nsecond'))
+        .toBe('first\n\nsecond')
+    } finally {
+      if (previousClipboard === undefined) Reflect.deleteProperty(navigator, 'clipboard')
+      else Object.defineProperty(navigator, 'clipboard', previousClipboard)
+    }
   })
 })

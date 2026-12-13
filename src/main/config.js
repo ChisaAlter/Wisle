@@ -564,7 +564,6 @@ function loadSettingsSnapshot(file, fresh, readOnly) {
   if (!settings.workspace || isUnsafeWorkspace(settings.workspace)) settings.workspace = defaultWorkspace();
   if (settings.locale !== 'en' && settings.locale !== 'zh') settings.locale = DEFAULTS.locale;
   delete settings.pluginSubagent;
-  delete settings.pluginGenUi;
   delete settings.dshbotEnabled;
   delete settings.dshbotPreset;
   const finalKey = settingsFileKey(file);
@@ -683,7 +682,6 @@ function saveConfig(next, options = {}) {
   if (merged.apiKey === '********') merged.apiKey = current.apiKey;
   merged.locale = merged.locale === 'en' ? 'en' : 'zh';
   delete merged.pluginSubagent;
-  delete merged.pluginGenUi;
   delete merged.dshbotEnabled;
   delete merged.dshbotPreset;
   // Commit pet-ledger.json BEFORE stripping/updating config.json so crash recovery never loses data.

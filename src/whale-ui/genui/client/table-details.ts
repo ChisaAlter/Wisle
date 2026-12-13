@@ -1,4 +1,5 @@
 import { GENUI_LIMITS } from './genui-runtime/index.ts'
+import { t } from './i18n/index.ts'
 import { GENUI_COMPUTED_CELL } from './spec.ts'
 import type { GenuiComputedCell, GenuiComputedRef } from './spec.ts'
 
@@ -145,7 +146,7 @@ function deriveTableColumns(rows: Array<Array<string | number | GenuiComputedRef
   if (body.every(row => row.length === header.length)) {
     return { columns: header.map(cell => String(cell).trim()), rows: body }
   }
-  return { columns: Array.from({ length: header.length }, (_unused, index) => `列${index + 1}`), rows }
+  return { columns: Array.from({ length: header.length }, (_unused, index) => t('table.defaultColumn', { index: index + 1 })), rows }
 }
 
 /** 读取 object row 映射到列时使用的 key。 */

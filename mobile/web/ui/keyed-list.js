@@ -41,13 +41,18 @@ function toolResultSig(result) {
     }
   }
   const errSig = result.error ? `${result.error.code || ''}:${textSig(result.error.message || '')}` : '';
-  const uiSig = result.meta?.whaleUi ? textSig(result.meta.whaleUi.program || '') : '';
+  const metaUi = result.meta?.whaleUi;
+  const uiSig = metaUi ? whaleUiSig(metaUi) : '';
   return `${result.isError ? 'E' : 'O'}|${contentSig}|${errSig}|${uiSig}`;
 }
 
 /** @param {any} ui */
 function whaleUiSig(ui) {
   if (!ui || typeof ui !== 'object') return '';
+  if (ui.mode === 'state-patch') {
+    const keys = ui.statePatch && typeof ui.statePatch === 'object' ? Object.keys(ui.statePatch).join(',') : '';
+    return `state-patch|${ui.streaming ? 1 : 0}|${ui.callId || ''}|${ui.targetId || ''}|${textSig(keys)}`;
+  }
   return `${ui.language || ''}|${ui.streaming ? 1 : 0}|${ui.title || ''}|${textSig(ui.program || '')}`;
 }
 
