@@ -8141,7 +8141,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     doc: 'Pinned Whale UI interactive viewer occupant. ui-chat injects here.',
     registerOptions: [],
     ownerProps: [
-      '/** Owner props the Whale UI surface occupant receives. */\nexport interface WhaleUiOwnerProps {\n  /** Stable viewer instance id shared with inline chat frames so state persists. */\n  instanceId: string\n  /** Tab/frame title shown in the workbench tab bar and viewer chrome. */\n  title: string\n  /** OpenUI source code rendered inside the sandboxed frame. */\n  code: string\n  /** True while this Whale UI tab is the active surface. */\n  active: boolean\n  /** Close this Whale UI tab (for example, when popping out to a floating overlay). */\n  onClose: () => void\n}',
+      '/** Owner props the Whale UI surface occupant receives. */\nexport interface WhaleUiOwnerProps {\n  /** Stable viewer instance id shared with inline chat frames so state persists. */\n  instanceId: string\n  /** Tab/frame title shown in the workbench tab bar and viewer chrome. */\n  title: string\n  /** Whale UI source code rendered inside the sandboxed frame. */\n  code: string\n  /** True while this Whale UI tab is the active surface. */\n  active: boolean\n  /** Close this Whale UI tab. */\n  onClose: () => void\n}',
     ],
     ownerPropsReferences: [],
     standardProps: [
@@ -8352,7 +8352,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     doc: 'One settled render_ui result, declared by its Tool card and rendered by Whale UI.',
     registerOptions: [],
     ownerProps: [
-      '/** Persisted render_ui metadata passed by the owning Tool card after successful settlement. */\nexport interface WhaleUiToolOwner {\n  readonly callId: string\n  readonly seq: number\n  readonly metadata: unknown\n}',
+      '/** Persisted or streaming render_ui metadata passed by the owning Tool card. */\nexport interface WhaleUiToolOwner {\n  readonly callId: string\n  readonly seq?: number | undefined\n  readonly metadata: unknown\n  readonly streaming?: boolean | undefined\n}',
     ],
     ownerPropsReferences: [],
     standardProps: [
@@ -8385,7 +8385,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'tool.call.whale-ui\', () => ctx.slots.register(\n      { name: \'tool.call.whale-ui\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-chat/src/client/chat/openui.ts:29',
+    source: 'packages/client/ui-chat/src/client/chat/whale-ui.ts:40',
   },
   {
     key: 'tool.view.cordis',
