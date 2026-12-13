@@ -113,7 +113,7 @@ const FORK_FILE_MARKERS = [
   // Source-owned Whale UI uses assistant fences and tool-result metadata.
   { file: 'packages/client/ui-primitives/src/markdown/MarkdownText.tsx', includes: ['renderCodeFence', 'MarkdownCodeFenceRenderer'] },
   { file: 'packages/client/ui-chat/src/index.ts', includes: ['DSHD_WHALE_UI_ENABLED', "name: 'whale-ui'", 'renderUiTool'] },
-  { file: 'packages/client/ui-chat/src/client/chat/AssistantMarkdown.tsx', includes: ['OpenUiFrame', 'renderCodeFence'] },
+  { file: 'packages/client/ui-chat/src/client/chat/AssistantMarkdown.tsx', includes: ['WhaleUiFrame', 'renderCodeFence'] },
   // Profile teardown drains the root fiber cleanly on shutdown.
   { file: 'apps/cli/src/profile-boot.ts', includes: ['export async function disposeProfileApplication', 'await ctx?.fiber.dispose()', 'disposeProfileApplication(app.current)', 'installFailLoud(NAME, process, dispose)'] },
   { file: 'packages/subagent/subagent/src/types.ts', includes: ['interface ContinuableEnvironment', 'readonly cwd?: string', 'readonly agentPreset?: string', 'readonly admissionPolicy?: string'] },

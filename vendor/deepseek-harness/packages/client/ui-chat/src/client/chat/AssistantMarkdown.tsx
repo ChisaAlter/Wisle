@@ -8,8 +8,8 @@ import type { ChatNodeOwnerProps, ChatViewSlotProps, UseDisclosure, UsePresentat
 import type { AssistantBlock } from '../contract/snapshot.ts'
 import { markdownLabels } from '../markdown-labels.ts'
 import { ReasoningRow } from './ReasoningRow.tsx'
-import { OpenUiFrame } from './OpenUiFrame.tsx'
-import type { AssistantOpenUi } from './openui.ts'
+import { WhaleUiFrame } from './WhaleUiFrame.tsx'
+import type { AssistantWhaleUi } from './whale-ui.ts'
 import css from './AssistantMarkdown.module.css'
 
 /**
@@ -53,7 +53,7 @@ export interface AssistantMarkdownProps extends
   /** Resolved prose file mentions for this Assistant's closing turn. */
   mentions?: MarkdownFileMentions | undefined
   /** Available only to Assistant prose in the owning Session. */
-  openUi?: AssistantOpenUi | undefined
+  whaleUi?: AssistantWhaleUi | undefined
   /** The owning view's locale seat, passed down as a plain prop. */
   t: ChatViewSlotProps['t']
 }
@@ -61,7 +61,7 @@ export interface AssistantMarkdownProps extends
 /** Renders non-blank reasoning blocks as independent disclosures alongside the response. */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
   blocks, streaming, textInteractionSource = false, interrupted, loadImage, groupPart, useDisclosure,
-  reasoningHidden = false, usePresentation, revealProcess, mentions, renderSlot, useGroupAction, openUi, t,
+  reasoningHidden = false, usePresentation, revealProcess, mentions, renderSlot, useGroupAction, whaleUi, t,
 }: AssistantMarkdownProps) {
   // Stable per locale revision (t identity changes on switch): a fresh object
   // per render would rebuild MarkdownText's component table every chunk.
@@ -94,7 +94,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
             labels={labels}
             fileMentions={mentions}
             pathImages={pathImages}
-            openUi={openUi}
+            whaleUi={whaleUi}
             blockIndex={i}
             t={t}
             textInteractionSource={textInteractionSource}
@@ -165,21 +165,20 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
 })
 
 /** Bind one Markdown block's durable identity without changing ordinary Markdown output. */
-function AssistantText({ openUi, blockIndex, t, ...props }: Parameters<typeof MarkdownText>[0] & {
-  openUi: AssistantOpenUi | undefined
+function AssistantText({ whaleUi, blockIndex, t, ...props }: Parameters<typeof MarkdownText>[0] & {
+  whaleUi: AssistantWhaleUi | undefined
   blockIndex: number
   t: ChatViewSlotProps['t']
 }) {
   const renderCodeFence = useCallback<MarkdownCodeFenceRenderer>((fence) => {
-    if (openUi === undefined || (fence.language !== 'whale-ui' && fence.language !== 'openui'
-      && fence.language !== 'openui-lang' && fence.language !== 'dsh-ui')) return undefined
-    const instanceId = `${openUi.identity}:${blockIndex}:${fence.sourceOffset}`
-    const panelSource = openUi.seq === undefined ? undefined
-      : { sourceId: instanceId, order: [openUi.seq, blockIndex, fence.sourceOffset] as const }
-    return <OpenUiFrame key={instanceId} instanceId={instanceId} program={fence.code} language={fence.language}
-      streaming={fence.streaming} panelSource={panelSource} openUi={openUi} t={t} />
-  }, [openUi, blockIndex, t])
-  return <MarkdownText {...props} renderCodeFence={openUi === undefined ? undefined : renderCodeFence} />
+    if (whaleUi === undefined || fence.language !== 'whale-ui') return undefined
+    const instanceId = `${whaleUi.identity}:${blockIndex}:${fence.sourceOffset}`
+    const panelSource = whaleUi.seq === undefined ? undefined
+      : { sourceId: instanceId, order: [whaleUi.seq, blockIndex, fence.sourceOffset] as const }
+    return <WhaleUiFrame key={instanceId} instanceId={instanceId} program={fence.code} language="whale-ui"
+      streaming={fence.streaming} panelSource={panelSource} whaleUi={whaleUi} t={t} />
+  }, [whaleUi, blockIndex, t])
+  return <MarkdownText {...props} renderCodeFence={whaleUi === undefined ? undefined : renderCodeFence} />
 }
 
 function ProcessReasoning({ hidden, reveal, useGroupAction, children }: {

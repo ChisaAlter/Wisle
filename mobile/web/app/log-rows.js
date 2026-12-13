@@ -4,6 +4,7 @@ import { h } from '../ui/dom.js';
 import { createLightboxImageButton } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { createStatusGlyph, getStatusMeta } from '../ui/status-indicator.js';
 import { lineDiff, toolRowModel } from '../conversation/tool-model.js?v=20260902-mobile-ui';
+import { stripWhaleUiStateTags } from '../conversation/whale-ui-state.js';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { hostCall } from '../host/backend.js';
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
@@ -14,7 +15,9 @@ import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app
 import { patchMarkdownContainer, renderMarkdownInto } from './markdown.js?v=20261117-app-split';
 import { descNode } from './nodes.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentReadOnlyReason, currentRow } from './selectors.js?v=20261117-app-split';
-import { assistantUiRowCache, whaleUiCardNode } from './whale-ui.js?v=20261117-app-split';
+import { assistantUiRowCache, whaleUiCardNode, whaleUiStatePatchNode } from './whale-ui.js?v=20261117-app-split';
+
+export { stripWhaleUiStateTags };
 
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
@@ -276,21 +279,34 @@ function diffCardNode(diff) {
   return card;
 }
 
+/** @param {any} row */
+function renderWhaleUiToolRow(row) {
+  const ui = row.whaleUi || {
+    language: 'whale-ui',
+    program: '',
+    title: '',
+    streaming: Boolean(row.running),
+  };
+  if (ui.mode === 'state-patch') {
+    return whaleUiStatePatchNode({
+      targetId: ui.targetId,
+      statePatch: ui.statePatch,
+      callId: ui.callId || row.id,
+      streaming: Boolean(ui.streaming),
+    });
+  }
+  return whaleUiCardNode({
+    cardKey: `tool:${row.id}`,
+    language: ui.language,
+    program: ui.program,
+    title: ui.title,
+    streaming: ui.streaming,
+  });
+}
+
 function toolRowNode(row) {
   if (row.whaleUi || row.text === 'render_ui' || row.call?.name === 'render_ui') {
-    const ui = row.whaleUi || {
-      language: 'whale-ui',
-      program: '',
-      title: '',
-      streaming: Boolean(row.running),
-    };
-    return whaleUiCardNode({
-      cardKey: `tool:${row.id}`,
-      language: ui.language,
-      program: ui.program,
-      title: ui.title,
-      streaming: ui.streaming,
-    });
+    return renderWhaleUiToolRow(row);
   }
   // ChisaCode projected items carry a pre-digested `detail`; raw dsh events carry `call`.
   if (!row.call) return legacyToolRowNode(row);
@@ -515,9 +531,10 @@ export function logRowNode(row, { nested = false } = {}) {
       }
       node.append(gallery);
     }
-    if (row.text) {
+    const cleanText = stripWhaleUiStateTags(row.text);
+    if (cleanText) {
       const text = document.createElement('span');
-      text.textContent = row.text;
+      text.textContent = cleanText;
       node.append(text);
     }
     return node;
@@ -600,9 +617,10 @@ export function outboxNode(entry) {
     for (const image of entry.images) gallery.append(messageImageNode(image, entry.images.length === 1 ? 'solo' : 'multi'));
     node.append(gallery);
   }
-  if (entry.text) {
+  const cleanText = stripWhaleUiStateTags(entry.text);
+  if (cleanText) {
     const text = document.createElement('span');
-    text.textContent = entry.text;
+    text.textContent = cleanText;
     node.append(text);
   }
   const status = document.createElement('span');
@@ -629,9 +647,10 @@ export function queuePanelNode(queue) {
     const target = document.createElement('span');
     target.className = 'queue-target';
     target.textContent = item.target === 'next-step' ? '当前回复中的下一步' : '下一轮回复';
+    const cleanItemText = stripWhaleUiStateTags(item.text);
     const body = document.createElement('p');
     body.className = 'queue-text';
-    body.textContent = item.text || (item.hasAttachments ? '附件消息' : '空消息');
+    body.textContent = cleanItemText || (item.hasAttachments ? '附件消息' : '空消息');
     card.append(target, body);
     if (item.hasAttachments) card.append(descNode('含附件，无法只编辑文字。', 'row-desc queue-note'));
     const actions = document.createElement('div');
@@ -646,7 +665,7 @@ export function queuePanelNode(queue) {
       button.addEventListener('click', () => {
         if (kind === 'edit') {
           clearExclusiveDialogs();
-          state.queueEdit = { id: item.id, value: item.text, busy: false };
+          state.queueEdit = { id: item.id, value: cleanItemText, busy: false };
           renderDialog();
         } else {
           void updateQueueItem(item, kind);

@@ -57,9 +57,6 @@
       "mobile-head-dup": {
         "maxBytes": 2330275
       },
-      "renderer-openui": {
-        "maxBytes": 0
-      },
       "whale-ui-renderer": {
         "maxBytes": 19176591
       },
@@ -99,9 +96,6 @@
     "components": {
       "electron-base": {
         "maxBytes": 327285713
-      },
-      "renderer-openui": {
-        "maxBytes": 0
       },
       "launcher-node-pty": {
         "maxBytes": 0

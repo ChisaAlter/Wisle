@@ -50,7 +50,7 @@ import { chatViewDefinition } from '../src/client/conversation-nodes/chat-snapsh
 import { processGroupDefinition } from '../src/client/conversation-nodes/process-groups.ts'
 import { WhaleUiToolView } from '../src/client/chat/WhaleUiPanelToolView.tsx'
 import { createWhaleUiStore } from '../src/client/chat/whale-ui-store.ts'
-import { readOpenUiState, saveOpenUiState, type OpenUiInjected } from '../src/client/chat/openui.ts'
+import { readWhaleUiState, saveWhaleUiState, type WhaleUiInjected } from '../src/client/chat/whale-ui.ts'
 import { createChatStore } from '../src/client/stores.ts'
 import { derivePresentationPolicy, type CollapseTiming, type FoldedReplies } from '../src/client/presentation-policy.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
@@ -327,13 +327,13 @@ function HarnessUserOrigin({ useRenderer, owner, options }: {
 }
 
 function HarnessChatNode({
-  standard, owner, hookContext, compaction, usePerformanceUsage, useOpenUiTheme, toolOwners, fallback, renderAssistantSlot, renderUserChain,
+  standard, owner, hookContext, compaction, usePerformanceUsage, useWhaleUiTheme, toolOwners, fallback, renderAssistantSlot, renderUserChain,
 }: {
   readonly standard: HarnessStandardProps
   readonly owner: RoutedChatNodeOwner
   readonly hookContext: ChatNodeHookContext
   readonly usePerformanceUsage: React.ComponentProps<typeof TurnTailNodeView>['usePerformanceUsage']
-  readonly useOpenUiTheme: React.ComponentProps<typeof AssistantNodeView>['useOpenUiTheme']
+  readonly useWhaleUiTheme: React.ComponentProps<typeof AssistantNodeView>['useWhaleUiTheme']
   readonly compaction: Pick<React.ComponentProps<typeof CompactionNodeView>, 'openCompaction' | 'useCompactionPreview'>
   readonly toolOwners: ToolOwner[]
   readonly fallback: React.ReactNode
@@ -356,11 +356,11 @@ function HarnessChatNode({
       return <ContextMessageNodeView {...nodeProps} node={owner.node} />
     case 'assistant-step':
       return <AssistantNodeView {...nodeProps} node={owner.node} renderSlot={renderAssistantSlot}
-        useOpenUiTheme={useOpenUiTheme} useOpenUiLocale={selector => selector('zh')}
-        sendOpenUiAction={async () => ({ ok: true })} useStore={selector => selector({
+        useWhaleUiTheme={useWhaleUiTheme} useWhaleUiLocale={selector => selector('zh')}
+        sendWhaleUiAction={async () => ({ ok: true })} useStore={selector => selector({
           snapshot: null, base: null, barrier: null, operations: [], lastSeenSeq: -1, collapsed: false, restoreError: null,
         })} actions={{ publish: () => {}, collapse: () => {}, clear: () => {} }}
-        readOpenUiState={() => ({})} saveOpenUiState={() => {}} />
+        readWhaleUiState={() => ({})} saveWhaleUiState={() => {}} />
     case 'command':
       return <CommandNodeView {...nodeProps} node={owner.node} renderSlot={renderCommandSlot} />
     case 'manual-compaction':
@@ -481,12 +481,12 @@ function makeHarness(
   const collapseTiming = createSnapshotStore<CollapseTiming>('completion')
   const foldedReplies = createSnapshotStore<FoldedReplies>('all')
   const performanceUsage = createSnapshotStore<'compact' | 'detailed'>('detailed')
-  const openUiTheme = createSnapshotStore<ThemeSnapshot | null>(null)
+  const whaleUiTheme = createSnapshotStore<ThemeSnapshot | null>(null)
   const originRenderer = createSnapshotStore<UserChainState>({ renderer: undefined })
   const t = makeTranslate(zh, commonZh)
   const toolOwners: ToolOwner[] = []
   const usePerformanceUsage = bindSnapshotSelector(performanceUsage)
-  const useOpenUiTheme = bindSnapshotSelector(openUiTheme)
+  const useWhaleUiTheme = bindSnapshotSelector(whaleUiTheme)
   const useOriginRenderer = bindSnapshotSelector(originRenderer)
   let nodeSlotOverride: NodeRenderer | undefined
   let imageSlotOverride: ImageRenderer | undefined
@@ -501,7 +501,7 @@ function makeHarness(
   const renderNodeSlot: NodeRenderer = (key, owner, opts) => {
     if (nodeSlotOverride !== undefined) return nodeSlotOverride(key, owner, opts)
     return <HarnessChatNode compaction={compaction} standard={props} owner={owner}
-      hookContext={opts.hookContext} usePerformanceUsage={usePerformanceUsage} useOpenUiTheme={useOpenUiTheme}
+      hookContext={opts.hookContext} usePerformanceUsage={usePerformanceUsage} useWhaleUiTheme={useWhaleUiTheme}
       toolOwners={toolOwners} fallback={opts.fallback} renderAssistantSlot={renderAssistantSlot}
       renderUserChain={renderUserChain} />
   }
@@ -4094,8 +4094,8 @@ describe('ChatView', () => {
 
   it('keeps the render_ui iframe visible and interactive when completed work folds and the next Turn starts', async () => {
     const previousShell = Object.getOwnPropertyDescriptor(window, 'shell')
-    const openuiViewer = vi.fn(async () => '<!doctype html><main id="whale-ui"></main>')
-    Object.defineProperty(window, 'shell', { configurable: true, value: { openuiViewer } })
+    const whaleUiViewer = vi.fn(async () => '<!doctype html><main id="whale-ui"></main>')
+    Object.defineProperty(window, 'shell', { configurable: true, value: { whaleUiViewer } })
     try {
       const entry = (event: SessionEvent): SessionEventLikeEntry => ({ type: 'event', event })
       const callId = ToolCallId('whale-answer')
@@ -4125,7 +4125,7 @@ describe('ChatView', () => {
       const useWhaleStore = bindSnapshotSelector(whaleStore)
       const useTheme = bindSnapshotSelector(createSnapshotStore<ThemeSnapshot | null>(null))
       const useLocale = bindSnapshotSelector(createSnapshotStore<'zh' | 'en'>('en'))
-      const send = vi.fn<OpenUiInjected['sendOpenUiAction']>().mockResolvedValue({ ok: true })
+      const send = vi.fn<WhaleUiInjected['sendWhaleUiAction']>().mockResolvedValue({ ok: true })
       h.setNodeRenderer((slot, owner, opts) => {
         if (slot !== 'conversation.chat.node') return null
         if (owner.node.kind === 'turn-process') return <TurnProcessNodeView {...h.props} {...owner} node={owner.node}
@@ -4137,8 +4137,8 @@ describe('ChatView', () => {
         if (root.name !== 'render_ui') return <span data-testid="ordinary-read">Read order data</span>
         return 'kind' in root && !root.isError
           ? <WhaleUiToolView {...h.props} callId={root.callId} seq={root.seq} metadata={root.meta}
-            useStore={useWhaleStore} actions={whaleStore.actions} useOpenUiTheme={useTheme} useOpenUiLocale={useLocale}
-            sendOpenUiAction={send} readOpenUiState={readOpenUiState} saveOpenUiState={saveOpenUiState} t={h.props.t} />
+            useStore={useWhaleStore} actions={whaleStore.actions} useWhaleUiTheme={useTheme} useWhaleUiLocale={useLocale}
+            sendWhaleUiAction={send} readWhaleUiState={readWhaleUiState} saveWhaleUiState={saveWhaleUiState} t={h.props.t} />
           : <span>Generating interface</span>
       })
       const view = render(<h.ChatView {...h.props} />)
@@ -4186,7 +4186,7 @@ describe('ChatView', () => {
         expect(frame.parentElement).toBe(stableParent)
         expect(frame.closest('[hidden], [data-chat-group-key], [data-step-process-body], [data-turn-process-hidden]')).toBeNull()
         expect(view.container.querySelector(`[data-chat-node-key='${callNode.key}']`)).toBe(row)
-        expect(readOpenUiState(instanceId)).toEqual({ quantity: 42 })
+        expect(readWhaleUiState(instanceId)).toEqual({ quantity: 42 })
       }
       assertVisible()
       expect(view.getByTestId('ordinary-read').closest('[hidden]')).not.toBeNull()
@@ -4205,7 +4205,7 @@ describe('ChatView', () => {
         { type: 'step/start', seq: SessionSeq(13), time: 13_000, data: { turn: 2, step: 1 } },
       ], true)
       assertVisible()
-      expect(openuiViewer).toHaveBeenCalledOnce()
+      expect(whaleUiViewer).toHaveBeenCalledOnce()
       emit({ type: 'action', action: 'assistant', requestId: 'same-session-submit', message: 'Submit', formState: { quantity: 42 } })
       await waitFor(() => { expect(send).toHaveBeenCalledWith({ message: 'Submit', formState: { quantity: 42 } }) })
       expect(outbound).toHaveBeenCalledWith(expect.objectContaining({ type: 'action-response', requestId: 'same-session-submit', result: { ok: true } }), '*')

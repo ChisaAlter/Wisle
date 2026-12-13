@@ -190,10 +190,10 @@ const IPC_CONTRACT = Object.freeze([
   // shell:restart — so only harness and launcher senders may call this.
   { channel: 'shell:retry-full-plugins', kind: 'invoke', errorMode: 'result', roles: HARNESS_LAUNCHER, validate: noArgs },
 
-  // --- Harness: OpenUI / workspace / misc ----------------------------------
-  { channel: 'shell:openui-viewer', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
-  { channel: 'shell:openui-api', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: requiredObject },
-  { channel: 'shell:openui-bundle', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: requiredObject },
+  // --- Harness: Whale UI / workspace / misc --------------------------------
+  { channel: 'shell:whale-ui-viewer', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: noArgs },
+  { channel: 'shell:whale-ui-api', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: requiredObject },
+  { channel: 'shell:whale-ui-bundle', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: requiredObject },
   { channel: 'shell:pick-workspace-directory', kind: 'invoke', errorMode: 'nullable', roles: HARNESS_ONLY,
     validate: optionalObject },
   { channel: 'shell:open-settings', kind: 'invoke', errorMode: 'reject', roles: HARNESS_ONLY, validate: optionalString },

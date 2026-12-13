@@ -111,19 +111,19 @@ test('fences nested under list items drop the item indentation', () => {
   assert.equal(blocks[1].text, 'npm test');
 });
 
-test('isUiFenceLang recognizes interactive UI program fences, tolerating stray punctuation', () => {
-  for (const lang of ['openui', 'openui-lang', 'whale-ui', 'dsh-ui', 'OpenUI', ' whale-ui ', 'openui>', 'dsh-ui`']) {
+test('isUiFenceLang recognizes whale-ui fences, tolerating stray punctuation, and ignores legacy tags', () => {
+  for (const lang of ['whale-ui', 'Whale-UI', ' whale-ui ', 'whale-ui>', 'whale-ui`']) {
     assert.equal(isUiFenceLang(lang), true, lang);
   }
-  for (const lang of ['js', 'kotlin', 'sh', '', 'openui-extra', 'dsh-ui-x', null, undefined]) {
+  for (const lang of ['openui', 'openui-lang', 'dsh-ui', 'js', 'kotlin', 'sh', '', 'whale-ui-extra', null, undefined]) {
     assert.equal(isUiFenceLang(lang), false, String(lang));
   }
 });
 
-test('parseMarkdown marks closed and unclosed UI fences with uiFence and streaming flags', () => {
-  const [closed] = parseMarkdown('```openui\nroot = Col([Title("卡片", "xl")])\n```');
+test('parseMarkdown marks closed and unclosed whale-ui fences with uiFence and streaming flags', () => {
+  const [closed] = parseMarkdown('```whale-ui\nroot = Col([Title("卡片", "xl")])\n```');
   assert.equal(closed.kind, 'code');
-  assert.equal(closed.lang, 'openui');
+  assert.equal(closed.lang, 'whale-ui');
   assert.equal(closed.uiFence, true);
   assert.equal(closed.streaming, false);
   assert.ok(isUiFenceLang(closed.lang));

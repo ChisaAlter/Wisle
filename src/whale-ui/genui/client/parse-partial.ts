@@ -1,6 +1,6 @@
 /**
  * Partial GenUI spec parsing: extract the components that are already
- * complete from a still-growing ```dsh-ui fence body, so the UI can render
+ * complete from a still-growing ```whale-ui JSON fence body, so the UI can render
  * top-down as the model writes — each finished component appears the moment
  * its JSON object closes, instead of the whole block waiting for the fence.
  *

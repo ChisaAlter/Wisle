@@ -2,19 +2,19 @@
  * Editorial diagram renderer: `diagram` node → inline SVG. The browser-side
  * port of the diagram-design editorial design system — semantic tokens,
  * dotted-paper ground, orthogonal connectors, 4px grid, complexity budget,
- * zone grouping, legend strip — as a white-listed dsh-genui component.
+ * zone grouping, legend strip — as a white-listed Whale UI component.
  *
- * Layout is resolved by `resolveLayout`, routing by `routeEdge`, and every
- * value is sanitized by the guard before this component ever sees it.
- * @module @changfenhuang/dsh-genui/client/blocks/diagram
+ * Layout is resolved by `resolveLayout`, routing by `attachPoint`/`fanPoint`/`orthogonalPath`,
+ * and every value is sanitized by the guard before this component ever sees it.
+ * @module whale-ui/genui/client/blocks/diagram
  */
 import { renderInline } from '../../inline.ts'
-import { useMemo } from 'react'
+import { useId, useMemo } from 'react'
 import { useT, type GenuiTextKey } from '../../i18n/index.ts'
 import type { GenuiDiagram } from '../../spec.ts'
 import { GENUI_LIMITS } from '../../genui-runtime/index.ts'
 import { resolveLayout } from './layout.ts'
-import { routeEdge, labelGeometry, type Box } from './geometry.ts'
+import { attachPoint, center, fanPoint, labelGeometry, orthogonalPath, type Attach, type Box } from './geometry.ts'
 import { resolvePalette, nodeTreatment, edgeStroke, inkAt } from './theme.ts'
 
 const FONT_SANS = 'var(--dsw-font-family)'
@@ -90,17 +90,21 @@ function renderNodeBox(
 }
 
 /** Render one routed edge: path, optional label mask + text. */
-function renderEdge(edge: { from: Box; to: Box; label?: string | undefined; kind?: string | undefined }, key: number, palette: ReturnType<typeof resolvePalette>, markerId: string): React.ReactNode {
-  const routed = routeEdge(edge.from, edge.to)
+function renderEdge(
+  edge: { a: Attach; b: Attach; d: string; label?: string | undefined; kind?: string | undefined },
+  key: number,
+  palette: ReturnType<typeof resolvePalette>,
+  markerId: string,
+): React.ReactNode {
   const stroke = edgeStroke(edge.kind, palette)
   const dashed = edge.kind === 'dashed'
   // Accent arrows are the focal signal: slightly heavier stroke (1.4).
   const width = edge.kind === 'accent' ? 1.4 : 1.2
-  const lg = labelGeometry(routed.a, routed.b)
+  const lg = labelGeometry(edge.a, edge.b)
   return (
     <g key={key}>
       <path
-        d={routed.d}
+        d={edge.d}
         fill="none"
         stroke={stroke}
         strokeWidth={width}
@@ -202,17 +206,10 @@ function markerFor(kind: string | undefined, uid: string): string {
   return `${uid}-arrow`
 }
 
-/** Stable per-render uid (avoid id collisions across diagrams on one page). */
-let uidCounter = 0
-function nextUid(): string {
-  uidCounter += 1
-  return `genui-diagram-${uidCounter}`
-}
-
 /** The `diagram` node renderer. */
 export function DiagramNode({ node }: { node: GenuiDiagram }) {
   const t = useT()
-  const uid = useMemo(nextUid, [])
+  const uid = `genui-diagram-${useId().replace(/:/g, '-')}`
   // CSS token references follow the surrounding theme without remounting SVG nodes.
   const palette = useMemo(() => resolvePalette(node.variant, node.theme), [node.variant, node.theme])
   const layout = useMemo(() => resolveLayout(node, buildParentMap(node.edges ?? [])), [node])
@@ -228,6 +225,61 @@ export function DiagramNode({ node }: { node: GenuiDiagram }) {
   const nodes = layout.nodes.slice(0, GENUI_LIMITS.maxDiagramNodes)
   const edges = layout.edges.slice(0, GENUI_LIMITS.maxDiagramEdges)
   const zones = (node.zones ?? []).slice(0, GENUI_LIMITS.maxDiagramZones)
+
+  // Pre-group shared (nodeId, port) attachments and fan multiple connectors
+  // evenly along each box edge so arrows never stack on top of one another.
+  const routedEdges = useMemo(() => {
+    interface PendingEdge {
+      index: number
+      fromId: string
+      toId: string
+      from: Box
+      to: Box
+      a: Attach
+      b: Attach
+      label?: string | undefined
+      kind?: string | undefined
+    }
+    const pending: PendingEdge[] = []
+    const portGroups = new Map<string, Array<{ edgeIndex: number; end: 'a' | 'b'; sortCoord: number }>>()
+    for (let i = 0; i < edges.length; i++) {
+      const e = edges[i]!
+      const from = byId.get(e.fromId)
+      const to = byId.get(e.toId)
+      if (from === undefined || to === undefined) continue
+      const a = attachPoint(from, to, undefined)
+      const b = attachPoint(to, from, undefined)
+      const edgeIndex = pending.length
+      pending.push({ index: i, fromId: e.fromId, toId: e.toId, from, to, a, b, label: e.edge.label, kind: e.edge.kind })
+      const toCenter = center(to)
+      const fromCenter = center(from)
+      const keyA = `${e.fromId}:${a.port}`
+      const listA = portGroups.get(keyA) ?? []
+      listA.push({ edgeIndex, end: 'a', sortCoord: a.port === 'top' || a.port === 'bottom' ? toCenter.x : toCenter.y })
+      portGroups.set(keyA, listA)
+      const keyB = `${e.toId}:${b.port}`
+      const listB = portGroups.get(keyB) ?? []
+      listB.push({ edgeIndex, end: 'b', sortCoord: b.port === 'top' || b.port === 'bottom' ? fromCenter.x : fromCenter.y })
+      portGroups.set(keyB, listB)
+    }
+    for (const group of portGroups.values()) {
+      if (group.length <= 1) continue
+      group.sort((lhs, rhs) => lhs.sortCoord - rhs.sortCoord || lhs.edgeIndex - rhs.edgeIndex)
+      for (let slot = 0; slot < group.length; slot++) {
+        const entry = group[slot]!
+        const item = pending[entry.edgeIndex]!
+        if (entry.end === 'a') item.a = fanPoint(item.from, item.a.port, slot, group.length)
+        else item.b = fanPoint(item.to, item.b.port, slot, group.length)
+      }
+    }
+    return pending.map(item => ({
+      a: item.a,
+      b: item.b,
+      d: orthogonalPath(item.a, item.b),
+      label: item.label,
+      kind: item.kind,
+    }))
+  }, [edges, byId])
 
   // Focal budget: accent on 1–2 nodes max; extra focal nodes downgrade to backend.
   let focalSeen = 0
@@ -272,12 +324,7 @@ export function DiagramNode({ node }: { node: GenuiDiagram }) {
           ))}
         </g>
         <g>
-          {edges.map((e, i) => {
-            const from = byId.get(e.fromId)
-            const to = byId.get(e.toId)
-            if (from === undefined || to === undefined) return null
-            return renderEdge({ from, to, label: e.edge.label, kind: e.edge.kind }, i, palette, markerFor(e.edge.kind, uid))
-          })}
+          {routedEdges.map((e, i) => renderEdge(e, i, palette, markerFor(e.kind, uid)))}
         </g>
         {/* nodes after edges */}
         <g>

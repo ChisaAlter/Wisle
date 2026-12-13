@@ -1,7 +1,7 @@
 import { processGenuiSpec } from '../guard.ts'
 import type { BlockInteractionState } from '../interaction-state.ts'
 import { GENUI_ARTIFACT_FORMAT, GENUI_ARTIFACT_VERSION, type GenuiArtifactTheme, type GenuiArtifactV1 } from './types.ts'
-import { createGenuiArtifact } from './create.ts'
+import { createArtifactFromCanonical } from './create.ts'
 
 /** 判断值是否为普通记录对象。 */
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -29,7 +29,7 @@ export function parseGenuiArtifact(value: unknown): GenuiArtifactV1 | null {
   // not a claim that the standalone renderer can display these components.
   const supportErrors = new Set(processed.unsupportedComponents.map(diagnostic => diagnostic.message))
   if (processed.spec === null || processed.errors.some(error => !supportErrors.has(error))) return null
-  return createGenuiArtifact(processed.spec, value.state as BlockInteractionState | undefined, {
+  return createArtifactFromCanonical(processed.spec, value.state as BlockInteractionState | undefined, {
     locale: value.presentation.locale,
     theme: value.presentation.theme as GenuiArtifactTheme,
   })

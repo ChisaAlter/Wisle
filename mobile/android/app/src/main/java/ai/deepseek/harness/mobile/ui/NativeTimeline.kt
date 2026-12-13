@@ -589,6 +589,11 @@ private fun NativeMessage(
     val preferences = LocalMobilePreferences.current
     val scale = preferences?.messageScale ?: 1f
 
+    if (row.whaleUi?.isStatePatch == true) {
+        NativeWhaleUiCard(payload = row.whaleUi)
+        return
+    }
+
     if (row.role == "meta" && row.whaleUi == null) {
         when (row.metaKind) {
             "turn_changes" -> {

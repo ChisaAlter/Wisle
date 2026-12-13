@@ -270,7 +270,7 @@ test('all --dsw-* tokens referenced by renderer, client package, and plugin styl
 
   const targets = [
     ...collectFilesRecursive(path.join(ROOT, 'src', 'renderer'), (rel) =>
-      rel.endsWith('.css') && !rel.startsWith('src/renderer/openui/') && !rel.startsWith('src/renderer/whale-ui/')),
+      rel.endsWith('.css') && !rel.startsWith('src/renderer/whale-ui/')),
     ...collectFilesRecursive(path.join(ROOT, 'vendor', 'deepseek-harness', 'packages', 'client'), (rel) =>
       rel.includes('/src/') && rel.endsWith('.css')),
     ...collectFilesRecursive(path.join(ROOT, 'vendor', 'dsh-usage-panel', 'src'), (rel) => rel.endsWith('.ts') || rel.endsWith('.tsx') || rel.endsWith('.css')),

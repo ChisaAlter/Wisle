@@ -50,8 +50,9 @@
 }
 
 * { box-sizing: border-box; }
-html { overflow: hidden; }
-body { max-height: 100vh; overflow: auto; }
+/* Let the document scroll. In an auto-sized Android WebView, 100vh can
+   resolve to zero before the host has measured the card. */
+html { overflow: auto; }
 html, body { padding: 0; margin: 0; color: var(--whale-fg); background: transparent; font-family: var(--whale-font); font-size: var(--whale-font-size, 14px); line-height: 22px; }
 .whale-viewer-root { container: whale-page / inline-size; width: 100%; min-width: 0; display: flow-root; padding: 20px; overflow-wrap: anywhere; }
 .whale-viewer-root > .whale-col { gap: 20px; }
@@ -59,4 +60,30 @@ html, body { padding: 0; margin: 0; color: var(--whale-fg); background: transpar
 .whale-viewer-diagnostics { font: 12px/18px var(--whale-font); color: var(--whale-fg-muted); margin: 12px 0 0; }
 .whale-viewer-diagnostics summary { cursor: pointer; }
 .whale-viewer-diagnostics ul { padding-inline-start: 20px; }
+.whale-streaming-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 120px;
+  padding: 16px;
+  border-radius: var(--whale-radius-surface);
+  border: 1px solid var(--whale-border);
+  background: var(--whale-surface);
+}
+.whale-streaming-placeholder-bar {
+  display: block;
+  height: 12px;
+  width: 68%;
+  border-radius: var(--whale-radius);
+  background: var(--whale-active);
+  animation: whale-streaming-pulse 1.4s ease-in-out infinite;
+}
+.whale-streaming-placeholder-bar.short { width: 42%; }
+@keyframes whale-streaming-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .whale-streaming-placeholder-bar { animation: none; opacity: 0.7; }
+}
 @media (max-width: 480px) { .whale-viewer-root { padding: 16px; } }

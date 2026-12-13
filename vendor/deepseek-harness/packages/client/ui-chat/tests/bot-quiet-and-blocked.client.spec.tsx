@@ -107,11 +107,11 @@ function renderAssistant(text: string, owner: string | undefined, status: 'runni
       renderSlot={() => null}
       SessionProvider={({ children }) => <>{children}</>}
       resolveFilePath={p => p}
-      useOpenUiTheme={selector => selector('light' as never)}
-      useOpenUiLocale={selector => selector('zh')}
-      sendOpenUiAction={async () => ({ ok: true })}
-      readOpenUiState={() => ({})}
-      saveOpenUiState={() => {}}
+      useWhaleUiTheme={selector => selector('light' as never)}
+      useWhaleUiLocale={selector => selector('zh')}
+      sendWhaleUiAction={async () => ({ ok: true })}
+      readWhaleUiState={() => ({})}
+      saveWhaleUiState={() => {}}
       useStore={selector => selector({
         snapshot: null, base: null, barrier: null, operations: [], lastSeenSeq: -1, collapsed: false, restoreError: null,
       })}

@@ -100,6 +100,7 @@ internal fun NativeRemoteScreen(
     DisposableEffect(serverScope) {
         onDispose {
             WhaleUiWebViewPool.evictScope("$serverScope/")
+            WhaleUiSurfaceRegistry.clearScopePrefix("$serverScope/")
         }
     }
 
@@ -124,9 +125,11 @@ internal fun NativeRemoteScreen(
                     val keySess = key.substringAfter("chat:$keyServer:$keyEpoch:")
                     WhaleUiStateMemory.clearForScopePrefix("$keyServer/$keyEpoch:$keySess/")
                     WhaleUiWebViewPool.evictScope("$keyServer/$keyEpoch:$keySess::")
+                    WhaleUiSurfaceRegistry.clearScopePrefix("$keyServer/$keyEpoch:$keySess/")
                 } else {
                     WhaleUiStateMemory.clearForScopePrefix("$serverScope/${vm.uiOwnerEpoch}:$keySessionId/")
                     WhaleUiWebViewPool.evictScope("$serverScope/${vm.uiOwnerEpoch}:$keySessionId::")
+                    WhaleUiSurfaceRegistry.clearScopePrefix("$serverScope/${vm.uiOwnerEpoch}:$keySessionId/")
                 }
             }
         }

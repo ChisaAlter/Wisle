@@ -37,12 +37,12 @@ const WAVE6_FORK_FILE_MARKERS = [
   { file: "packages/client/ui-chat/src/client/chat/text-interaction.ts", includes: ["const scroller = root.closest('[data-conversation-scroll]')","return scroller?.querySelector<HTMLElement>('[data-composer-seat]')"] },
   { file: "packages/client/ui-chat/src/client/chat/TurnProcessNodeView.tsx", includes: ["const blocked = reason === 'blocked'"] },
   { file: "packages/client/ui-chat/src/client/chat/TurnUsageDisclosure.module.css", includes: ["border-top: 0.5px solid var(--dsw-alias-border-l2);"] },
-  { file: "packages/client/ui-chat/src/client/locale.ts", includes: ["'openui.desktopOnly': '请在 Wisle 桌面端打开此交互式回复。',","'message.turnProcess.blocked': '已拦截',"] },
+  { file: "packages/client/ui-chat/src/client/locale.ts", includes: ["'whaleUi.desktopOnly': '请在 Wisle 桌面端打开此交互式回复。',","'message.turnProcess.blocked': '已拦截',"] },
   { file: "packages/client/ui-chat/src/client/settings/LinkOpeningRow.tsx", excludes: ["selectedLabel="] },
   { file: "packages/client/ui-chat/src/client/settings/PerformanceUsageRow.tsx", excludes: ["selectedLabel="] },
   { file: "packages/client/ui-chat/src/client/settings/PreferenceRow.module.css", includes: ["padding: 14px 0;","font-weight: 500;"] },
   { file: "packages/client/ui-chat/src/client/settings/TranscriptViewRow.tsx", excludes: ["selectedLabel="] },
-  { file: "packages/client/ui-chat/src/openui-guide.ts", includes: ["export const OPENUI_GUIDE = \"## Interactive answers with Whale UI","Compose a finished Wisle interface"] },
+  { file: "packages/client/ui-chat/src/whale-ui-guide.generated.ts", includes: ["export const WHALE_UI_GUIDE = \"## Interactive answers with Whale UI","Compose a finished Wisle interface"] },
   { file: "packages/client/ui-commands/src/client/PopupSelectView.tsx", includes: ["tone=\"error\""] },
   { file: "packages/client/ui-commands/src/client/presentation.ts", includes: ["export function extensionRowIcon(descriptor: CommandDescriptor): ComponentType<IconProps> | undefined {","const EXTENSION_COMMAND_ICONS: ReadonlyMap<string, ComponentType<IconProps>> = new Map(["] },
   { file: "packages/client/ui-commands/src/client/service.ts", includes: ["const face = builtinRowFace(c, this.t)","const icon = face === undefined ? extensionRowIcon(c) : undefined"] },
@@ -199,10 +199,10 @@ const WAVE6_FORK_FILE_MARKERS = [
   { file: "packages/session-query/session-log-export/src/client/HeaderAction.tsx", includes: ["// Hide only the Wisle header entry; the export command keeps its feedback."] },
   { file: "scripts/build-stage-credentials.mjs", includes: ["if (path.startsWith('packages/client/ui-codex-sidebar/lib/')) return false","'apps/plugin-market-generator',"] },
   { file: "scripts/client-build-environment.ts", includes: ["DSH_CLIENT_TITLE: 'Wisle',"] },
-  // Post-Wave6 main additions: OpenUiFrame streaming throttle/hibernation, MCP client disposal, and desktop optical surface CSS tokens.
+  // Post-Wave6 main additions: WhaleUiFrame streaming throttle/hibernation, MCP client disposal, and desktop optical surface CSS tokens.
   { file: "packages/client/remote-connection/src/client/RemoteConnectionSection.module.css", includes: ["background: var(--dsh-panel-card-bg, var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1)));"] },
-  { file: "packages/client/ui-chat/src/client/chat/OpenUiFrame.module.css", includes: [".placeholder {", "background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));"] },
-  { file: "packages/client/ui-chat/src/client/chat/OpenUiFrame.tsx", includes: ["export const OPENUI_STREAM_THROTTLE_MS = 64", "export const OPENUI_HIBERNATE_ROOT_MARGIN = '1200px 0px'", "export function hasActiveOpenUiState("] },
+  { file: "packages/client/ui-chat/src/client/chat/WhaleUiFrame.module.css", includes: [".placeholder {", "background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));"] },
+  { file: "packages/client/ui-chat/src/client/chat/WhaleUiFrame.tsx", includes: ["export const WHALE_UI_STREAM_THROTTLE_MS = 64", "export const WHALE_UI_HIBERNATE_ROOT_MARGIN = '1200px 0px'", "export function hasActiveWhaleUiState("] },
   { file: "packages/client/ui-chat/src/client/chat/WhaleUiPanel.module.css", includes: ["background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));"] },
   { file: "packages/client/ui-deliverables/src/client/ChangedFiles.module.css", includes: [".card[data-single='true'] { border-color: var(--dsw-alias-border-l1); background: transparent; }"] },
   { file: "packages/client/ui-deliverables/src/client/ReviewTab.module.css", includes: [".added { color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary)); }"] },
@@ -228,7 +228,7 @@ const WAVE6_FORK_FILE_MARKERS = [
   { file: "packages/experimental/timeline/src/client/timeline.css", includes: ["background:var(--dsh-panel-card-bg,var(--dsw-alias-card-fill,var(--dsw-alias-bg-layer-1)))"] },
   { file: "packages/mcp/mcp-client/src/oauth.ts", includes: ["this.binding.dispose()"] },
   { file: "packages/mcp/mcp-client/src/probe.ts", includes: ["binding.dispose()"] },
-  // Whale UI workbench tabs (`surfaces.whale-ui`), workspace actions (`open-file`/`open-diff`/`save-file`), and workbench file jumps.
+  // Whale UI workbench tabs (`surfaces.whale-ui`) and workbench file jumps.
   {
     file: 'packages/client/ui-surfaces/src/client/stores.ts',
     includes: ["'whale-ui'", 'openWhaleUi'],
@@ -262,11 +262,11 @@ const WAVE6_FORK_FILE_MARKERS = [
     includes: ['WhaleUiOwnerProps'],
   },
   {
-    file: 'packages/client/ui-chat/src/client/chat/openui.ts',
+    file: 'packages/client/ui-chat/src/client/chat/whale-ui.ts',
     includes: [
       "import type {} from '@deepseek-ai/dsh-client-ui-surfaces/client'",
       'export interface WhaleUiPanelTarget',
-      'export function validateWorkspaceSavePath',
+      'export function readWhaleUiState',
     ],
   },
   {
@@ -278,23 +278,20 @@ const WAVE6_FORK_FILE_MARKERS = [
     includes: ["key: 'surfaces.whale-ui'", "'client-ui-chat WhaleUiSurfaceView'"],
   },
   {
-    file: 'packages/client/ui-chat/src/client/chat/OpenUiFrame.tsx',
+    file: 'packages/client/ui-chat/src/client/chat/WhaleUiFrame.tsx',
     includes: [
-      "case 'open-file':",
-      "case 'open-diff':",
-      "case 'save-file':",
-      'data-whale-ui-save-confirm',
-      "t('openui.pinToPanel')",
-      "t('openui.popOut')",
+      'export function WhaleUiFrame',
+      "t('whaleUi.pinToPanel')",
+      'whaleUiViewer',
     ],
   },
   {
-    file: 'packages/client/ui-chat/src/client/chat/OpenUiFrame.module.css',
-    includes: ['.saveBar', '.controls', '.root[data-in-surface]'],
+    file: 'packages/client/ui-chat/src/client/chat/WhaleUiFrame.module.css',
+    includes: ['.controls', '.root[data-in-surface]'],
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/WhaleUiPanel.tsx',
-    includes: ['pinWhaleUiToPanel', 'popOutWhaleUi', "t('openui.pinToPanel')"],
+    includes: ['pinWhaleUiToPanel', "t('whaleUi.pinToPanel')"],
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/WhaleUiSurfaceView.tsx',
@@ -302,23 +299,23 @@ const WAVE6_FORK_FILE_MARKERS = [
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/AssistantNodeView.tsx',
-    includes: ['openWorkspaceFile', 'saveWorkspaceFile', 'pinWhaleUiToPanel'],
+    includes: ['pinWhaleUiToPanel', 'sendWhaleUiAction'],
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/WhaleUiPanelToolView.tsx',
-    includes: ['openWorkspaceFile', 'saveWorkspaceFile', 'pinWhaleUiToPanel'],
+    includes: ['pinWhaleUiToPanel', 'sendWhaleUiAction'],
   },
   {
     file: 'packages/client/ui-chat/src/client/chat/register-node-renderers.ts',
-    includes: ["ctx.slots.inject('surfaces.whale-ui'", 'WhaleUiSurfaceView', 'saveWorkspaceFile'],
+    includes: ["ctx.slots.inject('surfaces.whale-ui'", 'WhaleUiSurfaceView', 'pinWhaleUiToPanel'],
   },
   {
     file: 'packages/client/ui-chat/src/client/locale.ts',
-    includes: ["'openui.pinToPanel': 'Pin to panel'", "'openui.saveDestination': 'Destination'"],
+    includes: ["'whaleUi.pinToPanel': 'Pin to panel'"],
   },
   {
     file: 'packages/client/ui-chat/tests/whale-ui-actions.client.spec.tsx',
-    includes: ["describe('Whale UI workspace actions and Pin/Pop out'"],
+    includes: ["describe('Whale UI Pin to panel'"],
   },
   // Stage 3/4 Wave B perf: bounded image/code/recent-view caches, abortable wallpaper crop, and compositor-only motion guards.
   {

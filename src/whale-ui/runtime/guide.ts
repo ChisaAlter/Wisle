@@ -3,6 +3,26 @@ import { genuiComponents, genuiSchema } from './genui-adapter.tsx';
 
 export const unifiedLibrary = createWhaleLibrary(genuiComponents);
 
+/** Compact static summary derived from the exact same component registry (<= 1,500 chars). */
+export function generateCompactWhaleGuide(): string {
+  const groups = unifiedLibrary.componentGroups ?? [];
+  const grouped = new Set(groups.flatMap(group => group.components));
+  const other = Object.keys(unifiedLibrary.components).filter(name => !grouped.has(name));
+  const categoryLines = [
+    ...groups.map(group => `  - **${group.name}**: ${group.components.join(', ')}`),
+    ...(other.length > 0 ? [`  - **Other**: ${other.join(', ')}`] : []),
+  ];
+  return [
+    '## Whale UI (`whale-ui` fences)',
+    '',
+    '- **When to use**: Emit a `whale-ui` code fence or call `render_ui` when interactive UI, dashboards, forms, charts, diagrams, or guided steps improve clarity over plain prose.',
+    '- **Core format**: Declarative `root = Component(...)` assignments (out-of-order definitions hoist cleanly) with `$state` bindings; put brief prose outside the fence. Use `render_ui({ targetId, statePatch })` (`"latest"` or surface id) to update `$state` in place without regenerating the page.',
+    '- **Component categories**:',
+    ...categoryLines,
+    '- **Full specification**: Call `whale_ui_guide` before complex layouts to retrieve exact signatures, built-in functions, actions, and streaming rules.',
+  ].join('\n');
+}
+
 /** Generated from the same component definitions consumed by the viewer. */
 export function generateWhaleGuide(): string {
   const language = unifiedLibrary.prompt({
@@ -49,10 +69,10 @@ $radius = 2`,
     '## Interactive answers with Whale UI',
     'For a self-contained interactive answer, generate and display the page here. Treat supplied numbers, lists and rules as sufficient input; use tools only to obtain missing business facts. A request for an interactive page is not a request to inspect or modify the host GUI. Call render_ui with one complete program (or output one whale-ui fence). After success finish, without repeated summaries or another page.',
     'Initial layout: one short title, the answer/result row, then the controls and main content. Keep the initial page concise by placing full breakdowns, raw data, focused editing and long reasoning inside Details(label,[children]). All requested operations and information remain accessible. For 4/8/12/16/20/24px gap use 1/2/3/4/5/6. Use shared defaults; no custom skin. Before delivery check initial, empty, no-match and zero-weight states. Editable schedules must recheck dependencies and mandatory deadlines after changes; if constraints fail, show the specific conflict rather than a feasible badge. For mechanisms include a labelled Svg with the controls, not only a chart.',
-    language.replaceAll('openui-lang', 'whale-ui'),
+    language,
     '## Specialized visual options',
     'Plot, Mermaid, Scene3D, EChart, Diagram, Blocks, Quiz, FileTree, Timeline, Steps, KeyValue, Diff, Json, Tabs and Accordion take an options object from the corresponding component below. Genui({items:[...]}) can combine these declarative components inside a normal Whale UI page. Local controls and field state use the same document owner. For quizzes and grouped forms, use stable ids/groups and submit to send their payload. Exported HTML keeps local controls; sending a message requires the conversation host.',
     specialized,
-    'Use only the whale-ui fence for new generated interfaces. Existing openui, openui-lang and dsh-ui history remains readable through the same runtime.',
+    'Use the whale-ui fence (or render_ui) for generated interfaces.',
   ].join('\n\n');
 }

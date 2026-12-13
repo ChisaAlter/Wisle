@@ -32,7 +32,7 @@ import { createChatStore } from '../src/client/stores.ts'
 import { CHAT_SETTINGS_NAMESPACE, type ChatSettings } from '../src/chat-settings.ts'
 import type { LinkOpeningRowInjected } from '../src/client/settings/LinkOpeningRow.tsx'
 import type { TranscriptViewRowInjected } from '../src/client/settings/TranscriptViewRow.tsx'
-import type { OpenUiInjected } from '../src/client/chat/openui.ts'
+import type { WhaleUiInjected } from '../src/client/chat/whale-ui.ts'
 
 usePinnedBrowserLanguages('zh-CN')
 
@@ -248,18 +248,18 @@ describe('Chat inject API', () => {
       const reference = b.runtime.sessions.retain(otherId)
       await reference.ready
       const entry = b.runtime.slots.entries('conversation.chat.node').find(row => row.options.key === 'assistant-step')!
-      const inject = entry.inject as unknown as (id: SessionId) => OpenUiInjected
+      const inject = entry.inject as unknown as (id: SessionId) => WhaleUiInjected
       const original = inject(ROOT)
       const second = inject(otherId)
-      await second.sendOpenUiAction({ message: 'Other action' })
-      expect(await original.sendOpenUiAction({ message: 'Apply filter', formState: { selected: ['west'] }, context: { chart: 'sales' } })).toEqual({ ok: true })
+      await second.sendWhaleUiAction({ message: 'Other action' })
+      expect(await original.sendWhaleUiAction({ message: 'Apply filter', formState: { selected: ['west'] }, context: { chart: 'sales' } })).toEqual({ ok: true })
       expect(b.session.prompt).toHaveBeenCalledWith([{ type: 'text', text: 'Apply filter\n\nWhale UI form state:\n{"selected":["west"]}\n\nWhale UI context:\n{"chart":"sales"}' }], 'queue')
       expect(other.prompt).toHaveBeenCalledWith([{ type: 'text', text: 'Other action' }], 'queue')
       expect(b.session.prompt).toHaveBeenCalledOnce()
       b.session.prompt.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/bad-request', 'Queue rejected', {}) })
-      expect(await original.sendOpenUiAction({ message: 'Rejected by queue' })).toEqual({ ok: false, error: 'Queue rejected' })
+      expect(await original.sendWhaleUiAction({ message: 'Rejected by queue' })).toEqual({ ok: false, error: 'Queue rejected' })
       b.session.prompt.mockRejectedValueOnce(new Error('Original Session unavailable'))
-      await expect(original.sendOpenUiAction({ message: 'Rejected action' })).rejects.toThrow('Original Session unavailable')
+      await expect(original.sendWhaleUiAction({ message: 'Rejected action' })).rejects.toThrow('Original Session unavailable')
       reference.release()
     } finally {
       await b.runtime.dispose()

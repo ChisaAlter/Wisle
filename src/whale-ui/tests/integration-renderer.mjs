@@ -169,8 +169,8 @@ test('GenUI actions surface failed host acknowledgement and remain retryable', a
   } finally { await app.close(); }
 });
 
-test('historical dsh-ui JSON compiles into same actual registry and persists GenUI field state', async () => {
-  const compiled = ui.compileDocument(JSON.stringify(genuiSpec), 'dsh-ui', false);
+test('declarative whale-ui JSON compiles into same actual registry and persists GenUI field state', async () => {
+  const compiled = ui.compileDocument(JSON.stringify(genuiSpec), 'whale-ui', false);
   assert.equal(compiled.complete, true);
   assert.deepEqual(compiled.diagnostics, []);
   const app = await mount(compiled.program);

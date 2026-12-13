@@ -70,6 +70,15 @@ const WAVE1_FORK_FILE_MARKERS = [
   { file: 'packages/subprocess/subprocess-local/src/output.ts', includes: ['trimmedHead'] },
   { file: 'packages/subprocess/subprocess-local/src/runner-launch.ts', includes: ['${command}${separator}bat', '${command}${separator}cmd'] },
   { file: 'packages/todo/tool-todo/src/index.ts', includes: ["if (event.type === 'turn/start')"] },
+  // WhaleUI desktop host streaming preview, silent UI state context, incremental context/capabilities, and in-place statePatch routing.
+  { file: 'packages/client/ui-tool/src/client/tool/toolviews/render-ui-row.tsx', includes: ['streamingRenderUiProgram', "args.value('spec')", "payload.mode === 'state-patch'", 'streaming: true'] },
+  { file: 'packages/client/ui-conversation/src/client/service.ts', includes: ['export interface ConversationPromptContext', 'readonly promptContext: ConversationPromptContext', 'this.promptContext.collect(session.sessionId)'] },
+  { file: 'packages/client/ui-chat/src/client/index.ts', includes: ["export type {} from './chat/whale-ui.ts'"] },
+  { file: 'packages/client/ui-chat/src/client/chat/whale-ui.ts', includes: ['export const whaleUiSurfaceRegistry', 'export function formatActiveWhaleUiState', 'export function mergeWhaleUiStatePatch', 'export function recordWhaleUiStateOwner', 'appliedPatchCallIds'] },
+  { file: 'packages/client/ui-chat/src/client/chat/WhaleUiFrame.tsx', includes: ["post('context', { theme, locale, panel: props.panel, capabilities })", "post('state-patch', { patch })", 'detectCapabilities'] },
+  { file: 'packages/client/ui-chat/src/client/chat/WhaleUiPanelToolView.tsx', includes: ["payload.mode !== 'state-patch'", 'whaleUiSurfaceRegistry.applyStatePatchCall', 'data-whale-ui-state-patch'] },
+  { file: 'packages/client/ui-chat/src/client/chat/register-node-renderers.ts', includes: ["ctx.inject(['conversation']", 'formatActiveWhaleUiState(binding.sessionId)'] },
+  { file: 'packages/client/ui-chat/src/client/chat/MessageItem.tsx', includes: ['export function stripWhaleUiStateTags', "stripWhaleUiStateTags(texts.join(''))"] },
 ];
 
 module.exports = { WAVE1_FORK_FILE_MARKERS };

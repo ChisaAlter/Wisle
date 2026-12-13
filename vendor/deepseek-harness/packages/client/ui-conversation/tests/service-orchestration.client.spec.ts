@@ -1231,3 +1231,36 @@ it('reports nothing for a submission whose Session facts were not captured', () 
   reportMessageSubmission(ctx, { timestamp: 1, mode: 'queue', source: 'click' })
   expect(track).not.toHaveBeenCalled()
 })
+
+it('appends registered silent promptContext snippets to session.prompt without altering beginSubmission echo text', async () => {
+  const b = await bench()
+  try {
+    const binding = b.runtime.sessions.binding('s1')!
+    const beginSpy = vi.spyOn(binding.session, 'beginSubmission')
+    const stateTag = '<whale-ui-state surface="s1:tool:1" title="Budget">\n{"$budget":5000}\n</whale-ui-state>'
+    const dispose = b.root.promptContext.register('s1' as SessionId, 'whale-ui', () => stateTag)
+
+    await expect(b.root.sendSession(binding.session, 'Recalculate', [], 'queue')).resolves.toEqual({ kind: 'success' })
+    expect(beginSpy).toHaveBeenCalledWith(expect.objectContaining({ text: 'Recalculate' }))
+    expect(b.prompt).toHaveBeenLastCalledWith(
+      [
+        { type: 'text', text: 'Recalculate' },
+        { type: 'text', text: `\n\n${stateTag}` },
+      ],
+      'queue',
+      undefined,
+      expect.any(String),
+    )
+
+    dispose()
+    await expect(b.root.sendSession(binding.session, 'Plain follow-up', [], 'queue')).resolves.toEqual({ kind: 'success' })
+    expect(b.prompt).toHaveBeenLastCalledWith(
+      [{ type: 'text', text: 'Plain follow-up' }],
+      'queue',
+      undefined,
+      expect.any(String),
+    )
+  } finally {
+    await b.runtime.dispose()
+  }
+})

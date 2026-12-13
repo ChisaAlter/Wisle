@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,7 +56,7 @@ internal fun NativeTerminalPanel(
     }
 
     Column(Modifier.fillMaxSize()) {
-        if (state.error.isNotBlank()) DesktopNote(state.error, error = true)
+        if (state.error.isNotBlank()) Text(state.error, color = colors.error, fontSize = 12.sp)
         if (state.notice.isNotBlank()) DesktopNote(state.notice)
 
         // 1. Session switcher strip
@@ -330,7 +331,7 @@ internal fun NativeAutomationPanel(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (state.error.isNotBlank()) item(key = "err") { DesktopNote(state.error, error = true) }
+        if (state.error.isNotBlank()) item(key = "err") { Text(state.error, color = colors.error, fontSize = 12.sp) }
         if (state.notice.isNotBlank()) item(key = "notice") { DesktopNote(state.notice) }
 
         if (detail.isNotEmpty()) {
@@ -394,7 +395,7 @@ internal fun NativeAutomationPanel(
                 if (entries.isEmpty()) {
                     item(key = "entries_empty") { DesktopNote("暂无循环日志") }
                 } else {
-                    items(entries.takeLast(40), key = { it["seq"].number().toLong() }) { entry ->
+                    itemsIndexed(entries.takeLast(40), key = { index, entry -> entry["seq"].number() ?: "entry-$index" }) { _, entry ->
                         Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF1B1B1E)) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(

@@ -8,11 +8,14 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WhaleUiPanel } from '../src/client/chat/WhaleUiPanel.tsx'
 import { WhaleUiToolView } from '../src/client/chat/WhaleUiPanelToolView.tsx'
 import { createWhaleUiStore } from '../src/client/chat/whale-ui-store.ts'
-import { readOpenUiState, saveOpenUiState } from '../src/client/chat/openui.ts'
+import { readWhaleUiState, saveWhaleUiState, whaleUiSurfaceRegistry } from '../src/client/chat/whale-ui.ts'
 import { en } from '../src/client/locale.ts'
 
 const previousShell = Object.getOwnPropertyDescriptor(window, 'shell')
-beforeEach(() => { localStorage.clear() })
+beforeEach(() => {
+  localStorage.clear()
+  whaleUiSurfaceRegistry.clear()
+})
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
@@ -22,23 +25,23 @@ afterEach(() => {
 
 function fixture() {
   const store = createWhaleUiStore().create('panel-session')
-  const openuiViewer = vi.fn(async () => '<!doctype html><main></main>')
-  Object.defineProperty(window, 'shell', { configurable: true, value: { openuiViewer } })
+  const whaleUiViewer = vi.fn(async () => '<!doctype html><main></main>')
+  Object.defineProperty(window, 'shell', { configurable: true, value: { whaleUiViewer } })
   const props = {
     sessionId: 'panel-session' as SessionId, useStore: bindSnapshotSelector(store), actions: store.actions,
-    useOpenUiTheme: bindSnapshotSelector(createSnapshotStore<ThemeSnapshot | null>(null)),
-    useOpenUiLocale: bindSnapshotSelector(createSnapshotStore<'zh' | 'en'>('en')),
-    sendOpenUiAction: vi.fn(async () => ({ ok: true as const })),
-    readOpenUiState, saveOpenUiState, t: makeTranslate(en),
+    useWhaleUiTheme: bindSnapshotSelector(createSnapshotStore<ThemeSnapshot | null>(null)),
+    useWhaleUiLocale: bindSnapshotSelector(createSnapshotStore<'zh' | 'en'>('en')),
+    sendWhaleUiAction: vi.fn(async () => ({ ok: true as const })),
+    readWhaleUiState, saveWhaleUiState, t: makeTranslate(en),
   } as Parameters<typeof WhaleUiPanel>[0]
-  return { store, props, openuiViewer }
+  return { store, props, whaleUiViewer }
 }
 
 describe('Whale UI persisted Tool results', () => {
   it('renders saved metadata with the original Session action and real result seq for panels', async () => {
     const h = fixture()
     const toolProps = { ...h.props, callId: 'render-call', seq: 30,
-      metadata: { whaleUi: { version: 1, language: 'dsh-ui', program: '{"items":[]}' } },
+      metadata: { whaleUi: { version: 1, language: 'whale-ui', program: '{"items":[]}' } },
     } as Parameters<typeof WhaleUiToolView>[0]
     const view = render(<WhaleUiToolView {...toolProps} />)
     await waitFor(() => { expect(view.container.querySelector('iframe')).not.toBeNull() })
@@ -51,7 +54,7 @@ describe('Whale UI persisted Tool results', () => {
         channel: 'whale-ui', version: 2, instanceId, type: 'ready',
       } }))
     })
-    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({ language: 'dsh-ui', program: '{"items":[]}', streaming: false })
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({ language: 'whale-ui', program: '{"items":[]}', streaming: false })
     h.store.actions.publish({ sourceId: 'earlier-fence', order: [12, 0, 0], append: false,
       spec: { items: [{ type: 'text', text: 'Earlier fence' }] } })
     act(() => {
@@ -67,21 +70,259 @@ describe('Whale UI persisted Tool results', () => {
     })
     expect(h.store.getSnapshot().snapshot?.items).toEqual([{ type: 'text', text: 'Later tool' }])
     expect(h.store.getSnapshot().operations.at(-1)?.order).toEqual([30, 0, 0])
-    await waitFor(() => { expect(h.props.sendOpenUiAction).toHaveBeenCalledWith({ message: 'Go', formState: { amount: 7 } }) })
+    await waitFor(() => { expect(h.props.sendWhaleUiAction).toHaveBeenCalledWith({ message: 'Go', formState: { amount: 7 } }) })
     expect(messages).toHaveBeenCalledWith(expect.objectContaining({ type: 'action-response', requestId: 'tool-action', result: { ok: true } }), '*')
   })
 
   it('rejects unknown persisted metadata without inventing a preview', () => {
     const h = fixture()
     const view = render(<WhaleUiToolView {...h.props} callId="invalid" seq={30} metadata={{ whaleUi: { version: 3, program: 'ignored' } }} />)
-    expect(screen.getByRole('alert').textContent).toBe(en['openui.invalidResult'])
+    expect(screen.getByRole('alert').textContent).toBe(en['whaleUi.invalidResult'])
     expect(view.container.querySelector('iframe')).toBeNull()
-    expect(h.openuiViewer).not.toHaveBeenCalled()
+    expect(h.whaleUiViewer).not.toHaveBeenCalled()
+  })
+
+  it('previews streaming render_ui arguments without seq or panelSource and transitions to settled without remounting the iframe', async () => {
+    const h = fixture()
+    const streamingProps = {
+      ...h.props,
+      callId: 'stream-call',
+      streaming: true,
+      metadata: { whaleUi: { version: 1, language: 'whale-ui', program: 'root = Col([Text("Streaming")])' } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+    const view = render(<WhaleUiToolView {...streamingProps} />)
+    await waitFor(() => { expect(view.container.querySelector('iframe')).not.toBeNull() })
+    const frame = view.container.querySelector('iframe')!
+    const instanceId = 'panel-session:tool:stream-call'
+    const messages = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' },
+      }))
+    })
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      program: 'root = Col([Text("Streaming")])',
+      streaming: true,
+    })
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: {
+          channel: 'whale-ui',
+          version: 2,
+          instanceId,
+          type: 'panel',
+          operation: { append: false, spec: { items: [{ type: 'text', text: 'Ignored while streaming' }] } },
+        },
+      }))
+    })
+    expect(h.store.getSnapshot().snapshot).toBeNull()
+
+    view.rerender(<WhaleUiToolView
+      {...streamingProps}
+      seq={30}
+      streaming={false}
+      metadata={{ whaleUi: { version: 1, language: 'whale-ui', program: 'root = Col([Text("Settled")])' } }}
+    />)
+    expect(view.container.querySelector('iframe')).toBe(frame)
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      program: 'root = Col([Text("Settled")])',
+      streaming: false,
+    })
+    expect(h.whaleUiViewer).toHaveBeenCalledOnce()
+  })
+
+  it('routes state-patch tool results to the target surface in place without mounting a second iframe and deduplicates by callId', async () => {
+    const h = fixture()
+    const targetProps = {
+      ...h.props,
+      callId: 'target-call',
+      seq: 10,
+      metadata: { whaleUi: { version: 1, language: 'whale-ui', program: 'root = Col([Text("Dashboard")])' } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+    const patchProps = {
+      ...h.props,
+      callId: 'patch-call-1',
+      seq: 12,
+      metadata: { whaleUi: { version: 1, mode: 'state-patch', targetId: 'latest', statePatch: { $budget: 8800 } } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+    const view = render(<WhaleUiToolView {...targetProps} />)
+    await waitFor(() => { expect(view.container.querySelector('iframe')).not.toBeNull() })
+    const frame = view.container.querySelector('iframe')!
+    const instanceId = 'panel-session:tool:target-call'
+    const messages = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' },
+      }))
+    })
+    messages.mockClear()
+
+    view.rerender(<>
+      <WhaleUiToolView {...targetProps} />
+      <WhaleUiToolView {...patchProps} />
+    </>)
+
+    expect(view.container.querySelectorAll('iframe')).toHaveLength(1)
+    expect(view.container.querySelector('[data-whale-ui-state-patch]')?.textContent).toContain('$budget')
+    const patchCalls = messages.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'state-patch')
+    expect(patchCalls).toHaveLength(1)
+    expect(patchCalls[0]?.[0]).toMatchObject({ instanceId, type: 'state-patch', patch: { $budget: 8800 } })
+    expect(readWhaleUiState(instanceId)).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 8800 },
+    })
+
+    // Re-mounting the same state-patch callId must not re-apply the patch.
+    const replay = render(<WhaleUiToolView {...patchProps} />)
+    expect(replay.container.querySelector('iframe')).toBeNull()
+    expect(messages.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'state-patch')).toHaveLength(1)
+  })
+
+  it('keeps historical state-patch tool views read-only after restart without overwriting newer user edits', async () => {
+    const h = fixture()
+    const instanceId = 'panel-session:tool:target-call'
+    const targetProps = {
+      ...h.props,
+      callId: 'target-call',
+      seq: 10,
+      metadata: { whaleUi: { version: 1, language: 'whale-ui', program: 'root = Col([Text("Budget")])' } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+    const patchProps = {
+      ...h.props,
+      callId: 'patch-call-persist',
+      seq: 12,
+      metadata: { whaleUi: { version: 1, mode: 'state-patch', targetId: 'latest', statePatch: { $budget: 8800 } } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+
+    const view = render(<WhaleUiToolView {...targetProps} />)
+    await waitFor(() => { expect(view.container.querySelector('iframe')).not.toBeNull() })
+    const frame = view.container.querySelector('iframe')!
+    const messages = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' },
+      }))
+    })
+    messages.mockClear()
+
+    // Apply initial statePatch, then simulate a later user edit saved from the viewer.
+    view.rerender(<>
+      <WhaleUiToolView {...targetProps} />
+      <WhaleUiToolView {...patchProps} />
+    </>)
+    expect(readWhaleUiState(instanceId)).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 8800 },
+    })
+
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: {
+          channel: 'whale-ui',
+          version: 2,
+          instanceId,
+          type: 'state',
+          state: { format: 'whale-ui-state', version: 1, values: { $budget: 15000 } },
+        },
+      }))
+    })
+    expect(readWhaleUiState(instanceId)).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 15000 },
+    })
+
+    // Simulate full app restart: unmount everything and clear in-memory registry/dedup state.
+    view.unmount()
+    whaleUiSurfaceRegistry.clear()
+
+    const reloaded = fixture()
+    const reloadedTargetProps = { ...targetProps, ...reloaded.props } as Parameters<typeof WhaleUiToolView>[0]
+    const reloadedPatchProps = { ...patchProps, ...reloaded.props } as Parameters<typeof WhaleUiToolView>[0]
+    const restoredView = render(<>
+      <WhaleUiToolView {...reloadedTargetProps} />
+      <WhaleUiToolView {...reloadedPatchProps} />
+    </>)
+    await waitFor(() => { expect(restoredView.container.querySelector('iframe')).not.toBeNull() })
+    const restoredFrame = restoredView.container.querySelector('iframe')!
+    const restoredMessages = vi.spyOn(restoredFrame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: restoredFrame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' },
+      }))
+    })
+
+    // Historical callId must stay read-only: newer user state ($budget=15000) is preserved and no state-patch is replayed.
+    expect(readWhaleUiState(instanceId)).toEqual({
+      format: 'whale-ui-state',
+      version: 1,
+      values: { $budget: 15000 },
+    })
+    expect(restoredMessages.mock.calls.filter(call => (call[0] as { type?: string })?.type === 'state-patch')).toHaveLength(0)
+    expect(restoredMessages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      state: { format: 'whale-ui-state', version: 1, values: { $budget: 15000 } },
+    })
+    expect(restoredView.container.querySelector('[data-whale-ui-state-patch]')?.getAttribute('data-whale-ui-state-patch')).toBe(instanceId)
+  })
+
+  it('previews streaming render_ui JSON spec payloads and settles to streaming=false without remounting the iframe', async () => {
+    const h = fixture()
+    const partialSpec = '{"title":"Sales","items":[{"type":"text","content":"Streaming'
+    const settledSpec = JSON.stringify({ title: 'Sales', items: [{ type: 'text', content: 'Settled' }] })
+    const streamingProps = {
+      ...h.props,
+      callId: 'spec-stream-call',
+      streaming: true,
+      metadata: { whaleUi: { version: 1, language: 'whale-ui', program: partialSpec } },
+    } as Parameters<typeof WhaleUiToolView>[0]
+    const view = render(<WhaleUiToolView {...streamingProps} />)
+    await waitFor(() => { expect(view.container.querySelector('iframe')).not.toBeNull() })
+    const frame = view.container.querySelector('iframe')!
+    const instanceId = 'panel-session:tool:spec-stream-call'
+    const messages = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {})
+    act(() => {
+      window.dispatchEvent(new MessageEvent('message', {
+        source: frame.contentWindow,
+        data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' },
+      }))
+    })
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      language: 'whale-ui',
+      program: partialSpec,
+      streaming: true,
+    })
+
+    view.rerender(<WhaleUiToolView
+      {...streamingProps}
+      seq={42}
+      streaming={false}
+      metadata={{ whaleUi: { version: 1, language: 'whale-ui', program: settledSpec } }}
+    />)
+    expect(view.container.querySelector('iframe')).toBe(frame)
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'render',
+      language: 'whale-ui',
+      program: settledSpec,
+      streaming: false,
+    })
+    expect(h.whaleUiViewer).toHaveBeenCalledOnce()
   })
 })
 
 describe('Whale UI composer panel', () => {
-  it('uses the common dsh-ui frame, keeps it during collapse, and restores synchronous state after remount', async () => {
+  it('uses the common whale-ui frame, keeps it during collapse, and restores synchronous state after remount', async () => {
     const h = fixture()
     h.store.actions.publish({ sourceId: 'source-a', order: [17, 0, 2], append: false,
       spec: { title: 'Budget', items: [{ type: 'text', text: 'Panel body' }] } })
@@ -94,19 +335,19 @@ describe('Whale UI composer panel', () => {
       window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow,
         data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' } }))
     })
-    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({ language: 'dsh-ui', panel: true,
+    expect(messages.mock.calls.at(-1)?.[0]).toMatchObject({ language: 'whale-ui', panel: true,
       program: JSON.stringify(h.store.getSnapshot().snapshot) })
     act(() => {
       window.dispatchEvent(new MessageEvent('message', { source: frame.contentWindow,
         data: { channel: 'whale-ui', version: 2, instanceId, type: 'state', state: { answer: 'edited immediately' } } }))
     })
-    fireEvent.click(screen.getByRole('button', { name: en['openui.collapse'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.collapse'] }))
     expect(view.container.querySelector('iframe')).toBe(frame)
     expect(h.store.getSnapshot().collapsed).toBe(true)
-    expect(readOpenUiState(instanceId)).toEqual({ answer: 'edited immediately' })
-    fireEvent.click(screen.getByRole('button', { name: en['openui.expand'] }))
+    expect(readWhaleUiState(instanceId)).toEqual({ answer: 'edited immediately' })
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.expand'] }))
     expect(view.container.querySelector('iframe')).toBe(frame)
-    expect(h.openuiViewer).toHaveBeenCalledOnce()
+    expect(h.whaleUiViewer).toHaveBeenCalledOnce()
     view.unmount()
     const reloaded = fixture()
     expect(reloaded.store.getSnapshot().snapshot?.title).toBe('Budget')
@@ -119,7 +360,7 @@ describe('Whale UI composer panel', () => {
         data: { channel: 'whale-ui', version: 2, instanceId, type: 'ready' } }))
     })
     expect(outbound.mock.calls.at(-1)?.[0]).toMatchObject({ state: { answer: 'edited immediately' } })
-    fireEvent.click(screen.getByRole('button', { name: en['openui.clear'] }))
+    fireEvent.click(screen.getByRole('button', { name: en['whaleUi.clear'] }))
     expect(history.container.querySelector('iframe')).toBeNull()
     expect(createWhaleUiStore().create('panel-session').getSnapshot().snapshot).toBeNull()
   })

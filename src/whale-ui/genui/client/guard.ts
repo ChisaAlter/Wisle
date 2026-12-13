@@ -1,6 +1,6 @@
 /**
  * GenUI spec guard: resource limits, structural validation, and deterministic
- * repair for ```dsh-ui fence specs.
+ * repair for Whale UI declarative specs.
  *
  * The renderer path runs every fence body through `repairGenuiSpec` before
  * rendering, so a pathological or hostile spec — deep nesting, thousands of
@@ -381,7 +381,7 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
     case 'carousel': {
       const source = Array.isArray(v.items) ? v.items.slice(0, GENUI_LIMITS.maxCarouselItems) : []
       return {
-        type: 'carousel', items: repairItems(source, ctx, depth + 1),
+        type: 'carousel', items: source as GenuiNode[],
         ...opt('title', str(v.title, GENUI_LIMITS.maxString)),
         ...opt('itemWidth', num(v.itemWidth, 80, 640)),
         ...opt('gap', num(v.gap, 0, Number.MAX_SAFE_INTEGER / 4)),
@@ -794,17 +794,11 @@ function repairNodeFields(value: unknown, ctx: RepairCtx, depth: number): GenuiN
         })
         : undefined
       // Full option: depth-bounded pass-through (the model writes the ECharts
-      // option object; the guard walks it to cap nesting but does not
-      // validate ECharts semantics — that is echarts' own job).
-      const sanitized = v.option !== undefined
-        ? sanitizeEChartOption(v.option, 0, { count: GENUI_LIMITS.maxEChartOptionNodes })
-        : undefined
-      // A chart option root is always a plain object; a scalar root is
-      // invalid, so degrade to preset/data/series handling (option dropped).
+      // option object; the guard walks it to cap nesting and strip XSS vectors).
       const option: Record<string, unknown> | undefined =
-        sanitized === undefined || typeof sanitized !== 'object' || sanitized === null || Array.isArray(sanitized)
-          ? undefined
-          : sanitized as Record<string, unknown>
+        obj(v.option) !== undefined
+          ? (sanitizeEChartOption(v.option as Record<string, unknown>) ?? undefined)
+          : undefined
       // At least one of preset+data, links or option must be present.
       if (option === undefined && data === undefined && series === undefined
         && (links === undefined || links.length === 0)) return null
@@ -1288,7 +1282,21 @@ interface EChartSanitizeBudget { count: number }
  * `{"tooltip":{"formatter":"<img src=x onerror=...>"}}` and execute
  * arbitrary script. `richText` renders as text, never touching innerHTML.
  */
-function sanitizeEChartOption(v: unknown, depth: number, budget: EChartSanitizeBudget): unknown {
+function forceRichTextTooltip(value: unknown): void {
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      if (typeof entry === 'object' && entry !== null && !Array.isArray(entry)) {
+        (entry as Record<string, unknown>).renderMode = 'richText'
+      }
+    }
+    return
+  }
+  if (typeof value === 'object' && value !== null) {
+    (value as Record<string, unknown>).renderMode = 'richText'
+  }
+}
+
+function sanitizeEChartValue(v: unknown, depth: number, budget: EChartSanitizeBudget): unknown {
   if (budget.count <= 0) return undefined
   budget.count -= 1
   if (depth > GENUI_LIMITS.maxEChartOptionDepth) return undefined
@@ -1309,7 +1317,7 @@ function sanitizeEChartOption(v: unknown, depth: number, budget: EChartSanitizeB
     const cap = Math.min(v.length, GENUI_LIMITS.maxEChartArrayLen)
     const arr: unknown[] = []
     for (let i = 0; i < cap; i++) {
-      const s = sanitizeEChartOption(v[i], depth + 1, budget)
+      const s = sanitizeEChartValue(v[i], depth + 1, budget)
       if (s !== undefined) arr.push(s)
     }
     return arr.length > 0 || v.length === 0 ? arr : undefined
@@ -1319,19 +1327,28 @@ function sanitizeEChartOption(v: unknown, depth: number, budget: EChartSanitizeB
   const out: Record<string, unknown> = {}
   for (const [key, val] of Object.entries(o)) {
     if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
-    const s = sanitizeEChartOption(val, depth + 1, budget)
+    const s = sanitizeEChartValue(val, depth + 1, budget)
     if (s === undefined) continue
-    // Force tooltip.renderMode: 'richText' to prevent ECharts from writing
-    // tooltip content via innerHTML (the default 'html' mode is an XSS
-    // vector when the option comes from model output).
-    if (key === 'tooltip' && typeof s === 'object' && s !== null && !Array.isArray(s)) {
-      (s as Record<string, unknown>).renderMode = 'richText'
-    }
+    // Force tooltip.renderMode: 'richText' on object or array tooltip definitions
+    // to prevent ECharts from writing tooltip content via innerHTML.
+    if (key === 'tooltip') forceRichTextTooltip(s)
     out[key] = s
   }
   // Empty axes/tooltip enable ECharts defaults; an empty data array clears it.
   // Keep intentional empties, while still dropping objects stripped by guards.
   return Object.keys(out).length > 0 || Object.keys(o).length === 0 ? out : undefined
+}
+
+/**
+ * Sanitize a top-level ECharts option object against prototype pollution,
+ * CSS `url()` exfiltration, HTML/script injection, and `innerHTML` tooltips.
+ */
+export function sanitizeEChartOption(option: Record<string, unknown>): Record<string, unknown> | null {
+  const sanitized = sanitizeEChartValue(option, 0, { count: GENUI_LIMITS.maxEChartOptionNodes })
+  if (sanitized === undefined || typeof sanitized !== 'object' || sanitized === null || Array.isArray(sanitized)) {
+    return null
+  }
+  return sanitized as Record<string, unknown>
 }
 
 function repairComputedFields(value: unknown): GenuiComputed[] | undefined {
@@ -1452,7 +1469,7 @@ export function countGenuiNodes(value: unknown, cap = GENUI_LIMITS.maxNodes + 1)
 }
 
 /** Every white-listed node `type`. Keep in sync with the repairNode switch —
- * validate_dsh_ui uses it to tell declared GenUI nodes apart from unrelated
+ * host validation uses it to tell declared GenUI nodes apart from unrelated
  * `"type"` strings (e.g. file-tree's `{type:'file'}` children). */
 export const GENUI_NODE_TYPES: ReadonlySet<string> = GENUI_NATIVE_TYPES
 
@@ -1513,8 +1530,9 @@ export function validateGenuiChartSemantics(value: unknown): string[] {
 }
 
 /** 延后围栏中的追加项引用检查，由面板按顺序合并后执行。 */
-interface GenuiValidationOptions {
+export interface GenuiValidationOptions {
   deferPanelReferences?: boolean
+  preRepaired?: GenuiSpec | null
 }
 
 /**
@@ -1579,7 +1597,7 @@ export function validateCanonicalGenuiSpec(value: unknown, options: GenuiValidat
       }
     }
   }
-  const repaired = repairCanonicalGenuiSpec(v)
+  const repaired = options.preRepaired !== undefined ? options.preRepaired : repairCanonicalGenuiSpec(v)
   if (repaired !== null) {
     // 追加项是增量；等较早的字段与公式可用后，再由面板顺序合并流程检查外部引用。
     const append = options.deferPanelReferences === true && repaired.panel === true && repaired.append === true
@@ -1694,7 +1712,7 @@ export function processGenuiSpec(value: unknown, options: GenuiValidationOptions
     truncatedFileTreeItems: 0,
   }
   const repaired = repairCanonicalGenuiSpec(normalized.value, repairCtx)
-  const validation = validateCanonicalGenuiSpec(normalized.value, options)
+  const validation = validateCanonicalGenuiSpec(normalized.value, { ...options, preRepaired: repaired })
   // Policy-aware ledger (#298): nodes beyond a per-family cap (tabs ≤
   // maxTabs, accordion items ≤ maxAccordionItems, carousel items ≤
   // maxCarouselItems) are truncated BY DESIGN, so
@@ -1708,10 +1726,6 @@ export function processGenuiSpec(value: unknown, options: GenuiValidationOptions
   const renderedTotalCount = repaired === null ? 0 : countGenuiNodes(repaired)
   const unsupportedComponents = diagnoseUnsupportedGenuiTypes(normalized.value)
   const errors = [...validation.errors, ...unsupportedComponents.map(diagnostic => diagnostic.message)]
-  if (repaired !== null && errors.length === 0) {
-    errors.push(...analyzeSubmissionRegistry(repaired,
-      options.deferPanelReferences === true && repaired.panel === true && repaired.append === true).diagnostics)
-  }
   if (declaredNativeCount > renderedNativeCount) {
     errors.push(`repair dropped ${declaredNativeCount - renderedNativeCount} declared native node(s): declared ${declaredNativeCount}, rendered ${renderedNativeCount}`)
   }
@@ -1833,12 +1847,12 @@ function cloneJsonValue(value: unknown): Record<string, unknown> | null {
  * The fence channels call this after the strict gate refuses, so ONE bad
  * component no longer degrades the whole fence to a code block — the
  * behaviour the capability map documents ("坏节点静默丢弃…不会拖垮界面") and
- * that validate_dsh_ui keeps diagnosing for the model. Bounded to a single
+ * that host validation keeps diagnosing for the model. Bounded to a single
  * retry: a second failing pass is a genuinely pathological tree and keeps
  * today's full-fence fallback. Chart semantics stay protected the same way —
  * an undrawable chart is DROPPED here, never repaired into a blank canvas.
  */
-export function partialRepairGenuiSpec(processed: GenuiProcessResult): GenuiSpec | null {
+export function partialRepairGenuiSpec(processed: GenuiProcessResult, options: GenuiValidationOptions = {}): GenuiSpec | null {
   if (isRenderableProcess(processed)) return processed.spec
   if (processed.spec === null) return null
   // Policy caps keep a displayable bounded preview, but remain errors for
@@ -1895,7 +1909,7 @@ export function partialRepairGenuiSpec(processed: GenuiProcessResult): GenuiSpec
     indexes.sort((a, b) => b - a)
     for (const index of indexes) array.splice(index, 1)
   }
-  const retry = processGenuiSpec(pruned)
+  const retry = processGenuiSpec(pruned, options.deferPanelReferences === true ? { deferPanelReferences: true } : {})
   if (!isRenderableProcess(retry) || retry.renderedNativeCount === 0) return null
   return retry.spec
 }
@@ -2192,7 +2206,7 @@ function validateNode(value: unknown, depth: number, at: string, errors: string[
     case 'divider':
     case 'spacer':
       // No required fields; declared-field kinds are covered by the registry
-      // check below. Missing cases here made validate_dsh_ui reject ANY fence
+      // check below. Missing cases here made host validation reject ANY spec
       // containing them as "unknown type" (found via the divider.label test).
       break
     case 'json':

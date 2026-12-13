@@ -15,7 +15,6 @@ files:
   - '!src/native/**'
   - '!src/whale-ui/**'
   - '!src/renderer/whale-ui/**'
-  - '!src/renderer/openui/**'
   - '!src/renderer/pet-live2d/**'
   - '!src/renderer/pet/**'
   - '!node_modules/node-pty/**'

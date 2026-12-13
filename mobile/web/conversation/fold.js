@@ -4,6 +4,11 @@ import {
   applyToolResultEvent,
   createEventFolderWith,
 } from './incremental-fold.js';
+import {
+  extractPartialWhaleUiStatePatch,
+  extractWhaleUiStatePatch,
+  stripWhaleUiStateTags,
+} from './whale-ui-state.js';
 
 const TURN_LIFECYCLE_EVENTS = new Set([
   'turn/start', 'turn/started', 'turn/end', 'turn/completed', 'turn/interrupt', 'step/start', 'step/end',
@@ -143,15 +148,15 @@ function toolDetailView(detail) {
   };
 }
 
-const WHALE_UI_LANGUAGES = new Set(['whale-ui', 'openui', 'openui-lang', 'dsh-ui']);
+const WHALE_UI_LANGUAGES = new Set(['whale-ui']);
 const WHALE_UI_TITLE_RE = /Title\(\s*"([^"]+)"/;
 
-function normalizeWhaleUiLanguage(lang, isSpec = false) {
+function normalizeWhaleUiLanguage(lang) {
   if (typeof lang === 'string') {
     const cleaned = lang.trim().toLowerCase().replace(/[>`"'.,;:)\]\u3011\u300d\u300f]+$/, '');
     if (WHALE_UI_LANGUAGES.has(cleaned)) return cleaned;
   }
-  return isSpec ? 'dsh-ui' : 'whale-ui';
+  return 'whale-ui';
 }
 
 function deriveWhaleUiTitle(program) {
@@ -160,6 +165,7 @@ function deriveWhaleUiTitle(program) {
   return match ? match[1].trim() : '';
 }
 
+const ESCAPE_MAP = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
 /**
  * Decode a complete or truncated JSON string field from a raw/streaming JSON object string.
  * @param {string} raw
@@ -168,8 +174,7 @@ function deriveWhaleUiTitle(program) {
  */
 function extractPartialJsonString(raw, key) {
   if (typeof raw !== 'string' || !raw) return null;
-  const pattern = new RegExp(`"${key}"\\s*:\\s*"`);
-  const match = pattern.exec(raw);
+  const match = new RegExp(`"${key}"\\s*:\\s*"`).exec(raw);
   if (!match) return null;
   let out = '';
   let index = match.index + match[0].length;
@@ -179,34 +184,13 @@ function extractPartialJsonString(raw, key) {
     if (ch === '\\') {
       if (index + 1 >= raw.length) break;
       const esc = raw[index + 1];
-      if (esc === '"' || esc === '\\' || esc === '/') {
-        out += esc;
-        index += 2;
-      } else if (esc === 'b') {
-        out += '\b';
-        index += 2;
-      } else if (esc === 'f') {
-        out += '\f';
-        index += 2;
-      } else if (esc === 'n') {
-        out += '\n';
-        index += 2;
-      } else if (esc === 'r') {
-        out += '\r';
-        index += 2;
-      } else if (esc === 't') {
-        out += '\t';
-        index += 2;
-      } else if (esc === 'u') {
+      if (esc === 'u') {
         const hex = raw.slice(index + 2, index + 6);
-        if (/^[0-9a-fA-F]{4}$/.test(hex)) {
-          out += String.fromCharCode(parseInt(hex, 16));
-          index += 6;
-        } else {
-          break;
-        }
+        if (!/^[0-9a-fA-F]{4}$/.test(hex)) break;
+        out += String.fromCharCode(parseInt(hex, 16));
+        index += 6;
       } else {
-        out += esc;
+        out += ESCAPE_MAP[/** @type {keyof typeof ESCAPE_MAP} */ (esc)] ?? esc;
         index += 2;
       }
       continue;
@@ -247,19 +231,68 @@ function extractPartialJsonObject(raw, key) {
 }
 
 /**
- * Extract Whale UI descriptor `{ language, program, title, streaming }` from
+ * @param {string} argsRaw
+ * @param {string} callId
+ * @param {boolean} streaming
+ */
+function extractPartialWhaleUiFromArgs(argsRaw, callId, streaming) {
+  const partialProgram = extractPartialJsonString(argsRaw, 'program');
+  const partialSpec = partialProgram === null ? extractPartialJsonObject(argsRaw, 'spec') : null;
+  if (partialProgram === null && partialSpec === null) {
+    const partialPatch = extractPartialWhaleUiStatePatch(argsRaw, extractPartialJsonString(argsRaw, 'targetId'), callId, streaming);
+    if (partialPatch) return partialPatch;
+  }
+  const partialLang = extractPartialJsonString(argsRaw, 'language');
+  const partialTitle = extractPartialJsonString(argsRaw, 'title');
+  const program = partialProgram ?? partialSpec ?? '';
+  return {
+    language: normalizeWhaleUiLanguage(partialLang),
+    program,
+    title: (partialTitle && partialTitle.trim()) || deriveWhaleUiTitle(program),
+    streaming: Boolean(streaming),
+  };
+}
+
+/**
+ * @param {any} call
+ * @param {string} argsRaw
+ * @param {boolean} streaming
+ */
+function extractWhaleUiFromArgs(call, argsRaw, streaming) {
+  const callId = String(call?.callId || '');
+  try {
+    const parsed = JSON.parse(argsRaw);
+    const argsPatch = extractWhaleUiStatePatch(null, parsed, callId, streaming);
+    if (argsPatch) return argsPatch;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const hasSpec = Boolean(parsed.spec && typeof parsed.spec === 'object' && !Array.isArray(parsed.spec));
+      const program = typeof parsed.program === 'string' ? parsed.program : (hasSpec ? JSON.stringify(parsed.spec) : '');
+      const language = normalizeWhaleUiLanguage(parsed.language);
+      const title = (typeof parsed.title === 'string' && parsed.title.trim()) || deriveWhaleUiTitle(program);
+      return { language, program, title, streaming: Boolean(streaming) };
+    }
+  } catch {
+    return extractPartialWhaleUiFromArgs(argsRaw, callId, streaming);
+  }
+  return null;
+}
+
+/**
+ * Extract Whale UI descriptor (`{ language, program, title, streaming }` or
+ * `{ mode: 'state-patch', targetId, statePatch, callId, streaming }`) from
  * a `render_ui` tool call and/or its settled `tool/result` metadata.
  */
 function extractWhaleUi(call, result = call?.result, streaming = false) {
+  const callId = String(call?.callId || '');
   const metaUi = result?.meta?.whaleUi;
+  const metaPatch = extractWhaleUiStatePatch(metaUi, null, callId, false);
+  if (metaPatch) return metaPatch;
   if (metaUi && typeof metaUi === 'object' && !Array.isArray(metaUi)) {
     const hasSpec = Boolean(metaUi.spec && typeof metaUi.spec === 'object' && !Array.isArray(metaUi.spec));
-    const program = typeof metaUi.program === 'string'
-      ? metaUi.program
-      : (hasSpec ? JSON.stringify(metaUi.spec) : '');
+    const program = typeof metaUi.program === 'string' ? metaUi.program : (hasSpec ? JSON.stringify(metaUi.spec) : '');
     if (program) {
       return {
-        language: normalizeWhaleUiLanguage(metaUi.language, hasSpec && typeof metaUi.program !== 'string'),
+        language: normalizeWhaleUiLanguage(metaUi.language),
         program,
         title: (typeof metaUi.title === 'string' && metaUi.title.trim()) || deriveWhaleUiTitle(program),
         streaming: false,
@@ -269,37 +302,10 @@ function extractWhaleUi(call, result = call?.result, streaming = false) {
   if (!call || (call.name !== 'render_ui' && !metaUi)) return null;
   const argsRaw = typeof call.argsRaw === 'string' ? call.argsRaw : '';
   if (argsRaw) {
-    try {
-      const parsed = JSON.parse(argsRaw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        const hasSpec = Boolean(parsed.spec && typeof parsed.spec === 'object' && !Array.isArray(parsed.spec));
-        const program = typeof parsed.program === 'string'
-          ? parsed.program
-          : (hasSpec ? JSON.stringify(parsed.spec) : '');
-        const language = normalizeWhaleUiLanguage(parsed.language, hasSpec && typeof parsed.program !== 'string');
-        const title = (typeof parsed.title === 'string' && parsed.title.trim()) || deriveWhaleUiTitle(program);
-        return { language, program, title, streaming: Boolean(streaming) };
-      }
-    } catch {
-      const partialProgram = extractPartialJsonString(argsRaw, 'program');
-      const partialSpec = partialProgram === null ? extractPartialJsonObject(argsRaw, 'spec') : null;
-      const partialLang = extractPartialJsonString(argsRaw, 'language');
-      const partialTitle = extractPartialJsonString(argsRaw, 'title');
-      const program = partialProgram ?? partialSpec ?? '';
-      return {
-        language: normalizeWhaleUiLanguage(partialLang, partialSpec !== null && partialProgram === null),
-        program,
-        title: (partialTitle && partialTitle.trim()) || deriveWhaleUiTitle(program),
-        streaming: Boolean(streaming),
-      };
-    }
+    const fromArgs = extractWhaleUiFromArgs(call, argsRaw, streaming);
+    if (fromArgs) return fromArgs;
   }
-  return {
-    language: 'whale-ui',
-    program: '',
-    title: '',
-    streaming: Boolean(streaming),
-  };
+  return { language: 'whale-ui', program: '', title: '', streaming: Boolean(streaming) };
 }
 
 function foldTimelineItem(item, entry, fallbackId) {
@@ -307,7 +313,7 @@ function foldTimelineItem(item, entry, fallbackId) {
     return {
       id: String(item.messageId || entry.seqStart || fallbackId),
       role: 'user',
-      text: String(item.text || ''),
+      text: stripWhaleUiStateTags(String(item.text || '')),
       images: [],
     };
   }
@@ -341,7 +347,7 @@ function foldTimelineItem(item, entry, fallbackId) {
       const argsRaw = typeof rawInput === 'string' ? rawInput : (rawInput ? JSON.stringify(rawInput) : '');
       const metaUi = item.whaleUi || item.meta?.whaleUi;
       row.whaleUi = extractWhaleUi(
-        { name: 'render_ui', argsRaw },
+        { callId: row.id, name: 'render_ui', argsRaw },
         metaUi ? { meta: { whaleUi: metaUi } } : null,
         status === 'running',
       );
@@ -399,7 +405,7 @@ function foldTimelineItem(item, entry, fallbackId) {
         status: item.streaming === true ? 'running' : 'completed',
         detail: null,
         whaleUi: {
-          language: normalizeWhaleUiLanguage(item.language, hasSpec && typeof item.program !== 'string'),
+          language: normalizeWhaleUiLanguage(item.language),
           program,
           title: String(item.title || deriveWhaleUiTitle(program) || ''),
           streaming: item.streaming === true,
@@ -597,7 +603,13 @@ function createFoldAccumulator({ turn = null, rowOffset = 0 } = {}) {
   const stepUserMessage = (event, data) => {
     if (!isVisibleUserMessageSource(data?.source)) return { type: 'noop' };
     flushPartial();
-    rows.push({ id: String(data.id || event.seq), role: 'user', text: textFromBlocks(data.content), images: imagesFromBlocks(data.content), turn: null });
+    rows.push({
+      id: String(data.id || event.seq),
+      role: 'user',
+      text: stripWhaleUiStateTags(textFromBlocks(data.content)),
+      images: imagesFromBlocks(data.content),
+      turn: null,
+    });
     return { type: event.type };
   };
 
@@ -779,4 +791,4 @@ function createEventFolder() {
   return createEventFolderWith({ createFoldAccumulator, groupTurns, isVisibleUserMessageSource });
 }
 
-export { createEventFolder, foldEvents, groupTurns, toolDetailView };
+export { createEventFolder, foldEvents, groupTurns, stripWhaleUiStateTags, toolDetailView };

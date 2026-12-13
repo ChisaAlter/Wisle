@@ -8,6 +8,7 @@ const { resolveDshInstallAnchors } = require('../shared/dsh-install-anchor');
 
 const PROFILE = 'web';
 const DROPPED = [
+  // Whale UI is built in. Do not reactivate the retired plugin via profiles or workspace bundles.
   '@dsh-external/dsh-genui',
   '@huanlin/dsh-plugin-yet-another-subagent',
   // The marketplace is desktop-owned (settings section `market` +
@@ -38,9 +39,9 @@ const DROPPED = [
   'dsh-deepseek-tools',
 ];
 // Exact unscoped basenames of the dropped families. A rename that only moves
-// the package to a new scope (e.g. `@changfenhuang/dsh-genui`) or a new
+// the package to a new scope (e.g. `@another-scope/dsh-im`) or a new
 // GitHub owner keeps the basename, so basename matching closes the rename
-// bypass. Segment-exact only — `dsh-genui-viewer` is a different package.
+// bypass. Segment-exact only — `dsh-im-bridge` is a different package.
 const DROPPED_BASENAMES = [
   'dsh-genui',
   'dsh-plugin-yet-another-subagent',

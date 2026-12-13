@@ -118,25 +118,25 @@ test('workspace directory picker forwards options and path/null results only fro
   }
 });
 
-test('OpenUI shell calls forward unchanged only from the harness role', async () => {
+test('Whale UI shell calls forward unchanged only from the harness role', async () => {
   const calls = [];
   const viewer = '<!doctype html><title>trusted viewer</title>';
   const result = { status: 400, body: { error: { message: 'title is required' } } };
   const renderer = { ...fakeRenderer(), invoke: async (channel, ...args) => {
     calls.push([channel, ...args]);
-    return channel === 'shell:openui-viewer' ? viewer : channel === 'shell:openui-bundle' ? 'd2hhbGU=' : result;
+    return channel === 'shell:whale-ui-viewer' ? viewer : channel === 'shell:whale-ui-bundle' ? 'd2hhbGU=' : result;
   } };
   const api = buildShellApi('harness', renderer);
   const request = { path: '/api/wiki', query: { title: '' } };
-  assert.equal(await api.openuiViewer(), viewer);
-  assert.deepEqual(await api.openuiApi(request), result);
-  assert.equal(await api.openuiBundle({ name: 'mermaid.js' }), 'd2hhbGU=');
-  assert.deepEqual(calls, [['shell:openui-viewer'], ['shell:openui-api', request], ['shell:openui-bundle', { name: 'mermaid.js' }]]);
+  assert.equal(await api.whaleUiViewer(), viewer);
+  assert.deepEqual(await api.whaleUiApi(request), result);
+  assert.equal(await api.whaleUiBundle({ name: 'mermaid.js' }), 'd2hhbGU=');
+  assert.deepEqual(calls, [['shell:whale-ui-viewer'], ['shell:whale-ui-api', request], ['shell:whale-ui-bundle', { name: 'mermaid.js' }]]);
   for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
     const other = buildShellApi(role, renderer);
-    assert.equal(other.openuiViewer, undefined);
-    assert.equal(other.openuiApi, undefined);
-    assert.equal(other.openuiBundle, undefined);
+    assert.equal(other.whaleUiViewer, undefined);
+    assert.equal(other.whaleUiApi, undefined);
+    assert.equal(other.whaleUiBundle, undefined);
   }
 });
 

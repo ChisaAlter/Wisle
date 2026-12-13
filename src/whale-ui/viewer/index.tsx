@@ -1,5 +1,4 @@
 import '../components/styles.css';
-import 'maplibre-gl/dist/maplibre-gl.css';
 import 'katex/dist/katex.min.css';
 import './styles.css';
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -13,13 +12,19 @@ import { createPersistentStore, documentState, restoreDocumentState } from '../r
 import { setGenuiAssetLoader, setGenuiBundleLoader, setGenuiDownloadHandler, setGenuiLocale, setGenuiMapConfig } from '../genui/embed.ts';
 import { createHostBridge } from './bridge.ts';
 import { applyTheme } from './theme.ts';
-import type { HostMessage, Diagnostic } from './protocol.ts';
+import {
+  DEFAULT_WHALE_CAPABILITIES,
+  resolveWhaleCapabilities,
+  type Diagnostic,
+  type HostMessage,
+  type InteractionState,
+  type SourceLanguage,
+  type WhaleCapabilities,
+  type WhaleTheme,
+} from './protocol.ts';
 
-declare const __WHALE_MAP_WORKER_SOURCE__: string;
-declare global { var __WHALE_OPENUI_MAP_WORKER_URL__: string | undefined; }
-globalThis.__WHALE_OPENUI_MAP_WORKER_URL__ = `data:text/javascript;charset=utf-8,${encodeURIComponent(__WHALE_MAP_WORKER_SOURCE__)}`;
-// Trusted host basemaps for the genui `map` node — never model JSON. Raster
-// tiles match the standalone map component's Carto basemaps.
+// Trusted host basemaps for the map nodes — never model JSON. Raster
+// tiles match Carto basemaps across light and dark themes.
 type CartoMapConfig = NonNullable<Parameters<typeof setGenuiMapConfig>[0]>;
 function cartoRasterConfig(variant: 'light_all' | 'dark_all'): CartoMapConfig {
   return {
@@ -43,6 +48,16 @@ const CARTO_MAP_CONFIGS: Record<'light' | 'dark', CartoMapConfig> = {
 };
 const library = createWhaleLibrary(genuiComponents);
 type RenderMessage = Extract<HostMessage, { type: 'render' }>;
+type ContextMessage = Extract<HostMessage, { type: 'context' }>;
+type StatePatchMessage = Extract<HostMessage, { type: 'state-patch' }>;
+type RenderDocument = { program: string; language: SourceLanguage; streaming: boolean; state: InteractionState };
+type HostContext = {
+  theme: WhaleTheme;
+  locale: 'zh' | 'en';
+  density?: 'coarse' | 'default';
+  panel: boolean;
+  capabilities: Required<WhaleCapabilities>;
+};
 
 class RenderBoundary extends Component<{ program: string; children: ReactNode; onError: (message: string) => void }, { error: string | null; program: string }> {
   state = { error: null as string | null, program: this.props.program };
@@ -53,12 +68,12 @@ class RenderBoundary extends Component<{ program: string; children: ReactNode; o
 }
 
 function Viewer() {
-  const [message, setMessage] = useState<RenderMessage | null>(null);
+  const [renderDoc, setRenderDoc] = useState<RenderDocument | null>(null);
+  const [hostContext, setHostContext] = useState<HostContext | null>(null);
   const [runtimeResult, setRuntimeResult] = useState<{ key: string; errors: Diagnostic[] } | null>(null);
   const [parseResult, setParseResult] = useState<{ key: string; result: ParseResult | null } | null>(null);
   const [hostFault, setHostFault] = useState<{ key: string; error: Diagnostic } | null>(null);
   const [renderDiagnostics, setRenderDiagnostics] = useState<Record<string, { key: string; errors: Diagnostic[] }>>({});
-  const [bridge] = useState(() => createHostBridge(setMessage));
   const [store] = useState(() => createPersistentStore(createStore));
   const initialState = useRef<{ values: Record<string, unknown>; error?: Diagnostic } | null>(null);
   const root = useRef<HTMLElement>(null);
@@ -66,9 +81,67 @@ function Viewer() {
   const mapAppearance = useRef<'light' | 'dark' | null>(null);
   const reported = useRef('');
   const panelSource = useRef('');
-  const compiled = useMemo(() => message ? compileDocument(message.program, message.language, message.streaming) : null, [message?.program, message?.language, message?.streaming]);
-  const sourceKey = JSON.stringify([compiled?.program, message?.streaming]);
-  const currentKey = useRef(sourceKey);
+  const currentKey = useRef('');
+
+  const fault = useCallback((error: unknown, phase: Diagnostic['phase'] = 'render') => {
+    setHostFault({ key: currentKey.current, error: { phase, code: 'runtime-error', message: error instanceof Error ? error.message : String(error) } });
+  }, []);
+
+  const [bridge] = useState(() => createHostBridge(
+    (incoming: RenderMessage) => {
+      setRenderDoc(previous => (
+        previous !== null
+        && previous.program === incoming.program
+        && previous.language === incoming.language
+        && previous.streaming === incoming.streaming
+          ? previous
+          : { program: incoming.program, language: incoming.language, streaming: incoming.streaming, state: incoming.state }
+      ));
+      setHostContext(previous => ({
+        theme: incoming.theme,
+        locale: incoming.locale,
+        density: incoming.density,
+        panel: incoming.panel === true,
+        capabilities: incoming.capabilities !== undefined
+          ? resolveWhaleCapabilities(incoming.capabilities)
+          : (previous?.capabilities ?? DEFAULT_WHALE_CAPABILITIES),
+      }));
+    },
+    {
+      onContext: (incoming: ContextMessage) => {
+        setHostContext(previous => {
+          const base: HostContext = previous ?? {
+            theme: { appearance: 'light', variables: {} },
+            locale: 'en',
+            panel: false,
+            capabilities: DEFAULT_WHALE_CAPABILITIES,
+          };
+          return {
+            theme: incoming.theme ?? base.theme,
+            locale: incoming.locale ?? base.locale,
+            density: incoming.density !== undefined ? incoming.density : base.density,
+            panel: incoming.panel !== undefined ? incoming.panel : base.panel,
+            capabilities: incoming.capabilities !== undefined ? resolveWhaleCapabilities(incoming.capabilities) : base.capabilities,
+          };
+        });
+      },
+      onStatePatch: (incoming: StatePatchMessage) => {
+        try {
+          for (const [key, value] of Object.entries(incoming.patch)) {
+            if (key.startsWith('$')) store.set(key, value);
+          }
+        } catch (error) {
+          fault(error, 'state');
+        }
+      },
+    },
+  ));
+
+  const compiled = useMemo(
+    () => (renderDoc ? compileDocument(renderDoc.program, renderDoc.language, renderDoc.streaming) : null),
+    [renderDoc?.program, renderDoc?.language, renderDoc?.streaming],
+  );
+  const sourceKey = JSON.stringify([compiled?.program, renderDoc?.streaming]);
   currentKey.current = sourceKey;
   const reportRenderDiagnostics = useCallback((owner: string, key: string, errors: Diagnostic[]) => {
     if (key !== currentKey.current) return;
@@ -80,9 +153,6 @@ function Viewer() {
     });
   }, []);
   const renderDiagnosticsOwner = useMemo(() => ({ sourceId: sourceKey, report: reportRenderDiagnostics }), [sourceKey, reportRenderDiagnostics]);
-  const fault = useCallback((error: unknown, phase: Diagnostic['phase'] = 'render') => {
-    setHostFault({ key: currentKey.current, error: { phase, code: 'runtime-error', message: error instanceof Error ? error.message : String(error) } });
-  }, []);
 
   useEffect(() => {
     const uninstall = bridge.installBrowserAdapters(error => fault(error, 'action'));
@@ -148,17 +218,18 @@ function Viewer() {
   }, [bridge]);
 
   useEffect(() => {
-    if (!message) return;
-    variables.current = applyTheme(message.theme, variables.current);
-    const appearance = message.theme.appearance === 'dark' ? 'dark' : 'light';
+    if (!hostContext) return;
+    variables.current = applyTheme(hostContext.theme, variables.current);
+    const appearance = hostContext.theme.appearance === 'dark' ? 'dark' : 'light';
     if (mapAppearance.current !== appearance) {
       mapAppearance.current = appearance;
       setGenuiMapConfig(CARTO_MAP_CONFIGS[appearance]);
     }
-    document.documentElement.lang = message.locale === 'zh' ? 'zh-CN' : 'en';
-    document.documentElement.toggleAttribute('data-density-coarse', message.density === 'coarse');
-    setGenuiLocale(message.locale);
-  }, [message?.theme, message?.locale, message?.density]);
+    document.documentElement.lang = hostContext.locale === 'zh' ? 'zh-CN' : 'en';
+    document.documentElement.toggleAttribute('data-density-coarse', hostContext.density === 'coarse');
+    document.documentElement.toggleAttribute('data-offline', hostContext.capabilities.offline);
+    setGenuiLocale(hostContext.locale);
+  }, [hostContext?.theme, hostContext?.locale, hostContext?.density, hostContext?.capabilities.offline]);
 
   const onError = useCallback((errors: OpenUIError[]) => {
     setRuntimeResult({ key: sourceKey, errors: errors.filter(error => error.severity !== 'warning').map(error => ({ phase: error.source === 'parser' ? 'parse' : 'evaluate', code: error.code, message: error.message, path: error.path })) });
@@ -166,33 +237,33 @@ function Viewer() {
   const onParseResult = useCallback((result: ParseResult | null) => { setParseResult({ key: sourceKey, result }); }, [sourceKey]);
   const parse = parseResult?.key === sourceKey ? parseResult.result : null;
   const runtimeErrors = runtimeResult?.key === sourceKey ? runtimeResult.errors : [];
-  if (message && initialState.current === null) {
-    try { initialState.current = { values: restoreDocumentState(message.state) }; }
+  if (renderDoc && initialState.current === null) {
+    try { initialState.current = { values: restoreDocumentState(renderDoc.state) }; }
     catch (error) { initialState.current = { values: {}, error: { phase: 'state', code: 'invalid-state', message: error instanceof Error ? error.message : String(error) } }; }
   }
   const stateError = initialState.current?.error;
-  const parseDiagnostics: Diagnostic[] = !message?.streaming && parse ? [
+  const parseDiagnostics: Diagnostic[] = !renderDoc?.streaming && parse ? [
     ...(parse.meta.incomplete ? [{ phase: 'parse' as const, code: 'incomplete-input', message: 'The completed program contains an incomplete statement.' }] : []),
     ...(parse.meta.unresolved.length ? [{ phase: 'parse' as const, code: 'unresolved-reference', message: `Undefined references: ${parse.meta.unresolved.join(', ')}.` }] : []),
     ...(parse.queryStatements.length || parse.mutationStatements.length ? [{ phase: 'evaluate' as const, code: 'unsupported-business-provider', message: 'This interface has no business-tool provider. Obtain data using the conversation tools first.' }] : []),
   ] : [];
   const diagnostics = [...(compiled?.diagnostics ?? []), ...runtimeErrors, ...parseDiagnostics, ...(stateError ? [stateError] : []), ...(hostFault?.key === sourceKey ? [hostFault.error] : []), ...Object.values(renderDiagnostics).filter(value => value.key === sourceKey).flatMap(value => value.errors)];
-  const complete = !!message && !message.streaming && compiled?.complete === true && !!parse && runtimeResult?.key === sourceKey
+  const complete = !!renderDoc && !renderDoc.streaming && compiled?.complete === true && !!parse && runtimeResult?.key === sourceKey
     && !parse.meta.incomplete && parse.meta.unresolved.length === 0 && parse.meta.errors.every(error => error.severity === 'warning') && diagnostics.length === 0;
   useEffect(() => {
-    if (!message) return;
-    const signature = JSON.stringify([message.program, complete, diagnostics]);
+    if (!renderDoc) return;
+    const signature = JSON.stringify([renderDoc.program, complete, diagnostics]);
     if (signature === reported.current) return;
     reported.current = signature;
-    bridge.post({ type: 'diagnostics', program: message.program, complete, diagnostics });
-  }, [message?.program, complete, JSON.stringify(diagnostics), bridge]);
+    bridge.post({ type: 'diagnostics', program: renderDoc.program, complete, diagnostics });
+  }, [renderDoc?.program, complete, JSON.stringify(diagnostics), bridge]);
   useEffect(() => {
-    if (!message || message.streaming || message.panel || !compiled?.panel || !complete) return;
+    if (!renderDoc || renderDoc.streaming || hostContext?.panel || !compiled?.panel || !complete) return;
     const signature = JSON.stringify(compiled.panel);
     if (signature === panelSource.current) return;
     panelSource.current = signature;
     bridge.post({ type: 'panel', operation: { sourceId: bridge.instanceId, order: [], append: compiled.panel.append, spec: compiled.panel.spec as unknown as Record<string, unknown> } });
-  }, [compiled, message?.streaming, message?.panel, bridge, complete]);
+  }, [compiled, renderDoc?.streaming, hostContext?.panel, bridge, complete]);
 
   const onAction = useCallback(async (event: ActionEvent) => {
     setHostFault(null);
@@ -203,14 +274,14 @@ function Viewer() {
     return { ok: true };
   }, [bridge]);
   return <main ref={root} className="whale-viewer-root">
-    {message && compiled && !stateError && <RenderDiagnosticsContext.Provider value={renderDiagnosticsOwner}>
+    {renderDoc && compiled && !stateError && <RenderDiagnosticsContext.Provider value={renderDiagnosticsOwner}>
       <RenderBoundary program={compiled.program} onError={fault}>
-        <Renderer response={compiled.program} library={library} isStreaming={message.streaming} store={store}
+        <Renderer response={compiled.program} library={library} isStreaming={renderDoc.streaming} store={store}
           initialState={initialState.current?.values ?? {}} onAction={onAction} onError={onError} onParseResult={onParseResult} />
       </RenderBoundary>
     </RenderDiagnosticsContext.Provider>}
-    {!message?.streaming && diagnostics.length > 0 && <details className="whale-viewer-diagnostics" open>
-      <summary>{message?.locale === 'zh' ? '界面诊断' : 'Interface diagnostics'}</summary>
+    {!renderDoc?.streaming && diagnostics.length > 0 && <details className="whale-viewer-diagnostics" open>
+      <summary>{hostContext?.locale === 'zh' ? '界面诊断' : 'Interface diagnostics'}</summary>
       <ul>{diagnostics.map((diagnostic, index) => <li key={`${diagnostic.code}:${index}`}>{diagnostic.path ? `${diagnostic.path}: ` : ''}{diagnostic.message}</li>)}</ul>
     </details>}
   </main>;

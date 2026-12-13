@@ -36,11 +36,6 @@ internal class AndroidAttentionNotifier(private val context: Context) : Attentio
     private fun notificationId(sessionId: String, itemId: String): Int =
         (31 * sessionId.hashCode() + itemId.hashCode()) and 0x7fffffff
 
-    private fun hasPermission(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-        return ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    }
-
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = appContext.getSystemService(NotificationManager::class.java) ?: return
@@ -56,8 +51,11 @@ internal class AndroidAttentionNotifier(private val context: Context) : Attentio
     }
 
     private fun post(sessionId: String, itemId: String, title: String, body: String) {
-        if (sessionId.isBlank() || itemId.isBlank() || !hasPermission()) return
+        if (sessionId.isBlank() || itemId.isBlank()) return
         runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) return
             ensureChannel()
             val launchIntent = Intent(appContext, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP

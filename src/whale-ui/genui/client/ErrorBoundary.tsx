@@ -4,7 +4,6 @@
  * crashed the entire conversation tree on a missing API). Every fence,
  * toolview card and panel body renders under this boundary; on error the
  * block degrades to a compact inline alert instead of unmounting the tree.
- * @module @changfenhuang/dsh-genui/client
  */
 
 import { Component, type ErrorInfo, type ReactNode } from 'react'
@@ -62,7 +61,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('[dsh-genui] render failed:', error, info.componentStack ?? '')
+    console.error('[whale-ui] render failed:', error, info.componentStack ?? '')
     this.props.onError?.(error)
   }
 

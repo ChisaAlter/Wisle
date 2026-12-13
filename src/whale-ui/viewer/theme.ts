@@ -38,6 +38,14 @@ export function applyTheme(theme: WhaleTheme, previous: string[]): string[] {
     const source = candidates.find(key => values[key]?.trim());
     if (source) values[target] = values[source];
   }
+  // Host status fills override the viewer's contrast-adjusted light palette.
+  // Keep their hue but give bars and chart markers enough contrast on white.
+  if (theme.appearance === 'light') {
+    for (const key of ['--whale-ok', '--whale-warn']) {
+      const fill = values[key]?.trim();
+      if (fill) values[key] = `color-mix(in srgb, ${fill} 75%, var(--whale-fg))`;
+    }
+  }
   for (const [key, value] of Object.entries(values)) if (key.startsWith('--') && typeof value === 'string' && value.length < 4096) {
     root.style.setProperty(key, value);
     document.body.style.setProperty(key, value);

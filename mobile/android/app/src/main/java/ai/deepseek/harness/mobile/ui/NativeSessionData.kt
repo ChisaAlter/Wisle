@@ -33,10 +33,12 @@ internal fun nativeQueuedMessages(values: JsonObject): List<NativeQueuedMessage>
             val hasAttachments = content.any { it.objectValue().string("type") != "text" }
             NativeQueuedMessage(
                 id = id,
-                text = content.mapNotNull { block ->
-                    val item = block.objectValue()
-                    if (item.string("type") == "text") item.string("text") else null
-                }.joinToString("\n"),
+                text = stripWhaleUiStateTags(
+                    content.mapNotNull { block ->
+                        val item = block.objectValue()
+                        if (item.string("type") == "text") item.string("text") else null
+                    }.joinToString("\n"),
+                ),
                 target = target,
                 editable = content.isNotEmpty() && !hasAttachments,
                 hasAttachments = hasAttachments,

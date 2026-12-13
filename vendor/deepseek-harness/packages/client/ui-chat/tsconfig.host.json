@@ -7,7 +7,7 @@
   },
   "files": [
     "src/chat-settings.ts",
-    "src/openui-guide.ts",
+    "src/whale-ui-guide.generated.ts",
     "src/whale-ui-guide.ts",
     "src/index.ts"
   ],

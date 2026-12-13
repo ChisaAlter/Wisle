@@ -135,7 +135,7 @@
   ],
   "exclude": [
     "src/index.ts",
-    "src/openui-guide.ts",
+    "src/whale-ui-guide.generated.ts",
     "src/whale-ui-guide.ts"
   ]
 }

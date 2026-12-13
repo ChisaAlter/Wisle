@@ -1,8 +1,7 @@
 /**
  * Shared fence-body JSON repair — pure string functions, no DOM, no I/O.
  * Used by BOTH the client fence renderer (tier-1/tier-2 auto-repair before
- * rendering) and the node-side validate_dsh_ui tool (which returns the
- * repaired JSON to the model instead of making it re-author the fix).
+ * rendering) and the host validator (which checks repaired JSON specs).
  *
  * Three repair layers behind two caller gates (streaming-safe vs settled-only):
  * - Tier-1 (`repairFenceJson`): heals the most common model JSON typos that
@@ -20,7 +19,6 @@
  *   appending can recover it. NOT a separate gate: it rides tier-2's shape
  *   pass, so it is SETTLED MESSAGES ONLY and adopted only when the rewritten
  *   WHOLE body parses.
- * @module @changfenhuang/dsh-genui/shared/fence-repair
  */
 
 /** A fence body counts as complete when it parses as a whole JSON value. */
@@ -42,7 +40,12 @@ export function describeJsonFailure(raw: string): string | null {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
     const pos = msg.match(/position (\d+)/i)
-    const where = pos !== null ? `（字符 ${pos[1]} 附近）` : ''
+    const lineCol = pos === null ? msg.match(/line (\d+) column (\d+)/i) : null
+    const where = pos !== null
+      ? `（字符 ${pos[1]} 附近）`
+      : lineCol !== null
+        ? `（第 ${lineCol[1]} 行第 ${lineCol[2]} 列附近）`
+        : ''
     return `${where}${msg.slice(0, 140)}`
   }
 }

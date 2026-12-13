@@ -31,7 +31,12 @@ export function fileAddressFor(sessionId: string, cwd: string | undefined, path:
   const normalized = path.replace(/\\/g, '/')
   if (!isAbsoluteWorkspacePath(normalized)) return sessionFileAddress(sessionId, normalized)
   const root = cwd === undefined ? '' : cwd.replace(/\\/g, '/').replace(/\/+$/, '')
-  if (root !== '' && normalized === root) return sessionFileAddress(sessionId, '')
-  if (root !== '' && normalized.startsWith(`${root}/`)) return sessionFileAddress(sessionId, normalized.slice(root.length + 1))
+  if (root !== '') {
+    const caseInsensitive = isWindowsStylePath(root) && isWindowsStylePath(normalized)
+    const lhs = caseInsensitive ? normalized.toLowerCase() : normalized
+    const rhs = caseInsensitive ? root.toLowerCase() : root
+    if (lhs === rhs) return sessionFileAddress(sessionId, '')
+    if (lhs.startsWith(`${rhs}/`)) return sessionFileAddress(sessionId, normalized.slice(root.length + 1))
+  }
   return sessionFileAddress(sessionId, normalized)
 }

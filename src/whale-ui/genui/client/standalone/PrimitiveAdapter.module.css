@@ -20,6 +20,7 @@
 }
 
 .actions { justify-content: flex-start; }
+.group { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 
 .button {
   display: inline-flex;
@@ -57,5 +58,6 @@
 }
 
 .code code { font: inherit; }
+.codeNoWrap { white-space: pre; overflow-wrap: normal; }
 .diff { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .path { color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 22px; font-weight: 500; overflow-wrap: anywhere; }
