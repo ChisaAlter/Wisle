@@ -502,7 +502,8 @@ internal class NativeDesktopController(
         ).objectValue()
         val err = payload.string("error")
         require(err.isBlank()) { err }
-        val slot = payload["slot"].number().toInt()
+        val slot = payload["slot"].number()?.takeIf { it in 0L..255L }?.toInt()
+            ?: error("终端订阅返回的槽位无效")
         terminalSlots[terminalId] = slot
         slotToTerminal[slot] = terminalId
         val buf = terminalBuffers.getOrPut(terminalId) { TerminalOutputBuffer() }
