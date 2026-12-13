@@ -50,8 +50,9 @@
 }
 
 * { box-sizing: border-box; }
-html { overflow: hidden; }
-body { max-height: 100vh; overflow: auto; }
+/* Let the document scroll. In an auto-sized Android WebView, 100vh can
+   resolve to zero before the host has measured the card. */
+html { overflow: auto; }
 html, body { padding: 0; margin: 0; color: var(--whale-fg); background: transparent; font-family: var(--whale-font); font-size: var(--whale-font-size, 14px); line-height: 22px; }
 .whale-viewer-root { container: whale-page / inline-size; width: 100%; min-width: 0; display: flow-root; padding: 20px; overflow-wrap: anywhere; }
 .whale-viewer-root > .whale-col { gap: 20px; }
