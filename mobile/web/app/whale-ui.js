@@ -1,4 +1,3 @@
-// app/whale-ui.js — split from app.js (#442).
 import { schemeIsDark } from '../ui/settings-hub.js?v=20261028-mobile';
 import { normalizeUiLanguage } from '../conversation/markdown.js?v=20261028-mobile';
 import {
@@ -11,6 +10,8 @@ import {
 import { copyText, setToast } from './chrome.js?v=20261117-app-split';
 import { darkQuery, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, invoke } from './events.js?v=20261117-app-split';
+// @ts-expect-error -- browser cache-busting query string
+import { tabListNode } from './nodes.js?v=20261117-app-split';
 
 const UI_FENCE_TITLE = /Title\(\s*"([^"]+)"/;
 
@@ -691,25 +692,11 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
   const controls = document.createElement('div');
   controls.className = 'whale-ui-controls';
 
-  const tabs = document.createElement('div');
-  tabs.className = 'whale-ui-tabs';
-  tabs.setAttribute('role', 'tablist');
-
-  const previewBtn = document.createElement('button');
-  previewBtn.type = 'button';
-  previewBtn.className = 'whale-ui-tab active';
-  previewBtn.setAttribute('role', 'tab');
-  previewBtn.setAttribute('aria-selected', 'true');
-  previewBtn.textContent = '预览';
-
-  const sourceBtn = document.createElement('button');
-  sourceBtn.type = 'button';
-  sourceBtn.className = 'whale-ui-tab';
-  sourceBtn.setAttribute('role', 'tab');
-  sourceBtn.setAttribute('aria-selected', 'false');
-  sourceBtn.textContent = '源码';
-
-  tabs.append(previewBtn, sourceBtn);
+  const modes = [{ id: 'preview', label: '预览' }, { id: 'source', label: '源码' }];
+  const tabs = tabListNode({
+    tabs: modes, activeId: 'preview', className: 'whale-ui-tabs', tabClassName: 'whale-ui-tab',
+    label: '交互卡片视图', onSelect: (/** @type {string} */ mode) => setMode(mode),
+  });
 
   const copyBtn = document.createElement('button');
   copyBtn.type = 'button';
@@ -752,8 +739,6 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
     sourcePre,
     sourceCode,
     previewWrap,
-    previewBtn,
-    sourceBtn,
     copyBtn,
     mode: 'preview',
     language: normalizedLang,
@@ -769,17 +754,16 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
     entry.mode = mode;
     const isSource = mode === 'source';
     cardEl.dataset.mode = mode;
-    previewBtn.classList.toggle('active', !isSource);
-    previewBtn.setAttribute('aria-selected', String(!isSource));
-    sourceBtn.classList.toggle('active', isSource);
-    sourceBtn.setAttribute('aria-selected', String(isSource));
+    modes.forEach(({ id }, index) => {
+      const button = tabs.children[index];
+      button.setAttribute('aria-selected', String(id === mode));
+      button.tabIndex = id === mode ? 0 : -1;
+    });
     previewWrap.classList.toggle('hidden', isSource);
     sourcePre.classList.toggle('hidden', !isSource);
     copyBtn.classList.toggle('hidden', !isSource);
   };
 
-  previewBtn.addEventListener('click', () => setMode('preview'));
-  sourceBtn.addEventListener('click', () => setMode('source'));
   copyBtn.addEventListener('click', () => {
     void copyText(entry.program, { done: '源码已复制' });
   });

@@ -436,6 +436,7 @@ function buildWorld() {
       '/repo/mobile': { path: '/repo/mobile', home: '/repo', crumbs: [{ name: 'repo', path: '/repo' }, { name: 'mobile', path: '/repo/mobile' }], entries: [], truncated: false },
       '/repo/new-app': { path: '/repo/new-app', home: '/repo', crumbs: [{ name: 'repo', path: '/repo' }, { name: 'new-app', path: '/repo/new-app' }], entries: [], truncated: false },
     },
+    gitListing: { entries: [] },
     git: {
       isRepo: true,
       refName: 'main',
@@ -863,12 +864,8 @@ function handleHostRpc(method, payload = {}) {
 
 function handleGitRpc(action, cwd, payload = {}) {
   const git = qa.world.git;
-  if (action === 'git-status' || action === 'git-fetch-status') {
-    return ok({ ...git, cwd });
-  }
-  if (action === 'git-branch-list') {
-    return ok({ ok: true, branches: git.branches });
-  }
+  if (action === 'git-status' || action === 'git-fetch-status') return ok({ ...git, cwd });
+  if (action === 'git-branch-list') return ok({ ok: true, branches: git.branches });
   if (action === 'git-init') {
     git.isRepo = true;
     git.refName = 'main';
@@ -901,7 +898,7 @@ function handleGitRpc(action, cwd, payload = {}) {
     return ok({ ok: true });
   }
   if (action === 'git-pull-request') return ok(git.pr);
-  if (action === 'git-status-entries') return ok({ entries: [] });
+  if (action === 'git-status-entries') return ok(qa.world.gitListing);
   if (action === 'git-diff') {
     if (payload.options?.baseRef === 'missing') return ok(null);
     return ok({

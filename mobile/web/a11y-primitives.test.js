@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fieldInput, labeledFieldNode, switchNode, tabListNode } from './app/nodes.js';
+import { fieldInput, ghostButton, labeledFieldNode, primaryButton, switchNode, tabListNode } from './app/nodes.js';
 import { renderCloudCredentialInputs, renderCloudServerSelector } from './cloud/cloud-panels.js';
 
 function createFakeDom() {
@@ -126,6 +126,18 @@ test('fieldInput and labeledFieldNode expose programmatic accessible labels', ()
     assert.ok(labeled.input.id);
     assert.equal(labeled.label.htmlFor, labeled.input.id);
     assert.deepEqual(labeled.nodes, [labeled.label, labeled.input]);
+  });
+});
+
+test('form actions preserve submit semantics and disable both controls while saving', () => {
+  withFakeDom(() => {
+    const save = primaryButton('创建定时任务', null, { type: 'submit', disabled: true });
+    const cancel = ghostButton('取消', () => {}, { disabled: true });
+    assert.equal(save.type, 'submit');
+    assert.equal(cancel.type, 'button');
+    assert.equal(save.disabled, true);
+    assert.equal(cancel.disabled, true);
+    assert.equal(primaryButton('刷新', () => {}).type, 'button');
   });
 });
 

@@ -12,8 +12,11 @@ const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 // 落地页必须把这个分流讲给用户。
 test('landing page explains the one-QR entry split (App = link device, browser = web client)', () => {
   assert.match(indexHtml, /id="entry-split-hint"/);
-  assert.match(indexHtml, /Web 端/);
-  assert.match(indexHtml, /Android App 内扫同一张码会链接设备/);
+  assert.match(indexHtml, /用相机扫码打开网页版/);
+  assert.match(indexHtml, /Android App 扫码配对电脑/);
+  const landing = indexHtml.slice(0, indexHtml.indexOf('id="screen-scan"'));
+  assert.match(landing, /与电脑配对后.*端到端加密/);
+  assert.doesNotMatch(landing, /只连接你的电脑/);
 });
 
 test('connection and sidebar use the canonical transparent avatar and desktop wordmark', () => {

@@ -1,4 +1,3 @@
-// app/navigation.js — split from app.js (#442).
 import { createNavigation, backTarget, stepBackSettingsPane } from '../ui/navigation.js?v=20261115-subagents';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { captureFocusSnapshot, restoreFocusSnapshot } from '../ui/surfaces.js?v=20261025-anchored-menus';

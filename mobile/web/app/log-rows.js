@@ -1,4 +1,3 @@
-// app/log-rows.js — split from app.js (#442).
 import { h } from '../ui/dom.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { createLightboxImageButton } from '../ui/surfaces.js?v=20261025-anchored-menus';

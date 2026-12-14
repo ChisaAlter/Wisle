@@ -1,4 +1,3 @@
-// app/markdown.js — split from app.js (#442).
 import { parseMarkdown, isUiFenceLang } from '../conversation/markdown.js?v=20261028-mobile';
 import { copyText } from './chrome.js?v=20261117-app-split';
 import { markdownUiCardNode } from './whale-ui.js?v=20261117-app-split';

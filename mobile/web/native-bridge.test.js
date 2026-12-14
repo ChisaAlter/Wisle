@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isNativeBootstrapEpoch, projectNativeApproval, projectNativeRows, projectNativeSnapshot, validateNativeAction } from './native-bridge.js';
 
-// #442: the native bootstrap/action bridge moved from app.js to app/native.js,
-// and renderComposer to app/composer.js; the assertions below pin those files.
 const splitSource = (...files) => files.map((f) => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n');
 
 test('native snapshots wait for a valid per-document bootstrap epoch', () => {

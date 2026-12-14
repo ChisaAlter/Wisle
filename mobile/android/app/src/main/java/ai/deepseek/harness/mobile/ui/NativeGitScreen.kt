@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 
 @Composable
 internal fun NativeGitScreen(
@@ -62,22 +63,22 @@ internal fun NativeGitScreen(
         if (branchData is JsonArray) branchData.map { it.objectValue() } else branchData.objectValue().objects("branches")
     }
     val fileData = vm.panelData["entries"]
-    val files = remember(fileData) {
-        if (fileData is JsonArray) fileData.map { it.objectValue() } else fileData.objectValue().objects("entries")
-    }
+    val files = remember(fileData) { nativeGitEntries(fileData) }
     val allPaths = remember(files) { files.map { it.string("path") }.filter { it.isNotBlank() } }
     val cwd = vm.currentSession()?.cwd.orEmpty()
     var branch by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd) { mutableStateOf("") }
-    var message by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd) { mutableStateOf("") }
+    var message by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd, vm.gitCommitRevision) { mutableStateOf("") }
     var remote by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd) { mutableStateOf("") }
     var repositoryName by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd) {
         mutableStateOf(cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\'))
     }
-    var featureBranch by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd) { mutableStateOf(false) }
+    var featureBranch by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd, vm.gitCommitRevision) { mutableStateOf(false) }
     var selectedFiles by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd) { mutableStateOf(allPaths) }
-    var knownPaths by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd) { mutableStateOf(allPaths) }
     var seededFiles by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd) { mutableStateOf(allPaths.isNotEmpty()) }
-    var defaultConfirmation by rememberSaveable(vm.chat.epoch, vm.chat.sessionId, cwd) { mutableStateOf<List<String>?>(null) }
+    // A refreshed snapshot, changed selection or new session invalidates the confirmation.
+    var confirmation by remember(vm.chat.epoch, vm.chat.sessionId, cwd, fileData, status, selectedFiles, message, featureBranch) {
+        mutableStateOf<List<String>?>(null)
+    }
 
     LaunchedEffect(allPaths) {
         selectedFiles = when {
@@ -86,25 +87,20 @@ internal fun NativeGitScreen(
                 seededFiles = true
                 allPaths
             }
-            else -> {
-                val kept = selectedFiles.filter { it in allPaths }
-                val added = allPaths.filter { it !in knownPaths }
-                (kept + added).distinct()
-            }
+            else -> selectedFiles.filter { it in allPaths }
         }
-        knownPaths = allPaths
     }
 
-    val available = !vm.panelBusy && !vm.chat.offline
+    val available = !vm.panelBusy && !vm.chat.offline && !vm.chat.loading
     val diverged = (status["aheadCount"].number() ?: 0) > 0 && (status["behindCount"].number() ?: 0) > 0
     val payload = obj("message" to message, "filePaths" to selectedFiles.toList(), "options" to obj("featureBranch" to featureBranch))
     fun execute(steps: List<String>) {
-        if ("git-commit" in steps && files.isNotEmpty() && selectedFiles.isEmpty()) {
+        if ("git-commit" in steps && selectedFiles.isEmpty()) {
             vm.report("请至少选择一个要提交的文件")
             return
         }
-        if (status["isDefaultRef"].flag() && steps.any { it in setOf("git-commit", "git-push", "git-create-change-request") } && !featureBranch) {
-            defaultConfirmation = steps
+        if (needsGitConfirmation(status, steps)) {
+            confirmation = steps
         } else {
             vm.gitAction(steps, payload)
         }
@@ -114,14 +110,18 @@ internal fun NativeGitScreen(
         branches.filter { branch.isBlank() || it.string("name").contains(branch, ignoreCase = true) }
     }
     val quick = remember(status) { nativeGitQuick(status) }
-    val canCommit = available && (files.isEmpty() || selectedFiles.isNotEmpty())
+    val repo = status["isRepo"].flag()
+    // A legacy desktop may know origin but not report other remotes.
+    val supportsRemote = (status["supportsRemoteActions"] as? JsonPrimitive)?.booleanOrNull != false
+    val canSync = repo && supportsRemote && (status["hasRemote"] as? JsonPrimitive)?.booleanOrNull != false
+    val canCommit = available && !vm.gitNeedsRefresh && selectedFiles.isNotEmpty() && selectedFiles.all { it in allPaths }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (vm.gitRemaining.isNotEmpty() && !vm.panelBusy) {
+        if (vm.gitRemaining.isNotEmpty() && "git-commit" !in vm.gitRemaining && !vm.panelBusy) {
             item(key = "retry_banner") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -138,7 +138,7 @@ internal fun NativeGitScreen(
         item(key = "branch_summary") {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "当前分支：${status.string("refName").ifBlank { "尚未初始化" }}",
+                    if (!repo) "当前目录还没有 Git 仓库" else "当前分支：${status.string("refName").ifBlank { "未检出分支" }}",
                     Modifier.weight(1f),
                     color = colors.labelPrimary,
                     fontSize = 15.sp,
@@ -158,9 +158,13 @@ internal fun NativeGitScreen(
 
         item(key = "quick_action") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                GitActionButton(
-                    localizedGitQuickLabel(quick.label),
-                    available && quick.hint.isBlank() && ("git-commit" !in quick.steps || files.isEmpty() || selectedFiles.isNotEmpty()),
+                if (quick.hint.isBlank()) GitActionButton(
+                    when {
+                        "git-commit" !in quick.steps -> localizedGitQuickLabel(quick.label)
+                        "git-push" in quick.steps -> "核对提交并推送（${selectedFiles.size} 项）"
+                        else -> "核对提交范围（${selectedFiles.size} 项）"
+                    },
+                    available && ("git-commit" !in quick.steps || canCommit),
                 ) {
                     when (quick.target) {
                         "pr" -> vm.viewPullRequest()
@@ -171,12 +175,17 @@ internal fun NativeGitScreen(
                 if (quick.hint.isNotBlank()) {
                     Text(quick.hint, color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
                 }
-                GitActionButton("刷新远端状态 (Fetch)", available) { vm.gitAction(listOf("git-fetch-status")) }
-                if (!status["isRepo"].flag() && status.string("refName").isBlank()) {
-                    GitActionButton("初始化 Git", available) { vm.gitAction(listOf("git-init")) }
+                if (canSync) {
+                    GitActionButton("刷新远端状态 (Fetch)", available) { vm.gitAction(listOf("git-fetch-status")) }
+                } else if (repo && !supportsRemote) {
+                    Text("提交保存在云端工作区。此节点不支持推送或拉取。", color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 20.sp)
+                } else if (repo) {
+                    Text("尚未设置远程仓库，提交只保存在当前仓库。", color = colors.labelSecondary, fontSize = 13.sp)
                 }
             }
         }
+
+        if (!repo) return@LazyColumn
 
         item(key = "branch_search") {
             NativeField(branch, { branch = it }, "搜索分支 / 新分支名称", enabled = !vm.panelBusy)
@@ -198,9 +207,9 @@ internal fun NativeGitScreen(
             }
         }
 
-        item(key = "commit_message") {
+        if (files.isNotEmpty()) item(key = "commit_message") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                NativeField(message, { message = it }, "提交说明（可留空由桌面生成）", enabled = !vm.panelBusy, minLines = 2)
+                NativeField(message, { message = it }, "提交说明（留空自动生成）", enabled = !vm.panelBusy, minLines = 2)
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -241,7 +250,7 @@ internal fun NativeGitScreen(
                         Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button) {
+                            .clickable(enabled = available, role = Role.Button) {
                                 selectedFiles = if (selectedFiles.size == allPaths.size) emptyList() else allPaths
                             }
                             .padding(horizontal = 10.dp),
@@ -249,7 +258,7 @@ internal fun NativeGitScreen(
                     ) {
                         Text(
                             if (selectedFiles.size == allPaths.size) "取消全选" else "全选",
-                            color = colors.buttonInfoFill,
+                            color = colors.labelPrimary,
                             fontSize = 12.sp,
                         )
                     }
@@ -257,7 +266,7 @@ internal fun NativeGitScreen(
                         Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(role = Role.Button) {
+                            .clickable(enabled = available, role = Role.Button) {
                                 selectedFiles = allPaths.filter { it !in selectedFiles }
                             }
                             .padding(horizontal = 10.dp),
@@ -287,6 +296,7 @@ internal fun NativeGitScreen(
                 ) {
                     WisleCheckbox(
                         checked = checked,
+                        enabled = available,
                         onCheckedChange = { next ->
                             selectedFiles = if (next) (selectedFiles + path).distinct() else selectedFiles - path
                         },
@@ -299,7 +309,7 @@ internal fun NativeGitScreen(
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !vm.chat.offline, role = Role.Button) { onOpenFileDiff(path) }
+                            .clickable(enabled = available, role = Role.Button) { onOpenFileDiff(path) }
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -321,7 +331,7 @@ internal fun NativeGitScreen(
                             Text(
                                 badgeLabel,
                                 Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                color = badgeColor,
+                                color = colors.labelPrimary,
                                 fontSize = 11.sp,
                                 lineHeight = 15.sp,
                                 maxLines = 1,
@@ -333,14 +343,14 @@ internal fun NativeGitScreen(
                         Modifier
                             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !vm.chat.offline, role = Role.Button) { onOpenFileDiff(path) }
+                            .clickable(enabled = available, role = Role.Button) { onOpenFileDiff(path) }
                             .semantics { contentDescription = "查看 $path 的 Diff" }
                             .padding(horizontal = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            "Diff",
-                            color = colors.buttonInfoFill,
+                            "差异",
+                            color = colors.labelPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                         )
@@ -351,23 +361,28 @@ internal fun NativeGitScreen(
 
         item(key = "git_actions") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                GitActionButton("仅提交 (Commit)", canCommit) { execute(listOf("git-commit")) }
-                GitActionButton("提交并推送", canCommit) { execute(listOf("git-commit", "git-push")) }
-                GitActionButton("提交、推送并创建 PR", canCommit) { execute(listOf("git-commit", "git-push", "git-create-change-request")) }
-                GitActionButton("推送 (Push)", available) { execute(listOf("git-push")) }
-                GitActionButton("推送并创建 PR", available) { execute(listOf("git-push", "git-create-change-request")) }
-                if (diverged) {
-                    Text("分支已分叉，请在电脑端合并或变基后同步。", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+                if (files.isNotEmpty()) {
+                    GitActionButton(if (canSync) "仅提交 (Commit)" else "提交 (Commit)", canCommit) { execute(listOf("git-commit")) }
                 }
-                GitActionButton("拉取 (Pull)", available && !diverged) { vm.gitAction(listOf("git-pull")) }
-                GitActionButton("查看 PR", available) { vm.viewPullRequest() }
-                NativeField(remote, { remote = it }, "发布到已有仓库 URL（留空创建私有仓库）", enabled = !vm.panelBusy)
-                NativeField(repositoryName, { repositoryName = it }, "新仓库名称", enabled = !vm.panelBusy)
-                GitActionButton(
-                    "发布仓库 (Publish)",
-                    available && !status["hasPrimaryRemote"].flag() && (remote.isNotBlank() || repositoryName.isNotBlank()),
-                ) {
-                    vm.gitAction(listOf("git-publish"), obj("remoteUrl" to remote, "name" to repositoryName, "visibility" to "private"))
+                if (canSync) {
+                    if (files.isNotEmpty()) {
+                        GitActionButton("提交并推送", canCommit) { execute(listOf("git-commit", "git-push")) }
+                        GitActionButton("提交、推送并创建 PR", canCommit) { execute(listOf("git-commit", "git-push", "git-create-change-request")) }
+                    }
+                    GitActionButton("推送 (Push)", available) { execute(listOf("git-push")) }
+                    GitActionButton("推送并创建 PR", available) { execute(listOf("git-push", "git-create-change-request")) }
+                    if (diverged) {
+                        Text("分支已分叉，请在电脑端合并或变基后同步。", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+                    }
+                    GitActionButton("拉取 (Pull)", available && !diverged) { vm.gitAction(listOf("git-pull")) }
+                    GitActionButton("查看 PR", available) { vm.viewPullRequest() }
+                }
+                if (supportsRemote && !status["hasPrimaryRemote"].flag()) {
+                    NativeField(remote, { remote = it }, "发布到已有仓库 URL（留空创建私有仓库）", enabled = !vm.panelBusy)
+                    NativeField(repositoryName, { repositoryName = it }, "新仓库名称", enabled = !vm.panelBusy)
+                    GitActionButton("发布仓库 (Publish)", available && (remote.isNotBlank() || repositoryName.isNotBlank())) {
+                        vm.gitAction(listOf("git-publish"), obj("remoteUrl" to remote, "name" to repositoryName, "visibility" to "private"))
+                    }
                 }
                 Spacer(Modifier.height(24.dp))
             }
@@ -414,27 +429,57 @@ internal fun NativeGitScreen(
         }
     }
 
-    defaultConfirmation?.let { steps ->
-        val offlineError = if (vm.chat.offline) vm.chat.error.ifBlank { vm.chat.connLabel }.ifBlank { "连接已断开，请恢复后操作" } else ""
+    confirmation?.let { steps ->
+        val commit = "git-commit" in steps
+        val push = "git-push" in steps
+        val defaultTarget = status["isDefaultRef"].flag() && !(commit && featureBranch)
+        val label = when {
+            commit && push -> "提交并推送"
+            commit -> "确认提交"
+            push -> "确认推送"
+            else -> "继续"
+        }
+        val enabled = if (commit) canCommit else available
+        val offlineError = if (vm.chat.offline) vm.chat.error.ifBlank { "连接已断开，请恢复后操作" } else ""
         NativeDialog(
-            "在默认分支继续？",
-            onDismiss = { defaultConfirmation = null },
+            if (commit) "确认提交 ${selectedFiles.size} 个文件" else "在默认分支继续？",
+            onDismiss = { confirmation = null },
             feedback = offlineError.ifBlank { vm.panelError },
-            feedbackHint = "当前分支是默认分支。可返回创建工作分支，或确认继续此操作。",
             actions = {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { defaultConfirmation = null }) { Text("返回") }
+                    TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { confirmation = null }) { Text("返回") }
                     TextButton(
                         modifier = Modifier.heightIn(min = 48.dp),
-                        enabled = available,
-                        onClick = { defaultConfirmation = null; vm.gitAction(steps, payload) },
-                    ) { Text("继续") }
+                        enabled = enabled,
+                        onClick = { confirmation = null; vm.gitAction(steps, payload) },
+                    ) { Text(label) }
                 }
             },
         ) {
-            if (branch.isNotBlank()) {
-                NativeChoiceRow("创建工作分支并继续", enabled = available, onClick = {
-                    defaultConfirmation = null
+            val current = status.string("refName").ifBlank { "当前分支" }
+            val target = when {
+                commit && featureBranch -> "从 $current 新建工作分支"
+                defaultTarget -> "默认分支：$current"
+                else -> "分支：$current"
+            }
+            Text(target, color = colors.labelPrimary, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+            if (commit) {
+                Text(
+                    if (message.isBlank()) "提交说明将自动生成。" else message,
+                    color = colors.labelSecondary, fontSize = 14.sp, lineHeight = 21.sp,
+                )
+                val effect = if (push) "提交后会推送到远端。" else "本次不会推送。"
+                Text("按工作区的完整文件提交，包含未暂存的改动。$effect", color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 20.sp)
+                SelectionContainer {
+                    Text(selectedFiles.joinToString("\n"), color = colors.labelPrimary, fontSize = 14.sp, lineHeight = 22.sp)
+                }
+            }
+            if ("git-create-change-request" in steps) {
+                Text("创建 PR 前还会请你确认标题和正文。", color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 20.sp)
+            }
+            if (defaultTarget && branch.isNotBlank()) {
+                NativeChoiceRow("新建分支 ${branch.trim()} 并继续", enabled = enabled, onClick = {
+                    confirmation = null
                     vm.gitAction(listOf("git-create-branch") + steps, JsonObject(payload + ("name" to JsonPrimitive(branch.trim()))))
                 })
             }

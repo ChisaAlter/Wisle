@@ -179,17 +179,11 @@ function pendingFromHistoryEvents(events, sessionId = '') {
 function mergeApprovalPending(existing, fromHistory, sessionId = '') {
   const live = (existing || []).filter((item) => item && item.rpcId);
   const asked = Array.isArray(fromHistory) ? fromHistory : [];
-  if (!sessionId) {
-    if (!asked.length) return live;
-    const byId = new Map(live.map((item) => [item.approvalId, item]));
-    return asked.map((item) => byId.get(item.approvalId) || item);
-  }
-  const otherSessions = live.filter((/** @type {any} */ item) => item.sessionId && item.sessionId !== sessionId);
-  const activeLive = live.filter((/** @type {any} */ item) => !item.sessionId || item.sessionId === sessionId);
-  if (!asked.length) return [...otherSessions, ...activeLive];
-  const byId = new Map(activeLive.map((/** @type {any} */ item) => [item.approvalId, item]));
-  const mergedActive = asked.map((/** @type {any} */ item) => byId.get(item.approvalId) || item);
-  return [...otherSessions, ...mergedActive];
+  // A page may contain only some approvals; cloud control-plane requests
+  // need not be present in DSH history at all. Preserve every live address.
+  const missing = asked.filter((/** @type {any} */ item) => !live.some((/** @type {any} */ active) =>
+    active.approvalId === item.approvalId && (!active.sessionId || active.sessionId === (item.sessionId || sessionId))));
+  return [...live, ...missing];
 }
 
 export {

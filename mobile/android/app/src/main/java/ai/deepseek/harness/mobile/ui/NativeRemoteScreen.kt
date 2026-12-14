@@ -79,7 +79,8 @@ internal fun NativeRemoteScreen(
     val selectedWorkspace = vm.workspaces.find { it.id == selectedWorkspaceId }
     val chatUiState = rememberSaveableStateHolder()
     val trackedStateKeys = remember { mutableListOf<String>() }
-    val taskPage = vm.panel in setOf("browse", "sessions", "git")
+    val taskPage = vm.panel in setOf("browse", "sessions")
+    val reviewingGit = vm.panel == "git" || (vm.panel == "desktop" && vm.desktopReturnPanel == "git")
     val isCloud = vm.activeTargetKind == ActiveTargetKind.CLOUD
     val targetNoun = if (isCloud) "云端空间" else "电脑"
     val serverScope = vm.selectedServer.ifBlank { "default" }
@@ -161,6 +162,13 @@ internal fun NativeRemoteScreen(
     CompositionLocalProvider(LocalWhaleUiHostBinding provides hostBinding) {
         when {
             vm.panel == "settings" -> NativeSettingsScreen(vm, onClose = { vm.panel = "" })
+            reviewingGit -> {
+                // A file preview is part of the same review. Keep the draft, exact selection and scroll position.
+                val gitState = rememberSaveableStateHolder()
+                if (vm.panel == "git") gitState.SaveableStateProvider(scopeKey) {
+                    NativeTaskPage(vm, isCloud = isCloud, onSessionMenu = {})
+                } else NativeDesktopScreen(vm)
+            }
             vm.panel == "desktop" -> NativeDesktopScreen(vm)
             taskPage -> NativeTaskPage(vm, isCloud = isCloud, onSessionMenu = { selectedSessionId = it.id; name = it.title })
             else -> {
@@ -221,39 +229,17 @@ internal fun NativeRemoteScreen(
 
     when (vm.panel) {
         "approvals" -> {
-            val pendingApprovals = remember(vm.chat.pendingApprovals, vm.chat.approval) {
-                val list = mutableListOf<NativeApproval>()
-                val seen = mutableSetOf<String>()
-                vm.chat.pendingApprovals.forEach { item ->
-                    if (seen.add("${item.sessionId}:${item.id}")) list.add(item)
-                }
-                vm.chat.approval?.let { active ->
-                    if (seen.add("${active.sessionId}:${active.id}")) list.add(active)
-                }
-                list
-            }
-            val pendingQuestions = remember(vm.chat.pendingQuestions, vm.chat.question) {
-                val list = mutableListOf<NativeUserQuestion>()
-                val seen = mutableSetOf<String>()
-                vm.chat.pendingQuestions.forEach { item ->
-                    if (seen.add("${item.sessionId}:${item.requestId}")) list.add(item)
-                }
-                vm.chat.question?.let { active ->
-                    if (seen.add("${active.sessionId}:${active.requestId}")) list.add(active)
-                }
-                list
-            }
-            val totalPending = pendingApprovals.size + pendingQuestions.size
+            val inbox = rememberPendingInbox(vm.chat)
             fun sessionLabel(sessionId: String): String =
                 (vm.allSessions + vm.chat.sessions).find { it.id == sessionId }?.title?.takeIf { it.isNotBlank() }
                     ?: if (vm.chat.sessionId == sessionId && vm.chat.title.isNotBlank()) vm.chat.title else sessionId.ifBlank { "未命名会话" }
 
             NativeDialog(
-                title = if (totalPending > 0) "待处理审批 ($totalPending)" else "待处理审批",
+                title = if (inbox.count > 0) "${inbox.title} (${inbox.count})" else inbox.title,
                 onDismiss = { vm.panel = "" },
                 feedback = connectionFeedback,
             ) {
-                if (totalPending == 0) {
+                if (inbox.count == 0) {
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -263,7 +249,7 @@ internal fun NativeRemoteScreen(
                     ) {
                         NativeIcon(NativeGlyph.Shield, tint = colors.labelTertiary, size = 24.dp)
                         Text(
-                            "暂无待处理审批",
+                            "暂无待处理请求",
                             color = colors.labelSecondary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -271,7 +257,7 @@ internal fun NativeRemoteScreen(
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        pendingApprovals.forEach { item ->
+                        inbox.approvals.forEach { item ->
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = colors.bgLayer1,
@@ -340,8 +326,6 @@ internal fun NativeRemoteScreen(
                                                     fontSize = 12.sp,
                                                     lineHeight = 18.sp,
                                                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                                    maxLines = 4,
-                                                    overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                         }
@@ -353,7 +337,10 @@ internal fun NativeRemoteScreen(
                                             fontSize = 12.sp,
                                         )
                                     }
-                                    val actions = item.actions.ifEmpty {
+                                    if (vm.cloudViewer) {
+                                        Text("只有查看权限，不能审批。", color = colors.labelSecondary, fontSize = 13.sp)
+                                    }
+                                    val actions = if (vm.cloudViewer) emptyList() else item.actions.ifEmpty {
                                         listOf(
                                             NativeApprovalAction("rejected", "拒绝"),
                                             NativeApprovalAction("allowed-once", "允许一次"),
@@ -365,7 +352,7 @@ internal fun NativeRemoteScreen(
                                     ) {
                                         actions.forEach { act ->
                                             val primary = act.id != "rejected"
-                                            val enabled = !vm.chat.offline && !vm.chat.busy && item.rpcId.isNotBlank()
+                                            val enabled = !vm.chat.offline && !vm.chat.busy && !vm.chat.loading && item.rpcId.isNotBlank()
                                             if (primary) {
                                                 Surface(
                                                     shape = RoundedCornerShape(10.dp),
@@ -429,7 +416,7 @@ internal fun NativeRemoteScreen(
                                 }
                             }
                         }
-                        pendingQuestions.forEach { q ->
+                        inbox.questions.forEach { q ->
                             val firstPrompt = q.questions.firstOrNull()
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -461,7 +448,7 @@ internal fun NativeRemoteScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            "去回答",
+                                            if (vm.cloudViewer) "查看会话" else "去回答",
                                             color = colors.accent,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Medium,
@@ -469,7 +456,7 @@ internal fun NativeRemoteScreen(
                                                 .clip(RoundedCornerShape(8.dp))
                                                 .clickable(role = Role.Button) {
                                                     vm.panel = ""
-                                                    if (q.sessionId.isNotBlank()) vm.openSession(q.sessionId)
+                                                    if (q.sessionId.isNotBlank() && q.sessionId != vm.chat.sessionId) vm.openSession(q.sessionId)
                                                 }
                                                 .padding(horizontal = 6.dp, vertical = 4.dp),
                                         )
@@ -611,15 +598,17 @@ internal fun NativeRemoteScreen(
             }
             NativeSectionHeader("当前会话")
             NativeGroupCard {
-                NativeChoiceRow(
-                    "新会话",
-                    glyph = NativeGlyph.NewChat,
-                    iconBadge = true,
-                    enabled = !vm.chat.offline,
-                    showChevron = true,
-                    onClick = { vm.openNewSessionPanel() },
-                )
-                NativeGroupDivider(startIndent = 52.dp)
+                if (!vm.cloudViewer) {
+                    NativeChoiceRow(
+                        "新会话",
+                        glyph = NativeGlyph.NewChat,
+                        iconBadge = true,
+                        enabled = !vm.chat.offline,
+                        showChevron = true,
+                        onClick = { vm.openNewSessionPanel() },
+                    )
+                    NativeGroupDivider(startIndent = 52.dp)
+                }
                 NativeChoiceRow(
                     "会话管理与内容搜索",
                     glyph = NativeGlyph.Search,
@@ -652,15 +641,17 @@ internal fun NativeRemoteScreen(
             }
             NativeSectionHeader("代码与工作区")
             NativeGroupCard {
-                NativeChoiceRow(
-                    if (vm.panelBusy) "正在读取 Git…" else "Git · 分支 / Commit / Push / PR",
-                    glyph = NativeGlyph.GitBranch,
-                    iconBadge = true,
-                    enabled = remoteAvailable && hasRepoCwd,
-                    showChevron = true,
-                    onClick = { vm.openGit() },
-                )
-                NativeGroupDivider(startIndent = 52.dp)
+                if (!vm.cloudViewer) {
+                    NativeChoiceRow(
+                        if (vm.panelBusy) "正在读取 Git…" else if (isCloud) "Git · 分支与提交" else "Git · 分支 / Commit / Push / PR",
+                        glyph = NativeGlyph.GitBranch,
+                        iconBadge = true,
+                        enabled = remoteAvailable && hasRepoCwd,
+                        showChevron = true,
+                        onClick = { vm.openGit() },
+                    )
+                    NativeGroupDivider(startIndent = 52.dp)
+                }
                 NativeChoiceRow(
                     "浏览与搜索文件",
                     glyph = NativeGlyph.File,
@@ -671,7 +662,7 @@ internal fun NativeRemoteScreen(
                 )
                 NativeGroupDivider(startIndent = 52.dp)
                 NativeChoiceRow(
-                    "更改 / Diff 分块暂存",
+                    if (vm.cloudViewer) "查看更改 / Diff" else "更改 / Diff 分块暂存",
                     glyph = NativeGlyph.Diff,
                     iconBadge = true,
                     enabled = remoteAvailable && hasRepoCwd,
@@ -679,23 +670,33 @@ internal fun NativeRemoteScreen(
                     onClick = { vm.openDesktop("diff") },
                 )
                 NativeGroupDivider(startIndent = 52.dp)
-                NativeChoiceRow(
-                    "终端 · 交互式命令行",
-                    glyph = NativeGlyph.Terminal,
-                    iconBadge = true,
-                    enabled = remoteAvailable && hasRepoCwd,
-                    showChevron = true,
-                    onClick = { vm.openDesktop("terminal") },
-                )
-                NativeGroupDivider(startIndent = 52.dp)
-                NativeChoiceRow(
-                    "自动化 · 定时任务与自主循环",
-                    glyph = NativeGlyph.Spark,
-                    iconBadge = true,
-                    enabled = remoteAvailable,
-                    showChevron = true,
-                    onClick = { vm.openDesktop("automation") },
-                )
+                if (isCloud) {
+                    NativeChoiceRow(
+                        "连接电脑以使用终端和自动化",
+                        glyph = NativeGlyph.Monitor,
+                        iconBadge = true,
+                        showChevron = true,
+                        onClick = { vm.settingsSection = "devices"; vm.panel = "settings" },
+                    )
+                } else {
+                    NativeChoiceRow(
+                        "终端 · 交互式命令行",
+                        glyph = NativeGlyph.Terminal,
+                        iconBadge = true,
+                        enabled = remoteAvailable && hasRepoCwd,
+                        showChevron = true,
+                        onClick = { vm.openDesktop("terminal") },
+                    )
+                    NativeGroupDivider(startIndent = 52.dp)
+                    NativeChoiceRow(
+                        "自动化 · 定时任务与自主循环",
+                        glyph = NativeGlyph.Spark,
+                        iconBadge = true,
+                        enabled = remoteAvailable,
+                        showChevron = true,
+                        onClick = { vm.openDesktop("automation") },
+                    )
+                }
                 NativeGroupDivider(startIndent = 52.dp)
                 NativeChoiceRow(
                     if (vm.chat.offline) "重新连接${targetNoun}" else "重新同步目录与会话",
@@ -919,6 +920,7 @@ private fun NativeTaskPage(vm: DshViewModel, isCloud: Boolean, onSessionMenu: (N
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (vm.panelBusy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.labelSecondary)
+                else if (vm.panel == "git") TextButton(onClick = vm::openGit, enabled = remoteAvailable) { Text("刷新变更") }
             }
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.borderHair))
         if (vm.chat.offline) {
@@ -928,6 +930,11 @@ private fun NativeTaskPage(vm: DshViewModel, isCloud: Boolean, onSessionMenu: (N
                 color = colors.labelSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
+            )
+        } else if (vm.panel == "git" && !vm.gitReview && !vm.panelBusy && (vm.panelError.isNotBlank() || vm.gitNeedsRefresh)) {
+            Text(
+                vm.panelError.ifBlank { "请刷新变更后重新确认提交内容。" }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                color = colors.error, fontSize = 13.sp, lineHeight = 19.sp,
             )
         } else if (vm.chat.loading) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -939,7 +946,7 @@ private fun NativeTaskPage(vm: DshViewModel, isCloud: Boolean, onSessionMenu: (N
             if (vm.panel == "git") {
                 NativeGitScreen(
                     vm = vm,
-                    onOpenFileDiff = { path -> vm.openDesktop("diff", path) },
+                    onOpenFileDiff = { path -> vm.openDesktop("diff", path, returnTo = "git") },
                 )
             } else {
                 LazyColumn(
@@ -990,7 +997,7 @@ private fun NativeTaskPage(vm: DshViewModel, isCloud: Boolean, onSessionMenu: (N
                                             onClick = { vm.panel = ""; vm.openSession(row.id) },
                                         )
                                     }
-                                    NativeIconButton(NativeGlyph.More, "管理会话${row.title}", { onSessionMenu(row) })
+                                    if (!vm.cloudViewer) NativeIconButton(NativeGlyph.More, "管理会话${row.title}", { onSessionMenu(row) })
                                 }
                             }
                         }

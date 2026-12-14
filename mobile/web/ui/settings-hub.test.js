@@ -10,17 +10,21 @@ import {
 } from './settings-hub.js';
 import { parseVcsStatus } from '../git/vcs-parse.js';
 
-// 对应 DshViewModel.channelLabel()。
-test('channelLabel tells relay apart from LAN', () => {
-  assert.equal(channelLabel('https://relay.example'), 'HTTPS 中继');
-  assert.equal(channelLabel('HTTPS://RELAY.EXAMPLE'), 'HTTPS 中继');
+test('channelLabel never invents a relay or the default port when transport is unknown', () => {
+  assert.equal(channelLabel('https://relay.example'), 'HTTPS');
+  assert.equal(channelLabel('HTTPS://RELAY.EXAMPLE'), 'HTTPS');
   assert.equal(channelLabel('http://192.168.1.23:3180'), '局域网 :3180');
-  assert.equal(channelLabel(''), '局域网 :3180');
+  assert.equal(channelLabel('http://127.0.0.1:7654'), '局域网 :7654');
+  assert.equal(channelLabel('http://192.168.1.23'), '局域网');
+  assert.equal(channelLabel(''), '连接方式未知');
 });
 
-// 对应 DshViewModel.gitStatusLine()。
-test('gitStatusLine mirrors the Android status line', () => {
-  assert.equal(gitStatusLine(parseVcsStatus(null)), '— · 已与上游同步');
+test('gitStatusLine only reports sync when the current branch has an upstream', () => {
+  assert.equal(gitStatusLine(parseVcsStatus(null)), '— · 无仓库状态');
+  assert.equal(gitStatusLine(parseVcsStatus({ isRepo: true, refName: 'local', hasRemote: false })), 'local · 未设置远程仓库');
+  assert.equal(gitStatusLine(parseVcsStatus({ isRepo: true, refName: 'legacy' })), 'legacy · 未设置上游分支');
+  assert.equal(gitStatusLine(parseVcsStatus({ isRepo: true, refName: 'feat', hasPrimaryRemote: true })), 'feat · 未设置上游分支');
+  assert.equal(gitStatusLine(parseVcsStatus({ isRepo: true, refName: 'topic', hasRemote: true, hasPrimaryRemote: false })), 'topic · 未设置上游分支');
   assert.equal(
     gitStatusLine(parseVcsStatus({ isRepo: true, refName: 'main', hasWorkingTreeChanges: true, aheadCount: 2 })),
     'main · 有未提交改动 · 领先 2',
@@ -30,7 +34,7 @@ test('gitStatusLine mirrors the Android status line', () => {
     'feat · 落后 1 · PR #7',
   );
   assert.equal(
-    gitStatusLine(parseVcsStatus({ isRepo: true, refName: 'feat', pr: { state: 'closed', number: 7 } })),
+    gitStatusLine(parseVcsStatus({ isRepo: true, refName: 'feat', hasUpstream: true, pr: { state: 'closed', number: 7 } })),
     'feat · 已与上游同步',
   );
 });
@@ -104,8 +108,11 @@ test('settingsGroups surfaces 云端空间 and 账号与账单 directly in cloud
   });
   assert.deepEqual(
     groups[0].rows.map((row) => row.pane),
-    ['连接详情', '云端空间', '账号与账单', '断开这台设备'],
+    ['连接详情', '云端空间', '账号与账单', '断开云端连接'],
   );
+  assert.equal(groups[0].rows[3].desc, '保留登录状态');
+  assert.equal(groups[4].label, '云端空间');
+  assert.match(groups[4].rows[0].desc, /连接电脑后/);
   assert.equal(groups[0].rows[1].desc, '当前：Tokyo-Space-01 · 切换空间与算力规格');
   assert.equal(groups[0].rows[2].desc, '余额 ¥48.20 · 配额与兑换码');
 });

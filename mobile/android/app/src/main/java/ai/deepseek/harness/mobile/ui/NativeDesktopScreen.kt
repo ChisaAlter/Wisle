@@ -26,7 +26,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -48,9 +50,17 @@ internal fun NativeDesktopScreen(vm: DshViewModel) {
     val imeInsets = WindowInsets.ime
     val ime by remember(imeInsets, density) { derivedStateOf { imeInsets.getBottom(density) > 0 } }
     val available = !state.busy && !vm.chat.offline && !vm.chat.loading
+    val fromGit = vm.desktopReturnPanel == "git" && state.section == "diff"
+    val status = state.notice.takeIf { state.inlineFeedback && state.error.isBlank() }.orEmpty()
+    LaunchedEffect(state.section, status) {
+        if (status.isNotBlank()) {
+            delay(3_000)
+            controller.clearFeedback()
+        }
+    }
     val title = when (state.section) {
         "files" -> "文件"
-        "diff" -> "更改"
+        "diff" -> if (vm.desktopReturnPanel == "git") "提交预览" else "更改"
         "terminal" -> "终端"
         "automation" -> "自动化"
         "mcp" -> "MCP 服务器"
@@ -63,33 +73,55 @@ internal fun NativeDesktopScreen(vm: DshViewModel) {
     fun back() {
         if (ime) {
             keyboard?.hide()
-        } else if (state.detail.isNotEmpty()) {
+        } else if (!fromGit && controller.state.detail.isNotEmpty()) {
             controller.dismissDetail()
+        } else if (controller.state.section == "files" && controller.state.path.isNotBlank()) {
+            controller.listFiles(nativeParentPath(controller.state.path))
         } else {
             val ret = vm.desktopReturnPanel
+            controller.leaveTerminalPanel()
             vm.desktopReturnPanel = ""
             vm.panel = ret
         }
     }
-    BackHandler(onBack = ::back)
+    BackHandler { back() }
     Box(Modifier.fillMaxSize().background(colors.bgBase)) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))) {
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                NativeIconButton(NativeGlyph.Back, if (state.detail.isNotEmpty()) "返回列表" else "返回", ::back)
-                Text(title, Modifier.weight(1f), fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = colors.labelPrimary)
+                NativeIconButton(NativeGlyph.Back, when {
+                    fromGit -> "返回 Git"
+                    state.detail.isNotEmpty() -> "返回列表"
+                    state.section == "files" && state.path.isNotBlank() -> "上一级"
+                    else -> "返回"
+                }, { back() })
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = colors.labelPrimary)
+                    if (status.isNotBlank()) {
+                        Text(status, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            fontSize = 12.sp, lineHeight = 17.sp, color = colors.labelSecondary, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 if (state.busy) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }
                 else TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = controller::refresh, enabled = available) { Text("刷新") }
             }
             HorizontalDivider(color = colors.borderHair)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Column(Modifier.fillMaxSize()) {
-                    if (vm.chat.offline || vm.chat.loading) DesktopNote(if (vm.chat.offline) "连接已断开，内容已保留；恢复连接后可继续。" else "正在同步电脑，请稍候…")
+                    if (vm.chat.offline || vm.chat.loading) {
+                        Text(
+                            if (vm.chat.offline) "连接已断开，内容已保留。重连后可继续。" else "正在同步电脑…",
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 19.sp,
+                        )
+                    }
+                    if (state.inlineFeedback && state.error.isNotBlank()) NativeTaskError(controller, available)
                     when (state.section) {
                         "files" -> NativeFilesPanel(controller, available) { path ->
                             vm.insertTextIntoDraft(path)
                             vm.panel = ""
                         }
-                        "diff" -> NativeDiffPanel(controller, available) { snippet ->
+                        "diff" -> NativeDiffPanel(controller, available, !vm.cloudViewer) { snippet ->
                             vm.insertTextIntoDraft(snippet)
                             vm.panel = ""
                         }
@@ -377,19 +409,23 @@ private fun NativeFilesPanel(
 private fun NativeDiffPanel(
     controller: NativeDesktopController,
     available: Boolean,
+    writable: Boolean,
     onQuoteLine: (String) -> Unit = {},
 ) {
     val colors = dsh()
     val state = controller.state
     var base by rememberSaveable { mutableStateOf(state.baseRef) }
-    var diffFilter by rememberSaveable { mutableStateOf("all") }
+    val split = state.baseRef.isBlank() && state.path.isBlank()
+    var diffFilter by rememberSaveable(state.baseRef, state.path) { mutableStateOf("all") }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.detail.isEmpty()) {
+        if (state.data["truncated"].flag()) item { DesktopNote("电脑端差异达到输出上限，内容不完整。") }
+        if (state.detail.isEmpty() && state.path.isNotBlank()) {
+            if (state.loaded && !state.busy) item { DesktopNote("未找到这个文件的差异。请返回 Git 刷新变更。") }
+        } else if (state.detail.isEmpty()) {
             item { NativeField(base, { base = it }, "对比引用（留空查看未提交更改）", available) }
             item { DesktopButton("查看更改", available) { controller.diff(base) } }
-            if (state.data["truncated"].flag()) item { DesktopNote("电脑端差异达到输出上限，内容不完整。") }
             val rawFiles = state.data.objects("files")
-            if (rawFiles.any { it["staged"].flag() }) {
+            if (split && rawFiles.isNotEmpty()) {
                 item {
                     WisleSegmentedControl(
                         options = listOf("all" to "全部", "unstaged" to "未暂存", "staged" to "已暂存"),
@@ -405,11 +441,15 @@ private fun NativeDiffPanel(
                     else -> true
                 }
             }
-            if (state.loaded && files.isEmpty()) item { DesktopNote("此范围没有文件更改") }
+            if (state.loaded && !state.busy && state.error.isBlank() && files.isEmpty()) item { DesktopNote("此范围没有文件更改") }
             itemsIndexed(files, key = { index, file -> "${file.string("status")}:${file.string("path")}:$index" }) { _, file ->
                 val counts = remember(file) { countDiffStats(file) }
                 val statusLabel = localizedDiffStatus(file.string("status"))
-                val stagedBadge = if (file["staged"].flag()) "已暂存" else null
+                val stagedBadge = when {
+                    !split -> null
+                    file["staged"].flag() -> "已暂存"
+                    else -> "未暂存"
+                }
                 val detail = listOfNotNull(
                     stagedBadge,
                     statusLabel.takeIf { it.isNotBlank() },
@@ -420,7 +460,7 @@ private fun NativeDiffPanel(
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button) { controller.showDiff(file) }
+                        .clickable(enabled = !state.busy, role = Role.Button) { controller.showDiff(file) }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -436,7 +476,7 @@ private fun NativeDiffPanel(
                         if (detail.isNotBlank()) {
                             Text(
                                 detail,
-                                color = colors.labelTertiary,
+                                color = colors.labelSecondary,
                                 fontSize = 12.sp,
                                 lineHeight = 18.sp,
                                 maxLines = 1,
@@ -450,7 +490,12 @@ private fun NativeDiffPanel(
         } else {
             val diffPath = state.detail.string("path")
             val counts = countDiffStats(state.detail)
-            val statusLabel = localizedDiffStatus(state.detail.string("status"))
+            val label = localizedDiffStatus(state.detail.string("status"))
+            val statusLabel = when {
+                !split -> label
+                state.detail["staged"].flag() -> "已暂存 · $label"
+                else -> "未暂存 · $label"
+            }
             item(key = "diff_header") {
                 Row(
                     Modifier.fillMaxWidth(),
@@ -472,8 +517,8 @@ private fun NativeDiffPanel(
                         Text(statusLabel, color = colors.labelSecondary, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                     if (counts.first > 0 || counts.second > 0) {
-                        Text("+${counts.first}", color = colors.diffAddedMarker, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-                        Text("-${counts.second}", color = colors.diffDeletedMarker, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                        Text("+${counts.first}", color = colors.labelPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+                        Text("-${counts.second}", color = colors.labelPrimary, fontFamily = FontFamily.Monospace, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -481,7 +526,8 @@ private fun NativeDiffPanel(
             if (hunks.isEmpty()) item { DesktopNote("此文件没有可显示的文本差异，可能为二进制文件或超出预览上限。") }
             hunks.forEachIndexed { index, hunk ->
                 item(key = "hunk:$index") {
-                    val hunkStaged = hunk["staged"].flag() || state.detail["staged"].flag()
+                    val hunkStaged = state.detail["staged"].flag()
+                    val lines = remember(hunk) { nativeDiffLines(hunk) }
                     Surface(
                         Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -500,20 +546,20 @@ private fun NativeDiffPanel(
                                 Text(
                                     hunk.string("header"),
                                     Modifier.weight(1f),
-                                    color = colors.labelTertiary,
+                                    color = colors.labelSecondary,
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (state.baseRef.isBlank() && diffPath.isNotBlank()) {
+                                if (writable && split && diffPath.isNotBlank() && lines.isNotEmpty() && !state.data["truncated"].flag()) {
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
                                         color = if (hunkStaged) colors.accentSoft else colors.bgModule,
                                         border = BorderStroke(0.5.dp, if (hunkStaged) colors.accent.copy(alpha = 0.45f) else colors.borderL1),
                                         modifier = Modifier
-                                            .heightIn(min = 32.dp)
+                                            .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .clickable(enabled = available, role = Role.Button) {
                                                 controller.stageHunk(diffPath, hunk, unstage = hunkStaged)
@@ -522,8 +568,8 @@ private fun NativeDiffPanel(
                                         Box(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
                                             Text(
                                                 if (hunkStaged) "取消暂存" else "暂存此块",
-                                                color = if (hunkStaged) colors.accent else colors.labelPrimary,
-                                                fontSize = 11.5.sp,
+                                                color = colors.labelPrimary,
+                                                fontSize = 12.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                             )
                                         }
@@ -537,8 +583,8 @@ private fun NativeDiffPanel(
                                     Column(Modifier.widthIn(min = minWidth).width(IntrinsicSize.Max)) {
                                         SelectionContainer {
                                             Column(Modifier.fillMaxWidth()) {
-                                                hunk.objects("lines").forEach { line ->
-                                                    val kind = line.string("kind")
+                                                lines.forEach { line ->
+                                                    val kind = line.kind
                                                     val prefix = when (kind) {
                                                         "add" -> "+"
                                                         "del" -> "-"
@@ -559,19 +605,14 @@ private fun NativeDiffPanel(
                                                         "del" -> colors.diffDeletedMarker
                                                         else -> Color.Transparent
                                                     }
-                                                    val textColor = when (kind) {
-                                                        "add" -> colors.diffAddedMarker
-                                                        "del" -> colors.diffDeletedMarker
-                                                        else -> colors.labelPrimary
-                                                    }
-                                                    val oldLn = line["oldLineNumber"].number()?.toString().orEmpty()
-                                                    val newLn = line["newLineNumber"].number()?.toString().orEmpty()
+                                                    val oldLn = line.old?.toString().orEmpty()
+                                                    val newLn = line.new?.toString().orEmpty()
                                                     val quoteLn = newLn.ifBlank { oldLn }
                                                     Row(
                                                         Modifier
                                                             .fillMaxWidth()
                                                             .background(rowBg)
-                                                            .clickable(enabled = quoteLn.isNotBlank() && diffPath.isNotBlank(), role = Role.Button) {
+                                                            .clickable(enabled = writable && quoteLn.isNotBlank() && diffPath.isNotBlank(), role = Role.Button) {
                                                                 onQuoteLine("@$diffPath#L$quoteLn")
                                                             },
                                                         verticalAlignment = Alignment.Top,
@@ -582,16 +623,16 @@ private fun NativeDiffPanel(
                                                             Modifier
                                                                 .background(gutterBg)
                                                                 .padding(horizontal = 6.dp, vertical = 1.dp),
-                                                            color = colors.labelTertiary,
+                                                            color = colors.labelSecondary,
                                                             fontFamily = FontFamily.Monospace,
                                                             fontSize = 11.sp,
                                                             lineHeight = 19.sp,
                                                             softWrap = false,
                                                         )
                                                         Text(
-                                                            prefix + line.string("text"),
+                                                            if (kind == "eof") "文件末尾没有换行" else prefix + line.text,
                                                             Modifier.padding(start = 6.dp, end = 8.dp, top = 1.dp, bottom = 1.dp),
-                                                            color = textColor,
+                                                            color = if (kind == "eof") colors.labelSecondary else colors.labelPrimary,
                                                             fontFamily = FontFamily.Monospace,
                                                             fontSize = 12.sp,
                                                             lineHeight = 19.sp,

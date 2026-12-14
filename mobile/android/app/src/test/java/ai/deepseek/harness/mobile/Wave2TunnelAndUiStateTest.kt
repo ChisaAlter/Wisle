@@ -236,11 +236,17 @@ class Wave2TunnelAndUiStateTest {
         assertTrue(relay.hostCalls.any { it.first == "workspace.unpinSession" })
         assertFalse(vm.chat.sessions.first { it.id == "s2" }.pinned)
 
-        // permissionPresets.set -> then fallback /permission when 404
         vm.onChatAction(NativeChatAction("permission", "s1", id = "workspace-write"))
         runCurrent()
         assertTrue(relay.hostCalls.any { it.first == "permissionPresets.set" && it.second.string("preset") == "workspace-write" })
 
+        for (message in listOf("不允许切换权限", "HTTP 404: workspace not found", "no live session")) {
+            relay.hostFailures["permissionPresets.set"] = IllegalStateException(message)
+            vm.onChatAction(NativeChatAction("permission", "s1", id = "read-only"))
+            runCurrent()
+            assertEquals(message, vm.chat.banner)
+            assertFalse(relay.hostCalls.any { it.first == "commands/execute" && it.second["args"].objectValue().string("line") == "/permission read-only" })
+        }
         relay.hostFailures["permissionPresets.set"] = IllegalStateException("HTTP 404: permissionPresets.set not found")
         vm.onChatAction(NativeChatAction("permission", "s1", id = "read-only"))
         runCurrent()

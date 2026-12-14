@@ -34,6 +34,17 @@ test('approvalFromMux reads rpcId and tool name from a mux envelope', () => {
   assert.equal(pending.actions.length, 2);
 });
 
+test('approvalFromMux shows the target, not unrelated execution details', () => {
+  const result = approvalFromMux({ rpcId: 'live', envelope: { payload: {
+    type: 'approval/requested', approvalId: 'a1', sessionId: 's1',
+    title: '核对报告', toolName: 'check', reason: '检查本次改动',
+    targetSummary: { command: 'npm test', path: '报告', unrelated: 'omit' },
+    targetDeviceId: 'desk-qa', expiresAtMs: Date.now() + 60000,
+  } } });
+  assert.equal(result.title, '核对报告');
+  assert.match(result.command, /^检查本次改动\n工具：check\n命令：npm test\n目录：报告\n设备：desk-qa\n有效至 \d\d:\d\d:\d\d$/);
+});
+
 test('approvalResolvedId returns the settled approval id', () => {
   assert.equal(approvalResolvedId({
     rpcId: 'r2',

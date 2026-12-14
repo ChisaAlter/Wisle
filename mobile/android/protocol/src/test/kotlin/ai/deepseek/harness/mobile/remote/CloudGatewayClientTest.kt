@@ -425,6 +425,12 @@ class CloudGatewayClientTest {
                 assertTrue(e.message.orEmpty().contains("RBAC_SPACE_ACCESS_DENIED"))
             }
 
+            val missing = runCatching { client.host("legacy.op", obj()) }.exceptionOrNull()!!
+            assertTrue(missing.isMissingHostMethod("legacy.op"))
+            val denied = runCatching { client.host("denied.op", obj()) }.exceptionOrNull()!!
+            assertFalse(denied.isMissingHostMethod("denied.op"))
+            assertEquals("HTTP 404: denied.op not found", denied.message)
+
             client.subscribe()
             val frame = withTimeout(3_000L) { muxReceived.await() }
             assertEquals("approval/requested", frame["envelope"].objectValue()["payload"].objectValue().string("type"))
@@ -1528,6 +1534,16 @@ class CloudGatewayClientTest {
                                     "ok" to true,
                                     "value" to obj("items" to listOf(obj("sessionId" to "ses_1", "spaceId" to lastRpcSpaceId))),
                                 ),
+                            )
+                            "legacy.op" -> obj(
+                                "type" to "dshd.host.rpc.response",
+                                "payload" to obj("requestId" to reqId, "ok" to false,
+                                    "error" to obj("code" to "gateway/invocation-unavailable", "message" to "方法未注册")),
+                            )
+                            "denied.op" -> obj(
+                                "type" to "dshd.host.rpc.response",
+                                "payload" to obj("requestId" to reqId, "ok" to true, "value" to obj("ok" to false,
+                                    "error" to obj("code" to "AUTH_FORBIDDEN", "message" to "HTTP 404: denied.op not found"))),
                             )
                             "forbidden.op" -> obj(
                                 "type" to "dshd.host.rpc.response",

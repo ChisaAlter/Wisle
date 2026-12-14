@@ -1,4 +1,3 @@
-// app/session-actions.js — split from app.js (#442).
 import { sessionTitle } from '../conversation/title.js';
 import { hostCall } from '../host/backend.js';
 import { insertSessionMove } from '../host/catalog.js';
@@ -15,7 +14,7 @@ import { respond } from '../host/rpc.js';
 import { composerOffline, operationError, setToast, showBanner } from './chrome.js?v=20261117-app-split';
 import { draft, origin, state, stopBtn, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
-import { clearExclusiveDialogs, currentModelState, currentReadOnlyReason, currentRow, historyRequest, promoteHeldLive, sessionRowById } from './selectors.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentModelState, currentReadOnlyReason, currentRow, historyRequest, isCloudViewer, promoteHeldLive, sessionRowById } from './selectors.js?v=20261117-app-split';
 import { applyHistoryPayload, assertNotLegacyHostRpc, call, pullCurrentHistory, refreshHostCatalog, refreshProjections } from './session.js?v=20261117-app-split';
 
 const draftStore = {
@@ -125,10 +124,11 @@ async function regenerateSessionTitle(row) {
   renderSheet();
   try {
     const client = state.chisacode?.client || state.cloud?.client;
-    await hostCall(client, 'session.prompt', {
+    const value = await hostCall(client, 'session.prompt', {
       sessionId: row.sessionId,
       ...promptPayload([textBlock('/rename')]),
     });
+    requirePromptReceipt(value);
     setToast('已请求重新生成标题', { tone: 'info' });
   } catch (error) {
     showBanner(`重新生成标题失败：${error?.message || '电脑没有响应'}`);
@@ -276,6 +276,9 @@ function promptBlocker(card) {
   if (state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId)) {
     return { ok: false, error: '请先处理当前会话的审批' };
   }
+  if (state.pendingQuestions.some((/** @type {any} */ item) => item.sessionId === state.sessionId)) {
+    return { ok: false, error: '请先回答当前会话的问题' };
+  }
   if (currentReadOnlyReason()) {
     if (!card) showBanner('只读会话不能发送消息');
     return { ok: false, error: '只读会话不能发送消息' };
@@ -339,11 +342,11 @@ async function submitPrompt(owner, submittedText, images, card) {
   state.sendBusy = true;
   renderComposer();
   renderLog({ anchor: 'bottom' });
+  let dispatched = false;
   try {
     const receipt = await call('session.prompt', { sessionId: owner.sessionId, requestId: identity.requestId, mode, content: blocks });
-    if (receipt?.value?.accepted === false || (card && !cardPromptAccepted(receipt?.value))) {
-      throw new Error('未能确认消息发送，请同步后重试');
-    }
+    requirePromptReceipt(receipt.value);
+    dispatched = receipt.value.accepted === true;
   } catch (error) {
     if (owner.owns()) {
       state.outbox = state.outbox.filter((item) => item !== entry);
@@ -360,14 +363,16 @@ async function submitPrompt(owner, submittedText, images, card) {
     state.promptIdentity = null;
     finishSubmittedDraft(submittedText, images);
   }
-  refreshAfterPrompt();
+  refreshAfterPrompt(dispatched);
   return { ok: true };
 }
 
-function refreshAfterPrompt() {
+/** @param {boolean} dispatched */
+function refreshAfterPrompt(dispatched) {
   const row = currentRow();
   if (row) {
-    row.running = true;
+    // Legacy gateways only confirm storage. Wait for a turn event before showing Stop.
+    if (dispatched) row.running = true;
     row.blank = false;
     if (state.heldSession?.sessionId === row.sessionId) {
       state.heldSession = { ...row, blank: false };
@@ -384,8 +389,11 @@ function refreshAfterPrompt() {
 }
 
 /** @param {any} value */
-function cardPromptAccepted(value) {
-  return value?.accepted === true || (value?.type === 'user/message' && typeof value.id === 'string' && value.id.trim() !== '');
+function requirePromptReceipt(value) {
+  const stored = value?.type === 'user/message' && typeof value.id === 'string' && value.id.trim() !== '';
+  if (value?.accepted === false || !(value?.accepted === true || stored)) {
+    throw new Error('未能确认消息发送，请同步后重试');
+  }
 }
 
 function finishSubmittedDraft(submittedText, images) {
@@ -411,53 +419,76 @@ export async function cancelRun() {
   }
 }
 
+/** @param {any} pending @param {any} reply */
+export async function respondToPendingQuestion(pending, reply) {
+  if (pending.responding || !pending.rpcId || !state.pendingQuestions.includes(pending) || isCloudViewer()) return;
+  const client = state.chisacode?.client || state.cloud?.client;
+  const rpcId = pending.rpcId;
+  pending.responding = true;
+  pending.cancelling = Boolean(reply.cancelled);
+  pending.error = '';
+  renderApproval();
+  try {
+    await hostCall(client, 'respond', {
+      rpcId,
+      value: { sessionId: pending.sessionId, requestId: pending.requestId, ...reply },
+    });
+    if (pending.rpcId === rpcId) {
+      state.pendingQuestions = state.pendingQuestions.filter((/** @type {any} */ item) => item !== pending);
+    }
+  } catch (error) {
+    if (pending.rpcId === rpcId) pending.error = error instanceof Error ? error.message : '回复失败，请重试。';
+  } finally {
+    if (pending.rpcId === rpcId) {
+      pending.responding = false;
+      renderApproval();
+    }
+  }
+}
+
+/** @param {any} pending @param {any} response */
+function approvalOutcome(pending, response) {
+  return response?.selectedActionId === 'rejected' || response?.behavior === 'deny'
+    ? 'rejected'
+    : (pending.actions?.find((/** @type {any} */ action) => action.id === response?.selectedActionId)?.outcome || 'allowed-once');
+}
+
 export async function respondToPendingApproval(pending, response) {
-  const pendingId = pending.approvalId || pending.rpcId || pending.requestId;
-  const active = state.pendingApprovals.find((item) => (item.approvalId || item.rpcId || item.requestId) === pendingId);
-  if (!active) {
-    operationError('审批已结束，请查看当前会话');
+  if (isCloudViewer() || !state.pendingApprovals.includes(pending) || (pending.host && !pending.rpcId)) {
+    operationError('审批已结束或暂不可用，请查看当前会话');
     return;
   }
-  pending = active;
   if (pending.responding) return;
   const owner = sessionOwner(state);
+  const address = pending.rpcId;
+  const current = () => address === pending.rpcId && state.pendingApprovals.includes(pending);
   pending.responding = true;
   pending.respondingAction = response?.selectedActionId || response?.behavior || '';
   if (pending.error && state.gitToast === pending.error) setToast('');
   pending.error = '';
   renderApproval();
-  const outcome = response?.selectedActionId === 'rejected'
-    || response?.behavior === 'deny'
-    ? 'rejected'
-    : (pending.actions?.find((action) => action.id === response?.selectedActionId)?.outcome || 'allowed-once');
+  const outcome = approvalOutcome(pending, response);
   const client = owner.client;
   try {
     const result = await deliverApprovalRespond({
-    hostCall,
-    client,
-    pending: {
-      ...pending,
-      sessionId: pending.sessionId || owner.sessionId,
-    },
-    outcome,
-    loadHistory: (sessionId) => hostCall(client, 'session.history', historyRequest(sessionId)),
+      hostCall, client, pending: { ...pending, sessionId: pending.sessionId || owner.sessionId },
+      outcome,
+      loadHistory: (/** @type {string} */ sessionId) => hostCall(client, 'session.history', historyRequest(sessionId)),
     });
-    if (!owner.owns()) return;
-    if (result.ok) {
-      clearApproval(pending.rpcId); clearApproval(pending.approvalId);
-    } else {
-      pending.error = result.error?.message || '审批未能送达电脑';
-      operationError(pending.error, () => respondToPendingApproval(pending, response));
-    }
+    if (!current()) return;
+    if (!result.ok) throw result.error;
+    clearApproval(address || pending.approvalId || pending.requestId);
   } catch (error) {
-    if (owner.owns()) {
-      pending.error = error?.message || '审批未能送达电脑';
+    if (current()) {
+      pending.error = error?.message || '未能确认审批结果';
       operationError(pending.error, () => respondToPendingApproval(pending, response));
     }
   } finally {
-    pending.responding = false;
-    pending.respondingAction = '';
-    if (owner.owns()) renderApproval();
+    if (current()) {
+      pending.responding = false;
+      pending.respondingAction = '';
+      renderApproval();
+    }
   }
 }
 

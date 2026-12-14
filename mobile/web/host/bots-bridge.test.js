@@ -14,6 +14,7 @@ import {
   buildBotsDigest,
   createBotsBridge,
   ensureBotsState,
+  refreshBotsOverview,
   hasBotsSubView,
   stepBackBotsView,
   getBotsOverlayElement,
@@ -35,6 +36,8 @@ const {
 const REQUIRED_SAFE_METHODS = [
   'bots.list',
   'bots.items.list',
+  'bots.items.owner.list',
+  'bots.items.owner.review',
   'bots.items.detail',
   'bots.items.ownerComment',
   'bots.items.ownerStatus',
@@ -266,7 +269,7 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
       dispatched.push({ method, params });
       const fixtures = {
         'bots.list': { bots: [{ id: 'cap', name: '船长', status: 'ready', needsYouCount: 1, role: '总管' }] },
-        'bots.items.list': {
+        'bots.items.owner.list': {
           items: [
             { uid: 'it-1', ownerBotId: 'cap', title: '确认发布 v0.4', status: 'needs_you', summary: '等待拍板' },
             { uid: 'it-2', ownerBotId: 'cap', title: '夜间回归测试', status: 'done', summary: '全部通过' },
@@ -276,11 +279,11 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
           requests: [{ id: 'acc-1', botId: 'cap', channel: 'feishu', senderName: '产品同学', status: 'pending' }],
         },
         'bots.groups.list': {
-          groups: [{ id: 'grp-1', name: '发布战情室', memberBotIds: ['cap', 'qa'], awaitingApproval: true, pendingPlanId: 'plan-9' }],
+          groups: [{ id: 'grp-1', name: '发布战情室', memberBotIds: ['cap', 'qa'], pendingPlans: [{ messageId: 'msg-3', threadId: 'th-a', planRevision: 2, sequence: 12 }] }],
         },
         'bots.budget.usage': { costUsd: 1.25, dailyLimitUsd: 5, isOffPeak: true },
         'bots.budget.get': { botId: 'cap', dailyLimitUsd: 5 },
-        'bots.items.owner.show': { item: { uid: 'it-1', title: '确认发布 v0.4' } },
+        'bots.items.owner.show': { item: { uid: 'it-1', ownerBotId: 'cap', title: '确认发布 v0.4' } },
         'bots.decisions.read': { rows: [{ ts: '2026-11-22T10:00:00Z', actor: 'cap', phase: 'verify', decision: 'needs_you' }] },
         'bots.items.owner.comment': { ok: true, saved: true, params },
         'bots.items.owner.status': { ok: true },
@@ -288,11 +291,11 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
         'bots.items.owner.reassign': { ok: true, toBotId: params.toBotId ?? null, assigneeKind: params.assigneeKind },
         'bots.access.decide': { ok: true, decision: params.decision },
         'bots.groups.create': { group: { id: 'grp-new', name: params.name || '新鱼群', botIds: params.botIds } },
-        'bots.groups.read': { messages: [{ senderName: '船长', text: 'Plan 已就绪' }] },
+        'bots.groups.read': { messages: [{ id: 'msg-3', threadId: 'th-a', senderName: '船长', text: 'Plan 已就绪', planGate: { status: 'awaiting_approval', planRevision: 2 } }] },
         'bots.groups.send': { ok: true },
         'bots.groups.newThread': { group: { id: params.groupId }, thread: { id: 'th-2', title: params.title || null } },
         'bots.groups.rename': { ok: true, name: params.name, threadTitle: params.threadTitle },
-        'bots.groups.approvePlan': { ok: true, planId: params.planId },
+        'bots.groups.approvePlan': { message: { id: params.messageId }, status: 'executing' },
       };
       return new Response(JSON.stringify({ ok: true, result: fixtures[method] }));
     };
@@ -306,7 +309,7 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
       }),
     };
 
-    assert.equal(MOBILE_BOTS_RPC_ALLOWLIST.length, 20);
+    assert.equal(MOBILE_BOTS_RPC_ALLOWLIST.length, REQUIRED_SAFE_METHODS.length);
     assert.equal(normalizeMobileAccessDecision('denied'), 'declined');
     assert.equal(normalizeMobileAccessDecision('approve'), 'granted');
     await assert.rejects(() => callBotsRpc(pairedClient, 'bots.delete', { botId: 'cap' }), /不允许/);
@@ -330,8 +333,15 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
     const msgs = await bridge.loadGroupMessages('grp-1');
     assert.equal(msgs.messages.length, 1);
     await bridge.sendGroupMessage('grp-1', '开始执行');
-    const planRes = await bridge.approveGroupPlan('grp-1', 'plan-9', true);
-    assert.equal(planRes.planId, 'plan-9');
+    const planRes = await bridge.approveGroupPlan('grp-1', msgs.messages[0]);
+    assert.equal(planRes.message.id, 'msg-3');
+    assert.deepEqual(dispatched.find(c => c.method === 'bots.groups.approvePlan').params, {
+      groupId: 'grp-1', messageId: 'msg-3', threadId: 'th-a', planRevision: 2,
+    });
+    await assert.rejects(() => bridge.approveGroupPlan('grp-1', { id: 'plan-9' }), /待批准/);
+    assert.equal(dispatched.filter(c => c.method === 'bots.groups.approvePlan').length, 1);
+    assert.deepEqual(dispatched.find(c => c.method === 'bots.decisions.read').params, { botId: 'cap', itemUid: 'it-1' });
+    assert.equal(dispatched.find(c => c.method === 'bots.budget.usage').params.botId, 'cap');
     const budget = await bridge.getBudget('cap');
     assert.equal(budget.dailyLimitUsd, 5);
     assert.ok(dispatched.some((call) => call.method === 'bots.access.decide' && call.params.decision === 'declined'));
@@ -368,6 +378,186 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
     assert.ok(dispatched.some((c) => c.method === 'bots.groups.send' && c.params.threadId === 'th-2'));
   });
 
+  test('owner snapshot keeps pending reviews, snoozes and the original choice index across pages', async () => {
+    const answer = { uid: 'q', ownerBotId: 'captain', questionEvent: 19, status: 'needs_you', question: { data: { ask: {
+      questions: [{ prompt: '保存在哪里？', options: [{ label: '本机' }, { label: '云端', detail: '可跨设备' }], recommended: 1 }],
+    } } } };
+    const review = { uid: 'paper', ownerBotId: 'captain', status: 'review', activeReview: { reviewUid: 'r2', kind: 'report', summary: '结论' } };
+    const calls = [];
+    const bridge = createBotsBridge({ hostRpc: async (_, { method, params }) => {
+      calls.push({ method, params });
+      const value = {
+        'bots.list': { bots: [{ id: 'captain' }, { id: 'other' }] },
+        'bots.items.owner.list': { items: [answer, review, { ...answer, uid: 'later', isSnoozed: true }],
+          counts: { done: 119, working: 2, waiting: 3 }, pending: { needs_you: 12, review: 9 }, nextCursor: { uid: 'later' } },
+        'bots.budget.usage': { botId: params.botId, today: { costUsd: 0, costKnown: params.botId === 'other' }, budget: { dailyLimitUsd: 10 } },
+      }[method];
+      return { ok: true, value };
+    } });
+    const snapshot = await bridge.loadOverview('other');
+    assert.equal(snapshot.digest.needsYou.count, 21);
+    assert.equal(snapshot.digest.progress.doneCount, 119);
+    assert.deepEqual(snapshot.digest.needsYou.items.map(i => i.uid), ['q', 'paper']);
+    assert.equal(snapshot.digest.fleet.costUsd, 0);
+    assert.equal(snapshot.digest.fleet.dailyLimitUsd, 10);
+    assert.equal(calls.find(c => c.method === 'bots.budget.usage').params.botId, 'other');
+    assert.equal(calls.find(c => c.method === 'bots.items.owner.list').params.attentionFirst, true);
+    const [item, submitted] = snapshot.items;
+    assert.equal(item.questions[0].options[1].recommended, true);
+    assert.equal(buildQuickAnswerPayload(item, { 0: [1] }).requestId, 'ask:q:19:0:1');
+    assert.equal(submitted.activeReview.summary, '结论');
+    await bridge.reviewItem(submitted, 'accept');
+    assert.deepEqual(calls.at(-1), { method: 'bots.items.owner.review', params: { uid: 'paper', reviewUid: 'r2', action: 'accept' } });
+    assert.equal((await bridge.loadOverview('captain')).digest.fleet.costUsd, null);
+  });
+
+  test('grouped choices preserve desktop order, one line per question, and the event-scoped key', () => {
+    const questions = [
+      { prompt: '### **范围**\n补充：选择多个目录', multi: true, recommended: 1, options: [{ label: '代码' }, { label: '文档' }] },
+      { prompt: '2. [时间](https://example.org)', options: [{ label: '现在' }, { label: '稍后' }] },
+    ];
+    const [item] = normalizeBotItems([{ uid: 'u1', questionEvent: 21, question: { eventId: 'e21', data: { ask: { questions } } } }]);
+    const answer = buildQuickAnswerPayload(item, { 0: [1, 0], 1: [1] });
+    assert.equal(answer.text, '范围 → 代码、文档\n时间 → 稍后');
+    assert.equal(answer.requestId, 'ask:u1:e21:0:0,1|1:1');
+    assert.deepEqual(answer.decisions, [{ picks: [0, 1] }, { picks: [1] }]);
+  });
+
+  test('failed budget and decision reads stay distinct from measured zero and an empty trail', async () => {
+    const bridge = createBotsBridge({ hostRpc: async (_, { method }) => {
+      if (method === 'bots.list') return { ok: true, value: [{ id: 'cap' }] };
+      if (method === 'bots.items.owner.list') return { ok: true, value: { items: [] } };
+      if (method === 'bots.items.detail') return { ok: true, value: { item: { uid: 'q', ownerBotId: 'cap' } } };
+      return { ok: false, error: { message: '暂时离线' } };
+    } });
+    const snapshot = await bridge.loadOverview();
+    assert.equal(snapshot.digest.fleet.costUsd, null);
+    assert.match(snapshot.budgetError, /暂时离线/);
+    await assert.rejects(() => bridge.loadItemDetail('q'), /暂时离线/);
+  });
+
+  test('pending plan opens its exact message, refuses a stale revision and refreshes a consumed approval on failure', async () => {
+    const prevDoc = globalThis.document;
+    globalThis.document = createMockDocument();
+    try {
+      const plan = { threadId: 'index', messageId: 'm4', sequence: 4, planRevision: 2 };
+      const gate = { status: 'awaiting_approval', planRevision: 3 };
+      const group = { id: 'g', name: '文档组', pendingPlans: [plan], threads: [{ id: 'index', title: '索引' }] };
+      const calls = [];
+      const client = { hostRpc: async (_, { method, params }) => {
+        calls.push({ method, params });
+        if (method === 'bots.groups.approvePlan') {
+          gate.status = 'failed';
+          group.pendingPlans = [];
+          return { ok: false, error: { message: '执行失败，请查看状态。' } };
+        }
+        const value = {
+          'bots.list': { bots: [{ id: 'b', name: '大副' }] },
+          'bots.items.owner.list': { items: [] },
+          'bots.groups.list': { groups: [group] },
+          'bots.groups.messages': { messages: [{ id: 'm4', threadId: 'index', author: { kind: 'owner' }, authorName: '小鱼',
+            text: '索引待补齐', planGate: { ...gate } }] },
+        }[method];
+        return { ok: true, value };
+      } };
+      const state = { botsOpen: true, chisacode: { client } };
+      const view = ensureBotsState(state);
+      Object.assign(view, await createBotsBridge(client).loadOverview(), { tab: 'groups' });
+      const phone = globalThis.document.createElement('div');
+      const render = () => renderBotsOverlay({ phone, state, visible: true, onBack: () => {} });
+      render();
+      const overlay = getBotsOverlayElement(phone);
+      const open = async () => {
+        overlay.querySelector('[data-open-plan="m4"]').click();
+        await new Promise(resolve => setImmediate(resolve));
+      };
+      await open();
+      assert.match(overlay.textContent, /已变更/);
+      assert.equal(overlay.querySelector('[data-approve-message="m4"]'), null);
+      assert.deepEqual(calls.at(-1).params, { groupId: 'g', threadId: 'index', beforeSequence: 5, limit: 1 });
+      stepBackBotsView(state);
+      gate.planRevision = 2;
+      render();
+      await open();
+      assert.match(overlay.textContent, /小鱼索引待补齐/);
+      assert.doesNotMatch(overlay.textContent, /\[object Object\]/);
+      overlay.querySelector('[data-approve-message="m4"]').click();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.match(overlay.textContent, /协调计划 · 执行失败/);
+      assert.equal(overlay.querySelector('[data-approve-message="m4"]'), null);
+      assert.equal(view.digest.fleet.pendingPlanCount, 0);
+      assert.deepEqual(calls.filter(c => c.method === 'bots.groups.approvePlan').map(c => c.params),
+        [{ groupId: 'g', threadId: 'index', messageId: 'm4', planRevision: 2 }]);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  test('changing paired client clears the timer, selections and drafts from the previous host', () => {
+    const state = { chisacode: { client: {} } };
+    const previous = ensureBotsState(state);
+    previous.pendingUndo = { itemUid: 'old' };
+    previous.replyDrafts['uid:e1'] = '本机';
+    previous.selectedGroupId = 'old-group';
+    state.chisacode.client = {};
+    const next = ensureBotsState(state);
+    assert.equal(previous.pendingUndo, null);
+    assert.deepEqual(next.replyDrafts, {});
+    assert.equal(next.selectedGroupId, '');
+  });
+
+  test('hot switching Space invalidates undo, drafts and in-flight follow-up reads on the same client', async () => {
+    const requests = [];
+    const cloud = { accountKey: 'lab', spaceId: 'A', role: 'owner', client: {
+      async hostRpc(_, { method }) {
+        requests.push(method);
+        if (method === 'bots.list') return { ok: true, value: { bots: [{ id: 'bot', name: '甲' }] } };
+        return { ok: true, value: { items: [] } };
+      },
+    } };
+    const state = { cloud, botsOpen: true };
+    const view = ensureBotsState(state);
+    view.pendingUndo = { itemUid: 'old' };
+    view.replyDrafts.task = '不能带到另一个空间';
+    view.closedThreadKeys.push('shared:key');
+    const loading = refreshBotsOverview({ phone: null, state, onBack() {} });
+    cloud.spaceId = 'B';
+    const next = ensureBotsState(state);
+    await loading;
+    assert.notEqual(next, view);
+    assert.equal(view.pendingUndo, null);
+    assert.equal(requests.includes('bots.budget.usage'), false);
+    assert.deepEqual(next.replyDrafts, {});
+    assert.deepEqual(next.bots, []);
+    assert.deepEqual(next.closedThreadKeys, []);
+    assert.notEqual(next.storageKey, view.storageKey);
+    cloud.role = 'viewer';
+    requests.length = 0;
+    await refreshBotsOverview({ phone: null, state, onBack() {} });
+    assert.deepEqual(requests, []);
+  });
+
+  test('an unregistered cloud Bots route shows connection guidance instead of task controls', async () => {
+    const prevDoc = globalThis.document;
+    globalThis.document = createMockDocument();
+    try {
+      const phone = document.createElement('div');
+      const state = { botsOpen: true, cloud: { spaceId: 'A', client: {
+        async hostRpc() { return { ok: false, error: 'Upstream Harness RPC dshBots/rpc failed (404)' }; },
+      } } };
+      let opened = 0;
+      await refreshBotsOverview({ phone, state, onBack() {}, onConnections() { opened += 1; } });
+      assert.match(phone.textContent, /当前空间未提供大肥鱼服务/);
+      const button = phone.querySelector('.surface-content').querySelector('.ghost-btn');
+      assert.equal(button.textContent, '打开连接详情');
+      button.click();
+      assert.equal(opened, 1);
+      assert.doesNotMatch(phone.textContent, /404|战报|群聊列表/);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
   test('bots-view state helpers, back stack stepping, and DOM overlay rendering work without raw HTML', () => {
     const prevDoc = globalThis.document;
     globalThis.document = createMockDocument();
@@ -380,8 +570,17 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
       view.groups = normalizeBotGroups([{ id: 'g1', name: '舰桥', memberBotIds: ['b1'], awaitingApproval: true, pendingPlanId: 'p1' }]);
       view.digest = buildBotsDigest(view);
 
-      // Step back pops sub-views before closing overlay
+      // The paired actor and timestamps are rendered for the person reading this decision.
+      view.tab = 'needs_you';
       view.selectedItemUid = 'u1';
+      view.itemDetail = { item: view.items[0] };
+      view.itemDecisions = [{ phase: 'execute', decision: 'needs_you', actor: 'bot:b1', notes: '请确认', evidence: '草稿', ts: '2026-01-16T14:09:00Z' }];
+      const detailPhone = globalThis.document.createElement('div');
+      renderBotsOverlay({ phone: detailPhone, state, visible: true, onBack: () => {} });
+      assert.match(detailPhone.textContent, /执行 · 待拍板大副 · 请确认.*草稿/s);
+      assert.doesNotMatch(detailPhone.textContent, /bot:b1/);
+
+      // Step back pops sub-views before closing overlay
       assert.equal(hasBotsSubView(state), true);
       assert.equal(stepBackBotsView(state), true);
       assert.equal(state.botsOpen, true);
@@ -444,7 +643,7 @@ describe('Mobile E2EE dshBots.rpc tunnel and bots view bridge', () => {
               },
             };
           }
-          if (method === 'bots.items.list') {
+          if (method === 'bots.items.owner.list') {
             return {
               ok: true,
               value: {

@@ -47,6 +47,31 @@ class NativeChatStateTest {
         val rows=foldNativeHistory(refreshed)
         assertEquals(230,rows.size); assertEquals("message-1",rows.first().text); assertEquals("message-230",rows.last().text)
     }
+    @Test fun pendingInboxUsesTheSameItemsForItsBadgeAndDialog() {
+        val a = NativeApproval("1", "测试", "", "", emptyList(), sessionId = "one")
+        val q = NativeUserQuestion("1", sessionId = "one")
+        val approvals = NativeChatState(approval = a, pendingApprovals = listOf(a))
+        assertEquals("待处理审批", approvals.pendingInbox().title)
+        assertEquals(1, approvals.pendingInbox().count)
+
+        val mixed = approvals.copy(question = q, pendingQuestions = listOf(q, q.copy(sessionId = "two")))
+        val inbox = mixed.pendingInbox()
+        assertEquals(3, inbox.count)
+        assertEquals(listOf("one", "two"), inbox.questions.map { it.sessionId })
+        assertEquals("待处理请求", inbox.title)
+        assertEquals("待处理请求", NativeChatState(question = q).pendingInbox().title)
+        assertEquals(0, NativeChatState().pendingInbox().count)
+    }
+
+    @Test fun questionSummaryShowsThePromptAndPreservesTheUnderlyingToolName() {
+        val call = obj("name" to "ask_user_question", "callId" to "qa",
+            "arguments" to obj("questions" to listOf(obj("id" to "q1", "question" to "选择记录格式"))))
+        val row = foldNativeHistory(listOf(obj("type" to "tool/call", "seq" to 2, "data" to call))).single()
+        assertEquals("选择记录格式", row.toolPrompt)
+        assertEquals("ask_user_question", row.text)
+        assertTrue(row.detail.contains("q1"))
+    }
+
     @Test fun streamedReasoningAndTextAreReplacedByFinalMessageAndToolOutputRemainsVisible() {
         val events=listOf(event(1,"turn/start"),event(2,"assistant/chunk",obj("chunk" to obj("type" to "reasoning-delta","index" to 0,"text" to "thinking"))),
             event(3,"assistant/chunk",obj("chunk" to obj("type" to "text-delta","index" to 1,"text" to "partial"))))

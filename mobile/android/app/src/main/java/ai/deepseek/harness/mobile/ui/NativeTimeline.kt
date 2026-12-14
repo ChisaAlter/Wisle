@@ -299,6 +299,7 @@ internal fun NativeTimeline(
                         Spacer(Modifier.height(10.dp))
                         if (!compactHeight) {
                             val chipLabel = when {
+                                state.cloudViewer && state.sessionId.isBlank() -> "这个空间还没有可查看的会话"
                                 state.sessionId.isBlank() -> "选择工作区，开始新会话"
                                 currentWorkspaceTitle.isNotBlank() -> currentWorkspaceTitle
                                 else -> if (isCloud) "云端空间" else "无工作目录"
@@ -340,7 +341,8 @@ internal fun NativeTimeline(
                                     }
                                 }
                             }
-                            if (state.sessionId.isNotBlank() && !state.offline && state.readOnly.isBlank()) {
+                            if (state.sessionId.isNotBlank() && !state.offline && state.readOnly.isBlank() &&
+                                state.draft.isBlank() && state.attachments.isEmpty() && state.fileAttachments.isEmpty()) {
                                 Spacer(Modifier.height(18.dp))
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -398,7 +400,7 @@ internal fun NativeTimeline(
                             row = item.row,
                             onOpenDiff = onOpenDiff,
                             onRetry = retryTurn,
-                            onEdit = if (item.row.role == "user" && item.row.seq != null && item.row.seq == latestEditableSeq && onStartEditMessage != null) {
+                            onEdit = if (!state.cloudViewer && item.row.role == "user" && item.row.seq != null && item.row.seq == latestEditableSeq && onStartEditMessage != null) {
                                 { onStartEditMessage(item.row.seq, item.row.text) }
                             } else null,
                         )
@@ -647,6 +649,12 @@ private fun NativeMessage(
 
     val user = row.role == "user"
     val isAgent = row.role == "agent"
+    // The card itself presents progress and content. Keep failures, cancellations
+    // and arbitrary tool output visible, not two copies of the render_ui label.
+    val cardOnly = row.role == "tool" && row.whaleUi != null && when (row.text) {
+        "render_ui", "render_ui · 运行中", "render_ui · 完成" -> true
+        else -> false
+    }
     var lightboxIndex by remember(row.id) { mutableIntStateOf(-1) }
     val background = when {
         user -> colors.bubble
@@ -674,7 +682,7 @@ private fun NativeMessage(
                         fontWeight = FontWeight.Medium,
                     )
                 }
-            } else if (row.role !in setOf("user", "assistant", "meta")) {
+            } else if (!cardOnly && row.role !in setOf("user", "assistant", "meta")) {
                 Row(
                     Modifier.padding(bottom = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -763,10 +771,10 @@ private fun NativeMessage(
                                 )
                             }
                         }
-                    } else if (row.whaleUi == null || row.text.isNotBlank()) {
+                    } else if (!cardOnly && (row.whaleUi == null || row.text.isNotBlank())) {
                         SelectionContainer {
                             Text(
-                                row.text.ifBlank { if (row.running) "正在思考…" else " " },
+                                row.toolPrompt.ifBlank { row.text }.ifBlank { if (row.running) "正在思考…" else " " },
                                 color = if (insideProcess) colors.labelSecondary else colors.labelPrimary,
                                 fontSize = ((if (insideProcess) 13f else 15f) * scale).sp,
                                 lineHeight = ((if (insideProcess) 20f else 24f) * scale).sp,
@@ -776,7 +784,7 @@ private fun NativeMessage(
                     if (row.whaleUi != null) {
                         NativeWhaleUiCard(
                             payload = row.whaleUi,
-                            modifier = Modifier.padding(top = if (row.text.isNotBlank()) 6.dp else 0.dp),
+                            modifier = Modifier.padding(top = if (!cardOnly && row.text.isNotBlank()) 6.dp else 0.dp),
                         )
                     }
                     row.images.forEachIndexed { index, image ->
@@ -799,7 +807,7 @@ private fun NativeMessage(
                         Box(
                             Modifier
                                 .widthIn(min = 48.dp)
-                                .heightIn(min = 34.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(role = Role.Button) { expanded = !expanded }
                                 .padding(horizontal = 4.dp),
@@ -1024,6 +1032,7 @@ private fun TurnChangesArtifactCard(
 private fun toolCategoryLabel(raw: String): String {
     val name = raw.substringBefore(" ·").trim().lowercase()
     return when {
+        name == "ask_user_question" || name == "ask_question" -> "提问"
         name in setOf("shell", "pwsh", "bash", "cmd", "exec") -> "终端命令 · $raw"
         "read" in name || "write" in name || "edit" in name || "file" in name -> "文件操作 · $raw"
         "search" in name || "grep" in name || "web" in name -> "检索工具 · $raw"

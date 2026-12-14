@@ -1,4 +1,3 @@
-// app/sheets.js — split from app.js (#442).
 import { createSurface } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { responseForAction, genericResponse } from '../chisacode/approvals.js';
@@ -9,8 +8,8 @@ import { showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
 import { accessChip, approvalInboxBtn, drawerDirectory, el, gitPill, modelChip, sessionList, sheetRoot, state, subagentsBtn } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { navigation, navigationBusy } from './navigation.js?v=20261117-app-split';
-import { descNode, ghostButton, primaryButton } from './nodes.js?v=20261117-app-split';
-import { currentRow, sessionRowById } from './selectors.js?v=20261117-app-split';
+import { descNode, fieldInput, ghostButton, primaryButton } from './nodes.js?v=20261117-app-split';
+import { currentRow, sessionRowById, isCloudViewer } from './selectors.js?v=20261117-app-split';
 
 const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
@@ -293,9 +292,15 @@ export function renderHistorySheet() {
   });
   const note = document.createElement('p');
   note.className = 'sheet-note';
-  note.textContent = '取消归档会让电脑端重新载入这个会话；这不会恢复正在运行的任务。';
+  note.textContent = isCloudViewer()
+    ? '你在这个空间只有查看权限。'
+    : '取消归档后会话将重新出现在列表中，不会重启任务。';
   sheet.append(note);
   for (const row of view.rows) {
+    if (isCloudViewer()) {
+      sheet.append(descNode(sessionTitle(row), 'sheet-note'));
+      continue;
+    }
     const busy = view.busyId === row.sessionId;
     sheet.append(buttonBusy(sheetItem({
       label: sessionTitle(row),
@@ -347,15 +352,173 @@ function approvalInboxActionButton(label, className, onClick, actionId, pending)
   button.className = className;
   button.textContent = label;
   button.dataset.approvalAction = actionId;
-  button.disabled = Boolean(pending.responding);
+  button.disabled = Boolean(pending.responding || (pending.host && !pending.rpcId));
   buttonBusy(button, Boolean(pending.responding && pending.respondingAction === actionId));
   button.addEventListener('click', onClick);
   return button;
 }
 
+/** Both entry points preserve the daemon's labels, order and exact decision. @param {any} item */
+export function approvalActionButtons(item) {
+  /** @type {HTMLButtonElement[]} */
+  const actions = [];
+  if (item.questions) {
+    return [approvalInboxActionButton('查看并回答', 'primary-btn', () => approvalInboxBtn.click(), 'answer', item)];
+  }
+  if (item.legacy) {
+    actions.push(
+      approvalInboxActionButton('拒绝', 'ghost-btn', () => {
+        answerLegacyApproval('rejected', item).catch((/** @type {any} */ error) => showBanner(error.message));
+      }, 'rejected', item),
+      approvalInboxActionButton('允许一次', 'primary-btn', () => {
+        answerLegacyApproval('allowed-once', item).catch((/** @type {any} */ error) => showBanner(error.message));
+      }, 'allowed-once', item),
+    );
+  } else if (Array.isArray(item.actions) && item.actions.length) {
+    for (const action of item.actions) {
+      const className = action.variant === 'primary'
+        ? 'primary-btn'
+        : action.variant === 'danger' ? 'danger-btn' : 'ghost-btn';
+      actions.push(approvalInboxActionButton(action.label, className, () => {
+        respondToPendingApproval(item, responseForAction(action))
+          .catch((/** @type {any} */ error) => showBanner(error.message));
+      }, action.id, item));
+    }
+  } else {
+    actions.push(
+      approvalInboxActionButton('拒绝', 'ghost-btn', () => {
+        respondToPendingApproval(item, genericResponse('deny'))
+          .catch((/** @type {any} */ error) => showBanner(error.message));
+      }, 'deny', item),
+      approvalInboxActionButton('允许一次', 'primary-btn', () => {
+        respondToPendingApproval(item, genericResponse('allow'))
+          .catch((/** @type {any} */ error) => showBanner(error.message));
+      }, 'allow', item),
+    );
+  }
+  return actions;
+}
+
+/** @param {string} sessionId */
+function inboxSessionHead(sessionId) {
+  const top = document.createElement('div');
+  top.className = 'approval-inbox-head';
+  const sessionWrap = document.createElement('div');
+  sessionWrap.className = 'approval-inbox-session-wrap';
+  const dot = document.createElement('span');
+  dot.className = 'approval-inbox-dot';
+  dot.setAttribute('aria-hidden', 'true');
+  const sessionName = document.createElement('span');
+  sessionName.className = 'approval-inbox-session';
+  sessionName.textContent = inboxSessionTitle(sessionId);
+  sessionWrap.append(dot, sessionName);
+  top.append(sessionWrap);
+  if (sessionId) {
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'approval-inbox-jump';
+    jump.textContent = sessionId === state.sessionId ? '当前会话' : '查看会话';
+    jump.disabled = sessionId === state.sessionId;
+    jump.addEventListener('click', () => {
+      state.approvalInboxOpen = false;
+      renderSheet();
+      openSession(sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话'));
+    });
+    top.append(jump);
+  }
+  return top;
+}
+
+/** @param {any} question @param {Map<string, any>} drafts @param {string} key
+ * @param {boolean} disabled @param {() => void} updateSubmit */
+function questionField(question, drafts, key, disabled, updateSubmit) {
+  const group = document.createElement('fieldset');
+  group.className = 'inbox-question';
+  group.disabled = disabled;
+  const legend = document.createElement('legend');
+  const multi = question.multiSelect === true;
+  const title = question.intent?.display?.question?.zh || question.question || question.header || '请回答';
+  legend.textContent = multi ? `${title}（多选）` : title;
+  group.append(legend);
+  if (question.detail) group.append(descNode(question.detail, 'inbox-detail'));
+  const entry = drafts.get(question.id) || { selected: [], custom: '' };
+  drafts.set(question.id, entry);
+  const options = Array.isArray(question.options) ? question.options : [];
+  /** @type {HTMLInputElement[]} */
+  const choices = [];
+  const custom = fieldInput(entry.custom, options.length ? '其他回答' : '输入回答', (/** @type {string} */ value) => {
+    entry.custom = value;
+    if (!multi && value.trim()) {
+      entry.selected = [];
+      for (const choice of choices) choice.checked = false;
+    }
+    updateSubmit();
+  }, { id: key, label: title, className: 'inbox-text' });
+  for (const option of options) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    choices.push(input);
+    input.type = multi ? 'checkbox' : 'radio';
+    input.name = key;
+    input.value = option.label;
+    input.checked = entry.selected.includes(option.label);
+    input.addEventListener('change', () => {
+      entry.selected = choices.filter(choice => choice.checked).map(choice => choice.value);
+      if (!multi) custom.value = entry.custom = '';
+      updateSubmit();
+    });
+    const caption = document.createElement('span');
+    caption.textContent = option.label;
+    if (option.description) caption.append(descNode(option.description, 'inbox-detail'));
+    label.append(input, caption);
+    group.append(label);
+  }
+  if (!isCloudViewer() && question.intent?.kind !== 'approval') group.append(custom);
+  return group;
+}
+
+/** Replies use the original option labels, including any recommendation suffix.
+ * @param {any} pending @param {HTMLElement} body @param {number} cardIndex */
+function renderQuestionFields(pending, body, cardIndex) {
+  const readOnly = isCloudViewer();
+  const disabled = readOnly || Boolean(pending.responding);
+  const drafts = pending.replies ??= new Map();
+  const submit = primaryButton('提交回答', () => {
+    const answers = pending.questions.map((/** @type {any} */ q) => {
+      const { selected, custom } = drafts.get(q.id);
+      return { id: q.id, selected, ...(custom.trim() ? { custom: custom.trim() } : {}) };
+    });
+    void invoke(AppCommands.SESSION_RESPOND_QUESTION, pending, { answers });
+  });
+  const updateSubmit = () => {
+    submit.disabled = disabled || !pending.questions.length || !pending.questions.every((/** @type {any} */ q) => {
+      const entry = drafts.get(q.id);
+      return entry?.selected.length || entry?.custom.trim();
+    });
+  };
+  for (const [index, question] of pending.questions.entries()) {
+    body.append(questionField(question, drafts, `question-${cardIndex}-${index}`, disabled, updateSubmit));
+  }
+  if (readOnly) {
+    body.append(descNode('只有查看权限，不能回答。', 'sheet-note'));
+    return;
+  }
+  if (pending.error) body.append(descNode(pending.error, 'sheet-note ext-error'));
+  const actions = document.createElement('div');
+  actions.className = 'approval-inbox-actions';
+  const cancel = ghostButton('取消回答', () => {
+    void invoke(AppCommands.SESSION_RESPOND_QUESTION, pending, { cancelled: true });
+  }, { disabled });
+  updateSubmit();
+  buttonBusy(submit, Boolean(pending.responding && !pending.cancelling));
+  buttonBusy(cancel, Boolean(pending.responding && pending.cancelling));
+  actions.append(cancel, submit);
+  body.append(actions);
+}
+
 export function renderApprovalInboxSheet() {
   const total = state.pendingApprovals.length + state.pendingQuestions.length;
-  const { layer, sheet } = sheetLayer('待处理审批', () => {
+  const { layer, sheet } = sheetLayer(state.pendingQuestions.length ? '待处理请求' : '待处理审批', () => {
     state.approvalInboxOpen = false;
     renderSheet();
   });
@@ -373,31 +536,7 @@ export function renderApprovalInboxSheet() {
     const card = document.createElement('article');
     card.className = 'approval-inbox-card';
     card.dataset.approvalId = item.approvalId || item.rpcId || '';
-    const top = document.createElement('div');
-    top.className = 'approval-inbox-head';
-    const sessionWrap = document.createElement('div');
-    sessionWrap.className = 'approval-inbox-session-wrap';
-    const dot = document.createElement('span');
-    dot.className = 'approval-inbox-dot';
-    dot.setAttribute('aria-hidden', 'true');
-    const sessionName = document.createElement('span');
-    sessionName.className = 'approval-inbox-session';
-    sessionName.textContent = inboxSessionTitle(item.sessionId);
-    sessionWrap.append(dot, sessionName);
-    top.append(sessionWrap);
-    if (item.sessionId) {
-      const jump = document.createElement('button');
-      jump.type = 'button';
-      jump.className = 'approval-inbox-jump';
-      jump.textContent = item.sessionId === state.sessionId ? '当前会话' : '查看会话';
-      jump.disabled = item.sessionId === state.sessionId;
-      jump.addEventListener('click', () => {
-        state.approvalInboxOpen = false;
-        renderSheet();
-        openSession(item.sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话'));
-      });
-      top.append(jump);
-    }
+    const top = inboxSessionHead(item.sessionId);
     const body = document.createElement('div');
     body.className = 'approval-inbox-body';
     const tool = document.createElement('p');
@@ -414,79 +553,24 @@ export function renderApprovalInboxSheet() {
     }
     const actions = document.createElement('div');
     actions.className = 'approval-inbox-actions';
-    if (item.legacy) {
-      actions.append(
-        approvalInboxActionButton('拒绝', 'ghost-btn', () => {
-          answerLegacyApproval('rejected', item).catch((/** @type {any} */ error) => showBanner(error.message));
-        }, 'rejected', item),
-        approvalInboxActionButton('允许一次', 'primary-btn', () => {
-          answerLegacyApproval('allowed-once', item).catch((/** @type {any} */ error) => showBanner(error.message));
-        }, 'allowed-once', item),
-      );
-    } else if (Array.isArray(item.actions) && item.actions.length) {
-      for (const action of item.actions) {
-        const className = action.variant === 'primary'
-          ? 'primary-btn'
-          : action.variant === 'danger' ? 'danger-btn' : 'ghost-btn';
-        actions.append(approvalInboxActionButton(action.label, className, () => {
-          respondToPendingApproval(item, responseForAction(action))
-            .catch((/** @type {any} */ error) => showBanner(error.message));
-        }, action.id, item));
-      }
+    if (isCloudViewer()) {
+      body.append(descNode('只有查看权限，不能审批。', 'sheet-note'));
+    } else if (item.host && !item.rpcId) {
+      body.append(descNode('正在同步审批状态…', 'sheet-note'));
     } else {
-      actions.append(
-        approvalInboxActionButton('拒绝', 'ghost-btn', () => {
-          respondToPendingApproval(item, genericResponse('deny'))
-            .catch((/** @type {any} */ error) => showBanner(error.message));
-        }, 'deny', item),
-        approvalInboxActionButton('允许一次', 'primary-btn', () => {
-          respondToPendingApproval(item, genericResponse('allow'))
-            .catch((/** @type {any} */ error) => showBanner(error.message));
-        }, 'allow', item),
-      );
+      actions.append(...approvalActionButtons(item));
     }
     card.append(top, body, actions);
     list.append(card);
   }
-  for (const question of state.pendingQuestions) {
+  for (const [index, question] of state.pendingQuestions.entries()) {
     const card = document.createElement('article');
     card.className = 'approval-inbox-card';
     card.dataset.questionId = question.requestId || '';
-    const top = document.createElement('div');
-    top.className = 'approval-inbox-head';
-    const sessionWrap = document.createElement('div');
-    sessionWrap.className = 'approval-inbox-session-wrap';
-    const dot = document.createElement('span');
-    dot.className = 'approval-inbox-dot';
-    dot.setAttribute('aria-hidden', 'true');
-    const sessionName = document.createElement('span');
-    sessionName.className = 'approval-inbox-session';
-    sessionName.textContent = inboxSessionTitle(question.sessionId);
-    sessionWrap.append(dot, sessionName);
-    const jump = document.createElement('button');
-    jump.type = 'button';
-    jump.className = 'approval-inbox-jump';
-    jump.textContent = '查看会话';
-    jump.addEventListener('click', () => {
-      state.approvalInboxOpen = false;
-      renderSheet();
-      openSession(question.sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话'));
-    });
-    top.append(sessionWrap, jump);
+    const top = inboxSessionHead(question.sessionId);
     const body = document.createElement('div');
     body.className = 'approval-inbox-body';
-    const tool = document.createElement('p');
-    tool.className = 'approval-inbox-tool';
-    tool.textContent = '需要回答问题';
-    body.append(tool);
-    if (question.title) {
-      const codeWell = document.createElement('div');
-      codeWell.className = 'approval-inbox-code';
-      const code = document.createElement('code');
-      code.textContent = question.title;
-      codeWell.append(code);
-      body.append(codeWell);
-    }
+    renderQuestionFields(question, body, index);
     card.append(top, body);
     list.append(card);
   }

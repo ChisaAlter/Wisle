@@ -1,11 +1,10 @@
-// app/new-session.js — split from app.js (#442).
 import { workspaceChoices, presetChoices, browseStartPath, workspaceIdFromCreate } from '../host/catalog.js';
 import { hostCall } from '../host/backend.js';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { operationError, setToast, showBanner } from './chrome.js?v=20261117-app-split';
 import { state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
-import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
+import { clearExclusiveDialogs, isCloudViewer } from './selectors.js?v=20261117-app-split';
 
 const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
 const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
@@ -37,6 +36,7 @@ export function updateNewSession(patch) {
 }
 
 export function startNewSessionChooser() {
+  if (isCloudViewer()) return showBanner('你在这个空间只有查看权限。');
   state.pickerSheet = '';
   state.pickerPage = '';
   state.history = null;
@@ -55,7 +55,7 @@ export function startNewSessionChooser() {
     workspaces: [
       noFolder,
       ...choices,
-      { id: '__browse__', name: '浏览本机目录…', cwd: '', browse: true },
+      { id: '__browse__', name: state.transport === 'cloud' ? '浏览工作目录…' : '浏览本机目录…', cwd: '', browse: true },
     ],
     browse: null,
     presets: [],

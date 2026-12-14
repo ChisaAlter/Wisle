@@ -2,255 +2,23 @@
 // (inline chips + 5s undo toast + quick reassign), Access approval, and Group chat
 // (threads, new thread, room/thread rename, local hide/reopen, create group)
 // riding E2EE `dshBots.rpc`.
-import { hostCall } from '../host/backend.js';
+import { createBotsBridge, normalizeGroupThreads, buildBotsDigest, buildQuickAnswerPayload } from '../host/bots-bridge.js';
+export { MOBILE_BOTS_RPC_ALLOWLIST, normalizeMobileAccessDecision, callBotsRpc, normalizeBotsList,
+  normalizeItemQuestions, normalizeBotItems, normalizeAccessRequests, normalizeBotGroups,
+  buildBotsDigest, createBotsBridge, buildQuickAnswerPayload } from '../host/bots-bridge.js';
 import { h } from '../ui/dom.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
 import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored-menus';
 // @ts-expect-error -- query-stamped sibling import required by mobile/web/app-structure.test.js
 import { tabListNode } from './nodes.js?v=20261117-app-split';
 
-export const MOBILE_BOTS_RPC_ALLOWLIST = Object.freeze([
-  'bots.list', 'bots.items.list', 'bots.items.detail', 'bots.items.ownerComment',
-  'bots.items.ownerStatus', 'bots.items.ownerSnooze', 'bots.items.ownerReassign', 'bots.items.owner.reassign',
-  'bots.access.list', 'bots.access.decide', 'bots.groups.list', 'bots.groups.create',
-  'bots.groups.messages', 'bots.groups.send', 'bots.groups.approvePlan', 'bots.groups.newThread',
-  'bots.groups.rename', 'bots.budget.get', 'bots.budget.usage', 'bots.decisions.read',
-]);
-
-const ALLOW_SET = new Set(MOBILE_BOTS_RPC_ALLOWLIST);
-const BOTS_TABS = [['digest', '战报'], ['needs_you', '拍板'], ['access', '审批'], ['groups', '群聊']];
+const BOTS_TABS = [['digest', '战报'], ['needs_you', '待处理'], ['access', '审批'], ['groups', '群聊']];
 const CLOSED_THREADS_STORAGE_KEY = 'dsh-bots.mobile.closedThreads';
 const UNDO_COUNTDOWN_SECONDS = 5;
 
-/** Normalize access decisions to the canonical protocol (`granted` | `declined`). @param {unknown} decision */
-export function normalizeMobileAccessDecision(decision) {
-  const raw = String(decision || '').trim().toLowerCase();
-  return (raw === 'granted' || raw === 'approve' || raw === 'approved') ? 'granted' : 'declined';
-}
-
-/** Invoke a whitelisted `bots.*` method over E2EE `dshBots.rpc`. */
-export async function callBotsRpc(/** @type {any} */ client, /** @type {string} */ method, /** @type {Record<string, unknown>} */ params = {}) {
-  const name = String(method || '').trim();
-  if (!ALLOW_SET.has(name)) throw new Error(`不允许的移动端大肥鱼方法：${name || '(empty)'}`);
-  return hostCall(client, 'dshBots.rpc', { method: name, params });
-}
-
-function pickStr(/** @type {any} */ record, /** @type {string[]} */ keys, fallback = '') {
-  if (!record || typeof record !== 'object') return fallback;
-  for (const key of keys) {
-    const value = record[key];
-    if (typeof value === 'string' && value.trim()) return value.trim();
-  }
-  return fallback;
-}
-
-/** Normalize bots list payload returned by `bots.list`. @param {any} raw */
-export function normalizeBotsList(raw) {
-  const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.bots) ? raw.bots : []);
-  return list.map((/** @type {any} */ bot) => ({
-    id: pickStr(bot, ['id', 'botId']),
-    name: pickStr(bot, ['name', 'displayName', 'id'], '未命名队友'),
-    status: pickStr(bot, ['status']) || pickStr(bot?.kickoff, ['status'], 'ready'),
-    needsYou: Number.isFinite(Number(bot?.needsYouCount ?? bot?.needsYou)) ? Number(bot?.needsYouCount ?? bot?.needsYou) : 0,
-    role: pickStr(bot, ['role', 'tagline']),
-  })).filter((/** @type {any} */ bot) => Boolean(bot.id));
-}
-
-function mapQuestionOptions(/** @type {any} */ rawOpts, recommendedIdx = -1) {
-  return (Array.isArray(rawOpts) ? rawOpts : []).map((/** @type {any} */ opt, /** @type {number} */ idx) => ({
-    label: pickStr(opt, ['label', 'title', 'text'], String(opt ?? '')),
-    detail: pickStr(opt, ['detail', 'description']),
-    recommended: recommendedIdx === idx || opt?.recommended === true,
-  })).filter((/** @type {any} */ opt) => Boolean(opt.label));
-}
-
-/** Normalize structured Ask questions attached to a Work Item across raw SQLite/view shapes. @param {any} item */
-export function normalizeItemQuestions(item) {
-  const rawAsk = item?.ask ?? item?.question?.data?.ask ?? item?.question?.ask ?? null;
-  if (rawAsk && Array.isArray(rawAsk.questions) && rawAsk.questions.length > 0) {
-    return rawAsk.questions.map((/** @type {any} */ q, /** @type {number} */ idx) => ({
-      prompt: pickStr(q, ['prompt', 'question'], `问题 ${idx + 1}`),
-      multi: q?.multi === true,
-      options: mapQuestionOptions(q?.options, q?.recommended),
-    })).filter((/** @type {any} */ q) => q.options.length > 0);
-  }
-  const decisions = item?.question?.decisions;
-  if (!Array.isArray(decisions) || !decisions.length) return [];
-  return decisions.map((/** @type {any} */ dec, /** @type {number} */ idx) => ({
-    prompt: pickStr(dec, ['question', 'prompt'], `问题 ${idx + 1}`),
-    multi: dec?.multi === true,
-    options: mapQuestionOptions(Array.isArray(dec?.replies) ? dec.replies : dec?.options),
-  })).filter((/** @type {any} */ q) => q.options.length > 0);
-}
-
-/** Extract normalized work items array from `bots.items.list`. @param {any} raw */
-export function normalizeBotItems(raw) {
-  const rows = Array.isArray(raw) ? raw : (Array.isArray(raw?.items) ? raw.items : []);
-  return rows.map((/** @type {any} */ item) => ({
-    uid: pickStr(item, ['uid', 'id']),
-    botId: pickStr(item, ['ownerBotId', 'botId']),
-    assigneeKind: pickStr(item, ['assigneeKind', 'assignee_kind'], 'bot'),
-    title: pickStr(item, ['title', 'summary'], '未命名事项'),
-    status: pickStr(item, ['status'], 'open'),
-    summary: pickStr(item, ['summary', 'note']),
-    waitNote: pickStr(item, ['waitNote', 'wait_note']),
-    waitUntil: Number(item?.waitUntil ?? item?.wait_until ?? 0) || null,
-    questionEventId: item?.question?.eventId ?? item?.questionEventId ?? item?.question?.id ?? item?.question_event ?? null,
-    questions: normalizeItemQuestions(item),
-    updatedAt: Number(item?.updatedAt ?? item?.createdAt ?? 0),
-  })).filter((/** @type {any} */ item) => Boolean(item.uid));
-}
-
-/** Extract normalized access requests from `bots.access.list`. @param {any} raw */
-export function normalizeAccessRequests(raw) {
-  const rows = Array.isArray(raw) ? raw : (Array.isArray(raw?.requests) ? raw.requests : (Array.isArray(raw?.items) ? raw.items : []));
-  return rows.map((/** @type {any} */ req) => ({
-    id: pickStr(req, ['id', 'requestId']),
-    botId: pickStr(req, ['botId']),
-    channel: pickStr(req, ['channel'], 'im'),
-    sender: pickStr(req, ['senderName', 'senderId'], '外部访客'),
-    note: pickStr(req, ['note', 'reason']),
-    status: pickStr(req, ['status'], 'pending'),
-  })).filter((/** @type {any} */ req) => Boolean(req.id));
-}
-
-function normalizeGroupThreads(/** @type {any} */ rawThreads) {
-  const threads = [];
-  const seen = new Set();
-  for (const thread of Array.isArray(rawThreads) ? rawThreads : []) {
-    if (!thread || typeof thread !== 'object') continue;
-    const id = typeof thread.id === 'string' ? thread.id.trim() : '';
-    if (seen.has(id)) continue;
-    seen.add(id);
-    threads.push({ id, title: pickStr(thread, ['title', 'name']) || null, createdAt: Number(thread.createdAt ?? 0) });
-  }
-  if (!seen.has('')) threads.unshift({ id: '', title: null, createdAt: 0 });
-  return threads;
-}
-
-/** Extract normalized multi-bot groups from `bots.groups.list`. @param {any} raw */
-export function normalizeBotGroups(raw) {
-  const rows = Array.isArray(raw) ? raw : (Array.isArray(raw?.groups) ? raw.groups : []);
-  return rows.map((/** @type {any} */ group) => {
-    const plan = group?.pendingPlan;
-    const rawIds = Array.isArray(group?.botIds) ? group.botIds
-      : (Array.isArray(group?.memberBotIds) ? group.memberBotIds
-        : (Array.isArray(group?.members) ? group.members.map((/** @type {any} */ m) => pickStr(m, ['botId', 'id'])) : []));
-    const botIds = rawIds.map(String).filter(Boolean);
-    const members = botIds.length || Number(group?.memberCount ?? 0);
-    return {
-      id: pickStr(group, ['id', 'groupId']),
-      name: pickStr(group, ['name', 'title'], '未命名群聊'),
-      botIds,
-      memberCount: Number.isFinite(members) ? members : 0,
-      threads: normalizeGroupThreads(group?.threads),
-      awaitingApproval: Boolean(group?.awaitingApproval || plan),
-      pendingPlanId: pickStr(plan, ['id']) || pickStr(group, ['pendingPlanId']),
-      pendingPlanSummary: pickStr(plan, ['summary']) || pickStr(group, ['pendingPlanSummary']),
-    };
-  }).filter((/** @type {any} */ group) => Boolean(group.id));
-}
-
-/** Build the 3-section mobile Digest report model (`needsYou`, `progress`, `fleet`). */
-export function buildBotsDigest(/** @type {any} */ snapshot = {}) {
-  const bots = Array.isArray(snapshot.bots) ? snapshot.bots : [];
-  const items = Array.isArray(snapshot.items) ? snapshot.items : [];
-  const access = Array.isArray(snapshot.access) ? snapshot.access : [];
-  const groups = Array.isArray(snapshot.groups) ? snapshot.groups : [];
-  const needsYouItems = items.filter((/** @type {any} */ item) => item.status === 'needs_you');
-  const pendingAccess = access.filter((/** @type {any} */ req) => req.status === 'pending');
-  const activeStatuses = new Set(['in_progress', 'open', 'working', 'planned', 'waiting']);
-  const doneItems = items.filter((/** @type {any} */ item) => item.status === 'done');
-  const usage = snapshot.budget && typeof snapshot.budget === 'object' ? snapshot.budget : null;
-  const costUsd = Number(usage?.costUsd ?? usage?.totalCostUsd ?? 0);
-  const limitUsd = Number(usage?.dailyLimitUsd ?? usage?.limitUsd ?? 0);
-  return {
-    needsYou: { count: needsYouItems.length + pendingAccess.length, items: needsYouItems, pendingAccess },
-    progress: { readyBots: bots.filter((/** @type {any} */ b) => b.status !== 'error').length, totalBots: bots.length, activeCount: items.filter((/** @type {any} */ i) => activeStatuses.has(i.status)).length, doneCount: doneItems.length, recentDone: doneItems.slice(0, 3) },
-    fleet: { groupCount: groups.length, pendingPlanCount: groups.filter((/** @type {any} */ g) => g.awaitingApproval).length, costUsd: Number.isFinite(costUsd) ? Number(costUsd.toFixed(4)) : 0, dailyLimitUsd: Number.isFinite(limitUsd) && limitUsd > 0 ? limitUsd : null, offPeak: usage?.isOffPeak === true },
-  };
-}
-
-/** Create a high-level mobile Bots RPC bridge over a paired daemon client. @param {any} client */
-export function createBotsBridge(client) {
-  const safeRead = async (/** @type {string} */ method, /** @type {Record<string, unknown>} */ params = {}) => {
-    try { return await callBotsRpc(client, method, params); } catch { return null; }
-  };
-  return {
-    async loadOverview() {
-      const [botsRaw, itemsRaw, accessRaw, groupsRaw, budgetRaw] = await Promise.all([
-        callBotsRpc(client, 'bots.list', {}),
-        safeRead('bots.items.list', { includeClosed: true }),
-        safeRead('bots.access.list', {}),
-        safeRead('bots.groups.list', {}),
-        safeRead('bots.budget.usage', {}),
-      ]);
-      const bots = normalizeBotsList(botsRaw);
-      const items = normalizeBotItems(itemsRaw);
-      const access = normalizeAccessRequests(accessRaw);
-      const groups = normalizeBotGroups(groupsRaw);
-      const budget = budgetRaw && typeof budgetRaw === 'object' ? budgetRaw : null;
-      return { bots, items, access, groups, budget, digest: buildBotsDigest({ bots, items, access, groups, budget }) };
-    },
-    async loadItemDetail(/** @type {string} */ uid) {
-      const [detail, decisions] = await Promise.all([
-        callBotsRpc(client, 'bots.items.detail', { uid }),
-        safeRead('bots.decisions.read', { itemUid: uid }),
-      ]);
-      return { detail, decisions: Array.isArray(decisions?.rows) ? decisions.rows : [] };
-    },
-    replyItem: (/** @type {string} */ uid, /** @type {string} */ text) => callBotsRpc(client, 'bots.items.ownerComment', { uid, text: String(text || '').trim() }),
-    answerItem(/** @type {string} */ uid, /** @type {any} */ opts = {}) {
-      const { text = '', questionEventId = null, decisions = null, requestId = null } = opts || {};
-      return callBotsRpc(client, 'bots.items.ownerComment', {
-        uid,
-        text: String(text || '').trim(),
-        ...(questionEventId !== null && questionEventId !== undefined ? { questionEventId, answers: questionEventId } : {}),
-        ...(Array.isArray(decisions) ? { decisions } : {}),
-        ...(requestId ? { requestId } : {}),
-      });
-    },
-    reassignItem(/** @type {string} */ uid, /** @type {any} */ opts = {}) {
-      const { toBotId = null, assigneeKind = null, reason = '' } = opts || {};
-      const cleanBotId = typeof toBotId === 'string' && toBotId.trim() ? toBotId.trim() : null;
-      const kind = (assigneeKind === 'owner' || assigneeKind === 'bot') ? assigneeKind : (cleanBotId ? 'bot' : 'owner');
-      return callBotsRpc(client, 'bots.items.ownerReassign', { uid, toBotId: kind === 'owner' ? null : cleanBotId, assigneeKind: kind, ...(reason ? { reason: String(reason).trim() } : {}) });
-    },
-    updateItemStatus: (/** @type {string} */ uid, /** @type {string} */ status, note = '') => callBotsRpc(client, 'bots.items.ownerStatus', { uid, status, ...(note ? { note } : {}) }),
-    snoozeItem: (/** @type {string} */ uid, /** @type {number | null} */ until) => callBotsRpc(client, 'bots.items.ownerSnooze', { items: [uid], until }),
-    decideAccess: (/** @type {string} */ requestId, /** @type {unknown} */ decision) => callBotsRpc(client, 'bots.access.decide', { id: requestId, requestId, decision: normalizeMobileAccessDecision(decision) }),
-    createGroup(/** @type {any} */ opts = {}) {
-      const { name = '', botIds = [], replyMode = null } = opts || {};
-      const cleanName = String(name || '').trim();
-      const cleanBotIds = Array.isArray(botIds) ? botIds.map(String).filter(Boolean) : [];
-      return callBotsRpc(client, 'bots.groups.create', { ...(cleanName ? { name: cleanName } : {}), botIds: cleanBotIds, ...(replyMode ? { replyMode } : {}) });
-    },
-    loadGroupMessages(/** @type {string} */ groupId, /** @type {any} */ options = {}) {
-      const threadId = typeof options?.threadId === 'string' ? options.threadId.trim() : '';
-      return callBotsRpc(client, 'bots.groups.messages', { groupId, ...(threadId ? { threadId } : {}), ...(Number.isInteger(options?.limit) ? { limit: options.limit } : {}) });
-    },
-    sendGroupMessage: (/** @type {string} */ groupId, /** @type {string} */ text, /** @type {any} */ options = {}) => callBotsRpc(client, 'bots.groups.send', { groupId, text: String(text || '').trim(), ...(typeof options?.threadId === 'string' && options.threadId.trim() ? { threadId: options.threadId.trim() } : {}) }),
-    createGroupThread(/** @type {string} */ groupId, /** @type {any} */ opts = {}) {
-      const { title = '', threadId = undefined } = opts || {};
-      return callBotsRpc(client, 'bots.groups.newThread', { groupId, ...(String(title || '').trim() ? { title: String(title).trim() } : {}), ...(threadId ? { threadId } : {}) });
-    },
-    renameGroup(/** @type {any} */ opts = {}) {
-      const { groupId, name, threadId, threadTitle } = opts || {};
-      return callBotsRpc(client, 'bots.groups.rename', {
-        groupId,
-        ...(name !== undefined ? { name: String(name).trim() } : {}),
-        ...(threadId !== undefined ? { threadId: String(threadId) } : {}),
-        ...(threadTitle !== undefined ? { threadTitle: String(threadTitle).trim() } : {}),
-      });
-    },
-    approveGroupPlan: (/** @type {string} */ groupId, /** @type {string} */ planId, approved = true) => callBotsRpc(client, 'bots.groups.approvePlan', { groupId, planId, approved }),
-    getBudget: (/** @type {string} */ botId) => callBotsRpc(client, 'bots.budget.get', { botId }),
-  };
-}
-
-function readClosedThreadsFromStorage() {
+function readClosedThreadsFromStorage(/** @type {string} */ storageKey) {
   try {
-    const raw = typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage.getItem(CLOSED_THREADS_STORAGE_KEY) : null;
+    const raw = typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage.getItem(storageKey) : null;
     const parsed = raw ? JSON.parse(raw) : null;
     return Array.isArray(parsed) ? parsed.filter((v) => typeof v === 'string' && v) : [];
   } catch {
@@ -258,21 +26,30 @@ function readClosedThreadsFromStorage() {
   }
 }
 
-function writeClosedThreadsToStorage(/** @type {string[]} */ keys) {
+function writeClosedThreadsToStorage(/** @type {string} */ storageKey, /** @type {string[]} */ keys) {
   try {
-    if (typeof globalThis.localStorage !== 'undefined') globalThis.localStorage.setItem(CLOSED_THREADS_STORAGE_KEY, JSON.stringify(keys));
+    if (typeof globalThis.localStorage !== 'undefined') globalThis.localStorage.setItem(storageKey, JSON.stringify(keys));
   } catch { /* Ignore storage quota or headless test environments. */ }
 }
 
 /** Ensure `state.botsView` holds consistent UI state. @param {any} state */
 export function ensureBotsState(state) {
-  if (!state.botsView || typeof state.botsView !== 'object') state.botsView = {};
+  const client = state.chisacode?.client || state.cloud?.client;
+  // Switching cloud Spaces does not replace the active client.
+  const spaceId = state.cloud?.spaceId || '';
+  if (!state.botsView || state.botsView.client !== client || state.botsView.spaceId !== spaceId) {
+    clearPendingUndoTimer(state.botsView);
+    const storageKey = spaceId
+      ? CLOSED_THREADS_STORAGE_KEY + ':' + JSON.stringify([state.cloud.accountKey, spaceId])
+      : CLOSED_THREADS_STORAGE_KEY;
+    state.botsView = { client, spaceId, storageKey, closedThreadKeys: readClosedThreadsFromStorage(storageKey) };
+  }
   const defaults = {
     tab: 'digest', loading: false, busy: false, error: '', bots: [], items: [], access: [], groups: [], budget: null,
-    digest: buildBotsDigest(), selectedItemUid: '', itemDetail: null, itemDecisions: [], selectedGroupId: '', selectedThreadId: '',
-    groupMessages: [], replyDrafts: {}, groupDraft: '', quickPicks: {}, reassignOpenUid: '', pendingUndo: null,
+    budgetBotId: '', budgetError: '', digest: buildBotsDigest(), selectedItemUid: '', itemDetail: null, itemDecisions: [], selectedGroupId: '', selectedThreadId: '',
+    groupMessages: [], reviewDrafts: {}, replyDrafts: {}, groupDrafts: {}, quickPicks: {}, reassignOpenUid: '', pendingUndo: null,
     createGroupOpen: false, createGroupName: '', createGroupBotIds: [], newThreadTitle: '', renamingKind: '', renameDraft: '',
-    showClosedThreads: false, closedThreadKeys: readClosedThreadsFromStorage(),
+    showClosedThreads: false, unavailable: false,
   };
   for (const [key, val] of Object.entries(defaults)) if (state.botsView[key] === undefined) state.botsView[key] = val;
   return state.botsView;
@@ -301,22 +78,6 @@ export function getBotsOverlayElement(/** @type {HTMLElement | null} */ phone) {
   return phone ? phone.querySelector('[data-bots-overlay="true"]') : null;
 }
 
-/** Build combined answer text & decisions payload from picked option indices. */
-export function buildQuickAnswerPayload(/** @type {any} */ item, /** @type {Record<number, number[]>} */ picksMap) {
-  const questions = Array.isArray(item?.questions) ? item.questions : [];
-  /** @type {string[]} */
-  const lines = [];
-  const decisions = questions.map((/** @type {any} */ q, /** @type {number} */ idx) => {
-    const picks = Array.isArray(picksMap?.[idx]) ? [...picksMap[idx]].sort((a, b) => a - b) : [];
-    const labels = picks.map((/** @type {number} */ optIdx) => q.options?.[optIdx]?.label).filter((/** @type {unknown} */ label) => typeof label === 'string' && label);
-    if (labels.length > 0) lines.push(questions.length > 1 ? `${q.prompt} → ${labels.join('、')}` : labels.join('、'));
-    return { picks };
-  });
-  const choiceKey = decisions.map((/** @type {any} */ d, /** @type {number} */ i) => `${i}:${d.picks.join(',')}`).join('|');
-  const qPart = item?.questionEventId !== undefined && item?.questionEventId !== null ? String(item.questionEventId) : 'none';
-  return { text: lines.join('\n').trim(), decisions, questionEventId: item?.questionEventId ?? null, requestId: `ask:${item?.uid || 'item'}:${qPart}:${choiceKey}`.slice(0, 128) };
-}
-
 function cardSection(/** @type {string} */ title, /** @type {string} */ desc, /** @type {any[]} */ ...children) {
   return h('section', { class: 'set-section' },
     h('div', { class: 'set-section-head' }, title ? h('h3', { class: 'set-section-title' }, title) : null, desc ? h('p', { class: 'set-section-desc' }, desc) : null),
@@ -342,23 +103,25 @@ function textInput(/** @type {string} */ placeholder, /** @type {string} */ valu
   return el;
 }
 
-function renderDigestTab(/** @type {any} */ view, /** @type {(tab: string) => void} */ switchTab) {
-  const digest = view.digest || buildBotsDigest(view);
-  const budgetText = digest.fleet.dailyLimitUsd ? `$${digest.fleet.costUsd} / $${digest.fleet.dailyLimitUsd}` : `$${digest.fleet.costUsd}`;
+function renderDigestTab(/** @type {any} */ view, /** @type {any} */ actions) {
+  const { needsYou, progress, fleet } = view.digest;
+  const accessText = view.accessUnavailable ? '审批读取失败' : `${needsYou.pendingAccess.length} 条审批`;
+  const groupText = view.groupsUnavailable ? '群聊读取失败' : `${fleet.groupCount} 个群聊 · ${fleet.pendingPlanCount} 个计划待批`;
   const digestGroup = h('div', { class: 'group' },
-    infoRow('1. 需你拍板', `${digest.needsYou.items.length} 条事项待回复 · ${digest.needsYou.pendingAccess.length} 条访问审批`,
-      actionButton('去处理', 'ghost-btn', () => switchTab(digest.needsYou.items.length ? 'needs_you' : 'access'))),
-    infoRow('2. 舰队进展', `${digest.progress.readyBots}/${digest.progress.totalBots} 队友就绪 · ${digest.progress.activeCount} 进行中 · ${digest.progress.doneCount} 已完成`,
-      badgeValue(`${digest.progress.doneCount} 完成`)),
-    infoRow('3. 群聊与费用', `${digest.fleet.groupCount} 个群聊${digest.fleet.pendingPlanCount ? `（${digest.fleet.pendingPlanCount} 个计划待批）` : ''} · 今日 ${budgetText}`,
-      actionButton('看群聊', 'ghost-btn', () => switchTab('groups'))));
+    infoRow('待你处理', `${needsYou.questions} 条拍板 · ${needsYou.reviews} 条验收 · ${accessText}`,
+      actionButton('去处理', 'ghost-btn', () => actions.switchTab(needsYou.items.length ? 'needs_you' : 'access'))),
+    infoRow('工作进展', `${progress.activeCount} 进行中 · ${progress.waitingCount} 等待中 · ${progress.doneCount} 已完成`),
+    infoRow('群聊', groupText, actionButton('看群聊', 'ghost-btn', () => actions.switchTab('groups'))));
+  const budgetText = view.budgetError ? `用量读取失败：${view.budgetError}`
+    : fleet.costUsd === null ? '费用尚未计量' : '$' + fleet.costUsd.toFixed(4) + (fleet.dailyLimitUsd === null ? '' : ' / $' + fleet.dailyLimitUsd);
   const botRows = view.bots.length
-    ? view.bots.map((/** @type {any} */ bot) => infoRow(bot.name, bot.role || bot.status, badgeValue(bot.needsYou > 0 ? `${bot.needsYou} 待拍板` : bot.status)))
+    ? view.bots.map((/** @type {any} */ bot) => {
+      const selected = view.budgetBotId === bot.id;
+      return infoRow(bot.name, [bot.role, bot.needsYou > 0 ? `${bot.needsYou} 待处理` : '', selected ? budgetText : ''].filter(Boolean).join(' · '),
+        actionButton('查看用量', 'ghost-btn', () => actions.onUsage(bot.id), view.busy || view.loading, { 'aria-pressed': String(selected) }));
+    })
     : [h('p', { class: 'row-desc' }, '暂未创建大肥鱼队友，可在电脑端开启或创建。')];
-  return [
-    cardSection('三段式战报 Digest', '概览需拍板事项、当前进展与预算群聊。', digestGroup),
-    cardSection('队友状态', '', h('div', { class: 'group' }, ...botRows)),
-  ];
+  return [cardSection('今日战报', '', digestGroup), cardSection('队友用量', '按队友查看今天的费用和预算（UTC）。', h('div', { class: 'group' }, ...botRows))];
 }
 
 function renderItemQuickChips(/** @type {any} */ view, /** @type {any} */ item, /** @type {any} */ handlers) {
@@ -366,12 +129,15 @@ function renderItemQuickChips(/** @type {any} */ view, /** @type {any} */ item, 
   if (questions.length === 0) return null;
   const picksMap = view.quickPicks[item.uid] || {};
   const needsExplicitSubmit = questions.length > 1 || questions.some((/** @type {any} */ q) => q.multi);
-  const hasAnyPick = questions.some((/** @type {any} */ _q, /** @type {number} */ idx) => (picksMap[idx]?.length || 0) > 0);
+  const allPicked = questions.every((/** @type {any} */ _q, /** @type {number} */ idx) => (picksMap[idx]?.length || 0) > 0);
   const qBlocks = questions.map((/** @type {any} */ q, /** @type {number} */ qIdx) => {
     const picked = Array.isArray(picksMap[qIdx]) ? picksMap[qIdx] : [];
-    const chipButtons = q.options.map((/** @type {any} */ opt, /** @type {number} */ optIdx) => {
+    const chipButtons = q.options.map((/** @type {any} */ opt, /** @type {number} */ optIdx) => ({ opt, optIdx }))
+      .sort((/** @type {any} */ a, /** @type {any} */ b) => Number(b.opt.recommended) - Number(a.opt.recommended))
+      .map((/** @type {any} */ { opt, optIdx }) => {
       const selected = picked.includes(optIdx);
-      return actionButton(opt.recommended ? `★ ${opt.label}` : opt.label, selected ? 'chip selector-chip' : 'chip',
+      const label = [opt.recommended ? '推荐：' + opt.label : opt.label, opt.detail].filter(Boolean).join(' · ');
+      return actionButton(label, selected ? 'chip selector-chip' : 'chip',
         () => handlers.onSelectOption(item, qIdx, optIdx), view.busy,
         { dataset: { quickOption: `${item.uid}:${qIdx}:${optIdx}`, selected: selected ? 'true' : 'false' }, 'aria-pressed': String(selected) });
     });
@@ -380,7 +146,7 @@ function renderItemQuickChips(/** @type {any} */ view, /** @type {any} */ item, 
         h('div', { class: 'hair-title' }, q.multi ? `${q.prompt}（多选）` : q.prompt),
         h('div', { class: 'action-row' }, ...chipButtons)));
   });
-  if (needsExplicitSubmit && hasAnyPick) {
+  if (needsExplicitSubmit && allPicked) {
     qBlocks.push(h('div', { class: 'action-row' },
       actionButton('提交所选回答', 'primary-btn', () => handlers.onSubmitQuickAnswer(item), view.busy, { dataset: { quickSubmit: item.uid } })));
   }
@@ -399,27 +165,42 @@ function renderUndoCountdownToast(/** @type {any} */ view, /** @type {any} */ ha
           actionButton('撤销', 'ghost-btn', handlers.onCancelUndo, false, { dataset: { undoCancel: 'true' } })))));
 }
 
+const decisionLabels = new Map([
+  ['execute', '执行'], ['verify', '验证'], ['reassign', '转派'], ['needs_you', '待拍板'],
+  ['completed', '已完成'], ['verified', '已验证'], ['failed', '失败'], ['owner', '我'],
+]);
+
+function decisionRow(/** @type {any} */ row, /** @type {Map<string, string>} */ botNames) {
+  const title = [row.phase, row.decision].filter(Boolean).map(code => decisionLabels.get(code) || code).join(' · ');
+  const actor = botNames.get(row.actor?.replace(/^bot:/, '')) || decisionLabels.get(row.actor) || row.actor;
+  const desc = [[actor, row.notes].filter(Boolean).join(' · '), row.evidence].filter(Boolean).join('\n');
+  const date = new Date(row.ts);
+  const time = Number.isNaN(date.getTime()) ? '' : date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return infoRow(title || '决策', desc, time ? badgeValue(time) : null);
+}
+
 function renderNeedsYouTab(/** @type {any} */ view, /** @type {any} */ actions) {
-  const needs = (view.items || []).filter((/** @type {any} */ item) => item.status === 'needs_you');
+  const needs = view.digest.needsYou.items;
+  const botNameMap = new Map((view.bots || []).map((/** @type {any} */ b) => [b.id, b.name]));
   if (view.selectedItemUid) {
     const item = (view.items || []).find((/** @type {any} */ row) => row.uid === view.selectedItemUid);
+    if (!view.itemDetail) return [h('p', { class: 'notice' }, view.busy ? '正在读取决策记录…' : '请刷新后重试。')];
     const trailRows = (view.itemDecisions || []).length
-      ? view.itemDecisions.map((/** @type {any} */ row) => infoRow(`${row.phase || 'decision'} · ${row.decision || ''}`,
-        [row.actor, row.notes || row.evidence].filter(Boolean).join(' · '), badgeValue(String(row.ts || '').slice(11, 16))))
-      : [h('p', { class: 'row-desc' }, '暂无决策轨记录。')];
+      ? view.itemDecisions.map((/** @type {any} */ row) => decisionRow(row, botNameMap))
+      : [h('p', { class: 'row-desc' }, '暂无决策记录。')];
     return [cardSection(item?.title || view.selectedItemUid, item?.summary || '事项详情', h('div', { class: 'group' }, ...trailRows))];
   }
   if (!needs.length) return [h('p', { class: 'notice' }, '当前没有需要你拍板的事项。')];
-  const botNameMap = new Map((view.bots || []).map((/** @type {any} */ b) => [b.id, b.name]));
-  return needs.map((/** @type {any} */ item) => {
+  const sections = needs.map((/** @type {any} */ item) => {
     const ownerLabel = item.assigneeKind === 'owner' ? '当前负责：我本人'
       : (botNameMap.get(item.botId) ? `负责：${botNameMap.get(item.botId)}` : '');
+    if (item.status === 'review') return renderReviewItem(view, item, ownerLabel, actions);
     const desc = [ownerLabel, item.summary || '等待主人拍板'].filter(Boolean).join(' · ');
-    const input = textInput('输入拍板意见并回复…', view.replyDrafts[item.uid], (/** @type {string} */ val) => { view.replyDrafts[item.uid] = val; });
+    const draftKey = item.uid + ':' + item.questionEventId;
+    const input = textInput('输入拍板意见并回复…', view.replyDrafts[draftKey], (/** @type {string} */ val) => { view.replyDrafts[draftKey] = val; }, { focusKey: 'reply:' + draftKey });
     const rowActions = h('div', { class: 'action-row' },
-      actionButton('回复', 'primary-btn', () => actions.onReply(item.uid, input.value), view.busy),
+      actionButton('回复', 'primary-btn', () => actions.onReply(item, draftKey, input.value), view.busy),
       actionButton('转派', 'ghost-btn', () => actions.onToggleReassign(item.uid), view.busy, { dataset: { reassignToggle: item.uid } }),
-      actionButton('完成', 'ghost-btn', () => actions.onDone(item.uid), view.busy),
       actionButton('延后1h', 'ghost-btn', () => actions.onSnooze(item.uid), view.busy),
       actionButton('决策轨', 'ghost-btn', () => actions.onOpenDetail(item.uid), view.busy));
     let reassignPicker = null;
@@ -434,9 +215,32 @@ function renderNeedsYouTab(/** @type {any} */ view, /** @type {any} */ actions) 
     }
     return cardSection(item.title, desc, renderItemQuickChips(view, item, actions), h('div', { class: 'group' }, input, rowActions, reassignPicker));
   });
+  if (view.nextCursor && needs.length < view.digest.needsYou.questions + view.digest.needsYou.reviews) {
+    sections.push(actionButton('加载更多待处理事项', 'ghost-btn', actions.onMore, view.busy));
+  }
+  return sections;
+}
+
+function renderReviewItem(/** @type {any} */ view, /** @type {any} */ item, /** @type {string} */ ownerLabel, /** @type {any} */ actions) {
+  const review = item.activeReview;
+  const label = [ownerLabel, '待验收'].filter(Boolean).join(' · ');
+  if (!review?.reviewUid) return cardSection(item.title, label, infoRow('暂未收到交付内容', '请刷新或在电脑上查看。'));
+  const id = review.reviewUid;
+  const report = review.kind === 'report';
+  const published = review.phase === 'publishing';
+  const reason = textInput('退回时请填写需要补充的内容', view.reviewDrafts[id], (/** @type {string} */ val) => { view.reviewDrafts[id] = val; }, { focusKey: 'review:' + id });
+  return cardSection(item.title, label, h('div', { class: 'group' },
+    infoRow(report ? '交付报告' : '代码改动', review.summary || '未附交付说明'),
+    !report ? infoRow(published ? '正在合入' : '请在电脑上查看并批准代码合入', review.candidateOid?.slice(0, 8) || '') : null,
+    published ? null : reason,
+    h('div', { class: 'action-row' },
+      report && !published ? actionButton('接受报告', 'primary-btn', () => actions.onReview(item, 'accept'), view.busy, { dataset: { acceptReport: id } }) : null,
+      published ? null : actionButton('退回补充', 'ghost-btn', () => actions.onReview(item, 'return', reason.value.trim()), view.busy, { dataset: { returnReview: id } }),
+      actionButton('决策轨', 'ghost-btn', () => actions.onOpenDetail(item.uid), view.busy))));
 }
 
 function renderAccessTab(/** @type {any} */ view, /** @type {(id: string, d: 'granted' | 'declined') => void} */ onDecide) {
+  if (view.accessUnavailable) return [h('p', { class: 'error' }, '访问审批读取失败，请刷新。')];
   const pending = (view.access || []).filter((/** @type {any} */ req) => req.status === 'pending');
   if (!pending.length) return [h('p', { class: 'notice' }, '当前没有待处理的访问审批。')];
   return pending.map((/** @type {any} */ req) => cardSection(`${req.sender} · ${req.channel}`, req.note || '请求接入大肥鱼对话',
@@ -478,13 +282,48 @@ function renderGroupThreadControls(/** @type {any} */ view, /** @type {any} */ c
     h('div', { class: 'action-row' }, renameRoomBtn, renameThreadBtn, hideThreadBtn, toggleClosedBtn));
 }
 
+function groupAuthorLabel(/** @type {any} */ message, /** @type {any[]} */ bots) {
+  const author = message.author;
+  const label = [message.senderName, message.authorName, author?.name, author].find(name => typeof name === 'string' && name.trim());
+  if (label) return label;
+  if (author?.kind === 'owner') return '我';
+  if (author?.kind === 'bot') return bots.find(bot => bot.id === (author.id ?? author.botId))?.name || '队友';
+  return typeof message.role === 'string' ? message.role : '成员';
+}
+
 function renderGroupMessageStream(/** @type {any} */ view, /** @type {any} */ group) {
   const rawMsgs = Array.isArray(view.groupMessages) ? view.groupMessages : [];
   const visibleMsgs = rawMsgs.filter((/** @type {any} */ m) => !(m?.quietWake === true && !String(m?.text || m?.content || '').trim()));
   const msgNodes = visibleMsgs.length
-    ? visibleMsgs.slice(-20).map((/** @type {any} */ m) => infoRow(String(m?.senderName || m?.author?.name || m?.author || m?.role || '成员'), String(m?.text || m?.content || ''), Number(m?.durationMs) > 0 ? badgeValue(`${Math.max(1, Math.round(Number(m.durationMs) / 1000))}s`) : null))
+    ? visibleMsgs.slice(-20).map((/** @type {any} */ m) => infoRow(groupAuthorLabel(m, view.bots), String(m?.text || m?.content || ''), Number(m?.durationMs) > 0 ? badgeValue(`${Math.max(1, Math.round(Number(m.durationMs) / 1000))}s`) : null))
     : [h('p', { class: 'row-desc' }, '暂无群聊消息。')];
   return cardSection(group?.name || '群聊消息', '', h('div', { class: 'group' }, ...msgNodes));
+}
+
+const planStateLabels = new Map([
+  ['planning', '编制中'], ['awaiting_approval', '待批准'], ['executing', '执行中'],
+  ['completed', '已完成'], ['blocked', '受阻'], ['failed', '执行失败'], ['stopped', '已停止'],
+]);
+
+function renderGroupPlans(/** @type {any} */ view, /** @type {any} */ group, /** @type {any} */ actions) {
+  const messages = view.groupMessages.filter((/** @type {any} */ m) => m.planGate && (m.threadId ?? '') === view.selectedThreadId);
+  const plans = messages.filter((/** @type {any} */ m) => m.planGate.status === 'awaiting_approval');
+  const latest = messages.at(-1);
+  if (latest && !plans.includes(latest)) plans.push(latest);
+  return plans.map((/** @type {any} */ message) => {
+    const gate = message.planGate;
+    const pending = gate.status === 'awaiting_approval';
+    const valid = message.id && Number.isInteger(gate.planRevision) && gate.planRevision > 0;
+    const steps = Array.isArray(gate.steps) ? gate.steps : [];
+    const title = '协调计划 · ' + (planStateLabels.get(gate.status) || gate.status);
+    const desc = [message.text, gate.error || gate.summary, !steps.length ? gate.planText : ''].filter(Boolean).join(' · ');
+    return cardSection(title, desc, h('div', { class: 'group' },
+      ...steps.map((/** @type {any} */ step) => infoRow(step.task || step.title || step.stepId,
+        [view.bots.find((/** @type {any} */ bot) => bot.id === step.botId)?.name || step.botName, step.error || step.result?.error].filter(Boolean).join(' · '))),
+      pending && !valid ? infoRow('计划版本不完整', '请刷新群聊。') : null,
+      pending && valid ? h('div', { class: 'action-row' }, actionButton('批准计划 · 第 ' + gate.planRevision + ' 版', 'primary-btn',
+        () => actions.onApprovePlan(group.id, message), view.busy || view.loading, { dataset: { approveMessage: message.id } })) : null));
+  });
 }
 
 function renderGroupRoom(/** @type {any} */ view, /** @type {any} */ actions) {
@@ -496,22 +335,22 @@ function renderGroupRoom(/** @type {any} */ view, /** @type {any} */ actions) {
   const currentThread = allThreads.find((/** @type {any} */ t) => t.id === (view.selectedThreadId || '')) ?? openThreads[0] ?? allThreads[0];
   const activeThreadId = currentThread ? currentThread.id : '';
   const renameBox = renderGroupRenameBox(view, view.selectedGroupId, actions);
-  const msgInput = textInput('发消息到群聊…', view.groupDraft, (/** @type {string} */ val) => { view.groupDraft = val; });
+  const draftKey = JSON.stringify([view.selectedGroupId, activeThreadId]);
+  const msgInput = textInput('发消息到群聊…', view.groupDrafts[draftKey], (/** @type {string} */ val) => { view.groupDrafts[draftKey] = val; }, { focusKey: 'message:' + draftKey });
 
   const nodes = [renderGroupThreadControls(view, { group, openThreads, closedThreads, currentThread, activeThreadId }, actions)];
   if (renameBox) nodes.push(renameBox);
   if (closedThreads.length > 0 && view.showClosedThreads) {
     nodes.push(cardSection('已关闭 / 隐藏线程', '仅在本地隐藏，随时可重新打开继续对话。', h('div', { class: 'group' }, ...closedThreads.map((/** @type {any} */ t) => infoRow(threadDisplayTitle(t), '已本地隐藏', actionButton('重开', 'ghost-btn', () => actions.onReopenThread(view.selectedGroupId, t.id), view.busy, { dataset: { reopenThread: t.id } }))))));
   }
-  if (group?.awaitingApproval) {
-    nodes.push(cardSection('待批准协调计划', group.pendingPlanSummary || '协调者已产出执行计划，批准后开始并行执行。', actionButton('批准计划', 'primary-btn', () => actions.onApprovePlan(group.id, group.pendingPlanId), view.busy)));
-  }
+  if (group) nodes.push(...renderGroupPlans(view, group, actions));
   nodes.push(renderGroupMessageStream(view, group));
   nodes.push(h('div', { class: 'group' }, msgInput, actionButton('发送', 'primary-btn', () => actions.onSend(view.selectedGroupId, msgInput.value, activeThreadId), view.busy)));
   return nodes;
 }
 
 function renderGroupsTab(/** @type {any} */ view, /** @type {any} */ actions) {
+  if (view.groupsUnavailable) return [h('p', { class: 'error' }, '群聊读取失败，请刷新。')];
   if (view.selectedGroupId) return renderGroupRoom(view, actions);
   const nodes = [h('div', { class: 'action-row' }, actionButton(view.createGroupOpen ? '收起表单' : '新建鱼群', 'primary-btn', actions.onToggleCreateGroup, view.busy, { dataset: { newGroupToggle: 'true' } }))];
   if (view.createGroupOpen) {
@@ -524,7 +363,15 @@ function renderGroupsTab(/** @type {any} */ view, /** @type {any} */ actions) {
         h('div', { class: 'action-row' }, actionButton('创建鱼群', 'primary-btn', actions.onCreateGroup, view.busy || pickedSet.size < 2, { dataset: { createGroupSubmit: 'true' } }), actionButton('取消', 'ghost-btn', actions.onToggleCreateGroup, false)))));
   }
   if (!view.groups.length) { nodes.push(h('p', { class: 'notice' }, '还没有多 Bot 群聊。')); return nodes; }
-  const rows = view.groups.map((/** @type {any} */ group) => infoRow(group.name, `${group.memberCount} 位成员${group.awaitingApproval ? ' · 待批准计划' : ''}`, actionButton('进入', 'ghost-btn', () => actions.onOpenGroup(group.id))));
+  const rows = view.groups.flatMap((/** @type {any} */ group) => [
+    infoRow(group.name, group.memberCount + ' 位成员', actionButton('进入', 'ghost-btn', () => actions.onOpenGroup(group.id), view.busy)),
+    ...group.pendingPlans.map((/** @type {any} */ plan) => {
+      const thread = group.threads.find((/** @type {any} */ t) => t.id === plan.threadId);
+      const label = thread ? threadDisplayTitle(thread) : '群话题';
+      return infoRow(label + ' · 计划待批', '消息 #' + plan.sequence + ' · 第 ' + plan.planRevision + ' 版',
+        actionButton('查看计划', 'ghost-btn', () => actions.onOpenGroup(group.id, plan), view.busy, { dataset: { openPlan: plan.messageId } }));
+    }),
+  ]);
   nodes.push(cardSection('多 Bot 群聊', '查看群消息、切换/新建话题线程或批准协调计划。', h('div', { class: 'group' }, ...rows)));
   return nodes;
 }
@@ -541,13 +388,25 @@ export function syncBotsDrawerEntry(/** @type {{ drawer: HTMLElement | null, sta
     btn.addEventListener('click', onOpen);
     nav.append(btn);
   }
+  if (state.cloud?.role === 'viewer') btn.classList.add('hidden');
+  else btn.classList.remove('hidden');
   const countEl = btn.querySelector('[data-nav-bots-count="true"]');
   const pendingCount = ensureBotsState(state).digest?.needsYou?.count || 0;
   if (countEl) countEl.textContent = pendingCount > 0 ? String(pendingCount) : '';
 }
 
-function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rerender, /** @type {(fn: (bridge: any) => Promise<any>) => Promise<void>} */ runAction) {
-  if (view.tab === 'digest') return renderDigestTab(view, (nextTab) => { view.tab = nextTab; rerender(); });
+function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rerender, /** @type {(fn: (bridge: any) => Promise<any>, refresh?: boolean | 'always') => Promise<void>} */ runAction) {
+  if (view.loading && !view.bots.length) return [h('p', { class: 'notice', role: 'status' }, '正在读取队友和事项…')];
+  if (view.error && !view.bots.length) return [];
+  if (view.tab === 'digest') return renderDigestTab(view, {
+    switchTab: (/** @type {string} */ nextTab) => { view.tab = nextTab; rerender(); },
+    onUsage: (/** @type {string} */ botId) => {
+      void runAction(async (bridge) => {
+        Object.assign(view, await bridge.loadUsage(botId));
+        view.digest = buildBotsDigest(view);
+      }, false);
+    },
+  });
   if (view.tab === 'access') return renderAccessTab(view, (id, decision) => { void runAction((bridge) => bridge.decideAccess(id, decision)); });
   if (view.tab === 'needs_you') {
     const commitQuickPayload = (/** @type {string} */ itemUid, /** @type {any} */ payload) => {
@@ -573,14 +432,34 @@ function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rer
     return renderNeedsYouTab(view, {
       onOpenDetail: (/** @type {string} */ uid) => {
         view.selectedItemUid = uid;
+        view.itemDetail = null;
+        view.itemDecisions = [];
         void runAction(async (bridge) => {
           const detail = await bridge.loadItemDetail(uid);
-          view.itemDetail = detail.detail;
-          view.itemDecisions = detail.decisions;
+          if (view.selectedItemUid === uid) Object.assign(view, { itemDetail: detail.detail, itemDecisions: detail.decisions });
+        }, false);
+      },
+      onReply: (/** @type {any} */ item, /** @type {string} */ key, /** @type {string} */ text) => {
+        if (!text.trim()) return;
+        clearPendingUndoTimer(view);
+        void runAction(async (bridge) => {
+          await bridge.answerItem(item.uid, { text, questionEventId: item.questionEventId });
+          delete view.replyDrafts[key];
         });
       },
-      onReply: (/** @type {string} */ uid, /** @type {string} */ text) => { if (String(text || '').trim()) void runAction(async (bridge) => { await bridge.replyItem(uid, text); view.replyDrafts[uid] = ''; }); },
-      onDone: (/** @type {string} */ uid) => { void runAction((bridge) => bridge.updateItemStatus(uid, 'done')); },
+      onReview: (/** @type {any} */ item, /** @type {string} */ action, reason = '') => {
+        if (action === 'return' && !reason) { view.error = '请填写需要补充的内容。'; rerender(); return; }
+        void runAction(async (bridge) => {
+          await bridge.reviewItem(item, action, reason);
+          delete view.reviewDrafts[item.activeReview.reviewUid];
+        });
+      },
+      onMore: () => { void runAction(async (bridge) => {
+        const page = await bridge.loadMoreItems(view.nextCursor);
+        view.items = [...new Map([...view.items, ...page.items].map(item => [item.uid, item])).values()];
+        view.nextCursor = page.nextCursor;
+        view.digest = buildBotsDigest(view);
+      }, false); },
       onSnooze: (/** @type {string} */ uid) => { void runAction((bridge) => bridge.snoozeItem(uid, Date.now() + 3600_000)); },
       onToggleReassign: (/** @type {string} */ uid) => { view.reassignOpenUid = view.reassignOpenUid === uid ? '' : uid; rerender(); },
       onReassign: (/** @type {string} */ uid, /** @type {string | null} */ targetBotId) => {
@@ -603,18 +482,19 @@ function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rer
         picks[qIdx] = [optIdx];
         view.quickPicks[item.uid] = picks;
         const allAnswered = (item.questions || []).every((/** @type {any} */ _q, /** @type {number} */ i) => (picks[i]?.length || 0) > 0);
-        if (allAnswered) scheduleUndoSubmit(item, picks);
+        if (allAnswered && item.questions.length === 1) scheduleUndoSubmit(item, picks);
         else rerender();
       },
       onSubmitQuickAnswer: (/** @type {any} */ item) => scheduleUndoSubmit(item, view.quickPicks[item.uid] || {}),
     });
   }
-  const loadMsgs = async (/** @type {any} */ bridge, /** @type {string} */ groupId, threadId = '') => {
-    const res = await bridge.loadGroupMessages(groupId, threadId ? { threadId } : {});
-    view.groupMessages = Array.isArray(res?.messages) ? res.messages : (Array.isArray(res) ? res : []);
+  const openThread = (/** @type {string} */ groupId, threadId = '', /** @type {any} */ plan = null) => {
+    Object.assign(view, { selectedGroupId: groupId, selectedThreadId: threadId, selectedPlan: plan,
+      groupMessages: [], renamingKind: '', renameDraft: '' });
+    void runAction((bridge) => readCurrentThread(view, bridge), false);
   };
   return renderGroupsTab(view, {
-    onOpenGroup: (/** @type {string} */ groupId) => { Object.assign(view, { selectedGroupId: groupId, selectedThreadId: '', renamingKind: '', renameDraft: '' }); void runAction((bridge) => loadMsgs(bridge, groupId)); },
+    onOpenGroup: (/** @type {string} */ groupId, /** @type {any} */ plan) => openThread(groupId, plan?.threadId ?? '', plan),
     onToggleCreateGroup: () => { view.createGroupOpen = !view.createGroupOpen; if (!view.createGroupOpen) Object.assign(view, { createGroupName: '', createGroupBotIds: [] }); rerender(); },
     onToggleCreateBot: (/** @type {string} */ botId) => { const cur = Array.isArray(view.createGroupBotIds) ? view.createGroupBotIds : []; view.createGroupBotIds = cur.includes(botId) ? cur.filter((/** @type {string} */ id) => id !== botId) : [...cur, botId]; rerender(); },
     onCreateGroup: () => {
@@ -622,13 +502,14 @@ function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rer
       if (picked.length < 2) return;
       void runAction(async (bridge) => { await bridge.createGroup({ name: view.createGroupName, botIds: picked }); Object.assign(view, { createGroupOpen: false, createGroupName: '', createGroupBotIds: [] }); });
     },
-    onSwitchThread: (/** @type {string} */ groupId, /** @type {string} */ threadId) => { Object.assign(view, { selectedThreadId: threadId, renamingKind: '', renameDraft: '' }); void runAction((bridge) => loadMsgs(bridge, groupId, threadId)); },
+    onSwitchThread: openThread,
     onCreateThread: (/** @type {string} */ groupId, /** @type {string} */ title) => {
       void runAction(async (bridge) => {
         const res = await bridge.createGroupThread(groupId, { title });
         view.newThreadTitle = '';
         if (typeof res?.thread?.id === 'string') view.selectedThreadId = res.thread.id;
-        await loadMsgs(bridge, groupId, view.selectedThreadId);
+        view.selectedPlan = null;
+        view.groupMessages = [];
       });
     },
     onStartRename: (/** @type {string} */ kind, /** @type {string} */ initialValue) => { Object.assign(view, { renamingKind: kind, renameDraft: initialValue || '' }); rerender(); },
@@ -646,51 +527,115 @@ function buildBotsTabBody(/** @type {any} */ view, /** @type {() => void} */ rer
     onHideThread: (/** @type {string} */ groupId, /** @type {string} */ threadId) => {
       const key = `${groupId}:${threadId}`;
       const existing = Array.isArray(view.closedThreadKeys) ? view.closedThreadKeys : [];
-      if (!existing.includes(key)) { view.closedThreadKeys = [...existing, key]; writeClosedThreadsToStorage(view.closedThreadKeys); }
+      if (!existing.includes(key)) { view.closedThreadKeys = [...existing, key]; writeClosedThreadsToStorage(view.storageKey, view.closedThreadKeys); }
       const closedSet = new Set(view.closedThreadKeys);
       const nextOpen = normalizeGroupThreads((view.groups || []).find((/** @type {any} */ g) => g.id === groupId)?.threads).find((/** @type {any} */ t) => !closedSet.has(`${groupId}:${t.id}`));
-      view.selectedThreadId = nextOpen ? nextOpen.id : '';
-      rerender();
+      openThread(groupId, nextOpen?.id ?? '');
     },
     onToggleClosedThreads: () => { view.showClosedThreads = !view.showClosedThreads; rerender(); },
     onReopenThread: (/** @type {string} */ groupId, /** @type {string} */ threadId) => {
       const key = `${groupId}:${threadId}`;
       view.closedThreadKeys = (view.closedThreadKeys || []).filter((/** @type {string} */ k) => k !== key);
-      writeClosedThreadsToStorage(view.closedThreadKeys);
-      view.selectedThreadId = threadId;
-      void runAction((bridge) => loadMsgs(bridge, groupId, threadId));
+      writeClosedThreadsToStorage(view.storageKey, view.closedThreadKeys);
+      openThread(groupId, threadId);
     },
     onSend: (/** @type {string} */ groupId, /** @type {string} */ text, /** @type {string} */ threadId) => {
-      if (String(text || '').trim()) void runAction(async (bridge) => { await bridge.sendGroupMessage(groupId, text, { threadId }); view.groupDraft = ''; await loadMsgs(bridge, groupId, threadId); });
+      if (String(text || '').trim()) void runAction(async (bridge) => {
+        await bridge.sendGroupMessage(groupId, text, { threadId });
+        delete view.groupDrafts[JSON.stringify([groupId, threadId])];
+        view.selectedPlan = null;
+      });
     },
-    onApprovePlan: (/** @type {string} */ groupId, /** @type {string} */ planId) => { void runAction((bridge) => bridge.approveGroupPlan(groupId, planId, true)); },
+    onApprovePlan: (/** @type {string} */ groupId, /** @type {any} */ message) => {
+      void runAction(async (bridge) => {
+        // Claiming and executing are separate. A failed turn may already have consumed the approval.
+        view.groupMessages = [];
+        await bridge.approveGroupPlan(groupId, message);
+      }, 'always');
+    },
   });
 }
 
+async function readCurrentThread(/** @type {any} */ view, /** @type {any} */ bridge) {
+  const { selectedGroupId: groupId, selectedThreadId: threadId, selectedPlan: plan } = view;
+  const res = await bridge.loadGroupMessages(groupId, { threadId, ...(plan ? { beforeSequence: plan.sequence + 1, limit: 1 } : {}) });
+  if (view.selectedGroupId !== groupId || view.selectedThreadId !== threadId || view.selectedPlan !== plan) return;
+  const rows = Array.isArray(res?.messages) ? res.messages : (Array.isArray(res) ? res : []);
+  if (plan && (rows[0]?.id !== plan.messageId || (rows[0]?.threadId ?? '') !== threadId || rows[0]?.planGate?.planRevision !== plan.planRevision)) {
+    view.groupMessages = [];
+    throw new Error('待批准的计划已变更，请返回群聊列表刷新。');
+  }
+  view.groupMessages = rows;
+}
+
+function applyOverview(/** @type {any} */ view, /** @type {any} */ snapshot) {
+  const byUid = new Map(snapshot.items.map((/** @type {any} */ row) => [row.uid, row]));
+  for (const previous of view.items) {
+    const current = byUid.get(previous.uid);
+    if (current?.questionEventId !== previous.questionEventId || current?.status !== 'needs_you') {
+      delete view.quickPicks[previous.uid];
+      if (view.pendingUndo?.itemUid === previous.uid) clearPendingUndoTimer(view);
+    }
+  }
+  Object.assign(view, snapshot);
+}
+
+/** @param {any} state @param {any} view */
+function ownsSpace(state, view) {
+  return view === state.botsView && view.client === (state.chisacode?.client || state.cloud?.client)
+    && view.spaceId === (state.cloud?.spaceId || '') && state.cloud?.role !== 'viewer';
+}
+
+/** Guard each call, including the second request of a multi-step action.
+ * @param {any} state @param {any} view */
+function scopedBridge(state, view) {
+  if (!view.client || !ownsSpace(state, view)) return null;
+  return createBotsBridge({
+    hostRpc(/** @type {string} */ method, /** @type {any} */ payload) {
+      if (!ownsSpace(state, view)) throw new Error('云端空间已切换');
+      return view.client.hostRpc(method, payload);
+    },
+  });
+}
+
+/** @typedef {{ phone: HTMLElement | null, state: any, onBack: () => void, onConnections?: () => void }} BotsSurface */
 /** Refresh the overview snapshot from the paired host. */
-export async function refreshBotsOverview(/** @type {{ phone: HTMLElement | null, state: any, onBack: () => void }} */ { phone, state, onBack }) {
+export async function refreshBotsOverview(/** @type {BotsSurface} */ surface) {
+  const { state } = surface;
   const view = ensureBotsState(state);
-  const activeClient = state.chisacode?.client || state.cloud?.client;
-  const bridge = activeClient ? createBotsBridge(activeClient) : null;
+  const bridge = scopedBridge(state, view);
   if (!bridge) {
-    view.error = '请先通过端到端加密连接到电脑端。';
-    renderBotsOverlay({ phone, state, visible: state.botsOpen === true, onBack });
+    view.error = state.cloud ? '只读成员不能处理队友的工作。' : '请先通过端到端加密连接到电脑端。';
+    renderBotsOverlay({ ...surface, visible: state.botsOpen === true });
     return;
   }
   view.loading = true;
+  view.unavailable = false;
   view.error = '';
-  renderBotsOverlay({ phone, state, visible: state.botsOpen === true, onBack });
+  renderBotsOverlay({ ...surface, visible: state.botsOpen === true });
   try {
-    Object.assign(view, await bridge.loadOverview(), { loading: false, error: '' });
+    const snapshot = await bridge.loadOverview(view.budgetBotId);
+    if (!ownsSpace(state, view)) return;
+    applyOverview(view, snapshot);
+    if (view.selectedGroupId) await readCurrentThread(view, bridge);
+    if (view.selectedItemUid) {
+      const uid = view.selectedItemUid;
+      const detail = await bridge.loadItemDetail(uid);
+      if (uid === view.selectedItemUid) Object.assign(view, { itemDetail: detail.detail, itemDecisions: detail.decisions });
+    }
+    view.loading = false;
   } catch (error) {
+    if (!ownsSpace(state, view)) return;
     view.loading = false;
     view.error = error instanceof Error ? error.message : '加载大肥鱼数据失败';
+    view.unavailable = Boolean(state.cloud && /dshBots.*(?:404|not found|not allowed)|未连接.*执行器|未启用大肥鱼|不支持此操作|尚未连接支持此操作/i.test(view.error));
   }
-  renderBotsOverlay({ phone, state, visible: state.botsOpen === true, onBack });
+  renderBotsOverlay({ ...surface, visible: state.botsOpen === true });
 }
 
 /** Render and wire the compact mobile "大肥鱼" overlay inside `phone`. */
-export function renderBotsOverlay(/** @type {{ phone: HTMLElement | null, state: any, visible: boolean, onBack: () => void }} */ { phone, state, visible, onBack }) {
+export function renderBotsOverlay(/** @type {BotsSurface & { visible: boolean }} */ surface) {
+  const { phone, state, visible, onBack, onConnections } = surface;
   if (!phone) return;
   const view = ensureBotsState(state);
   let overlay = /** @type {HTMLElement | null} */ (getBotsOverlayElement(phone));
@@ -707,18 +652,18 @@ export function renderBotsOverlay(/** @type {{ phone: HTMLElement | null, state:
   }
   overlay.classList.remove('hidden');
 
-  const rerender = () => renderBotsOverlay({ phone, state, visible: state.botsOpen === true, onBack });
-  const runAction = async (/** @type {(bridge: any) => Promise<any>} */ fn) => {
-    const activeClient = state.chisacode?.client || state.cloud?.client;
-    const bridge = activeClient ? createBotsBridge(activeClient) : null;
-    if (!bridge || view.busy) return;
+  const rerender = () => renderBotsOverlay({ ...surface, visible: state.botsOpen === true });
+  const runAction = async (/** @type {(bridge: any) => Promise<any>} */ fn, /** @type {boolean | 'always'} */ refresh = true) => {
+    const bridge = scopedBridge(state, view);
+    if (!bridge || view.busy || view.unavailable) return;
     view.busy = true;
     view.error = '';
     rerender();
     try {
       await fn(bridge);
-      await refreshBotsOverview({ phone, state, onBack });
+      if (refresh && ownsSpace(state, view)) await refreshBotsOverview(surface);
     } catch (error) {
+      if (refresh === 'always' && ownsSpace(state, view)) await refreshBotsOverview(surface);
       view.error = error instanceof Error ? error.message : '操作失败';
     } finally {
       view.busy = false;
@@ -729,9 +674,16 @@ export function renderBotsOverlay(/** @type {{ phone: HTMLElement | null, state:
   const backBtn = actionButton('‹', 'icon-btn', onBack);
   backBtn.setAttribute('aria-label', '返回');
   backBtn.dataset.focusKey = 'bots:back';
-  const refreshBtn = actionButton(view.loading ? '…' : '刷新', 'ghost-btn', () => { void refreshBotsOverview({ phone, state, onBack }); }, view.loading);
+  const refreshBtn = actionButton(view.loading ? '…' : '刷新', 'ghost-btn', () => { void refreshBotsOverview(surface); }, view.loading || view.busy);
   refreshBtn.dataset.focusKey = 'bots:refresh';
   const head = h('div', { class: 'set-head' }, backBtn, h('h2', { tabindex: '-1' }, '大肥鱼'), refreshBtn);
+  if (view.unavailable) {
+    const content = h('div', { class: 'options surface-content' },
+      cardSection('当前空间未提供大肥鱼服务', '电脑上的队友、群聊和审批保存在对应的鲸屿桌面端。你可以切换到已配对的电脑，保留云端登录。'),
+      onConnections ? actionButton('打开连接详情', 'ghost-btn', onConnections) : null);
+    overlay.replaceChildren(head, content);
+    return;
+  }
   const tabBar = tabListNode({
     tabs: BOTS_TABS.map(([id, label]) => ({ id, label, idAttr: `bots-tab-${id}`, controls: 'bots-tabpanel', focusKey: `bots:tab:${id}` })),
     activeId: view.tab,

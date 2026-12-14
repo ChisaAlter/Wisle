@@ -411,6 +411,7 @@ test('REST CRUD, non-secret localStorage cache, logout cleanup, cross-user reset
 
     // Reset via resetCloudSessionUiCache + logout cleanup
     const formWithLinked = /** @type {any} */ ({
+      externalAuthUrl: 'https://example.com/login', providers: { origin: 'https://example.com' },
       billing: null, billingKey: '', billingLoading: false, billingError: '',
       redeemCode: '', redeemBusy: false, redeemMessage: '', redeemError: '',
       machineSizeBusy: false, machineSizeMessage: '', machineSizeError: '',
@@ -423,6 +424,8 @@ test('REST CRUD, non-secret localStorage cache, logout cleanup, cross-user reset
     await runCreateLinkedServer({ state: formWithLinked.linkedServers, session: userB, storage });
     assert.ok(formWithLinked.linkedServers.secretResult);
     resetCloudSessionUiCache(formWithLinked);
+    assert.equal(formWithLinked.providers, null);
+    assert.equal(formWithLinked.externalAuthUrl, '');
     assert.equal(formWithLinked.linkedServers.secretResult, null);
 
     await deleteLinkedServer(baseUrl, 'jwt_official', 'ls_mob_1');

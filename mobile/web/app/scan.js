@@ -1,4 +1,3 @@
-// app/scan.js — split from app.js (#442).
 import { detectScanSupport, scanUnavailableHint, classifyScan } from '../pair/scan.js';
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { runScanAction } from '../pair/native-scan.js';

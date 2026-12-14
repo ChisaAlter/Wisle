@@ -21,9 +21,16 @@ const {
   desktopDshVendorDir, readDefaults, DSH_VENDOR_PACKAGES, loadServerApi,
   modeIsAway, resolvedAppBaseUrl, mobileBindAddress, TRANSPORT_MODE_RANK, lanPairingEndpoints,
   iceServersFromConfig, bestActiveTransportMode, daemonListen, relayUseTls, publicDevicesFromStore,
-  relayStatusFromLogRecord, wireLineReader, waitForExit, daemonStartCancelled,
+  relayStatusFromLogRecord, isOperatorDaemonLog, daemonErrorCode, wireLineReader,
+  watchDaemonStartup, waitForExit, daemonStartCancelled,
   resolveDesktopChisaCodeHome, dshVendorDirForChild, ensureDshAcpShim, buildDaemonChildEnv,
 } = require('./dshd-remote-helpers');
+
+/**
+ * @typedef {import('./remote-patch').RemotePatch & {remoteRelayEndpoint?: string, remoteAppBaseUrl?: string, apiKey?: string, baseUrl?: string}} RemoteConfig
+ * @typedef {import('./dshd-remote-helpers').PairingOffer} PairingOffer
+ * @typedef {Parameters<typeof startGitTunnelServer>[0]['git']} GitFacade
+ */
 
 /**
  * Product remote controller — process manager for the vendored daemon child
@@ -35,9 +42,12 @@ const {
 class DshdRemote extends EventEmitter {
   /**
    * @param {object} options
-   * @param {() => object} options.getConfig
-   * @param {(patch: object) => object} options.saveConfig
-   * @param {() => string} options.getHomeDir - chisacode home under userData
+   * @param {() => RemoteConfig} [options.getConfig]
+   * @param {(patch: object) => object} [options.saveConfig]
+   * @param {() => string} [options.getHomeDir] - chisacode home under userData
+   * @param {() => string} [options.getHarnessOrigin]
+   * @param {() => string} [options.getSessionCookie]
+   * @param {GitFacade | (() => GitFacade)} [options.git]
    * @param {import('electron').SafeStorage | null} [options.safeStorage]
    * @param {(line: string) => void} [options.log] - dsh log sink for daemon child output
    * @param {string} [options.runnerPath] - daemon runner override (tests)
@@ -49,6 +59,7 @@ class DshdRemote extends EventEmitter {
    */
   constructor(options = {}) {
     super();
+    /** @type {() => RemoteConfig} */
     this.getConfig = options.getConfig || (() => ({}));
     this.saveConfig = options.saveConfig || (() => ({}));
     this.getHomeDir = options.getHomeDir || (() => path.join(process.cwd(), '.chisacode-home'));
@@ -64,6 +75,7 @@ class DshdRemote extends EventEmitter {
       : () => '';
     this.git = options.git || null;
     this.gitTunnel = null;
+    /** @type {ReturnType<typeof startGitTunnelServer> | null} */
     this.gitTunnelStarting = null;
     this.readyTimeoutMs = options.readyTimeoutMs || DAEMON_READY_TIMEOUT_MS;
     this.stopTimeoutMs = options.stopTimeoutMs || DAEMON_STOP_TIMEOUT_MS;
@@ -75,6 +87,7 @@ class DshdRemote extends EventEmitter {
     this.mobileWebServer = null;
     this.mobileWebStarting = null;
     this.serverApi = null;
+    /** @type {PairingOffer} */
     this.pairing = { relayEnabled: false, url: null, qr: null };
     this.pairingOperation = null;
     this.relayState = { connected: false, lastError: '' };
@@ -134,7 +147,7 @@ class DshdRemote extends EventEmitter {
     return this.safeStorage.encryptString(deviceSecret).toString('base64');
   }
 
-  setRelayState(next) {
+  setRelayState(/** @type {{ connected: boolean, lastError: string }} */ next) {
     const connected = Boolean(next && next.connected);
     const lastError = next && next.lastError ? String(next.lastError) : '';
     if (this.relayState.connected === connected && this.relayState.lastError === lastError) {
@@ -175,9 +188,9 @@ class DshdRemote extends EventEmitter {
       this.mobileWebServer = server;
     } catch (err) {
       await new Promise((resolve) => {
-        server.close(() => { resolve(); });
+        server.close(() => resolve(undefined));
       });
-      const code = err && err.code ? String(err.code) : '';
+      const code = daemonErrorCode(err);
       if (code === 'EADDRINUSE') {
         throw new Error(`手机配对页端口 ${MOBILE_WEB_PORT} 已被占用，请关闭占用进程或修改 remote 配置后重试`);
       }
@@ -202,7 +215,7 @@ class DshdRemote extends EventEmitter {
       return;
     }
     await new Promise((resolve, reject) => {
-      server.close((error) => { if (error) reject(error); else resolve(); });
+      server.close((error) => { if (error) reject(error); else resolve(undefined); });
     });
     if (this.mobileWebServer === server) this.mobileWebServer = null;
   }
@@ -229,6 +242,7 @@ class DshdRemote extends EventEmitter {
       }
     }
 
+    const bound = this.mobileWebServer?.address();
     const lanReady = !away && listening && Boolean(this.mobileWebServer);
     const iceServers = iceServersFromConfig(config);
     const activeTransportModes = Array.from(this.clientTransportModes.values());
@@ -237,7 +251,7 @@ class DshdRemote extends EventEmitter {
     return {
       available: true, protocol: 'chisacode-v2', enabled, listening, starting: Boolean(this.starting),
       port: Number(daemonListen(config).split(':').pop()), token: '', mode: away ? 'relay' : 'lan',
-      lanReady, bindAddress: this.mobileWebServer?.address()?.address || mobileBindAddress(config),
+      lanReady, bindAddress: bound && typeof bound === 'object' ? bound.address : mobileBindAddress(config),
       lanTls: false, tlsFingerprint: '', addresses, iceServers, activeTransportMode, activeTransportModes,
       relayUrl: relayEndpoint, defaultRelayUrl: defaults.relayEndpoint, relayTokenSet: true,
       legacyRelayTokenSet: Boolean(config.remoteRelayToken), relayConfigured: relayReady,
@@ -248,6 +262,7 @@ class DshdRemote extends EventEmitter {
     };
   }
 
+  /** @returns {Promise<PairingOffer>} */
   async refreshPairing({ revokeLink = false } = {}) {
     const generation = this.startGeneration;
     // Startup, status polls, manual refresh and link revocation share one writer.
@@ -258,7 +273,7 @@ class DshdRemote extends EventEmitter {
       try {
         await running.promise;
       } catch (error) {
-        if (running.generation === generation || error?.code !== 'DSHD_REMOTE_CANCELLED') throw error;
+        if (running.generation === generation || daemonErrorCode(error) !== 'DSHD_REMOTE_CANCELLED') throw error;
       }
       if (generation !== this.startGeneration) throw daemonStartCancelled();
       return this.refreshPairing({ revokeLink });
@@ -272,7 +287,7 @@ class DshdRemote extends EventEmitter {
     }
   }
 
-  async generatePairing({ revokeLink }) {
+  async generatePairing(/** @type {{revokeLink: boolean}} */ { revokeLink }) {
     const generation = this.startGeneration;
     const assertCurrent = () => {
       if (generation !== this.startGeneration) throw daemonStartCancelled();
@@ -315,12 +330,12 @@ class DshdRemote extends EventEmitter {
     return this.pairing;
   }
 
-  /**
-   * Lazily mint a pairing URL when the daemon is up but snapshot urls are empty.
-   * Does not start/stop the daemon — that stays on sync().
-   * @returns {object} current snapshot
-   */
+  // Pausing the daemon does not unpair devices. After a cold start only
+  // load the store if this profile has a registry; never start a listener here.
   async ensurePairing() {
+    if (!this.serverApi && fs.existsSync(path.join(this.getHomeDir(), 'relay-devices.json'))) {
+      await this.ensureApi();
+    }
     if (!this.daemon || this.starting || this.pairingEnsureBlocked) return this.snapshot();
     if (this.pairing.url) {
       const expired = this.pairing.expiresAtMs && this.pairing.expiresAtMs <= Date.now();
@@ -333,7 +348,7 @@ class DshdRemote extends EventEmitter {
     try {
       await this.refreshPairing();
     } catch (err) {
-      if (err?.code === 'DSHD_REMOTE_CANCELLED') return this.snapshot();
+      if (daemonErrorCode(err) === 'DSHD_REMOTE_CANCELLED') return this.snapshot();
       this.pairingEnsureBlocked = true;
       const msg = err instanceof Error ? err.message : String(err);
       if (!this.error) this.error = msg;
@@ -354,6 +369,7 @@ class DshdRemote extends EventEmitter {
     }
   }
 
+  /** @returns {Promise<void>} */
   async startDaemon() {
     if (this.stopping) throw daemonStartCancelled();
     if (this.starting) {
@@ -482,6 +498,7 @@ class DshdRemote extends EventEmitter {
    * @param {string} options.home
    * @param {object} options.config - desktop shell config
    * @param {object} options.daemonConfig
+   * @param {() => void} [options.assertCurrent]
    * @returns {Promise<{ child: import('child_process').ChildProcess, stopping: boolean }>}
    */
   async spawnDaemonProcess({ api, home, config, daemonConfig, assertCurrent = () => {} }) {
@@ -529,17 +546,8 @@ class DshdRemote extends EventEmitter {
         // Child already gone; the ready wait reports the real failure.
       }
     }
-    const handle = { child, stopping: false, stderrTail: '' };
+    const handle = { child, stopping: false, stderrTail: '', ...watchDaemonStartup(this.readyTimeoutMs) };
     this.pendingDaemon = handle;
-
-    let readyResolve = null;
-    let readyReject = null;
-    const ready = new Promise((resolve, reject) => {
-      readyResolve = resolve;
-      readyReject = reject;
-    });
-    handle.readyResolve = () => { if (readyResolve) { readyResolve(); readyResolve = null; readyReject = null; } };
-    handle.readyReject = (err) => { if (readyReject) { readyReject(err); readyResolve = null; readyReject = null; } };
 
     wireLineReader(child.stdout, (line) => { this.handleDaemonLogLine(handle, line); });
     wireLineReader(child.stderr, (line) => {
@@ -554,33 +562,15 @@ class DshdRemote extends EventEmitter {
       this.handleDaemonExit(handle, code, signal);
     });
 
-    const timer = setTimeout(() => {
-      handle.readyReject(new Error(`远程守护进程 ${this.readyTimeoutMs / 1000}s 内未就绪`));
-    }, this.readyTimeoutMs);
     try {
-      await ready;
+      await handle.ready;
     } catch (err) {
       await this.terminateDaemonProcess(handle);
       if (this.pendingDaemon === handle) this.pendingDaemon = null;
       const tail = handle.stderrTail.trim();
-      throw tail ? new Error(`${err.message}\nstderr:\n${tail}`) : err;
-    } finally {
-      clearTimeout(timer);
+      throw tail ? new Error(`${err instanceof Error ? err.message : String(err)}\nstderr:\n${tail}`) : err;
     }
     return handle;
-  }
-
-  /**
-   * @param {string} msg
-   * @param {{ level?: unknown }} record
-   * @returns {boolean}
-   */
-  isOperatorDaemonLog(msg, record) {
-    return msg.startsWith('dshd_daemon_')
-      || msg === 'remote_client_transport_mode'
-      || msg === 'webrtc_upgrade_activated'
-      || msg === 'lan_e2ee_transport_ready'
-      || (typeof record.level === 'number' && record.level >= 40);
   }
 
   /**
@@ -621,6 +611,10 @@ class DshdRemote extends EventEmitter {
       return;
     }
     const isCurrentChild = !handle.stopping && (this.daemon === handle || this.pendingDaemon === handle);
+    if (record.msg === 'dshd_daemon_loading') {
+      if (isCurrentChild && this.pendingDaemon === handle) handle.progress(record.resolved);
+      return;
+    }
     const status = relayStatusFromLogRecord(record, this.relayState);
     // exit can precede stdio drain. An old child's final log must not hide a
     // replacement daemon's QR after its one connected notification has arrived.
@@ -637,7 +631,7 @@ class DshdRemote extends EventEmitter {
     }
     // Info-level daemon chatter stays out of the dsh log; lifecycle lines,
     // transport upgrades, and warn+ records are the operator-relevant slice.
-    if (this.isOperatorDaemonLog(msg, record)) {
+    if (isOperatorDaemonLog(msg, record)) {
       this.log?.(`[dshd-daemon] ${line}`);
     }
   }
@@ -697,7 +691,7 @@ class DshdRemote extends EventEmitter {
   /**
    * Graceful stop: `stop` over stdin (cross-platform; Windows has no
    * trappable SIGTERM), hard kill after the timeout.
-   * @param {{ child: import('child_process').ChildProcess, stopping: boolean }} handle
+   * @param {{ child: import('child_process').ChildProcess, stopping: boolean, readyReject?: (err: Error) => void, stopPromise?: Promise<void> | null }} handle
    */
   async terminateDaemonProcess(handle) {
     if (handle.stopPromise) return handle.stopPromise;
@@ -713,7 +707,7 @@ class DshdRemote extends EventEmitter {
     }
   }
 
-  async stopDaemonProcess(handle) {
+  async stopDaemonProcess(/** @type {{child: import('child_process').ChildProcess}} */ handle) {
     const child = handle.child;
     // pid undefined = the spawn itself failed ('error' fires, 'exit' never
     // does) — there is no process to wait on.
@@ -721,7 +715,7 @@ class DshdRemote extends EventEmitter {
       return;
     }
     try {
-      child.stdin.write('stop\n');
+      child.stdin?.write('stop\n');
     } catch {
       // stdin already gone; fall through to the kill timeout.
     }
@@ -743,8 +737,10 @@ class DshdRemote extends EventEmitter {
       // The child can exit gracefully while the tree kill is starting. A
       // failed kill is not a live process; reconcile the owned child's exit.
       if (!await waitForExit(child, 2_000)) {
-        const error = new Error(`远程守护进程未停止（pid ${child.pid}）${killError ? `：${killError.message}` : ''}`);
-        error.code = 'DSHD_REMOTE_STOP_FAILED';
+        const reason = killError instanceof Error ? killError.message : String(killError);
+        const error = Object.assign(new Error(`远程守护进程未停止（pid ${child.pid}）${killError ? `：${reason}` : ''}`), {
+          code: 'DSHD_REMOTE_STOP_FAILED',
+        });
         if (killError) error.cause = killError;
         throw error;
       }
@@ -778,7 +774,7 @@ class DshdRemote extends EventEmitter {
   }
 
   async stopDaemonResources() {
-    const handles = [...new Set([this.daemon, this.pendingDaemon].filter(Boolean))];
+    const handles = [...new Set([this.daemon, this.pendingDaemon].filter(handle => handle != null))];
     const stopped = await Promise.allSettled(handles.map((handle) => this.terminateDaemonProcess(handle)));
     const cleanup = [this.closeGitTunnel(), this.stopMobileWebServer()];
     const results = stopped.concat(await Promise.allSettled(cleanup));
@@ -807,6 +803,7 @@ class DshdRemote extends EventEmitter {
     return this.snapshot();
   }
 
+  /** @param {string} [origin] */
   pushHarnessOrigin(origin) {
     const next = origin == null ? this.getHarnessOrigin() : origin;
     const child = this.daemon?.child;
@@ -836,7 +833,7 @@ class DshdRemote extends EventEmitter {
       return 'failed';
     }
   }
-  unbindDevice(id) {
+  unbindDevice(/** @type {string} */ id) {
     const deviceId = id ? String(id).trim() : '';
     if (!deviceId || this.revokeDeviceInStore(deviceId) !== 'ok') return this.snapshot();
     const child = this.daemon?.child ?? this.pendingDaemon?.child;
@@ -870,7 +867,7 @@ class DshdRemote extends EventEmitter {
       }
     });
   }
-  renameDevice(id, name) {
+  renameDevice(/** @type {string} */ id, /** @type {string} */ name) {
     const store = this.deviceStore();
     if (store && typeof store.renameDevice === 'function' && id) store.renameDevice(String(id), String(name ?? ''));
     return this.snapshot();

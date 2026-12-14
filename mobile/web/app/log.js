@@ -1,4 +1,3 @@
-// app/log.js — split from app.js (#442).
 import { createEventFolder } from '../conversation/fold.js?v=20261028-mobile';
 import { queuedMessages } from '../host/projections.js?v=20261028-mobile';
 import { resolveLogAnchor } from '../chisacode/timeline.js';
@@ -8,7 +7,6 @@ import { reconcileChildren } from '../ui/keyed-list.js?v=20261028-mobile';
 import { createVirtualList } from '../ui/virtual-list.js';
 import { hostCall } from '../host/backend.js';
 import { hostHistoryPage, mergeOlderHistory } from '../host/history.js?v=20261028-mobile';
-import { responseForAction, genericResponse } from '../chisacode/approvals.js';
 import { operationError, setToast, showBanner, updateDocumentTitle } from './chrome.js?v=20261117-app-split';
 import { approval, approvalActions, approvalCommand, approvalTitle, blankEl, composer, el, jumpBottom, logEl, logList, readonlyNote, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
@@ -22,9 +20,6 @@ const renderDrawer = () => emit(AppEvents.RENDER_DRAWER);
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
 const renderBlankHero = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_BLANK_HERO, opts);
 const syncApprovalInboxButton = () => emit(AppEvents.HEADER_SYNC_APPROVAL_INBOX);
-const answerLegacyApproval = (/** @type {any} */ outcome = undefined, /** @type {any} */ expected = undefined) => invoke(AppCommands.SESSION_ANSWER_LEGACY_APPROVAL, outcome, expected);
-const respondToPendingApproval = (/** @type {any} */ pending = undefined, /** @type {any} */ reply = undefined) => invoke(AppCommands.SESSION_RESPOND_APPROVAL, pending, reply);
-
 const eventFolder = createEventFolder();
 const virtualList = createVirtualList();
 /** @param {any} row */
@@ -374,16 +369,6 @@ export async function loadOlderMessages() {
   }
 }
 
-function approvalActionButton(label, className, onClick, actionId) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = className;
-  button.textContent = label;
-  button.dataset.approvalAction = actionId;
-  button.addEventListener('click', onClick);
-  return button;
-}
-
 let lastAnnouncedApprovalKey = '';
 
 /** @param {any} pending */
@@ -394,12 +379,12 @@ function announcePendingApproval(pending) {
   }
   const titleText = pending.title || '需要审批';
   const commandText = pending.command || '';
-  const totalPending = state.pendingApprovals.length;
-  const approvalId = pending.id || pending.requestId || pending.eventId || `${titleText}\0${commandText}`;
+  const totalPending = state.pendingApprovals.length + state.pendingQuestions.length;
+  const approvalId = pending.approvalId || pending.id || pending.requestId || pending.eventId || `${titleText}\0${commandText}`;
   const approvalKey = `${approvalId}:${totalPending}`;
   if (approvalKey === lastAnnouncedApprovalKey) return;
   lastAnnouncedApprovalKey = approvalKey;
-  const parts = ['等待审批', titleText];
+  const parts = [pending.questions ? '等待回答' : '等待审批', titleText];
   if (totalPending > 1) parts.push(`1 / ${totalPending}`);
   announce(parts.join(' · '), { politeness: 'assertive', dedupeKey: approvalKey });
 }
@@ -412,7 +397,8 @@ function announcePendingApproval(pending) {
 export function renderApproval() {
   const readOnly = currentReadOnlyReason();
   const activePending = state.pendingApprovals.find((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId) || null;
-  const pending = readOnly ? null : activePending;
+  const question = state.pendingQuestions.find((/** @type {any} */ item) => item.sessionId === state.sessionId);
+  const pending = readOnly ? null : activePending || question;
   readonlyNote.textContent = readOnly;
   readonlyNote.classList.toggle('hidden', !readOnly);
   composer.classList.toggle('hidden', Boolean(pending) || Boolean(readOnly));
@@ -429,52 +415,27 @@ export function renderApproval() {
   updateDocumentTitle();
   announcePendingApproval(pending);
   renderDrawer();
-  if (state.approvalInboxOpen) renderSheet();
+  if (state.approvalInboxOpen) {
+    if (!state.pendingApprovals.length && !state.pendingQuestions.length) state.approvalInboxOpen = false;
+    renderSheet();
+  }
   if (!pending) return;
-  approvalTitle.textContent = pending.title || '需要审批';
-  approvalCommand.textContent = pending.command || '';
-  el('approval-error').textContent = '';
-  el('approval-error').classList.add('hidden');
-  const buttons = [];
-  if (pending.legacy) {
-    buttons.push(
-      approvalActionButton('拒绝', 'ghost-btn', () => {
-        answerLegacyApproval('rejected', pending).catch((error) => showBanner(error.message));
-      }, 'rejected'),
-      approvalActionButton('允许一次', 'primary-btn', () => {
-        answerLegacyApproval('allowed-once', pending).catch((error) => showBanner(error.message));
-      }, 'allowed-once'),
-    );
-  } else if (pending.actions.length) {
-    // Render exactly the daemon's action list — labels, order, and variants.
-    for (const action of pending.actions) {
-      const className = action.variant === 'primary'
-        ? 'primary-btn'
-        : action.variant === 'danger' ? 'danger-btn' : 'ghost-btn';
-      buttons.push(approvalActionButton(action.label, className, () => {
-        respondToPendingApproval(pending, responseForAction(action))
-          .catch((error) => showBanner(error.message));
-      }, action.id));
-    }
-  } else {
-    buttons.push(
-      approvalActionButton('拒绝', 'ghost-btn', () => {
-        respondToPendingApproval(pending, genericResponse('deny'))
-          .catch((error) => showBanner(error.message));
-      }, 'deny'),
-      approvalActionButton('允许一次', 'primary-btn', () => {
-        respondToPendingApproval(pending, genericResponse('allow'))
-          .catch((error) => showBanner(error.message));
-      }, 'allow'),
-    );
-  }
-  for (const button of buttons) {
-    button.disabled = Boolean(pending.responding);
-    buttonBusy(button, pending.responding && button.dataset.approvalAction === pending.respondingAction);
-  }
+  renderPendingCard(pending);
+}
+
+/** @param {any} pending */
+function renderPendingCard(pending) {
+  const asking = Boolean(pending.questions);
+  el('approval-status').textContent = asking ? '等待回答' : '等待审批';
+  approvalTitle.textContent = asking ? pending.questions[0]?.question || pending.title : pending.title || '需要审批';
+  approvalCommand.textContent = asking && pending.questions.length > 1 ? `共 ${pending.questions.length} 个问题` : pending.command || '';
+  const waiting = pending.host && !pending.rpcId;
+  const message = waiting ? '正在同步审批状态…' : pending.error || '';
+  el('approval-error').textContent = message;
+  el('approval-error').classList.toggle('hidden', !message);
+  const buttons = invoke(AppCommands.SHEET_APPROVAL_BUTTONS, pending);
   clearButtonBusy(approvalActions);
   approvalActions.replaceChildren(...buttons);
-  renderDrawer();
 }
 
 function syncVirtualWindowOnScroll() {
@@ -495,6 +456,9 @@ function syncVirtualWindowOnScroll() {
     return;
   }
   const prevTop = logEl.scrollTop;
+  // Replacing estimated spacer heights with measured rows must not move the
+  // visible message when the mounted window shifts after a history prepend.
+  const anchor = capturePreserveAnchor(prevTop);
   const nodes = [];
   if (['chisacode', 'cloud'].includes(state.transport) && state.timelinePage.hasOlder) {
     const older = ensureOlderBtn();
@@ -524,7 +488,8 @@ function syncVirtualWindowOnScroll() {
   if (queue.length) nodes.push(queuePanelNode(queue));
   lastWindow = win;
   reconcileChildren(logEl, nodes);
-  logEl.scrollTop = prevTop;
+  const mounted = anchor && findMountedNodeByKey(anchor.key);
+  logEl.scrollTop = mounted ? mounted.offsetTop - anchor.viewportOffset : prevTop;
 }
 
 let jumpFrame = 0;

@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -164,11 +165,11 @@ data class CloudRedeemResult(
 data class CloudBillingAccount(
     val accountId: String = "",
     val ownerUserId: String = "",
-    val balanceCents: Long = 0L,
+    val balanceCents: Long? = null,
     val currency: String = "USD",
     val quotaLimitCents: Long? = null,
-    val usedThisPeriodCents: Long = 0L,
-    val status: String = "active",
+    val usedThisPeriodCents: Long? = null,
+    val status: String = "",
     val periodStartMs: Long? = null,
     val updatedAtMs: Long? = null,
     val subscription: CloudSubscriptionSummary? = null,
@@ -178,8 +179,8 @@ data class CloudBillingAccount(
 data class CloudBillingLedgerItem(
     val id: String = "",
     val kind: String = "usage",
-    val amountCents: Long = 0L,
-    val balanceAfterCents: Long = 0L,
+    val amountCents: Long? = null,
+    val balanceAfterCents: Long? = null,
     val currency: String = "USD",
     val description: String = "",
     val spaceId: String? = null,
@@ -194,6 +195,7 @@ data class CloudBillingSummary(
     val limit: Int = 10,
     val offset: Int = 0,
     val spaceId: String = "",
+    val quotaReported: Boolean = account.quotaLimitCents != null,
 )
 
 @Serializable
@@ -622,8 +624,10 @@ class OkHttpCloudGatewayApi(
 
     override suspend fun fetchAuthProviders(serverUrl: String): List<CloudAuthProvider> {
         val data = executeJson(serverUrl, "/api/v1/auth/providers")
-        val rawList = data.objects("providers").ifEmpty { data.objects("items") }
-        return rawList.mapNotNull { item ->
+        val rawList = (data["providers"] ?: data["items"]) as? JsonArray
+            ?: throw CloudApiException("第三方登录方式列表无效", "INVALID_RESPONSE")
+        return rawList.mapNotNull { raw ->
+            val item = raw.objectValue()
             val id = item.string("id").trim()
             if (id.isEmpty()) return@mapNotNull null
             val fallbackStart = CloudGatewayClient.normalizeServerUrl(serverUrl).toHttpUrl().newBuilder()
@@ -719,7 +723,7 @@ class OkHttpCloudGatewayApi(
                 val raw = executeJson(serverUrl, accountPath, accessToken = token, spaceId = cleanSpace)
                 val acct = jsonCodec.decodeFromJsonElement(CloudBillingAccount.serializer(), raw)
                 val rawSpaceId = raw.string("spaceId")
-                acct to rawSpaceId
+                Triple(acct, rawSpaceId, "quotaLimitCents" in raw)
             }
             val ledgerJob = async {
                 if (!includeLedger) return@async null
@@ -729,8 +733,12 @@ class OkHttpCloudGatewayApi(
                     if (err.status == 404) null else throw err
                 }
             }
-            val (account, accountSpaceId) = accountJob.await()
+            val (account, accountSpaceId, quotaReported) = accountJob.await()
             val rawLedger = ledgerJob.await()
+            if (cleanSpace.isNotBlank() && listOf(accountSpaceId, rawLedger?.string("spaceId").orEmpty())
+                    .any { it.isNotBlank() && it != cleanSpace }) {
+                throw CloudApiException("账单空间与当前空间不一致", "SPACE_MISMATCH")
+            }
             val items = rawLedger?.objects("items").orEmpty().map { item ->
                 jsonCodec.decodeFromJsonElement(CloudBillingLedgerItem.serializer(), item)
             }
@@ -747,6 +755,7 @@ class OkHttpCloudGatewayApi(
                 limit = respLimit,
                 offset = respOffset,
                 spaceId = resolvedSpaceId,
+                quotaReported = quotaReported,
             )
         }
     }
@@ -1303,19 +1312,7 @@ open class CloudGatewayClient(
                         }
                         return
                     }
-                    val request = pending.remove(reqId) ?: return
-                    if (!payload["ok"].flag()) {
-                        request.completeExceptionally(IllegalStateException(errorText(payload["error"])))
-                    } else {
-                        val value = payload["value"] ?: JsonNull
-                        if (value is JsonObject && value["ok"] is JsonPrimitive && !value["ok"].flag()) {
-                            request.completeExceptionally(
-                                IllegalStateException(value.string("message").ifBlank { errorText(value["error"]) }),
-                            )
-                        } else {
-                            request.complete(value)
-                        }
-                    }
+                    pending.remove(reqId)?.completeRpc(payload)
                 }
                 "dshd.host.mux.frame" -> onMux(frame["payload"].objectValue())
                 "account.profile_updated" -> {

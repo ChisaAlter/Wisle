@@ -1,5 +1,3 @@
-import { pendingFromHistoryEvents } from './history.js';
-
 function isHostRpcTimeout(error) {
   return /Timeout waiting for message/i.test(String(error?.message || error || ''));
 }
@@ -10,11 +8,16 @@ function historyEventsOf(payload) {
   return [];
 }
 
-function stillPending(events, pending) {
-  return pendingFromHistoryEvents(events, pending.sessionId).some(
-    (item) => item.approvalId === pending.approvalId || (pending.rpcId && item.rpcId === pending.rpcId),
-  );
+/** @param {any[]} events @param {string} id */
+function decisionIn(events, id) {
+  for (const row of events) {
+    const event = row?.event || row;
+    if (id && event?.type === 'approval/decided' && event.data?.id === id) return event.data;
+  }
+  return null;
 }
+
+const differentDecision = () => ({ ok: false, error: new Error('此审批已有其他决定，请查看最新结果。') });
 
 async function deliverApprovalRespond({ hostCall, client, pending, outcome, loadHistory }) {
   const body = {
@@ -26,7 +29,8 @@ async function deliverApprovalRespond({ hostCall, client, pending, outcome, load
     },
   };
   try {
-    await hostCall(client, 'respond', body);
+    const result = await hostCall(client, 'respond', body);
+    if (result?.status === 'already-resolved' && result.outcome !== outcome) return differentDecision();
     return { ok: true };
   } catch (error) {
     if (!isHostRpcTimeout(error) || typeof loadHistory !== 'function') {
@@ -34,7 +38,10 @@ async function deliverApprovalRespond({ hostCall, client, pending, outcome, load
     }
     try {
       const payload = await loadHistory(pending.sessionId);
-      if (!stillPending(historyEventsOf(payload), pending)) {
+      // A cloud approval might never be in the last page of session history.
+      const decision = decisionIn(historyEventsOf(payload), pending.approvalId);
+      if (decision) {
+        if (decision.outcome && decision.outcome !== outcome) return differentDecision();
         return { ok: true, ackMissing: true };
       }
     } catch {

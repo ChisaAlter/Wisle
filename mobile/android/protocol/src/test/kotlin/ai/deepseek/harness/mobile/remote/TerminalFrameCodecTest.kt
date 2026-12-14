@@ -4,6 +4,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TerminalFrameCodecTest {
+    @Test fun windowsRedrawAndPaddedRestoreAreNotNewOutput() {
+        val buffer = TerminalOutputBuffer()
+        buffer.resize(3)
+        val restore = "\u001b[?7lWindows\r\nC:\\work>\r\n\r\n\r\n\u001b[0m\u001b[2;9H\u001b[?25h\u001b[?7h"
+        buffer.replaceFromRestore(restore.toByteArray())
+        assertEquals("Windows\nC:\\work>", buffer.snapshotText())
+        val repaint = "\u001b[?25l\u001b[HWindows\r\nC:\\work>\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[2;9H\u001b[?25h"
+        repeat(12) { buffer.append(repaint) }
+        buffer.append("echo OK\r")
+        buffer.append("\nOK\r\u001b]0;cmd.exe\u0007")
+        buffer.append("\nC:\\work>")
+        assertEquals("Windows\nC:\\work>echo OK\nOK\nC:\\work>", buffer.snapshotText())
+        buffer.append("echo NEXT\r\n\u001b[?25lNEXT\u001b[8;1HC:\\work>")
+        assertTrue(buffer.snapshotText().endsWith("NEXT\nC:\\work>"))
+        buffer.append("\r\n12345\r\n\u001b[9;5H56")
+        assertTrue(buffer.snapshotText().endsWith("\n123456"))
+    }
+
+    @Test fun oversizedSingleLinesKeepOnlyTheValidUtf8Tail() {
+        val buffer = TerminalOutputBuffer(maxBytes = 24)
+        buffer.append("鲸屿".repeat(1200) + "OK")
+        assertTrue(buffer.snapshotText().toByteArray().size <= 24)
+        assertTrue(buffer.snapshotText().endsWith("鲸屿OK"))
+        assertFalse(buffer.snapshotText().contains('�'))
+    }
+
     @Test
     fun encodeAndDecodeTerminalStreamFrameRoundTrips() {
         val encoded = encodeTerminalInputFrame(slot = 3, data = "ls -la\r")

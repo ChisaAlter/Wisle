@@ -83,6 +83,21 @@ export function dispatchTrackedFrame(ws, pendingMap, key, timeoutMs, timeoutMsg,
 
 /**
  * @param {WebSocket | null} ws
+ * @param {Map<string, any>} pending
+ * @param {number} timeout
+ * @param {string} target
+ */
+export function dispatchSpaceSelect(ws, pending, timeout, target) {
+  if (pending.size) throw new CloudGatewayError('正在切换云端空间', { code: 'SPACE_SELECT_BUSY' });
+  const requestId = createCloudId('spc');
+  return dispatchTrackedFrame(
+    ws, pending, requestId, timeout, '切换云端空间超时', 'SPACE_SELECT_TIMEOUT',
+    { type: 'mobile.space.select', requestId, spaceId: target }, { spaceId: target },
+  );
+}
+
+/**
+ * @param {WebSocket | null} ws
  * @param {string} spaceId
  */
 export function sendMuxSubscribeFrame(ws, spaceId) {

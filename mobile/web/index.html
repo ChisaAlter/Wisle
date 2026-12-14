@@ -25,7 +25,7 @@
               <span class="brand-attribution">BASED ON DEEPSEEK HARNESS</span>
             </div>
           </div>
-          <p class="lead">扫一下，接着电脑上的工作。</p>
+          <p class="lead">连接电脑，或登录云端空间。</p>
         </header>
         <div class="connect-dock">
           <div class="connect-status" role="status">
@@ -45,9 +45,9 @@
             <button class="ghost-btn paste-submit" type="button" id="paste-enter">连接</button>
             <p class="row-desc">微信 / QQ 会丢掉 #offer= 密钥，请粘贴完整链接。</p>
           </div>
+          <p class="connect-trust">与电脑配对后，通信采用端到端加密。</p>
+          <p class="connect-entry-hint" id="entry-split-hint">用相机扫码打开网页版，用 Android App 扫码配对电脑。</p>
           <div class="cloud-dock" id="cloud-dock"></div>
-          <p class="connect-trust">端到端加密，只连接你的电脑</p>
-          <p class="connect-entry-hint" id="entry-split-hint">系统相机打开 Web 端；在 Android App 内扫同一张码会链接设备。</p>
         </div>
       </div>
     </section>
@@ -167,6 +167,10 @@
             <span class="beam-stroke"></span>
             <span class="beam-bloom"></span>
           </div>
+          <div class="composer-notice hidden" id="composer-notice">
+            <span id="composer-note" role="status" aria-live="polite"></span>
+            <button id="composer-retry" type="button"></button>
+          </div>
           <div class="attach-rail hidden" id="attach-rail"></div>
           <label class="sr-only" for="draft">给智能体发消息</label>
           <textarea id="draft" rows="2" placeholder="给智能体发消息" aria-label="给智能体发消息" role="combobox" aria-autocomplete="list" aria-controls="slash-pop" aria-expanded="false"></textarea>
@@ -190,7 +194,7 @@
           </div>
         </form>
         <div class="approval hidden" id="approval">
-          <div class="strip"><span class="dot"></span>等待审批</div>
+          <div class="strip"><span class="dot"></span><span id="approval-status">等待审批</span></div>
           <div class="approval-body">
             <p class="headline" id="approval-title">需要审批</p>
             <p class="command" id="approval-command"></p>

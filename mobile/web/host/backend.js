@@ -24,6 +24,14 @@ function unwrapGitValue(value) {
   return value;
 }
 
+/** @param {any} value */
+function requireCommitReceipt(value) {
+  const created = value?.status === 'created' || value?.status === 'committed' || value?.commitSha;
+  if (value?.skipped || (!created && (value?.status || value?.ok !== true))) {
+    throw new Error('没有收到提交成功的回执，后续操作已停止。请刷新变更。');
+  }
+}
+
 async function gitCall(client, action, cwd, payload = {}) {
   if (!client || typeof client.gitRpc !== 'function') {
     throw new Error('桌面端未启动');
@@ -32,7 +40,9 @@ async function gitCall(client, action, cwd, payload = {}) {
   if (result && result.ok === false) {
     throw new Error(hostErrorText(result.error) || 'Git 失败');
   }
-  return unwrapGitValue(result?.value !== undefined ? result.value : result);
+  const value = unwrapGitValue(result?.value !== undefined ? result.value : result);
+  if (action === 'git-commit') requireCommitReceipt(value);
+  return value;
 }
 
 export { gitCall, hostCall, unwrapHost };

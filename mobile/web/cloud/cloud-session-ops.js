@@ -234,7 +234,11 @@ export async function loadBillingSummaryState({
     });
     if (stillActive()) form.billing = summary;
   } catch (error) {
-    if (stillActive()) form.billingError = formatCloudUiError(error, '无法获取账户余额与配额');
+    if (stillActive()) {
+      form.billing = null;
+      form.billingError = error && typeof error === 'object' && 'status' in error && error.status === 404
+        ? '当前节点未提供账单接口' : formatCloudUiError(error, '无法获取账户余额与配额');
+    }
   } finally {
     finishBillingSummaryLoad({ form, seq, key, session, getLiveState, onDone });
   }

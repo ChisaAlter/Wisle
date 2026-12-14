@@ -522,6 +522,33 @@ test('commit review pins selected blobs and branch, leaves later files and the r
   verifyD();
 });
 
+test('the phone Git tunnel pins selected content without changing the legacy listing contract', async (t) => {
+  const { dispatchGitTunnel } = require('./dshd-git-dispatch');
+  const cwd = makeTempDir();
+  t.after(() => { setWorkspaceAuthority(null); fs.rmSync(cwd, { recursive: true, force: true }); });
+  const call = (action, payload) => dispatchGitTunnel({ cwd, action, payload, git: { gitStatusEntries, gitCommit } });
+  const write = (file, text) => fs.writeFileSync(path.join(cwd, file), text);
+  git(cwd, ['init', '-b', 'main']);
+  git(cwd, ['config', 'user.email', 'phone@local']);
+  git(cwd, ['config', 'user.name', 'Phone']);
+  write('a.md', 'first');
+  assert.equal((await call('git-status-entries', {})).review, undefined);
+  const { entries, review } = await call('git-status-entries', { includeReview: true });
+  assert.deepEqual(entries, [{ path: 'a.md', xy: '??' }]);
+  assert.equal(review.branch, 'main');
+  const commit = () => call('git-commit', { message: 'only a', filePaths: ['a.md'], options: { review } });
+  write('b.md', 'created later');
+  write('a.md', 'unreviewed');
+  const stale = await commit();
+  assert.equal(stale.ok, false);
+  assert.equal(stale.status, 'review_changed');
+  assert.match(stale.message, /a\.md.*重新确认/);
+  write('a.md', 'first');
+  assert.equal((await commit()).ok, true);
+  assert.equal(git(cwd, ['ls-tree', '-r', '--name-only', 'HEAD']).trim(), 'a.md');
+  assert.equal(git(cwd, ['show', 'HEAD:a.md']), 'first');
+});
+
 test('a reviewed commit checks for changes during message generation and excludes the other staged content', async (t) => {
   const cwd = makeTempDir();
   t.after(() => { setTextGenerator(null); setWorkspaceAuthority(null); fs.rmSync(cwd, { recursive: true, force: true }); });
@@ -677,12 +704,41 @@ test('gitCommit featureBranch creates a ref from the commit subject', async () =
 });
 
 test('parsePorcelainZ skips rename origin fields', () => {
-  const entries = parsePorcelainZ('R  old.txt\0new.txt\0 M src/a.ts\0?? extra.md\0');
+  const entries = parsePorcelainZ('R  new.txt\0old.txt\0 M src/a.ts\0?? extra.md\0');
   assert.deepEqual(entries, [
     { path: 'new.txt', xy: 'R ' },
     { path: 'src/a.ts', xy: ' M' },
     { path: 'extra.md', xy: '??' },
   ]);
+});
+
+test('diff status and actions keep literal leaf paths in new directories and the destination of a rename', async () => {
+  const cwd = makeTempDir();
+  try {
+    git(cwd, ['init', '-q']);
+    fs.writeFileSync(path.join(cwd, 'before.md'), 'one\n');
+    git(cwd, ['add', 'before.md']);
+    git(cwd, ['-c', 'user.name=Git Test', '-c', 'user.email=git@example.test', 'commit', '-qm', 'baseline']);
+    git(cwd, ['mv', 'before.md', '改名.md']);
+    fs.mkdirSync(path.join(cwd, 'src'));
+    const chosen = 'src/波[1].js';
+    const sibling = 'src/波1.js';
+    for (const name of [chosen, sibling]) fs.writeFileSync(path.join(cwd, name), 'wave\n');
+    const status = await gitStatusEntries(cwd);
+    assert.equal(status.ok, true);
+    const paths = status.entries.map(row => row.path).sort();
+    assert.deepEqual(paths, [chosen, sibling, '改名.md'].sort());
+    assert.deepEqual((await gitDiff(cwd)).files.map(file => file.path).sort(), paths);
+    assert.equal((await gitStage(cwd, chosen)).ok, true);
+    assert.equal(git(cwd, ['ls-files', '-z', 'src']), chosen + '\0');
+    assert.equal((await gitUnstage(cwd, chosen)).ok, true);
+    assert.equal((await gitDiscard(cwd, chosen)).ok, true);
+    assert.equal(fs.existsSync(path.join(cwd, chosen)), false);
+    assert.equal(fs.readFileSync(path.join(cwd, sibling), 'utf8'), 'wave\n');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test('gitStatus accepts a second authorized git root and ignores an outsider repo', async () => {
@@ -2662,6 +2718,31 @@ test('gitCheckLargeFiles skips a listed path that is gone from disk', async () =
   }
 });
 
+test('staging a new file through a diff keeps its exact final line, including no trailing newline', async () => {
+  const cwd = makeTempDir();
+  try {
+    git(cwd, ['init', '-q']);
+    git(cwd, ['config', 'core.autocrlf', 'false']);
+    const file = 'notes.txt';
+    for (const body of ['first\nlast', 'first\nlast\n']) {
+      fs.writeFileSync(path.join(cwd, file), body);
+      const diff = await gitDiff(cwd, { path: file, staged: false });
+      const hunk = diff.files[0].hunks[0];
+      assert.equal(hunk.header, '@@ -0,0 +1,2 @@');
+      assert.equal(hunk.lines.at(-1).kind, body.endsWith('\n') ? 'add' : 'eof');
+      const patch = ['--- /dev/null', '+++ b/notes.txt', hunk.header,
+        ...hunk.lines.map(line => (line.kind === 'eof' ? '\\ ' : '+') + line.text), ''].join('\n');
+      assert.equal((await gitStagePatch(cwd, patch)).ok, true);
+      assert.equal(git(cwd, ['show', ':notes.txt']), body);
+      assert.equal((await gitUnstagePatch(cwd, patch)).ok, true);
+      assert.equal(git(cwd, ['ls-files']), '');
+      assert.equal(fs.readFileSync(path.join(cwd, file), 'utf8'), body);
+    }
+  } finally {
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('gitDiff classifies >256 KiB untracked text with tooLarge:true rather than binary:true', async () => {
   const cwd = makeTempDir();
   try {
@@ -3203,6 +3284,7 @@ test('gitStatus preserves non-repo, bare-repo, unborn HEAD, and multi-remote pro
     setWorkspaceAuthority(createWorkspaceAuthority({ workspace: unborn }));
     const unbornStatus = await gitStatus(unborn);
     assert.equal(unbornStatus?.isRepo, true);
+    assert.equal(unbornStatus?.hasRemote, false);
     assert.equal(unbornStatus?.refName, 'main');
     assert.equal(unbornStatus?.hasWorkingTreeChanges, true);
     assert.equal(unbornStatus?.workingTree.insertions, 3);
@@ -3213,6 +3295,10 @@ test('gitStatus preserves non-repo, bare-repo, unborn HEAD, and multi-remote pro
     const spacedPath = '/tmp/my remote path/repo.git';
     git(remotesRepo, ['remote', 'add', 'aaa-local', spacedPath]);
     git(remotesRepo, ['remote', 'add', 'bbb-other', 'https://selfhosted.example.com/org/repo.git']);
+    setWorkspaceAuthority(createWorkspaceAuthority({ workspace: remotesRepo }));
+    const customRemote = await gitStatus(remotesRepo);
+    assert.equal(customRemote.hasPrimaryRemote, false);
+    assert.equal(customRemote.hasRemote, true);
     const onlyUnknown = await selectProviderContext(remotesRepo);
     assert.equal(onlyUnknown?.remoteName, 'aaa-local');
     assert.equal(onlyUnknown?.remoteUrl, spacedPath);

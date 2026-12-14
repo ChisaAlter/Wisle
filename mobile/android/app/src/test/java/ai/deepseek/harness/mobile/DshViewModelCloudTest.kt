@@ -3,6 +3,7 @@ package ai.deepseek.harness.mobile
 import ai.deepseek.harness.mobile.remote.*
 import ai.deepseek.harness.mobile.store.DeviceStore
 import ai.deepseek.harness.mobile.ui.NativeChatAction
+import ai.deepseek.harness.mobile.ui.cloudPlanBadge
 import ai.deepseek.harness.mobile.ui.settingsSections
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,7 +97,8 @@ class DshViewModelCloudTest {
 
         override suspend fun fetchServerInfo(serverUrl: String): CloudServerInfo = info
 
-        override suspend fun fetchAuthProviders(serverUrl: String): List<CloudAuthProvider> = providers
+        var onFetchProviders: suspend (String) -> List<CloudAuthProvider> = { providers }
+        override suspend fun fetchAuthProviders(serverUrl: String): List<CloudAuthProvider> = onFetchProviders(serverUrl)
 
         override suspend fun startExternalAuth(
             serverUrl: String,
@@ -418,10 +420,15 @@ class DshViewModelCloudTest {
         override fun subscribe() {}
 
         override suspend fun selectSpace(spaceId: String): CloudHelloAck {
-            this.spaceId = spaceId
             selectedSpaces.add(spaceId)
             onSelectSpaceCallback(spaceId)
+            this.spaceId = spaceId
             return CloudHelloAck(userId = "u-1", spaceId = spaceId, role = "admin", runtimeState = "running")
+        }
+
+        fun dropConnection() {
+            connected = false
+            closedSignal.complete(IllegalStateException("connection lost"))
         }
 
         override suspend fun awaitDisconnect(): Throwable = closedSignal.await()
@@ -513,6 +520,48 @@ class DshViewModelCloudTest {
     }
 
     @Test
+    fun viewerCanReadButCannotPromptOrRespondToApprovalsInOtherSessions() = runVmTest { dispatcher, await ->
+        val api = FakeCloudGatewayApi(spaces = listOf(
+            CloudSpaceSummary(id = "space-1", name = "Read only", kind = "team", role = "viewer"),
+            CloudSpaceSummary(id = "space-2", name = "Write", kind = "team", role = "member"),
+        ))
+        val requests = mutableListOf<String>()
+        val respond = hostResponder()
+        val vm = withContext(dispatcher) {
+            DshViewModel(TestCloudStore()).apply {
+                cloudApi = api
+                createCloudClient = { session, mux, ack ->
+                    FakeCloudTransport(session, mux, ack, { name, payload, space ->
+                        requests.add(name)
+                        respond(name, payload, space)
+                    })
+                }
+            }
+        }
+        try {
+            withContext(dispatcher) {
+                vm.signInCloudToken("self.wisle.example", "viewer-test", spaceId = "space-1", autoConnect = true)
+            }
+            await(5_000L) { vm.isCloudConnected && vm.chat.sessionId == "cloud-s1" && !vm.chat.loading }
+            assertTrue(vm.chat.readOnly.contains("查看权限"))
+            assertTrue(vm.chat.cloudViewer)
+            assertTrue("session.history" in requests)
+            withContext(dispatcher) {
+                vm.onChatAction(NativeChatAction("send", "cloud-s1", text = "not allowed"))
+                vm.onChatAction(NativeChatAction("approve", "other", approvalId = "other-approval", actionId = "allowed-once"))
+                assertFalse("session.prompt" in requests)
+                assertFalse("respond" in requests)
+                vm.switchCloudSpace("space-2")
+            }
+            await(5_000L) { vm.chat.sessionId == "cloud-s2" && !vm.chat.loading }
+            assertTrue(vm.chat.readOnly.isEmpty())
+            assertFalse(vm.chat.cloudViewer)
+        } finally {
+            withContext(dispatcher) { vm.leaveComputer() }
+        }
+    }
+
+    @Test
     fun switchSpaceAndPromptAcceptWisleCloudEventAck() = runVmTest { dispatcher, await ->
         val store = TestCloudStore()
         val api = FakeCloudGatewayApi()
@@ -536,6 +585,7 @@ class DshViewModelCloudTest {
             }
             await(5_000L) { (activeTransport?.promptPayloads?.size ?: 0) == 1 && !vm.chat.busy }
             assertEquals("", vm.chat.banner)
+            assertFalse("Storing an event cannot start a run", vm.chat.running)
 
             withContext(dispatcher) { vm.switchCloudSpace("space-2") }
             await(5_000L) { vm.chat.sessionId == "cloud-s2" && !vm.chat.loading }
@@ -598,6 +648,55 @@ class DshViewModelCloudTest {
     }
 
     @Test
+    fun cloudProvidersRecoverAfterFailedProbeAndIgnoreOlderResponses() = runVmTest { dispatcher, await ->
+        val api = FakeCloudGatewayApi()
+        val vm = withContext(dispatcher) { DshViewModel(TestCloudStore()).apply { cloudApi = api } }
+        val delayed = CompletableDeferred<Unit>()
+        val started = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+        val current = "https://current.test"
+        api.onFetchProviders = { origin ->
+            if (origin == current) throw CloudApiException("节点繁忙", status = 503)
+            withContext(NonCancellable) {
+                started.complete(Unit)
+                delayed.await()
+                finished.complete(Unit)
+            }
+            listOf(CloudAuthProvider("old"))
+        }
+        try {
+            withContext(dispatcher) { vm.refreshCloudAuthProviders("https://old.test") }
+            withTimeout(5_000L) { started.await() }
+            withContext(dispatcher) { vm.probeCloudServer(current) }
+            await(5_000L) { !vm.cloudAuthBusy && vm.cloudProbeInfo != null && vm.cloudProviders is CloudProviders.Failed }
+            assertTrue(vm.cloudAuthError.isBlank())
+            assertEquals(CloudProviders.Failed("节点繁忙"), vm.cloudProviders)
+            api.onFetchProviders = { listOf(CloudAuthProvider("current")) }
+            withContext(dispatcher) { vm.refreshCloudAuthProviders(current) }
+            await(5_000L) { vm.cloudProviders is CloudProviders.Ready }
+            delayed.complete(Unit)
+            withTimeout(5_000L) { finished.await() }
+            withContext(dispatcher) {
+                assertEquals(CloudProviders.Ready(listOf(CloudAuthProvider("current"))), vm.cloudProviders)
+                vm.refreshCloudAuthProviders("")
+                assertNull(vm.cloudProviders)
+                assertNull(vm.cloudProbeInfo)
+                api.onFetchProviders = { throw CloudApiException("no endpoint", status = 404) }
+                vm.refreshCloudAuthProviders(current)
+            }
+            await(5_000L) { vm.cloudProviders is CloudProviders.Unsupported }
+            withContext(dispatcher) {
+                api.onFetchProviders = { emptyList() }
+                vm.refreshCloudAuthProviders(current)
+            }
+            await(5_000L) { vm.cloudProviders == CloudProviders.Ready(emptyList()) }
+        } finally {
+            delayed.complete(Unit)
+            withContext(dispatcher) { vm.leaveComputer() }
+        }
+    }
+
+    @Test
     fun cloudExternalAuthLoadsProvidersAndOnlyOpensValidatedHttpUrls() = runVmTest { dispatcher, await ->
         val store = TestCloudStore()
         val api = FakeCloudGatewayApi()
@@ -608,12 +707,15 @@ class DshViewModelCloudTest {
         val vm2 = withContext(dispatcher) { DshViewModel(TestCloudStore()).apply { cloudApi = unsafeApi } }
         try {
             withContext(dispatcher) { vm.refreshCloudAuthProviders(OFFICIAL_WISLE_CLOUD_URL) }
-            await(5_000L) { !vm.cloudProvidersBusy && vm.cloudAuthProviders.isNotEmpty() }
-            assertEquals("github", vm.cloudAuthProviders.first().id)
+            await(5_000L) { vm.cloudProviders is CloudProviders.Ready }
+            assertEquals("github", (vm.cloudProviders as CloudProviders.Ready).items.single().id)
 
             withContext(dispatcher) { vm.startExternalCloudAuth(OFFICIAL_WISLE_CLOUD_URL, "github") }
             await(5_000L) { !vm.cloudAuthBusy && vm.externalUrl.isNotBlank() }
             assertEquals("https://github.com/login/oauth/authorize?state=android_s1", vm.externalUrl)
+            assertEquals(vm.externalUrl, vm.cloudPendingAuthUrl)
+            withContext(dispatcher) { vm.refreshCloudAuthProviders("") }
+            assertTrue(vm.cloudPendingAuthUrl.isBlank())
 
             withContext(dispatcher) { vm.openExternal("javascript:alert(1)") }
             assertEquals("链接不是可打开的网页", vm.chat.banner)
@@ -629,6 +731,32 @@ class DshViewModelCloudTest {
                 vm2.leaveComputer()
             }
         }
+    }
+
+    @Test
+    fun cloudSettingsAndConnectShowNodeManagedComputeInsteadOfAnEmptyAllowance() {
+        val node = CloudSubscriptionSummary()
+        assertEquals("算力由节点管理", cloudPlanBadge(node))
+        assertEquals("Free · 云沙箱 0 分钟", cloudPlanBadge(node.copy(enforcementEnabled = true)))
+        val metered = node.copy(planId = "pro", includedComputeMinutes = 120, remainingComputeMinutes = 10)
+        assertEquals("Pro · 剩余 10 分钟", cloudPlanBadge(metered))
+        assertEquals("Pro · 剩余 0 分钟", cloudPlanBadge(metered.copy(remainingComputeMinutes = 0)))
+    }
+
+    @Test
+    fun cloudBillingDistinguishesAnOmittedAmountFromAnExplicitZeroAndUnlimitedQuota() {
+        val missing = CloudBillingSummary(CloudBillingAccount())
+        val line = ai.deepseek.harness.mobile.ui.formatBillingSummaryLine(missing)
+        assertTrue(line.contains("余额 暂不可用"))
+        assertTrue(line.contains("配额 暂不可用"))
+        assertFalse(line.contains("$0.00"))
+        val zero = CloudBillingSummary(
+            account = CloudBillingAccount(balanceCents = 0, usedThisPeriodCents = 0),
+            quotaReported = true,
+        )
+        val confirmed = ai.deepseek.harness.mobile.ui.formatBillingSummaryLine(zero)
+        assertTrue(confirmed.contains("余额 $0.00"))
+        assertTrue(confirmed.contains("配额 不限额"))
     }
 
     @Test
@@ -749,6 +877,140 @@ class DshViewModelCloudTest {
             assertFalse(vm.isCloudConnected)
             assertEquals(Route.Connect, vm.route)
             assertTrue(vm.cloudAuthError.contains("无权"))
+        } finally {
+            withContext(dispatcher) { vm.leaveComputer() }
+        }
+    }
+
+    @Test
+    fun teamDraftBelongsToTheMemberAndNodeNotTheSharedSession() = runVmTest { dispatcher, await ->
+        val store = TestCloudStore().apply {
+            draftsJson = obj(
+                "cloud:wisle-official:space-1/cloud-s1" to "old personal",
+                "cloud:wisle-official:space-2/cloud-s2" to "unknown author",
+                "pc-home/local" to "local note",
+            ).toString()
+        }
+        val vm = withContext(dispatcher) {
+            DshViewModel(store).apply {
+                cloudApi = FakeCloudGatewayApi(userIdForToken = { if (it == "member-b") "u-b" else "u-tok" })
+                createCloudClient = { session, mux, ack -> FakeCloudTransport(session, mux, ack, hostResponder()) }
+            }
+        }
+        suspend fun openTeam(member: String, server: String = "self.wisle.example") {
+            withContext(dispatcher) {
+                if (vm.cloudSession != null) vm.signOutCloud()
+                vm.signInCloudToken(server, member, spaceId = "space-2", autoConnect = true)
+            }
+            await(5_000L) { vm.chat.sessionId == "cloud-s2" && !vm.chat.loading }
+        }
+        try {
+            openTeam("member-a")
+            assertEquals("", vm.chat.draft)
+            withContext(dispatcher) { vm.onChatAction(NativeChatAction("draft", "cloud-s2", text = "A only")) }
+            openTeam("member-b")
+            assertEquals("", vm.chat.draft)
+            withContext(dispatcher) { vm.onChatAction(NativeChatAction("draft", "cloud-s2", text = "B only")) }
+            openTeam("member-a", "another.wisle.example")
+            assertEquals("", vm.chat.draft)
+            openTeam("member-a-renewed")
+            assertEquals("A only", vm.chat.draft)
+            withContext(dispatcher) { vm.switchCloudSpace("space-1") }
+            await(5_000L) { vm.chat.sessionId == "cloud-s1" && !vm.chat.loading }
+            assertEquals("old personal", vm.chat.draft)
+            withContext(dispatcher) { vm.onChatAction(NativeChatAction("draft", "cloud-s1", text = "")) }
+            openTeam("member-b")
+            assertEquals("B only", vm.chat.draft)
+            val kept = Json.parseToJsonElement(store.draftsJson).jsonObject
+            assertEquals("local note", kept.string("pc-home/local"))
+            assertEquals("unknown author", kept.string("cloud:wisle-official:space-2/cloud-s2"))
+            assertFalse(kept.containsKey("cloud:wisle-official:space-1/cloud-s1"))
+        } finally {
+            withContext(dispatcher) { vm.leaveComputer() }
+        }
+    }
+
+    @Test
+    fun rejectedSpaceSwitchKeepsTheSelectedSpaceAndReconnectUsesTheAcknowledgedSpace() = runVmTest { dispatcher, await ->
+        val store = TestCloudStore()
+        val connections = mutableListOf<Pair<String, FakeCloudTransport>>()
+        var deny = true
+        val vm = withContext(dispatcher) {
+            DshViewModel(store).apply {
+                cloudApi = FakeCloudGatewayApi()
+                createCloudClient = { session, mux, ack ->
+                    FakeCloudTransport(session, mux, ack, hostResponder(), onSelectSpaceCallback = {
+                        if (deny) error("space access denied")
+                    }).also { connections += session.activeSpaceId to it }
+                }
+            }
+        }
+        try {
+            withContext(dispatcher) {
+                vm.signInCloudToken("self.wisle.example", "test-cloud", spaceId = "space-1", autoConnect = true)
+                vm.onForeground()
+            }
+            await(5_000L) { vm.chat.sessionId == "cloud-s1" && !vm.chat.loading }
+            val personal = vm.selectedServer
+            withContext(dispatcher) {
+                vm.onChatAction(NativeChatAction("draft", "cloud-s1", text = "personal"))
+                vm.switchCloudSpace("space-2")
+            }
+            await(5_000L) { vm.chat.banner.isNotEmpty() }
+            assertEquals("space-1", vm.cloudSession?.activeSpaceId)
+            assertEquals(personal, vm.selectedServer)
+            assertEquals("personal", vm.chat.draft)
+            withContext(dispatcher) { deny = false; vm.switchCloudSpace("space-2") }
+            await(5_000L) { vm.chat.sessionId == "cloud-s2" && !vm.chat.loading }
+            assertEquals("", vm.chat.draft)
+            val team = vm.selectedServer
+            withContext(dispatcher) {
+                vm.onChatAction(NativeChatAction("draft", "cloud-s2", text = "team"))
+                connections.last().second.dropConnection()
+            }
+            await(8_000L) { connections.size > 1 && !vm.chat.offline && !vm.chat.loading }
+            assertEquals("space-2", connections.last().first)
+            assertEquals(team, vm.selectedServer)
+            assertEquals("cloud-s2", vm.chat.sessionId)
+            assertEquals("team", vm.chat.draft)
+            withContext(dispatcher) { vm.switchCloudSpace("space-1") }
+            await(5_000L) { vm.chat.sessionId == "cloud-s1" && !vm.chat.loading }
+            assertEquals("personal", vm.chat.draft)
+        } finally {
+            withContext(dispatcher) { vm.leaveComputer() }
+        }
+    }
+
+    @Test
+    fun rememberedSessionIsLocalToItsSpaceEvenWithOverlappingIds() = runVmTest { dispatcher, await ->
+        val store = TestCloudStore()
+        val respond = hostResponder()
+        val vm = withContext(dispatcher) {
+            DshViewModel(store).apply {
+                cloudApi = FakeCloudGatewayApi()
+                createCloudClient = { session, mux, ack ->
+                    FakeCloudTransport(session, mux, ack, { method, payload, space ->
+                        if (method != "session.list") respond(method, payload, space)
+                        else obj("items" to listOf("first", "second").map { sid ->
+                            obj("sessionId" to sid, "spaceId" to space,
+                                "projections" to obj("values" to obj("title" to "$space · $sid")))
+                        })
+                    })
+                }
+            }
+        }
+        suspend fun expect(space: String, id: String) {
+            await(5_000L) { vm.chat.title == "$space · $id" && !vm.chat.loading }
+        }
+        try {
+            withContext(dispatcher) { vm.signInCloudToken("self.wisle.example", "lab", spaceId = "space-1", autoConnect = true) }
+            expect("space-1", "first")
+            withContext(dispatcher) { vm.openSession("second") }
+            expect("space-1", "second")
+            withContext(dispatcher) { vm.switchCloudSpace("space-2") }
+            expect("space-2", "first")
+            withContext(dispatcher) { vm.switchCloudSpace("space-1") }
+            expect("space-1", "second")
         } finally {
             withContext(dispatcher) { vm.leaveComputer() }
         }
@@ -1761,6 +2023,7 @@ class DshViewModelCloudTest {
                 vm.signInCloudToken("https://tokyo.example.com", "jwt-self-1", "space-1", autoConnect = false)
             }
             await(5_000L) { !vm.cloudAuthBusy && vm.cloudSession?.serverMode == "self-hosted" }
+            assertTrue(vm.cloudPendingAuthUrl.isBlank())
             assertEquals(false, vm.cloudLinkedServersEnabled)
             assertEquals(true, vm.cloudLinkedServersCached)
             assertEquals(1, vm.cloudLinkedServers.size)

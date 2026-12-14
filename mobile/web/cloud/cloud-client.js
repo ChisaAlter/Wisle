@@ -31,6 +31,7 @@ import {
   applyDevicesUpdatedAck,
   buildWsProtocols,
   dispatchGatewayRpc,
+  dispatchSpaceSelect,
   dispatchTrackedFrame,
   emitGatewayMuxFrame,
   parseGatewayJson,
@@ -564,6 +565,9 @@ export class CloudGatewayClient {
     }
     this.helloAck = frame;
     if (typeof frame.spaceId === 'string' && frame.spaceId) {
+      if (this.spaceId !== frame.spaceId) {
+        rejectPendingMap(this.pendingRequests, new CloudGatewayError('云端空间已切换', { code: 'SPACE_CHANGED' }));
+      }
       this.spaceId = frame.spaceId;
     }
     for (const [reqId, pending] of this.pendingSpaceSelects.entries()) {
@@ -745,20 +749,17 @@ export class CloudGatewayClient {
       throw new CloudGatewayError('缺少目标空间 ID', { code: 'VALIDATION_ERROR' });
     }
     if (!this.isConnected) {
-      this.spaceId = target;
-      if (spaceName) this.spaceName = spaceName;
       throw new CloudGatewayError('云端连接已断开，请重连后切换空间', {
         code: 'CONNECTION_CLOSED',
         retryable: true,
       });
     }
-    const requestId = createCloudId('spc');
+    const ack = await dispatchSpaceSelect(this.socket, this.pendingSpaceSelects, this.rpcTimeoutMs, target);
+    if (ack?.spaceId !== target || this.spaceId !== target) {
+      throw new CloudGatewayError('云端未确认目标空间', { code: 'SPACE_SELECT_FAILED' });
+    }
     if (spaceName) this.spaceName = spaceName;
-    return dispatchTrackedFrame(
-      this.socket, this.pendingSpaceSelects, requestId, this.rpcTimeoutMs,
-      '切换云端空间超时', 'SPACE_SELECT_TIMEOUT',
-      { type: 'mobile.space.select', requestId, spaceId: target }, { spaceId: target },
-    );
+    return ack;
   }
 
   /**

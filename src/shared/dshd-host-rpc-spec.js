@@ -45,7 +45,7 @@ const DSH_BOTS_RPC_METHODS = new Set([
   'bots.items.ownerComment', 'bots.items.ownerStatus', 'bots.items.ownerSnooze',
   'bots.items.ownerReassign',
   'bots.items.owner.comment', 'bots.items.owner.status', 'bots.items.owner.snooze',
-  'bots.items.owner.reassign',
+  'bots.items.owner.reassign', 'bots.items.owner.review',
   'bots.access.list', 'bots.access.decide',
   'bots.groups.list', 'bots.groups.create', 'bots.groups.messages', 'bots.groups.read',
   'bots.groups.send', 'bots.groups.approvePlan', 'bots.groups.newThread', 'bots.groups.rename',

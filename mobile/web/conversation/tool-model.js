@@ -38,7 +38,8 @@ const VARIANT_TITLES = {
   others: '工具调用',
 };
 
-/** Tool-owned titles that refine a variant without replacing it. */
+/** Tool-owned titles that refine a variant without replacing it.
+ * @type {Record<string, string>} */
 const TOOL_TITLES = {
   pwsh: 'Pwsh',
   grep: 'Grep',
@@ -52,6 +53,7 @@ const TOOL_TITLES = {
   cordis_undefine: '移除 Cordis 插件',
   todo: '待办',
   ask_question: '提问',
+  ask_user_question: '提问',
   skill: '技能',
 };
 
@@ -121,9 +123,13 @@ function abbreviateHome(text, home) {
   return text;
 }
 
-function deriveSummary(variant, argsRaw) {
+function deriveSummary(variant, argsRaw, toolName = '') {
   const parsed = parseArgs(argsRaw);
   if (typeof parsed !== 'object' || parsed === null) return firstLine(argsRaw);
+  if ((toolName === 'ask_user_question' || toolName === 'ask_question') && Array.isArray(parsed.questions)) {
+    const first = parsed.questions[0];
+    if (first?.question) return firstLine(first.question);
+  }
   if (variant === 'search' && Array.isArray(parsed.queries)) {
     const queries = parsed.queries.filter((query) => typeof query === 'string' && query !== '');
     if (queries.length) return queries.map(firstLine).join(', ');
@@ -263,7 +269,7 @@ function toolRowModel(call, { cwd = '', home = '' } = {}) {
       : result.isError ? 'error' : 'ok';
   const base = argsRaw === ''
     ? String(call?.callId || '')
-    : abbreviateHome(relativizeToCwd(deriveSummary(variant, argsRaw), cwd), home);
+    : abbreviateHome(relativizeToCwd(deriveSummary(variant, argsRaw, toolName), cwd), home);
   const ownTitle = TOOL_TITLES[toolName];
   const summary = variant === 'others' && toolName !== '' && ownTitle === undefined
     ? `${toolName} · ${base}`

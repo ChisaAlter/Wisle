@@ -69,6 +69,8 @@ val TERMINAL_SHORTCUT_KEYS: List<TerminalShortcutKey> = listOf(
 private val ANSI_ESCAPE_REGEX = Regex("""\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)|\u001B\[[0-?]*[ -/]*[@-~]|\u001B[@-Z\\-_]""")
 private val CONTROL_CHAR_REGEX = Regex("""[\u0000-\u0007\u000B\u000C\u000E-\u001F\u007F]""")
 
+private val INCOMPLETE_ESCAPE = Regex("""\u001B(?:\[[0-?]*[ -/]*|\][^\u0007\u001B]*)?\z""")
+
 fun stripTerminalAnsi(raw: String): String {
     if (raw.isEmpty()) return ""
     return raw.replace(ANSI_ESCAPE_REGEX, "").replace(CONTROL_CHAR_REGEX, "")
@@ -83,49 +85,95 @@ class TerminalOutputBuffer(
     private val maxBytes: Int = 96 * 1024,
 ) {
     private val lines = ArrayList<String>().apply { add("") }
+    private var viewportRows = 24
+    private var screenStart = 0
+    private var pendingReturn = false
+    private var escapeTail = ""
+    private var paintingGrid = false
+
+    @Synchronized
+    fun resize(rows: Int) { viewportRows = rows.coerceAtLeast(1) }
 
     @Synchronized
     fun append(bytes: ByteArray) = append(bytes.toString(Charsets.UTF_8))
 
     @Synchronized
     fun append(raw: String) {
-        val cleaned = stripTerminalAnsi(raw)
-        if (cleaned.isEmpty()) return
-        var current = lines.lastOrNull().orEmpty()
-        var i = 0
-        while (i < cleaned.length) {
-            when (val ch = cleaned[i]) {
-                '\r' -> {
-                    if (i + 1 < cleaned.length && cleaned[i + 1] == '\n') {
-                        lines[lines.lastIndex] = current
-                        lines.add("")
-                        current = ""
-                        i++
-                    } else {
-                        current = ""
-                    }
-                }
-                '\n' -> {
-                    lines[lines.lastIndex] = current
-                    lines.add("")
-                    current = ""
-                }
-                '\b' -> {
-                    if (current.isNotEmpty()) current = current.dropLast(1)
-                }
-                else -> current += ch
+        val input = escapeTail + raw
+        val partial = INCOMPLETE_ESCAPE.find(input)?.value.orEmpty()
+        escapeTail = partial.takeIf { it.length <= 4096 }.orEmpty()
+        val text = input.dropLast(partial.length)
+        val current = StringBuilder(lines.removeAt(lines.lastIndex))
+        fun write(start: Int, end: Int) {
+            for (i in start until end) {
+                val ch = text[i]
+                if (ch == '\r') { pendingReturn = true; continue }
+                if (ch == '\n') {
+                    lines.add(current.toString())
+                    current.clear()
+                    if (!paintingGrid) screenStart = maxOf(screenStart, lines.size + 1 - viewportRows)
+                } else if (ch == '\b' || ch == '\t' || (ch >= ' ' && ch != '\u007f')) {
+                    if (pendingReturn) current.clear()
+                    if (ch != '\b') current.append(ch)
+                    else if (current.isNotEmpty()) current.setLength(current.offsetByCodePoints(current.length, -1))
+                } else continue
+                pendingReturn = false
             }
-            i++
         }
-        lines[lines.lastIndex] = current
+        var cursor = 0
+        for (escape in ANSI_ESCAPE_REGEX.findAll(text)) {
+            write(cursor, escape.range.first)
+            val code = escape.value
+            if (code == "\u001b[H" || code == "\u001b[2J") {
+                // ConPTY repaints the visible grid when the IME changes its size.
+                // Replace that grid only; keep earlier commands in scrollback.
+                lines.subList(screenStart, lines.size).clear()
+                current.clear()
+                pendingReturn = false
+                paintingGrid = true
+            } else if (code == "\u001b[?25h") {
+                paintingGrid = false
+            } else if (code.endsWith('H') && code.startsWith("\u001b[")) {
+                val col = code.dropLast(1).substringAfter(';', "1").toIntOrNull()
+                if (paintingGrid) {
+                    // A restore pads the grid, then moves back to the prompt.
+                    while (current.isBlank() && lines.size > screenStart) {
+                        current.clear().append(lines.removeAt(lines.lastIndex))
+                    }
+                    paintingGrid = false
+                } else if (col == 1 && current.isNotEmpty()) {
+                    // ConPTY can position the next prompt without a newline.
+                    lines.add(current.toString())
+                    current.clear()
+                } else if (col != null && col > 1 && current.isEmpty() && lines.lastOrNull()?.length == col) {
+                    // At the right edge it repaints the last cell before wrapping.
+                    current.append(lines.removeAt(lines.lastIndex).dropLast(1))
+                }
+                pendingReturn = false
+            }
+            cursor = escape.range.last + 1
+        }
+        write(cursor, text.length)
+        lines.add(current.toString())
         trimToLimits()
+    }
+
+    private fun reset() {
+        lines.clear()
+        screenStart = 0
+        pendingReturn = false
+        escapeTail = ""
+        paintingGrid = false
     }
 
     @Synchronized
     fun replaceFromRestore(bytes: ByteArray) {
-        lines.clear()
+        reset()
+        paintingGrid = true
         lines.add("")
         append(bytes)
+        paintingGrid = false
+        screenStart = (lines.size - viewportRows).coerceAtLeast(0)
     }
 
     @Synchronized
@@ -141,8 +189,9 @@ class TerminalOutputBuffer(
         while (rendered.size > 1 && rendered.last().isEmpty()) {
             rendered.removeAt(rendered.lastIndex)
         }
-        lines.clear()
+        reset()
         if (rendered.isEmpty()) lines.add("") else lines.addAll(rendered)
+        screenStart = parsed["scrollback"].arrayValue().size.coerceAtMost(lines.lastIndex)
         trimToLimits()
     }
 
@@ -153,21 +202,19 @@ class TerminalOutputBuffer(
     fun lineCount(): Int = lines.size
 
     private fun trimToLimits() {
-        while (lines.size > maxLines) {
-            lines.removeAt(0)
+        val excess = (lines.size - maxLines).coerceAtLeast(0)
+        if (excess > 0) {
+            lines.subList(0, excess).clear()
+            screenStart = (screenStart - excess).coerceAtLeast(0)
         }
-        var total = 0
-        var cutIndex = 0
-        for (idx in lines.lastIndex downTo 0) {
-            total += lines[idx].length + 1
-            if (total > maxBytes && idx > 0) {
-                cutIndex = idx + 1
-                break
-            }
-        }
-        if (cutIndex > 0 && cutIndex < lines.size) {
-            lines.subList(0, cutIndex).clear()
-        }
-        if (lines.isEmpty()) lines.add("")
+        if (lines.sumOf { it.length + 1 } <= maxBytes / 3) return
+        val bytes = snapshotText().toByteArray()
+        if (bytes.size <= maxBytes) return
+        var start = bytes.size - maxBytes
+        while (start < bytes.size && (bytes[start].toInt() and 0xc0) == 0x80) start++
+        val tail = String(bytes, start, bytes.size - start, Charsets.UTF_8).split('\n')
+        screenStart = (screenStart - (lines.size - tail.size)).coerceAtLeast(0)
+        lines.clear()
+        lines.addAll(tail)
     }
 }

@@ -11,10 +11,10 @@ export { normalizeSubscriptionSummary };
  * @typedef {{
  *   accountId: string,
  *   ownerUserId: string,
- *   balanceCents: number,
+ *   balanceCents: number | null,
  *   currency: string,
- *   quotaLimitCents: number | null,
- *   usedThisPeriodCents: number,
+ *   quotaLimitCents?: number | null,
+ *   usedThisPeriodCents: number | null,
  *   status: string,
  *   periodStartMs: number | null,
  *   updatedAtMs: number | null,
@@ -23,8 +23,8 @@ export { normalizeSubscriptionSummary };
  * @typedef {{
  *   id: string,
  *   kind: string,
- *   amountCents: number,
- *   balanceAfterCents: number,
+ *   amountCents: number | null,
+ *   balanceAfterCents: number | null,
  *   currency: string,
  *   description: string,
  *   spaceId: string | null,
@@ -36,10 +36,10 @@ export { normalizeSubscriptionSummary };
  *   total: number,
  *   limit: number,
  *   offset: number,
- *   balanceCents: number,
+ *   balanceCents: number | null,
  *   currency: string,
- *   quotaLimitCents: number | null,
- *   usedThisPeriodCents: number,
+ *   quotaLimitCents?: number | null,
+ *   usedThisPeriodCents: number | null,
  *   status: string,
  *   periodStartMs: number | null,
  *   updatedAtMs: number | null,
@@ -58,20 +58,10 @@ function nonEmptyString(raw, fallback = '') {
 
 /**
  * @param {unknown} raw
- * @param {number} fallback
- * @returns {number}
- */
-function finiteNumber(raw, fallback) {
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-/**
- * @param {unknown} raw
  * @returns {number | null}
  */
 function nullableNumber(raw) {
-  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw !== 'number' && !(typeof raw === 'string' && raw.trim())) return null;
   const n = Number(raw);
   return Number.isFinite(n) ? n : null;
 }
@@ -85,11 +75,12 @@ export function normalizeBillingAccount(raw) {
   return {
     accountId: typeof raw?.accountId === 'string' ? raw.accountId : '',
     ownerUserId: typeof raw?.ownerUserId === 'string' ? raw.ownerUserId : '',
-    balanceCents: finiteNumber(raw?.balanceCents, 0),
+    balanceCents: nullableNumber(raw?.balanceCents),
     currency: nonEmptyString(raw?.currency, 'USD'),
-    quotaLimitCents: nullableNumber(raw?.quotaLimitCents),
-    usedThisPeriodCents: finiteNumber(raw?.usedThisPeriodCents, 0),
-    status: nonEmptyString(raw?.status, 'active'),
+    // An explicit null is an unlimited quota. Missing data is unknown.
+    quotaLimitCents: raw?.quotaLimitCents === null ? null : nullableNumber(raw?.quotaLimitCents) ?? undefined,
+    usedThisPeriodCents: nullableNumber(raw?.usedThisPeriodCents),
+    status: nonEmptyString(raw?.status),
     periodStartMs: typeof raw?.periodStartMs === 'number' ? raw.periodStartMs : null,
     updatedAtMs: typeof raw?.updatedAtMs === 'number' ? raw.updatedAtMs : null,
     subscription: normalizeSubscriptionSummary(raw?.subscription),
@@ -107,13 +98,11 @@ export function normalizeBillingLedgerItems(raw, fallbackCurrency) {
   const out = [];
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
-    const amountCents = Number(item.amountCents);
-    const balanceAfterCents = Number(item.balanceAfterCents);
     out.push({
       id: typeof item.id === 'string' ? item.id : '',
       kind: typeof item.kind === 'string' ? item.kind : 'usage',
-      amountCents: Number.isFinite(amountCents) ? amountCents : 0,
-      balanceAfterCents: Number.isFinite(balanceAfterCents) ? balanceAfterCents : 0,
+      amountCents: nullableNumber(item.amountCents),
+      balanceAfterCents: nullableNumber(item.balanceAfterCents),
       currency: typeof item.currency === 'string' && item.currency.trim() ? item.currency.trim() : fallbackCurrency,
       description: typeof item.description === 'string' ? item.description : '',
       spaceId: typeof item.spaceId === 'string' ? item.spaceId : null,
@@ -121,4 +110,22 @@ export function normalizeBillingLedgerItems(raw, fallbackCurrency) {
     });
   }
   return out;
+}
+
+/**
+ * @param {any} rawAccount
+ * @param {any} rawLedger
+ * @param {number} limit
+ * @param {number} offset
+ * @returns {CloudBillingSummary}
+ */
+export function normalizeBillingSummary(rawAccount, rawLedger, limit, offset) {
+  const account = normalizeBillingAccount(rawAccount);
+  const items = normalizeBillingLedgerItems(rawLedger, account.currency);
+  return {
+    ...account, account, items,
+    total: nullableNumber(rawLedger?.total) ?? items.length,
+    limit: nullableNumber(rawLedger?.limit) ?? limit,
+    offset: nullableNumber(rawLedger?.offset) ?? offset,
+  };
 }

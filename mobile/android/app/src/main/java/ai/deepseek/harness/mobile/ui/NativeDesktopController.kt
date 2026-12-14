@@ -8,7 +8,7 @@ import java.util.TimeZone
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
-private class NativeDesktopOwner(val identity: String) : AbstractCoroutineContextElement(Key) {
+private class NativeDesktopOwner(val identity: String, val revision: Long? = null) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<NativeDesktopOwner>
 }
 
@@ -22,7 +22,7 @@ internal class NativeDesktopController(
     git: suspend (String, JsonObject) -> JsonElement,
     private val accountConnection: (() -> suspend (String, JsonObject) -> JsonElement)? = null,
     private val onConfigChanged: () -> Unit = {},
-    private val sessionRpc: suspend (String, JsonObject) -> JsonElement = { type, _ -> error("当前连接不支持：$type") },
+    sessionRpc: suspend (String, JsonObject) -> JsonElement = { type, _ -> error("当前连接不支持：$type") },
     private val sendSessionMessage: (JsonObject) -> Unit = {},
     private val sendBinaryFrame: (ByteArray) -> Unit = {},
     private val registerTerminalFrameListener: (((TerminalStreamFrame) -> Unit) -> () -> Unit)? = null,
@@ -53,10 +53,22 @@ internal class NativeDesktopController(
         private set
     var terminalOutputText by mutableStateOf("")
         private set
+    val activeTerminalReady: Boolean get() = activeTerminalId in terminalSlots
     private val terminalBuffers = mutableMapOf<String, TerminalOutputBuffer>()
-    private val terminalSlots = mutableMapOf<String, Int>()
+    private val terminalSlots = mutableStateMapOf<String, Int>()
     private val slotToTerminal = mutableMapOf<Int, String>()
     private var disposeTerminalFrames: (() -> Unit)? = null
+    private var streamGeneration = 0
+    private val sessionRpc: suspend (String, JsonObject) -> JsonElement = { method, payload ->
+        val scope = currentCoroutineContext()[NativeDesktopOwner]
+        fun checkOwner() {
+            check(scope?.identity == owner() && (scope.revision == null || scope.revision == revision)) {
+                "电脑或会话已切换，请重新打开"
+            }
+        }
+        checkOwner()
+        sessionRpc(method, payload).also { checkOwner() }
+    }
     private val host: suspend (String, JsonObject) -> JsonElement = { method, payload ->
         val identity = currentCoroutineContext()[NativeDesktopOwner]?.identity
         check(identity == null || identity == owner()) { "电脑或会话已切换，请重新打开" }
@@ -76,8 +88,8 @@ internal class NativeDesktopController(
         revision++; loginJob?.cancel(); loginJob = null; login?.close(); login = null; loginAttemptId = ""
         installRequestId = ""; installUncertain = false; uncertainInstallRequestId = ""
         skillHubResults = emptyList(); skillHubSearchedQuery = ""; skillHubError = ""
-        disposeTerminalFrames?.invoke(); disposeTerminalFrames = null
-        terminalBuffers.clear(); terminalSlots.clear(); slotToTerminal.clear()
+        disconnectTerminalStreams()
+        terminalBuffers.clear()
         activeTerminalId = ""; terminalOutputText = ""
         state = NativeDesktopState()
     }
@@ -91,17 +103,17 @@ internal class NativeDesktopController(
         revision++
         state = state.copy(detail = obj(), path = if (state.section == "diff") "" else state.path, busy = false, error = "", notice = "")
     }
-    fun clearFeedback() { state = state.copy(error = "", notice = "") }
+    fun clearFeedback() { state = state.copy(error = "", notice = "", terminalRegistration = null) }
 
     private fun run(work: suspend () -> NativeDesktopState) {
         if (state.busy) return
         val request = ++revision
         val identity = owner()
-        state = state.copy(busy = true, error = "", notice = "")
-        scope.launch(NativeDesktopOwner(identity)) {
+        state = state.copy(busy = true, error = "", notice = "", terminalRegistration = null)
+        scope.launch(NativeDesktopOwner(identity, request)) {
             try {
                 val result = work()
-                if (request == revision && owner() == identity) state = result.copy(busy = false, loaded = true, error = "")
+                if (request == revision && owner() == identity) state = result.copy(busy = false, loaded = true)
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 if (request == revision && owner() == identity) state = state.copy(error = formatDesktopError(failure))
@@ -110,11 +122,7 @@ internal class NativeDesktopController(
     }
     private suspend fun readSection(): JsonObject = when (state.section) {
         "files" -> host("workspaceFiles.list", fileArgs(state.path)).objectValue()
-        "diff" -> {
-            val value = git("git-diff", obj("options" to if (state.baseRef.isBlank()) obj() else obj("baseRef" to state.baseRef)))
-            require(value is JsonObject && value["files"] is JsonArray) { "无法读取差异，请确认工作目录已登记为 Git 仓库，且对比引用有效。" }
-            value
-        }
+        "diff" -> readNativeDiff(state.baseRef, state.path, git)
         "mcp" -> host("mcpServers.list", args()).objectValue()
         "skills" -> host("skillInventory.list", args("request" to skillScope())).objectValue()
         "plugins" -> {
@@ -130,8 +138,8 @@ internal class NativeDesktopController(
     }
     fun refresh() = run {
         val data = readSection()
-        val preselected = if (state.section == "diff" && state.path.isNotBlank()) {
-            data.objects("files").find { it.string("path") == state.path } ?: obj()
+        val preselected = if (state.section == "diff") {
+            data.diffDetail(state.path.ifBlank { state.detail.string("path") }, state.detail["staged"].flag())
         } else obj()
         state.copy(data = data, detail = preselected)
     }
@@ -148,16 +156,15 @@ internal class NativeDesktopController(
     fun stageHunk(path: String, hunk: JsonObject, unstage: Boolean = false, status: String = state.detail.string("status")) = run {
         val patch = buildUnifiedHunkPatch(path, hunk, status)
         val result = git(if (unstage) "git-unstage-patch" else "git-stage-patch", obj("patchText" to patch)).objectValue()
-        if (result["ok"] is JsonPrimitive && !result["ok"].flag()) {
-            error(result.string("message").ifBlank { if (unstage) "取消暂存该代码块失败" else "暂存该代码块失败" })
+        check(result["ok"].flag()) { result.string("message").ifBlank { "未收到暂存操作的确认，请刷新更改。" } }
+        val notice = if (unstage) "已取消暂存该代码块" else "已暂存该代码块"
+        val data = try {
+            readSection()
+        } catch (failure: Exception) {
+            if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+            return@run state.copy(data = obj(), detail = obj(), error = "$notice，但重新读取差异失败。请刷新更改。")
         }
-        val data = readSection()
-        val refreshedDetail = data.objects("files").find { it.string("path") == path } ?: obj()
-        state.copy(
-            data = data,
-            detail = refreshedDetail,
-            notice = if (unstage) "已取消暂存该代码块" else "已暂存该代码块",
-        )
+        state.copy(data = data, detail = data.diffDetail(path, staged = unstage), notice = notice)
     }
     fun showNamespace(ns: JsonObject) { state = state.copy(detail = ns) }
     fun showMcp(server: JsonObject) { state = state.copy(detail = server) }
@@ -199,7 +206,7 @@ internal class NativeDesktopController(
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 if (request == revision && owner() == identity) {
-                    val msg = if (isMissingMethodError(failure)) "当前电脑端版本不支持在线技能库搜索" else formatDesktopError(failure)
+                    val msg = if (failure.isMissingHostMethod("skillInventory.searchHub")) "当前电脑端版本不支持在线技能库搜索" else formatDesktopError(failure)
                     skillHubError = msg
                     state = state.copy(busy = false)
                 }
@@ -301,10 +308,9 @@ internal class NativeDesktopController(
     }
     private fun formatDesktopError(failure: Throwable): String {
         val raw = failure.message?.trim().orEmpty()
-        if (raw.contains("official-plugins.md", ignoreCase = true) ||
-            (raw.contains("ENOENT", ignoreCase = true) && state.section == "skills")
-        ) {
-            return "桌面端技能列表读取失败（宿主机内置推荐技能模板 official-plugins.md 缺失，ENOENT）。请升级桌面端或检查宿主安装目录完整性。"
+        if (raw == "Terminal manager not available") return "电脑端的终端服务不可用。"
+        if (raw.contains("ENOENT", ignoreCase = true) && raw.contains("official-plugins.md", ignoreCase = true)) {
+            return "电脑端缺少内置技能模板 official-plugins.md。请升级桌面端或检查安装目录。"
         }
         if (raw.contains("ENOENT", ignoreCase = true)) {
             return "电脑端文件或资源不存在（ENOENT）：$raw"
@@ -312,40 +318,24 @@ internal class NativeDesktopController(
         return raw.ifBlank { "电脑没有响应" }
     }
 
-    private fun isMissingMethodError(failure: Throwable): Boolean {
-        val msg = failure.message.orEmpty()
-        return msg.contains("404") ||
-            msg.contains("not found", ignoreCase = true) ||
-            msg.contains("unknown", ignoreCase = true) ||
-            msg.contains("不允许", ignoreCase = true) ||
-            msg.contains("未知", ignoreCase = true) ||
-            msg.contains("unsupported", ignoreCase = true)
-    }
-
     private suspend fun readAccount(): JsonObject {
         val view = host("account.getState", args()).objectValue()
         if (view.string("status") != "credential-stored") return obj("view" to view)
-        suspend fun query(method: String): JsonElement = try { host(method, args("client" to clientMetadata())) }
-        catch (failure: Exception) { currentCoroutineContext().ensureActive(); obj("status" to "failed", "error" to (failure.message ?: "读取失败")) }
-        val notifications = try {
-            val raw = host("account.getNotifications", args("client" to clientMetadata()))
-            when (raw) {
-                is JsonObject -> raw
-                else -> obj("notifications" to emptyList<JsonObject>())
-            }
+        suspend fun query(method: String): JsonElement = try {
+            val result = host(method, args("client" to clientMetadata()))
+            check(result !is JsonNull) { "账户登录状态已变化，请刷新" }
+            if (method == "account.getNotifications") check(result is JsonObject && result["notifications"] is JsonArray) { "账户通知格式无效" }
+            result
         } catch (failure: Exception) {
             currentCoroutineContext().ensureActive()
-            if (isMissingMethodError(failure)) {
-                obj("notifications" to emptyList<JsonObject>())
-            } else {
-                obj("status" to "failed", "error" to (failure.message ?: "读取通知失败"), "notifications" to emptyList<JsonObject>())
-            }
+            if (method == "account.getNotifications" && failure.isMissingHostMethod(method)) obj("notifications" to emptyList<JsonObject>())
+            else obj("status" to "failed", "error" to formatDesktopError(failure))
         }
         return obj(
             "view" to view,
             "profile" to query("account.getProfile"),
             "balance" to query("account.getBalance"),
-            "notifications" to notifications,
+            "notifications" to query("account.getNotifications"),
         )
     }
     fun checkSignOut() = run { state.copy(detail = obj("signOut" to true, "running" to host("account.hasRunningAccountTasks", args()))) }
@@ -438,26 +428,29 @@ internal class NativeDesktopController(
     fun loadNotificationContent(id: String) = run {
         require(id.isNotBlank()) { "缺少通知 ID" }
         val content = host("account.getNotificationContent", args("id" to id, "client" to clientMetadata()))
+        check(content !is JsonNull) { "账户登录状态已变化，请刷新" }
         state.copy(detail = obj("notification" to content))
     }
 
     fun reportNotificationEvent(id: String, event: String) {
         require(event in setOf("displayed", "cta_clicked", "dismissed")) { "无效的通知交互类型：$event" }
         if (id.isBlank()) return
+        val payload = args("id" to id, "event" to event, "client" to clientMetadata())
         if (event == "displayed") {
             val identity = owner()
             scope.launch(NativeDesktopOwner(identity)) {
-                runCatching { host("account.reportNotificationEvent", args("id" to id, "event" to event, "client" to clientMetadata())) }
+                runCatching { host("account.reportNotificationEvent", payload) }
             }
             return
         }
         run {
-            try {
-                host("account.reportNotificationEvent", args("id" to id, "event" to event, "client" to clientMetadata()))
+            val accepted = try {
+                host("account.reportNotificationEvent", payload)
             } catch (failure: Exception) {
-                currentCoroutineContext().ensureActive()
-                if (!isMissingMethodError(failure)) throw failure
+                if (failure.isMissingHostMethod("account.reportNotificationEvent")) error("当前电脑端不支持处理通知")
+                throw failure
             }
+            check(accepted.flag()) { "账户登录状态已变化，请刷新" }
             state.copy(
                 data = readSection(),
                 detail = obj(),
@@ -472,20 +465,18 @@ internal class NativeDesktopController(
     private fun ensureTerminalFrameSubscription() {
         if (disposeTerminalFrames != null) return
         val registrar = registerTerminalFrameListener ?: return
+        val source = streamGeneration
         disposeTerminalFrames = registrar { frame ->
-            val terminalId = slotToTerminal[frame.slot] ?: return@registrar
-            val buf = terminalBuffers.getOrPut(terminalId) { TerminalOutputBuffer() }
-            when (frame.opcode) {
-                TerminalStreamOpcode.OUTPUT -> buf.append(frame.payload)
-                TerminalStreamOpcode.RESTORE -> buf.replaceFromRestore(frame.payload)
-                TerminalStreamOpcode.SNAPSHOT -> buf.replaceFromSnapshotJson(frame.payload)
-            }
-            if (terminalId == activeTerminalId) {
-                scope.launch(Dispatchers.Main.immediate) {
-                    if (terminalId == activeTerminalId) {
-                        terminalOutputText = buf.snapshotText()
-                    }
+            scope.launch(Dispatchers.Main.immediate) {
+                if (source != streamGeneration) return@launch
+                val terminalId = slotToTerminal[frame.slot] ?: return@launch
+                val buf = terminalBuffers.getOrPut(terminalId) { TerminalOutputBuffer() }
+                when (frame.opcode) {
+                    TerminalStreamOpcode.OUTPUT -> buf.append(frame.payload)
+                    TerminalStreamOpcode.RESTORE -> buf.replaceFromRestore(frame.payload)
+                    TerminalStreamOpcode.SNAPSHOT -> buf.replaceFromSnapshotJson(frame.payload)
                 }
+                if (terminalId == activeTerminalId) terminalOutputText = buf.snapshotText()
             }
         }
     }
@@ -493,6 +484,7 @@ internal class NativeDesktopController(
     private suspend fun subscribeTerminalInternal(terminalId: String) {
         if (terminalId.isBlank()) return
         ensureTerminalFrameSubscription()
+        terminalSlots.remove(terminalId)?.let { slotToTerminal.remove(it) }
         val payload = sessionRpc(
             "subscribe_terminal_request",
             obj(
@@ -500,12 +492,14 @@ internal class NativeDesktopController(
                 "restore" to obj("mode" to "visible-snapshot", "scrollbackLines" to 200),
             ),
         ).objectValue()
+        if (currentCoroutineContext()[NativeDesktopOwner]?.identity != owner()) return
         val err = payload.string("error")
         require(err.isBlank()) { err }
-        val slot = payload["slot"].number()?.takeIf { it in 0L..255L }?.toInt()
-            ?: error("终端订阅返回的槽位无效")
+        val wireSlot = requireNotNull(payload["slot"].number()) { "终端订阅未返回通道编号" }
+        require(wireSlot in 0L..255L) { "终端通道编号无效" }
+        val slot = wireSlot.toInt()
+        slotToTerminal.put(slot, terminalId)?.let { terminalSlots.remove(it) }
         terminalSlots[terminalId] = slot
-        slotToTerminal[slot] = terminalId
         val buf = terminalBuffers.getOrPut(terminalId) { TerminalOutputBuffer() }
         if (terminalId == activeTerminalId) {
             terminalOutputText = buf.snapshotText()
@@ -516,7 +510,16 @@ internal class NativeDesktopController(
         val root = cwd().trim()
         require(root.isNotBlank()) { "请先打开包含工作目录的会话" }
         val result = sessionRpc("list_terminals_request", obj("cwd" to root)).objectValue()
+        require(result.string("error").isBlank()) { result.string("error") }
+        require(result["terminals"] is JsonArray) { "电脑端未返回终端列表" }
         val list = result.objects("terminals")
+        val terminalIds = list.mapTo(mutableSetOf()) { it.string("id") }
+        require(terminalIds.size == result["terminals"].arrayValue().size && terminalIds.none { it.isBlank() }) {
+            "电脑端返回的终端列表不完整"
+        }
+        terminalBuffers.keys.retainAll(terminalIds)
+        terminalSlots.keys.filterNot { it in terminalIds }.forEach { terminalSlots.remove(it) }
+        slotToTerminal.values.retainAll(terminalIds)
         if (activeTerminalId.isBlank() || list.none { it.string("id") == activeTerminalId }) {
             activeTerminalId = list.firstOrNull()?.string("id").orEmpty()
         }
@@ -529,30 +532,67 @@ internal class NativeDesktopController(
     }
 
     fun selectTerminal(terminalId: String) {
-        if (terminalId.isBlank()) return
+        if (terminalId.isBlank() || state.busy) return
+        clearFeedback()
         activeTerminalId = terminalId
         terminalOutputText = terminalBuffers[terminalId]?.snapshotText().orEmpty()
-        scope.launch(NativeDesktopOwner(owner())) {
-            runCatching { subscribeTerminalInternal(terminalId) }
-                .onFailure { failure -> state = state.copy(error = formatDesktopError(failure)) }
+        val identity = owner()
+        val request = ++revision
+        scope.launch(NativeDesktopOwner(identity, request)) {
+            val message = try {
+                subscribeTerminalInternal(terminalId)
+                ""
+            } catch (failure: Exception) {
+                currentCoroutineContext().ensureActive()
+                formatDesktopError(failure)
+            }
+            if (request == revision && owner() == identity && activeTerminalId == terminalId && state.section == "terminal") {
+                state = state.copy(error = message)
+            }
         }
     }
 
     fun createTerminal(name: String = "") = run {
         val root = cwd().trim()
         require(root.isNotBlank()) { "请先打开包含工作目录的会话" }
+        requestTerminal(root, name)
+    }
+
+    fun confirmTerminalRegistration(pending: TerminalRegistration) {
+        if (state.terminalRegistration !== pending || state.section != "terminal") return
+        run {
+            val root = pending.directory
+            check(owner() == pending.owner && cwd().trim() == root) { "会话目录已变更，请重新新建终端" }
+            val response = sessionRpc("open_project_request", obj("cwd" to root)).objectValue()
+            val error = response.string("error")
+            require(error.isBlank()) { error }
+            val workspace = response["workspace"].objectValue()
+            val registered = workspace.string("workspaceDirectory").ifBlank { workspace.string("projectRootPath") }
+            require(workspace.string("id").isNotBlank() && registered == root && cwd().trim() == root) {
+                "电脑未确认登记此目录，未新建终端"
+            }
+            requestTerminal(root, pending.name)
+        }
+    }
+
+    private suspend fun requestTerminal(root: String, name: String): NativeDesktopState {
         val req = if (name.isBlank()) obj("cwd" to root) else obj("cwd" to root, "name" to name.trim())
         val res = sessionRpc("create_terminal_request", req).objectValue()
         val err = res.string("error")
+        if (err.startsWith("Terminal cwd is outside registered workspace directories:")) {
+            // Only offer the current session's directory, never a path from the error.
+            return state.copy(
+                error = "电脑的远程终端服务尚未登记此工作区。",
+                terminalRegistration = TerminalRegistration(owner(), root, name),
+            )
+        }
         require(err.isBlank()) { err }
         val created = res["terminal"].objectValue()
         val newId = created.string("id")
-        if (newId.isNotBlank()) {
-            activeTerminalId = newId
-            terminalBuffers[newId] = TerminalOutputBuffer()
-            subscribeTerminalInternal(newId)
-        }
-        state.copy(data = readTerminals(), notice = "已新建终端")
+        require(newId.isNotBlank()) { "电脑端未返回新建的终端编号" }
+        activeTerminalId = newId
+        terminalBuffers[newId] = TerminalOutputBuffer()
+        return state.copy(data = readTerminals(), notice = "已新建终端")
     }
 
     fun renameTerminal(terminalId: String, title: String) = run {
@@ -564,9 +604,8 @@ internal class NativeDesktopController(
     }
 
     fun killTerminal(terminalId: String) = run {
-        runCatching { sendSessionMessage(obj("type" to "unsubscribe_terminal_request", "terminalId" to terminalId)) }
         val res = sessionRpc("kill_terminal_request", obj("terminalId" to terminalId)).objectValue()
-        if (!res["success"].flag()) error("关闭终端失败")
+        if (!res["success"].flag()) error(res.string("error").ifBlank { "关闭终端失败" })
         terminalSlots.remove(terminalId)?.let { slotToTerminal.remove(it) }
         terminalBuffers.remove(terminalId)
         if (activeTerminalId == terminalId) {
@@ -576,126 +615,139 @@ internal class NativeDesktopController(
         state.copy(data = readTerminals(), notice = "终端已关闭")
     }
 
-    fun sendTerminalInput(data: String) {
-        val id = activeTerminalId.takeIf { it.isNotBlank() } ?: return
-        val slot = terminalSlots[id]
-        runCatching {
-            if (slot != null) {
-                sendBinaryFrame(encodeTerminalInputFrame(slot, data))
-            } else {
-                sendSessionMessage(obj("type" to "terminal_input", "terminalId" to id, "message" to obj("type" to "input", "data" to data)))
-            }
+    fun sendTerminalInput(data: String): Boolean {
+        val id = activeTerminalId.takeIf { it.isNotBlank() } ?: return false
+        val slot = terminalSlots[id] ?: return false
+        return runCatching {
+            sendBinaryFrame(encodeTerminalInputFrame(slot, data))
         }.onFailure { failure ->
-            state = state.copy(error = formatDesktopError(failure))
-        }
+            state = state.copy(error = formatDesktopError(failure), notice = "")
+        }.isSuccess
     }
 
     fun resizeTerminal(rows: Int, cols: Int) {
         val id = activeTerminalId.takeIf { it.isNotBlank() } ?: return
         val slot = terminalSlots[id] ?: return
         runCatching {
+            terminalBuffers[id]?.resize(rows)
             sendBinaryFrame(encodeTerminalResizeFrame(slot, rows, cols))
         }
     }
 
-    fun resubscribeActiveTerminal() {
-        val id = activeTerminalId.takeIf { it.isNotBlank() } ?: return
+    private fun disconnectTerminalStreams() {
+        streamGeneration++
         disposeTerminalFrames?.invoke()
         disposeTerminalFrames = null
         terminalSlots.clear()
         slotToTerminal.clear()
-        scope.launch(NativeDesktopOwner(owner())) {
-            runCatching { subscribeTerminalInternal(id) }
+    }
+
+    fun leaveTerminalPanel() {
+        if (state.section != "terminal") return
+        revision++
+        for (id in terminalSlots.keys.toList()) {
+            runCatching { sendSessionMessage(obj("type" to "unsubscribe_terminal_request", "terminalId" to id)) }
         }
+        disconnectTerminalStreams()
+        state = state.copy(busy = false, terminalRegistration = null)
+    }
+
+    fun resubscribeActiveTerminal() {
+        disconnectTerminalStreams()
+        if (state.section == "terminal") refresh()
+        else if (activeTerminalId.isNotBlank()) selectTerminal(activeTerminalId)
+    }
+
+    private suspend fun automationRpc(operation: String, payload: JsonObject): JsonObject {
+        val result = sessionRpc(operation, payload).objectValue()
+        val message = result.string("error")
+        require(message.isBlank()) { message }
+        return result
     }
 
     private suspend fun readAutomation(): JsonObject {
-        val schedules = sessionRpc("schedule/list", obj()).objectValue()
-        val loops = sessionRpc("loop/list", obj()).objectValue()
-        val err = schedules.string("error").ifBlank { loops.string("error") }
-        require(err.isBlank()) { err }
-        return obj(
-            "schedules" to (schedules["schedules"] ?: JsonArray(emptyList())),
-            "loops" to (loops["loops"] ?: JsonArray(emptyList())),
-        )
+        val schedules = automationRpc("schedule/list", obj())["schedules"]
+        val loops = automationRpc("loop/list", obj())["loops"]
+        for (items in listOf(schedules, loops)) {
+            val ids = mutableSetOf<String>()
+            require(items is JsonArray && items.all {
+                val id = it.objectValue().string("id")
+                id.isNotBlank() && ids.add(id)
+            }) { "电脑端返回的任务列表不完整，请刷新" }
+        }
+        return obj("schedules" to schedules, "loops" to loops)
     }
 
-    fun inspectSchedule(scheduleId: String) = run {
-        val detail = sessionRpc("schedule/inspect", obj("scheduleId" to scheduleId)).objectValue()
-        val logs = sessionRpc("schedule/logs", obj("scheduleId" to scheduleId)).objectValue()
-        val err = detail.string("error").ifBlank { logs.string("error") }
-        require(err.isBlank()) { err }
-        state.copy(
-            detail = obj(
-                "kind" to "schedule",
-                "schedule" to (detail["schedule"] ?: obj()),
-                "runs" to (logs["runs"] ?: JsonArray(emptyList())),
-            ),
-        )
+    private fun JsonObject.task(kind: String, expectedId: String? = null): JsonObject {
+        val task = this[kind].objectValue()
+        val id = task.string("id")
+        require(id.isNotBlank() && (expectedId == null || expectedId == id)) {
+            "未收到对应的任务记录，请刷新核对"
+        }
+        return task
     }
 
-    fun pauseSchedule(scheduleId: String) = run {
-        val res = sessionRpc("schedule/pause", obj("scheduleId" to scheduleId)).objectValue()
-        val err = res.string("error"); require(err.isBlank()) { err }
-        state.copy(data = readAutomation(), notice = "已暂停定时任务")
+    private fun inspectTask(kind: String, id: String, logKey: String) = run {
+        val args = obj((if (kind == "schedule") "scheduleId" else "id") to id)
+        val task = automationRpc("$kind/inspect", args).task(kind, id)
+        val logs = automationRpc("$kind/logs", args)[logKey]
+        require(logs is JsonArray) { "电脑未返回任务日志，请重试" }
+        state.copy(detail = obj("kind" to kind, kind to task, logKey to logs))
     }
 
-    fun resumeSchedule(scheduleId: String) = run {
-        val res = sessionRpc("schedule/resume", obj("scheduleId" to scheduleId)).objectValue()
-        val err = res.string("error"); require(err.isBlank()) { err }
-        state.copy(data = readAutomation(), notice = "已恢复定时任务")
+    fun inspectSchedule(scheduleId: String) = inspectTask("schedule", scheduleId, "runs")
+    fun inspectLoop(loopId: String) = inspectTask("loop", loopId, "entries")
+
+    // Use the server receipt directly: a failed list refresh must not prompt
+    // somebody to submit a second copy of a task that was already created.
+    private fun updateTask(kind: String, task: JsonObject, notice: String): NativeDesktopState {
+        val key = "${kind}s"
+        val id = task.string("id")
+        val rows = state.data.objects(key).toMutableList()
+        val position = rows.indexOfFirst { it.string("id") == id }
+        if (position == -1) rows.add(0, task) else rows[position] = task
+        return state.copy(data = JsonObject(state.data + (key to JsonArray(rows))), notice = notice)
     }
 
-    fun runScheduleOnce(scheduleId: String) = run {
-        val res = sessionRpc("schedule/run-once", obj("scheduleId" to scheduleId)).objectValue()
-        val err = res.string("error"); require(err.isBlank()) { err }
-        state.copy(data = readAutomation(), notice = "已触发定时任务单次运行")
+    private fun changeSchedule(id: String, action: String, notice: String) = run {
+        val result = automationRpc("schedule/$action", obj("scheduleId" to id))
+        updateTask("schedule", result.task("schedule", id), notice)
     }
+
+    fun pauseSchedule(scheduleId: String) = changeSchedule(scheduleId, "pause", "已暂停定时任务")
+    fun resumeSchedule(scheduleId: String) = changeSchedule(scheduleId, "resume", "已恢复定时任务")
+    fun runScheduleOnce(scheduleId: String) = changeSchedule(scheduleId, "run-once", "已触发定时任务单次运行")
 
     fun deleteSchedule(scheduleId: String) = run {
-        val res = sessionRpc("schedule/delete", obj("scheduleId" to scheduleId)).objectValue()
-        val err = res.string("error"); require(err.isBlank()) { err }
-        state.copy(data = readAutomation(), detail = obj(), notice = "已删除定时任务")
+        val result = automationRpc("schedule/delete", obj("scheduleId" to scheduleId))
+        require(result.string("scheduleId") == scheduleId) { "电脑未确认删除此任务，请刷新核对" }
+        val remaining = state.data.objects("schedules").filterNot { it.string("id") == scheduleId }
+        state.copy(data = JsonObject(state.data + ("schedules" to JsonArray(remaining))), detail = obj(), notice = "已删除定时任务")
     }
 
-    fun createSchedule(name: String, cadenceInput: String, prompt: String) = run {
+    fun createSchedule(name: String, cadenceInput: String, prompt: String, runNow: Boolean = false, onCreated: () -> Unit = {}) = run {
         val cleanPrompt = prompt.trim()
         require(cleanPrompt.isNotBlank()) { "请输入定时任务提示词" }
         val root = cwd().trim()
         require(root.isNotBlank()) { "当前会话没有工作目录" }
-        val cadence = parseAndroidCadence(cadenceInput) ?: error("频率格式无效（示例：15m、1h 或 5 段 Cron）")
+        val cadence = parseAndroidCadence(cadenceInput) ?: error("频率格式无效，请输入 15m、1h 或 5 段 Cron")
         val payload = buildJsonObject {
             put("prompt", cleanPrompt)
             if (name.isNotBlank()) put("name", name.trim())
             put("cadence", cadence)
+            put("runOnCreate", runNow)
             put("target", obj("type" to "new-agent", "config" to obj("provider" to "claude", "cwd" to root)))
         }
-        val res = sessionRpc("schedule/create", payload).objectValue()
-        val err = res.string("error"); require(err.isBlank()) { err }
-        state.copy(data = readAutomation(), notice = "已创建定时任务")
-    }
-
-    fun inspectLoop(loopId: String) = run {
-        val detail = sessionRpc("loop/inspect", obj("id" to loopId)).objectValue()
-        val logs = sessionRpc("loop/logs", obj("id" to loopId)).objectValue()
-        val err = detail.string("error").ifBlank { logs.string("error") }
-        require(err.isBlank()) { err }
-        state.copy(
-            detail = obj(
-                "kind" to "loop",
-                "loop" to (detail["loop"] ?: obj()),
-                "entries" to (logs["entries"] ?: JsonArray(emptyList())),
-            ),
-        )
+        val task = automationRpc("schedule/create", payload).task("schedule")
+        updateTask("schedule", task, "已创建定时任务").also { onCreated() }
     }
 
     fun stopLoop(loopId: String) = run {
-        val res = sessionRpc("loop/stop", obj("id" to loopId)).objectValue()
-        val err = res.string("error"); require(err.isBlank()) { err }
-        state.copy(data = readAutomation(), notice = "已发送停止指令")
+        val task = automationRpc("loop/stop", obj("id" to loopId)).task("loop", loopId)
+        updateTask("loop", task, "已发送停止指令")
     }
 
-    fun runLoop(name: String, prompt: String) = run {
+    fun runLoop(name: String, prompt: String, onCreated: () -> Unit = {}) = run {
         val cleanPrompt = prompt.trim()
         require(cleanPrompt.isNotBlank()) { "请输入自主循环目标提示词" }
         val root = cwd().trim()
@@ -705,9 +757,8 @@ internal class NativeDesktopController(
             put("cwd", root)
             if (name.isNotBlank()) put("name", name.trim())
         }
-        val res = sessionRpc("loop/run", payload).objectValue()
-        val err = res.string("error"); require(err.isBlank()) { err }
-        state.copy(data = readAutomation(), notice = "已启动自主循环")
+        val task = automationRpc("loop/run", payload).task("loop")
+        updateTask("loop", task, "已启动自主循环").also { onCreated() }
     }
 
     private fun parseAndroidCadence(raw: String): JsonObject? {
@@ -722,32 +773,12 @@ internal class NativeDesktopController(
                 "h" -> 3_600_000L
                 else -> 86_400_000L
             }
+            if (amount > Long.MAX_VALUE / mult) return null
             return obj("type" to "every", "everyMs" to amount * mult)
         }
-        if (trimmed.split(Regex("""\s+""")).size >= 5) {
+        if (trimmed.split(Regex("""\s+""")).size == 5) {
             return obj("type" to "cron", "expression" to trimmed)
         }
         return null
-    }
-}
-
-internal fun buildUnifiedHunkPatch(path: String, hunk: JsonObject, status: String = ""): String {
-    val header = hunk.string("header").trim()
-    val lines = hunk.objects("lines").joinToString("\n") { line ->
-        val prefix = when (line.string("kind")) {
-            "add" -> "+"
-            "del" -> "-"
-            else -> " "
-        }
-        prefix + line.string("text")
-    }
-    val normalizedStatus = status.trim().lowercase()
-    val fromHeader = if (normalizedStatus == "added" || normalizedStatus == "untracked") "--- /dev/null" else "--- a/$path"
-    val toHeader = if (normalizedStatus == "deleted") "+++ /dev/null" else "+++ b/$path"
-    return buildString {
-        append(fromHeader).append('\n')
-        append(toHeader).append('\n')
-        append(header).append('\n')
-        append(lines).append('\n')
     }
 }

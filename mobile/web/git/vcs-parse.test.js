@@ -34,6 +34,12 @@ test('parseVcsStatus defaults on missing input like VcsParse.kt', () => {
   assert.equal(bare.isRepo, true, 'isRepo defaults true when object present (isRepo !== false)');
 });
 
+test('remote availability distinguishes local-only repositories, custom remotes and old desktops', () => {
+  assert.equal(parseVcsStatus({ hasRemote: false }).hasRemote, false);
+  assert.equal(parseVcsStatus({ hasRemote: true, hasPrimaryRemote: false }).hasRemote, true);
+  assert.equal(parseVcsStatus({ hasPrimaryRemote: false }).hasRemote, undefined);
+});
+
 test('parseVcsStatus keeps open pr info', () => {
   const status = parseVcsStatus({ isRepo: true, refName: 'main', pr: { state: 'open', number: 7, url: 'https://x/pr/7' } });
   assert.deepEqual(status.pr, { state: 'open', number: 7, url: 'https://x/pr/7' });

@@ -1,4 +1,3 @@
-// app/native.js — split from app.js (#442).
 import { groupTurns, foldEvents } from '../conversation/fold.js?v=20261028-mobile';
 import { projectNativeSnapshot, nativeSessionTitle, isNativeBootstrapEpoch, validateNativeAction } from '../native-bridge.js?v=20260929-native-chat-epoch-v2';
 import { isReadOnlyRow } from '../chisacode/directory.js?v=20261115-subagents';

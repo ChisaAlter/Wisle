@@ -28,19 +28,24 @@ class RelayInteropTest {
             assertThrows(IllegalArgumentException::class.java) { crypto.decrypt(result.string("frame0")) }
         } finally { process.destroyForcibly() }
     }
+    private fun pairingOffer(process: Process): Offer {
+        val config = Json.parseToJsonElement(process.inputStream.bufferedReader().readLine()).objectValue()
+        return Offer(2,"native-test",config.string("key"),RelayOffer("127.0.0.1:${config["port"].number()}",false),
+            AuthBootstrap(1,"fresh-pairing-token-123456789",System.currentTimeMillis()+60_000))
+    }
+
     @Test fun freshPairingSavedSecretReconnectRpcErrorsAndMuxUseDesktopEncryptedChannel() = runBlocking {
         val process = peer("server")
         val records = CopyOnWriteArrayList<SavedComputer>()
         var client: RelayClient? = null
         try {
-            val config = Json.parseToJsonElement(process.inputStream.bufferedReader().readLine()).objectValue()
-            val offer = Offer(2,"native-test",config.string("key"),RelayOffer("127.0.0.1:${config["port"].number()}",false),
-                AuthBootstrap(1,"fresh-pairing-token-123456789",System.currentTimeMillis()+60_000))
+            val offer = pairingOffer(process)
             val mux = CompletableDeferred<JsonObject>()
             client = RelayClient(offer,null,"Kotlin phone",records::add,{mux.complete(it)},{})
             client.connect()
             assertTrue(client.connected)
             assertEquals("Native test desktop",records.last().computerName)
+            client.probeConnection(2_500)
             val answer = client.host("session.list",obj("sample" to "native")).objectValue()
             assertEquals("session.list",answer.string("method"))
             assertEquals("native",answer["payload"].objectValue().string("sample"))
@@ -58,6 +63,21 @@ class RelayInteropTest {
             client = RelayClient(saved.offer(),saved.copy(deviceSecret="wrong-secret"),"Kotlin phone",records::add,{},{})
             try { client.connect(); fail("Invalid saved credentials accepted") } catch (_: IllegalArgumentException) { }
             assertFalse(client.connected)
+        } finally { client?.close(); process.destroyForcibly() }
+    }
+
+    @Test fun unrelatedPongsCannotConfirmAConnectionProbe() = runBlocking {
+        val process = peer("stale-pong")
+        var client: RelayClient? = null
+        try {
+            client = RelayClient(pairingOffer(process), null, "Kotlin phone", {}, {}, {})
+            client.connect()
+            try {
+                client.probeConnection(350)
+                fail("Unrelated pong completed the probe")
+            } catch (_: TimeoutCancellationException) {
+                assertTrue(client.connected)
+            }
         } finally { client?.close(); process.destroyForcibly() }
     }
 

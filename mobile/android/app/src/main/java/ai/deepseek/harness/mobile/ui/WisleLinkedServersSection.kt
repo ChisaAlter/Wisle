@@ -64,9 +64,9 @@ internal fun WisleLinkedServersCard(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("联邦自建服务器（Category 2A）", color = colors.labelTertiary, fontSize = 11.sp)
+        Text("关联的自建服务器", color = colors.labelSecondary, fontSize = 13.sp)
         Text(
-            text = if (isSelfHosted) "当前节点：自建服（${session.serverOrigin}）" else "当前节点：官方云（可注册并共享 Wisle OIDC 账号）",
+            text = if (isSelfHosted) "当前连接的是自建服务器。关联的服务器由官方云账号管理。" else "可用同一 Wisle 账号登录已关联的服务器。",
             color = colors.labelPrimary,
             fontSize = 12.sp,
             lineHeight = 18.sp,
@@ -85,7 +85,7 @@ internal fun WisleLinkedServersCard(
             )
             if (vm.cloudLinkedServersCached) {
                 Text(
-                    text = "当前处于自建节点，已从本地非敏感缓存显示联邦目录。",
+                    text = "以下是上次保存的服务器列表。",
                     color = colors.labelTertiary,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,

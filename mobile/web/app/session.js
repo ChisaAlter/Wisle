@@ -1,4 +1,3 @@
-// app/session.js — split from app.js (#442).
 import { callUnary } from '../host/rpc.js';
 import { hostCall } from '../host/backend.js';
 import { heldSessionRow, archivedSessionRows, withHeldLiveRow, liveSessionRows } from '../host/catalog.js';
@@ -45,6 +44,8 @@ let historyPollTimer = 0;
 
 /** @type {(() => void) | null} */
 let muxUnsub = null;
+/** @type {any} */
+let muxClient = null;
 
 let lastLiveMuxAt = 0;
 
@@ -154,6 +155,7 @@ export function stopHistoryPoll() {
 export function stopMux() {
   try { muxUnsub?.(); } catch { /* ignore */ }
   muxUnsub = null;
+  muxClient = null;
   lastLiveMuxAt = 0;
   cancelChunkRender();
   attentionNotifier.clear();
@@ -218,12 +220,13 @@ export function applyHostCatalog({ sessions, workspaces }) {
 export async function refreshHostCatalog() {
   const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
   const client = paired?.client;
+  const space = paired?.spaceId;
   if (!client) throw new Error('桌面端未启动');
   const [sessions, workspaces] = await Promise.all([
     hostCall(client, 'session.list', {}),
     hostCall(client, 'workspace.list', {}),
   ]);
-  if ((state.transport === 'cloud' ? state.cloud : state.chisacode) === paired) {
+  if ((state.transport === 'cloud' ? state.cloud : state.chisacode) === paired && paired.spaceId === space) {
     applyHostCatalog({ sessions, workspaces });
   }
 }
@@ -277,12 +280,13 @@ export function applyHistoryPayload(payload, { merge = false } = {}) {
  * (history pages do not carry them on current hosts). Older hosts without
  * the method keep the history/mux derived state.
  */
+/** @type {{owns: () => boolean, promise: Promise<void>} | null} */
 let projectionsInflight = null;
 
 export function refreshProjections() {
   const owner = sessionOwner(state);
   if (!owner.sessionId || !owner.client || composerOffline()) return Promise.resolve();
-  if (projectionsInflight?.sessionId === owner.sessionId) return projectionsInflight.promise;
+  if (projectionsInflight?.owns()) return projectionsInflight.promise;
   const promise = hostCall(owner.client, 'session.projections', { sessionId: owner.sessionId })
     .then((projections) => {
       if (!owner.owns()) return;
@@ -292,7 +296,7 @@ export function refreshProjections() {
     })
     .catch(() => { /* optional on older hosts; history and mux frames still apply */ })
     .finally(() => { if (projectionsInflight?.promise === promise) projectionsInflight = null; });
-  projectionsInflight = { sessionId: owner.sessionId, promise };
+  projectionsInflight = { owns: owner.owns, promise };
   return promise;
 }
 
@@ -374,31 +378,37 @@ if (muxDebug) {
 function handleMuxApprovalFrame(frame) {
   const pending = approvalFromMux(frame);
   if (pending) {
-    const duplicate = state.pendingApprovals.some((item) => (
+    const old = state.pendingApprovals.find((/** @type {any} */ item) => (
       item.rpcId === pending.rpcId
       || (pending.approvalId && item.approvalId === pending.approvalId && item.sessionId === pending.sessionId)
     ));
-    if (!duplicate) {
+    // History can arrive before the live reply address. Replays may also
+    // replace the address when the previous connection has retired.
+    if (old && old.rpcId !== pending.rpcId) {
+      Object.assign(old, pending, { responding: false, error: '' });
+      renderApproval();
+    } else if (!old) {
       state.pendingApprovals = [...state.pendingApprovals, pending];
       renderApproval();
       const isBackground = (pending.sessionId && pending.sessionId !== state.sessionId)
         || document.visibilityState === 'hidden';
       if (isBackground) {
-        const label = sessionLabelFor(pending.sessionId);
-        const detail = pending.command ? `${pending.title}: ${pending.command}` : pending.title;
         attentionNotifier.notify({
           key: `approval:${pending.approvalId || pending.rpcId}`,
           sessionId: pending.sessionId,
-          title: `需要审批 · ${label}`,
-          body: detail,
+          title: `需要审批 · ${sessionLabelFor(pending.sessionId)}`,
+          body: pending.title,
         });
       }
     }
   }
   const resolved = approvalResolvedId(frame);
   if (resolved) {
+    const { payload } = muxPayload(frame);
     const before = state.pendingApprovals.length;
-    state.pendingApprovals = state.pendingApprovals.filter((item) => item.approvalId !== resolved);
+    state.pendingApprovals = state.pendingApprovals.filter((/** @type {any} */ item) => (
+      item.approvalId !== resolved || (payload.sessionId && item.sessionId && payload.sessionId !== item.sessionId)
+    ));
     attentionNotifier.dismiss(`approval:${resolved}`);
     if (state.pendingApprovals.length !== before) renderApproval();
   }
@@ -408,11 +418,14 @@ function handleMuxApprovalFrame(frame) {
 function handleMuxQuestionFrame(frame) {
   const pendingQuestion = questionFromMux(frame);
   if (pendingQuestion) {
-    const duplicate = state.pendingQuestions.some((/** @type {any} */ item) => (
+    const existing = state.pendingQuestions.find((/** @type {any} */ item) => (
       item.rpcId === pendingQuestion.rpcId
       || (item.requestId === pendingQuestion.requestId && item.sessionId === pendingQuestion.sessionId)
     ));
-    if (!duplicate) {
+    if (existing && existing.rpcId !== pendingQuestion.rpcId) {
+      Object.assign(existing, pendingQuestion, { responding: false, error: '' });
+      renderApproval();
+    } else if (!existing) {
       state.pendingQuestions = [...state.pendingQuestions, pendingQuestion];
       renderApproval();
       const isBackground = (pendingQuestion.sessionId && pendingQuestion.sessionId !== state.sessionId)
@@ -431,7 +444,9 @@ function handleMuxQuestionFrame(frame) {
   const resolvedQuestion = questionResolvedId(frame);
   if (resolvedQuestion) {
     const before = state.pendingQuestions.length;
-    state.pendingQuestions = state.pendingQuestions.filter((/** @type {any} */ item) => item.requestId !== resolvedQuestion);
+    const { payload } = muxPayload(frame);
+    state.pendingQuestions = state.pendingQuestions.filter((/** @type {any} */ item) =>
+      item.requestId !== resolvedQuestion || (payload.sessionId && item.sessionId !== payload.sessionId));
     attentionNotifier.dismiss(`question:${resolvedQuestion}`);
     if (state.pendingQuestions.length !== before) renderApproval();
   }
@@ -539,12 +554,18 @@ function handleMuxFrame(frame) {
 }
 
 export function startLiveFollow() {
+  const client = state.chisacode?.client || state.cloud?.client;
+  // The channel is per connection, not per conversation. An unnecessary
+  // unsubscribe invalidates the reply addresses of other open requests.
+  if (client && client === muxClient && muxUnsub && historyPollTimer) return;
   stopHistoryPoll();
   stopMux();
-  const client = state.chisacode?.client || state.cloud?.client;
   if (!client) return;
   if (typeof client.subscribeHostMux === 'function') {
-    muxUnsub = client.subscribeHostMux((frame) => handleMuxFrame(frame));
+    muxClient = client;
+    muxUnsub = client.subscribeHostMux((/** @type {any} */ frame) => {
+      if (client === muxClient) handleMuxFrame(frame);
+    });
   }
   historyPollTimer = setInterval(() => {
     if (!state.sessionId || (!state.chisacode?.client && !state.cloud?.client)) return;
@@ -569,20 +590,21 @@ export function startLiveFollow() {
  * the loaded log; a window that does not reach the loaded log falls back to
  * a full page so nothing in between is skipped.
  */
+/** @type {{ owns: () => boolean, promise: Promise<void> } | null} */
 let historyPullInflight = null;
 
 export function pullCurrentHistory() {
-  const sessionId = state.sessionId;
-  const client = state.chisacode?.client || state.cloud?.client;
+  const owner = sessionOwner(state);
+  const { sessionId, client } = owner;
   if (!sessionId || !client) return Promise.resolve();
-  if (historyPullInflight) return historyPullInflight;
+  if (historyPullInflight?.owns()) return historyPullInflight.promise;
   const fetchPage = (extra) => hostCall(client, 'session.history', historyRequest(sessionId, extra));
-  historyPullInflight = fetchPage(state.events.length ? { maxMessages: POLL_PAGE_MESSAGES } : {})
+  const promise = fetchPage(state.events.length ? { maxMessages: POLL_PAGE_MESSAGES } : {})
     .then(async (payload) => {
-      if (state.sessionId !== sessionId) return;
+      if (!owner.owns()) return;
       if (!mergeLatestHistory(state.events, hostHistoryPage(payload)).contiguous) {
         payload = await fetchPage({});
-        if (state.sessionId !== sessionId) return;
+        if (!owner.owns()) return;
       }
       applyHistoryPayload(payload, { merge: true });
       renderLog();
@@ -592,8 +614,9 @@ export function pullCurrentHistory() {
       renderApproval();
     })
     .catch((error) => { console.warn('[mobile/web/app.js] background operation failed', error); })
-    .finally(() => { historyPullInflight = null; });
-  return historyPullInflight;
+    .finally(() => { if (historyPullInflight?.promise === promise) historyPullInflight = null; });
+  historyPullInflight = { owns: owner.owns, promise };
+  return promise;
 }
 
 /** @param {any} row */
@@ -625,27 +648,28 @@ export function renderBlankHero({ empty } = {}) {
 }
 
 export async function loadSessionModels() {
-  const client = state.chisacode?.client || state.cloud?.client;
-  if (!state.sessionId || !client) return;
   const owner = sessionOwner(state);
+  if (!owner.sessionId || !owner.client) return;
+  const pane = { loading: true, error: '', rows: [] };
+  state.modelPane = pane;
   try {
-    const catalog = await hostCall(client, 'session.models', {
-      sessionId: state.sessionId,
-    });
-    if (!owner.owns()) return;
+    const catalog = await hostCall(owner.client, 'session.models', { sessionId: owner.sessionId });
+    if (!owner.owns() || state.modelPane !== pane) return;
     state.modelCatalogRaw = catalog;
     state.modelCatalog = flattenModels(catalog, currentModelSelectionProjection());
-    renderComposer();
-    if (state.settingsOpen && state.settingsPane === '模型') renderSettings();
-    if (state.pickerSheet === 'model') renderSheet();
+    state.modelPane = { loading: false, error: '', rows: state.modelCatalog.rows };
   } catch (error) {
-    if (!owner.owns()) return;
-    showBanner(`读取模型失败：${error?.message || '电脑没有响应'}`);
+    if (!owner.owns() || state.modelPane !== pane) return;
+    const reason = error instanceof Error && error.message ? error.message : '无法读取模型列表';
+    state.modelPane = { loading: false, error: reason, rows: [] };
   }
+  renderComposer();
+  if (state.settingsOpen && state.settingsPane === '模型') renderSettings();
+  if (state.pickerSheet === 'model') renderSheet();
 }
 
 /** The open session's `modelSelection` projection value (from history / mux). */
-export function currentModelSelectionProjection() {
+function currentModelSelectionProjection() {
   const values = currentRow()?.projections?.values;
   return values && typeof values === 'object' ? values.modelSelection : undefined;
 }

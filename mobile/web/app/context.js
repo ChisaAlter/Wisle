@@ -1,4 +1,3 @@
-// app/context.js — split from app.js (#442).
 import { createKeyedList } from '../ui/keyed-list.js?v=20261028-mobile';
 import { isNativeAndroidApp } from '../pair/native-scan.js';
 import { parseVcsStatus } from '../git/vcs-parse.js';
@@ -110,8 +109,11 @@ export const blankEl = el('blank');
 export const blankWorkspaceChip = el('blank-workspace-chip');
 
 export const composer = el('composer');
+export const composerNotice = el('composer-notice');
+export const composerNote = el('composer-note');
+export const composerRetry = /** @type {HTMLButtonElement} */ (el('composer-retry'));
 
-export const draft = el('draft');
+export const draft = /** @type {HTMLTextAreaElement} */ (el('draft'));
 
 export const attachRail = el('attach-rail');
 
@@ -139,7 +141,7 @@ export const readonlyNote = el('readonly-note');
 
 export const sessionList = el('session-list');
 
-export const search = el('search');
+export const search = /** @type {HTMLInputElement} */ (el('search'));
 
 export const settings = el('settings');
 
@@ -234,6 +236,7 @@ export const state = {
   drawerOpen: false,
   sessionEpoch: 0,
   sendBusy: false,
+  sendFailure: /** @type {{ text: string; images: any[]; message: string } | null} */ (null),
   modelQuery: '',
   pickerError: '',
   gitError: '',
@@ -272,7 +275,7 @@ export const state = {
   history: null,
   subagentSheet: false,
   subagentCatalog: null,
-  modelPane: null,
+  modelPane: /** @type {{ loading: boolean; error: string; rows: any[] } | null} */ (null),
   modelBusy: false,
   modelCatalog: { current: null, rows: [], failures: [] },
   modelCatalogRaw: null,
@@ -292,6 +295,7 @@ export const state = {
   modeBusy: false,
   newSession: null,
   gitStatus: parseVcsStatus(null),
+  gitStatusRequest: 0,
   gitBusy: false,
   gitPendingRef: '',
   gitAuthError: '',
@@ -344,3 +348,53 @@ export const menuPositioner = createMenuPositioner(document, phone);
 export const composerBehavior = installComposerBehavior({ document, composer, input: draft, readingArea: logEl });
 
 export const settingsScroll = new Map();
+
+// A gateway can change Space while keeping the same WebSocket. Retire the
+// previous session's controls and visible data before any new catalog read.
+export function resetSessionControls() {
+  state.sessionEpoch++;
+  state.sendBusy = false;
+  state.sendFailure = null;
+  state.modelBusy = false;
+  state.gitBusy = false;
+  state.gitProgress = '';
+  state.gitConfirmAction = '';
+  state.gitConfirmExtra = {};
+  state.pendingStacked = '';
+  state.commitOnNewBranch = false;
+  state.gitRetry = null;
+  state.commitFiles = null;
+  state.gitError = '';
+  state.modeBusy = false;
+  state.modelPane = null;
+  state.modelCatalogRaw = null;
+  state.modelCatalog = { current: null, rows: [], failures: [] };
+  state.pickerSheet = '';
+  state.pickerPage = '';
+  state.attachOpen = false;
+  state.subagentSheet = false;
+}
+
+export function resetHostView() {
+  resetSessionControls();
+  Object.assign(state, {
+    sessions: [], sessionId: '', cwd: '', heldSession: null, catalogSessions: null, archivedRows: [],
+    events: [], pendingApprovals: [], pendingQuestions: [], approvalInboxOpen: false,
+    sessionValues: {}, outbox: [], promptIdentity: null, queueBusy: '', queueEdit: null, running: false,
+    timelinePage: { hasOlder: false, beforeSeq: null }, timelineLoadingOlder: false,
+    timelineLoading: false, timelineError: '', sessionMenu: '', sessionConfirm: null, sessionRename: null,
+    workspaceMenu: '', workspaceRename: null, newSession: null, subagentCatalog: null, subagentRow: null,
+    history: null, workspaces: { items: [], archivedSessionIds: [] }, sessionsError: '', query: '',
+    searchHits: null, searchHasMore: false, searchLoading: false, attachments: [], lightbox: null,
+    gitDialog: '', gitBusy: false, gitStatus: parseVcsStatus(null), gitAuthError: '', branches: [],
+    commitMessage: '', branchRequest: state.branchRequest + 1, branchLoading: false,
+    permission: { current: '', planOn: false }, slash: { open: false, loading: false, error: '', commands: [] },
+    extPane: { mcp: null, skills: null, plugins: null }, fileQuery: '', fileEntries: [], botsOpen: false,
+  });
+  search.value = '';
+  draft.value = '';
+  draft.dataset.draftSession = '';
+  composerBehavior.reset();
+  attachmentReads.clear();
+  logList.reset();
+}

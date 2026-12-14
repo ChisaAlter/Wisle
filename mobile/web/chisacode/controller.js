@@ -11,12 +11,14 @@ const DRAFT_KEY_PREFIX = 'dsh-chisacode-drafts:';
 /**
  * Map a transport mode ('lan' | 'p2p' | 'turn' | 'relay') to its Chinese UI label.
  * @param {string | null | undefined} mode
+ * @param {string} [serverOrigin]
  * @returns {string}
  */
-function transportModeLabel(mode) {
+function transportModeLabel(mode, serverOrigin = '') {
   switch (mode) {
     case 'cloud':
-      return 'Wisle 云端直连 · TLS';
+      if (serverOrigin.startsWith('http://')) return 'Wisle 云端直连 · HTTP（未加密）';
+      return serverOrigin.startsWith('https://') ? 'Wisle 云端直连 · TLS' : 'Wisle 云端直连';
     case 'lan':
       return '局域网直连 · 端到端加密';
     case 'p2p':
@@ -157,13 +159,26 @@ async function resyncAfterReconnect(client, { sessionId = '', address = null } =
  * reload (documented product behavior, not a bug).
  * @param {Storage | null} storage
  * @param {string} serverId
+ * @param {string} [previousServerId] An earlier storage scope with the same verified owner.
  */
-function createDraftStore(storage, serverId) {
+function createDraftStore(storage, serverId, previousServerId = '') {
   const key = `${DRAFT_KEY_PREFIX}${serverId}`;
   const memory = {};
   const attachmentsBySession = new Map();
+  let pendingWrite = false;
+  if (storage && previousServerId && previousServerId !== serverId) {
+    const previousKey = `${DRAFT_KEY_PREFIX}${previousServerId}`;
+    try {
+      const old = storage.getItem(previousKey);
+      if (old && storage.getItem(key) === null) {
+        storage.setItem(key, old);
+        storage.removeItem(previousKey);
+      }
+    } catch { /* The original remains available if persistence fails. */ }
+  }
 
   function readAll() {
+    if (pendingWrite) return { ...memory };
     try {
       const parsed = JSON.parse(storage.getItem(key) || '{}');
       return parsed && typeof parsed === 'object' ? parsed : {};
@@ -179,7 +194,8 @@ function createDraftStore(storage, serverId) {
     }
     try {
       storage.setItem(key, JSON.stringify(all));
-    } catch { /* storage unavailable → memory only */ }
+      pendingWrite = false;
+    } catch { pendingWrite = true; }
   }
 
   return {
@@ -210,7 +226,8 @@ function createDraftStore(storage, serverId) {
       attachmentsBySession.clear();
       try {
         storage.removeItem(key);
-      } catch { /* ignore */ }
+        pendingWrite = false;
+      } catch { pendingWrite = true; }
     },
     loadAttachments(sessionId) {
       if (!sessionId) return [];

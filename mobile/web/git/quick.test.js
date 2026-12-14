@@ -51,6 +51,13 @@ test('clean without upstream resolves Publish repository or Push', () => {
   assert.equal(resolveGitQuick(status({ refName: 'main', hasPrimaryRemote: true }), false).label, 'Push');
 });
 
+test('a cloud runner can commit without ever offering a remote action', () => {
+  const node = status({ refName: 'topic', hasRemote: true, hasPrimaryRemote: true, supportsRemoteActions: false });
+  assert.equal(resolveGitQuick(node, false).disabled, true);
+  assert.equal(resolveGitQuick({ ...node, hasWorkingTreeChanges: true }, false).action, 'commit');
+  assert.equal(resolveGitQuick({ ...node, hasPrimaryRemote: false }, false).kind, 'show_hint');
+});
+
 test('diverged branch is disabled Sync branch', () => {
   const quick = resolveGitQuick(status({ refName: 'main', hasUpstream: true, aheadCount: 1, behindCount: 2 }), false);
   assert.equal(quick.label, 'Sync branch');

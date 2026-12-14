@@ -97,6 +97,15 @@ test('mergeApprovalPending prefers live mux rpcId over history stubs', () => {
   assert.equal(merged[0].rpcId, 'live-rpc');
 });
 
+test('partial history does not erase a live cloud decision or match another session by id', () => {
+  const live = [
+    { rpcId: 'cloud', approvalId: 'live', sessionId: 's1' },
+    { rpcId: 'second', approvalId: 'shared', sessionId: 's2' },
+  ];
+  const row = { rpcId: '', approvalId: 'shared', sessionId: 's1' };
+  assert.deepEqual(mergeApprovalPending(live, [row], 's1'), [...live, row]);
+});
+
 test('mergeApprovalPending preserves live approvals from other sessions when merging active session history', () => {
   const fromHistory = pendingFromHistoryEvents([
     { event: { type: 'approval/asked', seq: 2, data: { id: 'a1', toolName: 'bash', reason: 'npm test' } } },

@@ -1,8 +1,18 @@
 // 镜像 mobile/android :protocol git/VcsParse.kt（VcsStatus / 分支列表 JSON 解析）。
 
+/** @param {any} source */
+function parsePullRequest(source) {
+  const pr = source?.pr;
+  if (!pr || typeof pr !== 'object' || Array.isArray(pr)) return null;
+  return {
+    state: typeof pr.state === 'string' ? pr.state : null,
+    number: Number.isInteger(pr.number) ? pr.number : null,
+    url: typeof pr.url === 'string' ? pr.url : null,
+  };
+}
+
 function parseVcsStatus(obj) {
   const source = obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
-  const prObj = source?.pr && typeof source.pr === 'object' && !Array.isArray(source.pr) ? source.pr : null;
   return {
     isRepo: source ? source.isRepo !== false : false,
     refName: typeof source?.refName === 'string' ? source.refName : null,
@@ -12,13 +22,10 @@ function parseVcsStatus(obj) {
     behindCount: Number.isInteger(source?.behindCount) ? source.behindCount : 0,
     isDefaultRef: source?.isDefaultRef === true,
     hasPrimaryRemote: source?.hasPrimaryRemote === true,
-    pr: prObj
-      ? {
-        state: typeof prObj.state === 'string' ? prObj.state : null,
-        number: Number.isInteger(prObj.number) ? prObj.number : null,
-        url: typeof prObj.url === 'string' ? prObj.url : null,
-      }
-      : null,
+    // Older desktops only report origin; that does not rule out other remotes.
+    hasRemote: typeof source?.hasRemote === 'boolean' ? source.hasRemote : undefined,
+    supportsRemoteActions: source?.supportsRemoteActions !== false,
+    pr: parsePullRequest(source),
   };
 }
 

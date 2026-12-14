@@ -3,6 +3,37 @@
  * (Schedules and Autonomous Loops backed by DaemonClient.automationCommands).
  */
 
+/** Reject failed reads before they can replace a task or log list with an empty state.
+ * @param {any} response
+ * @param {'schedules'|'loops'|'runs'|'entries'} field
+ */
+export function automationRows(response, field) {
+  if (response?.error) throw new Error(response.error);
+  if (!Array.isArray(response?.[field])) throw new Error(field === 'runs' || field === 'entries'
+    ? '电脑端返回的运行日志不完整' : '电脑端返回的任务列表不完整');
+  const rows = response[field];
+  if (field === 'schedules' || field === 'loops') {
+    const ids = new Set();
+    for (const row of rows) {
+      if (!row?.id || ids.has(row.id)) throw new Error('电脑端返回的任务列表不完整，请刷新');
+      ids.add(row.id);
+    }
+  }
+  return rows;
+}
+
+/** Check the affected task before clearing a form or reporting success.
+ * @param {any} response
+ * @param {'schedule'|'loop'|'deleted'} kind
+ * @param {string} [expectedId]
+ */
+export function automationReceipt(response, kind, expectedId) {
+  if (response?.error) throw new Error(response.error);
+  const id = kind === 'deleted' ? response?.scheduleId : response?.[kind]?.id;
+  if (!id || (expectedId && id !== expectedId)) throw new Error('未收到对应的任务记录，请刷新核对');
+  return response[kind];
+}
+
 /**
  * Format a schedule cadence object into a compact Chinese label.
  * @param {{ type?: string, everyMs?: number, expression?: string } | null | undefined} cadence
@@ -32,7 +63,7 @@ export function formatCadence(cadence) {
 export function automationStatusBadge(status) {
   switch (status) {
     case 'active':
-      return { label: '运行中', tone: 'ok' };
+      return { label: '已启用', tone: 'ok' };
     case 'running':
       return { label: '执行中', tone: 'ok' };
     case 'paused':
@@ -80,9 +111,10 @@ export function parseCadenceInput(raw) {
     if (!Number.isFinite(amount) || amount <= 0) return null;
     const unit = intervalMatch[2].toLowerCase();
     const mult = unit === 's' ? 1_000 : unit === 'm' ? 60_000 : unit === 'h' ? 3_600_000 : 86_400_000;
-    return { type: 'every', everyMs: amount * mult };
+    const everyMs = amount * mult;
+    return Number.isSafeInteger(everyMs) ? { type: 'every', everyMs } : null;
   }
-  if (trimmed.split(/\s+/).length >= 5) {
+  if (trimmed.split(/\s+/).length === 5) {
     return { type: 'cron', expression: trimmed };
   }
   return null;

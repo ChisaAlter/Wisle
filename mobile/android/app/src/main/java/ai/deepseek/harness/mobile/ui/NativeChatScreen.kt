@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.invisibleToUser
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +84,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+
+@Composable
+internal fun rememberPendingInbox(state: NativeChatState): NativePendingInbox =
+    remember(state.pendingApprovals, state.pendingQuestions, state.approval, state.question) {
+        state.pendingInbox()
+    }
 
 private data class PendingFocusRestore(
     val anchor: NativeMenuAnchor,
@@ -416,18 +423,8 @@ internal fun NativeChatScreen(
                             }
                         }
                     }
-                    val pendingAttentionCount = remember(state.pendingApprovals, state.pendingQuestions, state.approval, state.question) {
-                        val approvalKeys = buildSet {
-                            state.pendingApprovals.forEach { add("${it.sessionId}:${it.id}") }
-                            state.approval?.let { add("${it.sessionId}:${it.id}") }
-                        }
-                        val questionKeys = buildSet {
-                            state.pendingQuestions.forEach { add("${it.sessionId}:${it.requestId}") }
-                            state.question?.let { add("${it.sessionId}:${it.requestId}") }
-                        }
-                        approvalKeys.size + questionKeys.size
-                    }
-                    if (pendingAttentionCount > 0) {
+                    val inbox = rememberPendingInbox(state)
+                    if (inbox.count > 0) {
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = colors.warn.copy(alpha = 0.14f),
@@ -435,6 +432,7 @@ internal fun NativeChatScreen(
                             modifier = Modifier
                                 .padding(end = 4.dp)
                                 .heightIn(min = 32.dp)
+                                .semantics { contentDescription = "${inbox.title}，${inbox.count} 项" }
                                 .clip(RoundedCornerShape(999.dp))
                                 .clickable(role = Role.Button) {
                                     keyboard?.hide()
@@ -448,7 +446,7 @@ internal fun NativeChatScreen(
                             ) {
                                 NativeIcon(NativeGlyph.Shield, tint = colors.warn, size = 14.dp)
                                 Text(
-                                    "$pendingAttentionCount",
+                                    "${inbox.count}",
                                     color = colors.warn,
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
@@ -457,7 +455,7 @@ internal fun NativeChatScreen(
                             }
                         }
                     }
-                    NativeIconButton(
+                    if (!state.cloudViewer) NativeIconButton(
                         glyph = NativeGlyph.NewChat,
                         description = "新会话",
                         onClick = { keyboard?.hide(); onPanel("new") },
@@ -502,12 +500,12 @@ internal fun NativeChatScreen(
                                 state = state,
                                 workspaces = workspaces,
                                 onAction = onAction,
-                                compactHeight = compactHeight,
+                                compactHeight = compactHeight || imeVisible,
                                 isCloud = isCloud,
-                                onOpenNewSession = {
+                                onOpenNewSession = if (state.cloudViewer) null else ({
                                     keyboard?.hide()
                                     onPanel("new")
-                                },
+                                }),
                                 onOpenDiff = { onPanel("diff") },
                                 onStartEditMessage = onStartEditMessage,
                             )
@@ -517,8 +515,8 @@ internal fun NativeChatScreen(
                         }
                         Box(Modifier.fillMaxWidth().then(if (applySystemBarInsets) Modifier.navigationBarsPadding().imePadding() else Modifier)) {
                             when {
-                                state.approval != null -> NativeApprovalCard(state, onAction, compactHeight, controlsHeight)
-                                state.question != null -> NativeQuestionCard(
+                                !state.cloudViewer && state.approval != null -> NativeApprovalCard(state, onAction, compactHeight, controlsHeight)
+                                !state.cloudViewer && state.question != null -> NativeQuestionCard(
                                     state = state,
                                     onAnswerQuestion = onAnswerQuestion,
                                     onRefresh = { onAction(NativeChatAction("refresh", sessionId)) },

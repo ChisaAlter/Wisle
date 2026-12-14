@@ -75,12 +75,6 @@ internal fun NativeWhaleUiCard(
     var viewerReady by remember(scopeKey, instanceId) { mutableStateOf(false) }
     var viewerError by remember(scopeKey, instanceId) { mutableStateOf("") }
 
-    val displayTitle = viewerTitle.ifBlank {
-        payload.title.ifBlank {
-            extractWhaleUiTitle(payload.program) ?: "交互卡片"
-        }
-    }
-
     val appearance = colors.whaleAppearance()
     val themeVars = remember(colors) { buildWhaleUiThemeVariables(colors) }
 
@@ -91,6 +85,14 @@ internal fun NativeWhaleUiCard(
     val currentOnNotify by rememberUpdatedState(binding.onNotify)
     val currentScopeKey by rememberUpdatedState(scopeKey)
     val effectiveShowSource = showSource || viewerError.isNotBlank()
+    val loading = !effectiveShowSource && !viewerReady
+    val heading = viewerTitle.ifBlank { extractWhaleUiTitle(payload.program).orEmpty() }
+    val displayTitle = when {
+        effectiveShowSource -> heading.ifBlank { payload.title }.ifBlank { "交互卡片" }
+        loading -> "正在加载卡片…"
+        payload.title.isNotBlank() && payload.title != heading -> payload.title
+        else -> "交互卡片"
+    }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -108,7 +110,7 @@ internal fun NativeWhaleUiCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (payload.streaming) {
+                if (payload.streaming || loading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(12.dp),
                         color = colors.buttonInfoFill,
@@ -122,7 +124,7 @@ internal fun NativeWhaleUiCard(
                     )
                 }
                 Text(
-                    text = displayTitle + if (payload.streaming) " · 生成中…" else "",
+                    text = displayTitle + if (payload.streaming && !loading) " · 生成中…" else "",
                     modifier = Modifier.weight(1f).padding(start = 4.dp),
                     color = colors.labelSecondary,
                     fontSize = (12 * scale).sp,

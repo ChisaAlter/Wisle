@@ -151,6 +151,65 @@ class NativeDesktopControllerTest {
         assertEquals("permission denied", controller.state.error)
         assertFalse(controller.state.busy)
     }
+    @Test fun notificationActionsRequireAcknowledgementFromTheCurrentAccount() = runTest {
+        var accepted = false
+        val controller = NativeDesktopController(this, { "owner" }, { "session" }, { "/project" }, { method, _ ->
+            when (method) {
+                "account.getState" -> obj("status" to "credential-stored")
+                "account.getNotifications", "account.getNotificationContent" -> JsonNull
+                "account.reportNotificationEvent" -> JsonPrimitive(accepted)
+                else -> obj()
+            }
+        }, { _, _ -> obj() })
+        controller.open("account"); runCurrent()
+        val reason = "账户登录状态已变化，请刷新"
+        assertEquals(reason, controller.state.data["notifications"].objectValue().string("error"))
+        controller.loadNotificationContent("n"); runCurrent()
+        assertEquals(reason, controller.state.error)
+        controller.reportNotificationEvent("n", "dismissed"); runCurrent()
+        assertEquals(reason, controller.state.error)
+        assertTrue(controller.state.notice.isBlank())
+        accepted = true
+        controller.reportNotificationEvent("n", "dismissed"); runCurrent()
+        assertEquals("已忽略通知", controller.state.notice)
+    }
+
+    @Test fun missingResourcesAndAccessErrorsStayVisibleOnSupportedHosts() = runTest {
+        var issue = "用户不允许读取通知"
+        val controller = NativeDesktopController(this, { "owner" }, { "session" }, { "/project" }, { method, _ ->
+            when (method) {
+                "account.getState" -> obj("status" to "credential-stored")
+                "account.getNotifications", "account.reportNotificationEvent", "skillInventory.searchHub" -> error(issue)
+                "skillInventory.list" -> error("ENOENT: file not found /skills/custom.md")
+                else -> obj()
+            }
+        }, { _, _ -> obj() })
+        controller.open("account"); runCurrent()
+        val notices = controller.state.data["notifications"].objectValue()
+        assertEquals("failed", notices.string("status"))
+        assertEquals(issue, notices.string("error"))
+        controller.reportNotificationEvent("n", "dismissed"); runCurrent()
+        assertEquals(issue, controller.state.error)
+        assertTrue(controller.state.notice.isBlank())
+        issue = "unknown method: account.reportNotificationEvent"
+        controller.reportNotificationEvent("n", "dismissed"); runCurrent()
+        assertTrue(controller.state.error.contains("不支持处理通知"))
+        assertTrue(controller.state.notice.isBlank())
+        issue = "HTTP 404: account.getNotifications not found"
+        controller.refresh(); runCurrent()
+        assertTrue(controller.notifications.isEmpty())
+        assertNotEquals("failed", controller.state.data["notifications"].objectValue().string("status"))
+        controller.open("skills"); runCurrent()
+        assertTrue(controller.state.error.contains("/skills/custom.md"))
+        assertFalse(controller.state.error.contains("official-plugins.md"))
+        issue = "unknown workspace"
+        controller.searchSkillHub("demo"); runCurrent()
+        assertEquals(issue, controller.skillHubError)
+        issue = "unknown method: skillInventory.searchHub"
+        controller.searchSkillHub("demo"); runCurrent()
+        assertTrue(controller.skillHubError.contains("不支持"))
+    }
+
     @Test fun skillHubSearchAndInstallUpdatesHubStateWithoutOpeningLocalDetail() = runTest {
         val calls = mutableListOf<Pair<String, JsonObject>>()
         val hubEntry = obj(
@@ -221,6 +280,49 @@ class NativeDesktopControllerTest {
         controller.credential("MAGPIE_API_KEY", "secret-val"); runCurrent()
         assertEquals(2, configChanges)
     }
+    @Test fun splitDiffUsesTheIndexOnBothSidesAndReturnsToTheRemainingChange() = runTest {
+        val calls = mutableListOf<String>()
+        val hunk = obj("header" to "@@ -1 +1 @@", "lines" to listOf(obj("kind" to "add", "text" to "work")))
+        var staged = false
+        var afterWriteError = false
+        val controller = NativeDesktopController(this, { "o" }, { "s" }, { "/p" }, { _, _ -> obj() }, { method, request ->
+            if (method == "git-diff") {
+                if (afterWriteError) error("lost read")
+                val options = request["options"].objectValue()
+                val cached = options["staged"].flag()
+                calls += options.toString()
+                val files = if (staged && !cached) emptyList() else listOf(obj("path" to "a.kt", "hunks" to listOf(hunk)))
+                obj("files" to files)
+            } else {
+                calls += method
+                staged = method == "git-stage-patch"
+                afterWriteError = !staged
+                obj("ok" to true)
+            }
+        })
+        controller.open("diff"); runCurrent()
+        assertEquals(listOf("""{"staged":false}""", """{"staged":true}"""), calls)
+        val files = controller.state.data.objects("files")
+        assertEquals(listOf(false, true), files.map { it["staged"].flag() })
+        controller.showDiff(files.last())
+        controller.refresh(); runCurrent()
+        assertTrue(controller.state.detail["staged"].flag())
+        controller.showDiff(files.first())
+        controller.stageHunk("a.kt", hunk); runCurrent()
+        assertTrue(controller.state.detail["staged"].flag())
+        assertTrue(controller.state.notice.contains("已暂存"))
+        controller.stageHunk("a.kt", hunk, unstage = true); runCurrent()
+        assertTrue(controller.state.error.contains("已取消暂存"))
+        assertTrue(controller.state.detail.isEmpty())
+        assertEquals(1, calls.count { it == "git-unstage-patch" })
+        afterWriteError = false
+        controller.open("diff", "a.kt"); runCurrent()
+        assertEquals("""{"path":"a.kt"}""", calls.last())
+        assertFalse(controller.state.detail.containsKey("staged"))
+        controller.diff("main"); runCurrent()
+        assertEquals("""{"baseRef":"main"}""", calls.last())
+    }
+
     @Test fun stageHunkSurfacesPatchErrorAndHandlesAddedDeletedHeaders() = runTest {
         val addedPatch = buildUnifiedHunkPatch(
             "src/new.kt",

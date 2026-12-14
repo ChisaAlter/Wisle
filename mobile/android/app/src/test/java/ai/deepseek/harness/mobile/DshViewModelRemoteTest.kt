@@ -294,6 +294,19 @@ class DshViewModelRemoteTest {
         assertTrue(vm.panelError.isEmpty())
     }
 
+    @Test fun lateGitCommitDoesNotReopenThePageOrStartAPushAfterDismissal() = remoteTest {
+        val receipt = CompletableDeferred<JsonElement>()
+        val (vm, clients) = model { _, relay -> relay.gitReply = { _, _ -> receipt.await() } }
+        vm.reopenComputer(); runCurrent()
+        vm.panel = "git"
+        vm.gitAction(listOf("git-commit", "git-push"), obj("filePaths" to listOf("example.md")))
+        runCurrent()
+        vm.panel = ""
+        receipt.complete(obj("status" to "committed")); runCurrent()
+        assertEquals("", vm.panel)
+        assertEquals(listOf("git-commit"), clients.single().gitCalls)
+    }
+
     @Test fun delayedGitForAnotherSessionOrDismissedPanelCannotReopenThePage() = remoteTest {
         val status = CompletableDeferred<JsonElement>()
         val (vm, clients) = model { _, relay -> relay.gitReply = { _, _ -> status.await() } }
@@ -312,6 +325,23 @@ class DshViewModelRemoteTest {
         second.complete(obj("isRepo" to false)); runCurrent()
         assertEquals("work", vm.panel)
         assertTrue(vm.panelData.isEmpty())
+    }
+
+    @Test fun approvalReplayKeepsTargetAndDropsUnrelatedFields() = remoteTest {
+        val (vm, clients) = model()
+        vm.reopenComputer(); runCurrent()
+        val relay = clients.single()
+        relay.emitCloudApproval()
+        runCurrent()
+        val card = requireNotNull(vm.chat.approval)
+        assertEquals("核对报告", card.title)
+        assertTrue(card.command.startsWith("检查本次改动\n工具：check\n命令：npm test\n目录：报告\n设备：desk-qa\n有效至 "))
+        assertFalse(card.command.contains("omit"))
+        assertEquals(card, vm.chat.pendingApprovals.single())
+        relay.emitResolved("s1", card.id)
+        runCurrent()
+        assertTrue(vm.chat.pendingApprovals.isEmpty())
+        assertNull(vm.chat.approval)
     }
 
     @Test fun approvalsFromOtherSessionsKeepTheirReplyAddressAndResolvedHistoryDoesNotReturn() = remoteTest {
@@ -1702,6 +1732,12 @@ class DshViewModelRemoteTest {
             gitCalls += action
             return gitReply(action, cwd)
         }
+        fun emitCloudApproval() = mux(obj("rpcId" to "cloud::qa::pending::a", "envelope" to obj("payload" to obj(
+            "type" to "approval/requested", "sessionId" to "s1", "approvalId" to "a",
+            "title" to "核对报告", "reason" to "检查本次改动", "toolName" to "check",
+            "targetDeviceId" to "desk-qa", "expiresAtMs" to 1_800_000_000_000L,
+            "targetSummary" to obj("command" to "npm test", "path" to "报告", "unrelated" to "omit"),
+        ))))
         fun emitApproval(session: String, id: String, rpc: String) = mux(obj("rpcId" to rpc, "envelope" to obj("payload" to
             obj("type" to "approval/requested", "sessionId" to session, "approvalId" to id, "toolName" to "pwsh", "reason" to "test request"))))
         fun emitQuestion(session: String, id: String, rpc: String) = mux(obj("rpcId" to rpc, "envelope" to obj("payload" to

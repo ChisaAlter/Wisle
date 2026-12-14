@@ -26,13 +26,60 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+@Composable
+internal fun NativeTaskError(controller: NativeDesktopController, available: Boolean) {
+    val state = controller.state
+    val feedback = state.error
+    val pending = state.terminalRegistration
+    val colors = dsh()
+    if (pending != null) {
+        AlertDialog(
+            onDismissRequest = controller::clearFeedback,
+            title = { Text("登记工作区并新建终端？") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${feedback}登记后，配对设备可以在此目录启动终端并执行命令。")
+                    SelectionContainer { Text(pending.directory, fontFamily = FontFamily.Monospace) }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { controller.confirmTerminalRegistration(pending) }, enabled = available) {
+                    Text("登记并新建")
+                }
+            },
+            dismissButton = { TextButton(onClick = controller::clearFeedback) { Text("取消") } },
+        )
+        return
+    }
+    Row(
+        Modifier.fillMaxWidth().background(colors.bgLayer1).padding(start = 16.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            feedback,
+            Modifier.weight(1f).heightIn(max = 116.dp).verticalScroll(rememberScrollState())
+                .padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            color = colors.error,
+            fontSize = 14.sp, lineHeight = 20.sp,
+        )
+        NativeIconButton(NativeGlyph.Close, "关闭提示", controller::clearFeedback)
+    }
+}
 
 @Composable
 internal fun NativeTerminalPanel(
@@ -43,23 +90,34 @@ internal fun NativeTerminalPanel(
     val state = controller.state
     val terminals = state.data.objects("terminals")
     val activeId = controller.activeTerminalId
+    val inputReady = available && controller.activeTerminalReady
     val outputText = controller.terminalOutputText
-    var commandText by rememberSaveable { mutableStateOf("") }
+    var commands by rememberSaveable { mutableStateOf(emptyMap<String, String>()) }
+    val commandText = commands[activeId].orEmpty()
     var confirmKillId by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf(false) }
     var renameDraft by remember { mutableStateOf("") }
     val outputScroll = rememberScrollState()
     val density = LocalDensity.current
 
-    LaunchedEffect(outputText.length) {
+    var grid by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(inputReady, activeId, grid) {
+        val (rows, cols) = grid ?: return@LaunchedEffect
+        if (inputReady) {
+            // IME animation changes height every frame. Resize the PTY once it settles.
+            delay(220)
+            controller.resizeTerminal(rows, cols)
+        }
+    }
+    LaunchedEffect(terminals) {
+        if (state.loaded) commands = commands.filterKeys { id -> terminals.any { it.string("id") == id } }
+    }
+    LaunchedEffect(outputScroll.maxValue, activeId) {
         outputScroll.scrollTo(outputScroll.maxValue)
     }
 
     Column(Modifier.fillMaxSize()) {
-        if (state.error.isNotBlank()) Text(state.error, color = colors.error, fontSize = 12.sp)
-        if (state.notice.isNotBlank()) DesktopNote(state.notice)
-
-        // 1. Session switcher strip
+        // 1. Keep creation reachable even if a terminal has a long shell path.
         Row(
             Modifier
                 .fillMaxWidth()
@@ -68,6 +126,15 @@ internal fun NativeTerminalPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            TextButton(
+                onClick = {
+                    confirmKillId = ""
+                    renaming = false
+                    controller.createTerminal()
+                },
+                enabled = available,
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+            ) { Text("+ 新建", fontSize = 13.sp, fontWeight = FontWeight.Medium) }
             Row(
                 Modifier
                     .weight(1f)
@@ -90,7 +157,7 @@ internal fun NativeTerminalPanel(
                         },
                     ) {
                         Row(
-                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            Modifier.heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -98,7 +165,9 @@ internal fun NativeTerminalPanel(
                                 Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFF009844)))
                             }
                             Text(
-                                label,
+                                label.substringAfterLast('\\').substringAfterLast('/').ifBlank { label },
+                                modifier = Modifier.widthIn(max = 90.dp),
+                                overflow = TextOverflow.Ellipsis,
                                 fontSize = 12.sp,
                                 fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (isActive) colors.labelPrimary else colors.labelSecondary,
@@ -106,17 +175,6 @@ internal fun NativeTerminalPanel(
                             )
                         }
                     }
-                }
-                TextButton(
-                    onClick = {
-                        confirmKillId = ""
-                        renaming = false
-                        controller.createTerminal()
-                    },
-                    enabled = available,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Text("+ 新建", fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
             if (activeId.isNotBlank()) {
@@ -129,7 +187,7 @@ internal fun NativeTerminalPanel(
                     },
                     enabled = available,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(30.dp),
+                    modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text("改名", fontSize = 11.sp)
                 }
@@ -140,8 +198,8 @@ internal fun NativeTerminalPanel(
                     },
                     enabled = available,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(30.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFBA1A1A)),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.error),
                 ) {
                     Text("关闭", fontSize = 11.sp)
                 }
@@ -198,6 +256,7 @@ internal fun NativeTerminalPanel(
                         confirmKillId = ""
                         controller.killTerminal(idToKill)
                     },
+                    enabled = available,
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBA1A1A), contentColor = Color.White),
                 ) { Text("确认关闭", fontSize = 12.sp) }
             }
@@ -211,12 +270,12 @@ internal fun NativeTerminalPanel(
                 .fillMaxWidth()
                 .background(Color(0xFF1B1B1E))
                 .onSizeChanged { size ->
-                    if (activeId.isNotBlank() && size.width > 0 && size.height > 0) {
+                    if (size.width > 0 && size.height > 0) {
                         val widthDp = with(density) { size.width.toDp().value }
                         val heightDp = with(density) { size.height.toDp().value }
                         val cols = ((widthDp - 24f) / 7.5f).toInt().coerceIn(32, 200)
                         val rows = ((heightDp - 24f) / 18f).toInt().coerceIn(10, 80)
-                        controller.resizeTerminal(rows = rows, cols = cols)
+                        grid = rows to cols
                     }
                 }
                 .verticalScroll(outputScroll)
@@ -225,6 +284,10 @@ internal fun NativeTerminalPanel(
             SelectionContainer {
                 Text(
                     text = when {
+                        state.busy && activeId.isBlank() -> "正在读取工作区终端…"
+                        !state.loaded && activeId.isBlank() -> "未能读取工作区终端，请刷新。"
+                        state.error.isNotBlank() && outputText.isBlank() -> ""
+                        !controller.activeTerminalReady && activeId.isNotBlank() && outputText.isBlank() -> "等待终端连接，请稍候或刷新。"
                         activeId.isBlank() && terminals.isEmpty() -> "当前工作区暂无运行中的终端。\n点击上方「+ 新建」启动交互式 Shell。"
                         outputText.isBlank() -> "终端已连接，等待输出…"
                         else -> outputText
@@ -257,13 +320,13 @@ internal fun NativeTerminalPanel(
                         shape = RoundedCornerShape(8.dp),
                         color = colors.bgLayer1,
                         border = BorderStroke(1.dp, colors.borderHair),
-                        modifier = Modifier.clickable(enabled = available && activeId.isNotBlank()) {
+                        modifier = Modifier.clickable(enabled = inputReady) {
                             controller.sendTerminalInput(key.seq)
                         },
                     ) {
                         Text(
                             key.label,
-                            Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
                             fontFamily = FontFamily.Monospace,
                             fontSize = 12.sp,
                             color = colors.labelPrimary,
@@ -277,15 +340,13 @@ internal fun NativeTerminalPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 fun submitCommand() {
-                    if (!available || activeId.isBlank()) return
-                    val line = commandText
-                    commandText = ""
-                    controller.sendTerminalInput("$line\r")
+                    if (!inputReady) return
+                    if (controller.sendTerminalInput("$commandText\r")) commands = commands - activeId
                 }
                 OutlinedTextField(
                     value = commandText,
-                    onValueChange = { commandText = it },
-                    enabled = available && activeId.isNotBlank(),
+                    onValueChange = { commands = commands + (activeId to it) },
+                    enabled = activeId.isNotBlank(),
                     singleLine = true,
                     placeholder = { Text(if (activeId.isNotBlank()) "输入终端命令…" else "新建终端后输入命令…", fontSize = 12.sp) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
@@ -294,10 +355,10 @@ internal fun NativeTerminalPanel(
                 )
                 Button(
                     onClick = ::submitCommand,
-                    enabled = available && activeId.isNotBlank(),
+                    enabled = inputReady,
                     shape = CircleShape,
                     contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(48.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1B1B1E), contentColor = Color.White),
                 ) {
                     Text("↑", fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -319,9 +380,15 @@ internal fun NativeAutomationPanel(
     val detail = state.detail
     var segment by rememberSaveable { mutableStateOf("schedules") }
     var showCreate by remember { mutableStateOf(false) }
-    var createName by remember { mutableStateOf("") }
+    val scheduleForm = segment == "schedules"
+    var scheduleName by remember { mutableStateOf("") }
+    var loopName by remember { mutableStateOf("") }
     var createCadence by remember { mutableStateOf("15m") }
-    var createPrompt by remember { mutableStateOf("") }
+    var runNow by remember { mutableStateOf(false) }
+    var schedulePrompt by remember { mutableStateOf("") }
+    var loopPrompt by remember { mutableStateOf("") }
+    val createName = if (scheduleForm) scheduleName else loopName
+    val createPrompt = if (scheduleForm) schedulePrompt else loopPrompt
     var confirmKind by remember { mutableStateOf("") } // "delete-schedule" | "stop-loop"
     var confirmId by remember { mutableStateOf("") }
     var confirmLabel by remember { mutableStateOf("") }
@@ -331,9 +398,6 @@ internal fun NativeAutomationPanel(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (state.error.isNotBlank()) item(key = "err") { Text(state.error, color = colors.error, fontSize = 12.sp) }
-        if (state.notice.isNotBlank()) item(key = "notice") { DesktopNote(state.notice) }
-
         if (detail.isNotEmpty()) {
             item(key = "detail_back") {
                 OutlinedButton(onClick = controller::dismissDetail) { Text("返回自动化列表") }
@@ -350,7 +414,7 @@ internal fun NativeAutomationPanel(
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(sched.string("name").ifBlank { sched.string("id") }, fontWeight = FontWeight.SemiBold, color = colors.labelPrimary)
                             Text("提示词：${sched.string("prompt")}", fontSize = 12.sp, color = colors.labelSecondary)
-                            Text("状态：${sched.string("status")} · 下次运行：${sched.string("nextRunAt").ifBlank { "—" }}", fontSize = 12.sp, color = colors.labelTertiary)
+                            Text("${taskStatus(sched)} · 下次运行：${taskTime(sched.string("nextRunAt"))}", fontSize = 13.sp, color = colors.labelSecondary)
                         }
                     }
                 }
@@ -361,7 +425,7 @@ internal fun NativeAutomationPanel(
                         Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF1B1B1E)) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    "${run.string("startedAt")} · ${run.string("status")}",
+                                    "${taskTime(run.string("startedAt"))} · ${taskStatus(run)}",
                                     color = Color(0xFFB4C5FF),
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 11.sp,
@@ -388,14 +452,14 @@ internal fun NativeAutomationPanel(
                         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(loop.string("name").ifBlank { loop.string("id") }, fontWeight = FontWeight.SemiBold, color = colors.labelPrimary)
                             Text("目标：${loop.string("prompt")}", fontSize = 12.sp, color = colors.labelSecondary)
-                            Text("状态：${loop.string("status")} · 工作目录：${loop.string("cwd")}", fontSize = 12.sp, color = colors.labelTertiary)
+                            Text("${taskStatus(loop)} · 工作目录：${loop.string("cwd")}", fontSize = 13.sp, color = colors.labelSecondary)
                         }
                     }
                 }
                 if (entries.isEmpty()) {
                     item(key = "entries_empty") { DesktopNote("暂无循环日志") }
                 } else {
-                    itemsIndexed(entries.takeLast(40), key = { index, entry -> entry["seq"].number() ?: "entry-$index" }) { _, entry ->
+                    itemsIndexed(entries.takeLast(40), key = { index, entry -> entry["seq"].number() ?: "log-$index" }) { _, entry ->
                         Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF1B1B1E)) {
                             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
@@ -418,6 +482,11 @@ internal fun NativeAutomationPanel(
             return@LazyColumn
         }
 
+        if (!state.loaded) {
+            if (state.busy) item(key = "loading") { DesktopNote("正在读取定时任务与自主循环…") }
+            return@LazyColumn
+        }
+
         // Segmented switcher + Create button
         item(key = "auto_toolbar") {
             Row(
@@ -427,11 +496,13 @@ internal fun NativeAutomationPanel(
             ) {
                 FilterChip(
                     selected = segment == "schedules",
+                    enabled = !state.busy,
                     onClick = { segment = "schedules"; showCreate = false; confirmKind = "" },
                     label = { Text("定时任务 (${schedules.size})") },
                 )
                 FilterChip(
                     selected = segment == "loops",
+                    enabled = !state.busy,
                     onClick = { segment = "loops"; showCreate = false; confirmKind = "" },
                     label = { Text("自主循环 (${loops.size})") },
                 )
@@ -481,20 +552,36 @@ internal fun NativeAutomationPanel(
                 ) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(if (segment == "schedules") "新建定时任务" else "启动自主循环", fontWeight = FontWeight.SemiBold, color = colors.labelPrimary)
-                        OutlinedTextField(value = createName, onValueChange = { createName = it }, singleLine = true, label = { Text("名称（可选）") }, modifier = Modifier.fillMaxWidth())
-                        if (segment == "schedules") {
-                            OutlinedTextField(value = createCadence, onValueChange = { createCadence = it }, singleLine = true, label = { Text("频率（如 15m / 1h / 0 9 * * *）") }, modifier = Modifier.fillMaxWidth())
+                        Text(
+                            if (scheduleForm) "在电脑上新建 Claude 任务。Cron 按 UTC 计时。" else "将在电脑上立即启动，使用远程服务的默认执行器。",
+                            color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 19.sp,
+                        )
+                        OutlinedTextField(
+                            value = createName, onValueChange = { if (scheduleForm) scheduleName = it else loopName = it },
+                            readOnly = state.busy, singleLine = true, label = { Text("名称（可选）") }, modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (scheduleForm) {
+                            OutlinedTextField(value = createCadence, onValueChange = { createCadence = it }, readOnly = state.busy, singleLine = true, label = { Text("频率（如 15m / 1h / 0 9 * * *）") }, modifier = Modifier.fillMaxWidth())
+                            DesktopToggle("创建后立即运行一次", runNow, !state.busy) { runNow = it }
                         }
-                        OutlinedTextField(value = createPrompt, onValueChange = { createPrompt = it }, minLines = 2, label = { Text("提示词") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(
+                            value = createPrompt, onValueChange = { if (scheduleForm) schedulePrompt = it else loopPrompt = it },
+                            readOnly = state.busy, minLines = 2, maxLines = 6, label = { Text("提示词") }, modifier = Modifier.fillMaxWidth(),
+                        )
                         Button(
                             onClick = {
-                                val n = createName; val c = createCadence; val p = createPrompt
-                                showCreate = false; createName = ""; createPrompt = ""
-                                if (segment == "schedules") controller.createSchedule(n, c, p)
-                                else controller.runLoop(n, p)
+                                if (scheduleForm) {
+                                    controller.createSchedule(scheduleName, createCadence, schedulePrompt, runNow) {
+                                        showCreate = false; scheduleName = ""; schedulePrompt = ""; runNow = false
+                                    }
+                                } else {
+                                    controller.runLoop(loopName, loopPrompt) {
+                                        showCreate = false; loopName = ""; loopPrompt = ""
+                                    }
+                                }
                             },
                             enabled = available && createPrompt.isNotBlank(),
-                        ) { Text(if (segment == "schedules") "创建定时任务" else "启动自主循环") }
+                        ) { Text(if (!scheduleForm) "启动自主循环" else if (runNow) "创建并立即运行" else "创建定时任务") }
                     }
                 }
             }
@@ -541,6 +628,22 @@ internal fun NativeAutomationPanel(
     }
 }
 
+private fun taskStatus(task: JsonObject): String = when (val status = task.string("status")) {
+    "active" -> "已启用"
+    "paused" -> "已暂停"
+    "completed" -> "已完成"
+    "running" -> "运行中"
+    "succeeded" -> "已成功"
+    "failed" -> "失败"
+    "stopped" -> "已停止"
+    else -> status.ifBlank { "状态未知" }
+}
+
+private val taskClock = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z")
+private fun taskTime(raw: String): String = if (raw.isBlank()) "—" else runCatching {
+    taskClock.format(Instant.parse(raw).atZone(ZoneId.systemDefault()))
+}.getOrDefault(raw)
+
 @Composable
 private fun ScheduleCard(
     item: JsonObject,
@@ -563,12 +666,14 @@ private fun ScheduleCard(
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(status, fontSize = 11.sp, color = if (status == "active") Color(0xFF009844) else colors.labelSecondary)
+                Text(taskStatus(item), fontSize = 13.sp, color = colors.labelSecondary)
             }
-            Text("下次运行：${item.string("nextRunAt").ifBlank { "—" }}", fontSize = 12.sp, color = colors.labelTertiary)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(onClick = if (isPaused) onResume else onPause, enabled = available, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-                    Text(if (isPaused) "恢复" else "暂停", fontSize = 12.sp)
+            Text("下次运行：${taskTime(item.string("nextRunAt"))}", fontSize = 13.sp, color = colors.labelSecondary)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (status == "active" || isPaused) {
+                    OutlinedButton(onClick = if (isPaused) onResume else onPause, enabled = available, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                        Text(if (isPaused) "恢复" else "暂停", fontSize = 12.sp)
+                    }
                 }
                 OutlinedButton(onClick = onRunOnce, enabled = available, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
                     Text("立即运行", fontSize = 12.sp)
@@ -605,7 +710,7 @@ private fun LoopCard(
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(status, fontSize = 11.sp, color = if (status == "running") Color(0xFF009844) else colors.labelSecondary)
+                Text(taskStatus(item), fontSize = 13.sp, color = colors.labelSecondary)
             }
             Text("目录：${item.string("cwd")}", fontSize = 12.sp, color = colors.labelTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

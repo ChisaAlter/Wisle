@@ -70,6 +70,7 @@ export function resetCloudSessionUiCache(form) {
   nextOpSeq(form, 'spacesSyncSeq');
   nextOpSeq(form, 'accountSessionSeq');
   Object.assign(form, {
+    providers: null, externalAuthUrl: '', probeNote: '',
     spacePatchSeqById: {}, patchedSpaceFieldsById: {},
     billing: null, billingKey: '', billingLoading: false, billingError: '',
     redeemCode: '', redeemBusy: false, redeemMessage: '', redeemError: '',

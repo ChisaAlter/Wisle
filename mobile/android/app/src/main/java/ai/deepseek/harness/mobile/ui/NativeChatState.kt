@@ -124,6 +124,7 @@ internal data class NativeRow(
     val metaKind: String = "",
     val changedFiles: List<NativeChangedFile> = emptyList(),
     val seq: Long? = null,
+    val toolPrompt: String = "",
 ) {
     val kind: String get() = if (role == "reasoning") "thinking" else role
     val streaming: Boolean get() = running
@@ -348,6 +349,7 @@ internal data class NativeChatState(
     val olderLoading: Boolean = false,
     val running: Boolean = false,
     val readOnly: String = "",
+    val cloudViewer: Boolean = false,
     val approval: NativeApproval? = null,
     val pendingApprovals: List<NativeApproval> = emptyList(),
     val model: String = "",
@@ -379,4 +381,18 @@ internal data class NativeChatState(
     val editingMessageSeq: Long? = null,
     val editingOriginalText: String = "",
     val nextPromptSuggestion: String = "",
+)
+
+@Immutable
+internal data class NativePendingInbox(
+    val approvals: List<NativeApproval>,
+    val questions: List<NativeUserQuestion>,
+) {
+    val count: Int get() = approvals.size + questions.size
+    val title: String get() = if (approvals.isNotEmpty() && questions.isEmpty()) "待处理审批" else "待处理请求"
+}
+
+internal fun NativeChatState.pendingInbox() = NativePendingInbox(
+    (pendingApprovals + listOfNotNull(approval)).distinctBy { it.sessionId to it.id },
+    (pendingQuestions + listOfNotNull(question)).distinctBy { it.sessionId to it.requestId },
 )

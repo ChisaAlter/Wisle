@@ -15,7 +15,7 @@ const INLINE_TOKEN = /(`[^`]+`)|(\*\*[^*]+\*\*)|(~~[^~]+~~)|(\*[^*\s][^*]*\*)|(\
 const LINK_SHAPE = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
 const URL_TAIL = /[.,;:!?'"。，；：！？、）】》」』]$/;
 
-function safeHref(raw) {
+function safeHref(/** @type {string} */ raw) {
   try {
     const url = new URL(raw);
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null;
@@ -25,7 +25,7 @@ function safeHref(raw) {
 }
 
 /** Sentence punctuation after a bare URL belongs to the sentence, not the link. */
-function trimBareUrl(raw) {
+function trimBareUrl(/** @type {string} */ raw) {
   let url = raw;
   while (url) {
     const unbalanced = url.endsWith(')') && url.split('(').length < url.split(')').length;
@@ -35,12 +35,15 @@ function trimBareUrl(raw) {
   return url;
 }
 
+/** @typedef {{ kind: 'text'|'code'|'strong'|'em'|'strike'|'link', text: string, href?: string }} InlineSpan */
+
 /**
  * Parse one line of inline markdown into spans.
  * @param {string} text
- * @returns {Array<{ kind: 'text'|'code'|'strong'|'em'|'strike'|'link', text: string, href?: string }>}
+ * @returns {InlineSpan[]}
  */
 function parseInline(text) {
+  /** @type {InlineSpan[]} */
   const spans = [];
   let rest = String(text ?? '');
   while (rest) {
@@ -64,7 +67,7 @@ function parseInline(text) {
     } else if (token.startsWith('[')) {
       const link = LINK_SHAPE.exec(token);
       const href = link ? safeHref(link[2]) : null;
-      if (href) {
+      if (link && href) {
         spans.push({ kind: 'link', text: link[1], href });
       } else {
         // Unsafe scheme (javascript:, data:, …) or malformed → literal text.
@@ -80,7 +83,7 @@ function parseInline(text) {
   return spans;
 }
 
-const UI_FENCE_LANG = /^whale-ui$/;
+const UI_FENCE_LANG = 'whale-ui';
 // Mirrors src/whale-ui/genui/shared/fence-language.ts: labels may carry trailing punctuation.
 const UI_FENCE_TRAILING = /[>`"'.,;:)\]】」』]+$/;
 
@@ -90,20 +93,16 @@ const UI_FENCE_TRAILING = /[>`"'.,;:)\]】」』]+$/;
  */
 function isUiFenceLang(lang) {
   if (typeof lang !== 'string') return false;
-  const trimmed = lang.trim().toLowerCase();
-  if (UI_FENCE_LANG.test(trimmed)) return true;
-  return UI_FENCE_LANG.test(trimmed.replace(UI_FENCE_TRAILING, ''));
+  return lang.trim().toLowerCase().replace(UI_FENCE_TRAILING, '') === UI_FENCE_LANG;
 }
 
 /**
- * Normalize a UI fence/tool language tag to the Whale UI protocol language.
- * @param {string|null|undefined} lang
+ * Preserve the viewer API. Only isUiFenceLang decides whether a fence is a card.
+ * @param {string|null|undefined} _lang
  * @returns {'whale-ui'}
  */
-function normalizeUiLanguage(lang) {
-  if (typeof lang !== 'string') return 'whale-ui';
-  const trimmed = lang.trim().toLowerCase().replace(UI_FENCE_TRAILING, '');
-  return UI_FENCE_LANG.test(trimmed) ? 'whale-ui' : 'whale-ui';
+function normalizeUiLanguage(_lang) {
+  return UI_FENCE_LANG;
 }
 
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*)$/;
@@ -115,7 +114,7 @@ const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const TASK = /^\[([ xX])\]\s+(.*)$/;
 const TABLE_DIVIDER = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
 
-function tableCells(line) {
+function tableCells(/** @type {string} */ line) {
   let body = line.trim();
   if (body.startsWith('|')) body = body.slice(1);
   if (body.endsWith('|') && !body.endsWith('\\|')) body = body.slice(0, -1);
@@ -136,7 +135,7 @@ function tableCells(line) {
   return cells;
 }
 
-function tableAlign(divider) {
+function tableAlign(/** @type {string} */ divider) {
   return tableCells(divider).map((cell) => {
     const left = cell.startsWith(':');
     const right = cell.endsWith(':');
@@ -158,8 +157,11 @@ function tableAlign(divider) {
 function parseMarkdown(text) {
   const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
   const blocks = [];
+  /** @type {string[]} */
   let paragraph = [];
+  /** @type {{ kind:'list', ordered:boolean, start:number, items:InlineSpan[][], meta:Array<{ depth:number, ordered:boolean, checked:boolean|null }> }|null} */
   let list = null;
+  /** @type {{ marker:string, lang:string, indent:number, lines:string[] }|null} */
   let fence = null;
 
   const flushParagraph = () => {
@@ -189,7 +191,7 @@ function parseMarkdown(text) {
         fence = null;
       } else {
         // Code nested under a list item carries the item's indentation.
-        const indent = /^\s*/.exec(line)[0].length;
+        const indent = line.length - line.trimStart().length;
         fence.lines.push(line.slice(Math.min(indent, fence.indent)));
       }
       continue;
@@ -236,7 +238,7 @@ function parseMarkdown(text) {
       flushParagraph();
       flushList();
       const previous = blocks[blocks.length - 1];
-      if (previous?.kind === 'quote') {
+      if (previous?.kind === 'quote' && previous.spans) {
         previous.spans.push({ kind: 'text', text: '\n' }, ...parseInline(quote[1]));
       } else {
         blocks.push({ kind: 'quote', spans: parseInline(quote[1]) });
@@ -245,15 +247,16 @@ function parseMarkdown(text) {
     }
     const ul = UL_ITEM.exec(line);
     const ol = ul ? null : OL_ITEM.exec(line);
-    if (ul || ol) {
+    const marker = ul || ol;
+    if (marker) {
       flushParagraph();
       const ordered = Boolean(ol);
-      const depth = Math.min(3, Math.floor((ul || ol)[1].length / 2));
+      const depth = Math.min(3, Math.floor(marker[1].length / 2));
       if (!list || (depth === 0 && list.ordered !== ordered)) {
         flushList();
         list = { kind: 'list', ordered, start: ol ? Number(ol[2]) : 1, items: [], meta: [] };
       }
-      const body = ul ? ul[2] : ol[3];
+      const body = marker[ordered ? 3 : 2];
       const task = TASK.exec(body);
       list.items.push(parseInline(task ? task[2] : body));
       list.meta.push({ depth, ordered, checked: task ? task[1] !== ' ' : null });

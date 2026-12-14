@@ -345,6 +345,23 @@ after(() => {
   restoreGlobals();
 });
 
+test('card tabs expose the selected mode and one keyboard stop without remounting the viewer', () => {
+  const card = whaleUiCardNode({ cardKey: 'tool:preview', program: 'Title("预览")' });
+  const frame = card.querySelector('iframe');
+  const [preview, source, copy] = card.querySelectorAll('button');
+  assert.deepEqual([preview.tabIndex, source.tabIndex], [0, -1]);
+  const keydown = preview.parentNode.listeners.get('keydown')[0];
+  keydown({ key: 'ArrowRight', target: preview, preventDefault() {} });
+  assert.equal(source.getAttribute('aria-selected'), 'true');
+  assert.deepEqual([preview.tabIndex, source.tabIndex], [-1, 0]);
+  assert.equal(copy.classList.contains('hidden'), false);
+  assert.equal(card.dataset.mode, 'source');
+  preview.listeners.get('click')[0]();
+  assert.equal(preview.getAttribute('aria-selected'), 'true');
+  assert.equal(card.dataset.mode, 'preview');
+  assert.equal(card.querySelector('iframe'), frame);
+});
+
 test('buildWhaleUiCapabilities reports actions, resources, and live offline flag', () => {
   env.nav.onLine = true;
   assert.deepEqual(buildWhaleUiCapabilities(), {
@@ -615,6 +632,47 @@ test('latest includes completed Markdown cards in log order, not a later mounted
   ]);
   assert.equal(row.whaleUi.result.targetId, 'sess-1:answer:fence:1');
   assert.equal(row.whaleUi.result.applied, true);
+});
+
+test('ordinary prompts require an actual receipt and keep the original draft on ambiguous success', async () => {
+  const { draft } = contextMod;
+  const requests = [];
+  let receipt;
+  const client = { hostRpc: async (name, body) => {
+    if (name !== 'session.prompt') return { ok: true, value: { events: [] } };
+    requests.push(body.requestId);
+    return { ok: true, value: receipt };
+  } };
+  const row = { sessionId: 'sess-1', running: false };
+  const image = { mediaType: 'image/png', data: 'image-draft' };
+  Object.assign(state, { transport: 'cloud', cloud: { client, role: 'member' }, chisacode: null,
+    connPhase: 'online', pendingApprovals: [], sessions: [row], attachments: [image],
+    outbox: [], events: [], sendBusy: false, promptIdentity: null });
+  draft.value = '请查一查';
+  for (receipt of [undefined, {}, { handled: true }, { accepted: false, type: 'user/message', id: 'evt' }]) {
+    await assert.rejects(sendPrompt(), /未能确认/);
+    assert.equal(state.outbox.length, 0);
+    assert.equal(state.sendBusy, false);
+    assert.equal(row.running, false);
+    assert.equal(draft.value, '请查一查');
+    assert.deepEqual(state.attachments, [image]);
+  }
+  assert.ok(requests[0]);
+  assert.equal(new Set(requests).size, 1);
+  receipt = { type: 'user/message', id: 'legacy' };
+  await sendPrompt();
+  assert.equal(draft.value, '');
+  assert.deepEqual(state.attachments, []);
+  assert.equal(row.running, false, 'a stored message is not an executing turn');
+  state.cloud.role = 'viewer';
+  draft.value = '保留这条草稿';
+  receipt = { accepted: true };
+  const count = requests.length;
+  assert.equal((await sendPrompt()).ok, false);
+  assert.equal(requests.length, count);
+  assert.equal(draft.value, '保留这条草稿');
+  state.cloud = null;
+  draft.value = '';
 });
 
 test('assistant actions wait for their own receipt and never borrow the composer payload', async () => {

@@ -1,4 +1,3 @@
-// app/nodes.js — split from app.js (#442).
 import { h } from '../ui/dom.js';
 
 export function noticeNode(text) {
@@ -92,22 +91,28 @@ export function errorNode(text, cls = 'row-desc ext-error') {
   return node;
 }
 
-export function ghostButton(label, onClick) {
+/**
+ * @param {string} className
+ * @param {string} label
+ * @param {EventListener | null} onClick
+ * @param {{type?: 'button' | 'submit', disabled?: boolean}} [options]
+ */
+function actionButton(className, label, onClick, { type = 'button', disabled = false } = {}) {
   const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'ghost-btn';
+  button.type = type;
+  button.className = className;
+  button.disabled = disabled;
   button.textContent = label;
-  button.addEventListener('click', onClick);
+  if (onClick) button.addEventListener('click', onClick);
   return button;
 }
 
-export function primaryButton(label, onClick) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'primary-btn';
-  button.textContent = label;
-  button.addEventListener('click', onClick);
-  return button;
+export function ghostButton(label, onClick, options = {}) {
+  return actionButton('ghost-btn', label, onClick, options);
+}
+
+export function primaryButton(label, onClick, options = {}) {
+  return actionButton('primary-btn', label, onClick, options);
 }
 
 let fieldIdSeq = 0;

@@ -115,6 +115,9 @@ function formatRemainingMinutesText(sub) {
  */
 export function buildSubscriptionCardRows(sub, ui) {
   const { hairRow, valueNode } = ui;
+  if (!sub.enforcementEnabled && !sub.includedComputeMinutes && !sub.maxConcurrentSandboxes) {
+    return [hairRow('套餐限制', '算力和并发由当前节点管理', valueNode('未启用'))];
+  }
   const rows = [
     hairRow('当前方案', '', valueNode(`${formatPlanTierLabel(sub)}（${formatSubscriptionStatusLabel(sub.status)}）`)),
     hairRow('剩余算力', '', valueNode(formatRemainingMinutesText(sub))),
@@ -202,10 +205,11 @@ function renderRedeemCodeBlock({
  * @param {boolean} isAdminOrOwner
  * @returns {string}
  */
-function resolveMachineSpecHint(isEnforcedFree, activeSpace, isAdminOrOwner) {
+function resolveMachineSpecHint(isEnforcedFree, activeSpace, isAdminOrOwner, enforced = true) {
   if (isEnforcedFree) return 'Free 套餐在官方云仅支持本地与自建模式，激活兑换码后可调整云沙箱规格。';
   if (!activeSpace?.id) return '请先选择云端空间。';
-  if (!isAdminOrOwner) return '仅空间 Owner 或 Admin 可修改云沙箱算力规格。';
+  if (!isAdminOrOwner) return '当前账号不能修改此空间的算力规格。';
+  if (!enforced) return '此节点未启用套餐限制。';
   return '2C/4G 规格按 2x 扣减算力分钟。';
 }
 
@@ -276,7 +280,7 @@ export function renderSandboxSpecBlock({
   const disabled = busy || machineSizeBusy || !activeSpace?.id || isEnforcedFree || !canConfigure;
 
   const select = buildMachineSpecSelect({ sub, currentSize, disabled, onMachineSizeChange });
-  const hint = resolveMachineSpecHint(isEnforcedFree, activeSpace, canConfigure);
+  const hint = resolveMachineSpecHint(isEnforcedFree, activeSpace, canConfigure, sub.enforcementEnabled);
   block.append(groupNode(hairRow('当前空间算力规格', hint, select)));
   if (machineSizeMessage) block.append(descNode(machineSizeMessage, 'cloud-info'));
   if (machineSizeError) block.append(descNode(machineSizeError, 'cloud-error'));
