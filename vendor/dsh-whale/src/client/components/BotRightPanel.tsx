@@ -328,13 +328,13 @@ export function BotRightPanel({ sessionId, botId: explicitBotId }: BotRightPanel
       </div>
 
       <TabPanel idPrefix={botTabsId} tabId="home" active={activeTab === 'home'}>
-        <BotActivityTab bot={bot} filterOpen={filterOpen} />
+        <BotActivityTab key={bot.id} bot={bot} filterOpen={filterOpen} />
       </TabPanel>
       <TabPanel idPrefix={botTabsId} tabId="connectors" active={activeTab === 'connectors'}>
         <BotConnectorsTab bot={bot} />
       </TabPanel>
       <TabPanel idPrefix={botTabsId} tabId="chats" active={activeTab === 'chats'}>
-        <BotChatsTab bot={bot} />
+        <BotChatsTab key={bot.id} bot={bot} />
       </TabPanel>
       <TabPanel idPrefix={botTabsId} tabId="files" active={activeTab === 'files'}>
         <BotFilesTab bot={bot} />

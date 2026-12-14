@@ -133,7 +133,16 @@ export function createGroupsService(deps) {
     return { ...enriched, replyMode };
   }
 
-  const list = () => groupsStore.listGroups().map(enrichGroup);
+  function list() {
+    const plans = new Map();
+    for (const { groupId, ...ref } of groupsStore.listPendingPlans()) {
+      if (!plans.has(groupId)) plans.set(groupId, []);
+      plans.get(groupId).push(ref);
+    }
+    return groupsStore.listGroups().map((/** @type {any} */ group) => ({
+      ...enrichGroup(group), pendingPlans: plans.get(group.id) ?? [],
+    }));
+  }
 
   /** @param {Record<string, any>} [params] */
   function create(params = {}) {
@@ -301,8 +310,8 @@ export function createGroupsService(deps) {
 
   /** @param {string} groupId @param {string} threadId @param {string} messageId */
   function findMessageById(groupId, threadId, messageId) {
-    const page = groupsStore.readMessages(groupId, { threadId, limit: 200 });
-    return page.messages.find((/** @type {any} */ m) => m.id === messageId) ?? null;
+    const message = groupsStore.getMessageById(messageId);
+    return message?.groupId === groupId && (message.threadId ?? '') === threadId ? message : null;
   }
 
   /**

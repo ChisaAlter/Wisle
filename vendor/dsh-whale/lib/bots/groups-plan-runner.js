@@ -8,6 +8,9 @@ import { isStoppedAt } from './groups-store.js';
 import { DEAD_TURN_STATUSES, memberSessionKey, parsePendingContext } from './groups-handoff.js';
 import {
   TERMINAL_STEP_STATUSES,
+  buildStepExecutionSpec,
+  mapExecutionOutputToStepResult,
+  projectWorkerTurn,
   isPersistedOutcomeSucceeded,
   runDagBounded,
   stepRequiresVerificationEvidence,
@@ -94,7 +97,7 @@ export function createPlanExecutionRunner(deps) {
    */
   function recordPlanStepResult(input) {
     const { messageId, planRevision, operationId, stepId, attemptEpoch = 1, result: res } = input;
-    const verifyStatus = res?.verifyStatus ?? (res?.verify ? (res.verify.ok ? 'passed' : 'failed') : null);
+    const verifyStatus = res?.verifyStatus ?? null;
     const verifyExitCode = typeof res?.verifyExitCode === 'number'
       ? res.verifyExitCode
       : (typeof res?.verify?.exitCode === 'number' ? res.verify.exitCode : null);
@@ -122,6 +125,7 @@ export function createPlanExecutionRunner(deps) {
           status: res.status ?? 'succeeded',
           ...(verifyStatus !== null ? { verifyStatus } : {}),
           ...(verifyExitCode !== null ? { verifyExitCode } : {}),
+          ...(res.executionId ? { executionId: res.executionId, dispatchId: res.dispatchId } : {}),
           ...(res.receipt ? { receipt: res.receipt } : {}),
           reply: res.reply ?? null,
           error: res.error ?? null,
@@ -129,7 +133,10 @@ export function createPlanExecutionRunner(deps) {
         };
       });
       if (!applied) return msg;
-      return { ...msg, planGate: { ...msg.planGate, steps: nextSteps } };
+      const turns = (msg.turns ?? []).map((/** @type {any} */ turn) => (
+        turn.operationId === operationId && DEAD_TURN_STATUSES.has(turn.status) ? projectWorkerTurn(turn, res) : turn
+      ));
+      return { ...msg, turns, planGate: { ...msg.planGate, steps: nextSteps } };
     });
     return { applied, reason };
   }
@@ -284,28 +291,6 @@ export function createPlanExecutionRunner(deps) {
     return bound && !bound.needsRebind && bound.path ? bound.path : null;
   }
 
-  /** @param {any} plan @param {any} liveBot @param {string} sessionId @param {string} resolvedCwd @param {string} stepPrompt @param {number} attemptEpoch */
-  function buildStepExecutionSpec(plan, liveBot, sessionId, resolvedCwd, stepPrompt, attemptEpoch) {
-    return {
-      version: 1,
-      dispatchId: `${plan.operationId}:e${attemptEpoch}`,
-      botId: liveBot.id,
-      parentSessionId: sessionId,
-      cwd: resolvedCwd,
-      into: plan.into || 'new-worktree',
-      prompt: stepPrompt,
-      title: `Plan ${plan.stepId}`,
-      doneMeans: plan.doneMeans ?? undefined,
-      workerAgent: plan.workerAgent ?? undefined,
-      workerRuntime: plan.workerRuntime ?? undefined,
-      workerModel: plan.workerModel ?? undefined,
-      workerLabel: plan.workerLabel ?? undefined,
-      verifyProfileId: plan.verifyProfileId ?? undefined,
-      verifyCmd: plan.verifyCmd ?? undefined,
-      awaitCompletion: true,
-    };
-  }
-
   /** @param {any} ctx @param {any} plan @param {any} liveBot @param {number} attemptEpoch @param {any[]} results @param {any} stepRes */
   function commitPlanStepOutcome(ctx, plan, liveBot, attemptEpoch, results, stepRes) {
     results.push({ ...stepRes, stepId: plan.stepId, botName: liveBot.name });
@@ -314,19 +299,6 @@ export function createPlanExecutionRunner(deps) {
       operationId: plan.operationId, stepId: plan.stepId, attemptEpoch, result: stepRes,
     });
     groupsStore.deletePending(plan.operationId);
-  }
-
-  /** @param {any} execOut @param {any} liveBot */
-  function mapExecutionOutputToStepResult(execOut, liveBot) {
-    const status = execOut.state || (execOut.passed ? 'succeeded' : 'failed');
-    const fallbackVerify = execOut.verify ? (execOut.verify.ok ? 'passed' : 'failed') : null;
-    const verifyStatus = execOut.receipt?.verifyStatus ?? fallbackVerify;
-    return {
-      botId: liveBot.id, status, verifyStatus, verifyExitCode: execOut.exitCode ?? null,
-      verify: execOut.verify ?? null, receipt: execOut.receipt ?? null,
-      reply: execOut.receipt?.summary || (execOut.passed ? `Execution ${execOut.executionId} succeeded.` : ''),
-      error: execOut.passed ? null : (execOut.receipt?.error || 'execution_failed'),
-    };
   }
 
   /** @param {any} ctx @param {any} plan @param {any} liveBot @param {string} sessionId @param {string} stepPrompt @param {number} attemptEpoch @param {any[]} results */
@@ -342,11 +314,15 @@ export function createPlanExecutionRunner(deps) {
       const stepRes = mapExecutionOutputToStepResult(execOut, liveBot);
       commitPlanStepOutcome(ctx, plan, liveBot, attemptEpoch, results, stepRes);
       const requiresVerify = stepRequiresVerificationEvidence(plan);
-      const evidenceSatisfied = Boolean(execOut.passed && (!requiresVerify || stepRes.verifyStatus === 'passed'));
+      const evidenceSatisfied = Boolean(stepRes.passed && (!requiresVerify || stepRes.verifyStatus === 'passed'));
       return { status: stepRes.status, verifyStatus: stepRes.verifyStatus, evidenceSatisfied, reason: stepRes.error ?? undefined };
     } catch (err) {
       const msg = String(/** @type {any} */ (err)?.message ?? err);
-      commitPlanStepOutcome(ctx, plan, liveBot, attemptEpoch, results, { botId: liveBot.id, status: 'failed', reply: '', error: msg });
+      const failed = plan.dispatchId && executionEngine.getExecutionByDispatch?.(plan.dispatchId);
+      const stepRes = failed?.receipt && failed.botId === liveBot.id
+        ? mapExecutionOutputToStepResult(failed, liveBot)
+        : { botId: liveBot.id, status: 'failed', reply: '', error: msg };
+      commitPlanStepOutcome(ctx, plan, liveBot, attemptEpoch, results, stepRes);
       return { status: 'failed', evidenceSatisfied: false, reason: msg };
     }
   }

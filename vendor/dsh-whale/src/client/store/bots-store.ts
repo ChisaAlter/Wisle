@@ -30,7 +30,9 @@ import {
   type BotGroupRecord,
   type BotGroupReplyMode,
   type BotListPayload,
+  type BotModelCatalog,
   type BotModelOption,
+  modelChoices,
   type BotRecord,
   type BotSidebarView,
   type PetVoiceState,
@@ -81,6 +83,7 @@ export interface BotsHostBridge {
   selectPanel?: (panelId: string, params?: Record<string, unknown>) => void;
   openRightPanel?: (botId: string, tab?: BotRightPanelTab) => void;
   openGlobalSettings?: () => void;
+  openModelSettings?: () => void;
   getLocale?: () => string;
   subscribeLocale?: (listener: (locale: string) => void) => () => void;
   copyText?: (text: string) => Promise<void> | void;
@@ -223,6 +226,7 @@ class BotsStore {
   private host: BotsHostBridge = {};
   private unsubSse: (() => void) | null = null;
   private refreshTimer: number | null = null;
+  private inboxTimer: number | null = null;
   private started = false;
   private editVersion = 0;
   private toastSeq = 0;
@@ -262,6 +266,7 @@ class BotsStore {
 
   stop(): void {
     this.started = false;
+    this.scheduleInboxRefresh(null);
     this.unsubSse?.();
     this.unsubSse = null;
     if (this.refreshTimer !== null && typeof window !== 'undefined') {
@@ -270,7 +275,20 @@ class BotsStore {
     }
   }
 
+  // A snooze can expire with no subsequent write or SSE event.
+  private scheduleInboxRefresh(inMs: number | null): void {
+    if (typeof window === 'undefined') return;
+    if (this.inboxTimer !== null) window.clearTimeout(this.inboxTimer);
+    this.inboxTimer = null;
+    if (!this.started || inMs === null) return;
+    this.inboxTimer = window.setTimeout(() => {
+      this.inboxTimer = null;
+      this.handleSseChange({ kinds: ['items'] });
+    }, Math.min(inMs, 2_147_483_647));
+  }
+
   private handleSseChange(scope: BotChangeScope): void {
+    if (scope.needsYou) this.scheduleInboxRefresh(scope.needsYou.staleInMs ?? null);
     const kinds = scope.kinds ?? [];
     const itemsOnly = kinds.length === 1 && kinds[0] === 'items' && Boolean(scope.needsYou);
     this.setState((prev) => ({
@@ -278,7 +296,7 @@ class BotsStore {
       changeSeq: prev.changeSeq + 1,
       lastChangeScope: scope,
       ...(scope.needsYou
-        ? { needsYou: scope.needsYou.counts, needsYouAt: scope.needsYou.at, needsYouStaleInMs: scope.needsYou.staleInMs ?? prev.needsYouStaleInMs }
+        ? { needsYou: scope.needsYou.counts, needsYouAt: scope.needsYou.at, needsYouStaleInMs: scope.needsYou.staleInMs ?? null }
         : {}),
     }));
     for (const listener of [...this.changeListeners]) {
@@ -308,6 +326,7 @@ class BotsStore {
   private applyListPayload(payload: BotListPayload): void {
     const sortedBots = sortBotsBySidebarOrder(payload.bots ?? []) as BotRecord[];
     const needs = extractNeedsYou(payload);
+    this.scheduleInboxRefresh(needs.staleInMs);
     const sidebarProjectsFirst = payload.sidebarProjectsFirst ?? this.state.sidebarProjectsFirst;
     syncProjectsFirstAttribute(sidebarProjectsFirst);
     const chatsMap = payload.chatsByBot ? normalizeChatsMap(payload.chatsByBot) : this.state.chatsByBot;
@@ -317,7 +336,7 @@ class BotsStore {
       bots: sortedBots,
       groups: Array.isArray(payload.groups) ? payload.groups : prev.groups,
       chatsByBot: chatsMap,
-      models: Array.isArray(payload.models) ? payload.models : prev.models,
+      models: payload.models ? modelChoices(payload.models) : prev.models,
       needsYou: needs.counts, needsYouAt: needs.at, needsYouStaleInMs: needs.staleInMs,
       botsEnabled: payload.botsEnabled ?? prev.botsEnabled,
       skipNewHomeChatConfirm: payload.skipNewHomeChatConfirm ?? prev.skipNewHomeChatConfirm,
@@ -331,9 +350,9 @@ class BotsStore {
 
   async refreshModels(): Promise<BotModelOption[]> {
     try {
-      const res = await callBotRpc<{ models?: BotModelOption[] } | BotModelOption[]>(RPC_METHODS.AGENT_CHOICES);
-      const list = Array.isArray(res) ? res : (res?.models ?? []);
-      if (list.length > 0) this.setState({ models: list });
+      const res = await callBotRpc<BotModelCatalog | BotModelOption[]>(RPC_METHODS.AGENT_CHOICES);
+      const list = modelChoices(res);
+      this.setState({ models: list });
       return list;
     } catch (err) {
       console.warn('[dsh-bots] Failed to load model choices', err);
@@ -687,7 +706,7 @@ class BotsStore {
     options: { initialBotId?: string | null; initialPrompt?: string } = {},
   ): void {
     const cwd = String(workspace?.cwd ?? '').trim();
-    if (!cwd) return;
+    if (!cwd && !workspace?.sessionId) return;
     if (!this.state.loaded && !this.state.loading) {
       void this.refresh();
     }
@@ -739,14 +758,15 @@ class BotsStore {
     cwd?: string;
     title?: string;
     role?: string;
+    shareRules?: boolean;
   }): Promise<BotCrewAdoption | null> {
     const adopted = await adoptBotCrew(params);
     void this.refreshBotChatTree(params.botId);
     return adopted;
   }
 
-  async releaseCrew(sessionId: string, botId?: string): Promise<void> {
-    await releaseBotCrew(sessionId, botId);
+  async releaseCrew(sessionId: string, botId?: string, membershipEpoch?: number): Promise<void> {
+    await releaseBotCrew(sessionId, botId, membershipEpoch);
     if (botId) void this.refreshBotChatTree(botId);
   }
 

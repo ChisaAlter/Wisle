@@ -111,11 +111,17 @@ export function createMemoryService({ metaRoot, db = null, ctx = null, now = () 
     db, metaRoot, readNotesRaw, readTeamMemoryFile, now,
   });
 
+  /** @param {any} prev @param {string | undefined} id @param {number | undefined} seq */
+  function replayedCompaction(prev, id, seq) {
+    // A successful end may be replayed after the matching read or after a later compaction.
+    return prev && id && (id === prev.compactionId || (seq != null && seq <= prev.seq));
+  }
+
   /**
    * Persist a post-compaction first-read obligation for `(botId, sessionId, compactionGeneration)`.
-   * @param {{ botId: string, sessionId: string, compactionGeneration?: number | null, at?: number }} params
+   * @param {{ botId: string, sessionId: string, compactionGeneration?: number | null, compactionId?: string, seq?: number, at?: number }} params
    */
-  function recordCompaction({ botId, sessionId, compactionGeneration = null, at = now() }) {
+  function recordCompaction({ botId, sessionId, compactionGeneration = null, compactionId, seq, at = now() }) {
     const cleanBot = String(botId ?? '').trim();
     const cleanSession = String(sessionId ?? '').trim();
     if (!cleanBot || !cleanSession) {
@@ -124,6 +130,7 @@ export function createMemoryService({ metaRoot, db = null, ctx = null, now = () 
     const store = readCompactionStore(compactionFile);
     const key = compactionKey(cleanBot, cleanSession);
     const prev = store[key] && typeof store[key] === 'object' ? store[key] : null;
+    if (replayedCompaction(prev, compactionId, seq)) return prev;
     const prevGen = Number(prev?.compactionGeneration ?? 0);
     const nextGen = Number.isInteger(compactionGeneration) && Number(compactionGeneration) > 0
       ? Math.max(prevGen, Number(compactionGeneration))
@@ -131,13 +138,14 @@ export function createMemoryService({ metaRoot, db = null, ctx = null, now = () 
     const clearedGen = Number(prev?.clearedGeneration ?? 0);
     const mustReadNotes = nextGen > clearedGen;
     const nextEntry = {
+      ...prev,
       botId: cleanBot,
       sessionId: cleanSession,
       compactionGeneration: nextGen,
       clearedGeneration: clearedGen,
       mustReadNotes,
       compactedAt: at,
-      ...(prev?.clearedAt ? { clearedAt: prev.clearedAt } : {}),
+      ...(compactionId ? { compactionId, seq } : {}),
     };
     store[key] = nextEntry;
     writeCompactionStore(compactionFile, store);

@@ -219,12 +219,19 @@ function formatBytes(bytes: number): string {
 
 function eventSummaryText(ev: WorkItemEvent, zh: boolean): string {
   const data = ev.data ?? {};
+  if (ev.kind === 'made') return zh ? '创建工作项' : 'Created this item';
+  if (ev.kind === 'linked') return zh ? '添加关联' : 'Added a link';
+  if (ev.kind === 'review') {
+    if (data.action === 'submitted') return String(data.note || (zh ? '已提交验收' : 'Submitted for review'));
+    if (data.action === 'rejected') return (zh ? '退回补充：' : 'Revision requested: ') + String(data.reason || '');
+  }
   if (ev.kind === 'commented' && typeof data.text === 'string') {
     return data.text;
   }
   if (ev.kind === 'status' && typeof data.to === 'string') {
     const reason = typeof data.reason === 'string' && data.reason.trim() ? `（${data.reason.trim()}）` : '';
-    return zh ? `状态变更为 ${data.to}${reason}` : `Status changed to ${data.to}${reason}`;
+    const labels: Record<string, string> = { planned: '已计划', review: '待验收', done: '已完成', working: '进行中', waiting: '等待回访', needs_you: '需要你', canceled: '已取消' };
+    return zh ? `状态变更为${labels[data.to] || data.to}${reason}` : `Status changed to ${data.to}${reason}`;
   }
   if (ev.kind === 'snoozed') {
     return zh ? '已设置延后提醒' : 'Snoozed item';
@@ -315,6 +322,8 @@ export function BotItemDetailView({
 
   const [item, setItem] = useState<WorkItemFull | null>(null);
   const [events, setEvents] = useState<WorkItemEvent[]>([]);
+  const [hasOlderEvents, setHasOlderEvents] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [links, setLinks] = useState<WorkItemLink[]>([]);
   const [reviews, setReviews] = useState<WorkItemReviewSummary[]>([]);
   const [decisionRows, setDecisionRows] = useState<BotDecisionRow[]>([]);
@@ -345,6 +354,7 @@ export function BotItemDetailView({
 
   // Sync draft when switching items.
   useEffect(() => {
+    setItem(null);
     setComment(readBotItemDraft(botId, itemUid));
     setAttachments([]);
     setPendingComments([]);
@@ -384,26 +394,32 @@ export function BotItemDetailView({
     }
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const loadVersion = useRef(0);
+  const load = useCallback(async (background = false) => {
+    const version = ++loadVersion.current;
+    if (!background) setLoading(true);
+    setLoadingOlder(false);
     try {
       const [showRes, decRes] = await Promise.allSettled([
         callBotRpc<{
           item?: WorkItemFull;
           events?: WorkItemEvent[];
+          hasMore?: boolean;
           links?: WorkItemLink[];
           reviews?: WorkItemReviewSummary[];
         } & Partial<WorkItemFull>>(RPC_METHODS.ITEMS_OWNER_SHOW, {
           botId,
           uid: itemUid,
-          id: itemUid,
+          id: itemUid, latest: true,
         }),
         readItemDecisions(botId, itemUid),
       ]);
+      if (version !== loadVersion.current) return;
       if (showRes.status === 'fulfilled') {
         const res = showRes.value;
         const resolved = res?.item ?? (res?.uid || res?.id ? (res as WorkItemFull) : null);
         setItem(resolved);
+        setHasOlderEvents(Boolean(res?.hasMore));
         setEvents(Array.isArray(res?.events) ? res.events : (resolved?.events ?? []));
         setLinks(Array.isArray(res?.links) ? res.links : (resolved?.links ?? []));
         setReviews(Array.isArray(res?.reviews) ? res.reviews : (resolved?.reviews ?? []));
@@ -421,22 +437,47 @@ export function BotItemDetailView({
         setDecisionRows([]);
         setDecisionsPath(`decisions/${itemUid}.tsv`);
       }
-      void callBotRpc(RPC_METHODS.ITEMS_OWNER_OPENED, { botId, uid: itemUid, id: itemUid }).catch((err) => {
+      if (!background) void callBotRpc(RPC_METHODS.ITEMS_OWNER_OPENED, { botId, uid: itemUid, id: itemUid }).catch((err) => {
         console.warn('[dsh-bots] items.owner.opened failed', err);
       });
     } catch (err) {
+      if (version !== loadVersion.current) return;
       botsStore.pushToast({
         message: err instanceof Error ? err.message : String(err),
         tone: 'error',
       });
     } finally {
-      setLoading(false);
+      if (version === loadVersion.current) setLoading(false);
     }
   }, [botId, itemUid]);
 
   useEffect(() => {
     void load();
+    return () => { loadVersion.current++; };
   }, [load]);
+
+  useEffect(() => botsStore.subscribeChanges(scope => {
+    if (scope.botIds?.length && !scope.botIds.includes(botId)) return;
+    if (!scope.kinds?.length || scope.kinds.includes('items')) void load(true);
+  }), [botId, load]);
+
+  const loadOlder = async () => {
+    if (!events.length || loadingOlder) return;
+    const version = loadVersion.current;
+    setLoadingOlder(true);
+    try {
+      const result = await callBotRpc<{ events: WorkItemEvent[]; hasMore: boolean }>(RPC_METHODS.ITEMS_OWNER_SHOW, {
+        botId, uid: itemUid, before: events[0].id,
+      });
+      if (version !== loadVersion.current) return;
+      setEvents(previous => [...result.events, ...previous]);
+      setHasOlderEvents(result.hasMore);
+    } catch (err) {
+      if (version === loadVersion.current) botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+    } finally {
+      if (version === loadVersion.current) setLoadingOlder(false);
+    }
+  };
 
   const idx = orderedUids.indexOf(itemUid);
   const prevUid = idx > 0 ? orderedUids[idx - 1] : null;
@@ -987,7 +1028,7 @@ export function BotItemDetailView({
         </div>
       </div>
 
-      {loading && !item ? (
+      {(loading && !item) || (item && item.uid !== itemUid) ? (
         <div className="dsh-bots-item-skeleton" aria-busy="true" aria-label={zh ? '正在加载条目详情' : 'Loading item'}>
           <div className="dsh-bots-pcard">
             <div className="dsh-bots-skel-line" style={{ width: '24%', height: 12 }} />
@@ -1060,6 +1101,9 @@ export function BotItemDetailView({
             )}
 
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginTop: 2 }}>
+              {item.status === 'done' || item.status === 'canceled' ? (
+                <span className="dsh-bots-badge">{statusLabel(item.status, tr)}</span>
+              ) : <>
               <SettingsSelect
                 aria-label={tr('bots.items.status', 'Status')}
                 variant="inline"
@@ -1069,7 +1113,7 @@ export function BotItemDetailView({
                 value={item.status}
                 options={[
                   ...(BOT_ITEM_STATUSES.includes(item.status) ? [] : [{ id: item.status, label: statusLabel(item.status, tr) }]),
-                  ...BOT_ITEM_STATUSES.map((st) => ({ id: st, label: statusLabel(st, tr) })),
+                  ...BOT_ITEM_STATUSES.filter(st => st !== 'done' || item.status !== 'review').map((st) => ({ id: st, label: statusLabel(st, tr) })),
                 ]}
                 onChange={(next) => {
                   const nextStatus = next as WorkItemFull['status'];
@@ -1077,14 +1121,16 @@ export function BotItemDetailView({
                 }}
               />
 
-              <button
-                type="button"
-                className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-                onClick={() => void updateStatus('done')}
-              >
-                <IconCheck size={11} />
-                <span>{tr('bots.items.status.done', 'Done')}</span>
-              </button>
+              {item.status !== 'review' && (
+                <button
+                  type="button"
+                  className="dsh-bots-pbtn dsh-bots-pbtn-xs"
+                  onClick={() => void updateStatus('done')}
+                >
+                  <IconCheck size={11} />
+                  <span>{tr('bots.items.status.done', 'Done')}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1196,6 +1242,7 @@ export function BotItemDetailView({
                   </div>
                 )}
               </div>
+              </>}
             </div>
           </div>
 
@@ -1211,7 +1258,7 @@ export function BotItemDetailView({
             />
           )}
 
-          {closeBlockedMsg && (
+          {item.status !== 'review' && closeBlockedMsg && (
             <div className="dsh-bots-pcard dsh-bots-pcard-warn" role="alert">
               <div style={{ fontWeight: 600, fontSize: 12.5 }}>
                 {tr('bots.items.closeBlockedTitle', 'Cannot mark as done yet')}
@@ -1332,7 +1379,7 @@ export function BotItemDetailView({
           )}
 
           {/* Embedded Decision Audit Trail (decisions/<itemUid>.tsv) */}
-          <div className="dsh-bots-psection" data-dsh-bots-decisions-section={itemUid}>
+          {decisionRows.length > 0 && <div className="dsh-bots-psection" data-dsh-bots-decisions-section={itemUid}>
             <button
               type="button"
               className="dsh-bots-item-group-btn"
@@ -1348,44 +1395,38 @@ export function BotItemDetailView({
                 <div className="dsh-bots-muted" style={{ fontFamily: 'var(--ds-font-family-code)', fontSize: 11 }}>
                   {decisionsPath || `decisions/${itemUid}.tsv`}
                 </div>
-                {decisionRows.length === 0 ? (
-                  <div className="dsh-bots-muted">
-                    {zh ? '暂无决策审计记录。' : 'No decision trail recorded yet.'}
-                  </div>
-                ) : (
-                  <div className="dsh-bots-tsv-wrap">
-                    <table className="dsh-bots-tsv-table">
-                      <thead>
-                        <tr>
-                          <th>{zh ? '时间' : 'Time'}</th>
-                          <th>{zh ? '执行者' : 'Actor'}</th>
-                          <th>{zh ? '阶段' : 'Phase'}</th>
-                          <th>{zh ? '决策' : 'Decision'}</th>
-                          <th>{zh ? '证据' : 'Evidence'}</th>
-                          <th>{zh ? '备注' : 'Notes'}</th>
+                <div className="dsh-bots-tsv-wrap">
+                  <table className="dsh-bots-tsv-table">
+                    <thead>
+                      <tr>
+                        <th>{zh ? '时间' : 'Time'}</th>
+                        <th>{zh ? '执行者' : 'Actor'}</th>
+                        <th>{zh ? '阶段' : 'Phase'}</th>
+                        <th>{zh ? '决策' : 'Decision'}</th>
+                        <th>{zh ? '证据' : 'Evidence'}</th>
+                        <th>{zh ? '备注' : 'Notes'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {decisionRows.map((row, idx) => (
+                        <tr key={`${row.ts ?? idx}-${idx}`}>
+                          <td className="dsh-bots-tsv-mono">{row.ts || '—'}</td>
+                          <td>{row.actor || '—'}</td>
+                          <td><span className="dsh-bots-badge">{row.phase || '—'}</span></td>
+                          <td><strong>{row.decision || '—'}</strong></td>
+                          <td className="dsh-bots-tsv-mono">{row.evidence || '—'}</td>
+                          <td>{row.notes || '—'}</td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {decisionRows.map((row, idx) => (
-                          <tr key={`${row.ts ?? idx}-${idx}`}>
-                            <td className="dsh-bots-tsv-mono">{row.ts || '—'}</td>
-                            <td>{row.actor || '—'}</td>
-                            <td><span className="dsh-bots-badge">{row.phase || '—'}</span></td>
-                            <td><strong>{row.decision || '—'}</strong></td>
-                            <td className="dsh-bots-tsv-mono">{row.evidence || '—'}</td>
-                            <td>{row.notes || '—'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </BotDisclosure>
-          </div>
+          </div>}
 
           {/* Embedded Worker Verified Evidence */}
-          <div className="dsh-bots-psection" data-dsh-bots-evidence-section={itemUid}>
+          {workerEvidenceEntries.length > 0 && <div className="dsh-bots-psection" data-dsh-bots-evidence-section={itemUid}>
             <button
               type="button"
               className="dsh-bots-item-group-btn"
@@ -1393,39 +1434,33 @@ export function BotItemDetailView({
             >
               <BotChevron open={evidenceOpen} size={12} />
               <IconShield size={12} />
-              <span>{zh ? 'Worker 实证结单证据' : 'Worker verification evidence'}</span>
+              <span>{zh ? '执行与验证记录' : 'Execution and verification'}</span>
               <span className="dsh-bots-badge dsh-bots-badge-accent">{workerEvidenceEntries.length}</span>
             </button>
             <BotDisclosure open={evidenceOpen}>
-              {workerEvidenceEntries.length === 0 ? (
-                <div className="dsh-bots-pcard">
-                  <div className="dsh-bots-muted">
-                    {zh ? '尚未收集到 Worker 验证命令或实证结单证据。' : 'No worker verification evidence yet.'}
-                  </div>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {workerEvidenceEntries.map((entry) => (
-                    <div key={entry.id} className="dsh-bots-pcard">
-                      <div className="dsh-bots-row">
-                        <span className="dsh-bots-row-left">
-                          <span className="dsh-bots-badge">{entry.phase}</span>
-                          <span style={{ fontWeight: 500, fontSize: 12 }}>{entry.source}</span>
-                        </span>
-                        <span className="dsh-bots-muted">{entry.decision || entry.ts}</span>
-                      </div>
-                      {entry.evidence && (
-                        <pre className="dsh-bots-code-pre">{entry.evidence}</pre>
-                      )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {workerEvidenceEntries.map((entry) => (
+                  <div key={entry.id} className="dsh-bots-pcard">
+                    <div className="dsh-bots-row">
+                      <span className="dsh-bots-row-left">
+                        <span className="dsh-bots-badge">{entry.phase}</span>
+                        <span style={{ fontWeight: 500, fontSize: 12 }}>{entry.source}</span>
+                      </span>
+                      <span className="dsh-bots-muted">{entry.decision || entry.ts}</span>
                     </div>
-                  ))}
-                </div>
-              )}
+                    {entry.evidence && (
+                      <pre className="dsh-bots-code-pre">{entry.evidence}</pre>
+                    )}
+                  </div>
+                ))}
+              </div>
             </BotDisclosure>
-          </div>
+          </div>}
 
           <div className="dsh-bots-psection">
             <span className="dsh-bots-section-title">{zh ? '动态时间线' : 'Activity timeline'}</span>
+            {hasOlderEvents && <button type="button" className="dsh-bots-pbtn" disabled={loadingOlder}
+              onClick={() => void loadOlder()}>{zh ? '查看更早动态' : 'Load earlier events'}</button>}
             {events.length === 0 && pendingComments.length === 0 ? (
               <div className="dsh-bots-muted">{zh ? '暂无动态记录' : 'No events yet.'}</div>
             ) : (

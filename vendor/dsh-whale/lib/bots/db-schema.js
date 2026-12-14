@@ -2,6 +2,49 @@
  * SQLite schema DDL (v1 baseline + v2 Organic extensions + v3 P0/P1 Work Items & indexes) for WhaleIsle Bots.
  */
 
+export const SCHEMA_GROUPS_SQL = `
+CREATE TABLE IF NOT EXISTS bot_groups (
+  id TEXT PRIMARY KEY,
+  record TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bot_group_messages (
+  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  group_id TEXT NOT NULL,
+  record TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_group_messages_room
+  ON bot_group_messages(group_id, sequence);
+CREATE INDEX IF NOT EXISTS idx_bot_group_messages_thread
+  ON bot_group_messages(group_id, coalesce(json_extract(record, '$.threadId'), ''), sequence);
+
+CREATE TABLE IF NOT EXISTS bot_group_operations (
+  operation_id TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS bot_group_pending (
+  operation_id TEXT PRIMARY KEY,
+  group_id TEXT NOT NULL,
+  context TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_group_pending_group ON bot_group_pending(group_id);
+
+CREATE TABLE IF NOT EXISTS bot_group_worker_operations (
+  dispatch_id TEXT PRIMARY KEY,
+  operation_id TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_bot_group_worker_operation
+  ON bot_group_worker_operations(operation_id);
+
+CREATE TABLE IF NOT EXISTS bot_group_sidebar (
+  group_id TEXT PRIMARY KEY,
+  sidebar_order INTEGER,
+  latest TEXT
+);
+`;
+
 export const SCHEMA_V1_SQL = `
 CREATE TABLE IF NOT EXISTS bots (
   id TEXT PRIMARY KEY,
@@ -87,46 +130,7 @@ CREATE INDEX IF NOT EXISTS idx_bot_item_events_mail_owed
   ON bot_item_events(action) WHERE mail = 'owed';
 CREATE INDEX IF NOT EXISTS idx_bot_item_events_item ON bot_item_events(item_uid, id);
 
-CREATE TABLE IF NOT EXISTS bot_groups (
-  id TEXT PRIMARY KEY,
-  record TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS bot_group_messages (
-  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-  id TEXT NOT NULL UNIQUE,
-  group_id TEXT NOT NULL,
-  record TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_bot_group_messages_room
-  ON bot_group_messages(group_id, sequence);
-CREATE INDEX IF NOT EXISTS idx_bot_group_messages_thread
-  ON bot_group_messages(group_id, coalesce(json_extract(record, '$.threadId'), ''), sequence);
-
-CREATE TABLE IF NOT EXISTS bot_group_operations (
-  operation_id TEXT PRIMARY KEY,
-  message_id TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS bot_group_pending (
-  operation_id TEXT PRIMARY KEY,
-  group_id TEXT NOT NULL,
-  context TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_bot_group_pending_group ON bot_group_pending(group_id);
-
-CREATE TABLE IF NOT EXISTS bot_group_worker_operations (
-  dispatch_id TEXT PRIMARY KEY,
-  operation_id TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_bot_group_worker_operation
-  ON bot_group_worker_operations(operation_id);
-
-CREATE TABLE IF NOT EXISTS bot_group_sidebar (
-  group_id TEXT PRIMARY KEY,
-  sidebar_order INTEGER,
-  latest TEXT
-);
+${SCHEMA_GROUPS_SQL}
 
 CREATE TABLE IF NOT EXISTS bot_requests (
   message_id TEXT PRIMARY KEY,

@@ -272,7 +272,18 @@ export function createItemsStore(db, options = {}) {
 
   /** @param {string[] | Record<string, any>} [uidsOrFilters] @param {{ now?: number }} [viewOpts] */
   function viewRows(uidsOrFilters = {}, viewOpts = {}) {
-    const rows = queries.viewRows(uidsOrFilters, viewOpts);
+    return withDelivery(queries.viewRows(uidsOrFilters, viewOpts));
+  }
+
+  /** @param {Record<string, any>} filters */
+  function listView(filters) {
+    const now = Date.now();
+    const page = queries.list({ ...filters, now });
+    return { ...page, items: withDelivery(queries.hydrateItems(page.items, now)) };
+  }
+
+  /** @param {any[]} rows */
+  function withDelivery(rows) {
     if (rows.length === 0) return rows;
     const uidsJson = JSON.stringify(rows.map((r) => r.uid));
     /** @type {Map<string, any[]>} */
@@ -286,6 +297,7 @@ export function createItemsStore(db, options = {}) {
     return rows.map((row) => ({
       ...row,
       links: metaLinksByUid.get(row.uid) ?? row.links,
+      ...(row.status === 'review' ? { activeReview: reviewOps.getActiveReview(row.uid) } : {}),
     }));
   }
 
@@ -479,6 +491,7 @@ export function createItemsStore(db, options = {}) {
     ...queries,
     links,
     viewRows,
+    listView,
     get isReadOnly() { return isDatabaseReadOnly(db); },
     onItemClosed,
     applyItemCommand,

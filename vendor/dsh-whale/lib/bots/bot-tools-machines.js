@@ -1,15 +1,4 @@
-/**
- * Multi-machine narrow-contract Bot tools:
- * - `bot_machine_list`: host-trusted caller/Space context, filter-by-authorization
- *   BEFORE counting, strict public allowlist projection (`machineRef, kind, online,
- *   label, capabilities, sizes?`) with zero leakage of `rawItems`, `.seal`, credentials,
- *   private IPs, SSH host/IP/user, or absolute host paths.
- * - `bot_workspace_move`: cross-machine workspace migration over `/desktop/cloud-workspace-move`
- *   forwarding idempotent `requestId` and expected `authEpoch`.
- *
- * Both tools hard-reject `isNonOwnerImTurn` and `isSessionTainted` at both the guard layer
- * (`bot-tools-guard.js`) and inside their execute handlers.
- */
+/** Authorized machine discovery and workspace moves for Whale Bots. */
 import {
   NON_OWNER_IM_REFUSAL_TEXT,
   TAINTED_SESSION_REFUSAL_TEXT,
@@ -35,8 +24,6 @@ export const PUBLIC_MACHINE_FIELDS = Object.freeze([
 
 const VALID_KIND_SET = new Set(MACHINE_KINDS);
 
-/** @param {string} detail */
-const okOut = (detail) => ({ ok: true, detail });
 /** @param {string} detail */
 const errOut = (detail) => ({ ok: false, detail });
 /** @param {unknown} v */
@@ -179,12 +166,37 @@ function checkSensitiveTurnRefusal(exec) {
 }
 
 /** @param {any} runtime @param {any} options */
-function resolveControlBridge(runtime, options) {
+export function resolveControlBridge(runtime, options) {
   return options?.controlBridge ?? runtime?.controlBridge ?? createCloudControlBridgeClient();
 }
 
+/** @param {any} bridge @param {ReturnType<typeof resolveTrustedMachineCaller>} scope @param {AbortSignal} [signal] @param {boolean} [includeOffline] */
+export async function queryAuthorizedMachines(bridge, scope, signal, includeOffline = false) {
+  const res = await bridge.cloudMachines({
+    caller: {
+      botId: scope.botId,
+      ...(scope.spaceId ? { spaceId: scope.spaceId } : {}),
+      principalKind: scope.principalKind,
+    },
+    includeOffline,
+  }, signal);
+
+  if (!res || res.ok === false) {
+    return {
+      ok: /** @type {const} */ (false),
+      code: res?.code || 'cloud_machines_unavailable',
+      error: res?.error || 'Failed to query authorized machines.',
+    };
+  }
+
+  const { machines, totalAuthorized } = filterAndProjectMachines(Array.isArray(res) ? res : res.machines, scope, {
+    includeOffline,
+    hostTotalAuthorized: res.totalAuthorized,
+  });
+  return { ok: /** @type {const} */ (true), machines, totalAuthorized };
+}
+
 /**
- * Execute `bot_machine_list` using host-trusted caller context and strict public projection.
  * @param {any} runtime
  * @param {any} caller
  * @param {any} args
@@ -193,55 +205,37 @@ function resolveControlBridge(runtime, options) {
 export async function executeBotMachineList(runtime, caller, args, deps = {}) {
   const refused = checkSensitiveTurnRefusal(deps.exec);
   if (refused) return refused;
-
   const scope = resolveTrustedMachineCaller(runtime, caller, deps.exec);
   if (!scope.botId) return errOut('Caller bot context unavailable.');
-  const includeOffline = args?.includeOffline === true;
-  const bridge = resolveControlBridge(runtime, deps.options);
-
-  const res = await bridge.cloudMachines({
-    caller: {
-      botId: scope.botId,
-      ...(scope.spaceId ? { spaceId: scope.spaceId } : {}),
-      principalKind: scope.principalKind,
-    },
-    includeOffline,
-  }, deps.exec?.signal);
-
-  if (!res || res.ok === false) {
-    return errOut(JSON.stringify({
-      ok: false,
-      code: res?.code || 'cloud_machines_unavailable',
-      error: res?.error || 'Failed to query authorized machines.',
-    }));
-  }
-
-  const rawCandidates = Array.isArray(res.machines) ? res.machines : [];
-  const { machines, totalAuthorized } = filterAndProjectMachines(rawCandidates, scope, {
-    includeOffline,
-    hostTotalAuthorized: res.totalAuthorized,
-  });
-  return okOut(JSON.stringify({ ok: true, machines, totalAuthorized }));
+  const result = await queryAuthorizedMachines(resolveControlBridge(runtime, deps.options), scope, deps.exec?.signal, args?.includeOffline === true);
+  return { ok: result.ok, detail: JSON.stringify(result) };
 }
 
 /**
- * Project a sanitized public response for `bot_workspace_move` without leaking internal paths or secrets.
+ * A transport acknowledgement alone does not confirm that a move was committed.
  * @param {any} raw
  * @param {string} requestId
  */
 function projectWorkspaceMoveResult(raw, requestId) {
+  if (raw?.ok !== true || raw.status !== 'committed') {
+    return {
+      ok: false,
+      code: raw?.code || 'workspace_move_failed',
+      error: raw?.error || raw?.reason || '未收到工作区迁移完成回执。',
+    };
+  }
   return {
     ok: true,
     requestId,
-    moveId: optStr(raw?.moveId) || null,
-    status: optStr(raw?.status) || 'committed',
-    sourceMachineRef: optStr(raw?.sourceMachineRef) || null,
-    targetMachineRef: optStr(raw?.targetMachineRef) || null,
-    workspaceRef: optStr(raw?.workspaceRef) || null,
-    targetWorkspaceRef: optStr(raw?.targetWorkspaceRef) || null,
-    authEpoch: raw?.authEpoch ?? null,
-    generation: raw?.generation ?? null,
-    idempotent: Boolean(raw?.idempotent),
+    moveId: optStr(raw.moveId),
+    status: raw.status,
+    sourceMachineRef: optStr(raw.sourceMachineRef),
+    targetMachineRef: optStr(raw.targetMachineRef),
+    workspaceRef: optStr(raw.workspaceRef),
+    targetWorkspaceRef: optStr(raw.targetWorkspaceRef),
+    authEpoch: raw.authEpoch ?? null,
+    generation: raw.generation ?? null,
+    idempotent: Boolean(raw.idempotent),
   };
 }
 
@@ -296,6 +290,7 @@ function buildMoveConfirmRequest(caller, data) {
     tool: 'bot_workspace_move',
     action: 'move',
     effect: 'local',
+    scope: data.targetMachineRef,
     summary: `${caller.bot.name} 请求将工作区 ${data.workspaceRef} 从 ${data.sourceMachineRef} 迁移到 ${data.targetMachineRef}`,
     details: [
       `请求 ID: ${data.requestId}`,
@@ -325,6 +320,17 @@ function buildWorkspaceMoveBridgePayload(data, scope) {
   return payload;
 }
 
+/** @param {any} bridge @param {any} scope @param {string} targetRef @param {AbortSignal} [signal] */
+async function checkMoveTarget(bridge, scope, targetRef, signal) {
+  if (typeof bridge.cloudMachines === 'function' && typeof bridge.cloudWorkspaceMove === 'function') {
+    const available = await queryAuthorizedMachines(bridge, scope, signal);
+    if (!available.ok) return errOut(JSON.stringify(available));
+    const target = available.machines.find(machine => machine?.machineRef === targetRef);
+    if (target?.capabilities.includes('workspace-move')) return null;
+  }
+  return errOut(JSON.stringify({ ok: false, code: 'MOVE_TARGET_UNAVAILABLE', error: '目标节点当前不支持接收整个工作区。' }));
+}
+
 /**
  * Execute `bot_workspace_move` over `/desktop/cloud-workspace-move`, forwarding idempotent
  * `requestId` and expected `authEpoch` after turn-origin, taint, and desktop confirmation checks.
@@ -345,23 +351,19 @@ export async function executeBotWorkspaceMove(runtime, caller, args, deps = {}) 
   if (!parsed.ok) return errOut(parsed.error || 'Invalid workspace move arguments.');
   const data = /** @type {any} */ (parsed).data;
 
-  if (typeof deps.requireConfirm === 'function') {
-    const confirmRefused = await deps.requireConfirm(buildMoveConfirmRequest(caller, data), deps.exec);
-    if (confirmRefused) return confirmRefused;
-  }
-
   const bridge = resolveControlBridge(runtime, deps.options);
-  const res = await bridge.cloudWorkspaceMove(buildWorkspaceMoveBridgePayload(data, scope), deps.exec?.signal);
-  if (!res || res.ok === false) {
-    return errOut(JSON.stringify({
-      ok: false,
-      code: res?.code || 'workspace_move_failed',
-      error: res?.error || res?.reason || 'Workspace migration failed.',
-    }));
-  }
+  const signal = deps.exec?.signal;
+  const unavailable = await checkMoveTarget(bridge, scope, data.targetMachineRef, signal);
+  if (unavailable) return unavailable;
 
-  if (runtime.eventBus) runtime.eventBus.emit({ botIds: [scope.botId], kinds: ['workers', 'bot'] });
-  return okOut(JSON.stringify(projectWorkspaceMoveResult(res, data.requestId)));
+  if (!deps.requireConfirm) return errOut('无法请求工作区迁移确认。');
+  const confirmRefused = await deps.requireConfirm(buildMoveConfirmRequest(caller, data), deps.exec);
+  if (confirmRefused) return confirmRefused;
+
+  const res = await bridge.cloudWorkspaceMove(buildWorkspaceMoveBridgePayload(data, scope), signal);
+  const result = projectWorkspaceMoveResult(res, data.requestId);
+  if (result.ok) runtime.eventBus?.emit({ botIds: [scope.botId], kinds: ['workers', 'bot'] });
+  return { ok: result.ok, detail: JSON.stringify(result) };
 }
 
 /**
@@ -391,7 +393,7 @@ export function buildMachineTools(getRuntime, options, helpers) {
 
     makeTool(
       'bot_workspace_move',
-      'Migrate a workspace between authorized machines via two-phase staging and authEpoch CAS.',
+      'Move a workspace to an authorized online machine that advertises workspace-move in bot_machine_list.',
       {
         requestId: { type: 'string', description: 'Idempotent migration request identifier.', required: true },
         moveId: { type: 'string', description: 'Optional migration staging identifier.' },

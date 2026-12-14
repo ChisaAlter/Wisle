@@ -7,7 +7,7 @@
  */
 
 import { isStrictlyQuietResult, normalizeQuietDelivery } from '../../src/shared/bot-quiet-result.js';
-import { partitionGroupByOpenItems } from './session-mail.js';
+import { initialItemBrief, partitionGroupByOpenItems } from './session-mail.js';
 
 /** @param {string} kind @param {string} actorKind @param {any} data */
 function summarizeTransitionEvent(kind, actorKind, data) {
@@ -46,7 +46,7 @@ function summarizeEvent(ev) {
 export function formatOwedMailPrompt(group, itemsStore = null) {
   const itemLines = (group.itemUids ?? []).map((uid) => {
     const item = itemsStore?.get?.(uid);
-    return item ? `- #${item.number} (${uid}) "${item.title}" [${item.status}]` : `- ${uid}`;
+    return item ? `- #${item.number} (${uid}) "${item.title}" [${item.status}]${initialItemBrief(item, group.events ?? [])}` : `- ${uid}`;
   });
   const eventLines = (group.events ?? []).map((ev) => `- ${summarizeEvent(ev)}`);
   return [

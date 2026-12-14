@@ -762,6 +762,9 @@ test('service-helpers: structured import/shared-setup.json contract and atomic c
     assert.equal(pkgSetup.schedulesOff.length, 1);
 
     // 3. Failure rollback: error during openHomeChat rolls back directory, automations, and DB bot row
+    const sharedMeta = path.join(metaRoot, 'bot-credentials', 'other.json');
+    fs.mkdirSync(path.dirname(sharedMeta), { recursive: true });
+    fs.writeFileSync(sharedMeta, '{}');
     const botsCountBefore = dbHandle.bots.listBots().length;
     const autosCountBefore = workStore.listAutomations().length;
     const dirsBefore = new Set(fs.readdirSync(botsRoot));
@@ -787,6 +790,63 @@ test('service-helpers: structured import/shared-setup.json contract and atomic c
     assert.equal(dbHandle.bots.listBots().length, botsCountBefore, 'DB bot row must be rolled back');
     assert.equal(workStore.listAutomations().length, autosCountBefore, 'Created automations must be rolled back');
     assert.deepEqual(new Set(fs.readdirSync(botsRoot)), dirsBefore, 'Half-created bot folder must be rolled back');
+
+    const deps = { botsRoot, metaRoot, botsStore: dbHandle.bots, workStore };
+    await assert.rejects(
+      () => createBotFromTemplateWithRollback(deps, { name: 'Invalid Project', projectId: 42 }),
+      { code: 'invalid_project_id' },
+    );
+    assert.deepEqual(new Set(fs.readdirSync(botsRoot)), dirsBefore);
+
+    let failedId;
+    const { syncLinkedSkills, writeBotToolsConfig } = await importBots('fs-home.js');
+    const source = path.join(root, 'project-skills', 'review');
+    fs.mkdirSync(source, { recursive: true });
+    fs.writeFileSync(path.join(source, 'SKILL.md'), 'keep');
+    await assert.rejects(() => createBotFromTemplateWithRollback({
+      ...deps,
+      onBeforeCommit({ bot, homeDir }) {
+        failedId = bot.id;
+        syncLinkedSkills(metaRoot, bot.id, [path.dirname(source)]);
+        writeBotToolsConfig(homeDir, metaRoot, bot.id, {
+          servers: [{ name: 'local', transport: 'http', url: 'http://localhost', headers: { Authorization: 'sample' } }],
+        });
+        fs.symlinkSync(source, path.join(homeDir, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
+        throw new Error('cancelled before insert');
+      },
+    }, { name: 'Cancelled' }), /cancelled before insert/);
+    assert.ok(failedId);
+    assert.equal(fs.existsSync(path.join(metaRoot, 'bot-credentials', failedId + '.json')), false);
+    assert.equal(fs.existsSync(path.join(metaRoot, 'bot-linked-skills', failedId)), false);
+    assert.equal(fs.readFileSync(sharedMeta, 'utf8'), '{}');
+    assert.equal(fs.readFileSync(path.join(source, 'SKILL.md'), 'utf8'), 'keep');
+    assert.deepEqual(new Set(fs.readdirSync(botsRoot)), dirsBefore);
+
+    let attempts = 0;
+    await assert.rejects(() => createBotFromTemplateWithRollback({
+      ...deps,
+      workStore: {
+        ...workStore,
+        upsertAutomation(row) {
+          if (++attempts === 2) throw new Error('second schedule failed');
+          return workStore.upsertAutomation(row);
+        },
+      },
+    }, {
+      name: 'Two schedules',
+      fromPackage: {
+        manifest: {
+          schemaVersion: 1, name: 'Imported', purpose: 'test', agentHint: 'deepseek-harness',
+          tools: [], connectors: [], eventSuggestions: [], skills: [], memory: [],
+          schedules: ['first', 'second'].map(id => ({
+            id, name: id, prompt: id, rrule: 'FREQ=DAILY;BYHOUR=9;BYMINUTE=0', results: 'chat',
+          })),
+        },
+      },
+    }), /second schedule failed/);
+    assert.equal(attempts, 2);
+    assert.equal(workStore.listAutomations().length, autosCountBefore, 'Partial schedule inserts must be reclaimed');
+    assert.deepEqual(new Set(fs.readdirSync(botsRoot)), dirsBefore);
 
     // Verify template catalog still intact
     assert.ok(botTemplate('pr-review'));

@@ -899,15 +899,16 @@ test('prompt-engine: dynamic fences, >200 omitted note, linkedSkills fix, rename
     assert.ok(idPrompt.includes('## Linked Project Skills\n- release-check'));
     assert.ok(idPrompt.includes('skills/<name>/SKILL.md'));
     assert.ok(idPrompt.includes('NEVER write live work state'));
-    assert.ok(idPrompt.includes('zero tool calls'));
+    assert.ok(!idPrompt.includes(promptMod.FIRST_RUN_RULES));
+    assert.ok(idPrompt.includes('SOUL.md'));
     assert.equal(idPrompt.includes('Orca'), false);
 
     const importedPrompt = promptMod.buildBotIdentityPrompt(
       { ...createdBot, importedFrom: { kind: 'openclaw' } },
       homeDir,
-      { isHomeChat: true },
+      { isHomeChat: true, isKickoff: true },
     );
-    assert.ok(importedPrompt.includes('First run (imported)'));
+    assert.ok(importedPrompt.includes(promptMod.FIRST_RUN_IMPORTED_RULES));
 
     // 3. buildActiveWorkSection: priority ordering, snooze & linked-worker dedupe, meta.state==='open', 12-line / 1500B cap
     const now = 1_700_000_000_000;

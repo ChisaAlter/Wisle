@@ -33,7 +33,7 @@ function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `wisle-v6-${prefix}-`));
 }
 
-function seedV5Database(dbPath) {
+function seedLegacyDatabase(dbPath, version = 5) {
   const db = new DatabaseSync(dbPath);
   db.exec('BEGIN IMMEDIATE');
   db.exec(SCHEMA_V1_SQL);
@@ -44,8 +44,10 @@ function seedV5Database(dbPath) {
   db.exec('PRAGMA user_version = 3');
   db.exec(SCHEMA_V4_SQL);
   db.exec('PRAGMA user_version = 4');
-  db.exec(SCHEMA_V5_SQL);
-  db.exec('PRAGMA user_version = 5');
+  if (version === 5) {
+    db.exec(SCHEMA_V5_SQL);
+    db.exec('PRAGMA user_version = 5');
+  }
   const now = 1_700_000_000_000;
   db.prepare(`
     INSERT INTO bot_items (
@@ -79,7 +81,7 @@ test('WAL activation waits for a competing initializer before migrating the data
   const tmp = makeTempDir('wal');
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const dbPath = path.join(tmp, 'bots.db');
-  seedV5Database(dbPath);
+  seedLegacyDatabase(dbPath);
   const blocker = new DatabaseSync(dbPath);
   try {
     blocker.exec('BEGIN IMMEDIATE');
@@ -113,7 +115,7 @@ test('Dual-boot concurrent v5->v6 migration serializes in-lock without DDL colli
   const tmp = makeTempDir('dual-boot');
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const dbPath = path.join(tmp, 'bots.db');
-  seedV5Database(dbPath);
+  seedLegacyDatabase(dbPath);
 
   const workerScript = `
     import { openBotsDatabase } from ${JSON.stringify(DB_MODULE_URL)};
@@ -160,7 +162,9 @@ test('Dual-boot concurrent v5->v6 migration serializes in-lock without DDL colli
     assert.equal(legacyDone.status, 'done');
     assert.equal(legacyDone.legacyDone, true);
     assert.equal(legacyDone.originNodeId, h.localNodeId);
-    assert.equal(legacyWorking.status, 'planned', 'v5 working item without lease must downgrade to planned');
+    assert.equal(legacyWorking.status, 'working');
+    assert.equal(legacyWorking.executorRef, null, 'progress does not grant a live lease');
+    assert.equal(fs.readdirSync(tmp).filter(name => name.startsWith('bots.db.before-v7-')).length, 1);
     assert.equal(legacyWorking.legacyDone, false);
 
     // Historical legacy_done item cannot serve as a new dependency credential
@@ -802,4 +806,76 @@ test('Active Work reads bot_item_links.meta.state=open, bot-tools-registry remov
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('v4 upgrade preserves uncheckpointed work and history, then binds only an actual worker', (t) => {
+  const tmp = makeTempDir('upgrade-v4');
+  const dbPath = path.join(tmp, 'bots.db');
+  seedLegacyDatabase(dbPath, 4);
+  const old = new DatabaseSync(dbPath);
+  t.after(() => {
+    old.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+  old.exec(`
+    PRAGMA journal_mode=WAL;
+    PRAGMA wal_autocheckpoint=0;
+    INSERT INTO bot_item_events (item_uid,kind,actor,data,mail,action,created_at)
+      VALUES ('legacy-working-1','comment','{"kind":"owner"}','{"text":"draft"}','owed',1,1700000000001);
+    INSERT INTO bot_item_links (item_uid,kind,ref,added_event)
+      VALUES ('legacy-working-1','dispatch','old-run',1);
+    UPDATE bot_items SET title='last WAL update' WHERE uid='legacy-working-1';
+  `);
+  assert.ok(fs.statSync(`${dbPath}-wal`).size > 0);
+  const migrated = openBotsDatabase(dbPath);
+  const snapshot = migrated.migrationBackupPath;
+  try {
+    const items = createItemsStore(migrated.db);
+    const item = items.get('legacy-working-1');
+    assert.equal(item.title, 'last WAL update');
+    assert.equal(item.status, 'working');
+    assert.equal(item.executorRef, null);
+    assert.equal(item.leaseUntil, null);
+    assert.equal(migrated.db.prepare('SELECT ref FROM bot_item_links').get().ref, 'old-run');
+    assert.equal(migrated.db.prepare('SELECT mail FROM bot_item_events').get().mail, 'owed');
+    const linked = items.linkStartedWorker(item.uid, 'new-run', { botId: 'bot-a' });
+    assert.equal(linked.item.executorRef, 'new-run');
+    assert.equal(linked.item.executionFence, 1);
+    assert.equal(linked.item.leaseBootEpoch, migrated.bootEpoch);
+    assert.equal(linked.statusChanged, false);
+    assert.equal(items.linkStartedWorker(item.uid, 'other-run', { botId: 'bot-a' }).item.executorRef, 'new-run');
+  } finally { migrated.close(); }
+  const again = openBotsDatabase(dbPath);
+  try { assert.equal(again.migrationBackupPath, null); } finally { again.close(); }
+  const recovery = path.join(tmp, 'recovered.db');
+  fs.copyFileSync(snapshot, recovery);
+  const restored = new DatabaseSync(recovery);
+  try {
+    assert.equal(restored.prepare('PRAGMA user_version').get().user_version, 4);
+    assert.equal(restored.prepare('PRAGMA quick_check').get().quick_check, 'ok');
+    assert.equal(restored.prepare("SELECT title FROM bot_items WHERE status='working'").get().title, 'last WAL update');
+    assert.equal(restored.prepare('SELECT mail FROM bot_item_events').get().mail, 'owed');
+    assert.equal(restored.prepare('SELECT ref FROM bot_item_links').get().ref, 'old-run');
+    restored.exec("UPDATE bot_items SET title='continue editing' WHERE status='working'");
+  } finally { restored.close(); }
+});
+
+test('a failed schema change leaves v4 writable and does not accumulate failed snapshots', (t) => {
+  const tmp = makeTempDir('rollback-v4');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const dbPath = path.join(tmp, 'bots.db');
+  seedLegacyDatabase(dbPath, 4);
+  const old = new DatabaseSync(dbPath);
+  try {
+    old.exec('ALTER TABLE bot_item_links ADD COLUMN meta TEXT');
+    for (let i = 0; i < 2; i++) {
+      assert.throws(() => openBotsDatabase(dbPath), /duplicate column name: meta/);
+      assert.equal(old.prepare('PRAGMA user_version').get().user_version, 4);
+      assert.equal(old.prepare("SELECT status FROM bot_items WHERE uid='legacy-working-1'").get().status, 'working');
+      assert.equal(fs.readdirSync(tmp).filter(name => name.startsWith('bots.db.before-')).length, 0);
+    }
+    old.exec('ALTER TABLE bot_item_links DROP COLUMN meta');
+  } finally { old.close(); }
+  const h = openBotsDatabase(dbPath);
+  try { assert.ok(h.migrationBackupPath); } finally { h.close(); }
 });

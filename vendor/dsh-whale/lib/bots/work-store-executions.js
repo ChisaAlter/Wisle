@@ -52,8 +52,8 @@ function mapExecutionRow(row) {
     state: row.state,
     specDigest: row.spec_digest,
     spec: safeParseJson(row.spec_json, null),
-    cwd: row.cwd,
-    originalCwd: row.original_cwd,
+    cwd: row.cwd || null,
+    originalCwd: row.original_cwd || null,
     isolatedWorktree: Boolean(row.isolated_worktree),
     ...mapExecutionMultimachineFields(row),
     repoRoot: row.repo_root ?? null,
@@ -229,7 +229,7 @@ function createWakeOutboxAccess(db) {
       ['bot_id = ?', botId ? String(botId) : null],
       ['status = ?', status ? String(status) : null],
     ]);
-    return db.prepare(`SELECT * FROM bot_wake_outbox ${whereSql} ORDER BY created_at ASC LIMIT ?`)
+    return db.prepare(`SELECT * FROM bot_wake_outbox ${whereSql} ORDER BY updated_at, created_at LIMIT ?`)
       .all(...params, clampLimit(limit, 100)).map(mapWakeRow);
   }
 
@@ -251,7 +251,7 @@ function createWakeOutboxAccess(db) {
     db.prepare(`
       UPDATE bot_wake_outbox
       SET status = ?, attempts = attempts + 1, last_error = ?, updated_at = ?
-      WHERE id = ?
+      WHERE id = ? AND status = 'pending'
     `).run(nextStatus, String(errorMsg || 'wake_failed').slice(0, 1000), now, String(id));
     return mapWakeRow(byId.get(String(id)));
   }
@@ -314,8 +314,10 @@ export function createExecutionStoreAccess(db) {
     const parentSessionId = trimStr(src.parentSessionId);
     const specDigest = trimStr(src.specDigest);
     const cwd = trimStr(src.cwd);
-    if (!dispatchId || !botId || !parentSessionId || !specDigest || !cwd) {
-      throw new BotWorkError('invalid_argument', 'dispatchId, botId, parentSessionId, specDigest, and cwd are required');
+    // Schema v7 stores paths as non-null text. A Space report has no local path.
+    const report = src.machineKind === 'cloud' && src.intoMode === 'report';
+    if (!dispatchId || !botId || !parentSessionId || !specDigest || (!cwd && !report)) {
+      throw new BotWorkError('invalid_argument', 'dispatchId, botId, parentSessionId, specDigest, and a cwd for repository work are required');
     }
     return {
       dispatchId, botId, parentSessionId, specDigest, cwd,
@@ -570,17 +572,17 @@ export function createExecutionStoreAccess(db) {
       const info = db.prepare(`
         UPDATE bot_executions
         SET state = ?,
-            attempt_epoch = attempt_epoch + 1,
+            attempt_epoch = attempt_epoch + ?,
             parked_reason = NULL,
             parked_checkpoint_json = NULL,
             parked_deadline = NULL,
             updated_at = ?
         WHERE dispatch_id = ? AND state = 'parked' AND attempt_epoch = ?
-      `).run(nextState, now, dispatchId, expectedAttemptEpoch);
+      `).run(nextState, params.reattach ? 0 : 1, now, dispatchId, expectedAttemptEpoch);
       if (Number(info.changes ?? 0) === 0) {
         return { resumed: false, conflict: true, attemptEpoch: null, execution: mapExecutionRow(execByDispatch.get(dispatchId)) };
       }
-      const nextEpoch = expectedAttemptEpoch + 1;
+      const nextEpoch = expectedAttemptEpoch + (params.reattach ? 0 : 1);
       db.prepare(`
         UPDATE bot_work
         SET attempt_epoch = ?, parked_reason = NULL, parked_checkpoint_json = NULL, parked_deadline = NULL
@@ -590,15 +592,23 @@ export function createExecutionStoreAccess(db) {
     });
   }
 
-  /** @param {{ botId?: string | null, expiredBefore?: number | null, limit?: number }} [filters] */
-  function listParkedExecutions({ botId = null, expiredBefore = null, limit = 100 } = {}) {
+  /** @param {{ botId?: string | null, expiredBefore?: number | null, limit?: number, eligible?: (execution: any) => boolean }} [filters] */
+  function listParkedExecutions({ botId = null, expiredBefore = null, limit = 100, eligible } = {}) {
     const { whereSql, params } = buildWhere([
       ["state = 'parked'", true],
       ['bot_id = ?', botId ? String(botId) : null],
       ['parked_deadline IS NOT NULL AND parked_deadline <= ?', Number.isFinite(expiredBefore) ? Number(expiredBefore) : null],
     ]);
-    return db.prepare(`SELECT * FROM bot_executions ${whereSql} ORDER BY parked_deadline ASC, created_at ASC LIMIT ?`)
-      .all(...params, clampLimit(limit, 100)).map(mapExecutionRow);
+    const rows = db.prepare(`SELECT * FROM bot_executions ${whereSql} ORDER BY parked_deadline ASC, created_at ASC`);
+    const max = clampLimit(limit, 100);
+    const result = [];
+    for (const row of rows.iterate(...params)) {
+      const execution = mapExecutionRow(row);
+      if (eligible && !eligible(execution)) continue;
+      result.push(execution);
+      if (result.length >= max) break;
+    }
+    return result;
   }
 
   /** @param {{ botId?: string | null, activeOnly?: boolean, includeParked?: boolean, limit?: number }} [filters] */

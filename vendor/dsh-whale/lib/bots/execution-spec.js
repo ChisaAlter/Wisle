@@ -130,11 +130,11 @@ function assertSafeVerifyArgv(argv) {
   if (FORBIDDEN_VERIFY_SHELL_EXECUTABLES.has(exe)) {
     throw Object.assign(new Error(`Shell executable "${argv[0]}" is forbidden in structured verifyArgv.`), { code: 'unsafe_verify_command' });
   }
-  const validated = parseAndValidateVerifyCommand(argv.join(' '));
+  const validated = parseAndValidateVerifyCommand(argv);
   if (!validated.ok) {
     throw Object.assign(new Error(validated.error || 'Unsafe verifyArgv command.'), { code: 'unsafe_verify_command' });
   }
-  return argv;
+  return validated.argv;
 }
 
 /**
@@ -265,8 +265,8 @@ export function mapSealConstraintsToDevicePolicy(policySource) {
   };
 }
 
-/** @param {unknown} rawInto @param {unknown} rawUseWorktree */
-function resolveIntoMode(rawInto, rawUseWorktree) {
+/** @param {unknown} rawInto @param {unknown} rawUseWorktree @param {'same-folder' | 'direct'} directMode */
+function resolveIntoMode(rawInto, rawUseWorktree, directMode) {
   const intoStr = typeof rawInto === 'string' ? rawInto.trim() : '';
   if (intoStr) {
     if (!VALID_INTO_MODES.includes(intoStr)) {
@@ -274,11 +274,11 @@ function resolveIntoMode(rawInto, rawUseWorktree) {
     }
     return /** @type {'new-worktree' | 'same-folder' | 'shared' | 'direct'} */ (intoStr);
   }
-  return rawUseWorktree === false ? 'direct' : 'new-worktree';
+  return rawUseWorktree === false ? directMode : 'new-worktree';
 }
 
 /** @param {any} raw @param {any} options */
-function resolveSpecVerifyCommand(raw, options) {
+export function resolveSpecVerifyCommand(raw, options) {
   const rawVerifyCmd = optTrimmedStr(raw.verifyCmd) ?? '';
   if (rawVerifyCmd && options.allowCustomVerifyCmd !== true) {
     throw Object.assign(
@@ -292,8 +292,23 @@ function resolveSpecVerifyCommand(raw, options) {
   }
   const verifyProfileId = optTrimmedStr(raw.verifyProfileId);
   const profileCmd = verifyProfileId ? resolveVerifyProfileCommand(verifyProfileId, options.customVerifyProfiles) : null;
+  return normalizeVerification(raw, options, rawVerifyCmd, verifyProfileId, profileCmd);
+}
+
+/** @param {any} raw @param {any} options @param {string} rawVerifyCmd @param {string | null} verifyProfileId @param {string | null} profileCmd */
+function normalizeVerification(raw, options, rawVerifyCmd, verifyProfileId, profileCmd) {
   const verifyCmd = rawVerifyCmd || profileCmd || null;
-  const verifyArgv = resolveStructuredVerifyArgv(raw.verifyArgv, verifyCmd);
+  const configured = resolveStructuredVerifyArgv(null, verifyCmd);
+  const explicit = raw.verifyArgv == null ? null : resolveStructuredVerifyArgv(raw.verifyArgv);
+  if ((profileCmd && rawVerifyCmd && rawVerifyCmd !== profileCmd)
+      || (configured && explicit && JSON.stringify(configured) !== JSON.stringify(explicit))) {
+    throw Object.assign(new Error('Conflicting verification commands'), { code: 'invalid_verify_argv' });
+  }
+  if (explicit && !configured && options.local && !options.allowCustomVerifyCmd) {
+    throw Object.assign(new Error('A custom local verification command requires confirmation'), { code: 'unauthorized_verify_cmd' });
+  }
+  const argv = configured || explicit;
+  const verifyArgv = argv && Object.freeze(argv);
   return { verifyProfileId, verifyCmd, verifyArgv };
 }
 
@@ -320,13 +335,38 @@ function extractRequiredSpecFields(raw) {
   }
   const botId = optTrimmedStr(raw.botId) ?? '';
   const parentSessionId = optTrimmedStr(raw.parentSessionId) ?? '';
-  const workspaceRef = optTrimmedStr(raw.workspaceRef);
-  const cwd = optTrimmedStr(raw.cwd) ?? workspaceRef ?? '';
   const prompt = optTrimmedStr(raw.prompt) ?? optTrimmedStr(raw.task) ?? '';
-  if (!botId || !parentSessionId || !cwd || !prompt) {
-    throw Object.assign(new Error('ExecutionSpec requires botId, parentSessionId, cwd (or workspaceRef), and prompt'), { code: 'invalid_argument' });
+  if (!botId || !parentSessionId || !prompt) {
+    throw Object.assign(new Error('ExecutionSpec requires botId, parentSessionId, and prompt'), { code: 'invalid_argument' });
   }
-  return { botId, parentSessionId, workspaceRef, cwd, prompt };
+  return { botId, parentSessionId, prompt };
+}
+
+/** @param {any} raw */
+function assertReportInputs(raw) {
+  const repository = raw.workspaceRef || raw.multiRepo || raw.workspaceRefs?.length || raw.repos?.length
+    || raw.baseRef || raw.branchName || raw.useWorktree || raw.keepWorktree || (raw.into && raw.into !== 'report');
+  if (repository || raw.verifyArgv || raw.verifyCmd || raw.verifyProfileId || raw.workerModel || raw.workerRuntime === 'acp'
+      || (raw.workerAgent && raw.workerAgent !== 'wisle-core')) {
+    throw Object.assign(new Error('云端只读报告不支持指定仓库、工作树、验证命令或其他执行器。'), { code: 'WORKER_CAPABILITY_UNAVAILABLE' });
+  }
+}
+
+/** @param {any} raw @param {string} machineKind @param {string[]} [capabilities] @param {'same-folder' | 'direct'} [directMode] */
+export function resolveExecutionWorkspace(raw, machineKind, capabilities, directMode = 'direct') {
+  const workspaceRef = optTrimmedStr(raw.workspaceRef);
+  const cwd = optTrimmedStr(raw.cwd) ?? workspaceRef;
+  if (machineKind === 'cloud' && (capabilities?.includes('read-only') || !cwd || raw.into === 'report')) {
+    if (capabilities && !capabilities.includes('report')) {
+      throw Object.assign(new Error('此节点不支持只读报告。'), { code: 'WORKER_CAPABILITY_UNAVAILABLE' });
+    }
+    assertReportInputs(raw);
+    return { cwd: null, workspaceRef: null, into: 'report', useWorktree: false };
+  }
+  if (!cwd) throw Object.assign(new Error('cwd or workspaceRef is required.'), { code: 'invalid_argument' });
+  const into = resolveIntoMode(raw.into, raw.useWorktree, directMode);
+  assertMultimachineSpecRules({ ...raw, machineKind, into, machineSize: optTrimmedStr(raw.machineSize), baseRef: optTrimmedStr(raw.baseRef) });
+  return { cwd, workspaceRef, into, useWorktree: into === 'new-worktree' };
 }
 
 /** @param {any} raw */
@@ -361,15 +401,9 @@ function extractOptionalMultimachineFields(raw) {
 export function validateExecutionSpec(raw, options = {}) {
   const req = extractRequiredSpecFields(raw);
   const machine = resolveMachineTarget(raw);
-  const into = resolveIntoMode(raw.into, raw.useWorktree);
-  const machineSize = optTrimmedStr(raw.machineSize);
-  const baseRef = optTrimmedStr(raw.baseRef);
-  assertMultimachineSpecRules({
-    machineKind: machine.machineKind, machineSize, into, baseRef,
-    multiRepo: raw.multiRepo, repos: raw.repos, workspaceRefs: raw.workspaceRefs,
-  });
+  const workspace = resolveExecutionWorkspace(raw, machine.machineKind);
 
-  const verify = resolveSpecVerifyCommand(raw, options);
+  const verify = resolveSpecVerifyCommand(raw, { ...options, local: machine.machineKind === 'local' });
   const worker = resolveSpecWorkerIdentity(raw);
   const optional = extractOptionalMultimachineFields(raw);
 
@@ -381,10 +415,9 @@ export function validateExecutionSpec(raw, options = {}) {
     machineKind: machine.machineKind,
     machineId: machine.machineId,
     machineRef: machine.machineRef,
-    machineSize,
-    into,
-    useWorktree: into === 'new-worktree',
-    baseRef,
+    machineSize: optTrimmedStr(raw.machineSize),
+    ...workspace,
+    baseRef: optTrimmedStr(raw.baseRef),
     ...worker,
     ...verify,
     ...optional,

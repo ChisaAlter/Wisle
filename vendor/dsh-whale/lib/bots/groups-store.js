@@ -639,6 +639,13 @@ export function createGroupsStore(db) {
     return Number(row?.seq ?? 0);
   }
 
+  const getMessageById = (/** @type {string} */ id) => mapMessageRow(selectMsgByIdStmt.get(id));
+  const listPendingPlans = () => db.prepare(`
+    SELECT group_id AS groupId, id AS messageId, sequence, coalesce(json_extract(record, '$.threadId'), '') AS threadId,
+           coalesce(json_extract(record, '$.planGate.planRevision'), 1) AS planRevision
+    FROM bot_group_messages WHERE json_extract(record, '$.planGate.status') = 'awaiting_approval' ORDER BY sequence
+  `).all();
+
   function getMessageByOperation(operationId) {
     return mapMessageRow(selectMsgByOpStmt.get(String(operationId)));
   }
@@ -676,7 +683,7 @@ export function createGroupsStore(db) {
 
   /**
    * Synchronous SQLite-transaction CAS for approving a Coordinator Plan-Gate by `(groupId, messageId, planRevision)`.
-   * @param {{ groupId: string, messageId: string, expectedPlanRevision?: number | null, buildPlanUpdate: (ctx: { group: any, message: any, gate: any, planRevision: number }) => { message: any, pendingEntries?: Array<{ operationId: string, context: any }>, extra?: any } }} input
+   * @param {{ groupId: string, messageId: string, expectedPlanRevision?: number | null, buildPlanUpdate: (ctx: { group: any, message: any, gate: any, planRevision: number }) => { message: any, pendingEntries?: Array<{ operationId: string, dispatchId?: string, context: any }>, extra?: any } }} input
    */
   function claimPlanGateApproval({ groupId, messageId, expectedPlanRevision = undefined, buildPlanUpdate }) {
     const gid = String(groupId ?? '').trim();
@@ -717,6 +724,7 @@ export function createGroupsStore(db) {
       for (const entry of built.pendingEntries ?? []) {
         const opId = String(entry.operationId);
         insertOpStmt.run(opId, mid);
+        if (entry.dispatchId) bindWorker(entry.dispatchId, opId);
         const info = insertPendingStmt.run(opId, gid, JSON.stringify(entry.context ?? {}));
         if (Number(info.changes ?? 0) > 0) enqueuedCount += 1;
       }
@@ -782,7 +790,7 @@ export function createGroupsStore(db) {
   return {
     createGroup, getGroup, listGroups, updateGroup, renameGroup, deleteGroup, reorderGroups,
     createThread, setStoppedThrough, updateSidebarLatest, appendMessage, updateMessage,
-    readMessages, getLatestSequence, getMessageByOperation, registerOperation, hasOperation, enqueuePending,
+    readMessages, getLatestSequence, getMessageById, listPendingPlans, getMessageByOperation, registerOperation, hasOperation, enqueuePending,
     enqueuePendingOnce, claimPlanGateApproval, getPending, listPending, deletePending,
     clearPendingForBot, bindWorker, getWorkerOperation, listWorkersForOperation, unbindWorker,
   };

@@ -1,23 +1,16 @@
-/**
- * Offline Turn Parking & Reconnect CAS Recovery for multi-machine Bot executions.
- *
- * Guarantees:
- * - Atomic persistence of `(dispatchId, checkpoint, attemptEpoch, deadline, parkedReason)`
- *   when a remote node drops offline (`parkExecution`).
- * - Strict 5-step ordered reconnect verification (`resumeParkedExecution`):
- *   1. Device not tombstoned / revoked
- *   2. Caller authorization & Space still valid
- *   3. `attemptEpoch` matches current DB row
- *   4. In-flight budget reservation still active (`status === 'reserved'`)
- *   5. Current time has not exceeded `parked_deadline`
- *   Followed by CAS increment of `attemptEpoch` before resuming.
- * - Expired parked executions automatically settle as `failed('park_deadline_exceeded')`,
- *   releasing concurrency quota and budget reservations so old leases can never resurrect.
- */
 import { ACTIVE_EXECUTION_STATES, PARKED_EXECUTION_STATE } from './work-store-executions.js';
 
 export const DEFAULT_PARK_DEADLINE_MS = 30 * 60_000;
 export const PARK_DEADLINE_EXCEEDED_REASON = 'park_deadline_exceeded';
+
+/** A transport failure says nothing about the runner. Older device runners
+ * also signal a pause by returning a checkpoint with their offline reply.
+ * @param {any} row
+ */
+export function isConfirmedPause(row) {
+  return row.machineKind === 'local' || row.parkedReason === 'runner_paused'
+    || (row.machineKind !== 'cloud' && row.parkedCheckpoint != null && row.parkedReason !== 'resume_failed');
+}
 
 /** @param {any} verdict @param {string} defaultCode @param {string} defaultReason */
 function normalizeCheckResult(verdict, defaultCode, defaultReason) {
@@ -119,7 +112,7 @@ async function cleanupExpiredBudgetAndItem({ workStore, budgetService, itemsStor
     try {
       itemsStore.recordWorkerReceipt(execution.itemUid, {
         dispatchId: execution.dispatchId, executionId: execution.executionId, attemptEpoch: targetEpoch,
-        status: 'needs_you', text: `Parked worker \`${execution.dispatchId}\` expired (${reason}).`, receipt,
+        deliverySessionId: execution.parentSessionId, status: 'needs_you', text: `Parked worker \`${execution.dispatchId}\` expired (${reason}).`, receipt,
       });
     } catch { /* Preserve expiration even if linked item was closed concurrently. */ }
   }
@@ -143,14 +136,21 @@ async function cleanupExpiredBudgetAndItem({ workStore, budgetService, itemsStor
  * }} params
  */
 export async function expireParkedExecution(params) {
-  const { workStore, budgetService = null, itemsStore = null, eventBus = null, controlBridge = null, dispatchId } = params ?? {};
-  const now = Number.isFinite(params?.now) ? Number(params.now) : Date.now();
-  const reason = typeof params?.reason === 'string' && params.reason.trim() ? params.reason.trim() : PARK_DEADLINE_EXCEEDED_REASON;
-  const execution = workStore?.getExecutionByDispatch?.(dispatchId) ?? null;
-  if (!execution || execution.state !== PARKED_EXECUTION_STATE) {
+  const execution = params.workStore.getExecutionByDispatch(params.dispatchId);
+  if (execution?.state !== PARKED_EXECUTION_STATE) {
     return { expired: false, conflict: true, execution, budgetReleased: false };
   }
-  const targetEpoch = Number.isInteger(params?.attemptEpoch) ? Number(params.attemptEpoch) : execution.attemptEpoch;
+  if (!isConfirmedPause(execution)) {
+    return { expired: false, conflict: false, execution, budgetReleased: false };
+  }
+  const now = Number.isFinite(params.now) ? Number(params.now) : Date.now();
+  return settleExpiry(params, execution, now, params.reason?.trim() || PARK_DEADLINE_EXCEEDED_REASON);
+}
+
+/** @param {any} params @param {any} execution @param {number} now @param {string} reason */
+async function settleExpiry(params, execution, now, reason) {
+  const { workStore, budgetService, itemsStore, eventBus, controlBridge } = params;
+  const targetEpoch = params.attemptEpoch ?? execution.attemptEpoch;
   const receipt = buildExpiredReceipt(execution, now, reason);
   const settled = workStore.settleExecutionConditional({
     dispatchId: execution.dispatchId, attemptEpoch: targetEpoch,
@@ -173,7 +173,7 @@ export async function expireParkedExecution(params) {
 }
 
 /**
- * Sweep and settle all parked executions whose `parked_deadline <= now`.
+ * Only the remote observer can resolve an unconfirmed dispatch.
  * @param {{ workStore: any, budgetService?: any, itemsStore?: any, eventBus?: any, controlBridge?: any, botId?: string | null, now?: number, limit?: number }} params
  */
 export async function reapExpiredParkedExecutions(params) {
@@ -182,7 +182,7 @@ export async function reapExpiredParkedExecutions(params) {
   if (!workStore || typeof workStore.listParkedExecutions !== 'function') {
     return { ok: true, expiredCount: 0, expiredDispatchIds: [] };
   }
-  const expiredRows = workStore.listParkedExecutions({ botId, expiredBefore: now, limit });
+  const expiredRows = workStore.listParkedExecutions({ botId, expiredBefore: now, limit, eligible: isConfirmedPause });
   /** @type {string[]} */
   const expiredDispatchIds = [];
   for (const row of expiredRows) {
@@ -238,14 +238,7 @@ async function evaluateResumePreconditions(params, execution) {
 }
 
 /**
- * Resume a parked execution after strictly verifying all 5 preconditions in order:
- * 1. Device not tombstoned / revoked
- * 2. Authorization & Space still valid
- * 3. `attemptEpoch` matches current DB value
- * 4. Budget reservation still active
- * 5. Not past `parked_deadline` (expired tasks auto-settle as `failed('park_deadline_exceeded')`)
- *
- * @param {{
+ * @typedef {{
  *   workStore: any,
  *   budgetService?: any,
  *   itemsStore?: any,
@@ -257,13 +250,53 @@ async function evaluateResumePreconditions(params, execution) {
  *   now?: number,
  *   checkDeviceStatus?: (execution: any) => Promise<any> | any,
  *   checkAuthorization?: (execution: any) => Promise<any> | any,
+ *   prepareResume?: (execution: any) => Promise<any>,
  *   onResume?: (execution: any, meta: { previousAttemptEpoch: number, attemptEpoch: number, checkpoint: any }) => Promise<any> | any,
- * }} params
+ * }} ResumeRequest
  */
+
+/** @param {ResumeRequest} params @param {any} execution @param {number} now */
+async function expireResume(params, execution, now, reason = PARK_DEADLINE_EXCEEDED_REASON) {
+  const expired = await settleExpiry({ ...params, attemptEpoch: execution.attemptEpoch }, execution, now, reason);
+  if (!expired.expired) return resumeConflict(params.dispatchId, expired.execution);
+  return {
+    ok: false, resumed: false, expired: true, code: reason,
+    reason: reason === 'DISPATCH_NOT_FOUND'
+      ? `Space did not receive dispatch ${params.dispatchId} before the deadline.`
+      : `Paused execution ${params.dispatchId} exceeded its resume deadline.`,
+    budgetReleased: expired.budgetReleased, execution: expired.execution,
+  };
+}
+
+/** @param {string} dispatchId @param {any} execution */
+function resumeConflict(dispatchId, execution) {
+  return { ok: false, resumed: false, conflict: true, code: 'resume_cas_conflict', reason: `Concurrent state change prevented resuming parked execution "${dispatchId}".`, execution };
+}
+
+/** Reading the original result never starts another attempt.
+ * @param {ResumeRequest} params @param {any} execution @param {any} plan @param {number} now
+ */
+function checkResumePlan(params, execution, plan, now) {
+  const due = now >= (execution.parkedDeadline ?? Infinity);
+  if (plan?.ok === false) {
+    if (due && execution.machineKind === 'cloud' && !execution.workerSessionId && plan.code === 'DISPATCH_NOT_FOUND') {
+      return expireResume(params, execution, now, plan.code);
+    }
+    return { ...plan, resumed: false, execution };
+  }
+  if (plan?.reattach) return null;
+  if (due) {
+    if (plan?.paused || isConfirmedPause(execution)) return expireResume(params, execution, now);
+    return { ok: false, resumed: false, code: 'unconfirmed', execution };
+  }
+  if (plan?.paused && !plan.checkpoint) return { ok: false, resumed: false, code: 'checkpoint_required', execution };
+  return null;
+}
+
+/** @param {ResumeRequest} params */
 export async function resumeParkedExecution(params) {
-  const { workStore, eventBus = null, dispatchId, nextState = 'running', onResume = null } = params ?? {};
-  const now = Number.isFinite(params?.now) ? Number(params.now) : Date.now();
-  const execution = workStore?.getExecutionByDispatch?.(dispatchId) ?? null;
+  const { workStore, dispatchId, nextState = 'running', onResume } = params;
+  const execution = workStore.getExecutionByDispatch(dispatchId);
   if (!execution) {
     return { ok: false, resumed: false, code: 'execution_not_found', reason: `Execution not found: ${dispatchId}`, execution: null };
   }
@@ -274,25 +307,53 @@ export async function resumeParkedExecution(params) {
   const blocked = await evaluateResumePreconditions(params, execution);
   if (blocked) return blocked;
 
-  if (execution.parkedDeadline !== null && now >= execution.parkedDeadline) {
-    const expired = await expireParkedExecution({ ...params, dispatchId: execution.dispatchId, attemptEpoch: execution.attemptEpoch, now, reason: PARK_DEADLINE_EXCEEDED_REASON });
-    return {
-      ok: false, resumed: false, expired: true, code: PARK_DEADLINE_EXCEEDED_REASON,
-      reason: `Parked execution "${dispatchId}" exceeded parked_deadline (${execution.parkedDeadline}) and was settled as failed.`,
-      budgetReleased: expired.budgetReleased, execution: expired.execution,
-    };
+  const deadline = execution.parkedDeadline ?? Infinity;
+  const readTime = () => Number.isFinite(params.now) ? Number(params.now) : Date.now();
+  const paused = isConfirmedPause(execution);
+  const checkedAt = readTime();
+  if (checkedAt >= deadline && paused) return expireResume(params, execution, checkedAt);
+  if (typeof onResume !== 'function') {
+    return { ok: false, resumed: false, code: 'resume_handler_unavailable', execution };
   }
+  const plan = await params.prepareResume?.(execution);
+  const now = readTime();
+  const refusal = checkResumePlan(params, execution, plan, now);
+  if (refusal) return refusal;
+  const reattach = plan?.reattach === true;
+  const cas = workStore.resumeParkedExecutionCas({ dispatchId, expectedAttemptEpoch: execution.attemptEpoch, nextState, reattach, now });
+  if (!cas.resumed) return resumeConflict(dispatchId, cas.execution);
+  return deliverResume({ ...params, nextState, onResume }, execution, cas, reattach, now);
+}
 
+/** @param {ResumeRequest & { onResume: NonNullable<ResumeRequest['onResume']>, nextState: string }} params
+ * @param {any} execution @param {any} cas @param {boolean} reattach @param {number} now
+ */
+async function deliverResume({ workStore, dispatchId, eventBus, nextState, onResume }, execution, cas, reattach, now) {
   const previousAttemptEpoch = execution.attemptEpoch;
   const savedCheckpoint = execution.parkedCheckpoint;
-  const cas = workStore.resumeParkedExecutionCas({ dispatchId: execution.dispatchId, expectedAttemptEpoch: previousAttemptEpoch, nextState, now });
-  if (!cas.resumed) {
-    return { ok: false, resumed: false, conflict: true, code: 'resume_cas_conflict', reason: `Concurrent state change prevented resuming parked execution "${dispatchId}".`, execution: cas.execution };
-  }
-
   eventBus?.emit?.({ botIds: [execution.botId], kinds: ['workers', 'items', 'chats'] });
-  const resumeResult = typeof onResume === 'function'
-    ? await onResume(cas.execution, { previousAttemptEpoch, attemptEpoch: cas.attemptEpoch, checkpoint: savedCheckpoint })
-    : null;
-  return { ok: true, resumed: true, previousAttemptEpoch, attemptEpoch: cas.attemptEpoch, checkpoint: savedCheckpoint, execution: cas.execution, resumeResult };
+  let resumeResult;
+  try {
+    resumeResult = await onResume(cas.execution, { previousAttemptEpoch, attemptEpoch: cas.attemptEpoch, checkpoint: savedCheckpoint });
+    if (resumeResult?.completed || resumeResult?.parked) {
+      return {
+        ok: resumeResult.passed === true, resumed: false, recovered: Boolean(resumeResult.completed),
+        execution: workStore.getExecutionByDispatch(dispatchId), resumeResult,
+        code: resumeResult.code ?? resumeResult.state,
+      };
+    }
+    if (resumeResult?.ok === false) throw new Error(resumeResult.error || resumeResult.code || 'Resume refused');
+  } catch (error) {
+    const parked = workStore.parkExecutionAtomic({
+      dispatchId, attemptEpoch: cas.attemptEpoch, expectedState: [nextState],
+      checkpoint: savedCheckpoint, parkedDeadline: execution.parkedDeadline, parkedReason: 'resume_failed', now,
+    });
+    eventBus?.emit?.({ botIds: [execution.botId], kinds: ['workers', 'items', 'chats'] });
+    return { ok: false, resumed: false, code: 'resume_failed', execution: parked.execution, reason: String(error) };
+  }
+  return {
+    ok: true, resumed: !reattach, reattached: reattach,
+    previousAttemptEpoch, attemptEpoch: cas.attemptEpoch, checkpoint: savedCheckpoint,
+    execution: workStore.getExecutionByDispatch(dispatchId), resumeResult,
+  };
 }

@@ -2,10 +2,9 @@
  * Live runtime wiring helpers for Whale Bots:
  * - Idempotent built-in `end_turn` tool registration & silent-turn detection
  * - `subagent/brief` host event ingestion & `executionEngine` brief emission
- * - Direct `briefAggregator` -> main Captain wakeup stream (zero second debounce)
+ * - Delivery of acknowledged worker settlements and urgent decisions to their owner
  * - `writableDirs` non-Git boundary validation, deduplication, and `bots.get` view
  */
-import crypto from 'node:crypto';
 import { controllerFrom } from '../shared.js';
 import { validateNonGitWritableDir } from './bot-tools-guard.js';
 import { buildInternalUserMessage, resolveLiveAgent } from './session-work.js';
@@ -145,6 +144,7 @@ export function ensureBuiltinEndTurnTool(ctx, options = {}) {
 function normalizeSubagentBriefEnvelope(envelope, parent) {
   if (!envelope || typeof envelope !== 'object') return null;
   const fallbackRoot = String(parent?.id ?? parent?.session?.id ?? '').trim();
+  if (fallbackRoot && envelope.rootRunId && fallbackRoot !== envelope.rootRunId) return null;
   if (envelope.rootRunId || !fallbackRoot) return envelope;
   return { ...envelope, rootRunId: fallbackRoot };
 }
@@ -165,20 +165,16 @@ export function installSubagentBriefListener(ctx, getRuntime, options = {}) {
   const off = ctx.on('subagent/brief', (/** @type {any} */ envelope, /** @type {any} */ parent) => {
     const normalized = normalizeSubagentBriefEnvelope(envelope, parent);
     if (!normalized) return;
-    const rt = getRuntime?.();
-    if (rt?.briefAggregator && typeof rt.briefAggregator.ingest === 'function') {
-      try { rt.briefAggregator.ingest(normalized); } catch { /* Best-effort brief ingest. */ }
-      return;
-    }
-    if (typeof options.loadRuntimeMod === 'function' && options.shouldLazyLoad?.(parent)) {
-      void Promise.resolve(options.loadRuntimeMod())
-        .then(() => {
-          const loadedRt = getRuntime?.();
-          if (loadedRt?.briefAggregator && typeof loadedRt.briefAggregator.ingest === 'function') {
-            loadedRt.briefAggregator.ingest(normalized);
-          }
-        })
-        .catch(() => { /* Best-effort lazy brief ingest. */ });
+    const ingest = () => {
+      const rt = getRuntime?.();
+      if (!rt || rt.isClosed?.() || !captainForSession(rt, normalized.rootRunId)) return;
+      rt.briefAggregator.ingest(normalized);
+    };
+    if (getRuntime?.()) ingest();
+    else if (options.loadRuntimeMod && options.shouldLazyLoad?.(parent)) {
+      void options.loadRuntimeMod().then(ingest).catch((/** @type {any} */ err) => {
+        ctx.logger?.warn?.('Unable to ingest Captain brief', err);
+      });
     }
   }, { global: true });
 
@@ -247,6 +243,8 @@ function formatBriefSettlementPrompt(batch) {
     const meta = [
       `run=${fact.runId}#g${fact.generation}`,
       `seq=${fact.seq}`,
+      ...(fact.dispatchId ? [`dispatch=${fact.dispatchId}`] : []),
+      ...(fact.itemUid ? [`item=${fact.itemUid}`] : []),
       ...(fact.outcome ? [`outcome=${fact.outcome}`] : []),
       ...(fact.disposition ? [`disposition=${fact.disposition}`] : []),
       ...(fact.decisionId ? [`decisionId=${fact.decisionId}`] : []),
@@ -256,76 +254,176 @@ function formatBriefSettlementPrompt(batch) {
   return lines.join('\n');
 }
 
-/** @param {any} botsStore @param {string} cleanRoot */
-function resolveTargetFromBotsStore(botsStore, cleanRoot) {
-  if (!cleanRoot || !botsStore) return null;
-  const chat = botsStore.getChat?.(cleanRoot);
-  if (chat?.botId) {
-    return { bot: botsStore.getBot?.(chat.botId) ?? null, botId: chat.botId, sessionId: cleanRoot };
-  }
-  const homeBot = botsStore.getBotByChatSessionId?.(cleanRoot);
-  if (homeBot) return { bot: homeBot, botId: homeBot.id, sessionId: cleanRoot };
-  const botIdKey = cleanRoot.startsWith('bot:') ? cleanRoot.slice(4) : cleanRoot;
-  const directBot = botsStore.getBot?.(botIdKey);
-  return directBot ? { bot: directBot, botId: directBot.id, sessionId: directBot.chatSessionId || null } : null;
+/** @param {any} runtime @param {string} sessionId */
+function captainForSession(runtime, sessionId) {
+  const store = runtime?.botsStore;
+  const chat = store?.getChat?.(sessionId);
+  if (!chat) return store?.getBotByChatSessionId?.(sessionId) ?? null;
+  return chat.closedAt ? null : store.getBot(chat.botId);
 }
 
-/** @param {any} runtime @param {any[]} facts */
-function resolveTargetFromFacts(runtime, facts) {
-  const workStore = runtime?.workStore;
-  const botsStore = runtime?.botsStore;
-  if (!workStore?.getExecutionByDispatch) return null;
-  for (const fact of facts) {
-    const execRec = workStore.getExecutionByDispatch(fact?.runId);
-    if (!execRec?.botId) continue;
-    const bot = botsStore?.getBot?.(execRec.botId) ?? null;
-    return { bot, botId: execRec.botId, sessionId: execRec.parentSessionId || bot?.chatSessionId || null };
+/** @param {any} runtime @param {any} deliverWake @param {any} onError */
+export function createExecutionDelivery(runtime, deliverWake, onError) {
+  const { workStore } = runtime;
+  const pendingInline = new Map();
+  const delivering = new Map();
+
+  /** @param {any} entry */
+  async function attempt(entry) {
+    try {
+      const ack = await deliverWake?.(entry);
+      if (runtime.isClosed?.()) return;
+      if (ack !== true && ack?.accepted !== true) throw new Error('worker_result_unacknowledged');
+      return workStore.markWakeDelivered(entry.id) ? 'delivered' : undefined;
+    } catch (err) {
+      if (runtime.isClosed?.()) return;
+      workStore.markWakeAttemptFailed(entry.id, String(/** @type {any} */ (err)?.message ?? err));
+      return 'failed';
+    }
   }
-  return null;
+
+  /** @param {any} entry */
+  function deliverOnce(entry) {
+    if (delivering.has(entry.id)) return delivering.get(entry.id);
+    const promise = Promise.resolve().then(() => {
+      if (runtime.isClosed?.() || workStore.getWakeOutboxEntry(entry.id)?.status !== 'pending') return;
+      return attempt(entry);
+    }).finally(() => delivering.delete(entry.id));
+    delivering.set(entry.id, promise);
+    return promise;
+  }
+
+  /** @param {{botId?: string}} [options] */
+  async function drainWakeOutbox({ botId } = {}) {
+    const counts = { delivered: 0, failed: 0 };
+    if (!workStore?.listWakeOutbox || runtime.isClosed?.()) return counts;
+    for (const entry of workStore.listWakeOutbox({ botId, status: 'pending', limit: 50 })) {
+      if (pendingInline.has(entry.id)) continue;
+      const result = await deliverOnce(entry);
+      if (result === 'delivered') counts.delivered++;
+      if (result === 'failed') counts.failed++;
+    }
+    return counts;
+  }
+
+  /** @param {any} entry */
+  function notify(entry) {
+    void deliverOnce(entry).catch((/** @type {unknown} */ err) => onError?.('execution_engine:wake', err, { dispatchId: entry.dispatchId }));
+  }
+
+  // DSH persists the tool result *after* submitExecution returns. Hold only the live caller;
+  // a restart replays the durable row against its session instead of relying on this map.
+  /** @param {any} entry */
+  function onSettled(entry) {
+    if (!entry) return;
+    if (entry.payload.inlineCallId) pendingInline.set(entry.id, entry);
+    else notify(entry);
+  }
+
+  /** @param {any} session @param {any} event */
+  function onSessionEvent(session, event) {
+    if (!pendingInline.size || (event.type !== 'tool/result' && event.type !== 'turn/end')) return;
+    for (const entry of pendingInline.values()) {
+      if (entry.parentSessionId !== session.id) continue;
+      if (event.type === 'tool/result' && event.data.message.toolCallId !== entry.payload.inlineCallId) continue;
+      pendingInline.delete(entry.id);
+      notify(entry);
+    }
+  }
+  return { drainWakeOutbox, onSettled, onSessionEvent };
 }
 
-/** @param {any} runtime @param {string} rootRunId @param {any[]} facts */
-function resolveCaptainWakeTarget(runtime, rootRunId, facts) {
-  const cleanRoot = String(rootRunId ?? '').trim();
-  return resolveTargetFromBotsStore(runtime?.botsStore, cleanRoot)
-    ?? resolveTargetFromFacts(runtime, facts)
-    ?? { bot: null, botId: null, sessionId: cleanRoot || null };
+/** @param {any} agent @param {any} entry */
+function receivedInlineResult(agent, entry) {
+  if (!entry?.payload.inlineCallId) return false;
+  return agent.session?.deriveMessages?.().some((/** @type {any} */ msg) => {
+    if (msg.role !== 'tool' || msg.toolCallId !== entry.payload.inlineCallId) return false;
+    const launchError = entry.payload.receipt.error;
+    return msg.content.some((/** @type {any} */ block) => block.text?.includes(entry.executionId)
+      || (launchError && block.text?.includes(launchError)));
+  });
 }
 
-/** @param {any} runtime @param {any} controller @param {{ botId: string | null, sessionId: string | null, batch: any, text: string, source: Record<string, any> }} payload */
-async function deliverCaptainBriefWake(runtime, controller, { botId, sessionId, batch, text, source }) {
-  let targetSessionId = sessionId;
-  if (!targetSessionId && botId && typeof runtime.sessionRuntime?.openHomeChat === 'function') {
-    const opened = await runtime.sessionRuntime.openHomeChat(botId).catch(() => null);
-    targetSessionId = typeof opened?.sessionId === 'string' && opened.sessionId.trim() ? opened.sessionId.trim() : null;
+/** @param {any} agent @param {string} rpcId */
+function receivedBrief(agent, rpcId) {
+  const matches = (/** @type {any} */ msg) => msg?.source?.rpcId === rpcId;
+  return agent.inbox?.nextTurn?.some(matches) || agent.inbox?.nextStep?.some(matches)
+    || agent.session?.deriveMessages?.().some(matches);
+}
+
+// On an idle DSH agent followup synchronously claims the inbox item. Its user/message
+// is committed only after pre-step admission. Wait for that commit, not the model answer.
+/** @param {any} ctx @param {any} agent @param {string} rpcId */
+async function confirmClaimedBrief(ctx, agent, rpcId) {
+  if (receivedBrief(agent, rpcId)) return true;
+  if (agent.status !== 'running' || !ctx?.on || !agent.whenIdle) return false;
+  /** @type {() => void} */
+  let off = () => {};
+  const logged = new Promise((resolve) => {
+    off = ctx.on('session/event', (/** @type {any} */ session, /** @type {any} */ event) => {
+      if (session !== agent.session) return;
+      if (event.type === 'user/message' && event.data.source?.rpcId === rpcId) resolve(true);
+      if (event.type === 'turn/end') resolve(false);
+    }, { global: true });
+  });
+  try { return await Promise.race([logged, agent.whenIdle().then(() => receivedBrief(agent, rpcId))]); }
+  finally { off(); }
+}
+
+/** @param {any} runtime @param {any} controller @param {any} payload */
+async function deliverCaptainBriefWake(runtime, controller, { sessionId, text, source, entry }) {
+  const agent = await resolveLiveAgent(runtime.ctx, controller, sessionId);
+  const requestId = source.rpcId;
+  if (agent) {
+    if (!receivedInlineResult(agent, entry) && !receivedBrief(agent, requestId)) {
+      const msg = await buildInternalUserMessage(text, source);
+      const ack = await agent.followup(msg);
+      if (ack !== true && ack?.accepted !== true && !await confirmClaimedBrief(runtime.ctx, agent, requestId)) return false;
+    }
+    // An inbox insert precedes database acknowledgement. If flushing fails, retry the same rpcId.
+    const sessions = runtime.ctx?.get?.('sessions');
+    if (agent.session && sessions?.flush) return await sessions.flush(agent.session);
+    return true;
   }
-  if (!targetSessionId) return;
-  const liveAgent = await resolveLiveAgent(runtime.ctx, controller, targetSessionId);
-  if (liveAgent) {
-    const msg = await buildInternalUserMessage(text, source);
-    await Promise.resolve(liveAgent.followup(msg));
-    return;
-  }
-  const requestId = `bot-brief-${batch.batchId}-${crypto.randomUUID().slice(0, 8)}`;
-  if (typeof controller?.prompt === 'function') {
-    await controller.prompt({
-      requestId,
-      sessionId: targetSessionId,
-      mode: 'queue',
-      source,
-      content: [{ type: 'text', text }],
-    }, freshSignal());
-    return;
-  }
-  if (typeof controller?.runTurnForTest === 'function') {
-    await controller.runTurnForTest(targetSessionId, text, freshSignal(), { source });
-  }
+  if (typeof controller?.resolveAgent === 'function' || typeof controller?.prompt !== 'function') return false;
+  const ack = await controller.prompt({
+    requestId, sessionId, mode: 'queue', source, content: [{ type: 'text', text }],
+  }, freshSignal());
+  return ack?.accepted === true;
+}
+
+/** @param {any} runtime @param {any} options @param {string} botId @param {any} batch @param {string} rpcId @param {any} [entry] */
+async function sendCaptainBatch(runtime, options, botId, batch, rpcId, entry) {
+  const sessionId = batch.rootRunId;
+  const source = {
+    kind: 'dsh-bots:brief-settlement', form: 'notice', rpcId, rootRunId: sessionId,
+    batchId: batch.batchId, reason: batch.reason, facts: batch.facts,
+  };
+  const payload = { botId, sessionId, batch, text: formatBriefSettlementPrompt(batch), source };
+  if (typeof options.wakeCaptain === 'function') return options.wakeCaptain(payload);
+  const controller = options.getController ? options.getController() : controllerFrom(runtime.ctx);
+  return deliverCaptainBriefWake(runtime, controller, { ...payload, entry });
+}
+
+/** @param {any} runtime @param {any} options @param {any} entry */
+export async function deliverExecutionWake(runtime, options, entry) {
+  const { parentSessionId, botId, executionId, payload } = entry;
+  const bot = captainForSession(runtime, parentSessionId);
+  if (!bot || bot.id !== botId || bot.paused || runtime.isClosed?.()) return false;
+  const batch = {
+    rootRunId: parentSessionId, batchId: entry.id, reason: 'final',
+    facts: [{
+      runId: executionId, generation: payload.attempt, seq: 4, state: 'final',
+      outcome: payload.state, disposition: payload.passed ? 'completed' : 'needs_you',
+      summary: payload.summary, dispatchId: entry.dispatchId, itemUid: entry.itemUid,
+    }],
+  };
+  return sendCaptainBatch(runtime, options, botId, batch, `bot-brief-${entry.id}`, entry);
 }
 
 /**
- * Subscribe to `runtime.briefAggregator` and wake the main Captain session immediately
- * upon each 1500ms fixed-window or urgent (`needs_you` / `final`) flush without adding
- * any second debounce layer.
+ * Progress is observable without starting a turn. The Harness owns native subagent results;
+ * the execution outbox owns asynchronous worker results. Only open decisions need a separate wake.
  * @param {any} runtime
  * @param {{ getController?: () => any, wakeCaptain?: (payload: any) => any, onError?: (err: unknown, ctx?: Record<string, any>) => void }} [options]
  * @returns {() => void}
@@ -333,32 +431,15 @@ async function deliverCaptainBriefWake(runtime, controller, { botId, sessionId, 
 export function installBriefAggregatorWakeSubscription(runtime, options = {}) {
   const agg = runtime?.briefAggregator;
   if (!agg || typeof agg.subscribe !== 'function') return () => {};
-
-  const resolveController = () => (
-    typeof options.getController === 'function' ? options.getController() : controllerFrom(runtime.ctx)
-  );
-
   return agg.subscribe((/** @type {any} */ batch) => {
-    if (runtime.isClosed?.() || !batch || !Array.isArray(batch.facts) || batch.facts.length === 0) return;
-    const { bot, botId, sessionId } = resolveCaptainWakeTarget(runtime, batch.rootRunId, batch.facts);
-    if (bot?.paused === true) return;
-    if (botId) runtime.eventBus?.emit?.({ botIds: [botId], kinds: ['workers', 'status'] });
-
-    const text = formatBriefSettlementPrompt(batch);
-    const source = {
-      kind: 'dsh-bots:brief-settlement',
-      form: 'notice',
-      rootRunId: batch.rootRunId,
-      batchId: batch.batchId,
-      reason: batch.reason,
-      facts: batch.facts,
-    };
-
-    const wakePromise = typeof options.wakeCaptain === 'function'
-      ? Promise.resolve(options.wakeCaptain({ botId, sessionId, batch, text, source }))
-      : deliverCaptainBriefWake(runtime, resolveController(), { botId, sessionId, batch, text, source });
-
-    void wakePromise.catch((/** @type {unknown} */ err) => {
+    if (runtime.isClosed?.() || !batch?.facts?.length) return;
+    const bot = captainForSession(runtime, batch.rootRunId);
+    if (!bot) return;
+    runtime.eventBus?.emit?.({ botIds: [bot.id], kinds: ['workers', 'status'] });
+    if (bot.paused || batch.reason !== 'needs_you') return;
+    const fact = batch.facts.at(-1);
+    const rpcId = `bot-decision-${fact.runId}-${fact.generation}-${fact.decisionId}-${fact.revision ?? fact.seq}`;
+    void sendCaptainBatch(runtime, options, bot.id, batch, rpcId).catch((/** @type {unknown} */ err) => {
       options.onError?.(err, { phase: 'brief_aggregator_wake', rootRunId: batch.rootRunId, batchId: batch.batchId });
     });
   });

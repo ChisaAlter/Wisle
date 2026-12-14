@@ -535,7 +535,11 @@ test('static prefix excludes MEMORY.md; compaction obligation persists (botId, s
 
     // Emit compaction event generation 1 -> persisted on disk across service restart
     const session = { id: 'sess-cap-1', header: { cwd: homeDir } };
-    hostCtx.emit('session/event', session, { type: 'session/compacted', data: { compactionGeneration: 1 } });
+    const firstEnd = { type: 'compaction/end', seq: 21, data: { compactionId: 'first', turn: null } };
+    hostCtx.emit('session/event', session, { type: 'compaction/end', seq: 20, data: { compactionId: 'failed', error: 'canceled', turn: 1 } });
+    assert.equal(compactionCtxSection.text(assembleCtx), '');
+    hostCtx.emit('session/event', session, firstEnd);
+    hostCtx.emit('session/event', session, firstEnd);
 
     const reloadedMemoryService = createMemoryService({ metaRoot, db: dbHandle.db });
     const persistedObligation = reloadedMemoryService.getCompactionReadObligation({ botId: bot.id, sessionId: 'sess-cap-1' });
@@ -581,14 +585,16 @@ test('static prefix excludes MEMORY.md; compaction obligation persists (botId, s
     assert.equal(reloadedMemoryService.getCompactionReadObligation({ botId: bot.id, sessionId: 'sess-cap-1' }).required, false);
     assert.equal(compactionCtxSection.text(assembleCtx), '');
 
-    // P0-5: Stale compactionGeneration call started in gen 2 must NOT clear gen 3 obligation
-    hostCtx.emit('session/event', session, { type: 'session/compacted', data: { compactionGeneration: 2 } });
+    hostCtx.emit('session/event', session, firstEnd);
+    assert.equal(compactionCtxSection.text(assembleCtx), '', 'a replay after a successful read cannot re-arm recovery');
+    hostCtx.emit('session/event', session, { type: 'compaction/end', seq: 31, data: { compactionId: 'second', turn: 2 } });
     assert.match(compactionCtxSection.text(assembleCtx), /Generation 2/);
     hostCtx.emit('session/event', session, {
       type: 'tool/call',
       data: { turn: 2, step: 1, callId: 'call-stale-gen2', name: 'read_file', arguments: JSON.stringify({ path: notesPath }) },
     });
-    hostCtx.emit('session/event', session, { type: 'session/compacted', data: { compactionGeneration: 3 } });
+    hostCtx.emit('session/event', session, { type: 'compaction/end', seq: 35, data: { compactionId: 'third', turn: 2 } });
+    hostCtx.emit('session/event', session, firstEnd);
     assert.match(compactionCtxSection.text(assembleCtx), /Generation 3/);
 
     hostCtx.emit('session/event', session, {

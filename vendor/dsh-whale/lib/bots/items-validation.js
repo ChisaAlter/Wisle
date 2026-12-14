@@ -578,14 +578,15 @@ export function shouldQueueMail(item, actor) {
 /**
  * Parse a pagination cursor from `{ lastActivityAt, number }`, `"<ts>:<num>"`, or JSON string.
  * @param {unknown} raw
- * @returns {{ lastActivityAt: number, number: number } | null}
+ * @returns {{ lastActivityAt: number, number: number, priority?: number } | null}
  */
 export function parseItemCursor(raw) {
   if (raw === null || raw === undefined || raw === '') return null;
   if (typeof raw === 'object') {
     const obj = /** @type {any} */ (raw);
     if (Number.isFinite(obj.lastActivityAt) && Number.isFinite(obj.number)) {
-      return { lastActivityAt: Number(obj.lastActivityAt), number: Number(obj.number) };
+      return { lastActivityAt: Number(obj.lastActivityAt), number: Number(obj.number),
+        ...(Number.isInteger(obj.priority) ? { priority: obj.priority } : {}) };
     }
     throw new BotItemError('invalid_argument', 'Invalid item cursor object');
   }
@@ -599,7 +600,7 @@ export function parseItemCursor(raw) {
     try {
       const parsed = JSON.parse(trimmed);
       if (parsed && Number.isFinite(parsed.lastActivityAt) && Number.isFinite(parsed.number)) {
-        return { lastActivityAt: Number(parsed.lastActivityAt), number: Number(parsed.number) };
+        return parseItemCursor(parsed);
       }
     } catch {
       // Fall through to error.

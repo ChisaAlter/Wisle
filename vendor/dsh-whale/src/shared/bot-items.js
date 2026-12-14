@@ -87,7 +87,8 @@ export function isValidBotItemStatus(status) {
 }
 
 export function isOpenBotItemStatus(status) {
-  return typeof status === 'string' && BOT_ITEM_OPEN_STATUSES.includes(status);
+  // Review is an open state, but not a manually selectable transition.
+  return status === 'review' || (typeof status === 'string' && BOT_ITEM_OPEN_STATUSES.includes(status));
 }
 
 export function isLiveBotItemWorker(state) {

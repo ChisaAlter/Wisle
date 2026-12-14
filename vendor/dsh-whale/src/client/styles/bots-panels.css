@@ -225,8 +225,8 @@
 }
 
 .dsh-bots-badge-warn {
-  background: var(--dsw-alias-state-warn-primary);
-  color: var(--dsw-alias-label-on-color);
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
+  color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 48%, var(--dsw-alias-label-primary));
   font-weight: 600;
 }
 
@@ -237,12 +237,12 @@
 
 .dsh-bots-badge-success {
   background: var(--dsw-alias-state-success-tertiary);
-  color: var(--dsw-alias-state-success-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 48%, var(--dsw-alias-label-primary));
 }
 
 .dsh-bots-badge-danger {
   background: var(--dsw-alias-interactive-bg-hover-danger);
-  color: var(--dsw-alias-state-error-primary);
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 48%, var(--dsw-alias-label-primary));
 }
 
 /* ---- Dropdown Menu inside Panels / Header ---- */
@@ -1848,11 +1848,16 @@ button.dsh-bots-settings-row {
 
 .dsh-bots-digest-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(66px, 1fr));
   gap: 6px;
 }
 
 .dsh-bots-digest-stat {
+  cursor: pointer;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -1861,6 +1866,11 @@ button.dsh-bots-settings-row {
   border: 0.5px solid var(--dsw-alias-border-l1);
   background: var(--dsh-panel-card-bg, var(--dsw-alias-card-fill, var(--dsw-alias-bg-layer-1)));
   font-variant-numeric: tabular-nums;
+}
+
+.dsh-bots-digest-stat[aria-pressed='true'] {
+  outline: 1px solid var(--dsw-alias-label-primary);
+  outline-offset: -1px;
 }
 
 .dsh-bots-digest-stat strong {
@@ -2108,6 +2118,16 @@ button.dsh-bots-settings-row {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.dsh-bots-crew-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  min-height: 26px;
+  cursor: pointer;
 }
 
 .dsh-bots-route-select {

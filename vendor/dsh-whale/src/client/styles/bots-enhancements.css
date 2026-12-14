@@ -1257,11 +1257,53 @@
 
 .dsh-bots-work-review {
   gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 32%, var(--dsw-alias-border-l2));
 }
 
 .dsh-bots-work-review-compact {
   padding: 8px 10px;
+}
+
+.dsh-bots-review-summary {
+  white-space: pre-wrap;
+  line-height: 1.6;
+  font-size: 13px;
+  max-height: 18rem;
+  overflow-y: auto;
+  user-select: text;
+}
+
+.dsh-bots-review-verification summary {
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.dsh-bots-review-verification pre {
+  white-space: pre-wrap;
+  max-height: 10rem;
+  overflow: auto;
+  user-select: text;
+}
+
+.dsh-bots-review-return {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.dsh-bots-review-return textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
 }
 
 .dsh-bots-work-review-actions {

@@ -153,7 +153,7 @@ export function mountBotsLazy(ctx, { home, allowLegacyMigration = true }) {
     if (typeof offCreated === 'function') hookDisposers.push(offCreated);
     const offBrief = installSubagentBriefListener(ctx, () => getRuntimeIfReady(), {
       loadRuntimeMod,
-      shouldLazyLoad: (parent) => !disposed && (isBotExecution(parent) || fs.existsSync(dbFile)),
+      shouldLazyLoad: (parent) => !disposed && isBotExecution(parent),
     });
     if (typeof offBrief === 'function') hookDisposers.push(offBrief);
   }

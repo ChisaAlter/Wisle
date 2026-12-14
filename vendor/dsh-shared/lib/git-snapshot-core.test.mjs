@@ -30,7 +30,7 @@ async function withTempRoot(prefix, fn) {
   try {
     return await fn(dir);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }
 

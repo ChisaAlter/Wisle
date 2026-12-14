@@ -31,6 +31,8 @@ import {
   callBotRpc,
   invalidateUploadedAvatarCache,
   listBotProjects,
+  modelRoute,
+  BotRpcError,
   type BotImportSource,
   type BotProjectOption,
 } from '../store/rpc';
@@ -88,6 +90,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
 
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');
+  const engineering = template?.id === 'engineering-captain';
   const [avatarVal, setAvatarVal] = useState<AvatarPickerValue>(() => ({
     avatar: randomMascotAvatar(),
     avatarColor: DEFAULT_BOT_AVATAR_COLOR,
@@ -141,6 +144,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
     setActiveChipPopover(null);
     setIncludeSchedules(true);
     setIncludeEvents(true);
+    setSelectedModel('');
     setSelectedProjectId(draft?.takeOverWorkspace?.workspaceId ?? '');
 
     let projectsActive = true;
@@ -169,7 +173,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
       setSelectedSkills([...(template.skills ?? [])]);
       setWatches(template.watches ?? '');
       setDoesText(template.does ?? '');
-      setReports(template.reports ?? '');
+      setReports(engineering ? '' : template.reports ?? '');
     } else if (draft?.takeOverWorkspace) {
       const tw = draft.takeOverWorkspace;
       const nextAvatar = draft.initialAvatar ?? randomMascotAvatar();
@@ -200,9 +204,6 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
       setDoesText('');
       setReports('');
     }
-    if (models.length === 0) {
-      void botsStore.refreshModels();
-    }
     // Only auto-focus the name input when starting blank; avoid hijacking cursor on template prefill.
     if (!hasPrefilledName) {
       window.setTimeout(() => nameRef.current?.focus(), 30);
@@ -210,19 +211,12 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
     return () => {
       projectsActive = false;
     };
-  }, [draft, models.length, open, template]);
+  }, [draft, engineering, open, template]);
 
+  // Late catalog responses must not replace the name, request, avatar or project draft.
   useEffect(() => {
-    if (!open || models.length === 0) {
-      return;
-    }
-    setSelectedModel((prev) => {
-      if (prev && models.some((m) => m.id === prev)) {
-        return prev;
-      }
-      return models.find((m) => m.default)?.id ?? models[0]?.id ?? '';
-    });
-  }, [models, open]);
+    if (open && !models.length) void botsStore.refreshModels();
+  }, [open, models.length]);
 
   useEffect(() => {
     if (!open || template || draft?.takeOverWorkspace) {
@@ -256,7 +250,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
     if (efforts.length === 0) {
       setReasoningEffort('');
     } else if (!efforts.includes(reasoningEffort)) {
-      setReasoningEffort(efforts[0]);
+      setReasoningEffort('');
     }
   }, [activeModelObj, reasoningEffort]);
 
@@ -338,8 +332,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
         locale,
         avatar: hasCustomUpload ? randomMascotAvatar() : avatarVal.avatar,
         avatarColor: avatarVal.avatarColor,
-        ...(selectedModel ? { model: selectedModel } : {}),
-        ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...(activeModelObj ? { launch: modelRoute(activeModelObj, reasoningEffort) } : {}),
         ...(selectedProjectId ? { projectId: selectedProjectId } : {}),
         ...(template
           ? {
@@ -368,16 +361,25 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
       };
       const created = await botsStore.createBot(payload);
       if (hasCustomUpload && avatarVal.uploadedImage && created?.id) {
-        await callBotRpc(RPC_METHODS.AVATAR_UPLOAD, {
-          botId: created.id,
-          base64Png: avatarVal.uploadedImage.base64Png,
-        });
-        invalidateUploadedAvatarCache(created.id);
-        void botsStore.refresh();
+        try {
+          await callBotRpc(RPC_METHODS.AVATAR_UPLOAD, {
+            botId: created.id,
+            base64Png: avatarVal.uploadedImage.base64Png,
+          });
+          invalidateUploadedAvatarCache(created.id);
+          void botsStore.refresh();
+        } catch {
+          botsStore.pushToast({ tone: 'error', message: zh ? '队友已创建。头像未保存，可在队友设置中重新上传。' : 'Teammate created. Upload the avatar again in teammate settings.' });
+        }
       }
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const code = err instanceof BotRpcError ? err.code : '';
+      setError(code === 'bot_name_taken'
+        ? (zh ? '已有同名队友，请换一个名字。' : 'A teammate already uses that name. Choose another.')
+        : code === 'invalid_project_id' || code === 'project_id_too_long'
+          ? (zh ? '项目不可用，请重新选择。' : 'This project is unavailable. Select another.')
+          : (zh ? '创建未完成，请检查队友名称和项目后重试。' : 'Could not create the teammate. Check the name and project, then retry.'));
       setSubmitting(false);
     }
   };
@@ -547,7 +549,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
                 <label className="dsh-bots-field-label" style={{ marginBottom: 0 }}>
-                  {tr('bots.new.purposeLabel', 'Identity')}
+                  {engineering ? (zh ? '负责什么' : 'What should I work on?') : tr('bots.new.purposeLabel', 'Identity')}
                 </label>
                 {purpose.length >= 160 && (
                   <span style={{ fontSize: 11, lineHeight: '14px', color: 'var(--dsw-alias-label-secondary)' }}>
@@ -557,6 +559,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
               </div>
               <SettingsTextarea
                 ref={purposeRef}
+                aria-label={engineering ? (zh ? '负责什么' : 'What should I work on?') : tr('bots.new.purposeLabel', 'Identity')}
                 className="dsh-bots-textarea"
                 rows={2}
                 maxLength={PURPOSE_MAX}
@@ -583,7 +586,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                     align="start"
                     fallbackClassName="dsh-bots-select"
                     value={selectedModel}
-                    options={models.map((model) => ({ id: model.id, label: model.label }))}
+                    options={[{ id: '', label: zh ? '跟随默认模型' : 'Use default model' }, ...models.map((model) => ({ id: model.id, label: model.label }))]}
                     onChange={(next) => setSelectedModel(next)}
                   />
                 </div>
@@ -599,7 +602,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                       align="start"
                       fallbackClassName="dsh-bots-select"
                       value={reasoningEffort}
-                      options={activeModelObj.reasoningEfforts.map((effort) => ({ id: effort, label: effort }))}
+                      options={[{ id: '', label: zh ? '默认' : 'Default' }, ...activeModelObj.reasoningEfforts.map((effort) => ({ id: effort, label: effort }))]}
                       onChange={(next) => setReasoningEffort(next)}
                     />
                   </div>
@@ -609,10 +612,10 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
 
             <div>
               <label className="dsh-bots-field-label">
-                {tr('bots.new.project', 'Linked project')}
+                {engineering ? (zh ? '在哪里做' : 'Where should I work?') : tr('bots.new.project', 'Linked project')}
               </label>
               <SettingsSelect
-                aria-label={tr('bots.new.project', 'Linked project')}
+                aria-label={engineering ? (zh ? '在哪里做' : 'Where should I work?') : tr('bots.new.project', 'Linked project')}
                 variant="block"
                 size="md"
                 align="start"
@@ -622,7 +625,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                   { id: '', label: tr('bots.new.projectPlaceholder', 'No linked project') },
                   ...projects.map((p) => ({
                     id: p.id,
-                    label: p.path && p.title !== p.path ? `${p.title} (${p.path})` : p.title,
+                    label: (p.kind === 'project' ? tr('bots.legacyProject', 'Previous project · ') : '') + (p.path && p.title !== p.path ? `${p.title} (${p.path})` : p.title),
                   })),
                 ]}
                 onChange={(next) => setSelectedProjectId(next)}
@@ -631,6 +634,14 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
                 {tr('bots.new.projectHint', 'Automatically shares project rules, workspace context, and project memory.')}
               </div>
             </div>
+
+            {engineering && (
+              <label className="dsh-bots-field">
+                <span className="dsh-bots-field-label">{zh ? '怎样算完成' : 'What counts as done?'}</span>
+                <input className="dsh-bots-input" value={reports} onChange={e => setReports(e.target.value)}
+                  maxLength={PURPOSE_MAX} placeholder={zh ? '例如：列出复现步骤，验证正常和空结果两种情况' : 'For example, show reproduction steps and verify both outcomes'} />
+              </label>
+            )}
 
             {isTakeOver && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -811,7 +822,7 @@ export function NewBotDialog({ open, draft, onClose }: NewBotDialogProps) {
               </div>
             )}
 
-            {error && <div className="dsh-bots-error-text">{error}</div>}
+            {error && <div role="alert" className="dsh-bots-error-text">{error}</div>}
           </div>
         </div>
 

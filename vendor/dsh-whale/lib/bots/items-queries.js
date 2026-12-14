@@ -39,7 +39,7 @@ function accumulateOpenItem(row, ctx, acc) {
   if (acc.counts[botId] === undefined) acc.counts[botId] = 0;
   if (acc.staleCounts[botId] === undefined) acc.staleCounts[botId] = 0;
 
-  if (row.status === 'needs_you') {
+  if (row.status === 'needs_you' || row.status === 'review') {
     if (row.snoozed_until === null || row.snoozed_until <= ctx.now) {
       acc.counts[botId] += 1;
     } else {
@@ -47,6 +47,7 @@ function accumulateOpenItem(row, ctx, acc) {
     }
   }
 
+  if (row.status === 'review') return;
   const threshold = staleThresholdMs(ctx.botMap.get(botId)?.itemsStale, row.status);
   if (threshold === null) return;
   if (row.status === 'working' && ctx.activeSet) {
@@ -155,6 +156,10 @@ function buildListWhereClauses(filters) {
     return { emptyMatch: true };
   }
 
+  if (filters.excludeChatId) {
+    baseClauses.push('i.chat_id <> ?');
+    baseParams.push(String(filters.excludeChatId));
+  }
   appendLinkFilter(baseClauses, baseParams, resolveLinkFilterSpec(filters));
 
   const fullClauses = [...baseClauses];
@@ -167,13 +172,22 @@ function buildListWhereClauses(filters) {
     fullParams.push(...statuses);
   }
 
+  if (filters.onlyNeedsYou === true) {
+    fullClauses.push("i.status IN ('needs_you','review') AND (i.snoozed_until IS NULL OR i.snoozed_until <= ?)");
+    fullParams.push(filters.now);
+  }
   const rawCursor = filters.closedOnly === true
     ? (filters.closedCursor ?? filters.cursor)
     : (filters.cursor ?? filters.closedCursor);
   const cursor = parseItemCursor(rawCursor);
   if (cursor) {
-    fullClauses.push('(i.last_activity_at < ? OR (i.last_activity_at = ? AND i.number < ?))');
-    fullParams.push(cursor.lastActivityAt, cursor.lastActivityAt, cursor.number);
+    if (filters.attentionFirst) {
+      fullClauses.push('(priority, -i.last_activity_at, -i.number) > (?, ?, ?)');
+      fullParams.push(cursor.priority ?? 0, -cursor.lastActivityAt, -cursor.number);
+    } else {
+      fullClauses.push('(i.last_activity_at, i.number) < (?, ?)');
+      fullParams.push(cursor.lastActivityAt, cursor.number);
+    }
   }
 
   return {
@@ -344,35 +358,61 @@ export function createItemQueries(db) {
     return result;
   }
 
-  function list(filters = {}) {
-    const built = buildListWhereClauses(filters ?? {});
-    if (built.emptyMatch) {
-      return { items: [], nextCursor: null, counts: emptyStatusCounts() };
-    }
-    const limit = Math.min(Math.max(1, Number(filters?.limit) || ITEM_LIMITS.listPage), ITEM_LIMITS.listPageMax);
-    const rows = db.prepare(
-      `SELECT i.* FROM bot_items i ${built.whereSql} ORDER BY i.last_activity_at DESC, i.number DESC LIMIT ?`,
-    ).all(...(built.params ?? []), limit + 1);
-    const hasMore = rows.length > limit;
-    const items = rows.slice(0, limit).map(mapItemRow);
-    const tail = items[items.length - 1];
-    const nextCursor = hasMore && tail ? { lastActivityAt: tail.lastActivityAt, number: tail.number } : null;
-
+  /** @param {any} built @param {number} now */
+  function summarize(built, now) {
     const counts = emptyStatusCounts();
-    const countRows = db.prepare(
-      `SELECT i.status, COUNT(*) AS cnt FROM bot_items i ${built.baseWhereSql} GROUP BY i.status`,
-    ).all(...(built.baseParams ?? []));
-    for (const row of countRows) {
+    const pending = { needs_you: 0, review: 0 };
+    /** @type {Record<string, { open: number, needsYou: number, total: number }>} */
+    const byBot = {};
+    if (built.emptyMatch) return { counts, pending, byBot };
+    const rows = db.prepare(`
+      SELECT i.owner_bot_id, i.status, COUNT(*) AS cnt,
+        COUNT(*) FILTER (WHERE i.snoozed_until IS NULL OR i.snoozed_until <= ?) AS due
+      FROM bot_items i ${built.baseWhereSql} GROUP BY i.owner_bot_id, i.status`).all(now, ...built.baseParams);
+    for (const row of rows) {
       const status = String(row.status);
-      if (/** @type {readonly string[]} */ (ITEM_STATUSES).includes(status)) {
-        /** @type {Record<string, number>} */ (counts)[status] = Number(row.cnt ?? 0);
+      if (!(/** @type {readonly string[]} */ (ITEM_STATUSES)).includes(status)) continue;
+      const count = Number(row.cnt);
+      const bucket = byBot[String(row.owner_bot_id)] ??= { open: 0, needsYou: 0, total: 0 };
+      bucket.total += count;
+      if (status !== 'done' && status !== 'canceled') bucket.open += count;
+      const all = /** @type {Record<string, number>} */ (counts);
+      all[status] = (all[status] ?? 0) + count;
+      if (status === 'needs_you' || status === 'review') {
+        const due = Number(row.due);
+        pending[status] += due;
+        bucket.needsYou += due;
       }
     }
-    return { items, nextCursor, counts };
+    return { counts, pending, byBot };
+  }
+
+  /** @param {Record<string, any>} [filters] */
+  function list(filters = {}) {
+    const now = filters?.now ?? Date.now();
+    const built = buildListWhereClauses({ ...filters, now });
+    const totals = summarize(built, now);
+    if (built.emptyMatch) return { items: [], nextCursor: null, ...totals };
+    const limit = Math.min(Math.max(1, Number(filters?.limit) || ITEM_LIMITS.listPage), ITEM_LIMITS.listPageMax);
+    const priority = filters.attentionFirst ? `CASE
+      WHEN i.snoozed_until > ? THEN 3
+      WHEN i.status = 'needs_you' THEN 0 WHEN i.status = 'review' THEN 1
+      WHEN i.status IN ('done', 'canceled') THEN 4 ELSE 2 END` : '0';
+    const prefix = filters.attentionFirst ? [now] : [];
+    const rows = db.prepare(`SELECT i.*, ${priority} AS priority FROM bot_items i ${built.whereSql}
+      ORDER BY priority, i.last_activity_at DESC, i.number DESC LIMIT ?`)
+      .all(...prefix, ...(built.params ?? []), limit + 1);
+    const items = rows.slice(0, limit).map(mapItemRow);
+    const tail = rows[limit - 1];
+    const nextCursor = rows.length > limit && tail ? {
+      lastActivityAt: tail.last_activity_at, number: tail.number,
+      ...(filters.attentionFirst ? { priority: tail.priority } : {}),
+    } : null;
+    return { items, nextCursor, ...totals };
   }
 
   function needsYou({ ownerBotId, now = Date.now(), includeSnoozed = false } = {}) {
-    const clauses = ["status = 'needs_you'"];
+    const clauses = ["status IN ('needs_you', 'review')"];
     const params = [];
     if (ownerBotId) {
       clauses.push('owner_bot_id = ?');
@@ -424,6 +464,11 @@ export function createItemQueries(db) {
    */
   function viewRows(uidsOrFilters = {}, options = {}) {
     const { items, now } = resolveViewItems(uidsOrFilters, options);
+    return hydrateItems(items, now);
+  }
+
+  /** @param {any[]} items @param {number} now */
+  function hydrateItems(items, now) {
     if (items.length === 0) return [];
 
     const uidsJson = JSON.stringify(items.map((item) => item.uid));
@@ -505,7 +550,7 @@ export function createItemQueries(db) {
     }
 
     const openRows = db.prepare(
-      "SELECT uid, owner_bot_id, status, last_activity_at, snoozed_until FROM bot_items WHERE status IN ('planned', 'working', 'needs_you')",
+      "SELECT uid, owner_bot_id, status, last_activity_at, snoozed_until FROM bot_items WHERE status IN ('planned', 'working', 'needs_you', 'review')",
     ).all();
     const activeSet = activeDispatchRefs instanceof Set
       ? activeDispatchRefs
@@ -543,6 +588,7 @@ export function createItemQueries(db) {
     list,
     needsYou,
     viewRows,
+    hydrateItems,
     latestEventId,
     owedMail,
     needsYouCounts,

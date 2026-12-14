@@ -52,6 +52,7 @@ export function mapWorkRow(row) {
     generation: row.generation,
     taskId: row.task_id,
     dispatchId: row.dispatch_id,
+    ...(row.execution_state ? { executionState: row.execution_state } : {}),
     host: row.host,
     machineKind: row.machine_kind ?? 'local',
     machineId: row.machine_id ?? null,

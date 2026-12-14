@@ -12,7 +12,7 @@ import {
 import { isStoppedAt } from './groups-store.js';
 import { memberSessionKey } from './groups-handoff.js';
 import { createPlanExecutionRunner } from './groups-plan-runner.js';
-import { normalizePlanStepExecutionFields } from './groups-plan-spec.js';
+import { normalizePlanStepExecutionFields, stepUsesExecutionEngine } from './groups-plan-spec.js';
 
 export const MAX_PLAN_DEPTH = 6;
 export const MAX_PLAN_CONCURRENCY = BOT_WORKER_MAX_CONCURRENCY;
@@ -395,14 +395,12 @@ export function createCoordinatorPlanGate({
   function findGroupMessage(groupId, messageId, preferredThreadId = null) {
     const group = groupsStore.getGroup(groupId);
     if (!group) throw Object.assign(new Error(`Group not found: ${groupId}`), { code: 'not_found' });
-    const threadIds = preferredThreadId !== null && preferredThreadId !== undefined
-      ? [String(preferredThreadId)]
-      : (group.threads ?? [{ id: '' }]).map((/** @type {any} */ t) => String(t.id ?? ''));
-    for (const tid of threadIds) {
-      const found = groupsStore.readMessages(groupId, { threadId: tid, limit: 200 }).messages.find((/** @type {any} */ m) => m.id === messageId);
-      if (found) return { group: enrichGroup(group), message: found, threadId: tid };
+    const message = groupsStore.getMessageById(messageId);
+    const threadId = message?.threadId ?? '';
+    if (message?.groupId !== groupId || (preferredThreadId != null && threadId !== preferredThreadId)) {
+      throw Object.assign(new Error(`Group message not found: ${messageId}`), { code: 'not_found' });
     }
-    throw Object.assign(new Error(`Group message not found: ${messageId}`), { code: 'not_found' });
+    return { group: enrichGroup(group), message, threadId };
   }
 
   /** @param {string} ownerMessageId @param {string} operationId @param {string} nextStatus @param {Record<string, any>} patch */
@@ -594,8 +592,9 @@ export function createCoordinatorPlanGate({
       const stepKey = buildPlanStepKey(planRevision, step.stepId);
       const preSid = cleanStr(rawGroup.memberSessionIds?.[memberSessionKey(bot.id, threadId)]) || null;
       const workerMeta = resolvePlanStepWorkerMeta(step, bot);
+      const dispatchId = stepUsesExecutionEngine({ ...step, ...workerMeta }) ? `plan-${crypto.randomUUID()}` : undefined;
       const entry = {
-        stepId: step.stepId, stepKey, planRevision, attemptEpoch: 1, fromBotId: step.fromBotId,
+        dispatchId, stepId: step.stepId, stepKey, planRevision, attemptEpoch: 1, fromBotId: step.fromBotId,
         botId: bot.id, botName: bot.name, task: step.task, depth: step.depth, dependsOn: step.dependsOn,
         ...workerMeta,
         ...(step.executionSpec ? { executionSpec: step.executionSpec } : {}),
@@ -605,12 +604,12 @@ export function createCoordinatorPlanGate({
       if (!existingTurnOps.has(operationId)) {
         existingTurnOps.add(operationId);
         existingTurns.push({
-          operationId, botId: bot.id, botName: bot.name, sessionId: preSid,
+          operationId, dispatchId, botId: bot.id, botName: bot.name, sessionId: preSid,
           phase: 'execute', planRevision, stepId: step.stepId, stepKey, depth: step.depth, status: 'running', reply: null,
         });
       }
       pendingEntries.push({
-        operationId,
+        operationId, dispatchId,
         context: {
           messageId, rootRequestId: message.rootRequestId || messageId, rootSequence: message.sequence,
           botId: bot.id, sessionId: preSid, threadId, phase: 'execute', planRevision,
@@ -648,7 +647,7 @@ export function createCoordinatorPlanGate({
         /** @param {{ group: any, message: any, gate: any, planRevision: number }} claimCtx */
         buildPlanUpdate({ group: rawGroup, message, gate, planRevision }) {
           const enriched = enrichGroup(rawGroup);
-          const threadId = cleanStr(params.threadId) || String(message.threadId ?? '');
+          const threadId = String(message.threadId ?? '');
           const coordinatorBotId = cleanStr(gate.coordinatorBotId || enriched.replyMode?.coordinatorBotId);
           const coordinatorBot = botsStore.getBot(coordinatorBotId);
           if (!coordinatorBot) throw Object.assign(new Error(`Coordinator bot not found: ${coordinatorBotId}`), { code: 'not_found' });

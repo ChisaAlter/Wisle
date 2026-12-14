@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { createGitWorktreeManager } from 'dsh-shared/git-worktree';
+import { verificationDecision, verificationEvidence } from './verification.js';
 import { parseAndValidateVerifyCommand, runVerifyCommand } from 'dsh-shared/verify-command';
 import { validateWorkspaceBoundary } from 'dsh-shared/workspace-access';
 import { BOT_WORKER_MAX_CONCURRENCY } from '../../src/shared/bot-types.js';
@@ -244,7 +245,7 @@ export async function removeIsolatedWorktree(params) {
   if (fs.existsSync(targetPath)) {
     const stat = fs.lstatSync(targetPath);
     if (stat.isSymbolicLink()) fs.unlinkSync(targetPath);
-    else fs.rmSync(targetPath, { recursive: true, force: true });
+    else await fs.promises.rm(targetPath, { recursive: true, force: true });
   }
   return { ok: !fs.existsSync(targetPath), removed: !fs.existsSync(targetPath), gitRemoved, worktreePath: targetPath, branchName };
 }
@@ -351,9 +352,11 @@ export function formatRetainedWorktreeNote(worktree) {
   return `\n已保留隔离 Worktree：\`${worktree.worktreePath}\`${worktree.summary ? `（${worktree.summary}）` : ''}`;
 }
 
-/** @param {{ passed: boolean, verify: any, verifyCmd: string, turn: any, dispatchId: string, worktree: any }} info */
-export function formatWorkerOutcomeComment({ passed, verify, verifyCmd, turn, dispatchId, worktree }) {
+/** @param {{ passed: boolean, verify: any, verifyCmd: string, verifyStatus?: string, turn: any, dispatchId: string, worktree: any }} info */
+export function formatWorkerOutcomeComment({ passed, verify, verifyCmd, verifyStatus, turn, dispatchId, worktree }) {
   const worktreeNote = formatRetainedWorktreeNote(worktree);
+  if (verifyStatus === 'unsupported') return `当前环境不支持验证：${verifyCmd}${worktreeNote}`;
+  if (verifyStatus === 'not_run') return `验证未执行或缺少执行记录：${verifyCmd}。${turn?.error || ''}${worktreeNote}`;
   if (!passed) {
     const base = verify
       ? `Worker 实证校验失败（exitCode=${verify.exitCode}，命令：\`${verifyCmd}\`）：\n${verify.tail || '(无输出)'}`
@@ -370,15 +373,12 @@ export function formatWorkerOutcomeComment({ passed, verify, verifyCmd, turn, di
 function recordWorkerItemOutcome(params) {
   const { runtime, caller, homeDir, itemUid, dispatchId, verifyCmd, verify, turn, passed, doneMeans, worktree } = params;
   if (!itemUid) return null;
-  const turnOk = turn?.ok !== false;
-  const evidence = verify
-    ? `cmd=${verifyCmd} exit=${verify.exitCode} ${verify.tail || '(no output)'}`
-    : (turnOk ? String(turn?.reply || 'worker turn completed').slice(0, 400) : `turn_error=${turn?.error || 'worker_turn_failed'}`);
+  const cmd = parseAndValidateVerifyCommand(verifyCmd);
+  const proof = verificationEvidence({ verifyCmd, verifyArgv: cmd.ok ? cmd.argv : null }, verify);
   const notesParts = [doneMeans ? String(doneMeans).slice(0, 220) : ''];
   if (worktree?.retained && worktree.worktreePath) notesParts.push(`worktree=${worktree.worktreePath}`);
   const entry = appendDecisionTsv(homeDir, itemUid, {
-    actor: `worker:${dispatchId}`, phase: verifyCmd ? 'verify' : 'execute',
-    decision: passed ? 'verified' : 'failed', evidence: evidence.slice(0, 500),
+    actor: `worker:${dispatchId}`, ...verificationDecision(proof, passed, dispatchId),
     notes: notesParts.filter(Boolean).join(' | ').slice(0, 300),
   }, { botId: caller.bot.id }).entry;
 
@@ -736,7 +736,7 @@ export function createWorktreeRunner(deps) {
     return results;
   }
 
-  const verifyWorkerResult = (/** @type {string} */ verifyCmd, /** @type {{ cwd: string, timeoutMs?: number }} */ opts) => runVerifyCommand(verifyCmd, { ...opts, execCommand });
+  const verifyWorkerResult = (/** @type {string | readonly string[]} */ verifyCmd, /** @type {{ cwd: string, timeoutMs?: number }} */ opts) => runVerifyCommand(verifyCmd, { ...opts, execCommand });
   const runnerExecGit = typeof execGit === 'function' ? execGit : defaultExecGit;
 
   return {
