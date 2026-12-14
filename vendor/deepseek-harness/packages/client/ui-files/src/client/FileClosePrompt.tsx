@@ -20,16 +20,16 @@ export function FileClosePrompt({ useCloseRequest, cancelClose, discardClose, sa
     open={request !== undefined}
     onClose={cancelClose}
     title={t('unsaved.title')}
-    description={t('unsaved.body')}
+    description={t(request?.conflict ? 'unsaved.conflict' : 'unsaved.body')}
     closeLabel={t('unsaved.close')}
     footer={<>
       <Button variant="ghost" disabled={request?.busy} onClick={cancelClose}>{t('unsaved.keep')}</Button>
       <Button variant="ghost" disabled={request?.busy} onClick={discardClose}>{t('unsaved.discard')}</Button>
-      <Button variant="primary" disabled={request?.busy} loading={request?.busy === true}
-        onClick={() => { void saveClose() }}>{t('unsaved.save')}</Button>
+      {!request?.conflict && <Button variant="primary" disabled={request?.busy} loading={request?.busy === true}
+        onClick={() => { void saveClose() }}>{t('unsaved.save')}</Button>}
     </>}
   >
     <p>{request?.path}</p>
-    {request?.failed && <p role="alert">{t('error.write')}</p>}
+    {request?.failed && !request.conflict && <p role="alert">{t('error.write')}</p>}
   </Modal>
 }

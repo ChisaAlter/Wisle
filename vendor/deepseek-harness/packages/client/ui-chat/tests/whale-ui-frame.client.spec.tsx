@@ -711,7 +711,7 @@ describe('Whale UI performance optimization guards', () => {
     })
 
     const formatted = formatActiveWhaleUiState('original-session')
-    expect(formatted).toBe(`<whale-ui-state surface="${INSTANCE}" title="Budget Planner">\n{"$budget":1000,"$region":"CN"}\n</whale-ui-state>`)
+    expect(formatted).toBe(`<whale-ui-state origin="whale-ui" surface="${INSTANCE}" title="Budget Planner">\n{"$budget":1000,"$region":"CN"}\n</whale-ui-state>`)
 
     emit(frame, {
       type: 'state',

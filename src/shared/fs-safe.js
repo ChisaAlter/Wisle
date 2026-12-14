@@ -175,7 +175,7 @@ function renameWithRetrySync(from, to, options = {}) {
  * temp file is removed and the original error is rethrown.
  * @param {string} file
  * @param {string | NodeJS.ArrayBufferView} data
- * @param {{ encoding?: BufferEncoding | null, mode?: number, fsync?: boolean }} [options]
+ * @param {{ encoding?: BufferEncoding | null, mode?: number, fsync?: boolean, beforeRename?: () => Promise<void> }} [options]
  */
 async function atomicWriteFile(file, data, options = {}) {
   const tmp = tempPathFor(file);
@@ -187,7 +187,13 @@ async function atomicWriteFile(file, data, options = {}) {
     if (options.fsync !== false) await handle.sync();
     await handle.close();
     handle = undefined;
-    await renameWithRetry(tmp, file);
+    const { beforeRename } = options;
+    await renameWithRetry(tmp, file, beforeRename ? {
+      rename: async (from, to) => {
+        await beforeRename();
+        await fs.promises.rename(from, to);
+      },
+    } : {});
     renamed = true;
   } finally {
     if (handle) await handle.close().catch(() => { /* Preserve the original atomic write failure if the handle already closed. */ });

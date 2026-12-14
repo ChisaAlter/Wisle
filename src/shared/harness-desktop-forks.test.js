@@ -399,7 +399,7 @@ function makeFixture(t, npmVersion = '0.1.0-rc.5') {
       'packages/client/ui-user-terminal/src/client/links.ts': 'parsed.username\nparsed.password\n',
       'packages/client/ui-user-terminal/tests/links.client.spec.ts': 'user:pass@127.0.0.1\n',
       'packages/client/ui-files/src/client/FilePreview.tsx': "document.execCommand('redo')\n",
-      'packages/client/ui-files/src/client/FileClosePrompt.tsx': "<p role=\"alert\">{t('error.write')}</p>\n",
+      'packages/client/ui-files/src/client/FileClosePrompt.tsx': "<p role=\"alert\">{t('error.write')}</p>\nunsaved.conflict\n",
       'packages/client/ui-files/src/client/desktop-file-state.ts': 'editor?.pause()\neditor?.resume()\n',
       'packages/client/ui-files/src/client/fileSaveCoordinator.ts': 'pause(): Promise<boolean> | null\nresume(): void\n',
     };

@@ -29,6 +29,10 @@ import { initHostBootMetaInTx, readHostBootMeta, reconcilePublishingReviews } fr
 export const BOTS_SCHEMA_VERSION = 7;
 export const BOTS_SHRINK_MEMORY_IDLE_MS = 10_000;
 
+const BUSY_TIMEOUT_MS = 5_000;
+const SQLITE_BUSY = 5;
+const WAL_WAIT = new Int32Array(new SharedArrayBuffer(4));
+
 export { readHostBootMeta as getHostBootMeta, reconcilePublishingReviews };
 
 const txDepthMap = new WeakMap();
@@ -367,6 +371,26 @@ function cleanupDatabaseHandle(db) {
 }
 
 /**
+ * SQLite can skip its busy handler when two openers upgrade the journal lock.
+ * Wait only for this pragma, before any migration or boot metadata write.
+ * @param {DatabaseSync} db
+ */
+function enableWal(db) {
+  const deadline = performance.now() + BUSY_TIMEOUT_MS;
+  for (;;) {
+    try {
+      db.exec('PRAGMA journal_mode = WAL');
+      return;
+    } catch (error) {
+      const remaining = deadline - performance.now();
+      const code = /** @type {{ errcode?: number }} */ (error).errcode;
+      if (typeof code !== 'number' || (code & 0xff) !== SQLITE_BUSY || remaining <= 0) throw error;
+      Atomics.wait(WAL_WAIT, 0, 0, Math.min(10, remaining));
+    }
+  }
+}
+
+/**
  * Open a read-only probe when an existing file has a newer schema, or open read-write,
  * configure PRAGMAs, run lock-serialized migrations, and reconcile hanging publishes.
  * @param {string} targetPath
@@ -377,7 +401,7 @@ function openDatabaseConnection(targetPath, opts) {
     const probe = new DatabaseSync(targetPath, { readOnly: true });
     let existingVersion = 0;
     try {
-      probe.exec('PRAGMA busy_timeout = 5000');
+      probe.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
       existingVersion = readUserVersion(probe);
     } catch (err) {
       try { probe.close(); } catch { /* Best-effort close on probe failure. */ }
@@ -400,9 +424,10 @@ function openDatabaseConnection(targetPath, opts) {
 
   const db = new DatabaseSync(targetPath);
   try {
-    db.exec('PRAGMA busy_timeout = 5000');
+    // Use a single wait budget for WAL activation, then let SQLite handle ordinary contention.
+    if (targetPath !== ':memory:') enableWal(db);
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
     if (targetPath !== ':memory:') {
-      db.exec('PRAGMA journal_mode = WAL');
       db.exec('PRAGMA synchronous = FULL');
     }
     db.exec('PRAGMA foreign_keys = ON');

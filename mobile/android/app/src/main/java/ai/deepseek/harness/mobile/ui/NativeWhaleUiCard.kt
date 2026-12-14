@@ -47,7 +47,6 @@ import kotlinx.serialization.json.JsonPrimitive
 internal fun NativeWhaleUiCard(
     payload: NativeWhaleUiPayload,
     modifier: Modifier = Modifier,
-    onSendAssistantMessage: ((String) -> Unit)? = null,
 ) {
     val statePatch = payload.statePatch
     if (statePatch != null) {
@@ -88,7 +87,7 @@ internal fun NativeWhaleUiCard(
     val currentPayload by rememberUpdatedState(payload)
     val currentAppearance by rememberUpdatedState(appearance)
     val currentThemeVars by rememberUpdatedState(themeVars)
-    val currentOnSend by rememberUpdatedState(onSendAssistantMessage)
+    val sendMode by rememberUpdatedState(LocalMobilePreferences.current?.runningSendMode ?: "queue")
     val currentOnNotify by rememberUpdatedState(binding.onNotify)
     val currentScopeKey by rememberUpdatedState(scopeKey)
     val effectiveShowSource = showSource || viewerError.isNotBlank()
@@ -302,7 +301,8 @@ internal fun NativeWhaleUiCard(
                         }
                     },
                     onAssistantAction = { prompt ->
-                        currentOnSend?.invoke(prompt)
+                        val send = binding.sendCardPrompt ?: error("卡片所属的会话已关闭")
+                        send(prompt, sendMode)
                     },
                     onClipboardAction = { text ->
                         clipboard.setText(AnnotatedString(text))
@@ -354,11 +354,16 @@ internal fun formatWhaleUiStatePatchSummary(
     locale: String = if (java.util.Locale.getDefault().language == "en") "en" else "zh",
 ): String {
     val isZh = locale != "en"
-    if (patch.streaming) {
-        return if (isZh) "正在更新 Whale UI 状态…" else "Updating Whale UI state…"
+    when (patch.outcome) {
+        PatchOutcome.Failed -> return if (isZh) "工具调用失败，卡片未更新" else "Tool failed. Card not updated."
+        PatchOutcome.Interrupted -> return if (isZh) "更新已中断，卡片未更改" else "Update interrupted. Card unchanged."
+        PatchOutcome.Invalid -> return if (isZh) "没有有效的更新结果，卡片未更改" else "No valid update result. Card unchanged."
+        PatchOutcome.Pending, PatchOutcome.Confirmed -> if (patch.streaming || result == null) {
+            return if (isZh) "正在更新 Whale UI 状态…" else "Updating Whale UI state…"
+        }
     }
     val keys = patch.statePatch.keys.joinToString(", ")
-    if (result != null && !result.applied) {
+    if (!result.applied) {
         val target = patch.targetId.ifBlank { "unknown" }
         return if (isZh) "未找到可更新的 Whale UI 界面（$target）" else "No Whale UI surface found to update ($target)"
     }
@@ -378,11 +383,11 @@ private fun NativeWhaleUiStatePatchRow(
     val context = LocalContext.current
     val binding = LocalWhaleUiHostBinding.current
     val scopeKey = binding.scopeKey
-    var patchResult by remember(scopeKey, patch.callId) { mutableStateOf<WhaleUiStatePatchResult?>(null) }
+    var patchResult by remember(scopeKey, patch) { mutableStateOf<WhaleUiStatePatchResult?>(null) }
 
-    LaunchedEffect(context, scopeKey, patch.callId, patch.targetId, patch.statePatch, patch.streaming) {
-        WhaleUiStateMemory.attachContext(context)
-        if (!patch.streaming) {
+    LaunchedEffect(context, scopeKey, patch) {
+        if (patch.outcome == PatchOutcome.Confirmed) {
+            WhaleUiStateMemory.attachContext(context)
             patchResult = WhaleUiSurfaceRegistry.applyStatePatchCall(
                 scopeKey = scopeKey,
                 callId = patch.callId,

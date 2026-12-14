@@ -46,19 +46,43 @@ export function applyToolCallEvent(rows, toolRows, event, data, entry, currentTu
   return { type: event.type, callId };
 }
 
+/** @param {any} data @param {any} block */
+function confirmedCardResult(data, block) {
+  const source = data.message?.source;
+  return block?.type === 'tool-result' && (!source?.name || source.name === 'render_ui')
+    && (!source?.callId || !data.callId || source.callId === data.callId)
+    && !data.isError && !data.result?.isError && !data.result?.error && !data.error;
+}
+
+/** @param {any} data */
+function toolResultOf(data) {
+  const block = Array.isArray(data.message?.content) ? data.message.content[0] : null;
+  const content = Array.isArray(block?.content) ? block.content : [];
+  const meta = [data.meta, block?.meta, data.result?.meta].find(value => value && typeof value === 'object');
+  return {
+    content, isError: block?.isError === true,
+    ...(data.error && typeof data.error === 'object' ? { error: data.error } : {}),
+    ...(meta ? { meta } : {}),
+    ...(meta?.whaleUi ? { confirmed: confirmedCardResult(data, block) } : {}),
+  };
+}
+
 /**
  * @param {any} rows
  * @param {Map<string, any>} toolRows
  * @param {any} event
  * @param {any} data
  * @param {any} currentTurn
- * @param {(data: any) => any} toolResultOf
  */
-export function applyToolResultEvent(rows, toolRows, event, data, currentTurn, toolResultOf) {
+export function applyToolResultEvent(rows, toolRows, event, data, currentTurn) {
   const callId = String(data.message?.source?.callId || data.callId || '');
   const row = toolRows.get(callId);
   const result = toolResultOf(data);
   if (row) {
+    // A late result cannot reverse an interrupted or already settled card call.
+    if (row.call.name === 'render_ui' && (row.call.interrupted || row.call.result !== null)) {
+      return { type: event.type, callId, matched: true };
+    }
     row.call.result = result;
     row.call.resultTime = event.time;
     if (!row.call.name && data.message?.source?.name) {

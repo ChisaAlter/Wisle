@@ -12,7 +12,7 @@ import { responseForAction, genericResponse } from '../chisacode/approvals.js';
 import { operationError, setToast, showBanner, updateDocumentTitle } from './chrome.js?v=20261117-app-split';
 import { approval, approvalActions, approvalCommand, approvalTitle, blankEl, composer, el, jumpBottom, logEl, logList, readonlyNote, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
-import { logRowNode, outboxNode, patchLogRowNode, queuePanelNode } from './log-rows.js?v=20261117-app-split';
+import { logRowNode, outboxNode, patchLogRowNode, queuePanelNode, reconcileWhaleUiResults } from './log-rows.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { currentReadOnlyReason, historyRequest } from './selectors.js?v=20261117-app-split';
 
@@ -155,7 +155,8 @@ function visibleLogRows() {
     lastRenderedRows = [];
     lastWindow = null;
   }
-  const rows = eventFolder.foldAndGroup(state.events, { running: state.running === true ? true : null });
+  const grouped = eventFolder.foldAndGroup(state.events, { running: state.running === true ? true : null });
+  const rows = reconcileWhaleUiResults(state.sessionId, grouped);
   return store.showReasoning ? rows : hideReasoningRows(rows);
 }
 

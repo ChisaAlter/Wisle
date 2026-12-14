@@ -2,7 +2,7 @@ export interface FileSaveResult { ok: boolean }
 
 export interface FileSaveCoordinatorOptions {
   readonly debounceMs: number
-  readonly persist: (contents: string) => Promise<FileSaveResult>
+  readonly persist: (contents: string, reviewedDisk?: string) => Promise<FileSaveResult>
   readonly onPendingChange: (pending: boolean) => void
   readonly onConfirmed: (contents: string) => void
 }
@@ -36,12 +36,19 @@ export class FileSaveCoordinator {
    * @param contents - draft snapshot to write.
    * @returns whether a write covering this revision was confirmed.
    */
-  flush(contents: string): Promise<boolean> {
+  flush(contents: string, reviewedDisk?: string): Promise<boolean> {
     this.latestContents = contents
     this.latestRevision += 1
     this.options.onPendingChange(true)
     this.clearTimer()
-    return this.enqueuePersist(true)
+    return this.enqueuePersist(true, reviewedDisk)
+  }
+
+  /** Accepting the disk copy invalidates pending edits, including an enqueued debounce. */
+  discard(): void {
+    this.clearTimer()
+    this.persistedRevision = this.latestRevision
+    this.options.onPendingChange(false)
   }
 
   /** Pause automatic saves synchronously; the returned queue settles before close decisions. */
@@ -76,22 +83,22 @@ export class FileSaveCoordinator {
     this.timer = null
   }
 
-  private enqueuePersist(explicit = false): Promise<boolean> {
+  private enqueuePersist(explicit = false, reviewedDisk?: string): Promise<boolean> {
     const run = (this.queue ?? Promise.resolve(true)).then(() =>
-      this.paused && !explicit ? false : this.persistLatest())
+      this.paused && !explicit ? false : this.persistLatest(reviewedDisk))
     this.queue = run
     const finish = (): void => { if (this.queue === run) this.queue = null }
     void run.then(finish, finish)
     return run
   }
 
-  private async persistLatest(): Promise<boolean> {
+  private async persistLatest(reviewedDisk?: string): Promise<boolean> {
     const revision = this.latestRevision
     if (revision <= this.persistedRevision) return true
     const contents = this.latestContents
     let result: FileSaveResult
     try {
-      result = await this.options.persist(contents)
+      result = await (reviewedDisk === undefined ? this.options.persist(contents) : this.options.persist(contents, reviewedDisk))
     } catch {
       // A rejected persist counts as a failed write; the queue stays alive.
       result = { ok: false }

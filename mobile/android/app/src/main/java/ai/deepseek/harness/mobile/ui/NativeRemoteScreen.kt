@@ -144,9 +144,12 @@ internal fun NativeRemoteScreen(
     }
 
     val hostBinding = remember(scopeKey) {
+        val sessionId = vm.chat.sessionId
+        val owner = vm.uiOwnerEpoch
         WhaleUiHostBinding(
             scopeKey = scopeKey,
             onNotify = vm::report,
+            sendCardPrompt = { text, mode -> vm.sendCardPrompt(owner, sessionId, text, mode) },
         )
     }
     val subagentCount = remember(vm.allSessions, vm.subagentList, vm.chat.sessionId) {

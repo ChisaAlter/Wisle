@@ -35,7 +35,8 @@ interface GitShell {
   gitFetchForStatus?: (cwd: string) => Promise<VcsStatus | null>
   gitReadPullRequest?: (cwd: string) => Promise<GitResult & { pr?: VcsStatus['pr'] }>
   gitInit?: (cwd: string) => Promise<GitResult>
-  gitCommit?: (cwd: string, message: string, filePaths?: readonly string[], actionId?: number, options?: { featureBranch?: boolean }) => Promise<GitResult>
+  gitCommitPreview?: GitActionsInjected['gitCommitPreview']
+  gitCommit?: GitActionsInjected['gitCommit']
   gitPush?: (cwd: string, actionId?: number) => Promise<GitResult>
   gitPull?: (cwd: string, actionId?: number) => Promise<GitResult>
   onGitProgress?: (handler: (event: GitProgressEvent) => void) => () => void
@@ -74,6 +75,7 @@ function readGitShell(): Omit<GitActionsInjected, 'hooks' | 'statusStore'> {
     gitFetchForStatus: cwd => readShell()?.gitFetchForStatus?.(cwd) ?? Promise.resolve(null),
     gitReadPullRequest: cwd => readShell()?.gitReadPullRequest?.(cwd) ?? Promise.resolve({ ...unavailable(), pr: null }),
     gitInit: cwd => readShell()?.gitInit?.(cwd) ?? Promise.resolve(unavailable()),
+    gitCommitPreview: cwd => readShell()?.gitCommitPreview?.(cwd) ?? Promise.resolve(unavailable()),
     gitCommit: (cwd, message, filePaths, actionId, options) => readShell()?.gitCommit?.(cwd, message, filePaths, actionId, options) ?? Promise.resolve(unavailable()),
     gitPush: (cwd, actionId) => readShell()?.gitPush?.(cwd, actionId) ?? Promise.resolve(unavailable()),
     gitPull: (cwd, actionId) => readShell()?.gitPull?.(cwd, actionId) ?? Promise.resolve(unavailable()),

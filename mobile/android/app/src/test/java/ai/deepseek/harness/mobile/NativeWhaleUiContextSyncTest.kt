@@ -14,7 +14,11 @@ import ai.deepseek.harness.mobile.ui.buildCapabilitiesJson
 import ai.deepseek.harness.mobile.ui.foldNativeHistory
 import ai.deepseek.harness.mobile.ui.formatWhaleUiStatePatchSummary
 import ai.deepseek.harness.mobile.ui.nextWhaleUiHostMessage
-import ai.deepseek.harness.mobile.ui.stripWhaleUiStateTags
+import ai.deepseek.harness.mobile.ui.PatchOutcome
+import ai.deepseek.harness.mobile.ui.WhaleUiStatePatchResult
+import ai.deepseek.harness.mobile.ui.cardPromptPayload
+import ai.deepseek.harness.mobile.ui.sendWhaleUiAction
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -176,62 +180,53 @@ class NativeWhaleUiContextSyncTest {
     }
 
     @Test
-    fun stripWhaleUiStateTagsCleansUserMessagesInUnitAndHistoryFold() {
-        assertEquals("普通消息\n第二行", stripWhaleUiStateTags("普通消息\n第二行"))
-        assertEquals(
-            "帮我把预算改为 6000",
-            stripWhaleUiStateTags(
-                "<whale-ui-state surface=\"sess-1:tool:ui-1\" title=\"预算\">\n{\"\$budget\":5000}\n</whale-ui-state>\n\n帮我把预算改为 6000",
-            ),
-        )
-        assertEquals(
-            "前文\n\n后文",
-            stripWhaleUiStateTags("前文\n<whale-ui-state surface=\"s1\">{\"\$a\":1}</whale-ui-state>\n后文"),
-        )
-        assertEquals(
-            "",
-            stripWhaleUiStateTags("  <whale-ui-state surface=\"s1\">{\"\$only\":true}</whale-ui-state>  "),
-        )
-        assertEquals(
-            "第一段\n\n第二段",
-            stripWhaleUiStateTags(
-                "第一段\n<whale-ui-state surface=\"s1\">{\"\$a\":1}</whale-ui-state>\n<whale-ui-state surface=\"s2\">{\"\$b\":2}</whale-ui-state>\n第二段",
-            ),
-        )
+    fun userCodeAndWhitespaceSurviveSeparateContextBlocks() {
+        val tag = "<whale-ui-state surface=\"s1:tool:id\" title=\"Budget\">\n{\"\$qty\":1}\n</whale-ui-state>"
+        val original = "示例\r\n\r\n```xml\r\n$tag\r\n```\r\n"
+        val content = listOf(original, "\n\n$tag", "\n\n" + tag.replace("surface=", "origin=\"whale-ui\" surface="))
+            .map { obj("type" to "text", "text" to it) }
+        val rows = foldNativeHistory(listOf(
+            obj("type" to "user/message", "data" to obj("content" to content)),
+            obj("item" to obj("type" to "user_message", "text" to "joined", "content" to content)),
+            obj("item" to obj("type" to "user_message", "text" to tag)),
+        ))
+        assertEquals(listOf(original, original, tag), rows.map { it.text })
+    }
 
-        val rows = foldNativeHistory(
-            listOf(
-                obj(
-                    "event" to obj(
-                        "type" to "user/message",
-                        "seq" to 1,
-                        "data" to obj(
-                            "id" to "u1",
-                            "source" to obj("kind" to "user"),
-                            "content" to JsonArray(
-                                listOf(
-                                    obj(
-                                        "type" to "text",
-                                        "text" to "<whale-ui-state surface=\"s1\">{\"\$k\":1}</whale-ui-state>\n\n用户真实问题",
-                                    ),
-                                ),
-                            ),
-                        ),
-                    ),
-                ),
-                obj(
-                    "seqStart" to 2,
-                    "item" to obj(
-                        "type" to "user_message",
-                        "messageId" to "u2",
-                        "text" to "桌面同步消息\n\n<whale-ui-state surface=\"s2\">{\"\$k\":2}</whale-ui-state>",
-                    ),
-                ),
-            ),
+    @Test
+    fun cardUsesOnlyExplicitTextAndWaitsForAcknowledgement() = runTest {
+        val args = cardPromptPayload("s1", "/calculate", false, "steer")
+        assertEquals(listOf(obj("type" to "text", "text" to "/calculate")), args["content"].arrayValue())
+        assertEquals("queue", args.string("mode"))
+        assertFalse(args.containsKey("editMessageSeq"))
+        assertFalse(sendWhaleUiAction("text", null).first)
+        assertFalse(sendWhaleUiAction("text") { error("busy") }.first)
+        assertTrue(sendWhaleUiAction("text") { assertEquals("text", it) }.first)
+    }
+
+    @Test
+    fun failedInterruptedOrUnconfirmedPatchesCannotBeApplied() {
+        val patch = obj("version" to 1, "mode" to "state-patch", "targetId" to "latest", "statePatch" to obj("\$qty" to 4))
+        val call = obj("type" to "tool/call", "data" to obj("callId" to "p", "name" to "render_ui", "arguments" to patch))
+        fun result(error: Boolean, meta: JsonObject) = obj("type" to "tool/result", "data" to obj(
+            "message" to obj("source" to obj("callId" to "p"), "content" to listOf(obj("type" to "tool-result", "isError" to error))),
+            "meta" to meta,
+        ))
+        val success = obj("whaleUi" to patch)
+        val events = listOf(
+            listOf(call) to PatchOutcome.Pending,
+            listOf(call, result(true, success)) to PatchOutcome.Failed,
+            listOf(call, result(false, obj())) to PatchOutcome.Invalid,
+            listOf(call, obj("type" to "turn/end"), result(false, success)) to PatchOutcome.Interrupted,
+            listOf(obj("item" to obj("type" to "tool_call", "name" to "render_ui", "callId" to "p", "arguments" to patch,
+                "status" to "failed", "meta" to success))) to PatchOutcome.Failed,
         )
-        assertEquals(2, rows.size)
-        assertEquals("用户真实问题", rows[0].text)
-        assertEquals("桌面同步消息", rows[1].text)
+        for ((entries, expected) in events) {
+            val value = foldNativeHistory(entries).first().whaleUi!!.statePatch!!
+            assertEquals(expected, value.outcome)
+            assertTrue(value.statePatch.isEmpty())
+            assertFalse(formatWhaleUiStatePatchSummary(value, null, "zh").contains("已原地更新"))
+        }
     }
 
     @Test
@@ -256,7 +251,7 @@ class NativeWhaleUiContextSyncTest {
                     "data" to obj(
                         "message" to obj(
                             "source" to obj("callId" to "patch-1", "name" to "render_ui"),
-                            "content" to JsonArray(listOf(obj("type" to "text", "text" to "ok"))),
+                            "content" to JsonArray(listOf(obj("type" to "tool-result", "content" to listOf(obj("type" to "text", "text" to "ok"))))),
                         ),
                         "meta" to obj(
                             "whaleUi" to obj(
@@ -280,14 +275,17 @@ class NativeWhaleUiContextSyncTest {
         assertEquals("patch-1", patch.callId)
         assertEquals("latest", patch.targetId)
         assertFalse(patch.streaming)
+        assertEquals(PatchOutcome.Confirmed, patch.outcome)
+        assertFalse(formatWhaleUiStatePatchSummary(patch, null, "zh").contains("已原地更新"))
+        val result = WhaleUiStatePatchResult(true, false, "latest", patch.statePatch.keys.toList())
         assertEquals(setOf("\$budget", "\$region"), patch.statePatch.keys)
         assertEquals(
             "已原地更新 Whale UI 状态（\$budget, \$region）",
-            formatWhaleUiStatePatchSummary(patch, null, locale = "zh"),
+            formatWhaleUiStatePatchSummary(patch, result, locale = "zh"),
         )
         assertEquals(
             "Updated Whale UI state in place (\$budget, \$region)",
-            formatWhaleUiStatePatchSummary(patch, null, locale = "en"),
+            formatWhaleUiStatePatchSummary(patch, result, locale = "en"),
         )
     }
 

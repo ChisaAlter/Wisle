@@ -2,7 +2,7 @@
 
 Maintenance authority: [WhaleIsle sole project policy](../../../docs/maintenance/README.md). This file locates module contracts and mechanics; it cannot add independent maintenance gates, approvals or execution order.
 
-This file describes document placement and writing mechanics under host maintenance policy. Use [dsh-doc](../.agents/skills/dsh-doc/SKILL.md) for placement guidance, and [dsh-prose-standard](../.agents/skills/dsh-prose-standard/SKILL.md) for editorial guidance; the [doc-tiers Agent Note](../.agents/notes/implemented/process/2026-07-04-doc-tiers-and-budgets.md) owns rationale.
+This file describes document placement and writing mechanics under host maintenance policy. Use [dsh-doc](../.agents/skills/dsh-doc-writing/SKILL.md) for placement guidance, and [dsh-prose-standard](../.agents/skills/dsh-prose-standard/SKILL.md) for editorial guidance; the [doc-tiers Agent Note](../.agents/notes/archived/process/2026-07-04-doc-tiers-and-budgets.md) owns rationale.
 
 ## Document structure
 
@@ -51,7 +51,7 @@ Placement: bugs → postmortems; rationale → Agent Notes; procedures → cookb
 
 ## The slop checklist
 
-Hunt these in any doc; [dsh-doc](../.agents/skills/dsh-doc/SKILL.md) runs this list as an audit:
+Hunt these in any doc; [dsh-doc](../.agents/skills/dsh-doc-writing/SKILL.md) runs this list as an audit:
 
 - Duplicated rules: search a distinctive phrase; keep one home and link the rest.
 - History outside its permitted tier: state current facts and link the historical owner.

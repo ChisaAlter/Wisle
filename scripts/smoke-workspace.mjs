@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import net from 'node:net'
 import os from 'node:os'
@@ -115,6 +115,11 @@ export function createSmokeDirs(prefix, options = {}) {
   }
 }
 
+/** Only read-only smoke runners may opt in to an existing workspace. @param {string} prefix */
+export function createWritableSmokeDirs(prefix) {
+  return createSmokeDirs(prefix, { existingWorkspace: null })
+}
+
 /**
  * The supplied workspace must stay outside the throwaway smoke root, otherwise
  * the runner's `rmSync(smokeRoot, { recursive: true })` cleanup could delete a
@@ -156,6 +161,7 @@ export function writeSmokeConfig(userData, workspace, port) {
 }
 
 export function initGitWorkspace(workspace, options = {}) {
+  if (readdirSync(workspace).length) throw new Error('Expected an empty smoke fixture directory.')
   writeFileSync(path.join(workspace, 'README.md'), 'smoke\n')
   const git = (args) => {
     const result = spawnSync('git', args, {

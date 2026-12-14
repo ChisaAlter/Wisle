@@ -17,6 +17,8 @@ import android.webkit.WebViewClient
 import android.widget.HorizontalScrollView
 import androidx.compose.runtime.staticCompositionLocalOf
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -36,6 +38,7 @@ import kotlin.math.abs
 internal data class WhaleUiHostBinding(
     val scopeKey: String = "",
     val onNotify: (String) -> Unit = {},
+    val sendCardPrompt: (suspend (String, String) -> Unit)? = null,
 )
 
 internal val LocalWhaleUiHostBinding = staticCompositionLocalOf { WhaleUiHostBinding() }
@@ -45,7 +48,7 @@ internal class WhaleUiBridgeCallbacks(
     val onHeight: (Int) -> Unit = {},
     val onTitle: (String) -> Unit = {},
     val onState: (JsonObject?) -> Unit = {},
-    val onAssistantAction: (String) -> Unit = {},
+    val onAssistantAction: (suspend (String) -> Unit)? = null,
     val onClipboardAction: (String) -> Unit = {},
     val onNotify: (String) -> Unit = {},
     val onMissingAssets: (String) -> Unit = {},
@@ -336,12 +339,7 @@ internal fun createSandboxedWhaleUiWebView(
                                     formState = sourceObj["formState"],
                                     context = sourceObj["context"],
                                 )
-                                if (prompt.isNotBlank()) {
-                                    activeCallbacks.onAssistantAction(prompt)
-                                    true to null
-                                } else {
-                                    false to "Message content is empty."
-                                }
+                                sendWhaleUiAction(prompt, activeCallbacks.onAssistantAction)
                             }
                             "clipboard" -> {
                                 val text = sourceObj.string("text")
@@ -367,7 +365,7 @@ internal fun createSandboxedWhaleUiWebView(
                             }
                             else -> false to "Unsupported action: $actionKind"
                         }
-                        if (requestId.isNotBlank()) {
+                        if (requestId.isNotBlank() && !controller.destroyed.get()) {
                             val resultObj = if (actionOk) {
                                 obj("ok" to true)
                             } else {
@@ -491,6 +489,25 @@ private fun blockedResponse(): WebResourceResponse =
         ByteArrayInputStream(ByteArray(0)),
     )
 
+internal fun cardPromptPayload(id: String, text: String, running: Boolean, mode: String): JsonObject = obj(
+    "sessionId" to id,
+    "requestId" to java.util.UUID.randomUUID().toString(),
+    "mode" to if (running && mode == "steer") "steer" else "queue",
+    "content" to listOf(obj("type" to "text", "text" to text)),
+)
+
+internal suspend fun sendWhaleUiAction(prompt: String, send: (suspend (String) -> Unit)?): Pair<Boolean, String?> {
+    if (prompt.isBlank()) return false to "消息内容为空"
+    if (send == null) return false to "卡片所属的会话已关闭"
+    return try {
+        send(prompt)
+        true to null
+    } catch (error: Exception) {
+        if (error is CancellationException && error !is TimeoutCancellationException) throw error
+        false to (error.message ?: "发送失败")
+    }
+}
+
 private val STATE_PATCH_KEY_REGEX = Regex("""^\$[\p{L}_][\p{L}\p{Nd}_]*$""")
 private const val MAX_STATE_PATCH_KEYS = 64
 private const val MAX_TARGET_ID_LENGTH = 256
@@ -498,7 +515,7 @@ private val WHALE_CARD_KEY_PREFIXES = setOf("tool", "fence", "gen", "md")
 
 internal fun isValidWhaleUiStatePatch(patch: JsonObject): Boolean {
     if (patch.isEmpty() || patch.size > MAX_STATE_PATCH_KEYS) return false
-    return patch.keys.all { STATE_PATCH_KEY_REGEX.matches(it) }
+    return patch.keys.all { STATE_PATCH_KEY_REGEX.matches(it) } && patch.toString().toByteArray().size <= 32_768
 }
 
 internal fun mergeWhaleUiStatePatch(current: JsonObject, patch: JsonObject): JsonObject {

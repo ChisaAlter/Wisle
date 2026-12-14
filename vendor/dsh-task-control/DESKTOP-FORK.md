@@ -1,14 +1,6 @@
-# DESKTOP-FORK.md — vendor/dsh-task-control 桌面自有插件
+# Task control in Wisle
 
-`dsh-task-control` is desktop-owned (not vendored from an upstream repo): it
-implements the Host side of the quit/update task-protection flow —
-admission lock, work inspection, and the loopback control route — for
-[docs/features/task-protection.md](../../docs/features/task-protection.md).
-
-It is mounted on EVERY `dsh web` start (full and `--skip-user-plugins`) via
-the desktop overlay `desktop-plugins/dsh-task-control/desktop-task-control.patch.yml`;
-the profile `cordis.patch.yml` is never written. Missing or damaged files fail
-the start as desktop runtime damage — skip mode cannot repair them.
+[task-control-overlay.js](../../src/main/task-control-overlay.js) mounts the [task control plugin](README.md) on every `dsh web` start, including `--skip-user-plugins`. It uses a desktop-owned `desktop-task-control.patch.yml` overlay and leaves the profile’s `cordis.patch.yml` untouched. Missing or damaged plugin files prevent startup even when user plugins are skipped.
 
 Upstream seams consumed (do not casually re-shape):
 

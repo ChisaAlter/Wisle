@@ -28,6 +28,8 @@ export const SIDEBAR_MAX = 420
 export const SIDEBAR_DEFAULT = 248
 /** Closed-sidebar rail: a 24px icon column between 16px horizontal paddings. */
 export const SIDEBAR_COLLAPSED = 56
+/** Persistent far-left icon navigation rail width in desktop persistent-rail mode. */
+export const SIDEBAR_RAIL = 52
 /** Frame width below which the sidebar overlays the main content without a rail. */
 export const SIDEBAR_DRAWER_BREAKPOINT = 768
 /** Viewport width below which the sidebar auto-collapses to the rail in

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Gate: relative markdown links resolve — file existence plus `#fragment`
+// Gate: relative Markdown and HTML links resolve — file existence plus `#fragment`
 // anchors against GitHub-style heading slugs. Scope: docs/**, root *.md,
-// .github/*.md, .cursor/rules/*.mdc, .devin/**, and tools/mobile-web-qa/**.
+// .github/*.md, .cursor/rules/*.mdc, .devin/**, vendor/README.md and tools/mobile-web-qa/**.
 // For read-only vendored trees, links targeting active host paths must resolve
 // while frozen upstream links to host docs retired by ablation pruning are skipped.
 import { join, dirname, relative, resolve, sep, isAbsolute } from 'node:path'
@@ -39,6 +39,22 @@ function stripFencesAndComments(text) {
     .replace(/```[\s\S]*?```/g, '')
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/`[^`\n]*`/g, ' ')
+}
+
+/** @param {string} text */
+function* linkTargets(text) {
+  for (const [, url] of text.matchAll(LINK)) yield url.replace(/<|>/g, '')
+  // The READMEs use HTML for navigation, screenshot grids and light/dark pictures.
+  for (const [tag] of text.matchAll(/<(?:a|img|source)\b[^>]*>/gi)) {
+    for (const [, attr, , value] of tag.matchAll(/\s(href|src|srcset)\s*=\s*(["'])(.*?)\2/gis)) {
+      if (attr.toLowerCase() === 'srcset') {
+        // Take only the URL of each candidate, not its width or density descriptor.
+        for (const [, url] of value.matchAll(/(?:^|,)\s*(\S+?)(?=\s|,\s|$)/g)) yield url
+      } else {
+        yield value.trim()
+      }
+    }
+  }
 }
 
 /**
@@ -180,8 +196,7 @@ function checkFileLinks(root, filePath, vendorHostOnly, violations) {
   const rawDoc = read(filePath)
   const text = stripFencesAndComments(rawDoc)
   const selfAnchors = anchorsOf(rawDoc)
-  for (const m of text.matchAll(LINK)) {
-    const raw = m[1].replace(/<|>/g, '')
+  for (const raw of linkTargets(text)) {
     if (/^[a-z]+:/i.test(raw) || raw.startsWith('//')) continue
     const { target, frag } = splitMarkdownLink(raw)
     if (target === '') {

@@ -342,6 +342,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:git-pull-request', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:git-init', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:git-diff', kind: 'invoke', errorMode: 'nullable', roles: HARNESS_ONLY, validate: stringObjectPair },
+  { channel: 'shell:git-commit-preview', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:git-check-large-files', kind: 'invoke', errorMode: 'nullable', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:git-commit', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
     validate: /** @type {(args: unknown[]) => unknown[]} */ (args) => [
@@ -376,7 +377,9 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:list-dir', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringPair },
   { channel: 'shell:read-file', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringPair },
   { channel: 'shell:read-file-media', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringPair },
-  { channel: 'shell:write-file', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringTriple },
+  { channel: 'shell:write-file', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
+    validate: /** @type {(args: unknown[]) => unknown[]} */ (args) => args[3] === undefined
+      ? stringTriple(args) : [...stringTriple(args), asString(args[3]) ?? null] },
   { channel: 'shell:create-file', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringTriple },
   { channel: 'shell:create-dir', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringPair },
   { channel: 'shell:rename-path', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringTriple },

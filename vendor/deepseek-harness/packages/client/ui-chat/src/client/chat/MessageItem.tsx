@@ -16,20 +16,17 @@ import css from './MessageItem.module.css'
 
 const EMPTY_TEXT_FACTS: Readonly<Partial<UserTextFacts>> = {}
 
-const WHALE_UI_STATE_TAG_RE = /\n*[ \t]*<whale-ui-state\b[^>]*>[\s\S]*?<\/whale-ui-state>[ \t]*\n*/gu
+// Context is an additional DSH text block. Never strip XML from a joined
+// message: pasted examples and code fences belong to the user.
+const STATE_CONTEXT = /^\n\n<whale-ui-state (?:origin="whale-ui" )?surface="[^"<>]+" title="[^"<>]*">\n(\{[^\n]*\})\n<\/whale-ui-state>$/u
 
-/** Strip silent `<whale-ui-state>` context tags and surrounding blank lines from user-facing text. */
-export function stripWhaleUiStateTags(text: string): string {
-  if (!text.includes('<whale-ui-state')) return text
-  return text
-    .replace(/\r\n/gu, '\n')
-    .replace(WHALE_UI_STATE_TAG_RE, (match, offset: number, source: string) => {
-      const before = offset > 0 ? source.slice(0, offset) : ''
-      const after = source.slice(offset + match.length)
-      if (before.trim() === '' || after.trim() === '') return ''
-      return '\n\n'
-    })
-    .replace(/^\n+|\n+$/gu, '')
+function isWhaleUiContextBlock(text: string): boolean {
+  const match = STATE_CONTEXT.exec(text)
+  if (match?.[1] === undefined) return false
+  try {
+    const values: unknown = JSON.parse(match[1])
+    return typeof values === 'object' && values !== null && !Array.isArray(values)
+  } catch { return false }
 }
 
 type UserImage = Extract<UserMessageNode['content'][number], { type: 'image' }>
@@ -42,9 +39,11 @@ function contentParts(content: readonly unknown[]): {
   const texts: string[] = []
   const attachments: UserContentAttachment[] = []
   const rest: unknown[] = []
-  for (const block of content) {
+  for (const [index, block] of content.entries()) {
     const b = block as { type?: string; text?: string; attachment?: unknown }
-    if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text)
+    if (b.type === 'text' && typeof b.text === 'string') {
+      if (index === 0 || !isWhaleUiContextBlock(b.text)) texts.push(b.text)
+    }
     else if (b.type === 'image' && b.attachment !== undefined) {
       attachments.push({ type: 'image', image: { attachment: (b as UserImage).attachment } })
     }
@@ -53,7 +52,7 @@ function contentParts(content: readonly unknown[]): {
     }
     else rest.push(block)
   }
-  return { text: stripWhaleUiStateTags(texts.join('')), attachments, rest }
+  return { text: texts.join(''), attachments, rest }
 }
 
 function retrySeconds(milliseconds: number): number {

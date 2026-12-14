@@ -1,6 +1,22 @@
-# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
-# side as of the last confirmed-consistent state. Both languages carry equal authority;
-# after editing either side, bring the other along and re-record with:
+# Bilingual-pair consistency record for 2026-08-19-sidebar-tabs-dshbot-origin.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-08-19-sidebar-tabs-dshbot-origin.md
-2026-08-19-sidebar-tabs-dshbot-origin.md: 020d782b1df88087baa0fbcb395039b31de767c2
-2026-08-19-sidebar-tabs-dshbot-origin.zh.md: 2aa92a923d063088a952d2c027b47cafff68af7c
+/agent-note-sidebar-region-tabs-dshbot-session-origin-and-session-only-model-selection:
+  en: bf622d9d5f2e911b
+  zh: 617411550825c544
+/agent-note-sidebar-region-tabs-dshbot-session-origin-and-session-only-model-selection/problem:
+  en: 2b287597c7becc8a
+  zh: 5496c60cfb1c604f
+/agent-note-sidebar-region-tabs-dshbot-session-origin-and-session-only-model-selection/decision:
+  en: 75bb6bb25afc2e66
+  zh: 3f09e1e0f333a173
+/agent-note-sidebar-region-tabs-dshbot-session-origin-and-session-only-model-selection/alternatives-considered:
+  en: 6defc35491c06ed3
+  zh: 342ba7c3623bc209
+/agent-note-sidebar-region-tabs-dshbot-session-origin-and-session-only-model-selection/consequences:
+  en: ee5dbd417d346281
+  zh: 3e9f3305244f04f9
+/agent-note-sidebar-region-tabs-dshbot-session-origin-and-session-only-model-selection/testing:
+  en: b6a67d30e84458ed
+  zh: 65de15ffc4267608

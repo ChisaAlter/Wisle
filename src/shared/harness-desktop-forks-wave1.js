@@ -78,7 +78,7 @@ const WAVE1_FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-chat/src/client/chat/WhaleUiFrame.tsx', includes: ["post('context', { theme, locale, panel: props.panel, capabilities })", "post('state-patch', { patch })", 'detectCapabilities'] },
   { file: 'packages/client/ui-chat/src/client/chat/WhaleUiPanelToolView.tsx', includes: ["payload.mode !== 'state-patch'", 'whaleUiSurfaceRegistry.applyStatePatchCall', 'data-whale-ui-state-patch'] },
   { file: 'packages/client/ui-chat/src/client/chat/register-node-renderers.ts', includes: ["ctx.inject(['conversation']", 'formatActiveWhaleUiState(binding.sessionId)'] },
-  { file: 'packages/client/ui-chat/src/client/chat/MessageItem.tsx', includes: ['export function stripWhaleUiStateTags', "stripWhaleUiStateTags(texts.join(''))"] },
+  { file: 'packages/client/ui-chat/src/client/chat/MessageItem.tsx', includes: ['isWhaleUiContextBlock(b.text)', "text: texts.join('')"] },
 ];
 
 module.exports = { WAVE1_FORK_FILE_MARKERS };

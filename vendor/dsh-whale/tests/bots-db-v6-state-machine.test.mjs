@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 import { createGitWorktreeManager } from 'dsh-shared/git-worktree';
 import {
   BOTS_SCHEMA_VERSION,
@@ -26,6 +27,7 @@ import { buildRpcDispatchTable } from '../lib/bots/rpc-router.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DB_MODULE_URL = pathToFileURL(path.resolve(HERE, '../lib/bots/db.js')).href;
+const execFileAsync = promisify(execFile);
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `wisle-v6-${prefix}-`));
@@ -73,6 +75,39 @@ function initGitRepo(repoDir) {
   return { git, baseOid: git(['rev-parse', 'HEAD']) };
 }
 
+test('WAL activation waits for a competing initializer before migrating the database', (t) => {
+  const tmp = makeTempDir('wal');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const dbPath = path.join(tmp, 'bots.db');
+  seedV5Database(dbPath);
+  const blocker = new DatabaseSync(dbPath);
+  try {
+    blocker.exec('BEGIN IMMEDIATE');
+    // Release the real SQLite lock only once the other connection encounters it.
+    const exec = DatabaseSync.prototype.exec;
+    let contention;
+    t.mock.method(DatabaseSync.prototype, 'exec', function (sql) {
+      try {
+        return exec.call(this, sql);
+      } catch (error) {
+        if (sql === 'PRAGMA journal_mode = WAL' && !contention) {
+          contention = error;
+          assert.equal(blocker.prepare('PRAGMA user_version').get().user_version, 5);
+          exec.call(blocker, 'ROLLBACK');
+        }
+        throw error;
+      }
+    });
+    const handle = openBotsDatabase(dbPath);
+    try {
+      assert.equal(contention?.errcode, 5);
+      assert.equal(handle.db.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
+      assert.equal(handle.db.prepare('PRAGMA busy_timeout').get().timeout, 5000);
+      assert.equal(handle.schemaVersion, BOTS_SCHEMA_VERSION);
+    } finally { handle.close(); }
+  } finally { blocker.close(); }
+});
+
 test('Dual-boot concurrent v5->v6 migration serializes in-lock without DDL collision and migrates legacy rows', async (t) => {
   assert.equal(BOTS_SCHEMA_VERSION, 7);
   const tmp = makeTempDir('dual-boot');
@@ -96,22 +131,19 @@ test('Dual-boot concurrent v5->v6 migration serializes in-lock without DDL colli
     }));
     h.close();
   `;
-  const runChild = () => new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['--input-type=module', '-e', workerScript], {
-      stdio: ['ignore', 'pipe', 'pipe'],
+  const runChild = async () => {
+    const { stdout } = await execFileAsync(process.execPath, ['--input-type=module', '-e', workerScript], {
       windowsHide: true,
     });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (d) => { out += String(d); });
-    child.stderr.on('data', (d) => { err += String(d); });
-    child.on('exit', (code) => {
-      if (code !== 0) reject(new Error(`child exited ${code}: ${err}`));
-      else resolve(JSON.parse(out.trim()));
-    });
-  });
+    return JSON.parse(stdout);
+  };
 
-  const [r1, r2] = await Promise.all([runChild(), runChild()]);
+  // Even on failure both processes must release bots.db before Windows can remove it.
+  const results = await Promise.allSettled([runChild(), runChild()]);
+  const [r1, r2] = results.map(result => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  });
   assert.equal(r1.schemaVersion, 7);
   assert.equal(r2.schemaVersion, 7);
   assert.ok(r1.localNodeId && r1.localNodeId === r2.localNodeId);

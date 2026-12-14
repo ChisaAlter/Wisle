@@ -44,12 +44,13 @@ kind: "package-library"
 
 | 导出 | 是什么 |
 |---|---|
-| `Button` | 可点击操作；`variant` 选择 `primary`、`ghost`、`outline` 或 `toolbar`。描边操作使用内侧细线。ref 指向原生按钮，供焦点控制与浮层锚定使用。`loading` 阻止重复输入并显示 `StateDot`；`feedback` 覆盖本地化文案，原始文案保留控件尺寸。忙态文案放不下时，文字按钮显示省略号与加载环，并保留完整的可访问名称和悬停说明；较长结果由所属界面的 Toast 展示。 |
+| `Button` | 可点击操作；`variant` 选择 `primary`、`ghost`、`outline` 或 `toolbar`。描边操作使用内侧细线。ref 指向原生按钮，供焦点控制与浮层锚定使用。`loading` 阻止重复输入并显示 `StateDot`；`feedback` 覆盖本地化文案，原始文案保留控件尺寸。忙态或结果文案超出宽度时，文字在固定的加载图标旁滚动，保留完整的无障碍名称与悬停标题。文字能放下或启用减少动态效果时不滚动。带图标的文字按钮同样处理；纯图标按钮保留指示器，除非调用方提供 `feedback`。较长结果由所属界面的 Toast 展示。 |
 | `Switch` | 36×20 的双态开关。关闭态滑块读取 `--dsw-alias-switch-thumb`，在两种主题下均保持亮色；开启态滑块与品牌色轨道形成对比。禁用控件使用半透明样式。`label` 必填，控件不可能在没有名称的情况下发布。可选的 `autoFocus` 与 `describedBy` 直接传给原生按钮。 |
 | `SegmentedControl` | 两段或更多等宽分段加一个滑动指示块的 tablist，用于在几种模式间切换一张卡片或面板；选中项由调用方持有，`label` 为列表命名。`id` 派生每个 tab 的 id（`<id>-<value>`）及其控制的面板 id（`<id>-<value>-panel`），面板由调用方渲染并用 `aria-labelledby` 指回 tab；分段可 `disabled` 并带 `title`，控件级 `disabled` 在当前面板有进行中的操作时锁住全部分段。 |
 | `Checkbox` | 带标签的原生复选框，支持受控状态、键盘交互和禁用样式；调用方提供本地化的 `label` 文本，可用 `aria-label` 区分重复选项。 |
 | `Input` | 单行文本输入，用于搜索框与行内表单。ref 指向原生输入框，供焦点控制使用，并在卸载时清空。 |
 | `InlineEditor` | 自动聚焦的多行行内编辑器，用于排队消息、goal 等短草稿。它随文本和宽度增高，最多六行，之后滚动；Enter 保存，Shift+Enter 换行，输入法组合中的 Enter 不生效，Escape 取消。调用方提供本地化 `label`，并在 elevated 表面上重绑滚动条。 |
+| `TaskDock` | 输入框上方的共享悬浮任务栏。默认折叠，点击标题可平滑展开内容。可选的 `open` 让任务栏在退场期间保留，调用方需保留上次显示的数据。任务栏和展开动画共用动效令牌；启用减少动态效果时直接切换。普通待办与 Project 进度共用材质、宽度和展开行为。 |
 | `ZoomControls`, `DOCUMENT_ZOOM` | 悬浮文档缩放控件，接收本地化标签、固定预设，以及可见性和交互状态回调。省略 `fit` 时不显示适配项。工具栏带 `data-document-zoom-controls`，可见时另带 `data-document-zoom-visible`。owner 的 `className` 覆盖 `bottom` 与 `max-width`，不受样式表加载顺序影响；`inset-inline-start` 和 `transform` 负责居中与进出场位移，`opacity` 负责淡入淡出，三者都由原语保留。渲染器共用导出的缩放范围。 |
 | `Menu`, `MenuItemButton` | 由 `items` 数据行、分隔线与分组标题构成的下拉菜单，支持嵌套子菜单；`children` 在同一列表中加入组件行，每行一个 `MenuItemButton`（`separatorBefore` 开启新分组）。`MenuItemButton.current` 通过 `aria-current` 标识当前页面或视图，不改变选中状态或外观。所有行共享样式、键盘走位与焦点归还；两类行的关闭都是 owner 状态的改变。打开期间 `↑`／`↓`（以及 Home、End）在列表中走位，Tab 选定聚焦行，Shift+Tab 关闭并把焦点还给锚点；Escape 先退出已打开的子菜单，再关闭根菜单。选定一行同样把键盘还给锚点——除非拥有者自己移动了焦点。只拦截位于锚点或列表内的键盘。未设置 `search` 时，`autoFocus` 会在打开时聚焦首个可聚焦的菜单项。 带 `disabledReason` 的禁用 `MenuItemButton` 仍可悬停和聚焦（`aria-disabled`），但不能激活；它在 `Tooltip` 中显示原因，并把原因作为该行的描述。 |
 | `MenuGroup`、`observeStickyMenuGroups` | 为自定义菜单与列表框提供本地化、可访问的分组，共用吸顶标题样式与原生交叉／尺寸观察；调用方负责观察器的生命周期。 |
@@ -201,7 +202,7 @@ Markdown 链接图标保留完整图标框及内部留白。与前文的外间�
 
 ### 语法高亮
 
-共享的 Shiki 高亮器按需构造，模块加载时不再构造：一个不渲染任何代码表面的文档构造次数为 0。`useViewportHighlighting` 在第一个可高亮的 `CodeBlock` 或 `ReadBlock` 挂载时请求初始化，并把工作拆成多个后台任务，每个任务都保持在 50 ms 长任务预算之内。三个 boot grammar 的 Oniguruma→JavaScript pattern 翻译以预编译表形式随包发布（`src/markdown/highlight-pattern-table.generated.ts`，用 `node scripts/generate-highlight-pattern-table.mjs` 重新生成；依赖升级导致表不完整时 `tests/highlight-pattern-table.client.spec.ts` 会失败），每个 pattern 的 V8 编译也在预热阶段付清，而不是落在第一个代码块里。表未覆盖的 grammar（全部懒加载的 read-card grammar）继续走运行时翻译；在预热完成前渲染的代码表面直接走同步路径。高亮就绪前始终显示完整、可复制的等宽原文，失败时绝不显示旧输入的高亮结果。见[设计语言](../../../docs/design-language.md)第 17 条与[语法高亮调度决策](../../../docs/decisions/proposed/architecture/2026-09-21-syntax-highlight-scheduling.md)。
+共享的 Shiki 高亮器按需构造，模块加载时不再构造：一个不渲染任何代码表面的文档构造次数为 0。`useViewportHighlighting` 在第一个可高亮的 `CodeBlock` 或 `ReadBlock` 挂载时请求初始化，并把工作拆成多个后台任务，每个任务都保持在 50 ms 长任务预算之内。三个 boot grammar 的 Oniguruma→JavaScript pattern 翻译以预编译表形式随包发布（`src/markdown/highlight-pattern-table.generated.ts`，用 `node scripts/generate-highlight-pattern-table.mjs` 重新生成；依赖升级导致表不完整时 `tests/highlight-pattern-table.client.spec.ts` 会失败），每个 pattern 的 V8 编译也在预热阶段付清，而不是落在第一个代码块里。表未覆盖的 grammar（全部懒加载的 read-card grammar）继续走运行时翻译；在预热完成前渲染的代码表面直接走同步路径。高亮就绪前始终显示完整、可复制的等宽原文，失败时绝不显示旧输入的高亮结果。见[视口触发逻辑](src/markdown/useViewportHighlighting.ts)与[高亮任务调度](src/markdown/highlight-jobs.ts)。
 
 ### 几何与溢出
 

@@ -60,21 +60,19 @@ internal suspend fun resolveHistoryImagesWithRef(
     }) }
 }
 
-private val WHALE_UI_STATE_TAG_REGEX = Regex(
-    """\n*[ \t]*<whale-ui-state\b[^>]*>[\s\S]*?</whale-ui-state>(?:[ \t\n]*<whale-ui-state\b[^>]*>[\s\S]*?</whale-ui-state>)*[ \t]*\n*""",
+// Only standalone context blocks appended by the desktop are silent. Never
+// search inside a user's text: an XML example is ordinary message content.
+private val whaleContextBlock = Regex(
+    """\n\n<whale-ui-state (?:origin="whale-ui" )?surface="[^"<>]+" title="[^"<>]*">\n(\{[^\n]*\})\n</whale-ui-state>""",
 )
 
-/** Strip silent `<whale-ui-state>` context tags and surrounding blank lines from user-facing text. */
-internal fun stripWhaleUiStateTags(text: String): String {
-    if (!text.contains("<whale-ui-state")) return text
-    val normalized = text.replace("\r\n", "\n")
-    val stripped = WHALE_UI_STATE_TAG_REGEX.replace(normalized) { match ->
-        val before = normalized.substring(0, match.range.first)
-        val after = normalized.substring(match.range.last + 1)
-        if (before.isBlank() || after.isBlank()) "" else "\n\n"
-    }
-    return stripped.trim('\n')
-}
+internal fun visibleUserText(blocks: List<JsonObject>, separator: String = ""): String =
+    blocks.mapIndexedNotNull { index, block ->
+        if (block.string("type") != "text") return@mapIndexedNotNull null
+        val text = block.string("text")
+        val match = if (index > 0) whaleContextBlock.matchEntire(text) else null
+        if (match == null || parseJsonObjectOrNull(JsonPrimitive(match.groupValues[1])) == null) text else null
+    }.joinToString(separator)
 
 private fun parseJsonObjectOrNull(element: JsonElement?): JsonObject? = when (element) {
     is JsonObject -> element
@@ -91,36 +89,32 @@ private fun parseJsonObjectOrNull(element: JsonElement?): JsonObject? = when (el
 private fun extractWhaleUiStatePatchPayload(
     callId: String,
     source: JsonObject,
-    streaming: Boolean,
+    outcome: PatchOutcome,
 ): NativeWhaleUiPayload? {
-    val isStatePatchMode = source.string("mode") == "state-patch"
-    val hasPatchArgs = source.containsKey("targetId") || source.containsKey("statePatch")
-    if (!isStatePatchMode && !hasPatchArgs) return null
+    val isPatch = source.string("mode") == "state-patch"
+    if (!isPatch && !source.containsKey("targetId") && !source.containsKey("statePatch")) return null
     val targetId = source.string("targetId").trim()
-    val patchObj = parseJsonObjectOrNull(source["statePatch"])
-    if (!streaming && (targetId.isBlank() || patchObj == null || !isValidWhaleUiStatePatch(patchObj))) {
-        return null
-    }
-    val effectiveCallId = callId.ifBlank { source.string("callId") }
+    val patch = source["statePatch"] as? JsonObject
+    val valid = isPatch && source["version"].number() == 1L && callId.isNotBlank() &&
+        (!source.containsKey("callId") || source.string("callId") == callId) &&
+        targetId.length in 1..256 && patch != null && isValidWhaleUiStatePatch(patch)
+    val status = if (outcome == PatchOutcome.Confirmed && !valid) PatchOutcome.Invalid else outcome
     return NativeWhaleUiPayload(
-        instanceKey = "state-patch:$effectiveCallId",
-        language = "whale-ui",
-        program = "",
-        title = "",
-        streaming = streaming,
-        statePatch = NativeWhaleUiStatePatch(
-            callId = effectiveCallId,
-            targetId = targetId,
-            statePatch = patchObj ?: obj(),
-            streaming = streaming,
-        ),
+        instanceKey = "state-patch:$callId", program = "", title = "", streaming = status == PatchOutcome.Pending,
+        statePatch = NativeWhaleUiStatePatch(callId, targetId,
+            if (status == PatchOutcome.Confirmed) requireNotNull(patch) else obj(), status),
     )
 }
+
+private fun NativeWhaleUiPayload.finish(outcome: PatchOutcome) = copy(
+    streaming = false,
+    statePatch = statePatch?.copy(outcome = if (outcome == PatchOutcome.Confirmed) PatchOutcome.Invalid else outcome),
+)
 
 private fun extractWhaleUiFromCall(callId: String, name: String, arguments: JsonElement?, streaming: Boolean): NativeWhaleUiPayload? {
     if (name != "render_ui") return null
     val argsObj = parseJsonObjectOrNull(arguments) ?: return null
-    extractWhaleUiStatePatchPayload(callId, argsObj, streaming)?.let { return it }
+    extractWhaleUiStatePatchPayload(callId, argsObj, if (streaming) PatchOutcome.Pending else PatchOutcome.Invalid)?.let { return it }
     val program = argsObj.string("program").ifBlank { argsObj.string("spec") }.trim()
     if (program.isBlank()) return null
     val title = argsObj.string("title").ifBlank { extractWhaleUiTitle(program).orEmpty() }
@@ -134,13 +128,16 @@ private fun extractWhaleUiFromCall(callId: String, name: String, arguments: Json
     )
 }
 
-private fun extractWhaleUiFromMeta(callId: String, metaOwner: JsonObject, fallback: NativeWhaleUiPayload? = null): NativeWhaleUiPayload? {
+private fun extractWhaleUiFromMeta(
+    callId: String, metaOwner: JsonObject, fallback: NativeWhaleUiPayload? = null,
+    outcome: PatchOutcome = PatchOutcome.Invalid,
+): NativeWhaleUiPayload? {
     val meta = parseJsonObjectOrNull(metaOwner["meta"])
         ?: parseJsonObjectOrNull(metaOwner["result"].objectValue()["meta"])
         ?: metaOwner
     val whaleUiObj = parseJsonObjectOrNull(meta["whaleUi"]) ?: parseJsonObjectOrNull(metaOwner["whaleUi"])
     if (whaleUiObj != null) {
-        extractWhaleUiStatePatchPayload(callId, whaleUiObj, streaming = false)?.let { return it }
+        extractWhaleUiStatePatchPayload(callId, whaleUiObj, outcome)?.let { return it }
         val program = whaleUiObj.string("program")
             .ifBlank { whaleUiObj.string("code") }
             .ifBlank { whaleUiObj.string("spec") }
@@ -160,12 +157,16 @@ private fun extractWhaleUiFromMeta(callId: String, metaOwner: JsonObject, fallba
             )
         }
     }
-    return fallback?.let {
-        it.copy(
-            streaming = false,
-            statePatch = it.statePatch?.copy(streaming = false),
-        )
-    }
+    return fallback?.finish(outcome)
+}
+
+private fun JsonObject.hasToolError() = this["isError"].flag() || (this["error"] != null && this["error"] != JsonNull)
+
+private fun projectedPatchOutcome(item: JsonObject): PatchOutcome = when {
+    item.string("status") in setOf("canceled", "cancelled", "interrupted") -> PatchOutcome.Interrupted
+    item.string("status") == "failed" || item.hasToolError() || item["result"].objectValue().hasToolError() -> PatchOutcome.Failed
+    item.string("name") == "render_ui" && item.string("status") == "completed" -> PatchOutcome.Confirmed
+    else -> PatchOutcome.Invalid
 }
 
 internal fun buildNativeChatRows(entries: List<JsonObject>): List<NativeRow> = foldNativeHistory(entries)
@@ -198,12 +199,12 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
             val content = item.objects("content")
             when (type) {
                 "user_message" -> {
-                    val rawText = item.string("text").ifBlank { blocksText(content) }
+                    val rawText = if (content.any { it.string("type") == "text" }) visibleUserText(content) else item.string("text")
                     val sourceKind = item["source"].objectValue().string("kind")
                     if (sourceKind == "user-question-reply" || rawText.trimStart().startsWith("{\"kind\":\"answer_to_pending_question\"")) {
                         rows += NativeRow(itemId, "meta", formatUserQuestionReplyDisplay(rawText), false, metaKind = "question_reply")
                     } else {
-                        rows += NativeRow(itemId, "user", stripWhaleUiStateTags(rawText), false, images(content), seq = seq)
+                        rows += NativeRow(itemId, "user", rawText, false, images(content), seq = seq)
                     }
                 }
                 "assistant_message" -> rows += NativeRow(itemId, "assistant",
@@ -211,7 +212,7 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
                 "tool_call" -> {
                     val isRunning = item.string("status") == "running"
                     val callWhaleUi = extractWhaleUiFromCall(itemId, item.string("name"), item["arguments"] ?: item["input"], isRunning)
-                    val whaleUi = if (isRunning) callWhaleUi else extractWhaleUiFromMeta(itemId, item, callWhaleUi)
+                    val whaleUi = if (isRunning) callWhaleUi else extractWhaleUiFromMeta(item.string("callId"), item, callWhaleUi, projectedPatchOutcome(item))
                     rows += NativeRow(itemId, "tool", item.string("name") + " · " + when(item.string("status")) {
                         "running" -> "运行中"; "completed" -> "完成"; "failed" -> "失败"; "canceled" -> "已取消"; else -> item.string("status")
                     }, isRunning, detail = item["detail"]?.toString().orEmpty(), whaleUi = whaleUi)
@@ -288,20 +289,19 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
                 if (sourceKind in setOf("", "user", "agent-message", "user-question-reply")) {
                     flush()
                     val content = data.objects("content")
-                    val textBody = blocksText(content)
+                    val textBody = visibleUserText(content)
                     if (sourceKind == "user-question-reply" || textBody.trimStart().startsWith("{\"kind\":\"answer_to_pending_question\"")) {
                         rows += NativeRow(id, "meta", formatUserQuestionReplyDisplay(textBody), false, metaKind = "question_reply")
                     } else if (sourceKind == "agent-message") {
-                        val cleanBody = stripWhaleUiStateTags(textBody)
                         val sender = source.string("senderName")
                             .ifBlank { source.string("fromName") }
                             .ifBlank { source.string("senderSessionId") }
                             .ifBlank { source.string("from") }
                             .ifBlank { "协作智能体" }
-                        val display = if (cleanBody.isBlank()) "来自 $sender 的消息" else "来自 $sender：$cleanBody"
+                        val display = if (textBody.isBlank()) "来自 $sender 的消息" else "来自 $sender：$textBody"
                         rows += NativeRow(id, "agent", display, false, images(content))
                     } else {
-                        rows += NativeRow(id, "user", stripWhaleUiStateTags(textBody), false, images(content), seq = historySeq(entry))
+                        rows += NativeRow(id, "user", textBody, false, images(content), seq = historySeq(entry))
                     }
                 }
             }
@@ -344,21 +344,26 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
                 val content = rawBlocks.flatMap { if (it.string("type") == "tool-result") it.objects("content") else listOf(it) }
                 val result = blocksText(content).ifBlank { data.string("output") }
                 val index = tools[callId]
-                val blockMetaOwner = rawBlocks.firstOrNull { it.containsKey("meta") || it.containsKey("whaleUi") }
-                if(index != null) {
-                    val prev = rows[index]
-                    val resolvedWhaleUi = extractWhaleUiFromMeta(callId, data, null)
-                        ?: extractWhaleUiFromMeta(callId, message, null)
-                        ?: blockMetaOwner?.let { extractWhaleUiFromMeta(callId, it, null) }
-                        ?: prev.whaleUi?.let { it.copy(streaming = false, statePatch = it.statePatch?.copy(streaming = false)) }
+                val prev = index?.let { rows[it] }
+                if (prev?.whaleUi?.isStatePatch == true && !prev.running) continue
+                val source = message["source"].objectValue()
+                val name = source.string("name").ifBlank { data.string("name") }.ifBlank { prev?.text.orEmpty() }
+                val block = rawBlocks.firstOrNull { it.string("type") == "tool-result" }
+                val outcome = when {
+                    data.hasToolError() || data["result"].objectValue().hasToolError() || rawBlocks.any { it.hasToolError() } -> PatchOutcome.Failed
+                    name != "render_ui" || (prev != null && prev.text != "render_ui") || block == null -> PatchOutcome.Invalid
+                    data.string("callId").let { it.isNotBlank() && it != callId } -> PatchOutcome.Invalid
+                    else -> PatchOutcome.Confirmed
+                }
+                val resolvedWhaleUi = extractWhaleUiFromMeta(callId, data, outcome = outcome)
+                    ?: extractWhaleUiFromMeta(callId, message, outcome = outcome)
+                    ?: block?.let { extractWhaleUiFromMeta(callId, it, outcome = outcome) }
+                    ?: prev?.whaleUi?.finish(outcome)
+                if (prev != null) {
                     val combinedDetail = if (prev.detail.isBlank()) result else if (result.isBlank()) prev.detail else prev.detail + "\n" + result
                     rows[index] = prev.copy(running = false, detail = combinedDetail, images = images(content), whaleUi = resolvedWhaleUi)
-                } else if(callId.isNotBlank()) {
-                    val resolvedWhaleUi = extractWhaleUiFromMeta(callId, data, null)
-                        ?: extractWhaleUiFromMeta(callId, message, null)
-                        ?: blockMetaOwner?.let { extractWhaleUiFromMeta(callId, it, null) }
-                    val toolName = message["source"].objectValue().string("name").ifBlank { data.string("name") }
-                    rows += NativeRow(callId, "tool", toolName, false, images = images(content), detail = result, whaleUi = resolvedWhaleUi)
+                } else if (callId.isNotBlank()) {
+                    rows += NativeRow(callId, "tool", name, false, images = images(content), detail = result, whaleUi = resolvedWhaleUi)
                 }
             }
             "turn/end", "turn/completed" -> {
@@ -368,7 +373,7 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
                     if (prev.running || prev.whaleUi?.streaming == true) {
                         rows[index] = prev.copy(
                             running = false,
-                            whaleUi = prev.whaleUi?.let { it.copy(streaming = false, statePatch = it.statePatch?.copy(streaming = false)) },
+                            whaleUi = prev.whaleUi?.finish(PatchOutcome.Interrupted),
                         )
                     }
                 }
@@ -393,7 +398,7 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
                     if (prev.running || prev.whaleUi?.streaming == true) {
                         rows[index] = prev.copy(
                             running = false,
-                            whaleUi = prev.whaleUi?.let { it.copy(streaming = false, statePatch = it.statePatch?.copy(streaming = false)) },
+                            whaleUi = prev.whaleUi?.finish(PatchOutcome.Interrupted),
                         )
                     }
                 }

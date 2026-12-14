@@ -52,7 +52,7 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
   // --- Task protection (quit/stop/restart/update) -----------------------------
   // The coordinator inspects Host-side work through the dsh-task-control
   // plugin's loopback route and prompts before any destructive side effect.
-  // See docs/features/task-protection.md.
+  // See vendor/dsh-task-control/README.md.
   const taskProtection = createTaskProtection({
     getBaseUrl: () => (typeof dsh.baseUrl === 'string' ? dsh.baseUrl : ''),
     hostRunning: () => isDesktopKernelRunning() && dsh.webReady === true && Boolean(dsh.baseUrl),

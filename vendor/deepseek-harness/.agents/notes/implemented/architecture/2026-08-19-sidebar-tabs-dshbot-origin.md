@@ -4,7 +4,7 @@ Status: implemented
 
 English | [中文](2026-08-19-sidebar-tabs-dshbot-origin.zh.md)
 
-> The sidebar, session-origin, and session-only model decisions remain current. dshbot's product realization is maintained by the standalone [feature card](../../../../../../docs/features/dshbot.md); that card supersedes this note for installation, group protocol, and editor behavior.
+> This note records the sidebar, session origin and per-session model decisions. The dshbot examples describe the retired plugin. For current Wisle teammates, see [dsh-whale](../../../../../dsh-whale/README.md).
 
 ## Problem
 

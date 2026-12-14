@@ -5,7 +5,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  assertDesktopHarnessHome, assertSmokeResult, createSmokeDirs, electronSpawnEnv,
+  assertDesktopHarnessHome, assertSmokeResult, createWritableSmokeDirs, electronSpawnEnv,
   initGitWorkspace, reservePort, writeSmokeConfig,
 } from './smoke-workspace.mjs'
 import { writeSourceQaEvidence } from './source-qa-evidence.mjs'
@@ -82,7 +82,7 @@ function printStepTable(qa) {
   }
 }
 
-const dirs = createSmokeDirs('dsh-source-qa-')
+const dirs = createWritableSmokeDirs('dsh-source-qa-')
 const keepRequested = process.env.DSH_SMOKE_KEEP === '1'
 let keepArtifacts = keepRequested
 let qaError = null

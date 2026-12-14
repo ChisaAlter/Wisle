@@ -27,6 +27,7 @@ File mentions, produced files, and tool-row paths resolve against the Session cw
 - [Turn Process Folding](#turn-process-folding)
 - [Grouped rendering](#grouped-rendering)
 - [Scroll ownership](#scroll-ownership)
+- [Whale UI](#whale-ui)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
 - [Dev Note](#dev-note)
@@ -218,20 +219,20 @@ The Chat view detects selection and context-menu gestures on business nodes mark
 
 Markdown files, links, images, reference chips, and tool-file controls forward explicit right-click targets to [ui-context-menu](../ui-context-menu/README.md). File targets retain their working directory and line; ordinary link clicks retain the configured opening preference.
 
-<a id="model-experience"></a>
 ## Whale UI
 
-When the desktop declares `DSHD_WHALE_UI_ENABLED=1`, its fixed `DSHD_WHALE_UI_HOST` validator supplies the `render_ui` tool and the generated registry guide. Assistant programs use the `whale-ui` fence and render in the single opaque viewer. Tool cards read successful program metadata from the persisted tool result and render through the `tool.call.whale-ui` child slot. They do not infer a Session from current selection.
+With `DSHD_WHALE_UI_ENABLED=1`, the [Chat host](src/index.ts) registers the compact Whale UI guide, the guide tool and the `render_ui` tool supplied by `DSHD_WHALE_UI_HOST`. Assistant programs use the `whale-ui` fence. Tool cards read program metadata from the saved result and render it through `tool.call.whale-ui`, without relying on the currently selected Session.
 
 One Session-scoped store owns assistant panel publications and the input dock. Publications use real log sequence, block index and source offset; hydration, append, source replacement and a clear barrier are deterministic. Browser-local document state remains versioned and opaque to Chat, and legacy storage is retained. State/panel persistence failures stay visible. Actions await the exact Session's prompt queue result and report failures; unrelated bindings are excluded from Form submissions.
 
 Whale UI content renders without a repeated title or status toolbar. A compact source/preview icon remains keyboard-accessible, appears on hover or focus, and stays visible on touch devices. The iframe retains its content title as its accessible name; source switching preserves the same document and edited values.
 
-The desktop build owns the isolated React19 viewer, resource handlers and fixed engine bundles; the Chat shell remains React18. [Whale UI source](../../../../../src/whale-ui/README.md) and the [product behavior](../../../../../docs/features/openui.md) document the owned runtime and resource limits. Ordinary web/headless profiles do not advertise the desktop surface.
+The desktop build owns the [isolated React 19 viewer](../../../../../src/whale-ui/viewer/index.tsx), [document validation](../../../../../src/whale-ui/runtime/validate.ts) and [resource limits](../../../../../src/whale-ui/genui/client/genui-runtime/limits.ts). The Chat shell uses React 18. Ordinary Web and headless profiles do not advertise this desktop feature.
 
+<a id="model-experience"></a>
 ## Model Experience
 
-On the desktop, the generated Whale UI guide describes the actual registry and adds the render_ui schema to the normal logged tool assembly. `render_ui` returns a short completion result and persists the complete validated program as presentation metadata. User message actions use the ordinary logged prompt path. Other profiles add no model-facing content.
+The desktop adds the Whale UI guide and tool schemas to the model context. `render_ui` returns a short result and saves the validated program as presentation metadata. User actions that send a message use the normal logged prompt path. Other profiles add no model-facing content.
 
 #### KV Cache effect
 

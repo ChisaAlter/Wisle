@@ -4,16 +4,13 @@ import { normalizeUiLanguage } from '../conversation/markdown.js?v=20261028-mobi
 import {
   formatWhaleUiStatePatchSummary,
   readPersistedWhaleUiState,
+  reconcileCardPatches,
   routeWhaleUiStatePatchCall,
   savePersistedWhaleUiState,
 } from '../conversation/whale-ui-state.js';
-import { composerOffline, copyText, setToast } from './chrome.js?v=20261117-app-split';
-import { darkQuery, draft, state, store } from './context.js?v=20261117-app-split';
-import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
-import { currentReadOnlyReason } from './selectors.js?v=20261117-app-split';
-
-const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
-const sendPrompt = () => invoke(AppCommands.SESSION_SEND_PROMPT);
+import { copyText, setToast } from './chrome.js?v=20261117-app-split';
+import { darkQuery, state, store } from './context.js?v=20261117-app-split';
+import { AppCommands, invoke } from './events.js?v=20261117-app-split';
 
 const UI_FENCE_TITLE = /Title\(\s*"([^"]+)"/;
 
@@ -72,6 +69,7 @@ const WHALE_THEME_TOKEN_KEYS = [
 const whaleUiInstances = new Map();
 
 const whaleUiStateStore = new Map();
+const patchResults = new Map();
 
 const whaleUiBundleCache = new Map();
 
@@ -82,6 +80,7 @@ export const assistantUiRowCache = new Map();
 export function resetWhaleUiCards() {
   whaleUiInstances.clear();
   whaleUiStateStore.clear();
+  patchResults.clear();
   assistantUiRowCache.clear();
 }
 
@@ -114,14 +113,16 @@ export function applyWhaleUiStatePatchCall({ sessionId = state.sessionId || 'loc
   });
 }
 
-/**
- * Compact single-line status row for `render_ui` `mode === 'state-patch'`.
- * @param {{ targetId?: string, statePatch?: Record<string, any> | null, callId?: string, streaming?: boolean }} opts
+/** @param {string} sessionId @param {any[]} rows */
+export function reconcileWhaleUiResults(sessionId, rows) {
+  if (!sessionId || sessionId !== state.sessionId) return rows;
+  return reconcileCardPatches(sessionId, rows, whaleUiStateStore, patchResults, applyWhaleUiStatePatchCall);
+}
+
+/** Pure projection: rendering a status row must never mutate a live card.
+ * @param {{ targetId?: string, statePatch?: Record<string, any> | null, streaming?: boolean, outcome?: string, result?: ReturnType<typeof applyWhaleUiStatePatchCall> }} opts
  */
-export function whaleUiStatePatchNode({ targetId = '', statePatch = null, callId = '', streaming = false }) {
-  const result = !streaming && statePatch
-    ? applyWhaleUiStatePatchCall({ sessionId: state.sessionId || 'local', callId, targetId, patch: statePatch })
-    : null;
+export function whaleUiStatePatchNode({ targetId = '', statePatch = null, streaming = false, outcome, result }) {
   const node = document.createElement('div');
   node.className = 'meta-row whale-ui-state-patch';
   node.setAttribute('role', 'status');
@@ -131,7 +132,8 @@ export function whaleUiStatePatchNode({ targetId = '', statePatch = null, callId
     targetId,
     statePatch,
     streaming: Boolean(streaming),
-    applied: result ? result.applied : true,
+    applied: result?.applied === true,
+    outcome,
     locale: whaleUiLocale(),
   });
   return node;
@@ -523,24 +525,21 @@ function formatAssistantActionText(data) {
   return parts.join('\n\n');
 }
 
-/** @param {Record<string, any>} data */
-async function handleWhaleUiAssistantAction(data) {
+/** @param {any} entry @param {Record<string, any>} data */
+async function handleWhaleUiAssistantAction(entry, data) {
   const text = formatAssistantActionText(data);
   if (!text) return { ok: false, error: '消息内容为空' };
-  if (!state.sessionId || currentReadOnlyReason() || composerOffline()) {
-    return { ok: false, error: '当前会话不可发送消息' };
-  }
   try {
-    draft.value = text;
-    renderComposer();
-    await sendPrompt();
-    return { ok: true };
+    const result = await invoke(AppCommands.SESSION_SEND_PROMPT, {
+      sessionId: entry.sessionId, epoch: entry.epoch, text,
+    });
+    return result ?? { ok: false, error: '当前会话不可发送消息' };
   } catch (error) {
     return { ok: false, error: error?.message || '发送失败' };
   }
 }
-
-async function handleWhaleUiAction(data) {
+/** @param {{ sessionId: string, epoch: number }} entry @param {Record<string, any>} data */
+async function handleWhaleUiAction(entry, data) {
   const action = data.action;
   if (action === 'clipboard') {
     const ok = await copyText(String(data.text ?? ''), { done: '已复制' });
@@ -559,7 +558,7 @@ async function handleWhaleUiAction(data) {
     }
   }
   if (action === 'download') return handleWhaleUiDownloadAction(data);
-  if (action === 'assistant') return handleWhaleUiAssistantAction(data);
+  if (action === 'assistant') return handleWhaleUiAssistantAction(entry, data);
   return { ok: false, error: `Unsupported action: ${String(action)}` };
 }
 
@@ -596,7 +595,7 @@ function handleWhaleUiViewerRequest(entry, data) {
     return;
   }
   if (data.type === 'action') {
-    handleWhaleUiAction(data)
+    handleWhaleUiAction(entry, data)
       .then((result) => { postWhaleUiMessage(entry, { type: 'action-response', requestId, result }); });
   }
 }
@@ -744,6 +743,7 @@ export function whaleUiCardNode({ cardKey, language = 'whale-ui', program = '', 
 
   const entry = {
     sessionId,
+    epoch: state.sessionEpoch,
     instanceId,
     cardKey,
     cardEl,

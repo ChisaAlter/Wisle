@@ -8,7 +8,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  assertDesktopHarnessHome, assertSmokeResult, createSmokeDirs, electronSpawnEnv,
+  assertDesktopHarnessHome, assertSmokeResult, createWritableSmokeDirs, electronSpawnEnv,
   initGitWorkspace, reservePort, writeSmokeConfig,
 } from './smoke-workspace.mjs'
 import { killProcessTree, spawnTreeOptions } from '../src/shared/process-tree.js'
@@ -122,7 +122,7 @@ async function runQaStep(executable, qaDirs, envOverrides, label) {
   return { outcome, result }
 }
 
-const dirs = createSmokeDirs('dsh-shell-qa-')
+const dirs = createWritableSmokeDirs('dsh-shell-qa-')
 const keepRequested = process.env.DSH_SMOKE_KEEP === '1'
 let keepArtifacts = keepRequested
 

@@ -12,6 +12,20 @@ function deferred() {
 describe('FileSaveCoordinator', () => {
   afterEach(() => { vi.useRealTimers() })
 
+  it('discards pending edits and only passes the reviewed disk version to that flush', async () => {
+    vi.useFakeTimers()
+    const persist = vi.fn(async () => ({ ok: true }))
+    const coordinator = new FileSaveCoordinator({ debounceMs: 500, persist, onPendingChange: vi.fn(), onConfirmed: vi.fn() })
+    coordinator.change('abandoned')
+    coordinator.discard()
+    await vi.advanceTimersByTimeAsync(600)
+    expect(persist).not.toHaveBeenCalled()
+    await coordinator.flush('kept', 'reviewed')
+    coordinator.change('new edit')
+    await vi.advanceTimersByTimeAsync(600)
+    expect(persist.mock.calls).toEqual([['kept', 'reviewed'], ['new edit']])
+  })
+
   it('debounces edits and persists only the latest contents', async () => {
     vi.useFakeTimers()
     const persist = vi.fn<(contents: string) => Promise<{ ok: boolean }>>()

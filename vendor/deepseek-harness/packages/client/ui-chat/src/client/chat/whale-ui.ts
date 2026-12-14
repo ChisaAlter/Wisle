@@ -531,7 +531,7 @@ export function formatActiveWhaleUiState(sessionId: string, maxBytes = 2048): st
   if (active === undefined) return null
   const values = extractWhaleUiDirtyValues(active.state)
   if (Object.keys(values).length === 0) return null
-  const header = `<whale-ui-state surface="${escapeXmlAttribute(active.instanceId)}" title="${escapeXmlAttribute(active.title)}">`
+  const header = `<whale-ui-state origin="whale-ui" surface="${escapeXmlAttribute(active.instanceId)}" title="${escapeXmlAttribute(active.title)}">`
   const footer = '</whale-ui-state>'
   const full = `${header}\n${safeJsonPayload(values)}\n${footer}`
   if (utf8ByteLength(full) <= maxBytes) return full
@@ -546,6 +546,6 @@ export function formatActiveWhaleUiState(sessionId: string, maxBytes = 2048): st
   const bounded = `${header}\n${safeJsonPayload({ ...truncated, __truncated: true })}\n${footer}`
   if (utf8ByteLength(bounded) <= maxBytes) return bounded
 
-  const minimalHeader = `<whale-ui-state surface="${escapeXmlAttribute(active.instanceId.slice(0, 64))}" title="">`
+  const minimalHeader = `<whale-ui-state origin="whale-ui" surface="${escapeXmlAttribute(active.instanceId.slice(0, 64))}" title="">`
   return `${minimalHeader}\n${safeJsonPayload({ __truncated: true })}\n${footer}`
 }

@@ -4,7 +4,6 @@ import { h } from '../ui/dom.js';
 import { createLightboxImageButton } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { createStatusGlyph, getStatusMeta } from '../ui/status-indicator.js';
 import { lineDiff, toolRowModel } from '../conversation/tool-model.js?v=20260902-mobile-ui';
-import { stripWhaleUiStateTags } from '../conversation/whale-ui-state.js';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { hostCall } from '../host/backend.js';
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
@@ -15,9 +14,9 @@ import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app
 import { patchMarkdownContainer, renderMarkdownInto } from './markdown.js?v=20261117-app-split';
 import { descNode } from './nodes.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentReadOnlyReason, currentRow } from './selectors.js?v=20261117-app-split';
-import { assistantUiRowCache, whaleUiCardNode, whaleUiStatePatchNode } from './whale-ui.js?v=20261117-app-split';
+import { assistantUiRowCache, reconcileWhaleUiResults, whaleUiCardNode, whaleUiStatePatchNode } from './whale-ui.js?v=20261117-app-split';
 
-export { stripWhaleUiStateTags };
+export { reconcileWhaleUiResults };
 
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
 const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
@@ -288,12 +287,7 @@ function renderWhaleUiToolRow(row) {
     streaming: Boolean(row.running),
   };
   if (ui.mode === 'state-patch') {
-    return whaleUiStatePatchNode({
-      targetId: ui.targetId,
-      statePatch: ui.statePatch,
-      callId: ui.callId || row.id,
-      streaming: Boolean(ui.streaming),
-    });
+    return whaleUiStatePatchNode(ui);
   }
   return whaleUiCardNode({
     cardKey: `tool:${row.id}`,
@@ -531,7 +525,7 @@ export function logRowNode(row, { nested = false } = {}) {
       }
       node.append(gallery);
     }
-    const cleanText = stripWhaleUiStateTags(row.text);
+    const cleanText = row.text;
     if (cleanText) {
       const text = document.createElement('span');
       text.textContent = cleanText;
@@ -617,7 +611,7 @@ export function outboxNode(entry) {
     for (const image of entry.images) gallery.append(messageImageNode(image, entry.images.length === 1 ? 'solo' : 'multi'));
     node.append(gallery);
   }
-  const cleanText = stripWhaleUiStateTags(entry.text);
+  const cleanText = entry.text;
   if (cleanText) {
     const text = document.createElement('span');
     text.textContent = cleanText;
@@ -647,7 +641,7 @@ export function queuePanelNode(queue) {
     const target = document.createElement('span');
     target.className = 'queue-target';
     target.textContent = item.target === 'next-step' ? '当前回复中的下一步' : '下一轮回复';
-    const cleanItemText = stripWhaleUiStateTags(item.text);
+    const cleanItemText = item.text;
     const body = document.createElement('p');
     body.className = 'queue-text';
     body.textContent = cleanItemText || (item.hasAttachments ? '附件消息' : '空消息');

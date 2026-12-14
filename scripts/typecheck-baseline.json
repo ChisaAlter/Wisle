@@ -795,8 +795,7 @@
         "Cannot find module '../ui/settings-hub.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'message' does not exist on type '{}'.": 4
@@ -805,7 +804,6 @@
         "Parameter 'base64' implicitly has an 'any' type.": 1,
         "Parameter 'block' implicitly has an 'any' type.": 1,
         "Parameter 'bytes' implicitly has an 'any' type.": 1,
-        "Parameter 'data' implicitly has an 'any' type.": 1,
         "Parameter 'entry' implicitly has an 'any' type.": 2,
         "Parameter 'error' implicitly has an 'any' type.": 1,
         "Parameter 'mode' implicitly has an 'any' type.": 1,
@@ -1070,11 +1068,7 @@
     },
     "mobile/web/conversation/fold.js": {
       "TS2339": {
-        "Property 'meta' does not exist on type '{ content: any; isError: boolean; }'.": 1,
         "Property 'whaleUi' does not exist on type '{ id: string; role: string; text: string; card: any; status: any; detail: { summary: any; body: any; bodyKind: string; childSessionId?: undefined; } | { summary: any; body: any; bodyKind: string; childSessionId: any; } | null; }'.": 1
-      },
-      "TS2551": {
-        "Property 'error' does not exist on type '{ content: any; isError: boolean; }'. Did you mean 'isError'?": 1
       },
       "TS7005": {
         "Variable 'textId' implicitly has an 'any' type.": 2
@@ -1082,7 +1076,7 @@
       "TS7006": {
         "Parameter 'blocks' implicitly has an 'any' type.": 2,
         "Parameter 'call' implicitly has an 'any' type.": 1,
-        "Parameter 'data' implicitly has an 'any' type.": 2,
+        "Parameter 'data' implicitly has an 'any' type.": 1,
         "Parameter 'detail' implicitly has an 'any' type.": 1,
         "Parameter 'entries' implicitly has an 'any' type.": 1,
         "Parameter 'entry' implicitly has an 'any' type.": 1,
@@ -1437,7 +1431,7 @@
         "Property 'content' does not exist on type '{ kind: any; }'.": 1
       },
       "TS7006": {
-        "Parameter 'block' implicitly has an 'any' type.": 3,
+        "Parameter 'block' implicitly has an 'any' type.": 1,
         "Parameter 'count' implicitly has an 'any' type.": 1,
         "Parameter 'item' implicitly has an 'any' type.": 1,
         "Parameter 'kind' implicitly has an 'any' type.": 1,
@@ -4534,25 +4528,18 @@
       }
     },
     "src/main/git.js": {
-      "TS18047": {
-        "'suggestion' is possibly 'null'.": 10
-      },
       "TS2322": {
         "Type 'string | undefined' is not assignable to type 'string'.": 1
       },
       "TS2339": {
-        "Property 'branches' does not exist on type '{ ok: boolean; }'.": 1,
-        "Property 'entries' does not exist on type '{ ok: boolean; }'.": 2,
+        "Property 'entries' does not exist on type '{ ok: boolean; }'.": 1,
         "Property 'env' does not exist on type '{}'.": 1,
-        "Property 'error' does not exist on type '{ branch?: string | undefined; subject: string; body: string; }'.": 4,
-        "Property 'featureBranch' does not exist on type '{}'.": 4,
         "Property 'forget' does not exist on type 'object'.": 1,
         "Property 'getStatus' does not exist on type 'object'.": 3,
         "Property 'headBranch' does not exist on type 'object'.": 3,
         "Property 'headRemoteUrlKey' does not exist on type 'object'.": 3,
         "Property 'isDefault' does not exist on type '{ switchable?: boolean | undefined; name: any; isRemote: any; isCurrent: boolean; remoteName: any; }'.": 1,
         "Property 'isRevoked' does not exist on type 'object'.": 1,
-        "Property 'message' does not exist on type '{ ok: boolean; }'.": 2,
         "Property 'number' does not exist on type 'object'.": 4,
         "Property 'preferredHeadSelector' does not exist on type 'object'.": 2,
         "Property 'remoteName' does not exist on type 'object'.": 3,
@@ -4567,32 +4554,26 @@
       "TS2345": {
         "Argument of type 'string | number | undefined' is not assignable to parameter of type 'string | number'.": 2
       },
-      "TS2488": {
-        "Type 'string[] | undefined' must have a '[Symbol.iterator]()' method that returns an iterator.": 1
-      },
       "TS7006": {
         "Parameter 'args' implicitly has an 'any' type.": 4,
-        "Parameter 'cwd' implicitly has an 'any' type.": 18,
+        "Parameter 'cwd' implicitly has an 'any' type.": 17,
         "Parameter 'emit' implicitly has an 'any' type.": 1,
-        "Parameter 'entry' implicitly has an 'any' type.": 2,
+        "Parameter 'entry' implicitly has an 'any' type.": 1,
         "Parameter 'existingNames' implicitly has an 'any' type.": 1,
         "Parameter 'failVerb' implicitly has an 'any' type.": 1,
         "Parameter 'fallbackBranch' implicitly has an 'any' type.": 1,
-        "Parameter 'filePath' implicitly has an 'any' type.": 1,
-        "Parameter 'filePaths' implicitly has an 'any' type.": 2,
         "Parameter 'input' implicitly has an 'any' type.": 2,
         "Parameter 'limits' implicitly has an 'any' type.": 1,
         "Parameter 'line' implicitly has an 'any' type.": 1,
-        "Parameter 'message' implicitly has an 'any' type.": 2,
+        "Parameter 'message' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 2,
-        "Parameter 'onProgress' implicitly has an 'any' type.": 5,
+        "Parameter 'onProgress' implicitly has an 'any' type.": 4,
         "Parameter 'owner' implicitly has an 'any' type.": 3,
         "Parameter 'preferred' implicitly has an 'any' type.": 1,
         "Parameter 'raw' implicitly has an 'any' type.": 1,
-        "Parameter 'ref' implicitly has an 'any' type.": 1,
         "Parameter 'relativePath' implicitly has an 'any' type.": 6,
         "Parameter 'result' implicitly has an 'any' type.": 1,
-        "Parameter 'root' implicitly has an 'any' type.": 3
+        "Parameter 'root' implicitly has an 'any' type.": 2
       }
     },
     "src/main/harness-browser-auth.js": {
@@ -6471,19 +6452,18 @@
     },
     "src/main/workspace-fs.js": {
       "TS18046": {
-        "'error' is of type 'unknown'.": 10
+        "'error' is of type 'unknown'.": 7
       },
       "TS7006": {
         "Parameter 'authority' implicitly has an 'any' type.": 1,
         "Parameter 'authorityForRead' implicitly has an 'any' type.": 1,
         "Parameter 'buf' implicitly has an 'any' type.": 1,
         "Parameter 'code' implicitly has an 'any' type.": 1,
-        "Parameter 'cwd' implicitly has an 'any' type.": 6,
+        "Parameter 'cwd' implicitly has an 'any' type.": 5,
         "Parameter 'message' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'relativePath' implicitly has an 'any' type.": 8,
-        "Parameter 'target' implicitly has an 'any' type.": 1,
-        "Parameter 'text' implicitly has an 'any' type.": 1
+        "Parameter 'relativePath' implicitly has an 'any' type.": 7,
+        "Parameter 'target' implicitly has an 'any' type.": 1
       },
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{ png: string; jpg: string; jpeg: string; gif: string; webp: string; svg: string; bmp: string; ico: string; avif: string; }'.": 1

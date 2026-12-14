@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWriteFileSync, withOwnedTempDir } = require('../shared/fs-safe');
+const { gitCommitPreview, withSelectedCommit } = require('./git-commit-review');
 const { generateCommitMessage, generatePrContent } = require('./git-generate');
 const { createTrace2Monitor } = require('./git-trace2');
 const { getSshBridge, statWorkspacePath, statRegularFileSize } = require('./ssh-bridge');
@@ -284,49 +285,29 @@ function uniqueFeatureBranchName(existingNames, preferred) {
   return `${resolvedBase}-${suffix}`;
 }
 
-async function prepareCommitContext(root, filePaths) {
-  const selected = Array.isArray(filePaths)
-    ? filePaths.map((item) => String(item || '')).filter(Boolean)
-    : [];
-  let rels;
-  if (selected.length > 0) {
-    rels = [];
-    for (const item of selected) {
-      const { rel } = resolveGitPath(root, item);
-      if (!rel) return { error: 'Path is outside the workspace.' };
-      if (!isNtfsReservedGitPath(rel)) rels.push(rel);
+/** @param {string} root @param {NodeJS.ProcessEnv} [env] */
+async function prepareCommitContext(root, env) {
+  // Legacy callers without a selection still request a full working-tree commit.
+  if (!env) {
+    const added = await runGit(root, ['add', '-A']);
+    if (added.missing) return { error: GIT_UNAVAILABLE };
+    if (added.timedOut) return { error: 'Git command timed out.' };
+    if (added.code !== 0) {
+      /** @type {{ok: boolean, entries?: Array<{path:string}>}} */
+      const listed = await gitStatusEntries(root);
+      const fallback = (listed.ok ? listed.entries || [] : []).map(entry => entry.path)
+        .filter(file => file && !isNtfsReservedGitPath(file));
+      if (!fallback.length) return listed.ok ? { skipped: true } : { error: gitFailureMessage(added, 'git add failed.') };
+      const retry = await runGit(root, ['--literal-pathspecs', 'add', '-A', '--', ...fallback]);
+      if (retry.code !== 0) return { error: gitFailureMessage(retry, 'git add failed.') };
     }
-    if (rels.length === 0) return { skipped: true };
-    await runGit(root, ['reset']);
   }
-
-  let add = selected.length > 0
-    ? await runGit(root, ['--literal-pathspecs', 'add', '-A', '--', ...rels])
-    : await runGit(root, ['add', '-A']);
-  if (add.missing) return { error: GIT_UNAVAILABLE };
-  if (add.timedOut) return { error: 'Git command timed out.' };
-  let stagedSummary = await runGit(root, ['diff', '--cached', '--name-status']);
-  if (stagedSummary.timedOut) return { error: 'Git command timed out.' };
-  let summary = stagedSummary.stdout.trim();
-  if (!summary && selected.length === 0) {
-    const listed = await gitStatusEntries(root);
-    const fallback = (listed.ok ? listed.entries || [] : [])
-      .map((entry) => entry.path)
-      .filter((filePath) => filePath && !isNtfsReservedGitPath(filePath));
-    if (fallback.length === 0) {
-      if (!listed.ok && add.code !== 0) return { error: gitFailureMessage(add, 'git add failed.') };
-      return { skipped: true };
-    }
-    add = await runGit(root, ['--literal-pathspecs', 'add', '-A', '--', ...fallback]);
-    if (add.missing) return { error: GIT_UNAVAILABLE };
-    if (add.timedOut) return { error: 'Git command timed out.' };
-    stagedSummary = await runGit(root, ['diff', '--cached', '--name-status']);
-    if (stagedSummary.timedOut) return { error: 'Git command timed out.' };
-    summary = stagedSummary.stdout.trim();
-  }
-  if (add.code !== 0) return { error: gitFailureMessage(add, 'git add failed.') };
+  const stagedSummary = await runGit(root, ['diff', '--cached', '--name-status'], { env });
+  if (stagedSummary.code !== 0) return { error: gitFailureMessage(stagedSummary, 'git diff failed.') };
+  const summary = stagedSummary.stdout.trim();
   if (!summary) return { skipped: true };
   const stagedPatch = await runGit(root, ['diff', '--no-ext-diff', '--cached', '--patch', '--minimal'], {
+    env,
     maxBytes: PREPARED_COMMIT_PATCH_MAX_OUTPUT_BYTES,
   });
   return {
@@ -409,11 +390,36 @@ function commitArgs(message) {
   return ['commit', '-m', parsed.subject, '-m', parsed.body];
 }
 
+/**
+ * @typedef {{featureBranch?: boolean, review?: import('./git-commit-review').CommitReview}} CommitOptions
+ * @typedef {(event: {kind: string, title: string}) => void} CommitProgress
+ * @param {string} cwd
+ * @param {string} message
+ * @param {string[] | null} [filePaths]
+ * @param {CommitProgress} [onProgress]
+ * @param {CommitOptions} [options]
+ */
 async function gitCommit(cwd, message, filePaths, onProgress, options = {}) {
   const emit = typeof onProgress === 'function' ? onProgress : () => {};
   const root = asCwd(cwd);
   if (!root) return fail('Git status is unavailable.');
-  const prepared = await prepareCommitContext(root, filePaths);
+  if (filePaths != null || options.review) {
+    return withSelectedCommit(root, filePaths, options.review, (repo, env, check) =>
+      commitPrepared(repo, message, emit, options, env, check));
+  }
+  return commitPrepared(root, message, emit, options);
+}
+
+/**
+ * @param {string} root
+ * @param {string} message
+ * @param {CommitProgress} emit
+ * @param {CommitOptions} options
+ * @param {NodeJS.ProcessEnv} [env]
+ * @param {import('./git-commit-review').CheckReview} [check]
+ */
+async function commitPrepared(root, message, emit, options, env, check) {
+  const prepared = await prepareCommitContext(root, env);
   if (prepared.error) return fail(prepared.error);
   if (prepared.skipped) {
     if (options.featureBranch) {
@@ -422,47 +428,29 @@ async function gitCommit(cwd, message, filePaths, onProgress, options = {}) {
     return ok({ skipped: true, status: 'skipped' });
   }
 
+  if (options.featureBranch) emit({ kind: 'phase', title: 'Preparing feature ref...' });
   const custom = parseCustomCommitMessage(message);
-  const hasCustom = custom !== null;
-  // Keep custom messages verbatim; sanitize only model/heuristic output.
-  let suggestion = hasCustom
-    ? {
-      subject: custom.subject,
-      body: custom.body,
-      ...(options.featureBranch ? { branch: sanitizeFeatureBranchName(custom.subject) } : {}),
-    }
-    : null;
-
-  const resolveGenerated = async () => {
+  /** @type {{subject: string, body: string, branch?: string, error?: string} | null} */
+  let suggestion = custom;
+  if (!suggestion) {
+    if (!options.featureBranch) emit({ kind: 'phase', title: 'Generating commit message...' });
     const recent = await runGit(root, ['log', '-n', '8', '--pretty=%s']);
-    return generateCommitMessage({
+    suggestion = await generateCommitMessage({
       stagedSummary: prepared.stagedSummary,
       stagedPatch: prepared.stagedPatch,
       includeBranch: Boolean(options.featureBranch),
       recentSubjects: recent.code === 0 ? recent.stdout.trim() : '',
     });
-  };
-
-  if (options.featureBranch) {
-    emit({ kind: 'phase', title: 'Preparing feature ref...' });
-    if (!hasCustom) {
-      suggestion = await resolveGenerated();
-      if (suggestion.error) return fail(suggestion.error);
-    }
-    const listed = await gitBranchList(root);
-    if (!listed.ok) return fail(listed.message || 'git branch list failed.');
-    const nextRef = uniqueFeatureBranchName(
-      (listed.branches || []).map((ref) => ref.name),
-      suggestion.branch || suggestion.subject,
-    );
-    const created = await gitCreateBranch(root, nextRef);
-    if (!created.ok) return fail(created.message || 'git checkout -b failed.');
-  } else if (!hasCustom) {
-    emit({ kind: 'phase', title: 'Generating commit message...' });
-    suggestion = await resolveGenerated();
     if (suggestion.error) return fail(suggestion.error);
   }
-
+  const drift = await check?.();
+  if (drift) return drift;
+  if (options.featureBranch) {
+    const branch = await prepareFeatureBranch(root, suggestion.branch || suggestion.subject);
+    if (!branch.ok) return branch;
+    const branchDrift = await check?.(branch.refName);
+    if (branchDrift) return branchDrift;
+  }
   emit({ kind: 'phase', title: 'Committing...' });
   const text = suggestion.body
     ? `${suggestion.subject}\n\n${suggestion.body}`
@@ -471,6 +459,7 @@ async function gitCommit(cwd, message, filePaths, onProgress, options = {}) {
   // non-zero, so drop the refresh memo before the write, not only after it.
   invalidateReadContext(root);
   const commit = await runGitWithProgress(root, commitArgs(text), emit, {
+    env,
     timeoutMs: COMMIT_TIMEOUT_MS,
   });
   if (commit.timedOut) return fail('Git command timed out.');
@@ -483,6 +472,15 @@ async function gitCommit(cwd, message, filePaths, onProgress, options = {}) {
     body: suggestion.body,
     suggestedBranch: sanitizeFeatureBranchName(suggestion.branch || suggestion.subject),
   });
+}
+
+/** @param {string} root @param {string} preferred */
+async function prepareFeatureBranch(root, preferred) {
+  /** @type {{ok: boolean, message?: string, branches?: Array<{name: string}>}} */
+  const listed = await gitBranchList(root);
+  if (!listed.ok) return { ...fail(listed.message || 'git branch list failed.'), refName: undefined };
+  const refName = uniqueFeatureBranchName((listed.branches || []).map(ref => ref.name), preferred);
+  return { ...await gitCreateBranch(root, refName), refName };
 }
 
 /**
@@ -1194,7 +1192,7 @@ async function gitCheckLargeFiles(cwd) {
 }
 
 module.exports = {
-  gitStatus, gitFetchForStatus, gitReadPullRequest, gitInit, gitDiff, gitCommit,
+  gitStatus, gitFetchForStatus, gitReadPullRequest, gitInit, gitDiff, gitCommitPreview, gitCommit,
   gitPush, gitPull, gitGenerateChangeRequestDraft, gitCreateChangeRequest, gitPublishBranchPullRequest, gitPublishRepository, openWorkspacePath,
   gitStage, gitStagePatch, gitUnstage, gitUnstagePatch, gitDiscard,
   gitStatusEntries, gitBranchList, gitSwitchBranch, gitCreateBranch, gitCheckLargeFiles,

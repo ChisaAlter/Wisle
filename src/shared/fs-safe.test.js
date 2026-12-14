@@ -44,6 +44,20 @@ test('atomicWriteFile writes the target asynchronously', async (t) => {
   assert.deepEqual(strayTemps(dir), []);
 });
 
+test('a failed final version check leaves external bytes and no scratch file', async (t) => {
+  const dir = workspace(t);
+  const file = path.join(dir, 'note.txt');
+  fs.writeFileSync(file, 'before');
+  await assert.rejects(atomicWriteFile(file, 'draft', {
+    beforeRename: async () => {
+      await fs.promises.writeFile(file, 'external');
+      throw new Error('disk version changed');
+    },
+  }), /disk version changed/);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'external');
+  assert.deepEqual(strayTemps(dir), []);
+});
+
 test('atomicWriteFileSync keeps the target content when the rename fails', (t) => {
   const dir = workspace(t);
   const file = path.join(dir, 'value.txt');

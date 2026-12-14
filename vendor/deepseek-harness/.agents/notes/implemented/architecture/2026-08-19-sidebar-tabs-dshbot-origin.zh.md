@@ -4,7 +4,7 @@ Status: implemented
 
 [English](2026-08-19-sidebar-tabs-dshbot-origin.md) | 中文
 
-> 侧栏、会话 origin 与单会话模型决定仍然有效。dshbot 的产品实现由 standalone [Feature 卡](../../../../../../docs/features/dshbot.md)维护；安装、群协议与编辑器行为以该卡为准，不再以本 Note 为现行来源。
+> 本文记录侧栏、会话来源和单会话模型选择的设计决定。文中的 dshbot 示例对应已退役的插件。鲸屿当前的队友功能见 [dsh-whale](../../../../../dsh-whale/README.md)。
 
 ## Problem
 

@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-The original DSHD right-panel shell. This package registers `SurfacesRoot` in the layout's `surfaces` column with the original top tab strip, empty picker, persisted tabs, and file drafts. Files, Browser, Terminal, Diff, and Agents register their bodies under `surfaces.*`. The [DSHD restoration decision](../../../../../docs/decisions/implemented/product/2026-09-23-right-sidebar-dshd-guide.md) owns the visual choice.
+This package registers `SurfacesRoot` in the desktop layout’s `surfaces` column. It owns the tab strip, empty-state picker, persisted tabs and file drafts. Files, Browser, Terminal, Diff and Agents register their content under `surfaces.*`.
 
 When the pinned Workspace Controller lacks `openPath`, this package first installs a Host-RPC-backed base method, then wraps it. On desktop the wrapper resolves the originating Session (an explicit Chat `sessionId`, otherwise the retained main-view Session). A workspace root opens Files, an ordinary file opens its DSHD file tab with an optional line reveal, and `.html`, `.htm`, `.xhtml`, and `.pdf` also open the token URL in Browser. Paths without a known cwd, non-desktop paths, and out-of-workspace paths use the base Host operation.
 

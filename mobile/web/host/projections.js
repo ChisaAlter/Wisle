@@ -1,3 +1,4 @@
+import { visibleUserBlocks } from '../conversation/whale-ui-state.js';
 // Session projection views shared with Android NativeSessionData.kt:
 // queued user input (`inbox`) and the optional usage panel totals.
 
@@ -21,7 +22,7 @@ function queuedMessages(values) {
       items.push({
         id,
         target,
-        text: content.filter((block) => objectValue(block).type === 'text').map((block) => String(block.text || '')).join('\n'),
+        text: visibleUserBlocks(content).filter((block) => objectValue(block).type === 'text').map((block) => String(block.text || '')).join('\n'),
         editable: content.length > 0 && !hasAttachments,
         hasAttachments,
       });

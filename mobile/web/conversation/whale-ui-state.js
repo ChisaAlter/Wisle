@@ -1,6 +1,9 @@
-// Shared Whale UI state-tag stripping, state-patch validation, and persistence helpers.
+// Shared Whale UI context, state-patch validation, and persistence helpers.
+import { parseMarkdown } from './markdown.js';
 
-const WHALE_UI_STATE_TAG_RE = /\n*[ \t]*<whale-ui-state\b[^>]*>[\s\S]*?<\/whale-ui-state>(?:[ \t\n]*<whale-ui-state\b[^>]*>[\s\S]*?<\/whale-ui-state>)*[ \t]*\n*/gu;
+// The DSH wire preserves text blocks but not custom fields on them. The
+// producer appends a separate context block, never an inline fragment.
+const STATE_CONTEXT = /^\n\n<whale-ui-state (?:origin="whale-ui" )?surface="[^"<>]+" title="[^"<>]*">\n(\{[^\n]*\})\n<\/whale-ui-state>$/u;
 const STATE_PATCH_KEY_RE = /^\$[\p{ID_Start}_][\p{ID_Continue}_]*$/u;
 const MAX_STATE_PATCH_KEYS = 64;
 const MAX_TARGET_ID_LENGTH = 256;
@@ -20,24 +23,16 @@ function isPlainRecord(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-/**
- * Strip silent `<whale-ui-state>` context tags and surrounding blank lines from user-facing text.
- * Mirrors desktop `MessageItem.tsx#stripWhaleUiStateTags`.
- * @param {unknown} input
- * @returns {string}
- */
-export function stripWhaleUiStateTags(input) {
-  const text = typeof input === 'string' ? input : String(input ?? '');
-  if (!text.includes('<whale-ui-state')) return text;
-  return text
-    .replace(/\r\n/gu, '\n')
-    .replace(WHALE_UI_STATE_TAG_RE, (match, offset, source) => {
-      const before = offset > 0 ? source.slice(0, offset) : '';
-      const after = source.slice(offset + match.length);
-      if (before.trim() === '' || after.trim() === '') return '';
-      return '\n\n';
-    })
-    .replace(/^\n+|\n+$/gu, '');
+/** @param {unknown} blocks @returns {any[]} */
+export function visibleUserBlocks(blocks) {
+  if (!Array.isArray(blocks)) return [];
+  return blocks.filter((block, index) => {
+    if (index === 0 || block?.type !== 'text' || typeof block.text !== 'string') return true;
+    const match = STATE_CONTEXT.exec(block.text);
+    if (!match) return true;
+    try { return !isPlainRecord(JSON.parse(match[1])); }
+    catch { return true; }
+  });
 }
 
 /**
@@ -49,7 +44,8 @@ function isValidWhaleUiStatePatch(patch) {
   if (!isPlainRecord(patch)) return false;
   const keys = Object.keys(patch);
   if (keys.length === 0 || keys.length > MAX_STATE_PATCH_KEYS) return false;
-  return keys.every((key) => STATE_PATCH_KEY_RE.test(key) && patch[key] !== undefined);
+  if (!keys.every((key) => STATE_PATCH_KEY_RE.test(key) && patch[key] !== undefined)) return false;
+  return new TextEncoder().encode(JSON.stringify(patch)).length <= 32_768;
 }
 
 /**
@@ -80,38 +76,29 @@ function normalizeTargetId(rawTargetId) {
   return trimmed.length > 0 && trimmed.length <= MAX_TARGET_ID_LENGTH ? trimmed : '';
 }
 
+/** @param {any} meta @param {string} callId */
+function validPatchMetadata(meta, callId) {
+  return isPlainRecord(meta) && meta.version === 1 && meta.mode === 'state-patch'
+    && (meta.callId === undefined || meta.callId === callId) && isValidWhaleUiStatePatch(meta.statePatch);
+}
+
 /**
- * Extract a `state-patch` descriptor from `tool/result` metadata or parsed `render_ui` arguments.
- * @param {any} metaUi
- * @param {any} parsedArgs
- * @param {string} callId
- * @param {boolean} streaming
- * @returns {{ mode: 'state-patch', targetId: string, statePatch: Record<string, any> | null, callId: string, streaming: boolean } | null}
+ * Arguments describe an intention, never an instruction to modify a card.
+ * Only a successful render_ui result owns a validated, executable patch.
+ * @param {any} call @param {any} result @param {boolean} streaming
  */
-export function extractWhaleUiStatePatch(metaUi, parsedArgs, callId, streaming) {
-  if (isPlainRecord(metaUi) && metaUi.mode === 'state-patch') {
-    const targetId = normalizeTargetId(metaUi.targetId);
-    const statePatch = isValidWhaleUiStatePatch(metaUi.statePatch) ? metaUi.statePatch : null;
-    if (targetId && statePatch) {
-      return {
-        mode: 'state-patch',
-        targetId,
-        statePatch,
-        callId: String(callId || metaUi.callId || ''),
-        streaming: false,
-      };
-    }
+export function settledStatePatch(call, result, streaming) {
+  const meta = result?.meta?.whaleUi;
+  const callId = String(call.callId || '');
+  const targetId = normalizeTargetId(meta?.targetId);
+  const descriptor = { mode: 'state-patch', targetId, callId, streaming, statePatch: null };
+  if (call.interrupted || result?.canceled) return { ...descriptor, outcome: 'interrupted' };
+  if (result?.isError || result?.error) return { ...descriptor, outcome: 'failed' };
+  if (streaming) return { ...descriptor, outcome: 'pending' };
+  if (call.name !== 'render_ui' || !callId.trim() || !result?.confirmed || !targetId || !validPatchMetadata(meta, callId)) {
+    return { ...descriptor, outcome: 'invalid' };
   }
-  if (isPlainRecord(parsedArgs) && (parsedArgs.targetId !== undefined || parsedArgs.statePatch !== undefined)) {
-    return {
-      mode: 'state-patch',
-      targetId: normalizeTargetId(parsedArgs.targetId),
-      statePatch: isValidWhaleUiStatePatch(parsedArgs.statePatch) ? parsedArgs.statePatch : null,
-      callId: String(callId || ''),
-      streaming: Boolean(streaming),
-    };
-  }
-  return null;
+  return { ...descriptor, statePatch: meta.statePatch, outcome: 'confirmed' };
 }
 
 /**
@@ -279,16 +266,24 @@ function recordAppliedWhaleUiPatchCall(callKey, targetId) {
   saveAppliedPatchEntries(entries);
 }
 
+/** @param {string | undefined} outcome @param {boolean} isZh */
+function unconfirmedPatchSummary(outcome, isZh) {
+  if (outcome === 'failed') return isZh ? '工具调用失败，卡片未更新' : 'Tool failed. Card not updated.';
+  if (outcome === 'interrupted') return isZh ? '更新已中断，卡片未更改' : 'Update interrupted. Card unchanged.';
+  return isZh ? '没有有效的更新结果，卡片未更改' : 'No valid update result. Card unchanged.';
+}
+
 /**
  * Format the single-line confirmation summary matching desktop `WhaleUiPanelToolView.tsx`.
- * @param {{ targetId?: string, statePatch?: Record<string, any> | null, streaming?: boolean, applied?: boolean, locale?: string }} opts
+ * @param {{ targetId?: string, statePatch?: Record<string, any> | null, streaming?: boolean, applied?: boolean, outcome?: string, locale?: string }} opts
  * @returns {string}
  */
-export function formatWhaleUiStatePatchSummary({ targetId = '', statePatch = null, streaming = false, applied = true, locale = 'zh' }) {
+export function formatWhaleUiStatePatchSummary({ targetId = '', statePatch = null, streaming = false, applied = false, outcome, locale = 'zh' }) {
   const isZh = locale !== 'en';
   if (streaming) {
     return isZh ? '正在更新 Whale UI 状态…' : 'Updating Whale UI state…';
   }
+  if (outcome !== 'confirmed') return unconfirmedPatchSummary(outcome, isZh);
   const keys = isPlainRecord(statePatch) ? Object.keys(statePatch).join(', ') : '';
   if (!applied) {
     const target = targetId || 'unknown';
@@ -299,6 +294,52 @@ export function formatWhaleUiStatePatchSummary({ targetId = '', statePatch = nul
   return isZh
     ? `已原地更新 Whale UI 状态${keys ? `（${keys}）` : ''}`
     : `Updated Whale UI state in place${keys ? ` (${keys})` : ''}`;
+}
+
+/** Card keys must match app/log-rows.js and the UI-only fence counter in app/markdown.js.
+ * @param {any} row @returns {string[]}
+ */
+function completedCardKeys(row) {
+  if (row.role === 'turn-process') return row.rows.flatMap(completedCardKeys);
+  if (row.whaleUi?.program && !row.whaleUi.streaming && !row.call?.interrupted && !row.call?.result?.isError
+      && !['failed', 'canceled', 'cancelled', 'interrupted'].includes(row.status)) return ['tool:' + row.id];
+  if (row.role !== 'assistant' || row.running || !/whale-ui/i.test(row.text)) return [];
+  return parseMarkdown(row.text)
+    .filter((/** @type {any} */ block) => block.uiFence && !block.streaming)
+    .map((_, index) => (row.id || 'md') + ':fence:' + index);
+}
+
+/**
+ * Apply confirmed results in log order before virtualization. An older page can
+ * supply a missing target, so only remember successful deliveries. Never use
+ * a later mounted surface as the historical meaning of "latest".
+ * @param {string} sessionId @param {any[]} rows
+ * @param {Map<string, any>} states @param {Map<string, any>} results
+ * @param {(input: {sessionId: string, callId: string, targetId: string, patch: Record<string, any>}) => ReturnType<typeof routeWhaleUiStatePatchCall>} apply
+ */
+export function reconcileCardPatches(sessionId, rows, states, results, apply) {
+  if (!rows.some(row => row.whaleUi?.outcome === 'confirmed')) return rows;
+  let latest = '';
+  let cursor = 0;
+  return rows.map((row, index) => {
+    const ui = row.whaleUi;
+    if (ui?.outcome !== 'confirmed' || ui.streaming) return row;
+    const key = `${sessionId}:${ui.callId}`;
+    let result = results.get(key);
+    if (!result) {
+      // Only new deliveries need to resolve target identities from history.
+      while (cursor < index) {
+        for (const cardKey of completedCardKeys(rows[cursor++])) {
+          latest = sessionId + ':' + cardKey;
+          if (!states.has(latest)) states.set(latest, readPersistedWhaleUiState(latest) || {});
+        }
+      }
+      const targetId = ui.targetId === 'latest' ? latest : ui.targetId;
+      result = apply({ sessionId, callId: ui.callId, targetId, patch: ui.statePatch });
+      if (result.applied) results.set(key, result);
+    }
+    return { ...row, whaleUi: { ...ui, result } };
+  });
 }
 
 /**

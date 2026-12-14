@@ -709,6 +709,11 @@
   padding: 0 4px 0 10px;
 }
 
+.frame[data-desktop-tabs][data-persistent-rail][data-sidebar-collapsed] .topbarLeading {
+  padding-left: 0;
+  gap: 4px;
+}
+
 :global([data-platform='darwin']:not([data-fullscreen])) .frame[data-desktop-tabs][data-sidebar-collapsed] .topbarLeading {
   padding-left: 78px;
 }
@@ -753,6 +758,13 @@
   contain: layout style paint;
 }
 
+/* Persistent left rail extends its 0.5px vertical hairline up through the 44px topbar row
+   on non-macOS desktop so the rail reads as one continuous full-height navigation bar. */
+.frame[data-desktop-tabs][data-persistent-rail] .sidebarCol {
+  overflow: visible;
+  contain: none;
+}
+
 /* Collapsed sidebar in desktopTabs mode has 0px track: keep its tree mounted and
    strictly contained so toggling never unmounts/remounts WorkspaceBrowser or triggers layout storms. */
 .sidebarMotionInner {
@@ -767,7 +779,7 @@
   display: contents;
 }
 
-.frame[data-desktop-tabs][data-sidebar-collapsed] .sidebarCol {
+.frame[data-desktop-tabs][data-sidebar-collapsed]:not([data-persistent-rail]) .sidebarCol {
   visibility: hidden;
   pointer-events: none;
   contain: strict;

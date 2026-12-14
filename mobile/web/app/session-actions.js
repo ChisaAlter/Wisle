@@ -265,23 +265,40 @@ export async function runHostCommand(line, images = []) {
   void refreshProjections();
 }
 
-export async function sendPrompt() {
-  if (state.sendBusy) return;
-  const owner = sessionOwner(state);
-  const submittedText = draft.value;
-  const text = draft.value.trim();
-  const images = state.attachments.slice();
-  if (!state.sessionId || (!text && !images.length)) return;
-  if (state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId)) return;
+/** @typedef {{sessionId: string, epoch: number, text: string}} CardPrompt */
+
+/** @param {CardPrompt | undefined} card */
+function promptBlocker(card) {
+  if (state.sendBusy) return { ok: false, error: '正在发送另一条消息' };
+  if (card && (card.sessionId !== state.sessionId || card.epoch !== state.sessionEpoch)) {
+    return { ok: false, error: '卡片所属的会话已切换' };
+  }
+  if (state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId)) {
+    return { ok: false, error: '请先处理当前会话的审批' };
+  }
   if (currentReadOnlyReason()) {
-    showBanner('只读会话不能发送消息');
-    return;
+    if (!card) showBanner('只读会话不能发送消息');
+    return { ok: false, error: '只读会话不能发送消息' };
   }
   if (composerOffline()) {
-    showBanner('连接已断开，消息未发送；草稿已保留，恢复连接后再发');
-    return;
+    if (!card) showBanner('连接已断开，消息未发送；草稿已保留，恢复连接后再发');
+    return { ok: false, error: '连接已断开，消息未发送' };
   }
-  if (isSlashSubmitLine(text)) {
+  return null;
+}
+
+/** A card sends its own payload. Only a composer submission owns the draft and its retry identity.
+ * @param {CardPrompt} [card]
+ */
+export async function sendPrompt(card) {
+  const blocked = promptBlocker(card);
+  if (blocked) return blocked;
+  const owner = sessionOwner(state);
+  const submittedText = card ? card.text : draft.value;
+  const text = submittedText.trim();
+  const images = card ? [] : state.attachments.slice();
+  if (!state.sessionId || (!text && !images.length)) return { ok: false, error: '没有可发送的消息' };
+  if (!card && isSlashSubmitLine(text)) {
     state.sendBusy = true;
     renderComposer();
     try {
@@ -295,8 +312,14 @@ export async function sendPrompt() {
   const guard = attachmentGuard({ current: currentModelState().current, attachments: images });
   if (!guard.ok) {
     showBanner(guard.message);
-    return;
+    return { ok: false, error: guard.message };
   }
+  return submitPrompt(owner, submittedText, images, card);
+}
+
+/** @param {ReturnType<typeof sessionOwner>} owner @param {string} submittedText @param {any[]} images @param {CardPrompt | undefined} card */
+async function submitPrompt(owner, submittedText, images, card) {
+  const text = submittedText.trim();
   const blocks = [];
   if (text) blocks.push(textBlock(text));
   for (const image of images) {
@@ -306,8 +329,8 @@ export async function sendPrompt() {
   // (queue) and the current reply (steer); an idle session always queues.
   const wasRunning = currentRow()?.running === true;
   const mode = wasRunning && store.runningSend === 'steer' ? 'steer' : 'queue';
-  const identity = promptIdentity(state.promptIdentity, { sessionId: owner.sessionId, text, images, mode });
-  state.promptIdentity = identity;
+  const identity = promptIdentity(card ? null : state.promptIdentity, { sessionId: owner.sessionId, text, images, mode });
+  if (!card) state.promptIdentity = identity;
   const entry = {
     id: identity.requestId, text, images, mode, queued: wasRunning && mode === 'queue',
     status: 'sending', sentAt: Date.now(), baseline: userRowIds(foldEvents(state.events)),
@@ -318,7 +341,9 @@ export async function sendPrompt() {
   renderLog({ anchor: 'bottom' });
   try {
     const receipt = await call('session.prompt', { sessionId: owner.sessionId, requestId: identity.requestId, mode, content: blocks });
-    if (receipt?.value?.accepted === false) throw new Error('未能确认消息发送，请同步后重试');
+    if (receipt?.value?.accepted === false || (card && !cardPromptAccepted(receipt?.value))) {
+      throw new Error('未能确认消息发送，请同步后重试');
+    }
   } catch (error) {
     if (owner.owns()) {
       state.outbox = state.outbox.filter((item) => item !== entry);
@@ -328,11 +353,18 @@ export async function sendPrompt() {
   } finally {
     if (owner.owns()) { state.sendBusy = false; renderComposer(); }
   }
-  if (!owner.owns()) return;
-  state.promptIdentity = null;
+  if (!owner.owns()) return { ok: true };
   entry.status = 'sent';
   entry.sentAt = Date.now();
-  finishSubmittedDraft(submittedText, images);
+  if (!card) {
+    state.promptIdentity = null;
+    finishSubmittedDraft(submittedText, images);
+  }
+  refreshAfterPrompt();
+  return { ok: true };
+}
+
+function refreshAfterPrompt() {
   const row = currentRow();
   if (row) {
     row.running = true;
@@ -349,6 +381,11 @@ export async function sendPrompt() {
   renderLog({ anchor: 'bottom' });
   void pullCurrentHistory();
   void refreshProjections();
+}
+
+/** @param {any} value */
+function cardPromptAccepted(value) {
+  return value?.accepted === true || (value?.type === 'user/message' && typeof value.id === 'string' && value.id.trim() !== '');
 }
 
 function finishSubmittedDraft(submittedText, images) {

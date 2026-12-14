@@ -12,6 +12,7 @@ export interface FileCloseRequest {
   readonly path: string
   readonly busy: boolean
   readonly failed: boolean
+  readonly conflict?: boolean
 }
 
 interface PendingClose {
@@ -33,6 +34,7 @@ export interface DesktopFileSave {
   (): Promise<boolean>
   readonly pause: () => Promise<boolean> | null
   readonly resume: () => void
+  readonly hasConflict?: () => boolean
 }
 
 /** Inputs injected into one desktop file viewer. */
@@ -208,7 +210,7 @@ export class DesktopFileState {
     const buffer = this.read(request.address)
     if (!ok || (buffer !== undefined && buffer.draft !== buffer.text)) {
       this.flush(request.address)
-      this.source.set({ path: request.path, busy: false, failed: !ok })
+      this.source.set({ path: request.path, busy: false, failed: !ok, ...(request.editor?.hasConflict?.() && { conflict: true }) })
       return
     }
     this.finishClose()
@@ -391,7 +393,7 @@ export class DesktopFileState {
       request = this.pending[0]
     }
     this.source.set(request === undefined ? undefined
-      : { path: request.path, busy: request.waiting, failed: request.failed })
+      : { path: request.path, busy: request.waiting, failed: request.failed, ...(request.editor?.hasConflict?.() && { conflict: true }) })
   }
 
   private settleClose(request: PendingClose, failed: boolean): void {

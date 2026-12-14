@@ -451,7 +451,6 @@ internal fun NativeMarkdown(
     text: String,
     instanceKey: String = "md-ui",
     streaming: Boolean = false,
-    onActionPrompt: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val colors = dsh()
@@ -478,7 +477,6 @@ internal fun NativeMarkdown(
         scale = scale,
         instanceKey = instanceKey,
         partPathPrefix = "",
-        onActionPrompt = onActionPrompt,
     )
 }
 
@@ -495,7 +493,6 @@ private fun NativeMarkdownParts(
     scale: Float,
     instanceKey: String = "md-ui",
     partPathPrefix: String = "",
-    onActionPrompt: ((String) -> Unit)? = null,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -557,7 +554,6 @@ private fun NativeMarkdownParts(
                                 title = part.title.orEmpty(),
                                 streaming = part.streaming,
                             ),
-                            onSendAssistantMessage = onActionPrompt,
                         )
                     } else {
                         Row(
@@ -686,7 +682,6 @@ private fun NativeMarkdownParts(
                             scale = scale,
                             instanceKey = "$instanceKey-q$idx",
                             partPathPrefix = "$partPath/q",
-                            onActionPrompt = onActionPrompt,
                         )
                     }
                 }
@@ -713,7 +708,6 @@ private fun NativeMarkdownParts(
                                     scale = scale,
                                     instanceKey = "$instanceKey-i$idx-$index",
                                     partPathPrefix = "$partPath/i$index",
-                                    onActionPrompt = onActionPrompt,
                                 )
                             }
                         }

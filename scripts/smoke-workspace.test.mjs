@@ -10,6 +10,7 @@ import {
   assertDesktopHarnessHome,
   assertWorkspaceOutsideScratchRoot,
   createSmokeDirs,
+  createWritableSmokeDirs,
   initGitWorkspace,
   prepareSmokeWorkspace,
   readWorkspaceGitIdentity,
@@ -133,6 +134,39 @@ test('the default (no env var) path still creates and commits a throwaway fixtur
   assert.equal(dirs.gitIdentity, null, 'the throwaway fixture has no pre-existing identity to report')
   assert.ok(existsSync(path.join(dirs.workspace, 'README.md')))
   void root
+})
+
+test('writable QA ignores the read-only workspace and refuses to initialize an existing checkout', { skip: !gitAvailable }, (t) => {
+  const repo = makeRepo(makeTempRoot(t))
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true })
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout.trim()
+  }
+  git('config', '--local', 'user.name', 'Original')
+  const head = git('rev-parse', 'HEAD')
+  const file = path.join(repo, 'README.md')
+  writeFileSync(file, 'staged')
+  git('add', 'README.md')
+  writeFileSync(file, 'working')
+  writeFileSync(path.join(repo, 'private.txt'), 'untracked')
+  const previous = process.env[EXISTING_WORKSPACE_ENV]
+  process.env[EXISTING_WORKSPACE_ENV] = repo
+  t.after(() => {
+    if (previous === undefined) delete process.env[EXISTING_WORKSPACE_ENV]
+    else process.env[EXISTING_WORKSPACE_ENV] = previous
+  })
+  const dirs = createWritableSmokeDirs('dshd-qa-isolated-test-')
+  t.after(() => rmSync(dirs.smokeRoot, { recursive: true, force: true }))
+  assert.equal(dirs.workspace, path.join(dirs.smokeRoot, 'workspace'))
+  initGitWorkspace(dirs.workspace)
+  assert.equal(readFileSync(path.join(dirs.workspace, 'README.md'), 'utf8'), 'smoke\n')
+  assert.throws(() => initGitWorkspace(repo), /empty smoke fixture/)
+  assert.equal(git('rev-parse', 'HEAD'), head)
+  assert.equal(git('config', '--local', 'user.name'), 'Original')
+  assert.equal(git('show', ':README.md'), 'staged')
+  assert.equal(readFileSync(file, 'utf8'), 'working')
+  assert.equal(git('ls-files', '--others'), 'private.txt')
 })
 
 test('existing-workspace mode performs no Git mutation and reads the real identity', { skip: !gitAvailable }, (t) => {

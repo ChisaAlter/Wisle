@@ -21,7 +21,7 @@ childProcess.spawn = function countingSpawn(command, args, options) {
 const { createWorkspaceAuthority } = require('./workspace-authority');
 const { setDesktopDshHome, clearDesktopDshHome } = require('../shared/dsh-home');
 const { gitDiff: gitDiffDirect, untrackedAsDiff } = require('./git-diff.js');
-const { COMMIT_TIMEOUT_MS, FETCH_TIMEOUT_MS, GH_TIMEOUT_MS, commitArgs, gitBranchList, gitCheckLargeFiles, gitChildEnv, gitCommit, gitCreateBranch, gitCreateChangeRequest, gitDiff, gitDiscard, gitFailureMessage, gitFetchForStatus, gitInit, gitPublishRepository, gitPull, gitPush, gitReadPullRequest, gitStage, gitStagePatch, gitStatus, gitStatusEntries, gitSwitchBranch, gitUnstage, gitUnstagePatch, inferHookName, isGitAdviceLine, isNtfsReservedGitPath, matchesBranchHeadContext, normalizeGitRemoteUrl, parseCustomCommitMessage, parseGhPullRequestRow, parseGitHubRepositoryNameWithOwner, parsePorcelainZ, parseUnifiedDiff, providerFromRemoteUrl, readPrTemplate, readRangeContext, rememberLastKnownPr, resetFetchCooldowns, resetGitExecutableProbe, resetLastKnownPrCache, resolveBaseBranchForNoUpstream, resolveBranchHeadContext, resolveLastKnownPr, resolvePrBaseBranch, resolvePreferredHeadSelector, run, sanitizeProgressText, selectProviderContext, setGhDefaultBranchResolver, setLookupOpenPullRequest, setWorkspaceAuthority, summarizeCommitMessage } = require('./git.js');
+const { COMMIT_TIMEOUT_MS, FETCH_TIMEOUT_MS, GH_TIMEOUT_MS, commitArgs, gitBranchList, gitCheckLargeFiles, gitChildEnv, gitCommit, gitCommitPreview, gitCreateBranch, gitCreateChangeRequest, gitDiff, gitDiscard, gitFailureMessage, gitFetchForStatus, gitInit, gitPublishRepository, gitPull, gitPush, gitReadPullRequest, gitStage, gitStagePatch, gitStatus, gitStatusEntries, gitSwitchBranch, gitUnstage, gitUnstagePatch, inferHookName, isGitAdviceLine, isNtfsReservedGitPath, matchesBranchHeadContext, normalizeGitRemoteUrl, parseCustomCommitMessage, parseGhPullRequestRow, parseGitHubRepositoryNameWithOwner, parsePorcelainZ, parseUnifiedDiff, providerFromRemoteUrl, readPrTemplate, readRangeContext, rememberLastKnownPr, resetFetchCooldowns, resetGitExecutableProbe, resetLastKnownPrCache, resolveBaseBranchForNoUpstream, resolveBranchHeadContext, resolveLastKnownPr, resolvePrBaseBranch, resolvePreferredHeadSelector, run, sanitizeProgressText, selectProviderContext, setGhDefaultBranchResolver, setLookupOpenPullRequest, setWorkspaceAuthority, summarizeCommitMessage } = require('./git.js');
 const { resetReadContexts } = require('./git-read-context.js');
 const { fetchForStatus } = require('./git-fetch.js');
 const { listRemoteNames, resolvePrimaryRemoteName, resolveCurrentUpstream, resolvePushRemoteName } = require('./git-remotes.js');
@@ -452,15 +452,119 @@ test('gitCommit with filePaths stages only those paths', async () => {
     git(cwd, ['add', 'keep.md', 'skip.md']);
     git(cwd, ['commit', '-m', 'base']);
     fs.writeFileSync(path.join(cwd, 'keep.md'), 'keep\nchanged\n');
+    fs.writeFileSync(path.join(cwd, 'skip.md'), 'index only\n');
+    git(cwd, ['add', 'skip.md']);
     fs.writeFileSync(path.join(cwd, 'skip.md'), 'skip\nchanged\n');
     const result = await gitCommit(cwd, 'only keep', ['keep.md']);
     assert.equal(result.ok, true, result.message);
     const leftover = await gitStatus(cwd);
     assert.deepEqual(leftover.workingTree.files.map(file => file.path), ['skip.md']);
+    assert.equal(git(cwd, ['show', ':skip.md']).trim(), 'index only');
+    assert.equal(fs.readFileSync(path.join(cwd, 'skip.md'), 'utf8'), 'skip\nchanged\n');
   } finally {
     setWorkspaceAuthority(null);
     fs.rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test('commit review pins selected blobs and branch, leaves later files and the real index alone', async (t) => {
+  const cwd = makeTempDir();
+  t.after(() => { setWorkspaceAuthority(null); fs.rmSync(cwd, { recursive: true, force: true }); });
+  const write = (file, text) => fs.writeFileSync(path.join(cwd, file), text);
+  git(cwd, ['init', '-b', 'main']);
+  git(cwd, ['config', 'user.email', 't@local']);
+  git(cwd, ['config', 'user.name', 'T']);
+  write('D', 'base');
+  git(cwd, ['add', 'D']);
+  git(cwd, ['commit', '-m', 'base']);
+  write('A', 'first');
+  write('B [1]', 'second');
+  const preview = await gitCommitPreview(cwd);
+  assert.equal(preview.ok, true, preview.message);
+  const { review } = preview;
+  const names = review.files.map(file => file.path);
+  assert.deepEqual(names, ['A', 'B [1]']);
+  write('C', 'later');
+  write('D', 'index only');
+  git(cwd, ['add', 'D']);
+  write('D', 'working');
+  const verifyD = () => {
+    assert.equal(git(cwd, ['show', ':D']).trim(), 'index only');
+    assert.equal(fs.readFileSync(path.join(cwd, 'D'), 'utf8'), 'working');
+  };
+  const before = git(cwd, ['rev-parse', 'HEAD']);
+  assert.equal((await gitCommit(cwd, 'empty', [])).ok, false);
+  write('A', 'other');
+  const stale = await gitCommit(cwd, 'changed', names, undefined, { review, featureBranch: true });
+  assert.deepEqual(stale.changedPaths, ['A'], stale.message);
+  assert.equal(git(cwd, ['branch', '--show-current']).trim(), 'main');
+  assert.equal(git(cwd, ['rev-parse', 'HEAD']), before);
+  verifyD();
+  write('A', 'first');
+  const hook = path.join(cwd, '.git', 'hooks', 'pre-commit');
+  fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  assert.equal((await gitCommit(cwd, 'refused', names, undefined, { review })).ok, false);
+  assert.equal(git(cwd, ['rev-parse', 'HEAD']), before);
+  verifyD();
+  fs.unlinkSync(hook);
+  const committed = await gitCommit(cwd, 'only reviewed', names, undefined, { review });
+  assert.equal(committed.ok, true, committed.message);
+  assert.deepEqual(git(cwd, ['diff', '--name-only', 'HEAD^', 'HEAD']).trim().split(/\r?\n/), names);
+  assert.equal(git(cwd, ['show', 'HEAD:A']).trim(), 'first');
+  verifyD();
+  assert.equal((await gitCommit(cwd, 'old base', names, undefined, { review })).status, 'review_changed');
+  const next = await gitCommitPreview(cwd);
+  verifyD();
+  const branched = await gitCommit(cwd, 'next', ['C'], undefined, { review: next.review, featureBranch: true });
+  assert.equal(branched.ok, true, branched.message);
+  assert.equal(git(cwd, ['branch', '--show-current']).trim(), 'feature/next');
+  assert.equal(git(cwd, ['diff', '--name-only', 'HEAD^', 'HEAD']).trim(), 'C');
+  verifyD();
+});
+
+test('a reviewed commit checks for changes during message generation and excludes the other staged content', async (t) => {
+  const cwd = makeTempDir();
+  t.after(() => { setTextGenerator(null); setWorkspaceAuthority(null); fs.rmSync(cwd, { recursive: true, force: true }); });
+  git(cwd, ['init', '-b', 'main']);
+  git(cwd, ['config', 'user.email', 't@local']);
+  git(cwd, ['config', 'user.name', 'T']);
+  fs.writeFileSync(path.join(cwd, 'other.txt'), 'not selected');
+  git(cwd, ['add', 'other.txt']);
+  const file = path.join(cwd, 'review.txt');
+  fs.writeFileSync(file, 'reviewed content');
+  const { review } = await gitCommitPreview(cwd);
+  setTextGenerator(async (input) => {
+    assert.match(input.stagedPatch, /reviewed content/);
+    assert.doesNotMatch(input.stagedPatch, /not selected/);
+    fs.writeFileSync(file, 'edited during generation');
+    return { subject: 'Generated', body: '' };
+  });
+  const result = await gitCommit(cwd, '', ['review.txt'], undefined, { review });
+  assert.deepEqual(result.changedPaths, ['review.txt']);
+  assert.equal(git(cwd, ['ls-files']).trim(), 'other.txt');
+  fs.unlinkSync(file);
+  const deleted = await gitCommit(cwd, 'changed', ['review.txt'], undefined, { review });
+  assert.deepEqual(deleted.changedPaths, ['review.txt']);
+});
+
+test('review supports an initial commit and explicit add/delete pairs for moves', async (t) => {
+  const cwd = makeTempDir();
+  t.after(() => { setWorkspaceAuthority(null); fs.rmSync(cwd, { recursive: true, force: true }); });
+  git(cwd, ['init', '-b', 'main']);
+  git(cwd, ['config', 'user.email', 't@local']);
+  git(cwd, ['config', 'user.name', 'T']);
+  fs.writeFileSync(path.join(cwd, 'old.md'), 'hello');
+  const commit = async (paths) => {
+    const preview = await gitCommitPreview(cwd);
+    assert.equal(preview.ok, true, preview.message);
+    assert.deepEqual(preview.review.files.map(file => file.path), paths);
+    const result = await gitCommit(cwd, '', paths, undefined, { review: preview.review });
+    assert.equal(result.ok, true, result.message);
+    assert.equal(git(cwd, ['status', '--porcelain']).trim(), '');
+  };
+  await commit(['old.md']);
+  git(cwd, ['mv', 'old.md', 'new.md']);
+  await commit(['new.md', 'old.md']);
 });
 
 function win32LiteralPath(dir, name) {

@@ -2,13 +2,15 @@
 
 # dsh-usage-panel
 
-Token usage statistics for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), shown as a page under **Settings → Usage** in the web GUI. The plugin aggregates persisted session logs (incrementally, via the session-projection mechanism) and never writes anything back.
+Token usage and estimated costs for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). The plugin aggregates usage incrementally through session projections without changing the original session logs.
 
 [简体中文](README.zh-CN.md) · [![npm](https://img.shields.io/npm/v/dsh-usage-panel)](https://www.npmjs.com/package/dsh-usage-panel) [![npm downloads](https://img.shields.io/npm/dm/dsh-usage-panel)](https://www.npmjs.com/package/dsh-usage-panel) [![CI](https://github.com/AlfredChaos/dsh-usage-panel/actions/workflows/ci.yml/badge.svg)](https://github.com/AlfredChaos/dsh-usage-panel/actions/workflows/ci.yml) [![dsh-plugin](https://img.shields.io/badge/topic-dsh--plugin-blue)](https://github.com/topics/dsh-plugin) [![Mentioned in Awesome DeepSeek Harness](https://awesome.re/mentioned-badge.svg)](https://github.com/0xsline/awesome-deepseek-harness)
 
 <img src="https://raw.githubusercontent.com/AlfredChaos/dsh-usage-panel/main/assets/demo.gif" width="620" alt="dsh-usage-panel v0.2 demo: loading, KPI count-up, heatmap entrance wipe, hover tooltips and range switching" />
 
 </div>
+
+Wisle bundles this plugin under **Settings → Usage & costs**. The installation commands below are for standalone DSH only. See [desktop integration](VENDOR.md) for loading details.
 
 ## What it shows
 
@@ -46,7 +48,7 @@ dsh plugin --profile web add github:AlfredChaos/dsh-usage-panel
 dsh plugin --profile web add ./dsh-usage-panel
 ```
 
-Restart `dsh --profile web` and open **Settings → Usage**. The npm package ships prebuilt JavaScript under `lib/` with no install scripts; GitHub installs need no pnpm build allowance either, because the same files are committed to the repository. To remove it:
+Restart `dsh --profile web` and open the plugin page in Settings. The npm package ships prebuilt JavaScript under `lib/` with no install scripts; GitHub installs need no pnpm build allowance either, because the same files are committed to the repository. To remove it:
 
 ```sh
 dsh plugin --profile web remove dsh-usage-panel
@@ -76,7 +78,7 @@ Because nothing is written back, statistics survive restarts and cover sessions 
 All money figures are **estimates, never a bill** — the plugin has no access to the DeepSeek billing system, and the numbers are computed locally from your usage.
 
 - **Periods (official)**: peak = Monday–Friday 09:00–12:00 and 14:00–18:00 Beijing; every other instant (weekends, evenings, nights, the noon break) is off-peak at the official idle rate. Off-peak prices are published as half of the peak rate.
-- **Official price table**: data file with `asOf 2026-08-17` and the source link (DeepSeek API docs), pinned by unit tests. Models: `deepseek-v4-flash`, `deepseek-v4-pro`, `deepseek-v4-flash-vision-exp`; hit / miss / output × peak / off-peak. It is the fallback every unpriced official model bills at; the 计费设置 modal no longer renders a copy of it (pick a model to see its column in the price inputs).
+- **Default prices**: for supported official models without a custom price, the estimate uses the [bundled price table](src/shared/pricing.ts). It records the models, peak and off-peak rates, reference date and source. Select a model in Billing settings to see its rates.
 - **Per-step classification**: a whole request (step) bills at its `step/start` instant — a step straddling a phase boundary is charged entirely at its start phase. Compaction never enters cost buckets.
 - **Pricing**: per-model, applied client-side from the period buckets — changing a price recomputes every figure instantly and never refolds logs. Resolver order: your custom price (provider-scoped key first, bare-model legacy fallback) → the official column → **not priced**. An unpriced model shows "set a price" / an em dash, never a guessed figure; non-DeepSeek models need a custom price before any cost appears.
 - **Custom prices**: edited in the usage panel's 计费设置 modal (per model: cache-hit, cache-miss, output; optional explicit off-peak column; per-model 峰谷计价 off for a single price). Turning that switch OFF saves the one price into **both** columns: the harness record has no flat field, it reads the three top-level numbers as the peak column and halves them when no off-peak column is present, so a flat record carrying peaks only was billed at half outside peak hours. Persisted in the **harness conversation settings section** — `ui-conversation.sessionCostPrices` — which is also the record the composer cost strip reprices from, so a price edited here shows up there immediately. Never written into session logs.

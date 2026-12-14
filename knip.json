@@ -91,9 +91,10 @@
     "tools/mobile-web-qa/{interaction-cases,run-qa,runtime-assets,server}.mjs",
     // tools/remote-web-qa/full-web-v2/run.mjs 按路径 spawnSync 的模块驱动与报告脚本
     "tools/remote-web-qa/full-web-v2/{probe-attach,report,retest-access-label,retest-git2,retest-git4,retest-lay-005-010,retest-list2,retest-list4,retest-menu3,retest-move,retest-search,retest-sync-reverse,run-chat-appr,run-cmp,run-final,run-git,run-lay,run-pair}.mjs",
-    // 全部测试文件（node --test 按路径运行）；生产模式下排除在入口外
+    // 与 project 同界，避免把 .worktrees 中其他检出的测试当成入口；生产模式排除测试。
     "!**/*.test.{js,cjs,mjs}!",
-    "**/*.test.{js,cjs,mjs}"
+    "{*,src/**/*,scripts/**/*,mobile/web/**/*,tools/**/*}.test.{js,cjs,mjs}",
+    "vendor/{dsh-cloud,dsh-deepseek-tools,dsh-engineering-policy,dsh-platform-session,dsh-shared,dsh-task-control,dsh-whale}/**/*.test.{js,cjs,mjs}"
   ],
   "project": [
     "*.{js,cjs,mjs}!",

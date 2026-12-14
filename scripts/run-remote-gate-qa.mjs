@@ -9,7 +9,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  assertDesktopHarnessHome, createSmokeDirs, electronSpawnEnv,
+  assertDesktopHarnessHome, createWritableSmokeDirs, electronSpawnEnv,
   initGitWorkspace, reservePort,
 } from './smoke-workspace.mjs'
 import { killProcessTree, spawnTreeOptions } from '../src/shared/process-tree.js'
@@ -106,8 +106,8 @@ function writeRemoteGateConfig(userData, workspace, port, { remoteEnabled = fals
   }, null, 2))
 }
 
-const dirsFull = createSmokeDirs('dsh-remote-gate-')
-const dirsCold = createSmokeDirs('dsh-remote-gate-cold-')
+const dirsFull = createWritableSmokeDirs('dsh-remote-gate-')
+const dirsCold = createWritableSmokeDirs('dsh-remote-gate-cold-')
 const keepRequested = process.env.DSH_SMOKE_KEEP === '1'
 let keepArtifacts = keepRequested
 

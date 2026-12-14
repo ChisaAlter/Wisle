@@ -90,6 +90,21 @@ test('malformed LAN URLs and Host headers return 400 without interrupting later 
   assert.equal(await request('/'), 200);
 });
 
+test('only the dedicated Whale UI viewer can be embedded by the mobile SPA', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-viewer-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'whale-ui'));
+  for (const file of ['index.html', 'viewer.html', 'whale-ui/viewer.html']) fs.writeFileSync(path.join(root, file), '<html></html>');
+  const server = createMobileWebServer({ root });
+  t.after(() => close(server));
+  const port = await listen(server);
+  for (const file of ['index.html', 'viewer.html', 'whale-ui/viewer.html']) {
+    const res = await fetch(`http://127.0.0.1:${port}/${file}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-frame-options'), file === 'whale-ui/viewer.html' ? 'SAMEORIGIN' : 'DENY');
+  }
+});
+
 test('mobile-web-server sets universally-safe security headers, no CSP (relay WS must stay open)', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dshd-mweb-'));
   t.after(() => { fs.rmSync(root, { recursive: true, force: true }); });

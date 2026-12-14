@@ -474,7 +474,7 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-user-terminal/src/client/links.ts', includes: ['parsed.username', 'parsed.password'] },
   { file: 'packages/client/ui-user-terminal/tests/links.client.spec.ts', includes: ['user:pass@127.0.0.1'] },
   { file: 'packages/client/ui-files/src/client/FilePreview.tsx', includes: ["document.execCommand('redo')"] },
-  { file: 'packages/client/ui-files/src/client/FileClosePrompt.tsx', includes: ["<p role=\"alert\">{t('error.write')}</p>"] },
+  { file: 'packages/client/ui-files/src/client/FileClosePrompt.tsx', includes: ["<p role=\"alert\">{t('error.write')}</p>", 'unsaved.conflict'] },
   { file: 'packages/client/ui-files/src/client/desktop-file-state.ts', includes: ['editor?.pause()', 'editor?.resume()'] },
   { file: 'packages/client/ui-files/src/client/fileSaveCoordinator.ts', includes: ['pause(): Promise<boolean> | null', 'resume(): void'] },
   // Office preview routing (office-runtime card): binary Office files decline

@@ -43,6 +43,13 @@ export interface VcsStatus {
   isRepo?: boolean
 }
 
+export interface CommitReview {
+  gitDir: string
+  head: string
+  branch: string | null
+  files: readonly { path: string; version: string; insertions: number; deletions: number }[]
+}
+
 /** Desktop git mutation result. */
 export interface GitResult {
   ok: boolean
@@ -57,6 +64,7 @@ export interface GitResult {
   upstreamRef?: string
   upstreamBranch?: string
   status?: string
+  changedPaths?: string[]
   number?: number
   title?: string
   pr?: VcsPr | null

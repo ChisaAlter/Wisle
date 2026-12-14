@@ -76,9 +76,7 @@ All team members with commit, review, or signing-approval privileges enforce mul
 
 ## Privacy policy
 
-Wisle is local-first and does not collect advertising, analytics, or crash-report telemetry. By default, it only performs automatic update checks (with configurable background downloads) and, when local GitHub credentials are present, a GitHub API star-status check that can be permanently disabled via "Don't ask again". All AI model calls and optional remote/cloud/marketplace features connect only when configured or triggered by the user.
-
-For full details on local storage, default background checks, user-configured endpoints, and bundled upstream components, see [PRIVACY.md](PRIVACY.md).
+See the [privacy policy](PRIVACY.md) for local storage, background checks, optional services, and data shared with upstream components.
 
 ## Reporting security or signing issues
 

@@ -29,6 +29,7 @@ describe('createLayoutStore', () => {
         viewportWidth: 1920,
         narrow: false,
         phone: false,
+        persistentRail: false,
         narrowExpanded: false,
         surfaces: 0,
         terminalDrawer: 0,

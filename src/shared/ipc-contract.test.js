@@ -36,6 +36,15 @@ function tempDir() {
 
 // --- contract shape -----------------------------------------------------------
 
+test('the workspace write channel preserves an empty expected version without changing legacy writes', () => {
+  const write = IPC_CONTRACT.find(row => row.channel === 'shell:write-file').validate;
+  const args = ['/workspace', 'note.md', 'draft'];
+  assert.deepEqual(write(args), args);
+  assert.deepEqual(write([...args, '']), [...args, '']);
+  assert.deepEqual(write([...args, 'before']), [...args, 'before']);
+  assert.deepEqual(write([...args, 42]), [...args, null]);
+});
+
 test('contract rows are well-formed and unique per (channel, kind)', () => {
   const seen = new Set();
   const kinds = new Set(['invoke', 'send', 'event']);

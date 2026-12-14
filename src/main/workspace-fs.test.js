@@ -300,6 +300,29 @@ test('readFileMedia returns png bytes and rejects non-images and traversal', asy
   }
 });
 
+test('conditional saves preserve the exact external file and serialize competing writers', async () => {
+  const cwd = makeTempDir();
+  const target = path.join(cwd, 'note.txt');
+  try {
+    for (const bytes of [Buffer.from('else'), Buffer.from([0, 1, 2, 3]), Buffer.alloc(1048577, 97)]) {
+      fs.writeFileSync(target, bytes);
+      assert.equal((await writeFile(cwd, 'note.txt', 'draft', 'base')).code, 'FILE_CHANGED');
+      assert.deepEqual(fs.readFileSync(target), bytes);
+    }
+    fs.unlinkSync(target);
+    assert.equal((await writeFile(cwd, 'note.txt', 'draft', '')).ok, false);
+    assert.equal(fs.existsSync(target), false);
+    fs.writeFileSync(target, '');
+    const results = await Promise.all(['left', 'right'].map(text => writeFile(cwd, 'note.txt', text, '')));
+    assert.deepEqual(results.map(result => result.code || 'saved').sort(), ['FILE_CHANGED', 'saved']);
+    assert.equal(fs.readFileSync(target, 'utf8'), results[0].ok ? 'left' : 'right');
+    assert.deepEqual(fs.readdirSync(cwd), ['note.txt']);
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
 test('writeFile creates missing parent directories', async () => {
   const cwd = makeTempDir();
   try {

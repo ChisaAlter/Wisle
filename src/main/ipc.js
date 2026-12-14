@@ -550,8 +550,8 @@ function registerIpc({
   handle('shell:git-pull-request', guardGitIpc((event, cwd) => git().gitReadPullRequest(cwd, event.sender.id)));
   handle('shell:git-init', guardGitIpc((_event, cwd) => git().gitInit(cwd)));
   handle('shell:git-diff', guardGitIpc((_event, cwd, options) => git().gitDiff(cwd, options), gitIpcNull));
-  // Read-only pre-commit size probe for the commit dialog. Same guard as the
-  // other Git reads so a cwd outside the authorized roots cannot be scanned.
+  // Commit previews and size checks use the same workspace guard as other Git reads.
+  handle('shell:git-commit-preview', guardGitIpc((_event, cwd) => git().gitCommitPreview(cwd)));
   handle('shell:git-check-large-files', guardGitIpc((_event, cwd) => git().gitCheckLargeFiles(cwd), gitIpcNull));
   const sendGitProgress = (event, actionId) => (progress) => {
     if (actionId == null || event.sender.isDestroyed()) return;
@@ -574,7 +574,8 @@ function registerIpc({
   handle('shell:list-dir', (_event, cwd, relativePath) => require('./workspace-fs').listDir(cwd, relativePath));
   handle('shell:read-file', (_event, cwd, relativePath) => require('./workspace-fs').readFile(cwd, relativePath));
   handle('shell:read-file-media', (_event, cwd, relativePath) => require('./workspace-fs').readFileMedia(cwd, relativePath));
-  handle('shell:write-file', (_event, cwd, relativePath, text) => require('./workspace-fs').writeFile(cwd, relativePath, text));
+  handle('shell:write-file', (_event, cwd, relativePath, text, /** @type {string | undefined} */ expectedText) =>
+    require('./workspace-fs').writeFile(cwd, relativePath, text, expectedText));
   handle('shell:create-file', (/** @type {unknown} */ _event, /** @type {string} */ cwd, /** @type {string} */ relativePath, /** @type {string | undefined} */ text) => (
     require('./workspace-fs').createFile(cwd, relativePath, text)
   ));

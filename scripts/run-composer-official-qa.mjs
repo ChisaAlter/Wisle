@@ -11,7 +11,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  assertDesktopHarnessHome, assertSmokeResult, createSmokeDirs, electronSpawnEnv,
+  assertDesktopHarnessHome, assertSmokeResult, createWritableSmokeDirs, electronSpawnEnv,
   initGitWorkspace, reservePort,
 } from './smoke-workspace.mjs'
 import { killProcessTree, spawnTreeOptions } from '../src/shared/process-tree.js'
@@ -97,7 +97,7 @@ function writeComposerQaConfig(userData, workspace, port) {
   }, null, 2))
 }
 
-const dirs = createSmokeDirs('dsh-composer-qa-')
+const dirs = createWritableSmokeDirs('dsh-composer-qa-')
 const keepRequested = process.env.DSH_SMOKE_KEEP === '1'
 let keepArtifacts = keepRequested
 

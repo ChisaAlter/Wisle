@@ -1461,7 +1461,7 @@ describe('FilePreview', () => {
     fireEvent.change(editor, { target: { value: '# Saved' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => {
-      expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'note.md', '# Saved')
+      expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'note.md', '# Saved', '# Hello')
     })
     fireEvent.click(screen.getByRole('button', { name: 'Rendered' }))
   })
@@ -1498,7 +1498,7 @@ describe('FilePreview', () => {
     fireEvent.change(editor, { target: { value: 'saved snapshot' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => {
-      expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'saved snapshot')
+      expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'saved snapshot', 'x')
     })
     // Keystrokes injected while the write is still in flight.
     fireEvent.change(screen.getByLabelText('a.ts'), { target: { value: 'saved snapshot plus' } })
@@ -1816,7 +1816,8 @@ describe('FilePreview', () => {
     )
     expect(await screen.findByLabelText('a.ts')).toBeTruthy()
     expect((screen.getByLabelText('a.ts') as HTMLTextAreaElement).value).toBe('edited')
-    expect(buffer.text).toBe('v2')
+    expect(buffer.text).toBe('v1')
+    expect(await screen.findByText('File changed on disk. Autosave paused.')).toBeTruthy()
     expect(buffer.draft).toBe('edited')
   })
 
@@ -1846,7 +1847,7 @@ describe('FilePreview', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true }))
     })
     await waitFor(() => {
-      expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'saved-by-key')
+      expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'saved-by-key', 'x')
     })
   })
   it('keeps a dirty buffer when readFile fails after remount', async () => {
@@ -1883,7 +1884,7 @@ describe('FilePreview', () => {
     expect((screen.getByLabelText('a.ts') as HTMLTextAreaElement).value).toBe('edited')
   })
 
-  it('saves a dirty draft after the last read failed', async () => {
+  it('prevents a close save after the last read failed', async () => {
     let save: (() => Promise<boolean>) | null = null
     const writeFile = vi.fn(async () => ({ ok: true as const }))
     render(
@@ -1908,10 +1909,9 @@ describe('FilePreview', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy()
     expect((screen.getByLabelText('a.ts') as HTMLTextAreaElement).value).toBe('edited')
     await act(async () => {
-      expect(await save?.()).toBe(true)
+      expect(await save?.()).toBe(false)
     })
-    expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'edited')
-    expect(screen.queryByText('gone')).toBeNull()
+    expect(writeFile).not.toHaveBeenCalled()
   })
 
   it('lets a dirty markdown draft switch to source after the last read failed', async () => {
@@ -1937,7 +1937,7 @@ describe('FilePreview', () => {
     expect((await screen.findByLabelText('note.md') as HTMLTextAreaElement).value).toBe('# edited')
   })
 
-  it('keeps a dirty draft editable and saveable after a truncated reread', async () => {
+  it('keeps a dirty draft editable but not saveable after a truncated reread', async () => {
     const writeFile = vi.fn(async () => ({ ok: true as const }))
     render(
       <FilePreview
@@ -1957,13 +1957,11 @@ describe('FilePreview', () => {
         t={t}
       />,
     )
-    expect(await screen.findByText('File is too large; showing the beginning.')).toBeTruthy()
+    expect(await screen.findByText('Could not read the full text on disk. Autosave paused; draft retained.')).toBeTruthy()
     expect((screen.getByLabelText('a.ts') as HTMLTextAreaElement).value).toBe('edited')
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => {
-      expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'edited')
-    })
-    expect(screen.queryByText('File is too large; showing the beginning.')).toBeNull()
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Overwrite disk with draft' })).toBeNull()
+    expect(writeFile).not.toHaveBeenCalled()
   })
 
   it('lets a dirty markdown draft switch to source after a truncated reread', async () => {
@@ -1985,11 +1983,11 @@ describe('FilePreview', () => {
         t={t}
       />,
     )
-    expect(await screen.findByText('File is too large; showing the beginning.')).toBeTruthy()
+    expect(await screen.findByText('Could not read the full text on disk. Autosave paused; draft retained.')).toBeTruthy()
     expect((await screen.findByLabelText('note.md') as HTMLTextAreaElement).value).toBe('# edited')
   })
 
-  it('keeps a dirty draft editable and saveable after a binary reread', async () => {
+  it('keeps a dirty draft editable but not saveable after a binary reread', async () => {
     const writeFile = vi.fn(async () => ({ ok: true as const }))
     render(
       <FilePreview
@@ -2009,13 +2007,11 @@ describe('FilePreview', () => {
         t={t}
       />,
     )
-    expect(await screen.findByText('This binary file cannot be previewed.')).toBeTruthy()
+    expect(await screen.findByText('Could not read the full text on disk. Autosave paused; draft retained.')).toBeTruthy()
     expect((screen.getByLabelText('a.ts') as HTMLTextAreaElement).value).toBe('edited')
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => {
-      expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'edited')
-    })
-    expect(screen.queryByText('This binary file cannot be previewed.')).toBeNull()
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Overwrite disk with draft' })).toBeNull()
+    expect(writeFile).not.toHaveBeenCalled()
   })
 
   it('lets a dirty markdown draft switch to source when cwd is missing', async () => {
@@ -2070,7 +2066,7 @@ describe('FilePreview', () => {
     expect((screen.getByLabelText('a.ts') as HTMLTextAreaElement).value).toBe('from-disk')
   })
 
-  it('refuses save once when disk diverged, then overwrites on the second save', async () => {
+  it('keeps autosave and Save blocked until the user reviews the current disk version', async () => {
     let disk = 'v1'
     const writeFile = vi.fn(async (_cwd: string, _path: string, text: string) => {
       disk = text
@@ -2099,12 +2095,21 @@ describe('FilePreview', () => {
     disk = 'theirs'
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     const failure = await screen.findByRole('alert')
-    expect(within(failure).getByText('The file changed on disk. Save again to overwrite.')).toBeTruthy()
+    expect(within(failure).getByText('File changed on disk. Autosave paused.')).toBeTruthy()
     expect(writeFile).not.toHaveBeenCalled()
     expect((screen.getByLabelText('a.ts') as HTMLTextAreaElement).value).toBe('mine')
-    fireEvent.click(within(failure).getByRole('button', { name: 'Save' }))
+    fireEvent.change(editor, { target: { value: 'mine again' } })
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
+    expect(writeFile).not.toHaveBeenCalled()
+    disk = 'third'
+    fireEvent.click(within(failure).getByRole('button', { name: 'Overwrite disk with draft' }))
+    fireEvent.click(within(failure).getByText('Compare changes'))
+    await waitFor(() => { expect(failure.querySelector('pre')?.textContent).toBe('third') })
+    expect(writeFile).not.toHaveBeenCalled()
+    fireEvent.click(within(failure).getByRole('button', { name: 'Overwrite disk with draft' }))
     await waitFor(() => {
-      expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'mine')
+      expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'mine again', 'third')
     })
   })
 
@@ -2151,8 +2156,12 @@ describe('FilePreview', () => {
     rerender(preview(true))
     await waitFor(() => { expect(reads).toEqual(['v2']) })
     expect((screen.getByLabelText('a.ts') as HTMLTextAreaElement).value).toBe('edited')
-    expect(buffer.text).toBe('v2')
+    expect(buffer.text).toBe('v1')
     expect(buffer.draft).toBe('edited')
+    fireEvent.change(screen.getByLabelText('a.ts'), { target: { value: 'later' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Use disk version' }))
+    await waitFor(() => { expect((screen.getByLabelText('a.ts') as HTMLTextAreaElement).value).toBe('v2') })
+    expect(buffer.draft).toBe('')
   })
 
   it('does not save with Ctrl+S while the tab is inactive', async () => {
@@ -2211,7 +2220,7 @@ describe('FilePreview', () => {
       await Promise.resolve()
       await Promise.resolve()
     })
-    expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'latest text')
+    expect(writeFile).toHaveBeenCalledWith('/tmp/proj', 'a.ts', 'latest text', 'x')
   })
 
   it('does not write a dirty draft when unmounted before autosave', async () => {
@@ -2272,7 +2281,7 @@ describe('FilePreview', () => {
     fireEvent.change(editor, { target: { value: 'mine' } })
     disk = 'theirs'
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    expect(await screen.findByText('The file changed on disk. Save again to overwrite.')).toBeTruthy()
+    expect(await screen.findByText('File changed on disk. Autosave paused.')).toBeTruthy()
     expect(writeFile).not.toHaveBeenCalled()
     unmount()
     await act(async () => {

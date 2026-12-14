@@ -16,6 +16,7 @@ import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {
+  CommitReview,
   DefaultBranchConfirmableAction,
   GitActionIconName,
   GitProgressEvent,
@@ -127,7 +128,8 @@ export interface GitActionsInjected {
   gitFetchForStatus: (cwd: string) => Promise<VcsStatus | null>
   gitReadPullRequest: (cwd: string) => Promise<GitResult & { pr?: VcsStatus['pr'] }>
   gitInit: (cwd: string) => Promise<GitResult>
-  gitCommit: (cwd: string, message: string, filePaths?: readonly string[], actionId?: number, options?: { featureBranch?: boolean }) => Promise<GitResult>
+  gitCommitPreview: (cwd: string) => Promise<GitResult & { review?: CommitReview }>
+  gitCommit: (cwd: string, message: string, filePaths?: readonly string[], actionId?: number, options?: { featureBranch?: boolean; review?: CommitReview }) => Promise<GitResult>
   gitPush: (cwd: string, actionId?: number) => Promise<GitResult>
   gitPull: (cwd: string, actionId?: number) => Promise<GitResult>
   onGitProgress: (handler: (event: GitProgressEvent) => void) => () => void
@@ -159,12 +161,17 @@ export type GitActionsProps =
   & PropsLocale<typeof NS>
   & InjectFace<GitActionsInjected>
 
+interface CommitSelection {
+  filePaths: readonly string[]
+  review: CommitReview
+}
+
 interface PendingDefaultBranchAction {
   action: DefaultBranchConfirmableAction
   branchName: string
   includesCommit: boolean
   commitMessage?: string
-  filePaths?: readonly string[]
+  selection?: CommitSelection
 }
 
 function localizeGitLabel(label: string, t: GitActionsProps['t']): string {
@@ -283,6 +290,7 @@ export function GitActionsControl({
   gitFetchForStatus,
   gitReadPullRequest,
   gitInit,
+  gitCommitPreview,
   gitCommit,
   gitPush,
   gitPull,
@@ -327,6 +335,9 @@ export function GitActionsControl({
   const [menuOpen, setMenuOpen] = useState(false)
   const [revealedParts, setRevealedParts] = useState({ branch: false, action: false })
   const [commitOpen, setCommitOpen] = useState(false)
+  const [commitAction, setCommitAction] = useState<GitStackedAction>('commit')
+  const [review, setReview] = useState<CommitReview | null>(null)
+  const [reviewNotice, setReviewNotice] = useState('')
   const [largeFiles, setLargeFiles] = useState<LargeFileWarning[]>([])
   const [commitMessage, setCommitMessage] = useState('')
   const [excludedFiles, setExcludedFiles] = useState<Set<string>>(() => new Set())
@@ -343,7 +354,7 @@ export function GitActionsControl({
     unwatchLabelRoom.current?.()
     unwatchLabelRoom.current = toolbar === null ? null : watchLabelRoom(toolbar)
   }, [])
-  const largeFileScanSeq = useRef(0)
+  const reviewSeq = useRef(0)
   const lastProgressLine = useRef<string | null>(null)
   const currentPhaseLabel = useRef('Running git action...')
 
@@ -405,6 +416,14 @@ export function GitActionsControl({
   useEffect(() => {
     activeStore.setBusy(busy)
   }, [activeStore, busy])
+
+  useEffect(() => {
+    reviewSeq.current += 1
+    setPending(null)
+    setCommitOpen(false)
+    setCommitMessage('')
+    setReview(null)
+  }, [cwd])
 
   useEffect(() => {
     if (!onConversation) {
@@ -487,7 +506,7 @@ export function GitActionsControl({
   const isDefaultRef = status?.isDefaultRef ?? false
   const hasPrimaryRemote = status?.hasPrimaryRemote ?? false
   const isRepo = status?.isRepo ?? true
-  const commitFiles = status?.workingTree.files ?? []
+  const commitFiles = review?.files ?? []
   const canPublish = loaded && status !== null && isRepo && !hasPrimaryRemote
   const showInit = loaded && cwd !== undefined && status !== null && ! isRepo
   const quickAction = useMemo(() => {
@@ -542,48 +561,69 @@ export function GitActionsControl({
   const closeCommit = (): void => {
     // Bump the scan generation so an in-flight host answer cannot repopulate
     // the warnings of a dialog the user already dismissed.
-    largeFileScanSeq.current += 1
+    reviewSeq.current += 1
     setCommitOpen(false)
+    setReview(null)
     setCommitMessage('')
     setExcludedFiles(new Set())
     setEditingFiles(false)
     setLargeFiles([])
   }
 
-  const openCommit = (): void => {
+  const openCommit = (action: GitStackedAction = 'commit', notice = '', previous?: CommitSelection): void => {
+    if (cwd === undefined) return
+    setCommitAction(action)
+    setReview(null)
+    setReviewNotice(notice)
     setExcludedFiles(new Set())
     setEditingFiles(false)
     setCommitOpen(true)
     // Clear the previous dialog's answer: a warning must never describe the
     // commit the user is about to review from a stale scan.
     setLargeFiles([])
-    const scan = largeFileScanSeq.current + 1
-    largeFileScanSeq.current = scan
-    if (cwd !== undefined) {
-      void gitCheckLargeFiles(cwd).then((result) => {
-        if (largeFileScanSeq.current !== scan) return
-        setLargeFiles(result.ok && Array.isArray(result.files) ? result.files : [])
-      }).catch(() => {
-        if (largeFileScanSeq.current !== scan) return
-        setLargeFiles([])
-      })
-    }
+    const scan = ++reviewSeq.current
+    void gitCommitPreview(cwd).then((result) => {
+      if (reviewSeq.current !== scan) return
+      if (!result.ok || !result.review) throw new Error(result.message ?? t('error.fallback'))
+      setReview(result.review)
+      if (previous) {
+        const selected = new Set(previous.filePaths)
+        setExcludedFiles(new Set(result.review.files.filter(file => !selected.has(file.path)).map(file => file.path)))
+      }
+    }).catch((error: unknown) => {
+      if (reviewSeq.current !== scan) return
+      closeCommit()
+      failProgress(thrownMessage(error, t('error.fallback')))
+    })
+    void gitCheckLargeFiles(cwd).then((result) => {
+      if (reviewSeq.current !== scan) return
+      setLargeFiles(result.ok && Array.isArray(result.files) ? result.files : [])
+    }).catch(() => {
+      if (reviewSeq.current === scan) setLargeFiles([])
+    })
   }
 
-  const selectedCommitPaths = (): string[] | undefined => {
-    const selected = commitFiles.filter(file => !excludedFiles.has(file.path)).map(file => file.path)
-    if (selected.length === 0 || selected.length === commitFiles.length) return undefined
-    return selected
+  const confirmCommit = (featureBranch: boolean): void => {
+    const filePaths = commitFiles.filter(file => !excludedFiles.has(file.path)).map(file => file.path)
+    if (!review || !filePaths.length) return
+    closeCommit()
+    void runStacked(commitAction, {
+      commitMessage,
+      selection: { filePaths, review },
+      ...(featureBranch ? { featureBranch: true, skipConfirm: true } : {}),
+    })
   }
 
   const runStacked = async (
     action: GitStackedAction,
-    options: { commitMessage?: string; skipConfirm?: boolean; filePaths?: readonly string[]; featureBranch?: boolean } = {},
+    options: { commitMessage?: string; skipConfirm?: boolean; selection?: CommitSelection; featureBranch?: boolean } = {},
   ): Promise<void> => {
     if (cwd === undefined) return
-    // A feature ref forces a commit step even when the working tree looks clean.
-    const includesCommitPreview = (action === 'commit' || action === 'commit_push' || action === 'commit_push_pr')
-      && (action === 'commit' || Boolean(status?.hasWorkingTreeChanges) || Boolean(options.featureBranch))
+    const includesCommitPreview = options.selection !== undefined
+    if (!includesCommitPreview && (action === 'commit' || ((action === 'commit_push' || action === 'commit_push_pr') && status?.hasWorkingTreeChanges))) {
+      openCommit(action)
+      return
+    }
     // Leaving via a feature ref skips the default-branch prompt.
     const actionIsDefaultBranch = options.featureBranch ? false : isDefaultRef
     if (
@@ -596,7 +636,7 @@ export function GitActionsControl({
         branchName: status.refName,
         includesCommit: includesCommitPreview,
         ...(options.commitMessage ? { commitMessage: options.commitMessage } : {}),
-        ...(options.filePaths ? { filePaths: options.filePaths } : {}),
+        ...(options.selection ? { selection: options.selection } : {}),
       })
       return
     }
@@ -629,10 +669,8 @@ export function GitActionsControl({
         activeStore.applyLive(cwd, live)
       }
       const actionStatus = live ?? previewStatus
-      // Always run the commit step for commit_* actions.
-      // A clean tree is skipped_no_changes on the desktop, not a skipped IPC call.
-      const wantsCommit = action === 'commit' || action === 'commit_push' || action === 'commit_push_pr'
-      if (options.featureBranch && !wantsCommit) {
+      // A push of existing commits must not pick up new edits during refresh.
+      if (options.featureBranch && !options.selection) {
         failProgress('Feature-branch checkout is only supported for commit actions.')
         return
       }
@@ -644,14 +682,24 @@ export function GitActionsControl({
         failProgress('Commit local changes before creating a PR.')
         return
       }
-      if (wantsCommit) {
+      if (options.selection) {
+        const request = reviewSeq.current
         const committed = await gitCommit(
           cwd,
           options.commitMessage?.trim() ?? '',
-          options.filePaths,
+          options.selection.filePaths,
           actionId,
-          options.featureBranch ? { featureBranch: true } : undefined,
+          { review: options.selection.review, ...(options.featureBranch ? { featureBranch: true } : {}) },
         )
+        if (committed.status === 'review_changed') {
+          setProgress(null)
+          if (reviewSeq.current === request) {
+            const changes = committed.changedPaths?.join(', ') || committed.message || fallback
+            setCommitMessage(options.commitMessage ?? '')
+            openCommit(action, t('commit.changed', { changes }), options.selection)
+          }
+          return
+        }
         const failed = failureMessage(committed, fallback)
         if (failed !== undefined) {
           failProgress(failed)
@@ -956,7 +1004,11 @@ export function GitActionsControl({
 
       <CommitDialog
         open={!showInit && commitOpen}
-        branchName={status?.refName ?? null}
+        loading={!review}
+        notice={reviewNotice}
+        {...(commitAction === 'commit_push' ? { combinedAction: t('action.commitPush') }
+          : commitAction === 'commit_push_pr' ? { combinedAction: t('action.commitPushCreate', { short: getChangeRequestTerminology(status?.sourceControlProvider).shortLabel }) } : {})}
+        branchName={review ? review.branch : status?.refName ?? null}
         isDefaultRef={isDefaultRef}
         files={commitFiles}
         excluded={excludedFiles}
@@ -979,26 +1031,8 @@ export function GitActionsControl({
           const allOn = commitFiles.length > 0 && commitFiles.every(file => !excludedFiles.has(file.path))
           setExcludedFiles(allOn ? new Set(commitFiles.map(file => file.path)) : new Set())
         }}
-        onCommit={() => {
-          const message = commitMessage
-          const filePaths = selectedCommitPaths()
-          closeCommit()
-          void runStacked('commit', {
-            commitMessage: message,
-            ...(filePaths ? { filePaths } : {}),
-          })
-        }}
-        onCommitNewRef={() => {
-          const message = commitMessage
-          const filePaths = selectedCommitPaths()
-          closeCommit()
-          void runStacked('commit', {
-            commitMessage: message,
-            featureBranch: true,
-            skipConfirm: true,
-            ...(filePaths ? { filePaths } : {}),
-          })
-        }}
+        onCommit={() => { confirmCommit(false) }}
+        onCommitNewRef={() => { confirmCommit(true) }}
         onOpenFile={(filePath) => {
           if (cwd === undefined) return
           void openWorkspacePath(cwd, filePath).then((result) => {
@@ -1087,7 +1121,7 @@ export function GitActionsControl({
                 void runStacked(next.action, {
                   skipConfirm: true,
                   ...(next.commitMessage ? { commitMessage: next.commitMessage } : {}),
-                  ...(next.filePaths ? { filePaths: next.filePaths } : {}),
+                  ...(next.selection ? { selection: next.selection } : {}),
                 })
               }}
             >
@@ -1106,7 +1140,7 @@ export function GitActionsControl({
                     skipConfirm: true,
                     featureBranch: true,
                     ...(next.commitMessage ? { commitMessage: next.commitMessage } : {}),
-                    ...(next.filePaths ? { filePaths: next.filePaths } : {}),
+                    ...(next.selection ? { selection: next.selection } : {}),
                   })
                 }}
               >

@@ -16,12 +16,16 @@ import okhttp3.Request
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+internal enum class PatchOutcome { Pending, Confirmed, Failed, Interrupted, Invalid }
+
 internal data class NativeWhaleUiStatePatch(
     val callId: String,
     val targetId: String,
     val statePatch: JsonObject,
-    val streaming: Boolean = false,
-)
+    val outcome: PatchOutcome,
+) {
+    val streaming: Boolean get() = outcome == PatchOutcome.Pending
+}
 
 internal data class NativeWhaleUiPayload(
     val instanceKey: String,

@@ -503,9 +503,11 @@ function createMobileWebServer(options = {}) {
 
   const server = http.createServer((req, res) => {
     let asset;
+    let isCardViewer = false;
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
       asset = resolveSpaAsset(root, url.pathname);
+      isCardViewer = url.pathname === '/whale-ui/viewer.html';
     } catch {
       res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
       res.end('Bad request');
@@ -521,7 +523,8 @@ function createMobileWebServer(options = {}) {
       'cache-control': /html/.test(asset.type) ? 'no-store' : 'no-cache',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
-      'x-frame-options': 'DENY',
+      // Only the dedicated, sandboxed card document is embedded by this SPA.
+      'x-frame-options': isCardViewer ? 'SAMEORIGIN' : 'DENY',
     };
     if (req.method === 'HEAD') {
       res.writeHead(200, headers);

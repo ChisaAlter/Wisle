@@ -3086,6 +3086,30 @@ class DshViewModel(
         _trimMemoryEvents.tryEmit(level)
         memoryTrimTick++
     }
+    /** Card actions are standalone prompts, not submissions of the open composer. */
+    internal suspend fun sendCardPrompt(owner: String, id: String, text: String, mode: String) {
+        val connection = client ?: error("连接已断开")
+        val epoch = generation
+        check(owner == uiOwnerEpoch && id.isNotBlank() && id == chat.sessionId) { "卡片所属的会话已切换" }
+        check(!connecting && !chat.offline && catalogReady) { "连接已断开" }
+        check(!chat.busy && !chat.loading) { "当前会话正在处理其他请求" }
+        check(chat.readOnly.isBlank()) { chat.readOnly }
+        check(chat.approval == null && chat.question == null) { "请先处理当前会话的审批或问题" }
+        update { copy(busy = true, banner = "") }
+        try {
+            val receipt = connection.host("session.prompt", cardPromptPayload(id, text, chat.running, mode)).objectValue()
+            check(receipt["accepted"].flag() || (receipt.string("id").isNotBlank() && receipt.string("type") == "user/message")) {
+                "未能确认消息发送，请同步后重试"
+            }
+            if (epoch == generation && owner == uiOwnerEpoch && chat.sessionId == id) {
+                update { copy(running = true) }
+                action { active, current -> loadHistory(active, current, id) }
+            }
+        } finally {
+            if (epoch == generation && owner == uiOwnerEpoch && chat.sessionId == id) update { copy(busy = false) }
+        }
+    }
+
     internal fun onChatAction(request: NativeChatAction) {
         if (request.type == "draft") { if (request.sessionId == chat.sessionId && chat.readOnly.isBlank()) saveDraft(request.sessionId, request.text); return }
         if (request.type == "refresh") { modelCatalogDirty = true; onForeground(); return }
