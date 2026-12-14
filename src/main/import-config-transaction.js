@@ -49,6 +49,26 @@ function unchanged(a, b) {
   return a && b ? sameFile(a, b) && a.size === b.size && a.mtimeMs === b.mtimeMs : a === b;
 }
 
+/** @param {string} file @param {Version|null} prior */
+function checkDestination(file, prior) {
+  if (!unchanged(inspectPrivateImportFile(file), prior)) throw new Error('import-destination-changed');
+}
+
+/** Read from the verified file even if its name changes while staging.
+ * @param {string} file @param {Version} prior
+ */
+function readPrior(file, prior) {
+  checkDestination(file, prior);
+  const fd = fs.openSync(file, 'r');
+  try {
+    const stat = fs.fstatSync(fd);
+    if (stat.nlink !== 1 || !unchanged(stat, prior)) throw new Error('import-destination-changed');
+    return fs.readFileSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** @param {string} file @param {Version | undefined} owner */
 function removeOwned(file, owner) {
   if (!owner) return;
@@ -88,12 +108,12 @@ function stage(file, bytes, register) {
 function writeFileAtomicPrivate(file, text) {
   const original = inspectPrivateImportFile(file);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (!unchanged(inspectPrivateImportFile(file), original)) throw new Error('import-destination-changed');
+  checkDestination(file, original);
   const tmp = file + '.import-tmp-' + randomUUID();
   let owned;
   try {
     const staged = stage(tmp, text, owner => { owned = owner; });
-    if (!unchanged(inspectPrivateImportFile(file), original)) throw new Error('import-destination-changed');
+    checkDestination(file, original);
     if (!unchanged(inspectPrivateImportFile(tmp), staged)) throw new Error('unsafe-destination-temp-changed');
     renameWithRetrySync(tmp, file);
   } finally {
@@ -167,13 +187,13 @@ function publishConfigFiles(home, changes, save) {
     for (const row of txn.files) {
       const file = path.join(home, row.name);
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      if (!unchanged(inspectPrivateImportFile(file), row.prior)) throw new Error('import-destination-changed');
+      checkDestination(file, row.prior);
       row.tmp = stage(file + '.import-tmp-' + txn.id, /** @type {string} */ (changes.get(file)), owner => {
         row.tmp = owner;
         save(txn);
       });
       if (row.prior !== null && txn.files.length > 1) {
-        row.bak = stage(file + '.import-bak-' + txn.id, fs.readFileSync(file), owner => {
+        row.bak = stage(file + '.import-bak-' + txn.id, readPrior(file, row.prior), owner => {
           row.bak = owner;
           save(txn);
         });
@@ -181,13 +201,16 @@ function publishConfigFiles(home, changes, save) {
     }
     // A single atomic rename needs no backup or rollback marker.
     if (txn.files.length > 1) {
+      // A later stage can race an earlier destination. Until publication starts
+      // only the private files need cleanup, even if a destination has changed.
+      for (const row of txn.files) checkDestination(path.join(home, row.name), row.prior);
       save({ ...txn, phase: 'publishing' });
       txn.phase = 'publishing';
     }
     for (const row of txn.files) {
       const file = path.join(home, row.name);
       const tmp = file + '.import-tmp-' + txn.id;
-      if (!unchanged(inspectPrivateImportFile(file), row.prior)) throw new Error('import-destination-changed');
+      checkDestination(file, row.prior);
       if (!unchanged(inspectPrivateImportFile(tmp), row.tmp)) throw new Error('unsafe-destination-temp-changed');
       renameWithRetrySync(tmp, file);
     }

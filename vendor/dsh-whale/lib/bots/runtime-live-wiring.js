@@ -6,7 +6,7 @@
  * - `writableDirs` non-Git boundary validation, deduplication, and `bots.get` view
  */
 import { controllerFrom } from '../shared.js';
-import { validateNonGitWritableDir } from './bot-tools-guard.js';
+import { validateNonGitWritableDir } from './writable-dir.js';
 import { buildInternalUserMessage, resolveLiveAgent } from './session-work.js';
 
 const END_TURN_TOOL_NAME = 'end_turn';

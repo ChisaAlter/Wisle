@@ -924,6 +924,39 @@ test('recoverPendingDeltas finalizes committed journals by pruning empty dirs an
   }
 });
 
+test('interrupted cleanup never replays the previous committing journal over a committed update', async () => {
+  const { recoverPendingDeltas } = require('./apply');
+  const { withOwnedTempDir } = require('../../shared/fs-safe');
+  await withOwnedTempDir('delta-cleanup-', target => {
+    const stage = path.join(target, '.dshd-delta-committed');
+    const old = path.join(stage, 'old');
+    const ops = [{ op: 'add', path: 'added.txt' }, { op: 'patch', path: 'app.exe', backup: path.join(old, '0') }];
+    writeTree(target, { 'added.txt': 'added', 'app.exe': 'updated' });
+    writeTree(stage, {
+      'journal.json': JSON.stringify({ phase: 'committed', ops }),
+      'journal.json.prev': JSON.stringify({ phase: 'committing', ops }),
+      'old/0': 'original',
+    });
+    const io = Object.create(fs);
+    const remove = process.platform === 'win32' ? 'unlinkSync' : 'rmSync';
+    let failures = 0;
+    io[remove] = (file, ...args) => {
+      if (file === old || file === path.join(old, '0')) {
+        failures++;
+        throw Object.assign(new Error('backup locked'), { code: 'EBUSY' });
+      }
+      return fs[remove](file, ...args);
+    };
+    recoverPendingDeltas(target, { fs: io });
+    assert.equal(failures, 2);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(stage, 'journal.json'), 'utf8')).phase, 'committed');
+    assert.equal(recoverPendingDeltas(target).recovered, 1);
+    assert.equal(fs.existsSync(stage), false);
+    assert.equal(fs.readFileSync(path.join(target, 'app.exe'), 'utf8'), 'updated');
+    assert.equal(fs.readFileSync(path.join(target, 'added.txt'), 'utf8'), 'added');
+  });
+});
+
 test('recoverPendingDeltas retains staging directory and throws rollbackIncomplete on corrupt journal.json', () => {
   const { recoverPendingDeltas } = require('./apply');
   const dir = tmpdir();
