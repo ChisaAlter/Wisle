@@ -649,7 +649,10 @@ internal fun DesktopBottomSpacer(state: NativeDesktopState) {
 }
 
 @Composable
-internal fun DesktopNote(text: String) { Text(text, Modifier.fillMaxWidth().padding(vertical = 4.dp), color = dsh().labelTertiary, fontSize = 12.sp, lineHeight = 18.sp) }
+internal fun DesktopNote(text: String, error: Boolean = false) {
+    Text(text, Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        color = if (error) dsh().error else dsh().labelTertiary, fontSize = 12.sp, lineHeight = 18.sp)
+}
 @Composable
 internal fun DesktopButton(label: String, enabled: Boolean, onClick: () -> Unit) { OutlinedButton(onClick, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) { Text(label, fontSize = 14.sp) } }
 @Composable

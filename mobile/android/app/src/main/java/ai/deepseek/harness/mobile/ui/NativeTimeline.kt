@@ -393,10 +393,9 @@ internal fun NativeTimeline(
                 val isLast = item.id == displayItems.lastOrNull()?.id
                 Box(if (isLast) Modifier.onSizeChanged { lastSize = it } else Modifier) {
                     when (item) {
-                        is DisplayItem.TurnProcess -> NativeTurnProcessCard(item, sendAssistantPrompt)
+                        is DisplayItem.TurnProcess -> NativeTurnProcessCard(item)
                         is DisplayItem.SingleRow -> NativeMessage(
                             row = item.row,
-                            onActionPrompt = sendAssistantPrompt,
                             onOpenDiff = onOpenDiff,
                             onRetry = retryTurn,
                             onEdit = if (item.row.role == "user" && item.row.seq != null && item.row.seq == latestEditableSeq && onStartEditMessage != null) {
@@ -464,7 +463,6 @@ internal fun NativeTimeline(
 @Composable
 private fun NativeTurnProcessCard(
     item: DisplayItem.TurnProcess,
-    onActionPrompt: ((String) -> Unit)?,
 ) {
     val colors = dsh()
     val preferences = LocalMobilePreferences.current
@@ -538,7 +536,7 @@ private fun NativeTurnProcessCard(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item.rows.forEach { inner ->
-                    NativeMessage(inner, onActionPrompt, insideProcess = true)
+                    NativeMessage(inner, insideProcess = true)
                 }
             }
         }
@@ -579,7 +577,6 @@ internal fun NativeConnectionNotice(state: NativeChatState, onAction: (NativeCha
 @Composable
 private fun NativeMessage(
     row: NativeRow,
-    onActionPrompt: ((String) -> Unit)? = null,
     insideProcess: Boolean = false,
     onOpenDiff: (() -> Unit)? = null,
     onRetry: (() -> Unit)? = null,
@@ -735,7 +732,6 @@ private fun NativeMessage(
                                 text = row.text,
                                 instanceKey = "md:${row.id}",
                                 streaming = row.running,
-                                onActionPrompt = onActionPrompt,
                             )
                         }
                     } else if (row.role == "error") {
@@ -781,7 +777,6 @@ private fun NativeMessage(
                         NativeWhaleUiCard(
                             payload = row.whaleUi,
                             modifier = Modifier.padding(top = if (row.text.isNotBlank()) 6.dp else 0.dp),
-                            onSendAssistantMessage = onActionPrompt,
                         )
                     }
                     row.images.forEachIndexed { index, image ->

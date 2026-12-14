@@ -14,7 +14,7 @@ import type {
   ChatConversationViewNode, SteeringMessageNode, UserMessageNode,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ChatNodeViewProps, UserContentInput } from '../src/client/contract/slots.ts'
-import { SteeringMessageNodeView, stripWhaleUiStateTags, UserMessageNodeView } from '../src/client/chat/MessageItem.tsx'
+import { SteeringMessageNodeView, UserMessageNodeView } from '../src/client/chat/MessageItem.tsx'
 import { zh } from '../src/client/locale.ts'
 import { createUserContentFixture } from './user-content-component-fixture.tsx'
 import { unusedImageLoader } from './reasoning-component-fixture.tsx'
@@ -164,8 +164,19 @@ describe('official user renderer origin seat', () => {
         await Promise.resolve()
       })
       expect(writeText).toHaveBeenCalledWith('按最新预算重新计算')
-      expect(stripWhaleUiStateTags('first\n\n<whale-ui-state surface="a" title="b">\n{"$x":1}\n</whale-ui-state>\n\nsecond'))
-        .toBe('first\n\nsecond')
+      const example = '示例\r\n\r\n```xml\r\n<whale-ui-state>{"$qty":1}</whale-ui-state>\r\n```\r\n'
+      const withContext: UserMessageNode = {
+        ...userData,
+        content: [
+          { type: 'text', text: example },
+          { type: 'text', text: '\n\n<whale-ui-state origin="whale-ui" surface="s1:tool:1" title="预算">\n{"$budget":9000}\n</whale-ui-state>' },
+        ] as never,
+      }
+      view.rerender(<UserMessageNodeView key="example" {...viewProps(withContext)} {...userSlots} />)
+      expect(view.container.textContent).toContain('$qty')
+      expect(view.container.textContent).not.toContain('$budget')
+      await act(async () => { fireEvent.click(view.getByRole('button', { name: '复制' })); await Promise.resolve() })
+      expect(writeText).toHaveBeenLastCalledWith(example)
     } finally {
       if (previousClipboard === undefined) Reflect.deleteProperty(navigator, 'clipboard')
       else Object.defineProperty(navigator, 'clipboard', previousClipboard)

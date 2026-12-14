@@ -1834,6 +1834,8 @@ button { cursor: pointer; }
 .md-code-copy:hover, .msg-action:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-secondary); }
 .md-code-block .md-code { margin: 0; border: 0; border-radius: 0; background: transparent; }
 .whale-ui-card {
+  /* The log scrolls; a new message must not squeeze the viewer below its controls. */
+  flex-shrink: 0;
   margin: 0 0 8px; border: 1px solid var(--dsw-alias-border-l1); border-radius: 12px;
   background: var(--dsw-alias-bg-layer-1); overflow: hidden;
 }

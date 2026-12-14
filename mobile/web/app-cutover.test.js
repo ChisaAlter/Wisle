@@ -48,6 +48,10 @@ test('composer and drawer gaps follow the 4px spacing grid', () => {
   assert.equal(css.includes('.composer-side { display: flex; align-items: center; gap: 2px; }'), false);
 });
 
+test('a long log scrolls instead of shrinking the interactive card below its controls', () => {
+  assert.match(css, /\.whale-ui-card\s*\{[^}]*flex-shrink:\s*0;/);
+});
+
 test('unsaved appearance keeps the default glass value while an explicit zero remains valid', () => {
   const context = { localStorage: { getItem: () => null } };
   runInNewContext(sliceInFile('const PHONE_KEYS = ', 'function persistPhoneStore('), context);
@@ -167,8 +171,8 @@ test('live history ticks fetch a small window and keep older pages the user load
 });
 
 test('sends carry a stable request id and show a pending bubble until the host echoes them', () => {
-  const send = sliceInFile('async function sendPrompt()', 'function finishSubmittedDraft(');
-  assert.match(send, /promptIdentity\(state\.promptIdentity/);
+  const send = sliceInFile('async function sendPrompt(', 'function finishSubmittedDraft(');
+  assert.match(send, /promptIdentity\(card \? null : state\.promptIdentity/);
   assert.match(send, /requestId: identity\.requestId, mode/);
   assert.match(send, /receipt\?\.value\?\.accepted === false/);
   assert.match(send, /state\.outbox = state\.outbox\.filter\(\(item\) => item !== entry\)/);
@@ -300,7 +304,7 @@ test('running→idle status frame triggers one final history pull for the open s
 });
 
 test('sendPrompt refuses images on a model that declares no image input before session.prompt', () => {
-  const send = sliceInFile('async function sendPrompt()', "await call('session.prompt'");
+  const send = sliceInFile('async function sendPrompt(', "await call('session.prompt'");
   assert.match(send, /attachmentGuard\(\{ current: currentModelState\(\)\.current, attachments: images \}\)/);
   assert.match(send, /showBanner\(guard\.message\)/);
 });
@@ -317,7 +321,7 @@ test('logout rotates the mobile clientId so an in-tab re-pair does not stall', (
 });
 
 test('sending the first prompt promotes the blank session into the live drawer', () => {
-  const send = sliceInFile('async function sendPrompt()', 'async function cancelRun()');
+  const send = sliceInFile('async function sendPrompt(', 'async function cancelRun()');
   assert.match(send, /row\.blank = false/);
   assert.match(send, /promoteHeldLive\(\)/);
 });

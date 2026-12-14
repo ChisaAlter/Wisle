@@ -28,13 +28,20 @@ function documentOf(metadata: unknown): Document | undefined {
   return { language: 'whale-ui', program: document.program }
 }
 
-function statePatchOf(metadata: unknown): StatePatchMetadata | undefined {
+const PATCH_KEY = /^\$[\p{ID_Start}_][\p{ID_Continue}_]*$/u
+
+function statePatchOf(metadata: unknown, callId: string): StatePatchMetadata | undefined {
   if (!record(metadata) || !record(metadata.whaleUi)) return undefined
   const payload = metadata.whaleUi
   if (payload.version !== 1 || payload.mode !== 'state-patch') return undefined
-  if (typeof payload.targetId !== 'string' || payload.targetId.trim() === '') return undefined
-  if (!record(payload.statePatch)) return undefined
-  return { targetId: payload.targetId, statePatch: payload.statePatch }
+  if (!callId.trim() || (payload.callId !== undefined && payload.callId !== callId)) return undefined
+  if (typeof payload.targetId !== 'string' || !payload.targetId.trim() || payload.targetId.length > 256) return undefined
+  const patch = payload.statePatch
+  if (!record(patch)) return undefined
+  const entries = Object.entries(patch)
+  if (!entries.length || entries.length > 64 || entries.some(([key, value]) => !PATCH_KEY.test(key) || value === undefined)) return undefined
+  if (new TextEncoder().encode(JSON.stringify(patch)).length > 32_768) return undefined
+  return { targetId: payload.targetId.trim(), statePatch: patch }
 }
 
 /** Streaming and settled render_ui results share one Session, viewer, store and action acknowledgement path. */
@@ -51,26 +58,29 @@ export function WhaleUiToolView({ sessionId, callId, seq, metadata, streaming = 
     identity, sessionId, theme, locale, seq, sendWhaleUiAction, readWhaleUiState, saveWhaleUiState, actions.publish,
     pinWhaleUiToPanel,
   ])
-  const statePatch = useMemo(() => statePatchOf(metadata), [metadata])
-  const [patchResult, setPatchResult] = useState<WhaleUiStatePatchResult | null>(null)
+  const statePatch = useMemo(() => statePatchOf(metadata, callId), [metadata, callId])
+  const [delivery, setDelivery] = useState<{ identity: string; patch: StatePatchMetadata; result: WhaleUiStatePatchResult }>()
 
   useEffect(() => {
     if (streaming || statePatch === undefined) return
-    setPatchResult(whaleUiSurfaceRegistry.applyStatePatchCall(
-      sessionId, callId, statePatch.targetId, statePatch.statePatch,
-    ))
-  }, [sessionId, callId, streaming, statePatch])
+    const result = whaleUiSurfaceRegistry.applyStatePatchCall(sessionId, callId, statePatch.targetId, statePatch.statePatch)
+    setDelivery({ identity, patch: statePatch, result })
+  }, [identity, sessionId, callId, streaming, statePatch])
 
   if (statePatch !== undefined) {
-    const keys = Object.keys(statePatch.statePatch).join(', ')
+    if (streaming || delivery?.identity !== identity || delivery.patch !== statePatch) {
+      return <div role="status" data-whale-ui-state-patch={statePatch.targetId}>{t('whaleUi.updating')}</div>
+    }
+    const patchResult = delivery.result
+    const keys = patchResult.patchedKeys.join(', ')
     const summary = locale === 'zh'
-      ? (patchResult?.applied === false
+      ? (!patchResult.applied
         ? `未找到可更新的 Whale UI 界面（${statePatch.targetId}）`
         : `已原地更新 Whale UI 状态${keys === '' ? '' : `（${keys}）`}`)
-      : (patchResult?.applied === false
+      : (!patchResult.applied
         ? `No Whale UI surface found to update (${statePatch.targetId})`
         : `Updated Whale UI state in place${keys === '' ? '' : ` (${keys})`}`)
-    return <div role="status" data-whale-ui-state-patch={patchResult?.targetId ?? statePatch.targetId}>{summary}</div>
+    return <div role="status" data-whale-ui-state-patch={patchResult.targetId ?? statePatch.targetId}>{summary}</div>
   }
 
   const document = documentOf(metadata)

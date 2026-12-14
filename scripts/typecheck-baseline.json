@@ -795,8 +795,7 @@
         "Cannot find module '../ui/settings-hub.js?v=20261028-mobile' or its corresponding type declarations.": 1,
         "Cannot find module './chrome.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
-        "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
+        "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
         "Property 'message' does not exist on type '{}'.": 4
@@ -805,7 +804,6 @@
         "Parameter 'base64' implicitly has an 'any' type.": 1,
         "Parameter 'block' implicitly has an 'any' type.": 1,
         "Parameter 'bytes' implicitly has an 'any' type.": 1,
-        "Parameter 'data' implicitly has an 'any' type.": 1,
         "Parameter 'entry' implicitly has an 'any' type.": 2,
         "Parameter 'error' implicitly has an 'any' type.": 1,
         "Parameter 'mode' implicitly has an 'any' type.": 1,
@@ -1070,11 +1068,7 @@
     },
     "mobile/web/conversation/fold.js": {
       "TS2339": {
-        "Property 'meta' does not exist on type '{ content: any; isError: boolean; }'.": 1,
         "Property 'whaleUi' does not exist on type '{ id: string; role: string; text: string; card: any; status: any; detail: { summary: any; body: any; bodyKind: string; childSessionId?: undefined; } | { summary: any; body: any; bodyKind: string; childSessionId: any; } | null; }'.": 1
-      },
-      "TS2551": {
-        "Property 'error' does not exist on type '{ content: any; isError: boolean; }'. Did you mean 'isError'?": 1
       },
       "TS7005": {
         "Variable 'textId' implicitly has an 'any' type.": 2
@@ -1082,7 +1076,7 @@
       "TS7006": {
         "Parameter 'blocks' implicitly has an 'any' type.": 2,
         "Parameter 'call' implicitly has an 'any' type.": 1,
-        "Parameter 'data' implicitly has an 'any' type.": 2,
+        "Parameter 'data' implicitly has an 'any' type.": 1,
         "Parameter 'detail' implicitly has an 'any' type.": 1,
         "Parameter 'entries' implicitly has an 'any' type.": 1,
         "Parameter 'entry' implicitly has an 'any' type.": 1,
@@ -1437,7 +1431,7 @@
         "Property 'content' does not exist on type '{ kind: any; }'.": 1
       },
       "TS7006": {
-        "Parameter 'block' implicitly has an 'any' type.": 3,
+        "Parameter 'block' implicitly has an 'any' type.": 1,
         "Parameter 'count' implicitly has an 'any' type.": 1,
         "Parameter 'item' implicitly has an 'any' type.": 1,
         "Parameter 'kind' implicitly has an 'any' type.": 1,

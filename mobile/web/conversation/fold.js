@@ -6,8 +6,8 @@ import {
 } from './incremental-fold.js';
 import {
   extractPartialWhaleUiStatePatch,
-  extractWhaleUiStatePatch,
-  stripWhaleUiStateTags,
+  settledStatePatch,
+  visibleUserBlocks,
 } from './whale-ui-state.js';
 
 const TURN_LIFECYCLE_EVENTS = new Set([
@@ -262,8 +262,9 @@ function extractWhaleUiFromArgs(call, argsRaw, streaming) {
   const callId = String(call?.callId || '');
   try {
     const parsed = JSON.parse(argsRaw);
-    const argsPatch = extractWhaleUiStatePatch(null, parsed, callId, streaming);
-    if (argsPatch) return argsPatch;
+    if (parsed && (parsed.targetId !== undefined || parsed.statePatch !== undefined)) {
+      return { mode: 'state-patch', targetId: parsed.targetId, callId, streaming, statePatch: null };
+    }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const hasSpec = Boolean(parsed.spec && typeof parsed.spec === 'object' && !Array.isArray(parsed.spec));
       const program = typeof parsed.program === 'string' ? parsed.program : (hasSpec ? JSON.stringify(parsed.spec) : '');
@@ -283,10 +284,8 @@ function extractWhaleUiFromArgs(call, argsRaw, streaming) {
  * a `render_ui` tool call and/or its settled `tool/result` metadata.
  */
 function extractWhaleUi(call, result = call?.result, streaming = false) {
-  const callId = String(call?.callId || '');
   const metaUi = result?.meta?.whaleUi;
-  const metaPatch = extractWhaleUiStatePatch(metaUi, null, callId, false);
-  if (metaPatch) return metaPatch;
+  if (metaUi?.mode === 'state-patch') return settledStatePatch(call, result, streaming);
   if (metaUi && typeof metaUi === 'object' && !Array.isArray(metaUi)) {
     const hasSpec = Boolean(metaUi.spec && typeof metaUi.spec === 'object' && !Array.isArray(metaUi.spec));
     const program = typeof metaUi.program === 'string' ? metaUi.program : (hasSpec ? JSON.stringify(metaUi.spec) : '');
@@ -303,9 +302,28 @@ function extractWhaleUi(call, result = call?.result, streaming = false) {
   const argsRaw = typeof call.argsRaw === 'string' ? call.argsRaw : '';
   if (argsRaw) {
     const fromArgs = extractWhaleUiFromArgs(call, argsRaw, streaming);
+    if (fromArgs?.mode === 'state-patch') {
+      return { ...settledStatePatch(call, result, streaming), targetId: fromArgs.targetId || '' };
+    }
     if (fromArgs) return fromArgs;
   }
   return { language: 'whale-ui', program: '', title: '', streaming: Boolean(streaming) };
+}
+
+/** @param {any} item @param {string} name @param {string} status */
+function timelineWhaleUi(item, name, status) {
+  const rawInput = item.arguments ?? item.input ?? item.detail?.input ?? item.detail?.output ?? '';
+  const argsRaw = typeof rawInput === 'string' ? rawInput : (rawInput ? JSON.stringify(rawInput) : '');
+  const metaUi = item.whaleUi || item.meta?.whaleUi || item.result?.meta?.whaleUi;
+  return extractWhaleUi(
+    { callId: item.callId, name, argsRaw },
+    {
+      meta: { whaleUi: metaUi }, confirmed: status === 'completed',
+      isError: status === 'failed' || item.isError === true || item.result?.isError === true,
+      error: item.error || item.result?.error, canceled: ['canceled', 'cancelled', 'interrupted'].includes(status),
+    },
+    status === 'running',
+  );
 }
 
 function foldTimelineItem(item, entry, fallbackId) {
@@ -313,7 +331,8 @@ function foldTimelineItem(item, entry, fallbackId) {
     return {
       id: String(item.messageId || entry.seqStart || fallbackId),
       role: 'user',
-      text: stripWhaleUiStateTags(String(item.text || '')),
+      text: Array.isArray(item.content) && item.content.some((/** @type {any} */ block) => block?.type === 'text')
+        ? textFromBlocks(visibleUserBlocks(item.content)) : String(item.text || ''),
       images: [],
     };
   }
@@ -342,16 +361,7 @@ function foldTimelineItem(item, entry, fallbackId) {
       status,
       detail: toolDetailView(item.detail),
     };
-    if (name === 'render_ui' || item.whaleUi || item.meta?.whaleUi) {
-      const rawInput = item.arguments ?? item.input ?? item.detail?.input ?? item.detail?.output ?? '';
-      const argsRaw = typeof rawInput === 'string' ? rawInput : (rawInput ? JSON.stringify(rawInput) : '');
-      const metaUi = item.whaleUi || item.meta?.whaleUi;
-      row.whaleUi = extractWhaleUi(
-        { callId: row.id, name: 'render_ui', argsRaw },
-        metaUi ? { meta: { whaleUi: metaUi } } : null,
-        status === 'running',
-      );
-    }
+    if (name === 'render_ui' || item.whaleUi || item.meta?.whaleUi) row.whaleUi = timelineWhaleUi(item, name, status);
     return row;
   }
   if (item.type === 'error') {
@@ -424,20 +434,6 @@ function foldTimelineItem(item, entry, fallbackId) {
     role: 'meta',
     text: `暂不支持的消息类型：${typeof item.type === 'string' ? item.type : '未知'}`,
   };
-}
-
-/** Text of the `tool-result` block a `tool/result` event carries. */
-function toolResultOf(data) {
-  const block = Array.isArray(data?.message?.content) ? data.message.content[0] : null;
-  const content = Array.isArray(block?.content) ? block.content : [];
-  const result = { content, isError: block?.isError === true };
-  if (data?.error && typeof data.error === 'object') result.error = data.error;
-  const meta = (data?.meta && typeof data.meta === 'object' && data.meta)
-    || (block?.meta && typeof block.meta === 'object' && block.meta)
-    || (data?.result?.meta && typeof data.result.meta === 'object' && data.result.meta)
-    || null;
-  if (meta) result.meta = meta;
-  return result;
 }
 
 /** @param {any} source */
@@ -580,11 +576,13 @@ function createFoldAccumulator({ turn = null, rowOffset = 0 } = {}) {
       turnOpen = true;
       return { type: event.type };
     }
-    if (event.type === 'turn/end' || event.type === 'turn/completed') {
-      turnOpen = false;
+    if (event.type === 'turn/end' || event.type === 'turn/completed' || event.type === 'turn/interrupt') {
       for (const row of toolRows.values()) {
         if ((row.turn === currentTurn || row.turn === null) && row.call.result === null) row.call.interrupted = true;
       }
+    }
+    if (event.type === 'turn/end' || event.type === 'turn/completed') {
+      turnOpen = false;
       // A turn that closed in failure paints the desktop's 「本轮运行失败」
       // row; without it the phone shows a bare user bubble and nothing else.
       appendTurnEndRows(rows, data, event.seq, currentTurn);
@@ -606,7 +604,7 @@ function createFoldAccumulator({ turn = null, rowOffset = 0 } = {}) {
     rows.push({
       id: String(data.id || event.seq),
       role: 'user',
-      text: stripWhaleUiStateTags(textFromBlocks(data.content)),
+      text: textFromBlocks(visibleUserBlocks(data.content)),
       images: imagesFromBlocks(data.content),
       turn: null,
     });
@@ -634,7 +632,7 @@ function createFoldAccumulator({ turn = null, rowOffset = 0 } = {}) {
     if (TURN_LIFECYCLE_EVENTS.has(t)) return stepTurnLifecycle(event, data);
     if (t === 'user/message') return stepUserMessage(event, data);
     if (t === 'tool/call') { flushPartial(); return applyToolCallEvent(rows, toolRows, event, data, entry, currentTurn); }
-    if (t === 'tool/result') { flushPartial(); return applyToolResultEvent(rows, toolRows, event, data, currentTurn, toolResultOf); }
+    if (t === 'tool/result') { flushPartial(); return applyToolResultEvent(rows, toolRows, event, data, currentTurn); }
     if (COMPACTION_EVENTS.has(t)) { flushPartial(); return applyCompactionEvent(rows, event, currentTurn); }
     return { type: 'noop' };
   };
@@ -791,4 +789,4 @@ function createEventFolder() {
   return createEventFolderWith({ createFoldAccumulator, groupTurns, isVisibleUserMessageSource });
 }
 
-export { createEventFolder, foldEvents, groupTurns, stripWhaleUiStateTags, toolDetailView };
+export { createEventFolder, foldEvents, groupTurns, toolDetailView };

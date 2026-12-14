@@ -135,6 +135,29 @@ describe('Whale UI persisted Tool results', () => {
     expect(h.whaleUiViewer).toHaveBeenCalledOnce()
   })
 
+  it('does not apply or confirm streaming or malformed state patches', () => {
+    const h = fixture()
+    const apply = vi.spyOn(whaleUiSurfaceRegistry, 'applyStatePatchCall')
+    const patch = { version: 1, mode: 'state-patch', targetId: 'latest', statePatch: { $qty: 4 } }
+    const props = { ...h.props, callId: 'pending', metadata: { whaleUi: patch } } as Parameters<typeof WhaleUiToolView>[0]
+    const view = render(<WhaleUiToolView {...props} streaming />)
+    expect(screen.getByRole('status').textContent).toContain('Updating')
+    for (const override of [
+      { callId: 'other' }, { targetId: ' '.repeat(10) }, { statePatch: {} }, { statePatch: { qty: 4 } },
+      { statePatch: { $qty: '值'.repeat(11000) } },
+      { statePatch: Object.fromEntries(Array.from({ length: 65 }, (_, i) => ['$k' + i, i])) },
+    ]) {
+      view.rerender(<WhaleUiToolView {...props} seq={11} metadata={{ whaleUi: { ...patch, ...override } }} />)
+      expect(screen.getByRole('alert').textContent).toContain('invalid')
+    }
+    expect(apply).not.toHaveBeenCalled()
+    view.rerender(<WhaleUiToolView {...props} seq={11} />)
+    expect(screen.getByRole('status').textContent).toContain('No Whale UI surface')
+    view.rerender(<WhaleUiToolView {...props} sessionId={'other' as SessionId} streaming />)
+    expect(screen.getByRole('status').textContent).toContain('Updating')
+    expect(apply).toHaveBeenCalledOnce()
+  })
+
   it('routes state-patch tool results to the target surface in place without mounting a second iframe and deduplicates by callId', async () => {
     const h = fixture()
     const targetProps = {

@@ -312,13 +312,18 @@ const contextMod = await import('./app/context.js?v=20261117-app-split');
 
 const {
   applyWhaleUiStatePatchCall,
+  reconcileWhaleUiResults,
   buildWhaleUiCapabilities,
   broadcastWhaleUiTheme,
   resetWhaleUiCards,
   whaleUiCardNode,
   whaleUiStatePatchNode,
 } = whaleUiMod;
-const { logRowNode, stripWhaleUiStateTags } = logRowsMod;
+const { logRowNode } = logRowsMod;
+const { foldEvents } = await import('./conversation/fold.js');
+const { sendPrompt } = await import('./app/session-actions.js?v=20261117-app-split');
+const { handle, AppCommands } = await import('./app/events.js?v=20261117-app-split');
+handle(AppCommands.SESSION_SEND_PROMPT, sendPrompt);
 const { state, store } = contextMod;
 
 beforeEach(() => {
@@ -453,33 +458,11 @@ test('window online/offline events broadcast lightweight context updates with up
   assert.equal(iframe.postedMessages[1].msg.capabilities.offline, false);
 });
 
-test('logRowNode strips <whale-ui-state> tags from user bubbles across surrounding, solo, and multiple tags', () => {
-  assert.equal(
-    stripWhaleUiStateTags('上文\n<whale-ui-state surface="s1:tool:c1">{"$k":1}</whale-ui-state>\n下文'),
-    '上文\n\n下文',
-  );
-  assert.equal(
-    stripWhaleUiStateTags('<whale-ui-state surface="s1">{"$only":1}</whale-ui-state>'),
-    '',
-  );
-
-  const userNode = logRowNode({
-    id: 'u1',
-    role: 'user',
-    text: '<whale-ui-state surface="sess-1:tool:ui-1">{"$budget":5000}</whale-ui-state>\n\n帮我改成 6000\n\n<whale-ui-state surface="sess-1:tool:ui-2">{"$mode":"pro"}</whale-ui-state>',
-    images: [],
-  });
-  assert.equal(userNode.className, 'user');
-  assert.equal(userNode.children.length, 1);
-  assert.equal(userNode.children[0].textContent, '帮我改成 6000');
-
-  const tagOnlyNode = logRowNode({
-    id: 'u2',
-    role: 'user',
-    text: '<whale-ui-state surface="sess-1:tool:ui-1">{"$a":1}</whale-ui-state>',
-    images: [],
-  });
-  assert.equal(tagOnlyNode.children.length, 0);
+test('logRowNode leaves user-authored tags alone, including a tag-only example', () => {
+  for (const text of ['<whale-ui-state>{"$qty":1}</whale-ui-state>', '示例\n```xml\n<whale-ui-state>{"$qty":1}</whale-ui-state>\n```']) {
+    const node = logRowNode({ id: 'u1', role: 'user', text, images: [] });
+    assert.equal(node.children[0].textContent, text);
+  }
 });
 
 test('state-patch routes to live same-session iframe, renders compact status row, and rejects cross-session or missing targets', () => {
@@ -515,9 +498,9 @@ test('state-patch routes to live same-session iframe, renders compact status row
   });
   iframe2.postedMessages.length = 0;
 
-  // Switch back to sess-1 and apply a state-patch via logRowNode.
+  // Switch back; the session reconciles the result once, before row rendering.
   state.sessionId = 'sess-1';
-  const patchRow = logRowNode({
+  const patch = {
     id: 'patch-call-1',
     role: 'tool',
     text: 'render_ui',
@@ -525,10 +508,19 @@ test('state-patch routes to live same-session iframe, renders compact status row
       mode: 'state-patch',
       targetId: 'latest',
       statePatch: { $budget: 5000, $region: 'CN' },
-      callId: 'patch-call-1',
+      callId: 'patch-call-1', outcome: 'confirmed',
       streaming: false,
     },
-  });
+  };
+  logRowNode(patch);
+  assert.equal(iframe1.postedMessages.length, 0);
+  const target = { id: 'ui-1', whaleUi: { program: 'Title("Budget")' } };
+  const [orphan] = reconcileWhaleUiResults('sess-1', [patch, target]);
+  assert.equal(orphan.whaleUi.result.applied, false, 'latest cannot bind a card from the future');
+  const [, settled] = reconcileWhaleUiResults('sess-1', [target, patch]);
+  assert.equal(iframe1.postedMessages.length, 1);
+  const patchRow = logRowNode(settled);
+  logRowNode(settled);
   assert.equal(patchRow.className, 'meta-row whale-ui-state-patch');
   assert.equal(patchRow.querySelector('iframe'), null, 'state-patch must not render a Whale UI card iframe');
   assert.equal(patchRow.textContent, '已原地更新 Whale UI 状态（$budget, $region）');
@@ -555,7 +547,7 @@ test('state-patch routes to live same-session iframe, renders compact status row
 
   // Nonexistent targetId is rejected and never creates orphan persisted state.
   const missingNode = whaleUiStatePatchNode({
-    callId: 'patch-missing',
+    outcome: 'confirmed',
     targetId: 'sess-1:tool:does-not-exist',
     statePatch: { $budget: 1 },
     streaming: false,
@@ -572,6 +564,101 @@ test('state-patch routes to live same-session iframe, renders compact status row
   });
   assert.equal(invalidRes.applied, false);
   assert.equal(iframe1.postedMessages.length, 1);
+});
+
+test('only a validated result settles a patch, including projected and replayed events', () => {
+  const target = 'sess-1:tool:ui';
+  const meta = { version: 1, mode: 'state-patch', targetId: target, statePatch: { $qty: 4 } };
+  const card = whaleUiCardNode({ cardKey: 'tool:ui', program: 'Title("Quantity")' });
+  const iframe = card.querySelector('iframe');
+  const dispatch = data => env.win.dispatchEvent({ type: 'message', source: iframe.contentWindow,
+    data: { channel: 'whale-ui', version: 2, instanceId: target, ...data } });
+  const set = qty => dispatch({ type: 'state', state: { format: 'whale-ui-state', version: 1, values: { $qty: qty } } });
+  const qty = () => JSON.parse(env.localStorage.getItem(`whale-ui:state:v2:${target}`)).state.values.$qty;
+  dispatch({ type: 'ready' });
+  set(1);
+  const call = { type: 'tool/call', seq: 1, data: { callId: 'patch', name: 'render_ui', arguments: meta } };
+  const end = { type: 'turn/end', seq: 2, data: {} };
+  const result = (whaleUi, isError = false) => ({ type: 'tool/result', seq: 3, data: {
+    message: { source: { callId: 'patch' }, content: [{ type: 'tool-result', isError, content: [] }] }, meta: { whaleUi },
+  } });
+  const projected = status => ({ item: { type: 'tool_call', name: 'render_ui', callId: 'patch', status, meta: { whaleUi: meta } } });
+  const apply = entries => logRowNode(reconcileWhaleUiResults(state.sessionId, foldEvents(entries))[0]).textContent;
+  for (const [events, expected] of [
+    [[call], /正在更新/], [[call, result(meta, true)], /失败/], [[call, end, result(meta)], /中断/],
+    [[call, result(null)], /无效|没有有效/], [[call, result({ ...meta, statePatch: { qty: 4 } })], /没有有效/],
+    [[call, result({ ...meta, callId: 'other' })], /没有有效/], [[projected('failed')], /失败/],
+    [[projected('canceled')], /中断/], [[projected('running')], /正在更新/],
+  ]) {
+    assert.match(apply(events), expected);
+    assert.equal(qty(), 1);
+    assert.equal(env.localStorage.getItem('whale-ui:applied-patches:v1'), null);
+  }
+  assert.match(apply([call, result(meta)]), /已原地更新/);
+  assert.equal(qty(), 4);
+  set(9);
+  apply([projected('completed')]);
+  assert.equal(qty(), 9);
+  assert.equal(iframe.postedMessages.filter(x => x.msg.type === 'state-patch').length, 1);
+});
+
+test('latest includes completed Markdown cards in log order, not a later mounted card', () => {
+  const assistant = { role: 'assistant', id: 'answer', text: [
+    '```js', 'const example = 1', '```',
+    '```whale-ui', 'Title("One")', '```', '```whale-ui', 'Title("Two")', '```',
+  ].join('\n') };
+  const patch = { whaleUi: { outcome: 'confirmed', mode: 'state-patch', targetId: 'latest',
+    callId: 'md-call', statePatch: { $qty: 2 } } };
+  const [, , row] = reconcileWhaleUiResults(state.sessionId, [
+    { id: 'tool1', whaleUi: { program: 'Title("Previous")' } }, assistant, patch,
+    { id: 'tool2', whaleUi: { program: 'Title("Next")' } },
+  ]);
+  assert.equal(row.whaleUi.result.targetId, 'sess-1:answer:fence:1');
+  assert.equal(row.whaleUi.result.applied, true);
+});
+
+test('assistant actions wait for their own receipt and never borrow the composer payload', async () => {
+  const requests = [];
+  const image = { mediaType: 'image/png', data: 'pending-image' };
+  const identity = { key: 'composer', requestId: 'retry-composer' };
+  const { draft } = contextMod;
+  draft.value = 'unfinished text';
+  let receipt = { accepted: true };
+  const client = { hostRpc: async (name, body) => {
+    if (name !== 'session.prompt') return { ok: true, value: { items: [], events: [] } };
+    requests.push(body);
+    return { ok: true, value: receipt };
+  } };
+  Object.assign(state, { transport: 'chisacode', chisacode: { client }, connPhase: 'online', pendingApprovals: [],
+    sessionEpoch: 1, sessions: [{ sessionId: 'sess-1' }], attachments: [image], sendBusy: false, promptIdentity: identity });
+  const iframe = whaleUiCardNode({ cardKey: 'tool:action', program: 'Title("Action")' }).querySelector('iframe');
+  const send = async () => {
+    iframe.postedMessages.length = 0;
+    env.win.dispatchEvent({ type: 'message', source: iframe.contentWindow, data: {
+      channel: 'whale-ui', version: 2, instanceId: 'sess-1:tool:action', type: 'action',
+      requestId: 'action-1', action: 'assistant', message: 'calculate',
+    } });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(draft.value, 'unfinished text');
+    assert.deepEqual(state.attachments, [image]);
+    assert.equal(state.promptIdentity, identity);
+    return iframe.postedMessages.find(item => item.msg.type === 'action-response').msg.result;
+  };
+  for (const change of [{ sendBusy: true }, { pendingApprovals: [{}] }, { connPhase: 'offline' },
+    { sessionEpoch: 2 }, { sessionId: 'sess-2' }, { sessions: [{ sessionId: 'sess-1', archived: true }] }]) {
+    const key = Object.keys(change)[0];
+    const saved = state[key];
+    Object.assign(state, change);
+    assert.equal((await send()).ok, false);
+    state[key] = saved;
+  }
+  assert.equal(requests.length, 0);
+  for (receipt of [{ accepted: false }, {}, { accepted: true }, { type: 'user/message', id: 'msg-1' }]) {
+    const response = await send();
+    assert.equal(response.ok, receipt.accepted === true || receipt.id === 'msg-1', response.error);
+    assert.deepEqual(requests.at(-1).content, [{ type: 'text', text: 'calculate' }]);
+    assert.equal(requests.at(-1).sessionId, 'sess-1');
+  }
 });
 
 test('persisted callId prevents historical state-patch replay from overwriting newer user edits after reload', () => {

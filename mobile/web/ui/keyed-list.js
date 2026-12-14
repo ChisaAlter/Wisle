@@ -51,7 +51,7 @@ function whaleUiSig(ui) {
   if (!ui || typeof ui !== 'object') return '';
   if (ui.mode === 'state-patch') {
     const keys = ui.statePatch && typeof ui.statePatch === 'object' ? Object.keys(ui.statePatch).join(',') : '';
-    return `state-patch|${ui.streaming ? 1 : 0}|${ui.callId || ''}|${ui.targetId || ''}|${textSig(keys)}`;
+    return `state-patch|${ui.outcome}|${ui.result?.applied}|${ui.streaming ? 1 : 0}|${ui.callId || ''}|${ui.targetId || ''}|${textSig(keys)}`;
   }
   return `${ui.language || ''}|${ui.streaming ? 1 : 0}|${ui.title || ''}|${textSig(ui.program || '')}`;
 }

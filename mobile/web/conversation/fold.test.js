@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createEventFolder, foldEvents, groupTurns, stripWhaleUiStateTags, toolDetailView } from './fold.js';
+import { createEventFolder, foldEvents, groupTurns, toolDetailView } from './fold.js';
 
 test('foldEvents builds user, assistant, and tool bubbles', () => {
   const rows = foldEvents([
@@ -371,56 +371,18 @@ test('createEventFolder matches full foldEvents and groupTurns across streaming 
   assert.deepEqual(folder.foldAndGroup(prepended, { running: false }), groupTurns(foldEvents(prepended), { running: false }));
 });
 
-test('stripWhaleUiStateTags strips surrounding, solo, and multiple whale-ui-state XML blocks cleanly', () => {
-  assert.equal(stripWhaleUiStateTags('普通消息\n保留换行'), '普通消息\n保留换行');
-  assert.equal(
-    stripWhaleUiStateTags('<whale-ui-state surface="s1:tool:u1" title="预算">\n{"$budget":5000}\n</whale-ui-state>\n\n帮我把预算调高'),
-    '帮我把预算调高',
-  );
-  assert.equal(
-    stripWhaleUiStateTags('前文说明\n\n<whale-ui-state surface="s1">{"$a":1}</whale-ui-state>\n\n后文继续'),
-    '前文说明\n\n后文继续',
-  );
-  assert.equal(
-    stripWhaleUiStateTags('  <whale-ui-state surface="s1">{"$only":true}</whale-ui-state>  '),
-    '',
-  );
-  assert.equal(
-    stripWhaleUiStateTags(
-      '<whale-ui-state surface="s1">{"$a":1}</whale-ui-state>\n\n<whale-ui-state surface="s2">{"$b":2}</whale-ui-state>\n\n真实问题\n\n<whale-ui-state surface="s3">{"$c":3}</whale-ui-state>',
-    ),
-    '真实问题',
-  );
-  assert.equal(
-    stripWhaleUiStateTags(
-      '第一段\n<whale-ui-state surface="s1">{"$a":1}</whale-ui-state>\n<whale-ui-state surface="s2">{"$b":2}</whale-ui-state>\n第二段',
-    ),
-    '第一段\n\n第二段',
-  );
-
-  const folded = foldEvents([
-    {
-      event: {
-        type: 'user/message',
-        seq: 1,
-        data: {
-          id: 'u-xml',
-          source: { kind: 'user' },
-          content: [{ type: 'text', text: '<whale-ui-state surface="s1">{"$x":1}</whale-ui-state>\n\n请更新图表' }],
-        },
-      },
-    },
-    {
-      seqStart: 2,
-      item: {
-        type: 'user_message',
-        messageId: 'u-item-xml',
-        text: '同步消息\n<whale-ui-state surface="s1">{"$y":2}</whale-ui-state>',
-      },
-    },
+test('keeps original XML, blank lines and code, omitting only appended state blocks', () => {
+  const tag = '<whale-ui-state surface="s1:tool:ui" title="Budget">\n{"$qty":1}\n</whale-ui-state>';
+  const original = 'Example:\r\n\r\n```xml\r\n' + tag + '\r\n```\r\n';
+  const content = [original, '\n\n' + tag, '\n\n' + tag.replace('surface=', 'origin="whale-ui" surface=')]
+    .map(text => ({ type: 'text', text }));
+  const rows = foldEvents([
+    { type: 'user/message', seq: 1, data: { source: { kind: 'user' }, content } },
+    { seqStart: 2, item: { type: 'user_message', text: 'joined', content } },
+    { seqStart: 3, item: { type: 'user_message', text: tag } },
+    { type: 'user/message', seq: 4, data: { source: { kind: 'user' }, content: [content[1]] } },
   ]);
-  assert.equal(folded[0].text, '请更新图表');
-  assert.equal(folded[1].text, '同步消息');
+  assert.deepEqual(rows.map(row => row.text), [original, original, tag, '\n\n' + tag]);
 });
 
 test('foldEvents extracts streaming, settled, and projected render_ui state-patch payloads without dropping them', () => {
@@ -441,6 +403,7 @@ test('foldEvents extracts streaming, settled, and projected render_ui state-patc
   ]);
   assert.equal(streamingRows.length, 1);
   assert.deepEqual(streamingRows[0].whaleUi, {
+    outcome: 'pending',
     mode: 'state-patch',
     targetId: 'latest',
     statePatch: null,
@@ -485,6 +448,7 @@ test('foldEvents extracts streaming, settled, and projected render_ui state-patc
     { event: { type: 'turn/end', seq: 4, data: { turn: 1 } } },
   ]);
   assert.deepEqual(settledRows[0].whaleUi, {
+    outcome: 'confirmed',
     mode: 'state-patch',
     targetId: 'latest',
     statePatch: { $budget: 5000, $region: 'CN' },
@@ -512,6 +476,7 @@ test('foldEvents extracts streaming, settled, and projected render_ui state-patc
     },
   ]);
   assert.deepEqual(projectedRows[0].whaleUi, {
+    outcome: 'confirmed',
     mode: 'state-patch',
     targetId: 'sess-1:tool:ui-1',
     statePatch: { $tab: 'summary' },
