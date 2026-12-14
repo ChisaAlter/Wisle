@@ -1402,7 +1402,7 @@ async function matchesCommittedPrefix(fh, size, prev) {
     const currentHead = await readExactSlice(fh, 0, prev.head.length);
     if (!currentHead.equals(prev.head)) return false;
   }
-  if (prev.tail.length > 0) {
+  if (prev.tail.length > 0 && prev.offset > prev.head.length) {
     const currentTail = await readExactSlice(fh, prev.tailStart, prev.tail.length);
     if (!currentTail.equals(prev.tail)) return false;
   }
@@ -1448,24 +1448,12 @@ async function readFoldRange(fh, startOffset, folder) {
   return { committedOffset, tailRemainder: remainder, prefix };
 }
 async function loadMagpieSource(file = resolveMagpieUsageFile(), warn) {
-  let mtimeMs = 0;
-  let size = 0;
-  let ino = 0;
   try {
     const info = await stat(file);
     if (!info.isFile()) return null;
-    mtimeMs = info.mtimeMs;
-    size = info.size;
-    ino = info.ino;
   } catch {
     if (cachedFold?.file === file) cachedFold = null;
     return null;
-  }
-  if (cachedFold !== null && cachedFold.file === file && cachedFold.mtimeMs === mtimeMs && cachedFold.size === size && (cachedFold.ino === 0 || ino === 0 || cachedFold.ino === ino)) {
-    if (cachedFold.value === null) {
-      warn?.("magpie usage file has no agent=dsh rows; using session logs: " + file);
-    }
-    return cachedFold.value;
   }
   let fh = null;
   try {
@@ -1474,11 +1462,15 @@ async function loadMagpieSource(file = resolveMagpieUsageFile(), warn) {
     if (!st.isFile()) return null;
     const prev = cachedFold !== null && cachedFold.file === file ? cachedFold : null;
     const sameInode = prev !== null && (prev.ino === 0 || st.ino === 0 || prev.ino === st.ino);
-    const isStrictAppend = prev !== null && sameInode && prev.offset > 0 && st.size >= prev.size && await matchesCommittedPrefix(fh, st.size, prev);
-    const folder = isStrictAppend ? prev.folder : createMagpieFolder(file);
-    const startOffset = isStrictAppend ? prev.offset : 0;
+    const canResume = prev !== null && sameInode && prev.offset > 0 && (st.size > prev.size || st.size === prev.size && st.mtimeMs === prev.mtimeMs) && await matchesCommittedPrefix(fh, st.size, prev);
+    if (canResume && prev.offset === st.size) {
+      if (prev.value === null) warn?.("magpie usage file has no agent=dsh rows; using session logs: " + file);
+      return prev.value;
+    }
+    const folder = canResume ? prev.folder : createMagpieFolder(file);
+    const startOffset = canResume ? prev.offset : 0;
     const { committedOffset, tailRemainder, prefix } = await readFoldRange(fh, startOffset, folder);
-    let head = isStrictAppend ? prev.head : prefix.subarray(0, Math.min(prefix.length, committedOffset));
+    let head = canResume ? prev.head : prefix.subarray(0, Math.min(prefix.length, committedOffset));
     if (head.length < HEAD_FINGERPRINT_BYTES && committedOffset > head.length) {
       head = await readExactSlice(fh, 0, Math.min(HEAD_FINGERPRINT_BYTES, committedOffset));
     }

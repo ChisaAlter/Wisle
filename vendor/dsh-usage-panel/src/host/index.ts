@@ -477,7 +477,7 @@ export function apply(ctx: Context): void {
       }
       if (disposed) return cache ? cache.payload : emptyOverview(Date.now())
       const cacheKey = watermarkKeyOf(sessions)
-      // Optional gateway ledger (mtime+size cached inside). Loading it must not
+      // Optional gateway ledger (incremental fold cached inside). Loading it must not
       // break the scan: loadMagpieSource never throws (null = log-only).
       const magpie = await gatewaySource()
       const magpieKey = magpie === null ? 'logs' : magpie.file

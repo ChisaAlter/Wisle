@@ -144,8 +144,8 @@
           "lib/host",
           "lib/shared"
         ],
-        "sourceHash": "e88c15ad72d03b1c406d4aed14af9b99b2e10307892f68aaf90f81fdd6353d5c",
-        "artifactHash": "69de00dd07151ce9d9b5ee13a4bf6c46a44566ba4160fe33d72b162da3d5a8c5"
+        "sourceHash": "e49b9abfe1a4c39c36a030c584238e19818945f56c5e526793a5a32c9eb2edb8",
+        "artifactHash": "913e4a0c177bbdbed64a9f1bb8b6f376ca501ec1a9fe34f9192badd60e93a27d"
       }
     },
     "dsh-whale": {

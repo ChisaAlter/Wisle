@@ -4,7 +4,7 @@
 // and the clean fallback (missing/unusable file → null) the host relies on.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, mkdtempSync, rmSync, truncateSync, unlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdtempSync, rmSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -200,15 +200,18 @@ test('loadMagpieSource detects truncation, empty truncation, file removal, and r
   const b2 = row({ t: '2026-10-24T02:00:00Z', in: 70, out: 7, cache_read: 0 })
   const b3 = row({ t: '2026-10-24T03:00:00Z', in: 80, out: 8, cache_read: 0 })
   writeFileSync(file, `${b1}\n${b2}\n${b3}\n`, 'utf8')
+  const timestamp = 1700000000
+  utimesSync(file, timestamp, timestamp)
   const rotated = await loadMagpieSource(file)
   assert.equal(rotated!.calls, 3)
   assert.equal(rotated!.totals.input, 200)
 
-  // Rotate with exact same byte length (different content, size === cachedSize)
+  // A fast overwrite can keep both the byte length and the filesystem timestamp.
   const c1 = row({ t: '2026-10-25T01:00:00Z', in: 15, out: 5, cache_read: 0 })
   const c2 = row({ t: '2026-10-25T02:00:00Z', in: 25, out: 7, cache_read: 0 })
   const c3 = row({ t: '2026-10-25T03:00:00Z', in: 35, out: 8, cache_read: 0 })
   writeFileSync(file, `${c1}\n${c2}\n${c3}\n`, 'utf8')
+  utimesSync(file, timestamp, timestamp)
   const sameSizeRotated = await loadMagpieSource(file)
   assert.equal(sameSizeRotated!.calls, 3)
   assert.equal(sameSizeRotated!.totals.input, 75)
@@ -222,4 +225,19 @@ test('loadMagpieSource detects truncation, empty truncation, file removal, and r
   assert.equal((await loadMagpieSource(file))!.totals.input, 50)
   unlinkSync(file)
   assert.equal(await loadMagpieSource(file), null)
+})
+
+test('metadata collisions recheck the last committed row and any unterminated row', async (t) => {
+  resetMagpieCache()
+  const dir = mkdtempSync(join(tmpdir(), 'magpie-usage-tail-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'usage.jsonl')
+  const head = row({ in: 10, note: 'p'.repeat(1024) })
+  for (const [last, pending] of [[20, 30], [40, 30], [40, 50]] as const) {
+    writeFileSync(file, `${head}\n${row({ in: last })}\n${row({ in: pending })}`)
+    utimesSync(file, 1700000000, 1700000000)
+    const source = await loadMagpieSource(file)
+    assert.equal(source?.calls, 3)
+    assert.equal(source?.totals.input, 10 + last + pending)
+  }
 })
