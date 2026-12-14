@@ -27,7 +27,7 @@ import { clampFileLine, resolveCenteredFileLineScrollTop } from './fileLineRevea
 import { isMarkdownPreviewFile } from './filePreviewMode.ts'
 import { FileSaveCoordinator, type FileSaveResult } from './fileSaveCoordinator.ts'
 import { NS } from './locales.ts'
-import type { FilesShellInjected } from './shell.ts'
+import type { FilesShellInjected, ReadFileResult } from './shell.ts'
 import { isWorkspaceImagePreviewPath } from './workspacePreview.ts'
 import { desktopFileTitle, parseDesktopFileAddress, toDesktopRelativePath, type DesktopFileBuffer } from './desktop-files.ts'
 import { SidebarFilesPanel, type SidebarFilesPanelProps } from './FilesPanel.tsx'
@@ -210,20 +210,41 @@ function base64ToBlobUrl(mime: string, base64: string): string {
   return URL.createObjectURL(new Blob([bytes], { type: mime }))
 }
 
+function completeText(result: ReadFileResult): string | null {
+  return result.ok && !result.binary && !result.truncated && typeof result.text === 'string' ? result.text : null
+}
+
+/** Highlight the differing region without running a full diff on every keystroke. */
+function DraftComparison({ disk, draft, t }: { disk: string; draft: string; t: FilePreviewProps['t'] }) {
+  const [open, setOpen] = useState(false)
+  const [start, suffix] = useMemo(() => {
+    let begin = 0
+    let end = 0
+    if (open) {
+      const limit = Math.min(disk.length, draft.length)
+      while (begin < limit && disk[begin] === draft[begin]) begin++
+      while (begin + end < limit && disk.at(-end - 1) === draft.at(-end - 1)) end++
+    }
+    return [begin, end] as const
+  }, [disk, draft, open])
+  const render = (text: string) => {
+    const end = text.length - suffix
+    return <pre>{text.slice(0, start)}<mark>{text.slice(start, end)}</mark>{text.slice(end)}</pre>
+  }
+  return <details onToggle={event => { setOpen(event.currentTarget.open) }}>
+    <summary>{t('conflict.compare')}</summary>
+    {open && <>
+      {t('conflict.disk')}{render(disk)}
+      {t('conflict.mine')}{render(draft)}
+    </>}
+  </details>
+}
+
 /**
- * Single-file occupant of `surfaces.file`. Clean text that is not truncated can
- * be edited and saved through desktop `writeFile`. Draft changes debounce 500ms
- * through `FileSaveCoordinator`; persist rereads first and refuses once when
- * disk diverged from both the remembered baseline and the draft (`error.changed`
- * still wins: persist returns `{ ok: false }` and pending stays). Explicit Save /
- * Ctrl+S / `registerSave` flush through the same coordinator queue, so a
- * debounce write and an explicit save never interleave, and characters typed
- * while a save is in flight stay dirty. The occupant rereads disk
- * when `active` becomes true. A dirty draft stays in the editor (Markdown Source
- * included) when the last reread failed, returned truncated or binary bytes, or
- * ran without a cwd; Save writes whenever cwd exists. A successful write clears
- * truncated/binary so the editor remains. Ctrl/Cmd+S saves only while this tab
- * is active. The surfaces shell persists dirty buffers across reload. Markdown
+ * Single-file occupant of `surfaces.file`. Debounced writes, explicit Save and
+ * close all use the same queue. A reread never advances a dirty buffer's base:
+ * only a confirmed write or accepting the disk copy can resolve a conflict.
+ * The surfaces shell persists dirty buffers across reload. Markdown
  * Source/Rendered defaults to Source via `dshd.renderMarkdown`. Jump-to-line
  * (`revealLine` / `revealRequestId`) scrolls the source textarea and shows
  * source while that reveal is pending. A non-collapsed textarea selection
@@ -279,6 +300,13 @@ export function FilePreview({
   const notificationId = useRef(0)
   const [readGeneration, setReadGeneration] = useState(0)
   const [saving, setSaving] = useState(false)
+  // undefined = no conflict; null = not a complete, comparable disk version.
+  const [conflict, setConflict] = useState<string | null | undefined>(undefined)
+  const conflictRef = useRef<string | null | undefined>(undefined)
+  const showConflict = useCallback((disk: string | null | undefined) => {
+    conflictRef.current = disk
+    setConflict(disk)
+  }, [])
   const notifyError = useCallback((message: string, retry: 'read' | 'save'): void => {
     setNotification({ id: ++notificationId.current, text: message, retry })
   }, [])
@@ -334,13 +362,15 @@ export function FilePreview({
       notifyError(message, 'read')
       replaceMediaUrl(null)
       setMedia(null)
-      if (remembered !== undefined && remembered.draft !== remembered.text) {
-        setText(remembered.text)
-        setDraft(remembered.draft)
+      if (draftRef.current !== textRef.current) {
+        showConflict(null)
         markReady()
         return
       }
-      if (draftRef.current !== textRef.current) {
+      if (remembered !== undefined && remembered.draft !== remembered.text) {
+        showConflict(null)
+        setText(remembered.text)
+        setDraft(remembered.draft)
         markReady()
         return
       }
@@ -392,19 +422,16 @@ export function FilePreview({
         setTruncated(result.truncated === true)
         const next = result.text ?? ''
         const remembered = readBufferRef.current()
-        const localDirty = draftRef.current !== textRef.current
-        if (localDirty) {
-          setText(next)
-          setDraft(draftRef.current)
-          writeBufferRef.current({ text: next, draft: draftRef.current })
-        } else if (remembered !== undefined && remembered.draft !== remembered.text) {
-          setText(next)
-          setDraft(remembered.draft)
-          writeBufferRef.current({ text: next, draft: remembered.draft })
-        } else if (remembered !== undefined && remembered.text === next) {
-          setText(remembered.text)
-          setDraft(remembered.draft)
+        const buffer = draftRef.current !== textRef.current
+          ? { text: textRef.current, draft: draftRef.current } : remembered
+        const disk = completeText(result)
+        if (buffer && buffer.draft !== buffer.text && disk !== buffer.draft) {
+          showConflict(disk === buffer.text ? undefined : disk)
+          setText(buffer.text)
+          setDraft(buffer.draft)
+          writeBufferRef.current(buffer)
         } else {
+          showConflict(undefined)
           setText(next)
           setDraft(next)
           writeBufferRef.current({ text: next, draft: next })
@@ -418,13 +445,13 @@ export function FilePreview({
       })
     }
     return () => { cancelled = true }
-  }, [cwd, relativePath, readFile, readFileMedia, t, isImage, active, readGeneration, notifyError, replaceMediaUrl])
+  }, [cwd, relativePath, readFile, readFileMedia, t, isImage, active, readGeneration, notifyError, replaceMediaUrl, showConflict])
 
   const editable = ready && error === null && !isImage && !binary && !truncated
   // Dirty tracks buffer divergence even when cwd/error/truncated/binary block a
   // clean preview, so tab-close confirm still runs and Save/Source stay reachable.
   const dirty = !isImage && draft !== text
-  const canSave = cwd !== undefined && dirty
+  const canSave = cwd !== undefined && dirty && conflict === undefined
   const showEditor = ready && !isImage && (dirty || editable)
   const revealActive = typeof revealLine === 'number' && typeof revealRequestId === 'number'
   const revealHandled = handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId
@@ -478,31 +505,34 @@ export function FilePreview({
     persistPath: string,
     contents: string,
     isCurrent: () => boolean,
+    reviewedDisk?: string,
   ): Promise<FileSaveResult> => {
-    if (persistCwd === undefined) return { ok: false }
+    if (persistCwd === undefined || conflictRef.current !== reviewedDisk) return { ok: false }
+    const expected = reviewedDisk ?? textRef.current
     setSaving(true)
     try {
-      const latest = await readFileRef.current(persistCwd, persistPath)
+      const readDisk = async (): Promise<string | null> => {
+        try { return completeText(await readFileRef.current(persistCwd, persistPath)) }
+        catch { return null }
+      }
+      const latest = await readDisk()
       if (!isCurrent()) return { ok: false }
-      if (
-        latest.ok
-        && latest.binary !== true
-        && latest.truncated !== true
-        && typeof latest.text === 'string'
-        && latest.text !== textRef.current
-        && latest.text !== contents
-      ) {
-        setText(latest.text)
-        writeBufferRef.current({ text: latest.text, draft: draftRef.current })
-        notifyError(tRef.current('error.changed'), 'save')
+      if (latest !== expected && latest !== contents) {
+        showConflict(latest)
         return { ok: false }
       }
-      const result = await writeFileRef.current(persistCwd, persistPath, contents)
-      if (!isCurrent()) return { ok: result.ok }
-      if (!result.ok) {
-        notifyError(result.message ?? tRef.current('error.write'), 'save')
-        return { ok: false }
+      if (latest !== contents) {
+        const result = await writeFileRef.current(persistCwd, persistPath, contents, expected)
+        if (!isCurrent()) return { ok: result.ok }
+        if (!result.ok) {
+          if (result.code === 'FILE_CHANGED') {
+            const current = await readDisk()
+            if (isCurrent()) showConflict(current)
+          } else notifyError(result.message ?? tRef.current('error.write'), 'save')
+          return { ok: false }
+        }
       }
+      showConflict(undefined)
       setNotification(null)
       setError(null)
       setTruncated(false)
@@ -531,10 +561,11 @@ export function FilePreview({
     let disposed = false
     const coordinator = new FileSaveCoordinator({
       debounceMs: FILE_SAVE_DEBOUNCE_MS,
-      persist: contents => persistContentsRef.current(cwdRef.current, persistPath, contents, () => !disposed),
+      persist: (contents, reviewedDisk) => persistContentsRef.current(cwdRef.current, persistPath, contents, () => !disposed, reviewedDisk),
       onPendingChange: () => {},
       onConfirmed: (contents) => {
         if (disposed) return
+        textRef.current = contents
         setText(contents)
         writeBufferRef.current({ text: contents, draft: draftRef.current })
       },
@@ -549,8 +580,8 @@ export function FilePreview({
 
   const saveRef = useRef<() => Promise<boolean>>(() => Promise.resolve(false))
   const inFlightSave = useRef<Promise<boolean> | null>(null)
-  const saveOnce = async (): Promise<boolean> => {
-    if (cwd === undefined || !dirty) return false
+  const saveOnce = async (reviewedDisk?: string): Promise<boolean> => {
+    if (cwd === undefined || !dirty || conflictRef.current !== reviewedDisk) return false
     // Snapshot the draft before any await: characters typed while the write is
     // in flight must stay dirty instead of being marked saved. The coordinator
     // queue also serializes this write with the 500ms debounce persist, and
@@ -561,7 +592,7 @@ export function FilePreview({
     if (coordinator === null) return false
     setSaving(true)
     let ok: boolean
-    try { ok = await coordinator.flush(contents) }
+    try { ok = await coordinator.flush(contents, reviewedDisk) }
     finally { setSaving(false) }
     if (!ok) return false
     if (savedTimer.current !== null) window.clearTimeout(savedTimer.current)
@@ -569,9 +600,9 @@ export function FilePreview({
     savedTimer.current = window.setTimeout(() => { setSaved(false); savedTimer.current = null }, 1200)
     return true
   }
-  const save = (): Promise<boolean> => {
+  const save = (reviewedDisk?: string): Promise<boolean> => {
     if (inFlightSave.current !== null) return inFlightSave.current
-    const pending = saveOnce()
+    const pending = saveOnce(reviewedDisk)
     inFlightSave.current = pending
     const finish = (): void => { if (inFlightSave.current === pending) inFlightSave.current = null }
     void pending.then(finish, finish)
@@ -584,6 +615,7 @@ export function FilePreview({
 
   useEffect(() => {
     registerSave(Object.assign(() => saveRef.current(), {
+      hasConflict: () => conflictRef.current !== undefined,
       pause: () => coordinatorRef.current?.pause() ?? null,
       resume: () => { coordinatorRef.current?.resume() },
     }))
@@ -591,7 +623,7 @@ export function FilePreview({
   }, [registerSave])
 
   useEffect(() => {
-    if (!active || !canSave) return
+    if (!active || !dirty) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return
       event.preventDefault()
@@ -599,7 +631,7 @@ export function FilePreview({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => { window.removeEventListener('keydown', onKeyDown) }
-  }, [active, canSave])
+  }, [active, dirty])
 
   useEffect(() => {
     if (!active || !showEditor || showRenderedMarkdown) return
@@ -657,9 +689,34 @@ export function FilePreview({
 
   const applyDraft = (next: string): void => {
     setSaved(false)
+    draftRef.current = next
     setDraft(next)
     writeBufferRef.current({ text: textRef.current, draft: next })
     coordinatorRef.current?.change(next)
+  }
+
+  const acceptDisk = async (disk: string): Promise<void> => {
+    const coordinator = coordinatorRef.current
+    const before = draftRef.current
+    if (!coordinator || cwd === undefined) return
+    setSaving(true)
+    const current = await readFile(cwd, relativePath).then(completeText, () => null)
+    if (coordinator !== coordinatorRef.current) return
+    setSaving(false)
+    if (current !== disk || before !== draftRef.current) {
+      showConflict(current)
+      return
+    }
+    coordinator.discard()
+    textRef.current = draftRef.current = disk
+    setText(disk)
+    setDraft(disk)
+    writeBufferRef.current(null)
+    setError(null)
+    setBinary(false)
+    setTruncated(false)
+    setNotification(null)
+    showConflict(undefined)
   }
 
   const syncTextareaSelection = (textarea: HTMLTextAreaElement): void => {
@@ -763,6 +820,20 @@ export function FilePreview({
           </Button>
         ) : null}
       </div>
+      {conflict !== undefined && cwd !== undefined && (
+        <div className={css.conflict} role="alert">
+          <span>{t(conflict === null ? 'error.incomplete' : 'error.changed')}</span>
+          {conflict === null ? (
+            <Button variant="outline" size="sm" onClick={() => { setReadGeneration(value => value + 1) }}>{t('refresh')}</Button>
+          ) : (
+            <>
+              <DraftComparison disk={conflict} draft={draft} t={t} />
+              <Button variant="outline" size="sm" disabled={saving} onClick={() => { void acceptDisk(conflict) }}>{t('conflict.accept')}</Button>
+              <Button variant="outline" size="sm" disabled={saving || !dirty} onClick={() => { void save(conflict) }}>{t('conflict.replace')}</Button>
+            </>
+          )}
+        </div>
+      )}
       <div className={clsx(css.body, showEditor && !showRenderedMarkdown && css.editorBody)}>
         {error !== null && cwd === undefined ? (
           <p className={css.message}>{error}</p>
@@ -785,8 +856,6 @@ export function FilePreview({
           null
         ) : showEditor ? (
           <>
-            {truncated ? <p className={css.message}>{t('preview.truncated')}</p> : null}
-            {binary ? <p className={css.message}>{t('preview.binary')}</p> : null}
             {isMarkdown && showRenderedMarkdown ? (
               <MarkdownText
                 text={draft}

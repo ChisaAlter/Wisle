@@ -116,7 +116,7 @@ describe('native Files adapters', () => {
     expect(new DesktopFileState().read(ADDRESS)).toBeUndefined()
     view.rerender(<SidebarFilePreview {...fileProps(state, injected, false)} />)
     await act(async () => { await vi.advanceTimersByTimeAsync(500) })
-    expect(injected.writeFile).toHaveBeenCalledExactlyOnceWith('/tmp/owning', 'src/a.ts', 'edited before switching')
+    expect(injected.writeFile).toHaveBeenCalledExactlyOnceWith('/tmp/owning', 'src/a.ts', 'edited before switching', 'disk')
     expect(state.read(ADDRESS)).toEqual({ text: disk, draft: disk })
   })
 
@@ -288,7 +288,8 @@ describe('native Files adapters', () => {
     await act(async () => { complete?.({ ok: true, text: 'external change' }); await Promise.resolve() })
     expect(injected.writeFile).not.toHaveBeenCalled()
     expect(state.closeRequest.getSnapshot()?.busy).toBe(false)
-    expect(new DesktopFileState().read(ADDRESS)).toEqual({ text: 'external change', draft: 'edited' })
+    expect(state.closeRequest.getSnapshot()?.conflict).toBe(true)
+    expect(new DesktopFileState().read(ADDRESS)).toEqual({ text: 'disk', draft: 'edited' })
     act(() => { state.discardClose() })
     expect(new DesktopFileState().read(ADDRESS)).toBeUndefined()
   })

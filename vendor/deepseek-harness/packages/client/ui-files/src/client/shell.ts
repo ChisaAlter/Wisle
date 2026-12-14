@@ -98,7 +98,7 @@ export interface FilesShellInjected {
   listDir: (cwd: string, relativePath: string) => Promise<ListDirResult>
   readFile: (cwd: string, relativePath: string) => Promise<ReadFileResult>
   readFileMedia: (cwd: string, relativePath: string) => Promise<ReadFileMediaResult>
-  writeFile: (cwd: string, relativePath: string, text: string) => Promise<WriteFileResult>
+  writeFile: (cwd: string, relativePath: string, text: string, expectedText?: string) => Promise<WriteFileResult>
   createFile?: ((cwd: string, relativePath: string, text?: string) => Promise<WriteFileResult>) | undefined
   createDir?: ((cwd: string, relativePath: string) => Promise<WriteFileResult>) | undefined
   renamePath?: ((cwd: string, oldRelativePath: string, newRelativePath: string) => Promise<WriteFileResult>) | undefined
@@ -124,7 +124,7 @@ interface FilesShell {
   listDir?: (cwd: string, relativePath?: string) => Promise<ListDirResult>
   readFile?: (cwd: string, relativePath: string) => Promise<ReadFileResult>
   readFileMedia?: (cwd: string, relativePath: string) => Promise<ReadFileMediaResult>
-  writeFile?: (cwd: string, relativePath: string, text: string) => Promise<WriteFileResult>
+  writeFile?: FilesShellInjected['writeFile']
   createFile?: (cwd: string, relativePath: string, text?: string) => Promise<WriteFileResult>
   createDir?: (cwd: string, relativePath: string) => Promise<WriteFileResult>
   renamePath?: (cwd: string, oldRelativePath: string, newRelativePath: string) => Promise<WriteFileResult>
@@ -177,7 +177,7 @@ export function readFilesShell(): Omit<FilesShellInjected, 'mentionFile' | 'appe
     listDir: (cwd, relativePath) => shell?.listDir?.(cwd, relativePath) ?? Promise.resolve(missingList()),
     readFile: (cwd, relativePath) => shell?.readFile?.(cwd, relativePath) ?? Promise.resolve(missingRead()),
     readFileMedia: (cwd, relativePath) => shell?.readFileMedia?.(cwd, relativePath) ?? Promise.resolve(missingMedia()),
-    writeFile: (cwd, relativePath, text) => shell?.writeFile?.(cwd, relativePath, text) ?? Promise.resolve(missingWrite()),
+    writeFile: (cwd, relativePath, text, expectedText) => shell?.writeFile?.(cwd, relativePath, text, expectedText) ?? Promise.resolve(missingWrite()),
     createFile: (cwd, relativePath, text) => shell?.createFile?.(cwd, relativePath, text) ?? Promise.resolve(missingWrite()),
     createDir: (cwd, relativePath) => shell?.createDir?.(cwd, relativePath) ?? Promise.resolve(missingWrite()),
     renamePath: (cwd, oldRelativePath, newRelativePath) => (

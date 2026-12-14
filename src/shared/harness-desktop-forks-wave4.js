@@ -23,7 +23,7 @@ const WAVE4_FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-files/src/client/codeEditorHelpers.ts', includes: ['CODE_EDITOR_INDENT', 'countLines', 'applyTabIndent', 'applyEnterIndent', 'splitLineSpansWithMatches', 'replaceMatchRange', 'replaceAllMatches'] },
   { file: 'packages/client/ui-files/src/client/CodeEditorSurface.tsx', includes: ['CodeEditorSurfaceHandle', 'useCodeHighlighter', 'data-file-find-bar', 'data-code-gutter', 'data-code-highlight', 'openReplace', 'data-file-replace-row', 'tabMovesFocus', 'data-editor-tab-status', 'aria-describedby={tabHintId}'] },
   { file: 'packages/client/ui-files/src/client/CodeEditorSurface.module.css', includes: ['.findBar', '.gutter', '.highlight', '.textarea', '.findRow', '.findFlag', '.replaceAction', '.textarea:focus-visible'] },
-  { file: 'packages/client/ui-files/src/client/FilePreview.tsx', includes: ['CodeEditorSurface', 'onFindKeyDown', 'onEscapeCapture', 'openReplace'] },
+  { file: 'packages/client/ui-files/src/client/FilePreview.tsx', includes: ['CodeEditorSurface', 'onFindKeyDown', 'onEscapeCapture', 'openReplace', 'conflict.replace', 'FILE_CHANGED'] },
   { file: 'packages/client/ui-files/src/client/FilePreview.module.css', includes: ['.editorBody > .message'] },
   { file: 'packages/client/ui-files/src/client/locales.ts', includes: ["'find.label'", "'find.placeholder'", "'find.noResults'", "'replace.one'", "'mode.search'", "'crud.deleteToTrash'", "'editor.tabEscapeHint'", "'editor.tabMovesFocusOn'", "'tree.label'"] },
   // Files panel content search, inline tree CRUD, and open tab sync.

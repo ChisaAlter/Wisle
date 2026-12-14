@@ -77,6 +77,50 @@
   }
 }
 
+.conflict {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 10px 12px 0;
+  padding: 10px 12px;
+  max-height: 45%;
+  overflow: auto;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.conflict details {
+  width: 100%;
+}
+
+.conflict summary {
+  cursor: pointer;
+}
+
+.conflict pre {
+  max-height: 16vh;
+  margin: 6px 0;
+  padding: 8px;
+  overflow: auto;
+  background: var(--dsw-alias-bg-base);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.conflict mark {
+  background: color-mix(in srgb, var(--dsw-alias-state-warn-label) 24%, transparent);
+  color: inherit;
+}
+
+.conflict mark:empty {
+  border-left: 2px solid var(--dsw-alias-state-warn-label);
+}
+
 .body {
   flex: 1;
   min-height: 0;

@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const { isUtf8 } = require('node:buffer');
 const path = require('node:path');
 const { atomicWriteFile, renameWithRetry } = require('../shared/fs-safe');
 const { logicalRealpathSync } = require('./logical-realpath');
@@ -352,7 +353,7 @@ async function readFileUsing(authorityForRead, cwd, relativePath) {
   } catch (error) {
     return fail(error.message || 'Could not read file.');
   }
-  if (looksBinary(buf)) {
+  if (looksBinary(buf) || (!truncated && !isUtf8(buf))) {
     return { ok: true, binary: true, text: '', truncated };
   }
   return { ok: true, binary: false, text: buf.toString('utf8'), truncated };
@@ -433,11 +434,51 @@ function touchesGitDir(relativePath) {
   return hasGitDirSegment(relativePath);
 }
 
-async function writeFile(cwd, relativePath, text) {
+/** @param {string} file @param {Buffer} expected */
+async function checkDiskText(file, expected) {
+  const changed = () => Object.assign(new Error('File changed on disk.'), { code: 'FILE_CHANGED' });
+  const handle = await fs.promises.open(file, 'r').catch((error) => {
+    throw error.code === 'ENOENT' ? changed() : error;
+  });
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size !== expected.length) throw changed();
+    const bytes = Buffer.alloc(expected.length + 1);
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
+    if (bytesRead !== expected.length || !bytes.subarray(0, bytesRead).equals(expected)) throw changed();
+  } finally {
+    await handle.close();
+  }
+}
+
+// Serialize writes per file across tabs. Check before every rename attempt,
+// including after a Windows sharing-violation backoff.
+/** @type {Map<string, Promise<void>>} */
+const publishing = new Map();
+/** @param {string} file @param {string} text @param {string} [expectedText] */
+async function publishText(file, text, expectedText) {
+  const key = process.platform === 'win32' ? file.toLowerCase() : file;
+  const previous = publishing.get(key);
+  const expected = expectedText === undefined ? undefined : Buffer.from(expectedText);
+  const publish = () => atomicWriteFile(file, text, {
+    encoding: 'utf8',
+    beforeRename: expected && (() => checkDiskText(file, expected)),
+  });
+  const current = previous ? previous.then(publish, publish) : publish();
+  publishing.set(key, current);
+  try { await current; }
+  finally { if (publishing.get(key) === current) publishing.delete(key); }
+}
+
+/** @param {string} cwd @param {string} relativePath @param {string} text @param {string} [expectedText] */
+async function writeFile(cwd, relativePath, text, expectedText) {
   if (typeof relativePath !== 'string' || relativePath.trim() === '') {
     return fail('File path is required.');
   }
   if (typeof text !== 'string') return fail('File text is required.');
+  if (expectedText !== undefined && (typeof expectedText !== 'string' || Buffer.byteLength(expectedText) > MAX_READ_BYTES)) {
+    return fail('Expected a complete text file.', 'FILE_CHANGED');
+  }
   if (Buffer.byteLength(text, 'utf8') > MAX_WRITE_BYTES) {
     return fail('File is too large to save from this panel.');
   }
@@ -452,22 +493,25 @@ async function writeFile(cwd, relativePath, text) {
     const stat = await fs.promises.stat(target);
     if (!stat.isFile()) return fail('Not a file.');
   } catch (error) {
-    if (error.code !== 'ENOENT') {
-      return fail(error.message || 'Could not write file.');
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') {
+      return fail(error instanceof Error ? error.message : 'Could not write file.');
     }
   }
   try {
     const parent = path.dirname(target);
-    await fs.promises.mkdir(parent, { recursive: true });
+    if (expectedText === undefined) await fs.promises.mkdir(parent, { recursive: true });
     // Re-check after the await: the chain can be swapped for a link between
     // `resolveInside` and here (check-then-use). Validate the complete
     // destination — final component included — and write to that canonical
     // path so a dangling or outside-resolving link cannot receive the bytes.
     const realTarget = await canonicalInside(cwd, target, auth, base);
     if (!realTarget) return fail('Path is outside the workspace.');
-    await atomicWriteFile(realTarget, text, { encoding: 'utf8' });
+    await publishText(realTarget, text, expectedText);
   } catch (error) {
-    return fail(error.message || 'Could not write file.');
+    if (expectedText !== undefined && /** @type {NodeJS.ErrnoException} */ (error).code === 'FILE_CHANGED') {
+      return fail('File changed on disk.', 'FILE_CHANGED');
+    }
+    return fail(error instanceof Error ? error.message : 'Could not write file.');
   }
   return { ok: true };
 }
