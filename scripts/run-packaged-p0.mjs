@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import packagedP0Checks from '../src/main/packaged-p0.js'
 import runtimeIdentityChecks from '../src/shared/harness-runtime-identity.js'
 import {
-  assertDesktopHarnessHome, assertSmokeResult, createSmokeDirs, electronSpawnEnv,
+  assertDesktopHarnessHome, assertSmokeResult, createWritableSmokeDirs, electronSpawnEnv,
   initGitWorkspace, reservePort, writeSmokeConfig,
 } from './smoke-workspace.mjs'
 import { killProcessTree, spawnTreeOptions } from '../src/shared/process-tree.js'
@@ -226,7 +226,7 @@ async function assertPackagedP0Result(result, extractRoot, resourcesPath) {
   }
 }
 
-const dirs = createSmokeDirs('dsh-packaged-p0-')
+const dirs = createWritableSmokeDirs('dsh-packaged-p0-')
 const keepArtifacts = process.env.DSH_SMOKE_KEEP === '1'
 
 try {
