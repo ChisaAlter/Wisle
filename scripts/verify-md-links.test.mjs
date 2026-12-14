@@ -14,6 +14,40 @@ test('resolving links and anchors pass across docs and cursor rules', (t) => {
   assert.deepEqual(collect(root), [])
 })
 
+test('README navigation and picture sources use the same link checks as Markdown', (t) => {
+  const root = makeFixture(t, {
+    'README.zh-CN.md': [
+      '## 从源码运行',
+      '<a href="#从源码运行">源码</a> <a href="#旧标题">旧标题</a>',
+      '<a href="README.md#missing">English</a>',
+      '<picture>',
+      '  <source media="(prefers-color-scheme: dark)"',
+      '          srcset="docs/images/dark.png 1x, docs/images/dark-hd.png 2x">',
+      "  <img src='docs/images/light.png' alt='工作台'>",
+      '</picture>',
+      '<img src="https://example.org/badge.svg">',
+      '<!-- <img src="removed.png"> -->',
+      '`<img src="example.png">`',
+    ].join('\n'),
+    'README.md': '# Wisle\n',
+    'docs/images/dark.png': 'fixture',
+  })
+  const errors = collect(root)
+  assert.equal(errors.length, 4)
+  assert.match(errors.join('\n'), /dead same-file anchor #旧标题/)
+  assert.match(errors.join('\n'), /dead anchor README\.md#missing/)
+  assert.match(errors.join('\n'), /dead link docs\/images\/dark-hd\.png/)
+  assert.match(errors.join('\n'), /dead link docs\/images\/light\.png/)
+})
+
+test('the vendor index owns its local module links', (t) => {
+  const root = makeFixture(t, {
+    'vendor/README.md': '[Module](dsh-cloud/README.md#usage) [Removed](../docs/history/old.md)',
+    'vendor/dsh-cloud/README.md': '# Cloud\n\n## Usage\n',
+  })
+  assert.deepEqual(collect(root), ['vendor/README.md: dead link ../docs/history/old.md'])
+})
+
 test('cross-drive and encoded absolute escape links fail containment check', (t) => {
   const root = makeFixture(t, {
     'docs/a.md': [

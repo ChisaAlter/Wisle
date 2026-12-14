@@ -38,5 +38,4 @@ originating over local connections. This filter changes reporting, not admission
 `intentional-disabled` when the desktop declares it off (`DSHD_SCHEDULE_ENABLED`
 unset). `unavailable` blocks unattended commits.
 
-See `docs/features/task-protection.md` and
-`docs/superpowers/plans/2026-09-25-upstream-adoption-plan.md`.
+For startup and integration details, see [Desktop registration](DESKTOP-FORK.md).

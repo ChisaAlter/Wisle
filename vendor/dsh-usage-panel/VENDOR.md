@@ -1,8 +1,6 @@
 # Vendored dsh-usage-panel
 
-Desktop built-in module (dsh-im pattern) for Settings → 用量统计. Not a user
-plugin — the overlay rides every start (full and skip), never disableable,
-never removable; missing vendor deps fail the start (desktop runtime damage).
+The [desktop loader](../../src/main/usage-panel-preset.js) mounts the built-in usage panel on every start, including recovery without user plugins. Missing runtime dependencies prevent startup. See [Usage & costs](README.md#costs-and-pricing) for the estimation rules.
 
 - Source: https://github.com/AlfredChaos/dsh-usage-panel
 - Upstream commit: `12ac109bc6213bdbca539e3199e7338fcac020ed`
@@ -14,7 +12,7 @@ Runtime dependency: `zod` (installed into this package's `node_modules`).
 ## Local modifications
 
 - Client esbuild `external`: `react` and `@deepseek-ai/dsh-client-ui-primitives`. `apply` skips section registration when `Button` / `Menu` are missing (`missingPrimitives`).
-- Nav label is 「用量统计」 / `Usage stats`.
+- The `usage-stats` section uses the `nav.label` entry in the [client locales](src/client/locales.ts).
 - Heatmap ramps, chart `PALETTE`, provider bars, and subagent tags use `--dsw-alias-*` / `--dsw-static-deepseek-*` / `color-mix` only. No `[data-ds-dark-theme]` in feature CSS.
 - Refresh and export use host `Button` / `Menu`. Pointer-follow chart tips stay self-drawn and tokenized (official `Tooltip` is an anchored string bubble).
 - Type 16/24, 14/22, 12/18; weights 500/600/700; spacing multiples of 4; shadows `lv1`–`lv3`. Motion is opacity/transform.

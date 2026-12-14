@@ -1,6 +1,16 @@
-# Bilingual-pair consistency record (docs/i18n/README.md): the git blob hash of each
-# side as of the last confirmed-consistent state. Both languages carry equal authority;
-# after editing either side, bring the other along and re-record with:
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-surfaces/README.md
-README.md: f3ca6a6546f9e25791c6c63b8582e73e61744638
-README.zh.md: 5e55c540341c5f5a515044840d1e1f410ebb2c95
+/deepseek-ai-dsh-client-ui-surfaces:
+  en: daa93e61bfc6776b
+  zh: d24155132a1ab82f
+/deepseek-ai-dsh-client-ui-surfaces/model-experience:
+  en: f0047b0b5eea7fbf
+  zh: 637a38f7e5909e10
+/deepseek-ai-dsh-client-ui-surfaces/model-experience/kv-cache-effect:
+  en: ca75c51c89c2c9b0
+  zh: f57cc48a1b5cbfa9
+/deepseek-ai-dsh-client-ui-surfaces/known-limitations-and-deferred-work:
+  en: 1ea96b9ea7b06278
+  zh: e25bf85bdeb806e0

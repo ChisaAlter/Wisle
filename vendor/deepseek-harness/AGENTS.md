@@ -1,10 +1,6 @@
 # AGENTS.md
 
-Maintenance authority: [WhaleIsle sole project policy](../../docs/maintenance/README.md). This file locates module contracts and mechanics; it cannot add independent maintenance gates, approvals or execution order.
-
-## WhaleIsle integration execution scope
-
-Inside the enclosing WhaleIsle checkout, [the host maintenance system](../../docs/maintenance/README.md) owns development order, verification selection, hooks and delivery. Use a work branch and PR with development CI; successful main builds release when the version increases. No local-QA certificate or candidate signoff is required. Upstream commands and coverage targets locate checks, without imposing an additional mandatory matrix. Product, architecture and released-data contracts below remain applicable. All maintenance execution inside this checkout follows the host policy.
+Inside Wisle, the [host contribution guide](../../CONTRIBUTING.en.md) governs development, checks and delivery. The module contracts below still apply. Upstream commands describe available checks, not additional approval or CI requirements.
 
 DeepSeek Harness is an all-plugin Cordis agent harness. Read [docs/architecture.md](docs/architecture.md) before changing `packages/`; follow [docs/AGENTS.md](docs/AGENTS.md) for documentation.
 
@@ -162,8 +158,8 @@ Real-API tests/demos read `DEEPSEEK_API_KEY`, optional `DEEPSEEK_BASE_URL`, and 
 - **Tests describe behavior, not correctness.** Change obsolete behavior with its tests; explain why in the PR.
 - **Create Agent Notes only for durable decision rationale;** mechanical/local edits are exempt, including local UI changes ([scope](.agents/notes/README.md#when-to-write-one)). Archived notes are frozen: never edit or treat them as current authority ([archive policy](.agents/notes/README.md#archiving-and-deletion)).
 - **Official plugin artwork:** use [dsh-official-plugin-artwork](.agents/skills/dsh-official-plugin-artwork/SKILL.md) for official and official experimental plugin icons; obtain designer approval before landing new glyphs.
-- **Client UI copy is locale-owned** Route product text through typed dictionaries and `t` or localized primitive props; `verify-client-ui-i18n` rejects hardcoded copy ([decision](agents/notes/implemented/architecture/2026-08-23-locale-owned-client-ui-copymd)). English copy, including plugin titles, uses sentence case ([rule](agents/skills/dsh-prose-standard/SKILLmd#required-coverage-by-prose-location)).
-- **Testing mechanisms** — [docs/testingmd](docs/testingmd). The host maintenance policy selects affected behavior checks after implementation; use recorded-session scenarios when the changed persistence or model path needs them. [Snapshot ownership](snapshots/AGENTSmd) reserves the top-level tree for session-driven cases and keeps other expected output owner-local. Preserve real behavior assertions and normalization contracts.
+- **Client UI copy is locale-owned** Route product text through typed dictionaries and `t` or localized primitive props; `verify-client-ui-i18n` rejects hardcoded copy ([decision](.agents/notes/implemented/architecture/2026-08-23-locale-owned-client-ui-copy.md)). English copy, including plugin titles, uses sentence case ([rule](.agents/skills/dsh-prose-standard/SKILL.md#required-coverage-by-prose-location)).
+- **Testing mechanisms** — [docs/testing.md](docs/testing.md). The host maintenance policy selects affected behavior checks after implementation; use recorded-session scenarios when the changed persistence or model path needs them. [Snapshot ownership](snapshots/AGENTS.md) reserves the top-level tree for session-driven cases and keeps other expected output owner-local. Preserve real behavior assertions and normalization contracts.
 - **Design each tool's UI presentation up front.** Host presenters stay pure; Web cards derive from raw events and persisted result metadata ([cookbook](docs/cookbook/adding-a-tool.md)).
 - **Plan unit, e2e, and snapshot coverage** for capability seams, lifecycle paths, and transcript output; include missing snapshot-harness support in the same change.
 - **Both SDKs project the loop.** Agent-loop, session-lifecycle, and `SessionEventMap` changes update the TypeScript and Python SDK expected outputs in the same PR; `pnpm run test` covers neither ([surfaces](docs/testing.md#when-a-snapshot-test-is-required)).

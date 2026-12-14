@@ -4,11 +4,11 @@ Vendored snapshot of [flymysql/dsh-remote](https://github.com/flymysql/dsh-remot
 
 ## Desktop deltas vs upstream v0.8.21
 
-- DSH peers retain the existing RC/alpha.1 ranges and explicitly include `0.2.1-alpha.3`. The alpha.3 profile preflight and native Host composition are covered by `src/main/dsh-plugin-alpha3-compatibility.test.js`; the 20 SSH tool definitions, prompt section and commands use the existing public APIs. No compatibility exemption or user-profile change is needed.
+- [package.json](package.json) declares the supported DSH peers and Web client entry point. Check compatibility against the [desktop DSH pin](../harness-upstream.json).
 - `lib/update.js` deleted together with its routes (`/dsh-remote/update-*`), the `updateMode`/`updateCheckIntervalMs` Config fields, and the auto-update timer — the desktop owns updates; a plugin must not self-update.
-- `lib/client.js` deleted and the `./client` export + `dsh.client` metadata + client peer deps removed — the upstream client is the rewrite reference only (fetch it at tag `v0.8.21` when needed); the desktop client half is rewritten on `ui-primitives` / `--dsw-alias-*` tokens / typed dictionaries (settings section「远程工作区」, picker remote-flow occupant, sidebar remote-files tab).
-- The full runtime import chain moved into `dependencies` (`@deepseek-ai/dsh-tools` plus its transitive peers `cordis`/`dsh-agent`/`dsh-attachment`/`dsh-brand`/`dsh-code-runtime`/`dsh-invariants`/`dsh-llm`/`dsh-scope`/`dsh-session`/`dsh-timeout`/`dsh-typert-protocol`/`dsh-user-approval`, all `@0.1.0-rc.8`) — the junction-resolved package needs its own copies; `defineTool` is a plain-data builder and none of these are instantiated as host services (dshbot precedent).
-- `node_modules` is git-tracked (`.gitignore` exception, dshbot/dsh-im/usage-panel precedent); `cpu-features`, `buildcheck`, `nan` (ssh2's optional native build surface) are re-ignored — pure-JS crypto path only, build-script allowlist unchanged.
+- Wisle replaces the upstream client with a Web client built from [plugin-src/client](plugin-src/client/). The `./client` export points to the generated `lib/client.js`; use `npm run prepare:dsh-remote-client` in the repository root.
+- The plugin resolves runtime imports through its own dependencies. It reuses the host services rather than starting a second copy.
+- The vendored dependencies exclude the optional native build tools for `ssh2`.
 - Package name stays `dsh-remote` and joins `DROPPED_BASENAMES`: the built-in is the sole supply; existing `$DSH_HOME/remote-workspaces` data carries over.
 - Host fixes on top of v0.8.21 (upstream candidates): `/dsh-remote/machines` update keeps a stored jump-host password when the edit form posts a blank `proxy.password` (blank = keep, same rule as the main password — the client only ever sees `passwordSet`); `/dsh-remote/test-connect` accepts `machineId` and falls back to that machine's stored `host`/`port`/`username`/`password`/`privateKeyPath`/`passphrase`/proxy secret plus its `useAgent`/`keyboardInteractive`/`hostKeyMode`, so a saved machine is actually testable (upstream only probed the active-machine config + explicit fields, so a saved machine could never be tested without resending everything).
 - `lib/credential.js` never puts the plaintext password on argv (issue #428): macOS writes through `security -i` with the `add-generic-password` command on stdin (single-quoted tokens; newline passwords fall back cleanly), Windows feeds the plaintext to a fixed PowerShell DPAPI script over stdin instead of embedding it in `-Command`, Linux `secret-tool` stdin unchanged. `saveSecret` takes an injected `{ run, platform }` for tests.
@@ -25,7 +25,7 @@ Vendored snapshot of [flymysql/dsh-remote](https://github.com/flymysql/dsh-remot
 ## Boundaries
 
 - Upstream `main`-branch "official Desktop" adaptation (`connection.fetch` + `dsh-app:` channel) is NOT vendored — this shell runs `dsh web`; `/dsh-remote/*` routes register on `dsh-host-webserver`. `lib/http-transport.js` keeps the dual registration untouched, so a future official-desktop host still works.
-- Do not confuse with `vendor/dshd-remote` (phone pairing daemon) — unrelated code, one-character name difference.
+- Phone pairing uses [ChisaCode Remote](../chisacode-remote/), not this SSH plugin.
 - Data lives under `$DSH_HOME/remote-workspaces` only; never `~/.dsh`.
 
-Contract: [docs/features/remote-workspace.md](../../docs/features/remote-workspace.md) · Decision: `docs/decisions/proposed/product/2026-09-19-remote-workspace.md`
+See [desktop registration](../../src/main/dsh-remote-desktop.js) for loading and [the client entry point](plugin-src/client/index.js) for UI contributions.

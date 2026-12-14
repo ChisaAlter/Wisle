@@ -5,8 +5,8 @@
 # Wisle
 
 <p>
-  An open-source community desktop client built on <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a><br />
-  Conversations, code workbench, Project collaboration, Whale Bots, and mobile remote in one window.
+  An open-source community desktop client built on <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness (DSH)</a><br />
+  Use compatible DSH plugins and skills, edit files, review Git diffs, and delegate work to Whale Bots in one window.
 </p>
 
 <p>
@@ -36,7 +36,7 @@
 </picture>
 
 <p>
-  <sub>Independently maintained by the community, not an official DeepSeek product. The service runs locally and your data stays on your machine.</sub>
+  <sub>Community maintained, not an official DeepSeek product. Local work does not require a Wisle Cloud account.</sub>
 </p>
 
 </div>
@@ -52,28 +52,28 @@
       Browse and edit workspace files, inspect live Git diffs, switch branches, and commit right beside the conversation. Includes an integrated terminal drawer, floating Whale UI previews, and SSH remote workspaces.
     </td>
     <td width="50%" valign="top">
-      <strong>Project team workbench</strong><br />
-      Two-column project layout paired with a three-tab Threads / Library / Memory drawer, live SSE sync, pinned shared memory search, and localized error recovery while subagents advance goals in parallel.
+      <strong>DSH plugins and skills</strong><br />
+      Browse, install, and update community plugins in Settings → Marketplace. The launcher can import skills, MCP server configurations, and selected settings from an existing DSH setup and reinstall selected plugins from supported sources.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <strong>Whale Bots and Agent Teams</strong><br />
-      Create multiple resident Whale Bot teammates with FTS5 long-term memory, 9-channel single-owner pairing and group rooms, and a Live2D desktop companion. Includes built-in ACP external agent and subagent toggles.
+      Create long-running teammates with their own conversations, memory, and workspaces. Collaborate in group chats, connect messaging channels, or enable external agents through ACP.
     </td>
     <td width="50%" valign="top">
-      <strong>Redesigned Models and subscription sign-in</strong><br />
-      Configure providers from the redesigned Models settings page with OpenAI Sign in with ChatGPT subscription login, DeepSeek Account, custom APIs, vision model routing, and an inline reasoning-effort picker.
+      <strong>Model selection and subscription sign-in</strong><br />
+      Use your ChatGPT subscription, DeepSeek account, or custom API. Configure a vision model and switch models or reasoning effort from the composer.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>40% frosted glass and approval popups</strong><br />
-      Paired light/dark DeepSeek, Codex, Claude, Midnight, Celadon, and Paper themes with 40% default glass opacity, crisp frosted pills and toasts, Windows 11 acrylic, and unfocused minimized approval popups with icon badges.
+      <strong>Themes and approval popups</strong><br />
+      Choose light and dark themes, wallpapers, and glass effects. When Wisle is minimized, review requests in a popup that keeps focus on your current window, or return to the original conversation.
     </td>
     <td width="50%" valign="top">
-      <strong>Wisle Launcher and mobile remote</strong><br />
-      A dedicated launcher manages desktop builds, resumable delta updates, CNB / GitHub routes, official config imports, and upstream Magpie. Mobile remote pairs via WebRTC P2P and serverless LAN E2EE.
+      <strong>Launcher, Wisle Cloud, and mobile access</strong><br />
+      The launcher manages versions, delta updates, download sources, and Magpie. Connect your phone over LAN or WebRTC. For cloud collaboration, choose the hosted service or a self-hosted server.
     </td>
   </tr>
 </table>
@@ -86,7 +86,7 @@
   <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/images/v0.3.17/en/showcase-project.png" width="100%" alt="Wisle 0.3.17 Project workbench showing frosted top pills, two-column layout, and the Threads / Library / Memory drawer" /><br />
-      <strong>Project team workbench</strong><br />
+      <strong>Project team workbench (v0.3.17 screenshot)</strong><br />
       <sub>Two-column workspace with a Threads / Library / Memory drawer, instructions, and pinned shared memory.</sub>
     </td>
     <td width="50%" align="center" valign="top">
@@ -132,14 +132,14 @@
 | **Android 8.0+** (separate release) | `v0.3.11` | [Whale-Isle-0.3.11-android.apk](https://github.com/ChisaAlter/Wisle/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) | [CNB](https://cnb.cool/ayasealter/WhaleIsle/-/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) |
 
 > [!NOTE]
-> Releases through `v0.3.17` are unsigned; signed Windows releases will follow our [Code signing policy](CODE_SIGNING_POLICY.md) (Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org)). On macOS, right-click the app and select Open on first launch. Every release ships with a `SHA512SUMS.txt` checksum manifest. Windows 11 window acrylic requires Windows 11 22H2 or later. Upgrading in place from previous `Whale Isle` releases keeps all sessions and settings intact.
+> Desktop installers through `v0.3.17` are unsigned. Check the download against `SHA512SUMS.txt` on the release page. On first launch on macOS, right-click the app and choose Open. Native window acrylic requires Windows 11 22H2 or later.
 
 ### Quick start
 
-1. Install and launch Wisle (use the launcher to manage versions, download routes, imports, and Magpie).
+1. Install and open Wisle. If you already use DSH, you can start with **Import** in the full desktop launcher.
 2. Open **Settings → Models** to sign in with ChatGPT or configure your API provider. Model usage is billed by your chosen provider.
 3. Pick a local folder or mount an SSH remote workspace, then start a new conversation.
-4. Enable optional capabilities as needed: **Settings → Interface / Plugins** for Project, Whale Bots, and ACP external agents, and **Settings → Remote** for QR pairing.
+4. Manage Whale Bots and external ACP agents under **Settings → Built-in features**. To pair a phone, open **Remote** from the account menu at the bottom left, enable it, and scan the QR code.
 
 ---
 
@@ -153,7 +153,7 @@
 | `Ctrl+N` / `Cmd+N` | New session |
 | `Ctrl+\` / `Cmd+\` | Toggle right workbench sidebar |
 | `` Ctrl+` `` / `` Cmd+` `` | Toggle bottom terminal drawer |
-| `Ctrl+Alt+,` / `Cmd+,` | Open settings |
+| `Ctrl+,` / `Cmd+,` | Open settings |
 | `Esc` | Close dialog or snooze the approval popup without rejecting |
 
 </details>
@@ -162,11 +162,17 @@
 <summary><strong>Frequently asked questions</strong></summary>
 
 - **Does Wisle cost money?**
-  The app is free and open source under the MIT license. Your model provider charges for API usage.
+  The desktop client is free and open source under the MIT license. Model providers and cloud services may charge for usage according to your plan.
 - **Where is my data stored, and do upgrades keep it?**
-  Data lives in `%APPDATA%\Deepseek-Harness-Desktop` on Windows and `~/Library/Application Support/Deepseek-Harness-Desktop` on macOS, and stays intact across in-place upgrades. Wisle does not read the official `~/.dsh` directory; use the launcher's Import tab to bring over skills, MCP servers, and settings read-only.
+  Wisle uses its own [local data directory](PRIVACY.md#local-data-storage), separate from the upstream `~/.dsh` directory. In-place upgrades from Whale Isle preserve sessions and settings.
+- **Can I keep using my DSH plugins?**
+  Compare the [DSH version used by Wisle](vendor/harness-upstream.json) with the versions and environments your plugin supports. Wisle runs `dsh web`, so a terminal-only plugin may have no desktop entry point. SSH workspaces and some other features are already bundled.
+
+  The launcher reads the original DSH directory without changing it and reinstalls selected plugins from supported sources. It does not copy `node_modules` or automatically reinstall locally linked plugins.
+- **Where does my work run when I use my phone or the cloud?**
+  Pairing a phone connects you to your desktop. Work stays in its original environment. For cloud execution, sign in to Wisle Cloud or your own server and choose a target for a new session. A cloud sandbox does not automatically inherit local plugins. Your computer needs to stay online if you use its worktree.
 - **How is it different from the official `dsh web`?**
-  Core conversation and runtime behavior match the pinned upstream release. The desktop client adds the launcher, resumable delta updates, workspace files and diffs, titlebar Git controls, an integrated terminal, SSH remote workspaces, Project and Whale Bots, minimized approval popups, mobile remote, a built-in marketplace, themes, and usage statistics.
+  Wisle uses DSH sessions and plugins and adds desktop file editing, Git controls, a terminal, and approval popups. Regular chats do not require Whale Bots or cloud collaboration.
 - **How do I update?**
   The update center checks and downloads releases in the background, picks incremental or full packages automatically, and resumes interrupted transfers. Click Install and restart from **Settings → About**, the tray menu, or the launcher. You can also configure a dedicated HTTP proxy for update downloads.
 
@@ -176,13 +182,12 @@
 
 ## Run from source
 
-Requires Git and Node.js 24.9+ (CI pins the exact version in [.nvmrc](.nvmrc)). Quit the installed app and its tray process before running from source because both share a single-instance lock.
+Use Git and the Node.js version in [.nvmrc](.nvmrc). See `engines` in [package.json](package.json) for the supported range. Quit the installed app, including its tray process, before starting from source. Both use the same single-instance lock.
 
 ```shell
 git clone https://github.com/ChisaAlter/Wisle.git
 cd Wisle
-npm ci
-npm run setup:harness
+npm run setup
 npm start
 ```
 
@@ -193,32 +198,29 @@ npm start
 | --- | --- |
 | `src/main`, `src/preload`, `src/renderer` | Electron main process, sandboxed preloads, launcher, boot page, and approval popup |
 | `src/whale-ui` | Whale UI interactive page runtime and component library |
-| `vendor/deepseek-harness` | Upstream DeepSeek Harness (pinned and synced) |
-| `vendor/dsh-whale`, `vendor/dsh-remote`, etc. | Bundled first-party plugins (Whale Bots, SSH remote, live panels, usage, IM) |
-| `dsh-acp` | Bundled ACP 0.4.9 and Agent Teams integration |
+| [`vendor/`](vendor/README.md) | DSH, bundled plugins, sources, and build instructions |
+| `dsh-acp` | ACP and Agent Teams integration |
 | `mobile/` | Native Android client and mobile web SPA |
 | `scripts/` | Build, verification, packaging, and release scripts |
-| `docs/` | Screenshots and historical QA / research archives |
+| `docs/images/` | Screenshots for this page |
 
 </details>
 
 ---
 
-## Code signing policy
+## Code signing and privacy
 
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-- **Authors / Committers, reviewers, and approvers:** [ChisaAlter](https://github.com/ChisaAlter) (MFA enforced on GitHub and SignPath; once onboarded, signed Windows releases are built exclusively from public GitHub Actions workflows with manual approval).
-- **Privacy policy:** Wisle is local-first with no advertising or analytics telemetry; see [PRIVACY.md](PRIVACY.md) for full details on automatic update checks, local-credential GitHub star checks, and user-configured model/remote services.
-- Full policy and signed-artifact scope: [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md).
+- [Code signing policy](CODE_SIGNING_POLICY.md): signed artifacts, [team roles and approval workflow](CODE_SIGNING_POLICY.md#team-roles-and-approval-workflow), and download verification.
+- [Privacy policy](PRIVACY.md): local storage, background requests, and optional services.
 
 ---
 
 ## Documentation and community
 
-- [Contributing](CONTRIBUTING.en.md)
-- [Code signing policy](CODE_SIGNING_POLICY.md)
-- [Privacy policy](PRIVACY.md)
+- [Contributing and DSH compatibility](CONTRIBUTING.en.md)
+- [Mobile web QA](tools/mobile-web-qa/README.md)
 
 <div align="center">
   <img src="assets/wechat-group.png" width="168" alt="Wisle WeChat community QR code" /><br />

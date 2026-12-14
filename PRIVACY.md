@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-12
 
 Wisle is a local-first, open-source desktop client built on DeepSeek Harness and maintained at [`https://github.com/ChisaAlter/Wisle`](https://github.com/ChisaAlter/Wisle).
 
@@ -10,7 +10,7 @@ Wisle does **not** include advertising SDKs, behavioral analytics, or automatic 
 
 ## Local data storage
 
-Application configuration, session transcripts, workspace metadata, and credentials configured by the user are stored locally on the user's device:
+Local sessions use the desktop profile for settings, transcripts, and workspace metadata. You do not need a Wisle Cloud account to work locally. Your choice of model provider, plugins, and execution environment determines which data also leaves the device.
 
 - **Desktop app data:**
   - Windows: `%APPDATA%\Deepseek-Harness-Desktop`
@@ -23,7 +23,7 @@ You can inspect, export, or delete these files at any time. Uninstalling Wisle o
 
 ## Default background network requests
 
-To keep the desktop app up to date and avoid duplicate prompts, Wisle performs two limited background checks by default:
+To keep the desktop app up to date and avoid duplicate prompts, Wisle performs the following background checks by default:
 
 1. **Automatic update checks and optional background downloads:**
    - The built-in Update Center automatically checks for new releases about 60 seconds after startup and every 6 hours thereafter (with a 15-minute retry on failure).
@@ -37,19 +37,23 @@ To keep the desktop app up to date and avoid duplicate prompts, Wisle performs t
 
 ## User-initiated and optional network connections
 
-The following network connections occur **only** when explicitly configured, enabled, or triggered by the user:
+Once you configure or enable a service, it may connect in the background. For example, a paired device can reconnect without you opening its settings.
 
 1. **AI model providers:**
-   - Prompts, conversation context, and files you choose to share in a session are sent directly to the model API endpoint or subscription provider you configure (for example, DeepSeek, OpenAI / ChatGPT sign-in, or your own OpenAI-compatible / self-hosted endpoint).
-2. **Mobile remote pairing and optional Wisle Cloud sync:**
+   - Prompts, conversation context, tool results, and file contents included in a request are sent to the model API endpoint or subscription provider you configure (for example, DeepSeek, OpenAI / ChatGPT sign-in, or your own OpenAI-compatible / self-hosted endpoint).
+2. **Mobile remote pairing and Wisle Cloud:**
    - Both features are inactive by default (`remoteEnabled: false`, signed out by default).
    - If you enable mobile remote relay mode or sign into the official Wisle Cloud service, Wisle connects by default to the project's hosted endpoints (`relay.whaleisle.net:443`, `https://whaleisle.net/mobile`, and `https://whaleisle.net`), or you can switch to direct LAN mode or your own self-hosted server endpoint.
+   - Phone pairing connects to the desktop. Cloud execution, session copies, and handoffs can send conversation history, attachments, or workspace files to the selected server. Model credential sync is a separate opt-in feature that stores an encrypted copy on that server.
 3. **SSH remote workspaces and IM connectors:**
    - Inactive unless configured by the user; traffic goes solely to the user-specified SSH hosts or IM platform endpoints.
 4. **Built-in plugin marketplace, online wallpapers, and launcher Magpie downloads:**
    - **Plugin marketplace:** Only when browsing, refreshing, or installing plugins does Wisle fetch catalog/package metadata from `awesome-dsh-plugin.com`, `realguan.github.io`, `api.github.com` / `github.com`, and `registry.npmjs.org`.
    - **Wallpaper gallery:** Only when browsing online wallpapers in Appearance settings does Wisle query Bing (`cn.bing.com`, `bing.npanuhin.me`), Wallhaven (`wallhaven.cc`), or a user-configured catalog URL.
    - **Magpie component (launcher):** Only when you check or install Magpie does the launcher query `github.com/yetone/magpie/releases` or its CNB mirror.
+
+5. **Third-party DSH plugins and MCP servers:**
+   - Extensions can contact their own services and process inputs such as tool arguments and file contents. Check the extension’s documentation before enabling it. A local session does not make a remote tool call local.
 
 ## Bundled upstream DeepSeek Harness features
 
@@ -73,4 +77,6 @@ Wisle 是本地优先的开源桌面客户端，不包含广告 SDK、行为统�
 - **默认后台网络检查**：
   1. **自动更新检查**：启动约 60 秒后及每 6 小时检查版本（简中/中国时区默认走 CNB 镜像，其他地区走 GitHub Releases，失败时可自动回退）；请求仅带版本号 `User-Agent`，仅在用户配置 `githubToken` 时向 GitHub 携带令牌；自动后台下载默认开启，可在设置中关闭。
   2. **空闲 GitHub Star 提示避重**：默认开启，窗口空闲 5 秒后按序检查 `config.githubToken`、`gh auth token`、`GH_TOKEN`、`GITHUB_TOKEN`；**无本机凭据时不联网**，有凭据时仅向 GitHub 认证 API 查询是否已点星；点「不再提示」可永久关闭，不向作者服务器发送任何数据。
-- **用户主动触发/配置才联网**：AI 模型 API、移动端远程/可选 Wisle Cloud（默认未启用；启用中继或登录官方云服务时默认连接 `whaleisle.net` / `relay.whaleisle.net`，也可改用局域网或自托管地址）、SSH 远程与 IM 通道、插件市场、在线壁纸与 Magpie 组件下载，以及上游 DeepSeek Harness 的显式消息反馈（仅点击赞/踩时发送）与官方 DeepSeek API 会话日志开关（可在通用设置关闭）。
+- **模型与扩展**：本地会话无需登录鲸屿云。模型请求中的对话上下文、工具结果和文件内容会发给所选模型服务。第三方 DSH 插件、MCP 服务、SSH 和消息渠道也可能访问各自的服务端，启用后可在后台连接。
+- **手机与云端**：手机配对连接桌面。云端执行、复制会话和接力可能将会话、附件或工作区文件发送到所选的官方云或自建服务器。模型凭据同步需单独开启，云端保存加密副本。
+- **其他联网功能**：插件市场、在线壁纸和 Magpie 下载按需访问对应服务。上游 DSH 在用户提交消息反馈时发送反馈和相关会话记录；使用官方 DeepSeek API 时默认附带会话日志，可在通用设置中关闭。

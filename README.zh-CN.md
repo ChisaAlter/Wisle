@@ -5,8 +5,8 @@
 # Wisle
 
 <p>
-  <strong>鲸屿</strong> · 基于 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a> 的开源社区桌面客户端<br />
-  对话、代码工作台、Project 协作、大肥鱼队友与多端远程，收纳于同一窗口。
+  <strong>鲸屿</strong> · 基于 <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness（DSH）</a> 的开源社区桌面客户端<br />
+  在同一窗口使用兼容的 DSH 插件和技能，编辑文件、查看 Git 差异，或把任务交给大肥鱼队友。
 </p>
 
 <p>
@@ -36,7 +36,7 @@
 </picture>
 
 <p>
-  <sub>社区独立维护，非 DeepSeek 官方产品。服务在本机启动，会话与配置均保存在本机。</sub>
+  <sub>社区独立维护，非 DeepSeek 官方产品。本地工作无需登录鲸屿云账号。</sub>
 </p>
 
 </div>
@@ -52,28 +52,28 @@
       在对话旁直接浏览编辑工作区文件、审阅实时 Git 差异、切换分支并一键提交。底部内嵌终端抽屉，网页与 Whale UI 产物支持悬浮预览，并支持将 SSH 远程目录挂载为工作区。
     </td>
     <td width="50%" valign="top">
-      <strong>Project 团队工作台</strong><br />
-      单项目两栏协作布局搭配右侧「线程 / 资料 / 记忆」三段抽屉，支持 SSE 实时同步、共享记忆检索与本地化路径恢复；在主对话提出目标即可交由子智能体并行推进。
+      <strong>DSH 插件与技能</strong><br />
+      在「设置 → 市场」浏览、安装和更新社区插件。已有 DSH 环境的用户可从启动器导入技能、MCP 服务配置和部分设置，并选择要重新安装的插件。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <strong>大肥鱼队友与多智能体</strong><br />
-      支持多位常驻大肥鱼队友、FTS5 长期记忆、9 渠道单人配对与群聊工作台，以及 Live2D 桌宠。内置 ACP 外部智能体开关与「允许作为子代理」开关，按需协同。
+      为不同工作创建常驻队友，分别管理对话、记忆和工作区。可以在群聊中协作、接入消息渠道，也可按需启用 ACP 外部智能体。
     </td>
     <td width="50%" valign="top">
-      <strong>重设计的模型设置与订阅登录</strong><br />
-      全新模型配置页支持 OpenAI Sign in with ChatGPT 订阅登录、DeepSeek 账号与自定义 API 提供商；行内模型选择器支持推理档位快选并自动收起。
+      <strong>模型选择与订阅登录</strong><br />
+      使用 ChatGPT 订阅、DeepSeek 账号或自定义 API，按需配置识图模型。在输入框旁切换模型与推理档位。
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <strong>40% 毛玻璃材质与审批浮窗</strong><br />
-      内置 DeepSeek、Codex、Claude、午夜、青瓷、宣纸等多套明暗皮肤，默认 40% 通透玻璃材质与轻磨砂胶囊 / Toast；窗口最小化时右下角弹出不抢焦点的审批浮窗并同步图标角标。
+      <strong>主题与审批浮窗</strong><br />
+      切换明暗主题、壁纸与玻璃效果。窗口最小化后，审批请求会显示在不抢焦点的浮窗中，也可以回到原会话处理。
     </td>
     <td width="50%" valign="top">
-      <strong>Wisle 启动器与多端远程</strong><br />
-      独立启动器管理桌面版本、断点增量更新、CNB / GitHub 线路、官方配置导入与上游 Magpie 组件；手机端支持 WebRTC P2P 与零外服局域网端到端加密直连。
+      <strong>启动器、Wisle Cloud 与手机远程</strong><br />
+      启动器管理版本、增量更新、下载线路和 Magpie 组件。手机可通过局域网或 WebRTC 连接桌面。使用云端协作时，可选择官方云或自建服务器。
     </td>
   </tr>
 </table>
@@ -86,7 +86,7 @@
   <tr>
     <td width="50%" align="center" valign="top">
       <img src="docs/images/v0.3.17/zh/showcase-project.png" width="100%" alt="Wisle 0.3.17 Project 工作台：顶部轻量毛玻璃胶囊、两栏协作与右侧线程/资料/记忆三段抽屉" /><br />
-      <strong>Project 协作工作台</strong><br />
+      <strong>Project 协作工作台（v0.3.17 截图）</strong><br />
       <sub>两栏布局搭配「线程 / 资料 / 记忆」三段抽屉，规则与置顶共享记忆随项目实时同步。</sub>
     </td>
     <td width="50%" align="center" valign="top">
@@ -132,14 +132,14 @@
 | **Android 8.0+**（独立发布） | `v0.3.11` | [Whale-Isle-0.3.11-android.apk](https://github.com/ChisaAlter/Wisle/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) | [CNB 下载](https://cnb.cool/ayasealter/WhaleIsle/-/releases/download/android-v0.3.11/Whale-Isle-0.3.11-android.apk) |
 
 > [!NOTE]
-> `v0.3.17` 及此前版本的桌面安装包未签名；后续已签名 Windows 发行版遵循 [代码签名政策（Code signing policy）](CODE_SIGNING_POLICY.md)（由 SignPath.io 提供免费代码签名、SignPath Foundation 签发证书）。macOS 首次打开请右键应用并选择「打开」。所有正式发布页均附 `SHA512SUMS.txt` 校验清单。Windows 11 窗口毛玻璃需要 22H2 或更新版本。旧版 `Whale Isle` 覆盖升级自动保留全部会话与配置。
+> `v0.3.17` 及此前的桌面安装包未签名。校验下载文件请对照发布页的 `SHA512SUMS.txt`。macOS 首次启动时，右键点按应用并选择「打开」。Windows 原生窗口毛玻璃需要 Windows 11 22H2 或更高版本。
 
 ### 快速开始
 
-1. 安装并启动 Wisle 桌面端（可通过启动器管理版本、更新线路、配置导入与 Magpie 组件）。
+1. 安装并打开鲸屿。已有 DSH 配置的用户可先在完整桌面版启动器中选择「导入」。
 2. 打开 **设置 → 模型** 登录 ChatGPT 订阅或配置模型 API 服务，模型调用费用由所选服务商收取。
 3. 选择本机目录（或通过 SSH 挂载远程目录），新建会话即可开始协作。
-4. 按需启用扩展能力：**设置 → 界面设置 / 插件管理** 开启 Project、大肥鱼队友与 ACP 外部智能体，**设置 → 远程** 开启手机扫码配对。
+4. 按需在 **设置 → 内置功能** 管理大肥鱼队友和 ACP 外部智能体。要配对手机，从左下角账号菜单打开 **远程**，开启后扫码。
 
 ---
 
@@ -153,7 +153,7 @@
 | `Ctrl+N` / `Cmd+N` | 新建会话 |
 | `Ctrl+\` / `Cmd+\` | 展开或收起右侧工作台栏 |
 | `` Ctrl+` `` / `` Cmd+` `` | 展开或收起底部终端抽屉 |
-| `Ctrl+Alt+,` / `Cmd+,` | 打开设置 |
+| `Ctrl+,` / `Cmd+,` | 打开设置 |
 | `Esc` | 关闭弹窗或静默收起审批浮窗（不拒绝审批） |
 
 </details>
@@ -162,11 +162,17 @@
 <summary><strong>常见问题（FAQ）</strong></summary>
 
 - **软件是否收费？**
-  Wisle 基于 MIT 协议免费开源；模型 API 费用由你自行配置的模型服务商收取。
+  桌面客户端按 MIT 许可证开源，可免费使用。模型调用和云端算力的费用取决于所选服务和套餐。
 - **数据保存在哪里，从旧版升级会丢失吗？**
-  Windows 位于 `%APPDATA%\Deepseek-Harness-Desktop`，macOS 位于 `~/Library/Application Support/Deepseek-Harness-Desktop`，覆盖安装保留全部数据与历史路径兼容。桌面端不读取官方 `~/.dsh`，可在启动器「导入」页只读导入其中的技能、MCP 与设置。
+  鲸屿使用独立的[本地数据目录](PRIVACY.md#local-data-storage)，不与原生 DSH 共用 `~/.dsh`。从旧版 Whale Isle 覆盖升级会保留会话和设置。
+- **能继续使用原来的 DSH 插件吗？**
+  先将插件支持的版本与[鲸屿使用的 DSH 版本](vendor/harness-upstream.json)对照，再确认运行环境。鲸屿基于 `dsh web`，仅支持终端界面的插件不一定有桌面入口。SSH 远程工作区等功能已内置，无需重复安装。
+
+  启动器只读扫描原生 DSH 目录，按清单重新安装你选择的受支持插件，不复制 `node_modules`，也不自动重装本地链接的插件。
+- **本机、手机远程和云端有什么区别？**
+  手机远程连接的是你的桌面，工作仍在原环境中进行。要在云端工作，请登录鲸屿云或自建服务器，在新会话中选择执行目标。云端沙箱有自己的环境，不会自动获得本机安装的插件；挂载本机工作区时仍需本机在线。
 - **和官方 `dsh web` 有什么区别？**
-  核心会话与运行时与上游钉版一致；桌面端额外提供启动器、增量更新、工作区文件与 Diff、Git 标题栏操作、内嵌终端、SSH 远程工作区、Project 与大肥鱼队友、最小化审批浮窗、手机远程、内置插件市场、外观主题与用量统计。
+  鲸屿沿用 DSH 的会话和插件机制，在桌面上集成了文件编辑、Git、终端和审批浮窗。普通对话无需启用大肥鱼或云端协作。
 - **如何升级？**
   更新中心在后台检查并下载新版，自动选择增量或完整包并支持断点续传；准备就绪后在 **设置 → 关于**、系统托盘或启动器点击「安装并重启」。更新下载支持在设置中单独配置 HTTP 代理。
 
@@ -176,13 +182,12 @@
 
 ## 从源码运行
 
-需要 Git 与 Node.js 24.9+（CI 固定版本见 [.nvmrc](.nvmrc)）。源码启动前请先退出已安装版本及其托盘进程，两者共用单实例锁。
+准备 Git 和 [.nvmrc](.nvmrc) 指定的 Node.js 版本（支持范围见 [package.json](package.json) 的 `engines`）。源码与安装版共用单实例锁，启动前请退出安装版及其托盘进程。
 
 ```shell
 git clone https://github.com/ChisaAlter/Wisle.git
 cd Wisle
-npm ci
-npm run setup:harness
+npm run setup
 npm start
 ```
 
@@ -193,12 +198,11 @@ npm start
 | --- | --- |
 | `src/main`、`src/preload`、`src/renderer` | Electron 主进程、沙箱预加载、启动器、启动页与审批浮窗 |
 | `src/whale-ui` | Whale UI 交互页面运行时与组件库 |
-| `vendor/deepseek-harness` | 上游 DeepSeek Harness（钉版同步） |
-| `vendor/dsh-whale`、`vendor/dsh-remote` 等 | 内置第一方插件（大肥鱼队友、SSH 远程、悬浮面板、用量与 IM） |
-| `dsh-acp` | 内置 ACP 0.4.9 与 Agent Teams 适配包 |
+| [`vendor/`](vendor/README.md) | DSH、内置插件及其来源和构建方式 |
+| `dsh-acp` | ACP 与 Agent Teams 适配 |
 | `mobile/` | 原生 Android 客户端与移动端远程网页 |
 | `scripts/` | 构建、校验、打包与发布脚本 |
-| `docs/` | 界面截图与历史 QA / 调研归档 |
+| `docs/images/` | 本页使用的界面截图 |
 
 </details>
 
@@ -208,17 +212,15 @@ npm start
 
 Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-- **维护、审查与签名审批（Authors / Committers / Reviewers / Approvers）**：[ChisaAlter](https://github.com/ChisaAlter)（GitHub 与 SignPath 均强制启用 MFA；入驻后仅对公开 GitHub Actions 流水线构建的第一方 Windows 产物执行人工审批签名）。
-- **隐私政策**：Wisle 本地优先且不含广告与遥测埋点；关于默认更新检查、本机凭据 Star 避重及用户主动配置的模型/远程服务说明，详见 [PRIVACY.md](PRIVACY.md)。
-- 完整签名策略与产物范围见 [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md)。
+- [代码签名政策](CODE_SIGNING_POLICY.md)：签名范围、[团队与审批职责](CODE_SIGNING_POLICY.md#team-roles-and-approval-workflow)和下载验证。
+- [隐私政策](PRIVACY.md)：本地存储、默认网络请求及可选的外部服务。
 
 ---
 
 ## 文档与社区
 
-- [贡献指南](CONTRIBUTING.md)
-- [代码签名政策（Code signing policy）](CODE_SIGNING_POLICY.md)
-- [隐私政策（Privacy policy）](PRIVACY.md)
+- [贡献指南与 DSH 兼容要求](CONTRIBUTING.md)
+- [移动网页验证](tools/mobile-web-qa/README.md)
 
 <div align="center">
   <img src="assets/wechat-group.png" width="168" alt="Wisle（鲸屿）微信交流群二维码" /><br />

@@ -2,13 +2,15 @@
 
 # dsh-usage-panel
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 Token 用量统计插件，在 Web GUI 的「设置 → 消耗统计」下展示。插件通过会话投影机制增量聚合持久化会话日志，永不写回任何数据。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的用量与费用统计插件。通过会话投影增量汇总用量，不修改原始会话日志。
 
 [English](README.md) · [![npm](https://img.shields.io/npm/v/dsh-usage-panel)](https://www.npmjs.com/package/dsh-usage-panel) [![npm downloads](https://img.shields.io/npm/dm/dsh-usage-panel)](https://www.npmjs.com/package/dsh-usage-panel) [![CI](https://github.com/AlfredChaos/dsh-usage-panel/actions/workflows/ci.yml/badge.svg)](https://github.com/AlfredChaos/dsh-usage-panel/actions/workflows/ci.yml) [![dsh-plugin](https://img.shields.io/badge/topic-dsh--plugin-blue)](https://github.com/topics/dsh-plugin) [![Mentioned in Awesome DeepSeek Harness](https://awesome.re/mentioned-badge.svg)](https://github.com/0xsline/awesome-deepseek-harness)
 
 <img src="https://raw.githubusercontent.com/AlfredChaos/dsh-usage-panel/main/assets/demo.gif" width="620" alt="dsh-usage-panel v0.2 使用演示：加载、KPI 动画、热力图入场、悬停明细与时间范围切换" />
 
 </div>
+
+鲸屿已内置本插件，打开「设置 → 用量与费用」即可查看。下方安装命令只适用于独立 DSH。桌面端如何加载插件，见[集成说明](VENDOR.md)。
 
 ## 页面内容
 
@@ -46,7 +48,7 @@ dsh plugin --profile web add github:AlfredChaos/dsh-usage-panel
 dsh plugin --profile web add ./dsh-usage-panel
 ```
 
-重启 `dsh --profile web`，打开「设置 → 消耗统计」。npm 包内 `lib/` 下是预构建的纯 JavaScript 产物，无安装脚本；GitHub 安装同样不需要 pnpm 的构建放行，因为仓库里提交了相同的文件。卸载：
+重启 `dsh --profile web`，在设置中打开插件页面。npm 包内 `lib/` 下是预构建的纯 JavaScript 产物，无安装脚本；GitHub 安装同样不需要 pnpm 的构建放行，因为仓库里提交了相同的文件。卸载：
 
 ```sh
 dsh plugin --profile web remove dsh-usage-panel
@@ -76,10 +78,10 @@ Host 半聚合持久化会话日志：
 所有金额都是**估算，不是账单**——插件无法访问 DeepSeek 计费系统，数字为本地按用量计算。
 
 - **时段（官方）**：高峰 = 北京时间周一至周五 09:00–12:00 与 14:00–18:00；其余一切时刻（周末、晚间、深夜、午间休息）为谷段，按官方空闲价计。官方声明空闲价 = 高峰价的一半。
-- **官方价目表**：数据文件，`asOf 2026-08-17` + 官方来源链接，单测锁值。模型：`deepseek-v4-flash`、`deepseek-v4-pro`、`deepseek-v4-flash-vision-exp`;命中 / 未命中 / 输出 × 高峰 / 谷段。它是未定价的官方模型所依据的回退列；「计费设置」弹层不再重复渲染这张表（选中模型后，价格输入框里就是该模型的价目列）。
+- **默认价格**：未设置自定义价格时，已收录的官方模型按[内置价格表](src/shared/pricing.ts)估算。该表记录模型、峰谷价格、适用日期和来源。在「计费设置」中选择模型可查看相应价格。
 - **整步归类**：一次请求（step）按其 `step/start` 时刻判定时段——跨时段的步骤整步按其开始时刻计费。compaction 不入费用桶。
 - **计价**：逐模型、在客户端按峰谷桶计算——改价即时重算所有数字，**绝不重放日志**。解析顺序：你的自定义价（provider 作用域键优先，裸模型兼容）→ 官方列 → **未定价**。未定价模型显示"设置价格"/"—"，绝不猜测；非 DeepSeek 模型须先设自定义价才会出现费用。
-- **自定义价**：在用量统计页「计费设置」弹层编辑（每模型：命中 / 未命中 / 输出；可选显式谷段价；可选逐模型关闭「峰谷计价」按单一价计费）。关闭开关时该价格会**写入两列**（高峰与谷段同价）：harness 的记录没有 flat 字段，它把三个顶层数字读作**高峰列**，没有谷段列时按一半推导——所以只带高峰列的 flat 记录在谷段会被计成半价。持久化在 **harness 会话设置段** —— `ui-conversation.sessionCostPrices` —— 这也正是输入框状态条重新计价所读的记录，因此这里改价，状态条立即生效。绝不写入会话日志。
+- **自定义价**：在「计费设置」中编辑（每模型：命中 / 未命中 / 输出；可选显式谷段价；可选逐模型关闭「峰谷计价」按单一价计费）。关闭开关时该价格会**写入两列**（高峰与谷段同价）：harness 的记录没有 flat 字段，它把三个顶层数字读作**高峰列**，没有谷段列时按一半推导——所以只带高峰列的 flat 记录在谷段会被计成半价。持久化在 **harness 会话设置段** —— `ui-conversation.sessionCostPrices` —— 这也正是输入框状态条重新计价所读的记录，因此这里改价，状态条立即生效。绝不写入会话日志。
 - **旧记录（仅导入）**：v0.3 及更早版本把价格存在本插件自有的 storage-domain 槽 `dsh_usage_panel_billing`。首次启动时该记录会被**一次性**并入上述设置段（键冲突以设置段为准），随后清空；此后插件不再写该域。导入在条件不满足时会推迟，并在后续读取时重试，直到设置段与域都已就绪。
 - **峰谷开关**：逐模型，且**打开弹层时跟随该模型已存的记录** —— 存过「关闭峰谷计价」的记录重新打开即关闭，单行（标签为「价格」而非「空闲价格」）显示它自己的价；存过两列价的记录重新打开即开启并回填两行；legacy 单列记录重新打开即开启、空闲行预填高峰价的一半（正是 harness 对该形状的推导值）；无记录但官方有价列的模型重新打开即开启并回填官方两列。只有"无记录 + 官方无价列"才默认关闭且留空。模型下拉没有占位项：打开即选中当前供应商的第一个模型。全局开关已不存在（会话设置段没有该字段）：峰谷计价本身恒为开启，这也是输入框状态条与 KPI 的共同前提。
 - **数学**：整数微元 + 最后单次舍入到分；CSV 导出费用列为整数分（未定价的行留空）。

@@ -4,6 +4,8 @@
 
 # dsh-remote
 
+> 鲸屿已内置 SSH 远程工作区，无需另装本插件。下文是[上游独立插件](https://github.com/flymysql/dsh-remote#readme)的使用说明。鲸屿的加载方式和界面差异见[桌面集成说明](DESKTOP-FORK.md)。
+
 ## 官方 Desktop 兼容适配（实验性，尚未发布）
 
 本分支增加对 [DeepSeek 官方 Desktop](https://github.com/deepseek-ai/deepseek-harness)
@@ -29,29 +31,15 @@ Desktop 安装器还可能要求明确配置 `ssh2` / `cpu-features` 可选构�
 [![license](https://img.shields.io/github/license/flymysql/dsh-remote)](LICENSE)
 [![dsh-plugin](https://img.shields.io/badge/topic-dsh--plugin-7a)](https://github.com/topics/dsh-plugin)
 
-![dsh-remote —— 把任意 SSH 机器变成真正的 DSH 工作区](docs/cover.png)
-
 **为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）打造的远程工作助手。**
 
 维护多台 SSH 机器，然后在「选择工作区」时选一个**远程工作区**（或**本地工作区**），Agent 就能在不离开 harness 的情况下直接操作——列文件、读代码、在远程主机上跑构建/命令，并把远程目录镜像成一个真实的本地工作区对象。
 
 DSH 的 Web 界面刻意只监听 `127.0.0.1`（CLI 为安全拒绝 `--host 0.0.0.0`）。本插件反过来：**由你主动连出**到你维护的机器，选一个工作区，然后通过 DSH 原生的工作区 + 文件流来工作——**不改动 `dsh-workspace` 核心**。
 
-## 界面预览
+## 选择工作区
 
-设置 → **远程工作区** —— 多机 SSH 列表（增/删/改/设为当前，密码本地保存、不回显）：
-
-<img src="docs/ui-settings-panel.png" alt="dsh-remote 设置页 — 多机列表（浅色主题，主机已打码）" width="720"/>
-
-原生 **「Add workspace / 选择工作区」** 流程 —— **居中弹窗**、两个 tab，**默认落在「本机」**；切到 **「远程」**：
-
-- **远程** —— 一个**机器下拉**；路径输入框**自动预填 `/` 并实时补全目录**（点选一个目录后**立即列出它的下一级**，像系统/VSCode 逐级选目录）；另外有**「浏览…」浮窗**，选中仅回填到输入框（不直接提交），你复核 / 修改后点「设为远程工作区」。
-
-真实截图（机器已打码为占位）：
-
-<img src="docs/ui-picker-panel.png" alt="dsh-remote 工作区选择 — 真实弹窗；默认本机 tab；远程：机器下拉 + 预填根路径 + 自动补全" width="720"/>
-
----
+在「设置 → 远程工作区」管理 SSH 机器。添加工作区时切换到「远程」，选择机器并浏览目录。确认路径后再设为远程工作区。
 
 ## 功能
 

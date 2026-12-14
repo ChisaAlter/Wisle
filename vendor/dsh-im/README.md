@@ -39,11 +39,7 @@
 
 通过扫码、App Manifest 或已有机器人凭据把 IM 机器人接入 DeepSeek Harness，并让本机 Harness 主动连接公网 AI Office。一个插件、一个设置入口，统一管理九种 IM 渠道和 AI Office Connector。**每个 IM 渠道都支持接入多个机器人**，各机器人的连接状态、工作区和会话绑定彼此独立。
 
-Connect IM bots to DeepSeek Harness by scanning a QR code, using an App Manifest, or entering existing bot credentials, and let the local Harness connect outward to a public AI Office. One plugin and one settings entry manage nine multi-bot IM channels and the AI Office Connector.
-
-## 界面
-
-![IM机器人页面](docs/images/imbot.png)
+> 鲸屿已内置消息渠道，在「设置 → 远程 → 消息渠道」配置。下方的插件安装步骤适用于独立 DSH。桌面端的加载与路由见[集成说明](DESKTOP-FORK.md)。
 
 ## 当前内置渠道
 
@@ -258,25 +254,6 @@ IM 管理 RPC 默认仅接受回环浏览器。如果 Web profile 在受信任�
 
 ---
 
-## 联系方式
+## 联系上游作者
 
-欢迎通过邮箱、微信或小红书联系我。
-
-<table>
-  <tr>
-    <th align="center">邮箱</th>
-    <th align="center">微信</th>
-    <th align="center">小红书</th>
-  </tr>
-  <tr>
-    <td align="center" valign="middle">
-      <a href="mailto:longmanr307@gmail.com">longmanr307@gmail.com</a>
-    </td>
-    <td align="center" valign="top">
-      <a href="docs/images/weixin.jpg"><img src="docs/images/weixin.jpg" alt="微信二维码" width="240"></a>
-    </td>
-    <td align="center" valign="top">
-      <a href="docs/images/xhs.jpg"><img src="docs/images/xhs.jpg" alt="小红书二维码" width="240"></a>
-    </td>
-  </tr>
-</table>
+[邮件](mailto:longmanr307@gmail.com) · [上游项目与联系方式](https://github.com/xmanrui/dsh-im#readme)

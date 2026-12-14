@@ -8,6 +8,13 @@ const { spawnSync } = require('node:child_process');
 /** @type {Array<{ file?: string, pattern?: RegExp, reason: string }>} */
 const NON_BEHAVIORAL_UPSTREAM_DIFFS = [
   { file: 'DESKTOP-FORK.md', reason: 'Colocated Wisle desktop fork reconciliation and sync runbook.' },
+  { file: 'THIRD_PARTY_NOTICES.md', reason: 'Remove the notice for the retired micromark table patch, which is no longer in the pin.' },
+  { pattern: /^(?:(?:\.github|docs|website)\/)?AGENTS\.md$/, reason: 'Point the four contributor guides to the host policy and current documentation workflow.' },
+  { pattern: /^\.agents\/skills\/dsh-(?:code-review|doc-standards|pre-push-checks|prose-standard)\/SKILL\.md$/, reason: 'Repair guide links and identify the Wisle contribution workflow for developers.' },
+  { pattern: /^\.agents\/notes\/implemented\/architecture\/2026-08-19-sidebar-tabs-dshbot-origin\.(?:md|zh\.md|i18n\.yaml)$/, reason: 'Distinguish retired dshbot examples from the shipped Wisle teammates in both languages.' },
+  { pattern: /^docs\/(?:cookbook\/adding-a-conversation-node|testing)\.(?:md|zh\.md|i18n\.yaml)$/, reason: 'Correct the chat node example and align testing instructions with the host guide.' },
+  { pattern: /^packages\/(?:api\/session-controller|fs\/tool-fs)\/README\.(?:md|zh\.md|i18n\.yaml)$/, reason: 'Repair links and explain existing session and filesystem contracts in both languages.' },
+  { pattern: /^packages\/client\/ui-(?:chat|deliverables|primitives)\/README\.i18n\.yaml$/, reason: 'Bilingual consistency records for the corresponding desktop README edits below.' },
   { file: 'pnpm-lock.yaml', reason: 'Generated workspace dependency lockfile refreshed for desktop packages.' },
   { file: 'packages/client/ui-brand-official/src/client/assets/breach-atlas.webp', reason: 'Binary raster artwork asset for the home pixel whale; not text-assertable.' },
   { file: '.agents/notes/implemented/architecture/2026-08-14-web-motion-presence-and-recipes.i18n.yaml', reason: 'Vendored architecture note i18n metadata; no runtime behavior.' },

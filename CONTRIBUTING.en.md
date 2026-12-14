@@ -2,8 +2,27 @@
 
 [中文](CONTRIBUTING.md) | English
 
-Use a work branch and PR. Explain the requested behavior, the changes and relevant validation. The maintainer decides whether to merge. Development CI runs automatically; bump the version and update release notes in the PR when a release is intended. Successful main CI then publishes its installers.
+Start with [Run from source](README.md#run-from-source). The initial `npm run setup` installs the local pre-commit hooks. To install just the hooks, run `npm run hooks:install`.
 
-Run `npm run setup` once to bootstrap local dependencies and install `.githooks` pre-commit hooks (or `npm run hooks:install` directly). Use relevant existing checks locally: `npm run check` provides full `tools` CI parity; `npm test` covers product behavior; `npm run test:tools` covers tooling. When editing `.github/workflows/` or `.github/actions/`, you can optionally run `actionlint` and `zizmor --offline --config .github/zizmor.yml .github/workflows .github/actions` locally (CI enforces both in the `workflow-lint` job). Observe actual UI, installation or data operations when affected. There is no requirement to reproduce the entire CI matrix locally, submit an acceptance certificate or sign a candidate record.
+## DSH ecosystem compatibility
 
-Bug reports should include the version, reproduction and relevant logs. Do not submit credentials or private user data. Contributions use this repository's MIT license.
+Wisle is a desktop client for DeepSeek Harness (DSH). Plugins that support the relevant DSH version and Web environment should work in Wisle without a separate desktop edition. Local sessions must not depend on Wisle Cloud sign-in or Whale Bots.
+
+- **Keep extension points usable.** Prefer DSH's Cordis services, events, and UI slots. Preserve plugin actions when changing the sidebar, composer, or settings. Prefer fixes in the host adapter. Require desktop APIs only for desktop-specific features.
+- **Respect user choices.** Preserve configuration and enablement choices during imports, reloads, and upgrades. Leave the upstream DSH home untouched. Avoid loading a second copy of a bundled plugin. Local installation does not imply availability in a cloud runtime.
+- **Compare the same action.** When upgrading DSH or changing extension points, check the runtime against the [upstream pin](vendor/harness-upstream.json). Use separate profiles and the same plugin package in Wisle and a matching upstream `dsh web`. For a menu change, invoke a command from the menu. For a loader change, restart and call the tool. Include the plugin version, environment, and observed results when reporting differences.
+
+## Validation and pull requests
+
+Open a PR from a work branch. Explain the requested behavior, changes, and validation. Maintainers decide whether to merge into main. Development CI runs automatically. Run relevant checks locally and observe actual UI, installation, or data operations when affected.
+
+- `npm run check` matches the CI `tools` checks. `npm test` covers product behavior and `npm run test:tools` covers tooling.
+- For changes to `.github/workflows/` or `.github/actions/`, CI runs `actionlint` and `zizmor --offline --config .github/zizmor.yml .github/workflows .github/actions` in the `workflow-lint` job. You can also run both checks locally.
+- Run `npm run docs:check` for documentation changes. For [mobile web](tools/mobile-web-qa/README.md) or [bundled modules](vendor/README.md), choose checks from the corresponding guide.
+- Only bump the version and update release notes in the same PR when a release is intended. Successful main CI then publishes the installers.
+
+## Where documentation belongs
+
+Keep one source for each fact and link to it elsewhere. Put user instructions in the [README](README.md), contribution guidelines here, and module details alongside the module. Update the English and Chinese entry points together. Link to configuration for versions and build requirements. Keep release notes specific to the version they describe.
+
+Use the [bug report template](.github/ISSUE_TEMPLATE/bug_report.yml) to report problems. Do not publish credentials or private user data. Contributions use the repository's [MIT license](LICENSE).

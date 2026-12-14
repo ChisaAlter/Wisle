@@ -6,10 +6,8 @@
  * Mirrors upstream chisacode desktop's daemon-manager shape: the Electron main
  * process never runs the daemon in-process; it spawns this script with
  * `ELECTRON_RUN_AS_NODE=1` and explicit piped stdio, so a daemon-side crash
- * can never take the GUI down. Differences from upstream (documented in
- * docs/superpowers/plans/2026-08-28-remote-epipe-hardening.md): the desktop
- * product binds the daemon lifecycle to the app, so the child self-terminates
- * when its stdin closes — a dead parent never leaves an orphan daemon. It is
+ * does not take the GUI down. The child exits when its stdin closes,
+ * tying the daemon lifecycle to the desktop process. It is
  * spawned as a POSIX process-group leader (src/shared/process-tree.js
  * spawnTreeOptions) so the shared tree stop reaches daemon descendants; the
  * stdin-close contract is unchanged.

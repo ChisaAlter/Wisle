@@ -1,5 +1,7 @@
 # v0.3.0 计费功能开发流程(讨论稿)
 
+> 历史讨论稿。当前费用口径见[费用与计价](../README.zh-CN.md#费用与计价)，桌面集成见 [VENDOR.md](../VENDOR.md)。
+>
 > 范围:会话累计费用 / 峰谷提示(输入框下方实时条)、价格表、价格解析、费用计算、用户价格持久化。
 > 前置:与用户讨论后的已定方案;本文档为开发流程(阶段、产出、验证、门禁),非迭代策略。
 > 结论性事实来源:DeepSeek 官方定价页(2026-08-17 生效峰谷计价)、vendored harness 源码。
@@ -101,7 +103,7 @@ tests/       pricing.test.ts / billing.test.ts / cost.test.ts / projection-cost.
 ### P8 文档与契约同步(每阶段随改随更)
 - README.md + README.zh-CN.md(峰谷口径、北京时间声明、估算≠账单、价表 asOf 与来源、非 DeepSeek 未定价、价格持久化位置)
 - VENDOR.md(本地修改清单追加)、AGENTS.md §6 踩坑(新坑即时回填)
-- 父仓库:`docs/features/usage-stats.md`(invariant 删除"不做余额 / CNY / 峰谷价",新增计费 invariant;last verified)、`docs/handbook/modules/usage-stats.md`、`.cursor/rules/usage-stats-product.mdc`(如含计费表述)
+- 父仓库通过[内置模块索引](../../README.md)指向本插件的集成说明。
 - **门禁**:`npm run check-pack` + `npm pack --dry-run` 无资产混入。
 
 ### P9 宿主联调(需要重启,由用户执行)

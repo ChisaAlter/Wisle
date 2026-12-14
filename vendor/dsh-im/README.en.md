@@ -38,9 +38,7 @@
 
 Connect IM bots to DeepSeek Harness by scanning a QR code, using an App Manifest, or entering existing bot credentials, and let the local Harness connect outward to a public AI Office. One plugin and one settings entry manage nine multi-bot IM channels and the AI Office Connector.
 
-## Interface
-
-![IM bot settings page](docs/images/imbot_en.png)
+> Wisle bundles this plugin. Configure it in Settings → Remote → Channels. The installation instructions below are for standalone DSH. See [desktop integration](DESKTOP-FORK.md) for loading and routing.
 
 ## Built-in channels
 
@@ -255,25 +253,6 @@ Without a setting, Chinese is used. Chinese is always the fallback language — 
 
 ---
 
-## Contact
+## Contact the upstream author
 
-You can reach me by email, WeChat, or Xiaohongshu.
-
-<table>
-  <tr>
-    <th align="center">Email</th>
-    <th align="center">WeChat</th>
-    <th align="center">Xiaohongshu</th>
-  </tr>
-  <tr>
-    <td align="center" valign="middle">
-      <a href="mailto:longmanr307@gmail.com">longmanr307@gmail.com</a>
-    </td>
-    <td align="center" valign="top">
-      <a href="docs/images/weixin.jpg"><img src="docs/images/weixin.jpg" alt="WeChat QR code" width="240"></a>
-    </td>
-    <td align="center" valign="top">
-      <a href="docs/images/xhs.jpg"><img src="docs/images/xhs.jpg" alt="Xiaohongshu QR code" width="240"></a>
-    </td>
-  </tr>
-</table>
+[Email](mailto:longmanr307@gmail.com) · [Project and contact details](https://github.com/xmanrui/dsh-im#readme)
