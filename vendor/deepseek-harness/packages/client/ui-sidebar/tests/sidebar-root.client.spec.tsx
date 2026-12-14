@@ -809,7 +809,8 @@ it.each([false, true])('moves hidden sidebar focus only to an available opener (
   if (hasOpener) expect(expected.hasAttribute('data-dsh-automatic-focus')).toBe(true)
 })
 
-it('hosts the shell layout toggle in the dock first slot without view-toggle, dock-settings, or top-bar duplicates', () => {
+it.each(['win32', 'darwin'])('keeps the layout toggle in the dock and sidebar drag rows in classic mode only (%s)', (platform) => {
+  document.documentElement.dataset.platform = platform
   const nav = createSidebarNavStore().create()
   const shellMode = createSnapshotStore({ mode: 'classic' as 'classic' | 'tabs', capable: true, desktopTabs: false })
   const toggleShellMode = vi.fn(() => {
@@ -855,6 +856,15 @@ it('hosts the shell layout toggle in the dock first slot without view-toggle, do
   expect(document.querySelector('[data-dsh-dock-settings="true"]')).toBeNull()
   expect(document.querySelector('[data-dsh-sidebar-top-strip="true"] [data-dsh-shell-mode-toggle="true"]')).toBeNull()
 
+  const sidebar = document.querySelector<HTMLElement>('[data-dsh-sidebar]')!
+  const expectClassicRows = () => {
+    expect(sidebar.querySelectorAll('[data-window-drag]')).toHaveLength(2)
+    expect(sidebar.querySelector('[data-dsh-persistent-rail-bar] > [data-window-drag]')).toBeTruthy()
+    const strip = sidebar.querySelector('[data-dsh-sidebar-top-strip][data-window-drag]')!
+    expect(strip.querySelector('[data-dsh-sidebar-toggle]')).toBeTruthy()
+    expect(strip.querySelector('[data-dsh-sidebar-search]')).toBeTruthy()
+  }
+  expectClassicRows()
   const dock = document.querySelector('[data-dsh-sidebar-dock="true"]')!
   const btn = dock.querySelector<HTMLButtonElement>('[data-dsh-shell-mode-toggle="true"]')!
   expect(btn).toBeTruthy()
@@ -864,8 +874,10 @@ it('hosts the shell layout toggle in the dock first slot without view-toggle, do
   expect(toggleShellMode).toHaveBeenCalledTimes(1)
   expect(btn.getAttribute('data-shell-mode')).toBe('tabs')
   expect(btn.getAttribute('aria-label')).toBe(t('layout.switchToClassic'))
+  expect(sidebar.querySelector('[data-window-drag]')).toBeNull()
   fireEvent.click(btn)
   expect(btn.getAttribute('data-shell-mode')).toBe('classic')
+  expectClassicRows()
 })
 
 it('uses 方案 C top strip without brand artwork and forwards unified top search to sections and workspaces', () => {
@@ -980,7 +992,8 @@ it('uses 方案 C top strip without brand artwork and forwards unified top searc
       )) as SidebarRootComponentProps['renderSlot']}
     />,
   )
-  expect(document.querySelector('[data-dsh-sidebar-toggle="true"]')).toBeTruthy()
+  expect(document.querySelectorAll('[data-dsh-sidebar-toggle="true"]')).toHaveLength(1)
+  expect(document.querySelector('[data-dsh-persistent-rail-bar] > [data-window-drag] [data-dsh-sidebar-toggle]')).toBeTruthy()
   expect(screen.queryByTestId('unexpected-mark')).toBeNull()
 })
 

@@ -634,7 +634,11 @@ const WAVE5_FORK_FILE_MARKERS = [
   },
   {
     file: 'packages/client/ui-sidebar/src/client/SidebarRoot.tsx',
-    includes: ['data-dsh-sidebar-dock', 'data-dsh-shell-mode-toggle', 'data-dsh-sidebar-top-strip', 'data-dsh-sidebar-search'],
+    includes: ['data-dsh-sidebar-dock', 'data-dsh-shell-mode-toggle', 'data-dsh-sidebar-top-strip', 'data-dsh-sidebar-search', 'data-dsh-persistent-rail-bar'],
+  },
+  {
+    file: 'packages/client/ui-theme/tests/app-region-styles.client.spec.ts',
+    includes: ["selector: '.railTop'"],
   },
   {
     file: 'packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx',
