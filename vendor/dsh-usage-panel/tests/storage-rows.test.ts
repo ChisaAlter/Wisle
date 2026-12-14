@@ -1,9 +1,3 @@
-// Locks the vendored storage-row decoder: packed `*-chunks` rows expand to
-// their exact original assistant/chunk events (seq0+k ordering, dt-accumulated
-// times), plain values pass through, malformed rows throw, and an
-// unrecognised packed tag aborts instead of corrupting a newer format. The
-// decoder is the repair path's only codec — no `@deepseek-ai/dsh-session`
-// runtime import exists anymore (pin drift class, AGENTS §6.5).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { decodeStorageRecord } from '../src/host/storage-rows.ts'

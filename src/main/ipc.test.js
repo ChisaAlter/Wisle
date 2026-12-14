@@ -1161,6 +1161,20 @@ test('shell:get-remote reports unavailable for the disabled remote stub even whe
   }
 });
 
+test('shell:get-remote uses the prepared snapshot once even when remote access is off', async () => {
+  const snap = { enabled: false, listening: false, devices: [{ id: 'phone' }] };
+  const remote = {
+    ensurePairing: async () => snap,
+    snapshot() { assert.fail('do not reopen the store after preparing the snapshot'); },
+  };
+  const ipc = loadIpc({ remote, remoteFeatureEnabled: true });
+  try {
+    assert.deepEqual(await ipc.invoke('shell:get-remote', harnessEvent()), { ...snap, available: true });
+  } finally {
+    ipc.restore();
+  }
+});
+
 test('shell:get-remote reports available for a live gateway snapshot', async () => {
   const remote = {
     snapshot() {

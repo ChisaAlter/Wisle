@@ -4,7 +4,7 @@ const { createHash, randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
-const { atomicWriteFileSync, renameWithRetrySync, safeRemoveSync } = require('../../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetrySync, safeRemoveSync, removeTreeSync } = require('../../shared/fs-safe');
 const { acquireFileLockSync } = require('../../shared/file-lock');
 const { readProcessStartTimeSync, spawnTreeOptions } = require('../../shared/process-tree');
 const {
@@ -292,7 +292,7 @@ async function quitWebProcess(stateRecord, stateFilePath, ctx) {
 function removeDirWithRetry(target) {
   if (!fs.existsSync(target)) return;
   setDirWritable(target);
-  fs.rmSync(target, { recursive: true, force: true, maxRetries: 12, retryDelay: 150 });
+  removeTreeSync(target, { maxRetries: 12, retryDelay: 150 });
 }
 
 /**

@@ -182,6 +182,9 @@ export function apply(ctx: ClientContext): void {
         return {
           available,
           directory: directory.store,
+          ...available && sessions.list.getSnapshot().byId[sessionId]?.presentation === undefined
+            ? { setSessionOnly: (value: boolean) => { directory.setSessionOnly(value) } }
+            : {},
           load: () => {
             if (available) directory.load().catch(() => { /* surfaced on the store */ })
           },

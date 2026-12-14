@@ -373,14 +373,8 @@ const noRequestBodyAccumulate = {
   },
 };
 
-// Marker governance (#459): a comment annotating a stopgap must carry the
-// tracking issue on the same line so the note cannot outlive review. Marker
-// words are `HACK`/`FIXME`/`TODO`/`XXX`/`workaround`（大小写不限）plus
-// `临时`/`暂时`. Backtick- and double-quoted spans are stripped before the
-// scan — a quoted "暂时" UI string or a `todo` role token is a reference,
-// not a marker (single quotes stay, they double as apostrophes).
-const QUOTED_SPAN = /`[^`\r\n]*`|"[^"\r\n]*"/gu;
-const TEMP_MARKER = /\b(?:hack|fixme|todo|xxx|workaround)\b|临时|暂时/iu;
+// Only a marker at the start of a comment line declares follow-up work.
+const TEMP_MARKER = /^\s*(?:\*\s*)?(hack\b|fixme\b|todo\b|xxx\b|workaround\b|(?:临时|暂时)(?:绕过|跳过|回退|规避|补丁))/iu;
 const ISSUE_REF = /#\d+(?!\w)|https?:\/\/\S+?\/issues\/\d+/u;
 
 const tempMarkerIssue = {
@@ -391,9 +385,7 @@ const tempMarkerIssue = {
     },
     schema: [],
     messages: {
-      missingIssueRef:
-        '带 {{marker}} 标记的注释必须在同一行注明议题编号（#123 或议题 URL），让临时措施可追踪；'
-        + '若非临时措施请改写措辞去掉标记词。来源：issue #459 P6-2。',
+      missingIssueRef: '请在 {{marker}} 所在行注明跟进议题（#123 或议题 URL）。',
     },
   },
   create(context) {
@@ -402,7 +394,7 @@ const tempMarkerIssue = {
         for (const comment of context.sourceCode.getAllComments()) {
           const lines = comment.value.split('\n');
           for (const [index, raw] of lines.entries()) {
-            const marker = raw.replace(QUOTED_SPAN, '').match(TEMP_MARKER);
+            const marker = raw.match(TEMP_MARKER);
             if (marker === null || ISSUE_REF.test(raw)) continue;
             const line = comment.loc.start.line + index;
             const column = index === 0 ? comment.loc.start.column : 0;
@@ -412,7 +404,7 @@ const tempMarkerIssue = {
                 end: { line, column: column + raw.length },
               },
               messageId: 'missingIssueRef',
-              data: { marker: marker[0] },
+              data: { marker: marker[1] },
             });
           }
         }

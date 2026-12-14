@@ -4,12 +4,15 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const YAML = require('yaml');
-const { readSessionDisplayMeta, scanImportPipelineAsync } = require('./data-import-session-meta');
-const { randomUUID } = require('crypto');
+const { SESSION_LOG, currentSessionLog, scanImportPipelineAsync } = require('./data-import-session-meta');
+const {
+  writeFileAtomicPrivate, inspectPrivateImportFile, publishConfigFiles, validConfigTxn, reconcileConfigFiles,
+} = require('./import-config-transaction');
+const { readTextFile, readSettings, settingsCandidates, importSettings } = require('./import-settings');
 const { getDesktopDshHome, tryGetDesktopDshHome } = require('../shared/dsh-home');
-const { atomicWriteFileSync, renameWithRetrySync } = require('../shared/fs-safe');
+const { atomicWriteFileSync, removeTreeSync } = require('../shared/fs-safe');
 const { isPathInside } = require('./workspace-authority');
-const { DROPPED, OFFICIAL_TEMPLATE_BUNDLES, listInstalledPlugins, listInstalledPluginsAsync } = require('./plugins');
+const { DROPPED, OFFICIAL_TEMPLATE_BUNDLES, listInstalledPluginsAsync, withUserPatchLock } = require('./plugins');
 const { isValidGithubSpec, isValidPackageName } = require('../host/install-dsh-plugin-client');
 const { replaceDirJournaled, commitStagedDir, recoverImportTransactions, reconcileImportTransactionsSync, overlayDir, nextOpId, parentChainIsLinkFree } = require('./import-transaction');
 const {
@@ -19,11 +22,6 @@ const {
   detectIdeSources,
 } = require('./ide-importers');
 
-// Harness now persists current sessions as session.v3.jsonl(.zstd); keep the
-// legacy name for older official homes and imported desktop sessions.
-const SESSION_LOG = /^session(?:\.v3)?\.jsonl(?:\.zstd)?$/i;
-const SESSION_PLAIN = /^session(?:\.v3)?\.jsonl$/i;
-const SESSION_ZSTD = /^session(?:\.v3)?\.jsonl\.zstd$/i;
 /** Harness preset/fixture sessions under official `_no-cwd/preset-*`; not user import candidates. */
 const HARNESS_PRESET_SESSION_REL = /^_no-cwd\/preset-/;
 
@@ -37,30 +35,10 @@ const LOCAL_SPEC = /^(file:|link:|workspace:)/i;
 const REGISTRY_SEMVER_SPEC = /^[\^~]?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const MCP_FILE = 'mcp-servers.yaml';
 const SKILL_DOC = 'SKILL.md';
-const SETTINGS_FILE = 'settings.yaml';
-const CREDENTIALS_FILE = '.credentials.yaml';
 const AGENT_PRESETS_DIR = '.agent-presets';
 const PRESET_COMPOSITION_FILE = 'agent.cordis.yml';
 /** Official preset id charset (vendor `dsh-agent-presets` PRESET_ID). */
 const PRESET_ID = /^[a-z0-9][a-z0-9-]*$/;
-const AGENTS_DOC = 'AGENTS.md';
-/** Pseudo settings row for the home-level AGENTS.md instructions file. */
-const AGENTS_DOC_SETTING_ID = 'agents-md';
-/**
- * settings.yaml sections the import may move, verbatim as whole top-level
- * blocks. Everything else in the document (shell executors, session-log
- * export, onboarding flags, …) stays desktop-owned and is never copied.
- */
-const SETTINGS_SECTION_WHITELIST = ['llm-deepseek', 'llm-pi-ai', 'agent-default-model', 'vision-fallback', 'ui-theme'];
-/** Sections whose `apiKeyEnv` fields reference `.credentials.yaml` refs. */
-const CREDENTIAL_REF_SECTIONS = new Set(['llm-deepseek', 'llm-pi-ai']);
-/** `llm-deepseek` resolves this ref when the section spells no `apiKeyEnv`. */
-const DEEPSEEK_DEFAULT_CREDENTIAL_REF = 'DEEPSEEK_API_KEY';
-/** Official credential ref charset (vendor `dsh-credentials` REF_PATTERN). */
-const CREDENTIAL_REF_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-/** A column-0 `key:` line opening one top-level YAML section. */
-const TOP_LEVEL_SECTION = /^([A-Za-z_][A-Za-z0-9_-]*):/;
-
 function officialDshHome() {
   return path.join(os.homedir(), '.dsh');
 }
@@ -91,66 +69,6 @@ function isUnsafeRel(rel) {
 
 function isInside(root, target) {
   return isPathInside(root, target);
-}
-
-function* walkSessionDirectoryEntries(sessionsRoot) {
-  const found = [];
-  const stack = [sessionsRoot];
-  while (stack.length) {
-    const dir = stack.pop();
-    const entries = yield dir;
-    const logs = entries.filter((entry) => entry.isFile() && SESSION_LOG.test(entry.name));
-    const dbs = entries.filter((entry) => entry.isFile() && UNSUPPORTED_DB.test(entry.name));
-    if (logs.length) {
-      const encodings = new Set(logs.map((entry) => (entry.name.endsWith('.zstd') ? 'zstd' : 'plain')));
-      found.push({
-        abs: dir,
-        rel: path.relative(sessionsRoot, dir).split(path.sep).join('/'),
-        logs: logs.map((entry) => entry.name),
-        mixedEncoding: encodings.size > 1,
-        unsupported: false,
-      });
-      continue;
-    }
-    if (dbs.length) {
-      found.push({
-        abs: dir,
-        rel: path.relative(sessionsRoot, dir).split(path.sep).join('/'),
-        logs: dbs.map((entry) => entry.name),
-        mixedEncoding: false,
-        unsupported: true,
-      });
-      continue;
-    }
-    for (const entry of entries) {
-      if (entry.isDirectory() && entry.name !== '.' && entry.name !== '..') {
-        stack.push(path.join(dir, entry.name));
-      }
-    }
-  }
-  return found.sort((a, b) => a.rel.localeCompare(b.rel));
-}
-
-function walkSessionDirs(sessionsRoot) {
-  const walk = walkSessionDirectoryEntries(sessionsRoot);
-  let step = walk.next();
-  while (!step.done) {
-    let entries = [];
-    try { entries = fs.readdirSync(step.value, { withFileTypes: true }); } catch { /* Unreadable or vanished scan branches contain no discoverable sessions; import itself reports read failures. */ }
-    step = walk.next(entries);
-  }
-  return step.value;
-}
-
-async function walkSessionDirsAsync(sessionsRoot) {
-  const walk = walkSessionDirectoryEntries(sessionsRoot);
-  let step = walk.next();
-  while (!step.done) {
-    let entries = [];
-    try { entries = await fs.promises.readdir(step.value, { withFileTypes: true }); } catch { /* Unreadable or vanished scan branches contain no discoverable sessions; import itself reports read failures. */ }
-    step = walk.next(entries);
-  }
-  return step.value;
 }
 
 /**
@@ -210,18 +128,6 @@ function readSkillDisplayName(skillDir) {
   }
 }
 
-function destHasSession(destSessions, rel) {
-  const target = path.join(destSessions, ...rel.split('/'));
-  if (!fs.existsSync(target)) {
-    return false;
-  }
-  try {
-    return fs.readdirSync(target).some((name) => SESSION_LOG.test(name));
-  } catch {
-    return false;
-  }
-}
-
 function readJson(file) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -252,12 +158,16 @@ function pluginReinstallSpec(name, spec) {
   return null;
 }
 
-function pluginCandidates(sourceHome) {
-  const manifest = readJson(path.join(sourceHome, 'profiles', 'web', 'package.json'));
+// Only the full scan needs to inspect the target profile. The startup
+// probe asks solely whether the source contains reinstallable packages.
+/** @param {{dependencies?: Record<string,unknown>}|null} manifest
+ * @param {{ok:boolean, plugins:{name:string, spec:string}[]}} [installedResult]
+ */
+function pluginCandidates(manifest, installedResult) {
   const dependencies = manifest?.dependencies && typeof manifest.dependencies === 'object'
     ? manifest.dependencies
     : {};
-  const installed = new Set((listInstalledPlugins().plugins || []).map((row) => row.name));
+  const installed = new Map((installedResult?.plugins || []).map((row) => [row.name, row.spec]));
   return Object.entries(dependencies).map(([name, spec]) => {
     const value = String(spec || '').trim();
     const reason = OFFICIAL_TEMPLATE_BUNDLES.has(name)
@@ -275,6 +185,8 @@ function pluginCandidates(sourceHome) {
       skipped: Boolean(reason),
       reason,
       alreadyInstalled: installed.has(name),
+      installedSpec: pluginReinstallSpec(name, installed.get(name) || '') ? installed.get(name) : undefined,
+      ...(installedResult?.ok === false ? { targetUnreadable: true } : {}),
     };
   });
 }
@@ -445,340 +357,6 @@ function destHasSkill(destSkills, name) {
   return isSkillPackage(path.join(destSkills, name));
 }
 
-function readTextFile(file) {
-  try {
-    return fs.readFileSync(file, 'utf8');
-  } catch (error) {
-    // Only absence is empty. Permission/I/O/path errors leave the existing
-    // document unknown, so no merge may replace it with source-only data.
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }
-}
-
-/**
- * Split one YAML document's text into raw top-level blocks so whitelisted
- * sections move verbatim — comments, nesting, and formatting inside a block
- * survive because the text is never re-rendered. Lines before the first
- * top-level key (comments, `%` directives) stay in `preamble`.
- * @param {string} text
- * @returns {{ preamble: string[], order: string[], blocks: Map<string, string[]> }}
- */
-function splitTopLevelSections(text) {
-  const preamble = [];
-  const order = [];
-  const blocks = new Map();
-  let current = null;
-  for (const line of String(text || '').split(/\r?\n/)) {
-    const match = line.match(TOP_LEVEL_SECTION);
-    if (match) {
-      current = [];
-      if (!blocks.has(match[1])) {
-        order.push(match[1]);
-      }
-      blocks.set(match[1], current);
-    }
-    if (current) {
-      current.push(line);
-    } else {
-      preamble.push(line);
-    }
-  }
-  return { preamble, order, blocks };
-}
-
-function renderTopLevelSections({ preamble, order, blocks }) {
-  const lines = [...preamble];
-  for (const key of order) {
-    const block = blocks.get(key);
-    if (block) {
-      lines.push(...block);
-    }
-  }
-  const text = lines.join('\n').replace(/\n+$/, '');
-  return text ? `${text}\n` : '';
-}
-
-/** Reject links (including junction ancestors) and unknown inspection state. */
-function inspectPrivateImportFile(file) {
-  const parent = path.dirname(path.resolve(file));
-  if (!parentChainIsLinkFree(parent, path.parse(parent).root)) {
-    throw new Error('unsafe-destination-parent-link');
-  }
-  let stat;
-  try {
-    stat = fs.lstatSync(file);
-  } catch (error) {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  }
-  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) {
-    throw new Error('unsafe-destination-file-link');
-  }
-  return stat;
-}
-
-function sameImportFile(a, b) {
-  return Boolean(a && b && a.dev === b.dev && a.ino === b.ino);
-}
-
-/**
- * Same-directory atomic publication: never open/truncate the live file.
- * Exclusive creation owns a random 0600 staging inode; descriptor writes do
- * not follow a preplanted temporary link. Check parents and both leaves again
- * before publication, and remove only our own staging inode on failure.
- * These path checks do not provide OS-level protection against a concurrent
- * actor changing ancestors between the final check and rename/unlink.
- */
-function writeFileAtomicPrivate(file, text) {
-  inspectPrivateImportFile(file);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  inspectPrivateImportFile(file);
-  const tmp = `${file}.import-tmp-${randomUUID()}`;
-  let fd;
-  let owned;
-  let created = false;
-  try {
-    fd = fs.openSync(tmp, 'wx', 0o600);
-    created = true;
-    owned = fs.fstatSync(fd);
-    if (!sameImportFile(owned, inspectPrivateImportFile(tmp))) {
-      throw new Error('unsafe-destination-temp-changed');
-    }
-    // eslint-disable-next-line no-restricted-syntax -- fd-staged write with fstatSync inode verification in writeFileAtomicPrivate
-    fs.writeFileSync(fd, text, 'utf8');
-    fs.fsyncSync(fd);
-    fs.closeSync(fd);
-    fd = undefined;
-    inspectPrivateImportFile(file);
-    if (!sameImportFile(owned, inspectPrivateImportFile(tmp))) {
-      throw new Error('unsafe-destination-temp-changed');
-    }
-    renameWithRetrySync(tmp, file);
-    created = false;
-  } catch (error) {
-    try {
-      if (fd !== undefined) {
-        fs.closeSync(fd);
-        fd = undefined;
-      }
-      if (created) {
-        const current = inspectPrivateImportFile(tmp);
-        if (current) {
-          if (!sameImportFile(owned, current)) {
-            throw new Error('unsafe-destination-temp-changed');
-          }
-          fs.unlinkSync(tmp);
-        }
-      }
-    } catch (cleanupError) {
-      throw new Error(`${error.message}; import-temp-cleanup-failed: ${cleanupError.message}`, { cause: error });
-    }
-    throw error;
-  }
-}
-
-/**
- * Credential refs one copied section block references. `apiKeyEnv` values are
- * scalar env-var-like names; `llm-deepseek` falls back to its default ref
- * when the section spells none.
- * @param {string} sectionId
- * @param {string[]} blockLines
- * @returns {string[]}
- */
-function credentialRefsOfSection(sectionId, blockLines) {
-  if (!CREDENTIAL_REF_SECTIONS.has(sectionId)) {
-    return [];
-  }
-  const refs = new Set();
-  for (const line of blockLines || []) {
-    const match = line.match(/^\s*apiKeyEnv:\s*(.+?)\s*(?:#.*)?$/);
-    if (!match) {
-      continue;
-    }
-    let value = match[1].trim();
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      value = value.slice(1, -1);
-    }
-    if (CREDENTIAL_REF_NAME.test(value)) {
-      refs.add(value);
-    }
-  }
-  if (sectionId === 'llm-deepseek' && refs.size === 0) {
-    refs.add(DEEPSEEK_DEFAULT_CREDENTIAL_REF);
-  }
-  return [...refs];
-}
-
-function readSettingsSections(home) {
-  return splitTopLevelSections(readTextFile(path.join(home, SETTINGS_FILE)) || '');
-}
-
-/**
- * Importable settings rows: whitelisted `settings.yaml` sections present in
- * the source, plus the home-level AGENTS.md pseudo row. Rows carry only ids
- * and referenced credential ref *names*; never a secret value.
- */
-function settingsCandidates(sourceHome, destTarget) {
-  const source = readSettingsSections(sourceHome);
-  const dest = readSettingsSections(destTarget);
-  const rows = [];
-  for (const id of SETTINGS_SECTION_WHITELIST) {
-    if (!source.blocks.has(id)) {
-      continue;
-    }
-    rows.push({
-      id,
-      conflict: dest.blocks.has(id),
-      credentialRefs: credentialRefsOfSection(id, source.blocks.get(id)),
-    });
-  }
-  if (fs.existsSync(path.join(sourceHome, AGENTS_DOC))) {
-    rows.push({
-      id: AGENTS_DOC_SETTING_ID,
-      conflict: fs.existsSync(path.join(destTarget, AGENTS_DOC)),
-      credentialRefs: [],
-    });
-  }
-  return rows;
-}
-
-/**
- * Parse the flat `refs:` map of one `.credentials.yaml` without touching
- * `records` (OAuth state stays behind). Only single-line scalar entries are
- * importable; the raw value text (with its quoting) is kept verbatim so the
- * copy never re-renders a secret.
- * @param {string} home
- * @returns {Map<string, { raw: string, unsupported: boolean }>}
- */
-function readCredentialRefs(home) {
-  return parseCredentialRefs(readTextFile(path.join(home, CREDENTIALS_FILE)));
-}
-
-function parseCredentialRefs(text) {
-  const refs = new Map();
-  if (text === null) {
-    return refs;
-  }
-  let inRefs = false;
-  for (const line of text.split(/\r?\n/)) {
-    if (/^refs:\s*(#.*)?$/.test(line)) {
-      inRefs = true;
-      continue;
-    }
-    if (/^\S/.test(line)) {
-      inRefs = false;
-      continue;
-    }
-    if (!inRefs) {
-      continue;
-    }
-    const match = line.match(/^ {2}([A-Za-z_][A-Za-z0-9_]*):(.*)$/);
-    if (!match) {
-      continue;
-    }
-    const rawValue = match[2];
-    const trimmed = rawValue.trim();
-    // Only single-line plain/quoted scalars move: an empty value (nested map),
-    // a block scalar header (| / >), or an anchor/alias would copy a line
-    // whose meaning depends on text this merge does not carry.
-    const unsupported = trimmed === ''
-      || /^[|>&*]/.test(trimmed);
-    refs.set(match[1], { raw: rawValue, unsupported });
-  }
-  return refs;
-}
-
-/**
- * Merge selected refs into dest `.credentials.yaml` by inserting raw entry
- * lines into (or creating) its top-level `refs:` block; `records` and every
- * other line are preserved byte-for-byte. Results carry ref names only.
- * @returns {{ ref: string, status: string }[]}
- */
-function importCredentialRefs({ sourceHome, destTarget, refs, overwrite }) {
-  const wanted = [...new Set(refs)].filter((ref) => CREDENTIAL_REF_NAME.test(ref));
-  const results = [];
-  if (!wanted.length) {
-    return results;
-  }
-  const sourceRefs = readCredentialRefs(sourceHome);
-  const destFile = path.join(destTarget, CREDENTIALS_FILE);
-  inspectPrivateImportFile(destFile);
-  const destText = readTextFile(destFile);
-  const destRefs = parseCredentialRefs(destText);
-  const additions = [];
-  const replacements = new Map();
-  for (const ref of wanted) {
-    const entry = sourceRefs.get(ref);
-    if (!entry) {
-      results.push({ ref, status: 'missing' });
-      continue;
-    }
-    if (entry.unsupported) {
-      results.push({ ref, status: 'unsupported' });
-      continue;
-    }
-    if (destRefs.has(ref)) {
-      if (!overwrite) {
-        results.push({ ref, status: 'skipped' });
-        continue;
-      }
-      replacements.set(ref, `  ${ref}:${entry.raw}`);
-      results.push({ ref, status: 'copied' });
-      continue;
-    }
-    additions.push(`  ${ref}:${entry.raw}`);
-    results.push({ ref, status: 'copied' });
-  }
-  if (!additions.length && !replacements.size) {
-    return results;
-  }
-  if (destText === null) {
-    writeFileAtomicPrivate(destFile, ['version: 1', 'refs:', ...additions, ''].join('\n'));
-    return results;
-  }
-  const lines = destText.split(/\r?\n/);
-  const out = [];
-  let inRefs = false;
-  let refsSeen = false;
-  let insertedAt = -1;
-  for (const line of lines) {
-    if (/^refs:\s*(#.*)?$/.test(line)) {
-      inRefs = true;
-      refsSeen = true;
-      out.push(line);
-      insertedAt = out.length;
-      continue;
-    }
-    if (inRefs && /^\S/.test(line)) {
-      inRefs = false;
-    }
-    if (inRefs) {
-      const match = line.match(/^ {2}([A-Za-z_][A-Za-z0-9_]*):/);
-      if (match && replacements.has(match[1])) {
-        out.push(replacements.get(match[1]));
-        insertedAt = out.length;
-        continue;
-      }
-      out.push(line);
-      insertedAt = out.length;
-      continue;
-    }
-    out.push(line);
-  }
-  if (refsSeen) {
-    out.splice(insertedAt, 0, ...additions);
-  } else {
-    while (out.length && out[out.length - 1].trim() === '') {
-      out.pop();
-    }
-    out.push('refs:', ...additions);
-  }
-  const rendered = `${out.join('\n').replace(/\n+$/, '')}\n`;
-  writeFileAtomicPrivate(destFile, rendered);
-  return results;
-}
-
 /** Agent preset directories under the source `.agent-presets/` root. */
 function presetCandidates(sourceHome, destTarget) {
   const root = path.join(sourceHome, AGENT_PRESETS_DIR);
@@ -848,15 +426,11 @@ async function scanImportAsync(options = {}) {
     target,
     extraSkillDirs,
     agentsSkillsRoot,
-    DROPPED,
-    OFFICIAL_TEMPLATE_BUNDLES,
     listInstalledPluginsAsync,
     isHarnessPresetSessionRel,
-    pluginReinstallSpec,
+    pluginCandidates,
     parseMcpServersYaml,
     publicMcpRow,
-    splitTopLevelSections,
-    credentialRefsOfSection,
     isInside,
     isUnsafeRel,
   });
@@ -914,8 +488,11 @@ function hasImportableSession(sessionsRoot) {
     } catch {
       continue;
     }
-    if (entries.some((entry) => entry.isFile() && SESSION_LOG.test(entry.name))) {
-      return true;
+    const logs = entries.filter(entry => entry.isFile() && SESSION_LOG.test(entry.name));
+    if (logs.length) {
+      const { unsupported, mixedEncoding } = currentSessionLog(logs.map(entry => entry.name));
+      if (!unsupported && !mixedEncoding) return true;
+      continue;
     }
     for (const entry of entries) {
       if (entry.isDirectory()) {
@@ -974,9 +551,9 @@ function probeImportHold({
   const sourceHasData = hasImportableSession(path.join(source, 'sessions'))
     || fs.existsSync(path.join(source, 'attachments'))
     || skillRoots.some((root) => hasAnySkillPackage(root))
-    || pluginCandidates(source).some((row) => !row.skipped)
+    || pluginCandidates(readJson(path.join(source, 'profiles', 'web', 'package.json'))).some((row) => !row.skipped)
     || readMcpServers(source).length > 0
-    || settingsCandidates(source, target).length > 0
+    || settingsCandidates(readSettings(source), readSettings(target)).some(row => !row.unsupported)
     || presetCandidates(source, target).some((row) => !row.broken);
   return { destEmpty, sourceHasData, hold: destEmpty && sourceHasData };
 }
@@ -1017,6 +594,7 @@ function isUsableJournalShape(parsed) {
   if (typeof parsed.destHome !== 'string' || !parsed.destHome) {
     return false;
   }
+  if ('configTxn' in parsed && !validConfigTxn(parsed.configTxn)) return false;
   if ('txnIds' in parsed
       && (!Array.isArray(parsed.txnIds)
           || !parsed.txnIds.every((id) => typeof id === 'string' && id))) {
@@ -1061,7 +639,7 @@ function readImportJournal(userDataDir) {
  * `null` (missing) is not blocked.
  */
 function journalIsBlocked(journal) {
-  return Boolean(journal) && (journal.phase === 'blocked' || journal.unreadable === true);
+  return Boolean(journal) && (journal.phase === 'blocked' || journal.unreadable === true || Boolean(journal.configTxn));
 }
 
 /**
@@ -1111,7 +689,7 @@ function removeImportTmpDirs(root) {
       const abs = path.join(dir, entry.name);
       if (entry.name.endsWith('.import-tmp')) {
         try {
-          fs.rmSync(abs, { recursive: true, force: true });
+          removeTreeSync(abs);
           removed.push(abs);
         } catch {
           // Leftover staging dirs that cannot be removed stay harmless: the
@@ -1139,7 +717,7 @@ function samePath(left, right) {
  * skipping import. Only the journal's own destHome is cleaned, and only when
  * it matches the resolved desktop home; official sources are never touched.
  * @param {{ userDataDir?: string, destHome?: string }} [options]
- * @returns {{ recovered: boolean, removedTmp: string[] }}
+ * @returns {{ recovered: boolean, removedTmp: string[], blocked?: boolean, pendingTxns?: unknown[] }}
  */
 function recoverInterruptedImport({ userDataDir, destHome: dest } = {}) {
   const target = destHome(dest);
@@ -1182,6 +760,15 @@ function recoverInterruptedImport({ userDataDir, destHome: dest } = {}) {
   // discovery-based mutation. Registered IDs are additionally bound to
   // their recorded destinations via `txnDests` so an owned opId cannot
   // authorize a lookalike sidecar elsewhere in the tree.
+  if (journal.configTxn) {
+    try {
+      reconcileConfigFiles(target, journal.configTxn);
+      delete journal.configTxn;
+    } catch {
+      writeJournal(journalPath(journalDir), { ...journal, phase: 'blocked' });
+      return { recovered: false, removedTmp: [], blocked: true };
+    }
+  }
   const allowedOpIds = new Set(Array.isArray(journal.txnIds) ? journal.txnIds : []);
   const allowedTxnDests = (journal.txnDests && typeof journal.txnDests === 'object' && !Array.isArray(journal.txnDests))
     ? journal.txnDests
@@ -1228,6 +815,32 @@ function emitImportProgress(onProgress, event) {
  */
 function progressOf(opId, event) {
   return { ...event, op: opId };
+}
+
+/**
+ * A cold DSH list reads titles from session-projection-cache, not the log.
+ * Derive a listing hint from the selected log, never copy source storages.
+ * Deliberately leave out formatVersion: cachedPredecessorTitle can present
+ * this identity-matched hint, but hydration must replay the actual log.
+ * The first real checkpoint replaces it. Never replace a local checkpoint.
+ * @param {string} home
+ * @param {{rel:string, id:string, title:string, cwd:string, createdAt:string, titleSeq?:number, isSeeded?:boolean}} row
+ */
+function rememberImportedTitle(home, row) {
+  const { id, title, titleSeq, cwd, isSeeded } = row;
+  const createdAt = Number(row.createdAt);
+  if (!title || !cwd || typeof isSeeded !== 'boolean' || !row.createdAt || !Number.isSafeInteger(createdAt)
+    || createdAt < 0 || titleSeq === undefined || !Number.isSafeInteger(titleSeq) || titleSeq < 0
+    || !/^[a-zA-Z0-9_-]+$/.test(id) || id !== path.basename(row.rel)) return;
+  const file = path.join(home, 'storages', 'session_projcache', 'sessions', id + '.json');
+  try {
+    if (inspectPrivateImportFile(file)) return;
+    // session-projection-cache/src/spec.ts (per-record) and session-title/src/index.ts
+    const record = { identity: { createdAt, cwd, isSeeded }, rows: { title: { ver: 1, seq: titleSeq, val: title } } };
+    writeFileAtomicPrivate(file, JSON.stringify({ version: 7, record }) + '\n');
+  } catch {
+    // A cache miss never undoes a committed conversation. Opening it rebuilds the row.
+  }
 }
 
 // Async so each copy yields the event loop: large session dirs and the
@@ -1365,11 +978,12 @@ async function importSessions({
         results.push({ rel, status: 'missing' });
       } else if (row.unsupported || row.mixedEncoding) {
         results.push({ rel, status: 'unsupported' });
-      } else if (row.conflict && !overwrite) {
+      } else if (!overwrite && (row.conflict || fs.existsSync(path.join(scan.destHome, 'sessions', ...rel.split('/'))))) {
         results.push({ rel, status: 'skipped' });
       } else {
         try {
           await copyDirAtomic(row.abs, path.join(scan.destHome, 'sessions', ...rel.split('/')), { journalFile });
+          rememberImportedTitle(scan.destHome, row);
           results.push({ rel, status: 'copied' });
         } catch (error) {
           const row0 = { rel, status: 'failed', error: error.message || String(error) };
@@ -1392,16 +1006,13 @@ async function importSessions({
   let attachmentsNeedsRecovery = false;
   const shouldCopyAttachments = importAttachments !== false;
   const sourceAttachments = path.join(scan.sourceHome, 'attachments');
-  if (!cancelled && importIsCancelled(signal)) {
-    cancelled = true;
-  }
+  cancelled ||= importIsCancelled(signal);
   // A session transaction that already needs recovery must stop the
   // attachment phase too — checking only the cancel signal here let staging
   // and replacement continue after the destination was left unresolved.
   const sessionsNeedRecovery = results.some((row) => row.needsRecovery === true);
   if (cancelled) {
-    const needsRecovery0 = attachmentsNeedsRecovery || sessionsNeedRecovery;
-    return { ok: false, cancelled: true, sessions: results, attachments, journal: journalFile, needsRecovery: needsRecovery0 };
+    return { ok: false, cancelled: true, sessions: results, attachments, journal: journalFile, needsRecovery: sessionsNeedRecovery };
   }
   if (!sessionsNeedRecovery && shouldCopyAttachments && fs.existsSync(sourceAttachments)) {
     emitImportProgress(onProgress, { phase: 'attachments', done: 0, total: 1 });
@@ -1416,8 +1027,7 @@ async function importSessions({
   }
 
   const attachmentsFailed = typeof attachments === 'string' && attachments.startsWith('failed:');
-  const needsRecovery = attachmentsNeedsRecovery
-    || results.some((row) => row.needsRecovery === true);
+  const needsRecovery = attachmentsNeedsRecovery || sessionsNeedRecovery;
   // runImport() commits the journal only after every phase lands; an
   // interrupted later phase must remain recoverable instead of looking done.
   // An unresolved transaction is reported `blocked`, never `done` — even on
@@ -1458,6 +1068,11 @@ async function importSessions({
   return { ok, sessions: results, attachments, journal: journalFile, needsRecovery };
 }
 
+/** @param {{sourceHome?:string, destHome?:string, selectedNames?:string[], overwrite?:boolean,
+ *   installPlugin?:(spec:string)=>Promise<{ok:boolean,error?:string}>|{ok:boolean,error?:string},
+ *   scan?:{plugins:ReturnType<typeof pluginCandidates>}, signal?:AbortSignal, onProgress?:Function|null,
+ *   extraSkillDirs?:string[], agentsSkillsRoot?:string}} [options]
+ */
 async function importPlugins({
   sourceHome,
   destHome: dest,
@@ -1471,52 +1086,47 @@ async function importPlugins({
   onProgress,
 } = {}) {
   const scan = providedScan || await scanImportAsync({ sourceHome, destHome: dest, extraSkillDirs, agentsSkillsRoot });
+  /** @type {ReturnType<typeof pluginCandidates>} */
+  const candidates = scan.plugins;
   const chosen = new Set(
     Array.isArray(selectedNames)
       ? selectedNames
-      : scan.plugins.filter((row) => !row.skipped).map((row) => row.name),
+      : candidates.filter(row => !row.skipped).map(row => row.name),
   );
-  if (Array.isArray(selectedNames) && chosen.size === 0) {
-    return { ok: true, plugins: [] };
-  }
-  const run = typeof installPlugin === 'function' ? installPlugin : null;
+  const rows = new Map(candidates.map(row => [row.name, row]));
   const results = [];
-  if (!run) {
-    return { ok: false, error: 'missing-installer', plugins: results };
-  }
-  let done = 0;
-  for (const row of scan.plugins) {
-    if (!chosen.has(row.name)) {
-      continue;
-    }
-    if (importIsCancelled(signal)) {
-      break;
-    }
-    if (row.skipped) {
-      results.push({ name: row.name, status: 'skipped', reason: row.reason });
+  for (const name of chosen) {
+    if (importIsCancelled(signal)) break;
+    const row = rows.get(name);
+    if (!row) {
+      results.push({ name, status: 'failed', error: 'missing-from-source' });
+    } else if (row.skipped) {
+      results.push({ name, status: 'skipped', reason: row.reason });
+    } else if (row.targetUnreadable) {
+      results.push({ name, status: 'failed', error: 'target-profile-unreadable' });
     } else if (row.alreadyInstalled && !overwrite) {
-      results.push({ name: row.name, status: 'skipped', reason: 'installed' });
+      results.push({ name, status: 'skipped', reason: 'installed' });
     } else {
-      const spec = pluginReinstallSpec(row.name, row.spec);
+      const spec = pluginReinstallSpec(name, row.spec);
       if (spec === null) {
-        results.push({ name: row.name, status: 'skipped', reason: 'unsupported' });
+        results.push({ name, status: 'skipped', reason: 'unsupported' });
+      } else if (typeof installPlugin !== 'function') {
+        results.push({ name, status: 'failed', error: 'missing-installer' });
       } else {
         try {
-          const installed = await run(spec);
-          results.push({
-            name: row.name,
-            status: installed?.ok === false ? 'failed' : 'installed',
-            error: installed?.error,
-          });
+          const installed = await installPlugin(spec);
+          results.push(installed?.ok === true
+            ? { name, status: 'installed' }
+            : { name, status: 'failed', error: installed?.error || 'installer-no-result' });
         } catch (error) {
-          results.push({ name: row.name, status: 'failed', error: error.message || String(error) });
+          results.push({ name, status: 'failed', error: error instanceof Error ? error.message : String(error) });
         }
       }
     }
-    done += 1;
-    emitImportProgress(onProgress, { phase: 'plugins', done, total: chosen.size, name: row.name });
+    emitImportProgress(onProgress, { phase: 'plugins', done: results.length, total: chosen.size, name });
   }
-  return { ok: results.every((row) => row.status !== 'failed'), plugins: results };
+  const ok = results.every((row) => row.status !== 'failed');
+  return { ok, plugins: results, ...(results.some(r => r.error === 'missing-installer') ? { error: 'missing-installer' } : {}) };
 }
 
 function destNameFromSkillId(id) {
@@ -1598,93 +1208,6 @@ async function importSkills({ scan, selectedIds, overwrite, signal, onProgress, 
   return results;
 }
 
-/**
- * Move selected whitelisted settings sections verbatim into the dest
- * `settings.yaml` (whole top-level blocks; conflict-skip by default), copy
- * the AGENTS.md pseudo row as one file, then sync the credential refs the
- * selected llm sections reference. Results and journal rows carry section
- * ids and ref names only — never a secret value.
- * @returns {{ settings: {id:string,status:string}[], credentials: {ref:string,status:string}[] }}
- */
-function importSettings({ scan, selectedIds, overwrite }) {
-  const chosen = Array.isArray(selectedIds) ? selectedIds : [];
-  const results = [];
-  const credentials = [];
-  if (!chosen.length) {
-    return { settings: results, credentials };
-  }
-  const source = readSettingsSections(scan.sourceHome);
-  const destFile = path.join(scan.destHome, SETTINGS_FILE);
-  inspectPrivateImportFile(destFile);
-  const dest = readSettingsSections(scan.destHome);
-  const wantedRefs = [];
-  let changed = false;
-  for (const id of chosen) {
-    if (id === AGENTS_DOC_SETTING_ID) {
-      const sourceDoc = path.join(scan.sourceHome, AGENTS_DOC);
-      if (!fs.existsSync(sourceDoc)) {
-        results.push({ id, status: 'missing' });
-        continue;
-      }
-      const destDoc = path.join(scan.destHome, AGENTS_DOC);
-      if (fs.existsSync(destDoc) && !overwrite) {
-        results.push({ id, status: 'skipped' });
-        continue;
-      }
-      try {
-        writeFileAtomicPrivate(destDoc, fs.readFileSync(sourceDoc, 'utf8'));
-        results.push({ id, status: 'copied' });
-      } catch (error) {
-        results.push({ id, status: 'failed', error: error.message || String(error) });
-      }
-      continue;
-    }
-    if (!SETTINGS_SECTION_WHITELIST.includes(id)) {
-      results.push({ id, status: 'rejected', error: 'not-whitelisted' });
-      continue;
-    }
-    const block = source.blocks.get(id);
-    if (!block) {
-      results.push({ id, status: 'missing' });
-      continue;
-    }
-    if (dest.blocks.has(id) && !overwrite) {
-      results.push({ id, status: 'skipped' });
-      wantedRefs.push(...credentialRefsOfSection(id, block));
-      continue;
-    }
-    if (!dest.blocks.has(id)) {
-      dest.order.push(id);
-    }
-    dest.blocks.set(id, [...block]);
-    changed = true;
-    results.push({ id, status: 'copied' });
-    wantedRefs.push(...credentialRefsOfSection(id, block));
-  }
-  if (changed) {
-    try {
-      writeFileAtomicPrivate(destFile, renderTopLevelSections(dest));
-    } catch (error) {
-      for (const row of results) {
-        if (row.status === 'copied' && row.id !== AGENTS_DOC_SETTING_ID) {
-          row.status = 'failed';
-          row.error = error.message || String(error);
-        }
-      }
-      return { settings: results, credentials };
-    }
-  }
-  if (wantedRefs.length) {
-    credentials.push(...importCredentialRefs({
-      sourceHome: scan.sourceHome,
-      destTarget: scan.destHome,
-      refs: wantedRefs,
-      overwrite,
-    }));
-  }
-  return { settings: results, credentials };
-}
-
 /** Copy selected agent preset directories into dest `.agent-presets/` (conflict-skip). */
 async function importPresets({ scan, selectedIds, overwrite, signal, onProgress, journalFile }) {
   const chosen = Array.isArray(selectedIds) ? selectedIds : [];
@@ -1729,8 +1252,10 @@ async function importPresets({ scan, selectedIds, overwrite, signal, onProgress,
   return results;
 }
 
-function importMcp({ scan, selectedIds, overwrite }) {
+/** @param {ConfigSelection} options @returns {ConfigItem[]} */
+function importMcp({ scan, selectedIds, overwrite, changes }) {
   const chosen = Array.isArray(selectedIds) ? selectedIds : [];
+  /** @type {ConfigItem[]} */
   const results = [];
   if (!chosen.length) {
     return results;
@@ -1758,21 +1283,71 @@ function importMcp({ scan, selectedIds, overwrite }) {
     results.push({ id, status: 'copied' });
   }
   if (changed) {
-    writeFileAtomicPrivate(destFile, dumpMcpServersYaml([...destById.values()]));
+    changes.set(destFile, dumpMcpServersYaml([...destById.values()]));
   }
   return results;
 }
 
+/**
+ * @typedef {{id:string, status:string, error?:string}} ConfigItem
+ * @typedef {{sourceHome:string, destHome:string, sourcePreset:string, _ideOptions?:Record<string,unknown>}} ConfigSource
+ * @typedef {{scan:ConfigSource, selectedIds:string[], overwrite:boolean, changes:Map<string,string>}} ConfigSelection
+ * @typedef {{mcp:ConfigItem[],settings:ConfigItem[],credentials:{ref:string,status:string}[],needsRecovery:boolean,configTxn?:import('./import-config-transaction').ConfigTxn}} ConfigResult
+ */
+
+/**
+ * MCP, instructions, provider settings and their selected refs are one
+ * configuration. Do not publish a partial group or undo independent imports.
+ * @param {{scan:ConfigSource, selectedMcpIds:string[], selectedSettingIds:string[], overwrite:boolean, journalFile:string}} options
+ * @returns {ConfigResult}
+ */
+function importConfiguration({ scan, selectedMcpIds, selectedSettingIds, overwrite, journalFile }) {
+  const changes = new Map();
+  /** @type {ConfigResult} */
+  const outcome = { mcp: [], settings: [], credentials: [], needsRecovery: false };
+  if (!selectedMcpIds.length && !selectedSettingIds.length) return outcome;
+  try {
+    outcome.mcp = importMcp({ scan, selectedIds: selectedMcpIds, overwrite, changes });
+    Object.assign(outcome, importSettings({ scan, selectedIds: selectedSettingIds, overwrite, changes }));
+    if (!changes.size) return outcome;
+    const journal = readImportJournal(path.dirname(journalFile));
+    if (!journal || journal.phase !== 'copying' || !samePath(journal.destHome, scan.destHome)) {
+      throw new Error('invalid-import-journal');
+    }
+    publishConfigFiles(scan.destHome, changes, configTxn => {
+      writeJournal(journalFile, { ...journal, configTxn });
+    });
+  } catch (error) {
+    // YAML exceptions may include entire lines of private configuration.
+    const message = error instanceof YAML.YAMLParseError ? 'invalid-mcp-yaml'
+      : error instanceof Error ? error.message : String(error);
+    /** @param {string} id */
+    const failed = id => ({ id, status: 'failed', error: message });
+    if (!outcome.mcp.length) outcome.mcp = selectedMcpIds.map(failed);
+    if (!outcome.settings.length) outcome.settings = selectedSettingIds.map(failed);
+    const txn = error instanceof Error && 'configTxn' in error ? error.configTxn : null;
+    const committed = validConfigTxn(txn) && txn.phase === 'committed';
+    for (const row of [...outcome.mcp, ...outcome.settings, ...outcome.credentials]) {
+      if (row.status === 'copied' && !committed) Object.assign(row, { status: 'failed', error: message });
+    }
+    if (validConfigTxn(txn)) {
+      outcome.needsRecovery = true;
+      outcome.configTxn = txn;
+    }
+  }
+  return outcome;
+}
+
 async function runImport(options = {}) {
-  const selectedRels = Array.isArray(options.selectedRels) ? options.selectedRels : [];
-  // Deduplicate the selected skill ids once, up front: the ambiguity
-  // preflight AND the execution loop both consume the deduped set so a
-  // repeated id cannot copy the same source twice.
-  const selectedSkillIds = [...new Set(Array.isArray(options.selectedSkillIds) ? options.selectedSkillIds : [])];
-  const selectedPluginNames = Array.isArray(options.selectedPluginNames) ? options.selectedPluginNames : [];
-  const selectedMcpIds = Array.isArray(options.selectedMcpIds) ? options.selectedMcpIds : [];
-  const selectedSettingIds = Array.isArray(options.selectedSettingIds) ? options.selectedSettingIds : [];
-  const selectedPresetIds = Array.isArray(options.selectedPresetIds) ? options.selectedPresetIds : [];
+  // Preflight, progress and the write phase share the same selection.
+  /** @param {unknown} ids @returns {string[]} */
+  const unique = (ids) => [...new Set(Array.isArray(ids) ? ids : [])];
+  const selectedRels = unique(options.selectedRels);
+  const selectedSkillIds = unique(options.selectedSkillIds);
+  const selectedPluginNames = unique(options.selectedPluginNames);
+  const selectedMcpIds = unique(options.selectedMcpIds);
+  const selectedSettingIds = unique(options.selectedSettingIds);
+  const selectedPresetIds = unique(options.selectedPresetIds);
   const importAttachments = options.importAttachments === true;
   const empty = selectedRels.length === 0
     && selectedSkillIds.length === 0
@@ -1880,16 +1455,13 @@ async function runImport(options = {}) {
       signal,
       onProgress,
     });
-  const mcp = (importIsCancelled(signal) || recoverySoFar)
-    ? []
-    : importMcp({ scan, selectedIds: selectedMcpIds, overwrite: options.overwrite === true });
+  /** @type {ConfigResult} */
   const settingsOutcome = (importIsCancelled(signal) || recoverySoFar)
-    ? { settings: [], credentials: [] }
-    : importSettings({
-      scan,
-      selectedIds: selectedSettingIds,
-      overwrite: options.overwrite === true,
-    });
+    ? { mcp: [], settings: [], credentials: [], needsRecovery: false }
+    : await withUserPatchLock(path.join(scan.destHome, 'profiles', 'web'), () =>
+      importConfiguration({ scan, selectedMcpIds, selectedSettingIds, overwrite: options.overwrite === true, journalFile }));
+  const mcp = settingsOutcome.mcp;
+  recoverySoFar = recoverySoFar || settingsOutcome.needsRecovery;
   const presets = (importIsCancelled(signal) || recoverySoFar)
     ? []
     : await importPresets({ scan, selectedIds: selectedPresetIds, overwrite: options.overwrite === true, signal, onProgress, journalFile });
@@ -1928,6 +1500,7 @@ async function runImport(options = {}) {
     })();
     writeJournal(journalFile, {
       phase: 'blocked',
+      configTxn: settingsOutcome.configTxn,
       txnIds: priorTxnIds,
       txnDests: priorTxnDests,
       sourceHome: scan.sourceHome,

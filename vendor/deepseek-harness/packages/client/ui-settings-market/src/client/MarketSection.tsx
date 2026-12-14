@@ -532,11 +532,11 @@ export function MarketSection({
     try {
       const result = await reloadHarness()
       if (!alive.current) return
-      if (result.ok === true && result.harnessStarted !== false) {
+      if (result.ok === true && result.harnessStarted === true) {
         setRestartPending(false)
         notify({ kind: 'ok', text: t('reloadHarnessDone') })
       } else {
-        notify({ kind: 'error', text: result.error || t('harnessDown') })
+        notify({ kind: 'error', text: result.error || t('restartNotApplied') })
       }
     } catch (caught) {
       if (alive.current) {
@@ -554,7 +554,6 @@ export function MarketSection({
       const result = await reloadPlugin(pluginId)
       if (!alive.current) return
       if (result.ok === true) {
-        setRestartPending(false)
         notify({ kind: 'ok', text: t('reloadPluginDone') })
       } else {
         notify({ kind: 'error', text: result.error || t('harnessDown') })

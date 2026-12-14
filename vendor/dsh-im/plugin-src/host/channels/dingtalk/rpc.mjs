@@ -1,3 +1,4 @@
+import { badRequest, cancelled, rpcFailure } from '../shared/rpc-result.mjs';
 import QRCode from 'qrcode';
 import { resolveRpcAuthority } from '../../rpc-authority.mjs';
 import { publicWorkspaceError, SET_WORKSPACE_ENDPOINT, validWorkspacePayload } from '../shared/workspace-rpc.mjs';
@@ -113,19 +114,8 @@ function payloadFailure(endpoint, payload) {
   return 'Unknown DingTalk endpoint.';
 }
 
-function badRequest(message) {
-  return { ok: false, error: { code: 'bad-request', message } };
-}
-
-function cancelled() {
-  return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
-}
-
 function internalFailure() {
-  return {
-    ok: false,
-    error: { code: 'dingtalk-operation-failed', message: '钉钉操作失败，请稍后重试。' },
-  };
+  return rpcFailure({ code: 'dingtalk-operation-failed', message: '钉钉操作失败，请稍后重试。' });
 }
 
 function sanitizePublic(value) {
@@ -272,7 +262,7 @@ export function createDingtalkRpcHandler(controller, { encodeQr = qrDataUrl } = 
     } catch (error) {
       const workspaceError = publicWorkspaceError(error);
       return signal?.aborted ? cancelled() : workspaceError
-        ? { ok: false, error: workspaceError }
+        ? rpcFailure(workspaceError)
         : internalFailure();
     }
   };

@@ -114,6 +114,10 @@ test('runner boots the daemon, reports ready, and stops gracefully on stdin stop
   const r = spawnRunner(t, writeLaunchFile());
   const ready = await r.waitFor('dshd_daemon_ready');
   assert.equal(ready.listen, '127.0.0.1:16799');
+  const loading = r.lines.findIndex(row => row.msg === 'dshd_daemon_loading');
+  assert.ok(loading >= 0 && loading < r.lines.indexOf(ready));
+  assert.ok(r.lines[loading].resolved > 0);
+  assert.deepEqual(Object.keys(r.lines[loading]).sort(), ['msg', 'resolved']);
   r.child.stdin.write('stop\n');
   await r.waitFor('stub_daemon_stop_called');
   await r.waitFor('dshd_daemon_stopped');

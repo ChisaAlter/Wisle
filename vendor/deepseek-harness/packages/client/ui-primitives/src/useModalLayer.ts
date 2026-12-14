@@ -54,6 +54,7 @@ const layers = new WeakMap<Document, ModalLayer[]>()
 interface ToastLayer {
   owner: HTMLElement
   element: HTMLElement
+  anchor: HTMLElement | null
   modal: HTMLElement | null
   modalParent: HTMLElement | null
   resolved: boolean
@@ -111,13 +112,12 @@ function stackHorizontalRange(document: Document, stack: ToastStack): readonly [
   ]
 }
 
-function measureModalObstacles(foreground: HTMLElement, span: readonly [number, number]): DOMRect[] {
-  const [spanLeft, spanRight] = span
+function toastObstacles(stack: ToastStack, foreground: HTMLElement | undefined): HTMLElement[] {
+  if (foreground === undefined) {
+    return [...stack.items].flatMap(({ element, anchor }) => !element.hidden && anchor?.isConnected ? [anchor] : [])
+  }
   const headerFooter = [...foreground.querySelectorAll<HTMLElement>('[data-dsh-modal-header], [data-dsh-modal-footer]')]
-  const parts = headerFooter.length > 0 ? headerFooter : [foreground]
-  return parts
-    .map(node => node.getBoundingClientRect())
-    .filter(rect => rect.width > 0 && rect.height > 0 && spanLeft < rect.right && spanRight > rect.left)
+  return headerFooter.length > 0 ? headerFooter : [foreground]
 }
 
 function buildAvoidanceBands(rects: readonly DOMRect[], minTop: number, maxBottom: number): {
@@ -138,7 +138,7 @@ function buildAvoidanceBands(rects: readonly DOMRect[], minTop: number, maxBotto
   return { intervals, bands }
 }
 
-function positionToastStackForModal(document: Document, stack: ToastStack, foreground: HTMLElement | undefined, guard: number): void {
+function positionToastStack(document: Document, stack: ToastStack, foreground: HTMLElement | undefined, guard: number): void {
   const { style } = stack.element
   style.removeProperty('top')
   style.removeProperty('bottom')
@@ -150,11 +150,15 @@ function positionToastStackForModal(document: Document, stack: ToastStack, foreg
   style.maxHeight = `${String(guard)}px`
   const viewportHeight = document.defaultView?.innerHeight ?? 0
   const viewportWidth = document.defaultView?.innerWidth ?? 0
-  if (foreground === undefined || viewportHeight <= 0 || [...stack.items].every(item => item.element.hidden)) return
+  if (viewportHeight <= 0 || [...stack.items].every(item => item.element.hidden)) return
+  const parts = toastObstacles(stack, foreground)
+  if (parts.length === 0) return
   const minTop = 24
   const maxBottom = Math.max(minTop, viewportHeight - 20)
-  const span = stackHorizontalRange(document, stack)
-  const obstacles = measureModalObstacles(foreground, span)
+  const [spanLeft, spanRight] = stackHorizontalRange(document, stack)
+  const obstacles = parts
+    .map(node => node.getBoundingClientRect())
+    .filter(rect => rect.width > 0 && rect.height > 0 && spanLeft < rect.right && spanRight > rect.left)
   if (obstacles.length === 0) return
   const { intervals, bands } = buildAvoidanceBands(obstacles, minTop, maxBottom)
   const naturalHeight = stack.element.scrollHeight > 0 ? stack.element.scrollHeight : 44
@@ -232,7 +236,7 @@ function updateToastStack(document: Document, stack: ToastStack, settleOwners = 
   const viewportHeight = document.defaultView?.innerHeight ?? 0
   if (viewportHeight > 0) {
     const guard = Math.max(0, Math.min(Math.round(viewportHeight * 0.42), viewportHeight - 96))
-    positionToastStackForModal(document, stack, foreground, guard)
+    positionToastStack(document, stack, foreground, guard)
   } else {
     stack.element.style.removeProperty('max-height')
   }
@@ -295,13 +299,14 @@ export function acquireToastStack(document: Document, className: string): { elem
  * @param owner - hidden marker in the caller's original DOM position.
  * @param element - portaled Toast surface.
  * @param visibility - update the display clock when the owner is hidden.
+ * @param anchor - optional interactive region the stack should avoid.
  * @returns disposal of this notice's registration.
  */
-export function registerToastLayer(owner: HTMLElement, element: HTMLElement, visibility: (visible: boolean) => void): () => void {
+export function registerToastLayer(owner: HTMLElement, element: HTMLElement, visibility: (visible: boolean) => void, anchor: HTMLElement | null = null): () => void {
   const document = owner.ownerDocument
   const stack = toastStacks.get(document)
   if (stack === undefined) return () => {}
-  const item: ToastLayer = { owner, element, modal: null, modalParent: null, resolved: false, visibility }
+  const item: ToastLayer = { owner, element, anchor, modal: null, modalParent: null, resolved: false, visibility }
   stack.items.add(item)
   updateToastStack(document, stack, false)
   scheduleToastStack(document)

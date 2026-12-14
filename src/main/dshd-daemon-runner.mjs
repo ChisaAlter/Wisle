@@ -15,6 +15,7 @@
  * Protocol (all stdout lines are JSON records with a `msg` field; the pino
  * root logger also writes JSON to stdout, so the parent parses one uniform
  * stream):
+ *   - `dshd_daemon_loading`      distinct import resolutions, not readiness
  *   - `dshd_daemon_ready`        daemon started; `listen` carries the bind
  *   - `dshd_daemon_start_failed` startup threw; process exits 1
  *   - `dshd_daemon_stopped`      graceful stop completed; process exits 0
@@ -29,6 +30,7 @@
  */
 
 import fs from 'node:fs';
+import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { installDesktopRpcHooks, applyDaemonStdinLine } from './dshd-daemon-hooks.mjs';
 
@@ -40,7 +42,9 @@ for (const stream of [process.stdout, process.stderr]) {
   stream.on('error', () => {});
 }
 
-/** Control-line writer independent of pino so lifecycle lines always flush. */
+/** Control-line writer independent of pino so lifecycle lines always flush.
+ * @param {{msg: string, [key: string]: unknown}} record
+ */
 function emit(record) {
   try {
     process.stdout.write(`${JSON.stringify(record)}\n`);
@@ -49,6 +53,7 @@ function emit(record) {
   }
 }
 
+/** @param {unknown} err */
 function errorText(err) {
   if (err instanceof Error) {
     return err.stack || err.message;
@@ -56,6 +61,7 @@ function errorText(err) {
   return String(err);
 }
 
+/** @param {Promise<unknown>} promise @param {number} ms */
 function withTimeout(promise, ms) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms);
@@ -71,6 +77,7 @@ let daemon = null;
 let stopping = false;
 let startSettled = Promise.resolve();
 
+/** @param {string} reason */
 async function shutdown(reason) {
   if (stopping) {
     return;
@@ -211,7 +218,8 @@ process.stdin.on('close', () => { void shutdown('stdin-closed'); });
 process.stdin.on('error', () => { void shutdown('stdin-error'); });
 process.stdin.resume();
 
-let launch = null;
+/** @type {{ serverExport: string, logLevel?: string, daemonConfig: { chisacodeHome: string, listen: string } }} */
+let launch;
 try {
   launch = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 } catch (err) {
@@ -219,8 +227,38 @@ try {
   process.exit(1);
 }
 
+// Observe resolution only: a load hook would switch the graph to synchronous
+// file reads. Never transmit paths, change imports, or retain the hook for RPCs.
+/** @param {string} entry */
+async function loadDaemon(entry) {
+  const seen = new Set();
+  let last = performance.now();
+  const report = () => emit({ msg: 'dshd_daemon_loading', resolved: seen.size });
+  const hook = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      const result = nextResolve(specifier, context);
+      if (result.url.startsWith('file:') && !seen.has(result.url)) {
+        seen.add(result.url);
+        const now = performance.now();
+        if (now - last >= 5_000) {
+          report();
+          last = now;
+        }
+      }
+      return result;
+    },
+  });
+  try {
+    const api = await import(pathToFileURL(entry).href);
+    report();
+    return api;
+  } finally {
+    hook.deregister();
+  }
+}
+
 async function start() {
-  const api = await import(pathToFileURL(launch.serverExport).href);
+  const api = await loadDaemon(launch.serverExport);
   const logger = api.createRootLogger(
     { log: { level: launch.logLevel || 'info', format: 'json' } },
     { chisacodeHome: launch.daemonConfig.chisacodeHome, file: false },

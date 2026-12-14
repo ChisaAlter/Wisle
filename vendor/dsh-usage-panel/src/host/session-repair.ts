@@ -1,35 +1,5 @@
-// dsh-usage-panel · damaged session-log repair (desktop-vendored feature).
-//
-// Two refusal classes land a session on the scan's failed list:
-//
-// 1. Corruption in the CURRENT format (v4): a duplicated event batch, a seq
-//    gap, or a torn tail. Repair decodes ALL storage rows — packed chunk runs
-//    included — via the vendored `decodeStorageRecord` in `./storage-rows.ts`,
-//    renumbers every event seq to a 0-based continuous index (content
-//    preserved, order preserved), and rewrites the zstd container atomically.
-//    The backend reads layout-blind, so plain rows remove any packer-version
-//    compatibility risk for the reader.
-//
-// 2. A HISTORICAL format v3 the current build only serves through its
-//    migration pipeline: the pipeline hard-refuses event types unknown to the
-//    frozen released vocabulary unless they are `ignorable` (the mechanism
-//    plugin-owned events are supposed to use). Repair then rewrites rows
-//    VERBATIM except for `ignorable: true` on non-released event envelopes —
-//    no decode, no renumber (migration remaps seqs positionally; rewriting
-//    them could break `sourceEventSeqs`/`surfaceOp` references). The source
-//    stays its own version; the backend migrates on read and publishes the
-//    upgraded generation itself on the next write.
-//
-// Both paths keep a timestamped backup of the original first and abort
-// without writing on any decode/serialize failure. They never touch a
-// healthy log: callers pass ONLY the session id the framework reported as
-// failed. A NEWER format version is refused outright — rewriting a foreign
-// envelope under this build's assumptions would falsify the artifact.
-//
-// The decoder is vendored, not imported from `@deepseek-ai/dsh-session`: the
-// desktop pin removed that export and a mixed node_modules tree resolves a
-// build whose transitive `@deepseek-ai/dsh-llm` lacks `CallId` — either mix
-// fails the repair before a row is decoded (AGENTS §6.5 class of pin drift).
+// v3 migration uses sequence positions for cross-event references. Only the
+// current format can safely expand packed rows and renumber events here.
 import { readFile, readdir, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -219,12 +189,7 @@ function admitV3Lines(bodyLines: readonly string[]): string[] {
 }
 
 /**
- * Rebuild a full artifact into a plaintext+buffer pair. A v3 artifact takes
- * the admission rewrite in {@link admitV3Lines}; anything else the
- * backend reads natively decodes every line through `decode` (packed rows
- * expand),
- * renumbers seqs 0-based continuously, and writes ONE PLAIN EVENT PER LINE.
- * The header line is preserved verbatim (format version + identity).
+ * Keep the original header and use the writer for its format version.
  */
 export async function rebuildSessionLog(
   bytes: Buffer,
@@ -292,9 +257,7 @@ export interface RepairOutcome {
 }
 
 /**
- * Repair one damaged session artifact: read → decode all rows → renumber →
- * plain-event rewrite → backup (timestamped copy) → atomic temp+rename
- * replace. Aborts without writing on ANY decode/serialize failure.
+ * Rebuild before writing so a decode error leaves the original intact.
  */
 export async function repairSessionLog(
   home: string,

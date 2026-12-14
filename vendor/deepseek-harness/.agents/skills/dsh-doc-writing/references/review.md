@@ -50,8 +50,6 @@ The `session-persistence-jsonl` README pair ([English](../../../../packages/sess
 
 ## Verification
 
-After implementation, select necessary checks under [WhaleIsle policy](../../../../../../docs/maintenance/README.md). The following are available tools, not a mandatory chain:
-
 ```sh
 pnpm run test:docs
 pnpm run verify-translation-pairing --write <pair>

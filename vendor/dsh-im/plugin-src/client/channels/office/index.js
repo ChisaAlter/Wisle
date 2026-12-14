@@ -3,6 +3,7 @@ import { ActionButton, FeedbackToast } from '../../feedback.js';
 
 import { h } from '../../i18n.js';
 import {
+  OFFICE_HOOK_NOT_FOUND,
   OFFICE_PROTOCOL_VERSION,
   OFFICE_RPC_ENDPOINTS,
   normalizeOfficeStatus,
@@ -53,28 +54,35 @@ function stateLabel(model) {
   return '已配置';
 }
 
+function connectionError(error) {
+  return error?.code === 'office-hook-unavailable' ? OFFICE_HOOK_NOT_FOUND : error?.message;
+}
+
+function emptyOfficeForm() {
+  return {
+    baseUrl: '', deviceId: 'local-wisle', deviceToken: '',
+    maxConcurrency: '1', heartbeatSeconds: '30', workspaces: '', instructionPresets: '',
+  };
+}
+
 export function OfficeSettingsTab({ rpcCall, initialStatus }) {
   const [model, setModel] = React.useState(normalizeOfficeStatus(initialStatus));
   const [phase, setPhase] = React.useState(initialStatus === undefined ? 'loading' : 'ready');
   const [busy, setBusy] = React.useState('');
   const [feedbackSequence, setFeedbackSequence] = React.useState(0);
   const [error, setError] = React.useState('');
-  const [notice, setNotice] = React.useState('');
-  const [form, setForm] = React.useState({
-    baseUrl: '', deviceId: 'local-wisle', deviceToken: '',
-    maxConcurrency: '1', heartbeatSeconds: '30', workspaces: '', instructionPresets: '',
-  });
+  const [completed, setCompleted] = React.useState('');
+  const [form, setForm] = React.useState(emptyOfficeForm);
 
   const invoke = React.useCallback(async (endpoint, payload = {}) => {
     if (typeof rpcCall !== 'function') throw new Error('AI Office 设置页缺少 RPC 连接');
     return unwrapOfficeRpc(await rpcCall(endpoint, payload));
   }, [rpcCall]);
 
-  const adopt = React.useCallback((value) => {
+  const adopt = React.useCallback((value, updateForm = true) => {
     const next = normalizeOfficeStatus(value?.snapshot ?? value);
     setModel(next);
-    if (next.config) setForm((current) => ({
-      ...current,
+    if (updateForm) setForm(next.config ? {
       baseUrl: next.config.baseUrl,
       deviceId: next.config.deviceId,
       maxConcurrency: String(next.config.maxConcurrency),
@@ -82,42 +90,50 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
       workspaces: mapText(next.config.workspaces),
       instructionPresets: mapText(next.config.instructionPresets),
       deviceToken: '',
-    }));
+    } : emptyOfficeForm());
     return next;
   }, []);
 
   const load = React.useCallback(async () => {
     try { adopt(await invoke(OFFICE_RPC_ENDPOINTS.status)); setPhase('ready'); setError(''); }
-    catch (caught) { setPhase('error'); setError(caught.message); }
+    catch (caught) { setPhase('error'); setError(connectionError(caught)); }
   }, [adopt, invoke]);
 
   React.useEffect(() => { void load(); }, [load]);
 
+  // The connector opens its event stream after configure/reconnect returns.
+  React.useEffect(() => {
+    if (busy || !['connecting', 'reconnecting'].includes(model.state)) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const status = await invoke(OFFICE_RPC_ENDPOINTS.status);
+        if (active) setModel(normalizeOfficeStatus(status));
+      } catch (caught) {
+        if (active) setError(connectionError(caught));
+      }
+    }, model.state === 'connecting' ? 1000 : 15000);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [busy, invoke, model]);
+
   const run = async (name, operation) => {
     if (busy) return;
     setFeedbackSequence((current) => current + 1);
-    setBusy(name); setError(''); setNotice('');
+    setBusy(name); setError(''); setCompleted('');
     try {
       const value = await operation();
-      const next = adopt(value);
-      if (name === 'test') {
-        if (value?.tested !== true) throw new Error('连接测试未确认完成。');
-        setNotice('连接测试通过。');
-      } else if (name === 'remove') {
-        if (next.configured) throw new Error('连接配置尚未移除。');
-        setNotice('连接已移除。');
-      } else if (name === 'reconnect') {
-        setNotice(next.connected ? '已重新连接 Office。' : '已发起重新连接，Office 尚未连接。');
-      } else {
-        setNotice(next.connected ? '配置已保存，Office 已连接。' : '配置已保存，Office 尚未连接。');
-      }
+      if (name === 'test' && value?.tested !== true) throw new Error('连接测试未确认完成。');
+      const next = adopt(value, name === 'save' || name === 'remove');
+      if (name === 'remove' && next.configured) throw new Error('连接配置尚未移除。');
+      setCompleted(name);
     }
-    catch (caught) { setError(caught.message); }
+    catch (caught) { setError(connectionError(caught)); }
     finally { setBusy(''); }
   };
 
   const hooks = React.useMemo(() => {
-    try { return officeHookUrls(form.baseUrl); } catch { return {}; }
+    if (!form.baseUrl.trim()) return null;
+    try { return officeHookUrls(form.baseUrl); } catch { return null; }
   }, [form.baseUrl]);
   const trimmedBaseUrl = form.baseUrl.trim();
   const trimmedDeviceId = form.deviceId.trim();
@@ -128,7 +144,7 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
     && trimmedDeviceId === (model.config.deviceId ?? ''),
   );
   const hasToken = (sameConfiguredTarget && model.tokenConfigured) || trimmedDeviceToken.length > 0;
-  const baseUrlValid = trimmedBaseUrl.length > 0 && Object.keys(hooks).length > 0;
+  const invalidAddress = Boolean(trimmedBaseUrl) && !hooks;
   const deviceIdValid = DEVICE_ID_PATTERN.test(trimmedDeviceId);
   const maxConcurrency = Number(form.maxConcurrency);
   const heartbeatSeconds = Number(form.heartbeatSeconds);
@@ -136,7 +152,7 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
     && Number.isInteger(maxConcurrency) && maxConcurrency >= 1 && maxConcurrency <= 4
     && form.heartbeatSeconds.trim() !== ''
     && Number.isInteger(heartbeatSeconds) && heartbeatSeconds >= 10 && heartbeatSeconds <= 300;
-  const valid = baseUrlValid && deviceIdValid && hasToken && timingValid;
+  const valid = hooks && deviceIdValid && hasToken && timingValid;
   const dirty = !model.configured || !model.config
     || trimmedBaseUrl !== (model.config.baseUrl ?? '')
     || trimmedDeviceId !== (model.config.deviceId ?? '')
@@ -146,7 +162,10 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
     || form.workspaces !== mapText(model.config.workspaces)
     || form.instructionPresets !== mapText(model.config.instructionPresets);
   const health = model.health ?? {};
-  const feedbackError = error || health.error?.message;
+  const feedbackError = error || (!busy && completed !== 'test' && connectionError(health.error));
+  const notice = completed === 'test' ? '连接测试通过。'
+    : completed === 'remove' ? '连接已移除。'
+      : completed ? stateLabel(model) : '';
 
   if (phase === 'loading') return h('div', { className: 'ddt-card ddt-loading', 'aria-busy': 'true' }, '正在读取 AI Office Connector…');
 
@@ -168,7 +187,9 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
       h('div', { className: 'dof-cardTitle' }, h('h4', null, '设备连接'), h('span', null, 'Token 只写入本机凭据存储')),
       h('div', { className: 'dof-grid' },
         h('label', { className: 'dof-field', 'data-wide': 'true' }, 'Office Base URL',
-          h('input', { value: form.baseUrl, placeholder: 'https://office.example.com', onChange: (event) => setForm({ ...form, baseUrl: event.target.value }) })),
+          h('input', { value: form.baseUrl, placeholder: 'https://office.example.com', 'aria-invalid': invalidAddress,
+            onChange: (event) => setForm({ ...form, baseUrl: event.target.value }) }),
+          invalidAddress && h('small', null, '请输入有效的 HTTPS 服务地址。')),
         h('label', { className: 'dof-field' }, 'Device ID',
           h('input', { value: form.deviceId, placeholder: 'local-wisle', onChange: (event) => setForm({ ...form, deviceId: event.target.value }) })),
         h('label', { className: 'dof-field' }, 'Device Token',
@@ -199,9 +220,8 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
         h(Button, { disabled: !model.configured || Boolean(busy), onClick: () => void run('test', () => invoke(OFFICE_RPC_ENDPOINTS.test)), loading: busy === 'test', }, '测试连接'),
         h(Button, { disabled: !model.configured || Boolean(busy), loading: busy === 'reconnect', onClick: () => void run('reconnect', () => invoke(OFFICE_RPC_ENDPOINTS.reconnect)) }, '重新连接'),
         h(Button, { kind: 'danger', disabled: !model.configured || Boolean(busy), loading: busy === 'remove', onClick: () => void run('remove', () => invoke(OFFICE_RPC_ENDPOINTS.remove, { confirm: true })) }, '移除连接'))),
-    h('div', { className: 'dof-card' },
+    hooks && h('div', { className: 'dof-card' },
       h('div', { className: 'dof-cardTitle' }, h('h4', null, '协议 Hook 预览'), h('span', null, '由 Base URL 自动派生，不单独填写')),
       h('div', { className: 'dof-hooks' },
-        [['SSE', hooks.stream], ['Heartbeat', hooks.heartbeat], ['Job', hooks.job], ['Result', hooks.result]].map(([label, url]) => h('div', { className: 'dof-hook', key: label }, h('strong', null, label), h('code', null, url ?? 'Base URL 无效'))))),
-    h('p', { className: 'dof-notice' }, 'Office Hook 尚未部署时，配置会安全保存并自动重试；出现 HTTP 404 代表协议端点待上线，不代表 Wisle 故障。'));
+        [['SSE', hooks.stream], ['Heartbeat', hooks.heartbeat], ['Job', hooks.job], ['Result', hooks.result]].map(([label, url]) => h('div', { className: 'dof-hook', key: label }, h('strong', null, label), h('code', null, url))))));
 }

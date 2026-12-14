@@ -67,6 +67,13 @@ export interface WhaleUiOwnerProps {
   onClose: () => void
 }
 
+declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
+  interface SidebarRightTabParamsMap {
+    /** Open in memory; do not copy card programs into the saved sidebar layout. */
+    'whale-ui': { readonly card: Pick<WhaleUiOwnerProps, 'instanceId' | 'title' | 'code'> }
+  }
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
     /** Right-panel surfaces copy. */
@@ -361,7 +368,18 @@ export function apply(ctx: Context): void {
     const onOpen = (event: Event): void => {
       const detail = (event as CustomEvent<{
         kind?: string; sessionId?: string; presentation?: 'mini'
+        instanceId?: string; title?: string; code?: string
       } | undefined>).detail
+      if (detail?.kind === 'whale-ui') {
+        const { instanceId, title, code, sessionId } = detail
+        const mounted = ctx.sidebarRight.mounted.getSnapshot()
+        if (!mounted || (sessionId !== undefined && sessionId !== mounted)) return
+        if (typeof instanceId !== 'string' || !instanceId || typeof code !== 'string' || !code) return
+        ctx.sidebarRight.openContent('whale-ui', {
+          card: { instanceId, title: typeof title === 'string' ? title : '', code },
+        }, { key: instanceId })
+        return
+      }
       const kinds: Record<string, string> = {
         preview: 'browser', terminal: 'terminal', files: 'files', diff: 'diff', agents: 'agents',
       }

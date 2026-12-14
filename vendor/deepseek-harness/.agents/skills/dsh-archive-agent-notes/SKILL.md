@@ -5,8 +5,6 @@ description: Use when adding, auditing, pruning, archiving, restoring, or review
 
 # Archive DeepSeek Harness Agent Notes
 
-[WhaleIsle maintenance policy](../../../../../docs/maintenance/README.md) owns scope, execution order and verification. This skill supplies record-retention mechanics only; it adds no compulsory audit or check chain.
-
 Reduce the active decision corpus without erasing history that can still guide work. Judge every note semantically; word count and age are discovery aids, never archive criteria.
 
 ## Read the contracts
@@ -15,7 +13,7 @@ Read [the Agent Note rules](../../notes/README.md), [the archive instructions](.
 
 ## Check supersession when adding a note
 
-Use a record only for a lasting decision under the host policy, preferring its existing owner. Update known superseded references without launching an additional note audit. Authorized archival preserves unique rationale and frozen triplet mechanics; ordinary fixes need no proposal, review or new record.
+Keep long-lived decisions with their current owner. Update superseded references and preserve each archived record with its translation and metadata.
 
 ## Classify by future value
 
@@ -65,6 +63,6 @@ After the triplet is sealed, never edit, move, translate, reformat, or delete it
 
 ## Validate and report
 
-After implementation, select necessary checks under the host policy. Actual archival needs the archive verifier; it does not automatically require doc-sync, lint or a full test chain.
+Run the archive verifier when moving records.
 
 Report active implemented notes kept, implemented notes deleted or archived, rejected notes kept/deleted, proposed notes rejected if any, and every genuinely borderline case with its word count and chosen outcome. Do not claim archived outbound links are valid: the archive verifier intentionally never checks them.

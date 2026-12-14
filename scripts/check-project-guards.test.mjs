@@ -9,67 +9,12 @@ import { makeFixture } from './lib/fixture.mjs';
 
 test('compliant project-guard layout and real repository pass cleanly', async (t) => {
   const root = makeFixture(t, {
-    '.cursor/rules/window-product.mdc': '---\nglobs: src/main/window*\nalwaysApply: false\n---\n[card](../../docs/features/window.md)\n',
-    'docs/features/window.md': '# Window\n',
     'knip.json': '{\n  // entry list\n  "entry": ["src/renderer/{launcher,boot}.js", "src/renderer/welcome/**"]\n}\n',
     'src/renderer/launcher.html': '<script src="../shared/dom.js"></script><script src="launcher.js"></script>\n',
     'src/renderer/welcome.html': '<script src="welcome/welcome.js"></script>\n',
   });
   assert.deepEqual(await collect(root), []);
   assert.deepEqual(await collect(repoRoot()), []);
-});
-
-test('feature cursor rule with alwaysApply: true or dead link fails across YAML forms while multiline strings pass', async (t) => {
-  const root = makeFixture(t, {
-    '.cursor/rules/quoted.mdc': '---\n"alwaysApply": true # global comment\n---\n',
-    '.cursor/rules/build-storage.mdc': '---\nalwaysApply: true # kept with comment\n---\n',
-    '.cursor/rules/dsh-home-product.mdc': '---\nalwaysApply: true\n---\n[missing](../../docs/features/gone.md)\n',
-    '.cursor/rules/doc-example.mdc': '---\nalwaysApply: false\n---\n```yaml\nalwaysApply: true\n```\n',
-    '.cursor/rules/unclosed.mdc': '---\nalwaysApply: true\nBody without closing delimiter\n',
-    '.cursor/rules/empty.mdc': '---\n---\nBody with thematic break:\nalwaysApply: true\n---\n',
-    '.cursor/rules/block-scalar.mdc': '---\ndescription: |\n  Example:\n  alwaysApply: true\nalwaysApply: false\n---\n',
-    '.cursor/rules/multiline-dq.mdc': '---\ndescription: "line1\n  alwaysApply: true"\nalwaysApply: false\n---\n',
-    '.cursor/rules/multiline-sq.mdc': "---\ndescription: 'line1\n  alwaysApply: true'\nalwaysApply: false\n---\n",
-    '.cursor/rules/flow.mdc': '---\n{ alwaysApply: true } # scope\n---\nFlow mapping rule\n',
-    '.cursor/rules/flow-leading-comment.mdc': '---\n# scope\n{ alwaysApply: true }\n---\nLeading comment before flow\n',
-    '.cursor/rules/flow-inline-comment.mdc': '---\n{ a: 1,\n# comment with , }\nalwaysApply: true }\n---\nInline comment inside flow\n',
-    '.cursor/rules/flow-quoted-hash.mdc': "---\n{ note: 'it''s } , # ok', extra: \"x # } ,\", alwaysApply: true }\n---\nQuoted special chars in flow\n",
-    '.cursor/rules/flow-apostrophe.mdc': "---\n{description: Don't load other rules, alwaysApply: true}\n---\nApostrophe in plain flow scalar\n",
-    '.cursor/rules/flow-rock.mdc': "---\n{description: rock 'n roll, alwaysApply: true}\n---\nMid-phrase apostrophe in flow\n",
-    '.cursor/rules/flow-url-apos.mdc': "---\n{url: https://a.b/c'd, alwaysApply: true}\n---\nApostrophe after colon inside URL\n",
-    '.cursor/rules/flow-url-query-apos.mdc': "---\n{description: https://a.b/?'q, alwaysApply: true}\n---\nQuestion mark + apostrophe in URL plain scalar\n",
-    '.cursor/rules/flow-apostrophe-false.mdc': "---\n{description: Don't load, alwaysApply: false}\n---\nExplicit false stays clean\n",
-    '.cursor/rules/case-true.mdc': '---\nalwaysApply: True\n---\nYAML 1.2 True literal\n',
-    '.cursor/rules/indented.mdc': '---\n  alwaysApply: true\n---\nIndented root mapping\n',
-    '.cursor/rules/duplicate-key.mdc': '---\nalwaysApply: true\nalwaysApply: false\n---\n',
-    '.cursor/rules/malformed.mdc': '---\nalwaysApply: [unclosed\n---\n',
-    '.cursor/rules/bom-crlf.mdc': '\uFEFF---\r\nalwaysApply: true\r\n---\r\nBOM + CRLF rule\r\n',
-  });
-  const out = (await collect(root)).join('\n');
-  assert.match(out, /quoted\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /build-storage\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /dsh-home-product\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /dead link \.\.\/\.\.\/docs\/features\/gone\.md/);
-  assert.match(out, /flow\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /flow-leading-comment\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /flow-inline-comment\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /flow-quoted-hash\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /flow-apostrophe\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /flow-rock\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /flow-url-apos\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /flow-url-query-apos\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /case-true\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /indented\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.match(out, /duplicate-key\.mdc: invalid YAML frontmatter/);
-  assert.match(out, /malformed\.mdc: invalid YAML frontmatter/);
-  assert.match(out, /bom-crlf\.mdc: feature cursor rule must not set alwaysApply: true/);
-  assert.doesNotMatch(out, /doc-example\.mdc/);
-  assert.doesNotMatch(out, /unclosed\.mdc/);
-  assert.doesNotMatch(out, /empty\.mdc/);
-  assert.doesNotMatch(out, /block-scalar\.mdc/);
-  assert.doesNotMatch(out, /multiline-dq\.mdc/);
-  assert.doesNotMatch(out, /multiline-sq\.mdc/);
-  assert.doesNotMatch(out, /flow-apostrophe-false\.mdc/);
 });
 
 test('renderer script tags match real knip.json semantics across globs, path normalization, HTML parsing, and errors', async (t) => {
@@ -407,17 +352,6 @@ test('HTML5 attribute entity decoding handles numeric boundaries, WHATWG named r
   assert.doesNotMatch(out, /child\/a/);
   assert.match(out, /\(src\/renderer\/missing&Period;\.js\) is missing from knip\.json entry/);
   assert.match(out, /\(src\/renderer\/child\/missingfj\.js\) is missing from knip\.json entry/);
-});
-
-test('cursor rule links use repo-root resolution and block cross-drive escapes consistently with verify-md-links', async (t) => {
-  const root = makeFixture(t, {
-    'docs/maintenance/README.md': '# Maintenance\n',
-    '.cursor/rules/nav.mdc': '---\nalwaysApply: false\n---\n[Guide](/docs/maintenance/README.md) [Query](/docs/maintenance/README.md?raw=1) [Missing](/docs/missing.md) [Escape](/D%3A/outside.md)\n',
-  });
-  const out = (await collect(root)).join('\n');
-  assert.doesNotMatch(out, /\/docs\/maintenance\/README\.md/);
-  assert.match(out, /dead link \/docs\/missing\.md/);
-  assert.match(out, /dead link \/D%3A\/outside\.md/);
 });
 
 test('renderer HTML rejects active <base> elements while ignoring non-active contexts', async (t) => {

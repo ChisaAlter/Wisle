@@ -234,10 +234,13 @@ async function checkMarketplaceUpdates(options = {}) {
   if (!options.force && updatesCache?.key === cacheKey && Date.now() - updatesCache.at < UPDATES_TTL_MS) {
     return updatesCache.payload;
   }
-  const statuses = await Promise.all((catalog.items || []).map(plugin => (
+  // Only installed rows can have updates. Don't launch thousands of
+  // short-lived checks for the rest of the online catalog.
+  const candidates = installed.length ? catalog.items.filter(plugin => installedNameFor(plugin, installed)) : [];
+  const statuses = await Promise.all(candidates.map(plugin => (
     checkMarketplacePluginUpdate(plugin, installed, { ...options, lockCommits })
   )));
-  const updates = Object.fromEntries(statuses.filter(Boolean).map(status => [status.id, status]));
+  const updates = Object.fromEntries(statuses.filter(status => status !== null).map(status => [status.id, status]));
   const payload = {
     ok: catalog.ok !== false && !statuses.some(status => status?.checkFailed),
     updates,

@@ -382,8 +382,8 @@ function stripDroppedPlugins() {
   return { ok: true, changed, patchChanged };
 }
 
-/** @param {string} raw */
-function installedPluginsFromRaw(raw) {
+/** @param {string} raw @param {string} profileDir */
+function installedPluginsFromRaw(raw, profileDir) {
   const manifest = JSON.parse(raw);
   const dependencies = manifest.dependencies && typeof manifest.dependencies === 'object'
     ? manifest.dependencies
@@ -392,7 +392,7 @@ function installedPluginsFromRaw(raw) {
   return {
     ok: true,
     profile: PROFILE,
-    profileDir: webProfileDir(),
+    profileDir,
     plugins: Object.entries(dependencies).map(([name, spec]) => ({
       name,
       spec: String(spec || ''),
@@ -404,25 +404,26 @@ function installedPluginsFromRaw(raw) {
 }
 
 function listInstalledPlugins() {
-  const file = manifestPath();
+  const profileDir = webProfileDir();
+  const file = path.join(profileDir, 'package.json');
   if (!fs.existsSync(file)) {
-    return { ok: true, profile: PROFILE, profileDir: webProfileDir(), plugins: [], bundles: [] };
+    return { ok: true, profile: PROFILE, profileDir, plugins: [], bundles: [] };
   }
   try {
-    return installedPluginsFromRaw(fs.readFileSync(file, 'utf8'));
+    return installedPluginsFromRaw(fs.readFileSync(file, 'utf8'), profileDir);
   } catch {
-    return { ok: false, profile: PROFILE, profileDir: webProfileDir(), plugins: [], bundles: [] };
+    return { ok: false, profile: PROFILE, profileDir, plugins: [], bundles: [] };
   }
 }
 
 /** Async variant for background scans and update checks without blocking the main loop. */
-async function listInstalledPluginsAsync() {
-  const file = manifestPath();
+async function listInstalledPluginsAsync(profileDir = webProfileDir()) {
+  const file = path.join(profileDir, 'package.json');
   try {
-    return installedPluginsFromRaw(await fs.promises.readFile(file, 'utf8'));
+    return installedPluginsFromRaw(await fs.promises.readFile(file, 'utf8'), profileDir);
   } catch (error) {
     const ok = Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT');
-    return { ok, profile: PROFILE, profileDir: webProfileDir(), plugins: [], bundles: [] };
+    return { ok, profile: PROFILE, profileDir, plugins: [], bundles: [] };
   }
 }
 

@@ -79,6 +79,8 @@ export function BranchMenu({ cwd, currentRef, t, onChanged, onError, disabled = 
   /** Last list failure detail; `null` means the list loaded (or is loading). */
   const [listError, setListError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const restoreFor = useRef<string | undefined>(undefined)
   const [listing, setListing] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [createName, setCreateName] = useState('')
@@ -103,6 +105,17 @@ export function BranchMenu({ cwd, currentRef, t, onChanged, onError, disabled = 
       if (cwdRef.current === cwd) setRefs(current => sameRefs(current, rows) ? current : rows)
     }).catch(() => { /* the open reports list failures */ }).finally(() => { warming.current = false })
   }, [cwd, disabled, gitBranchList])
+
+  // During a checkout the trigger is disabled, so neither the menu nor the
+  // dialog can restore it. Don't interrupt editing started while Git was busy.
+  useEffect(() => {
+    if (busy || createOpen || restoreFor.current === undefined) return
+    const active = document.activeElement
+    if (restoreFor.current === cwd && (active === document.body || active?.closest('[aria-hidden="true"] [role="dialog"]'))) {
+      trigger.current?.focus({ preventScroll: true })
+    }
+    restoreFor.current = undefined
+  }, [busy, createOpen, cwd])
 
   useEffect(() => {
     if (disabled) {
@@ -173,6 +186,7 @@ export function BranchMenu({ cwd, currentRef, t, onChanged, onError, disabled = 
 
   const runAction = (failTitle: string, action: () => Promise<void>): void => {
     if (disabled || busy || cwd === undefined) return
+    restoreFor.current = cwd
     setBusy(true)
     void action().catch((error: unknown) => {
       // A rejected switch/create IPC promise surfaces on the Git toast like
@@ -252,6 +266,7 @@ export function BranchMenu({ cwd, currentRef, t, onChanged, onError, disabled = 
           if (disabled) return
           if (id === CREATE_ID) {
             setOpen(false)
+            trigger.current?.focus({ preventScroll: true })
             setCreateName(trimmedQuery)
             setCreateOpen(true)
             return
@@ -267,6 +282,7 @@ export function BranchMenu({ cwd, currentRef, t, onChanged, onError, disabled = 
             aria-label={t('branch.open')}
             title={label}
             data-git-part="branch"
+            ref={trigger}
             aria-expanded={open}
             disabled={disabled || busy || cwd === undefined}
             aria-busy={busy || listing}
@@ -290,7 +306,7 @@ export function BranchMenu({ cwd, currentRef, t, onChanged, onError, disabled = 
         name={createName}
         taken={localNames.has(createName.trim())}
         t={t}
-        onClose={() => { setCreateOpen(false) }}
+        onClose={() => { restoreFor.current = cwd; setCreateOpen(false) }}
         onName={setCreateName}
         onSubmit={() => { onCreate(createName) }}
       />

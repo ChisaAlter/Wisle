@@ -61,11 +61,11 @@ export function CreateBranchDialog({
           className={css.input}
           value={name}
           placeholder={t('branch.createPlaceholder')}
-          autoFocus
+          data-modal-autofocus
           aria-label={t('branch.createName')}
           onChange={(event) => { onName(event.target.value) }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && canSubmit) onSubmit()
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && canSubmit) onSubmit()
           }}
         />
         <span className={css.note}>{t('branch.createNote')}</span>

@@ -288,6 +288,23 @@ describe('SettingsRoot trigger', () => {
     if (wide) expect(screen.getByRole('button', { name: 'Disconnected, reconnect now' })).toBeTruthy()
   })
 
+  it('returns to the visible sidebar opener if Settings outlives a sidebar collapse', () => {
+    const { renderSlot } = mount({ launcher: true })
+    const launcher = screen.getByRole('button', { name: 'Account' })
+    const opener = document.createElement('button')
+    opener.setAttribute('data-sidebar-opener', '')
+    document.body.append(opener)
+    try {
+      launcher.focus()
+      const launcherCall = renderSlot.mock.calls.find(call => call[0] === 'settings.launcher')!
+      act(() => { (launcherCall[1] as { openSettings: () => void }).openSettings() })
+      launcher.parentElement!.setAttribute('data-dsh-frame-region', 'sidebar')
+      launcher.parentElement!.setAttribute('inert', '')
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+      expect(document.activeElement).toBe(opener)
+    } finally { opener.remove() }
+  })
+
   it('does not let the account launcher reclaim focus from another owner after Settings closes', async () => {
     const { renderSlot, navigation } = mount({ launcher: true })
     const accountButton = screen.getByRole('button', { name: 'Account' })

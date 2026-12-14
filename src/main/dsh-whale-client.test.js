@@ -849,6 +849,7 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
   const rpcCalls = [];
   const FakeEventSource = createFakeEventSourceClass(eventSources);
   const fixtures = defaultBotFixtures();
+  let usageOverride;
   const adoptedCrew = [
     { sessionId: 'sess-ord-1', botId: 'bot-whale', title: '既有普通会话', cwd: 'C:/repo/demo', role: 'crew', status: 'active' },
   ];
@@ -904,6 +905,7 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
       return { botId: 'bot-whale', dailyLimitUsd: 5, dailyLimitTokens: 2000000, offPeakOnly: true, pauseOnExceed: true, alertThresholdPct: 80 };
     }
     if (method === 'bots.budget.usage') {
+      if (usageOverride !== undefined) return usageOverride;
       return { botId: 'bot-whale', costUsd: 1.25, peakCostUsd: 0.9, offPeakCostUsd: 0.35, cacheHitRate: 0.64, isOffPeak: true, nextPeakSwitchMs: Date.now() + 90 * 60_000, exceeded: false };
     }
     if (method === 'bots.connectors.list') {
@@ -1282,6 +1284,19 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
     rpcCalls.filter((c) => c.method === 'bots.budget.usage').length > usageCallsBefore,
     'Refresh usage button must query bots.budget.usage',
   );
+  const budgetGrid = dom.window.document.querySelector('[data-dsh-bots-subpage="budget"] .dsh-bots-budget-grid');
+  for (const [usage, expected] of [
+    [{ costUsd: 0, unknownCostEvents: 1, totalTokens: 316 }, '未计价'],
+    [{ costUsd: 0.03, costKnown: false }, '已计 $0.03'],
+    [{ costUsd: 0, costKnown: true }, '$0.00'],
+    [null, '—'],
+  ]) {
+    usageOverride = usage;
+    await act(async () => { refreshUsageBtn.click(); });
+    await flush();
+    assert.equal(budgetGrid.querySelector('strong').textContent, expected);
+  }
+  usageOverride = undefined;
   assert.equal(dailyLimitInput.value, '8', 'Refreshing usage must not overwrite unsaved numeric draft');
   assert.equal(pauseSwitch.getAttribute('aria-checked'), 'false', 'Refreshing usage must not revert unsaved switch state');
   const saveBudgetBtn = [...dom.window.document.querySelectorAll('button')].find((b) => b.textContent?.includes('保存预算策略'));
@@ -1324,7 +1339,7 @@ domTest('Wave 2-E UI upgrades: 4-tab contract, ketchup digest, TSV audit, 9 chan
     format: 'cjs',
     platform: 'browser',
     jsx: 'automatic',
-    external: ['react', 'react/jsx-runtime', 'react-dom'],
+    external: ['react', 'react/jsx-runtime', 'react-dom', '@deepseek-ai/dsh-client-ui-primitives'],
     write: false,
   });
   const firstMod = { exports: {} };
@@ -1363,6 +1378,8 @@ domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash e
     if (method === 'bots.list') return fixtures;
     if (method === 'bots.chat.open') return { sessionId: 'sess-whale-home' };
     if (method === 'bots.chatTree') return fixtures.chatsByBot[params.botId] ?? { chats: [] };
+    if (method === 'bots.crew.list') return { adoptions: [] };
+    if (method === 'bots.crew.adopt') return { adoption: params };
     if (method === 'bots.takeOver') {
       return { ok: true, botId: params.botId, sessionId: 'sess-handed-1', cwd: params.cwd };
     }
@@ -1575,6 +1592,31 @@ domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash e
   });
   await flush();
 
+  const sessionContrib = host.contextMenuRegistrations.find(c => c.id === 'dsh-whale.session.hand-to-bot');
+  assert.equal(sessionContrib?.target, 'session');
+  host.ctx.sessions.list.getSnapshot = () => ({ byId: {
+    'sess-whale-home': {}, 'sess-whale-side': {}, 'blank': { blank: true },
+    'worker': { origin: 'subagent' }, 'plugin': { presentation: { owner: 'project' } },
+    'ordinary': { cwd: 'C:/repo/demo' },
+  } });
+  for (const sessionId of ['sess-whale-home', 'sess-whale-side', 'blank', 'worker', 'plugin']) {
+    assert.equal(sessionContrib.resolve({ sessionId }).length, 0);
+  }
+  const actions = sessionContrib.resolve({ sessionId: 'ordinary', displayTitle: 'Existing work' });
+  assert.equal(actions.length, 1);
+  await act(async () => { actions[0].run(); });
+  await flush();
+  const linkDialog = dom.window.document.querySelector('[data-dsh-bots-hand-dialog]');
+  assert.match(linkDialog.textContent, /Existing work/);
+  assert.equal(linkDialog.querySelector('#dsh-bots-hand-goal'), null);
+  const share = linkDialog.querySelector('input[type="checkbox"]');
+  assert.equal(share.checked, false);
+  await act(async () => { share.click(); });
+  await act(async () => { linkDialog.querySelector('button[data-variant="primary"]').click(); });
+  await flush();
+  assert.ok(rpcCalls.some(c => c.method === 'bots.crew.adopt' && c.params.sessionId === 'ordinary' && c.params.shareRules === true));
+  assert.ok(!rpcCalls.some(c => c.method === 'bots.takeOver'));
+
   // 1. Trigger HandToBotDialog via workspace context menu run() and submit bots.takeOver.
   await act(async () => { resolvedActions[0].run(); });
   await flush();
@@ -1702,7 +1744,7 @@ domTest('Wave 2 wiring: HandToBotDialog, workspace context menu, prefill/flash e
   for (const dispose of disposers.splice(0).reverse()) {
     dispose?.();
   }
-  assert.equal(host.contextMenuDisposed, 1);
+  assert.equal(host.contextMenuDisposed, host.contextMenuRegistrations.length);
   assert.equal(dom.window.__dshWhaleHandToBot, undefined);
 });
 
@@ -3898,6 +3940,10 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
       targetRef: 'main',
       activeReview: {
         reviewUid: 'rev-1',
+        dispatchId: 'disp-review-1',
+        worktreePath: 'C:/Repo/.worktrees/w1',
+        summary: 'Reviewed files',
+        kind: 'code',
         phase: 'pending',
         candidateOid: '1111111111111111111111111111111111111111',
         candidateDigest: 'git-tree:2222222222222222222222222222222222222222',
@@ -3915,7 +3961,16 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
       repoPath: 'C:/Repo/App',
       worktreePath: 'C:/Repo/.worktrees/w2',
       branchName: 'bot/exp-discard',
+      activeReview: {
+        reviewUid: 'rev-2', phase: 'pending', kind: 'code', dispatchId: 'disp-review-2',
+        branchName: 'bot/exp-discard', worktreePath: 'C:/Repo/.worktrees/w2',
+        targetKey: 'C:/Repo/App::main', candidateOid: 'a'.repeat(40),
+      },
       updatedAt: Date.now(),
+    },
+    {
+      uid: 'item-report', number: 14, title: '调研结论', status: 'review', updatedAt: Date.now(),
+      activeReview: { reviewUid: 'rev-report', phase: 'pending', kind: 'report', summary: 'Three samples' },
     },
     {
       uid: 'item-parked-1',
@@ -3972,6 +4027,7 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
           ok: true,
           result: {
             ok: true,
+            reviewUid: 'rev-1', itemUid: 'item-review-1', dispatchId: 'disp-review-1',
             diff: 'diff --git a/src/a.js b/src/a.js\n+export const safe = true;',
             files: [{ path: 'src/a.js', status: 'M', additions: 1, deletions: 0 }],
             candidateOid: '1111111111111111111111111111111111111111',
@@ -4172,6 +4228,13 @@ domTest('Wave 5 Slice 5C: non-Git writableDirs settings, bots.work.{diff,merge,d
   const diffCall = rpcCalls.find((c) => c.method === 'bots.work.diff' && c.params?.itemUid === 'item-review-1');
   assert.ok(diffCall, 'clicking View Diff must invoke bots.work.diff');
   assert.equal(diffCall.params.dispatchId, 'disp-review-1');
+  assert.equal(diffCall.params.reviewUid, 'rev-1');
+  const report = doc.querySelector('[data-dsh-bots-work-review="item-report"]');
+  assert.match(report.textContent, /Three samples/);
+  assert.ok(report.querySelector('[data-dsh-bots-review-action="accept"]'));
+  assert.ok(report.querySelector('[data-dsh-bots-review-action="return"]'));
+  assert.equal(report.querySelector('[data-dsh-bots-review-action="merge"]'), null);
+  assert.equal(report.querySelector('[data-dsh-bots-review-action="diff"]'), null);
   const diffBox = doc.querySelector('[data-dsh-bots-work-diff="item-review-1"]');
   assert.ok(diffBox, 'diff preview box must render after bots.work.diff');
   assert.match(diffBox.textContent || '', /11111111/);

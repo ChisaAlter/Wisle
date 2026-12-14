@@ -885,10 +885,26 @@ describe('removeLinkProjections', () => {
     expect(lstatSync(join(modules, 'my-bundle')).isDirectory()).toBe(true)
     expect(existsSync(join(modules, 'my-bundle', 'node_modules', 'bridge', 'package.json'))).toBe(true)
     expect(lstatSync(join(modules, '@scope', 'helper')).isDirectory()).toBe(true)
+    expect(existsSync(join(modules, '@scope', 'helper', 'package.json'))).toBe(true)
     expect(lstatSync(join(modules, 'linked-plugin')).isSymbolicLink()).toBe(true)
     expect(readlinkSync(join(modules, 'linked-plugin'))).toBe(outside)
     expect(lstatSync(join(modules, 'dangling')).isSymbolicLink()).toBe(true)
     expect(() => { removeLinkProjections(profile) }).not.toThrow()
+  })
+
+  it('detaches a linked projection root without treating an external dependency tree as owned', () => {
+    const home = tmp()
+    const profile = join(home, 'profiles', 'web')
+    const other = join(home, 'other-install')
+    const dependency = join(other, 'node_modules', 'bridge')
+    packageAt(dependency, 'bridge', '1.0.0')
+    const linked = join(profile, 'node_modules', 'bridge')
+    link(other, join(profile, '.dsh-module-fallback'))
+    link(dependency, linked)
+    removeLinkProjections(profile)
+    expect(lstatSync(join(profile, '.dsh-module-fallback'), { throwIfNoEntry: false })).toBeUndefined()
+    expect(lstatSync(linked).isSymbolicLink()).toBe(true)
+    expect(existsSync(join(dependency, 'package.json'))).toBe(true)
   })
 
   it('removes the directory when the profile has no node_modules and keeps links whose target parent is gone', () => {

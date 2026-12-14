@@ -52,10 +52,7 @@ function presentNativeMessageBox(parentOrOptions, maybeOptions) {
 }
 
 /**
- * Dialog and overlay factories extracted from index.js (#439 P3-4). Preserves
- * confirmation queuing, parent-fallback to native message boxes, and live
- * window resolution; contains zero direct Electron startup wiring.
- *
+ * Resolve the parent when a queued dialog opens. The original window may have closed.
  * @returns {{
  *   shellOverlays: UpdateOverlays,
  *   shellConfirm: () => ShellConfirmDialog,

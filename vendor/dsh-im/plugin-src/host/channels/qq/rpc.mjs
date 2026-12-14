@@ -1,3 +1,4 @@
+import { badRequest, cancelled, rpcFailure } from '../shared/rpc-result.mjs';
 import QRCode from 'qrcode';
 import {
   connectionTestTargetUnavailable,
@@ -121,17 +122,17 @@ export function createQqRpcHandler(controller, { encodeQr = qrDataUrl } = {}) {
     return encoded;
   };
   return async (endpoint, payload, signal) => {
-    if (signal?.aborted) return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
-    if (!QQ_RPC_ENDPOINTS.includes(endpoint)) return { ok: false, error: { code: 'bad-request', message: 'Unknown QQ endpoint.' } };
+    if (signal?.aborted) return cancelled();
+    if (!QQ_RPC_ENDPOINTS.includes(endpoint)) return badRequest('Unknown QQ endpoint.');
     const invalid = payloadFailure(endpoint, payload);
-    if (invalid) return { ok: false, error: { code: 'bad-request', message: invalid } };
+    if (invalid) return badRequest(invalid);
     try {
       let value;
       if (endpoint === QQ_ENDPOINTS.status) value = await publicStatus(await controller.status(), cachedEncode);
       else if (endpoint === QQ_ENDPOINTS.beginProvisioning) value = await withEncodedQr(await controller.startProvisioning(), cachedEncode);
       else if (endpoint === QQ_ENDPOINTS.pollProvisioning) {
         const current = await controller.registrationStatus(payload.attemptId);
-        if (!current) return { ok: false, error: { code: 'bad-request', message: 'The provisioning attempt no longer exists.' } };
+        if (!current) return badRequest('The provisioning attempt no longer exists.');
         value = await withEncodedQr(current, cachedEncode);
       } else if (endpoint === QQ_ENDPOINTS.cancelProvisioning) {
         value = sanitizePublic(await controller.cancelProvisioning(payload.attemptId));
@@ -140,7 +141,7 @@ export function createQqRpcHandler(controller, { encodeQr = qrDataUrl } = {}) {
       } else if (endpoint === QQ_ENDPOINTS.reconnectBot) {
         const snapshot = await controller.reconnectBot(payload.botId);
         if (signal?.aborted) {
-          return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
+          return cancelled();
         }
         let testMessage;
         if (payload.sendTest === true) {
@@ -181,14 +182,13 @@ export function createQqRpcHandler(controller, { encodeQr = qrDataUrl } = {}) {
         value = await publicStatus(await controller.deleteBot(payload.botId), cachedEncode);
       }
       return signal?.aborted
-        ? { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } }
+        ? cancelled()
         : { ok: true, value };
     } catch (error) {
       const workspaceError = publicWorkspaceError(error);
       return signal?.aborted
-        ? { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } }
-        : { ok: false, error: workspaceError
-          ?? { code: 'qq-operation-failed', message: 'QQ 操作失败，请稍后重试。' } };
+        ? cancelled()
+        : rpcFailure(workspaceError ?? { code: 'qq-operation-failed', message: 'QQ 操作失败，请稍后重试。' });
     }
   };
 }

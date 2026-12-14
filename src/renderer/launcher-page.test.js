@@ -167,6 +167,42 @@ test('import scan renders grouped sessions, keeps selections and folds across re
   assert.ok(enabled.every((b) => !b.checked));
 });
 
+test('plugin import distinguishes a retained target, local paths and unconfirmed results', async () => {
+  const scan = { sessions: [], skills: [], mcp: [], settings: [], presets: [], plugins: [
+    { name: 'already', spec: '1.0.0', installedSpec: '2.1.0', alreadyInstalled: true },
+    { name: 'local', spec: 'file:../missing', skipped: true, reason: 'local-spec' },
+    { name: 'other', spec: '4.2.0', targetUnreadable: true },
+  ] };
+  const { context, document: doc, fireDOMContentLoaded } = loadLauncherPage({ api: apiWith({ scanImport: async () => scan }) });
+  fireDOMContentLoaded();
+  await flush();
+  doc.querySelector('[data-tab="import"]').click();
+  await flush();
+  const items = doc.getElementById('import-plugins');
+  assert.match(items.textContent, /桌面：2.1.0 · 来源：1.0.0/);
+  assert.match(items.textContent, /本地依赖/);
+  assert.equal(items.querySelectorAll('input').filter(b => b.disabled).length, 2);
+  const text = context.summarizeImport({ ok: false, credentials: [{ ref: 'LAB', status: 'missing' }],
+    plugins: [{ name: 'another', status: 'failed', error: 'installer-no-result' }] });
+  assert.match(text, /another：安装程序没有确认安装结果/);
+  assert.match(text, /可复制的凭据：LAB/);
+});
+
+test('import result shows the blocking cause once before counts, not a private path or a raw status', () => {
+  const { context } = loadLauncherPage({ api: apiWith() });
+  const error = "EPERM: operation not permitted, rename '/sample/.credentials.yaml.import-tmp-id'";
+  const summary = context.summarizeImport({
+    ok: false, attachments: 'copied', sessions: [{ status: 'copied' }],
+    settings: [{ id: 'llm-pi-ai', status: 'failed', error }],
+    credentials: [{ ref: 'LAB', status: 'failed', error }],
+  });
+  assert.match(summary, /^共 2 项失败/);
+  assert.equal(summary.split('密钥文件被占用').length, 2);
+  assert.ok(summary.indexOf('密钥文件') < summary.indexOf('会话 已拷'));
+  assert.match(summary, /附件 已合并/);
+  assert.doesNotMatch(summary, /EPERM|.credentials|copied/);
+});
+
 test('import categories switch panes through click and the summary line follows', async () => {
   const api = apiWith({ scanImport: async () => ({ sessions: [], skills: [{ id: 's1', name: 'x', source: 'home' }], plugins: [], mcp: [], settings: [], presets: [] }) });
   const { document: doc, fireDOMContentLoaded } = loadLauncherPage({ api });

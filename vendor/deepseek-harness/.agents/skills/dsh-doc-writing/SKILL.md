@@ -5,11 +5,9 @@ description: Create, restructure, review, audit, or migrate DeepSeek Harness Mar
 
 # DeepSeek Harness documentation
 
-Maintenance execution follows only [WhaleIsle policy](../../../../../docs/maintenance/README.md). This skill supplies optional writing mechanics; it adds no gates, approvals, test preparation order or numeric targets.
-
 ## Summary
 
-Use this skill for documentation placement, metadata, bilingual structure and website projection. WhaleIsle maintenance policy selects the scope, development order and verification. Preserve one owner per fact and link it from derivative pages. The `session-persistence-jsonl` README pair is a format example.
+Use this skill for documentation placement, metadata, bilingual structure and website projection. Preserve one owner per fact and link it from derivative pages. The `session-persistence-jsonl` README pair is a format example.
 
 ## Table of Contents
 
@@ -22,7 +20,6 @@ Use this skill for documentation placement, metadata, bilingual structure and we
 - [Website publication](#website-publication)
 - [Detailed references](#detailed-references)
 - [Validation](#validation)
-- [Dev Note](#dev-note)
 
 ## Workflow
 
@@ -35,14 +32,14 @@ Follow this sequence for each requested scope. Keep the common reader path brief
 5. Add or revise YAML metadata — assign the `kind` that maps to the template for this document's job — then write `Summary`, `Table of Contents`, user-facing content, developer-facing content, optional `Further Exploration`, and final `Dev Note` in that order where the document type permits.
 6. Update the bilingual counterpart in the same pass. Keep headings, lists, tables, code, links, frontmatter layout, and physical line count aligned.
 7. Ground changed claims in their current owner. Update the owner before a derivative artifact; distinguish source-derived facts from directly observed results.
-8. After implementation, select necessary checks under WhaleIsle policy; do not automatically run a full documentation, lint or test chain. Review the changed scope for factual accuracy and navigation.
+8. Check the edited facts and navigation paths.
 
 ## Fact-check procedure: test, do not assume
 
 Use source evidence for documented contracts and actual operations for claims of successful behavior. This guidance does not add a separate verification matrix; missing observations must not be presented as successful execution.
 
 1. **Classify the subject before writing install guidance.** Read the facts, never the folder name: `package.json` for a `dsh.bundle.patch` declaration, and the entry file for the plugin shape (`apply` export or a default service export is a plugin; a plain module API is a library). A bundle installs with `dsh plugin --profile <name> add <package>` and is the only package shape for which that command activates a profile layer; a plugin mounts as a `cordis.yml` row; a library is a dependency with no install path of its own. Packages with special status (libraries, bundles) get their own README template — never a plugin README with install guidance that does not apply.
-2. **Observe necessary operations after implementation.** Select changed user paths under the host policy. If keys or networks are missing, report the verification gap; do not claim success or run unrelated examples.
+2. Verify the changed user path. Record any missing service access alongside the affected claim.
 3. **Correct unsupported claims.** Ground fields, defaults and commands in current owners. An unexecuted documented contract is distinct from a verified successful operation; do not delete required behavior to remove a failed check.
 4. **Use the current checkout.** Compare changed claims with their owning code and confirmed pairing record; do not fetch a different upstream branch as a routine prerequisite.
 5. **Confirm the completed pair.** Review both changed languages, then use the selected pairing write operation once for the stable content.
@@ -68,7 +65,7 @@ These rules decide what a section may say. They apply to every authored human-fa
 
 - **Summary says what the subject does.** The opening `Summary` and the user-facing sections describe what a user or agent can DO with the subject — outcomes, benefits, when to choose it, main cost — never its role, type, or internal identity. In a package Summary, “what it is” means only its reader-visible capability, not its Cordis role, registrations, or internal components. Omit source identifiers unless the reader directly uses them in configuration, a command, or a public API. "The seam registers `ctx.x` and appends `x/event` records" is identity narration; "you can save a note per message and it survives restarts" is what it does.
 - **Developer sections explain, never enumerate.** Folded implementation content covers the overall design concept, architecture, and hand-waving dataflow — enough to understand how the package works — and links code for exact detail. No full API catalogs, exhaustive column lists, event-payload enumerations, or JSDoc restatement inside the folds.
-- **Dev Note is the only slop zone.** Partial ideas, scratches, undecided directions, measured artifacts, and working hypotheses live only in the final Dev Note, marked explicitly non-authoritative. Every other section is polished, current-state prose.
+- **Dev Note.** Keep open questions and experiments in the final Dev Note when the template calls for one.
 - **Current state only.** Ordinary documentation describes the current codebase. Dedicated `persistence-change`, `persistence-release`, and `persistence-format` records retain historical type evidence; release comparisons and format checkpoints describe observed history without asserting compatibility. An `upgrade-guide` describes the change from its version directory's release to the next one. Agent Notes and postmortems retain their own historical scope.
 - **Use controlled technical English.** Give each sentence an explicit actor and one main action when ambiguity can change behavior. Reuse one term per concept, prefer direct verbs, split stacked instructions and conditions, and preserve modality and exceptions. Apply the non-certified, ASD-STE100-inspired discipline in [the page-style reference](references/style.md#controlled-technical-english). Do not force a shorter sentence when precision would fall.
 
@@ -113,17 +110,9 @@ Use [dsh-prose-standard](../dsh-prose-standard/SKILL.md) for sentence-level cont
 
 ## Validation
 
-Validate the affected format, not merely Markdown syntax. A strong promise needs a focused valid fixture and an invalid fixture that proves the top-level gate can fail.
+Choose checks for the changes you made. [Review criteria](references/review.md) lists the commands and required inputs.
 
-- README metadata: parse YAML, map `kind` to its template and document standard, reject `name`, `audience`, ungoverned `tags`, and README-local `i18n` metadata, and reject missing or advertisement-style descriptions.
-- Bilingual pages: verify structure, exact line count, terminology, link parity, and the sidecar record.
-- Tutorials: exercise the documented entry path or name an explicit manual verification owner.
-- Generated references: run the deterministic freshness check and report retrieval-size measures.
-- Package READMEs: run the Summary gate, which limits each English Summary to 100 `wc -w`-style words and directs failures back to this skill and the kind template; run model-experience and limitation checks, then package-focused tests when behavior claims changed; re-run every command the README instructs before merging a claim about it.
-- Skills: run the repository's skill-invocation metadata check.
-
-Select only checks relevant to the changed documentation under host maintenance policy; do not chain comprehensive documentation suites.
-
-## Dev Note
-
-None.
+- For a bilingual pair, check the headings, links, line alignment and translation record.
+- For a package README, check its kind, [Summary limit](../../../scripts/verify-package-readme-summaries.ts) and the sections required by its template. Verify changed behavior against the package tests.
+- Exercise new or changed tutorial steps and commands. Identify any step you could not run.
+- Check freshness when regenerating a reference and invocation metadata when editing a skill.

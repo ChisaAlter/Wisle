@@ -156,6 +156,7 @@
       "src/shared/compile-cache-flush.js",
       "src/main/pet-growth.js",
       "src/main/pet-growth-scan-worker.js",
+      "src/main/marketplace-registry-io.js",
       "src/main/pet-dsh-watch-worker.js",
       "src/main/pet-dsh-watch.js",
       "src/main/pet-settings.js",

@@ -239,6 +239,16 @@ test('built lib/index.js keeps heavy SDKs out of static import graph and lazily 
     assert.ok(mock.rpcHandlers.has(rpcChannel), `built host must expose ${rpcChannel}`);
   }
 
+  for (const rpcChannel of ALL_CHANNEL_RPCS) {
+    const handler = mock.rpcHandlers.get(rpcChannel).handler;
+    const cancelled = await handler('connection.status', {}, AbortSignal.abort());
+    assert.equal(cancelled.error.code, 'cancelled', rpcChannel);
+    assert.deepEqual(cancelled.error.details, {}, rpcChannel);
+    const invalid = await handler('unknown.endpoint', {});
+    assert.equal(invalid.ok, false, rpcChannel);
+    assert.equal(typeof invalid.error.message, 'string', rpcChannel);
+    assert.ok(invalid.error.details && !Array.isArray(invalid.error.details), rpcChannel);
+  }
   const telegramStatus = await mock.rpcHandlers.get('/telegram').handler('connection.status', {});
   assert.equal(telegramStatus.ok, true);
   assert.deepEqual(telegramStatus.value.bots, []);

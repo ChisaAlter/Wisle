@@ -1,8 +1,6 @@
 # AGENTS.md — The documentation standard
 
-Maintenance authority: [WhaleIsle sole project policy](../../../docs/maintenance/README.md). This file locates module contracts and mechanics; it cannot add independent maintenance gates, approvals or execution order.
-
-This file describes document placement and writing mechanics under host maintenance policy. Use [dsh-doc](../.agents/skills/dsh-doc-writing/SKILL.md) for placement guidance, and [dsh-prose-standard](../.agents/skills/dsh-prose-standard/SKILL.md) for editorial guidance; the [doc-tiers Agent Note](../.agents/notes/archived/process/2026-07-04-doc-tiers-and-budgets.md) owns rationale.
+Use [dsh-doc](../.agents/skills/dsh-doc-writing/SKILL.md) for placement guidance, and [dsh-prose-standard](../.agents/skills/dsh-prose-standard/SKILL.md) for editorial guidance; the [doc-tiers Agent Note](../.agents/notes/archived/process/2026-07-04-doc-tiers-and-budgets.md) owns rationale.
 
 ## Document structure
 

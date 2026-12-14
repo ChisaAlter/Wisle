@@ -14,12 +14,7 @@ const { TrayHideNotice } = require('./background-notice');
 const { systemNotificationsSupported } = require('./system-notifications');
 
 /**
- * Main/launcher window lifecycle wiring extracted from index.js (#439 P3-4):
- * close handlers (tray hide vs protected quit), the first-hide notification,
- * launcher presentation, and foreground selection. Behavior is unchanged;
- * mutable entry state arrives through `state` and cross-phase collaborators
- * through explicit deps.
- *
+ * Closing a window can hide it to the tray. Quitting still goes through task protection.
  * @param {object} deps
  * @param {import('./app-shell-state').ShellState} deps.state
  * @param {() => void} deps.quitApp — the shared quit funnel

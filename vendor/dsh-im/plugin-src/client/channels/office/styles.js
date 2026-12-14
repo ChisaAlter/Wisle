@@ -31,9 +31,6 @@ const CSS = `
 .dof-actions .ddt-button:disabled { opacity: 0.62; color: var(--dsw-alias-label-secondary); box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3); }
 .dof-actions .ddt-button[data-kind="primary"]:disabled { opacity: 0.4; cursor: not-allowed; color: var(--dsw-alias-label-primary-foreground); box-shadow: none; }
 .dof-actions .ddt-button[data-kind="danger"]:disabled { opacity: 0.65; color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 72%, var(--dsw-alias-label-secondary)); }
-.dof-error, .dof-notice { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--dsw-radius-sm); font-size: 12px; line-height: 18px; }
-.dof-error { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent); }
-.dof-notice { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-interactive-bg-hover); }
 .dof-metrics { min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .dof-metric { min-width: 0; padding: 10px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-interactive-bg-hover); }
 .dof-metric span { display: block; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }

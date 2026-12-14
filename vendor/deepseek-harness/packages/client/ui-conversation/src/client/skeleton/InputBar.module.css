@@ -188,16 +188,23 @@
   min-height: calc(24px + var(--dsh-content-font-delta-secondary, 0px));
 }
 
-.notice {
-  width: 100%;
-  max-width: min(100%, var(--dsh-composer-resized-width, var(--dsh-composer-card-max-width)));
-  margin-bottom: 6px;
+.restoreRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 8px;
   padding: 4px 8px;
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.restoreRow > span {
+  flex: 1 1 140px;
+  overflow-wrap: anywhere;
 }
 
 .card {
@@ -385,6 +392,19 @@
    track margin, an accepted remainder. */
 .scroll::-webkit-scrollbar-track {
   margin-top: 8px;
+}
+
+/* dsh-composer-expand 0.1.x puts its class on the transcript. DSH now
+   renders the seat beside that scrollport, so take the state from this
+   composer's own extension slot. Other tabs and collapsed seats keep their
+   normal size, even when a background transcript still has that class. */
+.card:not([data-composer-collapsed]):has(:global([data-slot='conversation.input.right'] .cpex-btn[aria-pressed='true'])) .scroll:not([data-composer-resized]) {
+  --dsh-composer-text-max-height: var(--dsh-composer-expand-height, 70vh);
+  min-height: min(300px, var(--dsh-composer-text-max-height));
+}
+
+.card:not([data-composer-collapsed]):has(:global([data-slot='conversation.input.right'] .cpex-btn[aria-pressed='true'])) .scroll:not([data-composer-resized]) .input {
+  min-height: min(260px, var(--dsh-composer-text-max-height));
 }
 
 .scroll[data-composer-resized] {
@@ -703,6 +723,28 @@
   transition:
     background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
     transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
+}
+
+.continueLabel {
+  display: none;
+}
+
+/* Compact rows keep the accessible icon and the same footprint. */
+@container (min-width: 620px) {
+  .card:not([data-composer-collapsed]) .primary[data-continue] {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    width: auto;
+    padding: 0 12px 0 9px;
+  }
+
+  .card:not([data-composer-collapsed]) .continueLabel {
+    display: inline;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
 }
 
 /* Solid artwork uses a smaller footprint than the thin send arrow. */

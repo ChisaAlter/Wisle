@@ -150,7 +150,7 @@ function createUpdateCenter(deps) {
   /** @typedef {{method: string, downloadBytes: number, fullBytes: number}} DownloadPlan */
   /** @typedef {{file: string, expected: string, installerArgs: string[]}} VerifiedInstaller */
   /** @typedef {{offset: number, total: number, validator: string | null, route?: string}} ResumeState */
-  /** @typedef {{method: string, expected: string, userPaused?: boolean, resume?: ResumeState, ready?: VerifiedInstaller}} DownloadJob */
+  /** @typedef {{method: string, expected?: string, userPaused?: boolean, resume?: ResumeState, ready?: VerifiedInstaller}} DownloadJob */
   /** @typedef {{received: number, total: number, bytesPerSecond?: number, etaSeconds?: number | null,
    * resumedFrom?: number, retrying?: {attempt: number, maxAttempts: number} | null}} DownloadProgress */
   // Durable: target, plan and the job (resume state or a verified installer).
@@ -204,7 +204,7 @@ function createUpdateCenter(deps) {
       progress: model.progress ? { ...model.progress } : null,
       error: model.error ? { ...model.error } : null,
       explicit: model.explicit,
-      userPaused: Boolean(saved.job?.userPaused),
+      userPaused: model.phase === 'paused' && Boolean(saved.job?.userPaused),
       platform,
     };
   }
@@ -272,7 +272,6 @@ function createUpdateCenter(deps) {
     const route = extra.route || getRoute();
     const network = isNetworkError(error);
     const other = routes.map((row) => row.id).find((id) => id !== route);
-    if (saved.job?.userPaused) saved.job.userPaused = false;
     set({
       phase: 'error',
       progress: operation === 'download' ? model.progress : null,
@@ -319,21 +318,28 @@ function createUpdateCenter(deps) {
     }
   }
 
-  /** @param {ReturnType<typeof toTarget>} target @param {boolean} manual */
-  function publishAvailable(target, manual) {
+  // The user's pause is tied to the artifact, not to the presence of a .part file.
+  /** @param {ReturnType<typeof toTarget>} target */
+  function restoreDownload(target) {
     const { partial } = paths(target);
     const resume = saved.job?.resume;
-    const progress = resume && resume.total > 0 && fileSize(partial, fsx) > 0
-      ? { received: fileSize(partial, fsx), total: resume.total }
-      : null;
+    const received = resume && resume.total > 0 ? fileSize(partial, fsx) : 0;
+    const progress = resume && received > 0 ? { received, total: resume.total } : null;
     if (!progress && saved.job) {
-      saved.job = null;
+      if (saved.job.userPaused) {
+        delete saved.job.resume;
+        delete saved.job.ready;
+      } else {
+        saved.job = null;
+      }
       persist();
     }
-    set({
-      phase: progress ? 'paused' : 'available',
-      progress,
-    });
+    return { phase: progress || saved.job?.userPaused ? 'paused' : 'available', progress };
+  }
+
+  /** @param {ReturnType<typeof toTarget>} target @param {boolean} manual */
+  function publishAvailable(target, manual) {
+    set(restoreDownload(target));
     cleanup();
     // A download the user paused stays paused until they resume it.
     if (getAutoDownload() && !saved.job?.userPaused) startDownload({ explicit: manual });
@@ -422,6 +428,7 @@ function createUpdateCenter(deps) {
 
   async function runFull(target, signal) {
     const expected = await readChecksum(target.assetName, target.checksumUrl, { signal });
+    signal.throwIfAborted();
     const { final, partial } = paths(target);
     fsx.mkdirSync(updatesDir, { recursive: true });
     if (fileSize(final, fsx) > 0) {
@@ -475,13 +482,16 @@ function createUpdateCenter(deps) {
   function startDownload({ full = false, explicit = true, installWhenReady = false } = {}) {
     if (BUSY.has(model.phase) || !saved.target) return snapshot();
     const target = saved.target;
-    if (saved.job) saved.job.userPaused = false;
+    let method = full ? 'full' : saved.plan?.method || 'full';
+    // The checksum request and a delta transfer can both be paused before byte one.
+    if (!saved.job || saved.job.method !== method) saved.job = { method };
+    saved.job.userPaused = false;
+    persist();
     controller = new AbortController();
     abortReason = null;
     const { signal } = controller;
     set({ phase: 'downloading', error: null, explicit });
     running = (async () => {
-      let method = full ? 'full' : saved.plan?.method || 'full';
       try {
         let ready;
         if (method === 'delta') {
@@ -492,6 +502,7 @@ function createUpdateCenter(deps) {
             // Delta is an optimisation; its failure never needs a user decision.
             log(`update-center delta failed (${error.code || ''} ${error.message}); continuing with the full installer`);
             method = 'full';
+            saved.job = { method };
             saved.plan = { method: 'full', downloadBytes: target.assetSize, fullBytes: target.assetSize };
             set({ phase: 'downloading', progress: null });
             ready = await runFull(target, signal);
@@ -499,6 +510,7 @@ function createUpdateCenter(deps) {
         } else {
           ready = await runFull(target, signal);
         }
+        signal.throwIfAborted();
         saved.job = { method, expected: ready.expected, ready };
         persist();
         set({ phase: 'ready', progress: null });
@@ -527,6 +539,10 @@ function createUpdateCenter(deps) {
   async function stopActive(reason) {
     if (!controller) return;
     abortReason = reason;
+    if (reason === 'pause' && saved.job) {
+      saved.job.userPaused = true;
+      persist();
+    }
     controller.abort();
     await running?.catch(() => { /* The cancelled update operation reports its own failure; wait before starting another. */ });
   }
@@ -667,21 +683,14 @@ function createUpdateCenter(deps) {
     if (loaded?.version === 1 && loaded.target?.version
         && compareVersions(loaded.target.version, currentVersion()) > 0) {
       saved = { version: 1, target: loaded.target, plan: loaded.plan || null, job: loaded.job || null };
-      const { partial } = paths(saved.target);
       if (saved.job?.ready && fileSize(saved.job.ready.file, fsx) > 0) {
         if (saved.job.userPaused) {
           saved.job.userPaused = false;
           persist();
         }
         model.phase = 'ready';
-      } else if (saved.job?.resume && saved.job.resume.total > 0 && fileSize(partial, fsx) > 0) {
-        model.phase = 'paused';
-        model.progress = { received: fileSize(partial, fsx), total: saved.job.resume.total };
       } else {
-        const hadJob = saved.job !== null;
-        saved.job = null;
-        if (hadJob) persist();
-        model.phase = 'available';
+        Object.assign(model, restoreDownload(loaded.target));
       }
     } else {
       saved = { version: 1, target: null, plan: null, job: null };
@@ -703,7 +712,7 @@ function createUpdateCenter(deps) {
     resume: () => {
       if (!saved.target) return snapshot();
       if (model.phase === 'error' || model.phase === 'paused') model.phase = 'available';
-      return startDownload({ explicit: true });
+      return startDownload({ explicit: true, full: saved.job?.method === 'full' });
     },
     cancel: async () => {
       if (controller) await stopActive('cancel');

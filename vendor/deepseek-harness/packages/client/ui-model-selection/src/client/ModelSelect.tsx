@@ -74,7 +74,7 @@ interface EffortChoice {
  * @returns the trigger and, while open, the two-level menu.
  */
 export function ModelSelect(
-  { locked, available, directory, load, select, resolveText, t, renderSlot }:
+  { locked, available, directory, load, select, setSessionOnly, resolveText, t, renderSlot }:
   ModelSelectInjected & Pick<PropsRuntime<'conversation.input.model'>, 'locked'> & PropsLocale<'model'>
     & Omit<PropsRenderSlots<'conversation.input.model.label' | 'conversation.input.model.options' | 'conversation.input.model.pane'>, 'SessionProvider'>,
 ) {
@@ -129,7 +129,7 @@ export function ModelSelect(
   const menuPos = open ? livePos : exitPos.current
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([])
   const menuItems = (): HTMLButtonElement[] => Array.from(
-    menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemradio"]') ?? [],
+    menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]') ?? [],
   )
   const id = useId()
   const anchorStyle: CSSProperties & Record<'--dsh-model-anchor', string> = {
@@ -649,6 +649,13 @@ export function ModelSelect(
                   <span className={css.cellLabel}>{t('menu.effort')}</span>
                   <span className={css.cellValue}>{effortLabel}</span>
                   <IconChevronRightOutlineRegular className={css.cellChevron} />
+                </button>
+              )}
+              {setSessionOnly !== undefined && (
+                <button ref={itemRef()} type="button" role="menuitemcheckbox" aria-checked={!state.sessionOnly}
+                  className={css.cell} disabled={viewBusy} onClick={() => { setSessionOnly(!state.sessionOnly) }}>
+                  <span className={css.cellLabel}>{t('menu.alsoDefault')}</span>
+                  <span className={css.cellValue}>{state.sessionOnly ? t('scope.off') : t('scope.on')}</span>
                 </button>
               )}
               {renderSlot('conversation.input.model.options', { ...controls, openPane: (pane) => { drill({ kind: 'detail', pane }) } })}

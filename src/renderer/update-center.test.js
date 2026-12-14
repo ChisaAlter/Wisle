@@ -37,6 +37,14 @@ test('downloading shows bytes, speed, time left and the resume position', () => 
   assert.deepEqual(ids(view.actions), ['cancel', 'pause']);
 });
 
+test('pausing before the first byte shows the target and resume, not an active progress bar', () => {
+  const view = describe({ ...base, phase: 'paused', userPaused: true });
+  assert.equal(view.headline, '已暂停 v0.3.13');
+  assert.match(view.subline, /需下载 329 MB/);
+  assert.equal(view.progress, null);
+  assert.deepEqual(ids(view.actions), ['cancel', 'resume']);
+});
+
 test('paused offers resume; ready offers install now or later', () => {
   const paused = describe({ ...base, phase: 'paused', progress: { received: 100 * MB, total: 329 * MB } });
   assert.equal(paused.progress.state, 'paused');

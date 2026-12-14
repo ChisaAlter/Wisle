@@ -4,13 +4,7 @@ const { app, nativeTheme } = require('electron');
 const { currentVersion } = require('./update');
 
 /**
- * Desktop account integration extracted from index.js (#439 P3-4). Optional
- * and never owns workspace entry: the welcome backend connects lazily on the
- * first Harness target, the account watch only refreshes embedded Platform
- * identity, and pending initializations deduplicate. `platformView` /
- * `platformSessionRefresh` stay on the shared shell state because the
- * whenReady phase constructs them. Behavior unchanged.
- *
+ * The welcome backend connects on first use. The account watcher refreshes only the embedded Platform identity.
  * @param {object} deps
  * @param {import('./app-shell-state').ShellState} deps.state
  * @param {{ sessionCookie: string }} deps.dsh

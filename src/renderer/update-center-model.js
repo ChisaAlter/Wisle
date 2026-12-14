@@ -283,7 +283,9 @@
       case 'paused':
         out.headline = tr('updateCenter.headline.paused', '已暂停 v{version}', { version: target.version }, locale);
         out.subline = versionLine;
-        out.progress = progressLine(tr('updateCenter.progress.paused', '已暂停', undefined, locale));
+        // Pausing the checksum request creates no partial file. An
+        // indeterminate (full-width) bar would imply work was still in progress.
+        if (view.progress?.total) out.progress = progressLine(tr('updateCenter.progress.paused', '已暂停', undefined, locale));
         out.actions = [
           { id: 'cancel', label: tr('updateCenter.action.cancelDownload', '取消下载', undefined, locale), kind: 'link' },
           { id: 'resume', label: tr('updateCenter.action.resume', '继续下载', undefined, locale), kind: 'primary' },

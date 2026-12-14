@@ -126,6 +126,49 @@ async function assertRecovered(h, crashArgs, expectedBytes, label) {
   fs.rmSync(h.root, { recursive: true, force: true });
 }
 
+function configHome() {
+  const h = makeHome();
+  fs.mkdirSync(h.dest, { recursive: true });
+  fs.writeFileSync(path.join(h.source, 'settings.yaml'), 'llm-deepseek:\n  apiKeyEnv: EXAMPLE\n');
+  fs.writeFileSync(path.join(h.source, '.credentials.yaml'), 'version: 1\nrefs:\n  EXAMPLE: sample-new\n');
+  fs.writeFileSync(path.join(h.dest, 'settings.yaml'), 'ui-theme:\r\n  preference: dark\r\n');
+  fs.writeFileSync(path.join(h.dest, '.credentials.yaml'), 'version: 1\nrefs:\n  EXAMPLE: sample-old\n');
+  return h;
+}
+
+for (const point of ['staging', 'partial', 'committed']) {
+  test('fresh-process: configuration ' + point + ' never leaves a split model and key', async () => {
+    const h = configHome();
+    const { verdict } = await runCrashThenRecover(h, ['0', '0', point]);
+    assert.equal(verdict.journalPhase, 'recovered');
+    assert.equal(readDestBytes(h), SRC_BYTES);
+    const model = fs.readFileSync(path.join(h.dest, 'settings.yaml'), 'utf8');
+    const ref = fs.readFileSync(path.join(h.dest, '.credentials.yaml'), 'utf8');
+    assert.equal(model.includes('apiKeyEnv: EXAMPLE'), point === 'committed');
+    if (point !== 'committed') assert.equal(model, 'ui-theme:\r\n  preference: dark\r\n');
+    assert.equal(ref.includes('sample-new'), point === 'committed');
+    assert.equal(ref.includes('sample-old'), point !== 'committed');
+    assert.deepEqual(fs.readdirSync(h.dest).filter(name => name.includes('.import-')), []);
+    const again = await runChild(RECOVER_CHILD, [h.userData, h.dest]);
+    assert.equal(JSON.parse(again.out).outcome.recovered, false);
+    assert.equal(fs.readFileSync(path.join(h.dest, 'settings.yaml'), 'utf8'), model);
+  });
+}
+
+test('fresh-process: a changed file blocks configuration recovery without overwriting the edit', async () => {
+  const h = configHome();
+  const crash = await runChild(CRASH_CHILD, [h.source, h.dest, h.userData, '0', '0', 'partial']);
+  assert.equal(crash.code, 9);
+  const settings = path.join(h.dest, 'settings.yaml');
+  const journal = JSON.stringify(journalOf(h.userData));
+  assert.doesNotMatch(journal, /sample-new|sample-old|apiKeyEnv/);
+  fs.writeFileSync(settings, '# changed after the importer stopped');
+  const recover = await runChild(RECOVER_CHILD, [h.userData, h.dest]);
+  assert.equal(JSON.parse(recover.out).journalPhase, 'blocked');
+  assert.equal(fs.readFileSync(settings, 'utf8'), '# changed after the importer stopped');
+  assert.ok(fs.readdirSync(h.dest).some(name => name.includes('settings.yaml.import-bak-')));
+});
+
 // staged journal write (journal rename #1): staging never began replacing —
 // recovery drops tmp and keeps the ORIGINAL dest bytes.
 test('fresh-process: staged crash keeps original dest bytes and recovers cleanly', async () => {

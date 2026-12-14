@@ -18,6 +18,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { fileURLToPath } = require('node:url');
 
 /**
  * @param {string} file
@@ -302,13 +303,52 @@ async function safeRemove(target, options = {}) {
 }
 
 /**
+ * Remove an owned tree, treating junctions as leaves. In the Windows
+ * Electron runtime a recursive rmSync can descend through directory
+ * junctions, including those nested in a real directory. Neither the
+ * asynchronous implementation nor POSIX rmSync has that behavior.
+ * @param {import('node:fs').PathLike} target
+ * @param {{ io?: typeof import('node:fs'), maxRetries?: number, retryDelay?: number }} [options]
+ */
+function removeTreeSync(target, { io = fs, maxRetries = 0, retryDelay = 100 } = {}) {
+  if (process.platform !== 'win32') {
+    io.rmSync(target, { recursive: true, force: true, maxRetries, retryDelay });
+    return;
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return removeWindowsEntry(target, io);
+    } catch (error) {
+      const code = /** @type {NodeJS.ErrnoException} */ (error).code;
+      if (code === 'ENOENT' && !io.lstatSync(target, { throwIfNoEntry: false })) return;
+      if (attempt >= maxRetries || !['EBUSY', 'EMFILE', 'ENFILE', 'ENOTEMPTY', 'EPERM'].includes(code || '')) throw error;
+      renameRetryWaitSync((attempt + 1) * retryDelay);
+    }
+  }
+}
+
+/** @param {import('node:fs').PathLike} target @param {typeof import('node:fs')} io */
+function removeWindowsEntry(target, io) {
+  const info = io.lstatSync(target, { throwIfNoEntry: false });
+  if (!info) return;
+  if (!info.isDirectory()) {
+    // unlink also handles Windows read-only files (e.g. Git objects).
+    io.unlinkSync(target);
+    return;
+  }
+  const dir = target instanceof URL ? fileURLToPath(target) : target.toString();
+  for (const entry of io.readdirSync(dir)) removeWindowsEntry(path.join(dir, entry), io);
+  io.rmdirSync(dir);
+}
+
+/**
  * @param {import('node:fs').PathLike} target
  * @param {{ log?: (target: import('node:fs').PathLike, error: unknown) => void }} [options]
  * @returns {{ ok: boolean, error: unknown }}
  */
 function safeRemoveSync(target, options = {}) {
   try {
-    fs.rmSync(target, { recursive: true, force: true });
+    removeTreeSync(target);
     return { ok: true, error: null };
   } catch (error) {
     if (typeof options.log === 'function') options.log(target, error);
@@ -411,6 +451,7 @@ module.exports = {
   renameWithRetrySync,
   safeRemove,
   safeRemoveSync,
+  removeTreeSync,
   withOwnedTempDir,
   createUniqueDir,
 };

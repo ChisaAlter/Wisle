@@ -75,11 +75,14 @@ export interface AssistantWhaleUi {
   readonly pinToPanel?: WhaleUiInjected['pinWhaleUiToPanel']
 }
 
-/** Keep interaction context in the ordinary, replayable user-message path. */
+/** Keep populated fields in the replayable prompt; plain buttons send only their label. */
 export function whaleUiActionText(action: WhaleUiAssistantAction): string {
   const parts = [action.message]
-  if (action.formState !== undefined) parts.push(`Whale UI form state:\n${JSON.stringify(action.formState)}`)
-  if (action.context !== undefined) parts.push(`Whale UI context:\n${JSON.stringify(action.context)}`)
+  for (const [label, value] of [['form state', action.formState], ['context', action.context]] as const) {
+    if (value === undefined || value === null || value === '') continue
+    const serialized = JSON.stringify(value)
+    if (serialized !== undefined && serialized !== '{}') parts.push(`Whale UI ${label}:\n${serialized}`)
+  }
   return parts.join('\n\n')
 }
 

@@ -86,6 +86,39 @@ function assertNoTemps(tree) {
   assert.deepEqual(fs.readdirSync(tree.destHome).filter((name) => name.includes('.import-tmp')), []);
 }
 
+for (const failName of ['settings.yaml', '.credentials.yaml']) {
+  test('configuration group preserves all prior files on publication failure: ' + failName, async t => {
+    const tree = fixture(t, configs[2]);
+    const settings = path.join(tree.destHome, 'settings.yaml');
+    const old = 'ui-titlebar:\r\n  action: copy\r\n';
+    fs.writeFileSync(settings, old);
+    fs.writeFileSync(path.join(tree.sourceHome, 'AGENTS.md'), 'importing');
+    fs.writeFileSync(path.join(tree.sourceHome, 'mcp-servers.yaml'), configs[0].source);
+    fs.mkdirSync(path.join(tree.sourceHome, 'sessions', 'proj', 'done'), { recursive: true });
+    fs.writeFileSync(path.join(tree.sourceHome, 'sessions', 'proj', 'done', 'session.jsonl'), '{"id":"done"}\n');
+    const { renameSync } = fs;
+    t.mock.method(fs, 'renameSync', function (from, to, ...args) {
+      if (to === path.join(tree.destHome, failName) && from.includes('.import-tmp-')) throw ioError('EIO');
+      return renameSync.call(this, from, to, ...args);
+    });
+    const value = await outcome({ ...tree.options, selectedRels: ['proj/done'],
+      selectedMcpIds: ['new-server'], selectedSettingIds: ['agents-md', 'llm-deepseek'] });
+    t.mock.restoreAll();
+    assertOld(tree, configs[2]);
+    assert.equal(fs.readFileSync(settings, 'utf8'), old);
+    assert.equal(fs.existsSync(path.join(tree.destHome, 'AGENTS.md')), false);
+    assert.equal(fs.existsSync(path.join(tree.destHome, 'mcp-servers.yaml')), false);
+    assert.ok(fs.existsSync(path.join(tree.destHome, 'sessions', 'proj', 'done', 'session.jsonl')));
+    assertFailed(value, /EIO/);
+    assert.equal(value.result.ok, false);
+    assert.equal(value.result.sessions[0].status, 'copied');
+    for (const row of [...value.result.mcp, ...value.result.settings, ...value.result.credentials]) assert.equal(row.status, 'failed');
+    const journal = fs.readFileSync(path.join(tree.userDataDir, 'import-journal.json'), 'utf8');
+    assert.doesNotMatch(journal, /synthetic-new-key|synthetic-old-key|synthetic-session/);
+    assert.deepEqual(fs.readdirSync(tree.destHome).filter(n => n.includes('.import-')), []);
+  });
+}
+
 for (const config of configs) {
   for (const side of ['source', 'dest']) {
     test(`${config.name}: ${side} read failure after scan still aborts the real merge`, async (t) => {

@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { electronBinary, requirePrerequisite } = require('../../scripts/lib/test-prerequisites.cjs');
 const { pathToFileURL } = require('node:url');
 const {
   atomicWriteFile,
@@ -14,6 +16,7 @@ const {
   renameWithRetrySync,
   safeRemove,
   safeRemoveSync,
+  removeTreeSync,
   withOwnedTempDir,
   createUniqueDir,
 } = require('./fs-safe');
@@ -239,7 +242,7 @@ test('safeRemoveSync does not throw and reports failure', (t) => {
   const dir = workspace(t);
   const target = path.join(dir, 'busy');
   fs.writeFileSync(target, 'x');
-  const mocked = t.mock.method(fs, 'rmSync', () => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); });
+  const mocked = t.mock.method(fs, process.platform === 'win32' ? 'unlinkSync' : 'rmSync', () => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); });
   const result = safeRemoveSync(target);
   mocked.mock.restore();
   assert.equal(result.ok, false);
@@ -300,7 +303,7 @@ test('withOwnedTempDir refuses to delete a path replaced by an outside link', as
   });
   assert.equal(fs.readFileSync(path.join(outside, 'sentinel'), 'utf8'), 'keep');
   // The guard leaves the planted link untouched; the test reclaims it here (#478).
-  fs.rmSync(leasedDir, { force: true });
+  fs.unlinkSync(leasedDir);
 });
 
 test('atomicWriteFileIfChangedSync and atomicWriteFileIfChanged skip identical writes and update on diff', async (t) => {
@@ -321,6 +324,49 @@ test('atomicWriteFileIfChangedSync and atomicWriteFileIfChanged skip identical w
   assert.equal(await atomicWriteFileIfChanged(asyncFile, 'two\n', { encoding: 'utf8' }), true);
   assert.equal(fs.readFileSync(asyncFile, 'utf8'), 'two\n');
   assert.deepEqual(strayTemps(dir), []);
+});
+
+test('Windows staged removal retries a locked directory without following nested junctions', { skip: process.platform !== 'win32' }, (t) => {
+  const dir = workspace(t);
+  const tree = path.join(dir, 'tree');
+  fs.mkdirSync(tree);
+  const other = path.join(dir, 'other');
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, 'marker'), 'keep');
+  fs.symlinkSync(other, path.join(tree, 'peer'), 'junction');
+  let attempts = 0;
+  const io = { ...fs, rmdirSync(target) {
+    if (++attempts === 1) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+    fs.rmdirSync(target);
+  } };
+  removeTreeSync(pathToFileURL(tree), { io, maxRetries: 1, retryDelay: 1 });
+  assert.equal(attempts, 2);
+  assert.equal(fs.existsSync(tree), false);
+  assert.equal(fs.readFileSync(path.join(other, 'marker'), 'utf8'), 'keep');
+});
+
+test('Windows Electron removes junctions without traversing their targets', { skip: process.platform !== 'win32' }, async (t) => {
+  const electron = electronBinary();
+  if (!requirePrerequisite(t, electron)) return;
+  // The same Node version in node.exe and Electron handles recursive rmSync
+  // differently. Exercise the production binary, not just a Node surrogate.
+  await withOwnedTempDir('electron-junction-', (root) => {
+    const tree = path.join(root, 'runtime');
+    const outside = path.join(root, 'other-install');
+    const marker = path.join(outside, 'index.js');
+    fs.mkdirSync(tree);
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(tree, 'object'), 'read only');
+    fs.chmodSync(path.join(tree, 'object'), 0o444);
+    fs.writeFileSync(marker, 'keep');
+    fs.symlinkSync(outside, path.join(tree, 'peer'), 'junction');
+    const child = spawnSync(electron.binary, ['-e',
+      'require(process.argv[1]).removeTreeSync(process.argv[2])', require.resolve('./fs-safe'), tree,
+    ], { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, windowsHide: true, encoding: 'utf8', timeout: 15000 });
+    assert.equal(child.status, 0, child.error?.message || child.stderr);
+    assert.equal(fs.existsSync(tree), false);
+    assert.equal(fs.readFileSync(marker, 'utf8'), 'keep');
+  });
 });
 
 test('safeRemove and safeRemoveSync unlink junctions/symlinks without deleting external targets', async (t) => {

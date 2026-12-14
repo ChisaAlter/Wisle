@@ -13,6 +13,7 @@ const { DshManager } = require('./dsh');
 const { DshdRemote, resolveDesktopChisaCodeHome } = require('./dshd-remote');
 const {
   onHarnessOriginChange,
+  onMainWindowChange,
   getHarnessOrigin,
   getHarnessWebContents,
   getMainWindow,
@@ -255,6 +256,30 @@ if (gotLock) {
 
   app.whenReady().then(async () => {
     const { runAppReady } = require('./app-ready');
+    let smoke;
+    if (qaEnv('DSH_SMOKE')) {
+      // QA / smoke orchestration lives in ./smoke and is only required inside
+      // this gate: a production start never loads the QA drivers.
+      const { createSmokeRunner } = require('./smoke');
+      const { invokeTrayAction } = require('./tray');
+      smoke = createSmokeRunner({
+        onMainWindowChange,
+        qaEnv,
+        qaRemoteMode,
+        dsh,
+        harness,
+        loadConfig,
+        saveConfig,
+        getHarnessWebContents,
+        showMain,
+        invokeTrayAction,
+        probeRemoteSnapshot,
+        setRemoteFromQa,
+        getDesktopResources: () => state.desktopResources,
+        getQuitIntercepted: () => state.qaQuitIntercepted,
+        resetQuitIntercepted: () => { state.qaQuitIntercepted = false; },
+      });
+    }
     await runAppReady({
       state,
       dsh,
@@ -288,27 +313,7 @@ if (gotLock) {
       getWelcomeLocaleId: account.getWelcomeLocaleId,
       readLocalePreference: account.readLocalePreference,
     });
-    if (qaEnv('DSH_SMOKE')) {
-      // QA / smoke orchestration lives in ./smoke and is only required inside
-      // this gate: a production start never loads the QA drivers.
-      const { createSmokeRunner } = require('./smoke');
-      const { invokeTrayAction } = require('./tray');
-      const smoke = createSmokeRunner({
-        qaEnv,
-        qaRemoteMode,
-        dsh,
-        harness,
-        loadConfig,
-        saveConfig,
-        getHarnessWebContents,
-        showMain,
-        invokeTrayAction,
-        probeRemoteSnapshot,
-        setRemoteFromQa,
-        getDesktopResources: () => state.desktopResources,
-        getQuitIntercepted: () => state.qaQuitIntercepted,
-        resetQuitIntercepted: () => { state.qaQuitIntercepted = false; },
-      });
+    if (smoke) {
       if (!getMainWindow()) {
         await lifecycle.startDesktopFromLauncher();
       }

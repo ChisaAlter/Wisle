@@ -6,12 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and restores focus', () => {
-  const html = fs.readFileSync(path.join(__dirname, 'boot.html'), 'utf8');
-  assert.match(html, /class="logdrawer-panel"[^>]*role="dialog"[^>]*aria-modal="true"/);
-  assert.match(html, /<ol class="logdrawer-lines" id="log" tabindex="0"/);
-  assert.match(html, /src="\.\.\/shared\/focus\.js"/);
-
+function bootHarness() {
   class El {
     constructor(tag = 'div', id = '') {
       this.tagName = tag.toUpperCase();
@@ -114,6 +109,60 @@ test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and r
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../shared/focus.js'), 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, 'boot.js'), 'utf8'), sandbox);
 
+  return { doc, docListeners, sandbox, win, byId, drawer, mainStage, windowControls, feedbackStack, preInert };
+}
+
+test('boot ambient effects share a clock, leave the drawer native and stop when hidden or disabled', () => {
+  const { doc, docListeners, sandbox, win } = bootHarness();
+  let now = 0;
+  let serial = 0;
+  const timers = new Map();
+  const fire = (type, animationName) => {
+    for (const run of docListeners.get(type) || []) run({ animationName });
+  };
+  class Effect {
+    constructor(name) { this.animationName = name; this.playState = 'running'; this.currentTime = 17; }
+    pause() { this.playState = 'paused'; }
+  }
+  const stars = new Effect('twinkle'), dots = new Effect('dot-blink'), drawer = new Effect('drawer-rise');
+  doc.getAnimations = () => [stars, dots, drawer];
+  sandbox.CSSAnimation = Effect;
+  sandbox.performance = { now: () => now };
+  win.setInterval = (tick, interval) => {
+    timers.set(++serial, { tick, interval });
+    return serial;
+  };
+  win.clearInterval = id => timers.delete(id);
+  fire('DOMContentLoaded');
+  fire('animationstart', 'dot-blink');
+  assert.equal(timers.size, 1);
+  const [{ tick, interval }] = timers.values();
+  assert.ok(interval >= 1000 / 24);
+  assert.equal(stars.playState, 'paused');
+  assert.equal(drawer.playState, 'running');
+  now += 120;
+  tick();
+  assert.equal(stars.currentTime, 137);
+  assert.equal(dots.currentTime, 137);
+  assert.equal(drawer.currentTime, 17);
+  doc.hidden = true;
+  fire('visibilitychange');
+  assert.equal(timers.size, 0);
+  doc.hidden = false;
+  fire('visibilitychange');
+  assert.equal(timers.size, 1);
+  doc.getAnimations = () => [];
+  fire('animationcancel', 'twinkle');
+  assert.equal(timers.size, 0);
+});
+
+test('boot logdrawer sets aria-modal, manages inert background, traps Tab, and restores focus', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'boot.html'), 'utf8');
+  assert.match(html, /class="logdrawer-panel"[^>]*role="dialog"[^>]*aria-modal="true"/);
+  assert.match(html, /<ol class="logdrawer-lines" id="log" tabindex="0"/);
+  assert.match(html, /src="\.\.\/shared\/focus\.js"/);
+
+  const { doc, docListeners, byId, drawer, mainStage, windowControls, feedbackStack, preInert } = bootHarness();
   const ticker = byId.get('ticker-inner');
   const logClose = byId.get('log-close');
   const log = byId.get('log');

@@ -102,6 +102,7 @@ function sidebarRightStub() {
     isExpanded: vi.fn(() => false),
     toggleExpanded: vi.fn(),
     openResource: vi.fn(),
+    openContent: vi.fn(),
     openResourceIn: vi.fn(() => true),
     openTab: vi.fn(),
     openTabIn: vi.fn(() => true),
@@ -128,6 +129,27 @@ function desktop(previewWorkspaceFile = vi.fn(async () => ({ ok: true, url: 'htt
 }
 
 describe('single right panel routing', () => {
+  it('routes a Whale UI card to the mounted sidebar only, reusing its key', async () => {
+    const sidebarRight = sidebarRightStub()
+    const b = await bench({ mainView: 'sess-mounted', sidebarRight })
+    const card = { instanceId: 'sess-mounted:tool:1', title: 'Chart', code: 'root = Col([])' }
+    const pin = (sessionId: string, code: string): void => {
+      window.dispatchEvent(new CustomEvent('dshd-open-surface', { detail: { kind: 'whale-ui', sessionId, ...card, code } }))
+    }
+    pin('another', card.code)
+    pin('sess-mounted', '')
+    expect(sidebarRight.openContent).not.toHaveBeenCalled()
+    pin('sess-mounted', card.code)
+    pin('sess-mounted', 'root = Col([Text("2")])')
+    expect(sidebarRight.openContent.mock.calls).toEqual([
+      ['whale-ui', { card }, { key: card.instanceId }],
+      ['whale-ui', { card: { ...card, code: 'root = Col([Text("2")])' } }, { key: card.instanceId }],
+    ])
+    await b.fiber.dispose()
+    pin('sess-mounted', card.code)
+    expect(sidebarRight.openContent).toHaveBeenCalledTimes(2)
+  })
+
   it.each(['/bound/report.docx', '/worktree/src/a.ts', '/projects/p/docs/result.md'])('previews the actual Project deliverable %s without rebasing or authorizing desktop edits', async path => {
     desktop()
     const sidebarRight = sidebarRightStub()

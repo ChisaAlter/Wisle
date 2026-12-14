@@ -1188,6 +1188,26 @@ test('recoverPendingDeltas falls back to journal.json.prev when journal.json is 
   }
 });
 
+test('delta recovery ignores a linked stage and detaches nested links without touching installed packages', async () => {
+  const { recoverPendingDeltas } = require('./apply');
+  const { withOwnedTempDir } = require('../../shared/fs-safe');
+  await withOwnedTempDir('delta-owned-', (root) => {
+    const target = path.join(root, 'app');
+    const other = path.join(root, 'other');
+    const linked = path.join(target, '.dshd-delta-alias');
+    const stage = path.join(target, '.dshd-delta-committed');
+    const type = process.platform === 'win32' ? 'junction' : 'dir';
+    writeTree(other, { 'plugin.js': 'keep' });
+    writeTree(stage, { 'journal.json': JSON.stringify({ phase: 'committed', ops: [] }) });
+    fs.symlinkSync(other, linked, type);
+    fs.symlinkSync(other, path.join(stage, 'plugin'), type);
+    assert.equal(recoverPendingDeltas(target).recovered, 1);
+    assert.equal(fs.existsSync(stage), false);
+    assert.equal(fs.lstatSync(linked).isSymbolicLink(), true);
+    assert.equal(fs.readFileSync(path.join(other, 'plugin.js'), 'utf8'), 'keep');
+  });
+});
+
 test('recoverPendingDeltas removes staging dir on zero-byte journal.json without .prev when old is missing or empty', async () => {
   const { recoverPendingDeltas } = require('./apply');
   const { startExternalDesktop } = require('../runtime-install');

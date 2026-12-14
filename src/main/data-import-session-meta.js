@@ -3,21 +3,41 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+const { readSettingsAsync, settingsCandidates } = require('./import-settings');
 const ZSTD_MAGIC = 0xFD2FB528;
-const SESSION_PLAIN = /^session(?:\.v3)?\.jsonl$/i;
-const SESSION_ZSTD = /^session(?:\.v3)?\.jsonl\.zstd$/i;
-const SESSION_LOG = /^session(?:\.v3)?\.jsonl(?:\.zstd)?$/i;
+// Mirror DSH session-format/filename.ts. Generation zero is unversioned;
+// this checkout ships migrations 0→1→2→3→4. Keep all files when copying,
+// but inspect the newest generation only, not a prior plaintext backup.
+const SESSION_LOG = /^session(?:\.v([1-9]\d*))?\.jsonl(?:\.zstd)?$/i;
+const SUPPORTED_GENERATION = 4;
+
+/** @param {string[]} names */
+function currentSessionLog(names) {
+  let generation = -1;
+  let plain = '';
+  let zstd = '';
+  for (const name of names) {
+    const match = SESSION_LOG.exec(name);
+    if (!match) continue;
+    const version = Number(match[1] ?? 0);
+    if (version < generation) continue;
+    if (version > generation) {
+      generation = version;
+      plain = '';
+      zstd = '';
+    }
+    if (name.toLowerCase().endsWith('.zstd')) zstd = name;
+    else plain = name;
+  }
+  return { plain, zstd, mixedEncoding: Boolean(plain && zstd), unsupported: generation > SUPPORTED_GENERATION };
+}
+
 const UNSUPPORTED_DB = /\.db$/i;
 const SKILL_DOC = 'SKILL.md';
 const MCP_FILE = 'mcp-servers.yaml';
-const SETTINGS_FILE = 'settings.yaml';
 const AGENT_PRESETS_DIR = '.agent-presets';
 const PRESET_COMPOSITION_FILE = 'agent.cordis.yml';
 const PRESET_ID = /^[a-z0-9][a-z0-9-]*$/;
-const AGENTS_DOC = 'AGENTS.md';
-const AGENTS_DOC_SETTING_ID = 'agents-md';
-const SETTINGS_SECTION_WHITELIST = ['llm-deepseek', 'llm-pi-ai', 'agent-default-model', 'vision-fallback', 'ui-theme'];
-const LOCAL_SPEC = /^(file:|link:|workspace:)/i;
 const CHUNK_SIZE = 256 * 1024;
 const YIELD_BUDGET_MS = 4;
 const SESSION_NEEDLE = Buffer.from('"session');
@@ -45,6 +65,8 @@ async function maybeYield(sliceStart) {
   return Date.now();
 }
 
+/** @typedef {{ id:string, cwd:string, title:string, createdAt:string, compressedLog?:boolean, titleSeq?:number, isSeeded?:boolean }} SessionMeta */
+/** @returns {SessionMeta} */
 function emptySessionMeta() {
   return { id: '', cwd: '', title: '', createdAt: '', compressedLog: false };
 }
@@ -56,9 +78,18 @@ function idFromSessionRel(rel) {
   return slash === -1 ? text : text.slice(slash + 1);
 }
 
+/** @param {SessionMeta} meta @param {Record<string, unknown>} row */
+function readSessionHeader(meta, row) {
+  if (typeof row.id === 'string' && row.id) meta.id = row.id;
+  if (typeof row.isSeeded === 'boolean') meta.isSeeded = row.isSeeded;
+  if (typeof row.cwd === 'string' && row.cwd) meta.cwd = row.cwd;
+  if (typeof row.createdAt === 'number' && Number.isFinite(row.createdAt)) meta.createdAt = String(row.createdAt);
+  else if (typeof row.createdAt === 'string' && row.createdAt) meta.createdAt = row.createdAt;
+}
+
 /**
  * Fold one JSONL line into display meta. Last `session/title` wins.
- * @param {{ id: string, cwd: string, title: string, createdAt: string, compressedLog?: boolean }} meta
+ * @param {SessionMeta} meta
  * @param {string} line
  */
 function applySessionJsonlLine(meta, line) {
@@ -66,24 +97,17 @@ function applySessionJsonlLine(meta, line) {
   try { row = JSON.parse(line); } catch { return; }
   if (!row || typeof row !== 'object') return;
   if (row.type === 'session') {
-    if (typeof row.id === 'string' && row.id) meta.id = row.id;
-    if (typeof row.cwd === 'string' && row.cwd) meta.cwd = row.cwd;
-    if (typeof row.createdAt === 'number' && Number.isFinite(row.createdAt)) meta.createdAt = String(row.createdAt);
-    else if (typeof row.createdAt === 'string' && row.createdAt) meta.createdAt = row.createdAt;
+    readSessionHeader(meta, row);
     return;
   }
   if (row.type === 'session/title') {
     const title = row.data && typeof row.data.title === 'string'
       ? row.data.title
       : (typeof row.title === 'string' ? row.title : '');
-    if (title.trim()) meta.title = title.trim();
-  }
-}
-
-/** @param {any} meta @param {string} text */
-function foldSessionJsonlText(meta, text) {
-  for (const line of String(text || '').split(/\n/)) {
-    if (line) applySessionJsonlLine(meta, line);
+    if (title.trim()) {
+      meta.title = title.trim();
+      meta.titleSeq = Number.isSafeInteger(row.seq) && row.seq >= 0 ? row.seq : undefined;
+    }
   }
 }
 
@@ -156,66 +180,6 @@ function scanZstdFrames(buffer) {
     frames.push({ start, end: offset });
   }
   return frames;
-}
-
-/** @param {string} file */
-function readPlainSessionMeta(file) {
-  const meta = emptySessionMeta();
-  try {
-    foldSessionJsonlText(meta, fs.readFileSync(file, 'utf8'));
-  } catch {
-    // corrupt or unreadable log — keep empty meta
-  }
-  return meta;
-}
-
-/** @param {string} file */
-function readZstdSessionMeta(file) {
-  const meta = emptySessionMeta();
-  meta.compressedLog = true;
-  if (typeof zlib.zstdDecompressSync !== 'function') return meta;
-  let buffer;
-  try { buffer = fs.readFileSync(file); } catch { return meta; }
-  return foldZstdSessionMeta(meta, buffer);
-}
-
-/** @param {any} meta @param {Buffer} buffer */
-function foldZstdSessionMeta(meta, buffer) {
-  let frames;
-  try { frames = scanZstdFrames(buffer); } catch { return meta; }
-  if (!frames.length) return meta;
-  meta.compressedLog = false;
-  for (const frame of frames) {
-    try {
-      foldSessionJsonlText(meta, zlib.zstdDecompressSync(buffer.subarray(frame.start, frame.end)).toString('utf8'));
-    } catch {
-      // skip one bad frame; keep prior meta
-    }
-  }
-  return meta;
-}
-
-/**
- * Read display fields from a session dir without changing the import key (`rel`).
- * Prefers plaintext `session.jsonl`; otherwise uses Node built-in zstd (no extra dep).
- * @param {{ abs: string, rel: string, logs: string[], unsupported: boolean }} row
- */
-function readSessionDisplayMeta(row) {
-  if (!row || row.unsupported) return { ...emptySessionMeta(), id: idFromSessionRel(row && row.rel) };
-  const logs = Array.isArray(row.logs) ? row.logs : [];
-  const plain = logs.find((name) => SESSION_PLAIN.test(name));
-  if (plain) {
-    const meta = readPlainSessionMeta(path.join(row.abs, plain));
-    if (!meta.id) meta.id = idFromSessionRel(row.rel);
-    return meta;
-  }
-  const zstd = logs.find((name) => SESSION_ZSTD.test(name));
-  if (zstd) {
-    const meta = readZstdSessionMeta(path.join(row.abs, zstd));
-    if (!meta.id) meta.id = idFromSessionRel(row.rel);
-    return meta;
-  }
-  return { ...emptySessionMeta(), id: idFromSessionRel(row.rel) };
 }
 
 /** @param {any} meta @param {Buffer} lineBuf */
@@ -348,22 +312,21 @@ async function readZstdSessionMetaAsync(file, meta) {
  * @param {Buffer} [chunk]
  */
 async function readSessionDisplayMetaAsync(row, chunk) {
-  if (!row || row.unsupported) return readSessionDisplayMeta(row);
+  if (!row || row.unsupported) return { ...emptySessionMeta(), id: idFromSessionRel(row?.rel) };
   const logs = Array.isArray(row.logs) ? row.logs : [];
-  const plain = logs.find((name) => SESSION_PLAIN.test(name));
-  const zstd = plain ? undefined : logs.find((name) => SESSION_ZSTD.test(name));
+  const { plain, zstd } = currentSessionLog(logs);
   const meta = emptySessionMeta();
   if (plain) {
     try {
       await readPlainSessionMetaAsync(path.join(row.abs, plain), meta, chunk);
     } catch {
-      // Keep the same fail-soft metadata as the synchronous import API.
+      // Keep the fields already found and fall back to the directory ID.
     }
   } else if (zstd) {
     try {
       await readZstdSessionMetaAsync(path.join(row.abs, zstd), meta);
     } catch {
-      // Keep the same fail-soft metadata as the synchronous import API.
+      // Keep the fields already found and fall back to the directory ID.
     }
   }
   if (!meta.id) meta.id = idFromSessionRel(row.rel);
@@ -420,13 +383,14 @@ async function walkSessionDirsConcurrentAsync(sessionsRoot) {
     const logs = entries.filter((entry) => entry.isFile() && SESSION_LOG.test(entry.name));
     const dbs = entries.filter((entry) => entry.isFile() && UNSUPPORTED_DB.test(entry.name));
     if (logs.length) {
-      const encodings = new Set(logs.map((entry) => (entry.name.endsWith('.zstd') ? 'zstd' : 'plain')));
+      const names = logs.map(entry => entry.name);
+      const { mixedEncoding, unsupported } = currentSessionLog(names);
       found.push({
         abs: dir,
         rel: path.relative(sessionsRoot, dir).split(path.sep).join('/'),
-        logs: logs.map((entry) => entry.name),
-        mixedEncoding: encodings.size > 1,
-        unsupported: false,
+        logs: names,
+        mixedEncoding,
+        unsupported,
       });
       return sliceStart;
     }
@@ -619,48 +583,18 @@ async function collectSkillsAsync({ source, extraSkillDirs, agentsSkillsRoot, de
 async function pluginCandidatesAsync(sourceHome, deps) {
   const [manifest, installedResult] = await Promise.all([
     readJsonAsync(path.join(sourceHome, 'profiles', 'web', 'package.json')),
-    deps.listInstalledPluginsAsync(),
+    deps.listInstalledPluginsAsync(path.join(deps.target, 'profiles', 'web')),
   ]);
-  const dependencies = manifest?.dependencies && typeof manifest.dependencies === 'object' ? manifest.dependencies : {};
-  const installed = new Set((installedResult?.plugins || []).map((/** @type {any} */ row) => row.name));
-  return Object.entries(dependencies).map(([name, spec]) => {
-    const value = String(spec || '').trim();
-    const reason = deps.OFFICIAL_TEMPLATE_BUNDLES.has(name)
-      ? 'template'
-      : deps.DROPPED.includes(name)
-        ? 'dropped'
-        : LOCAL_SPEC.test(value)
-          ? 'local-spec'
-          : deps.pluginReinstallSpec(name, value) === null
-            ? 'unsupported'
-            : '';
-    return { name, spec: value, skipped: Boolean(reason), reason, alreadyInstalled: installed.has(name) };
-  });
+  return deps.pluginCandidates(manifest, installedResult);
 }
 
-/** @param {string} sourceHome @param {string} destTarget @param {any} deps */
-async function settingsCandidatesAsync(sourceHome, destTarget, deps) {
-  const [sourceRaw, destRaw, hasSourceAgents, hasDestAgents] = await Promise.all([
-    readTextFileAsync(path.join(sourceHome, SETTINGS_FILE)),
-    readTextFileAsync(path.join(destTarget, SETTINGS_FILE)),
-    existsAsync(path.join(sourceHome, AGENTS_DOC)),
-    existsAsync(path.join(destTarget, AGENTS_DOC)),
+/** @param {string} sourceHome @param {string} destTarget */
+async function settingsCandidatesAsync(sourceHome, destTarget) {
+  const [source, dest] = await Promise.all([
+    readSettingsAsync(sourceHome, readTextFileAsync, existsAsync),
+    readSettingsAsync(destTarget, readTextFileAsync, existsAsync),
   ]);
-  const source = deps.splitTopLevelSections(sourceRaw || '');
-  const dest = deps.splitTopLevelSections(destRaw || '');
-  const rows = [];
-  for (const id of SETTINGS_SECTION_WHITELIST) {
-    if (!source.blocks.has(id)) continue;
-    rows.push({
-      id,
-      conflict: dest.blocks.has(id),
-      credentialRefs: deps.credentialRefsOfSection(id, source.blocks.get(id)),
-    });
-  }
-  if (hasSourceAgents) {
-    rows.push({ id: AGENTS_DOC_SETTING_ID, conflict: hasDestAgents, credentialRefs: [] });
-  }
-  return rows;
+  return settingsCandidates(source, dest);
 }
 
 /** @param {string} sourceHome @param {string} destTarget */
@@ -737,7 +671,7 @@ async function scanSessionsAsync(sourceSessions, destSessions, isHarnessPresetSe
       }
       sessions[index] = {
         ...row, id: meta.id, cwd: meta.cwd, title: meta.title, createdAt: meta.createdAt,
-        compressedLog: Boolean(meta.compressedLog), conflict,
+        compressedLog: Boolean(meta.compressedLog), conflict, titleSeq: meta.titleSeq, isSeeded: meta.isSeeded,
       };
     }
   }));
@@ -760,18 +694,18 @@ async function scanImportPipelineAsync(params) {
     collectSkillsAsync({ source, extraSkillDirs, agentsSkillsRoot, destSkills: path.join(target, 'skills'), isInside: params.isInside, isUnsafeRel: params.isUnsafeRel }),
     readTextFileAsync(path.join(target, MCP_FILE)).then((raw) => params.parseMcpServersYaml(raw || '')),
     readTextFileAsync(path.join(source, MCP_FILE)).then((raw) => params.parseMcpServersYaml(raw || '')),
-    settingsCandidatesAsync(source, target, params),
+    settingsCandidatesAsync(source, target),
     presetCandidatesAsync(source, target),
   ]);
   const destMcpIds = new Set(destMcpRows.map((/** @type {any} */ row) => String(row.id)));
   const mcp = sourceMcpRows.map((/** @type {any} */ row) => params.publicMcpRow(row, destMcpIds));
   const { skills, skillRoots } = skillsInfo;
-  const sourceHasData = sessions.some((row) => !row.unsupported)
+  const sourceHasData = sessions.some((row) => !row.unsupported && !row.mixedEncoding)
     || hasAttachments
     || skills.length > 0
-    || plugins.some((row) => !row.skipped)
+    || plugins.some((/** @type {{ skipped:boolean }} */ row) => !row.skipped)
     || mcp.length > 0
-    || settings.length > 0
+    || settings.some(row => !row.unsupported)
     || presets.some((row) => !row.broken);
   return {
     sourceHome: source,
@@ -791,4 +725,4 @@ async function scanImportPipelineAsync(params) {
   };
 }
 
-module.exports = { consumeJsonlSlice, readSessionDisplayMeta, scanImportPipelineAsync };
+module.exports = { SESSION_LOG, currentSessionLog, consumeJsonlSlice, scanImportPipelineAsync };

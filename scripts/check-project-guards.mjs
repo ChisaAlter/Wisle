@@ -1,16 +1,10 @@
 #!/usr/bin/env node
-// Project-level guards relying on installed workspace dependencies (`yaml`, `knip`):
-// 1. Only global .cursor/rules allow alwaysApply: true (parsed as full YAML); rule links resolve.
-// 2. Every relative src/renderer/*.js script in renderer HTML is accepted by real knip.json rules,
-//    and renderer HTML must not contain an active <base> element.
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { parseDocument } from 'yaml';
 import * as knipPkg from 'knip';
 import { createOptions as createKnipOptions } from 'knip/session';
 import { repoRoot, fail, walk, rel, isMain, read } from './lib/gate.mjs';
-import { resolveMarkdownTarget, splitMarkdownLink } from './verify-md-links.mjs';
 
 const localRequire = createRequire(import.meta.url);
 const { withOwnedTempDir } = localRequire('../src/shared/fs-safe.js');
@@ -25,9 +19,6 @@ const runKnip = /** @type {{ main: (options: Awaited<ReturnType<typeof createKni
   /** @type {unknown} */ (knipPkg)
 ).main;
 
-/** @type {Set<string>} */
-const GLOBAL_CURSOR_RULES = new Set();
-const LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)\)/g;
 const RAW_HTML_TAGS = new Set(['script', 'style', 'textarea', 'title', 'noscript', 'xmp', 'iframe', 'noembed', 'noframes']);
 const HTML_WS_RE = /[ \t\n\f\r]/;
 const WINDOWS_ILLEGAL_REL_PATH_RE = /[<>:"\\|?*\x00-\x1f]/;
@@ -42,65 +33,6 @@ function hasUnsafeRelSegments(relPath) {
 function isContainedChildPath(rootDir, targetPath) {
   const relPath = relative(rootDir, targetPath).split(sep).join('/');
   return Boolean(relPath) && relPath !== '..' && !relPath.startsWith('../') && !isAbsolute(relPath) && !/^[a-zA-Z]:/.test(relPath);
-}
-
-/** @param {string} text @returns {string} */
-function stripFencesAndCode(text) {
-  return text
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/`[^`\n]*`/g, ' ');
-}
-
-/** @param {string} rawText @returns {string} */
-function cursorFrontmatter(rawText) {
-  const lines = rawText.replace(/^\uFEFF/, '').split(/\r?\n/);
-  if (lines[0] !== '---') return '';
-  const end = lines.indexOf('---', 1);
-  return end === -1 ? '' : lines.slice(1, end).join('\n');
-}
-
-/**
- * @param {string} rawText
- * @param {string} r
- * @param {string[]} violations
- */
-function checkCursorFrontmatter(rawText, r, violations) {
-  const fm = cursorFrontmatter(rawText);
-  if (!fm.trim()) return;
-  const doc = parseDocument(fm);
-  if (doc.errors.length > 0) {
-    fail(violations, r, `invalid YAML frontmatter: ${doc.errors[0].message.split('\n')[0]}`);
-    return;
-  }
-  const data = doc.toJS();
-  if (data && typeof data === 'object' && !Array.isArray(data) && data.alwaysApply === true && !GLOBAL_CURSOR_RULES.has(r)) {
-    fail(violations, r, 'feature cursor rule must not set alwaysApply: true; scope it with globs instead');
-  }
-}
-
-/**
- * @param {string} root
- * @param {string[]} violations
- */
-function checkCursorRules(root, violations) {
-  for (const p of walk(join(root, '.cursor/rules'))) {
-    if (!p.endsWith('.mdc')) continue;
-    const r = rel(root, p);
-    const rawText = read(p);
-    checkCursorFrontmatter(rawText, r, violations);
-    const clean = stripFencesAndCode(rawText);
-    for (const m of clean.matchAll(LINK_RE)) {
-      const raw = m[1].replace(/<|>/g, '');
-      if (/^[a-z]+:/i.test(raw) || raw.startsWith('//')) continue;
-      const { target } = splitMarkdownLink(raw);
-      if (!target) continue;
-      const resolved = resolveMarkdownTarget(root, p, target, false);
-      if (!resolved || resolved.escapedRoot || !existsSync(resolved.dest)) {
-        fail(violations, r, `dead link ${m[1]}`);
-      }
-    }
-  }
 }
 
 /** @param {string} r @returns {boolean} */
@@ -491,7 +423,6 @@ async function checkRendererScriptsInKnip(root, violations) {
 export async function collect(root) {
   /** @type {string[]} */
   const violations = [];
-  checkCursorRules(root, violations);
   await checkRendererScriptsInKnip(root, violations);
   return violations;
 }

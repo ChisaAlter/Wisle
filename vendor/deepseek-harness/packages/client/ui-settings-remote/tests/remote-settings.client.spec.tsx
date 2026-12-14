@@ -99,6 +99,21 @@ describe('ui-settings-remote settings section', () => {
 })
 
 describe('GatewaySettingsTab', () => {
+  it('opens pairing from the gateway without discarding unsaved settings on close', async () => {
+    const { getRemote, saveRemote } = renderGateway({ getRemote: vi.fn(async () => ({ ...SNAP, enabled: false })) })
+    const port = await screen.findByLabelText(en.port) as HTMLInputElement
+    fireEvent.change(port, { target: { value: '4180' } })
+    const pair = screen.getByRole('button', { name: en.pairPhone })
+    pair.focus()
+    fireEvent.click(pair)
+    const dialog = await screen.findByRole('dialog', { name: en.heading })
+    fireEvent.click(within(dialog).getByRole('button', { name: en.close }))
+    await waitFor(() => { expect(document.activeElement).toBe(pair) })
+    expect(getRemote).toHaveBeenCalledTimes(2)
+    expect(port.value).toBe('4180')
+    expect(saveRemote).not.toHaveBeenCalled()
+  })
+
   it('offers v2 retired credentials only as collapsed cleanup and clears them', async () => {
     const snapshot = { ...SNAP, protocol: 'chisacode-v2', legacyRelayTokenSet: true }
     const saveRemote = vi.fn(async () => ({ ...snapshot, legacyRelayTokenSet: false }))

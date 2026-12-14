@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Button, FLIP_TEXT_MS, IconChevronRightOutline14, IconCloseOutline16, Input, StateDot, Toast, useModalLayer, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
@@ -28,7 +29,7 @@ export type RemoteSectionProps =
   PropsRuntime<'sidebar.footer.action'>
   & PropsLocale<'settings.remote'>
   & InjectFace<RemoteSectionInjected>
-  & { menuMode?: boolean; onClose?: () => void }
+  & { menuMode?: boolean; onClose?: () => void; onSnapshot?: (snapshot: RemoteSnapshot) => void }
 
 /** Account-menu action mounts the same pairing popup without a sidebar row. */
 export type RemoteMenuActionProps = PropsRuntime<'settings.launcher.action'>
@@ -78,6 +79,7 @@ export function RemoteSection({
   revokeRemotePairingLink,
   unbindRemoteDevice,
   renameRemoteDevice,
+  onSnapshot,
   menuMode = false,
   onClose,
 }: RemoteSectionProps): ReactNode {
@@ -123,9 +125,10 @@ export function RemoteSection({
       setHealFired(true)
     }
     setSnap(next)
+    onSnapshot?.(next)
     setError('')
     return true
-  }, [t])
+  }, [onSnapshot, t])
 
   const beginAction = useCallback((action: RemoteAction) => {
     if (requestRef.current.action !== null) return false
@@ -348,7 +351,7 @@ export function RemoteSection({
         <PhoneIcon size={wide ? 16 : 18} />
         {wide && <span className={css.triggerLabel}>{t('trigger')}</span>}
       </button>}
-      {open ? (
+      {open ? createPortal(
         <div className={css.overlay} role="presentation">
           <div className={css.mask} aria-hidden="true" onClick={closePopup} />
           <div
@@ -610,7 +613,8 @@ export function RemoteSection({
               </div>
             </div>
           ) : null}
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </div>
   )

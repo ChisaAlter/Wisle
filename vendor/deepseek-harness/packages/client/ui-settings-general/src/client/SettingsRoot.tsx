@@ -371,6 +371,9 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
     const launcherEntry = launcherRow.current?.querySelector('button')
     if (launcherEntry != null && launcherEntry.closest('[aria-hidden="true"], [inert]') === null) {
       launcherEntry.focus()
+    } else if (launcherEntry?.closest('[data-dsh-frame-region="sidebar"][inert]')) {
+      // A resize can hide the account button while Settings is open.
+      document.querySelector<HTMLElement>('[data-sidebar-opener]')?.focus({ preventScroll: true })
     }
     wasOpen.current = open
   }, [open])

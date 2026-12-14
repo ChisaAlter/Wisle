@@ -1,3 +1,4 @@
+import { badRequest, cancelled, rpcFailure } from './rpc-result.mjs';
 import { resolveRpcAuthority } from '../../rpc-authority.mjs';
 import { publicConnectionTestResult } from '../../../../src/channels/shared/connection-test.mjs';
 import {
@@ -113,13 +114,13 @@ export function createTokenBotRpcHandler(controller, { channel }) {
   }
   return async (endpoint, payload, signal) => {
     if (signal?.aborted) {
-      return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
+      return cancelled();
     }
     if (!ENDPOINTS.includes(endpoint)) {
-      return { ok: false, error: { code: 'bad-request', message: `Unknown ${channel} endpoint.` } };
+      return badRequest(`Unknown ${channel} endpoint.`);
     }
     const invalid = payloadFailure(endpoint, payload);
-    if (invalid) return { ok: false, error: { code: 'bad-request', message: invalid } };
+    if (invalid) return badRequest(invalid);
     try {
       let value;
       if (endpoint === TOKEN_BOT_ENDPOINTS.status) value = await controller.status();
@@ -128,7 +129,7 @@ export function createTokenBotRpcHandler(controller, { channel }) {
       } else if (endpoint === TOKEN_BOT_ENDPOINTS.reconnectBot) {
         value = await controller.reconnectBot(payload.botId);
         if (signal?.aborted) {
-          return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
+          return cancelled();
         }
         if (payload.sendTest === true) {
           let testError = null;
@@ -159,12 +160,12 @@ export function createTokenBotRpcHandler(controller, { channel }) {
         value = await controller.deleteBot(payload.botId);
       }
       return signal?.aborted
-        ? { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } }
+        ? cancelled()
         : { ok: true, value: sanitizePublic(value) };
     } catch (error) {
       return signal?.aborted
-        ? { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } }
-        : { ok: false, error: operationError(channel, error) };
+        ? cancelled()
+        : rpcFailure(operationError(channel, error));
     }
   };
 }

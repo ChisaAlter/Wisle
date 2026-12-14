@@ -2761,6 +2761,19 @@ describe('ChatView', () => {
     expect(within(cancelledDisclosure).getByRole('status').textContent).toContain('重试已取消')
   })
 
+  it('keeps HTTP status and service reason readable, and points missing models to setup', () => {
+    const h = makeHarness({ nodes: [
+      user(1, 'try'),
+      { ...turnError(2, 'SERVER'), message: '503: {"error":{"message":"Service busy","type":"server_error"}}' },
+      turnError(3, 'MISSING_CREDENTIAL'),
+      { ...turnError(4, 'SERVER'), message: '502: {custom text}' },
+    ] })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.getByText('503 · Service busy')).toBeTruthy()
+    expect(view.getByText(/设置 → 模型/)).toBeTruthy()
+    expect(view.getByText('502: {custom text}')).toBeTruthy()
+  })
+
   it('renders every terminal failure inline with neutral quota copy and no transient notice', () => {
     const h = makeHarness({ nodes: [
       user(1, 'try'), turnError(2, 'AUTH'), turnError(3), turnError(4, 'QUOTA'), turnError(5, 'ACCOUNT_QUOTA'),

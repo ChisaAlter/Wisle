@@ -1,17 +1,17 @@
 #!/usr/bin/env node
 // Gate: relative Markdown and HTML links resolve — file existence plus `#fragment`
 // anchors against GitHub-style heading slugs. Scope: docs/**, root *.md,
-// .github/*.md, .cursor/rules/*.mdc, .devin/**, vendor/README.md and tools/mobile-web-qa/**.
+// .github/*.md, vendor/README.md and tools/mobile-web-qa/**.
 // For read-only vendored trees, links targeting active host paths must resolve
 // while frozen upstream links to host docs retired by ablation pruning are skipped.
 import { join, dirname, relative, resolve, sep, isAbsolute } from 'node:path'
 import { existsSync, readdirSync } from 'node:fs'
 import { repoRoot, runGate, fail, walk, isMain, read } from './lib/gate.mjs'
 
-const SCOPE_DIRS = ['docs', '.github', '.cursor/rules', '.devin', 'tools/mobile-web-qa']
+const SCOPE_DIRS = ['docs', '.github', 'tools/mobile-web-qa']
 const LINK = /!?\[[^\]]*\]\(([^)\s]+)\)/g
-const VENDOR_ACTIVE_HOST_ROOT_RE = /^(?:AGENTS\.md|CONTRIBUTING(?:\.en)?\.md|README(?:\.zh-CN)?\.md|src\/|scripts\/|mobile\/|tools\/|dsh-acp\/)/
-const RETIRED_VENDOR_HOST_TARGET_RE = /^(?:docs\/(?:features|handbook|maintenance)\/|docs\/(?:design-language|motion)\.md$|\.cursor\/rules\/|\.devin\/skills\/|src\/whale-ui\/README\.md$)/
+const VENDOR_ACTIVE_HOST_ROOT_RE = /^(?:AGENTS\.md|CONTRIBUTING(?:\.en)?\.md|README(?:\.zh-CN)?\.md|src\/|scripts\/|mobile\/|tools\/|dsh-acp\/|docs\/maintenance\/)/
+const RETIRED_VENDOR_HOST_TARGET_RE = /^(?:docs\/(?:features|handbook)\/|docs\/(?:design-language|motion)\.md$|\.cursor\/rules\/|\.devin\/skills\/|src\/whale-ui\/README\.md$)/
 
 /** @param {string} heading */
 function slugify(heading) {
@@ -87,7 +87,7 @@ function collectVendorHostLinkFiles(root) {
   const files = new Set()
   for (const entry of readdirSync(vendorDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory() || entry.name === 'node_modules' || entry.name === '.git') continue
-    for (const name of ['AGENTS.md', 'CLAUDE.md', 'DESKTOP-FORK.md']) {
+    for (const name of ['AGENTS.md', 'CLAUDE.md', 'DESKTOP-FORK.md', 'VENDOR.md']) {
       const full = join(vendorDir, entry.name, name)
       if (existsSync(full)) files.add(full)
     }

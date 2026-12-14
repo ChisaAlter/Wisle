@@ -25,12 +25,7 @@ export interface RebuildResult {
     header: string;
 }
 /**
- * Rebuild a full artifact into a plaintext+buffer pair. A v3 artifact takes
- * the admission rewrite in {@link admitV3Lines}; anything else the
- * backend reads natively decodes every line through `decode` (packed rows
- * expand),
- * renumbers seqs 0-based continuously, and writes ONE PLAIN EVENT PER LINE.
- * The header line is preserved verbatim (format version + identity).
+ * Keep the original header and use the writer for its format version.
  */
 export declare function rebuildSessionLog(bytes: Buffer, decode: (value: unknown) => unknown[]): Promise<RebuildResult>;
 export interface RepairOutcome {
@@ -40,8 +35,6 @@ export interface RepairOutcome {
     bytesAfter: number;
 }
 /**
- * Repair one damaged session artifact: read → decode all rows → renumber →
- * plain-event rewrite → backup (timestamped copy) → atomic temp+rename
- * replace. Aborts without writing on ANY decode/serialize failure.
+ * Rebuild before writing so a decode error leaves the original intact.
  */
 export declare function repairSessionLog(home: string, sessionId: string, decode: (value: unknown) => unknown[]): Promise<RepairOutcome>;

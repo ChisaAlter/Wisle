@@ -366,25 +366,22 @@ test('a locked download file cannot trap the center in a busy phase', async (t) 
   const final = path.join(f.dir, 'updates', 'Wisle-Setup-0.3.13.exe');
   const partial = `${final}.part`;
   assert.equal(fs.existsSync(partial), true);
-  // A scanner or indexer holding the file makes rmSync throw EBUSY/EPERM.
-  const rmSync = fs.rmSync;
-  fs.rmSync = (file, options) => {
+  // The junction-safe Windows path unlinks individual files.
+  const method = process.platform === 'win32' ? 'unlinkSync' : 'rmSync';
+  const remove = fs[method];
+  const locked = t.mock.method(fs, method, (file, options) => {
     if (file === final || file === partial) throw Object.assign(new Error('operation busy'), { code: 'EBUSY' });
-    return rmSync.call(fs, file, options);
-  };
-  t.after(() => { fs.rmSync = rmSync; });
-  try {
-    f.control.release = release('0.3.12');
-    const view = await center.command('check');
-    assert.equal(view.phase, 'current');
-    assert.equal(view.userPaused, false);
-    assert.ok(f.logs.some((line) => line.includes('discard failed')));
-    fs.rmSync = rmSync;
-    assert.equal((await center.command('check')).phase, 'current');
-    assert.equal(fs.existsSync(partial), false);
-  } finally {
-    fs.rmSync = rmSync;
-  }
+    return remove(file, options);
+  });
+  f.control.release = release('0.3.12');
+  const view = await center.command('check');
+  assert.equal(view.phase, 'current');
+  assert.equal(view.userPaused, false);
+  assert.ok(f.logs.some((line) => line.includes('discard failed')));
+  assert.equal(fs.existsSync(partial), true);
+  locked.mock.restore();
+  assert.equal((await center.command('check')).phase, 'current');
+  assert.equal(fs.existsSync(partial), false);
 });
 
 test('an unexpected failure inside check leaves an error phase, not a busy one', async (t) => {
@@ -473,7 +470,7 @@ test('restore skips writing update-center.json when absent or already cleared, a
   assert.equal(JSON.parse(fs.readFileSync(stateFile, 'utf8')).target, null, 'stale target must be cleared on disk');
 });
 
-test('leaving paused into error or available clears persisted userPaused and preserves paused on valid route switch', async (t) => {
+test('a route change, failed check or zero-byte partial cannot resume a paused target', async (t) => {
   const f = fixture(t);
   f.control.plan = { ok: false };
   f.control.stallAt = 300;
@@ -490,15 +487,18 @@ test('leaving paused into error or available clears persisted userPaused and pre
   assert.equal(switched.phase, 'paused');
   assert.equal(switched.userPaused, true);
 
-  // Failing route switch / check enters error and clears userPaused in persisted job too.
+  // Errors belong to the check, not to the user's download decision.
   f.control.failRoutes.add('cnb');
   const errored = await center.command('setRoute', 'cnb');
   assert.equal(errored.phase, 'error');
   assert.equal(errored.userPaused, false);
   const persisted = JSON.parse(fs.readFileSync(path.join(f.dir, 'update-center.json'), 'utf8'));
-  assert.equal(Boolean(persisted.job?.userPaused), false);
+  assert.equal(persisted.job.userPaused, true);
+  f.control.failRoutes.clear();
+  assert.equal((await center.command('check')).phase, 'paused');
+  assert.equal(f.calls.download.length, 1);
 
-  // Pausing before any bytes are written leaves a 0-byte .part; re-check enters available with no userPaused or .part.
+  // An empty partial is not a checkpoint. Keep the pause, remove the bytes.
   const f2 = fixture(t);
   f2.config.autoDownload = false;
   f2.control.plan = { ok: false };
@@ -513,13 +513,14 @@ test('leaving paused into error or available clears persisted userPaused and pre
   assert.equal(fs.existsSync(partial), true);
   assert.equal(fs.statSync(partial).size, 0);
   const avail = await c2.command('check');
-  assert.equal(avail.phase, 'available');
-  assert.equal(avail.userPaused, false);
+  assert.equal(avail.phase, 'paused');
+  assert.equal(avail.userPaused, true);
+  assert.equal(avail.progress, null);
   assert.equal(fs.existsSync(partial), false);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(f2.dir, 'update-center.json'), 'utf8')).job, null);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f2.dir, 'update-center.json'), 'utf8')).job.userPaused, true);
 });
 
-test('cleanup removes stale .part after a delta ready or when publishAvailable falls back to available', async (t) => {
+test('cleanup removes stale .part after delta success or loss of resume data', async (t) => {
   // Case 1: paused full download leaves a .part, then a delta download reaches ready.
   const f = fixture(t);
   f.config.autoDownload = false;
@@ -539,7 +540,7 @@ test('cleanup removes stale .part after a delta ready or when publishAvailable f
   assert.equal(ready.phase, 'ready');
   assert.equal(fs.existsSync(partial), false, 'stale .part must be removed once delta installer is ready');
 
-  // Case 2: unreadable .part during check transitions to available and sweeps the leftover .part.
+  // Case 2: unreadable .part during check clears progress, not the pause.
   let failPartialStat = false;
   const fsProxy = Object.create(fs);
   fsProxy.statSync = (target, ...rest) => {
@@ -563,12 +564,12 @@ test('cleanup removes stale .part after a delta ready or when publishAvailable f
   failPartialStat = true;
   const avail = await c2.command('check');
   failPartialStat = false;
-  assert.equal(avail.phase, 'available');
-  assert.equal(avail.userPaused, false);
-  assert.equal(fs.existsSync(partial2), false, 'unreadable .part must not remain in available phase');
+  assert.equal(avail.phase, 'paused');
+  assert.equal(avail.userPaused, true);
+  assert.equal(fs.existsSync(partial2), false);
 });
 
-test('restore persists cleared job when a paused download loses or empties its .part file', async (t) => {
+test('restore forgets invalid resume offsets but retains the paused target', async (t) => {
   for (const mode of ['deleted', 'truncated']) {
     const f = fixture(t);
     f.config.autoDownload = false;
@@ -593,11 +594,13 @@ test('restore persists cleared job when a paused download loses or empties its .
     const restarted = f.make();
     restarted.start();
     const restored = restarted.snapshot();
-    assert.equal(restored.phase, 'available', `${mode}: must fall back to available`);
-    assert.equal(restored.userPaused, false, `${mode}: in-memory userPaused must be false`);
+    assert.equal(restored.phase, 'paused');
+    assert.equal(restored.userPaused, true);
+    assert.equal(restored.progress, null);
     assert.equal(fs.existsSync(partial), false, `${mode}: stale .part must be removed`);
     const persisted = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    assert.equal(persisted.job, null, `${mode}: persisted state must clear stale job and userPaused`);
+    assert.equal(persisted.job.userPaused, true);
+    assert.equal(persisted.job.resume, undefined);
     restarted.stop();
   }
 });
@@ -758,4 +761,46 @@ test('runFull retries transient Windows rename locks after SHA-512 verification'
     assert.equal(fs.existsSync(`${finalPath}.part`), false, `${code}: .part file must be promoted`);
     center.stop();
   }
+});
+
+test('pause during the real checksum request survives restart and automatic checks until explicit resume', async (t) => {
+  const { createServer } = require('node:http');
+  const { once } = require('node:events');
+  const { readAssetChecksum } = require('../update-checksum');
+  let checks = 0;
+  const server = createServer((_req, res) => {
+    checks += 1;
+    if (checks > 1) res.end(`${sha(f.payload)}  Wisle-Setup-0.3.13.exe\n`);
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  let autoCheck;
+  const f = fixture(t, {
+    readChecksum: readAssetChecksum,
+    timers: { setTimeout(fn) { autoCheck = fn; return {}; }, clearTimeout() {} },
+  });
+  f.control.plan = { ok: false };
+  f.control.release = release('0.3.13', { checksumUrl: `http://127.0.0.1:${server.address().port}/sums` });
+  const center = f.make();
+  center.start();
+  const request = once(server, 'request', { signal: AbortSignal.timeout(5000) });
+  await center.command('check');
+  await request;
+  const paused = await center.command('pause');
+  assert.equal(paused.phase, 'paused');
+  assert.equal(paused.userPaused, true);
+  assert.equal(paused.progress, null);
+  await center.stop();
+  const next = f.make();
+  t.after(() => next.stop());
+  next.start();
+  assert.equal(next.snapshot().phase, 'paused');
+  await autoCheck();
+  assert.equal(next.snapshot().phase, 'paused');
+  assert.equal(checks, 1);
+  await next.command('resume');
+  assert.equal((await settle(next, ['ready', 'error'])).phase, 'ready');
+  assert.equal(checks, 2);
+  assert.equal(f.calls.download.length, 1);
 });

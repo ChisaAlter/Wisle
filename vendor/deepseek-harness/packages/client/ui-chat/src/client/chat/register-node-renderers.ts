@@ -32,7 +32,7 @@ import {
 import { createWhaleUiStore } from './whale-ui-store.ts'
 import { WhaleUiPanel } from './WhaleUiPanel.tsx'
 import { WhaleUiToolView } from './WhaleUiPanelToolView.tsx'
-import { WhaleUiSurfaceView } from './WhaleUiSurfaceView.tsx'
+import { WhaleUiSurfaceView, WhaleUiSidebarTab, WhaleUiSidebarTitle } from './WhaleUiSurfaceView.tsx'
 
 /**
  * Register this package's business renderers behind the keyed Chat Node seat.
@@ -127,6 +127,19 @@ export function registerChatNodeRenderers(
       },
     }
   }
+  ctx.inject(['sidebarRightTabs'], (scope) => {
+    const key = '@deepseek-ai/dsh-client-ui-chat/whale-ui'
+    const t = scope.locale.bind(NS)
+    scope.effect(() => scope.sidebarRightTabs.register({
+      id: key, kind: 'whale-ui', priority: 'builtin', title: () => t('whaleUi.title'),
+    }), 'ui-chat: Whale UI cards')
+    scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
+      name: 'sidebar.right.pane.tab', key, locale: NS, inject: injectWhaleUi,
+    }, WhaleUiSidebarTab))
+    scope.slots.inject('sidebar.right.pane.tab.title', () => scope.slots.register({
+      name: 'sidebar.right.pane.tab.title', key, locale: NS,
+    }, WhaleUiSidebarTitle))
+  })
   ctx.slots.inject('surfaces.whale-ui', () => ctx.slots.register({
     name: 'surfaces.whale-ui',
     locale: NS,

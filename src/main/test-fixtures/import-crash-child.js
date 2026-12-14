@@ -14,6 +14,20 @@ const path = require('path');
 const [ , , sourceHome, destHome, userDataDir, crashAfterRenames, crashAfterJournal ] = process.argv;
 const renameLimit = Number(crashAfterRenames || '0');
 const journalLimit = Number(crashAfterJournal || '0');
+const configPoint = process.argv[7];
+
+// Exercise the real synchronous publication path, not an artificial journal.
+if (configPoint) {
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    rename(from, to);
+    if (configPoint === 'partial' && to === path.join(destHome, 'settings.yaml')) process.exit(9);
+    if (to === path.join(userDataDir, 'import-journal.json')) {
+      const { configTxn } = JSON.parse(fs.readFileSync(to, 'utf8'));
+      if (configTxn?.phase === configPoint) process.exit(9);
+    }
+  };
+}
 
 if (journalLimit > 0) {
   const realRenameSync = fs.renameSync.bind(fs);
@@ -41,11 +55,14 @@ if (renameLimit > 0) {
 
 const { setDesktopDshHome } = require('../../shared/dsh-home');
 setDesktopDshHome(destHome);
-const { importSessions } = require('../data-import');
+const { importSessions, runImport } = require('../data-import');
 
 (async () => {
   try {
-    const result = await importSessions({
+    const run = configPoint ? runImport : importSessions;
+    const result = await run({
+      selectedSettingIds: ['llm-deepseek'],
+      agentsSkillsRoot: path.join(sourceHome, 'no-agent-skills'),
       sourceHome,
       destHome,
       selectedRels: ['proj/sess-a'],

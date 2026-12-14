@@ -70,7 +70,7 @@ export interface ComposerFileAttachment {
 export type DraftFileUpload =
   | { readonly status: 'uploading'; readonly loaded: number; readonly total?: number }
   | { readonly status: 'ready'; readonly receiptId: FileUploadReceiptId; readonly file: FileAttachmentRef }
-  | { readonly status: 'ready'; readonly receiptId: FileUploadReceiptId }
+  | { readonly status: 'ready'; readonly receiptId: FileUploadReceiptId; readonly image?: ImageAttachmentRef }
   | { readonly status: 'error'; readonly message: string; readonly reason?: string }
 
 /** Per-draft upload states keyed by draft attachment id. */
@@ -307,7 +307,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'conversation.hero.brand.mark': { kind: 'single'; scope: 'root'; owner: HeroBrandMarkOwnerProps }
     /** Agent-preset control staged for a New Session. */
     'conversation.hero.agentPreset': { kind: 'single'; scope: 'session-maybe'; owner: HeroAgentPresetOwnerProps }
-    /** Compact options in the New Session row right after the workspace selector and before agent-preset; rendered with or without a Session. */
+    /** New Session options between the workspace selector and agent preset, rendered with or without a Session. */
     'conversation.hero.options': { kind: 'list'; scope: 'session-maybe'; owner: HeroOptionsOwnerProps }
     /**
      * Compact leading runtime anchor in the bottom footer strip of both Hero and active composer cards.

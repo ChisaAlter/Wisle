@@ -6,12 +6,13 @@ function shellRole(argv = process.argv) {
   const prefix = '--dshd-shell-role=';
   const value = argv.find((item) => typeof item === 'string' && item.startsWith(prefix));
   const role = value ? value.slice(prefix.length) : '';
+  // The covered boot window replaces boot.html with a blank data URL.
+  if (role === 'boot' && globalThis.window?.location?.protocol === 'data:') return null;
   return SHELL_ROLES.has(role) ? role : null;
 }
 
-// The window passes REMOTE_FEATURE_ENABLED through additionalArguments.
-// Without an explicit opt-in, omit the remote API so ui-settings-remote
-// does not register its sidebar icon.
+// The owning view passes REMOTE_FEATURE_ENABLED through additionalArguments.
+// Omit the remote methods and settings entry when the flag is absent or off.
 function remoteFeatureEnabled(argv = process.argv) {
   const prefix = '--dshd-remote-feature=';
   const value = argv.find((item) => typeof item === 'string' && item.startsWith(prefix));
@@ -105,22 +106,15 @@ function resolveHostPlatformInfo() {
   let arch = process.arch || '';
   try {
     const os = require('os');
-    if (typeof os.hostname === 'function') {
-      hostname = os.hostname() || '';
-    }
-    if (!arch && typeof os.arch === 'function') {
-      arch = os.arch() || '';
-    }
+    if (typeof os.hostname === 'function') hostname = os.hostname() || '';
+    if (!arch && typeof os.arch === 'function') arch = os.arch() || '';
   } catch {
     // Sandboxed Electron preload omits Node's os module; fall back to env vars below.
-  }
-  if (!hostname) {
-    hostname = process.env.COMPUTERNAME || process.env.HOSTNAME || process.env.HOST || '';
   }
   return {
     platform: process.platform,
     arch,
-    hostname,
+    hostname: hostname || process.env.COMPUTERNAME || process.env.HOSTNAME || process.env.HOST || '',
   };
 }
 
@@ -165,6 +159,9 @@ function bootApi(renderer) {
  * @param {boolean} remoteFeature
  */
 function harnessApi(renderer, remoteFeature) {
+  const whaleUiViewer = invoke(renderer, 'shell:whale-ui-viewer');
+  const whaleUiApi = invoke(renderer, 'shell:whale-ui-api');
+  const whaleUiBundle = invoke(renderer, 'shell:whale-ui-bundle');
   return {
     // Generated pages are interactive only where the host vetoes navigation.
     visualReplyIsolation: true,
@@ -172,9 +169,13 @@ function harnessApi(renderer, remoteFeature) {
     ...configApi(renderer),
     openExternal: invoke(renderer, 'shell:open-external'),
     openWindowsTransparencySettings: invoke(renderer, 'shell:open-windows-transparency-settings'),
-    whaleUiViewer: invoke(renderer, 'shell:whale-ui-viewer'),
-    whaleUiApi: invoke(renderer, 'shell:whale-ui-api'),
-    whaleUiBundle: invoke(renderer, 'shell:whale-ui-bundle'),
+    whaleUiViewer,
+    whaleUiApi,
+    whaleUiBundle,
+    // Existing desktop integrations use these names for the same Whale UI renderer.
+    openuiViewer: whaleUiViewer,
+    openuiApi: whaleUiApi,
+    openuiBundle: whaleUiBundle,
     openSettings: invoke(renderer, 'shell:open-settings'),
     onOpenSession: subscribe(renderer, 'shell:open-session'),
     pickWorkspaceDirectory: invoke(renderer, 'shell:pick-workspace-directory'),

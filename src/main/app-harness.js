@@ -14,11 +14,6 @@ const {
 } = require('./window');
 
 /**
- * HarnessController assembly extracted from index.js (#439 P3-4): every plugin
- * preset, window bridge and config seam the controller needs, wired in the
- * same order. `resolveLaunchTarget` travels with the controller because it is
- * the launch's config/port resolver. Behavior unchanged.
- *
  * @param {object} deps
  * @param {import('./app-shell-state').ShellState} deps.state
  * @param {DshManager} deps.dsh

@@ -230,6 +230,33 @@ test('public device snapshots follow upstream lastUsedAt and do not retain revok
   }]);
 });
 
+test('a cold remote panel loads paired devices without starting a listener or generating an offer', async () => {
+  const home = tempDir('dsh-cc-paused-');
+  const remote = new DshdRemote({ getConfig: () => ({ remoteEnabled: false }), getHomeDir: () => home });
+  let loads = 0;
+  const devices = [{ deviceId: 'tablet', label: '平板' }, { deviceId: 'old', revokedAt: 'yesterday' }];
+  remote.ensureApi = async () => {
+    loads++;
+    remote.serverApi = { RelayDeviceCredentialStore: class {
+      constructor(dir) { assert.equal(dir, home); }
+      listDevices() { return devices; }
+    } };
+    return remote.serverApi;
+  };
+  assert.deepEqual((await remote.ensurePairing()).devices, []);
+  assert.equal(loads, 0, 'a fresh install should not load or create pairing data');
+  fs.writeFileSync(path.join(home, 'relay-devices.json'), '{}');
+  const paused = await remote.ensurePairing();
+  assert.deepEqual(paused.devices.map(d => d.name), ['平板']);
+  assert.equal(paused.enabled, false);
+  assert.equal(paused.listening, false);
+  assert.deepEqual(paused.urls, []);
+  assert.equal(remote.daemon, null);
+  devices[0].label = '书房平板';
+  assert.equal((await remote.ensurePairing()).devices[0].name, '书房平板');
+  assert.equal(loads, 1);
+});
+
 test('renameDevice writes through the re-opened device store and stays a no-op without one', () => {
   const renamed = [];
   const store = {
@@ -709,6 +736,50 @@ test('daemon child crash is visible (snapshot.error) and never resolves to liste
   assert.match(snap.error, /code 7/);
   assert.deepEqual(snap.urls, []);
   assert.ok(logs.some((line) => /异常退出/.test(line)));
+});
+
+test('cold import gets time for real progress, not duplicate records, another child, or an endless loop', async (t) => {
+  const { watchDaemonStartup, DAEMON_READY_TIMEOUT_MS } = require('./dshd-remote-helpers');
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const remote = new DshdRemote();
+  const start = (budget = DAEMON_READY_TIMEOUT_MS) => {
+    const handle = { stopping: false, ...watchDaemonStartup(budget) };
+    remote.pendingDaemon = handle;
+    return handle;
+  };
+  const progress = (handle, resolved) => remote.handleDaemonLogLine(handle, JSON.stringify({
+    msg: 'dshd_daemon_loading', resolved,
+  }));
+  const cold = start();
+  t.mock.timers.tick(24_000);
+  progress(cold, 800);
+  t.mock.timers.tick(10_000);
+  assert.equal(remote.snapshot().listening, false);
+  remote.handleDaemonLogLine(cold, JSON.stringify({ msg: 'dshd_daemon_ready' }));
+  await cold.ready;
+
+  const stalled = start();
+  progress(stalled, 120);
+  t.mock.timers.tick(23_000);
+  progress(stalled, 120);
+  progress(stalled, 118);
+  progress(cold, 1100);
+  t.mock.timers.tick(7_000);
+  await assert.rejects(stalled.ready, /30 秒.*进展/);
+
+  const busy = start();
+  for (let i = 1; i <= 4; i += 1) {
+    t.mock.timers.tick(20_000);
+    progress(busy, i * 100);
+  }
+  t.mock.timers.tick(10_000);
+  await assert.rejects(busy.ready, /90 秒/);
+
+  const short = start(5_000);
+  t.mock.timers.tick(4_000);
+  progress(short, 60);
+  t.mock.timers.tick(1_000);
+  await assert.rejects(short.ready, /5 秒/);
 });
 
 test('a retry publishes startup until ready and clears the previous failure', async (t) => {

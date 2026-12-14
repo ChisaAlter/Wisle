@@ -100,20 +100,15 @@ var EN = Object.freeze({
   "\u8FDE\u63A5\u6D4B\u8BD5\u672A\u786E\u8BA4\u5B8C\u6210\u3002": "Connection test completion was not confirmed.",
   "\u8FDE\u63A5\u914D\u7F6E\u5C1A\u672A\u79FB\u9664\u3002": "The connection configuration has not been removed.",
   "\u8FDE\u63A5\u5DF2\u79FB\u9664\u3002": "Connection removed.",
-  "\u5DF2\u91CD\u65B0\u8FDE\u63A5 Office\u3002": "Reconnected to Office.",
-  "\u5DF2\u53D1\u8D77\u91CD\u65B0\u8FDE\u63A5\uFF0COffice \u5C1A\u672A\u8FDE\u63A5\u3002": "Reconnect requested; Office is not connected yet.",
-  "\u914D\u7F6E\u5DF2\u4FDD\u5B58\uFF0COffice \u5DF2\u8FDE\u63A5\u3002": "Configuration saved; Office is connected.",
-  "\u914D\u7F6E\u5DF2\u4FDD\u5B58\uFF0COffice \u5C1A\u672A\u8FDE\u63A5\u3002": "Configuration saved; Office is not connected yet.",
   "\u65E0\u6CD5\u5199\u5165\u526A\u8D34\u677F": "Could not write to the clipboard",
   "\u534F\u8BAE Hook \u9884\u89C8": "Protocol hook preview",
   "\u7531 Base URL \u81EA\u52A8\u6D3E\u751F\uFF0C\u4E0D\u5355\u72EC\u586B\u5199": "Derived from Base URL; no separate input",
-  "Base URL \u65E0\u6548": "Invalid Base URL",
-  "Office Hook \u5C1A\u672A\u90E8\u7F72\u65F6\uFF0C\u914D\u7F6E\u4F1A\u5B89\u5168\u4FDD\u5B58\u5E76\u81EA\u52A8\u91CD\u8BD5\uFF1B\u51FA\u73B0 HTTP 404 \u4EE3\u8868\u534F\u8BAE\u7AEF\u70B9\u5F85\u4E0A\u7EBF\uFF0C\u4E0D\u4EE3\u8868 Wisle \u6545\u969C\u3002": "Configuration is saved and retried while Office hooks are unavailable; HTTP 404 means the protocol endpoint is pending, not a Wisle failure.",
+  "\u8BF7\u8F93\u5165\u6709\u6548\u7684 HTTPS \u670D\u52A1\u5730\u5740\u3002": "Enter a valid HTTPS server address.",
+  "\u672A\u627E\u5230 Office Hook \u63A5\u53E3\uFF08HTTP 404\uFF09\uFF0C\u8BF7\u6838\u5BF9\u670D\u52A1\u5730\u5740\u548C\u90E8\u7F72\u72B6\u6001\u3002": "Office Hook endpoint not found (HTTP 404). Check the server address and deployment.",
   "Workspace \u6620\u5C04\u6BCF\u884C\u5FC5\u987B\u4F7F\u7528 alias=value": "Each workspace mapping must use alias=value",
   "Instruction Preset \u6620\u5C04\u6BCF\u884C\u5FC5\u987B\u4F7F\u7528 alias=value": "Each instruction preset mapping must use alias=value",
   "action-items=\u8F6C\u6362\u4E3A\u8D1F\u8D23\u4EBA\u3001\u622A\u6B62\u548C\u9A8C\u6536\u660E\u786E\u7684\u5DE5\u5355": "action-items=Turn this into accountable tasks with deadlines and acceptance criteria",
   "AI Office \u62D2\u7EDD\u4E86 Device Token\u3002": "AI Office rejected the Device Token.",
-  "AI Office Connector Hook \u5C1A\u672A\u5C31\u7EEA\u3002": "AI Office Connector hooks are not available yet.",
   "AI Office Connector \u534F\u8BAE\u7248\u672C\u4E0D\u517C\u5BB9\u3002": "The AI Office Connector protocol is incompatible.",
   "\u672C\u673A\u6682\u65F6\u65E0\u6CD5\u8BBF\u95EE AI Office\u3002": "AI Office cannot currently be reached from this machine.",
   "AI Office \u8FDE\u63A5\u5DF2\u4E2D\u65AD\u3002": "The AI Office connection was interrupted.",
@@ -6869,6 +6864,7 @@ function QqSettingsTab({ rpcCall }) {
 // src/channels/office/protocol.mjs
 var OFFICE_PROTOCOL_VERSION = "office-harness.v1";
 var OFFICE_RPC_CHANNEL = "/office";
+var OFFICE_HOOK_NOT_FOUND = "\u672A\u627E\u5230 Office Hook \u63A5\u53E3\uFF08HTTP 404\uFF09\uFF0C\u8BF7\u6838\u5BF9\u670D\u52A1\u5730\u5740\u548C\u90E8\u7F72\u72B6\u6001\u3002";
 var OFFICE_RPC_ENDPOINTS = Object.freeze({
   status: "connection.status",
   configure: "connector.configure",
@@ -6982,14 +6978,11 @@ function stateLabel(model) {
   if (model.state === "missing-token") return "\u51ED\u636E\u7F3A\u5931";
   return "\u5DF2\u914D\u7F6E";
 }
-function OfficeSettingsTab({ rpcCall, initialStatus }) {
-  const [model, setModel] = React15.useState(normalizeOfficeStatus(initialStatus));
-  const [phase, setPhase] = React15.useState(initialStatus === void 0 ? "loading" : "ready");
-  const [busy, setBusy] = React15.useState("");
-  const [feedbackSequence, setFeedbackSequence] = React15.useState(0);
-  const [error, setError] = React15.useState("");
-  const [notice, setNotice] = React15.useState("");
-  const [form, setForm] = React15.useState({
+function connectionError(error) {
+  return error?.code === "office-hook-unavailable" ? OFFICE_HOOK_NOT_FOUND : error?.message;
+}
+function emptyOfficeForm() {
+  return {
     baseUrl: "",
     deviceId: "local-wisle",
     deviceToken: "",
@@ -6997,16 +6990,24 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
     heartbeatSeconds: "30",
     workspaces: "",
     instructionPresets: ""
-  });
+  };
+}
+function OfficeSettingsTab({ rpcCall, initialStatus }) {
+  const [model, setModel] = React15.useState(normalizeOfficeStatus(initialStatus));
+  const [phase, setPhase] = React15.useState(initialStatus === void 0 ? "loading" : "ready");
+  const [busy, setBusy] = React15.useState("");
+  const [feedbackSequence, setFeedbackSequence] = React15.useState(0);
+  const [error, setError] = React15.useState("");
+  const [completed, setCompleted] = React15.useState("");
+  const [form, setForm] = React15.useState(emptyOfficeForm);
   const invoke = React15.useCallback(async (endpoint, payload = {}) => {
     if (typeof rpcCall !== "function") throw new Error("AI Office \u8BBE\u7F6E\u9875\u7F3A\u5C11 RPC \u8FDE\u63A5");
     return unwrapOfficeRpc(await rpcCall(endpoint, payload));
   }, [rpcCall]);
-  const adopt = React15.useCallback((value) => {
+  const adopt = React15.useCallback((value, updateForm = true) => {
     const next = normalizeOfficeStatus(value?.snapshot ?? value);
     setModel(next);
-    if (next.config) setForm((current) => ({
-      ...current,
+    if (updateForm) setForm(next.config ? {
       baseUrl: next.config.baseUrl,
       deviceId: next.config.deviceId,
       maxConcurrency: String(next.config.maxConcurrency),
@@ -7014,7 +7015,7 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
       workspaces: mapText(next.config.workspaces),
       instructionPresets: mapText(next.config.instructionPresets),
       deviceToken: ""
-    }));
+    } : emptyOfficeForm());
     return next;
   }, []);
   const load = React15.useCallback(async () => {
@@ -7024,43 +7025,52 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
       setError("");
     } catch (caught) {
       setPhase("error");
-      setError(caught.message);
+      setError(connectionError(caught));
     }
   }, [adopt, invoke]);
   React15.useEffect(() => {
     void load();
   }, [load]);
+  React15.useEffect(() => {
+    if (busy || !["connecting", "reconnecting"].includes(model.state)) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const status = await invoke(OFFICE_RPC_ENDPOINTS.status);
+        if (active) setModel(normalizeOfficeStatus(status));
+      } catch (caught) {
+        if (active) setError(connectionError(caught));
+      }
+    }, model.state === "connecting" ? 1e3 : 15e3);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [busy, invoke, model]);
   const run = async (name2, operation) => {
     if (busy) return;
     setFeedbackSequence((current) => current + 1);
     setBusy(name2);
     setError("");
-    setNotice("");
+    setCompleted("");
     try {
       const value = await operation();
-      const next = adopt(value);
-      if (name2 === "test") {
-        if (value?.tested !== true) throw new Error("\u8FDE\u63A5\u6D4B\u8BD5\u672A\u786E\u8BA4\u5B8C\u6210\u3002");
-        setNotice("\u8FDE\u63A5\u6D4B\u8BD5\u901A\u8FC7\u3002");
-      } else if (name2 === "remove") {
-        if (next.configured) throw new Error("\u8FDE\u63A5\u914D\u7F6E\u5C1A\u672A\u79FB\u9664\u3002");
-        setNotice("\u8FDE\u63A5\u5DF2\u79FB\u9664\u3002");
-      } else if (name2 === "reconnect") {
-        setNotice(next.connected ? "\u5DF2\u91CD\u65B0\u8FDE\u63A5 Office\u3002" : "\u5DF2\u53D1\u8D77\u91CD\u65B0\u8FDE\u63A5\uFF0COffice \u5C1A\u672A\u8FDE\u63A5\u3002");
-      } else {
-        setNotice(next.connected ? "\u914D\u7F6E\u5DF2\u4FDD\u5B58\uFF0COffice \u5DF2\u8FDE\u63A5\u3002" : "\u914D\u7F6E\u5DF2\u4FDD\u5B58\uFF0COffice \u5C1A\u672A\u8FDE\u63A5\u3002");
-      }
+      if (name2 === "test" && value?.tested !== true) throw new Error("\u8FDE\u63A5\u6D4B\u8BD5\u672A\u786E\u8BA4\u5B8C\u6210\u3002");
+      const next = adopt(value, name2 === "save" || name2 === "remove");
+      if (name2 === "remove" && next.configured) throw new Error("\u8FDE\u63A5\u914D\u7F6E\u5C1A\u672A\u79FB\u9664\u3002");
+      setCompleted(name2);
     } catch (caught) {
-      setError(caught.message);
+      setError(connectionError(caught));
     } finally {
       setBusy("");
     }
   };
   const hooks = React15.useMemo(() => {
+    if (!form.baseUrl.trim()) return null;
     try {
       return officeHookUrls(form.baseUrl);
     } catch {
-      return {};
+      return null;
     }
   }, [form.baseUrl]);
   const trimmedBaseUrl = form.baseUrl.trim();
@@ -7070,15 +7080,16 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
     model.configured && model.config && trimmedBaseUrl === (model.config.baseUrl ?? "") && trimmedDeviceId === (model.config.deviceId ?? "")
   );
   const hasToken = sameConfiguredTarget && model.tokenConfigured || trimmedDeviceToken.length > 0;
-  const baseUrlValid = trimmedBaseUrl.length > 0 && Object.keys(hooks).length > 0;
+  const invalidAddress = Boolean(trimmedBaseUrl) && !hooks;
   const deviceIdValid = DEVICE_ID_PATTERN.test(trimmedDeviceId);
   const maxConcurrency = Number(form.maxConcurrency);
   const heartbeatSeconds = Number(form.heartbeatSeconds);
   const timingValid = form.maxConcurrency.trim() !== "" && Number.isInteger(maxConcurrency) && maxConcurrency >= 1 && maxConcurrency <= 4 && form.heartbeatSeconds.trim() !== "" && Number.isInteger(heartbeatSeconds) && heartbeatSeconds >= 10 && heartbeatSeconds <= 300;
-  const valid = baseUrlValid && deviceIdValid && hasToken && timingValid;
+  const valid = hooks && deviceIdValid && hasToken && timingValid;
   const dirty = !model.configured || !model.config || trimmedBaseUrl !== (model.config.baseUrl ?? "") || trimmedDeviceId !== (model.config.deviceId ?? "") || form.deviceToken.trim() !== "" || form.maxConcurrency.trim() !== String(model.config.maxConcurrency) || form.heartbeatSeconds.trim() !== String(model.config.heartbeatSeconds) || form.workspaces !== mapText(model.config.workspaces) || form.instructionPresets !== mapText(model.config.instructionPresets);
   const health = model.health ?? {};
-  const feedbackError = error || health.error?.message;
+  const feedbackError = error || !busy && completed !== "test" && connectionError(health.error);
+  const notice = completed === "test" ? "\u8FDE\u63A5\u6D4B\u8BD5\u901A\u8FC7\u3002" : completed === "remove" ? "\u8FDE\u63A5\u5DF2\u79FB\u9664\u3002" : completed ? stateLabel(model) : "";
   if (phase === "loading") return h("div", { className: "ddt-card ddt-loading", "aria-busy": "true" }, "\u6B63\u5728\u8BFB\u53D6 AI Office Connector\u2026");
   return h(
     "section",
@@ -7120,7 +7131,13 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
           "label",
           { className: "dof-field", "data-wide": "true" },
           "Office Base URL",
-          h("input", { value: form.baseUrl, placeholder: "https://office.example.com", onChange: (event) => setForm({ ...form, baseUrl: event.target.value }) })
+          h("input", {
+            value: form.baseUrl,
+            placeholder: "https://office.example.com",
+            "aria-invalid": invalidAddress,
+            onChange: (event) => setForm({ ...form, baseUrl: event.target.value })
+          }),
+          invalidAddress && h("small", null, "\u8BF7\u8F93\u5165\u6709\u6548\u7684 HTTPS \u670D\u52A1\u5730\u5740\u3002")
         ),
         h(
           "label",
@@ -7179,17 +7196,16 @@ function OfficeSettingsTab({ rpcCall, initialStatus }) {
         h(Button10, { kind: "danger", disabled: !model.configured || Boolean(busy), loading: busy === "remove", onClick: () => void run("remove", () => invoke(OFFICE_RPC_ENDPOINTS.remove, { confirm: true })) }, "\u79FB\u9664\u8FDE\u63A5")
       )
     ),
-    h(
+    hooks && h(
       "div",
       { className: "dof-card" },
       h("div", { className: "dof-cardTitle" }, h("h4", null, "\u534F\u8BAE Hook \u9884\u89C8"), h("span", null, "\u7531 Base URL \u81EA\u52A8\u6D3E\u751F\uFF0C\u4E0D\u5355\u72EC\u586B\u5199")),
       h(
         "div",
         { className: "dof-hooks" },
-        [["SSE", hooks.stream], ["Heartbeat", hooks.heartbeat], ["Job", hooks.job], ["Result", hooks.result]].map(([label, url]) => h("div", { className: "dof-hook", key: label }, h("strong", null, label), h("code", null, url ?? "Base URL \u65E0\u6548")))
+        [["SSE", hooks.stream], ["Heartbeat", hooks.heartbeat], ["Job", hooks.job], ["Result", hooks.result]].map(([label, url]) => h("div", { className: "dof-hook", key: label }, h("strong", null, label), h("code", null, url)))
       )
-    ),
-    h("p", { className: "dof-notice" }, "Office Hook \u5C1A\u672A\u90E8\u7F72\u65F6\uFF0C\u914D\u7F6E\u4F1A\u5B89\u5168\u4FDD\u5B58\u5E76\u81EA\u52A8\u91CD\u8BD5\uFF1B\u51FA\u73B0 HTTP 404 \u4EE3\u8868\u534F\u8BAE\u7AEF\u70B9\u5F85\u4E0A\u7EBF\uFF0C\u4E0D\u4EE3\u8868 Wisle \u6545\u969C\u3002")
+    )
   );
 }
 
@@ -7226,9 +7242,6 @@ var CSS5 = `
 .dof-actions .ddt-button:disabled { opacity: 0.62; color: var(--dsw-alias-label-secondary); box-shadow: inset 0 0 0 0.5px var(--dsw-alias-border-l3); }
 .dof-actions .ddt-button[data-kind="primary"]:disabled { opacity: 0.4; cursor: not-allowed; color: var(--dsw-alias-label-primary-foreground); box-shadow: none; }
 .dof-actions .ddt-button[data-kind="danger"]:disabled { opacity: 0.65; color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 72%, var(--dsw-alias-label-secondary)); }
-.dof-error, .dof-notice { margin: 10px 0 0; padding: 10px 12px; border-radius: var(--dsw-radius-sm); font-size: 12px; line-height: 18px; }
-.dof-error { color: var(--dsw-alias-state-error-primary); background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent); }
-.dof-notice { color: var(--dsw-alias-label-secondary); background: var(--dsw-alias-interactive-bg-hover); }
 .dof-metrics { min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .dof-metric { min-width: 0; padding: 10px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-interactive-bg-hover); }
 .dof-metric span { display: block; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 16px; }

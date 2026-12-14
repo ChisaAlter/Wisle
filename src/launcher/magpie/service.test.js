@@ -786,12 +786,13 @@ test('rollback validates payload before stopping, stop stops unreachable-gateway
     assert.equal(quitCalls.length, quitBeforeMissing, 'missing rollback payload must fail before stopping process');
 
     // 3. Uninstall preserves installed.json if versions removal throws EBUSY
-    const realRmSync = fs.rmSync.bind(fs);
-    t.mock.method(fs, 'rmSync', (target, opts) => {
+    const operation = process.platform === 'win32' ? 'rmdirSync' : 'rmSync';
+    const realRemove = fs[operation].bind(fs);
+    t.mock.method(fs, operation, (target, opts) => {
       if (String(target) === path.join(root, 'versions')) {
         throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
       }
-      return realRmSync(target, opts);
+      return realRemove(target, opts);
     });
     const failedUninstall = await svc.uninstall();
     assert.equal(failedUninstall.ok, false);

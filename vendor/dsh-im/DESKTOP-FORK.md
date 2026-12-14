@@ -4,34 +4,9 @@ Wisle bundles a fork of [@xmanrui/dsh-im](https://github.com/xmanrui/dsh-im) und
 
 ## Desktop-only patch
 
-Registration retarget (replay on every pin bump):
+In Wisle, [Channels](plugin-src/client/index.js) registers `settings.remote.tab` as `channels` under Settings → Remote. The tab uses the shared settings controls and omits the upstream plugin-store header, external links and version banner.
 
-- Upstream registers `settings.section` id `xmanrui-dsh-im` (label「IM机器人」).
-- Desktop registers `settings.remote.tab` id `channels` (order 10, label「消息渠道」/ `Channels`) so the UI lives under Settings → Remote.
-
-### Desktop UI strip (replay on every pin bump)
-
-Channels is an embedded Settings tab, not a plugin-store page:
-
-- Remove the `header.dim-title` block (DSH-IM brand, slogan, version tip, GitHub link).
-- Root `section` / rail `aria-label` →「消息渠道」/ product Channels wording (not「IM机器人设置」).
-- Delete brand/GitHub CSS (`.dim-title`, `.dim-brand*`, `.dim-github*`, `.dim-versionTooltip*`) and private `.dim-rail::-webkit-scrollbar*` rules.
-- **Design-language shell:** primary CTAs use capsule geometry + `--dsw-alias-button-primary-fill` / `hover` (not Ant `#1677ff` or channel brand greens as button fill). Secondary = outline capsule + `--dsw-alias-border-l2` / interactive hover. Rail selected = sidebar-nav active (no card shadows). Brand hex only on rail/logo identity marks. Replay on `plugin-src/client/styles.js` and `plugin-src/client/channels/*/styles.js`.
-- Rebuild with `npm run build` (or `node plugin-src/client/build.mjs`) so `lib/client.js` matches source.
-
-Touched files:
-
-- `lib/client.js` (published client bundle)
-- `plugin-src/client/index.js` (source mirror for rebuilds)
-- `plugin-src/client/styles.js`
-- `plugin-src/client/channels/*/styles.js`
-
-Host / RPC / credentials paths are unchanged except for the rc.1 host-context
-bridge: channel starts receive the caller-scoped `webServer` service through
-`ctx.extend({ webServer })`. Replay this patch in
-`plugin-src/host/index.mjs` on every pin bump, and keep
-`host-plugin.test.mjs` green to prove every channel receives the same scoped
-server.
+Channel starts receive the scoped `webServer` through `ctx.extend({ webServer })`. Channel failures include the `code`, `message` and `details` required by DSH. The [host tests](host-plugin.test.mjs) cover registration and error delivery. Office reports a missing hook only after HTTP 404 and shows the latest test result independently of the background heartbeat.
 
 ## Shared whale routing and background tasks
 
@@ -48,7 +23,7 @@ The first background task adapter is Feishu: `plugin-src/host/channels/feishu/wh
 
 ## Upgrade
 
-1. `npm pack @xmanrui/dsh-im@<ver>` and replace `vendor/dsh-im` (keep `node_modules` via `npm install --omit=dev --omit=peer --ignore-scripts`).
-2. Re-apply the registration retarget **and** Desktop UI strip above; rebuild `lib/client.js`.
-3. Update the registered upstream version in [provenance.json](../provenance.json) and verify the rebuilt artifacts.
+1. Replace the vendored source from the selected upstream package and reapply the desktop changes above.
+2. From the desktop repository root, run `node scripts/check-vendor-provenance.mjs --record dsh-im` to build both faces with the desktop’s pinned esbuild.
+3. Update the upstream version in [provenance.json](../provenance.json) and verify with `node scripts/check-vendor-provenance.mjs --only dsh-im`.
 4. Confirm `missingRuntimeFiles(vendor/dsh-im)` is empty.

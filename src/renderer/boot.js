@@ -479,6 +479,36 @@ function isImportantLog(line) {
     : /ERR_[A-Z0-9_]+|Cannot find (?:package|module)|Error \[|plugin tree failed to load|cannot get property|cannot resolve profile bundle/.test(line);
 }
 
+// Only the ambient scene uses this clock. Keep CSS easing and offsets, but
+// don't composite a whole window at monitor refresh rate while DSH loads.
+function bindBootMotion() {
+  const ambient = new Set(['twinkle', 'snow-fall', 'brand-sheen', 'dot-blink', 'pulse']);
+  let clock = 0;
+  const sync = () => {
+    window.clearInterval(clock);
+    const tracks = document.getAnimations()
+      .filter(animation => animation instanceof CSSAnimation && ambient.has(animation.animationName))
+      .map(animation => {
+        animation.pause();
+        return { animation, from: Number(animation.currentTime) };
+      });
+    if (!tracks.length || document.hidden) return;
+    const start = performance.now();
+    clock = window.setInterval(() => {
+      const elapsed = performance.now() - start;
+      for (const { animation, from } of tracks) {
+        if (animation.playState !== 'idle') animation.currentTime = from + elapsed;
+      }
+    }, Math.ceil(1000 / 24));
+  };
+  document.addEventListener('animationstart', event => { if (ambient.has(event.animationName)) sync(); });
+  document.addEventListener('animationcancel', event => { if (ambient.has(event.animationName)) sync(); });
+  document.addEventListener('visibilitychange', sync);
+  sync();
+}
+
+document.addEventListener('DOMContentLoaded', bindBootMotion, { once: true });
+
 function updateLogCount() {
   const total = logEl?.children?.length ?? 0;
   tickerCountEl.textContent = `L ${String(total).padStart(2, '0')}`;

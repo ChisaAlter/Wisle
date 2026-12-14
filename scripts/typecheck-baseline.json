@@ -92,7 +92,6 @@
       },
       "TS7006": {
         "Parameter 'dataUrl' implicitly has an 'any' type.": 1,
-        "Parameter 'error' implicitly has an 'any' type.": 1,
         "Parameter 'event' implicitly has an 'any' type.": 2,
         "Parameter 'file' implicitly has an 'any' type.": 2,
         "Parameter 'fileList' implicitly has an 'any' type.": 1,
@@ -115,11 +114,7 @@
         "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './whale-ui.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
-      "TS2322": {
-        "Type '{ load(sessionId: any): string; save(sessionId: any, text: any): void; clear(sessionId: any): void; clearAll(): void; loadAttachments(sessionId: any): any; saveAttachments(sessionId: any, images: any): void; }' is not assignable to type 'null'.": 1
-      },
       "TS2339": {
-        "Property 'clearAll' does not exist on type 'never'.": 1,
         "Property 'label' does not exist on type 'object'.": 1,
         "Property 'message' does not exist on type '{}'.": 6,
         "Property 'phase' does not exist on type 'object'.": 2,
@@ -142,7 +137,7 @@
         "Parameter 'message' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
         "Parameter 'offerUrl' implicitly has an 'any' type.": 1,
-        "Parameter 'paired' implicitly has an 'any' type.": 2,
+        "Parameter 'paired' implicitly has an 'any' type.": 1,
         "Parameter 'reconnected' implicitly has an 'any' type.": 1,
         "Parameter 'requestId' implicitly has an 'any' type.": 1,
         "Parameter 'row' implicitly has an 'any' type.": 1,
@@ -206,7 +201,7 @@
         "Parameter 'dialog' implicitly has an 'any' type.": 2,
         "Parameter 'lead' implicitly has an 'any' type.": 1,
         "Parameter 'title' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 8
+        "Parameter 'value' implicitly has an 'any' type.": 7
       },
       "TS7031": {
         "Binding element 'busy' implicitly has an 'any' type.": 1,
@@ -303,9 +298,6 @@
       }
     },
     "mobile/web/app/git.js": {
-      "TS18046": {
-        "'error' is of type 'unknown'.": 7
-      },
       "TS2307": {
         "Cannot find module '../git/stack.js?v=20260906-interaction' or its corresponding type declarations.": 1,
         "Cannot find module '../ui/button-busy.js?v=20261021-button-feedback' or its corresponding type declarations.": 1,
@@ -314,33 +306,6 @@
         "Cannot find module './context.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './events.js?v=20261117-app-split' or its corresponding type declarations.": 1,
         "Cannot find module './selectors.js?v=20261117-app-split' or its corresponding type declarations.": 1
-      },
-      "TS2339": {
-        "Property 'featureBranch' does not exist on type '{}'.": 1,
-        "Property 'filePaths' does not exist on type '{}'.": 1,
-        "Property 'message' does not exist on type '{}'.": 2,
-        "Property 'path' does not exist on type 'never'.": 1,
-        "Property 'ref' does not exist on type '{}'.": 1,
-        "Property 'retry' does not exist on type '{}'.": 1,
-        "Property 'stacked' does not exist on type '{}'.": 1
-      },
-      "TS2353": {
-        "Object literal may only specify known properties, and 'filePaths' does not exist in type '{ message?: string | undefined; featureBranch?: boolean | undefined; }'.": 1
-      },
-      "TS7005": {
-        "Variable 'payload' implicitly has an 'any' type.": 2
-      },
-      "TS7006": {
-        "Parameter 'body' implicitly has an 'any' type.": 1,
-        "Parameter 'name' implicitly has an 'any' type.": 2,
-        "Parameter 'ref' implicitly has an 'any' type.": 1,
-        "Parameter 'step' implicitly has an 'any' type.": 3
-      },
-      "TS7034": {
-        "Variable 'payload' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      },
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ commit: string; push: string; pull: string; init: string; 'create-branch': string; 'switch-branch': string; publish: string; 'create-change-request': string; }'.": 1
       }
     },
     "mobile/web/app/header.js": {
@@ -430,12 +395,7 @@
         "Property 'message' does not exist on type '{}'.": 1
       },
       "TS7006": {
-        "Parameter 'actionId' implicitly has an 'any' type.": 1,
         "Parameter 'child' implicitly has an 'any' type.": 1,
-        "Parameter 'className' implicitly has an 'any' type.": 1,
-        "Parameter 'error' implicitly has an 'any' type.": 5,
-        "Parameter 'label' implicitly has an 'any' type.": 1,
-        "Parameter 'onClick' implicitly has an 'any' type.": 1,
         "Parameter 'row' implicitly has an 'any' type.": 3,
         "Parameter 'rows' implicitly has an 'any' type.": 1
       }
@@ -640,25 +600,23 @@
         "Cannot find module './session.js?v=20261117-app-split' or its corresponding type declarations.": 1
       },
       "TS2339": {
-        "Property 'message' does not exist on type '{}'.": 9
+        "Property 'message' does not exist on type '{}'.": 8
       },
       "TS2345": {
         "Argument of type '{ origin: any; rpcId: any; value: { sessionId: any; approvalId: any; outcome: any; }; }' is not assignable to parameter of type '{ fetchImpl: any; origin: any; rpcId: any; value: any; signal: any; }'.": 1
       },
       "TS7006": {
-        "Parameter 'action' implicitly has an 'any' type.": 1,
         "Parameter 'direction' implicitly has an 'any' type.": 1,
         "Parameter 'image' implicitly has an 'any' type.": 1,
         "Parameter 'images' implicitly has an 'any' type.": 1,
         "Parameter 'images' implicitly has an 'any[]' type.": 1,
-        "Parameter 'item' implicitly has an 'any' type.": 4,
+        "Parameter 'item' implicitly has an 'any' type.": 3,
         "Parameter 'kind' implicitly has an 'any' type.": 1,
         "Parameter 'line' implicitly has an 'any' type.": 1,
         "Parameter 'outcome' implicitly has an 'any' type.": 1,
         "Parameter 'pending' implicitly has an 'any' type.": 1,
         "Parameter 'response' implicitly has an 'any' type.": 1,
         "Parameter 'row' implicitly has an 'any' type.": 6,
-        "Parameter 'sessionId' implicitly has an 'any' type.": 1,
         "Parameter 'submittedText' implicitly has an 'any' type.": 1
       },
       "TS7019": {
@@ -685,7 +643,6 @@
         "Property '__dshdMux' does not exist on type 'Window & typeof globalThis'.": 4,
         "Property 'cwd' does not exist on type '{}'.": 2,
         "Property 'gitStatus' does not exist on type '{}'.": 2,
-        "Property 'message' does not exist on type '{}'.": 1,
         "Property 'modelCatalog' does not exist on type '{}'.": 3,
         "Property 'permission' does not exist on type '{}'.": 2,
         "Property 'sessionId' does not exist on type '{}'.": 2
@@ -696,16 +653,11 @@
       "TS2554": {
         "Expected 0 arguments, but got 1.": 2
       },
-      "TS7005": {
-        "Variable 'historyPullInflight' implicitly has an 'any' type.": 1,
-        "Variable 'projectionsInflight' implicitly has an 'any' type.": 3
-      },
       "TS7006": {
         "Parameter 'entry' implicitly has an 'any' type.": 1,
         "Parameter 'events' implicitly has an 'any' type.": 1,
         "Parameter 'extra' implicitly has an 'any' type.": 1,
-        "Parameter 'frame' implicitly has an 'any' type.": 2,
-        "Parameter 'item' implicitly has an 'any' type.": 2,
+        "Parameter 'frame' implicitly has an 'any' type.": 1,
         "Parameter 'kind' implicitly has an 'any' type.": 1,
         "Parameter 'method' implicitly has an 'any' type.": 2,
         "Parameter 'payload' implicitly has an 'any' type.": 2,
@@ -715,10 +667,6 @@
       "TS7031": {
         "Binding element 'sessions' implicitly has an 'any' type.": 1,
         "Binding element 'workspaces' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'historyPullInflight' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'projectionsInflight' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
     "mobile/web/app/settings.js": {
@@ -750,7 +698,7 @@
         "Parameter 'choices' implicitly has an 'any' type.": 1,
         "Parameter 'count' implicitly has an 'any' type.": 1,
         "Parameter 'current' implicitly has an 'any' type.": 1,
-        "Parameter 'item' implicitly has an 'any' type.": 2,
+        "Parameter 'item' implicitly has an 'any' type.": 1,
         "Parameter 'key' implicitly has an 'any' type.": 1,
         "Parameter 'label' implicitly has an 'any' type.": 2,
         "Parameter 'modeId' implicitly has an 'any' type.": 1,
@@ -1106,42 +1054,6 @@
         "Parameter 'value' implicitly has an 'any' type.": 1
       }
     },
-    "mobile/web/conversation/markdown.js": {
-      "TS18047": {
-        "'link' is possibly 'null'.": 1,
-        "'ol' is possibly 'null'.": 1
-      },
-      "TS18048": {
-        "'previous.spans' is possibly 'undefined'.": 1
-      },
-      "TS2322": {
-        "Type '({ kind: string; text: string; } | { kind: string; text: string; href: string; })[]' is not assignable to type '{ kind: \"code\" | \"em\" | \"link\" | \"strong\" | \"text\" | \"strike\"; text: string; href?: string | undefined; }[]'.": 1
-      },
-      "TS2339": {
-        "Property 'push' does not exist on type 'never'.": 1
-      },
-      "TS2345": {
-        "Argument of type 'string' is not assignable to parameter of type 'never'.": 1,
-        "Argument of type '{ depth: number; ordered: boolean; checked: boolean | null; }' is not assignable to parameter of type 'never'.": 1,
-        "Argument of type '{ kind: \"code\" | \"em\" | \"link\" | \"strong\" | \"text\" | \"strike\"; text: string; href?: string | undefined; }[]' is not assignable to parameter of type 'never'.": 1
-      },
-      "TS2531": {
-        "Object is possibly 'null'.": 2
-      },
-      "TS7005": {
-        "Variable 'list' implicitly has an 'any' type.": 1,
-        "Variable 'paragraph' implicitly has an 'any[]' type.": 1
-      },
-      "TS7006": {
-        "Parameter 'divider' implicitly has an 'any' type.": 1,
-        "Parameter 'line' implicitly has an 'any' type.": 1,
-        "Parameter 'raw' implicitly has an 'any' type.": 2
-      },
-      "TS7034": {
-        "Variable 'list' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'paragraph' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
-      }
-    },
     "mobile/web/conversation/outbox.js": {
       "TS7006": {
         "Parameter 'candidate' implicitly has an 'any' type.": 1,
@@ -1189,15 +1101,10 @@
       "TS7053": {
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ bash: string; pwsh: string; read: string; web_fetch: string; web_search: string; grep: string; glob: string; write: string; edit: string; str_replace_editor: string; run_code: string; cordis_package_inspect: string; cordis_runtime_inspect: string; cordis_run: string; cordis_stop: string; cordis_undefine: string; }'.": 1,
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ bash: string[]; read: string[]; search: string[]; write: string[]; edit: string[]; code: string[]; others: never[]; }'.": 1,
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ pwsh: string; grep: string; glob: string; web_search: string; web_fetch: string; cordis_package_inspect: string; cordis_runtime_inspect: string; cordis_run: string; cordis_stop: string; cordis_undefine: string; todo: string; ask_question: string; skill: string; }'.": 1,
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ search: string; read: string; bash: string; write: string; edit: string; code: string; others: string; }'.": 2,
-        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type '{ pwsh: string; grep: string; glob: string; web_search: string; web_fetch: string; cordis_package_inspect: string; cordis_runtime_inspect: string; cordis_run: string; cordis_stop: string; cordis_undefine: string; todo: string; ask_question: string; skill: string; }'.": 1
+        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ search: string; read: string; bash: string; write: string; edit: string; code: string; others: string; }'.": 2
       }
     },
     "mobile/web/git/bridge.js": {
-      "TS2339": {
-        "Property 'filePaths' does not exist on type '{ message?: string | undefined; featureBranch?: boolean | undefined; }'.": 1
-      },
       "TS7006": {
         "Parameter 'name' implicitly has an 'any' type.": 1
       },
@@ -1206,18 +1113,8 @@
       }
     },
     "mobile/web/git/quick.js": {
-      "TS2345": {
-        "Argument of type '\"commit\"' is not assignable to parameter of type 'null | undefined'.": 1,
-        "Argument of type '\"commit_push\"' is not assignable to parameter of type 'null | undefined'.": 1,
-        "Argument of type '\"commit_push_pr\"' is not assignable to parameter of type 'null | undefined'.": 1,
-        "Argument of type '\"create_pr\"' is not assignable to parameter of type 'null | undefined'.": 1,
-        "Argument of type '\"push\"' is not assignable to parameter of type 'null | undefined'.": 2
-      },
       "TS7006": {
         "Parameter 'busy' implicitly has an 'any' type.": 1,
-        "Parameter 'disabled' implicitly has an 'any' type.": 1,
-        "Parameter 'kind' implicitly has an 'any' type.": 1,
-        "Parameter 'label' implicitly has an 'any' type.": 1,
         "Parameter 'status' implicitly has an 'any' type.": 1
       }
     },
@@ -1249,9 +1146,7 @@
     "mobile/web/host/approval-respond.js": {
       "TS7006": {
         "Parameter 'error' implicitly has an 'any' type.": 1,
-        "Parameter 'events' implicitly has an 'any' type.": 1,
-        "Parameter 'payload' implicitly has an 'any' type.": 1,
-        "Parameter 'pending' implicitly has an 'any' type.": 1
+        "Parameter 'payload' implicitly has an 'any' type.": 1
       },
       "TS7031": {
         "Binding element 'client' implicitly has an 'any' type.": 1,
@@ -1381,7 +1276,7 @@
         "Parameter 'events' implicitly has an 'any' type.": 4,
         "Parameter 'existing' implicitly has an 'any' type.": 1,
         "Parameter 'fromHistory' implicitly has an 'any' type.": 1,
-        "Parameter 'item' implicitly has an 'any' type.": 2,
+        "Parameter 'item' implicitly has an 'any' type.": 1,
         "Parameter 'olderEvents' implicitly has an 'any' type.": 1,
         "Parameter 'page' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 2,
@@ -3830,24 +3725,19 @@
     },
     "src/main/data-import.js": {
       "TS18046": {
-        "'cleanupError' is of type 'unknown'.": 1,
-        "'error' is of type 'unknown'.": 16
+        "'error' is of type 'unknown'.": 10
       },
       "TS2339": {
         "Property 'agentsSkillsRoot' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
-        "Property 'agentsSkillsRoot' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
         "Property 'agentsSkillsRoot' does not exist on type '{}'.": 1,
         "Property 'code' does not exist on type '{}'.": 1,
         "Property 'destHome' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
-        "Property 'destHome' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
         "Property 'destHome' does not exist on type '{}'.": 1,
         "Property 'dir' does not exist on type '{ dir: any; rel: string; } | undefined'.": 1,
         "Property 'extraSkillDirs' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
-        "Property 'extraSkillDirs' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
         "Property 'extraSkillDirs' does not exist on type '{}'.": 1,
         "Property 'importAttachments' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'importAttachments' does not exist on type '{}'.": 1,
-        "Property 'installPlugin' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
         "Property 'journalFile' does not exist on type '{}'.": 2,
         "Property 'message' does not exist on type '{}'.": 2,
         "Property 'needsRecovery' does not exist on type '({ id: any; status: string; error: any; } | { id: any; status: string; })[]'.": 4,
@@ -3855,66 +3745,46 @@
         "Property 'needsRecovery' does not exist on type 'Error'.": 5,
         "Property 'needsRecovery' does not exist on type '{ id: any; status: string; error: any; } | { id: any; status: string; }'.": 2,
         "Property 'needsRecovery' does not exist on type '{ id: any; status: string; error: any; }'.": 2,
-        "Property 'needsRecovery' does not exist on type '{ rel: any; status: string; error: any; } | { rel: any; status: string; }'.": 2,
+        "Property 'needsRecovery' does not exist on type '{ rel: any; status: string; error: any; } | { rel: any; status: string; }'.": 1,
         "Property 'needsRecovery' does not exist on type '{ rel: any; status: string; error: any; }'.": 1,
         "Property 'onProgress' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
-        "Property 'onProgress' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
         "Property 'onProgress' does not exist on type '{}'.": 2,
         "Property 'opId' does not exist on type '{}'.": 3,
-        "Property 'overwrite' does not exist on type '{}'.": 5,
+        "Property 'overwrite' does not exist on type '{}'.": 4,
         "Property 'rel' does not exist on type '{ dir: any; rel: string; } | undefined'.": 1,
         "Property 'scan' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
-        "Property 'scan' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'selectedMcpIds' does not exist on type '{}'.": 2,
-        "Property 'selectedNames' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
-        "Property 'selectedPluginNames' does not exist on type '{}'.": 2,
-        "Property 'selectedPresetIds' does not exist on type '{}'.": 2,
+        "Property 'selectedMcpIds' does not exist on type '{}'.": 1,
+        "Property 'selectedPluginNames' does not exist on type '{}'.": 1,
+        "Property 'selectedPresetIds' does not exist on type '{}'.": 1,
         "Property 'selectedRels' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
-        "Property 'selectedRels' does not exist on type '{}'.": 2,
-        "Property 'selectedSettingIds' does not exist on type '{}'.": 2,
-        "Property 'selectedSkillIds' does not exist on type '{}'.": 2,
+        "Property 'selectedRels' does not exist on type '{}'.": 1,
+        "Property 'selectedSettingIds' does not exist on type '{}'.": 1,
+        "Property 'selectedSkillIds' does not exist on type '{}'.": 1,
         "Property 'signal' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
-        "Property 'signal' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
         "Property 'signal' does not exist on type '{}'.": 1,
         "Property 'sourceHome' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
-        "Property 'sourceHome' does not exist on type '{ overwrite?: boolean | undefined; }'.": 1,
         "Property 'sourceHome' does not exist on type '{}'.": 1,
         "Property 'userDataDir' does not exist on type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
         "Property 'userDataDir' does not exist on type '{}'.": 1
       },
-      "TS2345": {
-        "Argument of type 'string[] | undefined' is not assignable to parameter of type 'string[]'.": 1
-      },
       "TS2353": {
-        "Object literal may only specify known properties, and 'blocked' does not exist in type '{ recovered: boolean; removedTmp: string[]; }'.": 1,
-        "Object literal may only specify known properties, and 'pendingTxns' does not exist in type '{ recovered: boolean; removedTmp: string[]; }'.": 1,
-        "Object literal may only specify known properties, and 'scan' does not exist in type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1,
-        "Object literal may only specify known properties, and 'scan' does not exist in type '{ overwrite?: boolean | undefined; }'.": 1
+        "Object literal may only specify known properties, and 'scan' does not exist in type '{ overwrite?: boolean | undefined; deferJournalDone?: boolean | undefined; }'.": 1
       },
       "TS7005": {
-        "Variable 'credentials' implicitly has an 'any[]' type.": 2,
-        "Variable 'current' implicitly has an 'any[]' type.": 1,
-        "Variable 'entries' implicitly has an 'any[]' type.": 2,
         "Variable 'found' implicitly has an 'any[]' type.": 2,
-        "Variable 'removed' implicitly has an 'any[]' type.": 1,
-        "Variable 'results' implicitly has an 'any[]' type.": 4
+        "Variable 'removed' implicitly has an 'any[]' type.": 1
       },
       "TS7006": {
-        "Parameter 'a' implicitly has an 'any' type.": 1,
-        "Parameter 'b' implicitly has an 'any' type.": 1,
         "Parameter 'dest' implicitly has an 'any' type.": 1,
         "Parameter 'destDir' implicitly has an 'any' type.": 1,
         "Parameter 'destIds' implicitly has an 'any' type.": 1,
-        "Parameter 'destSessions' implicitly has an 'any' type.": 1,
         "Parameter 'destSkills' implicitly has an 'any' type.": 1,
-        "Parameter 'destTarget' implicitly has an 'any' type.": 2,
+        "Parameter 'destTarget' implicitly has an 'any' type.": 1,
         "Parameter 'dir' implicitly has an 'any' type.": 1,
-        "Parameter 'entry' implicitly has an 'any' type.": 5,
         "Parameter 'event' implicitly has an 'any' type.": 3,
         "Parameter 'explicit' implicitly has an 'any' type.": 1,
-        "Parameter 'file' implicitly has an 'any' type.": 5,
+        "Parameter 'file' implicitly has an 'any' type.": 2,
         "Parameter 'from' implicitly has an 'any' type.": 1,
-        "Parameter 'home' implicitly has an 'any' type.": 1,
         "Parameter 'id' implicitly has an 'any' type.": 2,
         "Parameter 'journal' implicitly has an 'any' type.": 1,
         "Parameter 'journalFile' implicitly has an 'any' type.": 1,
@@ -3926,50 +3796,36 @@
         "Parameter 'payload' implicitly has an 'any' type.": 1,
         "Parameter 'peer' implicitly has an 'any' type.": 1,
         "Parameter 'prefix' implicitly has an 'any' type.": 1,
-        "Parameter 'rel' implicitly has an 'any' type.": 3,
+        "Parameter 'rel' implicitly has an 'any' type.": 2,
         "Parameter 'right' implicitly has an 'any' type.": 1,
         "Parameter 'root' implicitly has an 'any' type.": 5,
-        "Parameter 'row' implicitly has an 'any' type.": 6,
+        "Parameter 'row' implicitly has an 'any' type.": 4,
         "Parameter 'scan' implicitly has an 'any' type.": 1,
         "Parameter 'server' implicitly has an 'any' type.": 1,
         "Parameter 'servers' implicitly has an 'any' type.": 1,
-        "Parameter 'sessionsRoot' implicitly has an 'any' type.": 5,
+        "Parameter 'sessionsRoot' implicitly has an 'any' type.": 2,
         "Parameter 'signal' implicitly has an 'any' type.": 1,
         "Parameter 'sourceDir' implicitly has an 'any' type.": 1,
-        "Parameter 'sourceHome' implicitly has an 'any' type.": 4,
+        "Parameter 'sourceHome' implicitly has an 'any' type.": 2,
         "Parameter 'target' implicitly has an 'any' type.": 1,
-        "Parameter 'text' implicitly has an 'any' type.": 2,
         "Parameter 'to' implicitly has an 'any' type.": 1,
         "Parameter 'userDataDir' implicitly has an 'any' type.": 2
       },
       "TS7031": {
         "Binding element 'agentsSkillsRoot' implicitly has an 'any' type.": 1,
-        "Binding element 'blocks' implicitly has an 'any' type.": 1,
         "Binding element 'destSkills' implicitly has an 'any' type.": 1,
-        "Binding element 'destTarget' implicitly has an 'any' type.": 1,
         "Binding element 'extraSkillDirs' implicitly has an 'any' type.": 1,
         "Binding element 'journalFile' implicitly has an 'any' type.": 2,
         "Binding element 'onProgress' implicitly has an 'any' type.": 2,
-        "Binding element 'order' implicitly has an 'any' type.": 1,
-        "Binding element 'overwrite' implicitly has an 'any' type.": 5,
-        "Binding element 'preamble' implicitly has an 'any' type.": 1,
-        "Binding element 'refs' implicitly has an 'any' type.": 1,
-        "Binding element 'scan' implicitly has an 'any' type.": 4,
-        "Binding element 'selectedIds' implicitly has an 'any' type.": 4,
+        "Binding element 'overwrite' implicitly has an 'any' type.": 2,
+        "Binding element 'scan' implicitly has an 'any' type.": 2,
+        "Binding element 'selectedIds' implicitly has an 'any' type.": 2,
         "Binding element 'signal' implicitly has an 'any' type.": 2,
-        "Binding element 'source' implicitly has an 'any' type.": 1,
-        "Binding element 'sourceHome' implicitly has an 'any' type.": 1
+        "Binding element 'source' implicitly has an 'any' type.": 1
       },
       "TS7034": {
-        "Variable 'credentials' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'current' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'entries' implicitly has type 'any[]' in some locations where its type cannot be determined.": 2,
         "Variable 'found' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'removed' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1,
-        "Variable 'results' implicitly has type 'any[]' in some locations where its type cannot be determined.": 4
-      },
-      "TS7057": {
-        "'yield' expression implicitly results in an 'any' type because its containing generator lacks a return-type annotation.": 1
+        "Variable 'removed' implicitly has type 'any[]' in some locations where its type cannot be determined.": 1
       }
     },
     "src/main/desktop-install-control.js": {
@@ -4235,97 +4091,6 @@
         "Variable 'muxAbort' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
-    "src/main/dshd-daemon-runner.mjs": {
-      "TS7005": {
-        "Variable 'launch' implicitly has an 'any' type.": 5
-      },
-      "TS7006": {
-        "Parameter 'err' implicitly has an 'any' type.": 2,
-        "Parameter 'ms' implicitly has an 'any' type.": 1,
-        "Parameter 'promise' implicitly has an 'any' type.": 1,
-        "Parameter 'reason' implicitly has an 'any' type.": 1,
-        "Parameter 'record' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'launch' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      }
-    },
-    "src/main/dshd-remote.js": {
-      "TS1064": {
-        "The return type of an async function or method must be the global Promise<T> type. Did you mean to write 'Promise<object>'?": 1
-      },
-      "TS18046": {
-        "'err' is of type 'unknown'.": 1
-      },
-      "TS2339": {
-        "Property 'address' does not exist on type 'string | AddressInfo'.": 1,
-        "Property 'assertCurrent' does not exist on type '{ api: { DSH_VENDOR_PACKAGES?: readonly string[] | undefined; }; home: string; config: object; daemonConfig: object; }'.": 1,
-        "Property 'code' does not exist on type 'Error'.": 1,
-        "Property 'code' does not exist on type '{}'.": 4,
-        "Property 'expiresAtMs' does not exist on type '{ relayEnabled: boolean; url: null; qr: null; }'.": 3,
-        "Property 'getHarnessOrigin' does not exist on type '{ getConfig: () => object; saveConfig: (patch: object) => object; getHomeDir: () => string; safeStorage?: SafeStorage | null | undefined; log?: ((line: string) => void) | undefined; ... <n> more ...; execFile?: typeof execFile | undefined; }'.": 2,
-        "Property 'getSessionCookie' does not exist on type '{ getConfig: () => object; saveConfig: (patch: object) => object; getHomeDir: () => string; safeStorage?: SafeStorage | null | undefined; log?: ((line: string) => void) | undefined; ... <n> more ...; execFile?: typeof execFile | undefined; }'.": 2,
-        "Property 'git' does not exist on type '{ getConfig: () => object; saveConfig: (patch: object) => object; getHomeDir: () => string; safeStorage?: SafeStorage | null | undefined; log?: ((line: string) => void) | undefined; ... <n> more ...; execFile?: typeof execFile | undefined; }'.": 1,
-        "Property 'linkUrl' does not exist on type '{ relayEnabled: boolean; url: null; qr: null; }'.": 1,
-        "Property 'message' does not exist on type '{}'.": 1,
-        "Property 'readyReject' does not exist on type '{ child: ChildProcess; stopping: boolean; }'.": 1,
-        "Property 'readyReject' does not exist on type '{ child: ChildProcessWithoutNullStreams; stopping: boolean; stderrTail: string; }'.": 3,
-        "Property 'readyResolve' does not exist on type '{ child: ChildProcessWithoutNullStreams; stopping: boolean; stderrTail: string; }'.": 1,
-        "Property 'remoteEnabled' does not exist on type 'object'.": 2,
-        "Property 'remoteRelayEndpoint' does not exist on type 'object'.": 4,
-        "Property 'remoteRelayToken' does not exist on type 'object'.": 1,
-        "Property 'remoteRelayUrl' does not exist on type 'object'.": 4,
-        "Property 'stopPromise' does not exist on type '{ child: ChildProcess; stopping: boolean; }'.": 5
-      },
-      "TS2345": {
-        "Argument of type '{ child: ChildProcess; stopping: boolean; } | null' is not assignable to parameter of type '{ child: ChildProcess; stopping: boolean; }'.": 1,
-        "Argument of type '{ child: ChildProcessWithoutNullStreams; stopping: boolean; stderrTail: string; }' is not assignable to parameter of type '{ child: ChildProcess; stopping: boolean; readyReject: (err: Error) => void; }'.": 1
-      },
-      "TS2351": {
-        "This expression is not constructable.": 2
-      },
-      "TS2353": {
-        "Object literal may only specify known properties, and 'assertCurrent' does not exist in type '{ api: { DSH_VENDOR_PACKAGES?: readonly string[] | undefined; }; home: string; config: object; daemonConfig: object; }'.": 1,
-        "Object literal may only specify known properties, and 'linkUrl' does not exist in type '{ relayEnabled: boolean; url: null; qr: null; }'.": 1
-      },
-      "TS2367": {
-        "This comparison appears to be unintentional because the types '{ child: ChildProcessWithoutNullStreams; stopping: boolean; stderrTail: string; } | null' and '{ child: ChildProcess; stopping: boolean; readyReject: (err: Error) => void; }' have no overlap.": 1
-      },
-      "TS2739": {
-        "Type '{}' is missing the following properties from type '{ getConfig: () => object; saveConfig: (patch: object) => object; getHomeDir: () => string; safeStorage?: SafeStorage | null | undefined; log?: ((line: string) => void) | undefined; ... <n> more ...; execFile?: typeof execFile | undefined; }': getConfig, saveConfig, getHomeDir": 1
-      },
-      "TS2810": {
-        "Expected 1 argument, but got 0. 'new Promise()' needs a JSDoc hint to produce a 'resolve' that can be called without arguments.": 2
-      },
-      "TS7005": {
-        "Variable 'readyReject' implicitly has an 'any' type.": 1,
-        "Variable 'readyResolve' implicitly has an 'any' type.": 1
-      },
-      "TS7006": {
-        "Parameter 'err' implicitly has an 'any' type.": 1,
-        "Parameter 'handle' implicitly has an 'any' type.": 1,
-        "Parameter 'id' implicitly has an 'any' type.": 2,
-        "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'next' implicitly has an 'any' type.": 1,
-        "Parameter 'origin' implicitly has an 'any' type.": 1
-      },
-      "TS7022": {
-        "'gitTunnelStarting' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.": 1,
-        "'startingTunnel' implicitly has type 'any' because it does not have a type annotation and is referenced directly or indirectly in its own initializer.": 1
-      },
-      "TS7023": {
-        "'refreshPairing' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.": 1,
-        "'startDaemon' implicitly has return type 'any' because it does not have a return type annotation and is referenced directly or indirectly in one of its return expressions.": 1
-      },
-      "TS7031": {
-        "Binding element 'revokeLink' implicitly has an 'any' type.": 1
-      },
-      "TS7034": {
-        "Variable 'readyReject' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'readyResolve' implicitly has type 'any' in some locations where its type cannot be determined.": 1
-      }
-    },
     "src/main/editors.js": {
       "TS2739": {
         "Type '{}' is missing the following properties from type '{ cwd: string; relativePath: string; }': cwd, relativePath": 1,
@@ -4556,7 +4321,7 @@
       },
       "TS7006": {
         "Parameter 'args' implicitly has an 'any' type.": 4,
-        "Parameter 'cwd' implicitly has an 'any' type.": 17,
+        "Parameter 'cwd' implicitly has an 'any' type.": 16,
         "Parameter 'emit' implicitly has an 'any' type.": 1,
         "Parameter 'entry' implicitly has an 'any' type.": 1,
         "Parameter 'existingNames' implicitly has an 'any' type.": 1,
@@ -4883,22 +4648,22 @@
       "TS7006": {
         "Parameter 'error' implicitly has an 'any' type.": 1,
         "Parameter 'extra' implicitly has an 'any' type.": 1,
-        "Parameter 'fetchedAt' implicitly has an 'any' type.": 3,
+        "Parameter 'fetchedAt' implicitly has an 'any' type.": 2,
         "Parameter 'install' implicitly has an 'any' type.": 1,
-        "Parameter 'item' implicitly has an 'any' type.": 2,
+        "Parameter 'item' implicitly has an 'any' type.": 1,
         "Parameter 'items' implicitly has an 'any' type.": 1,
         "Parameter 'locale' implicitly has an 'any' type.": 7,
         "Parameter 'map' implicitly has an 'any' type.": 1,
         "Parameter 'owner' implicitly has an 'any' type.": 1,
-        "Parameter 'plugin' implicitly has an 'any' type.": 3,
+        "Parameter 'plugin' implicitly has an 'any' type.": 2,
         "Parameter 'ref' implicitly has an 'any' type.": 1,
-        "Parameter 'registry' implicitly has an 'any' type.": 4,
+        "Parameter 'registry' implicitly has an 'any' type.": 3,
         "Parameter 'repo' implicitly has an 'any' type.": 1,
         "Parameter 'row' implicitly has an 'any' type.": 1,
         "Parameter 'spec' implicitly has an 'any' type.": 1,
         "Parameter 'token' implicitly has an 'any' type.": 2,
         "Parameter 'url' implicitly has an 'any' type.": 1,
-        "Parameter 'value' implicitly has an 'any' type.": 4,
+        "Parameter 'value' implicitly has an 'any' type.": 3,
         "Parameter 'warning' implicitly has an 'any' type.": 1
       },
       "TS7034": {
@@ -5022,7 +4787,7 @@
         "Parameter 'left' implicitly has an 'any' type.": 1,
         "Parameter 'lockCommits' implicitly has an 'any' type.": 1,
         "Parameter 'name' implicitly has an 'any' type.": 1,
-        "Parameter 'plugin' implicitly has an 'any' type.": 6,
+        "Parameter 'plugin' implicitly has an 'any' type.": 5,
         "Parameter 'right' implicitly has an 'any' type.": 1,
         "Parameter 'row' implicitly has an 'any' type.": 2,
         "Parameter 'spec' implicitly has an 'any' type.": 2,
@@ -6936,15 +6701,13 @@
         "Parameter 'reason' implicitly has an 'any' type.": 1,
         "Parameter 'rel' implicitly has an 'any' type.": 2,
         "Parameter 'row' implicitly has an 'any' type.": 5,
-        "Parameter 'rows' implicitly has an 'any' type.": 2,
+        "Parameter 'rows' implicitly has an 'any' type.": 1,
         "Parameter 'selections' implicitly has an 'any' type.": 1,
         "Parameter 'source' implicitly has an 'any' type.": 1,
-        "Parameter 'status' implicitly has an 'any' type.": 1,
         "Parameter 'targetId' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 2
       },
       "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ 'llm-deepseek': string; 'llm-pi-ai': string; 'agent-default-model': string; 'vision-fallback': string; 'ui-theme': string; 'agents-md': string; }'.": 1,
         "Element implicitly has an 'any' type because expression of type 'any' can't be used to index type '{ sessions: { name: string; hint: string; }; skills: { name: string; hint: string; }; plugins: { name: string; hint: string; }; mcp: { name: string; hint: string; }; settings: { name: string; hint: string; }; presets: { ...; }; }'.": 2
       }
     },
@@ -7144,7 +6907,7 @@
         "Property 'watchShellTheme' does not exist on type 'Window & typeof globalThis'.": 2
       },
       "TS2531": {
-        "Object is possibly 'null'.": 40
+        "Object is possibly 'null'.": 27
       },
       "TS7005": {
         "Variable 'lastUpdateCheck' implicitly has an 'any' type.": 2,
@@ -8227,7 +7990,6 @@
         "Parameter 'seq' implicitly has an 'any' type.": 1,
         "Parameter 'state' implicitly has an 'any' type.": 1,
         "Parameter 't' implicitly has an 'any' type.": 1,
-        "Parameter 'targetDeviceId' implicitly has an 'any' type.": 1,
         "Parameter 'uiWorkspaceSvc' implicitly has an 'any' type.": 1,
         "Parameter 'workspacesSvc' implicitly has an 'any' type.": 1
       },
@@ -8295,31 +8057,19 @@
       },
       "TS7031": {
         "Binding element 'activeSpaceId' implicitly has an 'any' type.": 1,
-        "Binding element 'buildCmd' implicitly has an 'any' type.": 1,
-        "Binding element 'bundleIdInput' implicitly has an 'any' type.": 2,
+        "Binding element 'bundleIdInput' implicitly has an 'any' type.": 1,
         "Binding element 'busy' implicitly has an 'any' type.": 1,
         "Binding element 'children' implicitly has an 'any' type.": 1,
-        "Binding element 'cloudSessionInput' implicitly has an 'any' type.": 2,
+        "Binding element 'cloudSessionInput' implicitly has an 'any' type.": 1,
         "Binding element 'cwd' implicitly has an 'any' type.": 1,
         "Binding element 'decoded' implicitly has an 'any' type.": 1,
         "Binding element 'desc' implicitly has an 'any' type.": 1,
-        "Binding element 'isToLocal' implicitly has an 'any' type.": 1,
-        "Binding element 'label' implicitly has an 'any' type.": 1,
-        "Binding element 'mode' implicitly has an 'any' type.": 1,
-        "Binding element 'onChange' implicitly has an 'any' type.": 1,
         "Binding element 'onSelect' implicitly has an 'any' type.": 1,
         "Binding element 'onToggle' implicitly has an 'any' type.": 1,
         "Binding element 'open' implicitly has an 'any' type.": 1,
-        "Binding element 'placeholder' implicitly has an 'any' type.": 1,
         "Binding element 'selected' implicitly has an 'any' type.": 1,
-        "Binding element 'setBuildCmd' implicitly has an 'any' type.": 1,
-        "Binding element 'setBundleIdInput' implicitly has an 'any' type.": 1,
-        "Binding element 'setCloudSessionInput' implicitly has an 'any' type.": 1,
-        "Binding element 'setSnapshotId' implicitly has an 'any' type.": 1,
-        "Binding element 'snapshotId' implicitly has an 'any' type.": 1,
-        "Binding element 't' implicitly has an 'any' type.": 1,
         "Binding element 'title' implicitly has an 'any' type.": 2,
-        "Binding element 'value' implicitly has an 'any' type.": 2,
+        "Binding element 'value' implicitly has an 'any' type.": 1,
         "Binding element 'workspaceInput' implicitly has an 'any' type.": 1
       }
     },
@@ -8377,7 +8127,6 @@
         "Parameter 's' implicitly has an 'any' type.": 1,
         "Parameter 'signedIn' implicitly has an 'any' type.": 4,
         "Parameter 'src' implicitly has an 'any' type.": 4,
-        "Parameter 'v' implicitly has an 'any' type.": 1,
         "Parameter 'value' implicitly has an 'any' type.": 2,
         "Parameter 'values' implicitly has an 'any' type.": 1
       }
@@ -8517,7 +8266,6 @@
         "Parameter 'activeTarget' implicitly has an 'any' type.": 1,
         "Parameter 'cloudState' implicitly has an 'any' type.": 1,
         "Parameter 'createdId' implicitly has an 'any' type.": 2,
-        "Parameter 'dev' implicitly has an 'any' type.": 1,
         "Parameter 'execKind' implicitly has an 'any' type.": 1,
         "Parameter 'fallbackError' implicitly has an 'any' type.": 1,
         "Parameter 'inStoreMode' implicitly has an 'any' type.": 1,
@@ -8610,19 +8358,13 @@
         "Parameter 'v' implicitly has an 'any' type.": 5
       },
       "TS7031": {
-        "Binding element 'activeSpaceId' implicitly has an 'any' type.": 1,
         "Binding element 'controller' implicitly has an 'any' type.": 2,
         "Binding element 'cwd' implicitly has an 'any' type.": 5,
         "Binding element 'decoded' implicitly has an 'any' type.": 1,
         "Binding element 'direction' implicitly has an 'any' type.": 1,
-        "Binding element 'isBusy' implicitly has an 'any' type.": 1,
         "Binding element 'mode' implicitly has an 'any' type.": 1,
-        "Binding element 'onBrowseFolder' implicitly has an 'any' type.": 1,
-        "Binding element 'sessionController' implicitly has an 'any' type.": 1,
         "Binding element 'sessionId' implicitly has an 'any' type.": 6,
-        "Binding element 't' implicitly has an 'any' type.": 1,
-        "Binding element 'transfer' implicitly has an 'any' type.": 1,
-        "Binding element 'translate' implicitly has an 'any' type.": 1
+        "Binding element 't' implicitly has an 'any' type.": 1
       }
     },
     "vendor/dsh-cloud/client-src/index.js": {
@@ -8634,7 +8376,7 @@
       },
       "TS7005": {
         "Variable 'injectedConnection' implicitly has an 'any' type.": 2,
-        "Variable 'injectedSessions' implicitly has an 'any' type.": 2,
+        "Variable 'injectedSessions' implicitly has an 'any' type.": 1,
         "Variable 'injectedUiWorkspace' implicitly has an 'any' type.": 1,
         "Variable 'injectedWorkspaces' implicitly has an 'any' type.": 1
       },
@@ -8652,18 +8394,9 @@
         "Variable 'injectedWorkspaces' implicitly has type 'any' in some locations where its type cannot be determined.": 1
       }
     },
-    "vendor/dsh-cloud/client-src/locales.js": {
-      "TS7053": {
-        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type 'Readonly<{ 'launcher.menu': \"Account & Settings Menu\"; 'launcher.settings': \"Settings\"; 'launcher.account': \"Wisle Account\"; 'launcher.accountSignIn': \"Sign in…\"; 'launcher.accountManage': \"Manage Accounts\"; ... <n> more ...; 'common.retry': \"Retry\"; }>'.": 1,
-        "Element implicitly has an 'any' type because expression of type 'string' can't be used to index type 'Readonly<{ 'launcher.menu': \"账号与设置菜单\"; 'launcher.settings': \"设置\"; 'launcher.account': \"鲸屿账号\"; 'launcher.accountSignIn': \"登录账号…\"; 'launcher.accountManage': \"账号管理\"; 'launcher.signIn': \"登录鲸屿账号\"; 'launcher.signOut': \"退出鲸屿账号\"; ... <n> more ...; 'common.retry': \"重试\"; }> | Readonly<...>'.": 1
-      }
-    },
     "vendor/dsh-cloud/client-src/multiplexer-boot.js": {
       "TS2339": {
-        "Property 'executionTarget' does not exist on type '{}'.": 2,
-        "Property 'sessionId' does not exist on type '{}'.": 3,
-        "Property 'targetDeviceId' does not exist on type '{}'.": 1,
-        "Property 'targetMode' does not exist on type '{}'.": 1
+        "Property 'sessionId' does not exist on type '{}'.": 3
       },
       "TS7005": {
         "Variable 'activeCloudBackends' implicitly has an 'any[]' type.": 2,
@@ -8682,7 +8415,6 @@
         "Parameter 'rawState' implicitly has an 'any' type.": 1,
         "Parameter 'reason' implicitly has an 'any' type.": 1,
         "Parameter 'signal' implicitly has an 'any' type.": 1,
-        "Parameter 'sp' implicitly has an 'any' type.": 1,
         "Parameter 'state' implicitly has an 'any' type.": 2,
         "Parameter 'uplink' implicitly has an 'any' type.": 1
       },
@@ -8903,12 +8635,10 @@
     },
     "vendor/dsh-whale/lib/bots/items-queries.js": {
       "TS18047": {
-        "'ctx.activeSet' is possibly 'null'.": 1,
-        "'item' is possibly 'null'.": 8
+        "'ctx.activeSet' is possibly 'null'.": 1
       },
       "TS2339": {
         "Property 'before' does not exist on type '{ limit?: 50 | undefined; }'.": 1,
-        "Property 'limit' does not exist on type '{}'.": 1,
         "Property 'ownerBotId' does not exist on type '{ now?: number | undefined; includeSnoozed?: boolean | undefined; }'.": 1
       },
       "TS2358": {
@@ -9014,22 +8744,15 @@
       }
     },
     "vendor/dsh-whale/lib/bots/session-runtime.js": {
-      "TS2339": {
-        "Property 'message' does not exist on type '{}'.": 1
-      },
-      "TS2345": {
-        "Argument of type '{ note: string; } | {}' is not assignable to parameter of type '{ template?: null | undefined; note?: null | undefined; } | undefined'.": 1
-      },
       "TS7006": {
-        "Parameter 'bot' implicitly has an 'any' type.": 2,
-        "Parameter 'botId' implicitly has an 'any' type.": 4,
+        "Parameter 'bot' implicitly has an 'any' type.": 1,
+        "Parameter 'botId' implicitly has an 'any' type.": 2,
         "Parameter 'e' implicitly has an 'any' type.": 1,
-        "Parameter 'event' implicitly has an 'any' type.": 2,
+        "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'g' implicitly has an 'any' type.": 2,
         "Parameter 'm' implicitly has an 'any' type.": 1,
         "Parameter 'row' implicitly has an 'any' type.": 1,
-        "Parameter 'session' implicitly has an 'any' type.": 1,
-        "Parameter 'sid' implicitly has an 'any' type.": 1
+        "Parameter 'session' implicitly has an 'any' type.": 1
       },
       "TS7031": {
         "Binding element 'cwd' implicitly has an 'any' type.": 2,

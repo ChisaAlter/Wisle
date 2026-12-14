@@ -21,13 +21,6 @@ const { rendererFile } = require('./paths');
 const { getMainWindow, getLauncherWindow, sendToLauncher } = require('./window');
 
 /**
- * Update-facing startup phase extracted from index.js (#439 P3-4): the update
- * attention/notification backend, the shell-anchored update center window,
- * ask options, the slim-package cold-start gate wiring, the parked late
- * update check drainer, and the desktop `dshDesktop.updates.open()` entry.
- * Behavior unchanged; mutable entry state and cross-phase collaborators
- * arrive as explicit deps.
- *
  * @param {object} deps
  * @param {import('./app-shell-state').ShellState} deps.state
  * @param {{ log: (line: string, level?: string) => void }} deps.dsh

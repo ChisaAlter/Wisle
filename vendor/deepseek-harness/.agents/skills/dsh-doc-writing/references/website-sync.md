@@ -75,8 +75,6 @@ pnpm docs:check
 
 If Markdown link checks pass but the site build reports a missing fragment, follow the `verify-doc-site-fragments` source and target paths. Preserve the English GitHub id with an explicit alias in authored Markdown or in the owning generator.
 
-Other available commands follow; [WhaleIsle policy](../../../../../../docs/maintenance/README.md) selects necessary checks after implementation, without a mandatory pre-commit chain:
-
 ```sh
 pnpm run test:docs
 pnpm run doc-sync

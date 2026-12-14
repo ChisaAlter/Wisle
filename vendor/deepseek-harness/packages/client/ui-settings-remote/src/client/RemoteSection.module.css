@@ -88,6 +88,8 @@
   gap: 16px;
   width: 280px;
   max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
   padding: 20px 20px 24px;
   box-sizing: border-box;
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
@@ -97,6 +99,10 @@
   background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-1));
   box-shadow: var(--dsw-elevation-stroke), var(--dsh-popover-shadow, var(--dsw-shadow-lv3));
   color: var(--dsw-alias-label-primary);
+}
+
+.panel > * {
+  flex-shrink: 0;
 }
 
 .panelHeader {

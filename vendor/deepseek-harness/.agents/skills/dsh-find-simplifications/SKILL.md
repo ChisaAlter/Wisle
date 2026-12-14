@@ -5,8 +5,6 @@ description: Find evidence-backed simplifications in DeepSeek Harness code, APIs
 
 # Finding DeepSeek Harness Simplifications
 
-[WhaleIsle maintenance policy](../../../../../docs/maintenance/README.md) alone owns execution order, scope and verification. This skill offers diagnosis and contract-preserving simplification guidance, with no independent approval or test chain.
-
 Find changes that remove maintained obligations: APIs, representations, lifecycle states, configuration paths, dependencies, tests, or documentation. Prefer a few well-supported candidates over a count of deletions. This is guidance, not a checklist; keep the user's scope and distinguish a survey from permission to implement its proposals.
 
 ## Establish scope and constraints
@@ -64,4 +62,4 @@ Ordinary fixes need no new note or supersession audit. For a lasting decision, u
 
 When folding another branch, compare its independent diff against the target base, port only supported non-overlapping proposals, and consolidate overlapping rationale. Closing another PR requires authorization or clear ownership of that housekeeping.
 
-After implementation, select necessary checks under the host policy; no fixed doc-sync/lint/test chain applies. Report the authorized areas, supported findings, changes and actual verification. A survey does not authorize a push or CI run, and an unverified search is not exhaustive.
+Report the scope, supporting evidence, changes and verification. Identify any areas that remain unverified.

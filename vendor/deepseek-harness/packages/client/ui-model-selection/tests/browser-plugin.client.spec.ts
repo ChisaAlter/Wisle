@@ -83,6 +83,7 @@ async function bench(
   const ctx = new Context()
   let defaultSelection: ModelSelection = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }
   let selected = defaultSelection
+  const writesDefault: boolean[] = []
   const calls = { models: 0, select: 0 }
   const projections = new Map<SessionId, SnapshotStore<ModelSelectionProjection | undefined>>()
   // Whether the Host advertises available models for the current route.
@@ -104,7 +105,8 @@ async function bench(
         },
       })
     },
-    selectModel: (payload: { sessionId: SessionId; provider: string; model: string; reasoningEffort?: string }) => {
+    selectModel: (payload: { sessionId: SessionId; provider: string; model: string; reasoningEffort?: string; saveAsDefault?: boolean }) => {
+      writesDefault.push(payload.saveAsDefault !== false)
       calls.select += 1
       if (selectionFailure !== undefined) return Promise.resolve({ ok: false as const, error: selectionFailure })
       selected = {
@@ -169,6 +171,7 @@ async function bench(
   }>()
   const addressed = new Set<SessionId>()
   ctx.provide('sessions', {
+    list: { getSnapshot: () => ({ byId: {} }) },
     scope: (id: SessionId) => scopes.get(id),
     binding: (id: SessionId) => bindings.get(id),
     subagentAddress: (id: SessionId) => addressed.has(id)
@@ -201,7 +204,7 @@ async function bench(
     return { ...handle, projection }
   }
   return {
-    ctx, fiber, mint, calls, remote, track,
+    ctx, fiber, mint, calls, remote, track, writesDefault,
     contribution: () => contribution!,
     popup: (): PopupSelectSpec => {
       const ui = contribution!.ui
@@ -289,6 +292,23 @@ describe('ui-model-selection dual entry', () => {
     } finally {
       await b.ctx.fiber.dispose()
     }
+  })
+
+  it('keeps a session-only choice across catalog refresh without changing other sessions', async () => {
+    const b = await bench()
+    b.mint('private')
+    b.mint('public')
+    const first = b.seat().inject!(sid('private'))
+    const second = b.seat().inject!(sid('public'))
+    const selection = { provider: 'deepseek-official', model: 'deepseek-v4-pro' }
+    first.setSessionOnly!(true)
+    await first.select(selection)
+    await first.select({ ...selection, reasoningEffort: 'max' })
+    expect(first.directory.getSnapshot().sessionOnly).toBe(true)
+    await second.select(selection)
+    first.setSessionOnly!(false)
+    await first.select(selection)
+    expect(b.writesDefault).toEqual([false, false, true, true])
   })
 
   it('a seat selection is the current the popup marks active next — one shared state', async () => {

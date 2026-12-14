@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { checkInstallSpace } = require('../../main/install-space');
-const { renameWithRetrySync } = require('../../shared/fs-safe');
+const { renameWithRetrySync, removeTreeSync } = require('../../shared/fs-safe');
 const manifest = require('./manifest');
 const zip = require('./zip');
 
@@ -307,7 +307,7 @@ function finalizeCommittedStaging(targetDir, stagingDir, journal, fsx, deps) {
       try { pruneEmptyDirs(targetDir, op.path, deps); } catch { /* non-fatal */ }
     }
   }
-  try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+  try { removeTreeSync(stagingDir, { io: fsx }); } catch { /* non-fatal */ }
 }
 
 /**
@@ -369,7 +369,7 @@ function recoverSingleStagingDir(targetDir, stagingDir, fsx, deps) {
       journal = prev.journal;
     } else {
       if (!hasStagingBackups(stagingDir, fsx)) {
-        try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+        try { removeTreeSync(stagingDir, { io: fsx }); } catch { /* non-fatal */ }
         return null;
       }
       const errorMsg = primary.missing && prev.missing
@@ -384,7 +384,7 @@ function recoverSingleStagingDir(targetDir, stagingDir, fsx, deps) {
   }
   const errors = rollbackJournal(targetDir, stagingDir, journal, fsx, deps);
   if (errors.length === 0) {
-    try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+    try { removeTreeSync(stagingDir, { io: fsx }); } catch { /* non-fatal */ }
     return null;
   }
   return { stagingDir, errors };
@@ -407,7 +407,7 @@ function recoverPendingDeltas(targetDir, deps = {}) {
   for (const name of names) {
     if (typeof name !== 'string' || !name.startsWith(STAGING_PREFIX)) continue;
     const stagingDir = path.join(targetDir, name);
-    try { if (!fsx.statSync(stagingDir).isDirectory()) continue; } catch { continue; }
+    try { if (!fsx.lstatSync(stagingDir).isDirectory()) continue; } catch { continue; }
     const failure = recoverSingleStagingDir(targetDir, stagingDir, fsx, deps);
     if (failure) failed.push(failure);
     else recovered += 1;
@@ -618,13 +618,13 @@ async function applyDeltaFile(zipFile, targetDir, options = {}, deps = {}) {
         throw err;
       }
     }
-    try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* shell cleans */ }
+    try { removeTreeSync(stagingDir, { io: fsx }); } catch { /* shell cleans */ }
     if (error instanceof DeltaApplyError) {
       throw error;
     }
     throw new DeltaApplyError('apply-failed', error.message || String(error));
   }
-  try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+  try { removeTreeSync(stagingDir, { io: fsx }); } catch { /* non-fatal */ }
   return {
     ok: true,
     fromVersion: doc.fromVersion,

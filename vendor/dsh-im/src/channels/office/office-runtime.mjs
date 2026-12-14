@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import { t } from '../shared/i18n.mjs';
 import { OfficeTransport } from './office-transport.mjs';
-import { OFFICE_PROTOCOL_VERSION } from './protocol.mjs';
+import { OFFICE_HOOK_NOT_FOUND, OFFICE_PROTOCOL_VERSION } from './protocol.mjs';
 import { OfficeJobExecutor } from './office-job-executor.mjs';
 
 const RETRY_DELAYS = Object.freeze([1_000, 3_000, 10_000, 30_000]);
@@ -11,7 +11,7 @@ function safeConnectionError(error) {
   const code = typeof error?.code === 'string' ? error.code : 'office-connection-failed';
   const messages = {
     'invalid-device-token': t('AI Office 拒绝了 Device Token。'),
-    'office-hook-unavailable': t('AI Office Connector Hook 尚未就绪。'),
+    'office-hook-unavailable': t(OFFICE_HOOK_NOT_FOUND),
     'office-protocol-mismatch': t('AI Office Connector 协议版本不兼容。'),
     'office-transport-failed': t('本机暂时无法访问 AI Office。'),
   };

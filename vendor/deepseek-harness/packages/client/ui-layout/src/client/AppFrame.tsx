@@ -79,8 +79,21 @@ function RightbarColumn(props: { children?: ReactNode }) {
 }
 
 /** Terminal drawer under the conversation column; height 0 keeps the subtree mounted. */
-function TerminalDrawerTrack(props: { children?: ReactNode }) {
-  return <div className={css.terminalDrawerCol} data-dsh-frame-region="terminal">{props.children}</div>
+function TerminalDrawerTrack(props: { collapsed: boolean; children?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const drawer = ref.current
+    if (!drawer) return
+    const doc = drawer.ownerDocument
+    const returnFocus = props.collapsed && drawer.contains(doc.activeElement)
+    // Collapse can animate, but keyboard access must end immediately. Keep the PTYs mounted.
+    drawer.inert = props.collapsed
+    if (returnFocus) {
+      doc.querySelector<HTMLElement>('[data-panel-toggle="terminal"], [data-desktop-header-overflow-btn]')
+        ?.focus({ preventScroll: true })
+    }
+  }, [props.collapsed])
+  return <div ref={ref} className={css.terminalDrawerCol} data-dsh-frame-region="terminal">{props.children}</div>
 }
 
 const MOTION_SPRING_SMOOTH = 'cubic-bezier(0.22, 1, 0.36, 1)'
@@ -669,6 +682,13 @@ export function AppFrame({
   rightbarWidth.current = normal.rightbar
   const drawerWidth = Math.min(PHONE_DRAWER, Math.max(SIDEBAR_MIN, viewport - 48))
   const sidebarWidth = phone ? (sidebarCollapsed ? 0 : drawerWidth) : resolvedSidebarWidth
+  const sidebarColumn = useRef<HTMLDivElement>(null)
+  const sidebarHidden = sidebarWidth === 0
+  // A zero-width column still mounts the workspace actions. Descendants
+  // can override CSS visibility; only a visible compact rail may take Tab.
+  useLayoutEffect(() => {
+    if (sidebarColumn.current) sidebarColumn.current.inert = sidebarHidden
+  }, [sidebarHidden])
   const rightbarTracked = layoutInfo.rightbarTrack && cols.rightbar > 0
   const clusterOverConversation = clusterVisible
   const titlebarDensity = resolveTitlebarDensity(
@@ -870,7 +890,7 @@ export function AppFrame({
           onClick={() => { actions.toggleSidebar() }}
         />
       )}
-      <div className={css.sidebarCol} data-dsh-frame-region="sidebar">
+      <div ref={sidebarColumn} className={css.sidebarCol} data-dsh-frame-region="sidebar">
         {/* Render-site slot call with live concession output: a closed
             sidebar keeps the mounted slot at the compact-rail width, and the
             component sees its rendered state as owner params decided here
@@ -895,7 +915,7 @@ export function AppFrame({
           } : undefined}
         >
           <CenterColumn>{main}</CenterColumn>
-          <TerminalDrawerTrack>
+          <TerminalDrawerTrack collapsed={effectiveTerminalDrawer === 0}>
             <div className={css.terminalMotionInner}>{terminalDrawerSlot}</div>
           </TerminalDrawerTrack>
           <RightbarColumn>

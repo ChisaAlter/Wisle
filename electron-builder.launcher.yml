@@ -3,6 +3,8 @@ productName: Wisle Launcher
 copyright: MIT
 npmRebuild: false
 asarUnpack:
+  - src/main/marketplace-registry-io.js
+  - src/shared/fs-safe.js
   - node_modules/koffi/**/*
   - node_modules/@koromix/koffi-*/**/*
 

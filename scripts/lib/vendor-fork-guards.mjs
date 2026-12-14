@@ -104,6 +104,8 @@ function validateForkMarkerEntries(markers, violations) {
     const lists = [
       ['includes', entry.includes],
       ['excludes', entry.excludes],
+      ['exports', entry.exports],
+      ['ownerOnly', entry.ownerOnly],
     ];
     let invalidList = false;
     let tokenCount = 0;
@@ -121,8 +123,9 @@ function validateForkMarkerEntries(markers, violations) {
         }
       }
     }
-    if (!invalidList && tokenCount === 0) {
-      fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" must define at least one include or exclude token`);
+    const slots = Object.keys(entry.slots ?? {}).length;
+    if (!invalidList && !entry.inventory && !slots && tokenCount === 0) {
+      fail(violations, 'src/shared/harness-desktop-forks.js', `fork marker entry for "${entry.file}" must identify an inventory path or a shared contract`);
     }
   }
 }

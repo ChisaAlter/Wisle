@@ -73,6 +73,8 @@ export const InputBar = memo(function InputBar({
   const inputPhase = useInput(s => s.phase)
   const edit = useInput(s => s.edit) ?? null
   const attachmentIds = useInput(s => s.attachmentIds)
+  const restoringImages = useInput(s => s.restoringImages) === true
+  const imageRestoreError = useInput(s => s.imageRestoreError)
   const hasQueuedTurns = useInput(s => s.queue.length > 0) === true
   const draftEmpty = useInput(s => s.draft === '') ?? true
   const draftBlank = useInput(s => s.draft.trim() === '') ?? true
@@ -97,7 +99,7 @@ export const InputBar = memo(function InputBar({
     && s.draft.startsWith(s.claim.token)
     && s.claim.hint !== undefined
     && s.draft.slice(s.claim.token.length).trim() === ''
-      ? (s.claim.name ?? '')
+      ? s.claim.name
       : '',
   ) ?? ''
   const notice = useNotices(s => s)
@@ -158,7 +160,7 @@ export const InputBar = memo(function InputBar({
   // Send waits for every picked file and every uploading image: uploading and
   // failed drafts both hold the gate (a failed upload is retried or removed,
   // never silently dropped). An image draft without an upload sends inline.
-  const uploadsPending = attachments.some(attachment => attachment.kind === 'file'
+  const uploadsPending = restoringImages || attachments.some(attachment => attachment.kind === 'file'
     ? uploads[attachment.id]?.status !== 'ready'
     : uploads[attachment.id] !== undefined && uploads[attachment.id]?.status !== 'ready')
   // Transient error banner (machine notices, image-intake rejections, and
@@ -176,7 +178,10 @@ export const InputBar = memo(function InputBar({
   const imageLimits = useProjection('imageLimits')
   // Enter while uploads hold the send explains the first failed draft; a Host refusal names its reason.
   const failedUpload = attachments.map(attachment => uploads[attachment.id]).find(upload => upload?.status === 'error')
-  const uploadsHeldText = failedUpload?.status !== 'error'
+  const restoreMessage = imageRestoreError && t(imageRestoreError.unavailable ? 'image.unavailable' : 'image.readFailed', {
+    name: imageRestoreError.name,
+  })
+  const uploadsHeldText = restoringImages ? restoreMessage ?? t('image.loading') : failedUpload?.status !== 'error'
     ? t('file.stillUploading')
     : failedUpload.reason === undefined ? t('file.uploadFailed') : attachmentErrorText(t, failedUpload.reason, imageLimits)
   // Prompt failures are ordinary failures (no create/attach transaction exists
@@ -222,7 +227,7 @@ export const InputBar = memo(function InputBar({
   // exists; the trigger itself is read-only rather than disabled so pointer
   // and keyboard users can reach the recovery action.
   const workspaceTrigger = inert && !removed && onRequestWorkspace !== undefined
-  const isCollapsed = collapsed && variant === 'composer' && !workspaceTrigger && edit === null
+  const isCollapsed = collapsed && variant === 'composer' && !workspaceTrigger && edit === null && !restoreMessage
   const editorDisabled = removed || (locked && !workspaceTrigger)
   const editable = live && !locked && !machineBusy
   const { onResizePointerDown, onResizePointerMove, onResizePointerUp }
@@ -237,7 +242,7 @@ export const InputBar = memo(function InputBar({
   const beamLive = !workspaceTrigger && (machineBusy || running)
   const showBeam = beamLive && composerBeam
   const steeringAvailable = subagent === null || subagent.address.mode === 'continuable'
-  const canSteerQueue = !locked && !machineBusy && !commandMenuOpen && empty && running && steeringAvailable
+  const canSteerQueue = !locked && !machineBusy && !restoringImages && !commandMenuOpen && empty && running && steeringAvailable
     && hasQueuedTurns
 
   useEffect(() => {
@@ -363,17 +368,17 @@ export const InputBar = memo(function InputBar({
   nextPromptRequest.current = requestNextPrompt
   const canSuggest = nextPromptEnabled && variant === 'composer' && open && !blank
     && !running && !locked && !machineBusy && !managed && subagent === null
-    && draftBlank && attachments.length === 0 && edit === null && inputPhase === 'plain'
+    && draftBlank && !restoringImages && attachments.length === 0 && edit === null && inputPhase === 'plain'
 
   useEffect(() => {
     setNextPrompt(null)
     if (!canSuggest || sessionId === undefined || nextPromptRequest.current === undefined) return
     const controller = new AbortController()
-    void nextPromptRequest.current(controller.signal).then(result => {
+    void nextPromptRequest.current(controller.signal).then((result) => {
       if (controller.signal.aborted || result.text === null || result.seq === null) return
       if (acceptedPrompt.current?.sessionId === sessionId && acceptedPrompt.current.seq === result.seq) return
       setNextPrompt(result)
-    }).catch(error => {
+    }).catch((error: unknown) => {
       if (!controller.signal.aborted) console.warn('Next-prompt suggestion failed:', error)
     })
     return () => { controller.abort() }
@@ -381,8 +386,7 @@ export const InputBar = memo(function InputBar({
 
   const acceptNextPrompt = useCallback((): boolean => {
     if (!canSuggest || nextPrompt?.text == null || nextPrompt.seq === null
-      || sessionId === undefined || inputActions === undefined
-      || keyboard?.snapshot.draft.trim() !== '' || keyboard.snapshot.attachmentIds.length !== 0) return false
+      || sessionId === undefined || keyboard.snapshot.draft.trim() !== '' || keyboard.snapshot.attachmentIds.length !== 0) return false
     acceptedPrompt.current = { sessionId, seq: nextPrompt.seq }
     inputActions.setDraft(nextPrompt.text)
     setNextPrompt(null)
@@ -391,7 +395,7 @@ export const InputBar = memo(function InputBar({
 
   useEffect(() => {
     if (editor === null || nextPrompt === null || !canSuggest) return
-    return editor.registerCommand(KEY_TAB_COMMAND, event => {
+    return editor.registerCommand(KEY_TAB_COMMAND, (event) => {
       if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey
         || event.isComposing || editor.isComposing()
         || editor.getRootElement()?.hasAttribute('data-composer-composing')) return false
@@ -439,11 +443,11 @@ export const InputBar = memo(function InputBar({
   // registration survives re-renders without re-arming per keystroke.
   const gate = useRef({
     locked, machineBusy, canSteerQueue, running, steeringAvailable, busyEnter,
-      intakeFiles, uploadsPending, uploadsHeldText, showToast, canAcceptDrop,
+    intakeFiles, uploadsPending, uploadsHeldText, showToast, canAcceptDrop,
   })
   gate.current = {
     locked, machineBusy, canSteerQueue, running, steeringAvailable, busyEnter,
-      intakeFiles, uploadsPending, uploadsHeldText, showToast, canAcceptDrop,
+    intakeFiles, uploadsPending, uploadsHeldText, showToast, canAcceptDrop,
   }
 
   useEffect(() => {
@@ -581,8 +585,8 @@ export const InputBar = memo(function InputBar({
   // state keeps plain Send. A continuable child keeps Send primary and
   // exposes Stop independently, and so does a running session while a
   // message waits for the Host.
-  const primaryStops = running && subagent === null && !sending && (empty || blocked !== undefined)
-  const primaryRetries = !running && subagent === null && empty && retryableFailure !== undefined
+  const primaryStops = running && subagent === null && !sending && (empty || restoringImages || blocked !== undefined)
+  const primaryRetries = !running && !restoringImages && subagent === null && empty && retryableFailure !== undefined
     && !pendingHumanInput && historyOpen && !submissionPending && !disabled && !hasQueuedTurns
     && inputPhase === 'plain' && retry !== undefined
   // Disabled native buttons may omit mouseleave; their tooltip must close from state.
@@ -591,10 +595,11 @@ export const InputBar = memo(function InputBar({
   const interruptible = running && (continuable || (sending && subagent === null))
   const primarySubmitMode = resolveSubmitMode(busyEnter, running, 'enter', steeringAvailable)
   const plainMessageDraft = !empty && inputPhase === 'plain' && !draftStartsWithSlash
+  const primaryBusy = sending || (restoringImages && !restoreMessage && !primaryStops)
   const primaryLabel = primaryStops
     ? t('input.stop')
-    : sending
-      ? t('input.sending')
+    : primaryBusy
+      ? t(restoringImages ? 'image.loading' : 'input.sending')
       : primaryRetries
         ? t('input.continue')
         : running && steeringAvailable && !disabled && !uploadsPending && plainMessageDraft
@@ -627,15 +632,15 @@ export const InputBar = memo(function InputBar({
   })()
 
   const placeholderText = placeholder ?? (disabled
-      ? t('placeholder.unavailable')
-      : managed
-        ? t('placeholder.managed')
+    ? t('placeholder.unavailable')
+    : managed
+      ? t('placeholder.managed')
       // The steer hint deliberately outranks the plan placeholder:
       // while it shows, the whole-queue gesture is genuinely available
       // (the gate never consults plan mode), so the actionable hint wins.
-        : canSteerQueue
-          ? t('placeholder.steerQueue')
-          : planActive ? t('placeholder.plan') : t('placeholder.default'))
+      : canSteerQueue
+        ? t('placeholder.steerQueue')
+        : planActive ? t('placeholder.plan') : t('placeholder.default'))
 
   const inputVars: Record<string, string> = {}
   if (typingFxTextColor !== null) inputVars['--dsh-typing-fx-text-color'] = typingFxTextColor
@@ -694,39 +699,50 @@ export const InputBar = memo(function InputBar({
           {sessionId !== undefined && (
             <div className={css.overlayAnchor} data-composer-overlay>{renderSlot('conversation.input.overlay', {})}</div>
           )}
-        {accessory !== undefined && <div className={css.accessory}>{accessory}</div>}
-        {edit !== null && (
-          <div className={css.editRow} role="status" data-edit-session>
-            <span className={css.editLabel}>{edit.label}</span>
-            <Tooltip label={t('input.editCancel')} side="top" delayMs={500}>
-              <button
-                type="button"
-                className={css.editCancel}
-                aria-label={t('input.editCancel')}
-                aria-keyshortcuts="Escape"
-                disabled={machineBusy}
-                onMouseDown={keepFocus}
-                onClick={() => keyboard?.cancelEdit()}
-              >
-                <IconCloseOutline16 size={14} />
-              </button>
-            </Tooltip>
-          </div>
-        )}
-        {renderSlot('conversation.input.attachments', {
-          attachments,
-          canAcceptDrop,
-          onAddFiles: intakeFiles,
-          onRemoveAttachment: (id) => { removeAttachment?.(id) },
-          uploads,
-          onRetryFile: (id) => { retryFileUpload?.(id) },
-          uploadFailureText: reason => attachmentErrorText(t, reason, imageLimits),
-          dropLimits: imageLimits === undefined ? undefined : {
-            count: imageLimits.maxImagesPerMessage,
-            size: imageSizeText(imageLimits.maxImageBytes),
-          },
-        })}
-        {/* One scrollport, one text surface: the contenteditable grows with
+          {accessory !== undefined && <div className={css.accessory}>{accessory}</div>}
+          {restoreMessage && !removed && (
+            <div className={css.restoreRow}>
+              <span role="status">{restoreMessage}</span>
+              <Button type="button" size="sm" variant="ghost" onMouseDown={keepFocus} onClick={() => keyboard?.resolveImageRestore('retry')}>
+                {t('retry')}
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onMouseDown={keepFocus} onClick={() => keyboard?.resolveImageRestore('discard')}>
+                {t('image.discard')}
+              </Button>
+            </div>
+          )}
+          {edit !== null && (
+            <div className={css.editRow} role="status" data-edit-session>
+              <span className={css.editLabel}>{edit.label}</span>
+              <Tooltip label={t('input.editCancel')} side="top" delayMs={500}>
+                <button
+                  type="button"
+                  className={css.editCancel}
+                  aria-label={t('input.editCancel')}
+                  aria-keyshortcuts="Escape"
+                  disabled={machineBusy}
+                  onMouseDown={keepFocus}
+                  onClick={() => keyboard?.cancelEdit()}
+                >
+                  <IconCloseOutline16 size={14} />
+                </button>
+              </Tooltip>
+            </div>
+          )}
+          {renderSlot('conversation.input.attachments', {
+            attachments,
+            canAcceptDrop,
+            onAddFiles: intakeFiles,
+            onRemoveAttachment: (id) => { removeAttachment?.(id) },
+            uploads,
+            onRetryFile: (id) => { retryFileUpload?.(id) },
+            uploadFailureText: reason => attachmentErrorText(t, reason, imageLimits),
+            dropLimits: imageLimits === undefined ? undefined : {
+              count: imageLimits.maxImagesPerMessage,
+              size: imageSizeText(imageLimits.maxImageBytes),
+            },
+          })}
+          {/* One scrollport, one text surface: the contenteditable grows with
             its content and .scroll — capped at 14 lines in CSS — is the only
             thing that scrolls. Chips are decorator portals inside the same
             surface, so wrapping, caret geometry, and scrolling are the
@@ -838,40 +854,44 @@ export const InputBar = memo(function InputBar({
                   </button>
                 </Tooltip>
               )}
-            {(primaryStops ? cancelDenied : promptDenied) ? null : (
-              <Tooltip label={primaryStops ? t('input.stop') : primaryLabel} shortcutKeys={primaryStops ? stopKeys : undefined} side="top" delayMs={500} disabled={primaryDisabled} portal>
-                <button
-                  type="button"
-                  className={css.primary}
-                  data-composer-primary=""
-                  aria-label={primaryLabel}
-                  aria-busy={sending}
-                  data-sending={sending ? '' : undefined}
-                  disabled={primaryDisabled}
-                  onMouseDown={keepFocus}
-                  onClick={onPrimary}
-                >
-                  {primaryStops ? (
-                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                      <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
-                    </svg>
-                  ) : sending ? (
-                    <svg className={css.sendingSpinner} viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                      <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
-                      <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                    </svg>
-                  ) : primaryRetries ? (
-                    <IconTriangleRightFillRegular size={16} className={css.continueIcon} />
-                  ) : (
-                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                      <path d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z" fill="currentColor" />
-                    </svg>
-                  )}
-                </button>
-              </Tooltip>
-            )}
+              {(primaryStops ? cancelDenied : promptDenied) ? null : (
+                <Tooltip label={primaryStops ? t('input.stop') : primaryLabel} shortcutKeys={primaryStops ? stopKeys : undefined} side="top" delayMs={500} disabled={primaryDisabled} portal>
+                  <button
+                    type="button"
+                    className={css.primary}
+                    data-composer-primary=""
+                    aria-label={primaryLabel}
+                    data-continue={primaryRetries && !sending ? '' : undefined}
+                    aria-busy={primaryBusy}
+                    data-sending={sending ? '' : undefined}
+                    disabled={primaryDisabled}
+                    onMouseDown={keepFocus}
+                    onClick={onPrimary}
+                  >
+                    {primaryStops ? (
+                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+                        <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
+                      </svg>
+                    ) : primaryBusy ? (
+                      <svg className={css.sendingSpinner} viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+                        <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
+                        <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                      </svg>
+                    ) : primaryRetries ? (
+                      <>
+                        <IconTriangleRightFillRegular size={16} className={css.continueIcon} />
+                        <span className={css.continueLabel}>{primaryLabel}</span>
+                      </>
+                    ) : (
+                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+                        <path d="M8.3125 0.980183C8.66767 1.0531 8.97902 1.20418 9.2627 1.43233C9.48724 1.61297 9.73029 1.85793 9.97949 2.10714L14.707 6.83468L13.293 8.24874L9 3.95577V15.0417H7V3.95577L2.70703 8.24874L1.29297 6.83468L6.02051 2.10714C6.26971 1.85793 6.51277 1.61297 6.7373 1.43233C6.97662 1.23986 7.28445 1.04402 7.6875 0.980183C7.8973 0.947006 8.1031 0.95516 8.3125 0.980183Z" fill="currentColor" />
+                      </svg>
+                    )}
+                  </button>
+                </Tooltip>
+              )}
+            </div>
           </div>
-        </div>
         </div>
       </div>
       <div

@@ -87,7 +87,7 @@
     <td width="50%" align="center" valign="top">
       <img src="docs/images/v0.3.17/en/showcase-project.png" width="100%" alt="Wisle 0.3.17 Project workbench showing frosted top pills, two-column layout, and the Threads / Library / Memory drawer" /><br />
       <strong>Project team workbench (v0.3.17 screenshot)</strong><br />
-      <sub>Two-column workspace with a Threads / Library / Memory drawer, instructions, and pinned shared memory.</sub>
+      <sub>Earlier Project view. Open the linked teammate’s Home tab to read past records and continue unfinished tasks.</sub>
     </td>
     <td width="50%" align="center" valign="top">
       <img src="docs/images/v0.3.17/en/showcase-bots.png" width="100%" alt="Wisle 0.3.17 Whale Bots workbench showing resident teammates in the sidebar and Home / Connectors / Chats / Files panel" /><br />
@@ -138,8 +138,8 @@
 
 1. Install and open Wisle. If you already use DSH, you can start with **Import** in the full desktop launcher.
 2. Open **Settings → Models** to sign in with ChatGPT or configure your API provider. Model usage is billed by your chosen provider.
-3. Pick a local folder or mount an SSH remote workspace, then start a new conversation.
-4. Manage Whale Bots and external ACP agents under **Settings → Built-in features**. To pair a phone, open **Remote** from the account menu at the bottom left, enable it, and scan the QR code.
+3. Choose a workspace, check the model next to the composer and ask, “Summarize this project’s folder structure without editing any files.” To switch models only for this chat, clear **Use for new chats too** in the built-in picker.
+4. To pair a phone, open **Remote** from the account menu at the bottom left, or go to **Settings → Remote → Pair phone**. Start pairing, then scan with the app to link the device or with your camera to open the web client.
 
 ---
 
@@ -164,13 +164,37 @@
 - **Does Wisle cost money?**
   The desktop client is free and open source under the MIT license. Model providers and cloud services may charge for usage according to your plan.
 - **Where is my data stored, and do upgrades keep it?**
-  Wisle uses its own [local data directory](PRIVACY.md#local-data-storage), separate from the upstream `~/.dsh` directory. In-place upgrades from Whale Isle preserve sessions and settings.
+  Wisle uses its own [local data directory](PRIVACY.md#local-data-storage), separate from the upstream `~/.dsh` directory. In-place upgrades from Whale Isle retain your data. Wisle saves a verified snapshot beside the teammate database before upgrading its schema.
+
+  When importing from DSH, choose sessions, attachments, skills, MCP servers, and Web or legacy model and theme settings separately. The importer keeps existing items by default and moves only keys referenced by the selected models. Account sessions and workspace files stay behind. Attachments merge as a directory, including those of unselected sessions.
+- **Will my unsent images survive a reload or restart?**
+  In a regular desktop chat, reloading the same window restores the draft once all uploads finish. After a full restart, reopen the chat with the same local profile and DSH server address. Wisle restores a set of uploaded images. If the set included other files, add all the attachments again.
+
+  If an image cannot be read, keep typing. Choose **Retry** to fetch it again or **Remove this image** to keep the others. You decide when to send the recovered draft.
 - **Can I keep using my DSH plugins?**
   Compare the [DSH version used by Wisle](vendor/harness-upstream.json) with the versions and environments your plugin supports. Wisle runs `dsh web`, so a terminal-only plugin may have no desktop entry point. SSH workspaces and some other features are already bundled.
 
-  The launcher reads the original DSH directory without changing it and reinstalls selected plugins from supported sources. It does not copy `node_modules` or automatically reinstall locally linked plugins.
+  **Plugins → Discover** uses the DSH catalog. **Settings → Marketplace** uses a separate community catalog. Manage installed plugins in **Settings → Plugins → Open Plugins**. **Refresh desktop manifest** refreshes integration declarations only. Choose **Restart DSH** to load code changes.
+
+  The launcher reinstalls selected packages, keeps installed versions by default, and skips `node_modules` and local links. Enable external ACP agents in **Settings → Built-in features**, then configure an instance in **Settings → Agent**. Allowing other models to delegate to it is a separate permission.
+- **How can a teammate pick up existing work?**
+  Choose **Chats → Adopt session…** on the teammate. The original history, model, tools, and permissions stay intact. Sharing team conventions starts on the next turn. Unlinking stops further reads but leaves earlier messages in place.
+
+  In the teammate’s main chat, open **Workbench → Home** to answer questions and review submissions. Accept reports or request revisions. For code, inspect the diff and checks before approving a merge.
+
+  For an older Project, select it in **Teammate settings → Linked project**. Return to **Workbench → Home → Previous project history (read-only)**, expand an unfinished task and choose **Continue this task**. This notifies the teammate and creates one linked work item, leaving the original intact. Next time, use **Open item**.
 - **Where does my work run when I use my phone or the cloud?**
-  Pairing a phone connects you to your desktop. Work stays in its original environment. For cloud execution, sign in to Wisle Cloud or your own server and choose a target for a new session. A cloud sandbox does not automatically inherit local plugins. Your computer needs to stay online if you use its worktree.
+  Local chats run on your computer without a Wisle Cloud account. A paired phone controls the computer you select, including its Whale Bots. A cloud chat runs on the selected space’s node and uses its plugins. Keep your computer online when you mount a local worktree.
+- **How do I connect to a cloud space?**
+  On desktop, sign in to Wisle Cloud or connect through **Settings → Account → Use private server**, then choose a target for a new chat. If your node serves the mobile web client, open its `/mobile/` page on your phone and sign in to a personal or team space. No desktop pairing is required.
+
+  A catalog-only node displays chat history. Sending messages and delegating read-only reports each require a runner with the corresponding capability. Copying a session creates an independent copy without syncing later changes or transferring control. See [cloud workspaces](vendor/dsh-cloud/README.md).
+- **What should I check before approving an action on my phone?**
+  Check the space, chat and target before answering a question or choosing **Allow once** or **Reject**. Viewers can only read requests. Switching spaces leaves requests in the original space.
+
+  If the remote terminal asks you to register the chat directory, check its path first. Git commits include the full working copy of each selected file, including unstaged changes.
+- **Where do mobile Automation schedules run?**
+  The remote service on your paired computer runs them with Claude, separately from desktop DSH schedules. **Run once on creation** is off by default. Five-field cron expressions use UTC.
 - **How is it different from the official `dsh web`?**
   Wisle uses DSH sessions and plugins and adds desktop file editing, Git controls, a terminal, and approval popups. Regular chats do not require Whale Bots or cloud collaboration.
 - **How do I update?**

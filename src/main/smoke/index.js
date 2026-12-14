@@ -389,6 +389,7 @@ function isBaseChromeSmokeOk(result, ptyStatus) {
     result.captionRegion === 'drag',
     result.hasBootShellApi,
     result.bootShellApiIsScoped,
+    result.coveredBootIsUnprivileged,
     result.hasHarnessShellApi,
     result.harnessShellApiIsScoped,
     ptyStatus === 'echoed:ok',
@@ -504,6 +505,7 @@ function writeSmokeReportFile(payload) {
  */
 function createSmokeRunner(deps) {
   const {
+    onMainWindowChange,
     qaEnv,
     qaRemoteMode,
     dsh,
@@ -519,6 +521,18 @@ function createSmokeRunner(deps) {
     getQuitIntercepted,
     resetQuitIntercepted,
   } = deps;
+
+  // The visible Harness replaces boot.html with an unprivileged data URL.
+  // Inspect the actual boot document before that navigation discards it.
+  const bootChecks = new WeakMap();
+  onMainWindowChange((/** @type {Electron.BrowserWindow | null} */ win) => {
+    if (!win) return;
+    const contents = win.webContents;
+    contents.on('did-finish-load', () => {
+      if (!contents.getURL().startsWith('file:') || !new URL(contents.getURL()).pathname.endsWith('/boot.html')) return;
+      bootChecks.set(win, contents.executeJavaScript(BOOT_SHELL_API_JS).catch(() => null));
+    });
+  });
 
   /** Keep the desktop up with LAN remote on and print a pairing URL for phone QA. */
   async function keepRemotePhoneHost() {
@@ -583,8 +597,11 @@ function createSmokeRunner(deps) {
     }
     attachSmokeErrorListeners(wc, pageErrors);
     try {
-      const bootShellApi = await win.webContents.executeJavaScript(BOOT_SHELL_API_JS);
       const result = await wc.executeJavaScript(HARNESS_SMOKE_JS);
+      const bootShellApi = await bootChecks.get(win);
+      result.coveredBootIsUnprivileged = await win.webContents.executeJavaScript(
+        `location.protocol === 'data:' && typeof window.shell === 'undefined'`,
+      );
       const titlebarState = await inspectSmokeTitlebar(wc);
       Object.assign(result, bootShellApi, buildSmokeTitlebarFields(titlebarState));
       console.log('[DSH_SMOKE]', JSON.stringify({ ...result, pageErrors }));

@@ -96,6 +96,7 @@ describe('RemoteSection', () => {
     expect(screen.queryByRole('button', { name: en.trigger })).toBeNull()
     const dialog = await screen.findByRole('dialog', { name: en.heading })
     expect(screen.getByRole('img', { name: en.qr })).toBeTruthy()
+    expect(dialog.parentElement!.parentElement).toBe(document.body)
     fireEvent.click(dialog.parentElement!.firstElementChild!)
     expect(onClose).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog', { name: en.heading })).toBeNull()

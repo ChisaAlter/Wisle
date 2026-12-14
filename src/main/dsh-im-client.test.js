@@ -306,19 +306,75 @@ test('AI Office connector disables Save & Connect for invalid Base URL or empty 
   assert.equal(deviceIdInput.value, 'local-wisle');
   assert.equal(deviceIdInput.getAttribute('placeholder'), 'local-wisle');
   assert.equal(saveButton.disabled, true, 'disabled when unconfigured and empty');
+  assert.equal(bench.document.querySelectorAll('.dof-hook').length, 0);
+  assert.doesNotMatch(bench.document.querySelector('.dof-page').textContent, /无效/);
 
   await bench.fill(baseUrlInput, 'https://office.example.com');
   assert.equal(saveButton.disabled, true, 'disabled when deviceToken is empty');
+  assert.equal(bench.document.querySelectorAll('.dof-hook').length, 4);
 
   await bench.fill(tokenInput, 'one-time-device-token-secret-0123456789');
   assert.equal(saveButton.disabled, false, 'enabled once Base URL, Device ID, and Device Token are valid');
 
   await bench.fill(baseUrlInput, 'http://office.example.com');
   assert.equal(saveButton.disabled, true, 'disabled when non-loopback HTTP Base URL is invalid');
+  assert.equal(baseUrlInput.getAttribute('aria-invalid'), 'true');
+  assert.equal(bench.document.querySelectorAll('.dof-hook').length, 0);
 
   await bench.fill(baseUrlInput, 'https://office.example.com');
   await bench.fill(deviceIdInput, '');
   assert.equal(saveButton.disabled, true, 'disabled when Device ID is empty');
+});
+
+test('Office follows a pending connection without overwriting unsaved settings', async t => {
+  const status = {
+    configured: true, tokenConfigured: true, state: 'connecting',
+    config: { baseUrl: 'https://office.example.com', deviceId: 'local-wisle' },
+  };
+  const bench = await settingsBench(t, { officeStatus: status });
+  await bench.selectChannel('office');
+  const device = bench.document.querySelector('[placeholder="local-wisle"]');
+  await bench.fill(device, 'draft-device');
+  status.connected = true;
+  status.state = 'connected';
+  await act(async () => {
+    await t.waitFor(() => {
+      const reads = bench.requests.filter(r => r.channel === '/office' && r.endpoint === 'connection.status');
+      assert.equal(reads.length, 2);
+    }, { timeout: 3000 });
+  });
+  assert.match(bench.document.querySelector('.dof-status').textContent, /已连接 Office/);
+  assert.equal(device.value, 'draft-device');
+});
+
+test('Office only shows endpoint guidance after a missing hook response', async t => {
+  const bench = await settingsBench(t, {
+    officeStatus: { configured: true, connected: true, tokenConfigured: true,
+      config: { baseUrl: 'https://office.example.com', deviceId: 'local-wisle' } },
+  });
+  await bench.selectChannel('office');
+  const panel = bench.document.querySelector('.dim-panel');
+  assert.doesNotMatch(panel.textContent, /404/);
+  const testButton = [...panel.querySelectorAll('button')].find(button => button.textContent === '测试连接');
+  const failure = bench.defer('/office', 'connector.test');
+  await bench.click(testButton);
+  const { createOfficeRpcHandler } = await import('../../vendor/dsh-im/plugin-src/host/channels/office/rpc.mjs');
+  const rpc = createOfficeRpcHandler({
+    status() {}, configure() {}, reconnect() {}, remove() {},
+    test() { throw Object.assign(new Error('Not found'), { code: 'office-hook-unavailable' }); },
+  });
+  const result = await rpc('connector.test', {});
+  assert.deepEqual(result.error.details, {});
+  await failure(result);
+  assert.match(panel.textContent, /404.*服务地址/);
+  const success = bench.defer('/office', 'connector.test');
+  await bench.click(testButton);
+  await success({ ok: true, value: { tested: true, snapshot: {
+    configured: true, connected: false, state: 'reconnecting',
+    health: { error: result.error },
+  } } });
+  assert.doesNotMatch(panel.textContent, /404/);
+  assert.match(panel.textContent, /连接测试通过/);
 });
 
 test('AI Office connector requires a token when changing configured target URL or Device ID', async t => {

@@ -505,6 +505,7 @@ describe('PreviewPanel', () => {
     act(() => { closeMiniPlayer() })
     await waitFor(() => {
       expect(b.previewShow.mock.calls.length).toBeGreaterThan(shows)
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Float preview over chat' }))
       expect(b.previewShow).toHaveBeenLastCalledWith('pv-1', expect.objectContaining({
         x: 800, y: 40, width: 400, height: 600,
       }))

@@ -2093,7 +2093,8 @@ details.comp-manage[open] > summary svg,
 
 .import-summary {
   margin: 0;
-  max-height: 56px;
+  max-height: min(22vh, 126px);
+  overflow-wrap: anywhere;
   overflow-y: auto;
   width: 280px;
   max-width: 280px;

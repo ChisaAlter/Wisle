@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const YAML = require('yaml');
 
 const { getDesktopDshHome, tryGetDesktopDshHome } = require('../shared/dsh-home');
-const { atomicWriteFileSync, renameWithRetrySync } = require('../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetrySync, removeTreeSync } = require('../shared/fs-safe');
 const { isPathInside, resolveInsideAuthorizedBase } = require('./workspace-authority');
 const { logicalRealpathSync } = require('./logical-realpath');
 const { parentChainIsLinkFree } = require('./import-transaction');
@@ -386,10 +386,10 @@ function copySkillDirAtomic(sourceDir, destDir, options = {}) {
   const stage = path.join(parent, `.${path.basename(resolvedDest)}.bundle-tmp-${randomUUID()}`);
   try {
     copyDirTreeNoSymlinksSync(canonicalSourceDir, stage, canonicalProjectRoot || canonicalSourceDir);
-    if (fs.existsSync(resolvedDest)) fs.rmSync(resolvedDest, { recursive: true, force: true });
+    removeTreeSync(resolvedDest);
     renameWithRetrySync(stage, resolvedDest);
   } catch (error) {
-    try { fs.rmSync(stage, { recursive: true, force: true }); } catch { /* ignore */ }
+    try { removeTreeSync(stage); } catch { /* ignore */ }
     throw error;
   }
 }

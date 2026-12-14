@@ -1,6 +1,7 @@
 /** Titlebar plugin injects panel toggles into the trailing cluster at order 40. */
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
+import type { ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { apply, inject } from '../src/client/index.ts'
@@ -38,7 +39,7 @@ async function bench() {
   const layout = { toggleTerminalDrawer: vi.fn(), toggleSurfaces: vi.fn() }
   const sidebarRight = { isExpanded: vi.fn(() => false), toggleExpanded: vi.fn() }
   const shortcuts = {
-    register: vi.fn((_command: { id: string; resolve: () => { status: string; run?: () => void } }) => () => {}),
+    register: vi.fn((_command: ShortcutCommand) => () => {}),
   }
   ctx.provide('layout', layout)
   ctx.provide('sidebarRight', sidebarRight as never)
@@ -92,6 +93,29 @@ describe('ui-titlebar apply', () => {
     expect(b.layout.toggleSurfaces).not.toHaveBeenCalled()
 
     await b.fiber.dispose()
+  })
+
+  it('keeps focus and both panels behind the active dialog, then allows the same commands after dismissal', async () => {
+    const b = await bench()
+    try {
+      const commands = b.shortcuts.register.mock.calls.map(([command]) => command)
+      expect(commands.map(command => command.id)).toEqual(['surfaces.toggle', 'terminal.drawer.toggle'])
+      const input = { source: 'keyboard', region: 'editable', target: null } as const
+      for (const command of commands) {
+        expect(command.resolve({ ...input, modal: 'settings' })).toEqual({ status: 'blocked', reason: 'modal' })
+      }
+      expect(b.sidebarRight.toggleExpanded).not.toHaveBeenCalled()
+      expect(b.layout.toggleTerminalDrawer).not.toHaveBeenCalled()
+      for (const command of commands) {
+        const action = command.resolve({ ...input, modal: null })
+        expect(action.status).toBe('handled')
+        if (action.status === 'handled') action.run()
+      }
+      expect(b.sidebarRight.toggleExpanded).toHaveBeenCalledOnce()
+      expect(b.layout.toggleTerminalDrawer).toHaveBeenCalledOnce()
+    } finally {
+      await b.fiber.dispose()
+    }
   })
 
   it('re-registers after the declaring titlebar slot collapses and returns', async () => {

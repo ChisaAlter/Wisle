@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { linkInfo, removeLinkOrDir } = require('./desktop-plugin-link');
 const { webProfileDir, stripBlockFromFile } = require('./plugins');
 
 const DSHMARKET_PACKAGE = 'dshmarket';
@@ -47,7 +48,7 @@ function removeDshMarketPreset(options = {}) {
   const destDir = path.join(profileDir, 'desktop-plugins', DSHMARKET_PACKAGE);
   const linked = path.join(profileDir, 'node_modules', DSHMARKET_PACKAGE);
   let removedLink = false;
-  if (isDesktopPresetLink(linked, destDir)) {
+  if (linkInfo(path.dirname(linked))?.isDirectory() && isDesktopPresetLink(linked, destDir)) {
     try {
       fs.unlinkSync(linked);
       removedLink = true;
@@ -56,8 +57,8 @@ function removeDshMarketPreset(options = {}) {
     }
   }
   let removedCopy = false;
-  if (fs.existsSync(destDir)) {
-    fs.rmSync(destDir, { recursive: true, force: true });
+  if (linkInfo(path.dirname(destDir))?.isDirectory() && linkInfo(destDir)) {
+    removeLinkOrDir(destDir);
     removedCopy = true;
   }
   return {

@@ -66,12 +66,13 @@
       "artifacts": {
         "paths": [
           "lib",
+          "desktop-composer.patch",
           "cordis.patch.yml",
           "package.json",
           "README.md",
           "LICENSE"
         ],
-        "artifactHash": "dc224d603cbe1d70eea16bca6fd01a0fe03cd1ab9b1c4265123f82f3de735019"
+        "artifactHash": "f5b6aa677c4b58487f06db28f8b7d298d77e27da278e82fe8f1ce62f3bbe3128"
       }
     },
     "dsh-platform-session": {
@@ -143,8 +144,8 @@
           "lib/host",
           "lib/shared"
         ],
-        "sourceHash": "69ca1daefc1c3386edcf51d21514b55219f8713bfd8e48439f6740740a4001dc",
-        "artifactHash": "d807b13281ddf3f1f94bd55c1cce9d4c60cc972111a8f2ef0fbcb2e033b54869"
+        "sourceHash": "e88c15ad72d03b1c406d4aed14af9b99b2e10307892f68aaf90f81fdd6353d5c",
+        "artifactHash": "69de00dd07151ce9d9b5ee13a4bf6c46a44566ba4160fe33d72b162da3d5a8c5"
       }
     },
     "dsh-whale": {
