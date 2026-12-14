@@ -48,6 +48,8 @@ type LayoutInfo = {
   narrow: boolean
   /** True while the frame is in portrait phone mode (disables desktop top-tabs). */
   phone: boolean
+  /** True when the sidebar occupant mounts a persistent 52px far-left navigation rail. */
+  persistentRail: boolean
   narrowExpanded: boolean
   /** Far-right surfaces column width in px (0 = closed). */
   surfaces: number
@@ -86,6 +88,7 @@ type LayoutActions = {
   selectPanel: (draft: LayoutState, panelId: MainPanelId | null) => void
   retainMainPanels: (draft: LayoutState, panelIds: readonly string[]) => void
   setSidebar: (draft: LayoutState, px: number) => void
+  setPersistentRail: (draft: LayoutState, enabled: boolean) => void
   toggleSidebar: (draft: LayoutState) => void
   setViewportWidth: (draft: LayoutState, width: number) => void
   setNarrow: (draft: LayoutState, narrow: boolean) => void
@@ -134,6 +137,7 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
           viewportWidth: window.innerWidth,
           narrow: window.innerWidth < SIDEBAR_AUTO_COLLAPSE,
           phone,
+          persistentRail: false,
           narrowExpanded: false,
           surfaces: persisted?.surfaces ?? 0,
           terminalDrawer: persisted?.terminalDrawer ?? 0,
@@ -159,6 +163,10 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
       setSidebar: (d, px: number) => {
         d.layoutInfo.rightbarInstant = false
         d.layoutInfo.sidebar = clampWidth(px, SIDEBAR_MIN, SIDEBAR_MAX)
+      },
+      setPersistentRail: (d, enabled: boolean) => {
+        if (d.layoutInfo.persistentRail === enabled) return
+        d.layoutInfo.persistentRail = enabled
       },
       // Narrow toggles flip only the override: the width preference survives
       // untouched, so re-widening restores the pre-squeeze layout.

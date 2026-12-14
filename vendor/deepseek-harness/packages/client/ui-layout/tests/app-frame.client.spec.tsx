@@ -19,7 +19,7 @@ import type { AppFrameProps } from '../src/client/AppFrame.tsx'
 import { en as layoutEn } from '../src/client/locales.ts'
 import type { MainPanelId, RightbarOwnerProps, SidebarOwnerProps, TitlebarTrailingOwnerProps } from '../src/client/index.ts'
 import { createLayoutStore } from '../src/client/stores.ts'
-import { PHONE_DRAWER, PHONE_MAX, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT } from '../src/client/columns.ts'
+import { PHONE_DRAWER, PHONE_MAX, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_RAIL } from '../src/client/columns.ts'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
@@ -1626,6 +1626,38 @@ describe('AppFrame — desktop top-tabs shell mode & zero-orphan rightbar track'
     const tabsFrame = mountFrame(1440)
     act(() => { tabsFrame.instance.actions.openRightbar(true, false) })
     expect(handleFor(tabsFrame.frame, 'rightbar').style.transform).toBe('none')
+  })
+
+  it('reserves 52px persistent rail in column 1 (300px expanded, 52px collapsed) in desktopTabs and classic persistent-rail modes', () => {
+    document.documentElement.dataset.desktopTabs = 'true'
+    const { frame, instance, sidebarOwner } = mountFrame(1440)
+    expect(frame.hasAttribute('data-persistent-rail')).toBe(true)
+    expect(frame.style.gridTemplateColumns).toBe(`${SIDEBAR_RAIL + SIDEBAR_DEFAULT}px minmax(0, 1fr)`)
+    expect(sidebarOwner()).toEqual({ collapsed: false, width: SIDEBAR_RAIL + SIDEBAR_DEFAULT })
+    expect(handleFor(frame, 'sidebar').style.left).toBe(`${SIDEBAR_RAIL + SIDEBAR_DEFAULT}px`)
+
+    // Dragging the sidebar handle resizes the secondary session pane while keeping the 52px rail fixed.
+    drag(handleFor(frame, 'sidebar'), 300, 350)
+    expect(instance.getSnapshot().layoutInfo.sidebar).toBe(298)
+    expect(frame.style.gridTemplateColumns).toBe(`${SIDEBAR_RAIL + 298}px minmax(0, 1fr)`)
+
+    // Collapsing keeps the 52px rail mounted and visible (no 0px track) without a drag handle.
+    act(() => { instance.actions.toggleSidebar() })
+    expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
+    expect(frame.style.gridTemplateColumns).toBe(`${SIDEBAR_RAIL}px minmax(0, 1fr)`)
+    expect(sidebarOwner()).toEqual({ collapsed: true, width: SIDEBAR_RAIL })
+    expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
+
+    // Classic mode with setPersistentRail(true) keeps the same 52px rail geometry in a 4-column grid.
+    act(() => {
+      instance.actions.setPersistentRail(true)
+      instance.actions.toggleShellMode()
+    })
+    expect(frame.hasAttribute('data-desktop-tabs')).toBe(false)
+    expect(frame.hasAttribute('data-persistent-rail')).toBe(true)
+    expect(tracks(frame)).toEqual([SIDEBAR_RAIL, 0, 0])
+    act(() => { instance.actions.toggleSidebar() })
+    expect(tracks(frame)).toEqual([SIDEBAR_RAIL + SIDEBAR_DEFAULT, 0, 0])
   })
 })
 

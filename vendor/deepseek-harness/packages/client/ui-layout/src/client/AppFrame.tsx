@@ -29,7 +29,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   computeColumns, PHONE_DRAWER, PHONE_MAX, RIGHTBAR_DEFAULT_RATIO,
-  SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_MIN,
+  SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSED, SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_RAIL,
 } from './columns.ts'
 import { DocumentTitle } from './DocumentTitle.tsx'
 import type { createLayoutStore } from './stores.ts'
@@ -114,6 +114,7 @@ function clearTimer(ref: { current: number | null }): void {
 
 function useShellMotion(params: {
   readonly desktopTabs: boolean
+  readonly persistentRail: boolean
   readonly phone: boolean
   readonly dragging: boolean
   readonly sidebarCollapsed: boolean
@@ -125,7 +126,7 @@ function useShellMotion(params: {
   readonly workspaceSurfaceRef: { current: HTMLDivElement | null }
 }) {
   const {
-    desktopTabs, phone, dragging, sidebarCollapsed, sidebarWidth,
+    desktopTabs, persistentRail, phone, dragging, sidebarCollapsed, sidebarWidth,
     rightbarShown, rightbarInstant, terminalHeight, hideTerminalDrawer, workspaceSurfaceRef,
   } = params
   const [sidebarOpening, setSidebarOpening] = useState(false)
@@ -158,7 +159,7 @@ function useShellMotion(params: {
 
   useLayoutEffect(() => {
     const prev = prevSidebar.current
-    if (!desktopTabs || phone || !motionEnabled) {
+    if (!desktopTabs || phone || !motionEnabled || persistentRail) {
       clearTimer(sidebarOpenTimer)
       clearTimer(sidebarCloseTimer)
       if (sidebarOpening) setSidebarOpening(false)
@@ -179,7 +180,7 @@ function useShellMotion(params: {
       }
     }
     prevSidebar.current = { collapsed: sidebarCollapsed, width: sidebarWidth, desktopTabs, phone }
-  }, [desktopTabs, phone, motionEnabled, sidebarCollapsed, sidebarWidth, sidebarOpening, closingSidebarWidth])
+  }, [desktopTabs, persistentRail, phone, motionEnabled, sidebarCollapsed, sidebarWidth, sidebarOpening, closingSidebarWidth])
 
   useLayoutEffect(() => {
     const prev = prevRightbar.current
@@ -227,23 +228,25 @@ function useShellMotion(params: {
   useLayoutEffect(() => {
     const prev = prevEffectiveSidebar.current
     const el = workspaceSurfaceRef.current
+    const collapsedThreshold = persistentRail ? SIDEBAR_RAIL : 0
     if (
       el !== null
       && typeof el.animate === 'function'
       && desktopTabs && !phone
       && prev.desktopTabs && !prev.phone
       && motionEnabled
-      && ((prev.width === 0 && effectiveSidebarWidth > 0) || (prev.width > 0 && effectiveSidebarWidth === 0))
+      && ((prev.width <= collapsedThreshold && effectiveSidebarWidth > collapsedThreshold)
+        || (prev.width > collapsedThreshold && effectiveSidebarWidth <= collapsedThreshold))
     ) {
       surfaceAnimRef.current?.cancel()
-      const deltaX = effectiveSidebarWidth > 0 ? -10 : 8
+      const deltaX = effectiveSidebarWidth > collapsedThreshold ? -10 : 8
       surfaceAnimRef.current = el.animate(
         [{ transform: `translateX(${deltaX}px)` }, { transform: 'none' }],
         { duration: WORKSPACE_NUDGE_MS, easing: MOTION_SPRING_SMOOTH },
       )
     }
     prevEffectiveSidebar.current = { width: effectiveSidebarWidth, desktopTabs, phone }
-  }, [desktopTabs, phone, motionEnabled, effectiveSidebarWidth, workspaceSurfaceRef])
+  }, [desktopTabs, persistentRail, phone, motionEnabled, effectiveSidebarWidth, workspaceSurfaceRef])
 
   return {
     effectiveSidebarWidth,
@@ -632,32 +635,40 @@ export function AppFrame({
     ? 0
     : layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : layoutInfo.sidebar
   const rightbarPreference = layoutInfo.rightbar ?? viewport * RIGHTBAR_DEFAULT_RATIO
+  const hasWindowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
+  const hasPersistentRail = !phone && !hasWindowsTitlebar && (layoutInfo.persistentRail || desktopTabs)
+  const railOffset = hasPersistentRail ? SIDEBAR_RAIL : 0
+  const solverViewport = Math.max(0, viewport - railOffset)
   // Desktop reopen controls occupy the top tabbar, macOS session header, or Windows caption row.
-  const collapsedWidth = desktopTabs
+  const collapsedWidth = hasPersistentRail
+    || desktopTabs
     || document.documentElement.dataset.platform === 'darwin'
-    || document.documentElement.hasAttribute('data-windows-titlebar') ? 0 : SIDEBAR_COLLAPSED
+    || hasWindowsTitlebar ? 0 : SIDEBAR_COLLAPSED
   // Opening on a narrow frame collapses the left sidebar. Eligibility must
   // include that space before the occupant's first shown report arrives.
   const normal = computeColumns(
-    viewport,
+    solverViewport,
     !layoutInfo.rightbarShown && narrow ? 0 : sidebarPreference,
     rightbarPreference,
     0,
     collapsedWidth,
   )
   const cols = computeColumns(
-    viewport,
+    solverViewport,
     sidebarPreference,
     layoutInfo.rightbarTrack ? rightbarPreference : 0,
     0,
     collapsedWidth,
   )
+  const resolvedSidebarWidth = hasPersistentRail
+    ? (sidebarCollapsed ? SIDEBAR_RAIL : SIDEBAR_RAIL + cols.sidebar)
+    : cols.sidebar
   const colsRef = useRef(cols)
   colsRef.current = cols
   const rightbarWidth = useRef(normal.rightbar)
   rightbarWidth.current = normal.rightbar
   const drawerWidth = Math.min(PHONE_DRAWER, Math.max(SIDEBAR_MIN, viewport - 48))
-  const sidebarWidth = phone ? (sidebarCollapsed ? 0 : drawerWidth) : cols.sidebar
+  const sidebarWidth = phone ? (sidebarCollapsed ? 0 : drawerWidth) : resolvedSidebarWidth
   const rightbarTracked = layoutInfo.rightbarTrack && cols.rightbar > 0
   const clusterOverConversation = clusterVisible
   const titlebarDensity = resolveTitlebarDensity(
@@ -753,10 +764,11 @@ export function AppFrame({
 
   const motion = useShellMotion({
     desktopTabs,
+    persistentRail: hasPersistentRail,
     phone,
     dragging,
     sidebarCollapsed,
-    sidebarWidth: cols.sidebar,
+    sidebarWidth: resolvedSidebarWidth,
     rightbarShown: layoutInfo.rightbarShown,
     rightbarInstant: Boolean(layoutInfo.rightbarInstant),
     terminalHeight: effectiveTerminalDrawer,
@@ -769,8 +781,8 @@ export function AppFrame({
       ref={frameRef}
       className={css.frame}
       style={{
-        ...(document.documentElement.hasAttribute('data-windows-titlebar')
-          ? { '--dsh-windows-sidebar-width': `${cols.sidebar}px` } : {}),
+        ...(hasWindowsTitlebar
+          ? { '--dsh-windows-sidebar-width': `${resolvedSidebarWidth}px` } : {}),
         ...(desktopTabs
           ? {
             gridTemplateColumns: `${motion.effectiveSidebarWidth}px minmax(0, 1fr)`,
@@ -779,12 +791,13 @@ export function AppFrame({
           : {
             gridTemplateColumns: phone
               ? `0px minmax(0, 1fr) ${cols.rightbar}px 0px`
-              : `${cols.sidebar}px minmax(0, 1fr) ${cols.rightbar}px 0px`,
+              : `${resolvedSidebarWidth}px minmax(0, 1fr) ${cols.rightbar}px 0px`,
             gridTemplateRows: `auto minmax(0, 1fr) ${effectiveTerminalDrawer}px auto`,
           }),
         '--dshd-titlebar-conversation-reserve': `${conversationReserve}px`,
       } as CSSProperties}
       data-desktop-tabs={desktopTabs || undefined}
+      data-persistent-rail={hasPersistentRail || undefined}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
       data-sidebar-opening={motion.sidebarOpening || undefined}
       data-sidebar-closing={motion.sidebarClosing || undefined}
@@ -817,7 +830,7 @@ export function AppFrame({
         <header className={css.desktopTopbar} data-desktop-topbar="">
           <div
             className={css.topbarLeading}
-            style={sidebarCollapsed ? undefined : { width: `${cols.sidebar}px` }}
+            style={sidebarCollapsed ? undefined : { width: `${resolvedSidebarWidth}px` }}
             data-shell-leading-band
             data-window-drag-controls
           >
@@ -909,7 +922,7 @@ export function AppFrame({
           Phone drawers are overlays — dragging a column edge does not apply.
           The rightbar handle sits on the track's left edge, which stops short
           of the surfaces column when that one is open. */}
-      {!phone && !sidebarCollapsed && <DragHandle side="sidebar" left={frameLeftInset + cols.sidebar} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
+      {!phone && !sidebarCollapsed && <DragHandle side="sidebar" left={frameLeftInset + resolvedSidebarWidth} onStart={onSidebarStart} onDrag={onSidebarDrag} onEnd={onDragEnd} />}
       {!desktopTabs && !phone && layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
         <DragHandle side="rightbar" left={frameLeftInset + viewport - normal.rightbar - cols.surfaces} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
       )}

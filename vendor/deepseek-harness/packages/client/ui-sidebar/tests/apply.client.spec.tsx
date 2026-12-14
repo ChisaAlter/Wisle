@@ -104,7 +104,7 @@ describe('ui-sidebar apply', () => {
     expect(leading[0]!.inject).toBe(b.slots.entries('sidebar')[0]!.inject)
     const injected = (b.slots.entries('sidebar')[0]!.inject as () => SidebarRootInjected)()
     expect(Object.keys(injected)).toEqual([
-      'startSession', 'toggleSidebar', 'selectPanel', 'setPinned',
+      'startSession', 'toggleSidebar', 'selectPanel', 'selectHome', 'setPinned',
       'toggleGroupBy', 'openSettings', 'groupBy', 'searchRequest', 'requestSearch',
       'sidebarChrome', 'trackEntryClick', 'toggleShellMode', 'hooks',
     ])

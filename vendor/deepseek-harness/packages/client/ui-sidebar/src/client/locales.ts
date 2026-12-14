@@ -23,6 +23,7 @@ export const zh = {
   'search.clear': '清除搜索',
   'layout.switchToTabbed': '切换多标签工作台',
   'layout.switchToClassic': '切换经典双栏布局',
+  'rail.home': '首页',
 } satisfies Record<string, string>
 
 /** The sidebar namespace key union. */
@@ -51,6 +52,7 @@ export const en = {
   'search.clear': 'Clear search',
   'layout.switchToTabbed': 'Switch to Tabbed Workspace',
   'layout.switchToClassic': 'Switch to Classic Layout',
+  'rail.home': 'Home',
 } satisfies Record<SidebarKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -76,6 +78,7 @@ export const ja = {
   'search.clear': '検索をクリア',
   'layout.switchToTabbed': 'タブワークスペースに切替',
   'layout.switchToClassic': 'クラシック 2 ペインに切替',
+  'rail.home': 'ホーム',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -101,6 +104,7 @@ export const es = {
   'search.clear': 'Limpiar búsqueda',
   'layout.switchToTabbed': 'Cambiar a pestañas',
   'layout.switchToClassic': 'Cambiar a diseño clásico',
+  'rail.home': 'Inicio',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -126,6 +130,7 @@ export const fr = {
   'search.clear': 'Effacer la recherche',
   'layout.switchToTabbed': 'Passer aux onglets',
   'layout.switchToClassic': 'Passer à la vue classique',
+  'rail.home': 'Accueil',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -151,6 +156,7 @@ export const de = {
   'search.clear': 'Suche leeren',
   'layout.switchToTabbed': 'Zur Tab-Ansicht wechseln',
   'layout.switchToClassic': 'Zum klassischen Layout wechseln',
+  'rail.home': 'Startseite',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -176,6 +182,7 @@ export const ru = {
   'search.clear': 'Очистить поиск',
   'layout.switchToTabbed': 'Режим вкладок',
   'layout.switchToClassic': 'Классический двухпанельный вид',
+  'rail.home': 'Главная',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -201,4 +208,5 @@ export const pt = {
   'search.clear': 'Limpar pesquisa',
   'layout.switchToTabbed': 'Alternar para abas',
   'layout.switchToClassic': 'Alternar para layout clássico',
+  'rail.home': 'Início',
 } satisfies Record<keyof typeof en, string>

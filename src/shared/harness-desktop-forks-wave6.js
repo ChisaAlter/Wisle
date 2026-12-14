@@ -172,7 +172,7 @@ const WAVE6_FORK_FILE_MARKERS = [
   { file: "packages/client/ui-sidebar-terminal/src/client/TerminalRecovery.tsx", includes: ["return error === undefined","variant=\"ghost\""] },
   { file: "packages/client/ui-sidebar-terminal/src/client/TerminalTitle.module.css", includes: [".name { width: 120px; min-width: 48px; max-width: 100%; padding: 0 4px; color: inherit; font: inherit; background: var(-"] },
   { file: "packages/client/ui-sidebar/src/client/HeaderLeadingControls.module.css", includes: ["border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));","color: var(--dsw-alias-label-primary);"] },
-  { file: "packages/client/ui-sidebar/src/client/HeaderLeadingControls.tsx", includes: ["<div className={clsx(css.controls, css.desktopPair)} data-dsh-desktop-leading=\"\">","data-dsh-sidebar-search=\"true\""] },
+  { file: "packages/client/ui-sidebar/src/client/HeaderLeadingControls.tsx", includes: ["<div className={clsx(css.controls, css.desktopPair, collapsedRailSeat && css.collapsedRailPair)} data-dsh-desktop-leading=\"\">","<span className={css.railToggleSeat}>{toggleBtn}</span>","data-dsh-sidebar-search=\"true\""] },
   { file: "packages/client/ui-sidebar/src/client/locales.ts", includes: ["'dock.viewToTree': '按工作区分组显示',","'dock.viewToFlat': '按时间流列表显示',"] },
   { file: "packages/client/ui-sidebar/src/client/stores.ts", includes: ["export function createSidebarChromeBridge(): SidebarChromeBridge {","export interface SidebarChromeState {"] },
   { file: "packages/client/ui-theme/src/client/effect-presets.ts", includes: ["colors: DEFAULT_BACKGROUND_EFFECT_COLORS,","colors: ['', '', '#f97316', '#f43f5e', '#c084fc', '#fbbf24', '#fb7185'],"] },
