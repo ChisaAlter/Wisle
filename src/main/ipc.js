@@ -550,8 +550,8 @@ function registerIpc({
   handle('shell:git-pull-request', guardGitIpc((event, cwd) => git().gitReadPullRequest(cwd, event.sender.id)));
   handle('shell:git-init', guardGitIpc((_event, cwd) => git().gitInit(cwd)));
   handle('shell:git-diff', guardGitIpc((_event, cwd, options) => git().gitDiff(cwd, options), gitIpcNull));
-  // Read-only pre-commit size probe for the commit dialog. Same guard as the
-  // other Git reads so a cwd outside the authorized roots cannot be scanned.
+  // Commit previews and size checks use the same workspace guard as other Git reads.
+  handle('shell:git-commit-preview', guardGitIpc((_event, cwd) => git().gitCommitPreview(cwd)));
   handle('shell:git-check-large-files', guardGitIpc((_event, cwd) => git().gitCheckLargeFiles(cwd), gitIpcNull));
   const sendGitProgress = (event, actionId) => (progress) => {
     if (actionId == null || event.sender.isDestroyed()) return;

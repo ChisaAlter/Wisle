@@ -33,6 +33,9 @@ export interface CommitDialogProps {
   message: string
   t: PropsLocale<typeof NS>['t']
   largeFiles?: readonly LargeFileWarning[]
+  loading?: boolean
+  notice?: string
+  combinedAction?: string
   onClose: () => void
   onMessage: (value: string) => void
   onToggleEdit: () => void
@@ -60,7 +63,7 @@ function formatMb(size: number): string {
  * @returns the modal.
  */
 export function CommitDialog({
-  open, branchName, isDefaultRef, files, excluded, editing, message, t, largeFiles,
+  open, branchName, isDefaultRef, files, excluded, editing, message, t, largeFiles, loading, notice, combinedAction,
   onClose, onMessage, onToggleEdit, onTogglePath, onToggleAll, onCommit, onCommitNewRef, onOpenFile,
 }: CommitDialogProps) {
   const selected = files.filter(file => !excluded.has(file.path))
@@ -84,11 +87,11 @@ export function CommitDialog({
           <Button variant="outline" shape="pill" size="sm" onClick={onClose}>
             {t('commit.cancel')}
           </Button>
-          <Button variant="outline" shape="pill" size="sm" disabled={noneSelected} onClick={onCommitNewRef}>
+          {!combinedAction && <Button variant="outline" shape="pill" size="sm" disabled={noneSelected} onClick={onCommitNewRef}>
             {t('commit.onNewRef')}
-          </Button>
+          </Button>}
           <Button variant="primary" shape="pill" size="sm" disabled={noneSelected} onClick={onCommit}>
-            {t('commit.submit')}
+            {combinedAction ?? t('commit.submit')}
           </Button>
         </>
       )}
@@ -99,6 +102,7 @@ export function CommitDialog({
           <span className={css.branchName}>{branchName ?? t('commit.detached')}</span>
           {isDefaultRef && <span className={css.warn}>{t('commit.defaultWarning')}</span>}
         </div>
+        {notice && <div className={css.warningBanner} role="alert">{notice}</div>}
         {hasLargeFiles && (
           <div className={css.warningBanner} role="alert">
             <span className={css.warningTitle}>{t('commit.largeFileWarning')}</span>
@@ -140,7 +144,7 @@ export function CommitDialog({
           )}
         </div>
         {files.length === 0
-          ? <p className={css.none}>{t('commit.none')}</p>
+          ? <p className={css.none}>{t(loading ? 'commit.reading' : 'commit.none')}</p>
           : (
             <>
               <ul className={css.list}>

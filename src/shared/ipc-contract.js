@@ -342,6 +342,7 @@ const IPC_CONTRACT = Object.freeze([
   { channel: 'shell:git-pull-request', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:git-init', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:git-diff', kind: 'invoke', errorMode: 'nullable', roles: HARNESS_ONLY, validate: stringObjectPair },
+  { channel: 'shell:git-commit-preview', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:git-check-large-files', kind: 'invoke', errorMode: 'nullable', roles: HARNESS_ONLY, validate: stringArg },
   { channel: 'shell:git-commit', kind: 'invoke', errorMode: 'result', roles: HARNESS_ONLY,
     validate: /** @type {(args: unknown[]) => unknown[]} */ (args) => [

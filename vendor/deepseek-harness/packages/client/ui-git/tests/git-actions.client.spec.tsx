@@ -103,6 +103,7 @@ function mount(opts: {
   gitFetchForStatus?: GitActionsProps['gitFetchForStatus']
   gitReadPullRequest?: GitActionsProps['gitReadPullRequest']
   gitInit?: GitActionsProps['gitInit']
+  gitCommitPreview?: GitActionsProps['gitCommitPreview']
   gitCommit?: GitActionsProps['gitCommit']
   gitCheckLargeFiles?: GitActionsProps['gitCheckLargeFiles']
   gitPush?: GitActionsProps['gitPush']
@@ -130,6 +131,14 @@ function mount(opts: {
   }))
   const gitInit = opts.gitInit ?? vi.fn(async () => ({ ok: true }))
   const gitCommit = opts.gitCommit ?? vi.fn(async () => ({ ok: true }))
+  const gitCommitPreview = opts.gitCommitPreview ?? vi.fn(async () => {
+    const git = opts.git ?? await gitStatus('/work')
+    const files = git?.workingTree.files ?? []
+    return { ok: true, review: {
+      branch: git?.refName ?? null, gitDir: '/work/.git', head: 'before',
+      files: files.map(file => ({ ...file, version: '100644:abc' })),
+    } }
+  })
   const gitCheckLargeFiles = opts.gitCheckLargeFiles ?? vi.fn(async () => ({ ok: true, files: [] }))
   const gitPush = opts.gitPush ?? vi.fn(async () => ({ ok: true }))
   const gitPull = opts.gitPull ?? vi.fn(async () => ({ ok: true }))
@@ -161,6 +170,7 @@ function mount(opts: {
       gitFetchForStatus={gitFetchForStatus}
       gitReadPullRequest={gitReadPullRequest}
       gitInit={gitInit}
+      gitCommitPreview={gitCommitPreview}
       gitCommit={gitCommit}
       gitCheckLargeFiles={gitCheckLargeFiles}
       gitPush={gitPush}
@@ -179,10 +189,17 @@ function mount(opts: {
     />,
   )
   return {
-    gitStatus, gitFetchForStatus, gitReadPullRequest, gitInit, gitCommit, gitCheckLargeFiles, gitPush, gitPull, gitCreateChangeRequest,
+    gitStatus, gitFetchForStatus, gitReadPullRequest, gitInit, gitCommitPreview, gitCommit, gitCheckLargeFiles, gitPush, gitPull, gitCreateChangeRequest,
     gitPublishRepository, gitBranchList, gitSwitchBranch, gitCreateBranch, openWorkspacePath,
     onGitProgress, onWorkspacesChanged, openExternal, rerender: view.rerender,
   }
+}
+
+const demoTree = filesTree([{ path: 'a.ts', insertions: 1, deletions: 0 }])
+async function confirmStacked() {
+  const dialog = await screen.findByRole('dialog', { name: 'Commit changes' })
+  await within(dialog).findByText('a.ts')
+  fireEvent.click(within(dialog).getByRole('button', { name: /Commit(,| &)/ }))
 }
 
 afterEach(cleanup)
@@ -378,6 +395,7 @@ describe('GitActionsControl', () => {
       gitFetchForStatus: vi.fn(async () => status({ aheadCount: 2 })),
       gitReadPullRequest: vi.fn(async () => ({ ok: true, pr: null })),
       gitInit: vi.fn(async () => ({ ok: true })),
+      gitCommitPreview: vi.fn(async () => ({ ok: false })),
       gitCommit: vi.fn(async () => ({ ok: true })),
       gitCheckLargeFiles: vi.fn(async () => ({ ok: true, files: [] })),
       gitPush: vi.fn(async () => ({ ok: true })),
@@ -526,7 +544,8 @@ describe('GitActionsControl', () => {
         gitFetchForStatus={b.gitFetchForStatus}
         gitReadPullRequest={b.gitReadPullRequest}
         gitInit={b.gitInit}
-        gitCommit={b.gitCommit}
+        gitCommitPreview={b.gitCommitPreview}
+      gitCommit={b.gitCommit}
         gitCheckLargeFiles={b.gitCheckLargeFiles}
         gitPush={b.gitPush}
         gitPull={b.gitPull}
@@ -623,12 +642,13 @@ describe('GitActionsControl', () => {
     const gitCreateChangeRequest = vi.fn(async () => ({ ok: false, message: 'gh is unavailable.' }))
     mount({
       cwd: '/work',
-      git: status({ hasWorkingTreeChanges: true }),
+      git: status({ workingTree: demoTree, hasWorkingTreeChanges: true }),
       gitCommit,
       gitPush,
       gitCreateChangeRequest,
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Commit, push & PR' }))
+    await confirmStacked()
     expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
     expect(screen.getByText('gh is unavailable.')).toBeTruthy()
     expect(gitCreateChangeRequest).toHaveBeenCalledWith('/work', {}, expect.any(Number))
@@ -804,7 +824,7 @@ describe('GitActionsControl', () => {
   })
 
   it('still runs gitCommit for Commit, push & PR when live porcelain looks clean', async () => {
-    const preview = status({ hasWorkingTreeChanges: true })
+    const preview = status({ workingTree: demoTree, hasWorkingTreeChanges: true })
     const live = status({ hasWorkingTreeChanges: false, aheadCount: 1 })
     const gitStatus = vi.fn(async () => live)
     const gitCommit = vi.fn(async () => ({ ok: true, skipped: true, status: 'skipped' }))
@@ -816,12 +836,13 @@ describe('GitActionsControl', () => {
     }))
     mount({ cwd: '/work', git: preview, gitStatus, gitCommit, gitPush, gitCreateChangeRequest })
     fireEvent.click(await screen.findByRole('button', { name: 'Commit, push & PR' }))
+    await confirmStacked()
     await waitFor(() => { expect(gitCommit).toHaveBeenCalled() })
     expect(gitPush).toHaveBeenCalled()
     expect(gitCreateChangeRequest).toHaveBeenCalled()
   })
 
-  it('commit dialog file list follows live status.workingTree while open', async () => {
+  it('keeps the reviewed file list stable across a live status refresh', async () => {
     let files = [{ path: 'a.ts', insertions: 1, deletions: 0 }]
     const gitStatus = vi.fn(async () => status({
       hasWorkingTreeChanges: true,
@@ -834,13 +855,35 @@ describe('GitActionsControl', () => {
     expect(screen.getByText('a.ts')).toBeTruthy()
     files = [{ path: 'b.ts', insertions: 2, deletions: 0 }]
     fireEvent(window, new Event('focus'))
-    await waitFor(() => {
-      expect(screen.getByText('b.ts')).toBeTruthy()
-    })
-    expect(screen.queryByText('a.ts')).toBeNull()
+    await waitFor(() => { expect(gitStatus.mock.calls.length).toBeGreaterThan(2) })
+    expect(screen.getByText('a.ts')).toBeTruthy()
+    expect(screen.queryByText('b.ts')).toBeNull()
   })
 
-  it('opens the commit review dialog from status.workingTree files', async () => {
+  it('requires another confirmation after drift and never selects later files on behalf of the user', async () => {
+    const file = { path: 'a.ts', insertions: 1, deletions: 0, version: 'before' }
+    const review = { gitDir: '/work/.git', head: 'base', branch: 'main', files: [file] }
+    const gitCommitPreview = vi.fn()
+      .mockResolvedValueOnce({ ok: true, review })
+      .mockResolvedValueOnce({ ok: true, review: { ...review, files: [
+        { ...file, version: 'after' }, { ...file, path: 'later.ts' },
+      ] } })
+    const gitCommit = vi.fn().mockResolvedValueOnce({ ok: false, status: 'review_changed', changedPaths: ['a.ts'] })
+    mount({ cwd: '/work', git: status({ hasWorkingTreeChanges: true }), gitCommitPreview, gitCommit })
+    fireEvent.click(await screen.findByRole('button', { name: 'Git actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Commit' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Commit changes' })
+    await within(dialog).findByText('a.ts')
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'my message' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Commit' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('a.ts')
+    expect(await screen.findByText('later.ts')).toBeTruthy()
+    expect(screen.getByDisplayValue('my message')).toBeTruthy()
+    expect(screen.getByText('Excluded')).toBeTruthy()
+    expect(gitCommit).toHaveBeenCalledExactlyOnceWith('/work', 'my message', ['a.ts'], expect.any(Number), { review })
+  })
+
+  it('opens the commit review dialog from the reviewed files', async () => {
     const gitCommit = vi.fn(async () => ({ ok: true }))
     mount({
       cwd: '/work',
@@ -862,7 +905,7 @@ describe('GitActionsControl', () => {
     expect(screen.getByText('src/demo.ts')).toBeTruthy()
     expect(screen.getAllByText('+2').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: 'Commit' }))
-    await waitFor(() => { expect(gitCommit).toHaveBeenCalledWith('/work', '', undefined, expect.any(Number), undefined) })
+    await waitFor(() => { expect(gitCommit).toHaveBeenCalledWith('/work', '', ['src/demo.ts'], expect.any(Number), { review: expect.objectContaining({ head: 'before' }) }) })
   })
 
   it('creates a feature ref before commit when Commit on new branch is used', async () => {
@@ -888,7 +931,7 @@ describe('GitActionsControl', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Commit' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Commit on new branch' }))
     await waitFor(() => {
-      expect(gitCommit).toHaveBeenCalledWith('/work', '', undefined, expect.any(Number), { featureBranch: true })
+      expect(gitCommit).toHaveBeenCalledWith('/work', '', ['a.ts'], expect.any(Number), { featureBranch: true, review: expect.objectContaining({ head: 'before' }) })
     })
     expect(gitCreateBranch).not.toHaveBeenCalled()
   })
@@ -947,7 +990,7 @@ describe('GitActionsControl', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Commit' }))
     await waitFor(() => {
-      expect(gitCommit).toHaveBeenCalledWith('/work', 'keep only', ['keep.ts'], expect.any(Number), undefined)
+      expect(gitCommit).toHaveBeenCalledWith('/work', 'keep only', ['keep.ts'], expect.any(Number), { review: expect.objectContaining({ head: 'before' }) })
     })
   })
 
@@ -966,11 +1009,11 @@ describe('GitActionsControl', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Commit on new branch' }))
     expect(await screen.findByRole('status', { name: 'Action failed' })).toBeTruthy()
     expect(screen.getByText('cannot create ref.')).toBeTruthy()
-    expect(gitCommit).toHaveBeenCalledWith('/work', '', undefined, expect.any(Number), { featureBranch: true })
+    expect(gitCommit).toHaveBeenCalledWith('/work', '', ['a.ts'], expect.any(Number), { featureBranch: true, review: expect.objectContaining({ head: 'before' }) })
   })
 
   it('shows a live progress toast as soon as Commit, push & PR starts', async () => {
-    const initial = status({ hasWorkingTreeChanges: true })
+    const initial = status({ workingTree: demoTree, hasWorkingTreeChanges: true })
     let resolveLive: (value: VcsStatus | null) => void = () => {}
     let statusCalls = 0
     const gitStatus = vi.fn(() => {
@@ -991,6 +1034,7 @@ describe('GitActionsControl', () => {
       expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Commit, push & PR' }).disabled).toBe(false)
     })
     fireEvent.click(screen.getByRole('button', { name: 'Commit, push & PR' }))
+    await confirmStacked()
     expect(await screen.findByRole('status', { name: 'Generating commit message...' })).toBeTruthy()
     expect(screen.getByText('Waiting for Git...')).toBeTruthy()
     expect(screen.queryByRole('dialog', { name: 'Action failed' })).toBeNull()
@@ -1030,13 +1074,14 @@ describe('GitActionsControl', () => {
     const gitCreateChangeRequest = vi.fn(async () => ({ ok: true }))
     mount({
       cwd: '/work',
-      git: status({ hasWorkingTreeChanges: true }),
+      git: status({ workingTree: demoTree, hasWorkingTreeChanges: true }),
       gitCommit,
       gitPush,
       gitCreateChangeRequest,
       onGitProgress,
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Commit, push & PR' }))
+    await confirmStacked()
     await waitFor(() => { expect(gitCommit).toHaveBeenCalled() })
     const actionId = gitCommit.mock.calls[0]?.[3] as number
     send?.({ actionId, kind: 'hook', title: 'Running pre-commit...', text: 'lefthook v2.1.10' })
@@ -1053,7 +1098,7 @@ describe('GitActionsControl', () => {
     let phase: 'before' | 'after' = 'before'
     const before = status({
       refName: 'main',
-      hasWorkingTreeChanges: true,
+      workingTree: demoTree, hasWorkingTreeChanges: true,
       isDefaultRef: true,
     })
     const after = status({
@@ -1084,9 +1129,10 @@ describe('GitActionsControl', () => {
       gitPush,
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Commit & push' }))
+    await confirmStacked()
     fireEvent.click(await screen.findByRole('button', { name: 'Checkout feature branch & continue' }))
     await waitFor(() => {
-      expect(gitCommit).toHaveBeenCalledWith('/work', '', undefined, expect.any(Number), { featureBranch: true })
+      expect(gitCommit).toHaveBeenCalledWith('/work', '', ['a.ts'], expect.any(Number), { featureBranch: true, review: expect.objectContaining({ head: 'before' }) })
     })
     expect(await screen.findByRole('button', { name: 'Create PR' })).toBeTruthy()
   })

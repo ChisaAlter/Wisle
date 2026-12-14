@@ -206,6 +206,7 @@ describe('ui-git apply', () => {
         gitFetchForStatus: injected.gitFetchForStatus,
         gitReadPullRequest: injected.gitReadPullRequest,
         gitInit: injected.gitInit,
+        gitCommitPreview: injected.gitCommitPreview,
         gitCommit: injected.gitCommit,
         gitPush: injected.gitPush,
         gitPull: injected.gitPull,

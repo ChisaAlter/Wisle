@@ -9,11 +9,9 @@ function shellRole(argv = process.argv) {
   return SHELL_ROLES.has(role) ? role : null;
 }
 
-// The remote feature switch lives in src/main/config.js
-// (REMOTE_FEATURE_ENABLED) and reaches this sandboxed preload through the
-// `additionalArguments` of the owning window/view. When off (or when the
-// argument is missing) the four remote methods are omitted so
-// ui-settings-remote does not register the sidebar icon.
+// The window passes REMOTE_FEATURE_ENABLED through additionalArguments.
+// Without an explicit opt-in, omit the remote API so ui-settings-remote
+// does not register its sidebar icon.
 function remoteFeatureEnabled(argv = process.argv) {
   const prefix = '--dshd-remote-feature=';
   const value = argv.find((item) => typeof item === 'string' && item.startsWith(prefix));
@@ -229,8 +227,9 @@ function harnessApi(renderer, remoteFeature) {
     gitFetchForStatus: invoke(renderer, 'shell:git-fetch-status'),
     gitReadPullRequest: invoke(renderer, 'shell:git-pull-request'),
     gitInit: invoke(renderer, 'shell:git-init'),
-  gitDiff: invoke(renderer, 'shell:git-diff'),
-  gitCheckLargeFiles: invoke(renderer, 'shell:git-check-large-files'),
+    gitDiff: invoke(renderer, 'shell:git-diff'),
+    gitCheckLargeFiles: invoke(renderer, 'shell:git-check-large-files'),
+    gitCommitPreview: invoke(renderer, 'shell:git-commit-preview'),
     gitCommit: invoke(renderer, 'shell:git-commit'),
     gitPush: invoke(renderer, 'shell:git-push'),
     gitPull: invoke(renderer, 'shell:git-pull'),
