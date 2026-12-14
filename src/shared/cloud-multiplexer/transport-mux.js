@@ -43,6 +43,7 @@ const AGGREGATED_ENDPOINTS = Object.freeze([
  * @property {'local' | 'sandbox' | 'local-target' | 'cloud-sandbox' | 'cloud-local-target'} [mode]
  * @property {Record<string, unknown>} [executionTarget]
  * @property {string} [targetDeviceId]
+ * @property {string} [unavailableReason]
  * @property {(args: Record<string, unknown>) => Record<string, unknown>} [patchArgs]
  */
 
@@ -119,26 +120,6 @@ function applyCreateChoiceToPayload(payload, choice) {
     return transform(payload);
   }
   return payload;
-}
-
-/**
- * Preserve authoritative targetMode/targetDeviceId from cloud create response, falling back to `choice`.
- * @param {unknown} rewritten
- * @param {TargetResolverChoice} choice
- * @returns {unknown}
- */
-function annotateCloudCreateResult(rewritten, choice) {
-  if (!isPlainRecord(rewritten)) return rewritten;
-  const targetMode = typeof rewritten.targetMode === 'string' && rewritten.targetMode ? rewritten.targetMode : choice.mode;
-  const execTarget = isPlainRecord(rewritten.executionTarget) ? rewritten.executionTarget : null;
-  const choiceExecTarget = isPlainRecord(choice.executionTarget) ? choice.executionTarget : null;
-  const candidates = [rewritten.targetDeviceId, execTarget?.deviceId, choiceExecTarget?.deviceId, choice.targetDeviceId];
-  const targetDeviceId = candidates.find((v) => typeof v === 'string' && v) || '';
-  return {
-    ...rewritten,
-    ...(targetMode ? { targetMode } : {}),
-    ...(targetDeviceId ? { targetDeviceId } : {}),
-  };
 }
 
 /**
@@ -252,6 +233,7 @@ function createDualBackendTransport(options) {
    * @returns {Promise<import('./stream-utils.js').RpcResult>}
    */
   async function dispatchCloudCreate(normalized, payload, choice, signal) {
+    if (choice.unavailableReason) return rpcError('gateway/carrier-lost', choice.unavailableReason);
     const spaceId = choice.spaceId;
     if (!spaceId) {
       return rpcError('gateway/carrier-lost', `No cloud space configured for ${normalized}`);
@@ -265,7 +247,8 @@ function createDualBackendTransport(options) {
       const res = await cloudBackend.rpc.call('/api', normalized, rawPayload, signal);
       if (!res.ok) return res;
       const rewritten = rewriteValueToVirtual(normalized, res.value, spaceId, router, 'connected');
-      return { ok: true, value: annotateCloudCreateResult(rewritten, choice) };
+      // A target requested by the client is not an execution receipt from the server.
+      return { ok: true, value: rewritten };
     } catch (error) {
       return errorToRpcFailure(error, 'gateway/carrier-lost');
     }
@@ -448,7 +431,10 @@ function createDualBackendTransport(options) {
     $mux: {
       aggregators,
       cloudBackends,
-      dispose: () => eventsMux.dispose(),
+      dispose: () => {
+        eventsMux.setCloud(null);
+        eventsMux.dispose();
+      },
       eventsMux,
       getCloudClientId: (/** @type {string | undefined} */ spaceId) => eventsMux.getCloudClientId(spaceId),
       getCloudState: (/** @type {string | undefined} */ spaceId) => eventsMux.getCloudState(spaceId),
@@ -458,7 +444,10 @@ function createDualBackendTransport(options) {
       setCloud: (
         /** @type {import('./stream-utils.js').BackendDescriptor | null | undefined} */ cloud,
         /** @type {readonly import('./stream-utils.js').BackendDescriptor[] | Map<string, import('./stream-utils.js').BackendDescriptor> | undefined} */ clouds,
-      ) => eventsMux.setCloud(cloud, clouds),
+      ) => {
+        eventsMux.setCloud(cloud, clouds);
+        aggregators.syncSubscriptions();
+      },
     },
   };
 }

@@ -107,6 +107,7 @@ function assertReconnectAllowed(deviceState) {
  *   deviceStore: { markAllSignedOut: () => any },
  *   getActiveSession: () => import('./session-store').CloudSessionRecord | null,
  *   setActiveSession: (next: import('./session-store').CloudSessionRecord | null) => void,
+ *   setActiveSpaceId: (spaceId: string) => void,
  *   getActiveSpaceId: () => string | null,
  *   getSessionEpoch: () => number,
  *   bumpSessionEpoch: () => number,
@@ -129,6 +130,7 @@ function assertReconnectAllowed(deviceState) {
 function createCloudSyncCoordinator(deps) {
   /** @type {{ epoch: number, promise: Promise<{ ok: true, signedIn: boolean, changed: boolean, state: any }> } | null} */
   let inFlightProfileSync = null;
+  let spaceSelection = 0;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let profileSyncDebounceTimer = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
@@ -145,16 +147,39 @@ function createCloudSyncCoordinator(deps) {
     }
   }
 
+  /** A plain profile refresh must not undo an explicit choice of Space.
+   * @param {string} spaceId @param {number} epoch @param {number} selection
+   */
+  function selectSpace(spaceId, epoch, selection) {
+    const session = deps.getActiveSession();
+    if (!session || epoch !== deps.getSessionEpoch() || selection !== spaceSelection) {
+      throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session changed while switching spaces');
+    }
+    const current = deps.getState();
+    if (!current.spaces.some((/** @type {any} */ space) => space.id === spaceId)) {
+      throw createCloudError('SPACE_NOT_FOUND', 'The selected space is no longer available');
+    }
+    if (spaceId === current.activeSpaceId) return false;
+    const saved = deps.sessionStore.save({ ...session, activeSpaceId: spaceId });
+    deps.setActiveSession(saved);
+    deps.setActiveSpaceId(spaceId);
+    deps.emitStateChanged();
+    return true;
+  }
+
   /**
    * Explicitly sync current user's profile and spaces via `/api/v1/auth/me`
    * with single-flight coalescing per `sessionEpoch` and automatic token refresh.
    * When profile sync succeeds with a valid session/space and the device is `unpaired`
    * or `active` without a running tunnel, automatically calls `ensureDeviceConnectedIfNeeded`.
-   * @param {{ skipAutoEnsureDevice?: boolean }} [opts]
+   * @param {{ skipAutoEnsureDevice?: boolean, spaceId?: string }} [opts]
    */
   async function syncProfile(opts = {}) {
+    const spaceId = opts?.spaceId === undefined ? '' : normalizeNonEmptyId(opts.spaceId, 'spaceId', 256);
+    const selection = spaceId ? ++spaceSelection : 0;
     const active = deps.getActiveSession();
     if (!active) {
+      if (spaceId) throw createCloudError('CLOUD_NOT_SIGNED_IN', 'Sign in to switch spaces');
       return { ok: true, signedIn: false, changed: false, state: deps.getState() };
     }
     const curEpoch = deps.getSessionEpoch();
@@ -186,7 +211,10 @@ function createCloudSyncCoordinator(deps) {
       inFlightProfileSync = { epoch: curEpoch, promise };
     }
 
-    const result = await promise;
+    let result = await promise;
+    if (spaceId && selectSpace(spaceId, curEpoch, selection)) {
+      result = { ...result, changed: true, state: deps.getState() };
+    }
     if (
       !opts?.skipAutoEnsureDevice
       && result.signedIn

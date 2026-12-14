@@ -10,6 +10,7 @@ import {
   ServerIcon,
 } from './HybridIcons.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
+import { targetUnavailable } from './execution-location.js';
 import { isDeviceOnline } from '../../../src/shared/cloud-multiplexer/device-status.js';
 
 const { decodeCloudId } = muxPkg;
@@ -32,9 +33,9 @@ function collectStateDevices(state) {
 
 function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, localHostname, t }) {
   const targetDeviceId = firstTruthyString([
-    state.sessionTargetMeta?.[sessionId]?.deviceId,
     sessionMeta?.targetDeviceId,
     sessionMeta?.executionTarget?.deviceId,
+    state.sessionTargetMeta?.[sessionId]?.deviceId,
   ]);
   const deviceLists = collectStateDevices(state);
   const matchedDevices = targetDeviceId
@@ -49,8 +50,9 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
     return {
       triggerIcon: h(LaptopIcon, { size: 16 }),
       triggerLabel: localHostname,
-      triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
+      triggerDotClass: state.tunnelConnected ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot',
       envSubtitle: t('sessionEnv.cloudLocalSubtitle'),
+      locationHint: t(state.tunnelConnected ? 'machine.cloudLocalFiles' : 'machine.offline'),
     };
   }
   const matchedOther = matchedDevices[0] || null;
@@ -69,14 +71,16 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
       triggerIcon: h(ServerIcon, { size: 16 }),
       triggerLabel: resolvedName,
       triggerDotClass: online ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot',
-      envSubtitle: t('sessionEnv.cloudLocalSubtitle'),
+      envSubtitle: t('sessionEnv.deviceSubtitle'),
+      locationHint: t(online ? 'machine.pairedFiles' : 'machine.offline'),
     };
   }
   return {
     triggerIcon: h(ServerIcon, { size: 16 }),
-    triggerLabel: t('badge.cloudLocal'),
-    triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
-    envSubtitle: t('sessionEnv.cloudLocalSubtitle'),
+    triggerLabel: targetDeviceId || t('sessionEnv.unknownDevice'),
+    triggerDotClass: 'dshc-machineDot',
+    envSubtitle: t('sessionEnv.deviceSubtitle'),
+    locationHint: t('machine.removed'),
   };
 }
 
@@ -113,6 +117,7 @@ export function resolveConversationEnvironment({
         triggerLabel: String(activeSshMachine.name || activeSshMachine.host),
         triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
         envSubtitle: t('sessionEnv.sshSubtitle'),
+        locationHint: t('machine.sshFiles'),
       };
     }
     return {
@@ -120,14 +125,23 @@ export function resolveConversationEnvironment({
       triggerLabel: localHostname,
       triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
       envSubtitle: t('sessionEnv.localSubtitle'),
+      locationHint: t('machine.localFiles'),
     };
   }
-  if (badgeKind !== 'cloud-local') {
+  if (badgeKind === 'cloud-unconfirmed') {
+    return {
+      triggerIcon: h(CloudOutlineIcon, { size: 16 }), triggerLabel: t('badge.unconfirmed'),
+      triggerDotClass: 'dshc-machineDot', envSubtitle: t('sessionEnv.unknownDevice'),
+      locationHint: t('machine.needsReview'),
+    };
+  }
+  if (badgeKind === 'cloud-sandbox') {
     return {
       triggerIcon: h(CloudOutlineIcon, { size: 16 }),
       triggerLabel: t('machine.cloud'),
       triggerDotClass: 'dshc-machineDot dshc-machineDotCloud',
       envSubtitle: t('sessionEnv.cloudSandboxSubtitle'),
+      locationHint: t('machine.cloudFiles'),
     };
   }
   return resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, localHostname, t });
@@ -140,14 +154,26 @@ function findActiveSshMachine(activeTarget, remoteMachines, sshConnectedId, remo
   return remoteStatus.host ? { id: sshConnectedId || 'ssh', name: remoteStatus.host, host: remoteStatus.host } : null;
 }
 
+/** @param {string} id */
+function locationHintKey(id) {
+  if (id === 'cloud-sandbox') return 'machine.cloudFiles';
+  if (id === 'cloud-this-pc') return 'machine.cloudLocalFiles';
+  if (id === 'local') return 'machine.localFiles';
+  return id.startsWith('ssh:') ? 'machine.sshFiles' : 'machine.pairedFiles';
+}
+
+/** @param {any[]} devices @param {string} target @param {string} deviceId */
+function findPairedTarget(devices, target, deviceId) {
+  if (target !== 'cloud-local-target' || !deviceId) return null;
+  return devices.find(dev => String(dev.deviceId || dev.id || '') === String(deviceId));
+}
+
 /**
  * Derive trigger icon, label, dot status, and selected menu ID for Hero / blank draft target selector.
  */
 export function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remoteMachines, remoteCurrentId, remoteStatus, t }) {
-  const activeTarget = state.signedIn ? (state.executionTarget || 'local') : 'local';
-  const selectedCloudDev = activeTarget === 'cloud-local-target' && state.targetDeviceId
-    ? otherCloudDevices.find((dev) => String(dev.deviceId || dev.id || '') === String(state.targetDeviceId))
-    : null;
+  const activeTarget = state.signedIn ? state.executionTarget : 'local';
+  const selectedCloudDev = findPairedTarget(otherCloudDevices, activeTarget, state.targetDeviceId);
   const sshConnectedId = remoteStatus?.connected ? String(remoteStatus.machineId || remoteCurrentId || '') : '';
   const activeSshMachine = findActiveSshMachine(activeTarget, remoteMachines, sshConnectedId, remoteStatus);
 
@@ -168,6 +194,10 @@ export function resolveHeroEnvironment({ state, localHostname, otherCloudDevices
     triggerLabel = String(selectedCloudDev.name || selectedCloudDev.hostname || devId);
     triggerDotClass = online ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot';
     selectedTopId = `cloud-dev:${devId}`;
+  } else if (activeTarget === 'cloud-local-target') {
+    triggerLabel = state.targetDeviceId || t('badge.cloudLocal');
+    triggerDotClass = !state.targetDeviceId && state.tunnelConnected ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot';
+    selectedTopId = state.targetDeviceId ? `cloud-dev:${state.targetDeviceId}` : 'cloud-this-pc';
   } else if (activeSshMachine) {
     triggerIcon = h(ServerIcon, { size: 16 });
     triggerLabel = String(activeSshMachine.name || activeSshMachine.host);
@@ -175,7 +205,9 @@ export function resolveHeroEnvironment({ state, localHostname, otherCloudDevices
     selectedTopId = `ssh:${activeSshMachine.id}`;
   }
 
+  const reason = targetUnavailable(state, activeTarget, state.targetDeviceId);
   return {
+    locationHint: t(reason || locationHintKey(selectedTopId)),
     activeTarget,
     sshConnectedId,
     activeSshMachine,
@@ -194,6 +226,7 @@ export function buildConversationMenuItems({
   activeSessionDecoded,
   triggerLabel,
   envSubtitle,
+  locationHint = '',
   triggerDotClass,
   t,
 }) {
@@ -208,6 +241,7 @@ export function buildConversationMenuItems({
         { className: 'dshc-sessionEnvInfo' },
         h('span', { className: 'dshc-sessionEnvTitle' }, triggerLabel),
         h('span', { className: 'dshc-sessionEnvSub' }, envSubtitle),
+        h('span', { className: 'dshc-locationHint' }, locationHint),
       ),
       h('span', { className: triggerDotClass, 'aria-hidden': 'true' }),
     ),
@@ -344,7 +378,7 @@ function normalizeSessionMode(rawMode, execKind) {
     return 'cloud-local-target';
   }
   if (mode === 'sandbox' || mode === 'cloud-sandbox') return 'cloud-sandbox';
-  if (mode === 'local') return 'local';
+  if (mode === 'local' || mode === 'cloud-unconfirmed') return mode;
   return '';
 }
 
@@ -365,9 +399,9 @@ function collectMetaModeAndSpace(resObj, storeMeta, listed, inStoreMode, parsed)
   const rawMode = firstDefined([
     resObj?.targetMode,
     resObj?.executionTarget?.kind,
+    listed?.targetMode,
     storeMeta?.mode,
     inStoreMode,
-    listed?.targetMode,
   ]);
   const execKind = firstDefined([resObj?.executionTarget?.kind, listed?.executionTarget?.kind]);
   const mode = normalizeSessionMode(rawMode, execKind);
@@ -380,9 +414,9 @@ function collectMetaDeviceId(resObj, storeMeta, listed) {
     resObj?.targetDeviceId,
     resObj?.executionTarget?.deviceId,
     resObj?.deviceId,
-    storeMeta?.deviceId,
     listed?.targetDeviceId,
     listed?.executionTarget?.deviceId,
+    storeMeta?.deviceId,
   ]);
 }
 
@@ -393,7 +427,8 @@ export function extractActualSessionMeta(createdId, raw, cloudState, sessionsSvc
   const parsed = createdId ? decodeCloudId(createdId) : null;
   const { mode, spaceId } = collectMetaModeAndSpace(resObj, storeMeta, listed, inStoreMode, parsed);
   const deviceId = collectMetaDeviceId(resObj, storeMeta, listed);
-  return { mode, spaceId, deviceId, hasStoreRecord: Boolean(inStoreMode) };
+  const pending = parsed && (!mode || (mode === 'cloud-local-target' && !deviceId));
+  return { mode: pending ? 'cloud-unconfirmed' : mode, spaceId, deviceId, hasStoreRecord: Boolean(inStoreMode) };
 }
 
 function needsCloudSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevDeviceId, sessionId, parsed, state }) {
@@ -430,8 +465,7 @@ function extractCreateError(res) {
 
 function matchesCloudLocalTarget({ nextDeviceId, actualMeta }) {
   if (actualMeta.mode && actualMeta.mode !== 'cloud-local-target') return false;
-  if (nextDeviceId && actualMeta.deviceId && actualMeta.deviceId !== nextDeviceId) return false;
-  if (nextDeviceId && actualMeta.hasStoreRecord && !actualMeta.deviceId) return false;
+  if (!actualMeta.deviceId || (nextDeviceId && actualMeta.deviceId !== nextDeviceId)) return false;
   return true;
 }
 
@@ -445,6 +479,7 @@ export function matchesTargetSession({ nextTarget, nextSpaceId, nextDeviceId, cr
   if (nextSpaceId && (parsedCloud.spaceId !== nextSpaceId || (actualMeta.spaceId && actualMeta.spaceId !== nextSpaceId))) {
     return false;
   }
+  if (actualMeta.mode === 'cloud-unconfirmed') return true;
   if (nextTarget === 'cloud-sandbox') {
     return (!actualMeta.mode || actualMeta.mode === 'cloud-sandbox') && !actualMeta.deviceId;
   }

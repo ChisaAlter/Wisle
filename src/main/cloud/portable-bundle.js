@@ -532,9 +532,14 @@ function writeVerifiedAttachments(dshHome, prepared) {
       const candidate = path.join(attRoot, item.bucket, item.sha.slice(0, 2), item.sha);
       const { safePath: target, targetStat } = assertNoSymlinkSegmentsUnder(attRoot, candidate, { forbidTargetDirectory: true });
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      const existed = targetStat !== null;
-      atomicWriteFileSync(target, item.bytes, { mode: 0o600 });
-      if (!existed) newlyCreatedPaths.push(target);
+      if (targetStat) {
+        if (targetStat.size !== item.bytes.length || !fs.readFileSync(target).equals(item.bytes)) {
+          throw createCloudError('BUNDLE_INTEGRITY_ERROR', 'Existing local attachment differs from the verified copy');
+        }
+      } else {
+        atomicWriteFileSync(target, item.bytes, { mode: 0o600 });
+        newlyCreatedPaths.push(target);
+      }
       restoredCount += 1;
     }
     return { restoredCount, newlyCreatedPaths };
@@ -630,6 +635,7 @@ function parseVerifiedBundleEvents(bundle, manifest) {
  *   preparedAttachments: Array<{ sha: string, bucket: string, bytes: Buffer }>,
  *   sessionIdMap: Record<string, string> | undefined,
  *   compression: 'zstd' | 'none' | undefined,
+ *   beforePersist?: () => void,
  * }} params
  */
 function persistRestoredSessionFiles(params) {
@@ -661,11 +667,21 @@ function persistRestoredSessionFiles(params) {
     : Buffer.from(`${headerLine}\n${eventsBody}`, 'utf8');
   eventsBody = null;
 
-  const { restoredCount, newlyCreatedPaths } = writeVerifiedAttachments(dshHome, preparedAttachments);
-  let createdSessionDir = false;
+  params.beforePersist?.();
+  const created = fs.mkdirSync(projectDirPath, { recursive: true });
   try {
-    fs.mkdirSync(sessionDirPath, { recursive: true });
-    createdSessionDir = true;
+    fs.mkdirSync(sessionDirPath);
+  } catch (err) {
+    if (/** @type {NodeJS.ErrnoException} */ (err).code === 'EEXIST') {
+      throw createCloudError('SESSION_ALREADY_EXISTS', `Local session directory already exists for ${localSessionId}`);
+    }
+    throw err;
+  }
+  /** @type {string[]} */
+  let newObjects = [];
+  try {
+    const { restoredCount, newlyCreatedPaths } = writeVerifiedAttachments(dshHome, preparedAttachments);
+    newObjects = newlyCreatedPaths;
     const { safePath: targetFile } = assertNoSymlinkSegmentsUnder(
       sessionDirPath,
       path.join(sessionDirPath, useZstd ? 'session.v4.jsonl.zstd' : 'session.v4.jsonl'),
@@ -675,10 +691,13 @@ function persistRestoredSessionFiles(params) {
     fileBytes = null;
     return { targetFile, eventCount, restoredCount, subagentCatalog: restoredCatalog };
   } catch (err) {
-    if (createdSessionDir) {
-      try { fs.rmSync(sessionDirPath, { recursive: true, force: true }); } catch { /* best-effort rollback */ }
-    }
-    for (const attPath of newlyCreatedPaths) {
+    // Never recursively remove a directory another process may now use.
+    try {
+      fs.rmdirSync(sessionDirPath);
+      if (created) fs.rmdirSync(projectDirPath);
+      if (created && created !== projectDirPath) fs.rmdirSync(sessionsRoot);
+    } catch { /* not empty or already gone */ }
+    for (const attPath of newObjects) {
       try { fs.rmSync(attPath, { force: true }); } catch { /* best-effort rollback */ }
     }
     throw err;
@@ -700,6 +719,7 @@ function persistRestoredSessionFiles(params) {
  *   sessionIdMap?: Record<string, string>,
  *   targetCwd?: string,
  *   compression?: 'zstd' | 'none',
+ *   beforePersist?: () => void,
  *   now?: () => number,
  * }} [opts]
  */
@@ -736,6 +756,7 @@ function restoreBundleToLocalSession(bundle, opts = {}) {
     preparedAttachments,
     sessionIdMap: opts.sessionIdMap,
     compression: opts.compression,
+    beforePersist: opts.beforePersist,
   });
 
   return {

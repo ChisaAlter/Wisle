@@ -17,6 +17,7 @@ import {
   DeviceStatusBanner,
   DevicesPanel,
   SafeDisclosureRow,
+  spaceDetails,
   SpacesPanel,
   TrustAndGrantsPanel,
   formatDeviceState,
@@ -97,7 +98,10 @@ function buildAccountCenterUrl(serverOrigin) {
 }
 
 function resolveWisleSubtitle(state, user, serverHost, isCustomSelfHosted, t) {
-  if (state.signedIn) return [user.email || '', serverHost || ''].filter(Boolean).join(' · ');
+  if (state.signedIn) {
+    const active = state.spaces?.find((/** @type {any} */ sp) => (sp.spaceId || sp.id) === state.activeSpaceId);
+    return [user.email, serverHost, active?.name, spaceDetails(active, t)].filter(Boolean).join(' · ');
+  }
   if (state.signInPending) return t('account.wisleWaiting');
   if (isCustomSelfHosted) return t('account.wisleSummaryCustom', { host: serverHost });
   return t('account.wisleSummarySignedOut');
@@ -332,12 +336,12 @@ export function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
               { className: 'dshc-advancedBody' },
               h(CloudLinkedServersPanel, { state, cloudStore, t }),
               h('div', { className: 'dshc-divider' }),
-              h(SpacesPanel, { state, t }),
+              h(SpacesPanel, { state, cloudStore, t }),
               h(DevicesPanel, { state, cloudStore, t }),
               h('div', { className: 'dshc-divider' }),
               h(BillingSummaryPanel, { state, cloudStore, t }),
               h('div', { className: 'dshc-divider' }),
-              h(TrustAndGrantsPanel, { state, cloudStore, t }),
+              h(TrustAndGrantsPanel, { key: JSON.stringify([state.serverOrigin, state.user?.id, state.activeSpaceId]), state, cloudStore, t }),
             ),
           ),
         )

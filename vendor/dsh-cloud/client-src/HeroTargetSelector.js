@@ -5,6 +5,7 @@
 import * as React from 'react';
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives';
 import { SafeToast } from './SafeToast.js';
+import { targetUnavailable } from './execution-location.js';
 import { getRoutableRemoteDevices } from './cloud-store.js';
 import {
   CheckIcon,
@@ -54,15 +55,17 @@ function snapshotTargetContext(state) {
   return `${signedFlag}|${state?.serverOrigin || ''}|${state?.user?.id || ''}|${state?.activeSpaceId || ''}|${target}|${String(state?.targetDeviceId || '')}`;
 }
 
-function buildCloudDeviceSubItem(dev, activeTarget, targetDeviceId) {
+function buildCloudDeviceSubItem(dev, activeTarget, /** @type {Record<string, any>} */ state, t) {
   const devId = String(dev.deviceId || dev.id || '');
   const devLabel = String(dev.name || dev.hostname || devId);
-  const devSub = dev.model || [dev.platform, dev.arch].filter(Boolean).join(' · ') || 'Wisle Cloud';
+  const reason = targetUnavailable(state, 'cloud-local-target', devId);
+  const devSub = reason ? t(reason) : [dev.model || dev.platform, t('machine.pairedFiles')].filter(Boolean).join(' · ');
   const presence = decodeDevicePresence(dev);
   const online = presence.online;
-  const isSelected = activeTarget === 'cloud-local-target' && String(targetDeviceId || '') === devId;
+  const isSelected = activeTarget === 'cloud-local-target' && String(state.targetDeviceId || '') === devId;
   return {
     id: `cloud-dev:${devId}`,
+    disabled: Boolean(reason),
     label: h(
       'span',
       { className: 'dshc-menuSubItem' },
@@ -82,7 +85,7 @@ function buildCloudDeviceSubItem(dev, activeTarget, targetDeviceId) {
   };
 }
 
-function buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, t) {
+function buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, /** @type {Function} */ t) {
   const mId = String(machine.id);
   const mTitle = String(machine.name || machine.host || mId);
   const portPart = machine.port && Number(machine.port) !== 22 ? `:${machine.port}` : '';
@@ -100,6 +103,7 @@ function buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, t) {
         { className: 'dshc-menuSubText' },
         h('span', { className: 'dshc-menuRowTitle' }, mTitle),
         h('span', { className: 'dshc-menuMeta' }, mSub),
+        h('span', { className: 'dshc-menuMeta' }, t('machine.sshFiles')),
       ),
       h(
         'span',
@@ -121,13 +125,15 @@ function buildHeroMenuItems({
   activeSshMachine,
   t,
 }) {
-  const otherSubItems = otherCloudDevices.map((dev) => buildCloudDeviceSubItem(dev, activeTarget, state.targetDeviceId));
+  const sandboxReason = state.signedIn ? targetUnavailable(state, 'cloud-sandbox', '') : '';
+  const otherSubItems = otherCloudDevices.map((dev) => buildCloudDeviceSubItem(dev, activeTarget, state, t));
+  const localReason = targetUnavailable(state, 'cloud-local-target', '');
   for (const machine of remoteMachines) {
     if (machine && machine.id) {
       otherSubItems.push(buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, t));
     }
   }
-  const totalOtherCount = otherCloudDevices.length + remoteMachines.length;
+  const totalOtherCount = otherSubItems.length;
   if (totalOtherCount === 0) {
     otherSubItems.push({
       id: 'other-empty',
@@ -142,14 +148,23 @@ function buildHeroMenuItems({
     { type: 'label', id: 'machine-label', text: t('machine.heading') },
     {
       id: 'cloud-sandbox',
+      disabled: Boolean(sandboxReason),
       icon: h(CloudOutlineIcon, { size: 16 }),
       label: h(
         'span',
         { className: 'dshc-menuRow' },
-        h('span', { className: 'dshc-menuRowTitle' }, t('machine.cloud')),
-        !state.signedIn ? h('span', { className: 'dshc-menuMeta' }, t('machine.signedOut')) : null,
+        h('span', { className: 'dshc-menuRowTitle' }, t('badge.cloudSandboxTitle')),
+        h('span', { className: 'dshc-menuMeta' }, t(state.signedIn ? sandboxReason || 'machine.cloudFiles' : 'machine.signedOut')),
       ),
     },
+    ...(state.signedIn && state.deviceState?.deviceId ? [{
+      id: 'cloud-this-pc',
+      icon: h(LaptopIcon, { size: 16 }),
+      disabled: Boolean(localReason),
+      label: h('span', { className: 'dshc-menuRow' },
+        h('span', { className: 'dshc-menuRowTitle' }, t('badge.cloudLocal')),
+        h('span', { className: 'dshc-menuMeta' }, t(localReason || 'machine.cloudLocalFiles'))),
+    }] : []),
     {
       id: 'local',
       icon: h(LaptopIcon, { size: 16 }),
@@ -160,7 +175,7 @@ function buildHeroMenuItems({
           'span',
           { className: 'dshc-menuRowMain' },
           h('span', { className: 'dshc-menuRowTitle' }, localHostname),
-          h('span', { className: 'dshc-menuMeta' }, t('machine.thisPc')),
+          h('span', { className: 'dshc-menuMeta' }, t('machine.localFiles')),
         ),
       ),
     },
@@ -222,12 +237,13 @@ async function applyRebindOutcome({
     setSshError(outcome.error || t('machine.switchFailed'));
     return;
   }
-  setSshError('');
+  setSshError(actualMeta.mode === 'cloud-unconfirmed' ? t('machine.needsReview') : '');
   if (!outcome.sessionId) return;
   if (!actualMeta.hasStoreRecord) {
-    cloudStore.recordSessionTarget(outcome.sessionId, nextTarget, {
+    const receipt = actualMeta.mode || 'local';
+    cloudStore.recordSessionTarget(outcome.sessionId, receipt, {
       spaceId: actualMeta.spaceId || nextSpaceId,
-      deviceId: actualMeta.deviceId || (nextTarget === 'cloud-local-target' ? nextDeviceId : ''),
+      deviceId: actualMeta.deviceId,
     });
   }
   if (typeof openWithDraft === 'function') openWithDraft(outcome.sessionId);
@@ -509,6 +525,7 @@ export function createHeroTargetSelector({
     };
 
     const rebindTargetSession = async ({ nextTarget, nextDeviceId, prevTarget, prevDeviceId, seq }) => {
+      const expectedSnapshot = snapshotTargetContext(cloudStore.getSnapshot());
       const nextSpaceId = pickExpectedSpaceId(cloudStore.getSnapshot());
       if (!needsTargetSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevTarget, prevDeviceId, sessionId, state })) return;
       const activeSessionsSvc = getSessions?.();
@@ -523,7 +540,7 @@ export function createHeroTargetSelector({
       } catch (err) {
         outcome = { attempted: true, ok: false, error: readErrorMessage(err, '') };
       }
-      if (seq !== selectionSeqRef.current || !outcome.attempted) return;
+      if (seq !== selectionSeqRef.current || !outcome.attempted || expectedSnapshot !== snapshotTargetContext(cloudStore.getSnapshot())) return;
       await applyRebindOutcome({
         outcome,
         nextTarget,
@@ -565,6 +582,7 @@ export function createHeroTargetSelector({
         activeSessionDecoded,
         triggerLabel: env.triggerLabel,
         envSubtitle,
+        locationHint: env.locationHint,
         triggerDotClass: env.triggerDotClass,
         t,
       })
@@ -607,8 +625,8 @@ export function createHeroTargetSelector({
         await rebindTargetSession({ nextTarget: 'local', nextDeviceId: '', prevTarget, prevDeviceId, seq });
         return;
       }
-      if (typeof itemId === 'string' && itemId.startsWith('cloud-dev:')) {
-        const devId = itemId.slice('cloud-dev:'.length);
+      if (typeof itemId === 'string' && (itemId === 'cloud-this-pc' || itemId.startsWith('cloud-dev:'))) {
+        const devId = itemId === 'cloud-this-pc' ? '' : itemId.slice('cloud-dev:'.length);
         cloudStore.setExecutionTarget('cloud-local-target', { targetDeviceId: devId });
         await rebindTargetSession({ nextTarget: 'cloud-local-target', nextDeviceId: devId, prevTarget, prevDeviceId, seq });
         return;
@@ -644,7 +662,7 @@ export function createHeroTargetSelector({
         'aria-haspopup': 'menu',
         'aria-expanded': open,
         'aria-label': t('target.label'),
-        title: env.triggerLabel,
+        title: `${env.triggerLabel} · ${env.locationHint}`,
         onPointerDown: (e) => { e?.stopPropagation?.(); },
         onClick: () => setOpen((prev) => !prev),
       },

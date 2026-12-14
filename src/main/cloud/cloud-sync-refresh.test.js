@@ -280,6 +280,7 @@ test('proactive <60s refresh rotates token before expiry and applies updated use
     let refreshCount = 0;
     /** @type {string[]} */
     const seenMeTokens = [];
+    let memberships = [{ id: 'sp_1', name: 'P', role: 'owner' }, { id: 'sp_2', name: 'T', role: 'member' }];
 
     const server = http.createServer(async (req, res) => {
       const raw = req.method === 'POST' ? /** @type {string} */ (await readBodyLimited(req, 1024 * 1024, { res })) : '';
@@ -315,7 +316,7 @@ test('proactive <60s refresh rotates token before expiry and applies updated use
         seenMeTokens.push(String(req.headers.authorization || ''));
         return ok({
           user: { id: 'u1', email: 'u1@example.com', username: 'u1', displayName: 'New Name', avatarUrl: '/api/v1/auth/avatars/new.png', updatedAtMs: 200 },
-          spaces: [{ id: 'sp_1', name: 'P', role: 'owner' }],
+          spaces: memberships,
         });
       }
       res.writeHead(404);
@@ -350,6 +351,19 @@ test('proactive <60s refresh rotates token before expiry and applies updated use
       assert.equal(syncRes.state.user.displayName, 'New Name');
       assert.equal(syncRes.state.user.avatarUrl, `${origin}/api/v1/auth/avatars/new.png`);
       assert.equal(syncRes.state.user.updatedAtMs, 200);
+
+      const switched = await runtime.syncProfile({ spaceId: 'sp_2' });
+      assert.equal(switched.state.activeSpaceId, 'sp_2');
+      assert.equal(runtime.sessionStore.read()?.activeSpaceId, 'sp_2');
+      await assert.rejects(runtime.syncProfile({ spaceId: 'removed' }), { code: 'SPACE_NOT_FOUND' });
+      assert.equal(runtime.getState().activeSpaceId, 'sp_2');
+      memberships = memberships.slice(0, 1);
+      await runtime.syncProfile();
+      assert.equal(runtime.sessionStore.read()?.activeSpaceId, 'sp_1');
+      memberships = [];
+      await runtime.syncProfile();
+      assert.equal(runtime.getState().activeSpaceId, null);
+      assert.equal(runtime.sessionStore.read()?.activeSpaceId, '');
     } finally {
       await runtime.stop();
       await new Promise((resolve) => {

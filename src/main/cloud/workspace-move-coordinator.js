@@ -9,7 +9,7 @@ const { assertAuthEpochCasUnchanged, createAuthEpochFence } = require('./cloud-h
 const { assertUrlNotBlockedControlOrigin } = require('./control-origin-guard');
 const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
 const handoffSnapshot = require('./handoff-snapshot');
-const { computeBundleSha256, packLocalSessionToBundle, sha256Hex } = require('./portable-bundle');
+const { computeBundleSha256, packLocalSessionToBundleAsync, sha256Hex } = require('./portable-bundle');
 const { assertNoSymlinkSegmentsUnder } = require('./portable-bundle-jsonl');
 
 const SAFE_MOVE_ID_RE = /^[A-Za-z0-9_-]{1,96}$/;
@@ -43,8 +43,7 @@ function resolveLocationCasEndpoint(deps, ctx) {
     throw createCloudError('CLOUD_NOT_SIGNED_IN', 'Remote location CAS commit requires an active serverOrigin');
   }
   const serverOrigin = normalizeServerOrigin(rawOrigin);
-  const rawSpace = typeof ctx.payload.spaceId === 'string' ? ctx.payload.spaceId.trim() : '';
-  const spaceId = rawSpace || (typeof deps.getActiveSpaceId === 'function' ? deps.getActiveSpaceId() : '') || '';
+  const spaceId = ctx.payload.spaceId;
   const customPath = typeof ctx.payload.locationCasPath === 'string' && ctx.payload.locationCasPath.startsWith('/api/')
     ? ctx.payload.locationCasPath
     : '';
@@ -77,8 +76,12 @@ function parseLocationCasResponse(response, parsed, targetHostId) {
   const data = parsed?.ok === true && isPlainObject(parsed.data)
     ? parsed.data
     : (isPlainObject(parsed) ? parsed : {});
-  const hostId = typeof data.hostId === 'string' && data.hostId ? data.hostId : targetHostId;
-  return { remoteCommitted: true, hostId, location: data };
+  // A node without location CAS can serve its landing page with HTTP 200.
+  // Never manufacture confirmation from the host we asked for.
+  if (data.hostId !== targetHostId || data.committed === false) {
+    throw createCloudError('MOVE_TARGET_REJECTED', 'The destination did not confirm the requested workspace host');
+  }
+  return { remoteCommitted: true, hostId: data.hostId, location: data };
 }
 
 /**
@@ -157,10 +160,14 @@ function resolveMoveId(rawMoveId) {
 /**
  * Compute canonical digest of a workspace move specification for `requestId` idempotency.
  * @param {Record<string, any>} payload
+ * @param {string} scope
+ * @param {number} authEpoch
  * @returns {string}
  */
-function computeMoveSpecDigest(payload) {
+function computeMoveSpecDigest(payload, scope, authEpoch) {
   return sha256Hex(Buffer.from(JSON.stringify({
+    scope, authEpoch,
+    targetHostId: payload.targetHostId || null,
     sourceMachineRef: payload.sourceMachineRef,
     targetMachineRef: payload.targetMachineRef,
     workspaceRef: payload.workspaceRef,
@@ -180,11 +187,23 @@ function computeMoveManifestSha256(manifestBody) {
   return sha256Hex(Buffer.from(JSON.stringify(canonical), 'utf8'));
 }
 
+/** @param {string} stagingRoot @param {string} moveId */
+async function createMoveStagingDir(stagingRoot, moveId) {
+  const root = path.resolve(stagingRoot);
+  const parent = path.join(root, STAGING_DIR_NAME);
+  await fs.promises.mkdir(parent, { recursive: true });
+  assertNoSymlinkSegmentsUnder(root, parent);
+  const dir = path.join(parent, moveId);
+  // Never adopt another move's retained files, including a previous keepStaging receipt.
+  await fs.promises.mkdir(dir);
+  return dir;
+}
+
 /**
  * Stage packed buffers into `<stagingRoot>/.wisle-move-staging/<moveId>` with `move-manifest.json`.
  * Never writes into any live production workspace directory.
  * @param {{
- *   stagingRoot: string,
+ *   stagingDir: string,
  *   moveId: string,
  *   requestId: string,
  *   sourceMachineRef: string,
@@ -196,11 +215,7 @@ function computeMoveManifestSha256(manifestBody) {
  * }} params
  */
 async function writeStagingPackage(params) {
-  const baseRoot = path.resolve(params.stagingRoot);
-  const stagingParent = path.join(baseRoot, STAGING_DIR_NAME);
-  const stagingDir = path.join(stagingParent, params.moveId);
-  await fs.promises.mkdir(stagingDir, { recursive: true });
-  assertNoSymlinkSegmentsUnder(baseRoot, stagingDir);
+  const { stagingDir } = params;
 
   /** @type {Array<{ role: string, relPath: string, bytes: number, sha256: string, meta?: Record<string, any> }>} */
   const manifestArtifacts = [];
@@ -237,7 +252,7 @@ async function writeStagingPackage(params) {
   const fullManifest = { ...manifestBody, manifestSha256 };
   const manifestFile = path.join(stagingDir, 'move-manifest.json');
   await atomicWriteFile(manifestFile, `${JSON.stringify(fullManifest, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  return { stagingDir, manifest: fullManifest, manifestSha256 };
+  return { manifest: fullManifest, manifestSha256 };
 }
 
 /**
@@ -336,11 +351,13 @@ async function packMoveArtifacts(deps, payload, moveId) {
       });
     }
   } else if (typeof payload.sourcePath === 'string' && payload.sourcePath.trim() && deps.workspaceAuthority) {
-    const snap = await handoffSnapshot.captureSnapshot({
+    const snapshot = {
       repoPath: payload.sourcePath.trim(),
-      snapshotId: `move_${moveId.slice(0, 24)}`,
+      snapshotId: `move_${crypto.randomUUID()}`,
       workspaceAuthority: deps.workspaceAuthority,
-    });
+    };
+    const snap = await handoffSnapshot.captureSnapshot(snapshot);
+    await handoffSnapshot.releaseSnapshot({ ...snapshot, expectedOid: snap.snapshotCommitSha });
     artifacts.push({
       role: 'git-pack',
       relPath: 'git.pack',
@@ -365,7 +382,7 @@ async function packMoveArtifacts(deps, payload, moveId) {
       });
     }
   } else if (typeof payload.sessionId === 'string' && payload.sessionId.trim()) {
-    const bundle = packLocalSessionToBundle({
+    const bundle = await packLocalSessionToBundleAsync({
       dshHome: deps.dshHome,
       sessionId: payload.sessionId.trim(),
       cwd: typeof payload.sourcePath === 'string' ? payload.sourcePath : undefined,
@@ -441,18 +458,12 @@ function createWorkspaceMoveCoordinator(deps) {
   /** @type {Set<string>} */
   const activeMoveIds = new Set();
 
-  /** @param {Record<string, any>} ctx */
-  function workspaceKey(ctx) {
-    const ref = typeof ctx.workspaceRef === 'string' ? ctx.workspaceRef : JSON.stringify(ctx.workspaceRef);
-    return `${ctx.sourceMachineRef}::${ref}`;
-  }
-
-  /** @param {Record<string, any>} ctx */
-  async function readSourceGeneration(ctx) {
+  /** @param {Record<string, any>} ctx @param {string} generationKey */
+  async function readSourceGeneration(ctx, generationKey) {
     if (typeof deps.getSourceGeneration === 'function') {
       return Number(await deps.getSourceGeneration(ctx));
     }
-    return generations.get(workspaceKey(ctx)) ?? 1;
+    return generations.get(generationKey) ?? 1;
   }
 
   /** @param {Record<string, any>} payload */
@@ -464,13 +475,23 @@ function createWorkspaceMoveCoordinator(deps) {
     if (payload.workspaceRef === undefined || payload.workspaceRef === null || payload.workspaceRef === '') {
       throw createCloudError('VALIDATION_ERROR', 'workspaceRef is required');
     }
-    const normalizedPayload = { ...payload, requestId, sourceMachineRef, targetMachineRef };
-    return { requestId, sourceMachineRef, targetMachineRef, normalizedPayload, specDigest: computeMoveSpecDigest(normalizedPayload) };
+    const capturedAuth = normalizeAuthState(deps.getAuthState());
+    const activeSpaceId = deps.getActiveSpaceId?.() || '';
+    const explicitSpace = typeof payload.spaceId === 'string' ? payload.spaceId.trim() : '';
+    const spaceId = explicitSpace || activeSpaceId;
+    const normalizedPayload = { ...payload, requestId, sourceMachineRef, targetMachineRef, spaceId };
+    const scope = JSON.stringify([capturedAuth.serverOrigin, capturedAuth.accountId, activeSpaceId, spaceId]);
+    return {
+      requestId, sourceMachineRef, targetMachineRef, payload: normalizedPayload, capturedAuth, activeSpaceId,
+      generationKey: JSON.stringify([scope, sourceMachineRef, payload.workspaceRef]),
+      specDigest: computeMoveSpecDigest(normalizedPayload, scope, capturedAuth.authEpoch),
+    };
   }
 
   /** @param {Record<string, any>} payload */
   async function moveWorkspace(payload) {
-    const { requestId, sourceMachineRef, targetMachineRef, normalizedPayload, specDigest } = validateMoveInput(payload);
+    const request = validateMoveInput(payload);
+    const { requestId, specDigest } = request;
     const prevCommit = committedByRequestId.get(requestId);
     if (prevCommit) {
       if (prevCommit.specDigest !== specDigest) {
@@ -490,9 +511,7 @@ function createWorkspaceMoveCoordinator(deps) {
       throw createCloudError('MOVE_ID_CONFLICT', `moveId ${moveId} is already in flight`);
     }
     activeMoveIds.add(moveId);
-    const runPromise = executeWorkspaceMove({
-      payload, normalizedPayload, requestId, moveId, sourceMachineRef, targetMachineRef, specDigest,
-    });
+    const runPromise = executeWorkspaceMove({ ...request, moveId });
     inFlightByRequestId.set(requestId, { specDigest, promise: runPromise });
     try {
       return await runPromise;
@@ -505,14 +524,33 @@ function createWorkspaceMoveCoordinator(deps) {
   }
 
   /** @param {Record<string, any>} ctx */
-  async function executeWorkspaceMove(ctx) {
-    const { payload, normalizedPayload, requestId, moveId, sourceMachineRef, targetMachineRef, specDigest } = ctx;
-    const capturedAuth = normalizeAuthState(deps.getAuthState());
+  function assertPublishAvailable({ payload, capturedAuth }) {
     if (payload.expectedAuthEpoch !== undefined && capturedAuth.authEpoch !== payload.expectedAuthEpoch) {
       throw createCloudError('MOVE_AUTH_EPOCH_CONFLICT', `Expected authEpoch ${payload.expectedAuthEpoch}, current is ${capturedAuth.authEpoch}`);
     }
+    if (typeof deps.commitTargetLocation !== 'function'
+        && (!(capturedAuth.serverOrigin || deps.locationCasOrigin)
+          || !(payload.expectedHostId || payload.commitRemoteLocation === true || deps.commitRemoteLocation === true))) {
+      throw createCloudError('MOVE_TARGET_UNAVAILABLE', 'No destination can publish this workspace');
+    }
+  }
+
+  /** @param {Record<string, any>} ctx */
+  function currentMoveAuth({ capturedAuth, activeSpaceId }) {
+    const liveAuth = normalizeAuthState(deps.getAuthState());
+    assertAuthEpochCasUnchanged(capturedAuth, liveAuth);
+    if ((deps.getActiveSpaceId?.() || '') !== activeSpaceId) {
+      throw createCloudError('MOVE_AUTH_EPOCH_CONFLICT', 'Active Space changed before workspace publication');
+    }
+    return liveAuth;
+  }
+
+  /** @param {Record<string, any>} ctx */
+  async function executeWorkspaceMove(ctx) {
+    const { payload, requestId, moveId, sourceMachineRef, targetMachineRef, specDigest } = ctx;
+    assertPublishAvailable(ctx);
     const genCtx = { moveId, requestId, sourceMachineRef, targetMachineRef, workspaceRef: payload.workspaceRef };
-    const capturedGeneration = await readSourceGeneration(genCtx);
+    const capturedGeneration = await readSourceGeneration(genCtx, ctx.generationKey);
     const expectedGen = payload.expectedGeneration !== undefined
       ? payload.expectedGeneration
       : payload.expectedSourceGeneration;
@@ -531,21 +569,22 @@ function createWorkspaceMoveCoordinator(deps) {
         const res = await deps.freezeSourceSession({ ...genCtx, sourcePath: payload.sourcePath });
         if (res && typeof res === 'object') freezeHandle = res;
       }
-      const artifacts = await packMoveArtifacts({ ...deps, now }, normalizedPayload, moveId);
+      const artifacts = await packMoveArtifacts({ ...deps, now }, payload, moveId);
+      stagingDir = await createMoveStagingDir(deps.stagingRoot, moveId);
       const staged = await writeStagingPackage({
-        stagingRoot: deps.stagingRoot, moveId, requestId, sourceMachineRef, targetMachineRef,
+        stagingDir, moveId, requestId, sourceMachineRef, targetMachineRef,
         workspaceRef: payload.workspaceRef, sourceGeneration: capturedGeneration, artifacts, now,
       });
-      stagingDir = staged.stagingDir;
       if (typeof deps.stageToTarget === 'function') {
-        await deps.stageToTarget({ moveId, requestId, stagingDir, manifest: staged.manifest, manifestSha256: staged.manifestSha256, payload: normalizedPayload });
+        currentMoveAuth(ctx);
+        await deps.stageToTarget({ moveId, requestId, stagingDir, manifest: staged.manifest, manifestSha256: staged.manifestSha256, payload });
       }
       const verified = await verifyStagedPackageDigests(stagingDir, staged.manifestSha256);
       if (typeof deps.verifyStaging === 'function') {
         await deps.verifyStaging({ moveId, requestId, stagingDir, manifest: verified.manifest, manifestSha256: staged.manifestSha256 });
       }
       const commitOutcome = await commitWithAuthEpochFence({
-        genCtx, capturedAuth, capturedGeneration, stagingDir, verified, manifestSha256: staged.manifestSha256, payload,
+        ...ctx, genCtx, capturedGeneration, stagingDir, verified, manifestSha256: staged.manifestSha256,
       });
       committed = true;
       committedByRequestId.set(requestId, { specDigest, result: commitOutcome });
@@ -561,11 +600,10 @@ function createWorkspaceMoveCoordinator(deps) {
 
   /** @param {Record<string, any>} ctx */
   async function commitWithAuthEpochFence(ctx) {
-    const { genCtx, capturedAuth, capturedGeneration, stagingDir, verified, manifestSha256, payload } = ctx;
+    const { genCtx, capturedGeneration, stagingDir, verified, manifestSha256, payload } = ctx;
     return await authEpochFence.run(async () => {
-      const liveAuth = normalizeAuthState(deps.getAuthState());
-      assertAuthEpochCasUnchanged(capturedAuth, liveAuth);
-      const liveGeneration = await readSourceGeneration(genCtx);
+      const liveGeneration = await readSourceGeneration(genCtx, ctx.generationKey);
+      const liveAuth = currentMoveAuth(ctx);
       if (liveGeneration !== capturedGeneration) {
         throw createCloudError(
           'MOVE_SOURCE_GENERATION_CONFLICT',
@@ -580,10 +618,8 @@ function createWorkspaceMoveCoordinator(deps) {
       const targetHostId = typeof payload.targetHostId === 'string' && payload.targetHostId.trim()
         ? payload.targetHostId.trim()
         : genCtx.targetMachineRef;
-      const shouldCommitRemote = typeof deps.commitTargetLocation !== 'function'
-        && Boolean(liveAuth.serverOrigin || deps.locationCasOrigin)
-        && (Boolean(payload.expectedHostId) || payload.commitRemoteLocation === true || deps.commitRemoteLocation === true);
-      let published = null;
+      /** @type {Record<string, any> | void} */
+      let published;
       if (typeof deps.commitTargetLocation === 'function') {
         published = await deps.commitTargetLocation({
           ...genCtx,
@@ -598,7 +634,7 @@ function createWorkspaceMoveCoordinator(deps) {
           manifest: verified.manifest,
           manifestSha256,
         });
-      } else if (shouldCommitRemote) {
+      } else {
         published = await commitRemoteWorkspaceLocationCas(deps, {
           genCtx,
           liveAuth,
@@ -611,7 +647,10 @@ function createWorkspaceMoveCoordinator(deps) {
           manifestSha256,
         });
       }
-      if (typeof deps.getSourceGeneration !== 'function') generations.set(workspaceKey(genCtx), nextGeneration);
+      if (published && (published.ok === false || published.committed === false)) {
+        throw createCloudError('MOVE_TARGET_REJECTED', 'The destination did not commit this workspace');
+      }
+      if (typeof deps.getSourceGeneration !== 'function') generations.set(ctx.generationKey, nextGeneration);
       return {
         ok: true,
         status: 'committed',

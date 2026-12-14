@@ -88,19 +88,24 @@ function ExternalAuthSection({ providers, busy, onSelect, t }) {
   );
 }
 
+/** @param {any} info */
+function allowsBrowserAuth(info) {
+  return info?.oauth?.enabled === true || info?.authMethods?.includes('pkce');
+}
+
 function resolveServerDialogState({ state, serverMode, serverOrigin, localProviders, verifiedInfo }) {
   const trimmedOrigin = serverOrigin.trim();
   const savedOrigin = String(state.serverOrigin || '').trim();
   const serverOriginDirty = serverMode === 'self-hosted'
     && Boolean(trimmedOrigin)
     && (trimmedOrigin !== savedOrigin || state.serverMode !== 'self-hosted');
-  const stateProviders = Array.isArray(state.authProviders) ? state.authProviders : [];
-  const sameServerContext = (serverMode === (state.serverMode || 'self-hosted'))
-    || (Boolean(trimmedOrigin) && trimmedOrigin === savedOrigin);
-  const authProviders = sameServerContext && stateProviders.length > 0 ? stateProviders : localProviders;
-  const oauthSupported = serverMode === 'official' || Boolean(state.serverInfo?.oauth?.enabled);
-  const showReachable = Boolean(verifiedInfo && verifiedInfo.origin === trimmedOrigin);
-  const showAuthActions = serverMode === 'self-hosted' && !state.signedIn;
+  const stateProviders = state.authProviders || [];
+  const sameServer = Boolean(trimmedOrigin) && trimmedOrigin === savedOrigin;
+  const showReachable = verifiedInfo?.origin === trimmedOrigin;
+  const info = sameServer ? state.serverInfo : (showReachable ? verifiedInfo?.info : null);
+  const authProviders = sameServer && stateProviders.length ? stateProviders : (sameServer || showReachable ? localProviders : []);
+  const oauthSupported = serverMode === 'official' || allowsBrowserAuth(info);
+  const showAuthActions = serverMode === 'self-hosted' && (!state.signedIn || (!sameServer && showReachable));
   return { trimmedOrigin, serverOriginDirty, authProviders, oauthSupported, showReachable, showAuthActions };
 }
 
@@ -136,11 +141,8 @@ function ServerOriginField({
         className: 'dshc-grow',
         value: serverOrigin,
         onChange: (e) => onOriginChange(e?.target ? e.target.value : String(e || '')),
-        onBlur: () => {
-          if (serverOriginDirty && !testingServer) void onApplyServer();
-        },
         onKeyDown: (e) => {
-          if (e?.key === 'Enter') {
+          if (e?.key === 'Enter' && !e.nativeEvent?.isComposing) {
             e?.preventDefault?.();
             if (serverOriginDirty && !testingServer) void onApplyServer();
           }
@@ -327,13 +329,15 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
   const [displayName, setDisplayName] = React.useState('');
   const [testingServer, setTestingServer] = React.useState(false);
   const [submittingPassword, setSubmittingPassword] = React.useState(false);
-  const [verifiedInfo, setVerifiedInfo] = React.useState(/** @type {{ origin: string, name: string } | null} */ (null));
+  const [verifiedInfo, setVerifiedInfo] = React.useState(/** @type {{ origin: string, name: string, info: any } | null} */ (null));
 
+  const editingOrigin = React.useRef(false);
   const lastExternalModeRef = React.useRef(initialMode);
   const lastExternalOriginRef = React.useRef(typeof state.serverOrigin === 'string' ? state.serverOrigin : '');
 
   React.useEffect(() => {
     const resolvedMode = state.serverMode === 'official' && state.officialAvailable ? 'official' : 'self-hosted';
+    if (editingOrigin.current) return;
     if (resolvedMode !== lastExternalModeRef.current) {
       lastExternalModeRef.current = resolvedMode;
       setServerMode(resolvedMode);
@@ -349,16 +353,10 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
 
   React.useEffect(() => {
     let active = true;
-    const trimmedInputOrigin = serverOrigin.trim();
-    if (serverMode === 'self-hosted' && !trimmedInputOrigin) {
-      setLocalProviders([]);
-      return () => { active = false; };
-    }
-    const fallbackOrigin = serverMode === state.serverMode && typeof state.serverOrigin === 'string'
-      ? state.serverOrigin.trim()
-      : '';
-    const origin = trimmedInputOrigin || fallbackOrigin;
-    const opts = origin ? { serverOrigin: origin } : undefined;
+    const origin = verifiedInfo?.origin || (serverMode === state.serverMode ? state.serverOrigin : '');
+    setLocalProviders([]);
+    if (serverMode !== 'self-hosted' || !origin) return;
+    const opts = { serverOrigin: origin };
     const load = async () => {
       try {
         if (typeof cloudStore?.listAuthProviders === 'function') {
@@ -374,15 +372,18 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
     };
     void load();
     return () => { active = false; };
-  }, [cloudStore, serverMode, state.serverMode, state.serverOrigin]);
+  }, [cloudStore, serverMode, state.serverMode, state.serverOrigin, verifiedInfo?.origin]);
 
   const switchMode = (nextMode) => {
     if (nextMode === 'official' && !officialAvailable) return;
+    editingOrigin.current = true;
     setServerMode(nextMode);
+    setSecretInput('');
     setVerifiedInfo(null);
     cloudStore.clearFeedback?.();
     if (nextMode === 'official') {
-      void cloudStore.setServer({ mode: 'official' });
+      if (state.signedIn) void cloudStore.switchLinkedServer({ mode: 'official' });
+      else void cloudStore.setServer({ mode: 'official' });
       onClose?.();
       return;
     }
@@ -404,9 +405,9 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
         verify: true,
       });
       if (res?.ok !== false) {
-        const info = res?.result?.serverInfo || state.serverInfo;
+        const info = res?.result?.probedServerInfo || res?.result?.serverInfo;
         const serverName = info?.displayName || info?.serverName || info?.name || info?.serverId || trimmed;
-        setVerifiedInfo({ origin: trimmed, name: String(serverName) });
+        setVerifiedInfo({ origin: trimmed, name: String(serverName), info });
       }
     } finally {
       setTestingServer(false);
@@ -436,7 +437,7 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
 
   const handlePasswordSubmit = async (event) => {
     if (event && typeof event.preventDefault === 'function') event.preventDefault();
-    if (!email.trim() || !secretInput || !serverOrigin.trim()) return;
+    if (submittingPassword || state.busy || !email.trim() || !secretInput || !serverOrigin.trim()) return;
     setSubmittingPassword(true);
     try {
       const res = await cloudStore.signInPassword({
@@ -491,7 +492,9 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
       testingServer,
       trimmedOrigin,
       onOriginChange: (nextVal) => {
+        editingOrigin.current = true;
         setServerOrigin(nextVal);
+        if (nextVal.trim() !== serverOrigin.trim()) setSecretInput('');
         if (verifiedInfo && verifiedInfo.origin !== nextVal.trim()) setVerifiedInfo(null);
       },
       onApplyServer: applyServer,
@@ -526,7 +529,7 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
     oauthDisabled: Boolean(state.busy || state.signInPending || !trimmedOrigin),
     onOAuth: handleOAuth,
     submittingPassword,
-    submitDisabled: submittingPassword || !email.trim() || !secretInput || !trimmedOrigin,
+    submitDisabled: submittingPassword || state.busy || !email.trim() || !secretInput || !trimmedOrigin,
     onPasswordSubmit: handlePasswordSubmit,
     register,
     t,

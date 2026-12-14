@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { getActiveGitTunnelOrigins } = require('../dshd-git-tunnel');
 const { loadWorkspaceAuthority } = require('../workspace-authority');
+const { createSpaceWorkers } = require('./space-workers');
 const { createCloudApiClient } = require('./cloud-api');
 const { createLinkedServersOps } = require('./cloud-linked-servers');
 const { createAuthEpochFence, performHandoffToCloud, performHandoffToLocal, runNativeTrustDialog } = require('./cloud-handoff');
@@ -185,6 +186,7 @@ function createCloudRuntime(options) {
       }
     },
     getActiveSpaceId: () => activeSpaceId,
+    setActiveSpaceId: (nextSpaceId) => { activeSpaceId = nextSpaceId; },
     getSessionEpoch: () => sessionEpoch,
     bumpSessionEpoch: () => { sessionEpoch += 1; return sessionEpoch; },
     nextProfileSyncSeq: () => { profileSyncSeq += 1; return profileSyncSeq; },
@@ -302,7 +304,7 @@ function createCloudRuntime(options) {
         deviceState: getCurrentDeviceState(),
         trust: deviceTrust.load(),
         tunnelConnected: Boolean(tunnelSnap.connected),
-        activeTunnelTasks: activeShellWork(),
+        activeTunnelTasks: activeSession ? activeShellWork().filter(task => task.spaceId === activeSpaceId) : [],
         proxyBaseUrl: cloudProxy.getBaseUrl(),
         sessionExpired,
         sessionExpiredReason,
@@ -383,8 +385,8 @@ function createCloudRuntime(options) {
     spaces = synced.spaces;
     activeSpaceId = synced.activeSpaceId;
     const profile = computeNextUserProfile(activeSession, me?.user, activeSpaceId);
-    if (profile.changed) {
-      activeSession = sessionStore.save(profile.nextSession);
+    if (profile.changed || activeSession.activeSpaceId !== (activeSpaceId || '')) {
+      activeSession = sessionStore.save({ ...profile.nextSession, activeSpaceId: activeSpaceId || '' });
     }
     return profile.changed || synced.changed;
   }
@@ -408,6 +410,11 @@ function createCloudRuntime(options) {
       sessionEpoch += 1;
       sessionExpired = false;
       sessionExpiredReason = '';
+      credentialBroker.clearCache();
+      if (cleanOrigin !== serverConfig.serverOrigin) {
+        serverConfig = saveServerPreference(userDataDir, cleanOrigin === officialOrigin ? 'official' : 'self-hosted', cleanOrigin);
+        serverInfo = null;
+      }
       activeSession = sessionStore.save(buildSignedInSessionRecord({
         serverOrigin: cleanOrigin, userId, user, accessToken, authPayload, activeSpaceId: chosenSpaceId, now,
       }));
@@ -420,7 +427,8 @@ function createCloudRuntime(options) {
 
     await cloudProxy.start();
     try {
-      serverInfo = await apiClient.getServerInfo(cleanOrigin);
+      const info = await apiClient.getServerInfo(cleanOrigin);
+      if (sessionEpoch === signedInEpoch) serverInfo = info;
     } catch {
       // Non-fatal if /server-info is unreachable after auth token exchange.
     }
@@ -456,6 +464,7 @@ function createCloudRuntime(options) {
     await authAttempts.invalidate();
     await tunnelPool.stop({ keepDispatcher: false });
     await cloudProxy.stop();
+    phase2Ops.closeLedger();
     emitStateChanged();
   }
 
@@ -472,6 +481,10 @@ function createCloudRuntime(options) {
       if (verify) throw error;
       probedInfo = null;
     }
+    // A connection test must not re-label or disconnect the current account.
+    if (activeSession && activeSession.serverOrigin !== targetOrigin) {
+      return { ...getState(), probedServerInfo: probedInfo };
+    }
     await authEpochFence.run(() => {
       serverConfig = saveServerPreference(userDataDir, mode, targetOrigin);
       serverInfo = probedInfo;
@@ -485,6 +498,7 @@ function createCloudRuntime(options) {
 
   /** @param {string | undefined} requestedOrigin */
   function resolveAuthTargetOrigin(requestedOrigin) {
+    if (activeSession) return normalizeServerOrigin(requestedOrigin?.trim() || activeSession.serverOrigin);
     const resolved = resolveTargetOriginAndPersist(requestedOrigin, serverConfig, userDataDir, officialOrigin);
     serverConfig = resolved.nextServerConfig;
     return resolved.targetOrigin;
@@ -510,13 +524,13 @@ function createCloudRuntime(options) {
     try {
       const probedInfo = await probeServerInfoForAuth(apiClient, targetOrigin, () => authAttempts.assertCurrent(gen));
       authAttempts.assertCurrent(gen);
-      serverInfo = probedInfo;
-      if (requireOAuthEnabled && serverInfo && serverInfo.oauth && serverInfo.oauth.enabled === false) {
+      if (!activeSession || activeSession.serverOrigin === targetOrigin) serverInfo = probedInfo;
+      if (requireOAuthEnabled && probedInfo?.oauth?.enabled === false) {
         throw createCloudError('OAUTH_UNAVAILABLE', '当前服务器未开启浏览器授权登录，请使用账号密码登录');
       }
       authAttempts.enterBrowserWait(gen);
       const authOutcome = await oauthPkce.authenticateWithBrowser({
-        ...buildAuthOptions({ targetOrigin, serverInfo }),
+        ...buildAuthOptions({ targetOrigin, serverInfo: probedInfo }),
         onFlowReady: (/** @type {import('./oauth-pkce').OAuthPkceFlowHandle} */ flow) => authAttempts.onFlowReady(gen, flow),
       });
       authAttempts.assertCurrent(gen);
@@ -637,7 +651,7 @@ function createCloudRuntime(options) {
   }
 
   const phase2Ops = createPhase2CloudOps({
-    apiClient,
+    apiClient, ledgerFile: path.join(userDataDir, 'cloud-dispatch-budget.sqlite'),
     runBrowserSignIn,
     getServerOrigin: () => serverConfig.serverOrigin,
     getActiveSession: () => activeSession,
@@ -686,7 +700,17 @@ function createCloudRuntime(options) {
   const spaceDriveSync = createSpaceDriveSyncClient({
     fetchImpl, withFreshAuth: refreshManager.withFreshAuth, blockedControlOrigins: resolveBlockedControlOrigins, lookupHost: options.lookupHost, getSession: readDriveSession,
   });
+  const spaceWorkers = createSpaceWorkers({
+    apiClient, withFreshAuth: refreshManager.withFreshAuth,
+    getContext: () => {
+      const active = spaces.find(space => (space.id || space.spaceId) === activeSpaceId);
+      return activeSession && active && activeSpaceId ? { spaceId: activeSpaceId, role: active.role, epoch: sessionEpoch } : null;
+    },
+  });
+
   const workerMetering = createCloudWorkerMeteringController({
+    stopWorker: spaceWorkers.stopMeteredWorker, recordMeteringEvent: phase2Ops.recordMeteringEvent,
+    getBillingScope: phase2Ops.billingScope,
     handleCloudBilling: phase2Ops.handleCloudBilling, getAuthoritativeReservation: phase2Ops.getDispatchReservation,
     fetchImpl, getSession: readDriveSession, blockedControlOrigins: resolveBlockedControlOrigins, lookupHost: options.lookupHost, now,
   });
@@ -701,7 +725,7 @@ function createCloudRuntime(options) {
     getSessionEpoch: () => sessionEpoch,
     withFreshAuth: refreshManager.withFreshAuth,
     setServer,
-    signInOAuth,
+    signInOAuth: opts => signInOAuth({ ...opts, serverOrigin: officialOrigin }),
     signInExternalOAuth: phase2Ops.signInExternalOAuth,
     now,
   });
@@ -712,11 +736,13 @@ function createCloudRuntime(options) {
         ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, userId: activeSession.userId, sessionEpoch }
         : null,
       sessionEpoch, getActiveSession: () => activeSession, getSessionEpoch: () => sessionEpoch,
+      getActiveSpaceId: () => activeSpaceId,
       withFreshAuth: refreshManager.withFreshAuth, authority: authority(), apiClient, trackTask: trackHandoffTask, confirmNative,
     };
   }
 
   return {
+    ...spaceWorkers,
     start, stop, getState, syncProfile: syncCoordinator.syncProfile, reconnect: recoveryController.reconnect,
     handleSystemResume: recoveryController.handleSystemResume, listAuthProviders: phase2Ops.listAuthProviders,
     signInExternalOAuth: phase2Ops.signInExternalOAuth, getBillingSummary: phase2Ops.getBillingSummary,

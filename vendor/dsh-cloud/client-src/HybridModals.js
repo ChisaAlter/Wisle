@@ -23,12 +23,12 @@ export async function invokeBundleBridge(cloudStore, method, payload) {
   try {
     if (typeof cloudStore?.[method] === 'function') {
       const res = await cloudStore[method](payload);
-      if (res && typeof res === 'object') return res;
+      return res && typeof res === 'object' ? res : { ok: false };
     }
     const bridgeFn = globalThis?.window?.shell?.cloud?.[method];
     if (typeof bridgeFn === 'function') {
       const raw = await bridgeFn(payload);
-      return raw && typeof raw === 'object' ? raw : { ok: true };
+      return raw && typeof raw === 'object' ? raw : { ok: false };
     }
     return { ok: false, error: `${method} unavailable` };
   } catch (err) {
@@ -51,7 +51,7 @@ export function buildImportPayload({ decoded, activeSpaceId, cloudSessionInput, 
       spaceId: targetSpaceId,
       ...(targetCloudId ? { sessionId: targetCloudId, cloudSessionId: targetCloudId } : {}),
       ...(trimmedBundleId ? { bundleId: trimmedBundleId } : {}),
-      ...(targetWorkspace ? { targetWorkspacePath: targetWorkspace } : {}),
+      ...(targetWorkspace ? { targetCwd: targetWorkspace, targetWorkspacePath: targetWorkspace } : {}),
     },
   };
 }
@@ -120,7 +120,8 @@ function TransferModeCard({ value, selected, title, desc, busy, onSelect }) {
   );
 }
 
-function TransferField({ label, value, onChange, placeholder }) {
+/** @param {{ label: string, value: string, onChange: (value: string) => void, placeholder: string, disabled: boolean }} props */
+function TransferField({ label, value, onChange, placeholder, disabled }) {
   return h(
     'div',
     { className: 'dshc-field' },
@@ -128,6 +129,7 @@ function TransferField({ label, value, onChange, placeholder }) {
     h(Input, {
       variant: 'form',
       value,
+      disabled,
       onChange: (e) => onChange(readInputValue(e)),
       placeholder,
       'aria-label': label,
@@ -135,11 +137,16 @@ function TransferField({ label, value, onChange, placeholder }) {
   );
 }
 
+/** @param {{
+ *   mode: 'live' | 'copy', isToLocal: boolean, needsSourceId: boolean, busy: boolean,
+ *   buildCmd: string, setBuildCmd: Function, cloudSessionInput: string, setCloudSessionInput: Function,
+ *   bundleIdInput: string, setBundleIdInput: Function, t: (key: string) => string,
+ * }} props */
 function TransferAdvancedFields({
   mode,
   isToLocal,
-  snapshotId,
-  setSnapshotId,
+  needsSourceId,
+  busy,
   buildCmd,
   setBuildCmd,
   cloudSessionInput,
@@ -153,13 +160,8 @@ function TransferAdvancedFields({
       'div',
       { className: 'dshc-transferAdvancedFields', 'data-transfer-advanced-fields': 'true' },
       h(TransferField, {
-        label: t('handoff.snapshotId'),
-        value: snapshotId,
-        onChange: setSnapshotId,
-        placeholder: t('handoff.snapshotPlaceholder'),
-      }),
-      h(TransferField, {
         label: t('handoff.buildCommand'),
+        disabled: busy,
         value: buildCmd,
         onChange: setBuildCmd,
         placeholder: t('handoff.buildCommandPlaceholder'),
@@ -178,13 +180,15 @@ function TransferAdvancedFields({
       'div',
       { className: 'dshc-transferAdvancedFields', 'data-transfer-advanced-fields': 'true' },
       h(TransferField, {
-        label: t('bundle.cloudSessionId'),
+        label: t(needsSourceId ? 'bundle.sessionId' : 'bundle.cloudSessionId'),
+        disabled: busy,
         value: cloudSessionInput,
         onChange: setCloudSessionInput,
-        placeholder: t('bundle.cloudSessionPlaceholder'),
+        placeholder: t(needsSourceId ? 'bundle.pasteSession' : 'bundle.cloudSessionPlaceholder'),
       }),
       h(TransferField, {
-        label: t('bundle.bundleId'),
+        label: t(needsSourceId ? 'bundle.copyId' : 'bundle.bundleId'),
+        disabled: busy,
         value: bundleIdInput,
         onChange: setBundleIdInput,
         placeholder: t('bundle.bundleIdPlaceholder'),
@@ -198,6 +202,26 @@ function TransferAdvancedFields({
   );
 }
 
+/** @param {{ receipt: { text: string, id?: string, label?: string } }} props */
+function TransferReceipt({ receipt }) {
+  return h('div', { className: 'dshc-form', 'data-transfer-receipt': 'true', role: 'status' },
+    h('p', null, receipt.text),
+    receipt.id ? h('label', { className: 'dshc-field' },
+      h('span', { className: 'dshc-fieldLabel' }, receipt.label),
+      h(Input, {
+        variant: 'form', value: receipt.id, readOnly: true, 'aria-label': receipt.label,
+        onFocus: (/** @type {{target: HTMLInputElement}} */ e) => e.target.select(),
+      }),
+    ) : null,
+  );
+}
+
+/** @param {Record<string, any>} fields */
+function hasTransferSource({ mode, isToLocal, repoPath, snapshotId, needsSourceId, cloudSessionInput, bundleIdInput }) {
+  if (mode === 'live') return Boolean(repoPath.trim() && (!isToLocal || snapshotId.trim()));
+  return !needsSourceId || Boolean(cloudSessionInput.trim() || bundleIdInput.trim());
+}
+
 /** @param {Record<string, any>} props */
 export function SessionTransferModal({
   open,
@@ -205,6 +229,7 @@ export function SessionTransferModal({
   mode,
   setMode,
   activeSpaceId,
+  receipt,
   isCloudSession,
   repoPath,
   setRepoPath,
@@ -228,19 +253,22 @@ export function SessionTransferModal({
   const liveDesc = isToLocal ? t('transfer.modeLiveToLocalDesc') : t('transfer.modeLiveToCloudDesc');
   const copyDesc = isToLocal ? t('transfer.modeCopyToLocalDesc') : t('transfer.modeCopyToCloudDesc');
   const missingSpace = !activeSpaceId;
-  const missingLivePath = mode === 'live' && !repoPath.trim();
-  const missingImportTarget = mode === 'copy' && isToLocal && !isCloudSession && !cloudSessionInput.trim() && !bundleIdInput.trim();
-  const submitDisabled = busy || missingSpace || missingLivePath || missingImportTarget;
+  const needsSourceId = mode === 'copy' && isToLocal && !isCloudSession;
+  const repoLabel = mode === 'copy' ? t('bundle.targetWorkspace') : t('transfer.repoFolderLabel');
+  const submitDisabled = busy || missingSpace || !hasTransferSource({
+    mode, isToLocal, repoPath, snapshotId, needsSourceId, cloudSessionInput, bundleIdInput,
+  });
 
   return h(
     Modal,
     {
       open,
       className: 'dshc-transferModal',
+      contentClassName: 'dshc-transferContent',
       onClose: () => { if (!busy) onClose(); },
       title: isToLocal ? t('transfer.titleToLocal') : t('transfer.titleToCloud'),
       closeLabel: t('common.close'),
-      footer: h(
+      footer: receipt ? h(Button, { variant: 'primary', size: 'sm', onClick: onClose }, t('common.close')) : h(
         React.Fragment,
         null,
         h(Button, { variant: 'ghost', size: 'sm', disabled: busy, onClick: onClose }, t('handoff.cancel')),
@@ -255,11 +283,11 @@ export function SessionTransferModal({
             loading: busy,
             onClick: () => onConfirm(),
           },
-          t('transfer.confirm'),
+          mode === 'copy' ? t(isToLocal ? 'bundle.import' : 'bundle.export') : t(isToLocal ? 'handoff.restore' : 'handoff.stage'),
         ),
       ),
     },
-    h(
+    receipt ? h(TransferReceipt, { receipt }) : h(
       'div',
       { className: 'dshc-form', 'data-session-transfer-modal': 'true' },
       missingSpace
@@ -289,10 +317,14 @@ export function SessionTransferModal({
           onSelect: setMode,
         }),
       ),
-      h(
+      mode === 'live' && isToLocal ? h(TransferField, {
+        label: t('handoff.snapshotId'), value: snapshotId, onChange: setSnapshotId, disabled: busy,
+        placeholder: t('handoff.snapshotPlaceholder'),
+      }) : null,
+      mode === 'copy' && !isToLocal ? null : h(
         'div',
         { className: 'dshc-field' },
-        h('div', { className: 'dshc-fieldLabel' }, t('transfer.repoFolderLabel')),
+        h('div', { className: 'dshc-fieldLabel' }, repoLabel),
         h(
           'div',
           { className: 'dshc-pathFieldRow' },
@@ -300,9 +332,10 @@ export function SessionTransferModal({
             variant: 'form',
             className: 'dshc-grow',
             value: repoPath,
+            disabled: busy,
             onChange: (e) => setRepoPath(readInputValue(e)),
             placeholder: t('transfer.repoFolderPlaceholder'),
-            'aria-label': t('transfer.repoFolderLabel'),
+            'aria-label': repoLabel,
           }),
           h(
             Button,
@@ -321,15 +354,15 @@ export function SessionTransferModal({
       h(
         SafeDisclosureRow,
         {
-          title: t('transfer.advancedOptions'),
+          title: t(needsSourceId ? 'bundle.chooseId' : 'transfer.advancedOptions'),
           open: advancedOpen,
           onToggle: () => setAdvancedOpen(!advancedOpen),
         },
         h(TransferAdvancedFields, {
           mode,
           isToLocal,
-          snapshotId,
-          setSnapshotId,
+          needsSourceId,
+          busy,
           buildCmd,
           setBuildCmd,
           cloudSessionInput,

@@ -13,7 +13,6 @@ import {
   extractAuthProviders,
   getRoutableRemoteDevices,
   isDeviceBlocked,
-  isRoutableRemoteDevice,
   normalizeBillingSummary,
   normalizeDeviceState,
   normalizeExecutionTarget,
@@ -35,7 +34,6 @@ export {
   extractAuthProviders,
   getRoutableRemoteDevices,
   isDeviceBlocked,
-  isRoutableRemoteDevice,
   normalizeBillingSummary,
   normalizeDeviceState,
   resolveCloudBridge,
@@ -76,11 +74,11 @@ function applyRedeemedSubscription(prev, normalized, sub) {
       ? { ...prev.billingSummary, subscription: sub }
       : {
         loaded: true,
-        balanceCents: 0,
+        balanceCents: null,
         currency: 'USD',
-        quotaLimitCents: null,
-        usedThisPeriodCents: 0,
-        status: 'active',
+        quotaLimitCents: undefined,
+        usedThisPeriodCents: null,
+        status: '',
         subscription: sub,
         ledger: [],
       },
@@ -292,9 +290,6 @@ export function createCloudStore(options = {}) {
       const nextDeviceId = hasDevice
         ? String(opts.targetDeviceId || '').trim()
         : (normalized === 'cloud-local-target' ? (prev.targetDeviceId || '') : '');
-      if (normalized === 'cloud-local-target' && nextDeviceId && !isRoutableRemoteDevice(prev, nextDeviceId)) {
-        return { ...prev, executionTarget: 'local', targetDeviceId: '' };
-      }
       return {
         ...prev,
         executionTarget: normalized,
@@ -303,7 +298,7 @@ export function createCloudStore(options = {}) {
     });
   };
 
-  /** @param {string} sessionId @param {'cloud-local-target' | 'cloud-sandbox' | 'local'} mode @param {{ spaceId?: string, deviceId?: string }} [meta] */
+  /** @param {string} sessionId @param {'cloud-local-target' | 'cloud-sandbox' | 'cloud-unconfirmed' | 'local'} mode @param {{ spaceId?: string, deviceId?: string }} [meta] */
   const recordSessionTarget = (sessionId, mode, meta = {}) => {
     if (!sessionId) return;
     setState((prev) => ({
@@ -392,6 +387,10 @@ export function createCloudStore(options = {}) {
     dispose,
     refreshDetails,
     syncProfile,
+    switchSpace: (/** @type {string} */ spaceId) => runBridgeCall('syncProfile', [{ spaceId }], (res) => {
+      if (res?.state?.activeSpaceId !== spaceId) throw new Error('SPACE_NOT_FOUND');
+      if (state.activeSpaceId !== spaceId) syncExternalSnapshot(res.state);
+    }, undefined, { requireSameSession: true }),
     reconnect,
     clearFeedback,
     setExecutionTarget,
@@ -430,11 +429,11 @@ export function createCloudStore(options = {}) {
     grantStanding: (payload) => runBridgeCall('grantStanding', [payload]),
     revokeStanding: (payload) => runBridgeCall('revokeStanding', [payload]),
     listSyncedCredentials: (opts) => runBridgeCall('listSyncedCredentials', opts ? [opts] : []),
-    setCredentialSync: (payload) => runBridgeCall('setCredentialSync', [{ ...payload, revokeUpstream: false }]),
+    setCredentialSync: (payload) => runBridgeCall('setCredentialSync', [{ ...payload, revokeUpstream: false }], undefined, undefined, { requireSameSession: true, requireSameSpace: true }),
     setModelRouting: (payload) => runBridgeCall('setModelRouting', [payload], (res) => {
       const nextPolicy = res?.tierOrder ? res : payload?.policy;
       if (nextPolicy) setState((prev) => ({ ...prev, routingPolicy: nextPolicy }));
-    }),
+    }, undefined, { requireSameSession: true, requireSameSpace: true }),
     getBillingSummary,
     listLinkedServers,
     createLinkedServer: (payload) => {
@@ -517,13 +516,16 @@ export function createCloudStore(options = {}) {
         isCurrentEpoch: () => reqId === epochs.sandboxConfigGen,
       });
     },
-    handoffToLocal: (payload) => runBridgeCall('handoffToLocal', [payload], () => {
+    handoffToLocal: (payload) => runBridgeCall('handoffToLocal', [payload], (res) => {
+      if (res?.applied !== true) return;
       setState((prev) => ({ ...prev, notice: 'handoff-local-ok' }));
-    }),
-    handoffToCloud: (payload) => runBridgeCall('handoffToCloud', [payload], () => {
+    }, undefined, { requireSameSession: true, requireSameSpace: true }),
+    handoffToCloud: (payload) => runBridgeCall('handoffToCloud', [payload], (res) => {
+      if (!res?.handoffId) return;
       setState((prev) => ({ ...prev, notice: 'handoff-cloud-ok' }));
-    }),
+    }, undefined, { requireSameSession: true, requireSameSpace: true }),
     exportSessionToCloud: (payload) => runBridgeCall('exportSessionToCloud', [payload], (res) => {
+      if (!(res?.cloudSessionId || res?.sessionId || res?.bundleId)) return;
       setState((prev) => ({
         ...prev,
         notice: 'bundle-export-ok',
@@ -534,8 +536,9 @@ export function createCloudStore(options = {}) {
         ...prev,
         lastBundleMigration: { direction: 'export', ok: false, error },
       }));
-    }),
+    }, { requireSameSession: true, requireSameSpace: true }),
     importSessionFromCloud: (payload) => runBridgeCall('importSessionFromCloud', [payload], (res) => {
+      if (!(res?.localSessionId || res?.sessionId)) return;
       setState((prev) => ({
         ...prev,
         notice: 'bundle-import-ok',
@@ -546,6 +549,6 @@ export function createCloudStore(options = {}) {
         ...prev,
         lastBundleMigration: { direction: 'import', ok: false, error },
       }));
-    }),
+    }, { requireSameSession: true, requireSameSpace: true }),
   };
 }

@@ -55,7 +55,8 @@ test('CloudBackedCredentialProvider caches >5min OAuth tokens, strips refreshTok
       return send(200, { deleted: true, revokedUpstream: false });
     }
     if (req.method === 'POST' && req.url === '/api/v1/model-routes/resolve') {
-      return send(200, { tier: 'personal', credentialId: 'cred_oauth_1' });
+      if (parsedBody.model === 'default-only') return send(200, { source: 'server_default' });
+      return send(200, { source: 'personal', credentialId: 'cred_oauth_1' });
     }
     send(404, {});
   });
@@ -105,6 +106,10 @@ test('CloudBackedCredentialProvider caches >5min OAuth tokens, strips refreshTok
 
     const routeRes = await broker.resolveModelRoute({ spaceId: 'sp_1', provider: 'anthropic', model: 'claude-3' });
     assert.equal(routeRes.policy.blockServerFallback, true);
+    assert.equal(routeRes.source, 'personal');
+    await assert.rejects(broker.resolveModelRoute({ provider: 'anthropic', model: 'default-only' }), { code: 'MODEL_FALLBACK_BLOCKED' });
+    assert.equal(requests.at(-1).body.spaceId, 'sp_1');
+    assert.equal(requests.at(-1).body.blockServerFallback, true);
 
     // Explicitly refuses revokeUpstream=true on unsync.
     await assert.rejects(

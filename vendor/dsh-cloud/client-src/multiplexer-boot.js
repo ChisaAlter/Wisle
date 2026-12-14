@@ -8,10 +8,12 @@
  * performs zero mutations in signed-out desktop or pure local `dsh web`.
  */
 
+import { reportedTarget, targetUnavailable } from './execution-location.js';
+import { translateCloud } from './locales.js';
+import { authContextOf, sameAuthContext } from './cloud-store-normalize.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
 import {
   isDeviceBlocked,
-  isRoutableRemoteDevice,
   normalizeDeviceState,
   resolveCloudBridge,
 } from './cloud-store.js';
@@ -21,6 +23,20 @@ import {
 } from './harness-rpc-backend.js';
 
 const { createWisleCloudMultiplexer, decodeCloudId } = muxPkg;
+
+/**
+ * While the newly selected Space pairs, keep the local WS but no cloud backends.
+ * @param {Record<string, any>} state
+ * @param {boolean} alreadyMounted
+ */
+function canMountMux(state, alreadyMounted) {
+  return Boolean(
+    state.signedIn
+    && typeof state.proxyBaseUrl === 'string'
+    && state.proxyBaseUrl.trim() !== ''
+    && (!isDeviceBlocked(state) || (alreadyMounted && state.deviceState?.state === 'unpaired'))
+  );
+}
 
 /**
  * Resolve active Space ID fallback from state.
@@ -64,18 +80,13 @@ function createTargetResolver(getState, getCreateOverride) {
     }
     const state = getState();
     const target = state.executionTarget;
-    if (!state.signedIn || !state.proxyBaseUrl || isDeviceBlocked(state) || target === 'local') {
-      return { backend: 'local', mode: 'local' };
-    }
+    if (!target || target === 'local') return { backend: 'local', mode: 'local' };
     const spaceId = pickSpaceId(state);
-    if (!spaceId) {
-      return { backend: 'local', mode: 'local' };
+    const reason = targetUnavailable(state, target, state.targetDeviceId);
+    if (reason) {
+      return { backend: 'cloud', spaceId, unavailableReason: translateCloud(globalThis.navigator?.language || 'en', reason) };
     }
     if (target === 'cloud-local-target') {
-      const targetId = typeof state.targetDeviceId === 'string' ? state.targetDeviceId.trim() : '';
-      if (targetId && !isRoutableRemoteDevice(state, targetId)) {
-        return { backend: 'local', mode: 'local' };
-      }
       return {
         backend: 'cloud',
         spaceId,
@@ -153,41 +164,26 @@ function buildLocalBackend(originalTransport, originalFileUpload, fetchImpl, wsF
  * @param {{ fetchImpl?: typeof fetch, wsFactory?: (url: string, protocols?: string[]) => any }} [opts]
  */
 function buildCloudBackends(state, readState, customFactory, opts = {}) {
-  if (!state.signedIn || !state.proxyBaseUrl) return [];
-  const spaceIds = new Set();
-  if (typeof state.activeSpaceId === 'string' && state.activeSpaceId) {
-    spaceIds.add(state.activeSpaceId);
-  }
-  for (const sp of Array.isArray(state.spaces) ? state.spaces : []) {
-    const id = typeof sp === 'string' ? sp : (sp?.spaceId || sp?.id);
-    if (typeof id === 'string' && id) spaceIds.add(id);
-  }
+  if (!state.signedIn || !state.proxyBaseUrl || isDeviceBlocked(state)) return [];
+  // Membership is not a request to open every workspace on this account.
+  const spaceId = state.activeSpaceId;
+  if (!spaceId) return [];
+  if (typeof customFactory === 'function') return [customFactory(spaceId, state)];
   const baseRoot = trimTrailingSlashes(state.proxyBaseUrl);
-  const descriptors = [];
-  for (const spaceId of spaceIds) {
-    if (typeof customFactory === 'function') {
-      descriptors.push(customFactory(spaceId, state));
-    } else {
-      const encodedSpace = encodeURIComponent(spaceId);
-      descriptors.push(createHarnessRpcBackend({
-        spaceId,
-        baseUrl: `${baseRoot}/${encodedSpace}/spaces/${encodedSpace}`,
-        credentials: 'omit',
-        wsProtocols: ['wisle.v1'],
-        fetchImpl: opts.fetchImpl,
-        wsFactory: opts.wsFactory,
-        isAvailable: () => {
-          const cur = readState();
-          return Boolean(
-            cur.signedIn
-            && cur.proxyBaseUrl
-            && !isDeviceBlocked(cur)
-          );
-        },
-      }));
-    }
-  }
-  return descriptors;
+  const encodedSpace = encodeURIComponent(spaceId);
+  const context = authContextOf(state);
+  return [createHarnessRpcBackend({
+    spaceId,
+    baseUrl: `${baseRoot}/${encodedSpace}/spaces/${encodedSpace}`,
+    credentials: 'omit',
+    wsProtocols: ['wisle.v1'],
+    fetchImpl: opts.fetchImpl,
+    wsFactory: opts.wsFactory,
+    isAvailable: () => {
+      const cur = readState();
+      return Boolean(cur.proxyBaseUrl && !isDeviceBlocked(cur) && sameAuthContext(context, authContextOf(cur)));
+    },
+  })];
 }
 
 /**
@@ -209,6 +205,7 @@ function restoreWindowGlobals(win, snapshot) {
  * @param {{
  *   cloudApi?: any,
  *   cloudStore?: any,
+ *   refreshSessions?: () => void | Promise<void>,
  *   connection?: { reconnect?: () => void } | null,
  *   getConnection?: () => ({ reconnect?: () => void } | null | undefined),
  *   windowObj?: any,
@@ -265,14 +262,7 @@ export function bootstrapCloudMultiplexer(options = {}) {
     }
   };
 
-  const computeSignature = (state) => {
-    const spaces = Array.isArray(state.spaces) ? state.spaces : [];
-    const spaceIds = Array.from(new Set([
-      typeof state.activeSpaceId === 'string' ? state.activeSpaceId : '',
-      ...spaces.map((sp) => (typeof sp === 'string' ? sp : (sp?.spaceId || sp?.id || ''))),
-    ].filter(Boolean))).sort();
-    return `${state.activeSpaceId || ''}|${trimTrailingSlashes(state.proxyBaseUrl)}|${spaceIds.join(',')}`;
-  };
+  const computeSignature = (state) => JSON.stringify([authContextOf(state), trimTrailingSlashes(state.proxyBaseUrl), isDeviceBlocked(state)]);
 
   const disposeBackends = (list) => {
     for (const item of list) {
@@ -315,24 +305,26 @@ export function bootstrapCloudMultiplexer(options = {}) {
         const muxRpc = mux.transport.rpc;
         const wrappedRpc = {
           call: async (channel, endpoint, payload, callOpts) => {
+            const context = authContextOf(getEffectiveState());
             const response = await muxRpc.call(channel, endpoint, payload, callOpts);
+            if (endpoint === 'session/list' && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
+              // DSH coalesces overlapping list refreshes. Repeat only the read, never a create or prompt.
+              if (sameAuthContext(context, authContextOf(getEffectiveState()), { checkSpace: false })) {
+                return muxRpc.call(channel, endpoint, payload, callOpts);
+              }
+              return { ok: false, error: { code: 'gateway/carrier-lost', message: 'Cloud account changed' } };
+            }
             if (
               endpoint === 'session/create'
               && response?.ok
               && response?.value?.sessionId
               && store
             ) {
-              const rawMode = response.value.targetMode;
-              const execKind = response.value.executionTarget?.kind;
               const parsed = decodeCloudId(response.value.sessionId);
-              const mode = rawMode === 'local-target' || rawMode === 'cloud-local-target' || execKind === 'local-daemon'
-                ? 'cloud-local-target'
-                : (parsed ? 'cloud-sandbox' : 'local');
-              const deviceId = String(
-                response.value.targetDeviceId
-                || response.value.executionTarget?.deviceId
-                || '',
-              ).trim();
+              if (parsed && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
+                return { ok: false, error: { code: 'gateway/carrier-lost', message: 'Cloud context changed during session creation' } };
+              }
+              const { mode, deviceId } = parsed ? reportedTarget(response.value) : { mode: 'local', deviceId: '' };
               store.recordSessionTarget(response.value.sessionId, mode, {
                 spaceId: parsed?.spaceId || '',
                 deviceId,
@@ -384,6 +376,7 @@ export function bootstrapCloudMultiplexer(options = {}) {
 
   const applyState = (rawState) => {
     if (disposed || !rawState || typeof rawState !== 'object') return false;
+    const previousContext = authContextOf(latestState);
     latestState = {
       ...latestState,
       ...rawState,
@@ -391,16 +384,12 @@ export function bootstrapCloudMultiplexer(options = {}) {
         ? normalizeDeviceState(rawState.deviceState, latestState.deviceState)
         : latestState.deviceState,
     };
-    const ready = Boolean(
-      latestState.signedIn
-      && typeof latestState.proxyBaseUrl === 'string'
-      && latestState.proxyBaseUrl.trim() !== ''
-      && !isDeviceBlocked(latestState)
-    );
-    if (!ready) {
+    const sameAccount = sameAuthContext(previousContext, authContextOf(latestState), { checkSpace: false });
+    if (!canMountMux(latestState, sameAccount && Boolean(attachedSignature))) {
       if (detachMux()) triggerReconnect();
       return false;
     }
+    if (!sameAccount) detachMux();
     const wasActive = mux !== null;
     const prevSignature = attachedSignature;
     const nextSignature = computeSignature(latestState);
@@ -412,6 +401,7 @@ export function bootstrapCloudMultiplexer(options = {}) {
       attachMux(latestState);
       attachedSignature = nextSignature;
       mux?.$mux?.reconnectCloud?.();
+      void options.refreshSessions?.();
     }
     return true;
   };

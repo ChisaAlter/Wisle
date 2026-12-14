@@ -79,7 +79,7 @@ function createPortableBundleWorker({ workerFile, resourceLimits, idleTimeoutMs 
   let closed = false;
   let seq = 0;
   let idleTimer = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
-  /** @type {Map<number, { resolve: (value: any) => void, reject: (err: unknown) => void }>} */
+  /** @type {Map<number, { resolve: (value: any) => void, reject: (err: unknown) => void, publish?: Int32Array, done?: Promise<void> }>} */
   const pending = new Map();
 
   function clearIdleTimer() {
@@ -131,7 +131,7 @@ function createPortableBundleWorker({ workerFile, resourceLimits, idleTimeoutMs 
     w.on('error', (err) => drop(w, err));
     w.on('exit', (code) => {
       if (worker !== w) return;
-      if (code === 0) {
+      if (code === 0 && pending.size === 0) {
         clearIdleTimer();
         worker = null;
       } else {
@@ -143,18 +143,38 @@ function createPortableBundleWorker({ workerFile, resourceLimits, idleTimeoutMs 
     return w;
   }
 
-  async function pause(reason = 'portable bundle worker paused') {
+  let pausing = /** @type {Promise<void> | null} */ (null);
+
+  function pause(reason = 'portable bundle worker paused') {
+    pausing ??= drain(reason).finally(() => { pausing = null; });
+    return pausing;
+  }
+
+  /** @param {string} reason */
+  async function drain(reason) {
     clearIdleTimer();
     const w = worker;
+    const writing = [];
+    for (const [id, op] of pending) {
+      if (op.publish && Atomics.compareExchange(op.publish, 0, 0, -1) === 1) {
+        writing.push(op.done);
+      } else {
+        pending.delete(id);
+        op.reject(new Error(reason));
+      }
+    }
+    if (writing.length) await Promise.all(writing);
+    if (w !== worker) return;
     drop(w, new Error(reason));
     if (w) {
       try { await w.terminate(); } catch { /* already exited */ }
     }
   }
 
-  /** @param {Record<string, any>} payload */
+  /** @param {Record<string, any>} payload @returns {Promise<any>} */
   function request(payload) {
     if (closed) return Promise.reject(new Error('portable bundle worker closed'));
+    if (pausing) return pausing.then(() => request(payload));
     clearIdleTimer();
     return new Promise((resolve, reject) => {
       let w;
@@ -165,10 +185,17 @@ function createPortableBundleWorker({ workerFile, resourceLimits, idleTimeoutMs 
         return;
       }
       const id = ++seq;
-      pending.set(id, { resolve, reject });
+      const publish = payload.type === 'restore' ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
+      let finish = () => {};
+      const done = /** @type {Promise<void>} */ (new Promise((r) => { finish = () => r(undefined); }));
+      pending.set(id, {
+        publish, done,
+        resolve: (v) => { resolve(v); finish(); },
+        reject: (e) => { reject(e); finish(); },
+      });
       w.ref?.();
       try {
-        w.postMessage({ ...payload, id });
+        w.postMessage({ ...payload, id, publish });
       } catch (err) {
         pending.delete(id);
         if (pending.size === 0) {

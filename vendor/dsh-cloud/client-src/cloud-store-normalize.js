@@ -213,7 +213,7 @@ function normalizeLedgerEntry(entry, idx) {
   const id = firstNonEmptyString([String(rec.id || ''), String(rec.entryId || '')], String(idx));
   const kind = firstNonEmptyString([rec.kind, rec.type], 'usage');
   const description = firstNonEmptyString([rec.description, rec.note, rec.reason, kind], '');
-  const amountCents = Number.isFinite(Number(rec.amountCents)) ? Number(rec.amountCents) : 0;
+  const amountCents = nullableFiniteNum(rec.amountCents);
   const createdAtMs = Number.isFinite(Number(rec.createdAtMs)) ? Number(rec.createdAtMs) : null;
   return { id, kind, amountCents, description, createdAtMs };
 }
@@ -340,6 +340,12 @@ export function normalizeSubscriptionSummary(raw) {
   };
 }
 
+/** @param {Record<string, any>} root */
+function billingAccount(root) {
+  if (root.ok === false || root.enabled === false || root.account === null) return null;
+  const account = root.account && typeof root.account === 'object' ? root.account : root;
+  return account.balanceCents == null && account.balance == null && !root.subscription && !account.subscription ? null : account;
+}
 /**
  * Normalize billing summary returned by `window.shell.cloud.getBillingSummary`.
  * @param {unknown} raw
@@ -348,18 +354,18 @@ export function normalizeSubscriptionSummary(raw) {
 export function normalizeBillingSummary(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const root = /** @type {Record<string, any>} */ ('data' in raw && raw.data && typeof raw.data === 'object' ? raw.data : raw);
-  if (root.ok === false) return null;
-  const account = root.account && typeof root.account === 'object' ? root.account : root;
-  const numOrNull = (v) => nullableFiniteNum(v);
+  const account = billingAccount(root);
+  if (!account) return null;
   const currency = firstNonEmptyString([account.currency], 'USD').toUpperCase();
-  const status = firstNonEmptyString([account.status], 'active');
+  const status = firstNonEmptyString([account.status], '');
   const subscription = normalizeSubscriptionSummary(root.subscription ?? account.subscription ?? null);
   return {
     loaded: true,
-    balanceCents: numOrNull(account.balanceCents ?? account.balance),
+    ownerUserId: account.ownerUserId || subscription?.ownerUserId || null,
+    balanceCents: nullableFiniteNum(account.balanceCents ?? account.balance),
     currency,
-    quotaLimitCents: account.quotaLimitCents === null ? null : numOrNull(account.quotaLimitCents ?? account.quotaCents),
-    usedThisPeriodCents: numOrNull(account.usedThisPeriodCents ?? account.usedCents),
+    quotaLimitCents: account.quotaLimitCents === null ? null : (nullableFiniteNum(account.quotaLimitCents ?? account.quotaCents) ?? undefined),
+    usedThisPeriodCents: nullableFiniteNum(account.usedThisPeriodCents ?? account.usedCents),
     status,
     subscription,
     ledger: pickLedgerList(root).map(normalizeLedgerEntry),
@@ -449,6 +455,7 @@ export function createEmptyCloudState() {
     syncedCredentials: [],
     routingPolicy: { tierOrder: [...DEFAULT_ROUTING_POLICY.tierOrder], blockServerFallback: false },
     billingSummary: null,
+    billingStatus: 'unknown',
     linkedServers: [],
     linkedServersEnabled: false,
     linkedServersCached: false,
@@ -469,6 +476,7 @@ export function createEmptyCloudState() {
 }
 
 const CLOUD_ERROR_PATTERNS = [
+  [/SPACE_NOT_FOUND|selected space is no longer available/i, '所选空间已不可用，请刷新工作空间。'],
   [/SERVER_ORIGIN_REQUIRED|Please.*serverOrigin|填写服务器地址/i, '请先填写合法的服务器地址（例如 http://IP:8790）'],
   [/OAUTH_CANCELLED|OAuth PKCE (manager disposed|flow cancelled)|OAuth sign-in cancelled|Sign-in superseded/i, ''],
   [/OAUTH_TIMEOUT|OAuth PKCE login timed out/i, '浏览器授权超时，请重新发起登录'],
@@ -622,24 +630,12 @@ export function getRoutableRemoteDevices(state) {
   const currentDeviceId = String(state.deviceState?.deviceId || '').trim();
   const serverDevices = Array.isArray(state.serverDevices) ? state.serverDevices : [];
   return serverDevices.filter((dev) => {
-    if (!dev || dev.isCurrent || dev.current) return false;
+    if (!dev || dev.isCurrent || dev.current || (dev.spaceId && dev.spaceId !== state.activeSpaceId)) return false;
     const devId = deviceKeyOf(dev);
     if (!devId) return false;
     if (currentDeviceId && devId === currentDeviceId) return false;
     return true;
   });
-}
-
-/**
- * Check whether an explicit `targetDeviceId` belongs to the active Space's routable devices.
- * @param {Record<string, any> | null | undefined} state
- * @param {unknown} targetDeviceId
- * @returns {boolean}
- */
-export function isRoutableRemoteDevice(state, targetDeviceId) {
-  const targetId = typeof targetDeviceId === 'string' ? targetDeviceId.trim() : '';
-  if (!targetId) return false;
-  return getRoutableRemoteDevices(state).some((dev) => deviceKeyOf(dev) === targetId);
 }
 
 function resolvePendingAuthPatch(prev, src, signedIn) {
@@ -683,7 +679,7 @@ function resolveIdentityPatch(prev, src, signedIn) {
   const spaces = Array.isArray(src.spaces)
     ? src.spaces.map(normalizeSpaceEntry)
     : (signedIn ? (prev.spaces || []).map(normalizeSpaceEntry) : []);
-  const activeSpaceId = typeof src.activeSpaceId === 'string' ? src.activeSpaceId : (signedIn ? prev.activeSpaceId : '');
+  const activeSpaceId = signedIn ? String(src.activeSpaceId === undefined ? prev.activeSpaceId : (src.activeSpaceId || '')) : '';
   const deviceState = src.deviceState !== undefined
     ? normalizeDeviceState(src.deviceState, prev.deviceState)
     : (signedIn ? prev.deviceState : normalizeDeviceState('signed-out'));
@@ -693,12 +689,19 @@ function resolveIdentityPatch(prev, src, signedIn) {
     spaces,
     deviceState,
     ...resolveTunnelPatch(prev, src, signedIn),
-    activeTunnelTasks: Array.isArray(src.activeTunnelTasks) ? src.activeTunnelTasks : (signedIn ? prev.activeTunnelTasks : []),
+    activeTunnelTasks: signedIn && Array.isArray(src.activeTunnelTasks)
+      ? src.activeTunnelTasks.filter((/** @type {any} */ task) => !task?.spaceId || task.spaceId === activeSpaceId) : [],
   };
 }
 
 function resetContextSwitchCaches(next) {
   next.billingSummary = null;
+  next.billingStatus = 'unknown';
+  next.routingPolicy = buildRoutingPolicy('personal-first');
+  next.sessionTargets = {};
+  next.sessionTargetMeta = {};
+  next.lastBundleMigration = null;
+  next.notice = '';
   next.localDevices = [];
   next.serverDevices = [];
   next.devices = [];
@@ -718,12 +721,11 @@ function resetAccountSwitchCaches(next) {
 function resetSignedOutFields(next) {
   resetContextSwitchCaches(next);
   resetAccountSwitchCaches(next);
+  next.standingGrants = [];
   next.tunnelConnected = false;
   next.tunnelState = 'disconnected';
   next.tunnelError = '';
   next.tunnelReconnectAttempt = 0;
-  next.executionTarget = 'local';
-  next.targetDeviceId = '';
 }
 
 function resolveSessionExpiryPatch(prev, src, signedIn) {
@@ -753,6 +755,7 @@ export function mergeCloudState(prev, raw) {
   const serverMode = src.serverMode === 'self-hosted' || src.serverMode === 'official' ? src.serverMode : prev.serverMode;
   const next = {
     ...prev,
+    authProviders: src.serverOrigin !== undefined && prev.serverOrigin !== src.serverOrigin ? [] : prev.authProviders,
     available: true,
     loaded: true,
     signedIn,
@@ -775,9 +778,9 @@ export function mergeCloudState(prev, raw) {
   const nextCtx = authContextOf(next);
   if (prevCtx.signedIn && !sameAuthContext(prevCtx, nextCtx)) {
     resetContextSwitchCaches(next);
-    if (!sameAuthContext(prevCtx, nextCtx, { checkSpace: false })) {
-      resetAccountSwitchCaches(next);
-    }
+    if (!Array.isArray(src.standingGrants)) next.standingGrants = [];
+    if (!src.deviceState) next.deviceState = normalizeDeviceState('unpaired');
+    if (!sameAuthContext(prevCtx, nextCtx, { checkSpace: false })) resetAccountSwitchCaches(next);
   }
   return next;
 }

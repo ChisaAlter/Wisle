@@ -432,6 +432,15 @@ const CSS = `
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
 }
+.dshc-machineMenu .dshc-menuRow > .dshc-menuRowTitle { flex: none; }
+.dshc-machineMenu .dshc-menuRow .dshc-menuMeta { flex: 0 1 auto; }
+.dshc-locationHint, .dshc-machineMenu .dshc-menuMeta, .dshc-menuSubText .dshc-menuMeta {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .dshc-menuRow {
   display: flex;
   align-items: center;
@@ -552,7 +561,7 @@ const CSS = `
   box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3);
 }
 .dshc-serverModal[role='dialog'] { width: min(440px, 100%); max-height: 100%; }
-.dshc-serverModalContent { overflow-y: auto; min-height: 0; }
+.dshc-serverModalContent, .dshc-transferContent { overflow-y: auto; min-height: 0; }
 .dshc-serverModal [data-dsh-modal-footer],
 .dshc-modalFooter { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .dshc-modalFieldRow { padding: 4px 0; }

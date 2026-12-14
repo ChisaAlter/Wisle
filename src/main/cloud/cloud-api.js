@@ -579,7 +579,18 @@ function createCloudApiClient(options = {}) {
     );
   }
 
+  /** @param {{serverOrigin: string, accessToken: string}} session @param {string} spaceId */
+  function getSpaceRuntime({ serverOrigin, accessToken }, spaceId) {
+    return requestJson(serverOrigin, '/api/v1/spaces/' + encodeURIComponent(spaceId) + '/runtime/status', { accessToken });
+  }
+
+  /** @param {{serverOrigin: string, accessToken: string}} session @param {string} spaceId @param {unknown} body */
+  function dispatchSpaceWorker({ serverOrigin, accessToken }, spaceId, body) {
+    return requestJson(serverOrigin, '/spaces/' + encodeURIComponent(spaceId) + '/api/wisle.worker', { method: 'POST', accessToken, body });
+  }
+
   return {
+    getSpaceRuntime, dispatchSpaceWorker,
     getServerInfo,
     signInWithPassword,
     fetchCurrentUser,
