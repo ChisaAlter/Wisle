@@ -1,15 +1,5 @@
-// dsh-usage-panel · vendored session storage-row decoder.
-//
-// Ported from `@deepseek-ai/dsh-session` rc.6 `decodeStorageRecord` — the
-// lossless row→events expansion the repair path needs. The desktop-vendored
-// pin (0.1.7-rc.2) REMOVED that export (decode moved behind the persistence
-// format catalog), and the plugin's own `^0.1.0-rc.6` spec can resolve to a
-// build whose transitive `@deepseek-ai/dsh-llm` no longer exports `CallId` —
-// either mix breaks `import('@deepseek-ai/dsh-session')` before a single row
-// is decoded. Storage rows are append-only history: the grammar a file was
-// written with never changes retroactively, so a pinned decoder is the
-// correct boundary — the runtime package surface is not (see AGENTS §6.5).
-//
+// Ported from @deepseek-ai/dsh-session rc.6. The persisted row format outlives
+// the package export, so repairs use this local decoder across Host upgrades.
 // Row grammar (immutable for all logs this repair can meet):
 //   plain event  — one JSONL line, passed through verbatim
 //   packed run   — {type:'text-chunks'|'reasoning-chunks'|'tool-call-chunks',

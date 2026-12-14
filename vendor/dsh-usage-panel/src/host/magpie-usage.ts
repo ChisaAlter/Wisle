@@ -23,8 +23,8 @@
 //    (a gateway row carries no session identity and no billing phase).
 //  - Absent / unreadable / empty file → null, and the caller falls back to the
 //    deduped session-log numbers without any special-casing.
-//  - The fold is cached by file mtime + size: the ledger is append-only and
-//    grows on every request, so a rescan re-reads it only when it changed.
+//  - Verify the committed head and tail before reusing a fold: a rotation
+//    can preserve both file length and timestamp. Only fold new rows on append.
 import { open, stat, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -273,7 +273,7 @@ async function matchesCommittedPrefix(fh: FileHandle, size: number, prev: Cached
     const currentHead = await readExactSlice(fh, 0, prev.head.length)
     if (!currentHead.equals(prev.head)) return false
   }
-  if (prev.tail.length > 0) {
+  if (prev.tail.length > 0 && prev.offset > prev.head.length) {
     const currentTail = await readExactSlice(fh, prev.tailStart, prev.tail.length)
     if (!currentTail.equals(prev.tail)) return false
   }
@@ -343,33 +343,14 @@ export async function loadMagpieSource(
   file: string = resolveMagpieUsageFile(),
   warn?: (message: string) => void,
 ): Promise<MagpieSource | null> {
-  let mtimeMs = 0
-  let size = 0
-  let ino = 0
   try {
     const info = await stat(file)
     if (!info.isFile()) return null
-    mtimeMs = info.mtimeMs
-    size = info.size
-    ino = info.ino
   } catch {
     // ENOENT / EACCES / anything: no usable ledger, fall back silently.
     if (cachedFold?.file === file) cachedFold = null
     return null
   }
-  if (
-    cachedFold !== null &&
-    cachedFold.file === file &&
-    cachedFold.mtimeMs === mtimeMs &&
-    cachedFold.size === size &&
-    (cachedFold.ino === 0 || ino === 0 || cachedFold.ino === ino)
-  ) {
-    if (cachedFold.value === null) {
-      warn?.('magpie usage file has no agent=dsh rows; using session logs: ' + file)
-    }
-    return cachedFold.value
-  }
-
   let fh: FileHandle | null = null
   try {
     fh = await open(file, 'r')
@@ -378,18 +359,24 @@ export async function loadMagpieSource(
 
     const prev = cachedFold !== null && cachedFold.file === file ? cachedFold : null
     const sameInode = prev !== null && (prev.ino === 0 || st.ino === 0 || prev.ino === st.ino)
-    const isStrictAppend =
+    const canResume =
       prev !== null &&
       sameInode &&
       prev.offset > 0 &&
-      st.size >= prev.size &&
+      (st.size > prev.size || (st.size === prev.size && st.mtimeMs === prev.mtimeMs)) &&
       (await matchesCommittedPrefix(fh, st.size, prev))
 
-    const folder = isStrictAppend ? prev.folder : createMagpieFolder(file)
-    const startOffset = isStrictAppend ? prev.offset : 0
+    // Uncommitted bytes are not covered by the fingerprints. Re-read them
+    // even on a metadata hit, without folding completed rows a second time.
+    if (canResume && prev.offset === st.size) {
+      if (prev.value === null) warn?.('magpie usage file has no agent=dsh rows; using session logs: ' + file)
+      return prev.value
+    }
+    const folder = canResume ? prev.folder : createMagpieFolder(file)
+    const startOffset = canResume ? prev.offset : 0
     const { committedOffset, tailRemainder, prefix } = await readFoldRange(fh, startOffset, folder)
 
-    let head = isStrictAppend ? prev.head : prefix.subarray(0, Math.min(prefix.length, committedOffset))
+    let head = canResume ? prev.head : prefix.subarray(0, Math.min(prefix.length, committedOffset))
     if (head.length < HEAD_FINGERPRINT_BYTES && committedOffset > head.length) {
       head = await readExactSlice(fh, 0, Math.min(HEAD_FINGERPRINT_BYTES, committedOffset))
     }

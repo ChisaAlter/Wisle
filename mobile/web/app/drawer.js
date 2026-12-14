@@ -1,4 +1,3 @@
-// app/drawer.js — split from app.js (#442).
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { sessionTitle, isBlankSession } from '../conversation/title.js';
 import { h } from '../ui/dom.js';
@@ -15,7 +14,7 @@ import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
 import { descNode, folderIcon } from './nodes.js?v=20261117-app-split';
-import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
+import { clearExclusiveDialogs, isCloudViewer } from './selectors.js?v=20261117-app-split';
 
 const openSession = (/** @type {any} */ sessionId = undefined, /** @type {any} */ opts = undefined) => invoke(AppCommands.SESSION_OPEN, sessionId, opts);
 const runReconnectResync = () => invoke(AppCommands.CONNECT_RESYNC);
@@ -121,6 +120,13 @@ export async function loadSubagentCatalog(parentSessionId) {
   syncSubagentButton();
 }
 
+/** @param {string} sessionId */
+function pendingLabel(sessionId) {
+  if (!sessionId) return '';
+  if (state.pendingApprovals.some((/** @type {any} */ item) => (item.sessionId || state.sessionId) === sessionId)) return '等待审批';
+  return state.pendingQuestions.some((/** @type {any} */ item) => item.sessionId === sessionId) ? '等待回答' : '';
+}
+
 function sessionRowNode(row, { subagentCount = 0 } = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'session-row';
@@ -131,15 +137,12 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
   if (row.sessionId) button.dataset.focusKey = `session:open:${row.sessionId}`;
   const title = document.createElement('b');
   title.textContent = sessionTitle(row);
-  const hasPending = Boolean(row.sessionId) && (
-    state.pendingApprovals.some((/** @type {any} */ item) => (item.sessionId || state.sessionId) === row.sessionId)
-    || state.pendingQuestions.some((/** @type {any} */ item) => item.sessionId === row.sessionId)
-  );
-  const status = hasPending ? 'wait' : row.running ? 'run' : '';
+  const pending = pendingLabel(row.sessionId);
+  const status = pending ? 'wait' : row.running ? 'run' : '';
   const meta = document.createElement('span');
   meta.className = 'session-meta';
   meta.textContent = [
-    status === 'wait' ? '等待审批' : '',
+    pending,
     subagentCount > 0 ? `${subagentCount} 个 subagent` : '',
     row.running ? '运行中' : '',
     row.searchSnippet || '',
@@ -159,6 +162,7 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
     openSession(row.sessionId).catch((error) => showBanner(error.message));
   });
   wrap.append(button);
+  if (isCloudViewer()) return wrap;
   if (state.transport === 'chisacode' || state.transport === 'cloud') {
     const more = document.createElement('button');
     more.type = 'button';
@@ -223,6 +227,7 @@ function workspaceHeadNode(workspace, { count = 0 } = {}) {
     renderSessions();
   });
   wrap.append(expand);
+  if (isCloudViewer()) return wrap;
   const add = document.createElement('button');
   add.type = 'button';
   add.className = 'session-more';
@@ -362,6 +367,10 @@ export function renderDrawer(visibleRows) {
   const rows = Array.isArray(visibleRows)
     ? visibleRows
     : state.sessions.filter((row) => !row.archived && !isBlankSession(row));
+  const viewer = isCloudViewer();
+  for (const id of ['new-chat-top', 'new-session', 'drawer-add-workspace', 'sessions-new']) {
+    el(id).classList.toggle('hidden', viewer);
+  }
   navSessionsCount.textContent = String(visibleSessionRows(rows).length);
   const host = (state.hostName || '我的电脑').trim() || '我的电脑';
   drawerAvatar.textContent = host.charAt(0);
@@ -391,7 +400,7 @@ export function renderDrawer(visibleRows) {
     appendGroupedRows(nodes, ungrouped);
   }
   if (!busy && !sections.length && !ungrouped.length && !state.sessionsError) {
-    nodes.push(descNode('还没有会话，选择工作区或开始新会话。', 'row-desc drawer-empty'));
+    nodes.push(descNode(viewer ? '这个空间还没有可查看的会话。' : '还没有会话，选择工作区或开始新会话。', 'row-desc drawer-empty'));
   }
   appendSessionsError(nodes, busy);
   if (state.transport === 'chisacode' || state.transport === 'cloud') {

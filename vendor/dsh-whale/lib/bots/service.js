@@ -21,6 +21,7 @@ import {
   readDecisionTsv,
   readHomeFile,
   readSoul,
+  removeBotToolFiles,
   saveAvatar,
   syncLinkedSkills,
   writeAtomicFile,
@@ -35,6 +36,7 @@ import {
   readMemoryMigrationReceipt,
   readNotesRaw,
 } from './memory-service.js';
+import { createCrewService } from './service-crew.js';
 import { listBindableWorkspaces } from './service-projects.js';
 import {
   applyBotFieldPatch,
@@ -65,53 +67,6 @@ function readGlobalSettingsMap(botsStore) {
     sidebarProjectsFirst: all.sidebarProjectsFirst === true,
     petBotId: all.petBotId ?? null,
   };
-}
-
-/** @param {string} root @param {string} target */
-function isStrictChildPath(root, target) {
-  const r = path.resolve(root);
-  const t = path.resolve(target);
-  const a = process.platform === 'win32' ? r.toLowerCase() : r;
-  const b = process.platform === 'win32' ? t.toLowerCase() : t;
-  if (a === b) return false;
-  const prefix = a.endsWith(path.sep) ? a : `${a}${path.sep}`;
-  return b.startsWith(prefix);
-}
-
-/**
- * Safely remove a directory tree owned inside `metaRoot`, unlinking symlinks/junctions
- * without ever following external targets.
- * @param {string} metaRoot
- * @param {string} targetPath
- */
-function safeRemoveMetaEntry(metaRoot, targetPath) {
-  if (!isStrictChildPath(metaRoot, targetPath)) return false;
-  if (!fs.existsSync(targetPath)) {
-    try {
-      const lstat = fs.lstatSync(targetPath);
-      if (lstat.isSymbolicLink()) {
-        fs.unlinkSync(targetPath);
-        return true;
-      }
-    } catch {
-      return false;
-    }
-    return false;
-  }
-  const stat = fs.lstatSync(targetPath);
-  if (stat.isSymbolicLink()) {
-    fs.unlinkSync(targetPath);
-    return true;
-  }
-  if (stat.isDirectory()) {
-    for (const entry of fs.readdirSync(targetPath)) {
-      safeRemoveMetaEntry(metaRoot, path.join(targetPath, entry));
-    }
-    fs.rmdirSync(targetPath);
-    return true;
-  }
-  fs.unlinkSync(targetPath);
-  return true;
 }
 
 /** @param {string} filePath @param {string} botId */
@@ -174,6 +129,8 @@ export function createBotsService(deps) {
   function homeDirFor(bot) {
     return path.join(botsRoot, bot.folder);
   }
+
+  const crew = createCrewService(deps, requireBot);
 
   function getGlobalSettings() {
     return readGlobalSettingsMap(botsStore);
@@ -303,7 +260,7 @@ export function createBotsService(deps) {
       const savedId = provisioned.bot.id;
       if (params.skipKickoff !== true) {
         const note = params.fromPackage ? 'You were imported from a shared bot package.' : null;
-        void sessionRuntime.sendKickoff(botsStore.getBot(savedId), { template, note }).catch(() => null);
+        void sessionRuntime.sendKickoff(botsStore.getBot(savedId), { template, note, locale: params.locale }).catch(() => null);
       }
       const latest = botsStore.getBot(savedId);
       if (getGlobalSettings().petBotId === latest.id) deps.onPetBotChanged?.(latest);
@@ -312,7 +269,7 @@ export function createBotsService(deps) {
         bot: sessionRuntime.computeBotSummary(latest, { needsYouCount: 0, upNextCount: 0, waits: [] }),
         sessionId: provisioned.sessionId,
         setup: provisioned.setup ?? null,
-        kickoffHint: template ? botTemplateKickoff(template) : null,
+        kickoffHint: template ? botTemplateKickoff(template, params.locale) : null,
       };
     });
   }
@@ -330,6 +287,7 @@ export function createBotsService(deps) {
       syncLinkedSkills(metaRoot, saved.id, skillSources);
     }
     if (existing.paused && saved.paused === false) {
+      deps.onBotResumed?.(saved.id);
       eventBus.emit({ botIds: [saved.id], kinds: ['status', 'items'] });
       if (!options?.skipUnpauseMail) {
         triggerUnpauseOwedMail(deps, sessionRuntime, saved);
@@ -400,7 +358,7 @@ export function createBotsService(deps) {
 
   /** @param {string} botId @param {any[]} chats */
   function cleanupBotStorageAndMeta(botId, chats) {
-    const safeId = encodeURIComponent(botId);
+    for (const row of workStore.listCrewAdoptions({ botId })) crew.releaseCrewSession(row.sessionId, row);
     for (const chat of chats) {
       try { workStore.deleteActsFor?.(chat.sessionId); } catch { /* Best-effort acts_for cleanup. */ }
     }
@@ -410,9 +368,9 @@ export function createBotsService(deps) {
       try { db.prepare('DELETE FROM bot_requests WHERE from_bot_id = ? OR to_bot_id = ?').run(botId, botId); } catch { /* Best-effort cleanup. */ }
     }
     removeBotKeyFromMetaJson(path.join(metaRoot, 'bot-look-around.json'), botId);
+    sessionRuntime.clearKickoff?.(botId);
     memoryService?.clearBotCompactionState?.(botId);
-    safeRemoveMetaEntry(metaRoot, path.join(metaRoot, 'bot-credentials', `${safeId}.json`));
-    safeRemoveMetaEntry(metaRoot, path.join(metaRoot, 'bot-linked-skills', safeId));
+    removeBotToolFiles(metaRoot, botId);
     for (const chat of chats) {
       botsStore.deleteChat(chat.sessionId);
     }
@@ -470,6 +428,15 @@ export function createBotsService(deps) {
 
   /** @param {string} botId @param {string} workId @param {{ sessionId?: string | null }} [options] */
   async function stopWork(botId, workId, options = {}) {
+    const work = workStore.getWorkById(workId) ?? workStore.getWorkByDispatch(workId);
+    if (work && work.botId === botId && work.machineKind !== 'local' && !work.closedAt) {
+      const execution = workStore.getExecutionByDispatch(work.dispatchId);
+      if (execution) {
+        const result = await deps.executionEngine.stopRemoteExecution(execution);
+        if (!result.stopped) throw Object.assign(new Error(result.error || '远端还未确认停止，任务状态保留。'), { code: result.code || 'stop_unconfirmed' });
+        return result;
+      }
+    }
     return sessionRuntime.stopWork(botId, workId, options);
   }
 
@@ -691,40 +658,6 @@ export function createBotsService(deps) {
     return results;
   }
 
-  /** @param {string} botId @param {{ sessionId?: string, workspaceId?: string | null, cwd?: string | null, title?: string | null, role?: string }} [options] */
-  function adoptSession(botId, { sessionId = '', workspaceId = null, cwd = null, title = null, role = 'crew' } = {}) {
-    const bot = requireBot(botId);
-    const adoption = workStore.adoptCrewSession({
-      botId: bot.id,
-      sessionId,
-      workspaceId,
-      cwd,
-      title,
-      role,
-    });
-    eventBus.emit({ botIds: [bot.id], kinds: ['chats', 'workers', 'bot'] });
-    return { ok: true, adoption };
-  }
-
-  /** @param {string} sessionId */
-  function releaseCrewSession(sessionId) {
-    const existing = workStore.getCrewAdoption(sessionId);
-    const released = workStore.releaseCrewSession(sessionId);
-    if (existing?.botId) {
-      eventBus.emit({ botIds: [existing.botId], kinds: ['chats', 'workers', 'bot'] });
-    }
-    return { ok: Boolean(released), adoption: released };
-  }
-
-  /** @param {{ botId?: string | null, status?: string }} [options] */
-  function listCrewAdoptions({ botId = null, status = 'active' } = {}) {
-    if (botId) requireBot(botId);
-    return {
-      botId: botId || null,
-      adoptions: workStore.listCrewAdoptions({ botId: botId || null, status }),
-    };
-  }
-
   /** @param {string} botId @param {string} itemUid */
   function decisionsRead(botId, itemUid) {
     const bot = requireBot(botId);
@@ -745,6 +678,6 @@ export function createBotsService(deps) {
     deleteChat, stopWork, roster, listProjects, avatarRead, avatarUpload, soulRead, soulWrite,
     filesList, filesRead, filesWrite, memoryList, memoryAdd, memoryEdit,
     toolsList, toolsAdd, toolsUpdate, toolsRemove, toolsDetails, scanSkillProjects,
-    adoptSession, releaseCrewSession, listCrewAdoptions, decisionsRead, decisionsAppend,
+    ...crew, decisionsRead, decisionsAppend,
   };
 }

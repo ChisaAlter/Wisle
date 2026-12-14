@@ -11,6 +11,7 @@
  */
 
 const {
+  decodeCloudId,
   extractTargetFromCall,
   isPlainRecord,
 } = require('./id-routing.js');
@@ -105,6 +106,7 @@ function createAggregators(deps) {
         `cloud session/list reconnect sync (${spaceId})`,
       );
       if (!res.ok || !isPlainRecord(res.value) || !Array.isArray(res.value.items)) return;
+      if (cloudBackends.get(spaceId) !== backend) return;
       const rewritten = res.value.items
         .filter(isPlainRecord)
         .map((item) => rewriteCloudSessionSummary(item, spaceId, router, 'connected'));
@@ -164,21 +166,92 @@ function createAggregators(deps) {
       void syncCloudSessionsOnReconnect(info.spaceId);
     }
   });
-  eventsMux.onStateChange(() => {
+  function syncSubscriptions() {
     for (const wake of [...streamWakeListeners]) wake();
+  }
+  eventsMux.onStateChange(({ spaceId, state }) => {
+    if (state === 'unconfigured') {
+      cloudSessionCache.delete(spaceId);
+      for (const [sid, projection] of cloudProjectionsCache) {
+        if (projection.spaceId === spaceId) cloudProjectionsCache.delete(sid);
+      }
+    }
+    syncSubscriptions();
   });
+
+  /**
+   * Keep view subscriptions aligned with the configured Spaces. Stop only the old
+   * read stream; never dispatch a task cancel, or close the local stream.
+   * @param {string} endpoint
+   * @param {unknown} payload
+   * @param {AbortSignal} signal
+   * @param {(spaceId: string, frame: Record<string, unknown>) => void} accept
+   * @param {(spaceId: string) => void} remove
+   * @param {(spaceId: string, available: boolean) => void} [onRetry]
+   */
+  function followCloudSpaces(endpoint, payload, signal, accept, remove, onRetry) {
+    /** @type {Map<string, { backend: import('./stream-utils.js').NormalizedBackend, controller: AbortController }>} */
+    const running = new Map();
+    /** @param {import('./stream-utils.js').NormalizedBackend} backend @param {AbortSignal} until */
+    const follow = async (backend, until) => {
+      const { spaceId, rpc } = backend;
+      let attempt = 0;
+      while (!until.aborted && rpc.open) {
+        if (!backend.isAvailable()) {
+          await waitBackoffOrRecovery(computeBackoffMs(1, deps), until);
+          continue;
+        }
+        const generation = combineSignals([until]);
+        const off = eventsMux.onRecovered(info => {
+          if (info.spaceId === spaceId && info.isReconnect) generation.abort();
+        });
+        try {
+          for await (const frame of rpc.open('/api', endpoint, payload, generation.signal)) {
+            if (generation.signal.aborted) break;
+            if (!isPlainRecord(frame)) continue;
+            attempt = 0;
+            accept(spaceId, frame);
+          }
+        } catch {
+          /* This cloud view retries independently of local work. */
+        } finally {
+          off();
+          generation.dispose();
+        }
+        if (until.aborted) return;
+        onRetry?.(spaceId, backend.isAvailable());
+        await waitBackoffOrRecovery(computeBackoffMs(++attempt, deps), until);
+      }
+    };
+    const reconcile = () => {
+      if (signal.aborted) return;
+      for (const [id, current] of running) {
+        if (cloudBackends.get(id)?.raw === current.backend.raw) continue;
+        running.delete(id);
+        current.controller.abort();
+        if (!cloudBackends.has(id)) remove(id);
+      }
+      for (const [id, backend] of cloudBackends) {
+        if (running.has(id) || !backend.rpc.open) continue;
+        const controller = new AbortController();
+        running.set(id, { backend, controller });
+        void follow(backend, controller.signal);
+      }
+    };
+    if (signal.aborted) return;
+    signal.addEventListener('abort', () => {
+      streamWakeListeners.delete(reconcile);
+      for (const { controller } of running.values()) controller.abort();
+      running.clear();
+    }, { once: true });
+    streamWakeListeners.add(reconcile);
+    reconcile();
+  }
 
   const openWorkspaceFollow = createWorkspaceFollowOpener({
     local,
-    cloudBackends,
     router,
-    eventsMux,
-    waitBackoffOrRecovery,
-    streamWakeListeners,
-    backoffBaseMs: deps.backoffBaseMs,
-    backoffFactor: deps.backoffFactor,
-    backoffMaxMs: deps.backoffMaxMs,
-    jitter: deps.jitter,
+    followCloudSpaces,
   });
 
   /**
@@ -199,7 +272,6 @@ function createAggregators(deps) {
 
     /** @type {Record<string, unknown>} */
     const bufferedCloudProjections = {};
-    const startedSpaces = new Set();
     let baselineEmitted = false;
 
     /**
@@ -282,51 +354,11 @@ function createAggregators(deps) {
       }
     };
 
-    /** @param {string} spaceId */
-    const runCloudSessionControl = async (spaceId) => {
-      let attempt = 0;
-      while (!streamSignal.aborted) {
-        const backend = cloudBackends.get(spaceId);
-        if (!backend || typeof backend.rpc.open !== 'function') break;
-        if (!backend.isAvailable()) {
-          await waitBackoffOrRecovery(computeBackoffMs(1, deps), streamSignal);
-          continue;
-        }
-        const genCleanup = combineSignals([streamSignal]);
-        const stopOnRecover = eventsMux.onRecovered((info) => {
-          if (info.spaceId === spaceId && info.isReconnect) {
-            genCleanup.abort(new Error('cloud session/control reconnect refresh'));
-          }
-        });
-        try {
-          for await (const rawFrame of backend.rpc.open('/api', 'session/control', payload, genCleanup.signal)) {
-            if (streamSignal.aborted || genCleanup.signal.aborted) break;
-            if (!isPlainRecord(rawFrame)) continue;
-            attempt = 0;
-            handleCloudControlFrame(spaceId, rawFrame);
-          }
-        } catch {
-          /* Cloud session/control disconnect is isolated; local continues uninterrupted */
-        } finally {
-          stopOnRecover();
-          genCleanup.dispose();
-        }
-        if (streamSignal.aborted || !cloudBackends.has(spaceId)) break;
-        attempt += 1;
-        await waitBackoffOrRecovery(computeBackoffMs(attempt, deps), streamSignal);
+    followCloudSpaces('session/control', payload, streamSignal, handleCloudControlFrame, spaceId => {
+      for (const sid of Object.keys(bufferedCloudProjections)) {
+        if (decodeCloudId(sid)?.spaceId === spaceId) delete bufferedCloudProjections[sid];
       }
-    };
-
-    const ensureControlClouds = () => {
-      if (streamSignal.aborted) return;
-      for (const spaceId of cloudBackends.keys()) {
-        if (startedSpaces.has(spaceId)) continue;
-        startedSpaces.add(spaceId);
-        void runCloudSessionControl(spaceId).finally(() => { startedSpaces.delete(spaceId); });
-      }
-    };
-    streamWakeListeners.add(ensureControlClouds);
-    ensureControlClouds();
+    });
 
     void (async () => {
       try {
@@ -357,14 +389,12 @@ function createAggregators(deps) {
         if (streamSignal.aborted) queue.end();
         else queue.fail(error);
       } finally {
-        streamWakeListeners.delete(ensureControlClouds);
         cleanup.abort();
         cleanup.dispose();
       }
     })();
 
     return queue.iterate(streamSignal, () => {
-      streamWakeListeners.delete(ensureControlClouds);
       cleanup.abort();
       cleanup.dispose();
     });
@@ -392,6 +422,7 @@ function createAggregators(deps) {
         if (!res.ok || !isPlainRecord(res.value) || !Array.isArray(res.value.items)) {
           return cachedSummariesWithState(spaceId, 'reconnecting');
         }
+        if (cloudBackends.get(spaceId) !== backend) return [];
         const rewritten = res.value.items
           .filter(isPlainRecord)
           .map((item) => rewriteCloudSessionSummary(item, spaceId, router, 'connected'));
@@ -446,7 +477,7 @@ function createAggregators(deps) {
           cloudListTimeoutMs,
           `cloud session/search (${spaceId})`,
         );
-        if (!res.ok || !isPlainRecord(res.value)) return { items: [], hasMore: false };
+        if (cloudBackends.get(spaceId) !== backend || !res.ok || !isPlainRecord(res.value)) return { items: [], hasMore: false };
         const rewritten = /** @type {Record<string, unknown>} */ (
           rewriteValueToVirtual('session/search', res.value, spaceId, router, 'connected')
         );
@@ -517,6 +548,7 @@ function createAggregators(deps) {
       if (!res.ok) {
         return cachedFallback() ?? res;
       }
+      if (cloudBackends.get(spaceId) !== backend) return rpcError('gateway/carrier-lost', 'Cloud space changed');
       if (res.value === null) return res;
       const rewritten = rewriteValueToVirtual('session/projections', res.value, spaceId, router, 'connected');
       if (isPlainRecord(rewritten) && isPlainRecord(rewritten.values)) {
@@ -571,33 +603,11 @@ function createAggregators(deps) {
       }
     };
 
-    for (const [spaceId, backend] of cloudBackends.entries()) {
-      if (typeof backend.rpc.open !== 'function') continue;
-      const cloudOpen = backend.rpc.open;
-      void (async () => {
-        let attempt = 0;
-        while (!streamSignal.aborted) {
-          if (!backend.isAvailable()) {
-            await waitBackoffOrRecovery(computeBackoffMs(1, deps), streamSignal);
-            continue;
-          }
-          try {
-            for await (const frame of cloudOpen('/api', 'sessionStatus/follow', payload, streamSignal)) {
-              if (streamSignal.aborted) break;
-              if (isPlainRecord(frame)) {
-                attempt = 0;
-                handleCloudStatus(spaceId, frame);
-              }
-            }
-          } catch {
-            /* Cloud sessionStatus/follow error isolated from local stream */
-          }
-          if (streamSignal.aborted) break;
-          attempt += 1;
-          await waitBackoffOrRecovery(computeBackoffMs(attempt, deps), streamSignal);
-        }
-      })();
-    }
+    followCloudSpaces('sessionStatus/follow', payload, streamSignal, handleCloudStatus, spaceId => {
+      for (let i = preBaselineCloudItems.length - 1; i >= 0; i -= 1) {
+        if (preBaselineCloudItems[i].spaceId === spaceId) preBaselineCloudItems.splice(i, 1);
+      }
+    });
 
     void (async () => {
       try {
@@ -627,6 +637,7 @@ function createAggregators(deps) {
   }
 
   return {
+    syncSubscriptions,
     callSessionList,
     callSessionProjections,
     callSessionSearch,

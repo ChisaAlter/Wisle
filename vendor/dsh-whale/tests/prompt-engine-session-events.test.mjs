@@ -11,9 +11,11 @@ import {
   withTransaction,
 } from '../lib/bots/db.js';
 import {
+  FIRST_RUN_RULES,
   installBotPromptAndTurnHooks,
   resolveBotForSession,
 } from '../lib/bots/prompt-engine.js';
+import { BOT_CREATED_KICKOFF } from '../src/shared/index.js';
 import { readPromptSnapshots } from '../lib/bots/fs-home.js';
 
 /**
@@ -391,5 +393,31 @@ test('createBotsStore.getBotByChatSessionId handles insert, update, clear, delet
     assert.equal(roHandle.bots.isReadOnly, true);
     assert.equal(roHandle.bots.getBotByChatSessionId('sess-2-outer')?.id, 'b2');
     assert.equal(roHandle.bots.getBotByChatSessionId('sess-nonexistent'), null);
+  });
+});
+
+test('the greeting belongs only to the synthetic opening turn, even before firstRun clears', async () => {
+  await withTempWorkspace('first-message', async ({ root, registerClose }) => {
+    const handle = openBotsDatabase({ dshHome: root });
+    registerClose(() => handle.close());
+    fs.mkdirSync(path.join(root, 'data', 'bots', 'alpha'), { recursive: true });
+    const session = { id: 'home', header: {} };
+    handle.bots.insertBot({ id: 'owner', folder: 'alpha', name: 'Alpha', chatSessionId: session.id, firstRun: true }, 100);
+    const ctx = createEventCtx();
+    let identity;
+    ctx.systemPrompt = { section(spec) { if (spec.name === 'dsh-bots:identity') identity = spec.text; } };
+    registerClose(installBotPromptAndTurnHooks(ctx, { dshHome: root, botsStore: handle.bots }));
+    const render = () => identity({ agent: { id: session.id, session } });
+    const userTurn = text => {
+      ctx.emitSessionEvent(session, { type: 'turn/start', data: {} });
+      ctx.emitSessionEvent(session, { type: 'user/message', data: { content: [{ type: 'text', text }], source: { kind: 'user' } } });
+      return render();
+    };
+    assert.ok(userTurn(BOT_CREATED_KICKOFF).includes(FIRST_RUN_RULES));
+    ctx.emitSessionEvent(session, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
+    assert.equal(handle.bots.getBot('owner').firstRun, true);
+    const first = userTurn('Inspect the code and report the result.');
+    assert.ok(!first.includes(FIRST_RUN_RULES));
+    assert.match(first, /bot_work_start/);
   });
 });

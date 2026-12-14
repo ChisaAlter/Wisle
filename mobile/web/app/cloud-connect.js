@@ -9,6 +9,7 @@ import {
   setActiveCloudSpace,
 } from '../cloud/cloud-store.js';
 import {
+  CloudGatewayError,
   fetchAuthProviders,
   fetchServerInfo,
   fetchWithCloudAuth,
@@ -77,11 +78,8 @@ const form = {
   probeNote: '',
   error: '',
   initialized: false,
-  /** @type {CloudAuthProvider[]} */
-  providers: [],
-  providersOrigin: '',
-  providersLoading: false,
-  providersError: '',
+  /** @type {{ origin: string, items: CloudAuthProvider[], status: 'loading'|'ready'|'unsupported'|'failed' } | null} */
+  providers: null,
   externalAuthUrl: '',
   /** @type {CloudBillingSummary | null} */
   billing: null,
@@ -177,37 +175,52 @@ function effectiveServerUrl() {
   return form.serverKind === 'official' ? OFFICIAL_CLOUD_URL : form.serverUrl;
 }
 
-/**
- * @param {string} origin
- * @param {CloudDockHandlers} handlers
- * @param {boolean} [force]
- */
-async function loadAuthProvidersForOrigin(origin, handlers, force = false) {
-  if (!force && form.providersOrigin === origin && !form.providersError) return;
-  if (form.providersLoading && form.providersOrigin === origin) return;
-  form.providersOrigin = origin;
-  form.providersLoading = true;
-  form.providersError = '';
-  if (force) renderCloudDock(handlers);
+function providerBlock() {
+  const list = form.providers;
+  return renderExternalAuthProvidersBlock({
+    providers: list?.items ?? [],
+    loading: list?.status === 'loading',
+    unsupported: list?.status === 'unsupported',
+    error: list?.status === 'failed' ? '第三方登录方式加载失败' : '',
+    pendingUrl: form.externalAuthUrl,
+    busy: Boolean(lastDockHandlers?.busy) || form.submitting,
+    onRetry: () => { void loadAuthProviders(true); },
+    onStartProvider: (provider) => { void handleExternalAuthClick(provider, lastDockHandlers ?? {}); },
+  });
+}
+
+function updateProviderBlock() {
+  // Replacing the login form here would dismiss the keyboard during typing.
+  cloudDockEl?.querySelector('.cloud-oauth-block')?.replaceWith(providerBlock());
+}
+
+function clearServerDiscovery() {
+  form.probeNote = '';
+  form.error = '';
+  form.externalAuthUrl = '';
+  form.providers = null;
+}
+
+async function loadAuthProviders(force = false) {
+  let origin;
+  try { origin = normalizeServerUrl(effectiveServerUrl()); }
+  catch { return; } // The address can still be incomplete.
+  if (form.providers?.origin === origin && (!force || form.providers.status === 'loading')) return;
+  /** @type {NonNullable<typeof form.providers>} */
+  const request = { origin, status: 'loading', items: [] };
+  form.providers = request;
+  updateProviderBlock();
   try {
-    const list = await fetchAuthProviders(origin);
-    if (form.providersOrigin === origin) {
-      form.providers = list;
-    }
-  } catch {
-    if (form.providersOrigin === origin) {
-      form.providers = [];
-    }
-  } finally {
-    if (form.providersOrigin === origin) {
-      form.providersLoading = false;
-      renderCloudDock(handlers);
-    }
+    request.items = await fetchAuthProviders(origin);
+    request.status = 'ready';
+  } catch (error) {
+    request.status = error instanceof CloudGatewayError && [404, 501].includes(error.status) ? 'unsupported' : 'failed';
   }
+  if (form.providers === request) updateProviderBlock();
 }
 
 /**
- * Render the «Wisle 云端空间（24/7 在线）» card inside `#cloud-dock`.
+ * Render the «Wisle 云端空间» card inside `#cloud-dock`.
  * Coexists alongside saved computers and QR pairing on the connect screen.
  * @param {CloudDockHandlers} [handlers]
  */
@@ -228,11 +241,14 @@ export function renderCloudDock(handlers = {}) {
   head.className = 'cloud-head';
   const titleWrap = document.createElement('span');
   titleWrap.className = 'cloud-head-title';
-  titleWrap.textContent = 'Wisle 云端空间（24/7 在线）';
-  const badge = document.createElement('span');
-  badge.className = 'cloud-badge';
-  badge.textContent = session ? '已登录' : '云端';
-  head.append(titleWrap, badge);
+  titleWrap.textContent = 'Wisle 云端空间';
+  head.append(titleWrap);
+  if (session) {
+    const badge = document.createElement('span');
+    badge.className = 'cloud-badge';
+    badge.textContent = '已登录';
+    head.append(badge);
+  }
   card.append(head);
 
   if (session && !form.switchLoginOpen) {
@@ -351,16 +367,12 @@ async function probeConfiguredServer({ onConnect }) {
   form.probing = true;
   form.error = '';
   form.probeNote = '';
-  form.providersError = '';
+  void loadAuthProviders(true);
   renderCloudDock({ busy: true, onConnect });
   try {
     const origin = normalizeServerUrl(effectiveServerUrl());
-    const [info, providers] = await Promise.all([
-      fetchServerInfo(origin),
-      fetchAuthProviders(origin).catch(() => []),
-    ]);
-    form.providers = providers;
-    form.providersOrigin = origin;
+    const info = await fetchServerInfo(origin);
+    if (form.providers?.origin !== origin) return;
     const methods = Array.isArray(info?.authMethods) ? info.authMethods.join(', ') : '';
     form.probeNote = `${info?.displayName || origin} (${info?.serverMode || 'self-hosted'})${methods ? ` · 支持 ${methods}` : ''}`;
     if (Array.isArray(info?.authMethods) && !info.authMethods.includes('password')) {
@@ -379,11 +391,13 @@ async function probeConfiguredServer({ onConnect }) {
  * @param {CloudDockHandlers} handlers
  */
 async function handleExternalAuthClick(provider, handlers) {
-  form.providersError = '';
+  const list = form.providers;
+  if (!list?.items.includes(provider)) return;
+  form.error = '';
   form.externalAuthUrl = '';
   try {
-    const origin = normalizeServerUrl(effectiveServerUrl());
-    const started = await startExternalAuth(origin, provider.id, { clientId: 'wisle-mobile-web' });
+    const started = await startExternalAuth(list.origin, provider.id, { clientId: 'wisle-mobile-web' });
+    if (form.providers !== list) return;
     const launch = openSafeExternalBrowserUrl(started.authorizeUrl);
     form.externalAuthUrl = launch.url;
     form.authKind = 'token';
@@ -391,9 +405,9 @@ async function handleExternalAuthClick(provider, handlers) {
       tone: 'info',
     });
   } catch (error) {
-    form.providersError = errorMessage(error, `启动 ${provider.name} 登录失败`);
+    if (form.providers === list) form.error = errorMessage(error, `启动 ${provider.name} 登录失败`);
   } finally {
-    renderCloudDock(handlers);
+    if (form.providers === list) renderCloudDock(handlers);
   }
 }
 
@@ -487,7 +501,7 @@ async function handleCloudLoginSubmit(onConnect) {
 function renderSignedOutCard(card, { busy = false, onConnect, hasSession = false }) {
   const lead = document.createElement('div');
   lead.className = 'cloud-meta';
-  lead.textContent = '支持官方云或自建 Wisle-Cloud，不经过本机电脑也能随时对话与审批。';
+  lead.textContent = '直连官方云或自建服务器。对话需要云端执行器，访问电脑文件时电脑需在线。';
   card.append(lead);
   if (hasSession && form.switchLoginOpen) {
     card.append(ghostButton('返回当前节点', () => { form.switchLoginOpen = false; renderCloudDock({ busy, onConnect }); }));
@@ -508,12 +522,7 @@ function renderSignedOutCard(card, { busy = false, onConnect, hasSession = false
 
   if (!form.expanded) return;
 
-  try {
-    const candidate = normalizeServerUrl(effectiveServerUrl());
-    void loadAuthProvidersForOrigin(candidate, { busy, onConnect });
-  } catch {
-    /* Wait until user types a valid self-hosted URL. */
-  }
+  void loadAuthProviders();
 
   const formWrap = document.createElement('form');
   formWrap.className = 'cloud-form';
@@ -528,14 +537,17 @@ function renderSignedOutCard(card, { busy = false, onConnect, hasSession = false
     onServerKindChange: (kind) => {
       form.serverKind = kind;
       if (kind === 'official') form.authKind = 'token';
-      form.probeNote = '';
-      form.error = '';
-      form.providersError = '';
-      form.externalAuthUrl = '';
-      form.providersOrigin = '';
+      clearServerDiscovery();
       renderCloudDock({ busy, onConnect });
     },
-    onServerUrlInput: (val) => { form.serverUrl = val; },
+    onServerUrlInput: (val) => {
+      form.serverUrl = val;
+      clearServerDiscovery();
+      formWrap.querySelector('.cloud-probe-note')?.remove();
+      formWrap.querySelector('.cloud-login-error')?.remove();
+      updateProviderBlock();
+    },
+    onServerUrlChange: () => { void loadAuthProviders(); },
     onProbe: () => { void probeConfiguredServer({ onConnect }); },
   });
   renderCloudCredentialInputs({
@@ -555,18 +567,11 @@ function renderSignedOutCard(card, { busy = false, onConnect, hasSession = false
     onTokenInput: (val) => { form.token = val; },
   });
 
-  formWrap.append(renderExternalAuthProvidersBlock({
-    providers: form.providers,
-    loading: form.providersLoading,
-    error: form.providersError,
-    pendingUrl: form.externalAuthUrl,
-    busy,
-    onStartProvider: (provider) => { void handleExternalAuthClick(provider, { onConnect }); },
-  }));
+  formWrap.append(providerBlock());
 
   if (form.error) {
     const errEl = document.createElement('p');
-    errEl.className = 'cloud-error';
+    errEl.className = 'cloud-error cloud-login-error';
     errEl.textContent = form.error;
     formWrap.append(errEl);
   }
@@ -647,7 +652,9 @@ export function renderCloudSpacesPane({ options, state, onSwitchSpace, onRefresh
       hairRow('权限 / 状态', '', valueNode(labels.statusLabel)),
     ),
   ));
-  const switcherGroup = renderCloudSpaceSwitcherGroup({ spaces: labels.spaces, activeSpaceId: cloud.spaceId, onSwitchSpace });
+  const switcherGroup = renderCloudSpaceSwitcherGroup({
+    spaces: labels.spaces, activeSpaceId: cloud.spaceId, switchingTo: cloud.switchingTo, onSwitchSpace,
+  });
   if (switcherGroup) {
     options.append(sectionNode('切换云端空间', '切换后立即同步目标空间的会话与审批队列。', switcherGroup));
   }

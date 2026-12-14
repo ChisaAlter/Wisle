@@ -5,8 +5,6 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import {
-  BOT_CREATED_KICKOFF,
-  botTemplateKickoff,
   isBotCreatedKickoff,
   resolveBotRowActivityLine,
   rollUpBotStatus,
@@ -24,6 +22,7 @@ import { botsRootDir, readSoul } from './fs-home.js';
 import { resolveBotLaunchRoute } from './launch-route.js';
 import { applySessionPermissionPreset, installAgentPermissionSync, resolveHarnessPermissionPreset, syncBotSessionsPermissionMode, syncHomeChatPresentation } from './permission-sync.js';
 import { BOT_PRESET_ID } from './prompt-engine.js';
+import { createKickoffService } from './session-kickoff.js';
 import { createOwedMailDrainer } from './session-mail.js';
 import { createResetHomeChatHelper } from './session-handover.js';
 import {
@@ -144,21 +143,6 @@ async function resolveRouteToApply(ctrl, launch, fallbackDefault, strictRequire)
   return resolved;
 }
 
-const KICKOFF_STEPS = Object.freeze(['create', 'start', 'first-message', 'done']);
-
-/** @param {any} entry */
-function formatKickoffView(entry) {
-  if (!entry) return undefined;
-  return {
-    status: entry.status,
-    step: entry.step,
-    steps: KICKOFF_STEPS,
-    ...(entry.error ? { error: entry.error } : {}),
-    startedAt: entry.startedAt,
-    updatedAt: entry.updatedAt,
-  };
-}
-
 /**
  * Create the Harness session runtime for Bots.
  * @param {{
@@ -192,29 +176,11 @@ export function createSessionRuntime(deps) {
 
   /** @type {Map<string, { state: string, updatedAt: number, preview: string | null, lastBotId: string | null }>} */
   const liveBySession = new Map();
-  /** @type {Map<string, { status: 'pending' | 'running' | 'ready' | 'failed', step: 'create' | 'start' | 'first-message' | 'done', prompt: string, startedAt: number, updatedAt: number, error: string | null }>} */
-  const kickoffLog = new Map();
+  const kickoffService = createKickoffService({ controllerOf, botsStore, eventBus, requireBot });
   /** @type {Set<string>} */
   const startingSessions = new Set();
   /** @type {Map<string, Set<{ abort: () => void }>>} */
   const inFlightTurns = new Map();
-
-  /** @param {string} botId @param {any} patch */
-  function setKickoffState(botId, patch) {
-    const now = Date.now();
-    const prev = kickoffLog.get(botId);
-    const next = {
-      status: patch.status ?? prev?.status ?? 'pending',
-      step: patch.step ?? prev?.step ?? 'create',
-      prompt: patch.prompt ?? prev?.prompt ?? '',
-      startedAt: prev?.startedAt ?? now,
-      updatedAt: now,
-      error: patch.error !== undefined ? patch.error : (prev?.error ?? null),
-    };
-    kickoffLog.set(botId, next);
-    eventBus.emit({ botIds: [botId], kinds: ['bot', 'status'] });
-    return next;
-  }
 
   /** @param {any} bot */
   function homeDirFor(bot) {
@@ -395,46 +361,6 @@ export function createSessionRuntime(deps) {
     const chat = botsStore.upsertChat({ ...spec.chatRecord, sessionId }, now);
     eventBus.emit({ botIds: [bot.id], kinds: ['chats'] });
     return { ok: true, botId: bot.id, sessionId, chat };
-  }
-
-  async function sendKickoff(bot, { template = null, note = null } = {}) {
-    const prompt = template
-      ? botTemplateKickoff(template)
-      : (note ? `${BOT_CREATED_KICKOFF} ${note}` : BOT_CREATED_KICKOFF);
-    setKickoffState(bot.id, { status: 'running', step: 'start', prompt, error: null });
-    const opened = await openHomeChat(bot.id);
-    const controller = controllerOf();
-    if (!opened.ok || !opened.sessionId || !controller || typeof controller.prompt !== 'function') {
-      const failure = extractSessionOpenFailure(opened);
-      setKickoffState(bot.id, { status: 'ready', step: 'done', prompt, error: null });
-      return {
-        ok: false,
-        sessionId: opened.sessionId ?? null,
-        queued: false,
-        error: failure.error,
-        refusal: failure.refusal ?? buildControllerUnavailableRefusal('kickoff'),
-      };
-    }
-    setKickoffState(bot.id, { status: 'running', step: 'first-message', prompt, error: null });
-    try {
-      await controller.prompt({
-        requestId: `bot-kickoff-${crypto.randomUUID()}`,
-        sessionId: opened.sessionId,
-        mode: 'queue',
-        content: [{ type: 'text', text: prompt }],
-      }, freshSignal());
-      return { ok: true, sessionId: opened.sessionId, queued: true };
-    } catch (error) {
-      const msg = String(error?.message ?? error);
-      setKickoffState(bot.id, { status: 'failed', step: 'first-message', prompt, error: msg });
-      return { ok: false, sessionId: opened.sessionId, error: msg };
-    }
-  }
-
-  async function retryKickoff(botId) {
-    const bot = requireBot(botId);
-    const prev = kickoffLog.get(bot.id);
-    return sendKickoff(bot, prev?.prompt ? { note: prev.prompt.replace(BOT_CREATED_KICKOFF, '').trim() } : {});
   }
 
   async function takeOverWorkspace(botId, { cwd, title = null, chat = 'home', prompt = null }) {
@@ -676,10 +602,7 @@ export function createSessionRuntime(deps) {
     const dotState = needsYouCount > 0 ? 'permission' : rollUpBotStatus(ownDot, otherDots);
     const unread = chats.some((c) => c.unread);
     const lastActiveAt = Math.max(bot.updatedAt ?? 0, ...chats.map((c) => c.lastActiveAt ?? 0));
-    const kickoffEntry = kickoffLog.get(bot.id);
-    const kickoff = bot.firstRun === true && kickoffEntry
-      ? formatKickoffView(kickoffEntry)
-      : (kickoffEntry ? formatKickoffView({ ...kickoffEntry, status: 'ready', step: 'done', error: null }) : undefined);
+    const kickoff = kickoffService.view(bot);
     return {
       ...bot,
       writableDirs: Array.isArray(bot.writableDirs) ? [...bot.writableDirs] : [],
@@ -695,25 +618,12 @@ export function createSessionRuntime(deps) {
     };
   }
 
-  function settleKickoffOnTurnEnd(botId, sid, event) {
-    const entry = kickoffLog.get(botId);
-    if (!entry || entry.status !== 'running') return;
-    const bot = botsStore.getBot(botId);
-    if (!bot || bot.chatSessionId !== sid) return;
-    const kind = event?.data?.reason?.kind;
-    if (kind === 'error') {
-      const msg = String(event?.data?.reason?.message ?? 'First message failed');
-      setKickoffState(botId, { status: 'failed', step: 'first-message', error: msg });
-    } else {
-      setKickoffState(botId, { status: 'ready', step: 'done', error: null });
-    }
-  }
-
   const offEvents = typeof ctx?.on === 'function'
     ? ctx.on('session/event', (session, event) => {
       const sid = String(session?.id ?? session ?? '');
       const chat = sid ? botsStore.getChat(sid) : null;
       if (!chat?.botId) return;
+      kickoffService.observe(chat.botId, sid, event);
       if (isRealOwnerMessageEvent(event, chat)) {
         try { deps.onFirstOwnerChat?.(chat.botId); } catch { /* Best-effort look-around arming. */ }
       }
@@ -722,7 +632,6 @@ export function createSessionRuntime(deps) {
       const delta = nextLiveStateFromEvent(event, prev);
       if (!delta) return;
       liveBySession.set(sid, { ...delta, updatedAt: now, lastBotId: chat.botId });
-      if (event?.type === 'turn/end') settleKickoffOnTurnEnd(chat.botId, sid, event);
       eventBus.emit({ botIds: [chat.botId], kinds: ['status', 'chats'] });
     }, { global: true })
     : null;
@@ -749,12 +658,14 @@ export function createSessionRuntime(deps) {
   }
 
   return {
+    controllerOf,
     homeDirFor,
     openHomeChat,
     resetHomeChat,
     startSideChat,
-    sendKickoff,
-    retryKickoff,
+    sendKickoff: kickoffService.sendKickoff,
+    retryKickoff: kickoffService.retryKickoff,
+    clearKickoff: kickoffService.clear,
     takeOverWorkspace,
     runSingleTurn,
     cancelSession,

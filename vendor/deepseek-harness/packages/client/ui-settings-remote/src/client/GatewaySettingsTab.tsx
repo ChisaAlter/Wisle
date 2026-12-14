@@ -13,14 +13,11 @@ import {
   deriveGatewayDirty, deriveGatewayStatus, formatIceServersDraft, modeDescription, parseIceServersDraft,
 } from './gateway-view-model.ts'
 import { ipcErrorMessage } from './relay-copy.ts'
+import { RemoteSection, type RemoteSectionInjected } from './RemoteSection.tsx'
 import css from './GatewaySettingsTab.module.css'
 
 /** Desktop callbacks used by the gateway tab. */
-export interface GatewaySettingsTabInjected {
-  getRemote: () => Promise<RemoteSnapshot | null>
-  saveRemote: (patch: RemotePatch) => Promise<RemoteSnapshot | null>
-  rotateRemoteToken: () => Promise<RemoteSnapshot | null>
-}
+export type GatewaySettingsTabInjected = RemoteSectionInjected
 
 /** Props assembled for the gateway tab slot. */
 export type GatewaySettingsTabProps =
@@ -51,12 +48,9 @@ const EMPTY_VALIDATION: ValidationState = { port: false, iceServers: false }
  * @param props - composed remote-tab props plus desktop inject face.
  * @returns the gateway settings page.
  */
-export function GatewaySettingsTab({
-  t,
-  getRemote,
-  saveRemote,
-  rotateRemoteToken,
-}: GatewaySettingsTabProps): ReactNode {
+export function GatewaySettingsTab(props: GatewaySettingsTabProps): ReactNode {
+  const { t, getRemote, saveRemote, rotateRemoteToken } = props
+  const [pairingOpen, setPairingOpen] = useState(false)
   const [snap, setSnap] = useState<RemoteSnapshot | null>(null)
   const snapRef = useRef<RemoteSnapshot | null>(null)
   const [error, setError] = useState('')
@@ -333,7 +327,11 @@ export function GatewaySettingsTab({
             <IconShieldOutline16 size={14} />
             <span>{t('statusE2ee')}</span>
           </Tag>
+          <Button size="sm" variant="outline" disabled={busy} aria-haspopup="dialog" onClick={() => { setPairingOpen(true) }}>
+            {t('pairPhone')}
+          </Button>
         </div>
+        {pairingOpen && <RemoteSection {...props} wide menuMode onSnapshot={applySnap} onClose={() => { setPairingOpen(false) }} />}
 
         <SettingsGroup title={t('groupConnection')}>
           <SettingsRow

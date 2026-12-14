@@ -130,14 +130,6 @@ test('1. Control bridge reads internalSecret(DSH_CAPTAIN_CLOUD_CONTROL_TOKEN) + 
         }));
         return;
       }
-      if (req.url === '/desktop/cloud-workspace-move') {
-        res.end(JSON.stringify({
-          ok: true, moveId: 'mv-1', status: 'committed',
-          sourceMachineRef: body.sourceMachineRef, targetMachineRef: body.targetMachineRef,
-          workspaceRef: body.workspaceRef, authEpoch: 2,
-        }));
-        return;
-      }
       if (req.url === '/desktop/cloud-device-rpc') {
         res.end(JSON.stringify({ ok: true, reply: 'remote worker done', exitCode: 0 }));
         return;
@@ -192,16 +184,17 @@ test('1. Control bridge reads internalSecret(DSH_CAPTAIN_CLOUD_CONTROL_TOKEN) + 
     },
   };
 
-  const tools = new Map(buildBotToolDefinitions(() => rt, { confirmAction: async () => ({ ok: true }) }).map((d) => [d.name, d]));
+  const confirmations = [];
+  const tools = new Map(buildBotToolDefinitions(() => rt, {
+    confirmAction: async request => { confirmations.push(request.tool); return { ok: true }; },
+  }).map(d => [d.name, d]));
 
-  // bot_machine_list works out of the box via internalSecret + DSH_DESKTOP_INSTALL_URL
   const listRes = await tools.get('bot_machine_list').execute({}, execCtx);
   assert.equal(listRes.ok, true);
   const parsedList = JSON.parse(listRes.detail);
   assert.equal(parsedList.machines.length, 1);
   assert.equal(parsedList.machines[0].machineRef, 'dev-mac');
 
-  // bot_workspace_move works out of the box
   const moveRes = await tools.get('bot_workspace_move').execute({
     requestId: 'req-move-1',
     sourceMachineRef: 'local',
@@ -209,10 +202,11 @@ test('1. Control bridge reads internalSecret(DSH_CAPTAIN_CLOUD_CONTROL_TOKEN) + 
     workspaceRef: 'ws-alpha',
     expectedAuthEpoch: 2,
   }, execCtx);
-  assert.equal(moveRes.ok, true);
-  assert.equal(JSON.parse(moveRes.detail).status, 'committed');
+  assert.equal(moveRes.ok, false);
+  assert.equal(JSON.parse(moveRes.detail).code, 'MOVE_TARGET_UNAVAILABLE');
+  assert.deepEqual(confirmations, []);
+  assert.equal(received.some(call => call.url === '/desktop/cloud-workspace-move'), false);
 
-  // bot_work_start remote paired-device carrier works out of the box
   const workRes = await tools.get('bot_work_start').execute({
     machine: 'paired-device',
     machineId: 'dev-mac',
@@ -222,8 +216,9 @@ test('1. Control bridge reads internalSecret(DSH_CAPTAIN_CLOUD_CONTROL_TOKEN) + 
   }, execCtx);
   assert.equal(workRes.ok, true);
   assert.equal(JSON.parse(workRes.detail).passed, true);
+  assert.deepEqual(confirmations, ['bot_work_start']);
 
-  assert.equal(received.length, 3);
+  assert.ok(received.some(call => call.url === '/desktop/cloud-device-rpc'));
   for (const call of received) {
     assert.equal(call.auth, 'Bearer dsh_capt_stdin_secret_token');
   }
@@ -368,7 +363,7 @@ test('2. Host mount & tool plugins idempotently register built-in end_turn, and 
   assert.match(fs.readFileSync(outboxPath, 'utf8'), /Visible completion update/);
 });
 
-test('3. subagent/brief + executionEngine feed briefAggregator (1500ms fixed window, no second debounce) and wake main Captain', async (t) => {
+test('3. aggregate progress locally, honor native delivery, and wake the Captain only for decisions or asynchronous results', async (t) => {
   const dshHome = makeTempDir('whale-live-brief-');
   const repoDir = path.join(dshHome, '..', `repo-${path.basename(dshHome)}`);
   initGitRepo(repoDir);
@@ -437,18 +432,25 @@ test('3. subagent/brief + executionEngine feed briefAggregator (1500ms fixed win
   assert.equal(scheduledTimers.length, 1, 'fixed window must not schedule a sliding timer');
   assert.equal(captainFollowups.length, 0);
 
-  // Fire the 1500ms deadline timer -> wakes main Captain immediately with merged batch
   fakeNow = 11_500;
   scheduledTimers[0].fn();
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(captainFollowups.length, 1);
-  assert.equal(captainFollowups[0].source.kind, 'dsh-bots:brief-settlement');
-  assert.equal(captainFollowups[0].source.reason, 'deadline');
-  assert.equal(captainFollowups[0].source.facts.length, 2);
-  assert.match(captainFollowups[0].content[0].text, /Indexing repository/);
-  assert.match(captainFollowups[0].content[0].text, /Running tests/);
+  assert.equal(captainFollowups.length, 0);
+  assert.equal(rt.briefAggregator.getRawSettledFacts(captainSid).length, 2);
 
-  // 3b. executionEngine running + verifying + settled final feeds briefAggregator and wakes Captain immediately
+  const standard = [];
+  ctx._agents.set('ordinary', { id: 'ordinary', followup: msg => standard.push(msg) });
+  for (const sid of [captainSid, 'ordinary']) {
+    ctx.emit('subagent/brief', {
+      rootRunId: sid, runId: 'native-' + sid, generation: 1, seq: 3, state: 'final', summary: 'Native result',
+    }, { id: sid });
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(rt.briefAggregator.getRawSettledFacts('ordinary'), []);
+  assert.equal(rt.briefAggregator.getRawSettledFacts(captainSid).at(-1).state, 'final');
+  assert.deepEqual(standard, []);
+  assert.equal(captainFollowups.length, 0);
+
   const execRes = await rt.executionEngine.submitExecution({
     dispatchId: 'disp-brief-local',
     botId: created.bot.id,
@@ -464,10 +466,8 @@ test('3. subagent/brief + executionEngine feed briefAggregator (1500ms fixed win
   assert.equal(execRes.passed, true);
   await new Promise((resolve) => setImmediate(resolve));
 
-  const finalWake = captainFollowups.find((m) => m.source?.reason === 'final');
-  assert.ok(finalWake, 'final settlement from executionEngine must flush & wake Captain immediately');
-  assert.ok(finalWake.source.facts.some((f) => f.state === 'working'));
-  assert.ok(finalWake.source.facts.some((f) => f.state === 'final' && f.outcome === 'succeeded'));
+  assert.equal(captainFollowups.length, 0, 'synchronous result is delivered by the calling tool');
+  assert.equal(execRes.receipt.summary, 'All checks green');
 
   // 3c. Remote parked execution emits immediate needs_you brief & wakes Captain
   const parkedRes = await rt.executionEngine.submitExecution({

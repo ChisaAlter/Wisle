@@ -137,6 +137,7 @@ class WebRtcDeviceInteropInstrumentation : Instrumentation() {
                         check(persisted != null && persisted!!.deviceSecret.length >= 32) {
                             "Case 1: deviceSecret not persisted"
                         }
+                        client.probeConnection()
                         val rpcStart = SystemClock.elapsedRealtime()
                         val rpcResp = client.host(
                             "device.lan.ping",
@@ -153,7 +154,7 @@ class WebRtcDeviceInteropInstrumentation : Instrumentation() {
                             "Case 1: transport mode drifted to ${client.transportMode.value}"
                         }
                         val totalMs = SystemClock.elapsedRealtime() - t0
-                        val line = "CASE1_PASS: mode=LAN rpcMs=$rpcMs totalMs=$totalMs endpoint=$lanEndpoint"
+                        val line = "CASE1_PASS: probe=ok mode=LAN rpcMs=$rpcMs totalMs=$totalMs endpoint=$lanEndpoint"
                         Log.i(TAG, line)
                         report.appendLine(line)
                     } finally {
@@ -205,6 +206,7 @@ class WebRtcDeviceInteropInstrumentation : Instrumentation() {
 
                         // Verify 72 KiB RTCH-chunked E2EE RPC round-trip AFTER Relay WS is CLOSED
                         val payload72k = "W".repeat(72 * 1024)
+                        client.probeConnection()
                         val rpcStart = SystemClock.elapsedRealtime()
                         val rpcResp = client.host(
                             "device.rtc.large72k",
@@ -247,7 +249,7 @@ class WebRtcDeviceInteropInstrumentation : Instrumentation() {
                         }
 
                         val line =
-                            "CASE2_PASS: mode=$upgradedMode upgradeMs=$upgradeMs rpc72kMs=$rpcMs payloadBytes=${payload72k.length} hostClose=$hostInitCode/$hostInitReason clientClose=${client.closingCode ?: client.closedCode}/${client.closingReason ?: client.closedReason} relayFramesAfter=0/0"
+                            "CASE2_PASS: probe=ok mode=$upgradedMode upgradeMs=$upgradeMs rpc72kMs=$rpcMs payloadBytes=${payload72k.length} hostClose=$hostInitCode/$hostInitReason clientClose=${client.closingCode ?: client.closedCode}/${client.closingReason ?: client.closedReason} relayFramesAfter=0/0"
                         Log.i(TAG, line)
                         report.appendLine(line)
                     } finally {
@@ -285,6 +287,7 @@ class WebRtcDeviceInteropInstrumentation : Instrumentation() {
                         val upgradeMs = SystemClock.elapsedRealtime() - t0
 
                         val payload72k = "R".repeat(72 * 1024)
+                        client.probeConnection()
                         val rpcStart = SystemClock.elapsedRealtime()
                         val rpcResp = client.host(
                             "device.rtc.reconnect_large72k",
@@ -319,7 +322,7 @@ class WebRtcDeviceInteropInstrumentation : Instrumentation() {
                         }
 
                         val line =
-                            "CASE3_PASS: mode=$upgradedMode upgradeMs=$upgradeMs rpc72kMs=$rpcMs payloadBytes=${payload72k.length} hostClose=$hostInitCode/$hostInitReason clientClose=${client.closingCode ?: client.closedCode}/${client.closingReason ?: client.closedReason} relayFramesAfter=0/0"
+                            "CASE3_PASS: probe=ok mode=$upgradedMode upgradeMs=$upgradeMs rpc72kMs=$rpcMs payloadBytes=${payload72k.length} hostClose=$hostInitCode/$hostInitReason clientClose=${client.closingCode ?: client.closedCode}/${client.closingReason ?: client.closedReason} relayFramesAfter=0/0"
                         Log.i(TAG, line)
                         report.appendLine(line)
                     } finally {
@@ -373,6 +376,7 @@ class WebRtcDeviceInteropInstrumentation : Instrumentation() {
                         }
 
                         val payload16k = "F".repeat(16 * 1024)
+                        client.probeConnection()
                         val rpcStart = SystemClock.elapsedRealtime()
                         val rpcResp = client.host(
                             "device.fallback.rpc",
@@ -388,7 +392,7 @@ class WebRtcDeviceInteropInstrumentation : Instrumentation() {
 
                         val totalMs = SystemClock.elapsedRealtime() - t0
                         val line =
-                            "CASE4_PASS: mode=RELAY abortSent=$abortSent rpc16kMs=$rpcMs totalMs=$totalMs"
+                            "CASE4_PASS: probe=ok mode=RELAY abortSent=$abortSent rpc16kMs=$rpcMs totalMs=$totalMs"
                         Log.i(TAG, line)
                         report.appendLine(line)
                     } finally {

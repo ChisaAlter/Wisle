@@ -354,7 +354,8 @@ export function BotConversationFrame({
   const kickoff = bot.kickoff;
   const hasActiveKickoff = Boolean(kickoff && kickoff.status && kickoff.status !== 'ready');
   const isFirstRun = Boolean((bot as BotRecord & { firstRun?: boolean }).firstRun && hasActiveKickoff);
-  const showFirstScreen = isFirstRun && !dismissedIds[bot.id] && Boolean(renderFirstScreen);
+  const isHome = (mainSessionId ?? fallbackSessionId) === (bot.chatSessionId ?? bot.homeSessionId);
+  const showFirstScreen = isHome && isFirstRun && !dismissedIds[bot.id] && Boolean(renderFirstScreen);
   const showPausedBanner = Boolean(bot.paused);
 
   if (!showPausedBanner && !showFirstScreen) {

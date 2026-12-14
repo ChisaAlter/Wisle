@@ -227,7 +227,7 @@ describe('ConversationController', () => {
     await vi.waitFor(() => {
       expect(b.root.fileUploads.getSnapshot()[fileDraft.id]?.status).toBe('ready')
       expect(b.root.fileUploads.getSnapshot()[imageDraft.id])
-        .toEqual({ status: 'ready', receiptId: 'image-receipt-1' })
+        .toEqual({ status: 'ready', receiptId: 'image-receipt-1', image: IMAGE_REF })
     })
     expect(uploadFile).toHaveBeenCalledOnce()
     expect(uploadFile.mock.calls[0]?.[0]).toBe(fileDraft.file)

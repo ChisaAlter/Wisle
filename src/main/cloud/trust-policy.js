@@ -83,6 +83,9 @@ const SHELL_CHAINING_RE = /[;|&`$\r\n<>]/;
 /**
  * @typedef {object} StandingGrantRecord
  * @property {string} grantId
+ * @property {string} [remoteGrantId]
+ * @property {string} [workspacePath]
+ * @property {string} [label]
  * @property {string} spaceId
  * @property {string} botId
  * @property {string | null} deviceId
@@ -281,6 +284,8 @@ function buildValidatedStandingGrant(input, currentMs) {
   const window = resolveStandingGrantWindow(input, currentMs);
   return {
     grantId: optionalFieldString(input.grantId),
+    ...(optionalFieldString(input.workspacePath) ? { workspacePath: optionalFieldString(input.workspacePath) } : {}),
+    ...(optionalFieldString(input.label) ? { label: optionalFieldString(input.label) } : {}),
     spaceId,
     botId,
     deviceId,
@@ -318,7 +323,8 @@ function parseActiveStandingGrant(raw, currentMs) {
       }
       : null;
     if (!attestation || !attestation.digest || !attestation.nonce) return null;
-    return { ...validated, localAttestation: attestation };
+    const remoteGrantId = optionalFieldString(raw.remoteGrantId);
+    return { ...validated, ...(remoteGrantId ? { remoteGrantId } : {}), localAttestation: attestation };
   } catch {
     // Malformed, expired, >30d, or disallowed-tier grants are dropped fail-closed.
     return null;
@@ -387,6 +393,7 @@ function matchesGrantPathScope(request, pathPrefixes) {
  *   botId?: string,
  *   deviceId?: string,
  *   logicalRepoKey?: string,
+ *   workspacePath?: string,
  *   relativePath?: string,
  *   additionalRelativePaths?: string[],
  *   additionalPathOutsideCwd?: boolean,
@@ -407,6 +414,7 @@ function doesGrantAuthorizeRequest(grant, request, maxRank, currentMs) {
   if (grant.spaceId !== request.spaceId || grant.botId !== request.botId) return false;
   if (grant.deviceId && grant.deviceId !== request.deviceId) return false;
   if (grant.logicalRepoKey && grant.logicalRepoKey !== request.logicalRepoKey) return false;
+  if (grant.workspacePath && grant.workspacePath !== request.workspacePath) return false;
   if (!matchesGrantPathScope(request, grant.pathPrefixes)) return false;
   if (grant.commandPrefixes.length > 0 && !matchesCommandPrefixes(request.command || '', grant.commandPrefixes)) return false;
   return true;
@@ -421,6 +429,7 @@ function doesGrantAuthorizeRequest(grant, request, maxRank, currentMs) {
  *   botId?: string,
  *   deviceId?: string,
  *   logicalRepoKey?: string,
+ *   workspacePath?: string,
  *   relativePath?: string,
  *   additionalRelativePaths?: string[],
  *   additionalPathOutsideCwd?: boolean,
@@ -571,7 +580,7 @@ function verifyPrimaryRelativeTarget(authority, authorizedCwd, candidateRel) {
  * @param {any} authority
  * @param {Record<string, unknown>} request
  * @param {PermissionTier} tier
- * @returns {{ ok: true, relativePath: string, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, reason: string }}
+ * @returns {{ ok: true, workspacePath?: string, relativePath: string, additionalRelativePaths: string[], additionalPathOutsideCwd: boolean, packRelativePaths: string[], packPathOutsideCwd: boolean } | { ok: false, reason: string }}
  */
 function verifyRequestWorkspacePath(authority, request, tier) {
   const method = String(request.method || '');
@@ -610,6 +619,7 @@ function verifyRequestWorkspacePath(authority, request, tier) {
   if (!packCheck.ok) return packCheck;
   return {
     ok: true,
+    workspacePath: authorizedCwd,
     relativePath: relCheck.relativePath,
     additionalRelativePaths: extrasCheck.additionalRelativePaths,
     additionalPathOutsideCwd: extrasCheck.additionalPathOutsideCwd,

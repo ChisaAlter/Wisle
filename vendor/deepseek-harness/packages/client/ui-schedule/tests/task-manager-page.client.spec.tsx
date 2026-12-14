@@ -2128,8 +2128,10 @@ describe('Mock detail metrics shared with the task list', () => {
     expect(stylesheet).toMatch(/@media \(max-width: 1100px\)\s*\{\s*\.detail\s*\{[^}]*--detail-gutter:\s*20px;/)
     expect(stylesheet).toMatch(/@media \(max-width: 400px\)\s*\{\s*\.detail\s*\{[^}]*--detail-gutter:\s*16px;/)
     expect(stylesheet).not.toMatch(/--detail-gutter:\s*18px;/)
-    // The shared editor's save bar floats 12px in from the detail edges; feedback inherits the scroller's inset.
-    expect(rule('saveFooter')).toMatch(/position:\s*absolute;\s*right:\s*12px;\s*bottom:\s*12px;\s*left:\s*12px;/)
+    // The action bar shares the column with the linked conversation, including dirty records.
+    expect(rule('saveFooter')).not.toMatch(/position:\s*(absolute|fixed);/)
+    expect(rule('saveFooter')).toMatch(/margin:\s*0 12px 12px;/)
+    expect(rule('hostSessionFooter')).toMatch(/flex:\s*none;/)
     expect(rule('saveFailure')).toMatch(/padding:\s*12px 0 0;/)
     // The mock's `.automation-detail .detail-titlebar` narrows the strip's gap
     // at this width and closes the actions' group gap, while the strip above

@@ -7,7 +7,6 @@ import {
   authContextOf,
   extractAuthProviders,
   formatCloudErrorMessage,
-  isRoutableRemoteDevice,
   mergeCloudState,
   mergeDevicesResponse,
   normalizeBillingSummary,
@@ -27,11 +26,6 @@ function applySignedInResponses(base, devRes, credRes, billRes, linkedRes) {
   if (devRes) {
     const { localDevices, serverDevices, merged } = mergeDevicesResponse(devRes);
     updated = { ...updated, localDevices, serverDevices, devices: merged };
-    if (updated.executionTarget === 'cloud-local-target' && updated.targetDeviceId) {
-      if (!isRoutableRemoteDevice(updated, updated.targetDeviceId)) {
-        updated = { ...updated, executionTarget: 'local', targetDeviceId: '' };
-      }
-    }
   }
   if (credRes) {
     const items = credRes.items || credRes.credentials || (Array.isArray(credRes) ? credRes : null);
@@ -48,8 +42,15 @@ function applySignedInResponses(base, devRes, credRes, billRes, linkedRes) {
       linkedServersIssuer: normalizedLinked.oidcIssuer,
     };
   }
-  const normalizedBill = normalizeBillingSummary(billRes);
-  return normalizedBill ? { ...updated, billingSummary: normalizedBill } : updated;
+  return billRes === undefined ? updated : { ...updated, ...billingState(billRes) };
+}
+
+/** @param {any} result */
+function billingState(result) {
+  const billingSummary = normalizeBillingSummary(result);
+  if (billingSummary) return { billingSummary, billingStatus: 'ready' };
+  const disabled = result?.enabled === false || result?.code === 'BILLING_DISABLED' || result?.error?.code === 'BILLING_DISABLED';
+  return { billingSummary: null, billingStatus: disabled ? 'disabled' : 'unknown' };
 }
 
 function resolveBillingOpts(opts, activeSpaceId) {
@@ -134,7 +135,7 @@ export function createCloudSyncController(ctx) {
       if (isDisposed() || lGen !== epochs.linkedServersGen || !sameAuthContext(detailCtx, authContextOf(getState()), { checkSpace: false })) {
         return;
       }
-      setState((prev) => applySignedInResponses(prev, null, null, null, linkedRes));
+      setState((prev) => applySignedInResponses(prev, null, null, undefined, linkedRes));
     });
   };
 
@@ -148,12 +149,13 @@ export function createCloudSyncController(ctx) {
     const [devRes, credRes, billRes] = await Promise.all([
       call(bridge.listDevices),
       call(bridge.listSyncedCredentials),
-      call(bridge.getBillingSummary),
+      typeof bridge.getBillingSummary === 'function' ? bridge.getBillingSummary(arg).catch((/** @type {any} */ err) => ({ ok: false, code: err?.code })) : null,
     ]);
     if (isDisposed() || gen !== epochs.refreshGen || !sameAuthContext(detailCtx, authContextOf(getState()))) return;
-    const effectiveBillRes = bGen === epochs.billingGen ? billRes : null;
     const linkedPending = Symbol('linked-pending');
     const settledLinked = await Promise.race([linkedPromise, Promise.resolve(linkedPending)]);
+    if (isDisposed() || gen !== epochs.refreshGen || !sameAuthContext(detailCtx, authContextOf(getState()))) return;
+    const effectiveBillRes = bGen === epochs.billingGen ? billRes : undefined;
     if (settledLinked !== linkedPending) {
       const effectiveLinkedRes = lGen === epochs.linkedServersGen ? settledLinked : null;
       setState((prev) => applySignedInResponses(prev, devRes, credRes, effectiveBillRes, effectiveLinkedRes));
@@ -332,14 +334,16 @@ export function createCloudSyncController(ctx) {
       const res = await bridge.getBillingSummary(effectiveOpts);
       if (isDisposed()) return { ok: false, error: 'store disposed' };
       if (isStaleBilling()) return { ok: false, stale: true, error: '' };
-      const summary = normalizeBillingSummary(res);
+      const nextBilling = billingState(res);
+      const summary = nextBilling.billingSummary;
+      setState((prev) => ({ ...prev, ...nextBilling }));
       if (!summary) {
         return { ok: false, error: extractResultErrorMessage('getBillingSummary', res) };
       }
-      setState((prev) => ({ ...prev, billingSummary: summary }));
       return { ok: true, summary };
     } catch (err) {
       if (isStaleBilling()) return { ok: false, stale: true, error: '' };
+      setState((prev) => ({ ...prev, ...billingState({ ok: false, code: /** @type {any} */ (err)?.code }) }));
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   };
@@ -372,7 +376,7 @@ export function createCloudSyncController(ctx) {
           ? await bridge.syncProfile()
           : await bridge.getState();
         if (isDisposed()) return { ok: false, error: 'store disposed' };
-        if (!sameAuthContext(startCtx, authContextOf(getState()), { checkSpace: false })) {
+        if (!sameAuthContext(startCtx, authContextOf(getState()))) {
           return { ok: false, stale: true };
         }
         const nextSnapshot = extractProfileSnapshot(res);

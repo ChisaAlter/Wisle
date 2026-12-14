@@ -48,6 +48,8 @@ describe('CreateBranchDialog', () => {
     expect(onName).toHaveBeenCalledWith('feature/x')
     fireEvent.click(screen.getByRole('button', { name: 'Create and switch' }))
     expect(onSubmit).toHaveBeenCalled()
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Branch name' }), { key: 'Enter', isComposing: true })
+    expect(onSubmit).toHaveBeenCalledTimes(1)
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Branch name' }), { key: 'Enter' })
     expect(onSubmit).toHaveBeenCalledTimes(2)
   })

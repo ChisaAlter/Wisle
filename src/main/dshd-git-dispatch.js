@@ -25,7 +25,9 @@ const GIT_TUNNEL_HANDLERS = {
   'git-generate-change-request-draft': (git, cwd) => git.gitGenerateChangeRequestDraft(cwd),
   'git-create-change-request': (git, cwd, body) => git.gitCreateChangeRequest(cwd, body.input || body, noopProgress),
   'git-publish': (git, cwd, body) => git.gitPublishRepository(cwd, body.input || body, noopProgress),
-  'git-status-entries': (git, cwd) => git.gitStatusEntries(cwd),
+  'git-status-entries': (git, cwd, body) => body.includeReview === true
+    ? git.gitStatusEntries(cwd, { includeReview: true })
+    : git.gitStatusEntries(cwd),
   'git-branch-list': (git, cwd) => git.gitBranchList(cwd),
   'git-switch-branch': (git, cwd, body) => git.gitSwitchBranch(cwd, body.ref),
   'git-create-branch': (git, cwd, body) => git.gitCreateBranch(cwd, body.name),
@@ -57,7 +59,13 @@ async function dispatchGitTunnel({ action, cwd, payload, git }) {
     throw new Error(`git 操作不允许转发：${action}`);
   }
   const body = /** @type {{ [key: string]: unknown }} */ (payload && typeof payload === 'object' ? payload : {});
-  return handler(git, cwd, body);
+  const result = await handler(git, cwd, body);
+  if (action === 'git-commit' && result && typeof result === 'object' && 'status' in result && result.status === 'review_changed') {
+    const paths = 'changedPaths' in result && Array.isArray(result.changedPaths) ? result.changedPaths : [];
+    const detail = paths.length ? paths.slice(0, 5).join('、') : 'message' in result ? result.message : '';
+    return { ...result, message: `提交内容或分支已变化：${detail}。请刷新变更后重新确认。` };
+  }
+  return result;
 }
 
 module.exports = {

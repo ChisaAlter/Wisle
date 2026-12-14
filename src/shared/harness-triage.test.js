@@ -19,7 +19,6 @@ const {
   formatWisleTriageIssue,
   upsertTriageIssue,
 } = require('./harness-triage');
-const { WAVE5_FORK_FILE_MARKERS } = require('./harness-desktop-forks-wave5');
 
 const SHA_A = '4b399c39a6d1479cd84ca591b4d7c88e24d38a96';
 const SHA_B = '1111111111111111111111111111111111111111';
@@ -157,7 +156,7 @@ test('discoverUpstreamReleases resolves annotated tags and filters against pin',
 });
 
 test('classifyWisleDryRun classifies paths into 4 buckets with fork-marker precedence over deferrable paths', () => {
-  const wave5File = WAVE5_FORK_FILE_MARKERS[0].file;
+  const models = 'packages/client/ui-settings-models/src/client/index.ts';
   const result = classifyWisleDryRun({
     conflicts: [
       'packages/client/ui-theme/src/theme-settings.ts',
@@ -169,7 +168,7 @@ test('classifyWisleDryRun classifies paths into 4 buckets with fork-marker prece
     changedFiles: [
       'packages/client/ui-theme/src/theme-settings.ts',
       'packages/client/ui-theme/tests/theme-family.client.spec.ts',
-      wave5File,
+      models,
       'packages/client/ui-git/src/client/NewPanel.tsx',
       'packages/bundle/web-app/cordis.patch.yml',
       'packages/core/agent/src/new-feature.ts',
@@ -191,8 +190,9 @@ test('classifyWisleDryRun classifies paths into 4 buckets with fork-marker prece
   ]);
   assert.deepEqual(result.conflicts.deferrableChurn, ['pnpm-lock.yaml']);
 
-  // Wave 5 marker is recognized in changedFiles.forkMarkerConflict
-  assert.ok(result.changedFiles.forkMarkerConflict.includes(wave5File));
+  assert.ok(result.changedFiles.forkMarkerConflict.includes(models));
+  const contract = result.affectedForkMarkers.find(m => m.file === models);
+  assert.equal(contract?.slots?.['settings.models.header'], 'list/root');
   assert.ok(result.changedFiles.desktopPackageOrComposition.includes('packages/client/ui-git/src/client/NewPanel.tsx'));
   assert.ok(result.changedFiles.deferrableChurn.includes('docs/changelog.md'));
   assert.ok(result.changedFiles.deferrableChurn.includes('packages/core/agent/tests/unrelated.spec.ts'));

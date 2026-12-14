@@ -4,6 +4,7 @@
  * idempotent command receipts (`bot_item_command_receipts`), DAG cycle detection,
  * two-phase publish reviews, and same-transaction `bot_journal_outbox` writes.
  */
+import { holdCandidate } from './review-delivery.js';
 import { getDatabaseBootMeta, withTransaction } from './db.js';
 import {
   applyStatusAndQuestion,
@@ -469,6 +470,17 @@ export function createItemCommandProcessor(deps) {
     return { item: requireItem(item.uid), added, event: ev, closeEvents: [] };
   }
 
+  /** @param {ReturnType<typeof itemMutableState>} next @param {any} command @param {string} ref @param {number} now */
+  function assignWorkLease(next, command, ref, now) {
+    const leaseMs = Number.isFinite(command.leaseMs) && command.leaseMs > 0 ? command.leaseMs : DEFAULT_LEASE_MS;
+    next.status = 'working';
+    next.questionEvent = null;
+    next.executorRef = ref;
+    next.executionFence += 1;
+    next.leaseBootEpoch = command.leaseBootEpoch ?? getDatabaseBootMeta(db).bootEpoch ?? 'boot-unknown';
+    next.leaseUntil = now + leaseMs;
+  }
+
   /** @param {any} command @param {any} principal @param {number} now */
   function execStartWorkLeaseInTx(command, principal, now) {
     if (!principal.isTrustedHostOrOwner) {
@@ -498,25 +510,17 @@ export function createItemCommandProcessor(deps) {
     }
     const next = itemMutableState(item);
     let statusChanged = false;
-    if (isOwnerBot && (item.status === 'planned' || item.status === 'needs_you')) {
-      statusChanged = true;
-      const bootEpoch = command.leaseBootEpoch ?? getDatabaseBootMeta(db).bootEpoch ?? 'boot-unknown';
-      const leaseMs = Number.isFinite(command.leaseMs) && command.leaseMs > 0 ? command.leaseMs : DEFAULT_LEASE_MS;
-      const nextFence = Number(item.executionFence ?? 0) + 1;
-      next.status = 'working';
-      next.questionEvent = null;
-      next.executorRef = ref;
-      next.executionFence = nextFence;
-      next.leaseBootEpoch = bootEpoch;
-      next.leaseUntil = now + leaseMs;
+    const unleased = item.status === 'working' && !item.executorRef;
+    if (isOwnerBot && (item.status === 'planned' || item.status === 'needs_you' || unleased)) {
+      statusChanged = !unleased;
+      assignWorkLease(next, command, ref, now);
       endSnooze(next, tx, principal.actor, now, 'worker_started');
-      tx.append('status', principal.actor, {
-        from: item.status,
-        to: 'working',
+      tx.append(statusChanged ? 'status' : 'edited', principal.actor, {
+        ...(statusChanged ? { from: item.status, to: 'working' } : {}),
         cause: 'worker_started',
         executorRef: ref,
-        executionFence: nextFence,
-        leaseBootEpoch: bootEpoch,
+        executionFence: next.executionFence,
+        leaseBootEpoch: next.leaseBootEpoch,
       }, mail, now);
     }
     if (tx.versionDelta > 0) persistItemMeta(item, next, tx, now);
@@ -589,7 +593,9 @@ export function createItemCommandProcessor(deps) {
     const item = requireItem(command.uid ?? command.id);
     const dup = stmts.selectRequestIdDup.get(item.uid, receiptReqId);
     if (dup) return { item, events: [mapEventRow(dup)], deduplicated: true, closeEvents: [] };
-    const mail = isClosedStatus(item.status) ? null : 'owed';
+    // A result already returned to the owning chat must not also wake it by item mail.
+    const deliveredByExecution = command.deliverySessionId && item.chatId === command.deliverySessionId;
+    const mail = isClosedStatus(item.status) || deliveredByExecution ? null : 'owed';
     const tx = createTxContext(db, item.uid);
     const next = { ...itemMutableState(item), lastActivityAt: now };
     if (item.executorRef === meta.dispatchId) {
@@ -700,6 +706,7 @@ export function createItemCommandProcessor(deps) {
         }
       }
 
+      const previous = command.type === 'submit_for_review' ? reviewOps.getActiveReview(command.uid ?? command.id) : null;
       const raw = dispatchCommandInTx(command, validPrincipal, now, options);
       const { closeEvents = [], closeEvent: _ce, ...publicResult } = raw;
       if (cleanReqId && argsDigest) {
@@ -711,9 +718,15 @@ export function createItemCommandProcessor(deps) {
           now,
         );
       }
-      return { publicResult, closeEvents };
+      if (command.type === 'submit_for_review') holdCandidate(raw.review, true);
+      const released = previous || (['rejected', 'settled'].includes(raw.review?.phase) ? raw.review : null);
+      return { publicResult, closeEvents, released };
     }, { readOnlyCode: 'items_read_only' });
 
+    if (txOutcome.released?.frozenHeadOid) {
+      try { holdCandidate(txOutcome.released, false); }
+      catch (error) { console.warn('[dsh-whale] Could not release completed review ref', error); }
+    }
     for (const entry of txOutcome.closeEvents) {
       notifyItemClosed(entry.item, entry.event);
     }

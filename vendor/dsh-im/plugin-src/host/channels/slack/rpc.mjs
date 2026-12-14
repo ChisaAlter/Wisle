@@ -1,3 +1,4 @@
+import { badRequest, cancelled, rpcFailure } from '../shared/rpc-result.mjs';
 import { resolveRpcAuthority } from '../../rpc-authority.mjs';
 import { publicConnectionTestResult } from '../../../../src/channels/shared/connection-test.mjs';
 import {
@@ -114,13 +115,13 @@ export function createSlackRpcHandler(controller) {
   }
   return async (endpoint, payload, signal) => {
     if (signal?.aborted) {
-      return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
+      return cancelled();
     }
     if (!SLACK_RPC_ENDPOINTS.includes(endpoint)) {
-      return { ok: false, error: { code: 'bad-request', message: 'Unknown Slack endpoint.' } };
+      return badRequest('Unknown Slack endpoint.');
     }
     const invalid = payloadFailure(endpoint, payload);
-    if (invalid) return { ok: false, error: { code: 'bad-request', message: invalid } };
+    if (invalid) return badRequest(invalid);
     try {
       let value;
       if (endpoint === SLACK_ENDPOINTS.status) value = await controller.status();
@@ -128,7 +129,7 @@ export function createSlackRpcHandler(controller) {
       else if (endpoint === SLACK_ENDPOINTS.reconnectBot) {
         value = await controller.reconnectBot(payload.botId);
         if (signal?.aborted) {
-          return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
+          return cancelled();
         }
         if (payload.sendTest === true) {
           let testError = null;
@@ -160,12 +161,12 @@ export function createSlackRpcHandler(controller) {
       }
       else value = await controller.deleteBot(payload.botId);
       return signal?.aborted
-        ? { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } }
+        ? cancelled()
         : { ok: true, value: sanitizePublic(value) };
     } catch (error) {
       return signal?.aborted
-        ? { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } }
-        : { ok: false, error: operationError(error) };
+        ? cancelled()
+        : rpcFailure(operationError(error));
     }
   };
 }

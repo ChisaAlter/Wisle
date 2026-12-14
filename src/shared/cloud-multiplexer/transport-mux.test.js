@@ -166,7 +166,7 @@ test('transport-mux routes session/create and workspace/create across local, clo
   assert.equal(wsCreate.ok, true);
   assert.equal(wsCreate.value.workspace.workspaceId, 'cloud:sp1:cld-ws-1');
   assert.equal(wsCreate.value.workspace.backend, 'cloud');
-  assert.equal(wsCreate.value.targetMode, 'sandbox');
+  assert.equal(wsCreate.value.targetMode, undefined);
 
   // 3) Cloud brain + local execution target
   mode = 'local-target';
@@ -175,12 +175,18 @@ test('transport-mux routes session/create and workspace/create across local, clo
   });
   assert.equal(hybridCreate.ok, true);
   assert.equal(hybridCreate.value.sessionId, 'cloud:sp1:cld-new-1');
-  assert.equal(hybridCreate.value.targetMode, 'local-target');
+  assert.equal(hybridCreate.value.targetMode, undefined);
   assert.deepEqual(hybridCreate.value.receivedArgs.args.request.executionTarget, {
     kind: 'local-daemon',
     deviceId: 'dev-win-1',
   });
-  assert.equal(hybridCreate.value.targetDeviceId, 'dev-win-1');
+  assert.equal(hybridCreate.value.targetDeviceId, undefined);
+  cloud.onCall('session/create', () => ({ ok: true, value: {
+    sessionId: 'cld-new-2', targetMode: 'local-target', targetDeviceId: 'dev-confirmed',
+  } }));
+  const acknowledged = await transport.rpc.call('/api', 'session/create', { args: {} });
+  assert.equal(acknowledged.value.targetMode, 'local-target');
+  assert.equal(acknowledged.value.targetDeviceId, 'dev-confirmed');
   assert.equal(hybridCreate.value.receivedArgs.args.request.workspaceId, 'cld-ws-1');
 
   transport.$mux.dispose();
@@ -345,6 +351,52 @@ test('workspace/follow and session/control fuse local & cloud streams and preser
     await ctrlIter.return?.();
     transport.$mux.dispose();
   }
+});
+
+test('switching Spaces detaches old subscriptions and keeps local work and reads intact', { timeout: 3000 }, async (t) => {
+  const local = createMockBackend('local');
+  const alpha = createMockBackend('a');
+  const beta = createMockBackend('b');
+  const receipt = Promise.withResolvers();
+  alpha.onCall('session/list', () => receipt.promise);
+  const transport = createDualBackendTransport({ local, cloud: alpha });
+  const ac = new AbortController();
+  t.after(() => { ac.abort(); transport.$mux.dispose(); });
+  const follow = name => transport.rpc.open('/api', name, {}, ac.signal)[Symbol.asyncIterator]();
+  const push = (source, endpoint, frame) => source.openStreams.get(endpoint)[0].queue.push(frame);
+  const workspaces = follow('workspace/follow');
+  const statuses = follow('sessionStatus/follow');
+  const control = follow('session/control');
+  push(local, 'workspace/follow', { type: 'baseline', value: { items: [{ workspaceId: 'desk' }] } });
+  await workspaces.next();
+  push(alpha, 'workspace/follow', { type: 'baseline', value: { items: [{ workspaceId: 'prev' }], pinnedSessionIds: ['s'] } });
+  assert.deepEqual((await workspaces.next()).value.value.pinnedSessionIds, ['cloud:a:s']);
+  push(alpha, 'sessionStatus/follow', { type: 'baseline', items: [{ sessionId: 's' }] });
+  push(alpha, 'session/control', { type: 'baseline', value: { projections: { s: { values: { title: 'previous' } } } } });
+  const previous = transport.rpc.call('/api', 'session/list', {});
+  await tick();
+  transport.$mux.setCloud(beta);
+  for (const endpoint of ['workspace/follow', 'sessionStatus/follow', 'session/control']) {
+    assert.equal(alpha.openStreams.get(endpoint)[0].signal.aborted, true);
+    assert.equal(local.openStreams.get(endpoint)[0].signal.aborted, false);
+    assert.equal(beta.openStreams.get(endpoint).length, 1);
+  }
+  receipt.resolve({ ok: true, value: { items: [{ sessionId: 's', title: 'previous' }] } });
+  assert.deepEqual((await previous).value.items, []);
+  assert.equal(transport.$mux.aggregators.cloudSessionCache.has('a'), false);
+  assert.equal(transport.$mux.aggregators.cloudProjectionsCache.has('cloud:a:s'), false);
+  const cleared = (await workspaces.next()).value;
+  assert.deepEqual(cleared.value.pinnedSessionIds, []);
+  assert.deepEqual(cleared.value.items.map(row => row.workspaceId), ['desk']);
+  push(beta, 'workspace/follow', { type: 'baseline', value: { items: [{ workspaceId: 'next' }] } });
+  assert.deepEqual((await workspaces.next()).value.value.items.map(row => row.workspaceId), ['desk', 'cloud:b:next']);
+  push(local, 'sessionStatus/follow', { type: 'baseline', items: [{ sessionId: 'desktop' }] });
+  push(local, 'session/control', { type: 'baseline', value: { projections: {} } });
+  assert.deepEqual((await statuses.next()).value.items, [{ sessionId: 'desktop' }]);
+  assert.deepEqual((await control.next()).value.value.projections, {});
+  push(beta, 'sessionStatus/follow', { type: 'baseline', items: [{ sessionId: 's' }] });
+  assert.equal((await statuses.next()).value.state.sessionId, 'cloud:b:s');
+  assert.deepEqual(alpha.calls.map(call => call.endpoint), ['session/list']);
 });
 
 test('transport-mux aggregates sessionStatus/follow and rejects mismatched create targets', async () => {

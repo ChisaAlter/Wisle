@@ -1,17 +1,26 @@
 // 设置 Hub 分组与 pane 路由。镜像 Android DshScreens.kt SettingsHub / SettingsOverlay 的分组表。
 
 function channelLabel(origin) {
-  return /^https/i.test(String(origin || '')) ? 'HTTPS 中继' : '局域网 :3180';
+  // A page origin alone cannot identify a relay. Live links use transportModeLabel().
+  try {
+    const { protocol, port } = new URL(origin);
+    if (protocol === 'https:') return 'HTTPS';
+    if (protocol === 'http:') return port ? '局域网 :' + port : '局域网';
+  } catch { /* No origin until a connection is available. */ }
+  return '连接方式未知';
 }
 
-// 镜像 DshViewModel.gitStatusLine()。
 function gitStatusLine(status) {
   const parts = [];
   if (status?.hasWorkingTreeChanges) parts.push('有未提交改动');
   if (status?.aheadCount > 0) parts.push(`领先 ${status.aheadCount}`);
   if (status?.behindCount > 0) parts.push(`落后 ${status.behindCount}`);
   if (status?.pr?.state === 'open' && status.pr.number != null) parts.push(`PR #${status.pr.number}`);
-  if (!parts.length) parts.push('已与上游同步');
+  if (!parts.length) {
+    if (!status?.isRepo) parts.push('无仓库状态');
+    else if (status.hasUpstream) parts.push('已与上游同步');
+    else parts.push(status.hasRemote === false ? '未设置远程仓库' : '未设置上游分支');
+  }
   return `${status?.refName ?? '—'} · ${parts.join(' · ')}`;
 }
 
@@ -55,7 +64,9 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
     );
   }
   connectionRows.push(
-    { pane: '断开这台设备', desc: '退出并清除本机登录', danger: true, action: 'logout' },
+    transport === 'cloud'
+      ? { pane: '断开云端连接', desc: '保留登录状态', danger: true, action: 'logout' }
+      : { pane: '断开这台设备', desc: '移除本机配对和草稿', danger: true, action: 'logout' },
   );
   return [
     {
@@ -85,9 +96,9 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
       ],
     },
     {
-      label: '电脑',
+      label: transport === 'cloud' ? '云端空间' : '电脑',
       rows: [
-        { pane: '自动化', desc: '定时任务 · 自主循环 · 运行日志' },
+        { pane: '自动化', desc: transport === 'cloud' ? '连接电脑后管理定时任务和自主循环' : '定时任务 · 自主循环 · 运行日志' },
         { pane: 'MCP', desc: '服务器状态 · 启用 · 测试' },
         { pane: '技能', desc: '查看 · 调用开关' },
         { pane: '插件', desc: '插件包与插件启停' },

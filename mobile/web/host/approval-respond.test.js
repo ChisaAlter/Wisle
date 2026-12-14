@@ -66,6 +66,27 @@ test('timeout while approval is still asked is failure', async () => {
   assert.equal(result.error, timeout);
 });
 
+test('absence on a short history page cannot confirm an approval response', async () => {
+  const timeout = new Error('Timeout waiting for message (30000ms)');
+  for (const events of [[], [{ event: { type: 'approval/decided', data: { id: 'another' } } }]]) {
+    const result = await deliverApprovalRespond({
+      hostCall: async () => { throw timeout; }, client: {}, pending, outcome: 'rejected',
+      loadHistory: async () => ({ events, hasMore: true }),
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error, timeout);
+  }
+});
+
+test('an older gateway cannot confirm the opposite decision', async () => {
+  const result = await deliverApprovalRespond({
+    hostCall: async () => ({ status: 'already-resolved', outcome: 'rejected' }),
+    client: {}, pending, outcome: 'allowed-once',
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.error.message, /其他决定/);
+});
+
 test('non-timeout errors stay failures', async () => {
   const err = new Error('桌面端未启动');
   const result = await deliverApprovalRespond({

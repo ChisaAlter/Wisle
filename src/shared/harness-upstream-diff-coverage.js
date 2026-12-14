@@ -7,14 +7,16 @@ const { spawnSync } = require('node:child_process');
 // (or narrow RegExp pattern) and a non-empty rationale.
 /** @type {Array<{ file?: string, pattern?: RegExp, reason: string }>} */
 const NON_BEHAVIORAL_UPSTREAM_DIFFS = [
+  { pattern: /^(?:(?:\.github|docs|examples|native\/system|packages(?:\/experimental|\/schedule|\/web)?|scripts|vendor|website)\/)?AGENTS\.md$/, reason: 'Module guidance uses the shared Wisle contribution workflow.' },
+  { pattern: /^\.agents\/notes\/(?:(?:implemented\/)?AGENTS|README(?:\.zh)?)\.md$/, reason: 'Agent note navigation and maintenance guidance.' },
+  { pattern: /^\.agents\/skills\/dsh-doc-writing\/references\/(?:review|website-sync)\.md$/, reason: 'Upstream documentation review and website instructions.' },
+  { file: 'THIRD_PARTY_NOTICES.md', reason: 'Remove the obsolete patch reference in acknowledgements.' },
+  { pattern: /^packages\/(?:boot\/app-boot|subagent\/subagent)\/README\.(?:i18n\.yaml|(?:zh\.)?md)$/, reason: 'Bilingual description of projection and worktree removal; the runtime files have their own markers.' },
+  { pattern: /^\.agents\/skills\/dsh-(?:archive-agent-notes|code-review|doc-standards|doc-writing|find-simplifications|pre-push-checks|prose-standard)\/SKILL\.md$/, reason: 'Documentation and review guidance for contributors.' },
+  { pattern: /^(?:\.agents\/notes\/implemented\/architecture\/2026-08-19-sidebar-tabs-dshbot-origin|docs\/(?:cookbook\/adding-a-conversation-node|testing))\.(?:i18n\.yaml|(?:zh\.)?md)$/, reason: 'Bilingual documentation links and their paired translation metadata.' },
+  { pattern: /^packages\/(?:api\/session-controller|fs\/tool-fs)\/README\.(?:i18n\.yaml|(?:zh\.)?md)$/, reason: 'Desktop cross-references in package guides and paired translation metadata.' },
+  { pattern: /^packages\/client\/ui-(?:chat|conversation|deliverables|primitives)\/README\.i18n\.yaml$/, reason: 'Translation metadata paired with the corresponding client package guides.' },
   { file: 'DESKTOP-FORK.md', reason: 'Colocated Wisle desktop fork reconciliation and sync runbook.' },
-  { file: 'THIRD_PARTY_NOTICES.md', reason: 'Remove the notice for the retired micromark table patch, which is no longer in the pin.' },
-  { pattern: /^(?:(?:\.github|docs|website)\/)?AGENTS\.md$/, reason: 'Point the four contributor guides to the host policy and current documentation workflow.' },
-  { pattern: /^\.agents\/skills\/dsh-(?:code-review|doc-standards|pre-push-checks|prose-standard)\/SKILL\.md$/, reason: 'Repair guide links and identify the Wisle contribution workflow for developers.' },
-  { pattern: /^\.agents\/notes\/implemented\/architecture\/2026-08-19-sidebar-tabs-dshbot-origin\.(?:md|zh\.md|i18n\.yaml)$/, reason: 'Distinguish retired dshbot examples from the shipped Wisle teammates in both languages.' },
-  { pattern: /^docs\/(?:cookbook\/adding-a-conversation-node|testing)\.(?:md|zh\.md|i18n\.yaml)$/, reason: 'Correct the chat node example and align testing instructions with the host guide.' },
-  { pattern: /^packages\/(?:api\/session-controller|fs\/tool-fs)\/README\.(?:md|zh\.md|i18n\.yaml)$/, reason: 'Repair links and explain existing session and filesystem contracts in both languages.' },
-  { pattern: /^packages\/client\/ui-(?:chat|deliverables|primitives)\/README\.i18n\.yaml$/, reason: 'Bilingual consistency records for the corresponding desktop README edits below.' },
   { file: 'pnpm-lock.yaml', reason: 'Generated workspace dependency lockfile refreshed for desktop packages.' },
   { file: 'packages/client/ui-brand-official/src/client/assets/breach-atlas.webp', reason: 'Binary raster artwork asset for the home pixel whale; not text-assertable.' },
   { file: '.agents/notes/implemented/architecture/2026-08-14-web-motion-presence-and-recipes.i18n.yaml', reason: 'Vendored architecture note i18n metadata; no runtime behavior.' },
@@ -230,7 +232,7 @@ function findUnguardedFiles(changedSet, desktopPackages, forkMarkers, nonBehavio
 /**
  * Verifies that every modified non-test, non-snapshot upstream file under
  * vendor/deepseek-harness/ since the pinned sync baseline is either owned by
- * DESKTOP_PACKAGES, guarded in FORK_FILE_MARKERS, or explicitly waived with a
+ * DESKTOP_PACKAGES, recorded in FORK_FILE_MARKERS, or explicitly waived with a
  * rationale in NON_BEHAVIORAL_UPSTREAM_DIFFS.
  *
  * Skips git-history comparison gracefully only when the repository is not a

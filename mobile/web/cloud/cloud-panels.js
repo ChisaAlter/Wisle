@@ -34,14 +34,13 @@ function nextCloudFieldId(prefix) {
 
 /**
  * Format integer cents into a readable currency string.
- * @param {number} cents
+ * @param {number | null | undefined} cents
  * @param {string} [currency]
  * @returns {string}
  */
 export function formatBillingCents(cents, currency = 'USD') {
-  const num = Number(cents);
-  const safeCents = Number.isFinite(num) ? num : 0;
-  const amount = (safeCents / 100).toFixed(2);
+  if (cents == null || !Number.isFinite(cents)) return '暂不可用';
+  const amount = (cents / 100).toFixed(2);
   const code = String(currency || 'USD').trim().toUpperCase();
   if (code === 'CNY' || code === 'RMB') return `¥${amount}`;
   if (code === 'USD') return `$${amount}`;
@@ -57,13 +56,16 @@ export function formatBillingSummaryLine(billing) {
   if (!billing) return '';
   const balance = formatBillingCents(billing.balanceCents, billing.currency);
   const used = formatBillingCents(billing.usedThisPeriodCents, billing.currency);
-  const quota = billing.quotaLimitCents !== null && billing.quotaLimitCents !== undefined
+  const quota = billing.quotaLimitCents !== null
     ? formatBillingCents(billing.quotaLimitCents, billing.currency)
     : '不限额';
   const sub = extractSubscription(billing);
   const suffix = billingStatusSuffix(billing, sub);
   if (!sub) {
     return `余额 ${balance} · 本期已用 ${used} / 配额 ${quota}${suffix}`;
+  }
+  if (!sub.enforcementEnabled && !sub.includedComputeMinutes && !sub.maxConcurrentSandboxes) {
+    return `未启用套餐限制 · 余额 ${balance} · 本期已用 ${used}${suffix}`;
   }
   const plan = formatPlanTierLabel(sub);
   if (sub.planId === 'free' && sub.enforcementEnabled) {
@@ -97,7 +99,9 @@ function formatBillingStatusLabel(status) {
   if (status === 'active') return '正常';
   if (status === 'quota_exceeded') return '超出配额';
   if (status === 'frozen') return '已冻结';
-  return status || '正常';
+  if (status === 'suspended') return '已暂停';
+  if (status === 'exhausted') return '已用尽';
+  return status || '暂不可用';
 }
 
 /**
@@ -108,6 +112,8 @@ function formatBillingStatusLabel(status) {
  *   error?: string,
  *   pendingUrl?: string,
  *   busy?: boolean,
+ *   unsupported?: boolean,
+ *   onRetry?: () => void,
  *   onStartProvider: (provider: CloudAuthProvider) => void,
  * }} params
  * @returns {HTMLElement}
@@ -118,6 +124,8 @@ export function renderExternalAuthProvidersBlock({
   error = '',
   pendingUrl = '',
   busy = false,
+  unsupported = false,
+  onRetry,
   onStartProvider,
 }) {
   const wrap = document.createElement('div');
@@ -126,6 +134,8 @@ export function renderExternalAuthProvidersBlock({
   if (loading && providers.length === 0) {
     wrap.append(statusNode('正在加载第三方登录方式…', 'cloud-info'));
   }
+
+  if (unsupported) wrap.append(statusNode('此服务器未提供第三方登录。', 'cloud-info'));
 
   if (providers.length > 0) {
     const label = document.createElement('p');
@@ -165,6 +175,15 @@ export function renderExternalAuthProvidersBlock({
 
   if (error) {
     wrap.append(errorNode(error, 'cloud-error'));
+    if (onRetry) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'ghost-btn cloud-oauth-btn';
+      retry.disabled = busy || loading;
+      retry.textContent = '重试加载第三方登录';
+      retry.addEventListener('click', onRetry);
+      wrap.append(retry);
+    }
   }
 
   return wrap;
@@ -178,7 +197,7 @@ export function renderExternalAuthProvidersBlock({
  */
 function buildBillingSummaryCard(billing, sub, ui) {
   const { groupNode, hairRow, valueNode } = ui;
-  const quotaText = billing.quotaLimitCents !== null && billing.quotaLimitCents !== undefined
+  const quotaText = billing.quotaLimitCents !== null
     ? formatBillingCents(billing.quotaLimitCents, billing.currency)
     : '不限额';
   return groupNode(
@@ -202,7 +221,7 @@ function appendBillingLedgerRows(wrap, billing, ui) {
   const ledgerList = document.createElement('div');
   ledgerList.className = 'group';
   for (const item of billing.items.slice(0, 3)) {
-    const sign = item.amountCents > 0 ? '+' : '';
+    const sign = item.amountCents != null && item.amountCents > 0 ? '+' : '';
     const text = `${sign}${formatBillingCents(item.amountCents, item.currency)}`;
     ledgerList.append(hairRow(item.description || item.kind || '变动', '', valueNode(text)));
   }
@@ -225,6 +244,12 @@ function renderEmptyBillingSection(options, ui, loading, error, refreshBtn) {
     refreshBtn,
   );
   options.append(sectionNode('账户余额与周期配额', null, fallbackWrap));
+}
+
+/** @param {string} owner @param {string} [currentUser] */
+function billingOwnerLabel(owner, currentUser) {
+  if (!owner) return '节点未提供归属信息';
+  return owner === currentUser ? '我的账户' : '空间所有者账户';
 }
 
 /**
@@ -292,7 +317,8 @@ export function renderBillingSummarySection(params) {
     });
   }
 
-  options.append(sectionNode('账户余额与周期配额', '由云端账单实时结算，余额不足或超出配额时将暂停新的对话任务。', wrap));
+  const ownerLabel = billingOwnerLabel(billing.account?.ownerUserId, params.currentUserId);
+  options.append(sectionNode('账户余额与周期配额', `账单归属：${ownerLabel}`, wrap));
 }
 
 /**
@@ -404,9 +430,20 @@ export function buildCloudSummaryLabels(cloud, session) {
   const userLabel = cloud.user?.displayName || cloud.user?.username || session?.user?.displayName || '已登录';
   const serverLabel = cloud.serverDisplayName || cloud.serverOrigin || session?.serverOrigin || '';
   const spaceLabel = cloud.spaceName || cloud.spaceId || '默认空间';
-  const statusLabel = [cloud.role || 'member', cloud.runtimeState || 'running'].filter(Boolean).join(' · ');
+  const runtime = /** @type {Record<string, string>} */ ({
+    running: '运行中', stopped: '已停止', starting: '启动中', sleeping: '休眠中', error: '异常',
+  });
+  const statusLabel = `${spaceRole(cloud.role)} · 运行环境${runtime[cloud.runtimeState] || '状态未知'}`;
   const spaces = Array.isArray(cloud.spaces) && cloud.spaces.length ? cloud.spaces : (session?.spaces || []);
   return { userLabel, serverLabel, spaceLabel, statusLabel, spaces };
+}
+
+/** @param {string} role */
+function spaceRole(role) {
+  const roles = /** @type {Record<string, string>} */ ({
+    owner: '所有者', admin: '管理员', member: '成员', editor: '编辑者', viewer: '只读成员', guest: '访客',
+  });
+  return roles[role] || role || '角色未知';
 }
 
 /**
@@ -431,11 +468,12 @@ export function downloadExportedBundleJson(bundle, fallbackSessionId) {
  * @param {{
  *   spaces: CloudSpaceSummary[],
  *   activeSpaceId: string,
+ *   switchingTo?: string,
  *   onSwitchSpace?: (spaceId: string) => Promise<void> | void,
  * }} params
  * @returns {HTMLElement | null}
  */
-export function renderCloudSpaceSwitcherGroup({ spaces, activeSpaceId, onSwitchSpace }) {
+export function renderCloudSpaceSwitcherGroup({ spaces, activeSpaceId, switchingTo = '', onSwitchSpace }) {
   if (!spaces.length) return null;
   const spaceGroup = document.createElement('div');
   spaceGroup.className = 'group';
@@ -444,6 +482,7 @@ export function renderCloudSpaceSwitcherGroup({ spaces, activeSpaceId, onSwitchS
     btn.type = 'button';
     btn.className = 'sheet-item mode-row';
     const active = space.id === activeSpaceId;
+    btn.disabled = !!switchingTo;
     btn.setAttribute('aria-pressed', String(active));
     const main = document.createElement('span');
     main.className = 'sheet-item-main';
@@ -452,13 +491,13 @@ export function renderCloudSpaceSwitcherGroup({ spaces, activeSpaceId, onSwitchS
     const hint = document.createElement('span');
     hint.className = 'sheet-hint';
     const specTag = space.sandboxMachineSize === 'm_2c4g' ? '2C/4G (2x)' : '1C/2G (1x)';
-    hint.textContent = `${space.kind === 'team' ? '团队空间' : '个人空间'} · ${space.role || 'member'} · ${specTag}`;
+    hint.textContent = `${space.kind === 'team' ? '团队空间' : '个人空间'} · ${spaceRole(space.role)} · ${specTag}`;
     main.append(title, hint);
     btn.append(main);
-    if (active) {
+    if (active || space.id === switchingTo) {
       const mark = document.createElement('span');
       mark.className = 'mode-current';
-      mark.textContent = '当前';
+      mark.textContent = space.id === switchingTo ? (active ? '同步中' : '切换中') : '当前';
       btn.append(mark);
     }
     btn.addEventListener('click', () => {
@@ -526,7 +565,7 @@ export function renderSignedInCloudCardBody({
     for (const space of spaces) {
       const opt = document.createElement('option');
       opt.value = space.id;
-      opt.textContent = space.role ? `${space.name} (${space.role})` : space.name;
+      opt.textContent = space.role ? `${space.name} (${spaceRole(space.role)})` : space.name;
       if (space.id === selectedSpaceId) opt.selected = true;
       select.append(opt);
     }
@@ -583,6 +622,7 @@ export function renderSignedInCloudCardBody({
  *   probeNote: string,
  *   onServerKindChange: (kind: string) => void,
  *   onServerUrlInput: (url: string) => void,
+ *   onServerUrlChange?: () => void,
  *   onProbe: () => void,
  * }} params
  */
@@ -596,6 +636,7 @@ export function renderCloudServerSelector({
   probeNote,
   onServerKindChange,
   onServerUrlInput,
+  onServerUrlChange,
   onProbe,
 }) {
   const serverTabs = document.createElement('div');
@@ -630,6 +671,7 @@ export function renderCloudServerSelector({
     urlInput.value = serverUrl;
     urlInput.disabled = busy;
     urlInput.addEventListener('input', () => onServerUrlInput(urlInput.value));
+    if (onServerUrlChange) urlInput.addEventListener('change', onServerUrlChange);
 
     const probeBtn = document.createElement('button');
     probeBtn.type = 'button';
@@ -648,7 +690,7 @@ export function renderCloudServerSelector({
 
   if (probeNote) {
     const note = document.createElement('p');
-    note.className = 'cloud-info';
+    note.className = 'cloud-info cloud-probe-note';
     note.textContent = probeNote;
     formWrap.append(note);
   }

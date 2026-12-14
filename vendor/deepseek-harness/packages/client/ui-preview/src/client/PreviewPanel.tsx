@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import {
   Button,
@@ -162,12 +162,14 @@ function appearanceScheme(id: string): PreviewColorScheme | undefined {
 }
 
 function ChromeButton({
+  buttonRef,
   label,
   disabled,
   loading,
   onClick,
   children,
 }: {
+  buttonRef?: Ref<HTMLButtonElement>
   label: string
   disabled?: boolean
   loading?: boolean
@@ -177,6 +179,7 @@ function ChromeButton({
   return (
     <Tooltip label={label} side="bottom">
       <Button
+        ref={buttonRef}
         type="button"
         size="sm"
         className={css.icon}
@@ -293,6 +296,7 @@ export function PreviewPanel({
    * explicitly or it stays painted over the chat at the float's bounds.
    */
   const floatOwnedGuestRef = useRef(false)
+  const floatButtonRef = useRef<HTMLButtonElement>(null)
   const focusedRef = useRef(false)
   const deviceToolbarRef = useRef(deviceToolbar)
   deviceToolbarRef.current = deviceToolbar
@@ -371,6 +375,9 @@ export function PreviewPanel({
           void previewHide(previewId).catch(ignoreOverlayIpcFailure)
         }
         return
+      }
+      if (reclaimFloatGuest && document.activeElement === document.body) {
+        floatButtonRef.current?.focus({ preventScroll: true })
       }
       rememberHostSize(occupant)
       const bounds = resolvePreviewGuestBounds(
@@ -797,6 +804,7 @@ export function PreviewPanel({
               <IconRightUpOutline16 size={14} />
             </ChromeButton>
             <ChromeButton
+              buttonRef={floatButtonRef}
               label={miniPlayer.open ? t('miniRestore') : t('miniOpen')}
               disabled={previewId === null}
               onClick={() => {

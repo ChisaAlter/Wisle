@@ -11,20 +11,18 @@ import {
 } from './items-reviews.js';
 
 /** @param {any} p */
-function buildOwnerItemsListQuery(p) {
-  /** @type {Record<string, any>} */
-  const query = {
-    ownerBotId: p?.botId ?? p?.ownerBotId,
-    includeClosed: p?.includeClosed === true,
+function buildOwnerItemsListQuery(p = {}) {
+  const statuses = Array.isArray(p.statuses) ? p.statuses : [];
+  return {
+    ownerBotId: p.botId ?? p.ownerBotId,
+    openOnly: !p.includeClosed && !p.closedOnly && !statuses.length,
+    closedOnly: p.closedOnly === true,
+    attentionFirst: p.attentionFirst === true,
+    onlyNeedsYou: p.onlyNeedsYou === true,
+    limit: p.limit ?? 100,
+    uids: p.uids, chatIds: p.chatIds, chatId: p.chatId, excludeChatId: p.excludeChatId,
+    statuses, closedCursor: p.closedCursor, cursor: p.cursor, link: p.link,
   };
-  if (Array.isArray(p?.uids)) query.uids = p.uids;
-  if (Array.isArray(p?.chatIds)) query.chatIds = p.chatIds;
-  if (p?.chatId) query.chatId = p.chatId;
-  if (p?.closedOnly === true) query.closedOnly = true;
-  for (const key of ['closedCursor', 'cursor', 'link', 'limit']) {
-    if (p?.[key] !== undefined) query[key] = p[key];
-  }
-  return query;
 }
 
 /** @param {any} p */
@@ -80,28 +78,69 @@ function resolveDispatchIdFromItem(runtime, itemUid, botId) {
   return matched ? String(matched.dispatchId).trim() : null;
 }
 
+/** @param {string} message @param {string} [code] */
+function reviewError(message, code = 'review_candidate_mismatch') {
+  return Object.assign(new Error(message), { code });
+}
+
+/** @param {any} review @param {any} p @param {string} repoPath @param {string} targetRef */
+function assertReviewBinding(review, p, repoPath, targetRef) {
+  for (const [field, frozen] of Object.entries({
+    repoPath, targetRef, expectedTargetOid: review.expectedOid, itemUid: review.itemUid,
+    dispatchId: review.dispatchId, worktreePath: review.worktreePath, branchName: review.branchName,
+  })) {
+    if (p[field] && frozen && p[field] !== frozen) throw reviewError('Review binding changed: ' + field);
+  }
+  if (p.reviewUid && p.dispatchId && !review.dispatchId) throw reviewError('Dispatch not bound to this review');
+  if (p.reviewUid && review.targetKey && (p.worktreePath && !review.worktreePath || p.branchName && !review.branchName)) {
+    throw reviewError('Worktree not bound to this review');
+  }
+}
+
+/** @param {any} review @param {any} p */
+function frozenTarget(review, p) {
+  const key = review.targetKey || '';
+  const sep = key.lastIndexOf('::');
+  const repoPath = sep > 0 ? key.slice(0, sep) : p.repoPath;
+  const targetRef = sep > 0 ? key.slice(sep + 2) : (p.targetRef || 'HEAD');
+  assertReviewBinding(review, p, repoPath, targetRef);
+  return {
+    activeReview: review, itemUid: review.itemUid, repoPath, targetRef, botId: review.submittedBy?.botId,
+    dispatchId: review.dispatchId || null, worktreePath: review.worktreePath || (!key && p.worktreePath) || null,
+    baseRef: review.expectedOid || review.baseRef || undefined, branchName: review.branchName || null,
+  };
+}
+
 /** @param {any} runtime @param {any} p */
 function resolveWorkTarget(runtime, p) {
   const params = p ?? {};
-  const explicitItemUid = firstTrimmed(params.itemUid, params.uid) || null;
-  const dispatchId = firstTrimmed(params.dispatchId) || resolveDispatchIdFromItem(runtime, explicitItemUid || '', firstTrimmed(params.botId) || null);
-  const { worktreeRec, execRec, workRec, linkedUid } = lookupDispatchContext(runtime, dispatchId);
+  const requested = params.reviewUid ? runtime.itemsStore.getReview(params.reviewUid) : null;
+  if (params.reviewUid && !requested) throw reviewError('Review no longer exists', 'review_changed');
+  const suppliedUid = firstTrimmed(params.itemUid, params.uid);
+  const direct = lookupDispatchContext(runtime, params.dispatchId);
+  const linked = firstTrimmed(direct.execRec?.itemUid, direct.linkedUid);
+  const itemUid = firstTrimmed(suppliedUid, requested?.itemUid, linked) || null;
+  if ((requested && requested.itemUid !== itemUid) || (linked && linked !== itemUid)) throw reviewError('Review or dispatch belongs to another item');
+  const activeReview = itemUid ? runtime.itemsStore.getActiveReview(itemUid) : null;
+  if (requested && activeReview?.reviewUid !== requested.reviewUid) throw reviewError('Submission changed. Reload the item.', 'review_changed');
+  if (activeReview?.kind === 'code') return frozenTarget(activeReview, params);
+  if (requested) throw reviewError('Report reviews do not use Git');
+  return unreviewedTarget(runtime, params, direct, itemUid, activeReview);
+}
+
+/** @param {any} runtime @param {any} params @param {any} direct @param {string | null} itemUid @param {any} activeReview */
+function unreviewedTarget(runtime, params, direct, itemUid, activeReview) {
+  const dispatchId = firstTrimmed(params.dispatchId) || resolveDispatchIdFromItem(runtime, itemUid || '', params.botId);
+  const { worktreeRec, execRec, workRec } = params.dispatchId ? direct : lookupDispatchContext(runtime, dispatchId);
   const wt = worktreeRec ?? {};
   const ex = execRec ?? {};
-  const itemUid = explicitItemUid || firstTrimmed(ex.itemUid, linkedUid) || null;
-  const activeReview = itemUid && typeof runtime.itemsStore?.getActiveReview === 'function'
-    ? runtime.itemsStore.getActiveReview(itemUid)
-    : null;
-  const reviewRepo = typeof activeReview?.targetKey === 'string' && activeReview.targetKey.includes('::')
-    ? activeReview.targetKey.slice(0, activeReview.targetKey.lastIndexOf('::')).trim()
-    : '';
   return {
-    dispatchId, worktreeRec, execRec, workRec,
-    repoPath: firstTrimmed(params.repoPath, wt.repoRoot, ex.repoRoot, reviewRepo),
+    dispatchId, botId: firstTrimmed(workRec?.botId, ex.botId),
+    repoPath: firstTrimmed(params.repoPath, wt.repoRoot, ex.repoRoot),
     worktreePath: firstTrimmed(params.worktreePath, wt.worktreePath, ex.worktreePath),
     branchName: firstTrimmed(params.branchName, wt.branchName, ex.branchName) || null,
     baseRef: firstTrimmed(params.baseRef, wt.baseSha, ex.baseSha) || undefined,
-    itemUid,
+    itemUid, activeReview,
   };
 }
 
@@ -119,14 +158,16 @@ export function buildItemRpcHandlers(runtime, ownerPrincipal, triggerOwedMail, s
   /** @param {any} p */
   const ownerShow = (p) => {
     const uid = String(p?.uid ?? p?.id ?? '');
-    const item = itemsStore.get(uid);
+    const item = itemsStore.viewRows([uid])[0];
     if (!item) throw Object.assign(new Error(`Item not found: ${uid}`), { code: 'not_found' });
     return {
       item,
-      links: itemsStore.links(uid),
+      links: item.links,
       reviews: itemsStore.listReviews ? itemsStore.listReviews(uid) : [],
       dependencies: itemsStore.listDependencies ? itemsStore.listDependencies(uid) : [],
-      ...itemsStore.events(uid, { after: p?.after ?? 0, limit: p?.limit }),
+      ...(p?.latest === true || p?.before != null
+        ? itemsStore.eventsBefore(uid, { before: p?.before, limit: p?.limit })
+        : itemsStore.events(uid, { after: p?.after ?? 0, limit: p?.limit })),
     };
   };
 
@@ -175,8 +216,10 @@ export function buildItemRpcHandlers(runtime, ownerPrincipal, triggerOwedMail, s
       plain: p?.plain === true,
       askedInConversation: p?.askedInConversation,
     });
-    eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
-    triggerOwedMail(runtime, 'ownerComment');
+    if (!res.deduplicated) {
+      eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
+      triggerOwedMail(runtime, 'ownerComment');
+    }
     return res;
   };
 
@@ -198,18 +241,35 @@ export function buildItemRpcHandlers(runtime, ownerPrincipal, triggerOwedMail, s
   };
 
   return {
-    'bots.items.owner.list': (/** @type {any} */ p) => ({
-      items: itemsStore.viewRows(buildOwnerItemsListQuery(p)),
-      latestEventId: itemsStore.latestEventId(p?.botId ?? p?.ownerBotId ?? null),
-    }),
+    'bots.items.owner.list': (/** @type {any} */ p) => {
+      const { items, counts, pending, nextCursor } = itemsStore.listView(buildOwnerItemsListQuery(p ?? {}));
+      return { items, counts: { review: 0, ...counts }, pending, nextCursor,
+        latestEventId: itemsStore.latestEventId(p?.botId ?? p?.ownerBotId ?? null) };
+    },
     'bots.items.owner.show': ownerShow,
     'bots.items.detail': ownerShow,
     'bots.items.owner.opened': (/** @type {any} */ p) => {
       const botId = String(p?.botId ?? p?.id ?? '');
       const seen = Number.isInteger(p?.eventId) ? p.eventId : itemsStore.latestEventId(botId);
-      botsStore.updateBot(botId, { itemsSeen: seen });
-      eventBus.emit({ botIds: [botId], kinds: ['items'] });
-      return { ok: true, botId, itemsSeen: seen };
+      const previous = botsStore.getBot(botId)?.itemsSeen ?? 0;
+      if (seen > previous) {
+        botsStore.updateBot(botId, { itemsSeen: seen });
+        eventBus.emit({ botIds: [botId], kinds: ['bot'] });
+      }
+      return { ok: true, botId, itemsSeen: Math.max(previous, seen) };
+    },
+    'bots.items.owner.review': (/** @type {any} */ p) => {
+      const review = itemsStore.getActiveReview(p?.uid);
+      if (!review || review.reviewUid !== p?.reviewUid || review.phase === 'publishing') {
+        throw reviewError('Submission changed. Reload the item.', 'review_changed');
+      }
+      if (p.action !== 'return' && p.action !== 'accept') throw reviewError('Unknown review action', 'invalid_argument');
+      const result = hostAdapter.apply(p.action === 'return'
+        ? { type: 'reject_review', reviewUid: review.reviewUid, reason: p.reason }
+        : { type: 'owner_accept', uid: review.itemUid, reviewUid: review.reviewUid });
+      eventBus.emit({ botIds: [result.item.ownerBotId], kinds: ['items'] });
+      if (p.action === 'return') triggerOwedMail(runtime, 'review_returned');
+      return result;
     },
     'bots.items.owner.status': ownerStatus,
     'bots.items.ownerStatus': ownerStatus,
@@ -308,43 +368,32 @@ function assertCallerMatchesFrozenReview(activeReview, p) {
   }
 }
 
-/** @param {any} gitManager @param {any} target @param {any} activeReview @param {string} targetRef @param {string} expectedTreeOid */
-async function assertWorktreeMatchesFrozenReview(gitManager, target, activeReview, targetRef, expectedTreeOid) {
-  if (!target.worktreePath) return;
-  const frozenOid = firstTrimmed(activeReview.candidateOid);
-  const inspected = await gitManager.inspect({
-    repoPath: target.repoPath, worktreePath: target.worktreePath,
-    baseRef: target.baseRef, targetRef,
+/** @param {any} gitManager @param {any} target @param {any} params */
+async function inspectReview(gitManager, target, params) {
+  const review = target.activeReview;
+  assertCallerMatchesFrozenReview(review, params);
+  const source = review.candidateOid;
+  if (!source || !HEX_OID_RE.test(source)) throw reviewError('Resubmit this review with a frozen commit');
+  const expectedTree = resolveExpectedSourceTreeOidForPublish(review, source, target.repoPath, params.expectedSourceTreeOid);
+  const snapshot = await gitManager.inspect({
+    repoPath: target.repoPath, worktreePath: target.worktreePath, baseRef: target.baseRef,
+    targetRef: target.targetRef, frozenOid: source, frozenHeadOid: review.frozenHeadOid,
   });
-  if (expectedTreeOid && inspected.treeOid && inspected.treeOid.toLowerCase() !== expectedTreeOid.toLowerCase()) {
-    throw Object.assign(
-      new Error(`Worktree tree OID (${inspected.treeOid}) drifted from frozen review tree (${expectedTreeOid})`),
-      { code: 'review_candidate_mismatch', data: { reviewUid: activeReview.reviewUid, expectedTreeOid, actualTreeOid: inspected.treeOid } },
-    );
-  }
-  if (frozenOid && HEX_OID_RE.test(frozenOid) && inspected.candidateOid && inspected.candidateOid.toLowerCase() !== frozenOid.toLowerCase()) {
-    throw Object.assign(
-      new Error(`Worktree commit OID (${inspected.candidateOid}) drifted from frozen review candidateOid (${frozenOid})`),
-      { code: 'review_candidate_mismatch', data: { reviewUid: activeReview.reviewUid, expectedCandidateOid: frozenOid, actualCandidateOid: inspected.candidateOid } },
-    );
-  }
+  if (snapshot.candidateOid !== source || snapshot.treeOid !== expectedTree) throw reviewError('Review candidate no longer matches the frozen tree');
+  const targetChanged = Boolean(review.expectedOid && snapshot.targetOid !== review.expectedOid);
+  return { ...snapshot, targetChanged, reviewUid: review.reviewUid };
 }
 
-/** @param {any} gitManager @param {any} target @param {any} activeReview @param {any} p */
-async function resolveFrozenReviewMergeRefs(gitManager, target, activeReview, p) {
-  const params = p ?? {};
-  const targetRef = firstTrimmed(params.targetRef) || 'HEAD';
-  assertCallerMatchesFrozenReview(activeReview, params);
-  const sourceRef = firstTrimmed(activeReview.candidateOid, params.sourceRef, target.branchName);
-  if (!sourceRef) {
-    throw Object.assign(new Error('Frozen review lacks candidateOid and no sourceRef provided'), { code: 'invalid_argument' });
-  }
-  const expectedSourceTreeOid = resolveExpectedSourceTreeOidForPublish(
-    activeReview, sourceRef, target.repoPath, firstTrimmed(params.expectedSourceTreeOid) || null,
-  );
-  await assertWorktreeMatchesFrozenReview(gitManager, target, activeReview, targetRef, expectedSourceTreeOid);
-  const expectedTargetOid = firstTrimmed(params.expectedTargetOid, activeReview.expectedOid) || undefined;
-  return { targetRef, sourceRef, expectedTargetOid, expectedSourceTreeOid, candidateDigest: activeReview.candidateDigest };
+/** @param {any} gitManager @param {any} target @param {any} review @param {any} params */
+async function resolveFrozenReviewMergeRefs(gitManager, target, review, params) {
+  const snapshot = await inspectReview(gitManager, target, params);
+  if (snapshot.checkoutChanged) throw reviewError('Worker checkout changed. Submit the new changes for review.');
+  if (snapshot.targetChanged) throw reviewError('Target changed. Review the new baseline.', 'oid_drift');
+  return {
+    targetRef: target.targetRef, sourceRef: review.candidateOid,
+    expectedTargetOid: review.expectedOid || params.expectedTargetOid || snapshot.targetOid,
+    expectedSourceTreeOid: snapshot.treeOid, candidateDigest: review.candidateDigest,
+  };
 }
 
 /** @param {any} gitManager @param {any} target @param {any} p */
@@ -361,7 +410,7 @@ async function resolveMergeRefs(gitManager, target, p) {
       repoPath: target.repoPath, worktreePath: target.worktreePath,
       baseRef: target.baseRef, targetRef,
     });
-    sourceRef = sourceRef || inspected.candidateOid || inspected.headOid || '';
+    sourceRef = firstTrimmed(params.sourceRef, inspected.candidateOid, inspected.headOid);
     expectedTargetOid = expectedTargetOid || inspected.targetOid || undefined;
     expectedSourceTreeOid = expectedSourceTreeOid || inspected.treeOid || undefined;
     candidateDigest = candidateDigest || inspected.treeOid || undefined;
@@ -388,18 +437,14 @@ async function executeMergeOrPublish(ctx, target, p) {
     }
     return { merge };
   }
-  let activeReview = params.reviewUid
-    ? itemsStore.getReview(params.reviewUid)
-    : itemsStore.getActiveReview(target.itemUid);
-  if (params.reviewUid && !activeReview) {
-    throw Object.assign(new Error(`Review not found: ${params.reviewUid}`), { code: 'not_found' });
-  }
+  let activeReview = target.activeReview;
+  if (activeReview?.kind === 'report') throw reviewError('Accept reports directly, without a Git merge');
   const refs = activeReview
     ? await resolveFrozenReviewMergeRefs(gitManager, target, activeReview, params)
     : await resolveMergeRefs(gitManager, target, params);
   if (!activeReview) {
     activeReview = hostAdapter.apply({
-      type: 'submit_for_review', uid: target.itemUid,
+      type: 'submit_for_review', uid: target.itemUid, dispatchId: target.dispatchId,
       candidateOid: refs.sourceRef, candidateDigest: refs.expectedSourceTreeOid || refs.candidateDigest || refs.sourceRef,
       targetKey: `${target.repoPath}::${refs.targetRef}`, expectedOid: refs.expectedTargetOid,
       profileId: params.profileId,
@@ -407,7 +452,7 @@ async function executeMergeOrPublish(ctx, target, p) {
   }
   return hostAdapter.publishReviewWithGit({
     uid: activeReview.itemUid, reviewUid: activeReview.reviewUid,
-    repoPath: target.repoPath, sourceRef: refs.sourceRef, targetRef: refs.targetRef,
+    repoPath: target.repoPath, sourceRef: activeReview.candidateOid, targetRef: refs.targetRef,
     expectedTargetOid: refs.expectedTargetOid, expectedSourceTreeOid: refs.expectedSourceTreeOid,
     strategy: params.strategy || 'merge', autoApprove: true, note: params.note, gitManager,
   });
@@ -464,7 +509,7 @@ export function buildWorkPublishRpcHandlers(runtime, ownerPrincipal) {
       if (!target.worktreePath && !target.repoPath) {
         throw Object.assign(new Error('dispatchId, worktreePath, or repoPath is required'), { code: 'invalid_argument' });
       }
-      const inspected = await gitManager.inspect({
+      const inspected = target.activeReview?.kind === 'code' ? await inspectReview(gitManager, target, p) : await gitManager.inspect({
         repoPath: target.repoPath || undefined,
         worktreePath: target.worktreePath || undefined,
         baseRef: target.baseRef,
@@ -483,17 +528,22 @@ export function buildWorkPublishRpcHandlers(runtime, ownerPrincipal) {
       const cleanup = p?.cleanup !== false && target.dispatchId
         ? await reclaimWorktreeIfNeeded(runtime, gitManager, target, false)
         : null;
-      const affectedBot = firstTrimmed(publishResult?.item?.ownerBotId, target.workRec?.botId, target.execRec?.botId) || null;
+      const affectedBot = firstTrimmed(publishResult?.item?.ownerBotId, target.botId) || null;
       if (affectedBot) eventBus?.emit?.({ botIds: [affectedBot], kinds: ['items', 'workers'] });
       return { ok: true, dispatchId: target.dispatchId, ...publishResult, cleanup };
     },
 
     'bots.work.discard': async (/** @type {any} */ p) => {
       const target = resolveWorkTarget(runtime, p);
+      if (target.activeReview?.kind === 'code') {
+        const snapshot = await inspectReview(gitManager, target, p);
+        if (snapshot.checkoutChanged) throw reviewError('Worktree changed since submission. Review again before discarding.');
+        if (itemsStore.getActiveReview(target.itemUid)?.reviewUid !== target.activeReview.reviewUid) throw reviewError('Submission changed', 'review_changed');
+      }
       const rejected = rejectActiveWorkReview(itemsStore, hostAdapter, target, p);
       const cleanup = await reclaimWorktreeIfNeeded(runtime, gitManager, target, true);
       if (target.dispatchId) workStore?.closeWorkByDispatch?.(target.dispatchId, { reason: 'owner_reset' });
-      const affectedBot = firstTrimmed(target.workRec?.botId, target.execRec?.botId, rejected.botId) || null;
+      const affectedBot = firstTrimmed(target.botId, rejected.botId) || null;
       if (affectedBot) eventBus?.emit?.({ botIds: [affectedBot], kinds: ['items', 'workers'] });
       return { ok: true, discarded: true, dispatchId: target.dispatchId, review: rejected.review, cleanup };
     },

@@ -89,7 +89,16 @@ if (parentPort) {
         return;
       }
       if (msg.type === 'restore') {
-        const result = restoreBundleToLocalSession(msg.bundle, buildWorkerOpts(msg.opts));
+        const result = restoreBundleToLocalSession(msg.bundle, {
+          ...buildWorkerOpts(msg.opts),
+          beforePersist() {
+            // Only the winner may proceed. Once this point is crossed, the
+            // parent waits for the actual disk result instead of terminating.
+            if (msg.publish && Atomics.compareExchange(msg.publish, 0, 0, 1) !== 0) {
+              throw new Error('portable bundle restore cancelled');
+            }
+          },
+        });
         port.postMessage({ id: msg.id, ok: true, result });
         return;
       }

@@ -1,4 +1,3 @@
-// app/composer.js — split from app.js (#442).
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { filterSlashCommands, slashQuery, applySlashCommand } from '../chisacode/commands.js';
 import { hostCall } from '../host/backend.js';
@@ -6,7 +5,7 @@ import { commandListPayload, mapHostSlashList } from '../host/commands.js';
 import { ALLOWED_IMAGE_TYPES, imageBlock } from '../host/prompt.js';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { composerOffline, operationError, showBanner } from './chrome.js?v=20261117-app-split';
-import { accessChip, attachRail, composer, composerBehavior, draft, fileCamera, fileGallery, modelChip, planChip, sendBtn, slashPop, state, store } from './context.js?v=20261117-app-split';
+import { accessChip, attachRail, composer, composerBehavior, composerNote, composerNotice, composerRetry, draft, fileCamera, fileGallery, modelChip, planChip, sendBtn, slashPop, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
 import { scheduleNavigation } from './navigation.js?v=20261117-app-split';
@@ -23,6 +22,7 @@ const closeSettings = () => emit(AppEvents.SETTINGS_CLOSE);
 let fileSelectionOwner = null;
 
 export function renderComposer({ nativeSnapshot = true } = {}) {
+  renderComposerNotice();
   composerBehavior.refresh();
   const canSend = Boolean(draft.value.trim()) || state.attachments.length > 0;
   sendBtn.disabled = !canSend || composerOffline() || state.sendBusy;
@@ -117,7 +117,8 @@ function chooseSlashCommand(command) {
 export function renderSlashPop() {
   const slash = state.slash;
   const hasActiveApproval = state.pendingApprovals.some((/** @type {any} */ item) => !item.sessionId || item.sessionId === state.sessionId);
-  const visible = slash.open && !currentReadOnlyReason() && !hasActiveApproval;
+  const questioning = state.pendingQuestions.some((/** @type {any} */ item) => item.sessionId === state.sessionId);
+  const visible = slash.open && !currentReadOnlyReason() && !hasActiveApproval && !questioning;
   slashPop.setAttribute('role', 'listbox');
   if (!slashPop.getAttribute('aria-label')) slashPop.setAttribute('aria-label', '斜杠命令');
   draft.setAttribute('role', 'combobox');
@@ -294,8 +295,53 @@ draft.addEventListener('input', () => {
 
 composer.addEventListener('submit', (event) => {
   event.preventDefault();
-  sendPrompt().catch((error) => operationError(`发送失败：${error?.message || '电脑没有响应'}；草稿已保留`, () => sendPrompt()));
+  void submitDraft();
 });
+
+/** @param {{text: string, images: readonly unknown[]}} sent */
+function matchesDraft(sent) {
+  return draft.value === sent.text && sent.images.length === state.attachments.length &&
+    sent.images.every((image, index) => state.attachments[index] === image);
+}
+
+function renderComposerNotice() {
+  if (state.sendFailure && !matchesDraft(state.sendFailure)) state.sendFailure = null;
+  const problem = state.sendFailure?.message || state.modelPane?.error || '';
+  const message = !composerOffline() && !state.sendBusy ? problem : '';
+  if (composerNote.textContent !== message) composerNote.textContent = message;
+  composerNotice.classList.toggle('hidden', !message);
+  composerNotice.toggleAttribute('data-failed', Boolean(state.sendFailure));
+  composerRetry.textContent = state.sendFailure ? '重试' : '刷新模型';
+}
+
+composerRetry.addEventListener('click', () => {
+  if (composerOffline() || state.sendBusy || composerNotice.classList.contains('hidden')) return;
+  if (state.sendFailure) {
+    renderComposerNotice();
+    if (state.sendFailure && !sendBtn.disabled) composer.requestSubmit();
+  } else {
+    void invoke(AppCommands.SETTINGS_LOAD_MODEL_PANE);
+    renderComposerNotice();
+  }
+});
+
+async function submitDraft() {
+  const owner = sessionOwner(state);
+  const text = draft.value;
+  const images = state.attachments.slice();
+  state.sendFailure = null;
+  try {
+    await sendPrompt();
+  } catch (error) {
+    if (!owner.owns()) return;
+    const detail = error instanceof Error ? error.message.trim().replace(/[。；]+$/, '') : '';
+    const reason = detail || (state.transport === 'cloud' ? '云端没有响应' : '电脑没有响应');
+    const message = /未发送|发送失败/.test(reason) ? reason : `发送失败：${reason}`;
+    state.sendFailure = { text, images, message: `${message}；草稿已保留` };
+    renderComposerNotice();
+    if (!state.sendFailure) operationError(`${message}；当前草稿已保留`);
+  }
+}
 
 /** @param {KeyboardEvent} event */
 function handleSlashKeydown(event) {

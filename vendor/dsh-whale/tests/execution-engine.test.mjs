@@ -230,10 +230,10 @@ test('submitExecution enforces atomic idempotency, quota, immutable receipt, wak
   assert.equal(receiptEv.data?.executionId, res.executionId);
   assert.equal(receiptEv.data?.receipt?.specDigest, res.specDigest);
 
-  // Wake outbox persisted & drained
+  // The synchronous caller already owns this receipt.
   await engine.drainWakeOutbox();
-  assert.equal(deliveredWakes.length, 1);
-  assert.equal(deliveredWakes[0].dispatchId, 'disp-001');
+  assert.equal(deliveredWakes.length, 0);
+  assert.deepEqual(runtime.workStore.listWakeOutbox({ status: null }), []);
 
   // Quota is now released; submitting a second execution succeeds (and tests createTrackingItem when no itemUid)
   const second = await engine.submitExecution({

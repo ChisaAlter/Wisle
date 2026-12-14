@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { checkInstallSpace } = require('../../main/install-space');
-const { renameWithRetrySync } = require('../../shared/fs-safe');
+const { renameWithRetrySync, removeTreeSync } = require('../../shared/fs-safe');
 const manifest = require('./manifest');
 const zip = require('./zip');
 
@@ -294,6 +294,27 @@ function rollbackJournal(targetDir, stagingDir, journal, fsx, deps = {}) {
   return errors;
 }
 
+/** Only for a finished commit, complete rollback, or unused staging area.
+ * Keep the current journal until the backups and stale rollback instructions
+ * are gone. A restart during cleanup must not undo a committed update.
+ * @param {string} stagingDir
+ * @param {any} fsx
+ */
+function cleanupStaging(stagingDir, fsx) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      if (!fsx.lstatSync(stagingDir, { throwIfNoEntry: false })?.isDirectory()) return;
+      removeTreeSync(path.join(stagingDir, 'old'), { io: fsx });
+      removeTreeSync(path.join(stagingDir, JOURNAL_PREV_FILE), { io: fsx });
+      removeTreeSync(stagingDir, { io: fsx });
+      return;
+    } catch {
+      // Resume once after an interrupted removal. Persistent locks leave the
+      // rest for startup recovery without changing the transaction result.
+    }
+  }
+}
+
 /**
  * @param {string} targetDir
  * @param {string} stagingDir
@@ -307,7 +328,7 @@ function finalizeCommittedStaging(targetDir, stagingDir, journal, fsx, deps) {
       try { pruneEmptyDirs(targetDir, op.path, deps); } catch { /* non-fatal */ }
     }
   }
-  try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+  cleanupStaging(stagingDir, fsx);
 }
 
 /**
@@ -369,7 +390,7 @@ function recoverSingleStagingDir(targetDir, stagingDir, fsx, deps) {
       journal = prev.journal;
     } else {
       if (!hasStagingBackups(stagingDir, fsx)) {
-        try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+        cleanupStaging(stagingDir, fsx);
         return null;
       }
       const errorMsg = primary.missing && prev.missing
@@ -384,7 +405,7 @@ function recoverSingleStagingDir(targetDir, stagingDir, fsx, deps) {
   }
   const errors = rollbackJournal(targetDir, stagingDir, journal, fsx, deps);
   if (errors.length === 0) {
-    try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+    cleanupStaging(stagingDir, fsx);
     return null;
   }
   return { stagingDir, errors };
@@ -407,7 +428,7 @@ function recoverPendingDeltas(targetDir, deps = {}) {
   for (const name of names) {
     if (typeof name !== 'string' || !name.startsWith(STAGING_PREFIX)) continue;
     const stagingDir = path.join(targetDir, name);
-    try { if (!fsx.statSync(stagingDir).isDirectory()) continue; } catch { continue; }
+    try { if (!fsx.lstatSync(stagingDir).isDirectory()) continue; } catch { continue; }
     const failure = recoverSingleStagingDir(targetDir, stagingDir, fsx, deps);
     if (failure) failed.push(failure);
     else recovered += 1;
@@ -618,13 +639,13 @@ async function applyDeltaFile(zipFile, targetDir, options = {}, deps = {}) {
         throw err;
       }
     }
-    try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* shell cleans */ }
+    cleanupStaging(stagingDir, fsx);
     if (error instanceof DeltaApplyError) {
       throw error;
     }
     throw new DeltaApplyError('apply-failed', error.message || String(error));
   }
-  try { fsx.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* non-fatal */ }
+  cleanupStaging(stagingDir, fsx);
   return {
     ok: true,
     fromVersion: doc.fromVersion,

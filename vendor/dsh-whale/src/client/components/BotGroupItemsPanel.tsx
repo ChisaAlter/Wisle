@@ -3,7 +3,9 @@
 // with per-member avatar capsules with open counts, status / "仅看需你处理" filters,
 // quick status/snooze actions, and drill-in reuse of `BotItemDetailView` with owner banner.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BotItemStats, type DigestStatus } from './BotItemStats';
+import { BotItemWait } from './BotItemWait';
 import {
   botItemSnoozePickerPresets,
   botItemSnoozePresetName,
@@ -109,7 +111,7 @@ function deriveCounts(items: GroupWorkItem[], rawCounts: unknown, now: number): 
     if (isOpenBotItemStatus(item.status)) {
       bucket.open += 1;
       open += 1;
-      if (item.status === 'needs_you' && !isBotItemSnoozed(item, now)) {
+      if ((item.status === 'needs_you' || item.status === 'review') && !isBotItemSnoozed(item, now)) {
         bucket.needsYou += 1;
         needsYou += 1;
       }
@@ -151,43 +153,7 @@ function deriveCounts(items: GroupWorkItem[], rawCounts: unknown, now: number): 
   };
 }
 
-function collectGroupSessionIds(group: BotGroupRecord): Set<string> {
-  const ids = new Set<string>();
-  const raw = group as BotGroupRecord & {
-    memberSessionIds?: Record<string, string>;
-    formerSessionIds?: string[] | Record<string, string[]>;
-  };
-  for (const m of group.members ?? []) {
-    if (m.sessionId) ids.add(m.sessionId);
-  }
-  if (raw.memberSessionIds && typeof raw.memberSessionIds === 'object') {
-    for (const sid of Object.values(raw.memberSessionIds)) {
-      if (typeof sid === 'string' && sid) ids.add(sid);
-    }
-  }
-  if (Array.isArray(raw.formerSessionIds)) {
-    for (const sid of raw.formerSessionIds) {
-      if (typeof sid === 'string' && sid) ids.add(sid);
-    }
-  } else if (raw.formerSessionIds && typeof raw.formerSessionIds === 'object') {
-    for (const list of Object.values(raw.formerSessionIds)) {
-      if (Array.isArray(list)) {
-        for (const sid of list) {
-          if (typeof sid === 'string' && sid) ids.add(sid);
-        }
-      }
-    }
-  }
-  for (const th of group.threads ?? []) {
-    for (const m of th.members ?? []) {
-      if (m.sessionId) ids.add(m.sessionId);
-    }
-    for (const sid of th.formerSessionIds ?? []) {
-      if (sid) ids.add(sid);
-    }
-  }
-  return ids;
-}
+type StatusCounts = Partial<Record<WorkItemFull['status'], number>>;
 
 export function BotGroupItemsPanel({
   group,
@@ -196,15 +162,18 @@ export function BotGroupItemsPanel({
 }: BotGroupItemsPanelProps) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
-  const now = useNow(60_000);
-  const changeSeq = useBotsState((state) => state.changeSeq);
+  const [fetchedAt, setFetchedAt] = useState(0);
+  const now = Math.max(useNow(60_000), fetchedAt);
   const rightPanelItemId = useBotsState((state) => state.rightPanelItemId);
 
   const [selectedBotId, setSelectedBotId] = useState<string | null>(null);
   const [onlyNeedsYou, setOnlyNeedsYou] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'waiting'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | DigestStatus>('all');
   const [items, setItems] = useState<GroupWorkItem[]>([]);
-  const [rawCounts, setRawCounts] = useState<unknown>(null);
+  const [nextCursor, setNextCursor] = useState<unknown>(null);
+  const loadVersion = useRef(0);
+  const [rawCounts, setRawCounts] = useState<StatusCounts | null>(null);
+  const [pending, setPending] = useState<StatusCounts | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedItem, setSelectedItem] = useState<{ botId: string; uid: string } | null>(null);
@@ -216,7 +185,7 @@ export function BotGroupItemsPanel({
   const [customSnoozeVal, setCustomSnoozeVal] = useState('');
 
   const memberMap = useMemo(() => new Map(memberBots.map((b) => [b.id, b])), [memberBots]);
-  const memberIdsKey = useMemo(() => memberBots.map((b) => b.id).join(','), [memberBots]);
+  const memberIds = useMemo(() => (group.members ?? []).map(m => m.botId), [group.members]);
 
   // Reset per-group selection when switching groups
   useEffect(() => {
@@ -254,33 +223,44 @@ export function BotGroupItemsPanel({
     onSelectedItemChange?.(selectedItem);
   }, [onSelectedItemChange, selectedItem]);
 
-  const loadItems = useCallback(async (showSkeleton = false) => {
+  const loadItems = useCallback(async (showSkeleton = false, cursor?: unknown) => {
+    const version = ++loadVersion.current;
     if (showSkeleton) {
-      setLoading(true);
+      setItems([]);
+      setRawCounts(null);
+      setPending(null);
+      setNextCursor(null);
     }
+    if (showSkeleton || cursor) setLoading(true);
     setError(null);
     try {
-      const res = await callBotRpc<{ items?: unknown[]; counts?: unknown }>(RPC_GROUPS_ITEMS, {
+      const res = await callBotRpc<{ items?: unknown[]; counts?: StatusCounts; pending?: StatusCounts; nextCursor?: unknown }>(RPC_GROUPS_ITEMS, {
         groupId: group.id,
-        scope: 'all',
+        scope: 'all', cursor,
+        ...(statusFilter === 'all' ? {} : { statuses: [statusFilter] }),
         ...(selectedBotId ? { botId: selectedBotId } : {}),
         ...(onlyNeedsYou ? { onlyNeedsYou: true } : {}),
       });
-      setItems(normalizeGroupItems(res?.items ?? []));
+      if (version !== loadVersion.current) return;
+      const rows = normalizeGroupItems(res?.items ?? []);
+      setFetchedAt(Date.now());
+      setPending(res?.pending ?? null);
+      setItems(current => cursor ? [...new Map([...current, ...rows].map(item => [item.uid, item])).values()] : rows);
+      setNextCursor(res?.nextCursor ?? null);
       setRawCounts(res?.counts ?? null);
     } catch (err) {
+      if (version !== loadVersion.current) return;
       // Graceful fallback if backend `bots.groups.items` is not yet registered during partial dev
       if (err instanceof BotRpcError && err.code === 'unknown_method') {
-        const targetBots = selectedBotId
-          ? memberBots.filter((b) => b.id === selectedBotId)
-          : memberBots;
+        const targetBots = selectedBotId ? [selectedBotId] : memberIds;
         const settled = await Promise.allSettled(
-          targetBots.map((bot) =>
+          targetBots.map((botId) =>
             callBotRpc<{ items?: unknown[] }>(RPC_METHODS.ITEMS_OWNER_LIST, {
-              botId: bot.id,
+              botId, attentionFirst: true, onlyNeedsYou,
+              ...(statusFilter === 'all' ? {} : { statuses: [statusFilter] }),
               includeClosed: true,
               limit: 100,
-            }).then((r) => normalizeGroupItems(r?.items ?? r, bot.id)),
+            }).then((r) => normalizeGroupItems(r?.items ?? r, botId)),
           ),
         );
         const combined: GroupWorkItem[] = [];
@@ -290,28 +270,31 @@ export function BotGroupItemsPanel({
           }
         }
         const finalRows = onlyNeedsYou
-          ? combined.filter((item) => item.status === 'needs_you')
+          ? combined.filter((item) => (item.status === 'needs_you' || item.status === 'review') && !isBotItemSnoozed(item))
           : combined;
         finalRows.sort((a, b) => (b.lastActivityAt ?? b.updatedAt ?? 0) - (a.lastActivityAt ?? a.updatedAt ?? 0));
+        if (version !== loadVersion.current) return;
         setItems(finalRows);
         setRawCounts(null);
+        setPending(null);
+        setNextCursor(null);
       } else {
         setError(err instanceof Error ? err.message : String(err));
       }
     } finally {
-      setLoading(false);
+      if (version === loadVersion.current) setLoading(false);
     }
-  }, [group.id, memberBots, memberIdsKey, onlyNeedsYou, selectedBotId]);
+  }, [group.id, memberIds, onlyNeedsYou, selectedBotId, statusFilter]);
 
   useEffect(() => {
     void loadItems(true);
-  }, [group.id, selectedBotId, onlyNeedsYou]);
+    return () => { loadVersion.current++; };
+  }, [loadItems]);
 
-  useEffect(() => {
-    if (changeSeq > 0) {
-      void loadItems(false);
-    }
-  }, [changeSeq, loadItems]);
+  useEffect(() => botsStore.subscribeChanges(scope => {
+    if (scope.botIds?.length && !scope.botIds.some(id => memberIds.includes(id))) return;
+    if (!scope.kinds?.length || scope.kinds.includes('items')) void loadItems(false);
+  }), [loadItems, memberIds]);
 
   const counts = useMemo(() => deriveCounts(items, rawCounts, now), [items, rawCounts, now]);
 
@@ -320,17 +303,21 @@ export function BotGroupItemsPanel({
       if (selectedBotId && item.botId !== selectedBotId) {
         return false;
       }
-      if (onlyNeedsYou && item.status !== 'needs_you') {
+      if (onlyNeedsYou && ((item.status !== 'needs_you' && item.status !== 'review') || isBotItemSnoozed(item, now))) {
         return false;
       }
-      if (statusFilter === 'waiting' && item.status !== 'waiting') {
+      if (statusFilter !== 'all' && item.status !== statusFilter) {
         return false;
       }
       return true;
     });
-  }, [items, onlyNeedsYou, selectedBotId, statusFilter]);
+  }, [items, now, onlyNeedsYou, selectedBotId, statusFilter]);
 
   const orderedUids = useMemo(() => visibleItems.map((i) => i.uid), [visibleItems]);
+  const statusTotal = (status: WorkItemFull['status'], due = false) => {
+    const count = due ? pending?.[status] : rawCounts?.[status];
+    return count ?? items.filter(item => item.status === status && (!due || !isBotItemSnoozed(item, now))).length;
+  };
 
   const updateItemStatus = async (item: GroupWorkItem, status: WorkItemFull['status']) => {
     try {
@@ -441,9 +428,9 @@ export function BotGroupItemsPanel({
         <button
           type="button"
           className="dsh-bots-chip"
-          data-active={onlyNeedsYou ? 'true' : 'false'}
-          aria-pressed={onlyNeedsYou}
-          onClick={() => setOnlyNeedsYou((prev) => !prev)}
+          data-active={onlyNeedsYou && statusFilter === 'all' ? 'true' : 'false'}
+          aria-pressed={onlyNeedsYou && statusFilter === 'all'}
+          onClick={() => { setStatusFilter('all'); setOnlyNeedsYou(statusFilter !== 'all' || !onlyNeedsYou); }}
         >
           <span>{zh ? '仅看需你处理' : 'Only needs you'}</span>
           {counts.needsYou > 0 && (
@@ -452,17 +439,17 @@ export function BotGroupItemsPanel({
             </span>
           )}
         </button>
-        <button
-          type="button"
-          className="dsh-bots-chip"
-          data-active={statusFilter === 'waiting' ? 'true' : 'false'}
-          aria-pressed={statusFilter === 'waiting'}
-          onClick={() => setStatusFilter((prev) => (prev === 'waiting' ? 'all' : 'waiting'))}
-        >
-          <span className="dsh-bots-waiting-ring" aria-hidden="true" />
-          <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
-        </button>
       </div>
+      <BotItemStats zh={zh} filter={statusFilter}
+        counts={(loading && !items.length) || error ? null : {
+          needs_you: statusTotal('needs_you', true), review: statusTotal('review', true),
+          waiting: statusTotal('waiting'), done: statusTotal('done'),
+        }}
+        onSelect={status => {
+          setOnlyNeedsYou(status !== statusFilter && (status === 'needs_you' || status === 'review'));
+          setStatusFilter(status === statusFilter ? 'all' : status);
+          setCollapsedGroups(current => ({ ...current, [status]: false }));
+        }} />
 
       {/* Member avatar capsules with unclosed count */}
       {memberBots.length > 0 && (
@@ -546,7 +533,7 @@ export function BotGroupItemsPanel({
             </div>
           ))}
         </div>
-      ) : visibleItems.length === 0 ? (
+      ) : error && !items.length ? null : visibleItems.length === 0 ? (
         <div className="dsh-bots-empty">
           {onlyNeedsYou
             ? (zh ? '目前没有需要你处理的群聊工作项。' : 'No group items need you right now.')
@@ -571,7 +558,7 @@ export function BotGroupItemsPanel({
                   <BotChevron open={!collapsed} size={12} />
                   <span>{tr(`bots.items.status.${status}`, status)}</span>
                   <span className={`dsh-bots-badge ${status === 'needs_you' ? 'dsh-bots-badge-warn' : ''}`}>
-                    {rows.length}
+                    {statusTotal(status, onlyNeedsYou)}
                   </span>
                 </button>
 
@@ -591,6 +578,7 @@ export function BotGroupItemsPanel({
                           role="button"
                           onClick={() => setSelectedItem({ botId: item.botId, uid: item.uid })}
                           onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
                             if (e.key === 'Enter' || e.key === ' ') {
                               e.preventDefault();
                               setSelectedItem({ botId: item.botId, uid: item.uid });
@@ -624,6 +612,7 @@ export function BotGroupItemsPanel({
                                   <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
                                 </span>
                               )}
+                              <BotItemWait item={item} locale={locale} />
                               {(item.status === 'parked' || Boolean(item.parkedReason)) && (
                                 <BotParkedBadge reason={item.parkedReason} deadline={item.parkedDeadline} />
                               )}
@@ -643,7 +632,7 @@ export function BotGroupItemsPanel({
                             </div>
                           </div>
 
-                          <div className="dsh-bots-item-row-actions" onClick={(e) => e.stopPropagation()}>
+                          {status !== 'done' && status !== 'canceled' && <div className="dsh-bots-item-row-actions" onClick={(e) => e.stopPropagation()}>
                             <div className="dsh-bots-pmenu-wrap">
                               <button
                                 type="button"
@@ -704,7 +693,7 @@ export function BotGroupItemsPanel({
                               )}
                             </div>
 
-                            {item.status !== 'done' && (
+                            {item.status !== 'review' && (
                               <button
                                 type="button"
                                 className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
@@ -714,7 +703,6 @@ export function BotGroupItemsPanel({
                                 <IconCheck size={12} />
                               </button>
                             )}
-                            {item.status !== 'canceled' && (
                               <button
                                 type="button"
                                 className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
@@ -723,8 +711,7 @@ export function BotGroupItemsPanel({
                               >
                                 <IconX size={12} />
                               </button>
-                            )}
-                          </div>
+                          </div>}
                         </div>
                       );
                     })}
@@ -735,6 +722,8 @@ export function BotGroupItemsPanel({
           })}
         </div>
       )}
+      {nextCursor != null && <button type="button" className="dsh-bots-pbtn" disabled={loading}
+        onClick={() => void loadItems(false, nextCursor)}>{zh ? '加载更多工作项' : 'Load more items'}</button>}
     </div>
   );
 }

@@ -667,9 +667,7 @@ export function applyLinkedSwitchForm(form, prep) {
   form.expanded = true;
   form.probeNote = '';
   form.error = '';
-  form.providersError = '';
-  form.providers = [];
-  form.providersOrigin = '';
+  form.providers = null;
   form.externalAuthUrl = prep.authorizeUrl;
 }
 

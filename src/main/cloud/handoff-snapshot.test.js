@@ -210,6 +210,7 @@ test('transfers incremental delta packfile into an independent clone sharing bas
       (err) => err.code === 'HANDOFF_TARGET_MODIFIED',
     );
 
+    const originalBranch = gitSync(localClone, ['symbolic-ref', '--short', 'HEAD']);
     // Clean localClone, then unpack incremental packfile and restore!
     fs.rmSync(path.join(localClone, 'local-dirty.txt'));
     const restored = await restoreToWorktree({
@@ -221,6 +222,7 @@ test('transfers incremental delta packfile into an independent clone sharing bas
       workspaceAuthority: authority,
     });
     assert.equal(restored.applied, true);
+    assert.equal(gitSync(localClone, ['symbolic-ref', '--short', 'HEAD']), originalBranch);
     assert.equal(fs.readFileSync(path.join(localClone, 'cloud-only.txt'), 'utf8'), 'hello local build\n');
     assert.equal(fs.readFileSync(path.join(localClone, 'app.js'), 'utf8'), 'module.exports = () => "from-cloud";\n');
   });

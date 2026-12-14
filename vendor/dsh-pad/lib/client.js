@@ -2595,6 +2595,35 @@ function clampDock(point, width, viewport, heightHint, margin = EDGE_GAP) {
   const height = Math.min(Math.max(BALL_SIZE, heightHint), Math.max(BALL_SIZE, viewport.height - top - margin));
   return { x, y: Math.round(clamp(point.y, top, Math.max(top, viewport.height - height - margin))) };
 }
+function useComposerBounds(enabled) {
+  const [bounds, setBounds] = (0, import_react4.useState)();
+  (0, import_react4.useLayoutEffect)(() => {
+    if (!enabled) return;
+    const center = document.querySelector('[data-dsh-frame-region="center"]');
+    if (!center) return;
+    const observer = new ResizeObserver(measure);
+    let inputBounds = null;
+    function measure() {
+      const next = center?.querySelector("[data-dsh-composer]") ?? null;
+      if (inputBounds !== next) {
+        if (inputBounds) observer.unobserve(inputBounds);
+        inputBounds = next;
+        if (inputBounds) observer.observe(inputBounds);
+      }
+      const rect = inputBounds?.getBoundingClientRect();
+      setBounds(rect?.width && rect.height ? rect : void 0);
+    }
+    observer.observe(center);
+    const panels = new MutationObserver(measure);
+    panels.observe(center, { childList: true });
+    measure();
+    return () => {
+      observer.disconnect();
+      panels.disconnect();
+    };
+  }, [enabled]);
+  return enabled ? bounds : void 0;
+}
 var DROP_LABEL = {
   left: "drop.left",
   right: "drop.right",
@@ -2789,15 +2818,22 @@ function createDock(client) {
     const savedHeight = dragHeight ?? snap.layout.dockHeight;
     const dockWidth = requestedDockWidth;
     const dockMargin = EDGE_GAP;
-    const baseDock = snap.layout.dock ?? defaultDockPoint(ballPoint, dockWidth, viewport, defaultOpenHeight);
+    const inputBounds = useComposerBounds(snap.layout.expanded && !snap.embeddedMode && snap.layout.dock === null && dockDrag === void 0);
+    const preferred = snap.layout.dock ?? defaultDockPoint(ballPoint, dockWidth, viewport, defaultOpenHeight);
+    const overlap = inputBounds && preferred.x < inputBounds.right + EDGE_GAP && preferred.x + dockWidth > inputBounds.left - EDGE_GAP;
+    const dockTop = dockSafeTop(preferred.x, dockWidth, viewport, dockMargin);
+    const editorTop = overlap ? Math.max(inputBounds.top, inputBounds.bottom - 160) : viewport.height;
+    const below = overlap && viewport.height - inputBounds.bottom > editorTop - dockTop;
+    const dockBottom = overlap && !below ? Math.floor(editorTop) - 2 : viewport.height;
+    const baseDock = below ? { ...preferred, y: Math.ceil(inputBounds.bottom) + dockMargin } : preferred;
     const dockPoint = clampDock(
       dockDrag ?? baseDock,
       dockWidth,
-      viewport,
-      dockDrag === void 0 && snap.layout.dock === null ? defaultOpenHeight : savedHeight ?? MIN_DOCK_HEIGHT,
+      { ...viewport, height: dockBottom },
+      below ? BALL_SIZE : dockDrag === void 0 && snap.layout.dock === null ? defaultOpenHeight : savedHeight ?? MIN_DOCK_HEIGHT,
       dockMargin
     );
-    const availableHeight = Math.max(BALL_SIZE, viewport.height - dockPoint.y - dockMargin);
+    const availableHeight = Math.max(BALL_SIZE, dockBottom - dockPoint.y - dockMargin);
     const renderedHeight = savedHeight === void 0 ? void 0 : Math.min(savedHeight, availableHeight);
     const maxHeight = renderedHeight ?? availableHeight;
     (0, import_react4.useEffect)(() => {

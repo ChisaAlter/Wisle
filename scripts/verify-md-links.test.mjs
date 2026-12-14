@@ -3,13 +3,12 @@ import assert from 'node:assert/strict'
 import { collect } from './verify-md-links.mjs'
 import { makeFixture } from './lib/fixture.mjs'
 
-test('resolving links and anchors pass across docs and cursor rules', (t) => {
+test('resolving links and anchors pass across docs', (t) => {
   const root = makeFixture(t, {
     'README.md': '[Root](/docs/b.md#sec-2)\n',
     'docs/a.md': '# A\n\n[b](b.md#sec-2) and [self](#a) and [rootB](/docs/b.md#sec-2) and [notes](..notes.md)\n\n## sec 1\n',
     'docs/b.md': '# B\n\n## sec 2\n',
     'docs/..notes.md': '# Notes\n',
-    '.cursor/rules/nav.mdc': '---\nalwaysApply: false\n---\n[a](../../docs/a.md#sec-1) [Guide](/docs/b.md#sec-2)\n',
   })
   assert.deepEqual(collect(root), [])
 })
@@ -85,18 +84,14 @@ test('links inside fenced code and comments are not checked', (t) => {
   assert.deepEqual(collect(root), [])
 })
 
-test('github, devin, tools/mobile-web-qa, and cursor rule dead links fail', (t) => {
+test('GitHub and mobile-web-qa dead links fail', (t) => {
   const bad = makeFixture(t, {
     '.github/pull_request_template.md': '[bad](../docs/maintenance/README.md)',
-    '.devin/skills/dshd-checks/SKILL.md': '[dead](../../../docs/handbook/modules/missing.md)',
     'tools/mobile-web-qa/README.md': '[dead](../../docs/features/mobile-remote.md)',
-    '.cursor/rules/broken.mdc': '[missing](../../docs/features/nope.md)',
   })
   const v = collect(bad).join('\n')
   assert.match(v, /\.github\/pull_request_template\.md: dead link/)
-  assert.match(v, /\.devin\/skills\/dshd-checks\/SKILL\.md: dead link/)
   assert.match(v, /tools\/mobile-web-qa\/README\.md: dead link/)
-  assert.match(v, /\.cursor\/rules\/broken\.mdc: dead link/)
 })
 
 test('vendor links into active host paths are validated while vendor-internal and retired host doc links are ignored', (t) => {
@@ -112,7 +107,7 @@ test('vendor links into active host paths are validated while vendor-internal an
       '[host-enc-root-bad](%2fsrc/main/%ZZ.js)',
       '[mixed-bad](%2e%2e/%2e%2e/src/%ZZ.js)',
       '[retired-feature](../../docs/features/remote-workspace.md)',
-      '[retired-maint](../../docs/maintenance/README.md)',
+      '[maintenance](../../docs/maintenance/README.md) [root](/docs/maintenance/README.md)',
       '[vendor-bad](./%ZZ.md)',
       '[vendor-internal-dead](./does-not-exist.md)',
       '[self-anchor](#sec)',
@@ -138,7 +133,8 @@ test('vendor links into active host paths are validated while vendor-internal an
   assert.doesNotMatch(v, /does-not-exist\.md/)
   assert.doesNotMatch(v, /dsh-session-projection/)
   assert.doesNotMatch(v, /remote-workspace\.md/)
-  assert.doesNotMatch(v, /maintenance\/README\.md/)
+  assert.match(v, /dead link \.\.\/\.\.\/docs\/maintenance\/README\.md/)
+  assert.match(v, /dead link \/docs\/maintenance\/README\.md/)
   assert.doesNotMatch(v, /dshd-checks\/SKILL\.md/)
   assert.doesNotMatch(v, /usage-stats-product\.mdc/)
   assert.doesNotMatch(v, /docs\/motion\.md/)

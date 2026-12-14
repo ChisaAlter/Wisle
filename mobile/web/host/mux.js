@@ -9,6 +9,24 @@ function muxPayload(frame) {
   return { rpcId, payload: nested && typeof nested === 'object' ? nested : null };
 }
 
+/** @param {any} payload */
+function approvalDetail(payload) {
+  const summary = payload.targetSummary;
+  const lines = [
+    payload.reason,
+    payload.title && payload.toolName && payload.title !== payload.toolName && `工具：${payload.toolName}`,
+    summary?.command && `命令：${summary.command}`,
+    summary?.path && `目录：${summary.path}`,
+    summary?.logicalRepoKey && `仓库：${summary.logicalRepoKey}`,
+    payload.targetDeviceId && `设备：${payload.targetDeviceId}`,
+  ];
+  if (Number.isFinite(payload.expiresAtMs)) {
+    const time = new Date(payload.expiresAtMs).toLocaleTimeString('zh-CN', { hour12: false });
+    lines.push(`有效至 ${time}`);
+  }
+  return lines.filter(Boolean).join('\n');
+}
+
 function approvalFromMux(frame) {
   const { rpcId, payload } = muxPayload(frame);
   if (!rpcId || payload?.type !== 'approval/requested') return null;
@@ -16,8 +34,8 @@ function approvalFromMux(frame) {
     rpcId,
     sessionId: payload.sessionId || '',
     approvalId: payload.approvalId || '',
-    title: payload.toolName || '需要审批',
-    command: payload.reason || '',
+    title: payload.title || payload.toolName || '需要审批',
+    command: approvalDetail(payload),
     actions: [
       { id: 'rejected', label: '拒绝', variant: 'ghost', outcome: 'rejected' },
       { id: 'allowed-once', label: '允许一次', variant: 'primary', outcome: 'allowed-once' },

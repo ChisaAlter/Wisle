@@ -1,30 +1,33 @@
 /**
  * Session-bound input registry and default-send routing for Conversation.
  * Each retained Session binding owns one shell, its input listeners, and its
- * catalog subscription. Saved drafts enter the model before the first lookup
- * returns; Session-scope disposal releases the shell and its resources.
+ * catalog subscription. Text is available immediately. Stored images load
+ * through that Session before the composer can submit.
  */
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { PlanProjection } from '@deepseek-ai/dsh-plan-mode/types'
 import type { GoalProjection } from '@deepseek-ai/dsh-goal/types'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
-  ISessions, SessionBinding, SessionFace, SessionReference, SessionSnapshot,
+  ISessions, SessionBinding, SessionFace, SessionReference,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { ModelSelectionProjection } from '@deepseek-ai/dsh-agent/types'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {
-  DraftAttachmentId, DraftAttachmentSerializationResult, DraftInitializationOptions, DraftInitializationResult, InputState,
+  DraftAttachmentId, DraftAttachmentSerializationResult, DraftInitializationOptions, DraftInitializationResult,
   InputTriggerController, SessionInputResolver, SessionInput, SubmitOutcome,
 } from '../contract/input.ts'
 import type { ComposerKeyboard } from '../contract/draft-editor.ts'
+import type { ComposerAttachment, DraftFileUploads } from '../contract/slots.ts'
 import type { ComposerBlocks } from '../contract/composer-blocks.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
 import type { PopupDismissFace } from './facade.ts'
 import { SessionInputShell } from './facade.ts'
+import { DesktopDraftImages, readDraftImages } from './desktop-draft-images.ts'
 import { reportMessageSubmission } from './submission-analytics.ts'
 import { readConversationDraft } from '../stores.ts'
 
@@ -42,6 +45,9 @@ interface InputTriggerServiceFace {
 /** Attachment-send face resolved lazily to keep hub/service construction acyclic. */
 interface ConversationAttachmentFace {
   readonly blocks: ComposerBlocks
+  readonly fileUploads: ObservableSnapshot<DraftFileUploads>
+  resolveDraftAttachments(ids: readonly DraftAttachmentId[]): readonly ComposerAttachment[]
+  createDrafts(sessionId: SessionId, files: readonly File[], uploadImages: boolean): readonly ComposerAttachment[]
   sendSession(
     session: SessionFace,
     text: string,
@@ -59,11 +65,6 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
     /** A Session whose composer draft holds attachments, kept without its event connection. */
     draft: unknown
   }
-}
-
-/** Whether a draft must keep its Session: it holds browser-owned attachments that nothing can restore. */
-function draftNeedsHold(input: InputState, session: SessionSnapshot): boolean {
-  return input.attachmentIds.length > 0 && !session.removed
 }
 
 /** Per-Session marker that a page unload discarded the draft's browser-owned attachments. */
@@ -91,9 +92,25 @@ function takeUnloadMark(sessionId: SessionId): boolean {
   }
 }
 
+/** The history entry belongs to this window, unlike localStorage. Use its structured
+ * clone to carry File handles through a reload, not paths, encoded bytes or receipts. */
+const RELOAD_DRAFTS = 'wisleReloadDrafts'
+
+function takeReloadDrafts(): Map<SessionId, readonly File[]> {
+  const state = window.history.state as { wisleReloadDrafts?: Map<SessionId, readonly File[]> } | null
+  const drafts = state?.wisleReloadDrafts
+  if (!(drafts instanceof Map)) return new Map()
+  const next = { ...state }
+  delete next.wisleReloadDrafts
+  window.history.replaceState(Object.keys(next).length ? next : null, '')
+  return drafts
+}
+
 /** Session-addressed input facade registry (SessionInputResolver face + composer-layer extras). */
 export class InputHub implements SessionInputResolver {
   private readonly shells = new WeakMap<SessionBinding, SessionInputShell>()
+  private readonly desktop = 'dshDesktop' in window && 'shell' in window
+  private readonly reloadDrafts: Map<SessionId, readonly File[]>
 
   /**
    * @param ctx - client root context (services resolved lazily per call — boot order stays free).
@@ -103,17 +120,24 @@ export class InputHub implements SessionInputResolver {
     private readonly rootCtx: Context,
     private readonly t: TranslateNS<'conversation'>,
   ) {
-    // An unloading page discards the attachments of every draft that holds its Session.
+    const desktop = this.desktop
+    this.reloadDrafts = desktop ? takeReloadDrafts() : new Map<SessionId, readonly File[]>()
     rootCtx.effect(() => {
+      // Chromium snapshots the history entry before pagehide. Only clone at
+      // unload, never on input, stream ticks or tab switches.
+      const onUnload = (): void => { this.saveReloadDrafts() }
+      if (desktop) window.addEventListener('beforeunload', onUnload)
       const onHide = (): void => { writeUnloadMarks(this.draftHeldSessions()) }
       // A back-forward cache restore keeps the drafts, so the marks just written are stale.
       const onShow = (event: PageTransitionEvent): void => {
         if (!event.persisted) return
+        if (desktop) takeReloadDrafts()
         for (const sessionId of this.draftHeldSessions()) takeUnloadMark(sessionId)
       }
       window.addEventListener('pagehide', onHide)
       window.addEventListener('pageshow', onShow)
       return () => {
+        if (desktop) window.removeEventListener('beforeunload', onUnload)
         window.removeEventListener('pagehide', onHide)
         window.removeEventListener('pageshow', onShow)
       }
@@ -144,10 +168,8 @@ export class InputHub implements SessionInputResolver {
 
   /**
    * Resolve the resident shell for an already-retained, addressable Session binding.
-   * Draft import completes before return. The Session scope owns input listeners,
-   * the inject-managed catalog subscription, and shell teardown.
    * @param binding - session assembly handle.
-   * @returns the shell.
+   * @returns the shell. Desktop image reads hold submission until upload validation takes over.
    */
   shellFor(binding: SessionBinding): SessionInputShell {
     const existing = this.shells.get(binding)
@@ -225,7 +247,6 @@ export class InputHub implements SessionInputResolver {
         for (const attachmentId of drafts) conversation?.releaseDraftAttachment(attachmentId)
       }
     }, 'conversation.input: session shell')
-    actx.effect(() => this.holdDraft(binding, shell), 'conversation.input: draft hold')
     actx.inject(['inputTriggers'], (scope) => {
       scope.effect(() => {
         shell.refreshLexiconSubscription()
@@ -233,8 +254,42 @@ export class InputHub implements SessionInputResolver {
       }, 'conversation.input: reference catalogs')
     })
     shell.setDraft(readConversationDraft(binding.sessionId))
-    // A reload discarded the browser-owned attachments; say so instead of dropping them silently.
-    if (takeUnloadMark(binding.sessionId)) shell.notify('error', this.t('attachments.unavailable'))
+    const files = this.reloadDrafts.get(binding.sessionId)
+    this.reloadDrafts.delete(binding.sessionId)
+    const marked = takeUnloadMark(binding.sessionId)
+    const images = this.desktop && this.sessions().subagentAddress(binding.sessionId) === undefined
+      ? new DesktopDraftImages(binding.sessionId) : undefined
+    const saved = images?.read()
+    const attach = (restored: readonly File[]): void => {
+      const drafts = this.conversation().createDrafts(binding.sessionId, restored, true)
+      const ids = drafts.map(draft => draft.id)
+      images?.attach(ids)
+      shell.finishImageRestore(ids)
+    }
+    if (session.getSnapshot().removed) {
+      images?.clear()
+    } else if (images && marked && files && images.matches(files)) {
+      attach(files)
+    } else if (images && saved?.length) {
+      const restore = async (refs: readonly ImageAttachmentRef[]): Promise<void> => {
+        shell.beginImageRestore()
+        const result = await readDraftImages(session, refs)
+        if (this.shells.get(binding) !== shell || session.getSnapshot().removed) return
+        if ('files' in result) return attach(result.files)
+        const name = refs[result.index]?.name || this.t('image.label')
+        shell.pauseImageRestore({ name, unavailable: result.unavailable }, action => {
+          if (action === 'retry') return void restore(refs)
+          const remaining = images.discard(result.index)
+          if (!remaining.length) return shell.finishImageRestore([])
+          images.sync(shell.draftAttachmentIds(), this.conversation().fileUploads.getSnapshot())
+          void restore(remaining)
+        })
+      }
+      void restore(saved)
+    } else if (marked || saved) {
+      shell.notify('error', this.t('attachments.unavailable'))
+    }
+    actx.effect(() => this.holdDraft(binding, shell, images), 'conversation.input: draft hold')
     return shell
   }
 
@@ -243,16 +298,33 @@ export class InputHub implements SessionInputResolver {
    * keeps the scope, and with it the shell and its attachments.
    * @returns disposer releasing the hold.
    */
-  private holdDraft(binding: SessionBinding, shell: SessionInputShell): () => void {
+  private holdDraft(binding: SessionBinding, shell: SessionInputShell, images?: DesktopDraftImages): () => void {
     const sessions = this.sessions()
     let reference: SessionReference | undefined
+    let stopUploads: (() => void) | undefined
+    let previous: readonly DraftAttachmentId[] | undefined
     const release = (): void => {
+      stopUploads?.()
+      stopUploads = undefined
       const held = reference
       reference = undefined
       held?.release()
     }
+    const syncImages = (): void => {
+      if (binding.session.getSnapshot().removed) return
+      images?.sync(shell.draftAttachmentIds(), this.conversation().fileUploads.getSnapshot())
+    }
     const sync = (): void => {
-      const needed = draftNeedsHold(shell.snapshot, binding.session.getSnapshot())
+      const removed = binding.session.getSnapshot().removed
+      const ids = shell.draftAttachmentIds()
+      const needed = !removed && (shell.snapshot.restoringImages === true || ids.length > 0 || shell.snapshot.attachmentIds.length > 0)
+      // Text edits and streaming Session updates do not rewrite or re-serialize the selection.
+      if (removed) images?.clear()
+      else if (images && previous !== ids) {
+        previous = ids
+        if (ids.length) syncImages()
+        else images.sync([], {})
+      }
       if (needed === (reference !== undefined)) return
       if (!needed) {
         release()
@@ -260,12 +332,38 @@ export class InputHub implements SessionInputResolver {
       }
       const target = sessions.subagentAddress(binding.sessionId) ?? binding.sessionId
       reference = sessions.retain(target, { source: 'draft', connection: false })
+      if (images) stopUploads = this.conversation().fileUploads.subscribe(syncImages)
     }
     const stops = [shell.state.subscribe(sync), binding.session.subscribe(sync)]
     sync()
     return () => {
       for (const stop of stops) stop()
       release()
+    }
+  }
+
+  /** Carry only complete ordinary drafts. Never replay a send or retry a refused upload. */
+  private saveReloadDrafts(): void {
+    const drafts = new Map(this.reloadDrafts)
+    const sessions = this.sessions()
+    for (const id of this.draftHeldSessions()) {
+      const binding = sessions.binding(id)
+      if (!binding || sessions.subagentAddress(id) !== undefined) continue
+      const shell = this.shells.get(binding)
+      if (shell?.snapshot.restoringImages) continue
+      const ids = shell?.draftAttachmentIds()
+      if (!ids?.length) continue
+      const conversation = this.conversation()
+      const uploads = conversation.fileUploads.getSnapshot()
+      if (!ids.every(key => uploads[key]?.status === 'ready')) continue
+      const attachments = conversation.resolveDraftAttachments(ids)
+      if (attachments.length === ids.length) drafts.set(id, attachments.map(item => item.file))
+    }
+    if (!drafts.size) return
+    try {
+      window.history.replaceState({ ...window.history.state, [RELOAD_DRAFTS]: drafts }, '')
+    } catch {
+      // The pagehide mark still explains missing attachments on reload.
     }
   }
 

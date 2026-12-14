@@ -102,7 +102,6 @@ tests/       pricing.test.ts / billing.test.ts / cost.test.ts / projection-cost.
 
 ### P8 文档与契约同步(每阶段随改随更)
 - README.md + README.zh-CN.md(峰谷口径、北京时间声明、估算≠账单、价表 asOf 与来源、非 DeepSeek 未定价、价格持久化位置)
-- VENDOR.md(本地修改清单追加)、AGENTS.md §6 踩坑(新坑即时回填)
 - 父仓库通过[内置模块索引](../../README.md)指向本插件的集成说明。
 - **门禁**:`npm run check-pack` + `npm pack --dry-run` 无资产混入。
 

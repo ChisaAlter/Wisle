@@ -317,7 +317,7 @@ async function buildWorkingTreeSeed({ root, commonDir, headCommit, taskId, maxDi
     await runGit(path.dirname(commonDir), ['--git-dir', commonDir, 'update-ref', seedRef, seedCommit], { signal });
     return { seedCommit, seedRef, includedDirtyFiles: dirtyFiles, includedDirtyBytes: dirtyBytes };
   } finally {
-    fs.rmSync(tempIndexDir, { recursive: true, force: true });
+    await fs.promises.rm(tempIndexDir, { recursive: true, force: true });
   }
 }
 
@@ -473,7 +473,7 @@ export async function removeTaskCheckout(repositoryRoot, directory, options = {}
       const recheck = fs.lstatSync(realDir);
       if (recheck.isSymbolicLink() || !recheck.isDirectory()) return false;
       if (!isStrictlyInside(realWorktreesRoot, fs.realpathSync.native(realDir))) return false;
-      fs.rmSync(realDir, { recursive: true, force: true });
+      await fs.promises.rm(realDir, { recursive: true, force: true });
       await runGitRaw(realRepo, ['worktree', 'prune']).catch(() => {
         /* Best-effort metadata prune after forced worktree directory removal. */
       });

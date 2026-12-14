@@ -79,7 +79,7 @@ var require_device_status = __commonJS({
       }
       return "offline";
     }
-    function decodeDevicePresence3(dev) {
+    function decodeDevicePresence4(dev) {
       if (!dev || typeof dev !== "object") {
         return Object.freeze({
           status: "offline",
@@ -107,10 +107,10 @@ var require_device_status = __commonJS({
       });
     }
     function isDeviceOnline2(dev) {
-      return decodeDevicePresence3(dev).online;
+      return decodeDevicePresence4(dev).online;
     }
     function enrichDeviceWithPresence2(dev) {
-      const presence = decodeDevicePresence3(dev);
+      const presence = decodeDevicePresence4(dev);
       return {
         ...dev,
         status: presence.status,
@@ -122,7 +122,7 @@ var require_device_status = __commonJS({
     }
     module2.exports = {
       DEVICE_PRESENCE_STATUSES,
-      decodeDevicePresence: decodeDevicePresence3,
+      decodeDevicePresence: decodeDevicePresence4,
       isDeviceOnline: isDeviceOnline2,
       enrichDeviceWithPresence: enrichDeviceWithPresence2
     };
@@ -1571,8 +1571,7 @@ var require_workspace_aggregator = __commonJS({
     var { rewriteValueToVirtual } = require_wire_rewriter();
     var {
       AsyncQueue,
-      combineSignals,
-      computeBackoffMs
+      combineSignals
     } = require_stream_utils();
     function mergeUniqueStrings(arrays) {
       const out = [];
@@ -1678,7 +1677,7 @@ var require_workspace_aggregator = __commonJS({
       };
     }
     function createWorkspaceFollowOpener(deps) {
-      const { local, cloudBackends, router, eventsMux, waitBackoffOrRecovery, streamWakeListeners } = deps;
+      const { local, router, followCloudSpaces } = deps;
       return function openWorkspaceFollow(payload, signal) {
         if (typeof local.rpc.open !== "function") {
           throw new Error("aggregators: local backend has no open() for workspace/follow");
@@ -1689,7 +1688,6 @@ var require_workspace_aggregator = __commonJS({
         const streamSignal = cleanup.signal;
         const localState = { items: [], archivedSessionIds: [], pinnedSessionIds: [], scratchCwd: "" };
         const cloudStates = /* @__PURE__ */ new Map();
-        const startedSpaces = /* @__PURE__ */ new Set();
         let baselineEmitted = false;
         const emitMergedOrder = () => {
           const baseline = buildMergedWorkspaceBaseline(localState, cloudStates);
@@ -1761,60 +1759,22 @@ var require_workspace_aggregator = __commonJS({
           }
           queue.push(rewritten);
         };
-        const runCloudWorkspaceFollow = async (spaceId) => {
-          let attempt = 0;
-          while (!streamSignal.aborted) {
-            const backend = cloudBackends.get(spaceId);
-            if (!backend || typeof backend.rpc.open !== "function") break;
-            if (!backend.isAvailable()) {
-              await waitBackoffOrRecovery(computeBackoffMs(1, deps), streamSignal);
-              continue;
-            }
-            const genCleanup = combineSignals([streamSignal]);
-            const stopOnRecover = eventsMux.onRecovered((info) => {
-              if (info.spaceId === spaceId && info.isReconnect) {
-                genCleanup.abort(new Error("cloud workspace/follow reconnect refresh"));
-              }
-            });
-            try {
-              for await (const rawFrame of backend.rpc.open("/api", "workspace/follow", payload, genCleanup.signal)) {
-                if (streamSignal.aborted || genCleanup.signal.aborted) break;
-                if (!isPlainRecord(rawFrame)) continue;
-                attempt = 0;
-                const rewritten = (
-                  /** @type {Record<string, unknown>} */
-                  rewriteValueToVirtual("workspace/follow", rawFrame, spaceId, router, "connected")
-                );
-                handleCloudFrame(spaceId, rewritten);
-              }
-            } catch {
-            } finally {
-              stopOnRecover();
-              genCleanup.dispose();
-            }
-            if (streamSignal.aborted || !cloudBackends.has(spaceId)) break;
-            const cs = cloudStates.get(spaceId);
-            if (cs && baselineEmitted) {
-              const nextState = backend.isAvailable() ? "reconnecting" : "disconnected";
-              cloudStates.set(spaceId, markWorkspaceStateCloudStatus(cs, spaceId, nextState));
-              queue.push({ type: "replace", value: buildMergedWorkspaceBaseline(localState, cloudStates) });
-            }
-            attempt += 1;
-            await waitBackoffOrRecovery(computeBackoffMs(attempt, deps), streamSignal);
+        followCloudSpaces("workspace/follow", payload, streamSignal, (spaceId, frame) => {
+          const rewritten = (
+            /** @type {Record<string, unknown>} */
+            rewriteValueToVirtual("workspace/follow", frame, spaceId, router, "connected")
+          );
+          handleCloudFrame(spaceId, rewritten);
+        }, (spaceId) => {
+          if (cloudStates.delete(spaceId) && baselineEmitted) {
+            queue.push({ type: "replace", value: buildMergedWorkspaceBaseline(localState, cloudStates) });
           }
-        };
-        const ensureWorkspaceClouds = () => {
-          if (streamSignal.aborted) return;
-          for (const spaceId of cloudBackends.keys()) {
-            if (startedSpaces.has(spaceId)) continue;
-            startedSpaces.add(spaceId);
-            void runCloudWorkspaceFollow(spaceId).finally(() => {
-              startedSpaces.delete(spaceId);
-            });
-          }
-        };
-        streamWakeListeners.add(ensureWorkspaceClouds);
-        ensureWorkspaceClouds();
+        }, (spaceId, available) => {
+          const current = cloudStates.get(spaceId);
+          if (!current || !baselineEmitted) return;
+          cloudStates.set(spaceId, markWorkspaceStateCloudStatus(current, spaceId, available ? "reconnecting" : "disconnected"));
+          queue.push({ type: "replace", value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+        });
         void (async () => {
           try {
             for await (const rawFrame of localOpen("/api", "workspace/follow", payload, streamSignal)) {
@@ -1825,13 +1785,11 @@ var require_workspace_aggregator = __commonJS({
             if (streamSignal.aborted) queue.end();
             else queue.fail(error);
           } finally {
-            streamWakeListeners.delete(ensureWorkspaceClouds);
             cleanup.abort();
             cleanup.dispose();
           }
         })();
         return queue.iterate(streamSignal, () => {
-          streamWakeListeners.delete(ensureWorkspaceClouds);
           cleanup.abort();
           cleanup.dispose();
         });
@@ -1848,6 +1806,7 @@ var require_aggregators = __commonJS({
   "src/shared/cloud-multiplexer/aggregators.js"(exports, module2) {
     "use strict";
     var {
+      decodeCloudId: decodeCloudId6,
       extractTargetFromCall,
       isPlainRecord
     } = require_id_routing();
@@ -1905,6 +1864,7 @@ var require_aggregators = __commonJS({
             `cloud session/list reconnect sync (${spaceId})`
           );
           if (!res.ok || !isPlainRecord(res.value) || !Array.isArray(res.value.items)) return;
+          if (cloudBackends.get(spaceId) !== backend) return;
           const rewritten = res.value.items.filter(isPlainRecord).map((item) => rewriteCloudSessionSummary(item, spaceId, router, "connected"));
           const prevMap = cloudSessionCache.get(spaceId) ?? /* @__PURE__ */ new Map();
           const nextIds = new Set(rewritten.map((s) => (
@@ -1954,20 +1914,77 @@ var require_aggregators = __commonJS({
           void syncCloudSessionsOnReconnect(info.spaceId);
         }
       });
-      eventsMux.onStateChange(() => {
+      function syncSubscriptions() {
         for (const wake of [...streamWakeListeners]) wake();
+      }
+      eventsMux.onStateChange(({ spaceId, state }) => {
+        if (state === "unconfigured") {
+          cloudSessionCache.delete(spaceId);
+          for (const [sid, projection] of cloudProjectionsCache) {
+            if (projection.spaceId === spaceId) cloudProjectionsCache.delete(sid);
+          }
+        }
+        syncSubscriptions();
       });
+      function followCloudSpaces(endpoint, payload, signal, accept, remove, onRetry) {
+        const running = /* @__PURE__ */ new Map();
+        const follow = async (backend, until) => {
+          const { spaceId, rpc } = backend;
+          let attempt = 0;
+          while (!until.aborted && rpc.open) {
+            if (!backend.isAvailable()) {
+              await waitBackoffOrRecovery(computeBackoffMs(1, deps), until);
+              continue;
+            }
+            const generation = combineSignals([until]);
+            const off = eventsMux.onRecovered((info) => {
+              if (info.spaceId === spaceId && info.isReconnect) generation.abort();
+            });
+            try {
+              for await (const frame of rpc.open("/api", endpoint, payload, generation.signal)) {
+                if (generation.signal.aborted) break;
+                if (!isPlainRecord(frame)) continue;
+                attempt = 0;
+                accept(spaceId, frame);
+              }
+            } catch {
+            } finally {
+              off();
+              generation.dispose();
+            }
+            if (until.aborted) return;
+            onRetry?.(spaceId, backend.isAvailable());
+            await waitBackoffOrRecovery(computeBackoffMs(++attempt, deps), until);
+          }
+        };
+        const reconcile = () => {
+          if (signal.aborted) return;
+          for (const [id, current] of running) {
+            if (cloudBackends.get(id)?.raw === current.backend.raw) continue;
+            running.delete(id);
+            current.controller.abort();
+            if (!cloudBackends.has(id)) remove(id);
+          }
+          for (const [id, backend] of cloudBackends) {
+            if (running.has(id) || !backend.rpc.open) continue;
+            const controller = new AbortController();
+            running.set(id, { backend, controller });
+            void follow(backend, controller.signal);
+          }
+        };
+        if (signal.aborted) return;
+        signal.addEventListener("abort", () => {
+          streamWakeListeners.delete(reconcile);
+          for (const { controller } of running.values()) controller.abort();
+          running.clear();
+        }, { once: true });
+        streamWakeListeners.add(reconcile);
+        reconcile();
+      }
       const openWorkspaceFollow = createWorkspaceFollowOpener({
         local,
-        cloudBackends,
         router,
-        eventsMux,
-        waitBackoffOrRecovery,
-        streamWakeListeners,
-        backoffBaseMs: deps.backoffBaseMs,
-        backoffFactor: deps.backoffFactor,
-        backoffMaxMs: deps.backoffMaxMs,
-        jitter: deps.jitter
+        followCloudSpaces
       });
       function openSessionControl(payload, signal) {
         if (typeof local.rpc.open !== "function") {
@@ -1978,7 +1995,6 @@ var require_aggregators = __commonJS({
         const cleanup = combineSignals([signal]);
         const streamSignal = cleanup.signal;
         const bufferedCloudProjections = {};
-        const startedSpaces = /* @__PURE__ */ new Set();
         let baselineEmitted = false;
         const applyCloudControlBaseline = (spaceId, projectionsMap) => {
           for (const [rawSid, rawBlock] of Object.entries(projectionsMap)) {
@@ -2042,50 +2058,11 @@ var require_aggregators = __commonJS({
             applyCloudControlProjection(spaceId, frame);
           }
         };
-        const runCloudSessionControl = async (spaceId) => {
-          let attempt = 0;
-          while (!streamSignal.aborted) {
-            const backend = cloudBackends.get(spaceId);
-            if (!backend || typeof backend.rpc.open !== "function") break;
-            if (!backend.isAvailable()) {
-              await waitBackoffOrRecovery(computeBackoffMs(1, deps), streamSignal);
-              continue;
-            }
-            const genCleanup = combineSignals([streamSignal]);
-            const stopOnRecover = eventsMux.onRecovered((info) => {
-              if (info.spaceId === spaceId && info.isReconnect) {
-                genCleanup.abort(new Error("cloud session/control reconnect refresh"));
-              }
-            });
-            try {
-              for await (const rawFrame of backend.rpc.open("/api", "session/control", payload, genCleanup.signal)) {
-                if (streamSignal.aborted || genCleanup.signal.aborted) break;
-                if (!isPlainRecord(rawFrame)) continue;
-                attempt = 0;
-                handleCloudControlFrame(spaceId, rawFrame);
-              }
-            } catch {
-            } finally {
-              stopOnRecover();
-              genCleanup.dispose();
-            }
-            if (streamSignal.aborted || !cloudBackends.has(spaceId)) break;
-            attempt += 1;
-            await waitBackoffOrRecovery(computeBackoffMs(attempt, deps), streamSignal);
+        followCloudSpaces("session/control", payload, streamSignal, handleCloudControlFrame, (spaceId) => {
+          for (const sid of Object.keys(bufferedCloudProjections)) {
+            if (decodeCloudId6(sid)?.spaceId === spaceId) delete bufferedCloudProjections[sid];
           }
-        };
-        const ensureControlClouds = () => {
-          if (streamSignal.aborted) return;
-          for (const spaceId of cloudBackends.keys()) {
-            if (startedSpaces.has(spaceId)) continue;
-            startedSpaces.add(spaceId);
-            void runCloudSessionControl(spaceId).finally(() => {
-              startedSpaces.delete(spaceId);
-            });
-          }
-        };
-        streamWakeListeners.add(ensureControlClouds);
-        ensureControlClouds();
+        });
         void (async () => {
           try {
             for await (const rawFrame of localOpen("/api", "session/control", payload, streamSignal)) {
@@ -2115,13 +2092,11 @@ var require_aggregators = __commonJS({
             if (streamSignal.aborted) queue.end();
             else queue.fail(error);
           } finally {
-            streamWakeListeners.delete(ensureControlClouds);
             cleanup.abort();
             cleanup.dispose();
           }
         })();
         return queue.iterate(streamSignal, () => {
-          streamWakeListeners.delete(ensureControlClouds);
           cleanup.abort();
           cleanup.dispose();
         });
@@ -2141,6 +2116,7 @@ var require_aggregators = __commonJS({
             if (!res.ok || !isPlainRecord(res.value) || !Array.isArray(res.value.items)) {
               return cachedSummariesWithState(spaceId, "reconnecting");
             }
+            if (cloudBackends.get(spaceId) !== backend) return [];
             const rewritten = res.value.items.filter(isPlainRecord).map((item) => rewriteCloudSessionSummary(item, spaceId, router, "connected"));
             updateCloudSessionCache(spaceId, rewritten);
             return rewritten;
@@ -2178,7 +2154,7 @@ var require_aggregators = __commonJS({
               cloudListTimeoutMs,
               `cloud session/search (${spaceId})`
             );
-            if (!res.ok || !isPlainRecord(res.value)) return { items: [], hasMore: false };
+            if (cloudBackends.get(spaceId) !== backend || !res.ok || !isPlainRecord(res.value)) return { items: [], hasMore: false };
             const rewritten = (
               /** @type {Record<string, unknown>} */
               rewriteValueToVirtual("session/search", res.value, spaceId, router, "connected")
@@ -2238,6 +2214,7 @@ var require_aggregators = __commonJS({
           if (!res.ok) {
             return cachedFallback() ?? res;
           }
+          if (cloudBackends.get(spaceId) !== backend) return rpcError("gateway/carrier-lost", "Cloud space changed");
           if (res.value === null) return res;
           const rewritten = rewriteValueToVirtual("session/projections", res.value, spaceId, router, "connected");
           if (isPlainRecord(rewritten) && isPlainRecord(rewritten.values)) {
@@ -2279,32 +2256,11 @@ var require_aggregators = __commonJS({
             if (baselineEmitted) queue.push({ type: "changed", state });
           }
         };
-        for (const [spaceId, backend] of cloudBackends.entries()) {
-          if (typeof backend.rpc.open !== "function") continue;
-          const cloudOpen = backend.rpc.open;
-          void (async () => {
-            let attempt = 0;
-            while (!streamSignal.aborted) {
-              if (!backend.isAvailable()) {
-                await waitBackoffOrRecovery(computeBackoffMs(1, deps), streamSignal);
-                continue;
-              }
-              try {
-                for await (const frame of cloudOpen("/api", "sessionStatus/follow", payload, streamSignal)) {
-                  if (streamSignal.aborted) break;
-                  if (isPlainRecord(frame)) {
-                    attempt = 0;
-                    handleCloudStatus(spaceId, frame);
-                  }
-                }
-              } catch {
-              }
-              if (streamSignal.aborted) break;
-              attempt += 1;
-              await waitBackoffOrRecovery(computeBackoffMs(attempt, deps), streamSignal);
-            }
-          })();
-        }
+        followCloudSpaces("sessionStatus/follow", payload, streamSignal, handleCloudStatus, (spaceId) => {
+          for (let i = preBaselineCloudItems.length - 1; i >= 0; i -= 1) {
+            if (preBaselineCloudItems[i].spaceId === spaceId) preBaselineCloudItems.splice(i, 1);
+          }
+        });
         void (async () => {
           try {
             for await (const frame of localOpen("/api", "sessionStatus/follow", payload, streamSignal)) {
@@ -2331,6 +2287,7 @@ var require_aggregators = __commonJS({
         });
       }
       return {
+        syncSubscriptions,
         callSessionList,
         callSessionProjections,
         callSessionSearch,
@@ -2408,19 +2365,6 @@ var require_transport_mux = __commonJS({
         return transform(payload);
       }
       return payload;
-    }
-    function annotateCloudCreateResult(rewritten, choice) {
-      if (!isPlainRecord(rewritten)) return rewritten;
-      const targetMode = typeof rewritten.targetMode === "string" && rewritten.targetMode ? rewritten.targetMode : choice.mode;
-      const execTarget = isPlainRecord(rewritten.executionTarget) ? rewritten.executionTarget : null;
-      const choiceExecTarget = isPlainRecord(choice.executionTarget) ? choice.executionTarget : null;
-      const candidates = [rewritten.targetDeviceId, execTarget?.deviceId, choiceExecTarget?.deviceId, choice.targetDeviceId];
-      const targetDeviceId = candidates.find((v) => typeof v === "string" && v) || "";
-      return {
-        ...rewritten,
-        ...targetMode ? { targetMode } : {},
-        ...targetDeviceId ? { targetDeviceId } : {}
-      };
     }
     function normalizeTargetChoice(rawChoice, inferred, defaultSpaceId) {
       if (rawChoice === "local") return { backend: "local", mode: "local" };
@@ -2501,6 +2445,7 @@ var require_transport_mux = __commonJS({
         return res;
       }
       async function dispatchCloudCreate(normalized, payload, choice, signal) {
+        if (choice.unavailableReason) return rpcError("gateway/carrier-lost", choice.unavailableReason);
         const spaceId = choice.spaceId;
         if (!spaceId) {
           return rpcError("gateway/carrier-lost", `No cloud space configured for ${normalized}`);
@@ -2514,7 +2459,7 @@ var require_transport_mux = __commonJS({
           const res = await cloudBackend.rpc.call("/api", normalized, rawPayload, signal);
           if (!res.ok) return res;
           const rewritten = rewriteValueToVirtual(normalized, res.value, spaceId, router, "connected");
-          return { ok: true, value: annotateCloudCreateResult(rewritten, choice) };
+          return { ok: true, value: rewritten };
         } catch (error) {
           return errorToRpcFailure(error, "gateway/carrier-lost");
         }
@@ -2648,14 +2593,20 @@ var require_transport_mux = __commonJS({
         $mux: {
           aggregators,
           cloudBackends,
-          dispose: () => eventsMux.dispose(),
+          dispose: () => {
+            eventsMux.setCloud(null);
+            eventsMux.dispose();
+          },
           eventsMux,
           getCloudClientId: (spaceId) => eventsMux.getCloudClientId(spaceId),
           getCloudState: (spaceId) => eventsMux.getCloudState(spaceId),
           notifyCloudAvailable: (spaceId) => eventsMux.notifyCloudAvailable(spaceId),
           reconnectCloud: (spaceId) => eventsMux.reconnectCloud(spaceId),
           router,
-          setCloud: (cloud, clouds) => eventsMux.setCloud(cloud, clouds)
+          setCloud: (cloud, clouds) => {
+            eventsMux.setCloud(cloud, clouds);
+            aggregators.syncSubscriptions();
+          }
         }
       };
     }
@@ -2905,6 +2856,140 @@ __export(index_exports, {
 module.exports = __toCommonJS(index_exports);
 var React15 = __toESM(require("react"), 1);
 
+// vendor/dsh-cloud/client-src/transfer-locales.js
+var transferZh = {
+  "handoff.toLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE\u4ED3\u5E93\u5FEB\u7167",
+  "handoff.toLocalShort": "\u53D6\u56DE\u5FEB\u7167\u2026",
+  "handoff.toCloud": "\u4FDD\u5B58\u4ED3\u5E93\u5FEB\u7167\u2026",
+  "handoff.menuAriaSandbox": "\u4E91\u7AEF\u6C99\u7BB1\u64CD\u4F5C",
+  "handoff.menuAriaLocal": "\u4E91\u7AEF\u672C\u673A\u8FD0\u884C\u64CD\u4F5C",
+  "handoff.modalLocalTitle": "\u53D6\u56DE\u4ED3\u5E93\u5FEB\u7167",
+  "handoff.modalCloudTitle": "\u4FDD\u5B58\u4ED3\u5E93\u5FEB\u7167",
+  "handoff.targetRepo": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939",
+  "handoff.targetRepoPlaceholder": "\u4F8B\u5982 D:\\repos\\my-app \u6216 /workspace/my-app",
+  "handoff.snapshotId": "\u5FEB\u7167\u7F16\u53F7",
+  "handoff.snapshotPlaceholder": "\u7C98\u8D34\u4E0A\u4F20\u65F6\u6536\u5230\u7684\u5FEB\u7167\u7F16\u53F7",
+  "handoff.buildCommand": "\u672C\u5730\u6784\u5EFA\u547D\u4EE4\uFF08\u53EF\u9009\uFF09",
+  "handoff.buildCommandPlaceholder": "\u4F8B\u5982 npm test\uFF08\u53EF\u7559\u7A7A\uFF09",
+  "handoff.confirm": "\u5F00\u59CB\u4F20\u8F93",
+  "handoff.cancel": "\u53D6\u6D88",
+  "handoff.success": "\u4ED3\u5E93\u5FEB\u7167\u5DF2\u4FDD\u5B58\u3002\u8BF7\u4FDD\u7559\u7F16\u53F7\uFF0C\u5728\u76EE\u6807\u8BBE\u5907\u9009\u62E9\u300C\u4ECE\u4E91\u7AEF\u53D6\u56DE\u300D\u5E76\u7C98\u8D34\u7F16\u53F7\u3002\u539F\u4F1A\u8BDD\u4ECD\u5728\u672C\u673A\u3002",
+  "handoff.failed": "\u672A\u786E\u8BA4\u5FEB\u7167\u4F20\u8F93\uFF0C\u8BF7\u68C0\u67E5\u5DE5\u4F5C\u7A7A\u95F4\u548C\u4ED3\u5E93\u3002",
+  "bundle.export": "\u590D\u5236\u4F1A\u8BDD\u5230\u4E91\u7AEF",
+  "bundle.import": "\u590D\u5236\u4F1A\u8BDD\u5230\u672C\u5730",
+  "bundle.panelToggle": "\u4F20\u8F93\u4F1A\u8BDD",
+  "bundle.panelAction": "\u4F20\u8F93\u4F1A\u8BDD\u2026",
+  "bundle.modalTitle": "\u4F20\u8F93\u4F1A\u8BDD",
+  "bundle.modalExportDesc": "\u5C06\u5F53\u524D\u5BF9\u8BDD\u7684\u72EC\u7ACB\u526F\u672C\u4FDD\u5B58\u5230\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\u3002",
+  "bundle.modalImportDesc": "\u5C06\u4E91\u7AEF\u5BF9\u8BDD\u4FDD\u5B58\u4E3A\u672C\u673A\u72EC\u7ACB\u4F1A\u8BDD\u3002",
+  "bundle.cloudSessionId": "\u4E91\u7AEF\u4F1A\u8BDD ID\uFF08\u53EF\u9009\uFF09",
+  "bundle.cloudSessionPlaceholder": "\u7559\u7A7A\u9ED8\u8BA4\u4F7F\u7528\u5F53\u524D\u4E91\u7AEF\u4F1A\u8BDD",
+  "bundle.bundleId": "\u4F1A\u8BDD\u526F\u672C ID\uFF08\u53EF\u9009\uFF09",
+  "bundle.bundleIdPlaceholder": "\u586B\u5199\u540E\u4F18\u5148\u8BFB\u53D6\u8BE5\u526F\u672C",
+  "bundle.targetWorkspace": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939\uFF08\u53EF\u9009\uFF09",
+  "bundle.targetWorkspacePlaceholder": "\u7559\u7A7A\u5219\u4E0D\u7ED1\u5B9A\u5DE5\u4F5C\u76EE\u5F55",
+  "bundle.confirmExport": "\u5F00\u59CB\u4F20\u8F93",
+  "bundle.confirmImport": "\u5F00\u59CB\u4F20\u8F93",
+  "bundle.exportSuccess": "\u5DF2\u590D\u5236\u4F1A\u8BDD\u5230\u4E91\u7AEF\uFF1A{id}",
+  "bundle.importSuccess": "\u5DF2\u590D\u5236\u4F1A\u8BDD\u5230\u672C\u5730\uFF1A{id}",
+  "bundle.failed": "\u4F20\u8F93\u5931\u8D25\uFF1A{error}",
+  "transfer.titleToCloud": "\u4FDD\u5B58\u5230\u4E91\u7AEF",
+  "transfer.titleToLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE",
+  "transfer.modeLabel": "\u4F20\u8F93\u65B9\u5F0F",
+  "transfer.modeLiveTitle": "\u4ED3\u5E93\u5FEB\u7167",
+  "transfer.modeLiveToCloudDesc": "\u4FDD\u5B58\u6682\u5B58\u3001\u672A\u6682\u5B58\u548C\u672A\u8DDF\u8E2A\u7684\u6587\u4EF6\u3002\u4E0D\u4F1A\u8F6C\u79FB\u5BF9\u8BDD\u6216\u542F\u52A8\u4EFB\u52A1\u3002",
+  "transfer.modeLiveToLocalDesc": "\u5C06\u6307\u5B9A\u5FEB\u7167\u6062\u590D\u5230\u57FA\u7EBF\u76F8\u540C\u3001\u6CA1\u6709\u672C\u5730\u6539\u52A8\u7684\u4ED3\u5E93\u3002",
+  "transfer.modeCopyTitle": "\u590D\u5236\u4F1A\u8BDD",
+  "transfer.modeCopyToCloudDesc": "\u53EA\u590D\u5236\u5386\u53F2\u548C\u9644\u4EF6\uFF0C\u539F\u4F1A\u8BDD\u4ECD\u53EF\u7EE7\u7EED\u3002",
+  "transfer.modeCopyToLocalDesc": "\u53D6\u56DE\u5386\u53F2\u548C\u9644\u4EF6\uFF0C\u53E6\u5EFA\u672C\u673A\u4F1A\u8BDD\u3002",
+  "transfer.repoFolderLabel": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939",
+  "transfer.repoFolderPlaceholder": "\u9009\u62E9\u6216\u8F93\u5165\u672C\u5730\u6587\u4EF6\u5939\u8DEF\u5F84",
+  "transfer.browse": "\u6D4F\u89C8\u2026",
+  "transfer.advancedOptions": "\u9AD8\u7EA7\u9009\u9879",
+  "transfer.advancedLiveToCloudHint": "\u5FEB\u7167\u6709\u6709\u6548\u671F\uFF0C\u4E0D\u4F1A\u6301\u7EED\u540C\u6B65\u3002\u76EE\u6807\u4ED3\u5E93\u9700\u5DF2\u6709\u76F8\u540C\u7684\u57FA\u7EBF\u63D0\u4EA4\u3002",
+  "transfer.advancedCopyToCloudHint": "\u526F\u672C\u4FDD\u5B58\u5728\u5F53\u524D\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u4E0D\u5305\u542B\u4ED3\u5E93\u6587\u4EF6\u3002",
+  "transfer.noSpaceWarning": "\u8BF7\u5148\u5728\u8D26\u53F7\u8BBE\u7F6E\u4E2D\u9009\u62E9\u4E00\u4E2A\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u7136\u540E\u518D\u5F00\u59CB\u4F20\u8F93\u3002",
+  "handoff.restore": "\u6062\u590D\u4ED3\u5E93\u5FEB\u7167",
+  "handoff.stage": "\u4FDD\u5B58\u4ED3\u5E93\u5FEB\u7167",
+  "handoff.applied": "\u5FEB\u7167\u5DF2\u6062\u590D\u5230 {path}\u3002\u4F1A\u8BDD\u6CA1\u6709\u79FB\u52A8\u3002",
+  "handoff.conflict": "\u76EE\u6807\u4ED3\u5E93\u6709\u672C\u5730\u4FEE\u6539\u6216\u57FA\u7EBF\u4E0D\u540C\uFF0C\u672A\u5199\u5165\u6587\u4EF6\u3002",
+  "handoff.buildFailed": "\u6587\u4EF6\u5DF2\u6062\u590D\u5230 {path}\uFF0C\u4F46\u6784\u5EFA\u6CA1\u6709\u901A\u8FC7\u3002",
+  "transfer.changed": "\u8D26\u53F7\u6216\u5DE5\u4F5C\u7A7A\u95F4\u5DF2\u5207\u6362\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u4F20\u8F93\u7A97\u53E3\u3002",
+  "bundle.unconfirmed": "\u6CA1\u6709\u6536\u5230\u72EC\u7ACB\u526F\u672C\u7684\u7F16\u53F7\uFF0C\u8BF7\u5728\u76EE\u6807\u4F4D\u7F6E\u6838\u5BF9\u3002",
+  "bundle.saved": "\u5386\u53F2\u548C\u9644\u4EF6\u5DF2\u4FDD\u5B58\u3002\u53EF\u7528\u4EE5\u4E0B\u7F16\u53F7\u5728\u53E6\u4E00\u53F0\u7535\u8111\u53D6\u56DE\u4F1A\u8BDD\u3002",
+  "bundle.sessionId": "\u4E91\u7AEF\u4F1A\u8BDD\u7F16\u53F7",
+  "bundle.copyId": "\u4F1A\u8BDD\u526F\u672C\u7F16\u53F7",
+  "bundle.chooseId": "\u586B\u5199\u4F1A\u8BDD\u7F16\u53F7\u6216\u526F\u672C\u7F16\u53F7",
+  "bundle.pasteSession": "\u7C98\u8D34\u590D\u5236\u65F6\u6536\u5230\u7684\u4E91\u7AEF\u4F1A\u8BDD\u7F16\u53F7",
+  "transfer.confirm": "\u5F00\u59CB\u4F20\u8F93"
+};
+var transferEn = {
+  "handoff.toLocal": "Retrieve repository snapshot",
+  "handoff.toLocalShort": "Retrieve snapshot\u2026",
+  "handoff.toCloud": "Save repository snapshot\u2026",
+  "handoff.menuAriaSandbox": "Cloud Sandbox actions",
+  "handoff.menuAriaLocal": "Cloud Local Runner actions",
+  "handoff.modalLocalTitle": "Retrieve repository snapshot",
+  "handoff.modalCloudTitle": "Save repository snapshot",
+  "handoff.targetRepo": "Local repository folder",
+  "handoff.targetRepoPlaceholder": "e.g. D:\\repos\\my-app or /workspace/my-app",
+  "handoff.snapshotId": "Snapshot ID",
+  "handoff.snapshotPlaceholder": "Paste the ID returned after upload",
+  "handoff.buildCommand": "Local build command (optional)",
+  "handoff.buildCommandPlaceholder": "e.g. npm test",
+  "handoff.confirm": "Start transfer",
+  "handoff.cancel": "Cancel",
+  "handoff.success": "Snapshot saved. Keep this ID and use Retrieve from cloud on the destination. The conversation stays here.",
+  "handoff.failed": "Snapshot transfer not confirmed. Check the space and repository.",
+  "bundle.export": "Copy session to Cloud",
+  "bundle.import": "Copy session to Local",
+  "bundle.panelToggle": "Transfer Session",
+  "bundle.panelAction": "Transfer Session\u2026",
+  "bundle.modalTitle": "Transfer Session",
+  "bundle.modalExportDesc": "Save a portable copy of this conversation to your cloud space.",
+  "bundle.modalImportDesc": "Save an independent copy of this cloud conversation on this device.",
+  "bundle.cloudSessionId": "Cloud session ID (optional)",
+  "bundle.cloudSessionPlaceholder": "Defaults to active cloud session",
+  "bundle.bundleId": "Session copy ID (optional)",
+  "bundle.bundleIdPlaceholder": "If provided, this copy takes precedence",
+  "bundle.targetWorkspace": "Local repository folder (optional)",
+  "bundle.targetWorkspacePlaceholder": "Leave empty for no working directory",
+  "bundle.confirmExport": "Start transfer",
+  "bundle.confirmImport": "Start transfer",
+  "bundle.exportSuccess": "Copied session to cloud: {id}",
+  "bundle.importSuccess": "Copied session to local: {id}",
+  "bundle.failed": "Transfer failed: {error}",
+  "transfer.titleToCloud": "Save to cloud",
+  "transfer.titleToLocal": "Retrieve from cloud",
+  "transfer.modeLabel": "Transfer mode",
+  "transfer.modeLiveTitle": "Repository snapshot",
+  "transfer.modeLiveToCloudDesc": "Save staged, unstaged and untracked files without moving the conversation or starting a task.",
+  "transfer.modeLiveToLocalDesc": "Restore by ID into a clean repository at the matching base commit.",
+  "transfer.modeCopyTitle": "Copy session",
+  "transfer.modeCopyToCloudDesc": "Copy history and attachments only. The original stays available.",
+  "transfer.modeCopyToLocalDesc": "Retrieve history and attachments as a separate local session.",
+  "transfer.repoFolderLabel": "Local repository folder",
+  "transfer.repoFolderPlaceholder": "Choose or enter a local folder path",
+  "transfer.browse": "Browse\u2026",
+  "transfer.advancedOptions": "Advanced options",
+  "transfer.advancedLiveToCloudHint": "Snapshots expire and do not sync continuously. The target needs the same base commit.",
+  "transfer.advancedCopyToCloudHint": "The copy is saved to this space without repository files.",
+  "transfer.noSpaceWarning": "Select a cloud space in Account settings before starting a transfer.",
+  "handoff.restore": "Restore snapshot",
+  "handoff.stage": "Save snapshot",
+  "handoff.applied": "Snapshot restored to {path}. The conversation has not moved.",
+  "handoff.conflict": "The repository has local changes or a different base. No files were changed.",
+  "handoff.buildFailed": "Files restored to {path}, but the build failed.",
+  "transfer.changed": "The account or space changed. Reopen the transfer dialog.",
+  "bundle.unconfirmed": "No separate copy was confirmed. Check the destination.",
+  "bundle.saved": "History and attachments saved. Use this ID to retrieve the conversation on another computer.",
+  "bundle.sessionId": "Cloud session ID",
+  "bundle.copyId": "Session copy ID",
+  "bundle.chooseId": "Enter a session ID or a copy ID",
+  "bundle.pasteSession": "Paste the cloud session ID from the receipt",
+  "transfer.confirm": "Start transfer"
+};
+
 // vendor/dsh-cloud/client-src/locales.js
 var NS = "dsh-cloud";
 var zh = Object.freeze({
@@ -2943,7 +3028,7 @@ var zh = Object.freeze({
   "account.title": "\u8D26\u53F7",
   "account.summary": "\u7BA1\u7406\u9CB8\u5C7F\u4E91\u7AEF\u534F\u540C\u8D26\u53F7\u4E0E DeepSeek \u5B98\u65B9\u8D26\u53F7\u3002",
   "account.wisleTitle": "\u9CB8\u5C7F\u8D26\u53F7",
-  "account.wisleSummarySignedOut": "\u767B\u5F55\u540E\u53EF\u4F7F\u7528\u4E91\u7AEF\u6C99\u7BB1\u3001\u8DE8\u7AEF\u63A5\u529B\u3001\u51ED\u636E\u4E91\u540C\u6B65\u4E0E\u624B\u673A\u8FDC\u7A0B\u534F\u4F5C\u3002",
+  "account.wisleSummarySignedOut": "\u767B\u5F55\u540E\u53EF\u5728\u5DE5\u4F5C\u7A7A\u95F4\u4FDD\u5B58\u4F1A\u8BDD\u526F\u672C\u548C\u4ED3\u5E93\u5FEB\u7167\u3002\u6C99\u7BB1\u4E0E\u6A21\u578B\u670D\u52A1\u7531\u6240\u9009\u8282\u70B9\u63D0\u4F9B\u3002",
   "account.wisleSummaryCustom": "\u5F53\u524D\u79C1\u6709\u670D\u52A1\u5668\uFF1A{host} \xB7 \u767B\u5F55\u540E\u53EF\u4F7F\u7528\u4E91\u7AEF\u534F\u540C\u4E0E\u8BBE\u5907\u96A7\u9053\u3002",
   "account.wisleSignIn": "\u767B\u5F55\u9CB8\u5C7F",
   "account.wisleWaiting": "\u6B63\u5728\u7B49\u5F85\u6D4F\u89C8\u5668\u5B8C\u6210\u6388\u6743\u2026",
@@ -2953,7 +3038,7 @@ var zh = Object.freeze({
   "account.serverSwitchLink": "\u4F7F\u7528\u79C1\u6709\u670D\u52A1\u5668",
   "account.serverCurrentCustom": "\u5F53\u524D\u79C1\u6709\u670D\u52A1\u5668\uFF1A{host} \xB7 \u5207\u6362",
   "account.serverModalTitle": "\u8FDE\u63A5\u79C1\u6709\u670D\u52A1\u5668",
-  "account.serverModalDesc": "\u9ED8\u8BA4\u76F4\u8FDE whaleisle.net \u5B98\u65B9\u4E91\u3002\u82E5\u56E2\u961F\u90E8\u7F72\u4E86\u79C1\u6709 Wisle-Cloud\uFF0C\u53EF\u5728\u6B64\u5207\u6362\u3002",
+  "account.serverModalDesc": "\u5148\u6D4B\u8BD5\u81EA\u5EFA\u670D\u52A1\u5668\u7684\u8FDE\u63A5\uFF0C\u518D\u767B\u5F55\u3002\u6210\u529F\u767B\u5F55\u540E\u624D\u4F1A\u5207\u6362\u5F53\u524D\u8D26\u53F7\u548C\u7A7A\u95F4\u3002",
   "account.serverUseOfficial": "\u5207\u56DE\u5B98\u65B9\u4E91",
   "account.serverFallbackTitle": "\u81EA\u5EFA\u670D\u52A1\u5668\u5907\u7528\u767B\u5F55",
   "account.wisleBadgeOnline": "\u5DF2\u767B\u5F55",
@@ -2962,7 +3047,7 @@ var zh = Object.freeze({
   "account.serverMode": "\u8FDE\u63A5\u65B9\u5F0F",
   "account.serverOrigin": "\u670D\u52A1\u5668\u5730\u5740",
   "account.serverOriginPlaceholder": "\u4F8B\u5982 https://your-server.com \u6216 http://IP:8790",
-  "account.saveServer": "\u8FDE\u63A5\u6D4B\u8BD5",
+  "account.linkedNode": "\u5DF2\u5173\u8054\u81EA\u5EFA\u8282\u70B9",
   "account.connectServer": "\u8FDE\u63A5",
   "account.serverReachable": "\u670D\u52A1\u5668\u5DF2\u8FDE\u901A\uFF1A{name}",
   "account.authTabLabel": "\u8BA4\u8BC1\u65B9\u5F0F",
@@ -3009,7 +3094,7 @@ var zh = Object.freeze({
   "account.subComputeValue": "{remaining} / {included} \u5206\u949F",
   "account.subHoursEquivalent": "\u6298\u5408\uFF1A1C/2G \u7EA6 {h1} \u5C0F\u65F6 \xB7 2C/4G \u7EA6 {h2} \u5C0F\u65F6",
   "account.subConcurrency": "\u5E76\u53D1\u4E91\u7AEF\u6C99\u7BB1",
-  "account.subFreeNotice": "Free \u65B9\u6848\u542B 0 \u5206\u949F\u4E91\u7AEF\u6C99\u7BB1\u7B97\u529B\uFF08\u9632\u6EE5\u7528\u9650\u5236\uFF09\uFF1B\u7EAF\u672C\u5730\u4F7F\u7528\u4E0E\u81EA\u5EFA\u670D\u52A1\u5668\u59CB\u7EC8\u514D\u8D39\u3002",
+  "account.subFreeNotice": "\u5F53\u524D\u65B9\u6848\u4E0D\u542B\u4E91\u7AEF\u6C99\u7BB1\u7B97\u529B\u3002\u672C\u673A\u4EFB\u52A1\u4E0D\u6D88\u8017\u4E91\u7AEF\u7B97\u529B\u3002",
   "account.subRedeemLabel": "\u8BA2\u9605\u5151\u6362\u7801",
   "account.subRedeemPlaceholder": "\u8F93\u5165 Pro / Max \u5151\u6362\u7801\uFF08\u5982 WISLE-PRO-XXXX\uFF09",
   "account.subRedeemButton": "\u6FC0\u6D3B\u5151\u6362\u7801",
@@ -3028,9 +3113,9 @@ var zh = Object.freeze({
   "account.subMachineError": "\u6C99\u7BB1\u89C4\u683C\u66F4\u65B0\u5931\u8D25",
   "account.spacesTitle": "\u5DE5\u4F5C\u7A7A\u95F4",
   "account.spacesEmpty": "\u6682\u65E0\u53EF\u7528\u5DE5\u4F5C\u7A7A\u95F4",
-  "account.devicesTitle": "\u5DF2\u8FDE\u63A5\u8BBE\u5907",
+  "account.devicesTitle": "\u914D\u5BF9\u8BBE\u5907",
   "account.devicesRefresh": "\u5237\u65B0",
-  "account.devicesEmpty": "\u6682\u65E0\u5DF2\u8FDE\u63A5\u8BBE\u5907",
+  "account.devicesEmpty": "\u6682\u65E0\u914D\u5BF9\u8BBE\u5907",
   "account.revokeDevice": "\u79FB\u9664",
   "account.foreignTitle": "\u5F53\u524D\u8BBE\u5907\u5DF2\u7ED1\u5B9A\u5176\u4ED6\u8D26\u53F7",
   "account.foreignDesc": "\u6B64\u8BBE\u5907\u6B64\u524D\u7ED1\u5B9A\u8FC7\u5176\u4ED6\u9CB8\u5C7F\u8D26\u53F7\u3002\u4F60\u53EF\u4EE5\u5C06\u5176\u5207\u6362\u7ED1\u5B9A\u5230\u5F53\u524D\u8D26\u53F7\uFF0C\u6216\u53D6\u6D88\u5E76\u4FDD\u6301\u539F\u72B6\u3002",
@@ -3090,9 +3175,9 @@ var zh = Object.freeze({
   "account.grantTtlPlaceholder": "\u5929\u6570 (1-30)",
   "account.grantAdd": "\u6DFB\u52A0\u6388\u6743",
   "account.grantRevoke": "\u64A4\u9500",
-  "account.linkedTitle": "\u8054\u90A6\u81EA\u5EFA\u8282\u70B9\u76EE\u5F55",
+  "account.linkedTitle": "\u5173\u8054\u7684\u81EA\u5EFA\u8282\u70B9",
   "account.linkedSwitchOfficial": "\u5207\u56DE\u5B98\u65B9\u4E91",
-  "account.linkedCachedHint": "\u5F53\u524D\u8FDE\u63A5\u81EA\u5EFA\u8282\u70B9\uFF1B\u4EE5\u4E0B\u76EE\u5F55\u6765\u81EA\u672C\u5730\u975E\u654F\u611F\u7F13\u5B58\uFF0C\u7BA1\u7406\u6216\u65B0\u589E\u8282\u70B9\u8BF7\u5148\u5207\u56DE\u5B98\u65B9\u4E91\u3002",
+  "account.linkedCachedHint": "\u8282\u70B9\u5217\u8868\u6765\u81EA\u672C\u673A\u7F13\u5B58\uFF0C\u5207\u56DE\u5B98\u65B9\u4E91\u540E\u53EF\u7BA1\u7406\u3002",
   "account.linkedEmpty": "\u6682\u65E0\u5173\u8054\u7684\u81EA\u5EFA Wisle-Cloud \u8282\u70B9",
   "account.linkedPolicyAny": "\u5141\u8BB8\u4EFB\u610F Wisle \u8D26\u53F7",
   "account.linkedPolicyOwner": "\u4EC5\u672C\u4EBA\u767B\u5F55",
@@ -3134,7 +3219,7 @@ var zh = Object.freeze({
   "modelSync.syncedStatus": "\u5DF2\u540C\u6B65",
   "modelSync.syncingStatus": "\u540C\u6B65\u4E2D\u2026",
   "modelSync.routingGroupTitle": "Wisle \u4E91\u6A21\u578B\u8DEF\u7531",
-  "modelSync.routingDesc": "\u5F53\u4E2A\u4EBA\u8FDE\u63A5\u3001Space \u5171\u4EAB\u4E0E\u670D\u52A1\u7AEF\u9ED8\u8BA4\u5747\u53EF\u7528\u65F6\uFF0C\u6309\u6B64\u987A\u5E8F\u56DE\u9000\u6A21\u578B\u8BF7\u6C42\u3002",
+  "modelSync.routingDesc": "\u5148\u5339\u914D\u4E2A\u4EBA\u8FDE\u63A5\uFF0C\u518D\u5339\u914D\u7A7A\u95F4\u5171\u4EAB\u8FDE\u63A5\u3002\u4E24\u8005\u90FD\u6CA1\u6709\u65F6\uFF0C\u6309\u4EE5\u4E0B\u8BBE\u7F6E\u5904\u7406\u3002",
   "modelSync.toggleLabel": "\u540C\u6B65\u5230\u4E91\u7AEF",
   "modelSync.toggleDesc": "\u9ED8\u8BA4\u5173\u95ED\uFF1B\u5173\u95ED\u540E\u4EC5\u6E05\u9664\u4E91\u7AEF\u5BC6\u6587\u526F\u672C\uFF0C\u4E0D\u4F1A\u540A\u9500\u6216\u5220\u9664\u672C\u673A\u53CA\u4E0A\u6E38\u6A21\u578B\u4EE4\u724C\u3002",
   "modelSync.offNotice": "\u4EC5\u6E05\u9664\u4E91\u7AEF\u5BC6\u6587\uFF0C\u4E0D\u540A\u9500\u672C\u673A/\u4E0A\u6E38\u4EE4\u724C\u3002",
@@ -3147,18 +3232,18 @@ var zh = Object.freeze({
   "modelSync.cancelUpload": "\u53D6\u6D88",
   "modelSync.scopeLabel": "\u540C\u6B65\u4F5C\u7528\u57DF",
   "modelSync.scopePersonal": "\u4E2A\u4EBA\u8FDE\u63A5",
-  "modelSync.scopeSpace": "Space \u5171\u4EAB",
-  "modelSync.noActiveSpace": "\u8BF7\u5148\u9009\u62E9\u53EF\u7528\u7684\u5DE5\u4F5C\u7A7A\u95F4\u540E\u518D\u540C\u6B65\u81F3 Space \u5171\u4EAB\u3002",
+  "modelSync.scopeSpace": "\u7A7A\u95F4\u5171\u4EAB",
+  "modelSync.noActiveSpace": "\u8BF7\u5148\u9009\u62E9\u53EF\u7528\u7684\u5DE5\u4F5C\u7A7A\u95F4\u540E\u518D\u540C\u6B65\u81F3 \u7A7A\u95F4\u5171\u4EAB\u3002",
   "modelSync.routingLabel": "\u8DEF\u7531\u7B56\u7565",
-  "modelSync.policyPersonalFirst": "\u4E2A\u4EBA\u8FDE\u63A5 > Space \u5171\u4EAB > \u670D\u52A1\u7AEF\u9ED8\u8BA4",
-  "modelSync.policySpaceFirst": "Space \u5171\u4EAB > \u4E2A\u4EBA\u8FDE\u63A5 > \u670D\u52A1\u7AEF\u9ED8\u8BA4",
-  "modelSync.policyServerFirst": "\u670D\u52A1\u7AEF\u9ED8\u8BA4 > \u4E2A\u4EBA\u8FDE\u63A5 > Space \u5171\u4EAB",
-  "modelSync.policyPersonalNoFallback": "\u4E2A\u4EBA\u8FDE\u63A5 > Space \u5171\u4EAB\uFF08\u7981\u6B62\u56DE\u9000\u670D\u52A1\u7AEF\u9ED8\u8BA4\uFF09",
+  "modelSync.policyPersonalFirst": "\u5141\u8BB8\u4F7F\u7528\u670D\u52A1\u7AEF\u9ED8\u8BA4",
+  "account.subNoLimit": "\u6B64\u8282\u70B9\u4E0D\u6309\u5957\u9910\u9650\u5236\u6C99\u7BB1\u65F6\u957F\u548C\u5E76\u53D1\u6570\u3002",
+  "machine.nodeNoSandbox": "\u6B64\u8282\u70B9\u4E0D\u63D0\u4F9B\u6C99\u7BB1",
+  "modelSync.policyPersonalNoFallback": "\u4EC5\u4F7F\u7528\u4E2A\u4EBA\u548C\u7A7A\u95F4\u8FDE\u63A5",
   "badge.cloudSandbox": "\u4E91\u7AEF",
   "badge.cloudSandboxTitle": "\u4E91\u7AEF\u6C99\u7BB1",
   "badge.cloudLocal": "\u4E91\u7AEF\xB7\u672C\u673A",
   "badge.cloudLocalTitle": "\u4E91\u7AEF \xB7 \u672C\u673A\u8FD0\u884C",
-  "badge.local": "\u672C\u5730",
+  "badge.unconfirmed": "\u4E91\u7AEF\xB7\u4F4D\u7F6E\u5F85\u786E\u8BA4",
   "contextMenu.cloudGroup": "\u4E91\u7AEF\u534F\u540C",
   "modelSync.credentialType": "\u51ED\u636E\u7C7B\u578B",
   "modelSync.apiKeyOption": "API \u5BC6\u94A5",
@@ -3174,8 +3259,8 @@ var zh = Object.freeze({
   "sessionEnv.sshSubtitle": "SSH \u8FDC\u7A0B\u5DE5\u4F5C\u533A",
   "sessionEnv.cloudSandboxSubtitle": "\u4E91\u7AEF\u6C99\u7BB1",
   "sessionEnv.cloudLocalSubtitle": "\u4E91\u7AEF \xB7 \u672C\u673A\u8FD0\u884C",
-  "sessionEnv.moveToCloud": "\u79FB\u5230\u4E91\u7AEF\u2026",
-  "sessionEnv.moveToLocal": "\u79FB\u5230\u672C\u5730\u2026",
+  "sessionEnv.moveToCloud": "\u4FDD\u5B58\u5230\u4E91\u7AEF\u2026",
+  "sessionEnv.moveToLocal": "\u4ECE\u4E91\u7AEF\u53D6\u56DE\u2026",
   "machine.heading": "\u673A\u5668",
   "machine.cloud": "\u4E91\u7AEF",
   "machine.signedOut": "\u672A\u767B\u5F55",
@@ -3189,58 +3274,47 @@ var zh = Object.freeze({
   "machine.sshSelectFailed": "\u5207\u6362\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5 SSH \u673A\u5668\u72B6\u6001",
   "machine.switchFailed": "\u5207\u6362\u6267\u884C\u76EE\u6807\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u4E91\u7AEF\u8FDE\u63A5\u540E\u91CD\u8BD5",
   "account.spaceActive": "\u5F53\u524D",
-  "handoff.toLocal": "\u79FB\u5230\u672C\u5730\u7EE7\u7EED\u5DE5\u4F5C",
-  "handoff.toLocalShort": "\u79FB\u5230\u672C\u5730\u2026",
-  "handoff.toCloud": "\u79FB\u5230\u4E91\u7AEF\u2026",
-  "handoff.menuAriaSandbox": "\u4E91\u7AEF\u6C99\u7BB1\u64CD\u4F5C",
-  "handoff.menuAriaLocal": "\u4E91\u7AEF\u672C\u673A\u8FD0\u884C\u64CD\u4F5C",
-  "handoff.modalLocalTitle": "\u79FB\u5230\u672C\u5730",
-  "handoff.modalCloudTitle": "\u79FB\u5230\u4E91\u7AEF",
-  "handoff.targetRepo": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939",
-  "handoff.targetRepoPlaceholder": "\u4F8B\u5982 D:\\repos\\my-app \u6216 /workspace/my-app",
-  "handoff.snapshotId": "\u5FEB\u7167 ID\uFF08\u53EF\u9009\uFF09",
-  "handoff.snapshotPlaceholder": "\u7559\u7A7A\u9ED8\u8BA4\u4F7F\u7528\u6700\u65B0\u5FEB\u7167",
-  "handoff.buildCommand": "\u672C\u5730\u6784\u5EFA\u547D\u4EE4\uFF08\u53EF\u9009\uFF09",
-  "handoff.buildCommandPlaceholder": "\u4F8B\u5982 npm test\uFF08\u53EF\u7559\u7A7A\uFF09",
-  "handoff.confirm": "\u5F00\u59CB\u4F20\u8F93",
-  "handoff.cancel": "\u53D6\u6D88",
-  "handoff.success": "\u63A5\u529B\u8BF7\u6C42\u5DF2\u53D1\u8D77",
-  "handoff.failed": "\u63A5\u529B\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5",
-  "bundle.export": "\u590D\u5236\u4F1A\u8BDD\u5230\u4E91\u7AEF",
-  "bundle.import": "\u590D\u5236\u4F1A\u8BDD\u5230\u672C\u5730",
-  "bundle.panelToggle": "\u4F20\u8F93\u4F1A\u8BDD",
-  "bundle.panelAction": "\u4F20\u8F93\u4F1A\u8BDD\u2026",
-  "bundle.modalTitle": "\u4F20\u8F93\u4F1A\u8BDD",
-  "bundle.modalExportDesc": "\u5C06\u5F53\u524D\u5BF9\u8BDD\u7684\u72EC\u7ACB\u526F\u672C\u4FDD\u5B58\u5230\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\u3002",
-  "bundle.modalImportDesc": "\u5C06\u4E91\u7AEF\u5BF9\u8BDD\u4FDD\u5B58\u4E3A\u672C\u673A\u72EC\u7ACB\u4F1A\u8BDD\u3002",
-  "bundle.cloudSessionId": "\u4E91\u7AEF\u4F1A\u8BDD ID\uFF08\u53EF\u9009\uFF09",
-  "bundle.cloudSessionPlaceholder": "\u7559\u7A7A\u9ED8\u8BA4\u4F7F\u7528\u5F53\u524D\u4E91\u7AEF\u4F1A\u8BDD",
-  "bundle.bundleId": "\u4F1A\u8BDD\u526F\u672C ID\uFF08\u53EF\u9009\uFF09",
-  "bundle.bundleIdPlaceholder": "\u7559\u7A7A\u81EA\u52A8\u9009\u62E9\u6700\u65B0\u526F\u672C",
-  "bundle.targetWorkspace": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939\uFF08\u53EF\u9009\uFF09",
-  "bundle.targetWorkspacePlaceholder": "\u4F8B\u5982 D:\\repos\\my-app\uFF08\u7559\u7A7A\u81EA\u52A8\u5339\u914D\u4ED3\u5E93\uFF09",
-  "bundle.confirmExport": "\u5F00\u59CB\u4F20\u8F93",
-  "bundle.confirmImport": "\u5F00\u59CB\u4F20\u8F93",
-  "bundle.exportSuccess": "\u5DF2\u590D\u5236\u4F1A\u8BDD\u5230\u4E91\u7AEF\uFF1A{id}",
-  "bundle.importSuccess": "\u5DF2\u590D\u5236\u4F1A\u8BDD\u5230\u672C\u5730\uFF1A{id}",
-  "bundle.failed": "\u4F20\u8F93\u5931\u8D25\uFF1A{error}",
-  "transfer.titleToCloud": "\u79FB\u5230\u4E91\u7AEF",
-  "transfer.titleToLocal": "\u79FB\u5230\u672C\u5730",
-  "transfer.modeLabel": "\u4F20\u8F93\u65B9\u5F0F",
-  "transfer.modeLiveTitle": "\u5B9E\u65F6\u63A5\u529B",
-  "transfer.modeLiveToCloudDesc": "\u5728\u4E91\u7AEF\u6C99\u7BB1\u4E2D\u7EE7\u7EED\u5F53\u524D\u5DE5\u4F5C\uFF0C\u5E76\u540C\u6B65\u6B64\u4ED3\u5E93",
-  "transfer.modeLiveToLocalDesc": "\u5728\u672C\u5730\u7EE7\u7EED\u5F53\u524D\u5DE5\u4F5C\uFF0C\u5E76\u540C\u6B65\u4E91\u7AEF\u66F4\u6539",
-  "transfer.modeCopyTitle": "\u590D\u5236\u4F1A\u8BDD",
-  "transfer.modeCopyToCloudDesc": "\u5C06\u6B64\u5BF9\u8BDD\u7684\u53EF\u8FC1\u79FB\u526F\u672C\u4FDD\u5B58\u5230\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4",
-  "transfer.modeCopyToLocalDesc": "\u5C06\u6B64\u4E91\u7AEF\u5BF9\u8BDD\u4FDD\u5B58\u4E3A\u672C\u673A\u72EC\u7ACB\u4F1A\u8BDD",
-  "transfer.repoFolderLabel": "\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939",
-  "transfer.repoFolderPlaceholder": "\u9009\u62E9\u6216\u8F93\u5165\u672C\u5730\u6587\u4EF6\u5939\u8DEF\u5F84",
-  "transfer.browse": "\u6D4F\u89C8\u2026",
-  "transfer.advancedOptions": "\u9AD8\u7EA7\u9009\u9879",
-  "transfer.advancedLiveToCloudHint": "\u5C06\u81EA\u52A8\u4F7F\u7528\u5F53\u524D\u5BF9\u8BDD\u4E0E\u4E0A\u65B9\u6240\u9009\u7684\u672C\u5730\u4ED3\u5E93\u6587\u4EF6\u5939\u3002",
-  "transfer.advancedCopyToCloudHint": "\u5C06\u5F53\u524D\u5BF9\u8BDD\u4E0E\u9644\u4EF6\u590D\u5236\u4FDD\u5B58\u5230\u6240\u9009\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\u3002",
-  "transfer.noSpaceWarning": "\u8BF7\u5148\u5728\u8D26\u53F7\u8BBE\u7F6E\u4E2D\u9009\u62E9\u4E00\u4E2A\u4E91\u7AEF\u5DE5\u4F5C\u7A7A\u95F4\uFF0C\u7136\u540E\u518D\u5F00\u59CB\u4F20\u8F93\u3002",
-  "transfer.confirm": "\u5F00\u59CB\u4F20\u8F93",
+  "account.spaceKind.personal": "\u4E2A\u4EBA\u7A7A\u95F4",
+  "account.spaceKind.team": "\u56E2\u961F\u7A7A\u95F4",
+  "account.spaceRole.owner": "\u6240\u6709\u8005",
+  "account.spaceRole.admin": "\u7BA1\u7406\u5458",
+  "account.spaceRole.member": "\u6210\u5458",
+  "account.spaceRole.viewer": "\u53EA\u8BFB\u6210\u5458",
+  "account.switchSpace": "\u5207\u6362",
+  "account.switchSpaceNamed": "\u5207\u6362\u5230 {name}",
+  "account.deviceState.offline": "\u5DF2\u79BB\u7EBF",
+  "account.deviceState.busy": "\u5DE5\u4F5C\u4E2D",
+  "account.billingLoading": "\u6B63\u5728\u8BFB\u53D6\u8D26\u5355\u2026",
+  "account.billingUnknown": "\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6\u8D26\u5355\uFF0C\u8BF7\u7A0D\u540E\u5237\u65B0\u3002",
+  "account.billingOwner": "{space} \xB7 \u8D26\u5355\u5F52\u5C5E\uFF1A{owner}\uFF08{currency}\uFF09\u3002\u7B97\u529B\u5206\u949F\u3001\u4EFB\u52A1\u9884\u7B97\u548C\u6A21\u578B\u7528\u91CF\u5206\u522B\u7EDF\u8BA1\u3002",
+  "account.billingSelf": "\u6211\u7684\u8D26\u53F7",
+  "account.billingUnknownOwner": "\u672A\u63D0\u4F9B",
+  "account.grantDetails": "{device} \xB7 {scope} \xB7 \u81F3 {expiry}",
+  "account.grantAnyDevice": "\u4E0D\u9650\u8BBE\u5907",
+  "account.grantLocal": "\u4EC5\u5728\u672C\u673A\u8BB0\u5F55\uFF0C\u672A\u786E\u8BA4\u4E91\u7AEF\u540C\u6B65",
+  "account.grantUnknownExpiry": "\u672A\u63D0\u4F9B\u6709\u6548\u671F",
+  "modelSync.spaceBlocked": "\u8BE5\u7A7A\u95F4\u5DF2\u7981\u6B62\u56DE\u9000\u5230\u670D\u52A1\u7AEF\u9ED8\u8BA4\u3002",
+  "modelSync.savedOrder": "\u5DF2\u4FDD\u7559\u539F\u672C\u673A\u504F\u597D\u3002\u5F53\u524D\u8282\u70B9\u4E0D\u652F\u6301\u81EA\u5B9A\u4E49\u4E91\u7AEF\u987A\u5E8F\u3002",
+  "modelSync.scopeHint": "\u5C06\u540C\u6B65\u81F3\uFF1A{scope}",
+  "badge.cloudDevice": "\u4E91\u7AEF\xB7\u8BBE\u5907",
+  "badge.cloudDeviceTitle": "\u4E91\u7AEF\u8C03\u5EA6 \xB7 \u5728\u914D\u5BF9\u8BBE\u5907\u8FD0\u884C",
+  "sessionEnv.deviceSubtitle": "\u4E91\u7AEF\u8C03\u5EA6 \xB7 \u914D\u5BF9\u8BBE\u5907\u8FD0\u884C",
+  "sessionEnv.unknownDevice": "\u76EE\u6807\u8BBE\u5907\u5F85\u786E\u8BA4",
+  "machine.localFiles": "\u8FD0\u884C\u548C\u6587\u4EF6\u90FD\u5728\u8FD9\u53F0\u7535\u8111",
+  "machine.cloudFiles": "\u8FD0\u884C\u548C\u6587\u4EF6\u90FD\u5728\u4E91\u7AEF\uFF0C\u672C\u673A\u53EF\u79BB\u7EBF",
+  "machine.sshFiles": "\u8FD0\u884C\u548C\u6587\u4EF6\u90FD\u5728 SSH \u4E3B\u673A\uFF0C\u9700\u4FDD\u6301\u8FDE\u63A5",
+  "machine.pairedFiles": "\u8FD0\u884C\u548C\u6587\u4EF6\u5728\u914D\u5BF9\u8BBE\u5907\uFF0C\u76EE\u6807\u8BBE\u5907\u9700\u5728\u7EBF",
+  "machine.cloudLocalFiles": "\u8FD0\u884C\u548C\u6587\u4EF6\u5728\u672C\u673A\uFF0C\u9700\u4FDD\u6301\u5728\u7EBF",
+  "machine.offline": "\u76EE\u6807\u8BBE\u5907\u5DF2\u79BB\u7EBF",
+  "machine.removed": "\u76EE\u6807\u8BBE\u5907\u5DF2\u79FB\u9664",
+  "machine.unavailable": "\u5F53\u524D\u7A7A\u95F4\u4E0D\u53EF\u7528",
+  "machine.noQuota": "\u5269\u4F59\u7B97\u529B\u4E0D\u8DB3",
+  "machine.maxRunning": "\u5E76\u53D1\u5DF2\u8FBE\u4E0A\u9650",
+  "machine.noSandbox": "\u5F53\u524D\u65B9\u6848\u4E0D\u652F\u6301\u6C99\u7BB1",
+  "machine.readonly": "\u5F53\u524D\u7A7A\u95F4\u53EA\u8BFB",
+  "machine.connectionLost": "\u4E91\u7AEF\u672A\u8FDE\u63A5",
+  "machine.needsReview": "\u65E0\u6CD5\u786E\u8BA4\u6267\u884C\u4F4D\u7F6E\uFF0C\u8BF7\u68C0\u67E5\u8282\u70B9\u80FD\u529B",
+  ...transferZh,
   "common.close": "\u5173\u95ED",
   "common.retry": "\u91CD\u8BD5"
 });
@@ -3280,7 +3354,7 @@ var en = Object.freeze({
   "account.title": "Account",
   "account.summary": "Manage your Wisle collaboration account and DeepSeek official account.",
   "account.wisleTitle": "Wisle Account",
-  "account.wisleSummarySignedOut": "Sign in for cloud sandboxes, cross-device handoff, encrypted sync, and mobile collaboration.",
+  "account.wisleSummarySignedOut": "Sign in to save session copies and repository snapshots. Sandbox and model availability depend on the selected server.",
   "account.wisleSummaryCustom": "Private server: {host} \xB7 Sign in to connect workspaces and device tunnel.",
   "account.wisleSignIn": "Sign In to Wisle",
   "account.wisleWaiting": "Waiting for browser authorization\u2026",
@@ -3290,7 +3364,7 @@ var en = Object.freeze({
   "account.serverSwitchLink": "Use private server",
   "account.serverCurrentCustom": "Private server: {host} \xB7 Switch",
   "account.serverModalTitle": "Server Connection",
-  "account.serverModalDesc": "Connects to whaleisle.net official cloud by default, or configure a self-hosted Wisle-Cloud server.",
+  "account.serverModalDesc": "Test the connection to your self-hosted server, then sign in. Your current account and space only change after sign-in.",
   "account.serverUseOfficial": "Switch to Official Cloud",
   "account.serverFallbackTitle": "Self-hosted fallback credentials",
   "account.wisleBadgeOnline": "Signed in",
@@ -3299,7 +3373,7 @@ var en = Object.freeze({
   "account.serverMode": "Connection",
   "account.serverOrigin": "Server URL",
   "account.serverOriginPlaceholder": "e.g. https://your-server.com or http://IP:8790",
-  "account.saveServer": "Test Connection",
+  "account.linkedNode": "Linked self-hosted node",
   "account.connectServer": "Connect",
   "account.serverReachable": "Server reachable: {name}",
   "account.authTabLabel": "Sign-in method",
@@ -3346,7 +3420,7 @@ var en = Object.freeze({
   "account.subComputeValue": "{remaining} / {included} min",
   "account.subHoursEquivalent": "Equivalent: ~{h1}h @ 1C/2G \xB7 ~{h2}h @ 2C/4G",
   "account.subConcurrency": "Concurrent Sandboxes",
-  "account.subFreeNotice": "Free plan includes 0 cloud sandbox minutes; local desktop and self-hosted servers remain 100% free.",
+  "account.subFreeNotice": "The current plan does not include cloud sandbox minutes. Local tasks do not use cloud compute.",
   "account.subRedeemLabel": "Redemption Code",
   "account.subRedeemPlaceholder": "Enter Pro / Max code (e.g. WISLE-PRO-XXXX)",
   "account.subRedeemButton": "Redeem",
@@ -3471,7 +3545,7 @@ var en = Object.freeze({
   "modelSync.syncedStatus": "Synced",
   "modelSync.syncingStatus": "Syncing\u2026",
   "modelSync.routingGroupTitle": "Wisle Cloud Model Routing",
-  "modelSync.routingDesc": "Fallback order used when personal, Space-shared, and server-default model credentials are available.",
+  "modelSync.routingDesc": "The cloud tries personal then space connections. Choose whether to use server defaults if neither is available.",
   "modelSync.toggleLabel": "Sync to Cloud",
   "modelSync.toggleDesc": "Off by default. Turning off clears only cloud ciphertext and never revokes local or upstream tokens.",
   "modelSync.offNotice": "Clears only cloud ciphertext; local/upstream tokens are not revoked.",
@@ -3487,15 +3561,15 @@ var en = Object.freeze({
   "modelSync.scopeSpace": "Space Shared",
   "modelSync.noActiveSpace": "Select an active Space before syncing to Space shared credentials.",
   "modelSync.routingLabel": "Routing Policy",
-  "modelSync.policyPersonalFirst": "Personal > Space Shared > Server Default",
-  "modelSync.policySpaceFirst": "Space Shared > Personal > Server Default",
-  "modelSync.policyServerFirst": "Server Default > Personal > Space Shared",
-  "modelSync.policyPersonalNoFallback": "Personal > Space Shared (Block Server Fallback)",
+  "modelSync.policyPersonalFirst": "Allow server defaults",
+  "account.subNoLimit": "This node does not enforce plan limits on sandbox minutes or concurrency.",
+  "machine.nodeNoSandbox": "This node has no sandbox",
+  "modelSync.policyPersonalNoFallback": "Personal and space only",
   "badge.cloudSandbox": "Cloud",
   "badge.cloudSandboxTitle": "Cloud Sandbox",
   "badge.cloudLocal": "Cloud \xB7 Local",
   "badge.cloudLocalTitle": "Cloud \xB7 Local Runner",
-  "badge.local": "Local",
+  "badge.unconfirmed": "Cloud \xB7 location pending",
   "contextMenu.cloudGroup": "Cloud",
   "modelSync.credentialType": "Credential Type",
   "modelSync.apiKeyOption": "API Key",
@@ -3511,8 +3585,8 @@ var en = Object.freeze({
   "sessionEnv.sshSubtitle": "SSH remote workspace",
   "sessionEnv.cloudSandboxSubtitle": "Cloud Sandbox",
   "sessionEnv.cloudLocalSubtitle": "Cloud \xB7 Local Runner",
-  "sessionEnv.moveToCloud": "Move to Cloud\u2026",
-  "sessionEnv.moveToLocal": "Move to Local\u2026",
+  "sessionEnv.moveToCloud": "Save to cloud\u2026",
+  "sessionEnv.moveToLocal": "Retrieve from cloud\u2026",
   "machine.heading": "Machines",
   "machine.cloud": "Cloud",
   "machine.signedOut": "Not signed in",
@@ -3526,61 +3600,59 @@ var en = Object.freeze({
   "machine.sshSelectFailed": "Failed to switch remote workspace. Check SSH machine status.",
   "machine.switchFailed": "Failed to switch execution target. Check cloud connection and retry.",
   "account.spaceActive": "Active",
-  "handoff.toLocal": "Move to Local",
-  "handoff.toLocalShort": "Move to Local\u2026",
-  "handoff.toCloud": "Move to Cloud\u2026",
-  "handoff.menuAriaSandbox": "Cloud Sandbox actions",
-  "handoff.menuAriaLocal": "Cloud Local Runner actions",
-  "handoff.modalLocalTitle": "Move to Local",
-  "handoff.modalCloudTitle": "Move to Cloud",
-  "handoff.targetRepo": "Local repository folder",
-  "handoff.targetRepoPlaceholder": "e.g. D:\\repos\\my-app or /workspace/my-app",
-  "handoff.snapshotId": "Snapshot ID (optional)",
-  "handoff.snapshotPlaceholder": "Leave blank to use latest snapshot",
-  "handoff.buildCommand": "Local build command (optional)",
-  "handoff.buildCommandPlaceholder": "e.g. npm test",
-  "handoff.confirm": "Start transfer",
-  "handoff.cancel": "Cancel",
-  "handoff.success": "Handoff started",
-  "handoff.failed": "Handoff failed. Please try again.",
-  "bundle.export": "Copy session to Cloud",
-  "bundle.import": "Copy session to Local",
-  "bundle.panelToggle": "Transfer Session",
-  "bundle.panelAction": "Transfer Session\u2026",
-  "bundle.modalTitle": "Transfer Session",
-  "bundle.modalExportDesc": "Save a portable copy of this conversation to your cloud space.",
-  "bundle.modalImportDesc": "Save an independent copy of this cloud conversation on this device.",
-  "bundle.cloudSessionId": "Cloud session ID (optional)",
-  "bundle.cloudSessionPlaceholder": "Defaults to active cloud session",
-  "bundle.bundleId": "Session copy ID (optional)",
-  "bundle.bundleIdPlaceholder": "Leave blank to use latest copy",
-  "bundle.targetWorkspace": "Local repository folder (optional)",
-  "bundle.targetWorkspacePlaceholder": "e.g. D:\\repos\\my-app (auto-matched if blank)",
-  "bundle.confirmExport": "Start transfer",
-  "bundle.confirmImport": "Start transfer",
-  "bundle.exportSuccess": "Copied session to cloud: {id}",
-  "bundle.importSuccess": "Copied session to local: {id}",
-  "bundle.failed": "Transfer failed: {error}",
-  "transfer.titleToCloud": "Move to Cloud",
-  "transfer.titleToLocal": "Move to Local",
-  "transfer.modeLabel": "Transfer mode",
-  "transfer.modeLiveTitle": "Live handoff",
-  "transfer.modeLiveToCloudDesc": "Continue working in a cloud sandbox synced to this repo",
-  "transfer.modeLiveToLocalDesc": "Continue working locally with changes synced to this folder",
-  "transfer.modeCopyTitle": "Copy session",
-  "transfer.modeCopyToCloudDesc": "Save a portable copy of this conversation to your cloud space",
-  "transfer.modeCopyToLocalDesc": "Save an independent copy of this conversation on this device",
-  "transfer.repoFolderLabel": "Local repository folder",
-  "transfer.repoFolderPlaceholder": "Choose or enter a local folder path",
-  "transfer.browse": "Browse\u2026",
-  "transfer.advancedOptions": "Advanced options",
-  "transfer.advancedLiveToCloudHint": "Uses the current conversation and the local folder selected above.",
-  "transfer.advancedCopyToCloudHint": "Saves a copy of this conversation and its attachments to your cloud space.",
-  "transfer.noSpaceWarning": "Select a cloud space in Account settings before starting a transfer.",
-  "transfer.confirm": "Start transfer",
+  "account.spaceKind.personal": "Personal space",
+  "account.spaceKind.team": "Team space",
+  "account.spaceRole.owner": "Owner",
+  "account.spaceRole.admin": "Admin",
+  "account.spaceRole.member": "Member",
+  "account.spaceRole.viewer": "Viewer",
+  "account.switchSpace": "Switch",
+  "account.switchSpaceNamed": "Switch to {name}",
+  "account.deviceState.offline": "Offline",
+  "account.deviceState.busy": "Busy",
+  "account.billingLoading": "Loading billing\u2026",
+  "account.billingUnknown": "Billing is temporarily unavailable. Refresh to try again.",
+  "account.billingOwner": "{space} \xB7 Billed to {owner} ({currency}). Compute minutes, task budgets and model usage are tracked separately.",
+  "account.billingSelf": "my account",
+  "account.billingUnknownOwner": "unknown",
+  "account.grantDetails": "{device} \xB7 {scope} \xB7 Until {expiry}",
+  "account.grantAnyDevice": "Any device",
+  "account.grantLocal": "Local grant; sync not confirmed",
+  "account.grantUnknownExpiry": "Unknown expiry",
+  "modelSync.spaceBlocked": "This space blocks server defaults.",
+  "modelSync.savedOrder": "Your local preference is saved. This node does not support a custom cloud order.",
+  "modelSync.scopeHint": "Sync to: {scope}",
+  "badge.cloudDevice": "Cloud \xB7 Device",
+  "badge.cloudDeviceTitle": "Cloud coordination \xB7 Paired device",
+  "sessionEnv.deviceSubtitle": "Cloud \xB7 Paired device",
+  "sessionEnv.unknownDevice": "Device not confirmed",
+  "machine.localFiles": "Execution and files on this computer",
+  "machine.cloudFiles": "Execution and files in the cloud. This computer can go offline.",
+  "machine.sshFiles": "Execution and files on the SSH host. Keep the connection open.",
+  "machine.pairedFiles": "Execution and files on the paired device. Keep it online.",
+  "machine.cloudLocalFiles": "Cloud coordination. Execution and files on this computer. Keep it online.",
+  "machine.offline": "Device offline",
+  "machine.removed": "Device removed",
+  "machine.unavailable": "No active space",
+  "machine.noQuota": "Insufficient compute minutes",
+  "machine.maxRunning": "Concurrency limit reached",
+  "machine.noSandbox": "No sandbox on this plan",
+  "machine.readonly": "Read-only space",
+  "machine.connectionLost": "Cloud disconnected",
+  "machine.needsReview": "Execution location not confirmed. Check node capabilities.",
+  ...transferEn,
   "common.close": "Close",
   "common.retry": "Retry"
 });
+function translateCloud(locale, key, vars = {}) {
+  const translated = (
+    /** @type {Readonly<Record<string, string>>} */
+    String(locale || "").toLowerCase().startsWith("zh") ? zh : en
+  );
+  const raw = translated[key] ?? /** @type {Readonly<Record<string, string>>} */
+  en[key] ?? key;
+  return String(raw).replace(/\{(\w+)\}/g, (_m, k) => vars[k] !== void 0 ? String(vars[k]) : `{${k}}`);
+}
 
 // vendor/dsh-cloud/client-src/styles.js
 var STYLE_ID = "dsh-cloud";
@@ -4012,6 +4084,15 @@ var CSS = `
   line-height: 16px;
   color: var(--dsw-alias-label-tertiary);
 }
+.dshc-machineMenu .dshc-menuRow > .dshc-menuRowTitle { flex: none; }
+.dshc-machineMenu .dshc-menuRow .dshc-menuMeta { flex: 0 1 auto; }
+.dshc-locationHint, .dshc-machineMenu .dshc-menuMeta, .dshc-menuSubText .dshc-menuMeta {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .dshc-menuRow {
   display: flex;
   align-items: center;
@@ -4132,7 +4213,7 @@ var CSS = `
   box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3);
 }
 .dshc-serverModal[role='dialog'] { width: min(440px, 100%); max-height: 100%; }
-.dshc-serverModalContent { overflow-y: auto; min-height: 0; }
+.dshc-serverModalContent, .dshc-transferContent { overflow-y: auto; min-height: 0; }
 .dshc-serverModal [data-dsh-modal-footer],
 .dshc-modalFooter { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .dshc-modalFieldRow { padding: 4px 0; }
@@ -4447,7 +4528,7 @@ function normalizeLedgerEntry(entry, idx) {
   const id = firstNonEmptyString([String(rec.id || ""), String(rec.entryId || "")], String(idx));
   const kind = firstNonEmptyString([rec.kind, rec.type], "usage");
   const description = firstNonEmptyString([rec.description, rec.note, rec.reason, kind], "");
-  const amountCents = Number.isFinite(Number(rec.amountCents)) ? Number(rec.amountCents) : 0;
+  const amountCents = nullableFiniteNum(rec.amountCents);
   const createdAtMs = Number.isFinite(Number(rec.createdAtMs)) ? Number(rec.createdAtMs) : null;
   return { id, kind, amountCents, description, createdAtMs };
 }
@@ -4544,24 +4625,29 @@ function normalizeSubscriptionSummary(raw) {
     enforcementEnabled: Boolean(rec.enforcementEnabled)
   };
 }
+function billingAccount(root) {
+  if (root.ok === false || root.enabled === false || root.account === null) return null;
+  const account = root.account && typeof root.account === "object" ? root.account : root;
+  return account.balanceCents == null && account.balance == null && !root.subscription && !account.subscription ? null : account;
+}
 function normalizeBillingSummary(raw) {
   if (!raw || typeof raw !== "object") return null;
   const root = (
     /** @type {Record<string, any>} */
     "data" in raw && raw.data && typeof raw.data === "object" ? raw.data : raw
   );
-  if (root.ok === false) return null;
-  const account = root.account && typeof root.account === "object" ? root.account : root;
-  const numOrNull = (v) => nullableFiniteNum(v);
+  const account = billingAccount(root);
+  if (!account) return null;
   const currency = firstNonEmptyString([account.currency], "USD").toUpperCase();
-  const status = firstNonEmptyString([account.status], "active");
+  const status = firstNonEmptyString([account.status], "");
   const subscription = normalizeSubscriptionSummary(root.subscription ?? account.subscription ?? null);
   return {
     loaded: true,
-    balanceCents: numOrNull(account.balanceCents ?? account.balance),
+    ownerUserId: account.ownerUserId || subscription?.ownerUserId || null,
+    balanceCents: nullableFiniteNum(account.balanceCents ?? account.balance),
     currency,
-    quotaLimitCents: account.quotaLimitCents === null ? null : numOrNull(account.quotaLimitCents ?? account.quotaCents),
-    usedThisPeriodCents: numOrNull(account.usedThisPeriodCents ?? account.usedCents),
+    quotaLimitCents: account.quotaLimitCents === null ? null : nullableFiniteNum(account.quotaLimitCents ?? account.quotaCents) ?? void 0,
+    usedThisPeriodCents: nullableFiniteNum(account.usedThisPeriodCents ?? account.usedCents),
     status,
     subscription,
     ledger: pickLedgerList(root).map(normalizeLedgerEntry)
@@ -4640,6 +4726,7 @@ function createEmptyCloudState() {
     syncedCredentials: [],
     routingPolicy: { tierOrder: [...DEFAULT_ROUTING_POLICY.tierOrder], blockServerFallback: false },
     billingSummary: null,
+    billingStatus: "unknown",
     linkedServers: [],
     linkedServersEnabled: false,
     linkedServersCached: false,
@@ -4659,6 +4746,7 @@ function createEmptyCloudState() {
   };
 }
 var CLOUD_ERROR_PATTERNS = [
+  [/SPACE_NOT_FOUND|selected space is no longer available/i, "\u6240\u9009\u7A7A\u95F4\u5DF2\u4E0D\u53EF\u7528\uFF0C\u8BF7\u5237\u65B0\u5DE5\u4F5C\u7A7A\u95F4\u3002"],
   [/SERVER_ORIGIN_REQUIRED|Please.*serverOrigin|填写服务器地址/i, "\u8BF7\u5148\u586B\u5199\u5408\u6CD5\u7684\u670D\u52A1\u5668\u5730\u5740\uFF08\u4F8B\u5982 http://IP:8790\uFF09"],
   [/OAUTH_CANCELLED|OAuth PKCE (manager disposed|flow cancelled)|OAuth sign-in cancelled|Sign-in superseded/i, ""],
   [/OAUTH_TIMEOUT|OAuth PKCE login timed out/i, "\u6D4F\u89C8\u5668\u6388\u6743\u8D85\u65F6\uFF0C\u8BF7\u91CD\u65B0\u53D1\u8D77\u767B\u5F55"],
@@ -4781,17 +4869,12 @@ function getRoutableRemoteDevices(state) {
   const currentDeviceId = String(state.deviceState?.deviceId || "").trim();
   const serverDevices = Array.isArray(state.serverDevices) ? state.serverDevices : [];
   return serverDevices.filter((dev) => {
-    if (!dev || dev.isCurrent || dev.current) return false;
+    if (!dev || dev.isCurrent || dev.current || dev.spaceId && dev.spaceId !== state.activeSpaceId) return false;
     const devId = deviceKeyOf(dev);
     if (!devId) return false;
     if (currentDeviceId && devId === currentDeviceId) return false;
     return true;
   });
-}
-function isRoutableRemoteDevice(state, targetDeviceId) {
-  const targetId = typeof targetDeviceId === "string" ? targetDeviceId.trim() : "";
-  if (!targetId) return false;
-  return getRoutableRemoteDevices(state).some((dev) => deviceKeyOf(dev) === targetId);
 }
 function resolvePendingAuthPatch(prev, src, signedIn) {
   const signInPending = typeof src.signInPending === "boolean" ? src.signInPending : signedIn ? false : prev.signInPending;
@@ -4818,7 +4901,7 @@ function resolveTunnelPatch(prev, src, signedIn) {
 }
 function resolveIdentityPatch(prev, src, signedIn) {
   const spaces = Array.isArray(src.spaces) ? src.spaces.map(normalizeSpaceEntry) : signedIn ? (prev.spaces || []).map(normalizeSpaceEntry) : [];
-  const activeSpaceId = typeof src.activeSpaceId === "string" ? src.activeSpaceId : signedIn ? prev.activeSpaceId : "";
+  const activeSpaceId = signedIn ? String(src.activeSpaceId === void 0 ? prev.activeSpaceId : src.activeSpaceId || "") : "";
   const deviceState = src.deviceState !== void 0 ? normalizeDeviceState(src.deviceState, prev.deviceState) : signedIn ? prev.deviceState : normalizeDeviceState("signed-out");
   return {
     user: src.user !== void 0 ? src.user : signedIn ? prev.user : null,
@@ -4826,11 +4909,17 @@ function resolveIdentityPatch(prev, src, signedIn) {
     spaces,
     deviceState,
     ...resolveTunnelPatch(prev, src, signedIn),
-    activeTunnelTasks: Array.isArray(src.activeTunnelTasks) ? src.activeTunnelTasks : signedIn ? prev.activeTunnelTasks : []
+    activeTunnelTasks: signedIn && Array.isArray(src.activeTunnelTasks) ? src.activeTunnelTasks.filter((task) => !task?.spaceId || task.spaceId === activeSpaceId) : []
   };
 }
 function resetContextSwitchCaches(next) {
   next.billingSummary = null;
+  next.billingStatus = "unknown";
+  next.routingPolicy = buildRoutingPolicy("personal-first");
+  next.sessionTargets = {};
+  next.sessionTargetMeta = {};
+  next.lastBundleMigration = null;
+  next.notice = "";
   next.localDevices = [];
   next.serverDevices = [];
   next.devices = [];
@@ -4848,12 +4937,11 @@ function resetAccountSwitchCaches(next) {
 function resetSignedOutFields(next) {
   resetContextSwitchCaches(next);
   resetAccountSwitchCaches(next);
+  next.standingGrants = [];
   next.tunnelConnected = false;
   next.tunnelState = "disconnected";
   next.tunnelError = "";
   next.tunnelReconnectAttempt = 0;
-  next.executionTarget = "local";
-  next.targetDeviceId = "";
 }
 function resolveSessionExpiryPatch(prev, src, signedIn) {
   const sessionExpired = typeof src.sessionExpired === "boolean" ? src.sessionExpired : signedIn ? false : Boolean(prev.sessionExpired);
@@ -4872,6 +4960,7 @@ function mergeCloudState(prev, raw) {
   const serverMode = src.serverMode === "self-hosted" || src.serverMode === "official" ? src.serverMode : prev.serverMode;
   const next = {
     ...prev,
+    authProviders: src.serverOrigin !== void 0 && prev.serverOrigin !== src.serverOrigin ? [] : prev.authProviders,
     available: true,
     loaded: true,
     signedIn,
@@ -4894,9 +4983,9 @@ function mergeCloudState(prev, raw) {
   const nextCtx = authContextOf(next);
   if (prevCtx.signedIn && !sameAuthContext(prevCtx, nextCtx)) {
     resetContextSwitchCaches(next);
-    if (!sameAuthContext(prevCtx, nextCtx, { checkSpace: false })) {
-      resetAccountSwitchCaches(next);
-    }
+    if (!Array.isArray(src.standingGrants)) next.standingGrants = [];
+    if (!src.deviceState) next.deviceState = normalizeDeviceState("unpaired");
+    if (!sameAuthContext(prevCtx, nextCtx, { checkSpace: false })) resetAccountSwitchCaches(next);
   }
   return next;
 }
@@ -5014,13 +5103,16 @@ function createCloudOAuthController(ctx) {
       return { ok: false, providers: [] };
     }
     try {
+      const origin = opts?.serverOrigin || getState().serverOrigin;
       const res = await bridge.listAuthProviders(opts);
       if (isDisposed()) return { ok: false, providers: [] };
       const providers = extractAuthProviders(res);
-      setState((prev) => ({ ...prev, authProviders: providers }));
+      if (origin === getState().serverOrigin) {
+        setState((prev) => ({ ...prev, authProviders: providers }));
+      }
       return { ok: true, providers };
     } catch {
-      return { ok: false, providers: getState().authProviders || [] };
+      return { ok: false, providers: [] };
     }
   };
   return {
@@ -5038,11 +5130,6 @@ function applySignedInResponses(base, devRes, credRes, billRes, linkedRes) {
   if (devRes) {
     const { localDevices, serverDevices, merged } = mergeDevicesResponse(devRes);
     updated = { ...updated, localDevices, serverDevices, devices: merged };
-    if (updated.executionTarget === "cloud-local-target" && updated.targetDeviceId) {
-      if (!isRoutableRemoteDevice(updated, updated.targetDeviceId)) {
-        updated = { ...updated, executionTarget: "local", targetDeviceId: "" };
-      }
-    }
   }
   if (credRes) {
     const items = credRes.items || credRes.credentials || (Array.isArray(credRes) ? credRes : null);
@@ -5059,8 +5146,13 @@ function applySignedInResponses(base, devRes, credRes, billRes, linkedRes) {
       linkedServersIssuer: normalizedLinked.oidcIssuer
     };
   }
-  const normalizedBill = normalizeBillingSummary(billRes);
-  return normalizedBill ? { ...updated, billingSummary: normalizedBill } : updated;
+  return billRes === void 0 ? updated : { ...updated, ...billingState(billRes) };
+}
+function billingState(result) {
+  const billingSummary = normalizeBillingSummary(result);
+  if (billingSummary) return { billingSummary, billingStatus: "ready" };
+  const disabled = result?.enabled === false || result?.code === "BILLING_DISABLED" || result?.error?.code === "BILLING_DISABLED";
+  return { billingSummary: null, billingStatus: disabled ? "disabled" : "unknown" };
 }
 function resolveBillingOpts(opts, activeSpaceId) {
   if (opts?.spaceId) return opts;
@@ -5122,7 +5214,7 @@ function createCloudSyncController(ctx) {
       if (isDisposed() || lGen !== epochs.linkedServersGen || !sameAuthContext(detailCtx, authContextOf(getState()), { checkSpace: false })) {
         return;
       }
-      setState((prev) => applySignedInResponses(prev, null, null, null, linkedRes));
+      setState((prev) => applySignedInResponses(prev, null, null, void 0, linkedRes));
     });
   };
   const refreshSignedInDetails = async (immediateState, detailCtx, gen) => {
@@ -5135,12 +5227,13 @@ function createCloudSyncController(ctx) {
     const [devRes, credRes, billRes] = await Promise.all([
       call(bridge.listDevices),
       call(bridge.listSyncedCredentials),
-      call(bridge.getBillingSummary)
+      typeof bridge.getBillingSummary === "function" ? bridge.getBillingSummary(arg).catch((err) => ({ ok: false, code: err?.code })) : null
     ]);
     if (isDisposed() || gen !== epochs.refreshGen || !sameAuthContext(detailCtx, authContextOf(getState()))) return;
-    const effectiveBillRes = bGen === epochs.billingGen ? billRes : null;
     const linkedPending = /* @__PURE__ */ Symbol("linked-pending");
     const settledLinked = await Promise.race([linkedPromise, Promise.resolve(linkedPending)]);
+    if (isDisposed() || gen !== epochs.refreshGen || !sameAuthContext(detailCtx, authContextOf(getState()))) return;
+    const effectiveBillRes = bGen === epochs.billingGen ? billRes : void 0;
     if (settledLinked !== linkedPending) {
       const effectiveLinkedRes = lGen === epochs.linkedServersGen ? settledLinked : null;
       setState((prev) => applySignedInResponses(prev, devRes, credRes, effectiveBillRes, effectiveLinkedRes));
@@ -5300,14 +5393,19 @@ function createCloudSyncController(ctx) {
       const res = await bridge.getBillingSummary(effectiveOpts);
       if (isDisposed()) return { ok: false, error: "store disposed" };
       if (isStaleBilling()) return { ok: false, stale: true, error: "" };
-      const summary = normalizeBillingSummary(res);
+      const nextBilling = billingState(res);
+      const summary = nextBilling.billingSummary;
+      setState((prev) => ({ ...prev, ...nextBilling }));
       if (!summary) {
         return { ok: false, error: extractResultErrorMessage("getBillingSummary", res) };
       }
-      setState((prev) => ({ ...prev, billingSummary: summary }));
       return { ok: true, summary };
     } catch (err) {
       if (isStaleBilling()) return { ok: false, stale: true, error: "" };
+      setState((prev) => ({ ...prev, ...billingState({ ok: false, code: (
+        /** @type {any} */
+        err?.code
+      ) }) }));
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   };
@@ -5331,7 +5429,7 @@ function createCloudSyncController(ctx) {
       try {
         const res = typeof bridge.syncProfile === "function" ? await bridge.syncProfile() : await bridge.getState();
         if (isDisposed()) return { ok: false, error: "store disposed" };
-        if (!sameAuthContext(startCtx, authContextOf(getState()), { checkSpace: false })) {
+        if (!sameAuthContext(startCtx, authContextOf(getState()))) {
           return { ok: false, stale: true };
         }
         const nextSnapshot = extractProfileSnapshot(res);
@@ -5395,11 +5493,11 @@ function applyRedeemedSubscription(prev, normalized, sub) {
     ...prev,
     billingSummary: prev.billingSummary ? { ...prev.billingSummary, subscription: sub } : {
       loaded: true,
-      balanceCents: 0,
+      balanceCents: null,
       currency: "USD",
-      quotaLimitCents: null,
-      usedThisPeriodCents: 0,
-      status: "active",
+      quotaLimitCents: void 0,
+      usedThisPeriodCents: null,
+      status: "",
       subscription: sub,
       ledger: []
     }
@@ -5572,9 +5670,6 @@ function createCloudStore(options = {}) {
     setState((prev) => {
       const hasDevice = opts && Object.prototype.hasOwnProperty.call(opts, "targetDeviceId");
       const nextDeviceId = hasDevice ? String(opts.targetDeviceId || "").trim() : normalized === "cloud-local-target" ? prev.targetDeviceId || "" : "";
-      if (normalized === "cloud-local-target" && nextDeviceId && !isRoutableRemoteDevice(prev, nextDeviceId)) {
-        return { ...prev, executionTarget: "local", targetDeviceId: "" };
-      }
       return {
         ...prev,
         executionTarget: normalized,
@@ -5650,6 +5745,10 @@ function createCloudStore(options = {}) {
     dispose,
     refreshDetails,
     syncProfile,
+    switchSpace: (spaceId) => runBridgeCall("syncProfile", [{ spaceId }], (res) => {
+      if (res?.state?.activeSpaceId !== spaceId) throw new Error("SPACE_NOT_FOUND");
+      if (state.activeSpaceId !== spaceId) syncExternalSnapshot(res.state);
+    }, void 0, { requireSameSession: true }),
     reconnect,
     clearFeedback,
     setExecutionTarget,
@@ -5688,11 +5787,11 @@ function createCloudStore(options = {}) {
     grantStanding: (payload) => runBridgeCall("grantStanding", [payload]),
     revokeStanding: (payload) => runBridgeCall("revokeStanding", [payload]),
     listSyncedCredentials: (opts) => runBridgeCall("listSyncedCredentials", opts ? [opts] : []),
-    setCredentialSync: (payload) => runBridgeCall("setCredentialSync", [{ ...payload, revokeUpstream: false }]),
+    setCredentialSync: (payload) => runBridgeCall("setCredentialSync", [{ ...payload, revokeUpstream: false }], void 0, void 0, { requireSameSession: true, requireSameSpace: true }),
     setModelRouting: (payload) => runBridgeCall("setModelRouting", [payload], (res) => {
       const nextPolicy = res?.tierOrder ? res : payload?.policy;
       if (nextPolicy) setState((prev) => ({ ...prev, routingPolicy: nextPolicy }));
-    }),
+    }, void 0, { requireSameSession: true, requireSameSpace: true }),
     getBillingSummary,
     listLinkedServers,
     createLinkedServer: (payload) => {
@@ -5773,13 +5872,16 @@ function createCloudStore(options = {}) {
         isCurrentEpoch: () => reqId === epochs.sandboxConfigGen
       });
     },
-    handoffToLocal: (payload) => runBridgeCall("handoffToLocal", [payload], () => {
+    handoffToLocal: (payload) => runBridgeCall("handoffToLocal", [payload], (res) => {
+      if (res?.applied !== true) return;
       setState((prev) => ({ ...prev, notice: "handoff-local-ok" }));
-    }),
-    handoffToCloud: (payload) => runBridgeCall("handoffToCloud", [payload], () => {
+    }, void 0, { requireSameSession: true, requireSameSpace: true }),
+    handoffToCloud: (payload) => runBridgeCall("handoffToCloud", [payload], (res) => {
+      if (!res?.handoffId) return;
       setState((prev) => ({ ...prev, notice: "handoff-cloud-ok" }));
-    }),
+    }, void 0, { requireSameSession: true, requireSameSpace: true }),
     exportSessionToCloud: (payload) => runBridgeCall("exportSessionToCloud", [payload], (res) => {
+      if (!(res?.cloudSessionId || res?.sessionId || res?.bundleId)) return;
       setState((prev) => ({
         ...prev,
         notice: "bundle-export-ok",
@@ -5790,8 +5892,9 @@ function createCloudStore(options = {}) {
         ...prev,
         lastBundleMigration: { direction: "export", ok: false, error }
       }));
-    }),
+    }, { requireSameSession: true, requireSameSpace: true }),
     importSessionFromCloud: (payload) => runBridgeCall("importSessionFromCloud", [payload], (res) => {
+      if (!(res?.localSessionId || res?.sessionId)) return;
       setState((prev) => ({
         ...prev,
         notice: "bundle-import-ok",
@@ -5802,7 +5905,7 @@ function createCloudStore(options = {}) {
         ...prev,
         lastBundleMigration: { direction: "import", ok: false, error }
       }));
-    })
+    }, { requireSameSession: true, requireSameSpace: true })
   };
 }
 
@@ -6229,6 +6332,48 @@ function createDeepSeekAccountStore(options = {}) {
       }
     }
   };
+}
+
+// vendor/dsh-cloud/client-src/execution-location.js
+var import_device_status2 = __toESM(require_device_status(), 1);
+function reportedTarget(record) {
+  const kind = record?.executionTarget?.kind;
+  const raw = record?.targetMode || kind;
+  const deviceId = String(record?.targetDeviceId || record?.executionTarget?.deviceId || "").trim();
+  if (["local-target", "cloud-local-target", "local-daemon"].includes(raw)) {
+    return { mode: "cloud-local-target", deviceId };
+  }
+  if (raw === "sandbox" || raw === "cloud-sandbox") return { mode: "cloud-sandbox", deviceId: "" };
+  return { mode: "cloud-unconfirmed", deviceId: "" };
+}
+function deviceUnavailable(state, deviceId) {
+  if (!deviceId) return state.tunnelConnected ? "" : "machine.offline";
+  const device = getRoutableRemoteDevices(state).find((item) => (item.deviceId || item.id) === deviceId);
+  if (!device) return "machine.removed";
+  const presence = (0, import_device_status2.decodeDevicePresence)(device);
+  if (presence.revoked) return "machine.removed";
+  return presence.online ? "" : "machine.offline";
+}
+function targetUnavailable(state, target, deviceId) {
+  if (target === "local") return "";
+  if (!state.signedIn || !state.proxyBaseUrl || isDeviceBlocked(state)) return "machine.connectionLost";
+  const space = state.spaces?.find((item) => (item?.spaceId || item?.id) === state.activeSpaceId);
+  if (!state.activeSpaceId) return "machine.unavailable";
+  if (space?.role === "viewer") return "machine.readonly";
+  if (target === "cloud-local-target") return deviceUnavailable(state, deviceId);
+  return sandboxUnavailable(state);
+}
+function sandboxUnavailable(state) {
+  const summary = state.billingSummary;
+  const plan = summary?.subscription;
+  if (state.serverInfo?.capabilities?.cloudSandbox === false) return "machine.nodeNoSandbox";
+  if (!plan?.enforcementEnabled) return "";
+  if (!plan.allowCloudSandbox) return "machine.noSandbox";
+  if (summary.balanceCents < 0 || summary.quotaLimitCents != null && summary.usedThisPeriodCents > summary.quotaLimitCents) return "machine.noQuota";
+  if (summary.status === "frozen") return "account.walletStatusFrozen";
+  if (summary.status === "suspended") return "account.walletStatusSuspended";
+  if (plan.remainingComputeMinutes === 0 && summary.status === "exhausted") return "machine.noQuota";
+  return "";
 }
 
 // vendor/dsh-cloud/client-src/multiplexer-boot.js
@@ -6779,6 +6924,11 @@ function createHarnessRpcBackend({
 
 // vendor/dsh-cloud/client-src/multiplexer-boot.js
 var { createWisleCloudMultiplexer, decodeCloudId } = import_cloud_multiplexer.default;
+function canMountMux(state, alreadyMounted) {
+  return Boolean(
+    state.signedIn && typeof state.proxyBaseUrl === "string" && state.proxyBaseUrl.trim() !== "" && (!isDeviceBlocked(state) || alreadyMounted && state.deviceState?.state === "unpaired")
+  );
+}
 function pickSpaceId(state) {
   if (state.activeSpaceId) return state.activeSpaceId;
   const first = Array.isArray(state.spaces) ? state.spaces[0] : null;
@@ -6803,18 +6953,13 @@ function createTargetResolver(getState, getCreateOverride) {
     }
     const state = getState();
     const target = state.executionTarget;
-    if (!state.signedIn || !state.proxyBaseUrl || isDeviceBlocked(state) || target === "local") {
-      return { backend: "local", mode: "local" };
-    }
+    if (!target || target === "local") return { backend: "local", mode: "local" };
     const spaceId = pickSpaceId(state);
-    if (!spaceId) {
-      return { backend: "local", mode: "local" };
+    const reason = targetUnavailable(state, target, state.targetDeviceId);
+    if (reason) {
+      return { backend: "cloud", spaceId, unavailableReason: translateCloud(globalThis.navigator?.language || "en", reason) };
     }
     if (target === "cloud-local-target") {
-      const targetId = typeof state.targetDeviceId === "string" ? state.targetDeviceId.trim() : "";
-      if (targetId && !isRoutableRemoteDevice(state, targetId)) {
-        return { backend: "local", mode: "local" };
-      }
       return {
         backend: "cloud",
         spaceId,
@@ -6850,39 +6995,25 @@ function buildLocalBackend(originalTransport, originalFileUpload, fetchImpl, wsF
   };
 }
 function buildCloudBackends(state, readState, customFactory, opts = {}) {
-  if (!state.signedIn || !state.proxyBaseUrl) return [];
-  const spaceIds = /* @__PURE__ */ new Set();
-  if (typeof state.activeSpaceId === "string" && state.activeSpaceId) {
-    spaceIds.add(state.activeSpaceId);
-  }
-  for (const sp of Array.isArray(state.spaces) ? state.spaces : []) {
-    const id = typeof sp === "string" ? sp : sp?.spaceId || sp?.id;
-    if (typeof id === "string" && id) spaceIds.add(id);
-  }
+  if (!state.signedIn || !state.proxyBaseUrl || isDeviceBlocked(state)) return [];
+  const spaceId = state.activeSpaceId;
+  if (!spaceId) return [];
+  if (typeof customFactory === "function") return [customFactory(spaceId, state)];
   const baseRoot = trimTrailingSlashes(state.proxyBaseUrl);
-  const descriptors = [];
-  for (const spaceId of spaceIds) {
-    if (typeof customFactory === "function") {
-      descriptors.push(customFactory(spaceId, state));
-    } else {
-      const encodedSpace = encodeURIComponent(spaceId);
-      descriptors.push(createHarnessRpcBackend({
-        spaceId,
-        baseUrl: `${baseRoot}/${encodedSpace}/spaces/${encodedSpace}`,
-        credentials: "omit",
-        wsProtocols: ["wisle.v1"],
-        fetchImpl: opts.fetchImpl,
-        wsFactory: opts.wsFactory,
-        isAvailable: () => {
-          const cur = readState();
-          return Boolean(
-            cur.signedIn && cur.proxyBaseUrl && !isDeviceBlocked(cur)
-          );
-        }
-      }));
+  const encodedSpace = encodeURIComponent(spaceId);
+  const context = authContextOf(state);
+  return [createHarnessRpcBackend({
+    spaceId,
+    baseUrl: `${baseRoot}/${encodedSpace}/spaces/${encodedSpace}`,
+    credentials: "omit",
+    wsProtocols: ["wisle.v1"],
+    fetchImpl: opts.fetchImpl,
+    wsFactory: opts.wsFactory,
+    isAvailable: () => {
+      const cur = readState();
+      return Boolean(cur.proxyBaseUrl && !isDeviceBlocked(cur) && sameAuthContext(context, authContextOf(cur)));
     }
-  }
-  return descriptors;
+  })];
 }
 function restoreWindowGlobals(win, snapshot) {
   if (!win) return;
@@ -6933,14 +7064,7 @@ function bootstrapCloudMultiplexer(options = {}) {
       }
     }
   };
-  const computeSignature = (state) => {
-    const spaces = Array.isArray(state.spaces) ? state.spaces : [];
-    const spaceIds = Array.from(new Set([
-      typeof state.activeSpaceId === "string" ? state.activeSpaceId : "",
-      ...spaces.map((sp) => typeof sp === "string" ? sp : sp?.spaceId || sp?.id || "")
-    ].filter(Boolean))).sort();
-    return `${state.activeSpaceId || ""}|${trimTrailingSlashes(state.proxyBaseUrl)}|${spaceIds.join(",")}`;
-  };
+  const computeSignature = (state) => JSON.stringify([authContextOf(state), trimTrailingSlashes(state.proxyBaseUrl), isDeviceBlocked(state)]);
   const disposeBackends = (list) => {
     for (const item of list) {
       try {
@@ -6978,15 +7102,20 @@ function bootstrapCloudMultiplexer(options = {}) {
         const muxRpc = mux.transport.rpc;
         const wrappedRpc = {
           call: async (channel, endpoint, payload, callOpts) => {
+            const context = authContextOf(getEffectiveState());
             const response = await muxRpc.call(channel, endpoint, payload, callOpts);
+            if (endpoint === "session/list" && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
+              if (sameAuthContext(context, authContextOf(getEffectiveState()), { checkSpace: false })) {
+                return muxRpc.call(channel, endpoint, payload, callOpts);
+              }
+              return { ok: false, error: { code: "gateway/carrier-lost", message: "Cloud account changed" } };
+            }
             if (endpoint === "session/create" && response?.ok && response?.value?.sessionId && store) {
-              const rawMode = response.value.targetMode;
-              const execKind = response.value.executionTarget?.kind;
               const parsed = decodeCloudId(response.value.sessionId);
-              const mode = rawMode === "local-target" || rawMode === "cloud-local-target" || execKind === "local-daemon" ? "cloud-local-target" : parsed ? "cloud-sandbox" : "local";
-              const deviceId = String(
-                response.value.targetDeviceId || response.value.executionTarget?.deviceId || ""
-              ).trim();
+              if (parsed && !sameAuthContext(context, authContextOf(getEffectiveState()))) {
+                return { ok: false, error: { code: "gateway/carrier-lost", message: "Cloud context changed during session creation" } };
+              }
+              const { mode, deviceId } = parsed ? reportedTarget(response.value) : { mode: "local", deviceId: "" };
               store.recordSessionTarget(response.value.sessionId, mode, {
                 spaceId: parsed?.spaceId || "",
                 deviceId
@@ -7031,18 +7160,18 @@ function bootstrapCloudMultiplexer(options = {}) {
   };
   const applyState = (rawState) => {
     if (disposed || !rawState || typeof rawState !== "object") return false;
+    const previousContext = authContextOf(latestState);
     latestState = {
       ...latestState,
       ...rawState,
       deviceState: rawState.deviceState !== void 0 ? normalizeDeviceState(rawState.deviceState, latestState.deviceState) : latestState.deviceState
     };
-    const ready = Boolean(
-      latestState.signedIn && typeof latestState.proxyBaseUrl === "string" && latestState.proxyBaseUrl.trim() !== "" && !isDeviceBlocked(latestState)
-    );
-    if (!ready) {
+    const sameAccount = sameAuthContext(previousContext, authContextOf(latestState), { checkSpace: false });
+    if (!canMountMux(latestState, sameAccount && Boolean(attachedSignature))) {
       if (detachMux()) triggerReconnect();
       return false;
     }
+    if (!sameAccount) detachMux();
     const wasActive = mux !== null;
     const prevSignature = attachedSignature;
     const nextSignature = computeSignature(latestState);
@@ -7054,6 +7183,7 @@ function bootstrapCloudMultiplexer(options = {}) {
       attachMux(latestState);
       attachedSignature = nextSignature;
       mux?.$mux?.reconnectCloud?.();
+      void options.refreshSessions?.();
     }
     return true;
   };
@@ -7734,16 +7864,20 @@ function ExternalAuthSection({ providers, busy, onSelect, t }) {
     )
   );
 }
+function allowsBrowserAuth(info) {
+  return info?.oauth?.enabled === true || info?.authMethods?.includes("pkce");
+}
 function resolveServerDialogState({ state, serverMode, serverOrigin, localProviders, verifiedInfo }) {
   const trimmedOrigin = serverOrigin.trim();
   const savedOrigin = String(state.serverOrigin || "").trim();
   const serverOriginDirty = serverMode === "self-hosted" && Boolean(trimmedOrigin) && (trimmedOrigin !== savedOrigin || state.serverMode !== "self-hosted");
-  const stateProviders = Array.isArray(state.authProviders) ? state.authProviders : [];
-  const sameServerContext = serverMode === (state.serverMode || "self-hosted") || Boolean(trimmedOrigin) && trimmedOrigin === savedOrigin;
-  const authProviders = sameServerContext && stateProviders.length > 0 ? stateProviders : localProviders;
-  const oauthSupported = serverMode === "official" || Boolean(state.serverInfo?.oauth?.enabled);
-  const showReachable = Boolean(verifiedInfo && verifiedInfo.origin === trimmedOrigin);
-  const showAuthActions = serverMode === "self-hosted" && !state.signedIn;
+  const stateProviders = state.authProviders || [];
+  const sameServer = Boolean(trimmedOrigin) && trimmedOrigin === savedOrigin;
+  const showReachable = verifiedInfo?.origin === trimmedOrigin;
+  const info = sameServer ? state.serverInfo : showReachable ? verifiedInfo?.info : null;
+  const authProviders = sameServer && stateProviders.length ? stateProviders : sameServer || showReachable ? localProviders : [];
+  const oauthSupported = serverMode === "official" || allowsBrowserAuth(info);
+  const showAuthActions = serverMode === "self-hosted" && (!state.signedIn || !sameServer && showReachable);
   return { trimmedOrigin, serverOriginDirty, authProviders, oauthSupported, showReachable, showAuthActions };
 }
 function ServerOriginField({
@@ -7776,11 +7910,8 @@ function ServerOriginField({
         className: "dshc-grow",
         value: serverOrigin,
         onChange: (e) => onOriginChange(e?.target ? e.target.value : String(e || "")),
-        onBlur: () => {
-          if (serverOriginDirty && !testingServer) void onApplyServer();
-        },
         onKeyDown: (e) => {
-          if (e?.key === "Enter") {
+          if (e?.key === "Enter" && !e.nativeEvent?.isComposing) {
             e?.preventDefault?.();
             if (serverOriginDirty && !testingServer) void onApplyServer();
           }
@@ -7956,13 +8087,15 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
   const [testingServer, setTestingServer] = React2.useState(false);
   const [submittingPassword, setSubmittingPassword] = React2.useState(false);
   const [verifiedInfo, setVerifiedInfo] = React2.useState(
-    /** @type {{ origin: string, name: string } | null} */
+    /** @type {{ origin: string, name: string, info: any } | null} */
     null
   );
+  const editingOrigin = React2.useRef(false);
   const lastExternalModeRef = React2.useRef(initialMode);
   const lastExternalOriginRef = React2.useRef(typeof state.serverOrigin === "string" ? state.serverOrigin : "");
   React2.useEffect(() => {
     const resolvedMode = state.serverMode === "official" && state.officialAvailable ? "official" : "self-hosted";
+    if (editingOrigin.current) return;
     if (resolvedMode !== lastExternalModeRef.current) {
       lastExternalModeRef.current = resolvedMode;
       setServerMode(resolvedMode);
@@ -7977,16 +8110,10 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
   }, [state.serverMode, state.serverOrigin, state.officialAvailable]);
   React2.useEffect(() => {
     let active = true;
-    const trimmedInputOrigin = serverOrigin.trim();
-    if (serverMode === "self-hosted" && !trimmedInputOrigin) {
-      setLocalProviders([]);
-      return () => {
-        active = false;
-      };
-    }
-    const fallbackOrigin = serverMode === state.serverMode && typeof state.serverOrigin === "string" ? state.serverOrigin.trim() : "";
-    const origin = trimmedInputOrigin || fallbackOrigin;
-    const opts = origin ? { serverOrigin: origin } : void 0;
+    const origin = verifiedInfo?.origin || (serverMode === state.serverMode ? state.serverOrigin : "");
+    setLocalProviders([]);
+    if (serverMode !== "self-hosted" || !origin) return;
+    const opts = { serverOrigin: origin };
     const load = async () => {
       try {
         if (typeof cloudStore?.listAuthProviders === "function") {
@@ -8004,14 +8131,17 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
     return () => {
       active = false;
     };
-  }, [cloudStore, serverMode, state.serverMode, state.serverOrigin]);
+  }, [cloudStore, serverMode, state.serverMode, state.serverOrigin, verifiedInfo?.origin]);
   const switchMode = (nextMode) => {
     if (nextMode === "official" && !officialAvailable) return;
+    editingOrigin.current = true;
     setServerMode(nextMode);
+    setSecretInput("");
     setVerifiedInfo(null);
     cloudStore.clearFeedback?.();
     if (nextMode === "official") {
-      void cloudStore.setServer({ mode: "official" });
+      if (state.signedIn) void cloudStore.switchLinkedServer({ mode: "official" });
+      else void cloudStore.setServer({ mode: "official" });
       onClose?.();
       return;
     }
@@ -8032,9 +8162,9 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
         verify: true
       });
       if (res?.ok !== false) {
-        const info = res?.result?.serverInfo || state.serverInfo;
+        const info = res?.result?.probedServerInfo || res?.result?.serverInfo;
         const serverName = info?.displayName || info?.serverName || info?.name || info?.serverId || trimmed;
-        setVerifiedInfo({ origin: trimmed, name: String(serverName) });
+        setVerifiedInfo({ origin: trimmed, name: String(serverName), info });
       }
     } finally {
       setTestingServer(false);
@@ -8061,7 +8191,7 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
   };
   const handlePasswordSubmit = async (event) => {
     if (event && typeof event.preventDefault === "function") event.preventDefault();
-    if (!email.trim() || !secretInput || !serverOrigin.trim()) return;
+    if (submittingPassword || state.busy || !email.trim() || !secretInput || !serverOrigin.trim()) return;
     setSubmittingPassword(true);
     try {
       const res = await cloudStore.signInPassword({
@@ -8112,7 +8242,9 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
       testingServer,
       trimmedOrigin,
       onOriginChange: (nextVal) => {
+        editingOrigin.current = true;
         setServerOrigin(nextVal);
+        if (nextVal.trim() !== serverOrigin.trim()) setSecretInput("");
         if (verifiedInfo && verifiedInfo.origin !== nextVal.trim()) setVerifiedInfo(null);
       },
       onApplyServer: applyServer,
@@ -8144,7 +8276,7 @@ function CloudServerDialog({ open, onClose, state, cloudStore, t }) {
     oauthDisabled: Boolean(state.busy || state.signInPending || !trimmedOrigin),
     onOAuth: handleOAuth,
     submittingPassword,
-    submitDisabled: submittingPassword || !email.trim() || !secretInput || !trimmedOrigin,
+    submitDisabled: submittingPassword || state.busy || !email.trim() || !secretInput || !trimmedOrigin,
     onPasswordSubmit: handlePasswordSubmit,
     register,
     t
@@ -8424,6 +8556,10 @@ function CreateLinkedServerForm({ name: name2, serverOrigin, allowAny, submittin
     )
   );
 }
+function currentNodeLabel(selfHosted, origin, servers) {
+  if (!selfHosted) return "launcher.officialCloud";
+  return servers.some((srv) => srv.serverOrigin === origin) ? "account.linkedNode" : "launcher.selfHosted";
+}
 var DEFAULT_PANEL_FORM = Object.freeze({
   name: "",
   serverOrigin: "",
@@ -8443,15 +8579,16 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
     ...patch
   }));
   const feedbackSeqRef = React4.useRef(0);
-  const currentUserId = String(state.user?.id || state.user?.userId || "").trim();
+  const currentUserId = state.user?.id || state.user?.userId;
   const contextKey = `${Boolean(state.signedIn)}|${state.serverOrigin || ""}|${currentUserId}`;
   React4.useEffect(() => {
-    patchForm({ submitting: false, copied: false, feedback: null });
+    setRawForm(DEFAULT_PANEL_FORM);
   }, [contextKey]);
   const servers = Array.isArray(state.linkedServers) ? state.linkedServers : [];
   const canManage = Boolean(state.linkedServersEnabled);
   const isSelfHosted = state.serverMode === "self-hosted";
-  const currentOrigin = typeof state.serverOrigin === "string" ? state.serverOrigin.replace(/\/+$/, "") : "";
+  const currentOrigin = String(state.serverOrigin || "").replace(/\/+$/, "");
+  const nodeLabel = currentNodeLabel(isSelfHosted, currentOrigin, servers);
   const handleCreate = async () => {
     const trimmedName = form.name.trim();
     const trimmedOrigin = form.serverOrigin.trim();
@@ -8504,10 +8641,10 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
         h4(
           "span",
           { "data-cloud-current-node-badge": isSelfHosted ? "self-hosted" : "official" },
-          h4(import_dsh_client_ui_primitives3.Tag, { tone: "outline" }, isSelfHosted ? t("launcher.selfHosted") : t("launcher.officialCloud"))
+          h4(import_dsh_client_ui_primitives3.Tag, { tone: "outline" }, t(nodeLabel))
         )
       ),
-      isSelfHosted ? h4(
+      isSelfHosted && state.officialAvailable !== false ? h4(
         import_dsh_client_ui_primitives3.Button,
         {
           type: "button",
@@ -8582,13 +8719,15 @@ function CloudLinkedServersPanel({ state, cloudStore, t }) {
 var React5 = __toESM(require("react"), 1);
 var Primitives5 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var import_dsh_client_ui_primitives4 = require("@deepseek-ai/dsh-client-ui-primitives");
-var import_device_status2 = __toESM(require_device_status(), 1);
+var import_device_status3 = __toESM(require_device_status(), 1);
 var h5 = React5.createElement;
 var isComponentType4 = (comp) => typeof comp === "function" || typeof comp === "object" && comp !== null && "$$typeof" in comp;
 var DEVICE_STATE_KEYS = Object.freeze([
   "unpaired",
   "active",
   "signed-out",
+  "offline",
+  "busy",
   "foreign",
   "tombstone",
   "orphaned",
@@ -8793,7 +8932,12 @@ function SafeDisclosureRow({ icon, title, open, onToggle, children }) {
     open ? children : null
   );
 }
-function SpacesPanel({ state, t }) {
+function spaceDetails(space, t) {
+  const kind = ["personal", "team"].includes(space?.kind) ? t(`account.spaceKind.${space.kind}`) : "";
+  const role = ["owner", "admin", "member", "viewer"].includes(space?.role) ? t(`account.spaceRole.${space.role}`) : "";
+  return [kind, role].filter(Boolean).join(" \xB7 ");
+}
+function SpacesPanel({ state, cloudStore, t }) {
   const spaces = Array.isArray(state.spaces) ? state.spaces : [];
   if (spaces.length === 0) return null;
   return h5(
@@ -8811,12 +8955,25 @@ function SpacesPanel({ state, t }) {
         return h5(
           "div",
           { key: id, className: "dshc-listItem" },
-          h5("span", null, title),
+          h5(
+            "div",
+            { className: "dshc-col" },
+            h5("span", null, title),
+            h5("span", { className: "dshc-caption" }, spaceDetails(sp, t))
+          ),
           h5(
             "div",
             { className: "dshc-row" },
             h5("span", { "data-cloud-space-machine": id }, h5(import_dsh_client_ui_primitives4.Tag, { tone: "outline" }, machineSize)),
-            active ? h5(import_dsh_client_ui_primitives4.Tag, { tone: "outline" }, t("account.spaceActive")) : null
+            active ? h5(import_dsh_client_ui_primitives4.Tag, { tone: "outline" }, t("account.spaceActive")) : h5(import_dsh_client_ui_primitives4.Button, {
+              type: "button",
+              size: "sm",
+              variant: "outline",
+              disabled: state.busy,
+              "data-cloud-space-switch": id,
+              "aria-label": t("account.switchSpaceNamed", { name: title }),
+              onClick: () => void cloudStore.switchSpace(id)
+            }, t("account.switchSpace"))
           )
         );
       })
@@ -8824,15 +8981,17 @@ function SpacesPanel({ state, t }) {
   );
 }
 function resolveDeviceRowState(dev) {
-  const presence = (0, import_device_status2.decodeDevicePresence)(dev);
+  const presence = (0, import_device_status3.decodeDevicePresence)(dev);
   if (presence.revoked || dev?.status === "revoked") return "tombstone";
-  if (typeof dev?.state === "string" && dev.state.trim()) return dev.state.trim();
-  return presence.online ? "active" : "signed-out";
+  if (dev?.state && dev.state !== "active") return dev.state;
+  if (!presence.online) return "offline";
+  return presence.busy ? "busy" : "active";
 }
 function DevicesPanel({ state, cloudStore, t }) {
   const devices = Array.isArray(state.devices) ? state.devices : [];
   const spaceId = state.activeSpaceId || "";
-  const currentDevState = deviceStateNameOf(state);
+  const pairing = deviceStateNameOf(state);
+  const currentDevState = pairing === "active" && !state.tunnelConnected ? "offline" : pairing;
   const deviceReason = formatDeviceReason(t, state.deviceState?.reason);
   return h5(
     "div",
@@ -8892,6 +9051,14 @@ function DevicesPanel({ state, cloudStore, t }) {
     )
   );
 }
+function grantDetails(grant, t) {
+  const tier = grant.allowedTier || grant.scope;
+  return t("account.grantDetails", {
+    device: grant.deviceId || t("account.grantAnyDevice"),
+    scope: t(tier === "run" ? "account.grantScopeRun" : "account.grantScopeReadOnly"),
+    expiry: grant.expiresAtMs ? new Date(grant.expiresAtMs).toLocaleString() : t("account.grantUnknownExpiry")
+  });
+}
 function TrustAndGrantsPanel({ state, cloudStore, t }) {
   const [scope, setScope] = React5.useState("read-only");
   const [workspacePath, setWorkspacePath] = React5.useState("");
@@ -8902,21 +9069,24 @@ function TrustAndGrantsPanel({ state, cloudStore, t }) {
   const trust = state.trustMode || {};
   const effectiveTrustMode = trust.effectiveMode || trust.mode || "enforce";
   const downgradeLocked = Boolean(trust.lockedToEnforce || trust.canDowngrade === false);
-  const grantsLocked = trust.canIssueStandingGrant === false;
-  const handleGrant = () => {
+  const grantsLocked = trust.canIssueStandingGrant === false || !state.activeSpaceId || !state.deviceState?.deviceId;
+  const handleGrant = async () => {
     if (grantsLocked) return;
     const parsed = Number.parseInt(ttlDays, 10);
     const clampedDays = Number.isFinite(parsed) ? Math.min(30, Math.max(1, parsed)) : 30;
     const trimmedPath = workspacePath.trim();
     const trimmedRepo = logicalRepoKey.trim();
     if (!trimmedPath && !trimmedRepo) return;
-    void cloudStore.grantStanding({
+    const result = await cloudStore.grantStanding({
+      spaceId: state.activeSpaceId,
+      deviceId: state.deviceState?.deviceId,
       scope: scope === "run" ? "run" : "read-only",
       ...trimmedPath ? { workspacePath: trimmedPath } : {},
       ...trimmedRepo ? { logicalRepoKey: trimmedRepo } : {},
       ttlDays: clampedDays,
       ...label.trim() ? { label: label.trim() } : {}
     });
+    if (!result?.ok) return;
     setWorkspacePath("");
     setLogicalRepoKey("");
     setLabel("");
@@ -8959,8 +9129,7 @@ function TrustAndGrantsPanel({ state, cloudStore, t }) {
       { className: "dshc-list" },
       grants.map((grant, idx) => {
         const grantId = grant?.grantId || grant?.id || String(idx);
-        const desc = grant?.label || grant?.pathPrefixes?.[0] || grant?.logicalRepoKey || grantId;
-        const tier = grant?.allowedTier || grant?.scope || "read-only";
+        const desc = grant?.label || grant?.workspacePath || grant?.logicalRepoKey || grant?.pathPrefixes?.[0] || grantId;
         return h5(
           "div",
           { key: grantId, className: "dshc-listItem" },
@@ -8968,7 +9137,9 @@ function TrustAndGrantsPanel({ state, cloudStore, t }) {
             "div",
             { className: "dshc-col" },
             h5("span", null, desc),
-            h5("span", { className: "dshc-caption dshc-mono" }, `${tier} \xB7 ${grantId}`)
+            grant.label && grant.workspacePath ? h5("span", { className: "dshc-caption" }, grant.workspacePath) : null,
+            h5("span", { className: "dshc-caption" }, grantDetails(grant, t)),
+            !grant.remoteGrantId ? h5("span", { className: "dshc-caption" }, t("account.grantLocal")) : null
           ),
           h5(
             import_dsh_client_ui_primitives4.Button,
@@ -9098,7 +9269,7 @@ function formatComputeHours(minutes, multiplier) {
 }
 function formatExpiryDate(ms) {
   if (ms === null || ms === void 0 || !Number.isFinite(Number(ms)) || Number(ms) <= 0) return "";
-  return new Date(Number(ms)).toISOString().slice(0, 10);
+  return new Date(Number(ms)).toLocaleDateString("sv-SE");
 }
 function resolveMachineDisabledReason(sub, activeSpace, activeSpaceId, t) {
   if (!activeSpaceId) return t("account.subMachineDisabledNoSpace");
@@ -9272,6 +9443,38 @@ function SubscriptionMachineSizeRow({
     }) : null
   );
 }
+function ComputeStats({ sub, display, t }) {
+  if (!sub.enforcementEnabled && sub.includedComputeMinutes === 0 && sub.maxConcurrentSandboxes === 0) {
+    return h6("div", { className: "dshc-caption" }, t("account.subNoLimit"));
+  }
+  return h6(
+    "div",
+    { className: "dshc-statGrid" },
+    h6(
+      "div",
+      { className: "dshc-statBox", "data-cloud-subscription": "compute" },
+      h6("span", { className: "dshc-caption" }, t("account.subComputeMinutes")),
+      h6("strong", { className: "dshc-mono" }, t("account.subComputeValue", {
+        remaining: sub.remainingComputeMinutes,
+        included: sub.includedComputeMinutes
+      })),
+      h6("div", { className: "dshc-progressTrack" }, h6("div", {
+        className: "dshc-progressFill",
+        style: { width: `${display.computeProgressPct}%` }
+      })),
+      h6("span", { className: "dshc-caption" }, t("account.subHoursEquivalent", {
+        h1: formatComputeHours(sub.remainingComputeMinutes, 1),
+        h2: formatComputeHours(sub.remainingComputeMinutes, 2)
+      }))
+    ),
+    h6(
+      "div",
+      { className: "dshc-statBox", "data-cloud-subscription": "concurrency" },
+      h6("span", { className: "dshc-caption" }, t("account.subConcurrency")),
+      h6("strong", { className: "dshc-mono" }, `${sub.activeSandboxes} / ${sub.maxConcurrentSandboxes}`)
+    )
+  );
+}
 function SubscriptionSummaryBox({
   sub,
   display,
@@ -9304,33 +9507,7 @@ function SubscriptionSummaryBox({
       display.expiryDate ? h6("span", { className: "dshc-caption", "data-cloud-subscription": "expiry" }, t("account.subExpiresAt", { date: display.expiryDate })) : null
     ),
     sub.planId === "free" && sub.enforcementEnabled ? h6("div", { className: "dshc-infoBanner", "data-cloud-subscription": "free-notice" }, t("account.subFreeNotice")) : null,
-    h6(
-      "div",
-      { className: "dshc-statGrid" },
-      h6(
-        "div",
-        { className: "dshc-statBox", "data-cloud-subscription": "compute" },
-        h6("span", { className: "dshc-caption" }, t("account.subComputeMinutes")),
-        h6("strong", { className: "dshc-mono" }, t("account.subComputeValue", {
-          remaining: sub.remainingComputeMinutes,
-          included: sub.includedComputeMinutes
-        })),
-        h6("div", { className: "dshc-progressTrack" }, h6("div", {
-          className: "dshc-progressFill",
-          style: { width: `${display.computeProgressPct}%` }
-        })),
-        h6("span", { className: "dshc-caption" }, t("account.subHoursEquivalent", {
-          h1: formatComputeHours(sub.remainingComputeMinutes, 1),
-          h2: formatComputeHours(sub.remainingComputeMinutes, 2)
-        }))
-      ),
-      h6(
-        "div",
-        { className: "dshc-statBox", "data-cloud-subscription": "concurrency" },
-        h6("span", { className: "dshc-caption" }, t("account.subConcurrency")),
-        h6("strong", { className: "dshc-mono" }, `${sub.activeSandboxes} / ${sub.maxConcurrentSandboxes}`)
-      )
-    ),
+    h6(ComputeStats, { sub, display, t }),
     h6(SubscriptionRedeemRow, {
       redeemCode,
       onRedeemCodeChange,
@@ -9358,7 +9535,7 @@ function SubscriptionSummaryBox({
 }
 function resolveActiveSpaceContext(state) {
   const spacesList = Array.isArray(state.spaces) ? state.spaces : [];
-  const activeSpace = spacesList.find((sp) => (sp?.spaceId || sp?.id) === state.activeSpaceId) || spacesList[0] || null;
+  const activeSpace = state.activeSpaceId ? spacesList.find((sp) => (sp?.spaceId || sp?.id) === state.activeSpaceId) || null : spacesList[0] || null;
   const activeSpaceId = String(state.activeSpaceId || activeSpace?.spaceId || activeSpace?.id || "");
   const currentUserId = String(state.user?.id || state.user?.userId || "").trim();
   const contextKey = `${Boolean(state.signedIn)}|${state.serverOrigin || ""}|${currentUserId}|${activeSpaceId}`;
@@ -9374,7 +9551,7 @@ function resolveBillingPanelContext(state, localBillingState, redeemFeedbackStat
   const localBilling = localBillingState?.key === contextKey ? localBillingState.summary : null;
   const redeemFeedback = redeemFeedbackState?.key === contextKey ? redeemFeedbackState : null;
   const machineFeedback = machineFeedbackState?.key === contextKey ? machineFeedbackState : null;
-  const rawSummary = state.billingSummary || localBilling;
+  const rawSummary = state.billingStatus ? state.billingSummary : state.billingSummary || localBilling;
   const summary = rawSummary?.loaded ? rawSummary : normalizeBillingSummary(rawSummary);
   const currency = summary?.currency || "USD";
   const quotaText = formatBillingQuotaText(summary, currency, t);
@@ -9444,6 +9621,7 @@ function BillingSummaryPanel({ state, cloudStore, t }) {
     redeemReqRef.current += 1;
     machineReqRef.current += 1;
     setLocalBillingState(null);
+    setRedeemCode("");
     setRedeemFeedbackState(null);
     setMachineFeedbackState(null);
     setLoading(false);
@@ -9533,9 +9711,18 @@ function BillingSummaryPanel({ state, cloudStore, t }) {
         t("account.billingRefresh")
       )
     ),
-    !summary ? h6("div", { className: "dshc-caption", "data-cloud-billing": "unavailable" }, t("account.billingUnavailable")) : h6(
+    !summary ? h6(
+      "div",
+      { className: "dshc-caption", "data-cloud-billing": "unavailable", role: "status" },
+      t(loading ? "account.billingLoading" : state.billingStatus === "disabled" ? "account.billingUnavailable" : "account.billingUnknown")
+    ) : h6(
       "div",
       { className: "dshc-col" },
+      h6("div", { className: "dshc-caption", "data-cloud-billing": "owner" }, t("account.billingOwner", {
+        space: display.activeSpaceName,
+        owner: summary.ownerUserId === state.user?.id ? t("account.billingSelf") : summary.ownerUserId || t("account.billingUnknownOwner"),
+        currency
+      })),
       sub ? h6(SubscriptionSummaryBox, {
         sub,
         display,
@@ -9640,7 +9827,10 @@ function buildAccountCenterUrl(serverOrigin) {
   }
 }
 function resolveWisleSubtitle(state, user, serverHost, isCustomSelfHosted, t) {
-  if (state.signedIn) return [user.email || "", serverHost || ""].filter(Boolean).join(" \xB7 ");
+  if (state.signedIn) {
+    const active = state.spaces?.find((sp) => (sp.spaceId || sp.id) === state.activeSpaceId);
+    return [user.email, serverHost, active?.name, spaceDetails(active, t)].filter(Boolean).join(" \xB7 ");
+  }
   if (state.signInPending) return t("account.wisleWaiting");
   if (isCustomSelfHosted) return t("account.wisleSummaryCustom", { host: serverHost });
   return t("account.wisleSummarySignedOut");
@@ -9842,12 +10032,12 @@ function WisleAccountCard({ state, cloudStore, onOpenServerModal, t }) {
           { className: "dshc-advancedBody" },
           h7(CloudLinkedServersPanel, { state, cloudStore, t }),
           h7("div", { className: "dshc-divider" }),
-          h7(SpacesPanel, { state, t }),
+          h7(SpacesPanel, { state, cloudStore, t }),
           h7(DevicesPanel, { state, cloudStore, t }),
           h7("div", { className: "dshc-divider" }),
           h7(BillingSummaryPanel, { state, cloudStore, t }),
           h7("div", { className: "dshc-divider" }),
-          h7(TrustAndGrantsPanel, { state, cloudStore, t })
+          h7(TrustAndGrantsPanel, { key: JSON.stringify([state.serverOrigin, state.user?.id, state.activeSpaceId]), state, cloudStore, t })
         )
       )
     ) : null
@@ -10311,7 +10501,7 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
 }
 function resolveModelSyncScopeState(state, providerId, uploadTarget, selectedScope) {
   const creds = Array.isArray(state.syncedCredentials) ? state.syncedCredentials : [];
-  const providerCreds = creds.filter((item) => item && item.provider === providerId && item.enabled !== false);
+  const providerCreds = creds.filter((item) => item && item.provider === providerId && item.enabled !== false && (!item.status || item.status === "active") && (item.scope !== "space" || !item.spaceId || item.spaceId === state.activeSpaceId));
   const personalSynced = providerCreds.some((item) => (item.scope || "personal") === "personal");
   const spaceSynced = providerCreds.some((item) => item.scope === "space");
   const hasAnySynced = personalSynced || spaceSynced;
@@ -10339,6 +10529,12 @@ function createModelSyncExtras({ cloudStore, useCloudState }) {
       null
     );
     const feedbackSeqRef = React9.useRef(0);
+    const accountKey = [state.serverOrigin, state.user?.id, providerId].join("|");
+    React9.useEffect(() => {
+      setUploadTarget(null);
+      setSelectedScope(null);
+      setFeedback(null);
+    }, [accountKey]);
     const pushFeedback = (kind, text) => {
       feedbackSeqRef.current += 1;
       setFeedback({ seq: feedbackSeqRef.current, kind, text });
@@ -10464,7 +10660,11 @@ function createModelSyncExtras({ cloudStore, useCloudState }) {
         holdMs: feedback.kind === "error" ? 5e3 : 3500,
         onDone: () => setFeedback((cur) => cur && cur.seq === feedback.seq ? null : cur)
       }) : null,
+      secretPromptOpen ? h9("div", { className: "dshc-caption" }, t("modelSync.scopeHint", {
+        scope: scope === "space" ? state.spaces?.find((sp) => (sp.spaceId || sp.id) === uploadTarget?.spaceId)?.name || uploadTarget?.spaceId : t("modelSync.scopePersonal")
+      })) : null,
       secretPromptOpen ? h9(SecretUploadForm, {
+        key: accountKey,
         providerId,
         busy: state.busy,
         onSubmit: (secret) => {
@@ -10482,21 +10682,28 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
     if (!cloudStore.isAvailable() || !state.signedIn) {
       return null;
     }
-    const routingPreset = routingPresetOf(state.routingPolicy);
+    const space = state.spaces?.find((item) => (item.id || item.spaceId) === state.activeSpaceId);
+    const blocked = space?.blockServerFallback === true;
+    const routingPreset = blocked || state.routingPolicy?.blockServerFallback ? "personal-no-fallback" : "personal-first";
+    const saved = routingPresetOf(state.routingPolicy);
+    const description = [
+      t("modelSync.routingDesc"),
+      blocked ? t("modelSync.spaceBlocked") : "",
+      saved === "space-first" || saved === "server-first" ? t("modelSync.savedOrder") : ""
+    ].filter(Boolean).join(" ");
     const handlePolicyChange = (preset) => {
       void cloudStore.setModelRouting({
         ...state.activeSpaceId ? { spaceId: state.activeSpaceId } : {},
-        policy: buildRoutingPolicy(preset)
+        policy: { ...state.routingPolicy, blockServerFallback: blocked || buildRoutingPolicy(preset).blockServerFallback }
       });
     };
     const selectEl = h9(import_dsh_client_ui_primitives7.SettingsSelect, {
       variant: "inline",
       portal: true,
       value: routingPreset,
+      disabled: blocked || state.busy,
       options: [
         { id: "personal-first", label: t("modelSync.policyPersonalFirst") },
-        { id: "space-first", label: t("modelSync.policySpaceFirst") },
-        { id: "server-first", label: t("modelSync.policyServerFirst") },
         { id: "personal-no-fallback", label: t("modelSync.policyPersonalNoFallback") }
       ],
       onChange: handlePolicyChange,
@@ -10515,7 +10722,7 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
             SettingsRow2,
             {
               title: t("modelSync.routingLabel"),
-              description: t("modelSync.routingDesc"),
+              description,
               control: selectEl
             }
           )
@@ -10532,7 +10739,7 @@ function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
           "div",
           { className: "dshc-col" },
           h9("span", { className: "dshc-cardTitle" }, t("modelSync.routingGroupTitle")),
-          h9("span", { className: "dshc-caption" }, t("modelSync.routingDesc"))
+          h9("span", { className: "dshc-caption" }, description)
         ),
         selectEl
       )
@@ -10642,7 +10849,7 @@ var import_dsh_client_ui_primitives10 = require("@deepseek-ai/dsh-client-ui-prim
 // vendor/dsh-cloud/client-src/hybrid-environment.js
 var React11 = __toESM(require("react"), 1);
 var import_cloud_multiplexer2 = __toESM(require_cloud_multiplexer(), 1);
-var import_device_status3 = __toESM(require_device_status(), 1);
+var import_device_status4 = __toESM(require_device_status(), 1);
 var { decodeCloudId: decodeCloudId2 } = import_cloud_multiplexer2.default;
 var h11 = React11.createElement;
 function firstTruthyString(values) {
@@ -10660,9 +10867,9 @@ function collectStateDevices(state) {
 }
 function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, localHostname, t }) {
   const targetDeviceId = firstTruthyString([
-    state.sessionTargetMeta?.[sessionId]?.deviceId,
     sessionMeta?.targetDeviceId,
-    sessionMeta?.executionTarget?.deviceId
+    sessionMeta?.executionTarget?.deviceId,
+    state.sessionTargetMeta?.[sessionId]?.deviceId
   ]);
   const deviceLists = collectStateDevices(state);
   const matchedDevices = targetDeviceId ? deviceLists.filter((dev) => dev && String(dev.deviceId || dev.id || "").trim() === targetDeviceId) : [];
@@ -10674,8 +10881,9 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
     return {
       triggerIcon: h11(LaptopIcon, { size: 16 }),
       triggerLabel: localHostname,
-      triggerDotClass: "dshc-machineDot dshc-machineDotOnline",
-      envSubtitle: t("sessionEnv.cloudLocalSubtitle")
+      triggerDotClass: state.tunnelConnected ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot",
+      envSubtitle: t("sessionEnv.cloudLocalSubtitle"),
+      locationHint: t(state.tunnelConnected ? "machine.cloudLocalFiles" : "machine.offline")
     };
   }
   const matchedOther = matchedDevices[0] || null;
@@ -10689,19 +10897,21 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
       matchedOther.id,
       targetDeviceId
     ]);
-    const online = (0, import_device_status3.isDeviceOnline)(matchedOther);
+    const online = (0, import_device_status4.isDeviceOnline)(matchedOther);
     return {
       triggerIcon: h11(ServerIcon, { size: 16 }),
       triggerLabel: resolvedName,
       triggerDotClass: online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot",
-      envSubtitle: t("sessionEnv.cloudLocalSubtitle")
+      envSubtitle: t("sessionEnv.deviceSubtitle"),
+      locationHint: t(online ? "machine.pairedFiles" : "machine.offline")
     };
   }
   return {
     triggerIcon: h11(ServerIcon, { size: 16 }),
-    triggerLabel: t("badge.cloudLocal"),
-    triggerDotClass: "dshc-machineDot dshc-machineDotOnline",
-    envSubtitle: t("sessionEnv.cloudLocalSubtitle")
+    triggerLabel: targetDeviceId || t("sessionEnv.unknownDevice"),
+    triggerDotClass: "dshc-machineDot",
+    envSubtitle: t("sessionEnv.deviceSubtitle"),
+    locationHint: t("machine.removed")
   };
 }
 function resolveActiveSshMachine(remoteMachines, remoteCurrentId, remoteStatus) {
@@ -10731,22 +10941,34 @@ function resolveConversationEnvironment({
         triggerIcon: h11(ServerIcon, { size: 16 }),
         triggerLabel: String(activeSshMachine.name || activeSshMachine.host),
         triggerDotClass: "dshc-machineDot dshc-machineDotOnline",
-        envSubtitle: t("sessionEnv.sshSubtitle")
+        envSubtitle: t("sessionEnv.sshSubtitle"),
+        locationHint: t("machine.sshFiles")
       };
     }
     return {
       triggerIcon: h11(LaptopIcon, { size: 16 }),
       triggerLabel: localHostname,
       triggerDotClass: "dshc-machineDot dshc-machineDotOnline",
-      envSubtitle: t("sessionEnv.localSubtitle")
+      envSubtitle: t("sessionEnv.localSubtitle"),
+      locationHint: t("machine.localFiles")
     };
   }
-  if (badgeKind !== "cloud-local") {
+  if (badgeKind === "cloud-unconfirmed") {
+    return {
+      triggerIcon: h11(CloudOutlineIcon, { size: 16 }),
+      triggerLabel: t("badge.unconfirmed"),
+      triggerDotClass: "dshc-machineDot",
+      envSubtitle: t("sessionEnv.unknownDevice"),
+      locationHint: t("machine.needsReview")
+    };
+  }
+  if (badgeKind === "cloud-sandbox") {
     return {
       triggerIcon: h11(CloudOutlineIcon, { size: 16 }),
       triggerLabel: t("machine.cloud"),
       triggerDotClass: "dshc-machineDot dshc-machineDotCloud",
-      envSubtitle: t("sessionEnv.cloudSandboxSubtitle")
+      envSubtitle: t("sessionEnv.cloudSandboxSubtitle"),
+      locationHint: t("machine.cloudFiles")
     };
   }
   return resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, localHostname, t });
@@ -10757,9 +10979,19 @@ function findActiveSshMachine(activeTarget, remoteMachines, sshConnectedId, remo
   if (matched) return matched;
   return remoteStatus.host ? { id: sshConnectedId || "ssh", name: remoteStatus.host, host: remoteStatus.host } : null;
 }
+function locationHintKey(id) {
+  if (id === "cloud-sandbox") return "machine.cloudFiles";
+  if (id === "cloud-this-pc") return "machine.cloudLocalFiles";
+  if (id === "local") return "machine.localFiles";
+  return id.startsWith("ssh:") ? "machine.sshFiles" : "machine.pairedFiles";
+}
+function findPairedTarget(devices, target, deviceId) {
+  if (target !== "cloud-local-target" || !deviceId) return null;
+  return devices.find((dev) => String(dev.deviceId || dev.id || "") === String(deviceId));
+}
 function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remoteMachines, remoteCurrentId, remoteStatus, t }) {
-  const activeTarget = state.signedIn ? state.executionTarget || "local" : "local";
-  const selectedCloudDev = activeTarget === "cloud-local-target" && state.targetDeviceId ? otherCloudDevices.find((dev) => String(dev.deviceId || dev.id || "") === String(state.targetDeviceId)) : null;
+  const activeTarget = state.signedIn ? state.executionTarget : "local";
+  const selectedCloudDev = findPairedTarget(otherCloudDevices, activeTarget, state.targetDeviceId);
   const sshConnectedId = remoteStatus?.connected ? String(remoteStatus.machineId || remoteCurrentId || "") : "";
   const activeSshMachine = findActiveSshMachine(activeTarget, remoteMachines, sshConnectedId, remoteStatus);
   let triggerIcon = h11(LaptopIcon, { size: 16 });
@@ -10772,19 +11004,25 @@ function resolveHeroEnvironment({ state, localHostname, otherCloudDevices, remot
     triggerDotClass = "dshc-machineDot dshc-machineDotCloud";
     selectedTopId = "cloud-sandbox";
   } else if (selectedCloudDev) {
-    const online = (0, import_device_status3.isDeviceOnline)(selectedCloudDev);
+    const online = (0, import_device_status4.isDeviceOnline)(selectedCloudDev);
     const devId = selectedCloudDev.deviceId || selectedCloudDev.id;
     triggerIcon = h11(ServerIcon, { size: 16 });
     triggerLabel = String(selectedCloudDev.name || selectedCloudDev.hostname || devId);
     triggerDotClass = online ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot";
     selectedTopId = `cloud-dev:${devId}`;
+  } else if (activeTarget === "cloud-local-target") {
+    triggerLabel = state.targetDeviceId || t("badge.cloudLocal");
+    triggerDotClass = !state.targetDeviceId && state.tunnelConnected ? "dshc-machineDot dshc-machineDotOnline" : "dshc-machineDot";
+    selectedTopId = state.targetDeviceId ? `cloud-dev:${state.targetDeviceId}` : "cloud-this-pc";
   } else if (activeSshMachine) {
     triggerIcon = h11(ServerIcon, { size: 16 });
     triggerLabel = String(activeSshMachine.name || activeSshMachine.host);
     triggerDotClass = "dshc-machineDot dshc-machineDotOnline";
     selectedTopId = `ssh:${activeSshMachine.id}`;
   }
+  const reason = targetUnavailable(state, activeTarget, state.targetDeviceId);
   return {
+    locationHint: t(reason || locationHintKey(selectedTopId)),
     activeTarget,
     sshConnectedId,
     activeSshMachine,
@@ -10799,6 +11037,7 @@ function buildConversationMenuItems({
   activeSessionDecoded,
   triggerLabel,
   envSubtitle,
+  locationHint = "",
   triggerDotClass,
   t
 }) {
@@ -10812,7 +11051,8 @@ function buildConversationMenuItems({
         "div",
         { className: "dshc-sessionEnvInfo" },
         h11("span", { className: "dshc-sessionEnvTitle" }, triggerLabel),
-        h11("span", { className: "dshc-sessionEnvSub" }, envSubtitle)
+        h11("span", { className: "dshc-sessionEnvSub" }, envSubtitle),
+        h11("span", { className: "dshc-locationHint" }, locationHint)
       ),
       h11("span", { className: triggerDotClass, "aria-hidden": "true" })
     )
@@ -10933,7 +11173,7 @@ function normalizeSessionMode(rawMode, execKind) {
     return "cloud-local-target";
   }
   if (mode === "sandbox" || mode === "cloud-sandbox") return "cloud-sandbox";
-  if (mode === "local") return "local";
+  if (mode === "local" || mode === "cloud-unconfirmed") return mode;
   return "";
 }
 function resolveSessionMetaSource(raw, sessionsSvc, createdId) {
@@ -10951,9 +11191,9 @@ function collectMetaModeAndSpace(resObj, storeMeta, listed, inStoreMode, parsed)
   const rawMode = firstDefined([
     resObj?.targetMode,
     resObj?.executionTarget?.kind,
+    listed?.targetMode,
     storeMeta?.mode,
-    inStoreMode,
-    listed?.targetMode
+    inStoreMode
   ]);
   const execKind = firstDefined([resObj?.executionTarget?.kind, listed?.executionTarget?.kind]);
   const mode = normalizeSessionMode(rawMode, execKind);
@@ -10965,9 +11205,9 @@ function collectMetaDeviceId(resObj, storeMeta, listed) {
     resObj?.targetDeviceId,
     resObj?.executionTarget?.deviceId,
     resObj?.deviceId,
-    storeMeta?.deviceId,
     listed?.targetDeviceId,
-    listed?.executionTarget?.deviceId
+    listed?.executionTarget?.deviceId,
+    storeMeta?.deviceId
   ]);
 }
 function extractActualSessionMeta(createdId, raw, cloudState, sessionsSvc) {
@@ -10977,7 +11217,8 @@ function extractActualSessionMeta(createdId, raw, cloudState, sessionsSvc) {
   const parsed = createdId ? decodeCloudId2(createdId) : null;
   const { mode, spaceId } = collectMetaModeAndSpace(resObj, storeMeta, listed, inStoreMode, parsed);
   const deviceId = collectMetaDeviceId(resObj, storeMeta, listed);
-  return { mode, spaceId, deviceId, hasStoreRecord: Boolean(inStoreMode) };
+  const pending = parsed && (!mode || mode === "cloud-local-target" && !deviceId);
+  return { mode: pending ? "cloud-unconfirmed" : mode, spaceId, deviceId, hasStoreRecord: Boolean(inStoreMode) };
 }
 function needsCloudSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevDeviceId, sessionId, parsed, state }) {
   if (!sessionId || !parsed) return true;
@@ -11009,8 +11250,7 @@ function extractCreateError(res) {
 }
 function matchesCloudLocalTarget({ nextDeviceId, actualMeta }) {
   if (actualMeta.mode && actualMeta.mode !== "cloud-local-target") return false;
-  if (nextDeviceId && actualMeta.deviceId && actualMeta.deviceId !== nextDeviceId) return false;
-  if (nextDeviceId && actualMeta.hasStoreRecord && !actualMeta.deviceId) return false;
+  if (!actualMeta.deviceId || nextDeviceId && actualMeta.deviceId !== nextDeviceId) return false;
   return true;
 }
 function matchesTargetSession({ nextTarget, nextSpaceId, nextDeviceId, createdId, actualMeta }) {
@@ -11023,6 +11263,7 @@ function matchesTargetSession({ nextTarget, nextSpaceId, nextDeviceId, createdId
   if (nextSpaceId && (parsedCloud.spaceId !== nextSpaceId || actualMeta.spaceId && actualMeta.spaceId !== nextSpaceId)) {
     return false;
   }
+  if (actualMeta.mode === "cloud-unconfirmed") return true;
   if (nextTarget === "cloud-sandbox") {
     return (!actualMeta.mode || actualMeta.mode === "cloud-sandbox") && !actualMeta.deviceId;
   }
@@ -11095,12 +11336,12 @@ async function invokeBundleBridge(cloudStore, method, payload) {
   try {
     if (typeof cloudStore?.[method] === "function") {
       const res = await cloudStore[method](payload);
-      if (res && typeof res === "object") return res;
+      return res && typeof res === "object" ? res : { ok: false };
     }
     const bridgeFn = globalThis?.window?.shell?.cloud?.[method];
     if (typeof bridgeFn === "function") {
       const raw = await bridgeFn(payload);
-      return raw && typeof raw === "object" ? raw : { ok: true };
+      return raw && typeof raw === "object" ? raw : { ok: false };
     }
     return { ok: false, error: `${method} unavailable` };
   } catch (err) {
@@ -11122,7 +11363,7 @@ function buildImportPayload({ decoded, activeSpaceId, cloudSessionInput, bundleI
       spaceId: targetSpaceId,
       ...targetCloudId ? { sessionId: targetCloudId, cloudSessionId: targetCloudId } : {},
       ...trimmedBundleId ? { bundleId: trimmedBundleId } : {},
-      ...targetWorkspace ? { targetWorkspacePath: targetWorkspace } : {}
+      ...targetWorkspace ? { targetCwd: targetWorkspace, targetWorkspacePath: targetWorkspace } : {}
     }
   };
 }
@@ -11187,7 +11428,7 @@ function TransferModeCard({ value, selected, title, desc, busy, onSelect }) {
     h12("p", { className: "dshc-transferModeDesc" }, desc)
   );
 }
-function TransferField({ label, value, onChange, placeholder }) {
+function TransferField({ label, value, onChange, placeholder, disabled }) {
   return h12(
     "div",
     { className: "dshc-field" },
@@ -11195,6 +11436,7 @@ function TransferField({ label, value, onChange, placeholder }) {
     h12(import_dsh_client_ui_primitives8.Input, {
       variant: "form",
       value,
+      disabled,
       onChange: (e) => onChange(readInputValue(e)),
       placeholder,
       "aria-label": label
@@ -11204,8 +11446,8 @@ function TransferField({ label, value, onChange, placeholder }) {
 function TransferAdvancedFields({
   mode,
   isToLocal,
-  snapshotId,
-  setSnapshotId,
+  needsSourceId,
+  busy,
   buildCmd,
   setBuildCmd,
   cloudSessionInput,
@@ -11219,13 +11461,8 @@ function TransferAdvancedFields({
       "div",
       { className: "dshc-transferAdvancedFields", "data-transfer-advanced-fields": "true" },
       h12(TransferField, {
-        label: t("handoff.snapshotId"),
-        value: snapshotId,
-        onChange: setSnapshotId,
-        placeholder: t("handoff.snapshotPlaceholder")
-      }),
-      h12(TransferField, {
         label: t("handoff.buildCommand"),
+        disabled: busy,
         value: buildCmd,
         onChange: setBuildCmd,
         placeholder: t("handoff.buildCommandPlaceholder")
@@ -11244,13 +11481,15 @@ function TransferAdvancedFields({
       "div",
       { className: "dshc-transferAdvancedFields", "data-transfer-advanced-fields": "true" },
       h12(TransferField, {
-        label: t("bundle.cloudSessionId"),
+        label: t(needsSourceId ? "bundle.sessionId" : "bundle.cloudSessionId"),
+        disabled: busy,
         value: cloudSessionInput,
         onChange: setCloudSessionInput,
-        placeholder: t("bundle.cloudSessionPlaceholder")
+        placeholder: t(needsSourceId ? "bundle.pasteSession" : "bundle.cloudSessionPlaceholder")
       }),
       h12(TransferField, {
-        label: t("bundle.bundleId"),
+        label: t(needsSourceId ? "bundle.copyId" : "bundle.bundleId"),
+        disabled: busy,
         value: bundleIdInput,
         onChange: setBundleIdInput,
         placeholder: t("bundle.bundleIdPlaceholder")
@@ -11263,12 +11502,36 @@ function TransferAdvancedFields({
     h12("div", { className: "dshc-caption" }, t("transfer.advancedCopyToCloudHint"))
   );
 }
+function TransferReceipt({ receipt }) {
+  return h12(
+    "div",
+    { className: "dshc-form", "data-transfer-receipt": "true", role: "status" },
+    h12("p", null, receipt.text),
+    receipt.id ? h12(
+      "label",
+      { className: "dshc-field" },
+      h12("span", { className: "dshc-fieldLabel" }, receipt.label),
+      h12(import_dsh_client_ui_primitives8.Input, {
+        variant: "form",
+        value: receipt.id,
+        readOnly: true,
+        "aria-label": receipt.label,
+        onFocus: (e) => e.target.select()
+      })
+    ) : null
+  );
+}
+function hasTransferSource({ mode, isToLocal, repoPath, snapshotId, needsSourceId, cloudSessionInput, bundleIdInput }) {
+  if (mode === "live") return Boolean(repoPath.trim() && (!isToLocal || snapshotId.trim()));
+  return !needsSourceId || Boolean(cloudSessionInput.trim() || bundleIdInput.trim());
+}
 function SessionTransferModal({
   open,
   direction,
   mode,
   setMode,
   activeSpaceId,
+  receipt,
   isCloudSession,
   repoPath,
   setRepoPath,
@@ -11292,20 +11555,29 @@ function SessionTransferModal({
   const liveDesc = isToLocal ? t("transfer.modeLiveToLocalDesc") : t("transfer.modeLiveToCloudDesc");
   const copyDesc = isToLocal ? t("transfer.modeCopyToLocalDesc") : t("transfer.modeCopyToCloudDesc");
   const missingSpace = !activeSpaceId;
-  const missingLivePath = mode === "live" && !repoPath.trim();
-  const missingImportTarget = mode === "copy" && isToLocal && !isCloudSession && !cloudSessionInput.trim() && !bundleIdInput.trim();
-  const submitDisabled = busy || missingSpace || missingLivePath || missingImportTarget;
+  const needsSourceId = mode === "copy" && isToLocal && !isCloudSession;
+  const repoLabel = mode === "copy" ? t("bundle.targetWorkspace") : t("transfer.repoFolderLabel");
+  const submitDisabled = busy || missingSpace || !hasTransferSource({
+    mode,
+    isToLocal,
+    repoPath,
+    snapshotId,
+    needsSourceId,
+    cloudSessionInput,
+    bundleIdInput
+  });
   return h12(
     import_dsh_client_ui_primitives8.Modal,
     {
       open,
       className: "dshc-transferModal",
+      contentClassName: "dshc-transferContent",
       onClose: () => {
         if (!busy) onClose();
       },
       title: isToLocal ? t("transfer.titleToLocal") : t("transfer.titleToCloud"),
       closeLabel: t("common.close"),
-      footer: h12(
+      footer: receipt ? h12(import_dsh_client_ui_primitives8.Button, { variant: "primary", size: "sm", onClick: onClose }, t("common.close")) : h12(
         React12.Fragment,
         null,
         h12(import_dsh_client_ui_primitives8.Button, { variant: "ghost", size: "sm", disabled: busy, onClick: onClose }, t("handoff.cancel")),
@@ -11320,11 +11592,11 @@ function SessionTransferModal({
             loading: busy,
             onClick: () => onConfirm()
           },
-          t("transfer.confirm")
+          mode === "copy" ? t(isToLocal ? "bundle.import" : "bundle.export") : t(isToLocal ? "handoff.restore" : "handoff.stage")
         )
       )
     },
-    h12(
+    receipt ? h12(TransferReceipt, { receipt }) : h12(
       "div",
       { className: "dshc-form", "data-session-transfer-modal": "true" },
       missingSpace ? h12(
@@ -11352,10 +11624,17 @@ function SessionTransferModal({
           onSelect: setMode
         })
       ),
-      h12(
+      mode === "live" && isToLocal ? h12(TransferField, {
+        label: t("handoff.snapshotId"),
+        value: snapshotId,
+        onChange: setSnapshotId,
+        disabled: busy,
+        placeholder: t("handoff.snapshotPlaceholder")
+      }) : null,
+      mode === "copy" && !isToLocal ? null : h12(
         "div",
         { className: "dshc-field" },
-        h12("div", { className: "dshc-fieldLabel" }, t("transfer.repoFolderLabel")),
+        h12("div", { className: "dshc-fieldLabel" }, repoLabel),
         h12(
           "div",
           { className: "dshc-pathFieldRow" },
@@ -11363,9 +11642,10 @@ function SessionTransferModal({
             variant: "form",
             className: "dshc-grow",
             value: repoPath,
+            disabled: busy,
             onChange: (e) => setRepoPath(readInputValue(e)),
             placeholder: t("transfer.repoFolderPlaceholder"),
-            "aria-label": t("transfer.repoFolderLabel")
+            "aria-label": repoLabel
           }),
           h12(
             import_dsh_client_ui_primitives8.Button,
@@ -11384,15 +11664,15 @@ function SessionTransferModal({
       h12(
         SafeDisclosureRow2,
         {
-          title: t("transfer.advancedOptions"),
+          title: t(needsSourceId ? "bundle.chooseId" : "transfer.advancedOptions"),
           open: advancedOpen,
           onToggle: () => setAdvancedOpen(!advancedOpen)
         },
         h12(TransferAdvancedFields, {
           mode,
           isToLocal,
-          snapshotId,
-          setSnapshotId,
+          needsSourceId,
+          busy,
           buildCmd,
           setBuildCmd,
           cloudSessionInput,
@@ -11413,11 +11693,13 @@ var h13 = React13.createElement;
 function resolveSessionBadgeKind(sessionId, state, sessionMeta) {
   const decoded = decodeCloudId4(sessionId);
   if (!decoded) return null;
-  const tracked = state.sessionTargets?.[sessionId];
-  if (tracked === "cloud-local-target" || sessionMeta?.targetMode === "local-target" || sessionMeta?.executionTarget?.kind === "local-daemon") {
-    return "cloud-local";
-  }
-  return "cloud-sandbox";
+  const reported = reportedTarget(sessionMeta);
+  const mode = reported.mode === "cloud-unconfirmed" ? state.sessionTargets?.[sessionId] : reported.mode;
+  if (mode === "cloud-sandbox") return "cloud-sandbox";
+  if (mode !== "cloud-local-target") return "cloud-unconfirmed";
+  const deviceId = reported.deviceId || state.sessionTargetMeta?.[sessionId]?.deviceId;
+  if (!deviceId) return "cloud-unconfirmed";
+  return deviceId === state.deviceState?.deviceId ? "cloud-local" : "cloud-device";
 }
 function createSessionRowBadge({ useCloudState }) {
   return function CloudSessionRowBadge({ sessionId, useSessions, t }) {
@@ -11425,9 +11707,13 @@ function createSessionRowBadge({ useCloudState }) {
     const sessionMeta = typeof useSessions === "function" ? useSessions((s) => s?.byId?.[sessionId]) : void 0;
     const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
     if (!kind) return null;
-    const className = kind === "cloud-local" ? "dshc-badge dshc-badgeHybrid" : "dshc-badge dshc-badgeCloud";
-    const labelKey = kind === "cloud-local" ? "badge.cloudLocal" : "badge.cloudSandbox";
-    const titleKey = kind === "cloud-local" ? "badge.cloudLocalTitle" : "badge.cloudSandboxTitle";
+    const [labelKey, titleKey] = {
+      "cloud-local": ["badge.cloudLocal", "machine.cloudLocalFiles"],
+      "cloud-device": ["badge.cloudDevice", "machine.pairedFiles"],
+      "cloud-sandbox": ["badge.cloudSandbox", "machine.cloudFiles"],
+      "cloud-unconfirmed": ["badge.unconfirmed", "machine.needsReview"]
+    }[kind];
+    const className = kind === "cloud-local" || kind === "cloud-device" ? "dshc-badge dshc-badgeHybrid" : "dshc-badge dshc-badgeCloud";
     return h13("span", { className, title: t(titleKey), "data-cloud-badge": kind }, t(labelKey));
   };
 }
@@ -11441,7 +11727,7 @@ function buildHandoffCall(cloudStore, modal, activeSpaceId, trimmedPath) {
     return cloudStore.handoffToLocal({
       spaceId: activeSpaceId,
       sessionId: targetSessionId,
-      snapshotId: modal.snapshotId.trim() || "latest",
+      snapshotId: modal.snapshotId.trim(),
       targetRepoPath: trimmedPath,
       ...buildCmd ? { runBuildCommand: buildCmd } : {}
     });
@@ -11451,6 +11737,23 @@ function buildHandoffCall(cloudStore, modal, activeSpaceId, trimmedPath) {
     sessionId: targetSessionId,
     sourceRepoPath: trimmedPath
   });
+}
+function handoffError(response, t) {
+  if (response?.stale) return t("transfer.changed");
+  const detail = response?.raw || response;
+  const code = detail?.code || detail?.error?.code;
+  if (code === "HANDOFF_TARGET_MODIFIED") return t("handoff.conflict");
+  if (code === "CLOUD_SESSION_CHANGED") return t("transfer.changed");
+  return response?.error || response?.message || t("handoff.failed");
+}
+function handoffReceipt(data, local, path, t) {
+  if (local) {
+    if (data.applied !== true) return null;
+    const buildFailed = data.buildResult && data.buildResult.exitCode !== 0;
+    return { text: t(buildFailed ? "handoff.buildFailed" : "handoff.applied", { path }) };
+  }
+  if (typeof data.handoffId !== "string" || !data.handoffId.trim()) return null;
+  return { text: t("handoff.success"), id: data.handoffId, label: t("handoff.snapshotId") };
 }
 function resolveExportRequest(cloudStore, snapshot, opts) {
   const modal = opts.sessionId ? null : snapshot.transfer;
@@ -11474,17 +11777,18 @@ function resolveImportRequest(cloudStore, snapshot, opts) {
   return buildImportPayload({ decoded, activeSpaceId, cloudSessionInput, bundleIdInput, workspaceInput, cwd: opts.cwd });
 }
 function unwrapBridgeData(res) {
-  return res.result && typeof res.result === "object" ? res.result : res;
+  return res?.result && typeof res.result === "object" ? res.result : res || {};
 }
 function createCloudSessionController({ cloudStore, translate }) {
   const tFn = typeof translate === "function" ? translate : (k) => k;
   let seq = 0;
   let snapshot = {
     transfer: (
-      /** @type {{ direction: 'toLocal' | 'toCloud', mode: 'live' | 'copy', sessionId: string, decoded: any, spaceId: string, repoPath: string, snapshotId: string, buildCmd: string, cloudSessionInput: string, bundleIdInput: string, advancedOpen: boolean } | null} */
+      /** @type {{ direction: 'toLocal' | 'toCloud', mode: 'live' | 'copy', context: ReturnType<typeof authContextOf>, sessionId: string, decoded: any, spaceId: string, repoPath: string, snapshotId: string, buildCmd: string, cloudSessionInput: string, bundleIdInput: string, advancedOpen: boolean } | null} */
       null
     ),
     busy: false,
+    receipt: null,
     toast: (
       /** @type {{ id: number, kind: 'ok' | 'error', text: string, source: 'bundle' | 'handoff' } | null} */
       null
@@ -11503,22 +11807,26 @@ function createCloudSessionController({ cloudStore, translate }) {
     snapshot = typeof patch === "function" ? patch(snapshot) : { ...snapshot, ...patch };
     emit();
   };
-  const openTransfer = ({ direction, mode = "live", sessionId, cwd }) => {
+  const openTransfer = ({ direction, mode = "copy", sessionId, cwd }) => {
+    if (snapshot.busy) return;
     const decoded = decodeCloudId4(sessionId);
     const resolvedDirection = direction || (decoded ? "toLocal" : "toCloud");
     setSnapshot({
+      receipt: null,
+      toast: null,
       transfer: {
+        context: authContextOf(cloudStore.getSnapshot()),
         direction: resolvedDirection,
         mode,
         sessionId,
         decoded,
         spaceId: resolveSpaceIdFor(cloudStore, decoded),
-        repoPath: typeof cwd === "string" ? cwd : "",
-        snapshotId: "latest",
+        repoPath: !decoded && typeof cwd === "string" ? cwd : "",
+        snapshotId: "",
         buildCmd: "",
         cloudSessionInput: decoded ? decoded.rawId : "",
         bundleIdInput: "",
-        advancedOpen: false
+        advancedOpen: resolvedDirection === "toLocal" && !decoded
       }
     });
   };
@@ -11526,80 +11834,70 @@ function createCloudSessionController({ cloudStore, translate }) {
     setSnapshot((prev) => prev.transfer ? { ...prev, transfer: { ...prev.transfer, ...patch } } : prev);
   };
   const closeTransfer = () => {
-    setSnapshot({ transfer: null });
+    if (!snapshot.busy) setSnapshot({ transfer: null, receipt: null });
+  };
+  const fail = (source, text) => {
+    setSnapshot({ busy: false, toast: { id: ++seq, kind: "error", text, source } });
+  };
+  const begin = (spaceId, source) => {
+    if (snapshot.busy || snapshot.receipt) return false;
+    const before = snapshot.transfer?.context;
+    const current = authContextOf(cloudStore.getSnapshot());
+    if (before && !sameAuthContext(before, current, { checkSpace: Boolean(before.activeSpaceId) }) || current.activeSpaceId && current.activeSpaceId !== spaceId) {
+      fail(source, tFn("transfer.changed"));
+      return false;
+    }
+    setSnapshot({ busy: true, toast: null });
+    return true;
   };
   const submitHandoff = async () => {
     const modal = snapshot.transfer;
     if (!modal) return;
     const trimmedPath = modal.repoPath.trim();
-    const activeSpaceId = modal.spaceId || resolveSpaceIdFor(cloudStore, modal.decoded);
-    if (!trimmedPath || !activeSpaceId) return;
-    setSnapshot({ busy: true });
+    const local = modal.direction === "toLocal";
+    const space = modal.spaceId || resolveSpaceIdFor(cloudStore, modal.decoded);
+    if (!trimmedPath || !space || local && !modal.snapshotId.trim() || !begin(space, "handoff")) return;
     try {
-      const res = await buildHandoffCall(cloudStore, modal, activeSpaceId, trimmedPath);
-      if (res && res.ok === false) {
-        setSnapshot({
-          busy: false,
-          toast: { id: ++seq, kind: "error", text: res.error || tFn("handoff.failed"), source: "handoff" }
-        });
-        return;
-      }
-      setSnapshot({
-        busy: false,
-        transfer: null,
-        toast: { id: ++seq, kind: "ok", text: tFn("handoff.success"), source: "handoff" }
-      });
+      const res = await buildHandoffCall(cloudStore, modal, space, trimmedPath);
+      const data = unwrapBridgeData(res);
+      const receipt = res?.ok === false || data.ok === false ? null : handoffReceipt(data, local, trimmedPath, tFn);
+      if (receipt) setSnapshot({ busy: false, receipt });
+      else fail("handoff", handoffError(res, tFn));
     } catch (err) {
-      setSnapshot({
-        busy: false,
-        toast: { id: ++seq, kind: "error", text: err instanceof Error ? err.message : String(err), source: "handoff" }
-      });
+      fail("handoff", handoffError(err, tFn));
     }
   };
+  async function copySession(method, payload) {
+    if (!begin(payload.spaceId, "bundle")) return;
+    const res = await invokeBundleBridge(cloudStore, method, payload);
+    const data = unwrapBridgeData(res);
+    const exporting = method === "exportSessionToCloud";
+    const sessionId = exporting ? data.cloudSessionId || data.sessionId : data.localSessionId || data.sessionId;
+    const id = sessionId || exporting && data.bundleId;
+    if (res.ok === false || data.ok === false || typeof id !== "string" || !id.trim() || id === payload.sessionId) {
+      fail("bundle", res.stale ? tFn("transfer.changed") : res.error ? tFn("bundle.failed", { error: res.error }) : tFn("bundle.unconfirmed"));
+      return;
+    }
+    const text = tFn(exporting ? "bundle.exportSuccess" : "bundle.importSuccess", { id });
+    setSnapshot({
+      busy: false,
+      ...exporting && snapshot.transfer ? { receipt: { text: tFn("bundle.saved"), id, label: tFn(sessionId ? "bundle.sessionId" : "bundle.copyId") } } : { transfer: null },
+      toast: { id: ++seq, kind: "ok", text, source: "bundle" }
+    });
+  }
   const runExportBundle = async (opts = {}) => {
     const req = resolveExportRequest(cloudStore, snapshot, opts);
     if (!req) return;
-    setSnapshot({ busy: true, toast: null });
-    const res = await invokeBundleBridge(cloudStore, "exportSessionToCloud", {
+    await copySession("exportSessionToCloud", {
       localSessionId: req.sessionId,
       sessionId: req.sessionId,
       spaceId: req.activeSpaceId,
       ...req.workspacePath ? { workspacePath: req.workspacePath } : {}
     });
-    if (res.ok === false) {
-      setSnapshot({
-        busy: false,
-        toast: { id: ++seq, kind: "error", text: tFn("bundle.failed", { error: res.error || "export failed" }), source: "bundle" }
-      });
-      return;
-    }
-    const data = unwrapBridgeData(res);
-    const exportedId = data.cloudSessionId || data.sessionId || data.bundleId || req.activeSpaceId;
-    setSnapshot({
-      busy: false,
-      transfer: null,
-      toast: { id: ++seq, kind: "ok", text: tFn("bundle.exportSuccess", { id: exportedId }), source: "bundle" }
-    });
   };
   const runImportBundle = async (opts = {}) => {
     const built = resolveImportRequest(cloudStore, snapshot, opts);
-    if (!built) return;
-    setSnapshot({ busy: true, toast: null });
-    const res = await invokeBundleBridge(cloudStore, "importSessionFromCloud", built.payload);
-    if (res.ok === false) {
-      setSnapshot({
-        busy: false,
-        toast: { id: ++seq, kind: "error", text: tFn("bundle.failed", { error: res.error || "import failed" }), source: "bundle" }
-      });
-      return;
-    }
-    const data = unwrapBridgeData(res);
-    const localId = data.localSessionId || data.sessionId || built.targetCloudId || built.trimmedBundleId;
-    setSnapshot({
-      busy: false,
-      transfer: null,
-      toast: { id: ++seq, kind: "ok", text: tFn("bundle.importSuccess", { id: localId }), source: "bundle" }
-    });
+    if (built) await copySession("importSessionFromCloud", built.payload);
   };
   const submitTransfer = async () => {
     const modal = snapshot.transfer;
@@ -11652,9 +11950,10 @@ function createCloudSessionController({ cloudStore, translate }) {
     runImportBundle
   };
 }
-function buildTransferModalProps({ transfer, activeSpaceId, isBusy, sessionController, onBrowseFolder, translate }) {
+function buildTransferModalProps({ transfer, receipt, activeSpaceId, isBusy, sessionController, onBrowseFolder, translate }) {
   return {
     open: Boolean(transfer),
+    receipt,
     direction: transfer ? transfer.direction : "toCloud",
     mode: transfer ? transfer.mode : "live",
     setMode: (nextMode) => sessionController.patchTransfer({ mode: nextMode }),
@@ -11663,7 +11962,7 @@ function buildTransferModalProps({ transfer, activeSpaceId, isBusy, sessionContr
     repoPath: transfer ? transfer.repoPath : "",
     setRepoPath: (v) => sessionController.patchTransfer({ repoPath: v }),
     onBrowseFolder,
-    snapshotId: transfer ? transfer.snapshotId : "latest",
+    snapshotId: transfer ? transfer.snapshotId : "",
     setSnapshotId: (v) => sessionController.patchTransfer({ snapshotId: v }),
     buildCmd: transfer ? transfer.buildCmd : "",
     setBuildCmd: (v) => sessionController.patchTransfer({ buildCmd: v }),
@@ -11708,6 +12007,7 @@ function createCloudSessionOverlayHost({ useCloudState, sessionController, getUi
       }) : null,
       h13(SessionTransferModal, buildTransferModalProps({
         transfer,
+        receipt: ui.receipt,
         activeSpaceId,
         isBusy,
         sessionController,
@@ -11734,6 +12034,11 @@ function buildContextMenuChildren({ decoded, sessionId, cwd, controller, t }) {
       id: "transfer-to-cloud",
       label: t("sessionEnv.moveToCloud"),
       run: () => controller.openTransfer({ direction: "toCloud", sessionId, cwd })
+    },
+    {
+      id: "transfer-from-cloud",
+      label: t("sessionEnv.moveToLocal"),
+      run: () => controller.openTransfer({ direction: "toLocal", sessionId, cwd })
     }
   ];
 }
@@ -11793,9 +12098,15 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
     const decoded = decodeCloudId4(sessionId);
     if (!decoded) return null;
     const isBusy = Boolean(state.busy || uiSnap?.busy);
-    const isLocalRunner = resolveSessionBadgeKind(sessionId, state, sessionMeta) === "cloud-local";
-    const triggerLabel = isLocalRunner ? t("badge.cloudLocalTitle") : t("badge.cloudSandboxTitle");
-    const ariaLabel = isLocalRunner ? t("handoff.menuAriaLocal") : t("handoff.menuAriaSandbox");
+    const kind = resolveSessionBadgeKind(sessionId, state, sessionMeta);
+    const [label, action] = {
+      "cloud-local": ["badge.cloudLocalTitle", "handoff.menuAriaLocal"],
+      "cloud-device": ["badge.cloudDeviceTitle", "badge.cloudDeviceTitle"],
+      "cloud-sandbox": ["badge.cloudSandboxTitle", "handoff.menuAriaSandbox"],
+      "cloud-unconfirmed": ["badge.unconfirmed", "badge.unconfirmed"]
+    }[kind || "cloud-unconfirmed"];
+    const triggerLabel = t(label);
+    const ariaLabel = t(action);
     const menuItems = [
       { id: "transfer-to-local", label: t("sessionEnv.moveToLocal"), disabled: isBusy }
     ];
@@ -11843,7 +12154,7 @@ function createSessionHandoffActions({ cloudStore, useCloudState, sessionControl
 
 // vendor/dsh-cloud/client-src/HeroTargetSelector.js
 var import_cloud_multiplexer5 = __toESM(require_cloud_multiplexer(), 1);
-var import_device_status4 = __toESM(require_device_status(), 1);
+var import_device_status5 = __toESM(require_device_status(), 1);
 var { decodeCloudId: decodeCloudId5 } = import_cloud_multiplexer5.default;
 var h14 = React14.createElement;
 var noopSub = () => () => {
@@ -11859,15 +12170,17 @@ function snapshotTargetContext(state) {
   const signedFlag = state?.signedIn ? "1" : "0";
   return `${signedFlag}|${state?.serverOrigin || ""}|${state?.user?.id || ""}|${state?.activeSpaceId || ""}|${target}|${String(state?.targetDeviceId || "")}`;
 }
-function buildCloudDeviceSubItem(dev, activeTarget, targetDeviceId) {
+function buildCloudDeviceSubItem(dev, activeTarget, state, t) {
   const devId = String(dev.deviceId || dev.id || "");
   const devLabel = String(dev.name || dev.hostname || devId);
-  const devSub = dev.model || [dev.platform, dev.arch].filter(Boolean).join(" \xB7 ") || "Wisle Cloud";
-  const presence = (0, import_device_status4.decodeDevicePresence)(dev);
+  const reason = targetUnavailable(state, "cloud-local-target", devId);
+  const devSub = reason ? t(reason) : [dev.model || dev.platform, t("machine.pairedFiles")].filter(Boolean).join(" \xB7 ");
+  const presence = (0, import_device_status5.decodeDevicePresence)(dev);
   const online = presence.online;
-  const isSelected = activeTarget === "cloud-local-target" && String(targetDeviceId || "") === devId;
+  const isSelected = activeTarget === "cloud-local-target" && String(state.targetDeviceId || "") === devId;
   return {
     id: `cloud-dev:${devId}`,
+    disabled: Boolean(reason),
     label: h14(
       "span",
       { className: "dshc-menuSubItem" },
@@ -11903,7 +12216,8 @@ function buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, t) {
         "span",
         { className: "dshc-menuSubText" },
         h14("span", { className: "dshc-menuRowTitle" }, mTitle),
-        h14("span", { className: "dshc-menuMeta" }, mSub)
+        h14("span", { className: "dshc-menuMeta" }, mSub),
+        h14("span", { className: "dshc-menuMeta" }, t("machine.sshFiles"))
       ),
       h14(
         "span",
@@ -11924,13 +12238,15 @@ function buildHeroMenuItems({
   activeSshMachine,
   t
 }) {
-  const otherSubItems = otherCloudDevices.map((dev) => buildCloudDeviceSubItem(dev, activeTarget, state.targetDeviceId));
+  const sandboxReason = state.signedIn ? targetUnavailable(state, "cloud-sandbox", "") : "";
+  const otherSubItems = otherCloudDevices.map((dev) => buildCloudDeviceSubItem(dev, activeTarget, state, t));
+  const localReason = targetUnavailable(state, "cloud-local-target", "");
   for (const machine of remoteMachines) {
     if (machine && machine.id) {
       otherSubItems.push(buildSshMachineSubItem(machine, remoteStatus, activeSshMachine, t));
     }
   }
-  const totalOtherCount = otherCloudDevices.length + remoteMachines.length;
+  const totalOtherCount = otherSubItems.length;
   if (totalOtherCount === 0) {
     otherSubItems.push({
       id: "other-empty",
@@ -11944,14 +12260,26 @@ function buildHeroMenuItems({
     { type: "label", id: "machine-label", text: t("machine.heading") },
     {
       id: "cloud-sandbox",
+      disabled: Boolean(sandboxReason),
       icon: h14(CloudOutlineIcon, { size: 16 }),
       label: h14(
         "span",
         { className: "dshc-menuRow" },
-        h14("span", { className: "dshc-menuRowTitle" }, t("machine.cloud")),
-        !state.signedIn ? h14("span", { className: "dshc-menuMeta" }, t("machine.signedOut")) : null
+        h14("span", { className: "dshc-menuRowTitle" }, t("badge.cloudSandboxTitle")),
+        h14("span", { className: "dshc-menuMeta" }, t(state.signedIn ? sandboxReason || "machine.cloudFiles" : "machine.signedOut"))
       )
     },
+    ...state.signedIn && state.deviceState?.deviceId ? [{
+      id: "cloud-this-pc",
+      icon: h14(LaptopIcon, { size: 16 }),
+      disabled: Boolean(localReason),
+      label: h14(
+        "span",
+        { className: "dshc-menuRow" },
+        h14("span", { className: "dshc-menuRowTitle" }, t("badge.cloudLocal")),
+        h14("span", { className: "dshc-menuMeta" }, t(localReason || "machine.cloudLocalFiles"))
+      )
+    }] : [],
     {
       id: "local",
       icon: h14(LaptopIcon, { size: 16 }),
@@ -11962,7 +12290,7 @@ function buildHeroMenuItems({
           "span",
           { className: "dshc-menuRowMain" },
           h14("span", { className: "dshc-menuRowTitle" }, localHostname),
-          h14("span", { className: "dshc-menuMeta" }, t("machine.thisPc"))
+          h14("span", { className: "dshc-menuMeta" }, t("machine.localFiles"))
         )
       )
     },
@@ -12020,12 +12348,13 @@ async function applyRebindOutcome({
     setSshError(outcome.error || t("machine.switchFailed"));
     return;
   }
-  setSshError("");
+  setSshError(actualMeta.mode === "cloud-unconfirmed" ? t("machine.needsReview") : "");
   if (!outcome.sessionId) return;
   if (!actualMeta.hasStoreRecord) {
-    cloudStore.recordSessionTarget(outcome.sessionId, nextTarget, {
+    const receipt = actualMeta.mode || "local";
+    cloudStore.recordSessionTarget(outcome.sessionId, receipt, {
       spaceId: actualMeta.spaceId || nextSpaceId,
-      deviceId: actualMeta.deviceId || (nextTarget === "cloud-local-target" ? nextDeviceId : "")
+      deviceId: actualMeta.deviceId
     });
   }
   if (typeof openWithDraft === "function") openWithDraft(outcome.sessionId);
@@ -12281,6 +12610,7 @@ function createHeroTargetSelector({
       return true;
     };
     const rebindTargetSession = async ({ nextTarget, nextDeviceId, prevTarget, prevDeviceId, seq }) => {
+      const expectedSnapshot = snapshotTargetContext(cloudStore.getSnapshot());
       const nextSpaceId = pickExpectedSpaceId(cloudStore.getSnapshot());
       if (!needsTargetSessionRebind({ nextTarget, nextDeviceId, nextSpaceId, prevTarget, prevDeviceId, sessionId, state })) return;
       const activeSessionsSvc = getSessions?.();
@@ -12299,7 +12629,7 @@ function createHeroTargetSelector({
       } catch (err) {
         outcome = { attempted: true, ok: false, error: readErrorMessage(err, "") };
       }
-      if (seq !== selectionSeqRef.current || !outcome.attempted) return;
+      if (seq !== selectionSeqRef.current || !outcome.attempted || expectedSnapshot !== snapshotTargetContext(cloudStore.getSnapshot())) return;
       await applyRebindOutcome({
         outcome,
         nextTarget,
@@ -12338,6 +12668,7 @@ function createHeroTargetSelector({
       activeSessionDecoded,
       triggerLabel: env.triggerLabel,
       envSubtitle,
+      locationHint: env.locationHint,
       triggerDotClass: env.triggerDotClass,
       t
     }) : buildHeroMenuItems({
@@ -12378,8 +12709,8 @@ function createHeroTargetSelector({
         await rebindTargetSession({ nextTarget: "local", nextDeviceId: "", prevTarget, prevDeviceId, seq });
         return;
       }
-      if (typeof itemId === "string" && itemId.startsWith("cloud-dev:")) {
-        const devId = itemId.slice("cloud-dev:".length);
+      if (typeof itemId === "string" && (itemId === "cloud-this-pc" || itemId.startsWith("cloud-dev:"))) {
+        const devId = itemId === "cloud-this-pc" ? "" : itemId.slice("cloud-dev:".length);
         cloudStore.setExecutionTarget("cloud-local-target", { targetDeviceId: devId });
         await rebindTargetSession({ nextTarget: "cloud-local-target", nextDeviceId: devId, prevTarget, prevDeviceId, seq });
         return;
@@ -12414,7 +12745,7 @@ function createHeroTargetSelector({
         "aria-haspopup": "menu",
         "aria-expanded": open,
         "aria-label": t("target.label"),
-        title: env.triggerLabel,
+        title: `${env.triggerLabel} \xB7 ${env.locationHint}`,
         onPointerDown: (e) => {
           e?.stopPropagation?.();
         },
@@ -12489,6 +12820,7 @@ function apply(ctx) {
       listener();
     }
   };
+  const getSessions = () => injectedSessions || safeGetService(ctx, "sessions");
   const getConnection = () => injectedConnection || safeGetService(ctx, "connection");
   const bindConnectionState = (conn) => {
     if (offConnectionState) {
@@ -12530,7 +12862,8 @@ function apply(ctx) {
   const muxBridge = bootstrapCloudMultiplexer({
     cloudStore,
     connection: safeGetService(ctx, "connection"),
-    getConnection
+    getConnection,
+    refreshSessions: () => getSessions()?.refresh?.()
   });
   if (typeof ctx.inject === "function") {
     ctx.inject(["connection"], (scope) => {
@@ -12580,7 +12913,6 @@ function apply(ctx) {
     ctx.inject(["contextMenus"], (scope) => {
       const contextMenus = scope.contextMenus || safeGetService(scope, "contextMenus");
       if (!contextMenus || typeof contextMenus.register !== "function") return;
-      const getSessions = () => injectedSessions || safeGetService(ctx, "sessions");
       for (const target of ["session", "sessionHeader"]) {
         scope.effect(() => contextMenus.register(createCloudSessionMenuContribution({
           target,
@@ -12635,7 +12967,7 @@ function apply(ctx) {
     useCloudState,
     sessionController,
     getConnection: () => injectedConnection || safeGetService(ctx, "connection"),
-    getSessions: () => injectedSessions || safeGetService(ctx, "sessions"),
+    getSessions,
     getUiWorkspace,
     getWorkspaces: () => injectedWorkspaces || safeGetService(ctx, "workspaces")
   });

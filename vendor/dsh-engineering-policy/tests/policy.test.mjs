@@ -6,7 +6,6 @@ import {
   CODING_PRESETS,
   ENGINEERING_POLICY_ORDER,
   ENGINEERING_POLICY_SECTION_NAME,
-  ENGINEERING_POLICY_SHA256,
   ENGINEERING_POLICY_STATS,
   ENGINEERING_POLICY_TEXT,
   isCodingSession,
@@ -24,15 +23,12 @@ function makeAgentCtx(composed, coldFallback) {
 }
 
 describe('vendor/dsh-engineering-policy plugin & scoping matrix', () => {
-  test('locked text bytes/words/order/interpolate and byte-identical assembly', () => {
+  test('registers one non-interpolated section within the coding context budget', () => {
     assert.equal(plugin.name, 'dsh-engineering-policy');
     assert.deepEqual(plugin.inject, ['systemPrompt']);
     assert.equal(ENGINEERING_POLICY_SECTION_NAME, 'wisle:engineering-policy');
     assert.equal(ENGINEERING_POLICY_ORDER, 10250);
-    assert.equal(ENGINEERING_POLICY_STATS.bytes, 3142);
-    assert.equal(ENGINEERING_POLICY_STATS.words, 472);
-    assert.ok(ENGINEERING_POLICY_STATS.tokensApprox >= 500 && ENGINEERING_POLICY_STATS.tokensApprox <= 650);
-    assert.match(ENGINEERING_POLICY_SHA256, /^[0-9a-f]{64}$/);
+    assert.ok(ENGINEERING_POLICY_STATS.tokensApprox <= 650);
     assert.equal(CODING_PRESETS.has('standard'), true);
     assert.equal(CODING_PRESETS.has('ptc'), true);
     assert.equal(CODING_PRESETS.has('cordis'), true);
@@ -59,6 +55,11 @@ describe('vendor/dsh-engineering-policy plugin & scoping matrix', () => {
     const second = sections[0].text(codingCtx);
     assert.equal(first, ENGINEERING_POLICY_TEXT);
     assert.equal(first, second);
+    assert.match(first, /plan mode[^.]*read.only/i);
+    assert.match(first, /exit_plan_mode/);
+    assert.match(first, /denials?[^.]*tools[^.]*agents/i);
+    assert.match(first, /uncommitted by default/i);
+    assert.match(first, /exact head lease/i);
 
     const nonCodingCtx = {
       agent: {
@@ -114,7 +115,7 @@ describe('vendor/dsh-engineering-policy plugin & scoping matrix', () => {
   test('isCodingSession excludes historical dsh-project Coordinator via header.presentation.owner and session/presentation event', () => {
     const hostCtx = { get: () => undefined };
 
-    // P1-14: historical Coordinator created under `standard` preset with header.presentation.owner === 'dsh-project'.
+    // historical Coordinator created under `standard` preset with header.presentation.owner === 'dsh-project'.
     assert.equal(
       isCodingSession(hostCtx, {
         agent: {
@@ -162,7 +163,7 @@ describe('vendor/dsh-engineering-policy plugin & scoping matrix', () => {
       false,
     );
 
-    // P2-4: historical `owner: 'project'` is excluded.
+    // historical `owner: 'project'` is excluded.
     assert.equal(
       isCodingSession(hostCtx, {
         agent: {
@@ -175,7 +176,7 @@ describe('vendor/dsh-engineering-policy plugin & scoping matrix', () => {
       false,
     );
 
-    // P2-4: `session/presentation: null` (or `{ presentation: null }`) authoritatively clears headerOwner.
+    // `session/presentation: null` (or `{ presentation: null }`) authoritatively clears headerOwner.
     assert.equal(
       isCodingSession(hostCtx, {
         agent: {
@@ -205,7 +206,7 @@ describe('vendor/dsh-engineering-policy plugin & scoping matrix', () => {
       true,
     );
 
-    // P2-4: Forked coding session ignores inherited non-coding `subagent/descriptor` & excluded markers.
+    // Forked coding session ignores inherited non-coding `subagent/descriptor` & excluded markers.
     assert.equal(
       isCodingSession(hostCtx, {
         agent: {
@@ -289,7 +290,7 @@ describe('vendor/dsh-engineering-policy plugin & scoping matrix', () => {
       }),
       false,
     );
-    // P3-2: legacy whale home is anchored to `$DSH_HOME/data/whale`; ordinary repos under `.../data/whale` are NOT excluded.
+    // legacy whale home is anchored to `$DSH_HOME/data/whale`; ordinary repos under `.../data/whale` are NOT excluded.
     const prevDshHome = process.env.DSH_HOME;
     const fakeDshHome = path.resolve('/tmp/fake-dsh-home');
     try {

@@ -96,6 +96,9 @@ test('cloud-runtime coordinates server switch, password sign-in, foreign device 
       if (req.method === 'POST' && req.url === '/api/v1/auth/logout') {
         return ok({ loggedOut: true });
       }
+      if (req.method === 'DELETE' && req.url === '/api/v1/spaces/sp_1/standing-grants/grant_remote_1') {
+        return ok({ revoked: true });
+      }
       if (req.method === 'POST' && req.url === '/api/v1/spaces/sp_1/standing-grants') {
         return ok({ id: 'grant_remote_1' }, 201);
       }
@@ -212,10 +215,13 @@ test('cloud-runtime coordinates server switch, password sign-in, foreign device 
       allowNative = true;
       const grantRes = await runtime.grantStanding({
         scope: 'run',
-        workspacePath: sourceRepo,
+        workspacePath: targetRepo,
         ttlDays: 7,
       });
       assert.equal(grantRes.state.standingGrants.length, 1);
+      assert.equal(grantRes.state.standingGrants[0].workspacePath, targetRepo);
+      assert.equal(grantRes.state.standingGrants[0].remoteGrantId, 'grant_remote_1');
+      assert.ok(nativePrompts.at(-1).detail.includes(targetRepo));
       assert.equal(nativePrompts.at(-1).defaultId, 0);
       assert.equal(nativePrompts.at(-1).cancelId, 0);
 
@@ -267,14 +273,23 @@ test('cloud-runtime coordinates server switch, password sign-in, foreign device 
         method: 'fs.write',
         params: { workspacePath: targetRepo, targetPath: 'sg-nope.txt', content: 'blocked' },
       }));
-      const [sgOkReply, sgDeniedReply] = await Promise.all([
+      activeSocket.emit('message', JSON.stringify({
+        type: 'rpc.request', rpcId: 'rpc-sg-wrong-workspace', spaceId: 'sp_1', actorUserId: 'u_alice', method: 'fs.write',
+        params: { workspacePath: sourceRepo, targetPath: 'sg-nope.txt', content: 'blocked' },
+      }));
+      const [sgOkReply, sgDeniedReply, otherWorkspace] = await Promise.all([
         waitForRpcReply('rpc-sg-ok'),
         waitForRpcReply('rpc-sg-wrong-bot'),
+        waitForRpcReply('rpc-sg-wrong-workspace'),
       ]);
       assert.equal(sgOkReply?.ok, true);
       assert.equal(fs.readFileSync(path.join(targetRepo, 'sg-ok.txt'), 'utf8'), 'from-standing-grant');
       assert.equal(sgDeniedReply?.ok, false);
       assert.equal(sgDeniedReply?.error?.code, 'DEVICE_TRUST_DENIED');
+      assert.equal(otherWorkspace?.error?.code, 'DEVICE_TRUST_DENIED');
+      assert.equal(fs.existsSync(path.join(sourceRepo, 'sg-nope.txt')), false);
+      const revoked = await runtime.revokeStanding({ grantId: grantRes.grant.grantId });
+      assert.deepEqual(revoked.standingGrants, []);
 
       // Sign out clears proxy + session while keeping slot, then another user triggers `foreign`.
       const signedOut = await runtime.signOut();
@@ -351,6 +366,13 @@ test('cloud-runtime Phase 2 supports listAuthProviders, external OAuth PKCE, bil
         return ok({ deviceId: body.deviceId || 'dev_p2', deviceSecret: 'sec_p2', serverId: 'srv_p2' }, 201);
       }
       if (req.method === 'GET' && parsed.pathname === '/api/v1/billing/account') {
+        const spaceId = parsed.searchParams.get('spaceId');
+        if (spaceId === 'sp_partial') return ok({ accountId: 'acc_partial', balanceCents: 0 });
+        if (spaceId === 'sp_disabled' || spaceId === 'sp_missing') {
+          res.writeHead(404, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: { code: spaceId === 'sp_disabled' ? 'BILLING_DISABLED' : 'NOT_FOUND' } }));
+          return;
+        }
         return ok({ accountId: 'acc_1', balanceCents: 4200, currency: 'USD', quotaLimitCents: 10000, usedThisPeriodCents: 800, status: 'active' });
       }
       if (req.method === 'GET' && parsed.pathname === '/api/v1/billing/ledger') {
@@ -437,6 +459,14 @@ test('cloud-runtime Phase 2 supports listAuthProviders, external OAuth PKCE, bil
       assert.equal(billing.usedThisPeriodCents, 800);
       assert.equal(billing.items.length, 1);
       assert.equal(billing.subscription, null);
+      const partial = await runtime.getBillingSummary({ spaceId: 'sp_partial' });
+      assert.equal(partial.balanceCents, 0);
+      assert.equal(partial.usedThisPeriodCents, null);
+      assert.equal(partial.quotaLimitCents, undefined);
+      assert.equal(partial.status, '');
+      const disabled = await runtime.getBillingSummary({ spaceId: 'sp_disabled' });
+      assert.deepEqual(disabled, { ok: false, enabled: false, code: 'BILLING_DISABLED' });
+      await assert.rejects(runtime.getBillingSummary({ spaceId: 'sp_missing' }), { code: 'NOT_FOUND' });
 
       const exported = await runtime.exportSessionToCloud({ sessionId: 'ses_local_p2', spaceId: 'sp_p2' });
       assert.equal(exported.ok, true);
@@ -1383,6 +1413,11 @@ test('cloud-runtime enforces auth attempt generation across password override, /
       assert.equal(pwSignedIn.signedIn, true);
       assert.equal(pwSignedIn.user?.id, 'u_b');
       assert.equal(pwSignedIn.serverOrigin, originB);
+      const probe = await runtime.setServer({ mode: 'self-hosted', serverOrigin: originA, verify: true });
+      assert.equal(probe.serverOrigin, originB);
+      assert.equal(probe.user.id, 'u_b');
+      assert.equal(probe.serverInfo.serverId, pwSignedIn.serverInfo.serverId);
+      assert.notEqual(probe.probedServerInfo.serverId, probe.serverInfo.serverId);
       assert.equal(pwSignedIn.signInPending, false);
       await assert.rejects(() => pendingOAuthA, (/** @type {any} */ err) => err?.code === 'OAUTH_CANCELLED');
 
@@ -1683,11 +1718,15 @@ test('cloudRuntime retries startup transient 5xx/network failures bound to sessi
       });
       try {
         await runtime2.start();
+        // The restored space lets startup try device registration even while /me returns 503.
+        assert.equal(runtime2.getState().activeSpaceId, 'sp_boot');
+        assert.equal(registerHits, hitsBeforeSecondStart + 1);
+        const hitsBeforeSignOut = { meHits, registerHits };
         await runtime2.signOut();
         failStartupRequests = false;
         await new Promise((r) => setTimeout(r, 90));
         assert.equal(runtime2.getState().signedIn, false);
-        assert.equal(registerHits, hitsBeforeSecondStart, 'signOut must cancel pending startup retry');
+        assert.deepEqual({ meHits, registerHits }, hitsBeforeSignOut, 'signOut must cancel pending startup retry');
       } finally {
         await runtime2.stop();
       }

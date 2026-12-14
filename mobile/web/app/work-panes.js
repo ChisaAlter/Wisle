@@ -1,4 +1,3 @@
-// app/work-panes.js — split from app.js (#442).
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { gitCall, hostCall } from '../host/backend.js';
 import { diffView, mcpRows, skillRows, skillScope, pluginView, diffStatusLabel, mcpRequest, mcpTestMessage, pluginResultMessage } from '../host/desktop.js?v=20261028-mobile';
@@ -188,7 +187,7 @@ function diffHunksNode(file, body = document.createElement('div')) {
         if (left <= 0) break;
         const row = document.createElement('div');
         row.className = `diff-line ${DIFF_CLASS[line.kind] || 'context'}`;
-        row.textContent = `${DIFF_SIGN[line.kind] ?? ' '}${line.text}`;
+        row.textContent = line.kind === 'eof' ? '文件末尾没有换行' : `${DIFF_SIGN[line.kind] ?? ' '}${line.text}`;
         node.append(row);
         left -= 1;
       }
@@ -246,7 +245,7 @@ export function renderDiffInto(target) {
   ].filter(Boolean).join(' · ')));
   if (view.truncated) target.append(statusNode('电脑端差异达到输出上限，内容不完整。'));
   if (!view.files.length) {
-    target.append(statusNode(view.baseRef ? '此范围没有文件更改。' : '工作区是干净的，没有未提交更改。', 'row-desc ext-empty'));
+    if (!view.truncated) target.append(statusNode(view.baseRef ? '此范围没有文件更改。' : '工作区是干净的，没有未提交更改。', 'row-desc ext-empty'));
     return;
   }
   for (const file of view.files) {

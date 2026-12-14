@@ -2,6 +2,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { removeTreeSync } = require('../shared/fs-safe');
 
 /** @param {string} target */
 function linkInfo(target) {
@@ -88,22 +89,7 @@ function pathExists(target) {
 
 /** @param {string} target */
 function removeLinkOrDir(target) {
-  if (!pathExists(target)) {
-    return;
-  }
-  try {
-    fs.readlinkSync(target);
-    fs.unlinkSync(target);
-    return;
-  } catch {
-    // Real directory or file, not a junction/symlink.
-  }
-  const st = fs.lstatSync(target);
-  if (st.isSymbolicLink() || st.isFile()) {
-    fs.unlinkSync(target);
-    return;
-  }
-  fs.rmSync(target, { recursive: true, force: true });
+  removeTreeSync(target);
 }
 
 /**

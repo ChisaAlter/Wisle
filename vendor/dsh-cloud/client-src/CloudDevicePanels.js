@@ -21,6 +21,8 @@ const DEVICE_STATE_KEYS = Object.freeze([
   'unpaired',
   'active',
   'signed-out',
+  'offline',
+  'busy',
   'foreign',
   'tombstone',
   'orphaned',
@@ -255,8 +257,15 @@ export function SafeDisclosureRow({ icon, title, open, onToggle, children }) {
   );
 }
 
-/** @param {{ state: Record<string, any>, t: Function }} props */
-export function SpacesPanel({ state, t }) {
+/** @param {any} space @param {Function} t */
+export function spaceDetails(space, t) {
+  const kind = ['personal', 'team'].includes(space?.kind) ? t(`account.spaceKind.${space.kind}`) : '';
+  const role = ['owner', 'admin', 'member', 'viewer'].includes(space?.role) ? t(`account.spaceRole.${space.role}`) : '';
+  return [kind, role].filter(Boolean).join(' · ');
+}
+
+/** @param {{ state: Record<string, any>, cloudStore: any, t: Function }} props */
+export function SpacesPanel({ state, cloudStore, t }) {
   const spaces = Array.isArray(state.spaces) ? state.spaces : [];
   if (spaces.length === 0) return null;
   return h(
@@ -276,12 +285,17 @@ export function SpacesPanel({ state, t }) {
         return h(
           'div',
           { key: id, className: 'dshc-listItem' },
-          h('span', null, title),
+          h('div', { className: 'dshc-col' }, h('span', null, title),
+            h('span', { className: 'dshc-caption' }, spaceDetails(sp, t))),
           h(
             'div',
             { className: 'dshc-row' },
             h('span', { 'data-cloud-space-machine': id }, h(Tag, { tone: 'outline' }, machineSize)),
-            active ? h(Tag, { tone: 'outline' }, t('account.spaceActive')) : null,
+            active ? h(Tag, { tone: 'outline' }, t('account.spaceActive')) : h(Button, {
+              type: 'button', size: 'sm', variant: 'outline', disabled: state.busy,
+              'data-cloud-space-switch': id, 'aria-label': t('account.switchSpaceNamed', { name: title }),
+              onClick: () => void cloudStore.switchSpace(id),
+            }, t('account.switchSpace')),
           ),
         );
       }),
@@ -293,15 +307,17 @@ export function SpacesPanel({ state, t }) {
 function resolveDeviceRowState(dev) {
   const presence = decodeDevicePresence(dev);
   if (presence.revoked || dev?.status === 'revoked') return 'tombstone';
-  if (typeof dev?.state === 'string' && dev.state.trim()) return dev.state.trim();
-  return presence.online ? 'active' : 'signed-out';
+  if (dev?.state && dev.state !== 'active') return dev.state;
+  if (!presence.online) return 'offline';
+  return presence.busy ? 'busy' : 'active';
 }
 
 /** @param {{ state: Record<string, any>, cloudStore: any, t: Function }} props */
 export function DevicesPanel({ state, cloudStore, t }) {
   const devices = Array.isArray(state.devices) ? state.devices : [];
   const spaceId = state.activeSpaceId || '';
-  const currentDevState = deviceStateNameOf(state);
+  const pairing = deviceStateNameOf(state);
+  const currentDevState = pairing === 'active' && !state.tunnelConnected ? 'offline' : pairing;
   const deviceReason = formatDeviceReason(t, state.deviceState?.reason);
 
   return h(
@@ -367,6 +383,16 @@ export function DevicesPanel({ state, cloudStore, t }) {
   );
 }
 
+/** @param {Record<string, any>} grant @param {Function} t */
+function grantDetails(grant, t) {
+  const tier = grant.allowedTier || grant.scope;
+  return t('account.grantDetails', {
+    device: grant.deviceId || t('account.grantAnyDevice'),
+    scope: t(tier === 'run' ? 'account.grantScopeRun' : 'account.grantScopeReadOnly'),
+    expiry: grant.expiresAtMs ? new Date(grant.expiresAtMs).toLocaleString() : t('account.grantUnknownExpiry'),
+  });
+}
+
 /** @param {{ state: Record<string, any>, cloudStore: any, t: Function }} props */
 export function TrustAndGrantsPanel({ state, cloudStore, t }) {
   const [scope, setScope] = React.useState('read-only');
@@ -378,22 +404,25 @@ export function TrustAndGrantsPanel({ state, cloudStore, t }) {
   const trust = state.trustMode || {};
   const effectiveTrustMode = trust.effectiveMode || trust.mode || 'enforce';
   const downgradeLocked = Boolean(trust.lockedToEnforce || trust.canDowngrade === false);
-  const grantsLocked = trust.canIssueStandingGrant === false;
+  const grantsLocked = trust.canIssueStandingGrant === false || !state.activeSpaceId || !state.deviceState?.deviceId;
 
-  const handleGrant = () => {
+  const handleGrant = async () => {
     if (grantsLocked) return;
     const parsed = Number.parseInt(ttlDays, 10);
     const clampedDays = Number.isFinite(parsed) ? Math.min(30, Math.max(1, parsed)) : 30;
     const trimmedPath = workspacePath.trim();
     const trimmedRepo = logicalRepoKey.trim();
     if (!trimmedPath && !trimmedRepo) return;
-    void cloudStore.grantStanding({
+    const result = await cloudStore.grantStanding({
+      spaceId: state.activeSpaceId,
+      deviceId: state.deviceState?.deviceId,
       scope: scope === 'run' ? 'run' : 'read-only',
       ...(trimmedPath ? { workspacePath: trimmedPath } : {}),
       ...(trimmedRepo ? { logicalRepoKey: trimmedRepo } : {}),
       ttlDays: clampedDays,
       ...(label.trim() ? { label: label.trim() } : {}),
     });
+    if (!result?.ok) return;
     setWorkspacePath('');
     setLogicalRepoKey('');
     setLabel('');
@@ -436,8 +465,7 @@ export function TrustAndGrantsPanel({ state, cloudStore, t }) {
         { className: 'dshc-list' },
         grants.map((grant, idx) => {
           const grantId = grant?.grantId || grant?.id || String(idx);
-          const desc = grant?.label || grant?.pathPrefixes?.[0] || grant?.logicalRepoKey || grantId;
-          const tier = grant?.allowedTier || grant?.scope || 'read-only';
+          const desc = grant?.label || grant?.workspacePath || grant?.logicalRepoKey || grant?.pathPrefixes?.[0] || grantId;
           return h(
             'div',
             { key: grantId, className: 'dshc-listItem' },
@@ -445,7 +473,9 @@ export function TrustAndGrantsPanel({ state, cloudStore, t }) {
               'div',
               { className: 'dshc-col' },
               h('span', null, desc),
-              h('span', { className: 'dshc-caption dshc-mono' }, `${tier} · ${grantId}`),
+              grant.label && grant.workspacePath ? h('span', { className: 'dshc-caption' }, grant.workspacePath) : null,
+              h('span', { className: 'dshc-caption' }, grantDetails(grant, t)),
+              !grant.remoteGrantId ? h('span', { className: 'dshc-caption' }, t('account.grantLocal')) : null,
             ),
             h(
               Button,

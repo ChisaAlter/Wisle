@@ -29,6 +29,8 @@ import {
 import {
   BotFsError,
   initBotHome,
+  removeBotEntry,
+  removeBotToolFiles,
   reserveBotFolder,
   writeAtomicFile,
   writeBotToolsConfig,
@@ -212,7 +214,7 @@ function buildPackageSetupNote(setup) {
  * @param {any} template
  * @param {string[] | null} selectedSkills
  * @param {any} workStore
- * @param {{ locale?: string }} [options]
+ * @param {{ locale?: string, createdAutomationIds?: string[] }} [options]
  */
 export function provisionTemplateAssets(homeDir, bot, template, selectedSkills, workStore, options = {}) {
   for (const skill of resolveTemplateSkillFiles(template, selectedSkills)) {
@@ -222,7 +224,7 @@ export function provisionTemplateAssets(homeDir, bot, template, selectedSkills, 
   writeAtomicFile(path.join(homeDir, BOT_SHARED_SETUP_JSON_FILE), `${JSON.stringify(setup, null, 2)}\n`);
   writeAtomicFile(path.join(homeDir, BOT_SHARED_SETUP_FILE), buildTemplateSetupNote(template, setup));
 
-  const createdAutomationIds = [];
+  const createdAutomationIds = options.createdAutomationIds ?? [];
   for (const sched of setup.schedulesOff) {
     const saved = workStore.upsertAutomation({
       botId: bot.id,
@@ -247,8 +249,9 @@ export function provisionTemplateAssets(homeDir, bot, template, selectedSkills, 
  * @param {any} bot
  * @param {any} pkg
  * @param {any} workStore
+ * @param {string[]} [createdAutomationIds] Record each insertion before provisioning the next asset.
  */
-export function provisionPackageAssets(homeDir, metaRoot, bot, pkg, workStore) {
+export function provisionPackageAssets(homeDir, metaRoot, bot, pkg, workStore, createdAutomationIds = []) {
   const manifest = pkg.manifest;
   const files = pkg.files ?? {};
   const inventory = Object.keys(files).map((p) => ({ path: p, executable: false }));
@@ -267,7 +270,6 @@ export function provisionPackageAssets(homeDir, metaRoot, bot, pkg, workStore) {
       servers: plan.tools.map((/** @type {any} */ t) => ({ name: t.name, transport: 'http', url: t.url })),
     });
   }
-  const createdAutomationIds = [];
   for (const sched of plan.schedules) {
     const saved = workStore.upsertAutomation({
       botId: bot.id,
@@ -289,17 +291,6 @@ export function provisionPackageAssets(homeDir, metaRoot, bot, pkg, workStore) {
   return { setup, createdAutomationIds };
 }
 
-/** @param {string} rootDir @param {string} targetDir */
-function isStrictChildDir(rootDir, targetDir) {
-  const resolvedRoot = path.resolve(rootDir);
-  const resolvedTarget = path.resolve(targetDir);
-  const a = process.platform === 'win32' ? resolvedRoot.toLowerCase() : resolvedRoot;
-  const b = process.platform === 'win32' ? resolvedTarget.toLowerCase() : resolvedTarget;
-  if (a === b) return false;
-  const prefix = a.endsWith(path.sep) ? a : `${a}${path.sep}`;
-  return b.startsWith(prefix);
-}
-
 /** @param {any} params */
 function resolveTemplateForCreate(params) {
   const rawTemplateRef = params.fromTemplate ?? params.templateId ?? null;
@@ -314,23 +305,32 @@ function resolveTemplateForCreate(params) {
 }
 
 /** @param {any} ctx */
-function rollbackCreatedBotAssets({ botsRoot, metaRoot, homeDir, botId, insertedBotId, createdAutomationIds, botsStore, workStore }) {
+function rollbackCreatedBotAssets({ botsRoot, metaRoot, folder, botId, insertedBotId, createdAutomationIds, botsStore, workStore }) {
   for (const autoId of createdAutomationIds) {
     try { workStore?.deleteAutomation?.(autoId); } catch { /* Best-effort rollback. */ }
   }
   if (insertedBotId) {
     try { botsStore?.deleteBot?.(insertedBotId); } catch { /* Best-effort rollback. */ }
   }
-  if (homeDir && isStrictChildDir(botsRoot, homeDir) && fs.existsSync(homeDir)) {
-    try { fs.rmSync(homeDir, { recursive: true, force: true }); } catch { /* Best-effort rollback. */ }
+  try { removeBotEntry(botsRoot, folder); } catch { /* Best-effort rollback. */ }
+  if (botId) {
+    try { removeBotToolFiles(metaRoot, botId); } catch { /* Best-effort rollback. */ }
   }
-  const safeId = encodeURIComponent(botId);
-  for (const metaSub of ['bot-credentials', 'linked-skills']) {
-    const target = path.join(metaRoot, metaSub, safeId);
-    if (isStrictChildDir(metaRoot, target) && fs.existsSync(target)) {
-      try { fs.rmSync(target, { recursive: true, force: true }); } catch { /* Best-effort rollback. */ }
-    }
+}
+
+/** @param {any} ctx @param {string[]} createdAutomationIds */
+function provisionBotAssets({ homeDir, metaRoot, bot, template, params, workStore }, createdAutomationIds) {
+  let setup = null;
+  if (template) {
+    const skills = params.fromTemplate?.skills ?? params.selectedSkills ?? null;
+    setup = provisionTemplateAssets(homeDir, bot, template, skills, workStore, {
+      locale: params.locale || 'zh-CN', createdAutomationIds,
+    }).setup;
   }
+  if (params.fromPackage) {
+    setup = provisionPackageAssets(homeDir, metaRoot, bot, params.fromPackage, workStore, createdAutomationIds).setup;
+  }
+  return setup;
 }
 
 /**
@@ -358,26 +358,16 @@ export async function createBotFromTemplateWithRollback(deps, params = {}) {
 
   const name = String(resolveNewBotName(params, template, existing));
   const { folder, homeDir } = reserveBotFolder(botsRoot, name, existing.map((/** @type {any} */ b) => b.folder));
-  const botRecord = buildNewBotRecord({ params, name, folder, template, existing, now, dshHome });
+  let botRecord;
 
   /** @type {string[]} */
   const createdAutomationIds = [];
   let insertedBotId = null;
-  let setup = null;
 
   try {
+    botRecord = buildNewBotRecord({ params, name, folder, template, existing, now, dshHome });
     initBotHome(homeDir, botRecord, { starterSoul: resolveInitialSoul(params, name, template) });
-    if (template) {
-      const selectedSkills = params.fromTemplate?.skills ?? params.selectedSkills ?? null;
-      const res = provisionTemplateAssets(homeDir, botRecord, template, selectedSkills, workStore, { locale: params.locale || 'zh-CN' });
-      setup = res.setup;
-      createdAutomationIds.push(...res.createdAutomationIds);
-    }
-    if (params.fromPackage) {
-      const res = provisionPackageAssets(homeDir, metaRoot, botRecord, params.fromPackage, workStore);
-      setup = res.setup;
-      createdAutomationIds.push(...res.createdAutomationIds);
-    }
+    const setup = provisionBotAssets({ homeDir, metaRoot, bot: botRecord, template, params, workStore }, createdAutomationIds);
     if (typeof deps.onBeforeCommit === 'function') {
       await deps.onBeforeCommit({ bot: botRecord, homeDir, setup });
     }
@@ -399,8 +389,8 @@ export async function createBotFromTemplateWithRollback(deps, params = {}) {
     rollbackCreatedBotAssets({
       botsRoot,
       metaRoot,
-      homeDir,
-      botId: botRecord.id,
+      folder,
+      botId: botRecord?.id,
       insertedBotId,
       createdAutomationIds,
       botsStore,

@@ -4,7 +4,8 @@
 
 import { useState } from 'react';
 import { botsStore, useBotsLocale, useBotsState } from '../store/bots-store';
-import { RPC_METHODS, callBotRpc, type BotRecord } from '../store/rpc';
+import { SettingsSelect } from './Primitives';
+import { RPC_METHODS, callBotRpc, modelRoute, type BotRecord } from '../store/rpc';
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import {
@@ -52,6 +53,10 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
   const needsYouMap = useBotsState((state) => state.needsYou);
   const [collapsed, setCollapsed] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [selectedModel, setSelectedModel] = useState('');
+  const [settingsVisited, setSettingsVisited] = useState(false);
+  const [retryError, setRetryError] = useState('');
+  const models = useBotsState(state => state.models);
   const [offerPrompt, setOfferPrompt] = useState('');
   const [creatingOffer, setCreatingOffer] = useState(false);
 
@@ -231,10 +236,19 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
     ? tr('bots.runtime.local', zh ? 'Wisle 内核' : 'Wisle Core')
     : rawAgent;
   const subtitle = bot.purpose || bot.description || '';
-  const rawError = kickoff.error?.trim() ?? '';
-  const displayError = !rawError || /^first message failed$/i.test(rawError)
-    ? (zh ? '首条招呼发送失败，请检查模型配置后重试' : 'First message failed. Check your model settings and retry.')
-    : rawError;
+  const failed = status === 'failed';
+  const needsModel = kickoff.failure === 'model';
+  const selected = models.find(m => m.id === selectedModel) ?? models.find(m => m.default);
+  const title = !failed ? tr('bots.firstScreen.gettingSetUp', 'Getting set up')
+    : needsModel ? (zh ? '先连接一个可用模型' : 'Connect a model to continue')
+      : (zh ? '首条消息未完成' : 'First message incomplete');
+  const hint = needsModel
+    ? (zh ? '队友已创建。请在模型设置中登录或添加连接，返回后在这里继续原请求。' : 'Your teammate is saved. Sign in or add a connection in Models, then return here to continue.')
+    : kickoff.failure === 'busy'
+      ? (zh ? '会话已有新的活动。请关闭这张卡片，查看最新消息。' : 'This conversation has changed. Close this card to check the latest messages.')
+      : kickoff.failure === 'service'
+        ? (zh ? '队友已保存。会话服务尚未就绪，连接后可重试。' : 'Your teammate is saved. Retry when the session service is available.')
+        : (zh ? '已保留队友和原请求。可以在当前会话中重试。' : 'Your teammate and request are saved. Retry in this conversation.');
   const steps = [
     { id: 'create', label: tr('bots.firstScreen.stepCreate', 'Create bot') },
     { id: 'start', label: tr('bots.firstScreen.stepStart', 'Start {{agent}}', { agent: agentName }) },
@@ -242,25 +256,27 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
   ];
 
   const handleRetry = async () => {
-    if (retrying) {
-      return;
-    }
+    if (retrying) return;
     setRetrying(true);
+    setRetryError('');
     try {
-      await callBotRpc(RPC_METHODS.KICKOFF_RETRY, { botId: bot.id });
-      void botsStore.refresh();
-    } catch (err) {
-      botsStore.pushToast({
-        message: err instanceof Error ? err.message : String(err),
-        tone: 'error',
+      const result = await callBotRpc<{ ok: boolean; error?: string }>(RPC_METHODS.KICKOFF_RETRY, {
+        botId: bot.id, sessionId: bot.chatSessionId ?? bot.homeSessionId, attemptId: kickoff.attemptId,
+        ...(needsModel && selected && (selected.provider || selected.id.includes('/')) ? { model: modelRoute(selected) } : {}),
       });
+      if (result?.error === 'kickoff_changed') {
+        setRetryError(zh ? '主会话已改变，请回到当前主会话。' : 'The home conversation changed. Return to the current one.');
+      }
+      await botsStore.refresh();
+    } catch {
+      setRetryError(zh ? '暂时无法连接队友，请稍后再试。' : 'Unable to reach this teammate. Please try again.');
     } finally {
       setRetrying(false);
     }
   };
 
   return (
-    <div className={`dsh-bots-first-card ${className ?? ''}`.trim()}>
+    <div className={`dsh-bots-first-card ${className ?? ''}`.trim()} data-dsh-bots-first={status}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <BotAvatar
           botId={bot.id}
@@ -273,7 +289,7 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
         />
         <div style={{ flex: '1 1 auto', minWidth: 0 }}>
           <div style={{ fontSize: 14, lineHeight: '22px', fontWeight: 600 }}>
-            {tr('bots.firstScreen.gettingSetUp', 'Getting set up')}
+            {title}
           </div>
           {subtitle && (
             <div style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -282,19 +298,6 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
-          {status === 'failed' && (
-            <button
-              type="button"
-              className="dsh-bots-btn"
-              data-size="sm"
-              data-variant="primary"
-              disabled={retrying}
-              onClick={() => void handleRetry()}
-            >
-              <IconRefresh size={12} className={retrying ? 'dsh-bots-spin' : undefined} />
-              <span>{tr('bots.firstScreen.retry', 'Retry')}</span>
-            </button>
-          )}
           <button
             type="button"
             className="dsh-bots-icon-btn"
@@ -353,20 +356,40 @@ export function BotFirstScreen({ bot, className, onDismiss }: BotFirstScreenProp
             </div>
           )}
 
-          {status === 'failed' && (
-            <div
-              style={{
-                marginTop: 4,
-                padding: '8px 10px',
-                borderRadius: 'var(--dsw-radius-sm)',
-                background: 'var(--dsw-alias-interactive-bg-hover-danger)',
-                color: 'var(--dsw-alias-state-error-primary)',
-                fontSize: 12,
-                lineHeight: '18px',
-              }}
-            >
-              {displayError}
-            </div>
+          {failed && (
+            <>
+              <div role="alert" style={{ fontSize: 13, lineHeight: '20px' }}>{hint}</div>
+              {needsModel && models.length > 0 && (
+                <SettingsSelect
+                  aria-label={zh ? '继续使用的模型' : 'Model for this conversation'}
+                  variant="block" size="md" align="start" fallbackClassName="dsh-bots-select"
+                  value={selected?.id ?? ''}
+                  options={[
+                    { id: '', label: zh ? '沿用会话模型' : 'Keep the conversation model' },
+                    ...models.map(m => ({ id: m.id, label: m.label })),
+                  ]}
+                  onChange={setSelectedModel}
+                />
+              )}
+              {retryError && <div className="dsh-bots-error-text" role="alert">{retryError}</div>}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {needsModel && <button type="button" className="dsh-bots-btn" data-size="sm"
+                  data-variant={settingsVisited ? undefined : 'primary'} disabled={retrying}
+                  onClick={() => {
+                    setSelectedModel('');
+                    setSettingsVisited(true);
+                    botsStore.getHost().openModelSettings?.();
+                  }}>
+                  {zh ? '配置模型' : 'Configure models'}
+                </button>}
+                {kickoff.failure !== 'busy' && <button type="button" className="dsh-bots-btn" data-size="sm"
+                  data-variant={!needsModel || settingsVisited ? 'primary' : undefined}
+                  disabled={retrying} onClick={() => void handleRetry()}>
+                  <IconRefresh size={12} className={retrying ? 'dsh-bots-spin' : undefined} />
+                  {needsModel ? (zh ? '继续原请求' : 'Continue request') : tr('bots.firstScreen.retry', 'Retry')}
+                </button>}
+              </div>
+            </>
           )}
         </div>
       </BotDisclosure>

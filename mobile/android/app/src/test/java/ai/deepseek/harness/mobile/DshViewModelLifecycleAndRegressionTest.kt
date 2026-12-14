@@ -62,6 +62,7 @@ class DshViewModelLifecycleAndRegressionTest {
         val hostCalls = mutableListOf<Pair<String, JsonObject>>()
         val gitCalls = mutableListOf<Pair<String, JsonObject>>()
         var abortDropReasons = mutableListOf<String>()
+        var pings = 0
         var hangProbe = false
         var hangCatalog = false
         var catalogOverride: List<JsonObject>? = null
@@ -132,9 +133,11 @@ class DshViewModelLifecycleAndRegressionTest {
 
         override fun subscribe() {}
         override suspend fun awaitDisconnect(): Throwable = closed.await()
-        override suspend fun probeConnection(timeoutMs: Long) {
+        override suspend fun sessionRpc(type: String, payload: JsonObject, timeoutMs: Long): JsonElement {
+            assertEquals("ping", type)
+            pings++
             if (hangProbe) withTimeout(timeoutMs) { awaitCancellation() }
-            super.probeConnection(timeoutMs)
+            return obj()
         }
 
         override fun abortOnNetworkDrop(reason: String) {
@@ -197,6 +200,7 @@ class DshViewModelLifecycleAndRegressionTest {
 
         val hostCalls get() = delegate.hostCalls
         val gitCalls get() = delegate.gitCalls
+        val pings get() = delegate.pings
         val abortDropReasons get() = delegate.abortDropReasons
         var hangProbe: Boolean
             get() = delegate.hangProbe
@@ -253,7 +257,53 @@ class DshViewModelLifecycleAndRegressionTest {
     }
 
     @Test
+    fun gitReviewUsesOnlySelectedVersionsAndStopsTheStackIfTheCommitIsNotConfirmed() = lifecycleTest {
+        val review = obj(
+            "branch" to "main", "head" to "original", "gitDir" to "C:/repo/.git",
+            "files" to listOf(obj("path" to "a.kt", "version" to "v1"), obj("path" to "b.kt", "version" to "v2")),
+        )
+        val (vm, clients) = buildVm { _, relay ->
+            relay.gitHandler = { action, _, _ ->
+                when (action) {
+                    "git-status" -> obj("isRepo" to true, "refName" to "main")
+                    "git-status-entries" -> obj("entries" to review["files"], "review" to review)
+                    "git-create-branch" -> obj("refName" to "next")
+                    "git-commit" -> obj("ok" to true, "status" to "skipped")
+                    else -> obj()
+                }
+            }
+        }
+        vm.reopenComputer(); runCurrent()
+        vm.openGit(); runCurrent()
+        val calls = clients.single().gitCalls
+        assertTrue(calls.first { it.first == "git-status-entries" }.second["includeReview"].flag())
+        vm.gitAction(listOf("git-create-branch", "git-commit", "git-push"),
+            obj("name" to "next", "filePaths" to listOf("a.kt"), "message" to "edit"))
+        runCurrent()
+        val actual = calls.single { it.first == "git-commit" }.second["options"].objectValue()["review"].objectValue()
+        assertEquals("next", actual.string("branch"))
+        assertEquals("original", actual.string("head"))
+        assertEquals(listOf("v1"), actual.objects("files").map { it.string("version") })
+        assertTrue(calls.none { it.first == "git-push" })
+        assertTrue(vm.panelError.contains("刷新变更"))
+        assertEquals(listOf("git-create-branch"), vm.gitCompleted)
+        assertTrue(vm.gitNeedsRefresh)
+        assertEquals(0, vm.gitCommitRevision)
+        vm.gitAction(listOf("git-commit"), obj("filePaths" to listOf("a.kt")))
+        runCurrent()
+        assertEquals(1, calls.count { it.first == "git-commit" })
+        vm.openGit(); runCurrent()
+        assertFalse(vm.gitNeedsRefresh)
+        assertEquals(listOf("a.kt"), nativeGitEntries(obj("items" to listOf(obj("path" to "a.kt")))).map { it.string("path") })
+        assertThrows(IllegalArgumentException::class.java) {
+            nativeCommitPayload(obj("filePaths" to listOf("new.kt")), obj("review" to review))
+        }
+        vm.leaveComputer()
+    }
+
+    @Test
     fun gitRefNameWorkingTreeStayOnGitPanelAndDraftNeverFallsBackToCreatePr() = lifecycleTest {
+        var failure = "Unsupported git action: git-generate-change-request-draft"
         val (vm, clients) = buildVm { _, relay ->
             relay.gitHandler = { action, _, _ ->
                 when (action) {
@@ -265,7 +315,7 @@ class DshViewModelLifecycleAndRegressionTest {
                     "git-branch-list" -> obj("branches" to listOf(obj("name" to "feat/modern-refname", "current" to true)))
                     "git-status-entries" -> obj()
                     "git-commit" -> obj("status" to "committed")
-                    "git-generate-change-request-draft" -> error("Unsupported git action: git-generate-change-request-draft")
+                    "git-generate-change-request-draft" -> error(failure)
                     else -> obj()
                 }
             }
@@ -280,6 +330,8 @@ class DshViewModelLifecycleAndRegressionTest {
         vm.gitAction(listOf("git-commit"), obj("message" to "fix: keep git panel", "filePaths" to listOf("a.kt"))); runCurrent()
         assertEquals("git", vm.panel)
         assertEquals("Git 操作完成", vm.chat.banner)
+        assertEquals(1, vm.gitCommitRevision)
+        assertFalse(vm.gitNeedsRefresh)
         assertTrue(clients.single().gitCalls.count { it.first == "git-status" } >= 2)
 
         vm.gitAction(listOf("git-create-change-request")); runCurrent()
@@ -287,6 +339,10 @@ class DshViewModelLifecycleAndRegressionTest {
         vm.generateGitDraft(); runCurrent()
         assertNull(vm.gitDraftCandidate)
         assertTrue(vm.panelError.contains("不支持仅生成 PR 草稿"))
+        failure = "unknown revision: main"
+        vm.generateGitDraft(); runCurrent()
+        assertEquals(failure, vm.panelError)
+        assertNull(vm.gitDraftCandidate)
         assertFalse(clients.single().gitCalls.any { it.first == "git-create-change-request" })
         vm.leaveComputer()
     }
@@ -349,6 +405,24 @@ class DshViewModelLifecycleAndRegressionTest {
     }
 
     @Test
+    fun capabilityBurstsDoNotReopenGitOrConfuseAHostErrorWithADisconnect() = lifecycleTest {
+        val (vm, clients) = buildVm()
+        vm.reopenComputer(); runCurrent()
+        val transport = clients.single()
+        vm.openGit(); runCurrent()
+        transport.hostHandler = { _, _ -> error("host HTTP 404") }
+        vm.onNetworkChanged(); runCurrent()
+        vm.onNetworkChanged(); runCurrent()
+        assertEquals(1, transport.pings)
+        vm.onNetworkLost(); runCurrent()
+        assertEquals(2, transport.pings)
+        assertTrue(transport.abortDropReasons.isEmpty())
+        assertEquals("git", vm.panel)
+        assertEquals(1, clients.size)
+        vm.leaveComputer()
+    }
+
+    @Test
     fun dozeBlocksUnsolicitedRpcAndHalfOpenProbeDisconnectsWithin2500ms() = lifecycleTest {
         val (vm, clients) = buildVm()
         vm.reopenComputer(); runCurrent()
@@ -390,6 +464,34 @@ class DshViewModelLifecycleAndRegressionTest {
         runCurrent()
         assertEquals(listOf("唤醒连接超时，正在重连"), firstClient.abortDropReasons)
         vm.leaveComputer()
+    }
+
+    @Test
+    fun coldStartReturnsToTheLastOpenedSessionWithoutFollowingRemovedOrForeignEntries() = lifecycleTest {
+        val store = RecordingStore()
+        val (first, _) = buildVm(store)
+        first.start(); runCurrent()
+        first.openSession("s2"); runCurrent()
+        first.onChatAction(NativeChatAction("draft", "s2", text = "继续这个月报"))
+        first.leaveComputer()
+
+        val (cold, _) = buildVm(store, deferInitialStoreLoad = true)
+        cold.loadDeferredInit(Dispatchers.Unconfined)
+        cold.start(); runCurrent()
+        assertEquals(listOf("s1", "s2"), cold.chat.sessions.map { it.id })
+        assertEquals("s2", cold.chat.sessionId)
+        assertEquals("继续这个月报", cold.chat.draft)
+        cold.leaveComputer()
+
+        val (removed, clients) = buildVm(store) { _, relay ->
+            relay.catalogOverride = listOf(obj("sessionId" to "s1", "projections" to obj("values" to obj("title" to "Primary"))))
+        }
+        removed.start(); runCurrent()
+        assertEquals("s1", removed.chat.sessionId)
+        assertEquals("", removed.chat.draft)
+        assertFalse(clients.single().hostCalls.any { (method, data) -> method == "session.history" && data.string("sessionId") == "s2" })
+        removed.forgetComputer("computer")
+        assertFalse(Json.parseToJsonElement(store.catalogCacheJson).jsonObject.containsKey("computer"))
     }
 
     @Test
@@ -458,9 +560,8 @@ class DshViewModelLifecycleAndRegressionTest {
         assertEquals(150, vm.chat.rows.size)
         collectJob.cancel()
 
-        // Desktop notifications + 404 graceful degradation + official-plugins ENOENT formatting
         val calls = mutableListOf<String>()
-        var missingNotificationsMethod = false
+        var notificationsUnavailable = false
         val controller = NativeDesktopController(
             scope = this,
             owner = { "owner-1" },
@@ -473,11 +574,11 @@ class DshViewModelLifecycleAndRegressionTest {
                     "account.getProfile" -> obj("name" to "Alice")
                     "account.getBalance" -> obj("balanceCents" to 500)
                     "account.getNotifications" -> {
-                        if (missingNotificationsMethod) error("HTTP 404 Not Found")
+                        if (notificationsUnavailable) error("HTTP 404 Not Found")
                         obj("nextPollAfterSeconds" to 300, "notifications" to listOf(obj("id" to "n1", "title" to "Promo")))
                     }
                     "account.getNotificationContent" -> obj("id" to "n1", "body" to "Hello Notification")
-                    "account.reportNotificationEvent" -> obj("ok" to true)
+                    "account.reportNotificationEvent" -> JsonPrimitive(true)
                     "skillInventory.list" -> error("ENOENT: no such file or directory, open '.../official-plugins.md'")
                     else -> obj()
                 }
@@ -495,11 +596,12 @@ class DshViewModelLifecycleAndRegressionTest {
         controller.reportNotificationEvent("n1", "cta_clicked"); runCurrent()
         assertTrue(calls.contains("account.reportNotificationEvent"))
 
-        missingNotificationsMethod = true
+        notificationsUnavailable = true
         controller.refresh(); runCurrent()
         assertTrue(controller.state.loaded)
         assertTrue(controller.state.error.isBlank())
         assertTrue(controller.notifications.isEmpty())
+        assertEquals("failed", controller.state.data["notifications"].objectValue().string("status"))
 
         controller.open("skills"); runCurrent()
         assertTrue(controller.state.error.contains("official-plugins.md"))

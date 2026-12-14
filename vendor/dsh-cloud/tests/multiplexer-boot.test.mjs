@@ -206,11 +206,18 @@ test('multiplexer-boot consumes object deviceState/trustMode/activeTunnelTasks, 
   store.setExecutionTarget('cloud-local-target');
   const hybridCreate = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/create', { args: { request: {} } });
   assert.equal(hybridCreate.ok, true);
-  assert.equal(hybridCreate.value.targetMode, 'local-target');
+  assert.equal(hybridCreate.value.targetMode, undefined);
+  assert.equal(store.getSnapshot().sessionTargets[hybridCreate.value.sessionId], 'cloud-unconfirmed');
   assert.deepEqual(hybridCreate.value.received.args.request.executionTarget, {
     kind: 'local-daemon',
     deviceId: 'dev-local-99',
   });
+
+  const previousMux = boot.getMux();
+  mock.emit({ user: { id: 'u-2' } });
+  assert.notEqual(boot.getMux(), previousMux);
+  assert.deepEqual(store.getSnapshot().sessionTargets, {});
+  assert.equal(store.getSnapshot().executionTarget, 'local');
 
   // 4) deviceState object transitioning to tombstone or foreign immediately detaches cloud transport
   mock.emit({
@@ -276,6 +283,7 @@ test('multiplexer-boot triggers connection.reconnect() only on first mount and d
   let reconnectCount = 0;
   let activeConnection = null;
   let cloudReconnectCalls = 0;
+  let refreshes = 0;
 
   const mock = createMockCloudApi({
     signedIn: false,
@@ -291,6 +299,7 @@ test('multiplexer-boot triggers connection.reconnect() only on first mount and d
     cloudApi: mock.api,
     windowObj: fakeWin,
     getConnection: () => activeConnection,
+    refreshSessions: () => { refreshes++; },
     createCloudBackend: (spaceId) => createFakeStreamBackend(spaceId, async () => ({ ok: true, value: { spaceId } })),
   });
 
@@ -337,6 +346,17 @@ test('multiplexer-boot triggers connection.reconnect() only on first mount and d
   });
   assert.equal(reconnectCount, 1);
   assert.equal(cloudReconnectCalls, 1);
+  assert.deepEqual([...boot.getMux().$mux.cloudBackends.keys()], ['sp-beta']);
+  assert.equal(refreshes, 1);
+
+  // A Space never used on this desktop registers its device before connecting.
+  mock.emit({ activeSpaceId: 'sp-alpha', deviceState: { state: 'unpaired', canConnect: false } });
+  assert.equal(reconnectCount, 1);
+  assert.equal(boot.getMux().$mux.cloudBackends.size, 0);
+  mock.emit({ deviceState: { state: 'active', canConnect: true, deviceId: 'dev-1' } });
+  assert.equal(reconnectCount, 1);
+  assert.deepEqual([...boot.getMux().$mux.cloudBackends.keys()], ['sp-alpha']);
+  assert.equal(refreshes, 3);
 
   // Device block restores global transport and triggers reconnect (mux -> native)
   mock.emit({
@@ -620,12 +640,12 @@ test('multiplexer-boot clears stale targetDeviceId and reverts to local across n
   });
   await store.refreshDetails();
   store.setExecutionTarget('cloud-local-target', { targetDeviceId: 'dev-from-official' });
-  assert.equal(store.getSnapshot().executionTarget, 'local');
-  assert.equal(store.getSnapshot().targetDeviceId, '');
-  await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/create', { args: {} });
-  assert.equal(sentPayloads[sentPayloads.length - 1].backend, 'local');
+  const beforeUnavailable = sentPayloads.length;
+  const unavailable = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/create', { args: {} });
+  assert.equal(unavailable.ok, false);
+  assert.equal(sentPayloads.length, beforeUnavailable);
 
-  // Refreshing device list without previously selected remote clears stale targetDeviceId
+  // A disappearing device must never silently redirect the next request to this computer.
   mock.emit({
     serverDevices: [
       { deviceId: 'dev-local-1', isCurrent: true, online: true },
@@ -640,8 +660,11 @@ test('multiplexer-boot clears stale targetDeviceId and reverts to local across n
     serverDevices: [{ deviceId: 'dev-local-1', isCurrent: true, online: true }],
   });
   await store.refreshDetails();
-  assert.equal(store.getSnapshot().executionTarget, 'local');
-  assert.equal(store.getSnapshot().targetDeviceId, '');
+  assert.equal(store.getSnapshot().executionTarget, 'cloud-local-target');
+  assert.equal(store.getSnapshot().targetDeviceId, 'dev-ghost');
+  const missing = await fakeWin.__DSH_TRANSPORT__.rpc.call('/api', 'session/create', { args: {} });
+  assert.equal(missing.ok, false);
+  assert.equal(sentPayloads.length, beforeUnavailable);
 
   boot.dispose();
   store.dispose();
@@ -881,14 +904,16 @@ test('multiplexer-boot ignores spaceIds order permutations without rebuilding cl
   await boot.sync();
   assert.equal(boot.isActive(), true);
   assert.equal(reconnectCount, 1);
-  assert.equal(cloudFactoryCalls, 3);
+  assert.equal(cloudFactoryCalls, 1);
+  assert.deepEqual([...boot.getMux().$mux.cloudBackends.keys()], ['sp-alpha']);
 
-  // Permute spaces array order -> canonical sorted signature is identical, zero rebuilds/reconnects
+  // Membership order changes do not affect the currently chosen Space.
   mock.emit({
     spaces: [{ spaceId: 'sp-gamma' }, { spaceId: 'sp-alpha' }, { spaceId: 'sp-beta' }],
   });
   assert.equal(reconnectCount, 1);
-  assert.equal(cloudFactoryCalls, 3);
+  assert.equal(cloudFactoryCalls, 1);
+  assert.deepEqual([...boot.getMux().$mux.cloudBackends.keys()], ['sp-alpha']);
 
   boot.dispose();
   store.dispose();

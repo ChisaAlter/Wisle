@@ -135,7 +135,7 @@ open class RelayClient(
 
         if (!connectedViaLan) {
             if (relayOffer == null) {
-                val err = IllegalStateException("局域网直连失败，请确认手机与电脑在同一局域网")
+                val err = IllegalStateException("连不上电脑。请确认电脑已开启远程，且手机与电脑在同一局域网。")
                 fail(err)
                 close()
                 throw err
@@ -328,7 +328,6 @@ open class RelayClient(
         val frame = if (wire.string("type") == "session") wire["message"].objectValue() else wire
         val payload = frame["payload"].objectValue()
         when (frame.string("type")) {
-            "pong" -> Unit
             "relay_device_auth_result" -> {
                 if (!frame["ok"].flag()) throw RelayAuthenticationException("配对授权已失效，请重新扫码")
                 if (frame.string("deviceId").isNotEmpty()) deviceId = frame.string("deviceId")
@@ -349,16 +348,11 @@ open class RelayClient(
                 finishConnect()
             }
             "dshd.host.rpc.response", "dshd.git.rpc.response" -> {
-                val request = pending.remove(payload.string("requestId")) ?: return
-                if (!payload["ok"].flag()) request.completeExceptionally(IllegalStateException(errorText(payload["error"])))
-                else {
-                    val value = payload["value"] ?: JsonNull
-                    if (value is JsonObject && value["ok"] is JsonPrimitive && !value["ok"].flag()) {
-                        request.completeExceptionally(IllegalStateException(value.string("message").ifBlank { errorText(value["error"]) }))
-                    } else request.complete(value)
-                }
+                pending.remove(payload.string("requestId"))?.completeRpc(payload)
             }
             "dshd.host.mux.frame" -> onMux(payload)
+            "pong",
+            "open_project_response",
             "list_terminals_response",
             "create_terminal_response",
             "subscribe_terminal_response",

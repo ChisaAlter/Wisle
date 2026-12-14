@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWriteFileSync } = require('../../shared/fs-safe');
-const { DAY_MS, RUN_DEFAULT_ALLOWLIST, resolveStandingPathPrefixes } = require('./cloud-handoff');
+const { DAY_MS, RUN_DEFAULT_ALLOWLIST, resolveStandingGrantScope } = require('./cloud-handoff');
 const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
 const { MAX_STANDING_GRANT_TTL_MS, READ_ONLY_METHODS } = require('./trust-policy');
 
@@ -237,7 +237,7 @@ function formatCloudRuntimeState({
       canIssueStandingGrant: trust.canIssueStandingGrant,
       reason: trust.reason,
     },
-    standingGrants: trust.standingGrants.map((/** @type {Record<string, any>} */ g) => ({ ...g })),
+    standingGrants: trust.standingGrants.filter((/** @type {any} */ g) => activeSession && g.spaceId === activeSpaceId).map((/** @type {Record<string, any>} */ g) => ({ ...g })),
     tunnelConnected,
     activeTunnelTasks,
     proxyBaseUrl: activeSession ? proxyBaseUrl : null,
@@ -398,7 +398,7 @@ function buildStandingGrantPayload(payload, activeSpaceId, authority) {
   const toolAllowlist = Array.isArray(payload.toolAllowlist) && payload.toolAllowlist.length > 0
     ? payload.toolAllowlist
     : (rawScope === 'read-only' ? Array.from(READ_ONLY_METHODS) : [...RUN_DEFAULT_ALLOWLIST]);
-  const pathPrefixes = resolveStandingPathPrefixes(authority, payload, rawScope);
+  const { workspacePath, pathPrefixes } = resolveStandingGrantScope(authority, payload, rawScope);
   return {
     ttlDays,
     input: {
@@ -409,6 +409,7 @@ function buildStandingGrantPayload(payload, activeSpaceId, authority) {
       allowedTier: /** @type {'read-only' | 'run'} */ (rawScope),
       toolAllowlist,
       pathPrefixes,
+      workspacePath,
       commandPrefixes: Array.isArray(payload.commandPrefixes) ? payload.commandPrefixes : [],
       ttlMs: Math.trunc(ttlDays * DAY_MS),
       label: typeof payload.label === 'string' ? payload.label : '',
@@ -587,11 +588,13 @@ function computeNextSpacesSync(prevSpaces, prevActiveSpaceId, me) {
     spaces = nextSpaces;
   }
   let activeSpaceId = prevActiveSpaceId;
-  let spaceIdChanged = false;
-  if (!prevActiveSpaceId && isPlainObject(me?.activeSpace) && typeof me.activeSpace.id === 'string' && me.activeSpace.id.trim()) {
-    activeSpaceId = me.activeSpace.id.trim();
-    spaceIdChanged = true;
+  const current = typeof me?.activeSpace?.id === 'string' ? me.activeSpace.id.trim() : '';
+  if (Array.isArray(me?.spaces) && !spaces.some(space => space.id === prevActiveSpaceId)) {
+    activeSpaceId = spaces.find(space => space.id === current)?.id || spaces[0]?.id || null;
+  } else if (!prevActiveSpaceId && current) {
+    activeSpaceId = current;
   }
+  const spaceIdChanged = activeSpaceId !== prevActiveSpaceId;
   return {
     spaces,
     activeSpaceId,
@@ -725,7 +728,7 @@ function createCloudTrustOps(deps) {
     const { grant } = await deviceTrust.issueStandingGrant(input);
     if (getActiveSession()) {
       try {
-        await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) => apiClient.createStandingGrantRemote(serverOrigin, accessToken, input.spaceId, {
+        const receipt = await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) => apiClient.createStandingGrantRemote(serverOrigin, accessToken, input.spaceId, {
           botId: grant.botId,
           deviceId: grant.deviceId,
           logicalRepoKey: grant.logicalRepoKey || null,
@@ -736,6 +739,8 @@ function createCloudTrustOps(deps) {
           ttlDays: Math.max(1, Math.round(ttlDays)),
           localAttestation: JSON.stringify(grant.localAttestation),
         }));
+        const remoteId = receipt?.grantId || receipt?.id;
+        if (remoteId) deviceTrust.linkRemoteGrant(grant.grantId, remoteId);
       } catch (error) {
         log(`remote standing-grant sync skipped: ${errorMessageOf(error)}`);
       }
@@ -750,15 +755,12 @@ function createCloudTrustOps(deps) {
       throw createCloudError('VALIDATION_ERROR', 'revokeStanding payload must be an object');
     }
     const grantId = normalizeNonEmptyId(payload.grantId, 'grantId', 256);
-    deviceTrust.revokeStandingGrant(grantId);
-    const targetSpaceId = getActiveSpaceId();
-    if (getActiveSession() && targetSpaceId) {
-      try {
-        await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) => apiClient.revokeStandingGrantRemote(serverOrigin, accessToken, targetSpaceId, grantId));
-      } catch (error) {
-        log(`remote standing-grant revoke skipped: ${errorMessageOf(error)}`);
-      }
+    const grant = deviceTrust.load().standingGrants.find((/** @type {any} */ row) => row.grantId === grantId);
+    if (grant?.remoteGrantId) {
+      await refreshManager.withFreshAuth(({ serverOrigin, accessToken }) =>
+        apiClient.revokeStandingGrantRemote(serverOrigin, accessToken, grant.spaceId, grant.remoteGrantId));
     }
+    deviceTrust.revokeStandingGrant(grantId);
     emitStateChanged();
     return getState();
   }

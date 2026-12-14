@@ -1467,8 +1467,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'conversation.hero.options',
     kind: 'list',
     scope: 'session-maybe',
-    summary: 'Compact options in the New Session row right after the workspace selector and before agent-preset; rendered with or without a Session.',
-    doc: 'Compact options in the New Session row right after the workspace selector and before agent-preset; rendered with or without a Session.',
+    summary: 'New Session options between the workspace selector and agent preset, rendered with or without a Session.',
+    doc: 'New Session options between the workspace selector and agent preset, rendered with or without a Session.',
     registerOptions: [
       {
         name: 'id',
@@ -6512,6 +6512,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     declaredBy: 'an entry in \'rightbar.session\' (client-ui-sidebar-right), so it exists while that entry is mounted',
     occupants: [
       'client-ui-agents-panel AgentsPanel',
+      'client-ui-chat WhaleUiSidebarTab',
       'client-ui-deliverables ReviewTab',
       'client-ui-diff DiffPanel',
       'client-ui-files SidebarFilesPanel',
@@ -6577,6 +6578,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: 'SidebarRightTabInjected',
     declaredBy: 'an entry in \'rightbar.session\' (client-ui-sidebar-right), so it exists while that entry is mounted',
     occupants: [
+      'client-ui-chat WhaleUiSidebarTitle',
       'client-ui-files SidebarFileTitle',
       'client-ui-plan PlanTitle',
       'client-ui-preview SidebarPreviewTitle',
@@ -7928,7 +7930,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'surfaces.agents\', () => ctx.slots.register(\n      { name: \'surfaces.agents\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-surfaces/src/client/apply.ts:100',
+    source: 'packages/client/ui-surfaces/src/client/apply.ts:107',
   },
   {
     key: 'surfaces.browser',
@@ -7969,7 +7971,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'surfaces.browser\', () => ctx.slots.register(\n      { name: \'surfaces.browser\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-surfaces/src/client/apply.ts:79',
+    source: 'packages/client/ui-surfaces/src/client/apply.ts:86',
   },
   {
     key: 'surfaces.diff',
@@ -8010,7 +8012,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'surfaces.diff\', () => ctx.slots.register(\n      { name: \'surfaces.diff\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-surfaces/src/client/apply.ts:96',
+    source: 'packages/client/ui-surfaces/src/client/apply.ts:103',
   },
   {
     key: 'surfaces.file',
@@ -8051,7 +8053,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'surfaces.file\', () => ctx.slots.register(\n      { name: \'surfaces.file\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-surfaces/src/client/apply.ts:92',
+    source: 'packages/client/ui-surfaces/src/client/apply.ts:99',
   },
   {
     key: 'surfaces.files',
@@ -8092,7 +8094,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'surfaces.files\', () => ctx.slots.register(\n      { name: \'surfaces.files\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-surfaces/src/client/apply.ts:88',
+    source: 'packages/client/ui-surfaces/src/client/apply.ts:95',
   },
   {
     key: 'surfaces.terminal',
@@ -8131,7 +8133,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'surfaces.terminal\', () => ctx.slots.register(\n      { name: \'surfaces.terminal\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-surfaces/src/client/apply.ts:84',
+    source: 'packages/client/ui-surfaces/src/client/apply.ts:91',
   },
   {
     key: 'surfaces.whale-ui',
@@ -8172,7 +8174,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'surfaces.whale-ui\', () => ctx.slots.register(\n      { name: \'surfaces.whale-ui\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-surfaces/src/client/apply.ts:104',
+    source: 'packages/client/ui-surfaces/src/client/apply.ts:111',
   },
   {
     key: 'tool.call.images',

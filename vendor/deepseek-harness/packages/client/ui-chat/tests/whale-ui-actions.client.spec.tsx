@@ -83,7 +83,7 @@ describe('Whale UI Pin to panel', () => {
       />,
     )
 
-    fireEvent.click(inlineView.getByRole('button', { name: 'Pin to panel' }))
+    fireEvent.click(inlineView.getByRole('button', { name: 'Pin to sidebar' }))
     expect(pinToPanel).toHaveBeenCalledWith({
       instanceId,
       title: 'Whale UI',

@@ -78,8 +78,10 @@ function unpackedPath(file) {
 
 const RUNNER_PATH = unpackedPath(path.join(__dirname, 'dshd-daemon-runner.mjs'));
 
-/** Ready wait for the daemon child (cold dist import + port bind). */
-const DAEMON_READY_TIMEOUT_MS = 30_000;
+/** A stalled daemon still fails in 30s. A cold dependency graph can make
+ * progress for longer, bounded by the same 90s as the real daemon test. */
+const DAEMON_START_STALL_MS = 30_000;
+const DAEMON_READY_TIMEOUT_MS = 90_000;
 /** Graceful-stop wait before the child is force-killed. */
 const DAEMON_STOP_TIMEOUT_MS = 5_000;
 /** Startup stderr kept for the failure message. */
@@ -151,6 +153,16 @@ const DSH_VENDOR_PACKAGES = [
 ];
 
 /**
+ * @typedef {{ relayEnabled: boolean, url: string | null, qr: string | null, expiresAtMs?: number, linkUrl?: string }} PairingOffer
+ * @typedef {{
+ *   listDevices: () => Array<Record<string, unknown>>,
+ *   isPairingTokenActive: (token: string) => boolean,
+ *   revokeDevice: (id: string) => boolean,
+ *   renameDevice: (id: string, name: string) => boolean
+ * }} DeviceStore
+ */
+
+/**
  * Load the narrow dshd-remote slice of @chisacode/server: pairing offers and
  * the device store are file-backed against the same chisacode home (the
  * upstream `daemon pair` shape). `SERVER_EXPORT` is the whole daemon graph —
@@ -158,7 +170,12 @@ const DSH_VENDOR_PACKAGES = [
  * thread, which freezes the Electron main process on a cold install. It
  * stays the completeness canary and the daemon child's entry; never import
  * it here.
- * @returns {Promise<{ generateLocalPairingOffer: Function, RelayDeviceCredentialStore: Function, RelayPairingLinkStore: Function, DSH_VENDOR_PACKAGES: readonly string[] }>}
+ * @returns {Promise<{
+ *   generateLocalPairingOffer: (options: Record<string, unknown>) => Promise<PairingOffer>,
+ *   RelayDeviceCredentialStore: new (home: string) => DeviceStore,
+ *   RelayPairingLinkStore: new (home: string) => {revoke: () => void},
+ *   DSH_VENDOR_PACKAGES: readonly string[]
+ * }>}
  */
 async function loadServerApi() {
   if (!fs.existsSync(SERVER_EXPORT)) {
@@ -324,6 +341,24 @@ function publicDevicesFromStore(store) {
 }
 
 /**
+ * @param {string} msg
+ * @param {{ level?: unknown }} record
+ * @returns {boolean}
+ */
+function isOperatorDaemonLog(msg, record) {
+  return msg.startsWith('dshd_daemon_')
+    || msg === 'remote_client_transport_mode'
+    || msg === 'webrtc_upgrade_activated'
+    || msg === 'lan_e2ee_transport_ready'
+    || (typeof record.level === 'number' && record.level >= 40);
+}
+
+/** @param {unknown} error */
+function daemonErrorCode(error) {
+  return error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+}
+
+/**
  * Relay control state from one parsed daemon log record. Replaces the old
  * in-process logger-wrapping probe (`attachRelayStatusProbe`): the daemon now
  * runs in a child process whose pino JSON lines are the same stable upstream
@@ -352,6 +387,41 @@ function relayStatusFromLogRecord(record, previous) {
     return { connected: false, lastError: keepPrior ? prior : lastError };
   }
   return null;
+}
+
+/**
+ * Only new resolutions during the initial import count as progress. Neither
+ * ordinary log traffic nor a busy import can extend the caller's deadline.
+ * @param {number} timeoutMs
+ */
+function watchDaemonStartup(timeoutMs) {
+  /** @type {(error?: Error) => void} */
+  let finish;
+  const promise = new Promise((resolve, reject) => {
+    finish = error => error ? reject(error) : resolve(undefined);
+  });
+  const deadline = setTimeout(() => {
+    finish(new Error(`手机连接服务未能在 ${timeoutMs / 1000} 秒内启动`));
+  }, timeoutMs);
+  const stalled = () => finish(new Error(`手机连接服务启动时连续 ${DAEMON_START_STALL_MS / 1000} 秒没有进展`));
+  let idle = timeoutMs > DAEMON_START_STALL_MS ? setTimeout(stalled, DAEMON_START_STALL_MS) : null;
+  let resolved = 0;
+  return {
+    ready: promise.finally(() => {
+      clearTimeout(deadline);
+      if (idle) clearTimeout(idle);
+      idle = null;
+    }),
+    readyResolve: () => finish(),
+    readyReject: (/** @type {Error} */ error) => finish(error),
+    /** @param {unknown} count */
+    progress(count) {
+      if (!idle || typeof count !== 'number' || !Number.isSafeInteger(count) || count <= resolved) return;
+      resolved = count;
+      clearTimeout(idle);
+      idle = setTimeout(stalled, DAEMON_START_STALL_MS);
+    },
+  };
 }
 
 /**
@@ -544,7 +614,10 @@ module.exports = {
   relayUseTls,
   publicDevicesFromStore,
   relayStatusFromLogRecord,
+  daemonErrorCode,
+  isOperatorDaemonLog,
   wireLineReader,
+  watchDaemonStartup,
   waitForExit,
   daemonStartCancelled,
   resolveDesktopChisaCodeHome,

@@ -38,7 +38,7 @@ const DESKTOP_BUNDLE_WATCH_FILES = new Set([
 /** @typedef {{ major: number, minor: number, patch: number, prerelease: Array<number | string>, raw: string }} ParsedDshVersion */
 /** @typedef {{ ref: string, sha: string, prerelease: boolean, releaseName: string, releaseBody: string, publishedAt: string | null, htmlUrl: string | null }} UpstreamCandidate */
 /** @typedef {{ forkMarkerConflict: string[], desktopPackageOrComposition: string[], upstreamOnlyCode: string[], deferrableChurn: string[] }} ClassifiedBuckets */
-/** @typedef {{ conflicts: ClassifiedBuckets, changedFiles: ClassifiedBuckets, affectedForkMarkers: Array<{ file: string, conflicted: boolean, includes: string[], excludes: string[] }>, affectedDesktopPackages: Array<{ dir: string, name: string, conflicted: boolean }>, affectedCompositionRows: Array<{ file: string, id: string, name: string, conflicted: boolean }> }} WisleClassification */
+/** @typedef {{ conflicts: ClassifiedBuckets, changedFiles: ClassifiedBuckets, affectedForkMarkers: Array<import('./harness-desktop-forks-assert').ForkMarker & { conflicted: boolean }>, affectedDesktopPackages: Array<{ dir: string, name: string, conflicted: boolean }>, affectedCompositionRows: Array<{ file: string, id: string, name: string, conflicted: boolean }> }} WisleClassification */
 /** @typedef {{ tier: 'Priority: Adopt' | 'Review: Moderate Conflict' | 'Deferrable: Low Impact', isPrerelease: boolean, hasSecurityOrCrashSignal: boolean, conflictSeverity: 'none' | 'moderate' | 'high', reasons: string[] }} TriagePriority */
 
 /**
@@ -407,21 +407,8 @@ function isDeferrablePath(filePath) {
   return DEFERRABLE_PATTERNS.some((pattern) => pattern.test(filePath));
 }
 
-/**
- * Build fast lookup indexes from harness-desktop-forks definitions (including waves 1-5).
- */
 function buildForkIndex() {
-  /** @type {Map<string, Array<{ file: string, includes: string[], excludes: string[] }>>} */
-  const markersByFile = new Map();
-  for (const marker of FORK_FILE_MARKERS) {
-    const list = markersByFile.get(marker.file) || [];
-    list.push({
-      file: marker.file,
-      includes: marker.includes || [],
-      excludes: marker.excludes || [],
-    });
-    markersByFile.set(marker.file, list);
-  }
+  const markersByFile = new Map(FORK_FILE_MARKERS.map(marker => [marker.file, marker]));
   /** @type {Map<string, Array<{ file: string, id: string, name: string }>>} */
   const compositionByFile = new Map();
   for (const row of COMPOSITION_ROWS) {
@@ -450,7 +437,7 @@ function matchDesktopPackage(filePath) {
  * Fork markers always take highest precedence so a test/doc file carrying a recorded
  * fork marker is never misclassified as deferrable churn.
  * @param {string} filePath
- * @param {{ markersByFile: Map<string, any[]>, compositionByFile: Map<string, any[]> }} index
+ * @param {{ markersByFile: Map<string, import('./harness-desktop-forks-assert').ForkMarker>, compositionByFile: Map<string, any[]> }} index
  * @returns {'forkMarkerConflict' | 'desktopPackageOrComposition' | 'upstreamOnlyCode' | 'deferrableChurn'}
  */
 function classifySinglePath(filePath, index) {
@@ -481,8 +468,8 @@ function classifyWisleDryRun(dryRun) {
   const conflictSet = new Set(dryRun.conflicts || []);
   const allPaths = [...new Set([...(dryRun.changedFiles || []), ...(dryRun.conflicts || [])])].sort();
 
-  /** @type {Map<string, { file: string, conflicted: boolean, includes: string[], excludes: string[] }>} */
-  const affectedMarkers = new Map();
+  /** @type {WisleClassification['affectedForkMarkers']} */
+  const affectedMarkers = [];
   /** @type {Map<string, { dir: string, name: string, conflicted: boolean }>} */
   const affectedPackages = new Map();
   /** @type {Map<string, { file: string, id: string, name: string, conflicted: boolean }>} */
@@ -495,11 +482,9 @@ function classifyWisleDryRun(dryRun) {
     if (isConflicted) {
       conflicts[bucket].push(filePath);
     }
-    const markers = index.markersByFile.get(filePath);
-    if (markers) {
-      const includes = [...new Set(markers.flatMap((m) => m.includes))];
-      const excludes = [...new Set(markers.flatMap((m) => m.excludes))];
-      affectedMarkers.set(filePath, { file: filePath, conflicted: isConflicted, includes, excludes });
+    const marker = index.markersByFile.get(filePath);
+    if (marker) {
+      affectedMarkers.push({ ...marker, conflicted: isConflicted, includes: marker.includes ?? [], excludes: marker.excludes ?? [] });
     }
     const pkg = matchDesktopPackage(filePath);
     if (pkg) {
@@ -519,7 +504,7 @@ function classifyWisleDryRun(dryRun) {
   return {
     conflicts,
     changedFiles,
-    affectedForkMarkers: [...affectedMarkers.values()],
+    affectedForkMarkers: affectedMarkers,
     affectedDesktopPackages: [...affectedPackages.values()],
     affectedCompositionRows: [...affectedComposition.values()],
   };

@@ -325,6 +325,11 @@ test('Wave 3B Multi-Host Takeover Location CAS: carries expectedHostId/expectedG
     if (req.method === 'POST' && req.url === '/api/v1/spaces/sp-cas/workspaces/location-cas') {
       const body = JSON.parse((await readReqBody(req)).toString('utf8'));
       casRequests.push(body);
+      if (body.requestId === 'req-no-cas') {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<title>Service overview</title>');
+        return;
+      }
       if (
         body.expectedHostId !== locationState.hostId
         || body.expectedGeneration !== locationState.generation
@@ -406,6 +411,13 @@ test('Wave 3B Multi-Host Takeover Location CAS: carries expectedHostId/expectedG
   assert.equal(casRequests[1].expectedHostId, 'host-a');
   assert.equal(casRequests[1].expectedGeneration, 4);
   assert.equal(casRequests[1].authEpoch, 7);
+
+  // A self-hosted node without this API may serve its landing page for unknown routes.
+  await assert.rejects(coordinator.moveWorkspace({
+    requestId: 'req-no-cas', moveId: 'move-no-cas', sourceMachineRef: 'local',
+    targetMachineRef: 'cloud:sp-cas', workspaceRef: 'repo:other', expectedHostId: 'host-a',
+  }), { code: 'MOVE_TARGET_REJECTED' });
+  assert.equal(fs.existsSync(coordinator.getStagingPathForMove('move-no-cas')), false);
 
   // 3. Wired cloudRuntime exposes spaceDriveSync, workerMetering, and moveWorkspace
   const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-rt-w3b-'));
@@ -595,13 +607,16 @@ test('P0-1 regression: Space Drive, Cloud Worker stop RPC, and Workspace Move CA
 
 test('P0-2 regression: /desktop/cloud-billing reserve binds authoritative cap for meter without hardCapUsd and blocks cap tampering', async (t) => {
   const runtimeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-p0-2-billing-'));
-  t.after(() => fs.rmSync(runtimeDir, { recursive: true, force: true }));
 
   const runtime = createCloudRuntime({
     userDataDir: runtimeDir,
     getBudgetLimitUsd: () => 25,
   });
-  t.after(() => runtime.stop());
+  t.after(async () => {
+    stopDesktopInstallControl();
+    await runtime.stop();
+    fs.rmSync(runtimeDir, { recursive: true, force: true });
+  });
 
   const control = startDesktopInstallControl({
     desktop: {
@@ -609,7 +624,6 @@ test('P0-2 regression: /desktop/cloud-billing reserve binds authoritative cap fo
       cloudWorkerMetering: (payload) => runtime.workerMetering.ingestMeteringEvent(payload),
     },
   });
-  t.after(() => stopDesktopInstallControl());
   const { url } = await control.ready;
   const captainToken = mintCaptainCloudControlToken('captain-p0-2');
 
@@ -650,7 +664,7 @@ test('P0-2 regression: /desktop/cloud-billing reserve binds authoritative cap fo
   assert.equal(m1.json.run.hardCapUsd, 4);
   assert.equal(m1.json.run.cumulativeUsd, 2.5);
 
-  // 3. Second meter event attempts to forge higher hardCapUsd: 9999 -> IGNORED; trips authoritative $4 cap & settles!
+  // 3. The forged larger cap is ignored. No Space is signed in here, so a stop is not confirmed.
   const m2 = await post({
     action: 'meter',
     dispatchId: 'disp-auth-cap',
@@ -658,12 +672,15 @@ test('P0-2 regression: /desktop/cloud-billing reserve binds authoritative cap fo
     deltaUsd: 1.75,
     hardCapUsd: 9999,
   });
-  assert.equal(m2.status, 200);
-  assert.equal(m2.json.tripped, true);
-  assert.equal(m2.json.settled, true);
-  assert.equal(m2.json.run.hardCapUsd, 4);
-  assert.equal(m2.json.run.status, 'hard_stopped');
-  assert.equal(m2.json.settlement.settledUsd, 4.25);
+  assert.equal(m2.status, 400);
+  assert.equal(m2.json.code, 'CLOUD_NOT_SIGNED_IN');
+  const run = runtime.workerMetering.getRunState('disp-auth-cap');
+  assert.equal(run.tripped, true);
+  assert.equal(run.hardCapUsd, 4);
+  assert.equal(run.cumulativeUsd, 4.25);
+  assert.equal(run.status, 'stopping');
+  assert.equal(run.stopConfirmed, false);
+  assert.equal(runtime.handleCloudBilling({ action: 'reserve', dispatchId: 'disp-auth-cap', estimatedUsd: 4 }).reservedUsd, 4);
 });
 
 test('P0-3 regression: transient 503 stop failure and transient settle failure stay retryable with original idempotency keys without locking run', async (t) => {

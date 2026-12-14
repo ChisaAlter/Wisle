@@ -345,7 +345,14 @@ internal fun DshPalette.whaleAppearance(): String =
 
 internal fun injectWhaleUiBootstrap(html: String, instanceId: String): String {
     val safeInstanceId = Json.encodeToString(instanceId)
+    // The Android host measures the document and sizes the WebView. Its initial CSS
+    // viewport can be 0px high even after layout, so the iframe's 100vh cap clips
+    // the whole body. Let the document scroll when the native height limit is hit.
     val bootstrap = """
+        <style>
+          html { overflow: auto; }
+          body { max-height: none; overflow: visible; }
+        </style>
         <script>
         (function() {
           const instanceId = $safeInstanceId;

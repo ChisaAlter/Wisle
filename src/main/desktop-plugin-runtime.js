@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
-const { ensureDirectoryLink, linkInfo, linkInfoAsync } = require('./desktop-plugin-link');
+const { ensureDirectoryLink, linkInfo, linkInfoAsync, removeLinkOrDir } = require('./desktop-plugin-link');
 const {
   tryMatchStageStampSync,
   tryMatchStageStampAsync,
@@ -195,7 +195,7 @@ function copyRuntime(source, target, label = 'Plugin') {
     const nameSet = new Set(names);
     // Drop entries the current source no longer ships so stale modules cannot be imported after an upgrade.
     for (const name of fs.readdirSync(target)) {
-      if (!nameSet.has(name)) fs.rmSync(path.join(target, name), { recursive: true, force: true });
+      if (!nameSet.has(name)) removeLinkOrDir(path.join(target, name));
     }
     for (const name of names) copyRuntime(path.join(source, name), path.join(target, name), label);
   } else {
@@ -563,13 +563,11 @@ function linkRuntimeEntries(sourceDir, runtimeDir, linkedEntries, label) {
       }
       const existing = linkInfo(dst);
       if (existing && !existing.isSymbolicLink()) {
-        fs.rmSync(dst, { recursive: true, force: true });
+        removeLinkOrDir(dst);
       }
       ensureDirectoryLink(sourceReal, dst);
     } else {
-      const existing = linkInfo(dst);
-      if (existing?.isSymbolicLink()) fs.unlinkSync(dst);
-      else if (existing) fs.rmSync(dst, { recursive: true, force: true });
+      removeLinkOrDir(dst);
     }
   }
 }
@@ -580,14 +578,7 @@ function linkRuntimeEntries(sourceDir, runtimeDir, linkedEntries, label) {
  * @param {string} owned
  */
 function removeLegacySiblingSharedLink(owned) {
-  const legacyLink = path.join(owned, 'dsh-shared');
-  const info = linkInfo(legacyLink);
-  if (!info) return;
-  if (info.isSymbolicLink() || info.isFile()) {
-    fs.unlinkSync(legacyLink);
-  } else {
-    fs.rmSync(legacyLink, { recursive: true, force: true });
-  }
+  removeLinkOrDir(path.join(owned, 'dsh-shared'));
 }
 
 /** @param {{ sourceDir: string, owned: string, runtimeDir: string, profileDir: string, packageName: string, linkedEntries: string[], peers: Map<string, string>, label: string }} ctx */
@@ -664,8 +655,8 @@ function stageDesktopPluginRuntime({
         cursor = ownedDirectory(cursor, parent, label);
       }
       copyRuntime(src, dst, label);
-    } else if (fs.existsSync(dst)) {
-      fs.rmSync(dst, { recursive: true, force: true });
+    } else {
+      removeLinkOrDir(dst);
     }
   }
   finalizeRuntimeLinks({ sourceDir, owned, runtimeDir, profileDir, packageName, linkedEntries, peers, label });

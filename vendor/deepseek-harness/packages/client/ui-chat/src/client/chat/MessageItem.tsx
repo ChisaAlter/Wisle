@@ -73,7 +73,24 @@ function failureMessage(
   if (code === 'INTERRUPTED') return t('message.failure.interrupted')
   if (code === 'ACCOUNT_SIGN_IN_REQUIRED') return t('message.failure.accountSignInRequired')
   if (code === 'QUOTA' || code === 'ACCOUNT_QUOTA') return t('message.failure.quota')
-  return code === 'AUTH' ? t('message.failure.auth') : message
+  if (code === 'AUTH') return t('message.failure.auth')
+  if (code === 'MISSING_CREDENTIAL' || code === 'INVALID_CREDENTIAL' || code === 'NO_ADAPTER') {
+    return t('message.failure.modelSetup')
+  }
+  // Some providers embed a JSON error envelope in an HTTP error string.
+  const http = /^(\d{3}):\s*(\{.*\})$/su.exec(message)
+  if (http?.[2]) {
+    try {
+      const body: unknown = JSON.parse(http[2])
+      if (body && typeof body === 'object') {
+        const detail = 'error' in body ? body.error : body
+        if (detail && typeof detail === 'object' && 'message' in detail && typeof detail.message === 'string' && detail.message.trim()) {
+          return http[1] + ' · ' + detail.message.trim()
+        }
+      }
+    } catch { /* Keep unstructured provider text as received. */ }
+  }
+  return message
 }
 
 function ModelRetryItem({ node, active, t }: {

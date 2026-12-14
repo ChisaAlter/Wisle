@@ -160,6 +160,11 @@ private fun extractWhaleUiFromMeta(
     return fallback?.finish(outcome)
 }
 
+private fun toolPrompt(name: String, args: JsonElement?): String {
+    if (name != "ask_user_question" && name != "ask_question") return ""
+    return parseJsonObjectOrNull(args)?.objects("questions")?.firstOrNull()?.string("question").orEmpty()
+}
+
 private fun JsonObject.hasToolError() = this["isError"].flag() || (this["error"] != null && this["error"] != JsonNull)
 
 private fun projectedPatchOutcome(item: JsonObject): PatchOutcome = when {
@@ -215,7 +220,8 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
                     val whaleUi = if (isRunning) callWhaleUi else extractWhaleUiFromMeta(item.string("callId"), item, callWhaleUi, projectedPatchOutcome(item))
                     rows += NativeRow(itemId, "tool", item.string("name") + " · " + when(item.string("status")) {
                         "running" -> "运行中"; "completed" -> "完成"; "failed" -> "失败"; "canceled" -> "已取消"; else -> item.string("status")
-                    }, isRunning, detail = item["detail"]?.toString().orEmpty(), whaleUi = whaleUi)
+                    }, isRunning, detail = item["detail"]?.toString().orEmpty(), whaleUi = whaleUi,
+                            toolPrompt = toolPrompt(item.string("name"), item["arguments"] ?: item["input"]))
                 }
                 "reasoning" -> rows += NativeRow(itemId, "reasoning", item.string("text"), false)
                 "error" -> rows += NativeRow(itemId, "error", item.string("message"), false)
@@ -334,7 +340,8 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
                 val rawArgs = data["arguments"] ?: data["input"]
                 val whaleUi = extractWhaleUiFromCall(callId, name, rawArgs, streaming = true)
                 tools[callId] = rows.size
-                rows += NativeRow(callId, "tool", name, true, detail = rawArgs?.toString().orEmpty(), whaleUi = whaleUi)
+                rows += NativeRow(callId, "tool", name, true, detail = rawArgs?.toString().orEmpty(),
+                    whaleUi = whaleUi, toolPrompt = toolPrompt(name, rawArgs))
             }
             "tool/result" -> {
                 flush()
@@ -411,6 +418,31 @@ internal fun foldNativeHistory(entries: List<JsonObject>): List<NativeRow> {
     flush()
     if(running && rows.lastOrNull()?.role in setOf("assistant","reasoning")) rows[rows.lastIndex] = rows.last().copy(running = true)
     return rows.distinctBy { it.id }
+}
+
+internal fun liveApproval(event: JsonObject, rpcId: String): NativeApproval {
+    val tool = event.string("toolName")
+    val title = event.string("title").ifBlank { tool }
+    val summary = event["targetSummary"].objectValue()
+    val detail = buildList {
+        fun line(label: String, value: String) {
+            if (value.isNotBlank()) add(label + value)
+        }
+        line("", event.string("reason"))
+        if (title != tool) line("工具：", tool)
+        line("命令：", summary.string("command"))
+        line("目录：", summary.string("path"))
+        line("仓库：", summary.string("logicalRepoKey"))
+        line("设备：", event.string("targetDeviceId"))
+        event["expiresAtMs"].number()?.let { expiry ->
+            line("有效至 ", java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date(expiry)))
+        }
+    }.joinToString("\n")
+    return NativeApproval(
+        event.string("approvalId"), title, detail, "",
+        listOf(NativeApprovalAction("rejected", "拒绝"), NativeApprovalAction("allowed-once", "允许一次")),
+        rpcId, event.string("sessionId"),
+    )
 }
 
 internal fun historyApprovals(entries: List<JsonObject>): List<NativeApproval> {

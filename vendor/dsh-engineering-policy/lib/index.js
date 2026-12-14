@@ -1,7 +1,3 @@
-/**
- * Zero-fork desktop plugin injecting the locked Wisle Engineering Standards section
- * (`wisle:engineering-policy`, order 10250, interpolate: false) into coding sessions only.
- */
 import {
   ENGINEERING_POLICY_ORDER,
   ENGINEERING_POLICY_SECTION_NAME,
@@ -15,7 +11,6 @@ export const name = 'dsh-engineering-policy';
 export const inject = ['systemPrompt'];
 
 /**
- * Mount the `wisle:engineering-policy` system prompt section.
  * @param {any} ctx
  */
 export function apply(ctx) {

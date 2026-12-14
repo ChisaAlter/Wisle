@@ -358,6 +358,9 @@ export interface InputState {
   readonly draft: string
   /** Ordered runtime-only attachment ids; browser objects stay in ConversationController. */
   readonly attachmentIds: readonly DraftAttachmentId[]
+  /** Hold submission while reading desktop images or waiting for the user's recovery choice. */
+  readonly restoringImages?: true
+  readonly imageRestoreError?: { readonly name: string; readonly unavailable: boolean }
   /** Monotonic editor revision (span CAS compares against this). */
   readonly draftRev: number
   /**

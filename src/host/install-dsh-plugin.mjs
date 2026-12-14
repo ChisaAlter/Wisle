@@ -193,7 +193,7 @@ export async function apply(ctx) {
           id: { type: 'string', required: true },
           cwd: { type: 'string', required: true },
           hasShellIntegration: { type: 'boolean', required: true },
-          activeCommand: { type: 'object', nullable: true },
+          activeCommand: { oneOf: [{ type: 'object', additionalProperties: true }, { type: 'null' }] },
           commands: { type: 'array', required: true },
           outputTail: { type: 'string', required: true },
           error: { type: 'string', required: true },

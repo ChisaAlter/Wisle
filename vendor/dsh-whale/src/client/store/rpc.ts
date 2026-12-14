@@ -75,6 +75,8 @@ export interface BotKickoffState {
   status?: 'pending' | 'running' | 'ready' | 'failed';
   step?: 'create' | 'start' | 'first-message' | 'done';
   error?: string;
+  failure?: 'model' | 'busy' | 'request' | 'service' | 'interrupted';
+  attemptId?: string;
   scanItems?: BotKickoffScanItem[];
 }
 
@@ -107,7 +109,7 @@ export interface BotWorkerRow {
   sessionId?: string;
   title?: string;
   label?: string;
-  state: 'running' | 'working' | 'needs-you' | 'parked' | 'failed' | 'done' | 'sleeping' | 'unreachable';
+  state: 'queued' | 'preparing' | 'verifying' | 'running' | 'working' | 'needs-you' | 'parked' | 'failed' | 'done' | 'sleeping' | 'unreachable';
   parkedReason?: string | null;
   parkedDeadline?: number | null;
   startedAt?: number;
@@ -275,6 +277,35 @@ export interface BotModelOption {
   default?: boolean;
 }
 
+export interface BotModelCatalog {
+  default?: { provider: string; model: string } | null;
+  groups?: Array<{
+    id: string; name: string;
+    models: Array<{ id: string; name: string; efforts?: Array<{ id: string }> }>;
+  }>;
+  models?: BotModelOption[];
+}
+
+// DSH advertises models per provider. The provider is part of the key: model names can overlap.
+export function modelChoices(catalog: BotModelCatalog | BotModelOption[]): BotModelOption[] {
+  if (Array.isArray(catalog)) return catalog;
+  if (Array.isArray(catalog.models)) return catalog.models;
+  return (catalog.groups ?? []).flatMap(group => group.models.map(model => ({
+    id: group.id + '/' + model.id,
+    label: (model.name || model.id) + ' · ' + (group.name || group.id),
+    provider: group.id,
+    reasoningEfforts: model.efforts?.map(effort => effort.id),
+    default: group.id === catalog.default?.provider && model.id === catalog.default?.model,
+  })));
+}
+
+export function modelRoute(option: BotModelOption, reasoningEffort?: string) {
+  const slash = option.id.indexOf('/');
+  const provider = option.provider || (slash > 0 ? option.id.slice(0, slash) : '');
+  const model = provider && option.id.startsWith(provider + '/') ? option.id.slice(provider.length + 1) : option.id;
+  return { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) };
+}
+
 export interface BotNeedsYouPayload {
   counts: Record<string, number>;
   at: number;
@@ -303,7 +334,7 @@ export interface BotListPayload extends Partial<BotGlobalSettings> {
   bots?: BotRecord[];
   groups?: BotGroupRecord[];
   chatsByBot?: Record<string, BotChatTree | BotChatRow[]>;
-  models?: BotModelOption[];
+  models?: BotModelOption[] | BotModelCatalog;
   needsYou?: Record<string, number> | BotNeedsYouPayload;
   needsYouAt?: number;
   needsYouStaleInMs?: number | null;
@@ -782,6 +813,8 @@ export interface BotBudgetUsageSummary {
   botId?: string;
   dayUtc?: string;
   costUsd?: number;
+  costKnown?: boolean;
+  unknownCostEvents?: number;
   peakCostUsd?: number;
   offPeakCostUsd?: number;
   inputTokens?: number;
@@ -803,6 +836,8 @@ export interface BotCrewAdoption {
   cwd?: string | null;
   title?: string | null;
   role?: string;
+  shareRules?: boolean;
+  membershipEpoch?: number;
   status?: 'active' | 'released';
   adoptedAt?: number;
   releasedAt?: number | null;
@@ -933,7 +968,7 @@ export async function getBotBudgetUsage(
 }
 
 export async function listBotCrew(
-  botId: string,
+  botId?: string,
   status: 'active' | 'released' | 'all' = 'active',
 ): Promise<BotCrewAdoption[]> {
   const res = await callBotRpc<BotCrewAdoption[] | { crew?: BotCrewAdoption[]; adoptions?: BotCrewAdoption[] } | null>(
@@ -953,6 +988,7 @@ export async function adoptBotCrew(params: {
   cwd?: string;
   title?: string;
   role?: string;
+  shareRules?: boolean;
 }): Promise<BotCrewAdoption | null> {
   const res = await callBotRpc<BotCrewAdoption | { adoption?: BotCrewAdoption } | null>(
     RPC_METHODS.CREW_ADOPT,
@@ -962,11 +998,11 @@ export async function adoptBotCrew(params: {
   return 'adoption' in res && res.adoption ? res.adoption : (res as BotCrewAdoption);
 }
 
-export async function releaseBotCrew(sessionId: string, botId?: string): Promise<void> {
-  await callBotRpc(RPC_METHODS.CREW_RELEASE, {
-    sessionId,
-    ...(botId ? { botId } : {}),
+export async function releaseBotCrew(sessionId: string, botId?: string, membershipEpoch?: number): Promise<void> {
+  const result = await callBotRpc<{ ok?: boolean }>(RPC_METHODS.CREW_RELEASE, {
+    sessionId, botId, membershipEpoch,
   });
+  if (result?.ok === false) throw new BotRpcError('membership_epoch_mismatch', 'Crew membership changed', RPC_METHODS.CREW_RELEASE);
 }
 
 export async function readItemDecisions(botId: string, itemUid: string): Promise<BotDecisionTsvResult> {
@@ -1099,7 +1135,8 @@ export interface BotProjectOption {
   id: string;
   title: string;
   path?: string | null;
-  kind?: 'project' | 'workspace';
+  kind?: 'project' | 'workspace' | 'cloud';
+  hasLegacy?: boolean;
 }
 
 export interface BotResolvedPermissions {
@@ -1192,6 +1229,7 @@ export async function renameBotGroup(params: {
 }
 
 export interface BotWorkDiffParams {
+  reviewUid?: string;
   botId?: string;
   itemUid?: string;
   dispatchId?: string;
@@ -1209,6 +1247,9 @@ export interface BotWorkDiffFile {
 }
 
 export interface BotWorkDiffResult {
+  reviewUid?: string;
+  targetChanged?: boolean;
+  checkoutChanged?: boolean;
   ok?: boolean;
   diff?: string;
   files?: Array<string | BotWorkDiffFile>;
@@ -1223,6 +1264,7 @@ export interface BotWorkDiffResult {
   itemUid?: string | null;
   mergePreview?: {
     clean?: boolean;
+    conflictFiles?: string[];
     conflicts?: string[];
     summary?: string;
   } | string | null;
@@ -1281,12 +1323,14 @@ export async function workDiff(params: BotWorkDiffParams): Promise<BotWorkDiffRe
 
 export async function workMerge(params: BotWorkMergeParams): Promise<BotWorkMergeResult> {
   const res = await callBotRpc<BotWorkMergeResult | null>(RPC_METHODS.WORK_MERGE, { ...params });
-  return res && typeof res === 'object' ? res : { ok: true };
+  if (!res?.ok) throw new Error('Missing merge receipt');
+  return res;
 }
 
 export async function workDiscard(params: BotWorkDiscardParams): Promise<BotWorkDiscardResult> {
   const res = await callBotRpc<BotWorkDiscardResult | null>(RPC_METHODS.WORK_DISCARD, { ...params });
-  return res && typeof res === 'object' ? res : { ok: true, discarded: true };
+  if (!res?.ok || !res.discarded) throw new Error('Missing discard receipt');
+  return res;
 }
 
 export async function updateBotWritableDirs(

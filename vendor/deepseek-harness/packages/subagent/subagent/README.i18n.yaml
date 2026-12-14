@@ -9,8 +9,8 @@
   en: 425344cec61f5c70
   zh: 48e8f2a2e3c1f418
 /deepseek-ai-dsh-subagent/summary:
-  en: 6c90e012a583b27f
-  zh: 2ec29c0e91fdef60
+  en: 677918693419514c
+  zh: 50f9f21a9c4b12f5
 /deepseek-ai-dsh-subagent/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -39,7 +39,7 @@
   en: bf3175c2218a16dd
   zh: 4be9271efe71ddb7
 /deepseek-ai-dsh-subagent/use-this-package/failure-and-recovery:
-  en: c097c297e75f3bd4
+  en: 0978d0f608543751
   zh: 0b09f2870ccc6a64
 /deepseek-ai-dsh-subagent/understand-the-implementation:
   en: 74d91b364b23f88d
@@ -48,8 +48,8 @@
   en: e6f77fc75a73b0ab
   zh: 7133698a3923e192
 /deepseek-ai-dsh-subagent/understand-the-implementation/source-map:
-  en: 5923a61c09d9ae04
-  zh: 15202a92872a11e9
+  en: 12ec32ef0646f1ae
+  zh: cea51aa8207b6020
 /deepseek-ai-dsh-subagent/understand-the-implementation/provider-preparation-and-structured-output:
   en: 824914462110bcf1
   zh: ae5ce35d09801728
@@ -111,16 +111,16 @@
   en: dc8544657916e194
   zh: b0feff0764b5d903
 /deepseek-ai-dsh-subagent/model-experience/child-delegation-scope-statement/what-the-model-sees:
-  en: 61906b6a7b656eeb
+  en: 5def798eae5812cf
   zh: 2fa94349714efc9f
 /deepseek-ai-dsh-subagent/model-experience/child-delegation-scope-statement/what-the-model-sees/the-delegation-scope-statement:
   en: 960e4abc8393bcd1
   zh: e125aa2bab1570d0
 /deepseek-ai-dsh-subagent/model-experience/child-delegation-scope-statement/token-effect:
-  en: 4e0b922b186dc2a9
+  en: 0b32a451d9fe1586
   zh: 7453563417c5b9a2
 /deepseek-ai-dsh-subagent/model-experience/child-delegation-scope-statement/kv-cache-effect:
-  en: 59e848fca82a46fb
+  en: a8d25f85d3635dd7
   zh: fcd6a8a2bb58609f
 /deepseek-ai-dsh-subagent/known-limitations-and-deferred-work:
   en: fb3ae9c914da17ff

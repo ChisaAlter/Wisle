@@ -95,6 +95,10 @@ export const inject = [
 ];
 
 interface SessionRowLike extends FocusSessionSummary {
+  origin?: string;
+  displayTitle?: string;
+  blank?: boolean;
+  formatStatus?: string;
   id?: string;
   retainedBy?: { mainView?: number };
 }
@@ -163,6 +167,7 @@ interface SidebarRightControllerLike {
 }
 
 interface WorkspaceContextMenuTarget {
+  sessionId?: string;
   workspaceId?: string;
   path?: string;
   displayTitle?: string;
@@ -171,7 +176,7 @@ interface WorkspaceContextMenuTarget {
 interface ContextMenusLike {
   register?: (contribution: {
     id: string;
-    target: 'workspace';
+    target: 'workspace' | 'session';
     order: number;
     resolve: (target: WorkspaceContextMenuTarget) => readonly {
       id: string;
@@ -226,6 +231,8 @@ interface HarnessClientContext {
   };
   settingsNavigation?: {
     open?: (section?: string) => Promise<void> | void;
+    getSnapshot?: () => { open: boolean };
+    subscribe?: (listener: () => void) => () => void;
     close?: () => void;
   };
   sidebarRight?: SidebarRightControllerLike;
@@ -343,7 +350,7 @@ function BotConversationFrameSeat(props: {
       useSessions={props.useSessions}
       renderFirstScreen={(bot, onDismiss) => (
         <div style={{ width: '100%', maxWidth: 460 }}>
-          <BotFirstScreen bot={bot} onDismiss={onDismiss} />
+          <BotFirstScreen key={bot.id} bot={bot} onDismiss={onDismiss} />
         </div>
       )}
     >
@@ -572,6 +579,25 @@ function registerWorkspaceHandToBotMenu(ctx: HarnessClientContext): void {
         },
       }),
       'dsh-whale: workspace hand-to-bot context menu',
+    );
+    scoped.effect(
+      () => contextMenus.register?.({
+        id: 'dsh-whale.session.hand-to-bot', target: 'session', order: 250,
+        resolve: ({ sessionId, displayTitle }) => {
+          const state = botsStore.getState();
+          if (!sessionId || !state.botsEnabled || !state.bots.length) return [];
+          const row = readOptionalService<SessionsServiceLike>(ctx, 'sessions')?.list?.getSnapshot?.()?.byId?.[sessionId];
+          if (!row || row.presentation?.owner || row.blank || row.origin === 'subagent' || row.formatStatus === 'migration-required') return [];
+          if (state.bots.some(bot => bot.chatSessionId === sessionId || bot.homeSessionId === sessionId
+            || state.chatsByBot[bot.id]?.chats.some(chat => chat.sessionId === sessionId || chat.chatId === sessionId))) return [];
+          return [{
+            id: 'dsh-whale:hand-session-to-bot',
+            label: readLocaleActive(ctx.locale) === 'zh-CN' ? '交给已有队友…' : 'Link to a teammate…',
+            run: () => botsStore.openHandToBot({ sessionId, cwd: row.cwd ?? '', name: displayTitle || row.displayTitle || sessionId }),
+          }];
+        },
+      }),
+      'dsh-whale: session hand-to-bot context menu',
     );
   };
 
@@ -828,6 +854,7 @@ export function apply(ctx: HarnessClientContext): void {
       }
     },
     openRightPanel: (botId, tab) => openNativeRightPanel(ctx, sessions, capturedRightbar, botId, tab, lastOrdinaryRightbarOpen),
+    openModelSettings: () => ctx.settingsNavigation?.open?.('models'),
     openGlobalSettings: () => {
       void Promise.resolve(ctx.settingsNavigation?.open?.('pet')).catch((err) => {
         console.warn('[dsh-whale] Failed to open pet/bots settings', err);
@@ -863,7 +890,14 @@ export function apply(ctx: HarnessClientContext): void {
     };
     syncWorkspaceAttr();
     const unsubStore = botsStore.subscribe(syncWorkspaceAttr);
+    const settings = ctx.settingsNavigation;
+    const unsubSettings = settings?.subscribe?.(() => {
+      if (settings.getSnapshot?.().open === false && botsStore.getState().bots.some(b => b.kickoff?.failure === 'model')) {
+        void botsStore.refreshModels();
+      }
+    });
     return () => {
+      unsubSettings?.();
       unsubStore();
       botsStore.stop();
       if (typeof document !== 'undefined') {

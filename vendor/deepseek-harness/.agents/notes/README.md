@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Inside WhaleIsle, [the sole host maintenance policy](../../../../docs/maintenance/README.md) owns record selection, execution order and verification. This page supplies record layout and frozen-history mechanics; it imposes no additional proposal approval, audit or test chain. Ordinary fixes need no new note.
+Routine fixes need no new note. Update the existing record when a lasting design decision changes.
 
 One kind of design doc lives here. An **Agent Note** records a decision or proposal that affects this codebase — the *why* and *what we gave up*, the parts code and docs can't carry. This file defines where Agent Notes live, when to write one, and [the in-file format](#the-file-format).
 

@@ -1,4 +1,3 @@
-// app/chrome.js — split from app.js (#442).
 import { sessionTitle } from '../conversation/title.js';
 import { transportModeLabel } from '../chisacode/controller.js';
 import { schemeIsDark, channelLabel } from '../ui/settings-hub.js?v=20261028-mobile';
@@ -168,7 +167,7 @@ export function composerOffline() {
 }
 
 export function connectionLabel() {
-  if (state.transport === 'cloud') return transportModeLabel('cloud');
+  if (state.transport === 'cloud') return transportModeLabel('cloud', state.cloud?.serverOrigin);
   return state.transport === 'chisacode'
     ? transportModeLabel(state.transportMode)
     : channelLabel(origin);

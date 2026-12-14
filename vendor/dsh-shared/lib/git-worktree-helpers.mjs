@@ -271,22 +271,30 @@ export async function computeIsolatedIndexDiff(runGit, repoDir, baseRef, pathspe
     }
     const env = { GIT_INDEX_FILE: isolatedIndex };
     await runGit(repoDir, ['add', '-A', ...tail], { env });
-    const [treeRes, numstat, nameStatus, rawDiff] = await Promise.all([
-      runGit(repoDir, ['write-tree'], { env }),
-      runGit(repoDir, ['-c', 'core.quotepath=off', 'diff', '--cached', '--no-renames', '--numstat', baseRef, ...tail], { env }),
-      runGit(repoDir, ['-c', 'core.quotepath=off', 'diff', '--cached', '--no-renames', '--name-status', baseRef, ...tail], { env }),
-      runGit(repoDir, ['-c', 'core.quotepath=off', 'diff', '--cached', '--no-renames', baseRef, ...tail], { env, trim: false }),
-    ]);
-    const files = parseDiffFiles(numstat.stdout, nameStatus.stdout);
-    const fullDiff = rawDiff.stdout;
-    const truncated = Buffer.byteLength(fullDiff, 'utf8') > MAX_DIFF_BYTES;
-    const diff = truncated ? fullDiff.slice(0, MAX_DIFF_BYTES) : fullDiff;
-    return { treeOid: treeRes.stdout.trim(), files, diff, truncated };
+    const tree = await runGit(repoDir, ['write-tree'], { env });
+    return await diffGitTrees(runGit, repoDir, baseRef, tree.stdout.trim(), tail);
   } finally {
     await rm(isolatedIndex, { force: true }).catch(() => {
       /* Isolated index file may already be absent. */
     });
   }
+}
+
+/** Compare immutable Git trees without checking out or staging a review candidate.
+ * @param {ReturnType<typeof createHardenedGitRunner>} runGit @param {string} repoDir
+ * @param {string} baseRef @param {string} treeOid @param {string[]} [tail]
+ */
+export async function diffGitTrees(runGit, repoDir, baseRef, treeOid, tail = []) {
+  const args = ['-c', 'core.quotepath=off', 'diff', '--no-renames'];
+  const refs = [baseRef, treeOid, ...tail];
+  const [numstat, nameStatus, rawDiff] = await Promise.all([
+    runGit(repoDir, [...args, '--numstat', ...refs]),
+    runGit(repoDir, [...args, '--name-status', ...refs]),
+    runGit(repoDir, [...args, ...refs], { trim: false }),
+  ]);
+  const files = parseDiffFiles(numstat.stdout, nameStatus.stdout);
+  const truncated = Buffer.byteLength(rawDiff.stdout, 'utf8') > MAX_DIFF_BYTES;
+  return { treeOid, files, diff: truncated ? rawDiff.stdout.slice(0, MAX_DIFF_BYTES) : rawDiff.stdout, truncated };
 }
 
 /** @param {string} stdout */

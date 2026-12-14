@@ -502,11 +502,35 @@ function collectLinkedSkillTargets(skillSources) {
   return desired;
 }
 
-/** @param {string} linkPath */
-function removeLinkOnly(linkPath) {
-  const stat = fs.lstatSync(linkPath);
-  if (stat.isSymbolicLink() || !stat.isDirectory()) fs.unlinkSync(linkPath);
-  else fs.rmSync(linkPath, { recursive: true, force: true });
+/**
+ * Remove one child of a managed bot directory. Project skills and user
+ * junctions are links to detach, never another tree to delete.
+ * @param {string} parent
+ * @param {string} name
+ */
+export function removeBotEntry(parent, name) {
+  if (!name || path.basename(name) !== name || name === '.' || name === '..') {
+    throw new BotFsError('path_traversal', 'Expected a single bot entry name');
+  }
+  const base = fs.lstatSync(parent, { throwIfNoEntry: false });
+  if (!base) return;
+  if (!base.isDirectory()) throw new BotFsError('path_traversal', 'Expected a managed bot directory');
+  const target = path.join(parent, name);
+  const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isDirectory()) {
+    fs.unlinkSync(target);
+    return;
+  }
+  for (const entry of fs.readdirSync(target)) removeBotEntry(target, entry);
+  fs.rmdirSync(target);
+}
+
+/** @param {string} metaRoot @param {string} botId */
+export function removeBotToolFiles(metaRoot, botId) {
+  const id = safeIdSegment(botId);
+  removeBotEntry(path.join(metaRoot, 'bot-credentials'), `${id}.json`);
+  removeBotEntry(path.join(metaRoot, 'bot-linked-skills'), id);
 }
 
 /** @param {string} root @param {Map<string, string>} desired */
@@ -516,12 +540,12 @@ function reconcileLinkRoot(root, desired) {
   for (const entry of fs.readdirSync(root)) {
     const full = path.join(root, entry);
     const wantedTarget = desired.get(entry);
-    if (!wantedTarget) { removeLinkOnly(full); continue; }
+    if (!wantedTarget) { removeBotEntry(root, entry); continue; }
     try {
       const resolved = fs.realpathSync(full);
       if (isWithinBoundary(wantedTarget, resolved) && isWithinBoundary(resolved, wantedTarget)) continue;
     } catch { /* Broken link will be recreated below. */ }
-    removeLinkOnly(full);
+    removeBotEntry(root, entry);
   }
   for (const [name, target] of desired.entries()) {
     const linkPath = path.join(root, name);
@@ -531,8 +555,8 @@ function reconcileLinkRoot(root, desired) {
 
 /** @param {string} metaRoot @param {string} botId @param {Array<string | { name: string, dir: string }>} [skillSources] */
 export function syncLinkedSkills(metaRoot, botId, skillSources = []) {
-  const base = path.join(metaRoot, 'bot-linked-skills', safeIdSegment(botId));
-  const roots = [path.join(base, 'skills'), path.join(base, '.claude', 'skills')];
+  const base = `bot-linked-skills/${safeIdSegment(botId)}`;
+  const roots = [resolveSafeMetaPath(metaRoot, `${base}/skills`), resolveSafeMetaPath(metaRoot, `${base}/.claude/skills`)];
   const desired = collectLinkedSkillTargets(skillSources);
   for (const root of roots) reconcileLinkRoot(root, desired);
   return { roots, linked: [...desired.entries()].map(([name, target]) => ({ name, target })) };
@@ -559,7 +583,7 @@ export function deleteBotHome(homeDir, botId, options = {}) {
     throw new BotFsError('path_traversal', 'Refusing to recursively delete a symlinked bot home');
   }
   assertFolderOwnedByBot(homeDir, botId);
-  fs.rmSync(homeDir, { recursive: true, force: true });
+  removeBotEntry(path.dirname(homeDir), path.basename(homeDir));
   return { deleted: true, preserved: false };
 }
 

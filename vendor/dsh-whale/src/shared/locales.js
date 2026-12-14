@@ -233,7 +233,8 @@ const EN_US = Object.freeze({
   'bots.new.create': 'Create',
   'bots.new.project': 'Linked project',
   'bots.new.projectPlaceholder': 'No linked project',
-  'bots.new.projectHint': 'Shares project instructions, skills and memory scope.',
+  'bots.legacyProject': 'Previous project · ',
+  'bots.new.projectHint': 'Link a workspace or view a previous project in Workbench → Home.',
 
   // Templates dialog
   'bots.templates.title': 'Whale Bot templates',
@@ -316,7 +317,7 @@ const EN_US = Object.freeze({
   'settings.bots.saved': 'Saved',
   'settings.bots.project.title': 'Linked project',
   'settings.bots.project.none': 'None',
-  'settings.bots.project.description': 'Link this teammate to a project for shared instructions, skills and project memory.',
+  'settings.bots.project.description': 'Select a previous project to see its history and continue unfinished tasks in Workbench → Home.',
   'settings.bots.project.unbind': 'Unlink project',
   'settings.bots.permissions.title': 'Permissions',
   'settings.bots.permissions.resolved': 'Effective: {{preset}}',
@@ -574,7 +575,8 @@ const ZH_CN = Object.freeze({
   'bots.new.create': '创建',
   'bots.new.project': '关联项目',
   'bots.new.projectPlaceholder': '未关联项目',
-  'bots.new.projectHint': '关联后可共享该项目的指令、技能与项目级记忆。',
+  'bots.legacyProject': '旧项目 · ',
+  'bots.new.projectHint': '关联工作区上下文。旧项目记录可在概览中只读查看。',
 
   // Templates dialog
   'bots.templates.title': '大肥鱼模板库',
@@ -657,7 +659,7 @@ const ZH_CN = Object.freeze({
   'settings.bots.saved': '已保存',
   'settings.bots.project.title': '关联项目',
   'settings.bots.project.none': '不关联',
-  'settings.bots.project.description': '为大肥鱼队友绑定关联项目，共享项目指令、技能与项目级记忆。',
+  'settings.bots.project.description': '关联工作区上下文。选择旧项目后，在概览中查看历史并继续未完成的任务。',
   'settings.bots.project.unbind': '取消关联',
   'settings.bots.permissions.title': '权限策略',
   'settings.bots.permissions.resolved': '当前生效：{{preset}}',

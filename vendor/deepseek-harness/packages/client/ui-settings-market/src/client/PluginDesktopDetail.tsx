@@ -249,19 +249,20 @@ function usePluginCapabilityInfo(
 type ReloadNotice = { kind: 'ok' | 'error'; text: string; seq: number } | null
 
 /**
- * Head action button (`Reload plugin`) for local dev / third-party bundles.
+ * Refresh the desktop manifest separately from the protected DSH restart.
  */
 export function PluginDetailActions({
   subject,
   t,
   getPluginCapabilities,
   reloadPlugin,
+  reloadHarness,
 }: DetailActionsProps): ReactNode {
   const pluginId = subject.kind === 'bundle' && subject.pkg.installed && !subject.pkg.official
     ? subject.pkg.name
     : null
   const { info, setInfo, refresh } = usePluginCapabilityInfo(pluginId, getPluginCapabilities)
-  const [reloading, setReloading] = useState(false)
+  const [reloading, setReloading] = useState<'manifest' | 'restart' | null>(null)
   const [notice, setNotice] = useState<ReloadNotice>(null)
 
   const toast = notice ? (
@@ -275,14 +276,27 @@ export function PluginDetailActions({
   ) : null
 
   if (!pluginId || !info) return toast
-  if (!info.isLocalDev && info.declaredCapabilities.length === 0 && !info.desktopApiVersion) return toast
+  const hasManifest = info.isLocalDev || info.declaredCapabilities.length > 0 || Boolean(info.desktopApiVersion)
 
   const showNotice = (kind: 'ok' | 'error', text: string): void => {
     setNotice(current => ({ kind, text, seq: (current?.seq ?? 0) + 1 }))
   }
 
+  const onRestart = async () => {
+    setReloading('restart')
+    try {
+      const res = await reloadHarness()
+      if (res.ok && res.harnessStarted === true) showNotice('ok', t('reloadHarnessDone'))
+      else showNotice('error', res.error || t('restartNotApplied'))
+    } catch (caught) {
+      showNotice('error', caught instanceof Error && caught.message ? caught.message : t('restartNotApplied'))
+    } finally {
+      setReloading(null)
+    }
+  }
+
   const onReload = async () => {
-    setReloading(true)
+    setReloading('manifest')
     try {
       const res = await reloadPlugin(pluginId)
       if (res?.info && res.info.ok) {
@@ -298,21 +312,30 @@ export function PluginDetailActions({
       const message = caught instanceof Error && caught.message ? caught.message : t('reloadPluginFailed')
       showNotice('error', message)
     } finally {
-      setReloading(false)
+      setReloading(null)
     }
   }
 
   return (
     <>
+      {hasManifest && <Button
+        size="sm"
+        variant="outline"
+        loading={reloading === 'manifest'}
+        disabled={reloading !== null}
+        onClick={() => { void onReload() }}
+      >
+        {reloading === 'manifest' ? t('reloadingPlugin') : t('reloadPlugin')}
+      </Button>}
       <Button
         size="sm"
         variant="outline"
         icon={<IconRefreshOutline16 />}
-        loading={reloading}
-        disabled={reloading}
-        onClick={() => { void onReload() }}
+        loading={reloading === 'restart'}
+        disabled={reloading !== null}
+        onClick={() => { void onRestart() }}
       >
-        {reloading ? t('reloadingPlugin') : t('reloadPlugin')}
+        {reloading === 'restart' ? t('reloadingHarness') : t('reloadHarness')}
       </Button>
       {toast}
     </>
@@ -364,14 +387,12 @@ export function PluginDetailSection({
   t,
   getPluginCapabilities,
   setPluginCapability,
-  reloadHarness,
 }: DetailSectionProps): ReactNode {
   const pluginId = subject.kind === 'bundle' && subject.pkg.installed && !subject.pkg.official
     ? subject.pkg.name
     : null
   const { info, setInfo } = usePluginCapabilityInfo(pluginId, getPluginCapabilities)
   const [busyCap, setBusyCap] = useState<string | null>(null)
-  const [reloadingHarness, setReloadingHarness] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const handleToggle = useCallback(async (capability: string, next: boolean) => {
@@ -392,19 +413,6 @@ export function PluginDetailSection({
     }
   }, [pluginId, setPluginCapability, setInfo, t])
 
-  const handleReloadHarness = useCallback(async () => {
-    setReloadingHarness(true)
-    setError(null)
-    try {
-      const res = await reloadHarness()
-      if (!res.ok) setError(res.error || t('harnessDown'))
-    } catch {
-      setError(t('harnessDown'))
-    } finally {
-      setReloadingHarness(false)
-    }
-  }, [reloadHarness, t])
-
   if (!pluginId || !info) return null
   const toolRows = flattenToolEffects(info.toolEffects ?? {})
   if (!info.isLocalDev && info.declaredCapabilities.length === 0 && toolRows.length === 0) {
@@ -419,15 +427,6 @@ export function PluginDetailSection({
             <IconInfoOutline16 className={css.bannerIcon} aria-hidden="true" />
             <span>{t('localChangesBanner')}</span>
           </span>
-          <Button
-            size="sm"
-            variant="outline"
-            loading={reloadingHarness}
-            disabled={reloadingHarness}
-            onClick={() => { void handleReloadHarness() }}
-          >
-            {reloadingHarness ? t('reloadingHarness') : t('reloadHarness')}
-          </Button>
         </div>
       ) : null}
 

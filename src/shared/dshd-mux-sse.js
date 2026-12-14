@@ -515,10 +515,18 @@ function dispatchRawSocketFrame({
   })) {
     return true;
   }
-  const payload = mapRemoteStreamItem(endpoint, value);
-  if (!payload) return true;
-  const envelope = { type: 'server-request', rpcId: `${endpoint}#${nextSeq()}`, payload };
-  coalescer.push(envelope);
+  // Current DSH batches the changed keys of one committed event. Keep
+  // the phone's single-key contract and the legacy key/value wire format.
+  const items = endpoint === 'session/control' && value?.type === 'projection' && Array.isArray(value.changes)
+    ? value.changes.filter((/** @type {any} */ change) => typeof change?.key === 'string')
+      .map((/** @type {any} */ change) => ({
+        type: value.type, sessionId: value.sessionId, seq: value.seq, key: change.key, value: change.val,
+      }))
+    : [value];
+  for (const item of items) {
+    const payload = mapRemoteStreamItem(endpoint, item);
+    if (payload) coalescer.push({ type: 'server-request', rpcId: `${endpoint}#${nextSeq()}`, payload });
+  }
   return true;
 }
 

@@ -1,10 +1,9 @@
-// app/git.js — split from app.js (#442).
 import { resolveGitQuick } from '../git/quick.js';
 import { buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { gitCall } from '../host/backend.js';
 import { parseVcsStatus, parseBranchList } from '../git/vcs-parse.js';
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
-import { gitTunnelAction, gitCommitPayload } from '../git/bridge.js';
+import { gitTunnelAction, gitCommitListing, reviewedCommitPayload } from '../git/bridge.js';
 import { runStackedGit } from '../git/stack.js?v=20260906-interaction';
 import { openPullRequest, operationError, renderToast, setToast, showBanner, toastTimer } from './chrome.js?v=20261117-app-split';
 import { gitPill, phone, state } from './context.js?v=20261117-app-split';
@@ -31,6 +30,7 @@ export function currentQuick() {
 }
 
 export function gitBusyLabel() {
+  /** @type {Record<string, string>} */
   const labels = {
     commit: '提交中…', push: '推送中…', pull: '拉取中…', init: '初始化中…',
     'create-branch': '创建分支中…', 'switch-branch': '切换分支中…',
@@ -45,47 +45,48 @@ function refreshGitButtonFeedback() {
   }
 }
 
-export async function refreshGit() {
-  const { client } = sessionOwner(state);
-  if (!state.cwd || !client) return;
-  state.gitAuthError = '';
+/** @param {any} client @param {string} cwd @param {() => boolean} current */
+async function refreshPullRequest(client, cwd, current) {
   try {
-    const status = await gitCall(client, 'git-status', state.cwd, {});
-    if (!status) {
-      state.gitAuthError = 'Git 未授权该目录';
-      state.gitStatus = parseVcsStatus({ isRepo: false, refName: null });
-    } else {
-      state.gitStatus = parseVcsStatus(status);
-      try {
-        const pr = await gitCall(client, 'git-pull-request', state.cwd, {});
-        if (pr && typeof pr === 'object' && (pr.url || pr.state)) {
-          state.gitStatus.pr = {
-            state: pr.state || null,
-            number: pr.number ?? null,
-            url: pr.url || null,
-          };
-        }
-      } catch (error) {
-        showBanner(`Git 状态已加载；拉取请求状态不可用：${error?.message || '电脑没有响应'}`);
-      }
+    const result = await gitCall(client, 'git-pull-request', cwd, {});
+    const pr = result?.pr || result;
+    if (current() && (pr?.url || pr?.state)) {
+      state.gitStatus.pr = { state: pr.state || null, number: pr.number ?? null, url: pr.url || null };
     }
   } catch (error) {
-    const message = error.message || 'Git 状态不可用';
-    if (/unavailable|授权|workspace/i.test(message)) {
-      state.gitAuthError = message;
-      state.gitStatus = parseVcsStatus({ isRepo: false, refName: null });
-    } else {
-      operationError(message, refreshGit);
-    }
+    if (current()) showBanner(`Git 状态已加载；拉取请求状态不可用：${error instanceof Error ? error.message : '电脑没有响应'}`);
   }
+}
+
+export async function refreshGit() {
+  const { client, owns } = sessionOwner(state);
+  const cwd = state.cwd;
+  if (!cwd || !client) return;
+  const request = ++state.gitStatusRequest;
+  const current = () => owns() && state.cwd === cwd && state.gitStatusRequest === request;
+  try {
+    const status = await gitCall(client, 'git-status', cwd, {});
+    if (!current()) return;
+    if (typeof status?.isRepo !== 'boolean') throw new Error('当前目录的 Git 状态不可用');
+    state.gitAuthError = '';
+    state.gitStatus = parseVcsStatus(status);
+    if (status.isRepo && status.supportsRemoteActions !== false && status.hasRemote !== false) await refreshPullRequest(client, cwd, current);
+  } catch (error) {
+    if (!current()) return;
+    state.gitAuthError = error instanceof Error ? error.message : 'Git 状态不可用';
+    state.gitStatus = parseVcsStatus(null);
+  }
+  if (!current()) return;
   renderHeader();
   if (state.settingsOpen) renderSettings();
 }
 
+/** @param {string} name @param {Record<string, any>} [extra] */
 export async function gitAction(name, extra = {}) {
   if (!state.cwd || state.gitBusy) return false;
   const owner = sessionOwner(state);
   const cwd = state.cwd;
+  const current = () => owner.owns() && state.cwd === cwd;
   const retry = extra.retry === true ? state.gitRetry : null;
   if (retry && (retry.cwd !== cwd || retry.client !== owner.client)) return;
   state.gitBusy = true;
@@ -100,30 +101,25 @@ export async function gitAction(name, extra = {}) {
   renderSheet();
   renderDialog();
   let stacked = '';
-  let payload;
+  /** @type {Record<string, any>} */
+  let payload = {};
   let succeeded = false;
   try {
     const action = gitTunnelAction(name);
-    stacked = retry?.action || extra.stacked || (action === 'git-commit' ? state.pendingStacked || 'commit' : '');
-    payload = retry?.payload || (action === 'git-commit'
-      ? gitCommitPayload({
-        message: extra.message || state.commitMessage,
-        filePaths: extra.filePaths || (state.commitFiles?.entries.length ? [...state.commitFiles.selected] : undefined),
-        featureBranch: extra.featureBranch === true || state.commitOnNewBranch,
-      })
-      : extra);
+    const request = prepareGitAction(action, extra, retry);
+    stacked = request.stacked;
+    payload = request.payload;
     if (stacked && stacked !== 'commit') {
       await runStackedGit(
-        (step, body) => gitCall(
-          owner.client,
-          step,
-          cwd,
-          step === 'git-commit' ? payload : step === 'git-create-branch' ? { name: payload.name } : body || {},
-        ),
+        (/** @type {string} */ step, /** @type {object} */ body) => {
+          if (!current()) throw new Error('会话或目录已切换，剩余 Git 操作已停止。');
+          return gitCall(owner.client, step, cwd,
+            step === 'git-commit' ? payload : step === 'git-create-branch' ? { name: payload.name } : body || {});
+        },
         stacked,
         {},
-        { completed: retry?.completed || [], onProgress: (step) => {
-          if (owner.owns()) {
+        { completed: request.completed, onProgress: (/** @type {string} */ step) => {
+          if (current()) {
             state.gitProgress = step.replace('git-', '');
             refreshGitButtonFeedback();
             renderToast();
@@ -133,9 +129,10 @@ export async function gitAction(name, extra = {}) {
     } else {
       await gitCall(owner.client, action, cwd, payload);
     }
-    if (!owner.owns()) return;
+    if (!current()) return;
     state.pendingStacked = '';
     state.gitRetry = null;
+    if (action === 'git-commit') state.commitMessage = '';
     state.gitProgress = '';
     state.commitFiles = null;
     state.gitDialog = '';
@@ -149,24 +146,44 @@ export async function gitAction(name, extra = {}) {
     succeeded = true;
     await refreshGit();
   } catch (error) {
-    if (!owner.owns()) return;
-    state.gitBusy = false;
-    state.gitProgress = '';
-    state.gitError = error.message || 'Git 失败';
-    if (error.completedSteps?.length) {
-      state.gitRetry = { action: stacked, completed: error.completedSteps, payload, cwd, client: owner.client };
-      state.gitError = `已完成 ${error.completedSteps.map((step) => step.replace('git-', '')).join('、')}；${state.gitError}`;
-    }
-    const errorText = state.gitError;
-    operationError(errorText, () => gitAction(name, state.gitRetry ? { retry: true } : extra), [{ label: '复制错误', onClick: () => copyGitError(errorText) }]);
+    if (!current()) return;
+    reportGitFailure(error, name, extra, { action: stacked, payload, cwd, client: owner.client });
   }
-  if (!owner.owns()) return;
+  if (!current()) return;
   renderSheet(); renderDialog();
   renderToast();
   renderSettings();
   return succeeded;
 }
 
+/** @param {string} action @param {Record<string, any>} extra @param {Record<string, any> | null} retry */
+function prepareGitAction(action, extra, retry) {
+  if (retry) return { stacked: retry.action, payload: retry.payload, completed: retry.completed };
+  if (action !== 'git-commit') return { stacked: extra.stacked || '', payload: extra, completed: [] };
+  const payload = reviewedCommitPayload(state.commitFiles, extra.message || state.commitMessage,
+    extra.featureBranch === true || state.commitOnNewBranch);
+  return { stacked: extra.stacked || state.pendingStacked || 'commit', payload, completed: [] };
+}
+
+/** @param {unknown} error @param {string} name @param {object} extra @param {object} resume */
+function reportGitFailure(error, name, extra, resume) {
+  state.gitBusy = false;
+  state.gitProgress = '';
+  state.gitError = error instanceof Error ? error.message : 'Git 失败';
+  const done = error && typeof error === 'object' && 'completedSteps' in error ? error.completedSteps : null;
+  if (Array.isArray(done) && done.length) {
+    state.gitRetry = { ...resume, completed: done };
+    state.gitError = `已完成 ${done.map((step) => step.replace('git-', '')).join('、')}；${state.gitError}`;
+  }
+  const errorText = state.gitError;
+  if (name === 'gitCommit' && !state.gitRetry && state.commitFiles) {
+    state.commitFiles.error = errorText;
+  } else {
+    operationError(errorText, () => gitAction(name, state.gitRetry ? { retry: true } : extra), [{ label: '复制错误', onClick: () => copyGitError(errorText) }]);
+  }
+}
+
+/** @param {string} name @param {object} [extra] */
 export function maybeConfirm(name, extra = {}) {
   if (name === 'gitCreateChangeRequest') extra = { stacked: 'create_pr', ...extra };
   if (state.gitStatus.isDefaultRef && (name === 'gitPush' || name === 'gitCreateChangeRequest')) {
@@ -197,6 +214,7 @@ export function runGitPrimary() {
   }
   if (quick.action === 'commit' || quick.action === 'commit_push' || quick.action === 'commit_push_pr') {
     state.pendingStacked = quick.action;
+    state.commitFiles = null;
     state.gitDialog = 'commit';
     renderDialog();
     return;
@@ -239,13 +257,14 @@ export async function loadBranches() {
   } catch (error) {
     if (!owner.owns() || request !== state.branchRequest || state.gitDialog !== 'branch') return;
     state.branchLoading = false;
-    state.gitError = error.message || '无法列出分支';
+    state.gitError = error instanceof Error ? error.message : '无法列出分支';
     const errorText = state.gitError;
     operationError(errorText, loadBranches, [{ label: '复制错误', onClick: () => copyGitError(errorText) }]);
     renderSheet();
   }
 }
 
+/** @param {string} ref */
 export function switchBranch(ref) {
   gitAction('gitSwitchBranch', { ref });
 }
@@ -264,21 +283,18 @@ export async function createBranch() {
 
 export async function loadCommitFiles() {
   const owner = sessionOwner(state);
-  const files = { entries: [], selected: new Set(), loading: true, error: '' };
+  const cwd = state.cwd;
+  const previous = state.commitFiles;
+  const files = { entries: [], selected: new Set(), ...previous, loading: true, error: '' };
   state.commitFiles = files;
+  const current = () => owner.owns() && cwd === state.cwd && state.commitFiles === files;
   try {
-    const result = await gitCall(owner.client, 'git-status-entries', state.cwd, {});
-    if (!owner.owns() || state.commitFiles !== files) return;
-    files.entries = result?.entries || [];
-    files.selected = new Set(files.entries.map((entry) => entry.path));
+    const result = await gitCall(owner.client, 'git-status-entries', cwd, { includeReview: true });
+    if (!current()) return;
+    state.commitFiles = gitCommitListing(result, previous?.entries.length ? previous.selected : null);
   } catch (error) {
-    if (!owner.owns() || state.commitFiles !== files) return;
-    files.error = error.message || '读取更改失败';
-    operationError(files.error, () => {
-      const loading = loadCommitFiles();
-      renderDialog();
-      return loading;
-    });
+    if (!current()) return;
+    files.error = error instanceof Error ? error.message : '读取更改失败';
   }
   files.loading = false;
   if (state.gitDialog === 'commit') renderDialog();
@@ -320,7 +336,8 @@ export function gitCapsuleNode() {
   dividerA.className = 'divider';
   const dividerB = document.createElement('span');
   dividerB.className = 'divider';
-  capsule.append(branch, dividerA, primary, dividerB, menu);
+  if (state.gitStatus.isRepo) capsule.append(branch, dividerA, primary, dividerB, menu);
+  else capsule.append(primary);
   return capsule;
 }
 

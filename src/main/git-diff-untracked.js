@@ -18,7 +18,7 @@ const IGNORED_UNTRACKED_LSTAT_CODES = new Set(['ENOENT', 'EACCES', 'EPERM', 'ENO
  *   status: 'added',
  *   binary?: boolean,
  *   tooLarge?: boolean,
- *   hunks: Array<{ header: string, lines: Array<{ kind: 'add', text: string }> }>,
+ *   hunks: Array<{ header: string, lines: Array<{ kind: 'add' | 'eof', text: string }> }>,
  * }} UntrackedDiffEntry
  */
 
@@ -164,16 +164,26 @@ async function buildUntrackedDiffEntry(rel, realTarget, size) {
   if (buf.includes(0)) {
     return { path: rel, status: 'added', binary: true, hunks: [] };
   }
-  const body = buf.toString('utf8').replace(/\r\n/g, '\n');
+  return untrackedTextDiff(rel, buf);
+}
+
+/**
+ * Match the EOF marker emitted by git diff, without counting it as content.
+ * @param {string} rel
+ * @param {Buffer} buffer
+ * @returns {UntrackedDiffEntry}
+ */
+function untrackedTextDiff(rel, buffer) {
+  const body = buffer.toString('utf8').replace(/\r\n/g, '\n');
   const rows = body.split('\n');
-  if (rows.length > 0 && rows[rows.length - 1] === '') rows.pop();
+  if (rows.at(-1) === '') rows.pop();
+  /** @type {UntrackedDiffEntry['hunks'][number]['lines']} */
+  const lines = rows.map(text => ({ kind: 'add', text }));
+  if (body && !body.endsWith('\n')) lines.push({ kind: 'eof', text: 'No newline at end of file' });
   return {
     path: rel,
     status: 'added',
-    hunks: [{
-      header: `@@ -0,0 +1,${rows.length} @@`,
-      lines: rows.map((text) => ({ kind: 'add', text })),
-    }],
+    hunks: [{ header: `@@ -0,0 +1,${rows.length} @@`, lines }],
   };
 }
 
@@ -205,17 +215,7 @@ async function remoteUntrackedAsDiff(binding, root, rel) {
   if (remoteFile.binary) return { path: rel, status: 'added', binary: true, hunks: [] };
   if (remoteFile.tooLarge) return { path: rel, status: 'added', tooLarge: true, hunks: [] };
   if (!remoteFile.buffer) return null;
-  const body = remoteFile.buffer.toString('utf8').replace(/\r\n/g, '\n');
-  const rows = body.split('\n');
-  if (rows.length > 0 && rows[rows.length - 1] === '') rows.pop();
-  return {
-    path: rel,
-    status: 'added',
-    hunks: [{
-      header: `@@ -0,0 +1,${rows.length} @@`,
-      lines: rows.map((text) => ({ kind: 'add', text })),
-    }],
-  };
+  return untrackedTextDiff(rel, remoteFile.buffer);
 }
 
 /**

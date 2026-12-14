@@ -24,6 +24,32 @@ class NativeDesktopDataTest {
         assertEquals(listOf("parent", "child"), grouped.first().sessions.map { it.id })
         assertEquals(1, grouped.size)
     }
+    @Test fun gitDiffUsesRealOffsetsAndKeepsEndOfFileMarkersOutOfLineNumbers() {
+        val hunk = obj("header" to "@@ -12,2 +18,2 @@ function", "lines" to listOf(
+            obj("kind" to "context", "text" to "shared"),
+            obj("kind" to "del", "text" to "old"),
+            obj("kind" to "eof", "text" to "No newline at end of file"),
+            obj("kind" to "add", "text" to "new"),
+        ))
+        val rows = nativeDiffLines(hunk)
+        assertEquals(listOf(12L, 13L, null, null), rows.map { it.old })
+        assertEquals(listOf(18L, null, null, 19L), rows.map { it.new })
+        assertTrue(buildUnifiedHunkPatch("f.txt", hunk).endsWith("-old\n\\ No newline at end of file\n+new\n"))
+        val single = obj("header" to "@@ -0,0 +1 @@", "lines" to listOf(obj("kind" to "add", "text" to "new file")))
+        assertEquals(1L, nativeDiffLines(single).single().new)
+    }
+
+    @Test fun commitShortcutsAndExplicitStacksReviewTheSelectionOnEveryBranch() {
+        val feature = obj("isRepo" to true, "refName" to "feature", "hasWorkingTreeChanges" to true)
+        val main = JsonObject(feature + ("isDefaultRef" to JsonPrimitive(true)))
+        assertTrue(needsGitConfirmation(feature, nativeGitQuick(feature).steps))
+        assertTrue(needsGitConfirmation(feature, listOf("git-commit", "git-push", "git-create-change-request")))
+        assertTrue(needsGitConfirmation(main, listOf("git-commit")))
+        assertTrue(needsGitConfirmation(main, listOf("git-push")))
+        assertFalse(needsGitConfirmation(feature, listOf("git-fetch-status")))
+        assertFalse(needsGitConfirmation(main, listOf("git-pull")))
+    }
+
     @Test fun gitQuickChoosesEntireStackAndRejectsDivergedSync() {
         val base = obj("isRepo" to true, "refName" to "feature", "hasWorkingTreeChanges" to true, "hasPrimaryRemote" to true)
         assertEquals(listOf("git-commit", "git-push", "git-create-change-request"), nativeGitQuick(base).steps)
@@ -32,6 +58,14 @@ class NativeDesktopDataTest {
         assertTrue(nativeGitQuick(diverged).steps.isEmpty())
         assertTrue(nativeGitQuick(diverged).hint.contains("分叉"))
     }
+    @Test fun nodeWithoutRemoteOperationsDoesNotOfferPublishOrChainAPush() {
+        val localOnly = obj("isRepo" to true, "refName" to "topic", "supportsRemoteActions" to false)
+        val idle = nativeGitQuick(localOnly)
+        assertTrue(idle.target.isEmpty() && idle.steps.isEmpty())
+        val dirty = JsonObject(localOnly + obj("hasWorkingTreeChanges" to true, "hasPrimaryRemote" to true, "hasUpstream" to true))
+        assertEquals(listOf("git-commit"), nativeGitQuick(dirty).steps)
+    }
+
     @Test fun pushedFeatureWithDefaultDeltaStillOffersCreatePr() {
         val pushed = obj("isRepo" to true, "refName" to "feature", "hasPrimaryRemote" to true, "hasUpstream" to true, "aheadCount" to 0, "behindCount" to 0, "aheadOfDefaultCount" to 2)
         assertEquals("Create PR", nativeGitQuick(pushed).label)

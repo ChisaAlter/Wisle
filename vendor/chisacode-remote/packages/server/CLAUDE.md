@@ -1,7 +1,5 @@
 # AGENTS.md — ChisaCode Server Development Guide
 
-Maintenance authority: [WhaleIsle sole project policy](../../../../docs/maintenance/README.md). Use this document for module contracts and operation details, not an independent maintenance workflow.
-
 For AI coding agents working in `packages/server`. Supplements [CLAUDE.md](../../CLAUDE.md) at the repo root.
 
 ## Project Overview
@@ -138,7 +136,6 @@ type FetchState =
 
 Tests prove behavior, not structure. Every test should answer: "what user-visible or API-visible behavior does this verify?"
 
-- **Order**: Complete implementation before preparing tests, following the host maintenance policy.
 - **Determinism first**: No conditional assertions, no timing/randomness, no weak assertions
 - **Real deps over mocks**: Database, APIs, file system — real in tests
 - **Flaky tests are a bug**: Never remove a test because it's flaky; fix the variance source
@@ -149,9 +146,8 @@ Tests prove behavior, not structure. Every test should answer: "what user-visibl
 
 1. **NEVER restart the daemon on port 6767** — it kills your own process
 2. **NEVER assume timeouts need a restart** — they can be transient
-3. Select affected checks and actual operations after implementation under the host maintenance policy.
-4. Agent providers own their authentication; verify the changed authentication boundary when required, without adding unrelated provider login probes.
-5. **NEVER make breaking WebSocket/message schema changes** — always backward-compatible
+3. Verify provider sign-in only for providers whose sign-in path changed.
+4. Keep WebSocket and message schemas backward-compatible.
 
 ---
 

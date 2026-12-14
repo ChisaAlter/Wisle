@@ -32,7 +32,7 @@
     // renderer：<script src>（boot/launcher/magpie-shell/pet/file-preview/update-dialog/
     // update-center/pet-live2d HTML）、vm 测试夹具（*.child.cjs）、
     // readFileSync 注入与 wasm 载荷——knip 不解析 HTML
-    "src/renderer/{approval-popup,bg-desktop-panel,boot,feedback,file-preview,ipc-resilience,launcher-components,magpie-shell,pet,pet-physics,pet-live2d,theme,update-dialog,update-center,update-center-model,window-controls,pet-dialogue,pet-wander,boot-recovery,launcher,launcher-core,launcher-versions,launcher-plugins,launcher-routes,launcher-home,launcher-import}.js!",
+    "src/renderer/{approval-popup,bg-desktop-panel,boot,feedback,file-preview,ipc-resilience,launcher-components,magpie-shell,pet,pet-physics,pet-live2d,theme,update-dialog,update-center,update-center-model,window-controls,pet-dialogue,pet-wander,boot-recovery,launcher,launcher-core,launcher-versions,launcher-plugins,launcher-routes,launcher-home,launcher-import,launcher-import-feedback}.js!",
     "src/renderer/pet-live2d-*.js!",
     "src/renderer/**/*.child.cjs",
     // 测试按路径打包/装载的渲染夹具
@@ -49,7 +49,7 @@
     "src/whale-ui/runtime/{guide,host,host-validator}.ts!",
     "src/whale-ui/viewer/{index.tsx,document.cjs}!",
     "src/whale-ui/resources/route.mjs!",
-    "src/whale-ui/genui/client/{asset-mermaid,asset-three,asset-echarts-core,asset-echarts,asset-maplibre,embed,file-address,svg-fence}.{ts,tsx}!",
+    "src/whale-ui/genui/client/{asset-mermaid,asset-three,asset-echarts-core,asset-echarts,asset-maplibre,file-address,svg-fence}.{ts,tsx}!",
     "src/whale-ui/genui/client/icons/asset-icons.ts!",
     "src/whale-ui/genui/client/standalone/{runtime,asset-loader}.{ts,tsx}!",
     "src/whale-ui/genui/shared/panel-merge.ts!",

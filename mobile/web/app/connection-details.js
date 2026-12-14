@@ -1,4 +1,3 @@
-// app/connection-details.js — extracted from app/settings.js to keep settings.js <= 800 lines.
 import {
   formatCustomIceServersText,
   loadCustomIceServers,

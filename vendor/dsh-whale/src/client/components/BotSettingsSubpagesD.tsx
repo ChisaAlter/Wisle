@@ -3,6 +3,7 @@
 // 14. budget (Per-bot daily USD/Token budget, auto-pause on exceed, off-peak-only toggle,
 //     today's peak/off-peak cost breakdown & cache hit rate)
 
+import { budgetCost, cachePercent } from './budget-reading';
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_BOT_BUDGET } from '../../shared/bot-types.js';
 import { botsStore, useBotsLocale } from '../store/bots-store';
@@ -43,11 +44,6 @@ function formatToolEntry(entry: string | BotPromptToolInfo): BotPromptToolInfo {
     return { name: entry };
   }
   return entry;
-}
-
-function formatCurrency(value: number | null | undefined): string {
-  const num = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-  return `$${num.toFixed(num > 0 && num < 0.01 ? 4 : 2)}`;
 }
 
 function formatCountdown(ms: number | null | undefined, zh: boolean): string {
@@ -377,9 +373,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
       getBotBudgetUsage(bot.id),
     ]);
     const usageVal = usageRes.status === 'fulfilled' ? usageRes.value : null;
-    if (usageVal) {
-      setUsage(usageVal);
-    }
+    setUsage(usageVal);
     const cfgVal = cfgRes.status === 'fulfilled' ? cfgRes.value : null;
     if (cfgVal || usageVal?.budget) {
       applyBudgetToForm(cfgVal ?? usageVal?.budget);
@@ -388,9 +382,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
 
   const loadUsage = useCallback(async () => {
     const usageVal = await getBotBudgetUsage(bot.id).catch(() => null);
-    if (usageVal) {
-      setUsage(usageVal);
-    }
+    setUsage(usageVal);
   }, [bot.id]);
 
   useEffect(() => {
@@ -429,9 +421,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
     }
   };
 
-  const cacheHitPct = typeof usage?.cacheHitRate === 'number' && Number.isFinite(usage.cacheHitRate)
-    ? Math.round(usage.cacheHitRate <= 1 ? usage.cacheHitRate * 100 : usage.cacheHitRate)
-    : 0;
+  const cacheHitPct = cachePercent(usage);
   const countdownText = formatCountdown(usage?.nextPeakSwitchMs, zh);
 
   return (
@@ -441,7 +431,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
         <div className="dsh-bots-row">
           <span className="dsh-bots-section-title">
             <IconClock size={13} />
-            <span>{zh ? '今日峰谷费用与缓存命中率' : 'Today’s cost & peak/off-peak'}</span>
+            <span>{zh ? '今日用量与费用 (UTC)' : 'Today’s usage and cost (UTC)'}</span>
           </span>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {usage?.isOffPeak !== undefined && (
@@ -465,21 +455,30 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
         <div className="dsh-bots-budget-grid">
           <div className="dsh-bots-budget-metric">
             <span className="dsh-bots-muted">{zh ? '今日总计' : 'Total today'}</span>
-            <strong className="dsh-bots-num">{formatCurrency(usage?.costUsd)}</strong>
+            <strong className="dsh-bots-num">{budgetCost(usage, zh)}</strong>
           </div>
           <div className="dsh-bots-budget-metric">
             <span className="dsh-bots-muted">{zh ? '峰段费用' : 'Peak'}</span>
-            <strong className="dsh-bots-num">{formatCurrency(usage?.peakCostUsd)}</strong>
+            <strong className="dsh-bots-num">{budgetCost(usage, zh, 'peakCostUsd')}</strong>
           </div>
           <div className="dsh-bots-budget-metric">
             <span className="dsh-bots-muted">{zh ? '谷段费用' : 'Off-peak'}</span>
-            <strong className="dsh-bots-num">{formatCurrency(usage?.offPeakCostUsd)}</strong>
+            <strong className="dsh-bots-num">{budgetCost(usage, zh, 'offPeakCostUsd')}</strong>
           </div>
           <div className="dsh-bots-budget-metric">
             <span className="dsh-bots-muted">{zh ? '缓存命中率' : 'Cache hit'}</span>
-            <strong className="dsh-bots-num">{cacheHitPct}%</strong>
+            <strong className="dsh-bots-num">{cacheHitPct === null ? '—' : cacheHitPct + '%'}</strong>
           </div>
         </div>
+
+        {usage?.totalTokens !== undefined && (
+          <div className="dsh-bots-muted">
+            {usage.totalTokens.toLocaleString(locale)} tokens
+            {usage.costKnown === false || (usage.unknownCostEvents ?? 0) > 0
+              ? (zh ? ' · 部分请求没有价格，金额只包含已计价的用量。' : ' · Amounts exclude requests without a price.')
+              : ''}
+          </div>
+        )}
 
         {countdownText && (
           <div className="dsh-bots-muted">{countdownText}</div>

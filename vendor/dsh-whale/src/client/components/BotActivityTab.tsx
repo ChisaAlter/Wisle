@@ -1,9 +1,5 @@
-// Right-panel Home / Activity tab:
-// Filter strip -> All Clear banner -> 3-section Ketchup Rolling Digest (In progress / Auto-handled /
-// Needs You decision cards with recommendation, risk, evidence links, and Stepper Ask) ->
-// Work Items (5 smooth collapsible groups, sticky floating bulk pill) -> BotActivityUpcoming ->
-// Lightweight today's cost & peak/off-peak summary strip.
-
+// Teammate inbox. Totals describe the whole conversation scope; rows are paged.
+import { budgetCost, cachePercent } from './budget-reading';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BOT_ITEM_STATUSES,
@@ -42,6 +38,9 @@ import {
   type AutomationRow,
   type SuggestionRow,
 } from './BotActivityUpcoming';
+import { LegacyProjectHistory } from './LegacyProjectHistory';
+import { BotItemStats, type DigestStatus } from './BotItemStats';
+import { BotItemWait } from './BotItemWait';
 import { BotAvatar } from './BotAvatar';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { SplitRow } from './Primitives';
@@ -68,7 +67,6 @@ import {
   IconShield,
   IconSparkles,
   IconX,
-  IconZap,
 } from './Icons';
 
 export interface BotActivityTabProps {
@@ -93,6 +91,14 @@ type DigestWorkItem = WorkItemFull & {
   recommended?: string | null;
   evidenceLinks?: WorkItemLink[];
   othersLastEventId?: number;
+};
+type InboxFilter = 'all' | 'attention' | DigestStatus;
+type InboxPage = {
+  items: DigestWorkItem[];
+  fetchedAt?: number;
+  counts?: Record<string, number>;
+  pending?: { needs_you: number; review: number };
+  nextCursor?: { lastActivityAt: number; number: number; priority?: number } | null;
 };
 const STATUS_GROUPS: Array<WorkItemFull['status']> = [
   'needs_you',
@@ -160,29 +166,23 @@ function resolveEvidenceHref(link: WorkItemLink): string | null {
   return null;
 }
 
-function formatCost(value: number | undefined | null): string {
-  const num = typeof value === 'number' && Number.isFinite(value) ? value : 0;
-  return `$${num.toFixed(num > 0 && num < 0.01 ? 4 : 2)}`;
-}
-
 export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
   const { locale, tr } = useBotsLocale();
   const zh = locale === 'zh-CN';
-  const now = useNow(60_000);
   const selectedItemId = useBotsState((state) => state.rightPanelItemId);
-  const changeSeq = useBotsState((state) => state.changeSeq);
 
   const [scopeFilter, setScopeFilter] = useState<'all' | 'home' | 'side'>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'waiting'>('all');
-  const [onlyNeedsYou, setOnlyNeedsYou] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<InboxFilter>('all');
   const [projects, setProjects] = useState<BotProjectOption[]>([]);
-  const [items, setItems] = useState<DigestWorkItem[]>([]);
+  const [page, setPage] = useState<InboxPage | null>(null);
+  const now = Math.max(useNow(60_000), page?.fetchedAt ?? 0);
+  const [itemsError, setItemsError] = useState('');
+  const [paging, setPaging] = useState(false);
   const [automations, setAutomations] = useState<AutomationRow[]>([]);
   const [accessRequests, setAccessRequests] = useState<AccessRequestRow[]>([]);
+  const [accessReady, setAccessReady] = useState(false);
   const [suggestions, setSuggestions] = useState<SuggestionRow[]>([]);
   const [budgetUsage, setBudgetUsage] = useState<BotBudgetUsageSummary | null>(null);
-  const [digestInProgressOpen, setDigestInProgressOpen] = useState(true);
-  const [digestAutoDoneOpen, setDigestAutoDoneOpen] = useState(false);
   const [upNextSeenAt, setUpNextSeenAt] = useState<number | null>(null);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({
     done: true,
@@ -225,9 +225,46 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
     return cleaned || bot.projectId;
   }, [bot.projectId, projects]);
 
-  const reloadAll = useCallback(async () => {
-    const [itemsRes, autoRes, accessRes, upNextRes, budgetRes] = await Promise.allSettled([
-      callBotRpc(RPC_METHODS.ITEMS_OWNER_LIST, { botId: bot.id, limit: 100 }),
+  const homeChatId = bot.chatSessionId ?? bot.homeSessionId;
+  const onlyNeedsYou = ['attention', 'needs_you', 'review'].includes(statusFilter);
+  const query = useMemo(() => ({
+    botId: bot.id, attentionFirst: true, includeClosed: true, onlyNeedsYou, limit: 100,
+    ...(statusFilter === 'all' || statusFilter === 'attention' ? {} : { statuses: [statusFilter] }),
+    ...(homeChatId && scopeFilter === 'home' ? { chatId: homeChatId } : {}),
+    ...(homeChatId && scopeFilter === 'side' ? { excludeChatId: homeChatId } : {}),
+  }), [bot.id, homeChatId, onlyNeedsYou, scopeFilter, statusFilter]);
+  const listVersion = useRef(0);
+  const fetchPage = useCallback(async (cursor?: InboxPage['nextCursor']) => {
+    const version = ++listVersion.current;
+    setPaging(true);
+    try {
+      const result = await callBotRpc<InboxPage>(RPC_METHODS.ITEMS_OWNER_LIST, { ...query, cursor });
+      if (version !== listVersion.current) return;
+      const rows = normalizeWorkItems(result);
+      if (!cursor) setSelectedUids(selected => selected.filter(uid => rows.some(row => row.uid === uid && row.status !== 'done' && row.status !== 'canceled')));
+      const fetchedAt = Date.now();
+      setPage(previous => {
+        const items = cursor && previous ? [...new Map([...previous.items, ...rows].map(i => [i.uid, i])).values()] : rows;
+        return { ...result, items, fetchedAt };
+      });
+      setItemsError('');
+    } catch (err) {
+      if (version === listVersion.current) setItemsError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (version === listVersion.current) setPaging(false);
+    }
+  }, [query]);
+  useEffect(() => {
+    setPage(null);
+    setItemsError('');
+    setSelectedUids([]);
+    return () => { listVersion.current++; };
+  }, [query]);
+
+  const refreshVersion = useRef(0);
+  const reloadExtras = useCallback(async () => {
+    const version = ++refreshVersion.current;
+    const [autoRes, accessRes, upNextRes, budgetRes] = await Promise.allSettled([
       callBotRpc<AutomationRow[] | { automations?: AutomationRow[] }>(RPC_METHODS.AUTOMATIONS_LIST, { botId: bot.id }),
       callBotRpc<AccessRequestRow[] | { requests?: AccessRequestRow[] }>(RPC_METHODS.ACCESS_LIST, {
         botId: bot.id,
@@ -240,13 +277,12 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
       getBotBudgetUsage(bot.id),
     ]);
 
-    if (itemsRes.status === 'fulfilled') {
-      setItems(normalizeWorkItems(itemsRes.value));
-    }
+    if (version !== refreshVersion.current) return;
     if (autoRes.status === 'fulfilled') {
       const val = autoRes.value;
       setAutomations(Array.isArray(val) ? val : (val?.automations ?? []));
     }
+    setAccessReady(accessRes.status === 'fulfilled');
     if (accessRes.status === 'fulfilled') {
       const val = accessRes.value;
       const list = Array.isArray(val) ? val : (val?.requests ?? []);
@@ -278,51 +314,44 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
       setUpNextSeenAt(seenAt);
       setSuggestions(openOnly);
     }
-    if (budgetRes.status === 'fulfilled') {
-      setBudgetUsage(budgetRes.value);
-    }
+    setBudgetUsage(budgetRes.status === 'fulfilled' ? budgetRes.value : null);
   }, [bot.id]);
 
-  useEffect(() => {
-    void reloadAll();
-  }, [reloadAll, changeSeq]);
+  const reloadAll = useCallback(() => Promise.all([fetchPage(), reloadExtras()]), [fetchPage, reloadExtras]);
+  useEffect(() => { void fetchPage(); }, [fetchPage]);
+  useEffect(() => { void reloadExtras(); }, [reloadExtras]);
+  useEffect(() => botsStore.subscribeChanges(scope => {
+    if (scope.botIds?.length && !scope.botIds.includes(bot.id)) return;
+    if (!scope.kinds?.length || scope.kinds.includes('items')) void fetchPage();
+    if (!scope.kinds?.length || scope.kinds.some(kind => !['items', 'bot'].includes(kind))) void reloadExtras();
+  }), [bot.id, fetchPage, reloadExtras]);
 
   const staleDays = (bot as BotRecord & { itemsStale?: number | 'never' }).itemsStale ?? 5;
-  const homeChatId = bot.chatSessionId ?? bot.homeSessionId ?? null;
-
-  const filteredItems = useMemo(() => {
-    return items.filter((item) => {
-      if (onlyNeedsYou && item.status !== 'needs_you') {
-        return false;
-      }
-      if (statusFilter === 'waiting' && item.status !== 'waiting') {
-        return false;
-      }
-      if (scopeFilter === 'home' && homeChatId && item.chatId && item.chatId !== homeChatId) {
-        return false;
-      }
-      if (scopeFilter === 'side' && homeChatId && (!item.chatId || item.chatId === homeChatId)) {
-        return false;
-      }
-      return true;
-    });
-  }, [homeChatId, items, onlyNeedsYou, scopeFilter, statusFilter]);
+  const filteredItems = useMemo(() => page?.items ?? [], [page]);
+  const statusCount = (status: WorkItemFull['status']) => page?.counts?.[status]
+    ?? filteredItems.filter(item => item.status === status).length;
+  const pendingCount = (status: 'needs_you' | 'review') => page?.pending?.[status]
+    ?? filteredItems.filter(item => item.status === status && !isBotItemSnoozed(item, now)).length;
+  const groupCount = (status: WorkItemFull['status']) => onlyNeedsYou && (status === 'review' || status === 'needs_you')
+    ? pendingCount(status) : statusCount(status);
+  const inboxTotal = STATUS_GROUPS.reduce((sum, status) => {
+    if (statusFilter === 'attention' && !['review', 'needs_you'].includes(status)) return sum;
+    if (!['all', 'attention', status].includes(statusFilter)) return sum;
+    return sum + groupCount(status);
+  }, 0);
+  const requestCount = scopeFilter === 'all' ? accessRequests.length : 0;
+  const decisions = pendingCount('needs_you') + requestCount;
+  const reviews = pendingCount('review');
+  const waiting = statusCount('waiting');
+  const inProgress = statusCount('working') + statusCount('planned');
+  const toggleFilter = (status: InboxFilter) => {
+    setStatusFilter(current => current === status ? 'all' : status);
+    setCollapsedGroups(current => ({ ...current, [status]: false }));
+  };
 
   const needsYouItems = useMemo(
     () => filteredItems.filter((item) => item.status === 'needs_you' && !isBotItemSnoozed(item, now)),
     [filteredItems, now],
-  );
-  const inProgressItems = useMemo(
-    () => filteredItems.filter((item) => item.status === 'working' || item.status === 'planned'),
-    [filteredItems],
-  );
-  const autoDoneItems = useMemo(
-    () => filteredItems.filter((item) => item.status === 'done'),
-    [filteredItems],
-  );
-  const workingItems = useMemo(
-    () => filteredItems.filter((item) => item.status === 'working'),
-    [filteredItems],
   );
   const reviewItems = useMemo(
     () => filteredItems.filter((item) => item.status === 'review'),
@@ -338,12 +367,9 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
   );
   const orderedUids = useMemo(() => filteredItems.map((i) => i.uid), [filteredItems]);
 
-  const showAllClear = !bot.paused
-    && needsYouItems.length === 0
-    && reviewItems.length === 0
+  const showAllClear = page && accessReady && !itemsError && !bot.paused && scopeFilter === 'all' && statusFilter === 'all'
+    && statusCount('needs_you') + statusCount('review') + requestCount + waiting + inProgress === 0
     && parkedItems.length === 0
-    && accessRequests.length === 0
-    && workingItems.length === 0
     && (bot.workers?.working ?? 0) === 0
     && (bot.workers?.permission ?? 0) === 0;
 
@@ -382,7 +408,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
     setBulkSnoozeMenuOpen(false);
     try {
       const batchItems = uids.map((uid) => {
-        const targetItem = items.find((entry) => entry.uid === uid) as (WorkItemFull & { othersLastEventId?: number }) | undefined;
+        const targetItem = filteredItems.find((entry) => entry.uid === uid) as (WorkItemFull & { othersLastEventId?: number }) | undefined;
         return {
           uid,
           ...(targetItem?.othersLastEventId !== undefined ? { othersLastEventId: targetItem.othersLastEventId } : {}),
@@ -454,10 +480,8 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
   };
 
   const snoozePresets = botItemSnoozePickerPresets(now);
-  const needsYouTotal = needsYouItems.length + accessRequests.length;
-  const cacheHitPct = typeof budgetUsage?.cacheHitRate === 'number' && Number.isFinite(budgetUsage.cacheHitRate)
-    ? Math.round(budgetUsage.cacheHitRate <= 1 ? budgetUsage.cacheHitRate * 100 : budgetUsage.cacheHitRate)
-    : null;
+  const needsYouTotal = ['all', 'attention', 'needs_you'].includes(statusFilter) ? decisions : 0;
+  const cacheHitPct = cachePercent(budgetUsage);
 
   return (
     <div className="dsh-bots-panel-scroll dsh-bots-activity-scroll">
@@ -475,6 +499,9 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
         </div>
       )}
 
+      {bot.projectId && projects.some(p => p.id === bot.projectId && (p.kind === 'project' || p.hasLegacy)) && (
+        <LegacyProjectHistory key={bot.projectId} botId={bot.id} projectId={bot.projectId} />
+      )}
       {filterOpen && (
         <div className="dsh-bots-filter-bar">
           {([['all', zh ? '全部' : 'All'], ['home', zh ? '主对话' : 'Home Chat'], ['side', zh ? '支线' : 'Side']] as const).map(([key, label]) => (
@@ -491,8 +518,8 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
           <button
             type="button"
             className="dsh-bots-chip"
-            data-active={onlyNeedsYou ? 'true' : 'false'}
-            onClick={() => setOnlyNeedsYou((prev) => !prev)}
+            data-active={statusFilter === 'attention' ? 'true' : 'false'}
+            onClick={() => toggleFilter('attention')}
           >
             {zh ? '仅看需要你处理' : 'Only needs you'}
           </button>
@@ -500,7 +527,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
             type="button"
             className="dsh-bots-chip"
             data-active={statusFilter === 'waiting' ? 'true' : 'false'}
-            onClick={() => setStatusFilter((prev) => (prev === 'waiting' ? 'all' : 'waiting'))}
+            onClick={() => toggleFilter('waiting')}
           >
             <span className="dsh-bots-waiting-ring" aria-hidden="true" />
             <span>{tr('bots.items.status.waiting', 'Waiting')}</span>
@@ -532,109 +559,25 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
         </div>
       )}
 
-      {/* 3-section Ketchup Rolling Digest */}
-      <div className="dsh-bots-digest" data-dsh-bots-digest="ketchup">
-        <div className="dsh-bots-digest-strip">
-          <div className="dsh-bots-digest-stat">
-            <span className="dsh-bots-muted">{zh ? '推进中' : 'In progress'}</span>
-            <strong>{inProgressItems.length}</strong>
-          </div>
-          <div className="dsh-bots-digest-stat">
-            <span className="dsh-bots-muted">{zh ? '自动搞定' : 'Auto-handled'}</span>
-            <strong>{autoDoneItems.length}</strong>
-          </div>
-          <div className="dsh-bots-digest-stat" data-warn={needsYouTotal > 0 ? 'true' : 'false'}>
-            <span className="dsh-bots-muted">{zh ? '唯独这些需拍板' : 'Needs you'}</span>
-            <strong>{needsYouTotal}</strong>
-          </div>
-        </div>
+      {itemsError && <div role="alert" className="dsh-bots-error-box">
+        <span>{itemsError}</span>
+        <button className="dsh-bots-pbtn" type="button" onClick={() => void fetchPage()}>{zh ? '重试' : 'Retry'}</button>
+      </div>}
+      <div className="dsh-bots-digest" data-dsh-bots-digest="ketchup" aria-busy={paging}>
+        <BotItemStats zh={zh} filter={statusFilter} onSelect={toggleFilter}
+          counts={page && !itemsError ? { needs_you: decisions, review: reviews, waiting, done: statusCount('done') } : null} />
 
-        {/* Section 1: In progress */}
-        <div className="dsh-bots-digest-group" data-digest-section="in-progress">
-          <button
-            type="button"
-            className="dsh-bots-item-group-btn"
-            onClick={() => setDigestInProgressOpen((prev) => !prev)}
-          >
-            <BotChevron open={digestInProgressOpen} size={12} />
-            <IconZap size={12} />
-            <span>{zh ? '推进中' : 'In progress'}</span>
-            <span className="dsh-bots-badge dsh-bots-badge-accent">{inProgressItems.length}</span>
-          </button>
-          <BotDisclosure open={digestInProgressOpen}>
-            {inProgressItems.length === 0 ? (
-              <div className="dsh-bots-digest-empty">
-                {zh ? '当前无正在推进的后台事项。' : 'Nothing currently in progress.'}
-              </div>
-            ) : (
-              <div className="dsh-bots-digest-list">
-                {inProgressItems.slice(0, 4).map((item) => (
-                  <button
-                    key={`prog-${item.uid}`}
-                    type="button"
-                    className="dsh-bots-digest-item"
-                    onClick={() => botsStore.setRightPanelItemId(item.uid)}
-                  >
-                    <span className="dsh-bots-ellipsis" style={{ fontWeight: 500 }}>{item.title}</span>
-                    <span className="dsh-bots-badge">
-                      {tr(`bots.items.status.${item.status}`, item.status)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </BotDisclosure>
-        </div>
-
-        {/* Section 2: Auto-handled */}
-        <div className="dsh-bots-digest-group" data-digest-section="auto-done">
-          <button
-            type="button"
-            className="dsh-bots-item-group-btn"
-            onClick={() => setDigestAutoDoneOpen((prev) => !prev)}
-          >
-            <BotChevron open={digestAutoDoneOpen} size={12} />
-            <IconCheck size={12} />
-            <span>{zh ? '自动搞定' : 'Auto-handled'}</span>
-            <span className="dsh-bots-badge dsh-bots-badge-success">{autoDoneItems.length}</span>
-          </button>
-          <BotDisclosure open={digestAutoDoneOpen}>
-            {autoDoneItems.length === 0 ? (
-              <div className="dsh-bots-digest-empty">
-                {zh ? '近期暂无自动结单事项。' : 'No auto-handled items yet.'}
-              </div>
-            ) : (
-              <div className="dsh-bots-digest-list">
-                {autoDoneItems.slice(0, 4).map((item) => (
-                  <button
-                    key={`done-${item.uid}`}
-                    type="button"
-                    className="dsh-bots-digest-item"
-                    onClick={() => botsStore.setRightPanelItemId(item.uid)}
-                  >
-                    <span className="dsh-bots-ellipsis">{item.title}</span>
-                    <span className="dsh-bots-muted">
-                      {formatRelativeTime(item.lastActivityAt ?? item.updatedAt, now, locale)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </BotDisclosure>
-        </div>
-
-        {/* Section 3: Only these Needs You decision cards */}
         {needsYouTotal > 0 && (
           <div className="dsh-bots-psection" data-digest-section="needs-you">
             <div className="dsh-bots-section-head">
               <span className="dsh-bots-section-title">
                 <IconSparkles size={12} />
-                <span>{zh ? '唯独这些需要你拍板' : 'Only these need you'}</span>
+                <span>{zh ? '待拍板' : 'Decisions'}</span>
                 <span className="dsh-bots-badge dsh-bots-badge-warn">{needsYouTotal}</span>
               </span>
             </div>
 
-            {accessRequests.map((req) => (
+            {requestCount > 0 && accessRequests.map((req) => (
               <div key={req.id} className="dsh-bots-pcard dsh-bots-pcard-warn">
                 <div className="dsh-bots-row">
                   <span className="dsh-bots-row-left" style={{ fontWeight: 600 }}>
@@ -754,7 +697,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                     );
                   })() : (
                     <div className="dsh-bots-muted">
-                      {item.question?.text || item.summary || (zh ? '等待你的确认或回复' : 'Waiting for your input')}
+                      {String(item.question?.data?.text || item.question?.text || item.summary || (zh ? '等待你的确认或回复' : 'Waiting for your input'))}
                     </div>
                   )}
                 </div>
@@ -764,12 +707,15 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
         )}
       </div>
 
-      {/* Work Items 5 collapsible status groups */}
       <div className="dsh-bots-psection">
         <div className="dsh-bots-section-head">
           <span className="dsh-bots-section-title">
-            <span>{zh ? '工作条目 (Items)' : 'Items'}</span>
-            <span className="dsh-bots-badge">{filteredItems.length}</span>
+            <span>{zh ? '工作条目' : 'Items'}</span>
+            <span className="dsh-bots-badge">{page ? inboxTotal : '—'}</span>
+            {statusFilter === 'all' && inProgress > 0 && <span className="dsh-bots-muted">{zh ? '推进中' : 'In progress'} {inProgress}</span>}
+            {statusFilter !== 'all' && <button type="button" className="dsh-bots-pbtn dsh-bots-pbtn-xs" onClick={() => setStatusFilter('all')}>
+              {zh ? '显示全部' : 'Show all'}
+            </button>}
           </span>
           {staleItems.length > 0 && (
             <button
@@ -782,7 +728,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
           )}
         </div>
 
-        {filteredItems.length === 0 ? (
+        {!page ? null : filteredItems.length === 0 ? (
           <div className="dsh-bots-empty">{tr('bots.items.empty', 'No items yet.')}</div>
         ) : (
           STATUS_GROUPS.map((status) => {
@@ -800,7 +746,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                 >
                   <BotChevron open={open} size={12} />
                   <span>{tr(`bots.items.status.${status}`, status)}</span>
-                  <span className="dsh-bots-badge">{rows.length}</span>
+                  <span className="dsh-bots-badge">{groupCount(status)}</span>
                 </button>
 
                 <BotDisclosure open={open}>
@@ -815,7 +761,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                           className="dsh-bots-item-row"
                           data-selected={checked ? 'true' : 'false'}
                           onPrimaryClick={() => botsStore.setRightPanelItemId(item.uid)}
-                          leading={(
+                          leading={status !== 'done' && status !== 'canceled' && (
                             <input
                               type="checkbox"
                               checked={checked}
@@ -826,9 +772,9 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                               ))}
                             />
                           )}
-                          trailing={(
+                          trailing={status !== 'done' && status !== 'canceled' && (
                             <div className="dsh-bots-item-row-actions" onClick={(e) => e.stopPropagation()}>
-                              {item.status !== 'done' && (
+                              {item.status !== 'review' && (
                                 <button
                                   type="button"
                                   className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
@@ -887,7 +833,6 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                                 </div>
                               )}
                             </div>
-                            {item.status !== 'canceled' && (
                               <button
                                 type="button"
                                 className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
@@ -897,7 +842,6 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                               >
                                 <IconX size={12} />
                               </button>
-                            )}
                             </div>
                           )}
                         >
@@ -920,11 +864,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
                               )}
                               {stale && <span className="dsh-bots-badge dsh-bots-badge-warn">{tr('bots.items.stale', 'Stale')}</span>}
                               {snoozed && <span className="dsh-bots-badge dsh-bots-badge-accent">{tr('bots.items.snoozed', 'Snoozed')}</span>}
-                              {item.status === 'waiting' && item.waitNote && (
-                                <span className="dsh-bots-muted dsh-bots-ellipsis" style={{ maxWidth: 160 }}>
-                                  {item.waitNote}
-                                </span>
-                              )}
+                              <BotItemWait item={item} locale={locale} />
                               <span className="dsh-bots-muted">
                                 {formatRelativeTime(item.lastActivityAt ?? item.updatedAt, now, locale)}
                               </span>
@@ -950,6 +890,8 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
         )}
       </div>
 
+      {page?.nextCursor && <button type="button" className="dsh-bots-pbtn" disabled={paging}
+        onClick={() => void fetchPage(page.nextCursor)}>{zh ? '加载更多工作项' : 'Load more items'}</button>}
       <BotActivityUpcoming
         bot={bot}
         now={now}
@@ -967,8 +909,8 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
         onClick={() => botsStore.openBotSettings(bot.id, { host: 'panel', page: 'budget' })}
       >
         <div className="dsh-bots-row-left" style={{ gap: 6 }}>
-          <span className="dsh-bots-muted">{zh ? '今日费用' : 'Today'}</span>
-          <strong className="dsh-bots-num">{formatCost(budgetUsage?.costUsd)}</strong>
+          <span className="dsh-bots-muted">{zh ? '今日费用 (UTC)' : 'Today (UTC)'}</span>
+          <strong className="dsh-bots-num">{budgetCost(budgetUsage, zh)}</strong>
           {budgetUsage?.isOffPeak !== undefined && (
             <span className={`dsh-bots-badge ${budgetUsage.isOffPeak ? 'dsh-bots-badge-success' : 'dsh-bots-badge-warn'}`}>
               {budgetUsage.isOffPeak ? (zh ? '谷段' : 'Off-peak') : (zh ? '峰段' : 'Peak')}
@@ -1004,7 +946,7 @@ export function BotActivityTab({ bot, filterOpen }: BotActivityTabProps) {
               </button>
               {bulkStatusMenuOpen && (
                 <div className="dsh-bots-pmenu dsh-bots-pmenu-up" role="menu">
-                  {BOT_ITEM_STATUSES.map((st) => (
+                  {BOT_ITEM_STATUSES.filter(st => st !== 'done' || !reviewItems.some(row => selectedUids.includes(row.uid))).map((st) => (
                     <button
                       key={st}
                       type="button"

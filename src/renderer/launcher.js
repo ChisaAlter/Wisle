@@ -318,6 +318,7 @@ function bind() {
   });
   const importRunBtn = /** @type {HTMLButtonElement} */ ($('btn-import'));
   const importCancelBtn = /** @type {HTMLButtonElement} */ ($('btn-import-cancel'));
+  const importResult = /** @type {HTMLParagraphElement} */ ($('import-result'));
   let importOpSeq = 0;
   let activeImportOpId = '';
   let restoreImportCancel = null;
@@ -335,11 +336,11 @@ function bind() {
     importProgressPanel.show({ reset: true });
     importCancelBtn.hidden = false;
     importCancelBtn.disabled = false;
-    $('import-result').textContent = '正在导入…';
+    importResult.textContent = '正在导入…';
     try {
       if (!api || typeof api.runImport !== 'function') {
-        $('import-result').textContent = '导入不可用：桌面桥接未连接。';
-        hintUnlessShown('import-result', $('import-result').textContent);
+        importResult.textContent = '导入不可用：桌面桥接未连接。';
+        hintUnlessShown('import-result', importResult.textContent);
         return;
       }
       const result = await api?.runImport({
@@ -355,15 +356,18 @@ function bind() {
         selectedPresetIds: checkedValues('preset-id'),
       });
       if (opSeq === importOpSeq) {
-        $('import-result').textContent = summarizeImport(result);
+        importResult.textContent = summarizeImport(result);
+        importResult.scrollTop = 0;
         if (result?.ok === false && !result.cancelled) {
-          if (!$('import-result').checkVisibility()) void appNotice({ title: '导入未完成', body: $('import-result').textContent || '', tone: 'error' });
+          if (!importResult.checkVisibility()) {
+            void appNotice({ title: '导入未完成', body: importResult.textContent || '', tone: 'error' });
+          }
         }
       }
     } catch (error) {
       if (opSeq === importOpSeq) {
-        $('import-result').textContent = `导入失败：${errText(error, '调用被拒绝')}`;
-        hintUnlessShown('import-result', $('import-result').textContent);
+        importResult.textContent = `导入失败：${errText(error, '调用被拒绝')}`;
+        hintUnlessShown('import-result', importResult.textContent);
       }
     } finally {
       if (opSeq === importOpSeq) {
@@ -397,16 +401,16 @@ function bind() {
       // declined to abort (wrong owner, already done, or non-import work).
       // Surface it instead of silently showing a cancel that did nothing.
       if (reply && reply.ok === false && stillOwns()) {
-        $('import-result').textContent = `取消被拒绝：${errText(reply.error, '无法取消')}`;
-        hintUnlessShown('import-result', $('import-result').textContent);
+        importResult.textContent = `取消被拒绝：${errText(reply.error, '无法取消')}`;
+        hintUnlessShown('import-result', importResult.textContent);
         clearImportCancelFeedback();
       }
     } catch (error) {
       // A rejected cancellation is itself a terminal diagnostic — surface it
       // instead of leaving an unhandled rejection and a stuck-looking state.
       if (stillOwns()) {
-        $('import-result').textContent = `取消请求被拒绝：${errText(error, '无法取消')}`;
-        hintUnlessShown('import-result', $('import-result').textContent);
+        importResult.textContent = `取消请求被拒绝：${errText(error, '无法取消')}`;
+        hintUnlessShown('import-result', importResult.textContent);
         clearImportCancelFeedback();
       }
     }
@@ -426,7 +430,7 @@ function bind() {
       }
       const text = importProgressText(payload);
       if (text) {
-        $('import-result').textContent = text;
+        importResult.textContent = text;
       }
     });
   }

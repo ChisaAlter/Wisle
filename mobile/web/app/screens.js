@@ -1,4 +1,3 @@
-// app/screens.js — split from app.js (#442).
 import { visibleScreen } from '../ui/chrome.js';
 // @ts-expect-error cache-busting query string on browser ESM sibling import
 import { focusScreenRoot } from '../ui/surfaces.js?v=20261025-anchored-menus';
@@ -18,6 +17,10 @@ const openSettings = (/** @type {any} */ pane = undefined) => emit(AppEvents.SET
 const openChangesTab = () => emit(AppEvents.WORK_OPEN_CHANGES_TAB);
 
 const botsBack = () => { navigation.back(); };
+const botsConnections = () => {
+  state.botsOpen = false;
+  openSettings('连接详情');
+};
 
 let lastVisibleScreen = '';
 
@@ -27,7 +30,7 @@ function openBotsPane() {
   state.sessionsOpen = false;
   state.botsOpen = true;
   renderScreen();
-  void refreshBotsOverview({ phone, state, onBack: botsBack });
+  void refreshBotsOverview({ phone, state, onBack: botsBack, onConnections: botsConnections });
 }
 
 export function renderScreen() {
@@ -50,7 +53,7 @@ export function renderScreen() {
   settings.classList.toggle('hidden', !(name === 'chat' && state.settingsOpen));
   sessionsPage.classList.toggle('hidden', !(name === 'chat' && state.sessionsOpen));
   syncBotsDrawerEntry({ drawer: el('drawer'), state, onOpen: openBotsPane });
-  renderBotsOverlay({ phone, state, visible: name === 'chat' && Boolean(state.botsOpen), onBack: botsBack });
+  renderBotsOverlay({ phone, state, visible: name === 'chat' && Boolean(state.botsOpen), onBack: botsBack, onConnections: botsConnections });
   renderBlankHero();
   const hasOpenSurface = Boolean(
     lightboxRoot.firstElementChild

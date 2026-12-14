@@ -71,7 +71,7 @@ Accounting rules: `request/header` and `request/context` events record the model
 
 **Timezone declaration**: day buckets and exports use **UTC** calendar days (`YYYY-MM-DD`); the heatmap subtitle declares the selected month and UTC (e.g. "Aug 2026 · UTC"). Billing phases use **Beijing wall time** (UTC+8, DST-free) — see [Costs and pricing](#costs-and-pricing). `magpie usage` buckets its own per-day figures by **local** day, so one day cell can differ by the timezone offset while the all-time figures are identical.
 
-Because nothing is written back, statistics survive restarts and cover sessions from before the plugin was installed.
+The scan reads session logs without changing them, including logs from before installation. In Wisle, choosing **Repair** processes the sessions listed as unreadable in the current scan, one at a time. Each original file is backed up before replacement.
 
 ## Costs and pricing
 

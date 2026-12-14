@@ -1,6 +1,6 @@
-// dsh-usage-panel · model donut + top-5 list (v0.1.0 port).
+// dsh-usage-panel · model donut + top-5 list.
 // Segment positioning uses strokeDashoffset only — the dsw-ust-donut-spin
-// keyframes own rotation, so a CSS transform would be overridden (pitfall §6.2).
+// keyframes own rotation, so a CSS transform would be overridden.
 // Tooltips anchor at the pointer because a circle's bbox spans the whole donut.
 // The list carries a per-model cache hit rate (new): same formula as the KPI
 // card, computed per model row from its four disjoint buckets.

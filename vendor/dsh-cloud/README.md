@@ -5,8 +5,9 @@ Wisle runs local DSH sessions without a cloud account. Signing in to a hosted or
 ## Where a conversation runs
 
 - **New conversation:** the composer target selector chooses the environment. A local checkout, an SSH workspace and a cloud sandbox have different files and tools. Cloud execution that uses a local worktree still depends on that device.
-- **Existing conversation:** the session menu and header offer handoff actions for supported targets. A transfer request is not confirmation that the destination has started work.
-- **Session copy:** exporting or importing a bundle creates an independent copy. It does not keep two conversations in sync or install the source environment's plugins.
+- **Session copy:** choose **Transfer Session → Copy session to Cloud** in the session menu. Keep the cloud session ID or session copy ID on the receipt. On another device, select the same server and space, choose **Copy session to Local**, and enter one of those IDs. The copy includes history and attachments. It does not transfer execution, install plugins or stay in sync.
+- **Repository snapshot:** use the separate snapshot ID to retrieve repository files. A saved snapshot is not a running task. The source conversation stays on its original machine.
+- **Delegated report** — Choose a node with `report` and `read-only` capabilities and review the Space, task and cost before confirming. A report needs no local checkout. After a disconnect, the desktop looks up the original dispatch when you return to the same account and Space. The resume deadline applies to a new attempt after a confirmed pause.
 
 ## Integration points
 

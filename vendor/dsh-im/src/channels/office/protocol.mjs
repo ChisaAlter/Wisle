@@ -1,5 +1,6 @@
 export const OFFICE_PROTOCOL_VERSION = 'office-harness.v1';
 export const OFFICE_RPC_CHANNEL = '/office';
+export const OFFICE_HOOK_NOT_FOUND = '未找到 Office Hook 接口（HTTP 404），请核对服务地址和部署状态。';
 
 export const OFFICE_RPC_ENDPOINTS = Object.freeze({
   status: 'connection.status',

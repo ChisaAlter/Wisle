@@ -419,16 +419,16 @@ export class ConversationController extends Service implements IConversation {
       submission.abandon()
       throw error
     }
-      // An Inbox row can show the acceptance before the receipt; a receipt that fails afterwards changes
-      // nothing here because the Host already holds the message.
-      const sent = editMessageSeq === undefined
-        ? session.prompt(content, mode, signal, submission.requestId)
-        : session.prompt(content, mode, signal, submission.requestId, editMessageSeq)
-      const result = await Promise.race([sent, acceptance.promise])
-      if (result !== undefined && !result.ok) return { kind: 'error' }
-      ownership.accepted = true
-      // An accepted prompt whose echo already retired unobserved, as when its queue entry was removed.
-      if (ownership.retiredUnobserved) this.releaseDraftAttachments(attachments)
+    // An Inbox row can show the acceptance before the receipt; a receipt that fails afterwards changes
+    // nothing here because the Host already holds the message.
+    const sent = editMessageSeq === undefined
+      ? session.prompt(content, mode, signal, submission.requestId)
+      : session.prompt(content, mode, signal, submission.requestId, editMessageSeq)
+    const result = await Promise.race([sent, acceptance.promise])
+    if (result !== undefined && !result.ok) return { kind: 'error' }
+    ownership.accepted = true
+    // An accepted prompt whose echo already retired unobserved, as when its queue entry was removed.
+    if (ownership.retiredUnobserved) this.releaseDraftAttachments(attachments)
     return { kind: 'success' }
   }
 
@@ -530,7 +530,7 @@ export class ConversationController extends Service implements IConversation {
           if (result.ok) {
             draft[attachment.id] = 'file' in result.value
               ? { status: 'ready', receiptId: result.value.receiptId, file: result.value.file }
-              : { status: 'ready', receiptId: result.value.receiptId }
+              : { status: 'ready', receiptId: result.value.receiptId, image: result.value.image }
             return
           }
           const { error } = result

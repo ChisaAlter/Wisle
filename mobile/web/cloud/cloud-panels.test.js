@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { normalizeBillingAccount, normalizeBillingLedgerItems } from './cloud-billing.js';
 import {
   buildCloudSummaryLabels,
   formatBillingCents,
@@ -135,6 +136,18 @@ function makeFakeUi() {
   };
 }
 
+test('an omitted balance or quota is neither zero nor an unlimited grant', () => {
+  const omitted = normalizeBillingAccount({ balanceCents: null });
+  assert.equal(formatBillingCents(omitted.balanceCents), '暂不可用');
+  assert.equal(omitted.quotaLimitCents, undefined);
+  assert.equal(omitted.usedThisPeriodCents, null);
+  assert.equal(omitted.status, '');
+  const zero = normalizeBillingAccount({ balanceCents: 0, quotaLimitCents: null });
+  assert.equal(formatBillingCents(zero.balanceCents), '$0.00');
+  assert.equal(zero.quotaLimitCents, null);
+  assert.equal(normalizeBillingLedgerItems([{}], 'USD')[0].amountCents, null);
+});
+
 test('formatBillingCents and formatBillingSummaryLine format currency and quota status', () => {
   assert.equal(formatBillingCents(1250, 'USD'), '$12.50');
   assert.equal(formatBillingCents(990, 'CNY'), '¥9.90');
@@ -258,6 +271,8 @@ test('cloud-panels renders OAuth providers, billing ledger, and bundle migration
       { serverOrigin: 'https://cloud.wisle.ai', serverMode: 'official', serverDisplayName: 'Wisle Cloud', serverId: 's', accessToken: 't', refreshToken: '', expiresAtMs: null, activeSpaceId: 'spc_2', user: { id: 'u', username: 'alice', email: '', displayName: 'Alice', authProvider: '' }, spaces: [] },
     );
     assert.equal(labels.userLabel, 'Alice');
+    assert.equal(labels.statusLabel, '管理员 · 运行环境状态未知');
+    assert.equal(buildCloudSummaryLabels({ role: 'owner', runtimeState: 'stopped' }, null).statusLabel, '所有者 · 运行环境已停止');
     let switched = '';
     const switcher = renderCloudSpaceSwitcherGroup({ spaces: labels.spaces, activeSpaceId: 'spc_2', onSwitchSpace: (id) => { switched = id; } });
     assert.ok(switcher);

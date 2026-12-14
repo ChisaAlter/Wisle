@@ -268,6 +268,7 @@ export function FilesPanel({
   const activeFileSearchIdRef = useRef<string | null>(null)
   const fileSearchSeqRef = useRef(0)
   const bodyRef = useRef<HTMLDivElement | null>(null)
+  const fileSearchRef = useRef<HTMLInputElement | null>(null)
   const [editors, setEditors] = useState<readonly { id: string; label: string }[]>([])
 
   // Content search state.
@@ -791,9 +792,33 @@ export function FilesPanel({
   }
 
   const onSearchKey = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key !== 'Escape') return
+    if (event.nativeEvent.isComposing) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      setQuery('')
+      return
+    }
+    if (event.key !== 'ArrowDown' && event.key !== 'Enter') return
+    const first = bodyRef.current?.querySelector<HTMLButtonElement>('[data-picker-result]:enabled')
+    if (!first) return
     event.preventDefault()
-    setQuery('')
+    if (event.key === 'Enter') first.click()
+    else first.focus()
+  }
+
+  const onPickerKey = (event: KeyboardEvent<HTMLButtonElement>): void => {
+    if (event.nativeEvent.isComposing) return
+    const row = event.currentTarget
+    if (event.key === 'Escape' || (event.key === 'ArrowUp' && row.previousElementSibling === null)) {
+      event.preventDefault()
+      event.stopPropagation()
+      fileSearchRef.current?.focus()
+      return
+    }
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+    event.preventDefault()
+    const next = event.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling
+    if (next instanceof HTMLButtonElement) next.focus()
   }
 
   const onContentSearchKey = (event: KeyboardEvent<HTMLInputElement>): void => {
@@ -865,6 +890,7 @@ export function FilesPanel({
             placeholder={t('search')}
             aria-label={t('search')}
             onChange={(event) => { setQuery(event.target.value) }}
+            ref={fileSearchRef}
             onKeyDown={onSearchKey}
           />
         )}
@@ -923,6 +949,7 @@ export function FilesPanel({
               placeholder={t('search')}
               aria-label={t('search')}
               onChange={(event) => { setQuery(event.target.value) }}
+              ref={fileSearchRef}
               onKeyDown={onSearchKey}
             />
           </div>
@@ -1080,6 +1107,9 @@ export function FilesPanel({
                         key={match.path}
                         type="button"
                         className={css.pickerRow}
+                        data-picker-result=""
+                        disabled={searchPending}
+                        onKeyDown={onPickerKey}
                         onClick={() => { void openFileInWorkspace(match.path) }}
                       >
                         <span className={css.pickerName}>{match.name}</span>

@@ -536,17 +536,21 @@ class CloudBackedCredentialProvider {
    * @param {{ spaceId?: string, provider: string, model: string }} query
    */
   async resolveModelRoute(query) {
-    const policy = this.getModelRouting(query?.spaceId);
+    const spaceId = query?.spaceId?.trim() || this.requireSession().activeSpaceId || undefined;
+    const policy = this.getModelRouting(spaceId);
     const resolved = await this.apiJson('/api/v1/model-routes/resolve', {
       method: 'POST',
       body: {
-        spaceId: query?.spaceId,
+        spaceId,
         provider: normalizeNonEmptyId(query?.provider, 'provider', 128),
         model: normalizeNonEmptyId(query?.model, 'model', 128),
         blockServerFallback: policy.blockServerFallback,
       },
       fallbackCode: 'MODEL_ROUTE_FAILED',
     });
+    if (resolved.source === 'server_default' && policy.blockServerFallback) {
+      throw createCloudError('MODEL_FALLBACK_BLOCKED', 'Server default is disabled for this space');
+    }
     return { ...resolved, policy };
   }
 

@@ -153,11 +153,12 @@ class MainActivity : ComponentActivity() {
             }
             DshTheme(dark, interfacePreferences.paletteFamily) {
                 CompositionLocalProvider(LocalMobilePreferences provides interfacePreferences) {
-                    val desktopBanner = if (vm.route == Route.Chat && vm.panel == "desktop") {
+                    val desktopActive = vm.route == Route.Chat && vm.panel == "desktop"
+                    val desktopBanner = if (desktopActive && !vm.desktop.state.inlineFeedback) {
                         vm.desktop.state.error.ifBlank { vm.desktop.state.notice }
                     } else ""
                     val rawToast = when {
-                        desktopBanner.isNotBlank() -> desktopBanner
+                        desktopActive -> desktopBanner
                         vm.route == Route.Chat -> vm.chat.banner
                         else -> ""
                     }
@@ -238,7 +239,10 @@ class MainActivity : ComponentActivity() {
     private fun requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        if (bootPrefs.getBoolean("notificationPermissionRequested", false) ||
+            shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) return
         runCatching { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            .onSuccess { bootPrefs.edit().putBoolean("notificationPermissionRequested", true).apply() }
     }
     private fun requestScan() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) vm.route = Route.Scan

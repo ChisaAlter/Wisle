@@ -8,7 +8,8 @@ import {
   useBotsLocale,
   useBotsState,
 } from '../store/bots-store';
-import { RPC_METHODS, callBotRpc } from '../store/rpc';
+import { RPC_METHODS, callBotRpc, listBotCrew } from '../store/rpc';
+import { CrewRulesChoice } from './CrewRulesChoice';
 import { BotAvatar } from './BotAvatar';
 import {
   IconAlertTriangle,
@@ -26,6 +27,7 @@ import { ModalDialog } from './Primitives';
 export interface HandToBotWorkspace {
   /** Absolute filesystem path of the workspace/worktree (passed as `cwd` to `bots.takeOver`). */
   cwd: string;
+  sessionId?: string;
   /** Optional workspace identifier used when pre-filling NewBotDialog `takeOverWorkspace`. */
   workspaceId?: string;
   /** Display name for the workspace; defaults to the last path segment of `cwd`. */
@@ -71,6 +73,11 @@ export function HandToBotDialog({
 
   const [selectedBotId, setSelectedBotId] = useState<string | null>(initialBotId);
   const [chatTarget, setChatTarget] = useState<'home' | 'new'>('home');
+  const [shareRules, setShareRules] = useState(false);
+  const [linkedBotId, setLinkedBotId] = useState<string | null>(null);
+  const [checkingLink, setCheckingLink] = useState(false);
+  const [linkReadFailed, setLinkReadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [goal, setGoal] = useState(initialPrompt);
   const [search, setSearch] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -80,16 +87,39 @@ export function HandToBotDialog({
     if (!open) {
       return;
     }
-    const defaultId = initialBotId && bots.some((b) => b.id === initialBotId)
-      ? initialBotId
-      : (bots.find((b) => !b.paused)?.id ?? bots[0]?.id ?? null);
-    setSelectedBotId(defaultId);
+    setSelectedBotId(initialBotId);
+    setLinkedBotId(null);
     setChatTarget('home');
     setGoal(initialPrompt);
+    setShareRules(false);
     setSearch('');
     setSubmitting(false);
     setError(null);
-  }, [bots, initialBotId, initialPrompt, open, workspace?.cwd]);
+    setLinkReadFailed(false);
+    setCheckingLink(Boolean(workspace?.sessionId));
+    if (!workspace?.sessionId) return;
+    let active = true;
+    void listBotCrew().then(rows => {
+      if (!active) return;
+      const existing = rows.find(row => row.sessionId === workspace.sessionId);
+      if (existing) {
+        setSelectedBotId(existing.botId);
+        setLinkedBotId(existing.botId);
+        setShareRules(existing.shareRules === true);
+      }
+    }).catch(err => {
+      if (!active) return;
+      setError(err instanceof Error ? err.message : String(err));
+      setLinkReadFailed(true);
+    }).finally(() => { if (active) setCheckingLink(false); });
+    return () => { active = false; };
+  }, [initialBotId, initialPrompt, open, workspace?.cwd, workspace?.sessionId, attempt]);
+
+  useEffect(() => {
+    if (!open || linkedBotId || bots.some(b => b.id === selectedBotId)) return;
+    setSelectedBotId(bots.find(b => !b.paused)?.id ?? bots[0]?.id ?? null);
+    setShareRules(false);
+  }, [open, bots, selectedBotId, linkedBotId]);
 
   const filteredBots = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -134,12 +164,22 @@ export function HandToBotDialog({
   };
 
   const handleSubmit = async () => {
-    if (!selectedBot || submitting || !workspace.cwd.trim()) {
+    if (!selectedBot || checkingLink || linkReadFailed || submitting || (!workspace.sessionId && !workspace.cwd.trim())) {
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
+      if (workspace.sessionId) {
+        await botsStore.adoptCrew({ botId: selectedBot.id, sessionId: workspace.sessionId, shareRules });
+        botsStore.pushToast({
+          message: zh ? '会话已关联到「' + selectedBot.name + '」' : 'Linked to ' + selectedBot.name,
+          tone: 'success',
+        });
+        onSuccess?.({ botId: selectedBot.id, sessionId: workspace.sessionId, cwd: workspace.cwd });
+        onClose();
+        return;
+      }
       const res = await callBotRpc<{
         ok?: boolean;
         botId?: string;
@@ -273,10 +313,10 @@ export function HandToBotDialog({
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      disabled={submitting}
+                      disabled={submitting || checkingLink || (linkedBotId !== null && !selected)}
                       className="dsh-bots-modal-row-btn"
                       data-active={selected ? 'true' : 'false'}
-                      onClick={() => setSelectedBotId(bot.id)}
+                      onClick={() => { if (!selected) setShareRules(false); setSelectedBotId(bot.id); }}
                     >
                       <span style={{ position: 'relative', display: 'inline-flex' }}>
                         <BotAvatar
@@ -318,7 +358,7 @@ export function HandToBotDialog({
               </div>
             )}
 
-            <button
+            {!workspace.sessionId && <button
               type="button"
               className="dsh-bots-hand-create-btn"
               disabled={submitting}
@@ -346,9 +386,13 @@ export function HandToBotDialog({
                   {zh ? '自动带入当前工作区路径与目标说明' : 'Pre-fills this workspace path and goal'}
                 </div>
               </div>
-            </button>
+            </button>}
           </div>
 
+          {workspace.sessionId ? (
+            checkingLink ? <span role="status">{zh ? '正在读取关联状态…' : 'Checking current link…'}</span> :
+              <CrewRulesChoice zh={zh} checked={shareRules} onChange={setShareRules} />
+          ) : <>
           {/* Chat destination choice */}
           <div>
             <label className="dsh-bots-field-label">
@@ -394,8 +438,9 @@ export function HandToBotDialog({
             />
           </div>
 
-          {/* Submitting progress notice */}
-          {submitting && selectedBot && (
+          </>}
+
+          {submitting && selectedBot && !workspace.sessionId && (
             <div className="dsh-bots-hand-progress" role="status">
               <IconSpinner size={14} />
               <span>
@@ -412,14 +457,14 @@ export function HandToBotDialog({
               <IconAlertTriangle size={14} style={{ marginTop: 2, flexShrink: 0 }} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 600 }}>
-                  {zh ? '移交失败，工作区未发生改动（已保持原样）' : 'Hand-off failed; workspace remains unchanged'}
+                  {workspace.sessionId ? (zh ? '关联失败' : 'Could not link conversation') : (zh ? '移交失败，工作区未发生改动（已保持原样）' : 'Hand-off failed; workspace remains unchanged')}
                 </div>
                 <div style={{ marginTop: 2, wordBreak: 'break-word' }}>{error}</div>
               </div>
               <button
                 type="button"
                 className="dsh-bots-pbtn dsh-bots-pbtn-xs"
-                onClick={() => void handleSubmit()}
+                onClick={() => linkReadFailed ? setAttempt(n => n + 1) : void handleSubmit()}
               >
                 <IconRefresh size={11} />
                 <span>{zh ? '重试' : 'Retry'}</span>
@@ -447,7 +492,7 @@ export function HandToBotDialog({
               type="button"
               className="dsh-bots-btn"
               data-variant="primary"
-              disabled={!selectedBot || submitting}
+              disabled={!selectedBot || submitting || checkingLink || linkReadFailed}
               onClick={() => void handleSubmit()}
             >
               {submitting ? (

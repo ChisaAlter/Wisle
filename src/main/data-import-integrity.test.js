@@ -7,6 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { setDesktopDshHome, clearDesktopDshHome } = require('../shared/dsh-home');
 const { runImport, recoverInterruptedImport } = require('./data-import');
+const { publishConfigFiles } = require('./import-config-transaction');
 const { requirePrerequisite } = require('../../scripts/lib/test-prerequisites.cjs');
 
 function createFileSymlinkOrSkip(t, target, linkPath) {
@@ -83,7 +84,56 @@ function assertOld(tree, config) {
   assert.deepEqual(fs.readFileSync(tree.outside), Buffer.from(config.old), 'outside bytes unchanged');
 }
 function assertNoTemps(tree) {
-  assert.deepEqual(fs.readdirSync(tree.destHome).filter((name) => name.includes('.import-tmp')), []);
+  assert.deepEqual(fs.readdirSync(tree.destHome).filter((name) => /\.import-(tmp|bak)/.test(name)), []);
+}
+
+test('a change to an earlier destination during staging aborts the group before publication', t => {
+  const tree = fixture(t, configs[2]);
+  const settings = path.join(tree.destHome, 'settings.yaml');
+  const changes = new Map([[tree.dest, configs[2].source], [settings, configs[1].source]]);
+  const phases = [];
+  assert.throws(() => publishConfigFiles(tree.destHome, changes, txn => {
+    phases.push(txn?.phase);
+    if (txn?.phase === 'staging' && txn.files[1].tmp) fs.writeFileSync(tree.dest, 'external edit');
+  }), /import-destination-changed/);
+  assert.ok(!phases.includes('publishing'));
+  assert.equal(phases.at(-1), undefined);
+  assert.equal(fs.readFileSync(tree.dest, 'utf8'), 'external edit');
+  assert.equal(fs.existsSync(settings), false);
+  assertNoTemps(tree);
+});
+
+for (const failName of ['settings.yaml', '.credentials.yaml']) {
+  test('configuration group preserves all prior files on publication failure: ' + failName, async t => {
+    const tree = fixture(t, configs[2]);
+    const settings = path.join(tree.destHome, 'settings.yaml');
+    const old = 'ui-titlebar:\r\n  action: copy\r\n';
+    fs.writeFileSync(settings, old);
+    fs.writeFileSync(path.join(tree.sourceHome, 'AGENTS.md'), 'importing');
+    fs.writeFileSync(path.join(tree.sourceHome, 'mcp-servers.yaml'), configs[0].source);
+    fs.mkdirSync(path.join(tree.sourceHome, 'sessions', 'proj', 'done'), { recursive: true });
+    fs.writeFileSync(path.join(tree.sourceHome, 'sessions', 'proj', 'done', 'session.jsonl'), '{"id":"done"}\n');
+    const { renameSync } = fs;
+    t.mock.method(fs, 'renameSync', function (from, to, ...args) {
+      if (to === path.join(tree.destHome, failName) && from.includes('.import-tmp-')) throw ioError('EIO');
+      return renameSync.call(this, from, to, ...args);
+    });
+    const value = await outcome({ ...tree.options, selectedRels: ['proj/done'],
+      selectedMcpIds: ['new-server'], selectedSettingIds: ['agents-md', 'llm-deepseek'] });
+    t.mock.restoreAll();
+    assertOld(tree, configs[2]);
+    assert.equal(fs.readFileSync(settings, 'utf8'), old);
+    assert.equal(fs.existsSync(path.join(tree.destHome, 'AGENTS.md')), false);
+    assert.equal(fs.existsSync(path.join(tree.destHome, 'mcp-servers.yaml')), false);
+    assert.ok(fs.existsSync(path.join(tree.destHome, 'sessions', 'proj', 'done', 'session.jsonl')));
+    assertFailed(value, /EIO/);
+    assert.equal(value.result.ok, false);
+    assert.equal(value.result.sessions[0].status, 'copied');
+    for (const row of [...value.result.mcp, ...value.result.settings, ...value.result.credentials]) assert.equal(row.status, 'failed');
+    const journal = fs.readFileSync(path.join(tree.userDataDir, 'import-journal.json'), 'utf8');
+    assert.doesNotMatch(journal, /synthetic-new-key|synthetic-old-key|synthetic-session/);
+    assert.deepEqual(fs.readdirSync(tree.destHome).filter(n => n.includes('.import-')), []);
+  });
 }
 
 for (const config of configs) {
@@ -291,38 +341,45 @@ for (const config of configs) {
     assertFailed(value, /unsafe-destination/);
   });
 
-  test(`${config.name}: destination link introduced during staging is caught before rename`, async (t) => {
-    const tree = fixture(t, config);
-    if (!requireFileSymlinkOrSkip(t, tree)) return;
-    const { openSync, closeSync, writeFileSync } = fs;
-    let stagedFd;
-    let injected = 0;
-    t.mock.method(fs, 'openSync', function (file, ...args) {
-      const fd = openSync.call(this, file, ...args);
-      if (typeof file === 'string' && file.startsWith(`${tree.dest}.import-tmp-`)) stagedFd = fd;
-      return fd;
+  for (const link of ['symlink', 'hardlink']) {
+    test(`${config.name}: destination ${link} introduced during staging is caught before backup or rename`, async (t) => {
+      const tree = fixture(t, config);
+      if (link === 'symlink' && !requireFileSymlinkOrSkip(t, tree)) return;
+      const { openSync, closeSync, writeFileSync } = fs;
+      let stagedFd;
+      let injected = 0;
+      let openedLink = false;
+      t.mock.method(fs, 'openSync', function (file, ...args) {
+        if (injected && file === tree.dest) openedLink = true;
+        const fd = openSync.call(this, file, ...args);
+        if (typeof file === 'string' && file.startsWith(`${tree.dest}.import-tmp-`)) stagedFd = fd;
+        return fd;
+      });
+      t.mock.method(fs, 'closeSync', function (fd, ...args) {
+        if (fd === stagedFd) stagedFd = undefined;
+        return closeSync.call(this, fd, ...args);
+      });
+      t.mock.method(fs, 'writeFileSync', function (file, ...args) {
+        const result = writeFileSync.call(this, file, ...args);
+        if (file === stagedFd) {
+          injected++;
+          fs.unlinkSync(tree.dest);
+          if (link === 'symlink') fs.symlinkSync(tree.outside, tree.dest, 'file');
+          else fs.linkSync(tree.outside, tree.dest);
+        }
+        return result;
+      });
+      const value = await outcome(tree.options);
+      t.mock.restoreAll();
+      assert.equal(injected, 1);
+      assert.equal(openedLink, false);
+      assertOld(tree, config);
+      if (link === 'symlink') assert.ok(fs.lstatSync(tree.dest).isSymbolicLink());
+      else assert.equal(fs.lstatSync(tree.dest).nlink, 2);
+      assertNoTemps(tree);
+      assertFailed(value, /unsafe-destination/);
     });
-    t.mock.method(fs, 'closeSync', function (fd, ...args) {
-      if (fd === stagedFd) stagedFd = undefined;
-      return closeSync.call(this, fd, ...args);
-    });
-    t.mock.method(fs, 'writeFileSync', function (file, ...args) {
-      const result = writeFileSync.call(this, file, ...args);
-      if (file === stagedFd) {
-        injected++;
-        fs.unlinkSync(tree.dest);
-        fs.symlinkSync(tree.outside, tree.dest, 'file');
-      }
-      return result;
-    });
-    const value = await outcome(tree.options);
-    t.mock.restoreAll();
-    assert.equal(injected, 1);
-    assertOld(tree, config);
-    assert.ok(fs.lstatSync(tree.dest).isSymbolicLink());
-    assertNoTemps(tree);
-    assertFailed(value, /unsafe-destination/);
-  });
+  }
 
   test(`${config.name}: successful merge retains old entries and stages away from live file`, async (t) => {
     const tree = fixture(t, config);

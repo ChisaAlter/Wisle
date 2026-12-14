@@ -1,4 +1,3 @@
-// app/header.js — split from app.js (#442).
 import { gitPillLabel as gitPillText } from '../git/quick.js';
 import { isSubagentRow, directSubagentRows } from '../chisacode/directory.js?v=20261115-subagents';
 import { sessionTitle } from '../conversation/title.js';
@@ -6,7 +5,7 @@ import { updateDocumentTitle } from './chrome.js?v=20261117-app-split';
 import { approvalInboxBtn, approvalInboxCount, blankWorkspaceChip, chatTitle, composer, gitPill, gitPillCount, gitPillLabel, hostLine, phone, sendBtn, state, stopBtn, store, subagentsBtn } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { scheduleNativeSnapshot } from './native.js?v=20261117-app-split';
-import { currentRow } from './selectors.js?v=20261117-app-split';
+import { currentRow, isCloudViewer } from './selectors.js?v=20261117-app-split';
 
 const renderSheet = () => emit(AppEvents.RENDER_SHEET);
 
@@ -21,6 +20,7 @@ function syncRunning() {
 }
 
 function headerHostLabel() {
+  if (state.transport === 'cloud') return state.cloud?.spaceName || '云端空间';
   const row = currentRow();
   if (row?.workspaceTitle) return row.workspaceTitle;
   if (row?.cwd) return row.cwd;
@@ -34,16 +34,17 @@ function headerHostLabel() {
 export function renderHeader() {
   const row = currentRow();
   updateDocumentTitle();
-  chatTitle.textContent = row ? sessionTitle(row) : '新会话';
+  chatTitle.textContent = row ? sessionTitle(row) : (state.cloud?.spaceName || '新会话');
   hostLine.textContent = headerHostLabel();
   phone.dataset.sessionId = row?.sessionId || '';
-  const showPill = store.gitTitle && (state.gitStatus.refName != null || state.gitStatus.isRepo === false);
+  const showPill = Boolean(state.cwd) && !state.gitAuthError && store.gitTitle &&
+    (state.gitStatus.refName != null || (!isCloudViewer() && state.gitStatus.isRepo === false));
   gitPill.classList.toggle('hidden', !showPill);
   if (!showPill && state.gitDialog === 'menu') { state.gitDialog = ''; renderSheet(); }
   // The center slot is either the Git pill or the session title, never both.
   chatTitle.classList.toggle('hidden', showPill);
   if (showPill) {
-    const hasRef = state.gitStatus.refName != null && !state.gitAuthError;
+    const hasRef = state.gitStatus.refName != null;
     gitPillLabel.textContent = gitPillText(state.gitStatus, state.gitAuthError);
     gitPillCount.textContent = hasRef && state.gitStatus.aheadCount > 0 ? `↑${state.gitStatus.aheadCount}` : '';
   }
@@ -57,7 +58,8 @@ export function syncApprovalInboxButton() {
   if (!approvalInboxBtn || !approvalInboxCount) return;
   const total = state.pendingApprovals.length + state.pendingQuestions.length;
   approvalInboxBtn.classList.toggle('hidden', total === 0);
-  approvalInboxBtn.setAttribute('aria-label', total > 0 ? `待处理审批（${total} 项）` : '待处理审批');
+  const label = state.pendingQuestions.length ? '待处理请求' : '待处理审批';
+  approvalInboxBtn.setAttribute('aria-label', total > 0 ? `${label}（${total} 项）` : label);
   approvalInboxBtn.setAttribute('aria-expanded', String(Boolean(state.approvalInboxOpen)));
   approvalInboxCount.textContent = String(total);
 }

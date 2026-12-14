@@ -196,6 +196,19 @@ test('draft store keeps unsent text per session and per server', () => {
   assert.equal(createDraftStore(storage, 'srv-b').load('agent-1'), '');
 });
 
+test('a failed draft write keeps the latest edit even if older storage is still readable', () => {
+  const storage = memoryStorage();
+  const store = createDraftStore(storage, 'node');
+  store.save('session', 'old');
+  const write = storage.setItem;
+  storage.setItem = () => { throw new Error('quota exceeded'); };
+  store.save('session', 'latest');
+  assert.equal(store.load('session'), 'latest');
+  storage.setItem = write;
+  store.save('another', 'second');
+  assert.equal(createDraftStore(storage, 'node').load('session'), 'latest');
+});
+
 test('draft store keeps attachments in memory across session switches only', () => {
   const storage = memoryStorage();
   const store = createDraftStore(storage, 'srv-a');

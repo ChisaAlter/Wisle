@@ -67,22 +67,27 @@ describe('Toast', () => {
     }
   })
 
-  it('accepts anchor for backwards compatibility without setting inline left placement', async () => {
+  it('keeps a notice clear of its overlapping composer without shifting an unobstructed notice', async () => {
     vi.useFakeTimers()
+    const anchor = document.createElement('div')
+    const measured = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-dsh-toast')) return new DOMRect(620, 580, 318, 40)
+      return new DOMRect()
+    })
     try {
-      const anchor = document.createElement('div')
       document.body.appendChild(anchor)
-      anchor.getBoundingClientRect = () => ({ left: 100, width: 400 }) as DOMRect
+      anchor.getBoundingClientRect = () => new DOMRect(120, window.innerHeight - 212, 712, 170)
       const view = render(<Toast text="anchored" anchor={anchor} onDone={vi.fn()} />)
       await settle()
-      expect(view.getByRole('alert').style.left).toBe('')
-      anchor.getBoundingClientRect = () => ({ left: 200, width: 400 }) as DOMRect
+      const stack = view.getByRole('alert').parentElement!
+      expect(stack.style.left).toBe('')
+      expect(window.innerHeight - Number.parseFloat(stack.style.bottom)).toBeLessThanOrEqual(anchor.getBoundingClientRect().top - 8)
+      anchor.getBoundingClientRect = () => new DOMRect(100, window.innerHeight - 212, 400, 170)
       fireEvent(window, new Event('resize'))
-      expect(view.getByRole('alert').style.left).toBe('')
-      anchor.remove()
-    } finally {
-      vi.useRealTimers()
-    }
+      await settle()
+      expect(stack.style.left).toBe('')
+      expect(stack.style.bottom).toBe('')
+    } finally { measured.mockRestore(); anchor.remove(); vi.useRealTimers() }
   })
 
   it('renders action chip buttons alongside text and hands each press to the owner', async () => {

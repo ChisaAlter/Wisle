@@ -7,7 +7,7 @@
 <!-- Bug fixes and behavior changes must name the durable lock added in this PR:
 - Static/contract guard: custom ESLint rule (`scripts/eslint-rules/`), `ipc-contract.js`, or `checkJs` ratchet
 - Behavior test: regression test path and the failure it detects
-- Upstream merge lock: `src/shared/harness-desktop-forks*.js` marker (required whenever `vendor/deepseek-harness` changes)
+- Upstream changes: register new DSH fork paths and shared contracts, or explain a documentation-only exception in `NON_BEHAVIORAL_UPSTREAM_DIFFS`.
 If a structural guard is genuinely impossible, explain why. -->
 
 ## Validation

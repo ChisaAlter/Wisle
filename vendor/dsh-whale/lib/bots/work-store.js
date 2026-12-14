@@ -108,6 +108,9 @@ function rehomeWorkerParentRefs(db, bid, fromSid, toSid, now) {
 
 /** @param {import('node:sqlite').DatabaseSync} db */
 function createCoreWorkAccess(db) {
+  // One indexed lookup per remote row inside the existing batched query; no per-chat RPC.
+  const listColumns = `bot_work.*, CASE WHEN machine_kind != 'local' AND closed_at IS NULL THEN
+    (SELECT state FROM bot_executions WHERE dispatch_id = bot_work.dispatch_id) END AS execution_state`;
   const selectCurrentWorkStmt = db.prepare(
     'SELECT * FROM bot_work WHERE bot_id = ? AND source = ? AND external_id = ? AND closed_at IS NULL AND current = 1 LIMIT 1',
   );
@@ -245,7 +248,7 @@ function createCoreWorkAccess(db) {
       ['source = ?', source ? String(source) : null],
       ['closed_at IS NULL', openOnly ? true : null],
     ]);
-    return db.prepare(`SELECT * FROM bot_work ${whereSql} ORDER BY created_at DESC LIMIT ?`)
+    return db.prepare(`SELECT ${listColumns} FROM bot_work ${whereSql} ORDER BY created_at DESC LIMIT ?`)
       .all(...params, clampLimit(limit, 100)).map(mapWorkRow);
   }
 
@@ -271,7 +274,7 @@ function createCoreWorkAccess(db) {
     if (openOnly) clauses.push('closed_at IS NULL');
     const safeLimit = Math.min(Math.max(1, Number(limit) || 500), 2000);
     const rows = db.prepare(
-      `SELECT * FROM bot_work WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`,
+      `SELECT ${listColumns} FROM bot_work WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`,
     ).all(...params, safeLimit);
 
     for (const row of rows) {
@@ -304,7 +307,7 @@ function createCoreWorkAccess(db) {
     if (openOnly) clauses.push('closed_at IS NULL');
     const safeLimit = Math.min(Math.max(1, Number(limit) || 2000), 5000);
     const rows = db.prepare(
-      `SELECT * FROM bot_work WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`,
+      `SELECT ${listColumns} FROM bot_work WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`,
     ).all(...params, safeLimit);
 
     for (const row of rows) {

@@ -70,6 +70,7 @@ export function apply(ctx) {
       listener();
     }
   };
+  const getSessions = () => injectedSessions || safeGetService(ctx, 'sessions');
   const getConnection = () => injectedConnection || safeGetService(ctx, 'connection');
   const bindConnectionState = (conn) => {
     if (offConnectionState) {
@@ -111,6 +112,7 @@ export function apply(ctx) {
     cloudStore,
     connection: safeGetService(ctx, 'connection'),
     getConnection,
+    refreshSessions: () => getSessions()?.refresh?.(),
   });
 
   if (typeof ctx.inject === 'function') {
@@ -155,7 +157,6 @@ export function apply(ctx) {
     ctx.inject(['contextMenus'], (scope) => {
       const contextMenus = scope.contextMenus || safeGetService(scope, 'contextMenus');
       if (!contextMenus || typeof contextMenus.register !== 'function') return;
-      const getSessions = () => injectedSessions || safeGetService(ctx, 'sessions');
       for (const target of ['session', 'sessionHeader']) {
         scope.effect(() => contextMenus.register(createCloudSessionMenuContribution({
           target,
@@ -212,7 +213,7 @@ export function apply(ctx) {
     useCloudState,
     sessionController,
     getConnection: () => injectedConnection || safeGetService(ctx, 'connection'),
-    getSessions: () => injectedSessions || safeGetService(ctx, 'sessions'),
+    getSessions,
     getUiWorkspace,
     getWorkspaces: () => injectedWorkspaces || safeGetService(ctx, 'workspaces'),
   });

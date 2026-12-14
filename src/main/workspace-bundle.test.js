@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const YAML = require('yaml');
+const { requirePrerequisite } = require('../../scripts/lib/test-prerequisites.cjs');
+const { removeTreeSync } = require('../shared/fs-safe');
 
 const {
   validateBundlePluginSpec,
@@ -18,13 +20,27 @@ const {
 
 function makeTempDir(t, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => removeTreeSync(dir));
   return dir;
 }
 
 function writeFile(filePath, content) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(filePath, content, 'utf8');
+}
+
+function linkDirectory(target, link) {
+  fs.symlinkSync(target, link, process.platform === 'win32' ? 'junction' : 'dir');
+}
+
+function linkFile(t, target, link) {
+  try {
+    fs.symlinkSync(target, link, 'file');
+    return true;
+  } catch (error) {
+    if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+    return requirePrerequisite(t, false, 'file-symlink creation unavailable (EPERM)');
+  }
 }
 
 test('validateBundlePluginSpec accepts pinned npm and github specs and rejects unsafe/dropped specs', () => {
@@ -40,6 +56,7 @@ test('validateBundlePluginSpec accepts pinned npm and github specs and rejects u
   assert.equal(validateBundlePluginSpec({ name: 'evil', spec: 'link:/tmp/evil' }).valid, false);
   assert.equal(validateBundlePluginSpec({ name: 'evil', spec: 'https://evil.example/pkg.tgz' }).valid, false);
   assert.equal(validateBundlePluginSpec({ name: 'evil', spec: 'latest' }).valid, false);
+  assert.equal(validateBundlePluginSpec({ name: '@another-scope/dsh-im', spec: '1.0.0' }).valid, false);
   assert.equal(validateBundlePluginSpec({ name: '@dsh-external/dsh-genui', spec: '1.0.0' }).valid, false);
 });
 
@@ -238,6 +255,7 @@ test('exportWorkspaceBundle writes valid secret-free .dsh/bundle.yaml with ${ENV
     name: 'exported-bundle',
     installedPlugins: [
       { name: 'dsh-composer-expand', version: '1.4.0' },
+      { name: '@another-scope/dsh-im', version: '0.1.0' },
       { name: '@dsh-external/dsh-genui', version: '0.1.0' },
     ],
     write: true,
@@ -262,7 +280,7 @@ test('exportWorkspaceBundle writes valid secret-free .dsh/bundle.yaml with ${ENV
   assert.equal(reparsed.summary.missing, 0);
 });
 
-test('inspectWorkspaceBundle and applyWorkspaceBundle reject symlinked .dsh or .dsh/bundle.yaml without leaking rawYaml', async (t) => {
+test('inspectWorkspaceBundle and applyWorkspaceBundle reject symlinked .dsh/bundle.yaml without leaking rawYaml', async (t) => {
   const tmp = makeTempDir(t, 'wisle-bundle-symlink-read-');
   const projectRoot = path.join(tmp, 'repo');
   const dshHome = path.join(tmp, 'dsh-home');
@@ -274,7 +292,7 @@ test('inspectWorkspaceBundle and applyWorkspaceBundle reject symlinked .dsh or .
 
   // 1. .dsh/bundle.yaml is a symlink pointing outside projectRoot
   const bundleLink = path.join(projectRoot, '.dsh', 'bundle.yaml');
-  fs.symlinkSync(outsideFile, bundleLink);
+  if (!linkFile(t, outsideFile, bundleLink)) return;
 
   const inspected = inspectWorkspaceBundle({ projectRoot, dshHome });
   assert.equal(inspected.ok, false);
@@ -294,12 +312,17 @@ test('inspectWorkspaceBundle and applyWorkspaceBundle reject symlinked .dsh or .
   assert.equal(danglingInspect.ok, false);
   assert.equal(danglingInspect.error, 'unsafe-bundle-path');
   assert.equal(danglingInspect.rawYaml, '');
+});
 
-  // 3. .dsh itself is a symlink pointing to an outside directory containing bundle.yaml
+test('inspection and application reject a linked .dsh even without file symlink privileges', async (t) => {
+  const tmp = makeTempDir(t, 'wisle-bundle-linked-dir-');
+  const projectRoot = path.join(tmp, 'repo');
+  const dshHome = path.join(tmp, 'dsh-home');
+  fs.mkdirSync(projectRoot);
+  fs.mkdirSync(dshHome);
   const outsideDir = path.join(tmp, 'outside-dsh');
-  writeFile(path.join(outsideDir, 'bundle.yaml'), `version: 1\nname: ${marker}\n`);
-  fs.rmSync(path.join(projectRoot, '.dsh'), { recursive: true, force: true });
-  fs.symlinkSync(outsideDir, path.join(projectRoot, '.dsh'));
+  writeFile(path.join(outsideDir, 'bundle.yaml'), 'version: 1\nname: CANARY_SECRET_MARKER_DO_NOT_LEAK\n');
+  linkDirectory(outsideDir, path.join(projectRoot, '.dsh'));
 
   const dirLinkInspect = inspectWorkspaceBundle({ projectRoot, dshHome });
   assert.equal(dirLinkInspect.ok, false);
@@ -312,7 +335,7 @@ test('inspectWorkspaceBundle and applyWorkspaceBundle reject symlinked .dsh or .
   assert.equal(dirLinkApply.rawYaml, '');
 });
 
-test('exportWorkspaceBundle refuses to write through symlinked .dsh, non-directory .dsh, or symlinked bundle.yaml', (t) => {
+test('exportWorkspaceBundle refuses a linked or non-directory .dsh', (t) => {
   const tmp = makeTempDir(t, 'wisle-bundle-symlink-export-');
   const projectRoot = path.join(tmp, 'repo');
   const dshHome = path.join(tmp, 'dsh-home');
@@ -322,7 +345,7 @@ test('exportWorkspaceBundle refuses to write through symlinked .dsh, non-directo
   fs.mkdirSync(outsideDir, { recursive: true });
 
   // 1. .dsh is a symlink to outsideDir
-  fs.symlinkSync(outsideDir, path.join(projectRoot, '.dsh'));
+  linkDirectory(outsideDir, path.join(projectRoot, '.dsh'));
   const expDirLink = exportWorkspaceBundle({ projectRoot, dshHome, name: 'canary-export', write: true });
   assert.equal(expDirLink.ok, false);
   assert.equal(expDirLink.error, 'unsafe-bundle-path');
@@ -336,13 +359,17 @@ test('exportWorkspaceBundle refuses to write through symlinked .dsh, non-directo
   assert.equal(expFileDsh.ok, false);
   assert.equal(expFileDsh.error, 'unsafe-bundle-path');
   assert.equal(expFileDsh.yaml, '');
+});
 
-  // 3. .dsh/bundle.yaml is a symlink to an outside file
-  const outsideTarget = path.join(outsideDir, 'existing.yaml');
+test('exportWorkspaceBundle refuses a linked bundle.yaml', (t) => {
+  const tmp = makeTempDir(t, 'wisle-bundle-linked-file-');
+  const projectRoot = path.join(tmp, 'repo');
+  const dshHome = path.join(tmp, 'dsh-home');
+  const outsideTarget = path.join(tmp, 'existing.yaml');
+  fs.mkdirSync(dshHome);
   fs.writeFileSync(outsideTarget, 'ORIGINAL_CONTENT', 'utf8');
-  fs.unlinkSync(path.join(projectRoot, '.dsh'));
   fs.mkdirSync(path.join(projectRoot, '.dsh'), { recursive: true });
-  fs.symlinkSync(outsideTarget, path.join(projectRoot, '.dsh', 'bundle.yaml'));
+  if (!linkFile(t, outsideTarget, path.join(projectRoot, '.dsh', 'bundle.yaml'))) return;
   const expFileLink = exportWorkspaceBundle({ projectRoot, dshHome, name: 'canary-export', write: true });
   assert.equal(expFileLink.ok, false);
   assert.equal(expFileLink.error, 'unsafe-bundle-path');
@@ -362,7 +389,7 @@ test('validateBundleSkill and applyWorkspaceBundle reject escaping or symlinked 
   fs.writeFileSync(outsideSecret, 'SECRET_DATA', 'utf8');
 
   // 1. Skill directory itself is a symlink pointing outside projectRoot
-  fs.symlinkSync(outsideSkill, path.join(projectRoot, '.dsh', 'skills', 'canary-skill'));
+  linkDirectory(outsideSkill, path.join(projectRoot, '.dsh', 'skills', 'canary-skill'));
   const valEscape = validateBundleSkill({ id: 'canary-skill', source: './.dsh/skills/canary-skill' }, projectRoot);
   assert.equal(valEscape.valid, false);
   assert.ok(valEscape.error === 'skill-path-outside-project' || valEscape.error === 'unsafe-project-skill-path');
@@ -370,7 +397,7 @@ test('validateBundleSkill and applyWorkspaceBundle reject escaping or symlinked 
   // 2. Skill directory is a symlink pointing inside projectRoot (still rejected)
   const internalRealSkill = path.join(projectRoot, 'real-skill');
   writeFile(path.join(internalRealSkill, 'SKILL.md'), '---\nname: Real\n---\n');
-  fs.symlinkSync(internalRealSkill, path.join(projectRoot, '.dsh', 'skills', 'internal-link-skill'));
+  linkDirectory(internalRealSkill, path.join(projectRoot, '.dsh', 'skills', 'internal-link-skill'));
   const valInternalLink = validateBundleSkill({ id: 'internal-link-skill', source: './.dsh/skills/internal-link-skill' }, projectRoot);
   assert.equal(valInternalLink.valid, false);
   assert.equal(valInternalLink.error, 'unsafe-project-skill-path');
@@ -379,7 +406,8 @@ test('validateBundleSkill and applyWorkspaceBundle reject escaping or symlinked 
   const nestedSymlinkSkill = path.join(projectRoot, '.dsh', 'skills', 'nested-link-skill');
   writeFile(path.join(nestedSymlinkSkill, 'SKILL.md'), '---\nname: Nested\n---\n');
   fs.mkdirSync(path.join(nestedSymlinkSkill, 'sub'), { recursive: true });
-  fs.symlinkSync(outsideSecret, path.join(nestedSymlinkSkill, 'sub', 'leak.txt'));
+  if (process.platform === 'win32') linkDirectory(outsideSkill, path.join(nestedSymlinkSkill, 'sub', 'linked-skill'));
+  else fs.symlinkSync(outsideSecret, path.join(nestedSymlinkSkill, 'sub', 'leak.txt'));
 
   writeFile(path.join(projectRoot, '.dsh', 'bundle.yaml'), YAML.stringify({
     version: 1,
@@ -431,7 +459,7 @@ test('copySkillDirAtomic rejects symlinked source, nested symlinks, out-of-proje
   // 2. Source is a symlink
   const linkedSource = path.join(projectRoot, 'skills', 'linked');
   fs.mkdirSync(path.dirname(linkedSource), { recursive: true });
-  fs.symlinkSync(outsideSkill, linkedSource);
+  linkDirectory(outsideSkill, linkedSource);
   assert.throws(
     () => copySkillDirAtomic(linkedSource, path.join(destSkillsRoot, 'linked'), { projectRoot, destSkillsRoot }),
     /skill-path-outside-project|unsafe-skill-symlink/,
@@ -440,7 +468,8 @@ test('copySkillDirAtomic rejects symlinked source, nested symlinks, out-of-proje
   // 3. Valid project skill with nested symlink fails and leaves no destination
   const nestedSkill = path.join(projectRoot, 'skills', 'with-link');
   writeFile(path.join(nestedSkill, 'SKILL.md'), '---\nname: With Link\n---\n');
-  fs.symlinkSync(path.join(outsideSkill, 'SKILL.md'), path.join(nestedSkill, 'extra.md'));
+  if (process.platform === 'win32') linkDirectory(outsideSkill, path.join(nestedSkill, 'extra'));
+  else fs.symlinkSync(path.join(outsideSkill, 'SKILL.md'), path.join(nestedSkill, 'extra.md'));
   assert.throws(
     () => copySkillDirAtomic(nestedSkill, path.join(destSkillsRoot, 'with-link'), { projectRoot, destSkillsRoot }),
     /unsafe-skill-symlink/,
@@ -450,8 +479,8 @@ test('copySkillDirAtomic rejects symlinked source, nested symlinks, out-of-proje
   // 4. Destination skills root is a symlink pointing outside dshHome
   const cleanSkill = path.join(projectRoot, 'skills', 'clean');
   writeFile(path.join(cleanSkill, 'SKILL.md'), '---\nname: Clean\n---\n');
-  fs.rmSync(destSkillsRoot, { recursive: true, force: true });
-  fs.symlinkSync(outsideDest, destSkillsRoot);
+  removeTreeSync(destSkillsRoot);
+  linkDirectory(outsideDest, destSkillsRoot);
   assert.throws(
     () => copySkillDirAtomic(cleanSkill, path.join(destSkillsRoot, 'clean'), { projectRoot, destSkillsRoot }),
     /unsafe-skill-dest/,
@@ -462,4 +491,10 @@ test('copySkillDirAtomic rejects symlinked source, nested symlinks, out-of-proje
   fs.unlinkSync(destSkillsRoot);
   copySkillDirAtomic(cleanSkill, path.join(destSkillsRoot, 'clean'), { projectRoot, destSkillsRoot });
   assert.equal(fs.existsSync(path.join(destSkillsRoot, 'clean', 'SKILL.md')), true);
+
+  // Replacing a previous skill removes its link, never the old linked source.
+  linkDirectory(outsideSkill, path.join(destSkillsRoot, 'clean', 'linked'));
+  copySkillDirAtomic(cleanSkill, path.join(destSkillsRoot, 'clean'), { projectRoot, destSkillsRoot });
+  assert.equal(fs.existsSync(path.join(destSkillsRoot, 'clean', 'linked')), false);
+  assert.equal(fs.readFileSync(path.join(outsideSkill, 'SKILL.md'), 'utf8'), '---\nname: Outside\n---\n');
 });

@@ -102,6 +102,8 @@ export interface ComposerKeyboard {
   dismissPopup(): void
   /** End the live edit session (banner button / Escape); no-op without one. */
   cancelEdit(): void
+  /** Retry the stored batch or remove the image identified by the current read failure. */
+  resolveImageRestore(action: 'retry' | 'discard'): void
   /**
    * Replace the draft with the text of an adjacent human prompt in the loaded
    * Session history; the caller passes only arrows with the caret at the

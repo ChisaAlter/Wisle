@@ -113,6 +113,7 @@ function formatReassignedMailLine(ev, actor) {
 
 /** @param {any} ev @param {string} actor */
 function formatMailTransitionLine(ev, actor) {
+  if (ev.kind === 'made') return `- ${actor} created the item`;
   if (ev.kind === 'status') {
     const note = ev.data?.note || ev.data?.reason || '';
     return `- ${actor} changed status ${ev.data?.from ?? '?'} -> ${ev.data?.to ?? '?'}${note ? ` (${note})` : ''}`;
@@ -131,13 +132,31 @@ function formatSingleMailEventLine(ev) {
   return ev.kind === 'commented' ? formatCommentEventLine(ev, actor) : formatMailTransitionLine(ev, actor);
 }
 
+/**
+ * A new assignment needs more than its title. Share one bounded excerpt on
+ * creation, not on every subsequent comment or status change.
+ * @param {any} item @param {any[]} events
+ */
+export function initialItemBrief(item, events) {
+  if (!item || !events.some(ev => ev.kind === 'made' && ev.itemUid === item.uid)) return '';
+  const brief = [
+    item.doneMeans && `Completion criteria: ${item.doneMeans}`,
+    item.description && `Item description: ${item.description}`,
+  ].filter(Boolean).join('\n');
+  if (!brief) return '';
+  const preview = brief.length > 2000
+    ? brief.slice(0, 2000).replace(/[\uD800-\uDBFF]$/u, '') + `… (read the full item with bot_item_show: #${item.number})`
+    : brief;
+  return '\n' + preview;
+}
+
 /** @param {any} group @param {any} store */
 export function formatOwedMailPrompt(group, store) {
   const lines = ['[Wisle: Work Item update]'];
   for (const uid of group.itemUids ?? []) {
     const item = store?.get?.(uid);
     const label = item ? `#${item.number} "${item.title}" (${item.status})` : uid;
-    lines.push(`Item: ${label}`);
+    lines.push(`Item: ${label}${initialItemBrief(item, group.events ?? [])}`);
   }
   for (const ev of group.events ?? []) {
     lines.push(formatSingleMailEventLine(ev));

@@ -263,7 +263,8 @@ internal fun NativeAccountPanel(controller: NativeDesktopController, available: 
                 items(balance.objects("bonusWallets")) { wallet -> Text(wallet.string("balance") + " " + wallet.string("currency"), color = dsh().labelPrimary, fontSize = 14.sp) }
             } else item { DesktopNote("余额读取失败，可以刷新重试。") }
             if (notificationEnvelope.string("status") == "failed") {
-                item { DesktopNote("账户通知读取失败，可以刷新重试。") }
+                val reason = notificationEnvelope.string("error").ifBlank { "可以刷新重试。" }
+                item { DesktopNote("账户通知读取失败，$reason") }
             }
             itemsIndexed(liveNotifications, key = { index, note -> "${note.string("id")}:$index" }) { _, note ->
                 val notificationId = note.string("id")

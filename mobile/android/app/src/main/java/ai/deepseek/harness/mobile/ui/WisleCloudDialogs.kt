@@ -1,6 +1,7 @@
 package ai.deepseek.harness.mobile.ui
 
 import ai.deepseek.harness.mobile.ActiveTargetKind
+import ai.deepseek.harness.mobile.CloudProviders
 import ai.deepseek.harness.mobile.DshViewModel
 import ai.deepseek.harness.mobile.Route
 import ai.deepseek.harness.mobile.remote.*
@@ -73,16 +74,7 @@ internal fun WisleCloudSpaceRow(
         }.orEmpty()
     }
     val planBadgeLine = if (billingAlert.isBlank()) {
-        vm.cloudBillingSummary?.account?.subscription?.let { sub ->
-            val plan = formatSubscriptionPlanTier(sub)
-            if (sub.planId.equals("free", ignoreCase = true) && sub.enforcementEnabled) {
-                "$plan · 云沙箱 0 分钟（本地/自建免费）"
-            } else if (sub.includedComputeMinutes > 0 || sub.remainingComputeMinutes > 0) {
-                "$plan · 剩余 ${sub.remainingComputeMinutes} 分钟（1C/2G ${formatComputeHours(sub.remainingComputeMinutes, 60.0)}h）"
-            } else {
-                plan
-            }
-        }.orEmpty()
+        vm.cloudBillingSummary?.account?.subscription?.let(::cloudPlanBadge).orEmpty()
     } else {
         ""
     }
@@ -286,9 +278,7 @@ internal fun WisleCloudLoginDialog(
     val targetServerUrl = if (useOfficial) OFFICIAL_WISLE_CLOUD_URL else customServerUrl.trim()
 
     LaunchedEffect(targetServerUrl) {
-        if (targetServerUrl.isNotBlank()) {
-            vm.refreshCloudAuthProviders(targetServerUrl)
-        }
+        vm.refreshCloudAuthProviders(targetServerUrl, editing = !useOfficial)
     }
 
     LaunchedEffect(vm.cloudAuthBusy, vm.cloudAuthError, vm.cloudSession) {
@@ -465,25 +455,32 @@ internal fun WisleCloudLoginDialog(
                 enabled = !vm.cloudAuthBusy,
             )
         }
-        if (vm.cloudProvidersBusy && vm.cloudAuthProviders.isEmpty()) {
-            Text(
-                text = "正在加载第三方登录入口…",
+        when (val providers = vm.cloudProviders) {
+            null -> Unit
+            CloudProviders.Loading, CloudProviders.Unsupported -> Text(
+                text = if (providers == CloudProviders.Loading) "正在加载第三方登录方式…" else "此服务器未提供第三方登录。",
                 color = colors.labelTertiary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
                 modifier = Modifier.padding(top = 6.dp),
             )
-        }
-        if (vm.cloudAuthProviders.isNotEmpty()) {
-            HorizontalDivider(color = colors.borderHair, modifier = Modifier.padding(vertical = 6.dp))
-            Text("第三方账号快捷登录", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
-            for (provider in vm.cloudAuthProviders) {
-                NativeChoiceRow(
-                    label = "使用 ${provider.name.ifBlank { provider.id }} 登录",
-                    detail = "浏览器安全授权（${provider.kind.ifBlank { "oidc" }.uppercase()}）",
-                    enabled = !vm.cloudAuthBusy && targetServerUrl.isNotBlank(),
-                    onClick = { vm.startExternalCloudAuth(targetServerUrl, provider.id) },
-                )
+            is CloudProviders.Failed -> NativeChoiceRow(
+                label = "重试加载第三方登录",
+                detail = providers.reason,
+                enabled = !vm.cloudAuthBusy,
+                onClick = { vm.refreshCloudAuthProviders(targetServerUrl) },
+            )
+            is CloudProviders.Ready -> if (providers.items.isNotEmpty()) {
+                HorizontalDivider(color = colors.borderHair, modifier = Modifier.padding(vertical = 6.dp))
+                Text("第三方账号快捷登录", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+                for (provider in providers.items) {
+                    NativeChoiceRow(
+                        label = "使用 ${provider.name.ifBlank { provider.id }} 登录",
+                        detail = "浏览器安全授权（${provider.kind.ifBlank { "oidc" }.uppercase()}）",
+                        enabled = !vm.cloudAuthBusy,
+                        onClick = { vm.startExternalCloudAuth(targetServerUrl, provider.id) },
+                    )
+                }
             }
         }
         if (vm.cloudPendingAuthUrl.isNotBlank()) {
@@ -550,7 +547,7 @@ internal fun WisleCloudManageDialog(
             for (space in session.spaces) {
                 NativeChoiceRow(
                     label = space.name.ifBlank { space.id },
-                    detail = "${localizedSpaceKind(space.kind)} · ${localizedSpaceRole(space.role)} · ${localizedMachineSpec(space.sandboxMachineSize)} · ${space.id}",
+                    detail = spaceDescription(space, session.spaces),
                     selected = space.id == session.activeSpaceId,
                     onClick = {
                         onDismiss()
@@ -577,32 +574,33 @@ internal fun WisleCloudManageDialog(
     }
 
     if (confirmSignOut) {
-        NativeDialog(
-            title = "退出 Wisle 账号？",
-            onDismiss = { confirmSignOut = false },
-            actions = {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f)) {
-                        NativeChoiceRow("取消", onClick = { confirmSignOut = false })
-                    }
-                    Box(Modifier.weight(1f)) {
-                        NativeChoiceRow("确认退出", danger = true, onClick = {
-                            confirmSignOut = false
-                            onDismiss()
-                            vm.signOutCloud()
-                        })
-                    }
-                }
-            },
-        ) {
-            Text(
-                text = "退出后将清除本机保存的 Wisle 云端 JWT 凭据（已配对的本地电脑不受影响）。",
-                color = colors.labelSecondary,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+        CloudSignOutDialog(onDismiss = { confirmSignOut = false }) {
+            confirmSignOut = false
+            onDismiss()
+            vm.signOutCloud()
         }
+    }
+}
+
+@Composable
+private fun CloudSignOutDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    NativeDialog(
+        title = "退出 Wisle 账号？",
+        onDismiss = onDismiss,
+        actions = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { NativeChoiceRow("取消", onClick = onDismiss) }
+                Box(Modifier.weight(1f)) { NativeChoiceRow("确认退出", danger = true, onClick = onConfirm) }
+            }
+        },
+    ) {
+        Text(
+            text = "将断开云端空间并清除本机的登录状态。已配对的电脑和本地设置不受影响。",
+            color = dsh().labelSecondary,
+            fontSize = 13.sp,
+            lineHeight = 20.sp,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }
 
@@ -683,21 +681,21 @@ internal fun WisleAccountSettingsSection(vm: DshViewModel) {
         val userName = session.user?.displayName?.ifBlank { session.user?.username.orEmpty() }.orEmpty()
             .ifBlank { "Wisle 用户" }
         val userMeta = listOfNotNull(
-            session.user?.username?.takeIf { it.isNotBlank() }?.let { "@$it" },
+            session.user?.username?.takeIf { it.isNotBlank() && it != userName }?.let { "@$it" },
             session.user?.email?.takeIf { it.isNotBlank() },
-            session.user?.authProvider?.takeIf { it.isNotBlank() },
+            session.user?.authProvider?.takeIf { it.isNotBlank() }?.let { if (it == "password") "账号密码登录" else it },
         ).joinToString(" · ")
         val cloudConnected = vm.isCloudConnected && !vm.chat.offline
         val cloudSyncing = vm.activeTargetKind == ActiveTargetKind.CLOUD && (vm.connecting || vm.chat.loading) && !vm.chat.offline
         val cloudErrored = vm.activeTargetKind == ActiveTargetKind.CLOUD && (vm.chat.offline || vm.chat.error.isNotBlank())
         val statusText = when {
-            cloudConnected -> "连接状态：已直连云端空间（WSS /mobile/v2/ws）"
             cloudSyncing -> "连接状态：${vm.connectionStatus.ifBlank { "正在同步云端空间…" }}"
+            cloudConnected -> if (session.serverOrigin.startsWith("http://")) "已直连云端空间 · HTTP（未加密）" else "已直连云端空间 · TLS"
             cloudErrored -> {
                 val reason = vm.chat.error.ifBlank { vm.chat.connLabel }.ifBlank { "请重试或检查空间权限" }
                 "连接状态：已断开（$reason）"
             }
-            else -> "连接状态：未连接（可在下方直连或切换 Space）"
+            else -> "尚未直连，可在下方选择云端空间"
         }
         val statusColor = when {
             cloudConnected -> colors.buttonInfoFill
@@ -787,7 +785,7 @@ internal fun WisleAccountSettingsSection(vm: DshViewModel) {
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("云端空间（Space）", color = colors.labelTertiary, fontSize = 11.sp)
+            Text("云端空间", color = colors.labelSecondary, fontSize = 13.sp)
             if (session.spaces.isEmpty()) {
                 Text(
                     text = "服务器未返回额外 Space，将使用默认工作区。",
@@ -800,8 +798,9 @@ internal fun WisleAccountSettingsSection(vm: DshViewModel) {
                 for (space in session.spaces) {
                     NativeChoiceRow(
                         label = space.name.ifBlank { space.id },
-                        detail = "${localizedSpaceKind(space.kind)} · ${localizedSpaceRole(space.role)} · ${localizedMachineSpec(space.sandboxMachineSize)} · ${space.id}",
+                        detail = spaceDescription(space, session.spaces),
                         selected = space.id == session.activeSpaceId,
+                        enabled = !vm.selectingCloudSpace,
                         onClick = { vm.switchCloudSpace(space.id) },
                     )
                 }
@@ -851,35 +850,15 @@ internal fun WisleAccountSettingsSection(vm: DshViewModel) {
     }
 
     if (confirmSignOut) {
-        NativeDialog(
-            title = "退出 Wisle 账号？",
-            onDismiss = { confirmSignOut = false },
-            actions = {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.weight(1f)) {
-                        NativeChoiceRow("取消", onClick = { confirmSignOut = false })
-                    }
-                    Box(Modifier.weight(1f)) {
-                        NativeChoiceRow("确认退出", danger = true, onClick = {
-                            confirmSignOut = false
-                            vm.signOutCloud()
-                        })
-                    }
-                }
-            },
-        ) {
-            Text(
-                text = "将清除本机加密存储的 Wisle JWT 凭据，并断开当前云端空间；已配对电脑和本地设置不会被移除。",
-                color = colors.labelSecondary,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+        CloudSignOutDialog(onDismiss = { confirmSignOut = false }) {
+            confirmSignOut = false
+            vm.signOutCloud()
         }
     }
 }
 
-internal fun formatBillingCents(cents: Long, currency: String = "USD"): String {
+internal fun formatBillingCents(cents: Long?, currency: String = "USD"): String {
+    if (cents == null) return "暂不可用"
     val amount = String.format(java.util.Locale.US, "%.2f", cents / 100.0)
     val code = currency.trim().uppercase()
     return when (code) {
@@ -926,19 +905,34 @@ internal fun localizedMachineSpec(machineSize: String): String = when (machineSi
     else -> "1C/2G · 1x"
 }
 
-internal fun formatBillingSummaryLine(billing: CloudBillingSummary): String {
+private fun CloudSubscriptionSummary.hasPlanLimits() =
+    enforcementEnabled || includedComputeMinutes > 0 || maxConcurrentSandboxes > 0 || remainingComputeMinutes > 0
+
+internal fun cloudPlanBadge(sub: CloudSubscriptionSummary): String {
+    val plan = formatSubscriptionPlanTier(sub)
+    return when {
+        !sub.hasPlanLimits() -> "算力由节点管理"
+        sub.planId.equals("free", ignoreCase = true) && sub.enforcementEnabled -> "$plan · 云沙箱 0 分钟"
+        sub.includedComputeMinutes > 0 || sub.remainingComputeMinutes > 0 -> "$plan · 剩余 ${sub.remainingComputeMinutes} 分钟"
+        else -> plan
+    }
+}
+
+internal fun formatBillingSummaryLine(billing: CloudBillingSummary, includePlan: Boolean = true): String {
     val acct = billing.account
     val balance = formatBillingCents(acct.balanceCents, acct.currency)
     val used = formatBillingCents(acct.usedThisPeriodCents, acct.currency)
-    val quota = acct.quotaLimitCents?.let { formatBillingCents(it, acct.currency) } ?: "不限额"
+    val quota = acct.quotaLimitCents?.let { formatBillingCents(it, acct.currency) } ?: if (billing.quotaReported) "不限额" else "暂不可用"
     val sub = acct.subscription
     val suffix = when {
         acct.status == "quota_exceeded" -> " · 配额已超限"
         acct.status == "frozen" -> " · 已冻结"
+        acct.status == "suspended" -> " · 账户已暂停"
+        acct.status == "exhausted" -> " · 余额已用尽"
         sub?.status == "expired" -> " · 订阅已过期"
         else -> ""
     }
-    if (sub == null) {
+    if (sub == null || !includePlan || !sub.hasPlanLimits()) {
         return "余额 $balance · 本期已用 $used / 配额 $quota$suffix"
     }
     val plan = formatSubscriptionPlanTier(sub)
@@ -975,7 +969,16 @@ private fun CloudBillingInlineSummary(vm: DshViewModel, spaceId: String) {
         )
     } else if (billing != null) {
         val sub = billing.account.subscription
-        if (sub != null) {
+        val owner = billing.account.ownerUserId
+        val ownerLabel = when {
+            owner.isBlank() -> "节点未提供归属信息"
+            owner == vm.cloudSession?.user?.id -> "我的账户"
+            else -> "空间所有者账户"
+        }
+        Text("账单归属：$ownerLabel", Modifier.padding(horizontal = 8.dp), color = colors.labelSecondary, fontSize = 13.sp)
+        if (sub != null && !sub.hasPlanLimits()) {
+            Text("未启用套餐限制，算力和并发由节点管理。", Modifier.padding(horizontal = 8.dp), color = colors.labelPrimary, fontSize = 13.sp)
+        } else if (sub != null) {
             val planLabel = formatSubscriptionPlanTier(sub)
             val statusLabel = subscriptionStatusLabel(sub.status)
             val computeDetail = when {
@@ -1017,14 +1020,14 @@ private fun CloudBillingInlineSummary(vm: DshViewModel, spaceId: String) {
             }
         }
         Text(
-            text = formatBillingSummaryLine(billing),
+            text = formatBillingSummaryLine(billing, includePlan = false),
             color = if (billing.account.status == "quota_exceeded" || billing.account.status == "frozen") colors.error else colors.labelSecondary,
             fontSize = 12.sp,
             lineHeight = 18.sp,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
         )
         for (item in billing.items.take(2)) {
-            val sign = if (item.amountCents > 0) "+" else ""
+            val sign = if ((item.amountCents ?: 0) > 0) "+" else ""
             val label = item.description.ifBlank { item.kind }
             Text(
                 text = "账本：$label ($sign${formatBillingCents(item.amountCents, item.currency)})",
@@ -1177,8 +1180,9 @@ private fun CloudSubscriptionActionsBlock(vm: DshViewModel, session: CloudSessio
         val specHint = when {
             isEnforcedFree -> "Free 套餐在官方云仅支持本地与自建模式，激活兑换码后可调整云沙箱规格。"
             activeSpace == null -> "请先选择云端空间。"
-            !canConfigure -> "仅空间 Owner 或 Admin 可修改云沙箱算力规格。"
+            !canConfigure -> "当前账号不能修改此空间的算力规格。"
             vm.cloudSandboxConfigBusy -> "正在更新当前空间算力规格…"
+            !sub.enforcementEnabled -> "此节点未启用套餐限制。"
             else -> "2C/4G 规格按 2x 扣减算力分钟。"
         }
         Text(
@@ -1204,6 +1208,11 @@ private fun CloudSubscriptionActionsBlock(vm: DshViewModel, session: CloudSessio
             )
         }
     }
+}
+
+private fun spaceDescription(space: CloudSpaceSummary, spaces: List<CloudSpaceSummary>): String {
+    val description = "${localizedSpaceKind(space.kind)} · ${localizedSpaceRole(space.role)} · ${localizedMachineSpec(space.sandboxMachineSize)}"
+    return if (spaces.any { it.name == space.name && it.id != space.id }) "$description · ${space.id}" else description
 }
 
 private fun localizedSpaceKind(kind: String): String = when (kind.lowercase()) {

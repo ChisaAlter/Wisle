@@ -297,7 +297,7 @@ function frameBackdrops(options) {
 }
 
 /**
- * Measures Whale UI non-text border and status tokens against the resolved base and panel surfaces.
+ * Measures border, status fill and ordinary label tokens against the resolved base and panel surfaces.
  * @param {{ backdrop: { r: number, g: number, b: number, a: number } }} options
  */
 function auditTokenContrast(options) {
@@ -327,19 +327,29 @@ function auditTokenContrast(options) {
     { token: '--whale-ok', kind: 'status-token', surface: 'panel', bg: panelBg },
     { token: '--whale-warn', kind: 'status-token', surface: 'base', bg: baseBg },
     { token: '--whale-warn', kind: 'status-token', surface: 'panel', bg: panelBg },
+    { token: '--whale-ok-text', kind: 'status-text', surface: 'base', bg: baseBg },
+    { token: '--whale-ok-text', kind: 'status-text', surface: 'panel', bg: panelBg },
+    { token: '--whale-warn-text', kind: 'status-text', surface: 'base', bg: baseBg },
+    { token: '--whale-warn-text', kind: 'status-text', surface: 'panel', bg: panelBg },
   ]
 
   checks.forEach(function (item) {
     var raw = bodyStyle.getPropertyValue(item.token).trim()
     if (!raw) return
-    var color = resolveColor(raw)
+    // Resolve light-dark() using the document's actual color scheme (canvas defaults to light).
+    var probe = document.createElement('span')
+    probe.style.color = 'var(' + item.token + ')'
+    document.body.appendChild(probe)
+    var color = resolveColor(getComputedStyle(probe).color)
+    probe.remove()
     var visible = over(color, item.bg)
     var ratio = contrastRatio(visible, item.bg)
     checked++
-    if (ratio < CONTRAST_FAIL_BELOW) {
+    var severity = classify(ratio, item.kind !== 'status-text')
+    if (severity !== 'ok') {
       findings.push({
         kind: item.kind,
-        severity: 'fail',
+        severity: severity,
         selector: item.token,
         text: item.token + ' on ' + item.surface,
         foreground: rgbText(visible),

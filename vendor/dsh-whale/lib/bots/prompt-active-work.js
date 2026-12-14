@@ -1,17 +1,5 @@
-/**
- * Live Work State snapshot builder (`buildActiveWorkSection`) for Bot prompt assembly.
- *
- * Six-state priority order:
- * 1. `needs_you` items (oldest first, excluding snoozed)
- * 2. `parked` executions / workers (offline node turn parking, with reason & deadline)
- * 3. Running workers (deduplicated against parked executions and workers linked to open items)
- * 4. `working` items (excluding snoozed)
- * 5. `review` items (excluding snoozed)
- * 6. Done items whose linked PR has `meta.state === 'open'`
- *
- * Caps: <= 12 lines and <= 1500 bytes (UTF-8), wrapped in `fenceQuotedText`.
- */
 import { fenceQuotedText } from '../../src/shared/index.js';
+import { isConfirmedPause } from './execution-parking.js';
 
 export const ACTIVE_WORK_MAX_LINES = 12;
 export const ACTIVE_WORK_MAX_BYTES = 1500;
@@ -100,6 +88,7 @@ function formatParkedLine(parked) {
   const machine = sanitizeInline(parked.machineId || parked.machineKind || 'remote', 24);
   const reason = sanitizeInline(parked.parkedReason || 'node_offline', 32);
   const epoch = Number(parked.attemptEpoch ?? 1);
+  if (!isConfirmedPause(parked)) return `[unconfirmed] ${id}: ${machine} (${reason}, epoch=${epoch}). Check the original dispatch before taking action.`;
   const deadlineSuffix = Number.isFinite(parked.parkedDeadline)
     ? `, deadline=${new Date(Number(parked.parkedDeadline)).toISOString()}`
     : '';
@@ -193,7 +182,11 @@ function selectRunningWorkers(workStore, botId, linkedDispatchRefs, parkedDispat
   /** @type {any[]} */
   const rawWorkers = workStore?.listWork?.({ botId, openOnly: true, limit: 50 }) ?? [];
   return rawWorkers
-    .filter((/** @type {any} */ w) => w && !w.closedAt && !w.parkedReason)
+    .filter((/** @type {any} */ w) => {
+      if (!w || w.closedAt || w.parkedReason) return false;
+      if (!w.machineKind || w.machineKind === 'local') return true;
+      return w.executionState === 'running' || w.executionState === 'verifying';
+    })
     .filter((/** @type {any} */ w) => {
       const refs = [w.dispatchId, w.taskId, w.id].filter(Boolean).map(String);
       return !refs.some((ref) => linkedDispatchRefs.has(ref) || parkedDispatchRefs.has(ref));

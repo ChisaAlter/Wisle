@@ -25,6 +25,13 @@ import java.util.UUID
 enum class Route { Connect, Permission, Scan, Chat }
 enum class ActiveTargetKind { NONE, COMPUTER, CLOUD }
 
+internal sealed interface CloudProviders {
+    data object Loading : CloudProviders
+    data object Unsupported : CloudProviders
+    data class Failed(val reason: String) : CloudProviders
+    data class Ready(val items: List<CloudAuthProvider>) : CloudProviders
+}
+
 private fun parseExtraIceServers(store: DeviceStore): List<IceServerConfig> =
     try { IceServerConfigCodec.parseUserInput(store.iceConfigJson) } catch (_: Exception) { emptyList() }
 
@@ -115,6 +122,18 @@ class DshViewModel(
             route == Route.Chat &&
             !chat.offline &&
             client?.connected == true
+    internal val cloudViewer: Boolean
+        get() {
+            if (activeTargetKind != ActiveTargetKind.CLOUD) return false
+            val live = (client as? CloudGatewayClient)?.lastHelloAck?.takeIf { it.spaceId == lastCloudSpaceId }
+            val role = live?.role ?: cloudSession?.spaces?.find { it.id == lastCloudSpaceId }?.role
+            return role == "viewer"
+        }
+    private fun readOnlyReason(session: NativeSession?) = when {
+        cloudViewer -> "你在这个空间只有查看权限，不能发送消息或审批。"
+        session?.readOnly == true -> "只读会话"
+        else -> ""
+    }
     private val storageJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val computerSerializer = ListSerializer(SavedComputer.serializer())
     var cloudSession by mutableStateOf(if (deferInitialStoreLoad) null else readCloudSession())
@@ -124,12 +143,10 @@ class DshViewModel(
     var cloudAuthError by mutableStateOf("")
     var cloudProbeInfo by mutableStateOf<CloudServerInfo?>(null)
         private set
-    var cloudAuthProviders by mutableStateOf<List<CloudAuthProvider>>(emptyList())
+    internal var cloudProviders by mutableStateOf<CloudProviders?>(null)
         private set
-    var cloudProvidersBusy by mutableStateOf(false)
-        private set
-    var cloudProvidersError by mutableStateOf("")
-        private set
+    private var providerOrigin: String? = null
+    private var providerJob: Job? = null
     var cloudPendingAuthUrl by mutableStateOf("")
         private set
     var cloudBillingSummary by mutableStateOf<CloudBillingSummary?>(null)
@@ -174,6 +191,7 @@ class DshViewModel(
     private var cloudAccountRefreshSeq = 0L
     private var manualAccountRefreshSeq = 0L
     private var cloudAccountEpoch = 0L
+    private val unnamedCloudLogin by lazy { UUID.randomUUID().toString() }
     private var cloudLinkedServersSeq = 0L
     private var cloudLinkedServersActionSeq = 0L
     private data class PatchedSpaceFields(
@@ -187,6 +205,7 @@ class DshViewModel(
         isSameCloudAccountSession(a, b)
     private fun invalidateCloudOperations(accountChanged: Boolean = false) {
         if (accountChanged) {
+            resetCloudDiscovery(null)
             cloudAccountEpoch++
             cloudAuthRefreshCoordinator.clear()
             cloudAccountRefreshSeq++
@@ -320,6 +339,8 @@ class DshViewModel(
     internal var uiOwnerEpoch by mutableStateOf("0:0")
         private set
     private var spaceSwitchCounter = 0L
+    internal var selectingCloudSpace by mutableStateOf(false)
+        private set
     internal var workspaces by mutableStateOf(emptyList<NativeWorkspace>())
         private set
     internal var allSessions by mutableStateOf(emptyList<NativeSession>())
@@ -395,6 +416,10 @@ class DshViewModel(
         private set
     internal var gitCompleted by mutableStateOf(emptyList<String>())
         private set
+    internal var gitNeedsRefresh by mutableStateOf(false)
+        private set
+    internal var gitCommitRevision by mutableIntStateOf(0)
+        private set
     internal var gitReview by mutableStateOf(false)
         private set
     internal var gitDraftTitle by mutableStateOf("")
@@ -431,7 +456,8 @@ class DshViewModel(
     private var pollJob: Job? = null
     private var networkProbeJob: Job? = null
     private var probingClient: MobileSessionTransport? = null
-    private var lastProbeSuccessMs = 0L
+    private var lastProbeEpoch = -1L
+    private var lastProbeSuccessNs = 0L
     private var foreground = true
     private val foregroundFlow = MutableStateFlow(true)
     private val retryWakeup = Channel<Unit>(Channel.CONFLATED)
@@ -493,9 +519,9 @@ class DshViewModel(
             check(!chat.offline && !chat.loading && catalogReady) { "连接已断开或正在同步，请恢复后重试" }
             (client ?: error("请先连接电脑")).sessionRpc(type, payload)
         }, sendSessionMessage = { message ->
-            client?.sendSessionMessage(message)
+            (client ?: error("连接已断开，命令未发送")).sendSessionMessage(message)
         }, sendBinaryFrame = { frame ->
-            client?.sendBinaryFrame(frame)
+            (client ?: error("连接已断开，命令未发送")).sendBinaryFrame(frame)
         }, registerTerminalFrameListener = { listener ->
             client?.addTerminalFrameListener(listener) ?: {}
         })
@@ -573,8 +599,31 @@ class DshViewModel(
         cloudLinkedServersCached = cached.servers.isNotEmpty() && session.serverMode != "official"
         cloudLinkedServersIssuer = cached.officialOrigin
     }
-    private fun cloudServerKey(session: CloudSessionRecord, spaceId: String): String =
-        "cloud:${session.serverId.ifBlank { session.serverOrigin }}:${spaceId.ifBlank { "default" }}"
+    private fun prepareCloudServerKey(session: CloudSessionRecord, spaceId: String): String {
+        // Two members can open exactly the same team conversation. The Space
+        // owner is not necessarily the person typing on this device.
+        val actor = session.user?.id.orEmpty().trim()
+        val scope = obj(
+            "origin" to session.serverOrigin,
+            "node" to session.serverId,
+            "member" to actor.ifBlank { "login:$unnamedCloudLogin:$cloudAccountEpoch" },
+            "space" to spaceId,
+        )
+        val key = "cloud:$scope"
+        val space = session.spaces.find { it.id == spaceId }
+        if (actor.isNotBlank() && space?.kind == "personal" && space.ownerUserId == actor) {
+            // Legacy team drafts have no author. Leave them untouched rather
+            // than assigning them to whichever member happens to log in first.
+            val legacy = "cloud:${session.serverId.ifBlank { session.serverOrigin }}:$spaceId/"
+            val old = draftData.filterKeys { it.startsWith(legacy) }
+            if (old.isNotEmpty()) {
+                val moved = old.mapKeys { (id, _) -> "$key/${id.removePrefix(legacy)}" }
+                draftData = JsonObject(moved + (draftData - old.keys))
+                flushDrafts()
+            }
+        }
+        return key
+    }
     private fun cloudSpaceTitle(session: CloudSessionRecord, spaceId: String): String =
         session.spaces.find { it.id == spaceId }?.name?.ifBlank { spaceId }
             ?: session.serverDisplayName.ifBlank { "Wisle 云端空间" }
@@ -673,7 +722,9 @@ class DshViewModel(
         }
     }
     private fun formatConnectionError(failure: Throwable, targetKind: ActiveTargetKind): String =
-        if (failure is TimeoutCancellationException) {
+        if (targetKind == ActiveTargetKind.CLOUD && (failure is java.net.ConnectException || failure is java.net.UnknownHostException)) {
+            "无法连接云端服务器，请检查网络或服务器地址"
+        } else if (failure is TimeoutCancellationException) {
             if (targetKind == ActiveTargetKind.CLOUD) "连接云端超时，请稍后重试"
             else "连接电脑超时，请确认电脑端已开启远程"
         } else {
@@ -850,46 +901,51 @@ class DshViewModel(
         }
         viewModelScope.launch { computers = readComputers() }
     }
-    fun refreshCloudAuthProviders(serverUrl: String) {
-        val origin = runCatching { CloudGatewayClient.normalizeServerUrl(serverUrl) }.getOrNull() ?: run {
-            cloudAuthProviders = emptyList()
-            return
-        }
-        cloudProvidersBusy = true
-        cloudProvidersError = ""
-        viewModelScope.launch {
-            try {
-                cloudAuthProviders = cloudApi.fetchAuthProviders(origin)
-            } catch (failure: Throwable) {
+    private fun resetCloudDiscovery(origin: String?) {
+        providerJob?.cancel()
+        providerOrigin = origin
+        cloudProviders = null
+        cloudProbeInfo = null
+        cloudPendingAuthUrl = ""
+    }
+    fun refreshCloudAuthProviders(serverUrl: String, editing: Boolean = false) {
+        val origin = runCatching { CloudGatewayClient.normalizeServerUrl(serverUrl) }.getOrNull()
+        if (origin != providerOrigin) resetCloudDiscovery(origin)
+        if (origin == null || providerJob?.isActive == true) return
+        providerJob = viewModelScope.launch {
+            if (editing) delay(350)
+            cloudProviders = CloudProviders.Loading
+            val result = try {
+                CloudProviders.Ready(cloudApi.fetchAuthProviders(origin))
+            } catch (failure: Exception) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                cloudAuthProviders = emptyList()
-                cloudProvidersError = formatRpcError(failure, "无法加载第三方登录入口")
-            } finally {
-                cloudProvidersBusy = false
+                if (failure is CloudApiException && (failure.status == 404 || failure.status == 501)) CloudProviders.Unsupported
+                else CloudProviders.Failed(formatRpcError(failure, "无法加载第三方登录入口"))
             }
+            if (isActive) cloudProviders = result
         }
     }
     fun startExternalCloudAuth(serverUrl: String, providerId: String) {
         if (cloudAuthBusy) return
         cloudAuthBusy = true
         cloudAuthError = ""
-        cloudProvidersError = ""
         cloudPendingAuthUrl = ""
         viewModelScope.launch {
             try {
+                val origin = CloudGatewayClient.normalizeServerUrl(serverUrl)
+                if (origin != providerOrigin) resetCloudDiscovery(origin)
                 val started = cloudApi.startExternalAuth(
-                    serverUrl = serverUrl,
+                    serverUrl = origin,
                     provider = providerId,
                     clientId = "wisle-mobile-android",
                 )
                 val safeUrl = CloudGatewayClient.validateSafeExternalHttpUrl(started.authorizeUrl)
+                if (providerOrigin != origin) return@launch
                 cloudPendingAuthUrl = safeUrl
                 openExternal(safeUrl)
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                val msg = formatRpcError(failure, "无法发起第三方登录")
-                cloudAuthError = msg
-                cloudProvidersError = msg
+                cloudAuthError = formatRpcError(failure, "无法发起第三方登录")
             } finally {
                 cloudAuthBusy = false
             }
@@ -925,7 +981,8 @@ class DshViewModel(
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && seq == cloudBillingSeq && sameCloudSession(latest, current) && latest?.activeSpaceId == targetSpace) {
                     cloudBillingSummary = null
-                    cloudBillingError = formatRpcError(failure, "无法获取云端余额与配额")
+                    cloudBillingError = if (failure is CloudApiException && failure.status == 404) "当前节点未提供账单接口"
+                        else formatRpcError(failure, "无法获取云端余额与配额")
                 }
             } finally {
                 if (seq == cloudBillingSeq) {
@@ -940,8 +997,10 @@ class DshViewModel(
         cloudAuthError = ""
         viewModelScope.launch {
             try {
-                cloudProbeInfo = cloudApi.fetchServerInfo(serverUrl)
-                cloudAuthProviders = runCatching { cloudApi.fetchAuthProviders(serverUrl) }.getOrElse { emptyList() }
+                refreshCloudAuthProviders(serverUrl)
+                val origin = CloudGatewayClient.normalizeServerUrl(serverUrl)
+                val info = cloudApi.fetchServerInfo(origin)
+                if (providerOrigin == origin) cloudProbeInfo = info
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 cloudAuthError = formatRpcError(failure, "无法探测 Wisle 服务器")
@@ -962,7 +1021,6 @@ class DshViewModel(
                 persistCloudSession(record)
                 invalidateCloudOperations(accountChanged = true)
                 cloudBillingSummary = null
-                cloudPendingAuthUrl = ""
                 cloudRedeemError = ""
                 cloudRedeemMessage = ""
                 cloudSandboxConfigError = ""
@@ -991,7 +1049,6 @@ class DshViewModel(
                 persistCloudSession(record)
                 invalidateCloudOperations(accountChanged = true)
                 cloudBillingSummary = null
-                cloudPendingAuthUrl = ""
                 cloudRedeemError = ""
                 cloudRedeemMessage = ""
                 cloudSandboxConfigError = ""
@@ -1071,10 +1128,6 @@ class DshViewModel(
         invalidateCloudOperations(accountChanged = true)
         cloudConnectionHint = ""
         cloudAuthError = authError
-        cloudProbeInfo = null
-        cloudAuthProviders = emptyList()
-        cloudProvidersError = ""
-        cloudPendingAuthUrl = ""
         cloudBillingSummary = null
         cloudBillingError = ""
         cloudRedeemError = ""
@@ -1569,19 +1622,24 @@ class DshViewModel(
     }
     fun switchCloudSpace(spaceId: String) {
         val target = spaceId.trim()
-        val updated = prepareCloudSpaceSwitch(target) ?: return
+        val current = cloudSession ?: return
+        if (target.isBlank() || target == current.activeSpaceId || selectingCloudSpace) return
         if (activeTargetKind == ActiveTargetKind.CLOUD && route == Route.Chat) {
             val active = client
             val epoch = generation
-            val nextKey = cloudServerKey(updated, target)
-            val nextName = cloudSpaceTitle(updated, target)
             if (isCloudConnected && active is CloudGatewayClient && active.connected) {
                 val prevKey = selectedServer
-                val switchEpoch = ++spaceSwitchCounter
+                selectingCloudSpace = true
                 viewModelScope.launch {
                     try {
-                        active.selectSpace(target)
-                        if (epoch != generation || spaceSwitchCounter != switchEpoch) return@launch
+                        val ack = active.selectSpace(target)
+                        if (epoch != generation || client !== active) return@launch
+                        check(ack.spaceId == target) { "云端尚未确认切换目标空间" }
+                        val updated = prepareCloudSpaceSwitch(target) ?: return@launch
+                        val nextKey = prepareCloudServerKey(updated, target)
+                        val nextName = cloudSpaceTitle(updated, target)
+                        saveImageDraft()
+                        val switchEpoch = ++spaceSwitchCounter
                         uiOwnerEpoch = "$epoch:$switchEpoch"
                         sessionRevision++
                         panelRevision++
@@ -1591,6 +1649,13 @@ class DshViewModel(
                         historyImageReads.clear()
                         historyImages.clear()
                         sessionGitCache.clear()
+                        unreadSessions.clear()
+                        completedTurns.clear()
+                        dynamicPermissionsServer = ""
+                        dynamicPermissions = emptyList()
+                        mentionFiles = emptyList(); mentionFilesSessionId = ""
+                        mentionSessions = emptyList(); mentionSessionsSessionId = ""
+                        workspaces = emptyList(); allSessions = emptyList(); catalogBlankSessions = emptyList()
                         agentPresets = emptyList()
                         presetsLoadedServer = ""
                         selectedAgentPresetId = ""
@@ -1610,45 +1675,31 @@ class DshViewModel(
                         refreshingHistory = false; historyDirty = false
                         panel = ""; panelData = obj(); panelBusy = false
                         update {
-                            copy(
-                                epoch = uiOwnerEpoch,
-                                sessionId = "",
-                                title = "",
-                                rows = emptyList(),
-                                queue = emptyList(),
-                                usage = null,
-                                approval = null,
-                                question = null,
-                                pendingApprovals = emptyList(),
-                                pendingQuestions = emptyList(),
-                                sessions = emptyList(),
-                                hostName = nextName,
-                                draft = "",
-                                attachments = emptyList(),
-                                model = "",
-                                modelOptions = emptyList(),
-                                slashCommands = emptyList(),
-                                modelCurrentId = "",
-                                modelCurrentProvider = "",
-                                modelCurrentEffort = "",
-                                gitBranchSummary = "",
-                                gitChangeCount = 0,
-                                banner = "",
-                                error = "",
+                            NativeChatState(
+                                epoch = uiOwnerEpoch, route = route, connected = connected,
+                                hostName = nextName, connLabel = connLabel, transportLabel = transportLabel,
+                                offline = offline, loading = true,
                             )
                         }
                         refreshCatalog(active, epoch)
                         if (epoch != generation || spaceSwitchCounter != switchEpoch) return@launch
-                        val firstSession = chat.sessions.firstOrNull()?.id.orEmpty()
-                        if (firstSession.isNotBlank()) openSession(firstSession)
+                        val targetSession = catalogStartSession()
+                        if (targetSession.isNotBlank()) openSession(targetSession) else update { copy(loading = false) }
                     } catch (failure: Throwable) {
                         if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                        if (epoch == generation && spaceSwitchCounter == switchEpoch) report(formatRpcError(failure, "切换云端空间失败"))
+                        if (epoch == generation && client === active) {
+                            if (selectedServer != prevKey) update { copy(loading = false) }
+                            report(formatRpcError(failure, if (selectedServer == prevKey) "切换云端空间失败" else "读取新空间会话失败"))
+                        }
+                    } finally {
+                        selectingCloudSpace = false
                     }
                 }
             } else {
                 connectCloudSpace(target)
             }
+        } else {
+            prepareCloudSpaceSwitch(target)
         }
     }
     fun connectCloudSpace(
@@ -1667,7 +1718,7 @@ class DshViewModel(
         } else {
             session
         }
-        val serverKey = cloudServerKey(updatedSession, targetSpaceId)
+        val serverKey = prepareCloudServerKey(updatedSession, targetSpaceId)
         val displayTitle = cloudSpaceTitle(updatedSession, targetSpaceId)
         lastConnectionOffer = null
         lastCloudSpaceId = targetSpaceId
@@ -1682,13 +1733,15 @@ class DshViewModel(
             syncStatusText = "正在同步云端会话…",
             reconnectStatusText = "正在重新连接云端空间…",
             buildTransport = { epoch ->
-                val current = readCloudSession()?.copy(activeSpaceId = targetSpaceId) ?: updatedSession
+                // The loop outlives a hot Space switch. Reconnect the last
+                // acknowledged Space, not the one used to build the first socket.
+                val current = (readCloudSession() ?: updatedSession).copy(activeSpaceId = lastCloudSpaceId)
                 createCloudClient(
                     current,
                     { payload -> viewModelScope.launch { if (epoch == generation) onMux(payload) } },
                     { ack ->
                         viewModelScope.launch {
-                            if (epoch == generation && ack.spaceId.isNotBlank()) {
+                            if (epoch == generation && ack.spaceId.isNotBlank() && ack.spaceId == lastCloudSpaceId) {
                                 val latest = readCloudSession()
                                 if (latest != null) {
                                     val resolvedName = cloudSpaceTitle(latest, ack.spaceId)
@@ -2038,8 +2091,7 @@ class DshViewModel(
             val targetFromNotification = pendingNotificationSessionId.takeIf { id -> id.isNotBlank() && chat.sessions.any { it.id == id } }.orEmpty()
             if (targetFromNotification.isNotBlank()) pendingNotificationSessionId = ""
             val session = targetFromNotification.ifBlank {
-                restoredSession.takeIf { id -> chat.sessions.any { it.id == id } }
-                    ?: chat.sessions.firstOrNull()?.id.orEmpty()
+                restoredSession.takeIf { id -> chat.sessions.any { it.id == id } } ?: catalogStartSession()
             }
             if (session.isBlank()) update { copy(sessionId = "", loading = false) }
             else {
@@ -2070,9 +2122,11 @@ class DshViewModel(
         }
     }
     private suspend fun refreshCatalog(connection: MobileSessionTransport, epoch: Long, keepSessionId: String = "") {
+        val owner = uiOwnerEpoch
         val sessions = connection.host("session.list").objectValue().objects("items")
+        if (epoch != generation || owner != uiOwnerEpoch) return
         val data = connection.host("workspace.list").objectValue()
-        if (epoch != generation) return
+        if (epoch != generation || owner != uiOwnerEpoch) return
         val items = data.objects("items")
         val rawSessionsById = sessions.associateBy { it.string("sessionId") }
         val projectDirectories = sessions.mapNotNullTo(mutableSetOf()) { row ->
@@ -2149,7 +2203,8 @@ class DshViewModel(
         catalogBlankSessions = reusableBlanks.sortedByDescending { it.updatedAtMs }
         val current = currentSession()
         update { copy(sessions = allSessions.filterNot { it.archived }, title = current?.title ?: title,
-            running = current?.running ?: running, readOnly = if (current?.readOnly == true) "只读会话" else "", error = if (catalogReady) "" else error) }
+            running = current?.running ?: running, readOnly = readOnlyReason(current),
+            cloudViewer = this@DshViewModel.cloudViewer, error = if (catalogReady) "" else error) }
     }
     internal fun currentSession() = allSessions.find { it.id == chat.sessionId }
     private fun draftKey(sessionId: String) = "$selectedServer/$sessionId"
@@ -2212,6 +2267,14 @@ class DshViewModel(
         synchronized(store) {
             runCatching { storageJson.parseToJsonElement(store.catalogCacheJson.ifBlank { "{}" }).objectValue() }.getOrElse { obj() }
         }
+    // A cold launch may have no SavedStateHandle. Only restore an ordinary
+    // session that is still visible in this computer's or cloud member's catalog.
+    private fun catalogStartSession(): String {
+        val visible = chat.sessions
+        if (visible.isEmpty()) return ""
+        val recent = readCatalogCache()[selectedServer].objectValue().string("recentSessionId")
+        return visible.firstOrNull { it.id == recent && it.origin != "subagent" }?.id ?: visible.first().id
+    }
     private fun cachedModels(serverId: String = selectedServer): List<NativeModelOption> {
         if (serverId.isBlank()) return emptyList()
         return readCatalogCache()[serverId].objectValue().objects("models").mapNotNull { item ->
@@ -2252,11 +2315,14 @@ class DshViewModel(
         models: List<NativeModelOption>? = null,
         selected: JsonObject? = null,
         commands: List<NativeSlashCommand>? = null,
+        recentSessionId: String? = null,
     ) {
         if (serverId.isBlank()) return
         synchronized(store) {
             val root = readCatalogCache()
-            val updated = root[serverId].objectValue().toMutableMap()
+            val cached = root[serverId].objectValue()
+            val updated = cached.toMutableMap()
+            if (recentSessionId != null) updated["recentSessionId"] = JsonPrimitive(recentSessionId)
             if (models != null) {
                 updated["models"] = JsonArray(models.map { model ->
                     val map = mutableMapOf<String, JsonElement>(
@@ -2280,7 +2346,7 @@ class DshViewModel(
             if (commands != null) {
                 updated["slashCommands"] = JsonArray(commands.map { obj("name" to it.name, "description" to it.description, "hint" to it.hint) })
             }
-            store.catalogCacheJson = JsonObject(root + (serverId to JsonObject(updated))).toString()
+            if (updated != cached) store.catalogCacheJson = JsonObject(root + (serverId to JsonObject(updated))).toString()
         }
     }
     internal fun openSession(id: String, preservePanel: Boolean = false) {
@@ -2313,7 +2379,7 @@ class DshViewModel(
         update { copy(sessionId = id, title = session?.title ?: "新会话", rows = emptyList(), queue = emptyList(), usage = null,
             approval = pendingApproval(id), question = pendingQuestion(id, null),
             pendingApprovals = allPendingApprovals(), pendingQuestions = allPendingQuestions(),
-            hasOlder = false, loading = true, readOnly = if (session?.readOnly == true) "只读会话" else "",
+            hasOlder = false, loading = true, readOnly = readOnlyReason(session), cloudViewer = this@DshViewModel.cloudViewer,
             running = session?.running == true, draft = draftData.string(draftKey(id)),
             attachments = imageDrafts[draftKey(id)].orEmpty(), fileAttachments = fileDrafts[draftKey(id)].orEmpty(), error = "",
             editingMessageSeq = null, editingOriginalText = "", nextPromptSuggestion = "",
@@ -2335,6 +2401,7 @@ class DshViewModel(
             update { copy(loading = false, modelCatalogLoading = false, modelCatalogLoaded = true) }
             return
         }
+        if (session != null && !session.archived) writeCatalogCache(recentSessionId = id)
         update {
             copy(
                 loading = false,
@@ -2760,8 +2827,7 @@ class DshViewModel(
             val rpcId = payload.string("rpcId").ifBlank { envelope.string("rpcId") }
             if (id.isNotBlank() && owner.isNotBlank() && rpcId.isNotBlank()) {
                 resolvedApprovals.remove(owner to id)
-                val approvalItem = NativeApproval(id, event.string("toolName"), event.string("reason"), "",
-                    listOf(NativeApprovalAction("rejected", "拒绝"), NativeApprovalAction("allowed-once", "允许一次")), rpcId, owner)
+                val approvalItem = liveApproval(event, rpcId)
                 liveApprovals[owner to id] = approvalItem
                 update {
                     copy(
@@ -2770,7 +2836,7 @@ class DshViewModel(
                     )
                 }
                 if (owner != chat.sessionId || !foreground) {
-                    attentionNotifier.notifyApproval(owner, id, sessionTitleFor(owner), approvalItem.title, approvalItem.command)
+                    attentionNotifier.notifyApproval(owner, id, sessionTitleFor(owner), approvalItem.title, event.string("reason"))
                 }
             }
             return
@@ -3040,7 +3106,7 @@ class DshViewModel(
     }
     private fun probeActiveTransport(active: MobileSessionTransport, allowDebounce: Boolean) {
         if (networkProbeJob?.isActive == true && probingClient === active) return
-        if (allowDebounce && probingClient === active && System.currentTimeMillis() - lastProbeSuccessMs < 500L) return
+        if (allowDebounce && lastProbeEpoch == generation && System.nanoTime() - lastProbeSuccessNs < 500_000_000L) return
         networkProbeJob?.cancel()
         probingClient = active
         val epoch = generation
@@ -3048,7 +3114,8 @@ class DshViewModel(
             try {
                 active.probeConnection(NETWORK_PROBE_TIMEOUT_MS)
                 if (epoch == generation && client === active) {
-                    lastProbeSuccessMs = System.currentTimeMillis()
+                    lastProbeEpoch = epoch
+                    lastProbeSuccessNs = System.nanoTime()
                 }
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
@@ -3086,6 +3153,14 @@ class DshViewModel(
         _trimMemoryEvents.tryEmit(level)
         memoryTrimTick++
     }
+    /** An old cloud gateway may only confirm that it stored a user event, not that a run began. */
+    private fun promptDispatched(receipt: JsonObject): Boolean {
+        if (receipt["accepted"].flag()) return true
+        check("accepted" !in receipt && receipt.string("id").isNotBlank() && receipt.string("type") == "user/message") {
+            "未能确认消息发送，请同步后重试"
+        }
+        return false
+    }
     /** Card actions are standalone prompts, not submissions of the open composer. */
     internal suspend fun sendCardPrompt(owner: String, id: String, text: String, mode: String) {
         val connection = client ?: error("连接已断开")
@@ -3098,11 +3173,9 @@ class DshViewModel(
         update { copy(busy = true, banner = "") }
         try {
             val receipt = connection.host("session.prompt", cardPromptPayload(id, text, chat.running, mode)).objectValue()
-            check(receipt["accepted"].flag() || (receipt.string("id").isNotBlank() && receipt.string("type") == "user/message")) {
-                "未能确认消息发送，请同步后重试"
-            }
+            val dispatched = promptDispatched(receipt)
             if (epoch == generation && owner == uiOwnerEpoch && chat.sessionId == id) {
-                update { copy(running = true) }
+                if (dispatched) update { copy(running = true) }
                 action { active, current -> loadHistory(active, current, id) }
             }
         } finally {
@@ -3114,6 +3187,10 @@ class DshViewModel(
         if (request.type == "draft") { if (request.sessionId == chat.sessionId && chat.readOnly.isBlank()) saveDraft(request.sessionId, request.text); return }
         if (request.type == "refresh") { modelCatalogDirty = true; onForeground(); return }
         if (request.type == "refreshModels") { refreshModelCatalogAsync(request.sessionId.ifBlank { chat.sessionId }); return }
+        if (cloudViewer && request.type !in setOf("open", "older")) {
+            report("你在这个空间只有查看权限。")
+            return
+        }
         if (request.type == "new") { panel = "new"; return }
         if (request.type == "open") { openSession(request.sessionId); return }
         val isCrossSessionApproval = request.type == "approve" && request.sessionId.isNotBlank() && request.sessionId != chat.sessionId
@@ -3136,8 +3213,8 @@ class DshViewModel(
                             "当前模型不支持图片，请切换模型或移除图片后发送"
                         }
                         require(request.mode in setOf("queue", "steer")) { "未知发送方式" }
-                        val isSlash = submitted.trim().startsWith('/')
-                        if (isSlash) command(connection, id, submitted.trim(), attachments)
+                        var dispatched = false
+                        if (submitted.trim().startsWith('/')) command(connection, id, submitted.trim(), attachments)
                         else {
                             val owner = draftKey(id)
                             val editSeq = chat.editingMessageSeq?.takeIf { !chat.running }
@@ -3153,8 +3230,7 @@ class DshViewModel(
                             val promptArgs = obj("sessionId" to id, "requestId" to pending.requestId, "mode" to pending.mode, "content" to parts).toMutableMap()
                             if (pending.editMessageSeq != null) promptArgs["editMessageSeq"] = JsonPrimitive(pending.editMessageSeq)
                             val receipt = connection.host("session.prompt", JsonObject(promptArgs)).objectValue()
-                            val accepted = receipt["accepted"].flag() || (receipt.string("id").isNotBlank() && receipt.string("type") == "user/message")
-                            check(accepted) { "未能确认消息发送，请同步后重试" }
+                            dispatched = promptDispatched(receipt)
                             if (unconfirmedPrompts[owner] === pending) unconfirmedPrompts.remove(owner)
                         }
                         if (epoch == generation && chat.sessionId == id) {
@@ -3168,7 +3244,7 @@ class DshViewModel(
                                     editingMessageSeq = null,
                                     editingOriginalText = "",
                                     nextPromptSuggestion = "",
-                                    running = if (isSlash) running else true,
+                                    running = dispatched || running,
                                 )
                             }
                             loadHistory(connection, epoch, id)
@@ -3201,19 +3277,11 @@ class DshViewModel(
                     }
                     "permission" -> {
                         require(effectivePermissions().any { it.id == request.id })
-                        val presetResult = runCatching {
+                        try {
                             connection.host("permissionPresets.set", obj("sessionId" to id, "preset" to request.id))
-                        }
-                        if (presetResult.isFailure) {
-                            val err = presetResult.exceptionOrNull()
-                            val msg = err?.message.orEmpty()
-                            val unsupported = msg.contains("不允许") || msg.contains("404") ||
-                                msg.contains("not found", ignoreCase = true) || msg.contains("no live session", ignoreCase = true)
-                            if (unsupported && PERMISSIONS.any { it.id == request.id }) {
-                                command(connection, id, "/permission ${request.id}")
-                            } else {
-                                throw err ?: IllegalStateException("切换权限失败")
-                            }
+                        } catch (failure: Exception) {
+                            if (!failure.isMissingHostMethod("permissionPresets.set") || PERMISSIONS.none { it.id == request.id }) throw failure
+                            command(connection, id, "/permission ${request.id}")
                         }
                     }
                     "plan" -> command(connection, id, "/plan")
@@ -3225,9 +3293,13 @@ class DshViewModel(
                             ?: return@action
                         require(approval.id == request.approvalId && approval.actions.any { it.id == request.actionId })
                         require(approval.sessionId == id && approval.rpcId.isNotBlank()) { "审批连接尚未同步，请稍后重试" }
-                        connection.host("respond", obj("rpcId" to approval.rpcId, "value" to
-                            obj("sessionId" to id, "approvalId" to approval.id, "outcome" to request.actionId)))
-                        if (epoch == generation) {
+                        val reply = connection.host("respond", obj("rpcId" to approval.rpcId, "value" to
+                            obj("sessionId" to id, "approvalId" to approval.id, "outcome" to request.actionId))).objectValue()
+                        check(reply.string("status") != "not-pending") { "此审批已过期或已取消。" }
+                        check(reply.string("status") != "already-resolved" || reply.string("outcome") == request.actionId) {
+                            "此审批已有其他决定，请查看最新结果。"
+                        }
+                        if (epoch == generation && liveApprovals[id to approval.id]?.rpcId == approval.rpcId) {
                             liveApprovals.remove(id to approval.id); resolvedApprovals.add(id to approval.id)
                             attentionNotifier.cancel(id, "approval:${approval.id}")
                             update {
@@ -3297,7 +3369,7 @@ class DshViewModel(
     internal fun answerUserQuestion(answers: List<JsonObject>, cancelled: Boolean = false) {
         val q = chat.question ?: return
         val id = chat.sessionId
-        if (id.isBlank() || chat.offline || chat.busy || q.sessionId != id) return
+        if (cloudViewer || id.isBlank() || chat.offline || chat.busy || q.sessionId != id) return
         update { copy(busy = true, banner = "") }
         action { connection, epoch ->
             try {
@@ -3309,8 +3381,9 @@ class DshViewModel(
                     )
                 } else {
                     require(q.rpcId.isNotBlank()) { "问答通道尚未就绪，请刷新后重试" }
-                    val replyValue = if (cancelled) obj("cancelled" to true) else obj("answers" to answers)
-                    connection.host("respond", obj("rpcId" to q.rpcId, "value" to replyValue))
+                    val reply = if (cancelled) obj("cancelled" to true) else obj("answers" to answers)
+                    val value = JsonObject(reply + obj("sessionId" to id, "requestId" to q.requestId))
+                    connection.host("respond", obj("rpcId" to q.rpcId, "value" to value))
                 }
                 if (epoch == generation && chat.sessionId == id) {
                     liveQuestions.remove(id to q.requestId)
@@ -3733,6 +3806,7 @@ class DshViewModel(
         ensureAgentPresetsLoaded()
     }
     internal fun createSession(workspaceId: String? = null, agentPreset: String = selectedAgentPresetId) = panelAction { connection, epoch ->
+        check(!cloudViewer) { "你在这个空间只有查看权限，不能新建会话。" }
         if (agentPreset.isBlank()) {
             val targetWsId = workspaceId ?: currentSession()?.workspaceId.orEmpty()
             val reusableCandidate = catalogBlankSessions.firstOrNull {
@@ -3985,26 +4059,28 @@ class DshViewModel(
         owner: String,
         cwd: String,
         openedSessionRev: Long,
-        expectedPanelRev: Long?,
+        expectedPanelRev: Long,
     ): Boolean {
         fun ownsRequest() =
             epoch == generation &&
                 chat.sessionId == owner &&
                 sessionRevision == openedSessionRev &&
                 currentSession()?.cwd == cwd &&
-                (expectedPanelRev == null || panelRevision == expectedPanelRev)
+                panelRevision == expectedPanelRev
         val status = connection.git("git-status", cwd).objectValue()
         if (!ownsRequest()) return false
         require(status["isRepo"]?.let { it is JsonPrimitive && it.booleanOrNull != null } == true) { "Git 状态不可用，请确认电脑端的工作区权限" }
         val branches = if (status["isRepo"].flag()) connection.git("git-branch-list", cwd) else obj()
         if (!ownsRequest()) return false
-        val entries = if (status["isRepo"].flag()) connection.git("git-status-entries", cwd) else obj()
+        val entries = if (status["isRepo"].flag()) connection.git("git-status-entries", cwd, obj("includeReview" to true)) else obj()
         if (!ownsRequest()) return false
         val branch = status.string("refName").ifBlank { status.string("branch") }
-        val wtFilesCount = status["workingTree"].objectValue().objects("files").size
-        val entryCount = (entries as? JsonArray)?.size ?: entries.objectValue().let { entryObj ->
-            entryObj.objects("items").size.takeIf { it > 0 } ?: entryObj.objects("entries").size
+        val review = entries.objectValue()["review"] as? JsonObject
+        require(review == null || review.string("branch").isBlank() || review.string("branch") == branch) {
+            "读取变更期间分支已切换，请刷新变更。"
         }
+        val wtFilesCount = status["workingTree"].objectValue().objects("files").size
+        val entryCount = nativeGitEntries(entries).size
         val legacyStatusCount = (status["stagedCount"].number()?.toInt() ?: 0) +
             (status["unstagedCount"].number()?.toInt() ?: 0) +
             (status["untrackedCount"].number()?.toInt() ?: 0)
@@ -4016,6 +4092,7 @@ class DshViewModel(
         sessionGitCache[owner] = branch to changeCount
         update { copy(gitBranchSummary = branch, gitChangeCount = changeCount) }
         panelData = obj("status" to status, "branches" to branches, "entries" to entries)
+        gitNeedsRefresh = false
         return true
     }
     internal fun openGit() = panelAction { connection, epoch ->
@@ -4039,14 +4116,20 @@ class DshViewModel(
         if (epoch == generation && chat.sessionId == owner && currentSession()?.cwd == cwd && panelRevision == revision) externalUrl = url
     }
     internal fun gitAction(steps: List<String>, payload: JsonObject = obj(), completed: List<String> = emptyList(), reviewedPR: JsonObject? = null) = panelAction { connection, epoch ->
+        check(!cloudViewer) { "你在这个空间只有查看权限，不能修改 Git 仓库。" }
         requireNativeGitSelection(steps, payload)
+        if ("git-commit" in steps) check(!gitNeedsRefresh) { "请刷新变更后重新确认提交内容。" }
+        val revision = panelRevision
         val cwd = currentSession()?.cwd ?: error("当前会话没有工作目录")
         val owner = chat.sessionId
         val opened = sessionRevision
         if (gitSession != owner || gitReviewEpoch != epoch || gitRoot != cwd) { gitDraftTitle = ""; gitDraftBody = "" }
-        gitPayload = payload; gitSession = owner; gitRunEpoch = epoch; gitRoot = cwd; gitRemaining = steps; gitCompleted = completed
+        gitPayload = if ("git-commit" in steps) nativeCommitPayload(payload, panelData["entries"]) else payload
+        gitSession = owner; gitRunEpoch = epoch; gitRoot = cwd; gitRemaining = steps; gitCompleted = completed
+        fun stillCurrent() = epoch == generation && sessionRevision == opened && chat.sessionId == owner &&
+            currentSession()?.cwd == cwd && panelRevision == revision
         for (step in steps) {
-            require(epoch == generation && chat.sessionId == owner && currentSession()?.cwd == cwd) { "电脑或工作区已切换，剩余 Git 操作已停止" }
+            if (!stillCurrent()) return@panelAction
             if (step == "git-create-change-request" && reviewedPR == null) {
                 gitReviewEpoch = epoch
                 gitReviewRevision++
@@ -4054,28 +4137,43 @@ class DshViewModel(
                 gitReview = true
                 return@panelAction
             }
-            val request = if (step == "git-create-change-request") obj("input" to reviewedPR) else payload
+            val request = when (step) {
+                "git-create-change-request" -> obj("input" to reviewedPR)
+                "git-commit" -> gitPayload
+                "git-create-branch" -> obj("name" to payload.string("name"))
+                "git-push" -> obj()
+                else -> payload
+            }
+            // Never repeat a commit on a consumed snapshot, even if a later push or status read fails.
+            if (step == "git-commit") gitNeedsRefresh = true
             val result = connection.git(step, cwd, request).objectValue()
-            require(epoch == generation && chat.sessionId == owner && currentSession()?.cwd == cwd) { "电脑或工作区已切换，剩余 Git 操作已停止" }
+            if (!stillCurrent()) return@panelAction
             require(result.string("status") != "confirmation_required") { "请先创建并切换工作分支，再执行此操作" }
+            if (step == "git-create-branch" && "git-commit" in steps) gitPayload = commitOnCreatedBranch(gitPayload, result)
+            if (step == "git-commit") {
+                requireNativeCommitReceipt(result)
+                gitCommitRevision++
+            }
             gitCompleted = gitCompleted + step
             gitRemaining = gitRemaining.drop(1)
         }
-        if (epoch == generation && chat.sessionId == owner && currentSession()?.cwd == cwd) {
-            sessionGitCache.remove(owner)
-            panel = "git"
-            val refreshed = runCatching {
-                fetchAndPublishGitPanel(connection, epoch, owner, cwd, opened, null)
-            }.onFailure { failure ->
-                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-            }.getOrDefault(false)
-            if (!refreshed && epoch == generation && chat.sessionId == owner && currentSession()?.cwd == cwd) {
+        if (!stillCurrent()) return@panelAction
+        sessionGitCache.remove(owner)
+        panel = "git"
+        val resultPanel = panelRevision
+        try {
+            if (fetchAndPublishGitPanel(connection, epoch, owner, cwd, opened, resultPanel)) report("Git 操作完成")
+        } catch (failure: Throwable) {
+            if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+            if (epoch == generation && sessionRevision == opened && panelRevision == resultPanel && currentSession()?.cwd == cwd) {
+                gitNeedsRefresh = true
                 update { copy(gitBranchSummary = "", gitChangeCount = 0) }
+                panelError = "Git 操作已完成，但未能重新读取状态。请刷新变更。"
             }
-            report("Git 操作完成")
         }
     }
     internal fun cancelGitReview() {
+        if (desktopReturnPanel == "git") desktopReturnPanel = ""
         gitReview = false
         gitReviewRevision++
         gitDraftCandidate = null
@@ -4090,13 +4188,9 @@ class DshViewModel(
             if (epoch == generation && ownsGitReview() && revision == gitReviewRevision) gitDraftCandidate = result
         } catch (failure: Throwable) {
             if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-            val raw = failure.message.orEmpty()
-            val unsupported = raw.contains("Unsupported", ignoreCase = true) ||
-                raw.contains("unknown", ignoreCase = true) ||
-                raw.contains("not allowed", ignoreCase = true) ||
-                raw.contains("git-generate-change-request-draft", ignoreCase = true)
+            val unsupported = failure.message?.trim() == "Unsupported git action: git-generate-change-request-draft"
             val msg = if (unsupported) {
-                "当前电脑端版本不支持仅生成 PR 草稿（请升级电脑端），已取消以免误建真实 PR"
+                "当前电脑端不支持仅生成 PR 草稿"
             } else {
                 formatRpcError(failure, "生成 PR 草稿失败")
             }
@@ -4143,7 +4237,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 if (epoch == generation && chat.sessionId == originSession && panel == originPanel && panelRevision == originPanelRevision) {
                     val message = formatRpcError(failure, "电脑没有响应")
-                    if (originPanel in setOf("new", "work")) panelError = message else report(message)
+                    if (originPanel in setOf("new", "work", "git")) panelError = message else report(message)
                 }
             } finally { if (epoch == generation) panelBusy = false }
         }

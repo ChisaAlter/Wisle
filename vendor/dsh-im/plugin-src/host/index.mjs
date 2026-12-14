@@ -15,6 +15,7 @@ import {
 } from '../../src/channels/shared/bot-outbound-bridge.mjs';
 import { installSingleOwnerRpc } from './channels/shared/single-owner-rpc.mjs';
 import { resolveRpcAuthority } from './rpc-authority.mjs';
+import { cancelled, rpcFailure } from './channels/shared/rpc-result.mjs';
 
 export const name = 'dsh-im-host';
 export const inject = [
@@ -275,23 +276,17 @@ function registerLazyChannelRpc({
 
   const proxyHandler = async (endpoint, payload, signal) => {
     if (signal?.aborted) {
-      return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
+      return cancelled();
     }
     try {
       const handler = await ensureActivated();
       if (signal?.aborted) {
-        return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
+        return cancelled();
       }
       return await handler(endpoint, payload, signal);
     } catch (error) {
       logger.error?.(`[dsh-im] lazy activation failed for ${spec.id}`, error);
-      return {
-        ok: false,
-        error: {
-          code: 'internal',
-          message: `Failed to activate ${spec.id} channel.`,
-        },
-      };
+      return rpcFailure({ code: 'internal', message: `Failed to activate ${spec.id} channel.` });
     }
   };
 

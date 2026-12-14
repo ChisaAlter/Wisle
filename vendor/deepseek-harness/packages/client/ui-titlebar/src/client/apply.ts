@@ -64,7 +64,11 @@ export function apply(ctx: Context): void {
       'desktop:macos': panels, 'desktop:windows': panels, 'desktop:linux': panels,
     },
     regions: ['page', 'editable', 'terminal'], modals: [],
-    resolve: () => ({ status: 'handled', run: () => { toggleSurfaces(ctx) } }),
+    // Native-priority desktop bindings still reach the owner inside a dialog.
+    // Neither panel can be operated behind a modal without taking its focus.
+    resolve: ({ modal }) => modal === null
+      ? { status: 'handled', run: () => { toggleSurfaces(ctx) } }
+      : { status: 'blocked', reason: 'modal' },
   }), 'ui-titlebar: surfaces.toggle')
   ctx.effect(() => ctx.shortcuts.register({
     id: 'terminal.drawer.toggle' as ShortcutCommandId, label: () => t('terminal.toggle'),
@@ -73,7 +77,8 @@ export function apply(ctx: Context): void {
       'desktop:macos': drawer, 'desktop:windows': drawer, 'desktop:linux': drawer,
     },
     regions: ['page', 'editable', 'terminal'], modals: [],
-    resolve: () => {
+    resolve: ({ modal }) => {
+      if (modal !== null) return { status: 'blocked', reason: 'modal' }
       const items = (ctx.get('workspaces') as { list?: { getSnapshot(): { items?: unknown[] } } } | undefined)
         ?.list?.getSnapshot().items
       if (items !== undefined && items.length === 0) {

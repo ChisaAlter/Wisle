@@ -113,7 +113,12 @@ if(process.argv[2]==='crypto') {
     if(binding.pairingToken || !authenticated) channel.send(JSON.stringify({type:'relay_device_auth_result',version:1,ok:authenticated,...(binding.pairingToken&&authenticated?{deviceSecret:secret}:{})}));
     if(authenticated) sessionSend({type:'status',payload:{status:'server_info',hostname:'Native test desktop'}});
    } else if(!authenticated) socket.close(4403,'Unauthorized');
-   else if(frame.type==='dshd.host.rpc.request'||frame.type==='dshd.git.rpc.request') {
+   else if(wire.type==='session' && frame.type==='ping') {
+    const now=Date.now();
+    if(process.argv[2]==='stale-pong') channel.send(JSON.stringify({type:'pong'}));
+    sessionSend({type:'pong',payload:{requestId:process.argv[2]==='stale-pong'?'previous':frame.requestId,serverReceivedAt:now,serverSentAt:now}});
+   } else if(frame.type==='dshd.host.rpc.request'||frame.type==='dshd.git.rpc.request') {
+    if(frame.method==='host.describe') return sessionSend({type:'dshd.host.rpc.response',payload:{requestId:frame.requestId,ok:false,error:{message:'host HTTP 404'}}});
     if(wire.type!=='session') return socket.close(1008,'Missing session envelope');
     const type=frame.type.replace('.request','.response');
     sessionSend({type,payload:{requestId:frame.requestId,ok:frame.method!=='fail',value:{method:frame.method,action:frame.action,payload:frame.payload,cwd:frame.cwd},error:{message:'Expected RPC failure'}}});

@@ -644,8 +644,10 @@ test('fs-home.js: slug/Windows reserved names, ownership lock, SOUL optimistic l
     assert.deepEqual(fsHome.deleteBotHome(r1.homeDir, bot.id), { deleted: false, preserved: true });
     assert.equal(fs.existsSync(r1.homeDir), true);
     assert.throws(() => fsHome.deleteBotHome(r1.homeDir, 'wrong-bot', { deleteFolder: true }), (err) => err.code === 'bot_folder_not_owned');
+    fs.symlinkSync(outsideDir, escapeLink, process.platform === 'win32' ? 'junction' : 'dir');
     assert.deepEqual(fsHome.deleteBotHome(r1.homeDir, bot.id, { deleteFolder: true }), { deleted: true, preserved: false });
     assert.equal(fs.existsSync(r1.homeDir), false);
+    assert.equal(fs.readFileSync(path.join(outsideDir, 'secret.txt'), 'utf8'), 'top-secret');
   });
 });
 
@@ -867,6 +869,9 @@ test('db.js v6 migration: fresh v0->v6, v1->v6, and v3->v6 idempotent upgrade wi
       for (const t of v3Tables) {
         assert.ok(tables.includes(t), `v1->v6 missing table ${t}`);
       }
+      assert.ok(tables.includes('bot_group_messages'));
+      assert.ok(upgraded.db.prepare("PRAGMA index_list('bot_group_messages')").all()
+        .some((index) => index.name === 'idx_bot_group_pending_plans' && index.partial === 1));
       const cols = upgraded.db.prepare('PRAGMA table_info(bot_items)').all().map((c) => c.name);
       for (const col of ['wait_note', 'wait_until', 'wait_checked_at', 'assignee_kind']) {
         assert.ok(cols.includes(col), `v1->v6 missing bot_items column ${col}`);

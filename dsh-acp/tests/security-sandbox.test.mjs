@@ -498,7 +498,13 @@ test('isolation.js blocks .agent-worktrees symlink/junction traversal, sensitive
     const removed = await removeTaskCheckout(repo, path.join(worktreesPath, 'precious-task'));
     assert.equal(removed, false);
     assert.equal(fs.existsSync(path.join(precious, 'keep.txt')), true, 'outside target must remain intact');
-    fs.rmSync(worktreesPath, { recursive: true, force: true });
+    fs.unlinkSync(worktreesPath);
+    fs.mkdirSync(worktreesPath);
+    const leftover = path.join(worktreesPath, 'leftover');
+    fs.mkdirSync(leftover);
+    fs.symlinkSync(precious, path.join(leftover, 'linked-skill'), linkType);
+    assert.equal(await removeTaskCheckout(repo, leftover), true);
+    assert.equal(fs.readFileSync(path.join(precious, 'keep.txt'), 'utf8'), 'do not delete');
 
     // Sensitive repository root ($HOME) must be rejected
     const fakeHome = path.join(root, 'fake-home');
@@ -511,7 +517,7 @@ test('isolation.js blocks .agent-worktrees symlink/junction traversal, sensitive
     t.mock.method(os, 'homedir', () => fakeHome);
     await assert.rejects(createTaskCheckout(sub, 'home-task'), /restricted repository root/i);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    await fs.promises.rm(root, { recursive: true, force: true });
   }
 });
 

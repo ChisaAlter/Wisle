@@ -194,7 +194,9 @@ function SecretUploadForm({ providerId, busy, onSubmit, onCancel, t }) {
 
 function resolveModelSyncScopeState(state, providerId, uploadTarget, selectedScope) {
   const creds = Array.isArray(state.syncedCredentials) ? state.syncedCredentials : [];
-  const providerCreds = creds.filter((item) => item && item.provider === providerId && item.enabled !== false);
+  const providerCreds = creds.filter((item) => item && item.provider === providerId && item.enabled !== false
+    && (!item.status || item.status === 'active')
+    && (item.scope !== 'space' || !item.spaceId || item.spaceId === state.activeSpaceId));
   const personalSynced = providerCreds.some((item) => (item.scope || 'personal') === 'personal');
   const spaceSynced = providerCreds.some((item) => item.scope === 'space');
   const hasAnySynced = personalSynced || spaceSynced;
@@ -219,6 +221,12 @@ export function createModelSyncExtras({ cloudStore, useCloudState }) {
     const secretPromptOpen = uploadTarget !== null;
     const [feedback, setFeedback] = React.useState(/** @type {{ seq: number, kind: 'ok' | 'error', text: string } | null} */ (null));
     const feedbackSeqRef = React.useRef(0);
+    const accountKey = [state.serverOrigin, state.user?.id, providerId].join('|');
+    React.useEffect(() => {
+      setUploadTarget(null);
+      setSelectedScope(null);
+      setFeedback(null);
+    }, [accountKey]);
     const pushFeedback = (kind, text) => {
       feedbackSeqRef.current += 1;
       setFeedback({ seq: feedbackSeqRef.current, kind, text });
@@ -359,7 +367,12 @@ export function createModelSyncExtras({ cloudStore, useCloudState }) {
         })
         : null,
       secretPromptOpen
+        ? h('div', { className: 'dshc-caption' }, t('modelSync.scopeHint', {
+          scope: scope === 'space' ? (state.spaces?.find((/** @type {any} */ sp) => (sp.spaceId || sp.id) === uploadTarget?.spaceId)?.name || uploadTarget?.spaceId) : t('modelSync.scopePersonal'),
+        })) : null,
+      secretPromptOpen
         ? h(SecretUploadForm, {
+          key: accountKey,
           providerId,
           busy: state.busy,
           onSubmit: (secret) => { void submitSecretUpload(secret); },
@@ -383,11 +396,16 @@ export function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
       return null;
     }
 
-    const routingPreset = routingPresetOf(state.routingPolicy);
+    const space = state.spaces?.find((/** @type {any} */ item) => (item.id || item.spaceId) === state.activeSpaceId);
+    const blocked = space?.blockServerFallback === true;
+    const routingPreset = blocked || state.routingPolicy?.blockServerFallback ? 'personal-no-fallback' : 'personal-first';
+    const saved = routingPresetOf(state.routingPolicy);
+    const description = [t('modelSync.routingDesc'), blocked ? t('modelSync.spaceBlocked') : '',
+      saved === 'space-first' || saved === 'server-first' ? t('modelSync.savedOrder') : ''].filter(Boolean).join(' ');
     const handlePolicyChange = (preset) => {
       void cloudStore.setModelRouting({
         ...(state.activeSpaceId ? { spaceId: state.activeSpaceId } : {}),
-        policy: buildRoutingPolicy(preset),
+        policy: { ...state.routingPolicy, blockServerFallback: blocked || buildRoutingPolicy(preset).blockServerFallback },
       });
     };
 
@@ -395,10 +413,9 @@ export function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
       variant: 'inline',
       portal: true,
       value: routingPreset,
+      disabled: blocked || state.busy,
       options: [
         { id: 'personal-first', label: t('modelSync.policyPersonalFirst') },
-        { id: 'space-first', label: t('modelSync.policySpaceFirst') },
-        { id: 'server-first', label: t('modelSync.policyServerFirst') },
         { id: 'personal-no-fallback', label: t('modelSync.policyPersonalNoFallback') },
       ],
       onChange: handlePolicyChange,
@@ -418,7 +435,7 @@ export function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
             SettingsRow,
             {
               title: t('modelSync.routingLabel'),
-              description: t('modelSync.routingDesc'),
+              description,
               control: selectEl,
             },
           ),
@@ -436,7 +453,7 @@ export function createCloudModelRoutingFooter({ cloudStore, useCloudState }) {
           'div',
           { className: 'dshc-col' },
           h('span', { className: 'dshc-cardTitle' }, t('modelSync.routingGroupTitle')),
-          h('span', { className: 'dshc-caption' }, t('modelSync.routingDesc')),
+          h('span', { className: 'dshc-caption' }, description),
         ),
         selectEl,
       ),

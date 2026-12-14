@@ -7,6 +7,7 @@ import {
 import {
   resolveDevicesUpdatedState,
 } from './cloud-frames.js';
+import { createDraftStore } from '../chisacode/controller.js';
 import {
   loadCloudSession,
   mergeCloudUserSummary,
@@ -439,6 +440,14 @@ async function connectWithAbortSignal(client, signal) {
   }
 }
 
+/** @param {CloudSessionState} session @param {Record<string, any> | null} ack */
+function cloudAccountIdentity(session, ack) {
+  // Use the member at the keyboard, not the execution owner of the shared Space.
+  const actorId = session.user?.id || ack?.actorUserId || ack?.userId || '';
+  const accountKey = JSON.stringify([session.serverOrigin, session.serverId, actorId || session.sessionEpoch]);
+  return { actorId, accountKey, nodeId: session.serverId || session.serverOrigin };
+}
+
 /**
  * @param {CloudSessionState} latest
  * @param {CloudGatewayClient} client
@@ -450,9 +459,11 @@ function buildPairedGatewayRecord(latest, client, ack, targetSpaceId, spaceName)
   const resolvedSpaceId = ack?.spaceId || targetSpaceId;
   const matched = latest.spaces.find((s) => s.id === resolvedSpaceId) || latest.spaces[0] || null;
   const resolvedName = matched?.name || spaceName;
+  const identity = cloudAccountIdentity(latest, ack);
   return {
     client,
-    serverId: `cloud:${latest.serverId || latest.serverOrigin}:${resolvedSpaceId || 'default'}`,
+    ...identity,
+    serverId: cloudSpaceKey(identity.accountKey, resolvedSpaceId),
     spaceId: resolvedSpaceId,
     spaceName: resolvedName,
     computerName: resolvedName,
@@ -461,13 +472,27 @@ function buildPairedGatewayRecord(latest, client, ack, targetSpaceId, spaceName)
     user: latest.user,
     spaces: latest.spaces,
     role: ack?.role || matched?.role || 'member',
-    runtimeState: ack?.runtimeState || 'running',
+    runtimeState: ack?.runtimeState || '',
     boundDeviceId: ack?.boundDeviceId || '',
     transportMode: 'cloud',
     getTransportMode: () => 'cloud',
     refreshComputerName: () => resolvedName,
     getAuthError: () => client.getAuthError(),
   };
+}
+
+/** @param {string} accountKey @param {string} spaceId */
+export function cloudSpaceKey(accountKey, spaceId) {
+  return `cloud:${accountKey}:${spaceId || 'default'}`;
+}
+
+/** @param {Storage} storage @param {Record<string, any>} cloud */
+export function createCloudDraftStore(storage, cloud) {
+  const space = cloud.spaces.find((/** @type {any} */ item) => item.id === cloud.spaceId);
+  // Old team drafts have no author. Only a personal space has a single known writer.
+  const ownPersonal = cloud.actorId && space?.kind === 'personal' && space.ownerUserId === cloud.actorId;
+  const previousId = ownPersonal ? cloudSpaceKey(cloud.nodeId, cloud.spaceId) : '';
+  return createDraftStore(storage, cloud.serverId, previousId);
 }
 
 /**

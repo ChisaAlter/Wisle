@@ -42,6 +42,7 @@ import {
 } from './cloud-client.js';
 import { refreshGatewayClientToken } from './cloud-token-refresh.js';
 import { applyDevicesUpdatedAck } from './cloud-frames.js';
+import { createCloudDraftStore } from './cloud-session-sync.js';
 import {
   attachCloudSessionSyncBridge,
   connectCloudGatewaySession,
@@ -57,7 +58,7 @@ import {
 } from './cloud-session-ops.js';
 import { loadLinkedServersState } from './cloud-linked-servers.js';
 import { gitCall, hostCall } from '../host/backend.js';
-import { watchConnection, watchTransportMode, transportModeLabel } from '../chisacode/controller.js';
+import { createDraftStore, watchConnection, watchTransportMode, transportModeLabel } from '../chisacode/controller.js';
 
 function createMemoryStorage() {
   const map = new Map();
@@ -444,6 +445,54 @@ test('CloudGatewayClient rejects invalid or unauthorized tokens with 4001/4003 a
   }
 });
 
+test('shared space drafts follow the member, not the owner, and only owned personal drafts migrate', async () => {
+  const storage = createMemoryStorage();
+  const server = await startMockCloudServer({
+    onWsConnection(peer) {
+      const actor = peer.protocols.find(p => p.startsWith('bearer.')).slice(7);
+      peer.sendJson({
+        type: 'mobile.hello_ack', userId: actor, actorUserId: actor, executionOwnerId: 'owner',
+        spaceId: peer.url.searchParams.get('spaceId'), role: actor === 'owner' ? 'owner' : 'member',
+      });
+    },
+  });
+  const open = async (id, spaceId = 'team') => {
+    clearCloudSession(storage);
+    saveCloudSession({
+      serverOrigin: server.baseUrl, serverId: 'node', accessToken: id, user: { id, username: id },
+      activeSpaceId: spaceId, spaces: [
+        { id: 'mine', kind: 'personal', ownerUserId: 'owner' },
+        { id: 'team', kind: 'team', ownerUserId: 'owner' },
+      ],
+    }, storage);
+    const { paired } = await connectCloudGatewaySession({ form: {}, storage });
+    try {
+      return createCloudDraftStore(storage, paired);
+    } finally {
+      await paired.client.close();
+    }
+  };
+  try {
+    const oldTeam = createDraftStore(storage, 'cloud:node:team');
+    oldTeam.save('session', 'unknown author');
+    const personal = createDraftStore(storage, 'cloud:node:mine');
+    personal.save('session', 'my old note');
+    const owner = await open('owner');
+    assert.equal(owner.load('session'), '');
+    owner.save('session', 'owner draft');
+    const member = await open('member');
+    assert.equal(member.load('session'), '');
+    member.save('session', 'member draft');
+    assert.equal((await open('owner')).load('session'), 'owner draft');
+    assert.equal((await open('member')).load('session'), 'member draft');
+    assert.equal((await open('owner', 'mine')).load('session'), 'my old note');
+    assert.equal(personal.load('session'), '');
+    assert.equal(oldTeam.load('session'), 'unknown author');
+  } finally {
+    await server.close();
+  }
+});
+
 test('CloudGatewayClient performs Bearer auth, hostRpc, gitRpc, mux events, space switch, and reconnect resync', async () => {
   const receivedUrls = [];
   const receivedSpaceIds = [];
@@ -507,6 +556,13 @@ test('CloudGatewayClient performs Bearer auth, hostRpc, gitRpc, mux events, spac
           return;
         }
         if (frame.type === 'mobile.space.select') {
+          if (frame.spaceId === 'not-a-member') {
+            peer.sendJson({
+              type: 'dshd.host.rpc.response',
+              payload: { requestId: frame.requestId, ok: false, error: 'RBAC_SPACE_ACCESS_DENIED' },
+            });
+            return;
+          }
           activeSpaceId = frame.spaceId;
           peer.sendJson({
             type: 'mobile.hello_ack',
@@ -611,8 +667,13 @@ test('CloudGatewayClient performs Bearer auth, hostRpc, gitRpc, mux events, spac
   });
 
   try {
+    await assert.rejects(() => client.selectSpace('spc_team', 'Core Team'), /连接已断开/);
+    assert.equal(client.spaceId, 'spc_personal');
     const ack = await client.connect();
     assert.equal(ack.spaceId, 'spc_personal');
+    await assert.rejects(() => client.selectSpace('not-a-member', 'Other'), /RBAC_SPACE_ACCESS_DENIED/);
+    assert.equal(client.spaceId, 'spc_personal');
+    assert.equal(client.spaceName, 'Alice Personal');
     assert.equal(client.isConnected, true);
     assert.equal(receivedUrls[0].includes('valid.jwt.token'), false);
 
@@ -625,7 +686,9 @@ test('CloudGatewayClient performs Bearer auth, hostRpc, gitRpc, mux events, spac
     const modes = [];
     const stopMode = watchTransportMode(client, (m) => modes.push(m));
     assert.deepEqual(modes, ['cloud']);
-    assert.equal(transportModeLabel('cloud'), 'Wisle 云端直连 · TLS');
+    assert.equal(transportModeLabel('cloud', 'https://cloud.example'), 'Wisle 云端直连 · TLS');
+    assert.equal(transportModeLabel('cloud', 'http://127.0.0.1:8787'), 'Wisle 云端直连 · HTTP（未加密）');
+    assert.equal(transportModeLabel('cloud'), 'Wisle 云端直连');
 
     await client.checkLiveness({ timeoutMs: 2000 });
 
@@ -644,7 +707,9 @@ test('CloudGatewayClient performs Bearer auth, hostRpc, gitRpc, mux events, spac
     assert.equal(gitStatus.branch, 'main');
     await assert.rejects(() => gitCall(client, 'git-discard', '/workspace/demo', {}), /not allowed/);
 
-    const switchedAck = await client.selectSpace('spc_team', 'Core Team');
+    const switchingSpace = client.selectSpace('spc_team', 'Core Team');
+    await assert.rejects(() => client.selectSpace('spc_personal', 'Personal'), /正在切换/);
+    const switchedAck = await switchingSpace;
     assert.equal(switchedAck.spaceId, 'spc_team');
     await hostCall(client, 'session.list', {});
     assert.equal(receivedSpaceIds.at(-1), 'spc_team');

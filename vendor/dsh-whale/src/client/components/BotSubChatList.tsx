@@ -227,12 +227,16 @@ function BotChatWorkerRows({
       {[...shownRunning, ...shownFinished].map((worker, idx) => {
         const key = workerRowKey(worker, `${keyPrefix}-w-${idx}`);
         const menuKey = `worker:${key}`;
-        const label = worker.title ?? worker.label ?? worker.statusText ?? (zh ? '后台任务' : 'Worker');
+        const name = worker.title ?? worker.label ?? worker.statusText ?? (zh ? '后台任务' : 'Worker');
+        const status = worker.state === 'preparing' || worker.state === 'queued' ? (zh ? '等待接单' : 'Pending')
+          : worker.state === 'parked' ? (zh ? '等待重连' : 'Reconnecting')
+          : worker.state === 'verifying' ? (zh ? '验证中' : 'Verifying') : '';
+        const label = status ? name + ' · ' + status : name;
         const active = isWorkerActive(worker);
         const elapsed = active
           ? formatElapsedDuration(worker.startedAt ?? worker.createdAt ?? worker.updatedAt, tickNow)
           : '';
-        const canStop = active && Boolean(workerStopWorkId(worker));
+        const canStop = (active || worker.state === 'parked' || worker.state === 'verifying') && Boolean(workerStopWorkId(worker));
         const hasSession = Boolean(worker.sessionId);
         const hasMenu = hasSession || canStop;
         const isRowActive = activeBotId === botId && Boolean(activeSessionId) && worker.sessionId === activeSessionId;

@@ -4,23 +4,18 @@ const { app } = require('electron');
 const { DROPPED, isDroppedPluginName } = require('./plugins');
 const { isValidPackageName } = require('../host/install-dsh-plugin-client');
 const { isAllowedMarketplaceSpec } = require('./marketplace-spec');
-const { atomicWriteFileSync } = require('../shared/fs-safe');
-const {
-  DEFAULT_MARKETPLACE_CATALOG_URL,
-  resolveMarketplaceCatalogUrl,
-} = require('../shared/marketplace-catalog-config');
+const { loadCatalog, readCache, isValidRegistry } = require('./marketplace-registry-io');
+const { resolveMarketplaceCatalogUrl } = require('../shared/marketplace-catalog-config');
 
-const DEFAULT_REGISTRY_URL = DEFAULT_MARKETPLACE_CATALOG_URL;
-const CACHE_VERSION = 3;
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 4000;
-// Upper bound on the registry download (the complete body, enforced while
-// streaming): the live plugins.json is ~1–2 MB for ~2300 rows, so 8 MiB
-// leaves headroom while a runaway or hostile endpoint cannot exhaust memory.
-const MAX_REGISTRY_BYTES = 8 * 1024 * 1024;
+// The community catalog now exceeds 20 MiB. Cap uncompressed bytes while
+// reading, and allow a large body longer than the initial connection.
+const MAX_REGISTRY_BYTES = 40 * 1024 * 1024;
+const BODY_TIMEOUT_MS = 15000;
 const USER_AGENT = 'Deepseek-Harness-Desktop';
 // Shipped offline fallback: a tiny curated subset of the registry so a
-// first launch without network still shows a non-empty Discover tab. It is
+// first launch without network still shows a non-empty Settings market. It is
 // NOT a full registry mirror and is only served when both the live fetch
 // and the on-disk cache are unavailable.
 const SNAPSHOT_PATH = path.join(__dirname, 'marketplace-registry-snapshot.json');
@@ -38,16 +33,6 @@ function cachePath() {
 
 function registryUrl() {
   return resolveMarketplaceCatalogUrl(process.env);
-}
-
-function isValidRegistry(value) {
-  return Boolean(
-    value
-    && typeof value === 'object'
-    && !Array.isArray(value)
-    && Array.isArray(value.plugins)
-    && value.plugins.length > 0,
-  );
 }
 
 function resolveLocale(locale) {
@@ -190,10 +175,14 @@ function buildCategories(registry, items, locale) {
   ];
 }
 
-function toPayload(registry, locale, extra) {
+async function toPayload(registry, locale, extra) {
   const merged = registry || { plugins: [] };
-  const mapped = (merged.plugins || []).map((plugin) => mapPlugin(plugin, locale)).filter(Boolean);
-  const items = mapped.filter((item) => !isDropped(item));
+  const items = [];
+  for (let index = 0; index < merged.plugins.length; index++) {
+    if (index && index % 512 === 0) await new Promise(resolve => setImmediate(resolve));
+    const item = mapPlugin(merged.plugins[index], locale);
+    if (item && !isDropped(item)) items.push(item);
+  }
   return {
     ok: true,
     items,
@@ -219,26 +208,9 @@ function cacheIsCurrent(fetchedAt) {
   return Date.now() - Number(fetchedAt || 0) < CACHE_TTL_MS;
 }
 
-function readDiskCache() {
-  try {
-    const cache = JSON.parse(fs.readFileSync(cachePath(), 'utf8'));
-    if (!cache || cache.version !== CACHE_VERSION || !isValidRegistry(cache.registry)) {
-      return null;
-    }
-    return cache;
-  } catch {
-    // Missing or invalid cache files are a cache miss, not a crash.
-    return null;
-  }
-}
-
-function writeDiskCache(registry, fetchedAt) {
-  fs.mkdirSync(path.dirname(cachePath()), { recursive: true });
-  atomicWriteFileSync(cachePath(), JSON.stringify({
-    version: CACHE_VERSION,
-    fetchedAt,
-    registry,
-  }, null, 2), { encoding: 'utf8' });
+async function readDiskCache() {
+  if (!fs.existsSync(cachePath())) return null;
+  return loadCatalog(cachePath()).catch(() => null);
 }
 
 function readSnapshot() {
@@ -269,14 +241,14 @@ function githubHeaders(token) {
 }
 
 /**
- * Read a fetch Response body as UTF-8 text, aborting as soon as the
+ * Read a fetch Response body into a transferable byte array, aborting as soon as the
  * accumulated bytes exceed maxBytes — the cap holds even when the server
  * sends no content-length (chunked responses).
  * @param {Response} response
  * @param {number} maxBytes
- * @returns {Promise<string>}
+ * @returns {Promise<Uint8Array>}
  */
-async function readBodyCapped(response, maxBytes) {
+async function readBytesCapped(response, maxBytes) {
   const declared = Number(response.headers?.get?.('content-length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
     throw new Error('插件目录响应过大');
@@ -286,7 +258,7 @@ async function readBodyCapped(response, maxBytes) {
     if (Buffer.byteLength(text, 'utf8') > maxBytes) {
       throw new Error('插件目录响应过大');
     }
-    return text;
+    return new TextEncoder().encode(text);
   }
   const reader = response.body.getReader();
   const chunks = [];
@@ -301,14 +273,25 @@ async function readBodyCapped(response, maxBytes) {
       await reader.cancel().catch(() => { /* The size limit error below owns the failed request; the reader may already be cancelled. */ });
       throw new Error('插件目录响应过大');
     }
-    chunks.push(Buffer.from(value));
+    chunks.push(value);
   }
-  return Buffer.concat(chunks, size).toString('utf8');
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+/** @param {Response} response @param {number} maxBytes */
+async function readBodyCapped(response, maxBytes) {
+  return new TextDecoder().decode(await readBytesCapped(response, maxBytes));
 }
 
 async function fetchRegistry() {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  let timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
     const response = await fetch(registryUrl(), {
       headers: { 'User-Agent': USER_AGENT },
@@ -317,23 +300,16 @@ async function fetchRegistry() {
     if (!response.ok) {
       throw new Error(`插件目录请求失败（${response.status}）`);
     }
-    const text = await readBodyCapped(response, MAX_REGISTRY_BYTES);
-    let body = null;
-    try {
-      body = text ? JSON.parse(text) : null;
-    } catch {
-      throw new Error('插件目录响应无效');
-    }
-    if (!isValidRegistry(body)) {
-      throw new Error('插件目录为空');
-    }
-    return body;
+    clearTimeout(timer);
+    timer = setTimeout(() => controller.abort(), BODY_TIMEOUT_MS);
+    const bytes = await readBytesCapped(response, MAX_REGISTRY_BYTES);
+    return loadCatalog(cachePath(), bytes);
   } finally {
     clearTimeout(timer);
   }
 }
 
-function fallbackPayload(locale, error) {
+async function fallbackPayload(locale, error) {
   const failed = error && error.name === 'AbortError'
     ? '插件目录请求超时'
     : (error && error.message) || WARNING_EMPTY;
@@ -344,7 +320,7 @@ function fallbackPayload(locale, error) {
       warning: `${failed}，已使用本地缓存。`,
     });
   }
-  const disk = readDiskCache();
+  const disk = await readDiskCache();
   if (disk) {
     remember(disk.registry, disk.fetchedAt);
     return toPayload(disk.registry, locale, {
@@ -378,7 +354,7 @@ async function listMarketplace(options = {}) {
         warning: WARNING_FRESH_CACHE,
       });
     }
-    const disk = readDiskCache();
+    const disk = await readDiskCache();
     if (disk && cacheIsCurrent(disk.fetchedAt)) {
       remember(disk.registry, disk.fetchedAt);
       return toPayload(disk.registry, locale, {
@@ -390,11 +366,11 @@ async function listMarketplace(options = {}) {
   }
 
   try {
-    const registry = await fetchRegistry();
-    const fetchedAt = Date.now();
+    const loaded = await fetchRegistry();
+    if (!loaded) throw new Error(WARNING_EMPTY);
+    const { registry, fetchedAt, warning } = loaded;
     remember(registry, fetchedAt);
-    writeDiskCache(registry, fetchedAt);
-    return toPayload(registry, locale, { source: 'live', fetchedAt });
+    return toPayload(registry, locale, { source: 'live', fetchedAt, warning });
   } catch (error) {
     return fallbackPayload(locale, error);
   }
@@ -412,9 +388,9 @@ function getMarketplacePlugin(id) {
     return null;
   }
   const locale = resolveLocale('zh');
-  const disk = memoryRegistry ? null : readDiskCache();
+  const disk = memoryRegistry ? null : readCache(cachePath());
   const registry = memoryRegistry || disk?.registry || readSnapshot();
-  const plugin = (registry.plugins || []).find((row) => row && `${row.owner}/${row.name}` === wanted);
+  const plugin = (registry?.plugins || []).find((row) => row && `${row.owner}/${row.name}` === wanted);
   return plugin ? mapPlugin(plugin, locale) : null;
 }
 

@@ -220,6 +220,7 @@ async function readGitStatus(root, run = runGit) {
     ...(sourceControlProvider ? { sourceControlProvider } : {}),
     isDefaultRef,
     hasPrimaryRemote,
+    hasRemote: remoteDetails.names.length > 0,
     isRepo: true,
   };
 }
@@ -968,12 +969,9 @@ function parsePorcelainZ(stdout) {
     i += 1;
     if (!rec || rec.length < 3) continue;
     const xy = rec.slice(0, 2);
-    let filePath = rec.slice(3);
-    if (xy.includes('R') || xy.includes('C')) {
-      const dest = parts[i] || filePath;
-      i += 1;
-      filePath = dest;
-    }
+    const filePath = rec.slice(3);
+    // In -z format Git emits the destination first, then the old path.
+    if (xy.includes('R') || xy.includes('C')) i += 1;
     entries.push({ path: filePath, xy });
   }
   return entries;
@@ -999,7 +997,7 @@ async function gitPathOp(cwd, relativePath, args, failVerb) {
   // `git add`/`reset`/`checkout`/`clean` can touch the index or working tree
   // before exiting non-zero; invalidate up front so failure is fail-closed.
   invalidateReadContext(root);
-  const result = await runGit(root, [...args, '--', rel]);
+  const result = await runGit(root, ['--literal-pathspecs', ...args, '--', rel]);
   if (result.missing) return fail(GIT_UNAVAILABLE);
   if (result.timedOut) return fail('Git command timed out.');
   if (result.code !== 0) return fail(result.stderr.trim() || result.stdout.trim() || failVerb);
@@ -1018,10 +1016,11 @@ async function gitDiscard(cwd, relativePath) {
   const { root, rel } = resolveGitPath(cwd, relativePath);
   if (!root) return fail('Git status is unavailable.');
   if (!rel) return fail('Path is outside the workspace.');
-  const listed = await gitStatusEntries(cwd);
-  const xy = listed.ok
-    ? (listed.entries || []).find((entry) => entry.path === rel || entry.path === `${rel}/`)?.xy
-    : undefined;
+  // Query exactly the selected path. A caller explicitly discarding a new
+  // directory still needs Git's directory entry, not each descendant.
+  const listed = await readPathStatus(root, rel);
+  if (!listed.ok) return listed;
+  const xy = listed.entries.find((entry) => entry.path === rel || entry.path === `${rel}/`)?.xy;
   if (xy === '??') {
     const remoteBinding = await getSshBridge().resolveWorkspace(root);
     const stat = await statWorkspacePath(path.join(root, rel), rel, { remoteBinding, followSymlinks: true });
@@ -1031,10 +1030,33 @@ async function gitDiscard(cwd, relativePath) {
   return gitPathOp(cwd, relativePath, ['checkout'], 'git checkout failed.');
 }
 
-async function gitStatusEntries(cwd) {
+/** @param {string} cwd @param {{includeReview?: boolean}} [options] */
+async function gitStatusEntries(cwd, { includeReview = false } = {}) {
   const root = asCwd(cwd);
   if (!root) return fail('Git status is unavailable.');
-  const listed = await runGit(root, ['status', '--porcelain=v1', '-z']);
+  const status = await readPathStatus(root);
+  if (!includeReview || !status.ok) return status;
+  // The phone uses the same working-tree snapshot as desktop. Porcelain
+  // supplies badges only: a rename, for example, needs both reviewed paths.
+  /** @type {{ok: boolean, review?: import('./git-commit-review').CommitReview}} */
+  const snapshot = await gitCommitPreview(root);
+  if (!snapshot.ok || !snapshot.review) return snapshot;
+  const entriesByPath = /** @type {{ok: boolean, entries: ReturnType<typeof parsePorcelainZ>}} */ (status);
+  const badges = new Map(entriesByPath.entries.map(entry => [entry.path, entry.xy]));
+  const { review } = snapshot;
+  const entries = review.files.map(file => ({
+    path: file.path, xy: badges.get(file.path) || (file.version.startsWith('000000:') ? ' D' : ' M'),
+  }));
+  return ok({ entries, review });
+}
+
+/** @param {string} root @param {string} [onlyPath] */
+async function readPathStatus(root, onlyPath) {
+  // Match the paths used by gitDiff/ls-files, including each untracked file.
+  const args = ['status', '--porcelain=v1', '-z'];
+  const listed = await runGit(root, onlyPath
+    ? ['--literal-pathspecs', ...args, '--untracked-files=normal', '--', onlyPath]
+    : [...args, '--untracked-files=all']);
   if (listed.missing) return fail(GIT_UNAVAILABLE);
   if (listed.timedOut) return fail('Git command timed out.');
   if (listed.code !== 0) return fail(listed.stderr.trim() || 'git status failed.');

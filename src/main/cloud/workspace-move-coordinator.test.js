@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+const { withOwnedTempDir } = require('../../shared/fs-safe');
 const { createAuthEpochFence } = require('./cloud-handoff');
 const { computeBundleSha256 } = require('./portable-bundle');
 const { createWorkspaceMoveCoordinator } = require('./workspace-move-coordinator');
@@ -41,6 +42,17 @@ function makeValidBundle(sessionId = 'ses_move_1') {
     blobs: {},
   };
 }
+
+test('workspace move without a publishing destination never packs or claims a new location', async () => {
+  const coordinator = createWorkspaceMoveCoordinator({
+    stagingRoot: os.tmpdir(),
+    getAuthState: () => ({ authEpoch: 1, signedIn: true, serverOrigin: 'https://cloud.example' }),
+    packGitSnapshot: () => assert.fail('must not capture a snapshot without a destination'),
+  });
+  await assert.rejects(coordinator.moveWorkspace({
+    requestId: 'req-no-target', sourceMachineRef: 'local', targetMachineRef: 'cloud:space-1', workspaceRef: 'repo:demo',
+  }), { code: 'MOVE_TARGET_UNAVAILABLE' });
+});
 
 test('workspace-move-coordinator commits cleanly through staging + authEpoch CAS and supports idempotent replay', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-move-ok-'));
@@ -200,6 +212,62 @@ test('workspace-move-coordinator aborts atomically and cleans staging when authE
   assert.equal(committed, false, 'commit must abort when authEpoch drifted');
   assert.equal(unfrozen, true, 'source session must be unfrozen on abort');
   assert.equal(fs.existsSync(coordinator.getStagingPathForMove('move-epoch-1')), false, 'staging dir must be deleted on CAS conflict');
+});
+
+test('a move cannot switch Space during staging or replay another Space’s receipt', async () => {
+  await withOwnedTempDir('wisle-move-space-', async (root) => {
+    let space = 'one';
+    let commits = 0;
+    const move = {
+      requestId: 'req-scope', moveId: 'move-scope',
+      sourceMachineRef: 'local', targetMachineRef: 'cloud:one', workspaceRef: 'repo:demo',
+    };
+    const coordinator = createWorkspaceMoveCoordinator({
+      stagingRoot: root,
+      getAuthState: () => ({ authEpoch: 7, accountId: 'same' }),
+      getActiveSpaceId: () => space,
+      verifyStaging: () => { if (space === 'one') space = 'two'; },
+      commitTargetLocation: () => { commits++; },
+    });
+    await assert.rejects(coordinator.moveWorkspace(move), { code: 'MOVE_AUTH_EPOCH_CONFLICT' });
+    assert.equal(commits, 0);
+    assert.equal(fs.existsSync(coordinator.getStagingPathForMove(move.moveId)), false);
+    const current = { ...move, targetMachineRef: 'cloud:two' };
+    assert.equal((await coordinator.moveWorkspace(current)).status, 'committed');
+    space = 'three';
+    await assert.rejects(coordinator.moveWorkspace(current), { code: 'REQUEST_ID_CONFLICT' });
+    assert.equal(commits, 1);
+    const independent = { ...move, requestId: 'req-three', targetMachineRef: 'cloud:three', expectedGeneration: 1 };
+    assert.equal((await coordinator.moveWorkspace(independent)).generation, 2);
+    assert.equal(commits, 2);
+  });
+});
+
+test('staging failure reclaims only this move’s directory, never an earlier retained package', async () => {
+  await withOwnedTempDir('wisle-move-staging-', async (root) => {
+    const move = {
+      requestId: 'first', moveId: 'persisted',
+      sourceMachineRef: 'local', targetMachineRef: 'cloud:one', workspaceRef: 'repo:demo',
+    };
+    let clockFailed = true;
+    const coordinator = createWorkspaceMoveCoordinator({
+      stagingRoot: root,
+      getAuthState: () => ({ authEpoch: 1 }),
+      now: () => {
+        if (clockFailed) throw new Error('interrupted before manifest');
+        return 123;
+      },
+      commitTargetLocation: () => ({ keepStaging: true }),
+    });
+    const staged = coordinator.getStagingPathForMove(move.moveId);
+    await assert.rejects(coordinator.moveWorkspace(move), /interrupted before manifest/);
+    assert.equal(fs.existsSync(staged), false);
+    clockFailed = false;
+    await coordinator.moveWorkspace(move);
+    await assert.rejects(coordinator.moveWorkspace({ ...move, requestId: 'second' }), { code: 'EEXIST' });
+    const saved = JSON.parse(fs.readFileSync(path.join(staged, 'move-manifest.json'), 'utf8'));
+    assert.equal(saved.requestId, 'first');
+  });
 });
 
 test('workspace-move-coordinator aborts and cleans staging when sourceGeneration drifts before publish CAS', async (t) => {

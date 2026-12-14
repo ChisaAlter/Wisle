@@ -363,6 +363,66 @@ test('recoverInterruptedImport ignores done journals and foreign destHome journa
   fs.rmSync(tree.root, { recursive: true, force: true });
 });
 
+test('an explicit import destination owns plugin conflicts and skipped rows need no installer', async () => {
+  const tree = makeTree();
+  const target = path.join(tree.root, 'another-desktop');
+  const profile = path.join(target, 'profiles', 'web');
+  fs.mkdirSync(profile, { recursive: true });
+  const manifest = JSON.stringify({ dependencies: { 'registry-plugin': '2.1.0' } });
+  fs.writeFileSync(path.join(profile, 'package.json'), manifest);
+  const options = { sourceHome: tree.source, destHome: target, userDataDir: tree.userData,
+    agentsSkillsRoot: path.join(tree.root, 'empty') };
+  const { runImport, scanImportAsync, importPlugins } = require('./data-import');
+  const row = (await scanImportAsync(options)).plugins.find(p => p.name === 'registry-plugin');
+  assert.equal(row.alreadyInstalled, true);
+  assert.equal(row.installedSpec, '2.1.0');
+  const kept = await runImport({ ...options, selectedPluginNames: ['registry-plugin', 'file-plugin', 'registry-plugin'] });
+  assert.equal(kept.ok, true);
+  assert.deepEqual(kept.plugins.map(p => [p.name, p.status, p.reason]), [
+    ['registry-plugin', 'skipped', 'installed'], ['file-plugin', 'skipped', 'local-spec'],
+  ]);
+  assert.equal(fs.readFileSync(path.join(profile, 'package.json'), 'utf8'), manifest);
+  const calls = [];
+  const again = await importPlugins({ ...options, selectedNames: ['registry-plugin', 'registry-plugin'],
+    overwrite: true, installPlugin: async spec => { calls.push(spec); return { ok: true }; } });
+  assert.deepEqual(calls, ['registry-plugin@1.2.3']);
+  assert.equal(again.plugins[0].status, 'installed');
+  assert.equal(fs.existsSync(path.join(tree.dest, 'profiles')), false);
+});
+
+test('a disappeared plugin and an unacknowledged installation each have an explicit outcome', async () => {
+  const tree = makeTree();
+  const { importPlugins } = require('./data-import');
+  const options = { sourceHome: tree.source, destHome: tree.dest, agentsSkillsRoot: path.join(tree.root, 'empty') };
+  const missing = await importPlugins({ ...options, selectedNames: ['gone', 'good-plugin'] });
+  assert.equal(missing.ok, false);
+  assert.deepEqual(missing.plugins.map(row => [row.name, row.status, row.error]), [
+    ['gone', 'failed', 'missing-from-source'], ['good-plugin', 'failed', 'missing-installer'],
+  ]);
+  const unconfirmed = await importPlugins({ ...options, selectedNames: ['registry-plugin'], installPlugin: async () => undefined });
+  assert.equal(unconfirmed.ok, false);
+  assert.equal(unconfirmed.plugins[0].error, 'installer-no-result');
+});
+
+test('conflict-skipped provider sections cannot import their foreign refs; repeated selections count once', async () => {
+  const tree = makeTree();
+  const oldSettings = 'llm-deepseek:\n  apiKeyEnv: LOCAL_REF\n';
+  fs.mkdirSync(tree.dest);
+  fs.writeFileSync(path.join(tree.dest, 'settings.yaml'), oldSettings);
+  fs.writeFileSync(path.join(tree.source, 'settings.yaml'), 'llm-deepseek:\n  apiKeyEnv: OTHER_REF\n');
+  fs.writeFileSync(path.join(tree.source, '.credentials.yaml'), 'version: 1\nrefs:\n  OTHER_REF: synthetic\n');
+  const result = await require('./data-import').runImport({
+    sourceHome: tree.source, destHome: tree.dest, userDataDir: tree.userData,
+    agentsSkillsRoot: path.join(tree.root, 'empty'), selectedSettingIds: ['llm-deepseek', 'llm-deepseek'],
+    selectedRels: ['proj/sess-a', 'proj/sess-a'],
+  });
+  assert.equal(fs.readFileSync(path.join(tree.dest, 'settings.yaml'), 'utf8'), oldSettings);
+  assert.equal(fs.existsSync(path.join(tree.dest, '.credentials.yaml')), false);
+  assert.deepEqual(result.credentials, []);
+  assert.deepEqual(result.settings, [{ id: 'llm-deepseek', status: 'skipped' }]);
+  assert.equal(result.sessions.length, 1);
+});
+
 test('importPlugins skips templates and local specs, and reinstalls selected names', async () => {
   const tree = makeTree();
   const calls = [];
@@ -892,6 +952,87 @@ test('runImport honours AbortSignal between session copies and stays resumable',
   const journal = readImportJournal(tree.userData);
   assert.equal(journal.phase, 'copying', 'a cancelled import must stay recoverable like an interrupted one');
   fs.rmSync(tree.root, { recursive: true, force: true });
+});
+
+test('v4-only homes reopen without a first-run hold and copy the newest log plus original attachments', async () => {
+  const tree = makeTree();
+  const source = path.join(tree.root, 'dsh4');
+  const rel = 'work/my-session';
+  const dir = path.join(source, 'sessions', rel);
+  fs.mkdirSync(dir, { recursive: true });
+  const log = Buffer.from('{"type":"session","version":4,"id":"my-session","cwd":"/some/work","createdAt":1797096244657,"isSeeded":false}\n'
+    + '{"type":"session/title","seq":7,"data":{"title":"鲸屿对话"}}\n');
+  const encoded = require('node:zlib').zstdCompressSync(log);
+  fs.writeFileSync(path.join(dir, 'session.v4.jsonl.zstd'), encoded);
+  const options = { sourceHome: source, destHome: tree.dest, userDataDir: tree.userData,
+    agentsSkillsRoot: path.join(tree.root, 'empty') };
+  const { scanImportAsync, probeImportHold, runImport } = require('./data-import');
+  assert.equal(probeImportHold(options).hold, true);
+  assert.equal((await scanImportAsync(options)).sessions[0].title, '鲸屿对话');
+  // A different encoding of the previous generation is not a collision.
+  fs.writeFileSync(path.join(dir, 'session.v3.jsonl'), '{"type":"session/title","title":"past"}\n');
+  fs.mkdirSync(path.join(source, 'attachments'));
+  fs.writeFileSync(path.join(source, 'attachments', 'test.txt'), 'image-data');
+  const [row] = (await scanImportAsync(options)).sessions;
+  assert.equal(row.mixedEncoding, false);
+  assert.equal(row.title, '鲸屿对话');
+  const outcome = await runImport({ ...options, selectedRels: [rel], importAttachments: true });
+  assert.equal(outcome.sessions[0].status, 'copied');
+  assert.deepEqual(fs.readFileSync(path.join(tree.dest, 'sessions', rel, 'session.v4.jsonl.zstd')), encoded);
+  assert.equal(fs.readFileSync(path.join(tree.dest, 'attachments', 'test.txt'), 'utf8'), 'image-data');
+  const checkpoint = path.join(tree.dest, 'storages', 'session_projcache', 'sessions', 'my-session.json');
+  const hint = JSON.parse(fs.readFileSync(checkpoint, 'utf8'));
+  assert.deepEqual(hint.record, {
+    identity: { createdAt: 1797096244657, cwd: '/some/work', isSeeded: false },
+    rows: { title: { ver: 1, seq: 7, val: '鲸屿对话' } },
+  }, 'only a listing hint, never a checkpoint eligible to seed hydration');
+  fs.unlinkSync(path.join(tree.dest, 'sessions', rel, 'session.v3.jsonl'));
+  assert.equal(probeImportHold(options).hold, false);
+  const after = await scanImportAsync(options);
+  assert.equal(after.destEmpty, false);
+  assert.equal(after.sessions[0].conflict, true);
+  assert.equal((await runImport({ ...options, selectedRels: [rel] })).sessions[0].status, 'skipped');
+});
+
+test('a late destination and a local projection cache are never replaced by a title hint', async () => {
+  const tree = makeTree();
+  const { scanImportAsync, importSessions } = require('./data-import');
+  const options = { sourceHome: tree.source, destHome: tree.dest, userDataDir: tree.userData,
+    selectedRels: ['proj/sess-b'], importAttachments: false, agentsSkillsRoot: path.join(tree.root, 'empty') };
+  const log = '{"type":"session","id":"sess-b","createdAt":42,"isSeeded":false,"cwd":"/here"}\n'
+    + '{"type":"session/title","seq":5,"data":{"title":"Imported"}}\n';
+  fs.writeFileSync(path.join(tree.source, 'sessions/proj/sess-b/session.jsonl'), log);
+  const scan = await scanImportAsync(options);
+  const local = path.join(tree.dest, 'sessions/proj/sess-b/session.jsonl');
+  fs.mkdirSync(path.dirname(local), { recursive: true });
+  fs.writeFileSync(local, 'keep');
+  const file = path.join(tree.dest, 'storages/session_projcache/sessions/sess-b.json');
+  assert.equal((await importSessions({ ...options, scan })).sessions[0].status, 'skipped');
+  assert.equal(fs.readFileSync(local, 'utf8'), 'keep');
+  assert.equal(fs.existsSync(file), false);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, 'local cache');
+  assert.equal((await importSessions({ ...options, scan, overwrite: true })).sessions[0].status, 'copied');
+  assert.equal(fs.readFileSync(local, 'utf8'), log);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'local cache');
+});
+
+test('conflicting encodings or a future generation are not offered as a supported session', async () => {
+  const tree = makeTree();
+  const sourceHome = path.join(tree.root, 'unknown');
+  const options = { sourceHome, destHome: tree.dest, agentsSkillsRoot: path.join(tree.root, 'empty') };
+  const { scanImportAsync, probeImportHold } = require('./data-import');
+  for (const dir of ['future', 'ambiguous']) {
+    const where = path.join(sourceHome, 'sessions', dir);
+    fs.mkdirSync(where, { recursive: true });
+    fs.writeFileSync(path.join(where, 'session.v4.jsonl'), '{}\n');
+    fs.writeFileSync(path.join(where, dir === 'future' ? 'session.v5.jsonl' : 'session.v4.jsonl.zstd'), 'bad');
+  }
+  const scan = await scanImportAsync(options);
+  assert.equal(scan.sourceHasData, false);
+  assert.equal(probeImportHold(options).hold, false);
+  assert.equal(scan.sessions.find(r => r.rel === 'future').unsupported, true);
+  assert.equal(scan.sessions.find(r => r.rel === 'ambiguous').mixedEncoding, true);
 });
 
 test('a desktop home with v3 compressed sessions is not held for first-run import', async () => {

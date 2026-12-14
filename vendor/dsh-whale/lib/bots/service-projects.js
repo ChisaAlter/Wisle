@@ -127,17 +127,17 @@ function parseLegacyProjectObject(raw, id) {
   const fallbackTitle = rawPath ? path.basename(rawPath) : id;
   const title = String(raw.title ?? raw.name ?? fallbackTitle).trim() || id;
   const goal = typeof raw.goal === 'string' && raw.goal.trim() ? raw.goal.trim() : null;
-  return { exists: true, malformed: false, id, title, rawPath, goal };
+  return { exists: true, malformed: false, id, title, rawPath, goal, tasks: Array.isArray(raw.tasks) ? raw.tasks : [] };
 }
 
 /** @param {string} dshHome @param {string} id */
-function readLegacyProjectJson(dshHome, id) {
+export function readLegacyProjectJson(dshHome, id) {
   if (!dshHome || !SAFE_LEGACY_ID_RE.test(id) || id === '.' || id === '..') {
-    return { exists: false };
+    return /** @type {const} */ ({ exists: false });
   }
   const filePath = path.join(dshHome, 'projects', id, 'project.json');
-  if (!fs.existsSync(filePath)) return { exists: false };
   try {
+    if (!fs.lstatSync(filePath, { throwIfNoEntry: false })?.isFile()) return /** @type {const} */ ({ exists: false });
     return parseLegacyProjectObject(JSON.parse(fs.readFileSync(filePath, 'utf8')), id);
   } catch {
     return { exists: true, malformed: true, id, title: id, rawPath: null, goal: null };
@@ -298,12 +298,12 @@ export function resolveBoundWorkspaceContext(runtimeOrCtx, botOrBindingId, optio
 }
 
 /**
- * List bindable Harness workspaces (from `workspaceRegistry` only).
+ * Keep registry workspaces distinct from read-only project archives.
  * @param {any} hostCtx
  * @param {{ dshHome?: string, extraForbiddenRoots?: string[] }} [options]
  */
 export async function listBindableWorkspaces(hostCtx, options = {}) {
-  /** @type {Map<string, { id: string, title: string, path: string | null, kind: 'cloud' | 'workspace' }>} */
+  /** @type {Map<string, { id: string, title: string, path: string | null, kind: 'cloud' | 'workspace' | 'project', hasLegacy?: boolean }>} */
   const byId = new Map();
   const wsReg = getCtxService(hostCtx, 'workspaceRegistry');
   const dshHome = String(options.dshHome ?? process.env.DSH_HOME ?? '').trim();
@@ -326,5 +326,37 @@ export async function listBindableWorkspaces(hostCtx, options = {}) {
     }
   }
   const workspaces = [...byId.values()];
-  return { workspaces, projects: workspaces };
+  const projects = new Map(byId);
+  for (const legacy of await listLegacyProjectOptions(dshHome)) {
+    const existing = byId.get(legacy.id);
+    projects.set(legacy.id, existing ? { ...existing, hasLegacy: true } : legacy);
+  }
+  return { workspaces, projects: [...projects.values()] };
+}
+
+/** @param {string} dshHome */
+async function listLegacyProjectOptions(dshHome) {
+  if (!dshHome) return [];
+  const root = path.join(dshHome, 'projects');
+  let entries;
+  try {
+    entries = await fs.promises.readdir(root, { withFileTypes: true });
+  } catch {
+    return []; // A missing archive must not hide current workspaces.
+  }
+  const options = [];
+  for (const entry of entries) {
+    const id = entry.name;
+    if (!entry.isDirectory() || !SAFE_LEGACY_ID_RE.test(id)) continue;
+    const file = path.join(root, id, 'project.json');
+    try {
+      if (!(await fs.promises.lstat(file)).isFile()) continue;
+      const legacy = parseLegacyProjectObject(JSON.parse(await fs.promises.readFile(file, 'utf8')), id);
+      if (legacy.malformed) continue;
+      options.push({ id, title: legacy.title, path: legacy.rawPath, kind: /** @type {const} */ ('project') });
+    } catch {
+      // Ignore a single missing or malformed archive; the others remain available.
+    }
+  }
+  return options;
 }

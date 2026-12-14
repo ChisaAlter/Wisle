@@ -109,8 +109,6 @@ function appLayerOf(relPath) {
   return 2;
 }
 
-// #442: the monolith is split by page/feature; no single file may grow back
-// past the 800-line ceiling the split guarantees.
 test('app.js and every mobile/web/app module stay within the 800-line ceiling', () => {
   assert.ok(appFiles.length > 0, 'expected split modules under mobile/web/app/');
   const oversized = [...sources.entries()]
@@ -119,8 +117,6 @@ test('app.js and every mobile/web/app module stay within the 800-line ceiling', 
   assert.deepEqual(oversized, []);
 });
 
-// Split modules must keep using the same DOM ids; a typo in a moved el() call
-// silently renders nothing, so pin every literal lookup against index.html.
 test('every literal el() id used by the app exists in index.html', () => {
   const ids = new Set();
   for (const text of sources.values()) {
@@ -130,8 +126,6 @@ test('every literal el() id used by the app exists in index.html', () => {
   assert.deepEqual(missing, []);
 });
 
-// Storage keys are part of the user-data contract; the split must not rename
-// or drop any of them.
 test('phone preference storage keys are unchanged', () => {
   const text = [...sources.values()].join('\n');
   const keys = [...text.matchAll(/'(dsh-phone-[a-z-]+)'/g)].map((m) => m[1]);

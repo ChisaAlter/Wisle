@@ -1,4 +1,3 @@
-// app/files.js — split from app.js (#442).
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { hostCall } from '../host/backend.js';
 import { fileArgs, fileEntries, isImagePath, fileReadArgs, imagePreview, filePage, fileSize, FILE_PAGE_LINES, pathSegments, parentPath } from '../host/desktop.js?v=20261028-mobile';
@@ -10,9 +9,9 @@ import { options, state } from './context.js?v=20261117-app-split';
 import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { descNode, fieldInput, folderIcon, ghostButton, noticeNode, primaryButton } from './nodes.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
-import { resetAutomationPane } from './automation.js?v=20261209-terminal-auto';
+import { openAutomationPane, resetAutomationPane } from './automation.js?v=20261209-terminal-auto';
 // @ts-expect-error -- browser cache-busting query string
-import { resetTerminalPane } from './terminal.js?v=20261209-terminal-auto';
+import { openTerminalTab, resetTerminalPane } from './terminal.js?v=20261209-terminal-auto';
 
 const insertMention = (/** @type {any} */ path = undefined) => emit(AppEvents.COMPOSER_INSERT_MENTION, path);
 const renderLightbox = () => emit(AppEvents.RENDER_LIGHTBOX);
@@ -26,6 +25,20 @@ export function resetWorkPanes() {
   state.diffPane = null;
   resetTerminalPane();
   resetAutomationPane();
+}
+
+/** @param {boolean} online */
+export function reconnectWorkPanes(online) {
+  if (!state.settingsOpen) return;
+  const workspace = state.settingsPane === '工作区';
+  const terminal = workspace && state.wsTab === 'terminal';
+  const automation = state.settingsPane === '自动化' || (workspace && state.wsTab === 'automation');
+  if (!online) {
+    if (terminal || automation) renderSettings();
+    return;
+  }
+  if (terminal) openTerminalTab();
+  if (automation) openAutomationPane();
 }
 
 function ensureFilesPane() {

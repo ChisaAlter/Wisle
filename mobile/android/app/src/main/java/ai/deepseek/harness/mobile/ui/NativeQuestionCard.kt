@@ -219,6 +219,7 @@ internal fun NativeQuestionCard(
                                             selectedMap[item.id] = if (option.label in current) current - option.label else current + option.label
                                         } else {
                                             selectedMap[item.id] = listOf(option.label)
+                                            customMap.remove(item.id)
                                         }
                                     },
                             ) {
@@ -271,8 +272,15 @@ internal fun NativeQuestionCard(
                         }
                         NativeField(
                             value = customMap[item.id].orEmpty(),
-                            onValueChange = { customMap[item.id] = it },
-                            label = "其他补充说明（可选）",
+                            onValueChange = {
+                                customMap[item.id] = it
+                                if (!item.multiSelect && it.isNotBlank()) selectedMap.remove(item.id)
+                            },
+                            label = when {
+                                item.options.isEmpty() -> "输入回答"
+                                item.multiSelect -> "其他补充说明（可选）"
+                                else -> "其他回答"
+                            },
                             enabled = enabled,
                         )
                     }

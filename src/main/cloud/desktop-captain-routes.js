@@ -26,7 +26,7 @@ const {
 const { executeDecisionLedgerAction } = require('../approval-monitor/decision-ledger-service');
 
 const VALID_MACHINE_KINDS = new Set(['local', 'cloud', 'paired-device', 'ssh']);
-const VALID_SPACE_SESSION_ACTIONS = new Set(['start', 'status', 'stop', 'fetch-diff']);
+const VALID_SPACE_SESSION_ACTIONS = new Set(['start', 'status', 'stop', 'resume', 'fetch-diff']);
 const VALID_BILLING_ACTIONS = new Set(['reserve', 'settle', 'release', 'meter']);
 const VALID_CLOUD_MACHINE_SIZES = new Set(['s_1c2g', 'm_2c4g']);
 
@@ -321,20 +321,6 @@ async function handleDesktopCloudMachines(req, res, desktop, { readJsonPayload, 
       label: 'Local Desktop',
       capabilities: ['worktree', 'same-folder', 'subprocess', 'fs', 'git'],
     });
-    if (typeof desktop.cloudStatus === 'function') {
-      const st = await desktop.cloudStatus({});
-      if (st?.signedIn) {
-        candidates.push({
-          machineRef: 'cloud:default',
-          kind: 'cloud',
-          online: true,
-          label: 'Wisle Cloud Sandbox',
-          capabilities: ['worktree', 'sandbox', 'diff'],
-          sizes: ['s_1c2g', 'm_2c4g'],
-          ...(st.activeSpaceId ? { spaceId: st.activeSpaceId } : {}),
-        });
-      }
-    }
     if (typeof desktop.listSshMachines === 'function') {
       const sshList = await desktop.listSshMachines(parsed.request);
       if (Array.isArray(sshList)) candidates.push(...sshList);
@@ -434,6 +420,9 @@ function parseOptionalSpaceSessionInputs(payload) {
   if (payload.workspaceRef !== undefined) extra.workspaceRef = payload.workspaceRef;
   if (typeof payload.dispatchId === 'string' && payload.dispatchId.trim()) extra.dispatchId = payload.dispatchId.trim();
   if (Number.isFinite(payload.leaseTtlMs) && Number(payload.leaseTtlMs) > 0) extra.leaseTtlMs = Number(payload.leaseTtlMs);
+  if (payload.action === 'resume' && isPlainObject(payload.checkpoint)) {
+    extra.checkpoint = { sessionId: payload.checkpoint.sessionId, messageSeq: payload.checkpoint.messageSeq };
+  }
   if (payload.prompt !== undefined) {
     if (typeof payload.prompt !== 'string' || !payload.prompt.trim()) {
       return { ok: false, error: 'prompt must be a non-empty string' };
@@ -587,6 +576,7 @@ function parseCloudBillingRequest(payload) {
       dispatchId,
       ...(typeof payload.reservationId === 'string' && payload.reservationId.trim() ? { reservationId: payload.reservationId.trim() } : {}),
       ...(payload.estimatedUsd !== undefined ? { estimatedUsd: Number(payload.estimatedUsd) } : {}),
+      ...(payload.costKnown === false ? { costKnown: false } : {}),
       ...(payload.actualUsd !== undefined ? { actualUsd: Number(payload.actualUsd) } : {}),
       ...(payload.deltaUsd !== undefined ? { deltaUsd: Number(payload.deltaUsd) } : {}),
       ...(payload.cumulativeUsd !== undefined ? { cumulativeUsd: Number(payload.cumulativeUsd) } : {}),

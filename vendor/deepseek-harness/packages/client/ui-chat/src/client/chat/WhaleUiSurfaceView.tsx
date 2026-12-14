@@ -5,6 +5,22 @@ import { WhaleUiFrame } from './WhaleUiFrame.tsx'
 
 type Props = PropsRuntime<'surfaces.whale-ui'> & PropsLocale<'chat'> & InjectFace<WhaleUiInjected>
 
+type TabProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<'chat'> & InjectFace<WhaleUiInjected>
+
+/** Reuse the same viewer and per-instance state as the original chat card. */
+export function WhaleUiSidebarTab(props: TabProps) {
+  const { tab } = props.useTabInfo()
+  const params = tab.navigation.params
+  if (!params || !('card' in params)) return <p role="status">{props.t('whaleUi.reopenFromChat')}</p>
+  return <WhaleUiSurfaceView {...props} {...params.card} active={tab.visible} onClose={tab.actions.close} />
+}
+
+/** Keep the chart title in the live tab rather than storing source text in the layout. */
+export function WhaleUiSidebarTitle({ useTabInfo, t }: PropsRuntime<'sidebar.right.pane.tab.title'> & PropsLocale<'chat'>) {
+  const params = useTabInfo().tab.navigation.params
+  return <>{params && 'card' in params && params.card.title || t('whaleUi.title')}</>
+}
+
 function isJsonPanelSpec(code: string): boolean {
   const trimmed = code.trim()
   if (!trimmed.startsWith('{')) return false

@@ -441,6 +441,20 @@ function createDeviceTrustManager(options) {
     return { grant: fullGrant, state: nextState };
   }
 
+  /** @param {string} grantId @param {string} remoteGrantId */
+  function linkRemoteGrant(grantId, remoteGrantId) {
+    const state = load();
+    if (!state.standingGrants.some(grant => grant.grantId === grantId)) return false;
+    writeSealedTrust({
+      version: 1,
+      mode: state.mode,
+      trustedWorkspaces: state.trustedWorkspaces,
+      standingGrants: state.standingGrants.map(grant => grant.grantId === grantId ? { ...grant, remoteGrantId } : grant),
+      updatedAtMs: now(),
+    });
+    return true;
+  }
+
   /**
    * Revoke an existing standing grant by ID and re-seal.
    * @param {string} grantId
@@ -589,6 +603,7 @@ function createDeviceTrustManager(options) {
           botId: request.botId,
           deviceId: request.deviceId,
           logicalRepoKey: request.logicalRepoKey,
+          workspacePath: pathCheck.workspacePath,
           relativePath: pathCheck.relativePath,
           additionalRelativePaths: pathCheck.additionalRelativePaths,
           additionalPathOutsideCwd: pathCheck.additionalPathOutsideCwd,
@@ -638,6 +653,7 @@ function createDeviceTrustManager(options) {
     resetAfterTamper,
     setMode,
     issueStandingGrant,
+    linkRemoteGrant,
     revokeStandingGrant,
     trustWorkspace,
     evaluateInboundAction,

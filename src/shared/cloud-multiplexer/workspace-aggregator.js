@@ -12,7 +12,6 @@ const { rewriteValueToVirtual } = require('./wire-rewriter.js');
 const {
   AsyncQueue,
   combineSignals,
-  computeBackoffMs,
 } = require('./stream-utils.js');
 
 /**
@@ -171,18 +170,12 @@ function buildMergedWorkspaceBaseline(localState, cloudStates) {
  * Create the `openWorkspaceFollow` handler.
  * @param {object} deps
  * @param {import('./stream-utils.js').NormalizedBackend} deps.local
- * @param {Map<string, import('./stream-utils.js').NormalizedBackend>} deps.cloudBackends
  * @param {import('./id-routing.js').IdRouter} deps.router
- * @param {ReturnType<import('./events-mux.js').createEventsMultiplexer>} deps.eventsMux
- * @param {(ms: number, signal: AbortSignal) => Promise<void>} deps.waitBackoffOrRecovery
- * @param {Set<() => void>} deps.streamWakeListeners
- * @param {number} [deps.backoffBaseMs]
- * @param {number} [deps.backoffFactor]
- * @param {number} [deps.backoffMaxMs]
- * @param {boolean} [deps.jitter]
+ * @param {(endpoint: string, payload: unknown, signal: AbortSignal, accept: (spaceId: string, frame: Record<string, unknown>) => void,
+ *   remove: (spaceId: string) => void, onRetry: (spaceId: string, available: boolean) => void) => void} deps.followCloudSpaces
  */
 function createWorkspaceFollowOpener(deps) {
-  const { local, cloudBackends, router, eventsMux, waitBackoffOrRecovery, streamWakeListeners } = deps;
+  const { local, router, followCloudSpaces } = deps;
 
   /**
    * @param {unknown} payload
@@ -202,7 +195,6 @@ function createWorkspaceFollowOpener(deps) {
     const localState = { items: [], archivedSessionIds: [], pinnedSessionIds: [], scratchCwd: '' };
     /** @type {Map<string, Record<string, unknown>>} */
     const cloudStates = new Map();
-    const startedSpaces = new Set();
     let baselineEmitted = false;
 
     const emitMergedOrder = () => {
@@ -274,60 +266,21 @@ function createWorkspaceFollowOpener(deps) {
       queue.push(rewritten);
     };
 
-    /** @param {string} spaceId */
-    const runCloudWorkspaceFollow = async (spaceId) => {
-      let attempt = 0;
-      while (!streamSignal.aborted) {
-        const backend = cloudBackends.get(spaceId);
-        if (!backend || typeof backend.rpc.open !== 'function') break;
-        if (!backend.isAvailable()) {
-          await waitBackoffOrRecovery(computeBackoffMs(1, deps), streamSignal);
-          continue;
-        }
-        const genCleanup = combineSignals([streamSignal]);
-        const stopOnRecover = eventsMux.onRecovered((info) => {
-          if (info.spaceId === spaceId && info.isReconnect) {
-            genCleanup.abort(new Error('cloud workspace/follow reconnect refresh'));
-          }
-        });
-        try {
-          for await (const rawFrame of backend.rpc.open('/api', 'workspace/follow', payload, genCleanup.signal)) {
-            if (streamSignal.aborted || genCleanup.signal.aborted) break;
-            if (!isPlainRecord(rawFrame)) continue;
-            attempt = 0;
-            const rewritten = /** @type {Record<string, unknown>} */ (
-              rewriteValueToVirtual('workspace/follow', rawFrame, spaceId, router, 'connected')
-            );
-            handleCloudFrame(spaceId, rewritten);
-          }
-        } catch {
-          /* Cloud workspace/follow error is isolated; local continues uninterrupted */
-        } finally {
-          stopOnRecover();
-          genCleanup.dispose();
-        }
-        if (streamSignal.aborted || !cloudBackends.has(spaceId)) break;
-        const cs = cloudStates.get(spaceId);
-        if (cs && baselineEmitted) {
-          const nextState = backend.isAvailable() ? 'reconnecting' : 'disconnected';
-          cloudStates.set(spaceId, markWorkspaceStateCloudStatus(cs, spaceId, nextState));
-          queue.push({ type: 'replace', value: buildMergedWorkspaceBaseline(localState, cloudStates) });
-        }
-        attempt += 1;
-        await waitBackoffOrRecovery(computeBackoffMs(attempt, deps), streamSignal);
+    followCloudSpaces('workspace/follow', payload, streamSignal, (spaceId, frame) => {
+      const rewritten = /** @type {Record<string, unknown>} */ (
+        rewriteValueToVirtual('workspace/follow', frame, spaceId, router, 'connected')
+      );
+      handleCloudFrame(spaceId, rewritten);
+    }, spaceId => {
+      if (cloudStates.delete(spaceId) && baselineEmitted) {
+        queue.push({ type: 'replace', value: buildMergedWorkspaceBaseline(localState, cloudStates) });
       }
-    };
-
-    const ensureWorkspaceClouds = () => {
-      if (streamSignal.aborted) return;
-      for (const spaceId of cloudBackends.keys()) {
-        if (startedSpaces.has(spaceId)) continue;
-        startedSpaces.add(spaceId);
-        void runCloudWorkspaceFollow(spaceId).finally(() => { startedSpaces.delete(spaceId); });
-      }
-    };
-    streamWakeListeners.add(ensureWorkspaceClouds);
-    ensureWorkspaceClouds();
+    }, (spaceId, available) => {
+      const current = cloudStates.get(spaceId);
+      if (!current || !baselineEmitted) return;
+      cloudStates.set(spaceId, markWorkspaceStateCloudStatus(current, spaceId, available ? 'reconnecting' : 'disconnected'));
+      queue.push({ type: 'replace', value: buildMergedWorkspaceBaseline(localState, cloudStates) });
+    });
 
     void (async () => {
       try {
@@ -339,14 +292,12 @@ function createWorkspaceFollowOpener(deps) {
         if (streamSignal.aborted) queue.end();
         else queue.fail(error);
       } finally {
-        streamWakeListeners.delete(ensureWorkspaceClouds);
         cleanup.abort();
         cleanup.dispose();
       }
     })();
 
     return queue.iterate(streamSignal, () => {
-      streamWakeListeners.delete(ensureWorkspaceClouds);
       cleanup.abort();
       cleanup.dispose();
     });

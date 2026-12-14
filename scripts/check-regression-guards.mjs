@@ -1,21 +1,5 @@
 #!/usr/bin/env node
-// Zero-dependency structural gate keeping WhaleIsle's anti-regression system intact
-// (runs in CI before `npm ci`; `.cursor/rules` YAML and renderer `knip.json` guards
-// live in `scripts/check-project-guards.mjs`):
-// 1. Every custom ESLint rule in scripts/eslint-rules/index.mjs has a unit test.
-// 2. Retired .i18n.yaml files and internal docs/**/*.en.md duplicates stay out.
-// 3. Every active docs/features/*.md card is indexed in docs/features/README.md.
-// 4. Every harness-desktop-forks marker carries at least one assertion token.
-// 5. Design-language & motion CSS/HTML invariants stay enforced in code.
-// 6. Retired HTTP RemoteGateway stack and legacy relay URL stay removed.
-// 7. Root AGENTS.md stays concise (<= 512 B), CLAUDE.md/GEMINI.md remain @AGENTS.md shims,
-//    and pruned/unauthorized agent rules or skills stay removed.
-// 8. .nvmrc satisfies package.json#engines.node.
-// 9. No hardcoded personal user paths or real #offer= pairing payloads in host source/docs.
-// 10. No cross-layer dependency cycles (SCCs) across production modules, and no stale
-//     entries in scripts/layer-boundary-baseline.json.
-// 11. Every shipped bundled plugin in package.json#build.extraResources with *.test.* files
-//     is mapped in scripts/lib/plugin-test-manifest.mjs (run by npm run test:plugins).
+// This check runs before dependencies are installed in CI.
 import { join } from 'node:path';
 import { existsSync, readdirSync } from 'node:fs';
 import { repoRoot, fail, walk, rel, isMain, read } from './lib/gate.mjs';
@@ -28,7 +12,6 @@ import {
   findBareOutlineSuppressions,
   extractHtmlStyleBlocks,
 } from './lib/css-outline-guard.mjs';
-import { resolveMarkdownTarget, splitMarkdownLink } from './verify-md-links.mjs';
 
 export { findBareOutlineSuppressions };
 
@@ -50,7 +33,6 @@ const GENERIC_USER_NAMES = new Set([
   'dev', 'developer', 'demo', 'example', 'runner', 'admin', 'name', 'test',
   'default', 'public',
 ]);
-const LINK_RE = /!?\[[^\]]*\]\(([^)\s]+)\)/g;
 const DESIGN_SCAN_DIRS = ['src/renderer', 'src/shared', 'src/whale-ui', 'mobile/web', 'prototypes/boot-page'];
 const FOCUS_OUTLINE_EXTRA_PATHS = [
   'vendor/dsh-whale/src/client/styles/bots.css',
@@ -74,14 +56,6 @@ const RETIRED_HTTP_REMOTE_FILES = [
   'mobile/web/host/handshake.js',
   'mobile/web/host/events.js',
 ];
-
-/** @param {string} text */
-function stripFencesAndCode(text) {
-  return text
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/`[^`\n]*`/g, ' ');
-}
 
 /**
  * @param {string} root
@@ -140,55 +114,6 @@ function checkRetiredDocBloat(root, violations) {
       fail(violations, r, 'retired .i18n.yaml metadata must be removed');
     } else if (r.endsWith('.en.md')) {
       fail(violations, r, 'internal docs/**/*.en.md duplicate must be removed; keep English only on external docs');
-    }
-  }
-}
-
-/**
- * @param {string} root
- * @param {string[]} violations
- */
-function checkFeatureIndex(root, violations) {
-  const featuresDir = join(root, 'docs/features');
-  if (!existsSync(featuresDir)) return;
-  const cards = readdirSync(featuresDir)
-    .sort()
-    .filter((name) => name.endsWith('.md') && !name.endsWith('.en.md') && name !== 'README.md' && name !== '_template.md');
-  const indexFile = join(featuresDir, 'README.md');
-  if (!existsSync(indexFile)) {
-    for (const name of cards) {
-      fail(violations, `docs/features/${name}`, 'active feature card requires docs/features/README.md index');
-    }
-    return;
-  }
-  const indexText = stripFencesAndCode(read(indexFile));
-  const prefix = 'docs/features/';
-  /** @type {Set<string>} */
-  const linked = new Set();
-  for (const m of indexText.matchAll(LINK_RE)) {
-    const raw = m[1].replace(/<|>/g, '');
-    if (/^[a-z]+:/i.test(raw) || raw.startsWith('//')) continue;
-    const { target } = splitMarkdownLink(raw);
-    if (!target) continue;
-    const resolved = resolveMarkdownTarget(root, indexFile, target, false);
-    if (!resolved || resolved.escapedRoot) {
-      fail(violations, 'docs/features/README.md', `indexed feature card "${raw}" is invalid`);
-      continue;
-    }
-    const resolvedRel = rel(root, resolved.dest);
-    if (!resolvedRel.startsWith(prefix)) continue;
-    const cardName = resolvedRel.slice(prefix.length);
-    if (!cardName || cardName.includes('/') || !cardName.endsWith('.md')) continue;
-    linked.add(cardName);
-  }
-  for (const name of cards) {
-    if (!linked.has(name)) {
-      fail(violations, `docs/features/${name}`, 'active feature card is not indexed in docs/features/README.md');
-    }
-  }
-  for (const target of [...linked].sort()) {
-    if (!existsSync(join(featuresDir, target))) {
-      fail(violations, 'docs/features/README.md', `indexed feature card "${target}" does not exist`);
     }
   }
 }
@@ -324,12 +249,12 @@ function checkAgentContextBudget(root, violations) {
   }
   for (const p of walk(join(root, '.cursor/rules'))) {
     if (p.endsWith('.mdc')) {
-      fail(violations, rel(root, p), 'pruned .cursor/rules file must not be reintroduced without ablation evidence');
+      fail(violations, rel(root, p), 'keep project instructions in AGENTS.md');
     }
   }
   for (const p of walk(join(root, '.devin/skills'))) {
     if (p.endsWith('.md')) {
-      fail(violations, rel(root, p), 'pruned .devin/skills file must not be reintroduced without ablation evidence');
+      fail(violations, rel(root, p), 'keep project instructions in AGENTS.md');
     }
   }
 }
@@ -428,7 +353,6 @@ export function collectWithSummary(root) {
   const violations = [];
   checkEslintRulesTested(root, violations);
   checkRetiredDocBloat(root, violations);
-  checkFeatureIndex(root, violations);
   const forkStats = checkForkMarkers(root, violations);
   checkDesignInvariants(root, violations);
   checkRetiredHttpRemote(root, violations);

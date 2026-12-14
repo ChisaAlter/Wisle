@@ -377,14 +377,19 @@ test('prompt-engine: linkedSkills/CREW.md/plan.md injection, Worker inheritance,
   assert.ok(inspected.live.identityPrompt.includes('实证交付'));
   assert.ok(inspected.live.identityPrompt.includes('禁猜接口'));
 
-  // Worker session inherits CREW.md and plan.md read-only without Captain-only tools
-  h.workStore.adoptCrewSession({ sessionId: 'crew-sess-1', botId: bot.id, title: 'Worker 1' });
-  const resolvedWorker = h.mods.promptMod.resolveBotForSession(runtime, { session: { id: 'crew-sess-1' } });
+  // Adopting an ordinary session only links it. Only a real worker gets the worker prompt.
+  h.workStore.adoptCrewSession({ sessionId: 'crew-sess-1', botId: bot.id, title: 'Ordinary chat' });
+  assert.equal(h.mods.promptMod.resolveBotForSession(runtime, { session: { id: 'crew-sess-1' } }), null);
+  const { BOT_WORKER_PRESET_ID } = await importEsm(path.join(BOTS_LIB, '..', 'preset.js'));
+  const resolvedWorker = h.mods.promptMod.resolveBotForSession(runtime, {
+    session: { id: 'worker-sess-1', header: { metadata: { botId: bot.id } } },
+    events: [{ type: 'agent-preset/selected', data: { agentPreset: BOT_WORKER_PRESET_ID } }],
+  });
   assert.equal(resolvedWorker.isWorker, true);
   const workerPrompt = h.mods.promptMod.buildWorkerContextPrompt(bot, homeDir);
   assert.ok(workerPrompt.includes('## CREW.md (Read-Only)'));
   assert.ok(workerPrompt.includes('## plan.md (Read-Only)'));
-  assert.ok(!workerPrompt.includes('bot_reply'));
+  assert.doesNotMatch(workerPrompt, /bot_reply|bot_work_start|needs_you/);
 
   // Pet outbox bubble fix: notify when completed & desktop NOT foreground, suppress when foreground
   const sentBg = h.mods.promptMod.maybeNotifyPetOutbox(runtime, bot, '构建完成，3 个测试全绿。', 'completed');
@@ -400,6 +405,11 @@ test('prompt-engine: linkedSkills/CREW.md/plan.md injection, Worker inheritance,
     'completed',
   );
   assert.equal(sentFg, false);
+  assert.equal(h.mods.promptMod.maybeNotifyPetOutbox(runtime, bot, '', 'error'), true);
+  const failure = JSON.parse(fs.readFileSync(outboxPath, 'utf8').trim().split('\n').at(-1));
+  assert.match(failure.text, /队友对话/);
+  assert.doesNotMatch(failure.text, /error/);
+  assert.equal(h.mods.promptMod.maybeNotifyPetOutbox(runtime, bot, '', 'aborted'), false);
 
   // Rolling 10-entry prompt snapshots + diff
   for (let i = 0; i < 12; i += 1) {

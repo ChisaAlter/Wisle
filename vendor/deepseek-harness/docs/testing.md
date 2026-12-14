@@ -4,7 +4,7 @@ English | [中文](testing.zh.md)
 
 How this repo tests, tier by tier, and the rules that keep a green suite meaningful. Commands live in root [AGENTS.md](../AGENTS.md); linked Agent Notes carry the rationale.
 
-In Wisle, use the [host contribution guide](../../../docs/maintenance/README.md) to choose checks for the change. These tiers describe the available tests, not a mandatory sequence. A test skipped for lack of a key does not establish live provider behavior.
+In Wisle, choose checks using the [contribution guide](../../../CONTRIBUTING.en.md). If a missing key skips a test, identify which behavior remains unverified.
 
 ## Tiers
 

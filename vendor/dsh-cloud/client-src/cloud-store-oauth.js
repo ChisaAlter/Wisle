@@ -146,13 +146,16 @@ export function createCloudOAuthController(ctx) {
       return { ok: false, providers: [] };
     }
     try {
+      const origin = opts?.serverOrigin || getState().serverOrigin;
       const res = await bridge.listAuthProviders(opts);
       if (isDisposed()) return { ok: false, providers: [] };
       const providers = extractAuthProviders(res);
-      setState((prev) => ({ ...prev, authProviders: providers }));
+      if (origin === getState().serverOrigin) {
+        setState((prev) => ({ ...prev, authProviders: providers }));
+      }
       return { ok: true, providers };
     } catch {
-      return { ok: false, providers: getState().authProviders || [] };
+      return { ok: false, providers: [] };
     }
   };
 

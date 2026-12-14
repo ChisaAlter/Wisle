@@ -61,7 +61,8 @@ INSERT INTO bot_items_v6 (
 )
 SELECT
   uid, number, owner_bot_id, chat_id, source, made_by, title, description, done_means,
-  CASE WHEN status = 'working' THEN 'planned' ELSE status END,
+  -- Progress belongs to the item. A new worker must acquire its own lease.
+  status,
   question_event, close_note, version, last_event_id, last_activity_at,
   created_at, updated_at, closed_at, others_last_event_id, snoozed_until,
   wait_note, wait_until, wait_checked_at, assignee_kind,

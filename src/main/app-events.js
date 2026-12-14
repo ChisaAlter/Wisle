@@ -7,10 +7,7 @@ const { getLive2dPet } = require('./desktop-live2d');
 const { devToolsShortcutAllowed, attachDevToolsShortcut } = require('./devtools-shortcut');
 
 /**
- * App-level event handlers extracted from index.js (#439 P3-4), registered
- * only after the single-instance lock is held. Behavior and registration
- * order unchanged.
- *
+ * Register after acquiring the single-instance lock.
  * @param {object} deps
  * @param {import('./app-shell-state').ShellState} deps.state
  * @param {() => void} deps.showForeground

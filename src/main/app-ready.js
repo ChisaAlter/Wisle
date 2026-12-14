@@ -143,14 +143,6 @@ function offerTrustSealRecovery(state, dsh, migration) {
 }
 
 /**
- * The `app.whenReady()` body extracted from index.js (#439 P3-4): legacy
- * shortcut migration, GPU/DSHD_HOME setup, pet and profile configuration, the
- * desktop install control channel, task-control peer, update center, IPC +
- * shortcut service + menu + tray registration, browser guests, embedded
- * Platform documents, media permissions, downloads, launcher preparation and
- * the cold-start gate. Every collaborator arrives explicitly so the entry
- * file only assembles. Behavior unchanged.
- *
  * @param {object} deps
  * @param {import('./app-shell-state').ShellState} deps.state
  * @param {import('./dsh').DshManager} deps.dsh

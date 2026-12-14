@@ -849,8 +849,19 @@ describe('FilesPanel', () => {
     })
     fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'index' } })
     expect(await screen.findByText('apps/web/src/index.ts')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /apps\/web\/src\/index\.ts/ }))
+    const search = screen.getByLabelText('Search files')
+    const row = screen.getByRole('button', { name: /apps\/web\/src\/index\.ts/ })
+    fireEvent.keyDown(search, { key: 'Enter', isComposing: true })
+    expect(openFile).not.toHaveBeenCalled()
+    fireEvent.keyDown(search, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(row)
+    fireEvent.keyDown(row, { key: 'Escape' })
+    expect(document.activeElement).toBe(search)
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(openFile).toHaveBeenCalledTimes(1)
     expect(openFile).toHaveBeenCalledWith('apps/web/src/index.ts')
+    fireEvent.click(row)
+    expect(openFile).toHaveBeenCalledTimes(2)
   })
 
   it('switches to Search mode, toggles flags, renders grouped results, and opens file at line', async () => {
@@ -2831,8 +2842,19 @@ describe('FilesPanel bounded file search and FileTree virtualization', () => {
     expect(screen.getByText('src/app.ts')).toBeTruthy()
     expect(screen.getByText('src/app-utils.ts')).toBeTruthy()
 
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    const topResult = document.activeElement!
+    fireEvent.keyDown(topResult, { key: 'ArrowDown' })
+    expect(document.activeElement).not.toBe(topResult)
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(topResult)
+    fireEvent.keyDown(topResult, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(input)
+
     // Narrowing query keeps matching prior results mounted while pending (no blank screen or empty state).
     fireEvent.change(input, { target: { value: 'app-u' } })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(input)
     expect(screen.getByText('src/app-utils.ts')).toBeTruthy()
     expect(screen.getByRole('status').textContent).toBe('')
     expect(container.querySelector('[data-files-search-empty]')).toBeNull()

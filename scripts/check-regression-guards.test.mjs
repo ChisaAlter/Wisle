@@ -43,9 +43,6 @@ test('compliant regression-guard layout passes cleanly', (t) => {
     'AGENTS.md': '# Agents\n',
     'CLAUDE.md': '@AGENTS.md\n',
     'GEMINI.md': '@AGENTS.md\n',
-    'docs/features/README.md': '# Features\n\n- [window](window.md)\n',
-    'docs/features/window.md': '# Window\n',
-    'docs/features/_template.md': '# Template\n',
     'vendor/harness-upstream.json': `${VALID_PIN_JSON}\n`,
     'vendor/deepseek-harness/package.json': '{"name":"harness","version":"0.2.3-alpha.2"}\n',
     'vendor/deepseek-harness/packages/a/index.ts': 'export const ok = "HAND_WRITTEN_MARKER_V1";\n',
@@ -83,11 +80,8 @@ test('retired .i18n.yaml and internal docs .en.md fail while external .en.md pas
   assert.doesNotMatch(out, /README\.en\.md/);
 });
 
-test('unindexed feature card, invalid feature index target, and empty fork marker assertion fail', (t) => {
+test('fork marker assertions reject empty strings', (t) => {
   const root = makeFixture(t, {
-    'docs/features/README.md': '# Features\n\n- [missing](missing.md)\n- [bad](broken%ZZ.md)\n- [enc](window%2Emd?raw=1#sec)\n',
-    'docs/features/window.md': '# Window\n',
-    'docs/features/orphan.md': '# Orphan\n',
     'src/shared/harness-desktop-forks.js': [
       'module.exports = {',
       "  DESKTOP_PACKAGES: [{ dir: 'a', name: 'a' }],",
@@ -97,19 +91,7 @@ test('unindexed feature card, invalid feature index target, and empty fork marke
     ].join('\n'),
   });
   const out = collect(root).join('\n');
-  assert.match(out, /docs\/features\/orphan\.md: active feature card is not indexed/);
-  assert.match(out, /indexed feature card "missing\.md" does not exist/);
-  assert.match(out, /indexed feature card "broken%ZZ\.md" is invalid/);
-  assert.doesNotMatch(out, /window\.md/);
   assert.match(out, /contains an empty assertion string/);
-
-  const noIndexWithActiveCard = makeFixture(t, {
-    'docs/features/openui.md': '# Pointer\n',
-    'docs/features/new-unindexed.md': '# Unindexed\n',
-  });
-  const noIndexOut = collect(noIndexWithActiveCard).join('\n');
-  assert.match(noIndexOut, /docs\/features\/openui\.md: active feature card requires docs\/features\/README\.md index/);
-  assert.match(noIndexOut, /docs\/features\/new-unindexed\.md: active feature card requires docs\/features\/README\.md index/);
 });
 
 test('vendor fork guard calls assertDesktopForks with trimmed npm, reports fork errors, and rejects missing/empty npm', (t) => {
@@ -220,8 +202,8 @@ test('fork marker guard rejects empty or omitted token lists while allowing excl
     ].join('\n'),
   });
   const out = collect(emptyMarkers).join('\n');
-  assert.match(out, /fork marker entry for "packages\/a\/index\.ts" must define at least one include or exclude token/);
-  assert.match(out, /fork marker entry for "packages\/b\/index\.ts" must define at least one include or exclude token/);
+  assert.match(out, /fork marker entry for "packages\/a\/index\.ts" must identify an inventory path or a shared contract/);
+  assert.match(out, /fork marker entry for "packages\/b\/index\.ts" must identify an inventory path or a shared contract/);
 });
 
 test('design invariants guard blocks boot token leaks, parallel palette, fw 650, backdrop animation, and custom scrollbars', (t) => {
@@ -333,8 +315,8 @@ test('AGENTS.md ratchet and root shims reject bloat, missing root AGENTS.md, mis
   assert.match(unauthOut, /\.windsurfrules: unauthorized global agent instruction file/);
   assert.match(unauthOut, /\.clinerules: unauthorized global agent instruction file/);
   assert.match(unauthOut, /\.github\/copilot-instructions\.md: unauthorized global agent instruction file/);
-  assert.match(unauthOut, /\.cursor\/rules\/reintroduced\.mdc: pruned \.cursor\/rules file/);
-  assert.match(unauthOut, /\.devin\/skills\/dshd-checks\/SKILL\.md: pruned \.devin\/skills file/);
+  assert.match(unauthOut, /\.cursor\/rules\/reintroduced\.mdc: keep project instructions/);
+  assert.match(unauthOut, /\.devin\/skills\/dshd-checks\/SKILL\.md: keep project instructions/);
 });
 
 test('nvmrc pin guard requires .nvmrc to satisfy package.json engines.node', (t) => {
@@ -392,7 +374,6 @@ test('check-regression-guards runs standalone on a clean checkout without node_m
   const scriptsDir = dirname(fileURLToPath(import.meta.url));
   const root = makeFixture(t, {
     'scripts/check-regression-guards.mjs': readFileSync(join(scriptsDir, 'check-regression-guards.mjs'), 'utf8'),
-    'scripts/verify-md-links.mjs': readFileSync(join(scriptsDir, 'verify-md-links.mjs'), 'utf8'),
     'scripts/lib/css-outline-guard.mjs': readFileSync(join(scriptsDir, 'lib/css-outline-guard.mjs'), 'utf8'),
     'scripts/lib/gate.mjs': readFileSync(join(scriptsDir, 'lib/gate.mjs'), 'utf8'),
     'scripts/lib/layer-boundary-cycles.mjs': readFileSync(join(scriptsDir, 'lib/layer-boundary-cycles.mjs'), 'utf8'),

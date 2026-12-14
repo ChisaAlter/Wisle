@@ -322,6 +322,10 @@ describe('AppFrame', () => {
       expect(tracks(frame)[0]).toBe(0)
       expect(sidebarOwner()).toMatchObject({ collapsed: true, width: 0 })
       expect(getByTestId('sidebar-content')).toBeTruthy()
+      const column = getByTestId('sidebar-content').closest<HTMLElement>('[data-dsh-frame-region="sidebar"]')!
+      expect(column.inert).toBe(true)
+      act(() => { instance.actions.toggleSidebar() })
+      expect(column.inert).toBe(false)
       // The caption row keeps the reopen controls; the darwin-only
       // shell.leading seat must not mount a duplicate set.
       expect(queryByTestId('shell.leading-content')).toBeNull()
@@ -337,6 +341,7 @@ describe('AppFrame', () => {
     expect(sidebarOwner()).toEqual({ collapsed: true, width: 56 })
     expect(getByTestId('sidebar-content')).toBeTruthy()
     expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
+    expect(getByTestId('sidebar-content').closest<HTMLElement>('[data-dsh-frame-region="sidebar"]')!.inert).toBe(false)
     // The rail keeps the window chrome housed: no shell.leading seat.
     expect(queryByTestId('shell.leading-content')).toBeNull()
     expect(frame.querySelector('[data-shell-leading-band]')).toBeNull()
@@ -844,6 +849,26 @@ describe('AppFrame — surfaces column and terminal drawer', () => {
     expect(trailingOwner()).toEqual({
       surfaces: 0, rightbarShown: false, terminalDrawer: 0, managedSession: false, density: 'full',
     })
+  })
+
+  it.each(['data-panel-toggle', 'data-desktop-header-overflow-btn'])('returns focus to %s without remounting a collapsed terminal', attr => {
+    const { frame, instance, getByTestId } = mountFrame()
+    const trigger = document.createElement('button')
+    trigger.setAttribute(attr, attr === 'data-panel-toggle' ? 'terminal' : 'true')
+    frame.append(trigger)
+    const content = getByTestId('shell.terminalDrawer-content')
+    const drawer = content.closest<HTMLElement>('[data-dsh-frame-region="terminal"]')!
+    const input = document.createElement('textarea')
+    content.append(input)
+    expect(drawer.inert).toBe(true)
+    act(() => { instance.actions.toggleTerminalDrawer() })
+    expect(drawer.inert).toBe(false)
+    input.focus()
+    act(() => { instance.actions.toggleTerminalDrawer() })
+    expect(drawer.inert).toBe(true)
+    expect(document.activeElement).toBe(trigger)
+    act(() => { instance.actions.toggleTerminalDrawer() })
+    expect(getByTestId('shell.terminalDrawer-content').contains(input)).toBe(true)
   })
 
   it('passes managed presentation state to the titlebar trailing slot', () => {

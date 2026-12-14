@@ -38,11 +38,11 @@ Single reconciliation runbook for Wisle's vendored fork of [deepseek-ai/deepseek
 
 ## Conflict resolution rules
 
-- **Desktop-owned packages (`DESKTOP_PACKAGES`)**: Keep all packages registered in `DESKTOP_PACKAGES` and their bundle rows in `COMPOSITION_ROWS` (`packages/bundle/base/cordis.patch.yml` and `packages/bundle/web-app/cordis.patch.yml`). Independently versioned or prebuilt packages (such as `ui-visual-replies` and `ui-codex-sidebar`) declare explicit `version` and optional `skipTsconfig` fields in `DESKTOP_PACKAGES`.
-- **Inline upstream edits (`FORK_FILE_MARKERS`)**: Never resolve a conflict purely toward upstream if doing so drops desktop behavior, tokens, slots, or motion recipes. `sync:harness` runs `assertDesktopForks` before applying the merged tree and aborts before mutating the working tree if any registered marker regresses.
-- **Diff-coverage ratchet (`assertUpstreamDiffCoverage`)**: Every modified non-test, non-snapshot upstream source or config file outside `DESKTOP_PACKAGES` must have either:
-  - Behavioral `includes` / `excludes` assertions in `FORK_FILE_MARKERS` (in `src/shared/harness-desktop-forks.js` or a wave module), or
-  - An explicit, reviewed waiver with a non-empty `reason` string in `NON_BEHAVIORAL_UPSTREAM_DIFFS` (for non-behavioral docs, lockfiles, metadata, or binary assets).
+- **Desktop packages** — Keep the versions in `DESKTOP_PACKAGES` and plugin IDs, names and required settings in `COMPOSITION_ROWS`. Pinned packages have their own `version` and may use `skipTsconfig`.
+- **Upstream edits** — Register each changed path outside desktop packages in the fork inventory. This preserves it in merge triage. Check the affected behavior with its package tests when resolving conflicts.
+- **Shared contracts** — Use `FORK_FILE_MARKERS` for runtime exports, extension slots, wire values and owner-only operations. `assertDesktopForks` checks the merged tree before `sync:harness` applies it.
+- **Documentation and metadata** — For a non-behavioral change outside the inventory, record its path and reason in `NON_BEHAVIORAL_UPSTREAM_DIFFS`.
+- **Coverage** — `assertUpstreamDiffCoverage` checks the inventory against the pinned baseline. Tests and snapshots are excluded unless registered explicitly.
 - **CI enforcement**: `scripts/check-regression-guards.mjs` runs both `assertDesktopForks` (using `vendor/harness-upstream.json#npm`) and `assertUpstreamDiffCoverage` in the zero-dependency `scope` job on every pull request.
 
 ## Retained-session contracts

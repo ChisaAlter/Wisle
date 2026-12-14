@@ -140,10 +140,6 @@ export function apply(ctx: Context): void {
     order: 0,
     label: () => t('gatewayTab'),
     locale: NS,
-    inject: () => ({
-      getRemote: () => shell.getRemote(),
-      saveRemote: patch => shell.saveRemote(patch),
-      rotateRemoteToken: () => shell.rotateRemoteToken(),
-    }),
+    inject: popupInjected,
   }, GatewaySettingsTab))
 }

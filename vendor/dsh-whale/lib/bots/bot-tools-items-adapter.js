@@ -242,7 +242,8 @@ export function buildZeroTrustBotItemTools(getRuntime, resolveCaller) {
       'Submit a Work Item for host/owner review (bots cannot self-approve directly to done).',
       {
         id: { type: 'string', description: 'Work Item uid or #number.', required: true },
-        note: { type: 'string', description: 'Summary of delivered result for review.' },
+        note: { type: 'string', description: 'Report body or delivery summary for the owner, including sources.' },
+        dispatchId: { type: 'string', description: 'Worker dispatch to submit. Required if multiple runs are linked.' },
         candidateDigest: { type: 'string', description: 'Optional frozen candidate tree digest.' },
         candidateOid: { type: 'string', description: 'Optional candidate Git commit OID.' },
         profileId: { type: 'string', description: 'Optional host-configured verify profile id.' },
@@ -257,6 +258,7 @@ export function buildZeroTrustBotItemTools(getRuntime, resolveCaller) {
             type: 'submit_for_review',
             uid,
             note: args.note,
+            dispatchId: args.dispatchId,
             candidateDigest: args.candidateDigest,
             candidateOid: args.candidateOid,
             profileId: args.profileId,

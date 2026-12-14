@@ -1,4 +1,3 @@
-// app/pickers.js — split from app.js (#442).
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { h } from '../ui/dom.js';
 import { isRoutable, effortsFor } from '../host/models.js';
@@ -8,7 +7,7 @@ import { fileCamera, fileGallery, sheetRoot, state } from './context.js?v=202611
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { navigationBusy, preserveSurfaceInput, scheduleNavigation } from './navigation.js?v=20261117-app-split';
 import { descNode, drillChevron, fieldInput } from './nodes.js?v=20261117-app-split';
-import { clearExclusiveDialogs, currentModeState, currentReadOnlyReason } from './selectors.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentModeState, currentReadOnlyReason, isCloudViewer } from './selectors.js?v=20261117-app-split';
 import { closeGitLayer, renderApprovalInboxSheet, renderHistorySheet, renderNewSessionSheet, renderSessionMenuSheet, renderSubagentSheet, sheetItem, sheetLayer } from './sheets.js?v=20261117-app-split';
 
 const renderDialog = () => emit(AppEvents.RENDER_DIALOG);
@@ -248,8 +247,10 @@ function renderModelPickerSheet() {
   if (pane?.loading && !rows.length) {
     surfaceBusy(sheet, true);
   } else if (pane?.error) {
-    // The persistent feedback retains retry; cached model choices stay usable.
-    renderModelPickerRoot(sheet, { current, rows });
+    sheet.append(descNode(pane.error, 'sheet-note'), sheetItem({
+      label: '重新加载模型', onClick: () => { loadModelPane(); renderSheet(); },
+    }));
+    if (rows.length) renderModelPickerRoot(sheet, { current, rows });
   } else if (state.pickerPage === 'effort') {
     renderModelPickerEffort(sheet, { current, rows });
   } else if (state.pickerPage === 'mode') {
@@ -285,6 +286,7 @@ export function openPicker(kind) {
   clearExclusiveDialogs();
   state.attachOpen = false;
   state.gitDialog = '';
+  if (kind === 'model' && !state.modelPane?.loading) state.modelPane = null;
   state.pickerSheet = kind;
   renderSheet();
 }
@@ -318,6 +320,113 @@ function renderWorkspaceMenuSheet() {
   );
   sheetRoot.append(layer);
   return true;
+}
+
+/** @param {HTMLElement} sheet @param {ReturnType<typeof currentQuick>} quick */
+function appendGitRemoteActions(sheet, quick) {
+  const status = state.gitStatus;
+  const hasOpenPr = status.pr?.state === 'open';
+  if (quick.kind !== 'run_pull') {
+    sheet.append(sheetItem({ label: 'Pull', enabled: !state.gitBusy, onClick: () => gitAction('gitPull') }));
+  }
+  if (quick.action !== 'push') {
+    sheet.append(sheetItem({
+      label: 'Push',
+      enabled: !state.gitBusy && status.aheadCount > 0 && !status.hasWorkingTreeChanges && status.behindCount === 0,
+      hint: status.hasWorkingTreeChanges ? '请先提交或贮藏本地改动再推送。' : '',
+      onClick: () => maybeConfirm('gitPush'),
+    }));
+  }
+  if (quick.kind !== 'open_pr') {
+    sheet.append(sheetItem({
+      label: hasOpenPr ? 'View PR' : 'Create PR',
+      enabled: !state.gitBusy && (hasOpenPr || (status.aheadCount > 0 && !status.hasWorkingTreeChanges)),
+      onClick: () => {
+        if (hasOpenPr) {
+          closeGitLayer();
+          openPullRequest();
+        } else {
+          maybeConfirm('gitCreateChangeRequest');
+        }
+      },
+    }));
+  }
+}
+
+function renderGitMenu() {
+  const { layer, sheet } = sheetLayer('Git', closeGitLayer);
+  if (isCloudViewer()) {
+    sheet.append(descNode(gitStatusLine(state.gitStatus), 'sheet-note'), sheetItem({
+      label: '更改与文件', hint: '当前空间只允许查看',
+      onClick: () => { closeGitLayer(); openSettings('工作区'); refreshGit(); },
+    }));
+    sheetRoot.append(layer);
+    return;
+  }
+  const quick = currentQuick();
+  const status = state.gitStatus;
+  // Branch head: the current ref with its sync line, tapping opens the
+  // branch switcher (desktop title-bar branch menu).
+  if (status.isRepo !== false) {
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'sheet-item git-sheet-head';
+    head.disabled = state.gitBusy;
+    const main = document.createElement('span');
+    main.className = 'sheet-item-main';
+    const ref = document.createElement('span');
+    ref.className = 'git-sheet-ref';
+    ref.append(h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
+      h('path', { d: 'M5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6-7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM5 6v4m6-4c0 2-1.5 3-3.5 3', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round' })));
+    const refName = document.createElement('b');
+    refName.textContent = status.refName ?? '—';
+    ref.append(refName);
+    const line = document.createElement('span');
+    line.className = 'sheet-hint';
+    line.textContent = gitStatusLine(status).replace(/^[^·]*· /, '');
+    main.append(ref, line);
+    const chev = document.createElement('span');
+    chev.className = 'chev';
+    chev.textContent = '切换 ›';
+    head.append(main, chev);
+    head.addEventListener('click', () => loadBranches());
+    sheet.append(head);
+    const divider = document.createElement('div');
+    divider.className = 'sheet-divider';
+    sheet.append(divider);
+  }
+  const primary = sheetItem({ label: state.gitRetry ? '继续未完成操作' : quick.label, enabled: !state.gitBusy && (!quick.disabled || Boolean(state.gitRetry)), onClick: () => state.gitRetry ? gitAction('gitCommit', { retry: true }) : runGitPrimary() });
+  primary.dataset.gitFeedback = '';
+  buttonBusy(primary, state.gitBusy, { label: gitBusyLabel() });
+  sheet.append(primary);
+  const repo = status.isRepo && !state.gitAuthError;
+  if (repo && (quick.action !== 'commit' || state.gitRetry) && status.hasWorkingTreeChanges) {
+    sheet.append(sheetItem({
+      label: 'Commit',
+      enabled: !state.gitBusy,
+      onClick: () => { state.pendingStacked = 'commit'; state.commitFiles = null; state.gitDialog = 'commit'; renderSheet(); renderDialog(); },
+    }));
+  }
+  if (repo && status.supportsRemoteActions !== false && status.hasRemote !== false) appendGitRemoteActions(sheet, quick);
+  if (repo && status.supportsRemoteActions === false) {
+    sheet.append(descNode('提交保存在云端工作区。此节点不支持推送或拉取。', 'sheet-note'));
+  }
+  if (quick.kind === 'show_hint' && quick.hint) {
+    const note = document.createElement('p');
+    note.className = 'sheet-note';
+    note.textContent = quick.hint;
+    sheet.append(note);
+  }
+  sheet.append(sheetItem({
+    label: '更改与文件',
+    hint: '查看未提交改动、浏览工作区文件',
+    onClick: () => {
+      closeGitLayer();
+      openSettings('工作区');
+      refreshGit();
+    },
+  }));
+  sheetRoot.append(layer);
 }
 
 export function renderSheet() {
@@ -370,98 +479,7 @@ export function renderSheet() {
     renderModelPickerSheet();
     return;
   }
-  if (state.gitDialog === 'menu') {
-    const { layer, sheet } = sheetLayer('Git', closeGitLayer);
-    const quick = currentQuick();
-    const hasOpenPr = state.gitStatus.pr?.state === 'open';
-    const status = state.gitStatus;
-    // Branch head: the current ref with its sync line, tapping opens the
-    // branch switcher (desktop title-bar branch menu).
-    if (status.isRepo !== false) {
-      const head = document.createElement('button');
-      head.type = 'button';
-      head.className = 'sheet-item git-sheet-head';
-      head.disabled = state.gitBusy;
-      const main = document.createElement('span');
-      main.className = 'sheet-item-main';
-      const ref = document.createElement('span');
-      ref.className = 'git-sheet-ref';
-      ref.append(h('svg', { width: '14', height: '14', viewBox: '0 0 16 16', fill: 'none', 'aria-hidden': 'true' },
-        h('path', { d: 'M5 3a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm0 7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Zm6-7a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM5 6v4m6-4c0 2-1.5 3-3.5 3', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round' })));
-      const refName = document.createElement('b');
-      refName.textContent = status.refName ?? '—';
-      ref.append(refName);
-      const line = document.createElement('span');
-      line.className = 'sheet-hint';
-      line.textContent = gitStatusLine(status).replace(/^[^·]*· /, '');
-      main.append(ref, line);
-      const chev = document.createElement('span');
-      chev.className = 'chev';
-      chev.textContent = '切换 ›';
-      head.append(main, chev);
-      head.addEventListener('click', () => loadBranches());
-      sheet.append(head);
-      const divider = document.createElement('div');
-      divider.className = 'sheet-divider';
-      sheet.append(divider);
-    }
-    const primary = sheetItem({ label: state.gitRetry ? '继续未完成操作' : quick.label, enabled: !state.gitBusy && (!quick.disabled || Boolean(state.gitRetry)), onClick: () => state.gitRetry ? gitAction('gitCommit', { retry: true }) : runGitPrimary() });
-    primary.dataset.gitFeedback = '';
-    buttonBusy(primary, state.gitBusy, { label: gitBusyLabel() });
-    sheet.append(
-      primary,
-      sheetItem({ label: 'Pull', enabled: !state.gitBusy, onClick: () => gitAction('gitPull') }),
-      sheetItem({
-        label: 'Commit',
-        enabled: !state.gitBusy && status.hasWorkingTreeChanges,
-        hint: status.hasWorkingTreeChanges ? '' : '工作区是干净的。请先改文件再提交。',
-        onClick: () => { state.pendingStacked = 'commit'; state.gitDialog = 'commit'; renderSheet(); renderDialog(); },
-      }),
-      sheetItem({
-        label: 'Push',
-        enabled: !state.gitBusy && status.aheadCount > 0 && !status.hasWorkingTreeChanges && status.behindCount === 0,
-        hint: status.hasWorkingTreeChanges ? '请先提交或贮藏本地改动再推送。' : '',
-        onClick: () => maybeConfirm('gitPush'),
-      }),
-      sheetItem({
-        label: hasOpenPr ? 'View PR' : 'Create PR',
-        enabled: !state.gitBusy && (hasOpenPr || (status.aheadCount > 0 && !status.hasWorkingTreeChanges)),
-        onClick: () => {
-          if (hasOpenPr) {
-            closeGitLayer();
-            openPullRequest();
-          } else {
-            maybeConfirm('gitCreateChangeRequest');
-          }
-        },
-      }),
-    );
-    if (quick.kind === 'run_init') {
-      sheet.append(sheetItem({
-        label: 'Initialize Git',
-        hint: '在当前工作区初始化仓库',
-        enabled: !state.gitBusy,
-        onClick: () => runGitPrimary(),
-      }));
-    }
-    if (quick.kind === 'show_hint' && quick.hint) {
-      const note = document.createElement('p');
-      note.className = 'sheet-note';
-      note.textContent = quick.hint;
-      sheet.append(note);
-    }
-    sheet.append(sheetItem({
-      label: '更改与文件',
-      hint: '查看本轮改动、浏览工作区文件',
-      onClick: () => {
-        closeGitLayer();
-        openSettings('工作区');
-        refreshGit();
-      },
-    }));
-    sheetRoot.append(layer);
-    return;
-  }
+  if (state.gitDialog === 'menu') return renderGitMenu();
   if (state.gitDialog === 'branch') {
     const { layer, sheet } = sheetLayer('切换分支', closeGitLayer);
     surfaceBusy(sheet, state.branchLoading);

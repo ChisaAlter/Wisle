@@ -18,8 +18,11 @@
   --whale-button: var(--dsw-alias-button-primary-fill);
   --whale-button-hover: var(--dsw-alias-button-primary-hover);
   --whale-on-button: var(--dsw-alias-label-primary-foreground);
-  --whale-ok: var(--dsw-alias-state-success-primary);
-  --whale-warn: var(--dsw-alias-state-warn-primary, var(--dsw-static-amber-400));
+  /* Fills carry information in charts and progress bars. Keep 3:1 on light surfaces. */
+  --whale-ok-source: var(--dsw-alias-state-success-primary);
+  --whale-warn-source: var(--dsw-alias-state-warn-primary, var(--dsw-static-amber-400));
+  --whale-ok: light-dark(color-mix(in srgb, var(--whale-ok-source) 77%, var(--whale-fg)), var(--whale-ok-source));
+  --whale-warn: light-dark(color-mix(in srgb, var(--whale-warn-source) 77%, var(--whale-fg)), var(--whale-warn-source));
   --whale-danger: var(--dsw-alias-state-error-primary);
   --whale-font: var(--dsw-font-family);
   --whale-mono: var(--ds-font-family-code);
@@ -38,14 +41,14 @@
      light page and on their own tints, so each text step moves the fill toward the page ink. light-dark() picks how much
      fill to keep per color-scheme; dark fills mostly hold already. */
   --whale-accent-text: light-dark(color-mix(in srgb, var(--whale-accent) 75%, var(--whale-fg)), color-mix(in srgb, var(--whale-accent) 90%, var(--whale-fg)));
-  --whale-ok-text: light-dark(color-mix(in srgb, var(--whale-ok) 55%, var(--whale-fg)), var(--whale-ok));
-  --whale-warn-text: light-dark(color-mix(in srgb, var(--whale-warn) 55%, var(--whale-fg)), var(--whale-warn));
+  --whale-ok-text: light-dark(color-mix(in srgb, var(--whale-ok-source) 55%, var(--whale-fg)), var(--whale-ok));
+  --whale-warn-text: light-dark(color-mix(in srgb, var(--whale-warn-source) 55%, var(--whale-fg)), var(--whale-warn));
   --whale-danger-text: light-dark(color-mix(in srgb, var(--whale-danger) 75%, var(--whale-fg)), color-mix(in srgb, var(--whale-danger) 80%, var(--whale-fg)));
   --whale-purple-text: light-dark(color-mix(in srgb, var(--whale-purple) 75%, var(--whale-fg)), color-mix(in srgb, var(--whale-purple) 90%, var(--whale-fg)));
   --whale-pink-text: light-dark(color-mix(in srgb, var(--whale-pink) 75%, var(--whale-fg)), color-mix(in srgb, var(--whale-pink) 80%, var(--whale-fg)));
   --whale-faint-text: light-dark(color-mix(in srgb, var(--whale-fg-faint) 80%, var(--whale-fg)), var(--whale-fg-faint));
   /* Fills that carry a white label (solid success/danger buttons). */
-  --whale-ok-solid: light-dark(color-mix(in srgb, var(--whale-ok) 55%, var(--whale-fg)), var(--whale-ok));
+  --whale-ok-solid: light-dark(color-mix(in srgb, var(--whale-ok-source) 55%, var(--whale-fg)), var(--whale-ok));
   --whale-danger-solid: light-dark(color-mix(in srgb, var(--whale-danger) 75%, var(--whale-fg)), var(--whale-danger));
 }
 

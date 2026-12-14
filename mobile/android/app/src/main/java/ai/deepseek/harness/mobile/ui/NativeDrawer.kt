@@ -180,7 +180,7 @@ internal fun NativeDrawer(
         }
 
         // Elevated "开启新对话" capsule with hairline stroke & top optical specular rim
-        Box(
+        if (!state.cloudViewer) Box(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
@@ -255,7 +255,7 @@ internal fun NativeDrawer(
                 iconSize = 14.dp,
                 tint = colors.labelSecondary,
             )
-            NativeIconButton(
+            if (!state.cloudViewer) NativeIconButton(
                 glyph = NativeGlyph.CheckSquare,
                 description = "多选整理会话",
                 onClick = {
@@ -269,7 +269,7 @@ internal fun NativeDrawer(
                 containerColor = if (multiSelect) colors.navActive else Color.Transparent,
                 tint = if (multiSelect) colors.accent else colors.labelSecondary,
             )
-            NativeIconButton(
+            if (!state.cloudViewer) NativeIconButton(
                 glyph = NativeGlyph.FolderPlus,
                 description = "添加工作区与管理",
                 onClick = onWork,
@@ -337,8 +337,7 @@ internal fun NativeDrawer(
                         subtitle = row.workspace,
                         onOpen = { onOpen(row) },
                         onToggleSelect = { toggleSelection(row.id) },
-                        onLongPress = { onSessionMenu(row) },
-                        onSessionMenu = { onSessionMenu(row) },
+                        onSessionMenu = if (state.cloudViewer) null else ({ onSessionMenu(row) }),
                         onOpenSubagents = { onOpenSubagents(row.id) },
                     )
                 }
@@ -406,8 +405,7 @@ internal fun NativeDrawer(
                                 subtitle = groupTitle,
                                 onOpen = { onOpen(row) },
                                 onToggleSelect = { toggleSelection(row.id) },
-                                onLongPress = { onSessionMenu(row) },
-                                onSessionMenu = { onSessionMenu(row) },
+                                onSessionMenu = if (state.cloudViewer) null else ({ onSessionMenu(row) }),
                                 onOpenSubagents = { onOpenSubagents(row.id) },
                             )
                         }
@@ -448,7 +446,7 @@ internal fun NativeDrawer(
                                             expandedExtraGroups = expandedExtraGroups + group.id
                                         }
                                     },
-                                    onLongClick = if (group.workspace != null) {
+                                    onLongClick = if (group.workspace != null && !state.cloudViewer) {
                                         { onWorkspaceMenu(group.workspace) }
                                     } else null,
                                 )
@@ -498,7 +496,7 @@ internal fun NativeDrawer(
                                     )
                                 }
                             }
-                            if (group.workspace != null) {
+                            if (group.workspace != null && !state.cloudViewer) {
                                 val ws = group.workspace
                                 NativeIconButton(
                                     glyph = NativeGlyph.Plus,
@@ -543,8 +541,7 @@ internal fun NativeDrawer(
                                 subtitle = "",
                                 onOpen = { onOpen(row) },
                                 onToggleSelect = { toggleSelection(row.id) },
-                                onLongPress = { onSessionMenu(row) },
-                                onSessionMenu = { onSessionMenu(row) },
+                                onSessionMenu = if (state.cloudViewer) null else ({ onSessionMenu(row) }),
                                 onOpenSubagents = { onOpenSubagents(row.id) },
                             )
                         }
@@ -644,7 +641,7 @@ internal fun NativeDrawer(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Surface(
+                            if (!state.cloudViewer) Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = colors.bgModule,
                                 border = BorderStroke(0.5.dp, colors.borderL1),
@@ -687,7 +684,7 @@ internal fun NativeDrawer(
 
         // Bottom Dock: Multi-Select Bulk Action Dock OR Host & Settings Account Bar
         Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.borderHair))
-        if (multiSelect) {
+        if (multiSelect && !state.cloudViewer) {
             val allSelected = selectableIds.isNotEmpty() && selectedIds.size >= selectableIds.size
             Surface(
                 modifier = Modifier
@@ -895,8 +892,7 @@ private fun DrawerSessionRow(
     subtitle: String,
     onOpen: () -> Unit,
     onToggleSelect: () -> Unit,
-    onLongPress: () -> Unit,
-    onSessionMenu: () -> Unit,
+    onSessionMenu: (() -> Unit)?,
     onOpenSubagents: () -> Unit,
 ) {
     val colors = dsh()
@@ -942,7 +938,7 @@ private fun DrawerSessionRow(
                             enabled = enabled,
                             role = Role.Button,
                             onClick = { if (multiSelect) onToggleSelect() else onOpen() },
-                            onLongClick = onLongPress,
+                            onLongClick = onSessionMenu,
                         )
                         .padding(start = 10.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -994,7 +990,7 @@ private fun DrawerSessionRow(
                         )
                     }
                 }
-                if (!multiSelect && active) {
+                if (!multiSelect && active && onSessionMenu != null) {
                     NativeIconButton(
                         glyph = NativeGlyph.More,
                         description = "管理会话${row.title}",

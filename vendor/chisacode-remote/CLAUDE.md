@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Maintenance authority: [WhaleIsle sole project policy](../../docs/maintenance/README.md). Use this document for module contracts and operation details, not an independent maintenance workflow.
+See [AGENTS.md](AGENTS.md) for workspace commands and the host contribution guide.
 
 ChisaCode is a local-first app for monitoring and controlling local AI coding agents from desktop, mobile, web, and CLI clients. It connects to your actual development environment; the daemon is local-first; selected providers/gateways may receive prompts.
 
@@ -43,7 +43,7 @@ At the start of non-trivial work, list `docs/` and skim anything relevant to the
 | [docs/custom-providers.md](docs/custom-providers.md)           | Custom provider config: Z.AI, Alibaba/Qwen, ACP agents, profiles, custom binaries                                              |
 | [docs/development.md](docs/development.md)                     | Dev server, build sync gotchas, CLI reference, agent state, Playwright MCP                                                     |
 | [docs/rpc-namespacing.md](docs/rpc-namespacing.md)             | WebSocket RPC naming convention — dotted namespaces and `.request`/`.response` pairs                                           |
-| [docs/testing.md](docs/testing.md)                             | Test mechanics, evidence scope and test organization under host maintenance policy                                           |
+| [docs/testing.md](docs/testing.md)                             | Server and browser test conventions                                                                                          |
 | [docs/mobile-testing.md](docs/mobile-testing.md)               | Maestro and mobile test workflows                                                                                              |
 | [docs/ad-hoc-daemon-testing.md](docs/ad-hoc-daemon-testing.md) | Isolated in-process daemon test harness                                                                                        |
 | [docs/android.md](docs/android.md)                             | App variants, local/cloud builds, EAS workflows                                                                                |
@@ -68,7 +68,6 @@ See [docs/development.md](docs/development.md) for full setup, build sync requir
 
 - **NEVER restart the main ChisaCode daemon on port 6767 without permission** — it manages all running agents. If you're an agent, restarting it kills your own process.
 - **NEVER assume a timeout means the service needs restarting** — timeouts can be transient.
-- Verification order and scope follow the sole WhaleIsle maintenance policy. Complete implementation first, validate required behavior locally and observe real operations before final CI; skipped or unexecuted required paths remain blocked.
 - **Build workspace packages before diagnosing cross-package type errors.** This repo consumes generated declarations across workspaces. If typecheck fails in a package that depends on another workspace, rebuild the owning stack first so `dist` declarations are current:
   - `npm run build:client` — rebuild protocol and client declarations.
   - `npm run build:server` — rebuild highlight, relay, protocol, client, server, and CLI when server/CLI types may be stale.

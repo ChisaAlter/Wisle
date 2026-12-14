@@ -67,6 +67,8 @@ function snapshotMeteringRun(run) {
  *     usageEventId: string,
  *   }) => Promise<any> | any,
  *   fetchImpl?: typeof fetch,
+ *   getBillingScope?: () => string,
+ *   recordMeteringEvent?: (input: Record<string, any>) => { cumulativeUsd: number, duplicate: boolean, trigger: string | null },
  *   getSession?: () => { serverOrigin: string, accessToken: string, activeSpaceId?: string | null } | null,
  *   blockedControlOrigins?: string[] | (() => string[]),
  *   lookupHost?: (host: string, opts?: any) => Promise<any>,
@@ -81,6 +83,8 @@ function createCloudWorkerMeteringController(deps = {}) {
   const runs = new Map();
   /** @type {Map<string, string>} */
   const dispatchByEventId = new Map();
+  const scope = () => deps.getBillingScope?.() ?? '';
+  const scoped = (/** @type {string} */ id) => JSON.stringify([scope(), id]);
 
   /** @param {string} dispatchId */
   function readAuthoritativeReservation(dispatchId) {
@@ -93,7 +97,7 @@ function createCloudWorkerMeteringController(deps = {}) {
   function createRunRecord(params, hardCapUsd, reservationId) {
     const ts = now();
     return {
-      dispatchId: params.dispatchId,
+      scope: scope(), dispatchId: params.dispatchId,
       sessionId: typeof params.sessionId === 'string' && params.sessionId.trim() ? params.sessionId.trim() : null,
       machineRef: typeof params.machineRef === 'string' && params.machineRef.trim() ? params.machineRef.trim() : null,
       reservationId,
@@ -148,7 +152,7 @@ function createCloudWorkerMeteringController(deps = {}) {
     }
     const dispatchId = normalizeNonEmptyId(params.dispatchId, 'dispatchId', 128);
     let { hardCapUsd, reservationId } = resolveAuthoritativeTrackCap(dispatchId, params);
-    const existing = runs.get(dispatchId);
+    const existing = runs.get(scoped(dispatchId));
     if (existing) {
       if (Math.abs(existing.hardCapUsd - hardCapUsd) <= USD_EPSILON) {
         return { ok: true, idempotent: true, run: snapshotMeteringRun(existing) };
@@ -168,7 +172,7 @@ function createCloudWorkerMeteringController(deps = {}) {
       }
     }
     const record = createRunRecord({ ...params, dispatchId }, hardCapUsd, reservationId);
-    runs.set(dispatchId, record);
+    runs.set(scoped(dispatchId), record);
     return { ok: true, idempotent: false, run: snapshotMeteringRun(record) };
   }
 
@@ -213,7 +217,7 @@ function createCloudWorkerMeteringController(deps = {}) {
    */
   async function defaultHttpStopWorker(ctx) {
     const session = typeof deps.getSession === 'function' ? deps.getSession() : null;
-    if (!session?.serverOrigin) return { ok: true, skipped: true };
+    if (!session?.serverOrigin) throw createCloudError('CLOUD_NOT_SIGNED_IN', 'Sign in to confirm this worker has stopped');
     const { url, headers } = buildStopRequest(session, ctx);
     await assertUrlNotBlockedControlOrigin(url, {
       blockedOrigins: deps.blockedControlOrigins,
@@ -262,17 +266,27 @@ function createCloudWorkerMeteringController(deps = {}) {
           const stopResult = typeof deps.stopWorker === 'function'
             ? await deps.stopWorker(stopCtx)
             : await defaultHttpStopWorker(stopCtx);
+          if (!stopResult || stopResult.ok === false || (stopResult.stopped !== true && stopResult.state !== 'stopped')
+              || (stopResult.dispatchId && stopResult.dispatchId !== run.dispatchId)
+              || (run.sessionId && stopResult.sessionId && stopResult.sessionId !== run.sessionId)) {
+            throw createCloudError('WORKER_STOP_UNCONFIRMED', 'The node has not confirmed this worker stopped');
+          }
           run.stopResult = stopResult;
           run.stopConfirmed = true;
         }
+        if (run.scope !== scope()) throw createCloudError('SESSION_CHANGED', 'Worker account or Space changed.');
         if (!run.settlement && typeof deps.handleCloudBilling === 'function') {
-          run.settlement = await deps.handleCloudBilling({
+          const settlement = await deps.handleCloudBilling({
             action: 'settle',
             dispatchId: run.dispatchId,
             actualUsd: run.hardStopActualUsd,
             usageEventId: run.settleUsageEventId,
             reason: 'hard_cap_exceeded',
           });
+          if (!settlement || settlement.ok === false) {
+            throw createCloudError('BILLING_SETTLE_FAILED', 'Settlement was not confirmed');
+          }
+          run.settlement = settlement;
         }
         run.status = 'hard_stopped';
         run.updatedAtMs = now();
@@ -289,7 +303,7 @@ function createCloudWorkerMeteringController(deps = {}) {
 
   /** @param {string} dispatchId @param {Record<string, any>} event */
   function resolveOrBindRun(dispatchId, event) {
-    const existing = runs.get(dispatchId);
+    const existing = runs.get(scoped(dispatchId));
     if (existing) return existing;
     const authRes = readAuthoritativeReservation(dispatchId);
     if (authRes) {
@@ -299,7 +313,7 @@ function createCloudWorkerMeteringController(deps = {}) {
       const cap = parseNonNegativeUsd(authRes.estimatedUsd, 'estimatedUsd');
       const resId = typeof authRes.reservationId === 'string' && authRes.reservationId.trim() ? authRes.reservationId.trim() : null;
       const bound = createRunRecord({ ...event, dispatchId }, cap, resId);
-      runs.set(dispatchId, bound);
+      runs.set(scoped(dispatchId), bound);
       return bound;
     }
     if (typeof deps.getAuthoritativeReservation === 'function') {
@@ -312,7 +326,7 @@ function createCloudWorkerMeteringController(deps = {}) {
         sessionId: event.sessionId,
         machineRef: event.machineRef,
       });
-      return runs.get(dispatchId);
+      return runs.get(scoped(dispatchId));
     }
     throw createCloudError('METERING_RUN_NOT_FOUND', `No tracked metering run found for dispatch ${dispatchId}`);
   }
@@ -386,7 +400,7 @@ function createCloudWorkerMeteringController(deps = {}) {
     }
     const dispatchId = normalizeNonEmptyId(event.dispatchId, 'dispatchId', 128);
     const usageEventId = normalizeNonEmptyId(event.usageEventId, 'usageEventId', 128);
-    const ownerDispatch = dispatchByEventId.get(usageEventId);
+    const ownerDispatch = dispatchByEventId.get(scoped(usageEventId));
     if (ownerDispatch && ownerDispatch !== dispatchId) {
       throw createCloudError('METERING_EVENT_CONFLICT', `usageEventId ${usageEventId} belongs to another dispatch`);
     }
@@ -398,19 +412,22 @@ function createCloudWorkerMeteringController(deps = {}) {
     }
 
     const nextCumulative = computeNextCumulativeUsd(run, event);
+    const saved = deps.recordMeteringEvent && run.status === 'running'
+      ? deps.recordMeteringEvent({ ...event, dispatchId, usageEventId, hardCapUsd: run.hardCapUsd })
+      : null;
     run.seenEvents.add(usageEventId);
-    dispatchByEventId.set(usageEventId, dispatchId);
-    run.cumulativeUsd = nextCumulative;
+    dispatchByEventId.set(scoped(usageEventId), dispatchId);
+    run.cumulativeUsd = saved?.cumulativeUsd ?? nextCumulative;
     run.updatedAtMs = typeof event.timestampMs === 'number' ? event.timestampMs : now();
 
     if (run.status === 'settled') {
       return { ok: true, duplicate: false, tripped: run.tripped, stopTriggered: false, run: snapshotMeteringRun(run) };
     }
     if (run.tripped || run.cumulativeUsd + USD_EPSILON >= run.hardCapUsd) {
-      latchTripMetadata(run, usageEventId);
-      return await handleTrippedRun(run, false);
+      latchTripMetadata(run, saved?.trigger ?? usageEventId);
+      return await handleTrippedRun(run, Boolean(saved?.duplicate));
     }
-    return { ok: true, duplicate: false, tripped: false, stopTriggered: false, run: snapshotMeteringRun(run) };
+    return { ok: true, duplicate: Boolean(saved?.duplicate), tripped: false, stopTriggered: false, run: snapshotMeteringRun(run) };
   }
 
   /**
@@ -420,7 +437,7 @@ function createCloudWorkerMeteringController(deps = {}) {
   async function settleCompletedRun(params) {
     const dispatchId = normalizeNonEmptyId(params?.dispatchId, 'dispatchId', 128);
     const usageEventId = normalizeNonEmptyId(params?.usageEventId, 'usageEventId', 128);
-    const run = runs.get(dispatchId);
+    const run = runs.get(scoped(dispatchId));
     if (!run) {
       throw createCloudError('METERING_RUN_NOT_FOUND', `No tracked metering run found for dispatch ${dispatchId}`);
     }
@@ -454,10 +471,10 @@ function createCloudWorkerMeteringController(deps = {}) {
     ingestMeteringEvent,
     settleCompletedRun,
     getRunState: (/** @type {string} */ dispatchId) => {
-      const rec = runs.get(String(dispatchId || '').trim());
+      const rec = runs.get(scoped(String(dispatchId || '').trim()));
       return rec ? snapshotMeteringRun(rec) : null;
     },
-    listActiveRuns: () => [...runs.values()].filter((r) => r.status === 'running' || r.status === 'stopping').map(snapshotMeteringRun),
+    listActiveRuns: () => [...runs.values()].filter((r) => r.scope === scope() && (r.status === 'running' || r.status === 'stopping')).map(snapshotMeteringRun),
   };
 }
 

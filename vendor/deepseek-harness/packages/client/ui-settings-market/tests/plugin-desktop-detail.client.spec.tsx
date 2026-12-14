@@ -84,6 +84,29 @@ function renderAllSlots(overrides: Partial<PluginDesktopDetailInjected> = {}) {
 }
 
 describe('PluginDesktopDetail', () => {
+  it('offers a protected DSH restart for pure Web plugins, not a metadata-only reload', async () => {
+    const injected = renderAllSlots({
+      getPluginCapabilities: vi.fn(async () => makeInfo({
+        isLocalDev: false, desktopApiVersion: '', declaredCapabilities: [], toolEffects: {},
+        spec: '0.1.4',
+      })),
+    })
+    const restart = await screen.findByRole('button', { name: en.reloadHarness })
+    expect(screen.queryByRole('button', { name: en.reloadPlugin })).toBeNull()
+    fireEvent.click(restart)
+    expect(await screen.findByText(en.reloadHarnessDone)).toBeTruthy()
+    expect(injected.reloadHarness).toHaveBeenCalledTimes(1)
+    expect(injected.reloadPlugin).not.toHaveBeenCalled()
+  })
+
+  it('does not report a completed restart when task protection declined it', async () => {
+    const reloadHarness = vi.fn(async () => ({ ok: true, proceeded: false, harnessStarted: false }))
+    renderAllSlots({ reloadHarness })
+    fireEvent.click(await screen.findByRole('button', { name: en.reloadHarness }))
+    expect(await screen.findByText(en.restartNotApplied)).toBeTruthy()
+    expect(screen.queryByText(en.reloadHarnessDone)).toBeNull()
+  })
+
   it('deduplicates getPluginCapabilities across all three slots on a single detail page open', async () => {
     const injected = renderAllSlots()
 

@@ -14,15 +14,9 @@ Never include DeepSeek API keys, session contents, raw logs, or unredacted usage
 
 Security fixes target the latest version on the default branch.
 
-The plugin is read-only by design: it scans persisted session logs to
-aggregate token usage statistics and never writes back. It does not
-make outbound network calls. The local RPC endpoint is bound to
-loopback only (`{ authority: 'loopback' }`).
+Usage scans read local session logs. The desktop [repair action](VENDOR.md#session-logs) requires user initiation and applies to failed sessions from the current scan. The plugin keeps RPC on loopback and makes no outbound network calls.
 
-If you find a way to make the plugin write back to session logs,
-leak session content beyond the user's browser, or escape the
-loopback RPC boundary, please report it as a security issue rather
-than a regular bug.
+Report unauthorized log changes, disclosure of session contents or access outside the local RPC boundary through the private channel above.
 
 ## Supported versions
 

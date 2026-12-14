@@ -124,6 +124,7 @@ This section explains how the service is built and where the observable behavior
 | [`src/list-children.ts`](src/list-children.ts) | Direct and recursive parent-catalog reads |
 | [`src/control.ts`](src/control.ts) | Browser control request validation and stable failure codes |
 | [`src/control-types.ts`](src/control-types.ts) | Client-safe catalog row, control requests, receipts, and failures |
+| [`src/worktree.ts`](src/worktree.ts) | Git worktree cleanup. After Git removes a checkout, only an empty directory may be removed. |
 | [`src/archive-admission.ts`](src/archive-admission.ts) | The `subagent` family of the Workspace registry's archive admission: running descendants and their parent-cause cancel |
 
 ### Provider preparation and structured output

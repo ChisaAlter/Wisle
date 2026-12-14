@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { atomicWriteFileSync, renameWithRetry, renameWithRetrySync } = require('../shared/fs-safe');
+const { atomicWriteFileSync, renameWithRetry, renameWithRetrySync, removeTreeSync } = require('../shared/fs-safe');
 
 /**
  * Journaled directory replacement: stages the new tree under a unique
@@ -725,10 +725,10 @@ function reconcileImportTransactionsSync(root, { onPending, allowedOpIds, allowe
           } else if (op.rename === 'bak->dest') {
             renameWithRetrySync(bak, dest);
           } else if (op.rm === 'tmp' && op.when) {
-            fs.rmSync(tmp, { recursive: true, force: true });
+            removeTreeSync(tmp);
             removedTmp.push(tmp);
           } else if (op.rm === 'bak' && op.when) {
-            fs.rmSync(bak, { recursive: true, force: true });
+            removeTreeSync(bak);
           }
         }
         fs.rmSync(abs, { force: true });

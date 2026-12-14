@@ -613,7 +613,7 @@ export async function withTempDir(prefix, fn) {
     return await fn(dir);
   } finally {
     try {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 30 });
+      await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 30 });
     } catch {
       // Best-effort cleanup on locked Windows handles.
     }

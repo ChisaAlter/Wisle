@@ -209,6 +209,7 @@ describe('BranchMenu', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: 'feature/qa' }))
     await waitFor(() => { expect(b.gitSwitchBranch).toHaveBeenCalledWith('C:/proj', 'feature/qa') })
     await waitFor(() => { expect(b.onChanged).toHaveBeenCalled() })
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Switch branch' })) })
   })
 
   it('opens the create dialog from the footer and creates the named branch', async () => {
@@ -222,6 +223,7 @@ describe('BranchMenu', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create and switch' }))
     await waitFor(() => { expect(b.gitCreateBranch).toHaveBeenCalledWith('C:/proj', 'qa-2') })
+    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Switch branch' })) })
   })
 
   it('prefills the create dialog from the typed query', async () => {

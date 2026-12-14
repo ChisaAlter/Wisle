@@ -7,21 +7,18 @@ import { runInNewContext } from 'node:vm';
 import { clearButtonBusy } from './ui/button-busy.js';
 import { h } from './ui/dom.js';
 import { preserveFocusAcrossRender } from './ui/surfaces.js';
-import { gitTunnelAction, gitCommitPayload } from './git/bridge.js';
+import { gitTunnelAction, reviewedCommitPayload } from './git/bridge.js';
 
 const webDir = dirname(fileURLToPath(import.meta.url));
-// #442: app.js was split into mobile/web/app/*.js. Assertions below run against
-// the concatenated split sources; slices strip import/export so runInNewContext
-// can evaluate the moved functions just like they behaved inside app.js.
 const appDir = join(webDir, 'app');
 const appFiles = ['app.js', ...(existsSync(appDir) ? readdirSync(appDir).filter((f) => f.endsWith('.js')).sort().map((f) => join('app', f)) : [])];
 const sources = new Map(appFiles.map((f) => [f, readFileSync(join(webDir, f), 'utf8')]));
 const appSource = [...sources.values()].join('\n');
+// runInNewContext evaluates scripts without ESM imports or exports.
 const app = appSource.replace(/^import\b[^;]*;/gm, '').replace(/^export /gm, '');
 const css = readFileSync(join(webDir, 'app.css'), 'utf8');
 const surfaces = readFileSync(join(webDir, 'ui', 'surfaces.js'), 'utf8');
 
-// Slice one moved function cluster from whichever split file contains startMarker.
 const sliceInFile = (startMarker, endMarker) => {
   const text = [...sources.values()].find((t) => t.includes(startMarker));
   assert.ok(text, `no app module contains ${startMarker}`);
@@ -174,7 +171,7 @@ test('sends carry a stable request id and show a pending bubble until the host e
   const send = sliceInFile('async function sendPrompt(', 'function finishSubmittedDraft(');
   assert.match(send, /promptIdentity\(card \? null : state\.promptIdentity/);
   assert.match(send, /requestId: identity\.requestId, mode/);
-  assert.match(send, /receipt\?\.value\?\.accepted === false/);
+  assert.match(send, /requirePromptReceipt\(receipt\.value\)/);
   assert.match(send, /state\.outbox = state\.outbox\.filter\(\(item\) => item !== entry\)/);
   assert.match(send, /store\.runningSend === 'steer' \? 'steer' : 'queue'/);
 });
@@ -249,11 +246,11 @@ test('Git starts with locked visible controls, advances feedback, and sends each
   let finish;
   const state = {
     cwd: '/fixture', gitBusy: false, gitRetry: null, pendingStacked: 'commit_push',
-    commitMessage: 'fixture', commitOnNewBranch: false, commitFiles: null,
+    commitMessage: 'fixture', commitOnNewBranch: false, commitFiles: { selected: new Set(['demo.md']) },
   };
   const owner = { client: {}, sessionId: 'fixture', owns: () => true };
   const context = {
-    state, gitTunnelAction, gitCommitPayload, sessionOwner: () => owner,
+    state, gitTunnelAction, reviewedCommitPayload, sessionOwner: () => owner,
     clearTimeout, toastTimer: null,
     renderToast: () => renders.push('toast'), renderSettings: () => renders.push('settings'),
     renderSheet: () => renders.push('sheet'), renderDialog: () => renders.push('dialog'),
@@ -427,6 +424,8 @@ test('renderDrawer and renderSessions show visible sessionsError copy alongside 
   const drawerAvatar = fakeDomElement('span');
   const drawerAccountName = fakeDomElement('span');
   const navSessionsCount = fakeDomElement('span');
+  const controls = new Map(['new-chat-top', 'new-session', 'drawer-add-workspace', 'sessions-new']
+    .map(id => [id, fakeDomElement('button')]));
   const state = {
     query: '', sessions: [], workspaces: { items: [], archivedSessionIds: [] },
     sessionView: 'grouped', transport: 'chisacode', catalogBusy: false,
@@ -443,7 +442,8 @@ test('renderDrawer and renderSessions show visible sessionsError copy alongside 
     syncSubagentButton: () => {}, scheduleNativeSnapshot: () => {},
     runReconnectResync: () => {}, openHistorySheet: () => {},
     sheetTrigger: () => null, scheduleNavigation: () => {}, renderSheet: () => {},
-    preserveFocusAcrossRender, el: () => null,
+    preserveFocusAcrossRender, el: id => controls.get(id) || null,
+    isCloudViewer: () => state.transport === 'cloud' && state.cloud?.role === 'viewer',
   };
   runInNewContext(sliceInFile('function drawerFootButton(', 'async function runSessionSearch('), context);
   context.renderSessions();
@@ -454,4 +454,12 @@ test('renderDrawer and renderSessions show visible sessionsError copy alongside 
   assert.equal(drawerText.includes('还没有会话'), false);
   assert.ok(listText.includes('桌面端未启动'), `session-list missing error text: ${listText}`);
   assert.ok(listText.includes('重试加载会话'), `session-list missing retry button: ${listText}`);
+  for (const control of controls.values()) assert.equal(control.classList.contains('hidden'), false);
+  Object.assign(state, { transport: 'cloud', cloud: { role: 'viewer' }, sessionsError: '' });
+  context.renderSessions();
+  for (const control of controls.values()) assert.equal(control.classList.contains('hidden'), true);
+  assert.ok(textOf(drawerDirectory).includes('这个空间还没有可查看的会话'));
+  state.cloud.role = 'owner';
+  context.renderSessions();
+  for (const control of controls.values()) assert.equal(control.classList.contains('hidden'), false);
 });

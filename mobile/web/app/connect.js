@@ -1,7 +1,7 @@
-// app/connect.js — split from app.js (#442).
 import { reconnectSticky, savedComputerRows, loadSecrets, clearSecret, rotateClientId, hasOfferFragment, pairFromOfferUrl } from '../chisacode/session.js';
 import { logoutCloudSession } from '../cloud/cloud-client.js';
 import { clearCloudSession, loadCloudSession, setActiveCloudSpace } from '../cloud/cloud-store.js';
+import { cloudSpaceKey, createCloudDraftStore } from '../cloud/cloud-session-sync.js';
 import { openCloudPairedConnection, renderCloudDock as renderCloudDockView } from './cloud-connect.js?v=20261201-wisle-cloud';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { h } from '../ui/dom.js';
@@ -13,7 +13,7 @@ import { resyncAfterReconnect, checkForegroundConnection, watchConnection, watch
 import { switchDraft } from '../conversation/draft-switch.js';
 import { classifyScan } from '../pair/scan.js';
 import { composerOffline, operationError, renderConnBanner, setToast, showBanner, showError } from './chrome.js?v=20261117-app-split';
-import { attachmentReads, composerBehavior, deviceLine, draft, el, logList, origin, pasteInput, pastePanel, pasteToggle, savedComputersEl, state } from './context.js?v=20261117-app-split';
+import { attachmentReads, composerBehavior, deviceLine, draft, el, logList, origin, pasteInput, pastePanel, pasteToggle, resetHostView, resetSessionControls, savedComputersEl, state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { clearExclusiveDialogs, currentRow, historyRequest, promoteHeldLive, subagentHistoryAddress } from './selectors.js?v=20261117-app-split';
 import { applyHistoryPayload, applyHostCatalog, assertNotLegacyHostRpc, call, loadSessionModels, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero, startLiveFollow, stopHistoryPoll, stopMux } from './session.js?v=20261117-app-split';
@@ -39,7 +39,52 @@ async function loadChisaCodeApi() {
 }
 
 let sockets = null;
+/** @type {ReturnType<typeof createDraftStore> | null} */
 export let draftStore = null;
+
+function retireHostView() {
+  stopHistoryPoll();
+  stopMux();
+  clearExclusiveDialogs();
+  resetWorkPanes();
+  resetWhaleUiCards();
+  resetHostView();
+}
+
+/** @param {string} cwd */
+function syncSessionDirectory(cwd) {
+  if (state.cwd !== cwd) {
+    resetWorkPanes();
+    state.gitBusy = false;
+    state.gitAuthError = cwd ? '正在读取 Git 状态…' : '';
+    state.commitFiles = null;
+    state.gitRetry = null;
+    state.commitMessage = '';
+    state.gitDialog = '';
+  }
+  state.cwd = cwd;
+}
+
+/** @param {string} spaceId */
+function activateCloudSpace(spaceId) {
+  const cloud = state.cloud;
+  const key = cloudSpaceKey(cloud.accountKey, spaceId);
+  if (cloud.serverId === key) return;
+  switchDraft({ store: draftStore, fromId: state.sessionId, toId: '', currentText: draft.value, currentAttachments: state.attachments });
+  retireHostView();
+  cloud.serverId = key;
+  if (!cloud.drafts.has(key)) cloud.drafts.set(key, createCloudDraftStore(localStorage, cloud));
+  draftStore = cloud.drafts.get(key);
+  state.host = { protocol: 'wisle-cloud-v1', serverId: key, spaceId };
+  setActiveCloudSpace(spaceId, localStorage);
+  showBanner('');
+  renderComposer();
+  renderApproval();
+  renderLog({ anchor: 'bottom' });
+  renderDialog();
+  renderLightbox();
+  renderSheet();
+}
 
 function setPasteExpanded(expanded, { focus = false } = {}) {
   pastePanel.classList.toggle('hidden', !expanded);
@@ -81,11 +126,12 @@ function handleCloudSpaceSync(ack, client) {
   const nextName = matched?.name || state.cloud.spaceName || 'Wisle 云端空间';
   state.cloud.spaceId = resolvedSpace;
   state.cloud.spaceName = nextName;
-  state.cloud.role = ack?.role || state.cloud.role;
-  state.cloud.runtimeState = ack?.runtimeState || state.cloud.runtimeState;
+  state.cloud.role = ack?.role || matched?.role || '';
+  state.cloud.runtimeState = ack?.runtimeState || '';
   state.cloud.boundDeviceId = ack?.boundDeviceId || '';
   state.cloud.computerName = nextName;
   state.hostName = nextName;
+  activateCloudSpace(resolvedSpace);
   renderHeader();
   renderSessions();
   if (state.settingsOpen) renderSettings();
@@ -110,31 +156,27 @@ export async function connectCloud(spaceIdOverride = '') {
 export async function switchCloudSpace(spaceId) {
   const cloud = state.cloud;
   if (state.transport !== 'cloud' || !cloud?.client || !spaceId || spaceId === cloud.spaceId) return;
-  const matched = (cloud.spaces || []).find((/** @type {any} */ s) => s.id === spaceId);
-  const nextName = matched?.name || spaceId;
-  await cloud.client.selectSpace(spaceId, nextName);
-  setActiveCloudSpace(spaceId, localStorage);
-  cloud.spaceId = spaceId;
-  cloud.spaceName = nextName;
-  cloud.computerName = nextName;
-  state.hostName = nextName;
-  state.sessionId = '';
-  state.events = [];
-  state.pendingApprovals = []; state.pendingQuestions = [];
-  state.outbox = [];
-  state.heldSession = null;
-  state.subagentRow = null;
-  logList.reset();
-  resetWhaleUiCards();
-  resetWorkPanes();
-  await refreshHostCatalog();
-  startLiveFollow();
-  renderSessions();
-  renderHeader();
-  renderLog({ anchor: 'bottom' });
-  renderComposer();
+  const nextName = cloud.spaces.find((/** @type {any} */ s) => s.id === spaceId)?.name || spaceId;
+  if (cloud.switchingTo) return;
+  cloud.switchingTo = spaceId;
   if (state.settingsOpen) renderSettings();
-  setToast(`已切换到空间：${nextName}`, { tone: 'success' });
+  try {
+    await cloud.client.selectSpace(spaceId, nextName);
+    if (state.cloud !== cloud || cloud.spaceId !== spaceId) return;
+    startLiveFollow();
+    await refreshHostCatalog();
+    if (state.cloud !== cloud || cloud.spaceId !== spaceId) return;
+    renderSessions();
+    renderHeader();
+    setToast(`已切换到空间：${nextName}`, { tone: 'success' });
+  } catch (error) {
+    if (state.cloud !== cloud) return;
+    const action = cloud.spaceId === spaceId ? '新空间的会话读取失败' : '未能切换云端空间';
+    setToast(`${action}：${error instanceof Error ? error.message : '云端没有响应'}`, { tone: 'error' });
+  } finally {
+    cloud.switchingTo = '';
+    if (state.cloud === cloud && state.settingsOpen) renderSettings();
+  }
 }
 
 export function logoutCloudAccount() {
@@ -287,8 +329,10 @@ export function forceLogout(message, { forget = true } = {}) {
   const hasChisaCode = state.transport === 'chisacode' && Boolean(serverId);
   if (forget && (hasChisaCode || state.transport === 'cloud')) {
     if (hasChisaCode) clearSecret(serverId);
-    if (state.transport === 'cloud') clearCloudSession(localStorage, { keepServer: true });
-    draftStore?.clearAll();
+    if (state.transport === 'cloud') {
+      clearCloudSession(localStorage, { keepServer: true });
+      for (const drafts of state.cloud.drafts.values()) drafts.clearAll();
+    } else draftStore?.clearAll();
   }
   // The relay keeps the old registration briefly; a fresh id lets the next
   // pairing in this tab handshake instead of stalling (DEF-REPAIR-INTAB).
@@ -297,16 +341,7 @@ export function forceLogout(message, { forget = true } = {}) {
   sockets?.close();
   sockets = null;
   state.connected = false;
-  state.sessionEpoch++;
-  state.sendBusy = false;
-  state.gitBusy = false;
-  state.gitRetry = null;
-  state.commitFiles = null;
-  state.pickerSheet = '';
-  state.pickerPage = '';
-  state.attachOpen = false;
-  state.lightbox = null;
-  clearExclusiveDialogs();
+  retireHostView();
   setDrawerOpen(false);
   state.sessionsOpen = false;
   state.settingsOpen = false;
@@ -315,46 +350,9 @@ export function forceLogout(message, { forget = true } = {}) {
   state.chisacode = null;
   state.cloud = null;
   state.route = 'connect';
-  state.sessions = [];
-  state.sessionId = '';
-  state.events = [];
-  state.pendingApprovals = []; state.pendingQuestions = [];
-  state.sessionValues = {};
-  state.outbox = [];
-  state.promptIdentity = null;
-  state.queueBusy = '';
-  logList.reset();
-  resetWhaleUiCards();
-  attachmentReads.clear();
-  state.timelinePage = { hasOlder: false, beforeSeq: null };
-  state.timelineLoadingOlder = false;
-  state.timelineLoading = false;
-  state.timelineError = '';
-  state.sessionMenu = '';
-  state.sessionConfirm = null;
-  state.sessionRename = null;
-  state.workspaceMenu = '';
-  state.subagentSheet = false;
-  state.subagentCatalog = null;
-  state.subagentRow = null;
-  state.history = null;
-  state.modelPane = null;
-  state.modelBusy = false;
-  state.workspaces = { items: [], archivedSessionIds: [] };
-  state.sessionsError = '';
-  state.searchHits = null;
-  state.searchHasMore = false;
-  stopHistoryPoll();
-  stopMux();
-  state.slash = { open: false, loading: false, error: '', commands: [] };
-  state.settingsOpen = false;
   state.settingsPane = ''; state.settingsParentPane = '';
-  state.gitDialog = '';
   state.connPhase = 'online';
   state.connLabel = '';
-  state.newSession = null;
-  resetWorkPanes();
-  state.extPane = { mcp: null, skills: null, plugins: null };
   showBanner('');
   setToast('');
   renderConnBanner();
@@ -438,7 +436,7 @@ function updateHostSession(session) {
   if (index >= 0) state.sessions[index] = next;
   else state.sessions.unshift(next);
   if (state.sessionId === next.sessionId) {
-    state.cwd = next.cwd;
+    syncSessionDirectory(next.cwd);
     renderComposer();
     renderApproval();
   }
@@ -455,30 +453,29 @@ export function clearApproval(requestId) {
   }
 }
 
-function bindChisaCodeEvents(paired) {
-  return () => {};
-}
-
 export async function runReconnectResync() {
   const paired = state.transport === 'cloud' ? state.cloud : state.chisacode;
   if ((state.transport !== 'chisacode' && state.transport !== 'cloud') || !paired || paired.resyncing) return;
   paired.resyncing = true;
   state.catalogBusy = true;
   const sessionId = state.sessionId;
+  const serverId = paired.serverId;
+  const stillCurrent = () => (state.transport === 'cloud' ? state.cloud : state.chisacode) === paired && paired.serverId === serverId;
   renderSessions();
   try {
     const { sessions, workspaces, history } = await resyncAfterReconnect(paired.client, {
       sessionId,
       address: subagentHistoryAddress(sessionId),
     });
-    if ((state.transport === 'cloud' ? state.cloud : state.chisacode) !== paired) return;
+    if (!stillCurrent()) return;
     applyHostCatalog({ sessions, workspaces });
     if (history && state.sessionId === sessionId) {
       applyHistoryPayload(history, { merge: true });
       state.timelineError = '';
       state.timelineLoading = false;
-      state.cwd = currentRow()?.cwd || state.cwd;
+      syncSessionDirectory(currentRow()?.cwd || state.cwd);
     }
+    emit(AppEvents.WORK_RECONNECTED);
     renderSessions();
     renderHeader();
     renderLog({ anchor: 'bottom' });
@@ -490,7 +487,7 @@ export async function runReconnectResync() {
     void loadSubagentCatalog(state.sessionId);
     setToast('已重新连接并同步', { tone: 'success' });
   } catch (error) {
-    if ((state.transport === 'cloud' ? state.cloud : state.chisacode) !== paired) return;
+    if (!stillCurrent()) return;
     state.sessionsError = `同步失败：${error?.message || '电脑没有响应'}`;
     state.banner = state.sessionsError;
     operationError(state.sessionsError, runReconnectResync);
@@ -521,7 +518,6 @@ export async function resumeRemoteConnection() {
 /** @param {any} paired */
 export function attachChisaCodeSubscriptions(paired, transport = 'chisacode') {
   const isCurrent = () => (transport === 'cloud' ? state.cloud : state.chisacode) === paired;
-  const disposeEvents = bindChisaCodeEvents(paired);
   const disposeWatch = watchConnection(paired.client, {
     onStatus: (phase) => {
       if (!isCurrent()) return;
@@ -530,11 +526,19 @@ export function attachChisaCodeSubscriptions(paired, transport = 'chisacode') {
       if (phase.phase !== 'online') {
         stopHistoryPoll();
         stopMux();
+        // Retired reply addresses must not survive an offline decision made
+        // on another device. Live items are replayed on subscription.
+        state.pendingApprovals = [];
+        state.pendingQuestions = [];
+        renderApproval();
+        emit(AppEvents.WORK_DISCONNECTED);
       }
       renderConnBanner();
+      if (state.settingsOpen && ['', '连接详情'].includes(state.settingsPane)) renderSettings();
       renderComposer();
     },
     onReconnected: () => {
+      if (!isCurrent()) return;
       paired.computerName = paired.refreshComputerName?.() || paired.computerName;
       state.hostName = paired.computerName;
       if (state.settingsOpen) renderSettings();
@@ -547,7 +551,6 @@ export function attachChisaCodeSubscriptions(paired, transport = 'chisacode') {
     if (state.settingsOpen) renderSettings();
   });
   paired.dispose = () => {
-    disposeEvents();
     disposeWatch();
     disposeTransportMode();
     stopHistoryPoll();
@@ -557,13 +560,15 @@ export function attachChisaCodeSubscriptions(paired, transport = 'chisacode') {
 
 /** @param {any} paired */
 function applyChisaCodeConnectedState(paired, transport = 'chisacode') {
-  draftStore = createDraftStore(localStorage, paired.serverId);
   if (transport === 'cloud') {
+    draftStore = createCloudDraftStore(localStorage, paired);
+    paired.drafts = new Map([[paired.serverId, draftStore]]);
     state.cloud = paired;
     state.chisacode = null;
     state.transport = 'cloud';
     state.host = { protocol: 'wisle-cloud-v1', serverId: paired.serverId, spaceId: paired.spaceId };
   } else {
+    draftStore = createDraftStore(localStorage, paired.serverId);
     state.chisacode = paired;
     state.cloud = null;
     state.transport = 'chisacode';
@@ -655,21 +660,15 @@ export async function connect(offerUrl) {
   }, { replace: true });
 }
 
+/** @param {string} previousSessionId */
+function switchSessionDirectory(previousSessionId) {
+  if (previousSessionId !== state.sessionId) syncSessionDirectory(currentRow()?.cwd || '');
+}
+
 export async function openSession(sessionId, options = {}) {
-  state.sessionEpoch++;
-  state.sendBusy = false;
-  state.modelBusy = false;
-  state.gitRetry = null;
-  state.commitFiles = null;
-  state.gitError = '';
-  state.modeBusy = false;
-  state.modelPane = null;
-  state.modelCatalogRaw = null;
-  state.modelCatalog = { current: null, rows: [], failures: [] };
-  state.pickerSheet = '';
-  state.pickerPage = '';
-  state.attachOpen = false;
-  state.subagentSheet = false;
+  resetSessionControls();
+  const epoch = state.sessionEpoch;
+  const stillCurrent = () => state.sessionId === sessionId && state.sessionEpoch === epoch;
   clearExclusiveDialogs();
   renderSheet(); renderDialog();
   const previousSessionId = state.sessionId;
@@ -705,6 +704,7 @@ export async function openSession(sessionId, options = {}) {
     : null;
   state.sessionsOpen = false;
   setDrawerOpen(false);
+  switchSessionDirectory(previousSessionId);
   renderScreen();
   draft.value = restored.text;
   composerBehavior.reset();
@@ -731,20 +731,18 @@ export async function openSession(sessionId, options = {}) {
   try {
     history = await call('session.history', historyRequest(sessionId));
   } catch (error) {
-    if (state.sessionId !== sessionId) return;
+    if (!stillCurrent()) return;
     state.timelineLoading = false;
     state.timelineError = error?.message || '电脑没有响应';
     operationError(`载入会话失败：${state.timelineError}`, () => openSession(sessionId, options));
     renderLog({ anchor: 'bottom' });
     throw error;
   }
-  if (state.sessionId !== sessionId) return;
+  if (!stillCurrent()) return;
   state.timelineLoading = false;
   if (state.toastTone === 'error' && state.gitToast.startsWith('载入会话失败：')) setToast('');
-  const previousCwd = state.cwd;
   applyHistoryPayload(history.value || history);
-  state.cwd = currentRow()?.cwd || '';
-  if (state.cwd !== previousCwd) resetWorkPanes();
+  syncSessionDirectory(currentRow()?.cwd || '');
   renderBlankHero();
   startLiveFollow();
   void refreshProjections();

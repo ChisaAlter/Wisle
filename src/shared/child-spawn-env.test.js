@@ -16,7 +16,7 @@ const {
   pruneStaleCompileCaches,
 } = require('./child-spawn-env');
 const { setDesktopDshHome, clearDesktopDshHome } = require('./dsh-home');
-const { DEFAULT_MARKETPLACE_CATALOG_URL } = require('./marketplace-catalog-config');
+const { DEFAULT_MARKETPLACE_CATALOG_URL, DEFAULT_PLUGIN_MARKET_INDEX_URL, resolveMarketplaceCatalogUrl } = require('./marketplace-catalog-config');
 const {
   setCachedLoginShellEnvironment,
   resetLoginShellEnvironmentCache,
@@ -57,17 +57,21 @@ test('childSpawnEnv 强制桌面 DSH_HOME 并清掉 Electron 启动变量', () =
   assert.equal(env.DSH_CAPTAIN_CLOUD_CONTROL_ORIGIN, undefined);
   assert.equal(env.dsh_captain_cloud_control_token, undefined);
   assert.equal(env.npm_config_update_notifier, 'false');
-  assert.equal(env.DSHD_PLUGIN_MARKET_INDEX, DEFAULT_MARKETPLACE_CATALOG_URL);
+  assert.equal(env.DSHD_PLUGIN_MARKET_INDEX, DEFAULT_PLUGIN_MARKET_INDEX_URL);
+  assert.equal(DEFAULT_PLUGIN_MARKET_INDEX_URL, 'https://awesome-dsh-plugin.com/index.json');
+  assert.notEqual(env.DSHD_PLUGIN_MARKET_INDEX, DEFAULT_MARKETPLACE_CATALOG_URL);
 });
 
-test('childSpawnEnv 遵循统一插件目录环境变量覆盖', () => {
+test('childSpawnEnv 只向 DSH Discover 传 format-1 索引，独立保留两个镜像', () => {
   const fromDesktopOverride = childSpawnEnv({}, {
     baseEnv: {
       DSHD_MARKETPLACE_REGISTRY_URL: 'https://mirror.example.com/plugins.json',
       DSHD_PLUGIN_MARKET_INDEX: 'https://legacy.example.com/index.json',
     },
   });
-  assert.equal(fromDesktopOverride.DSHD_PLUGIN_MARKET_INDEX, 'https://mirror.example.com/plugins.json');
+  assert.equal(resolveMarketplaceCatalogUrl(fromDesktopOverride), 'https://mirror.example.com/plugins.json');
+  assert.equal(fromDesktopOverride.DSHD_PLUGIN_MARKET_INDEX, 'https://legacy.example.com/index.json');
+  assert.equal(childSpawnEnv({}, { baseEnv: { DSHD_MARKETPLACE_REGISTRY_URL: 'https://mirror.example.com/plugins.json' } }).DSHD_PLUGIN_MARKET_INDEX, DEFAULT_PLUGIN_MARKET_INDEX_URL);
 
   const fromWebOverride = childSpawnEnv({}, {
     baseEnv: {
@@ -75,6 +79,7 @@ test('childSpawnEnv 遵循统一插件目录环境变量覆盖', () => {
     },
   });
   assert.equal(fromWebOverride.DSHD_PLUGIN_MARKET_INDEX, 'https://web-mirror.example.com/index.json');
+  assert.equal(resolveMarketplaceCatalogUrl(fromWebOverride), DEFAULT_MARKETPLACE_CATALOG_URL);
 });
 
 test('scrubBuildChildEnv strips cloud tokens, API keys, secrets, and Electron vars while preserving build paths', () => {

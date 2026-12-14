@@ -475,7 +475,7 @@ function buildGuardedBotTools(getRuntime, options) {
   const refuseNonOwnerIm = (exec) => (isNonOwnerImTurn(exec) ? errOut(NON_OWNER_IM_REFUSAL_TEXT) : null);
 
   return [
-    makeTool('bot_work_start', 'Dispatch a coding worker across local, cloud, paired-device, or ssh carriers with isolation and verification.', BOT_WORK_START_PARAMETERS, async (args, exec) => {
+    makeTool('bot_work_start', 'Dispatch a worker. For a cloud node advertising report and read-only, supply machine and prompt without a repository or verification command. Check bot_machine_list for capabilities.', BOT_WORK_START_PARAMETERS, async (args, exec) => {
       const blocked = refuseNonOwnerIm(exec);
       if (blocked) return blocked;
       if (isUnattendedPulseTurn(exec)) return errOut(UNATTENDED_REFUSAL_TEXT);
@@ -636,13 +636,12 @@ function buildGuardedBotTools(getRuntime, options) {
 }
 
 /** @param {any} runtime @param {any} caller @param {string} sid @param {any} args */
-function runAdoptCrewAction(runtime, caller, sid, args) {
+async function runAdoptCrewAction(runtime, caller, sid, args) {
   try {
-    const adoption = runtime.workStore.adoptCrewSession({
-      sessionId: sid, botId: caller.bot.id, workspaceId: args.workspaceId ?? null,
+    const { adoption } = await runtime.botsService.adoptSession(caller.bot.id, {
+      sessionId: sid, workspaceId: args.workspaceId ?? null,
       cwd: args.cwd ?? null, title: args.title ?? null, role: args.role || 'crew',
     });
-    runtime.eventBus?.emit({ botIds: [caller.bot.id], kinds: ['chats', 'workers'] });
     return okOut(JSON.stringify({ ok: true, action: 'adopt', adoption }));
   } catch (err) {
     const e = /** @type {any} */ (err);
@@ -667,9 +666,8 @@ function executeBotCrewAdopt(runtime, exec, args, refuseNonOwnerIm) {
   const existing = runtime.workStore.getCrewAdoption(sid);
   if (!existing) return errOut(`Crew adoption not found: ${sid}`);
   if (existing.botId !== caller.bot.id) return errOut('Cannot release a crew session owned by another bot.');
-  const released = runtime.workStore.releaseCrewSession(sid, { botId: caller.bot.id, membershipEpoch: existing.membershipEpoch });
+  const { adoption: released } = runtime.botsService.releaseCrewSession(sid, { botId: caller.bot.id, membershipEpoch: existing.membershipEpoch });
   if (!released) return errOut('Crew adoption state changed concurrently; release aborted.');
-  runtime.eventBus?.emit({ botIds: [caller.bot.id], kinds: ['chats', 'workers'] });
   return okOut(JSON.stringify({ ok: true, action: 'release', adoption: released }));
 }
 

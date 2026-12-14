@@ -41,6 +41,8 @@ function buildSessionStrip(model) {
     const pill = listen(h('button', {
       type: 'button',
       class: active ? 'term-pill is-active' : 'term-pill',
+      title: label,
+      disabled: busy,
       role: 'tab',
       'aria-selected': String(active),
     }), 'click', () => onSelect(term.id));
@@ -48,11 +50,11 @@ function buildSessionStrip(model) {
     pill.append(h('span', {}, label));
     pills.append(pill);
   }
-  pills.append(listen(h('button', {
+  const create = listen(h('button', {
     type: 'button',
     class: 'term-new-btn',
-    disabled: busy || !cwd,
-  }, '+ 新建'), 'click', () => onCreate()));
+    disabled: busy || !cwd || Boolean(pane.registration),
+  }, '+ 新建'), 'click', () => onCreate());
 
   const stripActions = h('div', { class: 'term-strip-actions' });
   if (pane.activeId) {
@@ -75,7 +77,7 @@ function buildSessionStrip(model) {
       disabled: busy,
     }, '关闭'), 'click', () => onRequestKill(pane.activeId)));
   }
-  strip.append(pills, stripActions);
+  strip.append(pills, create, stripActions);
   return strip;
 }
 
@@ -142,6 +144,7 @@ function buildKillConfirmBar(model) {
 function resolveTerminalPlaceholderText(pane, cwd) {
   if (!cwd) return '先打开一个包含工作目录的会话，即可启动远程终端。';
   if (pane.loading && !pane.terminals.length) return '正在连接工作区终端…';
+  if (!pane.activeId && (pane.error || pane.registration)) return '';
   if (!pane.activeId) return `当前工作区（${cwd}）暂无运行中的终端。\n点击上方「+ 新建」启动交互式 Shell。`;
   const activeBuffer = pane.buffers.get(pane.activeId);
   return activeBuffer ? activeBuffer.getText() : '';
@@ -166,10 +169,9 @@ function buildTerminalViewport(pane, cwd) {
 
 /**
  * @param {any} pane
- * @param {(seq: string) => void} onSendRaw
- * @param {(line: string) => void} onSendText
+ * @param {(line: string) => boolean} onSendText
  */
-function buildTerminalFooter(pane, onSendRaw, onSendText) {
+function buildTerminalFooter(pane, onSendText) {
   const footer = h('div', { class: 'term-footer' });
   const keyRow = h('div', { class: 'term-keys', role: 'toolbar', 'aria-label': '终端快捷键' });
   for (const key of TERMINAL_SHORTCUT_KEYS) {
@@ -178,7 +180,7 @@ function buildTerminalFooter(pane, onSendRaw, onSendText) {
       class: 'term-key',
       disabled: !pane.activeId,
       'data-key': key.label,
-    }, key.label), 'click', () => onSendRaw(key.seq)));
+    }, key.label), 'click', () => onSendText(key.seq)));
   }
   footer.append(keyRow);
 
@@ -191,6 +193,9 @@ function buildTerminalFooter(pane, onSendRaw, onSendText) {
     autocapitalize: 'off',
     spellcheck: 'false',
   }));
+  const terminalId = pane.activeId;
+  cmdInput.value = pane.commands.get(terminalId) || '';
+  cmdInput.addEventListener('input', () => pane.commands.set(terminalId, cmdInput.value));
   const cmdForm = listen(h('form', {
     class: 'term-cmd-form',
   },
@@ -202,10 +207,11 @@ function buildTerminalFooter(pane, onSendRaw, onSendText) {
     'aria-label': '发送命令',
   }, '↑')), 'submit', (/** @type {Event} */ event) => {
     event.preventDefault();
-    if (!pane.activeId) return;
-    const line = cmdInput.value;
-    cmdInput.value = '';
-    onSendText(`${line}\r`);
+    if (!terminalId || terminalId !== pane.activeId) return;
+    if (onSendText(`${cmdInput.value}\r`)) {
+      cmdInput.value = '';
+      pane.commands.delete(terminalId);
+    }
   });
   footer.append(cmdForm);
   return footer;
@@ -228,18 +234,24 @@ function observeTerminalResize(viewport, onResize) {
       onResize(cols, rows);
     }
   };
+  let timer = 0;
+  const queueResize = () => {
+    clearTimeout(timer);
+    timer = window.setTimeout(emitResize, 200);
+  };
   if (typeof ResizeObserver === 'function') {
-    activeResizeObserver = new ResizeObserver(emitResize);
+    activeResizeObserver = new ResizeObserver(queueResize);
     activeResizeObserver.observe(viewport);
   }
-  const onVvResize = () => emitResize();
-  window.visualViewport?.addEventListener('resize', onVvResize);
-  window.addEventListener('resize', onVvResize);
+  window.visualViewport?.addEventListener('resize', queueResize);
+  window.addEventListener('resize', queueResize);
+  const frame = requestAnimationFrame(emitResize);
   activeViewportCleanup = () => {
-    window.visualViewport?.removeEventListener('resize', onVvResize);
-    window.removeEventListener('resize', onVvResize);
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+    window.visualViewport?.removeEventListener('resize', queueResize);
+    window.removeEventListener('resize', queueResize);
   };
-  requestAnimationFrame(emitResize);
 }
 
 /**
@@ -252,7 +264,7 @@ function observeTerminalResize(viewport, onResize) {
 export function renderTerminalView(container, model) {
   detachTerminalRenderer();
 
-  const { pane, cwd, onSendText, onSendRaw, onResize } = model;
+  const { pane, cwd, onSendText, onResize } = model;
   const root = h('div', { class: 'term-pane' });
   root.append(buildSessionStrip(model));
 
@@ -260,10 +272,22 @@ export function renderTerminalView(container, model) {
   if (renameBar) root.append(renameBar);
   const confirmBar = buildKillConfirmBar(model);
   if (confirmBar) root.append(confirmBar);
+  const registration = pane.registration;
+  if (registration) {
+    root.append(h('div', { class: 'term-inline-bar term-register', role: 'group', 'aria-label': '登记工作区' },
+      h('strong', {}, '登记工作区并新建终端？'),
+      h('span', {}, '远程终端服务尚未登记此目录。登记后，配对设备可以在此目录启动终端并执行命令。'),
+      h('code', {}, registration.cwd),
+      h('div', { class: 'term-confirm-actions' },
+        listen(h('button', { type: 'button', class: 'term-inline-cancel' }, '取消'), 'click', model.onCancelRegistration),
+        listen(h('button', { type: 'button', class: 'term-inline-confirm' }, '登记并新建'), 'click', () => model.onRegister(registration)),
+      ),
+    ));
+  }
   if (pane.error) root.append(h('div', { class: 'term-error', role: 'alert' }, pane.error));
 
   const viewport = buildTerminalViewport(pane, cwd);
-  root.append(viewport, buildTerminalFooter(pane, onSendRaw, onSendText));
+  root.append(viewport, buildTerminalFooter(pane, onSendText));
   container.append(root);
 
   queueMicrotask(() => {

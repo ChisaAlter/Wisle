@@ -30,6 +30,33 @@ test('terminal buffer handles carriage return overwrite and backspace', () => {
   assert.equal(buf.getText(), 'progress 100%\nabce');
 });
 
+test('Windows keyboard resize repaints replace a padded screen instead of adding it to the log', () => {
+  const buf = createTerminalBuffer();
+  // The first resize can arrive before the taller restore from the server.
+  buf.resize(3);
+  buf.replaceFromRestore('\x1b[?7lWindows\r\nC:\\work>\r\n\r\n\r\n\x1b[0m\x1b[2;9H\x1b[?25h\x1b[?7h');
+  assert.equal(buf.getText(), 'Windows\nC:\\work>');
+  const repaint = '\x1b[?25l\x1b[HWindows\r\nC:\\work>\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[2;9H\x1b[?25h';
+  for (let i = 0; i < 12; i++) buf.append(repaint);
+  buf.append('echo OK\r');
+  buf.append('\nOK\r\x1b]0;cmd.exe\x07');
+  buf.append('\nC:\\work>');
+  assert.equal(buf.getText(), 'Windows\nC:\\work>echo OK\nOK\nC:\\work>');
+  buf.append('echo NEXT\r\n\x1b[?25lNEXT\x1b[8;1HC:\\work>');
+  assert.ok(buf.getText().endsWith('NEXT\nC:\\work>'));
+  buf.append('\r\n12345\r\n\x1b[9;5H56');
+  assert.ok(buf.getText().endsWith('\n123456'));
+});
+
+test('oversized single lines retain only a complete UTF-8 tail', () => {
+  const buf = createTerminalBuffer({ maxBytes: 24 });
+  buf.append('鲸屿'.repeat(1200) + 'OK');
+  assert.ok(buf.getByteCount() <= 24);
+  assert.ok(new TextEncoder().encode(buf.getText()).length <= 24);
+  assert.ok(buf.getText().endsWith('鲸屿OK'));
+  assert.ok(!buf.getText().includes('�'));
+});
+
 test('terminal buffer replaces content from binary restore and snapshot frames', () => {
   const buf = createTerminalBuffer();
   buf.append('stale output\n');

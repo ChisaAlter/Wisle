@@ -1,9 +1,38 @@
 package ai.deepseek.harness.mobile.remote
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+class MobileRpcException(val code: String, message: String) : IllegalStateException(message)
+
+internal fun CompletableDeferred<JsonElement>.completeRpc(payload: JsonObject) {
+    val value = payload["value"] ?: JsonNull
+    val failure = when {
+        !payload["ok"].flag() -> payload
+        value is JsonObject && value["ok"] is JsonPrimitive && !value["ok"].flag() -> value
+        else -> { complete(value); return }
+    }
+    val error = failure["error"]
+    val code = error.objectValue().string("code").ifBlank { failure.string("code") }
+    val message = failure.string("message").ifBlank { errorText(error) }
+    completeExceptionally(MobileRpcException(code, message))
+}
+
+fun Throwable.isMissingHostMethod(method: String): Boolean {
+    val code = (this as? MobileRpcException)?.code.orEmpty()
+    if (code.isNotEmpty()) return when (code) {
+        "gateway/invocation-unavailable", "gateway/method-unavailable", "RPC_METHOD_NOT_FOUND", "METHOD_NOT_FOUND", "-32601" -> true
+        else -> false
+    }
+    // Older relays send only text. A missing file or session can also return 404.
+    val text = message?.trim()
+    return text.equals("HTTP 404: $method not found", ignoreCase = true) ||
+        text.equals("unknown method: $method", ignoreCase = true)
+}
 
 /**
  * Common transport contract shared between local/relay E2EE `RelayClient`
@@ -31,7 +60,8 @@ interface MobileSessionTransport {
     fun subscribe()
     suspend fun awaitDisconnect(): Throwable
     suspend fun probeConnection(timeoutMs: Long = 2_500L) {
-        withTimeout(timeoutMs) { host("host.describe", obj()) }
+        // Test the paired transport, not the availability of an optional DSH host endpoint.
+        sessionRpc("ping", timeoutMs = timeoutMs)
     }
     fun abortOnNetworkDrop(reason: String = "网络连接已中断，正在等待重连") {
         close()

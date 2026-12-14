@@ -28,13 +28,7 @@ const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
 const { flushBootLogs } = require('../shared/launcher-bridges');
 
 /**
- * Desktop lifecycle phase extracted from index.js (#439 P3-4): the task-
- * protection coordinator and slim-launcher peer, desktop start/restart/reload
- * with their maintenance/import guards, resource teardown, and the quit
- * handlers (before-quit → protected drain → closing overlay → six-way
- * shutdown → native quit; window-all-closed → quit funnel). Behavior
- * unchanged; mutable flags live on the shared shell state.
- *
+ * Wait for protected tasks before closing resources and quitting Electron.
  * @param {object} deps
  * @param {import('./app-shell-state').ShellState} deps.state
  * @param {import('./dsh').DshManager} deps.dsh

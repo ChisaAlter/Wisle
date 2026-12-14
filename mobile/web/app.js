@@ -1,8 +1,4 @@
-// Split #442: app.js keeps the boot sequence and cross-page event wiring;
-// feature pages and shared runtime live under ./app/.
-// Keep ESM child modules on the same cache-busting contract as index.html.
-// Mobile WebViews cache module URLs independently, so updating app.js alone
-// can otherwise combine a new parent with an older fold implementation.
+// WebViews cache each module URL separately. Keep sibling versions in sync with index.html.
 import { buttonBusy } from './ui/button-busy.js?v=20261021-button-feedback';
 import { hasOfferFragment, listStickyServerIds, getMostRecentStickyServerId, loadSecrets } from './chisacode/session.js';
 import { loadCloudSession } from './cloud/cloud-store.js';
@@ -17,7 +13,7 @@ import { accessChip, approvalInboxBtn, backdrop, blankWorkspaceChip, el, phone, 
 import { copyGitError, renderDialog, renderLightbox, startConfirmAction } from './app/dialogs.js?v=20261117-app-split';
 import { loadSubagentCatalog, openApprovalInbox, openSessionsPage, openSubagentSheet, renderDrawer, renderSessions } from './app/drawer.js?v=20261117-app-split';
 import { AppCommands, AppEvents, handle, on } from './app/events.js?v=20261117-app-split';
-import { openFilesPane, resetWorkPanes } from './app/files.js?v=20261117-app-split';
+import { openFilesPane, reconnectWorkPanes, resetWorkPanes } from './app/files.js?v=20261117-app-split';
 import { createBranch, currentQuick, gitAction, gitBusyLabel, loadBranches, loadCommitFiles, maybeConfirm, refreshGit, runGitPrimary, switchBranch } from './app/git.js?v=20261117-app-split';
 import { renderHeader, syncApprovalInboxButton, syncSubagentButton } from './app/header.js?v=20261117-app-split';
 import { updateQueueItem } from './app/log-rows.js?v=20261117-app-split';
@@ -29,9 +25,9 @@ import { openPicker, renderSheet } from './app/pickers.js?v=20261117-app-split';
 import { closeScan, initScanButton } from './app/scan.js?v=20261117-app-split';
 import { openWorkspacePane, renderScreen, setDrawerOpen } from './app/screens.js?v=20261117-app-split';
 import { call, pullCurrentHistory, refreshHostCatalog, refreshProjections, renderBlankHero } from './app/session.js?v=20261117-app-split';
-import { answerLegacyApproval, cancelRun, createSession, forkSession, loadHistoryPage, moveSession, openHistorySheet, respondToPendingApproval, runHostCommand, runSessionConfirm, sendPrompt, startSessionConfirm, startSessionRename, submitSessionRename, unarchiveFromHistory } from './app/session-actions.js?v=20261117-app-split';
+import { answerLegacyApproval, cancelRun, createSession, forkSession, loadHistoryPage, moveSession, openHistorySheet, respondToPendingApproval, respondToPendingQuestion, runHostCommand, runSessionConfirm, sendPrompt, startSessionConfirm, startSessionRename, submitSessionRename, unarchiveFromHistory } from './app/session-actions.js?v=20261117-app-split';
 import { changeAgentMode, changeAgentModel, closeSettings, loadModelPane, openSettings, renderSettings, renderSettingsForSession } from './app/settings.js?v=20261117-app-split';
-import { closeGitLayer, sheetTrigger } from './app/sheets.js?v=20261117-app-split';
+import { approvalActionButtons, closeGitLayer, sheetTrigger } from './app/sheets.js?v=20261117-app-split';
 import { broadcastWhaleUiTheme, resetWhaleUiCards } from './app/whale-ui.js?v=20261117-app-split';
 import { openChangesTab } from './app/work-panes.js?v=20261117-app-split';
 
@@ -73,6 +69,8 @@ function registerAppBus() {
   on(AppEvents.DIALOG_COPY_GIT_ERROR, copyGitError);
   on(AppEvents.FILES_OPEN_PANE, openFilesPane);
   on(AppEvents.FILES_RESET_WORK_PANES, () => resetWorkPanes());
+  on(AppEvents.WORK_RECONNECTED, () => reconnectWorkPanes(true));
+  on(AppEvents.WORK_DISCONNECTED, () => reconnectWorkPanes(false));
   on(AppEvents.WORK_OPEN_CHANGES_TAB, () => openChangesTab());
   on(AppEvents.SETTINGS_OPEN, openSettings);
   on(AppEvents.SETTINGS_CLOSE, () => closeSettings());
@@ -101,7 +99,9 @@ function registerAppBus() {
   handle(AppCommands.SESSION_CANCEL_RUN, cancelRun);
   handle(AppCommands.SESSION_RUN_HOST_COMMAND, runHostCommand);
   handle(AppCommands.SESSION_ANSWER_LEGACY_APPROVAL, answerLegacyApproval);
+  handle(AppCommands.SHEET_APPROVAL_BUTTONS, approvalActionButtons);
   handle(AppCommands.SESSION_RESPOND_APPROVAL, respondToPendingApproval);
+  handle(AppCommands.SESSION_RESPOND_QUESTION, respondToPendingQuestion);
   handle(AppCommands.SESSION_PULL_HISTORY, pullCurrentHistory);
   handle(AppCommands.SESSION_REFRESH_CATALOG, refreshHostCatalog);
   handle(AppCommands.SESSION_REFRESH_PROJECTIONS, refreshProjections);

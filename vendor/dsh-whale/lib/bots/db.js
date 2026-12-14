@@ -11,10 +11,12 @@
  *   `bot_run_resends`, `bot_request_outcomes`, `bot_work`, `bot_automations`,
  *   `bot_access_requests`)
  */
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  SCHEMA_GROUPS_SQL,
   SCHEMA_V1_SQL,
   SCHEMA_V2_SQL,
   SCHEMA_V3_SQL,
@@ -278,35 +280,72 @@ function readUserVersion(db) {
 }
 
 /**
+ * The caller holds the write lock. A second connection sees the last committed
+ * schema, including WAL pages. Copying the .db file alone would lose them.
+ * @param {string} targetPath
+ * @param {number} version
+ */
+function snapshotBeforeUpgrade(targetPath, version) {
+  const file = `${targetPath}.before-v${BOTS_SCHEMA_VERSION}-v${version}-${randomUUID()}.db`;
+  const source = new DatabaseSync(targetPath, { readOnly: true });
+  try {
+    source.prepare('VACUUM INTO ?').run(file);
+    const snapshot = new DatabaseSync(file, { readOnly: true });
+    try {
+      if (readUserVersion(snapshot) !== version || snapshot.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') {
+        throw new Error('Could not verify the pre-upgrade bots database');
+      }
+    } finally { snapshot.close(); }
+    return file;
+  } catch (error) {
+    fs.rmSync(file, { force: true });
+    throw error;
+  } finally { source.close(); }
+}
+
+/**
  * Acquire `BEGIN IMMEDIATE` BEFORE reading `PRAGMA user_version` and computing `pending`
  * so concurrent startups serialize cleanly without colliding on DDL.
  * @param {DatabaseSync} db
+ * @param {string} targetPath
  * @param {{ bootEpoch?: string }} [options]
  */
-function runMigrations(db, options = {}) {
+function runMigrations(db, targetPath, options = {}) {
   const preVersion = readUserVersion(db);
   if (preVersion > BOTS_SCHEMA_VERSION) {
     readOnlyDbMap.set(db, { readOnly: true, schemaVersion: preVersion });
     db.exec('PRAGMA query_only = ON');
-    return { isReadOnly: true, schemaVersion: preVersion, localNodeId: null, bootEpoch: null };
+    return { isReadOnly: true, schemaVersion: preVersion, localNodeId: null, bootEpoch: null, migrationBackupPath: null };
   }
 
   db.exec('BEGIN IMMEDIATE');
   let committed = false;
+  let migrationBackupPath = null;
   try {
     const current = readUserVersion(db);
     if (current > BOTS_SCHEMA_VERSION) {
       db.exec('ROLLBACK');
       readOnlyDbMap.set(db, { readOnly: true, schemaVersion: current });
       db.exec('PRAGMA query_only = ON');
-      return { isReadOnly: true, schemaVersion: current, localNodeId: null, bootEpoch: null };
+      return { isReadOnly: true, schemaVersion: current, localNodeId: null, bootEpoch: null, migrationBackupPath: null };
     }
     const pending = MIGRATIONS.filter((migration) => migration.version > current);
+    if (pending.length && current > 0 && targetPath !== ':memory:') {
+      migrationBackupPath = snapshotBeforeUpgrade(targetPath, current);
+    }
     for (const migration of pending) {
       db.exec(migration.sql);
       db.exec(`PRAGMA user_version = ${migration.version}`);
     }
     const finalVersion = readUserVersion(db);
+    // Some early databases recorded v1 before group storage was included.
+    if (current > 0 && !db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'bot_group_messages'").get()) {
+      db.exec(SCHEMA_GROUPS_SQL);
+    }
+    // Existing v7 databases also serve the cross-group inbox. Keep its scan
+    // proportional to pending approvals, not the entire message history.
+    db.exec(`CREATE INDEX IF NOT EXISTS idx_bot_group_pending_plans ON bot_group_messages(sequence)
+      WHERE json_extract(record, '$.planGate.status') = 'awaiting_approval'`);
     const bootMeta = finalVersion >= 6
       ? initHostBootMetaInTx(db, options.bootEpoch)
       : { localNodeId: null, bootEpoch: null };
@@ -314,10 +353,14 @@ function runMigrations(db, options = {}) {
     committed = true;
     readOnlyDbMap.set(db, { readOnly: false, schemaVersion: finalVersion });
     bootMetaMap.set(db, bootMeta);
-    return { isReadOnly: false, schemaVersion: finalVersion, ...bootMeta };
+    return { isReadOnly: false, schemaVersion: finalVersion, migrationBackupPath, ...bootMeta };
   } catch (error) {
     if (!committed) {
-      try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+      // Never discard the recovery copy if SQLite cannot confirm rollback.
+      try {
+        db.exec('ROLLBACK');
+        if (migrationBackupPath) fs.rmSync(migrationBackupPath, { force: true });
+      } catch { /* preserve the original migration error */ }
     }
     throw error;
   }
@@ -414,6 +457,7 @@ function openDatabaseConnection(targetPath, opts) {
         db: probe,
         isReadOnly: true,
         schemaVersion: existingVersion,
+        migrationBackupPath: null,
         localNodeId: null,
         bootEpoch: null,
         reconciliation: { complete: true, reconciled: [], unresolved: [] },
@@ -431,7 +475,7 @@ function openDatabaseConnection(targetPath, opts) {
       db.exec('PRAGMA synchronous = FULL');
     }
     db.exec('PRAGMA foreign_keys = ON');
-    const migrated = runMigrations(db, { bootEpoch: opts.bootEpoch });
+    const migrated = runMigrations(db, targetPath, { bootEpoch: opts.bootEpoch });
     let reconciliation = { complete: true, reconciled: /** @type {any[]} */ ([]), unresolved: /** @type {any[]} */ ([]) };
     if (!migrated.isReadOnly && migrated.schemaVersion >= 6) {
       const pendingCount = Number(
@@ -451,6 +495,7 @@ function openDatabaseConnection(targetPath, opts) {
       db,
       isReadOnly: migrated.isReadOnly,
       schemaVersion: migrated.schemaVersion,
+      migrationBackupPath: migrated.migrationBackupPath ?? null,
       localNodeId: migrated.localNodeId,
       bootEpoch: migrated.bootEpoch,
       reconciliation,
@@ -489,6 +534,7 @@ export function openBotsDatabase(pathOrOptions) {
     return {
       db,
       dbPath: targetPath,
+      migrationBackupPath: conn.migrationBackupPath ?? null,
       bots,
       isReadOnly,
       schemaVersion,

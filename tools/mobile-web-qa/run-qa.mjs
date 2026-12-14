@@ -262,22 +262,26 @@ async function main() {
   await shot('mobile-web-phase1-timeline');
 
   await check('向上分页：seq 去重 + 滚动锚点保持', async () => {
+    await page.evaluate(() => { document.querySelector('#log').scrollTop = 120; });
+    await waitFor(page, () => document.querySelector('#log').textContent.includes('助手第 182 条'), 'first page boundary');
     const anchor = await page.evaluate(() => {
       const log = document.querySelector('#log');
-      log.scrollTop = 120;
-      const row = log.children[3];
+      const row = [...log.children].find((node) => node.textContent.includes('用户第 185 条'));
       return { text: row.textContent, offsetBefore: row.getBoundingClientRect().top };
     });
     await page.evaluate(() => document.querySelector('#log .load-older').click());
-    await waitFor(page, () => document.querySelectorAll('#log > *').length > 100, 'older entries merged');
+    // Only the viewport and its overscan are mounted. Check the seam between pages.
+    await waitFor(page, () => document.querySelector('#log').textContent.includes('用户第 181 条'), 'older entries merged');
     const after = await page.evaluate((needle) => {
       const log = document.querySelector('#log');
       const row = [...log.children].find((node) => node.textContent === needle);
       return {
         offsetAfter: row ? row.getBoundingClientRect().top : NaN,
-        hasOlderBtn: Boolean(log.querySelector('.load-older')),
+        boundary: [...log.children].filter(node => /第 18[12] 条/.test(node.textContent)).map(node => node.textContent),
       };
     }, anchor.text);
+    assert(after.boundary.length === 2 && after.boundary[0].includes('181') && after.boundary[1].includes('182'),
+      `history boundary missing, duplicated or out of order: ${after.boundary}`);
     assert(
       Math.abs(after.offsetAfter - anchor.offsetBefore) <= 2,
       `scroll anchor moved ${anchor.offsetBefore} → ${after.offsetAfter}`,
@@ -302,16 +306,14 @@ async function main() {
   }, { eventSeq: seq, eventText: text });
 
   await check('流事件：阅读历史时保持位置不拉底', async () => {
-    const before = await page.evaluate(() => {
-      const log = document.querySelector('#log');
-      log.scrollTop = 300;
-      return { rows: log.children.length, scrollTop: log.scrollTop };
-    });
+    const before = await page.evaluate(() => document.querySelector('#log').scrollTop);
     await emitMuxEvent(500, '阅读历史时到达的流事件');
-    await waitFor(page, () => [...document.querySelectorAll('#log .assistant')].some((n) => n.textContent.includes('阅读历史时到达的流事件')), 'stream row appended');
-    const after = await page.evaluate(() => ({ rows: document.querySelector('#log').children.length, scrollTop: document.querySelector('#log').scrollTop }));
-    assert(after.rows === before.rows + 1, `rows ${before.rows} → ${after.rows}`);
-    assert(after.scrollTop === before.scrollTop, `scrollTop yanked ${before.scrollTop} → ${after.scrollTop}`);
+    await waitFor(page, () => document.querySelector('#jump-bottom').hasAttribute('data-unseen'), 'unread while browsing history');
+    const after = await page.evaluate(() => document.querySelector('#log').scrollTop);
+    assert(after === before, `scrollTop yanked ${before} → ${after}`);
+    await page.click('#jump-bottom');
+    await waitFor(page, () => [...document.querySelectorAll('#log .assistant')]
+      .filter(n => n.textContent.includes('阅读历史时到达的流事件')).length === 1, 'stream row appended once');
   });
 
   await check('打开会话失败：清空旧内容并显示错误占位', async () => {
@@ -598,6 +600,9 @@ async function main() {
       window.__qa.world.git.hasUpstream = true;
       window.__qa.world.git.isDefaultRef = true;
       window.__qa.world.git.refName = 'main';
+      const entries = [{ path: 'mobile/web/app.js', xy: ' M' }, { path: 'assets/logo.png', xy: '??' }];
+      const files = entries.map(({ path }, index) => ({ path, version: `100644:${String(index + 1).repeat(40)}` }));
+      window.__qa.world.gitListing = { entries, review: { gitDir: '/repo/.git', head: 'a'.repeat(40), branch: 'main', files } };
     });
     await closeOverlays(page);
     await openDrawer(page);
@@ -611,10 +616,11 @@ async function main() {
     await page.click('#options .cap-primary');
     await waitFor(
       page,
-      () => [...document.querySelectorAll('#dialog-root .dialog button')].some((node) => node.textContent.includes('Commit & push') && !node.disabled),
+      () => [...document.querySelectorAll('#dialog-root .dialog button')].some((node) => node.textContent.includes('提交并推送') && !node.disabled),
       'commit dialog ready',
     );
-    await clickByText(page, '#dialog-root .dialog button', 'Commit & push');
+    await page.click('#dialog-root .file-choice:last-of-type input');
+    await clickByText(page, '#dialog-root .dialog button', '提交并推送');
     await waitFor(
       page,
       () => {
@@ -625,6 +631,12 @@ async function main() {
       },
       'commit then push',
     );
+    const calls = await qaCalls(page, 'gitRpc');
+    assert(calls.findLast(([action]) => action === 'git-status-entries')[2].includeReview, 'commit dialog must request a review');
+    const payload = calls.findLast(([action]) => action === 'git-commit')[2];
+    assert(payload.filePaths.length === 1 && payload.filePaths[0] === 'mobile/web/app.js'
+      && payload.options.review.files.length === 1 && payload.options.review.files[0].path === payload.filePaths[0]
+      && payload.options.review.files[0].version === `100644:${'1'.repeat(40)}`, 'commit must pin only the reviewed file');
     await page.click('#close-settings');
   });
 
@@ -693,6 +705,10 @@ async function main() {
         .find((node) => node.textContent.includes('Whale Studio'));
       row.querySelector('.saved-forget').click();
     });
+    const armed = await page.evaluate(() => [...document.querySelectorAll('#saved-computers .saved-row')]
+      .map(row => row.textContent));
+    assert(armed.length === 2 && armed[0].includes('Whale Studio') && armed[0].includes('确认忘记'), 'first click must only request confirmation');
+    await clickByText(page, '#saved-computers .saved-forget', '确认忘记');
     await waitFor(page, () => document.querySelectorAll('#saved-computers .saved-row').length === 1, 'row removed after forget');
   });
 

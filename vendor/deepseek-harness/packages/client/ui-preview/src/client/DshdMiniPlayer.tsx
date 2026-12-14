@@ -177,7 +177,15 @@ export function DshdMiniPlayer({ t }: Props): ReactNode {
 
   const label = state.label || t('title')
   return (
-    <section ref={rootRef} className={css.miniPlayer} data-preview-mini-player aria-label={state.label || t('miniTitle')} style={{ left, top, width: geometry.width, height: geometry.height }}>
+    <section ref={rootRef} className={css.miniPlayer} data-preview-mini-player aria-label={state.label || t('miniTitle')}
+      style={{ left, top, width: geometry.width, height: geometry.height }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+        event.preventDefault()
+        event.stopPropagation()
+        closeMiniPlayer()
+      }}
+    >
       <div className={css.miniPlayerChrome} onPointerDown={onDragDown} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd}>
         <span className={css.miniPlayerTitle} title={label}>{label}</span>
         <div className={css.miniPlayerActions}>

@@ -1,26 +1,5 @@
-// dsh-usage-panel · per-session persisted projection (the accounting core).
-//
-// Registered via ctx.sessionProjections.register() so DSH folds one event per
-// committed session event and checkpoints the state durably (write-behind by
-// sessionProjectionCache, cold-read ladder by restore/coldSnapshot). The
-// reducer is a pure function over plain-JSON state — fully unit-testable and
-// replay-safe across stateVersion bumps.
-//
-// Accounting rules (all deliberate, see iteration-strategy §4.6):
-//  - Four DISJOINT buckets per DSH TokenUsage: input is uncached only.
-//  - Fork dedup: the host's inheritedEventCount excludes the inherited prefix.
-//    Marker-based boundaries are only for legacy callers without that metadata.
-//  - Model attribution: request/context.model base, request/header.config.model
-//    overrides (v0.1.0 semantic); provider tracked the same way.
-//  - Per-step replacement: assistant/chunk provisional usage accumulates per
-//    (turn:step); the step's assistant/message REPLACES it (authoritative), so
-//    a retried same-step message cannot double-count (v0.1.0 bug, fixed).
-//    Commit happens at step/end (or the next step's first event / turn/end).
-//  - llm/retry events are counted as retries, never as token usage.
-//  - compaction/summary usage is attributed to its own model AND tracked in
-//    compactionTokens (visible, never mixed silently into regular output).
-//  - reasoningTokens are already inside outputTokens — never added again.
-//  - Day keys are UTC.
+// Both the live projection and the fallback scan use this reducer. A final
+// assistant message replaces streamed usage for its step, including retries.
 import { z } from 'zod'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { isPeakBillingTime } from '../shared/billing.ts'

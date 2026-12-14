@@ -13,7 +13,7 @@ const FADE_MS = 1000
 const ACTION_HOLD_MS = 6000
 
 /**
- * Transient top-center banner: slides in, holds at full opacity, fades out,
+ * Transient bottom-right banner: slides in, holds at full opacity, fades out,
  * then reports done so the owner can unmount it. Re-showing the same text
  * restarts the cycle when the owner remounts the component (key it by a
  * per-show sequence). Rendered through a body portal so an owner inside a
@@ -43,17 +43,16 @@ const ACTION_HOLD_MS = 6000
  * @param props.holdMs - full-opacity hold before the fade; defaults to 3000.
  * Every banner fades on its own: `null` holds for {@link ACTION_HOLD_MS}, and
  * `dismissLabel` no longer renders a close control.
- * @param props.anchor - optional element whose horizontal center the banner
- * follows (e.g. the composer card, so the banner centers over the chat column
- * rather than the whole window); omitted, it centers on the viewport.
+ * @param props.anchor - optional surface to keep clear, e.g. the composer card.
+ * A foreground dialog takes precedence over a background anchor.
  * @param props.onDone - called once the fade completes; unmount the toast here.
  * @returns the floating banner.
  */
-export function Toast({ text, icon, tone, anchor: _anchor, holdMs: requestedHold = HOLD_MS, actions, onDone }: {
+export function Toast({ text, icon, tone, anchor, holdMs: requestedHold = HOLD_MS, actions, onDone }: {
   text: string
   icon?: ReactNode
   tone?: 'success' | 'error' | 'warning' | undefined
-  /** Retained for caller compatibility; toasts always dock at bottom-right. */
+  /** Keep the supplied control visible while showing its feedback. */
   anchor?: HTMLElement | null
   /** Null asks for the longer hold of a notice with a recovery action. */
   holdMs?: number | null | undefined
@@ -79,8 +78,8 @@ export function Toast({ text, icon, tone, anchor: _anchor, holdMs: requestedHold
   }, [])
   useLayoutEffect(() => {
     if (owner.current === null || surface.current === null) return
-    return registerToastLayer(owner.current, surface.current, setVisible)
-  }, [stack, text])
+    return registerToastLayer(owner.current, surface.current, setVisible, anchor)
+  }, [stack, text, anchor])
   useLayoutEffect(() => {
     duration.current = holdMs
     elapsed.current = 0

@@ -1,3 +1,4 @@
+import { badRequest, cancelled, rpcFailure } from '../shared/rpc-result.mjs';
 import QRCode from 'qrcode';
 
 import { publicConnectionTestResult } from '../../../../src/channels/shared/connection-test.mjs';
@@ -121,12 +122,12 @@ export function createWhatsappRpcHandler(controller, { encodeQr = qrDataUrl } = 
     return encoded;
   };
   return async (endpoint, payload, signal) => {
-    if (signal?.aborted) return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
+    if (signal?.aborted) return cancelled();
     if (!WHATSAPP_RPC_ENDPOINTS.includes(endpoint)) {
-      return { ok: false, error: { code: 'bad-request', message: 'Unknown WhatsApp endpoint.' } };
+      return badRequest('Unknown WhatsApp endpoint.');
     }
     const invalid = payloadFailure(endpoint, payload);
-    if (invalid) return { ok: false, error: { code: 'bad-request', message: invalid } };
+    if (invalid) return badRequest(invalid);
     try {
       let value;
       if (endpoint === WHATSAPP_ENDPOINTS.status) {
@@ -135,14 +136,14 @@ export function createWhatsappRpcHandler(controller, { encodeQr = qrDataUrl } = 
         value = await encodeAttempt(await controller.startProvisioning(), cachedEncode);
       } else if (endpoint === WHATSAPP_ENDPOINTS.pollProvisioning) {
         const attempt = await controller.registrationStatus(payload.attemptId);
-        if (!attempt) return { ok: false, error: { code: 'bad-request', message: 'The provisioning attempt no longer exists.' } };
+        if (!attempt) return badRequest('The provisioning attempt no longer exists.');
         value = await encodeAttempt(attempt, cachedEncode);
       } else if (endpoint === WHATSAPP_ENDPOINTS.cancelProvisioning) {
         value = sanitizePublic(await controller.cancelProvisioning(payload.attemptId));
       } else if (endpoint === WHATSAPP_ENDPOINTS.reconnectBot) {
         const checked = await controller.reconnectBot(payload.botId);
         if (signal?.aborted) {
-          return { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } };
+          return cancelled();
         }
         value = await publicStatus(checked, cachedEncode);
         if (payload.sendTest === true) {
@@ -188,14 +189,13 @@ export function createWhatsappRpcHandler(controller, { encodeQr = qrDataUrl } = 
         value = await publicStatus(await controller.deleteBot(payload.botId), cachedEncode);
       }
       return signal?.aborted
-        ? { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } }
+        ? cancelled()
         : { ok: true, value };
     } catch (error) {
       const workspaceError = publicWorkspaceError(error);
       return signal?.aborted
-        ? { ok: false, error: { code: 'cancelled', message: 'The request was cancelled.' } }
-        : { ok: false, error: workspaceError
-          ?? { code: 'whatsapp-operation-failed', message: 'WhatsApp 操作失败，请稍后重试。' } };
+        ? cancelled()
+        : rpcFailure(workspaceError ?? { code: 'whatsapp-operation-failed', message: 'WhatsApp 操作失败，请稍后重试。' });
     }
   };
 }

@@ -1,5 +1,6 @@
 package ai.deepseek.harness.mobile.ui
 
+import ai.deepseek.harness.mobile.ActiveTargetKind
 import ai.deepseek.harness.mobile.DshViewModel
 import ai.deepseek.harness.mobile.Route
 import ai.deepseek.harness.mobile.remote.*
@@ -47,7 +48,7 @@ internal data class SettingsSection(
 
 internal val settingsSections = listOf(
     SettingsSection("devices", "电脑与连接", "配对新电脑、切换电脑、重新连接、移除保存的设备", NativeGlyph.Monitor, "连接与账号"),
-    SettingsSection("wisle-account", "Wisle 账号与云空间", "登录态、订阅算力、沙箱规格、Space 切换与退出登录", NativeGlyph.Cloud, "连接与账号"),
+    SettingsSection("wisle-account", "Wisle 账号与云空间", "切换空间、查看账单、管理订阅与沙箱规格", NativeGlyph.Cloud, "连接与账号"),
     SettingsSection("account", "DeepSeek 账号", "DeepSeek 模型、余额、搜索与充值", NativeGlyph.Spark, "连接与账号"),
     SettingsSection("appearance", "外观与排版", "颜色主题、消息字号、流光动效与紧凑排版", NativeGlyph.Palette, "偏好与交互"),
     SettingsSection("conversation", "对话与输入", "思考过程、Enter 发送，及电脑默认权限与自定义指令", NativeGlyph.Chat, "偏好与交互"),
@@ -59,7 +60,7 @@ internal val settingsSections = listOf(
     SettingsSection("plugins", "插件", "插件包安装与启用、运行状态", NativeGlyph.Puzzle, "模型与扩展"),
     SettingsSection("automation", "自动化", "定时任务与自主循环、日志查看与启停控制", NativeGlyph.Spark, "模型与扩展"),
     SettingsSection("settings", "电脑全部设置", "查看并修改电脑端全部高级命名空间与凭据", NativeGlyph.Settings, "模型与扩展"),
-    SettingsSection("archived", "归档会话", "查看、恢复和删除电脑上的归档对话", NativeGlyph.Archive, "数据与用量"),
+    SettingsSection("archived", "归档会话", "查看、恢复或删除已归档的对话", NativeGlyph.Archive, "数据与用量"),
     SettingsSection("usage", "当前会话用量", "输入、输出、缓存命中率与 token 统计", NativeGlyph.Chart, "数据与用量"),
     SettingsSection("about", "关于", "应用版本、连接与数据说明", NativeGlyph.Info, "关于"),
 )
@@ -77,6 +78,10 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val ime = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
     val section = vm.settingsSection
+    // Shortcuts opened from a conversation skip the settings list on the way in and out.
+    val entrySection = rememberSaveable(vm.uiOwnerEpoch) { section }
+    val backToList = section.isNotBlank() && section != entrySection
+    val isCloud = vm.activeTargetKind == ActiveTargetKind.CLOUD
     var query by rememberSaveable { mutableStateOf("") }
     var modelQuery by rememberSaveable { mutableStateOf("") }
     var chosenModel by remember { mutableStateOf<NativeModelOption?>(null) }
@@ -87,8 +92,8 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
     var iceFeedbackError by remember { mutableStateOf(false) }
     val available = vm.route == Route.Chat && !vm.chat.offline && !vm.chat.loading && !vm.panelBusy
     val currentEditable = available && !vm.chat.busy && vm.chat.readOnly.isBlank() && vm.chat.sessionId.isNotBlank()
-    val scroll = rememberScrollState()
-    LaunchedEffect(section, chosenModel?.id) { scroll.scrollTo(0) }
+    val listScroll = rememberScrollState()
+    val scroll = if (section.isBlank()) listScroll else key(section, chosenModel?.id) { rememberScrollState() }
     LaunchedEffect(section) { vm.clearHostSettingsFeedback() }
     LaunchedEffect(section, vm.route, vm.chat.offline, vm.chat.loading) {
         if (vm.route == Route.Chat && !vm.chat.offline && !vm.chat.loading && section in HOST_BACKED_SETTINGS_SECTIONS) {
@@ -97,12 +102,26 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
         }
     }
     fun closeSettings() { vm.settingsSection = ""; onClose() }
-    fun back() { if (ime) keyboard?.hide() else if (chosenModel != null) chosenModel = null else if (section.isNotBlank()) vm.settingsSection = "" else closeSettings() }
-    BackHandler(onBack = ::back)
+    val back: () -> Unit = {
+        when {
+            ime -> keyboard?.hide()
+            chosenModel != null -> chosenModel = null
+            backToList -> vm.settingsSection = ""
+            else -> closeSettings()
+        }
+    }
+    val backLabel = when {
+        ime -> "收起键盘"
+        chosenModel != null -> "返回模型列表"
+        backToList -> "返回设置"
+        vm.route == Route.Chat -> "返回会话"
+        else -> "返回"
+    }
+    BackHandler(onBack = back)
     Surface(Modifier.fillMaxSize(), color = colors.bgBase) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.ime))) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                NativeIconButton(NativeGlyph.Back, if (section.isBlank()) "返回" else "返回设置", ::back, tint = colors.labelSecondary)
+                NativeIconButton(NativeGlyph.Back, backLabel, back, tint = colors.labelSecondary)
                 Text(
                     if (chosenModel != null) "思考强度" else settingsSections.find { it.id == section }?.title ?: "设置",
                     Modifier.weight(1f),
@@ -137,33 +156,29 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                             NativeGroupCard {
                                 items.forEachIndexed { idx, item ->
                                     if (idx > 0) NativeGroupDivider(startIndent = 52.dp)
-                                    val detail = if (item.id == "wisle-account") {
-                                        val sub = vm.cloudBillingSummary?.account?.subscription
-                                        if (vm.cloudSession != null && sub != null) {
-                                            val tier = formatSubscriptionPlanTier(sub)
-                                            val quota = if (sub.planId.equals("free", ignoreCase = true) && sub.enforcementEnabled) {
-                                                "云沙箱 0 分钟"
-                                            } else {
-                                                "剩余 ${sub.remainingComputeMinutes} 分钟"
-                                            }
-                                            "$tier · $quota · ${item.detail}"
-                                        } else {
-                                            item.detail
+                                    val needsComputer = isCloud && item.id == "automation"
+                                    val detail = when {
+                                        needsComputer -> "连接已配对的电脑，管理定时任务与自主循环"
+                                        item.id == "wisle-account" && vm.cloudSession != null -> {
+                                            val badge = vm.cloudBillingSummary?.account?.subscription?.let(::cloudPlanBadge)
+                                            listOfNotNull(badge, item.detail).joinToString(" · ")
                                         }
-                                    } else {
-                                        item.detail
+                                        else -> item.detail
                                     }
                                     NativeChoiceRow(
                                         label = item.title,
                                         detail = detail,
                                         glyph = item.glyph,
                                         iconBadge = true,
-                                        enabled = item.id !in DESKTOP_DELEGATED_SECTIONS || available,
+                                        enabled = needsComputer || item.id !in DESKTOP_DELEGATED_SECTIONS || available,
                                         showChevron = true,
                                         onClick = {
                                             keyboard?.hide()
-                                            if (item.id in DESKTOP_DELEGATED_SECTIONS) vm.openDesktop(item.id, returnTo = "settings")
-                                            else vm.settingsSection = item.id
+                                            when {
+                                                needsComputer -> vm.settingsSection = "devices"
+                                                item.id in DESKTOP_DELEGATED_SECTIONS -> vm.openDesktop(item.id, returnTo = "settings")
+                                                else -> vm.settingsSection = item.id
+                                            }
                                         },
                                     )
                                 }
@@ -186,7 +201,7 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                         } else {
                             NativeSectionHeader("已保存电脑")
                             vm.computers.sortedByDescending { it.savedAt }.forEach { computer ->
-                                val current = vm.selectedComputerId == computer.serverId && vm.route == Route.Chat
+                                val current = vm.isCurrentComputer(computer.serverId) && vm.route == Route.Chat
                                 val hint = if (current) "" else vm.computerConnectionHints[computer.serverId].orEmpty()
                                 val endpointLabel = listOfNotNull(
                                     computer.lanEndpoints.firstOrNull()?.let { "LAN $it" },
@@ -225,7 +240,11 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                             NativeGroupCard {
                                 NativeChoiceRow("同步目录与会话", glyph = NativeGlyph.Refresh, enabled = !vm.chat.offline && !vm.chat.loading, onClick = vm::onForeground)
                                 NativeGroupDivider(startIndent = 44.dp)
-                                NativeChoiceRow("断开当前电脑", detail = "保留配对和草稿，稍后可继续连接", glyph = NativeGlyph.Close, danger = true, onClick = vm::leaveComputer)
+                                NativeChoiceRow(
+                                    if (isCloud) "断开云端连接" else "断开当前电脑",
+                                    detail = if (isCloud) "保留登录状态，不会停止云端任务" else "保留配对和草稿，稍后可继续连接",
+                                    glyph = NativeGlyph.Close, danger = true, onClick = vm::leaveComputer,
+                                )
                             }
                         }
                         NativeSectionHeader("STUN / TURN 服务器（可选）")
@@ -458,7 +477,7 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                         val usage = vm.chat.usage
                         SettingsNote("当前会话记录中的 token 用量；不代表账户账单或余额。")
                         if (usage == null) {
-                            SettingsNote(if (vm.route == Route.Chat) "电脑尚未提供当前会话的用量数据。" else "连接电脑后查看当前会话用量。")
+                            SettingsNote(if (vm.route == Route.Chat) "当前会话尚未提供用量数据。" else "连接电脑或云端后查看当前会话用量。")
                         } else {
                             val totalTokens = usage.input + usage.output
                             val cacheDenominator = usage.input + usage.cacheRead + usage.cacheWrite

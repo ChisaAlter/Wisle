@@ -1,6 +1,6 @@
 # ChisaCode Agent Notes
 
-Maintenance authority: [WhaleIsle sole project policy](../../docs/maintenance/README.md). This file locates module contracts and mechanics; it cannot add independent maintenance gates, approvals or execution order.
+For the desktop integration, follow the [Wisle contribution guide](../../CONTRIBUTING.en.md).
 
 ## Sources Of Truth
 
@@ -24,7 +24,7 @@ Maintenance authority: [WhaleIsle sole project policy](../../docs/maintenance/RE
 - Dev all surfaces: `npm run dev` on macOS/Linux, `npm run dev:win` on Windows.
 - Focused dev: `npm run dev:server`, `npm run dev:app`, `npm run dev:desktop`.
 - Build dependency stacks instead of guessing order: `npm run build:client` (`protocol -> client`), `npm run build:server-deps` (`highlight -> relay -> protocol -> client`), `npm run build:server` (`server-deps -> server -> cli`), `npm run build:app-deps` (`highlight -> protocol -> client -> expo-two-way-audio`).
-- Available checks include `npm run typecheck` and targeted lint/format scripts; choose them for the actual change under host maintenance policy, without an every-edit matrix.
+- Check workspace types with `npm run typecheck`.
 - Targeted lint accepts file paths through the npm script, e.g. `npm run lint -- packages/app/src/file.tsx`; do not call `npx oxlint`/`npx oxfmt` directly for normal checks.
 
 ## Build And Runtime Gotchas
@@ -37,7 +37,7 @@ Maintenance authority: [WhaleIsle sole project policy](../../docs/maintenance/RE
 
 ## Testing
 
-Select necessary local tests and real operations under host maintenance policy, after implementation is complete. Existing server categories are test:unit/test:e2e in @chisacode/server; provider tests need their actual credentials. App/browser checks use targeted existing Playwright scenarios when relevant. Missing prerequisites and skipped required scenarios remain unverified; final CI cannot fill local gaps.
+Server tests live in `@chisacode/server` (`test:unit` and `test:e2e`). Live provider tests need the corresponding credentials. See [testing](docs/testing.md) for browser and server examples.
 
 ### Fixed Waits
 

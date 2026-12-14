@@ -28,12 +28,20 @@ test('removeLegacyDshProjectPreset removes desktop overlay and owned symlink whi
     fs.writeFileSync(path.join(worktreesDir, 'README.md'), 'user worktree\n', 'utf8');
 
     const linkPath = path.join(nodeModulesDir, 'dsh-project');
-    fs.symlinkSync(runtimeDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir');
+    const type = process.platform === 'win32' ? 'junction' : 'dir';
+    const peer = path.join(root, 'other-install', 'vendor', 'cordis');
+    fs.mkdirSync(peer, { recursive: true });
+    fs.writeFileSync(path.join(peer, 'index.js'), 'peer');
+    fs.writeFileSync(path.join(runtimeDir, 'index.js'), 'plugin');
+    fs.symlinkSync(peer, path.join(runtimeDir, 'peer'), type);
+    fs.symlinkSync(runtimeDir, linkPath, type);
 
     const first = removeLegacyDshProjectPreset({ profileDir });
     assert.deepEqual(first, { ok: true, changed: true, removedLink: true, removedOverlay: true });
     assert.equal(fs.existsSync(overlayFile), false);
     assert.equal(fs.existsSync(linkPath), false);
+    assert.equal(fs.readFileSync(path.join(runtimeDir, 'index.js'), 'utf8'), 'plugin');
+    assert.equal(fs.readFileSync(path.join(peer, 'index.js'), 'utf8'), 'peer');
 
     // User project metadata and worktrees must remain untouched.
     assert.equal(fs.readFileSync(path.join(projectsDir, 'project.json'), 'utf8'), '{"id":"proj-1"}\n');
@@ -60,7 +68,7 @@ test('removeLegacyDshProjectPreset never removes non-owned symlinks or real dire
     assert.deepEqual(resLink, { ok: true, changed: false, removedLink: false, removedOverlay: false });
     assert.equal(fs.lstatSync(foreignLink).isSymbolicLink(), true);
 
-    fs.rmSync(foreignLink, { force: true });
+    fs.unlinkSync(foreignLink);
     const realDir = path.join(nodeModulesDir, 'dsh-project');
     fs.mkdirSync(realDir, { recursive: true });
     fs.writeFileSync(path.join(realDir, 'keep.txt'), 'real-install', 'utf8');
@@ -68,5 +76,30 @@ test('removeLegacyDshProjectPreset never removes non-owned symlinks or real dire
     const resDir = removeLegacyDshProjectPreset({ profileDir });
     assert.deepEqual(resDir, { ok: true, changed: false, removedLink: false, removedOverlay: false });
     assert.equal(fs.readFileSync(path.join(realDir, 'keep.txt'), 'utf8'), 'real-install');
+  });
+});
+
+test('a directory occupying the legacy overlay slot is not a disposable patch file', async () => {
+  await withOwnedTempDir('legacy-dsh-overlay-', async (profileDir) => {
+    const slot = path.join(profileDir, 'desktop-plugins', 'dsh-project', 'desktop-project.patch.yml');
+    fs.mkdirSync(slot, { recursive: true });
+    fs.writeFileSync(path.join(slot, 'keep'), 'history');
+    assert.equal(removeLegacyDshProjectPreset({ profileDir }).changed, false);
+    assert.equal(fs.readFileSync(path.join(slot, 'keep'), 'utf8'), 'history');
+  });
+});
+
+test('an external plugin directory is not a desktop-owned overlay parent', async () => {
+  await withOwnedTempDir('legacy-dsh-link-', async (root) => {
+    const profileDir = path.join(root, 'profile');
+    const plugins = path.join(profileDir, 'desktop-plugins');
+    const external = path.join(root, 'other-install');
+    const patch = path.join(external, 'desktop-project.patch.yml');
+    fs.mkdirSync(plugins, { recursive: true });
+    fs.mkdirSync(external);
+    fs.writeFileSync(patch, 'not ours');
+    fs.symlinkSync(external, path.join(plugins, 'dsh-project'), process.platform === 'win32' ? 'junction' : 'dir');
+    assert.equal(removeLegacyDshProjectPreset({ profileDir }).changed, false);
+    assert.equal(fs.readFileSync(patch, 'utf8'), 'not ours');
   });
 });

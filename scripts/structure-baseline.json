@@ -80,18 +80,12 @@
     "mobile/web/app/connect.js": {
       "finishChisaCodeConnect": 21
     },
-    "mobile/web/app/dialogs.js": {
-      "renderDialog": 37
-    },
     "mobile/web/app/drawer.js": {
       "subagentHistoryAddress": 21
     },
     "mobile/web/app/files.js": {
       "filePreviewNodes": 23,
       "openFilePreview": 21
-    },
-    "mobile/web/app/git.js": {
-      "gitAction": 34
     },
     "mobile/web/app/log-rows.js": {
       "logRowNode": 38,
@@ -553,7 +547,7 @@
     "src/main/data-import.js": 2052,
     "src/main/desktop-live2d.js": 1438,
     "src/main/dsh.js": 1193,
-    "src/main/dshd-remote.js": 900,
+    "src/main/dshd-remote.js": 897,
     "src/main/git.js": 1385,
     "src/main/harness-controller.js": 808,
     "src/main/marketplace-install.js": 963,

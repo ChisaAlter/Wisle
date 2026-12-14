@@ -13,6 +13,7 @@ import { diffPromptSnapshots, inspectPrompt } from './prompt-engine.js';
 import { formatImChannelRouteFields } from './im-routes.js';
 import { resolveEffectiveBotPermission } from './permission-sync.js';
 import { buildBotsHttpHandler } from './rpc-http.js';
+import { continueLegacyTask, legacyProjectHistory } from './service-legacy-projects.js';
 import { buildItemRpcHandlers, buildWorkPublishRpcHandlers } from './rpc-work-items.js';
 import { scanTextForSecrets } from './share-import-service.js';
 import { listAcpCodingWorkers } from './acp-worker-bridge.js';
@@ -80,53 +81,6 @@ function collectGroupChatIds(group, botId = null, threadId = null) {
   return [...ids];
 }
 
-/** @param {any} row @param {number} now */
-function isRowSnoozed(row, now) {
-  return row.snoozedUntil !== null && row.snoozedUntil !== undefined && Number(row.snoozedUntil) > now;
-}
-
-/** @param {any} row @param {Record<string, { open: number, needsYou: number, total: number }>} byBot @param {number} now */
-function accumulateGroupItemCounts(row, byBot, now) {
-  const bid = String(row.ownerBotId ?? row.botId ?? '');
-  if (!bid) return { openDelta: 0, needsYouDelta: 0, totalDelta: 0 };
-  const bucket = byBot[bid] ?? { open: 0, needsYou: 0, total: 0 };
-  bucket.total += 1;
-  const openDelta = row.status !== 'done' && row.status !== 'canceled' ? 1 : 0;
-  const needsYouDelta = row.status === 'needs_you' && !isRowSnoozed(row, now) ? 1 : 0;
-  bucket.open += openDelta;
-  bucket.needsYou += needsYouDelta;
-  byBot[bid] = bucket;
-  return { openDelta, needsYouDelta, totalDelta: 1 };
-}
-
-/** @param {any[]} rows @param {Record<string, number>} statusCounts @param {number} now */
-function buildGroupItemsCounts(rows, statusCounts, now) {
-  /** @type {Record<string, { open: number, needsYou: number, total: number }>} */
-  const byBot = {};
-  let total = 0;
-  let open = 0;
-  let needsYou = 0;
-  for (const row of rows) {
-    const d = accumulateGroupItemCounts(row, byBot, now);
-    total += d.totalDelta;
-    open += d.openDelta;
-    needsYou += d.needsYouDelta;
-  }
-  return {
-    planned: Number(statusCounts?.planned ?? 0),
-    working: Number(statusCounts?.working ?? 0),
-    review: Number(statusCounts?.review ?? 0),
-    needs_you: Number(statusCounts?.needs_you ?? 0),
-    waiting: Number(statusCounts?.waiting ?? 0),
-    done: Number(statusCounts?.done ?? 0),
-    canceled: Number(statusCounts?.canceled ?? 0),
-    total,
-    open,
-    needsYou,
-    byBot,
-  };
-}
-
 /** @param {any} p */
 function buildUpNextSeenOptions(p) {
   const suggestionId = p?.suggestionId ?? (p?.botId ? p?.id : undefined);
@@ -155,7 +109,10 @@ function buildGroupItemsQuery(p, group) {
   const chatIds = scope === 'group' ? collectGroupChatIds(group, filterBotId, p?.threadId ?? null) : null;
 
   /** @type {Record<string, any>} */
-  const query = { botIds: targetBotIds, limit: p?.limit ?? 200 };
+  const query = {
+    botIds: targetBotIds, limit: p?.limit ?? 100, attentionFirst: true,
+    onlyNeedsYou: p?.onlyNeedsYou === true, statuses: p?.statuses,
+  };
   if (chatIds !== null) query.chatIds = chatIds;
   applyGroupItemsPagination(query, p);
   return { targetBotIds, query };
@@ -169,18 +126,13 @@ function handleGroupItemsRpc(p, { groupsStore, itemsStore }) {
   if (!group) throw Object.assign(new Error(`Group not found: ${groupId}`), { code: 'not_found' });
 
   const { targetBotIds, query } = buildGroupItemsQuery(p, group);
-  const listed = itemsStore.list(query);
-  const now = Date.now();
-  const hydratedAll = itemsStore.viewRows(listed.items.map((/** @type {any} */ it) => it.uid), { now })
-    .map((/** @type {any} */ row) => ({ ...row, botId: row.ownerBotId }));
-  const counts = buildGroupItemsCounts(hydratedAll, listed.counts, now);
-  const items = p?.onlyNeedsYou === true
-    ? hydratedAll.filter((/** @type {any} */ row) => row.status === 'needs_you' && !row.isSnoozed)
-    : hydratedAll;
+  const { items, nextCursor, counts, pending, byBot } = itemsStore.listView(query);
+  const total = Object.values(counts).reduce((a, n) => a + n, 0);
   return {
-    items,
-    counts,
-    nextCursor: listed.nextCursor,
+    items: items.map((/** @type {any} */ row) => ({ ...row, botId: row.ownerBotId })),
+    counts: { review: 0, ...counts, total, open: total - counts.done - counts.canceled,
+      needsYou: pending.needs_you + pending.review, byBot },
+    pending, nextCursor,
     latestEventId: itemsStore.latestEventId(targetBotIds),
   };
 }
@@ -371,8 +323,9 @@ function buildMemoryAndGovernanceRpcHandlers(runtime) {
       botId: p?.botId ?? p?.id ?? null,
       status: p?.status ?? 'active',
     }),
+    'bots.crew.candidates': (p) => botsService.listCrewCandidates(p?.botId),
     'bots.crew.adopt': (p) => botsService.adoptSession(p?.botId ?? p?.id, p),
-    'bots.crew.release': (p) => botsService.releaseCrewSession(p?.sessionId ?? p?.id),
+    'bots.crew.release': (p) => botsService.releaseCrewSession(p?.sessionId ?? p?.id, p),
     'bots.decisions.read': (p) => botsService.decisionsRead(p?.botId ?? p?.id, p?.itemUid ?? p?.uid ?? p?.itemId),
     'bots.decisions.append': (p) => botsService.decisionsAppend(
       p?.botId ?? p?.id,
@@ -436,6 +389,15 @@ export function buildRpcDispatchTable(runtime) {
     'bots.templates.suggest': (p) => searchTemplates(p?.query ?? '', p?.category ?? 'all'),
     'bots.templates.list': () => BOT_ALL_TEMPLATES,
     'bots.projects.list': () => botsService.listProjects(),
+    'bots.projects.history': (p) => legacyProjectHistory(runtime, p),
+    'bots.projects.continue': (p) => {
+      const result = continueLegacyTask(runtime, p, ownerActor);
+      if (!result.deduplicated) {
+        runtime.eventBus.emit({ botIds: [result.item.ownerBotId], kinds: ['items'] });
+        triggerOwedMail(runtime, 'legacy_project');
+      }
+      return result;
+    },
     'bots.permissions.resolved': (p) => {
       const botId = p?.botId ?? p?.id ?? null;
       const bot = botId ? runtime.botsStore?.getBot?.(String(botId)) : null;
@@ -457,7 +419,7 @@ export function buildRpcDispatchTable(runtime) {
       return updated;
     },
     'bots.delete': (p) => botsService.deleteBot(p?.botId ?? p?.id, { deleteFolder: p?.deleteFolder === true }),
-    'bots.kickoff.retry': (p) => sessionRuntime.retryKickoff(p?.botId ?? p?.id),
+    'bots.kickoff.retry': (p) => sessionRuntime.retryKickoff(p?.botId ?? p?.id, p),
     'bots.takeOver': (p) => sessionRuntime.takeOverWorkspace(p?.botId ?? p?.id, p),
     'bots.createOffer': (p) => botsService.createBot({
       ...p,

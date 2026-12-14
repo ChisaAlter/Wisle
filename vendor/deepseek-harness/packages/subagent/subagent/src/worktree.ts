@@ -9,7 +9,7 @@
 
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { SubagentError } from './error.ts'
@@ -748,7 +748,7 @@ async function cleanupWorktreeAndBranch(spec: SubagentWorktreeSpec): Promise<voi
         await runGit(['--git-dir', spec.gitCommonDir, 'worktree', 'remove', '--force', '--', spec.path], gitParent)
         // Remove leftover empty directory only if git worktree remove left an empty shell.
         if (existsSync(spec.path)) {
-          rmSync(spec.path, { recursive: true, force: true })
+          rmdirSync(spec.path)
         }
         worktreeRemoved = !existsSync(spec.path)
       } else {

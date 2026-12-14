@@ -1,4 +1,3 @@
-// app/dialogs.js — split from app.js (#442).
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { createSurface } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { queuedMessages } from '../host/projections.js?v=20261028-mobile';
@@ -6,7 +5,7 @@ import { copyText, setToast } from './chrome.js?v=20261117-app-split';
 import { dialogRoot, lightboxRoot, state } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
 import { navigation, navigationBusy, preserveSurfaceInput, scheduleNavigation } from './navigation.js?v=20261117-app-split';
-import { descNode, fieldInput, ghostButton, labeledFieldNode, primaryButton } from './nodes.js?v=20261117-app-split';
+import { descNode, errorNode, fieldInput, ghostButton, labeledFieldNode, primaryButton } from './nodes.js?v=20261117-app-split';
 import { clearExclusiveDialogs } from './selectors.js?v=20261117-app-split';
 
 const createBranch = (/** @type {any[]} */ ...args) => invoke(AppCommands.GIT_CREATE_BRANCH, ...args);
@@ -249,6 +248,107 @@ function renderSessionConfirmDialog() {
   dialogRoot.append(layer);
 }
 
+function commitLabel() {
+  if (state.pendingStacked === 'commit_push_pr') return '提交、推送并创建 PR';
+  return state.pendingStacked === 'commit_push' ? '提交并推送' : '提交';
+}
+
+/**
+ * @param {HTMLElement} body
+ * @param {HTMLButtonElement} submit
+ * @param {import('../git/bridge.js').CommitListing} files
+ */
+function appendCommitSelection(body, submit, files) {
+  const locked = state.gitBusy || files.loading || Boolean(state.gitRetry);
+  const bar = document.createElement('div');
+  bar.className = 'commit-selection';
+  const summary = descNode('', 'field-label');
+  const refresh = ghostButton('刷新变更', () => {
+    void loadCommitFiles();
+    renderDialog();
+  }, { disabled: locked });
+  bar.append(summary, refresh);
+  body.append(bar);
+  if (files.error) body.append(errorNode(files.error));
+  else if (!files.loading && !files.entries.length) body.append(descNode('没有可提交的变更。'));
+  const update = () => {
+    summary.textContent = files.loading ? '正在读取变更…' : `已选 ${files.selected.size} / ${files.entries.length} 个文件`;
+    submit.disabled = state.gitBusy || (!state.gitRetry && (files.loading || Boolean(files.error) || !files.selected.size));
+  };
+  for (const entry of files.entries) {
+    const row = document.createElement('label');
+    row.className = 'file-choice';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = files.selected.has(entry.path);
+    input.disabled = locked;
+    input.addEventListener('change', () => {
+      if (input.checked) files.selected.add(entry.path);
+      else files.selected.delete(entry.path);
+      update();
+    });
+    row.append(input, document.createTextNode(entry.path));
+    body.append(row);
+  }
+  update();
+}
+
+function renderCommitDialog() {
+  if (!state.commitFiles) void loadCommitFiles();
+  const { layer, dialog } = dialogLayer(false);
+  dialogHead(dialog, '提交更改', '按工作区的完整文件提交，包含未暂存的改动。');
+  const body = document.createElement('div');
+  body.className = 'dialog-body';
+  const card = document.createElement('div');
+  card.className = 'commit-card';
+  const refRow = document.createElement('div');
+  refRow.className = 'ref-row';
+  const refLabel = document.createElement('span');
+  refLabel.className = 'row-desc';
+  refLabel.textContent = '分支';
+  const refName = document.createElement('b');
+  refName.textContent = state.commitFiles?.review?.branch ?? state.gitStatus.refName ?? '—';
+  refRow.append(refLabel, refName);
+  if (state.gitStatus.isDefaultRef) {
+    const warn = document.createElement('span');
+    warn.className = 'warn';
+    warn.textContent = '警告：目标为默认分支';
+    refRow.append(warn);
+  }
+  card.append(refRow);
+  body.append(card);
+  const messageField = labeledFieldNode({
+    label: '提交信息（可选）',
+    value: state.commitMessage,
+    placeholder: '留空则自动生成',
+    onInput: (/** @type {string} */ value) => {
+      state.commitMessage = value;
+    },
+    disabled: state.gitBusy || Boolean(state.gitRetry),
+  });
+  body.append(...messageField.nodes);
+  const onBranch = document.createElement('label');
+  onBranch.className = 'row-desc file-choice';
+  const check = document.createElement('input');
+  check.type = 'checkbox';
+  check.checked = state.commitOnNewBranch;
+  check.disabled = state.gitBusy || Boolean(state.gitRetry);
+  check.addEventListener('change', () => {
+    state.commitOnNewBranch = check.checked;
+  });
+  onBranch.append(check, document.createTextNode(' 在新工作分支提交'));
+  body.append(onBranch);
+  const files = state.commitFiles;
+  const submit = primaryButton(state.gitRetry ? '继续未完成操作' : commitLabel(),
+    () => gitAction('gitCommit', state.gitRetry ? { retry: true } : { message: state.commitMessage }));
+  submit.dataset.gitFeedback = '';
+  buttonBusy(submit, state.gitBusy || files?.loading, { label: state.gitBusy ? gitBusyLabel() : '加载中…' });
+  appendCommitSelection(body, submit, files);
+  dialog.append(body);
+  dialogFoot(dialog, [ghostButton('取消', closeGitLayer, { disabled: state.gitBusy }), submit]);
+  dialogRoot.append(layer);
+}
+
 export function renderDialog() {
   scheduleNavigation();
   preserveSurfaceInput(dialogRoot);
@@ -279,79 +379,8 @@ export function renderDialog() {
     if (state.queueEdit) return;
   }
   const kind = state.gitDialog;
-  if (kind !== 'commit' && kind !== 'create-branch' && kind !== 'confirm' && kind !== 'publish') return;
-  if (kind === 'commit') {
-    if (!state.commitFiles) void loadCommitFiles();
-    const { layer, dialog } = dialogLayer(false);
-    dialogHead(dialog, '提交更改', '确认本次提交内容。提交信息留空将自动生成。');
-    const body = document.createElement('div');
-    body.className = 'dialog-body';
-    const card = document.createElement('div');
-    card.className = 'commit-card';
-    const refRow = document.createElement('div');
-    refRow.className = 'ref-row';
-    const refLabel = document.createElement('span');
-    refLabel.className = 'row-desc';
-    refLabel.textContent = '分支';
-    const refName = document.createElement('b');
-    refName.textContent = state.gitStatus.refName ?? '—';
-    refRow.append(refLabel, refName);
-    if (state.gitStatus.isDefaultRef) {
-      const warn = document.createElement('span');
-      warn.className = 'warn';
-      warn.textContent = '警告：目标为默认分支';
-      refRow.append(warn);
-    }
-    card.append(refRow, descNode(state.gitStatus.hasWorkingTreeChanges ? '有未提交更改' : '无'));
-    body.append(card);
-    const messageField = labeledFieldNode({
-      label: '提交信息（可选）',
-      value: state.commitMessage,
-      placeholder: '留空则自动生成',
-      onInput: (value) => {
-        state.commitMessage = value;
-      },
-      disabled: state.gitBusy || Boolean(state.gitRetry),
-    });
-    body.append(...messageField.nodes);
-    const onBranch = document.createElement('label');
-    onBranch.className = 'row-desc';
-    const check = document.createElement('input');
-    check.type = 'checkbox';
-    check.checked = state.commitOnNewBranch;
-    check.disabled = state.gitBusy || Boolean(state.gitRetry);
-    check.addEventListener('change', () => {
-      state.commitOnNewBranch = check.checked;
-    });
-    onBranch.append(check, document.createTextNode(' Commit on new branch'));
-    body.append(onBranch);
-    const files = state.commitFiles;
-    const submit = primaryButton(state.pendingStacked === 'commit_push_pr' ? 'Commit, push & PR' : state.pendingStacked === 'commit_push' ? 'Commit & push' : '提交',
-      () => gitAction('gitCommit', state.gitRetry ? { retry: true } : { message: state.commitMessage }));
-    submit.dataset.gitFeedback = '';
-    buttonBusy(submit, state.gitBusy || files?.loading, { label: state.gitBusy ? gitBusyLabel() : '加载中…' });
-    const updateSubmit = () => {
-      submit.disabled = state.gitBusy || Boolean(!state.gitRetry && (files?.loading || files?.error || (files?.entries.length && !files.selected.size)));
-    };
-    if (files?.entries.length) {
-      body.append(descNode('包含的文件', 'field-label'));
-      for (const entry of files.entries) {
-        const label = document.createElement('label'); label.className = 'file-choice';
-        const input = document.createElement('input'); input.type = 'checkbox';
-        input.checked = files.selected.has(entry.path); input.disabled = state.gitBusy || Boolean(state.gitRetry);
-        input.addEventListener('change', () => { if (input.checked) files.selected.add(entry.path); else files.selected.delete(entry.path); updateSubmit(); });
-        label.append(input, document.createTextNode(entry.path)); body.append(label);
-      }
-    }
-    updateSubmit();
-    dialog.append(body);
-    dialogFoot(dialog, [
-      ghostButton('取消', closeGitLayer),
-      submit,
-    ]);
-    dialogRoot.append(layer);
-    return;
-  }
+  if (!['commit', 'create-branch', 'confirm', 'publish'].includes(kind)) return;
+  if (kind === 'commit') return renderCommitDialog();
   if (kind === 'create-branch') {
     const { layer, dialog } = dialogLayer(true);
     dialogHead(dialog, '创建并检出新分支', '基于当前 HEAD 创建一个新的本地分支，并在创建成功后立即切换过去。');

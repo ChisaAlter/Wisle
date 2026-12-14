@@ -321,8 +321,42 @@ function bench(over?: BenchOptions) {
   }
 }
 
+it('allows typing while a desktop draft image loads and prevents a text-only send', () => {
+  const b = bench({ draft: '补充说明' })
+  act(() => { b.shell.beginImageRestore() })
+  expect(b.button.getAttribute('aria-label')).toBe('图片加载中…')
+  expect(b.button.disabled).toBe(true)
+  expect(b.button.getAttribute('aria-busy')).toBe('true')
+  expect(b.inputDisabled).toBe(false)
+  fireEvent.click(b.button)
+  expect(b.sink).not.toHaveBeenCalled()
+  act(() => { b.shell.finishImageRestore([]) })
+  expect(b.button.getAttribute('aria-label')).toBe('发送消息')
+  expect(b.button.disabled).toBe(false)
+})
+
+it('offers retry and explicit removal for the failed image without sending the draft', () => {
+  const b = bench({ draft: '补充说明', collapsed: true })
+  const retry = vi.fn(() => { b.shell.beginImageRestore() })
+  act(() => { b.shell.pauseImageRestore({ name: 'demo.png', unavailable: false }, retry) })
+  expect(b.button.disabled).toBe(true)
+  expect(b.button.getAttribute('aria-busy')).toBe('false')
+  expect(b.view.getByRole('status').textContent).toBe('暂时无法读取「demo.png」')
+  fireEvent.click(b.view.getByRole('button', { name: '重试' }))
+  expect(retry).toHaveBeenCalledExactlyOnceWith('retry')
+  expect(b.button.getAttribute('aria-busy')).toBe('true')
+  const discard = vi.fn(() => { b.shell.finishImageRestore([]) })
+  act(() => { b.shell.pauseImageRestore({ name: 'demo.png', unavailable: true }, discard) })
+  expect(b.view.getByRole('status').textContent).toContain('缺失或损坏')
+  fireEvent.click(b.view.getByRole('button', { name: '移除这张' }))
+  expect(discard).toHaveBeenCalledExactlyOnceWith('discard')
+  expect(b.button.disabled).toBe(false)
+  expect(b.sink).not.toHaveBeenCalled()
+})
+
 it('offers the play action only for an empty, idle composer with an eligible failure', async () => {
   const b = bench({ retryableFailure: 2 as SessionSeq })
+  expect(b.button.textContent).toContain('继续生成')
   expect(b.button.disabled).toBe(false)
   expect(b.button.querySelector('svg')).not.toBeNull()
   fireEvent.click(b.button)
@@ -403,7 +437,7 @@ describe('built-in next-prompt suggestions', () => {
     let signal: AbortSignal | undefined
     const requestNextPrompt = vi.fn((requestSignal: AbortSignal) => {
       signal = requestSignal
-      return new Promise<typeof suggestion>(resolve => { finish = resolve })
+      return new Promise<typeof suggestion>((resolve) => { finish = resolve })
     })
     const { view, session, nextPrompt } = bench({ requestNextPrompt })
     readySession(session)
@@ -418,7 +452,7 @@ describe('built-in next-prompt suggestions', () => {
   it('does not replace text entered while the suggestion is generating', async () => {
     let finish: ((value: typeof suggestion) => void) | undefined
     const { view, session, shell } = bench({
-      requestNextPrompt: () => new Promise<typeof suggestion>(resolve => { finish = resolve }),
+      requestNextPrompt: () => new Promise<typeof suggestion>((resolve) => { finish = resolve }),
     })
     readySession(session)
     writeDraft(shell, '保留我正在写的内容')

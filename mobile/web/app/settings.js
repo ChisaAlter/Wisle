@@ -1,4 +1,3 @@
-// app/settings.js — split from app.js (#442).
 import { UnauthorizedError } from '../shell/remote-shell.js';
 import { h } from '../ui/dom.js';
 // @ts-expect-error -- query-stamped import for browser ESM cache busting
@@ -8,9 +7,9 @@ import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { permissionCommand, DEFAULT_PRESETS } from '../host/permission.js';
 import { buttonBusy, clearButtonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { hostCall } from '../host/backend.js';
-import { flattenModels, modelChipLabel, effortsFor, isRoutable } from '../host/models.js';
+import { modelChipLabel, effortsFor, isRoutable } from '../host/models.js';
 import { sessionUsage, formatTokens } from '../host/projections.js?v=20261028-mobile';
-import { applyAppearance, applyComposerPreferences, connectionLabel, operationError, setToast, showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
+import { applyAppearance, applyComposerPreferences, composerOffline, connectionLabel, operationError, setToast, showBanner, surfaceBusy } from './chrome.js?v=20261117-app-split';
 import { getCloudConnectionSummary, renderAdvancedNetworkPane, renderCloudBillingPane, renderCloudSpacesPane, renderConnectionDetailsPane } from './connection-details.js?v=20261117-app-split';
 import { el, logList, nativeAndroidApp, options, origin, persistPhoneStore, settings, settingsBack, settingsScroll, settingsTitle, state, store } from './context.js?v=20261117-app-split';
 import { AppCommands, AppEvents, emit, invoke } from './events.js?v=20261117-app-split';
@@ -18,8 +17,8 @@ import { openFilesPane, renderFilesInto } from './files.js?v=20261117-app-split'
 import { gitCapsuleNode, refreshGit } from './git.js?v=20261117-app-split';
 import { navigationBusy, scheduleNavigation } from './navigation.js?v=20261117-app-split';
 import { descNode, fieldInput, ghostButton, groupNode, hairRow, noticeNode, primaryButton, sectionNode, tabListNode, valueNode } from './nodes.js?v=20261117-app-split';
-import { clearExclusiveDialogs, currentModeState, currentRow } from './selectors.js?v=20261117-app-split';
-import { currentModelSelectionProjection, refreshProjections } from './session.js?v=20261117-app-split';
+import { clearExclusiveDialogs, currentModeState, currentRow, isCloudViewer } from './selectors.js?v=20261117-app-split';
+import { loadSessionModels, refreshProjections } from './session.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { openAutomationPane, renderAutomationInto } from './automation.js?v=20261209-terminal-auto';
 // @ts-expect-error -- browser cache-busting query string
@@ -167,22 +166,21 @@ function renderSettingsHub() {
   host.textContent = state.hostName;
   const tag = document.createElement('span');
   tag.className = 'acct-tag';
-  tag.textContent = state.transport === 'cloud' ? '云端在线' : '已连接';
+  tag.textContent = composerOffline() ? '连接已断开' : state.transport === 'cloud' ? '云端在线' : '已连接';
   computer.append(host, tag);
   computer.addEventListener('click', () => openSettingsRow('连接详情'));
   options.append(computer);
 
   // Current workspace card (only when a workspace/title is known).
   const row = currentRow();
-  const wsTitle = row?.workspaceTitle
-    || state.workspaces?.items?.find((item) => item?.title)?.title || '';
+  const wsTitle = row?.workspaceTitle || state.cwd;
   if (wsTitle) {
     const card = document.createElement('div');
     card.className = 'group promo';
     const h = document.createElement('h3');
     h.textContent = wsTitle;
     const p = document.createElement('p');
-    p.textContent = gitStatusLine(state.gitStatus);
+    p.textContent = state.gitAuthError || gitStatusLine(state.gitStatus);
     const open = document.createElement('button');
     open.type = 'button';
     open.className = 'primary-btn promo-btn';
@@ -199,7 +197,7 @@ function renderSettingsHub() {
   const groups = settingsGroups({
     channel: connectionLabel(),
     accessMode: currentModeState().currentLabel,
-    gitLine: gitStatusLine(state.gitStatus),
+    gitLine: state.gitAuthError || gitStatusLine(state.gitStatus),
     scheme: store.scheme,
     usage: usageSummary(),
     transport: state.transport,
@@ -258,12 +256,13 @@ function renderSettingsHub() {
   danger.append(dangerRow);
   options.append(danger);
 
-  const notice = descNode('手机外观与阅读偏好只存在这台手机；MCP、技能和插件的修改直接写入电脑。', 'row-desc settings-note');
-  options.append(notice);
+  options.append(descNode(state.transport === 'cloud'
+    ? '外观与阅读偏好只保存在这台手机。此处管理的是当前云端空间，不会改动已配对的电脑。'
+    : '外观与阅读偏好只保存在这台手机；MCP、技能和插件的修改直接写入电脑。', 'row-desc settings-note'));
 }
 
 function renderPhoneAppearance() {
-  options.append(noticeNode('只改这台手机。电脑窗口的色制和背景图在「电脑外观」。'));
+  options.append(noticeNode('这里的外观设置只影响这台手机。'));
 
   const tiles = document.createElement('div');
   tiles.className = 'tiles';
@@ -428,31 +427,12 @@ export async function changeAgentModel(provider, model, reasoningEffort) {
 }
 
 export function loadModelPane() {
-  if (!state.sessionId) return;
-  const owner = sessionOwner(state);
-  const pane = { loading: true, error: '', rows: [] };
-  state.modelPane = pane;
-  hostCall(state.chisacode?.client || state.cloud?.client, 'session.models', { sessionId: state.sessionId })
-    .then((catalog) => {
-      if (state.modelPane !== pane || !owner.owns()) return;
-      state.modelCatalogRaw = catalog;
-      state.modelCatalog = flattenModels(catalog, currentModelSelectionProjection());
-      state.modelPane = { loading: false, error: '', rows: state.modelCatalog.rows };
-      renderSettings();
-      if (state.pickerSheet === 'model') renderSheet();
-    })
-    .catch((error) => {
-      if (state.modelPane !== pane || !owner.owns()) return;
-      state.modelPane = { loading: false, error: error?.message || '电脑没有响应', rows: [] };
-      operationError(`读取模型失败：${state.modelPane.error}`, () => { loadModelPane(); renderSettings(); renderSheet(); });
-      renderSettings();
-      if (state.pickerSheet === 'model') renderSheet();
-    });
+  return loadSessionModels();
 }
 
 function renderModelPane() {
   if (!state.sessionId) {
-    options.append(descNode('先打开一个会话。模型来自 session.models。'));
+    options.append(descNode('打开会话后，即可查看和切换模型。'));
     return;
   }
   if (!state.modelPane) loadModelPane();
@@ -469,7 +449,8 @@ function renderModelPane() {
   }
   surfaceBusy(options, false);
   if (pane?.error) {
-    return;
+    options.append(noticeNode(pane.error), ghostButton('重新加载模型', () => { void loadModelPane(); renderSettings(); }));
+    if (!rows.length) return;
   }
   const group = document.createElement('div');
   group.className = 'group';
@@ -480,7 +461,8 @@ function renderModelPane() {
     button.dataset.focusKey = `settings:model:${row.provider}:${row.id}`;
     const routable = isRoutable(row);
     button.disabled = state.modelBusy || !routable;
-    button.setAttribute('aria-pressed', String(current?.provider === row.provider && current?.model === row.id));
+    const selected = current?.provider === row.provider && current?.model === row.id;
+    button.setAttribute('aria-pressed', String(selected));
     const main = document.createElement('span');
     main.className = 'sheet-item-main';
     const title = document.createElement('span');
@@ -494,11 +476,11 @@ function renderModelPane() {
     ].filter(Boolean).join(' · ');
     main.append(hint);
     button.append(main);
-    buttonBusy(button, state.modelBusy && current?.provider === row.provider && current?.model === row.id, { label: '切换中…' });
+    buttonBusy(button, state.modelBusy && selected, { label: '切换中…' });
     if (routable) button.addEventListener('click', () => changeAgentModel(row.provider, row.id));
     group.append(button);
   }
-  options.append(sectionNode('可选模型', '模型清单来自正在跑的 dsh web；切换会立即写回这个会话。', group));
+  options.append(sectionNode('可选模型', '切换模型只影响当前会话。', group));
   const efforts = effortsFor(current, rows);
   if (efforts.length) {
     const effortGroup = document.createElement('div');
@@ -508,19 +490,20 @@ function renderModelPane() {
       button.type = 'button';
       button.className = 'sheet-item mode-row';
       button.dataset.focusKey = `settings:effort:${effort.id}`;
-      button.setAttribute('aria-pressed', String(current?.reasoningEffort === effort.id));
+      const selected = current?.reasoningEffort === effort.id;
+      button.setAttribute('aria-pressed', String(selected));
       button.disabled = state.modelBusy;
       const main = document.createElement('span');
       main.className = 'sheet-item-main';
       main.textContent = effort.name || effort.id;
       button.append(main);
-      if (current?.reasoningEffort === effort.id) {
+      if (selected) {
         const mark = document.createElement('span');
         mark.className = 'mode-current';
         mark.textContent = '当前';
         button.append(mark);
       }
-      buttonBusy(button, state.modelBusy && current?.reasoningEffort === effort.id, { label: '切换中…' });
+      buttonBusy(button, state.modelBusy && selected, { label: '切换中…' });
       button.addEventListener('click', () => {
         if (current) changeAgentModel(current.provider, current.model, effort.id);
       });
@@ -531,10 +514,13 @@ function renderModelPane() {
 }
 
 function renderWorkspacePane() {
-  const gitBlock = document.createElement('div');
-  gitBlock.className = 'git-block';
-  gitBlock.append(gitCapsuleNode(), descNode(gitStatusLine(state.gitStatus), 'row-desc git-status-line'));
-  options.append(gitBlock);
+  if (state.sessionId && state.cwd) {
+    const gitBlock = document.createElement('div');
+    gitBlock.className = 'git-block';
+    if (!state.gitAuthError && !isCloudViewer()) gitBlock.append(gitCapsuleNode());
+    gitBlock.append(descNode(state.gitAuthError || gitStatusLine(state.gitStatus), 'row-desc git-status-line'));
+    options.append(gitBlock);
+  }
   const tabs = tabListNode({
     tabs: [
       { id: 'changes', label: '更改', idAttr: 'ws-tab-changes', controls: 'ws-tabpanel', focusKey: 'settings:ws-tab:changes' },
@@ -565,7 +551,7 @@ function renderWorkspacePane() {
   panel.setAttribute('aria-labelledby', activeWsTabId);
   panel.style.display = 'flex';
   panel.style.flexDirection = 'column';
-  panel.style.gap = '24px';
+  panel.style.gap = state.wsTab === 'changes' ? '12px' : '24px';
   if (state.wsTab === 'files') {
     renderFilesInto(panel);
   } else if (state.wsTab === 'terminal') {
@@ -684,7 +670,7 @@ function renderUsagePane() {
   });
   refresh.dataset.focusKey = 'settings:usage:refresh';
   if (!usage) {
-    options.append(sectionNode(null, '电脑尚未提供这个会话的用量数据。', refresh));
+    options.append(sectionNode(null, '这个会话还没有可用的用量数据。', refresh));
     return;
   }
   const headline = document.createElement('div');
@@ -715,7 +701,7 @@ function renderAboutPane() {
   )));
   options.append(descNode(
     isCloud
-      ? '通过加密通道直连云端服务。手机外观与阅读偏好只保存在这台设备。'
+      ? '手机直接连接所选的云端服务器。外观与阅读偏好只保存在这台设备。'
       : '会话内容经端到端加密传输，中继服务器无法查看对话内容。手机外观与阅读偏好只保存在这台设备。',
     'row-desc settings-note',
   ));

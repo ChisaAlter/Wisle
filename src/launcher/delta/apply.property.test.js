@@ -194,6 +194,8 @@ class ApplyCommand {
     }
     const actual = treeHashes(model.targetDir);
     const label = `${this} (fired=${fault.state.fired ? `${fault.state.fired.op}#${fault.state.fired.index}` : 'no'})`;
+    const leftover = stagingLeft(model.targetDir);
+    assert.deepEqual(leftover, [], `${label}: staging residue ${leftover.join(',')}`);
     if (this.beforeApplyMode === 'refuse' && expected.ok) {
       // Protected-shutdown refusal: the tree is untouched, no error.
       assert.equal(result && result.ok, false, label);
@@ -215,11 +217,6 @@ class ApplyCommand {
       }
       // All-or-nothing: a failed apply must leave the pre-apply tree exactly.
       assertTrees(actual, before, `${label}: failed apply left a hybrid tree (${thrown.code})`);
-    }
-    const leftover = stagingLeft(model.targetDir);
-    const cleanupFault = fault.state.fired && (fault.state.fired.op === 'rmSync' || fault.state.fired.op === 'rmdirSync');
-    if (!cleanupFault) {
-      assert.deepEqual(leftover, [], `${label}: staging residue ${leftover.join(',')}`);
     }
   }
   toString() {

@@ -406,6 +406,18 @@ function createSessionHandler(bucketName, options = {}) {
         return;
       }
 
+      if (msg.type === "session" && msg.message?.type === "ping") {
+        const now = Date.now();
+        encryptedWs.send(JSON.stringify({
+          type: "session",
+          message: {
+            type: "pong",
+            payload: { requestId: msg.message.requestId, serverReceivedAt: now, serverSentAt: now },
+          },
+        }));
+        return;
+      }
+
       if (msg.type === "session" && msg.message?.type === "dshd.host.rpc.request") {
         const payloadStr = JSON.stringify(msg.message.payload ?? {});
         const byteLength = Buffer.byteLength(payloadStr, "utf8");

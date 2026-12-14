@@ -31,6 +31,7 @@ import {
   type BotRecord,
   type BotWorkerRow,
 } from '../store/rpc';
+import { CrewRulesChoice } from './CrewRulesChoice';
 import { BotChevron, BotDisclosure } from './BotDisclosure';
 import { AccessibleMenu, ModalDialog, SettingsSelect, SplitRow } from './Primitives';
 import {
@@ -127,7 +128,10 @@ function workerBadgeClass(state: BotWorkerRow['state']): string {
 function workerStateLabel(state: BotWorkerRow['state'], zh: boolean): string {
   const map: Record<string, [string, string]> = {
     'needs-you': ['等待处理', 'Needs you'],
-    parked: ['[已泊车]', '[Parked]'],
+    queued: ['排队中', 'Queued'],
+    preparing: ['等待接单', 'Awaiting acceptance'],
+    verifying: ['验证中', 'Verifying'],
+    parked: ['等待重连', 'Awaiting reconnection'],
     running: ['运行中', 'Running'],
     working: ['进行中', 'Working'],
     failed: ['失败', 'Failed'],
@@ -137,6 +141,12 @@ function workerStateLabel(state: BotWorkerRow['state'], zh: boolean): string {
   };
   const pair = map[state] ?? [state, state];
   return zh ? pair[0] : pair[1];
+}
+
+function crewRoleLabel(role: string | null | undefined, zh: boolean): string {
+  if (role === 'researcher') return zh ? '调研员' : 'Researcher';
+  if (role === 'reviewer') return zh ? '审校员' : 'Reviewer';
+  return !role || role === 'crew' ? (zh ? '执行船员' : 'Crew') : role;
 }
 
 function formatWorkerDuration(ms: number): string {
@@ -219,6 +229,9 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
   const [crewOpen, setCrewOpen] = useState(true);
   const [adoptModalOpen, setAdoptModalOpen] = useState(false);
   const [adoptSessionId, setAdoptSessionId] = useState('');
+  const [candidates, setCandidates] = useState<BotCrewAdoption[]>([]);
+  const [shareRules, setShareRules] = useState(false);
+  const candidateListId = useId();
   const [adoptTitle, setAdoptTitle] = useState('');
   const [adoptCwd, setAdoptCwd] = useState('');
   const [adoptRole, setAdoptRole] = useState('crew');
@@ -232,6 +245,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
   const [tooltip, setTooltip] = useState<WorkerTooltipState | null>(null);
 
   const crewPanelId = useId();
+  const crewToggle = useRef<HTMLButtonElement | null>(null);
   const workerTooltipIdPrefix = useId();
   const adoptSessionInputRef = useRef<HTMLInputElement | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
@@ -248,11 +262,10 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
     }
     setLoadError(null);
     try {
-      const tree = await callBotRpc<{ chats?: BotChatRow[] }>(RPC_METHODS.CHAT_TREE, { botId: bot.id });
+      const tree = await botsStore.refreshBotChatTree(bot.id);
       if (!tree || !Array.isArray(tree.chats)) {
         throw new Error(zh ? '返回的聊天列表格式无效' : 'Invalid chat tree payload');
       }
-      await botsStore.refreshBotChatTree(bot.id);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -444,6 +457,18 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
     }
   };
 
+  useEffect(() => {
+    if (!adoptModalOpen) return;
+    let live = true;
+    setCandidates([]);
+    void callBotRpc<{ sessions?: BotCrewAdoption[] }>(RPC_METHODS.CREW_CANDIDATES, { botId: bot.id }).then(result => {
+      if (live) setCandidates(result?.sessions ?? []);
+    }).catch(err => {
+      if (live) botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
+    });
+    return () => { live = false; };
+  }, [adoptModalOpen, bot.id]);
+
   const handleAdoptSubmit = async () => {
     const sid = adoptSessionId.trim();
     if (!sid || adopting) return;
@@ -454,7 +479,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
         sessionId: sid,
         ...(adoptTitle.trim() ? { title: adoptTitle.trim() } : {}),
         ...(adoptCwd.trim() ? { cwd: adoptCwd.trim() } : {}),
-        role: adoptRole || 'crew',
+        role: adoptRole || 'crew', shareRules,
       });
       setAdoptModalOpen(false);
       setAdoptSessionId('');
@@ -470,12 +495,16 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
     }
   };
 
-  const handleReleaseCrew = async (sessionId: string) => {
+  const handleReleaseCrew = async (sessionId: string, membershipEpoch?: number) => {
     if (releasingId) return;
     setReleasingId(sessionId);
     try {
-      await botsStore.releaseCrew(sessionId, bot.id);
+      const release = document.activeElement;
+      await botsStore.releaseCrew(sessionId, bot.id, membershipEpoch);
       await loadCrew();
+      if (document.activeElement === release || document.activeElement === document.body) {
+        crewToggle.current?.focus({ preventScroll: true });
+      }
       botsStore.pushToast({ message: zh ? '已释放该船员会话' : 'Crew session released', tone: 'info' });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
@@ -607,7 +636,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
       ...worker,
       parentChatTitle: worker.parentChatTitle ?? worker.chatTitle ?? parentChatTitle,
     };
-    const running = isWorkerRunning(enriched.state);
+    const running = isWorkerRunning(enriched.state) || enriched.state === 'verifying' || enriched.state === 'parked';
     const workId = resolveWorkerWorkId(enriched);
     const stopping = Boolean(workId && stoppingWorkIds[workId]);
     const startTs = enriched.startedAt ?? enriched.createdAt;
@@ -680,8 +709,9 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
     const isHome = chat.origin === 'home' && !chat.closed;
     const active = chat.sessionId === activeSessionId || chat.chatId === activeSessionId;
     const workers = [...(chat.running ?? []), ...(chat.finished ?? [])] as ExtendedWorkerRow[];
-    const expanded = Boolean(expandedIds[chat.chatId]);
-    const cap = workerCaps[chat.chatId] ?? INITIAL_WORKERS_CAP;
+    const chatKey = chat.chatId || chat.sessionId;
+    const expanded = Boolean(expandedIds[chatKey]);
+    const cap = workerCaps[chatKey] ?? INITIAL_WORKERS_CAP;
     const shownWorkers = workers.slice(0, cap);
     const moreWorkers = Math.max(0, workers.length - shownWorkers.length);
     const canCollapseWorkers = cap > INITIAL_WORKERS_CAP && workers.length > INITIAL_WORKERS_CAP;
@@ -689,11 +719,11 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
       ? tr('bots.chats.home', '主对话')
       : (chat.title || tr('bots.chats.kindSide', '支线对话'));
     const isRunning = chat.live === 'replying' || chat.live === 'needs-you' || (chat.running?.length ?? 0) > 0;
-    const menuOpenForRow = menuState?.chat.chatId === chat.chatId;
+    const menuOpenForRow = menuState !== null && menuState.chat.sessionId === chat.sessionId;
     const isDeleting = deletingSessionId === chat.sessionId;
 
     return (
-      <div key={chat.chatId} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <div key={chatKey} style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
         <SplitRow
           className="dsh-bots-tree-row dsh-bots-chat-row"
           data-active={active ? 'true' : 'false'}
@@ -715,7 +745,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
               aria-expanded={expanded}
               onClick={(e) => {
                 e.stopPropagation();
-                setExpandedIds((prev) => ({ ...prev, [chat.chatId]: !prev[chat.chatId] }));
+                setExpandedIds((prev) => ({ ...prev, [chatKey]: !prev[chatKey] }));
               }}
             >
               <BotChevron open={expanded} size={11} />
@@ -738,7 +768,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                 aria-expanded={menuOpenForRow}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (menuState?.chat.chatId === chat.chatId) {
+                  if (menuOpenForRow) {
                     setMenuState(null);
                     return;
                   }
@@ -786,7 +816,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
           <BotDisclosure open={expanded}>
             <div className="dsh-bots-pworker-list">
               {shownWorkers.map((worker, idx) =>
-                renderWorkerRow(worker, resolveWorkerKey(worker, `${chat.chatId}-w-${idx}`), title),
+                renderWorkerRow(worker, resolveWorkerKey(worker, `${chatKey}-w-${idx}`), title),
               )}
               {(moreWorkers > 0 || canCollapseWorkers) && (
                 <div style={{ display: 'inline-flex', gap: 6, paddingTop: 2 }}>
@@ -796,7 +826,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                       className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost"
                       onClick={() => setWorkerCaps((prev) => ({
                         ...prev,
-                        [chat.chatId]: cap + CHAT_TREE_CAPS.step,
+                        [chatKey]: cap + CHAT_TREE_CAPS.step,
                       }))}
                     >
                       {tr('bots.chats.showMoreWorkers', '显示更多 {{count}} 个任务', {
@@ -810,7 +840,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                       className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost"
                       onClick={() => setWorkerCaps((prev) => ({
                         ...prev,
-                        [chat.chatId]: INITIAL_WORKERS_CAP,
+                        [chatKey]: INITIAL_WORKERS_CAP,
                       }))}
                     >
                       {zh ? '收起' : 'Show fewer'}
@@ -897,6 +927,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
             type="button"
             className="dsh-bots-item-group-btn"
             style={{ width: 'auto', flex: 1 }}
+            ref={crewToggle}
             aria-expanded={crewOpen}
             aria-controls={crewPanelId}
             onClick={() => setCrewOpen((prev) => !prev)}
@@ -911,9 +942,8 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
             className="dsh-bots-pbtn dsh-bots-pbtn-xs"
             data-dsh-bots-adopt-trigger=""
             onClick={() => {
-              if (!adoptSessionId && activeSessionId) {
-                setAdoptSessionId(activeSessionId);
-              }
+              setAdoptSessionId('');
+              setShareRules(false);
               setAdoptModalOpen(true);
             }}
           >
@@ -944,7 +974,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                         disabled={releasingId === crew.sessionId}
                         onClick={(e) => {
                           e.stopPropagation();
-                          void handleReleaseCrew(crew.sessionId);
+                          void handleReleaseCrew(crew.sessionId, crew.membershipEpoch);
                         }}
                       >
                         {zh ? '释放' : 'Release'}
@@ -956,7 +986,10 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                         <span className="dsh-bots-ellipsis" style={{ fontWeight: 500, fontSize: 12 }}>
                           {crew.title || crew.sessionId}
                         </span>
-                        <span className="dsh-bots-badge dsh-bots-badge-accent">{crew.role || 'crew'}</span>
+                        <span className="dsh-bots-badge dsh-bots-badge-accent">
+                          {crewRoleLabel(crew.role, zh)}
+                        </span>
+                        <span className="dsh-bots-muted">{crew.shareRules ? (zh ? '共享约定' : 'Shared rules') : (zh ? '仅关联' : 'Linked only')}</span>
                       </div>
                       {crew.cwd && (
                         <div className="dsh-bots-muted dsh-bots-ellipsis dsh-bots-tsv-mono" style={{ fontSize: 11 }}>
@@ -1284,16 +1317,25 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                   : `Link an existing session under "${bot.name}" as a crew member. Reversible at any time.`}
               </div>
               <label className="dsh-bots-field">
-                <span className="dsh-bots-muted">{zh ? '会话 ID (sessionId)' : 'Session ID'}</span>
+                <span className="dsh-bots-muted">{zh ? '普通会话' : 'Conversation'}</span>
                 <input
                   ref={adoptSessionInputRef}
                   type="text"
                   className="dsh-bots-input"
-                  placeholder={zh ? '输入或粘贴会话 ID…' : 'Enter or paste session ID…'}
+                  list={candidateListId}
+                  placeholder={zh ? '按标题选择，或粘贴会话 ID…' : 'Find by title or paste a session ID…'}
                   value={adoptSessionId}
-                  onChange={(e) => setAdoptSessionId(e.target.value)}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setAdoptSessionId(id);
+                    setShareRules(candidates.find(c => c.sessionId === id)?.shareRules === true);
+                  }}
                 />
+                <datalist id={candidateListId}>
+                  {candidates.map(c => <option key={c.sessionId} value={c.sessionId} label={c.title || c.cwd || c.sessionId} />)}
+                </datalist>
               </label>
+              <CrewRulesChoice zh={zh} checked={shareRules} onChange={setShareRules} />
               <label className="dsh-bots-field">
                 <span className="dsh-bots-muted">{zh ? '船员标题（可选）' : 'Title (optional)'}</span>
                 <input
@@ -1323,11 +1365,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                   align="start"
                   fallbackClassName="dsh-bots-select"
                   value={adoptRole}
-                  options={[
-                    { id: 'crew', label: zh ? '执行船员 (crew)' : 'Crew' },
-                    { id: 'reviewer', label: zh ? '审校员 (reviewer)' : 'Reviewer' },
-                    { id: 'researcher', label: zh ? '调研员 (researcher)' : 'Researcher' },
-                  ]}
+                  options={['crew', 'reviewer', 'researcher'].map(id => ({ id, label: crewRoleLabel(id, zh) }))}
                   onChange={(next) => setAdoptRole(next)}
                 />
               </label>
@@ -1340,7 +1378,7 @@ export function BotChatsTab({ bot }: BotChatsTabProps) {
                 type="button"
                 className="dsh-bots-btn"
                 data-variant="primary"
-                disabled={!adoptSessionId.trim() || adopting}
+                disabled={!adoptSessionId.trim() || adoptSessionId.trim() === bot.chatSessionId || adoptSessionId.trim() === bot.homeSessionId || adopting}
                 onClick={() => void handleAdoptSubmit()}
               >
                 {adopting ? (zh ? '收编中…' : 'Adopting…') : (zh ? '确认收编' : 'Adopt crew')}

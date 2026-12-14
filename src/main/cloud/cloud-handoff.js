@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const path = require('node:path');
 const { decodeRemoteHandoffPayload, parseSafeBuildCommand, runLocalBuildCommand } = require('./cloud-api');
 const { createCloudError, isPlainObject, normalizeNonEmptyId } = require('./crypto-envelope');
+const { execGitOrThrow } = require('./handoff-git');
 const handoffSnapshot = require('./handoff-snapshot');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,23 +35,18 @@ const RUN_DEFAULT_ALLOWLIST = Object.freeze([
  * @param {any} authority
  * @param {Record<string, any>} payload
  * @param {'read-only' | 'run'} allowedTier
- * @returns {string[]}
+ * @returns {{ workspacePath: string, pathPrefixes: string[] }}
  */
-function resolveStandingPathPrefixes(authority, payload, allowedTier) {
-  if (Array.isArray(payload.pathPrefixes) && payload.pathPrefixes.length > 0) {
-    return payload.pathPrefixes;
+function resolveStandingGrantScope(authority, payload, allowedTier) {
+  const candidate = typeof payload.workspacePath === 'string' ? payload.workspacePath.trim() : '';
+  const workspacePath = candidate ? authority.resolveAuthorizedCwd(candidate) : '';
+  if (candidate && !workspacePath) {
+    throw createCloudError('WORKSPACE_UNAUTHORIZED', 'standing-grant workspacePath is outside workspace-authority');
   }
-  if (typeof payload.workspacePath === 'string' && payload.workspacePath.trim()) {
-    const authorized = authority.resolveAuthorizedCwd(payload.workspacePath);
-    if (!authorized) {
-      throw createCloudError('WORKSPACE_UNAUTHORIZED', 'standing-grant workspacePath is outside workspace-authority');
-    }
-    return ['.'];
-  }
-  if (allowedTier === 'run' && !payload.logicalRepoKey && !Array.isArray(payload.commandPrefixes)) {
-    return ['.'];
-  }
-  return [];
+  const wholeWorkspace = workspacePath || (allowedTier === 'run' && !payload.logicalRepoKey && !Array.isArray(payload.commandPrefixes));
+  const pathPrefixes = Array.isArray(payload.pathPrefixes) && payload.pathPrefixes.length > 0
+    ? payload.pathPrefixes : (wholeWorkspace ? ['.'] : []);
+  return { workspacePath, pathPrefixes };
 }
 
 /** @type {Record<string, (prompt: Record<string, any>) => Record<string, any>>} */
@@ -65,14 +61,15 @@ const NATIVE_PROMPT_BUILDERS = {
   }),
   'standing-grant': (prompt) => {
     const grant = prompt.grant || {};
-    const tools = Array.isArray(grant.toolAllowlist) ? grant.toolAllowlist.slice(0, 6).join(', ') : '';
+    const tools = Array.isArray(grant.toolAllowlist) ? grant.toolAllowlist.join(', ') : '';
+    const target = grant.workspacePath || grant.logicalRepoKey || grant.pathPrefixes?.join(', ') || '已授权的工作区';
     const days = grant.expiresAtMs && grant.createdAtMs
       ? Math.max(1, Math.round((grant.expiresAtMs - grant.createdAtMs) / DAY_MS))
       : 7;
     return {
       title: '确认授予长期免确认权限（不超过 30 天）',
       message: `允许 Space ${grant.spaceId || ''} 在 ${days} 天内自动执行 ${grant.allowedTier || ''} 操作`,
-      detail: `授权工具：${tools || '已限定白名单'}。请仅在受信任的工作区授予此权限。`,
+      detail: `设备：${grant.deviceId || '不限设备'}\n工作区：${target}\n有效期至：${new Date(grant.expiresAtMs).toLocaleString()}\n授权工具：${tools || '已限定白名单'}`,
       confirmLabel: '确认授权',
     };
   },
@@ -98,7 +95,7 @@ const NATIVE_PROMPT_BUILDERS = {
     return {
       title: '确认远程云端执行本地操作',
       message: `允许云端智能体执行 ${String(req.method || 'unknown')}（${String(prompt.tier || 'run')}）`,
-      detail: `工作区：${String(req.cwd || '未指定')}${cmdLine}`,
+      detail: `空间：${req.spaceId || '未指定'}\n设备：${req.deviceId || '本机'}\n工作区：${String(req.cwd || '未指定')}\n路径：${req.relativePath || '.'}${cmdLine}\n仅本次请求有效。`,
       cancelLabel: '拒绝',
       confirmLabel: '仅允许这一次',
     };
@@ -149,9 +146,10 @@ async function runNativeTrustDialog(presentBox, prompt) {
  *   sessionEpoch?: number,
  *   getActiveSession?: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
  *   getSessionEpoch?: () => number,
+ *   getActiveSpaceId?: () => string | null,
  * }} ctx
  * @param {string} methodLabel
- * @returns {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined }}
+ * @returns {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined, activeSpaceId?: string | null }}
  */
 function captureHandoffBinding(ctx, methodLabel) {
   if (!ctx.session || typeof ctx.session.serverOrigin !== 'string' || !ctx.session.serverOrigin.trim()) {
@@ -170,13 +168,14 @@ function captureHandoffBinding(ctx, methodLabel) {
       ? live.userId
       : (typeof ctx.session.userId === 'string' ? ctx.session.userId : ''),
     expectedEpoch,
+    activeSpaceId: ctx.getActiveSpaceId?.(),
   };
 }
 
 /**
  * Verify a candidate live or refreshed session still matches the captured handoff binding.
  * @param {{ serverOrigin?: string, userId?: string, sessionEpoch?: number } | null | undefined} candidate
- * @param {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined }} binding
+ * @param {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined, activeSpaceId?: string | null }} binding
  */
 function assertCandidateMatchesBinding(candidate, binding) {
   if (!candidate || typeof candidate.serverOrigin !== 'string' || !candidate.serverOrigin.trim()) {
@@ -204,10 +203,14 @@ function assertCandidateMatchesBinding(candidate, binding) {
  *   session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number } | null,
  *   getActiveSession?: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
  *   getSessionEpoch?: () => number,
+ *   getActiveSpaceId?: () => string | null,
  * }} ctx
- * @param {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined }} binding
+ * @param {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined, activeSpaceId?: string | null }} binding
  */
 function assertHandoffSessionUnchanged(ctx, binding) {
+  if (ctx.getActiveSpaceId && ctx.getActiveSpaceId() !== binding.activeSpaceId) {
+    throw createCloudError('CLOUD_SESSION_CHANGED', 'Active Space changed during handoff');
+  }
   if (binding.expectedEpoch !== undefined && typeof ctx.getSessionEpoch === 'function') {
     if (ctx.getSessionEpoch() !== binding.expectedEpoch) {
       throw createCloudError('CLOUD_SESSION_CHANGED', 'Cloud session epoch changed during handoff');
@@ -225,8 +228,9 @@ function assertHandoffSessionUnchanged(ctx, binding) {
  *   withFreshAuth?: <R>(fn: (session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number }) => Promise<R>) => Promise<R>,
  *   getActiveSession?: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
  *   getSessionEpoch?: () => number,
+ *   getActiveSpaceId?: () => string | null,
  * }} ctx
- * @param {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined }} binding
+ * @param {{ serverOrigin: string, userId: string, expectedEpoch: number | undefined, activeSpaceId?: string | null }} binding
  * @param {(session: { serverOrigin: string, accessToken: string }) => Promise<T>} operation
  * @returns {Promise<T>}
  */
@@ -253,6 +257,7 @@ async function runAuthorizedHandoffCall(ctx, binding, operation) {
  *   sessionEpoch?: number,
  *   getActiveSession?: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
  *   getSessionEpoch?: () => number,
+ *   getActiveSpaceId?: () => string | null,
  *   withFreshAuth?: <T>(fn: (session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number }) => Promise<T>) => Promise<T>,
  *   authority: any,
  *   apiClient: { fetchHandoff: (origin: string, token: string, spaceId: string, snapshotId: string) => Promise<any> },
@@ -291,19 +296,12 @@ async function performHandoffToLocal(ctx, payload) {
       ({ serverOrigin, accessToken }) => ctx.apiClient.fetchHandoff(serverOrigin, accessToken, spaceId, snapshotId),
     );
     assertHandoffSessionUnchanged(ctx, binding);
+    if ((remote?.handoffId && remote.handoffId !== snapshotId) || (remote?.spaceId && remote.spaceId !== spaceId)) {
+      throw createCloudError('HANDOFF_PAYLOAD_INVALID', 'Handoff receipt does not match this snapshot and Space');
+    }
     const decoded = decodeRemoteHandoffPayload(remote);
-    const restored = await handoffSnapshot.restoreToWorktree({
-      targetWorktreePath: targetCwd,
-      packBuffer: decoded.packBuffer,
-      expectedBundleSha256: decoded.bundleSha256,
-      snapshotCommitSha: decoded.snapshotCommitSha,
-      refName: decoded.refName,
-      expectedBaseSha: decoded.expectedBaseSha,
-      requireUntouched: payload.requireUntouched !== false,
-      workspaceAuthority: ctx.authority,
-    });
-
-    let buildResult = null;
+    // Confirm before touching the destination. The restore checks for new
+    // edits after the dialog closes, not just when the download began.
     if (parsedBuildCommand) {
       const decision = await /** @type {(prompt: Record<string, any>) => Promise<unknown> | unknown} */ (ctx.confirmNative)({
         kind: 'handoff-build-command',
@@ -319,12 +317,35 @@ async function performHandoffToLocal(ctx, payload) {
         throw createCloudError('CLOUD_ACTION_DENIED', 'User declined native confirmation for handoff build command');
       }
       assertHandoffSessionUnchanged(ctx, binding);
-      buildResult = await runLocalBuildCommand(targetCwd, rawBuildCommand);
     }
+    const restored = await handoffSnapshot.restoreToWorktree({
+      targetWorktreePath: targetCwd,
+      packBuffer: decoded.packBuffer,
+      expectedBundleSha256: decoded.bundleSha256,
+      snapshotCommitSha: decoded.snapshotCommitSha,
+      refName: decoded.refName,
+      expectedBaseSha: decoded.expectedBaseSha,
+      requireUntouched: true,
+      workspaceAuthority: ctx.authority,
+    });
+    assertHandoffSessionUnchanged(ctx, binding);
+    const buildResult = parsedBuildCommand ? await runLocalBuildCommand(targetCwd, rawBuildCommand) : null;
     return { ...restored, spaceId, sessionId, snapshotId, buildResult };
   } finally {
     doneTask();
   }
+}
+
+/** @param {any} uploaded @param {string} spaceId @param {string} stageBundleSha256 */
+function confirmedHandoffId(uploaded, spaceId, stageBundleSha256) {
+  const handoffId = uploaded?.handoffId || uploaded?.id;
+  if (typeof handoffId !== 'string' || !handoffId.trim() || uploaded.ok === false
+      || (uploaded.spaceId && uploaded.spaceId !== spaceId)
+      || (uploaded.status && uploaded.status !== 'staged')
+      || (uploaded.bundleSha256 && uploaded.bundleSha256 !== stageBundleSha256)) {
+    throw createCloudError('HANDOFF_UPLOAD_FAILED', 'Cloud did not confirm the staged repository snapshot');
+  }
+  return handoffId;
 }
 
 /**
@@ -334,6 +355,7 @@ async function performHandoffToLocal(ctx, payload) {
  *   sessionEpoch?: number,
  *   getActiveSession?: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
  *   getSessionEpoch?: () => number,
+ *   getActiveSpaceId?: () => string | null,
  *   withFreshAuth?: <T>(fn: (session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number }) => Promise<T>) => Promise<T>,
  *   authority: any,
  *   apiClient: { uploadHandoff: (origin: string, token: string, spaceId: string, body: any) => Promise<any> },
@@ -359,10 +381,16 @@ async function performHandoffToCloud(ctx, payload) {
   const taskId = `handoff-cloud-${crypto.randomUUID().slice(0, 8)}`;
   const doneTask = ctx.trackTask({ kind: 'cloud-handoff', id: taskId, method: 'handoffToCloud', spaceId });
   try {
+    const branch = (await execGitOrThrow(sourceCwd, ['branch', '--show-current'])).stdout.trim() || 'HEAD';
     const captured = await handoffSnapshot.captureSnapshot({
       repoPath: sourceCwd,
       snapshotId,
       workspaceAuthority: ctx.authority,
+    });
+    // The immutable pack is in memory. Drop our private ref with an
+    // expected-OID guard even if the network request will be rejected.
+    await handoffSnapshot.releaseSnapshot({
+      repoPath: sourceCwd, snapshotId, expectedOid: captured.snapshotCommitSha, workspaceAuthority: ctx.authority,
     });
     assertHandoffSessionUnchanged(ctx, binding);
     const envelope = JSON.stringify({
@@ -390,7 +418,7 @@ async function performHandoffToCloud(ctx, payload) {
       logicalRepoKey: typeof payload.logicalRepoKey === 'string' && payload.logicalRepoKey.trim()
         ? payload.logicalRepoKey.trim()
         : path.basename(sourceCwd),
-      branch: typeof payload.branch === 'string' && payload.branch.trim() ? payload.branch.trim() : 'HEAD',
+      branch,
       baseCommitSha,
       patchPayload: envelope,
       bundleSha256: stageBundleSha256,
@@ -400,11 +428,17 @@ async function performHandoffToCloud(ctx, payload) {
       binding,
       ({ serverOrigin, accessToken }) => ctx.apiClient.uploadHandoff(serverOrigin, accessToken, spaceId, uploadBody),
     );
+    assertHandoffSessionUnchanged(ctx, binding);
+    const handoffId = confirmedHandoffId(uploaded, spaceId, stageBundleSha256);
     return {
       ok: true,
+      status: 'staged',
       spaceId,
       sessionId,
-      handoffId: uploaded?.handoffId || uploaded?.id || snapshotId,
+      handoffId,
+      branch,
+      baseCommitSha,
+      expiresAtMs: uploaded.expiresAtMs,
       snapshotId: captured.snapshotId,
       snapshotCommitSha: captured.snapshotCommitSha,
       bundleSha256: captured.bundleSha256,
@@ -468,7 +502,7 @@ function assertAuthEpochCasUnchanged(expected, live) {
 module.exports = {
   DAY_MS,
   RUN_DEFAULT_ALLOWLIST,
-  resolveStandingPathPrefixes,
+  resolveStandingGrantScope,
   runNativeTrustDialog,
   createAuthEpochFence,
   assertAuthEpochCasUnchanged,

@@ -1,11 +1,7 @@
 'use strict';
 
 /**
- * Mutable shell state shared across the startup phases (#439 P3-4). index.js
- * owns the object and passes it to every phase factory; anything previously
- * held in entry-level `let` that crosses a phase boundary lives here so no
- * module reaches into another module's internals.
- *
+ * The entry point owns this state so startup phases can share live window and service references.
  * @typedef {object} ShellState
  * @property {boolean} quitting — a quit has been requested (windows veto closes)
  * @property {boolean} stoppingForQuit — the quit commit started resource teardown

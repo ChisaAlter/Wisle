@@ -148,7 +148,7 @@ export function BotProjectBindingRow({ bot }: { bot: BotRecord }) {
     { id: '', label: tr('settings.bots.project.none', 'None') },
     ...projects.map((p) => ({
       id: p.id,
-      label: p.path && p.title !== p.path ? `${p.title} (${p.path})` : p.title,
+      label: (p.kind === 'project' ? tr('bots.legacyProject', 'Previous project · ') : '') + (p.path && p.title !== p.path ? `${p.title} (${p.path})` : p.title),
     })),
     ...(currentProjectId && !projects.some((p) => p.id === currentProjectId)
       ? [{ id: currentProjectId, label: currentProjectId }]

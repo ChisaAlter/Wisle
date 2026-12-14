@@ -3,7 +3,7 @@
 import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { createTerminalBuffer } from '../ui/terminal-buffer.js';
 // @ts-expect-error -- browser cache-busting query string
-import { setToast } from './chrome.js?v=20261117-app-split';
+import { composerOffline, setToast } from './chrome.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
 import { options, state } from './context.js?v=20261117-app-split';
 // @ts-expect-error -- browser cache-busting query string
@@ -12,6 +12,7 @@ import { AppEvents, emit } from './events.js?v=20261117-app-split';
 import { descNode, noticeNode } from './nodes.js?v=20261117-app-split';
 
 const renderSettings = () => emit(AppEvents.RENDER_SETTINGS);
+const UNREGISTERED_TERMINAL = 'Terminal cwd is outside registered workspace directories:';
 
 /** @type {Promise<any> | null} */
 let rendererPromise = null;
@@ -23,7 +24,12 @@ let rendererModule = null;
  * @param {string} fallback
  */
 function errorMessage(error, fallback) {
-  return error instanceof Error && error.message ? error.message : fallback;
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (message.startsWith(UNREGISTERED_TERMINAL)) {
+    return '电脑端的远程终端服务尚未登记当前工作区，无法新建终端。';
+  }
+  if (message === 'Terminal manager not available') return '电脑端的终端服务不可用。';
+  return message || fallback;
 }
 
 function loadTerminalRenderer() {
@@ -56,6 +62,8 @@ function ensureTerminalPane() {
       error: '',
       renaming: false,
       confirmKillId: '',
+      registration: null,
+      commands: new Map(),
       buffers: new Map(),
       subscribedIds: new Set(),
       disposeStream: null,
@@ -98,9 +106,10 @@ function bindStreamListener(pane, terminalClient) {
     pane.disposeStream = null;
   }
   pane.boundClient = terminalClient;
+  pane.subscribedIds.clear();
   if (!terminalClient?.onStreamEvent) return;
   pane.disposeStream = terminalClient.onStreamEvent((/** @type {any} */ event) => {
-    if (state.terminalPane !== pane) return;
+    if (state.terminalPane !== pane || pane.boundClient !== terminalClient) return;
     const buf = ensureBuffer(pane, event.terminalId);
     if (event.type === 'output') {
       buf.append(event.data);
@@ -121,6 +130,9 @@ export function resetTerminalPane() {
   if (pane?.disposeStream) {
     pane.disposeStream();
   }
+  if (pane?.boundClient && pane.boundClient === getTerminalClient() && !composerOffline()) {
+    for (const id of pane.subscribedIds) pane.boundClient.unsubscribeTerminal?.(id);
+  }
   rendererModule?.detachTerminalRenderer?.();
   state.terminalPane = null;
 }
@@ -139,15 +151,12 @@ async function subscribeActiveTerminal(pane, terminalId) {
     const res = await terminalClient.subscribeTerminal(terminalId, {
       restore: { mode: 'visible-snapshot', scrollbackLines: 200 },
     });
-    if (state.terminalPane !== pane) return;
-    if (res?.error) {
-      pane.error = res.error;
-      refreshTerminalView();
-      return;
-    }
+    if (state.terminalPane !== pane || pane.boundClient !== terminalClient) return;
+    if (res?.error) throw new Error(res.error);
+    if (!Number.isInteger(res?.slot) || res.slot < 0 || res.slot > 255) throw new Error('终端通道编号无效');
     pane.subscribedIds.add(terminalId);
   } catch (error) {
-    if (state.terminalPane !== pane) return;
+    if (state.terminalPane !== pane || pane.boundClient !== terminalClient || pane.activeId !== terminalId) return;
     pane.error = errorMessage(error, '订阅终端输出流失败');
     refreshTerminalView();
   }
@@ -158,6 +167,10 @@ async function subscribeActiveTerminal(pane, terminalId) {
  * @param {string} cwd
  */
 function resetTerminalsForCwd(pane, cwd) {
+  pane.commands.clear();
+  pane.buffers.clear();
+  pane.registration = null;
+  pane.subscribedIds.clear();
   pane.cwd = cwd;
   pane.terminals = [];
   pane.activeId = '';
@@ -170,7 +183,12 @@ function resetTerminalsForCwd(pane, cwd) {
  * @param {any} res
  */
 function applyLoadedTerminals(pane, res) {
-  pane.terminals = Array.isArray(res?.terminals) ? res.terminals : [];
+  if (res?.error) throw new Error(errorMessage(res.error, '无法读取工作区终端列表'));
+  if (!Array.isArray(res?.terminals) || !res.terminals.every((/** @type {any} */ t) => t?.id)) throw new Error('电脑端未返回完整终端列表');
+  pane.terminals = res.terminals;
+  const ids = new Set(pane.terminals.map((/** @type {any} */ t) => t.id));
+  for (const key of pane.commands.keys()) if (!ids.has(key)) pane.commands.delete(key);
+  for (const key of pane.buffers.keys()) if (!ids.has(key)) pane.buffers.delete(key);
   pane.loaded = true;
   const stillExists = pane.activeId && pane.terminals.some((/** @type {any} */ t) => t.id === pane.activeId);
   if (!stillExists) pane.activeId = pane.terminals[0]?.id || '';
@@ -193,6 +211,7 @@ async function loadWorkspaceTerminals({ force = false } = {}) {
   const seq = ++pane.seq;
   pane.loading = true;
   pane.error = '';
+  pane.registration = null;
   refreshTerminalView();
   try {
     const res = await terminalClient.listTerminals(cwd);
@@ -207,45 +226,78 @@ async function loadWorkspaceTerminals({ force = false } = {}) {
 }
 
 export function openTerminalTab() {
+  if (!getTerminalClient()) return;
   const pane = ensureTerminalPane();
   void loadTerminalRenderer().then(() => {
     refreshTerminalView();
   });
-  if (!pane.loaded || pane.cwd !== (state.cwd || '')) {
-    void loadWorkspaceTerminals({ force: true });
-  } else if (pane.activeId) {
-    void subscribeActiveTerminal(pane, pane.activeId);
+  if (!pane.busy && !composerOffline()) void loadWorkspaceTerminals();
+}
+
+/**
+ * @param {any} client
+ * @param {string} cwd
+ * @param {{cwd: string, owns: () => boolean}} registration
+ */
+async function registerTerminalDirectory(client, cwd, registration) {
+  if (registration.cwd !== cwd || !registration.owns()) throw new Error('会话目录已变更，请重新确认');
+  const receipt = await client.openProject(cwd);
+  if (receipt?.error) throw new Error(receipt.error);
+  const workspace = receipt?.workspace;
+  if (!workspace?.id || (workspace.workspaceDirectory || workspace.projectRootPath) !== cwd) {
+    throw new Error('电脑未确认登记此目录，未新建终端');
   }
 }
 
-async function createWorkspaceTerminal() {
+/**
+ * @param {any} pane
+ * @param {any} owner
+ * @param {any} res
+ * @param {() => boolean} current
+ */
+async function applyCreatedTerminal(pane, owner, res, current) {
+  if (res?.error?.startsWith(UNREGISTERED_TERMINAL) && typeof owner.client?.openProject === 'function') {
+    // The error message is not a source of workspace paths.
+    pane.registration = { cwd: state.cwd, owns: owner.owns };
+    return;
+  }
+  if (res?.error || !res?.terminal?.id) throw new Error(errorMessage(res?.error, '电脑端未返回新建的终端编号'));
+  const term = res.terminal;
+  pane.terminals = [...pane.terminals.filter((/** @type {any} */ t) => t.id !== term.id), term];
+  pane.activeId = term.id;
+  ensureBuffer(pane, term.id);
+  await subscribeActiveTerminal(pane, term.id);
+  if (current() && !pane.error) setToast(`已新建终端：${term.title || term.name || term.id.slice(0, 8)}`, { tone: 'success' });
+}
+
+/** @param {{cwd: string, owns: () => boolean} | null} [registration] */
+async function createWorkspaceTerminal(registration = null) {
   const pane = ensureTerminalPane();
+  const owner = sessionOwner(state);
   const terminalClient = getTerminalClient();
   const cwd = state.cwd || '';
-  if (!terminalClient || !cwd || pane.busy) return;
+  if (!terminalClient || !cwd || pane.busy || pane.loading || composerOffline()) return;
+  if (registration && pane.registration !== registration) return;
+  const current = () => state.terminalPane === pane && owner.owns() && state.cwd === cwd;
   pane.busy = true;
   pane.error = '';
   pane.confirmKillId = '';
+  pane.registration = null;
+  pane.renaming = false;
   refreshTerminalView();
   try {
-    const res = await terminalClient.createTerminal(cwd);
-    if (state.terminalPane !== pane) return;
-    if (res?.error || !res?.terminal) {
-      pane.error = res?.error || '创建终端失败';
-    } else {
-      const term = res.terminal;
-      pane.terminals = [...pane.terminals.filter((/** @type {any} */ t) => t.id !== term.id), term];
-      pane.activeId = term.id;
-      ensureBuffer(pane, term.id);
-      await subscribeActiveTerminal(pane, term.id);
-      setToast(`已新建终端：${term.title || term.name}`, { tone: 'success' });
+    if (registration) {
+      await registerTerminalDirectory(owner.client, cwd, registration);
+      if (!current()) return;
     }
+    const res = await terminalClient.createTerminal(cwd);
+    if (current()) await applyCreatedTerminal(pane, owner, res, current);
   } catch (error) {
-    if (state.terminalPane !== pane) return;
-    pane.error = errorMessage(error, '创建终端失败');
+    if (current()) pane.error = errorMessage(error, '创建终端失败');
+  } finally {
+    pane.busy = false;
+    if (state.terminalPane === pane) refreshTerminalView();
   }
-  pane.busy = false;
-  refreshTerminalView();
 }
 
 /**
@@ -288,13 +340,13 @@ async function killWorkspaceTerminal(terminalId) {
   pane.error = '';
   refreshTerminalView();
   try {
-    terminalClient.unsubscribeTerminal?.(terminalId);
-    pane.subscribedIds.delete(terminalId);
     const res = await terminalClient.killTerminal(terminalId);
     if (state.terminalPane !== pane) return;
-    if (res?.success === false) {
-      pane.error = '关闭终端失败';
+    if (!res?.success) {
+      pane.error = res?.error || '关闭终端失败';
     } else {
+      pane.subscribedIds.delete(terminalId);
+      pane.commands.delete(terminalId);
       pane.terminals = pane.terminals.filter((/** @type {any} */ t) => t.id !== terminalId);
       pane.buffers.delete(terminalId);
       pane.confirmKillId = '';
@@ -321,7 +373,9 @@ export function renderTerminalInto(container) {
   }
   const terminalClient = getTerminalClient();
   if (!terminalClient) {
-    container.append(noticeNode('电脑端尚未连接终端服务。'));
+    container.append(noticeNode(state.transport === 'cloud'
+      ? '云端直连不提供电脑终端。请用手机连接已配对的电脑，再打开有工作目录的会话。'
+      : '电脑端尚未连接终端服务。'));
     return;
   }
   const pane = ensureTerminalPane();
@@ -333,10 +387,17 @@ export function renderTerminalInto(container) {
   rendererModule.renderTerminalView(container, {
     pane,
     cwd: state.cwd || '',
-    busy: pane.busy,
+    busy: pane.busy || pane.loading || composerOffline(),
     onCreate: () => void createWorkspaceTerminal(),
+    onRegister: (/** @type {any} */ registration) => void createWorkspaceTerminal(registration),
+    onCancelRegistration: () => {
+      pane.registration = null;
+      refreshTerminalView();
+    },
     onSelect: (/** @type {string} */ terminalId) => {
       pane.activeId = terminalId;
+      pane.error = '';
+      pane.registration = null;
       pane.confirmKillId = '';
       pane.renaming = false;
       void subscribeActiveTerminal(pane, terminalId);
@@ -354,14 +415,25 @@ export function renderTerminalInto(container) {
     },
     onConfirmKill: (/** @type {string} */ terminalId) => void killWorkspaceTerminal(terminalId),
     onSendText: (/** @type {string} */ data) => {
-      if (pane.activeId) terminalClient.sendInput(pane.activeId, { type: 'input', data });
-    },
-    onSendRaw: (/** @type {string} */ data) => {
-      if (pane.activeId) terminalClient.sendInput(pane.activeId, { type: 'input', data });
+      if (composerOffline() || !pane.activeId || state.terminalPane !== pane || getTerminalClient() !== terminalClient) return false;
+      try {
+        terminalClient.sendInput(pane.activeId, { type: 'input', data });
+        return true;
+      } catch (error) {
+        pane.error = errorMessage(error, '命令未发送，请检查连接');
+        refreshTerminalView();
+        return false;
+      }
     },
     onResize: (/** @type {number} */ cols, /** @type {number} */ rows) => {
-      if (pane.activeId) terminalClient.sendInput(pane.activeId, { type: 'resize', rows, cols });
+      if (!composerOffline() && pane.activeId && state.terminalPane === pane && getTerminalClient() === terminalClient) {
+        ensureBuffer(pane, pane.activeId).resize(rows);
+        terminalClient.sendInput(pane.activeId, { type: 'resize', rows, cols });
+      }
     },
     onRefresh: () => refreshTerminalView(),
   });
+  if (composerOffline()) {
+    for (const button of container.querySelectorAll('.term-pane button')) button.setAttribute('disabled', '');
+  }
 }

@@ -170,26 +170,6 @@ export async function ensureIsolatedWorktreeCore(options) {
   return { worktreeId, worktreePath: targetPath, created: true, headSha };
 }
 
-/**
- * Restore staged index tree on an unborn-HEAD target repo without overwriting working tree.
- * @param {string} targetCwd
- * @param {string} indexCommitSha
- * @param {NodeJS.ProcessEnv} noFilterEnv
- * @param {string} [gitBin]
- */
-async function restoreUnbornIndexPreserveHead(targetCwd, indexCommitSha, noFilterEnv, gitBin) {
-  const symRes = await runGitHardened(targetCwd, ['symbolic-ref', '--quiet', 'HEAD'], { gitBin });
-  const headRef = symRes.code === 0 && symRes.stdout.trim() ? symRes.stdout.trim() : 'refs/heads/main';
-  const tmpBranch = `refs/heads/wisle-handoff-unborn-${crypto.randomUUID().replaceAll('-', '')}`;
-  await execGitHardened(targetCwd, ['symbolic-ref', 'HEAD', tmpBranch], { gitBin });
-  try {
-    await execGitHardened(targetCwd, ['reset', '--mixed', indexCommitSha], { env: noFilterEnv, gitBin });
-  } finally {
-    await execGitHardened(targetCwd, ['symbolic-ref', 'HEAD', headRef], { gitBin });
-    await runGitHardened(targetCwd, ['update-ref', '-d', tmpBranch], { gitBin });
-  }
-}
-
 /** @param {string} targetCwd @param {Record<string, any>} options */
 async function unpackOptionalPackfile(targetCwd, options) {
   let packBuf = options.packBuffer;
@@ -234,22 +214,17 @@ async function applySnapshotParents(targetCwd, commitSha, preserveStaged, gitBin
   const parent1 = parts.length >= 3 ? parts[1] : null;
   const parent2 = parts.length >= 3 ? parts[2] : (parts.length === 2 ? parts[1] : null);
   const noFilterEnv = await buildNoFilterEnv(targetCwd, {}, gitBin);
-  if (parent1) {
+  if (parent1 && await resolveOptionalHeadSha(targetCwd, gitBin) !== parent1) {
     await execGitHardened(targetCwd, ['checkout', '--detach', parent1], { env: noFilterEnv, gitBin });
   }
   await execGitHardened(targetCwd, ['read-tree', '--reset', '-u', commitSha], { env: noFilterEnv, gitBin });
-  if (preserveStaged && parent2) {
-    if (parent1) {
-      await execGitHardened(targetCwd, ['reset', '--mixed', parent2], { env: noFilterEnv, gitBin });
-      await execGitHardened(targetCwd, ['reset', '--soft', parent1], { env: noFilterEnv, gitBin });
-    } else {
-      await restoreUnbornIndexPreserveHead(targetCwd, parent2, noFilterEnv, gitBin);
-    }
-  } else if (parent1) {
-    await execGitHardened(targetCwd, ['reset', '--mixed', parent1], { env: noFilterEnv, gitBin });
-  } else {
-    await execGitHardened(targetCwd, ['read-tree', '--empty'], { env: noFilterEnv, gitBin });
-  }
+  // Restore just the index. Mixed/soft resets would move a checked-out
+  // branch through a synthetic commit, and require detaching even at the
+  // exact same base. read-tree also works for a still-unborn HEAD.
+  const indexTree = preserveStaged && parent2 ? parent2 : parent1;
+  await execGitHardened(targetCwd, indexTree
+    ? ['read-tree', '--reset', indexTree]
+    : ['read-tree', '--empty'], { env: noFilterEnv, gitBin });
   return parent1;
 }
 

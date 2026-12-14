@@ -4,6 +4,7 @@
  * mandatory local `authorizeWorkspaceAccess` re-verification before settling
  * cloud diffs, and dual-gate in-flight budget helpers.
  */
+import { observeRemote } from './remote-observer.js';
 import path from 'node:path';
 import { internalSecret } from 'dsh-shared/internal-secret';
 import { authorizeWorkspaceAccess } from 'dsh-shared/workspace-access';
@@ -30,6 +31,7 @@ export const CLOUD_CONTROL_TOKEN_KEY = 'DSH_CAPTAIN_CLOUD_CONTROL_TOKEN';
 
 const CONTROL_BRIDGE_TIMEOUT_MS = 60_000;
 const OFFLINE_ERROR_CODES = new Set([
+  'bridge_transport_error', 'control_bridge_unavailable', 'SERVER_UNREACHABLE',
   'device_offline', 'node_offline', 'peer_disconnected', 'tunnel_disconnected',
   'ssh_disconnected', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH',
 ]);
@@ -183,10 +185,10 @@ function authorizeOneCloudDiffPath(rawTarget, opts) {
 
 /** @param {any} params @returns {{ ok: true, verifiedTargets: Array<{ rootId: string, relPath: string, canonicalPath: string }> } | { ok: false, code: string, detailCode: string, reason: string, rejectedPath?: any }} */
 export function verifyCloudDiffLocalAccess(params) {
-  const root = optTrimmedStr(params?.localWorkspaceRoot);
-  if (!root) return denyCloudDiff('missing_workspace_root', 'localWorkspaceRoot is required to authorize cloud diff.');
   if (!Array.isArray(params?.diffPaths)) return denyCloudDiff('invalid_diff_paths', 'diffPaths must be an array.');
   if (params.diffPaths.length === 0) return { ok: true, verifiedTargets: [] };
+  const root = optTrimmedStr(params?.localWorkspaceRoot);
+  if (!root) return denyCloudDiff('missing_workspace_root', 'localWorkspaceRoot is required to authorize cloud diff.');
 
   let rawTargets;
   try { rawTargets = extractDiffTargetPaths(params.diffPaths); }
@@ -219,12 +221,12 @@ export function isNodeOfflineSignal(resultOrError) {
   return OFFLINE_ERROR_CODES.has(String(resultOrError.code ?? ''));
 }
 
-/** @param {string} stage @param {string} machineRef @param {any} spec @param {any} res @param {string} defaultReason */
-function buildParkedCarrierResult(stage, machineRef, spec, res, defaultReason) {
+/** @param {any} res @param {string} defaultReason */
+function buildParkedCarrierResult(res, defaultReason) {
   return {
     parked: true,
-    parkedReason: String(res.code || res.parkedReason || defaultReason),
-    checkpoint: res.checkpoint ?? { stage, machineRef, workspaceRef: spec.workspaceRef || spec.cwd, dispatchId: spec.dispatchId },
+    parkedReason: String(res.parkedReason || res.code || defaultReason),
+    checkpoint: res.checkpoint ?? null,
   };
 }
 
@@ -249,17 +251,19 @@ async function fetchCloudDiffPayload(startRes, spec, controlBridge, machineRef) 
 function makeCarrierFailResult(res, fallbackError, fallbackUsage = null) {
   return {
     ok: false,
-    turn: { ok: false, error: res?.error || res?.code || fallbackError },
+    code: res?.code,
+    turn: { ok: false, stopped: Boolean(res?.stopped), error: res?.error || res?.code || fallbackError },
     verify: null,
     worktree: null,
     usage: res?.usage ?? fallbackUsage,
   };
 }
 
-/** @param {any} spec @param {any} startRes @param {any} diffRes @param {string} localWorkspaceRoot @param {string} dshHome */
+/** @param {any} spec @param {any} startRes @param {any} diffRes @param {string | null} localWorkspaceRoot @param {string} dshHome */
 function authorizeAndBuildCloudOutcome(spec, startRes, diffRes, localWorkspaceRoot, dshHome) {
+  const report = spec.into === 'report';
   const localAuth = verifyCloudDiffLocalAccess({
-    localWorkspaceRoot, diffPaths: pickDiffPaths(diffRes), dshHome,
+    localWorkspaceRoot: report ? null : localWorkspaceRoot, diffPaths: pickDiffPaths(diffRes), dshHome,
     scopeCeiling: spec.scopeCeiling, writePaths: spec.writePaths,
     protectedRelPaths: spec.protectedRelPaths, checkManagedBotHome: spec.checkManagedBotHome === true,
   });
@@ -268,8 +272,8 @@ function authorizeAndBuildCloudOutcome(spec, startRes, diffRes, localWorkspaceRo
     return {
       ok: false, code: localAuth.code, diffVerdict: localAuth,
       turn: { ok: false, error: localAuth.reason },
-      verify: { ok: false, exitCode: 1, tail: localAuth.reason },
-      worktree: { isolated: true, retained: false, summary: localAuth.reason },
+      verify: null,
+      worktree: report ? null : { isolated: true, retained: false, summary: localAuth.reason },
       usage,
     };
   }
@@ -277,10 +281,11 @@ function authorizeAndBuildCloudOutcome(spec, startRes, diffRes, localWorkspaceRo
   const verifiedTargets = localAuth.verifiedTargets;
   return {
     ok: !remoteVerify || remoteVerify.ok !== false,
-    turn: { ok: true, reply: startRes.reply ?? diffRes.summary ?? 'cloud execution completed', verifiedTargets },
+    turn: { ok: true, reply: startRes.reply ?? diffRes.summary ?? '', verifiedTargets },
     verify: remoteVerify,
-    worktree: {
-      isolated: true, retained: Boolean(diffRes.retained), worktreePath: localWorkspaceRoot,
+    worktree: report ? null : {
+      isolated: Boolean(diffRes.candidateOid || diffRes.treeOid || diffRes.retained), retained: Boolean(diffRes.retained),
+      worktreePath: diffRes.retained ? localWorkspaceRoot : null,
       treeOid: diffRes.treeOid ?? startRes.treeOid ?? null,
       candidateOid: diffRes.candidateOid ?? startRes.candidateOid ?? null,
       verifiedTargets,
@@ -289,23 +294,50 @@ function authorizeAndBuildCloudOutcome(spec, startRes, diffRes, localWorkspaceRo
   };
 }
 
+/** @param {string | null} ref @param {string | null} size @param {any[]} machines */
+export function selectCloudWorker(ref, size, machines) {
+  const implicit = ref === 'cloud' || ref === 'cloud:default';
+  const online = machines.filter(m => m?.kind === 'cloud' && m.online && (implicit || m.machineRef === ref));
+  if (online.length !== 1) throw Object.assign(new Error('请从可接单的云端节点中选择一个工作空间。'), { code: 'cloud_worker_unavailable' });
+  const target = online[0];
+  if (size && target.sizes && !target.sizes.includes(size)) {
+    throw Object.assign(new Error('运行节点的规格与所选规格不一致。'), { code: 'MACHINE_SIZE_CHANGED' });
+  }
+  return target;
+}
+
+/** Resolve an implicit target once, so status and resume stay on the accepting Space.
+ * @param {any} spec @param {any} controlBridge
+ */
+export async function resolveCloudWorker(spec, controlBridge) {
+  if (!['cloud', 'cloud:default'].includes(spec.machineRef) || !controlBridge.cloudMachines) return spec;
+  const target = await controlBridge.cloudMachines({ caller: { botId: spec.botId, principalKind: 'owner', spaceId: spec.spaceId } });
+  const { machineRef } = selectCloudWorker(spec.machineRef, spec.machineSize, target?.machines ?? []);
+  return { ...spec, machineRef, machineId: machineRef };
+}
+
 /** @param {any} params */
-async function executeCloudCarrierTurn({ spec, controlBridge, localWorkspaceRoot, dshHome, onVerifying }) {
+async function executeCloudCarrierTurn(params) {
+  const { spec, controlBridge, localWorkspaceRoot, dshHome, onVerifying } = params;
   const machineRef = spec.machineRef || spec.machineId || 'cloud';
-  const startRes = await controlBridge.cloudSpaceSession({
+  const startRes = await observeRemote(params, () => controlBridge.cloudSpaceSession({
     action: 'start', machineRef, spaceId: spec.spaceId ?? undefined, workspaceRef: spec.workspaceRef ?? undefined,
     machineSize: spec.machineSize ?? undefined, requestId: spec.requestId || spec.dispatchId,
     dispatchId: spec.dispatchId, leaseTtlMs: spec.leaseTtlMs ?? undefined,
     prompt: spec.prompt, verifyArgv: spec.verifyArgv ?? undefined,
-  });
-  if (isNodeOfflineSignal(startRes)) return buildParkedCarrierResult('running', machineRef, spec, startRes, 'cloud_session_disconnected');
-  if (!startRes || startRes.ok === false) return makeCarrierFailResult(startRes, 'cloud_session_failed');
+  }, params.signal));
+  if (isNodeOfflineSignal(startRes)) return buildParkedCarrierResult(startRes, 'cloud_session_disconnected');
+  if (startRes?.ok !== true) return makeCarrierFailResult(startRes, 'cloud_session_failed');
 
   if (onVerifying) onVerifying();
   const diffRes = await fetchCloudDiffPayload(startRes, spec, controlBridge, machineRef);
-  if (isNodeOfflineSignal(diffRes)) return buildParkedCarrierResult('verifying', machineRef, spec, diffRes, 'cloud_diff_fetch_disconnected');
+  if (isNodeOfflineSignal(diffRes)) return buildParkedCarrierResult(diffRes, 'cloud_diff_fetch_disconnected');
   if (!diffRes || diffRes.ok === false) return makeCarrierFailResult(diffRes, 'cloud_diff_fetch_failed', startRes.usage ?? null);
-  return authorizeAndBuildCloudOutcome(spec, startRes, diffRes, localWorkspaceRoot, dshHome);
+  if (startRes.state && (diffRes.dispatchId !== spec.dispatchId || diffRes.sessionId !== startRes.sessionId)) {
+    return makeCarrierFailResult(null, 'cloud_result_mismatch', startRes.usage);
+  }
+  const result = authorizeAndBuildCloudOutcome(spec, startRes, diffRes, localWorkspaceRoot, dshHome);
+  return { ...result, sessionId: startRes.sessionId ?? null };
 }
 
 /** @param {{ pathPrefixes: string[], commandPrefixes: string[] }} policy */
@@ -325,14 +357,16 @@ async function runDeviceVerifyStep({ spec, controlBridge, machineRef, verifyMeth
     ...buildOptionalDevicePolicyFields(policy),
   });
   if (isNodeOfflineSignal(verifyRes)) {
-    return { parkedResult: buildParkedCarrierResult('verifying', machineRef, spec, verifyRes, 'node_offline_during_verify'), verify: null };
+    return { parkedResult: buildParkedCarrierResult(verifyRes, 'node_offline_during_verify'), verify: null };
   }
-  const exitCode = Number.isFinite(verifyRes?.exitCode) ? Number(verifyRes.exitCode) : (verifyRes?.ok ? 0 : 1);
+  const exitCode = Number.isInteger(verifyRes?.exitCode) ? verifyRes.exitCode : null;
+  const output = verifyRes?.tail ?? verifyRes?.output ?? verifyRes?.error;
   return {
     parkedResult: null,
     verify: {
       ok: Boolean(verifyRes?.ok && exitCode === 0), exitCode,
-      tail: String(verifyRes?.tail ?? verifyRes?.output ?? verifyRes?.error ?? '').slice(0, 1600),
+      tail: typeof output === 'string' ? output.slice(-1600) : null,
+      code: verifyRes?.code, supported: verifyRes?.supported,
       machineRef, workspaceRef,
     },
   };
@@ -354,7 +388,8 @@ function buildDeviceCarrierOutcome(spec, runRes, verify, machineRef) {
 }
 
 /** @param {any} params */
-async function executeDeviceCarrierTurn({ spec, controlBridge, onVerifying }) {
+async function executeDeviceCarrierTurn(params) {
+  const { spec, controlBridge, onVerifying } = params;
   const policy = mapSealConstraintsToDevicePolicy({
     pathPrefixes: spec.pathPrefixes, commandPrefixes: spec.commandPrefixes,
     seal: spec.sealPolicy, inboundAction: spec.inboundPolicy,
@@ -363,7 +398,7 @@ async function executeDeviceCarrierTurn({ spec, controlBridge, onVerifying }) {
   const isSsh = spec.machineKind === 'ssh';
   const targetWorkspaceRef = spec.workspaceRef || spec.cwd;
 
-  const runRes = await controlBridge.cloudDeviceRpc({
+  const runRes = await observeRemote(params, () => controlBridge.cloudDeviceRpc({
     machineRef, method: isSsh ? 'ssh.worker.run' : 'worker.run',
     params: {
       dispatchId: spec.dispatchId, workspaceRef: targetWorkspaceRef, cwd: spec.cwd,
@@ -371,9 +406,9 @@ async function executeDeviceCarrierTurn({ spec, controlBridge, onVerifying }) {
     },
     requestId: spec.requestId || spec.dispatchId, leaseTtlMs: spec.leaseTtlMs ?? undefined,
     ...buildOptionalDevicePolicyFields(policy),
-  });
-  if (isNodeOfflineSignal(runRes)) return buildParkedCarrierResult('running', machineRef, spec, runRes, 'node_offline');
-  if (!runRes || runRes.ok === false) return makeCarrierFailResult(runRes, `${spec.machineKind}_worker_failed`);
+  }, params.signal));
+  if (isNodeOfflineSignal(runRes)) return buildParkedCarrierResult(runRes, 'node_offline');
+  if (runRes?.ok !== true) return makeCarrierFailResult(runRes, `${spec.machineKind}_worker_failed`);
 
   let verify = null;
   if (Array.isArray(spec.verifyArgv) && spec.verifyArgv.length > 0) {
@@ -390,7 +425,7 @@ async function executeDeviceCarrierTurn({ spec, controlBridge, onVerifying }) {
 
 /**
  * Execute a remote turn on `cloud`, `paired-device`, or `ssh` via the narrow desktop control bridge.
- * @param {{ spec: any, controlBridge: any, localWorkspaceRoot: string, dshHome?: string, onVerifying?: () => void }} params
+ * @param {{ spec: any, controlBridge: any, localWorkspaceRoot: string | null, dshHome?: string, initial?: any, sessionId?: string | null, signal?: AbortSignal, onAccepted?: (ack: any) => void, onVerifying?: () => void }} params
  * @returns {Promise<Record<string, any>>}
  */
 export async function executeRemoteCarrierTurn(params) {
@@ -398,12 +433,9 @@ export async function executeRemoteCarrierTurn(params) {
     return { ok: false, error: 'control_bridge_unavailable', code: 'control_bridge_unavailable' };
   }
   if (params.spec.machineKind === 'cloud') {
-    return executeCloudCarrierTurn({
-      spec: params.spec, controlBridge: params.controlBridge,
-      localWorkspaceRoot: params.localWorkspaceRoot, dshHome: params.dshHome ?? '', onVerifying: params.onVerifying ?? null,
-    });
+    return executeCloudCarrierTurn(params);
   }
-  return executeDeviceCarrierTurn({ spec: params.spec, controlBridge: params.controlBridge, onVerifying: params.onVerifying ?? null });
+  return executeDeviceCarrierTurn(params);
 }
 
 /** @param {any} controlBridge @param {any} budgetService @param {any} spec @param {string | null} reservationId @param {number} amount */
@@ -444,7 +476,8 @@ export async function reserveDualGateBudget({ budgetService, controlBridge, spec
     );
   }
   const reservationId = localRes.reservation?.reservationId ?? null;
-  const needsRemote = spec.machineKind === 'cloud' && !localRes.idempotent && typeof controlBridge?.cloudBilling === 'function';
+  // A restored local reservation alone does not prove that the remote gate ever accepted it.
+  const needsRemote = spec.machineKind === 'cloud' && typeof controlBridge?.cloudBilling === 'function';
   if (needsRemote) {
     await reserveCloudBillingGate(controlBridge, budgetService, spec, reservationId, estimatedUsd);
   }
@@ -464,13 +497,18 @@ export async function releaseDualGateBudget({ budgetService, controlBridge, spec
 /** @param {any} usage @param {string} executionId @param {number} attemptEpoch */
 function extractSettlementUsage(usage, executionId, attemptEpoch) {
   const u = usage && typeof usage === 'object' ? usage : {};
-  const actualUsd = Math.max(0, Number(u.actualUsd ?? u.costUsd ?? 0) || 0);
+  const cost = u.actualUsd ?? u.costUsd;
+  const actualUsd = Math.max(0, Number(cost) || 0);
   const usageEventId = optTrimmedStr(u.usageEventId) || `exec:${executionId}:attempt:${attemptEpoch}`;
-  const hasActualSpend = Boolean(usage) && (Number.isFinite(Number(u.actualUsd ?? u.costUsd)) || Number(u.inputTokens ?? 0) > 0);
+  const tokens = {
+    inputTokens: Number(u.inputTokens) || 0, cacheReadTokens: Number(u.cacheReadTokens) || 0,
+    cacheWriteTokens: Number(u.cacheWriteTokens) || 0, outputTokens: Number(u.outputTokens) || 0,
+  };
+  // A stopped turn may report only output or cache usage, without a price.
+  const hasActualSpend = (cost != null && Number.isFinite(Number(cost))) || Object.values(tokens).some(count => count > 0);
   return {
-    hasActualSpend, actualUsd, usageEventId, modelId: optTrimmedStr(u.modelId) ?? undefined,
-    inputTokens: Number(u.inputTokens ?? 0) || 0, cacheReadTokens: Number(u.cacheReadTokens ?? 0) || 0,
-    cacheWriteTokens: Number(u.cacheWriteTokens ?? 0) || 0, outputTokens: Number(u.outputTokens ?? 0) || 0,
+    hasActualSpend, actualUsd, usageEventId, costKnown: Number.isFinite(cost) && u.costKnown !== false,
+    modelId: optTrimmedStr(u.modelId) ?? undefined, ...tokens,
   };
 }
 
@@ -490,7 +528,7 @@ export async function settleDualGateBudget({ budgetService, controlBridge, spec,
   if (spec.machineKind === 'cloud' && typeof controlBridge?.cloudBilling === 'function') {
     await controlBridge.cloudBilling({
       action: 'settle', dispatchId: spec.dispatchId, reservationId: reservationId ?? undefined,
-      actualUsd: u.actualUsd, usageEventId: u.usageEventId,
+      actualUsd: u.actualUsd, costKnown: u.costKnown, usageEventId: u.usageEventId,
     }).catch(() => null);
   }
 }

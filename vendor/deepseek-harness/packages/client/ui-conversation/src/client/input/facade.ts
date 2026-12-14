@@ -207,6 +207,10 @@ export class SessionInputShell implements SessionInput {
   private lastPublishedDraft: DraftSnapshot | undefined
   private draftSnapshotCache: { revision: number; value: DraftSnapshot } | undefined
   private attachmentIds: readonly DraftAttachmentId[] = []
+  private restoringImages: 'loading' | {
+    error: NonNullable<InputState['imageRestoreError']>
+    resolve: ComposerKeyboard['resolveImageRestore']
+  } | undefined
   private disposed = false
   /** Conversation store writer for the current semantic document. */
   private persistDraft: ((draft: DraftSnapshot) => void) | undefined
@@ -275,7 +279,7 @@ export class SessionInputShell implements SessionInput {
    */
   beginEdit(spec: InputEditSpec): boolean {
     const phase = this.snapshot.phase
-    if (this.disposed || this.edit !== undefined || frozen(phase)) {
+    if (this.disposed || this.restoringImages || this.edit !== undefined || frozen(phase)) {
       return false
     }
     this.edit = { spec, stash: { draft: this.draftSnapshot, attachmentIds: this.attachmentIds } }
@@ -410,7 +414,7 @@ export class SessionInputShell implements SessionInput {
   }
 
   private draftInitializationBlocked(): boolean {
-    return this.disposed || frozen(this.core.state.phase)
+    return this.disposed || this.restoringImages !== undefined || frozen(this.core.state.phase)
   }
 
   /** Whether the Session lets features outside the composer insert quotes or references. */
@@ -419,6 +423,30 @@ export class SessionInputShell implements SessionInput {
     if (session !== undefined && (session.removed
       || (session.subagent !== null && session.subagent.address.mode !== 'continuable'))) return false
     return this.deps.composerBlock?.() === undefined
+  }
+
+  /** Hold submission during a desktop image read, but keep the text editable. */
+  beginImageRestore(): void {
+    this.restoringImages = 'loading'
+    this.publish()
+  }
+
+  pauseImageRestore(error: NonNullable<InputState['imageRestoreError']>, resolve: ComposerKeyboard['resolveImageRestore']): void {
+    this.restoringImages = { error, resolve }
+    this.publish()
+  }
+
+  resolveImageRestore(action: 'retry' | 'discard'): void {
+    if (typeof this.restoringImages === 'object' && !this.disposed && !this.deps.session?.().removed) {
+      this.restoringImages.resolve(action)
+    }
+  }
+
+  /** Restore before files the user added during the read, without replacing their edits. */
+  finishImageRestore(ids: readonly DraftAttachmentId[]): void {
+    this.restoringImages = undefined
+    this.attachmentIds = [...ids, ...this.attachmentIds]
+    this.publish()
   }
 
   /** Append ordered attachment ids unless an admission transaction is locked. */
@@ -505,7 +533,7 @@ export class SessionInputShell implements SessionInput {
    * @param allowEmpty - explicitly admit empty continuation input through the default sink.
    */
   submit(mode: InputSubmitMode = 'queue', source?: 'click' | 'enter', allowEmpty = false): void {
-    if (this.disposed) return
+    if (this.disposed || this.restoringImages) return
     const timestamp = Date.now()
     let state: MessageSubmissionState | undefined
     if (this.snapshot.phase === 'plain' && (this.snapshot.draft.trim() !== '' || this.attachmentIds.length > 0)) {
@@ -623,8 +651,8 @@ export class SessionInputShell implements SessionInput {
    * subscribers never fire.
    */
   readonly lexicon: ObservableSnapshot<ReadonlyMap<'/' | '@', readonly string[]>> = {
-    getSnapshot: () => this.deps.inputTriggers?.()?.lexicon?.getSnapshot() ?? EMPTY_LEXICON,
-    subscribe: fn => this.deps.inputTriggers?.()?.lexicon?.subscribe(fn) ?? (() => {}),
+    getSnapshot: () => this.deps.inputTriggers?.()?.lexicon.getSnapshot() ?? EMPTY_LEXICON,
+    subscribe: fn => this.deps.inputTriggers?.()?.lexicon.subscribe(fn) ?? (() => {}),
   }
 
   // ---- scoped-event application verbs ----
@@ -742,11 +770,9 @@ export class SessionInputShell implements SessionInput {
    * @returns ordered attachment ids that belong with the persisted draft text.
    */
   draftAttachmentIds(): readonly DraftAttachmentId[] {
-    const ids = this.edit?.stash.attachmentIds ?? this.attachmentIds
-    const sending = this.core.sendingAttempt
-    if (sending === undefined) return ids
-    const unsettled = new Set(sending.attachmentIds)
-    return ids.filter(id => !unsettled.has(id))
+    if (this.edit !== undefined) return this.edit.stash.attachmentIds
+    // The immutable attempt owns all ids during send, command admission and command submission.
+    return frozen(this.core.state.phase) ? [] : this.attachmentIds
   }
 
   /**
@@ -1020,6 +1046,8 @@ export class SessionInputShell implements SessionInput {
     return {
       draft: this.projection.clipboardText,
       attachmentIds: this.attachmentIds,
+      ...(this.restoringImages ? { restoringImages: true } : {}),
+      ...(typeof this.restoringImages === 'object' ? { imageRestoreError: this.restoringImages.error } : {}),
       draftRev: this.rev,
       phase: core.phase,
       ...(core.claim !== undefined ? { claim: core.claim } : {}),

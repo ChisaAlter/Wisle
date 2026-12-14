@@ -70,6 +70,19 @@ function withMainFrame(t, value) {
 
 const { buildShellApi, shellRole, remoteFeatureEnabled } = loadPreload().exports;
 
+test('older desktop integrations use the same three Harness-only Whale UI channels', async () => {
+  const renderer = { ...fakeRenderer(), invoke: async (...args) => args };
+  const api = buildShellApi('harness', renderer);
+  for (const [suffix, channel] of [['Viewer', 'viewer'], ['Api', 'api'], ['Bundle', 'bundle']]) {
+    const legacy = 'openui' + suffix;
+    assert.equal(api[legacy], api['whaleUi' + suffix]);
+    assert.deepEqual(await api[legacy](), ['shell:whale-ui-' + channel]);
+    for (const role of ['boot', 'launcher', 'pet', 'pet-live2d']) {
+      assert.equal(buildShellApi(role, renderer)[legacy], undefined);
+    }
+  }
+});
+
 test('targeted plugin recovery forwards names only from the launcher surface', async () => {
   const calls = [];
   const renderer = { ...fakeRenderer(), invoke: async (...args) => { calls.push(args); return { ok: true }; } };
@@ -634,7 +647,7 @@ test('harness subframes do not expose shell privileges', (t) => {
   assert.equal(exposures.shell, undefined);
 });
 
-test('desktop shell main frames track initial and native fullscreen state in their document', async (t) => {
+test('desktop shell main frames track fullscreen until the boot page gives way to a blank document', async (t) => {
   withMainFrame(t, true);
   const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const savedDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
@@ -677,6 +690,14 @@ test('desktop shell main frames track initial and native fullscreen state in the
     listeners.get('shell:window-state')({}, { fullscreen: true, visible: true });
     assert.equal(attributes.has('data-dshd-window-hidden'), false);
   }
+
+  globalThis.window.location = new URL('data:text/html,<body></body>');
+  const calls = [];
+  const { exposures } = loadPreload(['electron', '--dshd-shell-role=boot'], {
+    ipcRenderer: { ...fakeRenderer(), invoke: async channel => { calls.push(channel); return false; } },
+  });
+  assert.deepEqual(calls, []);
+  assert.equal(exposures.shell, undefined);
 });
 
 test('desktop window state arriving before DOMContentLoaded is retained for the document root', async (t) => {

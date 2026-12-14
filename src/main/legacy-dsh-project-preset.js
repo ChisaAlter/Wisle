@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { webProfileDir } = require('./plugins');
-const { safeRemoveSync } = require('../shared/fs-safe');
+const { linkInfo } = require('./desktop-plugin-link');
 
 /** @param {string} target */
 function normalizeTargetKey(target) {
@@ -35,6 +35,18 @@ function defaultResourcesRoot() {
   return path.join(__dirname, '..', '..');
 }
 
+/** @param {string} linked @param {string[]} targets */
+function detachMount(linked, targets) {
+  if (!linkInfo(path.dirname(linked))?.isDirectory() || !linkInfo(linked)?.isSymbolicLink()) return false;
+  const linkTarget = path.resolve(path.dirname(linked), fs.readlinkSync(linked));
+  const owned = new Set(targets.flatMap(dir => [resolvedPathKey(dir), normalizeTargetKey(dir)]));
+  if (!owned.has(resolvedPathKey(linkTarget)) && !owned.has(normalizeTargetKey(linkTarget))) return false;
+  // A retired mount is never a tree to remove. Electron on Windows can
+  // follow the junction and its Harness peer links during recursive rmSync.
+  fs.unlinkSync(linked);
+  return true;
+}
+
 /**
  * Detach retired desktop-owned `dsh-project` profile mounts without touching
  * user data on disk (`$DSH_HOME/projects/` and `$DSH_HOME/project-worktrees/`
@@ -54,25 +66,15 @@ function removeLegacyDshProjectPreset(options = {}) {
   const ownedCopy = path.resolve(profileDir, 'desktop-plugins', 'dsh-project');
   const ownedRuntime = path.join(ownedCopy, 'runtime');
   const sourceDir = options.sourceDir || path.join(defaultResourcesRoot(), 'vendor', 'dsh-project');
-  const ownedTargetKeys = new Set([
-    resolvedPathKey(ownedCopy),
-    normalizeTargetKey(ownedCopy),
-    resolvedPathKey(ownedRuntime),
-    normalizeTargetKey(ownedRuntime),
-    resolvedPathKey(sourceDir),
-    normalizeTargetKey(sourceDir),
-  ]);
-
+  const localCopy = linkInfo(path.dirname(ownedCopy))?.isDirectory() && linkInfo(ownedCopy)?.isDirectory();
+  const targets = [sourceDir];
+  if (localCopy) {
+    targets.push(ownedCopy);
+    if (!linkInfo(ownedRuntime)?.isSymbolicLink()) targets.push(ownedRuntime);
+  }
   let removedLink = false;
   try {
-    const stat = fs.lstatSync(linked);
-    if (stat.isSymbolicLink()) {
-      const linkTarget = path.resolve(path.dirname(linked), fs.readlinkSync(linked));
-      if (ownedTargetKeys.has(resolvedPathKey(linkTarget)) || ownedTargetKeys.has(normalizeTargetKey(linkTarget))) {
-        const result = safeRemoveSync(linked);
-        if (result.ok) removedLink = true;
-      }
-    }
+    removedLink = detachMount(linked, targets);
   } catch (error) {
     if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
   }
@@ -80,9 +82,10 @@ function removeLegacyDshProjectPreset(options = {}) {
   const overlay = path.join(ownedCopy, 'desktop-project.patch.yml');
   let removedOverlay = false;
   try {
-    fs.lstatSync(overlay);
-    const result = safeRemoveSync(overlay);
-    if (result.ok) removedOverlay = true;
+    if (localCopy && linkInfo(overlay)?.isFile()) {
+      fs.unlinkSync(overlay);
+      removedOverlay = true;
+    }
   } catch (error) {
     if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
   }

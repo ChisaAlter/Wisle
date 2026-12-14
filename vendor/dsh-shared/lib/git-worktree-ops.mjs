@@ -6,6 +6,7 @@ import {
   HEX_SHA_RE,
   canonicalDir,
   computeIsolatedIndexDiff,
+  diffGitTrees,
   createWorktreeError,
   gitMainRepositoryRoot,
   gitRepositoryRoot,
@@ -121,10 +122,29 @@ async function resolveInspectHeadAndTarget(runGit, mainRoot, inspectDir, rawTarg
   return { headOid, headTreeOid, targetRef, targetOid };
 }
 
+/** @param {any} runGit @param {any} context */
+async function inspectSnapshot(runGit, context) {
+  const { params, rawBaseRef, targetOid, headOid, headTreeOid, mainRoot, inspectDir, wtInput } = context;
+  const frozen = params.frozenOid;
+  const base = await resolveInspectBaseRef(runGit, inspectDir, rawBaseRef, targetOid, frozen || headOid);
+  const live = !frozen || wtInput ? await computeIsolatedIndexDiff(runGit, inspectDir, base) : null;
+  const hasUncommittedChanges = live !== null && live.treeOid !== headTreeOid;
+  const candidateOid = frozen || (hasUncommittedChanges && live
+    ? await createSyntheticCandidateCommit(runGit, inspectDir, live.treeOid, headOid)
+    : headOid);
+  const diffResult = frozen
+    ? await diffGitTrees(runGit, mainRoot, base, (await runGit(mainRoot, ['rev-parse', '--verify', frozen + '^{tree}'])).stdout.trim())
+    : live;
+  if (!diffResult) throw createWorktreeError('WORKSPACE_MISSING', 'Missing review snapshot');
+  const hasNewCommits = (frozen || headOid) !== base;
+  const checkoutChanged = Boolean(frozen && live && (live.treeOid !== diffResult.treeOid || headOid !== (params.frozenHeadOid || frozen)));
+  return { base, diffResult, candidateOid, hasUncommittedChanges, hasNewCommits, checkoutChanged, checkoutTreeOid: live?.treeOid ?? null };
+}
+
 /**
  * Execute `inspect` primitive.
  * @param {any} runGit
- * @param {{ repoPath?: string, worktreePath?: string, baseRef?: string, targetRef?: string, peerRefs?: string[] }} params
+ * @param {{ repoPath?: string, worktreePath?: string, baseRef?: string, targetRef?: string, peerRefs?: string[], frozenOid?: string, frozenHeadOid?: string | null }} params
  */
 export async function inspectWorktreeOp(runGit, params) {
   const wtInput = typeof params?.worktreePath === 'string' ? params.worktreePath.trim() : '';
@@ -145,14 +165,8 @@ export async function inspectWorktreeOp(runGit, params) {
     params?.targetRef,
   );
   const rawBaseRef = typeof params?.baseRef === 'string' ? params.baseRef.trim() : '';
-  const effectiveBaseRef = await resolveInspectBaseRef(runGit, inspectDir, rawBaseRef, targetOid, headOid);
-
-  const diffResult = await computeIsolatedIndexDiff(runGit, inspectDir, effectiveBaseRef);
-  const hasUncommittedChanges = diffResult.treeOid !== headTreeOid;
-  const hasNewCommits = headOid !== effectiveBaseRef;
-  const candidateOid = hasUncommittedChanges
-    ? await createSyntheticCandidateCommit(runGit, inspectDir, diffResult.treeOid, headOid)
-    : headOid;
+  const { base, diffResult, candidateOid, hasUncommittedChanges, hasNewCommits, checkoutChanged, checkoutTreeOid } =
+    await inspectSnapshot(runGit, { params, rawBaseRef, targetOid, headOid, headTreeOid, mainRoot, inspectDir, wtInput });
 
   const mergeProbe = targetOid
     ? await probeMergeTreeBound(runGit, mainRoot, targetOid, candidateOid)
@@ -167,7 +181,8 @@ export async function inspectWorktreeOp(runGit, params) {
     ok: /** @type {const} */ (true),
     repoRoot: mainRoot,
     worktreePath: wtInput ? await canonicalDir(wtInput) : null,
-    baseRef: effectiveBaseRef,
+    baseRef: base,
+    ...(params.frozenOid ? { checkoutChanged, checkoutTreeOid } : {}),
     targetRef,
     headOid,
     targetOid,

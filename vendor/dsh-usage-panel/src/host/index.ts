@@ -477,7 +477,7 @@ export function apply(ctx: Context): void {
       }
       if (disposed) return cache ? cache.payload : emptyOverview(Date.now())
       const cacheKey = watermarkKeyOf(sessions)
-      // Optional gateway ledger (mtime+size cached inside). Loading it must not
+      // Optional gateway ledger (incremental fold cached inside). Loading it must not
       // break the scan: loadMagpieSource never throws (null = log-only).
       const magpie = await gatewaySource()
       const magpieKey = magpie === null ? 'logs' : magpie.file
@@ -716,12 +716,6 @@ export function apply(ctx: Context): void {
     return { rows, hasMore }
   }
 
-  /**
-   * Repair ONE damaged session artifact (the exact id the scan reported):
-   * decode all rows via the vendored storage-row codec, renumber seqs
-   * 0-based, rewrite plain and atomically replace, keeping a timestamped
-   * backup. Never automatic; the user triggers it from the stats page.
-   */
   async function repairSession(payload: { sessionId?: string }): Promise<RepairResult> {
     const sessionId = payload.sessionId
     if (!isRepairableSessionId(sessionId, failedSessionIds)) {

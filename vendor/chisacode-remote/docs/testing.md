@@ -1,14 +1,8 @@
 # Testing
 
-Inside this checkout, [WhaleIsle maintenance policy](../../../docs/maintenance/README.md) alone selects development order, necessary verification and delivery. Complete implementation before preparing tests. This page describes test mechanics; it adds no gates, approvals or CI shortcuts.
-
 ## Philosophy
 
 Tests prove behavior, not structure. Every test should answer: "what user-visible or API-visible behavior does this verify?"
-
-## Development order
-
-Read existing code and observe the fault during diagnosis. Complete the authorized implementation, then prepare necessary tests, verify affected paths and observe real operations. Missing local evidence cannot be deferred to CI.
 
 ## Determinism first
 

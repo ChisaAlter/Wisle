@@ -554,10 +554,11 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
         if (sessionId !== undefined && nextId !== sessionId) {
           const from = inputHub.shell(sessionId)
           // A draft with a submission in flight stays with the Session that is admitting it.
-          if (from.snapshot.phase !== 'plain' && from.snapshot.phase !== 'claimed') return
+          if (from.snapshot.restoringImages || (from.snapshot.phase !== 'plain' && from.snapshot.phase !== 'claimed')) return
           const draft = from.draftSnapshot
           const attachmentIds = from.snapshot.attachmentIds
           const next = inputHub.shell(nextId)
+          if (next.snapshot.restoringImages) return
           if (attachmentIds.length === 0 || next.addAttachments(attachmentIds)) {
             const binding = sessions.binding(nextId)
             if (binding === undefined) {

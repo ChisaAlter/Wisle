@@ -3,6 +3,8 @@ package ai.deepseek.harness.mobile.ui
 import ai.deepseek.harness.mobile.remote.*
 import kotlinx.serialization.json.*
 
+internal class TerminalRegistration(val owner: String, val directory: String, val name: String)
+
 /** A remote task belongs to one computer/session and is published only after its RPC settles. */
 internal data class NativeDesktopState(
     val section: String = "",
@@ -10,12 +12,15 @@ internal data class NativeDesktopState(
     val loaded: Boolean = false,
     val error: String = "",
     val notice: String = "",
+    val terminalRegistration: TerminalRegistration? = null,
     val data: JsonObject = obj(),
     val detail: JsonObject = obj(),
     val path: String = "",
     val offset: Int = 1,
     val baseRef: String = "",
-)
+) {
+    val inlineFeedback: Boolean get() = section == "terminal" || section == "automation"
+}
 
 internal data class NativeSessionTreeRow(val session: NativeSession, val depth: Int, val hasChildren: Boolean)
 
@@ -42,8 +47,47 @@ internal fun nativeSessionTree(sessions: List<NativeSession>, collapsed: Set<Str
     return result
 }
 
+/** Every commit, including shortcuts and new branches, goes through the selected-file review. */
+internal fun needsGitConfirmation(status: JsonObject, steps: List<String>): Boolean =
+    "git-commit" in steps || (status["isDefaultRef"].flag() && ("git-push" in steps || "git-create-change-request" in steps))
+
 internal fun requireNativeGitSelection(steps: List<String>, payload: JsonObject) {
     if ("git-commit" in steps) require(payload["filePaths"].arrayValue().any { it.text().isNotBlank() }) { "请至少选择一个要提交的文件" }
+}
+
+internal fun nativeGitEntries(data: JsonElement?): List<JsonObject> = when (data) {
+    is JsonArray -> data.map { it.objectValue() }
+    is JsonObject -> data.objects(if ("entries" in data) "entries" else "items")
+    else -> emptyList()
+}
+
+/** Older desktop versions return paths only. Never turn an empty selection into "commit all". */
+internal fun nativeCommitPayload(payload: JsonObject, entries: JsonElement?): JsonObject {
+    val review = entries.objectValue()["review"] ?: return payload
+    val selected = payload["filePaths"].arrayValue().map { it.text() }.toSet()
+    val snapshot = review.objectValue()
+    val files = snapshot.objects("files").filter { it.string("path") in selected }
+    require(selected.isNotEmpty() && files.map { it.string("path") }.toSet() == selected) { "提交列表已变化，请刷新变更后重新确认。" }
+    val scoped = JsonObject(snapshot + ("files" to JsonArray(files)))
+    val options = JsonObject(payload["options"].objectValue() + ("review" to scoped))
+    return JsonObject(payload + ("options" to options))
+}
+
+internal fun requireNativeCommitReceipt(result: JsonObject) {
+    val status = result.string("status")
+    val created = status == "created" || status == "committed" || result.string("commitSha").isNotBlank()
+    require(result["ok"]?.flag() != false && !result["skipped"].flag() && (created || (status.isEmpty() && result["ok"].flag()))) {
+        result.string("message").ifBlank { "没有收到提交成功的回执，后续操作已停止。请刷新变更。" }
+    }
+}
+
+internal fun commitOnCreatedBranch(payload: JsonObject, result: JsonObject): JsonObject {
+    val options = payload["options"].objectValue()
+    val snapshot = options["review"] as? JsonObject ?: return payload
+    val branch = payload.string("name")
+    require(branch.isNotBlank() && result.string("refName") == branch) { "未确认新分支，提交已停止。请刷新变更。" }
+    val updated = JsonObject(snapshot + ("branch" to JsonPrimitive(branch)))
+    return JsonObject(payload + ("options" to JsonObject(options + ("review" to updated))))
 }
 
 internal data class NativeGitQuick(val label: String, val steps: List<String> = emptyList(), val target: String = "", val hint: String = "")
@@ -53,6 +97,10 @@ internal fun nativeGitQuick(status: JsonObject): NativeGitQuick {
     if (!status["isRepo"].flag()) return NativeGitQuick("Initialize Git", listOf("git-init"))
     if (status.string("refName").isBlank()) return NativeGitQuick("Commit", hint = "请先创建并检出分支。")
     val changes = status["hasWorkingTreeChanges"].flag()
+    if ((status["supportsRemoteActions"] as? JsonPrimitive)?.booleanOrNull == false) {
+        return if (changes) NativeGitQuick("Commit", listOf("git-commit"))
+        else NativeGitQuick("Commit", hint = "当前仓库没有未提交的更改。")
+    }
     val remote = status["hasPrimaryRemote"].flag()
     val upstream = status["hasUpstream"].flag()
     val openPr = status["pr"].objectValue().string("state") == "open"

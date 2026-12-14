@@ -33,7 +33,7 @@ import { createMailReconciler } from './mail-reconciler.js';
 import { createBotsHttpHandler } from './rpc-router.js';
 import { installBotPromptAndTurnHooks } from './prompt-engine.js';
 import { createBriefAggregator } from './brief-aggregator.js';
-import { ensureBuiltinEndTurnTool, installBriefAggregatorWakeSubscription, installSubagentBriefListener } from './runtime-live-wiring.js';
+import { deliverExecutionWake, ensureBuiltinEndTurnTool, installBriefAggregatorWakeSubscription, installSubagentBriefListener } from './runtime-live-wiring.js';
 import { evaluateBotToolGuard, installBotToolGuard, setActiveBotsRuntime } from './bot-tools-registry.js';
 import { createBotSkillsProvider, installBotSkillsProvider } from './bot-skills-provider.js';
 import { installAgentPermissionSync } from './permission-sync.js';
@@ -124,8 +124,8 @@ function drainRuntimeJournalOutbox(runtime, { db, botsStore, dshHome }, now) {
 async function drainExecutionQueues(runtime, now) {
   const engine = runtime.executionEngine;
   if (!engine) return { wakeOutbox: undefined, expiredParked: undefined };
-  const wakeOutbox = engine.drainWakeOutbox ? await engine.drainWakeOutbox() : undefined;
   const expiredParked = engine.reapExpiredParkedExecutions ? await engine.reapExpiredParkedExecutions({ now }) : undefined;
+  const wakeOutbox = engine.drainWakeOutbox ? await engine.drainWakeOutbox() : undefined;
   return { wakeOutbox, expiredParked };
 }
 
@@ -294,12 +294,17 @@ export function createBotsRuntime(options) {
     onFirstOwnerChat: (botId) => runtime.lookAroundService?.markFirstOwnerChat?.(botId),
   });
 
-  runtime.executionEngine = createExecutionEngine({ runtime, worktreeRunner, controlBridge: runtime.controlBridge });
+  runtime.executionEngine = createExecutionEngine({
+    runtime, worktreeRunner, controlBridge: runtime.controlBridge, autoReconnect: options.enableSchedulers !== false,
+    deliverWake: (/** @type {any} */ entry) => deliverExecutionWake(runtime, options, entry),
+    onError: reportRuntimeError,
+  });
+  const disposeInlineDelivery = ctx?.on?.('session/event', runtime.executionEngine.onSessionEvent, { global: true });
   const disposeBriefWake = installBriefAggregatorWakeSubscription(runtime, { getController: options.getController, wakeCaptain: options.wakeCaptain, onError: options.onError });
   const disposeBriefListener = installSubagentBriefListener(ctx, () => runtime);
 
   runtime.botsService = createBotsService({
-    ctx,
+    ctx, executionEngine: runtime.executionEngine,
     dshHome,
     db,
     botsStore,
@@ -314,6 +319,9 @@ export function createBotsRuntime(options) {
     getAutomationsService: () => runtime.automationsService,
     getGroupsService: () => runtime.groupsService,
     getGroupsList: () => runtime.groupsService?.list() ?? [],
+    onBotResumed: (/** @type {string} */ botId) => {
+      void runtime.executionEngine.drainWakeOutbox({ botId }).catch((/** @type {unknown} */ err) => reportRuntimeError('worker_unpause', err));
+    },
     onPetBotChanged: (bot) => { runtime.legacyCompat?.syncLegacySettingsProjection(bot); },
     onToolsChanged: (/** @type {string} */ botId) => mcpManager.syncBotMcps(botId),
   });
@@ -574,7 +582,8 @@ export function createBotsRuntime(options) {
     if (closed) return;
     closed = true;
     if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
-    disposeBriefListener(); disposeBriefWake();
+    runtime.executionEngine.detach();
+    disposeBriefListener(); disposeBriefWake(); disposeInlineDelivery?.();
     imBridges.dispose();
     runtime.briefAggregator.close(); runtime.automationsService.close(); runtime.lookAroundService.close();
     runtime.mcpManager.close(); runtime.sessionRuntime.close(); runtime.eventBus.close();

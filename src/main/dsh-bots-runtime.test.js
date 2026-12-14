@@ -626,7 +626,11 @@ test('Phase 3 fixes: legacy model selectModel contract, kickoff state progressio
     const beforeEnd = (await runtime.botsService.listBotsView()).bots.find((b) => b.id === botId);
     assert.equal(beforeEnd.kickoff.status, 'running');
     assert.equal(beforeEnd.kickoff.step, 'first-message');
-    mock.ctx.emit('session/event', { id: homeSid }, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
+    const opening = mock.prompted.find((spec) => spec.sessionId === homeSid);
+    assert.ok(opening?.requestId);
+    mock.ctx.emit('session/event', { id: homeSid }, { type: 'turn/start', data: { turn: 1 } });
+    mock.ctx.emit('session/event', { id: homeSid }, { type: 'user/message', seq: 1, data: { source: { rpcId: opening.requestId } } });
+    mock.ctx.emit('session/event', { id: homeSid }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } });
     const afterEnd = (await runtime.botsService.listBotsView()).bots.find((b) => b.id === botId);
     assert.equal(afterEnd.kickoff.status, 'ready');
     assert.equal(afterEnd.kickoff.step, 'done');
@@ -2242,6 +2246,8 @@ test('agent/created resume prunes persisted closed-item & duplicate mail, and li
     const legacyWorkerRow = tree.chats.find((c) => c.sessionId === 'bot-chat-legacy-worker');
     const explicitWorkerRow = tree.chats.find((c) => c.sessionId === 'bot-chat-explicit-worker');
     assert.ok(homeRow && legacyWorkerRow && explicitWorkerRow);
+    assert.deepEqual(tree.chats.map(c => c.chatId), tree.chats.map(c => c.sessionId));
+    assert.equal(new Set(tree.chats.map(c => c.chatId)).size, tree.chats.length);
     assert.equal(homeRow.running.length, 0, 'open worker chat must not duplicate into homeRow.running');
     assert.equal(homeRow.finished.length, 0, 'paired legacy worker and orphan closed tombstone must not duplicate into homeRow.finished');
     assert.equal(legacyWorkerRow.title, 'ChisaBot 仓库摸底（只读）');
@@ -2559,12 +2565,15 @@ test('P0-1, P0-7, P1-1, P1-4 & P1-5 RPCs: strict NO_REPLY, permissions.resolved,
 
     // 2. P1-1 bots.projects.list lists Harness workspaceRegistry entries (filtering bot-ws:*) and degrades cleanly without registry
     const withWs = await call('bots.projects.list');
-    assert.equal(withWs.projects.length, 1);
-    assert.deepEqual(withWs.projects[0], { id: 'ws-local-1', title: 'Local Repo', path: canonicalProjDir, kind: 'workspace' });
+    const registered = { id: 'ws-local-1', title: 'Local Repo', path: canonicalProjDir, kind: 'workspace' };
+    const archive = { id: 'proj-1', title: 'Billing Core', path: projDir, kind: 'project' };
+    assert.deepEqual(withWs.workspaces, [registered]);
+    assert.deepEqual(withWs.projects, [registered, archive]);
 
     wsRegEnabled = false;
     const withoutWs = await call('bots.projects.list');
-    assert.equal(withoutWs.projects.length, 0);
+    assert.deepEqual(withoutWs.workspaces, []);
+    assert.deepEqual(withoutWs.projects, [archive]);
     wsRegEnabled = true;
 
     // 3. P1-1 projectId + P1-4 muted create/update persistence

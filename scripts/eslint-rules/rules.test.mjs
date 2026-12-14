@@ -152,6 +152,10 @@ const markerTester = new RuleTester({ languageOptions: cjs });
 markerTester.run('whaleisle/temp-marker-issue', plugin.rules['temp-marker-issue'], {
   valid: [
     '// plain description, no marker at all',
+    '// 临时文件与目标文件放在同一目录，确保原子替换。',
+    '// 网络暂时不可用时保留上一次读取的草稿。',
+    '// Clean up temporary files on exit.',
+    '// The todo list belongs to this workspace.',
     "const todo = 'task name';",
     'hint("暂时无法连接");',
     '// 临时回退路径，随 #123 一起移除',

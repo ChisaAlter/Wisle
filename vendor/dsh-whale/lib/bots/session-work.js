@@ -150,7 +150,12 @@ export function createSessionWorkOps(deps) {
       ...(linkedChat?.sessionId ? { sessionId: linkedChat.sessionId } : {}),
       ...(linkedChat?.title ? { title: linkedChat.title } : {}),
     };
-    if (!w.closedAt) return { ...base, state: 'running', createdAt: w.createdAt };
+    if (!w.closedAt) {
+      return {
+        ...base, state: w.executionState ?? 'running', createdAt: w.createdAt,
+        ...(w.executionState ? { parkedReason: w.parkedReason, parkedDeadline: w.parkedDeadline, machineKind: w.machineKind } : {}),
+      };
+    }
     return { ...base, state: w.closeReason === 'start_failed' ? 'failed' : 'done', closedAt: w.closedAt };
   }
 
@@ -203,7 +208,7 @@ export function createSessionWorkOps(deps) {
       : (workStore.listChatWorkersByBot(bot.id, { chatIds: [chat.sessionId] }).get(chat.sessionId) ?? []);
     const { running, finished } = partitionChatWorkers(workers, linkCtx);
     return {
-      ...chat, id: chat.sessionId, isHome: bot.chatSessionId === chat.sessionId, closed: Boolean(chat.closedAt),
+      ...chat, id: chat.sessionId, chatId: chat.chatId ?? chat.sessionId, isHome: bot.chatSessionId === chat.sessionId, closed: Boolean(chat.closedAt),
       dotState, live: liveKindFromDot(dotState), preview: live?.preview ?? chat.preview ?? null,
       lastActiveAt: Math.max(chat.updatedAt ?? 0, live?.updatedAt ?? 0), unread: isChatUnread(chat, live),
       ...linkedWorkMeta(chat, linkedWork), running, runningTotal: running.length, finished,
@@ -601,6 +606,7 @@ function buildControllerTurnEndResult(reason, texts) {
     ok: kind === 'completed',
     reply: silent ? '' : texts.join('\n').trim(),
     reason: kind,
+    ...(kind === 'error' ? { error: reason.error?.message || reason.message || 'worker_turn_failed' } : {}),
     ...(silent ? { presentation: 'silent', silent: true } : {}),
   };
 }
@@ -643,6 +649,8 @@ export function executeControllerTurn(params) {
     /** @type {(() => void) | null} */
     let off = null;
     /** @type {(() => void) | null} */
+    let offClaimed = null;
+    /** @type {(() => void) | null} */
     let unregister = null;
     /** @param {any} result */
     const finish = (result) => {
@@ -651,6 +659,7 @@ export function executeControllerTurn(params) {
       clearTimeout(timer);
       try { unregister?.(); } catch { /* Best-effort unregister. */ }
       try { off?.(); } catch { /* Best-effort dispose. */ }
+      try { offClaimed?.(); } catch { /* Best-effort dispose. */ }
       ac.abort();
       resolve(result);
     };
@@ -675,6 +684,11 @@ export function executeControllerTurn(params) {
       }, { global: true })
       : null;
     if (!off) { finish({ ok: false, error: 'event-bus-unavailable', reply: '' }); return; }
+    // DSH can fail while assembling the first step, after claiming the message but
+    // before appending user/message. Only accept the turn that claimed this RPC.
+    offClaimed = ctx.on('agent/inbox/claimed', (/** @type {any} */ { agent, message }) => {
+      if (agent?.id === sessionId && message?.source?.rpcId === requestId) mine = true;
+    }, { global: true });
     const dispatchInternalTurn = async () => {
       const liveAgent = await resolveLiveAgent(ctx, controller, sessionId);
       if (settled || ac.signal.aborted) return;

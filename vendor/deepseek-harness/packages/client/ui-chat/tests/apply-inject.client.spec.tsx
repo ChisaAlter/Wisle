@@ -251,10 +251,12 @@ describe('Chat inject API', () => {
       const inject = entry.inject as unknown as (id: SessionId) => WhaleUiInjected
       const original = inject(ROOT)
       const second = inject(otherId)
-      await second.sendWhaleUiAction({ message: 'Other action' })
+      await second.sendWhaleUiAction({ message: 'Other action', formState: {}, context: null })
       expect(await original.sendWhaleUiAction({ message: 'Apply filter', formState: { selected: ['west'] }, context: { chart: 'sales' } })).toEqual({ ok: true })
       expect(b.session.prompt).toHaveBeenCalledWith([{ type: 'text', text: 'Apply filter\n\nWhale UI form state:\n{"selected":["west"]}\n\nWhale UI context:\n{"chart":"sales"}' }], 'queue')
       expect(other.prompt).toHaveBeenCalledWith([{ type: 'text', text: 'Other action' }], 'queue')
+      await second.sendWhaleUiAction({ message: 'Continue', formState: { count: 0, enabled: false }, context: {} })
+      expect(other.prompt).toHaveBeenLastCalledWith([{ type: 'text', text: 'Continue\n\nWhale UI form state:\n{"count":0,"enabled":false}' }], 'queue')
       expect(b.session.prompt).toHaveBeenCalledOnce()
       b.session.prompt.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/bad-request', 'Queue rejected', {}) })
       expect(await original.sendWhaleUiAction({ message: 'Rejected by queue' })).toEqual({ ok: false, error: 'Queue rejected' })

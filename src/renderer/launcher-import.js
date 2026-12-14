@@ -1,6 +1,6 @@
 'use strict';
 
-// 导入页：扫描、分组渲染、勾选状态与执行摘要。
+// 导入页：扫描、分组渲染与勾选状态。
 // 启动器按功能拆分的经典脚本：与页面其余脚本共享同一全局作用域，跨文件函数与状态在调用时解析。
 
 /** @type {string | undefined} */
@@ -12,7 +12,7 @@ const extraSkillDirs = [];
 
 function skillSourceLabel(source) {
   if (source === 'home') {
-    return '官方 home';
+    return 'DSH 技能目录';
   }
   if (source === 'agents') {
     return '用户技能目录';
@@ -31,7 +31,7 @@ function pluginSkipLabel(reason) {
     return '已下架';
   }
   if (reason === 'local-spec') {
-    return '本地 file / link / workspace，不重装';
+    return '仅在原环境可用的本地依赖，不复制或重装。';
   }
   if (reason === 'unsupported') {
     return '规格不受支持，无法自动重装';
@@ -55,11 +55,13 @@ const IMPORT_CATS = {
   skills: { name: 'skill-id', hint: '官方 skills、用户技能根与额外目录' },
   plugins: { name: 'plugin-name', hint: '按名单重装，不拷 node_modules' },
   mcp: { name: 'mcp-id', hint: '按 id 合并，密钥不出现在界面' },
-  settings: { name: 'setting-id', hint: '整节搬运白名单设置；API key 随模型配置落盘，不在界面显示' },
+  settings: { name: 'setting-id', hint: '按项导入设置。仅同步所选模型引用的密钥，不显示密钥内容。' },
   presets: { name: 'preset-id', hint: '官方 .agent-presets 按目录拷贝' },
 };
 
+/** @type {Record<string, string>} */
 const SETTING_LABELS = {
+  'invalid-settings': '设置文件无法解析',
   'llm-deepseek': 'DeepSeek 模型与提供方',
   'llm-pi-ai': '自定义提供方（pi-ai）',
   'agent-default-model': '默认模型',
@@ -70,13 +72,13 @@ const SETTING_LABELS = {
 
 function settingRowMeta(row) {
   if (row.id === 'agents-md') {
-    return 'home 级指令文件，逐字拷贝';
+    return '保留全局指令文件原文';
   }
+  if (row.id === 'invalid-settings') return '请检查来源和目标的设置文件，仍可导入其他内容。';
+  if (row.unsupported) return '此项含脚本、别名或不支持的格式，不会导入。';
+  const from = row.active ? '当前 Web 配置' : '旧版 settings.yaml';
   const refs = Array.isArray(row.credentialRefs) ? row.credentialRefs : [];
-  if (refs.length) {
-    return `settings.yaml 整节 · 同步 API key 引用 ${refs.join('、')}`;
-  }
-  return 'settings.yaml 整节';
+  return refs.length ? from + ' · 同步密钥引用 ' + refs.join('、') : from;
 }
 
 let importCat = 'sessions';
@@ -128,8 +130,8 @@ function syncImportSlimState() {
   const lede = $('import-lede');
   if (lede) {
     lede.textContent = slim
-      ? '只读扫描官方 home。预览可迁移内容后，可在完整桌面端勾选并写入。'
-      : '只读扫描官方 home。勾选后写入桌面 home，不修改官方目录，也不复制工程工作区。';
+      ? lt('launcher.import.previewLede', '这里只预览可导入的内容，请在完整桌面端选择并导入。')
+      : lt('launcher.import.lede', '勾选要导入鲸屿的内容。来源文件保持不变，工作区文件不会复制。');
   }
   const note = $('import-slim-note');
   if (note) {
@@ -250,7 +252,7 @@ function sessionRowMeta(row) {
     notes.push('编码混用');
   }
   if (row.unsupported) {
-    notes.push('不兼容旧库');
+    notes.push('此会话格式暂不支持导入');
   }
   if (row.compressedLog) {
     notes.push('压缩日志未解析');
@@ -381,7 +383,7 @@ function shouldCheckImportItem(selections, name, value, defaultChecked) {
 
 /** @param {string} key @param {any[]} items @param {boolean} expanded @param {boolean} slimPackage */
 function buildSessionClusterNode(key, items, expanded, slimPackage) {
-  const enabled = slimPackage ? [] : items.filter((row) => !row.unsupported);
+  const enabled = slimPackage ? [] : items.filter((row) => !row.unsupported && !row.mixedEncoding);
   const label = sessionGroupLabel(key, items);
   return h('li', { class: 'import-cluster' },
     h('div', { class: 'import-cluster-head' },
@@ -397,7 +399,7 @@ function buildSessionClusterNode(key, items, expanded, slimPackage) {
       h('label', { class: 'check-row' },
         h('input', {
           type: 'checkbox',
-          dataset: { importCluster: key, slimDisabled: slimPackage && items.some((row) => !row.unsupported) ? '1' : undefined },
+          dataset: { importCluster: key, slimDisabled: slimPackage && items.some((row) => !row.unsupported && !row.mixedEncoding) ? '1' : undefined },
           checked: enabled.length ? true : undefined,
           disabled: enabled.length ? undefined : true,
           hidden: slimPackage || undefined,
@@ -409,7 +411,7 @@ function buildSessionClusterNode(key, items, expanded, slimPackage) {
 
 /** @param {string} key @param {any} row @param {boolean} expanded @param {boolean} slimPackage @param {any} selections */
 function buildSessionRowNode(key, row, expanded, slimPackage, selections) {
-  const unsupported = Boolean(row.unsupported);
+  const unsupported = Boolean(row.unsupported || row.mixedEncoding);
   const disabled = unsupported || slimPackage;
   const checked = !disabled && shouldCheckImportItem(selections, 'session-rel', row.rel, true);
   const rowBadge = unsupported
@@ -477,7 +479,7 @@ function renderCheckList(targetId, rows, options) {
   mount(host, ...rows.map((row) => {
     const disabled = options.disabled(row);
     const defaultChecked = !disabled;
-    const checked = shouldCheckImportItem(selections, options.name, options.value(row), defaultChecked);
+    const checked = !disabled && shouldCheckImportItem(selections, options.name, options.value(row), defaultChecked);
     const marks = typeof options.marks === 'function' ? options.marks(row) : null;
     const skipText = disabled ? options.skipLabel(row) : '';
     return h('li', {},
@@ -540,91 +542,6 @@ function renderIdePresetCounts(sources) {
   }
 }
 
-function countStatus(rows, status) {
-  return (Array.isArray(rows) ? rows : []).filter((row) => row.status === status).length;
-}
-
-/** @type {Record<string, string>} */
-const IMPORT_PHASE_LABELS = {
-  sessions: '会话',
-  attachments: '附件',
-  skills: '技能',
-  plugins: '插件',
-  mcp: 'MCP',
-  settings: '设置',
-  credentials: '凭据引用',
-  presets: '预设',
-};
-
-/** @param {any} payload */
-function importProgressText(payload) {
-  if (!payload || typeof payload !== 'object') return '';
-  if (payload.phase === 'done') return '导入完成。';
-  if (payload.phase === 'cancelled') return '已取消。';
-  if (payload.phase === 'blocked') return '导入被阻止：存在未完成的事务需要恢复。';
-  const label = IMPORT_PHASE_LABELS[payload.phase];
-  if (!label) return '';
-  const item = payload.rel || payload.id || payload.name || payload.ref || '';
-  return `正在导入${label} ${payload.done}/${payload.total}${item ? `：${item}` : ''}`;
-}
-
-/** @param {any} rows */
-function formatRejectSuffix(rows) {
-  const rejected = countStatus(rows, 'rejected');
-  return rejected ? ` · 拒绝 ${rejected}` : '';
-}
-
-/** @param {any} result */
-function collectFailedImportItems(result) {
-  /** @type {string[]} */
-  const failedItems = [];
-  for (const key of ['sessions', 'skills', 'plugins', 'mcp', 'settings', 'credentials', 'presets']) {
-    for (const row of Array.isArray(result[key]) ? result[key] : []) {
-      if (row && row.status === 'failed' && failedItems.length < 8) {
-        failedItems.push(`${row.rel || row.id || row.name || row.ref || '项'}：${row.error || '失败'}`);
-      }
-    }
-  }
-  return failedItems;
-}
-
-/** @param {any} result */
-function summarizeImport(result) {
-  if (!result) return '没有返回结果。';
-  if (result.cancelled) return '导入已取消。已拷贝的内容保留，下次可按原规则续导（已存在的会跳过）。';
-  if (result.empty) return '未选择任何项，没有写入桌面 home。';
-  /** @type {Record<string, string>} */
-  const refusalLabels = {
-    'slim-import-unsupported': '当前为精简启动器：无法安全地停止并隔离正在运行的桌面端，导入已拒绝。请打开完整桌面端启动器执行导入。',
-    'import-recovery-blocked': '检测到未完成的导入事务，已阻止本次导入以免破坏数据。请先重启桌面端让恢复流程完成，或检查导入目录中的残留事务。',
-    'ambiguous-destination': '所选技能存在同名目标目录且来自不同来源，必须每个目标只保留一个来源。请取消其中冲突项后重试。',
-    'transaction-needs-recovery': '导入过程中发生需要人工恢复的替换失败，已停止后续写入。请重启桌面端完成恢复后再导入。',
-    'shutdown-committed': '应用正在退出，导入已取消。',
-    'import-in-progress': '已有导入任务进行中。',
-  };
-  const lines = [
-    result.error ? refusalLabels[result.error] : '',
-    `会话 已拷 ${countStatus(result.sessions, 'copied')} · 跳过 ${countStatus(result.sessions, 'skipped')} · 拒绝 ${countStatus(result.sessions, 'rejected')}`,
-    `技能 已拷 ${countStatus(result.skills, 'copied')} · 跳过 ${countStatus(result.skills, 'skipped')} · 拒绝 ${countStatus(result.skills, 'rejected')}`,
-    `插件 已装 ${countStatus(result.plugins, 'installed')} · 跳过 ${countStatus(result.plugins, 'skipped')} · 失败 ${countStatus(result.plugins, 'failed')}`,
-    `MCP 已写入 ${countStatus(result.mcp, 'copied')} · 跳过 ${countStatus(result.mcp, 'skipped')} · 拒绝 ${countStatus(result.mcp, 'rejected')}`,
-    `设置 已写入 ${countStatus(result.settings, 'copied')} · 跳过 ${countStatus(result.settings, 'skipped')}${formatRejectSuffix(result.settings)} · 凭据引用 已同步 ${countStatus(result.credentials, 'copied')} · 跳过 ${countStatus(result.credentials, 'skipped')}${formatRejectSuffix(result.credentials)}`,
-    `预设 已拷 ${countStatus(result.presets, 'copied')} · 跳过 ${countStatus(result.presets, 'skipped')} · 拒绝 ${countStatus(result.presets, 'rejected')}`,
-    `附件 ${result.attachments || 'absent'}`,
-  ].filter(Boolean);
-  const totalFailed = ['sessions', 'skills', 'plugins', 'mcp', 'settings', 'credentials', 'presets']
-    .reduce((n, key) => n + countStatus(result[key], 'failed'), 0)
-    + (typeof result.attachments === 'string' && result.attachments.startsWith('failed:') ? 1 : 0);
-  if (totalFailed > 0) {
-    lines.push(`共 ${totalFailed} 项失败。`);
-    const failedItems = collectFailedImportItems(result);
-    if (failedItems.length) lines.push(failedItems.join('\n'));
-  }
-  if (result.ok === false) lines.push('导入未完全成功。官方来源未改写。');
-  if (result.kernelStopped) lines.push('桌面端已停止，请在首页重新启动。');
-  return lines.join('\n');
-}
-
 /** @param {any} scan @param {any[]} sessions @param {boolean} [slimPackage] */
 function syncDefaultAttachments(scan, sessions, slimPackage = isSlimImportBlocked()) {
   const el = /** @type {HTMLInputElement | null} */ ($('import-attachments'));
@@ -634,7 +551,7 @@ function syncDefaultAttachments(scan, sessions, slimPackage = isSlimImportBlocke
     return;
   }
   if (!attachmentsTouched) {
-    el.checked = Boolean(scan?.hasAttachments) && sessions.some((row) => !row.unsupported);
+    el.checked = Boolean(scan?.hasAttachments) && sessions.some((row) => !row.unsupported && !row.mixedEncoding);
   }
 }
 
@@ -698,10 +615,18 @@ async function refreshImport(options = {}) {
       name: 'plugin-name',
       value: (/** @type {any} */ row) => row.name,
       title: (/** @type {any} */ row) => row.name,
-      meta: (/** @type {any} */ row) => (row.skipped ? pluginSkipLabel(row.reason)
-        : (slimPackage ? '在完整桌面端中按名单重装' : (row.spec || ''))),
-      disabled: (/** @type {any} */ row) => Boolean(row.skipped) || slimPackage,
-      skipLabel: (/** @type {any} */ row) => (row.skipped ? pluginSkipLabel(row.reason) : ''),
+      meta: (/** @type {any} */ row) => {
+        if (row.skipped) return pluginSkipLabel(row.reason);
+        if (row.targetUnreadable) return IMPORT_FAILURE_LABELS['target-profile-unreadable'];
+        if (slimPackage) return '在完整桌面端中按名单重装';
+        if (row.alreadyInstalled) {
+          const dest = row.installedSpec ? `桌面：${row.installedSpec} · ` : '';
+          return `${dest}来源：${row.spec} · 未勾选覆盖时保留桌面版本`;
+        }
+        return row.spec || '';
+      },
+      disabled: (/** @type {any} */ row) => Boolean(row.skipped || row.targetUnreadable) || slimPackage,
+      skipLabel: (/** @type {any} */ row) => (row.skipped || row.targetUnreadable ? '跳过' : ''),
       marks: (/** @type {any} */ row) => (!row.skipped && row.alreadyInstalled ? badge('已安装') : null),
       selections: savedSelections,
       slimPackage,
@@ -728,8 +653,8 @@ async function refreshImport(options = {}) {
       value: (/** @type {any} */ row) => row.id,
       title: (/** @type {any} */ row) => SETTING_LABELS[row.id] || row.id,
       meta: (/** @type {any} */ row) => settingRowMeta(row),
-      disabled: () => slimPackage,
-      skipLabel: () => '',
+      disabled: (/** @type {any} */ row) => Boolean(row.unsupported) || slimPackage,
+      skipLabel: (/** @type {any} */ row) => row.unsupported ? '跳过' : '',
       selections: savedSelections,
       slimPackage,
     });

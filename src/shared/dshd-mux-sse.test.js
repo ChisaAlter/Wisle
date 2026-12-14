@@ -129,6 +129,16 @@ test('openMuxSse maps stream items into host/* and session/* envelopes', async (
   assert.equal(seen[1].payload.running, true);
   assert.equal(seen[3].payload.key, 'title');
   assert.deepEqual(seen[3].payload.value, { title: 'Hello' });
+  socket.item(idOf('session/control'), {
+    type: 'projection', sessionId: 's9', seq: 4,
+    changes: [{ key: 'title', val: '更新的标题' }, { key: 'inbox', val: [] }],
+  });
+  await tick();
+  assert.deepEqual(seen.slice(-2).map(e => e.payload), [
+    { type: 'session/projection', sessionId: 's9', seq: 4, key: 'title', value: '更新的标题' },
+    { type: 'session/projection', sessionId: 's9', seq: 4, key: 'inbox', value: [] },
+  ]);
+  assert.notEqual(seen.at(-2).rpcId, seen.at(-1).rpcId);
   assert.ok(seen.every((e) => typeof e.rpcId === 'string' && e.rpcId));
   ac.abort();
   await run;

@@ -644,12 +644,8 @@ function registerIpc({
         : { available: false, enabled: false, listening: false };
       return parkRemoteSnapshot(parked);
     }
-    if (remote && typeof remote.ensurePairing === 'function') {
-      await remote.ensurePairing();
-    }
-    const snapshot = remote && typeof remote.snapshot === 'function'
-      ? remote.snapshot()
-      : { available: false, enabled: false, listening: false };
+    const snapshot = await remote?.ensurePairing?.() ?? remote?.snapshot?.()
+      ?? { available: false, enabled: false, listening: false };
     if (snapshot.available === false) {
       return { ...snapshot, available: false, enabled: false };
     }

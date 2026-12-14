@@ -62,77 +62,134 @@ export function createTerminalBuffer({ maxLines = MAX_TERMINAL_LINES, maxBytes =
   let lines = [''];
   let totalBytes = 0;
 
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let viewportRows = 24;
+  let screenStart = 0;
+  let pendingReturn = false;
+  let escapeTail = '';
+  let paintingGrid = false;
+
   function trimToLimits() {
-    if (lines.length > maxLines) {
-      lines = lines.slice(lines.length - maxLines);
+    const excess = Math.max(0, lines.length - maxLines);
+    if (excess) {
+      lines = lines.slice(excess);
+      screenStart = Math.max(0, screenStart - excess);
     }
-    let size = 0;
-    for (let i = lines.length - 1; i >= 0; i -= 1) {
-      size += lines[i].length + 1;
-      if (size > maxBytes && i > 0) {
-        lines = lines.slice(i + 1);
-        break;
-      }
+    const bytes = encoder.encode(lines.join('\n'));
+    if (bytes.length > maxBytes) {
+      let start = bytes.length - maxBytes;
+      while (start < bytes.length && (bytes[start] & 0xc0) === 0x80) start++;
+      const tail = new TextDecoder().decode(bytes.subarray(start)).split('\n');
+      screenStart = Math.max(0, screenStart - (lines.length - tail.length));
+      lines = tail;
+      totalBytes = bytes.length - start;
+    } else {
+      totalBytes = bytes.length;
     }
-    if (!lines.length) lines = [''];
-    totalBytes = lines.reduce((sum, line) => sum + line.length + 1, 0);
+  }
+
+  /** @param {string | Uint8Array} chunk */
+  function decodeText(chunk) {
+    const input = escapeTail + (typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true }));
+    const partial = input.match(/\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*)?$/)?.[0] || '';
+    escapeTail = partial.length <= 4096 ? partial : '';
+    return input.slice(0, input.length - partial.length);
   }
 
   /** @param {string | Uint8Array} chunk */
   function append(chunk) {
-    const text = typeof chunk === 'string'
-      ? chunk
-      : new TextDecoder('utf-8', { fatal: false }).decode(chunk);
-    const cleaned = stripAnsi(text);
-    if (!cleaned) return;
-    let current = lines[lines.length - 1] ?? '';
-    for (let i = 0; i < cleaned.length; i += 1) {
-      const ch = cleaned[i];
-      if (ch === '\r') {
-        if (cleaned[i + 1] === '\n') {
-          lines[lines.length - 1] = current;
-          lines.push('');
+    const text = decodeText(chunk);
+    let current = lines.pop() || '';
+    /** @param {string} str */
+    function write(str) {
+      for (const ch of str) {
+        if (ch === '\r') { pendingReturn = true; continue; }
+        if (ch === '\n') {
+          lines.push(current);
           current = '';
-          i += 1;
-        } else {
-          // Carriage return overwrites current line (progress bars, prompts).
-          current = '';
-        }
-      } else if (ch === '\n') {
-        lines[lines.length - 1] = current;
-        lines.push('');
-        current = '';
-      } else if (ch === '\b') {
-        current = current.slice(0, -1);
-      } else {
-        current += ch;
+          if (!paintingGrid) screenStart = Math.max(screenStart, lines.length + 1 - viewportRows);
+        } else if (ch === '\b' || ch === '\t' || (ch >= ' ' && ch !== '\x7f')) {
+          if (pendingReturn) current = '';
+          if (ch === '\b') current = current.replace(/.$/u, '');
+          else current += ch;
+        } else continue;
+        pendingReturn = false;
       }
     }
-    lines[lines.length - 1] = current;
+    /** @param {string} code */
+    function control(code) {
+      if (code === '\x1b[H' || code === '\x1b[2J') {
+        // A ConPTY resize redraws the viewport, not the earlier scrollback.
+        lines.length = screenStart;
+        current = '';
+        pendingReturn = false;
+        paintingGrid = true;
+      } else if (code === '\x1b[?25h') {
+        paintingGrid = false;
+      } else if (code.endsWith('H') && code.startsWith('\x1b[')) {
+        const col = Number(code.slice(2, -1).split(';')[1] || 1);
+        if (paintingGrid) {
+          // Restore frames pad the screen before moving back to the prompt.
+          while (current.trim() === '' && lines.length > screenStart) current = lines.pop() || '';
+          paintingGrid = false;
+        } else if (col === 1 && current) {
+          // ConPTY may move the prompt with an absolute position, without a LF.
+          lines.push(current);
+          current = '';
+        } else if (col > 1 && !current && lines.at(-1)?.length === col) {
+          current = (lines.pop() || '').slice(0, -1);
+        }
+        pendingReturn = false;
+      }
+    }
+    let cursor = 0;
+    for (const escape of text.matchAll(ANSI_ESCAPE_RE)) {
+      write(text.slice(cursor, escape.index));
+      control(escape[0]);
+      cursor = escape.index + escape[0].length;
+    }
+    write(text.slice(cursor));
+    lines.push(current);
     trimToLimits();
   }
 
   /** @param {string | Uint8Array} chunk */
   function replaceFromRestore(chunk) {
-    lines = [''];
-    totalBytes = 0;
+    clear();
+    paintingGrid = true;
     append(chunk);
+    paintingGrid = false;
+    screenStart = Math.max(0, lines.length - viewportRows);
   }
 
-  /** @param {object} snapshotState */
+  /** @param {{scrollback?: Array<Array<{char?: string}>>, grid?: Array<Array<{char?: string}>>}} snapshotState */
   function replaceFromSnapshot(snapshotState) {
+    clear();
     const next = snapshotStateToLines(snapshotState);
     lines = next.length ? next : [''];
+    screenStart = Math.min(snapshotState?.scrollback?.length || 0, lines.length - 1);
     trimToLimits();
   }
 
   function clear() {
     lines = [''];
+    decoder.decode();
     totalBytes = 0;
+    pendingReturn = false;
+    escapeTail = '';
+    screenStart = 0;
+    paintingGrid = false;
+  }
+
+  /** @param {number} rows */
+  function resize(rows) {
+    viewportRows = Math.max(1, rows);
   }
 
   return {
     append,
+    resize,
     replaceFromRestore,
     replaceFromSnapshot,
     clear,

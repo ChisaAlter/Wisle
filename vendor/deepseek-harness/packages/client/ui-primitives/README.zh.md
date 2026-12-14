@@ -72,7 +72,7 @@ kind: "package-library"
 | `DraggableImage` | 通过显式传递与反馈回调提供原图拖放。 |
 | `ImageLightbox` | 共享图片浮层，支持焦点恢复与 Esc 关闭。 |
 | `useAnchoredPosition` | 随浏览器缩放、滚动和尺寸变化持续跟随锚点的 fixed 面板坐标。 |
-| `Toast` | 不占文档流的操作浮层，保持时长由所有者的 `holdMs` 决定；`null` 表示带恢复动作的提示，停留 6 秒。所有横幅自动淡出，不渲染关闭按钮；失败、草稿和撤销数据由所有者保留，恢复动作在原界面另有可达入口。严禁反馈新增提示行或挤动原布局。 |
+| `Toast` | 不占文档流的操作浮层，保持时长由所有者的 `holdMs` 决定；`null` 表示带恢复动作的提示，停留 6 秒。所有横幅自动淡出，不渲染关闭按钮；失败、草稿和撤销数据由所有者保留，恢复动作在原界面另有可达入口。提示默认停靠在右下角，避开调用方指定的控件或当前弹窗的操作区，不挤动原布局。 |
 | `SettingsForm`、`SettingsValueField`、`SettingsSecretField` | 插件设置页的框架与控件：框架以 `labels` 接收文案，只在按钮点击时保存，卸载即丢弃；值字段显示暂存文本以及已覆盖标签和重置；密文字段每次为空，请求浏览器不要自动填入已保存的密码，只报告是否已配置。 |
 | `SettingsFormModel`、`settingsNumberField`、`settingsTextField` | 这类页面背后基于设置 scope 的暂存编辑模型：草稿先暂存、保存时写入，字段是否被覆盖看用户层是否含有它，未落地的保存保留草稿。 |
 | `JsonTree`、`JsonBlock` | 只读 JSON 查看。 |

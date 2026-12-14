@@ -41,8 +41,15 @@ export function currentModelState() {
   };
 }
 
-/** Subagent and archived sessions open read-only; the composer is hidden. */
+export function isCloudViewer() {
+  return state.transport === 'cloud' && state.cloud?.role === 'viewer';
+}
+
+/** Read-only sessions show why the composer is hidden. */
 export function currentReadOnlyReason() {
+  if (isCloudViewer()) {
+    return '你在这个空间只有查看权限，不能发送消息或审批。';
+  }
   const row = currentRow();
   if (!row || !isReadOnlyRow(row)) return '';
   if (row.archived === true) {

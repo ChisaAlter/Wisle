@@ -202,7 +202,7 @@ test('2. bot_machine_list & bot_workspace_move: guard hard-rejects non-owner IM 
             kind: 'cloud',
             online: true,
             label: 'Cloud Sandbox',
-            capabilities: ['sandbox'],
+            capabilities: ['sandbox', 'workspace-move'],
             sizes: ['small', 'medium'],
             spaceId: 'space-alpha',
             privateIp: '172.16.0.9',
@@ -283,9 +283,10 @@ test('2. bot_machine_list & bot_workspace_move: guard hard-rejects non-owner IM 
 
   const created = await rt.botsService.createBot({ name: 'Navigator', skipKickoff: true });
   const sid = ensureBotSession(rt, created);
+  const prompts = [];
   const defs = buildBotToolDefinitions(() => rt, {
     controlBridge,
-    confirmAction: async () => ({ ok: true }),
+    confirmAction: async request => { prompts.push(request.tool); return { ok: true }; },
   });
   const byName = new Map(defs.map((d) => [d.name, d]));
 
@@ -358,21 +359,35 @@ test('2. bot_machine_list & bot_workspace_move: guard hard-rejects non-owner IM 
   assert.equal(badEpochNeg.ok, false);
   assert.match(badEpochNeg.detail, /invalid_expectedAuthEpoch/);
 
-  const moveRes = await byName.get('bot_workspace_move').execute({
+  const move = {
     requestId: 'req-move-1',
     sourceMachineRef: 'local:host',
     targetMachineRef: 'cloud:sandbox-1',
     workspaceRef: 'ws-main',
     expectedAuthEpoch: 42,
     expectedSourceGeneration: 1,
-  }, ownerExec);
+  };
+  const moveTool = byName.get('bot_workspace_move');
+  for (const targetMachineRef of ['local:host', 'cloud:other-space', 'ssh:build-box']) {
+    const declined = await moveTool.execute({ ...move, sourceMachineRef: 'cloud:sandbox-1', targetMachineRef }, ownerExec);
+    assert.equal(declined.ok, false);
+    assert.equal(JSON.parse(declined.detail).code, 'MOVE_TARGET_UNAVAILABLE');
+  }
+  assert.deepEqual(prompts, []);
+  assert.ok(!bridgeCalls.some(c => c.route === 'cloud-workspace-move'));
+  const moveRes = await moveTool.execute(move, ownerExec);
   assert.equal(moveRes.ok, true);
+  assert.deepEqual(prompts, ['bot_workspace_move']);
   const moveCall = bridgeCalls.find((c) => c.route === 'cloud-workspace-move');
   assert.equal(moveCall.payload.requestId, 'req-move-1');
   assert.equal(moveCall.payload.expectedAuthEpoch, 42);
   const moveOut = JSON.parse(moveRes.detail);
   assert.equal(moveOut.moveId, 'mv-100');
   assert.equal(moveOut.internalStagingPath, undefined);
+  controlBridge.cloudWorkspaceMove = async () => ({ ok: true });
+  const missingReceipt = await moveTool.execute({ ...move, requestId: 'move-no-receipt' }, ownerExec);
+  assert.equal(missingReceipt.ok, false);
+  assert.equal(JSON.parse(missingReceipt.detail).code, 'workspace_move_failed');
 
   // P0-5: fail-closed when item has spaceId while caller has NO spaceId, AND preserve host totalAuthorized when includeOffline=false and all items are authorized
   const noSpaceBridge = {
@@ -416,6 +431,81 @@ test('2. bot_machine_list & bot_workspace_move: guard hard-rejects non-owner IM 
   const preFilteredDefs = buildBotToolDefinitions(() => rt, { controlBridge: preFilteredBridge });
   const preFilteredRes = await preFilteredDefs.find((d) => d.name === 'bot_machine_list').execute({ includeOffline: false }, ownerExec);
   assert.equal(JSON.parse(preFilteredRes.detail).totalAuthorized, 5, 'host totalAuthorized preserved when includeOffline=false and 0 items stripped');
+});
+
+test('Space reports bind the approved target without cwd or a Git worktree, and reject unexpected diffs', async t => {
+  const root = makeTempDir('whale-reports-');
+  const calls = [];
+  let diffPaths = [];
+  let active = 'cloud:one';
+  const controlBridge = {
+    async cloudMachines() {
+      return { ok: true, machines: [
+        { machineRef: active, kind: 'cloud', online: true, capabilities: ['report', 'read-only'], sizes: ['s_1c2g'] },
+      ] };
+    },
+    async cloudSpaceSession({ action, dispatchId, machineRef, workspaceRef, verifyArgv }) {
+      calls.push(action);
+      assert.equal(machineRef, 'cloud:one');
+      assert.equal(workspaceRef, undefined);
+      assert.equal(verifyArgv, undefined);
+      const ack = { ok: true, dispatchId, sessionId: 'report-one' };
+      if (action === 'start') return { ...ack, state: 'completed' };
+      assert.equal(action, 'fetch-diff');
+      return { ...ack, summary: 'Report body', diffPaths };
+    },
+    async cloudBilling({ action }) { calls.push(action); return { ok: true }; },
+  };
+  const rt = createBotsRuntime({
+    dshHome: root, controlBridge, enableSchedulers: false, enableFolderWatcher: false, autoRecovery: false,
+    _skipImActionBinding: true, installAgentPermissionSync: false,
+  });
+  t.after(() => { rt.close(); cleanupTempDir(root); });
+  const created = await rt.botsService.createBot({ name: 'Captain', skipKickoff: true });
+  const owner = makeSessionExec(ensureBotSession(rt, created), makeOwnerDesktopEvents());
+  const confirmations = [];
+  const tool = buildBotToolDefinitions(() => rt, {
+    worktreeRunner: { validateWorkerCwd: () => assert.fail('reports do not need a local directory') },
+    confirmAction: async request => {
+      confirmations.push(request);
+      active = 'cloud:two';
+      return { ok: true };
+    },
+  }).find(d => d.name === 'bot_work_start');
+  const args = { machine: 'cloud', prompt: 'Write a report', estimatedUsd: 0.25, awaitCompletion: true };
+  for (const invalid of [
+    { machine: 'cloud:other' }, { machineSize: 'm_2c4g' }, { workspaceRef: 'project' },
+    { into: 'new-worktree' }, { verifyArgv: ['node', '--version'] }, { verifyProfileId: 'npm-test' },
+  ]) {
+    const res = await tool.execute({ ...args, ...invalid }, owner);
+    assert.equal(res.ok, false, JSON.stringify(invalid));
+  }
+  assert.deepEqual(confirmations, []);
+  assert.deepEqual(calls, []);
+  const res = await tool.execute(args, owner);
+  assert.equal(res.ok, true, res.detail);
+  assert.equal(confirmations.length, 1);
+  assert.match(confirmations[0].summary, /只读报告/);
+  const display = `${confirmations[0].summary}\n${confirmations[0].details}`;
+  assert.match(display, /cloud:one/);
+  assert.match(display, /0\.25/);
+  assert.doesNotMatch(display, /编码|工作目录|Worktree/i);
+  const result = JSON.parse(res.detail);
+  assert.equal(result.passed, true, res.detail);
+  assert.equal(result.receipt.summary, 'Report body');
+  assert.equal(result.receipt.worktree, null);
+  assert.equal(result.intoMode, 'report');
+  assert.equal(result.cwd, null);
+  const saved = rt.workStore.getExecutionByDispatch(result.dispatchId);
+  assert.equal(saved.originalCwd, null);
+  assert.equal(saved.isolatedWorktree, false);
+  assert.equal(saved.machineId, 'cloud:one');
+  assert.deepEqual(calls, ['reserve', 'start', 'fetch-diff', 'settle']);
+
+  active = 'cloud:one';
+  diffPaths = ['file.txt'];
+  const changed = await tool.execute({ ...args, machine: active, cwd: root, useWorktree: false }, owner);
+  assert.equal(JSON.parse(changed.detail).code, 'cloud_diff_access_denied');
 });
 
 test('3. bot_work_start: 4-carrier validation, (requestId, specDigest) idempotency/conflict, paired-device argv[]/policy, and cloud diff local authorizeWorkspaceAccess', async (t) => {
@@ -824,6 +914,180 @@ test('4. Offline Turn Parking: atomic park persistence, 6-state prompt projectio
   assert.equal(zombieRes.code, 'not_parked');
 });
 
+async function remoteFixture(t, bridge, enableSchedulers = false) {
+  const root = makeTempDir('wisle-worker-follow-');
+  const rt = createBotsRuntime({
+    dshHome: path.join(root, 'dsh'), controlBridge: bridge, allowLegacyMigration: false,
+    enableSchedulers, enableFolderWatcher: false, autoRecovery: false,
+    _skipImActionBinding: true, installAgentPermissionSync: false,
+  });
+  t.after(() => { rt.close(); cleanupTempDir(root); });
+  const created = await rt.botsService.createBot({ name: 'Dispatcher', skipKickoff: true });
+  const spec = {
+    botId: created.bot.id, parentSessionId: ensureBotSession(rt, created),
+    machine: 'paired-device:desk', cwd: root, workspaceRef: 'test-desk',
+    requestId: 'request', dispatchId: 'dispatch', prompt: 'Report once',
+  };
+  return {
+    engine: rt.executionEngine, workStore: rt.workStore, spec,
+    current: () => rt.workStore.getExecutionByDispatch(spec.dispatchId),
+  };
+}
+
+test('worker status is preparing until a matching admission and a disconnect reattaches without a second start', async t => {
+  const calls = [];
+  const ack = { ok: true, dispatchId: 'dispatch', sessionId: 'worker' };
+  let accept;
+  const admission = new Promise(resolve => { accept = resolve; });
+  const { engine, spec, current } = await remoteFixture(t, {
+    async cloudDeviceRpc({ method }) {
+      calls.push(method);
+      if (method === 'worker.run') return admission;
+      if (calls.length === 2) return { ok: false, offline: true, code: 'device_offline' };
+      return calls.length === 3 ? { ...ack, state: 'running' } : { ...ack, state: 'completed', reply: 'only once' };
+    },
+  }, true);
+  const creating = engine.submitExecution(spec);
+  await t.waitFor(() => assert.equal(calls.length, 1));
+  assert.equal(current().state, 'preparing');
+  assert.equal(current().workerSessionId, null);
+  accept({ ...ack, state: 'running' });
+  assert.equal((await creating).state, 'running');
+  assert.equal(current().workerSessionId, 'worker');
+  await t.waitFor(() => assert.equal(current().state, 'parked'), { timeout: 2000 });
+  await t.waitFor(() => assert.equal(current().state, 'succeeded'), { timeout: 6500 });
+  assert.equal(current().attemptEpoch, 1);
+  assert.equal(current().receipt.summary, 'only once');
+  assert.deepEqual(calls, ['worker.run', 'worker.status', 'worker.status', 'worker.status']);
+  assert.equal((await engine.submitExecution(spec)).idempotent, true);
+  assert.equal(calls.length, 4);
+});
+
+test('only a server checkpoint can resume a parked worker and a failed reply is not a successful resume', async t => {
+  const calls = [];
+  let checkpoint;
+  const ack = { ok: true, dispatchId: 'dispatch', sessionId: 'worker' };
+  const { engine, spec, current } = await remoteFixture(t, {
+    async cloudDeviceRpc({ method, params }) {
+      calls.push(method);
+      if (method === 'worker.run') return { ok: false, offline: true };
+      if (method === 'worker.status') return { ...ack, state: 'parked', checkpoint };
+      assert.deepEqual(params.checkpoint, checkpoint);
+      return { ...ack, state: 'failed', error: 'server rejected the turn' };
+    },
+  });
+  assert.equal((await engine.submitExecution(spec)).parked, true);
+  const reconnect = () => engine.reconnectRemoteExecution(spec.dispatchId);
+  assert.equal((await reconnect()).code, 'checkpoint_required');
+  assert.equal(current().attemptEpoch, 1);
+  checkpoint = { sessionId: 'worker', messageSeq: 6 };
+  const [result, duplicate] = await Promise.all([reconnect(), reconnect()]);
+  assert.equal(duplicate.code, 'observer_active');
+  assert.equal(result.ok, false);
+  assert.equal(result.resumed, false);
+  assert.equal(result.execution.state, 'failed');
+  assert.equal(current().receipt.error, 'server rejected the turn');
+  assert.deepEqual(calls, ['worker.run', 'worker.status', 'worker.status', 'worker.resume']);
+});
+
+test('duplicate cloud submissions share the admission decision, including rejection, before starting a worker', async t => {
+  const calls = [];
+  const { engine, workStore, spec } = await remoteFixture(t, {
+    async cloudBilling({ action, dispatchId }) {
+      calls.push([dispatchId, action]);
+      if (action === 'reserve') {
+        await new Promise(resolve => setImmediate(resolve));
+        if (dispatchId !== 'accepted') return { ok: false, code: 'remote_quota_exhausted' };
+      }
+      return { ok: true };
+    },
+    async cloudSpaceSession({ action, dispatchId }) {
+      calls.push([dispatchId, action]);
+      return { ok: true, dispatchId, sessionId: 'worker', state: 'completed', reply: 'done', diffPaths: [] };
+    },
+  });
+  const cwd = path.join(spec.cwd, 'workspace');
+  fs.mkdirSync(cwd);
+  const request = { ...spec, machine: 'cloud:team', cwd, estimatedUsd: 0.2, awaitCompletion: true };
+  const rejected = await Promise.allSettled([engine.submitExecution(request), engine.submitExecution(request)]);
+  assert.deepEqual(rejected.map(result => result.reason?.code), ['remote_quota_exhausted', 'remote_quota_exhausted']);
+  assert.equal(workStore.getExecutionByDispatch(request.dispatchId), null);
+  assert.equal(workStore.getBudgetReservationByDispatch(request.dispatchId).status, 'released');
+  assert.deepEqual(calls, [['dispatch', 'reserve']]);
+
+  // Simulate a restart with a local reservation but no acknowledged cloud gate.
+  workStore.reserveDispatchBudgetAtomic({ botId: spec.botId, dispatchId: 'restored', estimatedUsd: 0.2 });
+  await assert.rejects(engine.submitExecution({ ...request, dispatchId: 'restored' }), { code: 'remote_quota_exhausted' });
+  assert.equal(workStore.getExecutionByDispatch('restored'), null);
+  assert.deepEqual(calls.splice(1), [['restored', 'reserve']]);
+
+  calls.length = 0;
+  const admitted = { ...request, dispatchId: 'accepted' };
+  const [accepted, replay] = await Promise.all([
+    engine.submitExecution(admitted), engine.submitExecution({ ...admitted, dispatchId: 'new-client-generated-id' }),
+    assert.rejects(engine.submitExecution({ ...admitted, prompt: 'something else' }), { code: 'request_id_conflict' }),
+  ]);
+  assert.equal(accepted.passed, true);
+  assert.equal(replay.idempotent, true);
+  assert.equal(replay.executionId, accepted.executionId);
+  assert.equal(workStore.getBudgetReservationByDispatch('new-client-generated-id'), null);
+  assert.deepEqual(calls, ['reserve', 'start', 'fetch-diff', 'settle'].map(action => ['accepted', action]));
+});
+
+test('a status reply arriving at the parking deadline cannot resume the worker or retain its budget', async t => {
+  const calls = [];
+  let clock;
+  const { engine, workStore, spec, current } = await remoteFixture(t, {
+    async cloudDeviceRpc({ method }) {
+      calls.push(method);
+      if (method === 'worker.run') return { ok: false, offline: true };
+      clock += 1;
+      return { ok: true, dispatchId: 'dispatch', sessionId: 'worker', state: 'parked', checkpoint: { messageSeq: 3 } };
+    },
+  });
+  const parked = await engine.submitExecution({ ...spec, estimatedUsd: 0.2 });
+  clock = parked.deadline - 1;
+  t.mock.method(Date, 'now', () => clock);
+  const result = await engine.reconnectRemoteExecution(spec.dispatchId);
+  assert.equal(result.code, 'park_deadline_exceeded');
+  assert.equal(result.budgetReleased, true);
+  assert.equal(workStore.getBudgetReservationByDispatch(spec.dispatchId).status, 'released');
+  assert.equal(current().state, 'failed');
+  assert.equal(current().attemptEpoch, 1);
+  assert.deepEqual(calls, ['worker.run', 'worker.status']);
+});
+
+test('a failed worker with only output or cache tokens still records unpriced usage once', async t => {
+  const { engine, workStore, spec } = await remoteFixture(t, {
+    async cloudDeviceRpc({ params: { dispatchId } }) {
+      const usage = { usageEventId: 'partial:' + dispatchId, [dispatchId]: 17 };
+      return { ok: true, dispatchId, sessionId: 'worker', state: 'failed', error: 'interrupted', usage };
+    },
+  });
+  for (const field of ['outputTokens', 'cacheReadTokens', 'cacheWriteTokens']) {
+    const dispatch = { ...spec, requestId: 'request:' + field, dispatchId: field, estimatedUsd: 0.2 };
+    assert.equal((await engine.submitExecution(dispatch)).state, 'failed');
+    assert.equal((await engine.submitExecution(dispatch)).idempotent, true);
+    assert.equal(workStore.getBudgetReservationByDispatch(field).status, 'settled');
+    const event = workStore.getBotUsageEvent('partial:' + field);
+    assert.equal(event[field], 17);
+    assert.equal(event.inputTokens, 0);
+    assert.equal(event.costKnown, false);
+    assert.equal(event.costUsd, null);
+  }
+});
+
+test('worker rejection and an unrelated reply never acknowledge a running task', async t => {
+  const { engine, spec, current } = await remoteFixture(t, {
+    async cloudDeviceRpc() { return { ok: true, dispatchId: 'different', sessionId: 'other', state: 'running' }; },
+  });
+  const result = await engine.submitExecution(spec);
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'receipt_mismatch');
+  assert.equal(current().state, 'failed');
+  assert.equal(current().workerSessionId, null);
+});
+
 test('5. Dual-gate in-flight budget reservation: blocks concurrent daily/monthly overspend, settles idempotently by usageEventId, and rolls back on launch failure', async (t) => {
   const root = makeTempDir('whale-budget-gate-');
   const dshHome = path.join(root, 'dsh');
@@ -924,4 +1188,123 @@ test('5. Dual-gate in-flight budget reservation: blocks concurrent daily/monthly
   assert.equal(rel.ok, true);
   assert.equal(rel.released, true);
   assert.equal(rt.budgetService.getInFlightReservedUsd(botId), 0);
+});
+
+test('a disconnected cloud report survives the deadline and settles the original receipt once', async t => {
+  const calls = [];
+  const ack = { ok: true, dispatchId: 'dispatch', sessionId: 'worker' };
+  let online = false;
+  const { engine, workStore, spec, current } = await remoteFixture(t, {
+    async cloudBilling({ action }) { calls.push(action); return { ok: true }; },
+    async cloudSpaceSession({ action }) {
+      calls.push(action);
+      if (action === 'start') return { ...ack, state: 'running' };
+      if (!online) return { ok: false, offline: true, code: 'SESSION_CHANGED' };
+      if (action === 'status') return { ...ack, state: 'completed' };
+      return { ...ack, diffPaths: [], summary: 'original report', usage: { usageEventId: 'one', outputTokens: 12 } };
+    },
+  });
+  const cwd = path.join(spec.cwd, 'workspace');
+  fs.mkdirSync(cwd);
+  const submitted = await engine.submitExecution({
+    ...spec, machine: 'cloud:team', cwd, workspaceRef: undefined, estimatedUsd: 0.2, awaitCompletion: true,
+  });
+  assert.equal(submitted.parked, true);
+  const now = current().parkedDeadline + 1;
+  const reconnect = () => engine.reconnectRemoteExecution(spec.dispatchId, { now });
+  const sweep = await engine.reapExpiredParkedExecutions({ now });
+  assert.equal(sweep.expiredCount, 0);
+  assert.equal((await reconnect()).code, 'SESSION_CHANGED');
+  assert.equal(current().state, 'parked');
+  assert.equal(workStore.getBudgetReservationByDispatch(spec.dispatchId).status, 'reserved');
+  online = true;
+  await reconnect();
+  await t.waitFor(() => assert.equal(current().state, 'succeeded'));
+  assert.equal(current().receipt.summary, 'original report');
+  assert.equal(current().attemptEpoch, 1);
+  assert.equal(workStore.getBudgetReservationByDispatch(spec.dispatchId).status, 'settled');
+  assert.equal((await reconnect()).code, 'not_parked');
+  assert.deepEqual(calls.filter(action => action !== 'status'), ['reserve', 'start', 'fetch-diff', 'settle']);
+});
+
+test('a matching completion that crosses the deadline does not open a new attempt', async t => {
+  const calls = [];
+  let clock;
+  const { engine, spec, current } = await remoteFixture(t, {
+    async cloudDeviceRpc({ method }) {
+      calls.push(method);
+      if (method === 'worker.run') return { ok: false, offline: true };
+      clock += 1;
+      return { ok: true, dispatchId: 'dispatch', sessionId: 'worker', state: 'completed', reply: 'result' };
+    },
+  });
+  const parked = await engine.submitExecution(spec);
+  clock = parked.deadline - 1;
+  t.mock.method(Date, 'now', () => clock);
+  await engine.reconnectRemoteExecution(spec.dispatchId);
+  assert.equal(current().state, 'succeeded');
+  assert.equal(current().attemptEpoch, 1);
+  assert.deepEqual(calls, ['worker.run', 'worker.status']);
+});
+
+test('an unrelated status after acceptance cannot settle or replace the original worker', async t => {
+  const ack = { ok: true, dispatchId: 'dispatch', sessionId: 'accepted' };
+  let checks = 0;
+  const { engine, spec, current } = await remoteFixture(t, {
+    async cloudDeviceRpc({ method }) {
+      if (method === 'worker.run') return { ...ack, state: 'running' };
+      checks += 1;
+      if (checks === 1) return { ...ack, state: 'completed', sessionId: 'other', reply: 'wrong' };
+      return { ...ack, state: 'completed', reply: 'right' };
+    },
+  });
+  await engine.submitExecution({ ...spec, awaitCompletion: true });
+  assert.equal(current().state, 'parked');
+  assert.equal(current().workerSessionId, 'accepted');
+  const summary = buildActiveWorkSection({ id: spec.botId }, { workStore: { listParkedExecutions: () => [current()] } });
+  assert.match(summary.text, /unconfirmed/);
+  await engine.reconnectRemoteExecution(spec.dispatchId, { now: current().parkedDeadline + 1 });
+  assert.equal(current().receipt.summary, 'right');
+  assert.equal(current().attemptEpoch, 1);
+});
+
+test('an unconfirmed dispatch cannot hide a later paused worker from a bounded expiry sweep', async t => {
+  const { engine, spec, current } = await remoteFixture(t, {
+    async cloudDeviceRpc({ params }) {
+      if (params.dispatchId === spec.dispatchId) return { ok: false, offline: true };
+      return { ok: true, dispatchId: params.dispatchId, state: 'parked', sessionId: 'paused', code: 'budget_hold', checkpoint: { seq: 1 } };
+    },
+  });
+  const waiting = await engine.submitExecution({ ...spec, parkDeadlineMs: 10 });
+  const paused = await engine.submitExecution({ ...spec, dispatchId: 'paused', requestId: 'req-2', parkDeadlineMs: 200 });
+  assert.ok(waiting.deadline < paused.deadline);
+  const sweep = await engine.reapExpiredParkedExecutions({ now: paused.deadline, limit: 1 });
+  assert.deepEqual(sweep.expiredDispatchIds, ['paused']);
+  assert.equal(current().state, 'parked');
+});
+
+test('only an unacknowledged start can expire when its Space confirms the dispatch is absent', async t => {
+  const calls = [];
+  const { engine, workStore, spec, current } = await remoteFixture(t, {
+    async cloudBilling({ action }) { calls.push(action); return { ok: true }; },
+    async cloudSpaceSession({ action, dispatchId }) {
+      calls.push(action);
+      if (action === 'start' && dispatchId === 'accepted') return { ok: true, dispatchId, sessionId: 'known', state: 'running' };
+      if (action === 'start') return { ok: false, offline: true, code: 'bridge_transport_error' };
+      return { ok: false, code: 'DISPATCH_NOT_FOUND' };
+    },
+  });
+  const report = { ...spec, machine: 'cloud:team', cwd: undefined, workspaceRef: undefined, estimatedUsd: 0.1, awaitCompletion: true };
+  const waiting = await engine.submitExecution(report);
+  await engine.reconnectRemoteExecution(spec.dispatchId, { now: waiting.deadline - 1 });
+  assert.equal(current().state, 'parked');
+  const missing = await engine.reconnectRemoteExecution(spec.dispatchId, { now: waiting.deadline });
+  assert.equal(missing.budgetReleased, true);
+  assert.equal(current().state, 'failed');
+  assert.equal(current().error, 'DISPATCH_NOT_FOUND');
+  const accepted = await engine.submitExecution({ ...report, dispatchId: 'accepted', requestId: 'accepted' });
+  await engine.reconnectRemoteExecution('accepted', { now: accepted.deadline + 1 });
+  assert.equal(engine.getExecutionByDispatch('accepted').state, 'parked');
+  assert.equal(workStore.getBudgetReservationByDispatch('accepted').status, 'reserved');
+  assert.deepEqual(calls.filter(x => x !== 'status'), ['reserve', 'start', 'release', 'reserve', 'start']);
 });

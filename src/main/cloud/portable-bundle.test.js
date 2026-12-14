@@ -571,6 +571,47 @@ test('portable-bundle worker executes pack/restore off-thread, transfers upload 
   });
 });
 
+test('portable-bundle aborts a stale upload, refuses an empty receipt and only allows one writer per copy', async () => {
+  await withOwnedTempDir('wisle-bundle-bound-', async (tmp) => {
+    const src = path.join(tmp, 'sessions', '_no-cwd', 'local');
+    fs.mkdirSync(src, { recursive: true });
+    fs.writeFileSync(path.join(src, 'session.v4.jsonl'), [
+      JSON.stringify({ type: 'session', id: 'local', version: 4, createdAt: 1 }),
+      JSON.stringify({ type: 'user/message', seq: 0, time: 2, data: { text: 'copy once' }, surfaceOp: 'append' }),
+    ].join('\n') + '\n');
+    const { createPhase2CloudOps } = require('./cloud-phase2-ops');
+    let active = 'first';
+    let calls = 0;
+    const ops = createPhase2CloudOps(/** @type {any} */ ({
+      getActiveSession: () => ({ userId: 'qa', accessToken: 'qa', serverOrigin: 'https://cloud.example' }),
+      getDefaultDshHome: () => tmp, getActiveSpaceId: () => active,
+      now: Date.now, clientVersion: 'test', apiClient: { importSessionBundle: () => { calls++; return {}; } },
+    }));
+    const stale = ops.exportSessionToCloud({ sessionId: 'local' });
+    active = 'second';
+    await assert.rejects(stale, { code: 'CLOUD_SESSION_CHANGED' });
+    assert.equal(calls, 0);
+    await assert.rejects(ops.exportSessionToCloud({ sessionId: 'local' }), { code: 'SESSION_BUNDLE_IMPORT_FAILED' });
+    assert.equal(calls, 1);
+    ops.closeLedger();
+    const packed = await packLocalSessionToBundleAsync({ dshHome: tmp, sessionId: 'local' });
+    const workers = [createPortableBundleWorker(), createPortableBundleWorker()];
+    const opts = { dshHome: tmp, localSessionId: 'copy' };
+    try {
+      const outcomes = await Promise.allSettled(workers.map((worker) => worker.restore(packed, opts)));
+      assert.equal(outcomes.filter((s) => s.status === 'fulfilled').length, 1);
+      assert.equal(outcomes.find((s) => s.status === 'rejected')?.reason.code, 'SESSION_ALREADY_EXISTS');
+      assert.equal(packLocalSessionToBundle({ dshHome: tmp, sessionId: 'copy' }).manifest.eventsDigest.eventCount, 1);
+      await workers[0].pause();
+      const interrupted = workers[0].restore(packed, { ...opts, localSessionId: 'after-stop' });
+      const rejected = assert.rejects(interrupted, /cancelled by caller/);
+      await workers[0].pause('cancelled by caller');
+      await rejected;
+      assert.equal(fs.existsSync(path.join(tmp, 'sessions', '_no-cwd', 'after-stop')), false);
+    } finally { await Promise.all(workers.map((worker) => worker.close())); }
+  });
+});
+
 test('portable-bundle worker enforces resourceLimits, idle auto-recycle, pause/resume, and close', async (t) => {
   const worker = createPortableBundleWorker({ idleTimeoutMs: 50 });
   t.after(() => worker.close());

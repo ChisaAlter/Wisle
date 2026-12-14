@@ -80,13 +80,13 @@ function formatComputeHours(minutes, multiplier) {
 }
 
 /**
- * Format millisecond timestamp as `YYYY-MM-DD`, or empty string when absent.
+ * Show the expiry date in the same local time zone as other account controls.
  * @param {number | null | undefined} ms
  * @returns {string}
  */
 function formatExpiryDate(ms) {
   if (ms === null || ms === undefined || !Number.isFinite(Number(ms)) || Number(ms) <= 0) return '';
-  return new Date(Number(ms)).toISOString().slice(0, 10);
+  return new Date(Number(ms)).toLocaleDateString('sv-SE');
 }
 
 /**
@@ -303,6 +303,40 @@ function SubscriptionMachineSizeRow({
   );
 }
 
+/** @param {{sub: any, display: any, t: Function}} props */
+function ComputeStats({ sub, display, t }) {
+  if (!sub.enforcementEnabled && sub.includedComputeMinutes === 0 && sub.maxConcurrentSandboxes === 0) {
+    return h('div', { className: 'dshc-caption' }, t('account.subNoLimit'));
+  }
+  return h(
+    'div',
+    { className: 'dshc-statGrid' },
+    h(
+      'div',
+      { className: 'dshc-statBox', 'data-cloud-subscription': 'compute' },
+      h('span', { className: 'dshc-caption' }, t('account.subComputeMinutes')),
+      h('strong', { className: 'dshc-mono' }, t('account.subComputeValue', {
+        remaining: sub.remainingComputeMinutes,
+        included: sub.includedComputeMinutes,
+      })),
+      h('div', { className: 'dshc-progressTrack' }, h('div', {
+        className: 'dshc-progressFill',
+        style: { width: `${display.computeProgressPct}%` },
+      })),
+      h('span', { className: 'dshc-caption' }, t('account.subHoursEquivalent', {
+        h1: formatComputeHours(sub.remainingComputeMinutes, 1),
+        h2: formatComputeHours(sub.remainingComputeMinutes, 2),
+      })),
+    ),
+    h(
+      'div',
+      { className: 'dshc-statBox', 'data-cloud-subscription': 'concurrency' },
+      h('span', { className: 'dshc-caption' }, t('account.subConcurrency')),
+      h('strong', { className: 'dshc-mono' }, `${sub.activeSandboxes} / ${sub.maxConcurrentSandboxes}`),
+    ),
+  );
+}
+
 function SubscriptionSummaryBox({
   sub,
   display,
@@ -339,33 +373,7 @@ function SubscriptionSummaryBox({
     sub.planId === 'free' && sub.enforcementEnabled
       ? h('div', { className: 'dshc-infoBanner', 'data-cloud-subscription': 'free-notice' }, t('account.subFreeNotice'))
       : null,
-    h(
-      'div',
-      { className: 'dshc-statGrid' },
-      h(
-        'div',
-        { className: 'dshc-statBox', 'data-cloud-subscription': 'compute' },
-        h('span', { className: 'dshc-caption' }, t('account.subComputeMinutes')),
-        h('strong', { className: 'dshc-mono' }, t('account.subComputeValue', {
-          remaining: sub.remainingComputeMinutes,
-          included: sub.includedComputeMinutes,
-        })),
-        h('div', { className: 'dshc-progressTrack' }, h('div', {
-          className: 'dshc-progressFill',
-          style: { width: `${display.computeProgressPct}%` },
-        })),
-        h('span', { className: 'dshc-caption' }, t('account.subHoursEquivalent', {
-          h1: formatComputeHours(sub.remainingComputeMinutes, 1),
-          h2: formatComputeHours(sub.remainingComputeMinutes, 2),
-        })),
-      ),
-      h(
-        'div',
-        { className: 'dshc-statBox', 'data-cloud-subscription': 'concurrency' },
-        h('span', { className: 'dshc-caption' }, t('account.subConcurrency')),
-        h('strong', { className: 'dshc-mono' }, `${sub.activeSandboxes} / ${sub.maxConcurrentSandboxes}`),
-      ),
-    ),
+    h(ComputeStats, { sub, display, t }),
     h(SubscriptionRedeemRow, {
       redeemCode,
       onRedeemCodeChange,
@@ -394,7 +402,9 @@ function SubscriptionSummaryBox({
 
 function resolveActiveSpaceContext(state) {
   const spacesList = Array.isArray(state.spaces) ? state.spaces : [];
-  const activeSpace = spacesList.find((sp) => (sp?.spaceId || sp?.id) === state.activeSpaceId) || spacesList[0] || null;
+  const activeSpace = state.activeSpaceId
+    ? spacesList.find((sp) => (sp?.spaceId || sp?.id) === state.activeSpaceId) || null
+    : spacesList[0] || null;
   const activeSpaceId = String(state.activeSpaceId || activeSpace?.spaceId || activeSpace?.id || '');
   const currentUserId = String(state.user?.id || state.user?.userId || '').trim();
   const contextKey = `${Boolean(state.signedIn)}|${state.serverOrigin || ''}|${currentUserId}|${activeSpaceId}`;
@@ -414,7 +424,7 @@ function resolveBillingPanelContext(state, localBillingState, redeemFeedbackStat
   const localBilling = localBillingState?.key === contextKey ? localBillingState.summary : null;
   const redeemFeedback = redeemFeedbackState?.key === contextKey ? redeemFeedbackState : null;
   const machineFeedback = machineFeedbackState?.key === contextKey ? machineFeedbackState : null;
-  const rawSummary = state.billingSummary || localBilling;
+  const rawSummary = state.billingStatus ? state.billingSummary : (state.billingSummary || localBilling);
   const summary = rawSummary?.loaded ? rawSummary : normalizeBillingSummary(rawSummary);
   const currency = summary?.currency || 'USD';
   const quotaText = formatBillingQuotaText(summary, currency, t);
@@ -482,6 +492,7 @@ export function BillingSummaryPanel({ state, cloudStore, t }) {
     redeemReqRef.current += 1;
     machineReqRef.current += 1;
     setLocalBillingState(null);
+    setRedeemCode('');
     setRedeemFeedbackState(null);
     setMachineFeedbackState(null);
     setLoading(false);
@@ -579,10 +590,16 @@ export function BillingSummaryPanel({ state, cloudStore, t }) {
       ),
     ),
     !summary
-      ? h('div', { className: 'dshc-caption', 'data-cloud-billing': 'unavailable' }, t('account.billingUnavailable'))
+      ? h('div', { className: 'dshc-caption', 'data-cloud-billing': 'unavailable', role: 'status' },
+        t(loading ? 'account.billingLoading' : (state.billingStatus === 'disabled' ? 'account.billingUnavailable' : 'account.billingUnknown')))
       : h(
         'div',
         { className: 'dshc-col' },
+        h('div', { className: 'dshc-caption', 'data-cloud-billing': 'owner' }, t('account.billingOwner', {
+          space: display.activeSpaceName,
+          owner: summary.ownerUserId === state.user?.id ? t('account.billingSelf') : (summary.ownerUserId || t('account.billingUnknownOwner')),
+          currency,
+        })),
         sub
           ? h(SubscriptionSummaryBox, {
             sub,

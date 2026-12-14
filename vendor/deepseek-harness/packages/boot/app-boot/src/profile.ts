@@ -22,7 +22,7 @@
  */
 
 import { createRequire, isBuiltin } from 'node:module'
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
@@ -219,21 +219,38 @@ export function initProfile(
 /** Directory where the link backend of the dsh 0.1.5 releases projected bundle-carried packages into a profile. */
 const LINK_PROJECTION_DIR = '.dsh-module-fallback'
 
+/** Windows Electron's recursive rmSync follows junctions into live package trees. */
+function removeProjectionTree(path: string): void {
+  const entry = lstatSync(path, { throwIfNoEntry: false })
+  if (!entry) return
+  if (!entry.isDirectory()) {
+    unlinkSync(path)
+    return
+  }
+  for (const child of readdirSync(path)) removeProjectionTree(join(path, child))
+  rmdirSync(path)
+}
+
 /**
  * Remove the package projections a link-backend launch left in a profile.
  * Only symlinks under the profile's `node_modules` whose target lies inside
  * `<profile>/.dsh-module-fallback/node_modules` are unlinked, then that directory is removed;
- * pnpm-installed packages and every other symlink stay. A profile without the directory is untouched.
+ * linked packages and pnpm-installed packages stay. A profile without the directory is untouched.
  * @param dir - the profile directory.
  */
 export function removeLinkProjections(dir: string): void {
   const owned = join(dir, LINK_PROJECTION_DIR)
-  if (!existsSync(owned)) return
+  const entry = lstatSync(owned, { throwIfNoEntry: false })
+  if (!entry) return
+  const modules = join(dir, 'node_modules')
   const ownedModules = join(owned, 'node_modules')
-  for (const link of symlinksUnder(join(dir, 'node_modules'))) {
-    if (pointsInto(link, ownedModules)) unlinkSync(link)
+  if (entry.isDirectory() && lstatSync(ownedModules, { throwIfNoEntry: false })?.isDirectory()
+    && lstatSync(modules, { throwIfNoEntry: false })?.isDirectory()) {
+    for (const link of symlinksUnder(modules)) {
+      if (pointsInto(link, ownedModules)) unlinkSync(link)
+    }
   }
-  rmSync(owned, { recursive: true, force: true })
+  removeProjectionTree(owned)
 }
 
 /** Top-level and scoped entries under a node_modules directory that are symlinks or junctions. */

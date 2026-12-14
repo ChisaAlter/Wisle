@@ -9,7 +9,7 @@ import {
   EXECUTION_SPEC_VERSION,
   VALID_INTO_MODES,
   resolveVerifyProfileCommand,
-} from './execution-engine.js';
+} from './execution-spec.js';
 
 /** @param {unknown} value */
 const cleanStr = (value) => (typeof value === 'string' && value.trim() ? value.trim() : '');
@@ -158,6 +158,54 @@ export function stepRequiresVerificationEvidence(step) {
     || step.executionSpec?.verifyProfileId
     || step.executionSpec?.verifyCmd,
   );
+}
+
+/** @param {any} plan @param {any} liveBot @param {string} sessionId @param {string} resolvedCwd @param {string} stepPrompt @param {number} attemptEpoch */
+export function buildStepExecutionSpec(plan, liveBot, sessionId, resolvedCwd, stepPrompt, attemptEpoch) {
+  return {
+    version: 1,
+    dispatchId: plan.dispatchId,
+    requestId: `${plan.operationId}:e${attemptEpoch}`,
+    botId: liveBot.id,
+    parentSessionId: sessionId,
+    cwd: resolvedCwd,
+    into: plan.into || 'new-worktree',
+    prompt: stepPrompt,
+    title: `Plan ${plan.stepId}`,
+    doneMeans: plan.doneMeans ?? undefined,
+    workerAgent: plan.workerAgent ?? undefined,
+    workerRuntime: plan.workerRuntime ?? undefined,
+    workerModel: plan.workerModel ?? undefined,
+    workerLabel: plan.workerLabel ?? undefined,
+    verifyProfileId: plan.verifyProfileId ?? undefined,
+    verifyCmd: plan.verifyCmd ?? undefined,
+    awaitCompletion: true,
+  };
+}
+
+/** @param {any} execOut @param {any} liveBot */
+export function mapExecutionOutputToStepResult(execOut, liveBot) {
+  const receipt = execOut.receipt;
+  const status = receipt?.state ?? execOut.state ?? (execOut.passed ? 'succeeded' : 'failed');
+  const passed = status === 'succeeded' && (receipt?.passed ?? execOut.passed) === true;
+  return {
+    botId: liveBot.id, status, passed, executionId: execOut.executionId, dispatchId: execOut.dispatchId,
+    verifyStatus: receipt?.verifyStatus ?? null, verifyExitCode: receipt?.verifyExitCode ?? null,
+    verify: execOut.verify ?? null, receipt: receipt ?? null,
+    reply: receipt?.summary || (passed ? `Execution ${execOut.executionId} succeeded.` : ''),
+    error: passed ? null : (receipt?.error || 'execution_failed'),
+  };
+}
+
+/** @param {any} turn @param {any} result */
+export function projectWorkerTurn(turn, result) {
+  const status = result.status === 'succeeded' ? 'done' : (result.status === 'stopped' ? 'stopped' : 'error');
+  const finishedAt = Date.now();
+  return {
+    ...turn, status, reply: result.reply, error: result.error, executionId: result.executionId,
+    dispatchId: result.dispatchId ?? turn.dispatchId, finishedAt,
+    ...(turn.startedAt ? { durationMs: Math.max(0, finishedAt - turn.startedAt) } : {}),
+  };
 }
 
 export const TERMINAL_STEP_STATUSES = new Set(['succeeded', 'failed', 'blocked', 'done', 'quiet', 'error', 'stopped']);

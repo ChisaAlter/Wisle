@@ -86,6 +86,14 @@ test('error results carry an error summary; interrupted results read as stopped'
   assert.equal(stopped.output, 'Interrupted: interrupted');
 });
 
+test('a DSH question shows the prompt rather than serialized options in the timeline', () => {
+  const argsRaw = JSON.stringify({ questions: [{ id: 'q1', question: '请选择格式', options: [{ label: '摘要' }] }] });
+  const row = toolRowModel({ name: 'ask_user_question', argsRaw });
+  assert.equal(row.title, '提问');
+  assert.equal(row.summary, '请选择格式');
+  assert.match(row.body, /摘要/);
+});
+
 test('unknown tools use the generic title with the wire name in the summary', () => {
   const model = toolRowModel({ name: 'mystery_tool', argsRaw: JSON.stringify({ target: 'x' }) });
   assert.equal(model.title, '工具调用');

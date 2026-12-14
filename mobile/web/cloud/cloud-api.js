@@ -1,7 +1,6 @@
 import { normalizeCloudSpaceSummary, normalizeServerUrl } from './cloud-store.js';
 import {
-  normalizeBillingAccount,
-  normalizeBillingLedgerItems,
+  normalizeBillingSummary,
   normalizeSubscriptionSummary,
 } from './cloud-billing.js';
 
@@ -438,7 +437,8 @@ export async function fetchAuthProviders(serverUrl, options = {}) {
     fetchImpl: options.fetchImpl,
     signal: options.signal,
   });
-  const list = Array.isArray(data?.providers) ? data.providers : (Array.isArray(data) ? data : []);
+  const list = data?.providers ?? data?.items ?? data;
+  if (!Array.isArray(list)) throw new CloudGatewayError('第三方登录方式列表无效', { code: 'INVALID_RESPONSE' });
   /** @type {CloudAuthProvider[]} */
   const out = [];
   for (const item of list) {
@@ -563,16 +563,10 @@ export async function fetchBillingSummary(serverUrl, accessToken, options = {}) 
     });
 
   const [rawAccount, rawLedger] = await Promise.all([accountPromise, ledgerPromise]);
-  const account = normalizeBillingAccount(rawAccount);
-  const items = normalizeBillingLedgerItems(rawLedger, account.currency);
-  return {
-    account,
-    items,
-    total: Number.isFinite(Number(rawLedger?.total)) ? Number(rawLedger.total) : items.length,
-    limit: Number.isFinite(Number(rawLedger?.limit)) ? Number(rawLedger.limit) : limit,
-    offset: Number.isFinite(Number(rawLedger?.offset)) ? Number(rawLedger.offset) : offset,
-    ...account,
-  };
+  if (spaceId && [rawAccount?.spaceId, rawLedger?.spaceId].some(id => id && id !== spaceId)) {
+    throw new CloudGatewayError('账单空间与当前空间不一致', { code: 'SPACE_MISMATCH' });
+  }
+  return normalizeBillingSummary(rawAccount, rawLedger, limit, offset);
 }
 
 /**

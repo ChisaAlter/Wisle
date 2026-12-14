@@ -437,6 +437,7 @@ function resetTestState() {
   state.sessionId = '';
   state.events = [];
   state.pendingApprovals = [];
+  state.pendingQuestions = [];
   state.timelinePage = { hasOlder: false, beforeSeq: null };
   state.timelineLoading = false;
   state.timelineError = '';
@@ -470,6 +471,69 @@ afterEach(() => {
 
 after(() => {
   restoreGlobals();
+});
+
+test('cloud login retries discovery in place and ignores older server responses', async (t) => {
+  const { renderCloudDock } = await import('./app/cloud-connect.js');
+  const dock = contextMod.cloudDockEl;
+  const button = (text) => dock.querySelectorAll('button').find(node => node.textContent === text);
+  const update = (input, value) => { input.value = value; input.dispatchEvent('input'); };
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  const seen = [];
+  const pending = Promise.withResolvers();
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const { hostname, pathname } = new URL(url);
+    if (pathname === '/api/v1/server-info') return new Response('', { status: 503 });
+    seen.push(hostname);
+    if (seen.length === 1) throw new Error('offline');
+    if (hostname === 'slow.example') return pending.promise;
+    if (hostname === 'empty.example') return Response.json({ providers: [] });
+    if (hostname === 'old.example') return new Response('', { status: 404 });
+    if (hostname === 'fail.example') return new Response('', { status: 503 });
+    return Response.json({ providers: [{ id: 'demo', name: 'Test Login' }] });
+  });
+  renderCloudDock();
+  button('登录 Wisle 云端空间').click();
+  const initialInput = dock.querySelector('input');
+  update(initialInput, 'keep-me');
+  await tick();
+  assert.equal(seen.length, 1);
+  assert.equal(dock.querySelector('input'), initialInput);
+  assert.ok(button('重试加载第三方登录'));
+  assert.equal(button('登录并进入云端空间').disabled, false);
+  button('重试加载第三方登录').click();
+  await tick();
+  assert.equal(seen.length, 2);
+  assert.ok(button('使用 Test Login 登录'));
+  assert.equal(dock.querySelector('input'), initialInput);
+  assert.equal(initialInput.value, 'keep-me');
+  button('自建服务器').click();
+  const choose = (name) => {
+    const input = dock.querySelector('input');
+    update(input, 'https://' + name);
+    input.dispatchEvent('change');
+  };
+  choose('slow.example');
+  assert.equal(button('使用 Test Login 登录'), undefined);
+  choose('fail.example');
+  button('探测').click();
+  await tick();
+  assert.equal(seen.filter(host => host === 'fail.example').length, 1);
+  assert.ok(button('重试加载第三方登录'));
+  assert.equal(dock.querySelectorAll('.cloud-error').length, 2);
+  choose('empty.example');
+  assert.equal(dock.querySelectorAll('.cloud-error').length, 0);
+  await tick();
+  pending.resolve(Response.json({ providers: [{ id: 'slow', name: 'Old' }] }));
+  await tick();
+  assert.equal(button('使用 Old 登录'), undefined);
+  assert.equal(button('重试加载第三方登录'), undefined);
+  assert.equal(dock.querySelector('.cloud-oauth-block').children.length, 0);
+  choose('old.example');
+  await tick();
+  assert.match(dock.querySelector('.cloud-oauth-block').querySelector('p').textContent, /未提供第三方登录/);
+  assert.equal(button('重试加载第三方登录'), undefined);
+  button('收起云端登录').click();
 });
 
 test('runInitialConnect guards connectBusy when replace is false and aborts prior attempt when replace is true', async () => {
@@ -666,6 +730,23 @@ test('runReconnectResync guards concurrency, merges catalog and history, handles
   assert.equal(state.gitToast, '同步失败：daemon offline');
 });
 
+test('a late reconnect failure cannot replace a new space with a stale error on the same socket', async () => {
+  const result = Promise.withResolvers();
+  state.transport = 'cloud';
+  state.connected = true;
+  state.cloud = {
+    serverId: 'cloud:member:personal',
+    client: { hostRpc: (method) => method === 'session.list' ? result.promise : { ok: true, value: {} } },
+  };
+  const pending = runReconnectResync();
+  state.cloud.serverId = 'cloud:member:team';
+  result.reject(new Error('personal space offline'));
+  await pending;
+  assert.equal(state.catalogBusy, false);
+  assert.equal(state.sessionsError, '');
+  assert.equal(state.gitToast, '');
+});
+
 test('resumeRemoteConnection handles early returns, healthy liveness resync, and probe failures', async () => {
   let livenessCalls = 0;
   let ensureCalls = 0;
@@ -732,6 +813,64 @@ test('resumeRemoteConnection handles early returns, healthy liveness resync, and
   assert.equal(paired.checkingForeground, false);
   assert.equal(connBanner.classList.contains('hidden'), false);
   assert.equal(connBanner.dataset.phase, 'offline');
+});
+
+test('live follow keeps a single subscription and merges reply addresses within the matching session', async () => {
+  const { respondToPendingQuestion, respondToPendingApproval } = await import('./app/session-actions.js?v=20261117-app-split');
+  const replies = [];
+  const listeners = [];
+  const reply = Promise.withResolvers();
+  let disposed = 0;
+  state.transport = 'cloud';
+  state.connected = true;
+  state.cloud = { role: 'member', spaceId: 'one', client: {
+    subscribeHostMux(fn) {
+      listeners.push(fn);
+      return () => { disposed += 1; };
+    },
+    hostRpc(method, payload) {
+      replies.push({ method, payload });
+      return payload.rpcId === 'question-a' ? reply.promise : { ok: true, value: {} };
+    },
+  } };
+  state.sessionId = 'A';
+  sessionMod.applyHistoryPayload({ events: [{ type: 'approval/asked', data: { id: 'shared', toolName: 'check' } }] });
+  const [fromHistory] = state.pendingApprovals;
+  assert.equal(fromHistory.rpcId, '');
+  startLiveFollow();
+  const send = (rpcId, payload) => listeners[0]({ rpcId, envelope: { payload } });
+  const approval = { type: 'approval/requested', sessionId: 'A', approvalId: 'shared' };
+  send('approval-a', approval);
+  assert.equal(state.pendingApprovals.length, 1);
+  assert.equal(fromHistory.rpcId, 'approval-a');
+  await respondToPendingApproval(fromHistory, { selectedActionId: 'rejected' });
+  assert.deepEqual(replies[0], { method: 'respond', payload: {
+    rpcId: 'approval-a', value: { sessionId: 'A', approvalId: 'shared', outcome: 'rejected' },
+  } });
+
+  const question = { type: 'question/requested', sessionId: 'A', requestId: 'same', questions: [{ question: '继续吗？' }] };
+  send('question-a', question);
+  const first = respondToPendingQuestion(state.pendingQuestions[0], { cancelled: true });
+  state.sessionId = 'B';
+  startLiveFollow();
+  assert.equal(listeners.length, 1);
+  assert.equal(disposed, 0);
+  send('question-b', { ...question, sessionId: 'B' });
+  send('question-a-new', question);
+  reply.resolve({ ok: true, value: {} });
+  await first;
+  assert.deepEqual(state.pendingQuestions.map(q => q.rpcId), ['question-a-new', 'question-b']);
+  send('', { type: 'question/resolved', sessionId: 'A', requestId: 'same' });
+  assert.deepEqual(state.pendingQuestions.map(q => q.rpcId), ['question-b']);
+  const old = state.pendingQuestions[0];
+  state.cloud = { role: 'member', spaceId: 'two', client: { ...state.cloud.client } };
+  state.pendingQuestions = [];
+  startLiveFollow();
+  assert.equal(disposed, 1);
+  send('stale', question);
+  await respondToPendingQuestion(old, { cancelled: true });
+  assert.deepEqual(state.pendingQuestions, []);
+  assert.equal(replies.length, 2);
 });
 
 test('attachChisaCodeSubscriptions updates status/transport, stops mux offline, filters stale events, resyncs on reconnect, and disposes cleanly', async () => {

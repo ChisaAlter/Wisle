@@ -1,6 +1,7 @@
 // 逐行镜像 mobile/android :protocol git/GitQuick.kt GitQuickResolver。
 // action 标签保持英文（Feature 卡不变式）。测试用例与 GitQuickShellTest.kt 同表。
 
+/** @param {string} label @param {boolean} disabled @param {string} kind @param {string | null} action */
 function quick(label, disabled, kind, action = null, hint = '') {
   return { label, disabled, kind, action, hint };
 }
@@ -14,6 +15,11 @@ function resolveGitQuick(status, busy) {
   const isBehind = status.behindCount > 0;
   const isDiverged = isAhead && isBehind;
   if (!hasBranch) return quick('Commit', true, 'show_hint', null, '请先创建并检出分支。');
+  if (status.supportsRemoteActions === false) {
+    return hasChanges
+      ? quick('Commit', false, 'run_action', 'commit')
+      : quick('Commit', true, 'show_hint', null, '当前仓库没有未提交的更改。');
+  }
   if (hasChanges) {
     if (!status.hasUpstream && !status.hasPrimaryRemote) {
       return quick('Commit', false, 'run_action', 'commit');
@@ -33,7 +39,7 @@ function resolveGitQuick(status, busy) {
     if (hasOpenPr || status.isDefaultRef) return quick('Push', false, 'run_action', 'push');
     return quick('Push & create PR', false, 'run_action', 'create_pr');
   }
-  if (hasOpenPr && status.hasUpstream) return quick('View PR', false, 'open_pr');
+  if (hasOpenPr) return quick('View PR', false, 'open_pr');
   return quick('Commit', true, 'show_hint', null, '分支已是最新，无需操作。');
 }
 

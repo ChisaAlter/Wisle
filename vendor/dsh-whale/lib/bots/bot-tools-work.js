@@ -1,38 +1,31 @@
-/**
- * `bot_work_start` execution helper: validates multi-machine carrier constraints
- * (`local | cloud | paired-device | ssh`), `cwd` / `workspaceRef` safety boundaries,
- * `verifyCmd` / structured `verifyArgv`, enforces desktop human confirmation,
- * and dispatches coding workers through the unified `execution-engine.js` (`submitExecution`).
- */
 import { resolveWorkerTarget } from './acp-worker-bridge.js';
-import {
-  assertMultimachineSpecRules,
-  resolveMachineTarget,
-  resolveStructuredVerifyArgv,
-} from './execution-carriers.js';
+import { queryAuthorizedMachines, resolveControlBridge, resolveTrustedMachineCaller } from './bot-tools-machines.js';
+import { selectCloudWorker } from './execution-carriers.js';
 import { createExecutionEngine } from './execution-engine.js';
 import { botMetaDir } from './fs-home.js';
-import { parseAndValidateVerifyCommand, validateWorkerCwd } from './worktree-runner.js';
+import { resolveMachineTarget, resolveExecutionWorkspace, resolveSpecVerifyCommand } from './execution-spec.js';
+import { formatVerifyCommand } from './verification.js';
+import { validateWorkerCwd } from './worktree-runner.js';
 
 export const BOT_WORK_START_PARAMETERS = Object.freeze({
   requestId: { type: 'string', description: 'Optional idempotency request identifier scoped to this bot.' },
   machine: { type: 'string', description: 'Target execution carrier: local | cloud | paired-device | ssh (or machineRef).' },
   machineId: { type: 'string', description: 'Optional target machine identifier / ref.' },
   machineSize: { type: 'string', description: 'Optional cloud sandbox size (allowed ONLY when machine="cloud").' },
-  workspaceRef: { type: 'string', description: 'Target workspace reference (used for remote/cloud carriers or as cwd fallback).' },
+  workspaceRef: { type: 'string', description: 'Repository reference for coding tasks. Omit for Space reports.' },
   workspaceRefs: { type: 'array', description: 'Optional multi-repo workspace refs (forbids into="same-folder").' },
   multiRepo: { type: 'boolean', description: 'Whether dispatch spans multiple repositories (forbids into="same-folder").' },
-  cwd: { type: 'string', description: 'Absolute path to target project repository (required for local/cloud diff verification).' },
+  cwd: { type: 'string', description: 'Absolute project path for coding tasks. Omit for Space reports.' },
   into: { type: 'string', description: 'Workspace mode: new-worktree | same-folder (default new-worktree).' },
   baseRef: { type: 'string', description: 'Optional Git base ref for worktree creation (forbids into="same-folder").' },
   branchName: { type: 'string', description: 'Optional target branch name for new-worktree mode.' },
-  prompt: { type: 'string', description: 'Task instructions for the coding worker.', required: true },
+  prompt: { type: 'string', description: 'Instructions for the worker or read-only report.', required: true },
   itemUid: { type: 'string', description: 'Optional Work Item uid or #number to link and verify.' },
   title: { type: 'string', description: 'Optional worker title.' },
   doneMeans: { type: 'string', description: 'Acceptance criteria for the coding worker.' },
   verifyProfileId: { type: 'string', description: 'Optional allowlisted verification profile id.' },
   verifyCmd: { type: 'string', description: 'Optional command (no shell chaining/redirection) to empirically verify worker output.' },
-  verifyArgv: { type: 'array', description: 'Structured verification argv[] (no shell binary/chaining; used by paired-device/ssh).' },
+  verifyArgv: { type: 'array', description: 'Structured verification argv[] for coding tasks. Unavailable for read-only reports.' },
   workerAgent: { type: 'string', description: 'Optional coding worker runtime: omit or "wisle-core" for native worker, or pass an enabled ACP agent id.' },
   workerModel: { type: 'string', description: 'Optional model id for the selected ACP coding worker.' },
   useWorktree: { type: 'boolean', description: 'Isolate inside a detached Git worktree when cwd is a Git repo (default true).' },
@@ -48,18 +41,34 @@ const errOut = (detail) => ({ ok: false, detail });
 /** @param {unknown} v */
 const optStr = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
-/** @param {any} runtime @param {any} caller @param {any} args @param {any} target @param {any} worktreeRunner @param {any} validated @param {any} exec @param {(req: any, exec: any) => Promise<any>} requireConfirm */
-async function confirmWorkStart(runtime, caller, args, target, worktreeRunner, validated, exec, requireConfirm) {
-  const { safeCwd, verifyCmd, verifyArgv, machine, into } = validated;
+/** @param {any} caller @param {any} args @param {string} machineRef @param {string} prompt */
+function reportConfirmation(caller, args, machineRef, prompt) {
+  return {
+    tool: 'bot_work_start', action: 'start', effect: 'external', scope: machineRef,
+    summary: `${caller.bot.name} 请求在 ${machineRef} 生成只读报告`,
+    details: [
+      ...(args.machineSize ? [`节点规格: ${args.machineSize}`] : []),
+      Number.isFinite(args.estimatedUsd) && args.estimatedUsd > 0
+        ? `预计占用预算: ${args.estimatedUsd} USD，实际费用由节点计费规则决定。` : '使用云端模型可能产生费用。',
+      `任务说明: ${prompt}`,
+    ].join('\n'),
+  };
+}
+
+/** @param {any} caller @param {any} args @param {any} target @param {any} worktreeRunner @param {any} validated @param {any} exec @param {(req: any, exec: any) => Promise<any>} requireConfirm */
+async function confirmWorkStart(caller, args, target, worktreeRunner, validated, exec, requireConfirm) {
+  const { cwd: safeCwd, verifyArgv, machine, into } = validated;
+  const prompt = String(args.prompt ?? '').trim().slice(0, 300);
+  if (into === 'report') return requireConfirm(reportConfirmation(caller, args, machine.machineRef, prompt), exec);
   const wantsWorktree = into === 'new-worktree';
-  if (machine.machineKind === 'local') {
+  if (machine.machineKind === 'local' && wantsWorktree) {
     const repo = typeof worktreeRunner.detectGitRepository === 'function'
       ? await worktreeRunner.detectGitRepository(safeCwd).catch(() => ({ isGitRepo: false, repoRoot: null, headSha: null }))
       : { isGitRepo: false, repoRoot: null, headSha: null };
-    if (wantsWorktree && (!repo.isGitRepo || !repo.repoRoot)) {
+    if (!repo.isGitRepo || !repo.repoRoot) {
       return errOut(`无法在非 Git 目录创建隔离 Worktree：${safeCwd}（如需直写原目录，请显式指定 useWorktree=false）。`);
     }
-    if (wantsWorktree && !repo.headSha) {
+    if (!repo.headSha) {
       return errOut(`无法在无提交（unborn HEAD）的 Git 仓库创建隔离 Worktree：${safeCwd}。`);
     }
   }
@@ -71,8 +80,7 @@ async function confirmWorkStart(runtime, caller, args, target, worktreeRunner, v
     : (target.kind === 'acp'
       ? `${target.agentName} (ACP${target.model ? ` · 模型: ${target.model}` : ''})`
       : 'Wisle Core (Native)');
-  const prompt = String(args.prompt ?? '').trim();
-  const verifyDisplay = verifyCmd || (Array.isArray(verifyArgv) ? verifyArgv.join(' ') : '');
+  const verifyDisplay = formatVerifyCommand(verifyArgv);
   return requireConfirm({
     tool: 'bot_work_start',
     action: 'start',
@@ -83,83 +91,28 @@ async function confirmWorkStart(runtime, caller, args, target, worktreeRunner, v
       ...(machine.machineKind === 'local' && target.kind === 'acp' && target.model ? [`模型: ${target.model}`] : []),
       `工作目录: ${safeCwd}`,
       `运行模式: ${modeLabel}`,
-      ...(verifyDisplay ? [`验证命令: ${verifyDisplay}`] : []),
-      `任务说明: ${prompt.slice(0, 300)}`,
-    ].join('\n').slice(0, 600),
+      verifyDisplay ? `验证命令: ${verifyDisplay}` : '验证命令: 未请求',
+      `任务说明: ${prompt}`,
+    ].join('\n'),
   }, exec);
 }
 
-/** @param {any} runtime @param {any} worktreeRunner @param {string} cwd @param {string} machineKind */
-function validateSafeCwdForCarrier(runtime, worktreeRunner, cwd, machineKind) {
-  if (machineKind !== 'local' && machineKind !== 'cloud') return { ok: true, safeCwd: cwd };
-  try {
-    const safeCwd = typeof worktreeRunner.validateWorkerCwd === 'function'
-      ? worktreeRunner.validateWorkerCwd(cwd)
-      : validateWorkerCwd(cwd, { metaRoot: botMetaDir(runtime.dshHome), dshHome: runtime.dshHome });
-    return { ok: true, safeCwd: String(safeCwd) };
-  } catch (error) {
-    return { ok: false, error: String(/** @type {any} */ (error)?.message ?? error) };
-  }
-}
-
-/** @param {any} args */
-function validateVerifyArguments(args) {
-  const verifyCmd = optStr(args.verifyCmd) ?? '';
-  if (verifyCmd) {
-    const verifyCheck = parseAndValidateVerifyCommand(verifyCmd);
-    if (!verifyCheck.ok) return { ok: false, code: 'invalid_verify_cmd', error: verifyCheck.error || 'Invalid verifyCmd.' };
-  }
-  try {
-    const verifyArgv = resolveStructuredVerifyArgv(args.verifyArgv, verifyCmd || null);
-    return { ok: true, verifyCmd, verifyArgv };
-  } catch (error) {
-    const e = /** @type {any} */ (error);
-    return { ok: false, code: e?.code || 'invalid_verify_argv', error: String(e?.message ?? error) };
-  }
-}
-
-/**
- * @param {any} runtime
- * @param {any} worktreeRunner
- * @param {any} args
- * @returns {Record<string, any>}
- */
-function validateWorkStartInputs(runtime, worktreeRunner, args) {
-  const workspaceRef = optStr(args.workspaceRef);
-  const cwd = String(args.cwd ?? workspaceRef ?? '').trim();
-  const prompt = String(args.prompt ?? '').trim();
-  if (!cwd || !prompt) return { ok: false, error: 'cwd (or workspaceRef) and prompt are required.' };
-
-  let machine;
-  try { machine = resolveMachineTarget(args); }
-  catch (error) {
-    const e = /** @type {any} */ (error);
-    return { ok: false, code: e?.code || 'invalid_machine', error: String(e?.message ?? error) };
-  }
-
-  const into = optStr(args.into) || (args.useWorktree === false ? 'same-folder' : 'new-worktree');
+/** @param {any} args @param {any} scope @param {any} bridge @param {AbortSignal} [signal] */
+async function validateWorkStartInputs(args, scope, bridge, signal) {
+  if (!optStr(args.prompt)) throw new Error('prompt is required.');
+  let machine = resolveMachineTarget(args);
   const machineSize = optStr(args.machineSize);
-  const baseRef = optStr(args.baseRef);
-  try {
-    assertMultimachineSpecRules({
-      machineKind: machine.machineKind, machineSize, into, baseRef,
-      multiRepo: args.multiRepo, repos: args.repos, workspaceRefs: args.workspaceRefs,
-    });
-  } catch (error) {
-    const e = /** @type {any} */ (error);
-    return { ok: false, code: e?.code || 'invalid_argument', error: String(e?.message ?? error) };
+  let capabilities;
+  if (machine.machineKind === 'cloud' && typeof bridge.cloudMachines === 'function') {
+    const available = await queryAuthorizedMachines(bridge, scope, signal);
+    if (!available.ok) throw Object.assign(new Error(available.error), { code: available.code });
+    const target = selectCloudWorker(machine.machineRef, machineSize, available.machines);
+    machine = { ...machine, machineId: target.machineRef, machineRef: target.machineRef };
+    capabilities = target.capabilities;
   }
-
-  const cwdRes = validateSafeCwdForCarrier(runtime, worktreeRunner, cwd, machine.machineKind);
-  if (!cwdRes.ok) return cwdRes;
-  const verifyRes = validateVerifyArguments(args);
-  if (!verifyRes.ok) return verifyRes;
-
-  return {
-    ok: true, cwd, safeCwd: cwdRes.safeCwd, workspaceRef,
-    verifyCmd: verifyRes.verifyCmd, verifyArgv: verifyRes.verifyArgv,
-    machine, into, machineSize, baseRef,
-  };
+  const workspace = resolveExecutionWorkspace(args, machine.machineKind, capabilities, 'same-folder');
+  const verification = resolveSpecVerifyCommand(args, { allowCustomVerifyCmd: true });
+  return { ...workspace, ...verification, machine, machineSize, baseRef: optStr(args.baseRef), spaceId: scope.spaceId };
 }
 
 /** @param {any[]} candidates */
@@ -168,12 +121,6 @@ function pickFirstDefined(candidates) {
     if (c !== undefined && c !== null) return c;
   }
   return undefined;
-}
-
-/** @param {any} runtime @param {any} bot @param {any} tc */
-function resolveTrustedSpaceId(runtime, bot, tc) {
-  const ctxSpace = typeof runtime?.ctx?.get === 'function' ? runtime.ctx.get('cloudSpaceId') : null;
-  return optStr(runtime?.spaceId) || optStr(bot.spaceId) || optStr(ctxSpace) || optStr(tc.spaceId) || undefined;
 }
 
 /** @param {any} runtime @param {string} method @param {string} botId */
@@ -188,7 +135,6 @@ function resolveTrustedWorkPolicies(runtime, caller, exec, options) {
   const opts = options ?? {};
   const botId = bot.id;
   return {
-    spaceId: resolveTrustedSpaceId(runtime, bot, tc),
     pathPrefixes: pickFirstDefined([tc.pathPrefixes, bot.pathPrefixes, callRuntimePolicyGetter(runtime, 'getDevicePathPrefixes', botId), opts.pathPrefixes]),
     commandPrefixes: pickFirstDefined([tc.commandPrefixes, bot.commandPrefixes, callRuntimePolicyGetter(runtime, 'getDeviceCommandPrefixes', botId), opts.commandPrefixes]),
     sealPolicy: pickFirstDefined([tc.sealPolicy, bot.sealPolicy, callRuntimePolicyGetter(runtime, 'getSealPolicy', botId), opts.sealPolicy]),
@@ -209,13 +155,14 @@ function buildSubmitSpecFromArgs(runtime, caller, args, validated, itemUid, exec
     parentSessionId: caller.sessionId,
     machine: args.machine,
     machineKind: validated.machine.machineKind,
+    spaceId: validated.spaceId,
     machineId: validated.machine.machineId,
     machineSize: validated.machineSize,
     workspaceRef: validated.workspaceRef,
     workspaceRefs: args.workspaceRefs,
     multiRepo: args.multiRepo,
     repos: args.repos,
-    cwd: validated.safeCwd,
+    cwd: validated.cwd,
     prompt: String(args.prompt ?? '').trim(),
     title: args.title,
     doneMeans: args.doneMeans,
@@ -227,7 +174,7 @@ function buildSubmitSpecFromArgs(runtime, caller, args, validated, itemUid, exec
     into: validated.into,
     baseRef: validated.baseRef,
     branchName: args.branchName,
-    useWorktree: validated.into === 'new-worktree',
+    useWorktree: validated.useWorktree,
     keepWorktree: args.keepWorktree,
     estimatedUsd: args.estimatedUsd,
     ...trusted,
@@ -239,32 +186,31 @@ function buildSubmitSpecFromArgs(runtime, caller, args, validated, itemUid, exec
 /** @param {any} runtime @param {any} caller @param {any} args @param {any} deps */
 export async function executeWorkStart(runtime, caller, args, deps) {
   const { options, exec, requireConfirm, resolveWorktreeRunner, resolveItemUid, reportToolAsyncError } = deps;
-  const worktreeRunner = resolveWorktreeRunner(runtime, options);
-  const validated = validateWorkStartInputs(runtime, worktreeRunner, args);
-  if (!validated.ok) {
-    return errOut(validated.code ? `${validated.code}: ${validated.error}` : String(validated.error));
-  }
-
-  const initialTarget = validated.machine.machineKind === 'local'
-    ? resolveWorkerTarget(runtime, caller, args, options)
-    : { ok: true, kind: validated.machine.machineKind, agentName: validated.machine.machineRef || validated.machine.machineKind, model: args.workerModel ?? null };
-  if (!initialTarget.ok) return errOut(initialTarget.error);
-
-  const refused = await confirmWorkStart(runtime, caller, args, initialTarget, worktreeRunner, validated, exec, requireConfirm);
-  if (refused) return refused;
-
-  const itemUid = args.itemUid ? resolveItemUid(runtime.itemsStore, args.itemUid) : null;
-  const controlBridge = options?.controlBridge ?? runtime.controlBridge;
-  const engine = runtime.executionEngine ?? createExecutionEngine({
-    runtime, worktreeRunner, controlBridge,
-    onError: (/** @type {any} */ tag, /** @type {any} */ err, /** @type {any} */ meta) => reportToolAsyncError(runtime, tag, err, meta),
-  });
-
   try {
+    const controlBridge = resolveControlBridge(runtime, options);
+    const scope = resolveTrustedMachineCaller(runtime, caller, exec);
+    const validated = await validateWorkStartInputs(args, scope, controlBridge, exec?.signal);
+    const worktreeRunner = validated.into === 'report' ? null : resolveWorktreeRunner(runtime, options);
+    if (validated.cwd && ['local', 'cloud'].includes(validated.machine.machineKind)) {
+      validated.cwd = typeof worktreeRunner.validateWorkerCwd === 'function'
+        ? worktreeRunner.validateWorkerCwd(validated.cwd)
+        : validateWorkerCwd(validated.cwd, { metaRoot: botMetaDir(runtime.dshHome), dshHome: runtime.dshHome });
+    }
+    const initialTarget = validated.machine.machineKind === 'local'
+      ? resolveWorkerTarget(runtime, caller, args, options) : { ok: true };
+    if (!initialTarget.ok) return errOut(initialTarget.error);
+    const refused = await confirmWorkStart(caller, args, initialTarget, worktreeRunner, validated, exec, requireConfirm);
+    if (refused) return refused;
+
+    const itemUid = args.itemUid ? resolveItemUid(runtime.itemsStore, args.itemUid) : null;
+    const engine = runtime.executionEngine ?? createExecutionEngine({
+      runtime, worktreeRunner, controlBridge,
+      onError: (/** @type {any} */ tag, /** @type {any} */ err, /** @type {any} */ meta) => reportToolAsyncError(runtime, tag, err, meta),
+    });
     const result = await engine.submitExecution(
       buildSubmitSpecFromArgs(runtime, caller, args, validated, itemUid, exec, options),
       {
-        allowCustomVerifyCmd: Boolean(validated.verifyCmd),
+        allowCustomVerifyCmd: Boolean(validated.verifyArgv),
         worktreeRunner,
         controlBridge,
         exec,

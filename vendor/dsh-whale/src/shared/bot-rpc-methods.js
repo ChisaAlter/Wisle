@@ -200,6 +200,7 @@ export const RPC_METHODS = Object.freeze({
   ITEMS_OWNER_LIST: 'bots.items.owner.list',
   ITEMS_OWNER_SHOW: 'bots.items.owner.show',
   ITEMS_OWNER_COMMENT: 'bots.items.owner.comment',
+  ITEMS_OWNER_REVIEW: 'bots.items.owner.review',
   ITEMS_OWNER_STATUS: 'bots.items.owner.status',
   ITEMS_OWNER_SNOOZE: 'bots.items.owner.snooze',
   ITEMS_OWNER_OPENED: 'bots.items.owner.opened',
@@ -250,6 +251,7 @@ export const RPC_METHODS = Object.freeze({
   CREW_ADOPT: 'bots.crew.adopt',
   CREW_RELEASE: 'bots.crew.release',
   CREW_LIST: 'bots.crew.list',
+  CREW_CANDIDATES: 'bots.crew.candidates',
   DECISIONS_READ: 'bots.decisions.read',
   DECISIONS_APPEND: 'bots.decisions.append',
   GROUPS_APPROVE_PLAN: 'bots.groups.approvePlan',
@@ -272,4 +274,6 @@ export const RPC_METHODS = Object.freeze({
   VOICE_TOGGLE: 'bots.voice.toggle',
   PERMISSIONS_RESOLVED: 'bots.permissions.resolved',
   PROJECTS_LIST: 'bots.projects.list',
+  PROJECTS_HISTORY: 'bots.projects.history',
+  PROJECTS_CONTINUE: 'bots.projects.continue',
 });

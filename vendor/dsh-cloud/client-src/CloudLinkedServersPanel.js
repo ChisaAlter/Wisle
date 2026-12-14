@@ -231,6 +231,12 @@ function CreateLinkedServerForm({ name, serverOrigin, allowAny, submitting, disa
   );
 }
 
+/** @param {boolean} selfHosted @param {string} origin @param {any[]} servers */
+function currentNodeLabel(selfHosted, origin, servers) {
+  if (!selfHosted) return 'launcher.officialCloud';
+  return servers.some(srv => srv.serverOrigin === origin) ? 'account.linkedNode' : 'launcher.selfHosted';
+}
+
 const DEFAULT_PANEL_FORM = Object.freeze({
   name: '',
   serverOrigin: '',
@@ -253,16 +259,17 @@ export function CloudLinkedServersPanel({ state, cloudStore, t }) {
   }));
 
   const feedbackSeqRef = React.useRef(0);
-  const currentUserId = String(state.user?.id || state.user?.userId || '').trim();
+  const currentUserId = state.user?.id || state.user?.userId;
   const contextKey = `${Boolean(state.signedIn)}|${state.serverOrigin || ''}|${currentUserId}`;
   React.useEffect(() => {
-    patchForm({ submitting: false, copied: false, feedback: null });
+    setRawForm(DEFAULT_PANEL_FORM);
   }, [contextKey]);
 
   const servers = Array.isArray(state.linkedServers) ? state.linkedServers : [];
   const canManage = Boolean(state.linkedServersEnabled);
   const isSelfHosted = state.serverMode === 'self-hosted';
-  const currentOrigin = typeof state.serverOrigin === 'string' ? state.serverOrigin.replace(/\/+$/, '') : '';
+  const currentOrigin = String(state.serverOrigin || '').replace(/\/+$/, '');
+  const nodeLabel = currentNodeLabel(isSelfHosted, currentOrigin, servers);
 
   const handleCreate = async () => {
     const trimmedName = form.name.trim();
@@ -319,10 +326,10 @@ export function CloudLinkedServersPanel({ state, cloudStore, t }) {
         h(
           'span',
           { 'data-cloud-current-node-badge': isSelfHosted ? 'self-hosted' : 'official' },
-          h(Tag, { tone: 'outline' }, isSelfHosted ? t('launcher.selfHosted') : t('launcher.officialCloud')),
+          h(Tag, { tone: 'outline' }, t(nodeLabel)),
         ),
       ),
-      isSelfHosted
+      isSelfHosted && state.officialAvailable !== false
         ? h(
           Button,
           {

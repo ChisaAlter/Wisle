@@ -154,8 +154,10 @@ internal fun NativeComposer(
     val sessionId = state.sessionId
 
     // Guard IME composition so async host/draft updates do not reset Pinyin/Wubi composing spans.
-    var lastLocalText by remember(state.epoch, sessionId) { mutableStateOf(draft) }
-    var fieldValue by rememberSaveable(state.epoch, sessionId, stateSaver = TextFieldValue.Saver) {
+    // The parent scopes this editor to the computer, space and session. A transport
+    // reconnect changes state.epoch but must not move the caret or restart the IME.
+    var lastLocalText by remember(sessionId) { mutableStateOf(draft) }
+    var fieldValue by rememberSaveable(sessionId, stateSaver = TextFieldValue.Saver) {
         mutableStateOf(TextFieldValue(draft, TextRange(draft.length)))
     }
     LaunchedEffect(draft) {
@@ -165,9 +167,8 @@ internal fun NativeComposer(
         lastLocalText = draft
     }
 
-    val editable = sessionId.isNotBlank() && !state.loading
-    val available = editable && !state.offline && !state.busy
-    val controlAvailable = sessionId.isNotBlank() && !state.offline && !state.busy
+    val editable = sessionId.isNotBlank()
+    val available = editable && !state.loading && !state.offline && !state.busy
     val attachmentAnchor = remember { NativeMenuAnchor() }
     var attachMenuOpen by remember { mutableStateOf(false) }
     var lightboxIndex by remember { mutableIntStateOf(-1) }
@@ -194,10 +195,10 @@ internal fun NativeComposer(
         attachMenuOpen = !attachMenuOpen
     }
 
-    val modelLabel = remember(state.modelOptions, state.modelCurrentProvider, state.modelCurrentId, state.model, state.modelCatalogLoading, state.loading) {
+    val modelLabel = remember(state.modelOptions, state.modelCurrentProvider, state.modelCurrentId, state.model, state.modelCatalogLoading, state.loading, state.offline) {
         state.modelOptions.find { it.provider == state.modelCurrentProvider && it.id == state.modelCurrentId }?.label
             ?: state.modelCurrentId.ifBlank { state.model }
-                .ifBlank { if (state.loading || state.modelCatalogLoading) "正在同步模型…" else "选择模型" }
+                .ifBlank { if (!state.offline && (state.loading || state.modelCatalogLoading)) "正在同步模型…" else "选择模型" }
     }
     val effortLabel = remember(state.modelOptions, state.modelCurrentProvider, state.modelCurrentId, state.modelCurrentEffort) {
         state.modelOptions.find { it.provider == state.modelCurrentProvider && it.id == state.modelCurrentId }
@@ -555,7 +556,7 @@ internal fun NativeComposer(
                                 modifier = Modifier
                                     .heightIn(min = 32.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .clickable(enabled = controlAvailable, role = Role.Button) {
+                                    .clickable(enabled = available, role = Role.Button) {
                                         onAction(NativeChatAction("planOff", sessionId))
                                     }
                                     .semantics(mergeDescendants = true) {
@@ -775,7 +776,7 @@ internal fun NativeComposer(
                                 .nativeMenuAnchor(modelAnchor)
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable(enabled = controlAvailable, role = Role.Button) {
+                                .clickable(enabled = available, role = Role.Button) {
                                     attachMenuOpen = false
                                     onModel()
                                 }
@@ -821,7 +822,7 @@ internal fun NativeComposer(
                             glyph = NativeGlyph.Plus,
                             description = "添加文件或调用指令",
                             onClick = ::handleAttachClick,
-                            enabled = controlAvailable,
+                            enabled = available,
                             modifier = attachModifier,
                             hitWidth = 42.dp,
                             visualSize = 32.dp,
@@ -833,7 +834,7 @@ internal fun NativeComposer(
 
                     @Composable
                     fun permissionControl(compact: Boolean, modifier: Modifier = Modifier) {
-                        val permEnabled = controlAvailable && state.permissionOptions.isNotEmpty()
+                        val permEnabled = available && state.permissionOptions.isNotEmpty()
                         Row(
                             modifier
                                 .nativeMenuAnchor(permissionAnchor)
@@ -886,7 +887,7 @@ internal fun NativeComposer(
                                 glyph = NativeGlyph.Stop,
                                 description = "停止生成",
                                 onClick = { onAction(NativeChatAction("cancel", sessionId)) },
-                                enabled = controlAvailable,
+                                enabled = available,
                                 primary = true,
                                 hitWidth = 42.dp,
                                 visualSize = 34.dp,
@@ -964,7 +965,7 @@ internal fun NativeComposer(
                     selected = state.planOn,
                     glyph = NativeGlyph.Spark,
                     iconBadge = true,
-                    enabled = controlAvailable,
+                    enabled = available,
                     onClick = {
                         attachMenuOpen = false
                         onAction(NativeChatAction(if (state.planOn) "planOff" else "plan", sessionId))
@@ -982,7 +983,7 @@ internal fun NativeComposer(
                             detail = command.description,
                             glyph = NativeGlyph.Terminal,
                             iconBadge = true,
-                            enabled = controlAvailable,
+                            enabled = available,
                             onClick = {
                                 attachMenuOpen = false
                                 when (command.name) {
@@ -1030,7 +1031,7 @@ internal fun NativeApprovalCard(
     val approval = state.approval ?: return
     val colors = dsh()
     val rpcReady = approval.rpcId.isNotBlank()
-    val enabled = !state.busy && !state.offline && !state.loading && rpcReady
+    val enabled = !state.busy && !state.offline && !state.loading && state.readOnly.isBlank() && rpcReady
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = colors.composerSurface,
@@ -1126,13 +1127,14 @@ internal fun NativeApprovalCard(
             } else if (compactHeight) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(approval.actions.size, key = { approval.actions[it].id }) { index ->
-                        approvalAction(approval.actions[index], primary = index == 0)
+                        val action = approval.actions[index]
+                        approvalAction(action, primary = action.id == "allowed-once")
                     }
                 }
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    approval.actions.forEachIndexed { index, action ->
-                        approvalAction(action, primary = index == 0)
+                    approval.actions.forEach { action ->
+                        approvalAction(action, primary = action.id == "allowed-once")
                     }
                 }
             }

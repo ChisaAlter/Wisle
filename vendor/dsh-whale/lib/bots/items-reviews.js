@@ -4,6 +4,7 @@
  * machine for `items-store.js`.
  */
 import crypto from 'node:crypto';
+import { freezeDelivery, projectDelivery } from './review-delivery.js';
 import { createGitWorktreeManager } from 'dsh-shared/git-worktree';
 import {
   HEX_OID_RE,
@@ -162,6 +163,14 @@ export function createItemReviewOps(deps) {
     gitManager = null,
   } = deps;
 
+  const submission = db.prepare(`
+    SELECT actor, data FROM bot_item_events WHERE item_uid = ? AND kind = 'review'
+      AND json_extract(data, '$.action') = 'submitted' AND json_extract(data, '$.reviewUid') = ? LIMIT 1
+  `);
+  /** @param {any} row */
+  function delivery(row) {
+    return row ? projectDelivery(mapReviewRow(row), submission.get(row.item_uid, row.review_uid)) : null;
+  }
   const selectReviewByUid = db.prepare('SELECT * FROM bot_item_reviews WHERE review_uid = ?');
   const selectActiveReviewByItem = db.prepare(`
     SELECT * FROM bot_item_reviews
@@ -177,17 +186,17 @@ export function createItemReviewOps(deps) {
 
   /** @param {string} reviewUid */
   function getReview(reviewUid) {
-    return mapReviewRow(selectReviewByUid.get(String(reviewUid)));
+    return delivery(selectReviewByUid.get(String(reviewUid)));
   }
 
   /** @param {string} itemUid */
   function getActiveReview(itemUid) {
-    return mapReviewRow(selectActiveReviewByItem.get(String(itemUid)));
+    return delivery(selectActiveReviewByItem.get(String(itemUid)));
   }
 
   /** @param {string} itemUid */
   function listReviews(itemUid) {
-    return selectReviewsByItem.all(String(itemUid)).map(mapReviewRow);
+    return selectReviewsByItem.all(String(itemUid)).map(delivery);
   }
 
   /** @param {any} command @param {any} item @param {string} specDigest @param {string | null} candidateOid @param {string | null} targetKey */
@@ -241,10 +250,8 @@ export function createItemReviewOps(deps) {
     }
 
     const specDigest = computeItemSpecDigest(item);
-    const candidateOid = normalizeOptionalText(command.candidateOid, 'candidateOid', 128);
-    const targetKey = normalizeOptionalText(command.targetKey, 'targetKey', 512);
+    const { candidateOid, targetKey, expectedOid, binding } = freezeDelivery(db, item.uid, command);
     const candidateDigest = resolveSubmittedCandidateDigest(command, item, specDigest, candidateOid, targetKey);
-    const expectedOid = normalizeOptionalText(command.expectedOid, 'expectedOid', 128);
     const profileMeta = resolveHostVerifyProfile(command.verifyProfiles ?? verifyProfiles, command.profileId);
 
     const reviewUid = command.reviewUid ? requireString(command.reviewUid, 'reviewUid', 128) : crypto.randomUUID();
@@ -273,7 +280,7 @@ export function createItemReviewOps(deps) {
     }
     tx.append('review', principal.actor, {
       action: 'submitted',
-      reviewUid,
+      reviewUid, binding,
       candidateDigest,
       candidateOid,
       targetKey,
@@ -328,6 +335,9 @@ export function createItemReviewOps(deps) {
   function resolvePublishTargetFields(command, review) {
     const targetKey = normalizeOptionalText(command.targetKey, 'targetKey', 512) ?? review.targetKey;
     const expectedOid = normalizeOptionalText(command.expectedOid, 'expectedOid', 128) ?? review.expectedOid;
+    if ((review.targetKey && targetKey !== review.targetKey) || (review.expectedOid && expectedOid !== review.expectedOid)) {
+      throw new BotItemError('review_candidate_mismatch', 'Target changed; review the new baseline before publishing');
+    }
     const rawCandOid = normalizeOptionalText(command.candidateOid, 'candidateOid', 128);
     const rawDigest = normalizeOptionalText(command.candidateDigest ?? command.expectedSourceTreeOid, 'candidateDigest', 256);
     if (review.candidateDigest && rawDigest && !candidateDigestsMatch(review.candidateDigest, rawDigest)) {
@@ -495,27 +505,31 @@ export function createItemReviewOps(deps) {
     assertDependenciesSatisfied(db, item.uid);
 
     const existing = getActiveReview(item.uid);
-    if (existing && (existing.targetKey || existing.candidateOid || existing.phase === 'publishing')) {
+    if (command.reviewUid && command.reviewUid !== existing?.reviewUid) {
+      throw new BotItemError('review_changed', 'This submission is no longer active');
+    }
+    if (existing && (existing.kind === 'code' || existing.phase === 'publishing')) {
       throw new BotItemError(
         'publish_conflict',
         `Item ${item.uid} has an active publishable review (${existing.reviewUid}); complete two-phase publish instead`,
       );
     }
+    const reviewUid = existing?.reviewUid ?? crypto.randomUUID();
     if (existing) {
-      db.prepare("UPDATE bot_item_reviews SET phase = 'superseded', updated_at = ? WHERE review_uid = ?")
-        .run(now, existing.reviewUid);
+      if (existing.specDigest !== computeItemSpecDigest(item)) throw new BotItemError('item_changed', 'Item changed after submission');
+      db.prepare("UPDATE bot_item_reviews SET phase = 'settled', approver_principal = ?, updated_at = ? WHERE review_uid = ?")
+        .run(principal.approverPrincipal, now, reviewUid);
+    } else {
+      const specDigest = computeItemSpecDigest(item);
+      const runGeneration = Number(selectMaxGenStmt.get(item.uid)?.max_gen ?? 0) + 1;
+      db.prepare(`
+        INSERT INTO bot_item_reviews (
+          review_uid, item_uid, phase, spec_digest, candidate_digest,
+          profile_id, profile_digest, target_key, expected_oid, candidate_oid,
+          run_generation, approver_principal, created_at, updated_at
+        ) VALUES (?, ?, 'settled', ?, 'owner_accepted', NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?)
+      `).run(reviewUid, item.uid, specDigest, runGeneration, principal.approverPrincipal, now, now);
     }
-
-    const reviewUid = crypto.randomUUID();
-    const specDigest = computeItemSpecDigest(item);
-    const runGeneration = Number(selectMaxGenStmt.get(item.uid)?.max_gen ?? 0) + 1;
-    db.prepare(`
-      INSERT INTO bot_item_reviews (
-        review_uid, item_uid, phase, spec_digest, candidate_digest,
-        profile_id, profile_digest, target_key, expected_oid, candidate_oid,
-        run_generation, approver_principal, created_at, updated_at
-      ) VALUES (?, ?, 'settled', ?, 'owner_accepted', NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?)
-    `).run(reviewUid, item.uid, specDigest, runGeneration, principal.approverPrincipal, now, now);
 
     const tx = createTxContext(db, item.uid);
     const note = normalizeOptionalText(command.note, 'note', ITEM_LIMITS.note);
@@ -573,7 +587,10 @@ export function createItemReviewOps(deps) {
     const preReview = p.reviewUid ? getReview(p.reviewUid) : (p.uid ? getActiveReview(requireItem(p.uid).uid) : null);
     if (!preReview) return p.candidateDigest ?? p.expectedSourceTreeOid;
     const candRef = String(p.sourceRef ?? p.candidateOid ?? preReview.candidateOid ?? '').trim();
-    resolveExpectedSourceTreeOidForPublish(preReview, candRef, repoPath, p.expectedSourceTreeOid);
+    const tree = resolveExpectedSourceTreeOidForPublish(preReview, candRef, repoPath, p.expectedSourceTreeOid);
+    if (candRef !== preReview.candidateOid && resolveGitTreeOidSync(repoPath, candRef) !== tree) {
+      throw new BotItemError('oid_drift', 'Source branch changed since this candidate was submitted');
+    }
     if (p.candidateDigest) return p.candidateDigest;
     return parseCandidateDigest(preReview.candidateDigest).kind === 'commit-oid'
       ? preReview.candidateDigest
