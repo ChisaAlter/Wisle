@@ -396,6 +396,7 @@ export function ChatView({
     loadedTurns: turnNavigationItems,
     transcriptView,
     layoutMode,
+    coldLayoutSignature: pageMemory.signature,
     onColdLayoutInvalidated,
   })
   const { rows, reveal } = useOpeningRows(entries, turnNavigationItems, openState === 'open',

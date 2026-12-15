@@ -282,8 +282,8 @@ export class ChatViewport {
   }
 
   /** Clear cached cold heights and wake parked pages so they re-measure under the current layout. */
-  invalidateColdLayout(sync = false): void {
-    this.cold.invalidateLayout(this.elements?.column ?? null, sync)
+  invalidateColdLayout(sync = false): boolean {
+    return this.cold.invalidateLayout(this.elements?.column ?? null, sync)
   }
 
   /** Discard geometry-dependent landing knowledge while retaining scroll attribution. */

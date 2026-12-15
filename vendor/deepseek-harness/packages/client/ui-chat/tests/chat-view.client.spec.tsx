@@ -1746,6 +1746,59 @@ describe('ChatView', () => {
     afterModeChange.unmount()
   })
 
+  it('aligns middle-turn reading anchor after cross-session pageMemory signature invalidation wakes parked pages', () => {
+    const turns = Array.from({ length: 16 }, (_, i) => [
+      userInTurn(3 * i + 1, `prompt ${i + 1}`, i + 1), assistant(3 * i + 2, `reply ${i + 1}`, i + 1),
+    ]).flat()
+    const saved = { anchorKey: 'fixture:user:28', anchorTurn: 10, anchorTop: 12, scrollTop: 1800, history: { turn: 10, seq: SessionSeq(27) } }
+    const pages = new Map<SessionId, { position: typeof saved | null; signature?: string; mode?: string; pages: Map<number, { keys: string; height: number; text: string; tails: string }> }>()
+    const h = makeHarness({ nodes: turns })
+    h.props.chatScroll.pages = pages
+    h.chatScroll.save(saved)
+    const first = render(<h.ChatView {...h.props} />)
+    const firstPage = first.container.querySelector<HTMLElement>('[data-chat-page="1"]')!
+    const pageKeys = JSON.stringify(
+      Array.from(firstPage.querySelectorAll<HTMLElement>('[data-chat-flow-key]'), row =>
+        row.dataset.chatGroupKey !== undefined
+          ? JSON.stringify(['group', row.dataset.chatGroupKey])
+          : JSON.stringify(['node', row.dataset.chatNodeKey, row.dataset.chatGroupPart ?? null])),
+    )
+    first.unmount()
+
+    const scroller = document.createElement('div')
+    scroller.setAttribute('data-conversation-scroll', '')
+    document.body.appendChild(scroller)
+    installScrollMetrics(scroller, 3000, 400)
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === scroller) return { top: 0, bottom: 400 } as DOMRect
+      if (this.dataset.chatAnchorKey === 'fixture:user:28') {
+        const parked = scroller.querySelector('[data-chat-page="1"]')?.hasAttribute('data-chat-parked') ?? false
+        const offset = parked ? 1200 : 1680
+        const top = offset - scroller.scrollTop
+        return { top, bottom: top + 40 } as DOMRect
+      }
+      return { top: 0, bottom: 40 } as DOMRect
+    })
+
+    h.chatScroll.save(saved)
+    pages.set(SID, {
+      position: saved,
+      signature: 'compact:all|999|14px|20px|100',
+      mode: 'compact:all',
+      pages: new Map([[1, { keys: pageKeys, height: 420, text: 'prompt 1\nreply 1', tails: '[]' }]]),
+    })
+    const reopened = render(<h.ChatView {...h.props} />, { container: scroller })
+    try {
+      expect(reopened.container.querySelector('[data-chat-page="1"] [data-chat-search-text]')).toBeNull()
+      const anchor = reopened.container.querySelector<HTMLElement>('[data-chat-anchor-key="fixture:user:28"]')!
+      expect(scroller.scrollTop).toBe(1668)
+      expect(anchor.getBoundingClientRect().top).toBe(12)
+    } finally {
+      reopened.unmount()
+      scroller.remove()
+    }
+  })
+
   it('omits aria-expanded on disabled verbose TurnProcess controls and keeps page turn ranges contiguous when a boundary anchor is missing', () => {
     const h = makeCompletionHarness('verbose', 'completion')
     const view = render(<h.ChatView {...h.props} />)

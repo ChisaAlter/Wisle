@@ -374,7 +374,7 @@ export class ColdRows {
   }
 
   /** Invalidate all cached cold heights and wake parked pages so they re-measure under the new layout. */
-  invalidateLayout(column: HTMLElement | null = this.column, sync = true): void {
+  invalidateLayout(column: HTMLElement | null = this.column, sync = true): boolean {
     const targets = new Set<HTMLElement>(this.watched)
     if (column !== null) {
       for (const page of column.querySelectorAll<HTMLElement>('[data-chat-page][data-chat-parked], [data-chat-cold]')) {
@@ -396,6 +396,7 @@ export class ColdRows {
       this.coldObserver?.unobserve(row)
       this.coldObserver?.observe(row)
     }
+    return parked.length > 0
   }
 
   /** Re-evaluate width, font, zoom and presentation mode; invalidate cold heights on change. */

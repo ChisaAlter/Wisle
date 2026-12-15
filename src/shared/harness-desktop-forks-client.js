@@ -159,7 +159,6 @@ const CLIENT_FILES = [
   'packages/client/ui-diff/src/client/panel-model.ts',
   'packages/client/ui-diff/src/client/review-hunks.ts',
   'packages/client/ui-directory-picker-browse/src/client/DirectoryBrowser.tsx',
-  'packages/client/ui-dockkit/src/components/DockSurface.tsx',
   'packages/client/ui-dockkit/src/components/TabPanel.tsx',
   'packages/client/ui-dockkit/src/components/dockkit.module.css',
   'packages/client/ui-files/src/client/CodeEditorSurface.module.css',
