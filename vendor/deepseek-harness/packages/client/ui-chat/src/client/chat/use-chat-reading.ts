@@ -72,6 +72,12 @@ export class ChatReading {
 
   /** Save the outgoing view's actual position without moving it or publishing unmount-time state. */
   rememberPosition(): void {
+    // A settled tail has no saved anchor. Don't force layout while React is
+    // tearing down its siblings. A gesture can precede the first scroll event.
+    if (this.state.followingTail && !this.pending && !this.viewport.hasReaderIntent) {
+      this.store.save(null)
+      return
+    }
     const scroll = this.viewport.readScroll()
     if (scroll === null) return
     const following = this.follow.nearBottom(scroll.metrics)
@@ -275,16 +281,16 @@ export class ChatReading {
  * @param viewport - turn-aware DOM operations.
  * @param store - Session-owned semantic scroll memory.
  * @param initialTurn - latest loaded turn before the first landing.
+ * @param opened - a warm initial window already owns the latest turn.
  * @returns the reading owner and its React-visible state.
  */
 export function useChatReading(
-  viewport: ChatViewport, store: PositionStore, initialTurn: number | null,
+  viewport: ChatViewport, store: PositionStore, initialTurn: number | null, opened: boolean,
 ): { reading: ChatReading; state: ChatReadingState } {
-  const [state, setState] = useState<ChatReadingState>(() => ({
-    initialized: false,
-    followingTail: store.read() === null,
-    activeTurn: initialTurn,
-  }))
+  const [state, setState] = useState<ChatReadingState>(() => {
+    const followingTail = store.read() === null
+    return { initialized: opened && followingTail, followingTail, activeTurn: initialTurn }
+  })
   const follow = useScrollFollow(state.followingTail, FOLLOW_THRESHOLD + 1)
   const [reading] = useState(() => new ChatReading(viewport, store, state, setState, follow))
   useLayoutEffect(() => { reading.setStore(store) }, [reading, store])

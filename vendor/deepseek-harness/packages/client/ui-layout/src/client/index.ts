@@ -204,8 +204,11 @@ export interface RightbarOwnerProps {
 /** Surfaces owner share: empty — session facts arrive through session-maybe hooks. */
 export interface SurfacesOwnerProps {}
 
-/** Terminal drawer owner share: empty — session facts arrive through session-maybe hooks. */
-export interface TerminalDrawerOwnerProps {}
+/** Visibility is separate from Session lifetime: keep an opened PTY mounted on close. */
+export interface TerminalDrawerOwnerProps {
+  /** Absent for hosts that render the drawer directly. */
+  readonly collapsed?: boolean
+}
 
 /**
  * Titlebar trailing owner share: live layout widths (0 = closed) and the

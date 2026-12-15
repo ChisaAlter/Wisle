@@ -357,11 +357,23 @@ export type CommandRowProps = PropsRuntime<'conversation.chat.commandview'>
 /** Shared Chat store handle. */
 export type ChatStore = ReturnType<typeof createChatStore>
 
+/** A measured, released page. No component, subscription or DOM references. */
+export interface ReleasedPage {
+  readonly keys: string
+  readonly height: number
+  readonly text: string
+  readonly tails: string
+}
+
 /** In-memory reader position resilient to transcript reflow. */
 export interface ChatScrollPosition {
   readonly anchorKey: string
+  /** Group and split-part keys need their own turn lookup. */
+  readonly anchorTurn?: number
   readonly anchorTop: number
   readonly scrollTop: number
+  /** Turn boundary for restoring a seat outside a reopened Session's initial window. */
+  readonly history?: { readonly turn: number; readonly seq: SessionSeq }
 }
 
 /** Shared settings source for the performance row, composer, and turn tail. */
@@ -409,6 +421,8 @@ export interface ChatViewInjected {
   chatScroll: {
     save: (position: ChatScrollPosition | null) => void
     read: () => ChatScrollPosition | null
+    /** Bounded measurements; never hold live session bindings or views. */
+    pages?: Map<SessionId, { position: ChatScrollPosition | null; signature?: string; mode?: string; pages: Map<number, ReleasedPage> }>
   }
   forkAt: (seq: number) => void
 }
@@ -425,6 +439,7 @@ export type ChatFlowDataInjected = Pick<ChatViewInjected, 'keyedHooks'> & {
 export interface ChatFlowOwnerProps extends Pick<ChatNodeOwnerProps,
   'cwd' | 'openFile' | 'inspectCall' | 'forkAt' | 'loadImage'> {
   readonly entries: readonly RenderEntry[]
+  readonly pageMemory?: { readonly turn: number | undefined; readonly pages: Map<number, ReleasedPage> }
   readonly pendingInputs: readonly (PendingSubmission | InboxState['next-step'][number])[]
   readonly lastInputTurn: number | undefined
   readonly deferCollapse: boolean

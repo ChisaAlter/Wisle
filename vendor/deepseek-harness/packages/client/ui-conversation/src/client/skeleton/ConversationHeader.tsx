@@ -15,19 +15,10 @@ const useShellModeFallback: UseShellMode = selector => selector(FALLBACK_SHELL_M
 export function ConversationHeader({
   sessionId, useSession, useConversation, useShellMode, renderSlot,
 }: ConversationHeaderProps) {
-  const hasSession = useSession(s => s !== undefined)
-  const sessionBlank = useSession(s => s.blank)
-  const awaitingFirstTurn = useSession(s => s.awaitingFirstTurn)
-  const running = useSession(s => s.running)
-  const promptAttempted = useSession(s => s.promptAttempted)
-  const hasConversation = useConversation(c => c !== undefined)
+  const blankSession = useSession(s => s.blank && !s.running && !s.promptAttempted)
   const hasActiveTargets = useConversation(c => c.activeTargets.size > 0)
   const desktopTabs = (useShellMode ?? useShellModeFallback)(s => s.desktopTabs)
-
-  const phaseIsBlank = !hasSession || !hasConversation
-    ? true
-    : !(hasActiveTargets || (!sessionBlank && !awaitingFirstTurn) || running) && !promptAttempted
-  const blank = !hasSession || !hasConversation || (sessionBlank === true && phaseIsBlank)
+  const blank = blankSession === undefined || hasActiveTargets === undefined || (blankSession && !hasActiveTargets)
 
   return (
     <header

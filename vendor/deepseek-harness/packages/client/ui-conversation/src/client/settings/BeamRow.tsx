@@ -50,7 +50,7 @@ export function BeamRow({
   const appearance = useComposerBeamStyle(value => value)
   const presets = useComposerBeamPresets(value => value)
   const writable = useWritable(value => value)
-  const [panelOpen, setPanelOpen] = useState(false)
+  const [panelOpen, setPanelOpen] = useState<boolean>()
   const titleId = useId()
   const title: ConversationKey = 'settings.beam.title'
   const description: ConversationKey = 'settings.beam.description'
@@ -82,14 +82,16 @@ export function BeamRow({
           }}
         />
       </div>
-      <BeamSettingsModal
-        open={panelOpen}
-        value={appearance}
-        presets={presets}
-        onClose={() => { setPanelOpen(false) }}
-        onSave={saveComposerBeamConfiguration}
-        t={t}
-      />
+      {panelOpen !== undefined && (
+        <BeamSettingsModal
+          open={panelOpen}
+          value={appearance}
+          presets={presets}
+          onClose={() => { setPanelOpen(false) }}
+          onSave={saveComposerBeamConfiguration}
+          t={t}
+        />
+      )}
     </div>
   )
 }

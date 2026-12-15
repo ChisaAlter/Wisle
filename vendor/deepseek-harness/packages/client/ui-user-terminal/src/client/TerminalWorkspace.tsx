@@ -340,8 +340,10 @@ export function TerminalWorkspace({
     const el = rootRef.current
     if (el === null || typeof ResizeObserver === 'undefined') return
     wasOpen.current = false
-    const observer = new ResizeObserver(() => {
-      const measured = el.clientHeight
+    const observer = new ResizeObserver(([entry]) => {
+      // The drawer root has no padding. Reading clientHeight here used to
+      // flush pending layout of the entire frame even for a closed drawer.
+      const measured = Math.round(entry?.contentRect.height ?? el.clientHeight)
       if (measured > 0) setDrawerHeight(clampDrawerHeight(measured, window.innerHeight))
       const open = measured > 0
       const justOpened = open && !wasOpen.current

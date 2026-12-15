@@ -140,6 +140,8 @@ interface ContinuedTurnReport {
     readonly persistedChunks: number
     readonly toolCalls: number
     readonly toolResults: number
+    /** In-page timings start at the trusted click; wall timings also include Playwright's locator work. */
+    readonly userRender?: UserRenderProbeResult
     readonly clickToUserEchoMs: number
     readonly clickToFirstChunkMs: number
     readonly firstChunkToSettledMs: number
@@ -513,7 +515,11 @@ function toolStream(index: number, marker: string): StreamChunk[] {
 function performanceReplayOverride(
   turnCount: number,
   turnSpec: (index: number) => ConversationTurnSpec,
+  resume = false,
 ): ReplayOverrideDoc {
+  // The enabled composer requests a suggestion on reopening a completed
+  // turn and after every reply. It shares the session's positional stream.
+  const suggestion = (): ReplayEntry => ({ kind: 'chunks', chunks: textStream(['NO_SUGGESTION'], 256) })
   const continuationEntries = Array.from(
     { length: turnCount },
     (_, offset): ReplayEntry[] => {
@@ -524,11 +530,11 @@ function performanceReplayOverride(
         chunks: textStream(spec.deltas, Math.ceil(spec.prompt.length / 4)),
       }
       return spec.toolResultMarker === undefined
-        ? [finalResponse]
-        : [{ kind: 'chunks', chunks: toolStream(index, spec.toolResultMarker) }, finalResponse]
+        ? [finalResponse, suggestion()]
+        : [{ kind: 'chunks', chunks: toolStream(index, spec.toolResultMarker) }, finalResponse, suggestion()]
     },
   ).flat()
-  return continuationEntries
+  return resume ? [suggestion(), ...continuationEntries] : continuationEntries
 }
 
 function rounded(value: number): number {
@@ -635,11 +641,22 @@ async function stopMutationProbe(page: Page): Promise<MutationProbeResult> {
   })
 }
 
+function sendButton(page: Page): Locator {
+  return page.locator('[data-composer-card]').getByRole('button', { name: 'Send message', exact: true })
+}
+
+// A document-wide text query concatenates every released page on each poll.
+// Only the latest real bubble (never the draft, search text or rail) can pass.
+function waitForMessage(page: Page, role: 'user' | 'assistant', marker: string): Promise<void> {
+  return page.locator(`[data-chat-flow] [data-dsh-message-role="${role}"]`).last()
+    .getByText(marker, { exact: false }).last().waitFor({ state: 'visible', timeout: 15_000 })
+}
+
 async function startUserRenderProbe(
   page: Page,
   marker: string,
 ): Promise<void> {
-  const send = page.getByRole('button', { name: 'Send message', exact: true })
+  const send = sendButton(page)
   await send.waitFor({ timeout: 15_000 })
   await expect.poll(() => send.isEnabled(), { timeout: 15_000 }).toBe(true)
   await page.evaluate((expectedMarker) => {
@@ -656,15 +673,8 @@ async function startUserRenderProbe(
       pollForMarker?: () => void
     } = { batches: 0, records: 0 }
     const transcriptContainsMarker = (): boolean => {
-      // The composer projects the draft into a backdrop and hidden sizing
-      // mirror; only a matching text node outside that card proves delivery.
-      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT)
-      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-        if (!node.textContent?.includes(expectedMarker)) continue
-        const parent = node.parentElement
-        if (parent !== null && parent.closest('[data-composer-card]') === null) return true
-      }
-      return false
+      const users = target.querySelectorAll('[data-chat-flow] [data-dsh-message-role="user"]')
+      return users[users.length - 1]?.textContent?.includes(expectedMarker) === true
     }
     const markDomVisible = (): void => {
       if (
@@ -717,8 +727,7 @@ async function startUserRenderProbe(
 }
 
 async function triggerUserRenderProbe(page: Page): Promise<void> {
-  const send = page.getByRole('button', { name: 'Send message', exact: true })
-  await send.click()
+  await sendButton(page).click()
 }
 
 async function stopUserRenderProbe(
@@ -798,7 +807,7 @@ async function stopUserRenderProbe(
 }
 
 async function stableCount(
-  locator: Locator,
+  locator: Locator | (() => Promise<number>),
   accepts: (count: number) => boolean,
   timeoutMs = 60_000,
 ): Promise<number> {
@@ -806,7 +815,7 @@ async function stableCount(
   let previous = -1
   let stableReads = 0
   while (performance.now() < deadline) {
-    const count = await locator.count()
+    const count = await (typeof locator === 'function' ? locator() : locator.count())
     stableReads = accepts(count) && count === previous ? stableReads + 1 : 0
     if (stableReads >= 4) return count
     previous = count
@@ -816,11 +825,19 @@ async function stableCount(
 }
 
 async function conversationTurns(page: Page): Promise<number> {
-  // Loaded-window turn count: one mounted turn-tail footer per settled turn in
-  // the window (context keys are `${kind.length}:${kind}${id}`). The stats
-  // strip cannot serve as this probe: its counts ride the whole-log
-  // sessionStats projection and stay fixed across paging by design.
-  return stableCount(page.locator('[data-chat-flow-key^="9:turn-tail"]'), count => count > 0)
+  // Count actual footer identities, including the measured seats released
+  // offscreen. Reading both sets in one task avoids racing a page swap.
+  return stableCount(() => page.evaluate(() => {
+    const live = Array.from(document.querySelectorAll<HTMLElement>('[data-chat-flow-key^="9:turn-tail"]'),
+      row => row.dataset.chatFlowKey!)
+    const released = Array.from(document.querySelectorAll<HTMLElement>('[data-chat-parked]'),
+      row => JSON.parse(row.dataset.chatParked!) as string[]).flat()
+    const keys = live.concat(released)
+    if (keys.some(key => !key.startsWith('9:turn-tail')) || new Set(keys).size !== keys.length) {
+      throw new Error('duplicate or invalid turn footer in loaded history')
+    }
+    return live.length === 0 ? 0 : keys.length
+  }), count => count > 0)
 }
 
 function retainedDelta(
@@ -931,23 +948,29 @@ async function openPerformancePage(
   world: PerformanceWorld,
   expectedSessions: number,
 ): Promise<Locator> {
-  await world.page.goto(world.scaffold.authenticatedUrl, { waitUntil: 'load' })
-  await world.page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+  // The cardinality scenario measures a workspace disclosure. Continuation
+  // runs use Wisle's default flat list instead, just like a fresh profile.
+  if (expectedSessions > 1) {
+    await world.page.addInitScript(() => {
+      localStorage.setItem('dsh.workspace.view.v5', JSON.stringify({
+        groupBy: 'workspace', orderBy: 'updated', groupExpansion: {}, sessionOrderByAccount: {},
+      }))
+    })
+  }
+  // Count the fixture before the client can create its initial blank draft.
   const workspace = await world.scaffold.ctx.workspaceRegistry.resolveByPath(world.scaffold.workspaceCwd)
   if (workspace === undefined) throw new Error('performance workspace was not registered')
   expect(workspace.sessionIds.length).toBe(expectedSessions)
+  await world.page.goto(world.scaffold.authenticatedUrl, { waitUntil: 'load' })
+  await world.page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
   const group = world.page.locator(`[data-row-key="workspace:${String(workspace.id)}"]`)
-  await group.waitFor({ state: 'visible', timeout: 30_000 })
+  if (expectedSessions > 1) await group.waitFor({ state: 'visible', timeout: 30_000 })
   return group
 }
 
 async function openLongHistory(page: Page): Promise<number> {
-  await page.getByRole('button', { name: 'Search sessions', exact: true }).click()
-  await page.getByPlaceholder('Search session names', { exact: true }).fill('LONG_PERF_SENTINEL')
-  const results = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
-  await expect.poll(() => results.count(), { timeout: 60_000 }).toBe(1)
-  await results.first().click()
-  await page.getByRole('tab', { name: 'Chat', exact: true }).waitFor({ timeout: 30_000 })
+  await page.locator(`[data-row-key="session:${LONG_SESSION_ID}"]`).click()
+  await page.locator(`[data-conversation-session="${LONG_SESSION_ID}"] [data-chat-flow-key]`).last().waitFor({ state: 'attached' })
   return conversationTurns(page)
 }
 
@@ -979,14 +1002,20 @@ async function continueConversation(
     expect(composerFill.value).toBe(spec.prompt.length)
 
     const eventStart = world.sessionEvents.length
+    // Compare actual interaction latency across different DOM sizes without
+    // conflating it with the test runner's full-document button lookup.
+    if (options.startingTurns > 0) await startUserRenderProbe(world.page, spec.userMarker)
     await startMutationProbe(world.page)
     const streamBefore = await chromiumMetrics(cdp)
     const streamStarted = performance.now()
     const settled = world.scaffold.whenTurnSettled(60_000)
-    await world.page.getByRole('button', { name: 'Send message', exact: true }).click()
-    await world.page.getByText(spec.userMarker, { exact: false }).last().waitFor({ timeout: 15_000 })
+    await triggerUserRenderProbe(world.page)
+    // As in the post-soak probe, keep locator work outside the in-page clock.
+    // Runner wall time includes the wait and is not a presentation metric.
+    const userRender = options.startingTurns > 0 ? await stopUserRenderProbe(world.page, spec.userMarker) : undefined
+    await waitForMessage(world.page, 'user', spec.userMarker)
     const clickToUserEchoMs = performance.now() - streamStarted
-    await world.page.getByText(spec.firstMarker, { exact: false }).last().waitFor({ timeout: 15_000 })
+    await waitForMessage(world.page, 'assistant', spec.firstMarker)
     const clickToFirstChunkMs = performance.now() - streamStarted
     const settledSessionId = await settled
     if (liveSessionId === undefined) {
@@ -998,7 +1027,7 @@ async function continueConversation(
       () => world.page.locator('[data-streaming="true"]').count(),
       { timeout: 15_000 },
     ).toBe(0)
-    await world.page.getByText(spec.doneMarker, { exact: false }).last().waitFor({ timeout: 15_000 })
+    await waitForMessage(world.page, 'assistant', spec.doneMarker)
     const clickToSettledMs = performance.now() - streamStarted
     const streamAfter = await chromiumMetrics(cdp)
     const mutations = await stopMutationProbe(world.page)
@@ -1051,6 +1080,7 @@ async function continueConversation(
         persistedChunks: chunks.length,
         toolCalls: toolCalls.length,
         toolResults: toolResults.length,
+        ...(userRender === undefined ? {} : { userRender }),
         clickToUserEchoMs: rounded(clickToUserEchoMs),
         clickToFirstChunkMs: rounded(clickToFirstChunkMs),
         firstChunkToSettledMs: rounded(clickToSettledMs - clickToFirstChunkMs),
@@ -1115,13 +1145,13 @@ async function measurePostSoakUserRender(
     browserAfter,
     performance.now() - fullTurnStarted,
   )
-  await world.page.getByText(spec.firstMarker, { exact: false }).last().waitFor({ timeout: 15_000 })
+  await waitForMessage(world.page, 'assistant', spec.firstMarker)
   const settledSessionId = await settled
   await expect.poll(
     () => world.page.locator('[data-streaming="true"]').count(),
     { timeout: 15_000 },
   ).toBe(0)
-  await world.page.getByText(spec.doneMarker, { exact: false }).last().waitFor({ timeout: 15_000 })
+  await waitForMessage(world.page, 'assistant', spec.doneMarker)
   const fullTurnMs = performance.now() - fullTurnStarted
 
   const turnEvents = world.sessionEvents.slice(eventStart)
@@ -1340,9 +1370,10 @@ describe('manual web performance: complex workspace and history', () => {
   it('reports default 24-turn history plus eight continued turns', async () => {
     const world = await launchPerformanceWorld({
       browser,
-      replay: performanceReplayOverride(COMPARISON_TURNS, comparisonTurn),
+      replay: performanceReplayOverride(COMPARISON_TURNS, comparisonTurn, true),
       seedLongHistory: true,
     })
+    const failures: unknown[] = []
     try {
       await openPerformancePage(world, 1)
       const cdp = await world.page.context().newCDPSession(world.page)
@@ -1365,15 +1396,24 @@ describe('manual web performance: complex workspace and history', () => {
       }, null, 2)}`)
       expect(world.tripwire.warnings).toEqual([])
       expect(world.tripwire.pageErrors).toEqual([])
+    } catch (error) {
+      failures.push(error)
+      console.error('WEB_PERF_RESUME_FAILURE', {
+        events: world.sessionEvents.slice(-12).map(event => event.type),
+        transcript: await world.page.evaluate(() => document.querySelector<HTMLElement>('[data-chat-flow]')?.innerText.slice(-600)).catch(() => undefined),
+        warnings: world.tripwire.warnings, pageErrors: world.tripwire.pageErrors,
+      })
     } finally {
-      await closePerformanceWorld(world)
+      await closePerformanceWorld(world).catch((error: unknown) => failures.push(error))
     }
+    if (failures.length === 1) throw failures[0]
+    if (failures.length > 1) throw new AggregateError(failures, 'web performance scenario and cleanup failed')
   })
 
   it('reports fully expanded 500-turn history plus eight continued turns', async () => {
     const world = await launchPerformanceWorld({
       browser,
-      replay: performanceReplayOverride(COMPARISON_TURNS, comparisonTurn),
+      replay: performanceReplayOverride(COMPARISON_TURNS, comparisonTurn, true),
       seedLongHistory: true,
     })
     const failures: unknown[] = []

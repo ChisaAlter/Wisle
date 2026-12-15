@@ -19,8 +19,7 @@
 }
 
 .frame {
-  /* ConversationRoot's scrollport already excludes the composer footer. */
-  --turn-rail-band: var(--dsh-conversation-viewport-height, 100dvh);
+  --turn-rail-band: 100dvh;
   --turn-preview-height: 100px;
 
   position: absolute;
@@ -41,9 +40,18 @@
   transform: translateY(-50%);
 }
 
+:global([data-conversation-scroll]) .frame {
+  /* The viewport composer overlays the scrollport. Only its live height,
+     not the frozen expanded reserve, occludes the marks. */
+  --turn-rail-band: max(0px, calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 0px)));
+}
+
 /* The frame's inner scroller: no visible scrollbar, no scroll chaining into
    the transcript, and gradient fades over the ends that can still scroll. */
 .scroller {
+  --dsh-composer-height: initial;
+  --dsh-conversation-viewport-height: initial;
+  --turn-rail-band: initial;
   position: relative;
   max-height: inherit;
   overflow-y: auto;

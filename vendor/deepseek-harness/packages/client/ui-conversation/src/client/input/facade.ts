@@ -945,18 +945,20 @@ export class SessionInputShell implements SessionInput {
     pending: Promise<SubmitOutcome>,
   ): void {
     pending.then(
-      (outcome) => { if (!this.dead(attempt)) this.applySinkOutcome(attempt, outcome) },
+      (outcome) => { this.applySinkOutcome(attempt, outcome) },
       (error: unknown) => { this.failSink(attempt, error) },
     )
   }
 
   /** Settle the message being sent as accepted when the sink learns the Host's acceptance before its outcome. */
   private acceptSink(attempt: SubmitAttempt): void {
-    if (this.dead(attempt) || this.core.sendingAttempt !== attempt) return
     this.applySinkOutcome(attempt, { kind: 'success' })
   }
 
   private applySinkOutcome(attempt: SubmitAttempt, outcome: SubmitOutcome): void {
+    // An Inbox acceptance can settle the attempt before its receipt. A late
+    // receipt must not republish the cleared draft or finish a newer edit.
+    if (this.dead(attempt) || this.core.sendingAttempt !== attempt) return
     const accepted = outcome.kind === 'success'
     if (accepted && attempt.attachmentIds.length > 0) {
       const sent = new Set(attempt.attachmentIds)
@@ -969,7 +971,7 @@ export class SessionInputShell implements SessionInput {
 
   /** Settle a send that ended without a Host outcome; the draft stays for correction. */
   private failSink(attempt: SubmitAttempt, error: unknown): void {
-    if (this.dead(attempt)) return
+    if (this.dead(attempt) || this.core.sendingAttempt !== attempt) return
     this.dispatchRun(({ type: 'sink-settled', attempt, ok: false, message: errorText(error) }))
   }
 

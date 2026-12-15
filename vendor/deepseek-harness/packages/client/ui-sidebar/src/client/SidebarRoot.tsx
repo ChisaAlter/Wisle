@@ -317,14 +317,19 @@ export function SidebarRoot({
     && (useShellMode === undefined || shellMode.capable)
   const persistentRail = unifiedChrome && !drawer && !windowsTitlebar
   const mainExpanded = !collapsed
+  const bindSessionPane = useCallback((element: HTMLDivElement | null) => {
+    if (element !== null) element.inert = collapsed
+  }, [collapsed])
   // In desktopTabs or persistentRail mode, keep wide content mounted without
   // running the legacy 56px rail collapse timer.
   const [settled, setSettled] = useState(collapsed)
   useEffect(() => {
-    if (drawer || desktopTabs || persistentRail || !collapsed) { setSettled(collapsed); return }
+    if (drawer) { setSettled(collapsed); return }
+    if (desktopTabs || persistentRail || windowsTitlebar) return
+    if (!collapsed) { setSettled(false); return }
     const timer = window.setTimeout(() => { setSettled(true) }, COLLAPSE_SETTLE_MS)
     return () => { window.clearTimeout(timer) }
-  }, [collapsed, drawer, desktopTabs, persistentRail])
+  }, [collapsed, drawer, desktopTabs, persistentRail, windowsTitlebar])
   const wide = persistentRail
     ? mainExpanded
     : (drawer || desktopTabs || (windowsTitlebar ? !collapsed : !collapsed || !settled))
@@ -355,7 +360,9 @@ export function SidebarRoot({
   const selectedTab = useStore(state => state.selectedTab)
   const activeTab = navTabs.some(row => row.id === selectedTab) ? selectedTab : SESSIONS_TAB_ID
   const pluginPage = navTabs.length > 0 && activeTab !== SESSIONS_TAB_ID
-  const expandSidebar = (): void => { if (collapsed) toggleSidebar() }
+  const collapsedRef = useRef(collapsed)
+  useLayoutEffect(() => { collapsedRef.current = collapsed }, [collapsed])
+  const expandSidebar = useCallback(() => { if (collapsedRef.current) toggleSidebar() }, [toggleSidebar])
 
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
@@ -418,7 +425,7 @@ export function SidebarRoot({
   }, [sidebarChrome, collapsed])
   useEffect(() => {
     if (!unifiedChrome || !wide || !searchOpen) return
-    if (focusSearchOnExpand) {
+    if (focusSearchOnExpand && !persistentRail) {
       const timer = window.setTimeout(() => {
         unifiedSearchInputRef.current?.focus({ preventScroll: true })
         setFocusSearchOnExpand(false)
@@ -426,8 +433,9 @@ export function SidebarRoot({
       return () => { window.clearTimeout(timer) }
     }
     unifiedSearchInputRef.current?.focus({ preventScroll: true })
+    if (focusSearchOnExpand) setFocusSearchOnExpand(false)
     return undefined
-  }, [unifiedChrome, wide, searchOpen, focusSearchOnExpand])
+  }, [unifiedChrome, wide, searchOpen, focusSearchOnExpand, persistentRail])
   useEffect(() => {
     if (!unifiedChrome || !wide || !searchOpen || focusSearchOnExpand) return
     const onOutsideClick = (event: MouseEvent): void => {
@@ -612,6 +620,47 @@ export function SidebarRoot({
     </>
   )
 
+  // The persistent list stays wide even as the navigation rail collapses. Its
+  // own subscriptions still drive row and locale changes, independent of chrome.
+  const visibleQuery = searchOpen ? searchQuery : ''
+  const persistentRegion = useMemo(() => !persistentRail ? null : (
+    <div className={css.scrollRegion}>
+      <div
+        ref={scrollHandoff.bindViewportRef}
+        className={css.scrollArea}
+        data-sidebar-scrollport=""
+      >
+        <div className={css.regionArea}>
+          {pluginPage ? renderSlot('sidebar.page', { wide: true, expandSidebar }, { entryKey: activeTab }) : (
+            <>
+              <div className={css.sectionsBefore} data-sidebar-sections-before>
+                {renderSlot('sidebar.sections.before', {
+                  wide: true,
+                  expandSidebar,
+                  searchQuery: visibleQuery,
+                  clearSearch: clearUnifiedSearch,
+                })}
+              </div>
+              <div className={css.workspacesSlot} data-sidebar-workspaces>
+                {renderSlot('sidebar.workspaces', {
+                  wide: true,
+                  expandSidebar,
+                  searchQuery: visibleQuery,
+                  clearSearch: clearUnifiedSearch,
+                }, { hookContext: sectionHookContext })}
+              </div>
+              <div className={css.sectionsAfter} data-sidebar-sections-after>
+                {renderSlot('sidebar.sections.after', { wide: true, expandSidebar })}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+      <span className={css.scrollFade} aria-hidden="true" />
+    </div>
+  ), [persistentRail, scrollHandoff, renderSlot, expandSidebar, pluginPage, activeTab, visibleQuery,
+    clearUnifiedSearch, sectionHookContext])
+
   if (persistentRail) {
     const pinnedPanels = panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id))
     const priorityOrder = ['schedules', 'projects', 'plugins']
@@ -767,9 +816,11 @@ export function SidebarRoot({
             </div>
           </div>
         </aside>
-        <div className={css.sessionPane} hidden={!mainExpanded}>
-          {mainExpanded && headerRows}
-          {mainExpanded && searchOpen && (
+        <div ref={bindSessionPane} className={clsx(css.sessionPane, !mainExpanded && lastWideWidth.current > width && css.parkedPane)}
+          hidden={!mainExpanded} style={!mainExpanded && lastWideWidth.current > width
+            ? { width: lastWideWidth.current - width } : undefined}>
+          {mainExpanded ? headerRows : !desktopTabs && <div className={css.collapsedHeaderSpace} />}
+          {searchOpen && (
             <div ref={unifiedSearchRootRef} className={css.unifiedSearchWrap} data-dsh-sidebar-search-bar="true">
               <div className={css.unifiedSearchBox}>
                 <span className={css.unifiedSearchIcon} aria-hidden="true">
@@ -838,40 +889,7 @@ export function SidebarRoot({
               ))}
             </div>
           )}
-          <div className={css.scrollRegion}>
-            <div
-              ref={scrollHandoff.bindViewportRef}
-              className={css.scrollArea}
-              data-sidebar-scrollport=""
-            >
-              <div className={css.regionArea}>
-                {pluginPage ? renderSlot('sidebar.page', { wide: true, expandSidebar }, { entryKey: activeTab }) : (
-                  <>
-                    <div className={css.sectionsBefore} data-sidebar-sections-before>
-                      {renderSlot('sidebar.sections.before', {
-                        wide: true,
-                        expandSidebar,
-                        searchQuery: searchOpen ? searchQuery : '',
-                        clearSearch: clearUnifiedSearch,
-                      })}
-                    </div>
-                    <div className={css.workspacesSlot} data-sidebar-workspaces>
-                      {renderSlot('sidebar.workspaces', {
-                        wide: true,
-                        expandSidebar: () => { if (collapsed) toggleSidebar() },
-                        searchQuery: searchOpen ? searchQuery : '',
-                        clearSearch: clearUnifiedSearch,
-                      }, { hookContext: sectionHookContext })}
-                    </div>
-                    <div className={css.sectionsAfter} data-sidebar-sections-after>
-                      {renderSlot('sidebar.sections.after', { wide: true, expandSidebar })}
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
-            <span className={css.scrollFade} aria-hidden="true" />
-          </div>
+          {persistentRegion}
         </div>
         {copiedToast !== null && (
           <Toast key={copiedToast} tone="success" text={t('version.copied')} onDone={() => { setCopiedToast(null) }} />

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { allowAllAccess, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -87,6 +87,8 @@ describe('SessionTabBar', () => {
 
   afterEach(() => {
     cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
     window.localStorage.clear()
   })
 
@@ -144,6 +146,25 @@ describe('SessionTabBar', () => {
     expect(screen.getAllByRole('tab')).toHaveLength(1)
   })
 
+  it('waits for layout before reading overflow or FLIP positions when replacing the active tab', () => {
+    let report: () => void = () => { throw new Error('missing size observer') }
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { report = callback }
+      observe() {}
+      disconnect() {}
+    })
+    const h = makeHarness([makeSession('s1', 'one', true), makeSession('s2', 'two')])
+    const strip = document.querySelector<HTMLElement>('[data-dsh-session-tabs] > [role="tablist"]')!
+    const scrollWidth = vi.spyOn(strip, 'scrollWidth', 'get')
+    const offsetWidth = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+    h.updateSessions([makeSession('s1', 'one'), makeSession('s2', 'two', true)])
+    expect(scrollWidth).not.toHaveBeenCalled()
+    expect(offsetWidth).not.toHaveBeenCalled()
+    report()
+    expect(scrollWidth).toHaveBeenCalledOnce()
+    expect(offsetWidth).toHaveBeenCalledOnce()
+  })
+
   it('spawns new tabs only via "+" or drag-drop and falls back to an adjacent tab when closing active tab', async () => {
     const h = makeHarness([
       makeSession('s1', '闲聊确认能力', true),
@@ -194,6 +215,12 @@ describe('SessionTabBar', () => {
   })
 
   it('shows the tab overflow menu trigger when the tab strip overflows and lets users jump to any open tab', () => {
+    let resize: () => void = () => { throw new Error('missing size observer') }
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(private readonly report: () => void) {}
+      observe(element: HTMLElement) { if (element.getAttribute('role') === 'tablist') resize = this.report }
+      disconnect() {}
+    })
     const h = makeHarness([
       makeSession('s1', '会话一', true),
       makeSession('s2', '会话二', false),
@@ -210,7 +237,7 @@ describe('SessionTabBar', () => {
 
     Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 180 })
     Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 360 })
-    fireEvent(window, new Event('resize'))
+    act(() => { resize() })
 
     const overflowBtn = document.querySelector<HTMLButtonElement>('[data-dsh-session-tabs-overflow]')
     expect(overflowBtn).not.toBeNull()

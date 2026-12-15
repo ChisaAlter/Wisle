@@ -2,19 +2,19 @@
  * Theme-family grid: split-preview cards, create / import / duplicate /
  * delete, and the live-previewing editor.
  */
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconCopyOutline16, IconEditOutline16,
   IconRightUpOutline14, IconTrashOutline16, Toast, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { getReservedThemeIds } from '../builtin-families.ts'
-import { deriveThemeTokens } from '../derive.ts'
+import { deriveThemePreview } from '../derive.ts'
 import { DEEPSEEK_SOLID_SURFACES } from '../optical-material.ts'
 import {
   DEFAULT_FAMILY_ID, duplicateThemeFamily, normalizeImportedThemeFamily,
   parseThemeFamilyJson, replaceCustomTheme, serializeThemeFamily,
-  type ThemeFamily,
+  type ThemeFamily, type ThemeSeeds,
 } from '../theme-family.ts'
 import { ThemeEditor } from './ThemeEditor.tsx'
 import type { ThemeKey } from './locales.ts'
@@ -35,22 +35,7 @@ function formatThemeFamilyName(family: ThemeFamily, t: (key: ThemeKey) => string
   return key !== undefined ? t(key) : family.name
 }
 
-/**
- * Render the theme library grid and editor.
- * @param props - families, selected halves, and write callbacks.
- * @returns the library tree.
- */
-export function ThemeLibrary({
-  families,
-  customThemes,
-  activeLightThemeId,
-  activeDarkThemeId,
-  resolvedMode,
-  t,
-  setThemeHalf,
-  setCustomThemes,
-  previewTheme,
-}: {
+export interface ThemeLibraryProps {
   families: readonly ThemeFamily[]
   customThemes: readonly ThemeFamily[]
   activeLightThemeId: string
@@ -60,7 +45,83 @@ export function ThemeLibrary({
   setThemeHalf: (mode: 'light' | 'dark', id: string) => void
   setCustomThemes: (families: ThemeFamily[]) => void
   previewTheme: (family: ThemeFamily | null) => void
-}) {
+}
+
+function sameOverrides(
+  left: ThemeSeeds['overrides'],
+  right: ThemeSeeds['overrides'],
+): boolean {
+  if (left === right) return true
+  if (left === undefined || right === undefined) return false
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  if (leftKeys.length !== rightKeys.length) return false
+  for (const key of leftKeys) {
+    if (left[key] !== right[key]) return false
+  }
+  return true
+}
+
+function sameSeeds(left: ThemeSeeds, right: ThemeSeeds): boolean {
+  return left === right || (
+    left.accent === right.accent
+    && left.background === right.background
+    && left.foreground === right.foreground
+    && left.contrast === right.contrast
+    && sameOverrides(left.overrides, right.overrides)
+  )
+}
+
+function sameFamilies(left: readonly ThemeFamily[], right: readonly ThemeFamily[]): boolean {
+  if (left === right) return true
+  if (left.length !== right.length) return false
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i]!
+    const b = right[i]!
+    if (a === b) continue
+    if (
+      a.id !== b.id
+      || a.name !== b.name
+      || a.origin !== b.origin
+      || a.skin !== b.skin
+      || a.wallpaper !== b.wallpaper
+      || !sameSeeds(a.light, b.light)
+      || !sameSeeds(a.dark, b.dark)
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+function areThemeLibraryPropsEqual(prev: ThemeLibraryProps, next: ThemeLibraryProps): boolean {
+  return prev.activeLightThemeId === next.activeLightThemeId
+    && prev.activeDarkThemeId === next.activeDarkThemeId
+    && prev.resolvedMode === next.resolvedMode
+    && prev.t === next.t
+    && prev.setThemeHalf === next.setThemeHalf
+    && prev.setCustomThemes === next.setCustomThemes
+    && prev.previewTheme === next.previewTheme
+    && sameFamilies(prev.families, next.families)
+    && sameFamilies(prev.customThemes, next.customThemes)
+}
+
+/**
+ * Render the theme library grid and editor.
+ * @param props - families, selected halves, and write callbacks.
+ * @returns the library tree.
+ */
+function ThemeLibraryImpl({
+  families,
+  customThemes,
+  activeLightThemeId,
+  activeDarkThemeId,
+  resolvedMode,
+  t,
+  setThemeHalf,
+  setCustomThemes,
+  previewTheme,
+}: ThemeLibraryProps) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState<ThemeFamily | null>(null)
   const [importError, setImportError] = useState<{ id: number; text: string } | null>(null)
@@ -118,7 +179,7 @@ export function ThemeLibrary({
     const seeds = family[mode]
     const tokens = family.id === DEFAULT_FAMILY_ID
       ? DEEPSEEK_SOLID_SURFACES[mode]
-      : deriveThemeTokens(seeds, mode)
+      : deriveThemePreview(seeds, mode)
     const frameBg = tokens['--dsh-chrome-topbar-bg'] ?? seeds.background
     const surfaceBg = tokens['--dsh-workspace-surface-bg'] ?? seeds.background
     const railBg = tokens['--dsh-sidebar-row-selected-bg'] ?? seeds.foreground
@@ -134,15 +195,10 @@ export function ThemeLibrary({
       >
         <span className={css.miniUi} aria-hidden="true">
           <span className={css.miniRail} style={{ background: railBg }} />
-          <span
-            className={css.miniCard}
-            style={{ background: surfaceBg, border: `0.5px solid ${cardBorder}` }}
-          >
-            <span className={css.miniDot} style={{ background: seeds.accent }} />
-            <span className={css.miniLines}>
-              <span className={css.miniLine} />
-              <span className={clsx(css.miniLine, css.miniLineShort)} />
-            </span>
+          <span className={css.miniCard} style={{
+            backgroundColor: surfaceBg, borderColor: cardBorder, '--preview-accent': seeds.accent,
+          } as CSSProperties}>
+            <span className={css.miniLines} />
           </span>
         </span>
         <span className={css.halfLabel}>
@@ -262,3 +318,5 @@ export function ThemeLibrary({
     </div>
   )
 }
+
+export const ThemeLibrary = memo(ThemeLibraryImpl, areThemeLibraryPropsEqual)

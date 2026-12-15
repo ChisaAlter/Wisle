@@ -94,29 +94,7 @@ export function Tooltip({ label, shortcutKeys, side = 'right', align = 'center',
   }, [childRef])
   const [pos, setPos] = useState<DOMRect | null>(null)
   const [requestedVisible, setRequestedVisible] = useState(false)
-  const { mounted, state } = usePresence(requestedVisible && !disabled)
-  const bubble = useRef<HTMLSpanElement | null>(null)
-  const lastShown = useRef<TooltipSnapshot | null>(null)
   const visible = requestedVisible && pos !== null && !disabled
-  const rendered = useMemo<TooltipSnapshot | null>(() => {
-    if (!visible) return null
-    return {
-      label: typeof label === 'function' ? label() : label,
-      shortcutKeys: shortcutKeys === undefined ? undefined : [...shortcutKeys],
-      side,
-      align,
-      maxWidth,
-    }
-  }, [align, label, maxWidth, shortcutKeys, side, visible])
-  useLayoutEffect(() => {
-    if (rendered !== null) lastShown.current = rendered
-  }, [rendered])
-  const resolved = rendered ?? lastShown.current
-  const resolvedLabel = resolved?.label ?? null
-  const resolvedShortcutKeys = resolved?.shortcutKeys
-  const resolvedSide = resolved?.side ?? side
-  const resolvedAlign = resolved?.align ?? align
-  const resolvedMaxWidth = resolved?.maxWidth
   const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Hover and focus are independent triggers: the bubble hides only after
   // BOTH clear (hovering away from a focused anchor must not drop it).
@@ -130,54 +108,10 @@ export function Tooltip({ label, shortcutKeys, side = 'right', align = 'center',
   const suppressAncestors = useContext(TooltipSuppression)
   const [suppressed, setSuppressed] = useState(false)
   const announce = useCallback((active: boolean) => { suppressAncestors?.(active) }, [suppressAncestors])
-  // ResizeObserver supplies the laid-out border box; fitting never reads
-  // geometry after a position write or needs a React commit to flip sides.
-  useEffect(() => {
-    const el = bubble.current
-    if (pos === null || !visible || suppressed || el === null) return
-    let size: ResizeObserverSize | undefined
-    let anchorRect = pos
-    const fit = () => {
-      if (size === undefined) return
-      const placement = placeTooltip({
-        anchor: anchorRect, width: size.inlineSize, height: size.blockSize,
-        viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, side, align, gap,
-      })
-      const horizontal = placement.side === 'right' || placement.side === 'left'
-      const offsetX = horizontal ? 0 : align === 'end' ? placement.width : placement.width / 2
-      const offsetY = horizontal ? placement.height / 2 : placement.side === 'top' ? placement.height : 0
-      el.style.left = `${placement.left + offsetX}px`
-      el.style.top = `${placement.top + offsetY}px`
-      el.dataset.side = placement.side
-      el.style.visibility = 'visible'
-    }
-    const onResize = () => {
-      if (anchor.current !== null) anchorRect = anchor.current.getBoundingClientRect()
-      fit()
-    }
-    const observer = new ResizeObserver((entries) => {
-      size = entries[0]?.borderBoxSize[0]
-      fit()
-    })
-    observer.observe(el, { box: 'border-box' })
-    window.addEventListener('resize', onResize)
-    return () => {
-      observer.disconnect()
-      window.removeEventListener('resize', onResize)
-    }
-  }, [align, gap, pos, side, suppressed, visible])
   useEffect(() => {
     announce(visible)
     return () => { announce(false) }
   }, [announce, visible])
-  useLayoutEffect(() => {
-    const el = bubble.current
-    if (el !== null) el.inert = !visible || suppressed
-  }, [suppressed, visible])
-  useEffect(() => {
-    if (!mounted) setPos(null)
-  }, [mounted])
-
   // Disabling mid-hover (e.g. clicking a rail control expands the sidebar)
   // must drop an already-visible bubble: no mouseleave fires.
   const cancelShow = useCallback(() => {
@@ -231,40 +165,6 @@ export function Tooltip({ label, shortcutKeys, side = 'right', align = 'center',
     triggers.current = { hover: false, focus: false }
     withdraw()
   }, [cancelShow, withdraw])
-  useDismissOnOutsidePointer(anchor, openOnClick && visible, dismiss, bubble)
-  useEffect(() => {
-    if (!openOnClick || !visible) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' && event.key !== 'Tab') return
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation() }
-      dismiss()
-    }
-    document.addEventListener('keydown', onKeyDown, true)
-    return () => { document.removeEventListener('keydown', onKeyDown, true) }
-  }, [dismiss, openOnClick, visible])
-
-  const content = mounted && pos !== null && !suppressed && !disabled && (
-    <span
-      ref={bubble}
-      id={openOnClick ? id : undefined}
-      className={css.bubble}
-      data-dsh-motion="fade"
-      data-state={state}
-      data-side={resolvedSide}
-      data-portal={portal || undefined}
-      data-pinned={pinned || undefined}
-      data-align={resolvedAlign}
-      data-has-shortcut={resolvedShortcutKeys?.length ? true : undefined}
-      style={{ left: pos.left, top: pos.top, visibility: 'hidden', ...resolvedMaxWidth === undefined ? {} : { maxWidth: `min(${resolvedMaxWidth}px, calc(100vw - 24px))` } }}
-      role="tooltip"
-      aria-hidden={visible ? undefined : true}
-      aria-label={resolvedShortcutKeys?.length ? [resolvedLabel, resolvedShortcutKeys.join(' ')].filter(Boolean).join(' ') : undefined}
-    >
-      {resolvedLabel && <span className={css.label}>{resolvedLabel}</span>}
-      {resolvedShortcutKeys !== undefined && resolvedShortcutKeys.length > 0 && <ShortcutKeys keys={resolvedShortcutKeys} variant="tooltip" />}
-    </span>
-  )
-
   return (
     <TooltipSuppression.Provider value={setSuppressed}>
       {cloneElement(children, {
@@ -308,7 +208,137 @@ export function Tooltip({ label, shortcutKeys, side = 'right', align = 'center',
         },
         onBlur: (e) => { children.props.onBlur?.(e); triggers.current.focus = false; hide() },
       })}
-      {portal ? (content !== false && createPortal(content, document.body)) : content}
+      {pos !== null && (
+        <TooltipBubble {...{ anchor, pos, setPos, visible, suppressed, pinned, id, label, shortcutKeys,
+          side, align, maxWidth, gap, openOnClick, disabled, portal, dismiss }} />
+      )}
     </TooltipSuppression.Provider>
   )
+}
+
+// A transcript has many anchors but normally no open bubbles. Install the
+// presence, positioning and dismissal hooks only for the bubble's lifetime.
+function TooltipBubble({
+  anchor, pos, setPos, visible, suppressed, pinned, id, label, shortcutKeys,
+  side, align, maxWidth, gap, openOnClick, disabled, portal, dismiss,
+}: {
+  anchor: MutableRefObject<HTMLElement | null>
+  pos: DOMRect
+  setPos: (position: null) => void
+  visible: boolean
+  suppressed: boolean
+  pinned: boolean
+  id: string
+  label: TooltipLabel
+  shortcutKeys: readonly string[] | undefined
+  side: TooltipSide
+  align: 'center' | 'end'
+  maxWidth: number | undefined
+  gap: number
+  openOnClick: boolean
+  disabled: boolean
+  portal: boolean
+  dismiss: () => void
+}) {
+  const { mounted, state } = usePresence(visible)
+  const bubble = useRef<HTMLSpanElement | null>(null)
+  const lastShown = useRef<TooltipSnapshot | null>(null)
+  const rendered = useMemo<TooltipSnapshot | null>(() => {
+    if (!visible) return null
+    return {
+      label: typeof label === 'function' ? label() : label,
+      shortcutKeys: shortcutKeys === undefined ? undefined : [...shortcutKeys],
+      side,
+      align,
+      maxWidth,
+    }
+  }, [align, label, maxWidth, shortcutKeys, side, visible])
+  useLayoutEffect(() => {
+    if (rendered !== null) lastShown.current = rendered
+  }, [rendered])
+  const resolved = rendered ?? lastShown.current
+  const resolvedLabel = resolved?.label ?? null
+  const resolvedShortcutKeys = resolved?.shortcutKeys
+  const resolvedSide = resolved?.side ?? side
+  const resolvedAlign = resolved?.align ?? align
+  const resolvedMaxWidth = resolved?.maxWidth
+  // ResizeObserver supplies the laid-out border box; fitting never reads
+  // geometry after a position write or needs a React commit to flip sides.
+  useEffect(() => {
+    const el = bubble.current
+    if (!visible || suppressed || el === null) return
+    let size: ResizeObserverSize | undefined
+    let anchorRect = pos
+    const fit = () => {
+      if (size === undefined) return
+      const placement = placeTooltip({
+        anchor: anchorRect, width: size.inlineSize, height: size.blockSize,
+        viewportWidth: window.innerWidth, viewportHeight: window.innerHeight, side, align, gap,
+      })
+      const horizontal = placement.side === 'right' || placement.side === 'left'
+      const offsetX = horizontal ? 0 : align === 'end' ? placement.width : placement.width / 2
+      const offsetY = horizontal ? placement.height / 2 : placement.side === 'top' ? placement.height : 0
+      el.style.left = `${placement.left + offsetX}px`
+      el.style.top = `${placement.top + offsetY}px`
+      el.dataset.side = placement.side
+      el.style.visibility = 'visible'
+    }
+    const onResize = () => {
+      if (anchor.current !== null) anchorRect = anchor.current.getBoundingClientRect()
+      fit()
+    }
+    const observer = new ResizeObserver((entries) => {
+      size = entries[0]?.borderBoxSize[0]
+      fit()
+    })
+    observer.observe(el, { box: 'border-box' })
+    window.addEventListener('resize', onResize)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', onResize)
+    }
+  }, [align, anchor, gap, pos, side, suppressed, visible])
+  useLayoutEffect(() => {
+    const el = bubble.current
+    if (el !== null) el.inert = !visible || suppressed
+  }, [suppressed, visible])
+  useEffect(() => {
+    if (!mounted) setPos(null)
+  }, [mounted, setPos])
+
+  useDismissOnOutsidePointer(anchor, openOnClick && visible, dismiss, bubble)
+  useEffect(() => {
+    if (!openOnClick || !visible) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' && event.key !== 'Tab') return
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation() }
+      dismiss()
+    }
+    document.addEventListener('keydown', onKeyDown, true)
+    return () => { document.removeEventListener('keydown', onKeyDown, true) }
+  }, [dismiss, openOnClick, visible])
+
+  const content = mounted && !suppressed && !disabled && (
+    <span
+      ref={bubble}
+      id={openOnClick ? id : undefined}
+      className={css.bubble}
+      data-dsh-motion="fade"
+      data-state={state}
+      data-side={resolvedSide}
+      data-portal={portal || undefined}
+      data-pinned={pinned || undefined}
+      data-align={resolvedAlign}
+      data-has-shortcut={resolvedShortcutKeys?.length ? true : undefined}
+      style={{ left: pos.left, top: pos.top, visibility: 'hidden', ...resolvedMaxWidth === undefined ? {} : { maxWidth: `min(${resolvedMaxWidth}px, calc(100vw - 24px))` } }}
+      role="tooltip"
+      aria-hidden={visible ? undefined : true}
+      aria-label={resolvedShortcutKeys?.length ? [resolvedLabel, resolvedShortcutKeys.join(' ')].filter(Boolean).join(' ') : undefined}
+    >
+      {resolvedLabel && <span className={css.label}>{resolvedLabel}</span>}
+      {resolvedShortcutKeys !== undefined && resolvedShortcutKeys.length > 0 && <ShortcutKeys keys={resolvedShortcutKeys} variant="tooltip" />}
+    </span>
+  )
+
+  return portal && content !== false ? createPortal(content, document.body) : content
 }

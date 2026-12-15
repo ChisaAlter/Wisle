@@ -38,7 +38,7 @@ describe('Conversation body end reserve', () => {
   })
 
   it('keeps the continuously varying lengths on the body and publishes resolved lengths to its descendants', () => {
-    // Registered without inheritance: a resize that changes them every frame does not restyle the transcript.
+    // Only the two dimensions shared by floating controls reach descendants.
     const registered = Object.fromEntries([...css.matchAll(/@property\s+(--[\w-]+)\s*\{([^{}]*)\}/g)]
       .map((match): [string, string] => [match[1] ?? '', (match[2] ?? '').replace(/\s+/g, ' ').trim()]))
     expect(registered).toEqual({
@@ -46,8 +46,11 @@ describe('Conversation body end reserve', () => {
       '--dsh-conversation-viewport-width': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-chat-user-width': "syntax: '*'; inherits: false;",
       '--dsh-chat-content-width-resolved': "syntax: '<length>'; inherits: false; initial-value: 0px;",
+      '--dsh-chat-visible-width': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-chat-end-reserve-max': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-chat-end-inset-resolved': "syntax: '<length>'; inherits: false; initial-value: 0px;",
+      '--dsh-composer-height': "syntax: '<length>'; inherits: true; initial-value: 152px;",
+      '--dsh-conversation-viewport-height': "syntax: '*'; inherits: true;",
       '--dsh-composer-reserve': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-composer-live-height': "syntax: '<length>'; inherits: false; initial-value: 0px;",
     })
@@ -55,7 +58,8 @@ describe('Conversation body end reserve', () => {
     expect(body['--dsh-chat-content-width-resolved']).toBe(
       'var(--dsh-chat-user-width, clamp(680px, calc(var(--dsh-conversation-column-width) * 0.64), 880px))',
     )
-    expect(body['--dsh-chat-content-width']).toBe(
+    expect(body['--dsh-chat-content-width']).toBe('var(--dsh-chat-visible-width)')
+    expect(body['--dsh-chat-visible-width']).toBe(
       'var(--dsh-chat-user-width, min(var(--dsh-chat-content-width-resolved), 720px))',
     )
   })

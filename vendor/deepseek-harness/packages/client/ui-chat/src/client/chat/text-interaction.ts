@@ -187,7 +187,14 @@ export function useTextInteraction(
       if (pointerSelecting || keyboardSelecting) { selectionChangedDuringGesture = true; return }
       if (target.current !== null && target.current.point !== null) return
       if (target.current !== null && surface.contains(document.activeElement)) return
-      const selection = readTextSelection(root, document.getSelection())
+      const native = document.getSelection()
+      // Editor caret movement cannot start a transcript interaction. Avoid
+      // reading a DOM range (and forcing layout) for every draft update.
+      if (target.current === null && !selectionChangedDuringGesture && !root.contains(native?.anchorNode ?? null)) {
+        previousRange = null
+        return
+      }
+      const selection = readTextSelection(root, native)
       const range = selection?.range ?? null
       if (!selectionChangedDuringGesture && sameRange(previousRange, range)) return
       selectionChangedDuringGesture = false

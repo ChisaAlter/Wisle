@@ -181,7 +181,7 @@ function probeDimensions(attachment: ComposerImageAttachment): void {
   probe.src = attachment.previewUrl
 }
 
-/** Give the echo one paint opportunity without letting a throttled frame clock block admission. */
+/** Let the sending indicator paint before encoding an inline image. */
 function nextPaint(): Promise<void> {
   return new Promise((resolve) => {
     if (typeof requestAnimationFrame === 'function') {
@@ -321,8 +321,8 @@ export class ConversationController extends Service implements IConversation {
   /**
    * Submit ordered draft attachments with text through one host admission. A
    * local submission echo is registered first and enters the session snapshot
-   * once the Host accepts the prompt; serialization and the prompt round-trip
-   * start after the browser can paint the composer's sending state. The
+   * once the Host accepts the prompt. Text and staged receipts need no
+   * encoding and can go to the Host without waiting for a frame. The
    * outcome is success as soon as the Host accepts the prompt, which an Inbox
    * row carrying the request id can show before the receipt. The echo's
    * observed retirement seeds admitted image previews into the durable cache
@@ -347,6 +347,12 @@ export class ConversationController extends Service implements IConversation {
     accept?: () => void,
     editMessageSeq?: number,
   ): Promise<SubmitOutcome> {
+    // A release withdraws the binding synchronously, before its async cleanup
+    // aborts the old editor. Never register an echo or encode inline images on
+    // a retired generation.
+    if (signal?.aborted || this.requireSessions().binding(session.sessionId)?.session !== session) {
+      return { kind: 'error' }
+    }
     const attachments = this.resolveDraftAttachments(attachmentIds)
     if (attachments.length !== attachmentIds.length) {
       throw new Error('conversation.sendSession: one or more draft attachments are no longer available')
@@ -405,8 +411,14 @@ export class ConversationController extends Service implements IConversation {
     })
     let content: Parameters<SessionFace['prompt']>[0]
     try {
-      await nextPaint()
+      if (attachments.some(item => item.kind === 'image' && !imageReceipts.has(item.id))) await nextPaint()
       const uploaded = await serializeAttachments()
+      // A release withdraws the binding synchronously, before its async
+      // cleanup aborts the old editor. Never send on that retired generation.
+      if (signal?.aborted || this.requireSessions().binding(session.sessionId)?.session !== session) {
+        submission.abandon()
+        return { kind: 'error' }
+      }
       const contextSnippets = text !== '' || uploaded.length > 0
         ? this.promptContext.collect(session.sessionId)
         : []
@@ -424,6 +436,9 @@ export class ConversationController extends Service implements IConversation {
     const sent = editMessageSeq === undefined
       ? session.prompt(content, mode, signal, submission.requestId)
       : session.prompt(content, mode, signal, submission.requestId, editMessageSeq)
+    // An Inbox acceptance can settle the race before the receipt; prevent a
+    // late transport rejection from becoming an unhandled rejection.
+    void sent.catch(() => {})
     const result = await Promise.race([sent, acceptance.promise])
     if (result !== undefined && !result.ok) return { kind: 'error' }
     ownership.accepted = true

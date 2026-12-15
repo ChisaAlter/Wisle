@@ -205,9 +205,8 @@ function Surface({
   useLayoutEffect(() => {
     const root = surface.current
     if (root === null || typeof ResizeObserver === 'undefined') return undefined
-    // A layout change can replace a selected tab's pane and strip. Measure its
-    // initial fit before paint; parent width changes need only the resize delivery.
-    remeasure()
+    // A new observer reports the initial fit before paint, after layout. A
+    // hidden zero-size dock only needs measuring once it becomes visible.
     const observer = new ResizeObserver(remeasure)
     observer.observe(root)
     // A divider can resize a pane without resizing the surface. At fixed pane

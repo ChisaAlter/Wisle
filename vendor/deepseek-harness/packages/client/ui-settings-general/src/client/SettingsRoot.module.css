@@ -461,14 +461,16 @@
   transition: transform var(--ds-duration-instant, 80ms) var(--ds-ease-micro-press, var(--ds-ease-in-out));
 }
 
-/* Options area: independent scroll container with layout/style/paint containment. */
+/* The panel fixes both dimensions. Keep a new section's intrinsic sizing
+   out of the outer flex layout, including the navigation and toolbar. */
 .options {
   flex: 1;
   min-height: 0;
   padding: 20px 26px 28px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   scroll-padding-top: 20px;
-  contain: layout style paint;
+  contain: strict;
 }
 
 /* Search results replace the options column while a query is typed. */
@@ -544,7 +546,10 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--dsw-specific-sidebar-nav-item-active-accent);
+  /* The selected-row token can be opaque. A search hit sits above the
+     setting, so tint it without covering the label or the control. */
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-state-business-primary) 35%, transparent);
   pointer-events: none;
   opacity: 0;
   animation: settingsHit 1.6s ease-out;

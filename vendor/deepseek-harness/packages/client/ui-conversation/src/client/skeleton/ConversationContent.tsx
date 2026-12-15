@@ -1,9 +1,9 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
-import type { ConversationContentProps, ConversationViewsProps, InputZone } from '../contract/slots.ts'
+import type { ConversationContentProps, ConversationViewsProps, ConversationWidthControlsInputProps, InputZone } from '../contract/slots.ts'
 import { HeroShell, WorkspaceChip, workspaceLabel } from './EmptyHero.tsx'
 import {
   canCollapseComposer, INITIAL_COMPOSER_COLLAPSE_STATE, isComposerCollapsed,
@@ -11,11 +11,33 @@ import {
   type ComposerCollapseGuards, type ComposerScrollSample,
 } from './composer-scroll-collapse.ts'
 import css from './ConversationRoot.module.css'
+import { readWidthPreference, resolveContentWidth } from './ConversationWidthControls.tsx'
 
-/** Quiet time before the seat's inherited size properties are rewritten; a dock animation resizes it every frame. */
-const SIZE_SETTLE_MS = 120
-/** Longest a continuous resize (a window drag) waits for those properties. */
-const SIZE_SETTLE_MAX_MS = 400
+function setPixels(element: HTMLElement, property: string, pixels: number): void {
+  const value = `${pixels}px`
+  if (element.style.getPropertyValue(property) !== value) element.style.setProperty(property, value)
+}
+
+interface CenterSizeSeed {
+  column: string
+  width: string
+  height: string
+  seatHeight?: number
+}
+
+// Replacing a Session does not replace the center column. Seed its next body
+// before editor focus forces the first layout. The new observers still own all
+// measurements (including a simultaneous resize). Embedded occurrences keep
+// their own axes, while main sessions read the global persisted width
+// preference freshly so a customized column never flashes default width.
+const centerSizes = new WeakMap<Element, CenterSizeSeed>()
+const expandedHeights = new WeakMap<ConversationContentProps['useInput'], number>()
+
+function readCenterSize(): CenterSizeSeed | undefined {
+  if (typeof document === 'undefined') return undefined
+  const center = document.querySelector('[data-dsh-frame-region="center"]')
+  return center === null ? undefined : centerSizes.get(center)
+}
 
 const POPOVER_SELECTOR = '[data-trigger-menu], [aria-expanded="true"], [data-composer-overlay] [data-dsh-motion="popover"]:not([aria-hidden="true"])'
 
@@ -84,6 +106,42 @@ function NoConversationWidthControls() {
   return null
 }
 
+// Only the width controls need a second render when the ref attaches. Keep
+// the whole session, composer and their factory outlets out of that update.
+function ConversationBody({ sessionId, variant, phase, WidthControls, children }:
+  Pick<ConversationContentProps, 'sessionId' | 'variant' | 'phase'> & {
+    WidthControls: ComponentType<ConversationWidthControlsInputProps>
+    children: ReactNode
+  }) {
+  const [body, setBody] = useState<HTMLDivElement | null>(null)
+  const [initialBodyStyle] = useState<CSSProperties | undefined>(() => {
+    if (variant === 'embedded') return undefined
+    const size = readCenterSize()
+    if (size === undefined) return undefined
+    const style: Record<string, string> = {}
+    if (size.column) style['--dsh-conversation-column-width'] = size.column
+    if (size.width) style['--dsh-conversation-viewport-width'] = size.width
+    if (size.column) {
+      const preference = readWidthPreference()
+      if (preference !== null) {
+        const column = Number.parseFloat(size.column)
+        if (Number.isFinite(column) && column > 0) {
+          style['--dsh-chat-user-width'] = `${resolveContentWidth(column, preference)}px`
+        }
+      }
+    }
+    return Object.keys(style).length === 0 ? undefined : style as CSSProperties
+  })
+  return (
+    <div ref={setBody} style={initialBodyStyle} className={clsx(css.body, variant === 'embedded' && css.embeddedBody)}
+      data-conversation-content="" data-conversation-session={sessionId}
+      data-conversation-region="chat" data-content-phase={phase}>
+      {children}
+      <WidthControls container={body} phase={phase} />
+    </div>
+  )
+}
+
 /**
  * Render the shared Conversation body and its occurrence-selected local Components.
  * @param props - Factory input, standard Session sources, and Conversation seats.
@@ -111,7 +169,6 @@ export function ConversationContent(props: ConversationContentProps) {
   const effectivePhase = props.variant === 'embedded' && presentationOwned && phase === 'hero' ? 'active' : phase
   const Views = useFactorySlot('views', ConversationSessionView)
   const WidthControls = useFactorySlot('widthControls', NoConversationWidthControls)
-  const [body, setBody] = useState<HTMLDivElement | null>(null)
   const pendingInteraction = useSessionStatus(snapshot =>
     sessionId === undefined ? undefined : snapshot.get(sessionId)?.pendingInteraction)
   const hasMultilineOrAttachment = useInput(s =>
@@ -145,7 +202,35 @@ export function ConversationContent(props: ConversationContentProps) {
   const [collapseState, setCollapseState] = useState(INITIAL_COMPOSER_COLLAPSE_STATE)
   const scrollerRef = useRef<HTMLDivElement | null>(null)
   const seatRef = useRef<HTMLDivElement | null>(null)
-  const expandedReserveRef = useRef(0)
+  const useInputRef = useRef(useInput)
+  useInputRef.current = useInput
+  const sessionIdRef = useRef(sessionId)
+  sessionIdRef.current = sessionId
+  // Chat reads the reserve in its layout effect, before the sibling seat's
+  // ref attaches. Seed the host at creation so the first focus layout already
+  // includes it. The observer owns all subsequent changes, including adoption.
+  const [initialSeatMetrics] = useState(() => {
+    if (props.variant !== 'main') return { height: 0, style: undefined as CSSProperties | undefined }
+    const centerSize = readCenterSize()
+    const style: Record<string, string> = {}
+    if (centerSize?.height) style['--dsh-conversation-viewport-height'] = centerSize.height
+    const activeDocked = effectivePhase === 'active' && !effectiveHero
+    const height = activeDocked
+      ? (sessionId !== undefined ? expandedHeights.get(useInput) : undefined) ?? centerSize?.seatHeight
+      : undefined
+    if (height !== undefined && height > 0) {
+      const pixels = `${height}px`
+      style['--dsh-composer-live-height'] = pixels
+      style['--dsh-composer-height'] = pixels
+      style['--dsh-composer-reserve'] = pixels
+    }
+    return {
+      height: height !== undefined && height > 0 ? height : 0,
+      style: Object.keys(style).length === 0 ? undefined : style as CSSProperties,
+    }
+  })
+  const initialSeat = initialSeatMetrics.style
+  const expandedReserveRef = useRef(initialSeatMetrics.height)
   const collapsedRef = useRef(false)
   const guardsRef = useRef<ComposerCollapseGuards>({
     activePhase: false,
@@ -172,9 +257,10 @@ export function ConversationContent(props: ConversationContentProps) {
 
   useEffect(() => {
     setCollapseState(INITIAL_COMPOSER_COLLAPSE_STATE)
-    const scroller = scrollerRef.current
-    prevScrollTopRef.current = scroller?.scrollTop ?? 0
-    prevScrollHeightRef.current = scroller?.scrollHeight ?? 0
+    // The first size report or scroll sample establishes the baseline without
+    // forcing layout during a session switch.
+    prevScrollTopRef.current = 0
+    prevScrollHeightRef.current = 0
   }, [sessionId, effectivePhase, effectiveHero])
 
   useEffect(() => {
@@ -219,33 +305,8 @@ export function ConversationContent(props: ConversationContentProps) {
     return () => { observer.disconnect() }
   }, [effectiveCollapsed])
 
-  useLayoutEffect(() => {
-    const seat = seatRef.current
-    const scroller = scrollerRef.current
-    if (seat === null || scroller === null) return
-    const height = seat.offsetHeight
-    const next = `${height}px`
-    if (scroller.style.getPropertyValue('--dsh-composer-live-height') !== next) {
-      scroller.style.setProperty('--dsh-composer-live-height', next)
-    }
-    if (effectiveCollapsed) return
-    expandedReserveRef.current = height
-    if (scroller.style.getPropertyValue('--dsh-composer-reserve') !== next) {
-      scroller.style.setProperty('--dsh-composer-reserve', next)
-    }
-  }, [effectiveCollapsed, effectivePhase])
-
-  // Publishes the live measurements the scroll body and floating View chrome
-  // read: the seat's height as --dsh-composer-reserve keeps footer space
-  // at the bottom of the transcript (outside ChatView's flow), and the
-  // scrollport's width goes on the body as --dsh-conversation-viewport-width
-  // so the end reserve's lengths derive from it for the scrollport and width
-  // handles alike. The phone layout also reads the inherited
-  // --dsh-composer-height and --dsh-conversation-viewport-height (the
-  // remaining scrollport); on desktop their only consumers (the turn rail and
-  // the trajectory ledger) measure themselves, because one write of an
-  // 15 ms per 1000 elements) each time the footer changes size. Callback ref,
-  // not an effect; stable identity prevents observer churn while the first
+  // One observer supplies scroll padding, mask, turn rail, session panel and
+  // return-to-bottom position. Keep the callback ref stable when the first
   // blank session fills the resident body outlet.
   const seatCleanup = useRef<(() => void) | null>(null)
   const seatResizeRef = useCallback((seat: HTMLDivElement | null): void => {
@@ -257,12 +318,23 @@ export function ConversationContent(props: ConversationContentProps) {
     if (seat === null || scroller === null) return
     scrollerRef.current = scroller
     seatRef.current = seat
-    prevScrollTopRef.current = scroller.scrollTop
-    prevScrollHeightRef.current = scroller.scrollHeight
     const content = scroller.closest<HTMLElement>('[data-conversation-content]')
-    let width: number | undefined
-    let prevBorderWidth = scroller.offsetWidth
-    let prevEndInset = Number.parseFloat(getComputedStyle(scroller).paddingInlineEnd) || 0
+    const center = props.variant === 'embedded' ? null : content?.closest('[data-dsh-frame-region="center"]') ?? null
+    const size = center === null ? undefined : centerSizes.get(center)
+    if (content !== null && size !== undefined) {
+      if (size.column) content.style.setProperty('--dsh-conversation-column-width', size.column)
+      if (size.width) content.style.setProperty('--dsh-conversation-viewport-width', size.width)
+      if (size.height) scroller.style.setProperty('--dsh-conversation-viewport-height', size.height)
+      if (size.column && !content.dataset.composerUserWidth) {
+        const preference = readWidthPreference()
+        const column = Number.parseFloat(size.column)
+        if (preference !== null && Number.isFinite(column) && column > 0) {
+          setPixels(content, '--dsh-chat-user-width', resolveContentWidth(column, preference))
+        }
+      }
+    }
+    let prevBorderWidth: number | undefined
+    let prevEndInset = 0
     const activeFlips: Animation[] = []
     const cancelFlips = () => {
       for (const anim of activeFlips) {
@@ -270,9 +342,7 @@ export function ConversationContent(props: ConversationContentProps) {
       }
       activeFlips.length = 0
     }
-    const animateEndReserveFlip = () => {
-      const nextBorderWidth = scroller.offsetWidth
-      const nextEndInset = Number.parseFloat(getComputedStyle(scroller).paddingInlineEnd) || 0
+    const animateEndReserveFlip = (nextBorderWidth: number, nextEndInset: number) => {
       const deltaInset = nextEndInset - prevEndInset
       const sameOuterWidth = nextBorderWidth === prevBorderWidth
       prevBorderWidth = nextBorderWidth
@@ -299,57 +369,6 @@ export function ConversationContent(props: ConversationContentProps) {
           { duration: 200, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
         )
         activeFlips.push(anim)
-      }
-    }
-    // The reserve is registered and non-inherited, so writing it every frame
-    // while a dock animates restyles only the scroll body. Each inherited write
-    // restyles the whole transcript, so those wait until the size settles.
-    // Writes run in the next frame's animation callbacks: resizing the scroller
-    // inside this observer's callback leaves its notification undelivered (a
-    // loop error) and lands a frame late anyway.
-    const writeReserve = (height: number) => {
-      const next = `${height}px`
-      if (scroller.style.getPropertyValue('--dsh-composer-reserve') !== next) {
-        scroller.style.setProperty('--dsh-composer-reserve', next)
-      }
-    }
-    const writeLiveHeight = (height: number) => {
-      const next = `${height}px`
-      if (scroller.style.getPropertyValue('--dsh-composer-live-height') !== next) {
-        scroller.style.setProperty('--dsh-composer-live-height', next)
-      }
-    }
-    const publishReserve = () => {
-      const liveHeight = seat.offsetHeight
-      writeLiveHeight(liveHeight)
-      // Keep the expanded reserve frozen while collapsed so padding-bottom
-      // never shrinks and clamps scrollTop into an expand/collapse loop.
-      if (!collapsedRef.current) {
-        expandedReserveRef.current = liveHeight
-        writeReserve(liveHeight)
-      } else if (expandedReserveRef.current === 0) {
-        writeReserve(liveHeight)
-      }
-    }
-    // The body is an ancestor of the whole transcript: write its non-inherited
-    // viewport width only when the width changes, not on every height report.
-    const publishViewportWidth = () => {
-      if (content === null || scroller.clientWidth === width) return
-      width = scroller.clientWidth
-      const next = `${width}px`
-      if (content.style.getPropertyValue('--dsh-conversation-viewport-width') !== next) {
-        content.style.setProperty('--dsh-conversation-viewport-width', next)
-      }
-    }
-    const publishSettled = () => {
-      if (scroller.closest('[data-phone]') === null) return
-      const composerH = `${seat.offsetHeight}px`
-      const viewportH = `${scroller.clientHeight}px`
-      if (scroller.style.getPropertyValue('--dsh-composer-height') !== composerH) {
-        scroller.style.setProperty('--dsh-composer-height', composerH)
-      }
-      if (scroller.style.getPropertyValue('--dsh-conversation-viewport-height') !== viewportH) {
-        scroller.style.setProperty('--dsh-conversation-viewport-height', viewportH)
       }
     }
     const readDomGuards = (hasOverlay?: boolean): ComposerCollapseGuards => ({
@@ -389,12 +408,56 @@ export function ConversationContent(props: ConversationContentProps) {
       flushScroll()
     }
     let frame = 0
-    let settle: ReturnType<typeof setTimeout> | undefined
-    let settleSince = 0
     const observer = new ResizeObserver((entries) => {
-      const seatChanged = entries.length === 0 || entries.some(entry => entry.target === seat)
-      if (seatChanged && frame === 0) {
-        frame = requestAnimationFrame(() => { frame = 0; publishReserve() })
+      const seatBox = entries.find(entry => entry.target === seat)?.borderBoxSize?.[0]
+      const viewportBox = entries.find(entry => entry.target === scroller)?.borderBoxSize?.[0]
+      // Read before publishing anything. Only the viewport needs a client-box
+      // measurement (includes the end inset, excludes the scrollbar gutter).
+      if (prevScrollHeightRef.current === 0) {
+        prevScrollTopRef.current = scroller.scrollTop
+        prevScrollHeightRef.current = scroller.scrollHeight
+      }
+      if (viewportBox !== undefined) {
+        const width = scroller.clientWidth
+        const height = scroller.clientHeight
+        const borderWidth = Math.round(viewportBox.inlineSize)
+        if (borderWidth > 0) {
+          const endInset = Number.parseFloat(getComputedStyle(scroller).paddingInlineEnd) || 0
+          animateEndReserveFlip(borderWidth, endInset)
+        }
+        if (content !== null && width > 0) setPixels(content, '--dsh-conversation-viewport-width', width)
+        if (height > 0) setPixels(scroller, '--dsh-conversation-viewport-height', height)
+      }
+      if (seatBox !== undefined) {
+        const height = Math.round(seatBox.blockSize)
+        // A hidden container (e.g. background desktop tab) reports 0px; keep
+        // the last positive reserve and live heights instead of clobbering them.
+        if (height > 0) {
+          setPixels(scroller, '--dsh-composer-live-height', height)
+          setPixels(scroller, '--dsh-composer-height', height)
+          // Freeze the expanded reserve while collapsed: shrinking the scroll
+          // range would clamp scrollTop and trigger an expand/collapse loop.
+          // In non-chat views reserve changes resize the observed content box.
+          // Commit only the latest captured height outside observer delivery.
+          if (!collapsedRef.current || expandedReserveRef.current === 0) {
+            expandedReserveRef.current = height
+            // Only record the bottom-docked composer height from an active
+            // non-hero session; a full-viewport hero seat must never seed the
+            // docked reserve of the next active session.
+            if (center !== null && guardsRef.current.activePhase) {
+              if (sessionIdRef.current !== undefined) expandedHeights.set(useInputRef.current, height)
+              const prev = centerSizes.get(center)
+              if (prev !== undefined) prev.seatHeight = height
+              else centerSizes.set(center, { column: '', width: '', height: '', seatHeight: height })
+            }
+            if (frame === 0) {
+              frame = requestAnimationFrame(() => {
+                frame = 0
+                setPixels(scroller, '--dsh-composer-reserve', expandedReserveRef.current)
+              })
+            }
+          }
+        }
       }
       if (collapsedRef.current) {
         const domGuards = readDomGuards()
@@ -402,24 +465,11 @@ export function ConversationContent(props: ConversationContentProps) {
           setCollapseState(prev => (prev.mode === 'collapsed' ? INITIAL_COMPOSER_COLLAPSE_STATE : prev))
         }
       }
-      publishViewportWidth()
-      animateEndReserveFlip()
-      if (scroller.closest('[data-phone]') === null) return
-      const now = performance.now()
-      if (settle === undefined) settleSince = now
-      clearTimeout(settle)
-      settle = setTimeout(() => {
-        settle = undefined
-        publishSettled()
-      }, now - settleSince >= SIZE_SETTLE_MAX_MS ? 0 : SIZE_SETTLE_MS)
     })
-    observer.observe(seat)
+    observer.observe(seat, { box: 'border-box' })
     // Observe content-box so both viewport resizes (clientWidth) and end-reserve
     // padding changes (paddingInlineEnd FLIP) notify without a second observer.
     observer.observe(scroller, { box: 'content-box' })
-    publishReserve()
-    publishViewportWidth()
-    publishSettled()
     scroller.addEventListener('scroll', onScroll, { passive: true })
     scroller.addEventListener('scrollend', onScrollEnd, { passive: true })
 
@@ -450,19 +500,39 @@ export function ConversationContent(props: ConversationContentProps) {
     }
     seat.addEventListener('wheel', onWheel, { passive: false })
     seatCleanup.current = () => {
+      if (center !== null && content !== null) {
+        const column = content.style.getPropertyValue('--dsh-conversation-column-width')
+        const width = content.style.getPropertyValue('--dsh-conversation-viewport-width')
+        const height = scroller.style.getPropertyValue('--dsh-conversation-viewport-height')
+        const prev = centerSizes.get(center)
+        const seatHeight = guardsRef.current.activePhase && expandedReserveRef.current > 0
+          ? expandedReserveRef.current
+          : prev?.seatHeight
+        if (column && width && height) {
+          centerSizes.set(center, { column, width, height, ...(seatHeight === undefined ? {} : { seatHeight }) })
+        } else if (seatHeight !== undefined) {
+          centerSizes.set(center, {
+            column: prev?.column ?? '',
+            width: prev?.width ?? '',
+            height: prev?.height ?? '',
+            seatHeight,
+          })
+        }
+      }
       observer.disconnect()
       cancelFlips()
       cancelAnimationFrame(frame)
       cancelAnimationFrame(scrollFrame)
-      clearTimeout(settle)
       scroller.removeEventListener('scroll', onScroll)
       scroller.removeEventListener('scrollend', onScrollEnd)
       seat.removeEventListener('wheel', onWheel)
       scroller.style.removeProperty('--dsh-composer-live-height')
+      scroller.style.removeProperty('--dsh-composer-height')
+      scroller.style.removeProperty('--dsh-conversation-viewport-height')
       if (scrollerRef.current === scroller) scrollerRef.current = null
       if (seatRef.current === seat) seatRef.current = null
     }
-  }, [])
+  }, [props.variant])
 
   // A no-directory task is a Session living in the Host scratch cwd with no
   // Workspace membership. Membership alone is not enough: a blank Session
@@ -686,19 +756,12 @@ export function ConversationContent(props: ConversationContentProps) {
   )
 
   return (
-    <div
-      ref={setBody}
-      className={clsx(css.body, props.variant === 'embedded' && css.embeddedBody)}
-      data-conversation-content=""
-      data-conversation-session={sessionId}
-      data-conversation-region="chat"
-      data-content-phase={effectivePhase}
-    >
+    <ConversationBody sessionId={sessionId} variant={props.variant} phase={effectivePhase} WidthControls={WidthControls}>
       {/* The frame wraps the scroll body in every phase, so leaving the home keeps the composer mounted. */}
       {renderSlot('conversation.hero.frame', { hero: effectiveHero && props.variant !== 'embedded' }, {
         children: (
           <>
-            <div ref={scrollerRef} className={css.scrollBody} data-conversation-scroll="">
+            <div ref={scrollerRef} style={initialSeat} className={css.scrollBody} data-conversation-scroll="">
               {presentationOwned && shellPhase === 'blank' && (
                 <div className={css.viewArea} data-plugin-session-canvas="" aria-hidden="true" />
               )}
@@ -708,7 +771,6 @@ export function ConversationContent(props: ConversationContentProps) {
           </>
         ),
       })}
-      <WidthControls container={body} phase={effectivePhase} />
-    </div>
+    </ConversationBody>
   )
 }

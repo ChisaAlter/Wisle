@@ -83,7 +83,8 @@
   height: 14px;
 }
 
-.icon > svg {
+.icon > svg,
+.icon > [data-state='ongoing'] {
   color: inherit;
 }
 

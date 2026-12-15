@@ -633,9 +633,8 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     const event = input.event
     let startMatch: ConversationMatch | undefined
     let updateMatch: ConversationMatch | undefined
-    let location: ConversationMatch['location'] | undefined
+    const location = this.locationIndex.locationOf(event)
     const matchFor = (role: ConversationMatch['role']): ConversationMatch => {
-      location ??= this.locationIndex.locationOf(event)
       return role === 'start'
         ? startMatch ??= conversationMatch(input, role, location)
         : updateMatch ??= conversationMatch(input, role, location)
@@ -647,14 +646,14 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     const routes = this.eventDefinitions.forEvent?.(event.type)
     if (routes === undefined) {
       for (const definition of this.eventDefinitions.entries()) {
-        const result = definition.match(event, this.locationIndex.locationOf(event))
+        const result = definition.match(event, location)
         if (result === null) continue
         definitions.push(definition)
         results.push(result)
       }
     } else {
       for (const { definition, match } of routes) {
-        const result = match(event, this.locationIndex.locationOf(event))
+        const result = match(event, location)
         if (result === null) continue
         definitions.push(definition)
         results.push(result)
@@ -696,7 +695,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
     const target = fallback?.target
     if (fallback !== undefined && target !== undefined
       && target !== firstTarget && target !== secondTarget && otherTargets?.has(target) !== true) {
-      const result = fallback.match(event, this.locationIndex.locationOf(event))
+      const result = fallback.match(event, location)
       if (result !== null) {
         publication = maximumPublication(publication, accept.call(this, fallback, result.id, matchFor(result.role)))
       }
@@ -779,21 +778,23 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
       if (first === undefined) continue
       let context = this.contexts.get(key)
       context ??= this.createContext(first.definition, first.id, key)
-      const additions = entries
-        .map((entry) => {
-          if (entry.definition !== context.definition || entry.id !== context.id) {
-            throw new Error(`conversation Context ${key} received inconsistent Definition identity`)
-          }
-          let owners = this.contextsBySeq.get(entry.match.event.seq)
-          if (owners === undefined) {
-            owners = []
-            this.contextsBySeq.set(entry.match.event.seq, owners)
-          }
-          owners.push(context)
-          return entry.match
-        })
-        .sort((left, right) => left.event.seq - right.event.seq)
-      context.matches = mergeMatches(context.key, additions, context.matches)
+      // Restoring a distant turn creates mostly new contexts. In that case
+      // the ordered additions already are the complete match list.
+      const additions: ConversationMatch[] = []
+      let ordered = true
+      for (const entry of entries) {
+        if (entry.definition !== context.definition || entry.id !== context.id) {
+          throw new Error(`conversation Context ${key} received inconsistent Definition identity`)
+        }
+        const seq = entry.match.event.seq
+        const owners = this.contextsBySeq.get(seq)
+        if (owners === undefined) this.contextsBySeq.set(seq, [context])
+        else owners.push(context)
+        if (additions.length > 0 && additions[additions.length - 1]!.event.seq > seq) ordered = false
+        additions.push(entry.match)
+      }
+      if (!ordered) additions.sort((left, right) => left.event.seq - right.event.seq)
+      context.matches = context.matches.length === 0 ? additions : mergeMatches(context.key, additions, context.matches)
       affected.add(context)
       this.markDirty(context)
     }
@@ -997,7 +998,7 @@ export class ConversationNodeAssembler implements ConversationViewSnapshotStore 
   private replayDependencies(): boolean {
     let replayed = false
     const ordered = [...this.contexts.values()]
-      .filter(context => startSeq(context) !== undefined)
+      .filter(context => context.dependencies.size > 0 && startSeq(context) !== undefined)
       .sort((left, right) => (startSeq(left) as number) - (startSeq(right) as number))
     for (const context of ordered) {
       if (context.state === undefined || context.dependencies.size === 0) continue

@@ -319,6 +319,36 @@ describe('Factory rendering', () => {
     await runtime.dispose()
   })
 
+  it('updates a scoped child without rebuilding the stable root factory on session switches', async () => {
+    const runtime = await SlotTestRuntime.create()
+    await runtime.sessions.add({ id: 'one' })
+    await runtime.sessions.add({ id: 'two' })
+    const one = runtime.sessions.retainFor(runtime.ctx, sid('one'))
+    const two = runtime.sessions.retainFor(runtime.ctx, sid('two'))
+    const rendered = vi.fn()
+    runtime.slots.registerFactory({
+      name: 'renderer.scoped-local-factory', scope: 'root', slots: { view: { scope: 'session' } },
+    }, ({ useFactorySlot }) => {
+      rendered()
+      const View = useFactorySlot('view', ({ sessionId }) => <span>{sessionId}</span>)
+      return <View />
+    })
+    let select: ((reference: SessionReference) => void) | undefined
+    await runtime.root.declare(SESSION_AREA, ({ renderFactorySlot, SessionProvider }) => {
+      const [reference, setReference] = useState(one)
+      select = setReference
+      const [stable] = useState(() => renderFactorySlot('renderer.scoped-local-factory', {}))
+      return <SessionProvider session={reference}>{stable}</SessionProvider>
+    })
+    const view = runtime.renderRoot()
+    expect(view.container.textContent).toBe('one')
+    rendered.mockClear()
+    await act(async () => { select?.(two) })
+    expect(view.container.textContent).toBe('two')
+    expect(rendered).not.toHaveBeenCalled()
+    await runtime.dispose()
+  })
+
   it('binds chain children with ordinary routing and stale-authority checks', async () => {
     const runtime = await SlotTestRuntime.create()
     let retainedRender: ChainFactoryProps['renderSlot'] | undefined

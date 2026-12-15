@@ -1,6 +1,7 @@
 /** Persistent manager behavior through a real profile Include and Loader. */
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { realpath } from 'node:fs/promises'
+import { scheduler } from 'node:timers/promises'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import type { Socket } from 'node:net'
@@ -575,6 +576,113 @@ it.each(['native', 'runtime'] as const)('reads a disabled bundle and its indepen
     expect(readChildren()).toEqual([undefined, undefined])
     expectUnlinked()
   }
+})
+
+it('keeps display metadata until a change or new runtime resolution, and rereads diagnostics', async () => {
+  const { ctx, manager, dir, profile } = await fixture('startup')
+  const root = join(dir, 'node_modules', 'extra')
+  mkdirSync(join(root, 'locale'))
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Record<string, unknown>
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, exports: { './locale/*.json': './locale/*.json' } }))
+  const write = (text: string) => { writeFileSync(join(root, 'locale', 'en.json'), text) }
+  const listed = async () => (await manager.listBundles()).find(row => row.name === 'extra')?.meta
+  const resolution: RuntimeResolution = {
+    profilesDir: join(profile.home, 'profiles'), profileDir: dir,
+    localPackageNames: Object.keys(readProfileManifest('test', dir).dependencies ?? {}), linkedRoots: [], entries: [],
+  }
+  await ctx.plugin(PluginPackages, { resolution })
+  write('{"meta":{"title":"First"}}')
+  expect(await listed()).toEqual({ title: { en: 'First' } })
+  write('{"meta":{"title":"Second"}}')
+  expect(await listed()).toEqual({ title: { en: 'First' } })
+  ctx.pluginPackages.replace({ ...resolution })
+  expect(await listed()).toEqual({ title: { en: 'Second' } })
+  write('{"meta":{"title":"Third"}}')
+  await manager.setBundleEnabled('extra', true)
+  expect(await listed()).toEqual({ title: { en: 'Third' } })
+  write('{')
+  await manager.setBundleEnabled('extra', true)
+  expect((await listed())?.error).toContain('Plugin metadata for extra')
+  write('{"meta":{"title":"Repaired"}}')
+  expect(await listed()).toEqual({ title: { en: 'Repaired' } })
+})
+
+it('reads only the requested bundle and shares active row metadata between the management lists', async () => {
+  const { ctx, manager, dir } = await fixture('startup')
+  const moduleName = pathToFileURL(join(dir, 'node_modules', 'extra', 'plugin.mjs')).href
+  await ctx.plugin(PluginPackages, {})
+  const originalMetaOf = PluginPackages.prototype.metaOf
+  const meta = vi.spyOn(PluginPackages.prototype, 'metaOf').mockImplementation(function (this: PluginPackages, specifier, parentURL) {
+    if (specifier === moduleName) return { title: { en: 'Managed row' } }
+    return originalMetaOf.call(this, specifier, parentURL)
+  })
+  onTestFinished(() => { meta.mockRestore() })
+  await manager.readBundleDetail('extra', 'en')
+  expect(meta.mock.calls.map(([name]) => name)).not.toContain('core')
+  const [bundles, plugins] = await Promise.all([manager.listBundles(), manager.listPlugins()])
+  expect(bundles.find(bundle => bundle.name === 'extra')?.rows[0]?.moduleName).toBe(moduleName)
+  expect(plugins.find(entry => entry.entryId === 'include:managed')?.moduleName).toBe(moduleName)
+  expect(meta.mock.calls.map(([name]) => name)).toContain('core')
+  expect(meta.mock.calls.filter(([name]) => name === moduleName)).toHaveLength(1)
+})
+
+it('does not cache missing metadata permanently and does not backfill stale metadata across a concurrent change', async () => {
+  const { ctx, manager, dir } = await fixture('startup')
+  const root = join(dir, 'node_modules', 'extra')
+  const manifestPath = join(root, 'package.json')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>
+  await ctx.plugin(PluginPackages, {})
+  const listed = async () => (await manager.listBundles()).find(row => row.name === 'extra')?.meta
+
+  // 1. Missing metadata (undefined) must not be cached permanently.
+  mkdirSync(join(root, 'locale'), { recursive: true })
+  writeFileSync(manifestPath, JSON.stringify({ ...manifest, exports: { './locale/*.json': './locale/*.json' } }))
+  expect(await listed()).toBeUndefined()
+  writeFileSync(join(root, 'locale', 'en.json'), '{"meta":{"title":"Appeared"}}')
+  expect(await listed()).toEqual({ title: { en: 'Appeared' } })
+
+  // 2. An in-flight listing that yields across a concurrent change() must not backfill stale metadata.
+  await manager.setBundleEnabled('extra', false)
+  let releaseYield: (() => void) | undefined
+  let yieldEntered: (() => void) | undefined
+  const yielded = new Promise<void>((resolve) => { yieldEntered = resolve })
+  const yieldBlocked = new Promise<void>((resolve) => { releaseYield = resolve })
+  let ticks = 0
+  const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => {
+    ticks += 10
+    return ticks
+  })
+  const yieldSpy = vi.spyOn(scheduler, 'yield').mockImplementationOnce(async () => {
+    yieldEntered?.()
+    await yieldBlocked
+  })
+  const realMetaOf = PluginPackages.prototype.metaOf
+  let injectStale = true
+  const metaSpy = vi.spyOn(PluginPackages.prototype, 'metaOf').mockImplementation(function (this: PluginPackages, specifier, parentURL) {
+    if (injectStale && specifier === 'extra') {
+      injectStale = false
+      return { title: { en: 'StaleFromYield' } }
+    }
+    return realMetaOf.call(this, specifier, parentURL)
+  })
+  onTestFinished(() => {
+    releaseYield?.()
+    nowSpy.mockRestore()
+    yieldSpy.mockRestore()
+    metaSpy.mockRestore()
+  })
+
+  const staleRead = manager.listBundles()
+  await yielded
+  writeFileSync(join(root, 'locale', 'en.json'), '{"meta":{"title":"FreshAfterChange"}}')
+  await manager.setBundleEnabled('extra', true)
+  releaseYield?.()
+  await staleRead
+  nowSpy.mockRestore()
+  yieldSpy.mockRestore()
+  metaSpy.mockRestore()
+
+  expect(await listed()).toEqual({ title: { en: 'FreshAfterChange' } })
 })
 
 it.each([
@@ -1735,6 +1843,16 @@ it('answers the configured registries in pnpm\'s comparison form with what pnpm 
   expect(await manager.registries()).toEqual({ registry: 'https://npm.corp.example/', fallbackRegistries: [], resolved: OFFICIAL })
   expect(() => PluginManager.Config({ registry: 'npm.corp.example' })).toThrow()
   expect(() => PluginManager.Config({ fallbackRegistries: ['ftp://npm.corp.example/'] })).toThrow()
+})
+
+it('keeps the version refusal when an incompatible bundle also has a broken patch', async () => {
+  const { manager, dir } = await fixture('startup')
+  const root = join(dir, 'node_modules', 'extra')
+  const file = join(root, 'package.json')
+  const manifest = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+  writeFileSync(file, JSON.stringify({ ...manifest, peerDependencies: { '@deepseek-ai/dsh': '999.0.0' } }))
+  writeFileSync(join(root, 'cordis.patch.yml'), '[invalid')
+  expect((await manager.listBundles()).find(bundle => bundle.name === 'extra')?.error?.code).toBe('incompatible-version')
 })
 
 it.each(['live', 'startup'] as const)('requires exact risk acknowledgement and preserves exemptions in a %s profile', async (mode) => {

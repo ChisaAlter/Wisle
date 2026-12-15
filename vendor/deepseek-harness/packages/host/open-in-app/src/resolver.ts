@@ -308,8 +308,13 @@ export async function readWindowsRegistryView(
 ): Promise<WindowsRegistryView> {
   const appPaths = new Map<string, string>()
   const installRecords: WindowsInstallRecord[] = []
-  for (const root of APP_PATHS_ROOTS) {
-    const dump = await output('reg.exe', ['query', root, '/s'], timeoutMs, internals)
+  // The two sources are independent. Run one query per source at a time,
+  // preserving user-before-machine precedence without five serial launches.
+  const read = (root: string) => output('reg.exe', ['query', root, '/s'], timeoutMs, internals)
+  const [paths, records] = await Promise.all([
+    readRoots(APP_PATHS_ROOTS, read), readRoots(UNINSTALL_ROOTS, read),
+  ])
+  for (const dump of paths) {
     if (dump === null) continue
     for (const [key, values] of parseRegistryDump(dump)) {
       // Registry keys separate with '\' on every host this parser runs on
@@ -321,8 +326,7 @@ export async function readWindowsRegistryView(
       if (expanded !== null) appPaths.set(exe, expanded)
     }
   }
-  for (const root of UNINSTALL_ROOTS) {
-    const dump = await output('reg.exe', ['query', root, '/s'], timeoutMs, internals)
+  for (const dump of records) {
     if (dump === null) continue
     for (const values of parseRegistryDump(dump).values()) {
       const displayName = values.get('DisplayName')
@@ -335,6 +339,12 @@ export async function readWindowsRegistryView(
     }
   }
   return { appPaths, installRecords }
+}
+
+async function readRoots(roots: readonly string[], read: (root: string) => Promise<string | null>) {
+  const dumps = []
+  for (const root of roots) dumps.push(await read(root))
+  return dumps
 }
 
 /** Pass-scoped lazy holder so one detection pass reads the registry at most once. */

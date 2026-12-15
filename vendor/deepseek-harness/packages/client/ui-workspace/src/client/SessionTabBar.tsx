@@ -528,41 +528,59 @@ export function SessionTabBar({
       }
       return
     }
-    const measureOverflow = () => {
+    // A new observation reports even when a reorder or replacement kept the
+    // strip's width. Read all geometry together after layout, before any FLIP
+    // animation or menu update can invalidate the next tab's measurement.
+    let firstReport = true
+    const measure = () => {
       const next = el.scrollWidth > el.clientWidth + 2
+      const lefts = new Map<SessionId, number>()
+      for (const id of visibleTabIds) {
+        const node = tabNodesRef.current.get(id)
+        if (node !== undefined && node.offsetWidth > 0) lefts.set(id, node.offsetLeft)
+      }
+      if (firstReport && !motionDisabled()) {
+        for (const [id, left] of lefts) {
+          const previous = prevLeftsRef.current.get(id)
+          const node = tabNodesRef.current.get(id)
+          if (previous === undefined || typeof node?.animate !== 'function') continue
+          const dx = previous - left
+          if (Math.abs(dx) >= 1 && Math.abs(dx) < 400) {
+            node.animate(
+              [{ transform: `translateX(${dx}px)` }, { transform: 'none' }],
+              { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+            )
+          }
+        }
+      }
+      firstReport = false
+      prevLeftsRef.current = lefts
       if (overflowingRef.current !== next) {
         overflowingRef.current = next
         setOverflowing(next)
         if (!next) setOverflowOpen(false)
       }
     }
-    measureOverflow()
-    window.addEventListener('resize', measureOverflow)
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measureOverflow) : null
-    observer?.observe(el)
-    return () => {
-      window.removeEventListener('resize', measureOverflow)
-      observer?.disconnect()
+    if (typeof ResizeObserver === 'undefined') {
+      measure()
+      window.addEventListener('resize', measure)
+      return () => { window.removeEventListener('resize', measure) }
     }
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => { observer.disconnect() }
   }, [visibleTabIds])
 
   useLayoutEffect(() => {
-    const disabled = motionDisabled()
     const nextIds = new Set(visibleTabIds)
     if (!mountedRef.current) {
       mountedRef.current = true
       prevVisibleIdsRef.current = nextIds
-      const initialLefts = new Map<SessionId, number>()
-      for (const id of visibleTabIds) {
-        const node = tabNodesRef.current.get(id)
-        if (node !== undefined && node.offsetWidth > 0) initialLefts.set(id, node.offsetLeft)
-      }
-      prevLeftsRef.current = initialLefts
       return
     }
 
     const added: SessionId[] = []
-    if (!disabled) {
+    if (!motionDisabled()) {
       for (const id of visibleTabIds) {
         if (!prevVisibleIdsRef.current.has(id)) added.push(id)
       }
@@ -588,26 +606,7 @@ export function SessionTabBar({
       }
     }
 
-    const nextLefts = new Map<SessionId, number>()
-    const addedSet = new Set(added)
-    for (const id of visibleTabIds) {
-      const node = tabNodesRef.current.get(id)
-      if (node === undefined || node.offsetWidth <= 0) continue
-      const nextLeft = node.offsetLeft
-      nextLefts.set(id, nextLeft)
-      const prevLeft = prevLeftsRef.current.get(id)
-      if (!disabled && prevLeft !== undefined && !addedSet.has(id)) {
-        const dx = prevLeft - nextLeft
-        if (Math.abs(dx) >= 1 && Math.abs(dx) < 400 && typeof node.animate === 'function') {
-          node.animate(
-            [{ transform: `translateX(${dx}px)` }, { transform: 'none' }],
-            { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
-          )
-        }
-      }
-    }
     prevVisibleIdsRef.current = nextIds
-    prevLeftsRef.current = nextLefts
   }, [visibleTabIds])
 
   const handleSelect = useCallback((id: SessionId) => {

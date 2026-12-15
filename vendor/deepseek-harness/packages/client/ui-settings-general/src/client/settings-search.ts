@@ -22,7 +22,7 @@ const CONTROL = 'input, select, textarea, button, [role="switch"], [role="slider
 const SKIP_TEXT = 'button, select, option, input, textarea, [role="switch"], [role="option"], [role="tab"], svg'
 const MAX_TITLE = 60
 
-/** Visible text leaves of a block, outside controls, in document order. */
+/** Only the title and description are indexed. Stop at the next text leaf. */
 function texts(block: Element): string[] {
   const out: string[] = []
   const walker = block.ownerDocument.createTreeWalker(block, NodeFilter.SHOW_TEXT)
@@ -34,6 +34,7 @@ function texts(block: Element): string[] {
     if (text === '') continue
     // Text split across inline children of one element reads as one string.
     if (parent === last && out.length > 0) out[out.length - 1] += text
+    else if (out.length === 2) break
     else out.push(text)
     last = parent
   }
@@ -47,13 +48,23 @@ function texts(block: Element): string[] {
  */
 export function settingBlocks(root: Element): Element[] {
   const found = new Set<Element>()
+  // A group of controls often shares one wrapper. Walk its text just once
+  // during this scan; a later search must see edits to the same DOM nodes.
+  const named = new Map<Element, boolean>()
+  const hasTitle = (block: Element) => {
+    const known = named.get(block)
+    if (known !== undefined) return known
+    const result = describeBlock(block) !== null
+    named.set(block, result)
+    return result
+  }
   for (const wrapper of root.querySelectorAll('[data-slot$=".item"]')) {
     for (const row of wrapper.children) found.add(row)
   }
   for (const control of root.querySelectorAll(CONTROL)) {
     // Climb past readouts such as a stepper's "14" to the block that names the setting.
     let block = control.parentElement
-    while (block !== null && block !== root && describeBlock(block) === null) block = block.parentElement
+    while (block !== null && block !== root && !hasTitle(block)) block = block.parentElement
     if (block !== null && block !== root) found.add(block)
   }
   for (const heading of root.querySelectorAll('h1, h2, h3, h4')) {
@@ -64,7 +75,13 @@ export function settingBlocks(root: Element): Element[] {
   }
   // Keep the innermost blocks: an outer block that contains another is a
   // page or group, not one setting.
-  const blocks = [...found].filter(block => ![...found].some(other => other !== block && block.contains(other)))
+  const leaves = new Set(found)
+  for (const block of found) {
+    for (let parent = block.parentElement; parent !== null && parent !== root; parent = parent.parentElement) {
+      leaves.delete(parent)
+    }
+  }
+  const blocks = [...leaves]
   return blocks.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
 }
 

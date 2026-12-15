@@ -188,6 +188,7 @@ function bindStore(instance: ReturnType<ReturnType<typeof createTerminalSessionS
 }
 
 async function mount(opts: {
+  collapsed?: boolean
   cwd?: string | undefined
   workingDirectory?: string
   sessionId?: SessionId | undefined | null
@@ -268,7 +269,7 @@ async function mount(opts: {
   }
   const view = render(
     <>
-      <TerminalDrawer {...shared} />
+      <TerminalDrawer {...shared} collapsed={opts.collapsed ?? false} />
       {opts.surface
         ? <TerminalSurface {...(shared as unknown as TerminalSurfaceProps)} {...surfaceStore} />
         : null}
@@ -309,6 +310,21 @@ describe('TerminalDrawer', () => {
     const b = await mount({ cwd: '/profile/project-store', workingDirectory: '/work/project-code' })
     fireEvent.click(screen.getByRole('button', { name: 'New terminal' }))
     await waitFor(() => expect(b.ptyCreate).toHaveBeenCalledExactlyOnceWith({ cwd: '/work/project-code' }))
+  })
+
+  it('waits for the first open to probe the cwd and keeps the terminal mounted through collapse', async () => {
+    const b = await mount({ cwd: '/work', collapsed: true })
+    expect(b.shared.ptyCanCreate).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-terminal-owner]')).toBeNull()
+    b.rerender(<><TerminalDrawer {...b.shared} collapsed={false} /></>)
+    const button = await screen.findByRole<HTMLButtonElement>('button', { name: 'New terminal' })
+    await waitFor(() => { expect(button.disabled).toBe(false) })
+    expect(b.shared.ptyCanCreate).toHaveBeenCalledExactlyOnceWith('/work')
+    fireEvent.click(button)
+    const terminal = await screen.findByRole('log', { name: 'pty-1' })
+    b.rerender(<><TerminalDrawer {...b.shared} collapsed /></>)
+    expect(screen.getByRole('log', { name: 'pty-1' })).toBe(terminal)
+    expect(b.ptyKill).not.toHaveBeenCalled()
   })
 
   it('keeps unauthorized session directories unavailable without issuing create IPC', async () => {

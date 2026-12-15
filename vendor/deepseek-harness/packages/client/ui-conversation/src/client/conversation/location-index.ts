@@ -54,6 +54,8 @@ class MutableLocationDataStore {
 
   constructor(private readonly markDirty: (store: MutableLocationDataStore) => void) {}
 
+  get empty(): boolean { return this.entries.size === 0 }
+
   get(key: string): unknown {
     return this.entries.get(key)?.value
   }
@@ -188,6 +190,9 @@ export class ConversationLocationIndex {
   private timeline: ConversationTimelineSnapshot = { turnOrder: [], turns: new Map() }
   private readonly turnDataStores = new Map<number, MutableLocationDataStore>()
   private readonly stepDataStores = new Map<string, MutableLocationDataStore>()
+  // Readers keep their store identities across a switch, even after the
+  // window shrinks. Only stores with actual publications need clearing.
+  private readonly populated = new Set<MutableLocationDataStore>()
   private readonly dirtyDataStores = new Set<MutableLocationDataStore>()
   private readonly changedTurns = new Set<number>()
   private currentTurn: number | undefined
@@ -217,27 +222,22 @@ export class ConversationLocationIndex {
    * @returns whether any published Location data changed.
    */
   replaceData(entries: readonly { readonly owner: string; readonly data: ConversationLocationData }[]): boolean {
-    const turns = new Map<number, Map<string, OwnedLocationData>>()
-    const steps = new Map<string, Map<string, OwnedLocationData>>()
+    const next = new Map<MutableLocationDataStore, Map<string, OwnedLocationData>>()
     for (const { owner, data } of entries) {
-      const values = data.kind === 'turn'
-        ? turns.get(data.turn) ?? new Map<string, OwnedLocationData>()
-        : steps.get(stepDataKey(data.turn, requireStep(data))) ?? new Map<string, OwnedLocationData>()
+      const store = this.storeFor(data)
+      const values = next.get(store) ?? new Map<string, OwnedLocationData>()
       const current = values.get(data.key)
       if (current !== undefined && current.owner !== owner) {
         throw new Error(`conversation Location data "${data.key}" is already owned by ${current.owner}`)
       }
       values.set(data.key, { owner, value: data.value })
-      if (data.kind === 'turn') turns.set(data.turn, values)
-      else steps.set(stepDataKey(data.turn, requireStep(data)), values)
+      next.set(store, values)
     }
     let changed = false
-    for (const turn of new Set([...this.turnDataStores.keys(), ...turns.keys()])) {
-      changed = this.mutableTurnData(turn).replace(turns.get(turn) ?? new Map()) || changed
+    for (const store of this.populated) {
+      if (!next.has(store)) changed = store.replace(new Map()) || changed
     }
-    for (const step of new Set([...this.stepDataStores.keys(), ...steps.keys()])) {
-      changed = this.mutableStepData(step).replace(steps.get(step) ?? new Map()) || changed
-    }
+    for (const [store, values] of next) changed = store.replace(values) || changed
     return changed
   }
 
@@ -623,6 +623,8 @@ export class ConversationLocationIndex {
 
   private createDataStore(turn: number): MutableLocationDataStore {
     return new MutableLocationDataStore((store) => {
+      if (store.empty) this.populated.delete(store)
+      else this.populated.add(store)
       this.dirtyDataStores.add(store)
       this.changedTurns.add(turn)
     })

@@ -90,6 +90,24 @@ describe('composer edit session', () => {
     expect(command).not.toHaveBeenCalled()
   })
 
+  it('does not let the receipt of an already accepted send finish a subsequent edit', async () => {
+    const receipt = Promise.withResolvers<SubmitOutcome>()
+    const shell = new SessionInputShell({
+      actx: {} as Context, commandAttachments,
+      defaultSink: (_text, _ids, _mode, _signal, accept) => { accept(); return receipt.promise },
+    })
+    shell.setDraft('first')
+    shell.submit()
+    expect(shell.snapshot).toMatchObject({ phase: 'plain', draft: '' })
+    expect(shell.beginEdit({ key: 'next', label: 'Edit', seed: 'next draft', submit: vi.fn() })).toBe(true)
+    const beforeReceipt = shell.state.getSnapshot()
+    receipt.resolve({ kind: 'success' })
+    await receipt.promise
+    expect(shell.state.getSnapshot()).toBe(beforeReceipt)
+    expect(shell.snapshot.edit?.key).toBe('next')
+    shell.dispose()
+  })
+
   it('submits a same-text edit through the edit sink instead of the stashed command claim', async () => {
     const command = vi.fn<CommandClaim['submit']>(() => Promise.resolve({ kind: 'success' }))
     const { shell, editSink, spec } = bench()

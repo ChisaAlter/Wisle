@@ -358,7 +358,9 @@ export function BackgroundEffectRow({
   setWallpaper: SetWallpaper
 }) {
   const gradient = backgroundEffect === 'gradient'
-  const [open, setOpen] = useState(false)
+  // Defer the preview and its computed palette until first use. A closed
+  // dialog stays mounted long enough for Modal to own its exit transition.
+  const [open, setOpen] = useState<boolean>()
   const values: SchemeDraft = {
     preset: backgroundEffectPreset,
     colors: sanitizeBackgroundEffectColors(backgroundEffectColors),
@@ -397,7 +399,7 @@ export function BackgroundEffectRow({
           />
         </div>
       </div>
-      <BackgroundEffectModal
+      {open !== undefined && <BackgroundEffectModal
         open={open}
         values={values}
         onClose={() => { setOpen(false) }}
@@ -412,7 +414,7 @@ export function BackgroundEffectRow({
           setOpen(false)
         }}
         t={t}
-      />
+      />}
     </section>
   )
 }

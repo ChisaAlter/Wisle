@@ -942,13 +942,15 @@ describe('sendSession submission echo', () => {
     await b.runtime.dispose()
   })
 
-  it('yields through the macrotask fallback where no frame clock exists', async () => {
+  it('sends text without waiting for a paint, including on a suspended frame clock', async () => {
     const b = await echoBench()
-    vi.stubGlobal('requestAnimationFrame', undefined)
+    const frame = vi.fn(() => 1)
+    vi.stubGlobal('requestAnimationFrame', frame)
     try {
       const session = b.runtime.sessions.binding('s1')!.session
       await expect(b.root.sendSession(session, '纯文本', [], 'queue')).resolves.toEqual({ kind: 'success' })
       expect(b.prompt).toHaveBeenCalledWith([{ type: 'text', text: '纯文本' }], 'queue', undefined, 'req-echo')
+      expect(frame).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllGlobals()
       b.restore()
@@ -956,17 +958,77 @@ describe('sendSession submission echo', () => {
     await b.runtime.dispose()
   })
 
-  it('bounds the paint yield when the frame clock is throttled', async () => {
+  it.each(['absent', 'throttled'])('bounds the inline image paint yield with a %s frame clock', async (clock) => {
     const b = await echoBench()
-    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
+    const frame = vi.fn(() => 1)
+    vi.stubGlobal('requestAnimationFrame', clock === 'absent' ? undefined : frame)
     try {
       const session = b.runtime.sessions.binding('s1')!.session
-      const sending = b.root.sendSession(session, '后台标签', [], 'queue')
+      const [image] = b.root.createDrafts(session.sessionId, [
+        new File([Uint8Array.of(1)], 'inline.png', { type: 'image/png' }),
+      ], INLINE_IMAGES)
+      const sending = b.root.sendSession(session, '后台标签', [image!.id], 'queue')
       expect(b.prompt).not.toHaveBeenCalled()
+      if (clock === 'throttled') expect(frame).toHaveBeenCalledOnce()
       await expect(sending).resolves.toEqual({ kind: 'success' })
-      expect(b.prompt).toHaveBeenCalledWith([{ type: 'text', text: '后台标签' }], 'queue', undefined, 'req-echo')
+      expect(b.prompt).toHaveBeenCalledWith([
+        { type: 'image', name: 'inline.png', mediaType: 'image/png', data: 'AQ==' },
+        { type: 'text', text: '后台标签' },
+      ], 'queue', undefined, 'req-echo')
     } finally {
       vi.unstubAllGlobals()
+      b.restore()
+    }
+    await b.runtime.dispose()
+  })
+
+  it('blocks sends on a synchronously retired session generation without clearing the draft or encoding images', async () => {
+    const b = await echoBench()
+    const frame = vi.fn(() => 1)
+    vi.stubGlobal('requestAnimationFrame', frame)
+    try {
+      const binding = b.runtime.sessions.binding('s1')!
+      const shell = b.hub.shellFor(binding)
+      shell.setDraft('保留草稿')
+      const [image] = b.root.createDrafts(binding.session.sessionId, [
+        new File([Uint8Array.of(1)], 'inline.png', { type: 'image/png' }),
+      ], INLINE_IMAGES)
+      // Simulate synchronous retireScope removing the live binding before async fiber disposal aborts the shell.
+      const originalBinding = b.runtime.sessions.binding.bind(b.runtime.sessions)
+      vi.spyOn(b.runtime.sessions, 'binding').mockImplementation(id => id === 's1' ? undefined : originalBinding(id))
+      await expect(b.root.sendSession(binding.session, '保留草稿', [image!.id], 'queue')).resolves.toEqual({ kind: 'error' })
+      expect(b.beginSubmission).not.toHaveBeenCalled()
+      expect(frame).not.toHaveBeenCalled()
+      expect(b.prompt).not.toHaveBeenCalled()
+      expect(shell.snapshot.draft).toBe('保留草稿')
+    } finally {
+      vi.unstubAllGlobals()
+      b.restore()
+    }
+    await b.runtime.dispose()
+  })
+
+  it('swallows a late prompt rejection after early Inbox acceptance settles sendSession', async () => {
+    const b = await echoBench()
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown) => { unhandled.push(reason) }
+    process.on('unhandledRejection', onUnhandled)
+    try {
+      const session = b.runtime.sessions.binding('s1')!.session
+      const receipt = Promise.withResolvers<{ ok: true; value: { accepted: true } }>()
+      b.prompt.mockImplementationOnce(() => receipt.promise)
+      const accept = vi.fn()
+      const sending = b.root.sendSession(session, '提前确认', [], 'queue', undefined, accept)
+      const echo = await b.begun
+      await vi.waitFor(() => { expect(b.prompt).toHaveBeenCalledOnce() })
+      echo.onAccept?.()
+      await expect(sending).resolves.toEqual({ kind: 'success' })
+      expect(accept).toHaveBeenCalledOnce()
+      receipt.reject(new Error('late transport drop'))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', onUnhandled)
       b.restore()
     }
     await b.runtime.dispose()

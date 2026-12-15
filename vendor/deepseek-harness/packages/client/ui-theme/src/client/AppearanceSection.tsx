@@ -2,7 +2,7 @@
  * Appearance settings section: color scheme, theme library, wallpaper, glass, typography.
  * Registered as `settings.section` id `appearance` by this package.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconChevronDownOutline14, IconChevronRightOutline14, Input, SettingsPage, SettingsPageHeader, Switch,
@@ -162,48 +162,21 @@ export function AppearanceSection({
   setWallpaperFavorites,
   setTypography,
 }: AppearanceSectionComponentProps) {
-  const minimalMode = useStore(s => s.minimalMode) === true
-  const suggestions = useStore(s => s.minimalModeSuggestions) !== false
-  const preference = useStore(s => s.preference)
-  const resolvedMode = useStore(s => s.resolvedMode)
-  const families = useStore(s => s.families)
-  const customThemes = useStore(s => s.customThemes)
-  const activeLightThemeId = useStore(s => s.activeLightThemeId)
-  const activeDarkThemeId = useStore(s => s.activeDarkThemeId)
-  const glassOpacity = useStore(s => s.glassOpacity)
-  const terminalOpacity = useStore(s => s.terminalOpacity)
-  const transparentTheme = useStore(s => s.transparentTheme)
-  const windowAcrylic = useStore(s => s.windowAcrylic)
-  const windowCrystal = useStore(s => s.windowCrystal)
-  const sidebarMaskHidden = useStore(s => s.sidebarMaskHidden)
-  const wallpaperImage = useStore(s => s.wallpaperImage)
-  const effectiveWallpaperImage = useStore(s => s.effectiveWallpaperImage) ?? ''
-  const skinWallpaperImage = useStore(s => s.skinWallpaperImage) ?? ''
-  const skinWallpaperEnabled = useStore(s => s.skinWallpaperEnabled) ?? true
-  const wallpaperBlur = useStore(s => s.wallpaperBlur)
-  const wallpaperPixelate = useStore(s => s.wallpaperPixelate)
-  const wallpaperSources = useStore(s => s.wallpaperSources)
-  const wallpaperFavorites = useStore(s => s.wallpaperFavorites)
-  const backgroundEffect = useStore(s => s.backgroundEffect)
-  const backgroundEffectColors = useStore(s => s.backgroundEffectColors)
-  const backgroundEffectSpeed = useStore(s => s.backgroundEffectSpeed)
-  const backgroundEffectCount = useStore(s => s.backgroundEffectCount)
-  const backgroundEffectPreset = useStore(s => s.backgroundEffectPreset)
-  const backgroundEffectVariant = useStore(s => s.backgroundEffectVariant)
-  const cursorEffectEnabled = useStore(s => s.cursorEffectEnabled)
-  const cursorEffect = useStore(s => s.cursorEffect)
-  const cursorEffectColors = useStore(s => s.cursorEffectColors)
-  const cursorEffectSpeed = useStore(s => s.cursorEffectSpeed)
-  const cursorEffectSize = useStore(s => s.cursorEffectSize)
-  const cursorEffectPreset = useStore(s => s.cursorEffectPreset)
-  const metallicPaintEnabled = useStore(s => s.metallicPaintEnabled)
-  const fontFamilySans = useStore(s => s.fontFamilySans)
-  const fontFamilyCode = useStore(s => s.fontFamilyCode)
-  const fontSizeInterface = useStore(s => s.fontSizeInterface)
-  const fontSizeCode = useStore(s => s.fontSizeCode)
-  const fontFamilyComposer = useStore(s => s.fontFamilyComposer)
-  const fontFamilyTerminal = useStore(s => s.fontFamilyTerminal)
-  const terminalFontSize = useStore(s => s.terminalFontSize)
+  const state = useStore(s => s)
+  const {
+    preference, resolvedMode, families, customThemes, activeLightThemeId, activeDarkThemeId,
+    glassOpacity, terminalOpacity, transparentTheme, windowAcrylic, windowCrystal, sidebarMaskHidden,
+    wallpaperImage, wallpaperBlur, wallpaperPixelate, wallpaperSources, wallpaperFavorites,
+    backgroundEffect, backgroundEffectColors, backgroundEffectSpeed, backgroundEffectCount,
+    backgroundEffectPreset, backgroundEffectVariant, cursorEffectEnabled, cursorEffect, cursorEffectColors,
+    cursorEffectSpeed, cursorEffectSize, cursorEffectPreset, metallicPaintEnabled, fontFamilySans,
+    fontFamilyCode, fontSizeInterface, fontSizeCode, fontFamilyComposer, fontFamilyTerminal, terminalFontSize,
+  } = state
+  const minimalMode = state.minimalMode === true
+  const suggestions = state.minimalModeSuggestions !== false
+  const effectiveWallpaperImage = state.effectiveWallpaperImage ?? ''
+  const skinWallpaperImage = state.skinWallpaperImage ?? ''
+  const skinWallpaperEnabled = state.skinWallpaperEnabled ?? true
   const [advanced, setAdvanced] = useState(readTypographyAdvanced)
   // The desktop preload marks supported windows once at startup, so a single
   // read is enough; browsers and unsupported systems simply never see it.
@@ -248,9 +221,19 @@ export function AppearanceSection({
     }
   }
 
-  useEffect(() => {
-    writeTypographyAdvanced(advanced)
-  }, [advanced])
+  const libraryActionsRef = useRef({ setThemeHalf, setCustomThemes, previewTheme })
+  useLayoutEffect(() => {
+    libraryActionsRef.current = { setThemeHalf, setCustomThemes, previewTheme }
+  })
+  const handleSetThemeHalf = useCallback((mode: 'light' | 'dark', id: string) => {
+    libraryActionsRef.current.setThemeHalf(mode, id)
+  }, [])
+  const handleSetCustomThemes = useCallback((next: ThemeFamily[]) => {
+    libraryActionsRef.current.setCustomThemes(next)
+  }, [])
+  const handlePreviewTheme = useCallback((family: ThemeFamily | null) => {
+    libraryActionsRef.current.previewTheme(family)
+  }, [])
 
   return (
     <SettingsPage className={css.page}>
@@ -287,9 +270,9 @@ export function AppearanceSection({
           activeDarkThemeId={activeDarkThemeId}
           resolvedMode={resolvedMode}
           t={t}
-          setThemeHalf={setThemeHalf}
-          setCustomThemes={setCustomThemes}
-          previewTheme={previewTheme}
+          setThemeHalf={handleSetThemeHalf}
+          setCustomThemes={handleSetCustomThemes}
+          previewTheme={handlePreviewTheme}
         />
       </section>
 
@@ -565,7 +548,7 @@ export function AppearanceSection({
           className={css.disclosureButton}
           icon={advanced ? <IconChevronDownOutline14 /> : <IconChevronRightOutline14 />}
           aria-expanded={advanced}
-          onClick={() => { setAdvanced(value => !value) }}
+          onClick={() => { setAdvanced(!advanced); writeTypographyAdvanced(!advanced) }}
         >
           {t('type.advanced')}
         </Button>

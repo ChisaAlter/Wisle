@@ -1609,6 +1609,19 @@
   display: none;
 }
 
+/* Keep the last wide layout while hidden. inert excludes focus and find;
+   opacity also covers children with explicit visibility: visible. */
+.sessionPane.parkedPane[hidden] {
+  display: flex;
+  flex: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.collapsedHeaderSpace {
+  flex: 0 0 44px;
+}
+
 .persistentRoot .scrollRegion {
   margin-top: 0;
 }

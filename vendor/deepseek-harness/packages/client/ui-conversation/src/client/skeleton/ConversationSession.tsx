@@ -1,6 +1,6 @@
 /** Strict per-session header/body content inserted into the resident conversation layout. */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
@@ -124,6 +124,23 @@ function equalBreadcrumbs(left: readonly Breadcrumb[], right: readonly Breadcrum
  * @param props - Strict Session store, view ledger, navigation, render, and locale shares.
  * @returns Session identity and tools with the original view tabs below.
  */
+/** Remember the last measured tab-row budget per center column and header mode across session switches. */
+const tabRowLimits = new WeakMap<Element, { desktop?: number; stacked?: number }>()
+
+function budgetForRowWidth(width: number): number {
+  return Math.max(1, Math.floor((width - 48) / 120))
+}
+
+function initialTabViewLimit(desktopTabs: boolean): number {
+  if (typeof document !== 'undefined') {
+    const center = document.querySelector('[data-dsh-frame-region="center"]')
+    const cached = center === null ? undefined : tabRowLimits.get(center)?.[desktopTabs ? 'desktop' : 'stacked']
+    if (cached !== undefined) return cached
+  }
+  const viewportWidth = typeof window === 'undefined' || window.innerWidth <= 0 ? 1024 : window.innerWidth
+  return budgetForRowWidth(viewportWidth)
+}
+
 export function ConversationSessionHeader({
   sessionId, useSession, useSessions, useConversation, useConversationViews, useViewTabs,
   useStore, renderSlot, renderFactorySlot, open, useContextMenu, selectView, setPinned, t,
@@ -141,21 +158,17 @@ export function ConversationSessionHeader({
   const presentationOwned = useSessions(s => s.byId[sessionId]?.presentation !== undefined)
 
   // Primitive slices only: prevents streaming content deltas from re-rendering the header.
-  const sessionBlank = useSession(s => s.blank)
-  const awaitingFirstTurn = useSession(s => s.awaitingFirstTurn)
-  const running = useSession(s => s.running)
-  const promptAttempted = useSession(s => s.promptAttempted)
+  const blankSession = useSession(s => s.blank && !s.running && !s.promptAttempted)
   const hasActiveTargets = useConversation(c => c.activeTargets.size > 0)
-  const phaseIsBlank = !(hasActiveTargets || (!sessionBlank && !awaitingFirstTurn) || running) && !promptAttempted
-  const hideChrome = !presentationOwned && sessionBlank && phaseIsBlank
+  const hideChrome = !presentationOwned && blankSession && !hasActiveTargets
 
   const showTabStrip = !managed && showTabs && tabs.length > 1
   const unpinned = useEntryPins(ids => ids)
   const hasEntryActions = useEntryActions(registered => registered)
   const tabRow = useRef<HTMLDivElement>(null)
-  const [visibleViewLimit, setVisibleViewLimit] = useState(2)
-
   const desktopTabs = (useShellMode ?? useShellModeFallback)(s => s.desktopTabs)
+  const [visibleViewLimit, setVisibleViewLimit] = useState(() => initialTabViewLimit(desktopTabs))
+
   const rightbarShown = (useLayoutChrome ?? useLayoutChromeFallback)(s => s.rightbarShown)
   const terminalDrawerOpen = (useLayoutChrome ?? useLayoutChromeFallback)(s => s.terminalDrawerOpen)
 
@@ -253,23 +266,37 @@ export function ConversationSessionHeader({
     }
   }, [overflowOpen])
 
-  // Observe only the available row width; individual tabs are not measured.
-  useLayoutEffect(() => {
+  // Let layout finish before budgeting tabs. The desktop header also mounts a
+  // row for its folder controls when the tab strip is absent.
+  useEffect(() => {
     const row = tabRow.current
-    if (row === null || !hasEntryActions) return
+    if (row === null || hideChrome || !showTabStrip || !hasEntryActions) return
+    const center = row.closest('[data-dsh-frame-region="center"]')
+    const mode = desktopTabs ? 'desktop' : 'stacked'
     const updateLimit = (width: number): void => {
-      setVisibleViewLimit(Math.max(1, Math.floor((width - 48) / 120)))
-    }
-    updateLimit(row.clientWidth)
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        for (const size of entry.borderBoxSize) updateLimit(Math.round(size.inlineSize))
+      if (width <= 0) return
+      const next = budgetForRowWidth(width)
+      if (center !== null) {
+        const entry = tabRowLimits.get(center) ?? {}
+        entry[mode] = next
+        tabRowLimits.set(center, entry)
       }
+      setVisibleViewLimit(next)
+    }
+    if (typeof ResizeObserver === 'undefined') {
+      updateLimit(row.clientWidth)
+      return
+    }
+    const observer = new ResizeObserver((entries) => {
+      startTransition(() => {
+        for (const entry of entries) {
+          for (const size of entry.borderBoxSize) updateLimit(Math.round(size.inlineSize))
+        }
+      })
     })
     observer.observe(row, { box: 'border-box' })
     return () => { observer.disconnect() }
-  }, [hideChrome, showTabStrip, hasEntryActions])
+  }, [desktopTabs, hideChrome, showTabStrip, hasEntryActions])
 
   const { visibleTabs, moreTabs } = useMemo(() => {
     const preferred = [

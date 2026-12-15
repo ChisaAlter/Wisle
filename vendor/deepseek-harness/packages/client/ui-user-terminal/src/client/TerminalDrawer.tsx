@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
 import { NS } from './locales.ts'
 import type { TerminalShellInjected } from './shell.ts'
@@ -19,6 +19,12 @@ export type TerminalDrawerProps =
  * @returns the drawer chrome, or an empty unavailable state before a session exists.
  */
 export function TerminalDrawer(props: TerminalDrawerProps): ReactNode {
+  // Keep the track and session store, but do not start a directory probe or
+  // mount terminal controls on each session switch for an unused drawer.
+  const hasPty = props.useStore(s => s.sessions.length !== 0)
+  const [opened, setOpened] = useState(!props.collapsed)
+  if (!opened && !props.collapsed) setOpened(true)
+  if (!opened && props.collapsed && !hasPty) return null
   return (
     <TerminalWorkspace
       mode="drawer"

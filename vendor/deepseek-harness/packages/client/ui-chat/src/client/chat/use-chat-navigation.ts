@@ -3,7 +3,7 @@ import { useLayoutEffect, useState } from 'react'
 import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { ChatNode } from '../contract/chat-nodes.ts'
-import type { ChatViewSlotProps } from '../contract/slots.ts'
+import type { ChatScrollPosition, ChatViewSlotProps } from '../contract/slots.ts'
 import type { TurnRailItem } from './turn-rail-items.ts'
 import type { ChatReading, ReadingSample } from './use-chat-reading.ts'
 import type { ChatViewport } from './use-chat-viewport.ts'
@@ -20,6 +20,7 @@ export interface ChatNavigationInput extends Pick<ChatViewSlotProps, 'loadOlder'
 interface TurnJump {
   readonly turn: number
   readonly seq: SessionSeq
+  readonly restore?: ChatScrollPosition
   phase: 'loading' | 'settled'
   landing: 'pending' | 'landed' | 'interrupted'
   repageHead: ChatNavigationInput['firstSeq']
@@ -83,6 +84,24 @@ export class ChatNavigation {
     this.jump = null
     this.viewport.stopPreserving()
     this.viewport.cancelHistoryPrepend()
+  }
+
+  /** Reuse the interruptible history jump for a reopened, truncated window. */
+  restoreHistory(position: ChatScrollPosition): void {
+    if (position.history === undefined) return
+    this.cancel()
+    this.reading.pauseFollowing()
+    const jump: TurnJump = {
+      ...position.history, restore: position, phase: 'loading', landing: 'pending', repageHead: null,
+    }
+    this.jump = jump
+    this.onBusyTurn(jump.turn)
+    this.request(jump)
+  }
+
+  /** Do not overwrite the stored anchor with the temporary tail if interrupted by unmount. */
+  get awaitingRestore(): boolean {
+    return this.jump?.restore !== undefined && this.jump.landing === 'pending'
   }
 
   /**
@@ -258,7 +277,7 @@ export class ChatNavigation {
       if (settle) { this.cancel(); return true }
       return false
     }
-    const landing = this.viewport.scrollToTurn(jump.turn)
+    const landing = this.viewport.scrollToTurn(jump.turn, jump.restore)
     if (landing === null) return false
     this.reading.acceptNavigation(landing)
     if (settle) this.cancel()

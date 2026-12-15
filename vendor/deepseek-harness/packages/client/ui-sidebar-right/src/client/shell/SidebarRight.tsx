@@ -316,6 +316,8 @@ function PanelChrome({ sessionId, fullscreen, actions, t, shortcuts, toggleFulls
 function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<HTMLDivElement> }): ReactNode {
   const { sessionId, surface, actions, t, openTab, width, reportRoom, fullscreen, panelRef } = panel
   const { expanded } = surface.layout
+  // An empty, closed surface has no hosts to retain or panes to measure.
+  const mountDock = expanded || surface.layout.floats.length > 0 || Object.keys(surface.layout.tabs).length > 0
   const types = panel.useTabTypes(value => value)
   useLayoutEffect(() => { actions.reconcileFloating(sessionId) }, [actions, sessionId, types])
   const flash = panel.useFlash(value => value)
@@ -359,7 +361,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
       aria-hidden={(!expanded && surface.layout.floats.length === 0) || undefined}
     >
       <div className={css.panelBody}>
-        <DockLayout
+        {mountDock && <DockLayout
           state={surface.layout}
           canSplit={canSplit(surface.layout) && dockPaneIds(surface.layout).length < 2}
           dropZones="horizontal"
@@ -381,7 +383,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
             shortcuts={panel.shortcuts} toggleFullscreen={panel.toggleFullscreen}
           />}
           onRoom={reportRoom}
-        />
+        />}
       </div>
     </div>
   )

@@ -25,80 +25,32 @@ const items: readonly TurnRailItem[] = Array.from({ length: 1_000 }, (_, index) 
 const t = makeTranslate(zh, commonZh)
 
 describe('TurnNavigator', () => {
-  it('measures the scrollport band itself, on the rail frame alone', () => {
-    const callbacks: ResizeObserverCallback[] = []
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: ResizeObserverCallback) { callbacks.push(callback) }
-      observe(): void {}
-      unobserve(): void {}
-      disconnect(): void {}
-    })
-    let height = 612
-    const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')
-    Object.defineProperty(Element.prototype, 'clientHeight', {
-      configurable: true,
-      get(this: Element) { return this.hasAttribute('data-conversation-scroll') ? height : 0 },
-    })
-    try {
-      const view = render(
-        <div data-conversation-scroll="">
-          <TurnNavigator items={items} activeTurn={1} busyTurn={null} onNavigate={vi.fn()} t={t} />
-        </div>,
-      )
-      const nav = view.getByRole('navigation')
-      const scroller = view.container.firstElementChild as HTMLElement
-      expect(nav.style.getPropertyValue('--turn-rail-band')).toBe('612px')
-      expect(scroller.style.getPropertyValue('--dsh-conversation-viewport-height')).toBe('')
-
-      height = 540
-      act(() => { for (const callback of callbacks) callback([], undefined as never) })
-      expect(nav.style.getPropertyValue('--turn-rail-band')).toBe('540px')
-      view.unmount()
-    } finally {
-      if (clientHeight !== undefined) Object.defineProperty(Element.prototype, 'clientHeight', clientHeight)
-    }
-  })
-
-  it('subtracts the composer seat height from --turn-rail-band when present', () => {
-    const callbacks: ResizeObserverCallback[] = []
+  it('observes only its own virtual viewport, without measuring the host or its sibling composer', () => {
     const observed: Element[] = []
     vi.stubGlobal('ResizeObserver', class {
-      constructor(callback: ResizeObserverCallback) { callbacks.push(callback) }
       observe(target: Element): void { observed.push(target) }
       unobserve(): void {}
       disconnect(): void {}
     })
-    let seatHeight = 148
-    const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')
-    const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight')
-    Object.defineProperty(Element.prototype, 'clientHeight', {
-      configurable: true,
-      get(this: Element) { return this.hasAttribute('data-conversation-scroll') ? 612 : 0 },
-    })
-    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
-      configurable: true,
-      get(this: HTMLElement) { return this.hasAttribute('data-composer-seat') ? seatHeight : 0 },
-    })
-    try {
-      const view = render(
+    const height = vi.spyOn(Element.prototype, 'clientHeight', 'get')
+    const seatHeight = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+    const view = render(
+      <div>
         <div data-conversation-scroll="">
           <TurnNavigator items={items} activeTurn={1} busyTurn={null} onNavigate={vi.fn()} t={t} />
-          <div data-composer-seat="" />
-        </div>,
-      )
-      const nav = view.getByRole('navigation')
-      const seat = view.container.querySelector('[data-composer-seat]')!
-      expect(observed).toContain(seat)
-      expect(nav.style.getPropertyValue('--turn-rail-band')).toBe('464px')
-
-      seatHeight = 40
-      act(() => { for (const callback of callbacks) callback([], undefined as never) })
-      expect(nav.style.getPropertyValue('--turn-rail-band')).toBe('572px')
-      view.unmount()
-    } finally {
-      if (clientHeight !== undefined) Object.defineProperty(Element.prototype, 'clientHeight', clientHeight)
-      if (offsetHeight !== undefined) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight)
-    }
+        </div>
+        <div data-composer-seat="" />
+      </div>,
+    )
+    const nav = view.getByRole('navigation')
+    const host = view.container.querySelector('[data-conversation-scroll]')!
+    const seat = view.container.querySelector('[data-composer-seat]')!
+    expect(observed).toContain(nav.firstElementChild)
+    expect(observed).not.toContain(host)
+    expect(observed).not.toContain(seat)
+    expect(height.mock.contexts).not.toContain(host)
+    expect(seatHeight.mock.contexts).not.toContain(seat)
+    expect(nav.style.getPropertyValue('--turn-rail-band')).toBe('')
   })
 
   it('places the latest committed active turn on its first viewport size without scroll commands', () => {

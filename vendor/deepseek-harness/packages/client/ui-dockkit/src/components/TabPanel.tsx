@@ -160,11 +160,14 @@ function useStripScrollFades(box: RefObject<HTMLDivElement | null>, tabs: readon
     /* v8 ignore next -- the box is rendered unconditionally with the strip. */
     if (element === null) return undefined
     const apply = (): void => {
-      const sides = hiddenSides(element)
+      // An empty dock (for example, the collapsed terminal) can't overflow.
+      // Don't flush layout of a newly mounted transcript just to read its width.
+      const sides = tabs.length === 0 ? undefined : hiddenSides(element)
       if (sides === undefined) delete element.dataset.dockkitStripScroll
-      else element.dataset.dockkitStripScroll = sides
+      else if (element.dataset.dockkitStripScroll !== sides) element.dataset.dockkitStripScroll = sides
     }
-    apply()
+    if (typeof ResizeObserver === 'undefined' || tabs.length === 0) apply()
+    if (tabs.length === 0) return undefined
     element.addEventListener('scroll', apply, { passive: true })
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(apply)
     observer?.observe(element)

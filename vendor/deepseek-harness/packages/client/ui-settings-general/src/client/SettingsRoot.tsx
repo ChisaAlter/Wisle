@@ -112,7 +112,6 @@ function SettingsPanel({
 
   const panel = useRef<HTMLDivElement>(null)
   const options = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => { if (options.current) options.current.scrollTop = 0 }, [active])
   // Register on the LOGICAL flag, not on this component's mount: Presence keeps
   // the panel mounted for the exit recipe, and a layer that stayed registered
   // through that window would keep the rest of the UI yielding keyboard input
@@ -132,7 +131,8 @@ function SettingsPanel({
     if (!open || active === undefined) return
     const page = options.current
     if (page === null) return
-    const frame = window.requestAnimationFrame(() => {
+    let idle = 0
+    const scan = () => {
       const scanned = indexSection(active, page)
       if (scanned.length === 0) return
       setVisitedEntries((prev) => {
@@ -147,11 +147,18 @@ function SettingsPanel({
         }
         return { ...prev, [active]: scanned }
       })
-    })
-    return () => { window.cancelAnimationFrame(frame) }
+    }
+    // rAF itself runs before paint. Queue the catalog work behind the
+    // presented section, and cancel it if the user has already moved on.
+    const frame = window.requestAnimationFrame(() => { idle = window.setTimeout(scan, 0) })
+    return () => { window.cancelAnimationFrame(frame); window.clearTimeout(idle) }
   }, [open, active])
 
+  const searching = query.trim() !== ''
   const entries = useMemo<readonly SearchEntry[]>(() => {
+    // Opening or switching a page needs no translation or ranking of the
+    // entire settings catalog. Keep the visited-page index for plugin copy.
+    if (!searching) return []
     const sectionIds = new Set(rows.map(row => row.id))
     const staticItems = resolveSearchEntries !== undefined
       ? resolveSearchEntries(sectionIds)
@@ -175,20 +182,36 @@ function SettingsPanel({
       for (const entry of items) push(entry)
     }
     return merged
-  }, [rows, resolveSearchEntries, t, visitedEntries])
+  }, [searching, rows, resolveSearchEntries, t, visitedEntries])
 
   const hits = useMemo(() => searchSettings(entries, query, labelOf).slice(0, MAX_SEARCH_HITS), [entries, query, labelOf])
-  const searching = query.trim() !== ''
 
-  // After a result opens its page, find the setting there and flash it. The
-  // flash outlives this effect (clearing `pending` re-runs it), so its timer
-  // lives in a ref.
+  // After a result opens its page, find the setting there and flash it. Both
+  // the flash timer and the post-scroll settle check outlive clearing `pending`,
+  // so their handles live in refs and cancel on unmount or new navigation.
   const hitTimer = useRef(0)
-  useEffect(() => () => { window.clearTimeout(hitTimer.current) }, [])
+  const settleFrame = useRef(0)
+  const cancelSettle = useCallback(() => {
+    if (settleFrame.current !== 0) {
+      window.cancelAnimationFrame(settleFrame.current)
+      settleFrame.current = 0
+    }
+  }, [])
+  useEffect(() => () => {
+    window.clearTimeout(hitTimer.current)
+    cancelSettle()
+  }, [cancelSettle])
+  useEffect(() => {
+    cancelSettle()
+  }, [active, cancelSettle])
+  useEffect(() => {
+    if (searching) cancelSettle()
+  }, [searching, cancelSettle])
   useEffect(() => {
     if (pending === null || searching) return
     const page = options.current
     if (page === null) return
+    cancelSettle()
     let scroll = 0
     const frame = window.requestAnimationFrame(() => {
       const block = revealSetting(page, pending)
@@ -199,10 +222,40 @@ function SettingsPanel({
         block.setAttribute('data-dsh-settings-hit', '')
         window.clearTimeout(hitTimer.current)
         hitTimer.current = window.setTimeout(() => { block.removeAttribute('data-dsh-settings-hit') }, HIT_HIGHLIGHT_MS)
+        // Offscreen sections using content-visibility: auto expand to their real
+        // height after the first scrollIntoView. Recheck up to two frames and
+        // recenter once layout settles if the target drifted off-center or out of view.
+        let remaining = 2
+        let previousTop = block.getBoundingClientRect().top
+        const verifyPosition = () => {
+          settleFrame.current = 0
+          if (!block.isConnected || !page.isConnected || !page.contains(block)) return
+          const pageRect = page.getBoundingClientRect()
+          const blockRect = block.getBoundingClientRect()
+          const shifted = Math.abs(blockRect.top - previousTop) > 1
+          previousTop = blockRect.top
+          if (pageRect.height > 0) {
+            const outOfView = blockRect.top < pageRect.top || blockRect.bottom > pageRect.bottom
+            const blockCenter = blockRect.top + blockRect.height / 2
+            const pageCenter = pageRect.top + pageRect.height / 2
+            const offset = blockCenter - pageCenter
+            const tolerance = Math.max(24, blockRect.height / 2)
+            const hasScrollRoom = page.scrollHeight > page.clientHeight
+              && (offset < 0 ? page.scrollTop > 0 : page.scrollTop + page.clientHeight < page.scrollHeight - 1)
+            const offCenter = Math.abs(offset) > tolerance && hasScrollRoom
+            if (outOfView || offCenter || shifted) {
+              block.scrollIntoView({ block: 'center' })
+              previousTop = block.getBoundingClientRect().top
+            }
+          }
+          remaining -= 1
+          if (remaining > 0) settleFrame.current = window.requestAnimationFrame(verifyPosition)
+        }
+        settleFrame.current = window.requestAnimationFrame(verifyPosition)
       })
     })
     return () => { window.cancelAnimationFrame(frame); window.cancelAnimationFrame(scroll) }
-  }, [pending, searching, active])
+  }, [pending, searching, active, cancelSettle])
 
   // Portalled beside #root like the Modal primitive: a covering surface mounted
   // inside the root would precede the columns' chrome in document order, so a
@@ -280,9 +333,10 @@ function SettingsPanel({
               <span className={css.hiddenLabel}>{renderSlot('settings.close', {})}</span>
             </button>
           </div>
-          <div ref={options} className={css.options} hidden={searching}>
+          {/* A fresh scroll container starts at the top without forcing layout after a section swap. */}
+          <div key={active} ref={options} className={css.options} hidden={searching}>
             {active !== undefined && (
-              <div key={active} data-dsh-motion="swap">
+              <div data-dsh-motion="swap">
                 {activeView}
               </div>
             )}

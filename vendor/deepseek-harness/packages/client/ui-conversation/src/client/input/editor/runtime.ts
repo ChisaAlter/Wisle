@@ -7,7 +7,7 @@ import {
   $getRoot, $getSelection, $getNodeByKey, $isRangeSelection,
   BLUR_COMMAND, CLEAR_HISTORY_COMMAND, COMMAND_PRIORITY_BEFORE_CRITICAL, COMMAND_PRIORITY_CRITICAL, createEditor,
   DELETE_CHARACTER_COMMAND, DELETE_LINE_COMMAND, DELETE_WORD_COMMAND,
-  HISTORY_MERGE_TAG, PASTE_TAG,
+  FOCUS_COMMAND, HISTORY_MERGE_TAG, PASTE_TAG,
   RootNode, SELECTION_CHANGE_COMMAND, SKIP_DOM_SELECTION_TAG, SKIP_SCROLL_INTO_VIEW_TAG, KEY_BACKSPACE_COMMAND, KEY_DELETE_COMMAND, HISTORY_PUSH_TAG,
 } from 'lexical'
 import { registerPlainText } from '@lexical/plain-text'
@@ -82,6 +82,8 @@ function keepCaretInDraft(root: HTMLElement): void {
   const range = selection.getRangeAt(0)
   // Layout-free documents (jsdom) have ranges without client rects.
   if (!root.contains(range.startContainer) || typeof range.getBoundingClientRect !== 'function') return
+  const scrollport = root.closest<HTMLElement>('[data-input-scroll]') ?? root
+  if (scrollport.scrollHeight <= scrollport.clientHeight) return
   let caret = range.getBoundingClientRect()
   if (caret.height === 0) {
     // A collapsed range on an empty line has no box; its line element does.
@@ -90,7 +92,6 @@ function keepCaretInDraft(root: HTMLElement): void {
     if (line === null) return
     caret = line.getBoundingClientRect()
   }
-  const scrollport = root.closest<HTMLElement>('[data-input-scroll]') ?? root
   const box = scrollport.getBoundingClientRect()
   if (caret.bottom > box.bottom) scrollport.scrollTop += caret.bottom - box.bottom
   else if (caret.top < box.top) scrollport.scrollTop -= box.top - caret.top
@@ -140,7 +141,64 @@ export class DraftEditorRuntime {
       $addUpdateTag(SKIP_SCROLL_INTO_VIEW_TAG)
       return false
     }
+    // Only overflowing drafts require a synchronous caret measurement. Empty
+    // single-line drafts cannot overflow, whereas non-empty drafts stay armed
+    // until ResizeObserver proves they fit without scrolling.
+    let sizeObserver: ResizeObserver | undefined
+    let cleanupRootListeners: (() => void) | undefined
+    let overflowing = true
+    // Root binding skips eager DOM selection sync so external focus (such as
+    // sidebar search) is never stolen. If keyboard Tab or programmatic focus
+    // later enters the root without a pointer hit, restore Lexical's retained
+    // selection (including reverse ranges) before offset 0 overwrites it.
+    let pendingSelectionRestore = false
+    let pointerInRoot = false
     const unregister = mergeRegister(
+      this.editor.registerRootListener(root => {
+        sizeObserver?.disconnect()
+        cleanupRootListeners?.()
+        cleanupRootListeners = undefined
+        pointerInRoot = false
+        pendingSelectionRestore = root !== null
+        overflowing = true
+        if (root === null) return
+        const doc = root.ownerDocument
+        const onPointerDown = () => {
+          pointerInRoot = true
+          pendingSelectionRestore = false
+        }
+        const onPointerEnd = () => { pointerInRoot = false }
+        root.addEventListener('pointerdown', onPointerDown, true)
+        root.addEventListener('mousedown', onPointerDown, true)
+        doc.addEventListener('pointerup', onPointerEnd, true)
+        doc.addEventListener('mouseup', onPointerEnd, true)
+        doc.addEventListener('pointercancel', onPointerEnd, true)
+        cleanupRootListeners = () => {
+          root.removeEventListener('pointerdown', onPointerDown, true)
+          root.removeEventListener('mousedown', onPointerDown, true)
+          doc.removeEventListener('pointerup', onPointerEnd, true)
+          doc.removeEventListener('mouseup', onPointerEnd, true)
+          doc.removeEventListener('pointercancel', onPointerEnd, true)
+        }
+        if (typeof ResizeObserver === 'undefined') return
+        const scroll = root.closest<HTMLElement>('[data-input-scroll]')
+        if (scroll === null) return
+        overflowing = this.editor.getEditorState().read(
+          () => $getRoot().getTextContentSize() > 0 || $getRoot().getChildrenSize() > 1,
+        )
+        sizeObserver = new ResizeObserver(() => {
+          if (this.editor.getRootElement() !== root) return
+          overflowing = scroll.scrollHeight > scroll.clientHeight
+          if (overflowing) keepCaretInDraft(root)
+        })
+        sizeObserver.observe(scroll)
+        sizeObserver.observe(root, { box: 'border-box' })
+      }),
+      () => {
+        sizeObserver?.disconnect()
+        cleanupRootListeners?.()
+        cleanupRootListeners = undefined
+      },
       registerPlainText(this.editor),
       // Content edits mark the root dirty; caret moves arrive as selection changes.
       this.editor.registerNodeTransform(RootNode, scrollOnlyDraft),
@@ -151,9 +209,26 @@ export class DraftEditorRuntime {
       this.editor.registerCommand(DELETE_CHARACTER_COMMAND, scrollOnlyDraft, COMMAND_PRIORITY_CRITICAL),
       this.editor.registerCommand(DELETE_WORD_COMMAND, scrollOnlyDraft, COMMAND_PRIORITY_CRITICAL),
       this.editor.registerCommand(DELETE_LINE_COMMAND, scrollOnlyDraft, COMMAND_PRIORITY_CRITICAL),
-      this.editor.registerUpdateListener(({ dirtyElements, dirtyLeaves, prevEditorState, editorState }) => {
+      this.editor.registerCommand(FOCUS_COMMAND, () => {
+        if (!pendingSelectionRestore || pointerInRoot) return false
+        pendingSelectionRestore = false
+        // updateEditorSync already ran $internalCreateSelection from the live
+        // DOM selection (empty or offset 0 on keyboard Tab). Recover Lexical's
+        // retained caret or reverse selection from the committed EditorState,
+        // and flush synchronously before any subsequent keystroke arrives.
+        const retained = this.editor.getEditorState().read(() => $getSelection())
+        if (retained === null) return false
+        this.editor.update(() => {
+          $setSelection(retained.clone())
+          $addUpdateTag(SKIP_SCROLL_INTO_VIEW_TAG)
+        }, { discrete: true })
+        return false
+      }, COMMAND_PRIORITY_CRITICAL),
+      this.editor.registerUpdateListener(({ dirtyElements, dirtyLeaves, prevEditorState, editorState, tags }) => {
         const root = this.editor.getRootElement()
-        if (root === null) return
+        if (tags.has('focus')) pendingSelectionRestore = false
+        if (root === null || !overflowing) return
+        if (editorState.read(() => $getRoot().getTextContentSize() === 0 && $getRoot().getChildrenSize() <= 1)) return
         if (dirtyElements.size === 0 && dirtyLeaves.size === 0
           && prevEditorState._selection?.is(editorState._selection ?? null) === true) return
         keepCaretInDraft(root)
@@ -163,6 +238,8 @@ export class DraftEditorRuntime {
       this.editor.registerCommand(KEY_BACKSPACE_COMMAND, event => this.deleteAdjacentQuote(event, true), COMMAND_PRIORITY_BEFORE_CRITICAL),
       this.editor.registerCommand(KEY_DELETE_COMMAND, event => this.deleteAdjacentQuote(event, false), COMMAND_PRIORITY_BEFORE_CRITICAL),
       this.editor.registerCommand(BLUR_COMMAND, () => {
+        pointerInRoot = false
+        pendingSelectionRestore = true
         // Finish this batch before an explicit focus can restore its updated selection.
         this.editor.update(preserveExternalSelection, { discrete: true })
         return false
