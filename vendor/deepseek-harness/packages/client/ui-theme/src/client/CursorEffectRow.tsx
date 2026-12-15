@@ -372,7 +372,7 @@ export function CursorEffectRow({
           />
         </div>
       </div>
-      <CursorEffectModal
+      {openCount > 0 && <CursorEffectModal
         key={openCount}
         open={open}
         values={values}
@@ -391,7 +391,7 @@ export function CursorEffectRow({
           setOpen(false)
         }}
         t={t}
-      />
+      />}
     </section>
   )
 }

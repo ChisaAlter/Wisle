@@ -13,7 +13,7 @@ import type { NativeCommandRunner } from '@deepseek-ai/dsh-native-command'
 import { OPEN_IN_APP_CATALOG, type OpenInAppApp } from '../src/catalog.ts'
 import {
   execCommand, launchDetachedApp, launchResolved, parseDesktopEntry, parseRegistryDump, resolveInternals,
-  resolveLaunch, resolveOpenInAppApps, xdgDataDirectories,
+  readWindowsRegistryView, resolveLaunch, resolveOpenInAppApps, xdgDataDirectories,
   type OpenInAppInternals, type OpenInAppLauncher, type OpenInAppResolvedLaunch,
 } from '../src/resolver.ts'
 
@@ -465,6 +465,19 @@ describe('resolveLaunch locators', () => {
 })
 
 describe('registry and desktop parsing', () => {
+  it('overlaps the two independent catalogs without changing app path priority', async () => {
+    const calls: string[] = []
+    const run = runner((_, args) => {
+      const key = String(args[1])
+      calls.push(key)
+      const exe = key.startsWith('HKCU') ? 'user' : 'machine'
+      return `${key}\\Code.exe\r\n    (Default)    REG_SZ    C:\\${exe}\\Code.exe\r\n`
+    })
+    const pending = readWindowsRegistryView(TIMEOUT_MS, resolveInternals(bare({ run })))
+    expect(calls).toEqual([expect.stringContaining('App Paths'), expect.stringContaining('Uninstall')])
+    expect((await pending).appPaths.get('code.exe')).toBe('C:\\user\\Code.exe')
+  })
+
   it('parses localized default-value markers and ignores lines outside a key block', () => {
     const dump = [
       'ignored preamble',

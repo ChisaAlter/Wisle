@@ -174,6 +174,7 @@ export function apply(ctx: Context): void {
   const t = ctx.locale.bind(NS)
   const chatStore = createChatStore()
   const chatScrollPositions = new Map<SessionId, ChatScrollPosition>()
+  const recentPages: NonNullable<ChatViewInjected['chatScroll']['pages']> = new Map()
   const chatSettings = ctx.configForms.get<ChatSettings>(CHAT_SETTINGS_NAMESPACE)
   const linkOpening = createSnapshotStore(chatSettings.getSnapshot().value?.linkOpening ?? DEFAULT_LINK_OPENING)
   ctx.effect(() => chatSettings.subscribe(() => {
@@ -336,9 +337,31 @@ export function apply(ctx: Context): void {
             { peek: (attachment: ImageAttachmentRef) => ctx.uiConversation.peekImageUrl(sessionId, attachment) },
           ),
           chatScroll: {
+            pages: recentPages,
             save: (position) => {
               if (position === null) chatScrollPositions.delete(sessionId)
-              else chatScrollPositions.set(sessionId, position)
+              else {
+                const snapshot = chat.getSnapshot()
+                const location = snapshot.nodes.get(position.anchorKey)?.location
+                const turn = location?.kind === 'step' || location?.kind === 'turn' ? location.turn
+                  : position.anchorTurn === undefined ? undefined : snapshot.timeline.turns.get(position.anchorTurn)
+                const seq = turn?.start?.seq ?? turn?.end?.seq
+                if (turn !== undefined && seq !== undefined) {
+                  chatScrollPositions.set(sessionId, {
+                    ...position, history: { turn: turn.turn, seq },
+                  })
+                } else {
+                  const previous = chatScrollPositions.get(sessionId)
+                  const inherited = position.history ?? (
+                    previous?.history !== undefined
+                      && (previous.anchorKey === position.anchorKey
+                        || (position.anchorTurn !== undefined && previous.history.turn === position.anchorTurn))
+                      ? previous.history
+                      : undefined
+                  )
+                  chatScrollPositions.set(sessionId, inherited === undefined ? position : { ...position, history: inherited })
+                }
+              }
             },
             read: () => chatScrollPositions.get(sessionId) ?? null,
           },

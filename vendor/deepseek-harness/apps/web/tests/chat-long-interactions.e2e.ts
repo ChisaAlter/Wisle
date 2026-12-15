@@ -78,19 +78,11 @@ async function nextPaint(page: Page): Promise<void> {
 }
 
 async function openSeed(page: Page): Promise<void> {
-  // The compact layout dropped group session counts; the seeded baseline is
-  // the Ungrouped bucket once cold summaries load.
-  await page.getByText('Ungrouped', { exact: true }).waitFor({ timeout: 30_000 })
-  // Search collapsed into a header action; expand it before filling.
-  const searchButton = page.getByRole('button', { name: 'Search sessions' })
-  if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-  const search = page.getByRole('textbox', { name: 'Search session names', exact: true })
-  await search.fill(FIXTURE.markers.user(1))
-  const results = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
-  await results.first().waitFor({ timeout: 60_000 })
-  const resultCount = await results.count()
-  if (resultCount !== 1) throw new Error(`expected one seeded search result, received ${String(resultCount)}`)
-  await results.click()
+  // A fresh desktop profile starts in flat view. Select the exact seeded
+  // Session rather than relying on a workspace grouping or search mode.
+  const seed = page.locator(`[data-row-key="session:${SESSION_ID}"]`)
+  await seed.click()
+  await page.locator(`[data-conversation-session="${SESSION_ID}"] [data-slot="conversation.chat.flow"]`).waitFor({ state: 'attached' })
   await page.getByText(FIXTURE.markers.assistant(FIXTURE.turns), { exact: false })
     .last().waitFor({ timeout: 30_000 })
   await nextPaint(page)
@@ -151,7 +143,12 @@ describe('web e2e: long Chat interaction contract', () => {
       replayContextWindow: 10_000_000,
       paceMs: 18,
     })
-    await seedSession(scaffold, FIXTURE.log, SESSION_ID)
+    // This fixture scripts only the explicit branch continuation. Automatic
+    // suggestions for the two separate Sessions would claim its only script.
+    await scaffold.ctx.settings.update('ui-conversation', { nextPrompt: false })
+    const seed = await seedSession(scaffold, FIXTURE.log, SESSION_ID)
+    const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+    await workspace.attachSession(seed)
     browser = await chromium.launch()
     page = await newEnglishPage(browser, 900)
     tripwire = watchConsole(page)
@@ -220,10 +217,12 @@ describe('web e2e: long Chat interaction contract', () => {
     ))
     expect(await markPitch()).toBe(10)
 
-    const loadedRows = page.locator('[data-chat-flow-key]')
-    const loadedBefore = await loadedRows.count()
+    // Paging extends the loaded window even when old pages release their DOM.
+    const oldestLoaded = () => page.locator('[data-chat-page], [data-chat-flow-kind="user"]').first()
+      .evaluate(row => Number(row.getAttribute('data-chat-page') ?? row.getAttribute('data-chat-turn')))
+    const loadedBefore = await oldestLoaded()
     await loadEarlierChatPage(page)
-    await expect.poll(() => loadedRows.count(), { timeout: 15_000 }).toBeGreaterThan(loadedBefore)
+    await expect.poll(oldestLoaded, { timeout: 15_000 }).toBeLessThan(loadedBefore)
     await railScroller.hover()
     await page.mouse.wheel(0, -FIXTURE_TURNS * 10)
     await expect.poll(() => railScroller.evaluate(element => element.scrollTop)).toBe(0)

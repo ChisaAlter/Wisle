@@ -21,7 +21,7 @@ export function DefaultConversationViews({
   const presentation = useSessions(s => s.byId[sessionId]?.presentation)
   const managed = presentation?.composer === 'managed'
   const active = resolveActiveView(tabs, managed ? null : selectedId)
-  const conversation = useConversation(s => s)
+  const blank = useConversation(s => conversationPhase(session, s) === 'blank')
   const viewRequest = useStore(s => s.viewRequest ?? null)
 
   useEffect(() => {
@@ -31,9 +31,7 @@ export function DefaultConversationViews({
     // The Session input owns content before this persistence writer is attached.
   }, [inputActions])
 
-  if (presentation === undefined
-    && session.blank
-    && conversationPhase(session, conversation) === 'blank') return null
+  if (presentation === undefined && session.blank && blank) return null
   const viewId = view ?? active?.id
   const resident = viewId !== undefined
     ? renderSlot('conversation.view', {

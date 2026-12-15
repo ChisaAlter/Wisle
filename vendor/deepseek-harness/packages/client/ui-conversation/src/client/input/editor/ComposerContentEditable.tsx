@@ -28,6 +28,11 @@ export function ComposerContentEditable({ editor, editable, ...rest }: ComposerC
   useLayoutEffect(() => {
     const el = ref.current
     if (editor === null || el === null) return
+    // Root reconciliation otherwise restores the retained DOM selection (and
+    // forces layout) before the bar decides whether it should even take focus.
+    // Bind the document first; the next layout effect enables editing and the
+    // existing focus policy restores the caret once, without scrolling Chat.
+    editor.setEditable(false)
     editor.setRootElement(el)
     return () => { editor.setRootElement(null) }
   }, [editor])

@@ -13,7 +13,8 @@ const WHEEL_DELTA_PAGE = 2
 const FALLBACK_WHEEL_LINE_PX = 16
 
 /** Read a valid persisted width preference, or null when absent or corrupt. */
-function readWidthPreference(): number | null {
+export function readWidthPreference(): number | null {
+  if (typeof localStorage === 'undefined') return null
   const raw = localStorage.getItem(WIDTH_PREF_KEY)
   if (raw === null) return null
   const value = Number(raw)
@@ -29,7 +30,7 @@ function readComposerUserWidth(container: HTMLElement): number | null {
 }
 
 /** Resolve the width displayed for one measured Conversation column. */
-function resolveContentWidth(columnWidth: number, preference: number | null): number {
+export function resolveContentWidth(columnWidth: number, preference: number | null): number {
   const max = Math.max(CONTENT_MIN, columnWidth - CONTENT_EDGE_BUDGET)
   if (preference !== null) return Math.min(Math.max(preference, CONTENT_MIN), max)
   return Math.max(680, Math.min(columnWidth * 0.64, 880))
@@ -198,11 +199,13 @@ export function ConversationWidthControls({ container, phase }: ConversationWidt
     if (container === null) return
     const observer = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        for (const size of entry.borderBoxSize) publishWidths(container, Math.round(size.inlineSize))
+        for (const size of entry.borderBoxSize) {
+          const width = Math.round(size.inlineSize)
+          if (width > 0) publishWidths(container, width)
+        }
       }
     })
     observer.observe(container, { box: 'border-box' })
-    publishWidths(container, container.offsetWidth)
     return () => { observer.disconnect() }
   }, [container, publishWidths])
 

@@ -46,6 +46,13 @@ describe('Turn tail slot spacing', () => {
     expect(rule).toContain(String.raw`[data-chat-flow-kind="turn-process"] + ` + followingRow + String.raw`:not(.flowItem:is(${empty}))`
       + ':not(.running):not([data-submission-echo], [data-pending-steering])')
   })
+
+  it('hides the trailing running status and preserves response spacing across [data-chat-page] boundaries', () => {
+    const view = read('ChatView.module.css')
+    expect(view).toContain('[data-chat-page]:not([data-chat-end]):has(> :nth-last-child(1 of :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty)))):is(.flowItem[data-chat-flow-kind="turn-tail"])) + .running')
+    expect(view).toContain('[data-chat-page]:has(> :nth-last-child(1 of :not([hidden]):not(:empty)):is([data-chat-group-part="response"]))')
+    expect(view).toContain('[data-chat-page]:not([data-chat-end]):has(> :nth-last-child(1 of :not([hidden]):not(:empty)):is(.flowItem[data-chat-flow-kind="steering"]))')
+  })
 })
 
 describe('Running status entrance after admitted steering', () => {

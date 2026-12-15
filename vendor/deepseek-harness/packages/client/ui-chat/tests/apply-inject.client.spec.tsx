@@ -704,6 +704,30 @@ describe('Chat inject API', () => {
     const position = { anchorKey: 'node-1', anchorTop: 4, scrollTop: 12 }
     injected.chatScroll.save(position)
     expect(injected.chatScroll.read()).toEqual(position)
+
+    // Group and split anchors resolve deep history via anchorTurn, including turns with only turn/end,
+    // and retain existing history if a follow-up write lacks a matching snapshot turn.
+    await b.runtime.sessions.replaceEvents(ROOT, [
+      { type: 'event', event: { type: 'turn/start', seq: SessionSeq(10), time: 10, data: { turn: 1 } } },
+      { type: 'event', event: { type: 'step/start', seq: SessionSeq(11), time: 11, data: { turn: 1, step: 1 } } },
+      { type: 'event', event: { type: 'assistant/message', seq: SessionSeq(12), time: 12, surfaceOp: 'append', data: {
+        turn: 1, step: 1, stream: [], message: { id: brandString<MessageId>('reply-1'), role: 'assistant', content: [{ type: 'text', text: 'answer' }], source: { kind: 'model', provider: 'fixture', model: 'fixture' } },
+      } } },
+      { type: 'event', event: { type: 'turn/end', seq: SessionSeq(17), time: 17, data: { turn: 1, reason: { kind: 'completed' } } } },
+      { type: 'event', event: { type: 'turn/end', seq: SessionSeq(25), time: 25, data: { turn: 2, reason: { kind: 'completed' } } } },
+    ])
+    injected.chatScroll.save({ anchorKey: 'group:step-1', anchorTurn: 1, anchorTop: 20, scrollTop: 300 })
+    expect(injected.chatScroll.read()).toEqual({
+      anchorKey: 'group:step-1', anchorTurn: 1, anchorTop: 20, scrollTop: 300,
+      history: { turn: 1, seq: SessionSeq(10) },
+    })
+    // Subsequent write with the same anchorKey retains history even if anchorTurn is absent.
+    injected.chatScroll.save({ anchorKey: 'group:step-1', anchorTop: 22, scrollTop: 302 })
+    expect(injected.chatScroll.read()?.history).toEqual({ turn: 1, seq: SessionSeq(10) })
+    // Partial historical turn lacking turn/start falls back to turn/end seq.
+    injected.chatScroll.save({ anchorKey: '["node-2","reasoning"]', anchorTurn: 2, anchorTop: 10, scrollTop: 400 })
+    expect(injected.chatScroll.read()?.history).toEqual({ turn: 2, seq: SessionSeq(25) })
+
     injected.chatScroll.save(null)
     expect(injected.chatScroll.read()).toBeNull()
 

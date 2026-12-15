@@ -271,6 +271,24 @@ describe('native row drag previews', () => {
 })
 
 describe('workspace browser rows', () => {
+  it('reuses unrelated session slots while forwarding clicks to the latest handler', () => {
+    const node: SessionNode = {
+      id: sid('other'), title: 'Other', blank: false, running: false,
+      runningSubagentCount: 0, completed: false, failed: false, updatedAt: 0, pinned: false, archived: false,
+    }
+    const renderSlot = vi.fn(() => null)
+    const props = { now: 0, t, renderSlot, useContextMenu: contextMenuHook(), onRenameRequest: vi.fn(),
+      useContextMenuTarget: ((select) => select(null)) as SessionNodeItemProps['useContextMenuTarget'] }
+    const next = vi.fn()
+    const view = render(<SessionNodeItem {...props} node={node} currentId="one" onOpen={vi.fn()} drag={dragProps()} />)
+    expect(renderSlot).toHaveBeenCalled()
+    renderSlot.mockClear()
+    view.rerender(<SessionNodeItem {...props} node={{ ...node }} currentId="two" onOpen={next} drag={dragProps()} />)
+    expect(renderSlot).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Other'))
+    expect(next).toHaveBeenCalledWith(node.id)
+  })
+
   it('keeps the leading status cell in the hierarchy-free flat list', () => {
     const idle: SessionNode = {
       id: sid('flat'), title: 'Flat Session', blank: false, running: false,

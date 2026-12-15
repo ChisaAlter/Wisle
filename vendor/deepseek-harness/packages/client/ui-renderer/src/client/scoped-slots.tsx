@@ -3,7 +3,7 @@
  * authorization, and entry boundaries contain registrant failures.
  */
 import {
-  Component, createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore,
+  Component, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore,
   type FC, type ReactNode,
 } from 'react'
 import {
@@ -783,8 +783,6 @@ interface MaybeIncarnation {
   readonly epoch: number
 }
 
-const FIRST_INCARNATION: MaybeIncarnation = { adopted: undefined, epoch: 0 }
-
 function useMaybeIncarnation(binding: StandardSourceBinding): number {
   const identity = binding.key === undefined
     ? undefined
@@ -795,7 +793,7 @@ function useMaybeIncarnation(binding: StandardSourceBinding): number {
   // form (React's sanctioned derived-state pattern: setState during render
   // of the same component re-renders once before children mount, and the
   // guard conditions make it convergent — StrictMode-safe).
-  const [state, setState] = useState<MaybeIncarnation>(FIRST_INCARNATION)
+  const [state, setState] = useState<MaybeIncarnation>(() => ({ adopted: identity, epoch: 0 }))
   let { adopted, epoch } = state
   if (identity !== undefined && adopted === undefined) {
     // Adoption: same epoch — no remount.
@@ -854,7 +852,7 @@ function useFactorySlotRuntime(name: string, fallback: FC<InjectedProps>): FC<In
   return useMemo(function bindFactoryLocalComponent() {
     return function BoundFactoryLocalComponent(localProps: InjectedProps): ReactNode {
       const current = useContext(FactoryOccurrenceContext)
-      const localScopeBinding = useScopeBinding()
+      const localScopeBinding = useScopeBinding(declared.scope)
       const localMaybeEpoch = useMaybeIncarnation(localScopeBinding)
       if (!host.isFactoryLive(definition)) {
         throw new StaleAuthorizationError(`local slot '${name}' from a disposed Factory`)
@@ -1028,13 +1026,13 @@ function FactoryOutlet({ name, inputProps, slots: selected = EMPTY_FACTORY_SELEC
 }) {
   const host = useHost()
   const ancestors = useContext(FactoryAncestryContext)
-  const binding = useScopeBinding()
-  const maybeEpoch = useMaybeIncarnation(binding)
   const version = useSyncExternalStore(
-    listener => host.subscribeFactory(name, listener),
+    useCallback((fn: () => void) => host.subscribeFactory(name, fn), [host, name]),
     () => host.getFactoryVersion(name),
   )
   const definition = host.factoryOf(name)
+  const binding = useScopeBinding(definition?.scope)
+  const maybeEpoch = useMaybeIncarnation(binding)
   const nextAncestors = useMemo(() => new Set(ancestors).add(name), [ancestors, name])
   if (definition === undefined) return <>{fallback ?? null}</>
   if (ancestors.has(name)) throw new SlotOwnershipError(`recursive render of factory '${name}'`)
@@ -1332,7 +1330,7 @@ function SlotOutlet({ slotKey, ownerProps, opts, declaredInline }: {
   const host = useHost()
   // Version tick drives entries() re-read; the host batches per microtask.
   useSyncExternalStore(
-    fn => host.subscribe(slotKey, fn),
+    useCallback((fn: () => void) => host.subscribe(slotKey, fn), [host, slotKey]),
     () => host.getVersion(slotKey),
   )
   // Locale revision tick: a locale switch re-renders every outlet, and entry

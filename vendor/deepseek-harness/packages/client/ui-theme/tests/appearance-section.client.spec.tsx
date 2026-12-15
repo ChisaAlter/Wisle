@@ -17,7 +17,12 @@ vi.mock('../src/wallpaper.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/wallpaper.ts')>()
   return { ...actual, cropWallpaper: vi.fn() }
 })
+vi.mock('../src/derive.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/derive.ts')>()
+  return { ...actual, deriveThemePreview: vi.fn(actual.deriveThemePreview) }
+})
 import { AppearanceSection } from '../src/client/AppearanceSection.tsx'
+import { deriveThemePreview } from '../src/derive.ts'
 import { cropWallpaper } from '../src/wallpaper.ts'
 import type { AppearanceSectionComponentProps } from '../src/client/AppearanceSection.tsx'
 import { createAppearanceRowStore } from '../src/client/settings-store.ts'
@@ -1121,5 +1126,60 @@ describe('AppearanceSection', () => {
     const tile = css.match(/\.themeCube(?:\s*,\s*\.materialTile)?\s*\{([^}]*)\}/)
     expect(tile).not.toBeNull()
     expect(tile![1]).toContain('height: 48px;')
+  })
+
+  it('skips ThemeLibrary re-renders and OKLCH preview recomputation when dragging appearance sliders', () => {
+    const previewSpy = vi.mocked(deriveThemePreview)
+    previewSpy.mockClear()
+    const { store } = mount('light', { wallpaperImage: PNG })
+    expect(previewSpy.mock.calls.length).toBeGreaterThan(0)
+    previewSpy.mockClear()
+
+    // High-frequency slider syncs (even with fresh families arrays) must not re-render ThemeLibrary.
+    act(() => {
+      store.actions.sync(snap({ preference: 'light', wallpaperImage: PNG, glassOpacity: 72 }), 1)
+      store.actions.sync(snap({ preference: 'light', wallpaperImage: PNG, glassOpacity: 72, wallpaperBlur: 24 }), 2)
+      store.actions.sync(snap({ preference: 'light', wallpaperImage: PNG, glassOpacity: 72, wallpaperBlur: 24, fontSizeInterface: 16 }), 3)
+    })
+    expect(previewSpy).not.toHaveBeenCalled()
+
+    // Changing the selected theme half re-renders ThemeLibrary normally.
+    act(() => {
+      store.actions.sync(snap({
+        preference: 'light',
+        wallpaperImage: PNG,
+        glassOpacity: 72,
+        wallpaperBlur: 24,
+        fontSizeInterface: 16,
+        activeLightThemeId: 'midnight',
+      }), 4)
+    })
+    expect(previewSpy.mock.calls.length).toBeGreaterThan(0)
+    previewSpy.mockClear()
+
+    // Updating a custom family's skin or wallpaper must invalidate ThemeLibrary memo so export/edit reads fresh data.
+    act(() => {
+      store.actions.sync(snap({
+        preference: 'light',
+        wallpaperImage: PNG,
+        activeLightThemeId: 'midnight',
+        customThemes: [CUSTOM],
+      }), 5)
+    })
+    previewSpy.mockClear()
+    const updatedCustom: ThemeFamily = { ...CUSTOM, skin: 'claude-2026', wallpaper: PNG }
+    act(() => {
+      store.actions.sync(snap({
+        preference: 'light',
+        wallpaperImage: PNG,
+        activeLightThemeId: 'midnight',
+        customThemes: [updatedCustom],
+      }), 6)
+    })
+    expect(previewSpy.mock.calls.length).toBeGreaterThan(0)
+    vi.mocked(writeClipboard).mockClear()
+    const groveCard = screen.getByText('Grove').closest('article') as HTMLElement
+    fireEvent.click(within(groveCard).getByRole('button', { name: COPY['library.export'] }))
+    expect(writeClipboard).toHaveBeenCalledWith(serializeThemeFamily(updatedCustom))
   })
 })

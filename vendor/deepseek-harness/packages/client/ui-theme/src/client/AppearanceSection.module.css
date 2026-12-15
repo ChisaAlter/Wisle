@@ -1,5 +1,16 @@
 .page {
+  /* The settings column already fixes the available width. Avoid asking the
+     card grid and every field for intrinsic widths during the panel layout. */
+  contain: inline-size;
   color: var(--dsw-alias-label-primary);
+}
+
+/* The material gallery and type controls follow the theme library. Give
+   their offscreen boxes room without laying them out on the first paint. */
+.block[aria-labelledby="appearance-glass-heading"],
+.block[aria-labelledby="appearance-type-heading"] {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 460px;
 }
 
 .block {
@@ -345,6 +356,7 @@
 .grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 114px;
   gap: 12px;
 }
 
@@ -355,6 +367,8 @@
 }
 
 .card {
+  contain: strict;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -378,12 +392,13 @@
 
 .preview {
   position: relative;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
   height: 76px;
 }
 
 .half {
+  flex: 1 1 0;
+  min-width: 0;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -436,43 +451,45 @@
 .miniCard {
   flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 7px;
+  border: 0.5px solid;
   border-radius: 4px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+  position: relative;
+  overflow: clip;
 }
 
-.miniDot {
-  flex: none;
+/* Flat fills avoid compiling gradient and blur shaders for the first theme
+   gallery paint. Keep the same dot and two line lengths at normal widths. */
+.miniCard::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 7px;
+  margin-top: -5px;
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
   corner-shape: round;
+  background: var(--preview-accent);
 }
 
 .miniLines {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  flex: 1;
-}
-
-.miniLine {
-  width: 100%;
-  max-width: 34px;
+  position: absolute;
+  top: 50%;
+  left: 23px;
+  margin-top: -4px;
+  width: min(34px, 100% - 30px);
   height: 3px;
-  border-radius: 2px;
-  background: currentcolor;
-  opacity: 0.46;
+  background: color-mix(in srgb, currentcolor 46%, transparent);
 }
 
-.miniLineShort {
-  max-width: 20px;
-  opacity: 0.26;
+.miniLines::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  left: 0;
+  width: 60%;
+  height: 3px;
+  background: color-mix(in srgb, currentcolor 26%, transparent);
 }
 
 .halfLabel {

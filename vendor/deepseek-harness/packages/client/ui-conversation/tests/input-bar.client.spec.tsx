@@ -18,7 +18,7 @@ import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { createPortal } from 'react-dom'
-import { $getRoot, $isTextNode } from 'lexical'
+import { $createRangeSelection, $getRoot, $isTextNode, $setSelection, type ParagraphNode, type TextNode } from 'lexical'
 import {
   allowAllAccess, bindSnapshotSelector, conversationSnapshot as conversationFixture, makeTranslate, RemoteError,
   sessionSnapshot as sessionFixture,
@@ -432,6 +432,21 @@ describe('built-in next-prompt suggestions', () => {
     expect(document.activeElement).toBe(textarea)
   })
 
+  it('does not start a suggestion for a transient visit or immediate typing', () => {
+    vi.useFakeTimers()
+    try {
+      const requestNextPrompt = vi.fn(() => Promise.resolve(suggestion))
+      const first = bench({ requestNextPrompt })
+      readySession(first.session)
+      first.view.unmount()
+      const second = bench({ requestNextPrompt })
+      readySession(second.session)
+      writeDraft(second.shell, 'typing')
+      act(() => { vi.advanceTimersByTime(1000) })
+      expect(requestNextPrompt).not.toHaveBeenCalled()
+    } finally { vi.useRealTimers() }
+  })
+
   it('turning the setting off cancels the pending request and rejects its late result', async () => {
     let finish: ((value: typeof suggestion) => void) | undefined
     let signal: AbortSignal | undefined
@@ -441,7 +456,7 @@ describe('built-in next-prompt suggestions', () => {
     })
     const { view, session, nextPrompt } = bench({ requestNextPrompt })
     readySession(session)
-    expect(requestNextPrompt).toHaveBeenCalledTimes(1)
+    await waitFor(() => { expect(requestNextPrompt).toHaveBeenCalledTimes(1) })
     act(() => { nextPrompt.set(false) })
     expect(signal?.aborted).toBe(true)
     await act(async () => { finish?.(suggestion) })
@@ -455,6 +470,7 @@ describe('built-in next-prompt suggestions', () => {
       requestNextPrompt: () => new Promise<typeof suggestion>((resolve) => { finish = resolve }),
     })
     readySession(session)
+    await waitFor(() => { expect(finish).toBeDefined() })
     writeDraft(shell, '保留我正在写的内容')
     await act(async () => { finish?.(suggestion) })
     expect(shell.snapshot.draft).toBe('保留我正在写的内容')
@@ -1863,6 +1879,80 @@ describe('running and lock semantics', () => {
     expect(empty.button.disabled).toBe(true)
   })
 
+  it('does not steal keystrokes from an active search while the composer unlocks', () => {
+    const first = bench({ disabled: true })
+    const search = document.createElement('input')
+    const bar = document.createElement('div')
+    bar.dataset.dshSidebarSearchBar = 'true'
+    bar.append(search)
+    first.view.container.append(bar)
+    search.focus()
+    act(() => { first.session.set(snapshotOf({ removed: false })) })
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('restores retained caret and reverse selection on keyboard focus after search skipped auto-focus', () => {
+    const search = document.createElement('input')
+    const bar = document.createElement('div')
+    bar.dataset.dshSidebarSearchBar = 'true'
+    bar.append(search)
+    document.body.append(bar)
+    try {
+      search.focus()
+      const { shell, textarea } = bench({ draft: 'hello world' })
+      expect(document.activeElement).toBe(search)
+      // Programmatically install a reverse selection (8 -> 3) inside the unfocused editor.
+      shell.editor.update(() => {
+        const root = $getRoot()
+        const paragraph = root.getFirstChild() as ParagraphNode
+        const textNode = paragraph.getFirstChild() as TextNode
+        const sel = $createRangeSelection()
+        sel.anchor.set(textNode.getKey(), 8, 'text')
+        sel.focus.set(textNode.getKey(), 3, 'text')
+        $setSelection(sel)
+      }, { discrete: true })
+      // jsdom requires tabIndex on contenteditable divs for focus() to move activeElement and emit focus,
+      // and jsdom collapses Selection to (this, 0) AFTER firing focus (unlike Chromium, which does so before).
+      textarea.tabIndex = 0
+      const domSel = window.getSelection()!
+      const textDom = textarea.querySelector('span')?.firstChild ?? textarea.firstChild!
+      domSel.collapse(textDom, 0)
+      const setBaseAndExtent = vi.spyOn(domSel, 'setBaseAndExtent')
+      act(() => { textarea.focus() })
+      expect(document.activeElement).toBe(textarea)
+      expect(setBaseAndExtent).toHaveBeenCalledWith(textDom, 8, textDom, 3)
+
+      // A pointer click directly inside the editor must not override the user's clicked caret.
+      setBaseAndExtent.mockClear()
+      act(() => { search.focus() })
+      fireEvent.pointerDown(textarea)
+      act(() => { textarea.focus() })
+      fireEvent.pointerUp(textarea)
+      expect(setBaseAndExtent).not.toHaveBeenCalled()
+
+      // Dragging selection out of the editor and releasing on document must clear pointerInRoot
+      // so a later blur + keyboard focus still restores the retained reverse selection.
+      fireEvent.pointerDown(textarea)
+      fireEvent.pointerUp(document)
+      shell.editor.update(() => {
+        const root = $getRoot()
+        const paragraph = root.getFirstChild() as ParagraphNode
+        const textNode = paragraph.getFirstChild() as TextNode
+        const sel = $createRangeSelection()
+        sel.anchor.set(textNode.getKey(), 9, 'text')
+        sel.focus.set(textNode.getKey(), 2, 'text')
+        $setSelection(sel)
+      }, { discrete: true })
+      act(() => { search.focus() })
+      domSel.collapse(textDom, 0)
+      setBaseAndExtent.mockClear()
+      act(() => { textarea.focus() })
+      expect(setBaseAndExtent).toHaveBeenCalledWith(textDom, 9, textDom, 2)
+    } finally {
+      bar.remove()
+    }
+  })
+
   it('unlock refocuses the surface; mousedown on the button keeps focus', () => {
     const first = bench({ disabled: true, draft: 'x' })
     const textarea = first.view.container.querySelector<HTMLDivElement>('[data-composer-input]')!
@@ -1944,6 +2034,16 @@ describe('running and lock semantics', () => {
     // carries the newlines.
     expect(textarea.textContent).toBe('line'.repeat(40))
     expect(bench({ draft: 'a\nb' }).shell.snapshot.draft).toBe('a\nb')
+  })
+
+  it('focuses an empty draft on session switch without measuring its scroll range', () => {
+    const { view, textarea, props } = bench({ draft: '' })
+    const scroll = view.container.querySelector<HTMLElement>('[data-input-scroll]')!
+    const measure = vi.spyOn(scroll, 'scrollHeight', 'get')
+    const focus = vi.spyOn(textarea, 'focus')
+    act(() => { view.rerender(<InputBar {...props} sessionId={'s2' as SessionId} />) })
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(measure).not.toHaveBeenCalled()
   })
 
   it('a session switch refocuses the editable surface with preventScroll', () => {

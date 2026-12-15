@@ -174,6 +174,27 @@ describe('window drag watcher installation', () => {
     expect(seams.disposedWatchers()).toBe(1)
   })
 
+  it('reuses the drag row set across geometry-only frames', async () => {
+    const seams = harness()
+    const element = row()
+    const stop = installWindowDragRecall({ document, scheduleFrame: seams.scheduleFrame, watchBox: seams.watchBox })
+    settle(seams)
+    const query = vi.spyOn(document, 'querySelectorAll')
+    try {
+      place(element, [0, 8, 100, 52])
+      seams.resize(element)
+      settle(seams)
+      expect(query).not.toHaveBeenCalled()
+      const added = row()
+      await flushMutations()
+      settle(seams)
+      expect(seams.watched()).toEqual([element, added])
+    } finally {
+      query.mockRestore()
+      stop()
+    }
+  })
+
   it('keeps pulsing while a box moves and stops when the geometry settles', () => {
     const seams = harness()
     const element = row()

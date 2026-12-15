@@ -48,9 +48,10 @@ interface DraftViewGate {
  */
 export function revealDraftSelection(scrollRef: RefObject<HTMLDivElement>): void {
   const scrollEl = scrollRef.current
-  if (scrollEl === null || scrollEl.scrollHeight <= scrollEl.clientHeight) return
+  if (scrollEl === null) return
   const selection = window.getSelection()
-  if (selection === null || selection.rangeCount === 0) return
+  if (selection === null || selection.rangeCount === 0 || !scrollEl.contains(selection.anchorNode)) return
+  if (scrollEl.scrollHeight <= scrollEl.clientHeight) return
   const range = selection.getRangeAt(0)
   let rect = range.getBoundingClientRect()
   if (rect.height === 0 && rect.width === 0) {

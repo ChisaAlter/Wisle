@@ -16,6 +16,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, CSSProperties, KeyboardEvent, MouseEvent, PointerEvent } from 'react'
 import clsx from 'clsx'
+import { shallowEqual } from '@deepseek-ai/dsh-client-store'
 import { COMMAND_PRIORITY_HIGH, KEY_TAB_COMMAND } from 'lexical'
 import {
   Button, focusWithoutRing, IconTriangleRightFillRegular, IconCloseOutline16, IconPlusOutline16, isMobileDevice, Toast, Tooltip,
@@ -69,39 +70,26 @@ export const InputBar = memo(function InputBar({
   openWithDraft, onOpenWorkspacePicker,
   placeholder, accessory, collapsed = false,
 }: InputBarProps) {
-  const hasInput = useInput(() => true) === true
-  const inputPhase = useInput(s => s.phase)
-  const edit = useInput(s => s.edit) ?? null
-  const attachmentIds = useInput(s => s.attachmentIds)
-  const restoringImages = useInput(s => s.restoringImages) === true
-  const imageRestoreError = useInput(s => s.imageRestoreError)
-  const hasQueuedTurns = useInput(s => s.queue.length > 0) === true
-  const draftEmpty = useInput(s => s.draft === '') ?? true
-  const draftBlank = useInput(s => s.draft.trim() === '') ?? true
-  const draftStartsWithSlash = useInput(s => s.draft.trimStart().startsWith('/')) === true
-  const claimActive = useInput(s =>
-    (s.phase === 'claimed' || s.phase === 'submitting')
-    && s.claim !== undefined
-    && s.draft.startsWith(s.claim.token),
-  ) === true
-  const rawHint = useInput(s =>
-    (s.phase === 'claimed' || s.phase === 'submitting')
-    && s.claim !== undefined
-    && s.draft.startsWith(s.claim.token)
-    && s.claim.hint !== undefined
-    && s.draft.slice(s.claim.token.length).trim() === ''
-      ? s.claim.hint
-      : null,
-  ) ?? null
-  const claimCommandName = useInput(s =>
-    (s.phase === 'claimed' || s.phase === 'submitting')
-    && s.claim !== undefined
-    && s.draft.startsWith(s.claim.token)
-    && s.claim.hint !== undefined
-    && s.draft.slice(s.claim.token.length).trim() === ''
-      ? s.claim.name
-      : '',
-  ) ?? ''
+  // One subscription for all bar controls. The document and caret belong to
+  // the editor; typing within the same presentation must not rebuild the dock.
+  const input = useInput(s => {
+    const claim = (s.phase === 'claimed' || s.phase === 'submitting') && s.claim !== undefined
+      && s.draft.startsWith(s.claim.token) ? s.claim : undefined
+    const hint = claim?.hint !== undefined && s.draft.slice(claim.token.length).trim() === '' ? claim.hint : null
+    const trimmed = s.draft.trimStart()
+    return {
+      inputPhase: s.phase, edit: s.edit, attachmentIds: s.attachmentIds, restoringImages: s.restoringImages,
+      imageRestoreError: s.imageRestoreError, hasQueuedTurns: s.queue.length > 0,
+      draftEmpty: s.draft === '', draftBlank: trimmed === '', draftStartsWithSlash: trimmed.startsWith('/'),
+      claimActive: claim !== undefined, rawHint: hint, claimCommandName: hint === null ? '' : claim?.name,
+    }
+  }, shallowEqual)
+  const hasInput = input !== undefined
+  const {
+    inputPhase, edit = null, attachmentIds, restoringImages = false, imageRestoreError, hasQueuedTurns = false,
+    draftEmpty = true, draftBlank = true, draftStartsWithSlash = false, claimActive = false,
+    rawHint = null, claimCommandName = '',
+  } = input ?? {}
   const notice = useNotices(s => s)
   const busyEnter = useBusyEnter(s => s)
   const stopKeys = useStopShortcut(keys => keys)
@@ -125,23 +113,20 @@ export const InputBar = memo(function InputBar({
   // Scheme text stop recolors the whole composer input through a CSS var;
   // theme (null) leaves the token fallback untouched.
   const typingFxTextColor = typingFx ? resolveTypingFxColors(typingFxStyle.colors).text : null
-  const sessionRow = useSessions(s => (sessionId === undefined ? undefined : s.byId[sessionId])) as
-    { presentation?: { composer?: 'managed' } } | undefined
-  const managed = sessionRow?.presentation?.composer === 'managed'
-  const promptError = useSession(s => s.promptError) ?? null
-  const running = useSession(s => s.running) ?? false
+  const managed = useSessions(s => sessionId !== undefined && s.byId[sessionId]?.presentation?.composer === 'managed')
+  const {
+    promptError = null, running = false, open = false, submissionPending = false,
+    subagent = null, removed = false, blank = true,
+  } = useSession(s => ({
+    promptError: s.promptError, running: s.running, open: s.openState === 'open',
+    submissionPending: s.pendingSubmissions.length > 0, subagent: s.subagent, removed: s.removed, blank: s.blank,
+  }), shallowEqual) ?? {}
   const retryableFailure = useProjection('conversationContinuation') ?? undefined
   const pendingHumanInput = useProjection('inbox', inbox =>
     inbox?.['next-step'].some(message =>
       typeof message === 'object' && message !== null && 'source' in message
       && typeof message.source === 'object' && message.source !== null && 'kind' in message.source
       && message.source.kind === 'user') ?? false)
-  const historyOpen = useSession(s => s.openState === 'open') ?? false
-  const submissionPending = useSession(s => s.pendingSubmissions.length > 0) ?? false
-  const subagent = useSession(s => s.subagent) ?? null
-  const removed = useSession(s => s.removed) ?? false
-  const blank = useSession(s => s.blank) ?? true
-  const open = useSession(s => s.openState === 'open') ?? false
   // Plan mode swaps the composer placeholder (the projection is the folded
   // host value; owner-prop placeholders — hero, session-unavailable — win).
   const planActive = useProjection('plan', plan => plan !== undefined && (plan.pending ? !plan.active : plan.active))
@@ -258,7 +243,7 @@ export const InputBar = memo(function InputBar({
   // session switches that land the caret off screen). The live DOM selection
   // is the ruler; no mirror layer exists to consult.
   const revealSelection = (): void => {
-    revealDraftSelection(scrollRef)
+    if (!draftEmpty) revealDraftSelection(scrollRef)
   }
 
   // Automatic desktop focus restores and reveals the draft selection without
@@ -267,6 +252,9 @@ export const InputBar = memo(function InputBar({
   useEffect(() => {
     if (locked || isCollapsed || editor === null) return
     if (isMobileDevice()) return
+    // A delayed session unlock can arrive while the reader is already typing
+    // into an open search. Preserve normal desktop focus on session selection.
+    if (document.activeElement?.matches('[data-dsh-sidebar-search-bar] input, [data-dsh-settings-search]')) return
     focusDraftEditor(editor, revealSelection)
   }, [locked, sessionId, editor])
 
@@ -364,25 +352,27 @@ export const InputBar = memo(function InputBar({
 
   const [nextPrompt, setNextPrompt] = useState<NextPromptResult | null>(null)
   const acceptedPrompt = useRef<{ sessionId: string; seq: number } | null>(null)
-  const nextPromptRequest = useRef(requestNextPrompt)
-  nextPromptRequest.current = requestNextPrompt
   const canSuggest = nextPromptEnabled && variant === 'composer' && open && !blank
     && !running && !locked && !machineBusy && !managed && subagent === null
     && draftBlank && !restoringImages && attachments.length === 0 && edit === null && inputPhase === 'plain'
 
   useEffect(() => {
     setNextPrompt(null)
-    if (!canSuggest || sessionId === undefined || nextPromptRequest.current === undefined) return
+    if (!canSuggest || sessionId === undefined || requestNextPrompt === undefined) return
+    // A switch straight into typing (or on to another session) never needs
+    // an auxiliary model request. Only dispatch for a settled empty draft.
     const controller = new AbortController()
-    void nextPromptRequest.current(controller.signal).then((result) => {
-      if (controller.signal.aborted || result.text === null || result.seq === null) return
-      if (acceptedPrompt.current?.sessionId === sessionId && acceptedPrompt.current.seq === result.seq) return
-      setNextPrompt(result)
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) console.warn('Next-prompt suggestion failed:', error)
-    })
-    return () => { controller.abort() }
-  }, [canSuggest, sessionId, running])
+    const timer = window.setTimeout(() => {
+      void requestNextPrompt(controller.signal).then((result) => {
+        if (controller.signal.aborted || result.text === null || result.seq === null) return
+        if (acceptedPrompt.current?.sessionId === sessionId && acceptedPrompt.current.seq === result.seq) return
+        setNextPrompt(result)
+      }).catch((error: unknown) => {
+        if (!controller.signal.aborted) console.warn('Next-prompt suggestion failed:', error)
+      })
+    }, 180)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [canSuggest, sessionId, running, requestNextPrompt])
 
   const acceptNextPrompt = useCallback((): boolean => {
     if (!canSuggest || nextPrompt?.text == null || nextPrompt.seq === null
@@ -587,7 +577,7 @@ export const InputBar = memo(function InputBar({
   // message waits for the Host.
   const primaryStops = running && subagent === null && !sending && (empty || restoringImages || blocked !== undefined)
   const primaryRetries = !running && !restoringImages && subagent === null && empty && retryableFailure !== undefined
-    && !pendingHumanInput && historyOpen && !submissionPending && !disabled && !hasQueuedTurns
+    && !pendingHumanInput && open && !submissionPending && !disabled && !hasQueuedTurns
     && inputPhase === 'plain' && retry !== undefined
   // Disabled native buttons may omit mouseleave; their tooltip must close from state.
   const primaryDisabled = primaryStops ? stopAction === undefined

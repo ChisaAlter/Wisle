@@ -9,8 +9,9 @@
  * `sidebar.workspaces.session.row.action` list. Session and Workspace
  * hover cards are suppressed while their menu is open.
  */
-import { memo, useEffect, useRef, useState } from 'react'
-import type { ReactNode, RefObject } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ComponentProps, ReactNode, RefObject } from 'react'
+import { shallowEqual } from '@deepseek-ai/dsh-client-store'
 import clsx from 'clsx'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
 import {
@@ -729,7 +730,32 @@ export function SearchResultItem({
  * @param props.t - the browser root's locale seat.
  * @returns the session row.
  */
-export const SessionNodeItem = memo(function SessionNodeItem({
+export function SessionNodeItem(props: ComponentProps<typeof SessionRow>) {
+  // The list derives fresh nodes and drag handlers on every session update.
+  // Keep the event wiring current without re-running every row's slot tree.
+  const latest = useRef(props)
+  useLayoutEffect(() => { latest.current = props })
+  const { currentId, node, drag, selection } = props
+  const handlers = useMemo(() => ({
+    onOpen: (id: SessionNode['id']) => { latest.current.onOpen(id) },
+    start: () => { latest.current.drag?.start() },
+    hover: (half: 'before' | 'after') => { latest.current.drag?.hover(half) },
+    drop: (half: 'before' | 'after') => { latest.current.drag?.drop(half) },
+    end: (claimed: boolean) => { latest.current.drag?.end(claimed) },
+  }), [])
+  const rowDrag = useMemo(() => drag === undefined ? undefined : {
+    active: drag.active, marker: drag.marker, start: handlers.start, hover: handlers.hover,
+    drop: handlers.drop, end: handlers.end,
+  }, [drag?.active, drag?.marker, handlers])
+  const rowSelection = useMemo(() => selection === undefined ? undefined : {
+    enabled: selection.enabled, selected: selection.selected, busy: selection.busy,
+    register: selection.register, toggle: selection.toggle,
+  }, [selection?.enabled, selection?.selected, selection?.busy, selection?.register, selection?.toggle])
+  return <SessionRow {...props} currentId={currentId === node.id ? currentId : undefined}
+    onOpen={handlers.onOpen} drag={rowDrag} selection={rowSelection} />
+}
+
+const SessionRow = memo(function SessionRow({
   node, currentId, now, onOpen, onRenameRequest, renderSlot, renderFactorySlot, useContextMenuTarget,
   useContextMenu, onReveal, drag, home, useSessionAccess, selection: providedSelection, cardLayout = false, t,
 }: {
@@ -970,7 +996,7 @@ export const SessionNodeItem = memo(function SessionNodeItem({
       copiedLabel={t('hover.copied')}
     />
   )
-})
+}, ({ node, ...props }, { node: nextNode, ...next }) => shallowEqual(node, nextNode) && shallowEqual(props, next))
 
 /**
  * Archived-section header: chevron + localized title; no create control.

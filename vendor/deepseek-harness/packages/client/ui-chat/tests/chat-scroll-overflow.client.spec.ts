@@ -12,6 +12,20 @@ const rule = (css: string, selector: string): string => {
 }
 
 describe('Transcript scroll overflow', () => {
+  it('keeps live footer geometry on the floating chrome and out of the transcript', () => {
+    const view = read('ChatView.module.css')
+    const rail = read('TurnNavigator.module.css')
+    expect(rule(view, '.root')).toContain('--dsh-composer-height: initial;')
+    expect(rule(view, '.root')).toContain('--dsh-conversation-viewport-height: initial;')
+    expect(rule(view, ':global([data-conversation-scroll]) .toBottomSlot')).toContain(
+      'bottom: calc(var(--dsh-composer-height, 0px) + 16px);',
+    )
+    expect(rule(rail, '.frame')).toContain('--turn-rail-band: 100dvh;')
+    expect(rule(rail, ':global([data-conversation-scroll]) .frame')).toContain(
+      '--turn-rail-band: max(0px, calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 0px)));',
+    )
+  })
+
   it('clips the horizontal axis in both scrollport modes', () => {
     // The text-interaction surface is absolutely positioned inside the message
     // column and can reach past its right edge; an `auto` horizontal axis turns

@@ -71,32 +71,57 @@ export function useVirtualWindow({
   scrollElement,
   disabled = false,
 }: VirtualWindowOptions): VirtualWindowSlice {
-  const active = !disabled && count > threshold && scrollElement !== null && itemSize > 0
-  const [viewport, setViewport] = useState<{ scrollTop: number; height: number }>(() => ({
-    scrollTop: scrollElement?.scrollTop ?? 0,
-    height: scrollElement?.clientHeight ?? 0,
-  }))
+  const active = !disabled && count > threshold && itemSize > 0
+  const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 })
+  const [prevCount, setPrevCount] = useState(count)
+  const effectiveHeight = viewport.height > 0 ? viewport.height : itemSize * Math.max(1, threshold - overscan)
+  const maxScrollTop = Math.max(0, count * itemSize - effectiveHeight)
+  const collapsed = scrollElement !== null && scrollElement.clientHeight <= 0
+  // Before DOM commit, `scrollElement.scrollHeight` still reflects the pre-shrink list.
+  // Detect trailing-region scrolling (e.g. archived rows below the active list) from the
+  // pre-shrink list bound so an expanded-state bulk shrink still clamps on the same render.
+  const inTrailingRegion = !collapsed && viewport.scrollTop >= prevCount * itemSize
+  const countShrank = count < prevCount
+  let effectiveScrollTop = viewport.scrollTop
+
+  if (count !== prevCount) {
+    setPrevCount(count)
+    if (countShrank && !inTrailingRegion && viewport.scrollTop > maxScrollTop) {
+      const clamped = collapsed || scrollElement === null
+        ? maxScrollTop
+        : Math.min(scrollElement.scrollTop, maxScrollTop)
+      effectiveScrollTop = clamped
+      if (clamped !== viewport.scrollTop) {
+        setViewport(prev => (prev.scrollTop === clamped ? prev : { ...prev, scrollTop: clamped }))
+      }
+    }
+  } else if (collapsed && viewport.scrollTop > maxScrollTop) {
+    effectiveScrollTop = maxScrollTop
+  }
 
   useEffect(() => {
-    if (disabled || count <= threshold || scrollElement === null || itemSize <= 0) return
+    if (!active || scrollElement === null) return
     let rafId: number | null = null
-    const read = (): void => {
-      rafId = null
+    const read = (height: number): void => {
+      // A hidden rail reports zero for *both* metrics. Keep the last real
+      // slice instead of mounting the whole workspace during collapse.
+      if (height <= 0) return
       const scrollTop = scrollElement.scrollTop
-      const height = scrollElement.clientHeight
       setViewport(prev => (prev.scrollTop === scrollTop && prev.height === height ? prev : { scrollTop, height }))
     }
     const schedule = (): void => {
       if (rafId !== null) return
-      rafId = requestAnimationFrame(read)
+      rafId = requestAnimationFrame(() => {
+        rafId = null
+        read(scrollElement.clientHeight)
+      })
     }
-    read()
     scrollElement.addEventListener('scroll', schedule, { passive: true })
     let observer: ResizeObserver | undefined
     if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(schedule)
+      observer = new ResizeObserver(([entry]) => { if (entry) read(entry.contentRect.height || scrollElement.clientHeight) })
       observer.observe(scrollElement)
-    }
+    } else read(scrollElement.clientHeight)
     return () => {
       scrollElement.removeEventListener('scroll', schedule)
       observer?.disconnect()
@@ -104,7 +129,7 @@ export function useVirtualWindow({
     }
   }, [active, scrollElement])
 
-  if (!active || viewport.height <= 0) {
+  if (!active || (viewport.height <= 0 && typeof ResizeObserver === 'undefined')) {
     return {
       startIndex: 0,
       endIndex: count,
@@ -114,8 +139,8 @@ export function useVirtualWindow({
     }
   }
 
-  const visibleStart = Math.floor(viewport.scrollTop / itemSize)
-  const visibleCount = Math.ceil(viewport.height / itemSize)
+  const visibleStart = Math.floor(effectiveScrollTop / itemSize)
+  const visibleCount = viewport.height > 0 ? Math.ceil(viewport.height / itemSize) : Math.max(1, threshold - overscan)
   const startIndex = Math.min(count, Math.max(0, visibleStart - overscan))
   const endIndex = Math.min(count, Math.max(startIndex, visibleStart + visibleCount + overscan))
 

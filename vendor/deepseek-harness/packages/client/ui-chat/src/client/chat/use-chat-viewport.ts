@@ -2,7 +2,9 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { ChatScrollPosition } from '../contract/slots.ts'
 import type { ChatSnapshot } from '../contract/snapshot.ts'
-import { ColdRows } from './chat-cold-rows.ts'
+import {
+  ColdRows, readLayoutSignature, revealHistoryPage, revealHistoryTurn, revealHistoryTurnAtOrAfter,
+} from './chat-cold-rows.ts'
 import { createFlowMotion, type InputFoldBox, type InputFoldDriver } from './flow-motion.ts'
 import { scrollMetrics, ScrollFollow, type ViewportMetrics } from './use-scroll-follow.ts'
 export type { ViewportMetrics } from './use-scroll-follow.ts'
@@ -40,6 +42,43 @@ interface ViewportElements {
   readonly composer: HTMLElement | null
   /** Room below closing rows, retained until scrolling or content growth makes it unnecessary. */
   readonly spacer: HTMLElement | null
+}
+
+function flowRoot(column: HTMLElement): Element {
+  return column.querySelector(':scope > [data-slot="conversation.chat.flow"]') ?? column
+}
+
+/** Folding can span a page boundary. Keep the seats in order without
+ * including the nested members of process groups. */
+function flowRows(column: HTMLElement): HTMLCollection | Element[] {
+  const flow = flowRoot(column)
+  if (!flow.querySelector(':scope > [data-chat-page]')) return flow.children
+  const rows: Element[] = []
+  for (const child of flow.children) {
+    if (child.hasAttribute('data-chat-page') && !child.hasAttribute('data-chat-parked')) rows.push(...child.children)
+    else rows.push(child)
+  }
+  return rows
+}
+
+function rowTurn(row: HTMLElement): number | undefined {
+  const value = row.dataset.chatTurn
+  if (value === undefined) return undefined
+  const turn = Number(value)
+  return Number.isSafeInteger(turn) ? turn : undefined
+}
+
+/** Find the last box at the reading line without laying out rows inside unrelated cold pages. */
+function atReadingLine(parent: Element, line: number): Element | null {
+  const rows = parent.children
+  let low = 0
+  let high = rows.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (rows[middle]!.getBoundingClientRect().top > line) high = middle
+    else low = middle + 1
+  }
+  return rows.item(low - 1)
 }
 
 /** Reading policy that fold batches consult and report tail landings to. */
@@ -82,6 +121,7 @@ export class ChatViewport {
   private observer: ResizeObserver | null = null
   /** Rows far from the reader skip layout; see chat-cold-rows.ts. */
   private readonly cold = new ColdRows()
+  private layoutMode = 'standard'
   private events: ViewportEvents | null = null
   private turns: ReturnType<ChatSnapshot['navigation']['items']> = []
   private observation: { top: number; landing: ViewportLanding | null } = { top: 0, landing: null }
@@ -91,6 +131,9 @@ export class ChatViewport {
   private historyEdge: HTMLElement | null = null
   private historyHeight = 0
   private historyScrolling = new Set<EventTarget>()
+  private readerIntent = false
+  /** An input gesture may have moved the scroller before event delivery. */
+  get hasReaderIntent(): boolean { return this.readerIntent }
   private historyPointer = false
   private historyTouch = false
   /** Rows measured before an instant close; see {@link ChatViewport.keepAboveClosing}. */
@@ -145,6 +188,7 @@ export class ChatViewport {
         // leave the content height unchanged, so it is also the content this frame paints.
         if (entries.some(entry => entry.target === elements.scroller)) this.historyHeight = elements.scroller.clientHeight
         this.settledContent = elements.scroller.scrollHeight - this.spacerHeight()
+        this.cold.checkLayout()
         this.keepAboveClosing()
         this.reclaimBelow()
         this.invalidate()
@@ -152,6 +196,8 @@ export class ChatViewport {
         this.events?.resize()
       })
       this.observer.observe(column)
+      // Composer reserve changes the list's padding, not the column or outer scrollport.
+      if (list !== scroller) this.observer.observe(list, { box: 'border-box' })
       this.observer.observe(scroller)
       if (composer !== null) this.observer.observe(composer)
     }
@@ -175,6 +221,7 @@ export class ChatViewport {
     }
     this.historyHeight = 0
     this.historyScrolling.clear()
+    this.readerIntent = false
     this.historyPointer = false
     this.historyTouch = false
     this.elements?.scroller.removeEventListener('scroll', this.onScroll)
@@ -216,6 +263,27 @@ export class ChatViewport {
    */
   get latestTurn(): number | null {
     return this.turns.at(-1)?.turn ?? null
+  }
+
+  /** A newly attached outer scrollport will deliver its first size before paint. */
+  get awaitingFirstSize(): boolean {
+    return this.observer !== null && this.historyHeight === 0 && this.elements?.scroller !== this.elements?.list
+  }
+
+  /** Configure presentation mode and invalidation callback for cached cold-page heights. */
+  configureColdLayout(mode: string, onInvalidated?: (signature: string) => void): void {
+    this.layoutMode = mode
+    this.cold.configureLayout(mode, onInvalidated)
+  }
+
+  /** Read the current column width, font, zoom and presentation signature. */
+  layoutSignature(): string | null {
+    return this.elements === null ? null : readLayoutSignature(this.elements.column, this.layoutMode)
+  }
+
+  /** Clear cached cold heights and wake parked pages so they re-measure under the current layout. */
+  invalidateColdLayout(sync = false): boolean {
+    return this.cold.invalidateLayout(this.elements?.column ?? null, sync)
   }
 
   /** Discard geometry-dependent landing knowledge while retaining scroll attribution. */
@@ -473,7 +541,7 @@ export class ChatViewport {
     if (elements === null) return null
     const viewport = elements.scroller.getBoundingClientRect()
     // Slot anchors use display:contents: their children are the top-level rows.
-    const rows = (elements.column.querySelector(':scope > [data-slot="conversation.chat.flow"]') ?? elements.column).children
+    const rows = flowRows(elements.column)
     let low = 0
     let high = rows.length
     while (low < high) {
@@ -516,7 +584,7 @@ export class ChatViewport {
     // The commit has not moved the scroll position, so it is the painted one, within the follow threshold too.
     const painted = scroller.scrollTop + height
     const origin = scroller.getBoundingClientRect().top - scroller.scrollTop
-    const rows = (elements.column.querySelector(':scope > [data-slot="conversation.chat.flow"]') ?? elements.column).children
+    const rows = flowRows(elements.column)
     // End is the content end each row is placed against: painted for rows above the closing rows.
     const end = (row: Element): number => row !== element && !row.contains(element)
       && (element.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_PRECEDING) !== 0 ? painted : scrollHeight
@@ -702,14 +770,30 @@ export class ChatViewport {
       const content = list.getBoundingClientRect()
       const left = Math.max(viewport.left, content.left)
       const right = Math.min(viewport.right, content.right)
-      for (const element of document.elementsFromPoint(left + Math.max(0, right - left) / 2, viewport.top + 1)) {
-        const row = element instanceof HTMLElement ? element.closest<HTMLElement>('[data-chat-anchor-key]') : null
-        if (row !== null && row.dataset.chatFlowKind !== 'turn-process' && list.contains(row)) {
-          // An open group's header stays put while older members enter above its body content.
-          anchor = row.dataset.chatGroupKey === undefined ? row
-            : row.querySelector<HTMLElement>('[data-step-process-content] > [data-chat-anchor-key]:not(:empty):not([hidden]):not([hidden] *)') ?? row
-          break
+      const probeX = left + Math.max(0, right - left) / 2
+      const probeY = viewport.top + 1
+      const resolvePointAnchor = (): { row: HTMLElement | null; parked: HTMLElement | null } => {
+        let parked: HTMLElement | null = null
+        for (const element of document.elementsFromPoint(probeX, probeY)) {
+          if (!(element instanceof HTMLElement)) continue
+          const row = element.closest<HTMLElement>('[data-chat-anchor-key]')
+          if (row !== null && row.dataset.chatFlowKind !== 'turn-process' && list.contains(row)) {
+            // An open group's header stays put while older members enter above its body content.
+            const resolved = row.dataset.chatGroupKey === undefined ? row
+              : row.querySelector<HTMLElement>('[data-step-process-content] > [data-chat-anchor-key]:not(:empty):not([hidden]):not([hidden] *)') ?? row
+            return { row: resolved, parked: null }
+          }
+          if (parked === null) {
+            const page = element.closest<HTMLElement>('[data-chat-page][data-chat-parked]')
+            if (page !== null && list.contains(page)) parked = page
+          }
         }
+        return { row: null, parked }
+      }
+      const initial = resolvePointAnchor()
+      if (initial.row !== null) anchor = initial.row
+      else if (initial.parked !== null && revealHistoryPage(initial.parked)) {
+        anchor = resolvePointAnchor().row
       }
     }
     if (anchor === null) {
@@ -728,8 +812,10 @@ export class ChatViewport {
       anchor = row !== undefined && row.getBoundingClientRect().top < bottom ? row : rows[0] ?? null
     }
     const key = anchor?.dataset.chatAnchorKey
+    const anchorTurn = anchor === null ? undefined : rowTurn(anchor)
     return anchor === null || key === undefined ? null : {
       anchorKey: key,
+      ...(anchorTurn === undefined ? {} : { anchorTurn }),
       anchorTop: anchor.getBoundingClientRect().top - viewport.top,
       scrollTop: scroller.scrollTop,
     }
@@ -749,23 +835,30 @@ export class ChatViewport {
     const first = this.turns[0]
     if (elements === null || metrics === null || first === undefined) return null
     const line = elements.scroller.getBoundingClientRect().top + Math.min(96, metrics.height * 0.2)
-    // Slot anchors use display:contents: measure their rows, not the anchor's empty box.
-    const rows = (elements.column.querySelector(':scope > [data-slot="conversation.chat.flow"]') ?? elements.column).children
-    let low = 0
-    let high = rows.length
-    let reading = first.turn
-    while (low < high) {
-      const middle = (low + high) >>> 1
-      const row = rows[middle] as Element
-      if (row.getBoundingClientRect().top > line) high = middle
-      else {
-        const value = row.getAttribute('data-chat-turn')
-        const turn = value === null ? NaN : Number(value)
-        if (Number.isSafeInteger(turn)) reading = turn
-        low = middle + 1
+    let box = atReadingLine(flowRoot(elements.column), line)
+    while (box !== null) {
+      if (box.hasAttribute('data-chat-page') && box.hasAttribute('data-chat-parked')) {
+        const start = Number(box.getAttribute('data-chat-page'))
+        const end = Number(box.getAttribute('data-chat-end'))
+        if (Number.isSafeInteger(start)) {
+          if (Number.isSafeInteger(end) && end > start) {
+            const rect = box.getBoundingClientRect()
+            const ratio = rect.height > 0 ? Math.max(0, Math.min(0.9999, (line - rect.top) / rect.height)) : 0
+            return start + Math.floor(ratio * (end - start))
+          }
+          return start
+        }
       }
+      let row = box.hasAttribute('data-chat-page') ? atReadingLine(box, line) : box
+      while (row !== null) {
+        const value = row.getAttribute('data-chat-turn')
+        if (value !== null && Number.isSafeInteger(Number(value))) return Number(value)
+        if (row === box) break
+        row = row.previousElementSibling
+      }
+      box = box.previousElementSibling
     }
-    return reading
+    return first.turn
   }
 
   /**
@@ -774,9 +867,18 @@ export class ChatViewport {
    * @param turn - loaded turn to align below the scrollport's top edge.
    * @returns the actual landing, or null when its anchor is unavailable.
    */
-  scrollToTurn(turn: number): ViewportLanding | null {
+  scrollToTurn(turn: number, restore?: ChatScrollPosition): ViewportLanding | null {
     const item = this.turns.find(candidate => candidate.turn === turn)
     if (item === undefined) return null
+    const column = this.elements?.column ?? null
+    revealHistoryTurn(column, turn)
+    if (restore?.anchorTurn !== undefined && restore.anchorTurn !== turn) {
+      revealHistoryTurn(column, restore.anchorTurn)
+    }
+    if (restore !== undefined) {
+      const exact = this.anchor(restore.anchorKey)
+      if (exact !== null) return this.align(exact, restore.anchorTop, turn)
+    }
     const row = this.anchor(item.anchorKey, 'node')
     return row === null ? null : this.align(row, 24, turn)
   }
@@ -788,11 +890,25 @@ export class ChatViewport {
    */
   scrollToTurnAtOrAfter(turn: number): ViewportLanding | null {
     if (this.elements === null) return null
-    for (const row of this.elements.list.querySelectorAll<HTMLElement>('[data-chat-turn]:not([hidden]):not([hidden] *)')) {
-      const candidate = Number(row.dataset.chatTurn)
-      if (Number.isSafeInteger(candidate) && candidate >= turn) return this.align(row, 24, candidate)
+    const findMounted = (): { row: HTMLElement; candidate: number } | null => {
+      for (const row of this.elements!.list.querySelectorAll<HTMLElement>('[data-chat-turn]:not([hidden]):not([hidden] *)')) {
+        const candidate = Number(row.dataset.chatTurn)
+        if (Number.isSafeInteger(candidate) && candidate >= turn) return { row, candidate }
+      }
+      return null
     }
-    return null
+    let found = findMounted()
+    const parked = Array.from(this.elements.column.querySelectorAll<HTMLElement>('[data-chat-page][data-chat-parked]'))
+      .find((page) => {
+        const end = page.dataset.chatEnd === undefined ? Infinity : Number(page.dataset.chatEnd)
+        return end > turn
+      })
+    if (parked !== undefined && (found === null
+      || (found.row.compareDocumentPosition(parked) & Node.DOCUMENT_POSITION_PRECEDING) !== 0)) {
+      revealHistoryTurnAtOrAfter(this.elements.column, turn)
+      found = findMounted()
+    }
+    return found === null ? null : this.align(found.row, 24, found.candidate)
   }
 
   /**
@@ -801,6 +917,8 @@ export class ChatViewport {
    * @returns the actual landing, or null while detached.
    */
   restore(position: ChatScrollPosition): ViewportLanding | null {
+    const targetTurn = position.anchorTurn ?? position.history?.turn
+    if (targetTurn !== undefined) revealHistoryTurn(this.elements?.column ?? null, targetTurn)
     const row = this.anchor(position.anchorKey)
     if (row !== null) return this.align(row, position.anchorTop, null)
     const metrics = this.metrics()
@@ -825,9 +943,17 @@ export class ChatViewport {
   }
 
   private pagingAnchor(): HTMLElement | null {
-    return this.elements?.list.querySelector<HTMLElement>(
-      '[data-chat-paging-anchor]:not(:empty):not([hidden]):not([hidden] *)',
-    ) ?? null
+    if (this.elements === null) return null
+    const hit = this.elements.list.querySelector<HTMLElement>(
+      '[data-chat-paging-anchor]:not(:empty):not([hidden]):not([hidden] *), [data-chat-page][data-chat-parked]',
+    )
+    if (hit === null) return null
+    if (hit.hasAttribute('data-chat-parked') && revealHistoryPage(hit)) {
+      return this.elements.list.querySelector<HTMLElement>(
+        '[data-chat-paging-anchor]:not(:empty):not([hidden]):not([hidden] *)',
+      ) ?? null
+    }
+    return hit.hasAttribute('data-chat-paging-anchor') ? hit : null
   }
 
   /**
@@ -851,10 +977,12 @@ export class ChatViewport {
     const content = body?.querySelector<HTMLElement>('[data-step-process-content]')
     const group = body === null || content == null ? null
       : { body, content, top: previousGroup?.top ?? top - body.getBoundingClientRect().top }
+    const anchorTurn = rowTurn(row)
     return {
       row, group,
       position: position ?? {
         anchorKey: key,
+        ...(anchorTurn === undefined ? {} : { anchorTurn }),
         anchorTop: top - elements.scroller.getBoundingClientRect().top,
         scrollTop: elements.scroller.scrollTop,
       },
@@ -937,7 +1065,7 @@ export class ChatViewport {
     if (metrics === null) return null
     const top = row.getBoundingClientRect().top - elements.scroller.getBoundingClientRect().top
     const target = metrics.top + top - position.anchorTop
-    return this.write(target, metrics, null, { key: position.anchorKey, top })
+    return this.write(target, metrics, null, { key: position.anchorKey, top, turn: position.anchorTurn ?? rowTurn(row) })
   }
 
   /**
@@ -965,22 +1093,28 @@ export class ChatViewport {
     const metrics = this.metrics()
     if (metrics === null || this.elements === null) return null
     const top = row.getBoundingClientRect().top - this.elements.scroller.getBoundingClientRect().top
-    return this.write(metrics.top + top - offset, metrics, turn, { key: row.dataset.chatAnchorKey, top })
+    return this.write(metrics.top + top - offset, metrics, turn, {
+      key: row.dataset.chatAnchorKey,
+      top,
+      turn: turn ?? rowTurn(row),
+    })
   }
 
   private write(
     target: number, metrics: ViewportMetrics, turn: number | null,
-    anchor?: { key: string | undefined; top: number },
+    anchor?: { key: string | undefined; top: number; turn?: number | undefined },
   ): ViewportLanding | null {
     if (this.elements === null) return null
     const top = Math.max(0, Math.min(metrics.floor, target))
     if (top !== metrics.top) this.elements.scroller.scrollTop = top
     const actual = this.elements.scroller.scrollTop
+    const anchorTurn = anchor?.turn ?? (turn ?? undefined)
     const landing: ViewportLanding = {
       metrics: { ...metrics, top: actual },
       turn,
       position: anchor?.key === undefined ? null : {
         anchorKey: anchor.key,
+        ...(anchorTurn === undefined ? {} : { anchorTurn }),
         anchorTop: anchor.top - (actual - metrics.top),
         scrollTop: actual,
       },
@@ -1102,6 +1236,7 @@ export class ChatViewport {
     if (event.target !== null) this.historyScrolling.delete(event.target)
     this.events?.history?.()
     if (event.target === this.elements?.scroller) {
+      this.readerIntent = false
       this.events?.scrollEnd(true)
       this.reclaimBelow()
     } else if (event.target instanceof HTMLElement && event.target.hasAttribute('data-step-process-body')) this.events?.scrollEnd(false)
@@ -1112,6 +1247,7 @@ export class ChatViewport {
       if (event.target instanceof Element && event.target.closest('[data-composer-seat]') !== null) return
       if (event.type === 'keydown' && (!(event instanceof KeyboardEvent) || !SCROLL_KEYS.has(event.key))) return
     }
+    this.readerIntent = true
     this.events?.intent?.()
     if (this.paging === null) return
     this.stopPreserving()

@@ -59,10 +59,10 @@ export function WallpaperRow({
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const request = useRef(0)
-  const [galleryOpen, setGalleryOpen] = useState(false)
+  const [galleryOpen, setGalleryOpen] = useState<boolean>()
   const [busyId, setBusyId] = useState<string | undefined>(undefined)
   const [picking, setPicking] = useState(false)
-  const [cropImage, setCropImage] = useState<string | null>(null)
+  const [cropImage, setCropImage] = useState<string | null>()
   const [error, setError] = useState<string | undefined>(undefined)
   const hasImage = wallpaperImage.length > 0
   const shell = wallpaperShell()
@@ -243,7 +243,7 @@ export function WallpaperRow({
           </Button>
         </>
       ) : null}
-      {shell !== null ? (
+      {shell !== null && galleryOpen !== undefined ? (
         <WallpaperGalleryModal
           open={galleryOpen}
           busyId={busyId}
@@ -257,16 +257,18 @@ export function WallpaperRow({
           onPick={(item) => { void pickGalleryItem(item) }}
         />
       ) : null}
-      <WallpaperCropModal
-        open={cropImage !== null}
-        image={cropImage ?? ''}
-        t={t}
-        onClose={() => { setCropImage(null) }}
-        onConfirm={(dataUrl) => {
-          setWallpaper({ wallpaperImage: dataUrl })
-          setCropImage(null)
-        }}
-      />
+      {cropImage !== undefined && (
+        <WallpaperCropModal
+          open={cropImage !== null}
+          image={cropImage ?? ''}
+          t={t}
+          onClose={() => { setCropImage(null) }}
+          onConfirm={(dataUrl) => {
+            setWallpaper({ wallpaperImage: dataUrl })
+            setCropImage(null)
+          }}
+        />
+      )}
     </section>
   )
 }

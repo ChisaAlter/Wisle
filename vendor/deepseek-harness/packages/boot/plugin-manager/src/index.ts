@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { scheduler } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { Context } from '@deepseek-ai/cordis'
@@ -16,7 +17,7 @@ import type { NpmFileSource } from '@deepseek-ai/dsh-plugin-detail/types'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import { readBundleDocument, readBundleImage, type BundleDetailOptions } from './bundle-detail.ts'
-import { pluginEntryId, readPluginInventory } from '@deepseek-ai/dsh-host-plugin-inventory'
+import { pluginEntryId, readPluginEntries } from '@deepseek-ai/dsh-host-plugin-inventory'
 import {
   readPluginMeta, readProfileManifest, resolveBundleDir, loadOverlayPatches, composeEntries,
   readProfilePatches, bundlePatchPaths,
@@ -27,10 +28,11 @@ import {
 } from '@deepseek-ai/dsh-app-boot'
 import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 import type {} from '@deepseek-ai/dsh-hmr'
-import type { ProfileContext, ProfileManifest } from '@deepseek-ai/dsh-app-boot'
+import type { ProfileContext, ProfileManifest, RuntimeResolution } from '@deepseek-ai/dsh-app-boot'
+import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
 import { bundleManifest, readProfileRegistry, registryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
 import { classifyInstallFailure } from './install-failure.ts'
-import { officialBundleInstallTarget } from './official-install-target.ts'
+import { officialBundleTargets } from './official-install-target.ts'
 import { dependencySpec, InvalidInstallSpecError, parseInstallSpec, pinnedGitOrigin, type ParsedInstallSpec } from './install-spec.ts'
 import { attributeFailure, normalizeRegistry, NPMMIRROR_REGISTRY, registryPlan } from './registry.ts'
 import { flatten, writePluginEnabled } from './patch.ts'
@@ -321,6 +323,12 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+type LiveRows = Map<string, { entryId: PluginEntryId; baseUrl: string | undefined }>
+
+/** Budget shared by bundle and nested row reads; individual package reads use synchronous filesystem APIs. */
+// Session creation itself crosses several I/O turns, each shared with both lists.
+const LIST_SLICE_MS = 2
+
 /** Manage profile files and apply their declared reload lifecycle. */
 export class PluginManager extends TypertRemoteService {
   static inject = ['loader', 'profileContext']
@@ -366,6 +374,10 @@ export class PluginManager extends TypertRemoteService {
   /** Installations by request id, from their call until it settles. */
   private readonly installs = new Map<PluginInstallRequestId, InstallControl>()
   private readonly detail: BundleDetailOptions
+  /** Display data only, shared between bundle and runtime rows until a profile change or resolution replacement. */
+  private readonly metas = new Map<string, PluginLocalizedMeta>()
+  private metasResolution: RuntimeResolution | undefined
+  private metasEpoch = 0
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'pluginManager')
@@ -420,7 +432,11 @@ export class PluginManager extends TypertRemoteService {
   }
 
   private async listedBundle(name: string): Promise<BundleInfo> {
-    const bundle = (await this.listBundles()).find(candidate => candidate.name === name)
+    const overridden = Object.hasOwn(this, 'listBundles')
+      || Object.getPrototypeOf(this).listBundles !== PluginManager.prototype.listBundles
+    const bundle = overridden
+      ? (await this.listBundles()).find(candidate => candidate.name === name)
+      : (await this.listing(name))[0]
     if (bundle === undefined) throw new RemoteError('plugin-manager/unknown-bundle', `No such bundle: ${name}`, { name })
     return bundle
   }
@@ -478,17 +494,54 @@ export class PluginManager extends TypertRemoteService {
    */
   @Remote
   async listPlugins(): Promise<PluginInfo[]> {
-    const rows = readProfileState(() => flatten(composeEntries([readProfilePatches('dsh', this.profile)])))
-    const snapshot = await readPluginInventory(this.ctx)
-    return snapshot.entries.map((entry) => {
-      const actual = [...this.ctx.loader.entries()].find(row => row.id === entry.entryId)
-      const candidates = rows.filter(row => row.id === actual?.options.id)
-      const candidate = candidates[0]
+    const epoch = this.syncMetasResolution()
+    const { rows, localBases, localNames } = readProfileState(() => {
+      const manifest = readProfileManifest('dsh', this.profile.dir)
+      const localNames = new Set<string>()
+      const localBases: string[] = []
+      for (const [dep, spec] of Object.entries(manifest.dependencies ?? {})) {
+        if (!/^(?:link|file):/i.test(spec)) continue
+        localNames.add(dep)
+        try {
+          localBases.push(pathToFileURL(resolveBundleDir('dsh', dep, this.profile.installAnchor, this.profile.dir)).href)
+        } catch {
+          // Missing local directories still bypass cache by package name.
+        }
+      }
+      return {
+        rows: flatten(composeEntries([readProfilePatches('dsh', this.profile)])),
+        localBases,
+        localNames,
+      }
+    })
+    const unique = new Map<string, EntryOptions | undefined>()
+    for (const row of rows) {
+      // A repeated id has no unambiguous patch target.
+      if (typeof row.id === 'string') unique.set(row.id, unique.has(row.id) ? undefined : row)
+    }
+    const targets = new Map<string, EntryOptions>()
+    for (const row of this.ctx.loader.entries()) {
+      const candidate = typeof row.options.id === 'string' ? unique.get(row.options.id) : undefined
+      if (candidate !== undefined && row.parent.tree.ctx.fiber.entry?.id === 'include') targets.set(row.id, candidate)
+    }
+    const isCacheable = (specifier: string, base: string): boolean => {
+      if (localNames.size === 0) return true
+      for (const name of localNames) {
+        if (specifier === name || specifier.startsWith(`${name}/`)) return false
+      }
+      for (const localBase of localBases) {
+        if (base === localBase || base.startsWith(`${localBase}/`)) return false
+      }
+      return true
+    }
+    const entries = await readPluginEntries(this.ctx, (specifier, base) =>
+      this.metaOf(specifier, base, epoch, isCacheable(specifier, base)))
+    return entries.map((entry) => {
+      const candidate = targets.get(entry.entryId)
       if (PROTECTED_PLUGINS.has(entry.moduleName) || entry.entryId === this.ownerEntryId) {
         return { ...entry, readOnlyReason: 'management-required' as const }
       }
-      if (candidate === undefined || candidates.length > 1 || candidate.name !== entry.moduleName
-        || actual?.parent.tree.ctx.fiber.entry?.id !== 'include') {
+      if (candidate === undefined || candidate.name !== entry.moduleName) {
         return { ...entry, readOnlyReason: 'unaddressable' as const }
       }
       return { ...entry, patchId: candidate.id }
@@ -504,14 +557,48 @@ export class PluginManager extends TypertRemoteService {
    */
   @Remote
   listBundles(): Promise<BundleInfo[]> {
-    return Promise.resolve(this.readBundles().map((bundle) => {
+    return this.listing()
+  }
+
+  private async listing(only?: string): Promise<BundleInfo[]> {
+    return (await this.readBundles(only)).map((bundle) => {
       const target = updateRefusal(bundle, bundle.name)
       return typeof target === 'string' ? bundle : { ...bundle, update: target.kind }
-    }))
+    })
+  }
+
+  private syncMetasResolution(): number {
+    const packages = this.ctx.get('pluginPackages')
+    if (packages !== undefined && packages.resolution !== this.metasResolution) {
+      this.metas.clear()
+      this.metasEpoch += 1
+      this.metasResolution = packages.resolution
+    }
+    return this.metasEpoch
+  }
+
+  /** Do not retain diagnostics, missing metadata, local linked packages, or reads that spanned a change. */
+  private metaOf(
+    specifier: string, parentURL: string, expectedEpoch = this.syncMetasResolution(), cacheable = true,
+  ): PluginLocalizedMeta | undefined {
+    const packages = this.ctx.get('pluginPackages')
+    if (packages === undefined) return undefined
+    this.syncMetasResolution()
+    const key = JSON.stringify([specifier, parentURL])
+    if (cacheable && expectedEpoch === this.metasEpoch) {
+      const cached = this.metas.get(key)
+      if (cached !== undefined) return cached
+    }
+    const meta = packages.metaOf(specifier, parentURL)
+    if (cacheable && meta !== undefined && meta.error === undefined && expectedEpoch === this.metasEpoch) {
+      this.metas.set(key, meta)
+    }
+    return meta
   }
 
   /** The bundle inventory before update eligibility, which is derived from each listed bundle. */
-  private readBundles(): Omit<BundleInfo, 'update'>[] {
+  private async readBundles(only?: string): Promise<Omit<BundleInfo, 'update'>[]> {
+    const epoch = this.syncMetasResolution()
     const { manifest, exemptions, installation } = readProfileState(() => ({
       manifest: readProfileManifest('dsh', this.profile.dir),
       exemptions: readProfileVersionExemptions(this.profile.dir),
@@ -523,8 +610,22 @@ export class PluginManager extends TypertRemoteService {
     const catalog = new Map(OFFICIAL_ON_DEMAND_CATALOG.map(entry => [entry.packageName, entry]))
     const names = [...new Set([...selected, ...dependencies, ...Object.keys(installation.dependencies ?? {}), ...catalog.keys()])]
     const bundles: Omit<BundleInfo, 'update'>[] = []
-    const runtimeVersion = getDshRuntimeVersion()
+    const installTarget = officialBundleTargets(this.profile.installAnchor, getDshRuntimeVersion())
+    // One entry per row id: the Loader keeps a single entry for an id, whichever layer declared it last.
+    const live: LiveRows = new Map()
+    for (const entry of this.ctx.loader.entries()) {
+      /* v8 ignore next -- the Loader gives every entry an id before it is listed */
+      if (typeof entry.options.id === 'string') live.set(entry.options.id, {
+        entryId: pluginEntryId(entry.id), baseUrl: entry.parent.tree.ctx.baseUrl,
+      })
+    }
+    const slice = { deadline: performance.now() + LIST_SLICE_MS }
     for (const name of names) {
+      if (only !== undefined && name !== only) continue
+      if (performance.now() >= slice.deadline) {
+        await scheduler.yield()
+        slice.deadline = performance.now() + LIST_SLICE_MS
+      }
       const installed = dependencies.includes(name)
       const optional = OPTIONAL_BUNDLES.includes(name)
       const enabled = selected.includes(name)
@@ -534,7 +635,7 @@ export class PluginManager extends TypertRemoteService {
       let target: Pick<BundleInfo, 'installTarget'> = {}
       let targetError: ManagementError | undefined
       if (offered !== undefined) {
-        try { target = { installTarget: officialBundleInstallTarget(name, this.profile.installAnchor, runtimeVersion) } }
+        try { target = { installTarget: await installTarget(name) } }
         catch (error) { targetError = managementError(error) }
       }
       const catalogMeta = offered === undefined ? {} : { meta: offered.meta }
@@ -554,7 +655,7 @@ export class PluginManager extends TypertRemoteService {
       const removable = owned || (enabled && !installed && !shipped)
       const sourceOf = (packageName?: string): { source?: string } =>
         owned ? { source: dependencySpec(name, recorded[name] as string, this.profile.dir, packageName) } : {}
-      const readOnlyReason = this.protectsManager(name) ? 'management-required' as const : undefined
+      let readOnlyReason = this.managementBundles.has(name) ? 'management-required' as const : undefined
       let availability: BundleInfo['availability'] = 'missing'
       let version: string | undefined
       let listing: Pick<BundleInfo, 'listedByDefault'> = {}
@@ -575,9 +676,20 @@ export class PluginManager extends TypertRemoteService {
           : 'dsh.bundle.listedByDefault must be a boolean'
         if (typeof listedByDefault === 'boolean') listing = { listedByDefault }
         const compatibility = evaluatePluginCompatibility(info, exemptions)
-        if (compatibility !== undefined && !compatibility.exempted) throw new ManagementFailure('incompatible-version', [incompatiblePlugin(compatibility)])
+        if (compatibility !== undefined && !compatibility.exempted) {
+          // Keep management protection, but a broken patch must not hide the version refusal.
+          if (this.protectsManager(name)) readOnlyReason = 'management-required'
+          throw new ManagementFailure('incompatible-version', [incompatiblePlugin(compatibility)])
+        }
         const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
-        const read: BundleInfo['meta'] = offered?.meta ?? readPluginMeta(info.name ?? name, pathToFileURL(join(dir, 'package.json')).href)
+        const patches = info.dsh?.bundle === undefined ? []
+          : bundlePatchPaths(dir, info.dsh.bundle).flatMap(file => loadOverlayPatches('dsh', file))
+        if (this.protectsManager(name, patches)) readOnlyReason = 'management-required'
+        const metaName = info.name ?? name
+        const metaBase = pathToFileURL(join(dir, 'package.json')).href
+        const cacheable = !(typeof recorded[name] === 'string' && /^(?:link|file):/i.test(recorded[name]))
+        const read: BundleInfo['meta'] = offered?.meta
+          ?? (this.ctx.get('pluginPackages') === undefined ? readPluginMeta(metaName, metaBase) : this.metaOf(metaName, metaBase, epoch, cacheable))
         const meta = listingDiagnostic === undefined
           ? read
           : { ...read, error: read?.error === undefined ? listingDiagnostic : `${read.error}; ${listingDiagnostic}` }
@@ -591,7 +703,7 @@ export class PluginManager extends TypertRemoteService {
           ...meta === undefined ? {} : { meta },
           ...sourceOf(info.name), enabled, installed, optional, removable: removable && readOnlyReason === undefined,
           ...(readOnlyReason === undefined ? {} : { readOnlyReason }),
-          ...this.declaredRows(name, info),
+          ...await this.declaredRows(patches, metaBase, live, slice, epoch, cacheable),
           ...error === undefined ? {} : { error } })
       } catch (error) {
         if (enabled || installed || optional || offered !== undefined) {
@@ -686,7 +798,7 @@ export class PluginManager extends TypertRemoteService {
    */
   @Remote
   async listVersions(name: string, options?: ListVersionsOptions, signal?: AbortSignal): Promise<PluginVersionList> {
-    const target = updateRefusal((await this.listBundles()).find(bundle => bundle.name === name), name)
+    const target = updateRefusal((await this.listing(name))[0], name)
     if (typeof target === 'string') return { status: 'refused', problem: 'not-updatable', reason: target, attempts: [] }
     if (target.kind === 'git') return { status: 'refused', problem: 'not-updatable', reason: `${name} is installed from Git, which lists no versions`, attempts: [] }
     const plan = registryPlan(this.registryFor(name, options?.registry), await this.registries())
@@ -749,7 +861,7 @@ export class PluginManager extends TypertRemoteService {
       if (requestId !== undefined) this.ownerContext.emit('plugin-manager/update-state', { requestId, step })
     }
     announce('checking')
-    const target = updateRefusal((await this.listBundles()).find(item => item.name === name), name)
+    const target = updateRefusal((await this.listing(name))[0], name)
     const from = typeof target === 'string' ? '' : target.installed
     const refusedBefore = (error: ManagementError): PluginUpdateResult => ({
       from, to: version, step: 'check',
@@ -1156,7 +1268,7 @@ export class PluginManager extends TypertRemoteService {
   removeBundle(name: string): Promise<ChangeResult> {
     return this.change(async (result) => {
       const installed = await this.configure(async () => {
-        const bundle = (await this.listBundles()).find(item => item.name === name)
+        const bundle = (await this.listing(name))[0]
         if (bundle === undefined || !bundle.removable) throw new ManagementFailure('not-removable')
         if (this.ownerContext.get('hmr') === undefined && (this.profile.startedBundles.includes(name)
           || (bundle.error === undefined && this.bundleRows(name).some(row => [...this.ctx.loader.entries()]
@@ -1188,29 +1300,20 @@ export class PluginManager extends TypertRemoteService {
   }
 
   /** The rows a bundle's patch inserts and the existing rows it changes; an unreadable patch throws. */
-  private declaredRows(name: string, info: ProfileManifest): Pick<BundleInfo, 'rows' | 'overrides'> {
-    const bundle = info.dsh?.bundle
-    /* v8 ignore next -- bundleManifest answers only manifests that declare a patch */
-    if (bundle === undefined) return { rows: [], overrides: [] }
-    const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
-    const patches: PatchOptions[] = bundlePatchPaths(dir, bundle).flatMap(file => loadOverlayPatches('dsh', file))
-    // One entry per row id: the Loader keeps a single entry for an id, whichever layer declared it last.
-    const live = new Map<string, { entryId: PluginEntryId; baseUrl: string | undefined }>()
-    for (const entry of this.ctx.loader.entries()) {
-      /* v8 ignore next -- the Loader gives every entry an id before it is listed */
-      if (typeof entry.options.id === 'string') live.set(entry.options.id, {
-        entryId: pluginEntryId(entry.id), baseUrl: entry.parent.tree.ctx.baseUrl,
-      })
-    }
+  private async declaredRows(
+    patches: PatchOptions[], metaBase: string, live: LiveRows, slice: { deadline: number }, epoch: number, cacheable: boolean,
+  ): Promise<Pick<BundleInfo, 'rows' | 'overrides'>> {
     const rows: BundleRowInfo[] = []
-    const packages = this.ctx.get('pluginPackages')
     for (const row of flatten(composeEntries([patches.filter(item => item.insert !== undefined)]))) {
       // Group rows are containers without a plugin inventory entry; their children carry the switches.
       if (typeof row.id !== 'string' || typeof row.name !== 'string' || row.group === true) continue
+      if (performance.now() >= slice.deadline) {
+        await scheduler.yield()
+        slice.deadline = performance.now() + LIST_SLICE_MS
+      }
       const active = live.get(row.id)
       const entryId = active?.entryId
-      const base = active?.baseUrl ?? pathToFileURL(join(dir, 'package.json')).href
-      const meta = packages?.metaOf(row.name, base)
+      const meta = this.metaOf(row.name, active?.baseUrl ?? metaBase, epoch, cacheable)
       rows.push({ rowId: row.id, moduleName: row.name,
         ...entryId === undefined ? {} : { entryId }, ...meta === undefined ? {} : { meta } })
     }
@@ -1305,10 +1408,10 @@ export class PluginManager extends TypertRemoteService {
     return flatten(composeEntries([bundlePatchPaths(dir, info.dsh.bundle).flatMap(file => loadOverlayPatches('dsh', file))]))
   }
 
-  private protectsManager(name: string): boolean {
+  private protectsManager(name: string, patches?: PatchOptions[]): boolean {
     if (this.managementBundles.has(name)) return true
     let rows: EntryOptions[]
-    try { rows = this.bundleRows(name) } catch (_error) {
+    try { rows = patches === undefined ? this.bundleRows(name) : flatten(composeEntries([patches])) } catch (_error) {
       // Unreadable bundles contribute no new rows; listBundles reports their diagnostics.
       return false
     }
@@ -1386,6 +1489,8 @@ export class PluginManager extends TypertRemoteService {
         if (this.abort.signal.aborted) {
           throw new PluginManagerError('plugin-manager: the manager is disposed; retry after the Host reloads it', 'PLUGIN_MANAGER_UNAVAILABLE')
         }
+        this.metasEpoch += 1
+        this.metas.clear()
         const before = this.diskState()
         const result: ChangeResult = { ...request, changed: false,
           ...this.ownerContext.get('hmr') !== undefined ? { application: 'applied' } : { application: 'restart-required', restartReason: 'no-hmr' } }
@@ -1404,6 +1509,8 @@ export class PluginManager extends TypertRemoteService {
         }
         if (result.application !== 'restart-required') delete result.restartReason
         result.changed = before !== this.diskState()
+        this.metasEpoch += 1
+        this.metas.clear()
         this.ownerContext.emit('plugin-manager/changed', { reason })
         return result
       }, { waitMs: this.lockWaitMs })

@@ -1,5 +1,5 @@
 /** Shared next-gen optical running-beam renderer used by InputBar and the Settings preview. */
-import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import { useMinimalMode } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
@@ -413,9 +413,11 @@ export function ComposerBeam({ active, appearance }: {
   const [hidden, setHidden] = useState(() => isBeamHidden())
   const [dormant, setDormant] = useState(() => isBeamDormant())
   const reduced = minimal || mediaReduced || prefersReducedMotion()
-  const style = normalizeComposerBeamStyle(appearance)
   const [phase, setPhase] = useState<BeamPhase>(() => (active && !reduced ? 'entering' : 'unmounted'))
   const [now, setNow] = useState(() => Date.now())
+  const visible = !reduced && (active || phase !== 'unmounted')
+  const style = useMemo(() => visible ? normalizeComposerBeamStyle(appearance) : null, [visible, appearance])
+  const paint = useMemo(() => style === null ? undefined : variables(style, now), [style, now])
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
@@ -434,7 +436,7 @@ export function ComposerBeam({ active, appearance }: {
   }, [])
 
   useEffect(() => {
-    if (typeof window === 'undefined' || typeof document === 'undefined') return
+    if (!visible || typeof window === 'undefined' || typeof document === 'undefined') return
     const sync = () => {
       setHidden(isBeamHidden())
       setDormant(isBeamDormant())
@@ -457,7 +459,7 @@ export function ComposerBeam({ active, appearance }: {
       document.removeEventListener('visibilitychange', sync)
       observer?.disconnect()
     }
-  }, [])
+  }, [visible])
 
   useLayoutEffect(() => {
     if (reduced) {
@@ -487,14 +489,14 @@ export function ComposerBeam({ active, appearance }: {
   }, [phase])
 
   useEffect(() => {
-    if (reduced || dormant || phase === 'unmounted' || !style.night.enabled) return
+    if (dormant || phase === 'unmounted' || !style?.night.enabled) return
     const update = () => { setNow(Date.now()) }
     update()
     const timer = window.setInterval(update, 60_000)
     return () => { window.clearInterval(timer) }
-  }, [phase, style.night.enabled, reduced, dormant])
+  }, [phase, style?.night.enabled, dormant])
 
-  if (reduced || (phase === 'unmounted' && !active)) return null
+  if (style === null) return null
   const renderedPhase: BeamPhase = phase === 'unmounted' ? 'entering' : phase
   const showHalo = style.bloom > 0 && style.glowBlur > 0
   const showHueCycle = style.hueCycle.enabled && style.hueCycle.range > 0
@@ -511,7 +513,7 @@ export function ComposerBeam({ active, appearance }: {
       data-beam-breathing={style.breathing.enabled ? 'on' : 'off'}
       data-beam-hue-cycle={showHueCycle ? 'on' : 'off'}
       data-beam-hue-phases={showHueCycle ? (useTriPhase ? '3' : '2') : '1'}
-      style={variables(style, now)}
+      style={paint}
       aria-hidden="true"
     >
       <span className={css.beamBreathingEnvelope}>

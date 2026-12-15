@@ -5,6 +5,7 @@ import type {
   KeyedStandardSource,
   MaybeSnapshotSelectorHook,
   SlotRendererHost,
+  SlotScope,
   SnapshotSelectorHook,
   StandardSourceBinding,
 } from '@deepseek-ai/dsh-client-ui-slots'
@@ -38,11 +39,13 @@ export function useRootBinding(): StandardSourceBinding {
 }
 
 /**
- * Read the current-session-optional binding.
- * @returns a binding whose key is absent when no Session is selected.
+ * A root factory (e.g. one menu button per sidebar row) must not subscribe
+ * to selection changes. Its local slots independently read their own scope.
+ * @param scope - declared scope, defaulting to the current optional Session.
+ * @returns the binding for this occurrence.
  */
-export function useScopeBinding(): StandardSourceBinding {
-  const binding = useContext(ScopeBindingContext)
+export function useScopeBinding(scope: SlotScope = 'session-maybe'): StandardSourceBinding {
+  const binding = useContext(scope === 'root' ? RootBindingContext : ScopeBindingContext)
   if (binding === null) throw new SlotAssemblyError('scoped slot rendered outside its scope provider')
   return binding
 }

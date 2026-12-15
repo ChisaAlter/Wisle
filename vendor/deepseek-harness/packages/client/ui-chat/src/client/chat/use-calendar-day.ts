@@ -1,25 +1,36 @@
-// Component-local calendar-day tick: memoized message rows keep stable props
-// across midnight, so the IconActions clock needs a local day seat that
-// re-fires at the next local midnight without reaching for framework hooks.
-
-import { useEffect, useState } from 'react'
+// All mounted message clocks share one local-midnight boundary. No timers
+// or message references survive the final subscriber.
+import { useSyncExternalStore } from 'react'
 import { msUntilNextLocalMidnight, startOfLocalDay } from './message-chrome.ts'
+
+const listeners = new Set<() => void>()
+let timer: ReturnType<typeof setTimeout> | undefined
+
+function today(): number { return startOfLocalDay(Date.now()) }
+
+function schedule(): void {
+  timer = setTimeout(() => {
+    schedule()
+    for (const update of listeners) update()
+  }, msUntilNextLocalMidnight(Date.now()))
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  if (timer === undefined) schedule()
+  return () => {
+    listeners.delete(listener)
+    if (listeners.size === 0) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+  }
+}
 
 /**
  * Local calendar-day epoch that advances at each local midnight.
  * @returns Midnight ms for the current local day; updates after the boundary.
  */
 export function useCalendarDay(): number {
-  const [day, setDay] = useState(() => startOfLocalDay(Date.now()))
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>
-    const arm = (): void => {
-      const now = Date.now()
-      setDay(startOfLocalDay(now))
-      timer = setTimeout(arm, msUntilNextLocalMidnight(now))
-    }
-    timer = setTimeout(arm, msUntilNextLocalMidnight(Date.now()))
-    return () => { clearTimeout(timer) }
-  }, [])
-  return day
+  return useSyncExternalStore(subscribe, today, today)
 }

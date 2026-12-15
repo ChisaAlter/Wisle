@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { bindHistoryPage } from '../src/client/chat/chat-cold-rows.ts'
 import { ChatViewport } from '../src/client/chat/use-chat-viewport.ts'
 import { ScrollFollow, scrollMetrics } from '../src/client/chat/use-scroll-follow.ts'
 
@@ -174,6 +175,26 @@ it.each([
   expect(measurements).toBeLessThanOrEqual(Math.ceil(Math.log2(count)) + 1)
 })
 
+it('searches inside only the history page at the reading line, preserving the last turn across a gap', () => {
+  const h = fixture()
+  const pages = Array.from({ length: 16 }, (_, index) => {
+    const page = document.createElement('div')
+    page.dataset.chatPage = ''
+    h.column.append(page)
+    const top = index * 200
+    vi.spyOn(page, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, top - h.column.scrollTop, 500, 200))
+    const rows = [h.row(page, `${index}-a`, top + 10), h.row(page, `${index}-b`, top + 100)]
+    rows.forEach((row, n) => { row.dataset.chatTurn = String(index * 2 + n + 1) })
+    return rows
+  })
+  h.viewport.updateTurns([{ turn: 1, anchorKey: '0-a', prompt: '', response: '' }])
+  h.column.scrollTop = 2010
+  expect(h.viewport.readVisibleTurn()).toBe(21)
+  h.column.scrollTop = 2145
+  expect(h.viewport.readVisibleTurn()).toBe(22)
+  for (const row of pages.slice(0, 10).flat()) expect(row.getBoundingClientRect).not.toHaveBeenCalled()
+})
+
 it('uses outer group geometry and keeps the preceding Turn in a gap', () => {
   const h = fixture()
   h.row(h.column, 'first', 0)
@@ -314,13 +335,83 @@ it('captures a grouped member and preserves its reading position after history g
   h.column.scrollTop = 100
 
   const position = h.viewport.capturePosition()
-  expect(position).toEqual({ anchorKey: 'second', anchorTop: 30, scrollTop: 100 })
+  expect(position).toEqual({ anchorKey: 'second', anchorTurn: 1, anchorTop: 30, scrollTop: 100 })
   if (position === null) throw new Error('expected a grouped reading anchor')
   h.viewport.beginPreserving(position)
   h.prepend(200)
   const landing = h.viewport.preserve()
   expect(landing?.metrics.top).toBe(300)
-  expect(landing?.position).toEqual({ anchorKey: 'second', anchorTop: 30, scrollTop: 300 })
+  expect(landing?.position).toEqual({ anchorKey: 'second', anchorTurn: 1, anchorTop: 30, scrollTop: 300 })
+})
+
+it('preserves anchorTurn across align/scrollToTurn and reads parked page turns without falling back to turn 1', () => {
+  const h = fixture()
+  const parked = document.createElement('div')
+  parked.dataset.chatPage = '21'
+  parked.dataset.chatEnd = '25'
+  parked.dataset.chatParked = '[]'
+  const proxy = document.createElement('div')
+  proxy.dataset.chatSearchText = ''
+  parked.append(proxy)
+  h.column.append(parked)
+  vi.spyOn(parked, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 200 - h.column.scrollTop, 500, 400))
+
+  let woke = false
+  const release = bindHistoryPage(parked, {
+    sleep: vi.fn(),
+    wake: () => {
+      woke = true
+      delete parked.dataset.chatParked
+      parked.replaceChildren()
+      const target = h.row(parked, 'group:t23', 420)
+      target.dataset.chatTurn = '23'
+    },
+  })
+  onTestFinished(release)
+
+  h.viewport.updateTurns([
+    { turn: 1, anchorKey: 't1', prompt: '', response: '' },
+    { turn: 23, anchorKey: 't23', prompt: '', response: '' },
+  ])
+
+  // Reading line inside the parked page resolves within [21, 24] instead of falling back to turn 1.
+  h.column.scrollTop = 360
+  expect(h.viewport.readVisibleTurn()).toBe(23)
+
+  // restore() and scrollToTurn() synchronously wake the parked page and preserve anchorTurn in landing.position.
+  const restored = h.viewport.restore({ anchorKey: 'group:t23', anchorTurn: 23, anchorTop: 20, scrollTop: 400 })
+  expect(woke).toBe(true)
+  expect(restored?.position).toEqual(expect.objectContaining({ anchorKey: 'group:t23', anchorTurn: 23 }))
+
+  const jumped = h.viewport.scrollToTurn(23, { anchorKey: 'group:t23', anchorTurn: 23, anchorTop: 24, scrollTop: 400 })
+  expect(jumped?.position).toEqual(expect.objectContaining({ anchorKey: 'group:t23', anchorTurn: 23 }))
+})
+
+it('wakes a parked top page before selecting a paging anchor or scrollToTurnAtOrAfter fallback', () => {
+  const h = fixture()
+  const parked = document.createElement('div')
+  parked.dataset.chatPage = '5'
+  parked.dataset.chatEnd = '9'
+  parked.dataset.chatParked = '[]'
+  h.column.append(parked)
+  const wake = vi.fn(() => {
+    delete parked.dataset.chatParked
+    const anchor = h.row(parked, 't6-anchor', 80)
+    anchor.dataset.chatTurn = '6'
+    anchor.dataset.chatPagingAnchor = ''
+  })
+  const release = bindHistoryPage(parked, { sleep: vi.fn(), wake })
+  onTestFinished(release)
+
+  expect(h.viewport.beginHistoryPrepend()).toBe(true)
+  expect(wake).toHaveBeenCalledTimes(1)
+
+  // Re-park and verify scrollToTurnAtOrAfter wakes the parked page instead of skipping it.
+  parked.dataset.chatParked = '[]'
+  parked.replaceChildren()
+  const fallback = h.viewport.scrollToTurnAtOrAfter(6)
+  expect(wake).toHaveBeenCalledTimes(2)
+  expect(fallback?.turn).toBe(6)
 })
 
 it('anchors an open group to its old content even when the pointer ray hits its header', () => {

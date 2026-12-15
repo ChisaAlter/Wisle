@@ -47,6 +47,21 @@ export const NAV_ITEM_ACTIVE_ACCENT_MIN_CONTRAST = 1.4
  * @returns unified `--dsw-*` + `--dsh-*` semantic variable map.
  */
 export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'dark'): ThemeTokens {
+  return derivePalette(seeds, colorScheme, false)
+}
+
+/**
+ * Compute only the surfaces used in one theme-library thumbnail, without
+ * deriving the entire typography, contrast and interaction palette per tile.
+ * @param seeds - palette seeds and optional exact overrides.
+ * @param colorScheme - half of the theme shown in the thumbnail.
+ * @returns the same three surface colors as the applied theme.
+ */
+export function deriveThemePreview(seeds: ThemeSeeds, colorScheme: 'light' | 'dark'): ThemeTokens {
+  return derivePalette(seeds, colorScheme, true)
+}
+
+function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefined, preview: boolean): ThemeTokens {
   const contrastFactor = clamp(seeds.contrast / 100, 0, 1)
   const isDark = colorScheme ? colorScheme === 'dark' : getRelativeLuminance(seeds.background) < 0.25
   const stepScale = 0.8 + 0.45 * contrastFactor
@@ -172,6 +187,14 @@ export function deriveThemeTokens(seeds: ThemeSeeds, colorScheme?: 'light' | 'da
     cardFill = oklchToHex({ L: cardL, C: cardC, H: surfaceHue })
     cardFillHover = oklchToHex({ L: cardHoverL, C: cardC, H: surfaceHue })
     docPreviewBg = panelRailBg
+  }
+
+  if (preview) {
+    return {
+      '--dsh-chrome-topbar-bg': seeds.overrides?.['--dsh-chrome-topbar-bg'] || frameBg,
+      '--dsh-workspace-surface-bg': seeds.overrides?.['--dsh-workspace-surface-bg'] || surfaceBg,
+      '--dsh-sidebar-row-selected-bg': seeds.overrides?.['--dsh-sidebar-row-selected-bg'] || rowSelectedBg,
+    }
   }
 
   // Accent washes for bubbles and subtle semantic highlights (OKLCH-interpolated, never muddy).

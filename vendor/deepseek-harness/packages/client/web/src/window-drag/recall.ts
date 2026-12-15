@@ -79,6 +79,8 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
   let geometry = new Map<Element, string>()
   /** One box watcher per row currently rendered. */
   const boxes = new Map<Element, () => void>()
+  let rows: readonly Element[] = []
+  let membershipChanged = true
   let scheduled = false
   let disposed = false
   let cancelPending: (() => void) | undefined
@@ -95,8 +97,11 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
     // Electron observe a computed app-region value that changed back. Reordering these
     // two statements silently drops the pulse.
     doc.body.removeAttribute(RECALL_MARK)
-    const rows = Array.from(doc.querySelectorAll(ROW_SELECTOR))
-    watchBoxes(rows)
+    if (membershipChanged) {
+      membershipChanged = false
+      rows = Array.from(doc.querySelectorAll(ROW_SELECTOR))
+      watchBoxes(rows)
+    }
     const next = new Map(rows.map(row => [row, readBox(row)] as const))
     const moved = rows.length !== geometry.size
       || rows.some(row => geometry.get(row) !== next.get(row))
@@ -180,7 +185,18 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
   })
 
   const observer = new MutationObserver((records) => {
-    if (records.some(record => touchesRows(record, geometry.keys()))) arm()
+    // Animation, text and box changes only need the handful of existing
+    // caption rectangles, not a fresh query through the entire transcript.
+    let moved = false
+    for (const record of records) {
+      if (!touchesRows(record, geometry.keys())) continue
+      moved = true
+      if (record.type === 'childList' || ROW_MARK_ATTRIBUTES.has(record.attributeName ?? '')) {
+        membershipChanged = true
+        break
+      }
+    }
+    if (moved) arm()
   })
   observer.observe(doc.body, { subtree: true, childList: true, attributes: true })
   for (const type of MOTION_EVENTS) doc.addEventListener(type, onMotion, true)
@@ -195,6 +211,7 @@ export function installWindowDragRecall(options: WindowDragRecallOptions): () =>
     if (cancelPending !== undefined) cancelPending()
     for (const dispose of boxes.values()) dispose()
     boxes.clear()
+    rows = []
     geometry.clear()
     doc.body.removeAttribute(RECALL_MARK)
   }

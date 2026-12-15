@@ -48,7 +48,7 @@ export function TypingFxRow({
   const style = useTypingFxStyle(value => value)
   const presets = useTypingFxPresets(value => value)
   const writable = useWritable(value => value)
-  const [panelOpen, setPanelOpen] = useState(false)
+  const [panelOpen, setPanelOpen] = useState<boolean>()
   const titleId = useId()
   const title: ConversationKey = 'settings.typingFx.title'
   const description: ConversationKey = 'settings.typingFx.description'
@@ -80,14 +80,16 @@ export function TypingFxRow({
           }}
         />
       </div>
-      <TypingFxModal
-        open={panelOpen}
-        value={style}
-        presets={presets}
-        onClose={() => { setPanelOpen(false) }}
-        onSave={saveTypingFxConfiguration}
-        t={t}
-      />
+      {panelOpen !== undefined && (
+        <TypingFxModal
+          open={panelOpen}
+          value={style}
+          presets={presets}
+          onClose={() => { setPanelOpen(false) }}
+          onSave={saveTypingFxConfiguration}
+          t={t}
+        />
+      )}
     </div>
   )
 }

@@ -1164,6 +1164,12 @@
   initial-value: 0px;
 }
 
+@property --dsh-chat-visible-width {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 @property --dsh-chat-end-reserve-max {
   syntax: '<length>';
   inherits: false;
@@ -1194,7 +1200,9 @@
     --dsh-chat-user-width,
     clamp(680px, calc(var(--dsh-conversation-column-width) * 0.64), 880px)
   );
-  --dsh-chat-content-width: var(--dsh-chat-user-width, min(var(--dsh-chat-content-width-resolved), 720px));
+  /* Propagate 720px, not a changing min() expression, when toggling a sidebar above the cap. */
+  --dsh-chat-visible-width: var(--dsh-chat-user-width, min(var(--dsh-chat-content-width-resolved), 720px));
+  --dsh-chat-content-width: var(--dsh-chat-visible-width);
   --dsh-composer-card-max-width: calc(var(--dsh-chat-content-width) + 32px);
   --dsh-composer-side-clearance: 16px;
   --dsh-composer-dock-inset: 8px;
@@ -1296,9 +1304,22 @@
   min-height: auto;
 }
 
-/* Registered and non-inherited: a composer dock resizes the seat every frame
-   while it animates, and an inherited custom property on the scroll body
-   restyles the whole transcript on every write. */
+/* Floating controls inherit the two live dimensions. ChatView resets them
+   at the transcript boundary; the composer seat is a scrollport sibling.
+   Keep viewport units in the readers' fallbacks, not in a document-wide
+   initial value that would invalidate every element on window resize. */
+@property --dsh-composer-height {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 152px;
+}
+
+@property --dsh-conversation-viewport-height {
+  syntax: '*';
+  inherits: true;
+}
+
+/* The scroll mask and the expanded footer reserve stay local. */
 @property --dsh-composer-reserve {
   syntax: '<length>';
   inherits: false;

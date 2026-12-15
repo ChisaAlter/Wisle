@@ -729,7 +729,9 @@ export function AppFrame({
   const tabsSlot = useMemo(() => (
     desktopTabs ? renderSlot('shell.titlebar.tabs', {}) : null
   ), [desktopTabs, renderSlot])
-  const terminalDrawerSlot = useMemo(() => renderSlot('shell.terminalDrawer', {}), [renderSlot])
+  const drawerCollapsed = effectiveTerminalDrawer === 0
+  const terminalDrawerSlot = useMemo(() => renderSlot('shell.terminalDrawer', { collapsed: drawerCollapsed }),
+    [renderSlot, drawerCollapsed])
   const rightbarSlot = useMemo(() => renderSlot('rightbar', {
     width: normal.rightbar,
     viewportWidth: viewport,

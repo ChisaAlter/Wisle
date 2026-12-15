@@ -1,5 +1,6 @@
 /** Read-only projection of the current Cordis Loader plugin entries. */
 
+import { scheduler } from 'node:timers/promises'
 import type { Context, FiberState } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 // Type-only: the optional agent-preset roster resolved through `ctx.get`.
@@ -9,7 +10,7 @@ import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
 // Typert-generated ./typert and ./remote artifacts import Zod at runtime.
 import type {} from 'zod'
 import type {
-  AgentPresetPluginGroup,
+  AgentPresetPluginGroup, AgentPresetPluginRow,
   PluginEntryId,
   PluginFiberPhase,
   PluginInventoryEntry,
@@ -75,47 +76,71 @@ export class PluginInventoryGateway extends TypertRemoteService {
 
 export default PluginInventoryGateway
 
+/** Allow the Host to service interactive requests between synchronous package metadata reads. */
+const SLICE_MS = 2
+
+/** Read just the Loader entries, without resolving preset compositions.
+ * @param ctx Context with the Loader service.
+ * @param metaOf Resolve local metadata for a module and its Loader tree base.
+ * @returns Current non-group entries in Loader order.
+ */
+export async function readPluginEntries(
+  ctx: Context, metaOf: (specifier: string, parentURL: string) => PluginInventoryEntry['meta'],
+): Promise<PluginInventoryEntry[]> {
+  // Capture mutable Loader state before yielding; a reload may otherwise change the iterator mid-read.
+  const snapshot = [...ctx.loader.entries()].filter(entry => !entry.options.group).map(entry => ({
+    entryId: pluginEntryId(entry.id), moduleName: entry.options.name, enabled: !entry.disabled,
+    base: entry.parent.tree.ctx.baseUrl, fiber: entry.fiber,
+    fiberPhase: entry.fiber === undefined ? null : FIBER_PHASE[entry.fiber.state],
+  }))
+  const entries: PluginInventoryEntry[] = []
+  let deadline = performance.now() + SLICE_MS
+  for (const { base, fiber, ...entry } of snapshot) {
+    if (performance.now() >= deadline) {
+      await scheduler.yield()
+      deadline = performance.now() + SLICE_MS
+    }
+    const meta = base === undefined ? undefined : metaOf(entry.moduleName, base)
+    let diagnostic: string | undefined
+    if (fiber !== undefined && entry.fiberPhase === 'failed') {
+      try { await fiber.await() } catch (error) { diagnostic = error instanceof Error ? error.message : String(error) }
+    }
+    entries.push({
+      ...entry,
+      ...diagnostic === undefined ? {} : { diagnostic },
+      ...meta === undefined ? {} : { meta },
+    })
+  }
+  return entries
+}
+
 /** Read current Loader entries and optional preset compositions.
  * @param ctx Context with the Loader service.
  * @returns Current inventory with optional display metadata and no separate runtime cache.
  */
 export async function readPluginInventory(ctx: Context): Promise<PluginInventorySnapshot> {
-  const entries: PluginInventoryEntry[] = []
   const packages = ctx.get('pluginPackages')
-  for (const entry of ctx.loader.entries()) {
-    if (entry.options.group) continue
-    const base = entry.parent.tree.ctx.baseUrl
-    const meta = base === undefined ? undefined : packages?.metaOf(entry.options.name, base)
-    const fiber = entry.fiber
-    const fiberPhase = fiber === undefined ? null : FIBER_PHASE[fiber.state]
-    let diagnostic: string | undefined
-    if (fiber !== undefined && fiberPhase === 'failed') {
-      try { await fiber.await() } catch (error) { diagnostic = error instanceof Error ? error.message : String(error) }
-    }
-    entries.push({
-      entryId: pluginEntryId(entry.id),
-      moduleName: entry.options.name,
-      enabled: !entry.disabled,
-      fiberPhase,
-      ...diagnostic === undefined ? {} : { diagnostic },
-      ...meta === undefined ? {} : { meta },
-    })
-  }
+  const entries = await readPluginEntries(ctx, (specifier, base) => packages?.metaOf(specifier, base))
   const presets = ctx.get('agentPresets')
   const management = ctx.get('pluginManager') === undefined ? {} : { managementAvailable: true }
   if (presets === undefined) return { entries, ...management }
-  const agentPresets: AgentPresetPluginGroup[] = (await presets.compositionInventory()).map(
-    composition => ({
-      ...composition,
-      rows: composition.rows.map(({ fiberState, ...row }) => {
-        const meta = ctx.baseUrl === undefined ? undefined : packages?.metaOf(row.moduleName, ctx.baseUrl)
-        return {
-          ...row,
-          fiberPhase: fiberState === undefined ? null : FIBER_PHASE[fiberState],
-          ...meta === undefined ? {} : { meta },
-        }
-      }),
-    }),
-  )
+  const agentPresets: AgentPresetPluginGroup[] = []
+  let deadline = performance.now() + SLICE_MS
+  for (const composition of await presets.compositionInventory()) {
+    const rows: AgentPresetPluginRow[] = []
+    for (const { fiberState, ...row } of composition.rows) {
+      if (performance.now() >= deadline) {
+        await scheduler.yield()
+        deadline = performance.now() + SLICE_MS
+      }
+      const meta = ctx.baseUrl === undefined ? undefined : packages?.metaOf(row.moduleName, ctx.baseUrl)
+      rows.push({
+        ...row,
+        fiberPhase: fiberState === undefined ? null : FIBER_PHASE[fiberState],
+        ...meta === undefined ? {} : { meta },
+      })
+    }
+    agentPresets.push({ ...composition, rows })
+  }
   return { entries, agentPresets, ...management }
 }

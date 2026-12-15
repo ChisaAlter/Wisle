@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,7 +8,7 @@ import { PluginPackages, readPluginMeta, type RuntimeResolution } from '@deepsee
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import type { AgentPresetRegistry } from '@deepseek-ai/dsh-agent-preset-registry'
-import PluginInventoryGateway from '../src/index.ts'
+import PluginInventoryGateway, { readPluginEntries } from '../src/index.ts'
 
 const contexts: Context[] = []
 const roots: string[] = []
@@ -66,6 +66,30 @@ function metadataFixture(mode: 'native' | 'runtime') {
 }
 
 describe('PluginInventoryGateway', () => {
+  it('lets other Host requests run between metadata reads without mixing in new Loader entries or reading presets', async () => {
+    const { ctx } = await harness(import.meta.url)
+    const compositionInventory = vi.fn(async () => [])
+    ctx.provide('agentPresets', { compositionInventory } as Partial<AgentPresetRegistry> as never)
+    await ctx.loader.create({ name: 'first', disabled: true })
+    await ctx.loader.create({ name: 'second', disabled: true })
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+    onTestFinished(() => { clock.mockRestore() })
+    const events: string[] = []
+    const nextTurn = new Promise<void>(resolve => setImmediate(resolve)).then(async () => {
+      events.push('request')
+      await ctx.loader.create({ name: 'new', disabled: true })
+    })
+    const entries = await readPluginEntries(ctx, (name) => {
+      events.push(name)
+      if (name === 'first') clock.mockReturnValue(100)
+      return undefined
+    })
+    await nextTurn
+    expect(events).toEqual(['first', 'request', 'second'])
+    expect(entries.map(row => row.moduleName)).toEqual(['first', 'second'])
+    expect(compositionInventory).not.toHaveBeenCalled()
+  })
+
   it.each(['native', 'runtime'] as const)('reads local metadata while the package entry remains disabled with %s resolution', async (mode) => {
     const { dir, baseUrl, resolution, expectUnlinked } = metadataFixture(mode)
     mkdirSync(join(dir, 'locale'), { recursive: true })
@@ -84,6 +108,8 @@ describe('PluginInventoryGateway', () => {
     expect((await inventory.list()).entries).toMatchObject([{
       enabled: false, fiberPhase: null, meta: { title: { en: 'Local plugin' }, description: { en: 'Local description' } },
     }])
+    writeFileSync(join(dir, 'locale', 'en.json'), '{"meta":{"title":"Edited"}}')
+    expect((await inventory.list()).entries[0]?.meta?.title).toEqual({ en: 'Edited' })
     if (mode === 'runtime') {
       expectUnlinked()
       await ctx.fiber.dispose()

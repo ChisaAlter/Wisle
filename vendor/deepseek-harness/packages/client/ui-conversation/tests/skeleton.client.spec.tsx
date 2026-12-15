@@ -86,10 +86,10 @@ class ResizeObserverStub {
 }
 
 /** Fires every recorded observer whose target list includes the element. */
-function fireResize(el: Element, inlineSize = 0): void {
-  const size = [{ inlineSize, blockSize: 0 }]
+function fireResize(el: Element, inlineSize = 0, blockSize = 0): void {
+  const size = [{ inlineSize, blockSize }]
   const change: ResizeObserverEntry = {
-    target: el, contentRect: new DOMRectReadOnly(0, 0, inlineSize, 0),
+    target: el, contentRect: new DOMRectReadOnly(0, 0, inlineSize, blockSize),
     borderBoxSize: size, contentBoxSize: size, devicePixelContentBoxSize: size,
   }
   for (const entry of resizeObservers) {
@@ -177,6 +177,8 @@ function mount(
     toggleRightbar?: () => void
     toggleTerminalDrawer?: () => void
     renderDesktopTrailing?: () => ReactNode
+    /** Optional mount container (e.g. a persistent `[data-dsh-frame-region="center"]`). */
+    container?: HTMLElement
   } = {},
 ) {
   const sessionId = 'sessionId' in options ? options.sessionId : SID
@@ -484,7 +486,7 @@ function mount(
     inputActions,
   }
   const props: ConversationSlotProps = { ...runtimeProps, renderSlot, renderFactorySlot }
-  const view = render(<ConversationMainPanel {...props} />)
+  const view = render(<ConversationMainPanel {...props} />, options.container === undefined ? undefined : { container: options.container })
   return {
     view, store, wiring, sink, retargetWorkspace, moveDraft, session, conversation, slotCalls, composerSlotCalls,
     lineageOwners, seatOwners, dockOwners, open, workspaces, headerFactory, frameOwner: () => frameOwners.at(-1),
@@ -496,7 +498,15 @@ function mount(
       if (actionsOwner === undefined) throw new Error('View actions not rendered')
       return actionsOwner
     },
-    rerender: () => { view.rerender(<ConversationMainPanel {...props} />) },
+    rerender: (next?: Partial<ConversationSlotProps>) => {
+      if (next && 'useInput' in next && next.useInput !== undefined) {
+        (runtimeProps as { useInput: ConversationSlotProps['useInput'] }).useInput = next.useInput
+      }
+      if (next && 'sessionId' in next) {
+        (runtimeProps as { sessionId: ConversationSlotProps['sessionId'] }).sessionId = next.sessionId
+      }
+      view.rerender(<ConversationMainPanel {...props} {...next} />)
+    },
   }
 }
 
@@ -702,27 +712,27 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByRole('tab', { name: 'Trajectory' })).toBeTruthy()
   })
 
-  it('publishes the footer reserve on the scrollport, and the inherited metrics only in the phone layout', () => {
+  it('uses the delivered border box without a synchronous composer measurement or a stale frame', () => {
     vi.useFakeTimers()
     try {
+      const heights = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      const widths = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get')
       const b = mount(sessionSnapshotOf())
       const host = b.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
       const seat = b.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
-      const settle = (): void => {
-        fireResize(seat)
-        act(() => { vi.advanceTimersByTime(600) })
-      }
-      settle()
-      // One write of an inherited property restyles every element of the transcript,
-      // so desktop keeps to the registered, non-inherited reserve.
-      expect(host.style.getPropertyValue('--dsh-composer-reserve')).not.toBe('')
-      expect(host.style.getPropertyValue('--dsh-composer-height')).toBe('')
-      expect(host.style.getPropertyValue('--dsh-conversation-viewport-height')).toBe('')
-
-      b.view.container.setAttribute('data-phone', '')
-      settle()
-      expect(host.style.getPropertyValue('--dsh-composer-height')).not.toBe('')
-      expect(host.style.getPropertyValue('--dsh-conversation-viewport-height')).not.toBe('')
+      expect(host.style.getPropertyValue('--dsh-composer-reserve')).toBe('')
+      fireResize(seat, 740, 132)
+      fireResize(seat, 740, 151.8)
+      expect(host.style.getPropertyValue('--dsh-composer-height')).toBe('152px')
+      expect(host.style.getPropertyValue('--dsh-composer-live-height')).toBe('152px')
+      act(() => { vi.advanceTimersByTime(20) })
+      expect(host.style.getPropertyValue('--dsh-composer-reserve')).toBe('152px')
+      expect(heights.mock.contexts).not.toContain(seat)
+      expect(widths.mock.contexts).not.toContain(host)
+      fireResize(seat, 740, 180)
+      b.view.unmount()
+      act(() => { vi.advanceTimersByTime(20) })
+      expect(host.style.getPropertyValue('--dsh-composer-reserve')).not.toBe('180px')
     } finally {
       vi.useRealTimers()
     }
@@ -1101,9 +1111,9 @@ describe('ConversationRoot resident composer', () => {
   })
 
   it('keeps Chat outside at the narrowest width even when it registers after other Views', () => {
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(180)
     const viewTabs = ['trajectory', 'timeline', 'chat', 'notes'].map(id => ({ id, label: id }))
     const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true })
+    act(() => { fireResize(b.view.getByRole('tablist').parentElement!, 180) })
     expect(within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)).toEqual(['chat'])
     fireEvent.click(b.view.getByRole('button', { name: zh['session.moreViews'] }))
     expect(b.actionsOwner().entries.map(entry => entry.id)).toEqual(['trajectory', 'timeline', 'notes'])
@@ -1185,6 +1195,7 @@ describe('ConversationRoot resident composer', () => {
       { id: 'inspector', label: 'Inspector' },
     ]
     const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true })
+    act(() => { fireResize(b.view.getByRole('tablist').parentElement!, width) })
     const external = () => within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)
     expect(external()).toEqual(['Chat', 'Trajectory', 'Timeline'])
     fireEvent.click(b.view.getByRole('button', { name: zh['session.moreViews'] }))
@@ -1195,16 +1206,16 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.getByRole('button', { name: zh['session.moreViews'] })).toBeTruthy()
     const row = b.view.getByRole('tablist').parentElement!
     const rowReads = () => readWidth.mock.contexts.filter(element => element === row).length
-    const reads = rowReads()
+    expect(rowReads()).toBe(0)
     width = 1000
     fireEvent(window, new Event('resize'))
     act(() => { b.store.actions.setView('timeline') })
-    expect(rowReads()).toBe(reads)
+    expect(rowReads()).toBe(0)
     expect(external()).toEqual(['Chat', 'Trajectory', 'Timeline'])
     viewTabs.splice(1, 1)
     act(() => { b.store.actions.setView('chat') })
     expect(external()).toEqual(['Chat', 'Timeline', 'Inspector'])
-    expect(rowReads()).toBe(reads)
+    expect(rowReads()).toBe(0)
     expect(b.actionsOwner().entries).toEqual([])
     expect(b.setPinned).not.toHaveBeenCalled()
   })
@@ -1217,7 +1228,6 @@ describe('ConversationRoot resident composer', () => {
     const external = () => within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)
     expect(external()).toEqual(viewTabs.map(tab => tab.label))
     act(() => { b.store.actions.setView('notes') })
-    liveWidth.mockClear()
     // 287.6px rounds to 288px (two Views); do not re-read a changed DOM during delivery.
     act(() => { fireResize(row, 287.6) })
     expect(external()).toEqual(['chat', 'trajectory'])
@@ -1237,9 +1247,9 @@ describe('ConversationRoot resident composer', () => {
   })
 
   it('keeps all five Views outside when the sampled width budget is sufficient', () => {
-    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000)
     const viewTabs = ['chat', 'trajectory', 'timeline', 'inspector', 'notes'].map(id => ({ id, label: id }))
     const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true })
+    act(() => { fireResize(b.view.getByRole('tablist').parentElement!, 1000) })
     expect(within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent))
       .toEqual(viewTabs.map(tab => tab.label))
     fireEvent.click(b.view.getByRole('button', { name: zh['session.moreViews'] }))
@@ -1520,39 +1530,167 @@ describe('ConversationRoot resident composer', () => {
     }
   })
 
-  it('publishes the composer height and the scrollport height on the scrollport, and its width on the body', () => {
+  it.each(['desktop', 'phone'])('shares only changed viewport and composer dimensions on %s', layout => {
     vi.useFakeTimers()
     try {
       const b = mount(sessionSnapshotOf())
-      const body = b.view.container.querySelector('[data-conversation-content]') as HTMLElement
-      const scrollport = b.view.container.querySelector('[data-conversation-scroll]') as HTMLElement
-      const seat = b.view.container.querySelector('[data-composer-seat]') as HTMLElement
-      Object.defineProperty(seat, 'offsetHeight', { value: 152, configurable: true })
+      if (layout === 'phone') b.view.container.setAttribute('data-phone', '')
+      const body = b.view.container.querySelector<HTMLElement>('[data-conversation-content]')!
+      const scrollport = b.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
+      const seat = b.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
       Object.defineProperty(scrollport, 'clientHeight', { value: 480, configurable: true })
       Object.defineProperty(scrollport, 'clientWidth', { value: 1153, configurable: true })
-      fireResize(seat)
-      act(() => { vi.advanceTimersByTime(600) })
-      // Desktop publishes the non-inherited reserve on the scrollport and the viewport width on the body.
+      fireResize(scrollport, 1168, 480)
+      fireResize(seat, 740, 152)
+      act(() => { vi.advanceTimersByTime(20) })
       expect(scrollport.style.getPropertyValue('--dsh-composer-reserve')).toBe('152px')
-      expect(scrollport.style.getPropertyValue('--dsh-composer-height')).toBe('')
-      expect(scrollport.style.getPropertyValue('--dsh-conversation-viewport-height')).toBe('')
-      expect(body.style.getPropertyValue('--dsh-conversation-viewport-width')).toBe('1153px')
-      expect(scrollport.style.getPropertyValue('--dsh-conversation-viewport-width')).toBe('')
-      // Phone layout also publishes the settled inherited heights on the scrollport.
-      b.view.container.setAttribute('data-phone', '')
-      fireResize(seat)
-      act(() => { vi.advanceTimersByTime(600) })
       expect(scrollport.style.getPropertyValue('--dsh-composer-height')).toBe('152px')
       expect(scrollport.style.getPropertyValue('--dsh-conversation-viewport-height')).toBe('480px')
-      // A report at the same width, as when only the composer grows, leaves the body's property alone.
+      expect(body.style.getPropertyValue('--dsh-conversation-viewport-width')).toBe('1153px')
+      expect(scrollport.style.getPropertyValue('--dsh-conversation-viewport-width')).toBe('')
+
       const write = vi.spyOn(body.style, 'setProperty')
-      fireResize(seat)
+      const writeHeight = vi.spyOn(scrollport.style, 'setProperty')
+      fireResize(scrollport, 1168, 480)
+      fireResize(seat, 740, 152)
+      act(() => { vi.advanceTimersByTime(20) })
       expect(write).not.toHaveBeenCalled()
+      expect(writeHeight).not.toHaveBeenCalled()
+      // A hidden container (0px blockSize) must not clobber positive composer metrics.
+      fireResize(seat, 0, 0)
+      act(() => { vi.advanceTimersByTime(20) })
+      expect(scrollport.style.getPropertyValue('--dsh-composer-reserve')).toBe('152px')
+      expect(scrollport.style.getPropertyValue('--dsh-composer-height')).toBe('152px')
+      expect(scrollport.style.getPropertyValue('--dsh-composer-live-height')).toBe('152px')
       Object.defineProperty(scrollport, 'clientWidth', { value: 993, configurable: true })
-      fireResize(seat)
+      fireResize(scrollport, 1008, 480)
       expect(write.mock.calls).toEqual([['--dsh-conversation-viewport-width', '993px']])
+      expect(writeHeight).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
+    }
+  })
+
+  it('seeds persisted user width and center seat reserve on first paint when switching sessions in the center column', () => {
+    vi.useFakeTimers()
+    const center = document.createElement('div')
+    center.setAttribute('data-dsh-frame-region', 'center')
+    const slotA = document.createElement('div')
+    const slotB = document.createElement('div')
+    center.append(slotA, slotB)
+    document.body.appendChild(center)
+    localStorage.setItem('dsh.conversation.contentWidth', '930')
+    try {
+      const first = mount(sessionSnapshotOf(), undefined, undefined, { container: slotA })
+      const firstBody = first.view.container.querySelector<HTMLElement>('[data-conversation-content]')!
+      const firstScroll = first.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
+      const firstSeat = first.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
+      Object.defineProperty(firstScroll, 'clientHeight', { value: 600, configurable: true })
+      Object.defineProperty(firstScroll, 'clientWidth', { value: 1580, configurable: true })
+      act(() => {
+        fireResize(firstBody, 1600, 600)
+        fireResize(firstScroll, 1600, 600)
+        fireResize(firstSeat, 740, 148)
+        vi.advanceTimersByTime(20)
+      })
+      first.view.unmount()
+
+      // A brand-new session mounting into the same center column immediately receives both seeds before RO delivers.
+      const second = mount(sessionSnapshotOf(), undefined, undefined, { container: slotB })
+      const secondBody = second.view.container.querySelector<HTMLElement>('[data-conversation-content]')!
+      const secondScroll = second.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
+      expect(secondBody.style.getPropertyValue('--dsh-conversation-column-width')).toBe('1600px')
+      expect(secondBody.style.getPropertyValue('--dsh-chat-user-width')).toBe('930px')
+      expect(secondScroll.style.getPropertyValue('--dsh-composer-reserve')).toBe('148px')
+      expect(secondScroll.style.getPropertyValue('--dsh-composer-height')).toBe('148px')
+      // Hidden container reporting 0px must not clobber column width or user width.
+      act(() => { fireResize(secondBody, 0, 0) })
+      expect(secondBody.style.getPropertyValue('--dsh-conversation-column-width')).toBe('1600px')
+      expect(secondBody.style.getPropertyValue('--dsh-chat-user-width')).toBe('930px')
+      second.view.unmount()
+    } finally {
+      center.remove()
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not let a full-viewport hero seat pollute the docked reserve of the next active session', () => {
+    vi.useFakeTimers()
+    const center = document.createElement('div')
+    center.setAttribute('data-dsh-frame-region', 'center')
+    const heroSlot = document.createElement('div')
+    const activeSlot = document.createElement('div')
+    center.append(heroSlot, activeSlot)
+    document.body.appendChild(center)
+    try {
+      const hero = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { container: heroSlot })
+      const heroBody = hero.view.container.querySelector<HTMLElement>('[data-conversation-content]')!
+      const heroScroll = hero.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
+      const heroSeat = hero.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
+      Object.defineProperty(heroScroll, 'clientHeight', { value: 824, configurable: true })
+      Object.defineProperty(heroScroll, 'clientWidth', { value: 1132, configurable: true })
+      act(() => {
+        fireResize(heroBody, 1132, 824)
+        fireResize(heroScroll, 1132, 824)
+        fireResize(heroSeat, 1132, 824)
+        vi.advanceTimersByTime(20)
+      })
+      hero.view.unmount()
+
+      const active = mount(sessionSnapshotOf(), undefined, undefined, { container: activeSlot })
+      const activeScroll = active.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
+      expect(activeScroll.style.getPropertyValue('--dsh-composer-reserve')).toBe('')
+      expect(activeScroll.style.getPropertyValue('--dsh-composer-height')).toBe('')
+      expect(activeScroll.style.getPropertyValue('--dsh-conversation-viewport-height')).toBe('824px')
+      active.view.unmount()
+    } finally {
+      center.remove()
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the seat ResizeObserver stable across useInput replacement during blank-session adoption', () => {
+    vi.useFakeTimers()
+    try {
+      const b = mount(sessionSnapshotOf({ blank: true }), undefined, undefined, { sessionId: undefined })
+      const scrollport = b.view.container.querySelector<HTMLElement>('[data-conversation-scroll]')!
+      const seat = b.view.container.querySelector<HTMLElement>('[data-composer-seat]')!
+      fireResize(seat, 740, 144)
+      act(() => { vi.advanceTimersByTime(20) })
+      const beforeObservers = resizeObservers.filter(observer => observer.targets.includes(seat))
+      expect(beforeObservers).toHaveLength(1)
+      expect(scrollport.style.getPropertyValue('--dsh-composer-height')).toBe('144px')
+
+      // Adopting the first session swaps useInput to a new bound selector hook.
+      const nextUseInput = bindSnapshotSelector(b.wiring.state)
+      act(() => { b.rerender({ sessionId: SID, useInput: nextUseInput }) })
+      const afterObservers = resizeObservers.filter(observer => observer.targets.includes(seat))
+      expect(afterObservers).toEqual(beforeObservers)
+      expect(scrollport.style.getPropertyValue('--dsh-composer-height')).toBe('144px')
+      expect(scrollport.style.getPropertyValue('--dsh-composer-live-height')).toBe('144px')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('bounds initial view tabs on narrow viewports without reading clientWidth or collapsing on 0px delivery', () => {
+    const originalInnerWidth = Object.getOwnPropertyDescriptor(window, 'innerWidth')
+    Object.defineProperty(window, 'innerWidth', { value: 375, configurable: true })
+    try {
+      const readWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get')
+      const viewTabs = ['chat', 'trajectory', 'timeline', 'inspector', 'notes'].map(id => ({ id, label: id }))
+      const b = mount(sessionSnapshotOf(), undefined, undefined, { viewTabs, entryActions: true })
+      const row = b.view.getByRole('tablist').parentElement!
+      const external = () => within(b.view.getByRole('tablist')).getAllByRole('tab').map(tab => tab.textContent)
+      expect(external()).toEqual(['chat', 'trajectory'])
+      expect(readWidth.mock.contexts).not.toContain(row)
+      act(() => { fireResize(row, 480) })
+      expect(external()).toEqual(['chat', 'trajectory', 'timeline'])
+      // Hidden container reporting 0px keeps the previous tab budget.
+      act(() => { fireResize(row, 0) })
+      expect(external()).toEqual(['chat', 'trajectory', 'timeline'])
+    } finally {
+      if (originalInnerWidth !== undefined) Object.defineProperty(window, 'innerWidth', originalInnerWidth)
     }
   })
 
@@ -1648,9 +1786,7 @@ describe('ConversationRoot resident composer', () => {
       const card = b.view.container.querySelector<HTMLElement>('[data-composer-card]')!
       const textbox = b.view.getByRole('textbox')
 
-      let seatHeight = 140
       let scrollTop = 1200
-      Object.defineProperty(seat, 'offsetHeight', { configurable: true, get: () => seatHeight })
       Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => 800 })
       Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: () => 2000 })
       Object.defineProperty(scroller, 'scrollTop', {
@@ -1660,7 +1796,7 @@ describe('ConversationRoot resident composer', () => {
       })
 
       act(() => {
-        fireResize(seat)
+        fireResize(seat, 740, 140)
         vi.advanceTimersByTime(50)
       })
       expect(scroller.style.getPropertyValue('--dsh-composer-reserve')).toBe('140px')
@@ -1682,12 +1818,14 @@ describe('ConversationRoot resident composer', () => {
       expect(seat.hasAttribute('data-composer-collapsed')).toBe(true)
       expect(card.hasAttribute('data-composer-collapsed')).toBe(true)
 
-      seatHeight = 38
       act(() => {
-        fireResize(seat)
+        fireResize(seat, 740, 38)
         vi.advanceTimersByTime(50)
       })
       expect(scroller.style.getPropertyValue('--dsh-composer-reserve')).toBe('140px')
+
+      expect(scroller.style.getPropertyValue('--dsh-composer-height')).toBe('38px')
+      expect(scroller.style.getPropertyValue('--dsh-composer-live-height')).toBe('38px')
 
       // Clicking and typing a single-line draft in the collapsed bar focuses editor without expanding.
       textbox.blur()

@@ -249,12 +249,28 @@ describe('SettingsRoot trigger', () => {
   it('starts a different section at the top instead of inheriting the previous scroll offset', () => {
     mount()
     openPanel()
-    const options = screen.getByTestId('section-general').parentElement!.parentElement!
-    options.scrollTop = 320
+    const options = (section: string) => screen.getByTestId(`section-${section}`).parentElement!.parentElement!
+    options('general').scrollTop = 320
     fireEvent.click(screen.getByRole('button', { name: 'Models' }))
-    expect(screen.getByTestId('section-models')).toBeTruthy()
-    expect(options.scrollTop).toBe(0)
+    expect(options('models').scrollTop).toBe(0)
+    options('models').scrollTop = 120
+    fireEvent.click(screen.getByRole('button', { name: 'General' }))
+    expect(options('general').scrollTop).toBe(0)
   })
+
+  it('keeps the scroll offset across a search that stays in the same section', () => {
+    mount()
+    openPanel()
+    const options = () => screen.getByTestId('section-general').parentElement!.parentElement!
+    options().scrollTop = 320
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'models' } })
+    expect(options().hidden).toBe(true)
+    fireEvent.change(search, { target: { value: '' } })
+    expect(options().hidden).toBe(false)
+    expect(options().scrollTop).toBe(320)
+  })
+
   it.each([true, false])('offers one shell update action without starting another release check when wide is %s', async (wide) => {
     const checkUpdate = vi.fn(async () => ({ status: 'available', latest: '1.0.1' }))
     vi.stubGlobal('shell', { checkUpdate })
@@ -488,6 +504,7 @@ describe('SettingsPanel chrome seats', () => {
         'type.codeHint': '用于代码块和行内代码。',
       },
     }
+    const catalog = vi.fn((sectionIds: ReadonlySet<string>) => resolveStaticSearchEntries(sectionIds, (ns, key) => dicts[ns]?.[key]))
     const { renderFactorySlot } = mount({
       dictionary: zh,
       rows: [
@@ -495,7 +512,7 @@ describe('SettingsPanel chrome seats', () => {
         { id: 'appearance', order: 5, label: '外观' },
         { id: 'models', order: 10, label: '模型' },
       ],
-      resolveSearchEntries: sectionIds => resolveStaticSearchEntries(sectionIds, (ns, key) => dicts[ns]?.[key]),
+      resolveSearchEntries: catalog,
       renderSection: id => (id === 'appearance'
         ? (
           <div data-testid="section-appearance">
@@ -513,10 +530,12 @@ describe('SettingsPanel chrome seats', () => {
     expect(renderFactorySlot.mock.calls[0]?.[0]).toBe('settings.section.view')
     expect((renderFactorySlot.mock.calls[0]?.[1] as { id?: string } | undefined)?.id).toBe('general')
     expect(screen.queryByTestId('section-appearance')).toBeNull()
+    expect(catalog).not.toHaveBeenCalled()
     renderFactorySlot.mockClear()
 
     // Query an unvisited Appearance control title ("界面字体"), not a page name.
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: '界面字体' } })
+    expect(catalog).toHaveBeenCalledOnce()
     expect(renderFactorySlot).not.toHaveBeenCalled()
     expect(document.querySelector('[data-settings-index]')).toBeNull()
     const results = screen.getByRole('region', { name: zh['search.results'] })
@@ -527,6 +546,105 @@ describe('SettingsPanel chrome seats', () => {
     fireEvent.click(hit)
     expect(screen.getByTestId('section-appearance')).toBeTruthy()
     expect(scrollIntoView).toHaveBeenCalled()
+  })
+
+  it('re-centers a revealed setting if layout settles off-center and cancels pending rechecks on unmount', () => {
+    const pendingFrames = new Map<number, FrameRequestCallback>()
+    let nextFrameId = 1
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextFrameId++
+      pendingFrames.set(id, cb)
+      return id
+    })
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      pendingFrames.delete(id)
+    })
+    const flushFrame = () => {
+      const callbacks = [...pendingFrames.values()]
+      pendingFrames.clear()
+      act(() => {
+        for (const cb of callbacks) cb(0)
+      })
+    }
+    const dicts: Record<string, Record<string, string>> = {
+      'settings.theme': {
+        'type.interface': '界面字体',
+        'type.interfaceHint': '覆盖界面正文与控件字体。',
+      },
+    }
+    const { view } = mount({
+      dictionary: zh,
+      rows: [
+        { id: 'general', order: 0, label: '常规' },
+        { id: 'appearance', order: 5, label: '外观' },
+      ],
+      resolveSearchEntries: sectionIds => resolveStaticSearchEntries(sectionIds, (ns, key) => dicts[ns]?.[key]),
+      renderSection: id => (id === 'appearance'
+        ? (
+          <div data-testid="section-appearance">
+            <label data-testid="interface-font-block">
+              <span>界面字体</span>
+              <input value="" readOnly />
+              <span>覆盖界面正文与控件字体。</span>
+            </label>
+          </div>
+        )
+        : <div data-testid={`section-${id}`} />),
+    })
+    try {
+      openPanel(zh.trigger)
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: '界面字体' } })
+      const hit = within(screen.getByRole('region', { name: zh['search.results'] })).getByRole('button', { name: /界面字体/ })
+      fireEvent.click(hit)
+
+      const block = screen.getByTestId('interface-font-block')
+      const page = block.closest('[class*="options"]') as HTMLElement
+      Object.defineProperty(page, 'scrollHeight', { configurable: true, value: 2000 })
+      Object.defineProperty(page, 'clientHeight', { configurable: true, value: 500 })
+      Object.defineProperty(page, 'scrollTop', { configurable: true, value: 400 })
+      vi.spyOn(page, 'getBoundingClientRect').mockReturnValue({
+        top: 0, bottom: 500, left: 0, right: 600, width: 600, height: 500, x: 0, y: 0, toJSON: () => ({}),
+      })
+      // Simulate content-visibility: auto expanding above the target after the first scroll.
+      let blockTop = 230
+      vi.spyOn(block, 'getBoundingClientRect').mockImplementation(() => ({
+        top: blockTop, bottom: blockTop + 40, left: 0, right: 500, width: 500, height: 40, x: 0, y: blockTop, toJSON: () => ({}),
+      }))
+
+      scrollIntoView.mockClear()
+      flushFrame() // revealSetting
+      flushFrame() // first scrollIntoView + schedule settle check
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'center' })
+
+      // Target drifts below the viewport once offscreen blocks lay out.
+      blockTop = 620
+      flushFrame() // first settle recheck detects drift and re-centers
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'center' })
+
+      // Switching section cancels the remaining scheduled settle frame cleanly
+      // (a new frame may be scheduled by the passive section-indexing effect for the new page).
+      const settleFrameId = [...pendingFrames.keys()].at(-1)!
+      expect(settleFrameId).toBeDefined()
+      fireEvent.click(screen.getByRole('button', { name: '常规' }))
+      expect(cancel).toHaveBeenCalledWith(settleFrameId)
+      expect(pendingFrames.has(settleFrameId)).toBe(false)
+
+      // Unmounting also cancels any pending settle frame cleanly.
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: '界面字体' } })
+      fireEvent.click(within(screen.getByRole('region', { name: zh['search.results'] })).getByRole('button', { name: /界面字体/ }))
+      flushFrame()
+      flushFrame()
+      const unmountSettleId = [...pendingFrames.keys()].at(-1)!
+      expect(unmountSettleId).toBeDefined()
+      view.unmount()
+      expect(cancel).toHaveBeenCalledWith(unmountSettleId)
+      expect(pendingFrames.size).toBe(0)
+    } finally {
+      raf.mockRestore()
+      cancel.mockRestore()
+    }
   })
 
   it('names the dialog via aria-labelledby pointing at the header seat node', () => {

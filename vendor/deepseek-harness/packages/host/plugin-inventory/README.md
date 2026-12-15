@@ -41,6 +41,8 @@ With a roster composed, `agentPresets` carries one group per preset in roster or
 
 The inventory is a snapshot for display and diagnostics: a client can render the roster, flag failed entries, and detect changes by comparing snapshots. It cannot enable, disable, add, or remove plugins, and it carries no history — a fiber that already failed and was removed is absent. Because the service reads the Loader on every call, the answer always reflects the current composition rather than a cached view.
 
+`readPluginEntries` captures Loader rows before resolving package display metadata in short batches, allowing the Host to service other requests between batches. The manager uses it without loading preset compositions. The public inventory still reads both Loader rows and available preset compositions on every call.
+
 Failed entries include the current startup diagnostic read from their Cordis fiber. Recovery removes it; inventory reads do not wait for loading entries or retain a separate error cache.
 
 -----
@@ -81,7 +83,7 @@ Read these when the inventory contract is not enough: how the Remote reaches cli
 
 - [Remote assembly](../../api/remotes/README.md) — how clients consume `pluginInventory/list` without importing the Host implementation.
 - [Cordis plugin loader](../../../vendor/loader/README.md) — the Loader whose entries this package projects.
-- [Plugin manager page](../../client/ui-plugin-manager/README.md) — the Web Plugins page, which reads the inventory for managed-profile status and startup diagnostics.
+- [Plugin manager page](../../client/ui-plugin-manager/README.md) — the Web Plugins page, which checks managed-profile status through the inventory when a management read fails.
 
 -----
 

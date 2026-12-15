@@ -46,7 +46,7 @@ export const TurnProcessNodeView = memo(function TurnProcessNodeView({
         data-turn-process-tool-calls={node.data.toolCallCount}
         data-turn-process-subagents={node.data.subagentCount}
         disabled={!canCollapse}
-        aria-expanded={turnProcess.hasContent ? open : undefined}
+        aria-expanded={canCollapse ? open : undefined}
         onClick={(event) => {
           event.currentTarget.focus()
           turnProcess.setOpen(!open)

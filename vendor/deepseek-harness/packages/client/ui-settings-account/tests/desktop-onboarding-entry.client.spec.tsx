@@ -152,6 +152,7 @@ it.each([false, true])('removes onboarding immediately on sign-out, including du
 it('cancels pending completion teardown when the entry unmounts', () => {
   const view = mount()
   view.finish()
+  act(() => { vi.advanceTimersByTime(16) })
   expect(vi.getTimerCount()).toBe(1)
   view.unmount()
   expect(vi.getTimerCount()).toBe(0)

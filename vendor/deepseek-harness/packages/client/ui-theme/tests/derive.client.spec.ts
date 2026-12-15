@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { BUILTIN_THEME_FAMILIES } from '../src/builtin-families.ts'
 import { computeOpticalMaterial, computeOpticalMetrics } from '../src/optical-material.ts'
-import { deriveThemeTokens, contrastRatio, NAV_ITEM_ACTIVE_ACCENT_MIN_CONTRAST, NAV_ITEM_ACTIVE_MIN_CONTRAST, pickReadableText } from '../src/derive.ts'
+import { deriveThemePreview, deriveThemeTokens, contrastRatio, NAV_ITEM_ACTIVE_ACCENT_MIN_CONTRAST, NAV_ITEM_ACTIVE_MIN_CONTRAST, pickReadableText } from '../src/derive.ts'
 
 const LIGHT = {
   accent: '#4176e6',
@@ -20,6 +20,21 @@ const DARK = {
 }
 
 describe('deriveThemeTokens', () => {
+  it('keeps both thumbnail halves identical to the applied surfaces, including custom overrides', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      for (const seeds of [...BUILTIN_THEME_FAMILIES.map(family => family[mode]), {
+        ...LIGHT, overrides: { '--dsh-chrome-topbar-bg': '#aa3344', '--dsh-workspace-surface-bg': '' },
+      }]) {
+        const full = deriveThemeTokens(seeds, mode)
+        expect(deriveThemePreview(seeds, mode)).toEqual({
+          '--dsh-chrome-topbar-bg': full['--dsh-chrome-topbar-bg'],
+          '--dsh-workspace-surface-bg': full['--dsh-workspace-surface-bg'],
+          '--dsh-sidebar-row-selected-bg': full['--dsh-sidebar-row-selected-bg'],
+        })
+      }
+    }
+  })
+
   it('maps seeds onto the alias-layer names used by ThemePresenter', () => {
     const tokens = deriveThemeTokens(LIGHT)
     expect(tokens['--dsw-alias-bg-base']).toBe('#ffffff')
