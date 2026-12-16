@@ -30,7 +30,7 @@ function collectGeneratedArtifactWatchPaths() {
 
 const generatedWatch = collectGeneratedArtifactWatchPaths()
 
-/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, remote: boolean, tools: boolean, motion: boolean }} CiScope */
+/** @typedef {{ product: boolean, packaging: boolean, harness: boolean, harness_full: boolean, vendor_plugins: boolean, whale_web: boolean, remote: boolean, tools: boolean, motion: boolean, android: boolean }} CiScope */
 /** @typedef {keyof CiScope} ScopeKey */
 /** @typedef {Map<string, ReadonlySet<string> | readonly string[]> | Record<string, ReadonlySet<string> | readonly string[]>} HarnessConsumerMap */
 /** @typedef {{ manual?: boolean, rootDir?: string, harnessConsumers?: HarnessConsumerMap | null }} SelectChecksOptions */
@@ -203,6 +203,14 @@ function isRemotePath(path) {
 }
 
 /** @param {string} path */
+function isAndroidPath(path) {
+  return (path.startsWith('mobile/android/') && !/\.md$/i.test(path)) ||
+    path === 'scripts/android-version.mjs' ||
+    path === 'scripts/prepare-whale-ui.mjs' ||
+    path.startsWith('src/whale-ui/')
+}
+
+/** @param {string} path */
 function isAgentPolicyPath(path) {
   return path === 'AGENTS.md' ||
     path === 'CLAUDE.md' ||
@@ -229,8 +237,9 @@ function isTypecheckSourcePath(path) {
 /** @param {string} path */
 function isToolOnlyInfraPath(path) {
   return path === 'knip.json' ||
+    path === '.github/zizmor.yml' ||
     path.startsWith('.cursor/rules/') ||
-    path.startsWith('tools/') ||
+    (path.startsWith('tools/') && !path.startsWith('tools/desktop-qa/')) ||
     path.startsWith('.githooks/') ||
     isAgentPolicyPath(path) ||
     /^\.github\/workflows\/(?:(?:magpie-)?cnb-mirror|fuzz|flaky|desktop-performance|release-android)\.yml$/.test(path) ||
@@ -262,7 +271,7 @@ function isPackagingPath(path) {
     path === 'vendor/harness-upstream.json' ||
     path === 'vendor/deepseek-harness/package.json' ||
     path === 'vendor/deepseek-harness/pnpm-lock.yaml' ||
-    /^scripts\/(?:after-pack.*|run-electron-builder\.cjs|prepare-.*|build-dsh-whale-client\.mjs|run-packaged-smoke\.mjs|windows-directory-installer\.cjs|check-release-assets\.mjs|setup-harness\.js|check-harness-client-freshness\.mjs)$/.test(path)
+    /^scripts\/(?:after-pack.*|run-electron-builder\.cjs|prepare-.*|build-dsh-whale-client\.mjs|build-window-acrylic\.cjs|build-bg-desktop-host\.cjs|run-packaged-smoke\.mjs|smoke-workspace\.mjs|windows-directory-installer\.cjs|lib\/windows-integrity\.cjs|production-runtime\.js|runtime-archive\.js|runtime-instance-graph\.js|install-harness\.cjs|check-app-asar-qa\.js|check-mac-icon\.js|plugin-build-esbuild\.mjs|check-release-assets\.mjs|setup-harness\.js|check-harness-client-freshness\.mjs)$/.test(path)
 }
 
 /**
@@ -285,6 +294,10 @@ function markHarnessTrigger(path, scope, leafHarnessPackages, getHarnessConsumer
  * @param {() => HarnessConsumerMap | null} getHarnessConsumers
  */
 function classifyTestPath(path, scope, leafHarnessPackages, getHarnessConsumers) {
+  if (path.startsWith('mobile/android/')) {
+    scope.android = true
+    return
+  }
   if (!path.startsWith('scripts/')) scope.product = true
   if (MUTATION_GATED_TESTS.has(path)) scope.tools = true
   if (isDeepseekHarnessPath(path)) {
@@ -321,8 +334,11 @@ const SCOPE_RULES = [
     scopes: ['product', 'tools'],
     test: (path) => /^(eslint\.config\.mjs|eslint-suppressions\.json|\.nvmrc)$/.test(path) ||
       CI_INFRA_RE.test(path) ||
-      path.startsWith('scripts/'),
+      path.startsWith('scripts/') ||
+      path.startsWith('tools/desktop-qa/') ||
+      path.startsWith('packages/desktop-sdk/'),
   },
+  { scopes: ['android'], test: isAndroidPath },
   { scopes: ['product', 'tools'], test: isVendorProvenancePath },
   {
     scopes: ['product', 'tools', 'motion'],
@@ -373,6 +389,7 @@ function analyzePaths(paths, { manual = false, rootDir, harnessConsumers } = {})
     remote: manual,
     tools: manual,
     motion: manual,
+    android: manual,
   }
   /** @type {Set<string>} */
   const leafHarnessPackages = new Set()
