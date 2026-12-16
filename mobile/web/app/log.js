@@ -273,20 +273,21 @@ function assembleLogNodes(rowNodes, queue, win) {
  * @param {number} prevHeight
  */
 function applyLogScrollAnchor(resolved, preserveAnchor, prevTop, prevHeight) {
-  if (resolved === 'preserve') {
-    const anchorNode = preserveAnchor ? findMountedNodeByKey(preserveAnchor.key) : null;
-    logEl.scrollTop = anchorNode && preserveAnchor
-      ? Math.max(0, anchorNode.offsetTop - preserveAnchor.viewportOffset)
-      : prevTop + (logEl.scrollHeight - prevHeight);
-    return;
+  if (preserveAnchor) {
+    const node = findMountedNodeByKey(preserveAnchor.key);
+    if (node) {
+      logEl.scrollTop = Math.max(0, node.offsetTop - preserveAnchor.viewportOffset);
+      return;
+    }
   }
-  logEl.scrollTop = resolved === 'hold' ? prevTop : logEl.scrollHeight;
+  if (resolved === 'preserve') logEl.scrollTop = prevTop + (logEl.scrollHeight - prevHeight);
+  else logEl.scrollTop = resolved === 'hold' ? prevTop : logEl.scrollHeight;
 }
 
 /**
  * @param {{ anchor?: 'auto' | 'bottom' | 'preserve' | 'hold' }} options
  * 'preserve' keeps the visual scroll position across a prepend (load-older),
- * 'bottom' follows the newest message, 'hold' keeps scrollTop as-is across an
+ * 'bottom' follows the newest message, 'hold' keeps the first visible row in place across an
  * append, and 'auto' (default) resolves to 'bottom' only when the viewport
  * was already at the bottom — stream events must not pull a user reading
  * history back down.
@@ -318,7 +319,8 @@ export function renderLog({ anchor = 'auto' } = {}) {
   if (state.timelineError) {
     nodes = [timelineErrorNode()];
   } else {
-    if (resolved === 'preserve') preserveAnchor = capturePreserveAnchor(prevTop);
+    // Fresh height measurements can change the virtual spacer even on a pure append.
+    if (resolved !== 'bottom') preserveAnchor = capturePreserveAnchor(prevTop);
     const targetScrollTop = resolveTargetScrollTop(rows, resolved, prevTop, preserveAnchor);
     const win = computeVirtualWindow(rows, resolved, targetScrollTop);
     // Unchanged rows keep their nodes; active .assistant rows patch in place.
@@ -341,6 +343,7 @@ export function renderLog({ anchor = 'auto' } = {}) {
   if (content) applyLogScrollAnchor(resolved, preserveAnchor, prevTop, prevHeight);
   syncJumpBottom();
   updateDocumentTitle();
+  if (!placeholder) emit(AppEvents.READ_VISIBLE_RESULT);
 }
 
 export async function loadOlderMessages() {
@@ -492,6 +495,19 @@ function syncVirtualWindowOnScroll() {
   logEl.scrollTop = mounted ? mounted.offsetTop - anchor.viewportOffset : prevTop;
 }
 
+/** Mount the target window before querying nodes. Most rows are detached on long histories. */
+export function jumpToMessage(/** @type {string} */ key) {
+  const index = lastRenderedRows.findIndex((row) => rowKey(row) === key);
+  if (index < 0) return false;
+  logEl.scrollTop = virtualList.estimateOffset(lastRenderedRows, index, rowKey);
+  syncVirtualWindowOnScroll();
+  const target = findMountedNodeByKey(key);
+  if (!target) return false;
+  logEl.scrollTop = Math.max(0, target.offsetTop - 12);
+  syncJumpBottom();
+  return true;
+}
+
 let jumpFrame = 0;
 
 logEl.addEventListener('scroll', () => {
@@ -500,6 +516,7 @@ logEl.addEventListener('scroll', () => {
     jumpFrame = 0;
     syncVirtualWindowOnScroll();
     syncJumpBottom();
+    emit(AppEvents.READ_VISIBLE_RESULT);
   });
 }, { passive: true });
 

@@ -138,13 +138,15 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
   const title = document.createElement('b');
   title.textContent = sessionTitle(row);
   const pending = pendingLabel(row.sessionId);
-  const status = pending ? 'wait' : row.running ? 'run' : '';
+  const unread = state.resultFeed.unread.has(row.sessionId);
+  const status = pending ? 'wait' : row.running ? 'run' : unread ? 'unread' : '';
   const meta = document.createElement('span');
   meta.className = 'session-meta';
   meta.textContent = [
     pending,
     subagentCount > 0 ? `${subagentCount} 个子智能体` : '',
     row.running ? '运行中' : '',
+    unread ? '未读' : '',
     row.searchSnippet || '',
   ].filter(Boolean).join(' · ');
   wrap.dataset.state = status;
@@ -362,6 +364,27 @@ export function renderSessions() {
   scheduleNativeSnapshot();
 }
 
+/** @param {any[]} rows */
+function drawerSections(rows) {
+  const filter = state.statusFilter || 'all';
+  for (const button of el('session-filters')?.querySelectorAll('button') || []) {
+    button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
+  }
+  if (filter === 'all') return { ...workspaceDrawerSections(rows, state.workspaces), filter };
+  const ungrouped = rows.filter((row) => {
+    if (filter === 'waiting') return Boolean(pendingLabel(row.sessionId));
+    if (filter === 'running') return row.running;
+    return state.resultFeed.unread.has(row.sessionId);
+  });
+  return { sections: [], ungrouped, filter };
+}
+
+/** @param {boolean} viewer @param {string} filter */
+function drawerEmptyLabel(viewer, filter) {
+  if (filter !== 'all') return '当前没有符合条件的会话。';
+  return viewer ? '当前工作空间暂无可查看的会话。' : '还没有会话，选择工作区或开始新会话。';
+}
+
 /** The sidebar mirrors the desktop workspace tree and keeps every row action. */
 export function renderDrawer(visibleRows) {
   const rows = Array.isArray(visibleRows)
@@ -382,7 +405,7 @@ export function renderDrawer(visibleRows) {
   drawerDirectory.setAttribute('aria-busy', String(busy));
   /** @type {any[]} */
   const nodes = [];
-  const { sections, ungrouped } = workspaceDrawerSections(rows, state.workspaces);
+  const { sections, ungrouped, filter } = drawerSections(rows);
   for (const section of sections) {
     const group = document.createElement('div');
     group.className = 'drawer-workspace';
@@ -396,11 +419,11 @@ export function renderDrawer(visibleRows) {
     nodes.push(group);
   }
   if (ungrouped.length) {
-    nodes.push(descNode('无工作目录', 'row-desc session-section-label'));
+    if (filter === 'all') nodes.push(descNode('无工作目录', 'row-desc session-section-label'));
     appendGroupedRows(nodes, ungrouped);
   }
   if (!busy && !sections.length && !ungrouped.length && !state.sessionsError) {
-    nodes.push(descNode(viewer ? '当前工作空间暂无可查看的会话。' : '还没有会话，选择工作区或开始新会话。', 'row-desc drawer-empty'));
+    nodes.push(descNode(drawerEmptyLabel(viewer, filter), 'row-desc drawer-empty'));
   }
   appendSessionsError(nodes, busy);
   if (state.transport === 'chisacode' || state.transport === 'cloud') {

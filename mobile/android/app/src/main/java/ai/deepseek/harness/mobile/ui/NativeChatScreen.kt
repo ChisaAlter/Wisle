@@ -153,6 +153,9 @@ internal fun NativeChatScreen(
     onTakePhoto: (() -> Unit)? = null,
     onSelectGallery: (() -> Unit)? = null,
     onOpenGit: () -> Unit = { onPanel("git") },
+    onReadTurn: suspend (NativeTurn) -> List<NativeRow> = { emptyList() },
+    timelineObscured: Boolean = false,
+    onTimelineVisible: (String, Boolean) -> Unit = { _, _ -> },
     onOpenSubagents: (String) -> Unit = { onPanel("subagents") },
     onReturnParent: () -> Unit = {},
     onNewInWorkspace: (String) -> Unit = { onPanel("new") },
@@ -192,6 +195,25 @@ internal fun NativeChatScreen(
     val imeInsets = WindowInsets.ime
     val imeVisible by remember(imeInsets, density) { derivedStateOf { imeInsets.getBottom(density) > 0 } }
     val reducedMotion = reduceMotion()
+    var detailsOpen by remember(sessionId) { mutableStateOf(false) }
+    var jumpLatest by remember(sessionId, state.openAtLatest) { mutableStateOf(state.openAtLatest) }
+    var jumpTo by remember(sessionId) { mutableStateOf<NativeTurn?>(null) }
+    val unobscured = !timelineObscured && drawer.isClosed && !detailsOpen && picker.isBlank()
+    LaunchedEffect(sessionId, state.openAtLatest) {
+        if (state.openAtLatest) {
+            detailsOpen = false
+            jumpTo = null
+            picker = ""
+            riskConfirmOpen = false
+            drawer.snapTo(DrawerValue.Closed)
+        }
+    }
+    fun openDetails() {
+        if (unobscured && sessionId.isNotBlank()) {
+            keyboard?.hide()
+            detailsOpen = true
+        }
+    }
 
     fun closeDrawer(action: () -> Unit) {
         scope.launch {
@@ -323,7 +345,6 @@ internal fun NativeChatScreen(
                     .clip(RoundedCornerShape(depthRadius))
                     .background(colors.bgBase),
             ) {
-                // Scheme A 3-anchor minimalist topbar: [Menu] [Centered Session Title Pill v] [New Chat]
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -395,7 +416,7 @@ internal fun NativeChatScreen(
                             }
                         }
                     }
-                    if (!state.isSubagentView && subagentCount > 0 && !tightIme) {
+                    if (!state.isSubagentView && subagentCount > 0 && !tightIme && !narrow) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = colors.cardFill,
@@ -463,6 +484,9 @@ internal fun NativeChatScreen(
                         iconSize = 18.dp,
                         tint = colors.labelPrimary,
                     )
+                    if (sessionId.isNotBlank()) NativeIconButton(
+                        NativeGlyph.Details, "会话详情", ::openDetails, iconSize = 18.dp,
+                    )
                 }
 
                 if (state.rows.isNotEmpty() && !tightIme) {
@@ -495,7 +519,7 @@ internal fun NativeChatScreen(
                     val contentAvailableHeight = (maxHeight - effectiveBottomInsetDp).coerceAtLeast(120.dp)
                     val controlsHeight = if (compactHeight) contentAvailableHeight * 0.72f else contentAvailableHeight * 0.60f
                     Column(Modifier.fillMaxSize()) {
-                        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds().sessionSwipe(opening = true, onSwipe = ::openDetails)) {
                             NativeTimeline(
                                 state = state,
                                 workspaces = workspaces,
@@ -508,6 +532,11 @@ internal fun NativeChatScreen(
                                 }),
                                 onOpenDiff = { onPanel("diff") },
                                 onStartEditMessage = onStartEditMessage,
+                                jumpTo = jumpTo,
+                                jumpLatest = jumpLatest,
+                                onJumped = { jumpTo = null; jumpLatest = false },
+                                unobscured = unobscured,
+                                onTimelineVisible = onTimelineVisible,
                             )
                             if (showConnectionNotice && picker.isBlank()) {
                                 NativeConnectionNotice(state, onAction, Modifier.align(Alignment.TopCenter))
@@ -567,6 +596,33 @@ internal fun NativeChatScreen(
                 }
             }
         }
+    }
+
+    if (detailsOpen) {
+        NativeSessionPanel(
+            state = state,
+            isCloud = isCloud,
+            subagentCount = subagentCount,
+            onClose = { detailsOpen = false },
+            onReadTurn = onReadTurn,
+            onLatest = {
+                jumpLatest = true
+                detailsOpen = false
+            },
+            onJump = { turn ->
+                jumpTo = turn
+                detailsOpen = false
+            },
+            onOpen = { target ->
+                detailsOpen = false
+                when (target) {
+                    "model", "permission" -> openPicker(target)
+                    "subagents" -> onOpenSubagents(sessionId)
+                    "git" -> onOpenGit()
+                    else -> onPanel(target)
+                }
+            },
+        )
     }
 
     if (picker == "model") {

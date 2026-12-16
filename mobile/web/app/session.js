@@ -20,6 +20,7 @@ import {
   runningFromMux,
   shouldPollLiveHistory,
 } from '../host/mux.js';
+import { backTarget } from '../ui/navigation.js';
 import { createAttentionNotifier } from '../ui/notifications.js';
 import { hostFrameNeedsCatalogRefresh, applyHostFrame } from '../host/frames.js';
 import { titleFromProjection } from '../conversation/live.js';
@@ -46,6 +47,7 @@ let historyPollTimer = 0;
 let muxUnsub = null;
 /** @type {any} */
 let muxClient = null;
+let muxEpoch = 0;
 
 let lastLiveMuxAt = 0;
 
@@ -110,6 +112,17 @@ function applyLiveMuxEvent(payload) {
 
 const attentionNotifier = createAttentionNotifier({
   onSelectSession: (sessionId) => {
+    if (!state.connected || state.connPhase !== 'online') return;
+    state.settingsOpen = false;
+    state.botsOpen = false;
+    state.approvalInboxOpen = false;
+    state.history = null;
+    state.newSession = null;
+    state.sessionMenu = '';
+    state.workspaceMenu = '';
+    state.gitDialog = '';
+    state.lightbox = null;
+    emit(AppEvents.RENDER_LIGHTBOX);
     openSession(sessionId).catch((/** @type {any} */ error) => showBanner(error?.message || '无法打开会话'));
   },
 });
@@ -152,13 +165,15 @@ export function stopHistoryPoll() {
   }
 }
 
-export function stopMux() {
+export function stopMux({ keepResults = false } = {}) {
+  muxEpoch++;
   try { muxUnsub?.(); } catch { /* ignore */ }
   muxUnsub = null;
   muxClient = null;
   lastLiveMuxAt = 0;
   cancelChunkRender();
-  attentionNotifier.clear();
+  attentionNotifier.clear({ keepResults });
+  pendingMarks.clear();
 }
 
 /**
@@ -452,6 +467,56 @@ function handleMuxQuestionFrame(frame) {
   }
 }
 
+/** @type {Map<string, number>} */
+const pendingMarks = new Map();
+
+/** @param {string} id */
+function viewingResult(id) {
+  return id === state.sessionId && state.route === 'chat' && document.visibilityState === 'visible'
+    && backTarget(state) === 'root' && !state.botsOpen && !state.timelineLoading && !state.timelineError
+    && logEl.scrollHeight - logEl.clientHeight - logEl.scrollTop < 48;
+}
+
+export async function readVisibleResult() {
+  const feed = state.resultFeed;
+  const id = state.sessionId;
+  const turn = feed.acknowledgeableTurn(id);
+  if (!turn || !muxClient || !viewingResult(id) || pendingMarks.get(id) === turn) return;
+  const client = muxClient;
+  const epoch = muxEpoch;
+  pendingMarks.set(id, turn);
+  try {
+    await hostCall(client, 'sessionStatus.mark', {
+      args: { sessionId: id, action: { type: 'acknowledge', throughTurn: turn } },
+    });
+    if (epoch === muxEpoch && state.resultFeed === feed && feed.acknowledgeableTurn(id) === turn) {
+      feed.unread.delete(id);
+      attentionNotifier.dismiss(`result:${id}`);
+      renderSessions();
+    }
+  } catch {
+    // Preserve the unread marker if the server could not confirm this visit.
+  } finally {
+    if (epoch === muxEpoch && pendingMarks.get(id) === turn) pendingMarks.delete(id);
+  }
+}
+
+/** @param {any} payload */
+function applyResultFrame(payload) {
+  state.resultFeed.apply(payload, (/** @type {string} */ id, /** @type {string} */ label) => {
+    const key = `result:${id}`;
+    if (!label) {
+      attentionNotifier.dismiss(key);
+      return;
+    }
+    const row = state.sessions.find((/** @type {any} */ entry) => entry.sessionId === id);
+    if (viewingResult(id) || row?.archived || row?.origin === 'subagent') return;
+    attentionNotifier.notify({ key, sessionId: id, title: label, body: sessionLabelFor(id) });
+  });
+  renderSessions();
+  void readVisibleResult();
+}
+
 function handleMuxFrame(frame) {
   if (muxDebug) {
     const { payload: dbg } = muxPayload(frame);
@@ -461,6 +526,10 @@ function handleMuxFrame(frame) {
   handleMuxApprovalFrame(frame);
   handleMuxQuestionFrame(frame);
   const { payload } = muxPayload(frame);
+  if (payload?.type === 'host/session-status-baseline' || payload?.type === 'host/session-unread-changed') {
+    applyResultFrame(payload);
+    return;
+  }
   // Desktop-side title / first-turn frames for *other* sessions promote the
   // blank rows announced by host/session-added (DEF-SYNC-REVERSE).
   if (
@@ -559,12 +628,14 @@ export function startLiveFollow() {
   // unsubscribe invalidates the reply addresses of other open requests.
   if (client && client === muxClient && muxUnsub && historyPollTimer) return;
   stopHistoryPoll();
-  stopMux();
+  stopMux({ keepResults: true });
   if (!client) return;
   if (typeof client.subscribeHostMux === 'function') {
     muxClient = client;
+    const feed = state.resultFeed;
+    const epoch = muxEpoch;
     muxUnsub = client.subscribeHostMux((/** @type {any} */ frame) => {
-      if (client === muxClient) handleMuxFrame(frame);
+      if (epoch === muxEpoch && feed === state.resultFeed) handleMuxFrame(frame);
     });
   }
   historyPollTimer = setInterval(() => {

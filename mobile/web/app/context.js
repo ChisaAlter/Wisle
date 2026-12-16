@@ -1,5 +1,6 @@
 import { createKeyedList } from '../ui/keyed-list.js?v=20261028-mobile';
 import { isNativeAndroidApp } from '../pair/native-scan.js';
+import { createSessionResults } from '../ui/session-results.js';
 import { parseVcsStatus } from '../git/vcs-parse.js';
 import { createFocusScope, createMenuPositioner } from '../ui/surfaces.js?v=20261025-anchored-menus';
 import { installComposerBehavior } from '../ui/composer-behavior.js?v=20260906-interaction';
@@ -229,6 +230,10 @@ export const nativeAndroidApp = isNativeAndroidApp(navigator.userAgent);
 export const HISTORY_POLL_MS = 1500;
 
 export const state = {
+  resultFeed: createSessionResults(),
+  statusFilter: 'all',
+  sessionPanel: '',
+  historicalTurn: /** @type {any} */ (null),
   route: 'connect',
   connected: false,
   settingsOpen: false,
@@ -355,6 +360,8 @@ export const settingsScroll = new Map();
 // A gateway can change Space while keeping the same WebSocket. Retire the
 // previous session's controls and visible data before any new catalog read.
 export function resetSessionControls() {
+  state.sessionPanel = '';
+  state.historicalTurn = null;
   state.sessionEpoch++;
   state.sendBusy = false;
   state.sendFailure = null;
@@ -380,6 +387,8 @@ export function resetSessionControls() {
 
 export function resetHostView() {
   resetSessionControls();
+  state.statusFilter = 'all';
+  state.resultFeed = createSessionResults();
   Object.assign(state, {
     sessions: [], sessionId: '', cwd: '', heldSession: null, catalogSessions: null, archivedRows: [],
     events: [], pendingApprovals: [], pendingQuestions: [], approvalInboxOpen: false,

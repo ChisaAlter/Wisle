@@ -128,6 +128,16 @@ function settingsRowIcon(pane) {
       ...children.map((child) => child.cloneNode(true))));
 }
 
+export function openWorkspaceTab(/** @type {string} */ tab) {
+  state.wsTab = tab;
+  if (!state.settingsOpen) openSettings('工作区');
+  refreshGit();
+  if (state.wsTab === 'files') openFilesPane();
+  else if (state.wsTab === 'terminal') openTerminalTab();
+  else if (state.wsTab === 'automation') openAutomationPane();
+  else openChangesTab();
+}
+
 function openSettingsRow(pane, parentPane = '') {
   if (pane === '模型' || pane === '权限') {
     state.settingsOpen = false;
@@ -139,13 +149,7 @@ function openSettingsRow(pane, parentPane = '') {
   }
   state.settingsPane = pane;
   state.settingsParentPane = parentPane;
-  if (pane === '工作区') {
-    refreshGit();
-    if (state.wsTab === 'files') openFilesPane();
-    else if (state.wsTab === 'terminal') openTerminalTab();
-    else if (state.wsTab === 'automation') openAutomationPane();
-    else openChangesTab();
-  }
+  if (pane === '工作区') openWorkspaceTab(state.wsTab);
   if (pane === '文件') openFilesPane();
   if (pane === '自动化') openAutomationPane();
   if (pane === '模型') state.modelPane = null;

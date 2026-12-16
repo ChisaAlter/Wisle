@@ -477,6 +477,7 @@ class DshViewModel(
     private var pendingRestoredSessionId = savedStateHandle?.get<String>(KEY_SESSION_ID).orEmpty()
     private var pendingRestoredServer = savedStateHandle?.get<String>(KEY_SELECTED_SERVER).orEmpty()
     private var pendingNotificationSessionId = ""
+    private var pendingNotificationOwner = ""
     private var draftSaveJob: Job? = null
     private val imageDrafts = LinkedHashMap<String, List<NativeImage>>(MAX_IMAGE_DRAFTS, 0.75f, true)
     private val fileDrafts = LinkedHashMap<String, List<NativeFileAttachment>>(MAX_IMAGE_DRAFTS, 0.75f, true)
@@ -497,8 +498,10 @@ class DshViewModel(
     private val resolvedApprovals = mutableSetOf<Pair<String, String>>()
     private val liveQuestions = linkedMapOf<Pair<String, String>, NativeUserQuestion>()
     private val resolvedQuestions = mutableSetOf<Pair<String, String>>()
-    private val unreadSessions = mutableSetOf<String>()
-    private val completedTurns = mutableMapOf<String, Long>()
+    private val results = SessionResults()
+    // Until a timeline binds, the default foreground view follows the latest turn.
+    private var visibleTail: Boolean? = null
+    private val pendingReads = mutableMapOf<String, Long>()
     private data class CachedNextPrompt(val sessionId: String, val seq: Long, val text: String, val sourceSeq: Long)
     private val nextPromptCache = LinkedHashMap<String, CachedNextPrompt>(16, 0.75f, true)
     private val settledNextPrompts = LinkedHashMap<Pair<String, Long>, Boolean>(32, 0.75f, true)
@@ -844,10 +847,10 @@ class DshViewModel(
         selectedAgentPresetId = ""; newDirectoryName = ""
         unconfirmedPrompts.clear()
         history = emptyList(); beforeSeq = null
-        liveApprovals.clear(); resolvedApprovals.clear()
-        liveQuestions.clear(); resolvedQuestions.clear()
-        attentionNotifier.cancelAll()
-        unreadSessions.clear(); completedTurns.clear()
+        clearAttention()
+        clearSessionResults()
+        pendingNotificationSessionId = ""
+        pendingNotificationOwner = ""
         clearNextPromptState()
         dynamicPermissionsServer = ""; dynamicPermissions = emptyList()
         mentionFiles = emptyList(); mentionFilesSessionId = ""
@@ -1654,8 +1657,7 @@ class DshViewModel(
                         historyImageReads.clear()
                         historyImages.clear()
                         sessionGitCache.clear()
-                        unreadSessions.clear()
-                        completedTurns.clear()
+                        clearSessionResults()
                         clearNextPromptState()
                         dynamicPermissionsServer = ""
                         dynamicPermissions = emptyList()
@@ -1675,9 +1677,8 @@ class DshViewModel(
                         desktop.reset()
                         updateSelectedServer(nextKey)
                         lastCloudSpaceId = target
-                        history = emptyList(); beforeSeq = null; liveApprovals.clear(); resolvedApprovals.clear()
-                        liveQuestions.clear(); resolvedQuestions.clear()
-                        attentionNotifier.cancelAll()
+                        history = emptyList(); beforeSeq = null
+                        clearAttention()
                         refreshingHistory = false; historyDirty = false
                         panel = ""; panelData = obj(); panelBusy = false
                         update {
@@ -1866,8 +1867,7 @@ class DshViewModel(
         }
         if (sameTarget.not()) {
             sessionGitCache.clear()
-            unreadSessions.clear()
-            completedTurns.clear()
+            clearSessionResults()
             clearNextPromptState()
             dynamicPermissionsServer = ""
             dynamicPermissions = emptyList()
@@ -1876,9 +1876,8 @@ class DshViewModel(
             mentionSessions = emptyList(); mentionSessionsSessionId = ""
         }
         history = emptyList(); beforeSeq = null
-        liveApprovals.clear(); resolvedApprovals.clear()
-        liveQuestions.clear(); resolvedQuestions.clear()
-        attentionNotifier.cancelAll()
+        clearAttention(keepResults = sameTarget)
+        pendingReads.clear()
         historyImages.clear(); historyImageReads.values.forEach { it.cancel() }; historyImageReads.clear()
         val shouldRetainRestoredPanel = pendingRestoredRoute == Route.Chat.name && pendingRestoredPanel.isNotBlank() &&
             (pendingRestoredServer.isBlank() || pendingRestoredServer == serverKey)
@@ -1977,6 +1976,7 @@ class DshViewModel(
                         desktop.resubscribeActiveTerminal()
                     }
                     reconnectEnabled = true
+                    acknowledgeVisibleResult()
                     startPoll()
                     connection.awaitDisconnect()
                 } catch (failure: Throwable) {
@@ -2059,9 +2059,8 @@ class DshViewModel(
                 // Retire callbacks before waiting; every retry uses the persisted credential.
                 generation++
                 val recoveryEpoch = generation
-                liveApprovals.clear(); resolvedApprovals.clear()
-                liveQuestions.clear(); resolvedQuestions.clear()
-                attentionNotifier.cancelAll()
+                clearAttention(keepResults = true)
+                pendingReads.clear()
                 dynamicPermissionsServer = ""
                 history = emptyList(); beforeSeq = null; refreshingHistory = false; historyDirty = false; catalogDirty = false
                 historyImageReads.values.forEach { it.cancel() }; historyImageReads.clear(); historyImages.clear()
@@ -2095,15 +2094,19 @@ class DshViewModel(
             catalogReady = true
             pendingRestoredSessionId = ""
             if (chat.sessionId != restoredSession) return
-            val targetFromNotification = pendingNotificationSessionId.takeIf { id -> id.isNotBlank() && chat.sessions.any { it.id == id } }.orEmpty()
-            if (targetFromNotification.isNotBlank()) pendingNotificationSessionId = ""
+            val targetFromNotification = pendingNotificationSessionId.takeIf { id ->
+                (pendingNotificationOwner.isBlank() || pendingNotificationOwner == selectedServer) &&
+                    id.isNotBlank() && chat.sessions.any { it.id == id }
+            }.orEmpty()
+            pendingNotificationSessionId = ""
+            pendingNotificationOwner = ""
             val session = targetFromNotification.ifBlank {
                 restoredSession.takeIf { id -> chat.sessions.any { it.id == id } } ?: catalogStartSession()
             }
             if (session.isBlank()) update { copy(sessionId = "", loading = false) }
             else {
                 if (connecting) connectionStatus = "正在加载会话与控制项…"
-                val opened = prepareSession(session, preserveTasks) ?: return
+                val opened = prepareSession(session, preserveTasks, fromNotification = targetFromNotification.isNotBlank()) ?: return
                 loadSession(connection, epoch, session, opened.first, opened.second)
             }
         } catch (failure: Throwable) {
@@ -2190,7 +2193,7 @@ class DshViewModel(
                 updatedAtMs = parseSessionTimestampMs(row),
                 blank = effectiveBlank,
                 pinned = sessionId !in archived && sessionId in pinnedSet,
-                unread = sessionId !in archived && sessionId != preservedId && sessionId in unreadSessions,
+                unread = sessionId !in archived && sessionId in results.unread,
                 managedComposer = sessionPresentationComposer(row) == "managed",
             )
             if (effectiveBlank && sessionId !in archived && origin != "subagent") {
@@ -2366,9 +2369,9 @@ class DshViewModel(
             if (updated != cached) store.catalogCacheJson = JsonObject(root + (serverId to JsonObject(updated))).toString()
         }
     }
-    internal fun openSession(id: String, preservePanel: Boolean = false) {
+    internal fun openSession(id: String, preservePanel: Boolean = false, fromNotification: Boolean = false) {
         if (connecting) return
-        val opened = prepareSession(id, preservePanel) ?: return
+        val opened = prepareSession(id, preservePanel, fromNotification) ?: return
         action { connection, epoch ->
             try { loadSession(connection, epoch, id, opened.first, opened.second) }
             catch (failure: Throwable) {
@@ -2377,10 +2380,10 @@ class DshViewModel(
             }
         }
     }
-    private fun prepareSession(id: String, preservePanel: Boolean): Pair<NativeSession?, Long>? {
+    private fun prepareSession(id: String, preservePanel: Boolean, fromNotification: Boolean): Pair<NativeSession?, Long>? {
         if (chat.busy || chat.offline || !catalogReady) return null
         if (draftSaveJob?.isActive == true) flushDrafts()
-        val keepPanel = preservePanel && chat.sessionId == id && panel in RETAINED_TASK_PANELS
+        val keepPanel = !fromNotification && preservePanel && chat.sessionId == id && panel in RETAINED_TASK_PANELS
         saveImageDraft()
         cancelGitReview()
         if (!keepPanel) { retireDesktopLogin(); panel = ""; desktop.reset() }
@@ -2393,7 +2396,10 @@ class DshViewModel(
         val seededModels = if (isSubagent) emptyList() else chat.modelOptions.ifEmpty { cachedModels() }
         val seededCommands = if (isSubagent) emptyList() else chat.slashCommands.ifEmpty { cachedSlashCommands() }
         val cachedGit = sessionGitCache[id]
-        update { copy(sessionId = id, title = session?.title ?: "新会话", rows = emptyList(), queue = emptyList(), usage = null,
+        // A previously visited session can restore a scroll position far above its latest turn.
+        if (visibleTail != null && chat.sessionId != id) visibleTail = false
+        update { copy(sessionId = id, title = session?.title ?: "新会话", rows = emptyList(), overview = NativeSessionOverview(), queue = emptyList(), usage = null,
+            openAtLatest = fromNotification,
             approval = pendingApproval(id), question = pendingQuestion(id, null),
             pendingApprovals = allPendingApprovals(), pendingQuestions = allPendingQuestions(),
             hasOlder = false, loading = true, readOnly = readOnlyReason(session), cloudViewer = this@DshViewModel.cloudViewer,
@@ -2406,10 +2412,6 @@ class DshViewModel(
             permission = "", permissionCurrent = "", permissionOptions = emptyList(), planOn = false, banner = "",
             isSubagentView = isSubagent, parentSessionId = session?.parentSessionId.orEmpty(),
             gitBranchSummary = cachedGit?.first.orEmpty(), gitChangeCount = cachedGit?.second ?: 0) }
-        if (id.isNotBlank() && unreadSessions.remove(id)) {
-            syncUnreadFlagsToState()
-            acknowledgeSessionRead(id, completedTurns[id] ?: 0L)
-        }
         return session to revision
     }
     private suspend fun loadSession(connection: MobileSessionTransport, epoch: Long, id: String, session: NativeSession?, revision: Long) {
@@ -2427,6 +2429,7 @@ class DshViewModel(
                 slashCommands = slashCommands.ifEmpty { cachedSlashCommands() },
             )
         }
+        acknowledgeVisibleResult()
         fetchModelCatalog(connection, epoch, id, revision)
         ensurePermissionCatalog(connection, epoch)
         val commandsResult = runCatching {
@@ -2548,8 +2551,7 @@ class DshViewModel(
             }
         }
     }
-    private suspend fun loadHistory(connection: MobileSessionTransport, epoch: Long, id: String, older: Boolean = false) {
-        val revision = sessionRevision
+    private fun historyPayload(id: String, before: Long?): JsonObject {
         val payload = obj("sessionId" to id, "maxMessages" to 50).toMutableMap()
         (allSessions + subagentList).find { it.id == id && it.origin == "subagent" }?.let { child ->
             require(child.parentSessionId.isNotBlank()) { "子智能体缺少父会话地址，请刷新会话列表" }
@@ -2560,8 +2562,37 @@ class DshViewModel(
                 "mode" to child.subagentMode.ifBlank { "unknown" },
             )
         }
-        if (older) payload["beforeSeq"] = jsonValue(beforeSeq)
-        val result = connection.host("session.history", JsonObject(payload)).objectValue()
+        if (before != null) payload["beforeSeq"] = jsonValue(before)
+        return JsonObject(payload)
+    }
+
+    internal suspend fun readTurn(target: NativeTurn): List<NativeRow> {
+        val connection = checkNotNull(client) { "连接已断开" }
+        val id = chat.sessionId
+        val revision = sessionRevision
+        val epoch = generation
+        fun checkOwner() {
+            check(epoch == generation && revision == sessionRevision && client === connection && chat.sessionId == id) {
+                "会话已切换，请重新打开"
+            }
+        }
+        val rows = readHistoricalTurn(target) { before ->
+            checkOwner()
+            val page = connection.host("session.history", historyPayload(id, before)).objectValue()
+            checkOwner()
+            page
+        }
+        return resolveHistoryImagesWithRef(rows) { image ->
+            checkOwner()
+            val response = readImage(connection, id, image)
+            checkOwner()
+            response
+        }
+    }
+
+    private suspend fun loadHistory(connection: MobileSessionTransport, epoch: Long, id: String, older: Boolean = false) {
+        val revision = sessionRevision
+        val result = connection.host("session.history", historyPayload(id, if (older) beforeSeq else null)).objectValue()
         val projections = connection.host("session.projections", obj("sessionId" to id)).objectValue()
         if (epoch != generation || chat.sessionId != id || sessionRevision != revision) return
         val events = result.objects("events")
@@ -2622,7 +2653,7 @@ class DshViewModel(
                 currentSession()?.origin != "subagent" &&
                 (id to it.seq) !in settledNextPrompts
         }
-        update { copy(rows = nextRows, queue = nativeQueuedMessages(values), usage = nativeSessionUsage(values), olderLoading = false, error = if (catalogReady) "" else error,
+        update { copy(rows = nextRows, overview = nativeSessionOverview(values, history), queue = nativeQueuedMessages(values), usage = nativeSessionUsage(values), olderLoading = false, error = if (catalogReady) "" else error,
             title = values.string("title").ifBlank { title },
             running = isRunningNow,
             managedComposer = isManagedNow,
@@ -2638,6 +2669,7 @@ class DshViewModel(
             model = currentModel.string("model").ifBlank { model },
             nextPromptSuggestion = immediateSuggestion?.text.orEmpty(),
             nextPromptSeq = immediateSuggestion?.seq) }
+        if (!older) acknowledgeVisibleResult()
         if (!older && !isRunningNow && !isManagedNow && cachedForTurn == null && hostNextPromptEnabled() && nextRows.isNotEmpty() && chat.readOnly.isBlank() && currentSession()?.origin != "subagent") {
             fetchNextPromptSuggestionAsync(connection, epoch, id, revision, turnSeq)
         }
@@ -2654,25 +2686,17 @@ class DshViewModel(
             }) { image ->
                 if (!ownsImages()) throw CancellationException("会话已切换")
                 val cacheKey = image.attachmentId.ifBlank { image.attachmentJson }
-                val refObj = image.attachmentJson.takeIf { it.isNotBlank() }?.let { raw ->
-                    runCatching { storageJson.parseToJsonElement(raw).objectValue() }.getOrNull()
-                }?.takeIf { it.isNotEmpty() }
                 val cached = historyImages[cacheKey]
                 if (cached != null) {
                     if (cached.error.isNotEmpty()) throw IllegalStateException(cached.error)
                     obj(
-                        "attachment" to (refObj ?: obj("attachmentId" to image.attachmentId, "mediaType" to cached.mediaType)),
+                        "attachment" to obj("attachmentId" to image.attachmentId, "mediaType" to cached.mediaType),
                         "data" to cached.data,
                     )
                 } else {
                     val reading = historyImageReads.getOrPut(cacheKey) { viewModelScope.async {
                         try {
-                            val rpcPayload = if (refObj != null) {
-                                obj("sessionId" to id, "attachment" to refObj)
-                            } else {
-                                obj("sessionId" to id, "attachmentId" to image.attachmentId)
-                            }
-                            Result.success(connection.host("session.attachment", rpcPayload).objectValue())
+                            Result.success(readImage(connection, id, image))
                         } catch (failure: Exception) {
                             currentCoroutineContext().ensureActive()
                             if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
@@ -2687,6 +2711,14 @@ class DshViewModel(
                 }
             }
         }
+    }
+    private suspend fun readImage(connection: MobileSessionTransport, id: String, image: NativeImage): JsonObject {
+        val reference = image.attachmentJson.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { storageJson.parseToJsonElement(raw).objectValue() }.getOrNull()
+        }?.takeIf { it.isNotEmpty() }
+        val payload = if (reference != null) obj("sessionId" to id, "attachment" to reference)
+            else obj("sessionId" to id, "attachmentId" to image.attachmentId)
+        return connection.host("session.attachment", payload).objectValue()
     }
     private fun nativeHistoryRows() = foldNativeHistory(history).map { row -> row.copy(images = row.images.map { image ->
         val cacheKey = image.attachmentId.ifBlank { image.attachmentJson }
@@ -2713,14 +2745,16 @@ class DshViewModel(
     private fun sessionTitleFor(sessionId: String): String =
         (allSessions + subagentList + chat.sessions).find { it.id == sessionId }?.title?.takeIf { it.isNotBlank() }
             ?: if (chat.sessionId == sessionId && chat.title.isNotBlank()) chat.title else sessionId
-    internal fun openSessionFromNotification(sessionId: String) {
+    internal fun openSessionFromNotification(sessionId: String, owner: String = "") {
         if (sessionId.isBlank()) return
+        if (owner.isNotEmpty() && route == Route.Chat && owner != selectedServer) return
         if (catalogReady && !connecting && !chat.offline && (allSessions + chat.sessions).any { it.id == sessionId }) {
             pendingNotificationSessionId = ""
-            panel = ""
-            openSession(sessionId)
+            pendingNotificationOwner = ""
+            openSession(sessionId, fromNotification = true)
         } else {
             pendingNotificationSessionId = sessionId
+            pendingNotificationOwner = owner
         }
     }
     private fun effectivePermissions(): List<NativePermissionOption> = dynamicPermissions.ifEmpty { PERMISSIONS }
@@ -2823,39 +2857,76 @@ class DshViewModel(
         }
     }
     private fun syncUnreadFlagsToState() {
-        val activeId = chat.sessionId
-        allSessions = allSessions.map { it.copy(unread = !it.archived && it.id != activeId && it.id in unreadSessions) }
+        allSessions = allSessions.map { it.copy(unread = !it.archived && it.id in results.unread) }
         update { copy(sessions = allSessions.filterNot { it.archived }) }
     }
-    private fun updateUnreadRecord(item: JsonObject) {
-        val sid = item.string("sessionId")
-        if (sid.isBlank()) return
-        val completed = item["completedTurn"].number() ?: 0L
-        val readTurn = item["readTurn"].number() ?: 0L
-        val manualUnread = item["manualUnread"].flag()
-        completedTurns[sid] = completed
-        val isUnread = manualUnread || completed > readTurn
-        if (sid == chat.sessionId && isUnread && !manualUnread) {
-            unreadSessions.remove(sid)
-            acknowledgeSessionRead(sid, completed)
-        } else if (isUnread && sid != chat.sessionId) {
-            unreadSessions.add(sid)
-        } else {
-            unreadSessions.remove(sid)
+    private fun clearAttention(keepResults: Boolean = false) {
+        if (keepResults) {
+            for ((session, id) in liveApprovals.keys) attentionNotifier.cancel(session, "approval:$id")
+            for ((session, id) in liveQuestions.keys) attentionNotifier.cancel(session, "question:$id")
+        } else attentionNotifier.cancelAll()
+        liveApprovals.clear(); resolvedApprovals.clear()
+        liveQuestions.clear(); resolvedQuestions.clear()
+    }
+    private fun clearSessionResults() {
+        results.reset()
+        pendingReads.clear()
+        visibleTail = null
+    }
+    internal fun setTimelineVisible(sessionId: String, atTail: Boolean) {
+        if (chat.sessionId != sessionId) return
+        visibleTail = atTail
+        if (atTail) {
+            if (chat.openAtLatest) update { copy(openAtLatest = false) }
+            acknowledgeVisibleResult()
         }
     }
-    private fun acknowledgeSessionRead(sessionId: String, throughTurn: Long) {
+    private fun viewingResult(id: String) = foreground && route == Route.Chat &&
+        panel.isBlank() && visibleTail != false && !chat.openAtLatest && id == chat.sessionId &&
+        !chat.loading && !chat.offline && chat.error.isBlank()
+
+    private fun updateResults(event: JsonObject) {
+        results.apply(event) { id, label ->
+            if (label == null) attentionNotifier.cancel(id, "result")
+            else if (!viewingResult(id)) {
+                val row = allSessions.find { it.id == id }
+                if (row?.archived != true && row?.origin != "subagent") {
+                    attentionNotifier.notifyResult(selectedServer, id, row?.title ?: "后台会话", label)
+                }
+            }
+        }
+        syncUnreadFlagsToState()
+        acknowledgeVisibleResult()
+    }
+    private fun acknowledgeVisibleResult() {
+        val sessionId = chat.sessionId
+        if (!viewingResult(sessionId)) return
+        val throughTurn = results.acknowledgeableTurn(sessionId) ?: return
         val connection = client ?: return
         val epoch = generation
-        if (chat.offline || throughTurn <= 0L) return
+        val owner = uiOwnerEpoch
+        if (pendingReads[sessionId] == throughTurn) return
+        pendingReads[sessionId] = throughTurn
         viewModelScope.launch {
-            runCatching {
+            try {
+                if (!viewingResult(sessionId) || owner != uiOwnerEpoch || epoch != generation) return@launch
                 connection.host(
                     "sessionStatus.mark",
                     obj("args" to obj("sessionId" to sessionId, "action" to obj("type" to "acknowledge", "throughTurn" to throughTurn))),
                 )
+                if (epoch == generation && owner == uiOwnerEpoch && results.acknowledgeableTurn(sessionId) == throughTurn) {
+                    attentionNotifier.cancel(sessionId, "result")
+                    results.unread.remove(sessionId)
+                    syncUnreadFlagsToState()
+                }
+            } catch (failure: Exception) {
+                if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
+                // Keep the reminder until the host confirms a read.
+            } finally {
+                if (epoch == generation && owner == uiOwnerEpoch && pendingReads[sessionId] == throughTurn) {
+                    pendingReads.remove(sessionId)
+                }
             }
-            if (epoch == generation) unreadSessions.remove(sessionId)
         }
     }
     private fun normalizeStreamEvent(message: JsonObject): JsonObject {
@@ -2913,17 +2984,9 @@ class DshViewModel(
             }
             return
         }
-        if (type == "host/session-status-baseline") {
-            unreadSessions.clear()
-            completedTurns.clear()
-            clearNextPromptState()
-            event.objects("items").forEach(::updateUnreadRecord)
-            syncUnreadFlagsToState()
-            return
-        }
-        if (type == "host/session-unread-changed") {
-            updateUnreadRecord(event["state"].objectValue())
-            syncUnreadFlagsToState()
+        if (type == "host/session-status-baseline" || type == "host/session-unread-changed") {
+            if (type == "host/session-status-baseline") clearNextPromptState()
+            updateResults(event)
             return
         }
         val owner = event.string("sessionId")

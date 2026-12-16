@@ -277,8 +277,9 @@ function diffCardNode(diff) {
   return card;
 }
 
-/** @param {any} row */
-function renderWhaleUiToolRow(row) {
+/** @param {any} row @param {boolean} historical */
+function renderWhaleUiToolRow(row, historical) {
+  if (historical) return descNode(row.whaleUi?.title || '交互卡片', 'meta-row');
   const ui = row.whaleUi || {
     language: 'whale-ui',
     program: '',
@@ -297,12 +298,12 @@ function renderWhaleUiToolRow(row) {
   });
 }
 
-function toolRowNode(row) {
+function toolRowNode(row, /** @type {boolean} */ historical) {
   if (row.whaleUi || row.text === 'render_ui' || row.call?.name === 'render_ui') {
-    return renderWhaleUiToolRow(row);
+    return renderWhaleUiToolRow(row, historical);
   }
   // ChisaCode projected items carry a pre-digested `detail`; raw dsh events carry `call`.
-  if (!row.call) return legacyToolRowNode(row);
+  if (!row.call) return legacyToolRowNode(row, historical);
   const model = toolRowModel(row.call, { cwd: state.cwd });
   const body = document.createElement('div');
   if (model.variant === 'bash') {
@@ -328,13 +329,13 @@ function toolRowNode(row) {
 }
 
 /** ChisaCode projected `tool_call` items (Android parity path). */
-function legacyToolRowNode(row) {
+function legacyToolRowNode(row, historical = false) {
   const state = row.status === 'failed' ? 'error' : row.status === 'running' ? 'running' : row.status === 'canceled' ? 'stopped' : 'ok';
   const detail = row.detail;
   let body = null;
   if (detail?.body) {
     body = document.createElement('div');
-    if (detail.bodyKind === 'markdown') renderMarkdownInto(body, detail.body, { rowId: `legacy:${row.id}` });
+    if (detail.bodyKind === 'markdown') renderMarkdownInto(body, detail.body, { rowId: `legacy:${row.id}`, historical });
     else body.append(codeBlockNode(detail.body, { maxLines: 16 }));
   }
   return flowRowNode({
@@ -366,7 +367,7 @@ function reasoningRowNode(row) {
   });
 }
 
-function turnProcessNode(group) {
+function turnProcessNode(group, historical = false) {
   const labels = [];
   if (group.toolCalls > 0) labels.push(`${group.toolCalls} 次工具调用`);
   if (group.messages > 0) labels.push(`${group.messages} 条消息`);
@@ -389,7 +390,7 @@ function turnProcessNode(group) {
   const body = document.createElement('div');
   body.className = 'turn-process-body';
   body.classList.toggle('hidden', !open);
-  for (const row of group.rows) body.append(logRowNode(row, { nested: true }));
+  for (const row of group.rows) body.append(logRowNode(row, { nested: true, historical }));
   head.addEventListener('click', () => {
     const next = node.dataset.open !== 'true';
     if (next) flowOpen.add(group.id);
@@ -503,12 +504,12 @@ export function patchLogRowNode(existingNode, row, { nested = false } = {}) {
   return logRowNode(row, { nested });
 }
 
-export function logRowNode(row, { nested = false } = {}) {
+export function logRowNode(row, { nested = false, historical = false } = {}) {
   if (row.role === 'tool') {
-    return toolRowNode(row);
+    return toolRowNode(row, historical);
   }
   if (row.role === 'turn-process') {
-    return turnProcessNode(row);
+    return turnProcessNode(row, historical);
   }
   if (row.role === 'reasoning') {
     return reasoningRowNode(row);
@@ -592,6 +593,11 @@ export function logRowNode(row, { nested = false } = {}) {
   if (row.role === 'meta') {
     node.className = 'meta-row';
     node.textContent = row.text;
+    return node;
+  }
+  if (historical) {
+    node.className = 'assistant';
+    renderMarkdownInto(node, row.text || '', { historical: true });
     return node;
   }
   const cacheKey = `${state.sessionId || 'local'}:assistant:${nested ? 'nested' : 'top'}:${row.id}`;

@@ -1,3 +1,5 @@
+import { connectNotificationWorker } from './notification-worker.js';
+
 /**
  * Local OS notifications via the Web Notification API.
  * Gracefully degrades to a no-op outside secure contexts (e.g. LAN HTTP) or
@@ -31,38 +33,61 @@ export async function requestNotificationPermission(win = typeof window !== 'und
 export function createAttentionNotifier({ win = typeof window !== 'undefined' ? window : null, onSelectSession = null } = {}) {
   /** @type {Map<string, any>} */
   const active = new Map();
+  const container = win?.navigator?.serviceWorker;
+  /** @type {ReturnType<typeof connectNotificationWorker> | null} */
+  let connection = null;
+  container?.addEventListener('message', (/** @type {any} */ event) => {
+    if (event.data?.type !== 'wisle-notification') return;
+    for (const note of active.values()) {
+      if (note.tag === event.data.key && note.worker === event.source) note.onclick();
+    }
+  });
 
   /** @param {{ key: string, sessionId?: string, title?: string, body?: string }} payload */
   function notify({ key, sessionId, title, body }) {
     if (!key || !notificationSupported(win)) return false;
     const Ctor = win.Notification;
     if (Ctor.permission !== 'granted') return false;
+    dismiss(key);
+    const label = title || 'Wisle 需要审批';
+    const options = { body: body || '', tag: `wisle-attention:${key}`, renotify: false };
+    let note;
     try {
-      const existing = active.get(key);
-      if (existing) {
-        try { existing.close?.(); } catch { /* ignore */ }
-      }
-      const note = new Ctor(title || 'Wisle 需要审批', {
-        body: body || '',
-        tag: `wisle-attention:${key}`,
-        renotify: false,
-      });
-      active.set(key, note);
-      note.onclick = () => {
-        try { win.focus?.(); } catch { /* ignore */ }
-        try { note.close?.(); } catch { /* ignore */ }
-        active.delete(key);
-        if (sessionId && typeof onSelectSession === 'function') {
-          onSelectSession(sessionId);
-        }
-      };
-      note.onclose = () => {
-        if (active.get(key) === note) active.delete(key);
-      };
-      return true;
+      note = new Ctor(label, options);
     } catch {
-      return false;
+      // Mobile browsers that disallow new Notification require showNotification.
+      if (!container) return false;
+      const pending = { tag: '', worker: null, close() {} };
+      note = pending;
+      connection ??= connectNotificationWorker(container);
+      void connection.then(async ({ registration, clientId }) => {
+        if (active.get(key) !== pending) return;
+        const tag = `wisle:${clientId}:${win.crypto.randomUUID()}`;
+        pending.tag = tag;
+        pending.worker = /** @type {any} */ (registration.active);
+        pending.close = () => {
+          void registration.getNotifications({ tag }).then((items) => {
+            for (const item of items) item.close();
+          }).catch(() => { /* The browser may already have retired the notification registration. */ });
+        };
+        await registration.showNotification(label, { ...options, tag, data: { clientId } });
+        if (active.get(key) !== pending) pending.close();
+      }).catch(() => {
+        connection = null;
+        if (active.get(key) === pending) active.delete(key);
+      });
     }
+    active.set(key, note);
+    note.onclick = () => {
+      if (active.get(key) !== note) return;
+      try { win.focus?.(); } catch { /* ignore */ }
+      dismiss(key);
+      if (sessionId) onSelectSession?.(sessionId);
+    };
+    note.onclose = () => {
+      if (active.get(key) === note) active.delete(key);
+    };
+    return true;
   }
 
   /** @param {string} key */
@@ -73,11 +98,10 @@ export function createAttentionNotifier({ win = typeof window !== 'undefined' ? 
     try { note.close?.(); } catch { /* ignore */ }
   }
 
-  function clear() {
-    for (const note of active.values()) {
-      try { note.close?.(); } catch { /* ignore */ }
+  function clear({ keepResults = false } = {}) {
+    for (const key of active.keys()) {
+      if (!keepResults || !key.startsWith('result:')) dismiss(key);
     }
-    active.clear();
   }
 
   return {

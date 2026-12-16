@@ -1554,6 +1554,10 @@ class DshViewModelRemoteTest {
     }
 
     private class RecordingNotifier : AttentionNotifier {
+        val results = mutableListOf<Pair<String, String>>()
+        override fun notifyResult(owner: String, sessionId: String, sessionTitle: String, status: String) {
+            results += sessionId to status
+        }
         val approvals = mutableListOf<Triple<String, String, String>>()
         val questions = mutableListOf<Triple<String, String, String>>()
         val cancelled = mutableListOf<Pair<String, String>>()
@@ -1622,6 +1626,70 @@ class DshViewModelRemoteTest {
         runCurrent()
         assertTrue(vm.chat.pendingQuestions.isEmpty())
         assertTrue(notifier.cancelled.contains("s2" to "question:q-bg"))
+    }
+
+    @Test fun taskResultsSurviveDozeAndReconnectWithoutReplayingOldOrReadTurns() = remoteTest {
+        val notifier = RecordingNotifier()
+        val clients = mutableListOf<FakeRelay>()
+        val vm = DshViewModel(
+            store = FakeStore(),
+            createClient = { offer, saved, _, persist, mux, _ ->
+                FakeRelay(offer, saved, persist, mux).also { clients += it }
+            },
+            attentionNotifier = notifier,
+        )
+        models += vm
+        vm.start(); runCurrent()
+        val relay = clients.single()
+        fun record(id: String, turn: Int, read: Int = 0, failed: Boolean = false, kind: String = "") =
+            obj("sessionId" to id, "completedTurn" to turn, "readTurn" to read, "failed" to failed, "endKind" to kind)
+        fun baseline(vararg items: JsonObject) = obj("type" to "host/session-status-baseline", "items" to items.toList())
+        fun change(item: JsonObject) = obj("type" to "host/session-unread-changed", "state" to item)
+
+        relay.emitMuxEvent(baseline(record("s2", 3)))
+        runCurrent()
+        assertTrue(notifier.results.isEmpty())
+        vm.onBackground()
+        val before = relay.hostCalls.size
+        repeat(2) { relay.emitMuxEvent(change(record("s1", 1))) }
+        relay.emitMuxEvent(change(record("s2", 4, failed = true)))
+        runCurrent()
+        assertEquals(before, relay.hostCalls.size)
+        assertTrue(vm.chat.sessions.single { it.id == "s1" }.unread)
+        assertEquals(listOf("s1" to "本轮已完成", "s2" to "执行失败"), notifier.results)
+        vm.onForeground(); runCurrent()
+        assertEquals(1, relay.hostCalls.count { it.first == "sessionStatus.mark" })
+        assertFalse(vm.chat.sessions.single { it.id == "s1" }.unread)
+        relay.disconnect(IllegalStateException("network interrupted")); runCurrent()
+        advanceTimeBy(1_000); runCurrent()
+        val next = clients.last()
+        assertNotSame(relay, next)
+        val snapshot = baseline(record("s1", 1, 1), record("s2", 5, kind = "aborted"))
+        repeat(2) { next.emitMuxEvent(snapshot) }
+        relay.emitMuxEvent(change(record("s2", 6)))
+        runCurrent()
+        assertEquals(3, notifier.results.size)
+        assertEquals("s2" to "已停止", notifier.results.last())
+        next.emitMuxEvent(change(record("s2", 5, 5)))
+        runCurrent()
+        assertTrue("s2" to "result" in notifier.cancelled)
+        vm.openSessionFromNotification("s2", "different computer"); runCurrent()
+        assertEquals("s1", vm.chat.sessionId)
+        vm.setTimelineVisible("s1", false)
+        next.emitMuxEvent(change(record("s1", 2)))
+        runCurrent()
+        assertTrue(vm.chat.sessions.single { it.id == "s1" }.unread)
+        vm.setTimelineVisible("s1", true); runCurrent()
+        assertFalse(vm.chat.sessions.single { it.id == "s1" }.unread)
+        vm.panel = "settings"
+        next.emitMuxEvent(change(record("s1", 3)))
+        runCurrent()
+        vm.openSessionFromNotification("s2", vm.selectedServer)
+        runCurrent()
+        assertTrue(vm.chat.sessions.single { it.id == "s1" }.unread)
+        assertTrue(vm.chat.openAtLatest)
+        vm.setTimelineVisible("s2", true)
+        assertFalse(vm.chat.openAtLatest)
     }
 
     @Test fun openSessionFromNotificationSwitchesImmediatelyAndWhenDeferred() = remoteTest {
@@ -1724,7 +1792,7 @@ class DshViewModelRemoteTest {
                 "settings.describe" -> settingsDescribeReply
                 "settings.mutate" -> settingsMutateHandler(payload["args"].objectValue())
                 "credentials.describe" -> credentialsDescribeReply
-                "credentials.set", "credentials.unset", "respond", "session.selectModel" -> obj()
+                "credentials.set", "credentials.unset", "respond", "session.selectModel", "sessionStatus.mark" -> obj()
                 else -> error("unexpected host method $method")
             }
         }

@@ -526,7 +526,7 @@ export function attachChisaCodeSubscriptions(paired, transport = 'chisacode') {
       state.connLabel = paired.getAuthError?.()?.message || phase.label;
       if (phase.phase !== 'online') {
         stopHistoryPoll();
-        stopMux();
+        stopMux({ keepResults: true });
         // Retired reply addresses must not survive an offline decision made
         // on another device. Live items are replayed on subscription.
         state.pendingApprovals = [];
@@ -790,7 +790,7 @@ window.addEventListener('pageshow', (event) => {
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  void resumeRemoteConnection();
+  void resumeRemoteConnection().then(() => emit(AppEvents.READ_VISIBLE_RESULT));
   // Polling pauses while hidden; catch up once when the tab returns.
   if (state.connected && !composerOffline() && (currentRow()?.running || state.outbox.length)) void pullCurrentHistory();
 });

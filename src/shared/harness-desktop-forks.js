@@ -118,6 +118,9 @@ const FORK_FILE_MARKERS = [
   { file: 'packages/client/ui-workspace/src/client/navigation.ts', includes: ['scratchCwd', 'registerDirectoryAction'] },
   { file: 'packages/client/ui-workspace/src/client/shortcuts.ts', includes: ['workspace.reveal', 'openWorkspacePath'] },
   { file: 'packages/client/ui-session-panel/src/client/index.ts', includes: ['shell.titlebar.trailing'], excludes: ['conversation.session.header.utilities'] },
+  // Mobile result notifications use the same optional exit kind on live and reconnected feeds.
+  { file: 'packages/client/ui-session-status/src/index.ts', includes: ['endKind', 'completedTurn'] },
+  { file: 'packages/client/ui-session-status/src/types.ts', includes: ['endKind?', 'SessionReadState'] },
   { file: 'packages/client/ui-titlebar/src/client/apply.ts', includes: ['surfaces.toggle', 'terminal.drawer.toggle'] },
   { file: 'packages/client/ui-surfaces/src/client/apply.ts', includes: ['surfaces.whale-ui', 'openResourceIn', 'openTabIn', 'subscribeOpenWorkbenchFile'] },
   { file: 'packages/client/ui-surfaces/src/client/index.ts', includes: ['WhaleUiOwnerProps'] },

@@ -17,6 +17,7 @@ export const AppEvents = Object.freeze({
   RENDER_COMPOSER: 'render:composer',
   RENDER_SLASH_POP: 'render:slash-pop',
   RENDER_LOG: 'render:log',
+  READ_VISIBLE_RESULT: 'session:read-visible-result',
   RENDER_APPROVAL: 'render:approval',
   RENDER_SESSIONS: 'render:sessions',
   RENDER_DRAWER: 'render:drawer',

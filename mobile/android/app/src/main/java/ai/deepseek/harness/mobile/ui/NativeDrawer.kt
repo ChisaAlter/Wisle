@@ -81,9 +81,10 @@ internal fun NativeDrawer(
 ) {
     val colors = dsh()
     val preferences = LocalMobilePreferences.current
-    val viewMode = preferences?.drawerViewMode ?: "grouped"
+    var statusFilter by rememberSaveable { mutableStateOf("all") }
+    val viewMode = if (statusFilter == "all") preferences?.drawerViewMode ?: "grouped" else "flat"
     val sortBy = preferences?.drawerSortBy ?: "manual"
-    val showArchived = preferences?.drawerShowArchived ?: false
+    val showArchived = statusFilter == "all" && preferences?.drawerShowArchived == true
 
     var collapsedWorkspaces by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var pinnedSectionExpanded by rememberSaveable { mutableStateOf(true) }
@@ -124,12 +125,19 @@ internal fun NativeDrawer(
             if (dirHit || matched.any { it.origin != "subagent" }) g.copy(sessions = matched) else null
         }
     }
-    val flatSessions = remember(state.sessions, state.sessionId, trimmedQuery) {
+    val inbox = rememberPendingInbox(state)
+    val flatSessions = remember(state.sessions, state.sessionId, state.running, inbox, trimmedQuery, statusFilter) {
         state.sessions
             .filter { row ->
                 !row.archived &&
                     row.origin != "subagent" &&
                     (!row.blank || row.id == state.sessionId) &&
+                    when (statusFilter) {
+                        "running" -> if (row.id == state.sessionId) state.running else row.running
+                        "waiting" -> isSessionAwaitingAttention(state, row.id)
+                        "unread" -> row.unread
+                        else -> true
+                    } &&
                     (trimmedQuery.isBlank() ||
                         row.title.contains(trimmedQuery, ignoreCase = true) ||
                         row.workspace.contains(trimmedQuery, ignoreCase = true))
@@ -281,6 +289,15 @@ internal fun NativeDrawer(
             )
         }
 
+        WisleSegmentedControl(
+            options = listOf("all" to "全部", "running" to "运行中", "waiting" to "待处理", "unread" to "未读"),
+            selectedKey = statusFilter,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            onSelect = {
+                statusFilter = it
+                selectedIds = emptyList()
+            },
+        )
         AnimatedVisibility(visible = inlineSearchOpen) {
             Column(
                 Modifier
@@ -669,6 +686,7 @@ internal fun NativeDrawer(
                     Text(
                         when {
                             trimmedQuery.isNotBlank() -> "当前列表中没有匹配「$trimmedQuery」的会话"
+                            statusFilter != "all" -> "当前没有符合条件的会话"
                             state.connected -> "还没有会话，开始一次新对话"
                             isCloud -> "正在同步云端空间上的会话…"
                             else -> "正在同步电脑上的会话…"
@@ -898,7 +916,7 @@ private fun DrawerSessionRow(
     val colors = dsh()
     val guideColor = colors.borderL2
     val rowStatus = when {
-        awaitingApproval -> "等待审批"
+        awaitingApproval -> "待处理"
         isRunning -> "正在进行"
         row.unread -> "有新回复"
         else -> "空闲"
@@ -954,7 +972,7 @@ private fun DrawerSessionRow(
                                 trackColor = colors.accentSoft,
                                 strokeWidth = 1.7.dp,
                             )
-                            row.unread && !active -> Box(Modifier.size(7.dp).background(colors.accent, CircleShape))
+                            row.unread -> Box(Modifier.size(7.dp).background(colors.accent, CircleShape))
                         }
                     }
                     Column(Modifier.weight(1f)) {

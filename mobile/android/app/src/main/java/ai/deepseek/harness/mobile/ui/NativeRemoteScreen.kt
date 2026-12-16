@@ -77,6 +77,14 @@ internal fun NativeRemoteScreen(
     var confirmation by rememberSaveable(vm.uiOwnerEpoch, vm.chat.sessionId) { mutableStateOf("") }
     val selectedSession = vm.allSessions.find { it.id == selectedSessionId }
     val selectedWorkspace = vm.workspaces.find { it.id == selectedWorkspaceId }
+    val overlayOpen = vm.panel.isNotBlank() || selectedSession != null || selectedWorkspace != null || confirmation.isNotBlank()
+    LaunchedEffect(vm.chat.openAtLatest) {
+        if (vm.chat.openAtLatest) {
+            selectedSessionId = ""
+            selectedWorkspaceId = ""
+            confirmation = ""
+        }
+    }
     val chatUiState = rememberSaveableStateHolder()
     val trackedStateKeys = remember { mutableListOf<String>() }
     val taskPage = vm.panel in setOf("browse", "sessions")
@@ -181,7 +189,8 @@ internal fun NativeRemoteScreen(
                         onPanel = { target ->
                             when (target) {
                                 "new" -> vm.openNewSessionPanel()
-                                "diff" -> vm.openDesktop("diff")
+                                "diff", "files", "terminal" -> vm.openDesktop(target)
+                                "usage" -> { vm.settingsSection = "usage"; vm.panel = "settings" }
                                 else -> vm.panel = target
                             }
                         },
@@ -190,12 +199,15 @@ internal fun NativeRemoteScreen(
                         onAttachment = onAttachment,
                         onRemoveAttachment = vm::removeImage,
                         onLeave = vm::leaveComputer,
-                        showConnectionNotice = vm.panel.isBlank() && selectedSession == null && selectedWorkspace == null && confirmation.isBlank(),
+                        showConnectionNotice = !overlayOpen,
+                        timelineObscured = overlayOpen,
                         applySystemBarInsets = true,
                         subagentCount = subagentCount,
                         onTakePhoto = onTakePhoto,
                         onSelectGallery = onSelectGallery,
                         onOpenGit = vm::openGit,
+                        onReadTurn = vm::readTurn,
+                        onTimelineVisible = vm::setTimelineVisible,
                         onOpenSubagents = vm::openSubagentsPanel,
                         onReturnParent = vm::returnToParentSession,
                         onNewInWorkspace = { wsId -> vm.createSession(wsId, vm.selectedAgentPresetId) },

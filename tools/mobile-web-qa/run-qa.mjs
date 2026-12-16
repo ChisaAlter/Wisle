@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startQaServer, qaServerOptions, qaServerUrl } from './server.mjs';
+import { prepareSessionPanel, verifySessionPanel, verifyUnreadFilter } from './session-panel.mjs';
 
 function loadPlaywright() {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -202,7 +203,7 @@ async function main() {
     }));
     assert(view.childRows === 0, `subagent rows rendered: ${view.childRows}`);
     assert(!view.titles.includes('子任务：跑测试'), `subagent title leaked: ${view.titles}`);
-    assert(view.metas.some((text) => text.includes('1 个 subagent')), `count hint missing: ${view.metas}`);
+    assert(view.metas.some((text) => text.includes('1 个子智能体')), `count hint missing: ${view.metas}`);
   });
   await check('活会话菜单没有删除', async () => {
     await page.evaluate(() => {
@@ -215,7 +216,7 @@ async function main() {
       () => [...document.querySelectorAll('#sheet-root .sheet-item')].map((node) => node.textContent),
     );
     assert(labels.some((label) => label.includes('归档')), `archive missing: ${labels}`);
-    assert(labels.some((label) => label.includes('Fork')), `fork missing: ${labels}`);
+    assert(labels.some((label) => label.includes('创建分支会话')), `fork missing: ${labels}`);
     assert(!labels.some((label) => label === '删除' || label.includes('删除会话')), `live delete leaked: ${labels}`);
     await page.evaluate(() => document.querySelector('#sheet-root .sheet-mask')?.click());
   });
@@ -232,6 +233,7 @@ async function main() {
   });
 
   await check('打开会话：host history + 富渲染 + XSS 安全', async () => {
+    await page.evaluate(prepareSessionPanel);
     await clickByText(page, '#session-list .session', '会话 1');
     await waitFor(page, () => document.querySelectorAll('#log > *').length > 20, 'timeline rendered');
     const state = await page.evaluate(() => ({
@@ -260,6 +262,9 @@ async function main() {
     assert(state.link === 'https://example.com/doc', 'markdown link missing');
   });
   await shot('mobile-web-phase1-timeline');
+
+  await check('会话详情、旧轮次与已加载消息跳转保留草稿', () => verifySessionPanel(page));
+  await check('未读筛选跟随电脑端已读状态', () => verifyUnreadFilter(page));
 
   await check('向上分页：seq 去重 + 滚动锚点保持', async () => {
     await page.evaluate(() => { document.querySelector('#log').scrollTop = 120; });
@@ -306,11 +311,17 @@ async function main() {
   }, { eventSeq: seq, eventText: text });
 
   await check('流事件：阅读历史时保持位置不拉底', async () => {
-    const before = await page.evaluate(() => document.querySelector('#log').scrollTop);
+    // Spacer estimates can change scrollTop while keeping the message exactly in place.
+    const position = () => page.evaluate(() => {
+      const log = document.querySelector('#log');
+      const row = [...log.children].find((item) => item.textContent === '用户第 185 条');
+      return row.getBoundingClientRect().top - log.getBoundingClientRect().top;
+    });
+    const before = await position();
     await emitMuxEvent(500, '阅读历史时到达的流事件');
     await waitFor(page, () => document.querySelector('#jump-bottom').hasAttribute('data-unseen'), 'unread while browsing history');
-    const after = await page.evaluate(() => document.querySelector('#log').scrollTop);
-    assert(after === before, `scrollTop yanked ${before} → ${after}`);
+    const after = await position();
+    assert(after === before, `reading position moved ${before} → ${after}`);
     await page.click('#jump-bottom');
     await waitFor(page, () => [...document.querySelectorAll('#log .assistant')]
       .filter(n => n.textContent.includes('阅读历史时到达的流事件')).length === 1, 'stream row appended once');
@@ -328,7 +339,7 @@ async function main() {
     }));
     assert(view.rows === 1, `stale rows still in log: ${view.rows}`);
     assert(view.staleAssistant === 0, 'previous session rows leaked under the new session');
-    assert(view.placeholder.includes('载入会话失败'), `placeholder copy: ${view.placeholder}`);
+    assert(view.placeholder.includes('加载会话失败'), `placeholder copy: ${view.placeholder}`);
     assert(view.placeholder.includes('timeline exploded'), 'daemon error text missing from placeholder');
   });
   await shot('mobile-web-phase3-open-failure');
@@ -364,7 +375,7 @@ async function main() {
     await page.click('#model-chip');
     await waitFor(page, () => document.querySelectorAll('#sheet-root .mode-row').length >= 2, 'model rows');
     const copy = await page.evaluate(() => document.querySelector('#sheet-root').textContent);
-    assert(copy.includes('可调整思考强度'), 'reasoning hint missing on R3');
+    assert(copy.includes('支持思考'), 'reasoning hint missing on R3');
     await clickByText(page, '#sheet-root .mode-row', 'Lite');
     await waitFor(
       page,
@@ -538,13 +549,13 @@ async function main() {
   await check('新会话：已有工作区 + 无目录 + 浏览本机；零 createAgent', async () => {
     await openDrawer(page);
     await clickId(page, 'new-session');
-    await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('无工作区文件夹'), 'chooser');
+    await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('无工作目录'), 'chooser');
     const labels = await page.evaluate(
       () => [...document.querySelectorAll('#sheet-root .sheet-item')].map((node) => node.textContent),
     );
     assert(labels.some((label) => label.includes('mobile')), `workspace missing: ${labels}`);
-    assert(labels.some((label) => label.includes('浏览本机目录')), `browse missing: ${labels}`);
-    await clickByText(page, '#sheet-root .sheet-item', '浏览本机目录');
+    assert(labels.some((label) => label.includes('浏览电脑目录')), `browse missing: ${labels}`);
+    await clickByText(page, '#sheet-root .sheet-item', '浏览电脑目录');
     await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('使用此目录'), 'browse listing');
     const clickedDir = await page.evaluate(() => {
       const hit = [...document.querySelectorAll('#sheet-root .sheet-item')]
@@ -555,7 +566,7 @@ async function main() {
     });
     assert(clickedDir, 'new-app directory row missing');
     await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('/repo/new-app'), 'entered new-app');
-    await clickByText(page, '#sheet-root .task-actions button', '使用此目录作为工作区');
+    await clickByText(page, '#sheet-root .task-actions button', '使用此目录');
     await waitFor(page, () => !document.querySelector('#sheet-root .sheet'), 'chooser closed');
     const created = await qaCalls(page, 'workspace.create');
     const sessions = await qaCalls(page, 'session.create');
@@ -565,7 +576,7 @@ async function main() {
     assert(agents.length === 0, `createAgent leaked: ${JSON.stringify(agents)}`);
   });
 
-  await check('Git：胶囊 Commit & push；创建并检出分支', async () => {
+  await check('Git：胶囊 提交并推送；新建并切换分支', async () => {
     await openDrawer(page);
     await clickByText(page, '#session-list .session', '会话 1');
     await waitFor(page, () => document.querySelectorAll('#log > *').length > 2, 's-1 open');
@@ -573,15 +584,15 @@ async function main() {
     await clickId(page, 'nav-workspace');
     await waitFor(page, () => document.querySelector('#options .git-capsule'), 'git capsule');
     const primary = await page.evaluate(() => document.querySelector('#options .cap-primary')?.textContent || '');
-    assert(primary.includes('Commit & push') || primary.includes('Commit'), `primary: ${primary}`);
+    assert(['提交并推送', '提交'].includes(primary), `primary: ${primary}`);
     // refreshGit can replace the capsule between pointer-down and pointer-up.
     // Dispatch on the current control, then verify the actual branch RPC/UI.
     await page.$eval('#options .cap-branch', (node) => node.click());
-    await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('创建并检出'), 'branch sheet');
+    await waitFor(page, () => document.querySelector('#sheet-root .sheet')?.textContent.includes('新建并切换'), 'branch sheet');
     await setInput(page, '#sheet-root input.paste', 'qa-branch');
-    await clickByText(page, '#sheet-root .sheet-item', '创建并检出分支「qa-branch」');
+    await clickByText(page, '#sheet-root .sheet-item', '新建并切换分支「qa-branch」');
     await waitFor(page, () => document.querySelector('#dialog-root .dialog'), 'create dialog');
-    await clickByText(page, '#dialog-root .dialog button', 'Create branch');
+    await clickByText(page, '#dialog-root .dialog button', '新建分支');
     await waitFor(
       page,
       () => !document.querySelector('#dialog-root .dialog')
@@ -591,7 +602,7 @@ async function main() {
     await page.click('#close-settings');
   });
 
-  await check('Git：Commit & push 先 commit 再 push', async () => {
+  await check('Git：提交并推送 先 commit 再 push', async () => {
     await openDrawer(page);
     await clickId(page, 'nav-workspace');
     await waitFor(page, () => document.querySelector('#options .git-capsule'), 'git capsule');
@@ -610,8 +621,8 @@ async function main() {
     await waitFor(
       page,
       () => (document.querySelector('#options .cap-branch')?.textContent || '').includes('main')
-        && (document.querySelector('#options .cap-primary')?.textContent || '').includes('Commit & push'),
-      'primary Commit & push restored',
+        && (document.querySelector('#options .cap-primary')?.textContent || '').includes('提交并推送'),
+      'primary 提交并推送 restored',
     );
     await page.click('#options .cap-primary');
     await waitFor(
@@ -686,7 +697,7 @@ async function main() {
       };
       localStorage.setItem(key, JSON.stringify(all));
     });
-    await clickByText(page, '#options button', '断开这台设备');
+    await clickByText(page, '#options button', '断开此电脑');
     await waitFor(page, () => !document.querySelector('#screen-connect').classList.contains('hidden'), 'connect screen');
     const view = await page.evaluate(() => ({
       rows: [...document.querySelectorAll('#saved-computers .saved-open')].map((row) => row.textContent),
@@ -707,8 +718,8 @@ async function main() {
     });
     const armed = await page.evaluate(() => [...document.querySelectorAll('#saved-computers .saved-row')]
       .map(row => row.textContent));
-    assert(armed.length === 2 && armed[0].includes('Whale Studio') && armed[0].includes('确认忘记'), 'first click must only request confirmation');
-    await clickByText(page, '#saved-computers .saved-forget', '确认忘记');
+    assert(armed.length === 2 && armed[0].includes('Whale Studio') && armed[0].includes('确认移除'), 'first click must only request confirmation');
+    await clickByText(page, '#saved-computers .saved-forget', '确认移除');
     await waitFor(page, () => document.querySelectorAll('#saved-computers .saved-row').length === 1, 'row removed after forget');
   });
 

@@ -8,6 +8,8 @@ export interface SessionReadState {
   readonly completedTurn: number
   /** Whether {@link SessionReadState.completedTurn} ended with an execution error; older history reads as success. */
   readonly failed: boolean
+  /** Nonstandard exits (for example a cancellation) without message or error content. */
+  readonly endKind?: string
   readonly readTurn: number
   readonly manualUnread: boolean
 }

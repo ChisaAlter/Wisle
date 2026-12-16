@@ -54,6 +54,74 @@ test('createAttentionNotifier posts notification in secure context, focuses & de
   assert.equal(created[1].closed, false);
   notifier.dismiss('approval:a2');
   assert.equal(created[1].closed, true);
+  created[1].onclick();
+  assert.deepEqual(selected, ['s2']);
+});
+
+test('worker notifications handle replacement, early dismissal and clicks from their own worker only', async () => {
+  const selected = [];
+  const shown = [];
+  const closed = [];
+  let onMessage;
+  let resolveRegistration;
+  const registering = new Promise((resolve) => { resolveRegistration = resolve; });
+  const worker = {
+    state: 'activated',
+    postMessage(message, [port]) {
+      assert.equal(message, 'wisle-client');
+      port.postMessage('tab-1');
+      port.close();
+    },
+  };
+  const posted = Promise.withResolvers();
+  const pending = Promise.withResolvers();
+  const registration = {
+    active: worker,
+    async showNotification(title, options) {
+      shown.push(options);
+      if (title === 'pending') await pending.promise;
+      else posted.resolve();
+    },
+    async getNotifications({ tag }) { return [{ close: () => closed.push(tag) }]; },
+  };
+  const win = {
+    isSecureContext: true,
+    crypto: globalThis.crypto,
+    Notification: class {
+      static permission = 'granted';
+      constructor() { throw new TypeError('Use ServiceWorkerRegistration.showNotification'); }
+    },
+    navigator: { serviceWorker: {
+      addEventListener(type, handler) { if (type === 'message') onMessage = handler; },
+      register: () => registering,
+    } },
+  };
+  const notifier = createAttentionNotifier({ win, onSelectSession: (id) => selected.push(id) });
+  notifier.notify({ key: 'approval:a', sessionId: 'a' });
+  notifier.clear();
+  notifier.notify({ key: 'result:b', sessionId: 'b', title: 'pending' });
+  notifier.notify({ key: 'result:c', sessionId: 'c' });
+  resolveRegistration(registration);
+  await posted.promise;
+  assert.equal(shown.length, 2);
+  const [first, second] = shown;
+  assert.deepEqual(second.data, { clientId: 'tab-1' });
+  notifier.notify({ key: 'result:b', sessionId: 'b', title: 'replacement' });
+  pending.resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(shown.length, 3);
+  assert.ok(closed.includes(first.tag));
+  assert.ok(!closed.includes(shown[2].tag));
+  const click = (item, source = worker) => onMessage({ source, data: { type: 'wisle-notification', key: item.tag } });
+  click(first);
+  click(second, {});
+  assert.deepEqual(selected, []);
+  notifier.clear({ keepResults: true });
+  click(second);
+  click(second);
+  notifier.clear();
+  click(shown[2]);
+  assert.deepEqual(selected, ['c']);
 });
 
 test('createAttentionNotifier does not post when permission is denied', () => {
