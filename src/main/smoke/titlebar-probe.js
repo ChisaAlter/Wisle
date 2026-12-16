@@ -523,7 +523,8 @@ async function openActiveSessionForWalk(wc, timeoutMs = 8_000) {
     const hasTitlebar = Boolean(document.querySelector('#dshd-shell-titlebar-trailing'))
       || visible(document.querySelector('[data-desktop-trailing-bar]'))
       || visible(document.querySelector('[data-desktop-header-overflow-btn="true"]'));
-    return composerReady && hasTitlebar;
+    const leftHero = document.querySelector('[data-phase]')?.getAttribute('data-phase') !== 'hero';
+    return composerReady && hasTitlebar && leftHero;
   })()`), timeoutMs);
   return settled
     ? { ok: true, clicked: true, mode: 'active', label: pick.label }
@@ -565,8 +566,16 @@ async function probeActiveTitlebarControls(wc, timeoutMs = 3_000) {
  */
 async function ensureTitlebarReadyForSmokeProbe(wc) {
   const initial = await readVisibleTitlebarButtons(wc);
-  if (initial.mode === 'classic' || initial.mode === 'desktop-tabs-active') {
+  if (initial.mode === 'desktop-tabs-active') {
     return { ok: true, mode: initial.mode, switchedToClassic: false };
+  }
+  if (initial.mode === 'classic') {
+    const summary = summarizeTitlebarControls(initial.buttons);
+    if (summary.branch && summary.git) {
+      return { ok: true, mode: 'classic', switchedToClassic: false };
+    }
+    const active = await openActiveSessionForWalk(wc, 6_000);
+    return { ok: active.ok, mode: 'classic', switchedToClassic: false };
   }
   if (initial.mode === 'desktop-tabs-hero' && !initial.orphanInHero) {
     const active = await openActiveSessionForWalk(wc, 6_000);

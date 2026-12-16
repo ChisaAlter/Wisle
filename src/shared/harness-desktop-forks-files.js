@@ -88,6 +88,7 @@ const FORK_FILES = [
   'packages/client/ui-conversation/tests/composer-seat-styles.client.spec.ts',
   'packages/client/ui-conversation/tests/draft-attachment-retention.client.spec.ts',
   'packages/client/ui-conversation/tests/end-reserve-styles.client.spec.ts',
+  'packages/client/ui-conversation/tests/header-titlebar-crowding.client.spec.ts',
   'packages/client/ui-conversation/tests/input-bar.client.spec.tsx',
   'packages/client/ui-conversation/tests/input-edit-session.client.spec.ts',
   'packages/client/ui-conversation/tests/next-prompt.host.spec.ts',

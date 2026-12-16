@@ -121,7 +121,15 @@ try {
     assert.equal(await page.locator('html[data-dsh-whale-mode]').count(), 0);
     await page.screenshot({ path: path.join(output, 'bots-desktop.png') });
 
-    await page.locator('#dshpad-ball').click();
+    const sessionPanelToggle = page.locator('[data-session-panel-toggle]');
+    if (await sessionPanelToggle.isVisible().catch(() => false)) {
+      if (await sessionPanelToggle.getAttribute('aria-expanded') !== 'true') {
+        await sessionPanelToggle.click();
+      }
+      await page.locator('[data-session-panel] [data-row-part="body"]').filter({ hasText: '画布' }).click();
+    } else {
+      await page.locator('#dshpad-ball').click();
+    }
     await page.getByText('今日工作台', { exact: true }).waitFor();
     await page.locator('.dshpad-root iframe').waitFor();
     const frame = page.frameLocator('.dshpad-root iframe');
