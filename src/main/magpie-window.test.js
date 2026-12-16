@@ -132,6 +132,10 @@ function loadWithMocks(t, { openExternalCalls = [] } = {}) {
     currentTheme: () => ({ scheme: 'dark' }),
   };
   let mockMaximized = false;
+  const mockWindowIcon = { __kind: 'mock-icon-image' };
+  const windowMock = {
+    iconImage: () => mockWindowIcon,
+  };
   const nativeMotionMock = {
     enableNativeWindowMotion: () => {},
     isNativeWindowMaximized: () => mockMaximized,
@@ -145,6 +149,7 @@ function loadWithMocks(t, { openExternalCalls = [] } = {}) {
     if (request === 'electron') return electronMock;
     if (request === './open-external') return openExternalMock;
     if (request === './chrome') return chromeMock;
+    if (request === './window') return windowMock;
     if (request === './native-window-motion') return nativeMotionMock;
     return originalLoad.call(this, request, parent, isMain);
   };
@@ -156,6 +161,7 @@ function loadWithMocks(t, { openExternalCalls = [] } = {}) {
   const mod = require('./magpie-window');
   return {
     mod,
+    mockWindowIcon,
     createdWindows,
     createdViews,
     partitions,
@@ -180,7 +186,7 @@ test('buildMagpieTargetUrl enforces loopback URL and injects initial theme witho
 
 test('openMagpieWindow mounts zero-injection sandboxed WebContentsView and guards shell/external navigation', (t) => {
   const openExternalCalls = [];
-  const { mod, createdWindows, createdViews, partitions } = loadWithMocks(t, { openExternalCalls });
+  const { mod, mockWindowIcon, createdWindows, createdViews, partitions } = loadWithMocks(t, { openExternalCalls });
 
   mod.openMagpieWindow({
     url: 'http://127.0.0.1:3430/?k=abc',
@@ -193,6 +199,7 @@ test('openMagpieWindow mounts zero-injection sandboxed WebContentsView and guard
   assert.equal(createdViews.length, 1);
   const win = createdWindows[0];
   const view = createdViews[0];
+  assert.equal(win.options.icon, mockWindowIcon, 'Magpie window must use iconImage() rather than hardcoded icon.ico');
 
   // Outer shell loads preload + magpie-shell.html, denies popups and remote navigation
   assert.equal(path.basename(win.options.webPreferences.preload), 'magpie-shell.js');
