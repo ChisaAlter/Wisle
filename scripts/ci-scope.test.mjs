@@ -394,8 +394,11 @@ test('windows-harness supports targeted leaf PR runs and full suites while windo
     assertActiveStep(step, expectedIf)
   }
   const winSmokeIdx = winSteps.findIndex(s => splitLogicalShellCommands(s.run).includes('npm run smoke:packaged'))
-  const winPackLauncherIdx = winSteps.findIndex(s => splitLogicalShellCommands(s.run).includes('npm run pack:launcher'))
-  assert.ok(winSmokeIdx >= 0 && winPackLauncherIdx > winSmokeIdx, 'windows must run pack:launcher after smoke:packaged')
+  const winPackLauncherIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'npm run pack:launcher')
+  const winVerifyLauncherIdx = winSteps.findIndex(s => String(s.run || '').includes('dist-launcher/win-unpacked/Wisle Launcher.exe'))
+  assert.ok(winSmokeIdx >= 0 && winPackLauncherIdx > winSmokeIdx, 'windows must run pack:launcher as its own step after smoke:packaged')
+  assert.ok(winVerifyLauncherIdx > winPackLauncherIdx, 'windows must verify launcher artifacts in a separate step after pack:launcher')
+  assertActiveStep(winSteps[winVerifyLauncherIdx], "needs.scope.outputs.packaging == 'true'")
   const winSetupHarnessIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'npm run setup:harness')
   const winFreshnessIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'node scripts/check-harness-client-freshness.mjs')
   assert.ok(winSetupHarnessIdx >= 0 && winFreshnessIdx > winSetupHarnessIdx, 'windows must run freshness gate after setup:harness')
