@@ -352,9 +352,9 @@ describe('workspace browser rows', () => {
   })
 
   it.each([
-    ['approval', '等待审批'],
-    ['plan-review', '计划待审'],
-    ['question', '等待回答'],
+    ['approval', '待审批'],
+    ['plan-review', '待审计划'],
+    ['question', '待回答'],
   ] as const)('shows %s ahead of running in search results', (pendingInteraction, label) => {
     const result: SearchResultNode = {
       id: sid(pendingInteraction), title: 'Needs input', workspace: 'Project',
@@ -550,7 +550,7 @@ describe('workspace browser rows', () => {
     const view = render(<SessionNodeItem node={node} currentId={undefined} now={0} onOpen={vi.fn()} t={t} />)
     expect(view.container.querySelector('[data-state="error"]')).not.toBeNull()
     expect(view.container.querySelector('[data-state="done"]')).toBeNull()
-    expect(screen.getByText('运行出错')).toBeTruthy()
+    expect(screen.getByText('失败')).toBeTruthy()
     view.rerender(<SessionNodeItem node={{ ...node, completed: false }} currentId={undefined} now={0} onOpen={vi.fn()} t={t} />)
     expect(view.container.querySelector('[data-state]')).toBeNull()
   })
@@ -619,7 +619,7 @@ describe('workspace browser rows', () => {
     const row = screen.getByRole('treeitem')
     expect(row.querySelector('[data-state="warning"]')).not.toBeNull()
     expect(row.querySelector('[data-state="ongoing"]')).toBeNull()
-    expect(screen.getByText('等待回答')).toBeTruthy()
+    expect(screen.getAllByText('待回答').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('1 个子智能体运行中')).toBeTruthy()
   })
 
@@ -1116,9 +1116,9 @@ describe('workspace browser rows', () => {
   })
 
   it.each([
-    ['approval', '等待审批', '待审批'],
-    ['plan-review', '计划待审', '计划待审'],
-    ['question', '等待回答', '待回答'],
+    ['approval', '待审批', '待审批'],
+    ['plan-review', '待审计划', '待审计划'],
+    ['question', '待回答', '待回答'],
   ] as const)('shows %s as warning and replaces the row time', (pendingInteraction, label, compactLabel) => {
     vi.useFakeTimers()
     try {
@@ -1319,7 +1319,7 @@ describe('workspace browser rows', () => {
     // the pin marker stays off an archived row.
     expect(screen.queryByRole('img', { name: '已归档' })).toBeNull()
     expect(screen.queryByRole('img', { name: '已置顶' })).toBeNull()
-    expect(row.getAttribute('aria-description')).toBe('已归档对话暂时无法查看，请取消归档后查看')
+    expect(row.getAttribute('aria-description')).toBe('已归档会话暂时无法打开，请取消归档后查看')
   })
 
   it('double-clicking the title asks for the rename dialog with the current title, but not on a blank row', () => {

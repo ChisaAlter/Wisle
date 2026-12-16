@@ -93,15 +93,15 @@ const FALLBACK_RULES: Array<{
     rule: 'secret-token',
     severity: 'block',
     re: /\b(sk-[\w-]{12,}|sk-ant-[\w-]{12,}|xox[abprs]-[\w-]{10,}|gh[opsu]_[\w]{16,}|github_pat_\w{16,}|AKIA[0-9A-Z]{16}|AIza[\w-]{28,})/,
-    zhReason: '检测到疑似明文 API Key / Token 凭证',
+    zhReason: '检测到疑似明文 API Key / Token 凭据',
     enReason: 'Plaintext API key or token detected',
   },
   {
     rule: 'pipe-to-shell',
     severity: 'warn',
     re: /\b(curl|wget|fetch|iwr|irm)\b[^\n|]{0,200}\|\s*(sh|bash|zsh|fish|pwsh|powershell|python|node)\b/i,
-    zhReason: '包含从远程下载并直接通过管道执行脚本的命令（pipe-to-shell）',
-    enReason: 'Downloads and pipes remote content straight into a shell (pipe-to-shell)',
+    zhReason: '包含从远程下载并直接通过管道执行脚本的命令',
+    enReason: 'Downloads and pipes remote content straight into a shell',
   },
   {
     rule: 'sudo-privilege',
@@ -114,8 +114,8 @@ const FALLBACK_RULES: Array<{
     rule: 'sends-file',
     severity: 'warn',
     re: /\b(curl|wget)\b[^\n]{0,160}(?:--data-binary|-F\s|--upload-file|-d\s*@|-T\s)|(?:\bscp\b|\brsync\b)[^\n]{0,120}@/i,
-    zhReason: '可能将本地文件上传或外发至外部地址（sends-file）',
-    enReason: 'May upload or exfiltrate local files to an external host (sends-file)',
+    zhReason: '可能将本地文件上传或外发至外部地址',
+    enReason: 'May upload or send local files to an external host',
   },
   {
     rule: 'destructive-command',
@@ -436,8 +436,8 @@ function tryParsePackageText(rawText: string, locale: 'zh-CN' | 'en-US'): {
     return {
       review: null,
       error: locale === 'zh-CN'
-        ? '无效的 BotPackageV1 JSON 格式，请检查粘贴内容。'
-        : 'Invalid BotPackageV1 JSON. Check the pasted package content.',
+        ? '无效的队友分享包 JSON 格式，请检查粘贴内容。'
+        : 'Invalid bot package JSON. Check the pasted package content.',
     };
   }
 }
@@ -601,9 +601,9 @@ function ExportShareBody({ bot, onClose }: { bot: BotRecord | null; onClose: () 
                 color: 'var(--dsw-alias-label-secondary)',
               }}
             >
-              <span>{zh ? '技能' : 'Skills'}: {manifest?.skills?.length ?? 0}</span>
-              <span>{zh ? '工具' : 'Tools'}: {manifest?.tools?.length ?? 0}</span>
-              <span>{zh ? '定时' : 'Schedules'}: {manifest?.schedules?.length ?? 0}</span>
+              <span>{zh ? `技能：${manifest?.skills?.length ?? 0}` : `Skills: ${manifest?.skills?.length ?? 0}`}</span>
+              <span>{zh ? `工具：${manifest?.tools?.length ?? 0}` : `Tools: ${manifest?.tools?.length ?? 0}`}</span>
+              <span>{zh ? `定时：${manifest?.schedules?.length ?? 0}` : `Schedules: ${manifest?.schedules?.length ?? 0}`}</span>
               {((prepared.redactedCount ?? prepared.redactions ?? 0) > 0) && (
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--dsw-alias-state-warn-label)' }}>
                   <IconShield size={12} />
@@ -806,7 +806,7 @@ function ImportShareBody({ initialJson, onClose }: { initialJson?: string; onClo
       <div className="dsh-bots-modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <span style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' }}>
-            {zh ? '粘贴 BotPackageV1 JSON 或选择 .json 文件' : 'Paste BotPackageV1 JSON or choose a .json file'}
+            {zh ? '粘贴队友分享包 JSON 或选择 .json 文件' : 'Paste a bot package JSON or choose a .json file'}
           </span>
           <input
             ref={fileRef}
@@ -888,7 +888,7 @@ function ImportShareBody({ initialJson, onClose }: { initialJson?: string; onClo
             {review.files.length > 0 && (
               <div className="dsh-bots-file-review-list">
                 <div className="dsh-bots-field-label" style={{ marginBottom: 4 }}>
-                  {zh ? `将写入的 SOUL / 技能 / 记忆正文（点击展开审阅）` : 'Files to be written (click to inspect)'}
+                  {zh ? '将写入的人设、技能与记忆正文（点击展开审阅）' : 'Files to be written (click to inspect)'}
                 </div>
                 {review.files.map((file) => {
                   const open = Boolean(expandedFiles[file.path]);
@@ -1021,7 +1021,7 @@ export function BotShareDialog({ open, mode, botId, initialJson, onClose }: BotS
                   : (locale === 'zh-CN' ? '导入大肥鱼分享包' : 'Import bot package')}
               </span>
             </div>
-            <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
+            <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label={locale === 'zh-CN' ? '关闭' : 'Close'}>
               <IconX size={16} />
             </button>
           </div>

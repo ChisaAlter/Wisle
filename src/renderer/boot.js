@@ -14,18 +14,19 @@ const cancelRestartEl = document.getElementById('cancel-restart');
 const openLauncherEl = document.getElementById('open-launcher');
 const saveLogEl = document.getElementById('save-log');
 const BOOT_FALLBACK_ZH = {
-  'boot.failure.detailsTitle': '错误详情',
+  'boot.failure.detailsTitle': '启动详情',
   'boot.drawer.lineCount': '{count} 行',
   'boot.busy.saving': '保存中…',
-  'boot.busy.retrying': '重启中…',
-  'boot.busy.canceling': '取消中…',
+  'boot.busy.restarting': '正在重启…',
+  'boot.busy.cancelling': '正在取消…',
   'boot.busy.opening': '打开中…',
   'boot.notice.logSaved': '日志已保存：{path}',
   'boot.error.saveLogFailed': '保存日志失败：{message}',
-  'boot.error.retryFailed': '重新启动失败：{message}',
+  'boot.error.restartRejected': '重启失败，请稍后重试',
   'boot.error.cancelFailed': '取消自动重启失败：{message}',
   'boot.error.openLauncherFailed': '打开启动器失败：{message}',
   'boot.error.unknown': '未知错误',
+  'boot.ticker.warning': '警告',
 };
 
 /**
@@ -105,7 +106,8 @@ function announceBoot(message, politeness = 'polite', dedupeKey) {
  */
 function announceBootTransitions(snapshot, state) {
   const statusCopy = statusTextEl?.textContent || '';
-  const stateAnnouncement = [statusCopy, hintText].filter(Boolean).join('。');
+  const isEn = (/** @type {any} */ (window)).shellI18n?.getLocale?.() === 'en';
+  const stateAnnouncement = [statusCopy, hintText].filter(Boolean).join(isEn ? '. ' : '。');
   const stateKey = `${state}:${statusCopy}:${hintText}`;
   if (stateKey !== lastAnnouncedStateKey) {
     lastAnnouncedStateKey = stateKey;
@@ -138,7 +140,7 @@ function refreshTickerLine() {
     if (typeof createGlyph === 'function') {
       badge.append(createGlyph('warn', { className: 'ticker-alert-icon', size: 12 }));
     }
-    badge.append(document.createTextNode('警告'));
+    badge.append(document.createTextNode(bootT('boot.ticker.warning')));
     tickerLineEl.replaceChildren(badge, document.createTextNode(` ${text}`));
   } else {
     tickerLineEl.textContent = text;
@@ -307,7 +309,8 @@ function applyPluginBootCopy(payload) {
     const failMessage = payload.error || bootT('boot.hint.pluginFailed');
     setHint(failMessage);
     showFailure(failMessage);
-    announceBoot(`${bootT('boot.status.pluginFailed')}：${failMessage}`, 'assertive', `plugin-failed:${failMessage}`);
+    const colon = (/** @type {any} */ (window)).shellI18n?.getLocale?.() === 'en' ? ': ' : '：';
+  announceBoot(`${bootT('boot.status.pluginFailed')}${colon}${failMessage}`, 'assertive', `plugin-failed:${failMessage}`);
     document.body.dataset.state = 'error';
     if (actionsEl) actionsEl.hidden = false;
     updateRetryButton(false, false);

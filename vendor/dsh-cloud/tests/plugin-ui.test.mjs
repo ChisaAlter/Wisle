@@ -672,7 +672,7 @@ test('CloudLauncher uses standard Menu items/side=top, preserves single Settings
   assert.deepEqual(dualIds, ['settings', 'action:remote', 'account-open']);
   const statusLabel = findAll(dualTree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0];
   assert.ok(statusLabel);
-  assert.equal(textOf(statusLabel), '鲸屿云端 · 在线');
+  assert.equal(textOf(statusLabel), 'Wisle 云端 · 在线');
   findAll(dualTree, (n) => n.props['data-menu-id'] === 'account-open')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(deepseekSignOutCalls, 0);
@@ -809,7 +809,7 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(h.apiCalls.some((c) => c[0] === 'revokeDevice' && c[1].deviceId === 'dev-1' && c[1].reason === 'revoked'), true);
 
-  const pathInput = findAll(accTree, (n) => n.type === 'input' && n.props.placeholder === '工作区绝对路径（例如 D:\\repo）')[0];
+  const pathInput = findAll(accTree, (n) => n.type === 'input' && n.props.placeholder === '工作区绝对路径（例如：/path/to/repo）')[0];
   pathInput.props.onChange({ target: { value: 'D:\\repo' } });
   // Verify localized SpacesPanel active tag and 2-row TrustAndGrantsPanel form grid
   accTree = h.renderTree(AccountSection, { t });
@@ -860,13 +860,13 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
       .children.filter((c) => textOf(c) === t('modelSync.toggleDesc')).length,
     1,
   );
-  findAll(extrasTree, (n) => n.type === 'button' && textOf(n) === '加密并同步到云端')[0].props.onClick();
+  findAll(extrasTree, (n) => n.type === 'button' && textOf(n) === '加密同步')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 10));
   extrasTree = h.renderTree(ModelExtras, { provider: { provider: 'deepseek-official' }, t });
   assert.equal(findAll(extrasTree, (n) => n.props['data-toast-tone'] === 'error').length, 1);
 
   // Successful upload passes { apiKey }, revokeUpstream:false, turns switch ON and surfaces success Toast
-  findAll(extrasTree, (n) => n.type === 'button' && textOf(n) === '加密并同步到云端')[0].props.onClick();
+  findAll(extrasTree, (n) => n.type === 'button' && textOf(n) === '加密同步')[0].props.onClick();
   await new Promise((r) => setTimeout(r, 10));
   extrasTree = h.renderTree(ModelExtras, { provider: { provider: 'deepseek-official' }, t });
   assert.equal(
@@ -887,7 +887,7 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
   await new Promise((r) => setTimeout(r, 5));
   extrasTree = h.renderTree(ModelExtras, { provider: { provider: 'deepseek-official' }, t });
   assert.equal(findAll(extrasTree, (n) => n.props['data-toast-tone'] === 'success').length, 1);
-  assert.match(textOf(extrasTree), /仅清除云端密文，不吊销本机\/上游令牌/);
+  assert.match(textOf(extrasTree), /已清除云端加密副本，未影响本机及提供商原有密钥/);
 
   // This node supports a fixed tier order and a server fallback policy.
   h.resetHooks();
@@ -904,10 +904,10 @@ test('CloudAccountSection, ModelSyncExtras, HybridExecutionUi, and CloudNotices 
 
   // Badges (cloud sessions only; local sessions stay unbadged), Machine Switcher menu, handoff actions
   store.recordSessionTarget('cloud:sp-1:s-hybrid', 'cloud-local-target', { deviceId: 'dev-1' });
-  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t })), '云端·位置待确认');
+  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t })), '云端 · 待确认');
   store.recordSessionTarget('cloud:sp-1:s-box', 'cloud-sandbox');
   assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-box', t })), '云端');
-  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-hybrid', t })), '云端·本机');
+  assert.equal(textOf(h.renderTree(Badge, { sessionId: 'cloud:sp-1:s-hybrid', t })), '云端 · 本机');
   assert.equal(h.renderTree(Badge, { sessionId: 'loc-1', t }), null);
 
   h.resetHooks();
@@ -1344,7 +1344,7 @@ test('Subscription UI displays Free enforcement notice, redeems Pro code, comput
   await store.refreshDetails();
   tree = h.renderTree(AccountSection, { t });
   assert.equal(findAll(tree, (n) => n.props['data-cloud-machine-size'] === 's_1c2g')[0].props.disabled, true);
-  assert.match(textOf(findAll(tree, (n) => n.props['data-cloud-machine-hint'] === 'disabled')[0]), /Owner|Admin/);
+  assert.match(textOf(findAll(tree, (n) => n.props['data-cloud-machine-hint'] === 'disabled')[0]), /所有者|管理员/);
 
   // P2-3 & P2-4: Personal-Free admin inside Pro Team Space:
   // - manual refresh passes activeSpaceId
@@ -1467,13 +1467,13 @@ test('Subscription UI displays Free enforcement notice, redeems Pro code, comput
 
   const tEn = (k, v) => translateCloud('en', k, v);
   tree = h.renderTree(AccountSection, { t: tEn });
-  assert.equal(textOf(findAll(tree, (n) => n.props['data-cloud-billing'] === 'wallet-status')[0]), 'Wallet Frozen');
+  assert.equal(textOf(findAll(tree, (n) => n.props['data-cloud-billing'] === 'wallet-status')[0]), 'Wallet frozen');
   assert.equal(textOf(findAll(tree, (n) => n.props['data-cloud-subscription'] === 'status')[0]), 'Active');
 
   await setWalletAndSubStatus('exhausted', 'expired');
   tree = h.renderTree(AccountSection, { t });
   const exhaustedBadge = findAll(tree, (n) => n.props['data-cloud-billing'] === 'wallet-status')[0];
-  assert.equal(textOf(exhaustedBadge), '余额已耗尽');
+  assert.equal(textOf(exhaustedBadge), '钱包余额已耗尽');
   assert.equal(exhaustedBadge.children[0]?.props['data-tag'], 'warning');
   assert.equal(findAll(tree, (n) => n.props['data-cloud-subscription'] === 'status')[0].children[0]?.props['data-tag'], 'warning');
 
@@ -1820,7 +1820,10 @@ test('Machine Switcher renders desktop hostname while signed out, opens folder/s
   tree = h.renderTree(HeroTarget, { t, onOpenWorkspacePicker: () => { workspacePickCount += 1; } });
   assert.match(textOf(tree), /机器/);
   assert.match(textOf(tree), /未登录/);
-  assert.ok(findAll(tree, (n) => n.props['data-menu-id'] === 'ssh:ssh-prod')[0]);
+  assert.match(textOf(tree), /本地运行/);
+  const sshItem = findAll(tree, (n) => n.props['data-menu-id'] === 'ssh:ssh-prod')[0];
+  assert.ok(sshItem);
+  assert.equal(findAll(sshItem, (n) => n.props?.className === 'dshc-menuMeta').length, 1);
   assert.match(textOf(tree), /Prod Box/);
   assert.equal(fetchCalls.some((c) => c[0] === '/api/dsh-remote/machines'), true);
 
@@ -2803,7 +2806,8 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   const localHeader = findAll(localTree, (n) => n.props['data-session-env-header'] === 'true')[0];
   assert.ok(localHeader);
   assert.equal(textOf(findAll(localHeader, (n) => n.props.className === 'dshc-sessionEnvTitle')[0]), 'AYASE');
-  assert.equal(textOf(findAll(localHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), '当前检出');
+  assert.equal(textOf(findAll(localHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), '本地工作区');
+  assert.equal(findAll(localHeader, (n) => n.props.className === 'dshc-locationHint').length, 0);
   assert.ok(findAll(localHeader, (n) => n.props.className === 'dshc-machineDot dshc-machineDotOnline')[0]);
 
   assert.equal(findAll(localTree, (n) => n.props['data-menu-label'] === 'machine-label').length, 0);
@@ -2814,7 +2818,7 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
 
   const localMenuItems = findAll(localTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
   assert.deepEqual(localMenuItems.map((m) => m.props['data-menu-id']), ['session:transfer-to-cloud']);
-  assert.deepEqual(localMenuItems.map((m) => textOf(m)), ['保存到云端…']);
+  assert.deepEqual(localMenuItems.map((m) => textOf(m)), ['传输到云端…']);
 
   localMenuItems[0].props.onClick();
   assert.deepEqual({ ...transferCalls.at(-1) }, { direction: 'toCloud', sessionId: 'loc-1', cwd: 'D:\\repos\\MyAwesomeRepo' });
@@ -2835,6 +2839,7 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   const cloudHeader = findAll(cloudTree, (n) => n.props['data-session-env-header'] === 'true')[0];
   assert.equal(textOf(findAll(cloudHeader, (n) => n.props.className === 'dshc-sessionEnvTitle')[0]), '云端');
   assert.equal(textOf(findAll(cloudHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), '云端沙箱');
+  assert.equal(findAll(cloudHeader, (n) => n.props.className === 'dshc-locationHint').length, 0);
   assert.ok(findAll(cloudHeader, (n) => n.props.className === 'dshc-machineDot dshc-machineDotCloud')[0]);
 
   const cloudMenuItems = findAll(cloudTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
@@ -2854,7 +2859,8 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   pcHybridTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-local-pc', variant: 'composer' });
   const pcHeader = findAll(pcHybridTree, (n) => n.props['data-session-env-header'] === 'true')[0];
   assert.equal(textOf(findAll(pcHeader, (n) => n.props.className === 'dshc-sessionEnvTitle')[0]), 'AYASE');
-  assert.equal(textOf(findAll(pcHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), '云端 · 本机运行');
+  assert.equal(textOf(findAll(pcHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), '云端 · 本机');
+  assert.equal(findAll(pcHeader, (n) => n.props.className === 'dshc-locationHint').length, 0);
 
   h.resetHooks();
   let macHybridTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-mac', variant: 'composer' });
@@ -2867,14 +2873,22 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   let offBtn = findAll(offHybridTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
   assert.equal(textOf(offBtn), 'Build Box');
   assert.ok(findAll(offBtn, (n) => n.props.className === 'dshc-machineDot')[0]);
+  offBtn.props.onClick();
+  offHybridTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-off', variant: 'composer' });
+  const offHeader = findAll(offHybridTree, (n) => n.props['data-session-env-header'] === 'true')[0];
+  assert.equal(textOf(findAll(offHeader, (n) => n.props.className === 'dshc-locationHint')[0]), '设备离线');
 
   h.resetHooks();
   let unknownHybridTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-unknown', variant: 'composer' });
   let unknownBtn = findAll(unknownHybridTree, (n) => n.type === 'button' && n.props['data-cloud-target-selector'] === 'true')[0];
   assert.equal(textOf(unknownBtn), 'dev-missing');
   assert.ok(findAll(unknownBtn, (n) => n.props.className === 'dshc-machineDot')[0]);
+  unknownBtn.props.onClick();
+  unknownHybridTree = h.renderTree(HeroTarget, { t, sessionId: 'cloud:sp-1:ses-unknown', variant: 'composer' });
+  const unknownHeader = findAll(unknownHybridTree, (n) => n.props['data-session-env-header'] === 'true')[0];
+  assert.equal(textOf(findAll(unknownHeader, (n) => n.props.className === 'dshc-locationHint')[0]), '设备已移除');
 
-  // 5) Signed-out active conversation shows "保存到云端" + "未登录" and opens account settings on click
+  // 5) Signed-out active conversation shows "传输到云端" + "未登录" and opens account settings on click
   await store.signOut();
   h.resetHooks();
   let signedOutTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'composer' });
@@ -2884,18 +2898,18 @@ test('HeroTargetSelector omits workspace directory names and renders Capy-style 
   signedOutTree = h.renderTree(HeroTarget, { t, sessionId: 'loc-1', variant: 'composer' });
   const signedOutItems = findAll(signedOutTree, (n) => n.type === 'button' && n.props.role === 'menuitem');
   assert.deepEqual(signedOutItems.map((m) => m.props['data-menu-id']), ['session:signin-to-cloud']);
-  assert.match(textOf(signedOutItems[0]), /保存到云端/);
+  assert.match(textOf(signedOutItems[0]), /传输到云端/);
   assert.match(textOf(signedOutItems[0]), /未登录/);
   await signedOutItems[0].props.onClick();
   assert.deepEqual([...openedSettings], ['account']);
 
   // 6) Verify English translations for new sessionEnv keys
   const tEn = (k, v) => translateCloud('en', k, v);
-  assert.equal(tEn('sessionEnv.localSubtitle'), 'Current checkout');
-  assert.equal(tEn('sessionEnv.sshSubtitle'), 'SSH remote workspace');
-  assert.equal(tEn('sessionEnv.cloudSandboxSubtitle'), 'Cloud Sandbox');
-  assert.equal(tEn('sessionEnv.cloudLocalSubtitle'), 'Cloud · Local Runner');
-  assert.equal(tEn('sessionEnv.moveToCloud'), 'Save to cloud…');
+  assert.equal(tEn('sessionEnv.localSubtitle'), 'Local workspace');
+  assert.equal(tEn('sessionEnv.sshSubtitle'), 'SSH remote');
+  assert.equal(tEn('sessionEnv.cloudSandboxSubtitle'), 'Cloud sandbox');
+  assert.equal(tEn('sessionEnv.cloudLocalSubtitle'), 'Cloud · Local');
+  assert.equal(tEn('sessionEnv.moveToCloud'), 'Transfer to cloud…');
   assert.equal(tEn('sessionEnv.moveToLocal'), 'Retrieve from cloud…');
 
   store.dispose();
@@ -2985,7 +2999,8 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
   sshTree = h.renderTree(HeroTarget, { t: tEn, sessionId: 'loc-ssh-1', variant: 'composer' });
   const sshHeader = findAll(sshTree, (n) => n.props['data-session-env-header'] === 'true')[0];
   assert.equal(textOf(findAll(sshHeader, (n) => n.props.className === 'dshc-sessionEnvTitle')[0]), 'prod-gpu-01');
-  assert.equal(textOf(findAll(sshHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), 'SSH remote workspace');
+  assert.equal(textOf(findAll(sshHeader, (n) => n.props.className === 'dshc-sessionEnvSub')[0]), 'SSH remote');
+  assert.equal(findAll(sshHeader, (n) => n.props.className === 'dshc-locationHint').length, 0);
 
   // 3) Opening SessionTransferModal with empty activeSpaceId disables submit button, shows inline warning, and Browse… fills repo path
   let pickedPath = '/Users/alex/repos/wisle-app';
@@ -3038,7 +3053,8 @@ test('Flattened menu promotes Open folder… to peer menuitem, unifies SessionTr
   const failToast = findAll(modalTree, (n) => n.props['data-toast-tone'] === 'error')[0];
   assert.ok(failToast);
   assert.notEqual(textOf(failToast), tEn('handoff.success'));
-  assert.match(textOf(failToast), /handoffToCloud failed/);
+  assert.equal(textOf(failToast).includes('handoffToCloud'), false);
+  assert.ok(textOf(failToast).trim().length > 0);
 
   // Bare { ok: false } from store without res.error falls back to localized handoff.failed
   const origHandoffToCloud = store.handoffToCloud;
@@ -3147,7 +3163,7 @@ test('CloudLauncher avatar micro-badge stays absent when healthy, surfaces warn/
   trigger.props.ref.current = { focus: () => { focusCalls += 1; } };
   trigger.props.onClick();
   tree = h.renderTree(Launcher, { wide: true, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
-  assert.equal(textOf(findAll(tree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0]), '鲸屿云端 · 重连中…');
+  assert.equal(textOf(findAll(tree, (n) => n.props?.['data-menu-label'] === 'connection-status')[0]), 'Wisle 云端 · 重连中…');
   let menuIds = findAll(tree, (n) => n.type === 'button' && n.props.role === 'menuitem').map((m) => m.props['data-menu-id']);
   assert.deepEqual(menuIds, ['connection-action', 'settings', 'action:remote', 'account-open']);
   findAll(tree, (n) => n.props?.['data-menu-id'] === 'connection-action')[0].props.onClick();
@@ -3171,7 +3187,7 @@ test('CloudLauncher avatar micro-badge stays absent when healthy, surfaces warn/
   trigger.props.onClick();
   tree = h.renderTree(Launcher, { wide: false, openSettings: (s) => { openedSection = s; }, renderSlot: () => null, t });
   const repairItem = findAll(tree, (n) => n.props?.['data-menu-id'] === 'connection-action')[0];
-  assert.equal(textOf(repairItem), '修复本机连接');
+  assert.equal(textOf(repairItem), '修复连接');
   repairItem.props.onClick();
   await new Promise((r) => setTimeout(r, 10));
   assert.equal(h.apiCalls.some((c) => c[0] === 'repairDevice' && c[1].spaceId === 'sp-ux' && c[1].confirmed === true), true);

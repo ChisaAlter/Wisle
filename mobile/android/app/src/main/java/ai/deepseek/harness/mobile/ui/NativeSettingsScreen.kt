@@ -47,22 +47,22 @@ internal data class SettingsSection(
 )
 
 internal val settingsSections = listOf(
-    SettingsSection("devices", "电脑与连接", "配对新电脑、切换电脑、重新连接、移除保存的设备", NativeGlyph.Monitor, "连接与账号"),
-    SettingsSection("wisle-account", "Wisle 账号与云空间", "切换空间、查看账单、管理订阅与沙箱规格", NativeGlyph.Cloud, "连接与账号"),
-    SettingsSection("account", "DeepSeek 账号", "DeepSeek 模型、余额、搜索与充值", NativeGlyph.Spark, "连接与账号"),
-    SettingsSection("appearance", "外观与排版", "颜色主题、消息字号、流光动效与紧凑排版", NativeGlyph.Palette, "偏好与交互"),
-    SettingsSection("conversation", "对话与输入", "思考过程、Enter 发送，及电脑默认权限与自定义指令", NativeGlyph.Chat, "偏好与交互"),
-    SettingsSection("models", "当前会话模型与权限", "会话模型、思考强度、权限、Plan 与电脑默认模型", NativeGlyph.Cpu, "偏好与交互"),
-    SettingsSection("presets", "智能体预设", "选择电脑端默认智能体预设与新建会话默认预设", NativeGlyph.Spark, "偏好与交互"),
-    SettingsSection("providers", "模型与供应商", "管理供应商接口地址、模型列表与 API Key 凭据", NativeGlyph.Settings, "模型与扩展"),
-    SettingsSection("mcp", "MCP 服务器", "连接状态、OAuth 授权、工具、添加与测试", NativeGlyph.Plug, "模型与扩展"),
-    SettingsSection("skills", "技能", "本地技能管理与在线技能库搜索安装", NativeGlyph.Spark, "模型与扩展"),
-    SettingsSection("plugins", "插件", "插件包安装与启用、运行状态", NativeGlyph.Puzzle, "模型与扩展"),
-    SettingsSection("automation", "自动化", "定时任务与自主循环、日志查看与启停控制", NativeGlyph.Spark, "模型与扩展"),
-    SettingsSection("settings", "电脑全部设置", "查看并修改电脑端全部高级命名空间与凭据", NativeGlyph.Settings, "模型与扩展"),
-    SettingsSection("archived", "归档会话", "查看、恢复或删除已归档的对话", NativeGlyph.Archive, "数据与用量"),
-    SettingsSection("usage", "当前会话用量", "输入、输出、缓存命中率与 token 统计", NativeGlyph.Chart, "数据与用量"),
-    SettingsSection("about", "关于", "应用版本、连接与数据说明", NativeGlyph.Info, "关于"),
+    SettingsSection("devices", "电脑与连接", "配对 · 切换 · 重连 · 移除设备", NativeGlyph.Monitor, "连接与账号"),
+    SettingsSection("wisle-account", "Wisle 账号与云空间", "空间 · 账单 · 订阅 · 算力", NativeGlyph.Cloud, "连接与账号"),
+    SettingsSection("account", "DeepSeek 账号", "模型 · 余额 · 搜索 · 充值", NativeGlyph.Spark, "连接与账号"),
+    SettingsSection("appearance", "外观与排版", "主题 · 字号 · 动效 · 紧凑排版", NativeGlyph.Palette, "偏好与交互"),
+    SettingsSection("conversation", "对话与输入", "思考过程 · 回车发送 · 默认权限", NativeGlyph.Chat, "偏好与交互"),
+    SettingsSection("models", "当前会话模型与权限", "模型 · 思考强度 · 权限 · Plan", NativeGlyph.Cpu, "偏好与交互"),
+    SettingsSection("presets", "智能体预设", "默认预设 · 新建预设", NativeGlyph.Spark, "偏好与交互"),
+    SettingsSection("providers", "模型与提供商", "接口 · 模型列表 · API 密钥", NativeGlyph.Settings, "模型与扩展"),
+    SettingsSection("mcp", "MCP 服务器", "状态 · 授权 · 工具 · 测试", NativeGlyph.Plug, "模型与扩展"),
+    SettingsSection("skills", "技能", "本地技能 · 在线技能库", NativeGlyph.Spark, "模型与扩展"),
+    SettingsSection("plugins", "插件", "插件包 · 启停 · 运行状态", NativeGlyph.Puzzle, "模型与扩展"),
+    SettingsSection("automation", "自动化", "定时任务 · 自主循环 · 日志", NativeGlyph.Spark, "模型与扩展"),
+    SettingsSection("settings", "电脑全部设置", "电脑端高级配置 · 凭据", NativeGlyph.Settings, "模型与扩展"),
+    SettingsSection("archived", "归档会话", "恢复 · 删除归档会话", NativeGlyph.Archive, "数据与用量"),
+    SettingsSection("usage", "当前会话用量", "输入 · 输出 · 缓存 · Token", NativeGlyph.Chart, "数据与用量"),
+    SettingsSection("about", "关于", "版本 · 连接 · 数据说明", NativeGlyph.Info, "关于"),
 )
 
 private val SETTINGS_GROUP_ORDER = listOf("连接与账号", "偏好与交互", "模型与扩展", "数据与用量", "关于")
@@ -248,7 +248,7 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                             }
                         }
                         NativeSectionHeader("STUN / TURN 服务器（可选）")
-                        SettingsNote("留空时优先局域网直连，公网自动使用默认公共 STUN 尝试 P2P 直连。可填写 stun:/turn: 地址或 JSON 数组（凭据加密保存在本机），重新连接后生效。")
+                        SettingsNote("留空时优先局域网直连，公网自动使用默认公共 STUN 尝试 P2P 直连。可填写 stun:/turn: 地址或 JSON 数组（凭据加密保存在此设备），重新连接后生效。")
                         NativeField(
                             value = iceDraft,
                             onValueChange = { iceDraft = it; iceFeedback = ""; iceFeedbackError = false },
@@ -363,7 +363,7 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                                             }
                                         }
                                         Text(
-                                            "已按暖纸双层材质调校文字对比与呼吸留白。",
+                                            "已优化文字对比度与排版间距。",
                                             color = colors.labelPrimary,
                                             fontSize = (15 * preferences.messageScale).sp,
                                             lineHeight = (24 * preferences.messageScale).sp,
@@ -371,26 +371,26 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                                     }
                                 }
                             }
-                            SettingsNote("消息字号只调整这台手机的正文、表格和代码，继续尊重系统字体大小。")
+                            SettingsNote("仅调整此设备字号，跟随系统缩放。")
                             NativeSectionHeader("排版与动效")
                             NativeGroupCard {
                                 SettingsToggle(
                                     "输入框流光边框",
-                                    "回复生成期间高亮渐变边框；关闭后改为静态边框",
+                                    "生成中显示流光边框",
                                     preferences.composerBeam,
                                     preferences::updateComposerBeam,
                                 )
                                 NativeGroupDivider()
                                 SettingsToggle(
                                     "自动折叠思考与工具过程",
-                                    "回复完成后默认收起思考与工具详情",
+                                    "完成后自动收起思考与工具详情",
                                     preferences.autoCollapseProcess,
                                     preferences::updateAutoCollapseProcess,
                                 )
                                 NativeGroupDivider()
                                 SettingsToggle(
                                     "紧凑消息间距",
-                                    "缩小对话气泡间距，同屏显示更多内容",
+                                    "缩小气泡间距，同屏显示更多内容",
                                     preferences.compactMessages,
                                     preferences::updateCompactMessages,
                                 )
@@ -399,19 +399,19 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                     }
                     "conversation" -> {
                         if (preferences != null) {
-                            NativeSectionHeader("阅读与输入（本机）")
+                            NativeSectionHeader("阅读与输入（此设备）")
                             NativeGroupCard {
-                                SettingsToggle("显示思考过程", "收起后仍保留原始会话内容", preferences.showReasoning, preferences::updateShowReasoning)
+                                SettingsToggle("显示思考过程", "展示智能体推理过程", preferences.showReasoning, preferences::updateShowReasoning)
                                 NativeGroupDivider()
-                                SettingsToggle("默认展开工具详情", "显示工具参数和返回内容，仍可逐项收起", preferences.expandToolDetails, preferences::updateExpandToolDetails)
+                                SettingsToggle("默认展开工具详情", "自动展开工具输入与结果", preferences.expandToolDetails, preferences::updateExpandToolDetails)
                                 NativeGroupDivider()
-                                SettingsToggle("Enter 发送消息", "关闭时 Enter 换行；开启后 Shift+Enter 仍换行", preferences.sendWithEnter, preferences::updateSendWithEnter)
+                                SettingsToggle("回车键发送消息", "外接键盘回车发送，Shift+Enter 换行", preferences.sendWithEnter, preferences::updateSendWithEnter)
                             }
                             NativeSectionHeader("回复进行中发送消息")
                             NativeGroupCard {
-                                NativeChoiceRow("排队，完成当前回复后发送", selected = preferences.runningSendMode == "queue", onClick = { preferences.updateRunningSendMode("queue") })
+                                NativeChoiceRow("排到下一轮", selected = preferences.runningSendMode == "queue", onClick = { preferences.updateRunningSendMode("queue") })
                                 NativeGroupDivider()
-                                NativeChoiceRow("发送到当前回复", detail = "把新消息交给正在进行的回复", selected = preferences.runningSendMode == "steer", onClick = { preferences.updateRunningSendMode("steer") })
+                                NativeChoiceRow("转入当前回复", detail = "作为补充转入进行中的回复", selected = preferences.runningSendMode == "steer", onClick = { preferences.updateRunningSendMode("steer") })
                             }
                         }
                         HostConversationSettingsSection(vm, available)
@@ -533,20 +533,20 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 WhaleWordmark(compact = true)
                                 Text("Wisle（鲸屿） $version", color = colors.labelPrimary, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium)
-                                Text("Android 原生客户端 · 竖屏布局", color = colors.labelTertiary, fontSize = 12.sp, lineHeight = 18.sp)
+                                Text("Wisle Android 客户端", color = colors.labelTertiary, fontSize = 12.sp, lineHeight = 18.sp)
                             }
                         }
                         NativeSectionHeader("连接与数据")
                         NativeGroupCard {
                             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("配对凭据与文字草稿加密保存在本机。手机通过端到端加密连接电脑，已配对的电脑使用保存凭据重连。", color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 20.sp)
-                                Text("手机与电脑共用会话。显示偏好只影响本机；更换或移除配对不会删除电脑上的会话与文件。", color = colors.labelTertiary, fontSize = 12.sp, lineHeight = 18.sp)
+                                Text("配对凭据与草稿加密保存在此设备，与电脑端到端加密通信。", color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 20.sp)
+                                Text("界面偏好仅存本地；移除配对不影响电脑端会话与文件。", color = colors.labelTertiary, fontSize = 12.sp, lineHeight = 18.sp)
                             }
                         }
                         NativeSectionHeader("电脑端功能")
                         NativeGroupCard {
                             Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                                Text("账户、供应商与凭据、插件、MCP 和技能使用已配对电脑的正规服务，修改会作用于电脑。文件与更改从会话与工作区菜单进入。", color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 20.sp)
+                                Text("账号、提供商、插件、MCP 与技能直接同步至已连接电脑。", color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 20.sp)
                             }
                         }
                     }
@@ -560,7 +560,7 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
             TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { removing = "" }) { Text("取消") }
             TextButton(modifier = Modifier.heightIn(min = 48.dp), onClick = { val id = removing; removing = ""; vm.forgetComputer(id) }) { Text("移除", color = colors.error) }
         }
-    }) { SettingsNote("只移除这台手机保存的配对凭据，草稿和电脑上的会话会保留。重新连接需要扫码。") }
+    }) { SettingsNote("仅移除此设备配对凭据，不影响电脑端会话。") }
     deleting?.let { row ->
         var deleteSubmitted by remember(row.id) { mutableStateOf(false) }
         var baselineBanner by remember(row.id) { mutableStateOf(vm.chat.banner) }
@@ -594,7 +594,7 @@ internal fun NativeSettingsScreen(vm: DshViewModel, onClose: () -> Unit) {
                     ) { Text(if (deleteSubmitted && vm.panelBusy) "正在删除…" else "确认删除", color = colors.error) }
                 }
             },
-        ) { SettingsNote("删除归档会话“${row.title}”，此操作不可恢复。") }
+        ) { SettingsNote("删除归档会话「${row.title}」，此操作不可恢复。") }
     }
 }
 
@@ -779,7 +779,7 @@ private fun HostSessionModelsAndPermissionsSection(
     onChooseModel: (NativeModelOption?) -> Unit,
 ) {
     val colors = dsh()
-    SettingsNote("管理当前会话的模型与权限；电脑端默认模型与供应商密钥可在“模型与供应商”页面配置。")
+    SettingsNote("管理当前会话的模型与权限；电脑端默认模型与提供商密钥可在「模型与提供商」页面配置。")
     HostSettingsFeedbackBanner(vm)
     if (chosenModel != null) {
         NativeSectionHeader(chosenModel.label)
@@ -827,7 +827,7 @@ private fun HostSessionModelsAndPermissionsSection(
                         vm.chat.modelCatalogFailures.isNotEmpty() -> vm.chat.modelCatalogFailures.joinToString("\n") {
                             "${it.name.ifBlank { it.id }} · ${localizeModelProviderError(it.message)}"
                         }
-                        else -> "当前电脑没有已启用的模型或未配置供应商。"
+                        else -> "当前电脑没有已启用的模型或未配置提供商。"
                     }
                     Text(reason, color = colors.labelSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -836,7 +836,7 @@ private fun HostSessionModelsAndPermissionsSection(
                             onClick = { vm.onChatAction(NativeChatAction("refreshModels", vm.chat.sessionId)) },
                         ) { Text("重新加载") }
                         Button(onClick = { vm.settingsSection = "providers" }) {
-                            Text("配置模型与供应商")
+                            Text("配置模型与提供商")
                         }
                     }
                 }
@@ -944,9 +944,9 @@ private fun HostSessionModelsAndPermissionsSection(
 @Composable
 private fun HostProvidersSettingsSection(vm: DshViewModel, available: Boolean) {
     val colors = dsh()
-    SettingsNote("管理电脑端的模型供应商接口、模型列表与 API Key 凭据；密钥仅写入不回显，保存后自动刷新可用模型。")
+    SettingsNote("管理电脑端的模型提供商接口、模型列表与 API Key 凭据；密钥仅写入不回显，保存后自动刷新可用模型。")
     if (vm.route != Route.Chat) {
-        SettingsNote("连接电脑后可查看并编辑供应商配置。")
+        SettingsNote("连接电脑后可查看并编辑提供商配置。")
         return
     }
     HostSettingsFeedbackBanner(vm)
@@ -963,7 +963,7 @@ private fun HostProvidersSettingsSection(vm: DshViewModel, available: Boolean) {
                 isCreatingCustom = true
                 editingRoute = ""
             },
-        ) { Text("+ 添加自定义供应商") }
+        ) { Text("+ 添加自定义提供商") }
         OutlinedButton(
             enabled = available && !vm.hostSettingsLoading,
             onClick = {
@@ -975,8 +975,8 @@ private fun HostProvidersSettingsSection(vm: DshViewModel, available: Boolean) {
     }
 
     if (llmNs == null) {
-        if (vm.hostSettingsLoading) SettingsNote("正在读取供应商配置…")
-        else SettingsNote("电脑未报告模型供应商设置（llm-pi-ai）。")
+        if (vm.hostSettingsLoading) SettingsNote("正在读取提供商配置…")
+        else SettingsNote("电脑端未提供模型提供商设置。")
         return
     }
 
@@ -991,7 +991,7 @@ private fun HostProvidersSettingsSection(vm: DshViewModel, available: Boolean) {
     val routes = (valueMap.keys + userMap.keys + baseMap.keys + vm.chat.modelCatalogFailures.map { it.id }.filter { it.isNotBlank() }).distinct()
 
     if (routes.isEmpty()) {
-        SettingsNote("尚未配置自定义供应商，点击上方按钮可添加兼容 OpenAI / Anthropic / Gemini 的端点与模型。")
+        SettingsNote("尚未配置自定义提供商，点击上方按钮可添加兼容 OpenAI / Anthropic / Gemini 的端点与模型。")
     }
 
     routes.forEach { route ->
@@ -1024,7 +1024,7 @@ private fun HostProvidersSettingsSection(vm: DshViewModel, available: Boolean) {
                     }
                 }
                 val meta = listOfNotNull(
-                    "路由: $route",
+                    "标识：$route",
                     api.takeIf { it.isNotBlank() },
                     "${modelsList.size} 个模型",
                 ).joinToString(" · ")
@@ -1106,7 +1106,7 @@ private fun HostProvidersSettingsSection(vm: DshViewModel, available: Boolean) {
         var clearKey by remember(targetRoute, isCreatingCustom) { mutableStateOf(false) }
 
         NativeDialog(
-            title = if (isCreatingCustom) "添加自定义模型供应商" else "编辑供应商：$targetRoute",
+            title = if (isCreatingCustom) "添加自定义模型提供商" else "编辑提供商：$targetRoute",
             onDismiss = { vm.clearHostSettingsFeedback(); editingRoute = null },
             feedback = vm.hostSettingsError,
             feedbackHint = "凭据只会加密发送到电脑端，界面不回显明文密钥。",

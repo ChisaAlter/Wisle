@@ -379,13 +379,13 @@ function formatListRow(cat, rec, compareVersions) {
 function earlyChildExitReason(child, proc) {
   if (proc.spawnError) return { code: 'spawn-failed', message: `启动失败：${proc.spawnError.message || proc.spawnError}` };
   if (child.exitCode !== null && child.exitCode !== undefined) {
-    return { code: 'early-exit', message: `组件进程启动即退出（code ${child.exitCode}）。` };
+    return { code: 'early-exit', message: `组件进程启动后立即退出（退出码 ${child.exitCode}）。` };
   }
   if (child.signalCode !== null && child.signalCode !== undefined) {
-    return { code: 'early-exit', message: `组件进程启动即退出（signal ${child.signalCode}）。` };
+    return { code: 'early-exit', message: `组件进程启动后立即退出（信号 ${child.signalCode}）。` };
   }
   if (proc.earlyExit !== undefined) {
-    return { code: 'early-exit', message: `组件进程启动即退出（code ${proc.earlyExit ?? '?'}）。` };
+    return { code: 'early-exit', message: `组件进程启动后立即退出（退出码 ${proc.earlyExit ?? '?'}）。` };
   }
   return null;
 }

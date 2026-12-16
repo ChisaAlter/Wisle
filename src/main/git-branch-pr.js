@@ -56,7 +56,7 @@ async function validateAndPushBranch(deps, root, branch, emit) {
     return { error: deps.fail('Cannot push because no git remote is configured for this repository.') };
   }
 
-  emit({ kind: 'phase', title: `Pushing ${branch}...` });
+  emit({ kind: 'phase', title: `Pushing ${branch}…` });
   deps.invalidateReadContext(root);
   const pushed = await deps.runGitWithProgress(
     root,
@@ -122,7 +122,7 @@ async function resolvePrTitleAndBody(deps, ctx) {
   if (Boolean(input?.preserveProvided) && providedTitle) {
     return { title: providedTitle, body: providedBody };
   }
-  emit({ kind: 'phase', title: `Generating ${terms.shortLabel} content...` });
+  emit({ kind: 'phase', title: `Generating ${terms.shortLabel} content…` });
   const remoteCheck = await deps.runGit(root, ['rev-parse', '--verify', '--quiet', `${remote}/${baseBranch}`]);
   const baseRangeRef = remoteCheck.code === 0 ? `${remote}/${baseBranch}` : baseBranch;
   const range = await deps.collectRangeContext(root, `${baseRangeRef}..refs/heads/${branch}`);
@@ -141,7 +141,7 @@ async function resolvePrTitleAndBody(deps, ctx) {
  */
 async function createAndRecordBranchPr(deps, ctx) {
   const { root, branch, branchKey, baseBranch, title, body, targetRepository, headContext, terms, emit } = ctx;
-  emit({ kind: 'phase', title: `Creating ${terms.singular}...` });
+  emit({ kind: 'phase', title: `Creating ${terms.singular}…` });
   const headSelector = headContext.preferredHeadSelector;
   const created = await withOwnedTempDir('dshd-pr-body-', async (dir) => {
     const bodyFile = path.join(dir, 'pr-body.md');

@@ -737,7 +737,7 @@ class DshViewModelCloudTest {
     fun cloudSettingsAndConnectShowNodeManagedComputeInsteadOfAnEmptyAllowance() {
         val node = CloudSubscriptionSummary()
         assertEquals("算力由节点管理", cloudPlanBadge(node))
-        assertEquals("Free · 云沙箱 0 分钟", cloudPlanBadge(node.copy(enforcementEnabled = true)))
+        assertEquals("免费版 · 云沙箱 0 分钟", cloudPlanBadge(node.copy(enforcementEnabled = true)))
         val metered = node.copy(planId = "pro", includedComputeMinutes = 120, remainingComputeMinutes = 10)
         assertEquals("Pro · 剩余 10 分钟", cloudPlanBadge(metered))
         assertEquals("Pro · 剩余 0 分钟", cloudPlanBadge(metered.copy(remainingComputeMinutes = 0)))
@@ -1086,14 +1086,14 @@ class DshViewModelCloudTest {
             assertFalse(vm.autoConnecting)
             assertEquals("", vm.error)
             assertEquals("", vm.connectionStatus)
-            assertEquals("连接不上", vm.cloudConnectionHint)
+            assertEquals("无法连接", vm.cloudConnectionHint)
 
             withContext(dispatcher) { vm.connectCloudSpace("space-1") }
             await(5_000L) { !vm.connecting && vm.error.isNotBlank() }
 
             assertTrue(vm.error.contains("超时"))
             assertFalse(vm.error.contains("Timed out"))
-            assertEquals("连接不上", vm.cloudConnectionHint)
+            assertEquals("无法连接", vm.cloudConnectionHint)
 
             withContext(dispatcher) { vm.signOutCloud() }
             await(5_000L) { vm.cloudSession == null }
@@ -1131,7 +1131,7 @@ class DshViewModelCloudTest {
             await(5_000L) { vm.cloudBillingSummary != null && !vm.cloudBillingBusy }
             val freeSummary = vm.cloudBillingSummary!!
             val freeLine = ai.deepseek.harness.mobile.ui.formatBillingSummaryLine(freeSummary)
-            assertTrue(freeLine.contains("Free"))
+            assertTrue(freeLine.contains("免费版"))
             assertTrue(freeLine.contains("0 分钟"))
             assertTrue(freeLine.contains("$24.50"))
 
@@ -1468,7 +1468,7 @@ class DshViewModelCloudTest {
             withContext(dispatcher) { vm.redeemCloudSubscriptionCode("WISLE-PRO-SHARE") }
             await(5_000L) { !vm.cloudRedeemBusy && vm.cloudRedeemMessage.isNotBlank() }
             assertEquals("", api.recordedRedeemSpaceIds.last())
-            assertTrue(vm.cloudRedeemMessage.contains("个人账户"))
+            assertTrue(vm.cloudRedeemMessage.contains("个人账号"))
             assertEquals("free", vm.cloudBillingSummary?.account?.subscription?.planId)
 
             // Switch to owned space-1

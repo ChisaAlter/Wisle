@@ -561,7 +561,7 @@ function createUpdateCenter(deps) {
         set({ phase: 'ready', error: { operation: 'install', message: result.message || '', manual: true } });
         return { launched: false, view: snapshot() };
       }
-      return { launched: false, view: fail('install', Object.assign(new Error(result?.message || result?.code || '安装未启动'), { code: result?.code })) };
+      return { launched: false, view: fail('install', Object.assign(new Error(result?.message || result?.code || '未能启动安装程序'), { code: result?.code })) };
     } catch (error) {
       return { launched: false, view: fail('install', error) };
     }

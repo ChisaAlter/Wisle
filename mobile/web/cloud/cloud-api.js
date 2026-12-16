@@ -69,7 +69,7 @@ export function normalizeSafeExternalHttpUrl(rawUrl) {
     throw new CloudGatewayError('外部授权链接格式无效', { code: 'VALIDATION_ERROR', status: 400 });
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new CloudGatewayError('外部授权链接仅支持 http 或 https 协议', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('外部授权链接仅支持 HTTP 或 HTTPS 协议', { code: 'VALIDATION_ERROR', status: 400 });
   }
   if (parsed.username || parsed.password) {
     throw new CloudGatewayError('外部授权链接不可包含内嵌凭据', { code: 'VALIDATION_ERROR', status: 400 });
@@ -126,16 +126,21 @@ export function createCloudId(prefix = 'req') {
 export function authErrorFromClose(code, reason) {
   const cleanReason = String(reason || '').trim();
   if (code === 4003 || cleanReason === 'RBAC_SPACE_ACCESS_DENIED') {
-    return new CloudGatewayError('没有访问该云端空间的权限（4003）', {
+    return new CloudGatewayError('没有访问该云端空间的权限', {
       code: 'RBAC_SPACE_ACCESS_DENIED',
       status: 403,
       retryable: false,
     });
   }
+  const reasonMessage = cleanReason === 'AUTH_TIMEOUT'
+    ? '云端登录认证超时，请重试'
+    : (cleanReason === 'JWT_IN_QUERY_FORBIDDEN'
+      ? '当前登录方式无效，请重新登录'
+      : (cleanReason && cleanReason !== 'UNAUTHORIZED'
+        ? `云端登录认证失败：${cleanReason}`
+        : '云端登录凭据无效或已过期，请重新登录'));
   return new CloudGatewayError(
-    cleanReason && cleanReason !== 'UNAUTHORIZED'
-      ? `云端登录认证失败：${cleanReason}`
-      : '云端登录凭据无效或已过期，请重新登录',
+    reasonMessage,
     {
       code: cleanReason || 'UNAUTHORIZED',
       status: 401,
@@ -279,7 +284,7 @@ export async function loginWithPassword(serverUrl, { usernameOrEmail, password }
 export async function loginWithToken(serverUrl, accessToken, options = {}) {
   const token = String(accessToken || '').trim();
   if (!token) {
-    throw new CloudGatewayError('请输入 Wisle Bearer Token', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('请输入 Wisle 访问令牌', { code: 'VALIDATION_ERROR', status: 400 });
   }
   const me = await apiJson(serverUrl, '/api/v1/auth/me', {
     accessToken: token,
@@ -502,7 +507,7 @@ function normalizeExternalAuthResponse(data, cleanProvider) {
 export async function startExternalAuth(serverUrl, provider, params = {}, options = {}) {
   const cleanProvider = nonEmptyString(provider);
   if (!cleanProvider) {
-    throw new CloudGatewayError('缺少第三方登录提供方 ID', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('缺少第三方登录提供商标识', { code: 'VALIDATION_ERROR', status: 400 });
   }
   const query = buildExternalAuthQuery(params);
   const path = `/api/v1/auth/external/${encodeURIComponent(cleanProvider)}/start?${query.toString()}`;
@@ -585,7 +590,7 @@ export async function exportCloudSessionBundle(serverUrl, accessToken, spaceId, 
   const cleanSession = String(sessionId || '').trim();
   if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
   if (!cleanSpace || !cleanSession) {
-    throw new CloudGatewayError('导出会话包需要有效的空间与会话 ID', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('导出会话备份需要有效的空间与会话标识', { code: 'VALIDATION_ERROR', status: 400 });
   }
   const apiPath = `/api/v1/spaces/${encodeURIComponent(cleanSpace)}/sessions/${encodeURIComponent(cleanSession)}/export`;
   return apiJson(serverUrl, apiPath, {
@@ -613,13 +618,13 @@ export async function importCloudSessionBundle(serverUrl, accessToken, spaceId, 
   const cleanSpace = String(spaceId || '').trim();
   if (!token) throw new CloudGatewayError('缺少 Wisle 登录凭据', { code: 'UNAUTHORIZED', status: 401 });
   if (!cleanSpace) {
-    throw new CloudGatewayError('导入会话包需要目标空间 ID', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('导入会话备份需要目标空间标识', { code: 'VALIDATION_ERROR', status: 400 });
   }
   if (!bundle || typeof bundle !== 'object' || !bundle.manifest || typeof bundle.manifest !== 'object') {
-    throw new CloudGatewayError('会话 Bundle 缺少有效的 manifest', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('会话备份缺少有效的清单信息', { code: 'VALIDATION_ERROR', status: 400 });
   }
   if (typeof bundle.eventsGzipBase64 !== 'string' && typeof bundle.eventsBase64 !== 'string') {
-    throw new CloudGatewayError('会话 Bundle 缺少压缩或编码后的事件流', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('会话备份缺少有效的事件数据', { code: 'VALIDATION_ERROR', status: 400 });
   }
   const apiPath = `/api/v1/spaces/${encodeURIComponent(cleanSpace)}/sessions/import`;
   return apiJson(serverUrl, apiPath, {
@@ -774,7 +779,7 @@ export async function updateSpaceSandboxConfig(serverUrl, accessToken, spaceId, 
     throw new CloudGatewayError('更新算力规格需要有效的空间 ID', { code: 'VALIDATION_ERROR', status: 400 });
   }
   if (cleanSize !== 's_1c2g' && cleanSize !== 'm_2c4g') {
-    throw new CloudGatewayError('算力规格仅支持 1C/2G (s_1c2g) 或 2C/4G (m_2c4g)', { code: 'VALIDATION_ERROR', status: 400 });
+    throw new CloudGatewayError('算力规格仅支持 1C/2G 或 2C/4G', { code: 'VALIDATION_ERROR', status: 400 });
   }
   const apiPath = `/api/v1/spaces/${encodeURIComponent(cleanSpace)}/sandbox-config`;
   const data = await apiJson(serverUrl, apiPath, {

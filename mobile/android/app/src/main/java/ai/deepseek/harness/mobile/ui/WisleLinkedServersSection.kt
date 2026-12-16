@@ -76,7 +76,7 @@ internal fun WisleLinkedServersCard(
         if (isSelfHosted) {
             NativeChoiceRow(
                 label = "切回官方云",
-                detail = "使用官方云登录并管理全部自建节点",
+                detail = "管理自建服务器",
                 enabled = !vm.cloudLinkedServersBusy && !vm.cloudAuthBusy,
                 onClick = {
                     vm.prepareSwitchToOfficialCloud()
@@ -93,7 +93,7 @@ internal fun WisleLinkedServersCard(
             }
         } else {
             NativeChoiceRow(
-                label = if (vm.cloudLinkedServersBusy) "正在同步联邦节点…" else "刷新自建节点列表",
+                label = if (vm.cloudLinkedServersBusy) "同步中…" else "刷新列表",
                 enabled = !vm.cloudLinkedServersBusy,
                 onClick = { vm.refreshCloudLinkedServers() },
             )
@@ -110,7 +110,7 @@ internal fun WisleLinkedServersCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "节点「${receipt.server.name}」一次性 .env 配置（仅本次显示，关闭后不保存）",
+                    text = "「${receipt.server.name}」一次性 .env 配置（仅本次显示）",
                     color = colors.labelPrimary,
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
@@ -169,19 +169,19 @@ internal fun WisleLinkedServersCard(
 
         if (vm.cloudPendingAuthUrl.isNotBlank() && vm.cloudPendingSwitchOrigin.isNotBlank()) {
             NativeChoiceRow(
-                label = "授权后点击打开登录窗口（${vm.cloudPendingSwitchOrigin}）",
-                detail = "或重新打开浏览器 OIDC 授权页",
+                label = "打开登录窗口（${vm.cloudPendingSwitchOrigin}）",
+                detail = "授权完成后粘贴凭据",
                 onClick = onOpenLogin,
             )
             NativeChoiceRow(
-                label = "重新打开节点 OIDC 授权页",
+                label = "重新打开授权页",
                 onClick = { vm.openExternal(vm.cloudPendingAuthUrl) },
             )
         }
 
         if (vm.cloudLinkedServers.isEmpty()) {
             Text(
-                text = "暂无已关联的自建 Wisle-Cloud 服务器。",
+                text = "暂无已关联的自建服务器。",
                 color = colors.labelTertiary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,
@@ -215,21 +215,21 @@ internal fun WisleLinkedServersCard(
 
         if (!isSelfHosted && vm.cloudLinkedServersEnabled) {
             HorizontalDivider(color = colors.borderHair, modifier = Modifier.padding(vertical = 4.dp))
-            Text("添加自建 Wisle-Cloud 节点", color = colors.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text("添加自建服务器", color = colors.labelSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             NativeField(
                 value = newName,
                 onValueChange = { newName = it },
-                label = "节点名称（例如 Tokyo VPS）",
+                label = "服务器名称（例如 Tokyo VPS）",
                 enabled = !vm.cloudLinkedServersBusy,
             )
             NativeField(
                 value = newOrigin,
                 onValueChange = { newOrigin = it },
-                label = "服务器源地址（https://...）",
+                label = "服务器地址（https://…）",
                 enabled = !vm.cloudLinkedServersBusy,
             )
             NativeChoiceRow(
-                label = if (allowAny) "登录策略：允许所有 Wisle 用户" else "登录策略：仅限当前 Wisle 账号（点此切换）",
+                label = if (allowAny) "访问策略：所有 Wisle 用户" else "访问策略：仅本人账号",
                 selected = allowAny,
                 enabled = !vm.cloudLinkedServersBusy,
                 onClick = { allowAny = !allowAny },
@@ -311,7 +311,7 @@ private fun LinkedServerItemBlock(
         if (canManage) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CompactActionChip("策略", enabled = !busy, danger = false, modifier = Modifier.weight(1f), onClick = onTogglePolicy)
-                CompactActionChip("轮换密钥", enabled = !busy, danger = false, modifier = Modifier.weight(1f), onClick = onRotateSecret)
+                CompactActionChip("重置密钥", enabled = !busy, danger = false, modifier = Modifier.weight(1f), onClick = onRotateSecret)
                 CompactActionChip("移除", enabled = !busy, danger = true, modifier = Modifier.weight(1f), onClick = onDelete)
             }
         }

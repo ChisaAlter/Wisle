@@ -320,7 +320,7 @@ async function prepareCommitContext(root, env) {
 async function runGitWithProgress(cwd, args, emit, limits = {}) {
   const monitor = createTrace2Monitor((event) => {
     if (event.kind === 'started') {
-      emit({ kind: 'hook', hookName: event.hookName, title: `Running ${event.hookName}...` });
+      emit({ kind: 'hook', hookName: event.hookName, title: `Running ${event.hookName}…` });
     }
     if (event.kind === 'finished') {
       emit({
@@ -340,7 +340,7 @@ async function runGitWithProgress(cwd, args, emit, limits = {}) {
       onLine: (line) => {
         monitor.poll();
         const hook = inferHookName(line);
-        if (hook) emit({ kind: 'hook', hookName: hook, title: `Running ${hook}...`, text: line });
+        if (hook) emit({ kind: 'hook', hookName: hook, title: `Running ${hook}…`, text: line });
         else emit({ kind: 'line', text: line });
       },
     });
@@ -429,12 +429,12 @@ async function commitPrepared(root, message, emit, options, env, check) {
     return ok({ skipped: true, status: 'skipped' });
   }
 
-  if (options.featureBranch) emit({ kind: 'phase', title: 'Preparing feature ref...' });
+  if (options.featureBranch) emit({ kind: 'phase', title: 'Preparing branch…' });
   const custom = parseCustomCommitMessage(message);
   /** @type {{subject: string, body: string, branch?: string, error?: string} | null} */
   let suggestion = custom;
   if (!suggestion) {
-    if (!options.featureBranch) emit({ kind: 'phase', title: 'Generating commit message...' });
+    if (!options.featureBranch) emit({ kind: 'phase', title: 'Generating commit message…' });
     const recent = await runGit(root, ['log', '-n', '8', '--pretty=%s']);
     suggestion = await generateCommitMessage({
       stagedSummary: prepared.stagedSummary,
@@ -452,7 +452,7 @@ async function commitPrepared(root, message, emit, options, env, check) {
     const branchDrift = await check?.(branch.refName);
     if (branchDrift) return branchDrift;
   }
-  emit({ kind: 'phase', title: 'Committing...' });
+  emit({ kind: 'phase', title: 'Committing…' });
   const text = suggestion.body
     ? `${suggestion.subject}\n\n${suggestion.body}`
     : suggestion.subject;
@@ -601,7 +601,7 @@ async function ensurePrimaryRemoteHead(root, fallbackBranch) {
 
 async function gitPush(cwd, onProgress) {
   const emit = typeof onProgress === 'function' ? onProgress : () => {};
-  emit({ kind: 'phase', title: 'Pushing...' });
+  emit({ kind: 'phase', title: 'Pushing…' });
   const root = asCwd(cwd);
   if (!root) return fail('Git status is unavailable.');
   await fetchForStatus(root);
@@ -654,7 +654,7 @@ async function gitPush(cwd, onProgress) {
 
 async function gitPull(cwd, onProgress) {
   const emit = typeof onProgress === 'function' ? onProgress : () => {};
-  emit({ kind: 'phase', title: 'Pulling...' });
+  emit({ kind: 'phase', title: 'Pulling…' });
   const root = asCwd(cwd);
   if (!root) return fail('Git status is unavailable.');
   return withWriteInvalidation(root, async () => {
@@ -722,7 +722,7 @@ async function gitCreateChangeRequest(cwd, input, onProgress) {
   if (!root) return fail('Git status is unavailable.');
   const status = await gitStatus(cwd);
   const terms = changeRequestTerms(status?.sourceControlProvider);
-  emit({ kind: 'phase', title: `Preparing ${terms.shortLabel}...` });
+  emit({ kind: 'phase', title: `Preparing ${terms.shortLabel}…` });
   if (!status?.refName) return fail('Cannot create a pull request from detached HEAD.');
   const providerKind = status.sourceControlProvider?.kind;
   if (providerKind !== 'github') {
@@ -778,7 +778,7 @@ async function gitCreateChangeRequest(cwd, input, onProgress) {
     title = providedTitle;
     body = providedBody;
   } else {
-    emit({ kind: 'phase', title: `Generating ${terms.shortLabel} content...` });
+    emit({ kind: 'phase', title: `Generating ${terms.shortLabel} content…` });
     let remote = await resolvePrimaryRemoteName(root);
     if (targetRepository) {
       remote = await resolveRemoteNameForUrl(root, targetRepository.url);
@@ -804,7 +804,7 @@ async function gitCreateChangeRequest(cwd, input, onProgress) {
   if (!title) return fail('Change request title is required.');
   if (!targetRepository) return fail('Could not resolve the pull request target repository.');
 
-  emit({ kind: 'phase', title: `Creating ${terms.singular}...` });
+  emit({ kind: 'phase', title: `Creating ${terms.singular}…` });
   const headSelector = headContext.preferredHeadSelector;
   const created = await withOwnedTempDir('dshd-pr-body-', async (dir) => {
     const bodyFile = path.join(dir, 'pr-body.md');
@@ -890,7 +890,7 @@ async function gitPublishRepository(cwd, input, onProgress) {
   if (target.error) return fail(target.error);
   const { remoteUrl, name } = target;
   const visibility = input?.visibility === 'public' ? 'public' : 'private';
-  emit({ kind: 'phase', title: 'Publishing repository...' });
+  emit({ kind: 'phase', title: 'Publishing repository…' });
   const headProbe = await runGit(root, ['rev-parse', '--verify', 'HEAD']);
   const hasCommits = headProbe.code === 0;
   if (remoteUrl) {

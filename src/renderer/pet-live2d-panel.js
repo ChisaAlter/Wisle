@@ -459,7 +459,7 @@ function drawPanel() {
   dim(g
     ? (g.nextAt
       ? `→ 再长 ${fmtTokens(g.nextAt - g.points)} 点升「${g.nextName}」`
-      : `${g.levelName} · 已加满`)
+      : `${g.levelName} · 已满级`)
     : '成长值读取中…', padL, gy + 34);
   // Token accounting: today's burn + cumulative fed, side by side.
   const todayUsed = g && Number.isFinite(g.todayUsed) ? fmtTokens(g.todayUsed) : '0';
@@ -475,7 +475,7 @@ function drawPanel() {
   // Feed CTA — game-style button: tier-colored gradient fill + border +
   // hover brighten. Disabled state greys out.
   const feedable = Boolean(g && g.nextFeed > 0);
-  const feedLabel = feedable ? `投喂 +${fmtTokens(g.nextFeed)}` : '无算力可喂';
+  const feedLabel = feedable ? `投喂 +${fmtTokens(g.nextFeed)}` : '暂无可投喂算力';
   const btnY = gy + PANEL_FEED_TOP;
   const btnH = PANEL_FEED_H;
   const btnX = padL;

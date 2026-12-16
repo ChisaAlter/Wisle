@@ -65,9 +65,9 @@ test('BarChart renders accessible range buttons and focusable bar groups', () =>
   )
 
   // Range buttons have type="button" and aria-pressed (default 7d active).
-  assert.match(html, /<button type="button" aria-pressed="true"[^>]*>7d<\/button>/)
-  assert.match(html, /<button type="button" aria-pressed="false"[^>]*>14d<\/button>/)
-  assert.match(html, /<button type="button" aria-pressed="false"[^>]*>30d<\/button>/)
+  assert.match(html, /<button type="button" aria-pressed="true"[^>]*>7 天<\/button>/)
+  assert.match(html, /<button type="button" aria-pressed="false"[^>]*>14 天<\/button>/)
+  assert.match(html, /<button type="button" aria-pressed="false"[^>]*>30 天<\/button>/)
 
   // Each bar group is keyboard-focusable with role="img" and an aria-label.
   const barMatches = [...html.matchAll(/<g class="dsw-ust-bar-day"([^>]*)>/g)]

@@ -12,7 +12,7 @@ const extraSkillDirs = [];
 
 function skillSourceLabel(source) {
   if (source === 'home') {
-    return 'DSH 技能目录';
+    return '官方技能目录';
   }
   if (source === 'agents') {
     return '用户技能目录';
@@ -25,16 +25,16 @@ function skillSourceLabel(source) {
 
 function pluginSkipLabel(reason) {
   if (reason === 'template') {
-    return '官方模板，不重装';
+    return '官方模板';
   }
   if (reason === 'dropped') {
     return '已下架';
   }
   if (reason === 'local-spec') {
-    return '仅在原环境可用的本地依赖，不复制或重装。';
+    return '本地依赖';
   }
   if (reason === 'unsupported') {
-    return '规格不受支持，无法自动重装';
+    return '暂不支持';
   }
   return reason || '跳过';
 }
@@ -51,19 +51,19 @@ function setGroupChecked(name, on) {
 }
 
 const IMPORT_CATS = {
-  sessions: { name: 'session-rel', hint: '按会话目录分组' },
-  skills: { name: 'skill-id', hint: '官方 skills、用户技能根与额外目录' },
-  plugins: { name: 'plugin-name', hint: '按名单重装，不拷 node_modules' },
-  mcp: { name: 'mcp-id', hint: '按 id 合并，密钥不出现在界面' },
-  settings: { name: 'setting-id', hint: '按项导入设置。仅同步所选模型引用的密钥，不显示密钥内容。' },
-  presets: { name: 'preset-id', hint: '官方 .agent-presets 按目录拷贝' },
+  sessions: { name: 'session-rel', hint: '按目录分组' },
+  skills: { name: 'skill-id', hint: '官方、用户与额外目录' },
+  plugins: { name: 'plugin-name', hint: '重新安装（不复制依赖）' },
+  mcp: { name: 'mcp-id', hint: '按 ID 合并（隐藏密钥）' },
+  settings: { name: 'setting-id', hint: '按项导入（仅同步关联凭据）' },
+  presets: { name: 'preset-id', hint: '按目录复制' },
 };
 
 /** @type {Record<string, string>} */
 const SETTING_LABELS = {
   'invalid-settings': '设置文件无法解析',
-  'llm-deepseek': 'DeepSeek 模型与提供方',
-  'llm-pi-ai': '自定义提供方（pi-ai）',
+  'llm-deepseek': 'DeepSeek 模型与提供商',
+  'llm-pi-ai': '自定义模型提供商',
   'agent-default-model': '默认模型',
   'vision-fallback': '视觉回退模型',
   'ui-theme': '主题与外观',
@@ -72,13 +72,13 @@ const SETTING_LABELS = {
 
 function settingRowMeta(row) {
   if (row.id === 'agents-md') {
-    return '保留全局指令文件原文';
+    return '保留原文';
   }
-  if (row.id === 'invalid-settings') return '请检查来源和目标的设置文件，仍可导入其他内容。';
-  if (row.unsupported) return '此项含脚本、别名或不支持的格式，不会导入。';
-  const from = row.active ? '当前 Web 配置' : '旧版 settings.yaml';
+  if (row.id === 'invalid-settings') return '设置文件异常，仍可导入其他项';
+  if (row.unsupported) return '格式暂不支持';
+  const from = row.active ? '当前配置' : '旧版配置';
   const refs = Array.isArray(row.credentialRefs) ? row.credentialRefs : [];
-  return refs.length ? from + ' · 同步密钥引用 ' + refs.join('、') : from;
+  return refs.length ? from + ' · 关联凭据 ' + refs.join('、') : from;
 }
 
 let importCat = 'sessions';
@@ -130,8 +130,8 @@ function syncImportSlimState() {
   const lede = $('import-lede');
   if (lede) {
     lede.textContent = slim
-      ? lt('launcher.import.previewLede', '这里只预览可导入的内容，请在完整桌面端选择并导入。')
-      : lt('launcher.import.lede', '勾选要导入鲸屿的内容。来源文件保持不变，工作区文件不会复制。');
+      ? lt('launcher.import.previewLede', '仅预览 · 请在完整桌面端执行导入')
+      : lt('launcher.import.lede', '选择导入项（不修改原文件，不复制工作区）');
   }
   const note = $('import-slim-note');
   if (note) {
@@ -218,7 +218,7 @@ function sessionGroupLabel(key, items) {
     return '无工作区';
   }
   if (/^--.+--$/.test(key)) {
-    return `工作区（路径编码） ${key.slice(2, -2)}`;
+    return `工作区（${key.slice(2, -2)}）`;
   }
   return key || '未分组';
 }
@@ -249,13 +249,13 @@ function sessionRowMeta(row) {
     notes.push(when);
   }
   if (row.mixedEncoding) {
-    notes.push('编码混用');
+    notes.push('字符编码异常');
   }
   if (row.unsupported) {
-    notes.push('此会话格式暂不支持导入');
+    notes.push('暂不支持');
   }
   if (row.compressedLog) {
-    notes.push('压缩日志未解析');
+    notes.push('未解析压缩记录');
   }
   return notes.join(' · ');
 }
@@ -319,12 +319,12 @@ function syncImportSummary() {
   if (scope) {
     scope.textContent = [
       $('import-overwrite').checked
-        ? '覆盖已选项中同名的会话、技能、MCP、预设和设置（含全局指令及关联凭据）；重新安装已勾选插件。'
-        : '保留已有同名项及关联凭据；跳过已安装的插件。',
+        ? '覆盖同名项与关联凭据 · 重装已选插件'
+        : '保留同名项 · 跳过已装插件',
       $('import-attachments').checked
-        ? `附件会合并整个 attachments/ 目录，包括未勾选会话的附件；同路径附件${$('import-overwrite').checked ? '覆盖' : '保留'}。`
-        : '不导入附件。',
-    ].join(' ');
+        ? `合并迁移全部附件（同名${$('import-overwrite').checked ? '覆盖' : '保留'}）`
+        : '不含附件',
+    ].join(' · ');
   }
 }
 
@@ -571,7 +571,7 @@ async function refreshImport(options = {}) {
     renderIdePresetCounts(scan?.ideSources);
     importHomeDir = typeof scan?.homeDir === 'string' ? scan.homeDir : '';
     /** @type {Record<string, string>} */
-    const presetLabels = { dsh: '官方 ~/.dsh', cursor: 'Cursor', claude: 'Claude', vscode: 'VS Code' };
+    const presetLabels = { dsh: '官方旧版数据', cursor: 'Cursor', claude: 'Claude', vscode: 'VS Code' };
     const presetPrefix = importSourcePreset !== 'dsh' ? `[${presetLabels[importSourcePreset] || importSourcePreset}] ` : '';
     const sourceLine = scan?.sourceHome
       ? `${presetPrefix}${scan.sourceHome}${scan.sourceHasData ? '（有可导入数据）' : '（没有可导入数据）'}${scan.destEmpty ? '；桌面会话为空' : ''}`
@@ -662,9 +662,9 @@ async function refreshImport(options = {}) {
       name: 'preset-id',
       value: (/** @type {any} */ row) => row.id,
       title: (/** @type {any} */ row) => row.id,
-      meta: (/** @type {any} */ row) => (row.broken ? 'agent.cordis.yml 缺失或无效' : 'agent.cordis.yml'),
+      meta: (/** @type {any} */ row) => (row.broken ? '预设配置文件缺失或无效' : '预设配置'),
       disabled: (/** @type {any} */ row) => Boolean(row.broken) || slimPackage,
-      skipLabel: (/** @type {any} */ row) => (row.broken ? '组合损坏' : ''),
+      skipLabel: (/** @type {any} */ row) => (row.broken ? '预设损坏' : ''),
       selections: savedSelections,
       slimPackage,
     });

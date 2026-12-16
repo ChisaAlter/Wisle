@@ -63,6 +63,23 @@ class NativeChatStateTest {
         assertEquals(0, NativeChatState().pendingInbox().count)
     }
 
+    @Test fun presentationComposerDetectsManagedSessionsFromProjectionOrRow() {
+        assertEquals("", sessionPresentationComposer(obj()))
+        assertFalse(isManagedComposerValues(obj("presentation" to obj("owner" to "dsh-whale:assistant"))))
+        assertEquals(
+            "managed",
+            sessionPresentationComposer(
+                obj("projections" to obj("values" to obj("presentation" to obj("composer" to "managed")))),
+            ),
+        )
+        assertTrue(isManagedComposerValues(obj("presentation" to obj("composer" to "managed"))))
+        assertTrue(
+            isManagedComposerValues(
+                obj("sessionListMetadata" to obj("presentation" to obj("composer" to "managed"))),
+            ),
+        )
+    }
+
     @Test fun questionSummaryShowsThePromptAndPreservesTheUnderlyingToolName() {
         val call = obj("name" to "ask_user_question", "callId" to "qa",
             "arguments" to obj("questions" to listOf(obj("id" to "q1", "question" to "选择记录格式"))))
@@ -249,9 +266,9 @@ class NativeChatStateTest {
 
         assertEquals("", formatRelativeSessionTime(0L, now))
         assertEquals("刚刚", formatRelativeSessionTime(now - 20_000L, now))
-        assertEquals("5分钟", formatRelativeSessionTime(now - 5 * 60_000L, now))
-        assertEquals("3小时", formatRelativeSessionTime(now - 3 * 3_600_000L, now))
-        assertEquals("2天", formatRelativeSessionTime(now - 2 * 86_400_000L, now))
+        assertEquals("5 分钟", formatRelativeSessionTime(now - 5 * 60_000L, now))
+        assertEquals("3 小时", formatRelativeSessionTime(now - 3 * 3_600_000L, now))
+        assertEquals("2 天", formatRelativeSessionTime(now - 2 * 86_400_000L, now))
     }
 
     @Test fun localizeModelProviderErrorAndDefaultCatalogFieldsWorkCleanly() {

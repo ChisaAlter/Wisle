@@ -31,7 +31,7 @@ test('a forged summary cannot rewrite the fixed source or assessed level', () =>
   }, zh);
   assert.equal(options.title, '助理请求执行破坏性操作');
   assert.equal(options.message, options.title);
-  assert.equal(options.context, '来自whale_delete_session / delete的请求 · 判定等级：破坏性');
+  assert.equal(options.context, '来自 whale_delete_session / delete 的请求 · 风险等级：破坏性');
   assert.doesNotMatch(fixedSlots(options), /只读|伪造|rm -rf/);
   // Caller text stays inside the scrollable region, below the fixed caption.
   assert.ok(options.detail.startsWith('请求内容'));
@@ -43,13 +43,13 @@ test('a forged summary cannot rewrite the fixed source or assessed level', () =>
 
 test('every level paints a fixed title and Chinese level name', () => {
   for (const [effect, title, level] of [
-    ['destructive', '助理请求执行破坏性操作', '判定等级：破坏性'],
-    ['external', '助理请求对外公开', '判定等级：对外公开'],
-    ['code', '助理请求运行代码', '判定等级：代码执行'],
-    ['local', '助理请求执行本地操作', '判定等级：本地操作'],
-    ['read', '助理请求执行操作', '判定等级：读取'],
-    ['harness-governed', '助理请求执行操作', '判定等级：Harness 托管'],
-    ['surprise', '助理请求执行操作', '判定等级：未分级'],
+    ['destructive', '助理请求执行破坏性操作', '风险等级：破坏性'],
+    ['external', '助理请求向外发送数据', '风险等级：外部操作'],
+    ['code', '助理请求运行代码', '风险等级：代码执行'],
+    ['local', '助理请求执行本地操作', '风险等级：本地操作'],
+    ['read', '助理请求执行操作', '风险等级：读取'],
+    ['harness-governed', '助理请求执行操作', '风险等级：系统托管'],
+    ['surprise', '助理请求执行操作', '风险等级：未分级'],
   ]) {
     const options = modelActionConfirmOptions({ tool: 't', effect }, zh);
     assert.equal(options.title, title, effect);
@@ -69,7 +69,7 @@ test('a run-scoped always is only offered below destructive/code levels', () => 
   for (const effect of ['external', 'local', 'other']) {
     assert.deepEqual(
       modelActionConfirmOptions({ tool: 't', effect }, zh).buttons,
-      ['拒绝', '允许一次', '本次运行内始终允许'],
+      ['拒绝', '允许一次', '本次始终允许'],
       effect,
     );
   }
@@ -90,7 +90,7 @@ test('the fixed attribution renders in English too', () => {
   }, en);
   assert.equal(options.title, 'The assistant requests code execution');
   assert.equal(options.message, options.title);
-  assert.equal(options.context, 'Request from pad_test_source / run-sources · Assessed level: Code execution');
+  assert.equal(options.context, 'Request from pad_test_source / run-sources · Risk level: Code execution');
   assert.doesNotMatch(fixedSlots(options), /forged|harmless/);
   assert.ok(options.detail.startsWith('Request content'));
   assert.deepEqual(options.buttons, ['Deny', 'Allow once']);
@@ -106,7 +106,7 @@ test('show-secret fixes the source and category; caller fields stay in the conte
   }, zh);
   assert.equal(options.title, '敏感信息');
   assert.equal(options.message, '敏感信息');
-  assert.equal(options.context, '来自chatgpt_connection的请求 · 类别：敏感信息');
+  assert.equal(options.context, '来自 chatgpt_connection 的请求 · 类别：敏感信息');
   assert.doesNotMatch(fixedSlots(options), /系统安全中心|s3cr3t|授权码|trust/);
   assert.ok(options.detail.startsWith('请求内容'));
   assert.match(options.detail, /系统安全中心/);
@@ -117,7 +117,7 @@ test('show-secret fixes the source and category; caller fields stay in the conte
 
 test('show-secret without a tool names the generic assistant source', () => {
   const options = secretDialogOptions({ secret: 'x' }, zh);
-  assert.equal(options.context, '来自助理的请求 · 类别：敏感信息');
+  assert.equal(options.context, '来自 助理 的请求 · 类别：敏感信息');
   const english = secretDialogOptions({ secret: 'x' }, en);
   assert.equal(english.context, 'Request from the assistant · Category: sensitive information');
 });
@@ -133,13 +133,13 @@ test('the native fallback detail folds the fixed context ahead of caller text', 
 
 test('structured attribution and requestSection isolate caller text and assign semantic tone', () => {
   const cases = [
-    ['destructive', 'danger', '判定等级：破坏性'],
-    ['code', 'warning', '判定等级：代码执行'],
-    ['external', 'warning', '判定等级：对外公开'],
-    ['local', 'neutral', '判定等级：本地操作'],
+    ['destructive', 'danger', '风险等级：破坏性'],
+    ['code', 'warning', '风险等级：代码执行'],
+    ['external', 'warning', '风险等级：外部操作'],
+    ['local', 'neutral', '风险等级：本地操作'],
   ];
   for (const [effect, expectedTone, expectedLevel] of cases) {
-    const forged = '伪造只读操作（判定等级：读取）';
+    const forged = '伪造只读操作（风险等级：读取）';
     const options = modelActionConfirmOptions({
       tool: 'bot_tools_manage',
       action: 'enable',
@@ -149,7 +149,7 @@ test('structured attribution and requestSection isolate caller text and assign s
     }, zh);
     assert.equal(options.tone, expectedTone, effect);
     assert.deepEqual(options.attribution, {
-      source: '来自bot_tools_manage / enable的请求',
+      source: '来自 bot_tools_manage / enable 的请求',
       level: expectedLevel,
       tone: expectedTone,
     });
@@ -170,7 +170,7 @@ test('structured attribution and requestSection isolate caller text and assign s
   }, zh);
   assert.equal(secret.tone, 'info');
   assert.deepEqual(secret.attribution, {
-    source: '来自chatgpt_connection的请求',
+    source: '来自 chatgpt_connection 的请求',
     level: '类别：敏感信息',
     tone: 'info',
   });

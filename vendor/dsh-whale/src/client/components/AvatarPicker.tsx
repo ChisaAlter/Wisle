@@ -582,7 +582,7 @@ export function AvatarPicker({
             aria-pressed={group === 'whale'}
             onClick={() => handleGroupSwitch('whale')}
           >
-            {zh ? `大肥鱼 (${WHALE_BOT_MASCOT_IDS.length})` : `Whales (${WHALE_BOT_MASCOT_IDS.length})`}
+            {zh ? `大肥鱼（${WHALE_BOT_MASCOT_IDS.length}）` : `Whales (${WHALE_BOT_MASCOT_IDS.length})`}
           </button>
           <button
             type="button"
@@ -604,7 +604,7 @@ export function AvatarPicker({
           className="dsh-bots-carousel-nav"
           data-dir="prev"
           onClick={() => selectIndex(activeIndex - 1)}
-          aria-label="Previous avatar"
+          aria-label={zh ? '上一个头像' : 'Previous avatar'}
         >
           <IconChevronLeft size={15} />
         </button>
@@ -643,7 +643,7 @@ export function AvatarPicker({
                 >
                   <img
                     src={slide.dataUrl}
-                    alt="Custom avatar"
+                    alt={zh ? '自定义头像' : 'Custom avatar'}
                     draggable={false}
                     style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
                   />
@@ -660,7 +660,7 @@ export function AvatarPicker({
           className="dsh-bots-carousel-nav"
           data-dir="next"
           onClick={() => selectIndex(activeIndex + 1)}
-          aria-label="Next avatar"
+          aria-label={zh ? '下一个头像' : 'Next avatar'}
         >
           <IconChevronRight size={15} />
         </button>
@@ -751,7 +751,7 @@ export function AvatarPicker({
             <span>{zh ? '上传图片' : 'Upload image'}</span>
           </button>
           <span style={{ fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-tertiary)' }}>
-            {zh ? '支持拖放或 Ctrl+V 粘贴' : 'Drop or paste image'}
+            {zh ? `支持拖放或 ${typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '') ? '⌘V' : 'Ctrl+V'} 粘贴` : 'Drop or paste image'}
           </span>
         </div>
       )}

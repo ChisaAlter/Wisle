@@ -323,7 +323,7 @@ internal fun NativeDrawer(
                     ) {
                         NativeIcon(NativeGlyph.Search, tint = colors.accent, size = 13.dp)
                         Text(
-                            "在电脑端全文搜索“$trimmedQuery”",
+                            "在电脑端全文搜索「$trimmedQuery」",
                             color = colors.accent,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -618,7 +618,7 @@ internal fun NativeDrawer(
                             size = 13.dp,
                         )
                         Text(
-                            "已归档会话 (${archivedRows.size})",
+                            "已归档会话（${archivedRows.size}）",
                             Modifier.weight(1f),
                             color = colors.labelTertiary,
                             fontSize = 12.sp,
@@ -685,7 +685,7 @@ internal fun NativeDrawer(
                 item(key = "empty_all", contentType = "drawer_empty") {
                     Text(
                         when {
-                            trimmedQuery.isNotBlank() -> "当前列表中没有匹配“$trimmedQuery”的会话"
+                            trimmedQuery.isNotBlank() -> "当前列表中没有匹配「$trimmedQuery」的会话"
                             statusFilter != "all" -> "当前没有符合条件的会话"
                             state.connected -> "还没有会话，开始一次新对话"
                             isCloud -> "正在同步云端空间上的会话…"
@@ -858,7 +858,7 @@ internal fun NativeDrawer(
     if (sortSheetOpen) {
         WisleBottomSheet(
             title = "目录显示与排序",
-            subtitle = "本机侧栏偏好，不影响桌面端秩序",
+            subtitle = "仅作用于此设备",
             onDismiss = { sortSheetOpen = false },
         ) {
             Text("列表视图", color = colors.labelTertiary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
@@ -869,7 +869,7 @@ internal fun NativeDrawer(
             )
             Text("组内排序", color = colors.labelTertiary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             WisleSegmentedControl(
-                options = listOf("manual" to "手动秩序", "recent" to "最近活跃"),
+                options = listOf("manual" to "手动排序", "recent" to "最近活跃"),
                 selectedKey = sortBy,
                 onSelect = { preferences?.updateDrawerSortBy(it) },
             )

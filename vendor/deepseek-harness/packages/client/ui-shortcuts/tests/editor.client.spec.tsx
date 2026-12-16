@@ -62,7 +62,7 @@ it('explains an unreadable preference result returned while saving', async () =>
     ...initialShortcutConfig(), status: 'unreadable', error: 'invalid',
   } }) })
   press('KeyJ')
-  await waitFor(() => { expect(f.onError).toHaveBeenCalledWith(expect.stringContaining('keybindings.json')) })
+  await waitFor(() => { expect(f.onError).toHaveBeenCalledWith(expect.stringContaining('shortcut configuration file')) })
 })
 const id = 'test.toggle' as ShortcutCommandId
 async function mount(options: {
@@ -288,7 +288,7 @@ it('requires review when available commands change during recording', async () =
   expect(f.onSaved).not.toHaveBeenCalled()
 })
 
-it.each(['Remove', 'Restore default'])('performs %s through the same persistence operation', async (name) => {
+it.each(['Remove', 'Reset'])('performs %s through the same persistence operation', async (name) => {
   const f = await mount()
   fireEvent.click(screen.getByRole('button', { name }))
   await waitFor(() => { expect(f.onSaved).toHaveBeenCalledOnce() })
@@ -387,7 +387,7 @@ it.each(['loading', 'unreadable'] as const)('retains the binding if configuratio
   act(() => { f.registry.configure({ ...f.registry.config.getSnapshot(), status }) })
   press('KeyJ')
   if (status === 'loading') expect(f.onError).toHaveBeenCalledWith(en['not-ready'])
-  else expect(f.onError).toHaveBeenCalledWith(expect.stringContaining('userData/keybindings.json'))
+  else expect(f.onError).toHaveBeenCalledWith(expect.stringContaining('shortcut configuration file'))
   expect(f.storage.write).not.toHaveBeenCalled()
 })
 

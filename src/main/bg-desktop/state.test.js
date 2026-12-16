@@ -24,7 +24,7 @@ test('createInitialState gates non-Windows and missing-binary hosts to unsupport
   const missing = createInitialState({ platform: 'win32', binaryAvailable: false });
   assert.equal(missing.supported, false);
   assert.equal(missing.phase, PHASE.UNSUPPORTED);
-  assert.match(missing.unsupportedReason, /whale-bg-desktop-host\.exe/);
+  assert.match(missing.unsupportedReason, /后台桌面组件程序/);
 
   const readyHost = createInitialState({ platform: 'win32', binaryAvailable: true });
   assert.equal(readyHost.supported, true);

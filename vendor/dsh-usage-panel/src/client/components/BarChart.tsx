@@ -107,7 +107,7 @@ export const BarChart = React.memo(function BarChart({ days, byModel, i18n }: Ba
       for (const r of rows) {
         const v = r.rest ? othersOf(d) : d.models[r.model] ? d.models[r.model]!.total : 0
         if (v > 0) {
-          lines.push({ label: r.model, value: fmtTokens(v, locale) + ' Tokens', color: r.rest ? 'var(--dsw-alias-label-secondary)' : r.color })
+          lines.push({ label: r.model, value: t('unit.tokens', { n: fmtTokens(v, locale) }), color: r.rest ? 'var(--dsw-alias-label-secondary)' : r.color })
           tipAcc += v
         }
       }
@@ -157,7 +157,7 @@ export const BarChart = React.memo(function BarChart({ days, byModel, i18n }: Ba
         <div className="dsw-ust-range">
           {[7, 14, 30].map((r) => (
             <button key={r} type="button" aria-pressed={range === r} className={range === r ? 'on' : ''} onClick={() => setRange(r)}>
-              {r + 'd'}
+              {t('bar.rangeDays', { days: r })}
             </button>
           ))}
         </div>

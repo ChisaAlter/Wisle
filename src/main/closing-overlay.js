@@ -78,12 +78,12 @@ function closingCopy(locale) {
   if (locale === 'en') {
     return {
       title: 'Closing',
-      detail: 'Stopping the local Harness service…',
+      detail: 'Stopping local service…',
     };
   }
   return {
     title: '关闭中',
-    detail: '正在停止本机 Harness 服务，请稍候',
+    detail: '正在停止本地服务…',
   };
 }
 

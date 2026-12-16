@@ -41,15 +41,15 @@ test('overlayCss uses the supplied dark theme colors', () => {
 test('closingCopy is Chinese by default and English when locale is en', () => {
   assert.deepEqual(closingCopy(), {
     title: '关闭中',
-    detail: '正在停止本机 Harness 服务，请稍候',
+    detail: '正在停止本地服务…',
   });
   assert.deepEqual(closingCopy('zh'), {
     title: '关闭中',
-    detail: '正在停止本机 Harness 服务，请稍候',
+    detail: '正在停止本地服务…',
   });
   assert.deepEqual(closingCopy('en'), {
     title: 'Closing',
-    detail: 'Stopping the local Harness service…',
+    detail: 'Stopping local service…',
   });
 });
 

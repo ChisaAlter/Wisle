@@ -712,7 +712,7 @@ test('desktop tools send the bearer token and map response bodies', async () => 
 
     const toggled = await tools.get('whale_desktop_plugin').execute({ action: 'disable', name: 'a-pack' });
     assert.equal(toggled.ok, true);
-    assert.match(toggled.detail, /Harness 正在重启/);
+    assert.match(toggled.detail, /Wisle 正在重启/);
     assert.deepEqual(calls[1].body, { action: 'disable', name: 'a-pack' });
 
     const conf = await tools.get('whale_desktop_config').execute({ patch: { theme: 'ocean' } });

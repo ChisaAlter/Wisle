@@ -353,7 +353,7 @@ test('capabilities gate disallowed actions and offline host resources before pos
     await click(app.element.querySelector('a'));
     await act(async () => { await new Promise(resolve => setImmediate(resolve)); });
     assert.equal(app.events.filter(event => event.type === 'action').length, actionsBefore, 'disallowed open-url never posts an action');
-    assert.ok(app.diagnostics().at(-1).diagnostics.some(error => /does not support the open-url action/.test(error.message)));
+    assert.ok(app.diagnostics().at(-1).diagnostics.some(error => /Action "open-url" is not supported/.test(error.message)));
 
     const resourcesBefore = app.events.filter(event => event.type === 'resource').length;
     const response = await window.fetch('/api/wiki?title=Shanghai');

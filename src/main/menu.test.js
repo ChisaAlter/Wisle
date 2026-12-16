@@ -206,7 +206,7 @@ for (const platform of ['win32', 'linux']) {
     assert.equal(file.submenu.at(-1).role, 'quit');
     file.submenu.find(item => item.label === '设置…').click();
     assert.deepEqual(calls.pop(), ['settings', undefined]);
-    assert.ok(file.submenu.some(item => item.label === '在资源管理器中打开工作区'));
+    assert.ok(file.submenu.some(item => item.label === '在文件管理器中打开工作区'));
   });
 }
 

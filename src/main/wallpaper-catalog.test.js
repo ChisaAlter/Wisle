@@ -699,16 +699,16 @@ test('listWallpaperCatalog bing year keeps 500 items and drops the rest', async 
 });
 
 test('fetchFailureDetail unwraps undici TypeError and AbortError', () => {
-  assert.equal(fetchFailureDetail(undefined), '网络失败');
+  assert.equal(fetchFailureDetail(undefined), '网络请求失败');
   const failed = new TypeError('fetch failed');
   failed.cause = Object.assign(new Error('getaddrinfo ENOTFOUND wallhaven.cc'), { code: 'ENOTFOUND' });
-  assert.equal(fetchFailureDetail(failed), '网络失败');
+  assert.equal(fetchFailureDetail(failed), '网络请求失败');
   const aborted = new Error('The operation was aborted');
   aborted.name = 'AbortError';
-  assert.equal(fetchFailureDetail(aborted), '超时');
+  assert.equal(fetchFailureDetail(aborted), '请求超时');
   const timed = new Error('timeout');
   timed.name = 'TimeoutError';
-  assert.equal(fetchFailureDetail(timed), '超时');
+  assert.equal(fetchFailureDetail(timed), '请求超时');
   assert.equal(fetchFailureDetail(new Error('weird provider text')), 'weird provider text');
 });
 
@@ -725,7 +725,7 @@ test('listWallpaperCatalog maps fetch failed to 网络失败 instead of the raw 
       url: 'https://example.com/pack.json',
     });
     assert.equal(result.items.length, 0);
-    assert.match(result.warning, /网络失败/);
+    assert.match(result.warning, /网络请求失败/);
     assert.doesNotMatch(result.warning, /fetch failed/);
   } finally {
     globalThis.fetch = previousFetch;

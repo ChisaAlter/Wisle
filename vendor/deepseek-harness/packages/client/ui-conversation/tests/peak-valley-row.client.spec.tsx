@@ -113,7 +113,7 @@ describe('PeakValleyRow phase and countdown', () => {
     const row = view.view.container.querySelector('[data-phase="peak"]')
     expect(row).not.toBeNull()
     expect(textOf(view)).toContain('高峰时段')
-    expect(textOf(view)).toContain('距离切换剩余时间：00:01:00')
+    expect(textOf(view)).toContain('00:01:00 后切换')
     // The schedule hint rides the phase group's native title — the cost figure
     // is a button with its own detail card, so the row itself must not put a
     // native tooltip on it.
@@ -125,14 +125,14 @@ describe('PeakValleyRow phase and countdown', () => {
     const view = mount({ peakValley: true, sessionCost: true })
     // First aligned tick lands at 11:59:01.005 Beijing → 58 whole seconds left.
     act(() => { vi.advanceTimersByTime(1_005) })
-    expect(textOf(view)).toContain('距离切换剩余时间：00:00:58')
+    expect(textOf(view)).toContain('00:00:58 后切换')
     // Advance across the 12:00:00 close: the row flips to off-peak without a
     // remount and recomputes the countdown to the 14:00 reopen.
     act(() => { vi.advanceTimersByTime(59_000) })
     const row = view.view.container.querySelector('[data-phase="off-peak"]')
     expect(row).not.toBeNull()
     expect(textOf(view)).toContain('空闲时段')
-    expect(textOf(view)).toContain('距离切换剩余时间：01:59:59')
+    expect(textOf(view)).toContain('01:59:59 后切换')
     expect(view.view.container.querySelector('[class*="phaseGroup"]')?.getAttribute('title'))
       .toBe(zh['peakValley.hint.offPeak'])
   })

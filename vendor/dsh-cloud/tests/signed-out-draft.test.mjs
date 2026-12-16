@@ -502,7 +502,7 @@ test('cloud-store surfaces cancelSignIn failures and keeps original OAuth timeou
     assert.equal(signInRes.ok, false);
     assert.equal(store.getSnapshot().signInPending, false);
     assert.equal(store.getSnapshot().busy, false);
-    assert.equal(store.getSnapshot().error, '浏览器授权超时，请重新发起登录');
+    assert.equal(store.getSnapshot().error, '浏览器授权超时，请重新发起登录。');
   } finally {
     store.dispose();
   }
@@ -554,7 +554,7 @@ test('CloudServerModal groups footer buttons on the right, unifies cancel labels
   const footerButtons = h.findAll(footerTree, (n) => n.type === 'button');
   assert.deepEqual(
     footerButtons.map((b) => h.textOf(b)),
-    ['关闭', '登录鲸屿账号'],
+    ['关闭', '登录 Wisle 账号'],
   );
   const submitBtn = footerButtons[1];
   assert.equal(submitBtn.props.form, 'dshc-server-auth-form');

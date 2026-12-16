@@ -52,7 +52,7 @@ it('preserves built-in order, groups, icons, command identities, and captured ac
     ['session.rename/rename', 'Rename', true, 'session.rename', undefined, undefined],
     ['session.read-state/mark', 'Mark as unread', true, 'session.toggleRead', undefined, undefined],
     ['session.fork/fork', 'Fork session', true, 'session.fork', undefined, undefined],
-    ['session.id/copy', 'Copy Session ID', true, undefined, true, undefined],
+    ['session.id/copy', 'Copy session ID', true, undefined, true, undefined],
     ['session.archive/archive', 'Archive session', true, 'session.archive', true, true],
   ])
   menu.dispose()
@@ -101,7 +101,7 @@ it('reacts to permission and locale updates, prevents withdrawn actions, and dis
   menu.select('session.rename/rename')
   expect(b.actions.requestSessionRename).not.toHaveBeenCalled()
   b.locale.setLocale('zh')
-  expect(menu.source.getSnapshot()[0]?.label).toBe('复制 Session ID')
+  expect(menu.source.getSnapshot()[0]?.label).toBe('复制会话 ID')
   b.access('session/rename').set(true)
   expect(menu.source.getSnapshot()[0]?.label).toBe('重命名')
   await b.fiber.dispose()

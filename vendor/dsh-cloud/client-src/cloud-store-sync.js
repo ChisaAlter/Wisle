@@ -18,6 +18,7 @@ import {
   extractResultErrorMessage,
   isFailedBridgeResult,
 } from './cloud-store-oauth.js';
+import { getActiveCloudLocale, translateCloud } from './locales.js';
 
 const AUTH_OVERRIDE_METHODS = new Set(['setServer', 'signInPassword', 'signOut']);
 
@@ -241,7 +242,7 @@ export function createCloudSyncController(ctx) {
    */
   const runBridgeCall = async (method, args = [], onSuccess, onFailure, callOpts = {}) => {
     if (isDisposed() || !bridge || typeof bridge[method] !== 'function') {
-      return { ok: false, error: `${method} unavailable` };
+      return { ok: false, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
     }
     const isStaleCall = makeStaleChecker(authContextOf(getState()), callOpts);
     if (AUTH_OVERRIDE_METHODS.has(method)) {
@@ -272,7 +273,7 @@ export function createCloudSyncController(ctx) {
 
   const listLinkedServers = async () => {
     if (isDisposed() || !bridge || typeof bridge.listLinkedServers !== 'function') {
-      return { ok: false, error: 'listLinkedServers unavailable' };
+      return { ok: false, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
     }
     const reqId = ++epochs.linkedServersGen;
     const startCtx = authContextOf(getState());
@@ -318,7 +319,7 @@ export function createCloudSyncController(ctx) {
 
   const getBillingSummary = async (opts) => {
     if (isDisposed() || !bridge || typeof bridge.getBillingSummary !== 'function') {
-      return { ok: false, error: 'getBillingSummary unavailable' };
+      return { ok: false, error: translateCloud(getActiveCloudLocale(), 'error.operationUnavailable') };
     }
     const reqId = ++epochs.billingGen;
     const startCtx = authContextOf(getState());

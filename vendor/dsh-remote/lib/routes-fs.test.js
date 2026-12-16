@@ -170,7 +170,8 @@ test('/dsh-remote/write enforces optimistic expectedMtime 409 conflict and write
   })
   assert.equal(conflict.status, 409)
   assert.equal(conflict.data.ok, false)
-  assert.match(conflict.data.error, /1000.*999/)
+  assert.equal(conflict.data.code, 'MTIME_CONFLICT')
+  assert.match(conflict.data.error, /已被修改/)
   assert.equal(writeCalls, 0, '409 conflict must never overwrite the remote file')
 
   // Matching expectedMtime → 200 write succeeds

@@ -63,7 +63,7 @@ export function AgentPresetEditor({ agentPreset = '', disabled = false, onSave }
   const currentUnavailable = Boolean(current && !seen.has(current));
   if (currentUnavailable) items.push({ id: current, label: current, unavailable: true });
 
-  const inheritLabel = '跟随 Host 默认';
+  const inheritLabel = '跟随默认';
 
   const change = async (next) => {
     if (next === current || saving || disabled) return;
@@ -72,7 +72,7 @@ export function AgentPresetEditor({ agentPreset = '', disabled = false, onSave }
     try {
       await onSave?.(next || null);
     } catch (cause) {
-      setError(cause?.message ?? 'Agent Preset 修改失败，请重试。');
+      setError(cause?.message ?? '智能体预设修改失败，请重试。');
     } finally {
       setSaving(false);
     }
@@ -81,19 +81,19 @@ export function AgentPresetEditor({ agentPreset = '', disabled = false, onSave }
   return h('div', { className: 'dim-preset' },
     h('div', { className: 'dim-presetHeader' },
       h('span', { className: 'dim-presetTitle' },
-        h('span', null, 'Agent Preset'),
+        h('span', null, '智能体预设'),
         h('span', { className: 'dim-presetHelp' },
           h('button', {
             type: 'button',
             className: 'dim-presetHelpButton',
-            'aria-label': '查看 Agent Preset 说明',
+            'aria-label': '查看智能体预设说明',
             'aria-describedby': helpId,
           }, h('span', { 'aria-hidden': 'true' }, '?')),
           h('span', {
             id: helpId,
             className: 'dim-presetTooltip',
             role: 'tooltip',
-          }, '只影响新建会话；若当前聊天已有会话，先发送 /new，再发送普通消息生效。'))),
+          }, '仅对新建会话生效；已有对话请先发送 /new。'))),
       null),
     h(SettingsSelect, {
       className: 'dim-presetSelect',
@@ -102,7 +102,7 @@ export function AgentPresetEditor({ agentPreset = '', disabled = false, onSave }
       value: current,
       disabled: disabled || saving,
       loading: saving,
-      'aria-label': 'Agent Preset',
+      'aria-label': '智能体预设',
       options: [
         { id: '', label: inheritLabel },
         ...items.map((item) => ({
@@ -120,7 +120,7 @@ export function AgentPresetEditor({ agentPreset = '', disabled = false, onSave }
     currentUnavailable ? h(
       'p',
       { className: 'dim-presetError', role: 'status' },
-      '当前 Agent Preset 已不可用，请选择其他 Preset 或跟随 Host 默认。',
+      '当前智能体预设已不可用，请重新选择或跟随默认。',
     ) : null,
   );
 }

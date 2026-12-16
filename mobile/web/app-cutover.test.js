@@ -193,7 +193,7 @@ test('opening a session refreshes Git so the titlebar pill can show', () => {
 
 test('non-repo Git pill stays visible so Initialize Git is reachable', () => {
   assert.match(app, /state\.gitStatus\.isRepo === false/);
-  assert.match(app, /Initialize Git/);
+  assert.match(app, /初始化 Git/);
 });
 
 test('Git progress stays on operation controls and failure feedback has no close button', () => {
@@ -388,7 +388,7 @@ test('renderLog renders an in-log .timeline-error placeholder with retry when se
   const state = {
     sessionId: 's-3', transport: 'chisacode', events: [], outbox: [], sessionValues: {},
     running: false, timelineError: 'timeline exploded', timelineLoading: false,
-    timelinePage: { hasOlder: false, beforeSeq: null }, toastTone: 'error', gitToast: '载入会话失败：timeline exploded',
+    timelinePage: { hasOlder: false, beforeSeq: null }, toastTone: 'error', gitToast: '加载会话失败：timeline exploded',
   };
   const context = {
     state, store: { showReasoning: true }, logEl, blankEl, jumpBottom,
@@ -409,7 +409,7 @@ test('renderLog renders an in-log .timeline-error placeholder with retry when se
   assert.equal(logEl.classList.contains('hidden'), false);
   assert.equal(logEl.children.length, 1);
   assert.equal(logEl.children[0].className, 'timeline-error');
-  assert.equal(logEl.children[0].children[0].textContent, '载入会话失败：timeline exploded');
+  assert.equal(logEl.children[0].children[0].textContent, '加载会话失败：timeline exploded');
   assert.equal(logEl.children[0].children[1].textContent, '重试');
   await logEl.children[0].children[1].listeners.click();
   assert.deepEqual(retried, ['s-3']);
@@ -458,7 +458,7 @@ test('renderDrawer and renderSessions show visible sessionsError copy alongside 
   Object.assign(state, { transport: 'cloud', cloud: { role: 'viewer' }, sessionsError: '' });
   context.renderSessions();
   for (const control of controls.values()) assert.equal(control.classList.contains('hidden'), true);
-  assert.ok(textOf(drawerDirectory).includes('这个空间还没有可查看的会话'));
+  assert.ok(textOf(drawerDirectory).includes('当前工作空间暂无可查看的会话'));
   state.cloud.role = 'owner';
   context.renderSessions();
   for (const control of controls.values()) assert.equal(control.classList.contains('hidden'), false);

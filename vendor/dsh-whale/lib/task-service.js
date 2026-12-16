@@ -180,6 +180,24 @@ export class WhaleTasks {
     await this.store.origins.put(origin.eventId, origin);
     return origin;
   }
+  /** @param {any} origin */
+  async assertAcceptPreconditions(origin) {
+    if (!this.available) throw new Error(this.error || '后台任务服务不可用。');
+    if (this.closed || this.active || this.list().some(task => ['queued', 'running', 'stopping'].includes(task.state))) throw new Error('已有后台整理任务，请等其结束或先停止。');
+    if (this.store.tasks.size >= taskLimits.maxTasks) throw new Error('任务记录已达上限，请先导出或整理记录。');
+    if (origin.kind !== 'im') return;
+    const owner = this.store.owners.get(this.channelKey(origin.route));
+    if (!owner || owner.actor !== origin.actor) throw new Error('该 IM 用户尚未获得本机用户的后台任务授权。');
+    const adapter = this.channels.get(this.channelKey(origin.route));
+    if (!adapter || await adapter.status(origin.route) !== 'ready') throw new Error('原渠道当前不能接收后台结果。');
+  }
+  async resolveAcceptModel() {
+    const catalog = await this.ctx.sessionController.modelCatalog();
+    const selected = this.scope.get();
+    const model = selected.modelProvider && selected.modelModel ? { provider: selected.modelProvider, model: selected.modelModel } : catalog.default;
+    if (!model?.provider || !model?.model) throw new Error('没有可用模型。');
+    return { provider: model.provider, model: model.model };
+  }
   async accept(origin) {
     const registered = this.store.origins.get(origin.eventId);
     if (!registered || registered.messageId !== origin.messageId || registered.actor !== origin.actor || registered.text !== origin.text) throw new Error('委托未通过可信入口保存。');
@@ -188,29 +206,16 @@ export class WhaleTasks {
       const id = stableId('task', origin.eventId);
       const existing = this.store.tasks.get(id);
       if (existing) return this.view(existing);
-      if (!this.available) throw new Error(this.error || '后台任务服务不可用。');
-      if (this.closed || this.active || this.list().some(task => ['queued', 'running', 'stopping'].includes(task.state))) throw new Error('已有后台整理任务，请等其结束或先停止。');
-      if (this.store.tasks.size >= taskLimits.maxTasks) throw new Error('任务记录已达上限，请先导出或整理记录。');
-      if (origin.kind === 'im') {
-        const owner = this.store.owners.get(this.channelKey(origin.route));
-        if (!owner || owner.actor !== origin.actor) throw new Error('该 IM 用户尚未由桌面主人授予后台任务权限。');
-        const adapter = this.channels.get(this.channelKey(origin.route));
-        if (!adapter || await adapter.status(origin.route) !== 'ready') throw new Error('原渠道当前不能接收后台结果。');
-      }
+      await this.assertAcceptPreconditions(origin);
       const admission = this.ctx.get?.('desktopTaskAdmission');
-      if (admission && !admission.check()) throw new Error('桌面正在停止或维护，未接纳任务。');
+      if (admission && !admission.check()) throw new Error('应用正在退出或维护，暂不启动新任务。');
       const inputs = await captureInputs(command.files, { allowedFiles: origin.kind === 'im' ? origin.files : undefined,
         forbiddenRoot: origin.kind === 'desktop' ? this.home : undefined });
-      const catalog = await this.ctx.sessionController.modelCatalog();
-      const selected = this.scope.get();
-      const model = selected.modelProvider && selected.modelModel
-        ? { provider: selected.modelProvider, model: selected.modelModel } : catalog.default;
-      if (!model?.provider || !model?.model) throw new Error('没有可用模型。');
-      if (this.closed || (admission && !admission.check())) throw new Error('桌面任务准入已关闭。');
+      const model = await this.resolveAcceptModel();
+      if (this.closed || (admission && !admission.check())) throw new Error('应用正在退出或维护，暂不启动新任务。');
       const now = this.now();
       const task = { id, revision: 1, generation: 1, origin: copy(origin), goal: command.goal, criteria: command.criteria,
-        inputs, model: { provider: model.provider, model: model.model }, state: 'queued', hold: false,
-        createdAt: now, updatedAt: now, error: '', effects: [] };
+        inputs, model, state: 'queued', hold: false, createdAt: now, updatedAt: now, error: '', effects: [] };
       await this.store.put(task);
       return this.view(task);
     });

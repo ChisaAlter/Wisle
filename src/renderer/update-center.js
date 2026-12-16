@@ -37,7 +37,7 @@
    * @param {string} [fallback]
    * @returns {string}
    */
-  function normalizeError(error, fallback = '未知错误') {
+  function normalizeError(error, fallback = tr('updateCenter.error.unknownReason', '未知原因')) {
     if (resilience && typeof resilience.normalizeIpcError === 'function') {
       return resilience.normalizeIpcError(error, fallback);
     }
@@ -185,7 +185,7 @@
       showProxyError('');
       render(next);
     } catch (error) {
-      showProxyError(normalizeError(error, '未知原因'));
+      showProxyError(normalizeError(error, tr('updateCenter.error.unknownReason', '未知原因')));
     } finally {
       pending = false;
       if (view) render(view);
@@ -357,12 +357,12 @@
   function renderStartupError(message) {
     startupError = message;
     const headline = $('headline');
-    if (headline) headline.textContent = '无法加载更新状态';
+    if (headline) headline.textContent = tr('updateCenter.startup.headline', '无法加载更新状态');
     const badge = $('badge');
     if (badge) badge.hidden = true;
     const subline = $('subline');
     if (subline) {
-      subline.textContent = '初始化更新服务失败';
+      subline.textContent = tr('updateCenter.startup.subline', '初始化更新服务失败');
       subline.hidden = false;
     }
     const progress = $('progress');
@@ -375,7 +375,7 @@
     const problemText = $('problem-text');
     if (problemText) problemText.textContent = message;
     syncActionButtons($('problem-actions'), [
-      { id: 'copyStartupError', label: '复制错误详情', kind: 'secondary' },
+      { id: 'copyStartupError', label: tr('updateCenter.startup.copyError', '复制错误详情'), kind: 'secondary' },
     ]);
     renderNotes(null);
     const prefs = $('preferences');
@@ -388,8 +388,13 @@
     const autoDownload = /** @type {HTMLInputElement | null} */ ($('auto-download'));
     if (autoDownload) autoDownload.disabled = true;
     syncActionButtons($('actions'), [
-      { id: 'retryLoad', label: startupLoading ? '正在重试…' : '重试', kind: 'primary', disabled: startupLoading },
-      { id: 'close', label: '关闭', kind: 'secondary' },
+      {
+        id: 'retryLoad',
+        label: startupLoading ? tr('updateCenter.startup.retrying', '正在重试…') : tr('updateCenter.action.retry', '重试'),
+        kind: 'primary',
+        disabled: startupLoading,
+      },
+      { id: 'close', label: tr('updateCenter.close', '关闭'), kind: 'secondary' },
     ]);
     document.body.classList.add('visible');
     if (!initialFocused) {
@@ -493,16 +498,22 @@
         startupLoading = loading;
         if (startupError && !view) renderStartupError(startupError);
       },
-      fallbackMessage: '无法连接到更新服务，请重试或稍后再试。',
+      fallbackMessage: tr('updateCenter.startup.fallback', '无法连接到更新服务，请重试或稍后再试。'),
     })
     : {
       load: () => Promise.resolve(api.state()).then(
         (/** @type {any} */ next) => { render(next); return true; },
-        (/** @type {unknown} */ error) => { renderStartupError(normalizeError(error, '无法连接到更新服务，请重试或稍后再试。')); return false; },
+        (/** @type {unknown} */ error) => {
+          renderStartupError(normalizeError(error, tr('updateCenter.startup.fallback', '无法连接到更新服务，请重试或稍后再试。')));
+          return false;
+        },
       ),
       retry: () => Promise.resolve(api.state()).then(
         (/** @type {any} */ next) => { render(next); return true; },
-        (/** @type {unknown} */ error) => { renderStartupError(normalizeError(error, '无法连接到更新服务，请重试或稍后再试。')); return false; },
+        (/** @type {unknown} */ error) => {
+          renderStartupError(normalizeError(error, tr('updateCenter.startup.fallback', '无法连接到更新服务，请重试或稍后再试。')));
+          return false;
+        },
       ),
     };
   api.subscribe((/** @type {any} */ next) => { render(next); });

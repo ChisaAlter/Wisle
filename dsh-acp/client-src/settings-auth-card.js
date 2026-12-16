@@ -242,10 +242,13 @@ function renderCredentialFieldsBox({ fields, credDraft, setCredDraft, savedFlash
       { className: 'dsh-acp-grid-2' },
       fields.map((field) => {
         const inputId = `${idPrefix}-cred-${field.key}`;
+        const credKey = `cred.${field.key}`;
+        const localizedLabel = t(credKey);
+        const fieldLabel = localizedLabel && localizedLabel !== credKey ? localizedLabel : field.label;
         return h(
           'div',
           { key: field.key, className: 'dsh-acp-field' },
-          h('label', { className: 'dsh-acp-field-label', htmlFor: inputId }, field.label),
+          h('label', { className: 'dsh-acp-field-label', htmlFor: inputId }, fieldLabel),
           h(Input, {
             id: inputId,
             variant: 'form',
@@ -295,8 +298,12 @@ export function renderAccountAuthCard(props) {
       ? h(
           'div',
           { className: 'dsh-acp-auth-methods' },
-          availableMethods.map((m) =>
-            h(
+          availableMethods.map((m) => {
+            const labelKey = `authMethod.${m.id}.label`;
+            const descKey = `authMethod.${m.id}.desc`;
+            const locLabel = t(labelKey);
+            const locDesc = t(descKey);
+            return h(
               'button',
               {
                 key: m.id,
@@ -305,10 +312,10 @@ export function renderAccountAuthCard(props) {
                 'data-active': m.id === activeAuthMethod ? 'true' : 'false',
                 onClick: () => setActiveAuthMethod(m.id),
               },
-              h('span', { className: 'dsh-acp-auth-method-title' }, m.label),
-              h('span', { className: 'dsh-acp-auth-method-desc' }, m.description),
-            ),
-          ),
+              h('span', { className: 'dsh-acp-auth-method-title' }, locLabel && locLabel !== labelKey ? locLabel : m.label),
+              h('span', { className: 'dsh-acp-auth-method-desc' }, locDesc && locDesc !== descKey ? locDesc : m.description),
+            );
+          }),
         )
       : null,
     renderAuthFlowPanel(props),

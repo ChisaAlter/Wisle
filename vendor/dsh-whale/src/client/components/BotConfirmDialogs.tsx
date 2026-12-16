@@ -264,7 +264,7 @@ export function DeleteBotConfirmDialog({
       description={tr(
         'bots.row.deleteDescription',
         'Its folder, with its soul and memory, stays at {{path}}.',
-        { path: bot.homePath || '~/.whaleisle/bots' },
+        { path: bot.homePath || '~/.wisle/bots' },
       )}
       confirmLabel={tr('bots.row.deleteConfirm', 'Delete bot')}
       extra={hasBlockers ? (
@@ -275,16 +275,16 @@ export function DeleteBotConfirmDialog({
           </div>
           <ul className="dsh-bots-draft-blocker-list">
             {blockers.soulDirty && (
-              <li>{zh ? 'SOUL.md 存在未保存或存在冲突的修改' : 'SOUL.md has unsaved or conflicted edits'}</li>
+              <li>{zh ? '人设与指令存在未保存或冲突的修改' : 'Instructions have unsaved or conflicted edits'}</li>
             )}
             {blockers.homeDraft && (
-              <li>{zh ? '主对话 (Home Chat) 输入框存在未发送草稿' : 'Home Chat has an unsaved message draft'}</li>
+              <li>{zh ? '主对话输入框存在未发送草稿' : 'Home Chat has an unsaved message draft'}</li>
             )}
             {blockers.itemDraftKeys.length > 0 && (
               <li>
                 {zh
-                  ? `工作条目评论区存在 ${blockers.itemDraftKeys.length} 份未发送草稿`
-                  : `${blockers.itemDraftKeys.length} work item comment draft(s) unsent`}
+                  ? `工作项评论区存在 ${blockers.itemDraftKeys.length} 份未发送草稿`
+                  : `${blockers.itemDraftKeys.length} unsent work item comment ${blockers.itemDraftKeys.length === 1 ? 'draft' : 'drafts'}`}
               </li>
             )}
           </ul>
@@ -298,7 +298,7 @@ export function DeleteBotConfirmDialog({
                   botsStore.openBotSettings(bot.id, { host: 'panel', page: 'soul' });
                 }}
               >
-                {zh ? '前往保存 SOUL.md' : 'Go to SOUL.md'}
+                {zh ? '前往保存人设与指令' : 'Go to Instructions'}
               </button>
             )}
             {blockers.homeDraft && (

@@ -117,7 +117,7 @@ export function syncMigratedOwner(record, channel, botConfig, nowMs, stableKeyFn
   record.owner = {
     senderKey: stableKeyFn(legacy.singleCandidate, record.owner?.senderKey ?? null),
     platformUserId: legacy.singleCandidate,
-    displayName: cleanDisplayName(botConfig.ownerDisplayName, '已迁移主人'),
+    displayName: cleanDisplayName(botConfig.ownerDisplayName, '已迁移用户'),
     pairedAt: new Date(nowMs).toISOString(),
     source: 'migrated',
   };

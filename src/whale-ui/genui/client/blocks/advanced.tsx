@@ -612,9 +612,10 @@ export const QuizNode = memo(function QuizNode({ node, onAction }: {
 
 /** Breadcrumb: path-style navigation trail. */
 export const BreadcrumbNode = memo(function BreadcrumbNode({ node }: { node: GenuiBreadcrumb }) {
+  const t = useT()
   const items = node.items.slice(0, GENUI_LIMITS.maxBreadcrumbItems)
   return (
-    <nav className={css.breadcrumb} aria-label="breadcrumb">
+    <nav className={css.breadcrumb} aria-label={t('block.breadcrumb')}>
       {items.map((item, i) => (
         <span key={i} className={css.bcItem}>
           <span className={`${css.bcText} ${i === items.length - 1 ? css.bcCurrent : ''}`}>{renderInline(item)}</span>

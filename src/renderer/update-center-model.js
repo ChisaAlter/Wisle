@@ -227,7 +227,7 @@
     const leadMap = /** @type {Record<string, [string, string]>} */ ({
       check: ['updateCenter.error.check', '检查更新失败'],
       download: ['updateCenter.error.download', '下载未完成'],
-      install: ['updateCenter.error.install', '安装没有启动'],
+      install: ['updateCenter.error.install', '未能启动安装程序'],
       setRoute: ['updateCenter.error.setRoute', '切换线路失败'],
       setAutoDownload: ['updateCenter.error.setAutoDownload', '更新自动下载设置失败'],
       pause: ['updateCenter.error.pause', '暂停下载失败'],
@@ -235,10 +235,20 @@
     });
     const leadEntry = leadMap[String(error.operation || '')] || ['updateCenter.error.generic', '更新失败'];
     const lead = tr(leadEntry[0], leadEntry[1], undefined, locale);
-    const message = error.message || tr('updateCenter.error.unknownReason', '未知原因', undefined, locale);
-    const networkHint = error.network
-      ? tr('updateCenter.error.networkHint', '。网络连接不稳定或该线路暂时无法访问。', undefined, locale)
-      : '';
+    const message = String(error.message || tr('updateCenter.error.unknownReason', '未知原因', undefined, locale)).trim();
+    const effectiveLocale = locale || (i18n && typeof i18n.getLocale === 'function' ? i18n.getLocale() : 'zh');
+    let networkHint = '';
+    if (error.network) {
+      const hintBody = tr('updateCenter.error.networkHint', '网络异常或线路不可达。', undefined, locale)
+        .replace(/^[。.]+/, '')
+        .trim();
+      if (hintBody) {
+        const sep = effectiveLocale === 'en'
+          ? (/[.!?]$/.test(message) ? ' ' : '. ')
+          : (/[。！？]$/.test(message) ? '' : '。');
+        networkHint = `${sep}${hintBody}`;
+      }
+    }
     out.problem = {
       tone: 'error',
       text: tr('updateCenter.error.format', '{lead}：{message}{networkHint}', { lead, message, networkHint }, locale),
@@ -296,14 +306,14 @@
         out.subline = versionLine;
         out.progress = {
           percent: null,
-          text: tr('updateCenter.progress.verifying', '正在核对安装包完整性（SHA512）…', undefined, locale),
+          text: tr('updateCenter.progress.verifying', '正在校验安装包…', undefined, locale),
           state: 'indeterminate',
         };
         out.actions = [{ id: 'install', label: tr('updateCenter.action.verifying', '正在校验…', undefined, locale), kind: 'primary', disabled: true }];
         return true;
       case 'ready':
         out.headline = tr('updateCenter.headline.ready', 'v{version} 已准备好', { version: target.version }, locale);
-        out.badge = { text: tr('updateCenter.badge.ready', '可以安装', undefined, locale), tone: 'ready' };
+        out.badge = { text: tr('updateCenter.badge.ready', '可安装', undefined, locale), tone: 'ready' };
         out.subline = readyVersionLine;
         out.actions = [
           { id: 'close', label: tr('updateCenter.action.later', '稍后', undefined, locale), kind: 'secondary' },
@@ -325,7 +335,7 @@
         return true;
       case 'installing':
         out.headline = tr('updateCenter.headline.installing', '正在安装 v{version}', { version: target?.version || '' }, locale);
-        out.subline = tr('updateCenter.subline.installing', '安装程序启动后，Wisle 会自动退出并完成更新。', undefined, locale);
+        out.subline = tr('updateCenter.subline.installing', '正在启动安装程序，Wisle 将自动重启更新。', undefined, locale);
         out.progress = {
           percent: null,
           text: tr('updateCenter.progress.launchingInstaller', '正在启动安装程序…', undefined, locale),

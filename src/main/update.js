@@ -183,10 +183,10 @@ async function updateDownloadMethods(info, deps) {
     } });
     return [
       {
-        id: 'delta', label: '增量更新', description: '只下载发生变化的部分，节省流量。',
+        id: 'delta', label: '增量更新', description: '仅下载差异，更省流量',
         ...(!available.ok ? { disabledReason: available.message } : {}),
       },
-      { id: 'full', label: '完全下载', description: '下载完整安装包，适合修复或重新安装。' },
+      { id: 'full', label: '完整下载', description: '完整安装包，适合修复安装' },
     ];
   } finally {
     if (preparing) publishState({ phase: 'available', version: info.latest || info.version });
@@ -205,7 +205,7 @@ async function verifyFileChecksum(dest, expected, { signal } = {}) {
   }
   if (signal?.aborted) throw cancelledError();
   if (actual !== expected) {
-    throw Object.assign(new Error('安装包校验失败（sha512 不匹配）'), { code: 'ERR_UPDATER_CHECKSUM_MISMATCH' });
+    throw Object.assign(new Error('安装包完整性校验失败（SHA-512 不匹配）'), { code: 'ERR_UPDATER_CHECKSUM_MISMATCH' });
   }
 }
 
@@ -287,7 +287,7 @@ async function githubJson(url, timeoutMs = CHECK_TIMEOUT_MS, { signal } = {}) {
       const reset = Number(response.headers?.get('x-ratelimit-reset'));
       const minutes = Math.ceil((reset * 1000 - Date.now()) / 60_000);
       const recovery = Number.isFinite(minutes) && minutes > 0 ? `，预计 ${minutes} 分钟后恢复` : '';
-      throw Object.assign(new Error(`GitHub 请求已限流（HTTP ${response.status}）${recovery}；请稍后重试，或配置 GitHub Token／手动选择 CNB 线路`), {
+      throw Object.assign(new Error(`GitHub 请求已限流（HTTP ${response.status}）${recovery}；请稍后重试，或配置 GitHub Token，或手动选择 CNB 线路`), {
         code: 'GITHUB_RATE_LIMIT',
       });
     }
@@ -819,7 +819,7 @@ async function installFromAsset(info, onProgress, options = {}) {
   info = { ...info };
   const downloadMode = options.downloadMode === undefined ? 'full' : options.downloadMode;
   if (downloadMode !== 'delta' && downloadMode !== 'full') {
-    throw new Error('更新方式无效，请重新选择增量更新或完全下载。');
+    throw new Error('更新方式无效，请重新选择增量更新或完整下载。');
   }
   if (!info?.assetUrl) {
     const openedPage = info?.htmlUrl ? await openExternalHttp(info.htmlUrl) : false;
@@ -838,7 +838,7 @@ async function installFromAsset(info, onProgress, options = {}) {
         openedPage: false,
         unverified: true,
         declined: true,
-        message: '该版本未提供 SHA512SUMS.txt 校验清单，已取消未校验安装',
+        message: '该版本未提供校验文件，已取消未校验安装',
       };
     }
   }
@@ -885,7 +885,7 @@ async function installFromAsset(info, onProgress, options = {}) {
       );
       if (!outcome.ok) {
         if (outcome.reason === 'cancelled') throw cancelledError();
-        throw Object.assign(new Error(outcome.message || '增量更新未完成，请重新选择完全下载。'), {
+        throw Object.assign(new Error(outcome.message || '增量更新未完成，请重新选择完整下载。'), {
           code: outcome.reason === 'timeout' ? 'ETIMEDOUT' : outcome.reason,
         });
       }
@@ -941,7 +941,7 @@ async function commitPreparedInstaller(info, dest, onProgress, options = {}, ext
     onProgress?.({ phase: 'manual-install', percent: 100 });
     publishState({ phase: 'available', version: info.latest || info.version });
     return { ...info, ...extra, launched: false, installer: dest, openedInstaller: true, manualInstall: true,
-      message: '已打开安装映像，请将 Wisle 拖入 Applications 完成更新' };
+      message: '已打开安装映像，请将 Wisle 拖入「应用程序」文件夹完成更新' };
   }
   onProgress?.({ phase: 'install', percent: 100, differential: extra.differential });
   // Caller-side gate (launcher runtime installs stop the managed desktop

@@ -17,8 +17,8 @@ import { parseVcsStatus } from '../git/vcs-parse.js';
 test('channelLabel never invents a relay or the default port when transport is unknown', () => {
   assert.equal(channelLabel('https://relay.example'), 'HTTPS');
   assert.equal(channelLabel('HTTPS://RELAY.EXAMPLE'), 'HTTPS');
-  assert.equal(channelLabel('http://192.168.1.23:3180'), '局域网 :3180');
-  assert.equal(channelLabel('http://127.0.0.1:7654'), '局域网 :7654');
+  assert.equal(channelLabel('http://192.168.1.23:3180'), '局域网（端口 3180）');
+  assert.equal(channelLabel('http://127.0.0.1:7654'), '局域网（端口 7654）');
   assert.equal(channelLabel('http://192.168.1.23'), '局域网');
   assert.equal(channelLabel(''), '连接方式未知');
 });
@@ -72,11 +72,11 @@ test('settingsGroups lists only panes the paired phone can actually open', () =>
     usage: '输入 1.2K · 输出 300',
   });
   assert.deepEqual(groups.map((group) => group.label), [
-    '这次连接', '当前会话', '工作区', '这台手机', '电脑', '关于',
+    '当前连接', '当前会话', '工作区', '当前设备', '电脑端', '关于',
   ]);
   assert.deepEqual(
     groups.flatMap((group) => group.rows.map((row) => row.pane)),
-    ['连接详情', '断开这台设备', '权限', '模型', '会话用量', '工作区', '文件', '外观',
+    ['连接详情', '断开此电脑', '权限', '模型', '会话用量', '工作区', '文件', '外观',
       '阅读与输入', '自动化', 'MCP', '技能', '插件', '关于'],
   );
   const disconnect = groups[0].rows[1];
@@ -96,7 +96,7 @@ test('settingsGroups lists only panes the paired phone can actually open', () =>
 test('权限 row falls back to provider-decided copy when no snapshot mode exists', () => {
   const groups = settingsGroups({ channel: '', accessMode: '', gitLine: '', scheme: 'light' });
   const row = groups[1].rows.find((entry) => entry.pane === '权限');
-  assert.equal(row.desc, '由提供方决定');
+  assert.equal(row.desc, '由提供商决定');
 });
 
 test('settingsGroups surfaces 云端空间 and 账号与账单 directly in cloud mode', () => {
@@ -116,8 +116,8 @@ test('settingsGroups surfaces 云端空间 and 账号与账单 directly in cloud
   );
   assert.equal(groups[0].rows[3].desc, '保留登录状态');
   assert.equal(groups[4].label, '云端空间');
-  assert.match(groups[4].rows[0].desc, /连接电脑后/);
-  assert.equal(groups[0].rows[1].desc, '当前：Tokyo-Space-01 · 切换空间与算力规格');
+  assert.match(groups[4].rows[0].desc, /需连接电脑/);
+  assert.equal(groups[0].rows[1].desc, 'Tokyo-Space-01');
   assert.equal(groups[0].rows[2].desc, '余额 ¥48.20 · 配额与兑换码');
 });
 

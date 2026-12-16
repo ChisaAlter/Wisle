@@ -53,20 +53,20 @@ Biggest theme first. Then a short "new this time" line for themes that weren't t
 `,
   "status-brief": `---
 name: status-brief
-description: Write a ketchup + unslop three-part status brief (in progress, auto-handled, needs your decision) in under ten lines.
+description: Write a concise three-part status brief (in progress, auto-handled, needs your decision) in under ten lines.
 ---
 
-# Status brief (ketchup + unslop)
+# Status brief
 
 A brief is read in under 30 seconds. Always under ten lines, zero filler.
 
-## Three parts (ketchup digest)
+## Three parts
 
 1. **Needs your decision (lead first if any):** questions only the owner can call, with a recommended option, key risk, and direct link/item ID.
 2. **Auto-handled:** finished work, merged PRs, resolved checks. Group routine counts ("6 issues closed") with verifiable evidence links.
 3. **In progress / blocked:** active workers or items, what is blocking them, and how long.
 
-## Unslop rules
+## Conciseness rules
 
 - Cut throat-clearing, apologies, hype, and vague adjectives ("robust", "seamlessly", "comprehensive").
 - Numbers, exit codes, and file/PR links over prose.
@@ -121,7 +121,7 @@ Blameless: describe systems and decisions, never fault people. Post the draft he
 `,
   "workspace-hygiene": `---
 name: workspace-hygiene
-description: When an Orca workspace is done or abandoned, and what to check before removing it.
+description: When a Wisle workspace is done or abandoned, and what to check before removing it.
 ---
 
 # Workspace hygiene
@@ -142,7 +142,7 @@ Never remove a workspace with uncommitted or unpushed work unless your owner nam
 
 ## Report
 
-A list: workspace, why it looks done or abandoned, and anything from the checks above. Remove only the ones your owner picks, with \`orca worktree rm\`.
+A list: workspace, why it looks done or abandoned, and anything from the checks above. Remove only the ones your owner explicitly approves.
 `,
   "context-recall": `---
 name: context-recall

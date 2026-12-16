@@ -253,8 +253,8 @@ test('transportModeLabel formats real transport modes accurately', () => {
   assert.equal(transportModeLabel('p2p'), 'P2P 直连 · 端到端加密');
   assert.equal(transportModeLabel('turn'), 'TURN 中继 · 端到端加密');
   assert.equal(transportModeLabel('relay'), '服务器中继 · 端到端加密');
-  assert.equal(transportModeLabel(''), 'dshd · 端到端加密');
-  assert.equal(transportModeLabel(null), 'dshd · 端到端加密');
+  assert.equal(transportModeLabel(''), '端到端加密连接');
+  assert.equal(transportModeLabel(null), '端到端加密连接');
 });
 
 test('watchTransportMode subscribes to transport mode updates and cleans up on dispose', () => {

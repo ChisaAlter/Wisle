@@ -791,7 +791,7 @@ test('programmatic task admission shares the desktop maintenance lock and cleanu
   assert.equal(acquired.ok, true);
   assert.equal(service.check(), false);
   assert.throws(() => service.begin('late-worker'), /locked/);
-  assert.throws(() => permit.assertCurrent(), /失效/);
+  assert.throws(() => permit.assertCurrent(), /应用正在退出或维护/);
   await controlReply(server, 'release', { owner: 'test-maintenance', lockId: acquired.lockId });
   assert.equal(service.check(), true);
   ctx.dispose();
@@ -876,7 +876,7 @@ test('desktopTaskAdmission registerTask/unregisterTask tracks long-lived tasks a
   const acquired = await controlReply(server, 'acquire', { owner: 'desktop-update', drainTimeoutMs: 50 });
   assert.equal(acquired.ok, true);
   assert.throws(() => service.registerTask('worker-43', { kind: 'bot-worker' }), /admission-locked/);
-  assert.throws(() => handle.assertCurrent(), /失效/);
+  assert.throws(() => handle.assertCurrent(), /应用正在退出或维护/);
 
   // Cancelling notifies active registered tasks and triggers unlock callbacks.
   const cancelled = await controlReply(server, 'cancel', {

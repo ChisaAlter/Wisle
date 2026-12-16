@@ -1098,7 +1098,7 @@ export class VoiceAssistantWebSocketServer {
       // Reopening a reusable link is a new enrollment, even when the client
       // sends its saved device id. Never replace or disclose that device's secret.
       const preferredId = store.getDevice(auth.deviceId) ? undefined : auth.deviceId;
-      const issued = store.issueDevice(auth.deviceName || "relay-pair", preferredId);
+      const issued = store.issueDevice(auth.deviceName || "Paired device", preferredId);
       pending.authenticatedDeviceId = issued.deviceId;
       this.sendToClient(ws, {
         type: "relay_device_auth_result",

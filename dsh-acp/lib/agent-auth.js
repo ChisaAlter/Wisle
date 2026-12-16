@@ -48,10 +48,10 @@ const CREDENTIAL_ENV_SPECS = {
 };
 
 const AGY_STATIC_METHODS = [
-  { id: 'oauth-personal', label: 'Log in with Google', description: '', type: 'browser', fields: [] },
+  { id: 'oauth-personal', label: 'Sign in with Google', description: '', type: 'browser', fields: [] },
   {
     id: 'gemini-api-key',
-    label: 'Gemini API Key',
+    label: 'Gemini API key',
     description: 'Use a Gemini API key instead of Google sign-in.',
     type: 'api_key',
     fields: CREDENTIAL_ENV_SPECS.antigravity.map((f) => ({ ...f })),

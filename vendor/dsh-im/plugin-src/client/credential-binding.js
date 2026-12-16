@@ -66,7 +66,7 @@ export function CredentialBindingPanel({
     className: 'ddt-card dim-surfaceCard dim-credentialPanel',
     'aria-labelledby': headingId,
   },
-  h('h3', { id: headingId, className: 'dim-credentialTitle' }, `手动接入${channel}机器人`),
+  h('h3', { id: headingId, className: 'dim-credentialTitle' }, /^[A-Za-z0-9]/.test(channel) ? `手动接入 ${channel} 机器人` : `手动接入${channel}机器人`),
   h('form', {
     className: `dim-credentialForm${hasIdentity ? '' : ' dim-credentialFormSingle'}`,
     onSubmit: submit,

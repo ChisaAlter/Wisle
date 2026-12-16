@@ -112,7 +112,7 @@ export async function loadSubagentCatalog(parentSessionId) {
     state.subagentCatalog = {
       sessionId: parentSessionId,
       loading: false,
-      error: error?.message || '电脑没有响应',
+      error: error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应'),
       entries: [],
     };
   }
@@ -144,7 +144,7 @@ function sessionRowNode(row, { subagentCount = 0 } = {}) {
   meta.className = 'session-meta';
   meta.textContent = [
     pending,
-    subagentCount > 0 ? `${subagentCount} 个 subagent` : '',
+    subagentCount > 0 ? `${subagentCount} 个子智能体` : '',
     row.running ? '运行中' : '',
     unread ? '未读' : '',
     row.searchSnippet || '',
@@ -214,8 +214,8 @@ function workspaceHeadNode(workspace, { count = 0 } = {}) {
   title.textContent = workspace.title || workspace.path || workspace.workspaceId;
   const path = document.createElement('span');
   path.className = 'workspace-path';
-  path.textContent = workspace.path || '无工作区文件夹';
-  path.title = workspace.path || '无工作区文件夹';
+  path.textContent = workspace.path || '无工作目录';
+  path.title = workspace.path || '无工作目录';
   text.append(title, path);
   expand.append(lead, text);
   if (count > 0) {
@@ -333,7 +333,7 @@ export function renderSessions() {
     if (ungrouped.length) {
       const group = document.createElement('div');
       group.className = 'ws-group';
-      if (sections.length) group.append(descNode('无工作区文件夹', 'row-desc session-section-label'));
+      if (sections.length) group.append(descNode('无工作目录', 'row-desc session-section-label'));
       group.append(cardOfRows(collectRows(ungrouped)));
       nodes.push(group);
     }
@@ -343,7 +343,7 @@ export function renderSessions() {
   if (!query) appendSessionsError(nodes, state.catalogBusy === true);
   if ((state.transport === 'chisacode' || state.transport === 'cloud') && !query) {
     nodes.push(drawerFootButton(
-      state.sessionView === 'grouped' ? '一个列表' : '按工作区分组',
+      state.sessionView === 'grouped' ? '平铺列表' : '按工作区分组',
       {
         focusKey: 'sessions:view-toggle',
         onClick: () => {
@@ -382,7 +382,7 @@ function drawerSections(rows) {
 /** @param {boolean} viewer @param {string} filter */
 function drawerEmptyLabel(viewer, filter) {
   if (filter !== 'all') return '当前没有符合条件的会话。';
-  return viewer ? '这个空间还没有可查看的会话。' : '还没有会话，选择工作区或开始新会话。';
+  return viewer ? '当前工作空间暂无可查看的会话。' : '还没有会话，选择工作区或开始新会话。';
 }
 
 /** The sidebar mirrors the desktop workspace tree and keeps every row action. */
@@ -419,7 +419,7 @@ export function renderDrawer(visibleRows) {
     nodes.push(group);
   }
   if (ungrouped.length) {
-    if (filter === 'all') nodes.push(descNode('无工作区文件夹', 'row-desc session-section-label'));
+    if (filter === 'all') nodes.push(descNode('无工作目录', 'row-desc session-section-label'));
     appendGroupedRows(nodes, ungrouped);
   }
   if (!busy && !sections.length && !ungrouped.length && !state.sessionsError) {
@@ -471,7 +471,7 @@ async function runSessionSearch(query) {
     state.searchLoading = false;
     state.searchHits = [];
     state.searchHasMore = false;
-    state.banner = `搜索失败：${error?.message || '电脑没有响应'}`;
+    state.banner = `搜索失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
     operationError(state.banner, () => runSessionSearch(state.query.trim()));
     renderSessions();
   }

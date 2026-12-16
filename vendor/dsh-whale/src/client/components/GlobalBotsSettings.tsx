@@ -49,12 +49,12 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
 
   return (
     <div className="dsh-bots-global-settings" data-dsh-bots-global-settings="">
-      <SettingsGroup title={zh ? '队友入口与行为' : 'Teammate Behavior'}>
+      <SettingsGroup title={zh ? '队友入口与行为' : 'Teammate behavior'}>
         <SettingsRow
           title={tr('settings.bots.enable', 'Enable bots')}
           description={zh
-            ? '在侧栏工作区上方显示「大肥鱼队友」分组。关闭后仅隐藏入口并暂停响应，磁盘上的灵魂与记忆不会删除。'
-            : 'Show the Whale Bots section above Workspaces in the sidebar. Turning off keeps all files on disk.'}
+            ? '侧栏显示「大肥鱼队友」分组；关闭仅隐藏入口，保留数据。'
+            : 'Show Whale Bots in sidebar; turning off keeps all data.'}
           control={(
             <Switch
               checked={botsEnabled}
@@ -67,8 +67,8 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
         <SettingsRow
           title={tr('settings.bots.askNewHomeChat', 'Ask before a new Home Chat')}
           description={zh
-            ? '重置大肥鱼队友的主对话前先弹出确认框。'
-            : 'Show a confirmation dialog before starting a fresh Home Chat.'}
+            ? '重置主对话前弹出确认。'
+            : 'Confirm before starting a fresh Home Chat.'}
           control={(
             <Switch
               checked={!skipNewHomeChatConfirm}
@@ -81,8 +81,8 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
         <SettingsRow
           title={zh ? '隐藏队友创建的工作区' : 'Hide bot-created workspaces'}
           description={zh
-            ? '大肥鱼队友派生或接管的工作区仅展示在队友条目下，不在普通工作区列表中重复出现。'
-            : 'Keep bot worker workspaces nested under their bot instead of duplicating them in Workspaces.'}
+            ? '队友工作区仅显示在队友项下，不在工作区列表重复展示。'
+            : 'Keep bot workspaces nested under their teammate.'}
           control={(
             <Switch
               checked={hideBotCreatedWorkspaces}
@@ -97,8 +97,8 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
         <SettingsRow
           title={zh ? '桌宠绑定队友' : 'Desktop pet bound bot'}
           description={zh
-            ? '桌宠小窗聊天、气泡提醒与快捷入口将连接所选大肥鱼队友的主对话。'
-            : 'Connect desktop pet chat and bubble alerts to the selected bot’s Home Chat.'}
+            ? '桌宠对话与提醒连接所选队友主对话。'
+            : 'Connect desktop pet chat and alerts to this teammate.'}
           control={(
             <SettingsSelect
               aria-label={zh ? '桌宠绑定队友' : 'Desktop pet bound bot'}
@@ -118,17 +118,17 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
 
         <div data-dsh-bots-voice-row="">
           <SettingsRow
-            title={zh ? '桌宠语音交互（支持插话打断）' : 'Desktop pet voice interaction'}
+            title={zh ? '桌宠语音交互' : 'Desktop pet voice'}
             badge={voiceState?.state && voiceState.state !== 'unavailable' ? (
               <span className="dsh-bots-badge">{voiceState.state}</span>
             ) : undefined}
             description={voiceUnavailable
               ? (zh
-                ? '当前环境未检测到可用语音端点或麦克风，已自动保持文字气泡交互。'
-                : 'No voice endpoint or microphone detected; staying in text bubble mode.')
+                ? '未检测到语音服务或麦克风，当前使用文字气泡。'
+                : 'No voice service or microphone; using text mode.')
               : (zh
-                ? '开启桌宠低延迟语音对话，支持播报中途随时打断（Barge-in）并即时中止在途推理。'
-                : 'Enable low-latency voice conversation with instant barge-in interruption.')}
+                ? '低延迟语音对话，支持随时打断当前回复。'
+                : 'Low-latency voice chat with instant interruption.')}
             control={(
               <Switch
                 checked={voiceEnabled}
@@ -143,7 +143,7 @@ export function GlobalBotsSettings({ closeSettings }: GlobalBotsSettingsProps) {
       </SettingsGroup>
 
       <SettingsGroup
-        title={zh ? `全部大肥鱼队友 (${bots.length})` : `All whale bots (${bots.length})`}
+        title={zh ? `全部大肥鱼队友（${bots.length}）` : `All whale bots (${bots.length})`}
         action={(
           <Button
             variant="outline"

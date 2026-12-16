@@ -32,6 +32,28 @@ const DEVICE_STATE_KEYS = Object.freeze([
 
 export const ALERT_DEVICE_STATES = new Set(['foreign', 'broken', 'tombstone', 'orphaned', 'stopped']);
 
+const TRUST_REASON_KEYS = Object.freeze({
+  'seal-tamper': 'account.trustReason.seal-tamper',
+  'keychain-unavailable': 'account.trustReason.keychain-unavailable',
+  'macos-rebrand-key-mismatch': 'account.trustReason.macos-rebrand-key-mismatch',
+});
+
+/**
+ * Translate raw device-trust lock reasons into localized user copy.
+ * @param {unknown} rawReason
+ * @param {Function} t
+ * @returns {string}
+ */
+function formatTrustLockReason(rawReason, t) {
+  const text = typeof rawReason === 'string' ? rawReason.trim() : '';
+  if (!text) return t('account.lockedEnforce');
+  const directKey = /** @type {Record<string, string>} */ (TRUST_REASON_KEYS)[text];
+  if (directKey) return t(directKey);
+  if (text.startsWith('trust-tampered')) return t('account.trustReason.trust-tampered');
+  if (/^[a-z0-9_.:-]+$/i.test(text)) return t('account.lockedEnforce');
+  return text;
+}
+
 const KNOWN_DEVICE_REASON_KEYS = new Set([
   'unauthorized',
   'decrypt-failed',
@@ -439,7 +461,7 @@ export function TrustAndGrantsPanel({ state, cloudStore, t }) {
         trust.tamperDetected || trust.sealIntact === false ? t('account.sealTampered') : t('account.sealIntact')),
     ),
     h('div', { className: 'dshc-caption' }, t('account.trustDesc')),
-    downgradeLocked ? h('div', { className: 'dshc-error', 'data-trust-locked': 'true' }, trust.reason || t('account.lockedEnforce')) : null,
+    downgradeLocked ? h('div', { className: 'dshc-error', 'data-trust-locked': 'true' }, formatTrustLockReason(trust.reason, t)) : null,
     h(
       'div',
       { className: 'dshc-row', role: 'group', 'aria-label': t('account.trustTitle') },

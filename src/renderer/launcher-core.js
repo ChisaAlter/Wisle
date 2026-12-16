@@ -53,7 +53,7 @@ function hintUnlessShown(id, text) {
 // a separate floating notice.
 // `label` is the full sentence for assistive tech and the tooltip; the button
 // shows the short form ("正在检查更新…" → "检查中…") so it keeps its size.
-function launcherButtonBusy(button, label = '正在处理…', shortLabel = label.replace(/^正在(.{2}).*$/u, '$1中…')) {
+function launcherButtonBusy(button, label = lt('launcher.versions.processing', '正在处理…'), shortLabel = (/^正在/u.test(label) ? label.replace(/^正在(.{2}).*$/u, '$1中…') : label)) {
   if (!button) return () => {};
   const disabled = button.disabled;
   const wasFocused = document.activeElement === button;
@@ -91,14 +91,14 @@ const ERROR_LABELS = {
   'confirmed-release-unavailable': '所选版本已不可用，请刷新版本列表后重试。',
   'slim-import-unsupported': '当前为精简启动器，无法安全隔离运行中的桌面端；请打开完整桌面端启动器执行导入。',
   'import-in-progress': '已有导入任务进行中，请稍后重试。',
-  'import-recovery-blocked': '检测到未完成的导入事务，已阻止本次操作；请先完成导入恢复。',
+  'import-recovery-blocked': '检测到未完成的数据导入任务，已阻止本次操作；请先完成导入恢复。',
   'maintenance-in-progress': '后台维护任务进行中，请稍后重试。',
   'desktop-still-running': '桌面端仍在运行，请从托盘退出后重试。',
   'runtime-not-installed': '未检测到已安装的桌面端，请先在首页安装。',
   'runtime-exe-missing': '桌面端程序文件缺失，请重新安装。',
   'runtime-exited': '桌面端启动后立即退出，请到「插件排查」查看原因。',
   'runtime-never-started': '桌面端未能启动，请稍后重试。',
-  'runtime-spawn-failed': '无法拉起桌面端进程，请检查安装完整性后重试。',
+  'runtime-spawn-failed': '无法启动桌面端进程，请检查安装完整性后重试。',
   'runtime-busy': '桌面端正在运行，请先停止后再试。',
   'desktop-only': '该操作需要在桌面端内完成。',
   'no-peer': '桌面端版本过旧，请从托盘退出桌面端后重试。',
@@ -118,18 +118,18 @@ const ERROR_LABELS = {
   'shutdown-committed': '应用正在退出，操作已取消。',
   'not-an-import-operation': '当前运行的并非导入任务，无法取消。',
   'not-current-operation': '该导入任务已结束，无法取消。',
-  'delta-not-found': '没有可用的增量包，请改用完整更新。',
-  'delta-asset-missing': '该版本未提供适用于当前版本的增量包，请改用完全下载。',
-  'delta-unverified': '该增量包缺少校验清单，无法安全应用，请改用完全下载。',
-  'executable-renamed': '此版本变更了主程序文件名，无法使用增量包，请改用完整更新。',
-  'unsupported-package': '当前安装包形态不支持增量更新，请改用完全下载或重装。',
+  'delta-not-found': '没有可用的增量包，请改用完整下载。',
+  'delta-asset-missing': '该版本未提供适用于当前版本的增量包，请改用完整下载。',
+  'delta-unverified': '该增量包缺少校验文件，无法安全应用，请改用完整下载。',
+  'executable-renamed': '此版本变更了主程序文件名，无法使用增量包，请改用完整下载。',
+  'unsupported-package': '当前安装包形态不支持增量更新，请改用完整下载或重装。',
   'no-installed-base': '未检测到已安装的桌面端，无法执行增量更新。',
-  'base-mismatch': '本机桌面端版本与增量包基础版本不匹配，请改用完全下载。',
+  'base-mismatch': '本机桌面端版本与增量包基础版本不匹配，请改用完整下载。',
   'install-in-progress': '已有安装任务进行中。',
   'installer-failed': '安装程序未能正常完成，请检查安装向导或系统安全提示后重试。',
   'unbound-target-version': '无法确定目标版本，已取消安装。',
-  'source-run-no-install': '当前为源码运行，无本机安装包可卸载。请用「设置 → 应用」卸载已安装的 Wisle。',
-  'uninstaller-not-found': '未找到卸载程序，请在「设置 → 应用」中卸载 Wisle。',
+  'source-run-no-install': '当前为源码运行，无本机安装包可卸载。请在系统应用管理中卸载已安装的 Wisle。',
+  'uninstaller-not-found': '未找到卸载程序，请在系统应用管理中卸载 Wisle。',
   'target-not-installed': '未检测到已安装的 Wisle 桌面端。',
   'dshd/drain-timeout': '桌面端仍有请求未在 30 秒内结束，已取消本次操作，请稍后重试。',
   'dshd/lock-held': '桌面端正在执行其他关闭或更新操作，请稍后重试。',

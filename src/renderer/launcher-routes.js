@@ -3,6 +3,17 @@
 // 下载线路：路由标签、选择器、弹出层与持久化。
 // 启动器按功能拆分的经典脚本：与页面其余脚本共享同一全局作用域，跨文件函数与状态在调用时解析。
 
+/** @param {any} route */
+function routeDetailText(route) {
+  if (!route) return '';
+  const key = route.id ? `route.${route.id}.detail` : '';
+  const i18n = /** @type {any} */ (globalThis).shellI18n;
+  if (key && i18n && i18n.CATALOG && Object.prototype.hasOwnProperty.call(i18n.CATALOG.zh, key)) {
+    return i18n.t(key);
+  }
+  return route.detail || '';
+}
+
 function routeLabel(routes, routeId, { strict = false } = {}) {
   const row = (Array.isArray(routes) ? routes : []).find((route) => route && route.id === routeId);
   if (strict) {
@@ -158,7 +169,7 @@ function renderRouteControls(status) {
         h('span', { class: 'lc-radio', 'aria-hidden': 'true' }),
         route.label,
         route.verified ? null : [' ', h('span', { class: 'badge warn' }, lt('launcher.route.disabled', '未启用'))]),
-      h('span', { class: 'lc-desc' }, route.detail || ''))));
+      h('span', { class: 'lc-desc' }, routeDetailText(route)))));
     picker.querySelectorAll('[data-route-pick]').forEach((button) => {
       button.addEventListener('click', () => pickRoute(button.dataset.routePick, current));
     });
@@ -197,7 +208,7 @@ function renderRouteControls(status) {
       disabled: route.verified ? undefined : true,
       'aria-checked': route.id === current ? 'true' : 'false',
       tabindex: route.id === current ? '0' : '-1',
-      title: `${route.detail || ''}${route.verified ? '' : lt('launcher.route.unverified', '（待验证）')}`,
+      title: `${routeDetailText(route)}${route.verified ? '' : lt('launcher.route.unverified', '（待验证）')}`,
     }, route.label)));
     if (segNote) {
       const disabled = routes.filter((route) => !route.verified);
@@ -279,7 +290,7 @@ function renderRouteOptions(pop, routes, routeId, onPick) {
       h('span', { class: 'route-opt-title' },
         route.label || route.id,
         route.verified ? null : [' ', h('span', { class: 'badge warn' }, lt('launcher.route.disabled', '未启用'))]),
-      h('span', { class: 'route-opt-desc' }, `${route.detail || ''}${route.verified ? '' : lt('launcher.route.unverifiedDesc', '（待验证，暂不可用）')}`)))));
+      h('span', { class: 'route-opt-desc' }, `${routeDetailText(route)}${route.verified ? '' : lt('launcher.route.unverifiedDesc', '（待验证，暂不可用）')}`)))));
   pop.querySelectorAll('[data-route-opt]').forEach((button) => {
     button.addEventListener('click', () => { void onPick(button.dataset.routeOpt); });
   });

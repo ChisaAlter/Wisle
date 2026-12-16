@@ -49,7 +49,7 @@ export function apply(ctx) {
   const assertEpochCurrent = (epoch) => {
     const current = lockStatus(state);
     if (current.stopping || current.locked || current.lockEpoch !== epoch) {
-      throw new Error('桌面正在停止或维护，任务准入已失效。');
+      throw new Error('应用正在退出或维护，无法继续执行任务。');
     }
   };
   ctx.provide('desktopTaskAdmission', {

@@ -51,7 +51,7 @@ async function probeSessionExport(wc) {
 /** @param {QaWebContents} wc @param {number} [timeoutMs] */
 async function probeRemoteEntry(wc, timeoutMs = 5_000) {
   const entry = await pageEvalHelpers(wc, ({ dshFind, dshShown }) => {
-    const account = dshFind('^account menu|^account & settings menu|^账号菜单|^账号与设置菜单');
+    const account = dshFind('^account menu|^account (?:&|and) settings menu|^账号菜单|^账号与设置菜单');
     const footer = /** @type {HTMLElement | null} */ (document.querySelector('[data-dsh-remote-trigger], [data-sidebar-action="remote"]'));
     const footerShown = Boolean(footer && dshShown(footer));
     if (account) account.click();

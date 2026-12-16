@@ -200,7 +200,7 @@ fun ScanScreen(onFound: (String) -> Unit, onClose: () -> Unit, onPaste: () -> Un
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "Wisle · MOBILE",
+                        "Wisle · 移动端",
                         color = connection.muted,
                         fontSize = 12.sp,
                         lineHeight = 18.sp,
@@ -272,7 +272,7 @@ fun ScanScreen(onFound: (String) -> Unit, onClose: () -> Unit, onPaste: () -> Un
                                     .padding(horizontal = 12.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(if (torch) "关闭手电" else "手电筒", color = ink, fontSize = 12.sp, lineHeight = 18.sp)
+                                Text(if (torch) "关闭手电筒" else "打开手电筒", color = ink, fontSize = 12.sp, lineHeight = 18.sp)
                             }
                         }
                     }

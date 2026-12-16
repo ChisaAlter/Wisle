@@ -733,7 +733,7 @@ test('daemon child crash is visible (snapshot.error) and never resolves to liste
   const snap = f.remote.snapshot();
   assert.equal(snap.listening, false);
   assert.match(snap.error, /异常退出/);
-  assert.match(snap.error, /code 7/);
+  assert.match(snap.error, /退出码 7/);
   assert.deepEqual(snap.urls, []);
   assert.ok(logs.some((line) => /异常退出/.test(line)));
 });
@@ -980,9 +980,9 @@ test('a refused daemon kill retains the real handle and stop retry observes its 
     }
     return originalKill.call(process, target, signal);
   };
-  await assert.rejects(f.remote.stopDaemon(), /远程守护进程未停止/);
+  await assert.rejects(f.remote.stopDaemon(), /远程连接服务未能停止/);
   assert.equal(f.remote.daemon, handle);
-  assert.match(f.remote.snapshot().error, /未停止/);
+  assert.match(f.remote.snapshot().error, /未能停止/);
   assert.equal(process.kill(child.pid, 0), true);
   process.kill = originalKill;
   f.remote.execFile = execFile;

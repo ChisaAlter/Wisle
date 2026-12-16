@@ -156,7 +156,8 @@ function createShellDialogs() {
    * @param {Record<string, any>} request
    */
   async function confirmDesktopPluginChange(request) {
-    const messages = desktopDialogMessages().messages;
+    const locale = desktopDialogMessages();
+    const messages = locale.messages;
     const action = String(request?.action || '');
     const target = Array.isArray(request?.target)
       ? request.target.join(', ')
@@ -190,6 +191,7 @@ function createShellDialogs() {
       title: messages.dialogPluginChangeTitle,
       message,
       detail,
+      locale: locale.id,
       noLink: true,
     });
     return result.response === 0;
@@ -288,7 +290,8 @@ function createShellDialogs() {
    * @param {{ signal?: AbortSignal }} [ctx]
    */
   async function confirmTaskStop(operation, inspection, ctx) {
-    const messages = desktopDialogMessages().messages;
+    const locale = desktopDialogMessages();
+    const messages = locale.messages;
     const verb = taskVerb(operation, messages);
     const parts = [];
     for (const item of inspection.activeWork || []) {
@@ -317,6 +320,7 @@ function createShellDialogs() {
       title: formatDesktopMessage(messages.dialogTaskConfirmTitle, { verb }),
       message: formatDesktopMessage(messages.dialogTaskConfirmMessage, { verb }),
       detail,
+      locale: locale.id,
       noLink: true,
       ...(ctx?.signal ? { signal: ctx.signal } : {}),
     };

@@ -18,7 +18,7 @@ export function BotItemReplyingTo({
 }: BotItemReplyingToProps) {
   const { locale } = useBotsLocale();
   const zh = locale === 'zh-CN';
-  const trimmed = summary.trim() || (zh ? '机器人提问' : 'Bot question');
+  const trimmed = summary.trim() || (zh ? '队友提问' : 'Teammate question');
 
   return (
     <div className="dsh-bots-replying-to" role="region" aria-label={zh ? '正在回复提问' : 'Replying to question'}>

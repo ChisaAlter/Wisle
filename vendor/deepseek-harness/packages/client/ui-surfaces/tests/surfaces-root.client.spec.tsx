@@ -105,10 +105,10 @@ afterEach(() => {
 describe('SurfacesRoot', () => {
   it('shows empty cards when the session has no surfaces', () => {
     mount()
-    expect(screen.getByText('Open a surface')).toBeTruthy()
+    expect(screen.getByText('Open panel')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Files/ })).toBeTruthy()
     expect(document.querySelector('[data-surfaces-tabs]')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Open a surface' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open panel' })).toBeNull()
     expect(screen.queryByText('Close Files')).toBeNull()
   })
 
@@ -120,7 +120,7 @@ describe('SurfacesRoot', () => {
       { id: 'files', kind: 'files' },
     ])
     expect(screen.getByRole('button', { name: 'Close Files' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Open a surface' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Open panel' })).toBeTruthy()
     expect(b.renderSlot).toHaveBeenCalledWith('surfaces.files', expect.objectContaining({
       openFile: expect.any(Function) as unknown as (relativePath: string) => void,
     }))
@@ -166,7 +166,7 @@ describe('SurfacesRoot', () => {
     instance.actions.open('session-1', 'files')
     const b = mount({ store: instance })
     expect(screen.getByRole('button', { name: 'Close Files' })).toBeTruthy()
-    expect(screen.queryByText('Open a surface')).toBeNull()
+    expect(screen.queryByText('Open panel')).toBeNull()
     expect(b.renderSlot).toHaveBeenCalledWith('surfaces.files', expect.objectContaining({
       openFile: expect.any(Function) as unknown as (relativePath: string) => void,
     }))
@@ -183,9 +183,9 @@ describe('SurfacesRoot', () => {
     mount({ store: instance })
     fireEvent.click(screen.getByRole('button', { name: 'Close Files' }))
     expect(instance.getSnapshot()).toEqual({ bySession: {} })
-    expect(screen.getByText('Open a surface')).toBeTruthy()
+    expect(screen.getByText('Open panel')).toBeTruthy()
     expect(document.querySelector('[data-surfaces-tabs]')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Open a surface' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Open panel' })).toBeNull()
   })
 
   it('disables Browser when preview IPC is absent', () => {
@@ -315,10 +315,10 @@ describe('SurfacesRoot', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: /Terminal/ }))
     expect(b.renderSlot).toHaveBeenCalledWith('surfaces.terminal', {})
-    fireEvent.click(screen.getByRole('button', { name: 'Open a surface' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open panel' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Agents' }))
     expect(b.renderSlot).toHaveBeenCalledWith('surfaces.agents', {})
-    fireEvent.click(screen.getByRole('button', { name: 'Open a surface' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open panel' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Browser' }))
     expect(b.renderSlot).toHaveBeenCalledWith('surfaces.browser', { active: true })
     fireEvent.click(screen.getByRole('button', { name: 'Terminal' }))
@@ -384,7 +384,7 @@ describe('SurfacesRoot', () => {
     const filesDraft = await screen.findByLabelText('files draft')
     fireEvent.change(filesDraft, { target: { value: 'unsaved edit' } })
     expect((screen.getByLabelText('files draft') as HTMLInputElement).value).toBe('unsaved edit')
-    fireEvent.click(screen.getByRole('button', { name: 'Open a surface' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open panel' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Terminal' }))
     expect(document.querySelector('[data-surfaces-occupant="idle"]')).toBeTruthy()
     expect((document.querySelector('[data-occupant="files"] input') as HTMLInputElement).value).toBe('unsaved edit')
@@ -437,7 +437,7 @@ describe('SurfacesRoot', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: /Browser/ }))
     expect(document.querySelector('[data-fake-browser="active"]')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Open a surface' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open panel' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Files' }))
     await waitFor(() => {
       expect(previewHide).toHaveBeenCalled()

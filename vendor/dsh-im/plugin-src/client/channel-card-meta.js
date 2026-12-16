@@ -64,14 +64,15 @@ export function BotStatusMeta({
 export function LastMessageErrorSummary({ className = '', error }) {
   if (!error) return null;
   const occurredAt = messageErrorTime(error.at);
+  const en = isEnglish();
   return h('div', {
     className: `${className} dim-cardSummary`.trim(),
     role: 'status',
   },
   h('strong', null, '最近一条消息处理失败'),
-  '：',
+  en ? ': ' : '：',
   h('span', null, error.message),
-  '（',
+  en ? ' (' : '（',
   h('span', null, '错误码'),
   ` ${error.code} · `,
   h('span', null, '参考号'),
@@ -79,5 +80,5 @@ export function LastMessageErrorSummary({ className = '', error }) {
   occurredAt ? h(React.Fragment, null,
     ' · ',
     h('time', { dateTime: new Date(error.at).toISOString() }, occurredAt)) : null,
-  '）');
+  en ? ')' : '）');
 }

@@ -45,11 +45,11 @@ describe('EmptyState', () => {
     expect(onOpen.mock.calls.map(call => call[0])).toEqual([
       'preview', 'terminal', 'files', 'diff', 'agents',
     ])
-    expect(screen.getByText('Open a local app or URL.')).toBeTruthy()
-    expect(screen.getByText('Start a shell in this workspace.')).toBeTruthy()
-    expect(screen.getByText('Browse and read workspace files.')).toBeTruthy()
-    expect(screen.getByText('Review git changes.')).toBeTruthy()
-    expect(screen.getByText('Inspect running agents.')).toBeTruthy()
+    expect(screen.getByText('Local apps and web pages')).toBeTruthy()
+    expect(screen.getByText('Workspace terminal')).toBeTruthy()
+    expect(screen.getByText('Browse and edit files')).toBeTruthy()
+    expect(screen.getByText('Review Git changes')).toBeTruthy()
+    expect(screen.getByText('Subagents and jobs')).toBeTruthy()
   })
 
   it('disables the Browser card with the desktop-only reason outside the desktop app', () => {

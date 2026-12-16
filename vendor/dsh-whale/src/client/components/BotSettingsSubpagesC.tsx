@@ -474,7 +474,7 @@ export function BotSkillsSubpage({ bot }: SubpageProps) {
                 <div className="dsh-bots-muted">
                   {recordResult.message
                     || (zh
-                      ? '未检测到桌面录屏权限或处于无头模式，可改为直接手动关联下方工作区技能目录。'
+                      ? '未检测到桌面录屏权限或处于无界面环境，可改为直接手动关联下方工作区技能目录。'
                       : 'Desktop capture permission or display is unavailable. You can link a local skill folder below.')}
                 </div>
               </div>
@@ -661,7 +661,7 @@ export function BotSharingSubpage({ bot }: SubpageProps) {
       await botsStore.createBot({ fromPackage: parsed });
       setImportJson('');
       setReviewResult(null);
-      botsStore.pushToast({ message: zh ? '已从分享包创建机器人' : 'Bot created from package', tone: 'success' });
+      botsStore.pushToast({ message: zh ? '已从分享包创建队友' : 'Teammate created from package', tone: 'success' });
     } catch (err) {
       botsStore.pushToast({ message: err instanceof Error ? err.message : String(err), tone: 'error' });
     } finally {
@@ -674,7 +674,7 @@ export function BotSharingSubpage({ bot }: SubpageProps) {
       <div className="dsh-bots-pcard" style={{ gap: 8 }}>
         <div style={{ fontWeight: 600 }}>{zh ? '导出队友配置包' : 'Export share package'}</div>
         <div className="dsh-bots-muted">
-          {zh ? '自动剥离隐私记忆与密钥凭证，仅导出人设、技能与公开配置。' : 'Automatically strips private memory and credentials.'}
+          {zh ? '自动剥离隐私记忆与凭据，仅导出公开配置。' : 'Strips private memory and credentials.'}
         </div>
         <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
           <input type="checkbox" className="dsh-bots-checkbox" checked={includeSkills} onChange={(e) => setIncludeSkills(e.target.checked)} />
@@ -702,7 +702,7 @@ export function BotSharingSubpage({ bot }: SubpageProps) {
               shape="pill"
               onClick={() => {
                 void botsStore.copyToClipboard(exportedJson).then((ok) => {
-                  botsStore.pushToast({ message: ok ? (zh ? '已复制分享包内容' : 'Copied package') : 'Copy failed', tone: ok ? 'success' : 'error' });
+                  botsStore.pushToast({ message: ok ? (zh ? '已复制分享包内容' : 'Copied package') : (zh ? '复制失败' : 'Copy failed'), tone: ok ? 'success' : 'error' });
                 });
               }}
             >

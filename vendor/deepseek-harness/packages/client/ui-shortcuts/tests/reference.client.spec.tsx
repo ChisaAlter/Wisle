@@ -78,7 +78,7 @@ it.each(['macos', 'windows'] as const)('shows the reference, filters labels and 
   expect(opener.getAttribute('aria-keyshortcuts')).toBe(platform === 'macos' ? 'Meta+/' : 'Control+/')
   const search = screen.getByRole('searchbox')
   expect(document.activeElement).toBe(search)
-  expect(screen.getByText('No shortcut')).toBeTruthy()
+  expect(screen.getByText('Unbound')).toBeTruthy()
   fireEvent.change(search, { target: { value: 'preferences' } })
   expect(screen.getAllByRole('listitem')).toHaveLength(1)
   fireEvent.change(search, { target: { value: platform === 'macos' ? 'cmd+/' : 'control+/' } })
@@ -96,7 +96,7 @@ it.each(['macos', 'windows'] as const)('shows the reference, filters labels and 
   for (const query of ['abc', 'sendEnter', 'not a command']) {
     fireEvent.change(search, { target: { value: query } })
     expect(screen.queryAllByRole('listitem')).toHaveLength(0)
-    expect(screen.getByRole('status').textContent).toBe('No matching shortcuts')
+    expect(screen.getByRole('status').textContent).toBe('No matches')
   }
   act(() => { store.actions.open() })
   expect(screen.getAllByRole('dialog')).toHaveLength(1)
@@ -143,11 +143,11 @@ it('saves individual edits and disables changes when configuration cannot be rea
   await screen.findByText(en.saved)
   expect(screen.getAllByRole('dialog')).toHaveLength(1)
   act(() => { config.set({ ...config.getSnapshot(), status: 'unreadable', error: null }) })
-  expect(screen.getByRole('alert').textContent).toContain('this site’s localStorage entry dsh.keybindings.v1')
+  expect(screen.getByRole('alert').textContent).toContain('this site’s local shortcut storage')
   expect(screen.getByRole('alert').textContent).toContain('Check access permissions, then reload the page.')
   expect(screen.getByRole('alert').textContent).toContain(en['using-defaults'])
   act(() => { config.set({ ...config.getSnapshot(), error: 'future', usingDefaults: false }) })
-  expect(screen.getByRole('alert').textContent).toContain('Upgrade Harness and try again.')
+  expect(screen.getByRole('alert').textContent).toContain('Upgrade Wisle and try again.')
   expect(screen.getByRole('alert').textContent).toContain(en['using-accepted'])
   expect(screen.getByRole('dialog').contains(screen.getByRole('alert'))).toBe(false)
   expect(screen.getByRole('button', { name: en['reset-all'] }).hasAttribute('disabled')).toBe(true)
@@ -256,9 +256,11 @@ it.each((['web', 'desktop'] as const).flatMap(runtime => (['invalid', 'future'] 
   act(() => { f.config.set({ ...f.config.getSnapshot(), status: 'unreadable', error, usingDefaults: false,
     document: { schemaVersion: 1, profiles: { [`${runtime}:macos`]: { 'settings.open': null } } } }) })
   const text = screen.getByRole('alert').textContent
-  expect(text).toContain(runtime === 'web' ? 'dsh.keybindings.v1' : 'userData/keybindings.json')
+  expect(text).toContain(runtime === 'web'
+    ? dictionary === en ? 'this site’s local shortcut storage' : '当前网站的本地快捷键存储'
+    : dictionary === en ? 'the shortcut configuration file' : '快捷键配置文件')
   expect(text).toContain(error === 'future'
-    ? dictionary === en ? 'Upgrade Harness' : '升级 Harness'
+    ? dictionary === en ? 'Upgrade Wisle' : '升级 Wisle'
     : dictionary === en ? 'Back up and repair' : '先备份并修复')
   expect(text).toContain(dictionary['using-accepted'])
   const reset = screen.getByRole('button', { name: dictionary['reset-all'] })

@@ -26,6 +26,13 @@ import * as React from 'react'
 
 export type Freshness = 'loading' | 'fresh' | 'stale' | 'fallback' | 'error'
 
+function formatClientError(err: unknown, t: I18n['t']): string {
+  const raw = String((err as Error)?.message ?? err ?? '').trim()
+  if (!raw || raw.toLowerCase() === 'unknown error') return t('error.unknown')
+  if (/timed out$/i.test(raw)) return t('error.timeout')
+  return raw
+}
+
 /**
  * Provenance line under the header: which ledger the token totals came from.
  * The Magpie gateway ledger carries the calls/range the all-time numbers cover;
@@ -109,7 +116,7 @@ function StatsContent({ rpc, i18n: baseI18n, settingsRows }: StatsSectionProps):
         })
       })
       .catch((err) => {
-        setRepairFeedback({ id: ++repairFeedbackId.current, text: t('status.repairFailed', { msg: String((err as Error)?.message ?? err) }), success: false })
+        setRepairFeedback({ id: ++repairFeedbackId.current, text: t('status.repairFailed', { msg: formatClientError(err, t) }), success: false })
       })
       .finally(() => setRepairing(false))
   }
@@ -130,7 +137,7 @@ function StatsContent({ rpc, i18n: baseI18n, settingsRows }: StatsSectionProps):
         .then((res) => isCurrent() ? res : undefined)
         .catch((err) => {
           if (!isCurrent()) return undefined
-          const msg = String((err as Error)?.message ?? err)
+          const msg = formatClientError(err, t)
           setError(msg)
           // Keep the last successful payload visible; never fake freshness.
           setFreshness(dataRef.current ? 'fallback' : 'error')

@@ -27,7 +27,7 @@ function Svg({
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
-      style={{ flexShrink: 0, display: 'inline-block', ...style }}
+      style={{ flexShrink: 0, display: 'block', ...style }}
       aria-hidden="true"
     >
       {children}
@@ -87,9 +87,9 @@ export function IconCheck(props: IconProps) {
 export function IconHome(props: IconProps) {
   return (
     <Svg {...props}>
-      <path d="M3 10.5 12 3l9 7.5" />
-      <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
-      <path d="M9.5 21v-6.5h5V21" />
+      <path d="M3 10 12 2.5l9 7.5" />
+      <path d="M5 9V19.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9" />
+      <path d="M9.5 20.5v-6.5h5v6.5" />
     </Svg>
   );
 }

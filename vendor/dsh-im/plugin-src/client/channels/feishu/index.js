@@ -4,7 +4,7 @@ import { ActionButton, ConfirmDialog, FeedbackToast } from '../../feedback.js';
 
 import { FeishuLogoGlyph } from "../../channel-logos.js";
 import { CredentialActionIcon, CredentialBindingPanel, QrActionIcon } from "../../credential-binding.js";
-import { h } from "../../i18n.js";
+import { h, isEnglish } from "../../i18n.js";
 import {
   FEISHU_ENDPOINTS,
   FEISHU_REGISTRATION_OPERATIONS,
@@ -203,8 +203,8 @@ function EmptyView({ onStart, busy }) {
       h("div", { className: "bxf-introCopy dim-emptyCopy" },
         h("div", { className: "bxf-stateLabel dim-stateLabel" },
           h("span", { className: "bxf-dot dim-stateDot" }), h("span", null, "尚未接入机器人")),
-        h("h3", null, "扫码，创建第一个飞书入口"),
-        h("p", null, "无需手动填写 App ID。以后还可以继续添加机器人，分别服务不同团队或飞书租户。"),
+        h("h3", null, "扫码接入飞书机器人"),
+        h("p", null, "无需手动填写 App ID，支持添加多个机器人分别服务不同团队。"),
         h("div", { className: "bxf-actions dim-viewActions" },
           h(Button, {
             kind: "primary", onClick: onStart,
@@ -508,19 +508,19 @@ function GroupResponseModeEditor({
       loading: saving,
       "aria-label": "群聊响应方式",
       options: [
-        { id: "mention", label: "仅在 @机器人时响应（推荐）" },
-        { id: "all", label: "响应所有群消息" },
+        { id: "mention", label: "仅 @机器人时响应（推荐）" },
+        { id: "all", label: "全部群消息" },
       ],
       onChange: (nextValue) => { void change(nextValue); },
     }),
     h("small", { className: "bxf-responseModeHelp dim-responseModeHelp" },
       current === "mention"
         ? permissionGranted
-          ? "私聊始终响应；群聊仅处理明确 @当前机器人的消息。群消息权限已开通，再次切换无需授权。"
-          : "私聊始终响应；群聊仅处理明确 @当前机器人的消息。选择全部消息后会打开飞书官方授权流程。"
+          ? "私聊始终响应，群聊仅响应 @消息（群消息权限已开通）。"
+          : "私聊始终响应，群聊仅响应 @消息；切换全部消息需飞书授权。"
         : permissionGranted
-          ? "已开通“获取群组中所有消息”权限（im:message.group_msg）；机器人会处理群聊中的所有可见消息。"
-          : "尚未确认“获取群组中所有消息”权限，请完成飞书授权。"),
+          ? "已开通群消息权限，将响应群内所有可见消息。"
+          : "尚未确认群消息权限，请完成飞书授权。"),
     current === "all"
       ? h("div", { className: "bxf-responseModePermissionAction dim-responseModePermissionAction" },
           h(Button, {
@@ -643,7 +643,7 @@ export function BotCard({
                 role: "tooltip",
               },
                 h("strong", null, "补全范围"),
-                h("span", null, "最多增量添加卡片回调 card.action.trigger、读取消息内图片或文件所需的 im:message:readonly（飞书显示为“获取单聊、群组消息”），以及上传机器人图片或文件所需的 im:resource；确认页只显示当前缺少项，不会创建新应用。"))),
+                h("span", null, "增量补全缺失的卡片回调与消息图片/文件读写权限，不会创建新应用。"))),
             h(Button, {
               className: "dim-cardAction", kind: "danger", onClick: onRequestRemove,
               disabled: Boolean(busy), ref: removeButtonRef,
@@ -930,7 +930,7 @@ export function FeishuSettingsTab({ rpcCall }) {
           : FEISHU_ENDPOINTS.beginProvisioning;
       const provision = normalizeProvisioning(await invoke(
         endpoint,
-        targetedUpdate ? { botId } : { locale: "zh-CN" },
+        targetedUpdate ? { botId } : { locale: isEnglish() ? "en-US" : "zh-CN" },
       ));
       if (targetedUpdate
         && (provision.operation !== operation || provision.botId !== botId)) {

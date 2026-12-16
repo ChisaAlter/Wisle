@@ -36,7 +36,7 @@ test('authenticated Feishu ingress retains source and asynchronous delivery neve
   t.after(() => abort.abort());
   const event = { sender: { sender_id: { open_id: 'owner' } }, message: { message_id: 'human-A', chat_id: 'chat-A', parent_id: 'file-message' } };
   const reply = await adapter.handle(event, { content: '/task {"goal":"summarize","files":["source.txt"]}', files: [] }, { agentPresetSettings: async () => ({ agentPreset: null }) });
-  assert.match(reply, /已接纳 task-A/); assert.equal(origins.length, 1); assert.equal(origins[0].actor, 'owner');
+  assert.match(reply, /已接收任务 task-A/); assert.equal(origins.length, 1); assert.equal(origins[0].actor, 'owner');
   const channel = adapters.get('feishu:bot');
   await channel.send(origins[0].route, 'effect-A', 'A summary only', () => service.assertImRoute(origins[0].route));
   assert.equal(sent[0].data.receive_id, 'chat-A'); assert.equal(sent[0].data.content.includes('A summary only'), true);
@@ -145,7 +145,7 @@ test('all Feishu task management rejects revoked owners, disabled sharing, chang
   assert.match(await f.command('resume', { messageId: 'stop-event' }), /不可用/);
   assert.equal(f.store.get(f.task.id).hold, true);
   assert.match(await f.command('resume', { extra: { model: 'other' } }), /不接受/);
-  assert.match(await f.command('resume'), /已明确继续/);
+  assert.match(await f.command('resume'), /已恢复任务/);
   assert.equal(f.store.get(f.task.id).hold, false); assert.equal(f.store.get(f.task.id).state, 'queued');
 });
 

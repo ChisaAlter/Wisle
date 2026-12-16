@@ -106,7 +106,7 @@ test('tokens.css and app.css define 44px touch tokens, focus rings, and aria-che
 
 test('permission screen provides back, retry, and paste controls wired to closeScan and startScan', () => {
   assert.match(indexHtml, /id="permission-back"[^>]*aria-label="[^"]+"/);
-  assert.match(indexHtml, /id="permission-retry"[\s\S]*?重新尝试扫码/);
+  assert.match(indexHtml, /id="permission-retry"[\s\S]*?重新扫码/);
   assert.match(indexHtml, /id="permission-retry"[\s\S]*?id="permission-paste"/);
   assert.match(scanJs, /async function startScan\(/);
   assert.match(scanJs, /el\('permission-back'\)\.addEventListener\('click',\s*\(\) => closeScan\(\)\)/);

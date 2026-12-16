@@ -742,7 +742,7 @@ class DshViewModel(
         is RelayAuthenticationException -> "授权已失效"
         is CloudGatewayAuthException -> "登录已失效"
         is CloudGatewayForbiddenException -> "无权访问"
-        else -> "连接不上"
+        else -> "无法连接"
     }
 
     private fun formatRpcError(
@@ -803,7 +803,7 @@ class DshViewModel(
     }
     fun openPairingLink(action: String?, dataString: String?) {
         if (PairingIntent.fromViewIntent(action, dataString) != null) pair(dataString.orEmpty())
-        else if (action == PairingIntent.ACTION_VIEW && dataString != null) error = "打开的链接里没有配对密钥——请扫桌面远程弹窗里的二维码"
+        else if (action == PairingIntent.ACTION_VIEW && dataString != null) error = "该链接缺少配对密钥，请扫描电脑端远程连接窗口中的二维码"
     }
     fun reopenComputer(serverId: String = selectedServer, automatic: Boolean = false) {
         if (connecting) return
@@ -1209,14 +1209,14 @@ class DshViewModel(
                         when (it.planId.lowercase()) {
                             "pro" -> "Pro"
                             "max" -> "Max"
-                            "free" -> "Free"
+                            "free" -> "免费版"
                             else -> it.planName.ifBlank { it.planId }
                         }
                     } ?: "订阅"
                     cloudRedeemMessage = if (updateDisplayedBilling) {
                         "兑换成功，已激活 $planLabel"
                     } else {
-                        "兑换成功，已激活个人账户 $planLabel（当前共享空间配额不变）"
+                        "兑换成功，已激活个人账号 $planLabel（当前共享空间配额不变）"
                     }
                     if (updateDisplayedBilling && sub != null) {
                         cloudBillingSeq++
@@ -1435,7 +1435,7 @@ class DshViewModel(
     ) {
         val current = cloudSession ?: return
         if (current.serverMode != "official") {
-            cloudLinkedServersError = "请先切回官方云再新增联邦自建节点"
+            cloudLinkedServersError = "请先切回官方云再新增自建服务器"
             return
         }
         if (cloudLinkedServersBusy) return
@@ -1467,13 +1467,13 @@ class DshViewModel(
                 cloudLinkedServers = nextServers
                 cloudLinkedServersIssuer = issuer
                 cloudLinkedServerSecret = receipt
-                cloudLinkedServerMessage = "已添加节点「${receipt.server.name}」，请立即复制下方 .env 配置"
+                cloudLinkedServerMessage = "已添加自建服务器「${receipt.server.name}」，请立即复制下方 .env 配置"
                 saveCachedLinkedServers(issuer, latest?.user?.id.orEmpty(), nextServers)
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "添加自建节点失败")
+                    cloudLinkedServersError = formatRpcError(failure, "添加自建服务器失败")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1521,7 +1521,7 @@ class DshViewModel(
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "更新自建节点失败")
+                    cloudLinkedServersError = formatRpcError(failure, "更新自建服务器失败")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1555,13 +1555,13 @@ class DshViewModel(
                 cloudLinkedServers = nextServers
                 cloudLinkedServersIssuer = issuer
                 cloudLinkedServerSecret = receipt
-                cloudLinkedServerMessage = "已轮换「${receipt.server.name}」密钥，请更新自建服务器 .env"
+                cloudLinkedServerMessage = "已重置「${receipt.server.name}」密钥，请更新自建服务器 .env"
                 saveCachedLinkedServers(issuer, latest?.user?.id.orEmpty(), nextServers)
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "轮换节点密钥失败")
+                    cloudLinkedServersError = formatRpcError(failure, "重置服务器密钥失败")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -1593,13 +1593,13 @@ class DshViewModel(
                 val nextServers = cloudLinkedServers.filterNot { it.id == cleanId }
                 cloudLinkedServers = nextServers
                 if (cloudLinkedServerSecret?.server?.id == cleanId) cloudLinkedServerSecret = null
-                cloudLinkedServerMessage = "已移除该自建节点"
+                cloudLinkedServerMessage = "已移除该自建服务器"
                 saveCachedLinkedServers(cloudLinkedServersIssuer.ifBlank { current.serverOrigin }, latest?.user?.id.orEmpty(), nextServers)
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
                 val latest = cloudSession
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq && sameCloudSession(latest, current)) {
-                    cloudLinkedServersError = formatRpcError(failure, "删除自建节点失败")
+                    cloudLinkedServersError = formatRpcError(failure, "删除自建服务器失败")
                 }
             } finally {
                 if (accountEpoch == cloudAccountEpoch && actionSeq == cloudLinkedServersActionSeq) {
@@ -2019,9 +2019,9 @@ class DshViewModel(
                         restoringTasks = restoringTasks || route == Route.Chat
                         catalogReady = false
                         generation++
-                        if (connecting) connectionStatus = "正在刷新凭证并重连…"
+                        if (connecting) connectionStatus = "正在刷新凭据并重连…"
                         if (route == Route.Chat) {
-                            update { copy(epoch = generation.toString(), connected = false, offline = true, loading = true, error = "", connLabel = "正在刷新凭证并重连…", transportLabel = "") }
+                            update { copy(epoch = generation.toString(), connected = false, offline = true, loading = true, error = "", connLabel = "正在刷新凭据并重连…", transportLabel = "") }
                         } else {
                             spaceSwitchCounter = 0L
                             uiOwnerEpoch = "$generation:$spaceSwitchCounter"
@@ -2105,7 +2105,7 @@ class DshViewModel(
             }
             if (session.isBlank()) update { copy(sessionId = "", loading = false) }
             else {
-                if (connecting) connectionStatus = "正在载入会话与控制项…"
+                if (connecting) connectionStatus = "正在加载会话与控制项…"
                 val opened = prepareSession(session, preserveTasks, fromNotification = targetFromNotification.isNotBlank()) ?: return
                 loadSession(connection, epoch, session, opened.first, opened.second)
             }
@@ -2376,7 +2376,7 @@ class DshViewModel(
             try { loadSession(connection, epoch, id, opened.first, opened.second) }
             catch (failure: Throwable) {
                 if ((failure !is CancellationException || failure is TimeoutCancellationException) && epoch == generation && chat.sessionId == id && sessionRevision == opened.second)
-                    update { copy(loading = false, modelCatalogLoading = false, error = formatRpcError(failure, "无法载入会话")) }
+                    update { copy(loading = false, modelCatalogLoading = false, error = formatRpcError(failure, "无法加载会话")) }
             }
         }
     }
@@ -3874,7 +3874,7 @@ class DshViewModel(
         val cleanRoute = routeId.trim()
         val nsObj = hostSettingsNamespaces.find { it.ns == "llm-pi-ai" }
         if (nsObj == null) {
-            hostSettingsError = "尚未加载模型供应商设置，请先刷新"
+            hostSettingsError = "尚未加载模型提供商设置，请先刷新"
             return
         }
         val dictKey = hostLlmProvidersKey(nsObj)
@@ -3882,7 +3882,7 @@ class DshViewModel(
         val existingUser = nsObj.user[dictKey].objectValue()[cleanRoute].objectValue()
         val isNewRoute = existingValue.isEmpty() && existingUser.isEmpty()
         if (cleanRoute.isBlank()) {
-            hostSettingsError = "请输入供应商路由名称"
+            hostSettingsError = "请输入提供商路由名称"
             return
         }
         if (isNewRoute && !PROVIDER_ROUTE_REGEX.matches(cleanRoute)) {
@@ -3948,13 +3948,13 @@ class DshViewModel(
                 }
                 fetchHostSettings(connection, epoch)
                 if (epoch != generation) return@action
-                hostSettingsNotice = "已保存模型供应商 $cleanRoute"
+                hostSettingsNotice = "已保存模型提供商 $cleanRoute"
                 val sid = chat.sessionId
                 if (sid.isNotBlank() && currentSession()?.origin != "subagent") fetchModelCatalog(connection, epoch, sid)
                 onSaved()
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                if (epoch == generation) hostSettingsError = formatRpcError(failure, "保存模型供应商失败")
+                if (epoch == generation) hostSettingsError = formatRpcError(failure, "保存模型提供商失败")
             } finally {
                 if (epoch == generation) hostSettingsBusy = false
             }
@@ -3982,13 +3982,13 @@ class DshViewModel(
                 )
                 fetchHostSettings(connection, epoch)
                 if (epoch != generation) return@action
-                hostSettingsNotice = "已移除自定义供应商配置 $cleanRoute"
+                hostSettingsNotice = "已移除自定义提供商配置 $cleanRoute"
                 val sid = chat.sessionId
                 if (sid.isNotBlank() && currentSession()?.origin != "subagent") fetchModelCatalog(connection, epoch, sid)
                 onDeleted()
             } catch (failure: Throwable) {
                 if (failure is CancellationException && failure !is TimeoutCancellationException) throw failure
-                if (epoch == generation) hostSettingsError = formatRpcError(failure, "删除供应商配置失败")
+                if (epoch == generation) hostSettingsError = formatRpcError(failure, "删除提供商配置失败")
             } finally {
                 if (epoch == generation) hostSettingsBusy = false
             }

@@ -59,6 +59,13 @@
       .trim() || fallback;
   }
 
+  const WINDOW_MODE_LABELS = {
+    pip: '画中画',
+    normal: '普通窗口',
+    minimized: '最小化',
+    hidden: '隐藏',
+  };
+
   const PHASE_LABELS = {
     unsupported: '不可用',
     idle: '待命',
@@ -110,13 +117,13 @@
       facts.replaceChildren();
       const pre = snap.precheck;
       if (!pre) {
-        appendFact(facts, '环境状态', snap.supported ? '尚未执行检测' : snap.unsupportedReason);
+        appendFact(facts, '环境状态', snap.supported ? '未检测' : snap.unsupportedReason);
       } else {
-        appendFact(facts, '系统版本', `${pre.osVersion} (${pre.productTypeName || 'Unknown'})`);
-        appendFact(facts, 'Child Session', pre.childSessionsEnabled ? '已启用' : '未启用');
-        appendFact(facts, 'TermService', pre.termServiceState || '未知');
-        appendFact(facts, '当前登录包', `${pre.samName || '-'} / ${pre.authPackage || '-'}`);
-        appendFact(facts, '密码要求判断', pre.passwordLikelyRequired ? '需要输入电脑登录密码' : '可尝试免密 SSO');
+        appendFact(facts, '系统版本', `${pre.osVersion}（${pre.productTypeName || '未知版本'}）`);
+        appendFact(facts, '子会话功能', pre.childSessionsEnabled ? '已启用' : '未启用');
+        appendFact(facts, '远程桌面服务', pre.termServiceState || '未知');
+        appendFact(facts, '当前登录账号', `${pre.samName || '-'} / ${pre.authPackage || '-'}`);
+        appendFact(facts, '密码登录要求', pre.passwordLikelyRequired ? '需登录密码' : '支持免密');
       }
     }
 
@@ -301,10 +308,11 @@
     const meta = el('session-meta');
     if (meta) {
       const parts = [];
-      if (snap.childSessionId !== null) parts.push(`Session ${snap.childSessionId}`);
-      parts.push(`窗口模式: ${snap.windowMode}`);
-      if (snap.hostLocked) parts.push('宿主已锁屏');
-      const nextMetaText = parts.join(' | ');
+      if (snap.childSessionId !== null) parts.push(`子会话 ${snap.childSessionId}`);
+      const modeLabel = WINDOW_MODE_LABELS[/** @type {keyof typeof WINDOW_MODE_LABELS} */ (snap.windowMode)] || snap.windowMode;
+      parts.push(`窗口模式：${modeLabel}`);
+      if (snap.hostLocked) parts.push('本机已锁屏');
+      const nextMetaText = parts.join(' · ');
       if (meta.textContent !== nextMetaText) meta.textContent = nextMetaText;
     }
 

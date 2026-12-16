@@ -176,7 +176,7 @@ function artifactFailureText(fileName, error) {
   const name = String(fileName ?? t('结果文件')).replace(/[\r\n]+/g, ' ').trim() || t('结果文件');
   switch (error?.code) {
     case 'artifact-permission-required':
-      return t('结果文件「{name}」已生成，但机器人缺少飞书文件上传权限 im:resource。请私聊机器人执行 /repair 命令，或者在「IM机器人」设置页点击“补全权限”按钮并扫码。完成飞书要求的发布审批后重试。', { name });
+      return t('结果文件「{name}」已生成，但机器人缺少飞书文件上传权限 im:resource。请私聊机器人执行 /repair 命令，或在「设置 › 远程 › 消息渠道」中点击「补全权限」并扫码。完成飞书要求的发布审批后重试。', { name });
     case 'artifact-too-large':
       return t('结果文件「{name}」超过飞书 30 MB 上限，未发送。', { name });
     case 'artifact-empty':
@@ -1058,7 +1058,7 @@ export class FeishuHarnessBridge {
         return;
       }
       await this.#state.clearSession(key);
-      await this.#send(event.message.chat_id, t('已开启全新 Harness 会话。'));
+      await this.#send(event.message.chat_id, t('已开启全新会话。'));
       await this.#sendMenuCard(key, event.message.chat_id);
       return;
     }
@@ -1728,8 +1728,8 @@ export class FeishuHarnessBridge {
         await this.#send(
           chatId,
           isPlanGate
-            ? t('⚠️ 桌面端未注册 Plan-Gate 回调处理器，请在桌面端确认处理。')
-            : t('⚠️ 桌面端未注册 Needs You 回调处理器，请在桌面端确认处理。'),
+            ? t('⚠️ 桌面端暂不支持处理此计划审批请求，请在桌面端手动确认。')
+            : t('⚠️ 桌面端暂不支持处理此确认请求，请在桌面端手动确认。'),
         );
       }, { eventId, operatorOpenId });
     }
@@ -2042,7 +2042,7 @@ export class FeishuHarnessBridge {
         return;
       }
       await this.#state.clearSession(key);
-      await this.#send(chatId, t('已开启全新 Harness 会话。'));
+      await this.#send(chatId, t('已开启全新会话。'));
       await this.#sendMenuCard(key, chatId, { updateMessageId: messageId });
       return;
     }

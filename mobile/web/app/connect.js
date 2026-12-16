@@ -172,7 +172,7 @@ export async function switchCloudSpace(spaceId) {
   } catch (error) {
     if (state.cloud !== cloud) return;
     const action = cloud.spaceId === spaceId ? '新空间的会话读取失败' : '未能切换云端空间';
-    setToast(`${action}：${error instanceof Error ? error.message : '云端没有响应'}`, { tone: 'error' });
+    setToast(`${action}：${error instanceof Error ? error.message : '云端服务无响应'}`, { tone: 'error' });
   } finally {
     cloud.switchingTo = '';
     if (state.cloud === cloud && state.settingsOpen) renderSettings();
@@ -219,8 +219,9 @@ export async function runInitialConnect(attempt, { replace = false, serverId = '
     if (pendingConnect !== controller) return;
     if (state.chisacode || state.cloud) forceLogout('', { forget: false });
     deviceLine.textContent = '连接失败';
-    const reason = /timed? out/i.test(error?.message || '') ? '连接超时' : (error?.message || '电脑没有响应');
-    showError(`${reason}。请确认服务端已就绪。`, { retry: () => runInitialConnect(attempt, { replace: true, serverId }) });
+    const reason = /timed? out/i.test(error?.message || '') ? '连接超时' : (error?.message || '服务无响应');
+    const cleanReason = String(reason).replace(/。+$/, '');
+    showError(`${cleanReason}。请确认目标服务已就绪。`, { retry: () => runInitialConnect(attempt, { replace: true, serverId }) });
   } finally {
     if (pendingConnect === controller) {
       pendingConnect = null;
@@ -281,9 +282,9 @@ export function renderSavedComputers() {
     forget.type = 'button';
     forget.className = 'saved-forget';
     const armed = forgetConfirmId === entry.serverId;
-    forget.textContent = armed ? '确认忘记' : '忘记';
+    forget.textContent = armed ? '确认移除' : '移除';
     forget.disabled = connectBusy;
-    forget.setAttribute('aria-label', armed ? `确认忘记 ${entry.computerName}` : `忘记 ${entry.computerName}`);
+    forget.setAttribute('aria-label', armed ? `确认移除 ${entry.computerName}` : `移除 ${entry.computerName}`);
     forget.addEventListener('click', () => {
       if (forgetConfirmId !== entry.serverId) {
         forgetConfirmId = entry.serverId;
@@ -488,7 +489,7 @@ export async function runReconnectResync() {
     setToast('已重新连接并同步', { tone: 'success' });
   } catch (error) {
     if (!stillCurrent()) return;
-    state.sessionsError = `同步失败：${error?.message || '电脑没有响应'}`;
+    state.sessionsError = `同步失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
     state.banner = state.sessionsError;
     operationError(state.sessionsError, runReconnectResync);
   } finally {
@@ -610,7 +611,7 @@ async function loadConnectedHostCatalog(signal, isCurrent) {
     state.workspaces = { items: [], archivedSessionIds: [] };
     const loadError = error?.message?.includes('桌面端未启动')
       ? '桌面端未启动'
-      : `无法加载会话：${error?.message || '电脑没有响应'}`;
+      : `无法加载会话：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
     state.sessionsError = loadError;
     return loadError;
   }
@@ -733,14 +734,14 @@ export async function openSession(sessionId, options = {}) {
   } catch (error) {
     if (!stillCurrent()) return;
     state.timelineLoading = false;
-    state.timelineError = error?.message || '电脑没有响应';
-    operationError(`载入会话失败：${state.timelineError}`, () => openSession(sessionId, options));
+    state.timelineError = error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应');
+    operationError(`加载会话失败：${state.timelineError}`, () => openSession(sessionId, options));
     renderLog({ anchor: 'bottom' });
     throw error;
   }
   if (!stillCurrent()) return;
   state.timelineLoading = false;
-  if (state.toastTone === 'error' && state.gitToast.startsWith('载入会话失败：')) setToast('');
+  if (state.toastTone === 'error' && state.gitToast.startsWith('加载会话失败：')) setToast('');
   applyHistoryPayload(history.value || history);
   syncSessionDirectory(currentRow()?.cwd || '');
   renderBlankHero();

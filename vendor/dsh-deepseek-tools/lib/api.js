@@ -4,7 +4,7 @@ export const DEFAULT_BASE_URL = 'https://api.deepseek.com/v1/tools';
 export function apiEndpoint(baseURL, operation) {
   const url = new URL(`${baseURL.replace(/\/+$/, '')}/${operation}`);
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url['pass' + 'word'] || url.search || url.hash) {
-    throw new Error('DeepSeek application API baseURL must be an HTTP(S) URL without credentials, query or fragment.');
+    throw new Error('DeepSeek API base URL must be an HTTP(S) URL without credentials, query parameters, or a fragment.');
   }
   return url.href;
 }
@@ -13,7 +13,7 @@ export async function requestApi({ baseURL, apiKeyEnv, credentials, signal, oper
   signal.throwIfAborted();
   const key = (await credentials.resolve(apiKeyEnv))?.value?.trim();
   signal.throwIfAborted();
-  if (!key) throw new Error(`Configure credential ${apiKeyEnv} in Settings → DeepSeek application APIs before calling ${operation}.`);
+  if (!key) throw new Error(`Configure credential ${apiKeyEnv} in Settings → DeepSeek API before calling ${operation}.`);
   if (!/^[\x21-\x7e]+$/.test(key)) throw new Error(`Credential ${apiKeyEnv} is not a valid API key; remove spaces, line breaks or non-ASCII characters.`);
   const multipart = body instanceof FormData;
   const response = await fetch(apiEndpoint(baseURL, operation), {
@@ -26,7 +26,7 @@ export async function requestApi({ baseURL, apiKeyEnv, credentials, signal, oper
     await response.body?.cancel();
     throw new Error(`DeepSeek ${operation} returned HTTP ${response.status}. ${response.status === 401 || response.status === 403
       ? 'Check the API key and endpoint permissions.' : response.status === 429
-        ? 'Account request limit reached; try again later.' : 'Check the endpoint, input format and account balance.'}`);
+        ? 'Account request limit reached; try again later.' : 'Check the endpoint, input format, and account balance.'}`);
   }
   return response;
 }

@@ -431,7 +431,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
         <div className="dsh-bots-row">
           <span className="dsh-bots-section-title">
             <IconClock size={13} />
-            <span>{zh ? '今日用量与费用 (UTC)' : 'Today’s usage and cost (UTC)'}</span>
+            <span>{zh ? '今日用量与费用（UTC）' : 'Today’s usage and cost (UTC)'}</span>
           </span>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {usage?.isOffPeak !== undefined && (
@@ -489,7 +489,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
             <div className="dsh-bots-row-left">
               <IconAlertTriangle size={13} />
               <span style={{ fontWeight: 600, fontSize: 12 }}>
-                {zh ? '已触及今日预算熔断上限' : 'Daily budget limit reached'}
+                {zh ? '已达到今日预算上限' : 'Daily budget limit reached'}
               </span>
             </div>
           </div>
@@ -500,7 +500,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
       <div className="dsh-bots-pcard" style={{ gap: 10 }}>
         <div className="dsh-bots-section-title">
           <IconShield size={13} />
-          <span>{zh ? '日预算上限与自动治理' : 'Daily limits & governance'}</span>
+          <span>{zh ? '预算与峰谷策略' : 'Limits & off-peak'}</span>
         </div>
 
         <label className="dsh-bots-field">
@@ -532,7 +532,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
         </label>
 
         <label className="dsh-bots-field">
-          <span className="dsh-bots-muted">{zh ? '预警阈值 (%)' : 'Alert threshold (%)'}</span>
+          <span className="dsh-bots-muted">{zh ? '预警阈值（%）' : 'Alert threshold (%)'}</span>
           <Input
             variant="form"
             type="number"
@@ -548,7 +548,7 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
         <SettingsGroup>
           <SettingsRow
             title={zh ? '超额自动挂起' : 'Pause on exceed'}
-            description={zh ? '触及日上限后暂停自动执行并生成拍板卡提醒你确认。' : 'Pause background runs and notify you when daily budget is exceeded.'}
+            description={zh ? '超额后暂停自动执行并提醒确认。' : 'Pause background runs and notify on limit.'}
             control={(
               <Switch
                 checked={pauseOnExceed}
@@ -561,12 +561,12 @@ export function BotBudgetSubpage({ bot }: SubpageProps) {
             )}
           />
           <SettingsRow
-            title={zh ? '仅谷段跑后台任务' : 'Off-peak only for background runs'}
-            description={zh ? '工作日峰段（09:00–12:00 / 14:00–18:00）自动顺延定时巡视与后台任务至谷段执行。' : 'Defer scheduled sweeps and background automations during peak hours.'}
+            title={zh ? '仅谷段执行后台任务' : 'Off-peak background runs only'}
+            description={zh ? '工作日峰段自动顺延后台任务至谷段。' : 'Defer background runs during peak hours.'}
             control={(
               <Switch
                 checked={offPeakOnly}
-                label={zh ? '仅谷段跑后台任务' : 'Off-peak only for background runs'}
+                label={zh ? '仅谷段执行后台任务' : 'Off-peak background runs only'}
                 disabled={saving}
                 onChange={(next) => {
                   setOffPeakOnly(next);

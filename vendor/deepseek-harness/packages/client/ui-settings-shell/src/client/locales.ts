@@ -12,19 +12,19 @@ export type ShellSettingsLocaleKey =
 /** English copy. */
 export const en: Record<ShellSettingsLocaleKey, string> = {
   title: 'Shell',
-  description: 'Limit how long each command may run and how much it may output.',
+  description: 'Command timeout and output limits',
   timeoutMs: 'Command timeout (ms)',
-  timeoutMsHint: 'How long one command may run before it is terminated.',
+  timeoutMsHint: 'Max runtime per command before termination.',
   maxOutputBytes: 'Output cap per stream (bytes)',
-  maxOutputBytesHint: 'Output beyond this spills to a temporary file rather than being lost.',
+  maxOutputBytesHint: 'Excess output spills to a temp file.',
   overridden: 'Overridden',
-  reset: 'Reset to default',
-  readOnly: 'This deployment stores settings read-only.',
+  reset: 'Reset',
+  readOnly: 'Settings are read-only in this environment.',
   unavailable: 'This plugin is not loaded, so it cannot be configured right now.',
   save: 'Save',
   saving: 'Saving…',
-  saveFailed: 'The deployment did not accept these values; they were left for you to correct.',
-  dirty: 'You have unsaved changes',
+  saveFailed: 'These values were not accepted; they were kept for you to adjust.',
+  dirty: 'Unsaved changes',
   discard: 'Discard',
   invalidNumber: 'Enter a number, or leave blank to use the default.',
 }
@@ -32,19 +32,19 @@ export const en: Record<ShellSettingsLocaleKey, string> = {
 /** Simplified Chinese copy. */
 export const zh: Record<ShellSettingsLocaleKey, string> = {
   title: '终端',
-  description: '限制每条命令最多能跑多久、最多输出多少内容。',
+  description: '命令超时与输出上限',
   timeoutMs: '命令超时（毫秒）',
-  timeoutMsHint: '单条命令允许运行多久，超时即终止。',
-  maxOutputBytes: '单流输出上限（字节）',
-  maxOutputBytesHint: '超出部分会转存到临时文件，而不是被丢弃。',
+  timeoutMsHint: '单条命令最长运行时间，超时自动终止。',
+  maxOutputBytes: '单次输出上限（字节）',
+  maxOutputBytesHint: '超出部分自动转存临时文件。',
   overridden: '已覆盖',
   reset: '恢复默认',
-  readOnly: '本部署的设置为只读。',
+  readOnly: '当前环境的设置为只读。',
   unavailable: '该插件当前未加载，暂时无法配置。',
   save: '保存',
   saving: '保存中…',
-  saveFailed: '本部署没有接受这些值，已保留供你修改。',
-  dirty: '有未保存的更改',
+  saveFailed: '设置未被接受，已保留你的修改以便调整。',
+  dirty: '有未保存修改',
   discard: '放弃',
   invalidNumber: '请填数字；留空表示使用默认值。',
 }
@@ -88,7 +88,7 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
-  title: 'Concha',
+  title: 'Shell',
   description: 'Limite cuánto tiempo puede ejecutarse cada comando y cuánto puede generar.',
   timeoutMs: 'Tiempo de espera del comando (ms)',
   timeoutMsHint: 'Cuánto tiempo puede ejecutarse un comando antes de finalizar.',
@@ -108,7 +108,7 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
-  title: 'Coquille',
+  title: 'Shell',
   description: "Limitez la durée d'exécution de chaque commande et le volume de résultats qu'elle peut générer.",
   timeoutMs: "Délai d'expiration de la commande (ms)",
   timeoutMsHint: "Combien de temps une commande peut s'exécuter avant d'être terminée.",
@@ -128,7 +128,7 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
-  title: 'Muschel',
+  title: 'Shell',
   description: 'Begrenzen Sie, wie lange jeder Befehl ausgeführt werden darf und wie viel er ausgeben darf.',
   timeoutMs: 'Befehls-Timeout (ms)',
   timeoutMsHint: 'Wie lange ein Befehl ausgeführt werden darf, bevor er beendet wird.',
@@ -148,7 +148,7 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  title: 'Ракушка',
+  title: 'Shell',
   description: 'Ограничьте продолжительность выполнения каждой команды и объем вывода.',
   timeoutMs: 'Таймаут команды (мс)',
   timeoutMsHint: 'Как долго может выполняться одна команда до ее завершения.',
@@ -168,7 +168,7 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
-  title: 'Concha',
+  title: 'Shell',
   description: 'Limite quanto tempo cada comando pode ser executado e quanto ele pode gerar.',
   timeoutMs: 'Tempo limite do comando (ms)',
   timeoutMsHint: 'Quanto tempo um comando pode ser executado antes de ser encerrado.',

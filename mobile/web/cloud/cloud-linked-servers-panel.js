@@ -56,7 +56,7 @@ function renderSecretReceiptBox(ui, state, onRefresh, onToast) {
   wrap.className = 'cloud-billing-wrap cloud-linked-secret';
   wrap.setAttribute('data-linked-secret', 'true');
 
-  wrap.append(ui.descNode(`节点「${receipt.serverName}」的一次性 .env 配置（仅显示本次，关闭后不再保留）：`, 'cloud-info'));
+  wrap.append(ui.descNode(`「${receipt.serverName}」一次性 .env 配置（仅本次显示）：`, 'cloud-info'));
   const pre = document.createElement('pre');
   pre.className = 'cloud-linked-snippet';
   pre.textContent = receipt.oidcEnvSnippet || receipt.oidcClientSecret;
@@ -69,7 +69,7 @@ function renderSecretReceiptBox(ui, state, onRefresh, onToast) {
       const ok = await copyTextSafe(receipt.oidcEnvSnippet || receipt.oidcClientSecret);
       if (ok && state.secretResult) {
         state.secretResult.copied = true;
-        onToast?.('已复制自建节点 .env 配置', { tone: 'success' });
+        onToast?.('已复制自建服务器 .env 配置', { tone: 'success' });
         onRefresh();
       }
     } catch {
@@ -116,18 +116,18 @@ function renderLinkedServerItem(ui, server, { isCurrent, canManage, busy, onConn
   const actions = document.createElement('div');
   actions.className = 'cloud-actions';
   const switchBtn = isCurrent
-    ? ui.ghostButton('已连接当前节点', () => {})
-    : ui.primaryButton('直连切换', () => onConnect(server));
+    ? ui.ghostButton('当前已连接', () => {})
+    : ui.primaryButton('连接并切换', () => onConnect(server));
   switchBtn.disabled = busy || isCurrent;
   switchBtn.setAttribute('data-linked-action', 'connect');
   actions.append(switchBtn);
 
   if (canManage) {
-    const toggleBtn = ui.ghostButton('切换策略', () => onTogglePolicy(server));
+    const toggleBtn = ui.ghostButton('访问策略', () => onTogglePolicy(server));
     toggleBtn.disabled = busy;
     toggleBtn.setAttribute('data-linked-action', 'toggle-policy');
 
-    const rotateBtn = ui.ghostButton('轮换密钥', () => onRotate(server));
+    const rotateBtn = ui.ghostButton('重置密钥', () => onRotate(server));
     rotateBtn.disabled = busy;
     rotateBtn.setAttribute('data-linked-action', 'rotate');
 
@@ -155,15 +155,15 @@ function renderCreateLinkedServerForm(ui, state, onSubmit) {
   const nameInput = document.createElement('input');
   nameInput.type = 'text';
   nameInput.className = 'cloud-input';
-  nameInput.placeholder = '节点名称（例如 Tokyo VPS）';
+  nameInput.placeholder = '服务器名称（例如 Tokyo VPS）';
   nameInput.value = state.nameInput;
   nameInput.disabled = state.busy;
-  nameInput.setAttribute('aria-label', '自建节点名称');
+  nameInput.setAttribute('aria-label', '自建服务器名称');
 
   const originInput = document.createElement('input');
   originInput.type = 'url';
   originInput.className = 'cloud-input';
-  originInput.placeholder = '服务器源地址（例如 https://vps.example.com）';
+  originInput.placeholder = '服务器地址（例如 https://vps.example.com）';
   originInput.value = state.originInput;
   originInput.disabled = state.busy;
   originInput.setAttribute('aria-label', '自建服务器地址');
@@ -178,7 +178,7 @@ function renderCreateLinkedServerForm(ui, state, onSubmit) {
     state.allowAnyInput = checkbox.checked;
   });
   const checkText = document.createElement('span');
-  checkText.textContent = '允许所有 Wisle 账号快捷登录该自建服务器';
+  checkText.textContent = '允许所有 Wisle 账号登录';
   checkLabel.append(checkbox, checkText);
 
   const submitBtn = ui.primaryButton(state.busy ? '提交中…' : '添加并生成接入配置', onSubmit);
@@ -236,16 +236,16 @@ export function renderLinkedServersSection({
 
   const isSelfHosted = session.serverMode === 'self-hosted';
   const currentRow = ui.hairRow(
-    '当前节点',
+    '当前服务器',
     '',
-    ui.valueNode(isSelfHosted ? `自建 · ${session.serverOrigin}` : `官方云 · ${session.serverOrigin}`),
+    ui.valueNode(isSelfHosted ? `自建服务器 · ${session.serverOrigin}` : `官方云 · ${session.serverOrigin}`),
   );
   wrap.append(ui.groupNode(currentRow));
 
   const topActions = document.createElement('div');
   topActions.className = 'cloud-actions';
   if (session.serverMode === 'official') {
-    const refreshBtn = ui.ghostButton(state.loading ? '刷新中…' : '刷新节点列表', onRefresh);
+    const refreshBtn = ui.ghostButton(state.loading ? '刷新中…' : '刷新列表', onRefresh);
     refreshBtn.disabled = state.loading || state.busy;
     topActions.append(refreshBtn);
   } else {
@@ -257,21 +257,21 @@ export function renderLinkedServersSection({
   wrap.append(topActions);
 
   if (state.cached && !state.enabled) {
-    wrap.append(ui.descNode('当前处于自建节点，已从本地非敏感缓存显示你的官方账号节点目录；切回官方云可新增或管理节点。', 'cloud-info'));
+    wrap.append(ui.descNode('当前为自建服务器（本地缓存列表），切回官方云可管理。', 'cloud-info'));
   }
 
   const secretBox = renderSecretReceiptBox(ui, state, onRefreshSection, onToast);
   if (secretBox) wrap.append(secretBox);
 
   if (state.pendingSwitchUrl) {
-    const openPendingBtn = ui.ghostButton(`重新打开 ${state.pendingSwitchLabel || '自建节点'} 授权页`, () => {
+    const openPendingBtn = ui.ghostButton(`重新打开 ${state.pendingSwitchLabel || '自建服务器'} 授权页`, () => {
       openSafeExternalBrowserUrl(state.pendingSwitchUrl);
     });
     wrap.append(openPendingBtn);
   }
 
   if (state.servers.length === 0) {
-    wrap.append(ui.descNode(state.loading ? '正在加载已关联自建节点…' : '尚未关联自建 Wisle-Cloud 服务器。', 'cloud-info'));
+    wrap.append(ui.descNode(state.loading ? '正在加载已关联自建服务器…' : '尚未关联自建服务器。', 'cloud-info'));
   } else {
     const listWrap = document.createElement('div');
     listWrap.className = 'cloud-billing-wrap';
@@ -300,7 +300,7 @@ export function renderLinkedServersSection({
 
   options.append(ui.sectionNode(
     '自建服务器',
-    '使用你的 Wisle 账号快捷登录自建服务器，无需重复注册密码。',
+    '使用 Wisle 账号快捷登录自建服务器',
     wrap,
   ));
 }

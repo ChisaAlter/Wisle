@@ -26,7 +26,7 @@ async function openCustomProviderForm(wc, { waitUntil, pageScript }) {
     if (!dialog) return false;
     if (dshField('^provider id$', dialog)) return true;
     const tab = Array.from(dialog.querySelectorAll('[role="tab"]'))
-      .find((el) => dshShown(el) && /custom model api|自定义模型 api/i.test(dshLabel(el)));
+      .find((el) => dshShown(el) && /custom(?: model)? api|自定义(?:模型)?\s*api/i.test(dshLabel(el)));
     if (!tab || tab.disabled) return false;
     tab.click();
     return true;

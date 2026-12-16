@@ -271,7 +271,7 @@ export function BotFilesTab({ bot }: BotFilesTabProps) {
             busy={saving}
             saveDisabled={loadingFile}
             message={zh ? `${selectedPath} 有未保存更改` : `Unsaved changes in ${selectedPath}`}
-            discardLabel={zh ? '还原' : 'Discard'}
+            discardLabel={zh ? '放弃' : 'Discard'}
             saveLabel={saving ? tr('settings.bots.saving', 'Saving…') : (zh ? '保存' : 'Save')}
             onDiscard={() => setDraft(diskContent)}
             onSave={() => void handleSave()}

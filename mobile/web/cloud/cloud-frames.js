@@ -20,7 +20,7 @@ export function buildWsProtocols(accessToken) {
  */
 export function sendGatewayJson(ws, frame) {
   if (!ws || ws.readyState !== 1) {
-    throw new CloudGatewayError('云端连接已断开，草稿已保留', {
+    throw new CloudGatewayError('云端连接已断开，请重连后重试', {
       code: 'CONNECTION_CLOSED',
       retryable: true,
     });
@@ -326,7 +326,7 @@ export function dispatchGatewayRpc({
   timeoutMs,
 }) {
   if (!isConnected) {
-    throw new CloudGatewayError('云端连接已断开，草稿已保留', { code: 'CONNECTION_CLOSED', retryable: true });
+    throw new CloudGatewayError('云端连接已断开，请重连后重试', { code: 'CONNECTION_CLOSED', retryable: true });
   }
   const isHost = kind === 'host';
   const resolvedId = requestId || createCloudId(isHost ? 'rpc' : 'git');
@@ -352,7 +352,7 @@ export function dispatchGatewayRpc({
     pendingRequests,
     resolvedId,
     effectiveTimeout,
-    isHost ? `云端请求超时：${actionOrMethod}` : `云端 Git 请求超时：${actionOrMethod}`,
+    isHost ? '云端请求超时' : '云端 Git 请求超时',
     isHost ? 'RPC_TIMEOUT' : 'GIT_TIMEOUT',
     frame,
   );

@@ -1,13 +1,13 @@
 /** Shell frame chrome copy across all 8 supported languages. */
 export const zh = {
-  'layout.switchToClassic': '切换经典双栏布局',
+  'layout.switchToClassic': '经典布局',
   'sidebar.open': '打开侧边栏',
   'sidebar.close': '关闭侧边栏',
 }
 
 /** English shell frame chrome copy. */
 export const en: Record<keyof typeof zh, string> = {
-  'layout.switchToClassic': 'Switch to Classic Layout',
+  'layout.switchToClassic': 'Classic layout',
   'sidebar.open': 'Open sidebar',
   'sidebar.close': 'Close sidebar',
 }

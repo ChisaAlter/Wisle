@@ -126,7 +126,7 @@ test('all chart types preserve labels and numeric series; stacked negative domai
 
 test('chart legend explains its local scope in both host languages without changing page selection or summaries',async()=>{
  const previousLanguage=document.documentElement.lang;
- try{for(const [language,scope]of [['en','Only shows or hides series in this chart; page filters and summaries stay unchanged.'],['zh-CN','仅显示或隐藏图中系列，不改变页面筛选或汇总']]){
+ try{for(const [language,scope]of [['en','Chart series only; filters unchanged.'],['zh-CN','仅切换图内系列，不影响筛选。']]){
   document.documentElement.lang=language;
   const app=await mounted('root = Col([Checkbox($selected,"河西店"),Text("汇总："+@Sum(rows.河西店)),Chart("line",rows,"week",["河西店","江南店"])])\n$selected = true\nrows = [{week:"第1周",河西店:12,江南店:10},{week:"第2周",河西店:16,江南店:14}]');
   try{const legend=app.element.querySelector('.whale-chart-key');assert.equal(legend.title,scope);assert.equal(legend.getAttribute('aria-label'),'河西店: '+scope);assert.equal(legend.textContent,'河西店');assert.equal(legend.getAttribute('aria-pressed'),'true');await click(legend);assert.equal(legend.getAttribute('aria-pressed'),'false');assert.equal(app.element.querySelector('input').checked,true);assert.equal(app.element.querySelector('.whale-text').textContent,'汇总：28');assert.equal(app.element.querySelectorAll('.whale-chart-svg circle').length,2);assert.ok(!app.errors.flat().some(error=>error.severity==='error'));}finally{await app.close();}
@@ -250,7 +250,7 @@ test('Map lazily loads the shared maplibre engine, updates routes, selects and d
 
 test('Chinese host locale localizes component chrome without changing model content',async()=>{
  document.documentElement.lang='zh-CN';const app=await mounted('root = Col([Timer($n), Flashcard("题目", "答案"), Code("const x=1"), Button("用户按钮"), Map([])])\n$n = 2');
- try{assert.match(app.element.textContent,/开始/);assert.match(app.element.textContent,/重置/);assert.match(app.element.textContent,/复制/);assert.match(app.element.textContent,/点击显示答案/);assert.match(app.element.textContent,/没有有效的地图位置/);assert.match(app.element.textContent,/用户按钮/);}finally{await app.close();document.documentElement.lang='';}
+ try{assert.match(app.element.textContent,/开始/);assert.match(app.element.textContent,/重置/);assert.match(app.element.textContent,/复制/);assert.match(app.element.textContent,/查看答案/);assert.match(app.element.textContent,/暂无有效的地图位置/);assert.match(app.element.textContent,/用户按钮/);}finally{await app.close();document.documentElement.lang='';}
 });
 
 test('charts with entirely numeric data keep the first numeric key as a series',()=>{

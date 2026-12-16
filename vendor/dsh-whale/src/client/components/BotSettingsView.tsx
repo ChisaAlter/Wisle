@@ -95,19 +95,19 @@ type SubpageId =
   | 'budget';
 
 const SUBPAGE_META: Array<{ id: SubpageId; zh: string; en: string; descZh: string; descEn: string }> = [
-  { id: 'agent', zh: '智能体和模型', en: 'Agent & model', descZh: '模型选择与推理强度', descEn: 'Model and reasoning effort' },
-  { id: 'permissions', zh: '权限', en: 'Permissions', descZh: '会话起始工具与写入权限', descEn: 'Starting permission mode' },
-  { id: 'computer', zh: '电脑与目录', en: 'Computer', descZh: '运行主机、Home 目录与授权非 Git 资料目录', descEn: 'Host, home folder, and authorized non-Git folders' },
-  { id: 'look-around', zh: '定期巡视', en: 'Periodic sweep', descZh: '定期查看工作动态与关注重点', descEn: 'Periodic sweep cadence and focus' },
-  { id: 'soul', zh: '人设与灵魂', en: 'Identity & soul', descZh: '人设、职责与行为指令', descEn: 'Identity, role, and instructions' },
-  { id: 'memory', zh: '记忆与笔记', en: 'Memory & notes', descZh: '查看编辑 NOTES.md 与全文搜索历史记录', descEn: 'View/edit NOTES.md and FTS5 memory search' },
-  { id: 'connectors', zh: '连接器', en: 'Connectors', descZh: 'IM 渠道与本地 Webhook 接入', descEn: 'IM channels and local webhooks' },
-  { id: 'who-can-ask', zh: '谁可以提问', en: 'Who can ask', descZh: '外部成员白名单与访问审批', descEn: 'Member allowlist and access requests' },
-  { id: 'tools', zh: '扩展工具', en: 'Tools', descZh: '此队友专属的外部工具连接', descEn: 'External tools for this teammate' },
-  { id: 'skills', zh: '技能', en: 'Skills', descZh: '关联工作区技能目录（最多 20 个）', descEn: 'Linked workspace skill folders' },
-  { id: 'sharing', zh: '分享与导入', en: 'Sharing', descZh: '导出脱敏分享包或审核导入', descEn: 'Export sanitized package or review import' },
-  { id: 'inspector', zh: '指令与工具概览', en: 'Instructions & tools', descZh: '只读查看生效指令、工具清单与历史版本对比', descEn: 'Inspect active instructions, tools, and history' },
-  { id: 'budget', zh: '费用预算与峰谷策略', en: 'Budget & off-peak', descZh: '日费用/Token 上限、超额自动挂起与峰谷调度', descEn: 'Daily limits, auto-pause, and off-peak runs' },
+  { id: 'agent', zh: '智能体和模型', en: 'Agent & model', descZh: '模型、推理强度与编码执行器', descEn: 'Model, effort & coding worker' },
+  { id: 'permissions', zh: '权限', en: 'Permissions', descZh: '工具与文件写入权限', descEn: 'Tool & write permissions' },
+  { id: 'computer', zh: '电脑与目录', en: 'Computer', descZh: '运行主机、数据目录与可写目录', descEn: 'Host, data & writable folders' },
+  { id: 'look-around', zh: '定期巡视', en: 'Look around', descZh: '巡视周期与关注重点', descEn: 'Cadence & focus' },
+  { id: 'soul', zh: '人设与灵魂', en: 'Identity & soul', descZh: '角色设定与行为准则', descEn: 'Role & guidelines' },
+  { id: 'memory', zh: '记忆与笔记', en: 'Memory & notes', descZh: '长期笔记与记忆检索', descEn: 'Notes & memory search' },
+  { id: 'connectors', zh: '连接器', en: 'Connectors', descZh: 'IM 渠道与本地 Webhook', descEn: 'IM channels & webhooks' },
+  { id: 'who-can-ask', zh: '谁可以提问', en: 'Who can ask', descZh: '白名单与访问审批', descEn: 'Allowlist & approvals' },
+  { id: 'tools', zh: '扩展工具', en: 'Tools', descZh: '专属外部工具连接', descEn: 'Dedicated external tools' },
+  { id: 'skills', zh: '技能', en: 'Skills', descZh: '工作区技能目录', descEn: 'Workspace skill folders' },
+  { id: 'sharing', zh: '分享与导入', en: 'Sharing', descZh: '脱敏导出与包导入', descEn: 'Export & import packages' },
+  { id: 'inspector', zh: '指令与工具概览', en: 'Instructions & tools', descZh: '生效指令、工具与版本对比', descEn: 'Active instructions, tools & diffs' },
+  { id: 'budget', zh: '费用预算与峰谷策略', en: 'Budget & off-peak', descZh: '日限额、自动挂起与峰谷调度', descEn: 'Daily limits & off-peak runs' },
 ];
 
 function renderSubpageIcon(id: SubpageId) {
@@ -437,7 +437,9 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
               className="dsh-bots-panel-avatar-trigger"
               aria-haspopup="dialog"
               aria-expanded={Boolean(pickerRect)}
-              title={zh ? '点击或 Ctrl+V 粘贴图片更换头像' : 'Click or paste image to change avatar'}
+              title={zh
+                ? `点击或 ${typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '') ? '⌘V' : 'Ctrl+V'} 粘贴图片更换头像`
+                : 'Click or paste image to change avatar'}
               onClick={() => {
                 const rect = avatarBtnRef.current?.getBoundingClientRect() ?? null;
                 setPickerRect((prev) => (prev ? null : rect));
@@ -508,7 +510,7 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
           <SettingsGroup title={zh ? '基础与状态' : 'General'}>
             <SettingsRow
               title={zh ? '已启用' : 'Active'}
-              description={zh ? '关闭后暂停响应与定时任务，保留所有数据。' : 'Pause responses and automations without deleting data.'}
+              description={zh ? '关闭后暂停响应与定时任务，保留数据。' : 'Pause responses and automations; keep data.'}
               control={(
                 <Switch
                   checked={!bot.paused}
@@ -519,12 +521,12 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
             />
 
             <SettingsRow
-              title={zh ? '绑定为桌宠助手' : 'Bind to desktop pet'}
-              description={zh ? '桌宠气泡对话、动作互动与默认快捷入口将指向此大肥鱼队友。' : 'Desktop pet chat and notifications connect to this bot.'}
+              title={zh ? '绑定桌宠' : 'Bind to desktop pet'}
+              description={zh ? '桌宠对话与提醒指向此队友。' : 'Connect desktop pet chat and alerts to this teammate.'}
               control={(
                 <Switch
                   checked={isPetBound}
-                  label={zh ? '绑定为桌宠助手' : 'Bind to desktop pet'}
+                  label={zh ? '绑定桌宠' : 'Bind to desktop pet'}
                   onChange={() => void botsStore.updateGlobalSettings({ petBotId: isPetBound ? null : bot.id })}
                 />
               )}
@@ -533,11 +535,11 @@ export function BotSettingsView({ host, botId: propBotId, onClosePage }: BotSett
             <BotProjectBindingRow bot={bot} />
 
             <SettingsRow
-              title={zh ? '长期无活动条目阈值' : 'Stale items threshold'}
-              description={zh ? '已计划与进行中条目统一使用该时长。' : 'Applies uniformly to planned and active items.'}
+              title={zh ? '陈旧工作项阈值' : 'Stale items threshold'}
+              description={zh ? '已计划与进行中工作项共用。' : 'Applies to planned and active items.'}
               control={(
                 <SettingsSelect
-                  aria-label={zh ? '长期无活动条目阈值' : 'Stale items threshold'}
+                  aria-label={zh ? '陈旧工作项阈值' : 'Stale items threshold'}
                   variant="inline"
                   size="sm"
                   align="end"

@@ -125,13 +125,13 @@ internal fun localizeTimelineError(raw: String): String {
     val lower = clean.lowercase()
     return when {
         "account" in lower && ("signed" in lower || "login" in lower || "auth" in lower) ->
-            "DeepSeek 账户登录态已失效，请在设置中重新登录后重试。"
+            "DeepSeek 账号登录状态已失效，请在设置中重新登录后重试。"
         "quota" in lower || "insufficient" in lower || "rate limit" in lower || "429" in lower ->
             "当前模型额度或调用频率受限，可稍候重试或切换其他模型。"
         "401" in lower || "unauthorized" in lower || "invalid_api_key" in lower || "invalid api key" in lower ->
-            "供应商凭据未授权或无效，请核对模型与供应商密钥。"
+            "提供商凭据未授权或无效，请核对模型与提供商密钥。"
         "timeout" in lower || "timed out" in lower || "econn" in lower ->
-            "连接电脑端服务超时，请确认宿主运行正常后点击重试。"
+            "连接电脑端服务超时，请确认电脑端运行正常后点击重试。"
         else -> clean
     }
 }
@@ -288,7 +288,7 @@ internal fun NativeTimeline(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         CircularProgressIndicator(Modifier.size(16.dp), color = colors.labelTertiary, strokeWidth = 1.8.dp)
-                        Text("正在载入会话…", color = colors.labelSecondary, fontSize = 14.sp, lineHeight = 22.sp)
+                        Text("正在加载会话…", color = colors.labelSecondary, fontSize = 14.sp, lineHeight = 22.sp)
                     }
                 }
             }
@@ -945,7 +945,7 @@ private fun TurnChangesArtifactCard(
     val totalAdd = remember(row.changedFiles) { row.changedFiles.sumOf { it.additions } }
     val totalDel = remember(row.changedFiles) { row.changedFiles.sumOf { it.deletions } }
     val summaryTitle = remember(row.text) {
-        row.text.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() } ?: "代码修改交付"
+        row.text.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() } ?: "代码变更"
     }
     val fileLine = remember(row.changedFiles) {
         when (row.changedFiles.size) {

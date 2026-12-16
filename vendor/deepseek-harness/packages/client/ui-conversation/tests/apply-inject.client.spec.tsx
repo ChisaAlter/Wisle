@@ -683,7 +683,7 @@ describe('Conversation inject API', () => {
     actions.setDraft('keep this text')
     for (const name of ['bad"name', 'bad\nname']) {
       const files = [new File([], 'good.txt'), new File([], name)]
-      expect(b.composerApi(ROOT).addFiles?.(files)).toBe('路径含有无法引用的字符，请改名后再试')
+      expect(b.composerApi(ROOT).addFiles?.(files)).toBe('路径含有无法引用的字符，请重命名后再试')
       expect(state.getSnapshot().draft).toBe('keep this text')
       expect(state.getSnapshot().attachmentIds).toEqual([])
       expect(b.rootUpload).not.toHaveBeenCalled()

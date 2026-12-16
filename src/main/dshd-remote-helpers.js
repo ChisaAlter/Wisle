@@ -474,7 +474,7 @@ function waitForExit(child, timeoutMs) {
 
 /** @returns {Error & { code: string }} */
 function daemonStartCancelled() {
-  const error = /** @type {Error & { code: string }} */ (new Error('远程守护进程启动已取消'));
+  const error = /** @type {Error & { code: string }} */ (new Error('远程连接服务启动已取消'));
   error.code = 'DSHD_REMOTE_CANCELLED';
   return error;
 }

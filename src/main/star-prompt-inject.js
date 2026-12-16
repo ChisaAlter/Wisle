@@ -60,7 +60,7 @@
       laterBtn: '稍后再说',
       dismissForeverBtn: '不再提醒',
       closeLabel: '关闭',
-      successText: '已感谢支持，Star 成功！',
+      successText: '感谢支持，已点亮 Star！',
       errors: {
         'auth-failed': '授权不足，请前往 GitHub 页面点 Star',
         'request-failed': '请求失败，请前往 GitHub 页面点 Star',

@@ -32,11 +32,11 @@ function prepareLocalSideload(specOrPath, options = {}) {
     return { ok: false, error: '本地插件 package.json 缺少有效的 name 字段' };
   }
   if (isDroppedPluginName(pkg.name)) {
-    return { ok: false, error: '该插件已退役，不再提供安装' };
+    return { ok: false, error: '该插件已下架，不再提供安装' };
   }
   const manifestCheck = validateDesktopManifest(pkg, { reservedToolNames: firstPartyToolNames() });
   if (!manifestCheck.ok) {
-    return { ok: false, error: `插件 ${pkg.name} 的 dsh.desktop 清单无效：${manifestCheck.error}` };
+    return { ok: false, error: `插件 ${pkg.name} 的桌面端清单无效：${manifestCheck.error}` };
   }
   return { ok: true, dir: checked.dir, spec: checked.spec, packageName: pkg.name.trim() };
 }
@@ -70,7 +70,7 @@ function findInvalidDesktopManifest(names, resolvePackageDir) {
   for (const name of names) {
     const manifestCheck = validateInstalledDesktopManifest(resolvePackageDir(name));
     if (!manifestCheck.ok) {
-      return `插件 ${name} 的 dsh.desktop 清单无效：${manifestCheck.error}`;
+      return `插件 ${name} 的桌面端清单无效：${manifestCheck.error}`;
     }
   }
   return null;

@@ -687,7 +687,7 @@ export function EChartNode({ node }: { node: GenuiEChart }) {
         className={css.echartCanvas}
         style={{ height: `${node.height ?? 300}px` }}
         role="img"
-        aria-label={node.title ?? 'ECharts chart'}
+        aria-label={node.title ?? t('chart.echartAria')}
       />
       {status === 'loading' && <div className={css.echartHint}>{t('chart.loading')}</div>}
       {status === 'error' && <div className={css.echartErr} role="alert">{t('chart.failed')}{errorMessage === null ? '' : `: ${errorMessage}`}</div>}

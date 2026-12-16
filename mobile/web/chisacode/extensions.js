@@ -8,8 +8,8 @@
 const STATUS_LABELS = {
   enabled: '已启用',
   'global-disabled': '已全局停用',
-  'provider-enabled': '按提供方启用',
-  'provider-disabled': '按提供方停用',
+  'provider-enabled': '按提供商启用',
+  'provider-disabled': '按提供商停用',
   'agent-enabled': '按会话启用',
   'agent-disabled': '按会话停用',
 };

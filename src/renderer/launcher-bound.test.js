@@ -217,7 +217,7 @@ test('home uses one guarded start action and hides stale diagnostics throughout 
   assert.match(r.failed.homeVisibleText, /EEXIST/, 'explicit start failure expands recovery board so user sees error immediately');
   assert.equal(r.failed.diagnosticsOpen, true);
   assert.deepEqual(r.failed.errorToasts, [], 'a failed start raises no popup');
-  assert.match(r.failed.status, /启动或关闭未完成，详见启动诊断/, 'the status line points at the diagnostics');
+  assert.match(r.failed.status, /启动异常，详见启动诊断/, 'the status line points at the diagnostics');
   assert.equal(r.failed.modalHidden, true);
   assert.equal(r.readyHome.startHidden, true);
   assert.equal(r.readyHome.stopHidden, false);
@@ -236,14 +236,14 @@ test('home uses one guarded start action and hides stale diagnostics throughout 
   }
   assert.ok(r.layouts[1].width < r.layouts[0].width, 'zoom changes actual viewport geometry');
   assert.equal(r.degraded.stopHidden, false, 'a start that skipped a built-in is still running');
-  assert.match(r.degraded.status, /部分内置功能未加载，详见启动诊断/);
+  assert.match(r.degraded.status, /部分组件未加载，详见启动诊断/);
   assert.equal(r.degraded.diagnosticsHidden, false);
   assert.equal(r.degraded.diagnosticsOpen, false);
   assert.deepEqual(r.degraded.errorToasts, [], 'a skipped built-in raises no popup');
   assert.equal(r.degraded.modalHidden, true);
   assert.doesNotMatch(r.degraded.homeVisibleText, /missing-source/, 'the reason stays in the folded diagnostics');
   assert.match(r.degradedOpen.detail, /用量统计（missing-source:node_modules:zod）/);
-  assert.match(r.degradedOpen.detail, /其余功能照常/);
+  assert.match(r.degradedOpen.detail, /其余功能不受影响/);
   assert.equal(r.degradedOpen.recoveryListHidden, true, 'no user-plugin list for a built-in skip');
 });
 
@@ -286,10 +286,10 @@ test('bound handlers: delayed cancel A->B keeps B live and refuses the stale wri
   assert.deepEqual([r.keyboard.opened, r.keyboard.down, r.keyboard.end, r.keyboard.home, r.keyboard.up],
     ['stable', 'beta', 'beta', 'stable', 'beta'], 'popup skips the unverified option and supports arrow and boundary keys');
   assert.equal(r.keyboard.escaped, true, 'Escape returns focus to the popup trigger');
-  assert.match(r.keyboard.scope, /重新安装已勾选插件/);
-  assert.match(r.keyboard.scope, /预设和设置（含全局指令及关联凭据）/);
-  assert.match(r.keyboard.scope, /同路径附件覆盖/);
-  assert.match(r.keyboard.scope, /整个 attachments\/ 目录，包括未勾选会话/);
+  assert.match(r.keyboard.scope, /重装已选插件/);
+  assert.match(r.keyboard.scope, /覆盖同名项与关联凭据/);
+  assert.match(r.keyboard.scope, /同名覆盖/);
+  assert.match(r.keyboard.scope, /合并迁移全部附件/);
   assert.equal(r.scan.hasShell, true, 'real preload bridge exposed window.shell');
   assert.equal(r.scan.importBtn && r.scan.cancelBtn && r.scan.routePicker, true, 'launcher DOM bound');
   assert.equal(r.delayedCancel.staleWriteRefused, true,

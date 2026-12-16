@@ -101,9 +101,9 @@ async function walkAppearanceThemeAndLocalCrop(wc, rec) {
 async function walkAccountAndAppearance(wc, openSettings, dismiss, rec) {
   await dismiss();
   const accountLauncher = await pageEvalHelpers(wc, ({ dshFind }) =>
-    Boolean(dshFind('^account menu|^account & settings menu|^账号菜单|^账号与设置菜单')));
+    Boolean(dshFind('^account menu|^account (?:&|and) settings menu|^账号菜单|^账号与设置菜单')));
   rec('account.launcher', accountLauncher, accountLauncher ? '' : 'desktop account launcher missing');
-  if (accountLauncher) await clickNamed(wc, '^account menu|^account & settings menu|^账号菜单|^账号与设置菜单');
+  if (accountLauncher) await clickNamed(wc, '^account menu|^account (?:&|and) settings menu|^账号菜单|^账号与设置菜单');
   const accountMenu = accountLauncher ? await probeSignedOutAccountMenu(wc) : null;
   rec('account.signedOutMenu', Boolean(accountMenu?.ok), accountMenu?.detail || 'account menu missing');
   await dismiss();

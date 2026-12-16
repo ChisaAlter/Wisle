@@ -121,10 +121,10 @@ function formatSuggestionStartFailure(res: SuggestionStartResult, zh: boolean): 
 
 function formatLookNowFailure(res: LookAroundNowResult, zh: boolean): string {
   if (res.reason === 'budget_exceeded') {
-    return zh ? '巡视跳过：超出预算限制' : 'Look around skipped: budget_exceeded';
+    return zh ? '巡视跳过：已达到每日预算上限' : 'Look around skipped: daily budget reached';
   }
   if (res.reason === 'off_peak_only') {
-    return zh ? '巡视跳过：仅谷段运行' : 'Look around skipped: off_peak_only';
+    return zh ? '巡视跳过：当前仅允许谷段运行' : 'Look around skipped: off-peak hours only';
   }
   const detail = res.summary || res.error || res.reason;
   if (res.skipped) {
@@ -140,10 +140,10 @@ function formatLookNowFailure(res: LookAroundNowResult, zh: boolean): string {
 function formatAutomationRunFailure(res: AutomationRunNowResult, name: string, zh: boolean): string {
   const budgetCode = res.budgetReason || res.reason;
   if (budgetCode === 'budget_exceeded') {
-    return zh ? `任务跳过（超出预算限制）：${name}` : `Automation skipped (budget_exceeded): ${name}`;
+    return zh ? `任务跳过（已达到每日预算上限）：${name}` : `Automation skipped (daily budget reached): ${name}`;
   }
   if (budgetCode === 'off_peak_only') {
-    return zh ? `任务跳过（仅谷段运行）：${name}` : `Automation skipped (off_peak_only): ${name}`;
+    return zh ? `任务跳过（当前仅允许谷段运行）：${name}` : `Automation skipped (off-peak hours only): ${name}`;
   }
   if (res.skipped || res.reason === 'skipped_budget') {
     const detail = res.budgetReason || res.error || res.summary || res.reason;
@@ -681,19 +681,19 @@ export function BotActivityUpcoming({
             <button
               type="button"
               className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost"
-              title={zh ? '手动填写定时任务表单' : 'Quick manual form'}
+              title={zh ? '使用表单创建定时任务' : 'Quick manual form'}
               onClick={() => {
                 setAutosSectionOpen(true);
                 setCreatingAuto((prev) => !prev);
               }}
             >
-              {zh ? '手动' : 'Form'}
+              {zh ? '表单' : 'Form'}
             </button>
             <button
               type="button"
               className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-icon"
-              aria-label={zh ? '在主对话新建自动化' : 'New automation in Home Chat'}
-              title={zh ? '打开主对话并预填草稿创建自动化' : 'Open Home Chat with automation draft'}
+              aria-label={zh ? '在主对话中创建' : 'Create in Home Chat'}
+              title={zh ? '在主对话中创建' : 'Create in Home Chat'}
               onClick={handleOpenHomeForNewAutomation}
             >
               <IconPlus size={12} />
@@ -722,13 +722,13 @@ export function BotActivityUpcoming({
                 <textarea
                   className="dsh-bots-ptextarea"
                   rows={2}
-                  placeholder={zh ? '触发时给机器人的指令…' : 'Prompt to run when triggered…'}
+                  placeholder={zh ? '触发时给队友的指令…' : 'Prompt to run when triggered…'}
                   value={autoPrompt}
                   onChange={(e) => setAutoPrompt(e.target.value)}
                 />
                 <div className="dsh-bots-row">
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11.5 }}>
-                    <span>{zh ? '间隔(分钟)' : 'Every (min)'}</span>
+                    <span>{zh ? '间隔（分钟）' : 'Every (min)'}</span>
                     <input
                       type="number"
                       min={5}
@@ -748,7 +748,7 @@ export function BotActivityUpcoming({
                       disabled={!autoPrompt.trim()}
                       onClick={() => void handleCreateAuto()}
                     >
-                      {zh ? '保存' : 'Create'}
+                      {zh ? '创建' : 'Create'}
                     </button>
                   </div>
                 </div>
@@ -772,7 +772,7 @@ export function BotActivityUpcoming({
                 className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost"
                 onClick={() => setShowAllAutos(true)}
               >
-                {zh ? `展开其余 ${hiddenAutoCount} 条定时任务` : `Show ${hiddenAutoCount} more automations`}
+                {zh ? `展开其余 ${hiddenAutoCount} 项` : `Show ${hiddenAutoCount} more`}
               </button>
             )}
 
@@ -782,7 +782,7 @@ export function BotActivityUpcoming({
                 className="dsh-bots-pbtn dsh-bots-pbtn-xs dsh-bots-pbtn-ghost"
                 onClick={() => setShowAllAutos(false)}
               >
-                {zh ? '收起部分定时任务' : 'Show fewer automations'}
+                {zh ? '收起' : 'Show fewer'}
               </button>
             )}
 
@@ -835,7 +835,7 @@ export function BotActivityUpcoming({
 
         {suggestions.length === 0 ? (
           <div className="dsh-bots-empty">
-            {zh ? '暂无巡视建议。点击「立即巡视」让大肥鱼队友扫描近期上下文。' : 'No suggestions right now.'}
+            {zh ? '暂无巡视建议，点击「立即巡视」获取。' : 'No suggestions. Click “Look now” to refresh.'}
           </div>
         ) : (
           suggestions.map((sug) => {

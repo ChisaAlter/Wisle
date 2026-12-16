@@ -74,7 +74,7 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
     null,
     null,
     groupNode(
-      hairRow('主机', '', hostVal),
+      hairRow(state.transport === 'cloud' ? '云端服务' : '已连接电脑', '', hostVal),
       hairRow('通道', '', valueNode(connectionLabel())),
       hairRow('状态', '', statusVal),
     ),
@@ -82,21 +82,21 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
 
   if (state.transport === 'cloud') {
     const { spaceLabel, balanceText } = getCloudConnectionSummary(state, onRefresh);
-    const spaceDesc = spaceLabel ? `当前：${spaceLabel} · 切换空间与算力规格` : '切换空间与算力规格';
-    const billingDesc = balanceText ? `余额 ${balanceText} · 配额、兑换码与账单记录` : '配额、兑换码与账单记录';
+    const spaceDesc = spaceLabel || '空间与算力';
+    const billingDesc = balanceText ? `余额 ${balanceText}` : '余额 · 配额 · 兑换码';
     options.append(sectionNode(
       '管理与设置',
       null,
       groupNode(
         drillRow('云端空间', spaceDesc, () => onOpenSubPane?.('云端空间')),
         drillRow('账号与账单', billingDesc, () => onOpenSubPane?.('账号与账单')),
-        drillRow('高级网络与迁移', '会话备份迁移与自建服务器连接', () => onOpenSubPane?.('高级网络与迁移')),
+        drillRow('高级网络与迁移', '会话备份 · 自建服务器', () => onOpenSubPane?.('高级网络与迁移')),
       ),
     ));
 
     const actions = document.createElement('div');
     actions.className = 'set-actions';
-    const disconnectBtn = ghostButton('断开云端连接（保留登录）', () => onLogout());
+    const disconnectBtn = ghostButton('断开连接（保留登录）', () => onLogout());
     const logoutBtn = document.createElement('button');
     logoutBtn.type = 'button';
     logoutBtn.className = 'danger-btn';
@@ -110,7 +110,7 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
       null,
       null,
       actions,
-      descNode('退出账号会清除这台手机上的登录状态，云端空间里的会话不受影响。', 'row-desc conn-actions-note'),
+      descNode('退出仅清除当前设备登录，不影响云端会话。', 'row-desc conn-actions-note'),
     ));
     return;
   }
@@ -120,7 +120,7 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
       '管理与设置',
       null,
       groupNode(
-        drillRow('高级网络与迁移', '自定义直连与中继服务器', () => onOpenSubPane?.('高级网络与迁移')),
+        drillRow('高级网络与迁移', '自定义中继', () => onOpenSubPane?.('高级网络与迁移')),
       ),
     ));
   }
@@ -128,9 +128,9 @@ export function renderConnectionDetailsPane({ onLogout, onRefresh, onOpenSubPane
   const danger = document.createElement('button');
   danger.type = 'button';
   danger.className = 'danger-btn';
-  danger.textContent = '断开这台设备';
+  danger.textContent = '断开此电脑';
   danger.addEventListener('click', () => onLogout());
-  options.append(sectionNode(null, '断开会清除这台手机保存的配对凭据和草稿；电脑上的会话不受影响。', danger));
+  options.append(sectionNode(null, '仅清除当前设备凭据与草稿，不影响电脑端会话。', danger));
 }
 
 /**
@@ -146,7 +146,7 @@ export function renderAdvancedNetworkPane({ onDisconnect, onRefresh, onSessionIm
     renderCustomRelayServersSection(onRefresh);
     return;
   }
-  options.append(noticeNode('当前连接方式无需额外的高级网络配置。'));
+  options.append(noticeNode('当前连接无需额外网络配置'));
 }
 
 /**
@@ -197,8 +197,8 @@ export function renderCustomRelayServersSection(onRefresh) {
   actions.append(resetBtn, saveBtn);
   wrap.append(
     textarea,
-    descNode('每行一条（可选）。需要认证时用“地址 | 用户名 | 密码”格式；留空则使用默认公共线路。', 'row-desc'),
+    descNode('每行一条，认证格式「地址 | 用户名 | 密码」；留空用默认线路。', 'row-desc'),
     actions,
   );
-  options.append(sectionNode('自定义网络中继', '添加自定义直连或中继服务器，与电脑端配置合并，用于改善复杂网络下的连接速度。', groupNode(wrap)));
+  options.append(sectionNode('自定义网络中继', '与电脑端配置合并，留空使用默认线路。', groupNode(wrap)));
 }
