@@ -345,4 +345,28 @@ describe('SidebarRoot.module.css', () => {
     const dock = declarations(".root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true']")
     expect(dock?.get('padding')).toBe('4px 0 2px 4px')
   })
+
+  it('uses margin-inline on panel entries and restrained neutral elevation on unified search focus', () => {
+    const entry = declarations('.panelEntry')
+    expect(entry?.get('margin-inline')).toBe('var(--dsh-sidebar-paint-inset)')
+    expect(entry?.get('border-inline')).toBeUndefined()
+    expect(entry?.get('background-clip')).toBeUndefined()
+    expect(declarations('.collapsed .panelEntry')?.get('margin-inline')).toBe('0')
+
+    const row = declarations('.panelRow')
+    expect(row?.get('margin-inline')).toBe('var(--dsh-sidebar-paint-inset)')
+    expect(row?.get('border-inline')).toBeUndefined()
+    expect(row?.get('background-clip')).toBeUndefined()
+    expect(declarations('.panelEntryWide .panelRow')?.get('margin-inline')).toBe('0')
+    expect(declarations('.collapsed .panelRow')?.get('margin-inline')).toBe('0')
+
+    expect(declarations('.unifiedSearchWrap')?.get('padding')).toBe('4px 0 8px')
+    expect(declarations('.unifiedSearchBox')?.get('box-shadow')).toBe('var(--search-box-shadow)')
+    const searchFocus = declarations('.unifiedSearchBox:focus-within')
+    expect(searchFocus?.get('border-color')).toContain('--dsh-input-border-hover')
+    expect(searchFocus?.get('border-color')).not.toContain('--dsw-focus-ring-color')
+    expect(searchFocus?.get('box-shadow')).toBeUndefined()
+    expect(searchFocus?.get('--search-box-shadow')).not.toContain('0 0 0 3px')
+    expect(searchFocus?.get('--search-box-shadow')).not.toContain('--dsw-focus-ring-color')
+  })
 })

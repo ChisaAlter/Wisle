@@ -48,3 +48,11 @@ it('publishes --dsh-status-seat-size so compact status indicators align with the
   )
   expect(updateCss).toMatch(/\.indicator\s*\{[^}]*width:\s*var\(--dsh-status-seat-size,\s*36px\);[^}]*height:\s*var\(--dsh-status-seat-size,\s*36px\);[^}]*border:\s*0\.5px solid/)
 })
+
+it('uses restrained single-border focus feedback on .searchInput without stacked focus-visible rings or glow halos', () => {
+  expect(css).not.toMatch(/\.searchInput:focus-visible\s*\{/)
+  const focusRule = css.match(/\.searchInput:focus[^{]*\{([^}]*)\}/)?.[1] ?? ''
+  expect(focusRule).toContain('border-color:')
+  expect(focusRule).not.toMatch(/0 0 0 (?:1|3|3\.5)px/)
+  expect(focusRule).not.toMatch(/\boutline\s*:/)
+})

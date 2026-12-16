@@ -441,6 +441,8 @@
   flex: 1;
   min-height: 0;
   overflow: visible;
+  /* Keeps the first selected row's upward shadow unclipped inside .listArea. */
+  padding-top: 4px;
   /* Clears the shell's bottom fade at the end of the list. */
   padding-bottom: 16px;
 }

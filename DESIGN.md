@@ -1,0 +1,156 @@
+# Wisle Design Guidelines / 设计规范
+
+Wisle 桌面端与内置前端界面的统一视觉与交互规范。所有表面（桌面主壳、会话工作区、输入框、侧栏、设置页、大肥鱼面板与弹窗）共用同一套语义 token 与视觉原则，详见 [design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css) 与 [base.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/base.css)。
+
+---
+
+## 1. Visual Theme & Atmosphere / 视觉基调
+
+Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作台气质：界面退后一步，让对话内容、代码与任务成为视觉主角。
+
+- **Light 浅色基调**：洁净瓷白与浅冷灰画布（Base `#ffffff` / `#f0f2f5`），以克制的冷灰细描边与柔和层次阴影区分前景与背景，仅在关键主操作与品牌锚点使用钴蓝（`#2f6bff` / `#2563eb`）。
+- **Dark 深色基调**：中性石墨与深炭灰画布（Base `#181a1f` / `#111215`），通过低饱和明度阶梯、柔和暗影与 `inset 0 1px 0` 顶部微光斜边（bevel）呈现材质深度，而不是高对比度霓虹描边。
+- **Material & Motion 材质与动效**：支持 Solid（无特效高清晰）、Acrylic / Crystal（原生毛玻璃）与 Minimal（极简无阴影降级）；动效遵循统一物理缓动曲线（`--ds-ease-spring-smooth: cubic-bezier(0.22, 1, 0.36, 1)`，`--ds-duration-panel: 220ms`），并完全响应 `prefers-reduced-motion: reduce`。
+
+---
+
+## 2. Core Design Principles / 核心设计原则
+
+### 2.1 克制原则 · Visual Restraint（不要用力过猛）
+
+**设计的时候不要用力过猛。** 任何交互反馈（`hover`、`focus`、`selected`、`active`）都必须保持冷静、克制、与元素层级成比例，做到「一眼能感知状态变化，但绝不抢戏、不刺眼、不打断专注」。
+
+- **反馈服务于理解与操作，而非炫技**：优先使用细微的明度过渡、柔和的环境阴影和克制的中性细描边（hairline border）传达状态，避免高饱和色粗边框、厚重发光外环（glow ring）、大面积强投影或过度的装饰性 chrome。
+- **主工作面保持安静**：聊天输入框（composer）、工作区画布、侧栏列表与面板卡片是高频长时注视区域，其聚焦/选中态应温润自然，禁止使用刺眼的亮蓝粗框或霓虹光晕。
+- **零布局抖动**：容器级交互状态（如输入框聚焦）只通过光学阴影与中性细描边建立悬浮层级，禁止使用 `transform: translateY(...)` 或改变边框宽度引发文字亚像素抖动、布局偏移或弹出层（popover）层叠上下文异常。
+- **强调色（Accent）克制使用**：主品牌蓝（`--dsw-alias-state-business-primary`）保留给明确的主行动按钮（如发送按钮）、文本选区、链接与键盘导航焦点环，不用于大面积包裹主要容器。
+
+### 2.2 光学对称 · Vertical Symmetry
+
+紧凑单行控件（顶栏、页签栏、胶囊/pill、按钮、工具条）须保证上下视觉留白均衡：补偿 `1px` 边框/描边偏移；在 SF Pro / Segoe UI / Inter 字体下不得出现 `padding-top > padding-bottom`（由 `scripts/check-regression-guards.mjs` 守卫）。
+
+---
+
+## 3. Focus & Floating Elevation / 聚焦与悬浮阴影规范
+
+对于聊天输入框（`[data-dsh-composer]`、`InputBar`、`.dsh-bots-group-composer`）等**承载输入与复合操作的抬升表面**，聚焦（`:focus-within`）应呈现**「被选中之后仿佛悬浮起来的阴影效果」**（floating / lifted elevation shadow），而不是高饱和彩色粗框或发光光环。
+
+### 3.1 分层阴影结构（Matched-Slot 3-Tier Elevation Ladder）
+
+采用三层方向性投影 + 克制中性细描边，且 **rest → hover → focus 三态保持完全一致的 shadow 槽位数量**，保证 CSS `box-shadow` 1-to-1 平滑插值、不跳变：
+
+1. **Slot 1 — Hairline Rim（中性细描边）**：`0 0 0 0.5px` / `1px <neutral-border>`，三态仅做极克制的透明度/线宽微调（绝不用高饱和强调色）。
+2. **Slot 2 — Tight Contact Shadow（紧贴接触影）**：小 Y 偏移 + 负扩散（spread），稳固表面边缘与画布的贴合锚点。
+3. **Slot 3 — Mid Key Shadow（中层主投影）**：适度向下偏移与扩散，明确传达抬升高度。
+4. **Slot 4 — Wide Diffused Ambient Shadow（宽柔环境悬浮影）**：静息态为 `0` 透明度占位，在 hover 与 focus 时柔和展开，营造轻盈「浮起」的立体感。
+5. **Slot 5（仅 Dark / Glass 模式）— Top Bevel Highlight（顶部微光斜边）**：`inset 0 1px 0 <soft-highlight>`，让深色或毛玻璃表面在抬升时自然捕捉环境顶光，清晰区分层级而不依赖亮色外框。
+
+### 3.2 过渡与无障碍约束
+
+- **过渡曲线**：`transition: box-shadow var(--ds-duration-panel) var(--ds-ease-spring-smooth)`（`220ms cubic-bezier(0.22, 1, 0.36, 1)`），`prefers-reduced-motion: reduce` 下自动归零。
+- **禁止容器位移**：不使用 `transform: translateY(...)` 模拟抬升，避免影响内部 portal 弹窗定位与字体渲染清晰度。
+- **键盘无障碍与输入模态区分**：普通按钮、链接、页签沿用 [focus.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/focus.css) 的 `:focus-visible` 键盘焦点环（指针点击时自动抑制）；复合输入框聚焦通过悬浮阴影 + 文本光标 + 微调中性细描边提供清晰可辨的焦点反馈；在关闭阴影的极简模式（[minimal.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/minimal.css)）下降级为中性边框加粗（`1px` → `1.5px var(--dsh-composer-border-hover, var(--dsw-alias-border-l4))`），同样不使用刺眼亮蓝外框。
+
+### 3.3 规范 Token 配方（Canonical Recipes）
+
+以下数值与 [design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css) 实现保持单一事实来源同步：
+
+#### Base Light
+
+```css
+/* Rest */
+--dsh-composer-shadow:
+  0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
+  0 1px 2px rgb(var(--dsh-shadow-rgb) / 0.04),
+  0 2px 10px rgb(var(--dsh-shadow-rgb) / 0.05),
+  0 10px 24px -12px rgb(var(--dsh-shadow-rgb) / 0);
+
+/* Hover */
+--dsh-composer-hover-shadow:
+  0 0 0 0.5px var(--dsw-alias-border-l3),
+  0 2px 5px -1px rgb(var(--dsh-shadow-rgb) / 0.05),
+  0 7px 20px -4px rgb(var(--dsh-shadow-rgb) / 0.08),
+  0 14px 32px -12px rgb(var(--dsh-shadow-rgb) / 0.05);
+
+/* Focus (floating elevation) */
+--dsh-composer-focus-shadow:
+  0 0 0 1px var(--dsw-alias-border-l3),
+  0 3px 8px -2px rgb(var(--dsh-shadow-rgb) / 0.06),
+  0 12px 28px -6px rgb(var(--dsh-shadow-rgb) / 0.105),
+  0 22px 46px -12px rgb(var(--dsh-shadow-rgb) / 0.11);
+```
+
+#### Base Dark
+
+```css
+/* Rest */
+--dsh-composer-shadow:
+  0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
+  0 1px 3px -1px rgb(0 0 0 / 0.24),
+  0 4px 18px -2px rgb(0 0 0 / 0.32),
+  0 12px 30px -12px rgb(0 0 0 / 0),
+  inset 0 1px 0 var(--dsh-frame-ring-highlight);
+
+/* Hover */
+--dsh-composer-hover-shadow:
+  0 0 0 0.5px var(--dsw-alias-border-l3),
+  0 3px 7px -2px rgb(0 0 0 / 0.30),
+  0 10px 24px -6px rgb(0 0 0 / 0.42),
+  0 16px 38px -14px rgb(0 0 0 / 0.22),
+  inset 0 1px 0 rgba(255, 255, 255, 0.09);
+
+/* Focus (floating elevation + top bevel highlight) */
+--dsh-composer-focus-shadow:
+  0 0 0 1px var(--dsw-alias-border-l3),
+  0 4px 10px -2px rgb(0 0 0 / 0.34),
+  0 14px 32px -8px rgb(0 0 0 / 0.50),
+  0 22px 48px -14px rgb(0 0 0 / 0.40),
+  inset 0 1px 0 rgba(255, 255, 255, 0.13);
+```
+
+#### 其他主题族与消费端约定
+
+- **Derived Families**（[derive.ts](vendor/deepseek-harness/packages/client/ui-theme/src/derive.ts)）、**Codex / Claude 内置皮肤**（[builtin-families.ts](vendor/deepseek-harness/packages/client/ui-theme/src/builtin-families.ts)）与 **Optical / Glass 材质**（[optical-material.ts](vendor/deepseek-harness/packages/client/ui-theme/src/optical-material.ts)）均复用同一套 3 层方向性悬浮阶梯（Dark / Glass 在槽位 5 保留 `inset 0 1px 0` 顶部高光）。
+- **主输入框消费端**（[InputBar.module.css](vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/InputBar.module.css)）：`.card:not(.cardWorkspaceTrigger):focus-within` 将 `--dsh-composer-shadow` 与 `--dsh-composer-hover-shadow` 映射至 `var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))`。
+- **大肥鱼群聊输入框**（[bots-panels.css](vendor/dsh-whale/src/client/styles/bots-panels.css)）：`.dsh-bots-group-composer` 直接复用 `--dsh-composer-hover-shadow` 与 `--dsh-composer-focus-shadow`。
+- **极简无阴影降级**（[minimal.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/minimal.css)）：`[data-composer-card]:focus-within` 从 `1px` 中性边框平滑过渡到 `1.5px` 中性 `--dsh-composer-border-hover`（回退 `--dsw-alias-border-l4`），不画蓝色粗框。
+
+### 3.4 阴影几何与单描边卫生（Shadow Geometry & Single-Stroke Hygiene）
+
+- **禁止透明边框内缩 + 外阴影**：需要水平内缩且带有外 `box-shadow` 的行、导航项与卡片（如侧栏会话行、面板入口、大肥鱼卡片）必须使用 `margin-inline` 实现内缩，禁止使用 `border-inline: ... solid transparent` + `background-clip: padding-box`（否则外阴影画在 border-box 外沿，与被裁切到 padding-box 的底色脱节，在左右边缘形成悬浮黑线）。
+- **禁止父容器贴边硬切阴影**：承载选中态或悬浮态外阴影的列表、折叠容器与标签栏（使用 `overflow: hidden` 或 `clip-path: inset(...)` 时），在展开/可见态须保留足够的阴影溢出空间（padding 或负向 `clip-path` 留白），避免模糊阴影被贴边切出硬边线。
+- **禁止双重/三重描边叠加**：单个元素只保留一层边界表达，不得同时叠画 CSS `border`、`box-shadow` 描边层（如 `--dsw-elevation-stroke` 或 `0 0 0 1px`）与 `:focus-visible` `outline` 造成双色、加粗黑边或蓝边。
+
+---
+
+## 4. Anti-Patterns / 禁止做法（What NOT to Do）
+
+| 禁止做法（Don't） | 原因 | 正确做法（Do） |
+| --- | --- | --- |
+| 给输入框聚焦加高饱和亮蓝粗框（如 `0 0 0 1.5px var(--dsw-alias-state-business-primary)`） | 用力过猛、边界生硬、持续吸引视觉注意力 | 保持 `1px` 中性/微冷灰细描边，仅做小幅透明度加深 |
+| 给输入框或大卡片加厚重彩色发光光环（如 `0 0 0 3.5px / 4.5px rgba(37, 99, 235, 0.16~0.25)`） | 像表单报错或过度强调的广告条，破坏安静工作台气质 | 使用多层柔光方向性悬浮阴影（contact + key + diffused ambient） |
+| 在极简模式用 `!important` 强制 `outline: 2px solid <blue>` 包裹输入框 | 覆盖主题层级并产生刺眼蓝框 | 仅用 `1.5px` 中性 `--dsh-composer-border-hover` 提示聚焦 |
+| rest / hover / focus 三态 `box-shadow` 数量不一致 | 浏览器无法逐层插值，导致聚焦时阴影突然闪烁或跳变 | 保持相同槽位数（静息态用 `alpha = 0` 占位） |
+| 用 `transform: translateY(-2px)` 做输入框聚焦上浮 | 引起文字发虚、布局抖动及内部弹窗定位偏移 | 纯光学阴影抬升，保持容器几何位置稳定 |
+| 浅色模式堆叠过高不透明度的脏黑投影，或深色模式只加黑影不加顶边微光 | 浅色显脏笨重；深色暗上加暗、缺乏清晰抬升边缘 | 浅色保持低 alpha 冷蓝灰影；深色配 `inset 0 1px 0` 柔光顶边 |
+| 在带外 `box-shadow` 的元素上用 `border-inline: ... solid transparent` + `background-clip: padding-box` 做内缩 | 外阴影绘制在 border-box 外沿、与 padding-box 底块脱节，左右出现悬空黑线 | 使用 `margin-inline` 实现内缩，让外阴影紧贴卡片可视边缘 |
+| 在列表、折叠区或标签栏上贴边使用 `overflow: hidden` / `clip-path: inset(0)` 裁切子项外阴影 | 柔和模糊阴影被父容器边界生硬切断，形成暗边或残缺投影 | 在展开/可见态预留阴影溢出空间（padding 或负向 `clip-path` 留白），仅在收起动画态裁切 |
+| 在同一元素上同时叠画 CSS `border`、`box-shadow` 描边层（如 `--dsw-elevation-stroke`、`0 0 0 1px`）与 `:focus-visible` `outline` | 产生双重/三重加粗边线、双色描边或视觉脏边 | 统一单一描边来源（如 `border: 0` 配 `--dsw-elevation-stroke`，或单层 `border` + 克制底色/阴影） |
+
+---
+
+## 5. Tokens, Typography & Radii / 色彩、排版与圆角速览
+
+- **Color Tokens**：静态原色与 Light / Dark 语义变量唯一源为 [design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css)；无法直接引入 `ui-theme` 的宿主壳层通过 `npm run generate:tokens` 生成镜像 [dsh-webui-tokens.css](src/shared/dsh-webui-tokens.css)，禁止手写散落色值。
+- **Typography**：正文默认系统无衬线栈（`-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif`），代码使用等宽栈（`'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas, ...`），品牌字标使用 `Montserrat`。字重按角色区分，不在常规内容滥用粗体；中间字重（如 Figma `510`）统一归整为 `500`。
+- **Radii & Shell Geometry**：遵守同心圆角尺度（[base.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/base.css)）：窗口圆角 `20px`（Windows 原生边框 `8px`），工作区圆角 `14px`，输入框 `--dsh-composer-radius: 20px` / `--dsw-radius-composer: 22px`，弹出层 `12px`，控件/行 `8px`，徽章 `4px`。最小交互目标 `24px`，触控目标 `44px`。
+
+---
+
+## 6. Canonical Reference Map / 规范与实现索引
+
+- 主题与语义 Token 源：[design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css)、[base.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/base.css)、[focus.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/focus.css)、[material.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/material.css)、[minimal.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/minimal.css)
+- 派生主题与光学材质：[derive.ts](vendor/deepseek-harness/packages/client/ui-theme/src/derive.ts)、[builtin-families.ts](vendor/deepseek-harness/packages/client/ui-theme/src/builtin-families.ts)、[optical-material.ts](vendor/deepseek-harness/packages/client/ui-theme/src/optical-material.ts)
+- 输入框聚焦样式消费端：[InputBar.module.css](vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/InputBar.module.css)、[bots-panels.css](vendor/dsh-whale/src/client/styles/bots-panels.css)
+- 宿主壳层 Token 镜像：[dsh-webui-tokens.css](src/shared/dsh-webui-tokens.css)
+- 远程伴侣（ChisaCode Remote）子项目独立设计文档：[vendor/chisacode-remote/docs/design.md](vendor/chisacode-remote/docs/design.md)

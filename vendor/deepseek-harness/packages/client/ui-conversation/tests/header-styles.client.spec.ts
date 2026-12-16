@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(new URL('../src/client/skeleton/ConversationRoot.module.css', import.meta.url), 'utf8')
+const heroCss = readFileSync(new URL('../src/client/skeleton/HeroShell.module.css', import.meta.url), 'utf8')
 const headerTsx = readFileSync(new URL('../src/client/skeleton/ConversationHeader.tsx', import.meta.url), 'utf8')
 
 describe('conversation header geometry', () => {
@@ -22,5 +23,11 @@ describe('conversation header geometry', () => {
     expect(css.match(/\.desktopHeaderBtn\s*\{([^}]*)\}/)?.[1]).toContain('height: 30px')
     expect(css.match(/\.viewPill\s*\{([^}]*)\}/)?.[1]).toContain('height: 30px')
     expect(headerTsx).toContain("data-window-drag={desktopTabs ? undefined : ''}")
+  })
+
+  it('uses restrained single-border focus feedback on .modalInput without a 3.5px outer glow ring', () => {
+    const modalFocusRule = heroCss.match(/\.modalInput:focus\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(modalFocusRule).toContain('border-color:')
+    expect(modalFocusRule).not.toMatch(/0 0 0 (?:1|3|3\.5)px/)
   })
 })
