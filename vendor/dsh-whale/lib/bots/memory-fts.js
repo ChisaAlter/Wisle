@@ -19,11 +19,59 @@ import { parseMemoryLine, readNotesRaw, splitLines } from './memory-helpers.js';
 const DAILY_FILE_DATE_RE = /^memory\/(\d{4}-\d{2}-\d{2})\.md$/u;
 const JOURNAL_FILE_MONTH_RE = /^memory\/journal\/(\d{4}-\d{2})\.md$/u;
 const INDEXABLE_TEXT_EXT_RE = /\.(?:md|txt|tsv)$/iu;
+const INDEXABLE_DIR_PREFIXES = Object.freeze(['memory/', 'reports/', 'decisions/']);
+const FTS_DELETE_BATCH_SIZE = 200;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DECAY_HALF_LIFE_DAYS = 60;
 const MAX_QUERY_TOKENS = 16;
 const MAX_TOKEN_CHARS = 128;
 const MAX_RECURSION_DEPTH = 8;
+
+/** @param {string} relPath */
+function normalizeBotRelPath(relPath) {
+  return String(relPath ?? '').replace(/\\/gu, '/').replace(/^\.\//u, '').trim();
+}
+
+/**
+ * Determine whether a bot-home-relative path is eligible for SQLite FTS5 indexing.
+ * @param {string} relPath
+ * @returns {boolean}
+ */
+export function isIndexableBotSourceFile(relPath) {
+  const norm = normalizeBotRelPath(relPath);
+  if (!norm || norm === 'memory/archive.md') return false;
+  if (norm === 'NOTES.md') return true;
+  if (norm.startsWith('/') || norm.split('/').some((seg) => !seg || seg === '.' || seg === '..')) return false;
+  if (!INDEXABLE_DIR_PREFIXES.some((prefix) => norm.startsWith(prefix))) return false;
+  return INDEXABLE_TEXT_EXT_RE.test(norm);
+}
+
+/**
+ * Derive default ISO fact date from a bot-home-relative source path.
+ * @param {string} relPath
+ * @returns {string | null}
+ */
+export function defaultDateForSourceFile(relPath) {
+  const norm = normalizeBotRelPath(relPath);
+  const dailyMatch = DAILY_FILE_DATE_RE.exec(norm);
+  if (dailyMatch) return dailyMatch[1];
+  const journalMatch = JOURNAL_FILE_MONTH_RE.exec(norm);
+  return journalMatch ? `${journalMatch[1]}-01` : null;
+}
+
+/** @param {any} db @param {string[]} entryIds */
+function deleteFtsEntriesInBatches(db, entryIds) {
+  if (entryIds.length === 0) return;
+  if (entryIds.length === 1) {
+    db.prepare('DELETE FROM memory_fts WHERE entry_id = ?').run(entryIds[0]);
+    return;
+  }
+  for (let i = 0; i < entryIds.length; i += FTS_DELETE_BATCH_SIZE) {
+    const batch = entryIds.slice(i, i + FTS_DELETE_BATCH_SIZE);
+    const placeholders = batch.map(() => '?').join(', ');
+    db.prepare(`DELETE FROM memory_fts WHERE entry_id IN (${placeholders})`).run(...batch);
+  }
+}
 
 /** @param {string} content @param {{ scope: string, scopeId: string, sourceFile: string, defaultDate?: string | null }} opts */
 function extractIndexableEntries(content, { scope, scopeId, sourceFile, defaultDate = null }) {
@@ -70,7 +118,6 @@ export function syncDocumentToFts(db, params) {
     const existingMap = new Map(existingRows.map((/** @type {any} */ r) => [String(r.entry_id), String(r.line_hash)]));
 
     const delMeta = db.prepare('DELETE FROM memory_index_meta WHERE entry_id = ?');
-    const delFts = db.prepare('DELETE FROM memory_fts WHERE entry_id = ?');
     const insMeta = db.prepare(
       'INSERT INTO memory_index_meta (entry_id, scope, scope_id, bot_id, source_file, line_hash, fact_date, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     );
@@ -78,16 +125,19 @@ export function syncDocumentToFts(db, params) {
       'INSERT INTO memory_fts (entry_id, scope, scope_id, bot_id, source_file, fact_date, body) VALUES (?, ?, ?, ?, ?, ?, ?)',
     );
 
-    let deleted = 0;
-    let inserted = 0;
+    /** @type {string[]} */
+    const toDelete = [];
     for (const [entryId, oldHash] of existingMap.entries()) {
       const next = desiredMap.get(entryId);
       if (!next || next.lineHash !== oldHash) {
         delMeta.run(entryId);
-        delFts.run(entryId);
-        deleted += 1;
+        toDelete.push(entryId);
       }
     }
+    deleteFtsEntriesInBatches(db, toDelete);
+    const deleted = toDelete.length;
+
+    let inserted = 0;
     for (const item of desired) {
       if (existingMap.get(item.entryId) === item.lineHash) continue;
       insMeta.run(item.entryId, scope, scopeId, botId, sourceFile, item.lineHash, item.factDate, at);
@@ -194,14 +244,11 @@ function collectRecursiveFiles(rootDir, relPrefix, out, depth = 0) {
       continue;
     }
     if (!stat.isFile()) continue;
-    if (relPath === 'memory/archive.md') continue;
-    if (!INDEXABLE_TEXT_EXT_RE.test(name)) continue;
-    const dailyMatch = DAILY_FILE_DATE_RE.exec(relPath);
-    const journalMatch = !dailyMatch ? JOURNAL_FILE_MONTH_RE.exec(relPath) : null;
+    if (!isIndexableBotSourceFile(relPath)) continue;
     out.push({
       relPath,
       fullPath,
-      defaultDate: dailyMatch ? dailyMatch[1] : (journalMatch ? `${journalMatch[1]}-01` : null),
+      defaultDate: defaultDateForSourceFile(relPath),
     });
   }
 }
@@ -240,45 +287,91 @@ export function createMemoryFtsAccess({ db, metaRoot, readNotesRaw: readNotesFn,
     ? readNotesFn
     : (typeof legacyReadFn === 'function' ? legacyReadFn : readNotesRaw);
 
+  /** @param {string} homeDir @param {string} normRel */
+  function readBotSourceFileIfRegular(homeDir, normRel) {
+    if (normRel === 'NOTES.md') return loadNotes(homeDir);
+    const fullPath = path.join(homeDir, normRel);
+    try {
+      const st = fs.lstatSync(fullPath);
+      if (!st.isFile() || st.isSymbolicLink()) return '';
+      return fs.readFileSync(fullPath, 'utf8');
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Incrementally sync a single bot source file into FTS5 without scanning other directories.
+   * Reuses in-memory `content` when provided, avoiding redundant disk reads.
+   * @param {{ botId: string, homeDir: string, relPath: string, content?: string | null, at?: number }} args
+   */
+  function syncBotFile({ botId, homeDir, relPath, content = null, at = now() }) {
+    if (!db || !botId || !homeDir) return { inserted: 0, deleted: 0, total: 0, skipped: true };
+    assertNotWhaleV1Path(homeDir);
+    const normRel = normalizeBotRelPath(relPath);
+    if (!isIndexableBotSourceFile(normRel)) return { inserted: 0, deleted: 0, total: 0, skipped: true };
+    const id = String(botId);
+    const text = typeof content === 'string' ? content : readBotSourceFileIfRegular(homeDir, normRel);
+    const res = syncDocumentToFts(db, {
+      scope: 'bot',
+      scopeId: id,
+      botId: id,
+      sourceFile: normRel,
+      content: text,
+      defaultDate: defaultDateForSourceFile(normRel),
+      at,
+    });
+    return { ...res, skipped: false };
+  }
+
   /** @param {{ botId: string, homeDir: string, at?: number }} args */
   function indexBotMemory({ botId, homeDir, at = now() }) {
     if (!db || !botId || !homeDir) return { inserted: 0, deleted: 0, total: 0, files: 0 };
     assertNotWhaleV1Path(homeDir);
     const id = String(botId);
-    const acc = { inserted: 0, deleted: 0, total: 0, files: 0 };
-    const seenSourceFiles = new Set(['NOTES.md']);
-    const addRes = (/** @type {any} */ res, countFile = true) => {
-      acc.inserted += res.inserted;
-      acc.deleted += res.deleted;
-      acc.total += res.total;
-      if (countFile) acc.files += 1;
-    };
+    const notesContent = loadNotes(homeDir);
+    const diskFiles = collectBotIndexableFiles(homeDir).map((file) => ({
+      relPath: file.relPath,
+      defaultDate: file.defaultDate,
+      content: fs.readFileSync(file.fullPath, 'utf8'),
+    }));
 
-    addRes(syncDocumentToFts(db, {
-      scope: 'bot', scopeId: id, botId: id, sourceFile: 'NOTES.md', content: loadNotes(homeDir), at,
-    }), true);
+    return withTransaction(db, () => {
+      const acc = { inserted: 0, deleted: 0, total: 0, files: 0 };
+      const seenSourceFiles = new Set(['NOTES.md']);
+      const addRes = (/** @type {any} */ res, countFile = true) => {
+        acc.inserted += res.inserted;
+        acc.deleted += res.deleted;
+        acc.total += res.total;
+        if (countFile) acc.files += 1;
+      };
 
-    for (const file of collectBotIndexableFiles(homeDir)) {
-      seenSourceFiles.add(file.relPath);
       addRes(syncDocumentToFts(db, {
-        scope: 'bot',
-        scopeId: id,
-        botId: id,
-        sourceFile: file.relPath,
-        content: fs.readFileSync(file.fullPath, 'utf8'),
-        defaultDate: file.defaultDate,
-        at,
+        scope: 'bot', scopeId: id, botId: id, sourceFile: 'NOTES.md', content: notesContent, at,
       }), true);
-    }
 
-    // Prune stale source files (e.g., retired MEMORY.md or deleted reports).
-    for (const prevSourceFile of listIndexedBotSourceFiles(db, id)) {
-      if (seenSourceFiles.has(prevSourceFile)) continue;
-      addRes(syncDocumentToFts(db, {
-        scope: 'bot', scopeId: id, botId: id, sourceFile: prevSourceFile, content: '', at,
-      }), false);
-    }
-    return acc;
+      for (const file of diskFiles) {
+        seenSourceFiles.add(file.relPath);
+        addRes(syncDocumentToFts(db, {
+          scope: 'bot',
+          scopeId: id,
+          botId: id,
+          sourceFile: file.relPath,
+          content: file.content,
+          defaultDate: file.defaultDate,
+          at,
+        }), true);
+      }
+
+      // Prune stale source files (e.g., retired MEMORY.md or deleted reports).
+      for (const prevSourceFile of listIndexedBotSourceFiles(db, id)) {
+        if (seenSourceFiles.has(prevSourceFile)) continue;
+        addRes(syncDocumentToFts(db, {
+          scope: 'bot', scopeId: id, botId: id, sourceFile: prevSourceFile, content: '', at,
+        }), false);
+      }
+      return acc;
+    });
   }
 
   /** @param {{ groupId: string, content?: string | null, at?: number }} args */
@@ -319,5 +412,5 @@ export function createMemoryFtsAccess({ db, metaRoot, readNotesRaw: readNotesFn,
       .slice(0, safeLimit);
   }
 
-  return { indexBotMemory, indexTeamMemory, indexProjectMemory, searchMemory };
+  return { syncBotFile, indexBotMemory, indexTeamMemory, indexProjectMemory, searchMemory };
 }

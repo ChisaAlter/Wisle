@@ -14,6 +14,7 @@
 const path = require('node:path');
 const { atomicWriteFileSync, safeRemoveSync } = require('../../shared/fs-safe');
 const { unwrapApiResponse } = require('./cloud-api');
+const { guardedCloudFetch, isControlOriginSsrfError } = require('./control-origin-guard');
 const {
   assertRegularWriteTarget,
   createCloudError,
@@ -94,6 +95,8 @@ function buildUpdatePayload(payload) {
  *   userDataDir: string,
  *   officialOrigin?: string,
  *   fetchImpl?: typeof fetch,
+ *   blockedControlOrigins?: string[] | (() => string[]),
+ *   lookupHost?: (host: string, opts?: any) => Promise<any>,
  *   getActiveSession: () => { serverOrigin: string, accessToken: string, userId?: string } | null,
  *   getSessionEpoch?: () => number,
  *   withFreshAuth?: <T>(fn: (session: { serverOrigin: string, accessToken: string, userId?: string, sessionEpoch?: number }) => Promise<T>) => Promise<T>,
@@ -261,17 +264,22 @@ function createLinkedServersOps(deps) {
         headers['Content-Type'] = 'application/json';
         bodyText = JSON.stringify(opts.body);
       }
-      const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
       /** @type {Response} */
       let response;
       try {
-        response = await fetchImpl(url, {
+        response = await guardedCloudFetch(url, {
           method: opts.method || 'GET',
           headers,
           body: bodyText,
-          signal,
+        }, {
+          fetchImpl,
+          blockedOrigins: deps.blockedControlOrigins,
+          lookupImpl: deps.lookupHost,
+          timeoutMs: REQUEST_TIMEOUT_MS,
+          label: 'Linked Server API',
         });
       } catch (error) {
+        if (isControlOriginSsrfError(error)) throw error;
         const msg = errorMessageOf(error) || `无法连接到服务器 ${origin}`;
         throw createCloudError('SERVER_UNREACHABLE', `无法连接服务器 ${origin}：${msg}`);
       }

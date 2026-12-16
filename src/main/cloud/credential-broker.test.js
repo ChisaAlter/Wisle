@@ -508,3 +508,39 @@ test('CloudBackedCredentialProvider invalidates catalog cache immediately on mut
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('CloudBackedCredentialProvider.apiJson blocks control-origin SSRF and 3xx redirects', async () => {
+  let fetched = 0;
+  const blockedOrigin = 'http://127.0.0.1:49124';
+  const brokerDirect = new CloudBackedCredentialProvider({
+    blockedControlOrigins: () => [blockedOrigin],
+    getSession: () => ({ serverOrigin: blockedOrigin, accessToken: 'tok-1', activeSpaceId: 'sp_1' }),
+    fetchImpl: async () => {
+      fetched += 1;
+      throw new Error('should not fetch blocked control origin');
+    },
+  });
+  await assert.rejects(
+    () => brokerDirect.apiJson('/api/v1/credentials/catalog'),
+    (/** @type {any} */ err) => err?.code === 'SSRF_CONTROL_ORIGIN_BLOCKED',
+  );
+  assert.equal(fetched, 0);
+
+  const brokerRedirect = new CloudBackedCredentialProvider({
+    blockedControlOrigins: () => [blockedOrigin],
+    getSession: () => ({ serverOrigin: 'https://cloud.wisle.example', accessToken: 'tok-1', activeSpaceId: 'sp_1' }),
+    fetchImpl: async (_url, init) => {
+      fetched += 1;
+      assert.equal(init?.redirect, 'manual');
+      return /** @type {any} */ ({
+        status: 302,
+        headers: new Headers({ location: `${blockedOrigin}/desktop/state` }),
+      });
+    },
+  });
+  await assert.rejects(
+    () => brokerRedirect.apiJson('/api/v1/credentials/catalog'),
+    (/** @type {any} */ err) => err?.code === 'SSRF_REDIRECT_BLOCKED' && err?.status === 302,
+  );
+  assert.equal(fetched, 1);
+});

@@ -484,6 +484,73 @@ async function assertUrlNotBlockedControlOrigin(rawUrl, opts = {}) {
   });
 }
 
+const DEFAULT_GUARDED_FETCH_TIMEOUT_MS = 15_000;
+const SSRF_BLOCKED_CODES = new Set(['SSRF_CONTROL_ORIGIN_BLOCKED', 'SSRF_REDIRECT_BLOCKED']);
+
+/**
+ * True when an error was raised by the control-origin SSRF or redirect guard.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+function isControlOriginSsrfError(error) {
+  const code = error && typeof error === 'object' ? /** @type {any} */ (error).code : '';
+  return typeof code === 'string' && SSRF_BLOCKED_CODES.has(code);
+}
+
+/**
+ * Build a fail-closed `SSRF_REDIRECT_BLOCKED` error when a guarded fetch returns 3xx.
+ * @param {Response} response
+ * @param {string | undefined} rawLabel
+ * @returns {Error | null}
+ */
+function redirectBlockedErrorForResponse(response, rawLabel) {
+  const status = Number(response?.status);
+  const isRedirect = response?.type === 'opaqueredirect' || (status >= 300 && status < 400);
+  if (!isRedirect) return null;
+  const label = typeof rawLabel === 'string' && rawLabel.trim() ? rawLabel.trim() : 'Cloud HTTP';
+  const location = typeof response?.headers?.get === 'function' ? (response.headers.get('location') || '') : '';
+  const codeStatus = Number.isFinite(status) ? status : 0;
+  return Object.assign(
+    createCloudError('SSRF_REDIRECT_BLOCKED', `${label} redirect (HTTP ${codeStatus || 300}) is blocked (fail-closed)`),
+    { status: codeStatus, location },
+  );
+}
+
+/**
+ * Execute an outbound cloud HTTP fetch with mandatory control-origin SSRF
+ * verification, `redirect: 'manual'` fail-closed 3xx blocking, and a bounded
+ * request timeout.
+ * @param {string | URL} url
+ * @param {RequestInit} [init]
+ * @param {{
+ *   fetchImpl?: typeof fetch,
+ *   blockedOrigins?: string[] | (() => string[]),
+ *   lookupImpl?: (host: string, opts?: any) => Promise<any>,
+ *   timeoutMs?: number,
+ *   label?: string,
+ * }} [opts]
+ * @returns {Promise<Response>}
+ */
+async function guardedCloudFetch(url, init = {}, opts = {}) {
+  const targetUrl = url instanceof URL ? url.toString() : String(url);
+  await assertUrlNotBlockedControlOrigin(targetUrl, {
+    blockedOrigins: opts.blockedOrigins,
+    lookupImpl: opts.lookupImpl,
+  });
+  const fetchImpl = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : fetch;
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && Number(opts.timeoutMs) > 0
+    ? Number(opts.timeoutMs)
+    : DEFAULT_GUARDED_FETCH_TIMEOUT_MS;
+  const response = await fetchImpl(targetUrl, {
+    ...init,
+    redirect: 'manual',
+    signal: init.signal || AbortSignal.timeout(timeoutMs),
+  });
+  const redirectErr = redirectBlockedErrorForResponse(response, opts.label);
+  if (redirectErr) throw redirectErr;
+  return response;
+}
+
 module.exports = {
   CAPTAIN_CLOUD_CONTROL_SCOPE,
   isCaptainCloudControlRoute,
@@ -498,4 +565,6 @@ module.exports = {
   checkTargetAgainstControlOrigins,
   assertTargetNotBlockedControlOrigin,
   assertUrlNotBlockedControlOrigin,
+  isControlOriginSsrfError,
+  guardedCloudFetch,
 };

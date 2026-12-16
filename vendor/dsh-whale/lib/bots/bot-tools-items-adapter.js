@@ -254,7 +254,8 @@ export function buildZeroTrustBotItemTools(getRuntime, resolveCaller) {
         if (!caller) return errOut('Bot runtime or caller bot context unavailable.');
         const uid = resolveItemUid(runtime.itemsStore, args.id);
         try {
-          const res = botAdapterOf(runtime, caller).apply({
+          const adapter = botAdapterOf(runtime, caller);
+          const submitCmd = {
             type: 'submit_for_review',
             uid,
             note: args.note,
@@ -262,7 +263,10 @@ export function buildZeroTrustBotItemTools(getRuntime, resolveCaller) {
             candidateDigest: args.candidateDigest,
             candidateOid: args.candidateOid,
             profileId: args.profileId,
-          });
+          };
+          const res = typeof adapter.submitForReviewAsync === 'function'
+            ? await adapter.submitForReviewAsync(submitCmd)
+            : adapter.apply(submitCmd);
           runtime.eventBus.emit({ botIds: [res.item.ownerBotId], kinds: ['items'] });
           return okOut(JSON.stringify({
             uid: res.item.uid,

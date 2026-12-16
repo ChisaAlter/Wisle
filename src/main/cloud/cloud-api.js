@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { constantTimeEqual } = require('../../shared/secret');
 const { createCloudError, errorMessageOf, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
+const { guardedCloudFetch, isControlOriginSsrfError } = require('./control-origin-guard');
 const { parseSafeBuildCommand, runLocalBuildCommand } = require('./handoff-build-command');
 
 const SUBSCRIPTION_BOOLEAN_KEYS = ['allowCloudSandbox', 'allowHandoff', 'allowBundleSync', 'enforcementEnabled'];
@@ -161,10 +162,16 @@ async function unwrapApiResponse(response, fallbackCode) {
 
 /**
  * Create REST client bound to `fetchImpl` for Wisle-Cloud `/api/v1/*` endpoints.
- * @param {{ fetchImpl?: typeof fetch }} [options]
+ * @param {{
+ *   fetchImpl?: typeof fetch,
+ *   blockedControlOrigins?: string[] | (() => string[]),
+ *   lookupHost?: (host: string, opts?: any) => Promise<any>,
+ * }} [options]
  */
 function createCloudApiClient(options = {}) {
   const fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : fetch;
+  const blockedControlOrigins = options.blockedControlOrigins;
+  const lookupHost = options.lookupHost;
 
   /**
    * @param {string} serverOrigin
@@ -198,17 +205,22 @@ function createCloudApiClient(options = {}) {
     const timeoutMs = Number.isFinite(reqOpts.timeoutMs) && Number(reqOpts.timeoutMs) > 0
       ? Number(reqOpts.timeoutMs)
       : 15_000;
-    const signal = AbortSignal.timeout(timeoutMs);
     /** @type {Response} */
     let response;
     try {
-      response = await fetchImpl(url, {
+      response = await guardedCloudFetch(url, {
         method: reqOpts.method || 'GET',
         headers,
         body: /** @type {any} */ (requestBody),
-        signal,
+      }, {
+        fetchImpl,
+        blockedOrigins: blockedControlOrigins,
+        lookupImpl: lookupHost,
+        timeoutMs,
+        label: 'Cloud API',
       });
     } catch (error) {
+      if (isControlOriginSsrfError(error)) throw error;
       const msg = errorMessageOf(error) || `无法连接到服务器 ${origin}`;
       throw createCloudError('SERVER_UNREACHABLE', `无法连接服务器 ${origin}：${msg}`);
     }
@@ -416,9 +428,15 @@ function createCloudApiClient(options = {}) {
   async function listAuthProviders(serverOrigin) {
     const origin = normalizeServerOrigin(serverOrigin);
     const url = new URL('/api/v1/auth/providers', origin).toString();
-    const response = await fetchImpl(url, {
+    const response = await guardedCloudFetch(url, {
       method: 'GET',
       headers: { Accept: 'application/json' },
+    }, {
+      fetchImpl,
+      blockedOrigins: blockedControlOrigins,
+      lookupImpl: lookupHost,
+      timeoutMs: 15_000,
+      label: 'Cloud Auth Providers',
     });
     if (response.status === 404) return { providers: [] };
     return await unwrapApiResponse(response, 'AUTH_PROVIDERS_FAILED');
