@@ -271,7 +271,7 @@ describe('AskQuestionRow', () => {
     })
     render(<AskQuestionRow {...rowProps(repaired, { answerable: ['c1'], revealPanel })} />)
 
-    expect(screen.getByText('已继续工作，仍可回答')).toBeTruthy()
+    expect(screen.getByText('可继续回答')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: PILL.reopen }))
     expect(revealPanel).toHaveBeenCalledWith('c1')
   })
@@ -377,7 +377,7 @@ describe('AskQuestionRow', () => {
       { answerable: ['c1'] },
     )} />)
 
-    expect(screen.getByText('已继续工作，仍可回答')).toBeTruthy()
+    expect(screen.getByText('可继续回答')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { expanded: false }))
     expect(screen.getByText('等待中的问题仍可在输入框中回答')).toBeTruthy()
     expect(screen.getByText('What do you want to accomplish?')).toBeTruthy()
