@@ -130,6 +130,22 @@ function iconImage() {
   return svg.isEmpty() ? undefined : svg;
 }
 
+function dockIconImage() {
+  const macPng = nativeImage.createFromPath(assetFile('icon-mac.png'));
+  return macPng && !macPng.isEmpty() ? macPng : iconImage();
+}
+
+/** @param {Electron.App | null | undefined} [targetApp] */
+function applyDevDockIcon(targetApp = app) {
+  if (process.platform !== 'darwin' || targetApp?.isPackaged || typeof targetApp?.dock?.setIcon !== 'function') {
+    return false;
+  }
+  const image = dockIconImage();
+  if (!image || image.isEmpty()) return false;
+  targetApp.dock.setIcon(image);
+  return true;
+}
+
 function attachWindowsAppDetails(win) {
   if (process.platform !== 'win32') return;
   applyWindowsAppDetails(win, {
@@ -941,5 +957,5 @@ module.exports = {
   getHarnessOrigin, onHarnessOriginChange, onMainWindowChange, isHarnessNavigationUrl, hideHarnessView,
   dismissMainWindow, showBoot, showHarness, showMain, openHarnessSettings, openMarketplace, openHarnessSession,
   sendToBoot, createLauncherWindow, getLauncherWindow, showLauncher, prepareLauncher, sendToLauncher,
-  closeLauncherWindow, setBootHarnessCovered, isBootLoaded, isHarnessLoaded, iconImage, attachPrivilegedNavigationGuards,
+  closeLauncherWindow, setBootHarnessCovered, isBootLoaded, isHarnessLoaded, iconImage, dockIconImage, applyDevDockIcon, attachPrivilegedNavigationGuards,
 };

@@ -148,9 +148,10 @@
         ],
         "paths": [
           "assets/icon.png",
-          "assets/icon.ico"
+          "assets/icon.ico",
+          "assets/icon-mac.png"
         ],
-        "artifactHash": "5d9fc1789d33f6df4fd081a04ba8854299941b8af98399e0391d3cd89fe864b1"
+        "artifactHash": "a59783287da1be82145a0112630544d6196ed5803d08cf5087cd843d1da7ec82"
       }
     },
     "assets/pet-head.png": {

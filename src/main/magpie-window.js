@@ -243,7 +243,8 @@ function resolveMagpieWindowTheme(options, existingOpen, chrome) {
 function openMagpieWindow(options) {
   const { BrowserWindow, WebContentsView, session, screen } = require('electron');
   const { openExternalHttp } = require('./open-external');
-  const { assetFile, rendererFile } = require('./paths');
+  const { rendererFile } = require('./paths');
+  const { iconImage } = require('./window');
   const chrome = require('./chrome');
   const nativeMotion = require('./native-window-motion');
 
@@ -289,7 +290,7 @@ function openMagpieWindow(options) {
     height: 780,
     minWidth: 420,
     minHeight: 540,
-    icon: assetFile('icon.ico'),
+    icon: iconImage(),
     show: false,
     ...(process.platform === 'darwin' ? {
       titleBarStyle: 'hidden',

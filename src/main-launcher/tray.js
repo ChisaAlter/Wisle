@@ -43,14 +43,13 @@ function createLauncherTray({ onShow, onQuit, toolTip, statusLabel }) {
   // top would make the pure template un-unit-testable under plain node.
   const { iconImage } = require('../main/window');
   const { assetFile } = require('../main/paths');
+  const { resizeTrayImage } = require('../main/tray');
   let image = iconImage();
   if (!image || image.isEmpty()) {
     image = nativeImage.createFromPath(assetFile('icon.svg'));
   }
-  if (process.platform === 'win32' && image && !image.isEmpty()) {
-    image = image.resize({ width: 24, height: 24 });
-  }
-  const tray = new Tray(image && !image.isEmpty() ? image : nativeImage.createEmpty());
+  const trayImage = resizeTrayImage(image, { nativeImageModule: nativeImage });
+  const tray = new Tray(trayImage && !trayImage.isEmpty() ? trayImage : nativeImage.createEmpty());
   tray.setToolTip(toolTip || 'Wisle Launcher');
   const buildMenu = () => Menu.buildFromTemplate(launcherTrayTemplate({ onShow, onQuit, statusLabel }));
   if (typeof statusLabel === 'function') {
