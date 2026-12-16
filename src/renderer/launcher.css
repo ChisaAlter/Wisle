@@ -877,7 +877,6 @@ button.comp-state-details:focus-visible {
   color: var(--dsw-alias-state-business-primary);
   border-color: var(--dsw-alias-state-business-primary);
   background: var(--dsw-alias-state-business-tertiary);
-  box-shadow: 0 0 0 1px var(--dsw-alias-state-business-primary);
   font-weight: 600;
 }
 

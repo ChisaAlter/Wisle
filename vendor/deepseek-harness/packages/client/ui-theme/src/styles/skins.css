@@ -238,10 +238,8 @@ html[data-dsh-skin='codex'] [data-dsh-message-role='user'] [data-dsh-message-bub
 }
 
 html[data-dsh-skin='codex'] [data-dsh-composer] {
-  border: 0.5px solid var(--dsh-composer-border, var(--dsw-alias-border-l2));
   border-radius: var(--dsh-composer-radius);
   background: var(--dsh-composer-bg);
-  box-shadow: var(--dsh-composer-shadow);
 }
 
 html[data-dsh-skin='codex'] [data-dsh-artifact] {
@@ -368,10 +366,8 @@ html[data-dsh-skin='claude']:not([data-dsh-backdrop='gradient']):not([data-dsh-b
 }
 
 html[data-dsh-skin='claude'] [data-dsh-composer] {
-  border: 0.5px solid var(--dsh-composer-border, var(--dsw-alias-border-l2));
   border-radius: var(--dsh-composer-radius);
   background: var(--dsh-composer-bg);
-  box-shadow: var(--dsh-composer-shadow);
 }
 
 html[data-dsh-skin='claude'] [data-dsh-composer] [contenteditable],

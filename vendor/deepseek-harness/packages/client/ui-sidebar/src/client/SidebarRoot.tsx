@@ -620,6 +620,37 @@ export function SidebarRoot({
     </>
   )
 
+  // The label fades before the hover/focus shortcut, including on translucent backgrounds.
+  // Expanded, the button carries its own label — tooltip only on the rail.
+  const renderNewSessionRow = (rowWide: boolean) => (
+    <div className={css.newSessionRow}>
+      {renderSlot('sidebar.session.action', { wide: rowWide }, {
+        children: (
+          <Tooltip label={t('session.new.label')} shortcutKeys={newShortcut?.keys} delayMs={500} side={captionTooltipSide} disabled={rowWide}>
+            <button
+              type="button"
+              className={css.newSession}
+              data-dsh-sidebar-new
+              aria-label={t('session.new.label')}
+              aria-keyshortcuts={newShortcut?.aria}
+              onClick={openNewSession}
+            >
+              <span className={css.newSessionLabelMask}><span className={css.newSessionContent}>
+                {rowWide
+                  ? <IconNewChatOutlineMedium size={14} />
+                  : <IconNewChatOutlineRegular size={windowsTitlebar ? 16 : 18} />}
+                {rowWide && <span className={clsx(css.newSessionLabel, css.wide)}>{t('session.new')}</span>}
+              </span></span>
+              {rowWide && newShortcut !== undefined && newShortcut.keys.length > 0 && <span className={css.newSessionShortcut} aria-hidden="true">
+                <ShortcutKeys keys={newShortcut.keys} />
+              </span>}
+            </button>
+          </Tooltip>
+        ),
+      })}
+    </div>
+  )
+
   // The persistent list stays wide even as the navigation rail collapses. Its
   // own subscriptions still drive row and locale changes, independent of chrome.
   const visibleQuery = searchOpen ? searchQuery : ''
@@ -889,6 +920,7 @@ export function SidebarRoot({
               ))}
             </div>
           )}
+          {canStartSession && renderNewSessionRow(true)}
           {persistentRegion}
         </div>
         {copiedToast !== null && (
@@ -989,36 +1021,7 @@ export function SidebarRoot({
         </div>
       )}
 
-      {/* Expanded sidebar keeps content-first hierarchy with inline + in Sessions;
-          the collapsed rail and Windows caption host the standalone New Session button. */}
-      {!wide && canStartSession && (
-        <div className={css.newSessionRow}>
-          {renderSlot('sidebar.session.action', { wide }, {
-            children: (
-              <Tooltip label={t('session.new.label')} shortcutKeys={newShortcut?.keys} delayMs={500} side={captionTooltipSide} disabled={wide}>
-                <button
-                  type="button"
-                  className={css.newSession}
-                  data-dsh-sidebar-new
-                  aria-label={t('session.new.label')}
-                  aria-keyshortcuts={newShortcut?.aria}
-                  onClick={openNewSession}
-                >
-                  <span className={css.newSessionLabelMask}><span className={css.newSessionContent}>
-                    {wide
-                      ? <IconNewChatOutlineMedium size={14} />
-                      : <IconNewChatOutlineRegular size={windowsTitlebar ? 16 : 18} />}
-                    {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{t('session.new')}</span>}
-                  </span></span>
-                  {wide && newShortcut !== undefined && newShortcut.keys.length > 0 && <span className={css.newSessionShortcut} aria-hidden="true">
-                    <ShortcutKeys keys={newShortcut.keys} />
-                  </span>}
-                </button>
-              </Tooltip>
-            ),
-          })}
-        </div>
-      )}
+      {canStartSession && renderNewSessionRow(wide)}
 
       <div className={css.scrollRegion}>
         <div

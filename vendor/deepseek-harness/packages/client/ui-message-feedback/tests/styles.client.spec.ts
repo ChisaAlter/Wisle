@@ -106,5 +106,6 @@ describe('FeedbackDialog layout styles', () => {
     expect(block('FeedbackDialog', '.detail')).toContain('border-radius: var(--dsw-radius-lg)')
     expect(block('FeedbackDialog', '.submit')).toContain('border-radius: var(--dsw-radius-lg)')
     expect(block('FeedbackDialog', '.submit')).toMatch(/font-weight:\s*500/)
+    expect(block('FeedbackDialog', '.detail:focus')).not.toMatch(/0 0 0 (?:1|3|3\.5)px/)
   })
 })

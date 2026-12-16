@@ -190,6 +190,7 @@ const CLIENT_FILES = [
   'packages/client/ui-layout/src/client/shell-mode.ts',
   'packages/client/ui-layout/src/client/stores.ts',
   'packages/client/ui-layout/src/client/theme-presenter.ts',
+  'packages/client/ui-message-feedback/src/client/FeedbackDialog.module.css',
   'packages/client/ui-model-selection/src/client/ModelSelect.module.css',
   'packages/client/ui-model-selection/src/client/ModelSelect.tsx',
   'packages/client/ui-model-selection/src/client/directory.ts',

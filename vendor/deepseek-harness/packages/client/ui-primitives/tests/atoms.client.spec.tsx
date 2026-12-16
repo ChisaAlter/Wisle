@@ -400,6 +400,13 @@ describe('Input', () => {
     expect(onChange).toHaveBeenCalled()
     expect(screen.getByTestId('ic')).toBeDefined()
   })
+
+  it('uses restrained single-border focus feedback without a 3.5px outer glow ring', () => {
+    const css = readFileSync(resolve(import.meta.dirname, '../src/Input.module.css'), 'utf8')
+    const focusRule = css.match(/\.wrap:focus-within\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(focusRule).toContain('border-color:')
+    expect(focusRule).not.toMatch(/0 0 0 (?:1|3|3\.5)px/)
+  })
 })
 
 describe('MenuItemButton', () => {
