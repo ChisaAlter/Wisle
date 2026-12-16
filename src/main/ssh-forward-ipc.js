@@ -5,7 +5,7 @@ const { createRegisterIpc, unauthorizedError } = require('./ipc-register');
 const { getSshBridge } = require('./ssh-bridge');
 
 function createDynamicWorkspaceAuthority() {
-  const cached = createCachedWorkspaceAuthority({ allowScratchCwd: true });
+  const cached = createCachedWorkspaceAuthority({ allowScratchCwd: true, allowBotHomes: true });
   return {
     resolveAuthorizedCwd: (/** @type {unknown} */ cwd) => cached.get().resolveAuthorizedCwd(cwd),
   };

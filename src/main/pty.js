@@ -15,7 +15,7 @@ const {
 } = require('./pty-env');
 const { awaitLoginShellEnvironment, getCachedLoginShellEnvironment } = require('../shared/login-shell-environment');
 
-const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true });
+const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true, allowBotHomes: true });
 
 /** Test seam: pin the trust root (node:test runs outside Electron). */
 function setWorkspaceAuthority(authority) {

@@ -9,6 +9,7 @@ const {
   readLegacyProjectRegisteredPaths,
   readProjectExecutionPaths,
   readProjectRegisteredPaths,
+  scanBotsDirectory,
   scanProjectsDirectory,
 } = require('./workspace-root-registry');
 
@@ -558,9 +559,10 @@ function buildRootLookup(roots) {
  * @param {string | null} homeDir
  * @param {string | null} bootRoot
  * @param {boolean} allowScratchCwd
+ * @param {boolean} allowBotHomes
  * @returns {string[]}
  */
-function collectProductionRoots(homeDir, bootRoot, allowScratchCwd) {
+function collectProductionRoots(homeDir, bootRoot, allowScratchCwd, allowBotHomes) {
   if (!homeDir) {
     return collectRoots([bootRoot]);
   }
@@ -574,28 +576,34 @@ function collectProductionRoots(homeDir, bootRoot, allowScratchCwd) {
     ...readLegacyProjectRegisteredPaths(homeDir),
   ]);
   const extras = allowScratchCwd ? [scratchWorkspacePath(homeDir)] : [];
-  return collectRoots([bootRoot, ...extras, ...registered, ...executionPaths]);
+  const botRoots = allowBotHomes ? scanBotsDirectory(homeDir) : null;
+  const botPaths = botRoots ? [...botRoots.botHomePaths, ...botRoots.botWorktreePaths] : [];
+  return collectRoots([bootRoot, ...extras, ...registered, ...executionPaths, ...botPaths]);
 }
 
 /**
  * Resolve the canonicalized production root list from the shared stat-validated
  * snapshot cache, refreshing synchronously when the stamp changes, TTL expires,
  * or `forceRefresh` is requested (e.g. on an authorization miss).
- * @param {{ bootRoot: string | null, allowScratchCwd: boolean }} config
+ * @param {{ bootRoot: string | null, allowScratchCwd: boolean, allowBotHomes: boolean }} config
  * @param {{ forceRefresh?: boolean }} [options]
  * @returns {RootSnapshot}
  */
-function resolveProductionRootsSnapshot({ bootRoot, allowScratchCwd }, { forceRefresh = false } = {}) {
+function resolveProductionRootsSnapshot(
+  { bootRoot, allowScratchCwd, allowBotHomes },
+  { forceRefresh = false } = {},
+) {
   const homeDir = tryGetDesktopDshHome();
   const revision = readConfigRevision();
   const cacheKey = JSON.stringify([
     homeDir || '',
     bootRoot || '',
     allowScratchCwd,
+    allowBotHomes,
     authorityEpoch,
     revision ?? null,
   ]);
-  const stamp = computeRegistryStamp(homeDir);
+  const stamp = computeRegistryStamp(homeDir, { includeBots: allowBotHomes });
   const now = Date.now();
   const cached = rootSnapshotCache.get(cacheKey);
   if (
@@ -609,7 +617,7 @@ function resolveProductionRootsSnapshot({ bootRoot, allowScratchCwd }, { forceRe
   ) {
     return { roots: cached.roots, lookup: cached.lookup, fromCache: true };
   }
-  const roots = collectProductionRoots(homeDir, bootRoot, allowScratchCwd);
+  const roots = collectProductionRoots(homeDir, bootRoot, allowScratchCwd, allowBotHomes);
   const lookup = buildRootLookup(roots);
   if (rootSnapshotCache.size >= ROOT_SNAPSHOT_CACHE_MAX_ENTRIES && !rootSnapshotCache.has(cacheKey)) {
     rootSnapshotCache.clear();
@@ -644,7 +652,7 @@ function readConfigRevision() {
   }
 }
 
-/** @param {{ allowScratchCwd?: boolean }} [options] */
+/** @param {{ allowScratchCwd?: boolean, allowBotHomes?: boolean }} [options] */
 function buildProductionWorkspaceAuthority(options = {}) {
   const { loadConfig } = require('./config');
   const workspace = loadConfig().workspace;
@@ -652,10 +660,11 @@ function buildProductionWorkspaceAuthority(options = {}) {
     ? path.resolve(workspace)
     : null;
   const allowScratchCwd = Boolean(options.allowScratchCwd);
+  const allowBotHomes = Boolean(options.allowBotHomes);
   return createWorkspaceAuthority({
     workspace,
     getRootsSnapshot: (snapshotOptions) => resolveProductionRootsSnapshot(
-      { bootRoot, allowScratchCwd },
+      { bootRoot, allowScratchCwd, allowBotHomes },
       snapshotOptions,
     ),
   });
@@ -663,12 +672,13 @@ function buildProductionWorkspaceAuthority(options = {}) {
 
 /**
  * Lazy production authority bound to the configured boot workspace plus the
- * harness-registered workspace paths. PTY callers may also opt into the
- * Host-owned no-workspace scratch directory; filesystem and Git callers keep
- * the stricter default. Outside Electron (node:test) without an injected
- * authority this yields a null root, which disables the capability rather
- * than crashing the test process.
- * @param {{ allowScratchCwd?: boolean }} [options]
+ * harness-registered workspace paths. Desktop session callers may also opt into
+ * the Host-owned no-workspace scratch directory (`allowScratchCwd`) and/or
+ * verified Bot home and worker worktree directories (`allowBotHomes`); cloud
+ * and strict callers keep the narrower default. Outside Electron (node:test)
+ * without an injected authority this yields a null root, which disables the
+ * capability rather than crashing the test process.
+ * @param {{ allowScratchCwd?: boolean, allowBotHomes?: boolean }} [options]
  */
 function loadWorkspaceAuthority(options = {}) {
   try {
@@ -682,7 +692,7 @@ function loadWorkspaceAuthority(options = {}) {
  * Cached production authority wrapper that respects test overrides (`set`)
  * and invalidates automatically on config revisions or explicit workspace
  * refreshes without permanently caching a transient `loadConfig()` error.
- * @param {{ allowScratchCwd?: boolean }} [options]
+ * @param {{ allowScratchCwd?: boolean, allowBotHomes?: boolean }} [options]
  */
 function createCachedWorkspaceAuthority(options = {}) {
   /** @type {ReturnType<typeof createWorkspaceAuthority> | null} */

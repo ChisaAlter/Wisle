@@ -1019,3 +1019,91 @@ test('cancelSearch aborts in-flight fallback gitIgnoredSet during searchFiles', 
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test('workspace-fs production authority reads/lists/writes bot home files while blocking _meta, bots.db, and traversal escapes', async (t) => {
+  const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-bot-home-'));
+  const boot = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-fs-bot-boot-'));
+  const previousConfig = require.cache[require.resolve('./config')];
+  t.after(() => {
+    setWorkspaceAuthority(null);
+    invalidateWorkspaceAuthorities();
+    if (previousConfig) require.cache[require.resolve('./config')] = previousConfig;
+    else delete require.cache[require.resolve('./config')];
+    clearDesktopDshHome();
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(boot, { recursive: true, force: true });
+  });
+
+  const botsDir = path.join(home, 'data', 'bots');
+  const botHome = path.join(botsDir, 'bot');
+  const otherBot = path.join(botsDir, 'other');
+  const credsDir = path.join(botsDir, '_meta', 'bot-credentials');
+  const whaleV1 = path.join(home, 'data', 'whale');
+  for (const dir of [botHome, otherBot, credsDir, whaleV1]) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(botsDir, 'bots.db'), 'db-bytes', 'utf8');
+  fs.writeFileSync(path.join(botHome, 'bot.json'), JSON.stringify({ id: 'bot-1', name: '鱼鱼' }), 'utf8');
+  fs.writeFileSync(path.join(botHome, 'pelican-bicycle.html'), '<html><body>pelican</body></html>\n', 'utf8');
+  fs.writeFileSync(path.join(botHome, 'preview.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  fs.writeFileSync(path.join(otherBot, 'bot.json'), JSON.stringify({ id: 'bot-2', name: 'Other' }), 'utf8');
+  fs.writeFileSync(path.join(otherBot, 'SOUL.md'), '# Secret\n', 'utf8');
+  fs.writeFileSync(path.join(credsDir, 'bot-1.json'), '{"secret":"no"}', 'utf8');
+  fs.writeFileSync(path.join(whaleV1, 'settings.json'), '{"legacy":true}', 'utf8');
+
+  let hasSymlink = false;
+  try {
+    fs.symlinkSync(path.join(credsDir, 'bot-1.json'), path.join(botHome, 'leak.json'));
+    hasSymlink = true;
+  } catch (error) {
+    if (error.code !== 'EPERM' && error.code !== 'ENOTSUP') throw error;
+  }
+
+  require.cache[require.resolve('./config')] = {
+    id: require.resolve('./config'),
+    filename: require.resolve('./config'),
+    loaded: true,
+    exports: { loadConfig: () => ({ workspace: boot }) },
+  };
+  setDesktopDshHome(home);
+  invalidateWorkspaceAuthorities();
+  setWorkspaceAuthority(null);
+
+  const listed = await listDir(botHome, '');
+  assert.equal(listed.ok, true);
+  assert.ok(listed.entries.some((entry) => entry.name === 'pelican-bicycle.html' && entry.kind === 'file'));
+
+  const read = await readFile(botHome, 'pelican-bicycle.html');
+  assert.equal(read.ok, true);
+  assert.equal(read.text, '<html><body>pelican</body></html>\n');
+
+  const media = await readFileMedia(botHome, 'preview.png');
+  assert.equal(media.ok, true);
+  assert.equal(media.mime, 'image/png');
+
+  const written = await writeFile(botHome, 'notes.md', '# Hello\n');
+  assert.equal(written.ok, true);
+  assert.equal(fs.readFileSync(path.join(botHome, 'notes.md'), 'utf8'), '# Hello\n');
+
+  for (const rel of [
+    '..',
+    '../bots.db',
+    '../_meta/bot-credentials/bot-1.json',
+    '../other/SOUL.md',
+    '../../whale/settings.json',
+    path.join(credsDir, 'bot-1.json'),
+    ...(hasSymlink ? ['leak.json'] : []),
+  ]) {
+    const escapedRead = await readFile(botHome, rel);
+    assert.equal(escapedRead.ok, false, `readFile(${rel}) must be rejected`);
+    assert.equal(escapedRead.message, 'Path is outside the workspace.');
+    const escapedWrite = await writeFile(botHome, rel, 'pwned');
+    assert.equal(escapedWrite.ok, false, `writeFile(${rel}) must be rejected`);
+    assert.equal(escapedWrite.message, 'Path is outside the workspace.');
+  }
+
+  for (const forbiddenCwd of [botsDir, path.join(botsDir, '_meta'), credsDir, whaleV1]) {
+    const blockedList = await listDir(forbiddenCwd, '');
+    assert.equal(blockedList.ok, false, `listDir(${forbiddenCwd}) must be rejected`);
+    assert.equal(blockedList.message, 'Path is outside the workspace.');
+  }
+});

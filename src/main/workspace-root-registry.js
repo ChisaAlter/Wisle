@@ -3,6 +3,7 @@ const path = require('node:path');
 const { getDesktopDshHome } = require('../shared/dsh-home');
 
 const SAFE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,100}$/;
+const SAFE_WORKTREE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const REGISTRY_STAMP_REL_PATHS = [
   ['storages', 'workspace.json'],
@@ -10,6 +11,11 @@ const REGISTRY_STAMP_REL_PATHS = [
   ['project-worktrees'],
   ['storages', 'whale_project_local', 'projects'],
   ['storages', 'whale_project_local.json'],
+];
+
+const BOT_REGISTRY_STAMP_REL_PATHS = [
+  ['data', 'bots'],
+  ['data', 'bots', '_meta', 'worktrees'],
 ];
 
 /**
@@ -375,6 +381,119 @@ function readProjectRegisteredPaths(homeDir = dshHome()) {
 }
 
 /**
+ * @param {Record<string, unknown> | null} doc
+ * @returns {boolean}
+ */
+function isValidBotHomeManifest(doc) {
+  return Boolean(
+    doc
+    && typeof doc.id === 'string' && doc.id.trim() !== ''
+    && typeof doc.name === 'string' && doc.name.trim() !== '',
+  );
+}
+
+/**
+ * @param {string} botDir
+ * @returns {boolean}
+ */
+function isVerifiedBotHomeDir(botDir) {
+  try {
+    if (!fs.statSync(botDir).isDirectory()) return false;
+  } catch {
+    return false;
+  }
+  const manifestFile = safeChild(botDir, 'bot.json');
+  if (!manifestFile) return false;
+  try {
+    if (!fs.statSync(manifestFile).isFile()) return false;
+  } catch {
+    return false;
+  }
+  return isValidBotHomeManifest(readJsonObject(manifestFile));
+}
+
+/**
+ * Git worktree checkouts carry a regular `.git` file pointing at the common
+ * gitdir (`gitdir: ...`). Reject directories, symlinks (already filtered by
+ * `safeChild`), oversized files, and arbitrary non-worktree folders.
+ * @param {string} filePath
+ * @returns {boolean}
+ */
+function isValidGitWorktreeFile(filePath) {
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size === 0 || stat.size > 4096) return false;
+    const text = fs.readFileSync(filePath, 'utf8');
+    return /^gitdir:\s*\S+/i.test(text.trim());
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Collect verified isolated Bot coding-worker Git worktrees under
+ * `$DSH_HOME/data/bots/_meta/worktrees/<dispatchId>`. Neither `_meta` nor
+ * `_meta/worktrees` itself is ever returned.
+ * @param {string} botsDir
+ * @returns {string[]}
+ */
+function collectBotWorktreePaths(botsDir) {
+  const metaDir = safeChild(botsDir, '_meta');
+  if (!metaDir) return [];
+  const worktreesDir = safeChild(metaDir, 'worktrees');
+  if (!worktreesDir) return [];
+  let entries;
+  try { entries = fs.readdirSync(worktreesDir); } catch { return []; }
+  /** @type {string[]} */
+  const paths = [];
+  for (const dispatchId of entries) {
+    if (!SAFE_WORKTREE_ID_RE.test(dispatchId)) continue;
+    const wtDir = safeChild(worktreesDir, dispatchId);
+    if (!wtDir) continue;
+    try {
+      if (!fs.statSync(wtDir).isDirectory()) continue;
+    } catch {
+      continue;
+    }
+    const dotGit = safeChild(wtDir, '.git');
+    if (!dotGit || !isValidGitWorktreeFile(dotGit)) continue;
+    paths.push(wtDir);
+  }
+  return paths;
+}
+
+/**
+ * Scan `$DSH_HOME/data/bots/` for verified Bot Home directories
+ * (`$DSH_HOME/data/bots/<folder>/` with a non-symlink `bot.json`) and
+ * isolated Bot worker Git worktrees (`$DSH_HOME/data/bots/_meta/worktrees/<dispatchId>`).
+ *
+ * Strictly excludes `$DSH_HOME/data/bots/` itself, `$DSH_HOME/data/bots/_meta/`
+ * (credentials, routes, snapshots), `bots.db`, `$DSH_HOME/data/whale/`, and
+ * any symlinked directory or manifest.
+ * @param {string} [homeDir]
+ * @returns {{ botHomePaths: string[], botWorktreePaths: string[] }}
+ */
+function scanBotsDirectory(homeDir = dshHome()) {
+  /** @type {string[]} */
+  const botHomePaths = [];
+  let realHome;
+  try { realHome = fs.realpathSync.native(homeDir); } catch { return { botHomePaths, botWorktreePaths: [] }; }
+  const dataDir = safeChild(realHome, 'data');
+  const botsDir = dataDir ? safeChild(dataDir, 'bots') : null;
+  if (!botsDir) return { botHomePaths, botWorktreePaths: [] };
+  let folders;
+  try { folders = fs.readdirSync(botsDir); } catch { return { botHomePaths, botWorktreePaths: [] }; }
+  for (const folder of folders) {
+    if (folder.toLowerCase() === '_meta' || !SAFE_ID_RE.test(folder)) continue;
+    const botDir = safeChild(botsDir, folder);
+    if (botDir && isVerifiedBotHomeDir(botDir)) {
+      botHomePaths.push(botDir);
+    }
+  }
+  return { botHomePaths, botWorktreePaths: collectBotWorktreePaths(botsDir) };
+}
+
+/**
  * @param {string} targetPath
  * @returns {string}
  */
@@ -390,11 +509,15 @@ function statStamp(targetPath) {
 
 /**
  * @param {string | null | undefined} homeDir
+ * @param {{ includeBots?: boolean }} [options]
  * @returns {string}
  */
-function computeRegistryStamp(homeDir) {
+function computeRegistryStamp(homeDir, { includeBots = false } = {}) {
   if (!homeDir) return 'no-home';
-  return REGISTRY_STAMP_REL_PATHS
+  const relPaths = includeBots
+    ? [...REGISTRY_STAMP_REL_PATHS, ...BOT_REGISTRY_STAMP_REL_PATHS]
+    : REGISTRY_STAMP_REL_PATHS;
+  return relPaths
     .map((parts) => statStamp(path.join(homeDir, ...parts)))
     .join('|');
 }
@@ -405,5 +528,6 @@ module.exports = {
   readLegacyProjectRegisteredPaths,
   readProjectExecutionPaths,
   readProjectRegisteredPaths,
+  scanBotsDirectory,
   scanProjectsDirectory,
 };

@@ -1306,3 +1306,138 @@ test('registeredRootsFingerprint invalidates immediately on same-size atomic wor
   assert.equal(authority.resolveAuthorizedCwd(wsA), null, 'revoked root must not remain allowed via stale mtimeMs/size fingerprint');
   assert.equal(authority.resolveAuthorizedCwd(wsB), canonical(wsB));
 });
+
+test('allowBotHomes authorizes verified bot homes and worker worktrees while isolating _meta, bots.db, v1 whale, and symlinks', (t) => {
+  const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
+  const home = makeRoot();
+  const boot = makeRoot();
+  const outside = makeRoot();
+  const previousConfig = require.cache[require.resolve('./config')];
+
+  t.after(() => {
+    invalidateWorkspaceAuthorities();
+    if (previousConfig) require.cache[require.resolve('./config')] = previousConfig;
+    else delete require.cache[require.resolve('./config')];
+    clearDesktopDshHome();
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(boot, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+
+  const botsDir = path.join(home, 'data', 'bots');
+  const botHome = path.join(botsDir, 'bot');
+  const botSubdir = path.join(botHome, 'reports');
+  const otherBot = path.join(botsDir, 'other-bot');
+  const strayDir = path.join(botsDir, 'stray-folder');
+  const badManifestDir = path.join(botsDir, 'bad-manifest');
+  const metaDir = path.join(botsDir, '_meta');
+  const credsDir = path.join(metaDir, 'bot-credentials');
+  const worktreesDir = path.join(metaDir, 'worktrees');
+  const validWt = path.join(worktreesDir, 'disp-abc123');
+  const invalidWtDirGit = path.join(worktreesDir, 'disp-dir-git');
+  const invalidWtNoGit = path.join(worktreesDir, 'disp-no-git');
+  const whaleV1 = path.join(home, 'data', 'whale');
+
+  for (const dir of [botSubdir, otherBot, strayDir, badManifestDir, credsDir, validWt, path.join(invalidWtDirGit, '.git'), invalidWtNoGit, whaleV1]) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.writeFileSync(path.join(botsDir, 'bots.db'), 'sqlite-placeholder', 'utf8');
+  fs.writeFileSync(path.join(botHome, 'bot.json'), JSON.stringify({ id: 'bot-yuyu', name: '鱼鱼' }), 'utf8');
+  fs.writeFileSync(path.join(botHome, 'pelican-bicycle.html'), '<svg/>', 'utf8');
+  fs.writeFileSync(path.join(otherBot, 'bot.json'), JSON.stringify({ id: 'bot-other', name: 'Other' }), 'utf8');
+  fs.writeFileSync(path.join(otherBot, 'SOUL.md'), '# Other\n', 'utf8');
+  fs.writeFileSync(path.join(badManifestDir, 'bot.json'), JSON.stringify({ id: '', name: 'Broken' }), 'utf8');
+  // Even a spoofed bot.json inside _meta or data/whale must never authorize those directories.
+  fs.writeFileSync(path.join(metaDir, 'bot.json'), JSON.stringify({ id: 'spoof', name: 'Spoof' }), 'utf8');
+  fs.writeFileSync(path.join(credsDir, 'bot-yuyu.json'), '{"token":"secret"}', 'utf8');
+  fs.writeFileSync(path.join(whaleV1, 'bot.json'), JSON.stringify({ id: 'v1', name: 'V1' }), 'utf8');
+  fs.writeFileSync(path.join(validWt, '.git'), 'gitdir: /tmp/repo/.git/worktrees/disp-abc123\n', 'utf8');
+  fs.writeFileSync(path.join(validWt, 'index.html'), '<h1>wt</h1>', 'utf8');
+  fs.writeFileSync(path.join(outside, 'bot.json'), JSON.stringify({ id: 'outside', name: 'Outside' }), 'utf8');
+  fs.writeFileSync(path.join(outside, '.git'), 'gitdir: /tmp/repo/.git/worktrees/outside\n', 'utf8');
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'top-secret', 'utf8');
+
+  let linkedBotDir = null;
+  let linkedWtDir = null;
+  let escapeLink = null;
+  let spoofManifestDir = null;
+  if (DIR_LINKS.ok) {
+    linkedBotDir = path.join(botsDir, 'linked-bot');
+    makeDirLink(outside, linkedBotDir);
+    linkedWtDir = path.join(worktreesDir, 'disp-linked');
+    makeDirLink(outside, linkedWtDir);
+    escapeLink = path.join(botHome, 'escape-meta');
+    makeDirLink(metaDir, escapeLink);
+  }
+  if (FILE_LINKS.ok) {
+    spoofManifestDir = path.join(botsDir, 'spoof-manifest');
+    fs.mkdirSync(spoofManifestDir, { recursive: true });
+    fs.symlinkSync(path.join(outside, 'bot.json'), path.join(spoofManifestDir, 'bot.json'));
+  }
+
+  require.cache[require.resolve('./config')] = {
+    id: require.resolve('./config'),
+    filename: require.resolve('./config'),
+    loaded: true,
+    exports: { loadConfig: () => ({ workspace: boot }) },
+  };
+  setDesktopDshHome(home);
+  invalidateWorkspaceAuthorities();
+
+  // Strict default authority (used by cloud/handoff) must keep bot homes and worktrees unexposed.
+  const strict = loadWorkspaceAuthority();
+  assert.equal(strict.resolveAuthorizedCwd(botHome), null);
+  assert.equal(strict.resolveAuthorizedCwd(validWt), null);
+
+  // Desktop authority with allowBotHomes authorizes verified bot homes and worker worktrees.
+  const botAuth = loadWorkspaceAuthority({ allowBotHomes: true });
+  assert.equal(botAuth.resolveAuthorizedCwd(botHome), canonical(botHome));
+  assert.equal(botAuth.resolveAuthorizedCwd(botSubdir), canonical(botSubdir));
+  assert.equal(botAuth.resolveInside(botHome, 'pelican-bicycle.html'), path.join(canonical(botHome), 'pelican-bicycle.html'));
+  assert.equal(botAuth.resolveAuthorizedCwd(validWt), canonical(validWt));
+  assert.equal(botAuth.resolveInside(validWt, 'index.html'), path.join(canonical(validWt), 'index.html'));
+  assert.equal(botAuth.resolveInside(validWt, '.git'), null, '.git metadata inside worktree stays refused');
+
+  // Sensitive roots, parent dirs, invalid folders, and v1 whale remain strictly refused.
+  for (const forbidden of [
+    home,
+    path.join(home, 'data'),
+    botsDir,
+    metaDir,
+    credsDir,
+    worktreesDir,
+    strayDir,
+    badManifestDir,
+    invalidWtDirGit,
+    invalidWtNoGit,
+    whaleV1,
+    outside,
+    ...(linkedBotDir ? [linkedBotDir] : []),
+    ...(linkedWtDir ? [linkedWtDir] : []),
+    ...(spoofManifestDir ? [spoofManifestDir] : []),
+  ]) {
+    assert.equal(botAuth.resolveAuthorizedCwd(forbidden), null, `must refuse cwd ${forbidden}`);
+  }
+
+  // Traversal and cross-bot / _meta / bots.db escapes from botHome or worktree are refused.
+  for (const rel of [
+    '..',
+    '../bots.db',
+    '../_meta/bot-credentials/bot-yuyu.json',
+    '../other-bot/SOUL.md',
+    '../../whale/bot.json',
+    path.join(outside, 'secret.txt'),
+    ...(escapeLink ? ['escape-meta/bot-credentials/bot-yuyu.json'] : []),
+  ]) {
+    assert.equal(botAuth.resolveInside(botHome, rel), null, `must refuse botHome escape ${rel}`);
+  }
+  assert.equal(botAuth.resolveInside(validWt, '../../bot-credentials/bot-yuyu.json'), null);
+
+  // Newly created bot home gains authority immediately; deleting it revokes authority immediately.
+  const newBot = path.join(botsDir, 'fresh-bot');
+  fs.mkdirSync(newBot, { recursive: true });
+  fs.writeFileSync(path.join(newBot, 'bot.json'), JSON.stringify({ id: 'bot-fresh', name: 'Fresh' }), 'utf8');
+  assert.equal(botAuth.resolveAuthorizedCwd(newBot), canonical(newBot));
+  fs.rmSync(newBot, { recursive: true, force: true });
+  assert.equal(botAuth.resolveAuthorizedCwd(newBot), null);
+});
