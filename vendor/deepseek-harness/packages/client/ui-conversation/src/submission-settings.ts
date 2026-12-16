@@ -53,6 +53,9 @@ export const VIEW_TABS_FIELD = 'viewTabs'
 /** Field carrying whether the composer suggests the next user prompt. */
 export const NEXT_PROMPT_FIELD = 'nextPrompt'
 
+/** Field carrying an optional dedicated provider/model route for next-prompt suggestions. */
+export const NEXT_PROMPT_MODEL_FIELD = 'nextPromptModel'
+
 /** Field carrying the user's standing custom instructions sent with every request. */
 export const CUSTOM_INSTRUCTIONS_FIELD = 'customInstructions'
 
@@ -577,6 +580,25 @@ export const DEFAULT_VIEW_TABS = false
 /** Default enables next-prompt suggestions without submitting them. */
 export const DEFAULT_NEXT_PROMPT = true
 
+/** Dedicated provider/model route override for next-prompt suggestions. */
+export interface NextPromptModelRoute {
+  readonly provider: string
+  readonly model: string
+}
+
+/** Default follows the active session model route. */
+export const DEFAULT_NEXT_PROMPT_MODEL: NextPromptModelRoute | null = null
+
+/** Normalize an optional next-prompt model route; invalid or incomplete values return null. */
+export function normalizeNextPromptModel(value: unknown): NextPromptModelRoute | null {
+  if (!isRecord(value)) return null
+  if (typeof value.provider !== 'string' || typeof value.model !== 'string') return null
+  const provider = value.provider.trim()
+  const model = value.model.trim()
+  if (provider === '' || model === '') return null
+  return { provider, model }
+}
+
 /** Durable conversation section shared by the Host schema and the browser scope. */
 export interface ConversationSettings {
   /** Delivery mode for plain Enter while the addressed agent is busy. */
@@ -605,6 +627,8 @@ export interface ConversationSettings {
   viewTabs: boolean
   /** Whether the composer suggests the next user prompt; absent/undefined reads as on. */
   nextPrompt?: boolean
+  /** Optional dedicated provider/model route for next-prompt suggestions; absent/null follows the session route. */
+  nextPromptModel?: NextPromptModelRoute | null
   /** Whether the composer paints typing echoes and a custom caret; absent/undefined reads as off. */
   typingFx?: boolean
   /** Optional visual tuning for the typing effect. */
@@ -704,6 +728,14 @@ const TypingFxStyleSchema: z<TypingFxStyle> = z.object({
   colors: TypingFxColorsSchema.default(DEFAULT_TYPING_FX_STYLE.colors),
 })
 
+const NextPromptModelSchema: z<NextPromptModelRoute | null> = z.union([
+  z.object({
+    provider: z.string(),
+    model: z.string(),
+  }),
+  z.const(null),
+])
+
 /** Durable conversation schema; also the wire envelope the browser scope validates against. */
 export const ConversationSettingsFields = {
   [BUSY_ENTER_FIELD]: z.union([...BUSY_ENTER_BEHAVIORS]).default(DEFAULT_BUSY_ENTER_BEHAVIOR),
@@ -719,6 +751,7 @@ export const ConversationSettingsFields = {
   [SESSION_COST_PRICES_FIELD]: z.any().required(false),
   [VIEW_TABS_FIELD]: z.boolean().default(DEFAULT_VIEW_TABS),
   [NEXT_PROMPT_FIELD]: z.boolean().default(DEFAULT_NEXT_PROMPT),
+  [NEXT_PROMPT_MODEL_FIELD]: NextPromptModelSchema.required(false),
   [TYPING_FX_FIELD]: z.boolean().required(false),
   [TYPING_FX_STYLE_FIELD]: TypingFxStyleSchema.required(false),
   [TYPING_FX_PRESETS_FIELD]: z.dict(TypingFxStyleSchema).required(false),

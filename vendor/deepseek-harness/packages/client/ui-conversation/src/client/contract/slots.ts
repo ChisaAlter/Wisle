@@ -673,13 +673,26 @@ export interface ComposerFileIntakeTarget {
  */
 export type ComposerFileIntake = (target: ComposerFileIntakeTarget) => () => void
 
+/** Optional request controls for generating a next-prompt suggestion. */
+export interface NextPromptRequestOptions {
+  /** Bypass cached turn suggestion and request a fresh generation. */
+  readonly force?: boolean
+  /** Previously seen suggestions for the current turn to avoid repeating. */
+  readonly skipped?: readonly string[]
+}
+
 /** Package-private operations injected into the resident composer bar. */
 export interface ComposerBarInjected {
   /** Document paste routing across mounted composers. */
   registerFileIntake: ComposerFileIntake
   keyboard: ComposerKeyboard | undefined
   /** Generate the latest completed turn's suggestion without sending a message. */
-  requestNextPrompt: ((signal: AbortSignal) => Promise<import('../../next-prompt-contract.ts').NextPromptResult>) | undefined
+  requestNextPrompt: (
+    (
+      signal: AbortSignal,
+      options?: NextPromptRequestOptions,
+    ) => Promise<import('../../next-prompt-contract.ts').NextPromptResult>
+  ) | undefined
   /**
    * Register one picked batch; resolves to the rejection copy or null. Where
    * the browser shell reports host paths (the Desktop application), files

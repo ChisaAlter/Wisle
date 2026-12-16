@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { ConversationConfig } from './types.ts'
 
-import { ConversationSettingsFields } from './submission-settings.ts'
+import { ConversationSettingsFields, normalizeNextPromptModel } from './submission-settings.ts'
 import { applyNextPrompt } from './next-prompt.ts'
 
 export {
@@ -22,13 +22,14 @@ export {
   DEFAULT_COMPOSER_BEAM_STYLE, DEFAULT_COMPOSER_RESIZE,
   DEFAULT_COMPOSER_RESIZE_HEIGHT, DEFAULT_COMPOSER_RESIZE_WIDTH,
   DEFAULT_CUSTOM_INSTRUCTIONS,
-  DEFAULT_NEXT_PROMPT, NEXT_PROMPT_FIELD,
+  DEFAULT_NEXT_PROMPT, DEFAULT_NEXT_PROMPT_MODEL, NEXT_PROMPT_FIELD, NEXT_PROMPT_MODEL_FIELD,
+  normalizeNextPromptModel,
   DEFAULT_OFFICIAL_PEAK_VALLEY, DEFAULT_SESSION_COST, DEFAULT_SESSION_COST_PRICES,
   DEFAULT_STATS_LINE, DEFAULT_TYPING_FX, DEFAULT_TYPING_FX_PRESETS, DEFAULT_TYPING_FX_STYLE,
   DEFAULT_VIEW_TABS,
   type BusyEnterBehavior, type ComposerBeamDirection, type ComposerBeamEasing, type ComposerBeamMode,
   type ComposerBeamPalette, type ComposerBeamPaletteId, type ComposerBeamPresets, type ComposerBeamStyle,
-  type ConversationSettings, type SessionCostModelPrice, type SessionCostPrices,
+  type ConversationSettings, type NextPromptModelRoute, type SessionCostModelPrice, type SessionCostPrices,
   type TypingFxColors, type TypingFxColorSchemeId, type TypingFxCursor, type TypingFxEffect,
   type TypingFxPresets, type TypingFxStyle,
 } from './submission-settings.ts'
@@ -51,6 +52,7 @@ export const Config = z.object({
   sessionCostPrices: ConversationSettingsFields.sessionCostPrices.volatile(),
   viewTabs: ConversationSettingsFields.viewTabs.volatile(),
   nextPrompt: ConversationSettingsFields.nextPrompt.volatile(),
+  nextPromptModel: ConversationSettingsFields.nextPromptModel.volatile(),
   typingFx: ConversationSettingsFields.typingFx.volatile(),
   typingFxStyle: ConversationSettingsFields.typingFxStyle.volatile(),
   typingFxPresets: ConversationSettingsFields.typingFxPresets.volatile(),
@@ -65,6 +67,9 @@ export const Config = z.object({
 export function apply(ctx: Context, config: Config): void {
   ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
   ctx.inject(['connection', 'llm', 'sessions', 'sessionProjections', 'sessionController'], (child) => {
-    applyNextPrompt(child, () => config.nextPrompt?.get() !== false)
+    applyNextPrompt(child, {
+      enabled: () => config.nextPrompt?.get() !== false,
+      routeOverride: () => normalizeNextPromptModel(config.nextPromptModel?.get()),
+    })
   })
 }

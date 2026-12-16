@@ -4,6 +4,20 @@ import { z } from 'zod'
 /** Endpoint on the existing authenticated Connection API channel. */
 export const NEXT_PROMPT_ENDPOINT = 'conversation.next-prompt'
 
+/** Request payload for next-message suggestion generation. */
+export interface NextPromptRequest {
+  readonly sessionId: string
+  readonly force?: boolean
+  readonly skipped?: readonly string[]
+}
+
+/** Validate the next-message suggestion request sent over the wire. */
+export const nextPromptRequestSchema: z.ZodType<NextPromptRequest> = z.object({
+  sessionId: z.string().min(1).max(256),
+  force: z.boolean().exactOptional(),
+  skipped: z.array(z.string().min(1).max(160)).max(5).exactOptional(),
+}).strict()
+
 /** Latest completed turn and its optional next-message suggestion. */
 export interface NextPromptResult {
   readonly turn: number | null

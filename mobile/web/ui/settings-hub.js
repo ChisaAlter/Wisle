@@ -47,6 +47,120 @@ function hostSettingsSection(pane) {
   }
 }
 
+const NEXT_PROMPT_SETTING_NS = 'ui-conversation';
+const NEXT_PROMPT_SETTING_KEY = 'nextPrompt';
+
+/**
+ * Extract `ui-conversation.nextPrompt` state from a `settings.describe` reply.
+ * Defaults to `{ enabled: true, revision: null, writable: true }` when absent.
+ * @param {any} described
+ * @returns {{ enabled: boolean, revision: number | null, writable: boolean }}
+ */
+function extractNextPromptSetting(described) {
+  const writable = typeof described?.writable === 'boolean' ? described.writable : true;
+  const namespaces = Array.isArray(described?.namespaces) ? described.namespaces : [];
+  const conv = namespaces.find((/** @type {any} */ entry) => entry?.ns === NEXT_PROMPT_SETTING_NS);
+  const raw = conv?.value?.[NEXT_PROMPT_SETTING_KEY];
+  const enabled = typeof raw === 'boolean' ? raw : true;
+  const revision = Number.isInteger(conv?.revision) ? conv.revision : null;
+  return { enabled, revision, writable };
+}
+
+/**
+ * Build the Typert `settings.mutate` payload for toggling `ui-conversation.nextPrompt`.
+ * @param {number} revision
+ * @param {boolean} enabled
+ */
+function nextPromptMutatePayload(revision, enabled) {
+  return {
+    args: {
+      ns: NEXT_PROMPT_SETTING_NS,
+      expectedRevision: revision,
+      ops: [{ op: 'set', path: [NEXT_PROMPT_SETTING_KEY], value: Boolean(enabled) }],
+    },
+  };
+}
+
+/**
+ * Read `ui-conversation.nextPrompt` from the connected host via `settings.describe`.
+ * @param {{
+ *   hostCall: (client: any, method: string, payload?: any) => Promise<any>,
+ *   client: any,
+ *   setting: { enabled: boolean, revision: number | null, writable: boolean, loaded: boolean, loading: boolean, busy: boolean },
+ *   onUpdated?: () => void,
+ * }} opts
+ */
+async function syncNextPromptSetting({ hostCall, client, setting, onUpdated }) {
+  if (!client || setting.loading) return setting;
+  setting.loading = true;
+  try {
+    const described = await hostCall(client, 'settings.describe', { args: {} });
+    const parsed = extractNextPromptSetting(described);
+    setting.enabled = parsed.enabled;
+    setting.revision = parsed.revision;
+    setting.writable = parsed.writable;
+    setting.loaded = true;
+    onUpdated?.();
+  } catch {
+    /* older hosts without settings.describe keep default enabled: true */
+  } finally {
+    setting.loading = false;
+  }
+  return setting;
+}
+
+/**
+ * Toggle `ui-conversation.nextPrompt` on the host (`settings.mutate`), with
+ * optimistic UI update and rollback on failure.
+ * @param {{
+ *   hostCall: (client: any, method: string, payload?: any) => Promise<any>,
+ *   client: any,
+ *   setting: { enabled: boolean, revision: number | null, writable: boolean, loaded: boolean, loading: boolean, busy: boolean },
+ *   readOnly?: boolean,
+ *   onUpdated?: () => void,
+ *   onError?: (message: string) => void,
+ * }} opts
+ */
+async function toggleNextPromptSetting({ hostCall, client, setting, readOnly = false, onUpdated, onError }) {
+  if (setting.busy || readOnly || !client || setting.writable === false) return false;
+  const previous = setting.enabled;
+  const next = !previous;
+  setting.busy = true;
+  setting.enabled = next;
+  onUpdated?.();
+  try {
+    let revision = setting.revision;
+    if (revision === null) {
+      const described = await hostCall(client, 'settings.describe', { args: {} });
+      const parsed = extractNextPromptSetting(described);
+      setting.writable = parsed.writable;
+      setting.loaded = true;
+      revision = parsed.revision;
+      if (parsed.writable === false || revision === null) {
+        throw new Error('当前连接不支持修改智能后续提示设置');
+      }
+    }
+    const updated = await hostCall(client, 'settings.mutate', nextPromptMutatePayload(revision, next));
+    if (Number.isInteger(updated?.revision)) {
+      setting.revision = updated.revision;
+    } else {
+      setting.revision = revision + 1;
+    }
+    if (typeof updated?.value?.[NEXT_PROMPT_SETTING_KEY] === 'boolean') {
+      setting.enabled = updated.value[NEXT_PROMPT_SETTING_KEY];
+    }
+    setting.loaded = true;
+    return true;
+  } catch (error) {
+    setting.enabled = previous;
+    onError?.(error instanceof Error && error.message ? error.message : '更新下一句提示设置失败');
+    return false;
+  } finally {
+    setting.busy = false;
+    onUpdated?.();
+  }
+}
+
 // 设置首页分组（与 Android 完整设置的分区对应）。每一行都通向可用页面：
 // 手机偏好只存本机，MCP / 技能 / 插件调用已配对 Host 的正式管理服务。
 /**
@@ -111,4 +225,15 @@ function settingsGroups({ channel, accessMode, gitLine, scheme, usage, transport
   ];
 }
 
-export { channelLabel, gitStatusLine, schemeLabel, schemeIsDark, hostSettingsSection, settingsGroups };
+export {
+  channelLabel,
+  extractNextPromptSetting,
+  gitStatusLine,
+  hostSettingsSection,
+  nextPromptMutatePayload,
+  schemeIsDark,
+  schemeLabel,
+  settingsGroups,
+  syncNextPromptSetting,
+  toggleNextPromptSetting,
+};

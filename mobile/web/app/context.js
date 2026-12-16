@@ -137,6 +137,8 @@ export const approvalActions = el('approval-actions');
 
 export const slashPop = el('slash-pop');
 
+export const nextPromptBar = el('next-prompt-bar');
+
 export const readonlyNote = el('readonly-note');
 
 export const sessionList = el('session-list');
@@ -281,6 +283,7 @@ export const state = {
   modelCatalogRaw: null,
   permission: { current: '', planOn: false },
   slash: { open: false, loading: false, error: '', commands: [] },
+  nextPromptSetting: { enabled: true, revision: /** @type {number | null} */ (null), writable: true, loaded: false, loading: false, busy: false },
   query: '',
   host: null,
   hostName: '已连接',
@@ -389,6 +392,7 @@ export function resetHostView() {
     gitDialog: '', gitBusy: false, gitStatus: parseVcsStatus(null), gitAuthError: '', branches: [],
     commitMessage: '', branchRequest: state.branchRequest + 1, branchLoading: false,
     permission: { current: '', planOn: false }, slash: { open: false, loading: false, error: '', commands: [] },
+    nextPromptSetting: { enabled: true, revision: null, writable: true, loaded: false, loading: false, busy: false },
     extPane: { mcp: null, skills: null, plugins: null }, fileQuery: '', fileEntries: [], botsOpen: false,
   });
   search.value = '';

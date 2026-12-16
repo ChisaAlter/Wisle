@@ -1623,6 +1623,37 @@ button { cursor: pointer; }
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px; line-height: 18px; text-align: center;
 }
+.next-prompt-bar {
+  display: flex; align-items: center;
+  margin: 0 0 6px; padding: 0 2px; min-width: 0;
+}
+.next-prompt-pill {
+  display: inline-flex; align-items: center; max-width: 100%; min-width: 0;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 14px;
+  background: var(--dsw-alias-bg-layer-1);
+}
+.next-prompt-accept {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0;
+  padding: 6px 6px 6px 11px; border: 0; border-radius: 13px 0 0 13px;
+  background: transparent; color: var(--dsw-alias-label-secondary);
+  font: inherit; font-size: 12.5px; line-height: 18px; text-align: left; cursor: pointer;
+}
+.next-prompt-accept:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.next-prompt-icon { flex: none; color: var(--dsw-alias-state-business-primary); }
+.next-prompt-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.next-prompt-dismiss {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; margin: 1px 2px 1px 0; padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: var(--dsw-alias-label-tertiary);
+  font-size: 15px; line-height: 1; cursor: pointer;
+}
+.next-prompt-dismiss:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
 .slash-pop {
   display: flex; flex-direction: column; gap: 2px;
   margin: 0 0 8px; padding: 6px; border-radius: 12px;
