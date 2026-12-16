@@ -39,8 +39,6 @@ html[data-dsh-skin='claude'] [data-dsh-hero-preview] {
 html[data-dsh-skin='codex'] {
   --dsw-corner-shape: round;
   --dsh-frame-gap: 0px;
-  --dsh-workspace-inset: 6px;
-  --dsh-workspace-radius: 12px;
   --dsh-panel-radius: 12px;
   --dsh-composer-radius: 14px;
   --dsh-bubble-radius: 14px 14px 4px 14px;
@@ -48,7 +46,7 @@ html[data-dsh-skin='codex'] {
   --dsh-popover-radius: 10px;
   --dsh-popover-item-radius: 6px;
   --dsh-panel-card-radius: 10px;
-  --dsh-tab-radius: 6px;
+  --dsh-tab-radius: 7px;
   --dsh-row-radius: 6px;
   --dsh-sidebar-row-radius: var(--dsh-row-radius);
   --dsh-ctrl-radius: 6px;
@@ -271,8 +269,6 @@ html[data-dsh-skin='claude'] [data-dsh-frame][data-rightbar-collapsed] [data-dsh
  * ============================================================================ */
 html[data-dsh-skin='claude'] {
   --dsh-frame-gap: 0px;
-  --dsh-workspace-inset: 6px;
-  --dsh-workspace-radius: 14px;
   --dsh-panel-radius: 14px;
   --dsh-composer-radius: 20px;
   --dsh-bubble-radius: 18px;

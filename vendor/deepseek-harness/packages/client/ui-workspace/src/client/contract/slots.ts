@@ -190,6 +190,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      */
     'sidebar.session.row.badge': { kind: 'list'; scope: 'root'; owner: SessionRowScheduleOwnerProps }
     /**
+     * Custom leading visual (18x18) for a top-bar Session tab, such as an
+     * owning Bot's rounded avatar. Occupants address their own store by
+     * `sessionId` without retaining the Session and return `null` for ordinary
+     * Sessions so the tab renders its lightweight stroke icon fallback.
+     */
+    'shell.titlebar.tabs.leading': { kind: 'list'; scope: 'root'; inline: true; owner: SessionRowScheduleOwnerProps }
+    /**
      * Section of the Session row's hover card between its relative time and
      * its trailing status line. Mounted only while that card is open.
      */

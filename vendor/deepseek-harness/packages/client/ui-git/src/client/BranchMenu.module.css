@@ -8,9 +8,9 @@
   gap: 0;
   --trigger-max: 180px;
   --trigger-pad: 10px;
-  /* Room left for the branch name beside the 14px branch glyph and the 4px +
+  /* Room left for the branch name beside the 16px branch glyph and the 4px +
      14px chevron; the name is laid out at this width before it is revealed. */
-  --git-label-room: calc(var(--trigger-max) - 2 * var(--trigger-pad) - 32px);
+  --git-label-room: calc(var(--trigger-max) - 2 * var(--trigger-pad) - 34px);
   max-width: var(--trigger-max);
   height: 100%;
   padding: 0 var(--trigger-pad);
@@ -47,6 +47,11 @@
 
 .triggerCompact {
   --trigger-pad: 8px;
+  --trigger-max: 118px;
+}
+
+.trigger[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .arrow {

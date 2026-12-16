@@ -15,7 +15,7 @@ const DEFAULT_BALL = { left: 1441 - 28 - 1, top: Math.round(912 * 0.42 - 14) };
 // Just enough React for one render of the dock: effects never run, state keeps
 // its initial value, and elements stay plain objects that the test can walk.
 function reactStub() {
-  const element = (type, props, ...children) => ({ type, props: { ...props, children } });
+  const element = (type, props, ...children) => ({ type, props: { ...props, children: children.length ? children : props.children } });
   const react = {
     useState: (initial) => [typeof initial === 'function' ? initial() : initial, () => {}],
     useRef: (current) => ({ current }),
@@ -52,15 +52,25 @@ function startPad(storedLayout) {
     setItem: (key, value) => { storage.set(key, String(value)); },
     removeItem: (key) => { storage.delete(key); },
   };
-  vm.runInContext(fs.readFileSync(CLIENT, 'utf8'), vm.createContext({ window, localStorage, console }));
+  let stream;
+  class EventSource {
+    constructor() { stream = this; }
+    close() {}
+  }
+  vm.runInContext(fs.readFileSync(CLIENT, 'utf8'), vm.createContext({
+    window, localStorage, console, EventSource, clearTimeout, setTimeout: () => 1,
+  }));
   const { react, jsxRuntime } = reactStub();
-  const pad = factory((name) => ({ react, 'react/jsx-runtime': jsxRuntime })[name]);
+  const pad = factory((name) => ({
+    react, 'react/jsx-runtime': jsxRuntime,
+    '@deepseek-ai/dsh-client-ui-primitives': { Button: 'button', Tooltip: 'tooltip' },
+  })[name]);
 
   const overlays = [];
   pad.apply({
     locale: { register: () => () => {} },
     effect(fn, label) {
-      if (label !== 'dsh-pad: stream' && label !== 'dsh-pad: styles') fn();
+      if (label !== 'dsh-pad: styles') fn();
     },
     slots: {
       inject: (_name, register) => register(),
@@ -69,10 +79,23 @@ function startPad(storedLayout) {
       register: (meta, render) => { overlays.push({ meta, render }); return () => {}; },
     },
   });
-  const overlay = overlays.find((entry) => entry.meta.id === 'dsh-pad');
-  assert.ok(overlay, 'pad registers its shell overlay');
-  const Dock = overlay.render({ t: (key) => key }).props.children[0].type;
-  return { window, Dock };
+  const overlay = overlays.find((entry) => entry.meta.name === 'shell.overlay');
+  const canvas = overlays.find((entry) => entry.meta.name === 'conversation.session.panel.environment.row');
+  const mark = overlays.find((entry) => entry.meta.name === 'conversation.session.panel.indicator');
+  assert.ok(overlay && canvas && mark);
+  assert.ok(!overlays.some((entry) => entry.meta.name === 'shell.titlebar.trailing'));
+  const t = (key) => key;
+  const publish = (...ids) => {
+    const panels = ids.map((id) => ({ id, version: 1, definition: { title: id, sources: [] }, data: { sources: {}, agent: null } }));
+    stream.onmessage({ data: JSON.stringify({ type: 'panels', panels }) });
+  };
+  const Dock = ({ blank = false } = {}) => {
+    const useSessions = select => select({ byId: { active: { retainedBy: { mainView: 1 }, blank } } });
+    return overlay.render({ t, useSessions })?.props.children[0].type({ t }) ?? null;
+  };
+  const button = (dismissOverlay = () => {}) => canvas.render({ t, dismissOverlay })?.props.children[0] ?? null;
+  const indicator = (panelShown = false) => mark.render({ t, panelShown });
+  return { window, Dock, button, indicator, publish };
 }
 
 function ballStyle(node) {
@@ -89,7 +112,8 @@ function ballStyle(node) {
 }
 
 function renderBall(storedLayout) {
-  const { window, Dock } = startPad(storedLayout);
+  const { window, Dock, publish } = startPad(storedLayout);
+  publish('panel');
   window.innerWidth = VIEWPORT.width;
   window.innerHeight = VIEWPORT.height;
   const style = ballStyle(Dock({ t: (key) => key }));
@@ -97,7 +121,42 @@ function renderBall(storedLayout) {
   return { left: style.left, top: style.top };
 }
 
-test('a fresh profile places the ball at its default edge once the desktop is revealed', () => {
+test('empty and loading canvases stay hidden and a new panel waits for a click', () => {
+  const { window, Dock, button, indicator, publish } = startPad({ expanded: true });
+  Object.assign(window, { innerWidth: VIEWPORT.width, innerHeight: VIEWPORT.height });
+  assert.equal(Dock(), null);
+  publish();
+  assert.equal(Dock(), null);
+  assert.equal(button(), null);
+  publish('new');
+  assert.equal(Dock({ blank: true }), null);
+  assert.equal(indicator().props.hidden, false);
+  assert.equal(indicator(true).props.hidden, true);
+  let dismissed = false;
+  const toggle = button(() => { dismissed = true; });
+  assert.equal(toggle.props['aria-label'], 'canvas.unread');
+  assert.equal(toggle.props['aria-expanded'], false);
+  indicator().props.ref({ closest: () => ({ focus() {} }) });
+  assert.equal(Dock(), null);
+  toggle.props.onClick();
+  assert.equal(dismissed, true);
+  assert.equal(indicator().props.hidden, true);
+  assert.equal(button().props['aria-expanded'], true);
+  assert.ok(Dock());
+  button().props.onClick();
+  assert.equal(button().props['aria-label'], 'canvas.show');
+  assert.equal(Dock(), null);
+  publish('new', 'second');
+  assert.equal(button().props['aria-expanded'], false);
+  button().props.onClick();
+  publish();
+  assert.equal(button(), null);
+  assert.equal(Dock(), null);
+  publish('third');
+  assert.equal(button().props['aria-expanded'], false);
+});
+
+test('a populated dock falls back to the edge when the conversation toolbar is absent', () => {
   assert.deepEqual(renderBall(), DEFAULT_BALL);
 });
 
@@ -128,11 +187,9 @@ test('BallDisc generates unique gradient ids across separate mounts', () => {
     return findGradientId(node.props?.children);
   }
   const first = startPad();
+  first.publish('panel');
   first.window.innerWidth = VIEWPORT.width;
   first.window.innerHeight = VIEWPORT.height;
-  const second = startPad();
-  second.window.innerWidth = VIEWPORT.width;
-  second.window.innerHeight = VIEWPORT.height;
   const idA = findGradientId(first.Dock({ t: (k) => k }));
   const idB = findGradientId(first.Dock({ t: (k) => k }));
   assert.ok(idA && idB && idA !== idB, `expected distinct gradient ids, got ${idA} vs ${idB}`);

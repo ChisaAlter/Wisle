@@ -40,6 +40,8 @@ main#center header .close:active:not(:disabled) {
 #headline { font-size: 15px; line-height: 22px; font-weight: 500; overflow-wrap: anywhere; }
 #badge {
   flex: none;
+  display: inline-flex;
+  align-items: center;
   padding: 1px 8px;
   border-radius: 999px;
   font-size: 12px;
@@ -120,6 +122,9 @@ main#center #notes { white-space: pre-wrap; font-size: 13px; line-height: 21px; 
   background: var(--dsw-alias-bg-base);
 }
 .segmented button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 28px;
   height: 28px;
   padding: 0 12px;
@@ -208,6 +213,7 @@ main#center #actions { flex-direction: row; align-items: center; justify-content
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   font-size: 13px;
+  line-height: 20px;
   font-weight: 400;
 }
 .link:hover:not(:disabled) { color: var(--dsw-alias-label-secondary); text-decoration: underline; }

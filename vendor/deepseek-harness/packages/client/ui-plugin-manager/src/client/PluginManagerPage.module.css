@@ -120,7 +120,7 @@
    the window's top strip in both sidebar states so it never jumps, and the head
    owns the window drag over its own box — clearance included — so this page's
    top strip drags without a frame band. */
-:global([data-platform='darwin']) .pageHead {
+:global([data-platform='darwin']) :global([data-dsh-frame]:not([data-desktop-tabs])) .pageHead {
   padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
@@ -1438,8 +1438,8 @@ label.registryOption {
   flex-direction: column;
 }
 
-:global([data-platform='darwin']) .detailTop,
-:global([data-platform='darwin']) .moreHead {
+:global([data-platform='darwin']) :global([data-dsh-frame]:not([data-desktop-tabs])) .detailTop,
+:global([data-platform='darwin']) :global([data-dsh-frame]:not([data-desktop-tabs])) .moreHead {
   padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));
 }
 
@@ -1749,11 +1749,11 @@ label.registryOption {
   padding-bottom: 12px;
 }
 
-:global([data-platform='darwin']) .pageBar[data-compact] .pageHead {
+:global([data-platform='darwin']) :global([data-dsh-frame]:not([data-desktop-tabs])) .pageBar[data-compact] .pageHead {
   padding-top: var(--plugin-page-top-inset);
 }
 
-:global([data-platform='darwin']) :global([data-sidebar-collapsed]) .pageBar[data-compact] .pageHead {
+:global([data-platform='darwin']) :global([data-dsh-frame][data-sidebar-collapsed]:not([data-desktop-tabs])) .pageBar[data-compact] .pageHead {
   --plugin-page-top-inset: 8px;
 
   padding-top: calc(var(--plugin-page-top-inset) + var(--dsh-frame-top-clearance, 0px));

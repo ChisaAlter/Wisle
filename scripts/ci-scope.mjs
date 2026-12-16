@@ -349,7 +349,7 @@ const SCOPE_RULES = [
   {
     scopes: ['whale_web'],
     test: (path) => isDshWhalePath(path) ||
-      /^scripts\/(?:build-dsh-whale-client|run-whale-big-fish-qa)\.mjs$/.test(path),
+      /^scripts\/(?:build-dsh-whale-client|run-whale-big-fish-qa|qa-header-alignment|lib\/header-alignment-audit)\.mjs$/.test(path),
   },
   { scopes: ['remote'], test: isRemotePath },
   { scopes: ['tools'], test: isGeneratedWatchPath },

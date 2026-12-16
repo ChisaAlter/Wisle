@@ -12,6 +12,7 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyLocale, inject as localeInject } from '@deepseek-ai/dsh-client-locale/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { en, zh } from '../../ui-conversation/src/client/locales.ts'
 import { apply, inject } from '../src/client/index.ts'
 import type { ProjectRowInjected, SessionPanelInjected, SessionPanelToggleInjected } from '../src/client/slots.ts'
 import { apply as applyNode } from '../src/index.ts'
@@ -38,6 +39,7 @@ async function bench() {
   ctx.provide('remote', { $on: () => () => {}, $host: host } as never)
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
+  ctx.locale.register('conversation', { zh, en })
   ctx.locale.setLocale('zh')
   const fiber = ctx.plugin({ inject: [...inject], apply })
   await fiber.await()
@@ -80,7 +82,7 @@ describe('ui-session-panel browser half', () => {
     expect(panel.hooks.probes.getSnapshot().get('main')).toBe(false)
     expect(toggle.hooks.dockable.getSnapshot().get(SID)).toBe(false)
     toggle.toggle(SID)
-    expect(panel.hooks.visibility.getSnapshot()).toEqual({ pinned: true, overlay: SID })
+    expect(panel.hooks.visibility.getSnapshot()).toEqual({ pinned: [], overlay: SID })
     panel.closeOverlay(SID)
     expect(panel.hooks.visibility.getSnapshot().overlay).toBeNull()
     toggle.toggle(SID)
@@ -96,17 +98,17 @@ describe('ui-session-panel browser half', () => {
     const panel = faceOf(ctx, 'conversation.chat.aside', undefined) as SessionPanelInjected
     const roster = panel.hooks.sections
     const first = roster.getSnapshot()
-    expect(first).toEqual([{ id: 'environment', label: '环境' }])
+    expect(first).toEqual([{ id: 'environment', label: '环境' }, { id: 'todos', label: '任务' }])
     expect(roster.getSnapshot()).toBe(first)
     const listener = vi.fn()
     const off = roster.subscribe(listener)
     ctx.locale.setLocale('en')
     expect(listener).toHaveBeenCalled()
-    expect(roster.getSnapshot()).toEqual([{ id: 'environment', label: 'Environment' }])
+    expect(roster.getSnapshot()).toEqual([{ id: 'environment', label: 'Environment' }, { id: 'todos', label: 'To-dos' }])
 
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const dispose = ctx.slots.register({ name: 'conversation.session.panel.section', id: 'untitled', order: 5 }, () => null)
-    expect(roster.getSnapshot()).toEqual([{ id: 'environment', label: 'Environment' }])
+    expect(roster.getSnapshot()).toEqual([{ id: 'environment', label: 'Environment' }, { id: 'todos', label: 'To-dos' }])
     roster.getSnapshot()
     expect(error).toHaveBeenCalledTimes(1)
     ctx.locale.setLocale('zh')
@@ -124,11 +126,11 @@ describe('ui-session-panel browser half', () => {
       ctx.slots.register({ name: 'conversation.session.panel.section', id: 'subagents', order: 200, label: 'Subagents' }, () => null),
       ctx.slots.register({ name: 'conversation.session.panel.section', id: 'jobs', order: 300, label: 'Jobs' }, () => null),
     ]
-    expect(ids()).toEqual(['environment', 'subagents', 'jobs'])
+    expect(ids()).toEqual(['environment', 'todos', 'subagents', 'jobs'])
     panel.moveSection('jobs', 'subagents', 'before')
-    expect(ids()).toEqual(['environment', 'jobs', 'subagents'])
+    expect(ids()).toEqual(['environment', 'todos', 'jobs', 'subagents'])
     panel.moveSection('environment', 'subagents', 'after')
-    expect(ids()).toEqual(['environment', 'jobs', 'subagents'])
+    expect(ids()).toEqual(['environment', 'todos', 'jobs', 'subagents'])
     for (const dispose of disposers) dispose()
   })
 

@@ -2,11 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import clsx from 'clsx'
 import {
   Button,
-  IconBranchOutline16,
-  IconChevronDownOutline14,
-  IconCloudUploadOutline16,
-  IconCommitOutline16,
-  IconPullRequestOutline16,
+  IconBranchOutlineMedium,
+  IconChevronDownOutlineMedium,
   Menu,
   Modal,
   Tooltip,
@@ -196,9 +193,30 @@ function localizeGitLabel(label: string, t: GitActionsProps['t']): string {
 }
 
 function iconFor(name: GitActionIconName): ReactNode {
-  if (name === 'commit') return <IconCommitOutline16 size={14} />
-  if (name === 'push') return <IconCloudUploadOutline16 size={14} />
-  return <IconPullRequestOutline16 size={14} />
+  if (name === 'commit') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M1.5 8h3.35m6.3 0h3.35" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+        <circle cx="8" cy="8" r="3.15" stroke="currentColor" strokeWidth="1.3" />
+      </svg>
+    )
+  }
+  if (name === 'push') {
+    return (
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M5.15 12.45H4.2a3.05 3.05 0 0 1-.43-6.07A4.25 4.25 0 0 1 12 5.85a3.3 3.3 0 0 1-.2 6.6h-.95" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M8 13.5V8.4m-2 2 2-2 2 2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    )
+  }
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M3.2 4.65v6.7m8.8-6.7v4.55a2.8 2.8 0 0 1-2.8 2.8H8.65" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="3.2" cy="3.2" r="1.45" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="3.2" cy="12.8" r="1.45" stroke="currentColor" strokeWidth="1.3" />
+      <circle cx="12" cy="3.2" r="1.45" stroke="currentColor" strokeWidth="1.3" />
+    </svg>
+  )
 }
 
 function quickIcon(action: { kind: string; action?: string; label: string }): GitActionIconName {
@@ -280,7 +298,12 @@ function selectedLargeFiles(
  * @param props - titlebar owner widths and density, current-session seats, git IPC, and copy.
  * @returns the split button and any open dialogs.
  */
-export function GitActionsControl({
+export function GitActionsControl(props: GitActionsProps): ReactNode {
+  if (props.workspaceInHeader) return null
+  return <GitActions {...props} />
+}
+
+function GitActions({
   density = 'full',
   managedSession,
   usePanelInfo,
@@ -907,7 +930,7 @@ export function GitActionsControl({
       aria-label={t('action.init')}
       onClick={runInit}
     >
-      <IconBranchOutline16 size={14} />
+      <IconBranchOutlineMedium size={16} />
       {density === 'compact' ? null : <span>{t('action.init')}</span>}
     </Button>
   )
@@ -966,7 +989,7 @@ export function GitActionsControl({
                     if (next && cwd !== undefined) void refresh(cwd, true)
                   }}
                 >
-                  <IconChevronDownOutline14 size={14} />
+                  <IconChevronDownOutlineMedium size={14} />
                 </button>
               )}
               items={[

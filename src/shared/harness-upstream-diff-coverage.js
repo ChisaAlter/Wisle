@@ -59,6 +59,7 @@ const NON_BEHAVIORAL_UPSTREAM_DIFFS = [
   { file: 'packages/client/ui-layout/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
   { file: 'packages/client/ui-model-selection/README.md', reason: 'Vendored package README; no runtime behavior.' },
   { file: 'packages/client/ui-model-selection/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
+  { pattern: /^packages\/client\/ui-open-in-app\/README\.(?:i18n\.yaml|(?:zh\.)?md)$/, reason: 'Bilingual description of the Session titlebar icon and application menu behavior.' },
   { file: 'packages/client/ui-plan/README.md', reason: 'Vendored package README; no runtime behavior.' },
   { file: 'packages/client/ui-plan/README.zh.md', reason: 'Vendored package README (zh); no runtime behavior.' },
   { file: 'packages/client/ui-primitives/README.md', reason: 'Vendored package README; no runtime behavior.' },

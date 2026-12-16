@@ -62,6 +62,12 @@ html[data-platform="win32"] body {
   user-select: none;
 }
 
+html[data-fullscreen] .magpie-topbar,
+html[data-window-maximized] .magpie-topbar,
+html[data-platform="win32"] .magpie-topbar {
+  padding-top: var(--dsh-window-hairline, 1px);
+}
+
 html[data-platform="darwin"] .magpie-topbar {
   padding-inline: 84px 12px;
 }
@@ -85,6 +91,7 @@ html[data-platform="darwin"] .magpie-topbar {
 .magpie-brand span {
   overflow: hidden;
   text-overflow: ellipsis;
+  padding-bottom: 1px;
 }
 
 .magpie-tools,

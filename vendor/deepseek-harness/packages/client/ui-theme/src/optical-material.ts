@@ -677,10 +677,21 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   tokens['--dsh-chrome-topbar-bg'] = 'transparent'
   tokens['--dsh-sidebar-bg'] = 'transparent'
   tokens['--dsw-specific-sidebar-fill'] = 'transparent'
-  const tabActiveBg = nativeWindowMaterial && s < 0.96 && mode === 'dark'
-    ? `rgba(255, 255, 255, ${(m.l1TabAlpha / 320).toFixed(3)})`
-    : mixAlpha(tabSolid, m.l1TabAlpha)
+  const tabActiveBg = mode === 'dark' && s < 0.96
+    ? (transparentLive
+        ? 'rgba(255, 255, 255, 0.14)'
+        : nativeWindowMaterial
+          ? `rgba(255, 255, 255, ${(0.125 + 0.075 * s).toFixed(3)})`
+          : `rgba(255, 255, 255, ${(0.12 + 0.07 * s).toFixed(3)})`)
+    : (mode === 'light' && transparentLive
+        ? 'rgba(255, 255, 255, 0.56)'
+        : mixAlpha(tabSolid, mode === 'light' && s < 0.96 ? Math.max(m.l1TabAlpha, Math.round(62 + 36 * s)) : m.l1TabAlpha))
   tokens['--dsh-chrome-tab-active-bg'] = tabActiveBg
+  if (s < 0.96) {
+    tokens['--dsh-chrome-tab-active-shadow'] = mode === 'dark'
+      ? '0 1px 2px rgba(0, 0, 0, 0.10)'
+      : '0 1px 2px rgba(15, 23, 42, 0.05)'
+  }
   tokens['--dsh-sidebar-row-selected-bg'] = mode === 'dark' && s < 0.96
     ? (transparentLive
         ? 'rgba(255, 255, 255, 0.11)'
@@ -764,6 +775,11 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
   tokens['--dsh-viewpill-active-bg'] = transparentLive
     ? (isDark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(255, 255, 255, 0.56)')
     : tabActiveBg
+  if (s < 0.96) {
+    tokens['--dsh-viewpill-active-shadow'] = isDark
+      ? '0 1px 2px rgba(0, 0, 0, 0.10)'
+      : '0 1px 2px rgba(15, 23, 42, 0.05)'
+  }
 
   const codeblockHeaderBg = s >= 1
     ? codeblockBannerSolid
@@ -840,9 +856,9 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsw-alias-interactive-bg-active'] = 'rgba(255, 255, 255, 0.15)'
       tokens['--dsh-sidebar-row-hover-bg'] = 'rgba(255, 255, 255, 0.065)'
       tokens['--dsh-sidebar-row-selected-border'] = 'rgba(255, 255, 255, 0.14)'
-      tokens['--dsh-sidebar-row-selected-shadow'] = '0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10)'
+      tokens['--dsh-sidebar-row-selected-shadow'] = '0 1px 2px rgba(0, 0, 0, 0.10)'
       tokens['--dsh-workspace-surface-border'] = 'rgba(255, 255, 255, 0.14)'
-      tokens['--dsh-workspace-surface-shadow'] = '0 8px 28px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14)'
+      tokens['--dsh-workspace-surface-shadow'] = '0 8px 28px rgba(0, 0, 0, 0.22), inset 0 0.5px 0 rgba(255, 255, 255, 0.14)'
       tokens['--dsh-composer-border'] = 'rgba(255, 255, 255, 0.16)'
       tokens['--dsh-composer-shadow'] =
         '0 0 0 0.5px rgba(255, 255, 255, 0.16), 0 2px 6px -1px rgba(0, 0, 0, 0.16), 0 10px 28px -4px rgba(0, 0, 0, 0.22), 0 16px 36px -12px rgba(0, 0, 0, 0), inset 0 1px 0 rgba(255, 255, 255, 0.16)'
@@ -866,7 +882,7 @@ export function computeOpticalMaterial(input: OpticalMaterialInput): ThemeTokens
       tokens['--dsh-sidebar-row-selected-border'] = 'rgba(15, 23, 42, 0.09)'
       tokens['--dsh-sidebar-row-selected-shadow'] = '0 1px 4px rgba(15, 23, 42, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.78)'
       tokens['--dsh-workspace-surface-border'] = 'rgba(15, 23, 42, 0.11)'
-      tokens['--dsh-workspace-surface-shadow'] = '0 6px 22px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.90)'
+      tokens['--dsh-workspace-surface-shadow'] = '0 6px 22px rgba(15, 23, 42, 0.08), inset 0 0.5px 0 rgba(255, 255, 255, 0.90)'
       tokens['--dsh-composer-border'] = 'rgba(15, 23, 42, 0.12)'
       tokens['--dsh-composer-shadow'] =
         '0 0 0 0.5px rgba(15, 23, 42, 0.12), 0 1px 4px -1px rgba(17, 20, 26, 0.045), 0 8px 24px -4px rgba(17, 20, 26, 0.08), 0 14px 32px -12px rgba(17, 20, 26, 0), inset 0 1px 0 rgba(255, 255, 255, 0.92)'

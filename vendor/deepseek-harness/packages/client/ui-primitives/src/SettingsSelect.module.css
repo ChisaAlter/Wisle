@@ -43,12 +43,16 @@
   border: none;
   border-radius: var(--dsw-radius-button);
   corner-shape: round;
-  background: var(--dsw-alias-bg-module-platform);
+  background: var(--dsh-select-bg, var(--dsw-alias-bg-module-platform));
+  box-shadow: var(--dsh-select-shadow, none);
   font: inherit;
   font-size: 14px;
   line-height: 22px;
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out),
+    box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth, ease-out);
 }
 
 .sm {
@@ -71,7 +75,7 @@
 
 @media (hover: hover) {
   .trigger:hover:not(:disabled) {
-    background: var(--dsw-alias-interactive-bg-hover);
+    background: var(--dsh-select-hover-bg, var(--dsw-alias-interactive-bg-hover));
   }
 }
 

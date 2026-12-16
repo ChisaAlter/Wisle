@@ -29,6 +29,10 @@
   white-space: nowrap;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .label { transition: none; }
+}
+
 .part:is(:focus-visible:not([data-dsh-automatic-focus]), :has(:focus-visible:not([data-dsh-automatic-focus])), [aria-expanded='true'], :has([aria-expanded='true'])) .label,
 .toolbar[data-git-reveal-branch] [data-git-part='branch'] .label,
 .toolbar[data-git-reveal-action] [data-git-part='action'] .label {

@@ -5,15 +5,22 @@
   const STYLE_ID = 'dshd-shell-integrated-chrome';
   const CONTROLS_ID = 'dshd-shell-controls';
   const CONTROL_WIDTH = 34;
-  const CONTROL_HEIGHT = 30;
+  const CONTROL_HEIGHT = 28;
   const CONTROL_GAP = 4;
   const FRAME_CANVAS_ID = 'dshd-frame-canvas';
   const FRAME_RING_ID = 'dshd-frame-ring';
   const EDGE = 8;
-  const EDGE_Y = 7;
+  const EDGE_Y = 6;
   const CLUSTER = 8;
-  /** Full top tabbar height (44px) so the no-drag plate covers drag padding around the window controls and clears Win32 HTTOP. */
-  const CAPTION_HEIGHT = 44;
+  /** Full top tabbar height (40px) so the no-drag plate covers drag padding around the window controls and clears Win32 HTTOP. */
+  const CAPTION_HEIGHT = 40;
+  const CLASSIC_CAPTION_HEIGHT = 44;
+  const CLASSIC_CONTROL_HEIGHT = 30;
+  const CLASSIC_EDGE_Y = 7;
+  const isDesktopTabsMode = () => document.documentElement.dataset.desktopTabs !== 'false';
+  const activeCaptionHeight = () => (isDesktopTabsMode() ? CAPTION_HEIGHT : CLASSIC_CAPTION_HEIGHT);
+  const activeControlHeight = () => (isDesktopTabsMode() ? CONTROL_HEIGHT : CLASSIC_CONTROL_HEIGHT);
+  const activeEdgeY = () => (isDesktopTabsMode() ? EDGE_Y : CLASSIC_EDGE_Y);
   /** Transparent-window silhouette radius; every injected layer that draws the
       rounded edge shares this value outside the native Windows frame. */
   const FRAME_RADIUS = 20;
@@ -265,8 +272,8 @@
     const css = `
       :root {
         --dshd-wco-controls: ${windowControlsRight()}px;
-        --dshd-wco-caption: ${CAPTION_HEIGHT}px;
-        --dsh-frame-top-clearance: ${CAPTION_HEIGHT}px;
+        --dshd-wco-caption: ${activeCaptionHeight()}px;
+        --dsh-frame-top-clearance: ${activeCaptionHeight()}px;
         --dsh-frame-overlay-top: calc(var(--dsh-frame-top-clearance) + 20px);
       }
       html[data-fullscreen] {
@@ -283,8 +290,8 @@
         justify-content: flex-end;
         gap: ${CONTROL_GAP}px;
         width: ${windowControlsRight()}px;
-        height: ${CAPTION_HEIGHT}px;
-        padding: ${EDGE_Y}px ${EDGE}px;
+        height: ${activeCaptionHeight()}px;
+        padding: ${activeEdgeY()}px ${EDGE}px;
         background: transparent;
         pointer-events: auto;
         user-select: none;
@@ -292,7 +299,7 @@
       }
       #${CONTROLS_ID} button {
         width: ${CONTROL_WIDTH}px;
-        height: ${CONTROL_HEIGHT}px;
+        height: ${activeControlHeight()}px;
         margin: 0;
         padding: 0;
         display: inline-flex;
@@ -391,8 +398,8 @@
         corner-shape: round;
         pointer-events: none;
       }
-      html[data-dsh-backdrop="acrylic"] #${FRAME_CANVAS_ID},
-      html[data-dsh-backdrop="crystal"] #${FRAME_CANVAS_ID} {
+      html[data-window-material-supported][data-dsh-backdrop="acrylic"] #${FRAME_CANVAS_ID},
+      html[data-window-crystal-supported][data-dsh-backdrop="crystal"] #${FRAME_CANVAS_ID} {
         background: transparent;
       }
       #dsh-wallpaper {
@@ -566,9 +573,9 @@
     setStyleProp(host.style, 'top', '0px');
     setStyleProp(host.style, 'right', '0px');
     setStyleProp(host.style, 'width', `${windowControlsRight()}px`);
-    setStyleProp(host.style, 'height', `${CAPTION_HEIGHT}px`);
+    setStyleProp(host.style, 'height', `${activeCaptionHeight()}px`);
     setStyleProp(host.style, 'gap', `${CONTROL_GAP}px`);
-    setStyleProp(host.style, 'padding', `${EDGE_Y}px ${EDGE}px`);
+    setStyleProp(host.style, 'padding', `${activeEdgeY()}px ${EDGE}px`);
   }
 
   /** @param {HTMLElement} host @param {boolean} maximized */
@@ -595,14 +602,15 @@
   }
 
   function reportChromeBg() {
-    const sample = { bg: opaqueBg(document.body) };
+    const sample = { bg: opaqueBg(document.body), desktopTabs: isDesktopTabsMode() };
     const winAny = /** @type {any} */ (window);
     if (
-      sample.bg !== winAny.__dshShellLastBg
+      (sample.bg !== winAny.__dshShellLastBg || sample.desktopTabs !== winAny.__dshShellLastDesktopTabs)
       && window.shell
       && typeof window.shell.reportChrome === 'function'
     ) {
       winAny.__dshShellLastBg = sample.bg;
+      winAny.__dshShellLastDesktopTabs = sample.desktopTabs;
       window.shell.reportChrome(sample);
     }
     return sample;
@@ -614,8 +622,9 @@
     const host = ensureControls();
     placeControls(host);
     setCssVar('--dshd-wco-controls', `${windowControlsRight()}px`);
-    setCssVar('--dshd-wco-caption', `${CAPTION_HEIGHT}px`);
+    setCssVar('--dshd-wco-caption', `${activeCaptionHeight()}px`);
     const winAny = /** @type {any} */ (window);
+    winAny.__dshShellLastMeasuredTabs = document.documentElement.dataset.desktopTabs;
     setToggleAttr(document.documentElement, 'data-window-maximized', Boolean(window.__dshShellMaximized));
     setToggleAttr(document.documentElement, 'data-fullscreen', Boolean(winAny.__dshShellFullscreen));
     applyControlTheme(host, Boolean(window.__dshShellMaximized));
@@ -623,8 +632,13 @@
   }
 
   function syncThemeChrome() {
-    const host = document.getElementById(CONTROLS_ID);
     const winAny = /** @type {any} */ (window);
+    if (document.documentElement.dataset.desktopTabs !== winAny.__dshShellLastMeasuredTabs) {
+      winAny.__dshShellLastMeasuredTabs = document.documentElement.dataset.desktopTabs;
+      measure(true);
+      return;
+    }
+    const host = document.getElementById(CONTROLS_ID);
     if (host) {
       applyControlTheme(host, Boolean(winAny.__dshShellMaximized));
     }

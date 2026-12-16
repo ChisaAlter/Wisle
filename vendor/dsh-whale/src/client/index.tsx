@@ -14,6 +14,7 @@ import {
   BotConversationActions,
   BotConversationFrame,
   BotConversationLeading,
+  BotSessionTabLeading,
   type BotHeaderSlotProps,
 } from './components/BotConversationChrome';
 import { BotFirstScreen } from './components/BotFirstScreen';
@@ -1117,6 +1118,16 @@ export function apply(ctx: HarnessClientContext): void {
       SidebarBotsSection,
     ),
     'dsh-whale: sidebar bots section',
+  );
+
+  registerSlotWhenDeclared(
+    ctx,
+    'shell.titlebar.tabs.leading',
+    () => ctx.slots.register(
+      { name: 'shell.titlebar.tabs.leading', id: 'dsh-bots-tab-leading', order: 10, locale: NS },
+      (props: BotHeaderSlotProps) => <BotSessionTabLeading sessionId={props.sessionId} />,
+    ),
+    'dsh-whale: session tab leading avatar',
   );
 
   registerSlotWhenDeclared(

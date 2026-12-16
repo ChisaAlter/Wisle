@@ -1038,7 +1038,7 @@ describe('AppFrame — titlebar density and conversation reserve', () => {
     expect(frameWidth - sidebar! - rightbar!).toBe(center)
     expect(frame.getAttribute('data-titlebar-density')).toBe('compact')
     expect(trailingOwner()).toEqual({
-      surfaces: 0, rightbarShown: true, terminalDrawer: 0, managedSession: false, density: 'compact',
+      surfaces: 0, rightbarShown: true, terminalDrawer: 0, managedSession: false, density: 'compact', workspaceInHeader: true,
     })
     act(() => { instance.actions.closeRightbar() })
     expect(frame.getAttribute('data-titlebar-density')).toBe(closedDensity)
@@ -1580,7 +1580,7 @@ describe('AppFrame — desktop top-tabs shell mode & zero-orphan rightbar track'
     const { frame, instance } = controls
 
     expect(frame.hasAttribute('data-desktop-tabs')).toBe(true)
-    expect(frame.style.gridTemplateRows).toBe('44px minmax(0, 1fr) auto')
+    expect(frame.style.gridTemplateRows).toBe('40px minmax(0, 1fr) auto')
     expect(frame.querySelector('[data-desktop-topbar-drag-spacer]')).not.toBeNull()
     expect(frame.hasAttribute('data-rightbar-collapsed')).toBe(true)
     expect(workspaceRightbarTrack(frame)).toBe(0)
@@ -1651,6 +1651,34 @@ describe('AppFrame — desktop top-tabs shell mode & zero-orphan rightbar track'
     const tabsFrame = mountFrame(1440)
     act(() => { tabsFrame.instance.actions.openRightbar(true, false) })
     expect(handleFor(tabsFrame.frame, 'rightbar').style.transform).toBe('none')
+  })
+
+  it('collapses sidebar to 0px track without a persistent left rail in desktopTabs mode', () => {
+    vi.useFakeTimers()
+    try {
+      document.documentElement.dataset.desktopTabs = 'true'
+      const { frame, instance, sidebarOwner } = mountFrame(1440)
+      expect(frame.hasAttribute('data-persistent-rail')).toBe(false)
+      expect(frame.style.gridTemplateColumns).toBe(`${SIDEBAR_DEFAULT}px minmax(0, 1fr)`)
+      expect(sidebarOwner()).toEqual({ collapsed: false, width: SIDEBAR_DEFAULT })
+      expect(handleFor(frame, 'sidebar').style.left).toBe(`${SIDEBAR_DEFAULT}px`)
+
+      drag(handleFor(frame, 'sidebar'), 248, 298)
+      expect(instance.getSnapshot().layoutInfo.sidebar).toBe(298)
+      expect(frame.style.gridTemplateColumns).toBe('298px minmax(0, 1fr)')
+
+      act(() => { instance.actions.toggleSidebar() })
+      expect(frame.hasAttribute('data-sidebar-collapsed')).toBe(true)
+      expect(frame.hasAttribute('data-sidebar-closing')).toBe(true)
+      expect(sidebarOwner()).toEqual({ collapsed: true, width: 0 })
+      expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
+
+      act(() => { vi.advanceTimersByTime(200) })
+      expect(frame.hasAttribute('data-sidebar-closing')).toBe(false)
+      expect(frame.style.gridTemplateColumns).toBe('0px minmax(0, 1fr)')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

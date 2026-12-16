@@ -437,25 +437,25 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     '--dsh-chrome-topbar-bg': frameBg,
     '--dsh-chrome-tab-active-bg': tabActiveBg,
     '--dsh-chrome-tab-active-shadow': isDark
-      ? '0 1px 4px rgb(0 0 0 / 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.065)'
-      : `0 1px 2px rgb(${shadowRgb} / 0.06)`,
+      ? '0 1px 2px rgb(0 0 0 / 0.12)'
+      : `0 1px 3px rgb(${shadowRgb} / 0.05), 0 0.5px 1px rgb(${shadowRgb} / 0.03)`,
     '--dsh-chrome-tab-divider': tabDivider,
 
     '--dsh-sidebar-bg': sidebarBg,
     '--dsh-sidebar-row-selected-bg': rowSelectedBg,
     '--dsh-sidebar-row-selected-border': isDark ? borderL2 : borderL1,
     '--dsh-sidebar-row-selected-shadow': isDark
-      ? '0 1px 3px rgb(0 0 0 / 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.055)'
+      ? '0 1px 2px rgb(0 0 0 / 0.12)'
       : `0 1px 2px rgb(${shadowRgb} / 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.72)`,
 
     '--dsh-workspace-surface-bg': surfaceBg,
     '--dsh-workspace-surface-shadow': isDark
-      ? `0 2px 10px rgb(0 0 0 / 0.28), inset 0 1px 0 ${frameRingHighlight}`
+      ? '0 2px 10px rgb(0 0 0 / 0.28)'
       : `0 1px 3px rgb(${shadowRgb} / 0.05)`,
     '--dsh-viewpill-track-bg': viewpillTrackBg,
     '--dsh-viewpill-active-bg': tabActiveBg,
     '--dsh-viewpill-active-shadow': isDark
-      ? '0 1px 2px rgb(0 0 0 / 0.32)'
+      ? '0 1px 2px rgb(0 0 0 / 0.12)'
       : `0 1px 2px rgb(${shadowRgb} / 0.06)`,
 
     '--dsh-bubble-user-bg': accentWash,

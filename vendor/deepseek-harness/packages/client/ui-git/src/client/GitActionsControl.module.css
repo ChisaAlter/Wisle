@@ -4,9 +4,9 @@
   align-items: stretch;
   overflow: hidden;
   box-sizing: border-box;
-  height: 27px;
+  height: 30px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 14px;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
   -webkit-app-region: no-drag;
 }
@@ -18,10 +18,10 @@
   justify-content: center;
   gap: 4px;
   box-sizing: border-box;
-  height: 27px;
+  height: 30px;
   padding: 0 10px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 14px;
+  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-family);
@@ -72,6 +72,7 @@
 }
 
 .primary {
+  --git-label-room: 132px;
   gap: 0;
   padding: 0 10px;
   white-space: nowrap;
@@ -79,12 +80,17 @@
 
 /* A narrow conversation must still leave room for its session actions. */
 :global([data-titlebar-density='compact']) .primary {
+  --git-label-room: 82px;
   padding: 0 8px;
 }
 
 .chevron {
   width: 24px;
   padding: 0;
+}
+
+.chevron[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 @media (hover: hover) {
@@ -110,6 +116,6 @@
   flex: none;
   width: 0.5px;
   align-self: stretch;
-  margin: 5px 0;
+  margin: 6px 0;
   background: var(--dsw-alias-border-l2);
 }

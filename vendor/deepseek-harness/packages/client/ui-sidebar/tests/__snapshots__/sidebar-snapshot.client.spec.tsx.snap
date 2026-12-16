@@ -43,8 +43,8 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
         <svg
           aria-hidden="true"
           class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
+          data-content="c38ac7ff"
+          data-icon="dsw-icon-panel-left-outline-medium"
           height="16"
           width="16"
         />
@@ -235,8 +235,8 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
         <svg
           aria-hidden="true"
           class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
+          data-content="c38ac7ff"
+          data-icon="dsw-icon-panel-left-outline-medium"
           height="16"
           width="16"
         />
@@ -394,8 +394,8 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
         <svg
           aria-hidden="true"
           class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
+          data-content="c38ac7ff"
+          data-icon="dsw-icon-panel-left-outline-medium"
           height="18"
           width="18"
         />
@@ -586,8 +586,8 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
         <svg
           aria-hidden="true"
           class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
+          data-content="c38ac7ff"
+          data-icon="dsw-icon-panel-left-outline-medium"
           height="16"
           width="16"
         />
@@ -785,8 +785,8 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
         <svg
           aria-hidden="true"
           class="panelIcon"
-          data-content="d95b7908"
-          data-icon="dsw-icon-panel-left-outline-regular"
+          data-content="c38ac7ff"
+          data-icon="dsw-icon-panel-left-outline-medium"
           height="16"
           width="16"
         />

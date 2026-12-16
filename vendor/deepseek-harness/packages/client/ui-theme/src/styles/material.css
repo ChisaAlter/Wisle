@@ -70,7 +70,7 @@ html[data-dsh-backdrop='crystal'] #dshd-frame-canvas {
 /* Stacking isolation & DPR-aware hairline clipping over native DWM surfaces:
  * keeps clean padding-box edges without forcing whole-viewport GPU layer
  * promotions (`translateZ(0)`) or full-window `mask-composite` rim passes. */
-html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) .sidebarCol,
+html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-dsh-frame-region='sidebar'],
 html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-dsh-sidebar],
 html:not([data-dsh-minimal]):not([data-dsh-skin='codex']):is([data-dsh-backdrop='acrylic'], [data-dsh-backdrop='crystal']) [data-workspace-surface] {
   isolation: isolate;

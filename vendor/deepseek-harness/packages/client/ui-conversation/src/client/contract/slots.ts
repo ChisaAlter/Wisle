@@ -615,11 +615,7 @@ export interface ConversationSessionHeaderInjected {
   open: (sessionId: SessionId) => void
   /** Select and activate one registered Conversation View. */
   selectView: (view: string) => void
-  /** Toggle the sole right panel owner (ui-sidebar-right). */
-  toggleRightbar?: (() => void) | undefined
-  /** Toggle the bottom terminal drawer. */
-  toggleTerminalDrawer?: (() => void) | undefined
-  /** Lazily render `shell.titlebar.trailing` inside an active session command menu in desktop tabs mode. */
+  /** Render a frame-owned control in the active desktop header or workspace menu. */
   renderDesktopTrailing?: ((only?: string) => ReactNode) | undefined
 }
 

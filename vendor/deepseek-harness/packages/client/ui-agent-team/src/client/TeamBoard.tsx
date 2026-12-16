@@ -187,3 +187,16 @@ export function TeamProgress({ useProjection, t }: TeamProgressProps) {
   if (progress === '') return null
   return <span className={css.progress}>{progress}</span>
 }
+/**
+ * @param props - Session task board and panel visibility.
+ * @returns An activity dot for unfinished team tasks.
+ */
+export function TeamIndicator({ panelShown, useProjection, t }: PropsRuntime<'conversation.session.panel.indicator'> & PropsLocale<typeof NS>) {
+  const team = useProjection('agentTeam')
+  if (panelShown || !team?.enabled) return null
+  const tasks = visibleTasks(team)
+  if (!tasks.length) return null
+  const done = tasks.filter(task => task.status === 'completed').length
+  if (done === tasks.length) return null
+  return <span data-session-panel-progress="">{progressLabel(tasks, t)}</span>
+}

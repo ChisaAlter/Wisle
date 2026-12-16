@@ -6,6 +6,7 @@ import net from 'node:net';
 import { createRequire } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { withOwnedTempDir } from '../src/shared/fs-safe.js';
+import { auditDesktopTabsHeaderMatrix } from './qa-header-alignment.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { ensureDesktopDshWhale } = createRequire(import.meta.url)(path.join(root, 'src/main/dsh-whale-desktop.js'));
@@ -47,7 +48,7 @@ try {
   await fs.writeFile(manifestPath, JSON.stringify(manifest));
   const server = net.createServer(); await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const port = server.address().port; await new Promise(resolve => server.close(resolve));
-  const disabled = ['hmr', 'client-hmr', 'session-telemetry-otel', 'open-in-app'];
+  const disabled = ['hmr', 'client-hmr', 'session-telemetry-otel'];
   const patch = [...disabled.map(id => ({ id, disabled: true })),
     { id: 'agent-default-model', config: { provider: 'scripted', model: 'qa' } },
     { id: 'mcp-servers-file', config: { path: path.join(home, 'mcp.yaml'), watch: false } },
@@ -88,6 +89,7 @@ try {
     const playwright = createRequire(path.join(runtime, 'apps/web/package.json'))(arg('--playwright') ?? 'playwright');
     browser = await playwright.chromium.launch({ ...(arg('--browser-executable') ? { executablePath: arg('--browser-executable') } : {}), headless: true });
     page = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'zh-CN' });
+    await page.route('**/open-in-app/apps', (/** @type {any} */ route) => route.fulfill({ json: { apps: ['finder', 'terminal'] } }));
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     page.setDefaultTimeout(10000);
     await page.goto(url);
@@ -143,9 +145,16 @@ try {
     await page.locator('[data-dsh-bots-right-panel]').waitFor();
     await page.locator('[data-dsh-bots-right-panel]').getByText('鲸鱼娘', { exact: true }).first().waitFor();
     assert.equal(await page.locator('html[data-dsh-whale-mode]').count(), 0);
+    await page.close();
+    page = null;
+    const headerMatrix = await auditDesktopTabsHeaderMatrix(browser, {
+      url,
+      outputDir: path.join(output, 'header-alignment'),
+      botName: '鲸鱼娘',
+    });
     await fs.writeFile(path.join(output, 'browser-errors.json'), JSON.stringify(errors, null, 2));
     assert.deepEqual(errors, []);
-    await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, checks: ['orca empty state and new bot modal via __dshWhaleOpen', 'bot creation and home chat open', 'right panel 4 tabs without fullscreen overlay', 'dsh-pad dock iframe authorization and interaction', 'narrow/dark', 'reload persistence'], model: 'local scripted adapter; no external model calls' }, null, 2));
+    await fs.writeFile(path.join(output, 'result.json'), JSON.stringify({ passed: true, checks: ['orca empty state and new bot modal via __dshWhaleOpen', 'bot creation and home chat open', 'right panel 4 tabs without fullscreen overlay', 'dsh-pad dock iframe authorization and interaction', 'narrow/dark', 'reload persistence', `desktopTabs header alignment matrix (${headerMatrix.length}/${headerMatrix.length} zh-CN/en-US light/dark)`], model: 'local scripted adapter; no external model calls' }, null, 2));
     console.log(`Big Fish UI QA passed; evidence: ${output}`);
   }
 } catch (error) {

@@ -33,7 +33,7 @@ The Header entry uses the More button owned by [`ui-conversation`](../ui-convers
 
 ### What to expect
 
-The Session header uses a 32px-high split button with 18px corners and the same border as the Session-log and Git capsules. The document header keeps its compact 24px height and 9px corners. Both headers show only the icon; their tooltip names the default application or the reveal action. Both show the default action’s icon, mark its application with “(default)” in the menu, disable while their own gesture runs, and report failures through a transient toast. The directory adapter uses the existing cross-platform application catalog and remembers the last successful choice in `dsh.open-in-app.choice`; a missing choice falls back to the first available application.
+The Session header uses a 30px-high split button with the same rounded border as the Git capsule. It uses a monochrome folder outline to match the neighboring toolbar icons; the application menu keeps each application’s icon. The file-tree opener keeps its application icon in the 30px directory control, and document headers keep their selected application's icon in compact 24px controls. Tooltips name the default application or reveal action. The menu marks its default application with “(default)”; each control disables while its gesture runs and reports failures through a transient toast. The directory adapter uses the existing cross-platform application catalog and remembers the last successful choice in `dsh.open-in-app.choice`; a missing choice falls back to the first available application.
 
 The file-tree opener targets the displayed directory supplied as `absolutePath` and shares application choice and launch state with the Session header.
 

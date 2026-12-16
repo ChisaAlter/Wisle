@@ -539,6 +539,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   ctx.slots.inject('shell.titlebar.tabs', () => ctx.slots.register(
     {
       name: 'shell.titlebar.tabs',
+      children: {
+        'shell.titlebar.tabs.leading': { kind: 'list', scope: 'root', inline: true },
+      },
       inject: sessionTabBarInjected,
       locale: NS,
     },

@@ -199,7 +199,7 @@
 }
 
 /* The geometry of a message's action row button (ui-chat MessageIconActions),
-   shared with the kit's split control beside it: a 28px circle around a 15px glyph. */
+   shared with the kit's split control beside it: a 28px button around a 16px glyph. */
 .iconButton {
   display: inline-flex;
   flex: none;
@@ -221,8 +221,8 @@
 }
 
 .iconButton svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 @media (hover: hover) {
@@ -300,13 +300,32 @@
   box-sizing: border-box;
 }
 
+/* Desktop top-tabs: distinct docked inspector surface & 44px header strip in solid mode. */
+:global([data-desktop-tabs]) .panel :global([data-dockkit-host='dock']) {
+  background: var(--dsh-inspector-bg, transparent);
+}
+
 /* Desktop top-tabs: align right inspector header strictly to the 44px card header hairline. */
 :global([data-desktop-tabs]) .panel :global([data-dockkit-strip]) {
+  position: relative;
   height: 44px;
   min-height: 44px;
   margin-right: 0;
   padding-inline: 10px;
+  background: var(--dsh-inspector-header-bg, transparent);
+  border-bottom: none;
+}
+
+:global([data-desktop-tabs]) .panel :global([data-dockkit-strip])::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -0.5px;
+  left: 0;
+  z-index: 1;
+  height: 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  pointer-events: none;
 }
 
 /* Phone details remain a full-frame drawer and still share the native caption. */

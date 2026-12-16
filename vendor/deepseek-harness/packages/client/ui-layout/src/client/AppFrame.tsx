@@ -40,7 +40,7 @@ import css from './AppFrame.module.css'
 export interface AppFrameInjected {
   /** Toggle the sole right panel owner (ui-sidebar-right). */
   toggleRightbar?: (() => void) | undefined
-  /** Register lazy renderer for `shell.titlebar.trailing` consumed by active session menus in desktop tabs mode. */
+  /** Render titlebar entries in the active conversation's header. */
   bindDesktopTrailingRenderer?: ((renderer: ((only?: string) => ReactNode) | null) => void) | undefined
 }
 
@@ -745,17 +745,18 @@ export function AppFrame({
     if (trailingIdle()) measureTrailing()
   }, [desktopTabs, activeSession, clusterVisible, managedSession, titlebarDensity, trailingMarginRight, trailingIdle, measureTrailing])
 
-  // Expose lazy trailing-slot renderer to active session command menus in desktop tabs mode
-  // so closed menus and non-conversation panels mount zero trailing DOM.
+  // The tabs header owns the controls. Classic keeps its panel buttons in the frame
+  // and renders workspace controls next to the session's other utilities.
   const desktopTrailingRef = useRef<((only?: string) => ReactNode) | null>(null)
-  desktopTrailingRef.current = desktopTabs
+  const workspaceInHeader = desktopTabs || desktop
+  desktopTrailingRef.current = workspaceInHeader
     ? (only?: string) => renderSlot(
       'shell.titlebar.trailing',
-      { ...trailingOwnerProps, hideLayoutToggles: true },
+      { ...trailingOwnerProps, hideLayoutToggles: only !== 'panel-toggles' },
       only === undefined ? undefined : { only },
     )
     : null
-  bindDesktopTrailingRenderer?.(desktopTabs ? (only?: string) => desktopTrailingRef.current?.(only) ?? null : null)
+  bindDesktopTrailingRenderer?.(workspaceInHeader ? (only?: string) => desktopTrailingRef.current?.(only) ?? null : null)
   useEffect(() => () => {
     bindDesktopTrailingRenderer?.(null)
   }, [bindDesktopTrailingRenderer])
@@ -769,7 +770,7 @@ export function AppFrame({
       data-titlebar-trailing-over-surfaces={!rightbarTracked || undefined}
       id="dshd-shell-titlebar-trailing"
     >
-      {renderSlot('shell.titlebar.trailing', trailingOwnerProps)}
+      {renderSlot('shell.titlebar.trailing', workspaceInHeader ? { ...trailingOwnerProps, workspaceInHeader } : trailingOwnerProps)}
     </div>
   )
 
@@ -796,7 +797,7 @@ export function AppFrame({
         ...(desktopTabs
           ? {
             gridTemplateColumns: `${motion.effectiveSidebarWidth}px minmax(0, 1fr)`,
-            gridTemplateRows: '44px minmax(0, 1fr) auto',
+            gridTemplateRows: '40px minmax(0, 1fr) auto',
           }
           : {
             gridTemplateColumns: phone

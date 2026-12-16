@@ -264,18 +264,18 @@ describe('SessionPanel.module.css row rules', () => {
 })
 
 describe('SessionPanelToggle.module.css titlebar geometry', () => {
-  it('matches the 32x32 titlebar toggle footprint, punches a caption no-drag hole, and anchors the indicator dot', () => {
+  it('matches the 30x30 titlebar toggle footprint, punches a caption no-drag hole, and anchors the indicator dot', () => {
     expect(declarationsOf('.trigger[data-session-panel-toggle]', toggleCss)).toMatchObject({
       'position': 'relative',
-      'width': '32px',
-      'height': '32px',
+      'width': '30px',
+      'height': '30px',
       'padding': '0',
       '-webkit-app-region': 'no-drag',
     })
     expect(declarationsOf(".indicators > :global([data-slot='conversation.session.panel.indicator']) > *", toggleCss)).toMatchObject({
       'position': 'absolute',
-      'top': '6px',
-      'right': '6px',
+      'top': '5px',
+      'right': '4px',
       'width': '6px',
       'height': '6px',
     })

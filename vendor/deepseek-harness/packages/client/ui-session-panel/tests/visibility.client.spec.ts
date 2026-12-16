@@ -77,7 +77,7 @@ describe('presentationOf', () => {
     [false, false, A, 'overlay'],
     [false, true, B, 'hidden'],
   ] as const)('fits=%s pinned=%s overlay=%s shows %s', (fits, pinned, overlay, expected) => {
-    expect(presentationOf(fits, { pinned, overlay }, A)).toBe(expected)
+    expect(presentationOf(fits, { pinned: pinned ? [A] : [], overlay }, A)).toBe(expected)
   })
 })
 
@@ -167,10 +167,10 @@ describe('SessionPanelState dock probes', () => {
 })
 
 describe('SessionPanelState visibility', () => {
-  it('docks by default and keeps the snapshot identity until a member changes', () => {
+  it('starts closed and keeps the snapshot identity until a member changes', () => {
     const { state } = newState()
     const first = state.visibility.getSnapshot()
-    expect(first).toEqual({ pinned: true, overlay: null })
+    expect(first).toEqual({ pinned: [], overlay: null })
     expect(state.visibility.getSnapshot()).toBe(first)
   })
 
@@ -181,18 +181,18 @@ describe('SessionPanelState visibility', () => {
     a.resize(1)
     expect(state.visibility.getSnapshot().overlay).toBeNull()
     state.toggle(A)
-    expect(state.visibility.getSnapshot()).toEqual({ pinned: false, overlay: null })
-    expect(localStorage.getItem(PINNED_STORAGE_KEY)).toBe('false')
-    expect(new SessionPanelState().visibility.getSnapshot().pinned).toBe(false)
+    expect(state.visibility.getSnapshot()).toEqual({ pinned: [A], overlay: null })
+    expect(presentationOf(true, state.visibility.getSnapshot(), B)).toBe('hidden')
+    expect(new SessionPanelState().visibility.getSnapshot().pinned).toEqual([A])
     state.toggle(A)
-    expect(state.visibility.getSnapshot().pinned).toBe(true)
+    expect(new SessionPanelState().visibility.getSnapshot().pinned).toEqual([])
   })
 
   it('opens and closes one Session overlay without touching the docking preference', () => {
     const { state } = newState()
     state.toggle(A)
     state.toggle(B)
-    expect(state.visibility.getSnapshot()).toEqual({ pinned: true, overlay: B })
+    expect(state.visibility.getSnapshot()).toEqual({ pinned: [], overlay: B })
     state.closeOverlay(A)
     expect(state.visibility.getSnapshot().overlay).toBe(B)
     state.toggle(B)
@@ -209,9 +209,11 @@ describe('SessionPanelState visibility', () => {
     expect(state.visibility.getSnapshot()).toBe(before)
   })
 
-  it('treats a stored value other than false as the default', () => {
-    localStorage.setItem(PINNED_STORAGE_KEY, '"yes"')
-    expect(newState().state.visibility.getSnapshot().pinned).toBe(true)
+  it('keeps new sessions closed for legacy and malformed preferences', () => {
+    localStorage.setItem('dsh.sessionPanel.pinned', 'true')
+    expect(newState().state.visibility.getSnapshot().pinned).toEqual([])
+    localStorage.setItem(PINNED_STORAGE_KEY, '[true]')
+    expect(newState().state.visibility.getSnapshot().pinned).toEqual([])
   })
 
   it('notifies subscribers of both members and stops after unsubscribe', () => {
@@ -234,7 +236,7 @@ describe('SessionPanelState visibility', () => {
     a.resize(0.5)
     expect(state.visibility.getSnapshot().overlay).toBe(A)
     a.resize(1)
-    expect(state.visibility.getSnapshot()).toEqual({ pinned: true, overlay: null })
+    expect(state.visibility.getSnapshot()).toEqual({ pinned: [], overlay: null })
     a.resize(0)
     expect(presentationOf(false, state.visibility.getSnapshot(), A)).toBe('hidden')
   })

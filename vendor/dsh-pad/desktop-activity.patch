@@ -1,0 +1,185 @@
+diff --git a/src/client/Dock.tsx b/src/client/Dock.tsx
+--- a/src/client/Dock.tsx
++++ b/src/client/Dock.tsx
+@@ -352,5 +352,5 @@ export function createDock(client: PadClient) {
+     }
+
+-    const attention = snap.panels.some(needsAttention)
++    const attention = snap.fresh !== undefined || snap.panels.some(needsAttention)
+     const viewportReady = viewport.width > 0 && viewport.height > 0
+     const rawBall = snap.layout.ball ?? (viewportReady ? defaultBall(viewport.width, viewport.height) : { x: BALL_MARGIN, y: BALL_MARGIN })
+@@ -583,4 +583,8 @@ export function createDock(client: PadClient) {
+       if (closing) return
+       gestures.cancel()
++      if (snap.toolbar) {
++        client.closeFromToolbar()
++        return
++      }
+       let nextEdge: BallEdge | null
+       let nextBall: Point
+@@ -911,4 +915,5 @@ export function createDock(client: PadClient) {
+
+     if (!snap.layout.expanded) {
++      if (snap.toolbar) return null
+       return (
+         <div className="dshpad-root" data-mode={theme.mode} ref={rootRef}>
+diff --git a/src/client/index.ts b/src/client/index.ts
+--- a/src/client/index.ts
++++ b/src/client/index.ts
+@@ -22,4 +22,6 @@ import { recoverableSlot } from './recoverable-slot.ts'
+ import { RenderBoundary } from './RenderBoundary.tsx'
+ import { createWhalePanels, type WhalePanelProps } from './WhalePanels.tsx'
++import { IconFlatListOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
++import { needsAttention } from './PanelCard.tsx'
+
+ declare module '@deepseek-ai/dsh-client-ui-slots' {
+@@ -79,4 +81,7 @@ function start(ctx: ClientContext): void {
+   function DockEntrance(props: PropsRuntime<'shell.overlay'> & PropsLocale<'dsh-pad'>) {
+     const snapshot = useSyncExternalStore(client.subscribe, client.getSnapshot)
++    const blank = props.useSessions(state => Object.values(state.byId).some(session =>
++      (session.retainedBy.mainView ?? 0) > 0 && !session.presentation && session.blank && !session.running))
++    if (blank || snapshot.panels.length === 0) return null
+     // Only a definition/layout change retries a failed chrome automatically;
+     // ordinary source ticks must not repeatedly remount a broken dock.
+@@ -91,4 +96,36 @@ function start(ctx: ClientContext): void {
+   }, DockEntrance))
+
++  function CanvasIndicator({ t, panelShown }: PropsRuntime<'conversation.session.panel.indicator'> & PropsLocale<'dsh-pad'>) {
++    const snapshot = useSyncExternalStore(client.subscribe, client.getSnapshot)
++    if (snapshot.embeddedMode || !snapshot.panels.length) return null
++    const label = snapshot.fresh !== undefined ? t('canvas.unread') : snapshot.panels.some(needsAttention) ? t('capsule.attention') : undefined
++    return createElement('span', {
++      ref: client.bindToolbar, hidden: panelShown || snapshot.layout.expanded || !label,
++      className: 'dshpad-indicator',
++    }, label)
++  }
++  ctx.slots.inject('conversation.session.panel.indicator', () => ctx.slots.register({
++    name: 'conversation.session.panel.indicator', id: 'dsh-pad', order: 35, locale: NS,
++  }, CanvasIndicator))
++
++  function CanvasToggle({ t, dismissOverlay }: PropsRuntime<'conversation.session.panel.environment.row'> & PropsLocale<'dsh-pad'>) {
++    const snapshot = useSyncExternalStore(client.subscribe, client.getSnapshot)
++    if (snapshot.embeddedMode || !snapshot.panels.length) return null
++    const open = snapshot.layout.expanded
++    const attention = snapshot.panels.some(needsAttention)
++    const unread = snapshot.fresh !== undefined
++    const label = open ? t('canvas.hide') : unread ? t('canvas.unread') : attention ? t('capsule.attention') : t('canvas.show')
++    return createElement('div', { 'data-session-panel-row': '' },
++      createElement('button', {
++        type: 'button', 'data-row-part': 'body', 'aria-label': label, 'aria-expanded': open,
++        onClick: () => { client.setLayout({ expanded: !open }); if (!open) dismissOverlay() },
++      }, createElement('span', { 'data-row-part': 'icon', 'aria-hidden': true }, createElement(IconFlatListOutlineMedium, { size: 16 })),
++      createElement('span', { 'data-row-part': 'content' }, t('dock.title')),
++      !open && (unread || attention) ? createElement('span', { className: 'dshpad-indicator', 'aria-hidden': true }) : null))
++  }
++  ctx.slots.inject('conversation.session.panel.environment.row', () => ctx.slots.register({
++    name: 'conversation.session.panel.environment.row', id: 'dsh-pad', order: 10, locale: NS,
++  }, CanvasToggle))
++
+   // Standalone Harness need not declare this slot. Whale Isle can declare it
+   // before or after Pad starts; register against the declaration's lifetime.
+diff --git a/src/client/locales.ts b/src/client/locales.ts
+--- a/src/client/locales.ts
++++ b/src/client/locales.ts
+@@ -3,8 +3,11 @@
+ /** Simplified Chinese dictionary (the key-set source of truth). */
+ export const zh = {
+-  'dock.title': '面板',
++  'dock.title': '画布',
+   'dock.open': '展开面板',
+   'dock.ballHint': '拖到屏幕任意位置，靠近四边会自动吸附',
+-  'dock.collapse': '收起成悬浮球',
++  'dock.collapse': '收起画布',
++  'canvas.show': '打开画布',
++  'canvas.hide': '收起画布',
++  'canvas.unread': '查看新画布',
+   'dock.holdDrag': '长按拖动面板',
+   'dock.new': '用 AI 新建面板',
+@@ -119,8 +122,11 @@ export type PadKey = keyof typeof zh
+ /** English dictionary, checked complete against the zh key set. */
+ export const en = {
+-  'dock.title': 'Panels',
++  'dock.title': 'Canvas',
+   'dock.open': 'Open panels',
+   'dock.ballHint': 'Drag anywhere; it snaps to the nearest screen edge',
+-  'dock.collapse': 'Collapse to floating ball',
++  'dock.collapse': 'Close canvas',
++  'canvas.show': 'Open canvas',
++  'canvas.hide': 'Close canvas',
++  'canvas.unread': 'View new canvas',
+   'dock.holdDrag': 'Hold to drag the window',
+   'dock.new': 'New panel with AI',
+diff --git a/src/client/pad-client.ts b/src/client/pad-client.ts
+--- a/src/client/pad-client.ts
++++ b/src/client/pad-client.ts
+@@ -56,4 +56,6 @@ export interface PadSnapshot {
+   /** Whether an embedded Big Fish surface owns the active sidebar view. */
+   readonly embeddedMode: boolean
++  /** The conversation toolbar owns the collapsed entrance while mounted. */
++  readonly toolbar: boolean
+ }
+
+@@ -295,5 +297,5 @@ function readLayout(): DockLayout {
+
+ export class PadClient {
+-  private snapshot: PadSnapshot = { panels: [], connected: false, loaded: false, layout: readLayout(), fresh: undefined, embeddedMode: false }
++  private snapshot: PadSnapshot = { panels: [], connected: false, loaded: false, layout: { ...readLayout(), expanded: false }, fresh: undefined, embeddedMode: false, toolbar: false }
+   private readonly listeners = new Set<() => void>()
+   private readonly history = new Map<string, Map<string, HistoryPoint[]>>()
+@@ -348,6 +350,24 @@ export class PadClient {
+   }
+
++  private toolbarButton: HTMLButtonElement | null = null
++
++  readonly bindToolbar = (indicator: HTMLSpanElement | null): void => {
++    this.toolbarButton = indicator?.closest('button') ?? null
++    this.update({ toolbar: this.toolbarButton !== null })
++    if (indicator === null && this.snapshot.layout.expanded) this.setLayout({ expanded: false })
++  }
++
++  closeFromToolbar(): void {
++    this.setLayout({ expanded: false })
++    this.toolbarButton?.focus({ preventScroll: true })
++  }
++
+   setLayout(patch: Partial<DockLayout>): void {
+     this.persistLayout(patch)
++    if (patch.expanded && this.snapshot.fresh !== undefined) this.announce(this.snapshot.fresh)
++    if (patch.expanded === false && this.snapshot.fresh !== undefined) {
++      clearTimeout(this.freshTimer)
++      this.update({ fresh: undefined })
++    }
+     this.reconnect()
+   }
+@@ -583,5 +603,8 @@ export class PadClient {
+       const created = this.known === undefined ? undefined : event.panels.find(p => !this.known!.has(p.id))
+       this.known = ids
+-      this.update({ panels: event.panels, loaded: true, connected: true, connectionError: undefined })
++      if (ids.size === 0 && this.snapshot.layout.expanded) this.persistLayout({ expanded: false })
++      const fresh = this.snapshot.fresh
++      this.update({ panels: event.panels, loaded: true, connected: true, connectionError: undefined,
++        fresh: fresh !== undefined && ids.has(fresh) ? fresh : undefined })
+       if (created !== undefined) this.announce(created.id)
+       this.reconnect()
+@@ -595,9 +618,9 @@ export class PadClient {
+   }
+
+-  /** A panel appeared while the page was open: open the dock and highlight it. */
++  /** Keep a new panel marked until viewed, then briefly highlight its card. */
+   private announce(panelId: string): void {
+     clearTimeout(this.freshTimer)
+-    if (!this.snapshot.embeddedMode && !this.snapshot.layout.expanded) this.setLayout({ expanded: true })
+     this.update({ fresh: panelId })
++    if (!this.snapshot.embeddedMode && !this.snapshot.layout.expanded) return
+     this.freshTimer = setTimeout(() => this.update({ fresh: undefined }), 2400)
+   }
+diff --git a/src/client/styles.ts b/src/client/styles.ts
+--- a/src/client/styles.ts
++++ b/src/client/styles.ts
+@@ -5,4 +5,6 @@
+  */
+ export const DOCK_CSS = `
++.dshpad-indicator{display:block;width:6px;height:6px;overflow:hidden;border-radius:50%;background:var(--dsw-alias-state-business-primary);font-size:0}
++.dshpad-indicator[hidden]{display:none}
+ .dshpad-root{position:fixed;top:0;right:0;width:0;height:0;z-index:9000;
+   --dshpad-fg:var(--dsw-alias-label-primary,#1f2329);

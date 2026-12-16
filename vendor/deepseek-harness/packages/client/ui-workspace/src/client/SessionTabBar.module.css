@@ -2,7 +2,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  height: 44px;
+  height: 100%;
   min-width: 0;
   max-width: 100%;
   border-radius: var(--dsw-radius-inset);
@@ -13,8 +13,8 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 3px;
-  height: 44px;
+  gap: 4px;
+  height: 100%;
   flex: 0 1 auto;
   min-width: 0;
   overflow-x: auto;
@@ -23,8 +23,12 @@
   margin-inline: -4px;
 }
 
-.stripOverflow {
-  mask-image: linear-gradient(to right, #000 calc(100% - 20px), transparent 100%);
+.stripDragging .tab {
+  cursor: grabbing;
+}
+
+.stripDragging .tab::before {
+  opacity: 0;
 }
 
 .actions {
@@ -44,18 +48,19 @@
   display: none;
 }
 
-/* Unified elastic session tabs (30px tall, 112-204px natural width so '+' stays tight
-   beside the last tab, concentric 20px badge/close, 0.5px inactive hairlines). */
+/* Unified elastic session tabs (30px tall borderless surface capsule, 116-216px natural width,
+   18px concentric leading/trailing cells with 6px vertical inset, 0.5px inactive hairlines). */
 .tab {
   position: relative;
-  flex: 0 1 188px;
-  min-width: 112px;
-  max-width: 204px;
+  flex: 0 1 196px;
+  width: 196px;
+  min-width: 116px;
+  max-width: 216px;
   height: 30px;
-  padding: 0 6px;
+  padding: 0 9px 0 10px;
   box-sizing: border-box;
-  border-radius: var(--dsh-tab-radius, var(--dsw-radius-sm));
-  border: 0.5px solid transparent;
+  border: none;
+  border-radius: var(--dsh-tab-radius, var(--dsw-radius-inset));
   background: var(--dsh-chrome-tab-bg, transparent);
   color: var(--dsw-alias-label-secondary);
   display: inline-flex;
@@ -63,12 +68,12 @@
   gap: 7px;
   cursor: pointer;
   user-select: none;
+  touch-action: none;
   overflow: visible;
   font-family: inherit;
   text-align: left;
   transition:
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
-    border-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     transform 180ms var(--ds-ease-spring-snappy);
@@ -106,11 +111,11 @@
   }
 }
 
-/* 0.5px × 14px separator between adjacent inactive tabs; hidden beside active or hovered tabs. */
+/* 0.5px x 14px separator between adjacent inactive tabs; hidden beside active or hovered tabs. */
 .tab:not(:first-child)::before {
   content: '';
   position: absolute;
-  left: -1.5px;
+  left: -2px;
   top: 50%;
   z-index: 1;
   width: 0.5px;
@@ -123,16 +128,18 @@
 
 .tabActive::before,
 .tabActive + .tab::before,
+.tabDragging::before,
+.tabDragging + .tab::before,
 .tabDropBefore::before {
   opacity: 0;
 }
 
-.tabDropBefore::after {
+.tabDropBefore::after,
+.tabDropAfter::after {
   content: '';
   position: absolute;
-  left: -2px;
-  top: 5px;
-  bottom: 5px;
+  top: 6px;
+  bottom: 6px;
   z-index: 2;
   width: 2px;
   border-radius: 99px;
@@ -142,6 +149,22 @@
   pointer-events: none;
   transform-origin: center;
   animation: dsh-tab-drop-beam var(--ds-duration-micro, 140ms) var(--ds-ease-spring-snappy) both;
+}
+
+.tabDropBefore::after {
+  left: -3px;
+}
+
+.tab:first-child.tabDropBefore::after {
+  left: -1px;
+}
+
+.tabDropAfter::after {
+  right: -3px;
+}
+
+.tab:last-child.tabDropAfter::after {
+  right: -1px;
 }
 
 @keyframes dsh-tab-drop-beam {
@@ -169,7 +192,6 @@
 
 .tabActive {
   background: var(--dsh-chrome-tab-active-bg);
-  border-color: var(--dsh-chrome-tab-active-border);
   box-shadow: var(--dsh-chrome-tab-active-shadow, none);
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
@@ -181,6 +203,27 @@
   }
 }
 
+.tab.tabDragging {
+  z-index: 3;
+  cursor: grabbing;
+  opacity: 1;
+  background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-base)));
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-elevation-prominent, 0 0 0 0.5px var(--dsw-alias-border-l3), 0 4px 12px rgba(0, 0, 0, 0.16));
+  transition: none;
+}
+
+@media (hover: hover) {
+  .tab.tabDragging:hover {
+    background: var(--dsh-panel-elevated-bg, var(--dsw-alias-bg-overlay, var(--dsw-alias-bg-base)));
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.tab.tabDragging .leadingIcon {
+  color: var(--dsw-alias-label-secondary);
+}
+
 .tab:focus-visible,
 .closeBtn:focus-visible,
 .newBtn:focus-visible,
@@ -189,53 +232,52 @@
   outline-offset: -2px;
 }
 
-.badge {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--dsh-badge-radius, var(--dsw-radius-xs));
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.02em;
-  text-transform: uppercase;
+.leadingIcon {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  background-color: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-tertiary);
+  transition: color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
+}
+
+.tabActive .leadingIcon {
   color: var(--dsw-alias-label-secondary);
 }
 
-.tone0 {
-  background-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 16%, transparent);
-  color: var(--dsw-alias-state-warn-primary);
+@media (hover: hover) {
+  .tab:hover .leadingIcon {
+    color: var(--dsw-alias-label-secondary);
+  }
 }
 
-.tone1 {
-  background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);
-  color: var(--dsw-alias-state-business-primary);
+.fallbackIcon {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
 }
 
-.tone2 {
-  background-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 16%, transparent);
-  color: var(--dsw-alias-state-success-primary);
+.leadingIcon > :global([data-slot='shell.titlebar.tabs.leading']):not(:empty) + .fallbackIcon {
+  display: none;
 }
 
-.tone3 {
-  background-color: color-mix(in srgb, var(--dsw-alias-state-done-primary) 16%, transparent);
-  color: var(--dsw-alias-state-done-primary);
-}
-
-.tone4 {
-  background-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 16%, transparent);
-  color: var(--dsw-alias-state-error-primary);
+.leadingIcon img {
+  -webkit-user-drag: none;
+  pointer-events: none;
 }
 
 .title {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 18px;
+  letter-spacing: -0.005em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -243,8 +285,8 @@
 
 .trailing {
   position: relative;
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -252,8 +294,8 @@
 }
 
 .dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   corner-shape: round;
   background: var(--dsw-alias-state-business-primary);
@@ -284,7 +326,7 @@
   inset: 0;
   border: 0;
   padding: 0;
-  border-radius: var(--dsh-badge-radius, var(--dsw-radius-xs));
+  border-radius: 5px;
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   display: inline-flex;
@@ -317,14 +359,20 @@
   }
 }
 
-.tab:focus-within .closeBtn,
-.tabActive:not(.hasDot) .closeBtn {
+.tab:focus-within .closeBtn {
   opacity: 0.78;
   pointer-events: auto;
 }
 
 .tab:focus-within .dot {
   opacity: 0;
+}
+
+@media (hover: none) {
+  .tabActive:not(.hasDot) .closeBtn {
+    opacity: 0.78;
+    pointer-events: auto;
+  }
 }
 
 .closeBtn:focus-visible {
@@ -340,12 +388,25 @@
   transition-timing-function: var(--ds-ease-micro-press);
 }
 
+.tab.tabDragging .closeBtn,
+.tab.tabDragging:focus-within .closeBtn {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .tab.tabDragging:hover .closeBtn {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
 .newBtn,
 .overflowBtn {
   flex: none;
-  width: 30px;
-  height: 30px;
-  border: 0.5px solid transparent;
+  width: 28px;
+  height: 28px;
+  border: 0;
   padding: 0;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
   background: transparent;
@@ -392,6 +453,7 @@
   .strip,
   .tab,
   .tab::before,
+  .leadingIcon,
   .dot,
   .closeBtn,
   .newBtn,
@@ -402,6 +464,7 @@
   .tab[data-entering='true'],
   .tabClosing,
   .tabDropBefore::after,
+  .tabDropAfter::after,
   .dotRunning {
     animation: none;
   }

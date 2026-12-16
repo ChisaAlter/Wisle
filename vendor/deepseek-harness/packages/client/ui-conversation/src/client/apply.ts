@@ -669,8 +669,6 @@ export function apply(ctx: Context, config?: SyncedConfig<ConversationConfig>): 
           activateView(sessionId, view)
           actions.setView(view)
         },
-        toggleRightbar: () => { ctx.get('layout')?.toggleRightbar?.() },
-        toggleTerminalDrawer: () => { ctx.get('layout')?.toggleTerminalDrawer() },
         renderDesktopTrailing: only => ctx.get('layout')?.renderDesktopTrailing?.(only) ?? null,
       }
     },

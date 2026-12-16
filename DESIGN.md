@@ -8,8 +8,8 @@ Wisle 桌面端与内置前端界面的统一视觉与交互规范。所有表�
 
 Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作台气质：界面退后一步，让对话内容、代码与任务成为视觉主角。
 
-- **Light 浅色基调**：洁净瓷白与浅冷灰画布（Base `#ffffff` / `#f0f2f5`），以克制的冷灰细描边与柔和层次阴影区分前景与背景，仅在关键主操作与品牌锚点使用钴蓝（`#2f6bff` / `#2563eb`）。
-- **Dark 深色基调**：中性石墨与深炭灰画布（Base `#181a1f` / `#111215`），通过低饱和明度阶梯、柔和暗影与 `inset 0 1px 0` 顶部微光斜边（bevel）呈现材质深度，而不是高对比度霓虹描边。
+- **Light 浅色基调**：洁净瓷白 / 矿物工作室灰白画布（Default `#ffffff` / `#f0f2f5`，Solid "Mineral Atelier" `#f1f4f9` + `#ffffff` 内容层），以克制的冷灰细描边与柔和层次阴影区分前景与背景，仅在关键主操作与品牌锚点使用钴蓝（`#2f6bff` / `#2563eb`）。
+- **Dark 深色基调**：中性石墨 / 深靛石板（Default `#181a1f` / `#111215`，Solid "Obsidian Studio" `#121722` / `#0a0d14`），通过低饱和明度阶梯、柔和暗影与 `inset 0 1px 0` 顶部微光斜边（bevel）呈现材质深度，而不是高对比度霓虹描边。
 - **Material & Motion 材质与动效**：支持 Solid（无特效高清晰）、Acrylic / Crystal（原生毛玻璃）与 Minimal（极简无阴影降级）；动效遵循统一物理缓动曲线（`--ds-ease-spring-smooth: cubic-bezier(0.22, 1, 0.36, 1)`，`--ds-duration-panel: 220ms`），并完全响应 `prefers-reduced-motion: reduce`。
 
 ---
@@ -110,7 +110,7 @@ Wisle 的界面追求**克制、清透、安静、有秩序感**的桌面工作�
 
 #### 其他主题族与消费端约定
 
-- **Derived Families**（[derive.ts](vendor/deepseek-harness/packages/client/ui-theme/src/derive.ts)）、**Codex / Claude 内置皮肤**（[builtin-families.ts](vendor/deepseek-harness/packages/client/ui-theme/src/builtin-families.ts)）与 **Optical / Glass 材质**（[optical-material.ts](vendor/deepseek-harness/packages/client/ui-theme/src/optical-material.ts)）均复用同一套 3 层方向性悬浮阶梯（Dark / Glass 在槽位 5 保留 `inset 0 1px 0` 顶部高光）。
+- **Solid Light / Dark（Mineral Atelier / Obsidian Studio）**（[design-platform.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/design-platform.css)）、**Derived Families**（[derive.ts](vendor/deepseek-harness/packages/client/ui-theme/src/derive.ts)）、**Codex / Claude 内置皮肤**（[builtin-families.ts](vendor/deepseek-harness/packages/client/ui-theme/src/builtin-families.ts)）与 **Optical / Glass 材质**（[optical-material.ts](vendor/deepseek-harness/packages/client/ui-theme/src/optical-material.ts)）均复用同一套 3 层方向性悬浮阶梯（Dark / Glass 在槽位 5 保留 `inset 0 1px 0` 顶部高光）。
 - **主输入框消费端**（[InputBar.module.css](vendor/deepseek-harness/packages/client/ui-conversation/src/client/skeleton/InputBar.module.css)）：`.card:not(.cardWorkspaceTrigger):focus-within` 将 `--dsh-composer-shadow` 与 `--dsh-composer-hover-shadow` 映射至 `var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))`。
 - **大肥鱼群聊输入框**（[bots-panels.css](vendor/dsh-whale/src/client/styles/bots-panels.css)）：`.dsh-bots-group-composer` 直接复用 `--dsh-composer-hover-shadow` 与 `--dsh-composer-focus-shadow`。
 - **极简无阴影降级**（[minimal.css](vendor/deepseek-harness/packages/client/ui-theme/src/styles/minimal.css)）：`[data-composer-card]:focus-within` 从 `1px` 中性边框平滑过渡到 `1.5px` 中性 `--dsh-composer-border-hover`（回退 `--dsw-alias-border-l4`），不画蓝色粗框。

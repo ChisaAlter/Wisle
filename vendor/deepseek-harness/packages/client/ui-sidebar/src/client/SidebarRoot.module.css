@@ -1138,7 +1138,7 @@
   justify-content: space-between;
   gap: 6px;
   height: 44px;
-  padding: 4px 0 2px 4px;
+  padding: 0 0 0 4px;
   margin-top: 2px;
   border-top: 0.5px solid var(--dsh-sidebar-dock-divider, var(--dsw-alias-border-l1));
   box-sizing: border-box;
@@ -1265,14 +1265,14 @@
 .topActions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   flex: none;
 }
 
 .topActions .iconButton {
   width: 30px;
   height: 30px;
-  border: 0.5px solid transparent;
+  border: 0;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
 }
 

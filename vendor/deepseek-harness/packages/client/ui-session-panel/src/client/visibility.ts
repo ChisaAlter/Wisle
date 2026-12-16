@@ -4,8 +4,9 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionPanelDockable, SessionPanelPresentation, SessionPanelProbes, SessionPanelVisibility } from './slots.ts'
 
 /** localStorage key of the docking preference. */
-export const PINNED_STORAGE_KEY = 'dsh.sessionPanel.pinned'
+export const PINNED_STORAGE_KEY = 'dsh.sessionPanel.dockedSessions'
 
+const NO_PINS: readonly SessionId[] = []
 const NO_SESSIONS: SessionPanelDockable = new Map()
 const NO_PROBES: SessionPanelProbes = new Map()
 
@@ -19,7 +20,7 @@ const NO_PROBES: SessionPanelProbes = new Map()
 export function presentationOf(
   fits: boolean, visibility: SessionPanelVisibility, sessionId: SessionId,
 ): SessionPanelPresentation | 'hidden' {
-  if (fits) return visibility.pinned ? 'docked' : 'hidden'
+  if (fits) return visibility.pinned.includes(sessionId) ? 'docked' : 'hidden'
   return visibility.overlay === sessionId ? 'overlay' : 'hidden'
 }
 
@@ -30,13 +31,12 @@ export function presentationOf(
  * while its Chat View's end gutter holds the docked panel and 0 otherwise,
  * and this state observes only that probe, so it hears the decision flip
  * and nothing while the window resizes on one side of it or the transcript
- * grows. Docking follows one preference for all Sessions; at most one
+ * grows. Only Sessions explicitly opened by the reader dock. At most one
  * Session's overlay is open, and it closes once its Session has room to dock
  * or no Chat View shows that Session any longer.
  */
 export class SessionPanelState {
-  // A stored value other than `false` keeps the default: the panel docks.
-  private readonly pinned = createSnapshotStore<unknown>(true, { persist: { name: PINNED_STORAGE_KEY } })
+  private readonly pinned = createSnapshotStore<unknown>(NO_PINS, { persist: { name: PINNED_STORAGE_KEY } })
   private readonly overlay = createSnapshotStore<SessionId | null>(null)
   private readonly room = createSnapshotStore<SessionPanelDockable>(NO_SESSIONS)
   private readonly fits = createSnapshotStore<SessionPanelProbes>(NO_PROBES)
@@ -44,14 +44,15 @@ export class SessionPanelState {
   private readonly owners = new Map<string, SessionId>()
   /** Stops observing each attached probe. */
   private readonly detachers = new Set<() => void>()
-  private current: SessionPanelVisibility = { pinned: this.pinned.getSnapshot() !== false, overlay: null }
+  private current: SessionPanelVisibility = { pinned: NO_PINS, overlay: null }
   /** Stops following the open overlay's gutter. */
   private unfollow: () => void = () => {}
 
   /** Combined visibility; the snapshot keeps its identity until a member changes. */
   readonly visibility: ObservableSnapshot<SessionPanelVisibility> = {
     getSnapshot: () => {
-      const pinned = this.pinned.getSnapshot() !== false
+      const stored = this.pinned.getSnapshot()
+      const pinned: readonly SessionId[] = Array.isArray(stored) && stored.every((id): id is SessionId => typeof id === 'string') ? stored : NO_PINS
       const overlay = this.overlay.getSnapshot()
       if (pinned !== this.current.pinned || overlay !== this.current.overlay) this.current = { pinned, overlay }
       return this.current
@@ -107,7 +108,8 @@ export class SessionPanelState {
     const dockable = this.room.getSnapshot().get(sessionId)
     if (dockable === undefined) return
     if (dockable) {
-      this.pinned.set(!this.visibility.getSnapshot().pinned)
+      const { pinned } = this.visibility.getSnapshot()
+      this.pinned.set(pinned.includes(sessionId) ? pinned.filter(id => id !== sessionId) : [...pinned, sessionId])
       this.setOverlay(null)
       return
     }

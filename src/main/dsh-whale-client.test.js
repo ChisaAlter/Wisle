@@ -30,6 +30,7 @@ const { act, createElement: h } = React;
 
 const ALL_SLOT_SPECS = [
   'sidebar.sections.before',
+  'shell.titlebar.tabs.leading',
   'conversation.session.header.leading',
   'conversation.session.header.actions',
   'conversation.hero.frame',
@@ -420,6 +421,7 @@ nodeTest('apply(ctx) registers every Orca Bots slot, single right-sidebar tab, B
 
   const hasSlot = (predicate) => host.registrations.some((r) => predicate(r.decl));
   assert.ok(hasSlot((d) => d.name === 'sidebar.sections.before' && d.id === 'dsh-bots'));
+  assert.ok(hasSlot((d) => d.name === 'shell.titlebar.tabs.leading' && d.id === 'dsh-bots-tab-leading'));
   assert.ok(hasSlot((d) => d.name === 'conversation.session.header.leading'));
   assert.ok(hasSlot((d) => d.name === 'conversation.session.header.actions' && d.id === 'dsh-bots-actions'));
   assert.ok(hasSlot((d) => d.name === 'conversation.hero.frame' && d.id === 'dsh-bots-frame'));
@@ -633,6 +635,7 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
 
   const slotComp = (predicate) => host.registrations.find((r) => predicate(r.decl))?.component;
   const SidebarComp = slotComp((d) => d.name === 'sidebar.sections.before');
+  const TabLeadingComp = slotComp((d) => d.name === 'shell.titlebar.tabs.leading');
   const LeadingComp = slotComp((d) => d.name === 'conversation.session.header.leading');
   const ActionsComp = slotComp((d) => d.name === 'conversation.session.header.actions');
   const FrameComp = slotComp((d) => d.name === 'conversation.hero.frame');
@@ -643,6 +646,15 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
   await act(async () => {
     root.render(h('div', null,
       h(SidebarComp, { wide: true }),
+      h('section', { id: 'bot-tab-leading' },
+        h(TabLeadingComp, { sessionId: 'sess-whale-home' }),
+      ),
+      h('section', { id: 'bot-tab-side-leading' },
+        h(TabLeadingComp, { sessionId: 'sess-whale-side' }),
+      ),
+      h('section', { id: 'normal-tab-leading' },
+        h(TabLeadingComp, { sessionId: 'ordinary-session-1' }),
+      ),
       h('section', { id: 'bot-header' },
         h(LeadingComp, { sessionId: 'sess-whale-home' }),
         h(ActionsComp, { sessionId: 'sess-whale-home' }),
@@ -666,6 +678,17 @@ domTest('Orca Bots components render sidebar, conversation header/frame, global 
     ));
   });
   await flush();
+
+  const botTabWrap = dom.window.document.querySelector('#bot-tab-leading .dsh-bots-avatar-wrap');
+  const botTabSideWrap = dom.window.document.querySelector('#bot-tab-side-leading .dsh-bots-avatar-wrap');
+  const normalTabSection = dom.window.document.querySelector('#normal-tab-leading');
+  assert.ok(botTabWrap, 'bot home session must render BotAvatar in shell.titlebar.tabs.leading');
+  assert.equal(botTabWrap.style.width, '18px');
+  assert.equal(botTabWrap.style.height, '18px');
+  assert.equal(botTabWrap.style.borderRadius, '5px');
+  assert.ok(botTabSideWrap, 'bot side chat session must render BotAvatar in shell.titlebar.tabs.leading');
+  assert.equal(botTabSideWrap.style.width, '18px');
+  assert.equal(normalTabSection?.children.length, 0, 'ordinary session must render null in shell.titlebar.tabs.leading');
 
   // Sidebar renders bots: multi-chat bot expands tree without parent-child double highlight;
   // single-chat bot omits redundant Home Chat subrow and fold button.

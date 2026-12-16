@@ -29,7 +29,7 @@ test('injected chrome script omits the marketplace window-control', () => {
 });
 
 test('injected chrome owns only the window-control plate', () => {
-  assert.match(injectSource, /const CAPTION_HEIGHT = 44/);
+  assert.match(injectSource, /const CAPTION_HEIGHT = 40/);
   assert.match(injectSource, /addEventListener\('pointerdown'/);
   assert.match(injectSource, /pointer-events:\s*none/);
   assert.match(injectSource, /--dshd-wco-controls/);
@@ -54,7 +54,14 @@ test('injected silhouette keeps a hairline ring element that maximization remove
   // and no client stylesheet can collide with body's pseudo-elements.
   assert.match(injectSource, /FRAME_RING_ID = 'dshd-frame-ring'/);
   assert.match(injectSource, /box-shadow: inset 0 0 0 var\(--dsh-window-hairline, 1px\) var\(--dsh-window-ring, var\(--dsw-alias-border-l2\)\)/);
-  assert.match(injectSource, /html\[data-dsh-backdrop="acrylic"\] #\$\{FRAME_CANVAS_ID\},\s*html\[data-dsh-backdrop="crystal"\] #\$\{FRAME_CANVAS_ID\} \{\s*background: transparent;/);
+  assert.match(
+    injectSource,
+    /html\[data-window-material-supported\]\[data-dsh-backdrop="acrylic"\] #\$\{FRAME_CANVAS_ID\},\s*html\[data-window-crystal-supported\]\[data-dsh-backdrop="crystal"\] #\$\{FRAME_CANVAS_ID\} \{\s*background: transparent;/,
+  );
+  assert.doesNotMatch(
+    injectSource,
+    /html\[data-dsh-backdrop="(?:acrylic|crystal)"\] #\$\{FRAME_CANVAS_ID\}/,
+  );
   assert.match(injectSource, /html\[data-window-maximized\] #\$\{FRAME_RING_ID\} \{\s*display: none;/);
   // The ring must live inside body: --dsw-alias-* tokens are declared on
   // body, so a sibling element would only ever resolve the fallback color.
@@ -98,11 +105,11 @@ test('injected measure publishes window-control insets with an 8px plate margin'
   vm.runInContext(domSource, context);
   vm.runInContext(injectSource, context);
   assert.equal(cssVars['--dshd-wco-controls'], '126px');
-  assert.equal(cssVars['--dshd-wco-caption'], '44px');
+  assert.equal(cssVars['--dshd-wco-caption'], '40px');
   assert.equal(cssVars['--dshd-wco-pad'], undefined);
   const style = context.document.getElementById('dshd-shell-integrated-chrome');
   assert.ok(style);
-  assert.match(style.textContent, /--dsh-frame-top-clearance:\s*44px;/);
+  assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
   assert.match(style.textContent, /--dsh-frame-overlay-top:\s*calc\(var\(--dsh-frame-top-clearance\) \+ 20px\);/);
   assert.match(style.textContent, /html\[data-fullscreen\]\s*\{\s*--dsh-frame-overlay-top:\s*20px;/);
   const host = context.document.getElementById('dshd-shell-controls');
@@ -110,8 +117,8 @@ test('injected measure publishes window-control insets with an 8px plate margin'
   assert.equal(host.style.top, '0px');
   assert.equal(host.style.right, '0px');
   assert.equal(host.style.width, '126px');
-  assert.equal(host.style.height, '44px');
-  assert.equal(host.style.padding, '7px 8px');
+  assert.equal(host.style.height, '40px');
+  assert.equal(host.style.padding, '6px 8px');
   assert.equal(context.document.getElementById('dshd-shell-drag-strip'), null);
   assert.equal(context.document.querySelector('[data-dshd-shell-drag]'), null);
   assert.equal(context.document.querySelector('[data-dshd-shell-hit]'), null);
@@ -128,6 +135,15 @@ test('Mac chrome leaves system controls native and returns the right inset to th
   assert.equal(cssVars['--dshd-wco-controls'], '8px');
   assert.equal(context.document.querySelectorAll('#dshd-shell-controls').length, 1);
   assert.ok(context.document.getElementById('dshd-frame-ring'));
+  const styleNode = context.document.getElementById('dshd-shell-integrated-chrome');
+  assert.match(
+    styleNode.textContent,
+    /html\[data-window-material-supported\]\[data-dsh-backdrop="acrylic"\] #dshd-frame-canvas,\s*html\[data-window-crystal-supported\]\[data-dsh-backdrop="crystal"\] #dshd-frame-canvas \{\s*background: transparent;/,
+  );
+  assert.doesNotMatch(
+    styleNode.textContent,
+    /html\[data-dsh-backdrop="(?:acrylic|crystal)"\] #dshd-frame-canvas/,
+  );
 });
 
 test('injected window controls defer close to click while keeping minimize/maximize responsive on pointerdown', () => {
@@ -433,6 +449,51 @@ test('unchanged measure skips redundant DOM/CSS-var writes and defers getCompute
   assert.equal(computedCalls, 1);
   rafQueue.shift()();
   assert.equal(computedCalls, 2);
+});
+
+test('toggling data-desktop-tabs switches chrome metrics between 40px tabs and 44px classic and reports desktopTabs', () => {
+  const cssVars = {};
+  const reported = [];
+  const sandbox = createInjectSandbox({
+    cssVars,
+    shell: {
+      reportChrome: (sample) => reported.push(sample),
+    },
+  });
+  const context = vm.createContext(sandbox);
+  vm.runInContext(domSource, context);
+  vm.runInContext(injectSource, context);
+
+  const host = context.document.getElementById('dshd-shell-controls');
+  const style = context.document.getElementById('dshd-shell-integrated-chrome');
+  const themeObserver = sandbox.__test.observers[1];
+  assert.equal(host.style.height, '40px');
+  assert.equal(host.style.padding, '6px 8px');
+  assert.equal(cssVars['--dshd-wco-caption'], '40px');
+  assert.equal(reported.length, 1);
+  assert.deepEqual({ ...reported.at(-1) }, { bg: '#ffffff', desktopTabs: true });
+
+  context.document.documentElement.setAttribute('data-desktop-tabs', 'false');
+  themeObserver.callback([{ attributeName: 'data-desktop-tabs' }], themeObserver);
+  sandbox.__test.runTimers();
+  assert.equal(host.style.height, '44px');
+  assert.equal(host.style.padding, '7px 8px');
+  assert.equal(cssVars['--dshd-wco-caption'], '44px');
+  assert.match(style.textContent, /--dsh-frame-top-clearance:\s*44px;/);
+  assert.match(style.textContent, /height:\s*30px;/);
+  assert.equal(reported.length, 2);
+  assert.deepEqual({ ...reported.at(-1) }, { bg: '#ffffff', desktopTabs: false });
+
+  context.document.documentElement.setAttribute('data-desktop-tabs', 'true');
+  themeObserver.callback([{ attributeName: 'data-desktop-tabs' }], themeObserver);
+  sandbox.__test.runTimers();
+  assert.equal(host.style.height, '40px');
+  assert.equal(host.style.padding, '6px 8px');
+  assert.equal(cssVars['--dshd-wco-caption'], '40px');
+  assert.match(style.textContent, /--dsh-frame-top-clearance:\s*40px;/);
+  assert.match(style.textContent, /height:\s*28px;/);
+  assert.equal(reported.length, 3);
+  assert.deepEqual({ ...reported.at(-1) }, { bg: '#ffffff', desktopTabs: true });
 });
 
 function createInjectSandbox(options = {}) {

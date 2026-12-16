@@ -307,6 +307,8 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(materialRules).not.toContain('transform: translateZ(0);')
     expect(materialRules).not.toContain('mask-composite:')
     expect(materialCss).toContain('background-clip: padding-box;')
+    expect(materialCss).toContain("[data-dsh-frame-region='sidebar']")
+    expect(materialCss).not.toContain('.sidebarCol')
     expect(materialCss).toContain("[data-dsh-backdrop='acrylic']")
     expect(materialCss).toContain("[data-dsh-backdrop='crystal']")
 
@@ -447,9 +449,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       expect(dark['--dsh-sidebar-row-selected-bg']).toBe('rgba(255, 255, 255, 0.117)')
       expect(dark['--dsh-sidebar-row-hover-bg']).toBe('rgba(255, 255, 255, 0.065)')
       expect(dark['--dsh-sidebar-row-selected-border']).toBe('rgba(255, 255, 255, 0.14)')
-      expect(dark['--dsh-sidebar-row-selected-shadow']).toBe(
-        '0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10)',
-      )
+      expect(dark['--dsh-sidebar-row-selected-shadow']).toBe('0 1px 2px rgba(0, 0, 0, 0.10)')
 
       const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
       expect(light['--dsh-sidebar-row-selected-bg']).toBe('color-mix(in srgb, #ffffff 45%, transparent)')
@@ -465,9 +465,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       expect(dark['--dsh-sidebar-row-selected-bg']).toBe('rgba(255, 255, 255, 0.121)')
       expect(dark['--dsh-sidebar-row-hover-bg']).toBe('rgba(255, 255, 255, 0.065)')
       expect(dark['--dsh-sidebar-row-selected-border']).toBe('rgba(255, 255, 255, 0.14)')
-      expect(dark['--dsh-sidebar-row-selected-shadow']).toBe(
-        '0 2px 8px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10)',
-      )
+      expect(dark['--dsh-sidebar-row-selected-shadow']).toBe('0 1px 2px rgba(0, 0, 0, 0.10)')
 
       const light = computeOpticalMaterial({ backdrop, mode: 'light', glassOpacity: 40 })
       expect(light['--dsh-sidebar-row-selected-bg']).toBe('color-mix(in srgb, #ffffff 66%, transparent)')
@@ -763,7 +761,23 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(materialCss).not.toMatch(/--dsw-menu-backdrop-filter\s*:/)
   })
 
-  it('keeps composer focus elevation restrained with layered floating shadows across base, derived, and glass modes', () => {
+  it('uses lifted frosted rgba tab fill in dark translucent modes without inset top border shadow', () => {
+    for (const backdrop of ['gradient', 'wallpaper', 'acrylic', 'crystal'] as const) {
+      const dark = computeOpticalMaterial({ backdrop, mode: 'dark', glassOpacity: 40 })
+      expect(dark['--dsh-chrome-tab-active-bg'], `${backdrop} dark tab`).toMatch(/^rgba\(255,\s*255,\s*255,\s*0\./)
+    }
+    const transparentDark = computeOpticalMaterial({ backdrop: 'wallpaper', mode: 'dark', glassOpacity: 40, transparent: true })
+    expect(transparentDark['--dsh-chrome-tab-active-bg']).toBe('rgba(255, 255, 255, 0.14)')
+
+    const lightDerive = deriveThemeTokens(LIGHT, 'light')
+    const darkDerive = deriveThemeTokens(DARK, 'dark')
+    expect(lightDerive['--dsh-chrome-tab-active-shadow']).not.toContain('inset 0 1px 0')
+    expect(darkDerive['--dsh-chrome-tab-active-shadow']).not.toContain('inset 0 1px 0')
+    expect(darkDerive['--dsh-viewpill-active-shadow']).toBe('0 1px 2px rgb(0 0 0 / 0.12)')
+    expect(darkDerive['--dsh-sidebar-row-selected-shadow']).toBe('0 1px 2px rgb(0 0 0 / 0.12)')
+  })
+
+  it('keeps composer focus elevation restrained with layered floating shadows across solid, base, derived, and glass modes', () => {
     const platformCss = readFileSync(
       fileURLToPath(new URL('../src/styles/design-platform.css', import.meta.url)),
       'utf8',
@@ -773,7 +787,7 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
       'utf8',
     )
     const focusShadowBlocks = [...platformCss.matchAll(/--dsh-composer-focus-shadow:[\s\S]*?;/g)].map(m => m[0])
-    expect(focusShadowBlocks.length).toBe(2)
+    expect(focusShadowBlocks.length).toBe(4)
     for (const block of focusShadowBlocks) {
       expect(block).not.toContain('--dsw-alias-state-business-primary')
       expect(block).not.toContain('rgba(37, 99, 235')

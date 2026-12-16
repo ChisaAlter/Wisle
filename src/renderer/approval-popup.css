@@ -55,6 +55,7 @@ body {
 }
 
 .strip {
+  position: relative;
   flex: 0 0 auto;
   height: 40px;
   padding: 0 12px 0 16px;
@@ -62,7 +63,19 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  border-bottom: none;
+}
+
+.strip::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: -0.5px;
+  left: 0;
+  z-index: 1;
+  height: 0;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  pointer-events: none;
 }
 
 .strip-status {
@@ -366,7 +379,7 @@ body {
   font-family: inherit;
   font-size: 10px;
   font-weight: 500;
-  line-height: 1;
+  line-height: 14px;
 }
 
 .action-kbd[hidden] {

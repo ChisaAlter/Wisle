@@ -482,3 +482,33 @@ test('did-navigate-in-page on harness window uses lightweight alive probe instea
     restore();
   }
 });
+
+test('shell:chrome-metrics updates macOS traffic light position for desktopTabs true/false', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { configurable: true, value: 'darwin' });
+  const win = chromeTestWindow();
+  const harnessUrl = 'http://127.0.0.1:3080/';
+  win.harnessWc = {
+    mainFrame: { url: harnessUrl },
+    isDestroyed: () => false,
+    getURL: () => harnessUrl,
+  };
+  const { chrome, ipcListeners, restore } = loadChrome({ mainWindow: win });
+  try {
+    chrome.attachIntegratedChrome(win);
+    assert.deepEqual(win.buttonPosition, { x: 16, y: 18 });
+
+    const listener = ipcListeners.get('shell:chrome-metrics');
+    assert.equal(typeof listener, 'function');
+    const event = { sender: win.harnessWc, senderFrame: win.harnessWc.mainFrame };
+
+    listener(event, { bg: '#181a1f', desktopTabs: true });
+    assert.deepEqual(win.buttonPosition, { x: 16, y: 13 });
+
+    listener(event, { desktopTabs: false });
+    assert.deepEqual(win.buttonPosition, { x: 16, y: 18 });
+  } finally {
+    restore();
+    Object.defineProperty(process, 'platform', platform);
+  }
+});

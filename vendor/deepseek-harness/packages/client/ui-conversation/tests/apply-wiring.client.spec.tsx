@@ -192,18 +192,14 @@ describe('target-neutral Conversation apply wiring', () => {
     await b.runtime.dispose()
   })
 
-  it('wires optional layout shellMode, chrome, toggles, and desktop trailing into header slots', async () => {
+  it('wires shell mode, layout state and desktop controls into header slots', async () => {
     const b = await bench()
     const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
     const chrome = createSnapshotStore({ rightbarShown: true, terminalDrawerOpen: true })
-    const toggleRightbar = vi.fn(() => true)
-    const toggleTerminalDrawer = vi.fn()
     const renderDesktopTrailing = vi.fn((only?: string) => `slot:${only ?? 'all'}`)
     b.runtime.ctx.provide('layout', {
       shellMode,
       chrome,
-      toggleRightbar,
-      toggleTerminalDrawer,
       renderDesktopTrailing,
     } as never)
 
@@ -219,10 +215,6 @@ describe('target-neutral Conversation apply wiring', () => {
     ) as Partial<ConversationSessionHeaderInjected>
     expect(rawSessionHeader.hooks?.shellMode).toBe(shellMode)
     expect(rawSessionHeader.hooks?.layoutChrome).toBe(chrome)
-    rawSessionHeader.toggleRightbar?.()
-    rawSessionHeader.toggleTerminalDrawer?.()
-    expect(toggleRightbar).toHaveBeenCalledOnce()
-    expect(toggleTerminalDrawer).toHaveBeenCalledOnce()
     expect(rawSessionHeader.renderDesktopTrailing?.('git-actions')).toBe('slot:git-actions')
     expect(renderDesktopTrailing).toHaveBeenCalledWith('git-actions')
     await b.runtime.dispose()

@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { allowAllAccess, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
@@ -12,7 +15,13 @@ import { SessionTabBar } from '../src/client/SessionTabBar.tsx'
 const sid = (id: string) => id as SessionId
 const useResource = (() => ({ status: 'none' as const, value: undefined, failure: undefined })) as GlobalStandardProps['useResource']
 
-function makeSession(id: string, title: string, active = false, blank = false): SessionSummary {
+function makeSession(
+  id: string,
+  title: string,
+  active = false,
+  blank = false,
+  extra?: Partial<SessionSummary>,
+): SessionSummary {
   return {
     id: sid(id),
     displayTitle: title,
@@ -20,10 +29,15 @@ function makeSession(id: string, title: string, active = false, blank = false): 
     blank,
     updatedAt: 1,
     retainedBy: active ? { mainView: 1 } : {},
+    ...extra,
   }
 }
 
-function makeHarness(initialSessions: readonly SessionSummary[]) {
+function makeHarness(
+  initialSessions: readonly SessionSummary[],
+  renderLeadingSlot?: (sessionId: SessionId) => ReactNode,
+  phase: SessionListState['phase'] = 'ready',
+) {
   const openSession = vi.fn()
   const startSession = vi.fn()
   const focusConversation = vi.fn()
@@ -31,7 +45,7 @@ function makeHarness(initialSessions: readonly SessionSummary[]) {
   const buildList = (items: readonly SessionSummary[]): SessionListState => ({
     ids: items.map(s => s.id),
     byId: Object.fromEntries(items.map(s => [s.id, s])),
-    phase: 'ready',
+    phase,
     projectionsBySession: {},
   })
 
@@ -52,6 +66,14 @@ function makeHarness(initialSessions: readonly SessionSummary[]) {
     error: null,
   }
 
+  const renderSlot = renderLeadingSlot
+    ? ((name: string, owner: { sessionId?: SessionId }) => (
+        name === 'shell.titlebar.tabs.leading' && owner.sessionId !== undefined
+          ? <span data-slot="shell.titlebar.tabs.leading">{renderLeadingSlot(owner.sessionId)}</span>
+          : null
+      )) as never
+    : undefined
+
   const element = (activePanelId: string | null = null) => (
     <SessionTabBar
       useSessions={sel => sel(listState)}
@@ -62,6 +84,7 @@ function makeHarness(initialSessions: readonly SessionSummary[]) {
       useResource={useResource}
       useContextMenu={contextMenuHook()}
       {...allowAllAccess}
+      {...renderSlot === undefined ? {} : { renderSlot }}
       openSession={openSession}
       startSession={startSession}
       focusConversation={focusConversation}
@@ -387,5 +410,346 @@ describe('SessionTabBar', () => {
     tab2.focus()
     fireEvent.keyDown(tab2, { key: 'Enter' })
     expect(h.focusConversation).toHaveBeenCalledOnce()
+  })
+
+  it('renders lightweight stroke fallback icons without monogram squares and mounts custom leading slot avatars', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s-plain', 's-preset', 's-bot']))
+    makeHarness(
+      [
+        makeSession('s-plain', '普通会话', true),
+        makeSession('s-preset', '预设会话', false, false, { projectionValues: { agentPreset: 'architect' } }),
+        makeSession('s-bot', '千咲', false, false, { presentation: { owner: 'dsh-whale', title: '千咲' } }),
+      ],
+      sessionId => (sessionId === sid('s-bot') ? <img data-testid="bot-tab-avatar" alt="千咲" /> : null),
+    )
+
+    const plainTab = document.querySelector<HTMLElement>('[data-dsh-session-tab="s-plain"]')!
+    const presetTab = document.querySelector<HTMLElement>('[data-dsh-session-tab="s-preset"]')!
+    const botTab = document.querySelector<HTMLElement>('[data-dsh-session-tab="s-bot"]')!
+
+    const plainIcon = plainTab.querySelector('[data-dsh-session-tab-fallback-icon] svg')
+    expect(plainIcon).not.toBeNull()
+    expect(plainIcon?.getAttribute('width')).toBe('16')
+    expect(plainIcon?.getAttribute('height')).toBe('16')
+    expect(plainTab.textContent).toBe('普通会话')
+    const presetIcon = presetTab.querySelector('[data-icon="dsw-icon-agent-preset-outline-medium"]')
+    expect(presetIcon).not.toBeNull()
+    expect(presetIcon?.getAttribute('width')).toBe('16')
+    expect(presetIcon?.getAttribute('height')).toBe('16')
+    expect(botTab.querySelector('[data-testid="bot-tab-avatar"]')).not.toBeNull()
+  })
+
+  it('keeps 40px strip, 30px borderless capsule tabs, 18px slots, explicit natural width, and no gradient fade mask in CSS', () => {
+    const cssText = readFileSync(
+      resolve(__dirname, '../src/client/SessionTabBar.module.css'),
+      'utf8',
+    ).replace(/\/\*[\s\S]*?\*\//g, ' ')
+
+    expect(cssText).toMatch(/\.bar\s*\{[^}]*height:\s*100%;/s)
+    expect(cssText).toMatch(/\.strip\s*\{[^}]*height:\s*100%;/s)
+    expect(cssText).not.toMatch(/\.stripOverflow\b/)
+    expect(cssText).not.toMatch(/mask-image\s*:/)
+    expect(cssText).toMatch(/\.tab\s*\{[^}]*flex:\s*0\s+1\s+196px;[^}]*width:\s*196px;/s)
+    expect(cssText).toMatch(/\.tab\s*\{[^}]*min-width:\s*116px;[^}]*max-width:\s*216px;[^}]*height:\s*30px;[^}]*border:\s*none;/s)
+    expect(cssText).toMatch(/\.tab\.tabDragging\s*\{[^}]*opacity:\s*1;[^}]*background:\s*var\(--dsh-panel-elevated-bg/s)
+    expect(cssText).toMatch(/\.title\s*\{[^}]*line-height:\s*18px;/s)
+    expect(cssText).not.toMatch(/\.title\s*\{[^}]*padding-(?:top|bottom):/s)
+    expect(cssText).toMatch(/\.leadingIcon\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/s)
+    expect(cssText).toMatch(/\.trailing\s*\{[^}]*width:\s*18px;[^}]*height:\s*18px;/s)
+    expect(cssText).not.toMatch(/^.tabActive:not\(\.hasDot\)\s+\.closeBtn\s*\{/m)
+    expect(cssText).toMatch(/@media\s*\(hover:\s*none\)\s*\{\s*\.tabActive:not\(\.hasDot\)\s+\.closeBtn/s)
+  })
+
+  function mockSequentialTabRects(width = 196, gap = 4): HTMLElement[] {
+    const tabs = Array.from(document.querySelectorAll<HTMLElement>('[data-dsh-session-tab]'))
+    tabs.forEach((tab, index) => {
+      const left = index * (width + gap)
+      vi.spyOn(tab, 'getBoundingClientRect').mockReturnValue({
+        x: left,
+        y: 5,
+        left,
+        top: 5,
+        right: left + width,
+        bottom: 35,
+        width,
+        height: 30,
+        toJSON: () => ({}),
+      })
+    })
+    return tabs
+  }
+
+  function pointerDragTab(
+    tab: HTMLElement,
+    startX: number,
+    endX: number,
+    options?: {
+      readonly button?: number
+      readonly pointerId?: number
+      readonly endEvent?: 'pointerup' | 'pointercancel' | 'escape' | 'blur'
+      readonly midCheck?: () => void
+    },
+  ): void {
+    const button = options?.button ?? 0
+    const pointerId = options?.pointerId ?? 1
+    fireEvent.pointerDown(tab, { button, clientX: startX, clientY: 20, pointerId })
+    fireEvent.pointerMove(window, { clientX: endX, clientY: 20, pointerId })
+    options?.midCheck?.()
+    const endEvent = options?.endEvent ?? 'pointerup'
+    if (endEvent === 'pointerup') {
+      fireEvent.pointerUp(window, { clientX: endX, clientY: 20, pointerId })
+    } else if (endEvent === 'pointercancel') {
+      fireEvent.pointerCancel(window, { clientX: endX, clientY: 20, pointerId })
+    } else if (endEvent === 'escape') {
+      fireEvent.keyDown(window, { key: 'Escape' })
+    } else {
+      fireEvent.blur(window)
+    }
+  }
+
+  it('reorders tabs forward, to trailing end, and backward via pointer drag and persists order', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 's2', 's3']))
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+      makeSession('s3', '会话三', false),
+    ])
+    expect(h.tabIds()).toEqual(['s1', 's2', 's3'])
+
+    // Forward: drag s1 (0..196) past s2 midpoint (298) -> before s3 -> [s2, s1, s3].
+    let tabs = mockSequentialTabRects()
+    pointerDragTab(tabs[0]!, 80, 320, {
+      midCheck: () => {
+        expect(tabs[0]!.getAttribute('data-dragging')).toBe('true')
+        expect(tabs[1]!.style.transform).toBe('translateX(-200px)')
+        expect(tabs[2]!.style.transform).toBe('')
+        expect(tabs[2]!.getAttribute('data-drop-before')).toBe('true')
+        expect(tabs[2]!.getAttribute('data-drop-after')).toBeNull()
+      },
+    })
+    expect(h.tabIds()).toEqual(['s2', 's1', 's3'])
+    expect(tabs[1]!.style.transform).toBe('')
+    expect(JSON.parse(window.localStorage.getItem('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual(['s2', 's1', 's3'])
+    expect(document.querySelector('[data-dragging="true"]')).toBeNull()
+    expect(document.querySelector('[data-drop-before="true"]')).toBeNull()
+
+    // Trailing end: drag s2 (now index 0) past s3 midpoint (498) -> after s3 -> [s1, s3, s2].
+    tabs = mockSequentialTabRects()
+    pointerDragTab(tabs[0]!, 80, 540, {
+      midCheck: () => {
+        expect(tabs[0]!.getAttribute('data-dragging')).toBe('true')
+        expect(tabs[1]!.style.transform).toBe('translateX(-200px)')
+        expect(tabs[2]!.style.transform).toBe('translateX(-200px)')
+        expect(tabs[2]!.getAttribute('data-drop-after')).toBe('true')
+      },
+    })
+    expect(h.tabIds()).toEqual(['s1', 's3', 's2'])
+    expect(JSON.parse(window.localStorage.getItem('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual(['s1', 's3', 's2'])
+
+    // Backward to start: drag s2 (index 2) before s1 midpoint (98) -> before s1 -> [s2, s1, s3].
+    tabs = mockSequentialTabRects()
+    pointerDragTab(tabs[2]!, 500, 40, {
+      midCheck: () => {
+        expect(tabs[2]!.getAttribute('data-dragging')).toBe('true')
+        expect(tabs[0]!.style.transform).toBe('translateX(200px)')
+        expect(tabs[1]!.style.transform).toBe('translateX(200px)')
+        expect(tabs[0]!.getAttribute('data-drop-before')).toBe('true')
+      },
+    })
+    expect(h.tabIds()).toEqual(['s2', 's1', 's3'])
+    expect(tabs[0]!.style.transform).toBe('')
+    expect(tabs[1]!.style.transform).toBe('')
+    expect(JSON.parse(window.localStorage.getItem('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual(['s2', 's1', 's3'])
+  })
+
+  it('keeps active session unchanged when dragging an inactive tab and suppresses trailing click, while short clicks still select', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 's2', 's3']))
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+      makeSession('s3', '会话三', false),
+    ])
+    const tabs = mockSequentialTabRects()
+
+    // Drag inactive s3 before s1 and fire the browser's trailing synthetic click.
+    pointerDragTab(tabs[2]!, 500, 40)
+    fireEvent.click(tabs[2]!)
+    expect(h.tabIds()).toEqual(['s3', 's1', 's2'])
+    expect(h.openSession).not.toHaveBeenCalled()
+    expect(document.querySelector('[data-dsh-session-tab="s1"]')?.getAttribute('aria-selected')).toBe('true')
+
+    // Below-threshold movement (< 5px) followed by click still selects the tab normally.
+    const nextTabs = mockSequentialTabRects()
+    pointerDragTab(nextTabs[0]!, 80, 82, {
+      midCheck: () => {
+        expect(nextTabs[0]!.getAttribute('data-dragging')).toBeNull()
+      },
+    })
+    fireEvent.click(nextTabs[0]!)
+    expect(h.openSession).toHaveBeenCalledWith(sid('s3'))
+  })
+
+  it('ignores close button pointerdown, single-tab drags, and non-primary buttons', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 's2']))
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+    ])
+    const tabs = mockSequentialTabRects()
+    const close2 = document.querySelector<HTMLButtonElement>('[data-dsh-session-tab-close="s2"]')!
+
+    // Pressing on close button must not start a drag.
+    fireEvent.pointerDown(close2, { button: 0, clientX: 380, clientY: 20, pointerId: 1 })
+    fireEvent.pointerMove(window, { clientX: 40, clientY: 20, pointerId: 1 })
+    expect(tabs[1]!.getAttribute('data-dragging')).toBeNull()
+    fireEvent.pointerUp(window, { clientX: 40, clientY: 20, pointerId: 1 })
+    expect(h.tabIds()).toEqual(['s1', 's2'])
+
+    // Right-click pointerdown must not start a drag.
+    pointerDragTab(tabs[1]!, 300, 40, {
+      button: 2,
+      midCheck: () => {
+        expect(tabs[1]!.getAttribute('data-dragging')).toBeNull()
+      },
+    })
+    expect(h.tabIds()).toEqual(['s1', 's2'])
+
+    // Closing s2 leaves a single tab, which cannot enter drag state.
+    fireEvent.click(close2)
+    expect(h.tabIds()).toEqual(['s1'])
+    const soleTabs = mockSequentialTabRects()
+    pointerDragTab(soleTabs[0]!, 80, 300, {
+      midCheck: () => {
+        expect(soleTabs[0]!.getAttribute('data-dragging')).toBeNull()
+      },
+    })
+    expect(h.tabIds()).toEqual(['s1'])
+  })
+
+  it('cancels pointer drag cleanly on Escape, pointercancel, and window blur without mutating order', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 's2', 's3']))
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+      makeSession('s3', '会话三', false),
+    ])
+
+    for (const endEvent of ['escape', 'pointercancel', 'blur'] as const) {
+      const tabs = mockSequentialTabRects()
+      pointerDragTab(tabs[2]!, 500, 40, {
+        endEvent,
+        midCheck: () => {
+          expect(tabs[2]!.getAttribute('data-dragging')).toBe('true')
+          expect(tabs[0]!.getAttribute('data-drop-before')).toBe('true')
+        },
+      })
+      fireEvent.click(tabs[2]!)
+      expect(h.tabIds()).toEqual(['s1', 's2', 's3'])
+      expect(JSON.parse(window.localStorage.getItem('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual(['s1', 's2', 's3'])
+      expect(document.querySelector('[data-dragging="true"]')).toBeNull()
+      expect(document.querySelector('[data-drop-before="true"]')).toBeNull()
+      expect(tabs[0]!.style.transform).toBe('')
+      expect(tabs[1]!.style.transform).toBe('')
+      expect(h.openSession).not.toHaveBeenCalled()
+    }
+  })
+
+  it('keeps click suppressed after Escape until the delayed pointerup release, then restores normal clicks', async () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 's2', 's3']))
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+      makeSession('s3', '会话三', false),
+    ])
+    const tabs = mockSequentialTabRects()
+
+    fireEvent.pointerDown(tabs[2]!, { button: 0, clientX: 500, clientY: 20, pointerId: 7 })
+    fireEvent.pointerMove(window, { clientX: 40, clientY: 20, pointerId: 7 })
+    expect(tabs[2]!.getAttribute('data-dragging')).toBe('true')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(tabs[2]!.getAttribute('data-dragging')).toBeNull()
+
+    // Wait past any 0ms timer while mouse button is still held down, then release & fire click.
+    await new Promise((done) => { window.setTimeout(done, 15) })
+    fireEvent.pointerUp(window, { clientX: 40, clientY: 20, pointerId: 7 })
+    fireEvent.click(tabs[2]!)
+    expect(h.tabIds()).toEqual(['s1', 's2', 's3'])
+    expect(h.openSession).not.toHaveBeenCalled()
+
+    // Next fresh click selects normally.
+    fireEvent.pointerDown(tabs[2]!, { button: 0, clientX: 500, clientY: 20, pointerId: 8 })
+    fireEvent.pointerUp(window, { clientX: 500, clientY: 20, pointerId: 8 })
+    fireEvent.click(tabs[2]!)
+    expect(h.openSession).toHaveBeenCalledWith(sid('s3'))
+  })
+
+  it('preserves hidden non-ready tab IDs in storage and keeps keyboard roving focus in the reordered sequence', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 'pending-hidden', 's2', 's3']))
+    const h = makeHarness(
+      [
+        makeSession('s1', '会话一', true),
+        makeSession('s2', '会话二', false),
+        makeSession('s3', '会话三', false),
+      ],
+      undefined,
+      'pending',
+    )
+    expect(h.tabIds()).toEqual(['s1', 's2', 's3'])
+
+    const tabs = mockSequentialTabRects()
+    pointerDragTab(tabs[2]!, 500, 40)
+    expect(h.tabIds()).toEqual(['s3', 's1', 's2'])
+    expect(JSON.parse(window.localStorage.getItem('dsh.desktop.sessionTabs.v1') ?? '[]')).toEqual([
+      's3', 'pending-hidden', 's1', 's2',
+    ])
+
+    const tab3 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s3"]')!
+    const tab1 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s1"]')!
+    const tab2 = document.querySelector<HTMLDivElement>('[data-dsh-session-tab="s2"]')!
+    tab1.focus()
+    fireEvent.keyDown(tab1, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(tab3)
+    fireEvent.keyDown(tab3, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tab1)
+    fireEvent.keyDown(tab1, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(tab2)
+  })
+
+  it('places an already-open sidebar session cleanly before or after a target tab without off-by-one shift', () => {
+    window.localStorage.setItem('dsh.desktop.sessionTabs.v1', JSON.stringify(['s1', 's2', 's3']))
+    const h = makeHarness([
+      makeSession('s1', '会话一', true),
+      makeSession('s2', '会话二', false),
+      makeSession('s3', '会话三', false),
+    ])
+    const dataTransfer = {
+      types: ['application/x-dsh-session'],
+      dropEffect: 'none',
+      getData: (type: string) => (type === 'application/x-dsh-session' ? 's1' : ''),
+    }
+
+    const dispatchDrag = (
+      type: 'dragover' | 'drop',
+      target: HTMLElement,
+      clientX: number,
+    ): void => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, clientY: 20 })
+      Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+      fireEvent(target, event)
+    }
+
+    // Drag already-open s1 onto left half of s3 (400..596) -> inserts right before s3 -> [s2, s1, s3].
+    let tabs = mockSequentialTabRects()
+    dispatchDrag('dragover', tabs[2]!, 430)
+    expect(tabs[2]!.getAttribute('data-drop-before')).toBe('true')
+    dispatchDrag('drop', tabs[2]!, 430)
+    expect(h.tabIds()).toEqual(['s2', 's1', 's3'])
+
+    // Drag s1 onto right half of s3 -> inserts after s3 -> [s2, s3, s1].
+    tabs = mockSequentialTabRects()
+    dispatchDrag('dragover', tabs[2]!, 560)
+    expect(tabs[2]!.getAttribute('data-drop-after')).toBe('true')
+    dispatchDrag('drop', tabs[2]!, 560)
+    expect(h.tabIds()).toEqual(['s2', 's3', 's1'])
   })
 })
