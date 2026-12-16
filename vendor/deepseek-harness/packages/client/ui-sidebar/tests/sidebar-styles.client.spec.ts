@@ -128,6 +128,7 @@ describe('SidebarRoot.module.css', () => {
     expect(declarations(':global([data-windows-titlebar]) .root:not(.collapsed) .newSessionRow')?.get('margin-top')).toBe('6px')
     expect(declarations(':global([data-windows-titlebar]) .root:not(.collapsed) .newSessionRow')?.has('margin-left')).toBe(false)
     expect(declarations('.root[data-desktop-tabs-active]:not(.collapsed) > .newSessionRow:first-child')?.get('margin-top')).toBe('4px')
+    expect(declarations(":global(html:not([data-windows-titlebar])) .root:not(.collapsed) > [data-dsh-sidebar-top-strip='true'] + .newSessionRow")?.get('margin-top')).toBe('4px')
     expect(declarations('.topStrip')?.get('height')).toBe('52px')
     expect(declarations('.root.collapsed')?.get('padding')).toBe('18px 10px 6px')
   })

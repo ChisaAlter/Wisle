@@ -1127,6 +1127,10 @@
   margin-top: 4px;
 }
 
+:global(html:not([data-windows-titlebar])) .root:not(.collapsed) > [data-dsh-sidebar-top-strip='true'] + .newSessionRow {
+  margin-top: 4px;
+}
+
 .root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true'] {
   position: relative;
   flex-direction: row;
