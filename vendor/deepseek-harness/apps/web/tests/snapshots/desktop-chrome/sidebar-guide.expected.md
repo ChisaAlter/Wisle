@@ -6,3 +6,4 @@
   - text: New terminal Run commands in the Session workspace
 - button "Workspace diff Review Git changes in this session workspace."
 - button "Agents and jobs Review subagents and background jobs in this session."
+- button "More tools": More tools Other available panels

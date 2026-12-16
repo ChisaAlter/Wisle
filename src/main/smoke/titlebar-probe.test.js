@@ -394,4 +394,14 @@ test('ensureTitlebarReadyForSmokeProbe opens persisted session in Scheme 2A afte
   assert.equal(freshHero.mode, 'desktop-tabs-hero-via-classic');
   assert.equal(freshHero.switchedToClassic, true);
   assert.equal(classicClicks, 1);
+
+  // When already in Classic Hero (where Branch/Git live on active session headers),
+  // ensureTitlebarReadyForSmokeProbe opens a persisted session before probing.
+  phase = 'hero';
+  hasSavedRow = true;
+  const classicHero = await ensureTitlebarReadyForSmokeProbe(wc);
+  assert.equal(classicHero.ok, true);
+  assert.equal(classicHero.mode, 'classic');
+  assert.equal(classicHero.switchedToClassic, false);
+  assert.equal(phase, 'active');
 });

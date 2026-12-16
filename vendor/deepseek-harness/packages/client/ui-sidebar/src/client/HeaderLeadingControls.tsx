@@ -2,7 +2,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import {
-  focusWithoutRing, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, IconSearchOutlineRegular, isBehindModal, Tooltip,
+  focusWithoutRing, IconNewChatOutlineMedium, IconPanelLeftOutlineMedium, IconSearchOutlineMedium, isBehindModal, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls the frame's shell.leading slot declaration and ShellMode types.
@@ -78,7 +78,7 @@ export function HeaderLeadingControls({
               if (!sidebarChrome?.toggleSearch()) requestSearch?.()
             }}
           >
-            <IconSearchOutlineRegular size={15} />
+            <IconSearchOutlineMedium size={16} />
           </button>
         </Tooltip>
         <Tooltip label={toggleLabel} shortcutKeys={shortcut?.keys} side="bottom" delayMs={500} portal>
@@ -93,7 +93,7 @@ export function HeaderLeadingControls({
             aria-keyshortcuts={shortcut?.aria}
             onClick={() => { toggleSidebar() }}
           >
-            <IconPanelLeftOutlineRegular size={15} />
+            <IconPanelLeftOutlineMedium size={16} />
           </button>
         </Tooltip>
       </div>
@@ -111,7 +111,7 @@ export function HeaderLeadingControls({
           aria-keyshortcuts={shortcut?.aria}
           onClick={() => { toggleSidebar() }}
         >
-          <IconPanelLeftOutlineRegular size={16} />
+          <IconPanelLeftOutlineMedium size={16} />
         </button>
       </Tooltip>
       {desktop && canStartSession && (
@@ -126,7 +126,7 @@ export function HeaderLeadingControls({
               startSession()
             }}
           >
-            <IconNewChatOutlineRegular size={16} />
+            <IconNewChatOutlineMedium size={16} />
           </button>
         </Tooltip>
       )}

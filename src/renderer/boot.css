@@ -433,7 +433,7 @@ body[data-state="error"] .actions .primary {
 
 .ticker-inner {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   font-family: var(--ds-font-family-code);
   font-size: 11.5px;
@@ -544,7 +544,7 @@ body[data-state="error"] .ticker-dot {
 
 .logdrawer-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
   padding: 12px 18px;
   border-bottom: 1px solid var(--boot-hairline);
@@ -566,12 +566,17 @@ body[data-state="error"] .ticker-dot {
 
 .logdrawer-close {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   border: 0;
   background: transparent;
   color: var(--boot-muted);
   font-size: 16px;
-  line-height: 1;
-  padding: 0 4px;
+  line-height: 18px;
+  padding: 0 0 1px;
   cursor: pointer;
   -webkit-app-region: no-drag;
 }

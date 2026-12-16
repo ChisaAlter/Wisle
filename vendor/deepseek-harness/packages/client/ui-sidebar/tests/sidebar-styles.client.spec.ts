@@ -337,13 +337,13 @@ describe('SidebarRoot.module.css', () => {
     expect(strip?.get('padding')).toBe('0 0 0 2px')
     expect(strip?.get('justify-content')).toBe('flex-end')
 
-    expect(declarations('.topActions')?.get('gap')).toBe('4px')
+    expect(declarations('.topActions')?.get('gap')).toBe('6px')
     const topBtn = declarations('.topActions .iconButton')
     expect(topBtn?.get('width')).toBe('30px')
     expect(topBtn?.get('height')).toBe('30px')
 
     const dock = declarations(".root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true']")
-    expect(dock?.get('padding')).toBe('4px 0 2px 4px')
+    expect(dock?.get('padding')).toBe('0 0 0 4px')
   })
 
   it('uses margin-inline on panel entries and restrained neutral elevation on unified search focus', () => {

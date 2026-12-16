@@ -8,8 +8,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
   FlipText,
-  IconBranchOutline16,
-  IconChevronDownOutline14,
+  IconBranchOutlineMedium,
+  IconChevronDownOutlineMedium,
   IconPlusOutline16,
   Menu,
   StateDot,
@@ -290,13 +290,13 @@ export function BranchMenu({ cwd, currentRef, t, onChanged, onError, disabled = 
             onFocus={warm}
             onClick={() => { setOpen(next => !next) }}
           >
-            {busy || (listing && refs === null) ? <StateDot state="ongoing" size={14} /> : <IconBranchOutline16 size={14} />}
+            {busy || (listing && refs === null) ? <StateDot state="ongoing" size={16} /> : <IconBranchOutlineMedium size={16} />}
             <span className={labelCss.label}>
               <span className={labelCss.clip}>
                 <span className={labelCss.text}><FlipText text={label} className={css.name} /></span>
               </span>
             </span>
-            <IconChevronDownOutline14 size={14} className={css.arrow} />
+            <IconChevronDownOutlineMedium size={14} className={css.arrow} />
           </button>
         )}
       />

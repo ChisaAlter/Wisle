@@ -41,6 +41,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      * assistive technology, which becomes part of the toggle's name. Occupants
      * overlap, and a higher `order` paints above a lower one. An occupant that
      * only repeats what the panel shows renders nothing while `panelShown`.
+     * A progress mark supplies its count as accessible text.
      */
     'conversation.session.panel.indicator': {
       kind: 'list'
@@ -137,8 +138,8 @@ export interface SessionPanelSectionEntry {
 
 /** Panel visibility shared by the toggle and the panel. */
 export interface SessionPanelVisibility {
-  /** Whether the panel docks while it has room, in the gutter or where the transcript moves aside for it; persisted across reloads. */
-  readonly pinned: boolean
+  /** Sessions the reader docked. New Sessions start closed. */
+  readonly pinned: readonly SessionId[]
   /** Session whose overlay is open, or null. */
   readonly overlay: SessionId | null
 }

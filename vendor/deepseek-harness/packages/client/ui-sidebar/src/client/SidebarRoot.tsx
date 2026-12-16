@@ -23,7 +23,7 @@ import clsx from 'clsx'
 import {
   FishLogo, IconAgentPresetOutlineRegular, IconAppsAddOutlineRegular, IconBranchOutlineRegular,
   IconCloseFillRegular, IconLayoutClassicOutline16, IconLayoutTabsOutline16, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
-  IconPanelLeftOutlineRegular, IconPinFillRegular, IconSearchOutlineRegular,
+  IconPanelLeftOutlineMedium, IconPinFillRegular, IconSearchOutlineMedium, IconSearchOutlineRegular,
   focusWithoutRing, isBehindModal, isDarwinDesktop, Menu, ShortcutKeys, Toast,
   Tooltip, useModalLayer, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -430,8 +430,7 @@ export function SidebarRoot({
             {renderSlot('sidebar.brand.mark', { size: 24 }, { fallback: <FishLogo size={24} /> })}
           </span>
         )}
-        {/* Rail icons render at 18 (figma rail spec); unified top strip matches desktopTopbar's 15px icons. */}
-        <IconPanelLeftOutlineRegular className={css.panelIcon} size={unifiedChrome && wide ? 15 : (wide || windowsTitlebar ? 16 : 18)} />
+        <IconPanelLeftOutlineMedium className={css.panelIcon} size={wide || windowsTitlebar ? 16 : 18} />
         {!wide && renderSlot('sidebar.toggle.badge', {})}
       </button>
     </Tooltip>
@@ -455,7 +454,7 @@ export function SidebarRoot({
           }
         }}
       >
-        <IconSearchOutlineRegular size={15} />
+        <IconSearchOutlineMedium size={16} />
       </button>
     </Tooltip>
   )

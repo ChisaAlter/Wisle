@@ -118,7 +118,7 @@
   border-radius: 0;
 }
 
-:global([data-platform='darwin']) .frame:not([data-sidebar-drawer]) .sidebarCol {
+:global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
   /* A blue wash over the top of the translucent tint, gone by a third of the
      column, and a faint blue-grey-violet rising through the bottom third.
      Every layer stays transparent so vibrancy shows; ui-theme sets each
@@ -139,18 +139,13 @@
    solid grey, so the thin tint and washes read washed-out over it. Replace
    them with a 90%-opaque fill of the same token in both themes. */
 @media (prefers-reduced-transparency: reduce) {
-  :global([data-platform='darwin']) .frame:not([data-sidebar-drawer]) .sidebarCol {
+  :global(html[data-platform='darwin']:where(:not([data-dsh-minimal]))) .frame:where(:not([data-sidebar-drawer]):not([data-phone]):not([data-desktop-tabs])) .sidebarCol {
     background: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 90%, transparent);
   }
 }
 
-:global([data-platform='darwin']) .centerCol {
+:global([data-platform='darwin']) .frame:where(:not([data-desktop-tabs])) .centerCol {
   background: var(--dsw-alias-bg-base);
-  border-left: 0.5px solid var(--dsw-alias-border-l3);
-}
-
-:global([data-platform='darwin']) [data-sidebar-collapsed] .centerCol {
-  border-left: none;
 }
 
 /* Fullscreen covers the frame while its underlying columns enter or exit. */
@@ -429,7 +424,7 @@
 }
 
 /* The hidden Mac sidebar's existing controls occupy the native caption row. */
-:global([data-platform='darwin']) .frame[data-sidebar-collapsed] {
+:global([data-platform='darwin']) .frame:not([data-desktop-tabs])[data-sidebar-collapsed] {
   --dsh-frame-leading-clearance: 164px;
 }
 
@@ -441,7 +436,7 @@
   -webkit-app-region: no-drag;
 }
 
-:global([data-platform='darwin'][data-fullscreen]) .frame[data-sidebar-collapsed] {
+:global([data-platform='darwin'][data-fullscreen]) .frame:not([data-desktop-tabs])[data-sidebar-collapsed] {
   --dsh-frame-leading-clearance: 88px;
 }
 
@@ -512,19 +507,19 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: max-content;
   max-width: 100%;
   height: 32px;
   margin-top: 8px;
-  margin-right: var(--dshd-wco-controls, 8px);
+  margin-right: max(15px, var(--dshd-wco-controls, 8px));
   /* No app-region: its controls subtract themselves (ui-web base.css), and the
      gaps between them keep dragging the window. */
 }
 
 /* Windows window controls have their own caption row above the content. */
 :global([data-windows-titlebar]) .titlebarTrailing {
-  margin-right: 8px;
+  margin-right: 15px;
 }
 
 /* AppFrame applies the same visibility decision to the measured reserve.
@@ -650,21 +645,18 @@
 }
 
 /* =========================================================================
-   Desktop Top-Tab Shell (44px global tab bar + 14px concentric workspace card
+   Desktop Top-Tab Shell (40px global tab bar + 14px concentric workspace card
    + single-row 44px frameless card header; consumes Layer 1 --dsh-* tokens)
    ========================================================================= */
 .frame[data-desktop-tabs] {
   background: var(--dsh-chrome-topbar-bg);
-}
-
-:global([data-platform='darwin']) .frame[data-desktop-tabs] {
-  background: transparent;
+  background-image: var(--dsh-chrome-topbar-pattern, none);
 }
 
 .frame[data-desktop-tabs] .captionDrag {
   grid-column: 1 / -1;
   grid-row: 1;
-  height: 44px;
+  height: 40px;
 }
 
 .desktopTopbar {
@@ -674,10 +666,17 @@
   z-index: 21;
   display: flex;
   align-items: center;
-  height: 44px;
+  height: 40px;
+  box-sizing: border-box;
   min-width: 0;
   padding: 0;
   user-select: none;
+}
+
+/* Compensate for the 1px inset window silhouette ring (#dshd-frame-ring at y=0..1px)
+   so the 30px tab capsule has identical 4.5px clear top and bottom margins. */
+:global(html:not([data-window-maximized]):not([data-fullscreen]):not([data-native-window-frame])) .desktopTopbar {
+  padding-top: 1px;
 }
 
 /* Expanded sidebar right-aligns leading controls to the sidebar seam (matching
@@ -689,7 +688,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-  height: 44px;
+  height: 100%;
   padding: 0 8px 0 10px;
   box-sizing: border-box;
 }
@@ -725,7 +724,7 @@
 .topbarTabs {
   flex: 0 1 auto;
   min-width: 0;
-  height: 44px;
+  height: 100%;
   display: flex;
   align-items: center;
 }
@@ -734,14 +733,14 @@
 .topbarDragSpacer {
   flex: 1 0 48px;
   min-width: 48px;
-  height: 44px;
+  height: 100%;
   pointer-events: none;
 }
 
 .topbarWindowInset {
   flex: none;
   width: var(--dshd-wco-controls, 8px);
-  height: 44px;
+  height: 100%;
   pointer-events: none;
 }
 
@@ -818,8 +817,13 @@
   min-height: 0;
   display: grid;
   background: var(--dsh-workspace-surface-bg);
+  background-image: var(--dsh-workspace-surface-pattern, none);
+  background-size: var(--dsh-workspace-surface-pattern-size, auto);
+  background-repeat: var(--dsh-workspace-surface-pattern-repeat, no-repeat);
+  background-position: var(--dsh-workspace-surface-pattern-position, 0 0);
   border: 0.5px solid var(--dsh-workspace-surface-border);
   border-radius: var(--dsh-workspace-radius, var(--dsw-radius-button-sm));
+  corner-shape: round;
   box-shadow: var(--dsh-workspace-surface-shadow, none);
   backdrop-filter: var(--dsh-workspace-surface-blur, none);
   overflow: hidden;
@@ -928,7 +932,15 @@
 /* Classic mode: prevent sidebar border-right from shifting content width by 1px during new/classic switch. */
 .frame:not([data-desktop-tabs]) .sidebarCol {
   border-right: none;
+  background-image: var(--dsh-chrome-topbar-pattern, none);
   box-shadow: inset -0.5px 0 0 var(--dsw-alias-border-l2);
+}
+
+.frame:not([data-desktop-tabs]) .centerCol {
+  background-image: var(--dsh-workspace-surface-pattern, none);
+  background-size: var(--dsh-workspace-surface-pattern-size, auto);
+  background-repeat: var(--dsh-workspace-surface-pattern-repeat, no-repeat);
+  background-position: var(--dsh-workspace-surface-pattern-position, 0 0);
 }
 
 .frame[data-desktop-tabs] .bottomRow {
@@ -936,7 +948,7 @@
 }
 
 .frame[data-desktop-tabs] > .handle[data-side='sidebar'] {
-  top: 44px;
+  top: 40px;
   bottom: var(--dsh-workspace-inset, 6px);
 }
 

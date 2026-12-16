@@ -81,7 +81,7 @@
 }
 
 .header:where(:not(:has(.tabs))) {
-  padding-bottom: 12px;
+  padding-bottom: 8px;
 }
 
 .header:where(:not(:has(.tabs)))::after {
@@ -273,8 +273,8 @@
 }
 
 .headerMenuButton svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 /* The far-right corner seat reaches 16px into the header's 28px right padding,
@@ -362,7 +362,7 @@
 
 /* =========================================================================
    Desktop Single-Row 44px Card Header (continuous 0.5px hairline with right
-   inspector dock strip, segmented view pills, and session-scoped ··· / ◧)
+   inspector dock strip, view pills, activity and workspace actions)
    ========================================================================= */
 .header[data-desktop-single-header='true'] {
   display: flex;
@@ -370,9 +370,30 @@
   height: 44px;
   min-height: 44px;
   max-height: 44px;
-  padding: 0 12px;
+  padding: 0 8px 0 12px;
   box-sizing: border-box;
+  border-bottom: none;
+}
+
+.header[data-desktop-single-header='true']::after {
+  display: none;
+}
+
+/* Paint the 0.5px bottom seam outside the 44px border-box so the flex interior stays an exact
+   even 44px (7px top/bottom clearance on 30px controls at both 1x and 2x DPR) without creating
+   a stacking context on .header that would trap header popovers behind .body. */
+.header[data-desktop-single-header='true']:not(.headerBlank)::after {
+  content: '';
+  display: block;
+  position: absolute;
+  right: 0;
+  bottom: -0.5px;
+  left: 0;
+  z-index: 1;
+  height: 0;
+  background: transparent;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1, var(--dsw-alias-border-l2));
+  pointer-events: none;
 }
 
 .header .header[data-desktop-single-header='true'],
@@ -385,7 +406,9 @@
   border-bottom: none;
 }
 
-.header[data-desktop-single-header='true']::after {
+.header .header[data-desktop-single-header='true']::after,
+.header[data-desktop-single-header='true'] .header::after,
+.header[data-desktop-single-header='true'] .header[data-desktop-single-header='true']::after {
   display: none;
 }
 
@@ -404,7 +427,7 @@
 .header[data-desktop-single-header='true'] .titleRow {
   flex: 1 1 auto;
   min-width: 0;
-  height: 44px;
+  height: 100%;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -423,9 +446,28 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   height: 30px;
   margin-left: auto;
+}
+
+/* Keep extension controls in the corner while the frame supplies its own sidebar toggle. */
+.singleRowTrailing :global([data-sidebar-right-expand]),
+:global(html[data-platform]) .headerCorner :global([data-sidebar-right-expand]) {
+  display: none;
+}
+
+.headerUtilities[data-workspace-tools] {
+  gap: 14px;
+}
+
+.singleRowTrailing .headerUtilities[data-workspace-tools] {
+  margin: 0 10px 0 0;
+}
+
+/* A slot can remain mounted while all its contributors return null. */
+.headerUtilities[data-workspace-tools]:not(:has(button, a, [role='button'])) {
+  margin: 0;
 }
 
 .desktopHeaderBtn {
@@ -434,8 +476,9 @@
   width: 30px;
   height: 30px;
   padding: 0;
-  border: 0.5px solid transparent;
-  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-sm));
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   display: inline-flex;
@@ -484,10 +527,14 @@
   outline-offset: -2px;
 }
 
-/* Option 2A: 252px vertical MenuSurface command palette (material owned by MenuSurface). */
+/* Workspace controls stack inside the shared menu surface. */
 .overflowCommandMenu {
+  position: fixed;
+  -webkit-app-region: no-drag;
   width: 252px;
-  max-width: calc(100vw - 16px);
+  max-width: var(--dsh-anchored-max-width, calc(100vw - 16px));
+  max-height: var(--dsh-anchored-max-height, calc(100vh - 16px));
+  overflow-y: auto;
   padding: 6px;
   box-sizing: border-box;
   display: flex;
@@ -498,29 +545,6 @@
   box-shadow: var(--dsh-popover-shadow);
   z-index: 65;
   outline: none;
-}
-
-.overflowGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.overflowGroupLabel {
-  padding: 4px 8px 2px;
-  font-size: 11px;
-  line-height: 16px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--dsw-alias-label-tertiary);
-  user-select: none;
-}
-
-.overflowDivider {
-  height: 0.5px;
-  margin: 4px 2px;
-  background: var(--dsw-alias-border-l1);
 }
 
 .overflowSlotStack,
@@ -542,14 +566,14 @@
 }
 
 /* Normalize "Open Externally" split opener into a full-width 32px borderless vertical command row with text label. */
-.overflowSlotStack > :global([data-slot='conversation.session.header.utilities']) > div {
+.overflowSlotStack > :global([data-slot='conversation.session.header.utilities']) > span:has([data-open-target]) {
   display: flex;
   align-self: stretch;
   width: 100%;
 }
 
 .overflowSlotStack :global([data-open-target]),
-.overflowSlotStack :global([data-open-target][data-size='compact']) {
+.overflowSlotStack :global([data-open-target][data-size='titlebar']) {
   display: flex;
   align-items: center;
   width: 100%;
@@ -560,6 +584,10 @@
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
   background: transparent;
   box-sizing: border-box;
+}
+
+.overflowSlotStack :global([data-open-target='directory']) button[aria-haspopup='menu']::before {
+  display: none;
 }
 
 .overflowSlotStack :global([data-open-target]) button {
@@ -609,7 +637,7 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-/* Normalize Git toolbar & SessionPanel toggle into uniform 32px full-width vertical command rows. */
+/* Normalize Git toolbar actions into 32px full-width vertical command rows. */
 .overflowTrailingStack :global([data-git-toolbar]) {
   display: flex;
   flex-direction: column;
@@ -635,10 +663,12 @@
 }
 
 .overflowTrailingStack :global([data-git-part='branch']) {
+  --trigger-max: 222px;
+  --git-label-room: 172px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 4px;
   width: 100%;
   max-width: none;
   height: 32px;
@@ -675,7 +705,7 @@
   width: 100%;
   height: 32px;
   justify-content: flex-start;
-  gap: 8px;
+  gap: 4px;
   padding: 0 8px;
   border: none;
   border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
@@ -715,40 +745,6 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.overflowTrailingStack :global([data-session-panel-toggle]) {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  width: 100%;
-  height: 32px;
-  padding: 0 8px;
-  box-sizing: border-box;
-  border: none;
-  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 500;
-  text-align: left;
-}
-
-.overflowTrailingStack :global([data-session-panel-toggle]) > span:first-of-type {
-  position: static;
-  width: auto;
-  height: auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  clip-path: none;
-  flex: 1 1 auto;
-  min-width: 0;
-  text-align: left;
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 500;
-}
-
 /* Fallback for non-repo Git init button inside the trailing slot. */
 .overflowTrailingStack > :global([data-slot='shell.titlebar.trailing']) > button {
   display: flex;
@@ -772,72 +768,9 @@
 @media (hover: hover) {
   .overflowSlotStack :global([data-open-target]) button:hover:not(:disabled),
   .overflowTrailingStack :global([data-git-part='branch']):hover:not(:disabled),
-  .overflowTrailingStack :global([data-git-part='action']) button:hover:not(:disabled),
-  .overflowTrailingStack :global([data-session-panel-toggle]):hover:not(:disabled) {
+  .overflowTrailingStack :global([data-git-part='action']) button:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover);
   }
-}
-
-.overflowCommandItem {
-  appearance: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 32px;
-  padding: 0 8px;
-  box-sizing: border-box;
-  border: none;
-  border-radius: var(--dsh-ctrl-radius, var(--dsw-radius-compact));
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
-}
-
-@media (hover: hover) {
-  .overflowCommandItem:hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
-}
-
-.overflowCommandItem:active {
-  background: var(--dsw-alias-interactive-bg-active);
-}
-
-.overflowCommandItem:focus-visible {
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -2px;
-}
-
-.overflowCommandIcon {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.overflowCommandLabel {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.overflowCommandMeta {
-  flex: none;
-  font-size: 11px;
-  line-height: 16px;
-  color: var(--dsw-alias-label-tertiary);
 }
 
 .singleRowDivider {
@@ -872,7 +805,7 @@
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
   font-weight: 500;
   white-space: nowrap;
@@ -895,8 +828,8 @@
 }
 
 .viewPillActive {
-  background: var(--dsw-alias-interactive-bg-active);
-  box-shadow: none;
+  background: var(--dsh-viewpill-active-solid-bg, var(--dsw-alias-interactive-bg-active));
+  box-shadow: var(--dsh-viewpill-active-solid-shadow, none);
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
 }
@@ -1480,7 +1413,7 @@
   display: flex;
   align-items: center;
   align-self: center;
-  gap: 2px;
+  gap: 6px;
   width: 100%;
   max-width: var(--dsh-composer-resized-width, var(--dsh-composer-card-max-width));
   min-width: 0;
@@ -1497,8 +1430,19 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
+}
+
+.heroOptions :global(button) {
+  background: var(--dsh-hero-chip-bg, transparent);
+  box-shadow: var(--dsh-hero-chip-shadow, none);
+}
+
+@media (hover: hover) {
+  .heroOptions :global(button:hover:not(:disabled)) {
+    background: var(--dsh-hero-chip-hover-bg, var(--dsw-alias-interactive-bg-hover));
+  }
 }
 
 .heroOptions:empty {
@@ -1532,7 +1476,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .desktopHeaderBtn,
-  .overflowCommandItem,
   .viewPill,
   .widthHandle::after {
     transition: none;

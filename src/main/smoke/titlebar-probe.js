@@ -60,10 +60,16 @@ function buildFindTitlebarButtonExpr(pattern) {
     const isSurfaces = match.test('right panel') || match.test('inspector');
     const isTerminal = match.test('terminal');
     const classic = document.querySelector('#dshd-shell-titlebar-trailing');
+    const tools = document.querySelector('[data-workspace-tools="inline"]');
+    if (tools) {
+      const hit = Array.from(tools.querySelectorAll('button')).find(el => visible(el) && match.test(labelOf(el)));
+      if (hit) return hit;
+    }
     if (classic) {
       const buttons = Array.from(classic.querySelectorAll('button')).filter(visible);
-      return buttons.find((el) => match.test(labelOf(el)))
+      const hit = buttons.find((el) => match.test(labelOf(el)))
         || (isSurfaces ? classic.querySelector('[data-panel-layout-controls] button:nth-of-type(2)') : null);
+      if (hit) return hit;
     }
     const rightbarBtn = document.querySelector('[data-desktop-header-rightbar-btn="true"]');
     if (isSurfaces && visible(rightbarBtn)) return rightbarBtn;
@@ -100,12 +106,14 @@ function buildFindTitlebarButtonExpr(pattern) {
  */
 async function ensureDesktopOverflowMenu(wc, wantOpen = true) {
   const state = await wc.executeJavaScript(`(() => {
-    if (document.querySelector('#dshd-shell-titlebar-trailing')) return { mode: 'classic' };
     const btn = document.querySelector('[data-desktop-header-overflow-btn="true"]');
+    if (!btn && (document.querySelector('#dshd-shell-titlebar-trailing') || document.querySelector('[data-desktop-trailing-bar]'))) {
+      return { mode: 'inline' };
+    }
     const menu = document.querySelector('[data-desktop-header-overflow-menu="true"]');
     return { mode: btn ? 'tabs-active' : 'tabs-blank', open: Boolean(menu) };
   })()`);
-  if (!state || state.mode === 'classic') return true;
+  if (!state || state.mode === 'inline') return true;
   if (state.mode !== 'tabs-active') return false;
   if (state.open === wantOpen) return true;
   await wc.executeJavaScript(`(() => {
@@ -172,14 +180,16 @@ async function readVisibleTitlebarButtons(wc) {
     const labelOf = (el) => (el.getAttribute('aria-label') || el.textContent || '').trim();
     const classic = document.querySelector('#dshd-shell-titlebar-trailing');
     if (classic) {
-      const buttons = Array.from(classic.querySelectorAll('button')).filter(visible).map(labelOf).filter(Boolean);
+      const tools = document.querySelector('[data-workspace-tools="inline"]');
+      const buttons = [tools, classic].filter(Boolean).flatMap(root => Array.from(root.querySelectorAll('button')))
+        .filter(visible).map(labelOf).filter(Boolean);
       return { mode: 'classic', hasTitlebar: true, buttons, orphanInHero: false };
     }
     const overflowBtn = document.querySelector('[data-desktop-header-overflow-btn="true"]');
     const rightbarBtn = document.querySelector('[data-desktop-header-rightbar-btn="true"]');
     const menu = document.querySelector('[data-desktop-header-overflow-menu="true"]');
     const trailingBar = document.querySelector('[data-desktop-trailing-bar]');
-    if (visible(overflowBtn) || visible(rightbarBtn)) {
+    if (visible(trailingBar) || visible(overflowBtn) || visible(rightbarBtn)) {
       const roots = [trailingBar, menu].filter(Boolean);
       const seen = new Set();
       const buttons = [];
@@ -377,7 +387,7 @@ function buildSmokeTitlebarFields(state) {
 /**
  * Restore Desktop Tabs if needed and record a failure on titlebarHits when restoration fails.
  * @param {any} wc
- * @param {{ hits: { surfaces: number, branch: number, git: number }, error: string | null }} titlebarHits
+ * @param {{ hits: { surfaces: number, branch: number, git: number }, error: string | null, deferredWorkspaceTools?: boolean }} titlebarHits
  * @param {(wc: any) => Promise<void>} pressEscape
  * @param {boolean} switchedFromDesktopHero
  */
@@ -455,7 +465,8 @@ async function openActiveSessionForWalk(wc, timeoutMs = 8_000) {
       const st = getComputedStyle(el);
       return st.display !== 'none' && st.visibility !== 'hidden';
     };
-    const alreadyActiveTabs = visible(document.querySelector('[data-desktop-header-overflow-btn="true"]'))
+    const alreadyActiveTabs = (visible(document.querySelector('[data-desktop-trailing-bar]'))
+      || visible(document.querySelector('[data-desktop-header-overflow-btn="true"]')))
       && document.querySelector('[data-phase]')?.getAttribute('data-phase') !== 'hero';
     if (alreadyActiveTabs) {
       return { ok: true, clicked: false, mode: 'desktop-tabs-active' };
@@ -510,8 +521,10 @@ async function openActiveSessionForWalk(wc, timeoutMs = 8_000) {
       && composer.getAttribute('aria-disabled') !== 'true',
     );
     const hasTitlebar = Boolean(document.querySelector('#dshd-shell-titlebar-trailing'))
+      || visible(document.querySelector('[data-desktop-trailing-bar]'))
       || visible(document.querySelector('[data-desktop-header-overflow-btn="true"]'));
-    return composerReady && hasTitlebar;
+    const leftHero = document.querySelector('[data-phase]')?.getAttribute('data-phase') !== 'hero';
+    return composerReady && hasTitlebar && leftHero;
   })()`), timeoutMs);
   return settled
     ? { ok: true, clicked: true, mode: 'active', label: pick.label }
@@ -553,8 +566,16 @@ async function probeActiveTitlebarControls(wc, timeoutMs = 3_000) {
  */
 async function ensureTitlebarReadyForSmokeProbe(wc) {
   const initial = await readVisibleTitlebarButtons(wc);
-  if (initial.mode === 'classic' || initial.mode === 'desktop-tabs-active') {
+  if (initial.mode === 'desktop-tabs-active') {
     return { ok: true, mode: initial.mode, switchedToClassic: false };
+  }
+  if (initial.mode === 'classic') {
+    const summary = summarizeTitlebarControls(initial.buttons);
+    if (summary.branch && summary.git) {
+      return { ok: true, mode: 'classic', switchedToClassic: false };
+    }
+    const active = await openActiveSessionForWalk(wc, 6_000);
+    return { ok: active.ok, mode: 'classic', switchedToClassic: false };
   }
   if (initial.mode === 'desktop-tabs-hero' && !initial.orphanInHero) {
     const active = await openActiveSessionForWalk(wc, 6_000);
@@ -569,6 +590,61 @@ async function ensureTitlebarReadyForSmokeProbe(wc) {
     };
   }
   return { ok: false, mode: initial.mode || 'missing', switchedToClassic: false };
+}
+
+/**
+ * Submit a lightweight smoke prompt on a blank Hero so desktop Classic/Tabs mounts
+ * the active session header (`[data-workspace-tools]`) for Branch/Git menu probes.
+ * @param {any} wc
+ * @param {(wc: any, x: number, y: number) => Promise<void>} clickClientCenter
+ * @param {number} [timeoutMs]
+ * @returns {Promise<boolean>}
+ */
+async function activateBlankHeroForWorkspaceTools(wc, clickClientCenter, timeoutMs = 10_000) {
+  const inputBox = await waitUntil(() => wc.executeJavaScript(`(() => {
+    const root = document.querySelector('[data-composer-card], [data-composer-seat]') || document;
+    const el = root.querySelector('textarea, [contenteditable="true"], [role="textbox"]');
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1) return null;
+    el.focus();
+    return { x: Math.round(rect.x + Math.min(40, rect.width / 2)), y: Math.round(rect.y + rect.height / 2) };
+  })()`), 4_000);
+  if (!inputBox) return false;
+  await clickClientCenter(wc, inputBox.x, inputBox.y);
+  await wc.executeJavaScript(`(() => {
+    const root = document.querySelector('[data-composer-card], [data-composer-seat]') || document;
+    const el = root.querySelector('textarea, [contenteditable="true"], [role="textbox"]');
+    if (el) el.focus();
+  })()`);
+  if (typeof wc.insertText === 'function') {
+    await Promise.resolve(wc.insertText('smoke titlebar check'));
+  } else if (wc.debugger && wc.debugger.isAttached()) {
+    await wc.debugger.sendCommand('Input.insertText', { text: 'smoke titlebar check' });
+  }
+  await sleep(120);
+  const clicked = await wc.executeJavaScript(`(() => {
+    const buttons = Array.from(document.querySelectorAll('button'));
+    const send = buttons.find((el) => {
+      const label = (el.getAttribute('aria-label') || el.textContent || '').trim();
+      return /^(?:send message|\u53d1\u9001\u6d88\u606f)$/i.test(label) && !el.disabled;
+    });
+    if (!send) return false;
+    send.click();
+    return true;
+  })()`);
+  if (!clicked && wc.debugger && wc.debugger.isAttached()) {
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13,
+    });
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13,
+    });
+  }
+  return Boolean(await waitUntil(async () => {
+    const snap = await titlebarMenuSnapshot(wc, SMOKE_BRANCH).catch(() => null);
+    return snap?.found ? true : null;
+  }, timeoutMs));
 }
 
 module.exports = {
@@ -591,4 +667,5 @@ module.exports = {
   openActiveSessionForWalk,
   probeActiveTitlebarControls,
   ensureTitlebarReadyForSmokeProbe,
+  activateBlankHeroForWorkspaceTools,
 };

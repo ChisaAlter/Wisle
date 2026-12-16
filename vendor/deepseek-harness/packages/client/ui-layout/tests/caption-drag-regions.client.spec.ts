@@ -93,7 +93,7 @@ describe('caption drag regions across client stylesheets', () => {
     const noDrag = (path: string) => blocks(files.find(file => file.path === path)!.text)
       .filter(block => /-webkit-app-region:\s*no-drag/.test(block.body))
       .flatMap(block => block.selector.split(',').map(selector => selector.trim()))
-    expect(noDrag('packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css')).toEqual([])
+    expect(noDrag('packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css')).toEqual(['.overflowCommandMenu'])
     expect(noDrag('packages/client/ui-layout/src/client/AppFrame.module.css')).not.toContain('.titlebarTrailing')
     expect(noDrag('packages/client/ui-titlebar/src/client/PanelToggles.module.css')).not.toContain('.cluster')
   })

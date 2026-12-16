@@ -7,8 +7,9 @@
 body { margin: 0; height: 100vh; display: grid; place-items: center; isolation: isolate; }
 /* The scrim shares the shell silhouette's radius: a square sheet would paint
    the transparent corner gaps, and over wallpaper the parent reads as a
-   square edge. Maximized parents lose the radius entirely. Mirrors the
-   vendor Modal mask: --dsw-mask-blur + --dsw-alias-bg-mask-1. */
+   square edge. Maximized/fullscreen parents (and native Windows frames) lose
+   the radius entirely via `data-window-maximized`. Mirrors the vendor Modal
+   mask: --dsw-mask-blur + --dsw-alias-bg-mask-1. */
 body::before {
   content: "";
   position: fixed;
@@ -20,7 +21,6 @@ body::before {
   corner-shape: round;
 }
 html[data-window-maximized] body::before { border-radius: 0; }
-html[data-platform="win32"] body::before { border-radius: 0; }
 main {
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
@@ -49,8 +49,12 @@ main.has-notes-tabs { height: min(720px, calc(100vh - 48px)); }
   border-top: 1px solid var(--dsw-alias-border-l1);
 }
 #notes-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
   min-height: 28px;
-  padding: 4px 12px;
+  padding: 0 12px;
   border-radius: var(--dsw-radius-sm);
   font-size: 12px;
   line-height: 18px;
@@ -349,6 +353,9 @@ main[data-kind="update"] #actions {
   border-top: 1px solid var(--dsw-alias-border-l1);
 }
 #actions button:not(.link) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 36px;
   min-width: 72px;
   padding: 0 16px;

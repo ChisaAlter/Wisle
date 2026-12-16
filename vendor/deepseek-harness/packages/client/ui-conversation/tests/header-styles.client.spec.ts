@@ -23,13 +23,9 @@ describe('conversation header geometry', () => {
     expect(css.match(/\.desktopHeaderBtn\s*\{([^}]*)\}/)?.[1]).toContain('width: 30px')
     expect(css.match(/\.desktopHeaderBtn\s*\{([^}]*)\}/)?.[1]).toContain('height: 30px')
     expect(css.match(/\.viewPill\s*\{([^}]*)\}/)?.[1]).toContain('height: 30px')
+    expect(css.match(/\.header\[data-desktop-single-header='true'\]\s+\.titleRow\s*\{([^}]*)\}/)?.[1]).toContain('height: 100%')
+    expect(heroCss.match(/\.previewBadge\s*\{([^}]*)\}/)?.[1]).toContain('padding: 0 7px;')
     expect(headerTsx).toContain("data-window-drag={desktopTabs ? undefined : ''}")
-  })
-
-  it('uses restrained single-border focus feedback on .modalInput without a 3.5px outer glow ring', () => {
-    const modalFocusRule = heroCss.match(/\.modalInput:focus\s*\{([^}]*)\}/)?.[1] ?? ''
-    expect(modalFocusRule).toContain('border-color:')
-    expect(modalFocusRule).not.toMatch(/0 0 0 (?:1|3|3\.5)px/)
   })
 
   it('keeps hero workspace selector free of press-scale jumps and chevron overshoot while preserving vertical symmetry', () => {
@@ -38,7 +34,7 @@ describe('conversation header geometry', () => {
     const chevronRule = heroCss.match(/(?:^|\n)\.chevron\s*\{([^}]*)\}/)?.[1] ?? ''
 
     expect(workspaceRule).toContain('min-height: 28px;')
-    expect(workspaceRule).toContain('padding: 0 8px;')
+    expect(workspaceRule).toContain('padding: 0 10px;')
     expect(workspaceRule).toContain('line-height: 20px;')
     expect(workspaceRule).toContain('align-items: center;')
     expect(workspaceRule).not.toMatch(/\btransform\b/)
@@ -48,6 +44,12 @@ describe('conversation header geometry', () => {
 
     expect(chevronRule).toContain('transition: transform var(--ds-duration-micro) var(--ds-ease-spring-smooth);')
     expect(chevronRule).not.toContain('--ds-ease-spring-snappy')
+  })
+
+  it('uses restrained single-border focus feedback on .modalInput without a 3.5px outer glow ring', () => {
+    const modalFocusRule = heroCss.match(/\.modalInput:focus\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(modalFocusRule).toContain('border-color:')
+    expect(modalFocusRule).not.toMatch(/0 0 0 (?:1|3|3\.5)px/)
   })
 
   it('keeps header overflow triggers, view pills, and composer command trigger free of click-jumps', () => {

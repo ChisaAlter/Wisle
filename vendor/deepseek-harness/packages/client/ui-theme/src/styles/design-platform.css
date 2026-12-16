@@ -270,7 +270,7 @@ body {
   --dsh-chrome-tab-hover-bg: var(--dsw-alias-interactive-bg-hover);
   --dsh-chrome-tab-active-bg: #ffffff;
   --dsh-chrome-tab-active-border: var(--dsw-alias-border-l2);
-  --dsh-chrome-tab-active-shadow: 0 1px 2px rgb(var(--dsh-shadow-rgb) / 0.06);
+  --dsh-chrome-tab-active-shadow: 0 1px 3px rgb(var(--dsh-shadow-rgb) / 0.05), 0 0.5px 1px rgb(var(--dsh-shadow-rgb) / 0.03);
   --dsh-chrome-tab-divider: rgba(17, 20, 26, 0.14);
 
   --dsh-sidebar-bg: #f0f2f5;
@@ -515,19 +515,19 @@ body[data-ds-dark-theme] {
   --dsh-frame-ring-highlight: rgba(255, 255, 255, 0.06);
   --dsh-chrome-topbar-bg: #111215;
   --dsh-chrome-tab-active-bg: #22252d;
-  --dsh-chrome-tab-active-shadow: 0 1px 4px rgb(0 0 0 / 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --dsh-chrome-tab-active-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
   --dsh-chrome-tab-divider: rgba(255, 255, 255, 0.14);
 
   --dsh-sidebar-bg: #111215;
   --dsh-sidebar-row-selected-bg: #1f2229;
   --dsh-sidebar-row-selected-border: var(--dsw-alias-border-l2);
-  --dsh-sidebar-row-selected-shadow: 0 1px 3px rgb(0 0 0 / 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+  --dsh-sidebar-row-selected-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 
   --dsh-workspace-surface-bg: #181a1f;
-  --dsh-workspace-surface-shadow: 0 2px 10px rgb(0 0 0 / 0.28), inset 0 1px 0 var(--dsh-frame-ring-highlight);
+  --dsh-workspace-surface-shadow: 0 2px 10px rgb(0 0 0 / 0.28);
   --dsh-viewpill-track-bg: #13151a;
   --dsh-viewpill-active-bg: #22252d;
-  --dsh-viewpill-active-shadow: 0 1px 2px rgb(0 0 0 / 0.32);
+  --dsh-viewpill-active-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 
   --dsh-bubble-user-bg: var(--dsw-specific-bubble);
   --dsh-bubble-user-border: rgba(94, 155, 255, 0.24);
@@ -618,4 +618,359 @@ html[data-dsh-backdrop] body {
     transparent
   );
   --dsw-specific-menu: var(--dsw-menu-surface-fill);
+}
+
+/* ============================================================================
+ * DeepSeek No-Effect Light ("Mineral Atelier" — static architectural studio
+ * tones, zero animations/WebGL/main-surface live blur, unmistakable composer
+ * and input figure-ground separation). Scoped to `data-dsh-backdrop='solid'`
+ * without a custom skin so effect-enabled, Codex, and Claude modes stay intact.
+ * ============================================================================ */
+html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body {
+  --dsw-alias-bg-base: #f1f4f9;
+  --dsw-alias-bg-layer-1: #f1f4f9;
+  --dsw-alias-bg-layer-2: #ffffff;
+  --dsw-alias-bg-layer-3: #ffffff;
+  --dsw-alias-bg-overlay: #ffffff;
+  --dsw-alias-bg-module-platform: #e7edf6;
+  --dsw-alias-bg-multi-select: #e7edf6;
+  --dsw-alias-bg-document-preview: #e8edf5;
+  --dsw-alias-phone-drawer-canvas: #eef2f8;
+  --dsw-alias-bg-skeleton: rgba(18, 30, 56, 0.06);
+
+  --dsw-alias-border-l1: rgba(18, 30, 56, 0.085);
+  --dsw-alias-border-l2-darkmode-thin: rgba(18, 30, 56, 0.135);
+  --dsw-alias-border-l2: rgba(18, 30, 56, 0.135);
+  --dsw-alias-border-l3: rgba(18, 30, 56, 0.19);
+  --dsw-alias-border-l4: rgba(18, 30, 56, 0.27);
+
+  --dsw-alias-button-elevated-fill: #ffffff;
+  --dsw-alias-button-floating-fill: #ffffff;
+  --dsw-alias-button-floating-hover: #edf1f8;
+  --dsw-alias-button-info-fill: #2563eb;
+  --dsw-alias-button-info-hover: #1d4ed8;
+  --dsw-alias-button-primary-fill: #111827;
+  --dsw-alias-button-primary-hover: #1f293d;
+
+  --dsw-alias-card-fill: #ffffff;
+  --dsw-alias-card-fill-hover: #f8faff;
+  --dsw-alias-card-tile-fill: #edf2fb;
+  --dsw-alias-settings-card-fill: #ffffff;
+
+  --dsw-alias-interactive-bg-hover: rgba(18, 30, 56, 0.058);
+  --dsw-alias-interactive-bg-active: rgba(18, 30, 56, 0.10);
+  --dsw-alias-interactive-bg-hover-solid: #e3e9f4;
+  --dsw-alias-interactive-bg-hover-accent: rgba(37, 99, 235, 0.12);
+
+  --dsw-alias-label-primary: #111827;
+  --dsw-alias-label-primary-dimmed: #1c2434;
+  --dsw-alias-label-secondary: #39445a;
+  --dsw-alias-label-tertiary: #55627a;
+  --dsw-alias-label-caption: #67748c;
+  --dsw-alias-label-placeholder: #62708a;
+  --dsw-alias-menu-icon: #3b465c;
+  --dsw-alias-link: #2563eb;
+  --dsw-alias-state-business-primary: #2563eb;
+  --dsw-alias-state-business-tertiary: rgba(37, 99, 235, 0.11);
+  --dsw-alias-trajectory-accent: #2563eb;
+  --dsw-alias-brand-primary-new-colorprimary-new-color: #2563eb;
+
+  --dsw-alias-markdown-code-block: #e9eef6;
+  --dsw-alias-markdown-code-block-banner: #dfe6f2;
+  --dsw-alias-markdown-code-segment-selected: #ffffff;
+  --dsw-alias-markdown-code-segment-unselected: #e3e9f4;
+  --dsw-alias-markdown-inline-code: rgba(20, 34, 64, 0.075);
+  --dsw-alias-markdown-placeholder: #e7edf6;
+  --dsw-alias-markdown-tag: #e5ebf5;
+
+  --dsw-specific-bubble: #e3edff;
+  --dsw-specific-bubble-highlight: #cfe0ff;
+  --dsw-specific-input-major: #ffffff;
+  --dsw-specific-login-input: #ffffff;
+  --dsw-specific-selector: #e8eef7;
+  --dsw-specific-sidebar-fill: #dfe6f0;
+  --dsw-specific-tip: #e8eef7;
+
+  /* Architectural multi-tier surface & elevation tokens (Light No-Effect). */
+  --dsh-shadow-rgb: 15 23 42;
+  --dsh-window-ring: rgba(15, 25, 48, 0.16);
+  --dsh-frame-ring-highlight: rgba(255, 255, 255, 0.92);
+  --dsh-chrome-topbar-bg: #dfe6f0;
+  --dsh-chrome-topbar-pattern:
+    radial-gradient(58% 140% at 10% 0%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0) 64%),
+    radial-gradient(50% 130% at 92% 100%, rgba(148, 174, 218, 0.28) 0%, rgba(148, 174, 218, 0) 66%),
+    linear-gradient(158deg, #e7edf6 0%, #dbe3ef 52%, #e3e9f3 100%);
+  --dsh-chrome-tab-active-bg: #ffffff;
+  --dsh-chrome-tab-active-border: rgba(18, 30, 56, 0.16);
+  --dsh-chrome-tab-active-shadow:
+    0 0 0 0.5px rgba(18, 30, 56, 0.16),
+    0 2px 6px rgba(15, 23, 42, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --dsh-chrome-tab-divider: rgba(18, 30, 56, 0.17);
+
+  --dsh-sidebar-bg: #dfe6f0;
+  --dsh-sidebar-row-hover-bg: rgba(18, 30, 56, 0.06);
+  --dsh-sidebar-row-selected-bg: #ffffff;
+  --dsh-sidebar-row-selected-border: rgba(18, 30, 56, 0.16);
+  --dsh-sidebar-row-selected-shadow:
+    0 1px 4px rgba(15, 23, 42, 0.075),
+    0 0.5px 1px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --dsh-sidebar-dock-divider: rgba(18, 30, 56, 0.13);
+
+  --dsh-workspace-surface-bg: #f1f4f9;
+  --dsh-workspace-surface-pattern:
+    radial-gradient(76% 52% at 50% 4%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.34) 46%, rgba(255, 255, 255, 0) 76%),
+    radial-gradient(50% 46% at 94% 4%, rgba(162, 190, 244, 0.22) 0%, rgba(162, 190, 244, 0) 72%),
+    radial-gradient(48% 44% at 6% 96%, rgba(178, 196, 232, 0.20) 0%, rgba(178, 196, 232, 0) 70%),
+    radial-gradient(circle, rgba(22, 42, 82, 0.068) 0.9px, transparent 1px);
+  --dsh-workspace-surface-pattern-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
+  --dsh-workspace-surface-pattern-repeat: no-repeat, no-repeat, no-repeat, repeat;
+  --dsh-workspace-surface-pattern-position: 0 0, 0 0, 0 0, 12px 12px;
+  --dsh-workspace-surface-border: rgba(18, 30, 56, 0.16);
+  --dsh-workspace-surface-shadow:
+    0 2px 10px rgba(15, 23, 42, 0.06),
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.85);
+  --dsh-inspector-bg: #fbfcfe;
+  --dsh-inspector-header-bg: #eef2f7;
+
+  --dsh-viewpill-track-bg: #e4eaf3;
+  --dsh-viewpill-active-bg: #ffffff;
+  --dsh-viewpill-active-shadow: 0 0 0 0.5px rgba(18, 30, 56, 0.14), 0 1px 3px rgba(15, 23, 42, 0.07);
+  --dsh-viewpill-active-solid-bg: #ffffff;
+  --dsh-viewpill-active-solid-shadow: 0 0 0 0.5px rgba(18, 30, 56, 0.15), 0 1px 3px rgba(15, 23, 42, 0.07);
+
+  --dsh-bubble-user-bg: #e3edff;
+  --dsh-bubble-user-border: rgba(37, 99, 235, 0.28);
+
+  --dsh-composer-bg: #ffffff;
+  --dsh-composer-border: rgba(18, 32, 62, 0.18);
+  --dsh-composer-border-hover: rgba(18, 32, 62, 0.24);
+  --dsh-composer-shadow:
+    0 0 0 1px rgba(18, 32, 62, 0.16),
+    0 1px 3px -1px rgba(15, 23, 42, 0.045),
+    0 4px 14px -4px rgba(15, 23, 42, 0.065),
+    0 10px 24px -12px rgba(15, 23, 42, 0);
+  --dsh-composer-hover-shadow:
+    0 0 0 1px rgba(18, 32, 62, 0.20),
+    0 2px 5px -1px rgba(15, 23, 42, 0.055),
+    0 8px 20px -5px rgba(15, 23, 42, 0.085),
+    0 14px 32px -12px rgba(15, 23, 42, 0.05);
+  --dsh-composer-focus-shadow:
+    0 0 0 1px rgba(18, 32, 62, 0.22),
+    0 3px 8px -2px rgba(15, 23, 42, 0.06),
+    0 12px 28px -6px rgba(15, 23, 42, 0.11),
+    0 22px 48px -12px rgba(15, 23, 42, 0.12);
+  --dsh-composer-chip-bg: #edf1f8;
+  --dsh-composer-chip-hover-bg: #e2e8f3;
+  --dsh-composer-chip-border: rgba(18, 32, 62, 0.15);
+  --dsh-hero-chip-bg: rgba(255, 255, 255, 0.78);
+  --dsh-hero-chip-hover-bg: #ffffff;
+  --dsh-hero-chip-shadow: 0 0 0 0.5px rgba(18, 32, 62, 0.16), 0 1px 2px rgba(15, 23, 42, 0.05);
+  --dsh-send-shadow: 0 2px 6px rgba(37, 99, 235, 0.34);
+  --dsh-send-disabled-bg: #d3ddef;
+  --dsh-send-disabled-fg: #52678f;
+  --dsh-send-disabled-opacity: 1;
+
+  --dsh-input-bg: #ffffff;
+  --dsh-input-border: rgba(18, 32, 62, 0.24);
+  --dsh-input-border-hover: rgba(18, 32, 62, 0.38);
+  --dsh-input-shadow: 0 1px 2px rgba(15, 23, 42, 0.055), inset 0 1px 1px rgba(15, 23, 42, 0.025);
+  --dsh-select-bg: #ffffff;
+  --dsh-select-hover-bg: #f6f8fc;
+  --dsh-select-shadow: inset 0 0 0 0.5px rgba(18, 32, 62, 0.22), 0 1px 2px rgba(15, 23, 42, 0.05);
+  --dsh-card-border: rgba(18, 32, 62, 0.17);
+  --dsh-card-shadow: 0 1px 3px rgba(15, 23, 42, 0.065), 0 0.5px 1px rgba(15, 23, 42, 0.04);
+  --dsh-card-hover-shadow: 0 3px 10px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.05);
+  --dsh-button-outline-color: rgba(18, 32, 62, 0.22);
+
+  --dsh-codeblock-bg: var(--dsw-alias-markdown-code-block);
+  --dsh-codeblock-header-bg: var(--dsw-alias-markdown-code-block-banner);
+  --dsh-codeblock-border: rgba(18, 32, 62, 0.15);
+
+  --dsh-panel-bg: #eef2f8;
+  --dsh-panel-rail-bg: #e4eaf3;
+  --dsh-panel-subtle-bg: #e7edf6;
+  --dsh-panel-card-bg: #ffffff;
+  --dsh-panel-card-border: rgba(18, 32, 62, 0.16);
+  --dsh-panel-card-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  --dsh-panel-elevated-bg: #ffffff;
+}
+
+/* ============================================================================
+ * DeepSeek No-Effect Dark ("Obsidian Studio" — deep indigo-slate architectural
+ * stepping, luminous crisp bevel rims, unmistakable lifted composer & inputs).
+ * ============================================================================ */
+html[data-dsh-backdrop='solid']:not([data-dsh-skin]) body[data-ds-dark-theme] {
+  --dsw-alias-bg-base: #121722;
+  --dsw-alias-bg-layer-1: #121722;
+  --dsw-alias-bg-layer-2: #1c2333;
+  --dsw-alias-bg-layer-3: #222a3c;
+  --dsw-alias-bg-overlay: #242c3e;
+  --dsw-alias-bg-module-platform: #19202e;
+  --dsw-alias-bg-multi-select: #1d2434;
+  --dsw-alias-bg-document-preview: #0e121b;
+  --dsw-alias-phone-drawer-canvas: #0a0d14;
+  --dsw-alias-bg-skeleton: rgba(186, 208, 255, 0.09);
+
+  --dsw-alias-border-l1: rgba(186, 208, 255, 0.08);
+  --dsw-alias-border-l2-darkmode-thin: rgba(186, 208, 255, 0.09);
+  --dsw-alias-border-l2: rgba(186, 208, 255, 0.13);
+  --dsw-alias-border-l3: rgba(186, 208, 255, 0.19);
+  --dsw-alias-border-l4: rgba(186, 208, 255, 0.27);
+
+  --dsw-alias-button-elevated-fill: #222a3c;
+  --dsw-alias-button-floating-fill: #1d2434;
+  --dsw-alias-button-floating-hover: #262f44;
+  --dsw-alias-button-info-fill: #5b9bff;
+  --dsw-alias-button-info-hover: #79b0ff;
+  --dsw-alias-button-primary-fill: #f1f5fc;
+  --dsw-alias-button-primary-hover: #ffffff;
+
+  --dsw-alias-card-fill: #1c2333;
+  --dsw-alias-card-fill-hover: #242d40;
+  --dsw-alias-card-tile-fill: rgba(102, 163, 255, 0.12);
+  --dsw-alias-settings-card-fill: #1c2333;
+
+  --dsw-alias-interactive-bg-hover: rgba(186, 208, 255, 0.08);
+  --dsw-alias-interactive-bg-active: rgba(186, 208, 255, 0.135);
+  --dsw-alias-interactive-bg-hover-solid: #262f42;
+  --dsw-alias-interactive-bg-hover-accent: rgba(102, 163, 255, 0.20);
+
+  --dsw-alias-label-primary: #f1f5fc;
+  --dsw-alias-label-primary-dimmed: #dde5f4;
+  --dsw-alias-label-secondary: #bac5da;
+  --dsw-alias-label-tertiary: #8f9db8;
+  --dsw-alias-label-caption: #73829e;
+  --dsw-alias-label-placeholder: #96a4bf;
+  --dsw-alias-menu-icon: #bac5da;
+  --dsw-alias-link: #6ea8ff;
+  --dsw-alias-state-business-primary: #66a3ff;
+  --dsw-alias-state-business-tertiary: rgba(102, 163, 255, 0.16);
+  --dsw-alias-trajectory-accent: #66a3ff;
+  --dsw-alias-brand-primary-new-colorprimary-new-color: #66a3ff;
+
+  --dsw-alias-markdown-code-block: #0d111a;
+  --dsw-alias-markdown-code-block-banner: #171d2b;
+  --dsw-alias-markdown-code-segment-selected: #252e42;
+  --dsw-alias-markdown-code-segment-unselected: #131824;
+  --dsw-alias-markdown-inline-code: rgba(186, 208, 255, 0.10);
+  --dsw-alias-markdown-placeholder: #1c2333;
+  --dsw-alias-markdown-tag: #1c2333;
+
+  --dsw-specific-bubble: #1a2a47;
+  --dsw-specific-bubble-highlight: #23385e;
+  --dsw-specific-input-major: #222a3c;
+  --dsw-specific-login-input: #1b2232;
+  --dsw-specific-selector: #283247;
+  --dsw-specific-sidebar-fill: #0a0d14;
+  --dsw-specific-tip: #1c2333;
+
+  /* Architectural multi-tier surface & elevation tokens (Dark No-Effect). */
+  --dsh-shadow-rgb: 0 0 0;
+  --dsh-window-ring: rgba(186, 208, 255, 0.16);
+  --dsh-frame-ring-highlight: rgba(212, 228, 255, 0.11);
+  --dsh-chrome-topbar-bg: #0a0d14;
+  --dsh-chrome-topbar-pattern:
+    radial-gradient(60% 135% at 10% 0%, rgba(92, 138, 232, 0.15) 0%, rgba(92, 138, 232, 0) 60%),
+    radial-gradient(54% 120% at 92% 100%, rgba(72, 104, 190, 0.10) 0%, rgba(72, 104, 190, 0) 64%),
+    linear-gradient(158deg, #0e131e 0%, #090c12 52%, #0c1019 100%);
+  --dsh-chrome-tab-active-bg: #20283a;
+  --dsh-chrome-tab-active-border: rgba(186, 208, 255, 0.20);
+  --dsh-chrome-tab-active-shadow:
+    0 0 0 0.5px rgba(186, 208, 255, 0.20),
+    0 2px 6px rgba(0, 0, 0, 0.36),
+    inset 0 1px 0 rgba(224, 236, 255, 0.10);
+  --dsh-chrome-tab-divider: rgba(186, 208, 255, 0.17);
+
+  --dsh-sidebar-bg: #0a0d14;
+  --dsh-sidebar-row-hover-bg: rgba(186, 208, 255, 0.075);
+  --dsh-sidebar-row-selected-bg: #1d2434;
+  --dsh-sidebar-row-selected-border: rgba(186, 208, 255, 0.20);
+  --dsh-sidebar-row-selected-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(224, 236, 255, 0.08);
+  --dsh-sidebar-dock-divider: rgba(186, 208, 255, 0.13);
+
+  --dsh-workspace-surface-bg: #121722;
+  --dsh-workspace-surface-pattern:
+    radial-gradient(74% 48% at 50% 0%, rgba(104, 148, 246, 0.12) 0%, rgba(78, 118, 210, 0.04) 44%, rgba(78, 118, 210, 0) 74%),
+    radial-gradient(48% 46% at 92% 6%, rgba(118, 148, 244, 0.085) 0%, rgba(118, 148, 244, 0) 70%),
+    radial-gradient(50% 44% at 8% 95%, rgba(64, 108, 202, 0.08) 0%, rgba(64, 108, 202, 0) 72%),
+    radial-gradient(circle, rgba(184, 208, 255, 0.074) 0.9px, transparent 1px);
+  --dsh-workspace-surface-pattern-size: 100% 100%, 100% 100%, 100% 100%, 24px 24px;
+  --dsh-workspace-surface-pattern-repeat: no-repeat, no-repeat, no-repeat, repeat;
+  --dsh-workspace-surface-pattern-position: 0 0, 0 0, 0 0, 12px 12px;
+  --dsh-workspace-surface-border: rgba(186, 208, 255, 0.16);
+  --dsh-workspace-surface-shadow:
+    0 4px 20px rgba(0, 0, 0, 0.42),
+    inset 0 0.5px 0 rgba(212, 228, 255, 0.10);
+  --dsh-inspector-bg: #0e121b;
+  --dsh-inspector-header-bg: #0b0f17;
+
+  --dsh-viewpill-track-bg: #0c1018;
+  --dsh-viewpill-active-bg: #222a3c;
+  --dsh-viewpill-active-shadow: 0 0 0 0.5px rgba(186, 208, 255, 0.18), 0 1px 3px rgba(0, 0, 0, 0.30);
+  --dsh-viewpill-active-solid-bg: #222a3c;
+  --dsh-viewpill-active-solid-shadow: 0 0 0 0.5px rgba(186, 208, 255, 0.18), 0 1px 3px rgba(0, 0, 0, 0.30);
+
+  --dsh-bubble-user-bg: #1a2a47;
+  --dsh-bubble-user-border: rgba(102, 163, 255, 0.34);
+
+  --dsh-composer-bg: #222a3c;
+  --dsh-composer-border: rgba(176, 204, 255, 0.20);
+  --dsh-composer-border-hover: rgba(186, 212, 255, 0.30);
+  --dsh-composer-shadow:
+    0 0 0 1px rgba(176, 204, 255, 0.18),
+    0 2px 5px -1px rgba(0, 0, 0, 0.28),
+    0 6px 18px -4px rgba(0, 0, 0, 0.42),
+    0 12px 30px -12px rgba(0, 0, 0, 0),
+    inset 0 1px 0 rgba(226, 238, 255, 0.10);
+  --dsh-composer-hover-shadow:
+    0 0 0 1px rgba(186, 212, 255, 0.24),
+    0 3px 8px -2px rgba(0, 0, 0, 0.34),
+    0 10px 26px -6px rgba(0, 0, 0, 0.48),
+    0 18px 40px -14px rgba(0, 0, 0, 0.26),
+    inset 0 1px 0 rgba(226, 238, 255, 0.14);
+  --dsh-composer-focus-shadow:
+    0 0 0 1px rgba(196, 218, 255, 0.30),
+    0 4px 10px -2px rgba(0, 0, 0, 0.38),
+    0 14px 32px -8px rgba(0, 0, 0, 0.56),
+    0 24px 52px -14px rgba(0, 0, 0, 0.46),
+    inset 0 1px 0 rgba(232, 242, 255, 0.18);
+  --dsh-composer-chip-bg: rgba(186, 208, 255, 0.085);
+  --dsh-composer-chip-hover-bg: rgba(186, 208, 255, 0.15);
+  --dsh-composer-chip-border: rgba(186, 208, 255, 0.18);
+  --dsh-hero-chip-bg: rgba(34, 42, 60, 0.72);
+  --dsh-hero-chip-hover-bg: rgba(42, 52, 74, 0.92);
+  --dsh-hero-chip-shadow: 0 0 0 0.5px rgba(186, 208, 255, 0.20), 0 1px 3px rgba(0, 0, 0, 0.28);
+  --dsh-send-shadow: 0 2px 8px rgba(91, 155, 255, 0.34);
+  --dsh-send-disabled-bg: #313d56;
+  --dsh-send-disabled-fg: #9eb4dc;
+  --dsh-send-disabled-opacity: 1;
+
+  --dsh-input-bg: #1e2536;
+  --dsh-input-border: rgba(180, 206, 255, 0.26);
+  --dsh-input-border-hover: rgba(190, 214, 255, 0.40);
+  --dsh-input-shadow: 0 1px 3px rgba(0, 0, 0, 0.30), inset 0 1px 0 rgba(226, 238, 255, 0.06);
+  --dsh-select-bg: #1e2536;
+  --dsh-select-hover-bg: #262f44;
+  --dsh-select-shadow: inset 0 0 0 0.5px rgba(180, 206, 255, 0.24), 0 1px 3px rgba(0, 0, 0, 0.26);
+  --dsh-card-border: rgba(186, 208, 255, 0.18);
+  --dsh-card-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(224, 236, 255, 0.06);
+  --dsh-card-hover-shadow: 0 4px 12px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(224, 236, 255, 0.09);
+  --dsh-button-outline-color: rgba(186, 208, 255, 0.24);
+
+  --dsh-codeblock-bg: var(--dsw-alias-markdown-code-block);
+  --dsh-codeblock-header-bg: var(--dsw-alias-markdown-code-block-banner);
+  --dsh-codeblock-border: rgba(186, 208, 255, 0.14);
+
+  --dsh-panel-bg: #131824;
+  --dsh-panel-rail-bg: #0e121c;
+  --dsh-panel-subtle-bg: #19202e;
+  --dsh-panel-card-bg: #1c2333;
+  --dsh-panel-card-border: rgba(186, 208, 255, 0.16);
+  --dsh-panel-card-shadow: 0 2px 6px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(224, 236, 255, 0.05);
+  --dsh-panel-elevated-bg: #242c3e;
 }

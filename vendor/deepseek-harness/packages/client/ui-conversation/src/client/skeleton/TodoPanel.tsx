@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 // The domain's client-namespace pure-type outlet: one import edge delivers
 // the `todos` projection-key merge (single source, no consumer-side restated
 // declare) and the payload type. Type-only by construction — the outlet is
@@ -121,17 +121,20 @@ function usePlanLeavingOnSend(planned: boolean, sending: boolean): boolean {
 /** Session metadata and projected plan read by the native todo dock. */
 export type TodoDockProps = Pick<PropsRuntime<'conversation.input.dock'>,
   'sessionId' | 'useSession' | 'useSessions' | 'useProjection'> & PropsLocale<'conversation'>
+  & InjectFace<{ hooks: { headerPlan: HostObservable<boolean> } }>
 
-/** Project Leads expose the same plan in their requirement details instead of above the input. */
-export function TodoDock({ sessionId, useSession, useSessions, useProjection, t }: TodoDockProps) {
-  const projectLead = useSessions((value) => {
-    const presentation = value.byId[sessionId]?.presentation
-    return presentation?.owner === 'project' && presentation.composer !== 'managed'
+/** The main desktop header and Project Lead requirement details each have their own plan. */
+export function TodoDock({ sessionId, useSession, useSessions, useProjection, useHeaderPlan, t }: TodoDockProps) {
+  const headerPlan = useHeaderPlan(value => value)
+  const planElsewhere = useSessions((value) => {
+    const session = value.byId[sessionId]
+    if (session?.presentation?.composer === 'managed') return false
+    return session?.presentation?.owner === 'project' || (headerPlan && (session?.retainedBy.mainView ?? 0) > 0)
   })
   const todos = useProjection('todos') ?? []
   const sending = useSession(session => session.pendingSubmissions.some(submission => submission.placement === 'transcript'))
   const leaving = usePlanLeavingOnSend(todos.length > 0, sending)
-  return projectLead ? null : <TodoPanel todos={leaving ? [] : todos} t={t} />
+  return planElsewhere ? null : <TodoPanel todos={leaving ? [] : todos} t={t} />
 }
 
 /** Registers the projected todo dock. */
@@ -140,6 +143,21 @@ export const todoDockEntry = {
   inject: ['slots'],
   apply(ctx: Context): void {
     ctx.slots.inject('conversation.input.dock', () =>
-      ctx.slots.register({ name: 'conversation.input.dock', id: 'todo', order: 0, locale: NS }, TodoDock))
+      ctx.slots.register({
+        name: 'conversation.input.dock', id: 'todo', order: 0, locale: NS,
+        inject: () => {
+          const mode = ctx.get('layout')?.shellMode
+          const headerPlan: HostObservable<boolean> = {
+            getSnapshot: () => mode?.getSnapshot().desktopTabs === true
+              && ctx.slots.entriesOfSlot('shell.titlebar.trailing').some(entry => entry.options.id === 'session-panel'),
+            subscribe(listener) {
+              const offMode = mode?.subscribe(listener)
+              const offSlot = ctx.slots.subscribe('shell.titlebar.trailing', listener)
+              return () => { offMode?.(); offSlot() }
+            },
+          }
+          return { hooks: { headerPlan } }
+        },
+      }, TodoDock))
   },
 }

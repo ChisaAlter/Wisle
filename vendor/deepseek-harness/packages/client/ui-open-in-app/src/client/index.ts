@@ -123,7 +123,8 @@ export function apply(ctx: ClientContext): void {
     const { sessionId, useSessions } = props
     const cwd = useSessions(state =>
       state.byId[sessionId]?.presentation?.workingDirectory || selectSessionDirectory(state, sessionId))
-    return cwd ? createElement(OpenInAppAction, { ...props, absolutePath: cwd }) : null
+    const scratch = props.useWorkspaces(state => state.scratchCwd)
+    return cwd && cwd !== scratch ? createElement(OpenInAppAction, { ...props, absolutePath: cwd, titlebar: true }) : null
   }
   ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
     name: 'conversation.session.header.utilities',

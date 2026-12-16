@@ -348,6 +348,8 @@ export function ConversationContent(props: ConversationContentProps) {
       prevBorderWidth = nextBorderWidth
       prevEndInset = nextEndInset
       if (!sameOuterWidth || Math.abs(deltaInset) < 1) return
+      // Restoring a docked Session should paint directly at its saved position.
+      if (!scroller.querySelector('[data-session-panel-moving]')) return
       if (
         document.documentElement.hasAttribute('data-dsh-minimal')
         || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true

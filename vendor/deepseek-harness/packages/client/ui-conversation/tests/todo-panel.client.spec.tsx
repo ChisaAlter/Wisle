@@ -165,6 +165,7 @@ function dockProps(
   return {
     sessionId: SID, useSession: bindSnapshotSelector(session) as unknown as TodoDockProps['useSession'],
     useSessions: bindSnapshotSelector(sessions), useProjection, t,
+    useHeaderPlan: bindSnapshotSelector(createSnapshotStore(false)),
   }
 }
 
@@ -291,6 +292,17 @@ describe('TodoDock', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(3)
   })
 
+  it('moves the main plan back to the composer when the toolbar is unavailable', () => {
+    const sessions = sessionList()
+    sessions.byId[SID] = { ...sessions.byId[SID]!, retainedBy: { mainView: 1 } }
+    const props = dockProps(createSnapshotStore<{ value: readonly TodoItem[] | null | undefined }>({ value: LIST }), createSnapshotStore(sessions))
+    const header = createSnapshotStore(true)
+    render(<TodoDock {...props} useHeaderPlan={bindSnapshotSelector(header)} />)
+    expect(screen.queryByTestId('todo-panel')).toBeNull()
+    act(() => { header.set(false) })
+    expect(screen.getByTestId('todo-panel')).toBeTruthy()
+  })
+
   it('registers before the goal and queue entries', () => {
     expect(todoDockEntry.name).toBe('conversation-todo-dock')
     expect(todoDockEntry.inject).toEqual(['slots'])
@@ -298,6 +310,6 @@ describe('TodoDock', () => {
     const inject = vi.fn((_name: string, callback: () => () => void) => callback())
     todoDockEntry.apply({ slots: { inject, register } } as never)
     expect(inject).toHaveBeenCalledWith('conversation.input.dock', expect.any(Function))
-    expect(register).toHaveBeenCalledWith({ name: 'conversation.input.dock', id: 'todo', order: 0, locale: NS }, TodoDock)
+    expect(register).toHaveBeenCalledWith({ name: 'conversation.input.dock', id: 'todo', order: 0, locale: NS, inject: expect.any(Function) }, TodoDock)
   })
 })

@@ -58,11 +58,11 @@
 
 :root[data-dsh-minimal] [role='dialog'],
 :root[data-dsh-minimal] [role='menu'] {
-  outline: 1px solid var(--dsw-alias-border-l2);
+  outline: 1px solid var(--dsw-alias-border-l3);
   outline-offset: -1px;
 }
 
-/* Minimal mode strips box-shadow globally; keep composer clearly framed without loud rings. */
+/* Minimal mode strips box-shadow globally; keep composer & active controls clearly framed. */
 :root[data-dsh-minimal] [data-composer-card] {
   outline: 1px solid var(--dsh-composer-border, var(--dsw-alias-border-l3));
   outline-offset: -1px;
@@ -73,6 +73,12 @@
   outline-width: 1.5px;
   outline-offset: -1.5px;
 }
+
+:root[data-dsh-minimal] [data-dsh-session-tab][aria-selected='true'] {
+  outline: 1px solid var(--dsh-chrome-tab-active-border, var(--dsw-alias-border-l3));
+  outline-offset: -1px;
+}
+
 :root[data-dsh-minimal] body {
   --dsw-alias-glass-opacity: 100% !important;
 }

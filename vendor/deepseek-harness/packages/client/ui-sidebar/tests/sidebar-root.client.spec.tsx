@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ShortcutCatalogEntry, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -882,7 +883,8 @@ it.each([false, true])('moves hidden sidebar focus only to an available opener (
   if (hasOpener) expect(expected.hasAttribute('data-dsh-automatic-focus')).toBe(true)
 })
 
-it('hosts the shell layout toggle in the dock first slot without view-toggle, dock-settings, or top-bar duplicates', () => {
+it.each(['win32', 'darwin'])('keeps the layout toggle in the dock and sidebar drag rows in classic mode only (%s)', (platform) => {
+  document.documentElement.dataset.platform = platform
   const nav = createSidebarNavStore().create()
   const shellMode = createSnapshotStore({ mode: 'classic' as 'classic' | 'tabs', capable: true, desktopTabs: false })
   const toggleShellMode = vi.fn(() => {
@@ -928,7 +930,16 @@ it('hosts the shell layout toggle in the dock first slot without view-toggle, do
   expect(document.querySelector('[data-dsh-dock-settings="true"]')).toBeNull()
   expect(document.querySelector('[data-dsh-sidebar-top-strip="true"] [data-dsh-shell-mode-toggle="true"]')).toBeNull()
 
-  const dock = document.querySelector('[data-dsh-sidebar-dock="true"]')!
+  const sidebar = document.querySelector<HTMLElement>('[data-dsh-sidebar]')!
+  const expectClassicRows = () => {
+    expect(sidebar.querySelectorAll('[data-window-drag]')).toHaveLength(1)
+    expect(sidebar.querySelector('[data-dsh-persistent-rail-bar]')).toBeNull()
+    const strip = sidebar.querySelector('[data-dsh-sidebar-top-strip][data-window-drag]')!
+    expect(strip.querySelector('[data-dsh-sidebar-toggle]')).toBeTruthy()
+    expect(strip.querySelector('[data-dsh-sidebar-search]')).toBeTruthy()
+  }
+  expectClassicRows()
+  const dock = document.querySelector<HTMLElement>('[data-dsh-sidebar-dock="true"]')!
   const btn = dock.querySelector<HTMLButtonElement>('[data-dsh-shell-mode-toggle="true"]')!
   expect(btn).toBeTruthy()
   expect(btn.getAttribute('data-shell-mode')).toBe('classic')
@@ -937,8 +948,10 @@ it('hosts the shell layout toggle in the dock first slot without view-toggle, do
   expect(toggleShellMode).toHaveBeenCalledTimes(1)
   expect(btn.getAttribute('data-shell-mode')).toBe('tabs')
   expect(btn.getAttribute('aria-label')).toBe(t('layout.switchToClassic'))
+  expect(sidebar.querySelector('[data-window-drag]')).toBeNull()
   fireEvent.click(btn)
   expect(btn.getAttribute('data-shell-mode')).toBe('classic')
+  expectClassicRows()
 })
 
 it('uses 方案 C top strip without brand artwork and forwards unified top search to sections and workspaces', () => {
@@ -1053,7 +1066,8 @@ it('uses 方案 C top strip without brand artwork and forwards unified top searc
       )) as SidebarRootComponentProps['renderSlot']}
     />,
   )
-  expect(document.querySelector('[data-dsh-sidebar-toggle="true"]')).toBeTruthy()
+  expect(document.querySelectorAll('[data-dsh-sidebar-toggle="true"]')).toHaveLength(1)
+  expect(document.querySelector('[data-dsh-persistent-rail-bar]')).toBeNull()
   expect(screen.queryByTestId('unexpected-mark')).toBeNull()
 })
 
@@ -1134,6 +1148,128 @@ it('restores focus to HeaderLeadingControls toggle and search buttons in desktop
   view.rerender(renderPair())
   expect(document.activeElement).toBe(headerToggleBtn)
 })
+
+it('renders all footer controls in the bottom-left dock without a persistent left rail', () => {
+  const nav = createSidebarNavStore().create()
+  const panelStore = createSnapshotStore<{ activePanelId: MainPanelId | null }>({ activePanelId: null })
+  const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
+  const selectPanel = vi.fn((id: MainPanelId) => { panelStore.set({ activePanelId: id }) })
+  const openSettings = vi.fn()
+  const toggleShellMode = vi.fn()
+  const settingsCalls: Array<{ wide: boolean; docked?: boolean }> = []
+  const footerActionCalls: Array<{ wide: boolean }> = []
+  const panels = [
+    { id: 'plugins' as MainPanelId, order: 20, label: 'Plugins' },
+    { id: 'schedules' as MainPanelId, order: 10, label: 'Schedules' },
+  ]
+
+  render(
+    <SidebarRoot
+      collapsed={false}
+      width={280}
+      drawer={false}
+      useSessions={neverHook}
+      useSessionStatus={useSessionStatus}
+      useSessionRetainInfo={neverHook}
+      usePanelInfo={bindSnapshotSelector(panelStore)}
+      selectPanel={selectPanel}
+      usePanels={selector => selector(panels)}
+      useEntryPins={selector => selector([])}
+      useEntryActions={selector => selector(true)}
+      setPinned={vi.fn()}
+      toggleGroupBy={vi.fn()}
+      openSettings={openSettings}
+      useShellMode={bindSnapshotSelector(shellMode)}
+      toggleShellMode={toggleShellMode}
+      useShortcuts={selector => selector([])}
+      useContextMenu={contextMenuHook()}
+      useResource={useResource}
+      useWorkspaces={neverHook}
+      useNavTabs={sel => sel([])}
+      useStore={bindSnapshotSelector(nav.store)}
+      actions={nav.actions}
+      {...allowAllAccess}
+      startSession={vi.fn()}
+      toggleSidebar={vi.fn()}
+      trackEntryClick={vi.fn()}
+      t={t}
+      renderFactorySlot={() => null}
+      renderSlot={((name: string, owner: unknown) => {
+        if (name === 'sidebar.settings') {
+          settingsCalls.push(owner as { wide: boolean; docked?: boolean })
+          return <button type="button" data-testid="dock-settings-avatar">A</button>
+        }
+        if (name === 'sidebar.footer.action') {
+          footerActionCalls.push(owner as { wide: boolean })
+          return <button type="button" data-testid="dock-remote-action">R</button>
+        }
+        if (name === 'sidebar.workspaces') return <div data-testid="workspaces-body">Workspaces</div>
+        if (name === 'sidebar.brand.mark' || name === 'sidebar.brand.name') return <span data-testid="brand-icon">B</span>
+        return null
+      }) as SidebarRootComponentProps['renderSlot']}
+    />,
+  )
+
+  expect(document.querySelector('[data-dsh-persistent-rail]')).toBeNull()
+  expect(document.querySelector('[data-dsh-persistent-rail-bar]')).toBeNull()
+  expect(screen.queryByTestId('brand-icon')).toBeNull()
+
+  const dock = document.querySelector<HTMLElement>('[data-dsh-sidebar-dock="true"]')!
+  expect(dock).toBeTruthy()
+  expect(screen.getByTestId('dock-settings-avatar')).toBeTruthy()
+  expect(settingsCalls.at(-1)).toEqual({ wide: true, docked: true })
+  expect(screen.getByTestId('dock-remote-action')).toBeTruthy()
+  expect(footerActionCalls.at(-1)).toEqual({ wide: true })
+
+  // Layout mode toggle + Schedules -> Projects fallback -> Plugins -> More all live in the footer dock.
+  const layoutToggle = dock.querySelector<HTMLButtonElement>('[data-dsh-shell-mode-toggle="true"]')!
+  const schedulesBtn = dock.querySelector<HTMLButtonElement>('[data-dsh-panel="schedules"]')!
+  const projectsBtn = dock.querySelector<HTMLButtonElement>('[data-dsh-dock-projects="true"]')!
+  const pluginsBtn = dock.querySelector<HTMLButtonElement>('[data-dsh-panel="plugins"]')!
+  const moreBtn = dock.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
+  expect(layoutToggle).toBeTruthy()
+  expect(schedulesBtn).toBeTruthy()
+  expect(projectsBtn).toBeTruthy()
+  expect(pluginsBtn).toBeTruthy()
+  expect(moreBtn).toBeTruthy()
+
+  // Selecting Plugins highlights the dock button.
+  fireEvent.click(pluginsBtn)
+  expect(selectPanel).toHaveBeenCalledWith('plugins')
+  expect(pluginsBtn.getAttribute('aria-current')).toBe('page')
+
+  // Clicking projects fallback opens remote-workspace settings.
+  fireEvent.click(projectsBtn)
+  expect(openSettings).toHaveBeenCalledWith('remote-workspace')
+
+  // Clicking layout toggle invokes toggleShellMode.
+  fireEvent.click(layoutToggle)
+  expect(toggleShellMode).toHaveBeenCalledTimes(1)
+})
+
+it('keeps search before sidebar toggle in HeaderLeadingControls when desktopTabs sidebar is collapsed on win32', () => {
+  document.documentElement.dataset.platform = 'win32'
+  const sidebarChrome = createSidebarChromeBridge()
+  sidebarChrome.setCollapsed(true)
+  const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
+  const headerProps = makeHeaderProps()
+
+  render(
+    <HeaderLeadingControls
+      {...headerProps}
+      sidebarChrome={sidebarChrome}
+      useShellMode={bindSnapshotSelector(shellMode)}
+    />,
+  )
+
+  const leading = document.querySelector<HTMLElement>('[data-dsh-desktop-leading]')!
+  expect(leading).toBeTruthy()
+  const buttons = [...leading.querySelectorAll('button')]
+  expect(buttons).toHaveLength(2)
+  expect(buttons[0]!.hasAttribute('data-dsh-sidebar-search')).toBe(true)
+  expect(buttons[1]!.hasAttribute('data-dsh-sidebar-toggle')).toBe(true)
+})
+
 it.each([false, true])('renders the standalone New Session button above sidebar.sections.before (desktopTabs=%s)', async (desktopTabs) => {
   const nav = createSidebarNavStore().create()
   const shellMode = createSnapshotStore({

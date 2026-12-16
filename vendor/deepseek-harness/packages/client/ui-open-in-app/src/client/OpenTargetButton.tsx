@@ -2,7 +2,8 @@
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  Button, IconChevronDownOutlineRegular, IconFolderOpenOutlineRegular, IconRightUpOutlineRegular, Menu, Tooltip,
+  Button, IconChevronDownOutlineMedium, IconChevronDownOutlineRegular, IconFolderOpenOutlineMedium,
+  IconFolderOpenOutlineRegular, IconRightUpOutlineRegular, Menu, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
@@ -36,6 +37,8 @@ export interface OpenTargetButtonProps extends OpenTargetReporter {
   readonly busy?: boolean
   readonly loading?: boolean
   readonly prominent?: boolean
+  /** Use the Session header's monochrome folder icon and toolbar sizing. */
+  readonly titlebar?: boolean
   readonly t: TranslateNS<typeof NS>
   /** Resolve every gesture to an outcome, including Host and transport failures; never reject. */
   readonly execute: (operation: OpenTargetOperation) => Promise<OpenInAppOutcome>
@@ -77,7 +80,7 @@ function ApplicationIcon({ source, size = 14 }: { source: string | null; size?: 
 }
 
 /**
- * Render identical split buttons for files and directories. File reveal always
+ * Render a split button for a file or directory. File reveal always
  * stays last; it is the default only when no application is registered.
  * @param props - target applications, default selection, and operations.
  * @returns the control alone: its settled outcomes are announced by the seat it reports to.
@@ -105,11 +108,17 @@ export function OpenTargetButton(props: OpenTargetButtonProps): ReactNode {
     if (preferred !== undefined && preferred.id !== defaultId) { run({ kind: 'application', id: preferred.id }); return }
     run({ kind: 'default' })
   }
-  const icon = props.loading === true && preferred === undefined
-    ? <span className={css.skeleton} data-open-target-skeleton aria-hidden="true" style={{ width: props.prominent ? 18 : 13, height: props.prominent ? 18 : 13 }} />
-    : revealDefault
-      ? <IconFolderOpenOutlineRegular size={props.prominent ? 18 : 13} />
-      : <ApplicationIcon key={preferred?.icon} source={preferred?.icon ?? null} size={props.prominent ? 18 : 13} />
+  const iconSize = props.prominent ? 18 : 13
+  let icon: ReactNode
+  if (props.titlebar) {
+    icon = <IconFolderOpenOutlineMedium size={16} />
+  } else if (props.loading === true && preferred === undefined) {
+    icon = <span className={css.skeleton} data-open-target-skeleton aria-hidden="true" style={{ width: iconSize, height: iconSize }} />
+  } else if (revealDefault) {
+    icon = <IconFolderOpenOutlineRegular size={iconSize} />
+  } else {
+    icon = <ApplicationIcon key={preferred?.icon} source={preferred?.icon ?? null} size={iconSize} />
+  }
   return (
     <Menu
       className={css.menuAnchor}
@@ -133,7 +142,7 @@ export function OpenTargetButton(props: OpenTargetButtonProps): ReactNode {
       }] : []}
       onSelect={(id) => { run(id === 'reveal' ? { kind: 'reveal' } : { kind: 'application', id: id.slice(4) }) }}
       anchor={(
-        <div className={css.split} data-open-target={kind} data-size={props.prominent ? 'large' : 'compact'}
+        <div className={css.split} data-open-target={kind} data-size={props.titlebar ? 'titlebar' : props.prominent ? 'large' : 'compact'}
           data-open-path={kind === 'file' && !props.prominent ? '' : undefined} data-state={disabled ? 'busy' : 'idle'}>
           <Tooltip portal label={primaryLabel} shortcutKeys={props.shortcut?.keys} side="bottom" delayMs={500}>
             <Button variant="ghost" size="sm" className={css.main} disabled={disabled} loading={disabled} aria-label={props.prominent ? undefined : primaryLabel}
@@ -152,7 +161,7 @@ export function OpenTargetButton(props: OpenTargetButtonProps): ReactNode {
               setMenuOpen(value => !value)
             }}
           >
-            <IconChevronDownOutlineRegular size={props.prominent || kind === 'directory' ? 14 : 10} />
+            {props.titlebar ? <IconChevronDownOutlineMedium size={14} /> : <IconChevronDownOutlineRegular size={props.prominent || kind === 'directory' ? 14 : 10} />}
           </Button>}
         </div>
       )}

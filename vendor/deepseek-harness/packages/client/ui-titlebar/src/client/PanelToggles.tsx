@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  IconPanelBottomOutline16, IconPanelRightOutline16, Tooltip,
+  IconPanelLeftOutlineMedium, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
@@ -94,7 +94,7 @@ export function PanelToggles({
             disabled={!terminalAvailable}
             onClick={() => { toggleTerminalDrawer() }}
           >
-            <IconPanelBottomOutline16 size={14} />
+            <IconPanelLeftOutlineMedium className={css.bottom} size={16} />
           </button>
         </Tooltip>
       ) : null}
@@ -107,11 +107,12 @@ export function PanelToggles({
             type="button"
             className={clsx(css.toggle, surfacesOpen && css.pressed)}
             data-panel-toggle="rightbar"
+            data-desktop-header-rightbar-btn="true"
             aria-label={t('surfaces.toggle')}
             aria-pressed={surfacesOpen}
             onClick={() => { toggleSurfaces() }}
           >
-            <IconPanelRightOutline16 size={14} />
+            <IconPanelLeftOutlineMedium className={css.right} size={16} />
           </button>
         </Tooltip>
       ) : null}

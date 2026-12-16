@@ -1,6 +1,6 @@
 /** Titlebar trailing entry that shows or hides the active Session's panel. */
 import { useId, type ReactNode } from 'react'
-import { Button, IconFlatListOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconFlatListOutlineMedium, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { panelElementId, toggleElementId } from './element-ids.ts'
 import type { SessionPanelToggleProps } from './slots.ts'
 import { presentationOf } from './visibility.ts'
@@ -48,7 +48,7 @@ export function SessionPanelToggle({
   const open = available && shown
   const label = available ? t(open ? 'toggle.hide' : 'toggle.show') : t('toggle.unavailable')
   return (
-    <Tooltip label={label} side="bottom" delayMs={500}>
+    <Tooltip label={label} side="bottom" delayMs={500} portal>
       <Button
         size="sm"
         id={toggleElementId(sessionId)}
@@ -61,7 +61,7 @@ export function SessionPanelToggle({
         data-session-panel-toggle=""
         onClick={() => { toggle(sessionId) }}
       >
-        <IconFlatListOutlineRegular size={16} />
+        <IconFlatListOutlineMedium size={16} />
         <span id={nameId} className={css.name}>{t('panel.name')}</span>
         <span id={indicatorsId} className={css.indicators}>
           <SessionProvider>

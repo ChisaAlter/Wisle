@@ -84,6 +84,21 @@ describe('OpenInAppAction visibility', () => {
     render(<OpenInAppAction {...bench({ apps: ['finder', 'cursor'], choice: 'vscode', absolutePath: '/w' }).props} />)
     expect(screen.getByRole('button', { name: t('open.title', { app: zh['app.finder'] }) }).querySelector('img')?.getAttribute('src')).toBe('open-in-app/icon/finder')
   })
+
+  it('uses a monochrome folder in the Session title bar and keeps application icons in its menu', () => {
+    const view = render(<OpenInAppAction {...bench({ apps: ['finder', 'cursor'] }).props} titlebar />)
+    const opener = view.container.querySelector('[data-open-target="directory"]')!
+    expect(opener.getAttribute('data-size')).toBe('titlebar')
+    expect(opener.querySelector('button:not([aria-haspopup]) [data-icon]')?.getAttribute('data-icon'))
+      .toBe('dsw-icon-folder-open-outline-medium')
+    expect(opener.querySelector('button:not([aria-haspopup]) img')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: zh['path.more'] }))
+    expect(screen.getByRole('menuitem', { name: t('path.appDefault', { app: zh['app.finder'] }) }).querySelector('img')?.getAttribute('src'))
+      .toBe('open-in-app/icon/finder')
+    expect(screen.getByRole('menuitem', { name: zh['app.cursor'] }).querySelector('img')?.getAttribute('src'))
+      .toBe('open-in-app/icon/cursor')
+  })
 })
 
 describe('OpenInAppAction launching', () => {

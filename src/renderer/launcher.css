@@ -1818,7 +1818,9 @@ details.comp-manage[open] > summary svg,
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
+  line-height: 18px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background var(--ds-transition-duration-fast) var(--ds-ease-in-out),

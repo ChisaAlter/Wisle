@@ -41,14 +41,6 @@ describe('component radius scale', () => {
   it('keeps client component radii on the shared scale with exact package-owned exceptions', () => {
     const exceptions: Record<string, string[]> = {
       ...JSON.parse(readFileSync(new URL('./expected/radius-exceptions.expected.json', import.meta.url), 'utf8')) as Record<string, string[]>,
-      // The matching 27px Git and directory capsules own the requested 14px radius.
-      'ui-git/src/client/GitActionsControl.module.css': [
-        '.split: border-radius: 14px',
-        '.init: border-radius: 14px',
-      ],
-      'ui-open-in-app/src/client/OpenTargetButton.module.css': [
-        ".split[data-open-target='directory']: border-radius: 14px",
-      ],
       // File and Browser floating viewports follow the same frame radius minus their 6px inset.
       'ui-dockkit/src/components/dockkit.module.css': [
         '.float:has([data-file-preview], [data-textpreview-state]) > .floatBody: border-radius: calc(var(--dsw-radius-panel) - 6px)',
@@ -59,6 +51,11 @@ describe('component radius scale', () => {
       // Exterior composer beam halo expands the shared composer radius by its dynamic halo outset.
       'ui-conversation/src/client/ComposerBeam.module.css': [
         '.beamHalo: border-radius: calc(var(--dsh-composer-radius, var(--dsw-radius-composer)) + var(--dsh-composer-beam-halo-outset, 12px))',
+      ],
+      // Concentric 18px inner leading/close cells inside 30px desktop session tabs (matching BotAvatar radius=5).
+      'ui-workspace/src/client/SessionTabBar.module.css': [
+        '.leadingIcon: border-radius: 5px',
+        '.closeBtn: border-radius: 5px',
       ],
     }
     const failures = Object.fromEntries(packageStylesheets()

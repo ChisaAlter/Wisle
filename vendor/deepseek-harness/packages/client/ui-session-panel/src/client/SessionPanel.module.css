@@ -112,6 +112,8 @@
    the transcript, and takes the prominent elevation. */
 .panel[data-session-panel='overlay'] {
   width: min(280px, calc(100% - 2 * var(--panel-edge)));
+  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-3));
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
   box-shadow: var(--dsw-elevation-prominent);
 }
 
@@ -138,6 +140,24 @@
   height: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+/* An open panel can lose its last row when the reader clears settled jobs. */
+.empty {
+  margin: 8px 6px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+}
+
+.empty:has(~ .section > .body > [data-slot] > :not([data-slot]), ~ .section > .body > [data-slot] > [data-slot] > *) {
+  display: none;
+}
+
+.tasks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
 }
 
 .section {

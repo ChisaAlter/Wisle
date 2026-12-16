@@ -23,7 +23,7 @@ import { saveFailureShot } from './support.ts'
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v3.jsonl', import.meta.url))
 const MODE = webSnapshotMode()
 const SEED_ID = brandString<SessionId>('session-panel-layout-web-e2e')
-/** The default transcript width in a frame wide enough to dock. */
+/** Fix the transcript width so the measured gutters are independent of the shell's default. */
 const TRANSCRIPT = 880
 /** The gutter that holds the docked panel: 40px clear of the transcript, its 300px minimum width, and the 8px edge inset. */
 const DOCK_GUTTER = 348
@@ -33,8 +33,12 @@ const DOCK_GUTTER = 348
  * The lane's standard page starts with docking off; this file measures the
  * panel as a reader first meets it.
  */
-function newPanelPage(browser: Browser): Promise<Page> {
-  return browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: 'en-US', timezoneId: 'Asia/Shanghai' })
+async function newPanelPage(browser: Browser): Promise<Page> {
+  const page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: 'en-US', timezoneId: 'Asia/Shanghai' })
+  await page.addInitScript(width => {
+    if (window === window.top) localStorage.setItem('dsh.conversation.contentWidth', String(width))
+  }, TRANSCRIPT)
+  return page
 }
 
 /** What the layout says about docking: the gutter, the probe, the panel's presentation and insets, and the toggle. */
@@ -191,6 +195,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
   beforeAll(async () => {
     scaffold = await launchWebScaffold()
     await seedSession(scaffold, await readFile(FIXTURE, 'utf8'), SEED_ID)
+    await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
     browser = await chromium.launch()
     page = await newPanelPage(browser)
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -213,6 +218,37 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     if (failures.length > 0) throw new AggregateError(failures, 'Session panel layout teardown failed')
   })
 
+  it('groups three aligned panel controls on idle tabs and opens each from the header', async () => {
+    const desktop = await newPanelPage(browser)
+    onTestFinished(() => desktop.close())
+    await desktop.addInitScript(() => { localStorage.setItem('dsh.desktop.shellMode.v1', 'tabs') })
+    await desktop.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await openSeed(desktop)
+    const header = desktop.locator('[data-dsh-header]')
+    const actions = header.locator('[data-session-panel-toggle], [data-panel-toggle]')
+    await actions.last().waitFor()
+    expect(await actions.count()).toBe(3)
+    expect(await header.getByRole('button', { name: 'Session panel' }).isVisible()).toBe(true)
+    expect(await actions.evaluateAll(buttons => buttons.map(button => button.getAttribute('data-panel-toggle'))))
+      .toEqual([null, 'terminal', 'rightbar'])
+    expect(await header.locator('[data-desktop-header-overflow-btn]').count()).toBe(0)
+    expect(await header.locator('[data-sidebar-right-expand]:visible').count()).toBe(0)
+    const edge = await header.evaluate(node => node.getBoundingClientRect().right)
+    const right = await actions.last().boundingBox()
+    expect(edge - right!.x - right!.width).toBeGreaterThanOrEqual(8)
+    expect(await desktop.locator('[data-session-panel]').count()).toBe(0)
+    await actions.first().click()
+    await desktop.locator('[data-session-panel]').waitFor()
+    await actions.first().click()
+    for (const index of [1, 2]) {
+      const toggle = actions.nth(index)
+      await toggle.click()
+      await expect.poll(() => toggle.getAttribute('aria-pressed')).toBe('true')
+      await toggle.click()
+      await expect.poll(() => toggle.getAttribute('aria-pressed')).toBe('false')
+    }
+  })
+
   it('docks in the end gutter where it holds the panel, and elsewhere has the transcript move into its start gutter', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-session-panel-dock'))
     await openSession()
@@ -222,6 +258,8 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
 
     // A wide gutter: the transcript is centered and the panel is at its maximum width.
     await setGutter(DOCK_GUTTER + 100)
+    await shows(page, null)
+    await toggle.click()
     await shows(page, 'docked')
     const wide = await layout(page)
     expect(wide).toMatchObject({
@@ -377,6 +415,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await moving.setViewportSize({ width: TRANSCRIPT + 2 * 260 + chrome, height: 1000 })
     await moving.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSeed(moving)
+    await moving.locator('[data-session-panel-toggle]').click()
     await shows(moving, 'docked')
     /**
      * Sample what each frame shows until the page settles, in a task queued from the frame callback: it runs after
@@ -390,8 +429,12 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
         const scroll = document.querySelector<HTMLElement>('[data-conversation-scroll]')
         const panel = document.querySelector<HTMLElement>('[data-session-panel]')
         if (scroll !== null) {
+          // Layout commits the inset once. The transcript moves on a separate compositor transform.
+          const flow = scroll.querySelector<HTMLElement>('[data-chat-flow]')
+          const transform = flow === null ? 'none' : getComputedStyle(flow).transform
+          const shift = transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m41
           frames.push({
-            inset: Number.parseFloat(getComputedStyle(scroll).paddingInlineEnd),
+            inset: Number.parseFloat(getComputedStyle(scroll).paddingInlineEnd) - 2 * shift,
             motion: panel === null ? null : panel.dataset['sessionPanelMotion'] ?? 'none',
             opacity: panel === null ? null : Number(getComputedStyle(panel).opacity),
             edge: panel === null ? null : scroll.getBoundingClientRect().left + scroll.clientWidth - panel.getBoundingClientRect().right,
@@ -415,6 +458,9 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     // The toggle hides the panel: it leaves over the same frames the transcript takes its room back.
     await toggle.click()
     await shows(moving, null)
+    await moving.locator('[data-conversation-scroll] [data-chat-flow]').first().evaluate(async flow => {
+      await Promise.all(flow.getAnimations().map(animation => animation.finished))
+    })
     const leaving = await sampled()
     const exit = leaving.filter(frame => frame.motion === 'exit')
     expect(exit.length).toBeGreaterThan(4)
@@ -423,10 +469,9 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     // The slide stays inside the scrollport: a panel past its end edge would give the body a sideways scroll range,
     // whose bar lifts the composer for as long as it shows.
     expect(leaving.map(frame => frame.sideways).filter(range => range !== 0)).toEqual([])
-    // One time and one curve: the panel's opacity and its slide across its 8px edge follow the inset's progress.
+    // The panel's opacity tracks its own 8px slide while the transcript moves independently.
     for (const frame of exit) {
-      expect(Math.abs(frame.opacity! - frame.inset / 176)).toBeLessThan(0.06)
-      expect(Math.abs(frame.edge! - 8 * frame.inset / 176)).toBeLessThan(0.8)
+      expect(Math.abs(frame.edge! - 8 * frame.opacity!)).toBeLessThan(0.8)
     }
     expect(leaving.at(-1)).toEqual({ inset: 0, motion: null, opacity: null, edge: null, sideways: 0 })
 
@@ -441,8 +486,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     expect(enter.some(frame => frame.inset > 20 && frame.inset < 156)).toBe(true)
     expect(entering.map(frame => frame.sideways).filter(range => range !== 0)).toEqual([])
     for (const frame of enter) {
-      expect(Math.abs(frame.opacity! - frame.inset / 176)).toBeLessThan(0.06)
-      expect(Math.abs(frame.edge! - 8 * frame.inset / 176)).toBeLessThan(0.8)
+      expect(Math.abs(frame.edge! - 8 * frame.opacity!)).toBeLessThan(0.8)
     }
     expect(entering.at(-1)).toEqual({ inset: 176, motion: 'none', opacity: 1, edge: 8, sideways: 0 })
 
@@ -544,7 +588,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
       handles: element.querySelectorAll('[data-session-panel-grip]').length,
     }))).toEqual({ draggable: false, cursor: 'auto', handles: 0 })
     // The handle is a mark: the panel's title rows hold no button for it.
-    expect(await panel.locator('h2 ~ [data-session-panel-grip]').evaluateAll(marks => marks.map(mark => mark.tagName))).toEqual(['SPAN', 'SPAN', 'SPAN'])
+    expect(await panel.locator('h2 ~ [data-session-panel-grip]').evaluateAll(marks => marks.map(mark => mark.tagName))).toEqual(['SPAN', 'SPAN', 'SPAN', 'SPAN'])
 
     /** Drag a section's title row to a point `dy` below the top of another section, resting there. */
     const dragOnto = async (from: string, onto: string, dy: number): Promise<void> => {
@@ -573,8 +617,8 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     expect(await section('background-jobs').evaluate(element => getComputedStyle(element).opacity)).toBe('0.5')
     await page.mouse.up()
     await expect.poll(order).toEqual(['environment', 'background-jobs', 'subagents'])
-    // The stored order names every live section, including Shared tasks, which shows nothing in this Session.
-    expect(await stored()).toEqual(['environment', 'background-jobs', 'subagents', 'shared-tasks'])
+    // The stored order names every live section, including the empty plan and Shared tasks.
+    expect(await stored()).toEqual(['environment', 'todos', 'background-jobs', 'subagents', 'shared-tasks'])
     await expect.poll(marks).toEqual([['environment', false, null], ['background-jobs', false, null], ['subagents', false, null]])
 
     // Over the upper half of Environment the line is on its bottom edge: a section lands after it, never before.
@@ -582,7 +626,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await expect.poll(marks).toEqual([['environment', false, 'after'], ['background-jobs', false, null], ['subagents', true, null]])
     await page.mouse.up()
     await expect.poll(order).toEqual(registered)
-    expect(await stored()).toEqual(['environment', 'subagents', 'background-jobs', 'shared-tasks'])
+    expect(await stored()).toEqual(['environment', 'subagents', 'todos', 'background-jobs', 'shared-tasks'])
 
     // The order survives a reload.
     await dragOnto('background-jobs', 'subagents', 6)
@@ -623,6 +667,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     ]) })
     onTestFinished(() => withMenu.close())
     await seedSession(withMenu, await readFile(FIXTURE, 'utf8'), SEED_ID)
+    await withMenu.ctx.workspaceRegistry.create(withMenu.workspaceCwd)
     const other = await newPanelPage(browser)
     onTestFinished(() => other.close())
     onTestFailed(() => saveFailureShot(other, 'web-e2e-session-panel-row-menu'))
@@ -632,6 +677,7 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await other.setViewportSize({ width: 2200, height: 1000 })
     await other.goto(withMenu.authenticatedUrl, { waitUntil: 'load' })
     await openSeed(other)
+    await other.locator('[data-session-panel-toggle]').click()
     await shows(other, 'docked')
     const row = other.locator('[data-session-panel] [data-session-panel-project]')
     await row.locator('[data-row-part="menu"] button').waitFor({ state: 'attached' })

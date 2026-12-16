@@ -1,10 +1,10 @@
 /** Strict per-session header/body content inserted into the resident conversation layout. */
 
-import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
-  Button, IconEllipsisOutlineRegular, IconPanelBottomOutline16, IconPanelRightOutline16, Menu, MenuSurface, Tooltip,
+  Button, IconEllipsisOutlineMedium, Menu, MenuSurface, Tooltip, useAnchoredPosition,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import { sessionWorkingDirectory } from '@deepseek-ai/dsh-api-session-controller/types'
@@ -46,7 +46,7 @@ function ViewsMoreMenu({ label, current, entries, onOpen, onPinnedChange, render
         <Tooltip label={label} portal>
           <Button size="sm" className={clsx(css.viewsMore, current && css.viewsMoreActive)} aria-label={label} aria-haspopup="menu" aria-expanded={open}
             onClick={() => { setOpen(value => !value) }}>
-            <IconEllipsisOutlineRegular size={13} />
+            <IconEllipsisOutlineMedium size={16} />
           </Button>
         </Tooltip>
       )}>
@@ -115,15 +115,6 @@ function equalBreadcrumbs(left: readonly Breadcrumb[], right: readonly Breadcrum
     })
 }
 
-/**
- * Renders Session header chrome above the resident conversation scrollport.
- * In desktop tabs mode, owns the single-row 44px card header, segmented view pills,
- * the on-demand 252px vertical MenuSurface command palette (`···`), and the right
- * inspector toggle (`◧`) — completely eliminating orphan header buttons on non-session
- * panels and eliminating cross-scope DOM portals.
- * @param props - Strict Session store, view ledger, navigation, render, and locale shares.
- * @returns Session identity and tools with the original view tabs below.
- */
 /** Remember the last measured tab-row budget per center column and header mode across session switches. */
 const tabRowLimits = new WeakMap<Element, { desktop?: number; stacked?: number }>()
 
@@ -141,42 +132,22 @@ function initialTabViewLimit(desktopTabs: boolean): number {
   return budgetForRowWidth(viewportWidth)
 }
 
-export function ConversationSessionHeader({
-  sessionId, useSession, useSessions, useConversation, useConversationViews, useViewTabs,
-  useStore, renderSlot, renderFactorySlot, open, useContextMenu, selectView, setPinned, t,
-  useEntryPins, useEntryActions, useShellMode, useLayoutChrome, toggleRightbar,
-  toggleTerminalDrawer, renderDesktopTrailing,
-}: ConversationSessionHeaderProps) {
-  const { getTriggerProps } = useContextMenu()
-  const tabs = useConversationViews(value => value)
-  const showTabs = useViewTabs(value => value)
-  const selectedId = useStore(s => s.view)
-  const active = resolveActiveView(tabs, selectedId)
-  const ancestry = useSessions(s => deriveAncestry(s, sessionId), equalBreadcrumbs)
-  const hasWorkingDir = useSessions(s => sessionWorkingDirectory(s.byId[sessionId]) !== undefined)
-  const managed = ancestry.at(-1)?.managed === true
-  const presentationOwned = useSessions(s => s.byId[sessionId]?.presentation !== undefined)
+type WorkspaceToolsProps = Pick<ConversationSessionHeaderProps,
+  'sessionId' | 'renderDesktopTrailing' | 'renderSlot' | 'renderFactorySlot' | 't'> & {
+  compact: boolean
+  showGit: boolean
+  showContextMenu: boolean
+}
 
-  // Primitive slices only: prevents streaming content deltas from re-rendering the header.
-  const blankSession = useSession(s => s.blank && !s.running && !s.promptAttempted)
-  const hasActiveTargets = useConversation(c => c.activeTargets.size > 0)
-  const hideChrome = !presentationOwned && blankSession && !hasActiveTargets
-
-  const showTabStrip = !managed && showTabs && tabs.length > 1
-  const unpinned = useEntryPins(ids => ids)
-  const hasEntryActions = useEntryActions(registered => registered)
-  const tabRow = useRef<HTMLDivElement>(null)
-  const desktopTabs = (useShellMode ?? useShellModeFallback)(s => s.desktopTabs)
-  const [visibleViewLimit, setVisibleViewLimit] = useState(() => initialTabViewLimit(desktopTabs))
-
-  const rightbarShown = (useLayoutChrome ?? useLayoutChromeFallback)(s => s.rightbarShown)
-  const terminalDrawerOpen = (useLayoutChrome ?? useLayoutChromeFallback)(s => s.terminalDrawerOpen)
-
-  // Option 2A: 252px vertical MenuSurface command palette, unmounted when closed.
-  const [overflowOpen, setOverflowOpen] = useState(false)
+/** The expanding Git controls lead the workspace group in both layouts. */
+function WorkspaceTools({ compact, showGit, showContextMenu, sessionId, renderDesktopTrailing, renderSlot, renderFactorySlot, t }: WorkspaceToolsProps) {
+  const [open, setOverflowOpen] = useState(false)
+  const overflowOpen = compact && open
   const overflowBtnRef = useRef<HTMLButtonElement>(null)
   const overflowMenuRef = useRef<HTMLDivElement>(null)
-  const [menuStyle, setMenuStyle] = useState<CSSProperties | undefined>(undefined)
+  const menuStyle = useAnchoredPosition({
+    open: overflowOpen, anchorRef: overflowBtnRef, panelRef: overflowMenuRef, align: 'end', gap: 6, margin: 8,
+  })
 
   const getMenuFocusables = (): HTMLElement[] => {
     const menu = overflowMenuRef.current
@@ -198,26 +169,8 @@ export function ConversationSessionHeader({
   }
 
   useEffect(() => {
-    if (!desktopTabs || hideChrome) setOverflowOpen(false)
-  }, [desktopTabs, hideChrome, sessionId])
-
-  useLayoutEffect(() => {
-    if (!overflowOpen) {
-      setMenuStyle(undefined)
-      return
-    }
-    const updatePosition = (): void => {
-      const btn = overflowBtnRef.current
-      if (btn === null) return
-      const rect = btn.getBoundingClientRect()
-      const top = Math.max(8, Math.round(rect.bottom + 6))
-      const right = Math.max(8, Math.round(window.innerWidth - rect.right))
-      setMenuStyle({ position: 'fixed', top, right })
-    }
-    updatePosition()
-    window.addEventListener('resize', updatePosition)
-    return () => { window.removeEventListener('resize', updatePosition) }
-  }, [overflowOpen])
+    if (!compact) setOverflowOpen(false)
+  }, [compact])
 
   // Move focus into the portaled command palette when opened so keyboard users
   // immediately navigate inside it rather than tabbing past the trigger button.
@@ -250,11 +203,10 @@ export function ConversationSessionHeader({
       closeOverflow(false)
     }
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
       if (document.querySelector('[role="dialog"]') !== null) return
-      // Let nested portaled submenus (OpenInApp / Git / Branch) consume Escape first.
-      const menus = document.querySelectorAll('[role="menu"]')
-      if (menus.length > 1) return
+      // A nested Menu handles Escape in document capture, before this listener.
+      if (overflowMenuRef.current?.querySelector('[aria-expanded="true"]')) return
       event.preventDefault()
       closeOverflow(true)
     }
@@ -265,6 +217,135 @@ export function ConversationSessionHeader({
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [overflowOpen])
+
+  const git = showGit && (!compact || overflowOpen) ? renderDesktopTrailing?.('git-actions') : null
+  const utilities = !compact || overflowOpen ? (
+    <>
+      {renderSlot('conversation.session.header.utilities', {})}
+      {showContextMenu && renderFactorySlot('contextMenu.button', {
+        target: { kind: 'sessionHeader', value: { sessionId } },
+        label: t('header.more'), className: css.headerMenuButton, size: 'sm',
+      })}
+    </>
+  ) : null
+  if (!compact) {
+    return <div className={css.headerUtilities} data-workspace-tools="inline">{git}{utilities}</div>
+  }
+  return (
+    <>
+      <Tooltip label={t('header.workspaceActions')} side="bottom" delayMs={500} portal>
+        <button
+          ref={overflowBtnRef}
+          type="button"
+          className={css.desktopHeaderBtn}
+          data-desktop-header-overflow-btn="true"
+          aria-label={t('header.workspaceActions')}
+          aria-haspopup="menu"
+          aria-expanded={overflowOpen}
+          onClick={() => { setOverflowOpen(prev => !prev) }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' && !overflowOpen) {
+              event.preventDefault()
+              setOverflowOpen(true)
+            }
+          }}
+        >
+          <IconEllipsisOutlineMedium size={16} />
+        </button>
+      </Tooltip>
+
+      {overflowOpen && createPortal(
+        <MenuSurface
+          ref={overflowMenuRef}
+          compact
+          role="menu"
+          tabIndex={-1}
+          aria-label={t('header.workspaceActions')}
+          className={css.overflowCommandMenu}
+          data-desktop-header-overflow-menu="true"
+          data-open="true"
+          style={menuStyle ?? undefined}
+          onKeyDown={(event) => {
+            const menu = overflowMenuRef.current
+            if (menu === null) return
+            const target = event.target as HTMLElement | null
+            if (target !== null && target.closest('[role="menu"]') !== menu) return
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+              const items = getMenuFocusables()
+              if (items.length === 0) return
+              event.preventDefault()
+              const currentIndex = target !== null ? items.indexOf(target) : -1
+              let nextIndex = 0
+              if (event.key === 'Home') nextIndex = 0
+              else if (event.key === 'End') nextIndex = items.length - 1
+              else if (event.key === 'ArrowDown') nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length
+              else nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1
+              items[nextIndex]?.focus({ preventScroll: true })
+              return
+            }
+            if (event.key === 'Tab') {
+              event.preventDefault()
+              closeOverflow(true)
+            }
+          }}
+        >
+          <div className={css.overflowTrailingStack} data-desktop-overflow-group="git">{git}</div>
+          <div className={css.overflowSlotStack}>{utilities}</div>
+        </MenuSurface>,
+        document.body,
+      )}
+    </>
+  )
+}
+
+/**
+ * Render the active session's title, views and workspace actions.
+ * @param props - Session state, layout, navigation, renderers and localized labels.
+ * @returns The classic caption and views, or a single tabbed workspace header.
+ */
+export function ConversationSessionHeader({
+  sessionId, useSession, useSessions, useWorkspaces, useConversation, useConversationViews, useViewTabs,
+  useStore, renderSlot, renderFactorySlot, open, useContextMenu, selectView, setPinned, t,
+  useEntryPins, useEntryActions, useShellMode, useLayoutChrome, renderDesktopTrailing,
+}: ConversationSessionHeaderProps) {
+  const { getTriggerProps } = useContextMenu()
+  const tabs = useConversationViews(value => value)
+  const showTabs = useViewTabs(value => value)
+  const selectedId = useStore(s => s.view)
+  const active = resolveActiveView(tabs, selectedId)
+  const ancestry = useSessions(s => deriveAncestry(s, sessionId), equalBreadcrumbs)
+  const cwd = useSessions(s => sessionWorkingDirectory(s.byId[sessionId]))
+  const scratch = useWorkspaces(s => s.scratchCwd)
+  const hasWorkingDir = cwd !== undefined && cwd !== scratch
+  const managed = ancestry.at(-1)?.managed === true
+  const presentationOwned = useSessions(s => s.byId[sessionId]?.presentation !== undefined)
+
+  // Primitive slices only: prevents streaming content deltas from re-rendering the header.
+  const blankSession = useSession(s => s.blank && !s.running && !s.promptAttempted)
+  const hasActiveTargets = useConversation(c => c.activeTargets.size > 0)
+  const hideChrome = !presentationOwned && blankSession && !hasActiveTargets
+
+  const showTabStrip = !managed && showTabs && tabs.length > 1
+  const unpinned = useEntryPins(ids => ids)
+  const hasEntryActions = useEntryActions(registered => registered)
+  const tabRow = useRef<HTMLDivElement>(null)
+  const desktopTabs = (useShellMode ?? useShellModeFallback)(s => s.desktopTabs)
+  const [visibleViewLimit, setVisibleViewLimit] = useState(() => initialTabViewLimit(desktopTabs))
+
+  // Re-evaluate the frame-owned controls when a shortcut changes either panel.
+  const chrome = (useLayoutChrome ?? useLayoutChromeFallback)(s => s)
+  const titleRow = useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = useState(false)
+  useEffect(() => {
+    const row = titleRow.current
+    if (!row || typeof ResizeObserver === 'undefined') return
+    // Measure the row, never the animated Git labels. Classic reserves its panel buttons outside the row.
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width > 0) setCompact(entry.contentRect.width < (desktopTabs ? 560 : 440))
+    })
+    observer.observe(row)
+    return () => { observer.disconnect() }
+  }, [desktopTabs])
 
   // Let layout finish before budgeting tabs. The desktop header also mounts a
   // row for its folder controls when the tab strip is absent.
@@ -311,25 +392,33 @@ export function ConversationSessionHeader({
   // Wisle's native shell keeps the folder and Git controls, not this menu trigger.
   const whaleDesktop = typeof (globalThis as { shell?: { windowAction?: unknown } }).shell?.windowAction === 'function'
 
+  const desktop = desktopTabs || document.documentElement.hasAttribute('data-windows-titlebar')
+    || ['win32', 'darwin', 'linux'].includes(document.documentElement.dataset.platform ?? '')
+  const workspaceTools = !managed && !hideChrome && (
+    <WorkspaceTools
+      key={sessionId}
+      compact={desktop && hasWorkingDir && compact}
+      showGit={desktop && hasWorkingDir}
+      sessionId={sessionId}
+      renderDesktopTrailing={renderDesktopTrailing}
+      renderSlot={renderSlot}
+      renderFactorySlot={renderFactorySlot}
+      showContextMenu={!whaleDesktop && !desktopTabs}
+      t={t}
+    />
+  )
+
   if (desktopTabs) {
     const showSubagentCrumbs = ancestry.length > 1
     const singleViewPill = showTabs && !showTabStrip && !managed ? (tabs[0] ?? active) : undefined
     const rootSummary = !showSubagentCrumbs && !managed ? ancestry.at(-1) : undefined
-    const inspectorLabel = rightbarShown ? t('header.hideInspector') : t('header.showInspector')
-    const gitTrailingContent = !managed && hasWorkingDir && overflowOpen && renderDesktopTrailing !== undefined
-      ? renderDesktopTrailing('git-actions')
-      : null
-    const panelTrailingContent = !managed && overflowOpen && renderDesktopTrailing !== undefined
-      ? renderDesktopTrailing('session-panel')
-      : null
-
     return (
       <header
         className={clsx(css.header, hideChrome && css.headerBlank, !showTabStrip && css.headerNoTabs)}
         aria-hidden={hideChrome || undefined}
         data-desktop-single-header="true"
       >
-        <div className={css.titleRow} data-dshd-caption={hideChrome ? undefined : 'title'}>
+        <div ref={titleRow} className={css.titleRow} data-dshd-caption={hideChrome ? undefined : 'title'}>
           <div className={css.headerLeading} data-conversation-header-leading="">
             {renderSlot('conversation.session.header.leading', {})}
           </div>
@@ -451,153 +540,15 @@ export function ConversationSessionHeader({
                   </div>
                 )}
               </div>
-              <div className={css.singleRowTrailing} data-desktop-trailing-bar="" data-window-drag-controls="">
-                <Tooltip label={t('header.workspaceActions')} side="bottom" delayMs={500} portal>
-                  <button
-                    ref={overflowBtnRef}
-                    type="button"
-                    className={css.desktopHeaderBtn}
-                    data-desktop-header-overflow-btn="true"
-                    aria-label={t('header.workspaceActions')}
-                    aria-haspopup="menu"
-                    aria-expanded={overflowOpen}
-                    onClick={() => { setOverflowOpen(prev => !prev) }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'ArrowDown' && !overflowOpen) {
-                        event.preventDefault()
-                        setOverflowOpen(true)
-                      }
-                    }}
-                  >
-                    <IconEllipsisOutlineRegular size={15} />
-                  </button>
-                </Tooltip>
-                <Tooltip label={inspectorLabel} side="bottom" delayMs={500} portal>
-                  <button
-                    type="button"
-                    className={css.desktopHeaderBtn}
-                    data-desktop-header-rightbar-btn="true"
-                    data-active={rightbarShown ? 'true' : undefined}
-                    aria-label={inspectorLabel}
-                    aria-pressed={rightbarShown}
-                    onClick={() => {
-                      closeOverflow(false)
-                      toggleRightbar?.()
-                    }}
-                  >
-                    <IconPanelRightOutline16 size={15} />
-                  </button>
-                </Tooltip>
+              <div className={css.singleRowTrailing} data-desktop-trailing-bar="" data-window-drag-controls=""
+                data-rightbar-shown={chrome.rightbarShown || undefined} data-terminal-open={chrome.terminalDrawerOpen || undefined}>
+                {renderSlot('conversation.session.header.corner', {})}
+                {workspaceTools}
+                {!managed && renderDesktopTrailing?.('session-panel')}
+                {renderDesktopTrailing?.('panel-toggles')}
               </div>
-              {overflowOpen && createPortal(
-                <MenuSurface
-                  ref={overflowMenuRef}
-                  compact
-                  role="menu"
-                  tabIndex={-1}
-                  aria-label={t('header.workspaceActions')}
-                  className={css.overflowCommandMenu}
-                  data-desktop-header-overflow-menu="true"
-                  data-open="true"
-                  style={menuStyle}
-                  onKeyDown={(event) => {
-                    const menu = overflowMenuRef.current
-                    if (menu === null) return
-                    const target = event.target as HTMLElement | null
-                    if (target !== null && target.closest('[role="menu"]') !== menu) return
-                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
-                      const items = getMenuFocusables()
-                      if (items.length === 0) return
-                      event.preventDefault()
-                      const currentIndex = target !== null ? items.indexOf(target) : -1
-                      let nextIndex = 0
-                      if (event.key === 'Home') nextIndex = 0
-                      else if (event.key === 'End') nextIndex = items.length - 1
-                      else if (event.key === 'ArrowDown') nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length
-                      else nextIndex = currentIndex <= 0 ? items.length - 1 : currentIndex - 1
-                      items[nextIndex]?.focus({ preventScroll: true })
-                      return
-                    }
-                    if (event.key === 'Tab') {
-                      event.preventDefault()
-                      closeOverflow(true)
-                    }
-                  }}
-                >
-                  {!managed && (
-                    <div className={css.overflowGroup}>
-                      <div className={css.overflowGroupLabel}>{t('header.overflow.group.external')}</div>
-                      <div className={css.overflowSlotStack}>
-                        {renderSlot('conversation.session.header.utilities', {})}
-                        {!whaleDesktop && renderFactorySlot('contextMenu.button', {
-                          target: { kind: 'sessionHeader', value: { sessionId } },
-                          label: t('header.more'), className: css.headerMenuButton, size: 'sm',
-                        })}
-                      </div>
-                    </div>
-                  )}
-                  {gitTrailingContent !== null && (
-                    <div className={css.overflowGroup} data-desktop-overflow-group="git">
-                      {!managed && <div className={css.overflowDivider} role="separator" />}
-                      <div className={css.overflowGroupLabel}>{t('header.overflow.group.git')}</div>
-                      <div className={css.overflowTrailingStack}>
-                        {gitTrailingContent}
-                      </div>
-                    </div>
-                  )}
-                  <div className={css.overflowGroup} data-desktop-overflow-group="panels">
-                    {(!managed || gitTrailingContent !== null) && <div className={css.overflowDivider} role="separator" />}
-                    <div className={css.overflowGroupLabel}>{t('header.overflow.group.panels')}</div>
-                    {panelTrailingContent !== null && (
-                      <div className={css.overflowTrailingStack}>
-                        {panelTrailingContent}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={css.overflowCommandItem}
-                      data-desktop-command="terminal"
-                      onClick={() => {
-                        closeOverflow(true)
-                        toggleTerminalDrawer?.()
-                      }}
-                    >
-                      <span className={css.overflowCommandIcon} aria-hidden="true">
-                        <IconPanelBottomOutline16 size={14} />
-                      </span>
-                      <span className={css.overflowCommandLabel}>{t('header.overflow.terminal')}</span>
-                      <span className={css.overflowCommandMeta}>
-                        {terminalDrawerOpen ? t('header.overflow.stateOn') : t('header.overflow.stateOff')}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className={css.overflowCommandItem}
-                      data-desktop-command="inspector"
-                      onClick={() => {
-                        closeOverflow(true)
-                        toggleRightbar?.()
-                      }}
-                    >
-                      <span className={css.overflowCommandIcon} aria-hidden="true">
-                        <IconPanelRightOutline16 size={14} />
-                      </span>
-                      <span className={css.overflowCommandLabel}>{t('header.overflow.inspector')}</span>
-                      <span className={css.overflowCommandMeta}>
-                        {rightbarShown ? t('header.overflow.stateOn') : t('header.overflow.stateOff')}
-                      </span>
-                    </button>
-                  </div>
-                </MenuSurface>,
-                document.body,
-              )}
             </>
           )}
-          <div className={css.headerCorner} data-conversation-header-corner="">
-            {renderSlot('conversation.session.header.corner', {})}
-          </div>
         </div>
       </header>
     )
@@ -607,7 +558,7 @@ export function ConversationSessionHeader({
       className={clsx(css.header, hideChrome && css.headerBlank, !showTabStrip && css.headerNoTabs)}
       aria-hidden={hideChrome || undefined}
     >
-      <div className={css.titleRow} data-dshd-caption={hideChrome ? undefined : 'title'}>
+      <div ref={titleRow} className={css.titleRow} data-dshd-caption={hideChrome ? undefined : 'title'}>
         <div className={css.headerLeading} data-conversation-header-leading="">
           {renderSlot('conversation.session.header.leading', {})}
         </div>
@@ -679,15 +630,7 @@ export function ConversationSessionHeader({
                 </div>
               )}
             </div>
-            {!managed && (
-              <div className={css.headerUtilities}>
-                {renderSlot('conversation.session.header.utilities', {})}
-                {!whaleDesktop && renderFactorySlot('contextMenu.button', {
-                  target: { kind: 'sessionHeader', value: { sessionId } },
-                  label: t('header.more'), className: css.headerMenuButton, size: 'sm',
-                })}
-              </div>
-            )}
+            {workspaceTools}
           </>
         )}
         <div className={css.headerCorner} data-conversation-header-corner="">
