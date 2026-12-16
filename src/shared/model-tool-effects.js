@@ -214,6 +214,35 @@ const TOOLS = Object.freeze({
   wisle_dev_loop_start: { level: 'code', confirm: 'endpoint', reason: '通过 Wisle Cloud 设备隧道在已授权本机设备启动持续增量同步构建与端口转发回路；由云端控制面 RPC 授权。' },
   wisle_dev_loop_status: { level: 'read', confirm: false, reason: '只读查询本机开发回路运行状态、构建日志与转发端口。' },
   wisle_dev_loop_stop: { level: 'local', confirm: false, reason: '停止当前云端关联的本机持续开发回路。' },
+
+  // ---------- dsh-remote ----------
+  rw_info: { level: 'read', confirm: false, reason: '只读查询远端 SSH 工作区连接状态与主机信息。' },
+  rw_connect: { level: 'harness-governed', confirm: false, reason: '连接用户配置的远端 SSH 主机，受 TOFU 主机指纹与 Harness 工具审批治理。' },
+  rw_pick_workspace: { level: 'local', confirm: false, reason: '绑定当前会话的远端工作区路径与本地镜像目录。' },
+  rw_sync: { level: 'local', confirm: false, reason: '将远端工作区三方增量同步到受隔离的本地镜像目录，拒绝符号链接逃逸。' },
+  rw_push: { level: 'harness-governed', confirm: false, reason: '将受隔离的本地镜像变更三方推送到当前绑定的远端工作区。' },
+  rw_list_dir: { level: 'read', confirm: false, reason: '只读列出远端工作区目录内容。' },
+  rw_stat: { level: 'read', confirm: false, reason: '只读获取远端文件或目录元数据。' },
+  rw_read_file: { level: 'read', confirm: false, reason: '只读读取远端工作区文件内容。' },
+  rw_write_file: { level: 'harness-governed', confirm: false, reason: '写入当前远端 SSH 工作区文件，受 Harness 审批治理。' },
+  rw_edit: { level: 'harness-governed', confirm: false, reason: '带 mtime 乐观锁编辑当前远端 SSH 工作区文件，受 Harness 审批治理。' },
+  rw_append: { level: 'harness-governed', confirm: false, reason: '向当前远端 SSH 工作区文件追加内容，受 Harness 审批治理。' },
+  rw_mkdir: { level: 'harness-governed', confirm: false, reason: '在当前远端 SSH 工作区创建目录，受 Harness 审批治理。' },
+  rw_remove: { level: 'harness-governed', confirm: false, reason: '删除当前远端 SSH 工作区文件或目录，受 Harness 审批治理。' },
+  rw_move: { level: 'harness-governed', confirm: false, reason: '重命名或移动当前远端 SSH 工作区文件，受 Harness 审批治理。' },
+  rw_exec: { level: 'harness-governed', confirm: false, reason: '在已连接的远端 SSH 主机执行命令，受 Harness 审批治理。' },
+  rw_search: { level: 'read', confirm: false, reason: '只读检索远端工作区文件内容。' },
+  rw_download: { level: 'local', confirm: false, reason: '经 SFTP 将单个远端文件下载到当前会话受边界/符号链接/.git 守卫约束的本地镜像目录内。' },
+  rw_upload: {
+    level: 'external',
+    confirm: true,
+    reason: '将当前会话本地镜像目录内的常规文件经 SFTP 上传到远端主机，执行前需桌面确认。',
+    actions: {
+      upload: { level: 'external', reason: '将本地镜像文件经 SFTP 上传到远端主机。' },
+    },
+  },
+  rw_forward: { level: 'harness-governed', confirm: false, reason: '管理远端 SSH 端口转发，已受 control-guard 桌面控制面 SSRF 守卫与 Harness 审批治理。' },
+  rw_disconnect: { level: 'local', confirm: false, reason: '断开当前远端 SSH 连接，不删除本地或远端数据。' },
 });
 
 // Separately installed dsh-with-chatgpt bundles still use the confirmation endpoint.
