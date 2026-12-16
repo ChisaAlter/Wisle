@@ -4,10 +4,11 @@
 // the active-machine pool. Session-scoped callers (explorer / file tab) MUST
 // pass sessionId (or local=mirror cwd); those requests resolve through the
 // same mirror binding as rw_* tools and never fall back to the active machine.
-import { mkdirSync } from 'node:fs'
+import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import {
-  normalizeRemotePath, joinRemotePath, remoteDirname, mkdirRemoteDirs, toDisplayPath, resolveMirrorDownloadPath,
+  normalizeRemotePath, joinRemotePath, remoteDirname, mkdirRemoteDirs, toDisplayPath,
+  resolveMirrorDownloadPath, assertSafeMirrorWriteTarget,
 } from './paths.js'
 import { requestSessionHint } from './binding.js'
 import { listDirStructured, listRemoteDrives, removeRemoteTree, previewRemoteFile } from './remote-fs.js'
@@ -29,6 +30,30 @@ export function createFsRoutes({
       sendJson(res, (err && err.httpStatus) || 500, { ok: false, error: String((err && err.message) || err) })
       return null
     }
+  }
+
+  const handleFsDownload = async (res, b, sftp, body) => {
+    const p = normalizeRemotePath(String(body.path || ''))
+    const ws = b.ws
+    if (!p || p === '/') return sendJson(res, 400, { ok: false, error: 'path required' })
+    if (!ws) return sendJson(res, 400, { ok: false, error: 'no remote workspace set' })
+    const st = await sftp.stat(p).catch(() => null)
+    if (!st) return sendJson(res, 404, { ok: false, error: 'not found' })
+    if (config.maxFileBytes > 0 && st.size > config.maxFileBytes) {
+      return sendJson(res, 400, { ok: false, error: `file is ${st.size} bytes (over ${config.maxFileBytes} cap)` })
+    }
+    const base = b.mirrorDir || mirrorDirFor(ws, b.host, b.username, b.port)
+    const candidate = resolveMirrorDownloadPath(path, base, ws, p)
+    if (!candidate) return sendJson(res, 400, { ok: false, error: 'invalid download target path' })
+    let local
+    try {
+      local = assertSafeMirrorWriteTarget({ lstatSync, realpathSync, mkdirSync }, path, base, candidate, 'download')
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: String((err && err.message) || err) })
+    }
+    await sftp.fastGet(p, local)
+    audit('download', `download ${p}`, 0, b)
+    return sendJson(res, 200, { ok: true, bytes: st.size, local })
   }
 
   return [
@@ -195,22 +220,7 @@ export function createFsRoutes({
             return sendJson(res, 200, { ok: true, bytes: buf.byteLength })
           }
           if (op === 'download') {
-            const p = normalizeRemotePath(String(body.path || ''))
-            const ws = b.ws
-            if (!p || p === '/') return sendJson(res, 400, { ok: false, error: 'path required' })
-            if (!ws) return sendJson(res, 400, { ok: false, error: 'no remote workspace set' })
-            const st = await sftp.stat(p).catch(() => null)
-            if (!st) return sendJson(res, 404, { ok: false, error: 'not found' })
-            if (config.maxFileBytes > 0 && st.size > config.maxFileBytes) {
-              return sendJson(res, 400, { ok: false, error: `file is ${st.size} bytes (over ${config.maxFileBytes} cap)` })
-            }
-            const base = b.mirrorDir || mirrorDirFor(ws, b.host, b.username, b.port)
-            const local = resolveMirrorDownloadPath(path, base, ws, p)
-            if (!local) return sendJson(res, 400, { ok: false, error: 'invalid download target path' })
-            mkdirSync(path.dirname(local), { recursive: true })
-            await sftp.fastGet(p, local)
-            audit('download', `download ${p}`, 0, b)
-            return sendJson(res, 200, { ok: true, bytes: st.size, local })
+            return await handleFsDownload(res, b, sftp, body)
           }
           return sendJson(res, 400, { ok: false, error: 'unknown op' })
         } catch (err) {

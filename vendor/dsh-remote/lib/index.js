@@ -27,8 +27,9 @@ import path from 'node:path'
 
 import {
   shq, normalizeRemotePath, joinRemotePath, remoteDirname, mkdirRemoteDirs,
-  toShellPath, toDisplayPath, remotePathBase, resolveMirrorDownloadPath, truncate, shortHash,
+  toShellPath, toDisplayPath, remotePathBase, truncate, shortHash,
 } from './paths.js'
+import { createTransferTools } from './transfer-tools.js'
 import { createAuditLog } from './audit.js'
 import { createHostKeyGuard, isHostKeyKnown as _isHostKeyKnown } from './hostkey.js'
 import { compileIgnore, DEFAULT_IGNORE } from './ignore.js'
@@ -1486,63 +1487,13 @@ export async function apply(ctx, config, deps) {
       },
     }),
 
-    defineTool({
-      name: 'rw_download',
-      description:
-        'Download a single remote file over SFTP into the local mirror of the current workspace (or to an explicit local path). Use when you need the actual file content locally, not just its text. Streams to disk (fastGet).',
-      parameters: {
-        path: { type: 'string', required: true, description: 'Absolute remote file path' },
-        localPath: { type: 'string', description: 'Local destination (default: the workspace mirror, preserving the relative path)' },
-      },
-      output: okOut,
-      async execute(args, exec) {
-        const b = requireMachine(exec, 'rw_download')
-        const p = normalizeRemotePath(String(args.path || ''))
-        if (!p || p === '/') throw new Error('rw_download: a remote file path is required')
-        const sftp = await b.pool.sftp()
-        let local
-        if (args.localPath) {
-          local = path.resolve(String(args.localPath))
-        } else {
-          const ws = b.ws
-          if (!ws) throw new Error('rw_download: no remote workspace set — pass localPath explicitly')
-          const base = mirrorDirFor(ws, b.host, b.username, b.port)
-          local = resolveMirrorDownloadPath(path, base, ws, p)
-          if (!local) throw new Error('rw_download: resolved local path escapes mirror directory')
-        }
-        mkdirSync(path.dirname(local), { recursive: true })
-        const st = await sftp.stat(p).catch(() => null)
-        if (config.maxFileBytes > 0 && st && st.size > config.maxFileBytes) {
-          throw new Error(`rw_download: file is ${st.size} bytes (over ${config.maxFileBytes} cap)`)
-        }
-        await sftp.fastGet(p, local)
-        const bytes = existsSync(local) ? statSync(local).size : 0
-        return { ok: true, bytes, text: `downloaded ${bytes} bytes from ${p} → ${local}` }
-      },
-    }),
-
-    defineTool({
-      name: 'rw_upload',
-      description:
-        'Upload a local file over SFTP to a path on the remote host (creating parent directories if needed). Use to push a local file directly, without a full rw_push of the whole mirror.',
-      parameters: {
-        localPath: { type: 'string', required: true, description: 'Absolute local file path' },
-        path: { type: 'string', required: true, description: 'Absolute remote destination path' },
-      },
-      output: okOut,
-      async execute(args, exec) {
-        const b = requireMachine(exec, 'rw_upload')
-        const rp = normalizeRemotePath(String(args.path || ''))
-        const lp = String(args.localPath || '')
-        if (!rp || rp === '/' || !lp) throw new Error('rw_upload: both localPath and a remote path are required')
-        if (!existsSync(lp)) throw new Error(`rw_upload: local file not found: ${lp}`)
-        const sftp = await b.pool.sftp()
-        await mkdirRemoteDirs(sftp, remoteDirname(rp))
-        const st = statSync(lp)
-        await sftp.fastPut(lp, rp)
-        audit('upload', `upload ${lp} → ${rp}`, 0, b)
-        return { ok: true, bytes: st.size, text: `uploaded ${st.size} bytes from ${lp} → ${rp}` }
-      },
+    ...createTransferTools({
+      okOut,
+      requireMachine,
+      mirrorDirFor,
+      config,
+      audit,
+      confirmModelActionOverride: runtimeDeps.confirmModelAction,
     }),
 
     defineTool({

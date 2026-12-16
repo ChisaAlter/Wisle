@@ -216,15 +216,175 @@ export function shortHash(s) {
   return (h >>> 0).toString(36)
 }
 
-/** Resolve a remote file path safely under a local mirror root (or null if escaping). */
+/** True when any path segment targets `.git` (case-insensitive). */
+export function hasGitDirSegment(p) {
+  return String(p || '')
+    .split(/[\\/]+/)
+    .some((seg) => seg.toLowerCase() === '.git')
+}
+
+function isInsideDir(pathMod, rootResolved, candidateResolved) {
+  const rel = pathMod.relative(rootResolved, candidateResolved)
+  if (!rel || rel === '..' || pathMod.isAbsolute(rel)) return false
+  return !rel.startsWith(`..${pathMod.sep}`) && !rel.startsWith('../') && !rel.startsWith('..\\')
+}
+
+function isSameOrInsideDir(pathMod, rootResolved, candidateResolved) {
+  return candidateResolved === rootResolved || isInsideDir(pathMod, rootResolved, candidateResolved)
+}
+
+function lstatOrNull(fsMod, p) {
+  try { return fsMod.lstatSync(p) } catch { return null }
+}
+
+/** Resolve a remote file path safely under a local mirror root (or null if escaping or targeting .git). */
 export function resolveMirrorDownloadPath(pathMod, mirrorBase, ws, remotePath) {
+  if (typeof mirrorBase !== 'string' || !mirrorBase.trim()) return null
+  if (typeof remotePath !== 'string' || remotePath.includes('\0')) return null
   const base = pathMod.resolve(mirrorBase)
   const under = relPathUnder(ws, remotePath)
   const rel = (under != null ? under : remotePath.replace(/^[a-zA-Z]:[\\/]?/, '').replace(/^\/+/, '')).replace(/\\/g, '/')
   const local = pathMod.resolve(base, rel)
   const relCheck = pathMod.relative(base, local)
-  if (!relCheck || relCheck === '..' || relCheck.startsWith(`..${pathMod.sep}`) || pathMod.isAbsolute(relCheck)) {
+  if (
+    !relCheck
+    || relCheck === '..'
+    || relCheck.startsWith(`..${pathMod.sep}`)
+    || relCheck.startsWith('../')
+    || relCheck.startsWith('..\\')
+    || pathMod.isAbsolute(relCheck)
+  ) {
     return null
   }
+  if (hasGitDirSegment(relCheck)) return null
   return local
+}
+
+/**
+ * Resolve a caller-supplied local file path strictly inside `mirrorBase` (relative or absolute),
+ * rejecting empty strings, NUL bytes, `..` escapes outside the mirror, the mirror root itself,
+ * and any `.git` path segment.
+ */
+export function resolveMirrorLocalPath(pathMod, mirrorBase, rawLocalPath) {
+  if (typeof mirrorBase !== 'string' || !mirrorBase.trim()) return null
+  if (typeof rawLocalPath !== 'string' || !rawLocalPath.trim() || rawLocalPath.includes('\0')) return null
+  const trimmed = rawLocalPath.trim()
+  const base = pathMod.resolve(mirrorBase)
+  const local = pathMod.isAbsolute(trimmed) ? pathMod.resolve(trimmed) : pathMod.resolve(base, trimmed)
+  const relCheck = pathMod.relative(base, local)
+  if (
+    !relCheck
+    || relCheck === '..'
+    || relCheck.startsWith(`..${pathMod.sep}`)
+    || relCheck.startsWith('../')
+    || relCheck.startsWith('..\\')
+    || pathMod.isAbsolute(relCheck)
+  ) {
+    return null
+  }
+  if (hasGitDirSegment(relCheck)) return null
+  return local
+}
+
+function assertSafeExistingWriteSegments(fsMod, pathMod, base, local, realBaseBefore, label) {
+  const relSegments = pathMod.relative(base, local).split(/[\\/]+/).filter(Boolean)
+  let cur = base
+  for (let i = 0; i < relSegments.length; i += 1) {
+    cur = pathMod.join(cur, relSegments[i])
+    const st = lstatOrNull(fsMod, cur)
+    if (!st) break
+    if (st.isSymbolicLink()) {
+      throw new Error(`${label}: symlink is not allowed inside mirror transfer path`)
+    }
+    const isLast = i === relSegments.length - 1
+    if (!isLast && !st.isDirectory()) {
+      throw new Error(`${label}: non-directory ancestor in mirror transfer path`)
+    }
+    if (isLast && st.isDirectory()) {
+      throw new Error(`${label}: target local path is a directory`)
+    }
+    if (realBaseBefore && !isInsideDir(pathMod, realBaseBefore, fsMod.realpathSync(cur))) {
+      throw new Error(`${label}: resolved path escapes workspace mirror`)
+    }
+  }
+}
+
+/**
+ * Verify and prepare a local mirror write target (`rw_download` / `/dsh-remote/fs` download):
+ * enforces lexical containment, `.git` rejection, no symlinks (including dangling links) at or
+ * below `mirrorBase`, target not a directory, and post-`mkdirSync` `realpathSync` containment.
+ */
+export function assertSafeMirrorWriteTarget(fsMod, pathMod, mirrorBase, targetPath, label = 'rw_download') {
+  const local = resolveMirrorLocalPath(pathMod, mirrorBase, targetPath)
+  if (!local) {
+    throw new Error(`${label}: local path must stay inside the workspace mirror and cannot target .git`)
+  }
+  const base = pathMod.resolve(mirrorBase)
+  const baseStat = lstatOrNull(fsMod, base)
+  if (baseStat && (baseStat.isSymbolicLink() || !baseStat.isDirectory())) {
+    throw new Error(`${label}: mirror root must be a real directory (not a symlink)`)
+  }
+  const realBaseBefore = baseStat ? fsMod.realpathSync(base) : null
+  assertSafeExistingWriteSegments(fsMod, pathMod, base, local, realBaseBefore, label)
+  fsMod.mkdirSync(pathMod.dirname(local), { recursive: true })
+  const baseStatAfter = lstatOrNull(fsMod, base)
+  if (!baseStatAfter || baseStatAfter.isSymbolicLink() || !baseStatAfter.isDirectory()) {
+    throw new Error(`${label}: mirror root is not a real directory`)
+  }
+  const realBaseAfter = fsMod.realpathSync(base)
+  const realParentAfter = fsMod.realpathSync(pathMod.dirname(local))
+  if (!isSameOrInsideDir(pathMod, realBaseAfter, realParentAfter)) {
+    throw new Error(`${label}: resolved parent directory escapes workspace mirror`)
+  }
+  const finalStat = lstatOrNull(fsMod, local)
+  if (finalStat && (finalStat.isSymbolicLink() || finalStat.isDirectory())) {
+    throw new Error(`${label}: target path cannot be a symlink or directory`)
+  }
+  return local
+}
+
+/**
+ * Verify a local mirror read source (`rw_upload`):
+ * enforces lexical containment, `.git` rejection, no symlinks along the path or at the file,
+ * regular-file-only check, and `realpathSync` containment inside `mirrorBase`.
+ */
+export function assertSafeMirrorReadSource(fsMod, pathMod, mirrorBase, targetPath, label = 'rw_upload') {
+  const local = resolveMirrorLocalPath(pathMod, mirrorBase, targetPath)
+  if (!local) {
+    throw new Error(`${label}: localPath must stay inside the workspace mirror and cannot target .git`)
+  }
+  const base = pathMod.resolve(mirrorBase)
+  const baseStat = lstatOrNull(fsMod, base)
+  if (!baseStat || baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
+    throw new Error(`${label}: workspace mirror directory does not exist or is invalid`)
+  }
+  const realBase = fsMod.realpathSync(base)
+  const relSegments = pathMod.relative(base, local).split(/[\\/]+/).filter(Boolean)
+  let cur = base
+  let fileStat = null
+  for (let i = 0; i < relSegments.length; i += 1) {
+    cur = pathMod.join(cur, relSegments[i])
+    const st = lstatOrNull(fsMod, cur)
+    if (!st) {
+      throw new Error(`${label}: local file not found: ${local}`)
+    }
+    if (st.isSymbolicLink()) {
+      throw new Error(`${label}: symlink is not allowed inside mirror transfer path`)
+    }
+    const isLast = i === relSegments.length - 1
+    if (!isLast && !st.isDirectory()) {
+      throw new Error(`${label}: non-directory ancestor in mirror transfer path`)
+    }
+    if (isLast) {
+      if (!st.isFile()) {
+        throw new Error(`${label}: localPath must be a regular file`)
+      }
+      fileStat = st
+    }
+  }
+  const realLocal = fsMod.realpathSync(local)
+  if (!isInsideDir(pathMod, realBase, realLocal)) {
+    throw new Error(`${label}: resolved localPath escapes workspace mirror`)
+  }
+  return { local, stat: fileStat }
 }

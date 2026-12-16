@@ -29,7 +29,13 @@ const {
   checkTargetAgainstControlOrigins,
   assertTargetNotBlockedControlOrigin,
   getRegisteredControlOrigins,
+  registerControlOrigin,
+  unregisterControlOrigin,
 } = require('./control-origin-guard');
+const { createCloudApiClient } = require('./cloud-api');
+const { createLinkedServersOps } = require('./cloud-linked-servers');
+const { CloudBackedCredentialProvider } = require('./credential-broker');
+const { createOAuthPkceManager } = require('./oauth-pkce');
 const { createCloudProxyServer } = require('./cloud-proxy');
 const { createPhase2CloudOps } = require('./cloud-phase2-ops');
 const { createCloudRuntime } = require('./cloud-runtime');
@@ -309,6 +315,65 @@ test('/desktop/cloud-device-rpc enforces pathPrefixes, structured argv[], and co
   assert.equal(okRpc.json.ok, true);
   assert.equal(rpcCalls.length, 1);
   assert.deepEqual(rpcCalls[0].params.argv, ['npm', 'test', '--', 'unit']);
+
+  // Bare command prefix MUST reject path-qualified argv[0] (relative, absolute, Windows backslash, drive)
+  for (const bypassArgv of [
+    ['./canary-dir/echo', 'ok'],
+    ['/tmp/echo', 'ok'],
+    ['.\\canary-dir\\echo', 'ok'],
+    ['C:\\evil\\echo', 'ok'],
+    ['C:echo', 'ok'],
+  ]) {
+    const res = await postJson(url, '/desktop/cloud-device-rpc', captainToken, {
+      machineRef: 'paired-device:d1',
+      method: 'subprocess.exec',
+      requestId: `req-bypass-bare-${bypassArgv[0]}`,
+      params: { argv: bypassArgv },
+      commandPrefixes: ['echo ok'],
+    });
+    assert.equal(res.status, 403, `bare prefix must reject ${bypassArgv[0]}`);
+    assert.equal(res.json.code, 'COMMAND_PREFIX_DENIED');
+  }
+
+  // Path-qualified prefix MUST reject different directories, bare names, and `..` traversal
+  for (const bypassArgv of [
+    ['./canary-dir/echo', 'ok'],
+    ['echo', 'ok'],
+    ['/usr/bin/../tmp/echo', 'ok'],
+    ['/usr/local/bin/echo', 'ok'],
+  ]) {
+    const res = await postJson(url, '/desktop/cloud-device-rpc', captainToken, {
+      machineRef: 'paired-device:d1',
+      method: 'subprocess.exec',
+      requestId: `req-bypass-qual-${bypassArgv[0]}`,
+      params: { argv: bypassArgv },
+      commandPrefixes: ['/usr/bin/echo ok'],
+    });
+    assert.equal(res.status, 403, `qualified prefix must reject ${bypassArgv[0]}`);
+    assert.equal(res.json.code, 'COMMAND_PREFIX_DENIED');
+  }
+
+  // Exact path-qualified match and process.execPath continue to succeed
+  const okQualified = await postJson(url, '/desktop/cloud-device-rpc', captainToken, {
+    machineRef: 'paired-device:d1',
+    method: 'subprocess.exec',
+    requestId: 'req-qual-ok',
+    params: { argv: ['/usr/bin/echo', 'ok'] },
+    commandPrefixes: ['/usr/bin/echo ok'],
+  });
+  assert.equal(okQualified.status, 200);
+  assert.equal(okQualified.json.ok, true);
+
+  const okExecPath = await postJson(url, '/desktop/cloud-device-rpc', captainToken, {
+    machineRef: 'paired-device:d1',
+    method: 'subprocess.exec',
+    requestId: 'req-execpath-ok',
+    params: { argv: [process.execPath, '-v'] },
+    commandPrefixes: [process.execPath],
+  });
+  assert.equal(okExecPath.status, 200);
+  assert.equal(okExecPath.json.ok, true);
+  assert.equal(rpcCalls.length, 3);
 });
 
 test('SSRF guard hard-blocks IPv4/IPv6/mapped/0.0.0.0/localhost/DNS-loopback control origins in tunnel, runtime, and cloud-proxy', async (t) => {
@@ -753,4 +818,103 @@ test('P0-4: control-origin-guard fails closed on DNS error/empty for control por
   });
   assert.equal(isBlockedOnRetry, true);
   assert.match(rawResp, /^HTTP\/1\.1 403 Forbidden/);
+});
+
+test('Core cloud HTTP clients block control-origin SSRF and 3xx redirects fail-closed with zero control hits', async (t) => {
+  let controlHits = 0;
+  const controlServer = http.createServer((_req, res) => {
+    controlHits += 1;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, leaked: true }));
+  });
+  await new Promise((resolve) => controlServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => controlServer.close(() => resolve())));
+  const controlOrigin = `http://127.0.0.1:${controlServer.address().port}`;
+  registerControlOrigin(controlOrigin);
+  t.after(() => unregisterControlOrigin(controlOrigin));
+
+  const redirectServer = http.createServer((_req, res) => {
+    res.writeHead(302, { Location: `${controlOrigin}/desktop/state` });
+    res.end();
+  });
+  await new Promise((resolve) => redirectServer.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => redirectServer.close(() => resolve())));
+  const redirectOrigin = `http://127.0.0.1:${redirectServer.address().port}`;
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-cloud-ssrf-core-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const apiClient = createCloudApiClient();
+  await assert.rejects(() => apiClient.getServerInfo(controlOrigin), (/** @type {any} */ e) => e?.code === 'SSRF_CONTROL_ORIGIN_BLOCKED');
+  await assert.rejects(() => apiClient.getServerInfo(redirectOrigin), (/** @type {any} */ e) => e?.code === 'SSRF_REDIRECT_BLOCKED' && e?.status === 302);
+  await assert.rejects(() => apiClient.listAuthProviders(controlOrigin), (/** @type {any} */ e) => e?.code === 'SSRF_CONTROL_ORIGIN_BLOCKED');
+  await assert.rejects(() => apiClient.listAuthProviders(redirectOrigin), (/** @type {any} */ e) => e?.code === 'SSRF_REDIRECT_BLOCKED' && e?.status === 302);
+
+  const linkedDirect = createLinkedServersOps({
+    userDataDir: tmpDir,
+    getActiveSession: () => ({ serverOrigin: controlOrigin, accessToken: 'tok-1', userId: 'u1' }),
+    setServer: async () => ({ ok: true }),
+    signInOAuth: async () => ({ ok: true }),
+    signInExternalOAuth: async () => ({ ok: true }),
+  });
+  await assert.rejects(() => linkedDirect.listLinkedServers({ force: true }), (/** @type {any} */ e) => e?.code === 'SSRF_CONTROL_ORIGIN_BLOCKED');
+
+  const linkedRedirect = createLinkedServersOps({
+    userDataDir: tmpDir,
+    getActiveSession: () => ({ serverOrigin: redirectOrigin, accessToken: 'tok-1', userId: 'u1' }),
+    setServer: async () => ({ ok: true }),
+    signInOAuth: async () => ({ ok: true }),
+    signInExternalOAuth: async () => ({ ok: true }),
+  });
+  await assert.rejects(() => linkedRedirect.listLinkedServers({ force: true }), (/** @type {any} */ e) => e?.code === 'SSRF_REDIRECT_BLOCKED');
+
+  const brokerDirect = new CloudBackedCredentialProvider({
+    getSession: () => ({ serverOrigin: controlOrigin, accessToken: 'tok-1', activeSpaceId: 'sp_1' }),
+  });
+  await assert.rejects(() => brokerDirect.apiJson('/api/v1/credentials/catalog'), (/** @type {any} */ e) => e?.code === 'SSRF_CONTROL_ORIGIN_BLOCKED');
+
+  const brokerRedirect = new CloudBackedCredentialProvider({
+    getSession: () => ({ serverOrigin: redirectOrigin, accessToken: 'tok-1', activeSpaceId: 'sp_1' }),
+  });
+  await assert.rejects(() => brokerRedirect.apiJson('/api/v1/credentials/catalog'), (/** @type {any} */ e) => e?.code === 'SSRF_REDIRECT_BLOCKED');
+
+  const oauthPkce = createOAuthPkceManager();
+  t.after(() => oauthPkce.dispose());
+  await assert.rejects(
+    () => oauthPkce.exchangeCodeForTokens({
+      serverOrigin: controlOrigin,
+      code: 'auth-code',
+      codeVerifier: 'v'.repeat(43),
+      redirectUri: 'wisle://auth/callback',
+    }),
+    (/** @type {any} */ e) => e?.code === 'SSRF_CONTROL_ORIGIN_BLOCKED',
+  );
+  await assert.rejects(
+    () => oauthPkce.exchangeCodeForTokens({
+      serverOrigin: redirectOrigin,
+      code: 'auth-code',
+      codeVerifier: 'v'.repeat(43),
+      redirectUri: 'wisle://auth/callback',
+    }),
+    (/** @type {any} */ e) => e?.code === 'SSRF_REDIRECT_BLOCKED',
+  );
+
+  // CloudRuntime wires custom blockedControlOrigins and lookupHost into apiClient/listAuthProviders as well.
+  const runtime = createCloudRuntime({
+    userDataDir: tmpDir,
+    blockedControlOrigins: () => [controlOrigin],
+    lookupHost: async (host) => (host === 'rebind-api.attacker.test' ? [{ address: '127.0.0.1', family: 4 }] : []),
+  });
+  t.after(() => runtime.stop());
+  const rebindOrigin = `https://rebind-api.attacker.test:${controlServer.address().port}`;
+  await assert.rejects(
+    () => runtime.listAuthProviders({ serverOrigin: rebindOrigin }),
+    (/** @type {any} */ e) => e?.code === 'SSRF_CONTROL_ORIGIN_BLOCKED',
+  );
+  await assert.rejects(
+    () => runtime.listAuthProviders({ serverOrigin: redirectOrigin }),
+    (/** @type {any} */ e) => e?.code === 'SSRF_REDIRECT_BLOCKED',
+  );
+
+  assert.equal(controlHits, 0, 'blocked control-plane server must receive 0 requests');
 });

@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import {
+  assertSafeMirrorReadSource,
+  assertSafeMirrorWriteTarget,
+  hasGitDirSegment,
   joinRemotePath,
   mkdirRemoteDirs,
   normalizeRemotePath,
@@ -9,6 +14,7 @@ import {
   remoteDirname,
   remotePathBase,
   resolveMirrorDownloadPath,
+  resolveMirrorLocalPath,
   shortHash,
   shq,
   toDisplayPath,
@@ -151,6 +157,63 @@ test('resolveMirrorDownloadPath keeps downloads inside mirrorBase and rejects es
     resolveMirrorDownloadPath(path.posix, base, '/srv/app', '/other/file.txt'),
     '/mirrors/host/app/other/file.txt',
   )
+  // .git paths are rejected
+  assert.equal(resolveMirrorDownloadPath(path.posix, base, '/srv/app', '/srv/app/.git/hooks/pre-commit'), null)
+  assert.equal(resolveMirrorDownloadPath(path.posix, base, '/srv/app', '/srv/app/sub/.GIT/config'), null)
+})
+
+test('resolveMirrorLocalPath and mirror write/read guards block escapes, .git, and symlinks', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-remote-paths-guard-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const mirrorDir = path.join(root, 'mirror')
+  const outsideDir = path.join(root, 'outside')
+  fs.mkdirSync(mirrorDir, { recursive: true })
+  fs.mkdirSync(outsideDir, { recursive: true })
+  const outsideFile = path.join(outsideDir, 'secret.txt')
+  fs.writeFileSync(outsideFile, 'top-secret', 'utf8')
+
+  assert.equal(hasGitDirSegment('.git/config'), true)
+  assert.equal(hasGitDirSegment('a/.GIT/hooks/pre-commit'), true)
+  assert.equal(hasGitDirSegment('src/.gitignore'), false)
+
+  // Lexical resolution accepts relative and absolute in-mirror paths, rejects escapes & .git
+  assert.equal(resolveMirrorLocalPath(path, mirrorDir, 'sub/ok.txt'), path.join(mirrorDir, 'sub', 'ok.txt'))
+  assert.equal(resolveMirrorLocalPath(path, mirrorDir, path.join(mirrorDir, 'sub', 'ok.txt')), path.join(mirrorDir, 'sub', 'ok.txt'))
+  assert.equal(resolveMirrorLocalPath(path, mirrorDir, '../outside/secret.txt'), null)
+  assert.equal(resolveMirrorLocalPath(path, mirrorDir, outsideFile), null)
+  assert.equal(resolveMirrorLocalPath(path, mirrorDir, mirrorDir), null)
+  assert.equal(resolveMirrorLocalPath(path, mirrorDir, '.git/hooks/pre-commit'), null)
+  assert.equal(resolveMirrorLocalPath(path, mirrorDir, 'sub/.git/config'), null)
+
+  // Symlink inside mirror pointing outside (dir link, file link, dangling link)
+  fs.symlinkSync(outsideDir, path.join(mirrorDir, 'link-dir'))
+  fs.symlinkSync(outsideFile, path.join(mirrorDir, 'link-file.txt'))
+  fs.symlinkSync(path.join(outsideDir, 'dangling-target.txt'), path.join(mirrorDir, 'dangling-link.txt'))
+  fs.mkdirSync(path.join(mirrorDir, 'real-dir'), { recursive: true })
+  const insideFile = path.join(mirrorDir, 'real-dir', 'ok.txt')
+  fs.writeFileSync(insideFile, 'safe-data', 'utf8')
+
+  assert.throws(() => assertSafeMirrorWriteTarget(fs, path, mirrorDir, outsideFile), /mirror/)
+  assert.throws(() => assertSafeMirrorWriteTarget(fs, path, mirrorDir, '../outside/pwn.txt'), /mirror/)
+  assert.throws(() => assertSafeMirrorWriteTarget(fs, path, mirrorDir, '.git/hooks/pre-commit'), /mirror|\.git/)
+  assert.throws(() => assertSafeMirrorWriteTarget(fs, path, mirrorDir, 'link-dir/pwn.txt'), /symlink/)
+  assert.throws(() => assertSafeMirrorWriteTarget(fs, path, mirrorDir, 'link-file.txt'), /symlink/)
+  assert.throws(() => assertSafeMirrorWriteTarget(fs, path, mirrorDir, 'dangling-link.txt'), /symlink/)
+  assert.throws(() => assertSafeMirrorWriteTarget(fs, path, mirrorDir, 'real-dir'), /directory/)
+
+  const safeTarget = assertSafeMirrorWriteTarget(fs, path, mirrorDir, 'nested/new-file.txt')
+  assert.equal(safeTarget, path.join(mirrorDir, 'nested', 'new-file.txt'))
+
+  assert.throws(() => assertSafeMirrorReadSource(fs, path, mirrorDir, outsideFile), /mirror/)
+  assert.throws(() => assertSafeMirrorReadSource(fs, path, mirrorDir, '../outside/secret.txt'), /mirror/)
+  assert.throws(() => assertSafeMirrorReadSource(fs, path, mirrorDir, '.git/config'), /mirror|\.git/)
+  assert.throws(() => assertSafeMirrorReadSource(fs, path, mirrorDir, 'link-dir/secret.txt'), /symlink/)
+  assert.throws(() => assertSafeMirrorReadSource(fs, path, mirrorDir, 'link-file.txt'), /symlink/)
+  assert.throws(() => assertSafeMirrorReadSource(fs, path, mirrorDir, 'real-dir'), /regular file/)
+
+  const safeSource = assertSafeMirrorReadSource(fs, path, mirrorDir, 'real-dir/ok.txt')
+  assert.equal(safeSource.local, insideFile)
+  assert.equal(safeSource.stat.size, 9)
 })
 
 test('truncate and shortHash behave deterministically', () => {

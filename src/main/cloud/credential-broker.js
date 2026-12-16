@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { atomicWriteFileSync } = require('../../shared/fs-safe');
+const { guardedCloudFetch } = require('./control-origin-guard');
 const { createCloudError, isPlainObject, normalizeNonEmptyId, normalizeServerOrigin } = require('./crypto-envelope');
 const {
   FIVE_MINUTES_MS,
@@ -38,6 +39,8 @@ class CloudBackedCredentialProvider {
    *   fallbackProvider?: { getCredential?: (provider: string, opts?: any) => Promise<any> | any, getApiKey?: (provider: string) => Promise<any> | any } | null,
    *   userDataDir?: string,
    *   fetchImpl?: typeof fetch,
+   *   blockedControlOrigins?: string[] | (() => string[]),
+   *   lookupHost?: (host: string, opts?: any) => Promise<any>,
    *   now?: () => number,
    *   minSafeTtlMs?: number,
    *   catalogTtlMs?: number,
@@ -51,6 +54,8 @@ class CloudBackedCredentialProvider {
     this.withFreshAuth = typeof options.withFreshAuth === 'function' ? options.withFreshAuth : null;
     this.fallbackProvider = options.fallbackProvider || null;
     this.fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : fetch;
+    this.blockedControlOrigins = options.blockedControlOrigins;
+    this.lookupHost = options.lookupHost;
     this.now = typeof options.now === 'function' ? options.now : () => Date.now();
     this.minSafeTtlMs = Number.isFinite(options.minSafeTtlMs) && Number(options.minSafeTtlMs) >= FIVE_MINUTES_MS
       ? Number(options.minSafeTtlMs)
@@ -152,10 +157,15 @@ class CloudBackedCredentialProvider {
         headers['Content-Type'] = 'application/json';
         bodyText = JSON.stringify(reqOptions.body);
       }
-      const response = await this.fetchImpl(url, {
+      const response = await guardedCloudFetch(url, {
         method: reqOptions.method || 'GET',
         headers,
         body: bodyText,
+      }, {
+        fetchImpl: this.fetchImpl,
+        blockedOrigins: this.blockedControlOrigins,
+        lookupImpl: this.lookupHost,
+        label: 'Credential Broker API',
       });
       return await readCloudApiJson(response, reqOptions.fallbackCode || 'CLOUD_API_FAILED');
     };
