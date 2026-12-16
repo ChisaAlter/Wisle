@@ -36,7 +36,7 @@
   position: relative;
   left: auto;
   flex: none;
-  pointer-events: none;
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -78,6 +78,10 @@
 :global(html[data-dsh-skin='codex']) .toast,
 :global(html[data-dsh-skin='claude']) .toast {
   backdrop-filter: none;
+}
+
+.toast[data-paused='true'] {
+  animation-play-state: paused;
 }
 
 .toast[hidden] {

@@ -116,4 +116,42 @@ describe('GitProgressToast', () => {
     expect(screen.getByRole('button', { name: 'Copy error' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Show details' })).toBeNull()
   })
+
+  it('mutes the ticking elapsed timer for live regions, announces errors assertively, pauses on hover/focus, and closes on Escape', () => {
+    const onClose = vi.fn()
+    const onPauseChange = vi.fn()
+    const { rerender } = render(
+      <GitProgressToast
+        state={{ tone: 'loading', title: 'Pushing...', startedAt: Date.now() }}
+        dismissLabel="Dismiss notification"
+        onClose={onClose}
+        onPauseChange={onPauseChange}
+      />,
+    )
+    const elapsed = screen.getByText('Running for 0s')
+    expect(elapsed.getAttribute('aria-live')).toBe('off')
+
+    rerender(
+      <GitProgressToast
+        state={{ tone: 'error', title: 'Push failed', description: 'remote rejected', startedAt: null }}
+        dismissLabel="Dismiss notification"
+        onClose={onClose}
+        onPauseChange={onPauseChange}
+      />,
+    )
+    const alertCard = screen.getByRole('status', { name: 'Push failed' })
+    expect(alertCard.getAttribute('aria-live')).toBe('assertive')
+    expect(alertCard.getAttribute('aria-atomic')).toBe('true')
+
+    fireEvent.mouseEnter(alertCard)
+    expect(onPauseChange).toHaveBeenLastCalledWith(true)
+    fireEvent.mouseLeave(alertCard)
+    expect(onPauseChange).toHaveBeenLastCalledWith(false)
+
+    const closeBtn = screen.getByRole('button', { name: 'Dismiss notification' })
+    fireEvent.focus(closeBtn)
+    expect(onPauseChange).toHaveBeenLastCalledWith(true)
+    fireEvent.keyDown(closeBtn, { key: 'Escape' })
+    expect(onClose).toHaveBeenCalledOnce()
+  })
 })

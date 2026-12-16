@@ -734,6 +734,63 @@ it('moves focus from drawer search to the rail toggle before wide content unmoun
   expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Open sidebar' }))
 })
 
+it('restores keyboard focus to the external opener when desktopTabs collapses without sidebarChrome', () => {
+  const nav = createSidebarNavStore().create()
+  const panelStore = createSnapshotStore<{ activePanelId: MainPanelId | null }>({ activePanelId: null })
+  const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
+
+  const renderTree = (isCollapsed: boolean) => (
+    <>
+      <button type="button" data-sidebar-opener>Open sidebar</button>
+      <SidebarRoot
+        collapsed={isCollapsed}
+        width={isCollapsed ? 0 : 300}
+        drawer={false}
+        useSessions={neverHook}
+        useSessionStatus={useSessionStatus}
+        useSessionRetainInfo={neverHook}
+        usePanelInfo={bindSnapshotSelector(panelStore)}
+        selectPanel={vi.fn()}
+        usePanels={selector => selector([])}
+        useEntryPins={selector => selector([])}
+        useEntryActions={selector => selector(false)}
+        setPinned={vi.fn()}
+        toggleGroupBy={vi.fn()}
+        useShellMode={bindSnapshotSelector(shellMode)}
+        toggleShellMode={vi.fn()}
+        useShortcuts={selector => selector([])}
+        useContextMenu={contextMenuHook()}
+        useResource={useResource}
+        useWorkspaces={neverHook}
+        useNavTabs={sel => sel([])}
+        useStore={bindSnapshotSelector(nav.store)}
+        actions={nav.actions}
+        {...allowAllAccess}
+        startSession={vi.fn()}
+        toggleSidebar={vi.fn()}
+        trackEntryClick={vi.fn()}
+        t={t}
+        renderFactorySlot={() => null}
+        renderSlot={((name: string) => {
+          if (name === 'sidebar.workspaces') return <button type="button">Session row</button>
+          return null
+        }) as SidebarRootComponentProps['renderSlot']}
+      />
+    </>
+  )
+
+  const view = render(renderTree(false))
+  const rowBtn = screen.getByRole('button', { name: 'Session row' })
+  fireEvent.focus(rowBtn)
+  rowBtn.focus()
+  expect(document.activeElement).toBe(rowBtn)
+
+  view.rerender(renderTree(true))
+  const opener = document.querySelector<HTMLButtonElement>('[data-sidebar-opener]')!
+  expect(opener).toBeTruthy()
+  expect(document.activeElement).toBe(opener)
+})
+
 it.each(['dialog', 'outside'] as const)('preserves %s focus when a drawer becomes a rail without its opener', (destination) => {
   vi.useFakeTimers()
   const opener = document.createElement('button')

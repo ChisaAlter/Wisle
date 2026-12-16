@@ -22,7 +22,7 @@ import { loadSessionModels, refreshProjections } from './session.js?v=20261117-a
 // @ts-expect-error -- browser cache-busting query string
 import { openAutomationPane, renderAutomationInto } from './automation.js?v=20261209-terminal-auto';
 // @ts-expect-error -- browser cache-busting query string
-import { openTerminalTab, renderTerminalInto } from './terminal.js?v=20261209-terminal-auto';
+import { detachTerminalView, openTerminalTab, renderTerminalInto } from './terminal.js?v=20261209-terminal-auto';
 import { EXT_PANES, extToggle, loadExtensions, openChangesTab, renderDiffInto, renderExtensionsPane } from './work-panes.js?v=20261117-app-split';
 
 const renderComposer = (/** @type {any} */ opts = undefined) => emit(AppEvents.RENDER_COMPOSER, opts);
@@ -94,6 +94,7 @@ export function openSettings(pane = '') {
 }
 
 export function closeSettings() {
+  detachTerminalView();
   state.settingsOpen = false;
   state.settingsPane = '';
   state.settingsParentPane = '';
@@ -756,6 +757,7 @@ export function renderSettings() {
   settingsBack.classList.toggle('hidden', !pane);
   el('close-settings').classList.remove('hidden');
   preserveFocusAcrossRender(options, () => {
+    detachTerminalView();
     clearButtonBusy(options);
     options.replaceChildren();
     surfaceBusy(options, false);

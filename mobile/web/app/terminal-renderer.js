@@ -2,10 +2,16 @@
 import { h } from '../ui/dom.js';
 import { TERMINAL_SHORTCUT_KEYS, computeTerminalGrid } from '../ui/terminal-buffer.js';
 
+const STICKY_BOTTOM_THRESHOLD = 24;
+
 /** @type {ResizeObserver | null} */
 let activeResizeObserver = null;
+/** @type {AbortController | null} */
+let activeAbortController = null;
 /** @type {(() => void) | null} */
 let activeViewportCleanup = null;
+/** @type {{ viewport: HTMLElement, pre: HTMLElement, scrollBottomBtn: HTMLButtonElement, pinnedToBottom: boolean, pendingText: string | null } | null} */
+let activeScrollState = null;
 
 /**
  * @param {Element} el
@@ -17,15 +23,38 @@ function listen(el, event, fn) {
   return el;
 }
 
+/**
+ * @param {HTMLElement} viewport
+ */
+function isNearBottom(viewport) {
+  return viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= STICKY_BOTTOM_THRESHOLD;
+}
+
+/**
+ * @param {HTMLElement} viewport
+ */
+function hasSelectionInside(viewport) {
+  const sel = typeof window !== 'undefined' ? window.getSelection?.() : null;
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
+  const anchor = sel.anchorNode;
+  const focus = sel.focusNode;
+  return Boolean((anchor && viewport.contains(anchor)) || (focus && viewport.contains(focus)));
+}
+
 export function detachTerminalRenderer() {
   if (activeResizeObserver) {
     activeResizeObserver.disconnect();
     activeResizeObserver = null;
   }
+  if (activeAbortController) {
+    activeAbortController.abort();
+    activeAbortController = null;
+  }
   if (activeViewportCleanup) {
     activeViewportCleanup();
     activeViewportCleanup = null;
   }
+  activeScrollState = null;
 }
 
 /**
@@ -155,16 +184,24 @@ function resolveTerminalPlaceholderText(pane, cwd) {
  * @param {string} cwd
  */
 function buildTerminalViewport(pane, cwd) {
-  const viewport = h('div', {
+  const wrap = h('div', { class: 'term-viewport-wrap' });
+  const viewport = /** @type {HTMLElement} */ (h('div', {
     class: 'term-viewport',
     tabindex: '0',
     'aria-label': '远程终端输出',
-  });
-  const pre = h('pre', { class: 'term-output', 'data-term-output': pane.activeId || '' });
+  }));
+  const pre = /** @type {HTMLElement} */ (h('pre', { class: 'term-output', 'data-term-output': pane.activeId || '' }));
   pre.textContent = resolveTerminalPlaceholderText(pane, cwd);
   viewport.append(pre);
   if (pane.activeId) viewport.append(h('span', { class: 'term-cursor', 'aria-hidden': 'true' }));
-  return viewport;
+  const scrollBottomBtn = /** @type {HTMLButtonElement} */ (h('button', {
+    type: 'button',
+    class: 'term-scroll-bottom',
+    hidden: true,
+    'aria-label': '回到底部查看最新输出',
+  }, '回到底部'));
+  wrap.append(viewport, scrollBottomBtn);
+  return { wrap, viewport, pre, scrollBottomBtn };
 }
 
 /**
@@ -218,13 +255,18 @@ function buildTerminalFooter(pane, onSendText) {
 }
 
 /**
- * @param {Element} viewport
+ * @param {HTMLElement} viewport
  * @param {(cols: number, rows: number) => void} onResize
+ * @param {AbortSignal} signal
  */
-function observeTerminalResize(viewport, onResize) {
+function observeTerminalResize(viewport, onResize, signal) {
   let lastCols = 0;
   let lastRows = 0;
   const emitResize = () => {
+    if (signal.aborted || viewport.isConnected === false) {
+      detachTerminalRenderer();
+      return;
+    }
     const rect = viewport.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return;
     const { cols, rows } = computeTerminalGrid(rect.width, rect.height);
@@ -236,6 +278,10 @@ function observeTerminalResize(viewport, onResize) {
   };
   let timer = 0;
   const queueResize = () => {
+    if (signal.aborted || viewport.isConnected === false) {
+      detachTerminalRenderer();
+      return;
+    }
     clearTimeout(timer);
     timer = window.setTimeout(emitResize, 200);
   };
@@ -243,14 +289,12 @@ function observeTerminalResize(viewport, onResize) {
     activeResizeObserver = new ResizeObserver(queueResize);
     activeResizeObserver.observe(viewport);
   }
-  window.visualViewport?.addEventListener('resize', queueResize);
-  window.addEventListener('resize', queueResize);
-  const frame = requestAnimationFrame(emitResize);
+  window.visualViewport?.addEventListener('resize', queueResize, { signal });
+  window.addEventListener('resize', queueResize, { signal });
+  const frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(emitResize) : 0;
   activeViewportCleanup = () => {
-    cancelAnimationFrame(frame);
+    if (frame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
     clearTimeout(timer);
-    window.visualViewport?.removeEventListener('resize', queueResize);
-    window.removeEventListener('resize', queueResize);
   };
 }
 
@@ -265,6 +309,10 @@ export function renderTerminalView(container, model) {
   detachTerminalRenderer();
 
   const { pane, cwd, onSendText, onResize } = model;
+  const controller = new AbortController();
+  activeAbortController = controller;
+  const { signal } = controller;
+
   const root = h('div', { class: 'term-pane' });
   root.append(buildSessionStrip(model));
 
@@ -286,15 +334,47 @@ export function renderTerminalView(container, model) {
   }
   if (pane.error) root.append(h('div', { class: 'term-error', role: 'alert' }, pane.error));
 
-  const viewport = buildTerminalViewport(pane, cwd);
-  root.append(viewport, buildTerminalFooter(pane, onSendText));
+  const { wrap, viewport, pre, scrollBottomBtn } = buildTerminalViewport(pane, cwd);
+  const scrollState = {
+    viewport,
+    pre,
+    scrollBottomBtn,
+    pinnedToBottom: true,
+    pendingText: /** @type {string | null} */ (null),
+  };
+  activeScrollState = scrollState;
+
+  viewport.addEventListener('scroll', () => {
+    scrollState.pinnedToBottom = isNearBottom(viewport);
+    scrollBottomBtn.hidden = scrollState.pinnedToBottom;
+  }, { signal, passive: true });
+
+  scrollBottomBtn.addEventListener('click', () => {
+    if (scrollState.pendingText !== null) {
+      pre.textContent = scrollState.pendingText;
+      scrollState.pendingText = null;
+    }
+    scrollState.pinnedToBottom = true;
+    scrollBottomBtn.hidden = true;
+    viewport.scrollTop = viewport.scrollHeight;
+  }, { signal });
+
+  document.addEventListener?.('selectionchange', () => {
+    if (scrollState.pendingText === null || hasSelectionInside(viewport)) return;
+    pre.textContent = scrollState.pendingText;
+    scrollState.pendingText = null;
+    if (scrollState.pinnedToBottom) viewport.scrollTop = viewport.scrollHeight;
+  }, { signal });
+
+  root.append(wrap, buildTerminalFooter(pane, onSendText));
   container.append(root);
 
   queueMicrotask(() => {
+    if (signal.aborted) return;
     viewport.scrollTop = viewport.scrollHeight;
   });
 
-  if (pane.activeId) observeTerminalResize(viewport, onResize);
+  if (pane.activeId) observeTerminalResize(viewport, onResize, signal);
 }
 
 /**
@@ -306,8 +386,24 @@ export function renderTerminalView(container, model) {
 export function updateTerminalOutputDom(container, terminalId, text) {
   const pre = container.querySelector(`pre[data-term-output="${CSS.escape(terminalId)}"]`);
   if (!pre) return false;
-  pre.textContent = text;
   const viewport = pre.parentElement;
-  if (viewport) viewport.scrollTop = viewport.scrollHeight;
+  if (!viewport || viewport.isConnected === false) {
+    detachTerminalRenderer();
+    return false;
+  }
+  const tracked = activeScrollState && activeScrollState.pre === pre ? activeScrollState : null;
+  if (tracked && !tracked.pinnedToBottom && hasSelectionInside(viewport)) {
+    tracked.pendingText = text;
+    tracked.scrollBottomBtn.hidden = false;
+    return true;
+  }
+  const shouldStick = tracked ? tracked.pinnedToBottom : isNearBottom(viewport);
+  pre.textContent = text;
+  if (tracked) tracked.pendingText = null;
+  if (shouldStick) {
+    viewport.scrollTop = viewport.scrollHeight;
+  } else if (tracked) {
+    tracked.scrollBottomBtn.hidden = false;
+  }
   return true;
 }

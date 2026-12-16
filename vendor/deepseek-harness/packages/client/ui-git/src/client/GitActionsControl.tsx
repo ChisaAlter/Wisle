@@ -344,6 +344,8 @@ export function GitActionsControl({
   const [editingFiles, setEditingFiles] = useState(false)
   const [pending, setPending] = useState<PendingDefaultBranchAction | null>(null)
   const [progress, setProgress] = useState<GitProgressState | null>(null)
+  const [progressPaused, setProgressPaused] = useState(false)
+  const progressRemainingMs = useRef(10_000)
   const [publishOpen, setPublishOpen] = useState(false)
   const [publishName, setPublishName] = useState('')
   const [publishVisibility, setPublishVisibility] = useState<'public' | 'private'>('private')
@@ -474,10 +476,19 @@ export function GitActionsControl({
   }, [onGitProgress])
 
   useEffect(() => {
-    if (progress?.tone !== 'success') return
-    const timer = window.setTimeout(() => { setProgress(null) }, 10_000)
-    return () => { window.clearTimeout(timer) }
+    progressRemainingMs.current = 10_000
+    setProgressPaused(false)
   }, [progress?.tone, progress?.title])
+
+  useEffect(() => {
+    if (progress?.tone !== 'success' || progressPaused) return
+    const startedAt = Date.now()
+    const timer = window.setTimeout(() => { setProgress(null) }, Math.max(0, progressRemainingMs.current))
+    return () => {
+      window.clearTimeout(timer)
+      progressRemainingMs.current = Math.max(0, progressRemainingMs.current - (Date.now() - startedAt))
+    }
+  }, [progress?.tone, progress?.title, progressPaused])
 
   useEffect(() => {
     if (statusStore !== undefined || !onConversation || cwd === undefined) return
@@ -1096,6 +1107,7 @@ export function GitActionsControl({
           state={progress}
           dismissLabel={t('progress.dismiss')}
           onClose={() => { setProgress(null) }}
+          onPauseChange={setProgressPaused}
         />
       )}
 

@@ -32,6 +32,7 @@ export interface GitProgressToastProps {
   state: GitProgressState
   dismissLabel: string
   onClose: () => void
+  onPauseChange?: ((paused: boolean) => void) | undefined
 }
 
 /**
@@ -52,15 +53,26 @@ function extraGitDump(details: string | undefined, headline: string | undefined)
  * @param props - live state, dismiss copy, and close handler.
  * @returns the portaled-looking fixed card (owner already sits in the page).
  */
-export function GitProgressToast({ state, dismissLabel, onClose }: GitProgressToastProps) {
+export function GitProgressToast({ state, dismissLabel, onClose, onPauseChange }: GitProgressToastProps) {
   const [now, setNow] = useState(() => Date.now())
   const [expanded, setExpanded] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
   useEffect(() => {
     if (state.tone !== 'loading') return
     const timer = window.setInterval(() => { setNow(Date.now()) }, 1000)
     return () => { window.clearInterval(timer) }
   }, [state.tone, state.startedAt])
 
+  useEffect(() => {
+    onPauseChange?.(hovered || focused)
+  }, [hovered, focused, onPauseChange])
+
+  useEffect(() => () => {
+    onPauseChange?.(false)
+  }, [onPauseChange])
+
+  const isElapsedSubtitle = state.description === undefined && state.tone === 'loading'
   const subtitle = state.description
     ?? (state.tone === 'loading' ? formatElapsedDescription(state.startedAt, now) : undefined)
   const copyText = state.details ?? state.description
@@ -70,14 +82,32 @@ export function GitProgressToast({ state, dismissLabel, onClose }: GitProgressTo
   const showDetails = state.tone === 'error' && extra !== undefined && Boolean(state.detailsLabel)
 
   return (
-    <div className={css.card} role="status" aria-live="polite" aria-label={state.title}>
+    <div
+      className={css.card}
+      role="status"
+      aria-live={state.tone === 'error' ? 'assertive' : 'polite'}
+      aria-atomic="true"
+      aria-label={state.title}
+      onMouseEnter={() => { setHovered(true) }}
+      onMouseLeave={() => { setHovered(false) }}
+      onFocus={() => { setFocused(true) }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+      }}
+    >
       {state.tone === 'loading' && <span className={css.spinner} aria-hidden="true" />}
       {state.tone === 'success' && <IconCheckOutline16 size={16} />}
       {state.tone === 'error' && <IconWarningOutline16 size={16} />}
       <div className={css.copy}>
         <p className={css.title}>{state.title}</p>
         {subtitle !== undefined && (
-          <p className={css.sub}>{subtitle}</p>
+          <p className={css.sub} aria-live={isElapsedSubtitle ? 'off' : undefined}>{subtitle}</p>
         )}
         {expanded && extra !== undefined && (
           <pre className={css.subFull}>{extra}</pre>

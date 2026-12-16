@@ -2113,11 +2113,30 @@ button { cursor: pointer; }
   color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 72%, var(--dsw-alias-label-primary));
   background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 10%, transparent);
 }
+.term-load-error {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
+  padding: 12px 14px; border-radius: 12px;
+  border: 1px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1);
+}
+.term-load-error-text {
+  margin: 0; font-size: 14px; line-height: 20px; overflow-wrap: anywhere;
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 72%, var(--dsw-alias-label-primary));
+}
+.term-viewport-wrap { position: relative; }
 .term-viewport {
   min-height: 280px; max-height: 46dvh; overflow: auto; padding: 12px 14px;
   background: #1b1b1e; color: #f0f1f3;
   font-family: var(--ds-font-family-code); font-size: 12px; line-height: 18px;
 }
+.term-scroll-bottom {
+  position: absolute; right: 12px; bottom: 12px; z-index: 2;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 32px; padding: 0 12px; border: 0; border-radius: 999px;
+  background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground);
+  font-size: 12px; line-height: 18px; font-weight: 500;
+  box-shadow: var(--dsw-shadow-lv3);
+}
+.term-scroll-bottom[hidden] { display: none; }
 .term-viewport .term-output {
   margin: 0; padding: 0; border: 0; border-radius: 0;
   background: transparent; color: inherit;
@@ -2149,8 +2168,10 @@ button { cursor: pointer; }
   color: var(--dsw-alias-label-primary); font-family: var(--ds-font-family-code); font-size: 12px;
 }
 .term-send-btn {
+  display: inline-flex; align-items: center; justify-content: center;
   width: 36px; height: 36px; flex: none; border-radius: 999px; border: 0;
-  background: #1b1b1e; color: #fff; font-size: 15px; font-weight: 600;
+  background: var(--dsw-alias-button-primary-fill); color: var(--dsw-alias-label-primary-foreground);
+  font-size: 15px; font-weight: 600;
 }
 .term-send-btn[disabled], .term-key[disabled] { opacity: 0.45; }
 

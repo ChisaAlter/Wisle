@@ -389,9 +389,10 @@ export function SidebarRoot({
     const ownsMenuFocus = controlled.some(id => document.getElementById(id)?.contains(document.activeElement))
     if (sidebarFocus.current !== document.activeElement && !ownsMenuFocus) return
     if (desktopTabs && sidebarChrome?.focusControl('toggle') === true) return
-    const opener = drawer
+    const opener = (drawer
       ? column.current?.ownerDocument.querySelector<HTMLElement>('[data-sidebar-opener]')
-      : column.current?.querySelector<HTMLElement>('[data-sidebar-toggle]')
+      : column.current?.querySelector<HTMLElement>('[data-sidebar-toggle]'))
+      ?? column.current?.ownerDocument.querySelector<HTMLElement>('[data-sidebar-opener]')
     if (opener != null && !isBehindModal(opener)) focusWithoutRing(opener, { preventScroll: true })
   }, [drawer, collapsed, desktopTabs, sidebarChrome])
   const [pointerInside, setPointerInside] = useState(false)

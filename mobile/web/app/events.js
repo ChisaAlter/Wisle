@@ -23,6 +23,7 @@ export const AppEvents = Object.freeze({
   RENDER_BLANK_HERO: 'render:blank-hero',
   RENDER_CLOUD_DOCK: 'render:cloud-dock',
   RENDER_SAVED_COMPUTERS: 'render:saved-computers',
+  TOAST_DISMISS: 'toast:dismiss',
   NAV_SCHEDULE: 'nav:schedule',
   NATIVE_SNAPSHOT: 'native:snapshot',
   WHALE_THEME: 'whale:theme',

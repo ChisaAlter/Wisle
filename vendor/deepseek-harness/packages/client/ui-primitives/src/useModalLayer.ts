@@ -307,15 +307,41 @@ export function registerToastLayer(owner: HTMLElement, element: HTMLElement, vis
   const stack = toastStacks.get(document)
   if (stack === undefined) return () => {}
   const item: ToastLayer = { owner, element, anchor, modal: null, modalParent: null, resolved: false, visibility }
+  let previousFocus: HTMLElement | null = document.activeElement instanceof HTMLElement
+    && document.activeElement !== document.body
+    && !element.contains(document.activeElement)
+    ? document.activeElement
+    : null
+  const rememberFocus = (event: FocusEvent): void => {
+    if (event.relatedTarget instanceof HTMLElement
+      && event.relatedTarget !== document.body
+      && !element.contains(event.relatedTarget)) {
+      previousFocus = event.relatedTarget
+    }
+  }
+  element.addEventListener('focusin', rememberFocus)
   stack.items.add(item)
   updateToastStack(document, stack, false)
   scheduleToastStack(document)
   return () => {
     const focused = element.contains(document.activeElement)
+    element.removeEventListener('focusin', rememberFocus)
     stack.items.delete(item)
     updateToastStack(document, stack, false)
     scheduleToastStack(document)
-    if (!focused || item.modal === null) return
+    if (!focused) return
+    if (item.modal === null) {
+      const returnTarget = previousFocus
+      if (returnTarget === null) return
+      queueMicrotask(() => {
+        const active = document.activeElement
+        if (active !== document.body && active !== null && active.isConnected && active.closest(inactiveSelector) === null) return
+        if (returnTarget.isConnected && returnTarget.closest(inactiveSelector) === null && !isBehindModal(returnTarget)) {
+          focusWithoutRing(returnTarget, { preventScroll: true })
+        }
+      })
+      return
+    }
     const modal = item.modal
     queueMicrotask(() => {
       if (foregroundModalSurfaces(document).filter(surface => surface.matches(dialogSelector)).at(-1) !== modal) return

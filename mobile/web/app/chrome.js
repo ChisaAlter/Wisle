@@ -5,8 +5,9 @@ import { sessionOwner } from '../ui/session-owner.js?v=20260906-interaction';
 import { clearButtonBusy, buttonBusy } from '../ui/button-busy.js?v=20261021-button-feedback';
 import { connBannerAction } from '../ui/chrome.js';
 import { h } from '../ui/dom.js';
+import { announce } from '../ui/live-announcer.js';
 import { BASE_TITLE, bannerEl, connBanner, connectError, darkQuery, dialogRoot, draft, origin, phone, sheetRoot, state, store, toastRoot } from './context.js?v=20261117-app-split';
-import { AppEvents, emit } from './events.js?v=20261117-app-split';
+import { AppEvents, emit, on } from './events.js?v=20261117-app-split';
 import { ghostButton } from './nodes.js?v=20261117-app-split';
 import { currentRow } from './selectors.js?v=20261117-app-split';
 
@@ -14,6 +15,12 @@ const scheduleNativeSnapshot = () => emit(AppEvents.NATIVE_SNAPSHOT);
 const broadcastWhaleUiTheme = () => emit(AppEvents.WHALE_THEME);
 
 export let toastTimer = 0;
+let toastPaused = false;
+/** @type {number | null} */
+let toastRemainingMs = null;
+let toastStartedAt = 0;
+/** @type {HTMLElement | null} */
+let toastReturnFocus = null;
 
 /** Tab title carries run / approval state so a backgrounded tab still reports progress. */
 export function updateDocumentTitle() {
@@ -183,33 +190,136 @@ export function openPullRequest() {
   }
 }
 
+function captureToastReturnFocus(candidate = null) {
+  const active = candidate || (typeof document !== 'undefined' ? document.activeElement : null);
+  if (!active || active === document.body) return;
+  if (typeof toastRoot.contains === 'function' && toastRoot.contains(active)) return;
+  toastReturnFocus = /** @type {HTMLElement} */ (active);
+}
+
+function restoreToastReturnFocus(force = false) {
+  const target = toastReturnFocus;
+  toastReturnFocus = null;
+  if (!target || !force) return;
+  if (target.isConnected === false || /** @type {any} */ (target).disabled) return;
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  if (active && active !== document.body && active.isConnected !== false
+    && !(typeof toastRoot.contains === 'function' && toastRoot.contains(active))) return;
+  if (typeof target.focus === 'function') target.focus();
+}
+
+function scheduleToastTimer() {
+  clearTimeout(toastTimer);
+  toastTimer = 0;
+  if (!state.gitToast || state.gitBusy || toastRemainingMs === null || toastPaused) return;
+  toastStartedAt = Date.now();
+  toastTimer = setTimeout(() => {
+    toastTimer = 0;
+    toastRemainingMs = null;
+    const focusedInside = typeof document !== 'undefined'
+      && typeof toastRoot.contains === 'function'
+      && toastRoot.contains(document.activeElement);
+    state.gitToast = '';
+    state.toastActions = [];
+    renderToast();
+    restoreToastReturnFocus(focusedInside);
+  }, Math.max(0, toastRemainingMs));
+}
+
+function pauseToastTimer() {
+  if (toastPaused || toastRemainingMs === null) return;
+  toastPaused = true;
+  if (toastTimer) {
+    clearTimeout(toastTimer);
+    toastTimer = 0;
+    toastRemainingMs = Math.max(0, toastRemainingMs - (Date.now() - toastStartedAt));
+  }
+}
+
+function resumeToastTimer() {
+  if (!toastPaused) return;
+  toastPaused = false;
+  scheduleToastTimer();
+}
+
+function dismissToast({ restoreFocus = false } = {}) {
+  const focusedInside = typeof document !== 'undefined'
+    && typeof toastRoot.contains === 'function'
+    && toastRoot.contains(document.activeElement);
+  clearTimeout(toastTimer);
+  toastTimer = 0;
+  toastPaused = false;
+  toastRemainingMs = null;
+  state.gitToast = '';
+  state.toastActions = [];
+  renderToast();
+  restoreToastReturnFocus(restoreFocus || focusedInside);
+}
+
+on(AppEvents.TOAST_DISMISS, () => {
+  dismissToast({ restoreFocus: true });
+});
+
 export function setToast(message, { tone = 'info', holdMs = 4000, actions = [] } = {}) {
-  state.gitToast = message || '';
+  const nextMessage = message || '';
+  const focusedInside = typeof document !== 'undefined'
+    && typeof toastRoot.contains === 'function'
+    && toastRoot.contains(document.activeElement);
+  if (nextMessage) captureToastReturnFocus();
+  state.gitToast = nextMessage;
   state.toastTone = tone;
   state.toastHoldMs = holdMs;
   state.toastActions = actions;
+  toastPaused = false;
+  toastRemainingMs = nextMessage ? holdMs : null;
   renderToast();
-  clearTimeout(toastTimer);
-  if (state.gitToast && !state.gitBusy && holdMs !== null) {
-    toastTimer = setTimeout(() => {
-      state.gitToast = '';
-      renderToast();
-    }, holdMs);
+  if (state.gitToast && !state.gitBusy) {
+    announce(state.gitToast, { politeness: tone === 'error' ? 'assertive' : 'polite', force: true });
+    scheduleToastTimer();
+  } else {
+    clearTimeout(toastTimer);
+    toastTimer = 0;
+    if (!state.gitToast) restoreToastReturnFocus(focusedInside);
   }
 }
 
 export function renderToast() {
+  const hadFocusInside = typeof document !== 'undefined'
+    && typeof toastRoot.contains === 'function'
+    && toastRoot.contains(document.activeElement);
   clearButtonBusy(toastRoot);
   toastRoot.replaceChildren();
   // Running Git operations already report progress on their locked controls.
-  if (state.gitBusy || !state.gitToast) return;
+  if (state.gitBusy || !state.gitToast) {
+    if (hadFocusInside && typeof restoreToastReturnFocus === 'function') restoreToastReturnFocus(true);
+    return;
+  }
   const layer = document.createElement('div');
   layer.className = 'toast-layer';
   const toast = document.createElement('div');
   toast.className = 'toast';
   toast.dataset.tone = state.toastTone;
-  toast.setAttribute('role', state.toastTone === 'error' ? 'alert' : 'status');
-  toast.setAttribute('aria-atomic', 'true');
+  if (typeof pauseToastTimer === 'function' && typeof resumeToastTimer === 'function') {
+    toast.addEventListener('mouseenter', pauseToastTimer);
+    toast.addEventListener('mouseleave', resumeToastTimer);
+    toast.addEventListener('focusin', (/** @type {any} */ event) => {
+      if (typeof captureToastReturnFocus === 'function' && event?.relatedTarget) {
+        captureToastReturnFocus(event.relatedTarget);
+      }
+      pauseToastTimer();
+    });
+    toast.addEventListener('focusout', (/** @type {any} */ event) => {
+      if (!event?.relatedTarget || !toast.contains?.(event.relatedTarget)) resumeToastTimer();
+    });
+  }
+  if (typeof dismissToast === 'function') {
+    toast.addEventListener('keydown', (/** @type {any} */ event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      dismissToast({ restoreFocus: true });
+    });
+  }
   {
     const bad = state.toastTone === 'error';
     const mark = document.createElement('span');
