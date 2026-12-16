@@ -736,7 +736,6 @@ it('moves focus from drawer search to the rail toggle before wide content unmoun
 
 it('restores keyboard focus to the external opener when desktopTabs collapses without sidebarChrome', () => {
   const nav = createSidebarNavStore().create()
-  const panelStore = createSnapshotStore<{ activePanelId: MainPanelId | null }>({ activePanelId: null })
   const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
 
   const renderTree = (isCollapsed: boolean) => (
@@ -749,7 +748,7 @@ it('restores keyboard focus to the external opener when desktopTabs collapses wi
         useSessions={neverHook}
         useSessionStatus={useSessionStatus}
         useSessionRetainInfo={neverHook}
-        usePanelInfo={bindSnapshotSelector(panelStore)}
+        usePanelInfo={usePanelInfo}
         selectPanel={vi.fn()}
         usePanels={selector => selector([])}
         useEntryPins={selector => selector([])}
