@@ -662,9 +662,7 @@
   background: var(--dsw-specific-selector);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
-  transition:
-    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
-    transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
+  transition: background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
 }
 
 @media (hover: hover) {
@@ -674,9 +672,7 @@
 }
 
 .add:active:not(:disabled) {
-  transform: scale(0.93);
-  transition-duration: var(--ds-duration-instant);
-  transition-timing-function: var(--ds-ease-micro-press);
+  background: var(--dsw-alias-interactive-bg-active);
 }
 
 .add:disabled {
@@ -969,7 +965,6 @@
   }
 
   .editCancel:active:not(:disabled),
-  .add:active:not(:disabled),
   .primary:active:not(:disabled) {
     transform: none;
   }

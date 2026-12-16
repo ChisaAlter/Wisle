@@ -46,7 +46,7 @@
 }
 /* Override Modal's ::before backing without stacking a second painted layer on .dialog. */
 .dialog.dialog::before {
-  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
+  background: var(--dsh-modal-panel-bg, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)));
 }
 .dialog .actions { display: inline-flex; vertical-align: middle; }
 .dialog .actions + button { vertical-align: middle; }

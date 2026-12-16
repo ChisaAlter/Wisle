@@ -118,7 +118,7 @@
   justify-content: center;
   flex-shrink: 0;
   transform: rotate(0deg);
-  transition: transform var(--ds-motion-duration-popover, var(--ds-transition-duration)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+  transition: transform var(--ds-motion-duration-popover, var(--ds-transition-duration)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .dsh-bots-chevron[data-open='true'] {
@@ -369,8 +369,8 @@
 }
 
 .dsh-bots-icon-btn:active:not(:disabled) {
-  transform: scale(0.94);
-  transition: transform var(--ds-duration-instant, var(--ds-transition-duration-fast)) var(--ds-ease-micro-press, var(--ds-ease-in-out));
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
 }
 
 .dsh-bots-icon-btn[data-active='true'] {
@@ -1260,7 +1260,7 @@
   box-shadow: var(--dsh-popover-shadow, var(--dsw-shadow-lv3));
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-family);
-  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .dsh-bots-popover[data-motion='presence'] {
@@ -1269,8 +1269,8 @@
   transform: none;
   transform-origin: top center;
   transition:
-    opacity var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out)),
-    transform var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+    opacity var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    transform var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .dsh-bots-popover[data-motion='presence'][data-state='closed'] {
@@ -1355,7 +1355,7 @@
   box-shadow: var(--dsh-popover-shadow, var(--dsw-shadow-lv3));
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-family);
-  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
+  animation: dsh-bots-popover-in var(--ds-motion-duration-popover, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 /* ---- Avatar Picker (Group Switcher + 3D Carousel + Swatches) ---- */
@@ -1700,7 +1700,7 @@
   position: fixed;
   inset: 0;
   z-index: 1050;
-  background: var(--dsw-alias-bg-mask-1);
+  background: var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1717,7 +1717,7 @@
   flex-direction: column;
   border-radius: var(--dsh-modal-radius, var(--dsw-radius-dialog));
   border: 0.5px solid var(--dsh-panel-card-border, var(--dsw-alias-border-l2));
-  background: var(--dsw-specific-menu);
+  background: var(--dsh-modal-panel-bg, var(--dsw-specific-menu));
   backdrop-filter: var(--dsh-modal-backdrop-filter, var(--dsw-menu-backdrop-filter));
   color: var(--dsw-alias-label-primary);
   box-shadow: var(--dsh-modal-shadow, var(--dsw-shadow-lv3));
