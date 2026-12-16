@@ -381,6 +381,12 @@ function createPreviewSessionRecord({ id, url, partition, bounds, view, now, zoo
   };
 }
 
+/** @param {any} webContents @param {string} url @returns {Promise<void>} */
+function safeLoadPreviewUrl(webContents, url) {
+  if (!webContents || typeof webContents.loadURL !== 'function' || webContents.isDestroyed?.()) return Promise.resolve();
+  try { return Promise.resolve(webContents.loadURL(url)).then(() => {}, () => {}); } catch { return Promise.resolve(); }
+}
+
 /**
  * Re-apply persisted zoom factor, color scheme, and pending scroll restore on a rebuilt view.
  * @param {any} session
@@ -398,6 +404,7 @@ async function restoreRebuiltPreviewView(session, view, ensureDebugger, reloadUr
   }
   const scrollScript = !reloadUrl ? buildPreviewScrollRestoreScript(session.scroll) : null;
   wc?.once?.('did-finish-load', () => {
+    if (session.view !== view) return;
     session.scroll = null;
     if (scrollScript && typeof wc.executeJavaScript === 'function' && (typeof wc.isDestroyed !== 'function' || !wc.isDestroyed())) {
       void Promise.resolve(wc.executeJavaScript(scrollScript)).catch(() => { /* ignore torn down guest */ });
@@ -453,6 +460,8 @@ function createPreviewLifecycleManager(deps) {
     : PREVIEW_HIBERNATE_AFTER_MS;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let hibernateTimer = null;
+  /** @type {Map<string, { view: any, targetUrl: string, ready: Promise<boolean>, loadDone: Promise<void> }>} */
+  const waking = new Map();
 
   const currentMaxActive = () => resolvePreviewMaxActive({
     maxActive: deps.maxActive,
@@ -464,6 +473,11 @@ function createPreviewLifecycleManager(deps) {
       clearTimeout(hibernateTimer);
       hibernateTimer = null;
     }
+  }
+
+  /** @param {string} id */
+  function isWaking(id) {
+    return waking.has(id);
   }
 
   /** @param {any} session */
@@ -487,7 +501,7 @@ function createPreviewLifecycleManager(deps) {
     if (liveCount <= currentMaxActive()) return;
     let earliestDue = Infinity;
     for (const s of list) {
-      if (s.hibernated || s.hibernating || !s.hidden || isProtected(s.id)) continue;
+      if (s.hibernated || s.hibernating || waking.has(s.id) || !s.hidden || isProtected(s.id)) continue;
       const base = Math.max(s.hiddenAt ?? now(), s.lastActiveAt ?? s.hiddenAt ?? now());
       earliestDue = Math.min(earliestDue, base + hibernateAfterMs);
     }
@@ -502,19 +516,21 @@ function createPreviewLifecycleManager(deps) {
 
   /** @param {any} session */
   async function hibernateOne(session) {
-    if (!session || session.hibernated || session.hibernating || sessions.get(session.id) !== session) return;
+    if (!session || session.hibernated || session.hibernating || waking.has(session.id) || sessions.get(session.id) !== session) return;
     session.hibernating = true;
     try {
       const wc = session.view?.webContents;
       const liveUrl = wc && typeof wc.getURL === 'function' && wc.getURL() ? wc.getURL() : session.url;
       const zoomFactor = readZoomFactor(session);
       const scroll = await snapshotPreviewScroll(wc);
-      if (sessions.get(session.id) !== session) return;
+      if (sessions.get(session.id) !== session || waking.has(session.id)) return;
       if (!isPreviewSessionHibernateEligible(session, { hibernateAfterMs, isProtected, allowHibernating: true }, now())) return;
       session.url = liveUrl;
       session.zoomFactor = zoomFactor;
       session.scroll = scroll;
       session.hibernated = true;
+      session._unbindGuest?.();
+      session._unbindGuest = null;
       const view = session.view;
       session.view = null;
       view?.destroy?.();
@@ -528,7 +544,7 @@ function createPreviewLifecycleManager(deps) {
     const candidates = pickHibernatablePreviewSessions(sessions.values(), {
       maxActive: currentMaxActive(),
       hibernateAfterMs,
-      isProtected,
+      isProtected: (id) => isProtected(id) || waking.has(id),
     }, now());
     for (const session of candidates) {
       await hibernateOne(session);
@@ -538,57 +554,115 @@ function createPreviewLifecycleManager(deps) {
 
   /** @param {any} session @param {{ bounds?: any, show?: boolean }} opts */
   function activateLiveView(session, { bounds, show }) {
-    if (bounds) {
+    if (!session || !session.view) return session;
+    if (bounds && typeof session.view.setBounds === 'function') {
       session.bounds = bounds;
       session.view.setBounds(bounds);
     }
     if (show) {
       session.hidden = false;
       session.hiddenAt = null;
-      session.view.setVisible(true);
+      if (typeof session.view.setVisible === 'function') session.view.setVisible(true);
     }
     touch(session);
     syncThrottling(session);
     return session;
   }
 
+  /** @param {any} session @param {any} view */
+  function isSessionViewAlive(session, view) {
+    return sessions.get(session.id) === session && session.view === view;
+  }
+
+  /** @param {any} session @param {any} view */
+  function cleanupOrphanedWake(session, view) {
+    if (session.view !== view) return;
+    session._unbindGuest?.();
+    session._unbindGuest = null;
+    session.view = null;
+    view?.destroy?.();
+  }
+
+  /** @param {any} session @param {{ view: any, targetUrl: string, ready: Promise<boolean>, loadDone: Promise<void> }} existing @param {{ reloadUrl?: string, show?: boolean, bounds?: any, waitForLoad?: boolean }} opts */
+  async function joinInflightWake(session, existing, { reloadUrl, show, bounds, waitForLoad }) {
+    if (bounds) session.bounds = bounds;
+    if (show) { session.hidden = false; session.hiddenAt = null; }
+    const alive = await existing.ready;
+    if (!alive || !isSessionViewAlive(session, existing.view)) return null;
+    activateLiveView(session, { bounds, show });
+    if (reloadUrl && reloadUrl !== existing.targetUrl) {
+      session.url = reloadUrl;
+      const reloadDone = safeLoadPreviewUrl(existing.view.webContents, reloadUrl);
+      if (waitForLoad) await reloadDone;
+    } else if (waitForLoad) {
+      await existing.loadDone;
+    }
+    return isSessionViewAlive(session, existing.view) ? session : null;
+  }
+
+  /** @param {any} session @param {any} view @param {string} targetUrl @param {string | undefined} reloadUrl */
+  function startWakeTask(session, view, targetUrl, reloadUrl) {
+    /** @type {(value?: any) => void} */
+    let resolveLoad = () => {};
+    const loadDone = new Promise((resolve) => { resolveLoad = resolve; });
+    const inflight = { view, targetUrl, ready: Promise.resolve(false), loadDone };
+    const release = () => {
+      resolveLoad();
+      if (waking.get(session.id) === inflight) waking.delete(session.id);
+    };
+    inflight.ready = (async () => {
+      let loadStarted = false;
+      try {
+        await restoreRebuiltPreviewView(session, view, ensureDebugger, reloadUrl);
+        if (!isSessionViewAlive(session, view)) { cleanupOrphanedWake(session, view); return false; }
+        view.setVisible?.(!session.hidden);
+        syncThrottling(session);
+        loadStarted = true;
+        void safeLoadPreviewUrl(view.webContents, targetUrl).finally(release);
+        return true;
+      } catch (error) {
+        if (isSessionViewAlive(session, view)) session.hibernated = true;
+        cleanupOrphanedWake(session, view);
+        throw error;
+      } finally {
+        if (!loadStarted) release();
+      }
+    })();
+    waking.set(session.id, inflight);
+    return inflight;
+  }
+
   /**
    * Ensure a preview session has a live WebContentsView, seamlessly restoring
    * URL, zoom factor, color scheme, and scroll position when waking from hibernation.
+   * Coalesces concurrent wake calls per session and aborts safely if closed mid-wake.
    * @param {any} session
    * @param {{ reloadUrl?: string, show?: boolean, bounds?: any, waitForLoad?: boolean }} [opts]
    */
   async function ensureAwake(session, opts = {}) {
     const { reloadUrl, show = false, bounds, waitForLoad = false } = opts;
-    if (!session.hibernated && session.view) {
-      return activateLiveView(session, { bounds, show });
-    }
+    if (!session || sessions.get(session.id) !== session) return null;
+    const existing = waking.get(session.id);
+    if (existing) return joinInflightWake(session, existing, opts);
+    if (!session.hibernated && session.view) return activateLiveView(session, { bounds, show });
+
     const targetUrl = reloadUrl ?? session.url;
     const nextBounds = bounds ?? session.bounds;
-    const view = attach({
-      id: session.id,
-      url: targetUrl,
-      bounds: nextBounds ?? undefined,
-      partition: session.partition,
-      extraHeaders: null,
-    });
+    const view = attach({ id: session.id, url: targetUrl, bounds: nextBounds ?? undefined, partition: session.partition, extraHeaders: null });
     guardView(view, urlPolicyOptions);
     session.view = view;
     session.hibernated = false;
     session.hibernating = false;
     session.url = targetUrl;
     if (nextBounds) session.bounds = nextBounds;
-    if (show) {
-      session.hidden = false;
-      session.hiddenAt = null;
-    }
+    if (show) { session.hidden = false; session.hiddenAt = null; }
     touch(session);
     bindGuest(session);
-    await restoreRebuiltPreviewView(session, view, ensureDebugger, reloadUrl);
-    if (typeof view.setVisible === 'function') view.setVisible(!session.hidden);
-    syncThrottling(session);
-    const loadDone = Promise.resolve(view.webContents?.loadURL?.(targetUrl));
-    if (waitForLoad) await loadDone;
+
+    const inflight = startWakeTask(session, view, targetUrl, reloadUrl);
+    if (!await inflight.ready || !isSessionViewAlive(session, view)) return null;
+    if (waitForLoad) await inflight.loadDone;
+    if (!isSessionViewAlive(session, view)) return null;
     scheduleSweep();
     return session;
   }
@@ -612,6 +686,7 @@ function createPreviewLifecycleManager(deps) {
 
   return {
     touch,
+    isWaking,
     syncThrottling,
     activateLiveView,
     clearTimer,
@@ -694,6 +769,7 @@ module.exports = {
   snapshotPreviewScroll,
   buildPreviewScrollRestoreScript,
   applyPreviewColorScheme,
+  safeLoadPreviewUrl,
   createPreviewSessionRecord,
   captureAnnotationScreenshot,
   sendAnnotationCaptured,

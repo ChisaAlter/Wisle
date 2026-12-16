@@ -27,6 +27,13 @@ files:
   - assets/whale-head.png
   - package.json
 
+extraResources:
+  - from: vendor
+    to: vendor
+    filter:
+      - dsh-shared/**
+      - '!dsh-shared/**/*.test.*'
+
 extraMetadata:
   main: src/main-launcher/index.js
   productName: Wisle Launcher

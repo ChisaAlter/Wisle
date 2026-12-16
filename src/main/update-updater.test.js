@@ -887,3 +887,85 @@ test('cancel ends a stalled manifest immediately and a mismatched provider canno
   assert.equal(result.reason, 'asset-changed', 'same version/name on another host is not the confirmed asset');
   assert.equal(other.calls.downloadUpdate, 0);
 });
+
+test('prepareDifferentialBase resolves a CNB prerelease base tag through real fetchRouteReleaseRaw even on stable channel', async (t) => {
+  const { fetchRouteReleaseRaw } = require('./update-route-fetch');
+  const update = require('./update');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-cnb-nightly-base-'));
+  const cacheDir = path.join(dir, 'cache');
+  const pendingDir = path.join(cacheDir, 'pending');
+  const userDataPath = path.join(dir, 'profile');
+  fs.mkdirSync(pendingDir, { recursive: true });
+  fs.mkdirSync(path.join(userDataPath, 'updates'), { recursive: true });
+
+  const baseVersion = '1.2.3-nightly.2';
+  const baseTag = `v${baseVersion}`;
+  const assetName = `Wisle-Setup-${baseVersion}.exe`;
+  const official = 'official nightly base installer';
+  const checksum = crypto.createHash('sha512').update(official).digest('hex');
+  fs.writeFileSync(path.join(cacheDir, 'installer.exe'), official);
+
+  const previousFetch = global.fetch;
+  const previousPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
+  Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
+  global.fetch = async (url) => {
+    const href = String(url);
+    if (href.includes(`/releases/tags/${encodeURIComponent(baseTag)}`)) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          tag_name: baseTag,
+          draft: false,
+          prerelease: true,
+          assets: [
+            { name: assetName, size: Buffer.byteLength(official), browser_download_url: `https://cnb.cool/example/${assetName}` },
+            { name: `${assetName}.blockmap`, size: 64, browser_download_url: `https://cnb.cool/example/${assetName}.blockmap` },
+            { name: 'SHA512SUMS.txt', size: 128, browser_download_url: 'https://cnb.cool/example/SHA512SUMS.txt' },
+          ],
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => `${checksum}  ${assetName}\n`,
+    };
+  };
+  t.after(() => {
+    global.fetch = previousFetch;
+    Object.defineProperty(process, 'platform', previousPlatform);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const updater = {
+    app: { version: baseVersion, userDataPath },
+    getOrCreateDownloadHelper: async () => ({
+      cacheDir,
+      cacheDirForPendingUpdate: pendingDir,
+      getUpdateInfoFile: () => path.join(pendingDir, 'update-info.json'),
+    }),
+  };
+  const result = await prepareDifferentialBase(
+    updater,
+    { ...expectedCheck, route: 'cnb' },
+    {
+      resolveCurrentRelease: async (route, tag, { installedVersion, signal }) => {
+        const raw = await fetchRouteReleaseRaw({
+          route,
+          tag,
+          userAgentVersion: installedVersion,
+          githubJson: async () => null,
+          compareVersions: update.compareVersions,
+          signal,
+          channel: 'stable',
+        });
+        return raw ? update.summarizeRelease(raw, installedVersion) : null;
+      },
+    },
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    blockmapUrl: `https://cnb.cool/example/${assetName}.blockmap`,
+  });
+});

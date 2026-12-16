@@ -11,7 +11,7 @@ const update = require('../../main/update');
 const { sanitizeDownloadFilename } = require('../../main/download-path');
 const { atomicWriteFileSync } = require('../../shared/fs-safe');
 const releaseSource = require('../release-source');
-const { installedInfo, configuredRoute, invalidateInstalledCache } = require('../runtime-install');
+const { installedInfo, configuredRoute, configuredChannel, invalidateInstalledCache } = require('../runtime-install');
 const { updateRegistryDisplayVersion } = require('../install-detect');
 const { isLauncherPackage } = require('../product');
 const apply = require('./apply');
@@ -21,11 +21,16 @@ const manifest = require('./manifest');
 // only carries installer+checksum) — release-source's releaseRaw keeps the
 // route-aware fetch (including cnb's prerelease-skipping latest) in one
 // place.
-function fetchRelease(route, tag, deps = {}) {
+/** @param {string} route @param {string} tag @param {string} installedVersion @param {any} [deps] */
+function fetchRelease(route, tag, installedVersion, deps = {}) {
   if (typeof deps.fetchRelease === 'function') {
     return deps.fetchRelease(route, tag);
   }
-  return releaseSource.releaseRaw(route, tag, { timeoutMs: deps.timeoutMs, signal: deps.signal });
+  return releaseSource.releaseRaw(route, tag, {
+    timeoutMs: deps.timeoutMs,
+    signal: deps.signal,
+    channel: configuredChannel(installedVersion, deps, deps.channel),
+  });
 }
 
 function assetUrl(asset) {
@@ -123,7 +128,7 @@ async function installDelta(tag, onProgress, deps = {}) {
     const route = releaseSource.normalizeRoute(deps.route)
       || configuredRoute(deps)
       || 'github';
-    const release = await fetchRelease(route, resolvedTag, deps);
+    const release = await fetchRelease(route, resolvedTag, installed.version, deps);
     if (!release || release.draft) {
       return failed('release-not-found');
     }

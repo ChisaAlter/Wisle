@@ -1082,3 +1082,38 @@ test('startExternalDesktop forwards only allowlisted --launcher-tab args from op
   assert.deepEqual(spawnedArgs[4], ['--dshd-from-launcher', '--skip-user-plugins']);
 });
 
+test('checkDesktopUpdate and installRuntime forward configured or installed prerelease channel to releaseSource', async () => {
+  const seenChecks = [];
+  const snapshot = await checkDesktopUpdate({ route: 'cnb' }, {
+    loadConfig: () => ({ downloadRoute: 'cnb', updateChannel: 'nightly' }),
+    installedInfo: () => ({ registeredInstall: true, version: '1.2.3', installPath: '/fake' }),
+    releaseSource: {
+      normalizeRoute: (r) => r,
+      latestFor: async (route, opts) => {
+        seenChecks.push({ route, opts });
+        return { status: 'available', route, latest: '1.2.4-nightly.1', tag: 'v1.2.4-nightly.1' };
+      },
+    },
+  });
+  assert.equal(snapshot.status, 'available');
+  assert.equal(seenChecks[0].opts.channel, 'nightly');
+
+  // Fallback to packaged channel derived from installed prerelease version when updateChannel is unset.
+  const seenInstalls = [];
+  const installRes = await installRuntime({ route: 'cnb' }, null, {
+    loadConfig: () => ({ downloadRoute: 'cnb' }),
+    installedInfo: () => ({ registeredInstall: true, version: '1.2.3-nightly.2', installPath: '/fake' }),
+    releaseSource: {
+      ROUTES: releaseSource.ROUTES,
+      normalizeRoute: (r) => r,
+      latestFor: async (route, opts) => {
+        seenInstalls.push({ route, opts });
+        return { status: 'error', message: 'stop-before-download' };
+      },
+    },
+  });
+  assert.equal(installRes.ok, false);
+  assert.equal(seenInstalls[0].opts.channel, 'nightly');
+});
+
+

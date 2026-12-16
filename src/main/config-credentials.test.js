@@ -471,3 +471,106 @@ test('overwriteUnreadableCredentials is refused when keychain is unavailable or 
   assert.equal(fs.readFileSync(credentialsPath(), 'utf8'), 'not-json');
 });
 
+test('legacy config.json credentials survive encryptString failure during saveConfig and migrate on retry', () => {
+  resetDisk();
+  const legacyRaw = JSON.stringify({
+    apiKey: 'sk-upgrade-key',
+    githubToken: 'ghp-upgrade-token',
+    theme: 'light',
+  });
+  fs.writeFileSync(configPath(), legacyRaw, 'utf8');
+
+  let failEncrypt = true;
+  const base = fakeSafeStorage({ available: true });
+  setSafeStorageForTests({
+    ...base,
+    encryptString: (text) => {
+      if (failEncrypt) throw new Error('keychain locked during encrypt');
+      return base.encryptString(text);
+    },
+  });
+
+  assert.throws(() => saveConfig({ workspace: userData }), /keychain locked during encrypt/);
+  assert.equal(fs.existsSync(credentialsPath()), false, 'credentials.json must not exist after encrypt failure');
+  const afterFailure = JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+  assert.equal(afterFailure.apiKey, 'sk-upgrade-key', 'legacy apiKey must stay intact in config.json');
+  assert.equal(afterFailure.githubToken, 'ghp-upgrade-token', 'legacy githubToken must stay intact in config.json');
+  assert.equal(loadConfig().apiKey, 'sk-upgrade-key');
+
+  failEncrypt = false;
+  saveConfig({ workspace: userData });
+  const migratedConfig = JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+  assert.equal(Object.prototype.hasOwnProperty.call(migratedConfig, 'apiKey'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(migratedConfig, 'githubToken'), false);
+  assert.equal(loadConfig().apiKey, 'sk-upgrade-key');
+  assert.equal(loadConfig().githubToken, 'ghp-upgrade-token');
+});
+
+test('legacy config.json credentials survive credentials.json disk write failure during saveConfig', () => {
+  resetDisk();
+  fs.writeFileSync(configPath(), JSON.stringify({
+    apiKey: 'sk-disk-fail-key',
+    githubToken: 'ghp-disk-fail-token',
+  }), 'utf8');
+  setSafeStorageForTests(fakeSafeStorage({ available: true }));
+
+  const originalOpen = fs.openSync;
+  fs.openSync = (file, ...args) => {
+    if (String(file).includes('credentials.json')) {
+      const err = new Error('no space left on device');
+      /** @type {any} */ (err).code = 'ENOSPC';
+      throw err;
+    }
+    return originalOpen.call(fs, file, ...args);
+  };
+  try {
+    assert.throws(() => saveConfig({ workspace: userData }), (err) => err && err.code === 'ENOSPC');
+  } finally {
+    fs.openSync = originalOpen;
+  }
+
+  const afterFailure = JSON.parse(fs.readFileSync(configPath(), 'utf8'));
+  assert.equal(afterFailure.apiKey, 'sk-disk-fail-key');
+  assert.equal(afterFailure.githubToken, 'ghp-disk-fail-token');
+  assert.equal(loadConfig().apiKey, 'sk-disk-fail-key');
+});
+
+test('overwriteUnreadableCredentials leaves config.json unchanged when backup or credential write fails', () => {
+  resetDisk();
+  const originalConfig = JSON.stringify({ workspace: userData, theme: 'light' });
+  const originalEnvelope = JSON.stringify({
+    version: 'safeStorage-v1',
+    payload: Buffer.from('legacy-key-mismatch', 'utf8').toString('base64'),
+  });
+  fs.writeFileSync(configPath(), originalConfig, 'utf8');
+  fs.writeFileSync(credentialsPath(), originalEnvelope, 'utf8');
+
+  const base = fakeSafeStorage({ available: true });
+  setSafeStorageForTests({
+    ...base,
+    encryptString: () => { throw new Error('encrypt failed on overwrite'); },
+  });
+
+  assert.throws(
+    () => saveConfig({ theme: 'midnight', apiKey: 'sk-new' }, { overwriteUnreadableCredentials: true }),
+    /encrypt failed on overwrite/,
+  );
+  assert.equal(fs.readFileSync(configPath(), 'utf8'), originalConfig, 'config.json must not be mutated before credentials commit');
+  assert.equal(fs.readFileSync(credentialsPath(), 'utf8'), originalEnvelope);
+
+  if (process.platform !== 'win32') {
+    const symlinkTarget = path.join(userData, 'symlink-target.json');
+    fs.writeFileSync(symlinkTarget, originalEnvelope, 'utf8');
+    fs.rmSync(credentialsPath());
+    fs.symlinkSync(symlinkTarget, credentialsPath());
+    setSafeStorageForTests(base);
+
+    assert.throws(
+      () => saveConfig({ theme: 'midnight', apiKey: 'sk-new' }, { overwriteUnreadableCredentials: true }),
+      (err) => err && err.code === 'CREDENTIALS_BACKUP_FAILED',
+    );
+    assert.equal(fs.readFileSync(configPath(), 'utf8'), originalConfig, 'config.json must stay untouched when backup fails');
+  }
+});
+
+
