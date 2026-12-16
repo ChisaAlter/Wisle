@@ -56,7 +56,7 @@ const IMAGE_MIME = {
   avif: 'image/avif',
 };
 
-const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true });
+const authorityCache = createCachedWorkspaceAuthority({ allowScratchCwd: true, allowBotHomes: true });
 
 /** Test seam: pin the trust root (node:test runs outside Electron). */
 function setWorkspaceAuthority(authority) {

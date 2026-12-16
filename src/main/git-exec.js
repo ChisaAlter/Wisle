@@ -6,7 +6,7 @@ const { spawnTreeOptions, killProcessTree: stopTree } = require('../shared/proce
 const { createCachedWorkspaceAuthority, isPathInside } = require('./workspace-authority');
 const { getSshBridge } = require('./ssh-bridge');
 
-const authorityCache = createCachedWorkspaceAuthority();
+const authorityCache = createCachedWorkspaceAuthority({ allowBotHomes: true });
 
 /** Test seam: pin the trust root (node:test runs outside Electron). */
 function setWorkspaceAuthority(authority) {
