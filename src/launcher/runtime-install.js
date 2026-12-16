@@ -69,6 +69,20 @@ function configuredRoute(deps = {}) {
   }
 }
 
+/** @param {string} [installedVersion] @param {any} [deps] @param {any} [explicitChannel] */
+function configuredChannel(installedVersion = '', deps = {}, explicitChannel = '') {
+  const normalize = deps.update?.normalizeUpdateChannel || update.normalizeUpdateChannel;
+  const packaged = deps.update?.packagedChannelFromVersion || update.packagedChannelFromVersion;
+  const explicit = normalize(explicitChannel);
+  if (explicit) return explicit;
+  try {
+    const config = typeof deps.loadConfig === 'function' ? deps.loadConfig() : loadConfig();
+    return normalize(config?.updateChannel) || packaged(installedVersion);
+  } catch {
+    return packaged(installedVersion);
+  }
+}
+
 function isLauncherPackageNow(deps = {}) {
   return typeof deps.isLauncherPackage === 'function'
     ? deps.isLauncherPackage()
@@ -277,7 +291,11 @@ async function installRuntime(options = {}, onProgress, deps = {}) {
       onProgress({ phase: 'resolve', percent: 0 });
     }
     const installed = installedInfo({ fresh: true, deps });
-    const resolution = { installedVersion: installed.version, signal: controller.signal };
+    const resolution = {
+      installedVersion: installed.version,
+      signal: controller.signal,
+      channel: configuredChannel(installed.version, deps, /** @type {any} */ (options).channel),
+    };
     const info = expectedCheck || (tag
       ? await source.releaseFor(route, tag, resolution)
       : await source.latestFor(route, resolution));
@@ -423,13 +441,16 @@ async function installRuntime(options = {}, onProgress, deps = {}) {
  * install card — not the cold-start update ask — is the right surface, so an
  * 'available' result is clamped to 'none' (there is nothing to update).
  */
-async function checkDesktopUpdate({ route, timeoutMs } = {}, deps = {}) {
+/** @param {{ route?: string, channel?: string, timeoutMs?: number }} [options] @param {any} [deps] */
+async function checkDesktopUpdate({ route, channel, timeoutMs } = {}, deps = {}) {
   const source = deps.releaseSource || releaseSource;
   const resolved = source.normalizeRoute(route) || configuredRoute(deps) || 'github';
   const installed = installedInfo({ fresh: true, deps });
+  const resolvedChannel = configuredChannel(installed.version, deps, channel);
   const snapshot = await source.latestFor(resolved, {
     installedVersion: installed.version,
     timeoutMs,
+    channel: resolvedChannel,
   });
   if (!installed.registeredInstall && snapshot.status === 'available') {
     return { ...snapshot, status: 'none' };
@@ -731,6 +752,7 @@ module.exports = {
   installedInfo,
   invalidateInstalledCache,
   configuredRoute,
+  configuredChannel,
   checkDesktopUpdate,
   installRuntime,
   cancelRuntimeInstall,

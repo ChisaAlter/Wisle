@@ -12,6 +12,7 @@ const {
   clearPreviewCookies,
   clearPreviewCache,
   PREVIEW_COOKIE_STORAGES,
+  safeLoadPreviewUrl,
 } = require('./preview-session');
 const net = require('node:net');
 const { DEFAULT_ZOOM_FACTOR, ZOOM_EPSILON, nextZoomLevel } = require('./preview-zoom');
@@ -144,7 +145,7 @@ function defaultAttach({ bounds, partition }) {
   if (bounds) placeView(view, bounds);
   view.webContents.setWindowOpenHandler(({ url }) => {
     const next = resolvePreviewLoadUrl(url);
-    if (next) view.webContents.loadURL(next);
+    if (next) void safeLoadPreviewUrl(view.webContents, next);
     return { action: 'deny' };
   });
   let visible = true;
@@ -241,25 +242,30 @@ async function discoverLocalServers(probe = probeLocalPort) {
   return found;
 }
 
+/** @param {any} session */
+function liveWebContents(session) {
+  const contents = session?.view?.webContents;
+  if (!contents || (typeof contents.isDestroyed === 'function' && contents.isDestroyed())) return null;
+  return contents;
+}
+
 function readZoomFactor(session) {
-  const contents = session.view.webContents;
-  if (contents && typeof contents.getZoomFactor === 'function') {
-    return contents.getZoomFactor();
-  }
-  return session.zoomFactor ?? DEFAULT_ZOOM_FACTOR;
+  const contents = liveWebContents(session);
+  if (contents && typeof contents.getZoomFactor === 'function') return contents.getZoomFactor();
+  return session?.zoomFactor ?? DEFAULT_ZOOM_FACTOR;
 }
 
 function sessionState(session) {
-  const contents = session.view.webContents;
-  const url = typeof contents.getURL === 'function' && contents.getURL()
+  const contents = liveWebContents(session);
+  const url = contents && typeof contents.getURL === 'function' && contents.getURL()
     ? contents.getURL()
     : session.url;
   return {
     ok: true,
     id: session.id,
     url,
-    canGoBack: typeof contents.canGoBack === 'function' ? contents.canGoBack() : false,
-    canGoForward: typeof contents.canGoForward === 'function' ? contents.canGoForward() : false,
+    canGoBack: Boolean(contents && typeof contents.canGoBack === 'function' && contents.canGoBack()),
+    canGoForward: Boolean(contents && typeof contents.canGoForward === 'function' && contents.canGoForward()),
     loading: session.loading === true,
     title: session.title,
     unreachable: session.unreachable === true,
@@ -271,8 +277,8 @@ function applyZoom(session, next) {
   const current = readZoomFactor(session);
   if (Math.abs(next - current) < ZOOM_EPSILON) return sessionState(session);
   session.zoomFactor = next;
-  const contents = session.view.webContents;
-  if (typeof contents.setZoomFactor === 'function') contents.setZoomFactor(next);
+  const contents = liveWebContents(session);
+  if (contents && typeof contents.setZoomFactor === 'function') contents.setZoomFactor(next);
   return sessionState(session);
 }
 
@@ -336,10 +342,10 @@ function guardView(/** @type {any} */ view, /** @type {{ blockedOrigins?: string
   }
 
   function pipWindowTitle(session) {
-    const wc = session.view.webContents;
-    const raw = typeof wc.getTitle === 'function' ? wc.getTitle() : session.title;
+    const wc = liveWebContents(session);
+    const raw = wc && typeof wc.getTitle === 'function' ? wc.getTitle() : session?.title;
     const title = typeof raw === 'string' ? raw.trim() : '';
     return title.length > 0 ? `预览 · ${title}` : 'Browser preview';
   }
 
-module.exports = { unknownPreviewId, failClosed, toBuffer, ensureDebugger, pipPreloadPath, pipWindowTitle, DISCOVER_PORTS, isAllowedPreviewUrl, resolvePreviewLoadUrl, previewScope, rejectRemote, resolvePreviewArtifactPath, artifactSiteSlug, defaultAttach, previewRequestFilter, discoverLocalServers, readZoomFactor, sessionState, applyZoom, isPreviewRefreshShortcut, guardView, MAX_RECORDING_BYTES };
+module.exports = { unknownPreviewId, failClosed, toBuffer, ensureDebugger, pipPreloadPath, pipWindowTitle, DISCOVER_PORTS, isAllowedPreviewUrl, resolvePreviewLoadUrl, previewScope, rejectRemote, resolvePreviewArtifactPath, artifactSiteSlug, defaultAttach, previewRequestFilter, discoverLocalServers, liveWebContents, readZoomFactor, sessionState, applyZoom, isPreviewRefreshShortcut, guardView, safeLoadPreviewUrl, MAX_RECORDING_BYTES };

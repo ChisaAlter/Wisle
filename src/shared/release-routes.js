@@ -107,10 +107,12 @@ function normalizeAssets(release) {
 }
 
 /**
+ * Validate that a CNB release row is a published desktop release rather than a
+ * draft, component tag, or incomplete stable-tag mirror staging upload.
+ * Exact tag lookups use this directly so prerelease tags stay reachable regardless of channel.
  * @param {any} row
- * @param {{ channel?: 'stable' | 'nightly' }} [options]
  */
-function isCnbDesktopRelease(row, { channel = 'stable' } = {}) {
+function isPublishedCnbDesktopRelease(row) {
   if (!row || row.draft) {
     return false;
   }
@@ -119,13 +121,25 @@ function isCnbDesktopRelease(row, { channel = 'stable' } = {}) {
     return false;
   }
   const isPrereleaseTag = PRERELEASE_TAG_RE.test(tag);
-  if (channel === 'nightly') {
-    // Mirror staging uploads reuse a stable tag with prerelease=true while
-    // attachments are still uploading; only published stable releases or
-    // prerelease-tagged nightly builds are eligible.
-    return !row.prerelease || isPrereleaseTag;
+  // Mirror staging uploads reuse a stable tag with prerelease=true while
+  // attachments are still uploading; only published stable releases or
+  // prerelease-tagged builds are eligible.
+  return !row.prerelease || isPrereleaseTag;
+}
+
+/**
+ * @param {any} row
+ * @param {{ channel?: 'stable' | 'nightly' }} [options]
+ */
+function isCnbDesktopRelease(row, { channel = 'stable' } = {}) {
+  if (!isPublishedCnbDesktopRelease(row)) {
+    return false;
   }
-  return !row.prerelease && !isPrereleaseTag;
+  if (channel === 'nightly') {
+    return true;
+  }
+  const tag = String(row.tag_name || row.name || '').trim();
+  return !PRERELEASE_TAG_RE.test(tag);
 }
 
 module.exports = {
@@ -142,5 +156,6 @@ module.exports = {
   listRoutes,
   routeSnapshot,
   normalizeAssets,
+  isPublishedCnbDesktopRelease,
   isCnbDesktopRelease,
 };

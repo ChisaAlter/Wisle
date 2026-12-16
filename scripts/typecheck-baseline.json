@@ -3394,14 +3394,12 @@
         "Property 'beforeApply' does not exist on type '{}'.": 1,
         "Property 'code' does not exist on type '{}'.": 1,
         "Property 'deltaDir' does not exist on type '{}'.": 1,
-        "Property 'fetchRelease' does not exist on type '{}'.": 2,
         "Property 'installedInfo' does not exist on type '{}'.": 2,
         "Property 'isLauncherPackage' does not exist on type '{}'.": 2,
         "Property 'message' does not exist on type '{}'.": 1,
         "Property 'name' does not exist on type '{}'.": 1,
         "Property 'route' does not exist on type '{}'.": 1,
-        "Property 'signal' does not exist on type '{}'.": 2,
-        "Property 'timeoutMs' does not exist on type '{}'.": 1,
+        "Property 'signal' does not exist on type '{}'.": 1,
         "Property 'update' does not exist on type '{}'.": 1
       },
       "TS2353": {
@@ -3414,8 +3412,6 @@
         "Parameter 'error' implicitly has an 'any' type.": 1,
         "Parameter 'fromVersion' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 2,
-        "Parameter 'route' implicitly has an 'any' type.": 1,
-        "Parameter 'tag' implicitly has an 'any' type.": 1,
         "Parameter 'toVersion' implicitly has an 'any' type.": 1
       }
     },
@@ -3533,13 +3529,12 @@
         "Property 'name' does not exist on type '{}'.": 1,
         "Property 'peerBody' does not exist on type '{}'.": 1,
         "Property 'pollMs' does not exist on type '{}'.": 1,
-        "Property 'releaseSource' does not exist on type '{}'.": 2,
-        "Property 'route' does not exist on type '{}'.": 2,
+        "Property 'releaseSource' does not exist on type '{}'.": 1,
+        "Property 'route' does not exist on type '{}'.": 1,
         "Property 'statSync' does not exist on type '{}'.": 2,
         "Property 'stateDir' does not exist on type '{}'.": 4,
         "Property 'tag' does not exist on type '{}'.": 2,
         "Property 'target' does not exist on type '{}'.": 2,
-        "Property 'timeoutMs' does not exist on type '{}'.": 1,
         "Property 'update' does not exist on type '{}'.": 1,
         "Property 'userDataDir' does not exist on type '{}'.": 1,
         "Property 'waitMs' does not exist on type '{}'.": 1
@@ -5207,22 +5202,17 @@
         "Cannot invoke an object which is possibly 'undefined'.": 1
       },
       "TS7006": {
-        "Parameter '_description' implicitly has an 'any' type.": 1,
-        "Parameter '_event' implicitly has an 'any' type.": 4,
-        "Parameter '_failedUrl' implicitly has an 'any' type.": 1,
+        "Parameter '_event' implicitly has an 'any' type.": 2,
         "Parameter '_isInPlace' implicitly has an 'any' type.": 1,
         "Parameter '_url' implicitly has an 'any' type.": 1,
         "Parameter 'artifactPath' implicitly has an 'any' type.": 2,
         "Parameter 'bounds' implicitly has an 'any' type.": 2,
         "Parameter 'capture' implicitly has an 'any' type.": 1,
         "Parameter 'closeWindow' implicitly has an 'any' type.": 1,
-        "Parameter 'code' implicitly has an 'any' type.": 1,
         "Parameter 'consumer' implicitly has an 'any' type.": 2,
         "Parameter 'crop' implicitly has an 'any' type.": 1,
-        "Parameter 'event' implicitly has an 'any' type.": 1,
         "Parameter 'id' implicitly has an 'any' type.": 25,
-        "Parameter 'input' implicitly has an 'any' type.": 1,
-        "Parameter 'isMainFrame' implicitly has an 'any' type.": 2,
+        "Parameter 'isMainFrame' implicitly has an 'any' type.": 1,
         "Parameter 'next' implicitly has an 'any' type.": 1,
         "Parameter 'payload' implicitly has an 'any' type.": 1,
         "Parameter 'previewId' implicitly has an 'any' type.": 4,
@@ -5231,7 +5221,6 @@
         "Parameter 'ses' implicitly has an 'any' type.": 2,
         "Parameter 'session' implicitly has an 'any' type.": 3,
         "Parameter 'theme' implicitly has an 'any' type.": 1,
-        "Parameter 'title' implicitly has an 'any' type.": 1,
         "Parameter 'url' implicitly has an 'any' type.": 1,
         "Parameter 'windowOptions' implicitly has an 'any' type.": 1
       }

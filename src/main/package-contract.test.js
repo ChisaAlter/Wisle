@@ -44,11 +44,22 @@ test('manifest keeps the documented npm entry points', () => {
 
 test('manifest keeps the runtime and build-tool dependencies', () => {
   assert.equal(pkg.dependencies?.['electron-updater'], '6.8.11');
-  for (const name of ['electron', 'electron-builder', 'semver', 'pnpm']) {
+  for (const name of ['electron', 'electron-builder', 'pnpm']) {
     assert.equal(typeof pkg.devDependencies?.[name], 'string', `devDependencies.${name} is missing`);
   }
   assert.equal(pkg.optionalDependencies?.['node-pty'], '1.2.0-beta.18');
   assert.equal(pkg.engines?.node, '^24.22.3 || >=26.13.1');
+});
+
+test('desktop capabilities semver dependency is locked for production packaging', () => {
+  const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'package-lock.json'), 'utf8'));
+  assert.equal(typeof pkg.dependencies?.semver, 'string', 'desktop-capabilities needs semver in the packaged runtime');
+  assert.equal(pkg.devDependencies?.semver, undefined, 'semver must stay in dependencies rather than devDependencies');
+  assert.equal(lock.packages[''].dependencies.semver, pkg.dependencies.semver);
+  const semverPkg = lock.packages['node_modules/semver'];
+  assert.ok(semverPkg, 'a developer-only node_modules/semver must not mask a missing lock entry');
+  assert.notEqual(semverPkg.dev, true);
+  assert.equal(typeof semverPkg.integrity, 'string');
 });
 
 test('account startup WebSocket dependency is locked for production packaging', () => {
@@ -228,6 +239,10 @@ test('launcher package and main app exclude non-shipped renderer/native surfaces
     assert.equal(launcherFiles.includes(pattern), true, `launcher config missing exclusion: ${pattern}`);
   }
   assert.equal(pkg.build?.files?.includes('!node_modules/dsh-shared/**'), true, 'main manifest missing !node_modules/dsh-shared/**');
+  const launcherVendor = launcherConfig?.extraResources?.find((entry) => entry.from === 'vendor' && entry.to === 'vendor');
+  assert.equal(Array.isArray(launcherVendor?.filter), true, 'launcher extraResources missing vendor/dsh-shared entry');
+  assert.equal(launcherVendor.filter.includes('dsh-shared/**'), true, 'launcher vendor filter lost dsh-shared/**');
+  assert.equal(launcherVendor.filter.includes('!dsh-shared/**/*.test.*'), true, 'launcher vendor filter lost !dsh-shared/**/*.test.*');
   for (const retired of [
     'src/main/welcome-window.js',
     'src/preload/welcome.js',

@@ -2612,3 +2612,212 @@ test('excess hidden preview tabs hibernate in LRU order after threshold, exclude
   await preview.closeAll();
 });
 
+test('hibernation and close survive synchronous WebContents teardown events without null dereference or corrupt state', async () => {
+  let clock = 0;
+  const states = [];
+  const base = fakeAttach();
+  const preview = createPreviewController({
+    now: () => clock,
+    lowPowerGpu: true,
+    hibernateAfterMs: 1000,
+    onState: (state) => states.push(state),
+    attach(opts) {
+      const view = base.attach(opts);
+      const origDestroy = view.destroy;
+      view.destroy = () => {
+        // Simulate Electron WebContents emitting teardown events synchronously during close().
+        view.webContents.emit('did-stop-loading');
+        view.webContents.emit('did-fail-load', {}, -102, 'ERR_CONNECTION_REFUSED', opts.url, true);
+        origDestroy();
+      };
+      return view;
+    },
+  });
+
+  const t1 = await preview.open({ url: 'http://127.0.0.1:3000/a' });
+  clock = 100;
+  await preview.hide(t1.id);
+  const statesBeforeHibernate = states.length;
+
+  clock = 5000;
+  const t2 = await preview.open({ url: 'http://127.0.0.1:3000/b' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(base.destroyed.includes(t1.id), true);
+  assert.equal(states.slice(statesBeforeHibernate).filter((s) => s.id === t1.id).length, 0, 'teardown events during hibernate must not emit corrupt state');
+
+  const statesBeforeClose = states.length;
+  await preview.close(t2.id);
+  assert.equal(states.slice(statesBeforeClose).filter((s) => s.id === t2.id).length, 0, 'teardown events during close must not emit corrupt state');
+  await preview.closeAll();
+});
+
+test('rejected loadURL promises in open, navigate, and hibernate wake never leak unhandledRejection', async (t) => {
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on('unhandledRejection', onUnhandled);
+  t.after(() => process.off('unhandledRejection', onUnhandled));
+
+  let clock = 0;
+  const base = fakeAttach();
+  const preview = createPreviewController({
+    now: () => clock,
+    lowPowerGpu: true,
+    hibernateAfterMs: 1000,
+    attach(opts) {
+      const view = base.attach(opts);
+      view.webContents.loadURL = () => Promise.reject(new Error('ERR_CONNECTION_REFUSED'));
+      return view;
+    },
+  });
+
+  const t1 = await preview.open({ url: 'http://127.0.0.1:3000/restart' });
+  await preview.navigate(t1.id, 'http://127.0.0.1:3000/restart-2');
+  clock = 100;
+  await preview.hide(t1.id);
+  clock = 5000;
+  await preview.open({ url: 'http://127.0.0.1:3000/other' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(base.destroyed.includes(t1.id), true);
+
+  // Wake with waitForLoad: false while loadURL rejects.
+  await preview.show(t1.id);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(unhandled, [], 'no loadURL rejection may escape as unhandledRejection');
+  await preview.closeAll();
+});
+
+test('concurrent wake coalesces attach and waits for loadURL before captureScreenshot, and aborts cleanly on mid-wake close', async (t) => {
+  let clock = 0;
+  let attachCalls = 0;
+  let loadResolved = false;
+  let releaseLoad = null;
+  let capturedBeforeLoad = false;
+  const userData = await fs.mkdtemp(path.join(os.tmpdir(), 'wisle-preview-wake-race-'));
+  t.after(() => fs.rm(userData, { recursive: true, force: true }));
+
+  const base = fakeAttach();
+  const preview = createPreviewController({
+    now: () => clock,
+    lowPowerGpu: true,
+    hibernateAfterMs: 1000,
+    userDataPath: userData,
+    attach(opts) {
+      attachCalls += 1;
+      const view = base.attach(opts);
+      const isWake = attachCalls >= 3;
+      if (isWake) {
+        view.webContents.loadURL = () => new Promise((resolve) => {
+          releaseLoad = () => { loadResolved = true; resolve(); };
+        });
+        view.webContents.capturePage = async () => {
+          if (!loadResolved) capturedBeforeLoad = true;
+          return { toPNG: () => Buffer.from('png') };
+        };
+      }
+      return view;
+    },
+  });
+
+  const t1 = await preview.open({ url: 'http://127.0.0.1:3000/one' });
+  clock = 100;
+  await preview.hide(t1.id);
+  clock = 5000;
+  await preview.open({ url: 'http://127.0.0.1:3000/two' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(base.destroyed.includes(t1.id), true);
+  assert.equal(attachCalls, 2);
+
+  // Concurrent show (waitForLoad: false) + captureScreenshot (waitForLoad: true).
+  const showPromise = preview.show(t1.id);
+  const shotPromise = preview.captureScreenshot(t1.id);
+  await showPromise;
+  assert.equal(attachCalls, 3, 'concurrent wake must call attach only once');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(capturedBeforeLoad, false, 'captureScreenshot must wait for loadURL completion');
+  assert.equal(typeof releaseLoad, 'function');
+  releaseLoad();
+  const shot = await shotPromise;
+  assert.equal(shot.ok, true);
+  assert.equal(capturedBeforeLoad, false);
+  await preview.closeAll();
+
+  // Mid-wake close during restoreRebuiltPreviewView must prevent setVisible / loadURL and never throw.
+  let releaseColorScheme = null;
+  let visibleCallsAfterAttach = 0;
+  let loadCallsAfterAttach = 0;
+  let wakeAttachCount = 0;
+  const closeBase = fakeAttach();
+  let closeClock = 0;
+  const closePreview = createPreviewController({
+    now: () => closeClock,
+    lowPowerGpu: true,
+    hibernateAfterMs: 1000,
+    attach(opts) {
+      wakeAttachCount += 1;
+      const view = closeBase.attach(opts);
+      if (wakeAttachCount === 3) {
+        view.webContents.debugger.sendCommand = () => new Promise((resolve) => { releaseColorScheme = resolve; });
+        const origSetVisible = view.setVisible;
+        view.setVisible = (v) => { visibleCallsAfterAttach += 1; return origSetVisible(v); };
+        view.webContents.loadURL = () => { loadCallsAfterAttach += 1; return Promise.resolve(); };
+      }
+      return view;
+    },
+  });
+  const c1 = await closePreview.open({ url: 'http://127.0.0.1:3000/close-race' });
+  await closePreview.setColorScheme(c1.id, 'dark');
+  closeClock = 100;
+  await closePreview.hide(c1.id);
+  closeClock = 5000;
+  await closePreview.open({ url: 'http://127.0.0.1:3000/other-2' });
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(closeBase.destroyed.includes(c1.id), true);
+
+  const wakeShow = closePreview.show(c1.id);
+  const wakeShot = closePreview.captureScreenshot(c1.id);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(typeof releaseColorScheme, 'function');
+  await closePreview.close(c1.id);
+  releaseColorScheme();
+  await wakeShow;
+  const closedShot = await wakeShot;
+  assert.deepEqual(closedShot, { ok: false, message: 'unknown preview id' });
+  assert.equal(visibleCallsAfterAttach, 0, 'closed mid-wake view must not receive setVisible');
+  assert.equal(loadCallsAfterAttach, 0, 'closed mid-wake view must not receive loadURL');
+  await closePreview.closeAll();
+});
+
+test('preview-common state and zoom helpers degrade cleanly when view is null or webContents is destroyed', () => {
+  const { readZoomFactor, sessionState, applyZoom, pipWindowTitle } = require('./preview-common');
+  const nullSession = {
+    id: 's-null',
+    url: 'http://127.0.0.1:3000/x',
+    title: 'Saved Title',
+    loading: false,
+    unreachable: false,
+    zoomFactor: 1.25,
+    view: null,
+  };
+  assert.equal(readZoomFactor(nullSession), 1.25);
+  assert.equal(sessionState(nullSession).url, 'http://127.0.0.1:3000/x');
+  assert.equal(applyZoom(nullSession, 1.5).zoomFactor, 1.5);
+  assert.equal(pipWindowTitle(nullSession), '预览 · Saved Title');
+
+  const destroyedSession = {
+    ...nullSession,
+    view: {
+      webContents: {
+        isDestroyed: () => true,
+        getZoomFactor: () => { throw new Error('destroyed'); },
+        getURL: () => { throw new Error('destroyed'); },
+        getTitle: () => { throw new Error('destroyed'); },
+        setZoomFactor: () => { throw new Error('destroyed'); },
+      },
+    },
+  };
+  assert.equal(readZoomFactor(destroyedSession), 1.5);
+  assert.equal(sessionState(destroyedSession).url, 'http://127.0.0.1:3000/x');
+  assert.equal(pipWindowTitle(destroyedSession), '预览 · Saved Title');
+});
+
+

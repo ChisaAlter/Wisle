@@ -42,7 +42,7 @@ const {
 } = require('./preview-pick-helpers');
 const fs = require('node:fs/promises');
 const { atomicWriteFile } = require('../shared/fs-safe');
-const { unknownPreviewId, failClosed, toBuffer, ensureDebugger, pipPreloadPath, pipWindowTitle, defaultAttach, sessionState, isPreviewRefreshShortcut, resolvePreviewLoadUrl, rejectRemote, previewScope, guardView, applyZoom, readZoomFactor, artifactSiteSlug, MAX_RECORDING_BYTES, resolvePreviewArtifactPath } = require('./preview-common');
+const { unknownPreviewId, failClosed, toBuffer, ensureDebugger, pipPreloadPath, pipWindowTitle, defaultAttach, liveWebContents, sessionState, isPreviewRefreshShortcut, resolvePreviewLoadUrl, rejectRemote, previewScope, guardView, applyZoom, readZoomFactor, safeLoadPreviewUrl, artifactSiteSlug, MAX_RECORDING_BYTES, resolvePreviewArtifactPath } = require('./preview-common');
 
 /**
  * In-process preview table. Tests inject `attach`; production uses BrowserView
@@ -170,11 +170,8 @@ function createPreviewController(options = {}) {
   }
 
   async function publishCapturedPreviewFrame(previewId, capture) {
-    const session = sessions.get(previewId);
-    if (!session) return;
-    const wc = session.view.webContents;
-    if (typeof wc.isDestroyed === 'function' && wc.isDestroyed()) return;
-    if (typeof wc.capturePage !== 'function') return;
+    const wc = liveWebContents(sessions.get(previewId));
+    if (!wc || typeof wc.capturePage !== 'function') return;
     let image;
     try {
       image = await Promise.resolve(wc.capturePage());
@@ -243,38 +240,46 @@ function createPreviewController(options = {}) {
     return session;
   }
 
-  function bindGuest(session) {
-    const contents = session.view.webContents;
+  function bindGuest(session, view = session.view) {
+    session._unbindGuest?.();
+    session._unbindGuest = null;
+    const contents = view?.webContents;
+    if (!contents) return () => {};
+    let unbound = false;
+    const isCurrent = () => !unbound && sessions.get(session.id) === session && session.view === view && !contents.isDestroyed?.();
     const emit = () => {
+      if (!isCurrent()) return;
       const state = liveState(session);
       session.url = state.url;
       if (onState) onState(state);
     };
-    contents.on('did-navigate', emit);
-    contents.on('did-navigate-in-page', emit);
-    contents.on('did-start-loading', () => {
-      session.loading = true;
-      session.unreachable = false;
-      emit();
-    });
-    contents.on('did-stop-loading', () => {
-      session.loading = false;
-      emit();
-    });
-    contents.on('did-fail-load', (_event, code, _description, _failedUrl, isMainFrame) => {
-      if (code === -3 || isMainFrame === false) return;
-      session.unreachable = true;
-      emit();
-    });
-    contents.on('page-title-updated', (_event, title) => {
-      session.title = typeof title === 'string' ? title : '';
-      emit();
-    });
-    contents.on('before-input-event', (event, input) => {
-      if (!isPreviewRefreshShortcut(input)) return;
-      event.preventDefault();
-      if (typeof contents.reload === 'function') contents.reload();
-    });
+    /** @type {Array<[string, (...args: any[]) => void]>} */
+    const listeners = [
+      ['did-navigate', emit],
+      ['did-navigate-in-page', emit],
+      ['did-start-loading', () => { if (!isCurrent()) return; session.loading = true; session.unreachable = false; emit(); }],
+      ['did-stop-loading', () => { if (!isCurrent()) return; session.loading = false; emit(); }],
+      ['did-fail-load', (_event, code, _description, _failedUrl, isMainFrame) => {
+        if (!isCurrent() || code === -3 || isMainFrame === false) return;
+        session.unreachable = true;
+        emit();
+      }],
+      ['page-title-updated', (_event, title) => { if (!isCurrent()) return; session.title = typeof title === 'string' ? title : ''; emit(); }],
+      ['before-input-event', (event, input) => {
+        if (!isCurrent() || !isPreviewRefreshShortcut(input)) return;
+        event.preventDefault();
+        if (typeof contents.reload === 'function') contents.reload();
+      }],
+    ];
+    for (const [ev, fn] of listeners) contents.on(ev, fn);
+    const unbind = () => {
+      if (unbound) return;
+      unbound = true;
+      const detach = typeof contents.off === 'function' ? contents.off.bind(contents) : contents.removeListener?.bind(contents);
+      if (detach) for (const [ev, fn] of listeners) detach(ev, fn);
+    };
+    session._unbindGuest = unbind;
+    return unbind;
   }
 
   const lifecycle = createPreviewLifecycleManager({
@@ -282,6 +287,25 @@ function createPreviewController(options = {}) {
     isProtected: (id) => frameCaptureSessions.has(id) || pickSessions.has(id) || (pipSession !== null && pipSession.previewId === id),
     maxActive: options.maxActive, lowPowerGpu: options.lowPowerGpu, hibernateAfterMs: options.hibernateAfterMs, now: options.now,
   });
+
+  /** @param {any} session @param {any} [wakeOpts] */
+  async function ensureLiveSession(session, wakeOpts) {
+    if (session.hibernated || !session.view || lifecycle.isWaking(session.id)) {
+      const awake = await lifecycle.ensureAwake(session, wakeOpts);
+      if (!awake || sessions.get(session.id) !== session || !session.view) return null;
+      return awake;
+    }
+    lifecycle.touch(session);
+    return session;
+  }
+
+  /** @param {any} id @param {any} [wakeOpts] */
+  async function requireLiveSession(id, wakeOpts) {
+    const session = requireSession(id);
+    const live = await ensureLiveSession(session, wakeOpts);
+    if (!live) throw new Error(`unknown preview id: ${id}`);
+    return live;
+  }
 
   return {
     /** @param {{ url?: string, scope?: string, bounds?: any }} [input] */
@@ -299,7 +323,7 @@ function createPreviewController(options = {}) {
       sessions.set(id, session);
       bindGuest(session);
       lifecycle.syncThrottling(session);
-      view.webContents.loadURL(loadUrl);
+      void safeLoadPreviewUrl(view.webContents, loadUrl);
       void lifecycle.sweep();
       return { ok: true, id, url: loadUrl };
     },
@@ -308,11 +332,14 @@ function createPreviewController(options = {}) {
       const loadUrl = resolvePreviewLoadUrl(url, urlPolicyOptions);
       if (!loadUrl) return rejectRemote();
       const session = requireSession(id);
-      if (session.hibernated) {
-        await lifecycle.ensureAwake(session, { reloadUrl: loadUrl });
+      if (session.hibernated || !session.view || lifecycle.isWaking(id)) {
+        const live = await lifecycle.ensureAwake(session, { reloadUrl: loadUrl });
+        if (!live || sessions.get(id) !== session || !session.view) {
+          throw new Error(`unknown preview id: ${id}`);
+        }
       } else {
         lifecycle.touch(session);
-        session.view.webContents.loadURL(loadUrl);
+        void safeLoadPreviewUrl(session.view.webContents, loadUrl);
         session.url = loadUrl;
       }
       return { ok: true, id, url: loadUrl };
@@ -339,8 +366,9 @@ function createPreviewController(options = {}) {
 
     async show(id, bounds) {
       const session = requireSession(id);
-      if (session.hibernated || !session.view) {
-        await lifecycle.ensureAwake(session, { show: true, bounds });
+      if (session.hibernated || !session.view || lifecycle.isWaking(id)) {
+        const live = await lifecycle.ensureAwake(session, { show: true, bounds });
+        if (!live || sessions.get(id) !== session) return;
       } else {
         lifecycle.activateLiveView(session, { show: true, bounds });
       }
@@ -348,9 +376,7 @@ function createPreviewController(options = {}) {
     },
 
     async back(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
+      const session = await requireLiveSession(id);
       const contents = session.view.webContents;
       if (typeof contents.canGoBack === 'function' && contents.canGoBack() && typeof contents.goBack === 'function') {
         contents.goBack();
@@ -359,9 +385,7 @@ function createPreviewController(options = {}) {
     },
 
     async forward(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
+      const session = await requireLiveSession(id);
       const contents = session.view.webContents;
       if (typeof contents.canGoForward === 'function' && contents.canGoForward() && typeof contents.goForward === 'function') {
         contents.goForward();
@@ -370,19 +394,16 @@ function createPreviewController(options = {}) {
     },
 
     async reload(id) {
-      const session = requireSession(id);
-      const wasHibernated = session.hibernated;
-      if (wasHibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
+      const initial = requireSession(id);
+      const wasHibernated = initial.hibernated;
+      const session = await requireLiveSession(id);
       const contents = session.view.webContents;
       if (!wasHibernated && typeof contents.reload === 'function') contents.reload();
       return lifecycle.safeState(session);
     },
 
     async hardReload(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
+      const session = await requireLiveSession(id);
       const contents = session.view.webContents;
       if (typeof contents.reloadIgnoringCache === 'function') contents.reloadIgnoringCache();
       return lifecycle.safeState(session);
@@ -397,23 +418,17 @@ function createPreviewController(options = {}) {
     },
 
     async zoomIn(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
+      const session = await requireLiveSession(id);
       return applyZoom(session, nextZoomLevel(readZoomFactor(session), 'in'));
     },
 
     async zoomOut(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
+      const session = await requireLiveSession(id);
       return applyZoom(session, nextZoomLevel(readZoomFactor(session), 'out'));
     },
 
     async resetZoom(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
+      const session = await requireLiveSession(id);
       return applyZoom(session, DEFAULT_ZOOM_FACTOR);
     },
 
@@ -421,9 +436,7 @@ function createPreviewController(options = {}) {
       if (scheme !== 'light' && scheme !== 'dark' && scheme !== 'system') {
         return { ok: false, message: 'invalid color scheme' };
       }
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
+      const session = await requireLiveSession(id);
       session.colorScheme = scheme;
       await applyPreviewColorScheme(session.view.webContents, ensureDebugger, scheme);
       return lifecycle.safeState(session);
@@ -458,8 +471,7 @@ function createPreviewController(options = {}) {
     async captureScreenshot(id) {
       const session = sessions.get(id);
       if (!session) return unknownPreviewId();
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
-      else lifecycle.touch(session);
+      if (!await ensureLiveSession(session, { waitForLoad: true })) return unknownPreviewId();
       const contents = session.view.webContents;
       try {
         if (typeof contents.capturePage !== 'function') {
@@ -520,8 +532,7 @@ function createPreviewController(options = {}) {
     async pickElement(id) {
       const session = sessions.get(id);
       if (!session) return unknownPreviewId();
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
-      else lifecycle.touch(session);
+      if (!await ensureLiveSession(session, { waitForLoad: true })) return unknownPreviewId();
       const previous = pickSessions.get(id);
       if (previous) previous.cancel();
       const wc = session.view.webContents;
@@ -592,9 +603,7 @@ function createPreviewController(options = {}) {
     },
 
     async openDevTools(id) {
-      const session = requireSession(id);
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session);
-      else lifecycle.touch(session);
+      const session = await requireLiveSession(id);
       const contents = session.view.webContents;
       if (typeof contents.openDevTools === 'function') contents.openDevTools({ mode: 'detach' });
       return { ok: true, id };
@@ -609,9 +618,12 @@ function createPreviewController(options = {}) {
       stopAllFrameCapture(id);
       const pending = pickSessions.get(id);
       if (pending) pending.cancel();
-      session.view?.destroy?.();
+      session._unbindGuest?.();
+      session._unbindGuest = null;
+      const view = session.view;
       session.view = null;
       sessions.delete(id);
+      view?.destroy?.();
       lifecycle.scheduleSweep();
     },
 
@@ -622,21 +634,25 @@ function createPreviewController(options = {}) {
       for (const previewId of [...frameCaptureSessions.keys()]) stopAllFrameCapture(previewId);
       for (const pending of [...pickSessions.values()]) pending.cancel();
       pickSessions.clear();
-      for (const session of sessions.values()) {
+      const all = [...sessions.values()];
+      sessions.clear();
+      for (const session of all) {
+        session._unbindGuest?.();
+        session._unbindGuest = null;
+        const view = session.view;
+        session.view = null;
         try {
-          session.view?.destroy?.();
+          view?.destroy?.();
         } catch {
           // A view that already closed must not block the sweep.
         }
       }
-      sessions.clear();
     },
 
     async openPictureInPicture(id) {
       const session = sessions.get(id);
       if (!session) return unknownPreviewId();
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
-      else lifecycle.touch(session);
+      if (!await ensureLiveSession(session, { waitForLoad: true })) return unknownPreviewId();
       if (pipSession && !pipSession.window.isDestroyed?.()) {
         if (pipSession.previewId === id) { pipSession.window.showInactive(); return { ok: true }; }
         releasePictureInPicture(true);
@@ -678,8 +694,7 @@ function createPreviewController(options = {}) {
     async startRecording(id) {
       const session = sessions.get(id);
       if (!session) return unknownPreviewId();
-      if (session.hibernated || !session.view) await lifecycle.ensureAwake(session, { waitForLoad: true });
-      else lifecycle.touch(session);
+      if (!await ensureLiveSession(session, { waitForLoad: true })) return unknownPreviewId();
       await startFrameCapture(id, 'recording');
       return { ok: true };
     },
