@@ -1126,6 +1126,10 @@
   grid-template-rows: 2px max-content 0px max-content;
 }
 
+.root[data-desktop-tabs-active]:not(.collapsed):not(.persistentRoot) > .newSessionRow:first-child {
+  margin-top: 4px;
+}
+
 .root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true'] {
   position: relative;
   flex-direction: row;
@@ -1628,6 +1632,15 @@
 
 .persistentRoot .scrollArea {
   grid-template-rows: 2px max-content 0px max-content;
+}
+
+.persistentRoot .newSessionRow {
+  margin-top: 6px;
+}
+
+.persistentRoot .unifiedSearchWrap + .newSessionRow,
+.persistentRoot .tabList + .newSessionRow {
+  margin-top: 0;
 }
 
 :global([data-platform='darwin']:not([data-fullscreen])) .sessionPane .topStrip[data-dsh-sidebar-top-strip='true'] {

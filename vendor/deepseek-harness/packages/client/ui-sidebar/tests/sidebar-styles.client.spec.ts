@@ -127,6 +127,8 @@ describe('SidebarRoot.module.css', () => {
     expect(css).not.toContain(':not(.fading)')
     expect(declarations(':global([data-windows-titlebar]) .root:not(.collapsed) .newSessionRow')?.get('margin-top')).toBe('6px')
     expect(declarations(':global([data-windows-titlebar]) .root:not(.collapsed) .newSessionRow')?.has('margin-left')).toBe(false)
+    expect(declarations('.persistentRoot .newSessionRow')?.get('margin-top')).toBe('6px')
+    expect(declarations('.root[data-desktop-tabs-active]:not(.collapsed):not(.persistentRoot) > .newSessionRow:first-child')?.get('margin-top')).toBe('4px')
     expect(declarations('.topStrip')?.get('height')).toBe('52px')
     expect(declarations('.root.collapsed')?.get('padding')).toBe('18px 10px 6px')
   })

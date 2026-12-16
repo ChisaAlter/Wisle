@@ -208,6 +208,11 @@ describe('SidebarRoot shell', () => {
     for (const button of screen.getAllByRole('button', { name: 'New session' })) {
       expect(button.getAttribute('aria-keyshortcuts')).toBe('Control+N')
     }
+    const expanded = screen.getAllByRole('button', { name: 'New session' }).find(button => button.querySelector('kbd') !== null)!
+    fireEvent.pointerEnter(expanded)
+    fireEvent.focus(expanded)
+    expect(screen.queryByRole('tooltip')).toBeNull()
+    expect(Array.from(expanded.querySelectorAll('kbd'), key => key.textContent)).toEqual(['Ctrl', 'N'])
     cleanup()
     document.documentElement.dataset.platform = 'darwin'
     render(<HeaderLeadingControls toggleSidebar={vi.fn()} startSession={vi.fn()} selectPanel={vi.fn()} trackEntryClick={vi.fn()} t={t}
@@ -222,7 +227,7 @@ describe('SidebarRoot shell', () => {
     fireEvent.focus(button)
     expect(Array.from(screen.getByRole('tooltip').querySelectorAll('kbd'), key => key.textContent)).toEqual(['Ctrl', 'N'])
   })
-  it('routes New Session wordmark and the column toggle', () => {
+  it('routes New Session (capsule + wordmark) and the column toggle', () => {
     // Occupied brand slots keep New Session even when the build carries a version.
     vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
     const b = mountShell()
@@ -231,17 +236,19 @@ describe('SidebarRoot shell', () => {
     const expandedToggle = screen.getByRole('button', { name: 'Collapse sidebar' })
     expect(expandedToggle.querySelector('[data-testid="custom-brand-mark"]')).toBeNull()
     expect(expandedToggle.querySelector('svg')).toBeTruthy()
+    // Expanded, both the wordmark and the capsule start a session and report a sidebar New Session click first.
     const starters = screen.getAllByRole('button', { name: 'New session' })
-    expect(starters).toHaveLength(1)
+    expect(starters).toHaveLength(2)
     for (const button of starters) fireEvent.click(button)
-    expect(b.startSession).toHaveBeenCalledTimes(1)
+    expect(b.startSession).toHaveBeenCalledTimes(2)
     expect(b.trackEntryClick.mock.calls).toEqual([
+      [{ menu_name: 'new_session', position: 'sidebar' }],
       [{ menu_name: 'new_session', position: 'sidebar' }],
     ])
     expect(b.trackEntryClick.mock.invocationCallOrder[0]).toBeLessThan(b.startSession.mock.invocationCallOrder[0]!)
     fireEvent.click(expandedToggle)
     expect(b.toggleSidebar).toHaveBeenCalledOnce()
-    expect(b.trackEntryClick).toHaveBeenCalledTimes(1)
+    expect(b.trackEntryClick).toHaveBeenCalledTimes(2)
   })
 
   it('reports the collapsed rail New Session as a sidebar click outside the Windows caption', () => {
@@ -422,6 +429,12 @@ describe('SidebarRoot shell', () => {
     // The settings seat rides the same wide flag (ui-settings renders the row).
     expect(b.settingsOwner().wide).toBe(true)
     expect(b.footerActionOwner().wide).toBe(true)
+    expect(b.sessionActionOwner().wide).toBe(true)
+    // The HOC layer receives the New-session row content as its children.
+    expect(b.sessionActionChildren()).toBeTruthy()
+    // Session actions follow New session inside the same row.
+    const newSession = screen.getAllByRole('button', { name: 'New session' }).at(-1)
+    expect(newSession?.nextElementSibling).toBe(screen.getByTestId('session-action-seat'))
     // Expanded: the request is a no-op (no accidental collapse).
     b.regionOwner().expandSidebar()
     expect(b.toggleSidebar).not.toHaveBeenCalled()
@@ -504,9 +517,13 @@ it('keeps the macOS sidebar toggle in its top strip', () => {
   const shell = mountShell()
   fireEvent.click(screen.getByRole('button', { name: en['toggle.collapse'] }))
   expect(shell.toggleSidebar).toHaveBeenCalledOnce()
-  // The brand stays part of the logo row's window-drag surface: no button role.
-  expect(screen.queryAllByRole('button', { name: 'New session' })).toHaveLength(0)
+  // The brand stays part of the logo row's window-drag surface: no button
+  // role (the drag-row controls rule would subtract it); only the dedicated
+  // New Session capsule starts a session.
+  expect(screen.getAllByRole('button', { name: 'New session' })).toHaveLength(1)
   expect(screen.getByTestId('custom-brand-mark')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'New session' }))
+  expect(shell.trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'sidebar' })
 })
 
 it('wires the shell.leading controls to the shared sidebar actions', () => {
@@ -568,14 +585,15 @@ describe('Windows caption New Session analytics', () => {
     expect(b.trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'titlebar' })
   })
 
-  it('reports the expanded brand button as a sidebar click', () => {
+  it('reports the expanded brand and New Session button as sidebar clicks', () => {
     document.documentElement.setAttribute('data-windows-titlebar', '')
     const b = mountShell()
     const starters = screen.getAllByRole('button', { name: 'New session' })
-    expect(starters).toHaveLength(1)
+    expect(starters).toHaveLength(2)
     for (const button of starters) fireEvent.click(button)
-    expect(b.startSession).toHaveBeenCalledTimes(1)
+    expect(b.startSession).toHaveBeenCalledTimes(2)
     expect(b.trackEntryClick.mock.calls).toEqual([
+      [{ menu_name: 'new_session', position: 'sidebar' }],
       [{ menu_name: 'new_session', position: 'sidebar' }],
     ])
   })
@@ -1179,4 +1197,69 @@ it('renders the 52px persistent left rail with Home, migrated dock actions, no t
   // Clicking Home when already on Home and collapsed expands the session pane.
   fireEvent.click(homeBtn)
   expect(toggleSidebar).toHaveBeenCalledTimes(1)
+})
+
+it.each([false, true])('renders the standalone New Session button above sidebar.sections.before in the persistent session pane (desktopTabs=%s)', (desktopTabs) => {
+  const nav = createSidebarNavStore().create()
+  const shellMode = createSnapshotStore({
+    mode: desktopTabs ? 'tabs' as const : 'classic' as const,
+    capable: true,
+    desktopTabs,
+  })
+  const startSession = vi.fn()
+  const trackEntryClick = vi.fn<SidebarRootComponentProps['trackEntryClick']>()
+  const renderPane = (collapsed: boolean) => (
+    <SidebarRoot
+      collapsed={collapsed}
+      width={collapsed ? 52 : 280}
+      drawer={false}
+      useSessions={neverHook}
+      useSessionStatus={useSessionStatus}
+      useSessionRetainInfo={neverHook}
+      usePanelInfo={usePanelInfo}
+      selectPanel={() => {}}
+      usePanels={selector => selector([])}
+      useEntryPins={selector => selector([])}
+      useEntryActions={selector => selector(false)}
+      setPinned={vi.fn()}
+      toggleGroupBy={vi.fn()}
+      openSettings={vi.fn()}
+      useShellMode={bindSnapshotSelector(shellMode)}
+      useShortcuts={selector => selector([])}
+      useContextMenu={contextMenuHook()}
+      useResource={useResource}
+      useWorkspaces={neverHook}
+      useNavTabs={sel => sel([])}
+      useStore={bindSnapshotSelector(nav.store)}
+      actions={nav.actions}
+      {...allowAllAccess}
+      startSession={startSession}
+      toggleSidebar={vi.fn()}
+      trackEntryClick={trackEntryClick}
+      t={t}
+      renderFactorySlot={() => null}
+      renderSlot={((name: string, _owner: unknown, opts?: { children?: ReactNode }) => {
+        if (name === 'sidebar.session.action') return opts?.children ?? null
+        if (name === 'sidebar.sections.before') return <div data-testid="bots-section">Bots</div>
+        if (name === 'sidebar.workspaces') return <div data-testid="workspaces-section">Workspaces</div>
+        return null
+      }) as SidebarRootComponentProps['renderSlot']}
+    />
+  )
+
+  const view = render(renderPane(false))
+  const newBtn = document.querySelector<HTMLButtonElement>('[data-dsh-sidebar-new]')!
+  const bots = screen.getByTestId('bots-section')
+  const viewport = document.querySelector('[data-sidebar-scrollport]')!
+  expect(newBtn).toBeTruthy()
+  expect(viewport.contains(newBtn)).toBe(false)
+  expect(newBtn.compareDocumentPosition(bots) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+  fireEvent.click(newBtn)
+  expect(startSession).toHaveBeenCalledOnce()
+  expect(trackEntryClick).toHaveBeenCalledExactlyOnceWith({ menu_name: 'new_session', position: 'sidebar' })
+
+  // Collapsing the session pane hides the New Session button together with the pane.
+  view.rerender(renderPane(true))
+  expect(newBtn.closest('[hidden]')).toBeTruthy()
 })
