@@ -428,7 +428,7 @@ describe('MessageItem arms', () => {
     )
     fireEvent.click(view.getByRole('button', { name: /^上下文注入\s*AGENTS\.md, sub\/AGENTS\.md$/ }))
     const files = [...view.container.querySelectorAll('[data-context-files] li')].map(node => node.textContent)
-    expect(files).toEqual(['AGENTS.md已载入', 'sub/AGENTS.md已移除'])
+    expect(files).toEqual(['AGENTS.md已加载', 'sub/AGENTS.md已移除'])
     // The `<system-reminder>` framing is part of what the model read, so the
     // body keeps it verbatim rather than presenting a cleaned-up excerpt.
     expect(view.container.querySelector('[data-context-text]')?.textContent)
@@ -869,7 +869,7 @@ describe('MessageItem arms', () => {
     const unknownView = render(
       <MessageItem t={t} node={{ kind: 'unknown', seq: 4, type: 'surface/next', data: { x: 1 } } as never} />,
     )
-    expect(unknownView.getByText(/未知 surface 事件：surface\/next/)).toBeTruthy()
+    expect(unknownView.getByText(/未知界面事件：surface\/next/)).toBeTruthy()
   })
 
   it.each([
@@ -895,7 +895,7 @@ describe('MessageItem arms', () => {
       }}
       />,
     )
-    const row = view.getByRole('button', { name: /上下文已压缩.*在侧栏查看压缩摘要/ })
+    const row = view.getByRole('button', { name: /上下文已压缩.*查看压缩摘要/ })
     expect(row).toHaveProperty('disabled', false)
     expect(row.getAttribute('aria-expanded')).toBeNull()
     expect(view.getByText('已压缩 16 条历史记录（约 11309 tokens）')).toBeTruthy()

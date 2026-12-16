@@ -28,18 +28,21 @@ function formatFailureSummary(error) {
 
 /**
  * Build a concise native error dialog payload for a fatal startup failure.
- * @param {{ productName: string, error: unknown, reportPath?: string }} input
+ * @param {{ productName: string, error: unknown, reportPath?: string, locale?: string }} input
  * @returns {{ title: string, message: string, detail: string }}
  */
-function formatFatalStartupDialog({ productName, error, reportPath }) {
+function formatFatalStartupDialog({ productName, error, reportPath, locale }) {
+  const isEn = typeof locale === 'string' && /^en(?:[-_]|$)/i.test(locale.trim());
   const summary = formatFailureSummary(error);
   const detailLines = [summary];
   if (reportPath) {
-    detailLines.push(`崩溃报告：${reportPath}`);
+    detailLines.push(isEn ? `Diagnostic report: ${reportPath}` : `诊断报告：${reportPath}`);
   }
   return {
-    title: `${productName} 启动失败`,
-    message: `${productName} 启动时遇到致命错误，即将退出。`,
+    title: isEn ? `${productName} failed to start` : `${productName} 启动失败`,
+    message: isEn
+      ? `${productName} encountered a fatal error during startup and will now exit.`
+      : `${productName} 启动时遇到致命错误，即将退出。`,
     detail: detailLines.join('\n\n'),
   };
 }
@@ -70,6 +73,7 @@ function formatFatalStartupDialog({ productName, error, reportPath }) {
  *   releaseSingleInstanceLock?: () => void,
  *   exit: (code: number) => void,
  *   productName?: string,
+ *   getLocale?: () => string | undefined,
  *   timeoutMs?: number,
  * }} deps
  * @returns {(error: unknown, origin?: string) => Promise<void>}
@@ -85,6 +89,7 @@ function createFatalStartupHandler(deps) {
     : () => {};
   const exit = deps.exit;
   const productName = deps.productName || 'Wisle';
+  const getLocale = typeof deps.getLocale === 'function' ? deps.getLocale : () => undefined;
   const timeoutMs = Number.isFinite(deps.timeoutMs) && /** @type {number} */ (deps.timeoutMs) >= 0
     ? /** @type {number} */ (deps.timeoutMs)
     : DEFAULT_FATAL_STARTUP_TIMEOUT_MS;
@@ -167,7 +172,12 @@ function createFatalStartupHandler(deps) {
 
     if (!exited && canShowDialog() && showErrorDialog) {
       try {
-        await Promise.resolve(showErrorDialog(formatFatalStartupDialog({ productName, error, reportPath })));
+        await Promise.resolve(showErrorDialog(formatFatalStartupDialog({
+          productName,
+          error,
+          reportPath,
+          locale: getLocale(),
+        })));
       } catch {
         // Native error dialog failure must not block process exit.
       }

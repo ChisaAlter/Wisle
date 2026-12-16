@@ -133,7 +133,7 @@ describe('BranchMenu', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Switch branch' }))
       // Same commit as the click: no loading row, no growing card.
       expect(screen.getByRole('menuitem', { name: 'feature/qa' })).toBeTruthy()
-      expect(screen.queryByText('Reading branches…')).toBeNull()
+      expect(screen.queryByText('Loading branches…')).toBeNull()
     } finally {
       vi.useRealTimers()
     }
@@ -155,10 +155,10 @@ describe('BranchMenu', () => {
     const pending = new Promise<{ ok: boolean; branches: BranchRef[] }>((resolve) => { finish = resolve })
     mountMenu({ gitBranchList: vi.fn(() => pending) })
     fireEvent.click(screen.getByRole('button', { name: 'Switch branch' }))
-    expect(screen.getByText('Reading branches…')).toBeTruthy()
+    expect(screen.getByText('Loading branches…')).toBeTruthy()
     expect(screen.queryByText('No matching branches')).toBeNull()
     await act(async () => { finish({ ok: true, branches: [{ name: 'main', isRemote: false, isCurrent: true }] }) })
-    expect(screen.queryByText('Reading branches…')).toBeNull()
+    expect(screen.queryByText('Loading branches…')).toBeNull()
     expect(screen.getByRole('menuitem', { name: 'main' })).toBeTruthy()
   })
 
@@ -178,7 +178,7 @@ describe('BranchMenu', () => {
     fireEvent.click(trigger)
     // The second open is waiting on git, yet the card opens with the known rows.
     expect(screen.getByRole('menuitem', { name: 'main' })).toBeTruthy()
-    expect(screen.queryByText('Reading branches…')).toBeNull()
+    expect(screen.queryByText('Loading branches…')).toBeNull()
     expect(trigger.querySelector('svg')).not.toBeNull()
     await act(async () => {
       finish({ ok: true, branches: [{ name: 'main', isRemote: false, isCurrent: true }, { name: 'fresh', isRemote: false, isCurrent: false }] })
@@ -191,7 +191,7 @@ describe('BranchMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch branch' }))
     expect(await screen.findByRole('menuitem', { name: 'feature/qa' })).toBeTruthy()
     expect(screen.getByRole('searchbox', { name: 'Search branches…' })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Create and checkout new branch…' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'New branch…' })).toBeTruthy()
   })
 
   it('filters by query and offers create for unknown names', async () => {
@@ -200,7 +200,7 @@ describe('BranchMenu', () => {
     await screen.findByRole('menuitem', { name: 'feature/qa' })
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search branches…' }), { target: { value: 'qa-2' } })
     expect(screen.queryByRole('menuitem', { name: 'feature/qa' })).toBeNull()
-    expect(screen.getByRole('menuitem', { name: /Create and checkout branch/ }).textContent).toContain('qa-2')
+    expect(screen.getByRole('menuitem', { name: /New branch/ }).textContent).toContain('qa-2')
   })
 
   it('switches on row click and notifies the parent', async () => {
@@ -216,8 +216,8 @@ describe('BranchMenu', () => {
     const b = mountMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Switch branch' }))
     await screen.findByRole('menuitem', { name: 'feature/qa' })
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Create and checkout new branch…' }))
-    expect(await screen.findByRole('dialog', { name: 'Create and checkout new branch' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New branch…' }))
+    expect(await screen.findByRole('dialog', { name: 'New branch' })).toBeTruthy()
     fireEvent.change(screen.getByRole('textbox', { name: 'Branch name' }), {
       target: { value: 'qa-2' },
     })
@@ -231,8 +231,8 @@ describe('BranchMenu', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch branch' }))
     await screen.findByRole('menuitem', { name: 'feature/qa' })
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search branches…' }), { target: { value: 'qa-2' } })
-    fireEvent.click(screen.getByRole('menuitem', { name: /Create and checkout branch/ }))
-    expect(await screen.findByRole('dialog', { name: 'Create and checkout new branch' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('menuitem', { name: /New branch/ }))
+    expect(await screen.findByRole('dialog', { name: 'New branch' })).toBeTruthy()
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'Branch name' }).value).toBe('qa-2')
     fireEvent.click(screen.getByRole('button', { name: 'Create and switch' }))
     await waitFor(() => { expect(b.gitCreateBranch).toHaveBeenCalledWith('C:/proj', 'qa-2') })
@@ -260,7 +260,7 @@ describe('BranchMenu', () => {
       expect(b.onError).toHaveBeenCalledExactlyOnceWith('Git status is unavailable.', 'Failed to load branches.')
     })
     expect(screen.queryByText('No matching branches')).toBeNull()
-    expect(screen.getByRole('menuitem', { name: 'Create and checkout new branch…' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'New branch…' })).toBeTruthy()
     expect(b.gitBranchList).toHaveBeenCalledExactlyOnceWith('C:/proj')
     expect(screen.getByRole('button', { name: 'Switch branch' }).getAttribute('aria-expanded')).toBe('true')
   })
@@ -349,7 +349,7 @@ describe('BranchMenu', () => {
     // button swallows pointer events, so the hover target is that wrapper.
     fireEvent.pointerEnter(row, { pointerType: 'mouse' })
     expect((await screen.findByRole('tooltip')).textContent).toBe(
-      'Name contains characters the desktop cannot pass to git safely.',
+      'This branch name contains unsupported characters and cannot be switched here.',
     )
   })
 

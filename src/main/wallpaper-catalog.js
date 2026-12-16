@@ -243,17 +243,17 @@ function isCatalogErrorMessage(message) {
  * @returns {string}
  */
 function fetchFailureDetail(error) {
-  if (!(error instanceof Error)) return '网络失败';
-  if (error.name === 'AbortError' || error.name === 'TimeoutError') return '超时';
+  if (!(error instanceof Error)) return '网络请求失败';
+  if (error.name === 'AbortError' || error.name === 'TimeoutError') return '请求超时';
   const cause = error.cause instanceof Error ? error.cause : undefined;
   const text = [error.message, cause && cause.message, cause && cause.code, error.code]
     .filter(Boolean)
     .join(' ');
-  if (/aborted|timeout|timed out|ABORT_ERR/i.test(text)) return '超时';
+  if (/aborted|timeout|timed out|ABORT_ERR/i.test(text)) return '请求超时';
   if (/fetch failed|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|UND_ERR|network|CERT_|UNABLE_TO_VERIFY/i.test(text)) {
-    return '网络失败';
+    return '网络请求失败';
   }
-  return error.message || '网络失败';
+  return error.message || '网络请求失败';
 }
 
 function resolveAgainst(url, base) {
@@ -478,7 +478,7 @@ function wallhavenItem(entry) {
  */
 function parseCatalogJson(body, sourceUrl) {
   if (!body || typeof body !== 'object') {
-    return { items: [], error: catalogError(sourceUrl, '不是 JSON 对象') };
+    return { items: [], error: catalogError(sourceUrl, '返回的不是有效的 JSON 对象') };
   }
   const record = /** @type {Record<string, unknown>} */ (body);
   if (Array.isArray(record.images)) {
@@ -510,7 +510,7 @@ function parseCatalogJson(body, sourceUrl) {
  */
 function parseBingArchive(body, sourceUrl) {
   if (!Array.isArray(body)) {
-    return { items: [], error: catalogError(sourceUrl, '不是壁纸目录') };
+    return { items: [], error: catalogError(sourceUrl, '内容不是有效的壁纸目录') };
   }
   const items = [];
   for (const entry of body) {
@@ -529,7 +529,7 @@ function parseBingArchive(body, sourceUrl) {
  */
 function parseWallhaven(body, sourceUrl) {
   if (!body || typeof body !== 'object' || !Array.isArray(/** @type {{ data?: unknown }} */ (body).data)) {
-    return { items: [], error: catalogError(sourceUrl, '不是壁纸目录') };
+    return { items: [], error: catalogError(sourceUrl, '内容不是有效的壁纸目录') };
   }
   const record = /** @type {{ data: unknown[], meta?: { current_page?: unknown, last_page?: unknown } }} */ (body);
   const items = [];
@@ -560,7 +560,7 @@ async function readLimitedBody(response, maxBytes, url) {
   if (!stream) {
     const buffer = Buffer.from(await response.arrayBuffer());
     if (buffer.length > maxBytes) {
-      throw new Error(catalogError(url, '过大'));
+      throw new Error(catalogError(url, '文件体积过大'));
     }
     return buffer;
   }
@@ -574,7 +574,7 @@ async function readLimitedBody(response, maxBytes, url) {
       if (!value) continue;
       size += value.byteLength;
       if (size > maxBytes) {
-        throw new Error(catalogError(url, '过大'));
+        throw new Error(catalogError(url, '文件体积过大'));
       }
       chunks.push(Buffer.from(value));
     }
@@ -639,11 +639,11 @@ async function fetchBuffer(url, { maxBytes, timeoutMs, lookup }, hops = 0) {
       return fetchBuffer(resolveAgainst(location, parsed.href), { maxBytes, timeoutMs, lookup }, hops + 1);
     }
     if (!parseHttpUrl(response.url || parsed.href)) {
-      throw new Error(catalogError(url, '重定向到了不允许的地址'));
+      throw new Error(catalogError(url, '重定向到了受限地址'));
     }
     const announced = Number(response.headers.get('content-length'));
     if (Number.isFinite(announced) && announced > maxBytes) {
-      throw new Error(catalogError(url, '过大'));
+      throw new Error(catalogError(url, '文件体积过大'));
     }
     if (!response.ok) {
       throw new Error(catalogError(url, `请求失败（${response.status}）`));
@@ -675,7 +675,7 @@ async function fetchBuffer(url, { maxBytes, timeoutMs, lookup }, hops = 0) {
  */
 async function loadCatalog(url, parseBody) {
   if (!parseHttpUrl(typeof url === 'string' ? url : '')) {
-    return { items: [], warning: catalogError(typeof url === 'string' ? url : '', '只接受 https 地址') };
+    return { items: [], warning: catalogError(typeof url === 'string' ? url : '', '仅支持 HTTPS 地址') };
   }
   try {
     const { buffer } = await fetchBuffer(url, {
@@ -686,7 +686,7 @@ async function loadCatalog(url, parseBody) {
     try {
       body = JSON.parse(buffer.toString('utf8'));
     } catch {
-      return { items: [], warning: catalogError(url, '不是 JSON') };
+      return { items: [], warning: catalogError(url, '返回的不是有效的 JSON 格式') };
     }
     const parsed = parseBody(body, url);
     const result = { items: parsed.items };

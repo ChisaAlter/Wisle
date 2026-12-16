@@ -237,7 +237,7 @@ export async function loadBillingSummaryState({
     if (stillActive()) {
       form.billing = null;
       form.billingError = error && typeof error === 'object' && 'status' in error && error.status === 404
-        ? '当前节点未提供账单接口' : formatCloudUiError(error, '无法获取账户余额与配额');
+        ? '当前服务器未提供账单信息' : formatCloudUiError(error, '无法获取账户余额与配额');
     }
   } finally {
     finishBillingSummaryLoad({ form, seq, key, session, getLiveState, onDone });
@@ -255,8 +255,8 @@ function applySubscriptionRedeemSuccess(form, result, updateDisplayedBilling, on
   const planLabel = result.subscription?.planName
     || (result.subscription?.planId ? result.subscription.planId.toUpperCase() : '订阅');
   if (!updateDisplayedBilling) {
-    form.redeemMessage = `兑换成功，已激活个人账户 ${planLabel}（当前共享空间配额不变）`;
-    onToast?.(`订阅兑换码已激活到个人账户（${planLabel}）`, { tone: 'success' });
+    form.redeemMessage = `兑换成功，已激活个人账号 ${planLabel}（当前共享空间配额不变）`;
+    onToast?.(`订阅兑换码已激活到个人账号（${planLabel}）`, { tone: 'success' });
     return;
   }
   form.redeemMessage = `兑换成功，已激活 ${planLabel}`;
@@ -593,12 +593,12 @@ export async function runSpaceSandboxConfigUpdate({
         item.id === updated.id ? { ...item, ...updated } : item
       ));
     }
-    const specLabel = updated.sandboxMachineSize === 'm_2c4g' ? '2C/4G (2x)' : '1C/2G (1x)';
+    const specLabel = updated.sandboxMachineSize === 'm_2c4g' ? '2C/4G（2x）' : '1C/2G（1x）';
     form.machineSizeMessage = `当前空间算力规格已切换为 ${specLabel}`;
     onToast?.(`算力规格已切换为 ${specLabel}`, { tone: 'success' });
   } catch (error) {
     if (stillActive()) {
-      form.machineSizeError = formatCloudUiError(error, '更新云沙箱算力规格失败');
+      form.machineSizeError = formatCloudUiError(error, '更新云端沙箱算力规格失败');
     }
   } finally {
     if (form.machineSizeSeq === seq) {
@@ -647,11 +647,11 @@ export async function runCloudBundleExport({
       run: (token) => exportCloudSessionBundle(session.serverOrigin, token, spaceId, sessionId, { fetchImpl }),
     });
     form.bundleExported = exported;
-    form.bundleMessage = `已导出会话 Bundle (${exported.bundleId || sessionId})`;
+    form.bundleMessage = `已导出会话备份（${exported.bundleId || sessionId}）`;
     onDownload?.(exported, sessionId);
-    onToast?.('已导出会话 Bundle v1', { tone: 'success' });
+    onToast?.('已导出会话备份', { tone: 'success' });
   } catch (error) {
-    form.bundleError = formatCloudUiError(error, '导出会话 Bundle 失败');
+    form.bundleError = formatCloudUiError(error, '导出会话备份失败');
   } finally {
     form.bundleBusy = false;
     onRefresh?.();
@@ -685,7 +685,7 @@ export async function runCloudBundleImport({
   try {
     parsed = JSON.parse(form.bundleImportText);
   } catch {
-    form.bundleError = 'Bundle JSON 格式无效，请检查后重试';
+    form.bundleError = '会话备份文件格式无效，请检查后重试';
     onRefresh?.();
     return;
   }
@@ -703,10 +703,10 @@ export async function runCloudBundleImport({
     const count = Number(imported?.importedEventCount || 0);
     form.bundleImportText = '';
     form.bundleMessage = `已导入会话 ${imported?.sessionId || ''}（共 ${count} 条事件）`;
-    onToast?.('已导入会话 Bundle 到当前空间', { tone: 'success' });
+    onToast?.('已导入会话备份到当前空间', { tone: 'success' });
     await onSessionImported?.(imported);
   } catch (error) {
-    form.bundleError = formatCloudUiError(error, '导入会话 Bundle 失败');
+    form.bundleError = formatCloudUiError(error, '导入会话备份失败');
   } finally {
     form.bundleBusy = false;
     onRefresh?.();

@@ -140,7 +140,7 @@ internal fun NativeImageLightbox(images: List<NativeImage>, initial: Int, close:
                         image.error.ifBlank { "图片无法预览" },
                         color = colors.lightboxMutedInk,
                     )
-                    else -> Text("正在载入图片…", color = colors.lightboxMutedInk)
+                    else -> Text("正在加载图片…", color = colors.lightboxMutedInk)
                 }
             }
             Row(

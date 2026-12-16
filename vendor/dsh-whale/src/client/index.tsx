@@ -733,7 +733,7 @@ function registerNativeRightSidebarTab(
           id: 'dsh-bots',
           order: 15,
           title: () => labelOf('大肥鱼工作台', 'Whale Bot panel'),
-          description: () => labelOf('概览、待处理、连接器、聊天与文件', 'Overview, connectors, chats and files'),
+          description: () => labelOf('概览、待处理、连接器、对话与文件', 'Overview, connectors, chats, and files'),
           icon: IconBot,
         }],
       }),

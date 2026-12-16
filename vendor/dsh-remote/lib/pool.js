@@ -86,7 +86,7 @@ export class SshPool {
       try {
         passphrase = (await this.passphraseResolver()) || ''
       } catch (error) {
-        throw new Error('无法读取 SSH 凭据；请解锁系统密钥库或重新保存凭据后重试。', { cause: error })
+        throw new Error('无法读取 SSH 凭据；请解锁系统密钥链或重新保存凭据后重试。', { cause: error })
       }
     }
     return passphrase || undefined
@@ -233,7 +233,7 @@ export class SshPool {
         }
         let password = this.config.password || ''
         if (!password && this.passwordResolver) {
-          try { password = (await this.passwordResolver()) || '' } catch (error) { throw new Error('无法读取 SSH 凭据；请解锁系统密钥库或重新保存凭据后重试。', { cause: error }) }
+          try { password = (await this.passwordResolver()) || '' } catch (error) { throw new Error('无法读取 SSH 凭据；请解锁系统密钥链或重新保存凭据后重试。', { cause: error }) }
         }
         if (password) {
           opts.password = password

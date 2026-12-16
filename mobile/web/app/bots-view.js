@@ -12,7 +12,7 @@ import { preserveFocusAcrossRender } from '../ui/surfaces.js?v=20261025-anchored
 // @ts-expect-error -- query-stamped sibling import required by mobile/web/app-structure.test.js
 import { tabListNode } from './nodes.js?v=20261117-app-split';
 
-const BOTS_TABS = [['digest', '战报'], ['needs_you', '待处理'], ['access', '审批'], ['groups', '群聊']];
+const BOTS_TABS = [['digest', '概览'], ['needs_you', '待处理'], ['access', '审批'], ['groups', '群聊']];
 const CLOSED_THREADS_STORAGE_KEY = 'dsh-bots.mobile.closedThreads';
 const UNDO_COUNTDOWN_SECONDS = 5;
 
@@ -108,10 +108,10 @@ function renderDigestTab(/** @type {any} */ view, /** @type {any} */ actions) {
   const accessText = view.accessUnavailable ? '审批读取失败' : `${needsYou.pendingAccess.length} 条审批`;
   const groupText = view.groupsUnavailable ? '群聊读取失败' : `${fleet.groupCount} 个群聊 · ${fleet.pendingPlanCount} 个计划待批`;
   const digestGroup = h('div', { class: 'group' },
-    infoRow('待你处理', `${needsYou.questions} 条拍板 · ${needsYou.reviews} 条验收 · ${accessText}`,
+    infoRow('待你处理', `${needsYou.questions} 条待确认 · ${needsYou.reviews} 条待验收 · ${accessText}`,
       actionButton('去处理', 'ghost-btn', () => actions.switchTab(needsYou.items.length ? 'needs_you' : 'access'))),
     infoRow('工作进展', `${progress.activeCount} 进行中 · ${progress.waitingCount} 等待中 · ${progress.doneCount} 已完成`),
-    infoRow('群聊', groupText, actionButton('看群聊', 'ghost-btn', () => actions.switchTab('groups'))));
+    infoRow('群聊', groupText, actionButton('查看群聊', 'ghost-btn', () => actions.switchTab('groups'))));
   const budgetText = view.budgetError ? `用量读取失败：${view.budgetError}`
     : fleet.costUsd === null ? '费用尚未计量' : '$' + fleet.costUsd.toFixed(4) + (fleet.dailyLimitUsd === null ? '' : ' / $' + fleet.dailyLimitUsd);
   const botRows = view.bots.length
@@ -120,8 +120,8 @@ function renderDigestTab(/** @type {any} */ view, /** @type {any} */ actions) {
       return infoRow(bot.name, [bot.role, bot.needsYou > 0 ? `${bot.needsYou} 待处理` : '', selected ? budgetText : ''].filter(Boolean).join(' · '),
         actionButton('查看用量', 'ghost-btn', () => actions.onUsage(bot.id), view.busy || view.loading, { 'aria-pressed': String(selected) }));
     })
-    : [h('p', { class: 'row-desc' }, '暂未创建大肥鱼队友，可在电脑端开启或创建。')];
-  return [cardSection('今日战报', '', digestGroup), cardSection('队友用量', '按队友查看今天的费用和预算（UTC）。', h('div', { class: 'group' }, ...botRows))];
+    : [h('p', { class: 'row-desc' }, '暂无大肥鱼队友，可在电脑端创建。')];
+  return [cardSection('今日概览', '', digestGroup), cardSection('队友用量', '今日费用与预算（UTC）', h('div', { class: 'group' }, ...botRows))];
 }
 
 function renderItemQuickChips(/** @type {any} */ view, /** @type {any} */ item, /** @type {any} */ handlers) {
@@ -159,14 +159,14 @@ function renderUndoCountdownToast(/** @type {any} */ view, /** @type {any} */ ha
   return h('div', { class: 'toast-layer', dataset: { botsUndoToast: 'true' } },
     h('div', { class: 'toast', role: 'status' },
       h('div', { class: 'toast-main' },
-        h('b', null, `将在 ${undo.remainingSec}s 后提交：${undo.text}`),
+        h('b', null, `将在 ${undo.remainingSec} 秒后提交：${undo.text}`),
         h('div', { class: 'toast-actions' },
           actionButton('立即提交', 'ghost-btn', handlers.onCommitNow, view.busy, { dataset: { undoSubmit: 'true' } }),
           actionButton('撤销', 'ghost-btn', handlers.onCancelUndo, false, { dataset: { undoCancel: 'true' } })))));
 }
 
 const decisionLabels = new Map([
-  ['execute', '执行'], ['verify', '验证'], ['reassign', '转派'], ['needs_you', '待拍板'],
+  ['execute', '执行'], ['verify', '验证'], ['reassign', '转派'], ['needs_you', '待确认'],
   ['completed', '已完成'], ['verified', '已验证'], ['failed', '失败'], ['owner', '我'],
 ]);
 
@@ -190,19 +190,19 @@ function renderNeedsYouTab(/** @type {any} */ view, /** @type {any} */ actions) 
       : [h('p', { class: 'row-desc' }, '暂无决策记录。')];
     return [cardSection(item?.title || view.selectedItemUid, item?.summary || '事项详情', h('div', { class: 'group' }, ...trailRows))];
   }
-  if (!needs.length) return [h('p', { class: 'notice' }, '当前没有需要你拍板的事项。')];
+  if (!needs.length) return [h('p', { class: 'notice' }, '当前没有待确认事项。')];
   const sections = needs.map((/** @type {any} */ item) => {
-    const ownerLabel = item.assigneeKind === 'owner' ? '当前负责：我本人'
+    const ownerLabel = item.assigneeKind === 'owner' ? '负责：我'
       : (botNameMap.get(item.botId) ? `负责：${botNameMap.get(item.botId)}` : '');
     if (item.status === 'review') return renderReviewItem(view, item, ownerLabel, actions);
-    const desc = [ownerLabel, item.summary || '等待主人拍板'].filter(Boolean).join(' · ');
+    const desc = [ownerLabel, item.summary || '等待你确认'].filter(Boolean).join(' · ');
     const draftKey = item.uid + ':' + item.questionEventId;
-    const input = textInput('输入拍板意见并回复…', view.replyDrafts[draftKey], (/** @type {string} */ val) => { view.replyDrafts[draftKey] = val; }, { focusKey: 'reply:' + draftKey });
+    const input = textInput('输入处理意见并回复…', view.replyDrafts[draftKey], (/** @type {string} */ val) => { view.replyDrafts[draftKey] = val; }, { focusKey: 'reply:' + draftKey });
     const rowActions = h('div', { class: 'action-row' },
       actionButton('回复', 'primary-btn', () => actions.onReply(item, draftKey, input.value), view.busy),
       actionButton('转派', 'ghost-btn', () => actions.onToggleReassign(item.uid), view.busy, { dataset: { reassignToggle: item.uid } }),
-      actionButton('延后1h', 'ghost-btn', () => actions.onSnooze(item.uid), view.busy),
-      actionButton('决策轨', 'ghost-btn', () => actions.onOpenDetail(item.uid), view.busy));
+      actionButton('延后 1 小时', 'ghost-btn', () => actions.onSnooze(item.uid), view.busy),
+      actionButton('决策记录', 'ghost-btn', () => actions.onOpenDetail(item.uid), view.busy));
     let reassignPicker = null;
     if (view.reassignOpenUid === item.uid) {
       const targetButtons = [
@@ -211,7 +211,7 @@ function renderNeedsYouTab(/** @type {any} */ view, /** @type {any} */ actions) 
           b.name, 'chip', () => actions.onReassign(item.uid, b.id), view.busy, { dataset: { reassignTarget: `${item.uid}:${b.id}` } })),
       ];
       reassignPicker = h('div', { class: 'hair', dataset: { reassignPanel: item.uid } },
-        h('div', { class: 'grow' }, h('div', { class: 'hair-title' }, '快捷转派给'), h('div', { class: 'action-row' }, ...targetButtons)));
+        h('div', { class: 'grow' }, h('div', { class: 'hair-title' }, '转派给'), h('div', { class: 'action-row' }, ...targetButtons)));
     }
     return cardSection(item.title, desc, renderItemQuickChips(view, item, actions), h('div', { class: 'group' }, input, rowActions, reassignPicker));
   });
@@ -231,18 +231,18 @@ function renderReviewItem(/** @type {any} */ view, /** @type {any} */ item, /** 
   const reason = textInput('退回时请填写需要补充的内容', view.reviewDrafts[id], (/** @type {string} */ val) => { view.reviewDrafts[id] = val; }, { focusKey: 'review:' + id });
   return cardSection(item.title, label, h('div', { class: 'group' },
     infoRow(report ? '交付报告' : '代码改动', review.summary || '未附交付说明'),
-    !report ? infoRow(published ? '正在合入' : '请在电脑上查看并批准代码合入', review.candidateOid?.slice(0, 8) || '') : null,
+    !report ? infoRow(published ? '正在合入' : '需在电脑端批准合入', review.candidateOid?.slice(0, 8) || '') : null,
     published ? null : reason,
     h('div', { class: 'action-row' },
       report && !published ? actionButton('接受报告', 'primary-btn', () => actions.onReview(item, 'accept'), view.busy, { dataset: { acceptReport: id } }) : null,
       published ? null : actionButton('退回补充', 'ghost-btn', () => actions.onReview(item, 'return', reason.value.trim()), view.busy, { dataset: { returnReview: id } }),
-      actionButton('决策轨', 'ghost-btn', () => actions.onOpenDetail(item.uid), view.busy))));
+      actionButton('决策记录', 'ghost-btn', () => actions.onOpenDetail(item.uid), view.busy))));
 }
 
 function renderAccessTab(/** @type {any} */ view, /** @type {(id: string, d: 'granted' | 'declined') => void} */ onDecide) {
   if (view.accessUnavailable) return [h('p', { class: 'error' }, '访问审批读取失败，请刷新。')];
   const pending = (view.access || []).filter((/** @type {any} */ req) => req.status === 'pending');
-  if (!pending.length) return [h('p', { class: 'notice' }, '当前没有待处理的访问审批。')];
+  if (!pending.length) return [h('p', { class: 'notice' }, '暂无待处理审批')];
   return pending.map((/** @type {any} */ req) => cardSection(`${req.sender} · ${req.channel}`, req.note || '请求接入大肥鱼对话',
     h('div', { class: 'group' }, h('div', { class: 'action-row' },
       actionButton('批准', 'primary-btn', () => onDecide(req.id, 'granted'), view.busy),
@@ -250,12 +250,12 @@ function renderAccessTab(/** @type {any} */ view, /** @type {(id: string, d: 'gr
 }
 
 function threadDisplayTitle(/** @type {any} */ thread) {
-  return thread.title || (thread.id === '' ? '主话题' : `线程 ${thread.id.slice(0, 6)}`);
+  return thread.title || (thread.id === '' ? '主话题' : `话题 ${thread.id.slice(0, 6)}`);
 }
 
 function renderGroupRenameBox(/** @type {any} */ view, /** @type {string} */ groupId, /** @type {any} */ actions) {
   if (view.renamingKind !== 'room' && view.renamingKind !== 'thread') return null;
-  const placeholder = view.renamingKind === 'room' ? '输入新的鱼群名称…' : '输入新的线程名称…';
+  const placeholder = view.renamingKind === 'room' ? '输入新的群聊名称…' : '输入新的话题名称…';
   const renameInput = textInput(placeholder, view.renameDraft, (/** @type {string} */ val) => { view.renameDraft = val; }, { renameInput: 'true' });
   return h('div', { class: 'group', dataset: { renameForm: view.renamingKind } }, renameInput,
     h('div', { class: 'action-row' },
@@ -269,16 +269,16 @@ function renderGroupThreadControls(/** @type {any} */ view, /** @type {any} */ c
     threadDisplayTitle(t), t.id === activeThreadId ? 'chip selector-chip' : 'chip',
     () => actions.onSwitchThread(view.selectedGroupId, t.id), view.busy,
     { dataset: { threadChip: t.id }, 'aria-pressed': String(t.id === activeThreadId) }));
-  const newThreadInput = textInput('新线程名称（可选）…', view.newThreadTitle, (/** @type {string} */ val) => { view.newThreadTitle = val; }, { newThreadInput: 'true' });
-  const renameRoomBtn = actionButton('重命名群', 'ghost-btn', () => actions.onStartRename('room', group?.name || ''), view.busy, { dataset: { renameRoomBtn: 'true' } });
-  const renameThreadBtn = actionButton('重命名线程', 'ghost-btn', () => actions.onStartRename('thread', currentThread?.title || ''), view.busy, { dataset: { renameThreadBtn: 'true' } });
-  const hideThreadBtn = actionButton('隐藏线程', 'ghost-btn', () => actions.onHideThread(view.selectedGroupId, activeThreadId), view.busy, { dataset: { hideThreadBtn: 'true' } });
+  const newThreadInput = textInput('新话题名称（可选）…', view.newThreadTitle, (/** @type {string} */ val) => { view.newThreadTitle = val; }, { newThreadInput: 'true' });
+  const renameRoomBtn = actionButton('重命名群聊', 'ghost-btn', () => actions.onStartRename('room', group?.name || ''), view.busy, { dataset: { renameRoomBtn: 'true' } });
+  const renameThreadBtn = actionButton('重命名话题', 'ghost-btn', () => actions.onStartRename('thread', currentThread?.title || ''), view.busy, { dataset: { renameThreadBtn: 'true' } });
+  const hideThreadBtn = actionButton('隐藏话题', 'ghost-btn', () => actions.onHideThread(view.selectedGroupId, activeThreadId), view.busy, { dataset: { hideThreadBtn: 'true' } });
   const toggleClosedBtn = closedThreads.length > 0
-    ? actionButton(`已隐藏 (${closedThreads.length})`, 'ghost-btn', actions.onToggleClosedThreads, false, { dataset: { toggleClosedThreads: 'true' } })
+    ? actionButton(`已隐藏（${closedThreads.length}）`, 'ghost-btn', actions.onToggleClosedThreads, false, { dataset: { toggleClosedThreads: 'true' } })
     : null;
   return h('div', { class: 'group' },
-    h('div', { class: 'hair' }, h('div', { class: 'grow' }, h('div', { class: 'hair-title' }, '话题线程'), h('div', { class: 'action-row' }, ...threadChips))),
-    h('div', { class: 'hair' }, newThreadInput, actionButton('新建线程', 'ghost-btn', () => actions.onCreateThread(view.selectedGroupId, newThreadInput.value), view.busy, { dataset: { newThreadSubmit: 'true' } })),
+    h('div', { class: 'hair' }, h('div', { class: 'grow' }, h('div', { class: 'hair-title' }, '话题'), h('div', { class: 'action-row' }, ...threadChips))),
+    h('div', { class: 'hair' }, newThreadInput, actionButton('新建话题', 'ghost-btn', () => actions.onCreateThread(view.selectedGroupId, newThreadInput.value), view.busy, { dataset: { newThreadSubmit: 'true' } })),
     h('div', { class: 'action-row' }, renameRoomBtn, renameThreadBtn, hideThreadBtn, toggleClosedBtn));
 }
 
@@ -301,7 +301,7 @@ function renderGroupMessageStream(/** @type {any} */ view, /** @type {any} */ gr
 }
 
 const planStateLabels = new Map([
-  ['planning', '编制中'], ['awaiting_approval', '待批准'], ['executing', '执行中'],
+  ['planning', '规划中'], ['awaiting_approval', '待批准'], ['executing', '执行中'],
   ['completed', '已完成'], ['blocked', '受阻'], ['failed', '执行失败'], ['stopped', '已停止'],
 ]);
 
@@ -341,7 +341,7 @@ function renderGroupRoom(/** @type {any} */ view, /** @type {any} */ actions) {
   const nodes = [renderGroupThreadControls(view, { group, openThreads, closedThreads, currentThread, activeThreadId }, actions)];
   if (renameBox) nodes.push(renameBox);
   if (closedThreads.length > 0 && view.showClosedThreads) {
-    nodes.push(cardSection('已关闭 / 隐藏线程', '仅在本地隐藏，随时可重新打开继续对话。', h('div', { class: 'group' }, ...closedThreads.map((/** @type {any} */ t) => infoRow(threadDisplayTitle(t), '已本地隐藏', actionButton('重开', 'ghost-btn', () => actions.onReopenThread(view.selectedGroupId, t.id), view.busy, { dataset: { reopenThread: t.id } }))))));
+    nodes.push(cardSection('已隐藏话题', '仅当前设备隐藏，可随时恢复', h('div', { class: 'group' }, ...closedThreads.map((/** @type {any} */ t) => infoRow(threadDisplayTitle(t), '已隐藏', actionButton('重新打开', 'ghost-btn', () => actions.onReopenThread(view.selectedGroupId, t.id), view.busy, { dataset: { reopenThread: t.id } }))))));
   }
   if (group) nodes.push(...renderGroupPlans(view, group, actions));
   nodes.push(renderGroupMessageStream(view, group));
@@ -352,17 +352,17 @@ function renderGroupRoom(/** @type {any} */ view, /** @type {any} */ actions) {
 function renderGroupsTab(/** @type {any} */ view, /** @type {any} */ actions) {
   if (view.groupsUnavailable) return [h('p', { class: 'error' }, '群聊读取失败，请刷新。')];
   if (view.selectedGroupId) return renderGroupRoom(view, actions);
-  const nodes = [h('div', { class: 'action-row' }, actionButton(view.createGroupOpen ? '收起表单' : '新建鱼群', 'primary-btn', actions.onToggleCreateGroup, view.busy, { dataset: { newGroupToggle: 'true' } }))];
+  const nodes = [h('div', { class: 'action-row' }, actionButton(view.createGroupOpen ? '收起表单' : '新建群聊', 'primary-btn', actions.onToggleCreateGroup, view.busy, { dataset: { newGroupToggle: 'true' } }))];
   if (view.createGroupOpen) {
-    const nameInput = textInput('输入鱼群名称（可选，留空自动命名）…', view.createGroupName, (/** @type {string} */ val) => { view.createGroupName = val; }, { createGroupName: 'true' });
+    const nameInput = textInput('输入群聊名称（可选，留空自动命名）…', view.createGroupName, (/** @type {string} */ val) => { view.createGroupName = val; }, { createGroupName: 'true' });
     const pickedSet = new Set(Array.isArray(view.createGroupBotIds) ? view.createGroupBotIds : []);
     const botChips = (view.bots || []).map((/** @type {any} */ bot) => actionButton(bot.name, pickedSet.has(bot.id) ? 'chip selector-chip' : 'chip', () => actions.onToggleCreateBot(bot.id), view.busy, { dataset: { createGroupBot: bot.id }, 'aria-pressed': String(pickedSet.has(bot.id)) }));
-    nodes.push(cardSection('新建鱼群', '选择至少 2 位大肥鱼成员开启多鱼协作群聊。',
+    nodes.push(cardSection('新建群聊', '至少选择 2 位队友',
       h('div', { class: 'group', dataset: { createGroupForm: 'true' } }, nameInput,
         h('div', { class: 'hair' }, h('div', { class: 'grow' }, h('div', { class: 'hair-title' }, `选择成员（已选 ${pickedSet.size} 位）`), botChips.length > 0 ? h('div', { class: 'action-row' }, ...botChips) : h('p', { class: 'row-desc' }, '暂无可用大肥鱼队友。'))),
-        h('div', { class: 'action-row' }, actionButton('创建鱼群', 'primary-btn', actions.onCreateGroup, view.busy || pickedSet.size < 2, { dataset: { createGroupSubmit: 'true' } }), actionButton('取消', 'ghost-btn', actions.onToggleCreateGroup, false)))));
+        h('div', { class: 'action-row' }, actionButton('创建群聊', 'primary-btn', actions.onCreateGroup, view.busy || pickedSet.size < 2, { dataset: { createGroupSubmit: 'true' } }), actionButton('取消', 'ghost-btn', actions.onToggleCreateGroup, false)))));
   }
-  if (!view.groups.length) { nodes.push(h('p', { class: 'notice' }, '还没有多 Bot 群聊。')); return nodes; }
+  if (!view.groups.length) { nodes.push(h('p', { class: 'notice' }, '还没有大肥鱼群聊。')); return nodes; }
   const rows = view.groups.flatMap((/** @type {any} */ group) => [
     infoRow(group.name, group.memberCount + ' 位成员', actionButton('进入', 'ghost-btn', () => actions.onOpenGroup(group.id), view.busy)),
     ...group.pendingPlans.map((/** @type {any} */ plan) => {
@@ -372,7 +372,7 @@ function renderGroupsTab(/** @type {any} */ view, /** @type {any} */ actions) {
         actionButton('查看计划', 'ghost-btn', () => actions.onOpenGroup(group.id, plan), view.busy, { dataset: { openPlan: plan.messageId } }));
     }),
   ]);
-  nodes.push(cardSection('多 Bot 群聊', '查看群消息、切换/新建话题线程或批准协调计划。', h('div', { class: 'group' }, ...rows)));
+  nodes.push(cardSection('大肥鱼群聊', '', h('div', { class: 'group' }, ...rows)));
   return nodes;
 }
 
@@ -679,7 +679,7 @@ export function renderBotsOverlay(/** @type {BotsSurface & { visible: boolean }}
   const head = h('div', { class: 'set-head' }, backBtn, h('h2', { tabindex: '-1' }, '大肥鱼'), refreshBtn);
   if (view.unavailable) {
     const content = h('div', { class: 'options surface-content' },
-      cardSection('当前空间未提供大肥鱼服务', '电脑上的队友、群聊和审批保存在对应的鲸屿桌面端。你可以切换到已配对的电脑，保留云端登录。'),
+      cardSection('当前工作空间未提供大肥鱼服务', '电脑端的队友、群聊和审批保存在对应的 Wisle 桌面端。你可以切换到已配对的电脑，同时保留云端登录状态。'),
       onConnections ? actionButton('打开连接详情', 'ghost-btn', onConnections) : null);
     overlay.replaceChildren(head, content);
     return;

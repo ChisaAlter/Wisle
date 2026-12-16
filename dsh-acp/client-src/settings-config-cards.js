@@ -85,7 +85,17 @@ export function renderOverviewHeaderCard({ selectedAgent, account, busyAction, o
             ? h('span', { className: 'dsh-acp-badge', 'data-tone': 'success' }, t('status.acpAuthed'))
             : null,
         ),
-        h('p', { className: 'dsh-acp-card-desc' }, selectedAgent.description || ''),
+        h(
+          'p',
+          { className: 'dsh-acp-card-desc' },
+          (() => {
+            const presetKey = selectedAgent.builtin && selectedAgent.baseAgentId
+              ? `preset.desc.${selectedAgent.baseAgentId}`
+              : '';
+            const localized = presetKey ? t(presetKey) : '';
+            return localized && localized !== presetKey ? localized : (selectedAgent.description || '');
+          })(),
+        ),
       ),
     ),
     h('div', { className: 'dsh-acp-cmd-bar', title: cmdTitle }, cmdDisplay),

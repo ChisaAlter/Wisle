@@ -99,8 +99,8 @@ function normalizeBot(value) {
         : [],
     },
     bot: {
-      name: text(value.bot?.name, 'WhatsApp机器人', 100),
-      idMasked: text(value.bot?.idMasked, 'WhatsApp账号', 140),
+      name: text(value.bot?.name, 'WhatsApp 机器人', 100),
+      idMasked: text(value.bot?.idMasked, 'WhatsApp 账号', 140),
     },
     health: {
       summary: text(value.health?.summary, connected

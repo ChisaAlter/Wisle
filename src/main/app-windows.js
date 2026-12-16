@@ -32,9 +32,19 @@ function createAppWindows({ state, quitApp, isDesktopKernelRunning, drainParkedU
     notify: () => {
       const { Notification } = require('electron');
       if (!systemNotificationsSupported(Notification)) return;
+      const isEn = typeof loadConfig === 'function' && String(loadConfig()?.locale || '').trim().toLowerCase().startsWith('en');
+      const isMac = typeof process !== 'undefined' && process.platform === 'darwin';
       new Notification({
-        title: '已最小化到托盘',
-        body: '点击托盘图标可重新打开窗口，托盘菜单可完全退出。关闭行为见「设置 → 通用 → 关闭窗口时」。',
+        title: isEn
+          ? (isMac ? 'Minimized to menu bar' : 'Minimized to system tray')
+          : (isMac ? '已最小化到菜单栏' : '已最小化到系统托盘'),
+        body: isEn
+          ? (isMac
+            ? 'Click the menu bar icon to reopen the window, or quit from its menu. Change close behavior in Settings → General → When closing window.'
+            : 'Click the system tray icon to reopen the window, or quit from its menu. Change close behavior in Settings → General → When closing window.')
+          : (isMac
+            ? '点击菜单栏图标可重新打开窗口，菜单栏菜单可完全退出。关闭行为见「设置 → 通用 → 关闭窗口时」。'
+            : '点击托盘图标可重新打开窗口，托盘菜单可完全退出。关闭行为见「设置 → 通用 → 关闭窗口时」。'),
       }).show();
     },
   });

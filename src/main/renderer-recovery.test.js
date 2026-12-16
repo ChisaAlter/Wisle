@@ -67,7 +67,7 @@ test('reloading that keeps failing ends on a failure page inside the surface', a
   assert.equal(contents.loaded.length, 1);
   assert.match(contents.loaded[0], /^data:text\/html;charset=utf-8,/u);
   const html = decodeURIComponent(contents.loaded[0].split(',')[1]);
-  assert.match(html, /桌面端主界面没有恢复/u);
+  assert.match(html, /主窗口未能恢复/u);
   assert.match(html, /oom/u);
   assert.match(html, /C:\\logs\\crash\\one\.log/u);
   assert.ok(html.includes(`href="${RETRY_URL}"`));
@@ -216,7 +216,7 @@ test('attachRecovery emits localized load-failure, process-exit, and unresponsiv
   contents.emit('render-process-gone', {}, {});
   await new Promise((resolve) => setImmediate(resolve));
   await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(reasons[1], 'Renderer process exited');
+  assert.equal(reasons[1], 'Interface process exited');
 
   contents.emit('unresponsive');
   await new Promise((resolve) => setTimeout(resolve, 40));
@@ -263,7 +263,7 @@ test('failurePageHtml renders localized copy, CSP, and all four actions in en an
   assert.match(enHtml, /<html lang="en">/u);
   assert.ok(enHtml.includes(`content="default-src 'none'; style-src 'unsafe-inline'"`));
   assert.doesNotMatch(enHtml, /<script/iu);
-  assert.match(enHtml, /Main window did not recover/u);
+  assert.match(enHtml, /Main window could not recover/u);
   assert.ok(enHtml.includes(enLocale.messages.getDiagnosticReport));
   assert.ok(enHtml.includes(enLocale.messages.restartApplication));
   assert.ok(enHtml.includes(enLocale.messages.disableThirdPartyPlugins));
@@ -281,7 +281,7 @@ test('failurePageHtml renders localized copy, CSP, and all four actions in en an
     locale: zhLocale,
   });
   assert.match(zhHtml, /<html lang="zh-CN">/u);
-  assert.match(zhHtml, /启动器界面没有恢复/u);
+  assert.match(zhHtml, /启动器未能恢复/u);
   assert.ok(zhHtml.includes(zhLocale.messages.getDiagnosticReport));
   assert.ok(zhHtml.includes(zhLocale.messages.restartApplication));
   assert.ok(zhHtml.includes(zhLocale.messages.disableThirdPartyPlugins));

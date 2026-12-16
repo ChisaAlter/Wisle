@@ -23,7 +23,7 @@ function importProgressText(payload) {
   if (!payload || typeof payload !== 'object') return '';
   if (payload.phase === 'done') return '导入完成。';
   if (payload.phase === 'cancelled') return '已取消。';
-  if (payload.phase === 'blocked') return '导入被阻止：存在未完成的事务需要恢复。';
+  if (payload.phase === 'blocked') return '导入被阻止：存在未完成的数据导入任务需要恢复。';
   const label = IMPORT_PHASE_LABELS[payload.phase];
   if (!label) return '';
   const item = payload.rel || payload.id || payload.name || payload.ref || '';
@@ -90,12 +90,12 @@ function importFailureLabel(error = '') {
 /** @param {any} result */
 function summarizeImport(result) {
   if (!result) return '没有返回结果。';
-  if (result.cancelled) return '导入已取消。已拷贝的内容保留，下次可按原规则续导（已存在的会跳过）。';
+  if (result.cancelled) return '导入已取消。已复制的内容将保留，下次可按原规则继续导入（已存在的项目会自动跳过）。';
   if (result.empty) return '未选择任何项，没有写入数据。';
   /** @type {Record<string, string>} */
   const refusalLabels = {
     'slim-import-unsupported': '当前为精简启动器：无法安全地停止并隔离正在运行的桌面端，导入已拒绝。请打开完整桌面端启动器执行导入。',
-    'import-recovery-blocked': '检测到未完成的导入事务，已阻止本次导入以免破坏数据。请先重启桌面端让恢复流程完成，或检查导入目录中的残留事务。',
+    'import-recovery-blocked': '检测到未完成的数据导入任务，已阻止本次导入以免破坏数据。请先重启桌面端让恢复流程完成，或检查导入目录中的残留任务。',
     'ambiguous-destination': '所选技能存在同名目标目录且来自不同来源，必须每个目标只保留一个来源。请取消其中冲突项后重试。',
     'transaction-needs-recovery': '导入过程中发生需要人工恢复的替换失败，已停止后续写入。请重启桌面端完成恢复后再导入。',
     'shutdown-committed': '应用正在退出，导入已取消。',
@@ -103,14 +103,14 @@ function summarizeImport(result) {
   };
   const attachments = typeof result.attachments === 'string' ? result.attachments : '';
   const lines = [
-    summarizeCategory(result.sessions, '会话', '已拷'),
-    summarizeCategory(result.skills, '技能', '已拷'),
-    summarizeCategory(result.plugins, '插件', '已装', 'installed'),
+    summarizeCategory(result.sessions, '会话', '已复制'),
+    summarizeCategory(result.skills, '技能', '已复制'),
+    summarizeCategory(result.plugins, '插件', '已安装', 'installed'),
     summarizeCategory(result.mcp, 'MCP', '已写入'),
     summarizeCategory(result.settings, '设置', '已写入'),
     summarizeCategory(result.credentials, '凭据引用', '已同步'),
-    summarizeCategory(result.presets, '预设', '已拷'),
-    attachments === 'copied' ? '附件 已合并' : '',
+    summarizeCategory(result.presets, '预设', '已复制'),
+    attachments === 'copied' ? '附件：已合并' : '',
   ].filter(Boolean);
   const totalFailed = ['sessions', 'skills', 'plugins', 'mcp', 'settings', 'credentials', 'presets']
     .reduce((n, key) => n + countStatus(result[key], 'failed'), 0)

@@ -97,7 +97,7 @@ export function normalizeServerUrl(rawUrl) {
     throw new Error('Wisle 服务器地址格式无效');
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new Error('Wisle 服务器地址仅支持 http 或 https');
+    throw new Error('Wisle 服务器地址仅支持 HTTP 或 HTTPS');
   }
   if (parsed.username || parsed.password) {
     throw new Error('服务器地址不可包含内嵌账号密码');

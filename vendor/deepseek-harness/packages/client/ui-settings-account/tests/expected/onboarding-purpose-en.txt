@@ -1,1 +1,1 @@
-What would you like Wisle to help with?We’ll tailor the interface and tools to fit the way you work.Office & creative workEdit documents, organize data, create presentations, and moreCoding & developmentEdit code, debug issues, run commands, manage project files, and moreBackSkip
+What would you like Wisle to help with?Tailors interface and tools to your workflow.Office & creative workDocs, data, presentations, and moreCoding & developmentCode, debugging, commands, and filesBackSkip

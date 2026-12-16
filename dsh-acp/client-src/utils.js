@@ -31,7 +31,7 @@ export const FLOW_MESSAGE_KEYS = {
 
 export const MEASURE_STYLE = { visibility: 'hidden', left: 0, top: 0 };
 
-export function rpcValue(response, fallbackMessage = 'RPC error') {
+export function rpcValue(response, fallbackMessage = 'Request failed') {
   if (response && typeof response === 'object' && 'ok' in response) {
     if (response.ok) return response.value;
     const msg = response.error?.message || response.error?.code || fallbackMessage;

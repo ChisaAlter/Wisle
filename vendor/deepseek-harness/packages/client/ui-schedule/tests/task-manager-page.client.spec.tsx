@@ -231,11 +231,11 @@ function detailViewLabels(dictionary: Dictionary) {
   return dictionary === en
     ? {
       tablist: 'Task detail views', rules: 'Rules', records: 'Records',
-      empty: 'No delivery record available',
+      empty: 'No records',
     }
     : {
-      tablist: '任务详情视图', rules: '规则', records: '任务运行记录',
-      empty: '暂无任务运行记录',
+      tablist: '任务详情视图', rules: '规则', records: '运行记录',
+      empty: '暂无运行记录',
     }
 }
 
@@ -604,7 +604,7 @@ describe('Task manager catalog', () => {
   it('describes row frequency and next time without exposing its Session', () => {
     const h = mount({ records: [every] })
     const row = screen.getByRole('button', {
-      name: 'Check metrics', description: /^Every 5 minutes.*Next scheduled time:/,
+      name: 'Check metrics', description: /^Every 5 minutes.*Next: /,
     })
     const descriptionId = row.getAttribute('aria-describedby')!
     const metadata = document.getElementById(descriptionId)!
@@ -624,7 +624,7 @@ describe('Task manager catalog', () => {
     expect(document.activeElement).toBe(row)
     h.view.rerender(<TaskManagerPage {...h.props} t={makeTranslate(zh)} />)
     expect(screen.getByRole('button', {
-      name: 'Check metrics', description: /^每 5 分钟.*下次计划时间：/,
+      name: 'Check metrics', description: /^每 5 分钟.*下次：/,
     })).toBe(row)
     expect(time.textContent).toBe(absoluteNextRun(every.scheduledAt, zh))
     expect(relativeText(metadata)).toBe(relativeNextRun(every.scheduledAt, zh))
@@ -1798,7 +1798,7 @@ describe('Task manager details', () => {
     expect(relativeText(detail)).toBe(relativeNextRun(every.scheduledAt, zh))
     chooseDelete(zh)
     expect(screen.getByRole('dialog', { name: '删除此任务？' })).toBeDefined()
-    expect(screen.getByRole('button', { name: '确认删除' })).toBeDefined()
+    expect(screen.getByRole('button', { name: '删除' })).toBeDefined()
     fireEvent.click(screen.getByRole('button', { name: '关闭删除确认' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByRole('button', { name: zh['detail.openSession'] })).toBeDefined()

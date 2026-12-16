@@ -427,7 +427,7 @@ internal fun NativeComposer(
                                         if (filteredFiles.isEmpty()) {
                                             item {
                                                 Text(
-                                                    if (activeQuery.isBlank()) "当前工作区暂无可引用文件" else "当前目录没有匹配“$activeQuery”的条目",
+                                                    if (activeQuery.isBlank()) "当前工作区暂无可引用文件" else "当前目录没有匹配「$activeQuery」的条目",
                                                     Modifier.padding(10.dp),
                                                     color = colors.labelTertiary,
                                                     fontSize = 12.5.sp,

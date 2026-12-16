@@ -361,18 +361,18 @@ internal fun formatWhaleUiStatePatchSummary(
         PatchOutcome.Interrupted -> return if (isZh) "更新已中断，卡片未更改" else "Update interrupted. Card unchanged."
         PatchOutcome.Invalid -> return if (isZh) "没有有效的更新结果，卡片未更改" else "No valid update result. Card unchanged."
         PatchOutcome.Pending, PatchOutcome.Confirmed -> if (patch.streaming || result == null) {
-            return if (isZh) "正在更新 Whale UI 状态…" else "Updating Whale UI state…"
+            return if (isZh) "正在更新交互界面状态…" else "Updating interactive view state…"
         }
     }
     val keys = patch.statePatch.keys.joinToString(", ")
     if (!result.applied) {
         val target = patch.targetId.ifBlank { "unknown" }
-        return if (isZh) "未找到可更新的 Whale UI 界面（$target）" else "No Whale UI surface found to update ($target)"
+        return if (isZh) "未找到可更新的交互界面（$target）" else "No interactive view found to update ($target)"
     }
     return if (isZh) {
-        if (keys.isEmpty()) "已原地更新 Whale UI 状态" else "已原地更新 Whale UI 状态（$keys）"
+        if (keys.isEmpty()) "已更新交互界面状态" else "已更新交互界面状态（$keys）"
     } else {
-        if (keys.isEmpty()) "Updated Whale UI state in place" else "Updated Whale UI state in place ($keys)"
+        if (keys.isEmpty()) "Updated interactive view state" else "Updated interactive view state ($keys)"
     }
 }
 

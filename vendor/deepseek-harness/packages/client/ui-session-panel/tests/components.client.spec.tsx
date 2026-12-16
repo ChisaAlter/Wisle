@@ -151,7 +151,7 @@ describe('SessionPanelToggle', () => {
     expect(button.hasAttribute('aria-controls')).toBe(false)
     fireEvent.keyDown(document.body, { key: 'Tab' })
     fireEvent.focus(button)
-    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('切换到「对话」视图后可显示会话面板')
+    expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('切至“对话”视图后可用')
   })
 
   it('renders nothing when no active conversation is shown (blank home, no mainView session, managed session, or other panel)', () => {

@@ -49,43 +49,82 @@ function resolveStandingGrantScope(authority, payload, allowedTier) {
   return { workspacePath, pathPrefixes };
 }
 
+/** @param {unknown} mode */
+function formatTrustModeLabel(mode) {
+  if (mode === 'enforce') return '严格保护';
+  if (mode === 'observe') return '仅记录';
+  if (mode === 'off') return '关闭校验';
+  return String(mode || '未知模式');
+}
+
+/** @param {unknown} tier */
+function formatTierLabel(tier) {
+  if (tier === 'read-only') return '仅读取';
+  if (tier === 'run') return '读写与运行';
+  return String(tier || '本地操作');
+}
+
+/** @param {unknown} reason */
+function formatTrustReasonLabel(reason) {
+  const text = typeof reason === 'string' ? reason.trim() : '';
+  if (!text || text === 'seal-tamper') return '本机安全策略校验未通过';
+  if (text === 'keychain-unavailable') return '系统密钥链当前不可用';
+  if (text === 'macos-rebrand-key-mismatch') return '应用签名已变更，系统钥匙串密钥不匹配';
+  if (text.startsWith('trust-tampered')) return '检测到本地安全策略文件被修改';
+  return text;
+}
+
+/** @param {unknown} method */
+function formatActionMethodLabel(method) {
+  const text = typeof method === 'string' ? method.trim() : '';
+  if (text === 'fs.read' || text === 'fs.list' || text === 'fs.stat') return '读取工作区文件';
+  if (text === 'fs.write') return '写入工作区文件';
+  if (text === 'subprocess.exec') return '执行本地命令';
+  if (text.startsWith('git.')) return '执行 Git 操作';
+  if (text.startsWith('ports.')) return '管理本地端口转发';
+  if (text.startsWith('handoff_')) return '同步仓库快照';
+  if (text.startsWith('worktree_')) return '管理隔离工作副本';
+  if (text.startsWith('dev_loop_')) return '管理本地运行任务';
+  return text ? `执行操作（${text}）` : '执行本地操作';
+}
+
 /** @type {Record<string, (prompt: Record<string, any>) => Record<string, any>>} */
 const NATIVE_PROMPT_BUILDERS = {
   'trust-mode-downgrade': (prompt) => ({
-    title: '确认降低本机设备信任等级',
-    message: `将本地设备信任策略从 ${prompt.fromMode} 降级为 ${prompt.toMode}`,
+    title: '确认降低本机执行安全等级',
+    message: `将本机安全校验策略从「${formatTrustModeLabel(prompt.fromMode)}」降级为「${formatTrustModeLabel(prompt.toMode)}」`,
     detail: prompt.reason
-      ? `降级后远程智能体可执行更多本机操作。原因：${String(prompt.reason)}`
-      : '降级后远程智能体可执行更多本机操作，请确认您明确信任当前操作来源。',
+      ? `降级后远程智能体可执行更多本机操作。原因：${formatTrustReasonLabel(prompt.reason)}`
+      : '降级后远程智能体可执行更多本机操作，请确认你信任当前操作来源。',
     confirmLabel: '确认降级',
   }),
   'standing-grant': (prompt) => {
     const grant = prompt.grant || {};
-    const tools = Array.isArray(grant.toolAllowlist) ? grant.toolAllowlist.join(', ') : '';
+    const tools = Array.isArray(grant.toolAllowlist) ? grant.toolAllowlist.join('、') : '';
     const target = grant.workspacePath || grant.logicalRepoKey || grant.pathPrefixes?.join(', ') || '已授权的工作区';
     const days = grant.expiresAtMs && grant.createdAtMs
       ? Math.max(1, Math.round((grant.expiresAtMs - grant.createdAtMs) / DAY_MS))
       : 7;
     return {
-      title: '确认授予长期免确认权限（不超过 30 天）',
-      message: `允许 Space ${grant.spaceId || ''} 在 ${days} 天内自动执行 ${grant.allowedTier || ''} 操作`,
-      detail: `设备：${grant.deviceId || '不限设备'}\n工作区：${target}\n有效期至：${new Date(grant.expiresAtMs).toLocaleString()}\n授权工具：${tools || '已限定白名单'}`,
+      title: '确认授予免确认目录权限（不超过 30 天）',
+      message: `允许工作空间 ${grant.spaceId || ''} 在 ${days} 天内自动执行「${formatTierLabel(grant.allowedTier)}」操作`,
+      detail: `设备：${grant.deviceId || '不限设备'}\n工作区：${target}\n有效期至：${new Date(grant.expiresAtMs).toLocaleString()}\n授权范围：${tools || '已限定安全操作范围'}`,
       confirmLabel: '确认授权',
     };
   },
   'trust-reset': (prompt) => {
     if (prompt.reason === 'macos-rebrand-key-mismatch') {
       return {
-        title: '确认重置设备信任密封（macOS 钥匙串密钥不匹配）',
-        message: '升级到 Wisle 后 macOS 钥匙串条目已变更，无法使用旧密钥迁移 device-trust.json.seal',
-        detail: '由于未能读取旧版钥匙串，设备信任已进入安全锁定（enforce）状态。确认重置将使用当前 Wisle 钥匙串重建受信任基线并保持 enforce 模式（原有受信任工作区与长期授权需重新添加），无需手动删除文件。',
+        title: '确认重置本机安全策略（macOS 钥匙串密钥不匹配）',
+        message: '更新到 Wisle 后 macOS 钥匙串条目已变更，无法使用旧密钥验证本机安全策略',
+        detail: '由于未能读取旧版钥匙串，本机安全策略已锁定为「严格保护」。确认重置将使用当前 Wisle 钥匙串重建受信任基线并保持严格保护模式（原有受信任工作区与免确认授权需重新添加），无需手动删除文件。',
         confirmLabel: '确认重置',
       };
     }
     return {
-      title: '确认重置被锁定的设备信任配置',
-      message: '检测到本地信任密封异常，重置将重建受信任基线并保持 enforce 模式',
-      detail: `原因：${String(prompt.reason || 'seal-tamper')}`,
+      title: '确认重置被锁定的本机安全策略',
+      message: '检测到本机安全策略异常，重置将重建受信任基线并保持严格保护模式',
+      detail: `原因：${formatTrustReasonLabel(prompt.reason)}`,
       confirmLabel: '确认重置',
     };
   },
@@ -93,9 +132,9 @@ const NATIVE_PROMPT_BUILDERS = {
     const req = prompt.request || {};
     const cmdLine = req.command ? `\n命令：${String(req.command)}` : '';
     return {
-      title: '确认远程云端执行本地操作',
-      message: `允许云端智能体执行 ${String(req.method || 'unknown')}（${String(prompt.tier || 'run')}）`,
-      detail: `空间：${req.spaceId || '未指定'}\n设备：${req.deviceId || '本机'}\n工作区：${String(req.cwd || '未指定')}\n路径：${req.relativePath || '.'}${cmdLine}\n仅本次请求有效。`,
+      title: '确认云端任务在本机执行操作',
+      message: `允许云端智能体${formatActionMethodLabel(req.method)}（${formatTierLabel(prompt.tier || 'run')}）`,
+      detail: `工作空间：${req.spaceId || '未指定'}\n设备：${req.deviceId || '本机'}\n工作区：${String(req.cwd || '未指定')}\n路径：${req.relativePath || '.'}${cmdLine}\n仅本次请求有效。`,
       cancelLabel: '拒绝',
       confirmLabel: '仅允许这一次',
     };

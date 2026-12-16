@@ -792,7 +792,7 @@ app.whenReady().then(async () => {
       const startsWhilePending = results.calls.filter(c => c.op === 'start-desktop').length;
       startupState = 'error';
       startResolve({ ok: false, error: startupError });
-      await waitForDom(js, `document.getElementById('home-status').textContent.includes('启动或关闭未完成')`);
+      await waitForDom(js, `document.getElementById('home-status').textContent.includes('启动异常')`);
       const failed = await readHome();
       const layouts = [];
       for (const zoom of [1, 2]) {
@@ -844,7 +844,7 @@ app.whenReady().then(async () => {
       startupState = 'ready';
       startupSkipped = [{ label: '用量统计', error: 'missing-source:node_modules:zod' }];
       startResolve({ ok: true });
-      await waitForDom(js, `document.getElementById('home-status').textContent.includes('部分内置功能未加载')`);
+      await waitForDom(js, `document.getElementById('home-status').textContent.includes('部分组件未加载')`);
       const degraded = await readHome();
       await captureHome('home-degraded.png');
       await js(`document.getElementById('home-recovery').open = true`);

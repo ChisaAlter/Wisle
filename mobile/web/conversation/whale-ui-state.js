@@ -281,19 +281,19 @@ function unconfirmedPatchSummary(outcome, isZh) {
 export function formatWhaleUiStatePatchSummary({ targetId = '', statePatch = null, streaming = false, applied = false, outcome, locale = 'zh' }) {
   const isZh = locale !== 'en';
   if (streaming) {
-    return isZh ? '正在更新 Whale UI 状态…' : 'Updating Whale UI state…';
+    return isZh ? '正在更新交互界面状态…' : 'Updating interactive view state…';
   }
   if (outcome !== 'confirmed') return unconfirmedPatchSummary(outcome, isZh);
   const keys = isPlainRecord(statePatch) ? Object.keys(statePatch).join(', ') : '';
   if (!applied) {
-    const target = targetId || 'unknown';
+    const target = targetId || (isZh ? '未知' : 'unknown');
     return isZh
-      ? `未找到可更新的 Whale UI 界面（${target}）`
-      : `No Whale UI surface found to update (${target})`;
+      ? `未找到可更新的交互界面（${target}）`
+      : `No interactive view found to update (${target})`;
   }
   return isZh
-    ? `已原地更新 Whale UI 状态${keys ? `（${keys}）` : ''}`
-    : `Updated Whale UI state in place${keys ? ` (${keys})` : ''}`;
+    ? `已更新交互界面状态${keys ? `（${keys}）` : ''}`
+    : `Updated interactive view state${keys ? ` (${keys})` : ''}`;
 }
 
 /** Card keys must match app/log-rows.js and the UI-only fence counter in app/markdown.js.

@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { ActionButton, FeedbackToast } from '../../feedback.js';
 
-import { h } from '../../i18n.js';
+import { h, isEnglish } from '../../i18n.js';
 import {
   OFFICE_HOOK_NOT_FOUND,
   OFFICE_PROTOCOL_VERSION,
@@ -36,9 +36,9 @@ function parseMap(value, label) {
     if (!line) continue;
     const index = line.indexOf('=');
     if (index < 1 || !line.slice(index + 1).trim()) {
-      throw new Error(label === 'Workspace 映射'
-        ? 'Workspace 映射每行必须使用 alias=value'
-        : 'Instruction Preset 映射每行必须使用 alias=value');
+      throw new Error(label === '工作区映射'
+        ? '工作区映射每行需使用「别名=路径」格式'
+        : '指令预设映射每行需使用「别名=指令」格式');
     }
     output[line.slice(0, index).trim()] = line.slice(index + 1).trim();
   }
@@ -75,7 +75,7 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
   const [form, setForm] = React.useState(emptyOfficeForm);
 
   const invoke = React.useCallback(async (endpoint, payload = {}) => {
-    if (typeof rpcCall !== 'function') throw new Error('AI Office 设置页缺少 RPC 连接');
+    if (typeof rpcCall !== 'function') throw new Error('AI Office 设置暂不可用，请检查后台连接');
     return unwrapOfficeRpc(await rpcCall(endpoint, payload));
   }, [rpcCall]);
 
@@ -167,43 +167,43 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
     : completed === 'remove' ? '连接已移除。'
       : completed ? stateLabel(model) : '';
 
-  if (phase === 'loading') return h('div', { className: 'ddt-card ddt-loading', 'aria-busy': 'true' }, '正在读取 AI Office Connector…');
+  if (phase === 'loading') return h('div', { className: 'ddt-card ddt-loading', 'aria-busy': 'true' }, '正在加载 AI Office 连接器…');
 
   return h('section', { className: 'dof-page', 'aria-label': 'AI Office 设置' },
     h('div', { className: 'dof-hero' },
       h('div', { className: 'dof-heroCopy' },
-        h('h3', null, 'AI Office Connector'),
-        h('p', null, '本机主动连接公网 Office；Wisle 不开放端口。协议 Hook 固定为 ', OFFICE_PROTOCOL_VERSION, '。')),
+        h('h3', null, 'AI Office 连接器'),
+        h('p', null, '本机出站连接，不开放本地端口（协议 ', OFFICE_PROTOCOL_VERSION, isEnglish() ? ')' : '）')),
       h('span', { className: 'dof-status', 'data-connected': String(model.connected) },
         h('span', { className: 'dof-dot' }), stateLabel(model))),
     model.configured ? h('div', { className: 'dof-metrics' },
       h('div', { className: 'dof-metric' }, h('span', null, '最近心跳'), h('strong', null, health.lastHeartbeatAt ?? '尚无')),
       h('div', { className: 'dof-metric' }, h('span', null, '最近事件'), h('strong', null, health.lastEventType ?? '尚无')),
       h('div', { className: 'dof-metric' }, h('span', null, '重连次数'), h('strong', null, String(health.reconnects ?? 0))),
-      h('div', { className: 'dof-metric' }, h('span', null, 'Job Offer'), h('strong', null, String(health.jobsOffered ?? 0))),
-      h('div', { className: 'dof-metric' }, h('span', null, '运行 Job'), h('strong', null, String(health.jobs?.running ?? 0))),
-      h('div', { className: 'dof-metric' }, h('span', null, '完成 Job'), h('strong', null, String(health.jobs?.completed ?? 0)))) : null,
+      h('div', { className: 'dof-metric' }, h('span', null, '待处理任务'), h('strong', null, String(health.jobsOffered ?? 0))),
+      h('div', { className: 'dof-metric' }, h('span', null, '运行中任务'), h('strong', null, String(health.jobs?.running ?? 0))),
+      h('div', { className: 'dof-metric' }, h('span', null, '已完成任务'), h('strong', null, String(health.jobs?.completed ?? 0)))) : null,
     h('div', { className: 'dof-card' },
-      h('div', { className: 'dof-cardTitle' }, h('h4', null, '设备连接'), h('span', null, 'Token 只写入本机凭据存储')),
+      h('div', { className: 'dof-cardTitle' }, h('h4', null, '设备连接'), h('span', null, '令牌仅存本机')),
       h('div', { className: 'dof-grid' },
-        h('label', { className: 'dof-field', 'data-wide': 'true' }, 'Office Base URL',
+        h('label', { className: 'dof-field', 'data-wide': 'true' }, '服务地址',
           h('input', { value: form.baseUrl, placeholder: 'https://office.example.com', 'aria-invalid': invalidAddress,
             onChange: (event) => setForm({ ...form, baseUrl: event.target.value }) }),
           invalidAddress && h('small', null, '请输入有效的 HTTPS 服务地址。')),
-        h('label', { className: 'dof-field' }, 'Device ID',
+        h('label', { className: 'dof-field' }, '设备标识',
           h('input', { value: form.deviceId, placeholder: 'local-wisle', onChange: (event) => setForm({ ...form, deviceId: event.target.value }) })),
-        h('label', { className: 'dof-field' }, 'Device Token',
-          h('input', { type: 'password', value: form.deviceToken, placeholder: model.tokenConfigured ? '已安全保存；留空保持不变' : '粘贴 Office 一次性凭据', autoComplete: 'new-password', onChange: (event) => setForm({ ...form, deviceToken: event.target.value }) })),
+        h('label', { className: 'dof-field' }, '设备令牌',
+          h('input', { type: 'password', value: form.deviceToken, placeholder: model.tokenConfigured ? '已保存（留空不变）' : '一次性设备令牌', autoComplete: 'new-password', onChange: (event) => setForm({ ...form, deviceToken: event.target.value }) })),
         h('label', { className: 'dof-field' }, '最大并发',
           h('input', { type: 'number', min: 1, max: 4, value: form.maxConcurrency, onChange: (event) => setForm({ ...form, maxConcurrency: event.target.value }) })),
-        h('label', { className: 'dof-field' }, 'Heartbeat 秒数',
+        h('label', { className: 'dof-field' }, '心跳间隔（秒）',
           h('input', { type: 'number', min: 10, max: 300, value: form.heartbeatSeconds, onChange: (event) => setForm({ ...form, heartbeatSeconds: event.target.value }) })),
-        h('label', { className: 'dof-field', 'data-wide': 'true' }, 'Workspace 映射',
-          h('textarea', { value: form.workspaces, placeholder: 'office-project=/Users/you/projects/ai-office', onChange: (event) => setForm({ ...form, workspaces: event.target.value }) }),
-          h('small', null, '每行 alias=/本机/绝对路径；Office 只能看到 alias。')),
-        h('label', { className: 'dof-field', 'data-wide': 'true' }, 'Instruction Preset 映射',
+        h('label', { className: 'dof-field', 'data-wide': 'true' }, '工作区映射',
+          h('textarea', { value: form.workspaces, placeholder: 'office-project=/path/to/ai-office', onChange: (event) => setForm({ ...form, workspaces: event.target.value }) }),
+          h('small', null, '每行：别名=/绝对路径（仅暴露别名）')),
+        h('label', { className: 'dof-field', 'data-wide': 'true' }, '指令预设映射',
           h('textarea', { value: form.instructionPresets, placeholder: 'action-items=转换为负责人、截止和验收明确的工单', onChange: (event) => setForm({ ...form, instructionPresets: event.target.value }) }),
-          h('small', null, '每行 alias=指令；新增 preset 不需要改 Office 代码。'))),
+          h('small', null, '每行：别名=指令'))),
       feedbackError
         ? h(FeedbackToast, { text: feedbackError, tone: 'error', sequence: feedbackSequence })
         : notice ? h(FeedbackToast, { text: notice, tone: 'success', holdMs: 6000, sequence: feedbackSequence }) : null,
@@ -214,14 +214,14 @@ export function OfficeSettingsTab({ rpcCall, initialStatus }) {
           ...(form.deviceToken ? { deviceToken: form.deviceToken } : {}),
           maxConcurrency: Number(form.maxConcurrency),
           heartbeatSeconds: Number(form.heartbeatSeconds),
-          workspaces: parseMap(form.workspaces, 'Workspace 映射'),
-          instructionPresets: parseMap(form.instructionPresets, 'Instruction Preset 映射'),
+          workspaces: parseMap(form.workspaces, '工作区映射'),
+          instructionPresets: parseMap(form.instructionPresets, '指令预设映射'),
         })), loading: busy === 'save', }, '保存并连接'),
         h(Button, { disabled: !model.configured || Boolean(busy), onClick: () => void run('test', () => invoke(OFFICE_RPC_ENDPOINTS.test)), loading: busy === 'test', }, '测试连接'),
         h(Button, { disabled: !model.configured || Boolean(busy), loading: busy === 'reconnect', onClick: () => void run('reconnect', () => invoke(OFFICE_RPC_ENDPOINTS.reconnect)) }, '重新连接'),
         h(Button, { kind: 'danger', disabled: !model.configured || Boolean(busy), loading: busy === 'remove', onClick: () => void run('remove', () => invoke(OFFICE_RPC_ENDPOINTS.remove, { confirm: true })) }, '移除连接'))),
     hooks && h('div', { className: 'dof-card' },
-      h('div', { className: 'dof-cardTitle' }, h('h4', null, '协议 Hook 预览'), h('span', null, '由 Base URL 自动派生，不单独填写')),
+      h('div', { className: 'dof-cardTitle' }, h('h4', null, '接口地址预览'), h('span', null, '按服务地址自动生成')),
       h('div', { className: 'dof-hooks' },
         [['SSE', hooks.stream], ['Heartbeat', hooks.heartbeat], ['Job', hooks.job], ['Result', hooks.result]].map(([label, url]) => h('div', { className: 'dof-hook', key: label }, h('strong', null, label), h('code', null, url))))));
 }

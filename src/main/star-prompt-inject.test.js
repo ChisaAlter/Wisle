@@ -598,7 +598,7 @@ test('renders zh and en copy across visible, starring, error, browser fallback, 
 
   // Success removes all action buttons
   env.pushView({ visible: true, phase: 'success', mode: 'direct', locale: 'zh', errorCode: '' });
-  assert.ok(card.textContent.includes('已感谢支持，Star 成功！'));
+  assert.ok(card.textContent.includes('感谢支持，已点亮 Star！'));
   assert.equal(card.querySelectorAll('button').length, 0);
 
   env.pushView({ visible: true, phase: 'success', mode: 'direct', locale: 'en', errorCode: '' });

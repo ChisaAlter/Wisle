@@ -134,7 +134,7 @@ describe('desktop-confirm diagnostics and fail-closed contract', () => {
     const badJson = await confirmModelAction(sampleRequest);
     assert.equal(badJson.ok, false);
     assert.equal(badJson.reason, 'channel-error');
-    assert.match(badJson.error, /无效 JSON/);
+    assert.match(badJson.error, /响应解析失败/);
 
     await new Promise((resolve) => activeServer.close(resolve));
     activeServer = null;
@@ -223,7 +223,7 @@ describe('desktop-confirm diagnostics and fail-closed contract', () => {
       setControlEnv(undefined, undefined);
       await assert.rejects(
         tools.get('deepseek_tts').execute({ text: '测试' }, { signal: new AbortController().signal }),
-        (err) => err instanceof Error && err.message.includes('桌面确认通道不可用') && !err.message.includes('用户拒绝'),
+        (err) => err instanceof Error && err.message.includes('无法连接桌面确认窗口') && !err.message.includes('用户拒绝'),
       );
       assert.equal(hitUrls.length, 0);
 

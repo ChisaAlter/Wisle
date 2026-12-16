@@ -419,7 +419,7 @@ test('installPlugin rejects a catalog #path: spec before invoking the CLI', asyn
 test('installPlugin rejects invalid allowBuilds before invoking the CLI', async () => {
   const result = await installPlugin('github:owner/repo', { allowBuilds: ['../prepare'] });
   assert.equal(result.ok, false);
-  assert.match(result.error, /allowBuilds/);
+  assert.match(result.error, /构建脚本授权列表/);
 });
 
 test('parseImportRegistrySpec accepts pinned name@semver and rejects loose specs', () => {
@@ -758,7 +758,7 @@ test('installImportPlugin rejects a DROPPED plugin name before the CLI', async (
   const { calls, runPlugin } = recordRunner();
   const result = await installImportPlugin('@huanlin/dsh-plugin-yet-another-subagent@1.0.0', { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /退役/);
+  assert.match(result.error, /下架/);
   assert.equal(calls.length, 0);
 });
 
@@ -766,7 +766,7 @@ test('installImportPlugin rejects first-party dsh-im (Settings → Remote channe
   const { calls, runPlugin } = recordRunner();
   const result = await installImportPlugin('@xmanrui/dsh-im@3.0.1', { runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /退役/);
+  assert.match(result.error, /下架/);
   assert.equal(calls.length, 0);
 });
 
@@ -779,7 +779,7 @@ test('dropped basenames are rejected under any scope or GitHub owner (rename byp
   ]) {
     const result = await installImportPlugin(spec, { runPlugin });
     assert.equal(result.ok, false, `spec should be rejected: ${spec}`);
-    assert.match(result.error, /退役/);
+    assert.match(result.error, /下架/);
   }
   for (const spec of [
     'github:another-owner/dsh-im',
@@ -787,10 +787,10 @@ test('dropped basenames are rejected under any scope or GitHub owner (rename byp
   ]) {
     const viaImport = await installImportPlugin(spec, { runPlugin });
     assert.equal(viaImport.ok, false, `import spec should be rejected: ${spec}`);
-    assert.match(viaImport.error, /退役/);
+    assert.match(viaImport.error, /下架/);
     const viaGithub = await installPlugin(spec, { runPlugin });
     assert.equal(viaGithub.ok, false, `github spec should be rejected: ${spec}`);
-    assert.match(viaGithub.error, /退役/);
+    assert.match(viaGithub.error, /下架/);
   }
   // The `#path:` monorepo channel only exists for curated catalog rows;
   // its dropped-basename gate is the shared isDroppedInstallSpec predicate.
@@ -862,7 +862,7 @@ test('installMarketplacePlugin rejects invalid allowBuilds before invoking the C
   const { calls, runPlugin } = recordRunner();
   const result = await installMarketplacePlugin(NPM_ID, { allowBuilds: ['../prepare'], runPlugin });
   assert.equal(result.ok, false);
-  assert.match(result.error, /allowBuilds/);
+  assert.match(result.error, /构建脚本授权列表/);
   assert.equal(calls.length, 0);
 });
 

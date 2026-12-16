@@ -85,8 +85,8 @@ function holdThrough(token, promise) {
   return Promise.resolve(promise).finally(() => releaseMaintenance(token));
 }
 
-const HARNESS_DOWN_AFTER_DISABLE = '插件禁用名单已写入，但 Harness 没有重新起来。请从现有入口重启。';
-const HARNESS_DOWN_AFTER_ENABLE = '插件启用已写入，但 Harness 没有重新起来。请从现有入口重启。';
+const HARNESS_DOWN_AFTER_DISABLE = '插件禁用设置已保存，但核心服务未能自动重启。请通过现有入口重启。';
+const HARNESS_DOWN_AFTER_ENABLE = '插件启用设置已保存，但核心服务未能自动重启。请通过现有入口重启。';
 
 function uniqueNames(names) {
   return [...new Set((Array.isArray(names) ? names : [])

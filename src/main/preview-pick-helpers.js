@@ -262,8 +262,53 @@ function normalizeCaptureRect(value) {
   };
 }
 
+/**
+ * Return localized annotation overlay copy (zh / en).
+ * @param {string} [locale]
+ */
+function annotationCopy(locale) {
+  const isZh = /^zh/i.test(String(locale || (typeof navigator !== 'undefined' ? navigator.language : '') || ''));
+  if (isZh) {
+    return {
+      expandEditor: '展开批注编辑器',
+      collapseEditor: '收起批注编辑器',
+      commentPlaceholder: '描述要修改的内容…',
+      dragEditor: '拖动批注编辑器',
+      attach: '附加',
+      attachTitle: '附加批注和截图（Enter）',
+      capturing: '正在截图…',
+      select: '选择',
+      selectTitle: '选择页面元素（V）',
+      region: '框选',
+      regionTitle: '框选区域或批量选择元素（R）',
+      draw: '画笔',
+      drawTitle: '自由绘制标记（D）',
+      erase: '擦除',
+      eraseTitle: '移除批注标记（E）',
+    };
+  }
+  return {
+    expandEditor: 'Expand annotation editor',
+    collapseEditor: 'Collapse annotation editor',
+    commentPlaceholder: 'Describe the change…',
+    dragEditor: 'Drag annotation editor',
+    attach: 'Attach',
+    attachTitle: 'Attach annotation and screenshot (Enter)',
+    capturing: 'Capturing…',
+    select: 'Select',
+    selectTitle: 'Select elements (V)',
+    region: 'Region',
+    regionTitle: 'Draw a region or marquee-select elements (R)',
+    draw: 'Draw',
+    drawTitle: 'Draw freehand (D)',
+    erase: 'Erase',
+    eraseTitle: 'Remove an annotation target (E)',
+  };
+}
+
 module.exports = {
   DEFAULT_ANNOTATION_THEME,
+  annotationCopy,
   cssSelector,
   htmlPreview,
   applyAnnotationTheme,

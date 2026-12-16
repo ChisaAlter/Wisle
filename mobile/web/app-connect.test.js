@@ -516,7 +516,7 @@ test('cloud login retries discovery in place and ignores older server responses'
   choose('slow.example');
   assert.equal(button('使用 Test Login 登录'), undefined);
   choose('fail.example');
-  button('探测').click();
+  button('测试连接').click();
   await tick();
   assert.equal(seen.filter(host => host === 'fail.example').length, 1);
   assert.ok(button('重试加载第三方登录'));
@@ -585,7 +585,7 @@ test('runInitialConnect maps timeout errors, ignores stale controller errors, an
   assert.equal(deviceLine.textContent, '连接失败');
   assert.equal(connectError.getAttribute('role'), 'alert');
   assert.equal(connectError.classList.contains('hidden'), false);
-  assert.equal(connectError.querySelector('.connect-error-text')?.textContent, '连接超时。请确认服务端已就绪。');
+  assert.equal(connectError.querySelector('.connect-error-text')?.textContent, '连接超时。请确认目标服务已就绪。');
   assert.equal(connectError.querySelector('.connect-retry')?.textContent, '重试');
   assert.equal(el('paste-enter').disabled, false);
   assert.equal(el('scan-open').disabled, false);

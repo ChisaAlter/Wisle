@@ -29,8 +29,8 @@ export default {
   '消息处理失败，请稍后重试。': 'Failed to process the message. Please try again later.',
   '卡片已结束，请查看后续消息。': 'This card has ended. Please check the next message.',
   '工具调用「{name}」未成功，请检查工具配置或稍后重试。': 'Tool call "{name}" did not succeed. Check the tool configuration or try again later.',
-  '无法连接处理服务，消息尚未提交。请确认 DeepSeek Harness 正在运行后重试。':
-    'Could not connect to the processing service, so the message was not submitted. Make sure DeepSeek Harness is running, then try again.',
+  '无法连接处理服务，消息尚未提交。请确认 Wisle 正在运行后重试。':
+    'Could not connect to the processing service, so the message was not submitted. Make sure Wisle is running, then try again.',
   '处理服务响应超时，消息尚未开始处理。请稍后重试。':
     'The processing service timed out before the message started. Please try again later.',
   '暂时无法确认任务状态，任务可能已经开始。请先等待或发送 /stop，不要立即重复提交。':
@@ -39,12 +39,12 @@ export default {
     'The message submission could not be confirmed and the task may have started. Wait or send /status before submitting it again.',
   '暂时无法读取任务进度，任务可能仍在运行。请先等待或发送 /stop，不要立即重复提交。':
     'Task progress is temporarily unavailable and the task may still be running. Wait or send /stop before submitting it again.',
-  '处理服务拒绝了机器人连接。请管理员检查 Harness 地址、代理或访问配置后重试。':
-    'The processing service rejected the bot connection. Ask an administrator to check the Harness address, proxy, or access settings.',
-  '机器人与 DeepSeek Harness 的接口不兼容。请管理员检查 Harness 地址并更新相关版本。':
-    'The bot and DeepSeek Harness use incompatible APIs. Ask an administrator to check the Harness address and update the related components.',
-  'DeepSeek Harness 暂时无法完成请求，请稍后重试。':
-    'DeepSeek Harness could not complete the request. Please try again later.',
+  '处理服务拒绝了机器人连接。请检查本地服务地址、代理或访问配置后重试。':
+    'The processing service rejected the bot connection. Check the local server address, proxy, or access settings.',
+  '机器人与 Wisle 的接口版本不兼容，请更新相关版本后重试。':
+    'The bot and Wisle use incompatible API versions. Update both components and try again.',
+  'Wisle 暂时无法完成请求，请稍后重试。':
+    'Wisle could not complete the request. Please try again later.',
   '等待模型回复超时，任务可能仍在运行。请先等待或发送 /stop，不要立即重复提交。':
     'Waiting for the model reply timed out and the task may still be running. Wait or send /stop before submitting it again.',
   '模型凭据缺失或已失效。请管理员检查模型配置后重试。':
@@ -77,8 +77,8 @@ export default {
     'The model rejected the current content. Revise the request and try again.',
   '模型达到输出长度上限，但没有生成可显示的结果。请缩小任务范围后重试。':
     'The model reached its output limit without producing a displayable result. Reduce the task scope and try again.',
-  '任务正在等待无法在当前渠道完成的操作。请在 DeepSeek Harness 中处理后再试。':
-    'The task is waiting for an action that cannot be completed in this channel. Handle it in DeepSeek Harness, then try again.',
+  '任务正在等待无法在当前渠道完成的操作。请在 Wisle 桌面端中处理后再试。':
+    'The task is waiting for an action that cannot be completed in this channel. Handle it in Wisle Desktop, then try again.',
   '任务被意外中断，本次未完成。请重试。':
     'The task was unexpectedly interrupted and did not finish. Please try again.',
   '当前会话已不存在。请发送 /new 创建新会话后重试。':
@@ -117,7 +117,7 @@ export default {
     'Send text, an image, or a file directly to continue the current session.',
   '直接发送文字、图片、文件或带文字识别结果的语音即可继续当前会话。':
     'Send text, an image, a file, or a voice message already transcribed to text to continue the current session.',
-  '{label}机器人已连接 DeepSeek Harness。': 'The {label} bot is connected to DeepSeek Harness.',
+  '{label}机器人已连接 Wisle。': 'The {label} bot is connected to Wisle.',
   '/new  开启一个全新会话': '/new  Start a brand-new session',
   '/compact  压缩当前会话的较早上下文': '/compact  Compact the earlier context of the current session',
   '/workspace 工作区绝对路径  切换工作区': '/workspace <absolute workspace path>  Switch workspace',
@@ -148,8 +148,8 @@ export default {
   '/status  检查连接状态': '/status  Check the connection status',
   '/version  查看插件版本': '/version  Show the plugin version',
   '/help  显示本帮助': '/help  Show this help',
-  '{label}机器人与 DeepSeek Harness 连接正常。':
-    'The {label} bot is connected to DeepSeek Harness and working normally.',
+  '{label}机器人与 Wisle 连接正常。':
+    'The {label} bot is connected to Wisle and working normally.',
   '{label}机器人凭据缺失，请移除后重新接入。':
     '{label} bot credentials are missing. Remove the bot and connect it again.',
   '{label}连接未就绪，插件会自动重试。':
@@ -165,7 +165,10 @@ export default {
     'The {label} connection is not ready. The plugin will retry automatically',
   '{label}连接当前离线': 'The {label} connection is currently offline',
   '已开启新会话。请发送你的问题。': 'A new session has started. Please send your question.',
-  '鲸鱼娘只有一条常驻对话，继续发送消息即可。': 'The whale assistant has one resident conversation. Keep sending messages here.',
+  'Wisle 助手使用单一常驻对话，继续发送消息即可。': 'Wisle Assistant uses a single continuous conversation. Keep sending messages here.',
+  '单人助理模式下，IM 仅支持直接对话与基础控制，不支持通过斜杠命令切换工作区、会话或预设，请在桌面端设置中调整。': 'In single-user assistant mode, IM supports direct messages and basic controls only. Change workspaces, sessions, or presets in Wisle Desktop settings.',
+  '此机器人已启用单人助理模式，尚未绑定授权用户。请在桌面端「设置 › 远程 › 消息渠道」中核对并确认配对码 {code}（1 小时内有效）。': 'This bot is in single-user assistant mode and has no authorized user yet. Confirm pairing code {code} in Wisle Desktop under Settings › Remote › Channels (valid for 1 hour).',
+  '仅已配对的授权用户可以执行审批操作。': 'Only the paired authorized user can perform approval actions.',
   '正在使用{name}…': 'Using {name}…',
   '已停止。': 'Stopped.',
   '请用文字回答当前问题。': 'Please answer the current question with text.',

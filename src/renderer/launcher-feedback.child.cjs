@@ -329,7 +329,7 @@ app.whenReady().then(async () => {
     await waitFor("!!document.querySelector('.shell-feedback-toast')");
     result.importTerminal = await js("(() => {const card=document.getElementById('import-progress-card'),summary=card.parentElement.querySelector('.shell-feedback-task-summary');return {summaryVisible:summary.checkVisibility(),busy:summary.getAttribute('aria-busy'),failure:document.querySelector('.shell-feedback-text').textContent,cancelHidden:document.getElementById('btn-import-cancel').hidden}})()");
     await js("document.getElementById('import-progress-card').parentElement.querySelector('.shell-feedback-task-summary').click()");
-    result.importTerminal.restored = await js("document.getElementById('import-result').checkVisibility() && document.getElementById('import-result').textContent.includes('未完成的导入事务')");
+    result.importTerminal.restored = await js("document.getElementById('import-result').checkVisibility() && document.getElementById('import-result').textContent.includes('未完成的数据导入任务')");
     result.importCalls = importCalls;
     result.importCancelCalls = importCancelCalls;
     // A restart that fails after a plugin change is reported on the home page, and the
@@ -340,12 +340,12 @@ app.whenReady().then(async () => {
     await clearNotices();
     pluginAlignResults = [{ ok: true, harnessRestarted: false, error: 'fixture restart failed' }];
     await js("void actPlugin('disablePlugin', 'dsh-tavern', null)");
-    await waitFor("document.getElementById('panel-home').classList.contains('is-active') && document.getElementById('home-status').textContent.includes('启动或关闭未完成')");
+    await waitFor("document.getElementById('panel-home').classList.contains('is-active') && document.getElementById('home-status').textContent.includes('启动异常')");
     result.pluginRestartFailure = { toastCount: await js("document.querySelectorAll('.shell-feedback-toast').length"),
       verdict: await js("document.getElementById('home-recovery-verdict').textContent") };
     pluginAlignResults = [{ ok: true, harnessRestarted: true }];
     await js("void actPlugin('disablePlugin', 'dsh-tavern', null)");
-    await waitFor("!document.getElementById('home-status').textContent.includes('启动或关闭未完成')");
+    await waitFor("!document.getElementById('home-status').textContent.includes('启动异常')");
     result.pluginRestartRecovered = { toastCount: await js("document.querySelectorAll('.shell-feedback-toast').length"),
       boardHidden: await js("document.getElementById('home-recovery').hidden") };
     }

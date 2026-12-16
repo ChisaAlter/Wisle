@@ -97,14 +97,14 @@ interface ConnectorsPayload {
 }
 
 const CHANNEL_LABELS: Record<string, { zh: string; en: string }> = {
-  feishu: { zh: '飞书 (Feishu)', en: 'Feishu' },
-  wecom: { zh: '企业微信 (WeCom)', en: 'WeCom' },
-  dingtalk: { zh: '钉钉 (DingTalk)', en: 'DingTalk' },
+  feishu: { zh: '飞书', en: 'Feishu' },
+  wecom: { zh: '企业微信', en: 'WeCom' },
+  dingtalk: { zh: '钉钉', en: 'DingTalk' },
   telegram: { zh: 'Telegram', en: 'Telegram' },
   discord: { zh: 'Discord', en: 'Discord' },
   slack: { zh: 'Slack', en: 'Slack' },
   qq: { zh: 'QQ 频道 / 机器人', en: 'QQ' },
-  weixin: { zh: '微信 (Weixin)', en: 'Weixin' },
+  weixin: { zh: '微信', en: 'Weixin' },
   whatsapp: { zh: 'WhatsApp', en: 'WhatsApp' },
 };
 
@@ -493,7 +493,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
           <div className="dsh-bots-section-head">
             <span className="dsh-bots-section-title">
               <IconPlug size={13} />
-              <span>{zh ? `IM 渠道路由 (${channels.length} 渠道)` : `IM Channels (${channels.length})`}</span>
+              <span>{zh ? `IM 渠道路由（${channels.length}）` : `IM channels (${channels.length})`}</span>
             </span>
             <button
               type="button"
@@ -531,12 +531,12 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
               <div className="dsh-bots-settings-row">
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 500, fontSize: 13 }}>
-                    {zh ? '作为默认 IM 接待队友' : 'Default IM routing bot'}
+                    {zh ? '默认 IM 接待队友' : 'Default IM teammate'}
                   </div>
                   <div className="dsh-bots-muted">
                     {zh
-                      ? '未单独绑定 Bot 或群聊室路由的渠道消息将自动回退到此队友；通道凭据请在「设置 › 远程 › 消息渠道」配置。'
-                      : 'Unassigned IM messages fall back to this bot. Configure channel credentials in Settings › Remote › Channels.'}
+                      ? '未配置路由的渠道消息默认转交此队友。渠道凭据见「设置 › 远程 › 消息渠道」。'
+                      : 'Unassigned IM messages fall back here. Configure channels in Settings › Remote › Channels.'}
                   </div>
                 </div>
                 <Switch
@@ -553,7 +553,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                   const isInteractive = ch.cardCapability === 'interactive_card';
                   const selectOptions = isGroup
                     ? [
-                        { id: '', label: zh ? '选择群聊室...' : 'Select Group Room...' },
+                        { id: '', label: zh ? '选择群聊室…' : 'Select group room…' },
                         ...allGroups.map((group) => {
                           const isCoordinator = typeof group.replyMode === 'object'
                             ? group.replyMode?.kind === 'coordinator'
@@ -561,8 +561,8 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                           return {
                             id: group.id,
                             label: isCoordinator
-                              ? `${group.name} (${zh ? '群聊 · Plan-Gate' : 'Group · Plan-Gate'})`
-                              : `${group.name} (${zh ? '群聊' : 'Group'})`,
+                              ? (zh ? `${group.name}（群聊 · 计划审批）` : `${group.name} (Group · Plan approval)`)
+                              : (zh ? `${group.name}（群聊）` : `${group.name} (Group)`),
                           };
                         }),
                       ]
@@ -602,20 +602,20 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                               void handleSwitchTargetKind(ch.kind, 'bot');
                             }}
                           >
-                            {zh ? 'Bot' : 'Bot'}
+                            {zh ? '队友' : 'Teammate'}
                           </button>
                           <button
                             type="button"
                             className={`dsh-bots-segmented-btn ${isGroup ? 'is-active' : ''}`}
                             aria-pressed={isGroup}
                             disabled={saving || allGroups.length === 0}
-                            title={allGroups.length === 0 ? (zh ? '请先创建群聊室' : 'Create a Group Room first') : undefined}
+                            title={allGroups.length === 0 ? (zh ? '请先创建群聊室' : 'Create a group room first') : undefined}
                             onClick={(e) => {
                               e.stopPropagation();
                               void handleSwitchTargetKind(ch.kind, 'group');
                             }}
                           >
-                            {zh ? '群聊室' : 'Group Room'}
+                            {zh ? '群聊室' : 'Group room'}
                           </button>
                         </div>
 
@@ -634,8 +634,8 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
 
                         <span className={`dsh-bots-badge ${isInteractive ? 'dsh-bots-badge-accent' : ''}`}>
                           {isInteractive
-                            ? (zh ? '交互卡片' : 'Interactive Card')
-                            : (zh ? '指令回退' : 'Command Fallback')}
+                            ? (zh ? '交互卡片' : 'Interactive card')
+                            : (zh ? '指令回退' : 'Command fallback')}
                         </span>
 
                         <div
@@ -664,7 +664,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
           <div className="dsh-bots-section-head">
             <span className="dsh-bots-section-title">
               <IconShield size={13} />
-              <span>{zh ? '本地入站 Webhooks (HMAC)' : 'Local Webhooks (HMAC)'}</span>
+              <span>{zh ? '本地 Webhooks（HMAC）' : 'Local webhooks (HMAC)'}</span>
             </span>
             <button
               type="button"
@@ -683,7 +683,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
               onClick={() => setHmacGuideOpen((prev) => !prev)}
             >
               <BotChevron open={hmacGuideOpen} size={12} />
-              <span>{zh ? 'HMAC-SHA256 验签与防重放说明' : 'HMAC-SHA256 signing & replay policy'}</span>
+              <span>{zh ? 'HMAC-SHA256 验签说明' : 'HMAC-SHA256 signing'}</span>
               <span className="dsh-bots-badge dsh-bots-badge-accent">
                 ±{BOT_WEBHOOK_MAX_SKEW_SEC}s · {BOT_WEBHOOK_RATE_LIMIT_PER_MIN}/min
               </span>
@@ -691,7 +691,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
             <BotDisclosure open={hmacGuideOpen}>
               <div className="dsh-bots-muted" style={{ marginTop: 4, lineHeight: '19px' }}>
                 {zh
-                  ? '入站请求须携带 x-whale-timestamp（±300s 时间窗）、x-whale-signature（HMAC-SHA256(secret, ts + "." + rawBody)）与 x-whale-event-id（24 小时幂等去重）。'
+                  ? '入站请求须携带 x-whale-timestamp（±300 秒时间窗）、x-whale-signature（HMAC-SHA256(secret, ts + "." + rawBody)）与 x-whale-event-id（24 小时内自动去重）。'
                   : 'Inbound requests require x-whale-timestamp (±300s), x-whale-signature (HMAC-SHA256 of ts + "." + rawBody), and x-whale-event-id for 24h idempotency.'}
               </div>
             </BotDisclosure>
@@ -816,7 +816,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
           {webhooks.length === 0 ? (
             !webhooksError ? (
               <div className="dsh-bots-empty">
-                {zh ? '尚未配置本地 Webhook。创建后可接收签名外部事件触发机器人处理。' : 'No local webhooks configured yet.'}
+                {zh ? '暂无本地 Webhook。' : 'No local webhooks configured.'}
               </div>
             ) : null
           ) : (
@@ -877,10 +877,10 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
         <aside
           className="dsh-bots-plangate-preview"
           data-dsh-bots-plangate-preview={previewChannel.kind}
-          aria-label={zh ? 'Plan-Gate 卡片预览' : 'Plan-Gate Card Preview'}
+          aria-label={zh ? '计划审批卡片预览' : 'Plan approval card preview'}
         >
           <div className="dsh-bots-plangate-preview-head">
-            <span>{zh ? 'Plan-Gate 卡片预览' : 'Plan-Gate Card Preview'}</span>
+            <span>{zh ? '计划审批卡片预览' : 'Plan approval card preview'}</span>
             <span className={`dsh-bots-badge ${previewIsInteractive ? 'dsh-bots-badge-accent' : ''}`}>
               {previewChannel.label}
             </span>
@@ -888,7 +888,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
           <div className="dsh-bots-plangate-preview-body">
             <div className="dsh-bots-plangate-card">
               <div className="dsh-bots-plangate-card-title">
-                {zh ? 'Coordinator 计划：发布 v2.4' : 'Coordinator Plan: Release v2.4'}
+                {zh ? '协调计划：发布 v2.4' : 'Coordinated plan: Release v2.4'}
               </div>
               <ol className="dsh-bots-plangate-steps">
                 <li className="dsh-bots-plangate-step">
@@ -909,7 +909,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                   <span className="dsh-bots-plangate-step-num">3.</span>
                   <span>
                     <strong className="dsh-bots-group-mention">@Ops</strong>{' '}
-                    {zh ? '暂存发布产物（DAG 深度 ≤ 6）' : 'Stage release artifacts (DAG depth <= 6)'}
+                    {zh ? '暂存发布产物' : 'Stage release artifacts'}
                   </span>
                 </li>
               </ol>
@@ -918,7 +918,7 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                 <>
                   <div className="dsh-bots-plangate-actions">
                     <button type="button" className="dsh-bots-pbtn dsh-bots-pbtn-primary" disabled>
-                      {zh ? '批准计划' : 'Approve Plan'}
+                      {zh ? '批准计划' : 'Approve plan'}
                     </button>
                     <button type="button" className="dsh-bots-pbtn" disabled>
                       {zh ? '拒绝' : 'Reject'}
@@ -926,8 +926,8 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                   </div>
                   <p className="dsh-bots-plangate-feedback">
                     {zh
-                      ? `在 ${previewChannel.label} 点击「批准计划」后，Phase 2 执行摘要将自动回传至原会话（幂等去重）。`
-                      : `Clicking Approve Plan in ${previewChannel.label} executes Phase 2 and posts the summary back to the originating chat (idempotent).`}
+                      ? `在 ${previewChannel.label} 点击「批准计划」后，执行摘要将自动回传至原会话（重复点击不会重复执行）。`
+                      : `Clicking Approve plan in ${previewChannel.label} runs the plan and posts the summary back to the originating chat (duplicate clicks are ignored).`}
                   </p>
                 </>
               ) : (
@@ -938,8 +938,8 @@ export function BotConnectorsTab({ bot, embedded = false }: BotConnectorsTabProp
                   </div>
                   <p className="dsh-bots-plangate-feedback">
                     {zh
-                      ? `${previewChannel.label} 使用签名短指令回退：仅原配对单主人发送的短码才可触发计划执行。`
-                      : `${previewChannel.label} uses signed short command tokens: only the paired single owner can approve or reject.`}
+                      ? `${previewChannel.label} 使用签名短指令回退：仅已配对的授权用户发送的短码可触发计划执行。`
+                      : `${previewChannel.label} uses signed short command tokens: only the paired owner can approve or reject.`}
                   </p>
                 </>
               )}

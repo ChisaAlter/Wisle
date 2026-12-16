@@ -212,8 +212,9 @@ function createAppLifecycle({ state, dsh, harness, quitApp, openLauncher, confir
 
   async function pickWorkspace() {
     const win = getMainWindow();
+    const isEn = String(loadConfig()?.locale || '').trim().toLowerCase().startsWith('en');
     const result = await dialog.showOpenDialog(/** @type {any} */ (win || undefined), {
-      title: '选择工作区',
+      title: isEn ? 'Open Workspace' : '选择工作区',
       defaultPath: loadConfig().workspace,
       properties: ['openDirectory'],
     });

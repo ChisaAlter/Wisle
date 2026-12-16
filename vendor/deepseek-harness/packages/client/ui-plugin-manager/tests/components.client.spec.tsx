@@ -2328,7 +2328,7 @@ describe('PluginManagerPage', () => {
     expect(form.getAllByRole('button')).toEqual([
       form.getByRole('button', { name: zh.close }),
       form.getByRole('button', { name: zh.installGuideToggle }),
-      form.getByRole('button', { name: '安装源 中国大陆镜像源' }),
+      form.getByRole('button', { name: '安装源 国内镜像' }),
       form.getByRole('button', { name: zh.installRun }),
     ])
   })
@@ -3099,7 +3099,7 @@ describe('registry versions and updates', () => {
     open(navigation)
     expect(within(section()).getByText(title)).toBeTruthy()
     expect(within(detail()).queryByRole('button', { name: /^Update to / })).toBeNull()
-    if (title === en.versionsBlocked) expect(within(section()).getByText(`2.0.0 needs @deepseek-ai/dsh >=0.9.0; this DSH is ${runtime}`)).toBeTruthy()
+    if (title === en.versionsBlocked) expect(within(section()).getByText(`2.0.0 needs @deepseek-ai/dsh >=0.9.0; this Wisle version is ${runtime}`)).toBeTruthy()
   })
 
   it('reports a refused check with the registries asked and a retry', () => {
@@ -3158,7 +3158,7 @@ describe('registry versions and updates', () => {
     set({ versions: { 'dsh-better-sidebar': { phase: 'checking' } } })
     expect(screen.queryByText(en.updatesNone)).toBeNull()
     set({ versions: { 'dsh-better-sidebar': listed([v('1.0.0')]) } })
-    expect(screen.getByText('Updates available: 1')).toBeTruthy()
+    expect(screen.getByText('1 updates')).toBeTruthy()
     set({ versions: { 'dsh-better-sidebar': listed([]) } })
     expect(screen.getByText(en.updatesNone)).toBeTruthy()
     set({ versions: { 'dsh-better-sidebar': { phase: 'done', checkedAt: 0, list: { status: 'refused', problem: 'unknown', reason: 'x', attempts: [] } } } })

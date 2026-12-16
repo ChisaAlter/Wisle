@@ -189,11 +189,11 @@ export function BotProjectBindingRow({ bot }: { bot: BotRecord }) {
 }
 
 const PERMISSION_MODES = [
-  { id: '', zhTitle: '继承默认策略', enTitle: 'Inherited default', zhDesc: '随宿主默认权限策略自动解析。', enDesc: 'Follows the inherited Harness permission preset.' },
-  { id: 'read-only', zhTitle: '只读模式', enTitle: 'Read-only', zhDesc: '仅允许读取文件与查询，不修改磁盘或执行命令。', enDesc: 'Read files and inspect context without writing.' },
-  { id: 'workspace-write', zhTitle: '工作区可写', enTitle: 'Workspace write', zhDesc: '允许在工作区和队友 Home 目录内读写。', enDesc: 'Allow edits inside workspace and bot home directory.' },
-  { id: 'auto-review', zhTitle: '自动审批（高危确认）', enTitle: 'Auto review', zhDesc: '常规操作放行，高危操作弹出确认。', enDesc: 'Routine actions proceed; high-risk tools require confirmation.' },
-  { id: 'full-access', zhTitle: '完全权限', enTitle: 'Full access', zhDesc: '允许该队友直接调用所有已授权工具。', enDesc: 'Permit all authorized tools without extra prompts.' },
+  { id: '', zhTitle: '继承默认策略', enTitle: 'Inherited default', zhDesc: '跟随全局权限设置', enDesc: 'Follows global permission preset' },
+  { id: 'read-only', zhTitle: '只读模式', enTitle: 'Read-only', zhDesc: '仅读取与查询，不修改文件', enDesc: 'Read and inspect only' },
+  { id: 'workspace-write', zhTitle: '工作区可写', enTitle: 'Workspace write', zhDesc: '允许读写工作区与队友目录', enDesc: 'Edit inside workspace and bot folder' },
+  { id: 'auto-review', zhTitle: '自动审批', enTitle: 'Auto review', zhDesc: '常规放行，高危操作需确认', enDesc: 'Routine allowed; high-risk asks' },
+  { id: 'full-access', zhTitle: '完全权限', enTitle: 'Full access', zhDesc: '直接调用所有已授权工具', enDesc: 'All authorized tools allowed' },
 ];
 
 export function BotAgentSubpage({ bot }: SubpageProps) {
@@ -249,7 +249,7 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
       defaultWorkerAgent: workerVal || null,
     } as Partial<BotRecord>);
     botsStore.pushToast({
-      message: zh ? '已更新默认编码 Worker' : 'Default coding worker saved',
+      message: zh ? '已更新默认编码执行器' : 'Default coding worker saved',
       tone: 'success',
     });
   };
@@ -261,7 +261,7 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
       label: `${w.name} (ACP)`,
     })),
     ...(currentWorkerAgent && !workerAgents.some((w) => w.id === currentWorkerAgent)
-      ? [{ id: currentWorkerAgent, label: `${currentWorkerAgent} (${zh ? '当前不可用' : 'Unavailable'})` }]
+      ? [{ id: currentWorkerAgent, label: zh ? `${currentWorkerAgent}（当前不可用）` : `${currentWorkerAgent} (Unavailable)` }]
       : []),
   ];
 
@@ -319,13 +319,13 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
           )}
         />
         <SettingsRow
-          title={zh ? '默认编码 Worker' : 'Default coding worker'}
+          title={zh ? '默认编码执行器' : 'Default coding worker'}
           description={zh
-            ? '在隔离 Git worktree 中通过 bot_work_start 派发编码任务'
-            : 'Dispatch bot_work_start coding tasks into isolated Git worktrees'}
+            ? '在隔离工作副本中执行编码任务'
+            : 'Run coding tasks in isolated worktrees'}
           control={(
             <SettingsSelect
-              aria-label={zh ? '默认编码 Worker' : 'Default coding worker'}
+              aria-label={zh ? '默认编码执行器' : 'Default coding worker'}
               variant="inline"
               size="sm"
               align="end"
@@ -340,8 +340,8 @@ export function BotAgentSubpage({ bot }: SubpageProps) {
 
       <div className="dsh-bots-muted">
         {zh
-          ? '切换模型将立即同步到该队友的主对话与后续新建的支线聊天。'
-          : 'Model changes apply to this bot’s Home Chat and new side chats.'}
+          ? '同步生效于主对话与新建支线对话。'
+          : 'Applies to Home Chat and new side chats.'}
       </div>
     </div>
   );
@@ -444,7 +444,7 @@ export function BotComputerSubpage({ bot }: SubpageProps) {
       <div className="dsh-bots-pcard">
         <div className="dsh-bots-row">
           <span style={{ fontWeight: 500 }}>{zh ? '运行主机' : 'Host computer'}</span>
-          <span className="dsh-bots-badge">{bot.hostName || (zh ? '本机 (Local)' : 'Local')}</span>
+          <span className="dsh-bots-badge">{bot.hostName || (zh ? '本机' : 'Local')}</span>
         </div>
       </div>
 
@@ -504,10 +504,10 @@ interface LookNowRpcResult {
 
 function formatLookNowFailure(res: LookNowRpcResult, zh: boolean): string {
   if (res.reason === 'budget_exceeded') {
-    return zh ? '巡视跳过：超出预算限制' : 'Look around skipped: budget_exceeded';
+    return zh ? '巡视跳过：已达到每日预算上限' : 'Look around skipped: daily budget reached';
   }
   if (res.reason === 'off_peak_only') {
-    return zh ? '巡视跳过：仅谷段运行' : 'Look around skipped: off_peak_only';
+    return zh ? '巡视跳过：当前仅允许谷段运行' : 'Look around skipped: off-peak hours only';
   }
   const detail = res.summary || res.error || res.reason;
   if (res.skipped) {
@@ -601,7 +601,7 @@ export function BotLookAroundSubpage({ bot }: SubpageProps) {
       <SettingsGroup>
         <SettingsRow
           title={zh ? '启用定期巡视' : 'Enable periodic sweep'}
-          description={zh ? '定期只读查看相关上下文，并为你整理后续建议。' : 'Periodically review context and surface suggested next actions.'}
+          description={zh ? '定期只读巡视上下文并提出建议。' : 'Periodically scan context and suggest next steps.'}
           control={(
             <Switch
               checked={cfg.on}
@@ -630,11 +630,11 @@ export function BotLookAroundSubpage({ bot }: SubpageProps) {
           )}
         />
         <SettingsRow
-          title={zh ? '仅工作日巡视（周一至周五）' : 'Weekdays only'}
+          title={zh ? '仅工作日巡视' : 'Weekdays only'}
           control={(
             <Switch
               checked={cfg.weekdaysOnly}
-              label={zh ? '仅工作日巡视（周一至周五）' : 'Weekdays only'}
+              label={zh ? '仅工作日巡视' : 'Weekdays only'}
               disabled={!cfg.on}
               onChange={(next) => void patchLook({ weekdaysOnly: next })}
             />
@@ -998,13 +998,13 @@ export function BotSoulSubpage({ bot, onRegisterLeaveGuard }: SubpageProps) {
             }}
           />
           <div className="dsh-bots-muted">
-            {zh ? '失焦或离开页面时会自动保存；如遇外部修改冲突将弹出确认防止覆盖丢失。' : 'Auto-saves on blur and close; conflicts trigger a guard prompt.'}
+            {zh ? '失焦自动保存，外部冲突时提示确认。' : 'Auto-saves on blur; prompts on conflicts.'}
           </div>
           <SettingsDirtyBar
             dirty={dirty && !conflict}
             busy={saving}
             message={zh ? '人设与指令有未保存更改' : 'Unsaved instruction changes'}
-            discardLabel={zh ? '还原' : 'Discard'}
+            discardLabel={zh ? '放弃' : 'Discard'}
             saveLabel={saving ? tr('settings.bots.saving', 'Saving…') : (zh ? '保存' : 'Save')}
             onDiscard={() => setDraft(diskText)}
             onSave={() => void saveSoul()}

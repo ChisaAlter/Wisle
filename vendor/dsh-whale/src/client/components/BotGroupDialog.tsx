@@ -155,7 +155,7 @@ export function BotGroupDialog({ open, groupId, onClose }: BotGroupDialogProps) 
                   : tr('bots.groups.newGroup', 'New group')}
               </span>
             </div>
-            <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label="Close">
+            <button type="button" className="dsh-bots-icon-btn" onClick={onClose} aria-label={locale === 'zh-CN' ? '关闭' : 'Close'}>
               <IconX size={16} />
             </button>
           </div>

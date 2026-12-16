@@ -10,12 +10,23 @@ let detailsExpanded = false;
 let detailsCharCount = 0;
 let detailsLocale = 'zh-CN';
 
+function isEnglishDocument() {
+  return document.documentElement.lang === 'en'
+    || (document.documentElement.lang !== 'zh-CN' && /^en/i.test(typeof navigator === 'object' ? navigator.language || '' : ''));
+}
+
+function startupErrorFallback() {
+  return isEnglishDocument()
+    ? 'Unable to load dialog content. Please retry or close this window.'
+    : '无法加载对话框内容，请重试或关闭窗口。';
+}
+
 /**
  * @param {unknown} error
  * @param {string} [fallback]
  * @returns {string}
  */
-function normalizeError(error, fallback = '无法加载对话框内容，请重试或关闭窗口。') {
+function normalizeError(error, fallback = startupErrorFallback()) {
   if (resilience && typeof resilience.normalizeIpcError === 'function') {
     return resilience.normalizeIpcError(error, fallback);
   }
@@ -375,7 +386,7 @@ function renderNotes(state) {
 /** @param {string} message */
 function renderStartupError(message) {
   startupError = message;
-  const isEn = document.documentElement.lang === 'en';
+  const isEn = isEnglishDocument();
   document.title = isEn ? 'Unable to load dialog' : '无法加载对话框';
   const titleEl = document.getElementById('title');
   if (titleEl) titleEl.textContent = isEn ? 'Unable to load content' : '无法加载内容';
@@ -428,6 +439,18 @@ function renderStartupError(message) {
   dialog?.focus();
 }
 
+/** @param {any} state */
+function applyLocalizedDialogChrome(state) {
+  const isEn = state.locale === 'en';
+  const legendEl = document.querySelector('#download-methods > legend');
+  if (legendEl) legendEl.textContent = isEn ? 'Download method' : '下载方式';
+  document.getElementById('notes-tabs')?.setAttribute('aria-label', isEn ? 'Release notes language' : '更新说明语言');
+  document.getElementById('content')?.setAttribute(
+    'aria-label',
+    state.kind === 'update' ? (isEn ? 'Release notes' : '更新说明') : (isEn ? 'Details' : '详情'),
+  );
+}
+
 function render(state) {
   if (state === null) {
     responding = true;
@@ -445,6 +468,7 @@ function render(state) {
   document.documentElement.lang = state.locale;
   document.title = state.title;
   document.getElementById('title').textContent = state.message;
+  applyLocalizedDialogChrome(state);
   const dialog = document.getElementById('dialog');
   dialog.dataset.kind = state.kind || 'confirmation';
   dialog.dataset.tone = state.kind === 'update' ? '' : (state.tone || '');
@@ -480,7 +504,6 @@ function render(state) {
   document.getElementById('technical-details-label').textContent = state.technicalDetailsLabel;
   document.getElementById('technical-details-content').textContent = state.technicalDetails;
   document.getElementById('technical-details').open = false;
-  document.getElementById('content').setAttribute('aria-label', state.kind === 'update' ? '更新说明' : '详情');
   document.getElementById('content').hidden = !hasRequestCard && !state.detail && !state.technicalDetails;
   document.getElementById('actions').replaceChildren();
   for (let index = state.buttons.length - 1; index >= 0; index -= 1) {
@@ -511,7 +534,7 @@ const initialLoader = resilience && typeof resilience.createInitialLoader === 'f
       if (startupError && view === undefined) renderStartupError(startupError);
     },
     shouldApply: () => !received,
-    fallbackMessage: '无法加载对话框内容，请重试或关闭窗口。',
+    fallbackMessage: startupErrorFallback(),
   })
   : {
     load: () => Promise.resolve(api.status()).then(

@@ -241,7 +241,7 @@ function createComponentsService(deps = {}) {
         current.state = 'error';
         current.pid = null;
         current.startTime = '';
-        current.lastError = '组件负载缺失，无法重启。';
+        current.lastError = '组件文件缺失，无法重启。';
         writeRegistry();
       }
       return;
@@ -301,14 +301,14 @@ function createComponentsService(deps = {}) {
       rec.pid = null;
       rec.startTime = '';
       rec.url = '';
-      rec.lastError = `组件进程反复退出（code ${code ?? '?'}），已达重试上限。`;
+      rec.lastError = `组件进程反复退出（退出码 ${code ?? '?'}），已达重试上限。`;
       writeRegistry();
       emit(onProgress, { id, op: 'supervise', phase: 'error', percent: 100, message: rec.lastError });
       return;
     }
     proc.attempts += 1;
     const delay = (deps.restartBaseMs ?? 500) * 2 ** (proc.attempts - 1);
-    emit(onProgress, { id, op: 'supervise', phase: 'retry', percent: 0, message: `进程退出（code ${code ?? '?'}），${delay}ms 后重启` });
+    emit(onProgress, { id, op: 'supervise', phase: 'retry', percent: 0, message: `进程退出（退出码 ${code ?? '?'}），${delay} ms 后重启` });
     proc.timer = setTimeout(() => {
       if (shuttingDown || proc.expectedExit) {
         procs.delete(id);
@@ -448,7 +448,7 @@ function createComponentsService(deps = {}) {
     }
     const payload = activePayload(id, rec);
     if (!payload) {
-      clearRecordRuntime(rec, 'error', '组件负载缺失（versions 目录被移除或损坏）。');
+      clearRecordRuntime(rec, 'error', '组件文件缺失（版本目录已被移除或损坏）。');
       writeRegistry();
       return { ok: false, error: 'payload-missing', id, state: 'error' };
     }

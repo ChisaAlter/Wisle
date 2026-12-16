@@ -219,7 +219,7 @@ export function BotConversationLeading({ sessionId }: BotHeaderSlotProps) {
               }}
             >
               <IconMessageSquare size={13} />
-              <span>{locale === 'zh-CN' ? '新建支线聊天' : 'New side chat'}</span>
+              <span>{locale === 'zh-CN' ? '新建支线对话' : 'New side chat'}</span>
             </button>
             <button
               type="button"

@@ -2,8 +2,8 @@
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
-  'panels.unpinTooltip': '从左侧栏取消固定',
-  'panels.unpin': '从侧边栏取消固定{name}',
+  'panels.unpinTooltip': '取消固定',
+  'panels.unpin': '从左侧栏取消固定“{name}”',
   'session.new': '新会话',
   'session.new.label': '新建会话',
   'toggle.open': '打开侧边栏',
@@ -12,17 +12,17 @@ export const zh = {
   'panels.label': '全局面板',
   'navigation.label': '导航',
   'panels.more': '更多',
-  'version.copied': '版本号复制成功',
-  'dock.viewToTree': '按工作区分组显示',
-  'dock.viewToFlat': '按时间流列表显示',
-  'dock.projects': '项目与远程工作区',
+  'version.copied': '已复制版本号',
+  'dock.viewToTree': '按工作区分组',
+  'dock.viewToFlat': '按时间排序',
+  'dock.projects': '项目与远程',
   'dock.settings': '设置',
   'dock.panelsAria': '底部功能坞',
   'search.aria': '搜索队友与会话',
   'search.placeholder': '搜索队友、会话或工作区…',
   'search.clear': '清除搜索',
-  'layout.switchToTabbed': '切换多标签工作台',
-  'layout.switchToClassic': '切换经典双栏布局',
+  'layout.switchToTabbed': '多标签视图',
+  'layout.switchToClassic': '经典布局',
 } satisfies Record<string, string>
 
 /** The sidebar namespace key union. */
@@ -30,9 +30,9 @@ export type SidebarKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
-  'panels.unpinTooltip': 'Unpin from left sidebar',
+  'panels.unpinTooltip': 'Unpin',
   'panels.unpin': 'Unpin {name} from sidebar',
-  'session.new': 'New Session',
+  'session.new': 'New session',
   'session.new.label': 'New session',
   'toggle.open': 'Open sidebar',
   'toggle.collapse': 'Collapse sidebar',
@@ -41,16 +41,16 @@ export const en = {
   'navigation.label': 'Navigation',
   'panels.more': 'More',
   'version.copied': 'Version copied',
-  'dock.viewToTree': 'Group sessions by workspace',
-  'dock.viewToFlat': 'Show flat session feed',
-  'dock.projects': 'Projects and remote workspaces',
+  'dock.viewToTree': 'Group by workspace',
+  'dock.viewToFlat': 'Recent feed',
+  'dock.projects': 'Projects & remote',
   'dock.settings': 'Settings',
   'dock.panelsAria': 'Sidebar footer dock',
   'search.aria': 'Search bots and sessions',
   'search.placeholder': 'Search bots, sessions, or workspaces…',
   'search.clear': 'Clear search',
-  'layout.switchToTabbed': 'Switch to Tabbed Workspace',
-  'layout.switchToClassic': 'Switch to Classic Layout',
+  'layout.switchToTabbed': 'Tabbed view',
+  'layout.switchToClassic': 'Classic layout',
 } satisfies Record<SidebarKey, string>
 
 /** Japanese copy, checked against the English keys. */

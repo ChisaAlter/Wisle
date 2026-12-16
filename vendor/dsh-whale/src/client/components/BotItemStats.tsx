@@ -9,7 +9,7 @@ interface BotItemStatsProps {
 
 export function BotItemStats({ zh, filter, counts, onSelect }: BotItemStatsProps) {
   const stats = [
-    ['needs_you', zh ? '待拍板' : 'Decide'],
+    ['needs_you', zh ? '待确认' : 'Decide'],
     ['review', zh ? '待验收' : 'Review'],
     ['waiting', zh ? '等待中' : 'Waiting'],
     ['done', zh ? '已完成' : 'Done'],

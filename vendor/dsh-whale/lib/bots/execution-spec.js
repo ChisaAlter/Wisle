@@ -348,7 +348,7 @@ function assertReportInputs(raw) {
     || raw.baseRef || raw.branchName || raw.useWorktree || raw.keepWorktree || (raw.into && raw.into !== 'report');
   if (repository || raw.verifyArgv || raw.verifyCmd || raw.verifyProfileId || raw.workerModel || raw.workerRuntime === 'acp'
       || (raw.workerAgent && raw.workerAgent !== 'wisle-core')) {
-    throw Object.assign(new Error('云端只读报告不支持指定仓库、工作树、验证命令或其他执行器。'), { code: 'WORKER_CAPABILITY_UNAVAILABLE' });
+    throw Object.assign(new Error('云端只读报告不支持指定仓库、隔离工作副本、验证命令或其他执行器。'), { code: 'WORKER_CAPABILITY_UNAVAILABLE' });
   }
 }
 

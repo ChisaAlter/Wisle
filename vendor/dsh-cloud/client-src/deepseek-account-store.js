@@ -3,6 +3,8 @@
  * and `ctx.remote.account` without modifying upstream plugin internals.
  */
 
+import { translateCloud } from './locales.js';
+
 const ACTIVE_ATTEMPT_PHASES = new Set(['initializing', 'waiting-browser', 'exchanging', 'committing']);
 
 function createEmptyDeepSeekState() {
@@ -251,7 +253,7 @@ export function createDeepSeekAccountStore(options = {}) {
     const remoteAccount = getRemoteAccount();
     const accountUi = getAccountUi();
     if (!remoteAccount || typeof remoteAccount.startSignIn !== 'function') {
-      setState((prev) => ({ ...prev, error: '当前环境未启用 DeepSeek 账号服务' }));
+      setState((prev) => ({ ...prev, error: translateCloud(getLocale(), 'error.deepseekUnavailable') }));
       return { ok: false };
     }
     setState((prev) => ({ ...prev, busy: true, error: '' }));
@@ -261,7 +263,7 @@ export function createDeepSeekAccountStore(options = {}) {
       const meta = defaultClientMeta(accountUi, getLocale());
       const res = await remoteAccount.startSignIn(meta, origin, desktop ? 'desktop' : 'web');
       if (!res?.ok) {
-        const msg = res?.error?.message || '发起 DeepSeek 登录失败';
+        const msg = res?.error?.message || translateCloud(getLocale(), 'error.deepseekSignInFailed');
         setState((prev) => ({ ...prev, busy: false, error: msg }));
         return { ok: false, error: msg };
       }
@@ -311,7 +313,7 @@ export function createDeepSeekAccountStore(options = {}) {
       const meta = defaultClientMeta(accountUi, getLocale());
       const res = await remoteAccount.signOut(meta);
       if (!res?.ok) {
-        const msg = res?.error?.message || '退出 DeepSeek 账号失败';
+        const msg = res?.error?.message || translateCloud(getLocale(), 'error.deepseekSignOutFailed');
         setState((prev) => ({ ...prev, busy: false, error: msg }));
         return { ok: false, error: msg };
       }

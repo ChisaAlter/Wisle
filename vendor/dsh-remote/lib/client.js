@@ -47,10 +47,10 @@ var NS = "dsh-remote";
 var zh = {
   "settings.nav": "\u8FDC\u7A0B\u5DE5\u4F5C\u533A",
   "settings.title": "\u8FDC\u7A0B\u5DE5\u4F5C\u533A",
-  "settings.summary": "\u628A SSH \u673A\u5668\u53D8\u6210\u5DE5\u4F5C\u533A\uFF1A\u672C\u5730\u955C\u50CF\u76EE\u5F55 + SFTP \u540C\u6B65 + \u8FDC\u7A0B\u6587\u4EF6\u4E0E\u547D\u4EE4\u3002",
-  "settings.loading": "\u6B63\u5728\u8BFB\u53D6\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u914D\u7F6E\u2026",
-  "settings.loadFailed": "\u65E0\u6CD5\u8BFB\u53D6\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u914D\u7F6E\uFF1A{error}\u3002\u8BF7\u91CD\u8BD5\uFF1B\u82E5\u4ECD\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u540E\u53F0\u670D\u52A1\u662F\u5426\u8FD0\u884C\u3002",
-  "settings.retry": "\u91CD\u65B0\u8BFB\u53D6",
+  "settings.summary": "SSH \u8FDC\u7A0B\u63A5\u5165 \xB7 \u672C\u5730\u955C\u50CF \xB7 SFTP \u540C\u6B65",
+  "settings.loading": "\u6B63\u5728\u52A0\u8F7D\u914D\u7F6E\u2026",
+  "settings.loadFailed": "\u914D\u7F6E\u52A0\u8F7D\u5931\u8D25\uFF1A{error}\uFF0C\u8BF7\u91CD\u8BD5\u6216\u68C0\u67E5\u540E\u53F0\u670D\u52A1\u3002",
+  "settings.retry": "\u91CD\u65B0\u52A0\u8F7D",
   "settings.active": "\u5F53\u524D\u673A\u5668",
   "settings.none": "\u672A\u9009\u62E9\u673A\u5668",
   "settings.connected": "\u5DF2\u8FDE\u63A5",
@@ -60,11 +60,11 @@ var zh = {
   "settings.mirror": "\u672C\u5730\u955C\u50CF",
   "settings.copyPath": "\u590D\u5236\u8DEF\u5F84",
   "settings.copied": "\u5DF2\u590D\u5236",
-  "settings.clearCurrent": "\u53D6\u6D88\u5F53\u524D",
+  "settings.clearCurrent": "\u53D6\u6D88\u9009\u4E2D",
   "settings.cleared": "\u5DF2\u53D6\u6D88\u5F53\u524D\u8FDC\u7A0B\u673A\u5668",
   "settings.hostKeyKnown": "\u4E3B\u673A\u6307\u7EB9\u5DF2\u4FE1\u4EFB",
   "settings.hostKeyNew": "\u4E3B\u673A\u6307\u7EB9\u672A\u8BB0\u5F55",
-  "settings.forgetKey": "\u5FD8\u8BB0\u6307\u7EB9",
+  "settings.forgetKey": "\u79FB\u9664\u6307\u7EB9",
   "settings.latency": "{ms} ms",
   "settings.lastConnected": "\u4E0A\u6B21\u8FDE\u63A5 {time}",
   "machines.title": "SSH \u673A\u5668",
@@ -76,8 +76,8 @@ var zh = {
   "machines.current": "\u5F53\u524D",
   "machines.test": "\u6D4B\u8BD5\u8FDE\u63A5",
   "machines.testing": "\u6D4B\u8BD5\u4E2D\u2026",
-  "machines.empty": "\u8FD8\u6CA1\u6709\u4FDD\u5B58\u7684 SSH \u673A\u5668",
-  "machines.emptyHint": "\u6DFB\u52A0\u4E00\u53F0\u673A\u5668\u540E\uFF0C\u65B0\u5EFA\u5DE5\u4F5C\u533A\u65F6\u53EF\u4EE5\u9009\u62E9\u300C\u8FDC\u7A0B\u300D\u6807\u7B7E\u9875\u3002",
+  "machines.empty": "\u6682\u65E0 SSH \u673A\u5668",
+  "machines.emptyHint": "\u6DFB\u52A0\u540E\u53EF\u5728\u65B0\u5EFA\u5DE5\u4F5C\u533A\u9009\u62E9\u300C\u8FDC\u7A0B\u300D",
   "machines.deleteConfirm": "\u5220\u9664\u673A\u5668\u300C{name}\u300D\uFF1F\u672C\u673A\u4FDD\u5B58\u7684\u51ED\u636E\u4F1A\u4E00\u5E76\u79FB\u9664\u3002",
   "machines.deleted": "\u5DF2\u5220\u9664\u673A\u5668\u300C{name}\u300D",
   "machines.passwordSet": "\u5DF2\u5B58\u5BC6\u7801",
@@ -100,14 +100,14 @@ var zh = {
   "form.passphrase": "\u79C1\u94A5\u53E3\u4EE4",
   "form.passphrasePlaceholder": "\u79C1\u94A5\u52A0\u5BC6\u65F6\u586B\u5199",
   "form.useAgent": "\u4F7F\u7528 SSH Agent",
-  "form.keyboardInteractive": "\u952E\u76D8\u4EA4\u4E92\uFF08OTP/\u4E8C\u6B21\u9A8C\u8BC1\uFF09",
+  "form.keyboardInteractive": "\u4EA4\u4E92\u5F0F\u8BA4\u8BC1\uFF08\u52A8\u6001\u53E3\u4EE4 / \u4E8C\u6B21\u9A8C\u8BC1\uFF09",
   "form.hostKeyMode": "\u4E3B\u673A\u6307\u7EB9\u6821\u9A8C",
-  "form.hostKeyAcceptNew": "\u9996\u6B21\u4FE1\u4EFB\uFF08TOFU\uFF09",
+  "form.hostKeyAcceptNew": "\u9996\u6B21\u81EA\u52A8\u4FE1\u4EFB",
   "form.hostKeyVerify": "\u4E25\u683C\u6821\u9A8C",
   "form.hostKeyOff": "\u4E0D\u6821\u9A8C",
   "form.workspace": "\u9ED8\u8BA4\u8FDC\u7A0B\u76EE\u5F55",
-  "form.workspacePlaceholder": "\u53EF\u9009\uFF0C\u5982 /srv/app",
-  "form.encryptPassword": "\u5B58\u5165\u7CFB\u7EDF\u94A5\u5319\u4E32",
+  "form.workspacePlaceholder": "\u5982 /srv/app\uFF08\u53EF\u9009\uFF09",
+  "form.encryptPassword": "\u5B58\u5165\u7CFB\u7EDF\u5BC6\u94A5\u94FE",
   "form.proxy": "\u8DF3\u677F\u673A",
   "form.proxyOptional": "\u8DF3\u677F\u673A\uFF08\u53EF\u9009\uFF09",
   "form.proxyHost": "\u8DF3\u677F\u4E3B\u673A",
@@ -120,11 +120,13 @@ var zh = {
   "form.cancel": "\u53D6\u6D88",
   "form.testOk": "\u8FDE\u63A5\u6210\u529F\uFF08{ms} ms\uFF0C{platform}\uFF09",
   "form.testFail": "\u8FDE\u63A5\u5931\u8D25\uFF1A{error}",
+  "form.portRangeError": "{field}\u8303\u56F4\u5E94\u4E3A 1\u201365535",
+  "form.secretStoreWarning": "\u914D\u7F6E\u5DF2\u4FDD\u5B58\uFF0C\u4F46\u5BC6\u7801\u672A\u80FD\u5199\u5165\u7CFB\u7EDF\u5BC6\u94A5\u94FE\uFF0C\u4E0B\u6B21\u542F\u52A8\u65F6\u53EF\u80FD\u9700\u8981\u91CD\u65B0\u8F93\u5165\u3002",
   "sshconfig.title": "\u4ECE ~/.ssh/config \u5BFC\u5165",
   "sshconfig.import": "\u5BFC\u5165",
-  "sshconfig.hint": "\u8BC6\u522B\u5230 {count} \u4E2A\u4E3B\u673A\u522B\u540D\uFF0C\u70B9\u51FB\u5BFC\u5165\u586B\u5165\u8868\u5355\u3002",
+  "sshconfig.hint": "\u53D1\u73B0 {count} \u4E2A\u4E3B\u673A\u522B\u540D",
   "forwards.title": "\u7AEF\u53E3\u8F6C\u53D1",
-  "forwards.empty": "\u5F53\u524D\u673A\u5668\u6CA1\u6709\u8F6C\u53D1\u89C4\u5219",
+  "forwards.empty": "\u6682\u65E0\u8F6C\u53D1\u89C4\u5219",
   "forwards.directionLocal": "\u672C\u5730 \u2192 \u8FDC\u7A0B",
   "forwards.directionReverse": "\u8FDC\u7A0B \u2192 \u672C\u5730",
   "forwards.listenPort": "\u76D1\u542C\u7AEF\u53E3",
@@ -137,20 +139,20 @@ var zh = {
   "forwards.remove": "\u79FB\u9664",
   "forwards.running": "\u8FD0\u884C\u4E2D",
   "forwards.stopped": "\u5DF2\u505C\u6B62",
-  "forwards.needsMachine": "\u5148\u8BBE\u4E3A\u5F53\u524D\u673A\u5668\u518D\u7BA1\u7406\u8F6C\u53D1",
+  "forwards.needsMachine": "\u8BF7\u5148\u9009\u62E9\u5F53\u524D\u673A\u5668",
   "audit.title": "\u64CD\u4F5C\u5BA1\u8BA1",
   "audit.rowTitle": "\u8FDC\u7A0B\u64CD\u4F5C\u8BB0\u5F55",
-  "audit.summary": "\u67E5\u770B\u6700\u8FD1 100 \u6761\u8FDC\u7A0B\u5199\u5165\u3001\u8F6C\u53D1\u4E0E\u6267\u884C\u8BB0\u5F55",
-  "audit.show": "\u67E5\u770B\u5BA1\u8BA1\u65E5\u5FD7",
-  "audit.hide": "\u6536\u8D77\u5BA1\u8BA1\u65E5\u5FD7",
+  "audit.summary": "\u6700\u8FD1 100 \u6761\u8FDC\u7A0B\u5199\u5165\u3001\u8F6C\u53D1\u4E0E\u6267\u884C\u8BB0\u5F55",
+  "audit.show": "\u67E5\u770B\u65E5\u5FD7",
+  "audit.hide": "\u6536\u8D77\u65E5\u5FD7",
   "audit.empty": "\u6682\u65E0\u5BA1\u8BA1\u8BB0\u5F55",
   "audit.disabled": "\u5BA1\u8BA1\u65E5\u5FD7\u672A\u5F00\u542F",
   "picker.machine": "\u8FDC\u7A0B\u673A\u5668",
-  "picker.rootPc": "\u6B64\u7535\u8111",
-  "picker.machineEmpty": "\u6CA1\u6709\u5DF2\u4FDD\u5B58\u7684 SSH \u673A\u5668",
-  "picker.machineEmptyHint": "\u5148\u5728 \u8BBE\u7F6E \u203A \u8FDC\u7A0B\u5DE5\u4F5C\u533A \u4E2D\u6DFB\u52A0\u4E00\u53F0\u673A\u5668\u3002",
+  "picker.rootPc": "\u6839\u76EE\u5F55",
+  "picker.machineEmpty": "\u6682\u65E0 SSH \u673A\u5668",
+  "picker.machineEmptyHint": "\u8BF7\u5148\u5728\u300C\u8BBE\u7F6E \u203A \u8FDC\u7A0B\u5DE5\u4F5C\u533A\u300D\u4E2D\u6DFB\u52A0",
   "picker.quickAdd": "\u6DFB\u52A0 SSH \u673A\u5668",
-  "picker.openSettings": "\u524D\u5F80\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u8BBE\u7F6E",
+  "picker.openSettings": "\u524D\u5F80\u8BBE\u7F6E",
   "picker.pathPlaceholder": "\u8FDC\u7A0B\u76EE\u5F55\u7EDD\u5BF9\u8DEF\u5F84",
   "picker.home": "\u7528\u6237\u4E3B\u76EE\u5F55",
   "picker.mkdir": "\u65B0\u5EFA\u6587\u4EF6\u5939",
@@ -162,13 +164,13 @@ var zh = {
   "picker.noDirs": "\u6B64\u76EE\u5F55\u6CA1\u6709\u5B50\u76EE\u5F55",
   "picker.up": "\u4E0A\u4E00\u7EA7",
   "picker.refresh": "\u5237\u65B0",
-  "picker.mirrorHint": "\u5C06\u5728\u672C\u673A\u521B\u5EFA\u955C\u50CF\u5DE5\u4F5C\u533A\u5E76\u4E0E\u8FDC\u7A0B\u76EE\u5F55\u540C\u6B65\u3002",
+  "picker.mirrorHint": "\u5C06\u5728\u672C\u673A\u5EFA\u7ACB\u540C\u6B65\u955C\u50CF",
   "picker.listFail": "\u76EE\u5F55\u8BFB\u53D6\u5931\u8D25\uFF1A{error}",
   "picker.loadFail": "\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u52A0\u8F7D\u5931\u8D25\uFF1A{error}",
   "explorer.tabTitle": "\u8FDC\u7A0B\u6587\u4EF6",
-  "explorer.guideDescription": "\u6D4F\u89C8\u5E76\u7F16\u8F91\u8FDC\u7A0B\u4E3B\u673A\u4E0A\u7684\u5DE5\u4F5C\u533A\u6587\u4EF6",
-  "explorer.empty": "\u672C\u4F1A\u8BDD\u4E0D\u662F\u8FDC\u7A0B\u5DE5\u4F5C\u533A",
-  "explorer.emptyHint": "\u4F1A\u8BDD\u76EE\u5F55\u4E0D\u5728\u4EFB\u4F55\u8FDC\u7A0B\u955C\u50CF\u5185\u65F6\uFF0C\u8FD9\u91CC\u4E0D\u663E\u793A\u8FDC\u7A0B\u6587\u4EF6\u3002",
+  "explorer.guideDescription": "\u6D4F\u89C8\u4E0E\u7F16\u8F91\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u6587\u4EF6",
+  "explorer.empty": "\u975E\u8FDC\u7A0B\u5DE5\u4F5C\u533A\u4F1A\u8BDD",
+  "explorer.emptyHint": "\u5F53\u524D\u76EE\u5F55\u4E0D\u5728\u8FDC\u7A0B\u955C\u50CF\u4E2D",
   "explorer.loading": "\u52A0\u8F7D\u4E2D\u2026",
   "explorer.retry": "\u91CD\u8BD5",
   "explorer.missing": "\u8FDC\u7A0B\u76EE\u5F55\u4E0D\u5B58\u5728\u6216\u4E0D\u53EF\u8BFB",
@@ -191,27 +193,27 @@ var zh = {
   "file.editing": "\u7F16\u8F91\u4E2D",
   "file.dirty": "\u672A\u4FDD\u5B58",
   "file.saveToRemote": "\u4FDD\u5B58\u5230\u8FDC\u7A0B",
-  "file.saveHint": "Ctrl/Cmd+S \u4FDD\u5B58\uFF1Bmtime \u51B2\u7A81\u4F1A\u88AB\u62D2\u7EDD",
+  "file.saveHint": "\u4FDD\u5B58\u66F4\u6539\uFF08\u68C0\u6D4B\u5230\u8FDC\u7AEF\u51B2\u7A81\u65F6\u62D2\u7EDD\u8986\u76D6\uFF09",
   "file.saving": "\u4FDD\u5B58\u4E2D\u2026",
   "file.cancel": "\u53D6\u6D88",
   "file.download": "\u4E0B\u8F7D\u5230\u955C\u50CF",
   "file.downloaded": "\u5DF2\u4E0B\u8F7D{path}",
-  "file.downloadedAt": " \u5230 {path}",
-  "file.loading": "\u8BFB\u53D6\u4E2D\u2026",
+  "file.downloadedAt": "\u81F3 {path}",
+  "file.loading": "\u52A0\u8F7D\u4E2D\u2026",
   "file.empty": "\uFF08\u7A7A\u6587\u4EF6\uFF09",
-  "file.binary": "\u4E8C\u8FDB\u5236\u6587\u4EF6\uFF08{size}\uFF09\uFF0C\u4E0D\u652F\u6301\u9884\u89C8\u6216\u7F16\u8F91",
+  "file.binary": "\u4E8C\u8FDB\u5236\u6587\u4EF6\uFF08{size}\uFF09\uFF0C\u4E0D\u53EF\u9884\u89C8",
   "file.unknownSize": "\u5927\u5C0F\u672A\u77E5",
-  "file.truncated": "\u5185\u5BB9\u8FC7\u957F\uFF0C\u5DF2\u622A\u65AD\uFF1B\u7F16\u8F91\u4FDD\u5B58\u4F1A\u5199\u5165\u622A\u65AD\u540E\u7684\u5185\u5BB9",
-  "file.conflict": "\u8FDC\u7AEF\u6587\u4EF6\u5DF2\u53D8\u5316\uFF0C\u4FDD\u5B58\u88AB\u62D2\u7EDD\u2014\u2014\u8BF7\u91CD\u65B0\u8BFB\u53D6\u540E\u518D\u7F16\u8F91",
-  "file.readFail": "\u8BFB\u53D6\u5931\u8D25\uFF1A{msg}",
+  "file.truncated": "\u5185\u5BB9\u5DF2\u622A\u65AD\uFF0C\u4FDD\u5B58\u5C06\u8986\u76D6\u4E3A\u622A\u65AD\u5185\u5BB9",
+  "file.conflict": "\u8FDC\u7AEF\u6587\u4EF6\u5DF2\u88AB\u4FEE\u6539\uFF0C\u5DF2\u53D6\u6D88\u4FDD\u5B58\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D\u540E\u518D\u7F16\u8F91\u3002",
+  "file.readFail": "\u52A0\u8F7D\u5931\u8D25\uFF1A{msg}",
   "common.close": "\u5173\u95ED"
 };
 var en = {
-  "settings.nav": "Remote SSH",
-  "settings.title": "Remote Workspaces",
-  "settings.summary": "Turn SSH machines into workspaces: local mirror directories with SFTP sync, remote files and commands.",
-  "settings.loading": "Reading remote workspace configuration\u2026",
-  "settings.loadFailed": "Could not read remote workspace configuration: {error}. Retry, then check that the background service is running.",
+  "settings.nav": "Remote workspaces",
+  "settings.title": "Remote workspaces",
+  "settings.summary": "SSH workspaces \xB7 Local mirrors \xB7 SFTP sync",
+  "settings.loading": "Loading configuration\u2026",
+  "settings.loadFailed": "Failed to load remote workspace settings: {error}. Retry or check the background service.",
   "settings.retry": "Reload",
   "settings.active": "Active machine",
   "settings.none": "No machine selected",
@@ -226,7 +228,7 @@ var en = {
   "settings.cleared": "Active remote machine cleared",
   "settings.hostKeyKnown": "Host key trusted",
   "settings.hostKeyNew": "Host key not recorded",
-  "settings.forgetKey": "Forget key",
+  "settings.forgetKey": "Remove host key",
   "settings.latency": "{ms} ms",
   "settings.lastConnected": "Last connected {time}",
   "machines.title": "SSH machines",
@@ -238,8 +240,8 @@ var en = {
   "machines.current": "Active",
   "machines.test": "Test connection",
   "machines.testing": "Testing\u2026",
-  "machines.empty": "No saved SSH machines yet",
-  "machines.emptyHint": 'Once a machine is added, the "Remote" tab appears when creating a workspace.',
+  "machines.empty": "No SSH machines",
+  "machines.emptyHint": "Add a machine to use the Remote tab",
   "machines.deleteConfirm": 'Delete machine "{name}"? Locally stored credentials are removed too.',
   "machines.deleted": 'Deleted machine "{name}"',
   "machines.passwordSet": "Password saved",
@@ -262,13 +264,13 @@ var en = {
   "form.passphrase": "Key passphrase",
   "form.passphrasePlaceholder": "If the key is encrypted",
   "form.useAgent": "Use SSH agent",
-  "form.keyboardInteractive": "Keyboard-interactive (OTP/2FA)",
+  "form.keyboardInteractive": "Keyboard-interactive (OTP / 2FA)",
   "form.hostKeyMode": "Host key verification",
-  "form.hostKeyAcceptNew": "Trust on first use (TOFU)",
+  "form.hostKeyAcceptNew": "Trust on first use",
   "form.hostKeyVerify": "Strict verify",
   "form.hostKeyOff": "Disabled",
   "form.workspace": "Default remote path",
-  "form.workspacePlaceholder": "Optional, e.g. /srv/app",
+  "form.workspacePlaceholder": "e.g. /srv/app (optional)",
   "form.encryptPassword": "Store in system keychain",
   "form.proxy": "Jump host",
   "form.proxyOptional": "Jump host (optional)",
@@ -282,11 +284,13 @@ var en = {
   "form.cancel": "Cancel",
   "form.testOk": "Connected ({ms} ms, {platform})",
   "form.testFail": "Connection failed: {error}",
+  "form.portRangeError": "{field} must be between 1 and 65535",
+  "form.secretStoreWarning": "Machine saved, but the password could not be stored in the system keychain.",
   "sshconfig.title": "Import from ~/.ssh/config",
   "sshconfig.import": "Import",
-  "sshconfig.hint": "{count} host aliases found; click import to fill the form.",
+  "sshconfig.hint": "{count} host aliases found",
   "forwards.title": "Port forwards",
-  "forwards.empty": "No forwards on the active machine",
+  "forwards.empty": "No port forwards",
   "forwards.directionLocal": "Local \u2192 remote",
   "forwards.directionReverse": "Remote \u2192 local",
   "forwards.listenPort": "Listen port",
@@ -299,20 +303,20 @@ var en = {
   "forwards.remove": "Remove",
   "forwards.running": "Running",
   "forwards.stopped": "Stopped",
-  "forwards.needsMachine": "Set a machine active to manage forwards",
+  "forwards.needsMachine": "Select an active machine first",
   "audit.title": "Audit log",
   "audit.rowTitle": "Remote activity",
-  "audit.summary": "Inspect the latest 100 remote write, forward, and exec entries",
-  "audit.show": "Show audit log",
-  "audit.hide": "Hide audit log",
+  "audit.summary": "Latest 100 remote write, forward, and exec entries",
+  "audit.show": "Show log",
+  "audit.hide": "Hide log",
   "audit.empty": "No audit entries yet",
   "audit.disabled": "Audit log is disabled",
   "picker.machine": "Remote machine",
-  "picker.rootPc": "This PC",
-  "picker.machineEmpty": "No saved SSH machines",
-  "picker.machineEmptyHint": "Add a machine first under Settings \u203A Remote Workspaces.",
+  "picker.rootPc": "Drives",
+  "picker.machineEmpty": "No SSH machines",
+  "picker.machineEmptyHint": "Add one in Settings \u203A Remote workspaces",
   "picker.quickAdd": "Add SSH machine",
-  "picker.openSettings": "Go to Remote Workspace Settings",
+  "picker.openSettings": "Open settings",
   "picker.pathPlaceholder": "Absolute remote directory path",
   "picker.home": "Home directory",
   "picker.mkdir": "New folder",
@@ -324,13 +328,13 @@ var en = {
   "picker.noDirs": "No subdirectories here",
   "picker.up": "Up",
   "picker.refresh": "Refresh",
-  "picker.mirrorHint": "A local mirror workspace will be created and synced with the remote directory.",
+  "picker.mirrorHint": "Creates a synced local mirror",
   "picker.listFail": "Could not list directory: {error}",
   "picker.loadFail": "Failed to load remote workspace: {error}",
-  "explorer.tabTitle": "Remote Files",
-  "explorer.guideDescription": "Browse and edit files in the remote SSH workspace",
-  "explorer.empty": "This session is not a remote workspace",
-  "explorer.emptyHint": "Remote files show only when the session directory sits inside a remote mirror.",
+  "explorer.tabTitle": "Remote files",
+  "explorer.guideDescription": "Browse and edit remote workspace files",
+  "explorer.empty": "Not a remote workspace",
+  "explorer.emptyHint": "Session directory is not inside a remote mirror",
   "explorer.loading": "Loading\u2026",
   "explorer.retry": "Retry",
   "explorer.missing": "Remote directory is missing or unreadable",
@@ -353,19 +357,19 @@ var en = {
   "file.editing": "Editing",
   "file.dirty": "Unsaved",
   "file.saveToRemote": "Save to remote",
-  "file.saveHint": "Ctrl/Cmd+S to save; an mtime conflict is rejected",
+  "file.saveHint": "Save (blocks overwrite on remote conflict)",
   "file.saving": "Saving\u2026",
   "file.cancel": "Cancel",
   "file.download": "Download to mirror",
   "file.downloaded": "Downloaded{path}",
   "file.downloadedAt": " to {path}",
-  "file.loading": "Reading\u2026",
+  "file.loading": "Loading\u2026",
   "file.empty": "(empty file)",
-  "file.binary": "Binary file ({size}); preview and edit are unavailable",
+  "file.binary": "Binary file ({size}) \xB7 Preview unavailable",
   "file.unknownSize": "unknown size",
-  "file.truncated": "Content truncated; saving writes the truncated text",
-  "file.conflict": "The remote file changed; save rejected \u2014 read it again before editing",
-  "file.readFail": "Read failed: {msg}",
+  "file.truncated": "Truncated; saving overwrites with truncated content",
+  "file.conflict": "The remote file changed, so saving was cancelled. Reload before editing.",
+  "file.readFail": "Load failed: {msg}",
   "common.close": "Close"
 };
 
@@ -772,11 +776,11 @@ function MachineForm({ open, t, machine, onSaved, onCancel }) {
   ];
   const validatePorts = () => {
     if (parseValidPort(form.port) === null) {
-      setNotice({ kind: "err", text: `${t("form.port")}: 1\u201365535` });
+      setNotice({ kind: "err", text: t("form.portRangeError", { field: t("form.port") }) });
       return false;
     }
     if (form.proxyHost.trim() && parseValidPort(form.proxyPort) === null) {
-      setNotice({ kind: "err", text: `${t("form.proxyPort")}: 1\u201365535` });
+      setNotice({ kind: "err", text: t("form.portRangeError", { field: t("form.proxyPort") }) });
       return false;
     }
     return true;
@@ -1374,7 +1378,9 @@ function RemoteSettingsSection({ t }) {
         onSaved: (result) => {
           setFormOpen(false);
           setEditing(null);
-          if (result && result.warning) setErr(result.warning + (result.warningDetail ? ` (${result.warningDetail})` : ""));
+          if (result && result.warning) {
+            setErr(result.warning === "secret-store-failed" ? t("form.secretStoreWarning") : result.warning + (result.warningDetail ? `\uFF08${result.warningDetail}\uFF09` : ""));
+          }
           refresh();
         },
         onCancel: () => {
@@ -2095,6 +2101,14 @@ var React7 = __toESM(require("react"), 1);
 var import_dsh_client_ui_primitives7 = require("@deepseek-ai/dsh-client-ui-primitives");
 var import_jsx_runtime7 = require("react/jsx-runtime");
 var MAX_BYTES = 256 * 1024;
+function formatByteSize(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
 function RemoteFileBody({ useTabInfo, t }) {
   const info = useTabInfo();
   const target = React7.useMemo(() => {
@@ -2154,7 +2168,7 @@ function RemoteFileBody({ useTabInfo, t }) {
     setErr("");
     remoteApi.write(path, draft, data && data.mtime, sessionId).then((r) => {
       if (r.status === 409) {
-        setErr(r.data && r.data.error || t("file.conflict"));
+        setErr(t("file.conflict"));
         return;
       }
       if (r.status >= 400) throw new Error(r.data && (r.data.error || r.data.message) || "HTTP " + r.status);
@@ -2189,7 +2203,7 @@ function RemoteFileBody({ useTabInfo, t }) {
     ] }),
     /* @__PURE__ */ (0, import_jsx_runtime7.jsxs)("div", { className: "dshr-editorBody", children: [
       /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(RemoteFeedback, { error: err, message: notice, onClearMessage: () => setNotice(""), t, actions: !data && !edit ? [{ label: t("explorer.retry"), onClick: load }] : void 0 }),
-      loading ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dshr-muted", style: { padding: 12, fontSize: 13 }, children: t("file.loading") }) : data && data.binary ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dshr-muted", style: { padding: 12, fontSize: 13 }, children: t("file.binary", { size: data.size != null ? `${data.size} bytes` : t("file.unknownSize") }) }) : edit ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
+      loading ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dshr-muted", style: { padding: 12, fontSize: 13 }, children: t("file.loading") }) : data && data.binary ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)("div", { className: "dshr-muted", style: { padding: 12, fontSize: 13 }, children: t("file.binary", { size: data.size != null ? formatByteSize(data.size) : t("file.unknownSize") }) }) : edit ? /* @__PURE__ */ (0, import_jsx_runtime7.jsx)(
         "textarea",
         {
           className: "dshr-editorText",

@@ -224,7 +224,7 @@ export class ForwardManager {
     const host = String(targetHost || '127.0.0.1').trim() || '127.0.0.1'
     const port = Number(targetPort)
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
-      return { ok: false, error: `无效的目标端口: ${targetPort}` }
+      return { ok: false, error: `无效的目标端口：${targetPort}` }
     }
     const sid = sessionId != null && String(sessionId).trim() ? String(sessionId).trim() : null
     return { ok: true, host, port, sid }
@@ -269,11 +269,11 @@ export class ForwardManager {
   renewEphemeralLease(id, ttlMs = undefined) {
     const eph = this.ephemerals.get(id)
     if (!eph || !this.servers.has(id)) {
-      return { ok: false, code: 'LEASE_NOT_FOUND', error: `临时转发不存在或已过期: ${id}` }
+      return { ok: false, code: 'LEASE_NOT_FOUND', error: `临时转发不存在或已过期：${id}` }
     }
     const nextTtl = ttlMs !== undefined ? Number(ttlMs) : eph.leaseTtlMs
     if (!Number.isFinite(nextTtl) || nextTtl <= 0) {
-      return { ok: false, code: 'VALIDATION_ERROR', error: '续租需要正整数 ttlMs' }
+      return { ok: false, code: 'VALIDATION_ERROR', error: '续租时长必须为正整数（毫秒）' }
     }
     this._armEphemeralLease(eph, nextTtl, eph.onLeaseExpired)
     return { ok: true, id, leaseExpiresAtMs: eph.leaseExpiresAtMs }

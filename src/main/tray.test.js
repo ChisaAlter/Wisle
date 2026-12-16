@@ -22,12 +22,12 @@ test('tray menu lists show, launcher, settings, marketplace, restart, and quit i
     petEnabled: () => true,
   });
   const labels = items.map((item) => item.label || item.type);
-  assert.deepEqual(labels, ['显示窗口', '打开启动器', '设置…', '插件市场', '重启 Harness', '桌面宠物', 'separator', '退出']);
+  assert.deepEqual(labels, ['显示窗口', '打开启动器', '设置…', '插件市场', '重启核心服务', '桌面宠物', 'separator', '退出']);
   items.find((item) => item.label === '显示窗口').click();
   items.find((item) => item.label === '打开启动器').click();
   items.find((item) => item.label === '设置…').click();
   items.find((item) => item.label === '插件市场').click();
-  items.find((item) => item.label === '重启 Harness').click();
+  items.find((item) => item.label === '重启核心服务').click();
   items.find((item) => item.label === '桌面宠物').click({ checked: false });
   items.find((item) => item.label === '退出').click();
   assert.deepEqual(clicks, ['show', 'launcher', 'settings', 'market', 'restart', 'pet-off', 'quit']);
@@ -47,11 +47,11 @@ test('tray menu localizes labels for English and Japanese', () => {
   };
   const labels = (items) => items.map((item) => item.label || item.type);
   assert.deepEqual(labels(trayMenuTemplate({ ...base, locale: resolveDesktopLocale('en') })), [
-    'Show Window', 'Open Launcher', 'Settings…', 'Plugin Marketplace', 'Restart Harness',
+    'Show Window', 'Open Launcher', 'Settings…', 'Plugin Marketplace', 'Restart Core Service',
     'Background Desktop…', 'Desktop Pet', 'separator', 'Quit',
   ]);
   assert.deepEqual(labels(trayMenuTemplate({ ...base, locale: resolveDesktopLocale('ja') })), [
-    'ウィンドウを表示', 'ランチャーを開く', '設定…', 'プラグインマーケット', 'Harness を再起動',
+    'ウィンドウを表示', 'ランチャーを開く', '設定…', 'プラグインマーケット', 'コアサービスを再起動',
     'バックグラウンドデスクトップ…', 'デスクトップペット', 'separator', '終了',
   ]);
 });
@@ -66,7 +66,7 @@ test('tray menu omits the desktop pet item when pet actions are missing', () => 
     onRestart: () => {},
     onQuit: () => {},
   };
-  const expected = ['显示窗口', '打开启动器', '设置…', '插件市场', '重启 Harness', 'separator', '退出'];
+  const expected = ['显示窗口', '打开启动器', '设置…', '插件市场', '重启核心服务', 'separator', '退出'];
   const labels = (items) => items.map((item) => item.label || item.type);
   assert.deepEqual(labels(trayMenuTemplate(base)), expected);
   assert.deepEqual(labels(trayMenuTemplate({ ...base, onPetToggle: () => {} })), expected);

@@ -37,12 +37,12 @@ function mount(opts: { enabled?: boolean; writable?: boolean } = {}) {
 describe('ViewTabsRow', () => {
   it('writes the Switch immediately and disables it when the Host is not writable', () => {
     const writable = mount()
-    const toggle = screen.getByRole('switch', { name: 'Chat and Trajectory tabs' })
+    const toggle = screen.getByRole('switch', { name: 'View switcher' })
     expect(toggle).toHaveProperty('checked', true)
     fireEvent.click(toggle)
     expect(writable.setViewTabs).toHaveBeenCalledWith(false)
     cleanup()
     mount({ enabled: true, writable: false })
-    expect(screen.getByRole('switch', { name: 'Chat and Trajectory tabs' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('switch', { name: 'View switcher' })).toHaveProperty('disabled', true)
   })
 })

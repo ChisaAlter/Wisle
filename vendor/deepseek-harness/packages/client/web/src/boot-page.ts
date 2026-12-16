@@ -14,6 +14,19 @@ function div(className: string | undefined, text?: string): HTMLDivElement {
   return el
 }
 
+/** Detect whether the boot page should render Chinese copy before the locale plugin loads. */
+function isChineseBootLocale(): boolean {
+  const injected = (globalThis as { __DSH_LOCALE__?: unknown }).__DSH_LOCALE__
+  if (typeof injected === 'string' && injected.trim() !== '') {
+    return injected.toLowerCase().startsWith('zh')
+  }
+  const browserLang = typeof navigator === 'object' ? navigator.language : ''
+  if (typeof browserLang === 'string' && browserLang.trim() !== '') {
+    return browserLang.toLowerCase().startsWith('zh')
+  }
+  return true
+}
+
 /** Kernel-owned page mounted below the application's root element. */
 export class BootPage {
   private readonly root: HTMLDivElement
@@ -21,6 +34,7 @@ export class BootPage {
   private readonly wordmark: HTMLDivElement
   private readonly spinner: HTMLDivElement
   private readonly hint: HTMLDivElement
+  private readonly zh: boolean
   private readonly states = new Map<string, LoaderEntryState>()
   private readonly active = new Set<string>()
   private total = 0
@@ -31,13 +45,14 @@ export class BootPage {
    * @param container - Application mount point.
    */
   constructor(container: HTMLElement) {
+    this.zh = isChineseBootLocale()
     this.root = div(css.boot)
     this.root.dataset.dshBoot = ''
     this.card = div(css.card)
-    this.wordmark = div(css.wordmark, 'HARNESS')
+    this.wordmark = div(css.wordmark, 'Wisle')
     this.spinner = div(css.spinner)
     this.spinner.dataset.dshBootSpinner = ''
-    this.hint = div(css.hint, '正在加载插件…')
+    this.hint = div(css.hint, this.zh ? '正在加载插件…' : 'Loading plugins…')
     this.card.append(this.wordmark, this.spinner, this.hint)
     this.root.append(this.card)
     container.append(this.root)
@@ -90,7 +105,7 @@ export class BootPage {
       return
     }
     const report = div(css.failed)
-    report.append(div(css.failedTitle, 'Failed to load plugins'))
+    report.append(div(css.failedTitle, this.zh ? '插件加载失败' : 'Failed to load plugins'))
     for (const id of failed) report.append(div(css.failedItem, id))
     if (this.failure !== undefined) report.append(div(css.failedItem, this.failure))
     this.card.replaceChildren(this.wordmark, report)
@@ -117,7 +132,9 @@ export class BootPage {
     this.root.dataset.dshdBootTotal = String(this.total)
     this.root.dataset.dshdBootError = loud ? report : ''
     this.hint.textContent = this.total > 0
-      ? `正在加载插件 ${String(this.active.size)}/${String(this.total)}`
-      : '正在加载插件…'
+      ? (this.zh
+          ? `正在加载插件 ${String(this.active.size)}/${String(this.total)}`
+          : `Loading plugins ${String(this.active.size)}/${String(this.total)}`)
+      : (this.zh ? '正在加载插件…' : 'Loading plugins…')
   }
 }

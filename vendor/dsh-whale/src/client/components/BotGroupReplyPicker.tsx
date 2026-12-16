@@ -203,7 +203,7 @@ export function BotGroupReplyPicker({
                 {tr('bots.groups.allBots', '全部队友')}
               </span>
               <span className="dsh-bots-reply-option-desc">
-                {zh ? '未 @提及 时，所有活跃队友共同回复' : 'All active teammates reply'}
+                {zh ? '默认全体活跃队友回复' : 'All active teammates reply'}
               </span>
             </span>
             {replyMode.kind === 'all' && <IconCheck size={13} className="dsh-bots-pmenu-check" />}
@@ -222,7 +222,7 @@ export function BotGroupReplyPicker({
                 {tr('bots.groups.onlyWhenMentioned', '仅 @提及')}
               </span>
               <span className="dsh-bots-reply-option-desc">
-                {zh ? '只有显式 @队友 或 @everyone 时才回复' : 'Only reply when @mentioned'}
+                {zh ? '仅 @队友 或 @everyone 时回复' : 'Reply only when @mentioned'}
               </span>
             </span>
             {replyMode.kind === 'mentions' && <IconCheck size={13} className="dsh-bots-pmenu-check" />}
@@ -243,10 +243,10 @@ export function BotGroupReplyPicker({
             <IconShield size={14} style={{ opacity: 0.8 }} />
             <span className="dsh-bots-reply-option-text">
               <span className="dsh-bots-pmenu-item-label">
-                {zh ? '协调者计划审批' : 'Coordinator plan-gate'}
+                {zh ? '计划审批模式' : 'Plan approval'}
               </span>
               <span className="dsh-bots-reply-option-desc">
-                {zh ? '先由协调者拟定计划并经你批准后分派' : 'Coordinator drafts plan for approval'}
+                {zh ? '协调者先拟定计划，批准后执行' : 'Coordinator plans first, runs on approval'}
               </span>
             </span>
             {replyMode.kind === 'coordinator' && <IconCheck size={13} className="dsh-bots-pmenu-check" />}

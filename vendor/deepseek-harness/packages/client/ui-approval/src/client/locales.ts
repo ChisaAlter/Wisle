@@ -4,7 +4,7 @@
 export const zh = {
   waiting: '等待审批',
   'detail.aria': '审批详情',
-  escalation: '工具 {toolName} 请求越权执行',
+  escalation: '工具 {toolName} 请求提升权限执行',
   reject: '拒绝',
   allow: '允许',
   allowOnce: '允许一次',

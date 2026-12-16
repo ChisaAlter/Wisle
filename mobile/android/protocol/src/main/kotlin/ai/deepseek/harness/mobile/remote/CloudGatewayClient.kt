@@ -825,7 +825,7 @@ class OkHttpCloudGatewayApi(
         if (cleanSpace.isEmpty()) throw CloudApiException("缺少目标空间 ID", "VALIDATION_ERROR", 400, false)
         val cleanSize = machineSize.trim()
         if (cleanSize != "s_1c2g" && cleanSize != "m_2c4g") {
-            throw CloudApiException("算力规格仅支持 1C/2G (s_1c2g) 或 2C/4G (m_2c4g)", "VALIDATION_ERROR", 400, false)
+            throw CloudApiException("计算规格仅支持 1C/2G 或 2C/4G", "VALIDATION_ERROR", 400, false)
         }
         val built = CloudGatewayClient.normalizeServerUrl(serverUrl).toHttpUrl().newBuilder()
             .addPathSegments("api/v1/spaces")
@@ -895,7 +895,7 @@ class OkHttpCloudGatewayApi(
         require(userInput.isNotEmpty() && password.isNotEmpty()) { "请输入账号和密码" }
         val info = serverInfo ?: runCatching { fetchServerInfo(serverUrl) }.getOrNull()
         if (info != null && info.authMethods.isNotEmpty() && "password" !in info.authMethods) {
-            throw CloudApiException("该服务器未开启账密登录，请改用 Wisle Token 登录", "AUTH_FORBIDDEN", 403, false)
+            throw CloudApiException("该服务器未开启账号密码登录，请改用 Wisle Token 登录", "AUTH_FORBIDDEN", 403, false)
         }
         val loginData = executeJson(
             serverUrl,
@@ -1009,11 +1009,11 @@ class OkHttpCloudGatewayApi(
     private fun parseLinkedServer(raw: JsonObject): CloudLinkedServer {
         val decoded = jsonCodec.decodeFromJsonElement(CloudLinkedServer.serializer(), raw)
         if (decoded.id.isBlank() || decoded.name.isBlank()) {
-            throw CloudApiException("服务器返回的联邦节点缺少必要标识", "INVALID_RESPONSE", 500, false)
+            throw CloudApiException("服务器返回的自建服务器缺少必要标识", "INVALID_RESPONSE", 500, false)
         }
         val cleanOrigin = runCatching { CloudGatewayClient.validateLinkedServerOrigin(decoded.serverOrigin) }
             .getOrElse { err ->
-                throw CloudApiException(err.message ?: "联邦节点地址格式无效", "INVALID_RESPONSE", 500, false)
+                throw CloudApiException(err.message ?: "自建服务器地址格式无效", "INVALID_RESPONSE", 500, false)
             }
         return decoded.copy(
             id = decoded.id.trim(),
@@ -1025,7 +1025,7 @@ class OkHttpCloudGatewayApi(
 
     private fun parseLinkedSecretResult(data: JsonObject, fallbackIssuer: String): CloudLinkedServerSecretResult {
         val serverObj = data["server"] as? JsonObject
-            ?: throw CloudApiException("服务器未返回联邦节点信息", "INVALID_RESPONSE", 500, false)
+            ?: throw CloudApiException("服务器未返回自建服务器信息", "INVALID_RESPONSE", 500, false)
         val server = parseLinkedServer(serverObj)
         val secret = data.strictString("oidcClientSecret")?.trim().orEmpty()
         val snippet = data.strictString("oidcEnvSnippet")?.trim().orEmpty()
@@ -1618,16 +1618,16 @@ open class CloudGatewayClient(
 
         fun validateLinkedServerOrigin(rawOrigin: String): String {
             val trimmed = rawOrigin.trim()
-            require(trimmed.isNotEmpty()) { "请输入联邦服务器地址" }
-            require(!trimmed.contains('?') && !trimmed.contains('#')) { "联邦服务器地址不可包含查询参数或锚点" }
+            require(trimmed.isNotEmpty()) { "请输入自建服务器地址" }
+            require(!trimmed.contains('?') && !trimmed.contains('#')) { "自建服务器地址不可包含查询参数或锚点" }
             val normalized = normalizeServerUrl(trimmed)
             val parsed = normalized.toHttpUrl()
             require(parsed.encodedPath.isEmpty() || parsed.encodedPath == "/") {
-                "联邦服务器地址必须是纯源地址，不可包含子路径"
+                "自建服务器地址仅需填写域名或端口，不可包含子路径"
             }
             val host = parsed.host.lowercase()
             require(host !in setOf("0.0.0.0", "::", "[::]")) {
-                "联邦服务器地址不可使用未指定绑定地址"
+                "自建服务器地址不可使用未指定绑定地址"
             }
             return normalized
         }

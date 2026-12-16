@@ -134,7 +134,7 @@ function toolDetailView(detail) {
   }
   if (detail.type === 'worktree_setup') {
     return {
-      summary: [detail.branchName, detail.worktreePath].filter(Boolean).join(' · ') || '工作树准备',
+      summary: [detail.branchName, detail.worktreePath].filter(Boolean).join(' · ') || '准备隔离工作副本',
       body: typeof detail.log === 'string' ? detail.log : '',
       bodyKind: 'code',
     };
@@ -357,7 +357,7 @@ function foldTimelineItem(item, entry, fallbackId) {
       id: String(item.callId || entry.seqStart || fallbackId),
       role: 'tool',
       text: name,
-      card: TOOL_STATUS_LABELS[status] || status || 'tool',
+      card: TOOL_STATUS_LABELS[status] || status || '工具',
       status,
       detail: toolDetailView(item.detail),
     };
@@ -411,7 +411,7 @@ function foldTimelineItem(item, entry, fallbackId) {
         id: String(item.instanceId || entry.seqStart || fallbackId),
         role: 'tool',
         text: 'render_ui',
-        card: item.title || 'Whale UI',
+        card: item.title || '交互界面',
         status: item.streaming === true ? 'running' : 'completed',
         detail: null,
         whaleUi: {
@@ -425,7 +425,7 @@ function foldTimelineItem(item, entry, fallbackId) {
     return {
       id: String(entry.seqStart || fallbackId),
       role: 'meta',
-      text: `交互组件「${item.title || item.componentId || 'generative UI'}」需要在电脑端查看`,
+      text: `交互组件「${item.title || item.componentId || '交互界面'}」需要在电脑端查看`,
     };
   }
   // Unknown wire item types stay visible instead of silently vanishing.

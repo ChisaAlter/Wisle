@@ -344,7 +344,7 @@ test('unexpected exits restart with bounded backoff then give up to error', asyn
   }), true, 'record must land in error');
   const rec = store.loadRegistry(env.root).components.toy;
   assert.equal(rec.pid, null);
-  assert.match(rec.lastError, /code/);
+  assert.match(rec.lastError, /退出码/);
   assert.equal(env.spawned.length, 3, 'no spawn past the restart cap');
   assert.equal(svc._internals.procs.has('toy'), false, 'give-up leaves no proc, child or restart timer behind');
 });

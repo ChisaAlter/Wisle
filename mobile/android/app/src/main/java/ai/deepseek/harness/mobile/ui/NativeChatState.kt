@@ -104,11 +104,11 @@ internal fun formatRelativeSessionTime(updatedAtMs: Long, nowMs: Long = System.c
     val diffMs = (nowMs - updatedAtMs).coerceAtLeast(0L)
     val minutes = diffMs / 60_000L
     if (minutes < 1L) return "刚刚"
-    if (minutes < 60L) return "${minutes}分钟"
+    if (minutes < 60L) return "${minutes} 分钟"
     val hours = minutes / 60L
-    if (hours < 24L) return "${hours}小时"
+    if (hours < 24L) return "${hours} 小时"
     val days = hours / 24L
-    return "${days}天"
+    return "${days} 天"
 }
 
 @Immutable

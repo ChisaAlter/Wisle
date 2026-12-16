@@ -303,7 +303,7 @@ describe('WorkspaceBrowser', () => {
     const b = mount()
     act(() => { b.store.actions.setGroupBy(mode) })
     render(<ShowArchivedListRow {...b.props} />)
-    const toggle = screen.getByRole('switch', { name: '显示底部归档管理区' })
+    const toggle = screen.getByRole('switch', { name: '底部归档区' })
     const header = () => screen.getByRole('treeitem', { name: '已归档' })
     expect((toggle as HTMLInputElement).checked).toBe(true)
     expect(header().getAttribute('aria-expanded')).toBe('false')
@@ -347,7 +347,7 @@ describe('WorkspaceBrowser', () => {
       b.store.actions.setGroupExpanded('project', true)
     })
     render(<ShowArchivedListRow {...b.props} />)
-    const toggle = screen.getByRole('switch', { name: '显示底部归档管理区' })
+    const toggle = screen.getByRole('switch', { name: '底部归档区' })
     expect((toggle as HTMLInputElement).checked).toBe(true)
     expect(screen.getByRole('treeitem', { name: '已归档' }).getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText('archived-history')).toBeNull()
@@ -686,7 +686,7 @@ describe('WorkspaceBrowser', () => {
     expect(screen.getAllByRole('separator')).toHaveLength(2)
     expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual([
       '按工作区', '按工作区树', '单列表', '手动排序', '最近更新',
-      '隐藏已归档', '全部对话（显示已归档）', '仅显示已归档',
+      '隐藏已归档', '全部对话', '仅已归档',
     ])
     expect(screen.getByRole('menuitem', { name: '按工作区' }).querySelector('svg')).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: '手动排序' }).querySelector('svg')).toBeTruthy()
@@ -743,14 +743,14 @@ describe('WorkspaceBrowser', () => {
     }
     expect(screen.getByText('active')).toBeTruthy()
     expect(screen.queryByText('stored')).toBeNull()
-    choose('全部对话（显示已归档）')
+    choose('全部对话')
     expect(b.store.getSnapshot().archivedFilter).toBe('show')
     expect(screen.getByText('active')).toBeTruthy()
     expect(screen.getAllByText('stored')).toHaveLength(1)
     expect(screen.queryByRole('treeitem', { name: '已归档' })).toBeNull()
     expect(b.store.getSnapshot().showArchivedList).toBe(false)
 
-    choose('仅显示已归档')
+    choose('仅已归档')
     expect(screen.queryByText('active')).toBeNull()
     const stored = screen.getByText('stored').closest('[role="treeitem"]')!
     expect(stored.getAttribute('draggable')).not.toBe('true')
@@ -3084,13 +3084,13 @@ describe('WorkspaceBrowser batch selection', () => {
     fireEvent.click(screen.getByRole('button', { name: '清除搜索' }))
     fireEvent.click(screen.getByRole('checkbox', { name: '选择会话“needle-b”' }))
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '仅显示已归档' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '仅已归档' }))
     expect(screen.getByText('已选 0 项')).toBeTruthy()
     const archived = screen.getByRole<HTMLInputElement>('checkbox', { name: '选择会话“needle-stored”' })
     expect(archived.checked).toBe(false)
     fireEvent.click(archived)
     fireEvent.click(screen.getByRole('button', { name: '视图选项' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '全部对话（显示已归档）' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '全部对话' }))
     expect(screen.getByText('已选 0 项')).toBeTruthy()
     expect(b.props.archiveSessionForBatch).not.toHaveBeenCalled()
     expect(b.props.deleteSessionForBatch).not.toHaveBeenCalled()

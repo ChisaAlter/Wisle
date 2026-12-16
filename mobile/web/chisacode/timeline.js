@@ -33,7 +33,7 @@ function timelinePageInfo(payload) {
  */
 async function fetchOlderTimeline(client, agentId, cursor, { limit = 200 } = {}) {
   if (!cursor || typeof cursor.epoch !== 'string' || !Number.isInteger(cursor.seq)) {
-    throw new Error('没有可用的历史游标');
+    throw new Error('没有更多历史记录');
   }
   const payload = await client.fetchAgentTimeline(agentId, {
     direction: 'before',

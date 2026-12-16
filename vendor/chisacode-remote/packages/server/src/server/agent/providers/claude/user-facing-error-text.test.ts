@@ -10,7 +10,7 @@ describe("formatClaudeUserFacingErrorText", () => {
     const formatted = formatClaudeUserFacingErrorText(raw);
 
     expect(formatted).toContain("模型暂时不可用（HTTP 503）");
-    expect(formatted).toContain("账号保护调度器临时故障");
+    expect(formatted).toContain("保护机制临时不可用");
     expect(formatted).not.toContain("选错了模型");
     expect(formatted).toContain("127.0.0.1:6767");
     expect(formatted).not.toContain("API Error:");

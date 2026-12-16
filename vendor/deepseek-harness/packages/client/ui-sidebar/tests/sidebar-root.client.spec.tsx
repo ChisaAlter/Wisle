@@ -1323,7 +1323,7 @@ it.each([false, true])('renders the standalone New Session button above sidebar.
   const bots = screen.getByTestId('bots-section')
   const viewport = document.querySelector('[data-sidebar-scrollport]')!
   expect(newBtn).toBeTruthy()
-  expect(newBtn.textContent).toContain('New Session')
+  expect(newBtn.textContent).toContain('New session')
   expect(viewport.contains(newBtn)).toBe(false)
   expect(newBtn.compareDocumentPosition(bots) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(document.querySelector('[data-dsh-persistent-rail]')).toBeNull()

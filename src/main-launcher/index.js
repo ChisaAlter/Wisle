@@ -151,6 +151,10 @@ function quitApp() {
 // window is hidden, and before-quit is still what tears them down on a real
 // quit. If the tray could not be created we must not strand a windowless
 // process — fall through to the default close.
+function isEnLocale() {
+  return String(loadConfig().locale || '').toLowerCase().startsWith('en');
+}
+
 function supervisedComponentsLabel() {
   try {
     const snap = ipcComponents.contributeStatus()?.components;
@@ -166,7 +170,10 @@ function supervisedComponentsLabel() {
       }
       return c.state === 'running' && (!c.pid || isPidAlive(c.pid));
     }).length : 0;
-    return running > 0 ? `组件运行中：${running} 个` : '无组件运行';
+    if (isEnLocale()) {
+      return running > 0 ? `Components running: ${running}` : 'No components running';
+    }
+    return running > 0 ? `运行中的组件：${running} 个` : '暂无运行中的组件';
   } catch {
     return undefined;
   }
@@ -184,9 +191,19 @@ function bindLauncherClose(win) {
     // launcher config; written via saveConfig (not the renderer whitelist).
     try {
       if (!loadConfig().trayHintShown && systemNotificationsSupported(Notification)) {
+        const isMac = typeof process !== 'undefined' && process.platform === 'darwin';
+        const isEn = String(loadConfig()?.locale || '').toLowerCase().startsWith('en');
         new Notification({
-          title: '已最小化到托盘',
-          body: '双击托盘图标可重新打开启动器；从托盘菜单可完全退出。',
+          title: isEn
+            ? (isMac ? 'Minimized to menu bar' : 'Minimized to system tray')
+            : (isMac ? '已最小化到菜单栏' : '已最小化到系统托盘'),
+          body: isEn
+            ? (isMac
+              ? 'Click the menu bar icon to reopen the launcher, or quit from its menu.'
+              : 'Click the system tray icon to reopen the launcher, or right-click to quit.')
+            : (isMac
+              ? '点击菜单栏图标可重新打开启动器；在菜单栏图标菜单中可完全退出。'
+              : '点击系统托盘图标可重新打开启动器；右键托盘图标可完全退出。'),
         }).show();
         saveConfig({ trayHintShown: true });
       }
@@ -198,12 +215,19 @@ function bindLauncherClose(win) {
 
 /** @param {{tag?: string, latest?: string} | null | undefined} info */
 async function confirmUnverified(info) {
-  const message = `版本 ${info?.tag || info?.latest || ''} 未提供 SHA512SUMS.txt 校验清单，无法验证安装包完整性。仍要下载并安装吗？`;
+  const isEn = isEnLocale();
+  const ver = info?.tag || info?.latest || '';
+  const title = isEn ? 'Unverified installer' : '安装包无法校验';
+  const message = isEn
+    ? `Release ${ver} has no checksum file, so the installer cannot be verified. Download and install anyway?`
+    : `版本 ${ver} 未提供校验文件，无法验证安装包完整性。仍要下载并安装吗？`;
+  const confirmText = isEn ? 'Install anyway' : '仍要安装';
+  const cancelText = isEn ? 'Cancel' : '取消';
   const bridged = await launcherConfirm.ask({
-    title: '安装包无法校验',
+    title,
     body: message,
-    confirmText: '仍要安装',
-    cancelText: '取消',
+    confirmText,
+    cancelText,
     danger: true,
   });
   if (bridged !== null) {
@@ -211,10 +235,10 @@ async function confirmUnverified(info) {
   }
   const result = await dialog.showMessageBox(getLauncherWindow() || undefined, {
     type: 'warning',
-    buttons: ['仍要安装', '取消'],
+    buttons: [confirmText, cancelText],
     defaultId: 1,
     cancelId: 1,
-    title: '安装包无法校验',
+    title,
     message,
     noLink: true,
   });
@@ -223,26 +247,34 @@ async function confirmUnverified(info) {
 
 /** @param {{latest?: string, version?: string, notes?: unknown}} check */
 async function confirmUpdateAsk(check) {
+  const isEn = isEnLocale();
   const notes = plainReleaseNotes(check?.notes);
-  const body = `是否更新到 ${check.latest || check.version || ''}？`
-    + '\n启动器将下载完整安装包。增量更新可在已安装的桌面程序中选择。'
+  const ver = check.latest || check.version || '';
+  const title = isEn ? 'Update available' : '发现新版本';
+  const question = isEn ? `Update to ${ver}?` : `是否更新到 ${ver}？`;
+  const body = question
+    + (isEn
+      ? '\nThe launcher will download the full installer. Incremental updates are available inside the installed desktop app.'
+      : '\n启动器将下载完整安装包。增量更新可在已安装的桌面端中选择。')
     + (notes ? `\n\n${notes}` : '');
+  const confirmText = isEn ? 'Full download' : '完整下载';
+  const cancelText = isEn ? 'Later' : '稍后';
   const bridged = await launcherConfirm.ask({
-    title: '发现新版本',
+    title,
     body,
-    confirmText: '完全下载',
-    cancelText: '稍后',
+    confirmText,
+    cancelText,
   });
   if (bridged !== null) {
     return bridged;
   }
   const result = await dialog.showMessageBox(getLauncherWindow() || undefined, {
     type: 'question',
-    buttons: ['完全下载', '稍后'],
+    buttons: [confirmText, cancelText],
     defaultId: 0,
     cancelId: 1,
-    title: '发现新版本',
-    message: `是否更新到 ${check.latest || check.version || ''}？`,
+    title,
+    message: question,
     detail: notes || undefined,
     noLink: true,
   });
@@ -263,7 +295,7 @@ async function gateInstallUpdate(onProgress, check) {
       ok: false,
       status: 'error',
       error: blocked.error,
-      message: '存在未恢复的导入事务，已阻止安装',
+      message: '存在未恢复的数据导入任务，已阻止安装',
       pendingTxns: blocked.pendingTxns,
     };
   }
@@ -461,6 +493,7 @@ if (gotLock) {
         onQuit: quitApp,
         toolTip: LAUNCHER_NAME,
         statusLabel: supervisedComponentsLabel,
+        locale: () => loadConfig().locale,
       });
     } catch (error) {
       trace(`tray create failed: ${error instanceof Error && error.stack ? error.stack : String(error)}`);

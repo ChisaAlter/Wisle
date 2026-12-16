@@ -38,8 +38,8 @@ let componentsMounted = false;
 let lastConfig = /** @type {any} */ (null);
 /** @param {boolean} slim */
 const autoStartDesc = (slim) => (slim
-  ? lt('launcher.settings.autoStartDescSlim', '独立保存于启动器配置（不同步桌面端「通用设置」）。开启后启动器冷启动会自动启动已安装的桌面端；关闭则仅打开启动器。存在更新确认、待导入或上次启动失败时不自动启动。')
-  : lt('launcher.settings.autoStartDescFull', '与桌面端「通用设置 → 启动时」同步。否：仅打开启动器；是：跳过启动器直接进桌面（启动器仍可从托盘右键打开）。存在更新确认、待导入或上次启动失败时不自动启动。'));
+  ? lt('launcher.settings.autoStartDescSlim', '仅保存于启动器；启动时自动打开桌面端（有更新、待导入或异常时暂停）。')
+  : lt('launcher.settings.autoStartDescFull', '与桌面端设置同步；开启后直接启动桌面端（有更新、待导入或异常时暂停）。'));
 
 /** @param {boolean} visible @param {any} [api] */
 function setVersionCancelVisible(visible, api = pageShell()) {
@@ -71,8 +71,8 @@ function renderInstallCard(status) {
   card.hidden = !missing;
   if (!missing) return;
   $('install-lede').textContent = launcherPackage
-    ? lt('launcher.home.installLedeSlim', '未检测到本机安装的桌面端。选择下载线路后安装，安装完成后可在本窗口启动。')
-    : lt('launcher.home.installLedeSource', '未检测到本机安装的正式版。可先下载安装（不影响当前源码运行），或直接启动源码版。');
+    ? lt('launcher.home.installLedeSlim', '未安装桌面端，选择线路后下载安装。')
+    : lt('launcher.home.installLedeSource', '未安装正式版，可下载安装或直接运行源码版。');
   renderRouteControls(status);
 }
 
@@ -179,7 +179,7 @@ function installWaitingLine(prefix, result, waitFallback) {
 function applyInstallOutcome(prefix, result, { waitFallback = '安装结果待确认。请检查安装向导与系统授权，完成后刷新状态。' } = {}) {
   if (!result) return;
   if (result.manualInstall) {
-    setProgressLine(prefix, 'waiting', result.message || '已打开安装映像，请将 Wisle 拖入 Applications 完成更新，完成后重新打开应用。');
+    setProgressLine(prefix, 'waiting', result.message || '已打开安装映像，请将 Wisle 拖入「应用程序」文件夹完成更新，完成后重新打开应用。');
     return;
   }
   if (result.status === 'installed') {
@@ -238,21 +238,21 @@ async function installRuntime() {
 function homeDiagnosticsBit(desktop, last) {
   if (desktopActionBusy()) return '';
   if (desktopActionError || (!desktopIsRunning(desktop) && last && last.ok === false)) {
-    return lt('launcher.home.statusDiagFailed', '启动或关闭未完成，详见启动诊断');
+    return lt('launcher.home.statusDiagFailed', '启动异常，详见启动诊断');
   }
   const recoveryApi = /** @type {any} */ (window).launcherRecovery;
   if (typeof recoveryApi?.skippedBuiltins === 'function' && recoveryApi.skippedBuiltins(last)?.length) {
-    return lt('launcher.home.statusDiagSkippedBuiltins', '部分内置功能未加载，详见启动诊断');
+    return lt('launcher.home.statusDiagSkippedBuiltins', '部分组件未加载，详见启动诊断');
   }
   return '';
 }
 
 /** @param {any} status @param {any} desktop @param {boolean} missing */
 function homeStatusBits(status, desktop, missing) {
-  const bits = missing ? [lt('launcher.home.statusMissing', '尚未安装桌面端')] : [];
+  const bits = missing ? [lt('launcher.home.statusMissing', '未安装')] : [];
   if (!missing && desktop?.state) bits.push(lt('launcher.home.statusDesktop', '桌面端{state}', { state: desktopStateLabel(desktop.state) }));
   const recovery = status?.recovery || status?.desktop?.pluginRecovery;
-  if (recovery?.skipUserPlugins) bits.push(lt('launcher.home.statusSkipPlugins', '当前跳过用户插件'));
+  if (recovery?.skipUserPlugins) bits.push(lt('launcher.home.statusSkipPlugins', '安全模式'));
   const diag = homeDiagnosticsBit(desktop, status?.lastStart);
   if (diag) bits.push(diag);
   if (desktopOperation) bits.push(lt('launcher.home.statusWaited', '已等待 {seconds} 秒', { seconds: Math.floor((Date.now() - desktopOperation.startedAt) / 1000) }));
@@ -489,7 +489,7 @@ function centerNotice(view) {
     downloading: ['launcher.center.downloading', '正在下载 {version}{percent}', { version, percent }, 'launcher.center.actionProgress', '查看进度'],
     paused: ['launcher.center.paused', '{version} 下载已暂停{percent}', { version, percent }, 'updateCenter.action.resume', '继续下载'],
     verifying: ['launcher.center.verifying', '正在校验 {version}', { version }, 'launcher.center.actionView', '查看'],
-    ready: ['launcher.center.ready', '{version} 已准备好，可以安装', { version }, 'updateCenter.action.installNow', '安装并重启'],
+    ready: ['launcher.center.ready', '{version} 可安装', { version }, 'updateCenter.action.installNow', '安装并重启'],
     installing: ['launcher.center.installing', '正在安装 {version}', { version }, 'launcher.center.actionView', '查看'],
     error: ['launcher.center.error', '{version} 更新未完成', { version }, 'launcher.center.actionReason', '查看原因'],
   });
@@ -555,7 +555,7 @@ function updateCheckNotice(check) {
     return { title: '已安装', body: check.hint || '桌面端已安装，可以启动。', tone: 'success' };
   }
   if (check?.status === 'available') {
-    return { title: '发现新版本', body: `最新版本 v${String(check.latest || check.stableVersion).replace(/^v/i, '')}。可在首页或版本管理中更新。` };
+    return { isAvailable: true, title: '发现新版本', body: `最新版本 v${String(check.latest || check.stableVersion).replace(/^v/i, '')}。可在首页或版本管理中更新。` };
   }
   if (check?.status === 'none') {
     return { title: '暂无可用更新', body: check.hint || '未找到可用的发布版本，请稍后重新检查。' };
@@ -718,7 +718,7 @@ async function checkUpdateNow() {
   // A new version opens the inline update card; "nothing to do" outcomes
   // answer on the buttons themselves. Failures are written on the page; only
   // hints need a notice.
-  if (notice.title === '发现新版本') return;
+  if (notice.isAvailable || notice.title === '发现新版本') return;
   if (!result?.hint && (result?.status === 'current' || result?.status === 'none')) {
     const label = result.status === 'current' ? lt('launcher.versions.upToDate', '已是最新') : lt('launcher.home.noUpdate', '暂无更新');
     buttons.forEach((button) => { if (button) window.shellFeedback.buttonDone(button, label); });
@@ -778,7 +778,7 @@ async function installDelta(tag, button) {
       return;
     }
     paintProgress('update-progress', { phase: 'error', mode: 'delta' });
-    $('update-progress').textContent = `${errText(result, '增量更新失败')}。可返回版本列表选择完全下载。`;
+    $('update-progress').textContent = `${errText(result, '增量更新失败')}。可返回版本列表选择完整下载。`;
     hintUnlessShown('update-progress', $('update-progress').textContent);
   } catch (error) {
     paintProgress('update-progress', { phase: 'error' });

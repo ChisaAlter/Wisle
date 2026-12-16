@@ -168,7 +168,7 @@ function fileEntryRow(entry, { onOpen }) {
   name.textContent = entry.name;
   const meta = document.createElement('span');
   meta.className = 'file-path';
-  meta.textContent = entry.kind === 'directory' ? '文件夹' : entry.kind === 'other' ? '不是普通文件，无法打开' : fileSize(entry.size);
+  meta.textContent = entry.kind === 'directory' ? '文件夹' : entry.kind === 'other' ? '暂不支持预览此类型文件' : fileSize(entry.size);
   main.append(name, meta);
   button.append(icon, main);
   button.addEventListener('click', () => onOpen(entry));
@@ -314,7 +314,7 @@ function fileBrowserNodes(pane) {
     filter.classList.add('ext-filter');
     nodes.push(filter);
   }
-  if (pane.truncated) nodes.push(descNode('目录项达到电脑端上限，此处仅显示返回的条目。'));
+  if (pane.truncated) nodes.push(descNode(state.transport === 'cloud' ? '目录项数量达到上限，此处仅显示部分条目。' : '目录项达到电脑端上限，此处仅显示返回的条目。'));
   paint();
   nodes.push(list);
   return nodes;

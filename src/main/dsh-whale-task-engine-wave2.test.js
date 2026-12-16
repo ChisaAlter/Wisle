@@ -374,7 +374,7 @@ test('autoAdvance starts next unblocked pending card while keeping finished card
 
   // Admission lock blocks start.
   fx.setAdmission(false);
-  await assert.rejects(fx.service.start(c1.id), /准入已锁定/);
+  await assert.rejects(fx.service.start(c1.id), /应用正在退出或维护/);
   fx.setAdmission(true);
 
   const started1 = await fx.service.start(c1.id);

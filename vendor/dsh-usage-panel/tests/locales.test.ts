@@ -76,7 +76,7 @@ test('zh active resolves Chinese text (no raw keys)', () => {
   const i18n = createI18n(new FakeLocaleRuntime('zh'))
   assert.equal(i18n.t('nav.label'), '用量与费用')
   assert.equal(i18n.t('kpi.hitRate'), '缓存命中率')
-  assert.equal(i18n.t('kpi.sessions.detail', { total: 58, main: 1, subagent: 2 }), '总会话 58 · 有用量会话：主 1 · 子代理 2')
+  assert.equal(i18n.t('kpi.sessions.detail', { total: 58, main: 1, subagent: 2 }), '共 58 · 主会话 1 · 子智能体 2')
 })
 
 test('en active resolves English text', () => {
@@ -130,7 +130,7 @@ test('status.fresh + formatClock avoids duplicate UTC, empty copy uses Wisle, an
   assert.equal(enFresh.match(/UTC/g)?.length ?? 0, 1)
 
   const zhFresh = zh.t('status.fresh', { time: formatClock(ts, 'zh-CN') })
-  assert.equal(zhFresh, '数据更新于 10:25 · UTC')
+  assert.equal(zhFresh, '更新于 10:25 UTC')
 
   for (const text of [
     en.t('source.magpie', { calls: 1026, from: '2026-10-08', to: '2026-12-04' }),
@@ -152,7 +152,7 @@ test('status.fresh + formatClock avoids duplicate UTC, empty copy uses Wisle, an
     assert.equal(hint.includes('Wisle'), true)
   }
 
-  assert.equal(zh.t('billing.priceUnit'), '元 / 百万 tokens')
+  assert.equal(zh.t('billing.priceUnit'), '元 / 百万 Tokens')
   assert.equal(en.t('billing.priceUnit'), 'CNY / 1M tokens')
   assert.deepEqual(Object.keys(zhCN).sort(), Object.keys(enUS).sort())
 })

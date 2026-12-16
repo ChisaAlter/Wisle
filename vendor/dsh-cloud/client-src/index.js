@@ -3,7 +3,7 @@
  */
 
 import * as React from 'react';
-import { NS, en, zh } from './locales.js';
+import { NS, en, setActiveCloudLocale, zh } from './locales.js';
 import { installCloudStyles } from './styles.js';
 import { createCloudStore } from './cloud-store.js';
 import { createDeepSeekAccountStore } from './deepseek-account-store.js';
@@ -56,6 +56,15 @@ export function apply(ctx) {
   const useDeepSeekState = () => React.useSyncExternalStore(deepseekStore.subscribe, deepseekStore.getSnapshot, deepseekStore.getSnapshot);
 
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-cloud: dictionaries');
+  ctx.effect(() => {
+    const syncLocale = () => setActiveCloudLocale(ctx.locale?.current);
+    syncLocale();
+    const unsub = typeof ctx.locale?.subscribe === 'function' ? ctx.locale.subscribe(syncLocale) : null;
+    return () => {
+      if (typeof unsub === 'function') unsub();
+      setActiveCloudLocale('zh');
+    };
+  }, 'dsh-cloud: active-locale');
   ctx.effect(installCloudStyles, 'dsh-cloud: styles');
 
   let injectedConnection = null;

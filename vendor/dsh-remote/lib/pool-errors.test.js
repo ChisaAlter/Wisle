@@ -6,7 +6,7 @@ test('a credential-store failure rejects before attempting SSH and keeps the pro
   const pool = new SshPool({ host: '127.0.0.1', port: 1, username: 'synthetic', hostKeyMode: 'verify' });
   pool.passwordResolver = async () => { throw new Error('SECRET keychain diagnostic'); };
   await assert.rejects(pool.connect(), error => {
-    assert.match(error.message, /解锁系统密钥库/);
+    assert.match(error.message, /解锁系统密钥链/);
     assert.doesNotMatch(error.message, /SECRET|ECONNREFUSED/);
     return true;
   });

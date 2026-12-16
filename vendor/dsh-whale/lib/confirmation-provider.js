@@ -24,7 +24,7 @@ export const CONFIRM_TIMEOUT_MS = 240_000;
 export const CONFIRM_TOOL_TIMEOUT_MS = 250_000;
 
 export const DECLINED_TEXT = '用户拒绝了这次操作，不要重试，除非用户再次明确要求。';
-export const NEEDS_YOU_PENDING_TEXT = '当前操作已转入 Needs You 等待审批，在用户明确批准前未执行。';
+export const NEEDS_YOU_PENDING_TEXT = '当前操作已转入待处理列表等待审批，在用户明确批准前未执行。';
 export { ABORTED_TEXT, NON_OWNER_IM_REFUSAL_TEXT, UNATTENDED_REFUSAL_TEXT };
 
 const PROVIDER_STATE_SYMBOL = Symbol.for('whaleisle.dsh-whale.confirmationProviderState');

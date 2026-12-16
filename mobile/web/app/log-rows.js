@@ -370,7 +370,7 @@ function turnProcessNode(group) {
   const labels = [];
   if (group.toolCalls > 0) labels.push(`${group.toolCalls} 次工具调用`);
   if (group.messages > 0) labels.push(`${group.messages} 条消息`);
-  if (group.subagents > 0) labels.push(`${group.subagents} 个 subagent`);
+  if (group.subagents > 0) labels.push(`${group.subagents} 个子智能体`);
   const label = labels.length ? labels.join(' · ') : '已思考';
   const node = document.createElement('div');
   node.className = 'turn-process';
@@ -449,7 +449,7 @@ function messageImageNode(image, className) {
     if (!owner.owns()) return;
     const failed = document.createElement('span');
     failed.className = `${className} image-failed`;
-    failed.textContent = `图片无法读取：${error?.message || '电脑没有响应'}`;
+    failed.textContent = `图片无法读取：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`;
     button.replaceWith(failed);
   });
   return button;
@@ -654,7 +654,7 @@ export function queuePanelNode(queue) {
       button.className = className;
       button.textContent = label;
       button.disabled = !available || !enabled;
-      buttonBusy(button, state.queueBusy === `${kind}:${item.id}`, { label: `${label}中…` });
+      buttonBusy(button, state.queueBusy === `${kind}:${item.id}`, { label: kind === 'steer' ? '发送中…' : `${label}中…` });
       button.addEventListener('click', () => {
         if (kind === 'edit') {
           clearExclusiveDialogs();
@@ -694,7 +694,7 @@ export async function updateQueueItem(item, kind, text = '') {
     setToast(kind === 'remove' ? '已从队列删除' : kind === 'steer' ? '已转入当前回复' : '已保存修改', { tone: 'success', holdMs: 1600 });
     return true;
   } catch (error) {
-    if (owner.owns()) operationError(`队列操作失败：${error?.message || '电脑没有响应'}`, () => updateQueueItem(item, kind, text));
+    if (owner.owns()) operationError(`队列操作失败：${error?.message || (state.transport === 'cloud' ? '云端服务无响应' : '电脑端无响应')}`, () => updateQueueItem(item, kind, text));
     return false;
   } finally {
     if (owner.owns()) {

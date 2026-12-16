@@ -262,7 +262,7 @@ export function createModelSyncExtras({ cloudStore, useCloudState }) {
         setUploadTarget(null);
         pushFeedback('ok', t('modelSync.offNotice'));
       } else {
-        pushFeedback('error', res?.error || 'Credential unsync failed');
+        pushFeedback('error', res?.error || t('modelSync.unsyncFailed'));
       }
     };
 
@@ -302,7 +302,7 @@ export function createModelSyncExtras({ cloudStore, useCloudState }) {
         setUploadTarget(null);
         pushFeedback('ok', t('modelSync.onNotice'));
       } else {
-        pushFeedback('error', res?.error || 'Credential sync failed');
+        pushFeedback('error', res?.error || t('modelSync.syncFailed'));
       }
     };
 

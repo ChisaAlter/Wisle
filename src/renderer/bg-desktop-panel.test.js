@@ -402,5 +402,5 @@ test('bg-desktop-panel.js incrementally prepends new events without replacing ex
   assert.equal(eventList.children[0].textContent, '[10:00:05] 后台桌面已就绪');
   assert.equal(eventList.children[1], firstNode, 'existing event DOM node must be preserved');
   assert.equal(byId.get('phase-badge').textContent, '运行中');
-  assert.equal(byId.get('session-meta').textContent, 'Session 2 | 窗口模式: pip');
+  assert.equal(byId.get('session-meta').textContent, '子会话 2 · 窗口模式：画中画');
 });

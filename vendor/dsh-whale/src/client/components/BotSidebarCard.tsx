@@ -567,7 +567,7 @@ export function BotSidebarCard({
                   data-dsh-bots-reorder="up"
                   disabled={!canMoveUp}
                   aria-label={zh ? `将 ${bot.name} 上移` : `Move ${bot.name} up`}
-                  title={zh ? '上移 (Alt+↑)' : 'Move up (Alt+Up)'}
+                  title={zh ? '上移（Alt+↑）' : 'Move up (Alt+Up)'}
                   onClick={(e) => {
                     e.stopPropagation();
                     onMoveUp?.();
@@ -581,7 +581,7 @@ export function BotSidebarCard({
                   data-dsh-bots-reorder="down"
                   disabled={!canMoveDown}
                   aria-label={zh ? `将 ${bot.name} 下移` : `Move ${bot.name} down`}
-                  title={zh ? '下移 (Alt+↓)' : 'Move down (Alt+Down)'}
+                  title={zh ? '下移（Alt+↓）' : 'Move down (Alt+Down)'}
                   onClick={(e) => {
                     e.stopPropagation();
                     onMoveDown?.();

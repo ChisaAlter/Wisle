@@ -360,10 +360,10 @@ describe('TerminalDrawer', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Split left/right' }))
       await screen.findByRole('log', { name: `pty-${index}` })
     }
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Split left/right (max 4 per group)' }).disabled).toBe(true)
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Split top/bottom (max 4 per group)' }).disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Split left/right (max 4 per group)' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Split top/bottom (max 4 per group)' }))
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Split left/right (max 4)' }).disabled).toBe(true)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Split top/bottom (max 4)' }).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Split left/right (max 4)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Split top/bottom (max 4)' }))
     expect(screen.queryByRole('log', { name: 'pty-5' })).toBeNull()
   })
 

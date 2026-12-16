@@ -251,7 +251,7 @@ describe('DiffPanel', () => {
       diff: { files: [] },
       entries: { ok: true, entries: [] },
     })
-    expect(await screen.findByText('No net changes in this selection.')).toBeTruthy()
+    expect(await screen.findByText('No changes')).toBeTruthy()
     cleanup()
     mount({ cwd: undefined, status: { refName: 'main' }, diff: SAMPLE })
     expect(screen.getByText('A workspace is required to review diffs.')).toBeTruthy()
@@ -349,7 +349,7 @@ describe('DiffPanel', () => {
       diff: { files: [] },
       entries: null,
     })
-    expect(await screen.findByText('No net changes in this selection.')).toBeTruthy()
+    expect(await screen.findByText('No changes')).toBeTruthy()
   })
 
   it('unmounts a pending load, confirms modal close, and shows truncated porcelain', async () => {
@@ -420,7 +420,7 @@ describe('DiffPanel', () => {
       diff: SAMPLE,
       entries: { ok: true },
     })
-    expect(await screen.findByText('No net changes in this selection.')).toBeTruthy()
+    expect(await screen.findByText('No changes')).toBeTruthy()
     expect(screen.queryByText('README.md')).toBeNull()
   })
 
@@ -564,7 +564,7 @@ describe('DiffPanel', () => {
       // The spec's `t` stub does not interpolate; assert the note exists and carries the old path's dict slot.
       expect(document.querySelector('[data-diff-note="renamed"]')?.textContent).toContain('Renamed from')
     })
-    expect(screen.getByText('Binary or oversized file; no line diff')).toBeTruthy()
+    expect(screen.getByText('Binary or large file')).toBeTruthy()
     expect(document.querySelector('[data-diff-note="too-large"]')?.textContent)
       .toBe('Untracked text file exceeds size limit; line diff omitted')
   })

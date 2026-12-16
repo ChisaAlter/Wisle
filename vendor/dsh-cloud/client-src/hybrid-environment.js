@@ -11,6 +11,7 @@ import {
 } from './HybridIcons.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
 import { targetUnavailable } from './execution-location.js';
+import { getActiveCloudLocale, translateCloud } from './locales.js';
 import { isDeviceOnline } from '../../../src/shared/cloud-multiplexer/device-status.js';
 
 const { decodeCloudId } = muxPkg;
@@ -52,7 +53,7 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
       triggerLabel: localHostname,
       triggerDotClass: state.tunnelConnected ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot',
       envSubtitle: t('sessionEnv.cloudLocalSubtitle'),
-      locationHint: t(state.tunnelConnected ? 'machine.cloudLocalFiles' : 'machine.offline'),
+      locationHint: state.tunnelConnected ? '' : t('machine.offline'),
     };
   }
   const matchedOther = matchedDevices[0] || null;
@@ -72,7 +73,7 @@ function resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, local
       triggerLabel: resolvedName,
       triggerDotClass: online ? 'dshc-machineDot dshc-machineDotOnline' : 'dshc-machineDot',
       envSubtitle: t('sessionEnv.deviceSubtitle'),
-      locationHint: t(online ? 'machine.pairedFiles' : 'machine.offline'),
+      locationHint: online ? '' : t('machine.offline'),
     };
   }
   return {
@@ -117,7 +118,7 @@ export function resolveConversationEnvironment({
         triggerLabel: String(activeSshMachine.name || activeSshMachine.host),
         triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
         envSubtitle: t('sessionEnv.sshSubtitle'),
-        locationHint: t('machine.sshFiles'),
+        locationHint: '',
       };
     }
     return {
@@ -125,7 +126,7 @@ export function resolveConversationEnvironment({
       triggerLabel: localHostname,
       triggerDotClass: 'dshc-machineDot dshc-machineDotOnline',
       envSubtitle: t('sessionEnv.localSubtitle'),
-      locationHint: t('machine.localFiles'),
+      locationHint: '',
     };
   }
   if (badgeKind === 'cloud-unconfirmed') {
@@ -141,7 +142,7 @@ export function resolveConversationEnvironment({
       triggerLabel: t('machine.cloud'),
       triggerDotClass: 'dshc-machineDot dshc-machineDotCloud',
       envSubtitle: t('sessionEnv.cloudSandboxSubtitle'),
-      locationHint: t('machine.cloudFiles'),
+      locationHint: '',
     };
   }
   return resolveCloudLocalConversationEnv({ sessionId, sessionMeta, state, localHostname, t });
@@ -241,7 +242,7 @@ export function buildConversationMenuItems({
         { className: 'dshc-sessionEnvInfo' },
         h('span', { className: 'dshc-sessionEnvTitle' }, triggerLabel),
         h('span', { className: 'dshc-sessionEnvSub' }, envSubtitle),
-        h('span', { className: 'dshc-locationHint' }, locationHint),
+        locationHint ? h('span', { className: 'dshc-locationHint' }, locationHint) : null,
       ),
       h('span', { className: triggerDotClass, 'aria-hidden': 'true' }),
     ),
@@ -537,7 +538,7 @@ export async function createAndOpenLocalWorkspace({ chosenPath, cloudStore, uiWo
     ? await cloudStore.runWithCreateTarget({ backend: 'local', mode: 'local', endpoint: 'workspace/create', path: chosenPath }, invokeCreate)
     : await invokeCreate();
   if (!created?.workspaceId || decodeCloudId(created.workspaceId)) {
-    throw new Error('Failed to create local workspace');
+    throw new Error(translateCloud(getActiveCloudLocale(), 'machine.localCreateFailed'));
   }
   if (typeof uiWorkspaceSvc?.openWorkspace === 'function') {
     let committed = false;

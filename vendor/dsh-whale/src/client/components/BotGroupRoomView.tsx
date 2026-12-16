@@ -691,7 +691,7 @@ function TurnStepsDisclosure({ turn, zh }: { turn: GroupTurnRecord; zh: boolean 
 
   const label = steps.length === 1 && steps[0].kind === 'thinking'
     ? (zh ? '思考过程' : 'Thinking')
-    : (zh ? `思考与工具步骤 (${steps.length})` : `Steps & tools (${steps.length})`);
+    : (zh ? `思考与工具步骤（${steps.length}）` : `Steps & tools (${steps.length})`);
 
   return (
     <div className="dsh-bots-turn-steps">
@@ -1079,7 +1079,7 @@ export function BotGroupRoomView() {
     ? (memberBots.find((b) => b.id === replyModeObj.coordinatorBotId)?.name ?? memberBots[0]?.name ?? '')
     : '';
   const audienceLabel = replyModeObj.kind === 'coordinator' && draftAudience !== 'invalid' && !draftAudience.addressed
-    ? (zh ? `协调者：${coordBotName}（先出计划再审批）` : `Coordinator: ${coordBotName} (plan-gate)`)
+    ? (zh ? `协调者：${coordBotName}（计划审批）` : `Coordinator: ${coordBotName} (plan approval)`)
     : formatBotGroupAudience(draftAudience, sharedGroup, memberBots, tr);
 
   const appendImageFiles = async (files: File[]) => {
@@ -1713,16 +1713,16 @@ export function BotGroupRoomView() {
                           <IconShield size={13} />
                           <span>
                             {awaitingPlan
-                              ? (zh ? '协调者执行计划 · 待你批准' : 'Coordinator Plan · Awaiting approval')
-                              : (zh ? '协调者执行计划' : 'Coordinator Plan')}
+                              ? (zh ? '执行计划 · 待审批' : 'Execution plan · Awaiting approval')
+                              : (zh ? '执行计划' : 'Execution plan')}
                           </span>
                         </span>
                         <span className="dsh-bots-row-left" style={{ gap: 6 }}>
                           {planSteps.length > 0 && (
                             <span className="dsh-bots-badge">
                               {zh
-                                ? `${planSteps.length} 步骤 · Worktree 隔离`
-                                : `${planSteps.length} ${planSteps.length === 1 ? 'step' : 'steps'} · Worktree isolated`}
+                                ? `${planSteps.length} 步骤 · 隔离工作副本`
+                                : `${planSteps.length} ${planSteps.length === 1 ? 'step' : 'steps'} · Isolated worktree`}
                             </span>
                           )}
                           <span
@@ -1736,7 +1736,14 @@ export function BotGroupRoomView() {
                                     : 'dsh-bots-badge-accent'
                             }`}
                           >
-                            {activePlan?.status || (awaitingPlan ? 'awaiting_approval' : 'running')}
+                            {({
+                              awaiting_approval: zh ? '待审批' : 'Awaiting approval',
+                              running: zh ? '执行中' : 'Running',
+                              completed: zh ? '已完成' : 'Completed',
+                              failed: zh ? '失败' : 'Failed',
+                              rejected: zh ? '已拒绝' : 'Rejected',
+                            } as Record<string, string>)[activePlan?.status || (awaitingPlan ? 'awaiting_approval' : 'running')]
+                              ?? (activePlan?.status || (awaitingPlan ? 'awaiting_approval' : 'running'))}
                           </span>
                         </span>
                       </div>
@@ -1779,7 +1786,7 @@ export function BotGroupRoomView() {
                                     {verifyOutcome === 'failed' && (
                                       <span className="dsh-bots-badge dsh-bots-badge-danger" data-dsh-bots-step-verify="failed">
                                         {zh
-                                          ? `校验失败${typeof step.verifyExitCode === 'number' ? ` (${step.verifyExitCode})` : ''}`
+                                          ? `校验失败${typeof step.verifyExitCode === 'number' ? `（${step.verifyExitCode}）` : ''}`
                                           : `Verify failed${typeof step.verifyExitCode === 'number' ? ` (${step.verifyExitCode})` : ''}`}
                                       </span>
                                     )}
@@ -1801,7 +1808,7 @@ export function BotGroupRoomView() {
                       {awaitingPlan && (
                         <div className="dsh-bots-row">
                           <span className="dsh-bots-muted">
-                            {zh ? '批准后按并发 ≤3、深度 ≤6 与防环规则分派执行。' : 'Dispatches with max concurrency 3 and loop guards upon approval.'}
+                            {zh ? '批准后将按并发限制安全执行。' : 'Runs safely with concurrency guards upon approval.'}
                           </span>
                           <button
                             type="button"
@@ -2051,7 +2058,9 @@ export function BotGroupRoomView() {
             ref={textareaRef}
             className="dsh-bots-group-composer-input"
             rows={2}
-            placeholder={zh ? '发消息给鱼群成员… 输入 @ 提及大肥鱼队友，支持 Ctrl+V 粘贴图片' : 'Message the group… Type @ to mention or paste images'}
+            placeholder={zh
+              ? `发消息… @ 提及队友，${typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '') ? '⌘V' : 'Ctrl+V'} 粘贴图片`
+              : 'Message the group… @ to mention, paste images'}
             value={draft}
             onPaste={handlePaste}
             onChange={(e) => {

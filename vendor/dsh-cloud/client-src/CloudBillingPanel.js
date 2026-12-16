@@ -39,6 +39,27 @@ function formatBillingMoney(cents, currency = 'USD') {
   return `${sign}${formatted} ${code}`;
 }
 
+const LEDGER_KIND_KEYS = Object.freeze({
+  usage: 'account.billingKind.usage',
+  topup: 'account.billingKind.topup',
+  credit: 'account.billingKind.credit',
+  refund: 'account.billingKind.refund',
+  adjustment: 'account.billingKind.adjustment',
+  subscription: 'account.billingKind.subscription',
+});
+
+/**
+ * Translate raw billing ledger kinds into localized labels.
+ * @param {unknown} rawKind
+ * @param {Function} t
+ * @returns {string}
+ */
+function formatLedgerKind(rawKind, t) {
+  const normalized = typeof rawKind === 'string' ? rawKind.trim().toLowerCase() : '';
+  const key = /** @type {Record<string, string>} */ (LEDGER_KIND_KEYS)[normalized || 'usage'];
+  return key ? t(key) : String(rawKind || t('account.billingKind.usage'));
+}
+
 /** @param {{ ledger: Array<Record<string, any>>, currency: string, t: Function }} props */
 function BillingLedgerList({ ledger, currency, t }) {
   if (!Array.isArray(ledger) || ledger.length === 0) {
@@ -49,7 +70,8 @@ function BillingLedgerList({ ledger, currency, t }) {
     { className: 'dshc-list', 'data-cloud-billing': 'ledger' },
     ledger.slice(0, 10).map((entry, idx) => {
       const id = String(entry?.id || idx);
-      const desc = entry?.description || entry?.kind || id;
+      const kindLabel = formatLedgerKind(entry?.kind, t);
+      const desc = entry?.description || kindLabel || id;
       return h(
         'div',
         { key: id, className: 'dshc-listItem', 'data-cloud-ledger-item': id },
@@ -57,7 +79,7 @@ function BillingLedgerList({ ledger, currency, t }) {
           'div',
           { className: 'dshc-col' },
           h('span', null, desc),
-          h('span', { className: 'dshc-caption dshc-mono' }, entry?.kind || 'usage'),
+          h('span', { className: 'dshc-caption' }, kindLabel),
         ),
         h('span', { className: 'dshc-mono' }, formatBillingMoney(entry?.amountCents, currency)),
       );

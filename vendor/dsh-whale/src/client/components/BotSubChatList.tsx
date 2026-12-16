@@ -228,7 +228,7 @@ function BotChatWorkerRows({
         const key = workerRowKey(worker, `${keyPrefix}-w-${idx}`);
         const menuKey = `worker:${key}`;
         const name = worker.title ?? worker.label ?? worker.statusText ?? (zh ? '后台任务' : 'Worker');
-        const status = worker.state === 'preparing' || worker.state === 'queued' ? (zh ? '等待接单' : 'Pending')
+        const status = worker.state === 'preparing' || worker.state === 'queued' ? (zh ? '等待接收' : 'Pending')
           : worker.state === 'parked' ? (zh ? '等待重连' : 'Reconnecting')
           : worker.state === 'verifying' ? (zh ? '验证中' : 'Verifying') : '';
         const label = status ? name + ' · ' + status : name;
@@ -289,7 +289,7 @@ function BotChatWorkerRows({
                   <button
                     type="button"
                     className="dsh-bots-icon-btn dsh-bots-icon-btn-sm dsh-bots-subrow-more-btn"
-                    aria-label={zh ? '更多子代理操作' : 'Worker actions'}
+                    aria-label={zh ? '更多子智能体操作' : 'Worker actions'}
                     aria-haspopup="menu"
                     aria-expanded={menuOpen}
                     onClick={(e) => {
@@ -661,7 +661,7 @@ export function BotSubChatList({ bot, now, hideSleepingWorkers }: BotSubChatList
         <AccessibleMenu
           open
           onClose={() => setMenuState(null)}
-          ariaLabel={menuState.kind === 'chat' ? (zh ? '对话操作菜单' : 'Chat actions') : (zh ? '子代理操作菜单' : 'Worker actions')}
+          ariaLabel={menuState.kind === 'chat' ? (zh ? '对话操作菜单' : 'Chat actions') : (zh ? '子智能体操作菜单' : 'Worker actions')}
           triggerEl={menuState.triggerEl}
           contextTriggerEl={menuState.contextTriggerEl}
           className="dsh-bots-chat-row-menu"

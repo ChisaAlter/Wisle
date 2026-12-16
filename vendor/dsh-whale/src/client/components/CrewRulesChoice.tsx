@@ -13,8 +13,8 @@ export function CrewRulesChoice({ zh, checked, onChange }: CrewRulesChoiceProps)
       </span>
       <span className="dsh-bots-muted">
         {zh
-          ? '默认只关联会话，保留历史、模型、工具和权限。勾选后每轮读取队友的 CREW.md，不共享私人笔记和其他任务。解除关联后停止读取，已读内容仍在历史中。'
-          : 'Leave unchecked to link only. Sharing reads CREW.md each turn, not private notes or other tasks. History, model, tools and permissions stay unchanged. Unlinking stops future reads without changing earlier messages.'}
+          ? '默认只关联会话，保留历史、模型、工具和权限。勾选后每轮读取队友的团队约定文件，不共享私人笔记和其他任务。解除关联后停止读取，已读内容仍在历史中。'
+          : 'Leave unchecked to link only. Sharing reads the teammate’s team conventions each turn, not private notes or other tasks. History, model, tools, and permissions stay unchanged. Unlinking stops future reads without changing earlier messages.'}
       </span>
     </label>
   );

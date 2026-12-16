@@ -105,7 +105,7 @@ export function closeGitLayer() {
 }
 
 function newSessionStepTitle(step) {
-  if (step === 'browse') return '新会话 · 浏览本机目录';
+  if (step === 'browse') return state.transport === 'cloud' ? '新会话 · 浏览云端目录' : '新会话 · 浏览电脑目录';
   return '新会话 · 选择工作区';
 }
 
@@ -125,7 +125,7 @@ export function renderNewSessionSheet() {
     for (const preset of session.presets || []) {
       sheet.append(sheetItem({
         label: `预设 · ${preset.name}`,
-        hint: '用此智能体预设开新会话',
+        hint: '智能体预设',
         enabled: !session.loading,
         onClick: () => chooseNewSessionWorkspace(null, { agentPreset: preset.id }),
       }));
@@ -162,7 +162,7 @@ export function renderNewSessionSheet() {
     const actions = document.createElement('footer');
     actions.className = 'task-actions';
     const createFolder = ghostButton('新建文件夹', startFolderCreate);
-    const useDirectory = buttonBusy(primaryButton('使用此目录作为工作区', createBrowsedWorkspace), session.creating, { label: '创建中…' });
+    const useDirectory = buttonBusy(primaryButton('使用此目录', createBrowsedWorkspace), session.creating, { label: '创建中…' });
     createFolder.disabled = session.loading;
     useDirectory.disabled = session.loading;
     actions.append(createFolder, useDirectory);
@@ -183,7 +183,7 @@ export function renderSessionMenuSheet() {
   });
   const items = [
     sheetItem({ label: '重命名', onClick: () => startSessionRename(row) }),
-    sheetItem({ label: 'Fork', hint: '复制为新会话', onClick: () => forkSession(row) }),
+    sheetItem({ label: '创建分支会话', onClick: () => forkSession(row) }),
   ];
   if (insertSessionMove(row, 'up', state.workspaces, state.sessions)) {
     items.push(sheetItem({ label: '上移', onClick: () => moveSession(row, 'up') }));
@@ -193,7 +193,7 @@ export function renderSessionMenuSheet() {
   }
   items.push(sheetItem({
     label: '归档',
-    hint: '移入「已归档会话」，可取消归档',
+    hint: '可随时恢复',
     onClick: () => startSessionConfirm('archive', row),
   }));
   sheet.append(...items);
@@ -277,7 +277,7 @@ export function renderSubagentSheet() {
   } else if (!items.length && catalog?.loading !== true) {
     const note = document.createElement('p');
     note.className = 'sheet-note';
-    note.textContent = '这个会话没有子智能体。';
+    note.textContent = '暂无子智能体';
     sheet.append(note);
   }
   surfaceBusy(sheet, catalog?.loading === true);
@@ -293,8 +293,8 @@ export function renderHistorySheet() {
   const note = document.createElement('p');
   note.className = 'sheet-note';
   note.textContent = isCloudViewer()
-    ? '你在这个空间只有查看权限。'
-    : '取消归档后会话将重新出现在列表中，不会重启任务。';
+    ? '只读权限'
+    : '取消归档不会重启任务';
   sheet.append(note);
   for (const row of view.rows) {
     if (isCloudViewer()) {
@@ -304,13 +304,13 @@ export function renderHistorySheet() {
     const busy = view.busyId === row.sessionId;
     sheet.append(buttonBusy(sheetItem({
       label: sessionTitle(row),
-      hint: '点按取消归档',
+      hint: '取消归档',
       enabled: !view.busyId && !view.loading,
       onClick: () => unarchiveFromHistory(row),
     }), busy, { label: '取消归档中…' }));
     sheet.append(sheetItem({
       label: `删除「${sessionTitle(row)}」`,
-      hint: '仅已归档会话可删除',
+      hint: '永久删除',
       enabled: !view.busyId && !view.loading,
       onClick: () => startSessionConfirm('delete', row),
     }));
@@ -319,7 +319,7 @@ export function renderHistorySheet() {
   if (!view.loading && !view.rows.length && !view.error) {
     const empty = document.createElement('p');
     empty.className = 'sheet-note';
-    empty.textContent = '没有已归档的会话。';
+    empty.textContent = '暂无已归档会话';
     sheet.append(empty);
   }
   if (view.hasMore && !view.loading) {
@@ -500,7 +500,7 @@ function renderQuestionFields(pending, body, cardIndex) {
     body.append(questionField(question, drafts, `question-${cardIndex}-${index}`, disabled, updateSubmit));
   }
   if (readOnly) {
-    body.append(descNode('只有查看权限，不能回答。', 'sheet-note'));
+    body.append(descNode('只读权限，无法回答', 'sheet-note'));
     return;
   }
   if (pending.error) body.append(descNode(pending.error, 'sheet-note ext-error'));
@@ -554,7 +554,7 @@ export function renderApprovalInboxSheet() {
     const actions = document.createElement('div');
     actions.className = 'approval-inbox-actions';
     if (isCloudViewer()) {
-      body.append(descNode('只有查看权限，不能审批。', 'sheet-note'));
+      body.append(descNode('只读权限，无法审批', 'sheet-note'));
     } else if (item.host && !item.rpcId) {
       body.append(descNode('正在同步审批状态…', 'sheet-note'));
     } else {

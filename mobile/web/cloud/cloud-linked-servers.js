@@ -82,17 +82,25 @@ const LOCALIZED_VALIDATION_MESSAGES = {
   ORIGIN_CONTROL_CHARS: '服务器地址格式无效',
   ORIGIN_MISSING_SCHEME: '服务器地址格式无效',
   ORIGIN_INVALID_URL: '服务器地址格式无效',
-  ORIGIN_UNSUPPORTED_SCHEME: '联邦节点地址仅支持 http 或 https 协议',
+  ORIGIN_UNSUPPORTED_SCHEME: '自建服务器地址仅支持 HTTP 或 HTTPS 协议',
   ORIGIN_EMBEDDED_CREDENTIALS: '服务器地址不可包含内嵌账号密码',
-  ORIGIN_NOT_BARE: '联邦节点地址必须是纯源地址，不可包含路径、参数或锚点',
-  ORIGIN_UNSPECIFIED_BIND: '服务器地址不可使用未指定绑定地址',
-  ORIGIN_PUBLIC_HTTP: '公网联邦节点必须使用 HTTPS 加密地址',
+  ORIGIN_NOT_BARE: '自建服务器地址仅支持协议与域名，不可包含路径、参数或锚点',
+  ORIGIN_UNSPECIFIED_BIND: '服务器地址无效，请填写具体主机地址',
+  ORIGIN_PUBLIC_HTTP: '公网自建服务器必须使用 HTTPS 加密地址',
   INVALID_PROVIDER_ID: '登录方式标识格式无效',
-  SERVER_NOT_OBJECT: '服务器返回的联邦节点格式无效',
+  SERVER_NOT_OBJECT: '服务器返回的自建服务器信息无效',
   RECEIPT_NOT_OBJECT: '服务器未返回有效的接入凭据',
-  UPDATE_PAYLOAD_NOT_OBJECT: '缺少要更新的节点字段',
-  ALLOW_ANY_NOT_BOOLEAN: 'allowAnyWisleUser 必须是布尔值',
-  UPDATE_EMPTY: '缺少要更新的节点字段',
+  UPDATE_PAYLOAD_NOT_OBJECT: '缺少要更新的服务器信息',
+  ALLOW_ANY_NOT_BOOLEAN: '访问策略参数无效',
+  UPDATE_EMPTY: '缺少要更新的服务器信息',
+};
+
+/** @type {Record<string, string>} */
+const FIELD_LABELS = {
+  name: '服务器名称',
+  'server.id': '服务器标识',
+  oidcClientSecret: '接入密钥',
+  oidcEnvSnippet: '接入配置',
 };
 
 /**
@@ -103,7 +111,7 @@ const LOCALIZED_VALIDATION_MESSAGES = {
 function toLocalizedGatewayError(error) {
   const status = error.code === 'INVALID_RESPONSE' ? 500 : 400;
   const fieldName = typeof error.details?.fieldName === 'string' ? error.details.fieldName : '';
-  const fieldLabel = fieldName === 'name' ? '节点名称' : (fieldName || '参数');
+  const fieldLabel = FIELD_LABELS[fieldName] || '参数';
   if (error.reason === 'FIELD_NOT_STRING') {
     return new CloudGatewayError(`${fieldLabel} 不能为空`, { code: error.code, status });
   }
@@ -495,9 +503,9 @@ export async function runCreateLinkedServer({ state, session, storage = globalTh
       oidcEnvSnippet: receipt.oidcEnvSnippet,
       copied: false,
     };
-    state.message = `已注册节点「${receipt.server.name}」，请立即复制下方 .env 配置`;
+    state.message = `已添加自建服务器「${receipt.server.name}」，请立即复制下方 .env 配置`;
     saveCachedLinkedServers({ officialOrigin: state.issuer, officialUserId: String(session.user?.id || ''), servers: nextServers }, storage);
-    onToast?.(`已注册自建节点 ${receipt.server.name}`, { tone: 'success' });
+    onToast?.(`已添加自建服务器「${receipt.server.name}」`, { tone: 'success' });
   } catch (error) {
     if (stillSame()) state.error = formatCloudUiError(error, '添加自建服务器失败');
   } finally {
@@ -547,9 +555,9 @@ export async function runToggleLinkedServerPolicy({ state, session, server, stor
     state.servers = state.servers.map((s) => (s.id === updated.id ? updated : s));
     state.message = `已切换「${updated.name}」为${updated.allowAnyWisleUser ? '允许所有 Wisle 用户' : '仅本人账号'}`;
     saveCachedLinkedServers({ officialOrigin: state.issuer || session.serverOrigin, officialUserId: String(session.user?.id || ''), servers: state.servers }, storage);
-    onToast?.('节点访问策略已更新', { tone: 'success' });
+    onToast?.('服务器访问策略已更新', { tone: 'success' });
   } catch (error) {
-    if (stillSame()) state.error = formatCloudUiError(error, '更新节点策略失败');
+    if (stillSame()) state.error = formatCloudUiError(error, '更新服务器访问策略失败');
   } finally {
     if (stillSame()) {
       state.busy = false;
@@ -596,11 +604,11 @@ export async function runRotateLinkedServerSecret({ state, session, server, stor
       oidcEnvSnippet: receipt.oidcEnvSnippet,
       copied: false,
     };
-    state.message = `已轮换「${receipt.server.name}」密钥，请更新自建服务器 .env`;
+    state.message = `已重置「${receipt.server.name}」密钥，请更新自建服务器 .env 配置`;
     saveCachedLinkedServers({ officialOrigin: state.issuer || session.serverOrigin, officialUserId: String(session.user?.id || ''), servers: state.servers }, storage);
-    onToast?.('节点密钥已轮换', { tone: 'success' });
+    onToast?.('服务器密钥已重置', { tone: 'success' });
   } catch (error) {
-    if (stillSame()) state.error = formatCloudUiError(error, '轮换节点密钥失败');
+    if (stillSame()) state.error = formatCloudUiError(error, '重置服务器密钥失败');
   } finally {
     if (stillSame()) {
       state.busy = false;
@@ -641,9 +649,9 @@ export async function runDeleteLinkedServer({ state, session, server, storage = 
     state.seq += 1;
     state.servers = state.servers.filter((s) => s.id !== server.id);
     if (state.secretResult?.serverId === server.id) state.secretResult = null;
-    state.message = `已移除节点「${server.name}」`;
+    state.message = `已移除自建服务器「${server.name}」`;
     saveCachedLinkedServers({ officialOrigin: state.issuer || session.serverOrigin, officialUserId: String(session.user?.id || ''), servers: state.servers }, storage);
-    onToast?.('自建节点已移除', { tone: 'success' });
+    onToast?.('自建服务器已移除', { tone: 'success' });
   } catch (error) {
     if (stillSame()) state.error = formatCloudUiError(error, '删除自建服务器失败');
   } finally {
@@ -723,8 +731,8 @@ export async function runSwitchLinkedNode({
       : { url: normalizeSafeExternalHttpUrl(started.authorizeUrl), opened: false };
     state.pendingSwitchUrl = launched.url;
     state.pendingSwitchLabel = target.name || cleanOrigin;
-    state.message = `已打开 ${state.pendingSwitchLabel} 的授权页面，完成后请粘贴登录凭证`;
-    onToast?.(launched.opened ? `已打开 ${state.pendingSwitchLabel} 授权页` : '请点击下方链接完成节点授权', { tone: 'info' });
+    state.message = `已打开 ${state.pendingSwitchLabel} 的授权页面，完成后请粘贴登录凭据`;
+    onToast?.(launched.opened ? `已打开 ${state.pendingSwitchLabel} 授权页` : '请点击下方链接完成服务器授权', { tone: 'info' });
     onPrepareSwitch?.({ mode: 'self-hosted', serverOrigin: cleanOrigin, authorizeUrl: launched.url });
   } catch (error) {
     if (stillSame()) state.error = formatCloudUiError(error, '切换自建服务器失败');

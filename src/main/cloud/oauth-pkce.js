@@ -38,15 +38,15 @@ const CALLBACK_PAGE_STYLE = [
 const SUCCESS_HTML = [
   '<!doctype html>',
   '<html lang="zh-CN">',
-  `<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>鲸屿账号授权完成</title><style>${CALLBACK_PAGE_STYLE}</style></head>`,
-  '<body><main><div class="badge ok">✓</div><h1>Wisle 授权已完成</h1><p>凭证已安全回传至 Wisle 桌面端，您可以关闭此页面并返回应用。</p></main></body>',
+  `<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wisle 账号授权已完成</title><style>${CALLBACK_PAGE_STYLE}</style></head>`,
+  '<body><main><div class="badge ok">✓</div><h1>Wisle 授权已完成</h1><p>凭据已安全回传至 Wisle 桌面端，你可以关闭此页面并返回应用。</p></main></body>',
   '</html>',
 ].join('');
 
 const ERROR_HTML = [
   '<!doctype html>',
   '<html lang="zh-CN">',
-  `<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>鲸屿账号授权未完成</title><style>${CALLBACK_PAGE_STYLE}</style></head>`,
+  `<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Wisle 账号授权未完成</title><style>${CALLBACK_PAGE_STYLE}</style></head>`,
   '<body><main><div class="badge err">!</div><h1>授权未完成</h1><p>授权流程已取消或校验未通过，请返回 Wisle 桌面端查看详情并重试。</p></main></body>',
   '</html>',
 ].join('');

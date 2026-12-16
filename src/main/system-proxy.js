@@ -82,12 +82,12 @@ function parseUpdateProxy(value) {
   } catch {
     throw new Error('更新代理地址无效，请填写 http://主机:端口，例如 http://127.0.0.1:7890');
   }
-  if (url.protocol !== 'http:') throw new Error('更新代理只支持普通 HTTP 代理（SOCKS、HTTPS 代理暂不支持）');
+  if (url.protocol !== 'http:') throw new Error('更新代理仅支持普通 HTTP 代理（暂不支持 SOCKS 或 HTTPS 代理）');
   if (url.username || url.password) throw new Error('更新代理暂不支持用户名和密码');
-  if (url.pathname !== '/' || url.search || url.hash) throw new Error('更新代理只需要主机和端口，例如 http://127.0.0.1:7890');
+  if (url.pathname !== '/' || url.search || url.hash) throw new Error('更新代理仅需填写主机和端口，例如 http://127.0.0.1:7890');
   // URL drops the scheme's default port, so ":80" must be recognised from the text.
   const port = url.port || (/:0*80\/?$/.test(text) ? '80' : '');
-  if (!url.hostname || !port || Number(port) < 1) throw new Error('更新代理需要写明主机和端口，例如 http://127.0.0.1:7890');
+  if (!url.hostname || !port || Number(port) < 1) throw new Error('更新代理需要同时填写主机和端口，例如 http://127.0.0.1:7890');
   const host = url.hostname.replace(/^\[|\]$/g, '');
   return { host, port: Number(port), url: `http://${host.includes(':') ? `[${host}]` : host}:${port}` };
 }

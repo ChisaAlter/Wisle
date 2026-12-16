@@ -629,7 +629,7 @@ export function apply(ctx: Context): void {
       if (!reportedCostFailures.has(sessionId)) {
         reportedCostFailures.add(sessionId)
         logFailure('session.cost read failed for ' + sessionId + ': ' + String((err as Error)?.message ?? err))
-        logFailure('session.cost will not retry reporting this session until the plugin reloads; open 设置 → 用量统计 and click the 「修复」 button in the page header (backed up to .bak-<ts> before rewriting)')
+        logFailure('session.cost will not retry reporting this session until the plugin reloads; open 设置 → 用量与费用 and click the 「修复」 button in the page header (backed up to .bak-<ts> before rewriting)')
       }
       // Union into the repair list: the strip may discover a corruption the
       // last scan snapshot predates; the next overview refresh then counts it.

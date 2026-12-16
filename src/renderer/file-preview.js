@@ -574,15 +574,15 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
   function textFor(state, key) {
     const en = state?.locale === 'en';
     const labels = {
-      loading: en ? 'Loading preview…' : '正在载入预览…',
-      failed: en ? 'Could not load this preview.' : '无法载入此预览。',
+      loading: en ? 'Loading preview…' : '正在加载预览…',
+      failed: en ? 'Could not load this preview.' : '无法加载此预览。',
       truncated: en ? 'File is too large; showing the beginning.' : '文件过长，仅显示开头。',
       textRegion: en ? 'File content preview' : '文件内容预览',
       previewPrefix: en ? 'Preview' : '预览',
       live: en ? 'Live' : '实时',
       paused: en ? 'Paused' : '已暂停',
       followLabel: en ? 'Follow updates' : '跟随更新',
-      openInWorkbench: en ? 'Open in workbench' : '在工作台打开',
+      openInWorkbench: en ? 'Open in main window' : '在主窗口打开',
     };
     return labels[key];
   }
@@ -654,7 +654,7 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
     titleGroup.className = 'previewTitleGroup';
     const titleEl = document.createElement('span');
     titleEl.className = 'previewTitle';
-    titleEl.textContent = `${textFor(state, 'previewPrefix')} · ${state.name || 'File'}`;
+    titleEl.textContent = `${textFor(state, 'previewPrefix')} · ${state.name || (state?.locale === 'en' ? 'File' : '文件')}`;
     if (state.relativePath) titleEl.title = state.relativePath;
     titleGroup.append(titleEl);
 
@@ -703,6 +703,11 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
     root.replaceChildren(shell);
   }
 
+  /** @param {any} state */
+  function defaultPreviewTitle(state) {
+    return state.name || (state.locale === 'en' ? 'File preview' : '文件预览');
+  }
+
   /**
    * @param {any} state
    * @param {boolean} [isLiveUpdate]
@@ -717,7 +722,7 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
     }
     applyTheme(state);
     document.documentElement.lang = state.locale === 'en' ? 'en' : 'zh-CN';
-    document.title = state.name || 'File preview';
+    document.title = defaultPreviewTitle(state);
     if (state.message) {
       status(state.message);
       return;
@@ -745,7 +750,7 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
       activeScrollEl = null;
       const frame = document.createElement('iframe');
       frame.className = 'document';
-      frame.title = state.name || 'File preview';
+      frame.title = defaultPreviewTitle(state);
       frame.referrerPolicy = 'no-referrer';
       if (state.kind === 'html') frame.setAttribute('sandbox', 'allow-scripts');
       else frame.setAttribute('sandbox', '');
@@ -769,7 +774,7 @@ if (typeof document === 'object' && document !== null && typeof window === 'obje
 
   if (root) {
     if (!win.filePreview || typeof win.filePreview.getState !== 'function') {
-      status(uiLocale() === 'en' ? 'File preview bridge is unavailable.' : '预览桥接不可用。');
+      status(uiLocale() === 'en' ? 'File preview is unavailable.' : '预览服务暂不可用。');
     } else {
       win.filePreview.onTheme(applyTheme);
       if (typeof win.filePreview.onUpdate === 'function') {

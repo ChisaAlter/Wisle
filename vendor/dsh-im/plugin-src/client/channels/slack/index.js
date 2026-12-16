@@ -97,7 +97,7 @@ export function SlackCredentialPanel({ busy, error, onSubmit, onCancel }) {
           disabled: busy,
           required: true,
         })),
-      h('p', { className: 'dsl-tokenHint' }, 'Bot Token 来自 OAuth & Permissions；App Token 来自 Basic Information，并且必须包含 connections:write。')),
+      h('p', { className: 'dsl-tokenHint' }, 'Bot Token 取自 OAuth & Permissions；App Token 取自 Basic Information（需 connections:write）。')),
     error ? h(FeedbackToast, { text: error.message ?? String(error), tone: "error" }) : null,
     h('div', { className: 'ddt-actions dim-viewActions dim-credentialActions' },
       h(ActionButton, {
@@ -129,7 +129,7 @@ const channel = createTokenChannelSettings({
   avatarClass: 'dsl-avatar',
   connectionLabel: 'Socket Mode 长连接',
   emptyTitle: '接入 Slack 机器人',
-  emptyDescription: '使用官方 App Manifest 快速配置机器人，再填写 Bot Token 与 App Token 建立本地 Socket Mode 连接。',
+  emptyDescription: '通过 App Manifest 创建应用，填写 Bot Token 与 App Token 接入。',
   platformLabel: 'Slack 工作区',
   CredentialPanel: SlackCredentialPanel,
   credentialPayload: ({ botToken, appToken }) => ({ botToken, appToken }),

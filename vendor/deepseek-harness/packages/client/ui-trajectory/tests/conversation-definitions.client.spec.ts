@@ -235,14 +235,14 @@ describe('Trajectory conversation Definitions', () => {
           const requestCells = turns.find(value => value.turn === turn)?.groups
             .filter(group => group.title === `Step ${step}`).flatMap(group => group.cells)
           expect(requestCells?.map(cell => cell.requestOnly ? '[request]' : cell.previewMarkdown || cell.text)).toEqual([
-            'Continue', 'Tool added: search', 'Tools Updated', phase === 'waiting' ? '[request]' : 'Answer',
+            'Continue', 'Tool added: search', 'Tools updated', phase === 'waiting' ? '[request]' : 'Answer',
           ])
           const byIndex = new Map(cells.map(cell => [cell.index, cell]))
           expect(deriveTrajectoryTimeline(turns)?.spans.map((span) => {
             const cell = byIndex.get(span.index)!
             return cell.previewMarkdown || cell.text
           })).toEqual([
-            'Initial System Prompt', 'Earlier response', 'Continue', 'Tool added: search', 'Tools Updated',
+            'Initial system prompt', 'Earlier response', 'Continue', 'Tool added: search', 'Tools updated',
             ...phase === 'waiting' ? [] : ['Answer'],
           ])
         },

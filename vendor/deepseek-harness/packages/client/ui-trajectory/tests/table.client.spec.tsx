@@ -172,12 +172,12 @@ describe('TrajectoryTable', () => {
       systemPrompts: [{ seq: 10, time: 10, turn: 2, step: 1, text: '# Known instructions', update: false }],
     }, t)
     expect(turns.flatMap(turn => turn.groups.flatMap(group => group.cells))).toMatchObject([
-      { kind: 'system', text: 'Initial System Prompt', systemPromptDetail: '# Known instructions' },
+      { kind: 'system', text: 'Initial system prompt', systemPromptDetail: '# Known instructions' },
     ])
     render(<TrajectoryTable turns={turns} {...FOLD_PROPS} />)
     fireEvent.click(screen.getByRole('row', { name: /SYSTEM/ }))
     expect(screen.getByRole('heading', { name: 'Known instructions' })).toBeTruthy()
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['System Prompt'])
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['System prompt'])
   })
 
   it('shows a muted placeholder for an assistant response containing only tool calls', () => {
@@ -224,7 +224,7 @@ describe('TrajectoryTable', () => {
   it('shows assistant timing facts after keyboard selection', () => {
     render(<TrajectoryTable turns={TURNS} {...FOLD_PROPS} />)
     fireEvent.keyDown(screen.getByRole('row', { name: /ASSISTANT/ }), { key: 'Enter' })
-    fireEvent.click(screen.getByRole('button', { name: 'Request Timing' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Request timing' }))
 
     expect(screen.getByText('500 ms')).toBeTruthy()
     expect(screen.getByText('1.00 s')).toBeTruthy()
@@ -692,7 +692,7 @@ describe('TrajectoryTable', () => {
     )
 
     const table = screen.getByRole('table')
-    const loadButton = screen.getByRole('button', { name: 'Load earlier history' })
+    const loadButton = screen.getByRole('button', { name: 'Load earlier' })
     const loadRow = table.querySelector('tbody > tr:first-child')
     expect(loadRow?.contains(loadButton)).toBe(true)
     expect(loadRow?.getAttribute('aria-rowindex')).toBe('1')
@@ -709,14 +709,14 @@ describe('TrajectoryTable', () => {
 
     resolveOlder?.(false)
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Load earlier history' })
+      expect(screen.getByRole('button', { name: 'Load earlier' })
         .hasAttribute('disabled')).toBe(false)
     })
 
     view.rerender(
       <TrajectoryTable turns={TURNS} {...FOLD_PROPS} />,
     )
-    expect(screen.queryByRole('button', { name: 'Load earlier history' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Load earlier' })).toBeNull()
     expect(table.getAttribute('aria-rowcount')).toBe('3')
   })
 

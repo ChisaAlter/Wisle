@@ -42,8 +42,8 @@ function matchAccountProtectionSchedulerError(text: string): string | null {
   const lines = [
     `模型暂时不可用（HTTP ${status}）`,
     "",
-    "原因：上游模型服务的账号保护调度器临时故障。",
-    "建议：等 1–2 分钟后重试；如果一直失败，请到设置检查当前模型网关的上游地址/密钥。",
+    "原因：上游模型服务的保护机制临时不可用。",
+    "建议：请稍候 1–2 分钟后重试；若持续失败，请前往设置检查当前模型网关的上游地址或密钥。",
   ];
   if (gatewayHint) {
     lines.push(`本地转发入口：${gatewayHint}`);
@@ -64,7 +64,7 @@ function matchInvalidCredentialsError(text: string): string | null {
     `模型鉴权失败（HTTP ${status}）`,
     "",
     "原因：当前模型网关密钥无效、过期，或上游拒绝了认证。",
-    "建议：到设置打开对应模型网关，检查 API Key / 上游地址后重试。",
+    "建议：请前往设置打开对应模型网关，检查 API Key 或上游地址后重试。",
   ].join("\n");
 }
 
@@ -80,7 +80,7 @@ function matchRateLimitError(text: string): string | null {
     `模型请求过于频繁（HTTP ${status}）`,
     "",
     "原因：上游限流或额度用尽。",
-    "建议：稍后再试，或更换可用的模型/网关。",
+    "建议：请稍后重试，或切换其他可用模型或网关。",
   ].join("\n");
 }
 

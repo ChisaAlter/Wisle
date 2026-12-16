@@ -66,7 +66,7 @@ test('renderReleases surfaces a newer version badge and CTA on the top card', ()
   assert.match(el('ver-badge').textContent, /发现新版本 v0\.3\.3/);
   const cta = el('ver-cta').innerHTML;
   assert.match(cta, /增量更新/);
-  assert.match(cta, /完全下载/);
+  assert.match(cta, /完整下载/);
   // The newest row stays collapsed by default; its detail expands in place.
   const html = el('release-list').innerHTML;
   assert.match(html, /data-rel-toggle/);
@@ -105,7 +105,7 @@ test('a running directory build keeps the registered installation version distin
   assert.equal(el('ver-now-sub').textContent, '本机安装 v0.3.4 · 安装位置 C:\\软件\\Wisle');
   const html = el('release-list').innerHTML;
   assert.match(html, /运行中/);
-  assert.match(html, /当前正在运行此版本/);
+  assert.match(html, /当前运行版本/);
   assert.doesNotMatch(html, /已安装/);
 });
 
@@ -166,7 +166,7 @@ test('renderReleases displays delta.name and matches Slim current version by des
     assert.match(htmlStopped, /增量包 Wisle-delta-0\.3\.4-0\.3\.5\.zip/);
     assert.match(htmlStopped, /已安装/);
     assert.doesNotMatch(htmlStopped, /运行中/);
-    assert.match(htmlStopped, /当前已安装此版本/);
+    assert.match(htmlStopped, /当前已安装/);
 
     evalIn('lastStatus = { launcherPackage: true, desktop: { state: "ready" } }');
     renderReleases({

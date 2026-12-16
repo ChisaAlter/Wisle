@@ -9,7 +9,7 @@
  */
 
 import { reportedTarget, targetUnavailable } from './execution-location.js';
-import { translateCloud } from './locales.js';
+import { getActiveCloudLocale, translateCloud } from './locales.js';
 import { authContextOf, sameAuthContext } from './cloud-store-normalize.js';
 import muxPkg from '../../../src/shared/cloud-multiplexer/index.js';
 import {
@@ -84,7 +84,7 @@ function createTargetResolver(getState, getCreateOverride) {
     const spaceId = pickSpaceId(state);
     const reason = targetUnavailable(state, target, state.targetDeviceId);
     if (reason) {
-      return { backend: 'cloud', spaceId, unavailableReason: translateCloud(globalThis.navigator?.language || 'en', reason) };
+      return { backend: 'cloud', spaceId, unavailableReason: translateCloud(getActiveCloudLocale() || globalThis.navigator?.language || 'en', reason) };
     }
     if (target === 'cloud-local-target') {
       return {

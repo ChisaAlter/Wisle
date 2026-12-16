@@ -60,7 +60,7 @@ describe('SessionLogDownloadDialog', () => {
 
     let download!: Promise<void>
     act(() => { download = controller.download(SID) })
-    expect(b.view.getByRole('alert').textContent).toBe('Preparing a ZIP containing this Session, its sub-Sessions, and attachments.')
+    expect(b.view.getByRole('alert').textContent).toBe('Preparing a ZIP containing this session, its sub-sessions, and attachments.')
     await act(async () => {
       release(new Response('zip', { status: 200 }))
       await download
@@ -81,7 +81,7 @@ describe('SessionLogDownloadDialog', () => {
         bySession: { [SID]: { open: true, status: 'error', error: '' } },
       })
     })
-    expect(b.view.getByRole('alert').textContent).toBe('Could not start the Session export.')
+    expect(b.view.getByRole('alert').textContent).toBe('Could not start the session export.')
     await act(async () => { await vi.runOnlyPendingTimersAsync() })
     expect(b.dismiss).toHaveBeenCalledExactlyOnceWith(SID)
     expect(b.view.queryByRole('alert')).toBeNull()

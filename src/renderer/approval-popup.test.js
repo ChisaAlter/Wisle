@@ -159,7 +159,7 @@ test('approval-popup reuses action buttons across state updates, clears stale to
   assert.equal(doc.activeElement, firstAllow, 'preserves focus on active action button');
 
   assert.equal(announced.length, 1);
-  assert.equal(announced[0].msg, '等待工具审批 · Run command');
+  assert.equal(announced[0].msg, '工具审批 · Run command');
   assert.equal(announced[0].opts.politeness, 'assertive');
 
   // Queue item transition replaces action buttons; focus moves to matching action on next item instead of body.
@@ -173,7 +173,7 @@ test('approval-popup reuses action buttons across state updates, clears stale to
     error: null,
   });
   assert.equal(announced.length, 2);
-  assert.equal(announced[1].msg, '等待权限审批 · Write file · 2 / 2');
+  assert.equal(announced[1].msg, '权限审批 · Write file · 2 / 2');
   assert.equal(announced[1].opts.politeness, 'assertive');
   const secondAllow = byId.get('actions').children.find((b) => b.dataset.actionKey === 'evt-2:allow-once');
   assert.ok(secondAllow && secondAllow !== firstAllow, 'renders new buttons for next queue item');

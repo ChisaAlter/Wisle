@@ -164,6 +164,6 @@ test('unbindDevice keeps sync behavior and unbindDeviceWithAck tracks store-firs
     const busyRes = await remote.unbindDeviceWithAck('dev_busy');
     assert.deepEqual(busyRes.revokeResult, { ok: false, state: 'store-failed' });
     assert.equal(writes.length, writesBeforeBusy);
-    assert.ok(logs.some((line) => line.includes('吊销设备落盘失败')));
+    assert.ok(logs.some((line) => line.includes('吊销设备保存失败')));
   });
 });

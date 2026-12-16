@@ -63,10 +63,10 @@ test('browser scan keeps auto-connecting into the web client on #offer= boot', (
   assert.match(appJs, /connect\(window\.location\.href\)/);
 });
 
-test('expanded paste panel warns that WeChat/QQ strip #offer= and paste must be complete', () => {
+test('expanded paste panel warns that WeChat/QQ strip pairing key and paste must be complete', () => {
   assert.match(indexHtml, /id="paste-toggle"/);
   assert.match(indexHtml, /id="paste-panel" class="paste-panel hidden"|class="paste-panel hidden" id="paste-panel"/);
-  assert.match(indexHtml, /#offer=/);
+  assert.match(indexHtml, /完整配对链接/);
   assert.match(indexHtml, /微信/);
-  assert.match(indexHtml, /丢.*密钥|丢掉密钥/);
+  assert.match(indexHtml, /截断.*密钥|丢.*密钥/);
 });

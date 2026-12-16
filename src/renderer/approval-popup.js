@@ -51,11 +51,11 @@
 
   const COPY = {
     zh: {
-      'tool-approval': '等待工具审批',
-      'permission-approval': '等待权限审批',
-      'plan-review': '等待计划审阅',
+      'tool-approval': '工具审批',
+      'permission-approval': '权限审批',
+      'plan-review': '计划审阅',
       viewSession: '查看会话',
-      dismiss: '暂收提醒',
+      dismiss: '暂时收起',
       prev: '上一项',
       next: '下一项',
       reject: '拒绝',
@@ -83,8 +83,8 @@
       requestChanges: 'Request changes',
       busy: 'Working…',
       untitledSession: 'Current session',
-      delegatedBy: (/** @type {string} */ label) => `Via ${label}`,
-      actionFailed: 'Action failed, please retry',
+      delegatedBy: (/** @type {string} */ label) => `Delegated by ${label}`,
+      actionFailed: 'Action failed. Please try again.',
     },
   };
 

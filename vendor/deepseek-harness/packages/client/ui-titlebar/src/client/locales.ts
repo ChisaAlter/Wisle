@@ -7,10 +7,10 @@ export const zh = {
   'surfaces.toggle': '切换右侧栏',
   'shortcut.terminal': 'Ctrl+`',
   'shortcut.surfaces': 'Ctrl+\\',
-  'settings.terminalToggle.title': '终端抽屉开关',
-  'settings.terminalToggle.description': '在标题栏显示终端抽屉按钮。关闭后仍可使用 Ctrl+` 切换。',
+  'settings.terminalToggle.title': '终端抽屉按钮',
+  'settings.terminalToggle.description': '在标题栏显示终端按钮（Ctrl+`）。',
   'settings.surfacesToggle.title': '右侧栏按钮',
-  'settings.surfacesToggle.description': '在标题栏显示右侧栏按钮。关闭后仍可使用 Ctrl+\\ 开合同一条右栏。',
+  'settings.surfacesToggle.description': '在标题栏显示右侧栏按钮（Ctrl+\\）。',
 } satisfies Record<string, string>
 
 /** The titlebar namespace key union. */
@@ -23,10 +23,10 @@ export const en = {
   'surfaces.toggle': 'Toggle right panel',
   'shortcut.terminal': 'Ctrl+`',
   'shortcut.surfaces': 'Ctrl+\\',
-  'settings.terminalToggle.title': 'Terminal drawer toggle',
-  'settings.terminalToggle.description': 'Show the terminal drawer button in the titlebar. Turning this off still leaves Ctrl+` available.',
-  'settings.surfacesToggle.title': 'Right Sidebar button',
-  'settings.surfacesToggle.description': 'Show the right Sidebar button in the titlebar. Turning this off still leaves Ctrl+\\ for the same Sidebar.',
+  'settings.terminalToggle.title': 'Terminal drawer button',
+  'settings.terminalToggle.description': 'Show terminal button in titlebar (Ctrl+`).',
+  'settings.surfacesToggle.title': 'Right panel button',
+  'settings.surfacesToggle.description': 'Show right panel button in titlebar (Ctrl+\\).',
 } satisfies Record<TitlebarKey, string>
 
 /** Dictionary namespace owned by this plugin. */

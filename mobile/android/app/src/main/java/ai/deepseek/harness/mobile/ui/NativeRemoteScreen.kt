@@ -235,7 +235,7 @@ internal fun NativeRemoteScreen(
                     ?: if (vm.chat.sessionId == sessionId && vm.chat.title.isNotBlank()) vm.chat.title else sessionId.ifBlank { "未命名会话" }
 
             NativeDialog(
-                title = if (inbox.count > 0) "${inbox.title} (${inbox.count})" else inbox.title,
+                title = if (inbox.count > 0) "${inbox.title}（${inbox.count}）" else inbox.title,
                 onDismiss = { vm.panel = "" },
                 feedback = connectionFeedback,
             ) {
@@ -490,7 +490,7 @@ internal fun NativeRemoteScreen(
             "新会话",
             onDismiss = { vm.panel = "" },
             feedback = connectionFeedback.ifBlank { vm.panelError },
-            feedbackHint = "选择工作区，或浏览${targetNoun}上的目录。",
+            feedbackHint = "",
         ) {
             if (syncFailed) NativeChoiceRow("重试同步", glyph = NativeGlyph.Refresh, onClick = vm::onForeground)
             if (vm.agentPresets.isNotEmpty()) {
@@ -726,10 +726,10 @@ internal fun NativeRemoteScreen(
             "子智能体会话",
             onDismiss = { vm.panel = "" },
             feedback = connectionFeedback.ifBlank { vm.panelError },
-            feedbackHint = "点击子智能体进入只读时间线，顶部可一键返回父会话。",
+            feedbackHint = "只读时间线，顶部可返回父会话",
         ) {
             NativeGroupCard {
-                NativeChoiceRow("刷新子智能体列表", glyph = NativeGlyph.Refresh, enabled = !vm.chat.offline && !vm.chat.loading, onClick = { vm.openSubagentsPanel(vm.chat.sessionId) })
+                NativeChoiceRow("刷新列表", glyph = NativeGlyph.Refresh, enabled = !vm.chat.offline && !vm.chat.loading, onClick = { vm.openSubagentsPanel(vm.chat.sessionId) })
             }
             if (vm.subagentList.isEmpty()) {
                 Text("当前会话没有子智能体记录", Modifier.padding(12.dp), color = colors.labelSecondary, fontSize = 13.sp, lineHeight = 20.sp)
@@ -792,7 +792,7 @@ internal fun NativeRemoteScreen(
             "管理会话",
             onDismiss = { selectedSessionId = "" },
             feedback = connectionFeedback.ifBlank { vm.panelError },
-            feedbackHint = "可重命名、分支、调整顺序或归档当前会话。",
+            feedbackHint = "",
         ) {
             NativeField(name, { name = it }, "会话名称", enabled = !vm.panelBusy)
             NativeGroupCard {
@@ -807,7 +807,7 @@ internal fun NativeRemoteScreen(
                     )
                 }
                 NativeGroupDivider(startIndent = 44.dp)
-                NativeChoiceRow("Fork", glyph = NativeGlyph.GitBranch, enabled = remoteAvailable, onClick = { vm.sessionAction("session.fork", row); selectedSessionId = ""; vm.panel = "" })
+                NativeChoiceRow("创建分支", glyph = NativeGlyph.GitBranch, enabled = remoteAvailable, onClick = { vm.sessionAction("session.fork", row); selectedSessionId = ""; vm.panel = "" })
                 if (!row.archived && row.workspaceId.isNotBlank()) {
                     NativeGroupDivider(startIndent = 44.dp)
                     NativeChoiceRow("上移", glyph = NativeGlyph.Send, enabled = remoteAvailable, onClick = { vm.moveSession(row, -1); selectedSessionId = "" })
@@ -835,20 +835,20 @@ internal fun NativeRemoteScreen(
             "管理工作区",
             onDismiss = { selectedWorkspaceId = "" },
             feedback = connectionFeedback.ifBlank { vm.panelError },
-            feedbackHint = "可在此工作区新建会话、重命名或从列表移除。",
+            feedbackHint = "",
         ) {
             Text(workspace.path, Modifier.padding(horizontal = 4.dp, vertical = 2.dp), color = colors.labelTertiary, fontSize = 12.sp, lineHeight = 18.sp)
             NativeField(name, { name = it }, "工作区名称", enabled = !vm.panelBusy)
             NativeGroupCard {
-                NativeChoiceRow("在此目录新建会话", glyph = NativeGlyph.NewChat, enabled = remoteAvailable, onClick = { vm.createSession(workspace.id); selectedWorkspaceId = "" })
+                NativeChoiceRow("新建会话", glyph = NativeGlyph.NewChat, enabled = remoteAvailable, onClick = { vm.createSession(workspace.id); selectedWorkspaceId = "" })
                 NativeGroupDivider(startIndent = 44.dp)
                 NativeChoiceRow("重命名", glyph = NativeGlyph.Check, enabled = name.isNotBlank() && remoteAvailable, onClick = { vm.workspaceAction("workspace.rename", workspace, name.trim()); selectedWorkspaceId = "" })
                 NativeGroupDivider(startIndent = 44.dp)
-                NativeChoiceRow("上移工作区", glyph = NativeGlyph.ArrowUp, enabled = remoteAvailable, onClick = { vm.moveWorkspace(workspace, -1); selectedWorkspaceId = "" })
+                NativeChoiceRow("上移", glyph = NativeGlyph.ArrowUp, enabled = remoteAvailable, onClick = { vm.moveWorkspace(workspace, -1); selectedWorkspaceId = "" })
                 NativeGroupDivider(startIndent = 44.dp)
-                NativeChoiceRow("下移工作区", glyph = NativeGlyph.ArrowDown, enabled = remoteAvailable, onClick = { vm.moveWorkspace(workspace, 1); selectedWorkspaceId = "" })
+                NativeChoiceRow("下移", glyph = NativeGlyph.ArrowDown, enabled = remoteAvailable, onClick = { vm.moveWorkspace(workspace, 1); selectedWorkspaceId = "" })
                 NativeGroupDivider(startIndent = 44.dp)
-                NativeChoiceRow("从列表移除工作区", glyph = NativeGlyph.Close, enabled = remoteAvailable, danger = true, onClick = { confirmation = "workspace:${workspace.id}" })
+                NativeChoiceRow("移除工作区", glyph = NativeGlyph.Close, enabled = remoteAvailable, danger = true, onClick = { confirmation = "workspace:${workspace.id}" })
             }
         }
     }
@@ -873,7 +873,7 @@ internal fun NativeRemoteScreen(
                 when {
                     confirmation.startsWith("delete:") -> "永久删除${targetNoun}上的归档会话，此操作不可恢复。"
                     confirmation.startsWith("workspace:") -> "移除工作区登记，目录与文件会保留。"
-                    else -> "移除本机保存的配对凭据。重新连接需要扫码，草稿会保留。"
+                    else -> "移除此设备保存的配对凭据。重新连接需要扫码，草稿会保留。"
                 },
                 Modifier.padding(12.dp),
                 color = colors.labelPrimary,
@@ -965,7 +965,7 @@ private fun NativeTaskPage(vm: DshViewModel, isCloud: Boolean, onSessionMenu: (N
                                     vm.createDirectory(vm.newDirectoryName.trim())
                                 }
                             }
-                            if (vm.panelData["truncated"].flag()) item { Text("此目录内容较多，${targetNoun}端返回的列表已截断。", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp) }
+                            if (vm.panelData["truncated"].flag()) item { Text("此目录内容较多，返回的列表已截断。", color = colors.labelSecondary, fontSize = 12.sp, lineHeight = 18.sp) }
                             items(vm.panelData.objects("entries"), key = { it.string("path") }) { entry ->
                                 NativeChoiceRow(entry.string("name"), enabled = remoteAvailable, glyph = NativeGlyph.Folder, onClick = { vm.browse(entry.string("path")) })
                             }

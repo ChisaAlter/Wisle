@@ -271,7 +271,7 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
               <span
                 class="newSessionLabel wide"
               >
-                New Session
+                New session
               </span>
             </span>
           </span>
@@ -622,7 +622,7 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
               <span
                 class="newSessionLabel wide"
               >
-                New Session
+                New session
               </span>
             </span>
           </span>

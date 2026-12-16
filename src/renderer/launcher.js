@@ -213,25 +213,28 @@ function bind() {
     $(id).addEventListener('click', () => void askPluginRecovery(window.launcherRecovery.startupRecoveryGuidance(lastStatus)));
   }
   bindImportToolbar(api);
-  $('btn-uninstall-app').addEventListener('click', async () => {
-    // The Windows uninstaller asks for its own confirmation.
-    const usesSettings = $('btn-uninstall-app').textContent === '打开应用设置';
-    const restore = launcherButtonBusy($('btn-uninstall-app'), usesSettings ? '正在打开应用设置…' : '正在启动卸载程序…');
-    try {
-      const result = await api?.uninstallApp();
-      if (result && result.ok === false) {
-        setHint(uninstallErrorHint(result));
-        return;
+  const uninstallBtn = $('btn-uninstall-app');
+  if (uninstallBtn) {
+    uninstallBtn.addEventListener('click', async () => {
+      // The Windows uninstaller asks for its own confirmation.
+      const usesSettings = uninstallBtn.dataset.uninstallMode === 'settings' || uninstallBtn.textContent === '打开应用设置';
+      const restore = launcherButtonBusy(uninstallBtn, usesSettings ? '正在打开应用设置…' : '正在启动卸载程序…');
+      try {
+        const result = await api?.uninstallApp();
+        if (result && result.ok === false) {
+          setHint(uninstallErrorHint(result));
+          return;
+        }
+        setHint(result?.message || (result?.openedSettings
+          ? '已打开「设置 → 应用」，请在列表中卸载 Wisle。'
+          : ''), { fade: true });
+      } catch (error) {
+        setHint(errText(error, '无法启动卸载程序'));
+      } finally {
+        restore();
       }
-      setHint(result?.message || (result?.openedSettings
-        ? '已打开「设置 → 应用」，请在列表中卸载 Wisle。'
-        : ''), { fade: true });
-    } catch (error) {
-      setHint(errText(error, '无法启动卸载程序'));
-    } finally {
-      restore();
-    }
-  });
+    });
+  }
   $('app-confirm-ok').addEventListener('click', () => settleConfirm(true));
   $('app-confirm-cancel').addEventListener('click', () => settleConfirm(false));
   $('app-confirm').addEventListener('click', (event) => {
@@ -339,7 +342,7 @@ function bind() {
     importResult.textContent = '正在导入…';
     try {
       if (!api || typeof api.runImport !== 'function') {
-        importResult.textContent = '导入不可用：桌面桥接未连接。';
+        importResult.textContent = '导入暂不可用，请重试或重启启动器。';
         hintUnlessShown('import-result', importResult.textContent);
         return;
       }

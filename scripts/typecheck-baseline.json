@@ -3586,20 +3586,14 @@
     },
     "src/main/boot-log-dump.js": {
       "TS2339": {
-        "Property 'browserWindow' does not exist on type '{}'.": 1,
-        "Property 'defaultDirectory' does not exist on type '{}'.": 1,
-        "Property 'dialog' does not exist on type '{}'.": 1,
-        "Property 'dump' does not exist on type '{}'.": 1,
         "Property 'error' does not exist on type '{}'.": 1,
         "Property 'failure' does not exist on type '{}'.": 1,
         "Property 'message' does not exist on type '{}'.": 1,
-        "Property 'now' does not exist on type '{}'.": 1,
         "Property 'pluginRecovery' does not exist on type '{}'.": 1,
         "Property 'recovery' does not exist on type '{}'.": 1,
         "Property 'savedAt' does not exist on type '{ snapshot?: {} | undefined; logs?: never[] | undefined; }'.": 1,
         "Property 'state' does not exist on type '{}'.": 1,
-        "Property 'version' does not exist on type '{ snapshot?: {} | undefined; logs?: never[] | undefined; }'.": 1,
-        "Property 'writeFile' does not exist on type '{}'.": 1
+        "Property 'version' does not exist on type '{ snapshot?: {} | undefined; logs?: never[] | undefined; }'.": 1
       },
       "TS7006": {
         "Parameter 'value' implicitly has an 'any' type.": 2
@@ -5258,7 +5252,6 @@
       "TS7005": {
         "Variable 'activeSession' implicitly has an 'any' type.": 3,
         "Variable 'activeStroke' implicitly has an 'any' type.": 2,
-        "Variable 'annotationTheme' implicitly has an 'any' type.": 2,
         "Variable 'dragStart' implicitly has an 'any' type.": 3,
         "Variable 'editorDrag' implicitly has an 'any' type.": 2,
         "Variable 'editorLayoutFrame' implicitly has an 'any' type.": 4,
@@ -5307,7 +5300,6 @@
       "TS7034": {
         "Variable 'activeSession' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'activeStroke' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
-        "Variable 'annotationTheme' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'dragStart' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'editorDrag' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
         "Variable 'editorLayoutFrame' implicitly has type 'any' in some locations where its type cannot be determined.": 1,
@@ -6847,7 +6839,7 @@
     "src/renderer/launcher-versions.js": {
       "TS18047": {
         "'badgeEl' is possibly 'null'.": 6,
-        "'btn' is possibly 'null'.": 4,
+        "'btn' is possibly 'null'.": 1,
         "'list' is possibly 'null'.": 1,
         "'noteNode' is possibly 'null'.": 4
       },
@@ -6896,7 +6888,7 @@
         "Property 'watchShellTheme' does not exist on type 'Window & typeof globalThis'.": 2
       },
       "TS2531": {
-        "Object is possibly 'null'.": 27
+        "Object is possibly 'null'.": 25
       },
       "TS7005": {
         "Variable 'lastUpdateCheck' implicitly has an 'any' type.": 2,
@@ -7671,7 +7663,7 @@
         "Argument of type 'Element | null' is not assignable to parameter of type 'Element'.": 1
       },
       "TS2531": {
-        "Object is possibly 'null'.": 18
+        "Object is possibly 'null'.": 17
       },
       "TS7005": {
         "Variable 'view' implicitly has an 'any' type.": 7

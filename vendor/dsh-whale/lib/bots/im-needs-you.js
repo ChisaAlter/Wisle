@@ -509,12 +509,12 @@ function verifyNeedsYouOwnerActor(rt, event) {
 /** @param {any} rt @param {any} entry @returns {{ ok: true, botId: string } | { ok: false, code: string, error: string }} */
 function validateActiveRouteEntry(rt, entry) {
   if (!entry || typeof entry !== 'object' || entry.enabled === false || entry.paused === true) {
-    return { ok: false, code: 'bot_mismatch', error: '该 IM 账号绑定的机器人路由已禁用或暂停。' };
+    return { ok: false, code: 'bot_mismatch', error: '该 IM 账号绑定的队友路由已禁用或暂停。' };
   }
   const boundBotId = cleanNonEmpty(entry.botId);
   const bot = boundBotId ? rt.botsStore?.getBot?.(boundBotId) : null;
   if (!bot || bot.paused === true) {
-    return { ok: false, code: 'bot_mismatch', error: '该 IM 账号绑定的机器人不存在或已暂停。' };
+    return { ok: false, code: 'bot_mismatch', error: '该 IM 账号绑定的队友不存在或已暂停。' };
   }
   return { ok: true, botId: bot.id };
 }
@@ -573,11 +573,11 @@ function resolveBoundBotIdForImAccount(rt, { channel, accountId }) {
   const explicitMatches = activeBots.filter((/** @type {any} */ b) => matchesExplicitImConnector(b, channel, accountId));
   if (explicitMatches.length === 1) return { ok: true, botId: explicitMatches[0].id };
   if (explicitMatches.length > 1) {
-    return { ok: false, code: 'bot_mismatch', error: '多个机器人声明了该 IM 渠道且未配置显式路由，拒绝越权操作。' };
+    return { ok: false, code: 'bot_mismatch', error: '多个队友声明了该 IM 渠道且未配置显式路由，已拒绝操作。' };
   }
   const defaultMatches = activeBots.filter((/** @type {any} */ b) => b.imDefault === true);
   if (defaultMatches.length === 1) return { ok: true, botId: defaultMatches[0].id };
-  return { ok: false, code: 'bot_mismatch', error: '该 IM 账号未绑定唯一有效机器人路由，拒绝执行操作。' };
+  return { ok: false, code: 'bot_mismatch', error: '该 IM 账号未绑定唯一有效队友路由，已拒绝操作。' };
 }
 
 /** @param {any} item @param {'approve' | 'snooze' | 'answer'} kind */
@@ -612,14 +612,14 @@ function validateNeedsYouItemVersion(item, event) {
 /** @param {any} item @param {any} event @param {'approve' | 'snooze' | 'answer'} kind @param {string} boundBotId */
 function validateNeedsYouTargetItem(item, event, kind, boundBotId) {
   if (!item) {
-    return { ok: false, handled: true, code: 'not_found', error: '未找到对应的工作事项，可能已被移除。' };
+    return { ok: false, handled: true, code: 'not_found', error: '未找到对应的工作项，可能已被移除。' };
   }
   if (!boundBotId || !item.ownerBotId || boundBotId !== item.ownerBotId) {
-    return { ok: false, handled: true, code: 'bot_mismatch', error: '该 IM 账号绑定的机器人与工作事项归属不一致。' };
+    return { ok: false, handled: true, code: 'bot_mismatch', error: '该 IM 账号绑定的队友与工作项归属不一致。' };
   }
   const eventBotId = cleanNonEmpty(event?.botId);
   if (eventBotId && eventBotId !== boundBotId) {
-    return { ok: false, handled: true, code: 'bot_mismatch', error: '该卡片所属机器人与工作事项归属不一致。' };
+    return { ok: false, handled: true, code: 'bot_mismatch', error: '该卡片所属队友与工作项归属不一致。' };
   }
   return validateNeedsYouItemStatus(item, kind) ?? validateNeedsYouItemVersion(item, event);
 }
