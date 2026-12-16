@@ -19,7 +19,8 @@
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 0 2px;
+  padding: 0 6px;
+  margin-inline: -4px;
 }
 
 .stripOverflow {

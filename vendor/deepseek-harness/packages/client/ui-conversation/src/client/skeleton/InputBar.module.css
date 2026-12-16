@@ -229,7 +229,21 @@
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  transition:
+    box-shadow var(--ds-duration-panel) var(--ds-ease-spring-smooth),
+    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
   pointer-events: auto;
+}
+
+@media (hover: hover) {
+  .card:not(.cardWorkspaceTrigger):hover {
+    box-shadow: var(--dsh-composer-hover-shadow, var(--dsh-composer-shadow, var(--dsw-elevation-stroke)));
+  }
+}
+
+.card:not(.cardWorkspaceTrigger):focus-within {
+  --dsh-composer-shadow: var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent));
+  --dsh-composer-hover-shadow: var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent));
 }
 
 /* Scoped optical backdrop lives on ::before so the card never becomes a
@@ -945,6 +959,7 @@
     animation: none;
   }
 
+  .card,
   .dockShell,
   .root[data-composer-collapsed] .dockShell,
   .editCancel,

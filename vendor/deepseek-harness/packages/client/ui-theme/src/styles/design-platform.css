@@ -293,7 +293,27 @@ body {
   --dsh-bubble-user-border: rgba(47, 107, 255, 0.16);
   --dsh-composer-bg: #ffffff;
   --dsh-composer-border: var(--dsw-alias-border-l2);
-  --dsh-composer-shadow: 0 2px 10px rgb(var(--dsh-shadow-rgb) / 0.05), 0 1px 2px rgb(var(--dsh-shadow-rgb) / 0.04);
+  --dsh-composer-shadow:
+    0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
+    0 1px 2px rgb(var(--dsh-shadow-rgb) / 0.04),
+    0 2px 10px rgb(var(--dsh-shadow-rgb) / 0.05),
+    0 10px 24px -12px rgb(var(--dsh-shadow-rgb) / 0);
+  --dsh-composer-hover-shadow:
+    0 0 0 0.5px var(--dsw-alias-border-l3),
+    0 2px 5px -1px rgb(var(--dsh-shadow-rgb) / 0.05),
+    0 7px 20px -4px rgb(var(--dsh-shadow-rgb) / 0.08),
+    0 14px 32px -12px rgb(var(--dsh-shadow-rgb) / 0.05);
+  --dsh-composer-focus-shadow:
+    0 0 0 1px var(--dsw-alias-border-l3),
+    0 3px 8px -2px rgb(var(--dsh-shadow-rgb) / 0.06),
+    0 12px 28px -6px rgb(var(--dsh-shadow-rgb) / 0.105),
+    0 22px 46px -12px rgb(var(--dsh-shadow-rgb) / 0.11);
+  --dsh-input-shadow:
+    0 2px 6px -1px rgb(var(--dsh-shadow-rgb) / 0),
+    0 1px 2px rgb(var(--dsh-shadow-rgb) / 0);
+  --dsh-input-focus-shadow:
+    0 2px 6px -1px rgb(var(--dsh-shadow-rgb) / 0.10),
+    0 1px 2px rgb(var(--dsh-shadow-rgb) / 0.06);
   --dsh-codeblock-bg: var(--dsw-alias-markdown-code-block);
   --dsh-codeblock-header-bg: var(--dsw-alias-markdown-code-block-banner);
   --dsh-codeblock-border: var(--dsw-alias-border-l2);
@@ -512,7 +532,30 @@ body[data-ds-dark-theme] {
   --dsh-bubble-user-bg: var(--dsw-specific-bubble);
   --dsh-bubble-user-border: rgba(94, 155, 255, 0.24);
   --dsh-composer-bg: #22252d;
-  --dsh-composer-shadow: 0 4px 18px rgb(0 0 0 / 0.32), inset 0 1px 0 var(--dsh-frame-ring-highlight);
+  --dsh-composer-shadow:
+    0 0 0 0.5px var(--dsh-composer-border, var(--dsw-alias-border-l2)),
+    0 1px 3px -1px rgb(0 0 0 / 0.24),
+    0 4px 18px -2px rgb(0 0 0 / 0.32),
+    0 12px 30px -12px rgb(0 0 0 / 0),
+    inset 0 1px 0 var(--dsh-frame-ring-highlight);
+  --dsh-composer-hover-shadow:
+    0 0 0 0.5px var(--dsw-alias-border-l3),
+    0 3px 7px -2px rgb(0 0 0 / 0.30),
+    0 10px 24px -6px rgb(0 0 0 / 0.42),
+    0 16px 38px -14px rgb(0 0 0 / 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --dsh-composer-focus-shadow:
+    0 0 0 1px var(--dsw-alias-border-l3),
+    0 4px 10px -2px rgb(0 0 0 / 0.34),
+    0 14px 32px -8px rgb(0 0 0 / 0.50),
+    0 22px 48px -14px rgb(0 0 0 / 0.40),
+    inset 0 1px 0 rgba(255, 255, 255, 0.13);
+  --dsh-input-shadow:
+    0 2px 6px -1px rgb(0 0 0 / 0),
+    0 1px 2px rgb(0 0 0 / 0);
+  --dsh-input-focus-shadow:
+    0 2px 6px -1px rgb(0 0 0 / 0.28),
+    0 1px 2px rgb(0 0 0 / 0.18);
   --dsh-codeblock-bg: var(--dsw-alias-markdown-code-block);
   --dsh-codeblock-header-bg: var(--dsw-alias-markdown-code-block-banner);
 

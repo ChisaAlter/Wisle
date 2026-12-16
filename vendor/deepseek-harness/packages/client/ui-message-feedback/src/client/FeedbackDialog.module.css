@@ -76,6 +76,7 @@
   line-height: 22px;
   field-sizing: content;
   resize: none;
+  box-shadow: var(--detail-shadow, var(--dsh-input-shadow, none));
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
@@ -85,8 +86,8 @@
 
 .detail:focus {
   outline: none;
-  border-color: var(--dsw-alias-border-l3);
-  box-shadow: 0 0 0 1px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, var(--dsw-alias-border-l3));
+  --detail-shadow: var(--dsh-input-focus-shadow, var(--dsw-shadow-lv1));
 }
 
 .submit {

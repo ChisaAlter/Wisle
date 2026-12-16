@@ -279,8 +279,12 @@
   font-family: inherit;
   font-size: 13px;
   color: var(--dsw-alias-label-primary);
+  box-shadow: var(--search-input-shadow, var(--dsh-input-shadow, none));
   outline: none;
-  transition: border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  transition:
+    border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
+    box-shadow var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .searchInput::placeholder {
@@ -291,10 +295,10 @@
   display: none;
 }
 
-.searchInput:focus-visible {
-  border-color: var(--dsw-alias-state-business-primary);
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: -1px;
+.searchInput:focus {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 58%, var(--dsw-alias-border-l3));
+  background: var(--dsh-panel-card-bg, var(--dsw-alias-bg-layer-1));
+  --search-input-shadow: var(--dsh-input-focus-shadow, var(--dsw-shadow-lv1));
 }
 
 .searchClear {

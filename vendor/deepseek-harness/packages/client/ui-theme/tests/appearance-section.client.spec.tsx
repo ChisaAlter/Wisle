@@ -1126,6 +1126,12 @@ describe('AppearanceSection', () => {
     const tile = css.match(/\.themeCube(?:\s*,\s*\.materialTile)?\s*\{([^}]*)\}/)
     expect(tile).not.toBeNull()
     expect(tile![1]).toContain('height: 48px;')
+
+    for (const pattern of [/\.selected\s*\{([^}]*)\}/, /\.cardActive\s*\{([^}]*)\}/, /\.schemeCard\[data-active\]\s*\{([^}]*)\}/]) {
+      const match = css.match(pattern)
+      expect(match, String(pattern)).not.toBeNull()
+      expect(match![1]).not.toMatch(/box-shadow:[^;]*0 0 0 (?:1|1\.5|2)px/)
+    }
   })
 
   it('skips ThemeLibrary re-renders and OKLCH preview recomputation when dragging appearance sliders', () => {

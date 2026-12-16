@@ -3766,7 +3766,9 @@ var CSS = `
   margin-bottom: 4px;
   box-sizing: border-box;
   border-radius: var(--dsh-popover-radius, var(--dsw-radius-md));
-  border: 0.5px solid var(--dsw-alias-border-l2);
+  border: 0;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  --dsw-elevation-stroke: 0 0 0 0.5px var(--dsw-elevation-stroke-color);
   background: var(--dsw-specific-menu);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   -webkit-backdrop-filter: var(--dsw-menu-backdrop-filter);
@@ -3846,6 +3848,10 @@ var CSS = `
   min-height: 24px;
 }
 [data-dsh-sidebar-dock='true'] .dshc-noticeCard { margin-bottom: 0; }
+:root[data-dsh-minimal] .dshc-noticeCard {
+  outline: 1px solid var(--dsw-alias-border-l2);
+  outline-offset: -1px;
+}
 
 .dshc-page {
   display: flex; flex-direction: column; gap: 16px; max-width: 640px; padding: 4px 0 16px;
@@ -4263,7 +4269,6 @@ var CSS = `
 }
 .dshc-transferModeCard[aria-checked='true'] {
   border-color: var(--dsw-alias-state-business-primary);
-  box-shadow: inset 0 0 0 1px var(--dsw-alias-state-business-primary);
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 7%, var(--dsw-alias-bg-layer-1));
 }
 .dshc-transferModeCard:focus-visible {

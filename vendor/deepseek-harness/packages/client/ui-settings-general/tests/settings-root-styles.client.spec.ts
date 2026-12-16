@@ -57,3 +57,11 @@ it('renders the docked fallback settings trigger as a centered icon-only 28px co
     /:global\(\[data-dsh-sidebar-dock='true'\]\)\s+\.trigger:not\(\.rail\)\s+span\s*\{[^}]*display:\s*none;/,
   )
 })
+
+it('uses restrained single-border focus feedback on .searchInput without stacked focus-visible rings or glow halos', () => {
+  expect(css).not.toMatch(/\.searchInput:focus-visible\s*\{/)
+  const focusRule = css.match(/\.searchInput:focus[^{]*\{([^}]*)\}/)?.[1] ?? ''
+  expect(focusRule).toContain('border-color:')
+  expect(focusRule).not.toMatch(/0 0 0 (?:1|3|3\.5)px/)
+  expect(focusRule).not.toMatch(/\boutline\s*:/)
+})
