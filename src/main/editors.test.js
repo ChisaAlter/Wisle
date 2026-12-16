@@ -9,9 +9,11 @@ const {
   listAvailableEditors,
   openInEditor,
   showItemInFolder,
+  revealInFolder,
   openWithSystemDefault,
   setWorkspaceAuthority,
 } = require('./editors.js');
+const { setDesktopDshHome, clearDesktopDshHome } = require('../shared/dsh-home');
 
 function makeTempDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-editors-'));
@@ -421,4 +423,59 @@ test('listAvailableEditors runs injected execFile probes concurrently and dedupl
   });
   assert.deepEqual(differentPath, [{ id: 'vscode', label: 'VS Code' }]);
   assert.equal(statCalls, singleProbeStats * 3);
+});
+
+test('editors production authority reveals/opens bot home files while blocking _meta and traversal', async (t) => {
+  const { invalidateWorkspaceAuthorities } = require('./workspace-authority');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-editors-bot-home-'));
+  const boot = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-editors-bot-boot-'));
+  const previousConfig = require.cache[require.resolve('./config')];
+  t.after(() => {
+    setWorkspaceAuthority(null);
+    invalidateWorkspaceAuthorities();
+    if (previousConfig) require.cache[require.resolve('./config')] = previousConfig;
+    else delete require.cache[require.resolve('./config')];
+    clearDesktopDshHome();
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(boot, { recursive: true, force: true });
+  });
+
+  const botsDir = path.join(home, 'data', 'bots');
+  const botHome = path.join(botsDir, 'bot');
+  const credsDir = path.join(botsDir, '_meta', 'bot-credentials');
+  fs.mkdirSync(botHome, { recursive: true });
+  fs.mkdirSync(credsDir, { recursive: true });
+  fs.writeFileSync(path.join(botHome, 'bot.json'), JSON.stringify({ id: 'bot-1', name: '鱼鱼' }), 'utf8');
+  fs.writeFileSync(path.join(botHome, 'pelican-bicycle.html'), '<h1>hi</h1>', 'utf8');
+  fs.writeFileSync(path.join(botHome, 'notes.md'), '# Notes\n', 'utf8');
+  fs.writeFileSync(path.join(credsDir, 'bot-1.json'), '{}', 'utf8');
+
+  require.cache[require.resolve('./config')] = {
+    id: require.resolve('./config'),
+    filename: require.resolve('./config'),
+    loaded: true,
+    exports: { loadConfig: () => ({ workspace: boot }) },
+  };
+  setDesktopDshHome(home);
+  invalidateWorkspaceAuthorities();
+  setWorkspaceAuthority(null);
+
+  const shown = [];
+  const opened = [];
+  const shell = {
+    showItemInFolder(target) { shown.push(target); },
+    async openPath(target) { opened.push(target); return ''; },
+  };
+
+  assert.equal(revealInFolder(botHome, 'pelican-bicycle.html', { shell }).ok, true);
+  assert.deepEqual(shown, [path.join(canonical(botHome), 'pelican-bicycle.html')]);
+  assert.equal((await openWithSystemDefault({ cwd: botHome, relativePath: 'notes.md' }, { shell })).ok, true);
+  assert.deepEqual(opened, [path.join(canonical(botHome), 'notes.md')]);
+
+  const escapedReveal = revealInFolder(botHome, '../_meta/bot-credentials/bot-1.json', { shell });
+  assert.equal(escapedReveal.ok, false);
+  assert.equal(escapedReveal.message, 'Path is outside the workspace.');
+  const metaReveal = revealInFolder(credsDir, 'bot-1.json', { shell });
+  assert.equal(metaReveal.ok, false);
+  assert.equal(metaReveal.message, 'Path is outside the workspace.');
 });

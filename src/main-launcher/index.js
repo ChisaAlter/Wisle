@@ -69,7 +69,7 @@ try {
     write(`unhandledRejection: ${reason instanceof Error && reason.stack ? reason.stack : reason}`);
   });
 } catch { /* Logging initialization must not prevent the launcher from showing its diagnostics UI. */ }
-const { getLauncherWindow, prepareLauncher, showLauncher, sendToLauncher } = require('../main/window');
+const { applyDevDockIcon, getLauncherWindow, prepareLauncher, showLauncher, sendToLauncher } = require('../main/window');
 const { watchSystemTheme } = require('../main/chrome');
 const { loadConfig, saveConfig } = require('../main/config');
 const { hideOnClose } = require('../main/close-behavior');
@@ -432,6 +432,7 @@ if (gotLock) {
 
   app.whenReady().then(async () => {
     trace('whenReady');
+    applyDevDockIcon?.(app);
     const homeEnv = sanitizePackagedDshHomeEnv({ isPackaged: app.isPackaged });
     if (homeEnv.dropped) {
       console.error(`[launcher] 忽略继承的 DSHD_HOME=${homeEnv.value}（packaged 下需要 DSHD_ALLOW_ENV_HOME=1）`);

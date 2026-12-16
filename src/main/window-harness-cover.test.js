@@ -37,6 +37,53 @@ test('missing Windows ICO falls back to a bounded PNG while other platforms reta
   }
 });
 
+test('dockIconImage prefers macOS-padded icon-mac.png with fallback to icon.png and applyDevDockIcon only runs unpackaged on darwin', () => {
+  const source = fs.readFileSync(path.join(__dirname, 'window.js'), 'utf8');
+  const snippet = source.slice(source.indexOf('function iconImage()'), source.indexOf('function createMainWindow'));
+
+  // 1) Prefers icon-mac.png when available, falls back to icon.png when missing/empty.
+  for (const macMissing of [false, true]) {
+    const loaded = [];
+    const { dockIconImage } = vm.runInNewContext(`${snippet}\n({ dockIconImage })`, {
+      process: { platform: 'darwin' },
+      assetFile: (name) => name,
+      nativeImage: {
+        createFromPath(name) {
+          loaded.push(name);
+          return { name, isEmpty: () => macMissing && name === 'icon-mac.png' };
+        },
+      },
+    });
+    const img = dockIconImage();
+    assert.deepEqual(loaded, macMissing ? ['icon-mac.png', 'icon.png'] : ['icon-mac.png']);
+    assert.equal(img.name, macMissing ? 'icon.png' : 'icon-mac.png');
+  }
+
+  // 2) applyDevDockIcon sets Dock icon only on unpackaged darwin, never packaged or non-darwin.
+  for (const [platform, isPackaged, expectedCalls] of [
+    ['darwin', false, ['icon-mac.png']],
+    ['darwin', true, []],
+    ['win32', false, []],
+    ['linux', false, []],
+  ]) {
+    const dockSetCalls = [];
+    const { applyDevDockIcon } = vm.runInNewContext(`${snippet}\n({ applyDevDockIcon })`, {
+      process: { platform },
+      assetFile: (name) => name,
+      nativeImage: {
+        createFromPath: (name) => ({ name, isEmpty: () => false }),
+      },
+    });
+    const fakeApp = {
+      isPackaged,
+      dock: { setIcon: (img) => dockSetCalls.push(img.name) },
+    };
+    const applied = applyDevDockIcon(fakeApp);
+    assert.equal(applied, expectedCalls.length > 0, `${platform} packaged=${isPackaged}`);
+    assert.deepEqual(dockSetCalls, expectedCalls, `${platform} packaged=${isPackaged}`);
+  }
+});
+
 test('boot caption disables drag while the harness WebContentsView covers it', () => {
   const css = fs.readFileSync(path.join(__dirname, '../renderer/boot.css'), 'utf8');
   assert.match(css, /body\[data-harness-covered\] \.caption/);

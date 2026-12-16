@@ -29,6 +29,7 @@ function createHarness(t, overrides = {}) {
   const confirmAskCalls = [];
   const installRuntimeCalls = [];
   const registerSlimIpcCalls = [];
+  const dockIconCalls = [];
   const consoleErrors = [];
 
   let confirmAnswer = overrides.confirmAnswer !== undefined ? overrides.confirmAnswer : null;
@@ -91,6 +92,7 @@ function createHarness(t, overrides = {}) {
       createMainFailureReporter: () => async () => {},
     },
     '../main/window': {
+      applyDevDockIcon: (targetApp) => { dockIconCalls.push(targetApp); return true; },
       getLauncherWindow: () => fakeWin,
       prepareLauncher: async () => fakeWin,
       showLauncher: async () => fakeWin,
@@ -182,6 +184,7 @@ function createHarness(t, overrides = {}) {
     confirmAskCalls,
     installRuntimeCalls,
     registerSlimIpcCalls,
+    dockIconCalls,
     consoleErrors,
     resolveReady: () => resolveReady?.(),
     setConfirmAnswer: (v) => { confirmAnswer = v; },
@@ -309,6 +312,7 @@ test('startup delta recovery surfaces rollbackIncomplete in status contributor a
   await new Promise((resolve) => setTimeout(resolve, 20));
 
   assert.equal(h.registerSlimIpcCalls.length, 1);
+  assert.equal(h.dockIconCalls.length, 1, 'slim launcher applies dev dock icon during whenReady');
   const contributors = h.registerSlimIpcCalls[0].statusContributors;
   assert.ok(Array.isArray(contributors) && contributors.length === 1);
 

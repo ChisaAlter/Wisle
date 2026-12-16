@@ -33,7 +33,7 @@ function installDesktopProductBridges({
     getOrigin,
     getWindow,
   });
-  const dragWorkspaceAuthority = createCachedWorkspaceAuthority();
+  const dragWorkspaceAuthority = createCachedWorkspaceAuthority({ allowScratchCwd: true, allowBotHomes: true });
   const disposeFileDrag = installDesktopFileDrag({
     ipcMain,
     app,

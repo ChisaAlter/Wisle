@@ -635,6 +635,119 @@ test('workspace-file IPC serves a no-workspace session file through the producti
   assert.equal(await served.text(), '<h1>scratch</h1>');
 });
 
+test('workspace-file and floating-preview IPC serve a bot home HTML file while rejecting _meta and traversal escapes', async (t) => {
+  const { invalidateWorkspaceAuthorities } = require('./workspace-authority.js');
+  const home = await tempDir('dshd-preview-bot-home-');
+  const boot = await tempDir('dshd-preview-bot-boot-');
+  const configPath = require.resolve('./config');
+  const previousConfig = require.cache[configPath];
+  const handlers = new Map();
+  const ipcMain = { handle(channel, fn) { handlers.set(channel, fn); } };
+  const previewWindows = [];
+  setDesktopDshHome(home);
+  invalidateWorkspaceAuthorities();
+  require.cache[configPath] = {
+    id: configPath,
+    filename: configPath,
+    loaded: true,
+    exports: { loadConfig: () => ({ workspace: boot }) },
+  };
+  const live = registerPreviewIpc(ipcMain, { closeAll: async () => {} }, {
+    authorize() {},
+    getTheme: () => ({ scheme: 'light' }),
+    getLocale: () => 'zh',
+    createFilePreviewWindow() {
+      const listeners = new Map();
+      const win = {
+        destroyed: false,
+        loadedFile: null,
+        shown: false,
+        isDestroyed() { return this.destroyed; },
+        on(name, fn) { listeners.set(name, fn); },
+        once(name, fn) { listeners.set(name, fn); },
+        setTitle() {},
+        setBackgroundColor() {},
+        async loadFile(file) { this.loadedFile = file; },
+        showInactive() { this.shown = true; },
+        show() { this.shown = true; },
+        close() { this.destroyed = true; listeners.get('closed')?.(); },
+        destroy() { this.destroyed = true; },
+        webContents: {
+          id: previewWindows.length + 100,
+          isDestroyed() { return win.destroyed; },
+          on() {},
+          setWindowOpenHandler() {},
+          send() {},
+        },
+      };
+      previewWindows.push(win);
+      return win;
+    },
+  });
+  t.after(async () => {
+    await live.closeAll();
+    invalidateWorkspaceAuthorities();
+    if (previousConfig) require.cache[configPath] = previousConfig;
+    else delete require.cache[configPath];
+    clearDesktopDshHome();
+    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(boot, { recursive: true, force: true });
+  });
+
+  const botsDir = path.join(home, 'data', 'bots');
+  const botHome = path.join(botsDir, 'bot');
+  const credsDir = path.join(botsDir, '_meta', 'bot-credentials');
+  await fs.mkdir(botHome, { recursive: true });
+  await fs.mkdir(credsDir, { recursive: true });
+  await fs.writeFile(path.join(botsDir, 'bots.db'), 'sqlite');
+  await fs.writeFile(path.join(botHome, 'bot.json'), JSON.stringify({ id: 'bot-yuyu', name: '鱼鱼' }));
+  await fs.writeFile(path.join(botHome, 'pelican-bicycle.html'), '<h1>pelican</h1>');
+  await fs.writeFile(path.join(credsDir, 'bot-yuyu.json'), '{"secret":"blocked"}');
+
+  const opened = await handlers.get('shell:preview-workspace-file')(
+    { sender: { id: 1 } },
+    { cwd: botHome, relativePath: 'pelican-bicycle.html' },
+  );
+  assert.equal(opened.ok, true);
+  assert.match(opened.url, /^http:\/\/127\.0\.0\.1:\d+\/[A-Za-z0-9_-]+\/pelican-bicycle\.html$/);
+  const served = await fetch(opened.url);
+  assert.equal(served.status, 200);
+  assert.equal(served.headers.get('content-security-policy'), 'sandbox');
+  assert.equal(await served.text(), '<h1>pelican</h1>');
+
+  // Token stays single-file scoped and refuses traversal.
+  const parsed = new URL(opened.url);
+  const token = parsed.pathname.split('/')[1];
+  assert.equal((await fetch(`http://127.0.0.1:${parsed.port}/${token}/bot.json`)).status, 404);
+  assert.equal((await fetch(`http://127.0.0.1:${parsed.port}/${token}/%2e%2e%2fbots.db`)).status, 404);
+
+  // Floating file preview accepts absolutePath inside the bot home.
+  const floated = await handlers.get('shell:preview-open-file-window')(
+    { sender: { id: 1 } },
+    { absolutePath: path.join(botHome, 'pelican-bicycle.html') },
+  );
+  assert.equal(floated.ok, true);
+  assert.equal(previewWindows.length, 1);
+
+  // Traversal and _meta / bots.db targets remain blocked on both preview IPCs.
+  for (const bad of [
+    { cwd: botHome, relativePath: '../bots.db' },
+    { cwd: botHome, relativePath: '../_meta/bot-credentials/bot-yuyu.json' },
+    { cwd: botsDir, relativePath: 'bots.db' },
+    { cwd: credsDir, relativePath: 'bot-yuyu.json' },
+  ]) {
+    const res = await handlers.get('shell:preview-workspace-file')({ sender: { id: 1 } }, bad);
+    assert.equal(res.ok, false, `preview-workspace-file must block ${JSON.stringify(bad)}`);
+    assert.equal(res.message, 'Path is outside the workspace.');
+  }
+  const blockedFloat = await handlers.get('shell:preview-open-file-window')(
+    { sender: { id: 1 } },
+    { absolutePath: path.join(credsDir, 'bot-yuyu.json') },
+  );
+  assert.equal(blockedFloat.ok, false);
+  assert.equal(blockedFloat.message, 'Path is outside the workspace.');
+});
+
 test('registerPreviewIpc exposes workspace-file and closeAll closes that server', async () => {
   const handlers = new Map();
   const ipcMain = { handle(channel, fn) { handlers.set(channel, fn); } };
