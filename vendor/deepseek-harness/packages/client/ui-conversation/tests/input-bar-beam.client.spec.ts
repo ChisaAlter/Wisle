@@ -128,6 +128,14 @@ describe('ComposerBeam.module.css next-gen 4-layer compositor thinking beam', ()
       .toBe('var(--dsh-composer-backdrop-filter, none)')
   })
 
+  it('uses a restrained floating elevation shadow on focus-within without loud accent border or glow rings', () => {
+    const focusDecls = declarations(inputCss, '.card:not(.cardWorkspaceTrigger):focus-within')
+    expect(focusDecls?.get('--dsh-composer-shadow')).toBe('var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))')
+    expect(focusDecls?.get('--dsh-composer-hover-shadow')).toBe('var(--dsh-composer-focus-shadow, var(--dsw-elevation-prominent))')
+    expect(focusDecls?.get('--dsh-composer-shadow')).not.toContain('--dsw-alias-state-business-primary')
+    expect(focusDecls?.has('transform')).toBe(false)
+  })
+
   it('uses half-resolution diffused halo/inner rotor stages and pauses animations when dormant or hidden', () => {
     expect(declarations(beamCss, '.beamHaloRotor')?.get('width')).toBe('72.5%')
     expect(declarations(beamCss, '.beamHaloRotor')?.get('scale')).toBe('2')

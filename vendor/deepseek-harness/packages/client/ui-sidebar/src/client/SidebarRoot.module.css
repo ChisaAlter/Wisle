@@ -859,9 +859,8 @@
 .panelEntry {
   position: relative;
   display: flex;
-  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
+  margin-inline: var(--dsh-sidebar-paint-inset);
   border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
-  background-clip: padding-box;
   transition:
     background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
     box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
@@ -875,7 +874,7 @@
 .panelEntryWide .panelRow {
   width: 100%;
   margin: 0;
-  border-inline: 0;
+  margin-inline: 0;
   padding-right: 38px;
   background: transparent;
 }
@@ -979,14 +978,13 @@
   align-items: center;
   gap: var(--dsh-sidebar-label-gap);
   margin: 0;
+  margin-inline: var(--dsh-sidebar-paint-inset);
   min-height: 32px;
   padding: 5px calc(var(--dsh-sidebar-row-padding) - var(--dsh-sidebar-paint-inset));
   box-sizing: border-box;
   border: none;
-  border-inline: var(--dsh-sidebar-paint-inset) solid transparent;
   border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
   background: transparent;
-  background-clip: padding-box;
   color: var(--dsw-alias-label-primary);
   font: inherit;
   line-height: 22px;
@@ -1040,7 +1038,7 @@
 }
 
 .collapsed .panelEntry {
-  border-inline: 0;
+  margin-inline: 0;
 }
 
 .collapsed .panelRow {
@@ -1048,8 +1046,7 @@
   height: 36px;
   justify-content: center;
   margin: 0;
-  border-inline: 0;
-  background-clip: border-box;
+  margin-inline: 0;
   padding: 0;
   color: var(--dsw-alias-label-primary);
 }
@@ -1268,29 +1265,40 @@
 
 .unifiedSearchWrap {
   flex: none;
-  padding: 2px 0 8px;
+  padding: 4px 0 8px;
 }
 
 .unifiedSearchBox {
+  --search-box-shadow: var(--dsh-input-shadow, none);
   display: flex;
   align-items: center;
   gap: 6px;
   height: 32px;
   padding: 0 6px 0 8px;
   box-sizing: border-box;
-  border: 0.5px solid var(--dsw-alias-border-l4);
+  border: 0.5px solid var(--dsh-input-border, var(--dsw-alias-border-l4));
   border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsh-input-bg, var(--dsw-alias-bg-base));
+  box-shadow: var(--search-box-shadow);
   color: var(--dsw-alias-label-tertiary);
+  transition:
+    border-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    box-shadow var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
 }
 
 .root[data-desktop-tabs-active] .unifiedSearchBox {
-  background: var(--dsh-workspace-surface-bg);
+  background: var(--dsh-input-bg, var(--dsh-workspace-surface-bg));
+}
+
+@media (hover: hover) {
+  .unifiedSearchBox:hover:not(:focus-within) {
+    border-color: var(--dsh-input-border-hover, var(--dsw-alias-border-l4));
+  }
 }
 
 .unifiedSearchBox:focus-within {
-  border-color: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);
+  border-color: var(--dsh-input-border-hover, color-mix(in srgb, var(--dsw-alias-label-primary) 28%, transparent));
+  --search-box-shadow: var(--dsh-input-focus-shadow, var(--dsw-shadow-lv1));
 }
 
 .unifiedSearchIcon {

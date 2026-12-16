@@ -740,4 +740,59 @@ describe('desktop top-tabs shell hierarchy across all builtin families', () => {
     expect(materialCss).not.toMatch(/--dsw-menu-surface-fill\s*:/)
     expect(materialCss).not.toMatch(/--dsw-menu-backdrop-filter\s*:/)
   })
+
+  it('keeps composer focus elevation restrained with layered floating shadows across base, derived, and glass modes', () => {
+    const platformCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/design-platform.css', import.meta.url)),
+      'utf8',
+    )
+    const minimalCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/minimal.css', import.meta.url)),
+      'utf8',
+    )
+    const focusShadowBlocks = [...platformCss.matchAll(/--dsh-composer-focus-shadow:[\s\S]*?;/g)].map(m => m[0])
+    expect(focusShadowBlocks.length).toBe(2)
+    for (const block of focusShadowBlocks) {
+      expect(block).not.toContain('--dsw-alias-state-business-primary')
+      expect(block).not.toContain('rgba(37, 99, 235')
+      expect(block).not.toContain('rgba(102, 163, 255')
+      expect(block).toMatch(/0\s+\d+px\s+\d+px\s+-\d+px/)
+    }
+
+    expect(minimalCss).not.toMatch(/\[data-composer-card\]:focus-within[\s\S]*?--dsw-alias-state-business-primary/)
+
+    const lightDerive = deriveThemeTokens(LIGHT, 'light')
+    const darkDerive = deriveThemeTokens(DARK, 'dark')
+    expect(lightDerive['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
+    expect(darkDerive['--dsh-composer-focus-shadow']).toContain('0 22px 48px -14px')
+    expect(darkDerive['--dsh-composer-focus-shadow']).toContain('inset 0 1px 0')
+
+    const lightGlass = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'light', glassOpacity: 40 })
+    const darkGlass = computeOpticalMaterial({ backdrop: 'acrylic', mode: 'dark', glassOpacity: 40 })
+    expect(lightGlass['--dsh-composer-focus-shadow']).toContain('0 22px 46px -12px')
+    expect(darkGlass['--dsh-composer-focus-shadow']).toContain('0 24px 52px -12px')
+
+    // Built-in Codex & Claude skins carry Slot 1 hairline rims in their composer shadow tokens
+    // so skins.css does not need redundant border/box-shadow overrides that break hover elevation.
+    for (const familyId of ['codex', 'claude'] as const) {
+      const family = BUILTIN_THEME_FAMILIES.find(item => item.id === familyId)!
+      for (const mode of ['light', 'dark'] as const) {
+        const derived = deriveThemeTokens(family[mode], mode)
+        expect(derived['--dsh-composer-shadow'], `${familyId}/${mode} rest rim`).toMatch(/^0 0 0 0\.5px /)
+        expect(derived['--dsh-composer-hover-shadow'], `${familyId}/${mode} hover rim`).toMatch(/^0 0 0 0\.5px /)
+        expect(derived['--dsh-composer-focus-shadow'], `${familyId}/${mode} focus rim`).toMatch(/^0 0 0 1px /)
+      }
+    }
+
+    const skinsCss = readFileSync(
+      fileURLToPath(new URL('../src/styles/skins.css', import.meta.url)),
+      'utf8',
+    )
+    for (const skin of ['codex', 'claude'] as const) {
+      const composerRule = skinsCss.match(new RegExp(`html\\[data-dsh-skin='${skin}'\\]\\s+\\[data-dsh-composer\\]\\s*\\{([^}]*)\\}`))
+      expect(composerRule, `${skin} composer rule`).not.toBeNull()
+      expect(composerRule![1]).not.toMatch(/\bborder\s*:/)
+      expect(composerRule![1]).not.toMatch(/\bbox-shadow\s*:/)
+    }
+  })
 })
