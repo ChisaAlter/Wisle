@@ -468,6 +468,17 @@
   transition-timing-function: var(--ds-ease-micro-press);
 }
 
+/* Anchored overflow triggers stay stationary so useAnchoredPosition measures the resting rect. */
+.desktopHeaderBtn[aria-haspopup] {
+  transition:
+    background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
+}
+
+.desktopHeaderBtn[aria-haspopup]:active {
+  transform: none;
+}
+
 .desktopHeaderBtn:focus-visible {
   outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -2px;
@@ -868,8 +879,7 @@
   cursor: pointer;
   transition:
     background-color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
-    color var(--ds-duration-micro) var(--ds-ease-spring-smooth),
-    transform var(--ds-duration-panel-out) var(--ds-ease-spring-snappy);
+    color var(--ds-duration-micro) var(--ds-ease-spring-smooth);
 }
 
 @media (hover: hover) {
@@ -880,27 +890,15 @@
 }
 
 .viewPill:active {
-  transform: scale(0.95);
-  transition-duration: var(--ds-duration-instant);
-  transition-timing-function: var(--ds-ease-micro-press);
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
 }
 
 .viewPillActive {
   background: var(--dsw-alias-interactive-bg-active);
   box-shadow: none;
   color: var(--dsw-alias-label-primary);
-  font-weight: 600;
-  animation: dsh-view-pill-settle var(--ds-duration-panel) var(--ds-ease-spring-snappy);
-}
-
-@keyframes dsh-view-pill-settle {
-  from {
-    transform: scale(0.96);
-  }
-
-  to {
-    transform: none;
-  }
+  font-weight: 500;
 }
 
 .viewPill:focus-visible {
@@ -1540,12 +1538,7 @@
     transition: none;
   }
 
-  .desktopHeaderBtn:active,
-  .viewPill:active {
+  .desktopHeaderBtn:active {
     transform: none;
-  }
-
-  .viewPillActive {
-    animation: none;
   }
 }

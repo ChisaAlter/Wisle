@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { GIT_HARDENED_ARGS, sanitizeGitEnv } from 'dsh-shared/git-worktree';
 
 const execFileAsync = promisify(execFile);
 
@@ -15,12 +16,17 @@ const MAX_IDLE_SCAN_ENTRIES = 5_000;
 
 /** @param {string[]} args @param {{ cwd?: string, timeoutMs?: number }} [opts] */
 async function fallbackExecGit(args, opts = {}) {
-  return execFileAsync('git', args, {
-    cwd: opts.cwd,
-    timeout: opts.timeoutMs ?? GIT_TIMEOUT_MS,
-    windowsHide: true,
-    maxBuffer: 1024 * 1024,
-  });
+  return execFileAsync(
+    'git',
+    [...GIT_HARDENED_ARGS, '-c', 'protocol.ext.allow=never', ...args],
+    {
+      cwd: opts.cwd,
+      env: sanitizeGitEnv(),
+      timeout: opts.timeoutMs ?? GIT_TIMEOUT_MS,
+      windowsHide: true,
+      maxBuffer: 1024 * 1024,
+    },
+  );
 }
 
 /** @param {string} root @param {string} target */

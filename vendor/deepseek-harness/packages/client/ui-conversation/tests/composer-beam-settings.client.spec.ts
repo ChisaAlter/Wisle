@@ -256,7 +256,7 @@ describe('composer beam settings', () => {
     const stage = modalCss.match(/\.previewStage\s*\{[^}]*\}/)?.[0] ?? ''
     expect(stage).toContain('position: sticky')
     expect(stage).toContain('top: 0')
-    expect(stage).toContain('background: var(--dsw-alias-bg-layer-2)')
+    expect(stage).toContain('background: var(--dsh-modal-panel-bg, var(--dsw-alias-bg-layer-2))')
   })
 
   it('boosts neon palette stops in sRGB and renders single-arc windowed aurora gradients for legacy defaults', () => {

@@ -19,7 +19,8 @@ it('centers the nav glyph in a fixed 16px seat so it shares the label center', (
   )
 })
 
-it('uses the calibrated modal panel base, translucent rail, subtle search slot, and defined hover/active tokens', () => {
+it('uses the calibrated modal panel base, translucent mask and rail, subtle search slot, and defined hover/active tokens', () => {
+  expect(css).toMatch(/\.mask\s*\{[^}]*background:\s*var\(--dsh-modal-mask-bg,\s*var\(--dsw-alias-bg-mask-1\)\);[^}]*backdrop-filter:\s*var\(--dsh-modal-backdrop-filter,\s*none\);/)
   expect(css).toMatch(/\.panel\s*\{[^}]*--dsw-elevation-stroke-color:\s*var\(--dsw-alias-border-l2\);/)
   expect(css).toMatch(/\.panel::before\s*\{[^}]*background:\s*var\(--dsh-modal-panel-bg,\s*var\(--dsh-panel-bg,\s*var\(--dsw-alias-bg-base\)\)\);/)
   expect(css).not.toContain('--dsh-panel-elevated-bg')

@@ -11325,7 +11325,7 @@ var CSS11 = String.raw`
   display: grid;
   place-items: center;
   padding: 24px;
-  background: var(--dsw-alias-bg-mask-1);
+  background: var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1));
   backdrop-filter: blur(2px);
 }
 .dim-directoryPickerBackdrop, .dim-directoryPickerBackdrop *, .dim-directoryPickerBackdrop *::before, .dim-directoryPickerBackdrop *::after { box-sizing: border-box; }
@@ -11340,8 +11340,8 @@ var CSS11 = String.raw`
   border-radius: var(--dsw-radius-dialog);
   outline: none;
   color: var(--dsw-alias-label-primary);
-  background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2));
-  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  background: var(--dsh-modal-panel-bg, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)));
+  backdrop-filter: var(--dsh-modal-backdrop-filter, var(--dsw-menu-backdrop-filter));
   box-shadow: var(--dsw-shadow-lv3);
 }
 .dim-directoryPickerHeader { min-width: 0; padding: 20px 24px 16px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
@@ -11655,8 +11655,8 @@ var CSS11 = String.raw`
 .dim-controlBusy { position: relative; display: block; min-width: 0; }
 .dim-preset > .dim-controlBusy, .dim-responseMode > .dim-controlBusy { grid-column: 1 / -1; grid-row: 2; }
 .dim-controlBusy > select { display: block; width: 100%; }
-.dim-confirmBackdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: var(--dsw-alias-bg-mask-1); backdrop-filter: var(--dsw-mask-blur); }
-.dim-confirmDialog { width: min(460px, 100%); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box; padding: 22px 24px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-dialog); background: var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2)); backdrop-filter: var(--dsw-menu-backdrop-filter); color: var(--dsw-alias-label-primary); box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3)); font-size: 14px; line-height: 22px; }
+.dim-confirmBackdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 24px; background: var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1)); backdrop-filter: var(--dsw-mask-blur); }
+.dim-confirmDialog { width: min(460px, 100%); max-height: calc(100vh - 48px); overflow: auto; box-sizing: border-box; padding: 22px 24px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-dialog); background: var(--dsh-modal-panel-bg, var(--dsh-panel-elevated-surface-bg, var(--dsw-alias-bg-layer-2))); backdrop-filter: var(--dsh-modal-backdrop-filter, var(--dsw-menu-backdrop-filter)); color: var(--dsw-alias-label-primary); box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv3)); font-size: 14px; line-height: 22px; }
 .dim-confirmDialog strong, .dim-confirmDialog h4 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }
 .dim-confirmDialog p { margin: 8px 0 18px; color: var(--dsw-alias-label-secondary); }
 .dim-confirmDialog .dim-viewActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }

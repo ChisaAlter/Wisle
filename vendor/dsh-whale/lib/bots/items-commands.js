@@ -654,7 +654,7 @@ export function createItemCommandProcessor(deps) {
         .run(item.uid, String(c.prerequisiteUid ?? ''));
       return { item, removed: Number(info.changes ?? 0) > 0, closeEvents: [] };
     },
-    submit_for_review: (c, p, n) => ({ ...reviewOps.submitForReviewInTx(c, p, n), closeEvents: [] }),
+    submit_for_review: (c, p, n, o) => ({ ...reviewOps.submitForReviewInTx(c, p, n, o), closeEvents: [] }),
     approve_review: (c, p, n) => ({ ...reviewOps.approveReviewInTx(c, p, n), closeEvents: [] }),
     begin_publish: (c, p, n) => ({ ...reviewOps.beginPublishInTx(c, p, n), closeEvents: [] }),
     reject_review: (c, p, n) => ({ ...reviewOps.rejectReviewInTx(c, p, n), closeEvents: [] }),
@@ -669,11 +669,28 @@ export function createItemCommandProcessor(deps) {
     return handler(command, principal, now, options);
   }
 
+  /** @param {any} released @param {any} options */
+  function releaseSupersededReview(released, options) {
+    if (!released?.frozenHeadOid) return;
+    if (options?._skipSyncHold && typeof options._onReleasedReview === 'function') {
+      options._onReleasedReview(released);
+      return;
+    }
+    try { holdCandidate(released, false); }
+    catch (error) { console.warn('[dsh-whale] Could not release completed review ref', error); }
+  }
+
   /**
    * Single write source of truth for all Work Item mutations.
    * @param {Record<string, any>} command
    * @param {any} principal Host-authenticated principal (never read from `command`).
-   * @param {{ now?: number, isDispatchOwnedBy?: (dispatchRef: string, botId: string) => boolean }} [options]
+   * @param {{
+   *   now?: number,
+   *   isDispatchOwnedBy?: (dispatchRef: string, botId: string) => boolean,
+   *   _prefrozenReview?: any,
+   *   _skipSyncHold?: boolean,
+   *   _onReleasedReview?: (review: any) => void,
+   * }} [options]
    */
   function applyItemCommand(command, principal, options = {}) {
     assertWritable();
@@ -718,15 +735,12 @@ export function createItemCommandProcessor(deps) {
           now,
         );
       }
-      if (command.type === 'submit_for_review') holdCandidate(raw.review, true);
+      if (command.type === 'submit_for_review' && !options?._skipSyncHold) holdCandidate(raw.review, true);
       const released = previous || (['rejected', 'settled'].includes(raw.review?.phase) ? raw.review : null);
       return { publicResult, closeEvents, released };
     }, { readOnlyCode: 'items_read_only' });
 
-    if (txOutcome.released?.frozenHeadOid) {
-      try { holdCandidate(txOutcome.released, false); }
-      catch (error) { console.warn('[dsh-whale] Could not release completed review ref', error); }
-    }
+    releaseSupersededReview(txOutcome.released, options);
     for (const entry of txOutcome.closeEvents) {
       notifyItemClosed(entry.item, entry.event);
     }

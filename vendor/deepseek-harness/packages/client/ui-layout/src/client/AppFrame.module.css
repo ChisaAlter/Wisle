@@ -566,7 +566,7 @@
   z-index: 10;
   padding: 0;
   border: none;
-  background: var(--dsw-alias-bg-mask-1);
+  background: var(--dsh-modal-mask-bg, var(--dsw-alias-bg-mask-1));
   backdrop-filter: var(--dsw-mask-blur);
   cursor: pointer;
   /* Close-on-tap must win over the caption band it covers. */

@@ -30,7 +30,7 @@ jobs:
         with:
           cache-electron: 'true'
           cache-harness: 'true'
-          cache-office: ${{ matrix.os == 'windows-latest' }}
+          cache-office: 'false'
           is-release: 'false'
           harness-changed: 'true'
       - run: npm ci

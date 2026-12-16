@@ -1,9 +1,11 @@
 /**
  * Pure state-transition, permission, and payload helpers for `items-store.js`.
  */
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { promisify } from 'node:util';
+import { GIT_HARDENED_ARGS, sanitizeGitEnv } from 'dsh-shared/git-worktree';
 import {
   BotItemError,
   CROSS_BOT_ATTACH_LINK_KINDS,
@@ -600,32 +602,92 @@ export function lookupRepoPathForItem(db, itemUid) {
   return null;
 }
 
+const execFileAsync = promisify(execFile);
+const GIT_TREE_OID_TIMEOUT_MS = 10_000;
+const HARDENED_GIT_PREFIX = Object.freeze([...GIT_HARDENED_ARGS, '-c', 'protocol.ext.allow=never']);
+
+/**
+ * Validate inputs for Git tree OID resolution.
+ * @param {string} repoPath
+ * @param {string} ref
+ */
+function validateTreeOidInputs(repoPath, ref) {
+  const dir = String(repoPath ?? '').trim();
+  const target = String(ref ?? '').trim();
+  if (!dir || !target || !fs.existsSync(dir)) {
+    throw new BotItemError('invalid_argument', `Cannot resolve Git tree OID for "${target}" in "${dir}"`);
+  }
+  return { dir, target };
+}
+
+/** @param {string} stdout @param {string} target */
+function validateTreeOidOutput(stdout, target) {
+  const oid = String(stdout ?? '').trim();
+  if (!HEX_OID_RE.test(oid)) {
+    throw new BotItemError('invalid_argument', `Resolved tree OID for "${target}" is not a valid Git SHA`);
+  }
+  return oid.toLowerCase();
+}
+
 /**
  * Synchronously resolve `<ref>^{tree}` in `repoPath`. Fails closed on any error.
  * @param {string} repoPath
  * @param {string} ref
  */
 export function resolveGitTreeOidSync(repoPath, ref) {
-  const dir = String(repoPath ?? '').trim();
-  const target = String(ref ?? '').trim();
-  if (!dir || !target || !fs.existsSync(dir)) {
-    throw new BotItemError('invalid_argument', `Cannot resolve Git tree OID for "${target}" in "${dir}"`);
-  }
+  const { dir, target } = validateTreeOidInputs(repoPath, ref);
   let stdout = '';
   try {
-    stdout = execFileSync('git', ['rev-parse', '--verify', `${target}^{tree}`], {
-      cwd: dir, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    }).trim();
+    stdout = execFileSync(
+      'git',
+      [...HARDENED_GIT_PREFIX, 'rev-parse', '--verify', '--end-of-options', `${target}^{tree}`],
+      {
+        cwd: dir,
+        env: sanitizeGitEnv(),
+        timeout: GIT_TREE_OID_TIMEOUT_MS,
+        encoding: 'utf8',
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
   } catch (err) {
     throw new BotItemError(
       'invalid_argument',
       `Failed to resolve Git tree OID for "${target}" in "${dir}": ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  if (!HEX_OID_RE.test(stdout)) {
-    throw new BotItemError('invalid_argument', `Resolved tree OID for "${target}" is not a valid Git SHA`);
+  return validateTreeOidOutput(stdout, target);
+}
+
+/**
+ * Asynchronously resolve `<ref>^{tree}` in `repoPath` outside SQLite write transactions.
+ * Fails closed on any error or timeout.
+ * @param {string} repoPath
+ * @param {string} ref
+ */
+export async function resolveGitTreeOidAsync(repoPath, ref) {
+  const { dir, target } = validateTreeOidInputs(repoPath, ref);
+  let stdout = '';
+  try {
+    const res = await execFileAsync(
+      'git',
+      [...HARDENED_GIT_PREFIX, 'rev-parse', '--verify', '--end-of-options', `${target}^{tree}`],
+      {
+        cwd: dir,
+        env: sanitizeGitEnv(),
+        timeout: GIT_TREE_OID_TIMEOUT_MS,
+        encoding: 'utf8',
+        windowsHide: true,
+      },
+    );
+    stdout = String(res?.stdout ?? '');
+  } catch (err) {
+    throw new BotItemError(
+      'invalid_argument',
+      `Failed to resolve Git tree OID for "${target}" in "${dir}": ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
-  return stdout.toLowerCase();
+  return validateTreeOidOutput(stdout, target);
 }
 
 /** @param {string} raw @param {string} expectedHex @param {string} label */

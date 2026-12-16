@@ -70,9 +70,15 @@ test('Harness stage restores cannot overwrite the checked-in sidebar or native s
 
 test('workflows wire setup-whale and mark macos release builds with is-release true', () => {
   const testWf = readYaml('.github/workflows/test.yml');
-  const nonWhaleJobs = new Set(['scope', 'workflow-lint', 'result']);
+  const nonWhaleJobs = new Set(['scope', 'workflow-lint', 'android', 'result']);
   const executionJobs = Object.keys(testWf.jobs).filter((jobName) => !nonWhaleJobs.has(jobName));
   assert.ok(executionJobs.includes('windows-harness'), 'test.yml must include windows-harness execution job');
+
+  const androidSteps = testWf.jobs.android?.steps || [];
+  const androidNodeStep = androidSteps.find((step) => String(step.uses || '').startsWith('actions/setup-node@'));
+  const androidJavaStep = androidSteps.find((step) => String(step.uses || '').startsWith('actions/setup-java@'));
+  assert.equal(androidNodeStep?.with?.cache, 'npm', 'test.yml job android must enable npm cache');
+  assert.equal(androidJavaStep?.with?.cache, 'gradle', 'test.yml job android must enable gradle cache');
 
   for (const jobName of executionJobs) {
     const job = testWf.jobs[jobName];

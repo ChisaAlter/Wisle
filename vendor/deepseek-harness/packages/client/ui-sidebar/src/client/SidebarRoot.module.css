@@ -1221,6 +1221,16 @@
   transition-timing-function: var(--ds-ease-micro-press);
 }
 
+.dockBtn[aria-haspopup] {
+  transition:
+    background-color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth),
+    color var(--ds-duration-micro, 140ms) var(--ds-ease-spring-smooth);
+}
+
+.dockBtn[aria-haspopup]:active {
+  transform: none;
+}
+
 /* Match 28×28 r=8 hover/active footprint with the 28×28 r=8 account avatar across footer action plugins too. */
 .root:not(.collapsed) .footArea[data-dsh-sidebar-dock='true'] .footerActions :global(button) {
   width: 28px;

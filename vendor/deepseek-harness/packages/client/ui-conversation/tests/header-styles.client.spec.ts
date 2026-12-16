@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(new URL('../src/client/skeleton/ConversationRoot.module.css', import.meta.url), 'utf8')
 const heroCss = readFileSync(new URL('../src/client/skeleton/HeroShell.module.css', import.meta.url), 'utf8')
+const inputBarCss = readFileSync(new URL('../src/client/skeleton/InputBar.module.css', import.meta.url), 'utf8')
 const headerTsx = readFileSync(new URL('../src/client/skeleton/ConversationHeader.tsx', import.meta.url), 'utf8')
 
 describe('conversation header geometry', () => {
@@ -29,5 +30,45 @@ describe('conversation header geometry', () => {
     const modalFocusRule = heroCss.match(/\.modalInput:focus\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(modalFocusRule).toContain('border-color:')
     expect(modalFocusRule).not.toMatch(/0 0 0 (?:1|3|3\.5)px/)
+  })
+
+  it('keeps hero workspace selector free of press-scale jumps and chevron overshoot while preserving vertical symmetry', () => {
+    const workspaceRule = heroCss.match(/(?:^|\n)\.workspace\s*\{([^}]*)\}/)?.[1] ?? ''
+    const workspaceActiveRule = heroCss.match(/(?:^|\n)\.workspace:active:not\(:disabled\)\s*\{([^}]*)\}/)?.[1] ?? ''
+    const chevronRule = heroCss.match(/(?:^|\n)\.chevron\s*\{([^}]*)\}/)?.[1] ?? ''
+
+    expect(workspaceRule).toContain('min-height: 28px;')
+    expect(workspaceRule).toContain('padding: 0 8px;')
+    expect(workspaceRule).toContain('line-height: 20px;')
+    expect(workspaceRule).toContain('align-items: center;')
+    expect(workspaceRule).not.toMatch(/\btransform\b/)
+
+    expect(workspaceActiveRule).not.toMatch(/\btransform\b/)
+    expect(workspaceActiveRule).not.toContain('scale(')
+
+    expect(chevronRule).toContain('transition: transform var(--ds-duration-micro) var(--ds-ease-spring-smooth);')
+    expect(chevronRule).not.toContain('--ds-ease-spring-snappy')
+  })
+
+  it('keeps header overflow triggers, view pills, and composer command trigger free of click-jumps', () => {
+    const [ordinaryRoot = ''] = css.split('@media (prefers-reduced-motion: reduce)')
+    const [ordinaryInput = ''] = inputBarCss.split('@media (prefers-reduced-motion: reduce)')
+
+    const overflowActive = ordinaryRoot.match(/\.desktopHeaderBtn\[aria-haspopup\]:active\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(overflowActive).toContain('transform: none;')
+
+    const viewPillRule = ordinaryRoot.match(/(?:^|\n)\.viewPill\s*\{([^}]*)\}/)?.[1] ?? ''
+    const viewPillActiveRule = ordinaryRoot.match(/(?:^|\n)\.viewPill:active\s*\{([^}]*)\}/)?.[1] ?? ''
+    const viewPillSelectedRule = ordinaryRoot.match(/(?:^|\n)\.viewPillActive\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(viewPillRule).not.toMatch(/\btransform\b/)
+    expect(viewPillActiveRule).not.toMatch(/\btransform\b/)
+    expect(viewPillSelectedRule).toContain('font-weight: 500;')
+    expect(viewPillSelectedRule).not.toContain('dsh-view-pill-settle')
+    expect(ordinaryRoot).not.toContain('@keyframes dsh-view-pill-settle')
+
+    const addRule = ordinaryInput.match(/(?:^|\n)\.add\s*\{([^}]*)\}/)?.[1] ?? ''
+    const addActiveRule = ordinaryInput.match(/(?:^|\n)\.add:active:not\(:disabled\)\s*\{([^}]*)\}/)?.[1] ?? ''
+    expect(addRule).not.toMatch(/\btransform\b/)
+    expect(addActiveRule).not.toMatch(/\btransform\b/)
   })
 })

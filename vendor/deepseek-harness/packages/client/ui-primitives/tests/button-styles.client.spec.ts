@@ -31,4 +31,8 @@ describe('Button styles', () => {
     expect(declarations('md')).toContain('height: 36px;')
     expect(declarations('sm')).toContain('height: 28px;')
   })
+
+  it('keeps anchored popup triggers stationary on active press', () => {
+    expect(declarations('button[aria-haspopup]:active:not(:disabled)')).toContain('transform: none;')
+  })
 })

@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const http = require('http');
 const { constantTimeEqual } = require('../../shared/secret');
 const { openExternalHttp } = require('../open-external');
+const { guardedCloudFetch } = require('./control-origin-guard');
 const {
   createCloudError,
   errorMessageOf,
@@ -213,6 +214,8 @@ function buildAuthorizationUrl(params) {
  *   now?: () => number,
  *   openExternal?: (url: string) => Promise<boolean>,
  *   fetchImpl?: typeof fetch,
+ *   blockedControlOrigins?: string[] | (() => string[]),
+ *   lookupHost?: (host: string, opts?: any) => Promise<any>,
  *   defaultClientId?: string,
  *   flowTtlMs?: number,
  * }} [options]
@@ -221,6 +224,8 @@ function createOAuthPkceManager(options = {}) {
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const openExternal = typeof options.openExternal === 'function' ? options.openExternal : openExternalHttp;
   const fetchImpl = typeof options.fetchImpl === 'function' ? options.fetchImpl : fetch;
+  const blockedControlOrigins = options.blockedControlOrigins;
+  const lookupHost = options.lookupHost;
   const defaultClientId = typeof options.defaultClientId === 'string' && options.defaultClientId.trim()
     ? options.defaultClientId.trim()
     : DEFAULT_CLIENT_ID;
@@ -647,7 +652,7 @@ function createOAuthPkceManager(options = {}) {
       ? exchangeOptions.clientId.trim()
       : defaultClientId;
 
-    const response = await fetchImpl(tokenUrl.toString(), {
+    const response = await guardedCloudFetch(tokenUrl.toString(), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -660,6 +665,11 @@ function createOAuthPkceManager(options = {}) {
         clientId,
         codeVerifier,
       }),
+    }, {
+      fetchImpl,
+      blockedOrigins: blockedControlOrigins,
+      lookupImpl: lookupHost,
+      label: 'OAuth Token Exchange',
     });
     return await readTokenExchangeResponse(response);
   }
