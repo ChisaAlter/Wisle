@@ -163,3 +163,44 @@ test('onFlowReady cancellation aborts authenticateWithBrowser before calling ope
     await manager.dispose();
   }
 });
+
+test('exchangeCodeForTokens blocks control-origin SSRF and 3xx redirects fail-closed', async () => {
+  let fetched = 0;
+  const blockedOrigin = 'http://127.0.0.1:49123';
+  const manager = createOAuthPkceManager({
+    blockedControlOrigins: () => [blockedOrigin],
+    fetchImpl: async () => {
+      fetched += 1;
+      return /** @type {any} */ ({
+        status: 302,
+        headers: new Headers({ location: `${blockedOrigin}/desktop/state` }),
+        text: async () => '',
+      });
+    },
+  });
+  try {
+    await assert.rejects(
+      () => manager.exchangeCodeForTokens({
+        serverOrigin: blockedOrigin,
+        code: 'c1',
+        codeVerifier: 'v'.repeat(43),
+        redirectUri: 'wisle://auth/callback',
+      }),
+      (/** @type {any} */ err) => err?.code === 'SSRF_CONTROL_ORIGIN_BLOCKED',
+    );
+    assert.equal(fetched, 0);
+
+    await assert.rejects(
+      () => manager.exchangeCodeForTokens({
+        serverOrigin: 'https://cloud.wisle.example',
+        code: 'c2',
+        codeVerifier: 'v'.repeat(43),
+        redirectUri: 'wisle://auth/callback',
+      }),
+      (/** @type {any} */ err) => err?.code === 'SSRF_REDIRECT_BLOCKED' && err?.status === 302,
+    );
+    assert.equal(fetched, 1);
+  } finally {
+    await manager.dispose();
+  }
+});

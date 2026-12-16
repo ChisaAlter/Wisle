@@ -23,17 +23,6 @@ const FALLBACK_SHELL_MODE: ShellModeSnapshot = { mode: 'classic', capable: false
 const useShellModeFallback: UseShellMode = selector => selector(FALLBACK_SHELL_MODE)
 const FALLBACK_CHROME: SidebarChromeState = { searchOpen: false, collapsed: false }
 
-function readDocumentFullscreen(): boolean {
-  return typeof document !== 'undefined' && document.documentElement.hasAttribute('data-fullscreen')
-}
-
-function subscribeDocumentFullscreen(onStoreChange: () => void): () => void {
-  if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return () => {}
-  const observer = new MutationObserver(() => { onStoreChange() })
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-fullscreen'] })
-  return () => { observer.disconnect() }
-}
-
 /**
  * Sidebar-open, unified search, and New Session controls in the frame's window-chrome seat.
  * In desktop top-tabs mode (`useShellMode(s => s.desktopTabs)`), this seat permanently hosts
@@ -56,11 +45,6 @@ export function HeaderLeadingControls({
     () => sidebarChrome?.state.getSnapshot() ?? FALLBACK_CHROME,
     () => FALLBACK_CHROME,
   )
-  const fullscreen = useSyncExternalStore(
-    subscribeDocumentFullscreen,
-    readDocumentFullscreen,
-    () => false,
-  )
 
   useEffect(() => {
     if (sidebarChrome === undefined || !desktopTabs) return
@@ -79,7 +63,7 @@ export function HeaderLeadingControls({
 
   if (desktopTabs) {
     const toggleLabel = chrome.collapsed ? t('toggle.open') : t('toggle.collapse')
-    const collapsedRailSeat = chrome.collapsed && (document.documentElement.dataset.platform !== 'darwin' || fullscreen)
+    const collapsedRailSeat = chrome.collapsed && document.documentElement.dataset.platform !== 'darwin'
     const searchBtn = (
       <Tooltip label={t('search.aria')} shortcutKeys={searchShortcut?.keys} side="bottom" delayMs={500} portal>
         <button

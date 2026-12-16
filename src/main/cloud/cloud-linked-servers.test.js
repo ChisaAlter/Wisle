@@ -670,3 +670,52 @@ test('src/shared/cloud-validation.mjs stays byte-identical to mobile/web/cloud/c
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });
+
+test('createLinkedServersOps blocks control-origin SSRF and 3xx redirects without converting to SERVER_UNREACHABLE', async () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wisle-linked-ssrf-'));
+  try {
+    let fetched = 0;
+    const blockedOrigin = 'http://127.0.0.1:49125';
+    const directOps = createLinkedServersOps({
+      userDataDir: tempRoot,
+      blockedControlOrigins: () => [blockedOrigin],
+      getActiveSession: () => ({ serverOrigin: blockedOrigin, accessToken: 'tok-1', userId: 'u1' }),
+      fetchImpl: async () => {
+        fetched += 1;
+        throw new Error('should not fetch blocked origin');
+      },
+      setServer: async () => ({ ok: true }),
+      signInOAuth: async () => ({ ok: true }),
+      signInExternalOAuth: async () => ({ ok: true }),
+    });
+    await assert.rejects(
+      () => directOps.listLinkedServers({ force: true }),
+      (/** @type {any} */ err) => err?.code === 'SSRF_CONTROL_ORIGIN_BLOCKED',
+    );
+    assert.equal(fetched, 0);
+
+    const redirectOps = createLinkedServersOps({
+      userDataDir: tempRoot,
+      blockedControlOrigins: () => [blockedOrigin],
+      getActiveSession: () => ({ serverOrigin: 'https://cloud.wisle.example', accessToken: 'tok-1', userId: 'u1' }),
+      fetchImpl: async (_url, init) => {
+        fetched += 1;
+        assert.equal(init?.redirect, 'manual');
+        return /** @type {any} */ ({
+          status: 307,
+          headers: new Headers({ location: `${blockedOrigin}/desktop/state` }),
+        });
+      },
+      setServer: async () => ({ ok: true }),
+      signInOAuth: async () => ({ ok: true }),
+      signInExternalOAuth: async () => ({ ok: true }),
+    });
+    await assert.rejects(
+      () => redirectOps.listLinkedServers({ force: true }),
+      (/** @type {any} */ err) => err?.code === 'SSRF_REDIRECT_BLOCKED' && err?.status === 307,
+    );
+    assert.equal(fetched, 1);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});

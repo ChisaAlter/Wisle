@@ -40,8 +40,11 @@ jobs:
         run: |
           previous=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow desktop-performance.yml --branch "$GITHUB_REF_NAME" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
           if [ -n "$previous" ]; then
-            gh run download "$previous" --repo "$GITHUB_REPOSITORY" --name "desktop-performance-${MATRIX_OS}" --dir work/desktop-runtime-previous
-            echo 'report_path=work/desktop-runtime-previous/report.json' >> "$GITHUB_OUTPUT"
+            if gh run download "$previous" --repo "$GITHUB_REPOSITORY" --name "desktop-performance-${MATRIX_OS}" --dir work/desktop-runtime-previous; then
+              echo 'report_path=work/desktop-runtime-previous/report.json' >> "$GITHUB_OUTPUT"
+            else
+              echo "Previous run ${previous} artifact unavailable; measuring without baseline." >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             echo 'First successful measurement for this branch: no previous report.' >> "$GITHUB_STEP_SUMMARY"
           fi

@@ -462,8 +462,14 @@ function derivePalette(seeds: ThemeSeeds, colorScheme: 'light' | 'dark' | undefi
     '--dsh-bubble-user-border': bubbleBorder,
     '--dsh-composer-bg': composerBg,
     '--dsh-composer-shadow': isDark
-      ? `0 4px 18px rgb(0 0 0 / 0.32), inset 0 1px 0 ${frameRingHighlight}`
-      : `0 2px 10px rgb(${shadowRgb} / 0.05), 0 1px 2px rgb(${shadowRgb} / 0.04)`,
+      ? `0 0 0 0.5px ${borderL2}, 0 1px 3px -1px rgb(0 0 0 / 0.24), 0 4px 18px -2px rgb(0 0 0 / 0.32), 0 12px 30px -12px rgb(0 0 0 / 0), inset 0 1px 0 ${frameRingHighlight}`
+      : `0 0 0 0.5px ${borderL2}, 0 1px 2px rgb(${shadowRgb} / 0.04), 0 2px 10px rgb(${shadowRgb} / 0.05), 0 10px 24px -12px rgb(${shadowRgb} / 0)`,
+    '--dsh-composer-hover-shadow': isDark
+      ? `0 0 0 0.5px ${borderL3}, 0 3px 7px -2px rgb(0 0 0 / 0.30), 0 10px 24px -6px rgb(0 0 0 / 0.42), 0 16px 38px -14px rgb(0 0 0 / 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.09)`
+      : `0 0 0 0.5px ${borderL3}, 0 2px 5px -1px rgb(${shadowRgb} / 0.05), 0 7px 20px -4px rgb(${shadowRgb} / 0.08), 0 14px 32px -12px rgb(${shadowRgb} / 0.05)`,
+    '--dsh-composer-focus-shadow': isDark
+      ? `0 0 0 1px ${borderL3}, 0 4px 10px -2px rgb(0 0 0 / 0.34), 0 14px 32px -8px rgb(0 0 0 / 0.50), 0 22px 48px -14px rgb(0 0 0 / 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.13)`
+      : `0 0 0 1px ${borderL3}, 0 3px 8px -2px rgb(${shadowRgb} / 0.06), 0 12px 28px -6px rgb(${shadowRgb} / 0.105), 0 22px 46px -12px rgb(${shadowRgb} / 0.11)`,
     '--dsh-codeblock-bg': codeblockBg,
     '--dsh-codeblock-header-bg': codeblockHeaderBg,
 

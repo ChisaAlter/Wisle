@@ -97,7 +97,11 @@ function createCloudRuntime(options) {
   /** @type {Map<string, { kind: 'cloud-handoff', id: string, method: string, spaceId: string, startedAtMs: number }>} */
   const activeHandoffTasks = new Map();
 
-  const apiClient = createCloudApiClient({ fetchImpl });
+  const apiClient = createCloudApiClient({
+    fetchImpl,
+    blockedControlOrigins: () => resolveBlockedControlOrigins(),
+    lookupHost: options.lookupHost,
+  });
   const sessionStore = createCloudSessionStore({ userDataDir, safeStorage: options.safeStorage, now });
   const deviceStore = createCloudDeviceStore({ userDataDir, safeStorage: options.safeStorage, now });
 
@@ -129,7 +133,13 @@ function createCloudRuntime(options) {
   let subscriptionSyncVersion = 0;
   serverConfig = loadServerPreference(userDataDir, officialOrigin);
 
-  const oauthPkce = createOAuthPkceManager({ now, openExternal: options.openExternal, fetchImpl });
+  const oauthPkce = createOAuthPkceManager({
+    now,
+    openExternal: options.openExternal,
+    fetchImpl,
+    blockedControlOrigins: () => resolveBlockedControlOrigins(),
+    lookupHost: options.lookupHost,
+  });
   const authAttempts = createAuthAttemptController({
     oauthPkce,
     emitStateChanged: () => emitStateChanged(),
@@ -245,6 +255,8 @@ function createCloudRuntime(options) {
   const credentialBroker = new CloudBackedCredentialProvider({
     userDataDir,
     fetchImpl,
+    blockedControlOrigins: resolveBlockedControlOrigins,
+    lookupHost: options.lookupHost,
     now,
     getSession: () => (activeSession
       ? { serverOrigin: activeSession.serverOrigin, accessToken: activeSession.accessToken, activeSpaceId }
@@ -721,6 +733,8 @@ function createCloudRuntime(options) {
     userDataDir,
     officialOrigin,
     fetchImpl,
+    blockedControlOrigins: resolveBlockedControlOrigins,
+    lookupHost: options.lookupHost,
     getActiveSession: () => activeSession,
     getSessionEpoch: () => sessionEpoch,
     withFreshAuth: refreshManager.withFreshAuth,

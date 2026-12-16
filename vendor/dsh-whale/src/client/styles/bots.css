@@ -149,7 +149,19 @@
   transition: transform var(--ds-motion-duration-popover, var(--ds-transition-duration)) var(--ds-ease-spring-snappy, var(--ds-ease-in-out));
 }
 
+.dsh-bots-disclosure:not([data-state='closed']) > .dsh-bots-disclosure-inner {
+  padding: 4px 4px 8px;
+  margin: -4px -4px -8px;
+  pointer-events: none;
+}
+
+.dsh-bots-disclosure:not([data-state='closed']) > .dsh-bots-disclosure-inner > * {
+  pointer-events: auto;
+}
+
 .dsh-bots-disclosure[data-state='closed'] > .dsh-bots-disclosure-inner {
+  padding: 0;
+  margin: 0;
   transform: translateY(-3px);
 }
 
@@ -448,13 +460,19 @@
   border: 0.5px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-tertiary);
-  transition: border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
+  transition:
+    border-color var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out)),
+    box-shadow var(--ds-duration-micro, var(--ds-transition-duration-fast)) var(--ds-ease-spring-smooth, var(--ds-ease-in-out));
 }
 
 .dsh-bots-search-box:focus-within {
-  border-color: var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
-  outline-offset: 0;
+  border-color: var(--dsh-input-border-hover, var(--dsw-alias-border-l4));
+  box-shadow: var(--dsw-shadow-lv1);
+}
+
+:root:not([data-input-modality='pointer']) .dsh-bots-search-box:has(.dsh-bots-search-input:focus-visible) {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -1px;
 }
 
 .dsh-bots-search-input {
@@ -529,7 +547,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   contain: layout style paint;
-  padding: 2px 0 4px;
+  padding: 4px 0 8px;
 }
 
 .dsh-bots-resize-handle {
@@ -668,13 +686,12 @@
   flex-direction: row;
   align-items: center;
   text-align: left;
-  width: 100%;
+  margin-inline: var(--dsh-sidebar-paint-inset, 3px);
+  width: calc(100% - 2 * var(--dsh-sidebar-paint-inset, 3px));
   box-sizing: border-box;
   gap: 8px;
   padding: 6px 8px;
   border: 0;
-  border-inline: var(--dsh-sidebar-paint-inset, 3px) solid transparent;
-  background-clip: padding-box;
   border-radius: var(--dsh-sidebar-row-radius, var(--dsw-radius-inset));
   background-color: transparent;
   cursor: pointer;
@@ -1021,7 +1038,7 @@
 
 .dsh-bots-worker-list[data-root-workers='true'] {
   padding-left: 0;
-  margin-left: 0;
+  margin-inline: var(--dsh-sidebar-paint-inset, 3px);
   border-left: 0;
 }
 

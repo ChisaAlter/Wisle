@@ -4,7 +4,13 @@
  * machine for `items-store.js`.
  */
 import crypto from 'node:crypto';
-import { freezeDelivery, projectDelivery } from './review-delivery.js';
+import {
+  computeDispatchFingerprint,
+  freezeDelivery,
+  freezeDeliveryAsync,
+  holdCandidateAsync,
+  projectDelivery,
+} from './review-delivery.js';
 import { createGitWorktreeManager } from 'dsh-shared/git-worktree';
 import {
   HEX_OID_RE,
@@ -18,6 +24,7 @@ import {
   lookupRepoPathForItem,
   parseCandidateDigest,
   resolveExpectedSourceTreeOidForPublish,
+  resolveGitTreeOidAsync,
   resolveGitTreeOidSync,
   sha256Digest,
   shouldRefreshActivity,
@@ -31,6 +38,7 @@ import {
   normalizeOptionalText,
   requireString,
   shouldQueueMail,
+  validatePrincipal,
 } from './items-validation.js';
 
 /**
@@ -144,6 +152,7 @@ export function assertDependenciesSatisfied(db, itemUid) {
  * Create review & publish operations bound to `items-store.js` primitives.
  * @param {{
  *   db: import('node:sqlite').DatabaseSync,
+ *   assertWritable?: () => void,
  *   requireItem: (uid: string) => any,
  *   persistItemMeta: (item: any, fields: any, tx: any, now: number) => void,
  *   markItemOwedMailSentStmt: any,
@@ -155,6 +164,7 @@ export function assertDependenciesSatisfied(db, itemUid) {
 export function createItemReviewOps(deps) {
   const {
     db,
+    assertWritable = () => {},
     requireItem,
     persistItemMeta,
     markItemOwedMailSentStmt,
@@ -200,34 +210,44 @@ export function createItemReviewOps(deps) {
   }
 
   /** @param {any} command @param {any} item @param {string} specDigest @param {string | null} candidateOid @param {string | null} targetKey */
-  function resolveSubmittedCandidateDigest(command, item, specDigest, candidateOid, targetKey) {
+  function resolveExplicitOrSpecDigest(command, item, specDigest, candidateOid, targetKey) {
     const explicitTree = normalizeOptionalText(command.treeOid, 'treeOid', 128);
     if (explicitTree) {
       const clean = explicitTree.startsWith('git-tree:') ? explicitTree.slice('git-tree:'.length).trim() : explicitTree;
       if (!HEX_OID_RE.test(clean)) {
         throw new BotItemError('invalid_argument', `Invalid treeOid: ${explicitTree}`);
       }
-      return `git-tree:${clean.toLowerCase()}`;
+      return { digest: `git-tree:${clean.toLowerCase()}`, repoPath: null };
     }
     const rawDigest = normalizeOptionalText(command.candidateDigest, 'candidateDigest', 256);
     if (rawDigest) {
-      return HEX_OID_RE.test(rawDigest) ? `git-tree:${rawDigest.toLowerCase()}` : rawDigest;
+      return { digest: HEX_OID_RE.test(rawDigest) ? `git-tree:${rawDigest.toLowerCase()}` : rawDigest, repoPath: null };
     }
-    if (!candidateOid) return `spec-sha256:${sha256Digest({ specDigest, version: item.version })}`;
+    if (!candidateOid) return { digest: `spec-sha256:${sha256Digest({ specDigest, version: item.version })}`, repoPath: null };
     const repoPath = normalizeOptionalText(command.repoPath, 'repoPath', 2000)
       ?? extractRepoPathFromTargetKey(targetKey)
       ?? lookupRepoPathForItem(db, item.uid);
-    if (repoPath) {
-      return `git-tree:${resolveGitTreeOidSync(repoPath, candidateOid)}`;
-    }
-    if (HEX_OID_RE.test(candidateOid)) {
-      return `commit-oid:${candidateOid.toLowerCase()}`;
-    }
-    return `spec-sha256:${sha256Digest({ specDigest, candidateOid, version: item.version })}`;
+    if (repoPath) return { digest: null, repoPath };
+    if (HEX_OID_RE.test(candidateOid)) return { digest: `commit-oid:${candidateOid.toLowerCase()}`, repoPath: null };
+    return { digest: `spec-sha256:${sha256Digest({ specDigest, candidateOid, version: item.version })}`, repoPath: null };
+  }
+
+  /** @param {any} command @param {any} item @param {string} specDigest @param {string | null} candidateOid @param {string | null} targetKey */
+  function resolveSubmittedCandidateDigest(command, item, specDigest, candidateOid, targetKey) {
+    const resolved = resolveExplicitOrSpecDigest(command, item, specDigest, candidateOid, targetKey);
+    if (resolved.digest !== null) return resolved.digest;
+    return `git-tree:${resolveGitTreeOidSync(String(resolved.repoPath), String(candidateOid))}`;
+  }
+
+  /** @param {any} command @param {any} item @param {string} specDigest @param {string | null} candidateOid @param {string | null} targetKey */
+  async function resolveSubmittedCandidateDigestAsync(command, item, specDigest, candidateOid, targetKey) {
+    const resolved = resolveExplicitOrSpecDigest(command, item, specDigest, candidateOid, targetKey);
+    if (resolved.digest !== null) return resolved.digest;
+    return `git-tree:${await resolveGitTreeOidAsync(String(resolved.repoPath), String(candidateOid))}`;
   }
 
   /** @param {any} command @param {any} principal @param {number} now */
-  function submitForReviewInTx(command, principal, now) {
+  function validateSubmittableItem(command, principal, now) {
     const item = requireItem(command.uid ?? command.id);
     if (principal.isBot && principal.botId !== item.ownerBotId) {
       throw new BotItemError('not_owner', `Bot ${principal.botId} does not own item ${item.uid}`);
@@ -239,22 +259,52 @@ export function createItemReviewOps(deps) {
       throw new BotItemError('invalid_argument', 'Only leaf task items can be submitted for review');
     }
     assertNoOpenBlocking(item, now);
-
     const existing = getActiveReview(item.uid);
     if (existing?.phase === 'publishing') {
       throw new BotItemError('publish_conflict', `Item ${item.uid} already has a publishing review ${existing.reviewUid}`);
     }
+    return { item, existing };
+  }
+
+  /** @param {any} prefrozen @param {any} item @param {any} command @param {string} specDigest */
+  function resolveSubmissionSnapshotInTx(prefrozen, item, command, specDigest) {
+    if (!prefrozen) {
+      const frozen = freezeDelivery(db, item.uid, command);
+      const candidateDigest = resolveSubmittedCandidateDigest(
+        command, item, specDigest, frozen.candidateOid, frozen.targetKey,
+      );
+      const reviewUid = command.reviewUid ? requireString(command.reviewUid, 'reviewUid', 128) : crypto.randomUUID();
+      return { ...frozen, candidateDigest, reviewUid };
+    }
+    const currentFp = computeDispatchFingerprint(db, item.uid, command);
+    if (currentFp !== prefrozen.dispatchFingerprint) {
+      throw new BotItemError('review_candidate_mismatch', 'Dispatch state changed during review submission');
+    }
+    const candidateDigest = !prefrozen.candidateOid && !command.treeOid && !command.candidateDigest
+      ? `spec-sha256:${sha256Digest({ specDigest, version: item.version })}`
+      : prefrozen.candidateDigest;
+    return {
+      candidateOid: prefrozen.candidateOid,
+      targetKey: prefrozen.targetKey,
+      expectedOid: prefrozen.expectedOid,
+      binding: prefrozen.binding,
+      candidateDigest,
+      reviewUid: prefrozen.reviewUid,
+    };
+  }
+
+  /** @param {any} command @param {any} principal @param {number} now @param {any} [options] */
+  function submitForReviewInTx(command, principal, now, options = {}) {
+    const { item, existing } = validateSubmittableItem(command, principal, now);
+    const specDigest = computeItemSpecDigest(item);
+    const { candidateOid, targetKey, expectedOid, binding, candidateDigest, reviewUid } = resolveSubmissionSnapshotInTx(
+      options?._prefrozenReview ?? null, item, command, specDigest,
+    );
     if (existing) {
       db.prepare("UPDATE bot_item_reviews SET phase = 'superseded', updated_at = ? WHERE review_uid = ?")
         .run(now, existing.reviewUid);
     }
-
-    const specDigest = computeItemSpecDigest(item);
-    const { candidateOid, targetKey, expectedOid, binding } = freezeDelivery(db, item.uid, command);
-    const candidateDigest = resolveSubmittedCandidateDigest(command, item, specDigest, candidateOid, targetKey);
     const profileMeta = resolveHostVerifyProfile(command.verifyProfiles ?? verifyProfiles, command.profileId);
-
-    const reviewUid = command.reviewUid ? requireString(command.reviewUid, 'reviewUid', 128) : crypto.randomUUID();
     const runGeneration = Number(selectMaxGenStmt.get(item.uid)?.max_gen ?? 0) + 1;
     db.prepare(`
       INSERT INTO bot_item_reviews (
@@ -657,11 +707,83 @@ export function createItemReviewOps(deps) {
     return { ...settled, merge: mergeRes };
   }
 
+  /** @param {any} review @param {string} label */
+  async function unpinReviewBestEffort(review, label) {
+    if (!review?.frozenHeadOid) return;
+    try { await holdCandidateAsync(review, false); }
+    catch (error) { console.warn(label, error); }
+  }
+
+  /** @param {any} frozen @param {string} reviewUid */
+  function buildPinnedReview(frozen, reviewUid) {
+    if (!frozen.binding?.frozenHeadOid || !frozen.targetKey || !frozen.candidateOid) return null;
+    return {
+      reviewUid,
+      candidateOid: frozen.candidateOid,
+      targetKey: frozen.targetKey,
+      frozenHeadOid: frozen.binding.frozenHeadOid,
+    };
+  }
+
+  /** @param {Record<string, any>} submitCmd @param {Record<string, any>} options */
+  function resolveCommandNow(submitCmd, options) {
+    if (Number.isFinite(options?.now)) return Number(options.now);
+    if (Number.isFinite(submitCmd.now)) return Number(submitCmd.now);
+    return Date.now();
+  }
+
+  /**
+   * Asynchronously freeze Git candidate metadata & pin synthetic refs outside SQLite
+   * write transactions, then commit purely in-DB via `applyItemCommand`.
+   * @param {any} applyItemCommand
+   * @param {Record<string, any>} command
+   * @param {any} principal
+   * @param {Record<string, any>} [options]
+   */
+  async function submitForReviewAsync(applyItemCommand, command, principal, options = {}) {
+    assertWritable();
+    const validPrincipal = validatePrincipal(principal);
+    /** @type {Record<string, any>} */
+    const submitCmd = { ...(command ?? {}), type: 'submit_for_review' };
+    const { item } = validateSubmittableItem(submitCmd, validPrincipal, resolveCommandNow(submitCmd, options));
+
+    const frozen = await freezeDeliveryAsync(db, item.uid, submitCmd);
+    const specDigest = computeItemSpecDigest(item);
+    const candidateDigest = await resolveSubmittedCandidateDigestAsync(
+      submitCmd, item, specDigest, frozen.candidateOid, frozen.targetKey,
+    );
+    const reviewUid = submitCmd.reviewUid ? requireString(submitCmd.reviewUid, 'reviewUid', 128) : crypto.randomUUID();
+    const pinnedReview = buildPinnedReview(frozen, reviewUid);
+    if (pinnedReview) await holdCandidateAsync(pinnedReview, true);
+
+    /** @type {any} */
+    let releasedReview = null;
+    let result;
+    try {
+      result = applyItemCommand(submitCmd, validPrincipal, {
+        ...(options ?? {}),
+        _prefrozenReview: { ...frozen, candidateDigest, reviewUid },
+        _skipSyncHold: true,
+        _onReleasedReview: (/** @type {any} */ rel) => { releasedReview = rel; },
+      });
+    } catch (err) {
+      await unpinReviewBestEffort(pinnedReview, '[dsh-whale] Could not clean up pre-pinned review ref');
+      throw err;
+    }
+
+    if (result?.deduplicated && result.review?.reviewUid !== reviewUid) {
+      await unpinReviewBestEffort(pinnedReview, '[dsh-whale] Could not clean up deduplicated review ref');
+    }
+    await unpinReviewBestEffort(releasedReview, '[dsh-whale] Could not release completed review ref');
+    return result;
+  }
+
   return {
     getReview,
     getActiveReview,
     listReviews,
     submitForReviewInTx,
+    submitForReviewAsync,
     approveReviewInTx,
     beginPublishInTx,
     settlePublishInTx,

@@ -342,10 +342,11 @@ function runMigrations(db, targetPath, options = {}) {
     if (current > 0 && !db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'bot_group_messages'").get()) {
       db.exec(SCHEMA_GROUPS_SQL);
     }
-    // Existing v7 databases also serve the cross-group inbox. Keep its scan
-    // proportional to pending approvals, not the entire message history.
+    // Existing v7 databases also serve the cross-group inbox and per-file FTS sync.
+    // Keep their scans proportional to pending approvals / a single file.
     db.exec(`CREATE INDEX IF NOT EXISTS idx_bot_group_pending_plans ON bot_group_messages(sequence)
       WHERE json_extract(record, '$.planGate.status') = 'awaiting_approval'`);
+    db.exec('CREATE INDEX IF NOT EXISTS idx_memory_meta_scope_file ON memory_index_meta(scope, scope_id, source_file)');
     const bootMeta = finalVersion >= 6
       ? initHostBootMetaInTx(db, options.bootEpoch)
       : { localNodeId: null, bootEpoch: null };

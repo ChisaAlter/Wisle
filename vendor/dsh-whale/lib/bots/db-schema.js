@@ -263,6 +263,7 @@ CREATE TABLE IF NOT EXISTS memory_index_meta (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_memory_meta_scope ON memory_index_meta(scope, scope_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_memory_meta_scope_file ON memory_index_meta(scope, scope_id, source_file);
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
   entry_id UNINDEXED,
   scope UNINDEXED,

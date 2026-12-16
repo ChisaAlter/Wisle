@@ -186,6 +186,68 @@ function normalizeCommandPrefixTokens(entry) {
 }
 
 /**
+ * True when an executable token carries any directory separator or drive qualifier.
+ * @param {string} token
+ * @returns {boolean}
+ */
+function hasExecutablePathQualifier(token) {
+  return token.includes('/') || token.includes('\\') || token.includes(':');
+}
+
+/**
+ * Normalize a path-qualified executable token (`\` -> `/`, collapse redundant `.` / `//`),
+ * rejecting any `..` traversal segment, drive-relative paths, or trailing slashes.
+ * @param {string} token
+ * @returns {{ normalized: string, caseInsensitive: boolean } | null}
+ */
+function normalizeQualifiedExecutablePath(token) {
+  const slashed = token.replaceAll('\\', '/');
+  if (!slashed || slashed.endsWith('/')) return null;
+  const rawSegments = slashed.split('/');
+  if (rawSegments.some((seg) => seg === '..')) return null;
+  const isUnc = slashed.startsWith('//');
+  const isWinDrive = /^[a-zA-Z]:/.test(slashed);
+  if (isWinDrive && !/^[a-zA-Z]:\//.test(slashed)) {
+    return null;
+  }
+  const normalized = isUnc
+    ? `//${path.posix.normalize(slashed.slice(2)).replace(/^\/+/, '')}`
+    : path.posix.normalize(slashed);
+  if (!normalized || normalized === '.' || normalized === '..' || normalized.endsWith('/')) return null;
+  return {
+    normalized,
+    caseInsensitive: process.platform === 'win32' || isWinDrive,
+  };
+}
+
+/**
+ * Match `argv[0]` strictly against `prefixExe` without cross-directory basename fallback.
+ * - Bare command prefix (no `/`, `\`, `:`): rejects any path-qualified `argv[0]` and requires exact bare-name equality.
+ * - Path-qualified prefix: requires normalized full-path equality (no `..` traversal; Windows/drive case-insensitive, POSIX case-sensitive).
+ * @param {string} actualExe
+ * @param {string} prefixExe
+ * @returns {boolean}
+ */
+function executableMatchesPrefix(actualExe, prefixExe) {
+  if (!actualExe || !prefixExe) return false;
+  const prefixHasPath = hasExecutablePathQualifier(prefixExe);
+  const actualHasPath = hasExecutablePathQualifier(actualExe);
+  if (!prefixHasPath) {
+    if (actualHasPath) return false;
+    if (actualExe === '.' || actualExe === '..' || prefixExe === '.' || prefixExe === '..') return false;
+    return actualExe.toLowerCase() === prefixExe.toLowerCase();
+  }
+  if (!actualHasPath) return false;
+  const normPrefix = normalizeQualifiedExecutablePath(prefixExe);
+  const normActual = normalizeQualifiedExecutablePath(actualExe);
+  if (!normPrefix || !normActual) return false;
+  if (normPrefix.caseInsensitive || normActual.caseInsensitive) {
+    return normActual.normalized.toLowerCase() === normPrefix.normalized.toLowerCase();
+  }
+  return normActual.normalized === normPrefix.normalized;
+}
+
+/**
  * Enforce `commandPrefixes` token-prefix allowlist against structured `argv[]`.
  * @param {string[]} argv
  * @param {unknown} rawCommandPrefixes
@@ -196,11 +258,9 @@ function assertCommandPrefixesAllowed(argv, rawCommandPrefixes) {
     throw createCloudError('COMMAND_PREFIX_DENIED', 'commandPrefixes must be a non-empty array when specified');
   }
   const normalizedPrefixes = rawCommandPrefixes.map(normalizeCommandPrefixTokens);
-  const exeBase = path.posix.basename(argv[0].replaceAll('\\', '/')).toLowerCase();
   const matched = normalizedPrefixes.some((prefixTokens) => {
     if (argv.length < prefixTokens.length) return false;
-    const prefixExe = path.posix.basename(prefixTokens[0].replaceAll('\\', '/')).toLowerCase();
-    if (exeBase !== prefixExe && argv[0].toLowerCase() !== prefixTokens[0].toLowerCase()) return false;
+    if (!executableMatchesPrefix(argv[0], prefixTokens[0])) return false;
     for (let i = 1; i < prefixTokens.length; i += 1) {
       if (argv[i] !== prefixTokens[i]) return false;
     }

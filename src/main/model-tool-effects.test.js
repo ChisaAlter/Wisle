@@ -41,6 +41,7 @@ const SCAN_DIRS = [
   'vendor/dsh-task-control/lib',
   'vendor/dsh-platform-session/lib',
   'vendor/dsh-cloud/lib',
+  'vendor/dsh-remote/lib',
   'src/host',
   'dsh-acp/lib',
 ];
@@ -76,6 +77,7 @@ const NON_TOOL_NAMES = new Set([
   'authorization',
   'whale_todos',
   'whale_tasks',
+  'remote',
 ]);
 
 function collectFiles(dir, out = []) {
@@ -866,6 +868,99 @@ describe('refusal path', () => {
       /拒绝了这次操作/,
     );
     assert.equal(removed.length, 0);
+  });
+
+  test('rw_upload does not call sftp.fastPut when desktop confirmation declines', async () => {
+    const prevHome = process.env.DSH_HOME;
+    const home = tempDir('dsh-remote-confirm-');
+    process.env.DSH_HOME = home;
+    const cleanups = [];
+    let fastPutCalled = 0;
+    try {
+      class FakeClient {
+        constructor() { this.listeners = new Map(); }
+        on(ev, fn) {
+          const list = this.listeners.get(ev) || [];
+          list.push(fn);
+          this.listeners.set(ev, list);
+          return this;
+        }
+        emit(ev, ...args) {
+          for (const fn of this.listeners.get(ev) || []) fn(...args);
+        }
+        connect() { queueMicrotask(() => this.emit('ready')); }
+        end() {}
+        sftp(cb) {
+          cb(null, {
+            end() {},
+            on() {},
+            mkdir(_p, scb) { scb(null); },
+            fastPut(_local, _remote, scb) { fastPutCalled += 1; scb(null); },
+          });
+        }
+      }
+      const tools = new Map();
+      const services = {
+        webServer: { register: () => () => {} },
+        connection: {
+          admit: () => ({ peer: { principal: { kind: 'owner' } } }),
+          fetch: { register: () => () => {} },
+        },
+      };
+      const ctx = {
+        logger: { info() {}, warn() {}, error() {} },
+        get: (k) => services[k],
+        inject: (_deps, fn) => fn(ctx),
+        effect: (fn) => {
+          const dispose = fn();
+          if (typeof dispose === 'function') cleanups.push(dispose);
+        },
+        tools: { register: (def) => tools.set(def.name, def) },
+        systemPrompt: { section() {} },
+        webServer: services.webServer,
+        connection: services.connection,
+      };
+      const { apply } = await import('../../vendor/dsh-remote/lib/index.js');
+      await apply(ctx, {
+        host: 'ssh.example',
+        port: 22,
+        username: 'dev',
+        password: 'pw',
+        privateKeyPath: '',
+        passphrase: '',
+        workspace: '/srv/project',
+        useAgent: false,
+        autoPush: false,
+        auditLog: false,
+        hostKeyMode: 'off',
+        hostKeyPolicy: 'off',
+        encoding: 'utf-8',
+        commandTimeoutMs: 5000,
+        connectTimeoutMs: 5000,
+        maxOutputChars: 10000,
+        maxFileBytes: 1024 * 1024,
+      }, { Client: FakeClient });
+      // Prepare the workspace mirror directory & a valid file inside it.
+      const mirrorDir = path.join(home, 'remote-workspaces', 'ssh.example-dev-22', 'project');
+      fs.mkdirSync(mirrorDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(mirrorDir, '.dsh-remote-meta.json'),
+        JSON.stringify({ host: 'ssh.example', port: 22, username: 'dev', remotePath: '/srv/project' }),
+        'utf8',
+      );
+      const insideFile = path.join(mirrorDir, 'ok.txt');
+      fs.writeFileSync(insideFile, 'hello-remote', 'utf8');
+      await decliningControl();
+      await assert.rejects(
+        tools.get('rw_upload').execute({ localPath: insideFile, path: '/srv/project/ok.txt' }, {}),
+        /拒绝了这次操作/,
+      );
+      assert.equal(fastPutCalled, 0);
+    } finally {
+      for (const d of cleanups.reverse()) d();
+      if (prevHome === undefined) delete process.env.DSH_HOME;
+      else process.env.DSH_HOME = prevHome;
+    }
   });
 });
 

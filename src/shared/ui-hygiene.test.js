@@ -189,6 +189,52 @@ function scanBareOutlineSuppressions(source) {
   return violations;
 }
 
+/**
+ * Scan CSS text for non-scrollbar rules that combine transparent inline borders
+ * (`border-inline*` / `border-left` / `border-right` with `transparent`) with
+ * `background-clip: padding-box` (either in the same block or inherited via a
+ * shared class name in the same stylesheet). When paired with outer `box-shadow`,
+ * this detaches the shadow from the painted card fill and leaves dark side lines.
+ * @param {string} source
+ * @returns {string[]}
+ */
+function scanTransparentBorderPaddingClip(source) {
+  const clean = stripCssComments(source);
+  const blockRe = /([^{}@;]+)\{([^{}]*)\}/g;
+  const transparentInlineBorderRe = /\bborder-(?:inline(?:-(?:start|end))?|left|right)\s*:[^;]*\btransparent\b/i;
+  const paddingBoxClipRe = /\bbackground-clip\s*:\s*padding-box\b/i;
+  const blocks = [];
+  const paddingBoxClasses = new Set();
+
+  for (const m of clean.matchAll(blockRe)) {
+    const selector = m[1].trim();
+    const body = m[2];
+    if (!selector || /^(?:from|to|\d+%)$/.test(selector)) continue;
+    blocks.push({ selector, body, index: m.index });
+    if (!paddingBoxClipRe.test(body)) continue;
+    for (const sel of selector.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (/::-webkit-scrollbar/i.test(sel)) continue;
+      for (const cm of sel.matchAll(/\.[a-zA-Z_-][a-zA-Z0-9_-]*/g)) {
+        paddingBoxClasses.add(cm[0]);
+      }
+    }
+  }
+
+  const violations = [];
+  for (const { selector, body, index } of blocks) {
+    if (!transparentInlineBorderRe.test(body)) continue;
+    const sameBlockClip = paddingBoxClipRe.test(body);
+    for (const sel of selector.split(',').map((s) => s.trim()).filter(Boolean)) {
+      if (/::-webkit-scrollbar/i.test(sel)) continue;
+      const inheritsClip = sameBlockClip || [...sel.matchAll(/\.[a-zA-Z_-][a-zA-Z0-9_-]*/g)].some((cm) => paddingBoxClasses.has(cm[0]));
+      if (!inheritsClip) continue;
+      const line = clean.slice(0, index).split('\n').length;
+      violations.push(`line ${line}: transparent inline border + background-clip: padding-box on "${sel.replace(/\s+/g, ' ')}"`);
+    }
+  }
+  return violations;
+}
+
 function collectFilesRecursive(startDir, predicate, out = []) {
   if (!fs.existsSync(startDir)) return out;
   for (const entry of fs.readdirSync(startDir, { withFileTypes: true })) {
@@ -220,6 +266,22 @@ test('CSS hygiene scanners reject planted violations (negative controls)', () =>
   assert.equal(scanBareOutlineSuppressions('.bad { outline: none; } .bad2 { outline: 0; }').length, 2);
   assert.equal(scanBareOutlineSuppressions('.ok:focus:not(:focus-visible) { outline: none; } .ok:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); }').length, 0);
   assert.equal(scanBareOutlineSuppressions('.ok:focus { outline: none; } .ok:focus-visible { outline: 2px solid var(--dsw-focus-ring-color); }').length, 0);
+  assert.equal(
+    scanTransparentBorderPaddingClip('.row { border-inline: 3px solid transparent; background-clip: padding-box; }').length,
+    1,
+  );
+  assert.equal(
+    scanTransparentBorderPaddingClip('.row { background-clip: padding-box; } .row.card { border-inline: var(--dsh-sidebar-paint-inset) solid transparent; }').length,
+    1,
+  );
+  assert.equal(
+    scanTransparentBorderPaddingClip('.row { margin-inline: 3px; } .row.selected { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1); }').length,
+    0,
+  );
+  assert.equal(
+    scanTransparentBorderPaddingClip('.scroller::-webkit-scrollbar-thumb { border-inline: 3px solid transparent; background-clip: padding-box; }').length,
+    0,
+  );
 });
 
 test('standalone shell token stylesheets define shared --dsw-focus-ring-* tokens in light and dark themes', () => {
@@ -406,6 +468,22 @@ test('every desktop renderer HTML shell has a non-empty <title> and key shells e
     assert.match(html, /<main\b/i, `${name} must expose a <main> landmark`);
     assert.match(html, /<h1\b/i, `${name} must expose an <h1> heading`);
   }
+});
+
+test('sidebar rows, panel entries, and bot cards avoid transparent inline borders with padding-box clipping', () => {
+  const shadowedInsetFiles = [
+    'vendor/deepseek-harness/packages/client/ui-workspace/src/client/rows/Rows.module.css',
+    'vendor/deepseek-harness/packages/client/ui-sidebar/src/client/SidebarRoot.module.css',
+    'vendor/dsh-whale/src/client/styles/bots.css',
+  ];
+  const violations = [];
+  for (const rel of shadowedInsetFiles) {
+    const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    for (const msg of scanTransparentBorderPaddingClip(content)) {
+      violations.push(`${rel}: ${msg}`);
+    }
+  }
+  assert.deepEqual(violations, []);
 });
 
 test('desktop and mobile status-indicator primitives stay in sync', () => {
