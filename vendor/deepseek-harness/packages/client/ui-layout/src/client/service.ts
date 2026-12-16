@@ -84,8 +84,6 @@ export interface ILayout {
   beginNavigation(): AbortSignal
   /** Toggle the sidebar panel (closed ⟷ contract default width). */
   toggleSidebar(): void
-  /** Enable or disable the persistent 52px far-left navigation rail inside column 1. */
-  setPersistentRail?(enabled: boolean): void
   /**
    * Report the right panel's presentation without changing its expanded state.
    * @param track - whether the normal panel width reserves a grid track,
@@ -184,11 +182,6 @@ export class LayoutController implements ILayout {
   /** Toggle the sidebar panel (closed ⟷ contract default width). */
   toggleSidebar(): void {
     this.panels.toggleSidebar()
-  }
-
-  /** Enable or disable the persistent 52px far-left navigation rail inside column 1. */
-  setPersistentRail(enabled: boolean): void {
-    this.panels.setPersistentRail(enabled)
   }
 
   /** Report the right panel's track and fullscreen presentation. */

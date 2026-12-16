@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
-import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ShortcutCatalogEntry, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -809,8 +808,7 @@ it.each([false, true])('moves hidden sidebar focus only to an available opener (
   if (hasOpener) expect(expected.hasAttribute('data-dsh-automatic-focus')).toBe(true)
 })
 
-it.each(['win32', 'darwin'])('keeps the layout toggle in the dock and sidebar drag rows in classic mode only (%s)', (platform) => {
-  document.documentElement.dataset.platform = platform
+it('hosts the shell layout toggle in the dock first slot without view-toggle, dock-settings, or top-bar duplicates', () => {
   const nav = createSidebarNavStore().create()
   const shellMode = createSnapshotStore({ mode: 'classic' as 'classic' | 'tabs', capable: true, desktopTabs: false })
   const toggleShellMode = vi.fn(() => {
@@ -856,15 +854,6 @@ it.each(['win32', 'darwin'])('keeps the layout toggle in the dock and sidebar dr
   expect(document.querySelector('[data-dsh-dock-settings="true"]')).toBeNull()
   expect(document.querySelector('[data-dsh-sidebar-top-strip="true"] [data-dsh-shell-mode-toggle="true"]')).toBeNull()
 
-  const sidebar = document.querySelector<HTMLElement>('[data-dsh-sidebar]')!
-  const expectClassicRows = () => {
-    expect(sidebar.querySelectorAll('[data-window-drag]')).toHaveLength(2)
-    expect(sidebar.querySelector('[data-dsh-persistent-rail-bar] > [data-window-drag]')).toBeTruthy()
-    const strip = sidebar.querySelector('[data-dsh-sidebar-top-strip][data-window-drag]')!
-    expect(strip.querySelector('[data-dsh-sidebar-toggle]')).toBeTruthy()
-    expect(strip.querySelector('[data-dsh-sidebar-search]')).toBeTruthy()
-  }
-  expectClassicRows()
   const dock = document.querySelector('[data-dsh-sidebar-dock="true"]')!
   const btn = dock.querySelector<HTMLButtonElement>('[data-dsh-shell-mode-toggle="true"]')!
   expect(btn).toBeTruthy()
@@ -874,10 +863,8 @@ it.each(['win32', 'darwin'])('keeps the layout toggle in the dock and sidebar dr
   expect(toggleShellMode).toHaveBeenCalledTimes(1)
   expect(btn.getAttribute('data-shell-mode')).toBe('tabs')
   expect(btn.getAttribute('aria-label')).toBe(t('layout.switchToClassic'))
-  expect(sidebar.querySelector('[data-window-drag]')).toBeNull()
   fireEvent.click(btn)
   expect(btn.getAttribute('data-shell-mode')).toBe('classic')
-  expectClassicRows()
 })
 
 it('uses 方案 C top strip without brand artwork and forwards unified top search to sections and workspaces', () => {
@@ -992,8 +979,7 @@ it('uses 方案 C top strip without brand artwork and forwards unified top searc
       )) as SidebarRootComponentProps['renderSlot']}
     />,
   )
-  expect(document.querySelectorAll('[data-dsh-sidebar-toggle="true"]')).toHaveLength(1)
-  expect(document.querySelector('[data-dsh-persistent-rail-bar] > [data-window-drag] [data-dsh-sidebar-toggle]')).toBeTruthy()
+  expect(document.querySelector('[data-dsh-sidebar-toggle="true"]')).toBeTruthy()
   expect(screen.queryByTestId('unexpected-mark')).toBeNull()
 })
 
@@ -1073,110 +1059,4 @@ it('restores focus to HeaderLeadingControls toggle and search buttons in desktop
   collapsed = true
   view.rerender(renderPair())
   expect(document.activeElement).toBe(headerToggleBtn)
-})
-
-it('renders the 52px persistent left rail with Home, migrated dock actions, no top-left brand icon, and hides only the session pane on collapse', () => {
-  const nav = createSidebarNavStore().create()
-  const panelStore = createSnapshotStore<{ activePanelId: MainPanelId | null }>({ activePanelId: null })
-  const shellMode = createSnapshotStore({ mode: 'tabs' as const, capable: true, desktopTabs: true })
-  const selectPanel = vi.fn((id: MainPanelId) => { panelStore.set({ activePanelId: id }) })
-  const selectHome = vi.fn(() => { panelStore.set({ activePanelId: null }) })
-  const toggleSidebar = vi.fn()
-  const openSettings = vi.fn()
-  const toggleShellMode = vi.fn()
-  const settingsCalls: Array<{ wide: boolean }> = []
-  const panels = [
-    { id: 'plugins' as MainPanelId, order: 20, label: 'Plugins' },
-    { id: 'schedules' as MainPanelId, order: 10, label: 'Schedules' },
-  ]
-
-  const renderRail = (isCollapsed: boolean) => (
-    <SidebarRoot
-      collapsed={isCollapsed}
-      width={isCollapsed ? 52 : 300}
-      drawer={false}
-      useSessions={neverHook}
-      useSessionStatus={useSessionStatus}
-      useSessionRetainInfo={neverHook}
-      usePanelInfo={bindSnapshotSelector(panelStore)}
-      selectPanel={selectPanel}
-      selectHome={selectHome}
-      usePanels={selector => selector(panels)}
-      useEntryPins={selector => selector([])}
-      useEntryActions={selector => selector(true)}
-      setPinned={vi.fn()}
-      toggleGroupBy={vi.fn()}
-      openSettings={openSettings}
-      useShellMode={bindSnapshotSelector(shellMode)}
-      toggleShellMode={toggleShellMode}
-      useShortcuts={selector => selector([])}
-      useContextMenu={contextMenuHook()}
-      useResource={useResource}
-      useWorkspaces={neverHook}
-      useNavTabs={sel => sel([])}
-      useStore={bindSnapshotSelector(nav.store)}
-      actions={nav.actions}
-      {...allowAllAccess}
-      startSession={vi.fn()}
-      toggleSidebar={toggleSidebar}
-      trackEntryClick={vi.fn()}
-      t={t}
-      renderFactorySlot={() => null}
-      renderSlot={((name: string, owner: unknown) => {
-        if (name === 'sidebar.settings') {
-          settingsCalls.push(owner as { wide: boolean })
-          return <button type="button" data-testid="rail-settings-avatar">A</button>
-        }
-        if (name === 'sidebar.workspaces') return <div data-testid="workspaces-body">Workspaces</div>
-        if (name === 'sidebar.brand.mark' || name === 'sidebar.brand.name') return <span data-testid="brand-icon">B</span>
-        return null
-      }) as SidebarRootComponentProps['renderSlot']}
-    />
-  )
-
-  const view = render(renderRail(false))
-  const root = document.querySelector<HTMLElement>('[data-dsh-persistent-rail="true"]')!
-  expect(root).toBeTruthy()
-  const rail = root.querySelector<HTMLElement>('[data-dsh-persistent-rail-bar="true"]')!
-  expect(rail).toBeTruthy()
-  expect(screen.queryByTestId('brand-icon')).toBeNull()
-
-  // Upper nav order: Home -> Schedules -> Projects fallback -> Plugins -> More.
-  const homeBtn = rail.querySelector<HTMLButtonElement>('[data-dsh-rail-home="true"]')!
-  const schedulesBtn = rail.querySelector<HTMLButtonElement>('[data-dsh-panel="schedules"]')!
-  const projectsBtn = rail.querySelector<HTMLButtonElement>('[data-dsh-dock-projects="true"]')!
-  const pluginsBtn = rail.querySelector<HTMLButtonElement>('[data-dsh-panel="plugins"]')!
-  const moreBtn = rail.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
-  expect(homeBtn.getAttribute('aria-current')).toBe('page')
-  expect(schedulesBtn).toBeTruthy()
-  expect(projectsBtn).toBeTruthy()
-  expect(pluginsBtn).toBeTruthy()
-  expect(moreBtn).toBeTruthy()
-
-  // Lower stack: layout mode toggle + rail settings avatar (wide=false).
-  expect(rail.querySelector('[data-dsh-sidebar-dock="true"] [data-dsh-shell-mode-toggle="true"]')).toBeTruthy()
-  expect(screen.getByTestId('rail-settings-avatar')).toBeTruthy()
-  expect(settingsCalls.at(-1)).toEqual({ wide: false })
-
-  // Switching to Plugins highlights Plugins and clicking Home returns to Conversation.
-  fireEvent.click(pluginsBtn)
-  expect(selectPanel).toHaveBeenCalledWith('plugins')
-  expect(pluginsBtn.getAttribute('aria-current')).toBe('page')
-  expect(homeBtn.getAttribute('aria-current')).toBeNull()
-  fireEvent.click(homeBtn)
-  expect(selectHome).toHaveBeenCalledTimes(1)
-  expect(homeBtn.getAttribute('aria-current')).toBe('page')
-
-  // Clicking projects fallback opens remote-workspace settings.
-  fireEvent.click(projectsBtn)
-  expect(openSettings).toHaveBeenCalledWith('remote-workspace')
-
-  // Collapsing hides only the secondary session pane while keeping the 52px rail interactive.
-  view.rerender(renderRail(true))
-  const workspaces = screen.getByTestId('workspaces-body')
-  expect(workspaces.closest('[hidden]')).toBeTruthy()
-  expect(rail.closest('[hidden]')).toBeNull()
-  // Clicking Home when already on Home and collapsed expands the session pane.
-  fireEvent.click(homeBtn)
-  expect(toggleSidebar).toHaveBeenCalledTimes(1)
 })

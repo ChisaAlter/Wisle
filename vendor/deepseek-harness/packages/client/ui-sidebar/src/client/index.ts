@@ -88,12 +88,6 @@ export function apply(ctx: ClientContext): void {
     selectTab: (id: string): void => { navInstance.actions.selectTab(id) },
   } satisfies UiSidebar), 'ui-sidebar: region navigation')
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar: dictionaries')
-  if (workspaceNavigation?.toggleGroupBy !== undefined) {
-    ctx.effect(() => {
-      ctx.layout.setPersistentRail?.(true)
-      return () => { ctx.layout.setPersistentRail?.(false) }
-    }, 'ui-sidebar: persistent rail')
-  }
   const panels = createSnapshotStore<readonly SidebarPanelMetadata[]>([])
   const syncPanels = (): void => {
     const next = ctx.slots.entriesOfSlot('sidebar.panellist').map(({ options }) => {
@@ -125,7 +119,6 @@ export function apply(ctx: ClientContext): void {
     startSession: (workspaceId) => { navInstance.actions.selectTab('sessions'); workspaceNavigation.startSession(workspaceId) },
     toggleSidebar: () => { ctx.layout.toggleSidebar() },
     selectPanel: (id) => { ctx.layout.selectPanel(id) },
-    selectHome: () => { ctx.layout.selectPanel(null) },
     setPinned: panelPins.setPinned,
     toggleGroupBy: workspaceNavigation?.toggleGroupBy !== undefined
       ? () => { workspaceNavigation.toggleGroupBy?.() }

@@ -22,7 +22,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import clsx from 'clsx'
 import {
   FishLogo, IconAgentPresetOutlineRegular, IconAppsAddOutlineRegular, IconBranchOutlineRegular,
-  IconCloseFillRegular, IconEllipsisOutlineRegular, IconLayoutClassicOutline16, IconLayoutTabsOutline16, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
+  IconCloseFillRegular, IconLayoutClassicOutline16, IconLayoutTabsOutline16, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
   IconPanelLeftOutlineRegular, IconPinFillRegular, IconSearchOutlineRegular,
   focusWithoutRing, isBehindModal, isDarwinDesktop, Menu, ShortcutKeys, Toast,
   Tooltip, useModalLayer, writeClipboard,
@@ -150,99 +150,31 @@ function DockPanelButton({
   )
 }
 
-function HomeIcon({ active }: { active: boolean }) {
-  if (active) {
-    return (
-      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
-        <path
-          fillRule="evenodd"
-          clipRule="evenodd"
-          d="M9.33 2.57a1.1 1.1 0 0 1 1.34 0l6.25 4.86c.37.29.58.73.58 1.2v7.62c0 .97-.78 1.75-1.75 1.75h-3.5a.75.75 0 0 1-.75-.75V13a1.5 1.5 0 0 0-3 0v4.25a.75.75 0 0 1-.75.75h-3.5A1.75 1.75 0 0 1 2.5 16.25V8.63c0-.47.21-.91.58-1.2l6.25-4.86Z"
-          fill="currentColor"
-        />
-      </svg>
-    )
-  }
-  return (
-    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
-      <path
-        d="M3.25 8.65 10 3.4l6.75 5.25v7.6c0 .55-.45 1-1 1h-3.5V13a2.25 2.25 0 0 0-4.5 0v4.25h-3.5c-.55 0-1-.45-1-1v-7.6Z"
-        stroke="currentColor"
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
-function RailPanelButton({
-  id, label, usePanelInfo, selectPanel, trackEntryClick, renderFactorySlot,
-}: Pick<PanelRowProps, 'id' | 'label' | 'usePanelInfo' | 'selectPanel' | 'trackEntryClick' | 'renderFactorySlot'>) {
-  const active = usePanelInfo(info => info.activePanelId === id)
-  const trailing = useId()
-  return (
-    <Tooltip label={label} side="right" delayMs={500} portal>
-      <button
-        type="button"
-        className={clsx(css.railBtn, active && css.railBtnActive)}
-        aria-label={label}
-        data-dsh-panel={id}
-        data-dsh-sidebar-row
-        aria-describedby={trailing}
-        aria-current={active ? 'page' : undefined}
-        onClick={() => {
-          const entry = officialEntry(id)
-          if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar' })
-          selectPanel(id as MainPanelId)
-        }}
-      >
-        <span className={css.railGlyph} aria-hidden="true">
-          {renderFactorySlot('sidebar.panel.icon', { id, size: 18, active })}
-        </span>
-        <span id={trailing} className={css.railBadge}>
-          {renderFactorySlot('sidebar.panel.trailing', { id, wide: false, active })}
-        </span>
-      </button>
-    </Tooltip>
-  )
-}
-
 type PanelMoreMenuProps =
   Pick<SidebarSectionOwnerProps, 'wide'>
   & Omit<SidebarPanelActionsOwnerProps, 'onDismiss'>
   & PropsRenderSlots<'sidebar.panellist.actions'>
   & Pick<InjectFace<SidebarRootInjected>, 'trackEntryClick'>
-  & { readonly label: string; readonly compact?: boolean; readonly rail?: boolean }
+  & { readonly label: string; readonly compact?: boolean }
 
-/** The panel list's More launcher: a panel-row, dock, or persistent-rail button whose menu rows come from `sidebar.panellist.actions`. */
-function PanelMoreMenu({ wide, label, compact = false, rail = false, entries, onOpen, onPinnedChange, trackEntryClick, renderSlot }: PanelMoreMenuProps) {
+/** The panel list's More launcher: a panel-row or dock button whose menu rows come from `sidebar.panellist.actions`. */
+function PanelMoreMenu({ wide, label, compact = false, entries, onOpen, onPinnedChange, trackEntryClick, renderSlot }: PanelMoreMenuProps) {
   const [open, setOpen] = useState(false)
   const onDismiss = (): void => { setOpen(false) }
-  const menuSideProps = rail
-    ? { side: 'right' as const, align: 'start' as const }
-    : compact
-      ? { side: 'top' as const, align: 'end' as const }
-      : {}
-  const tooltipSideProps = rail
-    ? { side: 'right' as const }
-    : compact
-      ? { side: 'top' as const }
-      : {}
   return (
     <Menu
       open={open}
       onClose={onDismiss}
-      {...menuSideProps}
+      {...(compact ? { side: 'top' as const, align: 'end' as const } : {})}
       portal
       autoFocus
       className={css.moreAnchor}
       listClassName={css.moreMenu}
       anchor={(
-        <Tooltip label={label} {...tooltipSideProps} delayMs={500} disabled={wide && !compact && !rail} portal={compact || rail}>
+        <Tooltip label={label} {...(compact ? { side: 'top' as const } : {})} delayMs={500} disabled={wide && !compact} portal={compact}>
           <button
             type="button"
-            className={rail ? css.railBtn : compact ? css.dockBtn : css.panelRow}
+            className={compact ? css.dockBtn : css.panelRow}
             aria-label={label}
             aria-haspopup="menu"
             aria-expanded={open}
@@ -251,12 +183,10 @@ function PanelMoreMenu({ wide, label, compact = false, rail = false, entries, on
               setOpen(value => !value)
             }}
           >
-            <span className={rail ? css.railGlyph : compact ? css.dockGlyph : css.panelGlyph} aria-hidden="true">
-              {rail
-                ? <IconEllipsisOutlineRegular size={18} />
-                : <IconAppsAddOutlineRegular size={compact ? 16 : wide ? 16 : 18} />}
+            <span className={compact ? css.dockGlyph : css.panelGlyph} aria-hidden="true">
+              <IconAppsAddOutlineRegular size={compact ? 16 : wide ? 16 : 18} />
             </span>
-            {wide && !compact && !rail && <span className={clsx(css.panelTitle, css.wide)}>{label}</span>}
+            {wide && !compact && <span className={clsx(css.panelTitle, css.wide)}>{label}</span>}
           </button>
         </Tooltip>
       )}>
@@ -277,7 +207,6 @@ export function SidebarRoot({
   startSession,
   toggleSidebar,
   selectPanel,
-  selectHome,
   setPinned,
   toggleGroupBy,
   openSettings,
@@ -315,24 +244,18 @@ export function SidebarRoot({
   const desktopTabs = !drawer && shellMode.desktopTabs
   const canToggleShellMode = !drawer && !windowsTitlebar && toggleShellMode !== undefined
     && (useShellMode === undefined || shellMode.capable)
-  const persistentRail = unifiedChrome && !drawer && !windowsTitlebar
-  const mainExpanded = !collapsed
-  const bindSessionPane = useCallback((element: HTMLDivElement | null) => {
-    if (element !== null) element.inert = collapsed
-  }, [collapsed])
-  // In desktopTabs or persistentRail mode, keep wide content mounted without
-  // running the legacy 56px rail collapse timer.
+  // In desktopTabs mode the collapsed sidebar track is 0px (no 56px rail): keep
+  // wide content frozen and hidden via AppFrame's `contain: strict` sidebarCol
+  // so toggling never unmounts/remounts WorkspaceBrowser or runs a 150ms timer.
   const [settled, setSettled] = useState(collapsed)
   useEffect(() => {
     if (drawer) { setSettled(collapsed); return }
-    if (desktopTabs || persistentRail || windowsTitlebar) return
+    if (desktopTabs || windowsTitlebar) return
     if (!collapsed) { setSettled(false); return }
     const timer = window.setTimeout(() => { setSettled(true) }, COLLAPSE_SETTLE_MS)
     return () => { window.clearTimeout(timer) }
-  }, [collapsed, drawer, desktopTabs, persistentRail, windowsTitlebar])
-  const wide = persistentRail
-    ? mainExpanded
-    : (drawer || desktopTabs || (windowsTitlebar ? !collapsed : !collapsed || !settled))
+  }, [collapsed, drawer, desktopTabs, windowsTitlebar])
+  const wide = drawer || desktopTabs || (windowsTitlebar ? !collapsed : !collapsed || !settled)
   const [scrollHandoff] = useState(createScrollHandoff)
   const sectionHookContext = useMemo<SidebarSectionHookContext>(
     () => ({ useSectionScroller: scrollHandoff.useSectionScroller }), [scrollHandoff],
@@ -425,7 +348,7 @@ export function SidebarRoot({
   }, [sidebarChrome, collapsed])
   useEffect(() => {
     if (!unifiedChrome || !wide || !searchOpen) return
-    if (focusSearchOnExpand && !persistentRail) {
+    if (focusSearchOnExpand) {
       const timer = window.setTimeout(() => {
         unifiedSearchInputRef.current?.focus({ preventScroll: true })
         setFocusSearchOnExpand(false)
@@ -433,9 +356,8 @@ export function SidebarRoot({
       return () => { window.clearTimeout(timer) }
     }
     unifiedSearchInputRef.current?.focus({ preventScroll: true })
-    if (focusSearchOnExpand) setFocusSearchOnExpand(false)
     return undefined
-  }, [unifiedChrome, wide, searchOpen, focusSearchOnExpand, persistentRail])
+  }, [unifiedChrome, wide, searchOpen, focusSearchOnExpand])
   useEffect(() => {
     if (!unifiedChrome || !wide || !searchOpen || focusSearchOnExpand) return
     const onOutsideClick = (event: MouseEvent): void => {
@@ -537,23 +459,37 @@ export function SidebarRoot({
     </Tooltip>
   )
 
-  // Both sidebar layouts use the same draggable rows. In tabs mode the frame
-  // owns the unified controls; a collapsed persistent pane leaves them to the rail or frame.
-  const headerControls = unifiedChrome && wide ? (
-    <div className={css.topActions}>
-      {unifiedSearchBtn}
-      {toggle}
-    </div>
-  ) : toggle
-  const headerRows = (
-    <>
+  return (
+    <div
+      ref={column}
+      onFocusCapture={(event) => { sidebarFocus.current = event.target }}
+      role={drawer ? 'dialog' : undefined}
+      data-shortcut-modal={drawer ? 'sidebar' : undefined}
+      aria-modal={drawer && !collapsed ? true : undefined}
+      aria-label={drawer ? t('navigation.label') : undefined}
+      tabIndex={drawer ? -1 : undefined}
+      className={clsx(
+        css.root, !wide && css.collapsed, !wide && animateRail.current && css.railIn,
+        !drawer && !desktopTabs && collapsed && wide && css.fading, !pointerInside && css.quietBars,
+      )}
+      style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
+      data-dsh-sidebar
+      data-desktop-tabs-active={desktopTabs || undefined}
+      onPointerEnter={() => { setPointerInside(true) }}
+      onPointerLeave={() => { setPointerInside(false) }}
+    >
       {(!unifiedChrome || !desktopTabs) && darwinDesktop && (
         <div
           className={css.topStrip}
           data-window-drag
           data-dsh-sidebar-top-strip={unifiedChrome && wide ? 'true' : undefined}
         >
-          {headerControls}
+          {unifiedChrome && wide ? (
+            <div className={css.topActions}>
+              {unifiedSearchBtn}
+              {toggle}
+            </div>
+          ) : toggle}
         </div>
       )}
       {(!unifiedChrome || (!desktopTabs && !darwinDesktop)) && (
@@ -563,7 +499,14 @@ export function SidebarRoot({
           data-dsh-sidebar-top-strip={unifiedChrome && wide ? 'true' : undefined}
           data-dsh-sidebar-brand={!unifiedChrome || undefined}
         >
-          {unifiedChrome ? headerControls : (
+          {unifiedChrome ? (
+            wide ? (
+              <div className={css.topActions}>
+                {unifiedSearchBtn}
+                {toggle}
+              </div>
+            ) : toggle
+          ) : (
             <>
               {/* Expanded, the brand doubles as a New Session shortcut while the
                   access snapshot allows `session/create` — except on
@@ -617,307 +560,6 @@ export function SidebarRoot({
           )}
         </div>
       )}
-    </>
-  )
-
-  // The persistent list stays wide even as the navigation rail collapses. Its
-  // own subscriptions still drive row and locale changes, independent of chrome.
-  const visibleQuery = searchOpen ? searchQuery : ''
-  const persistentRegion = useMemo(() => !persistentRail ? null : (
-    <div className={css.scrollRegion}>
-      <div
-        ref={scrollHandoff.bindViewportRef}
-        className={css.scrollArea}
-        data-sidebar-scrollport=""
-      >
-        <div className={css.regionArea}>
-          {pluginPage ? renderSlot('sidebar.page', { wide: true, expandSidebar }, { entryKey: activeTab }) : (
-            <>
-              <div className={css.sectionsBefore} data-sidebar-sections-before>
-                {renderSlot('sidebar.sections.before', {
-                  wide: true,
-                  expandSidebar,
-                  searchQuery: visibleQuery,
-                  clearSearch: clearUnifiedSearch,
-                })}
-              </div>
-              <div className={css.workspacesSlot} data-sidebar-workspaces>
-                {renderSlot('sidebar.workspaces', {
-                  wide: true,
-                  expandSidebar,
-                  searchQuery: visibleQuery,
-                  clearSearch: clearUnifiedSearch,
-                }, { hookContext: sectionHookContext })}
-              </div>
-              <div className={css.sectionsAfter} data-sidebar-sections-after>
-                {renderSlot('sidebar.sections.after', { wide: true, expandSidebar })}
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-      <span className={css.scrollFade} aria-hidden="true" />
-    </div>
-  ), [persistentRail, scrollHandoff, renderSlot, expandSidebar, pluginPage, activeTab, visibleQuery,
-    clearUnifiedSearch, sectionHookContext])
-
-  if (persistentRail) {
-    const pinnedPanels = panels.filter(({ id }) => id === FIXED_PANEL_ID || !hasEntryActions || !unpinned.includes(id))
-    const priorityOrder = ['schedules', 'projects', 'plugins']
-    const sortedPanels = [...pinnedPanels].sort((a, b) => {
-      const ai = priorityOrder.indexOf(a.id)
-      const bi = priorityOrder.indexOf(b.id)
-      if (ai !== -1 || bi !== -1) {
-        if (ai === -1) return 1
-        if (bi === -1) return -1
-        return ai - bi
-      }
-      return a.order - b.order
-    })
-    const hasProjectsPanel = sortedPanels.some(p => p.id === 'projects')
-    const schedulesPanel = sortedPanels.find(p => p.id === 'schedules')
-    const restPanels = sortedPanels.filter(p => p.id !== 'schedules')
-    const homeActive = activePanelId === null && !pluginPage
-    const openHome = (): void => {
-      if (activePanelId !== null) {
-        if (selectHome !== undefined) selectHome()
-        else (selectPanel as (id: MainPanelId | null) => void)(null)
-      }
-      if (pluginPage) actions.selectTab(SESSIONS_TAB_ID)
-      if (activePanelId === null && !pluginPage && collapsed) toggleSidebar()
-    }
-    return (
-      <div
-        ref={column}
-        onFocusCapture={(event) => { sidebarFocus.current = event.target }}
-        className={clsx(
-          css.root,
-          css.persistentRoot,
-          !mainExpanded && css.persistentCollapsed,
-          !pointerInside && css.quietBars,
-        )}
-        data-dsh-sidebar
-        data-dsh-persistent-rail="true"
-        data-desktop-tabs-active={desktopTabs || undefined}
-        onPointerEnter={() => { setPointerInside(true) }}
-        onPointerLeave={() => { setPointerInside(false) }}
-      >
-        <aside
-          className={css.persistentRail}
-          data-dsh-persistent-rail-bar="true"
-          aria-label={t('navigation.label')}
-        >
-          {!desktopTabs && (
-            <div className={css.railTop} data-window-drag>
-              {!mainExpanded && !darwinDesktop && toggle}
-            </div>
-          )}
-          <nav className={css.railNav} aria-label={t('panels.label')}>
-            <Tooltip label={t('rail.home')} side="right" delayMs={500} portal>
-              <button
-                type="button"
-                className={clsx(css.railBtn, homeActive && css.railBtnActive)}
-                data-dsh-rail-home="true"
-                aria-label={t('rail.home')}
-                aria-current={homeActive ? 'page' : undefined}
-                onClick={openHome}
-              >
-                <span className={css.railGlyph} aria-hidden="true">
-                  <HomeIcon active={homeActive} />
-                </span>
-              </button>
-            </Tooltip>
-            {schedulesPanel && (
-              <RailPanelButton
-                key={schedulesPanel.id}
-                id={schedulesPanel.id}
-                label={schedulesPanel.label}
-                usePanelInfo={usePanelInfo}
-                selectPanel={selectPanel}
-                trackEntryClick={trackEntryClick}
-                renderFactorySlot={renderFactorySlot}
-              />
-            )}
-            {!hasProjectsPanel && openSettings !== undefined && (
-              <Tooltip label={t('dock.projects')} side="right" delayMs={500} portal>
-                <button
-                  type="button"
-                  className={css.railBtn}
-                  data-dsh-dock-projects="true"
-                  aria-label={t('dock.projects')}
-                  onClick={() => { openSettings('remote-workspace') }}
-                >
-                  <span className={css.railGlyph} aria-hidden="true">
-                    <IconBranchOutlineRegular size={18} />
-                  </span>
-                </button>
-              </Tooltip>
-            )}
-            {restPanels.map(({ id, label }) => (
-              <RailPanelButton
-                key={id}
-                id={id}
-                label={label}
-                usePanelInfo={usePanelInfo}
-                selectPanel={selectPanel}
-                trackEntryClick={trackEntryClick}
-                renderFactorySlot={renderFactorySlot}
-              />
-            ))}
-            {hasEntryActions && (
-              <PanelMoreMenu
-                wide={false}
-                rail
-                label={t('panels.more')}
-                entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
-                  .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
-                onOpen={(id) => {
-                  const entry = officialEntry(id)
-                  if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
-                  const panel = panels.find(candidate => candidate.id === id)
-                  if (panel !== undefined) selectPanel(panel.id)
-                }}
-                onPinnedChange={setPinned}
-                trackEntryClick={trackEntryClick}
-                renderSlot={renderSlot}
-              />
-            )}
-          </nav>
-          <div className={css.railSpacer} aria-hidden="true" />
-          <div className={css.railFoot} data-dsh-sidebar-dock="true">
-            <div className={css.railFooterActions}>
-              {renderSlot('sidebar.footer.action', { wide: false })}
-            </div>
-            {canToggleShellMode && (
-              <Tooltip
-                label={desktopTabs ? t('layout.switchToClassic') : t('layout.switchToTabbed')}
-                side="right"
-                delayMs={500}
-                portal
-              >
-                <button
-                  type="button"
-                  className={css.railBtn}
-                  data-dsh-shell-mode-toggle="true"
-                  data-shell-mode={desktopTabs ? 'tabs' : 'classic'}
-                  aria-label={desktopTabs ? t('layout.switchToClassic') : t('layout.switchToTabbed')}
-                  onClick={() => { toggleShellMode() }}
-                >
-                  <span className={css.railGlyph} aria-hidden="true">
-                    {desktopTabs
-                      ? <IconLayoutClassicOutline16 size={18} />
-                      : <IconLayoutTabsOutline16 size={18} />}
-                  </span>
-                </button>
-              </Tooltip>
-            )}
-            <div className={css.railSettings}>
-              {renderSlot('sidebar.settings', { wide: false })}
-            </div>
-          </div>
-        </aside>
-        <div ref={bindSessionPane} className={clsx(css.sessionPane, !mainExpanded && lastWideWidth.current > width && css.parkedPane)}
-          hidden={!mainExpanded} style={!mainExpanded && lastWideWidth.current > width
-            ? { width: lastWideWidth.current - width } : undefined}>
-          {mainExpanded ? headerRows : !desktopTabs && <div className={css.collapsedHeaderSpace} />}
-          {searchOpen && (
-            <div ref={unifiedSearchRootRef} className={css.unifiedSearchWrap} data-dsh-sidebar-search-bar="true">
-              <div className={css.unifiedSearchBox}>
-                <span className={css.unifiedSearchIcon} aria-hidden="true">
-                  <IconSearchOutlineRegular size={14} />
-                </span>
-                <input
-                  ref={unifiedSearchInputRef}
-                  type="text"
-                  className={css.unifiedSearchInput}
-                  placeholder={t('search.placeholder')}
-                  aria-label={t('search.aria')}
-                  maxLength={500}
-                  value={searchQuery}
-                  onChange={(event) => { setSearchQuery(event.target.value) }}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Escape') return
-                    event.preventDefault()
-                    clearUnifiedSearch()
-                    if (desktopTabs && sidebarChrome?.focusControl('search') === true) return
-                    unifiedSearchBtnRef.current?.focus({ preventScroll: true })
-                  }}
-                />
-                {searchQuery !== '' && (
-                  <button
-                    type="button"
-                    className={css.unifiedSearchClear}
-                    aria-label={t('search.clear')}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      setSearchQuery('')
-                      unifiedSearchInputRef.current?.focus({ preventScroll: true })
-                    }}
-                  >
-                    <IconCloseFillRegular size={14} />
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-          {navTabs.length > 0 && (
-            <div className={css.tabList} role="tablist" aria-label={t('tab.sessions')}>
-              <button
-                type="button"
-                className={clsx(css.tab, activeTab === SESSIONS_TAB_ID && css.tabActive)}
-                role="tab"
-                aria-label={t('tab.sessions')}
-                aria-selected={activeTab === SESSIONS_TAB_ID}
-                onClick={() => { actions.selectTab(SESSIONS_TAB_ID) }}
-              >
-                <IconNewChatOutlineRegular size={14} />
-                <span className={clsx(css.tabLabel, css.wide)}>{t('tab.sessions')}</span>
-              </button>
-              {navTabs.map(row => (
-                <button
-                  key={row.id}
-                  type="button"
-                  className={clsx(css.tab, activeTab === row.id && css.tabActive)}
-                  role="tab"
-                  aria-label={row.label}
-                  aria-selected={activeTab === row.id}
-                  onClick={() => { actions.selectTab(row.id) }}
-                >
-                  <IconAgentPresetOutlineRegular size={14} />
-                  <span className={clsx(css.tabLabel, css.wide)}>{row.label}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {persistentRegion}
-        </div>
-        {copiedToast !== null && (
-          <Toast key={copiedToast} tone="success" text={t('version.copied')} onDone={() => { setCopiedToast(null) }} />
-        )}
-      </div>
-    )
-  }
-
-  return (
-    <div
-      ref={column}
-      onFocusCapture={(event) => { sidebarFocus.current = event.target }}
-      role={drawer ? 'dialog' : undefined}
-      data-shortcut-modal={drawer ? 'sidebar' : undefined}
-      aria-modal={drawer && !collapsed ? true : undefined}
-      aria-label={drawer ? t('navigation.label') : undefined}
-      tabIndex={drawer ? -1 : undefined}
-      className={clsx(
-        css.root, !wide && css.collapsed, !wide && animateRail.current && css.railIn,
-        !drawer && !desktopTabs && collapsed && wide && css.fading, !pointerInside && css.quietBars,
-      )}
-      style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}
-      data-dsh-sidebar
-      data-desktop-tabs-active={desktopTabs || undefined}
-      onPointerEnter={() => { setPointerInside(true) }}
-      onPointerLeave={() => { setPointerInside(false) }}
-    >
-      {headerRows}
       {unifiedChrome && wide && searchOpen && (
         <div ref={unifiedSearchRootRef} className={css.unifiedSearchWrap} data-dsh-sidebar-search-bar="true">
           <div className={css.unifiedSearchBox}>
@@ -1076,7 +718,7 @@ export function SidebarRoot({
                 <div className={css.workspacesSlot} data-sidebar-workspaces>
                   {renderSlot('sidebar.workspaces', {
                     wide,
-                    expandSidebar: () => { if (collapsed) toggleSidebar() },
+                    expandSidebar,
                     ...(unifiedChrome ? { searchQuery: searchOpen ? searchQuery : '', clearSearch: clearUnifiedSearch } : {}),
                   }, { hookContext: sectionHookContext })}
                 </div>

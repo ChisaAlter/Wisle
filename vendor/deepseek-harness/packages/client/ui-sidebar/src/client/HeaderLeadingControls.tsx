@@ -63,55 +63,39 @@ export function HeaderLeadingControls({
 
   if (desktopTabs) {
     const toggleLabel = chrome.collapsed ? t('toggle.open') : t('toggle.collapse')
-    const collapsedRailSeat = chrome.collapsed && document.documentElement.dataset.platform !== 'darwin'
-    const searchBtn = (
-      <Tooltip label={t('search.aria')} shortcutKeys={searchShortcut?.keys} side="bottom" delayMs={500} portal>
-        <button
-          ref={searchBtnRef}
-          type="button"
-          className={clsx(css.iconButton, chrome.searchOpen && css.active)}
-          data-dsh-sidebar-search="true"
-          aria-label={t('search.aria')}
-          aria-keyshortcuts={searchShortcut?.aria}
-          aria-expanded={chrome.searchOpen}
-          onClick={() => {
-            if (!sidebarChrome?.toggleSearch()) requestSearch?.()
-          }}
-        >
-          <IconSearchOutlineRegular size={15} />
-        </button>
-      </Tooltip>
-    )
-    const toggleBtn = (
-      <Tooltip label={toggleLabel} shortcutKeys={shortcut?.keys} side="bottom" delayMs={500} portal>
-        <button
-          ref={toggleBtnRef}
-          data-sidebar-opener
-          data-sidebar-toggle
-          data-dsh-sidebar-toggle
-          type="button"
-          className={css.iconButton}
-          aria-label={toggleLabel}
-          aria-keyshortcuts={shortcut?.aria}
-          onClick={() => { toggleSidebar() }}
-        >
-          <IconPanelLeftOutlineRegular size={15} />
-        </button>
-      </Tooltip>
-    )
     return (
-      <div className={clsx(css.controls, css.desktopPair, collapsedRailSeat && css.collapsedRailPair)} data-dsh-desktop-leading="">
-        {collapsedRailSeat ? (
-          <>
-            <span className={css.railToggleSeat}>{toggleBtn}</span>
-            {searchBtn}
-          </>
-        ) : (
-          <>
-            {searchBtn}
-            {toggleBtn}
-          </>
-        )}
+      <div className={clsx(css.controls, css.desktopPair)} data-dsh-desktop-leading="">
+        <Tooltip label={t('search.aria')} shortcutKeys={searchShortcut?.keys} side="bottom" delayMs={500} portal>
+          <button
+            ref={searchBtnRef}
+            type="button"
+            className={clsx(css.iconButton, chrome.searchOpen && css.active)}
+            data-dsh-sidebar-search="true"
+            aria-label={t('search.aria')}
+            aria-keyshortcuts={searchShortcut?.aria}
+            aria-expanded={chrome.searchOpen}
+            onClick={() => {
+              if (!sidebarChrome?.toggleSearch()) requestSearch?.()
+            }}
+          >
+            <IconSearchOutlineRegular size={15} />
+          </button>
+        </Tooltip>
+        <Tooltip label={toggleLabel} shortcutKeys={shortcut?.keys} side="bottom" delayMs={500} portal>
+          <button
+            ref={toggleBtnRef}
+            data-sidebar-opener
+            data-sidebar-toggle
+            data-dsh-sidebar-toggle
+            type="button"
+            className={css.iconButton}
+            aria-label={toggleLabel}
+            aria-keyshortcuts={shortcut?.aria}
+            onClick={() => { toggleSidebar() }}
+          >
+            <IconPanelLeftOutlineRegular size={15} />
+          </button>
+        </Tooltip>
       </div>
     )
   }

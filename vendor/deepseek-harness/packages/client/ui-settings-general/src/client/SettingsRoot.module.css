@@ -91,22 +91,6 @@
   grid-row: 1;
 }
 
-/* Collapse empty status seat in rail mode so the 36px avatar sits flush at the rail bottom. */
-.triggerRow.railRow:has(> .statusSeat:empty) {
-  height: 36px;
-  grid-template-rows: 36px;
-  margin: 0;
-}
-
-.triggerRow.railRow:has(> .statusSeat:empty) > .statusSeat {
-  display: none;
-}
-
-.triggerRow.railRow:has(> .statusSeat:empty) .launcherRow,
-.triggerRow.railRow:has(> .statusSeat:empty) .trigger {
-  grid-row: 1;
-}
-
 .trigger {
   flex: 1;
   min-width: 0;
@@ -629,9 +613,15 @@
 }
 
 :global([data-dsh-sidebar-dock='true']) .trigger:not(.rail) {
+  flex: none;
   width: 28px;
   height: 28px;
   padding: 0;
+  gap: 0;
   justify-content: center;
   border-radius: var(--dsw-radius-sm);
+}
+
+:global([data-dsh-sidebar-dock='true']) .trigger:not(.rail) span {
+  display: none;
 }

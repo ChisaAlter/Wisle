@@ -48,3 +48,12 @@ it('publishes --dsh-status-seat-size so compact status indicators align with the
   )
   expect(updateCss).toMatch(/\.indicator\s*\{[^}]*width:\s*var\(--dsh-status-seat-size,\s*36px\);[^}]*height:\s*var\(--dsh-status-seat-size,\s*36px\);[^}]*border:\s*0\.5px solid/)
 })
+
+it('renders the docked fallback settings trigger as a centered icon-only 28px control without label clipping', () => {
+  expect(css).toMatch(
+    /:global\(\[data-dsh-sidebar-dock='true'\]\)\s+\.trigger:not\(\.rail\)\s*\{[^}]*flex:\s*none;[^}]*width:\s*28px;[^}]*height:\s*28px;[^}]*padding:\s*0;[^}]*gap:\s*0;[^}]*justify-content:\s*center;/,
+  )
+  expect(css).toMatch(
+    /:global\(\[data-dsh-sidebar-dock='true'\]\)\s+\.trigger:not\(\.rail\)\s+span\s*\{[^}]*display:\s*none;/,
+  )
+})
