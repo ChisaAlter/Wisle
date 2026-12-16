@@ -205,3 +205,126 @@ test('work confirmation shows the resolved command, rejects ambiguous input, and
   assert.match(prompts[2], /验证命令: 未请求/);
   assert.equal(runtime.workStore.listExecutions({ botId }).length, 0);
 });
+
+test('submitForReviewAsync pins/unpins outside SQLite tx, cleans up on rollback/drift/dedup, and powers bot_item_done & bots.work.merge', async (t) => {
+  const { runtime, items, botId, rpc, init, create, git, repoPath, dispatch } = await fixture(t);
+  const { buildZeroTrustBotItemTools } = await import('../lib/bots/bot-tools-items-adapter.js');
+  const expectedOid = init();
+  const uid = create('Async review');
+  const first = await dispatch(uid, 'async-first');
+  const second = await dispatch(uid, 'async-second');
+  const botAdapter = items.createBotItemAdapter({ botId, chatId: 'planning' });
+
+  // 1. Async submission pins synthetic ref and supports idempotency deduplication without leaking extra refs
+  const firstRes = await botAdapter.submitForReviewAsync({
+    uid,
+    dispatchId: first.dispatchId,
+    candidateOid: first.candidateOid,
+    targetKey: `${repoPath}::main`,
+    expectedOid,
+    requestId: 'req-async-1',
+    note: 'First async delivery',
+  });
+  assert.equal(firstRes.item.status, 'review');
+  assert.equal(firstRes.review.candidateOid, first.candidateOid);
+  const refsAfterFirst = git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/wisle/reviews').split('\n').filter(Boolean);
+  assert.equal(refsAfterFirst.length, 1);
+  assert.match(refsAfterFirst[0], new RegExp(first.candidateOid));
+
+  const dedupRes = await botAdapter.submitForReviewAsync({
+    uid,
+    dispatchId: first.dispatchId,
+    candidateOid: first.candidateOid,
+    targetKey: `${repoPath}::main`,
+    expectedOid,
+    requestId: 'req-async-1',
+    note: 'First async delivery',
+  });
+  assert.equal(dedupRes.deduplicated, true);
+  const refsAfterDedup = git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/wisle/reviews').split('\n').filter(Boolean);
+  assert.equal(refsAfterDedup.length, 1, 'deduplicated submission must not leave an extra pinned ref');
+
+  // 2. Superseding an active synthetic review unpins the old ref asynchronously and keeps only the new ref
+  const secondRes = await botAdapter.submitForReviewAsync({
+    uid,
+    dispatchId: second.dispatchId,
+    candidateOid: second.candidateOid,
+    targetKey: `${repoPath}::main`,
+    expectedOid,
+    note: 'Second async delivery',
+  });
+  assert.equal(secondRes.review.candidateOid, second.candidateOid);
+  const refsAfterSecond = git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/wisle/reviews').split('\n').filter(Boolean);
+  assert.equal(refsAfterSecond.length, 1);
+  assert.match(refsAfterSecond[0], new RegExp(second.candidateOid));
+
+  // 3. Transaction rollback (e.g., idempotency_conflict) automatically cleans up the pre-pinned ref
+  await assert.rejects(
+    () => botAdapter.submitForReviewAsync({
+      uid,
+      dispatchId: first.dispatchId,
+      candidateOid: first.candidateOid,
+      targetKey: `${repoPath}::main`,
+      expectedOid,
+      requestId: 'req-async-1',
+      note: 'Conflicting args',
+    }),
+    { code: 'idempotency_conflict' },
+  );
+  const refsAfterConflict = git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/wisle/reviews').split('\n').filter(Boolean);
+  assert.equal(refsAfterConflict.length, 1);
+  assert.match(refsAfterConflict[0], new RegExp(second.candidateOid));
+
+  // 4. bot_item_done tool uses async submission path end-to-end
+  const uidDone = create('Tool async done');
+  const wtDone = await dispatch(uidDone, 'tool-done');
+  const tools = buildZeroTrustBotItemTools(
+    () => runtime,
+    () => ({ bot: runtime.botsStore.getBot(botId), sessionId: 'planning' }),
+  );
+  const doneTool = tools.find((tool) => tool.name === 'bot_item_done');
+  assert.ok(doneTool);
+  const toolOut = await doneTool.execute({
+    id: uidDone,
+    dispatchId: wtDone.dispatchId,
+    candidateOid: wtDone.candidateOid,
+    note: 'Submitted via bot_item_done',
+  }, {});
+  assert.equal(toolOut.ok, true);
+  const parsedOut = JSON.parse(toolOut.detail);
+  assert.equal(parsedOut.status, 'review');
+  assert.ok(parsedOut.reviewUid);
+
+  // 5. Dispatch drift during async freeze window fails closed with review_candidate_mismatch
+  const uidDrift = create('Drift during async freeze');
+  const wtDrift = await dispatch(uidDrift, 'async-drift');
+  const driftPromise = botAdapter.submitForReviewAsync({
+    uid: uidDrift,
+    dispatchId: wtDrift.dispatchId,
+    candidateOid: wtDrift.candidateOid,
+    targetKey: `${repoPath}::main`,
+    expectedOid,
+    note: 'Will drift before commit',
+  });
+  // Mutate bot_worktrees status immediately while async git freeze is in flight
+  runtime.db.prepare("UPDATE bot_worktrees SET status = 'cleaned' WHERE dispatch_id = ?").run(wtDrift.dispatchId);
+  await assert.rejects(() => driftPromise, { code: 'review_candidate_mismatch' });
+  const refsAfterDrift = git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/wisle/reviews').split('\n').filter(Boolean);
+  assert.equal(
+    refsAfterDrift.some((line) => line.includes(wtDrift.candidateOid)),
+    false,
+    'drift rollback must clean up pre-pinned ref',
+  );
+
+  // 6. bots.work.merge without pre-existing activeReview uses async submitForReviewAsync + merge
+  const uidMerge = create('Direct merge async');
+  const wtMerge = await dispatch(uidMerge, 'direct-merge');
+  const merged = await rpc['bots.work.merge']({
+    itemUid: uidMerge,
+    dispatchId: wtMerge.dispatchId,
+    cleanup: false,
+  });
+  assert.equal(merged.item.status, 'done');
+  assert.equal(git('rev-parse', 'HEAD'), merged.review.candidateOid);
+  assert.equal(git('rev-parse', 'HEAD^{tree}'), wtMerge.treeOid);
+});

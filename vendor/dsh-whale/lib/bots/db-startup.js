@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { GIT_HARDENED_ARGS, sanitizeGitEnv } from 'dsh-shared/git-worktree';
 
 /** @param {string | null | undefined} targetKey */
 export function parsePublishTargetKey(targetKey) {
@@ -27,11 +28,13 @@ export function defaultResolveTargetOid(review) {
   if (!parsed || !fs.existsSync(parsed.repoRoot)) {
     return { resolved: false, actualOid: null, isAncestor: false, error: 'target_repo_unavailable' };
   }
+  const hardenedPrefix = [...GIT_HARDENED_ARGS, '-c', 'protocol.ext.allow=never'];
+  const env = sanitizeGitEnv();
   try {
     const actualOid = execFileSync(
       'git',
-      ['rev-parse', '--verify', `${parsed.targetRef}^{commit}`],
-      { cwd: parsed.repoRoot, encoding: 'utf8', timeout: 10_000, windowsHide: true },
+      [...hardenedPrefix, 'rev-parse', '--verify', '--end-of-options', `${parsed.targetRef}^{commit}`],
+      { cwd: parsed.repoRoot, env, encoding: 'utf8', timeout: 10_000, windowsHide: true },
     ).trim();
     let isAncestor = false;
     const candidateOid = String(review?.candidate_oid ?? review?.candidateOid ?? '').trim();
@@ -42,8 +45,8 @@ export function defaultResolveTargetOid(review) {
         try {
           execFileSync(
             'git',
-            ['merge-base', '--is-ancestor', candidateOid, actualOid],
-            { cwd: parsed.repoRoot, encoding: 'utf8', timeout: 10_000, windowsHide: true },
+            [...hardenedPrefix, 'merge-base', '--is-ancestor', '--end-of-options', candidateOid, actualOid],
+            { cwd: parsed.repoRoot, env, encoding: 'utf8', timeout: 10_000, windowsHide: true },
           );
           isAncestor = true;
         } catch {

@@ -443,12 +443,16 @@ async function executeMergeOrPublish(ctx, target, p) {
     ? await resolveFrozenReviewMergeRefs(gitManager, target, activeReview, params)
     : await resolveMergeRefs(gitManager, target, params);
   if (!activeReview) {
-    activeReview = hostAdapter.apply({
+    const submitCmd = {
       type: 'submit_for_review', uid: target.itemUid, dispatchId: target.dispatchId,
       candidateOid: refs.sourceRef, candidateDigest: refs.expectedSourceTreeOid || refs.candidateDigest || refs.sourceRef,
       targetKey: `${target.repoPath}::${refs.targetRef}`, expectedOid: refs.expectedTargetOid,
       profileId: params.profileId,
-    }).review;
+    };
+    const submitted = typeof hostAdapter.submitForReviewAsync === 'function'
+      ? await hostAdapter.submitForReviewAsync(submitCmd)
+      : hostAdapter.apply(submitCmd);
+    activeReview = submitted.review;
   }
   return hostAdapter.publishReviewWithGit({
     uid: activeReview.itemUid, reviewUid: activeReview.reviewUid,

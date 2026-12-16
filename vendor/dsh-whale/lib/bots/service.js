@@ -533,7 +533,11 @@ export function createBotsService(deps) {
       ? memoryService.writeNotes({ botId: bot.id, homeDir, content })
       : writeHomeFile(homeDir, relPath, content, { botId: bot.id });
     if (normRel !== 'NOTES.md' && (normRel.startsWith('memory/') || normRel.startsWith('reports/') || normRel.startsWith('decisions/'))) {
-      memoryService?.indexBotMemory?.({ botId: bot.id, homeDir });
+      if (typeof memoryService?.syncBotFile === 'function') {
+        memoryService.syncBotFile({ botId: bot.id, homeDir, relPath: normRel, content: String(content ?? '') });
+      } else {
+        memoryService?.indexBotMemory?.({ botId: bot.id, homeDir });
+      }
     }
     eventBus.emit({ botIds: [bot.id], kinds: ['bot'] });
     return { botId: bot.id, path: relPath, bytes: res.bytes };

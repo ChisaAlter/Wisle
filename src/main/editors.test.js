@@ -265,3 +265,160 @@ test('openWithSystemDefault refuses non-allowlisted extensions, bundles, and sym
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test('listAvailableEditors resolves POSIX PATH in-process with X_OK, symlink, directory, and zeditor fallback checks', async (t) => {
+  if (process.platform === 'win32') return;
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-editors-posix-'));
+  const targetDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-editors-target-'));
+  t.after(() => {
+    fs.rmSync(binDir, { recursive: true, force: true });
+    fs.rmSync(targetDir, { recursive: true, force: true });
+  });
+
+  // Executable file (vscode)
+  const codePath = path.join(binDir, 'code');
+  fs.writeFileSync(codePath, '#!/bin/sh\n', { mode: 0o755 });
+  // Non-executable file (cursor) must be ignored
+  fs.writeFileSync(path.join(binDir, 'cursor'), '#!/bin/sh\n', { mode: 0o644 });
+  // Directory matching command name (idea) must be ignored
+  fs.mkdirSync(path.join(binDir, 'idea'));
+  // Symlink to executable (zeditor -> fallback for zed) must be accepted
+  const realZeditor = path.join(targetDir, 'zeditor-bin');
+  fs.writeFileSync(realZeditor, '#!/bin/sh\n', { mode: 0o755 });
+  fs.symlinkSync(realZeditor, path.join(binDir, 'zeditor'));
+  // Broken symlink (trae) must be ignored
+  fs.symlinkSync(path.join(targetDir, 'missing-bin'), path.join(binDir, 'trae'));
+
+  const listed = await listAvailableEditors({
+    platform: 'linux',
+    env: { PATH: `${binDir}::/nonexistent-wisle-dir` },
+    useCache: false,
+  });
+  assert.deepEqual(listed, [
+    { id: 'vscode', label: 'VS Code' },
+    { id: 'zed', label: 'Zed' },
+  ]);
+});
+
+test('listAvailableEditors resolves Windows Path/PATHEXT in-process and prefers .exe/.com over .cmd/.bat', async () => {
+  const existingFiles = new Set([
+    'c:\\tools\\bin\\code.cmd',
+    'c:\\programs\\vscode\\code.exe',
+    'c:\\tools\\bin\\idea.bat',
+  ]);
+  const fakeFs = {
+    async stat(candidate) {
+      const lower = String(candidate).toLowerCase();
+      if (lower === 'c:\\tools\\bin\\cursor') return { isFile: () => false };
+      if (existingFiles.has(lower)) return { isFile: () => true };
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    },
+    async access() {},
+  };
+  const winEnv = {
+    Path: '"C:\\Tools\\bin";C:\\Programs\\VSCode',
+    PATHEXT: '.CMD;.BAT;.EXE',
+  };
+
+  const listed = await listAvailableEditors({
+    platform: 'win32',
+    env: winEnv,
+    fs: fakeFs,
+  });
+  assert.deepEqual(listed, [
+    { id: 'vscode', label: 'VS Code' },
+    { id: 'idea', label: 'IntelliJ IDEA' },
+  ]);
+
+  // Verify openInEditor resolves code.exe over earlier code.cmd (direct spawn, no cmd.exe wrapper)
+  const cwd = makeTempDir();
+  try {
+    fs.writeFileSync(path.join(cwd, 'a.ts'), '');
+    const spawned = [];
+    const res = await openInEditor(
+      { editor: 'vscode', cwd, relativePath: 'a.ts' },
+      {
+        platform: 'win32',
+        env: winEnv,
+        fs: fakeFs,
+        spawn(command, args) {
+          spawned.push({ command, args });
+          return { unref() {} };
+        },
+      },
+    );
+    assert.equal(res.ok, true);
+    assert.equal(spawned[0].command.toLowerCase(), 'c:\\programs\\vscode\\code.exe');
+  } finally {
+    setWorkspaceAuthority(null);
+    fs.rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('listAvailableEditors runs injected execFile probes concurrently and deduplicates/caches default probes with 30s TTL', async () => {
+  // 1. Concurrency check with delayed execFile (21 commands x 25ms would take >525ms serially)
+  let execCalls = 0;
+  const startedAt = Date.now();
+  const concurrentList = await listAvailableEditors({
+    platform: 'linux',
+    execFile: (_file, args, _opts, cb) => {
+      execCalls += 1;
+      setTimeout(() => {
+        const hit = String(args[1] || '').includes('"code"');
+        cb(hit ? null : Object.assign(new Error('not found'), { code: 1 }));
+      }, 25);
+    },
+  });
+  const elapsedMs = Date.now() - startedAt;
+  assert.deepEqual(concurrentList, [{ id: 'vscode', label: 'VS Code' }]);
+  assert.equal(execCalls, 21);
+  assert.ok(elapsedMs < 350, `expected concurrent probing (<350ms), took ${elapsedMs}ms`);
+
+  // 2. In-flight deduplication, 30s TTL hit/expiry, clone isolation, and PATH invalidation
+  let nowMs = 10_000;
+  let statCalls = 0;
+  let hasCode = true;
+  const countedFs = {
+    async stat(candidate) {
+      statCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (hasCode && candidate.endsWith(`${path.sep}code`)) return { isFile: () => true };
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    },
+    async access() {},
+  };
+  const cacheEnv = { PATH: `/wisle-cache-test-${Date.now()}-${Math.random()}` };
+  const opts = { platform: 'linux', env: cacheEnv, fs: countedFs, now: () => nowMs, useCache: true };
+
+  // Two concurrent calls share a single in-flight probe
+  const [first, second] = await Promise.all([listAvailableEditors(opts), listAvailableEditors(opts)]);
+  assert.deepEqual(first, [{ id: 'vscode', label: 'VS Code' }]);
+  assert.deepEqual(second, [{ id: 'vscode', label: 'VS Code' }]);
+  const singleProbeStats = statCalls;
+  assert.equal(singleProbeStats, 21);
+
+  // Mutating returned array does not corrupt cache
+  first.push({ id: 'mutated', label: 'Mutated' });
+
+  // Within 30s TTL -> cache hit, 0 new stat calls
+  nowMs += 15_000;
+  hasCode = false;
+  const cachedHit = await listAvailableEditors(opts);
+  assert.deepEqual(cachedHit, [{ id: 'vscode', label: 'VS Code' }]);
+  assert.equal(statCalls, singleProbeStats);
+
+  // After 30s TTL -> refreshed
+  nowMs += 20_000;
+  const refreshed = await listAvailableEditors(opts);
+  assert.deepEqual(refreshed, []);
+  assert.equal(statCalls, singleProbeStats * 2);
+
+  // Different PATH invalidates immediately even within TTL
+  hasCode = true;
+  const differentPath = await listAvailableEditors({
+    ...opts,
+    env: { PATH: `${cacheEnv.PATH}-v2` },
+  });
+  assert.deepEqual(differentPath, [{ id: 'vscode', label: 'VS Code' }]);
+  assert.equal(statCalls, singleProbeStats * 3);
+});

@@ -19,7 +19,14 @@ import {
   writeAtomicFile,
   writeTeamMemory as writeTeamMemoryFile,
 } from './fs-home.js';
-import { collectBotIndexableFiles, createMemoryFtsAccess, syncDocumentToFts } from './memory-fts.js';
+import { withTransaction } from './db.js';
+import {
+  collectBotIndexableFiles,
+  createMemoryFtsAccess,
+  defaultDateForSourceFile,
+  isIndexableBotSourceFile,
+  syncDocumentToFts,
+} from './memory-fts.js';
 import {
   BotMemoryError,
   LEGACY_MEMORY_ARCHIVE_REL_PATH,
@@ -107,7 +114,7 @@ export function createMemoryService({ metaRoot, db = null, ctx = null, now = () 
   if (!metaRoot) throw new BotMemoryError('invalid_argument', 'metaRoot is required');
   const compactionFile = path.join(metaRoot, COMPACTION_STATE_FILE);
 
-  const { indexBotMemory, indexTeamMemory, indexProjectMemory, searchMemory: searchFtsMemory } = createMemoryFtsAccess({
+  const { syncBotFile, indexBotMemory, indexTeamMemory, indexProjectMemory, searchMemory: searchFtsMemory } = createMemoryFtsAccess({
     db, metaRoot, readNotesRaw, readTeamMemoryFile, now,
   });
 
@@ -338,8 +345,42 @@ export function createMemoryService({ metaRoot, db = null, ctx = null, now = () 
     return res;
   }
 
+  /** @param {any} targetDb @param {string} botId @param {string} homeDir @param {string[]} touchedFiles @param {number} at */
+  function syncTouchedJournalFiles(targetDb, botId, homeDir, touchedFiles, at) {
+    /** @type {Array<{ relPath: string, content: string, defaultDate: string | null }>} */
+    const docs = [];
+    for (const filePath of touchedFiles) {
+      const relPath = path.relative(homeDir, filePath).replace(/\\/gu, '/');
+      if (!isIndexableBotSourceFile(relPath)) continue;
+      try {
+        const st = fs.lstatSync(filePath);
+        if (!st.isFile() || st.isSymbolicLink()) continue;
+        docs.push({
+          relPath,
+          content: fs.readFileSync(filePath, 'utf8'),
+          defaultDate: defaultDateForSourceFile(relPath),
+        });
+      } catch { /* skip missing/unreadable journal file */ }
+    }
+    if (docs.length === 0) return false;
+    withTransaction(targetDb, () => {
+      for (const doc of docs) {
+        syncDocumentToFts(targetDb, {
+          scope: 'bot',
+          scopeId: botId,
+          botId,
+          sourceFile: doc.relPath,
+          content: doc.content,
+          defaultDate: doc.defaultDate,
+          at,
+        });
+      }
+    });
+    return true;
+  }
+
   /**
-   * Drain unprojected `bot_journal_outbox` rows into `memory/journal/YYYY-MM.md` and refresh FTS5.
+   * Drain unprojected `bot_journal_outbox` rows into `memory/journal/YYYY-MM.md` and incrementally refresh FTS5.
    * @param {{ db?: any, botHome?: string | null, botId?: string | null, resolveBotHome?: ((botId: string) => string | null) | null, at?: number }} [params]
    */
   function drainJournalOutbox(params = {}) {
@@ -353,7 +394,10 @@ export function createMemoryService({ metaRoot, db = null, ctx = null, now = () 
       at,
     });
     if (res.appended > 0 && targetDb && params.botId && params.botHome) {
-      indexBotMemory({ botId: String(params.botId), homeDir: params.botHome, at });
+      const touched = Array.isArray(res.files) ? res.files : [];
+      if (!syncTouchedJournalFiles(targetDb, String(params.botId), params.botHome, touched, at)) {
+        indexBotMemory({ botId: String(params.botId), homeDir: params.botHome, at });
+      }
     }
     return res;
   }
@@ -405,10 +449,23 @@ export function createMemoryService({ metaRoot, db = null, ctx = null, now = () 
       const key = normalizeFactKey(cleaned);
       if (!key || existingKeys.has(key)) continue;
       existingKeys.add(key);
-      const res = appendDailyLog({ botId, homeDir, text: cleaned, date: dateStr, sourceLabel, at });
+      const line = formatFactLine({ bullet: '- ', date: dateStr, body: cleaned, source: sourceLabel });
+      const res = appendDailyMemory(homeDir, line, { date: dateStr, botId });
       writtenLines.push(res.line);
     }
-    return { ok: true, date: dateStr, relPath: dailyMemoryRelPath(dateStr), flushedCount: writtenLines.length, lines: writtenLines };
+    const relPath = dailyMemoryRelPath(dateStr);
+    if (writtenLines.length > 0 && db && botId) {
+      syncDocumentToFts(db, {
+        scope: 'bot',
+        scopeId: String(botId),
+        botId: String(botId),
+        sourceFile: relPath,
+        content: readDailyMemory(homeDir, dateStr),
+        defaultDate: dateStr,
+        at,
+      });
+    }
+    return { ok: true, date: dateStr, relPath, flushedCount: writtenLines.length, lines: writtenLines };
   }
 
   /** @param {string} groupId */
@@ -436,6 +493,7 @@ export function createMemoryService({ metaRoot, db = null, ctx = null, now = () 
     clearBotCompactionState,
     appendJournalEntry,
     drainPendingJournalEvents: drainJournalOutbox,
+    syncBotFile,
     indexBotMemory,
     indexTeamMemory,
     indexProjectMemory,
