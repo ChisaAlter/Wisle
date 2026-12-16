@@ -119,8 +119,13 @@ export function Toast({ text, icon, tone, anchor, holdMs: requestedHold = HOLD_M
       }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
-        event.preventDefault()
-        event.stopPropagation()
+        const activeMenu = event.currentTarget.ownerDocument.querySelector(
+          '[data-menu-material]:not([aria-hidden="true"]):not([inert]):not([hidden]), [data-menu-popup]:not([aria-hidden="true"]):not([inert]):not([hidden]), [role="menu"]:not([aria-hidden="true"]):not([inert]):not([hidden])',
+        )
+        if (activeMenu === null) {
+          event.preventDefault()
+          event.stopPropagation()
+        }
         latestOnDone.current()
       }}
       style={{

@@ -113,6 +113,7 @@ test('mobile chrome toast announces via persistent live regions, pauses on hover
   };
 
   const stripped = chromeSrc
+    .replace(/\r\n/g, '\n')
     .replace(/^import\b[^;]*;\n/gm, '')
     .replace(/^export /gm, '');
 

@@ -535,4 +535,32 @@ describe('Toast', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     expect(document.activeElement).toBe(trigger)
   })
+
+  it('lets Escape reach document menu listeners when an active menu popover is open', async () => {
+    const onDone = vi.fn()
+    const docEscape = vi.fn((event: KeyboardEvent) => event.defaultPrevented)
+    document.addEventListener('keydown', docEscape)
+    try {
+      render(
+        <div>
+          <div data-menu-material="translucent" role="group">Open popover</div>
+          <Toast
+            text="Catalog failed"
+            tone="warning"
+            actions={[{ label: 'Reload', onClick: vi.fn() }]}
+            onDone={onDone}
+          />
+        </div>,
+      )
+      await settle()
+      const reload = screen.getByRole('button', { name: 'Reload' })
+      reload.focus()
+      fireEvent.keyDown(reload, { key: 'Escape' })
+      expect(onDone).toHaveBeenCalledOnce()
+      expect(docEscape).toHaveBeenCalledOnce()
+      expect(docEscape.mock.results[0]?.value).toBe(false)
+    } finally {
+      document.removeEventListener('keydown', docEscape)
+    }
+  })
 })

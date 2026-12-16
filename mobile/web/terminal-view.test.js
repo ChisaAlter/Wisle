@@ -365,6 +365,7 @@ test('terminal.js coalesces streaming output via requestAnimationFrame and reset
   };
   const container = new FakeElement('div');
   const stripped = terminalSrc
+    .replace(/\r\n/g, '\n')
     .replace(/^import\b[^;]*;\n/gm, '')
     .replace(/^export /gm, '')
     .replace(/import\('\.\/terminal-renderer\.js\?v=20261209-terminal-auto'\)/g, 'mockImportRenderer()');
