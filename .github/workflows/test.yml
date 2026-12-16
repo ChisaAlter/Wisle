@@ -41,6 +41,7 @@ jobs:
       remote: ${{ steps.changes.outputs.remote }}
       tools: ${{ steps.changes.outputs.tools }}
       motion: ${{ steps.changes.outputs.motion }}
+      android: ${{ steps.changes.outputs.android }}
       release: ${{ steps.changes.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -207,6 +208,8 @@ jobs:
         run: npm run test:remote:ci
       - name: Desktop behavior tests
         run: npm test
+      - name: Desktop plugin SDK tests
+        run: node --test packages/desktop-sdk/index.test.js
       - name: Windows caption drag WM_NCHITTEST regression gate
         run: npm run qa:caption-drag
       - name: Scripted source UI walkthrough
@@ -239,6 +242,9 @@ jobs:
       - name: Native window behavior
         if: needs.scope.outputs.motion == 'true'
         run: node scripts/run-window-motion-qa.mjs
+      - name: Verify macOS release icon dimensions
+        if: needs.scope.outputs.packaging == 'true'
+        run: node scripts/check-mac-icon.js
       - name: Build Windows installer
         if: needs.scope.outputs.packaging == 'true'
         run: npm run dist
@@ -259,6 +265,19 @@ jobs:
         env:
           DSH_SMOKE_TIMEOUT_MS: '600000'
         run: npm run smoke:packaged
+      - name: Build Windows launcher package
+        if: needs.scope.outputs.packaging == 'true'
+        run: |
+          npm run pack:launcher
+          node --input-type=module -e '
+            import { statSync } from "node:fs";
+            for (const file of [
+              "dist-launcher/win-unpacked/Wisle Launcher.exe",
+              "dist-launcher/win-unpacked/resources/app.asar",
+            ]) {
+              if (statSync(file).size <= 0) throw new Error("Empty launcher artifact: " + file);
+            }
+          '
       - name: Upload Windows installer
         id: upload-windows-artifact
         if: needs.scope.outputs.packaging == 'true'
@@ -375,6 +394,65 @@ jobs:
           DSH_COVERAGE_TEST_TIMEOUT_MS: '15000'
         run: |
           node node_modules/pnpm/bin/pnpm.mjs --dir vendor/deepseek-harness exec vitest run packages/compaction/compaction-basic packages/compaction/compaction-image-offload packages/compaction/compaction-tool-result-pruner packages/spill/spill-policy packages/fs/fs-observation-policy packages/fs/tool-fs-search packages/fs/tool-str-replace-editor packages/plan/plan-mode packages/todo/tool-todo packages/mcp/mcp-client packages/lsp/lsp packages/lsp/lsp-stdio packages/lsp/tool-lsp packages/subagent/tool-subagent packages/subagent/tool-subagent-control packages/subagent/subagent-dsh-sdk packages/team/tool-agent-team packages/context/time-context packages/skill/skill-filesystem packages/subprocess/subprocess-local/tests/native-windows.spec.ts packages/subprocess/subprocess-local/tests/windows-inspector.spec.ts packages/sandbox/sandbox-windows-acl/tests/acl-failure-paths.spec.ts packages/sandbox/sandbox-windows-acl/tests/acl-skill.spec.ts packages/sandbox/sandbox-windows-acl/tests/ffi.spec.ts packages/sandbox/sandbox-windows-acl/tests/grant-failure-paths.spec.ts packages/sandbox/sandbox-windows-acl/tests/index-failure-paths.spec.ts packages/sandbox/sandbox-windows-acl/tests/path-boundary.spec.ts packages/sandbox/sandbox-windows-acl/tests/provider-chain.spec.ts packages/sandbox/sandbox-windows-acl/tests/workspace-sid.spec.ts --maxWorkers 2
+  android:
+    needs: scope
+    if: needs.scope.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile/android/protocol/test-support/package-lock.json
+      - name: Validate Android version in Gradle
+        run: node scripts/android-version.mjs
+      - uses: actions/setup-java@816722acf8fd27c9d1e9ae6ee6085da07e0d44c1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            mobile/android/**/*.gradle.kts
+            mobile/android/gradle.properties
+            mobile/android/gradle/wrapper/gradle-wrapper.properties
+      - name: Prepare Android SDK
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Prepare Whale UI assets
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run prepare:whale-ui
+      - name: Build independent desktop protocol observer
+        working-directory: mobile/android/protocol/test-support
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          node build.mjs
+      - name: Test, lint, and build unsigned release
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          bash gradlew :protocol:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease -Pkotlin.compiler.execution.strategy=in-process --no-parallel --console=plain
+          test -f app/build/outputs/apk/release/app-release-unsigned.apk
+      - name: Android failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-ci-diagnostics
+          path: |
+            mobile/android/app/build/reports/lint-results-release.*
+            mobile/android/app/build/test-results/
+            mobile/android/protocol/build/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
   macos:
     # Manual runs on request; the main push that bumps the version always, so
     # Release publishes the DMG with the Windows installer.
@@ -409,11 +487,13 @@ jobs:
       - name: Whale UI behavior tests
         run: npm run test:whale-ui
       - run: npm test
+      - name: Desktop plugin SDK tests
+        run: node --test packages/desktop-sdk/index.test.js
       - name: Bundled plugin tests
         run: npm run test:plugins
       - name: Configure macOS signing
         id: mac_sign
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'ChisaAlter/Wisle'
         env:
           APPLE_CSC_LINK: ${{ secrets.APPLE_CSC_LINK }}
           APPLE_CSC_KEY_PASSWORD: ${{ secrets.APPLE_CSC_KEY_PASSWORD }}
@@ -533,6 +613,8 @@ jobs:
         # Keep Xvfb alive without resetting its display while the next client
         # connects; a reset can reject that connection before Electron starts.
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x1024x24 -noreset" npm test
+      - name: Desktop plugin SDK tests
+        run: node --test packages/desktop-sdk/index.test.js
       - name: Bundled plugin tests
         run: npm run test:plugins
       - name: Scripted source UI walkthrough
@@ -590,6 +672,8 @@ jobs:
         run: npm run prepare:dshd-remote
       - name: Desktop behavior tests
         run: npm test
+      - name: Desktop plugin SDK tests
+        run: node --test packages/desktop-sdk/index.test.js
       - name: Bundled plugin tests
         run: npm run test:plugins
       - name: Scripted source UI walkthrough
@@ -607,7 +691,7 @@ jobs:
   result:
     name: CI
     if: always()
-    needs: [scope, tools, workflow-lint, web, windows, windows-harness, macos, linux-tests, macos-tests]
+    needs: [scope, tools, workflow-lint, web, windows, windows-harness, android, macos, linux-tests, macos-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

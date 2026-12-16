@@ -66,7 +66,7 @@ jobs:
       - run: npm run setup:harness
       - name: Configure macOS signing
         id: mac_sign
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'ChisaAlter/Wisle'
         env:
           APPLE_CSC_LINK: ${{ secrets.APPLE_CSC_LINK }}
           APPLE_CSC_KEY_PASSWORD: ${{ secrets.APPLE_CSC_KEY_PASSWORD }}

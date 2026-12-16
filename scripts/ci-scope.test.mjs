@@ -18,6 +18,7 @@ const EMPTY = {
   remote: false,
   tools: false,
   motion: false,
+  android: false,
 }
 
 const scope = (overrides = {}) => ({ ...EMPTY, ...overrides })
@@ -99,9 +100,10 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
     ['AGENTS.md', ['AGENTS.md'], scope({ tools: true })],
     ['plugin README.md', ['vendor/dsh-whale/README.md'], EMPTY],
     ['src/main/update.js', ['src/main/update.js'], scope({ product: true, tools: true })],
-    ['src/whale-ui/viewer/index.tsx', ['src/whale-ui/viewer/index.tsx'], scope({ product: true, tools: true })],
+    ['src/whale-ui/viewer/index.tsx', ['src/whale-ui/viewer/index.tsx'], scope({ product: true, tools: true, android: true })],
     ['src/native/window-acrylic.cpp', ['src/native/window-acrylic.cpp'], scope({ product: true, motion: true })],
-    ['scripts/build-window-acrylic.cjs', ['scripts/build-window-acrylic.cjs'], scope({ product: true, tools: true, motion: true })],
+    ['scripts/build-window-acrylic.cjs', ['scripts/build-window-acrylic.cjs'], scope({ product: true, packaging: true, tools: true, motion: true })],
+    ['electron-builder.launcher.yml', ['electron-builder.launcher.yml'], scope({ product: true, packaging: true })],
     ['scripts/after-pack.js', ['scripts/after-pack.js'], scope({ product: true, packaging: true, tools: true })],
     ['build/installer.nsh', ['build/installer.nsh'], scope({ product: true, packaging: true })],
     ['root package.json', ['package.json'], scope({ product: true, packaging: true, tools: true, motion: true })],
@@ -144,6 +146,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
       whale_web: rel.whale_web,
       remote: rel.remote,
       motion: rel.motion,
+      android: rel.android,
       release: rel.release,
     },
     {
@@ -154,6 +157,7 @@ test('truth table routes packaging, harness, vendor_plugins, whale_web, native m
       whale_web: true,
       remote: true,
       motion: true,
+      android: false,
       release: true,
     },
   )
@@ -373,19 +377,25 @@ test('windows-harness supports targeted leaf PR runs and full suites while windo
     ['npm run lint', "needs.scope.outputs.tools != 'true'"],
     ['node scripts/check-harness-client-freshness.mjs', "needs.scope.outputs.harness == 'true' || needs.scope.outputs.packaging == 'true'"],
     ['npm test', undefined],
+    ['node --test packages/desktop-sdk/index.test.js', undefined],
     ['node scripts/eval-harness.mjs --mode offline', undefined],
     ['npm run test:plugins', "needs.scope.outputs.vendor_plugins == 'true' || needs.scope.outputs.release == 'true'"],
     ['node scripts/check-skip-compose-contract.js vendor/deepseek-harness', "needs.scope.outputs.harness == 'true' || needs.scope.outputs.vendor_plugins == 'true'"],
     ['node scripts/check-built-shell.mjs', "needs.scope.outputs.harness == 'true' || needs.scope.outputs.vendor_plugins == 'true'"],
     ['node scripts/run-window-motion-qa.mjs', "needs.scope.outputs.motion == 'true'"],
+    ['node scripts/check-mac-icon.js', "needs.scope.outputs.packaging == 'true'"],
     ['npm run dist', "needs.scope.outputs.packaging == 'true'"],
     ['npm run smoke:packaged', "needs.scope.outputs.packaging == 'true'"],
+    ['npm run pack:launcher', "needs.scope.outputs.packaging == 'true'"],
   ]
   for (const [expected, expectedIf] of retainedWinChecks) {
     const step = winSteps.find(s => splitLogicalShellCommands(s.run).includes(expected))
     assert.ok(step, `windows missing ${expected}`)
     assertActiveStep(step, expectedIf)
   }
+  const winSmokeIdx = winSteps.findIndex(s => splitLogicalShellCommands(s.run).includes('npm run smoke:packaged'))
+  const winPackLauncherIdx = winSteps.findIndex(s => splitLogicalShellCommands(s.run).includes('npm run pack:launcher'))
+  assert.ok(winSmokeIdx >= 0 && winPackLauncherIdx > winSmokeIdx, 'windows must run pack:launcher after smoke:packaged')
   const winSetupHarnessIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'npm run setup:harness')
   const winFreshnessIdx = winSteps.findIndex(s => String(s.run || '').trim() === 'node scripts/check-harness-client-freshness.mjs')
   assert.ok(winSetupHarnessIdx >= 0 && winFreshnessIdx > winSetupHarnessIdx, 'windows must run freshness gate after setup:harness')
@@ -500,6 +510,17 @@ test('packaging, motion QA, and desktop bridge triggers cover upstream syncs, th
     'scripts/check-harness-client-freshness.mjs',
     'vendor/deepseek-harness/package.json',
     'vendor/deepseek-harness/pnpm-lock.yaml',
+    'scripts/production-runtime.js',
+    'scripts/runtime-archive.js',
+    'scripts/runtime-instance-graph.js',
+    'scripts/install-harness.cjs',
+    'scripts/build-bg-desktop-host.cjs',
+    'scripts/build-window-acrylic.cjs',
+    'scripts/lib/windows-integrity.cjs',
+    'scripts/check-app-asar-qa.js',
+    'scripts/check-mac-icon.js',
+    'scripts/plugin-build-esbuild.mjs',
+    'scripts/smoke-workspace.mjs',
   ]) {
     assert.equal(selectChecks([pkgPath]).packaging, true, `${pkgPath} must trigger packaging`)
   }
@@ -661,17 +682,27 @@ test('remote transport, mobile/web, and remote desktop changes trigger the targe
 
 test('SLSA provenance and signing workflows enforce read-only top-level permissions, SHA pinning, and PR secret isolation', () => {
   const PINNED_SHA = /^[^@]+@[0-9a-f]{40}$/
-  const release = load(readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8'))
-  const android = load(readFileSync(new URL('../.github/workflows/release-android.yml', import.meta.url), 'utf8'))
-  const mirror = load(readFileSync(new URL('../.github/workflows/cnb-mirror.yml', import.meta.url), 'utf8'))
-  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
-  const macDiag = load(readFileSync(new URL('../.github/workflows/release-macos-diagnostic.yml', import.meta.url), 'utf8'))
+  const workflowsDir = new URL('../.github/workflows/', import.meta.url)
+  const workflowFiles = readdirSync(workflowsDir).filter(name => name.endsWith('.yml') || name.endsWith('.yaml')).sort()
+  assert.ok(workflowFiles.length >= 10)
+  const loaded = Object.fromEntries(workflowFiles.map(file => [file, load(readFileSync(new URL(file, workflowsDir), 'utf8'))]))
+  const release = loaded['release.yml']
+  const android = loaded['release-android.yml']
+  const mirror = loaded['cnb-mirror.yml']
+  const ci = loaded['test.yml']
+  const macDiag = loaded['release-macos-diagnostic.yml']
+  const triage = loaded['harness-upstream-triage.yml']
+  const flaky = loaded['flaky.yml']
 
-  for (const [name, wf] of [['release.yml', release], ['release-android.yml', android], ['cnb-mirror.yml', mirror], ['test.yml', ci], ['release-macos-diagnostic.yml', macDiag]]) {
+  for (const [name, wf] of Object.entries(loaded)) {
+    assert.ok(wf.permissions && typeof wf.permissions === 'object', `${name} must declare top-level permissions`)
     assert.equal(wf.permissions.contents, 'read', `${name} top-level contents permission must stay read-only`)
     assert.equal(wf.permissions['id-token'], undefined, `${name} top-level permissions must not grant id-token`)
     assert.equal(wf.permissions.attestations, undefined, `${name} top-level permissions must not grant attestations`)
-    for (const [jobName, job] of Object.entries(wf.jobs)) {
+    for (const [perm, level] of Object.entries(wf.permissions)) {
+      assert.equal(level, 'read', `${name} top-level permission ${perm} must be read-only (got ${level})`)
+    }
+    for (const [jobName, job] of Object.entries(wf.jobs || {})) {
       for (const step of job.steps || []) {
         if (typeof step.uses === 'string' && !step.uses.startsWith('./')) {
           assert.match(step.uses, PINNED_SHA, `${name} job ${jobName} action must be pinned by full commit SHA: ${step.uses}`)
@@ -679,6 +710,10 @@ test('SLSA provenance and signing workflows enforce read-only top-level permissi
       }
     }
   }
+
+  assert.deepEqual(triage.jobs.triage.permissions, { contents: 'read', issues: 'write' })
+  const flakySetupStep = flaky.jobs['repeated-tests'].steps.find(s => s.uses === './.github/actions/setup-whale')
+  assert.equal(flakySetupStep?.with?.['cache-office'], 'false', 'flaky.yml must not restore unused office runtime cache')
 
   for (const [label, job] of [
     ['release.yml#publish', release.jobs.publish],
@@ -699,8 +734,15 @@ test('SLSA provenance and signing workflows enforce read-only top-level permissi
   assert.equal(android.jobs['sign-and-verify'].permissions.attestations, undefined, 'release-android.yml#sign-and-verify must not grant attestations')
 
   assert.equal(ci.jobs.macos.env.CSC_IDENTITY_AUTO_DISCOVERY, 'false')
-  const macSignStep = ci.jobs.macos.steps.find(s => s.id === 'mac_sign')
-  assert.ok(macSignStep && macSignStep.if.includes("github.event_name != 'pull_request'"))
+  for (const [label, step] of [
+    ['test.yml#macos', ci.jobs.macos.steps.find(s => s.id === 'mac_sign')],
+    ['release-macos-diagnostic.yml#packaged-chrome', macDiag.jobs['packaged-chrome'].steps.find(s => s.id === 'mac_sign')],
+  ]) {
+    assert.ok(step, `${label} must define mac_sign step`)
+    assert.ok(step.if.includes("github.event_name != 'pull_request'"), `${label} mac_sign must block pull_request`)
+    assert.ok(step.if.includes("github.ref == 'refs/heads/main'"), `${label} mac_sign must restrict signing to main`)
+    assert.ok(step.if.includes("github.repository == 'ChisaAlter/Wisle'"), `${label} mac_sign must restrict signing to ChisaAlter/Wisle`)
+  }
   const winSignGate = ci.jobs.windows.steps.find(s => s.id === 'win_sign')
   assert.ok(
     winSignGate &&
@@ -733,13 +775,43 @@ test('mutation-gated test edits trigger tools and product while unrelated tests 
   assert.ok(ci.jobs.tools.steps.some(s => s.run === 'npm run check:mutation'))
 })
 
-test('types, tools, whale-ui, mobile, and non-desktop workflows route to their intended CI lanes', () => {
+test('types, tools, whale-ui, mobile, zizmor, desktop-qa, desktop-sdk, and non-desktop workflows route to their intended CI lanes', () => {
   assert.deepEqual(selectChecks(['types/deepseek-harness/cordis/index.d.ts']), scope({ tools: true }))
+  assert.deepEqual(selectChecks(['.github/zizmor.yml']), scope({ tools: true }))
   assert.deepEqual(selectChecks(['tools/remote-web-qa/full-web-v2/run.mjs']), scope({ tools: true }))
   assert.deepEqual(selectChecks(['tools/remote-web-qa/full-web-v2/run.test.mjs']), scope({ tools: true }))
-  assert.deepEqual(selectChecks(['src/whale-ui/genui/embed.ts']), scope({ product: true, tools: true }))
-  assert.deepEqual(selectChecks(['mobile/android/app/build.gradle.kts']), EMPTY)
+  assert.deepEqual(selectChecks(['tools/desktop-qa/core/index.js']), scope({ product: true, tools: true }))
+  assert.deepEqual(selectChecks(['tools/desktop-qa/core/index.test.js']), scope({ product: true }))
+  assert.deepEqual(selectChecks(['packages/desktop-sdk/index.js']), scope({ product: true, tools: true }))
+  assert.deepEqual(selectChecks(['packages/desktop-sdk/index.d.ts']), scope({ product: true, tools: true }))
+  assert.deepEqual(selectChecks(['packages/desktop-sdk/package.json']), scope({ product: true, tools: true }))
+  assert.deepEqual(selectChecks(['packages/desktop-sdk/index.test.js']), scope({ product: true }))
+  assert.deepEqual(selectChecks(['src/whale-ui/genui/embed.ts']), scope({ product: true, tools: true, android: true }))
+  assert.deepEqual(selectChecks(['mobile/android/app/build.gradle.kts']), scope({ android: true }))
+  assert.deepEqual(selectChecks(['mobile/android/app/src/main/java/ai/deepseek/harness/mobile/ui/NativeWhaleUiBridge.kt']), scope({ android: true }))
+  assert.deepEqual(selectChecks(['mobile/android/README.md']), EMPTY)
   assert.deepEqual(selectChecks(['mobile/web/app.js']), scope({ product: true, remote: true, tools: true }))
+
+  const ci = load(readFileSync(new URL('../.github/workflows/test.yml', import.meta.url), 'utf8'))
+  assert.equal(ci.jobs.scope.outputs.android, '${{ steps.changes.outputs.android }}')
+  const androidJob = ci.jobs.android
+  assert.ok(androidJob, 'test.yml must define read-only jobs.android')
+  assert.equal(androidJob['runs-on'], 'ubuntu-latest')
+  assert.equal(androidJob.needs, 'scope')
+  assert.equal(androidJob.if, "needs.scope.outputs.android == 'true'")
+  assert.deepEqual(androidJob.permissions, { contents: 'read' })
+  assert.ok(ci.jobs.result.needs.includes('android'))
+  const androidText = JSON.stringify(androidJob)
+  for (const forbidden of ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'CNB_TOKEN']) {
+    assert.equal(androidText.includes(forbidden), false, `test.yml#android must not reference ${forbidden}`)
+  }
+  assert.ok(androidJob.steps.some(s => String(s.run || '').includes('bash gradlew :protocol:test :app:testDebugUnitTest :app:lintRelease :app:assembleRelease')))
+  for (const jobName of ['windows', 'macos', 'linux-tests', 'macos-tests']) {
+    assert.ok(
+      ci.jobs[jobName].steps.some(s => String(s.run || '').trim() === 'node --test packages/desktop-sdk/index.test.js'),
+      `${jobName} must run desktop plugin SDK tests`,
+    )
+  }
 
   for (const workflow of [
     '.github/workflows/fuzz.yml',
