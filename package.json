@@ -66,7 +66,9 @@
     "check": "npm run lint && npm run docs:check && npm run check:guards && npm run check:vendor && npm run check:generated && npm run check:unused && npm run test:tools && npm run check:mutation && npm run typecheck",
     "docs:check": "node scripts/verify-md-links.mjs",
     "check:guards": "node scripts/check-regression-guards.mjs && node scripts/check-project-guards.mjs",
-    "check:mutation": "node scripts/mutation-critical.mjs --output work/mutation/report.json"
+    "check:mutation": "node scripts/mutation-critical.mjs --output work/mutation/report.json",
+    "stitch:sync": "node scripts/stitch-sync.mjs",
+    "stitch:sync:dry-run": "node scripts/stitch-sync.mjs --dry-run"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1"
