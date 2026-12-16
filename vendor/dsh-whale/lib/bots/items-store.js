@@ -233,6 +233,7 @@ export function createItemsStore(db, options = {}) {
 
   const reviewOps = createItemReviewOps({
     db,
+    assertWritable,
     requireItem,
     persistItemMeta,
     markItemOwedMailSentStmt,
@@ -467,6 +468,7 @@ export function createItemsStore(db, options = {}) {
     return {
       principal: bound,
       apply: (/** @type {any} */ command, /** @type {any} */ opts) => applyItemCommand(command, bound, opts),
+      submitForReviewAsync: (/** @type {any} */ command, /** @type {any} */ opts) => reviewOps.submitForReviewAsync(applyItemCommand, command, bound, opts),
     };
   }
 
@@ -483,6 +485,7 @@ export function createItemsStore(db, options = {}) {
     return {
       principal: bound,
       apply: (/** @type {any} */ command, /** @type {any} */ opts) => applyItemCommand(command, bound, opts),
+      submitForReviewAsync: (/** @type {any} */ command, /** @type {any} */ opts) => reviewOps.submitForReviewAsync(applyItemCommand, command, bound, opts),
       publishReviewWithGit: (/** @type {any} */ params) => reviewOps.publishReviewWithGit(applyItemCommand, params, bound),
     };
   }
@@ -495,6 +498,7 @@ export function createItemsStore(db, options = {}) {
     get isReadOnly() { return isDatabaseReadOnly(db); },
     onItemClosed,
     applyItemCommand,
+    submitForReviewAsync: (/** @type {any} */ command, /** @type {any} */ principal, /** @type {any} */ opts) => reviewOps.submitForReviewAsync(applyItemCommand, command, principal, opts),
     createBotItemAdapter,
     createHostItemAdapter,
     publishReviewWithGit: (/** @type {any} */ params, /** @type {any} */ principal) => reviewOps.publishReviewWithGit(applyItemCommand, params, principal),

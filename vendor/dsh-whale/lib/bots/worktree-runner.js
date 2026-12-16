@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { createGitWorktreeManager } from 'dsh-shared/git-worktree';
+import { GIT_HARDENED_ARGS, createGitWorktreeManager, sanitizeGitEnv } from 'dsh-shared/git-worktree';
 import { verificationDecision, verificationEvidence } from './verification.js';
 import { parseAndValidateVerifyCommand, runVerifyCommand } from 'dsh-shared/verify-command';
 import { validateWorkspaceBoundary } from 'dsh-shared/workspace-access';
@@ -76,12 +76,17 @@ export function validateWorkerCwd(cwd, { metaRoot = '', dshHome = '' } = {}) {
 
 /** @param {string[]} args @param {{ cwd: string, timeoutMs?: number }} opts */
 async function defaultExecGit(args, { cwd, timeoutMs = GIT_TIMEOUT_MS }) {
-  const { stdout, stderr } = await execFileAsync('git', args, {
-    cwd,
-    timeout: timeoutMs,
-    windowsHide: true,
-    maxBuffer: 2 * 1024 * 1024,
-  });
+  const { stdout, stderr } = await execFileAsync(
+    'git',
+    [...GIT_HARDENED_ARGS, '-c', 'protocol.ext.allow=never', ...args],
+    {
+      cwd,
+      env: sanitizeGitEnv(),
+      timeout: timeoutMs,
+      windowsHide: true,
+      maxBuffer: 2 * 1024 * 1024,
+    },
+  );
   return { stdout: String(stdout ?? ''), stderr: String(stderr ?? '') };
 }
 

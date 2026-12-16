@@ -61,7 +61,7 @@ function createFakeFtsDb({ failMatch = false, emptyMatch = false } = {}) {
         return { run: (entryId) => { meta.delete(entryId); calls.deletes += 1; } };
       }
       if (sql.startsWith('DELETE FROM memory_fts')) {
-        return { run: (entryId) => { fts.delete(entryId); } };
+        return { run: (...entryIds) => { for (const entryId of entryIds) fts.delete(entryId); } };
       }
       if (sql.startsWith('INSERT INTO memory_index_meta')) {
         return {
@@ -240,4 +240,128 @@ test('createMemoryFtsAccess sanitizes queries, falls back to LIKE on malformed M
   assert.equal(fallbackDb.calls.likeQueries.length, 1);
   assert.equal(fallbackHits.length, 1);
   assert.match(fallbackHits[0].body, /Fallback token search works/);
+});
+
+test('incremental memory FTS: idx_memory_meta_scope_file keeps schema v7, filesWrite/drainJournalOutbox avoid full rebuild, and flushBeforeCompaction syncs once', async (t) => {
+  const { BOTS_SCHEMA_VERSION, openBotsDatabase } = await import('../lib/bots/db.js');
+  const { createBotsRuntime } = await import('../lib/bots/runtime.js');
+  const { defaultDateForSourceFile, isIndexableBotSourceFile } = await import('../lib/bots/memory-fts.js');
+
+  assert.equal(isIndexableBotSourceFile('NOTES.md'), true);
+  assert.equal(isIndexableBotSourceFile('reports/q4.md'), true);
+  assert.equal(isIndexableBotSourceFile('decisions/log.tsv'), true);
+  assert.equal(isIndexableBotSourceFile('memory/archive.md'), false);
+  assert.equal(isIndexableBotSourceFile('memory/../secret.md'), false);
+  assert.equal(isIndexableBotSourceFile('reports/image.png'), false);
+  assert.equal(defaultDateForSourceFile('memory/2026-12-09.md'), '2026-12-09');
+  assert.equal(defaultDateForSourceFile('memory/journal/2026-12.md'), '2026-12-01');
+  assert.equal(defaultDateForSourceFile('reports/q4.md'), null);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-mem-inc-'));
+  const dshHome = path.join(tmpDir, 'dsh');
+  const runtime = createBotsRuntime({
+    ctx: {}, dshHome, allowLegacyMigration: false, enableSchedulers: false,
+    enableFolderWatcher: false, autoRecovery: false, _skipImActionBinding: true, installAgentPermissionSync: false,
+  });
+  t.after(() => {
+    runtime.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  // 1. Verify idx_memory_meta_scope_file is created without bumping BOTS_SCHEMA_VERSION
+  assert.equal(BOTS_SCHEMA_VERSION, 7);
+  assert.equal(Number(runtime.db.prepare('PRAGMA user_version').get().user_version), 7);
+  const plan = runtime.db.prepare(
+    "EXPLAIN QUERY PLAN SELECT entry_id, line_hash FROM memory_index_meta WHERE scope = 'bot' AND scope_id = 'b1' AND source_file = 'NOTES.md'",
+  ).all();
+  assert.ok(
+    plan.some((row) => String(row.detail || '').includes('idx_memory_meta_scope_file')),
+    `expected idx_memory_meta_scope_file in query plan, got: ${JSON.stringify(plan)}`,
+  );
+
+  // Verify existing v7 DB missing the index automatically gets it backfilled on re-open
+  const v7Home = path.join(tmpDir, 'v7-backfill');
+  const firstOpen = openBotsDatabase({ dshHome: v7Home });
+  firstOpen.db.exec('DROP INDEX idx_memory_meta_scope_file');
+  firstOpen.close();
+  const secondOpen = openBotsDatabase({ dshHome: v7Home });
+  try {
+    assert.equal(Number(secondOpen.db.prepare('PRAGMA user_version').get().user_version), 7);
+    const idxRow = secondOpen.db.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_memory_meta_scope_file'",
+    ).get();
+    assert.equal(idxRow?.name, 'idx_memory_meta_scope_file');
+  } finally {
+    secondOpen.close();
+  }
+
+  // 2. Seed many historical files and spy on indexBotMemory to prove filesWrite & drainJournalOutbox do NOT rebuild all files
+  const created = await runtime.botsService.createBot({ name: 'Archivist' });
+  const bot = created.bot ?? created;
+  const homeDir = path.join(dshHome, 'data', 'bots', bot.folder);
+  fs.mkdirSync(path.join(homeDir, 'reports'), { recursive: true });
+  fs.mkdirSync(path.join(homeDir, 'decisions'), { recursive: true });
+  for (let i = 0; i < 20; i += 1) {
+    fs.writeFileSync(path.join(homeDir, 'reports', `hist-${i}.md`), `- Historical report ${i}\n`, 'utf8');
+  }
+
+  let fullRebuildCount = 0;
+  const origIndexBotMemory = runtime.memoryService.indexBotMemory;
+  runtime.memoryService.indexBotMemory = (...args) => {
+    fullRebuildCount += 1;
+    return origIndexBotMemory(...args);
+  };
+
+  // filesWrite updates FTS incrementally without calling indexBotMemory
+  runtime.botsService.filesWrite(bot.id, 'reports/fresh.md', '- 2026-12-16 Incremental report alpha\n');
+  assert.equal(fullRebuildCount, 0);
+  const reportHits = runtime.memoryService.searchMemory({ botId: bot.id, scope: 'bot', query: 'Incremental report alpha' });
+  assert.equal(reportHits.length, 1);
+  assert.equal(reportHits[0].sourceFile, 'reports/fresh.md');
+
+  // Overwriting replaces old entries and indexes new ones
+  runtime.botsService.filesWrite(bot.id, 'reports/fresh.md', '- 2026-12-16 Revised report beta\n- 2026-12-16 Second line gamma\n');
+  assert.equal(fullRebuildCount, 0);
+  assert.equal(runtime.memoryService.searchMemory({ botId: bot.id, scope: 'bot', query: 'Incremental report alpha' }).length, 0);
+  assert.equal(runtime.memoryService.searchMemory({ botId: bot.id, scope: 'bot', query: 'Revised report beta' }).length, 1);
+
+  // Closing a work item triggers onItemClosed -> drainPendingJournalEvents -> incremental journal sync only
+  const actor = { kind: 'bot', botId: bot.id, chatId: 'main' };
+  const added = runtime.itemsStore.add({
+    ownerBotId: bot.id, chatId: 'main', source: { kind: 'chat', title: 'Journal' },
+    title: 'Ship zero-rebuild journal sync', status: 'working',
+  }, actor);
+  runtime.itemsStore.close(added.item.uid, { status: 'done', note: 'Merged cleanly' }, { kind: 'owner' });
+  assert.equal(fullRebuildCount, 0);
+  const journalHits = runtime.memoryService.searchMemory({ botId: bot.id, scope: 'bot', query: 'zero-rebuild journal sync' });
+  assert.equal(journalHits.length, 1);
+  assert.match(journalHits[0].sourceFile, /^memory\/journal\/\d{4}-\d{2}\.md$/u);
+
+  // 3. flushBeforeCompaction writes multiple facts and runs only 1 SQLite FTS sync transaction
+  let ftsTxStarts = 0;
+  const origExec = runtime.db.exec.bind(runtime.db);
+  runtime.db.exec = (sql) => {
+    if (String(sql).trim() === 'BEGIN IMMEDIATE') ftsTxStarts += 1;
+    return origExec(sql);
+  };
+  try {
+    const flushed = runtime.memoryService.flushBeforeCompaction({
+      botId: bot.id,
+      homeDir,
+      facts: ['Fact alpha one', 'Fact alpha two', 'Fact alpha three', 'Fact alpha four'],
+      summary: 'Summary alpha five',
+      date: '2026-12-16',
+    });
+    assert.equal(flushed.flushedCount, 5);
+    assert.equal(ftsTxStarts, 1);
+    assert.equal(runtime.memoryService.searchMemory({ botId: bot.id, scope: 'bot', query: 'Fact alpha four' }).length, 1);
+
+    // 4. Full indexBotMemory runs in a single outer BEGIN IMMEDIATE transaction
+    ftsTxStarts = 0;
+    const full = origIndexBotMemory({ botId: bot.id, homeDir });
+    assert.ok(full.files >= 22);
+    assert.equal(ftsTxStarts, 1);
+  } finally {
+    runtime.db.exec = origExec;
+  }
 });
