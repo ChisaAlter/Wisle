@@ -257,7 +257,7 @@ function dshSavedCustomProvider(route, name) {
     dshShown(el) && ((el.innerText || '').includes(name) || (el.innerText || '').includes(route)));
   if (!row) return null;
   const credential = Array.from(row.querySelectorAll('[role="img"]')).find((el) =>
-    dshShown(el) && /credential configured|已配置|api key configured/i.test(dshLabel(el)));
+    dshShown(el) && /credential configured|key configured|已配置|api key configured/i.test(dshLabel(el)));
   return {
     listed: true,
     configured: Boolean(credential),
